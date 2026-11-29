@@ -723,13 +723,13 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
 function computeArmImpairment(player: Player): { left: number; right: number; eitherBroken: boolean } {
   const bs = player.bodyState;
   if (!bs || !bs.bodyParts) return { left: 0, right: 0, eitherBroken: false };
-  const evalPart = (injuries: { type: string; severity: number }[] | undefined) => {
+  const evalPart = (injuries: { type: string; severity?: number }[] | undefined) => {
     if (!injuries || injuries.length === 0) return { imp: 0, broken: false };
     let imp = 0;
     let broken = false;
     for (const inj of injuries) {
       imp += (inj.severity || 20) * 0.01;
-      if (inj.type === 'fracture' || inj.type === 'deep_laceration') {
+      if (inj.type === 'fracture' || inj.type === 'bleeding') {
         broken = true;
         imp += 0.55;
       }
@@ -1214,6 +1214,7 @@ function attemptFireWeapon(
   for (let i = 0; i < smokeCount; i++) {
     const a = aimAngle + (Math.random() - 0.5) * 0.55;
     const s = 18 + Math.random() * 44;
+    const initAlpha = spec.weaponClass === 'pneumatic' ? 0.42 : 0.52;
     world.particles.push({
       x: muzzle.x,
       y: muzzle.y,
@@ -1221,10 +1222,15 @@ function attemptFireWeapon(
       vy: Math.sin(a) * s,
       radius: spec.weaponClass === 'pneumatic' ? 1.8 + Math.random() * 1.6 : 2.2 + Math.random() * 2.5,
       color: spec.weaponClass === 'pneumatic' ? '#e2f1ff' : '#cbd5e1',
-      alpha: spec.weaponClass === 'pneumatic' ? 0.45 : 0.55,
+      alpha: initAlpha,
+      initialAlpha: initAlpha,
       life: 0,
       maxLife: 0.25 + Math.random() * 0.3,
-      type: 'smoke',
+      type: 'engine_smoke',
+      isSteam: spec.weaponClass === 'pneumatic',
+      tempC: spec.weaponClass === 'pneumatic' ? 12 : 240,
+      buoyancy: 10,
+      expansionRate: 14,
       z: 6.5,
       vz: 4 + Math.random() * 8,
     });
@@ -1244,7 +1250,7 @@ function attemptFireWeapon(
 
   // Alert nearby NPCs & wildlife with exact acoustic radius and dB
   const alertRadius = spec.alertRadiusPx * ammo.noiseMult * (isIndoors ? 0.62 : 1.0);
-  broadcastGunshotAlert(world, muzzle.x, muzzle.y, alertRadius, effectiveDb, spec.weaponClass === 'firearm', nowSec);
+  broadcastGunshotAlert(world, muzzle.x, muzzle.y, effectiveDb, alertRadius, spec.weaponClass === 'firearm', nowSec);
 
   return true;
 }
@@ -1880,10 +1886,12 @@ function applyProjectileDamageToVehicle(
       if (relX > 0.82 && relY < -0.25 && energyJ > 40) dmg.leftHeadlightBroken = true;
       if (relX > 0.82 && relY > 0.25 && energyJ > 40) dmg.rightHeadlightBroken = true;
       if (proj.penetration >= 28 && energyJ > 220) {
-        v.engineHealth = Math.max(0, (v.engineHealth ?? 100) - clamp(energyJ * 0.0085, 2, 22));
-        if (v.engineHealth < 55) dmg.engineSmoking = true;
+        if (v.engineState) {
+          v.engineState.engineHealth = Math.max(0, (v.engineState.engineHealth ?? 100) - clamp(energyJ * 0.0085, 2, 22));
+          if (v.engineState.engineHealth < 55) dmg.engineSmoking = true;
+        }
         if (proj.penetration >= 42 && Math.random() < 0.4) {
-          addOrGrowFluidStain(world, hitX, hitY, Math.random() < 0.5 ? 'oil' : 'coolant', 1.8);
+          addOrGrowFluidStain(world, hitX, hitY, Math.random() < 0.5 ? 'oil' : 'coolant');
         }
         if (proj.isTracer && energyJ > 450 && Math.random() < 0.35) {
           dmg.underHoodSmolder = true;
@@ -1900,8 +1908,11 @@ function applyProjectileDamageToVehicle(
       if (relX < -0.82 && relY < -0.25 && energyJ > 40) dmg.leftTaillightBroken = true;
       if (relX < -0.82 && relY > 0.25 && energyJ > 40) dmg.rightTaillightBroken = true;
       if (proj.penetration >= 35 && energyJ > 320 && Math.random() < 0.45) {
-        addOrGrowFluidStain(world, hitX, hitY, 'fuel', 2.4);
-        v.fuel = Math.max(0, (v.fuel ?? 0) - 4.5);
+        addOrGrowFluidStain(world, hitX, hitY, 'fuel');
+        if (v.fuelSystem) {
+          v.fuelSystem.tankLevel = Math.max(0, (v.fuelSystem.tankLevel ?? 0) - 4.5);
+          v.fuelSystem.tankPunctured = true;
+        }
         if (proj.isTracer && Math.random() < 0.55) {
           dmg.fuelTankFire = true;
           dmg.fireOrigin = 'rear';
@@ -1964,6 +1975,10 @@ export function updateWorldBallistics(
 
       const nextX = p.x + p.vx * safeDt;
       const nextY = p.y + p.vy * safeDt;
+      if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) {
+        world.projectiles.splice(i, 1);
+        continue;
+      }
       const stepDistPx = Math.hypot(nextX - p.x, nextY - p.y);
       p.distanceTraveledM += stepDistPx / PX_PER_METER;
 
@@ -1985,38 +2000,44 @@ export function updateWorldBallistics(
       let bestHit: HitRecord | null = null;
 
       // A. Buildings (exterior walls)
-      for (let bi = 0; bi < world.buildings.length; bi++) {
-        const b = world.buildings[bi];
-        if (insideBldId && b.id === insideBldId) continue;
-        if (b.type === 'gas_station_canopy' || b.type === 'garage_ramp' || b.type === 'railway_platform') continue;
-        if (b.x > segMaxX || b.x + b.width < segMinX || b.y > segMaxY || b.y + b.height < segMinY) continue;
-        const hit = segmentAABBHit(p.x, p.y, nextX, nextY, b.x, b.y, b.x + b.width, b.y + b.height);
-        if (hit && (!bestHit || hit.t < bestHit.t)) {
-          bestHit = { kind: 'building', t: hit.t, nx: hit.nx, ny: hit.ny, bld: b };
+      if (world.buildings) {
+        for (let bi = 0; bi < world.buildings.length; bi++) {
+          const b = world.buildings[bi];
+          if (insideBldId && b.id === insideBldId) continue;
+          if (b.type === 'gas_station_canopy' || b.type === 'garage_ramp' || b.type === 'railway_platform') continue;
+          if (b.x > segMaxX || b.x + b.width < segMinX || b.y > segMaxY || b.y + b.height < segMinY) continue;
+          const hit = segmentAABBHit(p.x, p.y, nextX, nextY, b.x, b.y, b.x + b.width, b.y + b.height);
+          if (hit && (!bestHit || hit.t < bestHit.t)) {
+            bestHit = { kind: 'building', t: hit.t, nx: hit.nx, ny: hit.ny, bld: b };
+          }
         }
       }
 
       // B. Vehicles (OBB)
-      for (let vi = 0; vi < world.vehicles.length; vi++) {
-        const v = world.vehicles[vi];
-        const bound = Math.max(v.length || 64, v.width || 30) * 0.65;
-        if (v.x + bound < segMinX || v.x - bound > segMaxX || v.y + bound < segMinY || v.y - bound > segMaxY) continue;
-        const hit = segmentVehicleOBBHit(p.x, p.y, nextX, nextY, v);
-        if (hit && (!bestHit || hit.t < bestHit.t)) {
-          bestHit = { kind: 'vehicle', t: hit.t, nx: hit.nx, ny: hit.ny, veh: v, localX: hit.localX, localY: hit.localY };
+      if (world.vehicles) {
+        for (let vi = 0; vi < world.vehicles.length; vi++) {
+          const v = world.vehicles[vi];
+          const bound = Math.max(v.length || 64, v.width || 30) * 0.65;
+          if (v.x + bound < segMinX || v.x - bound > segMaxX || v.y + bound < segMinY || v.y - bound > segMaxY) continue;
+          const hit = segmentVehicleOBBHit(p.x, p.y, nextX, nextY, v);
+          if (hit && (!bestHit || hit.t < bestHit.t)) {
+            bestHit = { kind: 'vehicle', t: hit.t, nx: hit.nx, ny: hit.ny, veh: v, localX: hit.localX, localY: hit.localY };
+          }
         }
       }
 
       // C. Pedestrians
-      for (let pi = 0; pi < world.pedestrians.length; pi++) {
-        const ped = world.pedestrians[pi];
-        if (ped.state === 'dead') continue;
-        if (p.hitEntityIds?.includes(ped.id)) continue;
-        if (ped.x + 10 < segMinX || ped.x - 10 > segMaxX || ped.y + 10 < segMinY || ped.y - 10 > segMaxY) continue;
-        const hitRad = ped.state === 'unconscious' || ped.state === 'crawling_injured' ? 5.2 : 6.8;
-        const t = segmentCircleHitT(p.x, p.y, nextX, nextY, ped.x, ped.y, hitRad);
-        if (t !== null && (!bestHit || t < bestHit.t)) {
-          bestHit = { kind: 'ped', t, ped };
+      if (world.pedestrians) {
+        for (let pi = 0; pi < world.pedestrians.length; pi++) {
+          const ped = world.pedestrians[pi];
+          if (ped.state === 'dead') continue;
+          if (p.hitEntityIds?.includes(ped.id)) continue;
+          if (ped.x + 10 < segMinX || ped.x - 10 > segMaxX || ped.y + 10 < segMinY || ped.y - 10 > segMaxY) continue;
+          const hitRad = ped.state === 'unconscious' || ped.state === 'crawling_injured' ? 5.2 : 6.8;
+          const t = segmentCircleHitT(p.x, p.y, nextX, nextY, ped.x, ped.y, hitRad);
+          if (t !== null && (!bestHit || t < bestHit.t)) {
+            bestHit = { kind: 'ped', t, ped };
+          }
         }
       }
 
@@ -2027,7 +2048,7 @@ export function updateWorldBallistics(
           if (a.state === 'dead' || a.state === 'in_tree') continue;
           if (p.hitEntityIds?.includes(a.id)) continue;
           const cfg = ANIMAL_SPECIES_CONFIG[a.species];
-          const rad = Math.max(3.6, (cfg?.bodyLen || 14) * 0.44);
+          const rad = Math.max(3.6, (a.bodyLength || cfg?.baseLengthPx || 14) * 0.44);
           if (a.x + rad + 2 < segMinX || a.x - rad - 2 > segMaxX || a.y + rad + 2 < segMinY || a.y - rad - 2 > segMaxY) continue;
           const t = segmentCircleHitT(p.x, p.y, nextX, nextY, a.x, a.y, rad);
           if (t !== null && (!bestHit || t < bestHit.t)) {
@@ -2037,35 +2058,41 @@ export function updateWorldBallistics(
       }
 
       // E. Trees (trunks)
-      for (let ti = 0; ti < world.trees.length; ti++) {
-        const tr = world.trees[ti];
-        const trunkR = Math.max(2.6, Math.min(6.5, (tr.radius || 16) * 0.22));
-        if (tr.x + trunkR < segMinX || tr.x - trunkR > segMaxX || tr.y + trunkR < segMinY || tr.y - trunkR > segMaxY) continue;
-        const t = segmentCircleHitT(p.x, p.y, nextX, nextY, tr.x, tr.y, trunkR);
-        if (t !== null && (!bestHit || t < bestHit.t)) {
-          bestHit = { kind: 'tree', t, x: tr.x, y: tr.y };
+      if (world.trees) {
+        for (let ti = 0; ti < world.trees.length; ti++) {
+          const tr = world.trees[ti];
+          const trunkR = Math.max(2.6, Math.min(6.5, (tr.radius || 16) * 0.22));
+          if (tr.x + trunkR < segMinX || tr.x - trunkR > segMaxX || tr.y + trunkR < segMinY || tr.y - trunkR > segMaxY) continue;
+          const t = segmentCircleHitT(p.x, p.y, nextX, nextY, tr.x, tr.y, trunkR);
+          if (t !== null && (!bestHit || t < bestHit.t)) {
+            bestHit = { kind: 'tree', t, x: tr.x, y: tr.y };
+          }
         }
       }
 
       // F. Solid street props
-      for (let si = 0; si < world.streetProps.length; si++) {
-        const sp = world.streetProps[si];
-        if (sp.type === 'manhole' || sp.type === 'drain_grate' || sp.type === 'flowerbed' || sp.type === 'sandbox') continue;
-        if (sp.x + 8 < segMinX || sp.x - 8 > segMaxX || sp.y + 8 < segMinY || sp.y - 8 > segMaxY) continue;
-        const r = sp.type === 'dumpster' || sp.type === 'kiosk' ? 8.5 : sp.type === 'bench' ? 5.5 : 3.2;
-        const t = segmentCircleHitT(p.x, p.y, nextX, nextY, sp.x, sp.y, r);
-        if (t !== null && (!bestHit || t < bestHit.t)) {
-          const surf = sp.type === 'bench' || sp.type === 'village_well' ? 'wood' : 'metal';
-          bestHit = { kind: 'prop', t, x: sp.x, y: sp.y, surface: surf };
+      if (world.props) {
+        for (let si = 0; si < world.props.length; si++) {
+          const sp = world.props[si];
+          if (sp.type === 'manhole' || sp.type === 'drain_grate' || sp.type === 'flowerbed' || sp.type === 'sandbox') continue;
+          if (sp.x + 8 < segMinX || sp.x - 8 > segMaxX || sp.y + 8 < segMinY || sp.y - 8 > segMaxY) continue;
+          const r = sp.type === 'dumpster' || sp.type === 'kiosk' ? 8.5 : sp.type === 'bench' ? 5.5 : 3.2;
+          const t = segmentCircleHitT(p.x, p.y, nextX, nextY, sp.x, sp.y, r);
+          if (t !== null && (!bestHit || t < bestHit.t)) {
+            const surf = sp.type === 'bench' || sp.type === 'village_well' ? 'wood' : 'metal';
+            bestHit = { kind: 'prop', t, x: sp.x, y: sp.y, surface: surf };
+          }
         }
       }
 
       if (bestHit) {
         const hitX = p.x + (nextX - p.x) * bestHit.t;
         const hitY = p.y + (nextY - p.y) * bestHit.t;
+        const shooterX = p.ownerId === 'player' ? player.x : (p.prevX ?? hitX);
+        const shooterY = p.ownerId === 'player' ? player.y : (p.prevY ?? hitY);
 
         if (bestHit.kind === 'ped') {
-          const result = applyBallisticTraumaToPedestrian(bestHit.ped, p, hitX, hitY, world, nowSec);
+          const result = applyBallisticTraumaToPedestrian(bestHit.ped, p, hitX, hitY, world, shooterX, shooterY, nowSec);
           if (!p.hitEntityIds) p.hitEntityIds = [];
           p.hitEntityIds.push(bestHit.ped.id);
           sound.playWeaponMechanical('flesh_hit', result.penetrated ? 1.0 : 0.45);
@@ -2087,7 +2114,7 @@ export function updateWorldBallistics(
             p.alive = false;
           }
         } else if (bestHit.kind === 'animal') {
-          const result = applyBallisticTraumaToAnimal(bestHit.animal, p, hitX, hitY, world, nowSec);
+          const result = applyBallisticTraumaToAnimal(bestHit.animal, p, hitX, hitY, world, shooterX, shooterY, nowSec);
           if (!p.hitEntityIds) p.hitEntityIds = [];
           p.hitEntityIds.push(bestHit.animal.id);
           sound.playWeaponMechanical('flesh_hit', result.penetrated ? 0.95 : 0.45);

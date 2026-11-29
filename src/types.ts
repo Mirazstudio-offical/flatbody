@@ -4523,5 +4523,7 @@ export interface AnimalAnatomyState {
   lastHitTime: number;
   shooterX?: number;
   shooterY?: number;
+  gunshotCount?: number;
+  pneumaticHitCount?: number;
 }
 

@@ -423,7 +423,7 @@ function drawMagazineSideProfile(
     return;
   }
 
-  if (spec.style === 'linear_clip') {
+  if (spec.style === 'linear_strip') {
     // IZh-61 5-shot linear pellet strip
     ctx.rotate(-0.22);
     ctx.fillStyle = spec.color;
@@ -986,7 +986,8 @@ export function renderWeaponWorldEffects(
   if (world.bulletImpacts && world.bulletImpacts.length > 0) {
     for (let i = 0; i < world.bulletImpacts.length; i++) {
       const m = world.bulletImpacts[i];
-      const alpha = Math.max(0, 1 - m.life / m.maxLife);
+      if (!Number.isFinite(m.x) || !Number.isFinite(m.y) || !Number.isFinite(m.radius) || m.radius <= 0) continue;
+      const alpha = Math.max(0, 1 - m.life / Math.max(0.01, m.maxLife));
       ctx.save();
       ctx.translate(m.x, m.y);
       ctx.globalAlpha = alpha * 0.85;
@@ -1001,7 +1002,7 @@ export function renderWeaponWorldEffects(
         ctx.beginPath();
         ctx.arc(0, 0, m.radius * 0.8, 0, Math.PI * 2);
         for (let k = 0; k < 5; k++) {
-          const a = m.angle + k * 1.25;
+          const a = (m.angle || 0) + k * 1.25;
           ctx.moveTo(0, 0);
           ctx.lineTo(Math.cos(a) * m.radius * 1.9, Math.sin(a) * m.radius * 1.9);
         }
@@ -1023,18 +1024,20 @@ export function renderWeaponWorldEffects(
   if (world.shellCasings && world.shellCasings.length > 0) {
     for (let i = 0; i < world.shellCasings.length; i++) {
       const c = world.shellCasings[i];
-      const alpha = Math.min(1, (c.maxLife - c.life) / 3.0);
+      if (!Number.isFinite(c.x) || !Number.isFinite(c.y) || !Number.isFinite(c.angle)) continue;
+      const cz = Number.isFinite(c.z) ? c.z : 0;
+      const alpha = Math.max(0, Math.min(1, ((c.maxLife || 1) - (c.life || 0)) / 3.0));
       ctx.save();
       ctx.globalAlpha = alpha;
       // Ground shadow
-      if (c.z > 0.3) {
+      if (cz > 0.3) {
         ctx.fillStyle = 'rgba(0,0,0,0.28)';
         ctx.beginPath();
-        ctx.ellipse(c.x + c.z * 0.15, c.y + c.z * 0.25, c.lengthPx * 0.55, c.widthPx * 0.45, c.angle, 0, Math.PI * 2);
+        ctx.ellipse(c.x + cz * 0.15, c.y + cz * 0.25, Math.max(0.2, c.lengthPx * 0.55), Math.max(0.2, c.widthPx * 0.45), c.angle, 0, Math.PI * 2);
         ctx.fill();
       }
       // Casing body
-      ctx.translate(c.x, c.y - c.z * 0.4);
+      ctx.translate(c.x, c.y - cz * 0.4);
       ctx.rotate(c.angle);
       ctx.fillStyle = c.color;
       ctx.fillRect(-c.lengthPx * 0.5, -c.widthPx * 0.5, c.lengthPx, c.widthPx);
@@ -1050,12 +1053,16 @@ export function renderWeaponWorldEffects(
     ctx.lineCap = 'round';
     for (let i = 0; i < world.projectiles.length; i++) {
       const p = world.projectiles[i];
-      const dx = p.x - p.prevX;
-      const dy = p.y - p.prevY;
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.angle)) continue;
+      const px = Number.isFinite(p.prevX) ? p.prevX : p.x;
+      const py = Number.isFinite(p.prevY) ? p.prevY : p.y;
+      const dx = p.x - px;
+      const dy = p.y - py;
       const segLen = Math.hypot(dx, dy);
       const tailLen = Math.min(Math.max(segLen, p.weaponClass === 'pneumatic' ? 3.5 : 8), p.isTracer ? 44 : 26);
       const tx = p.x - Math.cos(p.angle) * tailLen;
       const ty = p.y - Math.sin(p.angle) * tailLen;
+      if (!Number.isFinite(tx) || !Number.isFinite(ty)) continue;
 
       if (p.isTracer) {
         ctx.strokeStyle = p.tracerColor || '#4ade80';
@@ -1104,13 +1111,17 @@ export function renderWeaponWorldEffects(
   if (!active || !rt || player.isInVehicle) return;
 
   const { spec } = active;
+  if (!Number.isFinite(rt.aimWorldX) || !Number.isFinite(rt.aimWorldY) || !Number.isFinite(rt.effectiveAimAngle)) {
+    return;
+  }
   const distToAim = Math.max(24, Math.hypot(rt.aimWorldX - player.x, rt.aimWorldY - player.y));
   // Actual point of aim including real physiological sway & recoil climb
   const reticleX = player.x + Math.cos(rt.effectiveAimAngle) * distToAim;
   const reticleY = player.y + Math.sin(rt.effectiveAimAngle) * distToAim;
+  if (!Number.isFinite(reticleX) || !Number.isFinite(reticleY)) return;
 
   // Cone half-radius in world pixels at the aim distance
-  const spreadPx = Math.max(2.2, Math.min(48, distToAim * Math.tan(rt.currentSpreadRad)));
+  const spreadPx = Math.max(2.2, Math.min(48, distToAim * Math.tan(Number.isFinite(rt.currentSpreadRad) ? rt.currentSpreadRad : 0.04)));
   const invZ = 1 / Math.max(0.45, cameraZoom);
   const tickLen = (4.5 + (1 - rt.aimProgress) * 2.5) * invZ;
   const lineW = Math.max(0.85, 1.2 * invZ);

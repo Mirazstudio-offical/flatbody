@@ -132,6 +132,8 @@ export function ensureAnimalAnatomy(animal: Animal): AnimalAnatomyState {
       consciousness: 100,
       bloodDripTimer: 0,
       lastHitTime: -10,
+      gunshotCount: 0,
+      pneumaticHitCount: 0,
     };
   }
   return animal.anatomy;
@@ -265,6 +267,7 @@ export interface BallisticHitOutcome {
   throughPenetrated: boolean;
   fatal: boolean;
   isNonLethalSting: boolean;
+  energyJ: number;
 }
 
 export function applyBallisticTraumaToPedestrian(
@@ -277,6 +280,10 @@ export function applyBallisticTraumaToPedestrian(
   shooterY: number,
   nowSec: number
 ): BallisticHitOutcome {
+  const safeShooterX = Number.isFinite(shooterX) ? shooterX : ped.x - Math.cos(proj.angle || 0) * 40;
+  const safeShooterY = Number.isFinite(shooterY) ? shooterY : ped.y - Math.sin(proj.angle || 0) * 40;
+  const safeNowSec = Number.isFinite(nowSec) ? nowSec : 0;
+
   const anat = ensurePedestrianAnatomy(ped);
   const zone = resolvePedestrianHitZone(ped, hitX, hitY, proj.angle);
   const zoneNamesRu: Record<keyof BodyPartsMap, string> = {
@@ -304,7 +311,7 @@ export function applyBallisticTraumaToPedestrian(
   const throughPenetrated = penetrated && effectivePen > 48 && energyJ > 320 && !proj.isNonLethal;
 
   anat.lastHitZone = zone;
-  anat.lastHitTime = nowSec;
+  anat.lastHitTime = safeNowSec;
   if (proj.weaponClass === 'pneumatic') anat.pneumaticHitCount += 1;
   else anat.gunshotTraumaCount += 1;
 
@@ -318,27 +325,27 @@ export function applyBallisticTraumaToPedestrian(
 
   // Case A: Stopped by heavy clothing (low-power BB / birdshot on thick winter coat)
   if (!penetrated && !proj.isNonLethal && energyJ < 12 && clothingResist >= 5.5) {
-    pushWound(partList, 'bruise', clamp(bluntSeverity * 0.35, 3, 20), 0, clamp(bluntSeverity * 0.5, 4, 22), proj.caliberMm, false, true, nowSec);
+    pushWound(partList, 'bruise', clamp(bluntSeverity * 0.35, 3, 20), 0, clamp(bluntSeverity * 0.5, 4, 22), proj.caliberMm, false, true, safeNowSec);
     anat.painLevel = clamp(anat.painLevel + 7, 0, 100);
     anat.adrenaline = clamp(anat.adrenaline + 25, 0, 100);
     if (ped.psy) {
       ped.psy.annoyance = clamp(ped.psy.annoyance + 0.65, 0, 1);
       ped.psy.fear = clamp(ped.psy.fear + 0.35, 0, 1);
-      ped.psy.lookTargetX = shooterX;
-      ped.psy.lookTargetY = shooterY;
+      ped.psy.lookTargetX = safeShooterX;
+      ped.psy.lookTargetY = safeShooterY;
       ped.psy.lookTimer = 3.0;
     }
     if (!anat.isDead && ped.state !== 'unconscious') {
-      pedSpeak(ped, pick(PED_PHRASES_AIRGUN_COAT_STOP), 3.0, nowSec, true);
+      pedSpeak(ped, pick(PED_PHRASES_AIRGUN_COAT_STOP), 3.0, safeNowSec, true);
       if ((ped.psy?.bravery ?? 0.5) < 0.55) {
-        triggerPedestrianFlight(ped, shooterX, shooterY, 5.5);
+        triggerPedestrianFlight(ped, safeShooterX, safeShooterY, 5.5);
       } else {
         ped.state = 'startled';
         ped.behaviorTimer = 1.6;
-        ped.angle = Math.atan2(shooterY - ped.y, shooterX - ped.x);
+        ped.angle = Math.atan2(safeShooterY - ped.y, safeShooterX - ped.x);
       }
     }
-    return { hitZoneLabelRu: zoneNamesRu[zone], penetrated: false, throughPenetrated: false, fatal: false, isNonLethalSting: true };
+    return { hitZoneLabelRu: zoneNamesRu[zone], penetrated: false, throughPenetrated: false, fatal: false, isNonLethalSting: true, energyJ };
   }
 
   // Case B: Non-lethal rubber slug or light pneumatic pellet sting
@@ -346,11 +353,11 @@ export function applyBallisticTraumaToPedestrian(
     const isRubberSlug = proj.ammoId === 'ammo_12g_rubber';
     const painAdd = isRubberSlug ? 58 : clamp(10 + energyJ * 1.4, 8, 38);
     const shockAdd = isRubberSlug ? 46 : clamp(4 + energyJ * 0.6, 4, 22);
-    pushWound(partList, 'bruise', isRubberSlug ? 72 : clamp(bluntSeverity * 0.65, 8, 42), 0, painAdd, proj.caliberMm, false, !isRubberSlug, nowSec);
+    pushWound(partList, 'bruise', isRubberSlug ? 72 : clamp(bluntSeverity * 0.65, 8, 42), 0, painAdd, proj.caliberMm, false, !isRubberSlug, safeNowSec);
     if (!isRubberSlug && energyJ > 5.5 && zone === 'head') {
       // Bare face/skin pellet laceration
-      pushWound(partList, 'bleeding', 18, 12, 26, proj.caliberMm, true, true, nowSec);
-      addOrGrowFluidStain(world, hitX, hitY, 'blood', 1.4);
+      pushWound(partList, 'bleeding', 18, 12, 26, proj.caliberMm, true, true, safeNowSec);
+      addOrGrowFluidStain(world, hitX, hitY, 'blood');
     }
     if (isRubberSlug && (zone === 'torso' || zone === 'head') && Math.random() < 0.35) {
       pushWound(partList, 'fracture', 42, 0, 48, proj.caliberMm, false, false, nowSec);
@@ -385,11 +392,11 @@ export function applyBallisticTraumaToPedestrian(
         ped.psy.fear = clamp(ped.psy.fear + (isRubberSlug ? 0.9 : 0.55), 0, 1);
         ped.psy.annoyance = clamp(ped.psy.annoyance + 0.7, 0, 1);
       }
-      pedSpeak(ped, pick(PED_PHRASES_AIRGUN_STING_ANGRY), 3.2, nowSec, true);
-      triggerPedestrianFlight(ped, shooterX, shooterY, isRubberSlug ? 10 : 6.5);
+      pedSpeak(ped, pick(PED_PHRASES_AIRGUN_STING_ANGRY), 3.2, safeNowSec, true);
+      triggerPedestrianFlight(ped, safeShooterX, safeShooterY, isRubberSlug ? 10 : 6.5);
     }
 
-    return { hitZoneLabelRu: zoneNamesRu[zone], penetrated: false, throughPenetrated: false, fatal: false, isNonLethalSting: true };
+    return { hitZoneLabelRu: zoneNamesRu[zone], penetrated: false, throughPenetrated: false, fatal: false, isNonLethalSting: true, energyJ };
   }
 
   // Case C: Penetrating ballistic trauma (Firearms, high-power PCP/Magnum airguns)
@@ -487,8 +494,8 @@ export function applyBallisticTraumaToPedestrian(
   if (ped.psy) {
     ped.psy.fear = 1.0;
     ped.psy.arousal = 1.0;
-    ped.psy.lastThreatX = shooterX;
-    ped.psy.lastThreatY = shooterY;
+    ped.psy.lastThreatX = safeShooterX;
+    ped.psy.lastThreatY = safeShooterY;
   }
 
   // Physical momentum knockback
@@ -511,9 +518,9 @@ export function applyBallisticTraumaToPedestrian(
       anat.parts.rightLeg.some((w) => w.type === 'fracture');
     if (hasLegFracture) {
       ped.state = 'crawling_injured';
-      ped.angle = Math.atan2(ped.y - shooterY, ped.x - shooterX);
+      ped.angle = Math.atan2(ped.y - safeShooterY, ped.x - safeShooterX);
     } else {
-      triggerPedestrianFlight(ped, shooterX, shooterY, 12.0);
+      triggerPedestrianFlight(ped, safeShooterX, safeShooterY, 12.0);
     }
   }
 
@@ -523,6 +530,7 @@ export function applyBallisticTraumaToPedestrian(
     throughPenetrated,
     fatal: instantFatal,
     isNonLethalSting: false,
+    energyJ,
   };
 }
 
@@ -549,7 +557,7 @@ function killPedestrian(
     ped.bio.knockdownVelY = Math.sin(impactAngle) * impulseVel;
     ped.bio.injuryLevel = 100;
   }
-  addOrGrowFluidStain(world, ped.x, ped.y, 'blood', 3.2);
+  addOrGrowFluidStain(world, ped.x, ped.y, 'blood');
 }
 
 function triggerPedestrianFlight(ped: Pedestrian, threatX: number, threatY: number, duration: number): void {
@@ -606,7 +614,7 @@ export function updatePedestrianAnatomy(
       anat.bloodDripTimer += dt;
       if (anat.bloodDripTimer > 1.8) {
         anat.bloodDripTimer = 0;
-        addOrGrowFluidStain(world, ped.x + (Math.random() - 0.5) * 3, ped.y + (Math.random() - 0.5) * 3, 'blood', 1.8);
+        addOrGrowFluidStain(world, ped.x + (Math.random() - 0.5) * 3, ped.y + (Math.random() - 0.5) * 3, 'blood');
       }
     }
     return true;
@@ -656,8 +664,7 @@ export function updatePedestrianAnatomy(
         world,
         ped.x + (Math.random() - 0.5) * 2.5,
         ped.y + (Math.random() - 0.5) * 2.5,
-        'blood',
-        clamp(0.9 + totalBleedRate * 0.022, 0.9, 2.8)
+        'blood'
       );
     }
   }
@@ -787,6 +794,10 @@ export function applyBallisticTraumaToAnimal(
   shooterY: number,
   nowSec: number
 ): BallisticHitOutcome {
+  const safeShooterX = Number.isFinite(shooterX) ? shooterX : animal.x - Math.cos(proj.angle || 0) * 40;
+  const safeShooterY = Number.isFinite(shooterY) ? shooterY : animal.y - Math.sin(proj.angle || 0) * 40;
+  const safeNowSec = Number.isFinite(nowSec) ? nowSec : 0;
+
   const anat = ensureAnimalAnatomy(animal);
   const cfg = ANIMAL_SPECIES_CONFIG[animal.species];
   const zone = resolveAnimalHitZone(animal, hitX, hitY);
@@ -806,23 +817,26 @@ export function applyBallisticTraumaToAnimal(
 
   // Species mass & hide/skull thickness scaling
   // Squirrel 0.4kg -> hide 1, Hare 4.5kg -> hide 2.5, Roe deer 28kg -> hide 7, Boar 135kg -> hide 19 (tough shield!), Bear 265kg -> hide 22, Moose 470kg -> hide 24
-  let hideResist = Math.pow(Math.max(0.4, animal.massKg), 0.44) * 1.6;
+  const massKg = Math.max(0.4, Number.isFinite(animal.massKg) ? animal.massKg : cfg?.baseMassKg ?? 18);
+  let hideResist = Math.pow(massKg, 0.44) * 1.6;
   if (animal.species === 'wild_boar') hideResist *= 1.32; // Boar cartilaginous shoulder shield
   if (animal.species === 'bear') hideResist *= 1.25;      // Dense fur + fat + thick skull
-  if (zone === 'head' && animal.massKg > 80) hideResist *= 1.35; // Thick skull plate
+  if (zone === 'head' && massKg > 80) hideResist *= 1.35; // Thick skull plate
 
   const effectivePen = Math.max(0, proj.penetration - hideResist * 0.65);
   const minPenEnergy = hideResist * 1.35;
   const penetrated = !proj.isNonLethal && (effectivePen > 3.5 || energyJ > minPenEnergy * 1.4);
-  const throughPenetrated = penetrated && effectivePen > hideResist * 1.8 && energyJ > animal.massKg * 4.5;
+  const throughPenetrated = penetrated && effectivePen > hideResist * 1.8 && energyJ > massKg * 4.5;
 
   anat.lastHitZone = zone;
-  anat.lastHitTime = nowSec;
-  anat.shooterX = shooterX;
-  anat.shooterY = shooterY;
-  animal.lastHitTime = nowSec;
-  animal.threatX = shooterX;
-  animal.threatY = shooterY;
+  anat.lastHitTime = safeNowSec;
+  anat.shooterX = safeShooterX;
+  anat.shooterY = safeShooterY;
+  if (proj.weaponClass === 'pneumatic') anat.pneumaticHitCount = (anat.pneumaticHitCount || 0) + 1;
+  else anat.gunshotCount = (anat.gunshotCount || 0) + 1;
+  animal.lastHitTime = safeNowSec;
+  animal.threatX = safeShooterX;
+  animal.threatY = safeShooterY;
 
   // Mass-normalized trauma intensity (small animals suffer catastrophic trauma from 15J pellets; moose shrugs off 15J!)
   const massFactor = Math.pow(Math.max(0.4, animal.massKg) / 35, 0.52);
@@ -831,15 +845,15 @@ export function applyBallisticTraumaToAnimal(
 
   // Case A: Non-penetrating hit (weak BB / rubber bullet / birdshot on thick-hided megafauna)
   if (!penetrated) {
-    pushWound(anat.zones[zone], 'bruise', clamp(severity * 0.5, 4, 35), 0, clamp(severity * 0.85, 8, 55), proj.caliberMm, false, true, nowSec);
+    pushWound(anat.zones[zone], 'bruise', clamp(severity * 0.5, 4, 35), 0, clamp(severity * 0.85, 8, 55), proj.caliberMm, false, true, safeNowSec);
     anat.painLevel = clamp(anat.painLevel + clamp(severity * 0.7, 8, 42), 0, 100);
     anat.adrenaline = clamp(anat.adrenaline + 55, 0, 100);
     animal.hp = Math.max(1, animal.hp - Math.max(1, animal.maxHp * rawDamageRatio * 0.14));
 
     if (animal.state !== 'dead') {
-      reactAnimalToTrauma(animal, cfg, shooterX, shooterY, rawDamageRatio, false, world);
+      reactAnimalToTrauma(animal, cfg, safeShooterX, safeShooterY, rawDamageRatio, false, world);
     }
-    return { hitZoneLabelRu: zoneNamesRu[zone], penetrated: false, throughPenetrated: false, fatal: false, isNonLethalSting: true };
+    return { hitZoneLabelRu: zoneNamesRu[zone], penetrated: false, throughPenetrated: false, fatal: false, isNonLethalSting: true, energyJ };
   }
 
   // Case B: Penetrating anatomical wound
@@ -917,12 +931,12 @@ export function applyBallisticTraumaToAnimal(
     animal.deadTimer = 0;
     animal.injuryLevel = 1;
     anat.consciousness = 0;
-    addOrGrowFluidStain(world, animal.x, animal.y, 'blood', clamp(1.8 + Math.sqrt(animal.massKg) * 0.14, 1.8, 5.2));
+    addOrGrowFluidStain(world, animal.x, animal.y, 'blood');
   } else if (brokenLegCount >= 2 || anat.shockLevel >= 84 || (zone === 'head' && anat.cnsDamage >= 45)) {
     animal.state = 'knocked_down';
     animal.knockdownTimer = clamp(2.8 + anat.shockLevel * 0.05, 2.5, 8.0);
   } else {
-    reactAnimalToTrauma(animal, cfg, shooterX, shooterY, rawDamageRatio, true, world);
+    reactAnimalToTrauma(animal, cfg, safeShooterX, safeShooterY, rawDamageRatio, true, world);
   }
 
   return {
@@ -931,12 +945,13 @@ export function applyBallisticTraumaToAnimal(
     throughPenetrated,
     fatal: animal.state === 'dead',
     isNonLethalSting: false,
+    energyJ,
   };
 }
 
 function reactAnimalToTrauma(
   animal: Animal,
-  cfg: (typeof ANIMAL_SPECIES_CONFIG)[Animal['species']],
+  cfg: (typeof ANIMAL_SPECIES_CONFIG)[Animal['species']] | undefined,
   shooterX: number,
   shooterY: number,
   damageRatio: number,
@@ -946,7 +961,7 @@ function reactAnimalToTrauma(
   const distToShooter = Math.hypot(shooterX - animal.x, shooterY - animal.y);
 
   // Hedgehogs curl defensively on sting/threat
-  if (cfg.curlsOnThreat) {
+  if (cfg?.curlsOnThreat) {
     animal.state = 'curled';
     animal.stateTimer = 7.0;
     animal.fear = 1.0;
@@ -955,8 +970,8 @@ function reactAnimalToTrauma(
 
   // Aggressive/territorial megafauna & predators: wounded bear, boar, moose, wolf counter-charge!
   const enragedCharge =
-    cfg.canChargeHuman &&
-    distToShooter < Math.max(cfg.chargeDist * 2.1, 240) &&
+    !!cfg?.canChargeHuman &&
+    distToShooter < Math.max((cfg?.chargeDist || 120) * 2.1, 240) &&
     (animal.species === 'bear' ||
       animal.species === 'wild_boar' ||
       (animal.species === 'moose' && (animal.temperament !== 'timid' || distToShooter < 150)) ||
@@ -1041,8 +1056,7 @@ export function updateAnimalAnatomy(
         world,
         animal.x + (Math.random() - 0.5) * 2.5,
         animal.y + (Math.random() - 0.5) * 2.5,
-        'blood',
-        clamp(0.85 + Math.sqrt(animal.massKg) * 0.09, 0.9, 3.0)
+        'blood'
       );
     }
   }
@@ -1076,7 +1090,7 @@ export function updateAnimalAnatomy(
     animal.deadTimer = 0;
     animal.injuryLevel = 1;
     anat.consciousness = 0;
-    addOrGrowFluidStain(world, animal.x, animal.y, 'blood', clamp(2.0 + Math.sqrt(animal.massKg) * 0.14, 2.0, 5.2));
+    addOrGrowFluidStain(world, animal.x, animal.y, 'blood');
   } else if (anat.shockLevel >= 78 && anat.adrenaline < 24 && animal.state !== 'knocked_down') {
     animal.state = 'knocked_down';
     animal.knockdownTimer = 6.0;
@@ -1096,7 +1110,8 @@ export function broadcastGunshotAlert(
   isFirearm: boolean,
   nowSec: number
 ): void {
-  const radSq = alertRadiusPx * alertRadiusPx;
+  const safeRadius = Math.max(1, alertRadiusPx);
+  const radSq = safeRadius * safeRadius;
 
   // 1. Pedestrian psychological & acoustic response
   if (world.pedestrians) {
@@ -1110,7 +1125,7 @@ export function broadcastGunshotAlert(
       if (dSq > radSq) continue;
 
       const dist = Math.sqrt(dSq);
-      const prox = 1 - dist / alertRadiusPx; // 0..1 closeness
+      const prox = 1 - dist / safeRadius; // 0..1 closeness
       const psy = ped.psy;
       const neurotic = psy?.neuroticism ?? 0.5;
       const bravery = psy?.bravery ?? 0.5;
@@ -1194,8 +1209,8 @@ export function broadcastGunshotAlert(
         continue;
       }
 
-      a.fear = clamp(a.fear + 0.55 + prox * 0.45, 0, 1);
-      if (cfg.curlsOnThreat && dist < 240) {
+      a.fear = clamp((a.fear || 0) + 0.55 + prox * 0.45, 0, 1);
+      if (cfg?.curlsOnThreat && dist < 240) {
         a.state = 'curled';
         a.stateTimer = 6.0;
       } else if (a.state !== 'charging') {
@@ -1216,15 +1231,14 @@ export function spawnBloodImpactEffects(
   bulletAngle: number,
   intensity: number
 ): void {
-  addOrGrowFluidStain(world, x, y, 'blood', clamp(1.3 + intensity * 1.4, 1.1, 3.6));
+  addOrGrowFluidStain(world, x, y, 'blood');
   // Exit spray stain slightly forward along trajectory
   if (intensity > 0.7) {
     addOrGrowFluidStain(
       world,
       x + Math.cos(bulletAngle) * (4 + intensity * 3),
       y + Math.sin(bulletAngle) * (4 + intensity * 3),
-      'blood',
-      clamp(0.9 + intensity * 1.1, 0.9, 2.8)
+      'blood'
     );
   }
   const count = Math.min(12, Math.max(3, Math.round(4 + intensity * 5)));

@@ -9960,7 +9960,7 @@ export class GameRenderer {
       const nowWpnSec = performance.now() * 0.001;
       if (player.leftHandItem) {
         if (isWeaponItemId(player.leftHandItem.itemId)) {
-          drawHeldWeaponTopDown(ctx, player, player.leftHandItem, pose, 'left', nowWpnSec);
+          drawHeldWeaponTopDown(ctx, player as Player, player.leftHandItem, pose, 'left', nowWpnSec);
         } else {
           const hx = pose.props.handItemL ? pose.props.handItemL.x : pose.armL.hand.x + 0.8;
           const hy = pose.props.handItemL ? pose.props.handItemL.y : pose.armL.hand.y;
@@ -9969,7 +9969,7 @@ export class GameRenderer {
       }
       if (player.rightHandItem) {
         if (isWeaponItemId(player.rightHandItem.itemId)) {
-          drawHeldWeaponTopDown(ctx, player, player.rightHandItem, pose, 'right', nowWpnSec);
+          drawHeldWeaponTopDown(ctx, player as Player, player.rightHandItem, pose, 'right', nowWpnSec);
         } else {
           const hx = pose.props.handItemR ? pose.props.handItemR.x : pose.armR.hand.x + 0.8;
           const hy = pose.props.handItemR ? pose.props.handItemR.y : pose.armR.hand.y;

@@ -333,6 +333,8 @@ export const CATEGORY_THERMAL_DEFAULTS: Record<ItemCategory, { heatLossRate: num
   medical: { heatLossRate: 0.0025, heatRetention: 0.45 },
   furniture: { heatLossRate: 0.0012, heatRetention: 0.65 },
   valuable: { heatLossRate: 0.0060, heatRetention: 0.15 },
+  weapon: { heatLossRate: 0.0055, heatRetention: 0.20 },
+  ammo: { heatLossRate: 0.0045, heatRetention: 0.30 },
   misc: { heatLossRate: 0.0030, heatRetention: 0.40 },
   trash: { heatLossRate: 0.0040, heatRetention: 0.30 }
 };
