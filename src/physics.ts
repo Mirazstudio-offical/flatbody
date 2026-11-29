@@ -8826,13 +8826,42 @@ export function updateVehiclePhysics(
   // Update headlight thermal inertia / fade state
   getVehicleHeadlightDynamicState(vehicle, dt);
 
-  // Smoothly recover ghosting alpha over time when no priority-pass / deadlock ghosting is active
+  // Smoothly recover ghosting alpha over time when no priority-pass / deadlock ghosting is active.
+  // CRITICAL: Never cross the 0.85 collision re-enable threshold while overlapping or inside safe
+  // clearance of another vehicle, otherwise hard OBB collision snaps on mid-overlap and causes spinouts.
   const nowSecPhys = performance.now() / 1000;
   const holdGhosting =
     (vehicle.priorityPassUntil !== undefined && nowSecPhys < vehicle.priorityPassUntil) ||
     ((vehicle.sirenOn || (vehicle as any).isFireDispatch) && (vehicle.stuckTimer || 0) > 1.5);
   if (!holdGhosting && vehicle.ghostingAlpha !== undefined && vehicle.ghostingAlpha < 1.0) {
-    vehicle.ghostingAlpha = Math.min(1.0, vehicle.ghostingAlpha + dt * 1.5);
+    let overlappingNearbyVehicle = false;
+    if (vehicle.ghostingAlpha < 0.85 && !vehicle.isPlayerControlled) {
+      for (let i = 0; i < nearbyVehicles.length; i++) {
+        const other = nearbyVehicles[i];
+        if (other === vehicle || other.id === vehicle.id) continue;
+        if (
+          vehicle.trailerId === other.id ||
+          vehicle.towedById === other.id ||
+          other.trailerId === vehicle.id ||
+          other.towedById === vehicle.id
+        ) {
+          continue;
+        }
+        const dx = other.x - vehicle.x;
+        const dy = other.y - vehicle.y;
+        const safeR = (vehicle.length + other.length) * 0.5 + 18;
+        if (dx * dx + dy * dy < safeR * safeR) {
+          overlappingNearbyVehicle = true;
+          break;
+        }
+      }
+    }
+    if (overlappingNearbyVehicle) {
+      // Hold safely below 0.85 (physics collision gate) and 0.82 (AI radar gate) until clear
+      vehicle.ghostingAlpha = Math.min(0.75, vehicle.ghostingAlpha + dt * 0.5);
+    } else {
+      vehicle.ghostingAlpha = Math.min(1.0, vehicle.ghostingAlpha + dt * 1.5);
+    }
   }
 
   const cfg = CAR_CONFIGS[vehicle.type] || CAR_CONFIGS.sedan;
