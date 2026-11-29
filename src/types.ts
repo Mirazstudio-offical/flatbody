@@ -3837,6 +3837,7 @@ export interface GpsDestination {
   name?: string;
 }
 
+/** Кольцевая дорожная развязка в статической карте (public/map.json). */
 export interface Roundabout {
   id: string;
   x: number;
