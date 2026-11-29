@@ -2884,6 +2884,110 @@ export class GameRenderer {
       }
     }
 
+    // Dedicated Circular Roundabouts (Кольцевые развязки)
+    if (world.roundabouts && world.roundabouts.length > 0) {
+      for (const rb of world.roundabouts) {
+        const pad = rb.radius + 20;
+        if (rb.x + pad < minX || rb.x - pad > maxX || rb.y + pad < minY || rb.y - pad > maxY) continue;
+
+        ctx.save();
+        // 1. Outer paved asphalt disc
+        ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
+        ctx.beginPath();
+        safeArc(ctx, rb.x, rb.y, rb.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (surfWet > 0.10 && !isFrozenGround) {
+          ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
+          ctx.beginPath();
+          safeArc(ctx, rb.x, rb.y, rb.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 2. Subtle dark curb lip + outer white edge marking
+        ctx.strokeStyle = 'rgba(20, 22, 26, 0.45)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        safeArc(ctx, rb.x, rb.y, rb.radius - 1, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 3. Circulating tire wear & dashed white lane divider (for 2-lane roundabouts)
+        const ringWidth = rb.radius - rb.innerRadius;
+        const midR = (rb.radius + rb.innerRadius) / 2;
+        if (ringWidth >= 68) {
+          ctx.strokeStyle = roadSnow > 0.15 ? 'rgba(20, 24, 32, 0.24)' : 'rgba(14, 16, 20, 0.16)';
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          safeArc(ctx, rb.x, rb.y, rb.innerRadius + ringWidth * 0.26, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          safeArc(ctx, rb.x, rb.y, rb.innerRadius + ringWidth * 0.74, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#f8fafc';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([12, 16]);
+          ctx.beginPath();
+          safeArc(ctx, rb.x, rb.y, midR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Inner asphalt edge line around island
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        safeArc(ctx, rb.x, rb.y, rb.innerRadius + 3, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 4. Raised central landscaped island
+        // Drop shadow from NW sun
+        ctx.fillStyle = 'rgba(8, 10, 14, 0.35)';
+        ctx.beginPath();
+        safeArc(ctx, rb.x + 3, rb.y + 3, rb.innerRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Granite curb ring
+        ctx.fillStyle = '#475569';
+        ctx.beginPath();
+        safeArc(ctx, rb.x, rb.y, rb.innerRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        safeArc(ctx, rb.x, rb.y, rb.innerRadius - 1, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Seasonal inner turf
+        const islandTurfR = Math.max(8, rb.innerRadius - 6);
+        ctx.fillStyle = isSnowy ? '#e2e8f0' : (isAutumn ? '#6e4e1c' : '#3a5425');
+        ctx.beginPath();
+        safeArc(ctx, rb.x, rb.y, islandTurfR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Decorative inner gravel / stone plaza ring & centerpiece
+        if (islandTurfR >= 24) {
+          ctx.strokeStyle = isSnowy ? 'rgba(148, 163, 184, 0.6)' : 'rgba(255, 255, 255, 0.14)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          safeArc(ctx, rb.x, rb.y, islandTurfR * 0.65, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = isSnowy ? '#cbd5e1' : '#64748b';
+          ctx.beginPath();
+          safeArc(ctx, rb.x, rb.y, Math.max(7, islandTurfR * 0.24), 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = isSnowy ? '#f8fafc' : '#94a3b8';
+          ctx.beginPath();
+          safeArc(ctx, rb.x - 1, rb.y - 1, Math.max(4, islandTurfR * 0.14), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
     // Road Markings (Clean standard road paint: double yellow lines, dashed lane dividers, edge lines)
     for (const road of roads) {
       // Dirt roads and roundabouts do not use standard rectangular paint markings
@@ -3049,6 +3153,32 @@ export class GameRenderer {
               }
               ctx.stroke();
             }
+          }
+
+          // White Dashed Lane Dividers for 4-lane curved boulevards
+          if (road.lanes === 4 && !road.isDirt && !road.isGravel) {
+            const laneW = road.width / 4;
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([12, 16]);
+            for (const side of [-1, 1]) {
+              ctx.beginPath();
+              for (let i = 0; i < n; i++) {
+                let dx = 0, dy = 0;
+                if (i === 0) { dx = pts[1].x - pts[0].x; dy = pts[1].y - pts[0].y; }
+                else if (i === n - 1) { dx = pts[n - 1].x - pts[n - 2].x; dy = pts[n - 1].y - pts[n - 2].y; }
+                else { dx = pts[i + 1].x - pts[i - 1].x; dy = pts[i + 1].y - pts[i - 1].y; }
+                const len = Math.hypot(dx, dy) || 1;
+                const nx = -dy / len;
+                const ny = dx / len;
+                const px = pts[i].x + nx * laneW * side;
+                const py = pts[i].y + ny * laneW * side;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+              }
+              ctx.stroke();
+            }
+            ctx.setLineDash([]);
           }
 
           // White Outer Edge Lines
@@ -9090,7 +9220,7 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 7. Intersections & Parking Lots (MAT_ASPHALT = 128)
+    // 7. Intersections, Roundabouts & Parking Lots (MAT_ASPHALT = 128)
     ctx.fillStyle = 'rgb(128, 180, 128)';
     if (world.intersections) {
       for (let i = 0; i < world.intersections.length; i++) {
@@ -9098,6 +9228,30 @@ export class GameRenderer {
         if (inter.x + inter.width < minX || inter.x - inter.width > maxX || inter.y + inter.height < minY || inter.y - inter.height > maxY) continue;
         ctx.fillRect(inter.x - inter.width * 0.5, inter.y - inter.height * 0.5, inter.width, inter.height);
       }
+    }
+    if (world.roundabouts) {
+      for (let i = 0; i < world.roundabouts.length; i++) {
+        const rb = world.roundabouts[i];
+        const pad = rb.radius + 10;
+        if (rb.x + pad < minX || rb.x - pad > maxX || rb.y + pad < minY || rb.y - pad > maxY) continue;
+        ctx.fillStyle = 'rgb(128, 135, 128)';
+        ctx.beginPath();
+        safeArc(ctx, rb.x, rb.y, rb.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        const midR = (rb.radius + rb.innerRadius) * 0.5;
+        ctx.strokeStyle = 'rgb(128, 235, 128)';
+        ctx.lineWidth = Math.max(10, (rb.radius - rb.innerRadius) * 0.45);
+        ctx.beginPath();
+        safeArc(ctx, rb.x, rb.y, midR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgb(32, 160, 128)';
+        ctx.beginPath();
+        safeArc(ctx, rb.x, rb.y, rb.innerRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgb(128, 180, 128)';
     }
     if (world.parkings) {
       for (let i = 0; i < world.parkings.length; i++) {

@@ -1056,6 +1056,13 @@ export function buildRoadNavGraph(world: GameWorld): BuiltNavGraph {
     for (const fromLane of roadLanes) {
       const endPt = fromLane.waypoints[fromLane.waypoints.length - 1];
       const endDir = fromLane.endAngle;
+      // Never synthesize a U-turn on a road that explicitly exits straight onto a highway segment (e.g. city exit -> M-12)
+      const connectsToHighway = fromLane.explicitConnections.some(
+        (c) => c.turnType === 'straight' && c.targetLaneId.startsWith('road_highway_')
+      );
+      if (connectsToHighway && !fromLane.road.id.startsWith('road_highway_')) {
+        continue;
+      }
       // Only at real intersections or highway ends (never mid-block)
       if (!isInsideIntersectionBox(endPt) && laneHasOutgoingConn.has(fromLane.laneId)) {
         continue;

@@ -4835,6 +4835,37 @@ export function updateAITraffic(
               }
             }
           }
+        } else if (
+          candidateConn.priority === 'yield' &&
+          candidateConn.yieldToLaneIds &&
+          candidateConn.yieldToLaneIds.length > 0 &&
+          currentLane.waypoints.length > 0
+        ) {
+          const entryPt = currentLane.waypoints[currentLane.waypoints.length - 1];
+          const dx = entryPt.x - car.x;
+          const dy = entryPt.y - car.y;
+          const distToEntry = Math.hypot(dx, dy);
+          const longitudinalDist = dx * carCos + dy * carSin;
+          const yieldLookahead = Math.max(150, Math.min(360, 60 + car.speed * 1.4));
+          if (distToEntry < yieldLookahead && longitudinalDist >= -10) {
+            const nearbyCars = vehGrid ? vehGrid.queryRadius(entryPt.x, entryPt.y, 260) : world.vehicles;
+            let conflict = false;
+            for (const mCar of nearbyCars) {
+              if (mCar.isParked || mCar.id === car.id) continue;
+              const onYieldLane =
+                candidateConn.yieldToLaneIds.includes(mCar.currentLaneId) ||
+                (mCar.currentConnection && candidateConn.yieldToLaneIds.includes(mCar.currentConnection.targetLaneId));
+              if (onYieldLane && Math.hypot(mCar.x - entryPt.x, mCar.y - entryPt.y) < 175) {
+                conflict = true;
+                break;
+              }
+            }
+            if (conflict) {
+              mustStopAtStopLine = true;
+              stopLineDist = distToEntry;
+              car.aiState = 'yielding';
+            }
+          }
         }
       }
     } else {
@@ -6310,66 +6341,59 @@ function reacquireClosestLane(car: Vehicle, world: GameWorld) {
   for (const road of world.roads) {
     if (!road.lanePaths) continue;
     for (const lane of road.lanePaths) {
-      if (!lane.waypoints || lane.waypoints.length === 0) continue;
+      if (!lane.waypoints || lane.waypoints.length < 2) continue;
 
-      const laneCos = Math.cos(lane.direction);
-      const laneSin = Math.sin(lane.direction);
+      let bestSegDist = Infinity;
+      let bestSegAngle = lane.direction;
+      let bestWpIdx = 1;
+      let bestRatio = 0;
 
-      const headingDiff = Math.abs(angleDiff(lane.direction, car.angle));
+      for (let wi = 0; wi < lane.waypoints.length - 1; wi++) {
+        const pA = lane.waypoints[wi];
+        const pB = lane.waypoints[wi + 1];
+        const sDx = pB.x - pA.x;
+        const sDy = pB.y - pA.y;
+        const sLenSq = sDx * sDx + sDy * sDy;
+        if (sLenSq < 0.01) continue;
+        const t = Math.max(0, Math.min(1, ((car.x - pA.x) * sDx + (car.y - pA.y) * sDy) / sLenSq));
+        const px = pA.x + sDx * t;
+        const py = pA.y + sDy * t;
+        const d = Math.hypot(car.x - px, car.y - py);
+        if (d < bestSegDist) {
+          bestSegDist = d;
+          bestSegAngle = Math.atan2(sDy, sDx);
+          bestWpIdx = wi + 1;
+          bestRatio = (wi + t) / (lane.waypoints.length - 1);
+        }
+      }
 
-      const pStart = lane.waypoints[0];
-      const pEnd = lane.waypoints[lane.waypoints.length - 1];
-      const segDx = pEnd.x - pStart.x;
-      const segDy = pEnd.y - pStart.y;
-      const segLenSq = segDx * segDx + segDy * segDy;
-      if (segLenSq === 0) continue;
-
-      const projRatio = ((car.x - pStart.x) * segDx + (car.y - pStart.y) * segDy) / segLenSq;
-      const perpDist = Math.abs((car.x - pStart.x) * segDy - (car.y - pStart.y) * segDx) / Math.sqrt(segLenSq);
-
+      const headingDiff = Math.abs(angleDiff(bestSegAngle, car.angle));
       let endPenalty = 0;
-      if (projRatio > 1.05) endPenalty = (projRatio - 1.05) * 400;
-      else if (projRatio < -0.2) endPenalty = (-0.2 - projRatio) * 100;
+      if (bestRatio > 0.96 && bestWpIdx === lane.waypoints.length - 1) {
+        const pLast = lane.waypoints[lane.waypoints.length - 1];
+        const wpAhead = (pLast.x - car.x) * Math.cos(bestSegAngle) + (pLast.y - car.y) * Math.sin(bestSegAngle);
+        if (wpAhead <= 0) endPenalty = 2000;
+      }
 
       // Heavy penalty for perpendicular or opposing lanes to prevent turning onto cross-streets
       const anglePenalty = headingDiff > 0.75 ? 8000 + headingDiff * 500 : headingDiff * 150;
-      let totalScore = perpDist + anglePenalty + endPenalty;
+      const totalScore = bestSegDist + anglePenalty + endPenalty;
 
       if (!bestCandidate || totalScore < bestCandidate.score) {
-        let wpIdx = 0;
-        for (let i = 0; i < lane.waypoints.length; i++) {
-          const wp = lane.waypoints[i];
-          const wpAhead = (wp.x - car.x) * laneCos + (wp.y - car.y) * laneSin;
-          if (wpAhead > 5) {
-            wpIdx = i;
-            break;
-          }
-          wpIdx = i;
-        }
-
-        // If the car is past the last waypoint, heavily penalize this lane
-        // so it prefers to pick the next road segment instead.
-        if (wpIdx === lane.waypoints.length - 1) {
-          const wp = lane.waypoints[wpIdx];
-          const wpAhead = (wp.x - car.x) * laneCos + (wp.y - car.y) * laneSin;
-          if (wpAhead <= 0) {
-            totalScore += 2000;
-          }
-        }
-
-        if (!bestCandidate || totalScore < bestCandidate.score) {
-          bestCandidate = {
-            lane,
-            targetWpIndex: wpIdx,
-            score: totalScore
-          };
-        }
+        bestCandidate = {
+          lane,
+          targetWpIndex: bestWpIdx,
+          score: totalScore
+        };
       }
     }
   }
 
   if (bestCandidate) {
     const lane = bestCandidate.lane;
+    const wpTarget = lane.waypoints[bestCandidate.targetWpIndex] || lane.waypoints[lane.waypoints.length - 1];
+    const wpPrev = lane.waypoints[Math.max(0, bestCandidate.targetWpIndex - 1)];
+    const segHeading = Math.atan2(wpTarget.y - wpPrev.y, wpTarget.x - wpPrev.x) || lane.direction;
     car.currentLaneId = lane.laneId;
     car.routeWaypoints = [...lane.waypoints];
     car.targetWaypointIndex = bestCandidate.targetWpIndex;
@@ -6380,9 +6404,9 @@ function reacquireClosestLane(car: Vehicle, world: GameWorld) {
 
     // Do NOT abruptly snap car.angle by 90 degrees!
     // Pure Pursuit will smoothly align the vehicle's wheels and heading towards the new waypoint.
-    const hDiff = Math.abs(angleDiff(lane.direction, car.angle));
+    const hDiff = Math.abs(angleDiff(segHeading, car.angle));
     if (hDiff > 1.5 && Math.abs(car.speed) < 2) {
-      car.angle = lane.direction;
+      car.angle = segHeading;
     }
   }
 }
