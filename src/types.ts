@@ -975,6 +975,7 @@ export interface Vehicle {
   routeWaypoints: Vector2D[];
   aiState: 'driving' | 'stopping_light' | 'in_intersection' | 'stopping_obstacle' | 'yielding' | 'waiting' | 'reversing' | 'parked' | 'lane_changing' | 'overtaking' | 'avoiding_obstacle' | 'evading' | 'spinout' | 'wrecked';
   reverseTimer?: number;
+  consecutiveReverses?: number;
   recoverySteer?: number;
   recoveryTargetAngle?: number;
   driverProfile?: DriverProfile;
@@ -986,6 +987,7 @@ export interface Vehicle {
   avoidancePhase?: 'none' | 'signaling' | 'swerving' | 'passing' | 'returning' | 'emergency_evading';
   avoidanceObstacleId?: string | null;  // ID of vehicle or prop being bypassed
   avoidanceWaitTimer?: number;          // Time waited behind obstacle before committing to maneuver
+  avoidanceTimer?: number;              // Elapsed time in active avoidance/evasion maneuver
   avoidanceCooldown?: number;           // Cooldown before initiating another bypass
   avoidanceSpline?: {
     startOffset: number;

@@ -8826,9 +8826,13 @@ export function updateVehiclePhysics(
   // Update headlight thermal inertia / fade state
   getVehicleHeadlightDynamicState(vehicle, dt);
 
-  // Smoothly recover ghosting alpha over time for all vehicles if below 1.0
-  if (vehicle.ghostingAlpha !== undefined && vehicle.ghostingAlpha < 1.0) {
-    vehicle.ghostingAlpha = Math.min(1.0, vehicle.ghostingAlpha + dt * 2.0);
+  // Smoothly recover ghosting alpha over time when no priority-pass / deadlock ghosting is active
+  const nowSecPhys = performance.now() / 1000;
+  const holdGhosting =
+    (vehicle.priorityPassUntil !== undefined && nowSecPhys < vehicle.priorityPassUntil) ||
+    ((vehicle.sirenOn || (vehicle as any).isFireDispatch) && (vehicle.stuckTimer || 0) > 1.5);
+  if (!holdGhosting && vehicle.ghostingAlpha !== undefined && vehicle.ghostingAlpha < 1.0) {
+    vehicle.ghostingAlpha = Math.min(1.0, vehicle.ghostingAlpha + dt * 1.5);
   }
 
   const cfg = CAR_CONFIGS[vehicle.type] || CAR_CONFIGS.sedan;
@@ -12720,7 +12724,7 @@ export function updateVehiclePhysics(
       // Wake up and spin out cars
       const totalImpactSpdKmh = Math.hypot(vehicle.vx - other.vx, vehicle.vy - other.vy) * PX_S_TO_SPEED_KMH;
 
-      if (!vehicle.isPlayerControlled) {
+      if (!vehicle.isPlayerControlled && !vehicle.isParked) {
         if (totalImpactSpdKmh > 18 || Math.abs(vehicle.angularVelocity || 0) > 0.8) {
           vehicle.spinoutTimer = Math.min(6.0, Math.max(1.5, 0.8 + totalImpactSpdKmh / 45));
           vehicle.pushedTimer = Math.max(vehicle.pushedTimer || 0, Math.min(5.0, 1.2 + totalImpactSpdKmh / 55));
@@ -12728,14 +12732,14 @@ export function updateVehiclePhysics(
           vehicle.aiState = 'spinout';
           vehicle.turnSignal = 'hazard';
           vehicle.brakeLightsOn = true;
-          vehicle.isParked = false;
         } else {
           vehicle.pushedTimer = Math.max(vehicle.pushedTimer || 0, 0.8);
-          vehicle.isParked = false;
         }
+      } else if (vehicle.isParked) {
+        vehicle.pushedTimer = Math.max(vehicle.pushedTimer || 0, 0.8);
       }
 
-      if (!protectOther && !other.isPlayerControlled) {
+      if (!protectOther && !other.isPlayerControlled && !other.isParked) {
         if (totalImpactSpdKmh > 18 || Math.abs(other.angularVelocity || 0) > 0.8) {
           other.spinoutTimer = Math.min(6.0, Math.max(1.5, 0.8 + totalImpactSpdKmh / 45));
           other.pushedTimer = Math.max(other.pushedTimer || 0, Math.min(5.0, 1.2 + totalImpactSpdKmh / 55));
@@ -12743,11 +12747,11 @@ export function updateVehiclePhysics(
           other.aiState = 'spinout';
           other.turnSignal = 'hazard';
           other.brakeLightsOn = true;
-          other.isParked = false;
         } else {
           other.pushedTimer = Math.max(other.pushedTimer || 0, 0.8);
-          other.isParked = false;
         }
+      } else if (!protectOther && other.isParked) {
+        other.pushedTimer = Math.max(other.pushedTimer || 0, 0.8);
       }
     }
   }

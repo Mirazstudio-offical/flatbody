@@ -963,6 +963,7 @@ function resolvePedestrianCollisions(
       hitNormalX = res.normalX;
       hitNormalY = res.normalY;
 
+      const carSpeedKmh = Math.abs(car.speed || 0) * PX_S_TO_SPEED_KMH;
       const carVx = Math.cos(car.angle) * (car.speed || 0);
       const carVy = Math.sin(car.angle) * (car.speed || 0);
       const relVx = carVx - (ped.vx || 0);
@@ -970,7 +971,9 @@ function resolvePedestrianCollisions(
       const normalImpactPxS = relVx * res.normalX + relVy * res.normalY;
       const impactKmh = Math.max(0, normalImpactPxS) * PX_S_TO_SPEED_KMH;
 
-      if (impactKmh >= 6 && nowSec - bio.lastHitTime > 0.65) {
+      // Only moving vehicles (>= 4 km/h) can strike, startle, or injure pedestrians;
+      // walking into a parked or stopped car simply slides gently around its hull.
+      if (carSpeedKmh >= 4.0 && impactKmh >= 6 && nowSec - bio.lastHitTime > 0.65) {
         bio.lastHitTime = nowSec;
         if (impactKmh < 14) {
           // Light bumper bump -> stumble sideways, annoyed shout
@@ -2458,6 +2461,42 @@ export function updatePedestriansSystem(
           const sign = ped.vx * tpx + ped.vy * tpy >= 0 ? 1 : -1;
           ped.vx += tpx * sign * 24;
           ped.vy += tpy * sign * 24;
+        }
+      }
+
+      // 3b) Smooth Stationary Vehicle Avoidance (walk cleanly around stopped/parked cars)
+      const nearStatVehs = vehGrid ? vehGrid.queryRadius(ped.x, ped.y, 70, _vehScratch) : world.vehicles;
+      for (let vi = 0; vi < nearStatVehs.length; vi++) {
+        const v = nearStatVehs[vi];
+        if (Math.abs(v.speed || 0) > 16) continue;
+        const cosV = Math.cos(v.angle);
+        const sinV = Math.sin(v.angle);
+        const rdx = ped.x - v.x;
+        const rdy = ped.y - v.y;
+        const localX = rdx * cosV + rdy * sinV;
+        const localY = -rdx * sinV + rdy * cosV;
+        const padL = (v.length || 40) * 0.5 + 14;
+        const padW = (v.width || 20) * 0.5 + 12;
+        if (Math.abs(localX) < padL && Math.abs(localY) < padW) {
+          const penX = padL - Math.abs(localX);
+          const penY = padW - Math.abs(localY);
+          let outLocalX = 0;
+          let outLocalY = 0;
+          if (penY <= penX) {
+            outLocalY = localY >= 0 ? 1 : -1;
+          } else {
+            outLocalX = localX >= 0 ? 1 : -1;
+          }
+          const nx = outLocalX * cosV - outLocalY * sinV;
+          const ny = outLocalX * sinV + outLocalY * cosV;
+          const push = Math.min(48, Math.min(penX, penY) * 3.8);
+          ped.vx += nx * push;
+          ped.vy += ny * push;
+          const tpx = -ny;
+          const tpy = nx;
+          const tangSign = ped.vx * tpx + ped.vy * tpy >= 0 ? 1 : -1;
+          ped.vx += tpx * tangSign * 26;
+          ped.vy += tpy * tangSign * 26;
         }
       }
 
