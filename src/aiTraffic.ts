@@ -5116,14 +5116,27 @@ export function updateAITraffic(
 
     // 6. Anti-Deadlock & Autonomous Recovery
     // Legitimate stationary stops: Waiting at active red light / stop line, waiting behind a lead vehicle in queue, yielding, waiting for pedestrian crossing right ahead
-    const isQueuedBehindCar = hasLeadCar && minGapToLeadCar < 120;
-    const isLegitimateStop = 
+    const isQueuedBehindCarRaw = hasLeadCar && minGapToLeadCar < 120;
+    const isRedLightWait = mustStopAtStopLine && car.aiState === 'stopping_light';
+    // A "legitimate" wait other than a red light (queue, yield, avoidance, static prop that
+    // looks like a lead car) expires: otherwise stuckTimer is zeroed forever and the anti-deadlock
+    // recovery below never fires for the head of the jam or for the cars queued behind it.
+    const LEGIT_WAIT_LIMIT = 8.0;
+    if (Math.abs(car.speed) < 3.5 && !isRedLightWait) {
+      car.legitWaitTimer = (car.legitWaitTimer || 0) + dt;
+    } else {
+      car.legitWaitTimer = Math.max(0, (car.legitWaitTimer || 0) - dt * 2.5);
+    }
+    const legitWaitExpired = !isRedLightWait && (car.legitWaitTimer || 0) > LEGIT_WAIT_LIMIT;
+    const isQueuedBehindCar = isQueuedBehindCarRaw && !legitWaitExpired;
+    const isLegitimateStop = !legitWaitExpired && (
       (mustStopAtStopLine && (car.aiState === 'stopping_light' || car.aiState === 'yielding')) || 
       car.aiState === 'yielding' ||
       (car.aiState === 'stopping_obstacle' && isQueuedBehindCar) ||
       isQueuedBehindCar ||
       (car.avoidancePhase && car.avoidancePhase !== 'none') ||
-      pedObstacleDist < 100;
+      pedObstacleDist < 100
+    );
 
     // Calculate heading diff and off-track status
     const activeWp = car.routeWaypoints ? car.routeWaypoints[car.targetWaypointIndex] : null;
@@ -5135,6 +5148,13 @@ export function updateAITraffic(
     const isSlow = Math.abs(car.speed) < 18; // below ~5 km/h
     const isDiagonallyStuck = (isSlow && headingDiffToWp > 0.45) || (Math.abs(car.speed) < 28 && headingDiffToWp > 0.75);
     const isStationaryOrCrawling = Math.abs(car.speed) < 3.5;
+
+    if (legitWaitExpired && car.intersectionReservationId && car.aiState === 'yielding') {
+      // Yielding head holding the intersection reservation for too long: hand it back
+      intersectionArbiter.releaseReservation(car.id, car.intersectionReservationId);
+      car.intersectionReservationId = null;
+      car.hasExclusiveIntersectionToken = false;
+    }
 
     if (isLegitimateStop && !isDiagonallyStuck) {
       car.stuckTimer = 0;

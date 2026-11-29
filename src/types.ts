@@ -1033,6 +1033,7 @@ export interface Vehicle {
   intersectionReservationToken?: string | null;
   hasExclusiveIntersectionToken?: boolean;
   stoppedYieldTimer?: number;
+  legitWaitTimer?: number;
   priorityPassUntil?: number;
   priorityPassIgnoreId?: string | null;
   priorityPassReason?: string;
