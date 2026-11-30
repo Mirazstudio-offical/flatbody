@@ -19,6 +19,15 @@ import {
   MOUNT_TYPE_LABELS_RU
 } from '../powertrainVariants';
 import { SPAWN_LOCATIONS } from '../spawnLocations';
+import type { RoofLightbarId, VehicleLiveryId } from '../types';
+import {
+  ROOF_LIGHTBAR_OPTIONS,
+  VEHICLE_LIVERY_OPTIONS,
+  isRoofLightbarSupported,
+  isVehicleLiverySupported,
+  getRoofLightbarSpec,
+  getVehicleLiverySpec
+} from '../vehicleAppearanceModifiers';
 
 export interface PowertrainSelection {
   engineId?: string;
@@ -35,6 +44,8 @@ export interface VehicleSelectResult {
   saveName: string;
   vehicleType: string;
   vehicleColor: string;
+  roofLightbarId?: RoofLightbarId;
+  liveryId?: VehicleLiveryId;
   powertrain?: PowertrainSelection;
 }
 
@@ -55,7 +66,6 @@ const FILTERS: { id: 'all' | VehicleCategory; label: string }[] = [
   { id: 'suv', label: '4x4' },
   { id: 'commercial', label: 'Грузовые' },
   { id: 'special', label: 'Спецтехника' },
-  { id: 'emergency', label: 'Службы' },
   { id: 'bus', label: 'Автобусы' }
 ];
 const TR_LABEL = { AUTO: 'Автомат', MANUAL: 'Механика' } as const;
@@ -71,8 +81,8 @@ const chev = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a29e93" strokeWidth="2.6"><path d="M9 5l7 7-7 7" /></svg>
 );
 
-const Car: React.FC<{ c: VehicleCatalogEntry; color: string; roof?: string; frameId?: string; bodyId?: string; engineId?: string; turboKitId?: string; hoodOpen?: boolean; w: number; h: number }> = ({ c, color, roof, frameId, bodyId, engineId, turboKitId, hoodOpen, w, h }) => (
-  <VehiclePreviewCanvas carType={c.type} color={color} roofColor={roof || color} frameId={frameId} bodyId={bodyId} engineId={engineId} turboKitId={turboKitId} hoodOpen={hoodOpen} width={w} height={h} showPedestal={false} />
+const Car: React.FC<{ c: VehicleCatalogEntry; color: string; roof?: string; frameId?: string; bodyId?: string; roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId; engineId?: string; turboKitId?: string; hoodOpen?: boolean; w: number; h: number }> = ({ c, color, roof, frameId, bodyId, roofLightbarId, liveryId, engineId, turboKitId, hoodOpen, w, h }) => (
+  <VehiclePreviewCanvas carType={c.type} color={color} roofColor={roof || color} frameId={frameId} bodyId={bodyId} roofLightbarId={roofLightbarId} liveryId={liveryId} engineId={engineId} turboKitId={turboKitId} hoodOpen={hoodOpen} width={w} height={h} showPedestal={false} />
 );
 
 /* tree pieces live at module level so their DOM survives re-renders (keeps the expand animation) */
@@ -119,6 +129,8 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
   const [pwTurbo, setPwTurbo] = useState<string | null>(null);
   const [pwFrame, setPwFrame] = useState<string | null>(null);
   const [pwBody, setPwBody] = useState<string | null>(null);
+  const [roofLightbarId, setRoofLightbarId] = useState<RoofLightbarId>('none');
+  const [liveryId, setLiveryId] = useState<VehicleLiveryId>('none');
   const gmRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -196,10 +208,18 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
   const factoryTurbo = pickedEng?.turbo || null;
   const pickedTurbo = TURBO_KITS.find(k => k.id === pwTurbo) || null;
 
+  const canMountLightbar = isRoofLightbarSupported(car.type);
+  const canApplyLivery = isVehicleLiverySupported(car.type);
+  const activeLightbarId: RoofLightbarId = canMountLightbar ? roofLightbarId : 'none';
+  const activeLiveryId: VehicleLiveryId = canApplyLivery ? liveryId : 'none';
+  const activeLightbarSpec = getRoofLightbarSpec(activeLightbarId);
+  const activeLiverySpec = getVehicleLiverySpec(activeLiveryId);
+
   // выбор сбрасывается при смене автомобиля (каскад несовместим)
   useEffect(() => {
     setPwEng(null); setPwTrn(null); setPwTune(null); setPwTire(null); setPwTurbo(null);
     setPwFrame(null); setPwBody(null); setCustomHex(null);
+    setRoofLightbarId('none'); setLiveryId('none');
   }, [car.type]);
   // если у двигателя штатный наддув — ручной выбор турбо недоступен
   useEffect(() => {
@@ -226,9 +246,12 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
     setColor(0); setCustomHex(null);
     setPwEng(null); setPwTrn(null); setPwTune(null); setPwTire(null); setPwTurbo(null);
     setPwFrame(null); setPwBody(null);
+    setRoofLightbarId('none'); setLiveryId('none');
   };
   const pick = () => onStart({
     spawnId: loc.id, saveName: 'Freeroam: ' + car.nameRu, vehicleType: car.type, vehicleColor: colHex,
+    roofLightbarId: activeLightbarId !== 'none' ? activeLightbarId : undefined,
+    liveryId: activeLiveryId !== 'none' ? activeLiveryId : undefined,
     powertrain: powertrainSelection()
   });
 
@@ -273,6 +296,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
   const TOP_GROUPS = ['cfg', 'chassis', 'pt', 'look', 'spec', 'spawn'];
   const CHASSIS_SUB = ['frame', 'body'];
   const PT_SUB = ['eng', 'trn', 'tune', 'turbo', 'tire'];
+  const LOOK_SUB = ['paint', 'livery', 'lightbar'];
   const toggle = (id: string) => setOpen(o => {
     const willOpen = !o[id];
     const next = { ...o, [id]: willOpen };
@@ -283,6 +307,8 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
         for (const k of CHASSIS_SUB) if (k !== id) next[k] = false;
       } else if (PT_SUB.includes(id)) {
         for (const k of PT_SUB) if (k !== id) next[k] = false;
+      } else if (LOOK_SUB.includes(id)) {
+        for (const k of LOOK_SUB) if (k !== id) next[k] = false;
       }
     }
     return next;
@@ -351,7 +377,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
                 ))
               ) : colors.map((cl, i) => (
                 <button key={cl.hex + i} className={'card' + rz + (!customHex && i === color ? ' card-on' : '')} data-cfg={i} onClick={() => { setColor(i); setCustomHex(null); }} style={{ animationDelay: Math.min(i, 12) * 40 + 'ms' }} title={cl.name}>
-                  <div className={'cth g' + (ci % 8)} style={{ height: 170 }}><div style={{ width: '84%', display: 'flex', justifyContent: 'center' }}><Car c={car} color={cl.hex} roof={cl.roofHex} frameId={pickedFrame?.id} bodyId={pickedBody?.id} w={170} h={150} /></div></div>
+                  <div className={'cth g' + (ci % 8)} style={{ height: 170 }}><div style={{ width: '84%', display: 'flex', justifyContent: 'center' }}><Car c={car} color={cl.hex} roof={cl.roofHex} frameId={pickedFrame?.id} bodyId={pickedBody?.id} roofLightbarId={activeLightbarId} liveryId={activeLiveryId} w={170} h={150} /></div></div>
                   <div style={{ padding: '12px 14px' }}>
                     <div className="cn nm2" style={{ fontSize: 18, fontWeight: 700 }}>{cl.name}</div>
                     <div className="mut nm" style={{ fontSize: 13, marginTop: 4 }}>{car.powerHp} л.с. · {trans} · {drive}</div>
@@ -363,7 +389,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
 
           <aside className="panel a mc-side" style={{ left: 976, top: 112, width: 400, height: 716, padding: 14, display: 'flex', flexDirection: 'column' }}>
             <div className={'cth g' + (ci % 8)} id="pvbox" style={{ height: 98, borderRadius: 9, flex: 'none', position: 'relative' }}>
-              <div id="pv" style={{ width: '84%', display: 'flex', justifyContent: 'center' }}><Car c={car} color={colHex} roof={colRoof} frameId={pickedFrame?.id} bodyId={pickedBody?.id} engineId={pickedEng?.id} turboKitId={factoryTurbo ? factoryTurbo.id : pickedTurbo?.id} hoodOpen={pvHoodOpen} w={240} h={108} /></div>
+              <div id="pv" style={{ width: '84%', display: 'flex', justifyContent: 'center' }}><Car c={car} color={colHex} roof={colRoof} frameId={pickedFrame?.id} bodyId={pickedBody?.id} roofLightbarId={activeLightbarId} liveryId={activeLiveryId} engineId={pickedEng?.id} turboKitId={factoryTurbo ? factoryTurbo.id : pickedTurbo?.id} hoodOpen={pvHoodOpen} w={240} h={108} /></div>
               {!car.type.startsWith('moto_') && car.type !== 'ural_sidecar' && (
                 <button
                   type="button"
@@ -547,7 +573,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
                   </div>
                 </Node>
               </Node>
-              <Node id="look" n="Внешний вид" v={colLabel}>
+              <Node id="look" n="Внешний вид" v={[colLabel, activeLiveryId !== 'none' ? activeLiverySpec.shortRu : null, activeLightbarId !== 'none' ? activeLightbarSpec.shortRu : null].filter(Boolean).join(' · ')}>
                 <Node id="paint" n="Окраска" v={colLabel}>
                   <div className="lf">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -569,6 +595,40 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
                     </div>
                   </div>
                 </Node>
+                {canApplyLivery && (
+                  <Node id="livery" n="Наклейки кузова" v={activeLiverySpec.shortRu}>
+                    <div className="lf" id="liveryOpts">
+                      {VEHICLE_LIVERY_OPTIONS.map(opt => (
+                        <button
+                          key={opt.id}
+                          className={'opt' + (activeLiveryId === opt.id ? ' on' : '')}
+                          onClick={() => setLiveryId(opt.id)}
+                          title={opt.descRu}
+                        >
+                          <span style={{ fontWeight: 600, textAlign: 'left' }}>{opt.nameRu}</span>
+                          <span className="mut" style={{ fontSize: 11.5, marginLeft: 8, flex: 'none', whiteSpace: 'nowrap' }}>{opt.shortRu}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </Node>
+                )}
+                {canMountLightbar && (
+                  <Node id="lightbar" n="Люстра / мигалка" v={activeLightbarSpec.shortRu}>
+                    <div className="lf" id="lightbarOpts">
+                      {ROOF_LIGHTBAR_OPTIONS.map(opt => (
+                        <button
+                          key={opt.id}
+                          className={'opt' + (activeLightbarId === opt.id ? ' on' : '')}
+                          onClick={() => setRoofLightbarId(opt.id)}
+                          title={opt.descRu}
+                        >
+                          <span style={{ fontWeight: 600, textAlign: 'left' }}>{opt.nameRu}</span>
+                          <span className="mut" style={{ fontSize: 11.5, marginLeft: 8, flex: 'none', whiteSpace: 'nowrap' }}>{opt.shortRu}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </Node>
+                )}
               </Node>
               <Node id="spec" n="Характеристики" v={car.topSpeedKmh + ' км/ч'}>
                 <div className="spec">{pickedFrame ? pickedFrame.notes : car.descriptionRu}</div>

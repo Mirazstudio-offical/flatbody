@@ -41,8 +41,6 @@ export const REDRAWN_VAN_BUS_TYPES: ReadonlySet<string> = new Set([
   'van_camper',
   'van_cargo_old',
   'delivery_truck',
-  'ambulance',
-  'ambulance_van',
   'bus_minibus',
   'bus',
 ]);
@@ -90,12 +88,6 @@ export function renderVanBusWheels(
     wheelW = 2.85;
     trackY = halfW - 1.15;
     rearDual = true;
-  } else if (type === 'ambulance' || type === 'ambulance_van') {
-    frontX = halfL * 0.56;
-    rearX = -halfL * 0.48;
-    wheelLen = 7.6;
-    wheelW = 2.75;
-    trackY = halfW - 1.1;
   } else if (type === 'bus_minibus') {
     frontX = halfL * 0.58;
     rearX = -halfL * 0.50;
@@ -828,12 +820,8 @@ export function renderVanBusChassisLayer(vCtx: VehicleRenderContext): void {
   const rX = -halfL + rc;
 
   const baseColor =
-    type === 'ambulance'
-      ? '#f8fafc'
-      : type === 'ambulance_van'
-      ? '#facc15'
-      : type === 'van_camper'
-      ? '#f1f5f9'
+    type === 'van_camper'
+      ? car.color || '#f1f5f9'
       : car.color || '#cbd5e1';
 
   // Contoured clearcoat body shell
@@ -1178,87 +1166,7 @@ export function renderVanBusChassisLayer(vCtx: VehicleRenderContext): void {
   }
 
   // --------------------------------------------------------------------------
-  // E. AMBULANCE & AMBULANCE_VAN (Sentinel Medic & Critical Care ICU)
-  // --------------------------------------------------------------------------
-  if (type === 'ambulance' || type === 'ambulance_van') {
-    const isIcu = type === 'ambulance_van';
-    const stripeColor = '#dc2626';
-    const accentColor = isIcu ? '#0284c7' : '#f59e0b';
-
-    // High-visibility emergency flank livery bands
-    for (const side of [-1, 1] as const) {
-      strokePoly(
-        ctx,
-        [
-          [-halfL * 0.88, side * (halfW - 0.48)],
-          [halfL * 0.64, side * (halfW - 0.48)],
-        ],
-        stripeColor,
-        1.1,
-        deform
-      );
-      strokePoly(
-        ctx,
-        [
-          [-halfL * 0.84, side * (halfW - 1.25)],
-          [halfL * 0.48, side * (halfW - 1.25)],
-        ],
-        accentColor,
-        0.55,
-        deform
-      );
-    }
-
-    drawWheelArchFlares(ctx, halfL * 0.56, -halfL * 0.48, halfW, 7.8, 0.9, '#1e293b', deform);
-    drawSideRubStripsAndHandles(
-      ctx,
-      halfL * 0.64,
-      -halfL * 0.78,
-      halfW,
-      [halfL * 0.25, -halfL * 0.18],
-      [halfL * 0.34, halfL * 0.16],
-      deform,
-      'rgba(15,23,42,0.38)'
-    );
-
-    drawModernVanFrontEnd(ctx, halfL, halfW, fc, baseColor, opt, deform, {
-      hoodEndX: halfL * 0.64,
-      hoodExposed,
-      grilleChrome: true,
-      badgeColor: '#dc2626',
-      hasFogs: true,
-      headlightYFrac: isIcu ? 0.35 : 0.36,
-      fogYFrac: isIcu ? 0.38 : 0.39,
-    });
-
-    // Grille wig-wag red/blue LED flashers
-    for (const side of [-1, 1] as const) {
-      const flashOn = opt.sirenOn && (side < 0 ? Math.sin(opt.sirenStrobe) > 0 : Math.sin(opt.sirenStrobe) <= 0);
-      drawRoundedBox(
-        ctx,
-        fX - 1.75,
-        side * halfW * 0.24 - 0.55,
-        fX - 1.1,
-        side * halfW * 0.24 + 0.55,
-        0.18,
-        flashOn ? (side < 0 ? '#ff3b3b' : '#38bdf8') : side < 0 ? '#7f1d1d' : '#1e3a8a',
-        deform
-      );
-    }
-
-    // Hood medical red cross emblem is painted directly onto the articulated hood in renderVanBusHoodLayer
-
-    drawCommercialRearEnd(ctx, halfL, halfW, rc, opt, deform, {
-      taillightYFrac: 0.41,
-      hasStepBumper: true,
-      barnDoorSplit: true,
-      hasChmsl: true,
-    });
-    return;
-  }
-
-  // --------------------------------------------------------------------------
-  // F. BUS MINIBUS (Metro Shuttle 18-Seater)
+  // E. BUS MINIBUS (Metro Shuttle 18-Seater)
   // --------------------------------------------------------------------------
   if (type === 'bus_minibus') {
     drawWheelArchFlares(ctx, halfL * 0.58, -halfL * 0.50, halfW, 8.2, 0.9, '#1e293b', deform);
@@ -1427,12 +1335,8 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
   const rX = -halfL + rc;
 
   const baseColor =
-    type === 'ambulance'
-      ? '#f8fafc'
-      : type === 'ambulance_van'
-      ? '#facc15'
-      : type === 'van_camper'
-      ? '#f8fafc'
+    type === 'van_camper'
+      ? car.color || '#f8fafc'
       : car.color || '#cbd5e1';
 
   // --------------------------------------------------------------------------
@@ -1792,146 +1696,7 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
   }
 
   // --------------------------------------------------------------------------
-  // E. AMBULANCE & AMBULANCE_VAN (Sentinel Medic & Critical Care ICU)
-  // --------------------------------------------------------------------------
-  if (type === 'ambulance' || type === 'ambulance_van') {
-    const isIcu = type === 'ambulance_van';
-    const wsFront = halfL * 0.64;
-    const wsRear = halfL * 0.38;
-    const roofRear = rX + 1.8;
-    const gW = halfW * 0.88;
-
-    // Tinted front cab windshield
-    fillPoly(
-      ctx,
-      [
-        [wsFront, -gW * 0.88],
-        [wsFront, gW * 0.88],
-        [wsRear, gW * 0.95],
-        [wsRear, -gW * 0.95],
-      ],
-      createGlassGradient(ctx, wsFront, -gW, wsRear, gW, 'blue'),
-      deform,
-      '#090d16',
-      0.65
-    );
-    drawCabinInteriorHint(ctx, wsFront - 1.7, wsRear + 0.4, gW * 0.84, deform);
-    drawGlassGlint(ctx, wsRear + 0.5, -gW * 0.82, wsFront - 0.4, gW * 0.82, 0.16, deform);
-    drawWiperPair(ctx, wsFront, gW * 1.4, 3.6, deform);
-
-    for (const side of [-1, 1] as const) {
-      strokePoly(ctx, [[wsFront - 0.3, side * gW * 0.88], [wsRear, side * gW * 0.95]], shadePaint(baseColor, -0.15), 0.95, deform);
-      drawSideMirrorArm(
-        ctx,
-        halfL * 0.50,
-        side * (halfW - 0.4),
-        side,
-        2.1,
-        2.25,
-        1.15,
-        '#1e293b',
-        deform,
-        side < 0 ? opt.leftTurn : opt.rightTurn
-      );
-    }
-
-    // High-roof medical module roof
-    const roofW = halfW * (isIcu ? 0.90 : 0.84);
-    drawRoundedBox(
-      ctx,
-      roofRear,
-      -roofW,
-      wsRear + 0.4,
-      roofW,
-      isIcu ? 1.15 : 1.75,
-      createRoofGradient(ctx, roofW, isIcu ? '#fef08a' : '#f8fafc'),
-      deform,
-      'rgba(15,23,42,0.45)',
-      0.6
-    );
-
-    if (isIcu) {
-      // Type-C Critical Care ICU Reanimobile: red roof perimeter frame, medical HVAC pod, dual lightbars, telemetry antennas
-      strokePoly(
-        ctx,
-        [
-          [roofRear + 0.8, -roofW + 0.7],
-          [wsRear - 0.5, -roofW + 0.7],
-          [wsRear - 0.5, roofW - 0.7],
-          [roofRear + 0.8, roofW - 0.7],
-        ],
-        '#dc2626',
-        0.75,
-        deform,
-        true
-      );
-      // Central medical Red Cross on bright white circle
-      drawRedCrossEmblem(ctx, -halfL * 0.04, 0, 3.2, deform, '#dc2626', '#ffffff');
-
-      // Roof HVAC medical climate condenser pod with drop shadow
-      drawBoxShadow(ctx, -halfL * 0.64, -roofW * 0.48, -halfL * 0.34, roofW * 0.48, 0.75, -0.65, 0.6, 0.28, deform);
-      drawRoundedBox(ctx, -halfL * 0.64, -roofW * 0.48, -halfL * 0.34, roofW * 0.48, 0.75, '#f1f5f9', deform, '#475569', 0.48);
-      drawRoundedBox(ctx, -halfL * 0.58, -roofW * 0.32, -halfL * 0.40, roofW * 0.32, 0.35, '#1e293b', deform);
-      // Dual ICU telemetry/GPS sharkfin & whip antennas
-      drawDeformedDot(ctx, -halfL * 0.24, -roofW * 0.62, 0.55, '#0f172a', deform);
-      drawDeformedDot(ctx, -halfL * 0.24, roofW * 0.62, 0.55, '#0f172a', deform);
-
-      // Front + Rear aerodynamic red/blue LED lightbars
-      drawEmergencyLightbar(ctx, halfL * 0.34, roofW * 0.78, opt.sirenOn, opt.sirenStrobe, deform, 2.8);
-      drawEmergencyLightbar(ctx, -halfL * 0.82, roofW * 0.74, opt.sirenOn, opt.sirenStrobe + Math.PI, deform, 2.2);
-
-      // Side white scene-flood LED strips on flanks
-      for (const side of [-1, 1] as const) {
-        drawRoundedBox(
-          ctx,
-          -halfL * 0.52,
-          side * (roofW - 0.15) - 0.3,
-          -halfL * 0.10,
-          side * (roofW - 0.15) + 0.3,
-          0.15,
-          opt.sirenOn ? '#e0f2fe' : '#cbd5e1',
-          deform,
-          '#1e293b',
-          0.22
-        );
-      }
-    } else {
-      // Type-B Medic Van: clean white roof with crisp red cross, exhaust mushroom vent, front lightbar, rear floodlights
-      drawRedCrossEmblem(ctx, -halfL * 0.14, 0, 3.4, deform, '#dc2626');
-      // Red livery roof shoulder trim stripes
-      for (const side of [-1, 1] as const) {
-        strokePoly(ctx, [[roofRear + 1.8, side * (roofW - 0.9)], [halfL * 0.18, side * (roofW - 0.9)]], '#dc2626', 0.75, deform);
-      }
-      // Circular stainless medical ventilation mushroom fan on rear roof
-      drawBoxShadow(ctx, -halfL * 0.66, -2.1, -halfL * 0.48, 2.1, 1.8, -0.45, 0.45, 0.22, deform);
-      drawDeformedDot(ctx, -halfL * 0.57, 0, 2.1, '#e2e8f0', deform, '#475569', 0.45);
-      drawDeformedDot(ctx, -halfL * 0.57, 0, 1.0, '#94a3b8', deform, '#334155', 0.3);
-
-      // Front aerodynamic LED lightbar
-      drawEmergencyLightbar(ctx, halfL * 0.34, roofW * 0.78, opt.sirenOn, opt.sirenStrobe, deform, 2.7);
-
-      // Rear high-mount scene floodlights & twin amber/blue rear strobes
-      for (const side of [-1, 1] as const) {
-        const flash = opt.sirenOn && (side < 0 ? Math.sin(opt.sirenStrobe) > 0 : Math.sin(opt.sirenStrobe) <= 0);
-        drawRoundedBox(
-          ctx,
-          roofRear + 0.2,
-          side * roofW * 0.62 - 0.85,
-          roofRear + 1.15,
-          side * roofW * 0.62 + 0.85,
-          0.25,
-          flash ? '#38bdf8' : '#1e3a8a',
-          deform,
-          '#0f172a',
-          0.3
-        );
-      }
-    }
-    return;
-  }
-
-  // --------------------------------------------------------------------------
-  // F. BUS MINIBUS (Metro Shuttle 18-Seater)
+  // E. BUS MINIBUS (Metro Shuttle 18-Seater)
   // --------------------------------------------------------------------------
   if (type === 'bus_minibus') {
     if (car.isPlayerInsideSaloon) {
@@ -2245,20 +2010,14 @@ export function renderVanBusHoodLayer(vCtx: VehicleRenderContext): void {
   const type = car.type;
   const fX = halfL - fc;
   const baseColor =
-    type === 'ambulance'
-      ? '#f8fafc'
-      : type === 'ambulance_van'
-      ? '#facc15'
-      : type === 'van_camper'
+    type === 'van_camper'
       ? car.color || '#f8fafc'
       : car.color || '#cbd5e1';
 
-  // --- A. MODERN BONNET VANS / CAMPER / AMBULANCE / MINIBUS ---
+  // --- A. MODERN BONNET VANS / CAMPER / MINIBUS ---
   if (
     type === 'van' ||
     type === 'van_camper' ||
-    type === 'ambulance' ||
-    type === 'ambulance_van' ||
     type === 'bus_minibus'
   ) {
     const cw = type === 'van_camper' ? halfW * 0.88 : halfW;
@@ -2318,11 +2077,6 @@ export function renderVanBusHoodLayer(vCtx: VehicleRenderContext): void {
         0.38,
         hoodDeform
       );
-    }
-
-    // Ambulance hood red cross emblem articulated directly with the hood
-    if (type === 'ambulance' || type === 'ambulance_van') {
-      drawRedCrossEmblem(ctx, (hingeX + hFront) * 0.5, 0, 1.75, hoodDeform, '#dc2626');
     }
 
     drawNativeHoodOverEffects(ctx, car, hoodDeform, hingeX, hFront, rearHW, frontHW, baseColor);

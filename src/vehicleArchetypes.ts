@@ -66,8 +66,8 @@ function getVehicleBasePolygonRaw(
 
   // 1. SEDANS (3-Box Notchback: Defined front hood/fenders, straight door flanks, distinct rectangular stepped trunk)
   const isSedan = type === 'sedan' || type === 'sedan_classic' || type === 'sedan_luxury' || 
-                  type === 'sedan_compact' || type === 'classic_compact' || type === 'taxi' || 
-                  type === 'police' || type === 'sedan_logan' || type === 'sedan_nexia' || 
+                  type === 'sedan_compact' || type === 'classic_compact' ||
+                  type === 'sedan_logan' || type === 'sedan_nexia' || 
                   type === 'sedan_accent' || type === 'sedan_polo' || type === 'sedan_samara';
 
   if (isSedan) {
@@ -323,9 +323,9 @@ function getVehicleBasePolygonRaw(
     ];
   }
 
-  // 7. VANS, MINIBUSES, DELIVERY & AMBULANCES
+  // 7. VANS, MINIBUSES & DELIVERY
   const isVan = type === 'van' || type === 'bus_minibus' ||
-                type === 'van_cargo_old' || type === 'ambulance_van' || type === 'ambulance' ||
+                type === 'van_cargo_old' ||
                 type === 'delivery_truck' || type === 'bus';
   if (isVan) {
     const sideW = halfW;
@@ -706,13 +706,9 @@ export function getVehicleCabinDimensions(
     cabinL = car.length * (type === 'truck_zil_dump' ? 0.22 : 0.20);
     cabinW = car.width * 0.86;
     cabinX = halfL - cabinL * 1.35;
-  } else if (type === 'van' || type === 'bus_minibus' || type === 'ambulance_van') {
+  } else if (type === 'van' || type === 'bus_minibus') {
     cabinL = car.length * 0.82;
     cabinW = car.width * 0.86;
-    cabinX = -car.length * 0.04;
-  } else if (type === 'ambulance_suv') {
-    cabinL = car.length * 0.56;
-    cabinW = car.width * 0.82;
     cabinX = -car.length * 0.04;
   } else if (type === 'muscle') {
     cabinL = car.length * 0.46;
@@ -774,7 +770,7 @@ export function getVehicleCabinDimensions(
     cabinL = car.length * 0.53;
     cabinW = car.width * 0.80;
     cabinX = -car.length * 0.08;
-  } else if (type === 'sedan_compact' || type === 'sedan' || type === 'taxi' || type === 'police') {
+  } else if (type === 'sedan_compact' || type === 'sedan') {
     cabinL = car.length * 0.50;
     cabinW = car.width * 0.78;
     cabinX = -car.length * 0.05;
@@ -900,8 +896,8 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     return;
   }
 
-  // If bus, ambulance box, or trailer, handled separately (trailers have no cabin/greenhouse)
-  if (type === 'bus' || type === 'ambulance' || type === 'ambulance_van' || type.startsWith('trailer_') || type === 'trailer_barrel' || type === 'trailer_flatbed_2axle' || type === 'trailer_semi' || car.isTrailer) {
+  // If bus or trailer, handled separately (trailers have no cabin/greenhouse)
+  if (type === 'bus' || type.startsWith('trailer_') || type === 'trailer_barrel' || type === 'trailer_flatbed_2axle' || type === 'trailer_semi' || car.isTrailer) {
     return;
   }
 
@@ -909,8 +905,8 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
   // 1. SEDAN ARCHETYPE (Notchback: Front hood, A/B/C pillars, distinct SEPARATE REAR TRUNK DECK!)
   // =========================================================================
   const isSedan = type === 'sedan' || type === 'sedan_classic' || type === 'sedan_luxury' || 
-                  type === 'sedan_compact' || type === 'classic_compact' || type === 'taxi' || 
-                  type === 'police' || type === 'sedan_logan' || type === 'sedan_nexia' || 
+                  type === 'sedan_compact' || type === 'classic_compact' ||
+                  type === 'sedan_logan' || type === 'sedan_nexia' || 
                   type === 'sedan_accent' || type === 'sedan_polo' || type === 'sedan_samara';
 
   if (isSedan) {
@@ -1530,8 +1526,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const hoodX2 = halfL - fc - 0.5;
     const hoodW = halfW * 1.32;
     const fenderW = halfW * 2 - 1.0;
-    const isEmergency = resolvedTruckForCab && (resolvedTruckForCab.body.id === 'body_fire_pumper' || resolvedTruckForCab.body.id === 'body_fire_ladder' || resolvedTruckForCab.body.id === 'body_fire_rescue');
-    const cabColor = isEmergency ? '#dc2626' : (car.color || '#0284c7');
+    const cabColor = car.color || '#0284c7';
 
     // Front Fender Wings (Скругленные крылья над передними колесами ГАЗ-53)
     drawDeformedRect(hoodX1 - 0.8, -fenderW / 2, hoodX2 - hoodX1 + 0.8, fenderW, cabColor);
@@ -1570,7 +1565,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const roofL = cabinL * 0.66;
     const roofW = cabinW * 0.88;
     const roofX = cabinX + cabinL * 0.02;
-    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, isEmergency ? '#dc2626' : (car.roofColor || cabColor));
+    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, car.roofColor || cabColor);
 
     // Roof stamping ribs & circular ventilation dome hatch
     drawDeformedLine(roofX - roofL / 2 + 1.4, -roofW * 0.26, roofX + roofL / 2 - 1.4, -roofW * 0.26, 'rgba(0,0,0,0.22)', 0.8);
@@ -1590,25 +1585,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
       }
     });
 
-    // Optional Emergency / Utility Beacons on Cab Roof
-    const bodyId = resolvedTruckForCab?.body.id;
-    if (isEmergency) {
-      const lbX = roofX + 0.6;
-      const strobe = car.sirenStrobe || 0;
-      const flashRed = !!car.sirenOn && Math.sin(strobe) > 0;
-      const flashBlue = !!car.sirenOn && Math.sin(strobe) <= 0;
-      drawDeformedRect(lbX - 1.3, -roofW * 0.36, 2.6, roofW * 0.72, '#0f172a');
-      drawDeformedRect(lbX - 1.0, -roofW * 0.33, 2.0, roofW * 0.24, flashRed ? '#ff3b3b' : (car.sirenOn ? '#991b1b' : '#b91c1c'));
-      drawDeformedRect(lbX - 1.0, -roofW * 0.08, 2.0, roofW * 0.16, '#f8fafc');
-      drawDeformedRect(lbX - 1.0, roofW * 0.09, 2.0, roofW * 0.24, flashBlue ? '#60a5fa' : '#2563eb');
-      if (flashRed) drawDeformedCircle(lbX, -roofW * 0.21, 0.7, '#fecaca');
-      if (flashBlue) drawDeformedCircle(lbX, roofW * 0.21, 0.7, '#dbeafe');
-    } else if (bodyId === 'body_tanker_water' || bodyId === 'body_garbage_compactor' || bodyId === 'body_tow_platform' || bodyId === 'body_crane_ks3577' || bodyId === 'body_vacuum_ko503' || bodyId === 'body_vacuum_twin_ko505' || bodyId === 'body_vacuum_sludge_ko505' || bodyId === 'body_vacuum_kombi_ko560') {
-      const beaconX = roofX - 1.0;
-      drawDeformedCircle(beaconX, 0, 2.0, '#0f172a');
-      drawDeformedCircle(beaconX, 0, 1.4, '#f97316');
-      drawDeformedCircle(beaconX, 0, 0.7, '#fef08a');
-    }
+    // Roof lightbars & beacons are now rendered via independent roofLightbarId modifier
 
     // Curved Panoramic Front Windshield with Wipers
     const fWsX1 = roofX + roofL / 2;
@@ -1652,10 +1629,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const hoodX2 = halfL - fc - 0.5;
     const hoodW = halfW * 1.48;
     const fenderW = halfW * 2 - 1.0;
-    const bodyId = resolvedTruckForCab?.body.id;
-    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
-    const isArmored = bodyId === 'body_armored_vault';
-    const cabColor = isEmergency ? '#dc2626' : (isArmored ? '#cbd5e1' : (car.color || '#0284c7'));
+    const cabColor = car.color || '#0284c7';
 
     // Angular ZIL-4331 Front Fender Wings
     drawDeformedRect(hoodX1 - 0.8, -fenderW / 2, hoodX2 - hoodX1 + 0.8, fenderW, cabColor);
@@ -1670,11 +1644,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
       drawDeformedRect(hoodX1 + 0.25, -hoodW * 0.46, hoodX2 - hoodX1 - 0.9, hoodW * 0.92, '#0b0f17');
     }
 
-    //Collector green stripe on hood & doors if armored vault body is mounted
-    if (isArmored) {
-      drawDeformedLine(hoodX1 + 0.5, -fenderW / 2 + 1.2, hoodX2 - 1.0, -fenderW / 2 + 1.2, '#15803d', 1.2);
-      drawDeformedLine(hoodX1 + 0.5, fenderW / 2 - 1.2, hoodX2 - 1.0, fenderW / 2 - 1.2, '#15803d', 1.2);
-    }
+    // Armored/service stripes are now controlled by the independent liveryId modifier
 
     // White Front Grille Mask top edge («Намордник» ЗИЛ-4331)
     drawDeformedRect(hoodX2 - 0.9, -hoodW / 2 + 0.6, 0.9, hoodW - 1.2, '#f8fafc');
@@ -1693,7 +1663,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const roofL = cabinL * 0.66;
     const roofW = cabinW * 0.86;
     const roofX = cabinX + cabinL * 0.03;
-    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, isEmergency ? '#dc2626' : (isArmored ? '#cbd5e1' : (car.roofColor || cabColor)));
+    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, car.roofColor || cabColor);
 
     // Roof stiffener channels & roof hatch
     drawDeformedLine(roofX - roofL / 2 + 1, -roofW * 0.28, roofX + roofL / 2 - 1, -roofW * 0.28, 'rgba(0,0,0,0.22)', 0.8);
@@ -1714,25 +1684,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
       }
     });
 
-    // Beacons on roof when emergency or utility superstructure is fitted
-    const showAmberBeacon = bodyId === 'body_tanker_water' || bodyId === 'body_tanker_fuel' || bodyId === 'body_garbage_compactor' || bodyId === 'body_tow_platform' || bodyId === 'body_crane_ks3577' || bodyId === 'body_vacuum_ko503' || bodyId === 'body_vacuum_twin_ko505' || bodyId === 'body_vacuum_sludge_ko505' || bodyId === 'body_vacuum_kombi_ko560' || (!resolvedTruckForCab && type === 'truck_water');
-    if (isEmergency) {
-      const lbX = roofX + 0.6;
-      const strobe = car.sirenStrobe || 0;
-      const flashRed = !!car.sirenOn && Math.sin(strobe) > 0;
-      const flashBlue = !!car.sirenOn && Math.sin(strobe) <= 0;
-      drawDeformedRect(lbX - 1.3, -roofW * 0.36, 2.6, roofW * 0.72, '#0f172a');
-      drawDeformedRect(lbX - 1.0, -roofW * 0.33, 2.0, roofW * 0.24, flashRed ? '#ff3b3b' : (car.sirenOn ? '#991b1b' : '#b91c1c'));
-      drawDeformedRect(lbX - 1.0, -roofW * 0.08, 2.0, roofW * 0.16, '#f8fafc');
-      drawDeformedRect(lbX - 1.0, roofW * 0.09, 2.0, roofW * 0.24, flashBlue ? '#60a5fa' : '#2563eb');
-      if (flashRed) drawDeformedCircle(lbX, -roofW * 0.21, 0.7, '#fecaca');
-      if (flashBlue) drawDeformedCircle(lbX, roofW * 0.21, 0.7, '#dbeafe');
-    } else if (showAmberBeacon) {
-      const beaconX = roofX - 1.0;
-      drawDeformedCircle(beaconX, 0, 2.1, '#0f172a');
-      drawDeformedCircle(beaconX, 0, 1.5, '#f97316');
-      drawDeformedCircle(beaconX, 0, 0.75, '#fef08a');
-    }
+    // Roof lightbars & beacons are now rendered via independent roofLightbarId modifier
 
     // Wide Panoramic Front Windshield with dual wipers
     const fWsX1 = roofX + roofL / 2;
@@ -1774,10 +1726,8 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const hoodX2 = halfL - fc - 0.4;
     const hoodW = halfW * 1.34;
     const fenderW = halfW * 2 - 1.2;
-    const bodyId = resolvedTruckForCab?.body.id;
-    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
-    const cabColor = isEmergency ? '#dc2626' : (car.color || '#0284c7');
-    const roofColor = isEmergency ? '#dc2626' : (car.roofColor || '#f8fafc');
+    const cabColor = car.color || '#0284c7';
+    const roofColor = car.roofColor || '#f8fafc';
 
     // Front Fender Wings (Скругленные раздутые крылья ЗИЛ-130 над передними колесами)
     drawDeformedRect(hoodX1 - 0.8, -fenderW / 2, hoodX2 - hoodX1 + 0.8, fenderW, cabColor);
@@ -1811,8 +1761,8 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
 
     // Stamped Heavy Channel Steel Front Bumper with curved wrap-around ends
     const bumperX = hoodX2 - 0.2;
-    drawDeformedRect(bumperX, -halfW + 0.4, 1.8, halfW * 2 - 0.8, isEmergency ? '#dc2626' : '#1e293b');
-    drawDeformedLine(bumperX + 0.2, -halfW + 0.8, bumperX + 0.2, halfW - 0.8, isEmergency ? '#fca5a5' : '#475569', 0.8);
+    drawDeformedRect(bumperX, -halfW + 0.4, 1.8, halfW * 2 - 0.8, '#1e293b');
+    drawDeformedLine(bumperX + 0.2, -halfW + 0.8, bumperX + 0.2, halfW - 0.8, '#475569', 0.8);
     drawDeformedLine(bumperX, -halfW + 0.4, bumperX - 1.2, -halfW + 0.8, '#1e293b', 1.6);
     drawDeformedLine(bumperX, halfW - 0.4, bumperX - 1.2, halfW - 0.8, '#1e293b', 1.6);
     drawDeformedRect(bumperX + 0.2, -halfW * 0.72, 1.2, halfW * 0.36, '#334155');
@@ -1829,12 +1779,6 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const roofW = cabinW * 0.88;
     const roofX = cabinX + cabinL * 0.03;
     drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, roofColor);
-
-    if (isEmergency) {
-      // GOST White horizontal stripe accents along cab roof sides for fire service ZIL-130
-      drawDeformedRect(roofX - roofL / 2 + 0.6, -roofW / 2 + 0.3, roofL - 1.2, 1.0, '#f8fafc');
-      drawDeformedRect(roofX - roofL / 2 + 0.6, roofW / 2 - 1.3, roofL - 1.2, 1.0, '#f8fafc');
-    }
 
     // Three stamped transverse roof stiffener ribs
     [-roofW * 0.28, 0, roofW * 0.28].forEach(ry => {
@@ -1863,24 +1807,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
       }
     });
 
-    // Emergency SGU lightbar or utility beacon on ZIL-130 roof
-    if (isEmergency) {
-      const lbX = roofX + 0.8;
-      const strobe = car.sirenStrobe || 0;
-      const flashRed = !!car.sirenOn && Math.sin(strobe) > 0;
-      const flashBlue = !!car.sirenOn && Math.sin(strobe) <= 0;
-      drawDeformedRect(lbX - 1.4, -roofW * 0.38, 2.8, roofW * 0.76, '#0f172a');
-      drawDeformedRect(lbX - 1.1, -roofW * 0.35, 2.2, roofW * 0.25, flashRed ? '#ff3b3b' : (car.sirenOn ? '#991b1b' : '#b91c1c'));
-      drawDeformedRect(lbX - 1.1, -roofW * 0.08, 2.2, roofW * 0.16, '#f8fafc');
-      drawDeformedRect(lbX - 1.1, roofW * 0.10, 2.2, roofW * 0.25, flashBlue ? '#60a5fa' : '#2563eb');
-      drawDeformedCircle(lbX, -roofW * 0.22, 0.65, flashRed ? '#fecaca' : '#fca5a5');
-      drawDeformedCircle(lbX, roofW * 0.22, 0.65, flashBlue ? '#dbeafe' : '#93c5fd');
-    } else if (bodyId === 'body_tanker_water' || bodyId === 'body_garbage_compactor' || bodyId === 'body_tow_platform' || bodyId === 'body_crane_ks3577' || bodyId === 'body_vacuum_ko503' || bodyId === 'body_vacuum_twin_ko505' || bodyId === 'body_vacuum_sludge_ko505' || bodyId === 'body_vacuum_kombi_ko560') {
-      const beaconX = roofX - 1.2;
-      drawDeformedCircle(beaconX, 0, 2.0, '#0f172a');
-      drawDeformedCircle(beaconX, 0, 1.4, '#f97316');
-      drawDeformedCircle(beaconX, 0, 0.7, '#fef08a');
-    }
+    // Roof lightbars & beacons are now rendered via independent roofLightbarId modifier
 
     // Panoramic Curved Wrap-Around Front Windshield
     const fWsX1 = roofX + roofL / 2;
@@ -1935,9 +1862,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
   const isKamazCabOver = resolvedTruckForCab ? resolvedTruckForCab.platform === 'kamaz' : (type === 'truck_semi');
   if (isKamazCabOver) {
     const bodyId = resolvedTruckForCab?.body.id;
-    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
-    const isDullSlate = !car.color || car.color === '#334155' || car.color === '#0f172a';
-    const cabColor = isEmergency ? '#dc2626' : (isDullSlate ? '#d94e16' : car.color);
+    const cabColor = car.color || '#d94e16';
     const hasSleeper = resolvedTruckForCab
       ? (resolvedTruckForCab.frame.id === 'frm_kamaz_5410_semi' || bodyId === 'body_fifth_wheel')
       : (type === 'truck_semi');
@@ -1949,7 +1874,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const roofL = cabinL * (hasSleeper ? 0.74 : 0.70);
     const roofW = cabinW * 0.90;
     const roofX = cabinX + cabinL * (hasSleeper ? 0.04 : 0.08);
-    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, isEmergency ? '#dc2626' : (car.roofColor || cabColor));
+    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, car.roofColor || cabColor);
 
     // Sleeper berth seam if sleeper cab is fitted
     if (hasSleeper) {
@@ -1969,24 +1894,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     drawDeformedRect(ventX - 1.4, -roofW * 0.30, 2.6, 2.8, 'rgba(0,0,0,0.16)');
     drawDeformedRect(ventX - 1.4, roofW * 0.30 - 2.8, 2.6, 2.8, 'rgba(0,0,0,0.16)');
 
-    // Emergency lightbar or amber utility beacon on KAMAZ cab roof
-    if (isEmergency) {
-      const lbX = roofX + roofL * 0.22;
-      const strobe = car.sirenStrobe || 0;
-      const flashRed = !!car.sirenOn && Math.sin(strobe) > 0;
-      const flashBlue = !!car.sirenOn && Math.sin(strobe) <= 0;
-      drawDeformedRect(lbX - 1.4, -roofW * 0.38, 2.8, roofW * 0.76, '#0f172a');
-      drawDeformedRect(lbX - 1.1, -roofW * 0.35, 2.2, roofW * 0.25, flashRed ? '#ff3b3b' : (car.sirenOn ? '#991b1b' : '#b91c1c'));
-      drawDeformedRect(lbX - 1.1, -roofW * 0.08, 2.2, roofW * 0.16, '#f8fafc');
-      drawDeformedRect(lbX - 1.1, roofW * 0.10, 2.2, roofW * 0.25, flashBlue ? '#60a5fa' : '#2563eb');
-      if (flashRed) drawDeformedCircle(lbX, -roofW * 0.22, 0.7, '#fecaca');
-      if (flashBlue) drawDeformedCircle(lbX, roofW * 0.22, 0.7, '#dbeafe');
-    } else if (bodyId === 'body_tanker_water' || bodyId === 'body_garbage_compactor' || bodyId === 'body_tow_platform' || bodyId === 'body_crane_ks3577' || bodyId === 'body_vacuum_ko503' || bodyId === 'body_vacuum_twin_ko505' || bodyId === 'body_vacuum_sludge_ko505' || bodyId === 'body_vacuum_kombi_ko560') {
-      const beaconX = roofX - 1.2;
-      drawDeformedCircle(beaconX, 0, 2.0, '#0f172a');
-      drawDeformedCircle(beaconX, 0, 1.4, '#f97316');
-      drawDeformedCircle(beaconX, 0, 0.7, '#fef08a');
-    }
+    // Roof lightbars & beacons are now rendered via independent roofLightbarId modifier
 
     // 5. Flat steep 2-piece windshield with center divider bar
     const fWsX1 = roofX + roofL / 2;
@@ -2016,7 +1924,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     // 9. Authentic Kamaz Front Nose, Radiator Grille & Corner Wind Deflectors
     const grilleX = fWsX2 - 0.2;
     const grilleW = cabinW * 0.64;
-    drawDeformedRect(grilleX - 1.1, -grilleW / 2, 1.3, grilleW, isEmergency ? '#f8fafc' : '#f1f5f9');
+    drawDeformedRect(grilleX - 1.1, -grilleW / 2, 1.3, grilleW, '#f1f5f9');
     drawDeformedLine(grilleX - 0.7, -grilleW * 0.42, grilleX - 0.7, grilleW * 0.42, '#0f172a', 0.8);
     drawDeformedLine(grilleX - 0.2, -grilleW * 0.38, grilleX - 0.2, grilleW * 0.38, '#0f172a', 0.8);
     drawDeformedRect(grilleX - 0.8, -1.8, 0.9, 3.6, '#0f172a');
@@ -2029,7 +1937,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
 
     // 10. Heavy stamped steel front bumper with headlights & towing shackles
     const bumperX = fWsX2 + 0.8;
-    drawDeformedRect(bumperX - 0.8, -halfW * 0.92, 1.9, halfW * 1.84, isEmergency ? '#dc2626' : '#1e293b');
+    drawDeformedRect(bumperX - 0.8, -halfW * 0.92, 1.9, halfW * 1.84, '#1e293b');
     drawDeformedRect(bumperX + 0.3, -halfW * 0.78, 0.8, 3.0, '#fef08a');
     drawDeformedRect(bumperX + 0.3, halfW * 0.78 - 3.0, 0.8, 3.0, '#fef08a');
     drawDeformedRect(bumperX + 0.3, -halfW * 0.90, 0.8, 1.6, '#f59e0b');
@@ -2204,8 +2112,7 @@ export function renderArchetypeHoodLayer(vCtx: VehicleRenderContext): void {
     const hoodX1 = cabinX + cabinL / 2;
     const hoodX2 = halfL - fc - 0.5;
     const hoodW = halfW * 1.32;
-    const isEmergency = resolvedTruckForCab && (resolvedTruckForCab.body.id === 'body_fire_pumper' || resolvedTruckForCab.body.id === 'body_fire_ladder' || resolvedTruckForCab.body.id === 'body_fire_rescue');
-    const cabColor = isEmergency ? '#dc2626' : (car.color || '#0284c7');
+    const cabColor = car.color || '#0284c7';
 
     if (car.damage?.hoodDetached) {
       drawDetachedHoodHingeStubs(ctx, deform, hoodX1, hoodW * 0.5);
@@ -2237,10 +2144,7 @@ export function renderArchetypeHoodLayer(vCtx: VehicleRenderContext): void {
     const hoodX1 = cabinX + cabinL / 2;
     const hoodX2 = halfL - fc - 0.5;
     const hoodW = halfW * 1.48;
-    const bodyId = resolvedTruckForCab?.body.id;
-    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
-    const isArmored = bodyId === 'body_armored_vault';
-    const cabColor = isEmergency ? '#dc2626' : (isArmored ? '#cbd5e1' : (car.color || '#0284c7'));
+    const cabColor = car.color || '#0284c7';
 
     if (car.damage?.hoodDetached) {
       drawDetachedHoodHingeStubs(ctx, deform, hoodX1, hoodW * 0.5);
@@ -2267,9 +2171,7 @@ export function renderArchetypeHoodLayer(vCtx: VehicleRenderContext): void {
     const hoodX1 = cabinX + cabinL / 2;
     const hoodX2 = halfL - fc - 0.4;
     const hoodW = halfW * 1.34;
-    const bodyId = resolvedTruckForCab?.body.id;
-    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
-    const cabColor = isEmergency ? '#dc2626' : (car.color || '#0284c7');
+    const cabColor = car.color || '#0284c7';
 
     if (car.damage?.hoodDetached) {
       drawDetachedHoodHingeStubs(ctx, deform, hoodX1, hoodW * 0.5);
@@ -2300,10 +2202,7 @@ export function renderArchetypeHoodLayer(vCtx: VehicleRenderContext): void {
   if (isKamazCabOver) {
     if (!isVehicleHoodVisualOpenOrBuckled(car)) return;
     const bay = getEngineBayLayout(car, halfL, halfW, fc, rc, cabinX, cabinL, cabinW);
-    const bodyId = resolvedTruckForCab?.body.id;
-    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
-    const isDullSlate = !car.color || car.color === '#334155' || car.color === '#0f172a';
-    const cabColor = isEmergency ? '#dc2626' : (isDullSlate ? '#d94e16' : car.color);
+    const cabColor = car.color || '#d94e16';
     const hingeX = bay.hoodX2;
     const leadX = bay.hoodX1;
     const hw = bay.hoodHalfW;
@@ -2323,7 +2222,7 @@ export function renderArchetypeHoodLayer(vCtx: VehicleRenderContext): void {
       line(leadX + 1.0, ry, hingeX - 1.2, ry, 'rgba(0,0,0,0.28)', 0.9);
       line(leadX + 1.0, ry + 0.45, hingeX - 1.2, ry + 0.45, 'rgba(255,255,255,0.2)', 0.55);
     });
-    rect(hingeX - 1.4, -hw * 0.68, 1.3, hw * 1.36, isEmergency ? '#f8fafc' : '#f1f5f9');
+    rect(hingeX - 1.4, -hw * 0.68, 1.3, hw * 1.36, '#f1f5f9');
 
     drawNativeHoodOverEffects(ctx, car, hoodDeform, hingeX, leadX, hw, hw, cabColor, { isCabOver: true });
     return;

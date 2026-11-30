@@ -1504,7 +1504,6 @@ export const CarDealershipModal: React.FC<Props> = ({
           dummyCar.type === 'pickup_heavy' ||
           dummyCar.type === 'suv' ||
           dummyCar.type === 'suv_luxury' ||
-          dummyCar.type === 'ambulance_suv' ||
           dummyCar.type === 'wagon_allroad';
         const tuckedTrackY = halfW - wheelW * 0.55;
         renderPassengerCarWheel(ctx, rearAxleX, -tuckedTrackY, wheelL, wheelW, 0, isOffroadTire);
@@ -1538,9 +1537,7 @@ export const CarDealershipModal: React.FC<Props> = ({
           renderTruckFifthWheelCoupling(vCtx, resolvedTruck);
         }
         const cabRearX = cabinDim.cabinX - cabinDim.cabinL * 0.5 - 0.4;
-        const bId = resolvedTruck.body.id;
-        const isFireBody = bId === 'body_fire_pumper' || bId === 'body_fire_ladder' || bId === 'body_fire_rescue';
-        const cabShellColor = isFireBody ? '#dc2626' : dummyCar.color;
+        const cabShellColor = dummyCar.color;
 
         ctx.save();
         ctx.beginPath();

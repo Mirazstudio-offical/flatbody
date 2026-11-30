@@ -92,18 +92,7 @@ export function getVehicleControlTheme(carType?: string): VehicleControlTheme {
     return 'offroad';
   }
 
-  // 7. Municipal Emergency & Service Vehicles
-  if (
-    carType === 'police' ||
-    carType === 'ambulance' ||
-    carType === 'ambulance_van' ||
-    carType === 'ambulance_suv' ||
-    carType === 'taxi'
-  ) {
-    return 'emergency';
-  }
-
-  // 8. Standard Modern Civilian (Sedan, Compact, Hatchback, Crossover, Wagon, Van, Camper)
+  // 7. Standard Modern Civilian (Sedan, Compact, Hatchback, Crossover, Wagon, Van, Camper)
   return 'standard';
 }
 

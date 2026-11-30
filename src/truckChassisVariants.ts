@@ -873,45 +873,7 @@ export const TRUCK_BODY_VARIANTS: TruckBodyVariant[] = [
     requiredMounts: ['short_tipper', 'medium_subframe'],
     minPayloadKg: 4000,
     attachmentCarType: 'truck_armored',
-    notes: 'Цельносварной бронекапсульный кузов со скрытым бронированием, бойницами, сейфовым отсеком и цветографической схемой инкассации.',
-  },
-  {
-    id: 'body_fire_pumper',
-    nameRu: 'Пожарная автоцистерна АЦ-40 с лафетным стволом',
-    modelCode: 'АЦ-40(130)-63Б',
-    massKg: 2150,
-    requiredMounts: ['fire_special'],
-    minPayloadKg: 5000,
-    attachmentCarType: 'fire_engine',
-    fluidTankSpec: {
-      liquidType: 'water',
-      capacity: 4000,
-      currentVolume: 4000,
-      currentAmount: 4000,
-      isHermetic: true,
-      hasWaterHose: true,
-    },
-    notes: 'Пожарная надстройка с цистерной воды, пенобаком, насосным отсеком ПН-40УВ, шторными отсеками ПТВ, трёхколенной лестницей и лафетным стволом.',
-  },
-  {
-    id: 'body_fire_ladder',
-    nameRu: 'Пожарная автолестница АЛ-30 (30 м) с аутригерами',
-    modelCode: 'АЛ-30(53212)-ПМ506',
-    massKg: 3250,
-    requiredMounts: ['fire_special'],
-    minPayloadKg: 6500,
-    attachmentCarType: 'fire_ladder',
-    notes: 'Полноповоротная четырёхколенная телескопическая стрела 30 м с люлькой, гидравлической башней и 4 выдвижными опорами-аутригерами.',
-  },
-  {
-    id: 'body_fire_rescue',
-    nameRu: 'Аварийно-спасательный модуль АСА с пневмомачтой',
-    modelCode: 'АСА-20-МЧС',
-    massKg: 1850,
-    requiredMounts: ['fire_special'],
-    minPayloadKg: 4200,
-    attachmentCarType: 'fire_rescue',
-    notes: 'Кузов-фургон со шторными отсеками под гидравлический аварийно-спасательный инструмент, электрогенератором и телескопической световой мачтой.',
+    notes: 'Цельносварной бронекапсульный кузов со скрытым бронированием, бойницами и сейфовым отсеком (окрашивается в цвет автомобиля).',
   },
   {
     id: 'body_crane_ks3577',
@@ -1090,14 +1052,14 @@ export const TRUCK_BODY_VARIANTS: TruckBodyVariant[] = [
   },
   {
     id: 'body_gazelle_utility',
-    nameRu: 'Аварийно-ремонтная мастерская «АВМ / Аварийная» (багажник + мигалка)',
+    nameRu: 'Аварийно-ремонтная мастерская «АВМ» (багажник + лестница)',
     modelCode: 'АВМ-3302-ГАЗ',
     massKg: 620,
     requiredMounts: ['gazelle_special', 'gazelle_std'],
     minPayloadKg: 1000,
     compatiblePlatforms: ['gazelle_old', 'gazelle_business'],
     attachmentCarType: 'gazelle_utility',
-    notes: 'Жёлто-оранжевый фургон аварийной службы со световозвращающими полосами, верхним багажником с лестницей и газовыми баллонами, проблесковым маяком.',
+    notes: 'Фургон аварийно-ремонтной мастерской в цвет автомобиля с верхним багажником, лестницей, газовыми баллонами и инструментальными отсеками.',
   },
   {
     id: 'body_gazelle_tanker_milk',
@@ -1130,48 +1092,26 @@ export const TRUCK_BODY_VARIANTS: TruckBodyVariant[] = [
     notes: 'Цельнометаллический пассажирский кузов (единое целое с кабиной): панорамное остекление, сдвижная дверь справа, задние распашные двери, накрышные люки и салон со свободным входом.',
   },
   {
-    id: 'body_gazelle_med_03',
-    nameRu: 'Скорая медицинская помощь «03» Класс B (ГАЗ-32214 ЦМФ, СГУ)',
-    modelCode: 'АСМП-32214-03',
-    massKg: 640,
+    id: 'body_gazelle_cargo_cmf',
+    nameRu: 'Цельнометаллический грузовой фургон ЦМФ (ГАЗ-2705, без окон и сидений)',
+    modelCode: '2705-ЦМФ-ГРУЗ',
+    massKg: 490,
     requiredMounts: ['gazelle_integral'],
     minPayloadKg: 1000,
     compatiblePlatforms: ['gazelle_old', 'gazelle_business'],
-    attachmentCarType: 'gazelle_med_03',
-    notes: 'Цельнометаллический автомобиль скорой помощи (единый с кабиной): белая ливрея с красной полосой и крестом, матовые стёкла, балка СГУ и входной медсалон с каталкой и креслом фельдшера.',
+    attachmentCarType: 'gazelle_cargo_cmf',
+    notes: 'Цельнометаллический грузовой кузов без боковых и задних окон и без пассажирских сидений: глухие штампованные борта в цвет кузова, перегородка кабины, сдвижная дверь, задние ворота и просторный грузовой отсек.',
   },
   {
-    id: 'body_gazelle_med_reanim',
-    nameRu: 'Реанимобиль Класс C «Интенсивная терапия» (высокая крыша ЦМФ, СГУ)',
-    modelCode: 'АСМП-С-РЕАНИМ',
-    massKg: 780,
+    id: 'body_gazelle_armored_incass',
+    nameRu: 'Инкассаторский бронекузов ЦМФ (3 класс защиты, ГАЗ-2705-ИНК)',
+    modelCode: '2705-БРОНЕ-ИНК',
+    massKg: 1180,
     requiredMounts: ['gazelle_integral'],
-    minPayloadKg: 1100,
+    minPayloadKg: 1000,
     compatiblePlatforms: ['gazelle_old', 'gazelle_business'],
-    attachmentCarType: 'gazelle_med_reanim',
-    notes: 'Высококрышный реанимобиль СМП (лимонная ливрея высокой заметности): передняя и задняя балки СГУ, климат-блок, монитор ЭКГ/ИВЛ, кислородная стойка, каталка и два кресла реаниматологов.',
-  },
-  {
-    id: 'body_gazelle_med_lab',
-    nameRu: 'Передвижной медпункт «ФАП / Медлаборатория» (ЦМФ, климат + маркиза)',
-    modelCode: 'ФАП-3221-МЕД',
-    massKg: 740,
-    requiredMounts: ['gazelle_integral'],
-    minPayloadKg: 1100,
-    compatiblePlatforms: ['gazelle_old', 'gazelle_business'],
-    attachmentCarType: 'gazelle_med_lab',
-    notes: 'Передвижной фельдшерско-акушерский пункт и лаборатория (единый с кабиной): изумрудная полоса, кондиционер на крыше, выдвижная маркиза, смотровая кушетка, стол врача и холодильник.',
-  },
-  {
-    id: 'body_gazelle_med_module',
-    nameRu: 'Модульный АСМП «Спецмедблок Класс С» (каркасный фургон на шасси)',
-    modelCode: 'МОДУЛЬ-АСМП-С',
-    massKg: 860,
-    requiredMounts: ['gazelle_std', 'gazelle_long', 'gazelle_special'],
-    minPayloadKg: 1200,
-    compatiblePlatforms: ['gazelle_old', 'gazelle_business'],
-    attachmentCarType: 'gazelle_med_module',
-    notes: 'Отдельный термоизолированный медицинский блок на шасси (подходит и для «Фермер» и 4x4): балка СГУ на кабине, повторители, сдвижная и задняя двери, полноценный входной реанимационный отсек.',
+    attachmentCarType: 'gazelle_armored_incass',
+    notes: 'Бронированный цельнометаллический инкассаторский кузов 3 класса защиты в цвет авто: накладные стальные бронеплиты, бойницы, узкие бронестёкла, эвакуационный бронелюк на крыше и защищённый сейфовый отсек.',
   },
 ];
 
@@ -1428,7 +1368,7 @@ export function isVehicleVacuumTruck(car?: {
   return getVehicleVacuumBodyId(car) !== null;
 }
 
-export type GazelleWalkableSaloonKind = 'passenger' | 'med_03' | 'med_reanim' | 'med_lab' | 'med_module';
+export type GazelleWalkableSaloonKind = 'passenger' | 'cargo_cmf' | 'armored_incass';
 
 export function getGazelleWalkableSaloonKind(car?: {
   type?: string;
@@ -1448,14 +1388,10 @@ export function getGazelleWalkableSaloonKind(car?: {
   switch (bId) {
     case 'body_gazelle_pass_bus':
       return 'passenger';
-    case 'body_gazelle_med_03':
-      return 'med_03';
-    case 'body_gazelle_med_reanim':
-      return 'med_reanim';
-    case 'body_gazelle_med_lab':
-      return 'med_lab';
-    case 'body_gazelle_med_module':
-      return 'med_module';
+    case 'body_gazelle_cargo_cmf':
+      return 'cargo_cmf';
+    case 'body_gazelle_armored_incass':
+      return 'armored_incass';
     default:
       return null;
   }
@@ -1468,7 +1404,7 @@ export function isGazelleIntegralBody(car?: {
   engineState?: { frameId?: string; bodyId?: string };
 } | null): boolean {
   const kind = getGazelleWalkableSaloonKind(car);
-  return kind === 'passenger' || kind === 'med_03' || kind === 'med_reanim' || kind === 'med_lab';
+  return kind === 'passenger' || kind === 'cargo_cmf' || kind === 'armored_incass';
 }
 
 export function isGazelleWalkableVehicle(car?: {
@@ -1478,16 +1414,6 @@ export function isGazelleWalkableVehicle(car?: {
   engineState?: { frameId?: string; bodyId?: string };
 } | null): boolean {
   return getGazelleWalkableSaloonKind(car) !== null;
-}
-
-export function isGazelleMedicalVehicle(car?: {
-  type?: string;
-  frameId?: string;
-  bodyId?: string;
-  engineState?: { frameId?: string; bodyId?: string };
-} | null): boolean {
-  const kind = getGazelleWalkableSaloonKind(car);
-  return kind === 'med_03' || kind === 'med_reanim' || kind === 'med_lab' || kind === 'med_module';
 }
 
 /**

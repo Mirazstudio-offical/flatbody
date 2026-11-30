@@ -23,21 +23,33 @@ export interface Vector2D {
 
 export type GameMode = 'career' | 'freeroam';
 
+export type RoofLightbarId =
+  | 'none'
+  | 'taxi_sign'
+  | 'dps_blue_red'
+  | 'police_blue'
+  | 'amber_bar'
+  | 'amber_beacon'
+  | 'blue_beacon'
+  | 'security_bar';
+
+export type VehicleLiveryId =
+  | 'none'
+  | 'dps'
+  | 'taxi'
+  | 'incassation'
+  | 'road_service';
+
 export type CarType = 
   | 'sedan' 
   | 'hatchback' 
   | 'pickup' 
   | 'sports' 
   | 'suv' 
-  | 'taxi' 
-  | 'police' 
   | 'bus' 
   | 'bus_minibus'
   | 'van' 
   | 'muscle' 
-  | 'ambulance'
-  | 'ambulance_van'
-  | 'ambulance_suv'
   | 'truck_zil_dump'
   | 'truck_semi'
   | 'trailer_semi'
@@ -866,6 +878,8 @@ export interface Vehicle {
   wheelBase: number;
   frameId?: string;
   bodyId?: string;
+  roofLightbarId?: RoofLightbarId;
+  liveryId?: VehicleLiveryId;
   color: string;
   roofColor: string;
   dumpColor?: string;
@@ -3647,6 +3661,8 @@ export interface ActivePlacement {
   nameRu: string;
   angle: number;     // in radians
   color?: string;    // vehicle color hex
+  roofLightbarId?: RoofLightbarId;
+  liveryId?: VehicleLiveryId;
   count?: number;    // item stack count
 }
 

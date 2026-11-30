@@ -90,13 +90,6 @@ export function getVehicleDashboardTheme(type?: CarType): DashboardTheme {
     case 'moped_soviet':
       return 'retro';
 
-    case 'police':
-    case 'ambulance':
-    case 'ambulance_van':
-    case 'ambulance_suv':
-    case 'taxi':
-      return 'emergency';
-
     case 'sedan_luxury':
     case 'suv_luxury':
     case 'wagon_modern':

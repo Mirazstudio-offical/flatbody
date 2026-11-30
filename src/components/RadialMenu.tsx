@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Player, GameWorld, Vehicle, WeatherType } from '../types';
+import { Player, GameWorld, RoofLightbarId, Vehicle, VehicleLiveryId, WeatherType } from '../types';
 import {
   Lightbulb,
   Power,
@@ -60,13 +60,24 @@ import {
   resolveVehicleTruckFrameAndBody,
   MOUNT_TYPE_LABELS_RU
 } from '../powertrainVariants';
-import { isGazelleMedicalVehicle } from '../truckChassisVariants';
+import {
+  ROOF_LIGHTBAR_OPTIONS,
+  VEHICLE_LIVERY_OPTIONS,
+  isRoofLightbarSupported,
+  isVehicleLiverySupported,
+  hasVehicleRoofLightbar,
+  doesRoofLightbarPlaySirenAudio,
+  getRoofLightbarSpec,
+  getVehicleLiverySpec
+} from '../vehicleAppearanceModifiers';
 import { VehiclePreviewCanvas } from './VehiclePreviewCanvas';
 import { ShadowHost, attachStageFit } from './ShadowHost';
 import radialCss from './radialMenu.css?inline';
 
 interface VehicleConfigSelection {
   color?: { name: string; hex: string; roofHex?: string };
+  roofLightbarId?: RoofLightbarId;
+  liveryId?: VehicleLiveryId;
   powertrain?: {
     engineId?: string;
     transmissionId?: string;
@@ -471,11 +482,9 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
   else if (dlk?.center) diffLockDesc = 'МОБ (межосевая)';
   else if (dlk?.rear) diffLockDesc = 'МКБ-З (задняя)';
   else if (dlk?.front) diffLockDesc = 'МКБ-П (передняя)';
-  const resolvedVehTruck = veh ? resolveVehicleTruckFrameAndBody(veh) : null;
-  const effVehType = resolvedVehTruck ? (resolvedVehTruck.body.attachmentCarType || veh!.type) : (veh?.type || '');
-  const isEmergency = veh
-    ? (isGazelleMedicalVehicle(veh) || ['police', 'ambulance', 'ambulance_van', 'ambulance_suv', 'fire_engine', 'fire_ladder', 'fire_rescue'].includes(effVehType))
-    : false;
+  const hasLightbar = veh ? hasVehicleRoofLightbar(veh) : false;
+  const isTaxiSign = veh?.roofLightbarId === 'taxi_sign';
+  const playsSirenAudio = veh ? doesRoofLightbarPlaySirenAudio(veh) : false;
   const sfx = (v: boolean) => (v ? 'ВКЛ' : 'ВЫКЛ');
   const click = (fn: () => void) => () => { sound.playButtonPress(); fn(); setTick((t) => t + 1); };
 
@@ -641,10 +650,22 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
                 </>
               )}
 
-              {isEmergency && (
+              {hasLightbar && (
                 <>
-                  <Sl k="B">Спецсигнал</Sl>
-                  <Tile Icon={Siren} cls="row" label={veh.sirenOn ? 'Сирена активна' : 'Сирена / маяк'} on={!!veh.sirenOn} onClick={click(onToggleSiren)} />
+                  <Sl k="B">{isTaxiSign ? 'Плафон такси' : (playsSirenAudio ? 'Спецсигнал' : 'Мигалка')}</Sl>
+                  <Tile
+                    Icon={Siren}
+                    cls="row"
+                    label={
+                      isTaxiSign
+                        ? (veh.sirenOn ? 'Плафон включён' : 'Подсветка плафона')
+                        : playsSirenAudio
+                        ? (veh.sirenOn ? 'Сирена активна' : 'Сирена / маяк')
+                        : (veh.sirenOn ? 'Маяк включён' : 'Проблесковый маяк')
+                    }
+                    on={!!veh.sirenOn}
+                    onClick={click(onToggleSiren)}
+                  />
                 </>
               )}
 
@@ -767,7 +788,7 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
 /* ------------------------------------------------------------------ */
 /* Vehicle configurator panel: compact preview + accordion config tree */
 /* ------------------------------------------------------------------ */
-const TOP_GROUPS = ['chassis', 'paint', 'pt'] as const;
+const TOP_GROUPS = ['chassis', 'paint', 'livery', 'lightbar', 'pt'] as const;
 const CHASSIS_SUBS = ['frame', 'body'] as const;
 const PT_SUBS = ['eng', 'trn', 'turbo', 'tune', 'tir'] as const;
 
@@ -782,6 +803,8 @@ const Configurator: React.FC<{
     frame: true,
     body: false,
     paint: !isTruck,
+    livery: false,
+    lightbar: false,
     pt: false,
     eng: true,
     trn: false,
@@ -830,7 +853,15 @@ const Configurator: React.FC<{
   const [tboId, setTboId] = useState<string>(es?.turboKitId ?? 'trb_none');
   const [frameId, setFrameId] = useState<string>(veh.frameId || es?.frameId || '');
   const [bodyId, setBodyId] = useState<string>(veh.bodyId || es?.bodyId || 'body_none');
+  const [roofLightbarId, setRoofLightbarId] = useState<RoofLightbarId>(veh.roofLightbarId || 'none');
+  const [liveryId, setLiveryId] = useState<VehicleLiveryId>(veh.liveryId || 'none');
   const [previewHoodOpen, setPreviewHoodOpen] = useState<boolean>(!!es?.hoodOpen);
+  const canMountLightbar = isRoofLightbarSupported(veh.type);
+  const canApplyLivery = isVehicleLiverySupported(veh.type);
+  const activeLightbarId: RoofLightbarId = canMountLightbar ? roofLightbarId : 'none';
+  const activeLiveryId: VehicleLiveryId = canApplyLivery ? liveryId : 'none';
+  const activeLightbarSpec = getRoofLightbarSpec(activeLightbarId);
+  const activeLiverySpec = getVehicleLiverySpec(activeLiveryId);
 
   const framePool = useMemo(() => getCompatibleFramesForTruck(veh.type), [veh.type]);
   const pickedFrame = useMemo(
@@ -878,17 +909,20 @@ const Configurator: React.FC<{
     : (colorIdx >= 0 && colorIdx < colorList.length ? colorList[colorIdx] : null);
   const previewColor = selColor ? selColor.hex : (veh.color || '#c68a35');
 
-  const initial = useRef({ colorIdx, engId, trnId, tuneId, tirId, tboId, frameId, bodyId });
+  const initial = useRef({ colorIdx, engId, trnId, tuneId, tirId, tboId, frameId, bodyId, roofLightbarId, liveryId });
   const reset = () => {
     const i = initial.current;
     setCustomHex(null);
     setColorIdx(i.colorIdx); setEngId(i.engId); setTrnId(i.trnId); setTuneId(i.tuneId); setTirId(i.tirId); setTboId(i.tboId);
     setFrameId(i.frameId); setBodyId(i.bodyId);
+    setRoofLightbarId(i.roofLightbarId); setLiveryId(i.liveryId);
   };
 
   const apply = () => {
     onApply({
       color: selColor ?? undefined,
+      roofLightbarId: activeLightbarId,
+      liveryId: activeLiveryId,
       powertrain: {
         engineId: engId || undefined,
         transmissionId: trnId || undefined,
@@ -925,6 +959,8 @@ const Configurator: React.FC<{
                 roofColor={selColor?.roofHex || undefined}
                 frameId={pickedFrame?.id}
                 bodyId={pickedBody?.id}
+                roofLightbarId={activeLightbarId}
+                liveryId={activeLiveryId}
                 engineId={pickedEng?.id || es?.engineId}
                 turboKitId={factoryTurbo ? factoryTurbo.id : tboId}
                 hoodOpen={previewHoodOpen}
@@ -1035,6 +1071,32 @@ const Configurator: React.FC<{
                 )}
               </div>
             </Node>
+            {canApplyLivery && (
+              <Node id="livery" n="Наклейки кузова" v={activeLiverySpec.shortRu} openIds={openIds} toggle={toggle}>
+                {VEHICLE_LIVERY_OPTIONS.map((opt) => (
+                  <Opt
+                    key={opt.id}
+                    on={activeLiveryId === opt.id}
+                    onClick={() => setLiveryId(opt.id)}
+                    title={opt.nameRu}
+                    sub={opt.descRu}
+                  />
+                ))}
+              </Node>
+            )}
+            {canMountLightbar && (
+              <Node id="lightbar" n="Люстра / мигалка" v={activeLightbarSpec.shortRu} openIds={openIds} toggle={toggle}>
+                {ROOF_LIGHTBAR_OPTIONS.map((opt) => (
+                  <Opt
+                    key={opt.id}
+                    on={activeLightbarId === opt.id}
+                    onClick={() => setRoofLightbarId(opt.id)}
+                    title={opt.nameRu}
+                    sub={opt.descRu}
+                  />
+                ))}
+              </Node>
+            )}
             <Node id="pt" n="Силовая часть" v={`${pickedEng ? pickedEng.nameRu : 'Заводской'} · ${pickedTrn ? pickedTrn.nameRu : 'заводская КПП'}`} openIds={openIds} toggle={toggle}>
               <Node id="eng" n="Двигатель" v={pickedEng ? pickedEng.nameRu : 'Текущий'} openIds={openIds} toggle={toggle}>
                 {engPool.map((e) => (

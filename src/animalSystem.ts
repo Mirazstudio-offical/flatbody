@@ -647,7 +647,6 @@ function classifyVehicle(v: Vehicle): { cls: VehicleImpactClass; massKg: number;
     t.includes('niva') ||
     t.includes('suv') ||
     t.includes('pickup') ||
-    t.includes('ambulance') ||
     (v.mass || 0) >= 2100
   ) {
     return { cls: 'suv_van', massKg: Math.max(1950, v.mass || 2400), isLoud: false };

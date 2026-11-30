@@ -47,11 +47,19 @@ import {
   PlantBranchAttributes,
   MeatAttributes,
   DoughAttributes,
-  RollingPinAttributes
+  RollingPinAttributes,
+  RoofLightbarId,
+  VehicleLiveryId
 } from '../types';
 import { GameCalendarState, formatGameDate, formatGameTime } from '../calendarSystem';
 import { VehiclePreviewCanvas } from './VehiclePreviewCanvas';
 import { VEHICLE_CATALOG, VehicleCatalogEntry, getVehicleCatalogItem } from '../vehicleCatalog';
+import {
+  ROOF_LIGHTBAR_OPTIONS,
+  VEHICLE_LIVERY_OPTIONS,
+  isRoofLightbarSupported,
+  isVehicleLiverySupported
+} from '../vehicleAppearanceModifiers';
 import { ITEM_CATALOG, getCandyPackagingShapeNameRu, getChocolatePackagingShapeNameRu } from '../items';
 import { formatRgbString } from '../phoneData';
 
@@ -64,8 +72,18 @@ export interface CreativeMenuModalProps {
   // Vehicles
   creativeVehicleColor: string;
   setCreativeVehicleColor: (col: string) => void;
-  onSelectVehicleForPlacement: (key: string, nameRu: string, color: string) => void;
-  onSpawnVehicleNearPlayer?: (key: string, color: string, autoEnter?: boolean) => void;
+  onSelectVehicleForPlacement: (
+    key: string,
+    nameRu: string,
+    color: string,
+    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId }
+  ) => void;
+  onSpawnVehicleNearPlayer?: (
+    key: string,
+    color: string,
+    autoEnter?: boolean,
+    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId }
+  ) => void;
   activePlacement: ActivePlacement | null;
   // Props
   onSelectPropForPlacement: (propId: string, nameRu: string) => void;
@@ -175,6 +193,8 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
   const [vehicleSearch, setVehicleSearch] = useState('');
   const [vehicleCategoryFilter, setVehicleCategoryFilter] = useState<string>('all');
   const [selectedVehicleType, setSelectedVehicleType] = useState<string>('sedan_samara');
+  const [selectedLightbarId, setSelectedLightbarId] = useState<RoofLightbarId>('none');
+  const [selectedLiveryId, setSelectedLiveryId] = useState<VehicleLiveryId>('none');
   const [itemCategoryFilter, setItemCategoryFilter] = useState<'all' | 'weapon' | 'ammo' | 'food' | 'med' | 'tool' | 'valuable'>('all');
   const [propCategoryFilter, setPropCategoryFilter] = useState<'all' | 'road' | 'urban' | 'nature'>('all');
 
@@ -189,6 +209,10 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
   });
 
   const selectedVehicle = VEHICLE_CATALOG.find(v => v.type === selectedVehicleType) || filteredVehicles[0] || VEHICLE_CATALOG[0];
+  const canMountLightbar = selectedVehicle ? isRoofLightbarSupported(selectedVehicle.type) : false;
+  const canApplyLivery = selectedVehicle ? isVehicleLiverySupported(selectedVehicle.type) : false;
+  const activeLightbarId: RoofLightbarId = canMountLightbar ? selectedLightbarId : 'none';
+  const activeLiveryId: VehicleLiveryId = canApplyLivery ? selectedLiveryId : 'none';
 
   const filteredProps = PROP_CATALOG.filter(prop => {
     if (propCategoryFilter === 'all') return true;
@@ -359,7 +383,6 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                     { id: 'suv', label: '4x4' },
                     { id: 'commercial', label: 'Грузовые' },
                     { id: 'special', label: 'Спецтехника' },
-                    { id: 'emergency', label: 'Службы' },
                     { id: 'bus', label: 'Автобусы' }
                   ].map(cat => (
                     <button
@@ -462,6 +485,8 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                           carType={selectedVehicle.type}
                           color={creativeVehicleColor}
                           roofColor={creativeVehicleColor}
+                          roofLightbarId={activeLightbarId}
+                          liveryId={activeLiveryId}
                           width={240}
                           height={140}
                           showPedestal={true}
@@ -516,6 +541,48 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                         </div>
                       </div>
 
+                      {/* Roof Lightbar & Body Decal Modifiers */}
+                      {(canApplyLivery || canMountLightbar) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {canApplyLivery && (
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-mono uppercase tracking-wider text-[#8b929e] block">
+                                Наклейки кузова
+                              </label>
+                              <select
+                                value={activeLiveryId}
+                                onChange={(e) => setSelectedLiveryId(e.target.value as VehicleLiveryId)}
+                                className="w-full px-2.5 py-1.5 bg-[#0d0e12] border border-white/10 focus:border-[#c68a35] rounded-lg text-xs text-white focus:outline-none"
+                              >
+                                {VEHICLE_LIVERY_OPTIONS.map((opt) => (
+                                  <option key={opt.id} value={opt.id} className="bg-[#0d0e12] text-white">
+                                    {opt.nameRu}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                          {canMountLightbar && (
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-mono uppercase tracking-wider text-[#8b929e] block">
+                                Люстра / мигалка
+                              </label>
+                              <select
+                                value={activeLightbarId}
+                                onChange={(e) => setSelectedLightbarId(e.target.value as RoofLightbarId)}
+                                className="w-full px-2.5 py-1.5 bg-[#0d0e12] border border-white/10 focus:border-[#c68a35] rounded-lg text-xs text-white focus:outline-none"
+                              >
+                                {ROOF_LIGHTBAR_OPTIONS.map((opt) => (
+                                  <option key={opt.id} value={opt.id} className="bg-[#0d0e12] text-white">
+                                    {opt.nameRu}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* Technical Specs Grid */}
                       <div className="grid grid-cols-3 gap-2 bg-[#0d0e12] p-2.5 rounded-xl border border-white/5 text-center font-mono">
                         <div>
@@ -537,7 +604,12 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             onClick={() => {
-                              if (onSpawnVehicleNearPlayer) onSpawnVehicleNearPlayer(selectedVehicle.type, creativeVehicleColor, false);
+                              if (onSpawnVehicleNearPlayer) {
+                                onSpawnVehicleNearPlayer(selectedVehicle.type, creativeVehicleColor, false, {
+                                  roofLightbarId: activeLightbarId,
+                                  liveryId: activeLiveryId
+                                });
+                              }
                               onClose();
                             }}
                             className="py-2.5 px-3 bg-[#c68a35]/20 hover:bg-[#c68a35] border border-[#c68a35]/40 text-[#f0c264] hover:text-black rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
@@ -548,7 +620,12 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
 
                           <button
                             onClick={() => {
-                              if (onSpawnVehicleNearPlayer) onSpawnVehicleNearPlayer(selectedVehicle.type, creativeVehicleColor, true);
+                              if (onSpawnVehicleNearPlayer) {
+                                onSpawnVehicleNearPlayer(selectedVehicle.type, creativeVehicleColor, true, {
+                                  roofLightbarId: activeLightbarId,
+                                  liveryId: activeLiveryId
+                                });
+                              }
                               onClose();
                             }}
                             className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
@@ -560,7 +637,10 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
 
                         <button
                           onClick={() => {
-                            onSelectVehicleForPlacement(selectedVehicle.type, selectedVehicle.nameRu, creativeVehicleColor);
+                            onSelectVehicleForPlacement(selectedVehicle.type, selectedVehicle.nameRu, creativeVehicleColor, {
+                              roofLightbarId: activeLightbarId,
+                              liveryId: activeLiveryId
+                            });
                             onClose();
                           }}
                           className={`w-full py-2 px-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5 border ${

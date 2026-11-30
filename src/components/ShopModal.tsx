@@ -374,7 +374,7 @@ export function getLPGConfigForVehicle(carType: string) {
   }
 
   const isSUVOrPickup = [
-    'suv_luxury', 'crossover_compact', 'offroad_hardcore', 'pickup', 'pickup_heavy', 'ambulance_suv', 'van_camper', 'suv_classic_box'
+    'suv_luxury', 'crossover_compact', 'offroad_hardcore', 'pickup', 'pickup_heavy', 'van_camper', 'suv_classic_box'
   ].includes(carType) || carType.includes('suv') || carType.includes('pickup');
 
   if (isSUVOrPickup) {

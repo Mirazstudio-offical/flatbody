@@ -22,19 +22,31 @@ const LEGACY_TRUCK_SAVE_MIGRATION: Record<string, { type: 'truck_flatbed' | 'tru
   garbage_truck: { type: 'truck_semi', frameId: 'frm_kamaz_5320_std', bodyId: 'body_garbage_compactor' },
   truck_tow: { type: 'truck_water', frameId: 'frm_zil4331_std_3800', bodyId: 'body_tow_platform' },
   truck_armored: { type: 'truck_water', frameId: 'frm_zil4331_std_3800', bodyId: 'body_armored_vault' },
-  fire_engine: { type: 'truck_zil_dump', frameId: 'frm_zil130_std_3800', bodyId: 'body_fire_pumper' },
-  fire_ladder: { type: 'truck_semi', frameId: 'frm_kamaz_53212_long', bodyId: 'body_fire_ladder' },
-  fire_rescue: { type: 'truck_water', frameId: 'frm_zil4331_std_3800', bodyId: 'body_fire_rescue' },
 };
+
+const REMOVED_VEHICLE_TYPES = new Set<string>([
+  'taxi',
+  'police',
+  'ambulance',
+  'ambulance_van',
+  'ambulance_suv',
+  'fire_engine',
+  'fire_ladder',
+  'fire_rescue',
+]);
 
 export function sanitizeWorldVehicles(world: GameWorld): GameWorld {
   if (world && Array.isArray(world.vehicles)) {
+    world.vehicles = world.vehicles.filter(veh => !REMOVED_VEHICLE_TYPES.has(String((veh as any).type)));
     world.vehicles.forEach(veh => {
       const migrated = LEGACY_TRUCK_SAVE_MIGRATION[String((veh as any).type)];
       if (migrated) {
         veh.type = migrated.type;
         if (!veh.frameId) veh.frameId = migrated.frameId;
         if (!veh.bodyId) veh.bodyId = migrated.bodyId;
+      }
+      if (typeof veh.bodyId === 'string' && (veh.bodyId.startsWith('body_fire_') || veh.bodyId.startsWith('body_gazelle_med_'))) {
+        veh.bodyId = 'body_none';
       }
       if ((veh as any).type === 'bus_articulated' || !CAR_CONFIGS[veh.type]) {
         veh.type = 'bus';

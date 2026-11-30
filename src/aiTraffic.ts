@@ -10,6 +10,7 @@ import { getLevelCrossings, isCrossingApproachOccupied } from './levelCrossingSy
 import { onlineManager } from './onlineSystem';
 import { spawnWeatherAwarePedestrianNear, updatePedestriansSystem } from './pedestrianSystem';
 import { geminiTrafficController, GeminiVehiclePerception } from './geminiTrafficDecisions';
+import { doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 
 // Helper: angle difference normalized to [-PI, PI]
 export function angleDiff(a: number, b: number): number {
@@ -1668,8 +1669,7 @@ export function ensureDriverProfile(car: Vehicle): DriverProfile {
 
   const isHeavyCommercial =
     type.startsWith('truck_') ||
-    type === 'bus' ||
-    type.startsWith('ambulance');
+    type === 'bus';
   const isTractorOrMoped = type.startsWith('tractor_') || type === 'moped_soviet';
   const isSportyOrFast =
     type === 'sports' ||
@@ -1680,7 +1680,7 @@ export function ensureDriverProfile(car: Vehicle): DriverProfile {
     type === 'muscle' ||
     type === 'suv_luxury' ||
     type === 'sedan_luxury';
-  const isTaxiOrCourier = type === 'taxi' || type === 'delivery_truck' || type === 'bus_minibus';
+  const isTaxiOrCourier = type === 'delivery_truck' || type === 'bus_minibus';
   const isVintageOrBudget =
     type === 'sedan_classic' ||
     type === 'wagon_classic' ||
@@ -1689,7 +1689,7 @@ export function ensureDriverProfile(car: Vehicle): DriverProfile {
     type === 'compact_matiz' ||
     type === 'van_cargo_old';
 
-  if (isHeavyCommercial || type === 'police') {
+  if (isHeavyCommercial) {
     archetype = u1 < 0.78 ? 'professional' : (u1 < 0.92 ? 'confident' : 'normal');
   } else if (isTractorOrMoped) {
     archetype = u1 < 0.45 ? 'cautious' : (u1 < 0.75 ? 'elderly' : 'normal');
@@ -1875,27 +1875,9 @@ export function getVehicleCruiseSpeedPx(car: Vehicle, road: RoadSegment | null):
   else if (['sports', 'supercar', 'coupe_gt', 'moto_sport'].includes(type)) {
     vehicleCruiseKmh = (roadLimitKmh + 6) * profile.speedFactor;
   }
-  // Taxis: brisk urban driving
-  else if (type === 'taxi') {
-    vehicleCruiseKmh = (roadLimitKmh + 3) * profile.speedFactor;
-  }
-  // Police in normal patrol
-  else if (type === 'police' && car.emergencyState !== 'chase') {
-    vehicleCruiseKmh = roadLimitKmh * profile.speedFactor;
-  }
   // Standard civilian passenger cars, crossovers, wagons, pickups, vintage cars
   else {
     vehicleCruiseKmh = Math.max(28, roadLimitKmh * profile.speedFactor);
-  }
-
-  // Police in active chase
-  if (car.emergencyState === 'chase' && type === 'police') {
-    vehicleCruiseKmh = Math.max(118, roadLimitKmh + 38);
-  }
-
-  // Dispatched fire engine
-  if ((car as any).isFireDispatch) {
-    vehicleCruiseKmh = Math.max(85, roadLimitKmh + 15);
   }
 
   const maxPhysicalPx = CAR_CONFIGS[type]?.maxSpeed || 480;
@@ -1974,9 +1956,7 @@ export function getTerritoryVehicleArchetypes(road: RoadSegment | null, x: numbe
       { type: 'sports', weight: 3 },
       { type: 'coupe_gt', weight: 2 },
       { type: 'supercar', weight: 1 },
-      { type: 'moto_sport', weight: 1 },
-      { type: 'taxi', weight: 4 },
-      { type: 'police', weight: 2 }
+      { type: 'moto_sport', weight: 1 }
     ];
   }
 
@@ -2037,13 +2017,10 @@ export function getTerritoryVehicleArchetypes(road: RoadSegment | null, x: numbe
     { type: 'crossover_compact', weight: 7 },
     { type: 'suv', weight: 6 },
     { type: 'wagon_modern', weight: 4 },
-    { type: 'taxi', weight: 14 },
     { type: 'delivery_truck', weight: 6 },
     { type: 'van', weight: 4 },
     { type: 'bus', weight: 3 },
-    { type: 'truck_semi', weight: 2 },
-    { type: 'police', weight: 2 },
-    { type: 'ambulance', weight: 1 }
+    { type: 'truck_semi', weight: 2 }
   ];
 }
 
@@ -3217,24 +3194,10 @@ export function updateAITraffic(
   const isPlayerReckless = !!playerCar && (playerSpeedKmh > 115 || (playerCar.damage && (playerCar.damage.frontCrumple > 8 || playerCar.damage.leftDent > 6)));
 
   for (const car of world.vehicles) {
-    if (playerCar && car.type === 'police') {
-      const pdx = car.x - playerCar.x;
-      const pdy = car.y - playerCar.y;
-      const distSqToPlayer = pdx * pdx + pdy * pdy;
-      if (isPlayerReckless && distSqToPlayer < 450 * 450) {
-        car.sirenOn = true;
-        car.emergencyState = 'chase';
-        car.targetChaseVehicleId = playerCar.id;
-        const maxS = CAR_CONFIGS[car.type]?.maxSpeed || 400;
-        car.targetSpeed = Math.min(maxS, Math.abs(playerCar.speed) + 50);
-      } else if (car.emergencyState === 'chase' && distSqToPlayer > 850 * 850) {
-        car.sirenOn = false;
-        car.emergencyState = 'patrol';
-      }
-    }
-
     if (car.sirenOn) {
-      activeSirenCount++;
+      if (doesRoofLightbarPlaySirenAudio(car)) {
+        activeSirenCount++;
+      }
       car.sirenStrobe = ((car.sirenStrobe || 0) + dt * 12) % (Math.PI * 2);
     }
   }
@@ -3301,8 +3264,8 @@ export function updateAITraffic(
     car.turnSignalTimer = (car.turnSignalTimer || 0) + dt;
     car.angle = ((car.angle + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
 
-    // --- PASSING FIRE VEHICLE FIRE SPOTTING ---
-    const isAnyFireVehicle = car.bodyId === 'body_fire_pumper' || car.bodyId === 'body_fire_ladder' || car.bodyId === 'body_fire_rescue';
+    // Fire engines have been removed from the game
+    const isAnyFireVehicle = false;
     if (hasAnyWorldFire && isAnyFireVehicle && !(car as any).isFireDispatch && !car.isParked && !car.isPlayerControlled && !(car as any).isRemoteControlled) {
       let nearestFirePos: Vector2D | null = null;
 
@@ -6932,162 +6895,9 @@ export function isFireEngineDispatchedFor(world: GameWorld, fireX: number, fireY
   return activeDispatchesCount >= maxNeeded || totalGlobalDispatches >= 4;
 }
 
-// Spawns and dispatches a fire engine to drive to the given fire location using directed lane-aware pathfinding
-export function dispatchFireEngine(world: GameWorld, targetPos: Vector2D, fireX: number, fireY: number, player?: any): boolean {
-  const firePoint = { x: fireX, y: fireY };
-  // Allow spawning upstream on the same highway/road segment as the fire
-  let candidates = getCandidateSpawnPoints(firePoint, world, 450, 1200, true);
-  if (candidates.length === 0) {
-    candidates = getCandidateSpawnPoints(targetPos, world, 300, 2500, true);
-  }
-  if (candidates.length === 0) return false;
-
-  const cType: CarType = 'truck_zil_dump';
-  const cfg = CAR_CONFIGS[cType] || CAR_CONFIGS.sedan;
-  const color = '#dc2626';
-  const roofColor = '#f8fafc';
-
-  // Evaluate a diverse subset of clear spawn candidates and pick the one with the shortest
-  // legal, barrier-free directed lane route to the fire (so on highways like M-12 the fire
-  // engine always spawns upstream on the same carriageway instead of across a median barrier).
-  const clearPool = candidates.filter(c => isSpawnPositionClear(c.spawnX, c.spawnY, world));
-  const pool = clearPool.length > 0 ? clearPool : candidates;
-
-  // Shuffle sample of up to 12 candidates from distinct lanes when possible
-  const sampled: CandidateSpawn[] = [];
-  const usedLanes = new Set<string>();
-  const shuffled = [...pool].sort(() => Math.random() - 0.5);
-  for (const c of shuffled) {
-    if (sampled.length >= 12) break;
-    if (!usedLanes.has(c.lane.laneId) || shuffled.length <= 12) {
-      sampled.push(c);
-      usedLanes.add(c.lane.laneId);
-    }
-  }
-  for (const c of shuffled) {
-    if (sampled.length >= 12) break;
-    if (!sampled.includes(c)) sampled.push(c);
-  }
-
-  let bestChosen: CandidateSpawn | null = null;
-  let bestPath: Vector2D[] | null = null;
-  let bestScore = Infinity;
-
-  for (const cand of sampled) {
-    const startPoint = { x: cand.spawnX, y: cand.spawnY };
-    const gpsPath = calculateGpsRoute(world, startPoint, firePoint, true, {
-      startAngle: cand.angle,
-      startLaneId: cand.lane.laneId,
-    });
-    if (!gpsPath || gpsPath.length < 2) continue;
-
-    let pathLen = 0;
-    for (let i = 1; i < gpsPath.length; i++) {
-      pathLen += Math.hypot(gpsPath[i].x - gpsPath[i - 1].x, gpsPath[i].y - gpsPath[i - 1].y);
-    }
-    const endPt = gpsPath[gpsPath.length - 1];
-    const endDistToFire = Math.hypot(endPt.x - fireX, endPt.y - fireY);
-    const score = pathLen + endDistToFire * 3;
-    if (score < bestScore) {
-      bestScore = score;
-      bestChosen = cand;
-      bestPath = gpsPath;
-    }
-  }
-
-  if (!bestChosen || !bestPath) return false;
-
-  const chosen = bestChosen;
-  const gpsPath = bestPath;
-  const id = `fire_dispatch_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-  const speedVal = 56; // Controlled emergency transit speed in lane
-
-  const spawnedFireEngine: Vehicle = {
-    id,
-    type: cType,
-    frameId: 'frm_zil130_std_3800',
-    bodyId: 'body_fire_pumper',
-    x: chosen.spawnX,
-    y: chosen.spawnY,
-    vx: Math.cos(chosen.angle) * speedVal,
-    vy: Math.sin(chosen.angle) * speedVal,
-    angle: chosen.angle,
-    steerAngle: 0,
-    targetSteerAngle: 0,
-    speed: speedVal,
-    lateralVelocity: 0,
-    angularVelocity: 0,
-    isDrifting: false,
-    driftFactor: 0,
-    mass: cfg.mass,
-    width: cfg.width,
-    length: 70,
-    wheelBase: 45,
-    color,
-    roofColor,
-    headlightsOn: true,
-    headlightMode: 'high',
-    brakeLightsOn: false,
-    isReversing: false,
-    turnSignal: 'hazard',
-    turnSignalTimer: 0,
-    isParked: false,
-    isPlayerControlled: false,
-    requiredFuel: 'diesel',
-    engineState: createDefaultEngineState(cType, true, false),
-    fuelSystem: createDefaultFuelSystem(cType, false),
-    targetSpeed: speedVal,
-    currentLaneId: chosen.lane.laneId,
-    targetWaypointIndex: 1,
-    routeWaypoints: gpsPath,
-    currentConnection: null,
-    inIntersection: false,
-    plannedTurn: 'straight',
-    aiState: 'driving',
-    stuckTimer: 0,
-    reverseTimer: 0,
-    targetChaseVehicleId: null,
-    ghostingAlpha: 1.0,
-    honkTimer: 0,
-    isHonking: false,
-    hornEffectTimer: 0,
-    sirenOn: true,
-    sirenStrobe: 0,
-    damage: createDefaultVehicleDamage(cfg.length, cfg.width)
-  };
-  applyPowertrain(
-    spawnedFireEngine,
-    buildPowertrainPick(cType, {
-      frameId: 'frm_zil130_std_3800',
-      bodyId: 'body_fire_pumper',
-    })
-  );
-
-  (spawnedFireEngine as any).isFireDispatch = true;
-  (spawnedFireEngine as any).targetFireX = fireX;
-  (spawnedFireEngine as any).targetFireY = fireY;
-  (spawnedFireEngine as any).firefighterSpawned = false;
-
-  world.vehicles.push(spawnedFireEngine);
-
-  try {
-    if (sound && typeof sound.startSiren === 'function') {
-      sound.startSiren();
-    }
-  } catch (e) {
-    console.error(e);
-  }
-
-  if (player) {
-    if (!player.notifications) player.notifications = [];
-    player.notifications.push({
-      id: 'fire_dispatch_' + Date.now(),
-      text: 'Очевидец сообщил о пожаре! Пожарная машина выехала.',
-      color: '#ef4444',
-      timer: 5.0
-    });
-  }
-  return true;
+// Fire engines have been removed from the game
+export function dispatchFireEngine(_world: GameWorld, _targetPos: Vector2D, _fireX: number, _fireY: number, _player?: any): boolean {
+  return false;
 }
 
 // Spawns a brand new AI vehicle dynamically near the player to keep the traffic density alive
@@ -7154,11 +6964,8 @@ export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): bo
         frameId = pick.frameId; bodyId = pick.bodyId; color = pick.color;
       }
 
-      if (cType === 'taxi') color = '#eab308';
-      else if (cType === 'police') color = '#0f172a';
-      else if (cType === 'bus') color = '#eab308';
+      if (cType === 'bus') color = '#eab308';
       else if (cType === 'bus_minibus') color = '#f59e0b';
-      else if (cType === 'ambulance'|| cType === 'ambulance_van'|| cType === 'ambulance_suv') color = '#f8fafc';
       else if (cType === 'van_camper') color = '#fef08a';
       else if (cType === 'van_cargo_old') color = '#94a3b8';
       else if (cType === 'muscle'|| cType === 'muscle_classic') color = '#991b1b';
@@ -7178,9 +6985,7 @@ export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): bo
       else if (cType === 'moto_chopper') color = '#0f172a'; // Midnight Black
       else if (cType === 'moped_soviet') color = '#f97316'; // Orange-Red Karpaty
 
-      const isEmergency = cType === 'police'|| cType === 'ambulance'|| cType === 'ambulance_van'|| 
-                          cType === 'ambulance_suv';
-      let roofColor = isEmergency ? '#f8fafc': color;
+      let roofColor = color;
       if (cType === 'truck_zil_dump') roofColor = '#f8fafc';
       if (cType === 'suv_classic_box') roofColor = '#ffffff';
       if (cType === 'classic_compact') roofColor = '#f1f5f9';

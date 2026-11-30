@@ -93,7 +93,11 @@ import {
   renderGazelleChassisLayer,
   renderGazelleUpperLayer
 } from './gazelleModels';
-import { isGazelleMedicalVehicle } from './truckChassisVariants';
+import {
+  renderVehicleLiveryOverlay,
+  renderVehicleRoofLightbar,
+  getRoofLightbarGlowProfile
+} from './vehicleAppearanceModifiers';
 import {
   traceSoftbodyPath,
   renderSoftbodyStressLines,
@@ -10881,7 +10885,7 @@ export class GameRenderer {
       const isMicro = car.type === 'micro_car' || car.type === 'compact_matiz' || car.type === 'retro_bubble' || car.type === 'liftback_tavria';
       const isOffroadOrVan = car.type === 'offroad_hardcore' || car.type === 'suv_classic_box' || car.type === 'suv' || car.type === 'suv_luxury' ||
                              car.type === 'crossover_compact' || car.type === 'pickup' || car.type === 'van' || car.type === 'van_camper' ||
-                             car.type === 'van_cargo_old' || car.type === 'ambulance' || car.type === 'ambulance_van' || car.type === 'ambulance_suv' ||
+                             car.type === 'van_cargo_old' ||
                              car.type === 'bus_minibus';
 
       const wheelL = isHeavyTruck ? 10.0 : (isOffroadOrVan ? 8.6 : (isSport ? 8.0 : (isMicro ? 6.6 : 7.6)));
@@ -11434,7 +11438,6 @@ export class GameRenderer {
           car.type === 'pickup_heavy' ||
           car.type === 'suv' ||
           car.type === 'suv_luxury' ||
-          car.type === 'ambulance_suv' ||
           car.type === 'wagon_allroad';
         const tuckedTrackY = halfW - wheelW * 0.55;
         const [rlx, rly] = deform(rearAxleX, -tuckedTrackY);
@@ -11536,9 +11539,7 @@ export class GameRenderer {
 
           // 3. Front cabin & hood painted shell ONLY (never fill behind cabRearX over the chassis frame)
           const cabRearX = cX - cL * 0.5 - 0.4;
-          const bId = resolvedTruckBody.body.id;
-          const isFireBody = bId === 'body_fire_pumper' || bId === 'body_fire_ladder' || bId === 'body_fire_rescue';
-          const cabShellColor = isFireBody ? '#dc2626' : car.color;
+          const cabShellColor = car.color;
 
           ctx.save();
           ctx.beginPath();
@@ -13213,7 +13214,7 @@ export class GameRenderer {
       }
 
       // Glass crack damage effect if windshield is broken
-      if (car.type !== 'bus' && car.type !== 'ambulance' && car.type !== 'ambulance_van') {
+      if (car.type !== 'bus') {
         const roofL = cabinL * 0.66;
         const fWsX1 = cabinX + roofL / 2;
         const fWsX2 = cabinX + cabinL / 2;
@@ -13326,6 +13327,12 @@ export class GameRenderer {
       (vCtx as unknown as { bareFrameAlreadyDrawn?: boolean; fifthWheelAlreadyDrawn?: boolean }).fifthWheelAlreadyDrawn = true;
       if (!isRedrawnUpper && !car.type.startsWith('trailer_') && !car.isTrailer) {
         renderSpecializedVehicleAttachments(vCtx);
+      }
+
+      // Independent body decal livery & roof lightbar/beacon modifiers (works on any vehicle)
+      if (!car.type.startsWith('trailer_') && !car.isTrailer) {
+        renderVehicleLiveryOverlay(vCtx);
+        renderVehicleRoofLightbar(vCtx);
       }
 
       // Deep Water Greenhouse & Roof Submersion (when water rises past beltline > 0.72m)
@@ -13480,57 +13487,14 @@ export class GameRenderer {
   private static waterMistCache: HTMLCanvasElement[] = [];
 
   /**
-   * Returns exact local longitudinal offset and lateral emitter half-spacing for a vehicle's
-   * physical roof emergency lightbar, or null if the vehicle has no emergency lightbar fitted.
+   * Returns exact local longitudinal offset, lateral emitter half-spacing, and color profile
+   * for a vehicle's roof lightbar/beacon modifier, or null if none is fitted or active.
    */
-  private static getSirenLightbarMount(car: Vehicle): { offsetX: number; lat: number } | null {
+  private static getSirenLightbarMount(car: Vehicle) {
     const halfL = car.length * 0.5;
     const halfW = car.width * 0.5;
-
-    if (isGazelleMedicalVehicle(car)) {
-      return { offsetX: halfL - 12.8, lat: halfW * 0.44 };
-    }
-    if (car.type === 'ambulance' || car.type === 'ambulance_van') {
-      return { offsetX: halfL * 0.34, lat: halfW * 0.48 };
-    }
-
-    const resolvedTruck = resolveVehicleTruckFrameAndBody(car);
-    if (resolvedTruck) {
-      const bId = resolvedTruck.body.id;
-      const isFireTruck =
-        bId === 'body_fire_pumper' ||
-        bId === 'body_fire_ladder' ||
-        bId === 'body_fire_rescue';
-      if (!isFireTruck) return null;
-
-      const { cabinL, cabinW, cabinX } = getVehicleCabinDimensions(car, halfL, halfW, 0, 0);
-      if (resolvedTruck.platform === 'zil130') {
-        const roofX = cabinX + cabinL * 0.04;
-        return { offsetX: roofX + 0.8, lat: cabinW * 0.88 * 0.22 };
-      }
-      if (resolvedTruck.platform === 'kamaz') {
-        const hasSleeper = resolvedTruck.frame.id === 'frm_kamaz_5410_semi';
-        const roofL = cabinL * (hasSleeper ? 0.74 : 0.70);
-        const roofX = cabinX + cabinL * (hasSleeper ? 0.04 : 0.08);
-        return { offsetX: roofX + roofL * 0.22, lat: cabinW * 0.90 * 0.22 };
-      }
-      // zil4331 / gaz53
-      const roofX = cabinX + cabinL * 0.03;
-      return { offsetX: roofX + 0.6, lat: cabinW * 0.86 * 0.21 };
-    }
-
-    const t = car.type as string;
-    if (
-      t === 'police' ||
-      t === 'ambulance_suv' ||
-      t === 'fire_engine' ||
-      t === 'fire_ladder' ||
-      t === 'fire_rescue'
-    ) {
-      return { offsetX: 0, lat: 4.0 };
-    }
-
-    return null;
+    const { cabinL, cabinW, cabinX } = getVehicleCabinDimensions(car, halfL, halfW, 0, 0);
+    return getRoofLightbarGlowProfile(car, halfL, halfW, cabinX, cabinL, cabinW);
   }
 
   private static parseRgbColor(color: string): [number, number, number] {
@@ -15071,8 +15035,7 @@ export class GameRenderer {
         t === 'supercar' || t === 'coupe_gt' || t === 'sports' ||
         t === 'sedan_luxury' || t === 'suv_luxury' || t === 'hatch_hot' ||
         t === 'wagon_modern' || t === 'wagon_allroad' || t === 'crossover_compact' ||
-        t === 'sedan_polo' || t === 'sedan_accent' || t === 'police' ||
-        t === 'ambulance' || t === 'ambulance_van' || t === 'ambulance_suv' ||
+        t === 'sedan_polo' || t === 'sedan_accent' ||
         t === 'moto_sport'
       ) {
         return { core: [226, 240, 255], outer: [195, 224, 255] };
@@ -16002,13 +15965,30 @@ export class GameRenderer {
         this.drawRadialColorGlow(cCtx, fx, fy, fireRad, [255, 212, 112], 0.70, 'fire');
       }
 
-      // Emergency Vehicle Rotating Red/Blue Siren Lobes (Smooth parabolic lobes, ZERO sharp triangles!)
-      if (car.sirenOn) {
-        const lightbar = GameRenderer.getSirenLightbarMount(car);
-        if (lightbar) {
+      // Roof Lightbar / Beacon Dynamic Lighting (supports any roofLightbarId on any vehicle)
+      const lightbar = GameRenderer.getSirenLightbarMount(car);
+      if (lightbar && lightbar.isActive) {
+        const barOffsetX = lightbar.x;
+        const barLat = lightbar.halfBarW;
+        const leftRgb = GameRenderer.parseRgbColor(lightbar.leftColor);
+        const rightRgb = GameRenderer.parseRgbColor(lightbar.rightColor);
+        const centerX = car.x + cosA * barOffsetX;
+        const centerY = car.y + sinA * barOffsetX;
+
+        if (lightbar.mode === 'steady_warm') {
+          const taxiRad = 44 * fogFactor;
+          this.drawRadialCutout(lCtx, centerX, centerY, taxiRad, 0.55, 'soft');
+          this.drawRadialColorGlow(cCtx, centerX, centerY, taxiRad, leftRgb, 0.36, 'soft');
+        } else if (lightbar.mode === 'single_pulse') {
+          const strobe = car.sirenStrobe || (nowFireSec * 12);
+          const pulse = 0.45 + 0.55 * Math.abs(Math.sin(strobe));
+          const rad = (54 + pulse * 42) * fogFactor;
+          this.drawRadialCutout(lCtx, centerX, centerY, rad, 0.82 * pulse, 'soft');
+          this.drawRadialColorGlow(cCtx, centerX, centerY, rad, leftRgb, 0.55 * pulse, 'soft');
+        } else {
           const strobe = (car.sirenStrobe || 0);
-          const redAngle = car.angle + Math.sin(strobe) * 1.25;
-          const blueAngle = car.angle - Math.sin(strobe) * 1.25;
+          const leftAngle = car.angle + Math.sin(strobe) * 1.25;
+          const rightAngle = car.angle - Math.sin(strobe) * 1.25;
           const sirenReach = 122 * fogFactor;
 
           const drawSirenLobe = (originX: number, originY: number, lobeAngle: number, rgb: readonly [number, number, number]) => {
@@ -16018,18 +15998,17 @@ export class GameRenderer {
             drawOpticalBeamColor(cCtx, 'siren_lobe', originX, originY, lobeAngle, optReach, optHalfW, 0.62, rgb);
           };
 
-          const { offsetX: barOffsetX, lat: barLat } = lightbar;
-          const barRX = car.x + cosA * barOffsetX - sinA * -barLat;
-          const barRY = car.y + sinA * barOffsetX + cosA * -barLat;
-          const barBX = car.x + cosA * barOffsetX - sinA * barLat;
-          const barBY = car.y + sinA * barOffsetX + cosA * barLat;
-          drawSirenLobe(barRX, barRY, redAngle, [255, 42, 48]);
-          drawSirenLobe(barBX, barBY, blueAngle, [48, 128, 255]);
+          const barLX = car.x + cosA * barOffsetX - sinA * -barLat;
+          const barLY = car.y + sinA * barOffsetX + cosA * -barLat;
+          const barRX = car.x + cosA * barOffsetX - sinA * barLat;
+          const barRY = car.y + sinA * barOffsetX + cosA * barLat;
+          drawSirenLobe(barLX, barLY, leftAngle, leftRgb);
+          drawSirenLobe(barRX, barRY, rightAngle, rightRgb);
 
           // Ambient roof halo around lightbar
           const strobePhase = Math.sin(nowFireSec * 18 + car.x);
           const strobeRad = (48 + Math.abs(strobePhase) * 28) * fogFactor;
-          this.drawRadialCutout(lCtx, car.x + cosA * barOffsetX, car.y + sinA * barOffsetX, strobeRad, 0.85, 'soft');
+          this.drawRadialCutout(lCtx, centerX, centerY, strobeRad, 0.85, 'soft');
         }
       }
 
@@ -17141,53 +17120,78 @@ export class GameRenderer {
       ctx.fill();
     }
 
-    // D. Emergency Siren Lightbar Pinpoints & Weather Halo (Ground rotating lobes are now in Pass 1 cCtx masked by D_env)
+    // D. Roof Lightbar & Beacon Pinpoints & Weather Halo (works for any roofLightbarId)
     for (const car of nearbyVehicles) {
-      if (car.sirenOn) {
-        const lightbar = GameRenderer.getSirenLightbarMount(car);
-        if (!lightbar) continue;
-        const cosA = Math.cos(car.angle);
-        const sinA = Math.sin(car.angle);
-        const strobe = (car.sirenStrobe || 0);
-        const pulseRed = Math.max(0.25, 0.5 + 0.5 * Math.sin(strobe));
-        const pulseBlue = Math.max(0.25, 0.5 - 0.5 * Math.sin(strobe));
-        const { offsetX: barOffsetX, lat: barLat } = lightbar;
-        const barRX = car.x + cosA * barOffsetX - sinA * -barLat;
-        const barRY = car.y + sinA * barOffsetX + cosA * -barLat;
-        const barBX = car.x + cosA * barOffsetX - sinA * barLat;
-        const barBY = car.y + sinA * barOffsetX + cosA * barLat;
+      const lightbar = GameRenderer.getSirenLightbarMount(car);
+      if (!lightbar || !lightbar.isActive) continue;
+      const cosA = Math.cos(car.angle);
+      const sinA = Math.sin(car.angle);
+      const strobe = (car.sirenStrobe || 0);
+      const barOffsetX = lightbar.x;
+      const barLat = lightbar.halfBarW;
+      const [lr, lg, lb] = GameRenderer.parseRgbColor(lightbar.leftColor);
+      const [rr, rg, rb] = GameRenderer.parseRgbColor(lightbar.rightColor);
 
-        // Crisp left/right roof lightbar optical lens flares
-        const rPin = ctx.createRadialGradient(barRX, barRY, 0.4, barRX, barRY, 7.5);
-        rPin.addColorStop(0.0, `rgba(255, 220, 220, ${(0.90 * pulseRed).toFixed(3)})`);
-        rPin.addColorStop(0.35, `rgba(255, 48, 48, ${(0.60 * pulseRed).toFixed(3)})`);
-        rPin.addColorStop(1.0, 'rgba(239, 68, 68, 0)');
-        ctx.fillStyle = rPin;
-        ctx.beginPath(); ctx.arc(barRX, barRY, 7.5, 0, Math.PI * 2); ctx.fill();
+      if (lightbar.mode === 'steady_warm') {
+        const cx = car.x + cosA * barOffsetX;
+        const cy = car.y + sinA * barOffsetX;
+        const tPin = ctx.createRadialGradient(cx, cy, 0.6, cx, cy, 9.0);
+        tPin.addColorStop(0.0, 'rgba(254, 249, 195, 0.72)');
+        tPin.addColorStop(0.45, `rgba(${lr}, ${lg}, ${lb}, 0.38)`);
+        tPin.addColorStop(1.0, `rgba(${lr}, ${lg}, ${lb}, 0)`);
+        ctx.fillStyle = tPin;
+        ctx.beginPath(); ctx.arc(cx, cy, 9.0, 0, Math.PI * 2); ctx.fill();
+        continue;
+      }
 
-        const bPin = ctx.createRadialGradient(barBX, barBY, 0.4, barBX, barBY, 7.5);
-        bPin.addColorStop(0.0, `rgba(220, 238, 255, ${(0.90 * pulseBlue).toFixed(3)})`);
-        bPin.addColorStop(0.35, `rgba(52, 132, 255, ${(0.60 * pulseBlue).toFixed(3)})`);
-        bPin.addColorStop(1.0, 'rgba(59, 130, 246, 0)');
-        ctx.fillStyle = bPin;
-        ctx.beginPath(); ctx.arc(barBX, barBY, 7.5, 0, Math.PI * 2); ctx.fill();
+      if (lightbar.mode === 'single_pulse') {
+        const pulse = Math.max(0.28, 0.5 + 0.5 * Math.sin(strobe));
+        const cx = car.x + cosA * barOffsetX;
+        const cy = car.y + sinA * barOffsetX;
+        const sPin = ctx.createRadialGradient(cx, cy, 0.4, cx, cy, 8.2);
+        sPin.addColorStop(0.0, `rgba(255, 245, 220, ${(0.90 * pulse).toFixed(3)})`);
+        sPin.addColorStop(0.35, `rgba(${lr}, ${lg}, ${lb}, ${(0.62 * pulse).toFixed(3)})`);
+        sPin.addColorStop(1.0, `rgba(${lr}, ${lg}, ${lb}, 0)`);
+        ctx.fillStyle = sPin;
+        ctx.beginPath(); ctx.arc(cx, cy, 8.2, 0, Math.PI * 2); ctx.fill();
+        continue;
+      }
 
-        // Atmospheric scatter around lightbar ONLY in fog or rain
-        if (isFog || isRaining) {
-          const mistScale = Math.min(0.24, (isFog ? 0.18 * weights.fog : 0.08 * weights.rain) * weatherTransition);
-          const mistRad = 30 * fogFactor;
-          const rMist = ctx.createRadialGradient(barRX, barRY, 2, barRX, barRY, mistRad);
-          rMist.addColorStop(0, `rgba(255, 55, 55, ${(mistScale * pulseRed).toFixed(3)})`);
-          rMist.addColorStop(1, 'rgba(239, 68, 68, 0)');
-          ctx.fillStyle = rMist;
-          ctx.beginPath(); ctx.arc(barRX, barRY, mistRad, 0, Math.PI * 2); ctx.fill();
+      const pulseLeft = Math.max(0.25, 0.5 + 0.5 * Math.sin(strobe));
+      const pulseRight = Math.max(0.25, 0.5 - 0.5 * Math.sin(strobe));
+      const barLX = car.x + cosA * barOffsetX - sinA * -barLat;
+      const barLY = car.y + sinA * barOffsetX + cosA * -barLat;
+      const barRX = car.x + cosA * barOffsetX - sinA * barLat;
+      const barRY = car.y + sinA * barOffsetX + cosA * barLat;
 
-          const bMist = ctx.createRadialGradient(barBX, barBY, 2, barBX, barBY, mistRad);
-          bMist.addColorStop(0, `rgba(60, 140, 255, ${(mistScale * pulseBlue).toFixed(3)})`);
-          bMist.addColorStop(1, 'rgba(59, 130, 246, 0)');
-          ctx.fillStyle = bMist;
-          ctx.beginPath(); ctx.arc(barBX, barBY, mistRad, 0, Math.PI * 2); ctx.fill();
-        }
+      const lPin = ctx.createRadialGradient(barLX, barLY, 0.4, barLX, barLY, 7.5);
+      lPin.addColorStop(0.0, `rgba(235, 245, 255, ${(0.90 * pulseLeft).toFixed(3)})`);
+      lPin.addColorStop(0.35, `rgba(${lr}, ${lg}, ${lb}, ${(0.60 * pulseLeft).toFixed(3)})`);
+      lPin.addColorStop(1.0, `rgba(${lr}, ${lg}, ${lb}, 0)`);
+      ctx.fillStyle = lPin;
+      ctx.beginPath(); ctx.arc(barLX, barLY, 7.5, 0, Math.PI * 2); ctx.fill();
+
+      const rPin = ctx.createRadialGradient(barRX, barRY, 0.4, barRX, barRY, 7.5);
+      rPin.addColorStop(0.0, `rgba(255, 235, 235, ${(0.90 * pulseRight).toFixed(3)})`);
+      rPin.addColorStop(0.35, `rgba(${rr}, ${rg}, ${rb}, ${(0.60 * pulseRight).toFixed(3)})`);
+      rPin.addColorStop(1.0, `rgba(${rr}, ${rg}, ${rb}, 0)`);
+      ctx.fillStyle = rPin;
+      ctx.beginPath(); ctx.arc(barRX, barRY, 7.5, 0, Math.PI * 2); ctx.fill();
+
+      if (isFog || isRaining) {
+        const mistScale = Math.min(0.24, (isFog ? 0.18 * weights.fog : 0.08 * weights.rain) * weatherTransition);
+        const mistRad = 30 * fogFactor;
+        const lMist = ctx.createRadialGradient(barLX, barLY, 2, barLX, barLY, mistRad);
+        lMist.addColorStop(0, `rgba(${lr}, ${lg}, ${lb}, ${(mistScale * pulseLeft).toFixed(3)})`);
+        lMist.addColorStop(1, `rgba(${lr}, ${lg}, ${lb}, 0)`);
+        ctx.fillStyle = lMist;
+        ctx.beginPath(); ctx.arc(barLX, barLY, mistRad, 0, Math.PI * 2); ctx.fill();
+
+        const rMist = ctx.createRadialGradient(barRX, barRY, 2, barRX, barRY, mistRad);
+        rMist.addColorStop(0, `rgba(${rr}, ${rg}, ${rb}, ${(mistScale * pulseRight).toFixed(3)})`);
+        rMist.addColorStop(1, `rgba(${rr}, ${rg}, ${rb}, 0)`);
+        ctx.fillStyle = rMist;
+        ctx.beginPath(); ctx.arc(barRX, barRY, mistRad, 0, Math.PI * 2); ctx.fill();
       }
     }
 

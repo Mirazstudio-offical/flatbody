@@ -12190,7 +12190,7 @@ export function updateVehiclePhysics(
     intakeHeight = 2.15; // Snorkel / raised A-pillar intake (2.15m)
     intakeOffsetDist = 0;
     groundClearance = 0.38;
-  } else if (['van', 'ambulance', 'bus', 'bus_minibus', 'van_camper', 'gazelle_old', 'gazelle_business'].includes(vType)) {
+  } else if (['van', 'bus', 'bus_minibus', 'van_camper', 'gazelle_old', 'gazelle_business'].includes(vType)) {
     intakeHeight = 1.55;
     intakeOffsetDist = (cfg.length || 45) * 0.25;
     groundClearance = 0.26;

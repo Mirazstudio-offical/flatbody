@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { CarType, Vehicle } from '../types';
+import { CarType, RoofLightbarId, Vehicle, VehicleLiveryId } from '../types';
 import { CAR_CONFIGS, createDefaultVehicleDamage, isRoadMachinery } from '../vehicleHelpers';
 import { 
   getVehicleBasePolygon, 
@@ -44,6 +44,10 @@ import {
   renderGazelleChassisLayer,
   renderGazelleUpperLayer
 } from '../gazelleModels';
+import {
+  renderVehicleLiveryOverlay,
+  renderVehicleRoofLightbar
+} from '../vehicleAppearanceModifiers';
 
 export interface VehiclePreviewCanvasProps {
   carType: CarType | string;
@@ -51,6 +55,8 @@ export interface VehiclePreviewCanvasProps {
   roofColor?: string;
   frameId?: string;
   bodyId?: string;
+  roofLightbarId?: RoofLightbarId;
+  liveryId?: VehicleLiveryId;
   engineId?: string;
   turboKitId?: string;
   hoodOpen?: boolean;
@@ -67,6 +73,8 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
   roofColor,
   frameId,
   bodyId,
+  roofLightbarId,
+  liveryId,
   engineId,
   turboKitId,
   hoodOpen,
@@ -161,6 +169,10 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
       hitchOffset: resolvedTruck && resolvedTruck.body.id === 'body_fifth_wheel' ? resolvedTruck.frame.fifthWheelOffsetPx : (config as { hitchOffset?: number }).hitchOffset,
       color: color || '#38bdf8',
       roofColor: roofColor || color || '#38bdf8',
+      roofLightbarId: roofLightbarId || 'none',
+      liveryId: liveryId || 'none',
+      sirenOn: Boolean(roofLightbarId && roofLightbarId !== 'none'),
+      sirenStrobe: 0.35,
       headlightsOn: true,
       headlightMode: 'low_beam',
       brakeLightsOn: false,
@@ -208,8 +220,7 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
     const isMicro = dummyCar.type === 'micro_car' || dummyCar.type === 'compact_matiz' || dummyCar.type === 'retro_bubble' || dummyCar.type === 'liftback_tavria';
     const isOffroadOrVan = dummyCar.type === 'offroad_hardcore' || dummyCar.type === 'suv_classic_box' || dummyCar.type === 'suv' || dummyCar.type === 'suv_luxury' ||
                            dummyCar.type === 'crossover_compact' || dummyCar.type === 'pickup' || dummyCar.type === 'van' || dummyCar.type === 'van_camper' ||
-                           dummyCar.type === 'van_cargo_old' || dummyCar.type === 'ambulance' || dummyCar.type === 'ambulance_van' || dummyCar.type === 'ambulance_suv' ||
-                           dummyCar.type === 'bus_minibus';
+                           dummyCar.type === 'van_cargo_old' || dummyCar.type === 'bus_minibus';
 
     const wheelL = isHeavyTruck ? 10.0 : (isOffroadOrVan ? 8.6 : (isSport ? 8.0 : (isMicro ? 6.6 : 7.6)));
     const wheelW = isHeavyTruck ? 3.8 : (isOffroadOrVan ? 3.5 : (isSport ? 3.4 : (isMicro ? 2.5 : 3.0)));
@@ -300,7 +311,6 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
           dummyCar.type === 'pickup_heavy' ||
           dummyCar.type === 'suv' ||
           dummyCar.type === 'suv_luxury' ||
-          dummyCar.type === 'ambulance_suv' ||
           dummyCar.type === 'wagon_allroad';
         const tuckedTrackY = halfW - wheelW * 0.55;
         renderPassengerCarWheel(ctx, rearAxleX, -tuckedTrackY, wheelL, wheelW, 0, isOffroadTire);
@@ -329,9 +339,7 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
         }
 
         const cabRearX = cabinDim.cabinX - cabinDim.cabinL * 0.5 - 0.4;
-        const bId = resolvedTruck.body.id;
-        const isFireBody = bId === 'body_fire_pumper' || bId === 'body_fire_ladder' || bId === 'body_fire_rescue';
-        const cabShellColor = isFireBody ? '#dc2626' : dummyCar.color;
+        const cabShellColor = dummyCar.color;
 
         ctx.save();
         ctx.beginPath();
@@ -437,9 +445,13 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
     if (!isRedrawnCar) {
       renderSpecializedVehicleAttachments(vCtx);
     }
+    if (!(String(dummyCar.type).startsWith('trailer_'))) {
+      renderVehicleLiveryOverlay(vCtx);
+      renderVehicleRoofLightbar(vCtx);
+    }
 
     ctx.restore();
-  }, [carType, color, roofColor, frameId, bodyId, engineId, turboKitId, hoodOpen, width, height, showPedestal, angle]);
+  }, [carType, color, roofColor, frameId, bodyId, roofLightbarId, liveryId, engineId, turboKitId, hoodOpen, width, height, showPedestal, angle]);
 
   return (
     <canvas

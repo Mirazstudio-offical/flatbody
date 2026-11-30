@@ -5,7 +5,8 @@ import { X } from 'lucide-react';
 import { sound } from '../audio';
 import { toggleTrailerHitch } from '../physics';
 import { getLiquidNameRu, hasRoadTrainLights, getVehicleDiffCapabilities, cycleVehicleDiffLock } from '../vehicleHelpers';
-import { isVehicleCraneTruck, isVehicleVacuumTruck, getVehicleVacuumBodyId, isGazelleMedicalVehicle } from '../truckChassisVariants';
+import { isVehicleCraneTruck, isVehicleVacuumTruck, getVehicleVacuumBodyId } from '../truckChassisVariants';
+import { hasVehicleRoofLightbar, doesRoofLightbarPlaySirenAudio } from '../vehicleAppearanceModifiers';
 import { ensureExcavatorState, isExcavatorVehicle } from '../excavatorSystem';
 import { getVehicleControlTheme, VehicleControlTheme, CONTROL_THEME_META } from './vehicleControlStyles';
 import { Cell, Group, HwPush, HwRotary, HwSwitch, Lamp, Lcd, Screw, THEME_FAMILY } from './boardHardware';
@@ -106,8 +107,9 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
 
   const family = THEME_FAMILY[theme] ?? 'rocker';
   const press = () => sound.playButtonPress();
-  const isFireBody = veh.bodyId === 'body_fire_pumper' || veh.bodyId === 'body_fire_ladder' || veh.bodyId === 'body_fire_rescue';
-  const hasSiren = isFireBody || isGazelleMedicalVehicle(veh) || ['police', 'ambulance', 'ambulance_van', 'ambulance_suv'].includes(veh.type);
+  const hasSiren = hasVehicleRoofLightbar(veh);
+  const isTaxiSign = veh.roofLightbarId === 'taxi_sign';
+  const playsSirenAudio = doesRoofLightbarPlaySirenAudio(veh);
   const roadTrainOn = veh.roadTrainLightsOn !== false;
   const gboOn = veh.fuelSystem?.gboActive !== false;
   const tank = veh.fluidTank;
@@ -216,8 +218,18 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
               <HwPush shape="square" glyph="right" label="Правый поворот" lit={turnSignal === 'right'} tone="green" onClick={() => { press(); onToggleTurnSignal('right'); }} />
             </Cell>
             {hasSiren && (
-              <Cell label="Спецсигнал" keyHint="B" lamp={<Lamp on={sirenActive} tone="blue" blink />}>
-                <HwSwitch family={family === 'rocker' || family === 'piano' ? family : 'guard'} on={sirenActive} label="Проблесковые маяки и сирена" lens="blue" onClick={() => { press(); onToggleSiren(); }} />
+              <Cell
+                label={isTaxiSign ? 'Плафон такси' : (playsSirenAudio ? 'Спецсигнал' : 'Мигалка')}
+                keyHint="B"
+                lamp={<Lamp on={sirenActive} tone={playsSirenAudio ? 'blue' : 'amber'} blink={!isTaxiSign} />}
+              >
+                <HwSwitch
+                  family={family === 'rocker' || family === 'piano' ? family : 'guard'}
+                  on={sirenActive}
+                  label={isTaxiSign ? 'Подсветка плафона такси' : (playsSirenAudio ? 'Проблесковые маяки и сирена' : 'Проблесковый маяк')}
+                  lens={playsSirenAudio ? 'blue' : 'amber'}
+                  onClick={() => { press(); onToggleSiren(); }}
+                />
               </Cell>
             )}
           </Group>

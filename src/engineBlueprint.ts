@@ -1271,8 +1271,6 @@ function inferDefaultEngineId(carType?: string): string {
     case 'van':
     case 'van_camper':
     case 'van_cargo_old':
-    case 'ambulance':
-    case 'ambulance_van':
     case 'delivery_truck':
       return 'eng_24_td';
     case 'gazelle_old':
@@ -1332,14 +1330,11 @@ const LONGITUDINAL_TYPES = new Set<string>([
   'suv_luxury',
   'suv_classic_box',
   'offroad_hardcore',
-  'ambulance_suv',
   'pickup',
   'pickup_heavy',
   'van',
   'van_camper',
   'van_cargo_old',
-  'ambulance',
-  'ambulance_van',
   'delivery_truck',
   'gazelle_old',
   'gazelle_business',

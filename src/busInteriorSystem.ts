@@ -99,18 +99,8 @@ export interface GazelleInteriorLayout {
   salRearX: number;
   salFrontX: number;
   doorSlideX: number;
-  gurneyX: number;
-  gurneyY: number;
-  medHeadSeatX: number;
-  medHeadSeatY: number;
-  medSideSeatX: number;
-  medSideSeatY: number;
-  labCouchX: number;
-  labCouchY: number;
-  labDoctorX: number;
-  labDoctorY: number;
-  labWaitX: number;
-  labWaitY: number;
+  escortSeatX: number;
+  escortSeatY: number;
   passengerLeftXs: number[];
   passengerRightXs: number[];
   rearBenchX: number;
@@ -285,7 +275,7 @@ export function getGazelleInteriorLayout(veh: {
   const halfL = (veh.length || resolved?.frame.lengthPx || 54) * 0.5;
   const halfW = (veh.width || 22) * 0.5;
   const isFermer = !!resolved?.frame.id.includes('fermer');
-  const isIntegral = kind !== 'med_module';
+  const isIntegral = true;
 
   const cabinL = isFermer ? 21.8 : 13.8;
   const cabinX = halfL - (isFermer ? 19.2 : 15.2);
@@ -295,9 +285,8 @@ export function getGazelleInteriorLayout(veh: {
   const partitionX = cabFrontX - 10.8;
 
   const salRearX = -halfL + 3.2;
-  const salFrontX = isIntegral ? cabFrontX - 11.4 : cabRearX - 2.0;
-  const doorSlideX = isIntegral ? salFrontX - 4.4 : salFrontX - 4.8;
-  const salMidX = (salRearX + salFrontX) * 0.5;
+  const salFrontX = cabFrontX - 11.4;
+  const doorSlideX = salFrontX - 4.4;
 
   // Passenger ЦМФ seating rows proportioned to player torso/legs (~9.6 px row pitch, 3 rear seats)
   const rearBenchX = salRearX + 3.2;
@@ -315,21 +304,9 @@ export function getGazelleInteriorLayout(veh: {
   }
   const rearSeatYs = [-6.2, 0, 6.2];
 
-  // Medical gurney & clinician seating
-  const gurneyX = Math.max(salRearX + 9.2, salMidX - 1.8);
-  const gurneyY = -2.6;
-  const medHeadSeatX = Math.min(salFrontX - 2.6, gurneyX + 9.6);
-  const medHeadSeatY = -2.6;
-  const medSideSeatX = gurneyX - 0.8;
-  const medSideSeatY = halfW - 3.9;
-
-  // Mobile Lab / FAP layout
-  const labCouchX = salRearX + 9.8;
-  const labCouchY = -halfW + 4.4;
-  const labDoctorX = salRearX + 10.2;
-  const labDoctorY = 3.2;
-  const labWaitX = Math.min(salFrontX - 3.6, labCouchX + 11.5);
-  const labWaitY = -halfW + 4.2;
+  // Armored cash-in-transit escort seat (near front-left of armored bay)
+  const escortSeatX = salFrontX - 3.6;
+  const escortSeatY = -5.6;
 
   return {
     kind,
@@ -344,18 +321,8 @@ export function getGazelleInteriorLayout(veh: {
     salRearX,
     salFrontX,
     doorSlideX,
-    gurneyX,
-    gurneyY,
-    medHeadSeatX,
-    medHeadSeatY,
-    medSideSeatX,
-    medSideSeatY,
-    labCouchX,
-    labCouchY,
-    labDoctorX,
-    labDoctorY,
-    labWaitX,
-    labWaitY,
+    escortSeatX,
+    escortSeatY,
     passengerLeftXs,
     passengerRightXs,
     rearBenchX,
@@ -424,55 +391,19 @@ export function getBusSeatPositions(busTypeOrVehicle: string | Vehicle): BusSeat
         return seats;
       }
 
-      if (gz.kind === 'med_03' || gz.kind === 'med_reanim' || gz.kind === 'med_module') {
+      if (gz.kind === 'armored_incass') {
         seats.push({
-          id: 'med_stretcher',
-          localX: gz.gurneyX,
-          localY: gz.gurneyY,
+          id: 'incass_escort',
+          localX: gz.escortSeatX,
+          localY: gz.escortSeatY,
           angle: 0,
-          labelRu: gz.kind === 'med_reanim' ? 'Реанимационные каталки-носилки' : 'Медицинские каталки-носилки',
-        });
-        seats.push({
-          id: 'med_seat_head',
-          localX: gz.medHeadSeatX,
-          localY: gz.medHeadSeatY,
-          angle: Math.PI,
-          labelRu: gz.kind === 'med_reanim' ? 'Кресло врача-реаниматолога у изголовья' : 'Кресло фельдшера у изголовья',
-        });
-        seats.push({
-          id: 'med_seat_side',
-          localX: gz.medSideSeatX,
-          localY: gz.medSideSeatY,
-          angle: -Math.PI / 2,
-          labelRu: 'Откидное кресло медперсонала',
+          labelRu: 'Кресло старшего инкассатора',
         });
         return seats;
       }
 
-      if (gz.kind === 'med_lab') {
-        seats.push({
-          id: 'lab_patient_couch',
-          localX: gz.labCouchX,
-          localY: gz.labCouchY,
-          angle: 0,
-          labelRu: 'Смотровая медицинская кушетка',
-        });
-        seats.push({
-          id: 'lab_doctor_chair',
-          localX: gz.labDoctorX,
-          localY: gz.labDoctorY,
-          angle: Math.PI / 2,
-          labelRu: 'Врачебное кресло у рабочего стола',
-        });
-        seats.push({
-          id: 'lab_bench_wait',
-          localX: gz.labWaitX,
-          localY: gz.labWaitY,
-          angle: 0,
-          labelRu: 'Сиденье приёмного отсека',
-        });
-        return seats;
-      }
+      // cargo_cmf has NO rear passenger seats — only front cockpit seats
+      return seats;
     }
   }
 
@@ -584,7 +515,12 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       const doors: BusDoor[] = [
         {
           id: 'door_slide',
-          nameRu: gz.kind === 'passenger' ? 'Сдвижная дверь салона' : 'Боковая дверь медблока',
+          nameRu:
+            gz.kind === 'passenger'
+              ? 'Сдвижная дверь салона'
+              : gz.kind === 'armored_incass'
+              ? 'Бронедверь отсека инкассации'
+              : 'Сдвижная грузовая дверь',
           localX: gz.doorSlideX,
           localY: halfW,
           vestibuleLocalX: gz.doorSlideX,
@@ -598,7 +534,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       if (gz.kind !== 'passenger') {
         doors.push({
           id: 'door_rear',
-          nameRu: 'Задние распашные двери (каталка)',
+          nameRu: gz.kind === 'armored_incass' ? 'Задние бронедвери сейфового отсека' : 'Задние распашные ворота',
           localX: -halfL + 0.5,
           localY: 0,
           vestibuleLocalX: -halfL + 6.5,

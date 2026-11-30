@@ -21,6 +21,8 @@ import {
   FuelType,
   GasPumpDispenser,
   CarType,
+  RoofLightbarId,
+  VehicleLiveryId,
   RollingStockCar,
   MapShopCatalogEntry
 } from './types';
@@ -55,6 +57,7 @@ import {
   getVehicleTurnSignalConfig
 } from './vehicleHelpers';
 import { applyPowertrain, describePowertrain, buildPowertrainPick, pickPowertrain, getPowertrainPickByIds, makePowertrainRng } from './powertrainVariants';
+import { hasVehicleRoofLightbar, doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 import { loadMap, sanitizeWorldVehicles } from './loadMap';
 import { SpatialGrid } from './spatialGrid';
 import { updateAITraffic, updatePedestrians, updateTrafficLights } from './aiTraffic';
@@ -711,9 +714,11 @@ export default function App() {
     setIsAiTrafficOn(on);
   };
 
-  // Live vehicle configurator (color + powertrain) from the radial menu tree
+  // Live vehicle configurator (color + roof lightbar + livery + powertrain) from the radial menu tree
   const handleApplyVehicleConfig = (cfg: {
     color?: { name: string; hex: string; roofHex?: string };
+    roofLightbarId?: RoofLightbarId;
+    liveryId?: VehicleLiveryId;
     powertrain?: { engineId?: string; transmissionId?: string; tuneId?: string; tireSetId?: string; turboKitId?: string; frameId?: string; bodyId?: string };
   }) => {
     const w = worldRef.current;
@@ -724,6 +729,16 @@ export default function App() {
     if (cfg.color) {
       veh.color = cfg.color.hex;
       if (cfg.color.roofHex) (veh as { roofColor?: string }).roofColor = cfg.color.roofHex;
+    }
+    if (cfg.roofLightbarId !== undefined) {
+      veh.roofLightbarId = cfg.roofLightbarId;
+      if (cfg.roofLightbarId === 'none') {
+        veh.sirenOn = false;
+        sound.stopHorn();
+      }
+    }
+    if (cfg.liveryId !== undefined) {
+      veh.liveryId = cfg.liveryId;
     }
     if (cfg.powertrain) {
       const es = veh.engineState;
@@ -1849,6 +1864,8 @@ export default function App() {
     mode?: 'career' | 'freeroam';
     vehicleType?: string;
     vehicleColor?: string;
+    roofLightbarId?: RoofLightbarId;
+    liveryId?: VehicleLiveryId;
     powertrain?: { engineId?: string; transmissionId?: string; tuneId?: string; tireSetId?: string; turboKitId?: string; frameId?: string; bodyId?: string };
   } | string) => {
     const opts = typeof options === 'string' ? { spawnId: options, mode: 'career' as const } : (options || {});
@@ -1980,6 +1997,8 @@ export default function App() {
           wheelBase: config.wheelBase,
           color: opts.vehicleColor || '#38bdf8',
           roofColor: opts.vehicleColor || '#38bdf8',
+          roofLightbarId: opts.roofLightbarId || 'none',
+          liveryId: opts.liveryId || 'none',
           headlightsOn: false,
           headlightMode: 'off',
           brakeLightsOn: false,
@@ -2995,6 +3014,8 @@ export default function App() {
         wheelBase: config.wheelBase,
         color: placement.color || '#f43f5e',
         roofColor: placement.color || '#f43f5e',
+        roofLightbarId: placement.roofLightbarId || 'none',
+        liveryId: placement.liveryId || 'none',
         headlightsOn: false,
         headlightMode: 'off',
         brakeLightsOn: false,
@@ -3002,7 +3023,7 @@ export default function App() {
         turnSignal: 'none',
         turnSignalTimer: 0,
         requiredFuel: fs.fuelType === 'diesel' ? 'diesel' : (fs.octaneNumber === 92 ? 'ai92' : 'ai95'),
-        hasGBO: ['sedan_classic', 'wagon_classic', 'taxi_yellow', 'delivery_truck', 'van_cargo_old'].includes(placement.id) ? Math.random() < 0.4 : false,
+        hasGBO: ['sedan_classic', 'wagon_classic', 'delivery_truck', 'van_cargo_old'].includes(placement.id) ? Math.random() < 0.4 : false,
         engineState: createDefaultEngineState((config.type || placement.id) as any, false, false),
         fuelSystem: fs,
         damage: createDefaultVehicleDamage(config.length, config.width),
@@ -3106,7 +3127,12 @@ export default function App() {
     }
   };
 
-  const handleSpawnVehicleDirectly = (carType: string, color: string, autoEnter: boolean = false) => {
+  const handleSpawnVehicleDirectly = (
+    carType: string,
+    color: string,
+    autoEnter: boolean = false,
+    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId }
+  ) => {
     const world = worldRef.current;
     const player = playerRef.current;
     if (!world || !player) return;
@@ -3144,6 +3170,8 @@ export default function App() {
       wheelBase: config.wheelBase,
       color: color || '#c68a35',
       roofColor: color || '#c68a35',
+      roofLightbarId: mods?.roofLightbarId || 'none',
+      liveryId: mods?.liveryId || 'none',
       headlightsOn: false,
       headlightMode: 'off',
       brakeLightsOn: false,
@@ -3151,7 +3179,7 @@ export default function App() {
       turnSignal: 'none',
       turnSignalTimer: 0,
       requiredFuel: fs.fuelType === 'diesel' ? 'diesel' : (fs.octaneNumber === 92 ? 'ai92' : 'ai95'),
-      hasGBO: ['sedan_classic', 'wagon_classic', 'taxi_yellow', 'delivery_truck', 'van_cargo_old'].includes(carType) ? Math.random() < 0.4 : false,
+      hasGBO: ['sedan_classic', 'wagon_classic', 'delivery_truck', 'van_cargo_old'].includes(carType) ? Math.random() < 0.4 : false,
       engineState: createDefaultEngineState((config.type || carType) as any, autoEnter, false),
       fuelSystem: fs,
       damage: createDefaultVehicleDamage(config.length, config.width),
@@ -3950,6 +3978,11 @@ export default function App() {
               e.preventDefault();
               return;
             }
+          }
+          if (code === 'KeyB' && curVeh && hasVehicleRoofLightbar(curVeh)) {
+            handleToggleSiren();
+            e.preventDefault();
+            return;
           }
           if (matchesKeybind('gridMode', code)) {
             const cam = cameraRef.current;
@@ -5535,7 +5568,7 @@ export default function App() {
             if (!amb) {
               amb = {
                 id: 'evac_ambulance_special',
-                type: 'ambulance_van',
+                type: 'van',
                 x: hospX,
                 y: hospY,
                 vx: 0,
@@ -5554,6 +5587,7 @@ export default function App() {
                 braking: 400,
                 color: '#f8fafc',
                 roofColor: '#f8fafc',
+                roofLightbarId: 'police_blue',
                 isParked: false,
                 isPlayerControlled: false,
                 headlightsOn: true,
@@ -5573,8 +5607,8 @@ export default function App() {
                 honkTimer: 0,
                 isHonking: false,
                 hornEffectTimer: 0,
-                engineState: createDefaultEngineState('ambulance_van', true, false),
-                fuelSystem: createDefaultFuelSystem('ambulance_van', false),
+                engineState: createDefaultEngineState('van', true, false),
+                fuelSystem: createDefaultFuelSystem('van', false),
                 damage: createDefaultVehicleDamage()
               } as Vehicle;
               applyPowertrain(amb);
@@ -6325,10 +6359,14 @@ export default function App() {
     const player = playerRef.current;
     if (!world || !player.isInVehicle || !player.currentVehicleId) return;
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
-    if (!veh) return;
+    if (!veh || !hasVehicleRoofLightbar(veh)) return;
     veh.sirenOn = !veh.sirenOn;
-    if (veh.sirenOn) sound.playHorn('police');
-    else sound.stopHorn();
+    if (doesRoofLightbarPlaySirenAudio(veh)) {
+      if (veh.sirenOn) sound.playHorn('police');
+      else sound.stopHorn();
+    } else {
+      sound.playButtonPress();
+    }
     setVitalsRefreshTick(t => t + 1);
   };
 
@@ -9512,17 +9550,19 @@ export default function App() {
             setActivePlacement({ ...activePlacement, color: col });
           }
         }}
-        onSelectVehicleForPlacement={(key, nameRu, color) => {
+        onSelectVehicleForPlacement={(key, nameRu, color, mods) => {
           setActivePlacement({
             type: 'vehicle',
             id: key,
             nameRu,
             angle: 0,
-            color
+            color,
+            roofLightbarId: mods?.roofLightbarId,
+            liveryId: mods?.liveryId
           });
         }}
-        onSpawnVehicleNearPlayer={(key, color, autoEnter) => {
-          handleSpawnVehicleDirectly(key, color, autoEnter);
+        onSpawnVehicleNearPlayer={(key, color, autoEnter, mods) => {
+          handleSpawnVehicleDirectly(key, color, autoEnter, mods);
         }}
         activePlacement={activePlacement}
         onSelectPropForPlacement={(propId, nameRu) => {
@@ -9711,8 +9751,8 @@ export default function App() {
           saves={saves}
           onLoadSave={(id) => handleLoadSave(id)}
           onDeleteSave={handleDeleteSave}
-          onNewGame={({ spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, powertrain }) => {
-            handleNewGame({ spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, powertrain });
+          onNewGame={({ spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain }) => {
+            handleNewGame({ spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain });
           }}
           onJoinServer={(opts) => handleJoinServerWorld(opts)}
           onCreateServer={(opts) => handleCreateServerWorld(opts)}

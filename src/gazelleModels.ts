@@ -41,7 +41,6 @@ import {
   drawTreadplateSurface,
   drawChromePipe,
   drawTreadedTire,
-  drawAmberBeacon,
   drawRoadTrainMarkers,
 } from './vehicleModelPrimitives';
 
@@ -122,106 +121,6 @@ function resolveGazelle(car: Vehicle): GazelleResolved {
     isIntegral,
     layout,
   };
-}
-
-function drawGazelleEmergencyLightbar(
-  ctx: CanvasRenderingContext2D,
-  barX: number,
-  barHalfW: number,
-  sirenOn: boolean,
-  strobe: number,
-  deform: DeformFn,
-  barLen = 2.5
-): void {
-  const hl = barLen * 0.5;
-  drawBoxShadow(ctx, barX - hl, -barHalfW, barX + hl, barHalfW, 0.7, -0.75, 0.7, 0.34, deform);
-
-  for (const side of [-1, 1] as const) {
-    drawRoundedBox(
-      ctx,
-      barX - hl * 0.7,
-      side * (barHalfW - 0.75) - 0.45,
-      barX + hl * 0.7,
-      side * (barHalfW - 0.75) + 0.45,
-      0.18,
-      '#334155',
-      deform
-    );
-  }
-  drawRoundedBox(
-    ctx,
-    barX - hl,
-    -barHalfW,
-    barX + hl,
-    barHalfW,
-    0.75,
-    '#0f172a',
-    deform,
-    '#475569',
-    0.42
-  );
-
-  const redPulse = sirenOn ? 0.5 + 0.5 * Math.sin(strobe) : 0;
-  const bluePulse = sirenOn ? 0.5 - 0.5 * Math.sin(strobe) : 0;
-
-  drawRoundedBox(
-    ctx,
-    barX - hl + 0.22,
-    -barHalfW + 0.32,
-    barX + hl - 0.22,
-    -barHalfW * 0.2,
-    0.4,
-    sirenOn ? (redPulse > 0.45 ? '#ff3333' : '#b91c1c') : '#991b1b',
-    deform
-  );
-  drawRoundedBox(
-    ctx,
-    barX - hl + 0.22,
-    barHalfW * 0.2,
-    barX + hl - 0.22,
-    barHalfW - 0.32,
-    0.4,
-    sirenOn ? (bluePulse > 0.45 ? '#38bdf8' : '#1d4ed8') : '#1e3a8a',
-    deform
-  );
-  drawRoundedBox(
-    ctx,
-    barX - hl + 0.28,
-    -barHalfW * 0.2,
-    barX + hl - 0.28,
-    barHalfW * 0.2,
-    0.22,
-    '#cbd5e1',
-    deform,
-    '#334155',
-    0.24
-  );
-
-  if (sirenOn) {
-    if (redPulse > 0.45) {
-      drawDeformedDot(ctx, barX, -barHalfW * 0.58, 0.8, '#fecaca', deform);
-    }
-    if (bluePulse > 0.45) {
-      drawDeformedDot(ctx, barX, barHalfW * 0.58, 0.8, '#e0f2fe', deform);
-    }
-  }
-}
-
-function drawMedicalCrossEmblem(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  radius: number,
-  deform: DeformFn,
-  armColor = '#dc2626',
-  bgCircle?: string
-): void {
-  if (bgCircle) {
-    drawDeformedDot(ctx, cx, cy, radius * 1.18, bgCircle, deform, 'rgba(15,23,42,0.22)', 0.35);
-  }
-  const t = radius * 0.34;
-  drawRoundedBox(ctx, cx - radius, cy - t, cx + radius, cy + t, 0.18, armColor, deform);
-  drawRoundedBox(ctx, cx - t, cy - radius, cx + t, cy + radius, 0.18, armColor, deform);
 }
 
 // ============================================================================
@@ -632,17 +531,7 @@ function renderGazelleBareFrame(
 // 3. CAB LOWER SHELL, INTEGRATED FRONT BUMPER, GRILLE & HEADLIGHTS (ON MODEL)
 // ============================================================================
 
-function getGazelleCabShellColor(car: Vehicle, g: GazelleResolved): string {
-  if (g.body.id === 'body_gazelle_utility' || g.body.id === 'body_gazelle_med_reanim') {
-    return '#eab308'; // Emergency utility/reanimobile high-visibility yellow
-  }
-  if (
-    g.body.id === 'body_gazelle_med_03' ||
-    g.body.id === 'body_gazelle_med_lab' ||
-    g.body.id === 'body_gazelle_med_module'
-  ) {
-    return '#f8fafc'; // Clean clinical ambulance white
-  }
+function getGazelleCabShellColor(car: Vehicle, _g: GazelleResolved): string {
   return car.color || '#f1f5f9';
 }
 
@@ -764,14 +653,16 @@ function renderGazelleCabLower(
         deform
       );
 
-      // Variant-specific full-flank livery stripes along ЦМФ lower waist
+      // Variant-specific full-flank trim along ЦМФ lower waist (preserves vehicle paint color)
       const stripeY = side * (cabHW - 0.55);
       if (g.walkableKind === 'passenger') {
-        strokePoly(ctx, [[rearEndX + 1.1, stripeY], [cabRearX + 2.0, stripeY]], '#0284c7', 0.72, deform);
-      } else if (g.walkableKind === 'med_03' || g.walkableKind === 'med_reanim') {
-        strokePoly(ctx, [[rearEndX + 1.1, stripeY], [frontShoulderX - 1.2, stripeY]], '#dc2626', 0.98, deform);
-      } else if (g.walkableKind === 'med_lab') {
-        strokePoly(ctx, [[rearEndX + 1.1, stripeY], [frontShoulderX - 1.2, stripeY]], '#059669', 0.92, deform);
+        strokePoly(ctx, [[rearEndX + 1.1, stripeY], [cabRearX + 2.0, stripeY]], '#0284c7', 0.68, deform);
+      } else if (g.walkableKind === 'cargo_cmf') {
+        // Stamped protective black rubber body-side molding on cargo van
+        strokePoly(ctx, [[rearEndX + 1.4, stripeY], [cabRearX + 1.5, stripeY]], 'rgba(15,23,42,0.52)', 0.55, deform);
+      } else if (g.walkableKind === 'armored_incass') {
+        // Heavy bolted ballistic skirt rail along lower flank
+        strokePoly(ctx, [[rearEndX + 1.0, stripeY], [frontShoulderX - 1.2, stripeY]], '#1e293b', 0.85, deform);
       }
     } else {
       strokePoly(
@@ -1108,28 +999,6 @@ function renderGazelleCabLower(
     }
   }
 
-  // Grille emergency red/blue wig-wag LEDs on ambulances
-  if (
-    g.walkableKind === 'med_03' ||
-    g.walkableKind === 'med_reanim' ||
-    g.walkableKind === 'med_module'
-  ) {
-    const wigX1 = g.isNewBusiness ? noseX - 1.05 : noseX - 1.4;
-    const wigX2 = g.isNewBusiness ? noseX - 0.45 : noseX - 0.45;
-    for (const side of [-1, 1] as const) {
-      const flashOn = optics.sirenOn && (side < 0 ? Math.sin(optics.sirenStrobe) > 0 : Math.sin(optics.sirenStrobe) <= 0);
-      drawRoundedBox(
-        ctx,
-        wigX1,
-        side * 2.8 - 0.65,
-        wigX2,
-        side * 2.8 + 0.65,
-        0.16,
-        flashOn ? (side < 0 ? '#ff3b3b' : '#38bdf8') : side < 0 ? '#7f1d1d' : '#1e3a8a',
-        deform
-      );
-    }
-  }
 }
 
 function renderGazelleSaloonCutawayFloorAndFurniture(
@@ -1139,11 +1008,11 @@ function renderGazelleSaloonCutawayFloorAndFurniture(
 ): void {
   const layout = g.layout;
   if (!layout) return;
-  const { ctx, car, halfL, halfW, rc, cabinX, cabinL, deform } = vCtx;
+  const { ctx, car, halfL, halfW, deform } = vCtx;
 
   const isPass = layout.kind === 'passenger';
-  const isMedLab = layout.kind === 'med_lab';
-  const isReanim = layout.kind === 'med_reanim';
+  const isCargo = layout.kind === 'cargo_cmf';
+  const isArmored = layout.kind === 'armored_incass';
 
   if (layout.isIntegral) {
     const cabHW = halfW - 0.35;
@@ -1152,7 +1021,7 @@ function renderGazelleSaloonCutawayFloorAndFurniture(
     const floorHW = cabHW - 0.95;
 
     // 1. Continuous Interior Floor Deck
-    const floorFill = isPass ? '#1b2432' : '#cbd5e1';
+    const floorFill = isPass ? '#1b2432' : isArmored ? '#1e293b' : '#2b303a';
     drawRoundedBox(ctx, floorX1, -floorHW, floorX2, floorHW, 0.55, floorFill, deform, '#334155', 0.45);
 
     if (isPass) {
@@ -1180,12 +1049,37 @@ function renderGazelleSaloonCutawayFloorAndFurniture(
         const y2 = side < 0 ? -floorHW + 2.6 : floorHW;
         drawRoundedBox(ctx, rearWheelX - 3.8, y1, rearWheelX + 3.8, y2, 0.35, '#111827', deform, '#334155', 0.32);
       }
-    } else {
-      // Clinical seamless hospital vinyl floor tile grid
-      for (let rx = floorX1 + 2.5; rx < layout.partitionX - 0.5; rx += 4.2) {
-        strokePoly(ctx, [[rx, -floorHW + 0.3], [rx, floorHW - 0.3]], 'rgba(71,85,105,0.22)', 0.32, deform);
+    } else if (isCargo) {
+      // Heavy ribbed birch-plywood & galvanized cargo van floor (NO passenger seats)
+      drawRoundedBox(ctx, floorX1 + 0.3, -floorHW + 0.3, layout.partitionX - 0.4, floorHW - 0.3, 0.25, '#3b3329', deform, '#1e293b', 0.35);
+      for (let ry = -floorHW + 1.4; ry <= floorHW - 1.4; ry += 2.2) {
+        strokePoly(ctx, [[floorX1 + 0.8, ry], [layout.partitionX - 0.8, ry]], 'rgba(15,23,42,0.34)', 0.36, deform);
       }
-      strokePoly(ctx, [[floorX1 + 0.5, 0], [layout.partitionX - 0.4, 0]], 'rgba(71,85,105,0.20)', 0.32, deform);
+      for (let rx = floorX1 + 3.0; rx < layout.partitionX - 1.0; rx += 5.5) {
+        strokePoly(ctx, [[rx, -floorHW + 0.6], [rx, floorHW - 0.6]], 'rgba(148,163,184,0.16)', 0.3, deform);
+      }
+      // Steel rear wheel arch boxes inside cargo bay
+      const rearWheelX = -halfL + 14.5;
+      for (const side of [-1, 1] as const) {
+        const y1 = side < 0 ? -floorHW : floorHW - 2.8;
+        const y2 = side < 0 ? -floorHW + 2.8 : floorHW;
+        drawRoundedBox(ctx, rearWheelX - 4.0, y1, rearWheelX + 4.0, y2, 0.35, '#334155', deform, '#0f172a', 0.4);
+      }
+      // Floor cargo lashing D-rings along both walls
+      for (const lx of [floorX1 + 2.6, (floorX1 + layout.partitionX) * 0.5, layout.partitionX - 2.6]) {
+        drawDeformedDot(ctx, lx, -floorHW + 1.2, 0.42, '#cbd5e1', deform, '#0f172a', 0.22);
+        drawDeformedDot(ctx, lx, floorHW - 1.2, 0.42, '#cbd5e1', deform, '#0f172a', 0.22);
+      }
+    } else if (isArmored) {
+      // Heavy ballistic diamond treadplate steel floor in armored vault
+      drawTreadplateSurface(ctx, floorX1 + 0.4, -floorHW + 0.4, layout.partitionX - 0.4, floorHW - 0.4, '#273449', deform, 2.4);
+      // Reinforced steel rear wheel arch housings
+      const rearWheelX = -halfL + 14.5;
+      for (const side of [-1, 1] as const) {
+        const y1 = side < 0 ? -floorHW : floorHW - 2.9;
+        const y2 = side < 0 ? -floorHW + 2.9 : floorHW;
+        drawRoundedBox(ctx, rearWheelX - 4.0, y1, rearWheelX + 4.0, y2, 0.3, '#0f172a', deform, '#475569', 0.45);
+      }
     }
 
     // Yellow high-visibility anti-slip safety step at sliding door threshold
@@ -1277,30 +1171,21 @@ function renderGazelleSaloonCutawayFloorAndFurniture(
       drawRoundedBox(ctx, sx - 2.15, sy - 0.95, sx - 1.2, sy + 0.95, 0.22, '#0f172a', deform);
     }
 
-    // 3. Cab-to-Saloon Glazed Bulkhead Partition (right-hand walkway open to match physics wall)
+    // 3. Cab-to-Saloon Bulkhead Partition (right-hand walkway open to match physics wall)
     const partX = layout.partitionX;
-    drawRoundedBox(ctx, partX - 0.4, -floorHW, partX + 0.4, 1.2, 0.18, '#334155', deform, '#090d16', 0.35);
-    strokePoly(ctx, [[partX, -floorHW + 0.8], [partX, 0.6]], '#7dd3fc', 0.38, deform);
-    drawRoundedBox(ctx, partX - 0.4, floorHW - 1.1, partX + 0.4, floorHW, 0.14, '#334155', deform, '#090d16', 0.3);
-  } else {
-    // Modular Class C Medical Box (behind separate GAZelle cab):
-    // Render outer base floor & rear lights/bumper here so player walks on top!
-    const cabRearX = cabinX - cabinL * 0.5 - 0.35;
-    const bx2 = cabRearX - 0.9;
-    const bx1 = -halfL + rc + 0.65;
-    const bodyHW = halfW + 0.35;
-
-    drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
-    drawBoxShadow(ctx, bx1, -bodyHW, bx2, bodyHW, 0.85, -0.5, 0.6, 0.34, deform);
-    // Outer white medical module floor deck + clinical interior floor
-    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.5, '#f8fafc', deform, '#475569', 0.6);
-    drawRoundedBox(ctx, bx1 + 0.85, -bodyHW + 0.85, bx2 - 0.85, bodyHW - 0.85, 0.35, '#cbd5e1', deform, '#64748b', 0.4);
-    for (let rx = bx1 + 3.0; rx < bx2 - 1.5; rx += 4.2) {
-      strokePoly(ctx, [[rx, -bodyHW + 1.1], [rx, bodyHW - 1.1]], 'rgba(71,85,105,0.22)', 0.32, deform);
+    const partFill = isArmored ? '#0f172a' : '#334155';
+    drawRoundedBox(ctx, partX - 0.5, -floorHW, partX + 0.5, 1.2, 0.18, partFill, deform, '#090d16', 0.4);
+    if (isPass) {
+      strokePoly(ctx, [[partX, -floorHW + 0.8], [partX, 0.6]], '#7dd3fc', 0.38, deform);
+    } else if (isCargo) {
+      // Steel bulkhead with small mesh cargo observation slot
+      strokePoly(ctx, [[partX, -4.2], [partX, -0.5]], '#64748b', 0.42, deform);
+    } else if (isArmored) {
+      // Thick ballistic steel bulkhead with armored lock bolt
+      strokePoly(ctx, [[partX, -floorHW + 0.6], [partX, 0.8]], '#475569', 0.6, deform);
+      drawDeformedDot(ctx, partX, 0.8, 0.4, '#cbd5e1', deform);
     }
-    // Side & rear door caution steps
-    drawRoundedBox(ctx, layout.doorSlideX - 2.8, bodyHW - 1.1, layout.doorSlideX + 2.8, bodyHW + 0.05, 0.16, '#eab308', deform);
-    drawRoundedBox(ctx, bx1 - 0.1, -4.5, bx1 + 1.0, 4.5, 0.16, '#eab308', deform);
+    drawRoundedBox(ctx, partX - 0.4, floorHW - 1.1, partX + 0.4, floorHW, 0.14, partFill, deform, '#090d16', 0.3);
   }
 
   // 4. Saloon Furniture (aligned 1:1 with getGazelleInteriorLayout)
@@ -1337,106 +1222,37 @@ function renderGazelleSaloonCutawayFloorAndFurniture(
     return;
   }
 
-  if (layout.kind === 'med_03' || isReanim || layout.kind === 'med_module') {
-    const gx = layout.gurneyX;
-    const gy = layout.gurneyY;
+  if (isArmored) {
+    // Escort armored seat near front-left bulkhead
+    const ex = layout.escortSeatX;
+    const ey = layout.escortSeatY;
+    drawBoxShadow(ctx, ex - 2.2, ey - 2.2, ex + 2.2, ey + 2.2, 0.42, -0.22, 0.24, 0.24, deform);
+    drawRoundedBox(ctx, ex - 2.2, ey - 2.2, ex + 2.2, ey + 2.2, 0.42, '#0f172a', deform, '#475569', 0.35);
+    drawRoundedBox(ctx, ex - 1.2, ey - 1.9, ex + 2.0, ey + 1.9, 0.3, '#1e293b', deform);
+    drawRoundedBox(ctx, ex - 2.1, ey - 1.8, ex - 0.9, ey + 1.8, 0.25, '#334155', deform);
 
-    // Stretcher Gurney with mattress, orange/teal blanket, pillow & aluminum safety rails
-    drawBoxShadow(ctx, gx - 5.4, gy - 2.25, gx + 5.4, gy + 2.25, 0.55, -0.35, 0.4, 0.24, deform);
-    drawRoundedBox(ctx, gx - 5.4, gy - 2.25, gx + 5.4, gy + 2.25, 0.55, '#94a3b8', deform, '#334155', 0.45);
-    drawRoundedBox(ctx, gx - 4.9, gy - 1.85, gx + 4.9, gy + 1.85, 0.4, '#f8fafc', deform, '#64748b', 0.3);
-    // Blanket on lower 2/3 of gurney
-    drawRoundedBox(
-      ctx,
-      gx - 4.7,
-      gy - 1.7,
-      gx + 1.8,
-      gy + 1.7,
-      0.3,
-      isReanim ? '#ea580c' : '#dc2626',
-      deform
-    );
-    // White pillow at head end (+X)
-    drawRoundedBox(ctx, gx + 2.6, gy - 1.25, gx + 4.5, gy + 1.25, 0.35, '#ffffff', deform, '#cbd5e1', 0.25);
-    // Chrome aluminum side rails
-    strokePoly(ctx, [[gx - 4.4, gy - 2.1], [gx + 4.2, gy - 2.1]], '#e2e8f0', 0.35, deform);
-    strokePoly(ctx, [[gx - 4.4, gy + 2.1], [gx + 4.2, gy + 2.1]], '#e2e8f0', 0.35, deform);
+    // Heavy bolted cash vault safe & sealed collector cash cassettes along rear-left wall
+    const safeX1 = layout.salRearX + 1.2;
+    const safeX2 = safeX1 + 7.2;
+    const safeY1 = -(halfW - 1.8);
+    const safeY2 = safeY1 + 5.2;
+    drawBoxShadow(ctx, safeX1, safeY1, safeX2, safeY2, 0.4, -0.3, 0.35, 0.28, deform);
+    drawRoundedBox(ctx, safeX1, safeY1, safeX2, safeY2, 0.35, '#1e293b', deform, '#090d16', 0.55);
+    drawRoundedBox(ctx, safeX1 + 0.6, safeY1 + 0.6, safeX2 - 0.6, safeY2 - 0.6, 0.2, '#334155', deform, '#64748b', 0.32);
+    // Steel vault combination dial & locking wheel
+    drawDeformedDot(ctx, (safeX1 + safeX2) * 0.5, (safeY1 + safeY2) * 0.5, 1.15, '#0f172a', deform, '#cbd5e1', 0.38);
+    drawDeformedDot(ctx, (safeX1 + safeX2) * 0.5, (safeY1 + safeY2) * 0.5, 0.45, '#eab308', deform);
 
-    // Head Medic Swivel Chair (facing -X toward patient head)
-    const hx = layout.medHeadSeatX;
-    const hy = layout.medHeadSeatY;
-    drawRoundedBox(ctx, hx - 1.45, hy - 1.65, hx + 1.45, hy + 1.65, 0.4, '#0f172a', deform, '#475569', 0.35);
-    drawRoundedBox(ctx, hx + 0.55, hy - 1.45, hx + 1.4, hy + 1.45, 0.25, '#334155', deform);
-
-    // Side Folding Medic Seat (facing -Y toward gurney)
-    const sx = layout.medSideSeatX;
-    const sy = layout.medSideSeatY;
-    drawRoundedBox(ctx, sx - 1.6, sy - 1.3, sx + 1.6, sy + 1.3, 0.38, '#1e293b', deform, '#475569', 0.35);
-    drawRoundedBox(ctx, sx - 1.4, sy + 0.45, sx + 1.4, sy + 1.25, 0.22, '#334155', deform);
-
-    // Left-wall Medicine Cabinet & ECG / Defibrillator Monitor Station
-    const wallY = -(halfW - 1.65);
-    drawRoundedBox(ctx, gx - 5.2, wallY - 0.85, gx + 4.5, wallY + 0.9, 0.25, '#f1f5f9', deform, '#475569', 0.38);
-    drawMedicalCrossEmblem(ctx, gx - 2.5, wallY, 0.65, deform, '#dc2626');
-    // Glowing ECG Vital Monitor Screen
-    drawRoundedBox(ctx, gx + 0.6, wallY - 0.55, gx + 3.6, wallY + 0.65, 0.2, '#0f172a', deform, '#64748b', 0.25);
-    drawRoundedBox(ctx, gx + 0.9, wallY - 0.32, gx + 3.3, wallY + 0.42, 0.12, '#064e3b', deform);
-    strokePoly(
-      ctx,
-      [
-        [gx + 1.1, wallY + 0.05],
-        [gx + 1.7, wallY + 0.05],
-        [gx + 2.0, wallY - 0.2],
-        [gx + 2.3, wallY + 0.25],
-        [gx + 2.6, wallY + 0.05],
-        [gx + 3.1, wallY + 0.05],
-      ],
-      '#34d399',
-      0.28,
-      deform
-    );
-
-    // Oxygen Cylinder Rack (twin cylinders in Reanimobile, single in 03 / Module)
-    const o2X = layout.salRearX + 2.2;
-    const o2Y = halfW - 2.6;
-    drawRoundedBox(ctx, o2X - 1.0, o2Y - 1.2, o2X + 1.0, o2Y + 1.2, 0.5, '#0284c7', deform, '#0f172a', 0.35);
-    drawDeformedDot(ctx, o2X, o2Y, 0.3, '#eab308', deform);
-    if (isReanim) {
-      drawRoundedBox(ctx, o2X - 1.0, o2Y - 3.6, o2X + 1.0, o2Y - 1.4, 0.5, '#0284c7', deform, '#0f172a', 0.35);
-      drawDeformedDot(ctx, o2X, o2Y - 2.5, 0.3, '#eab308', deform);
-    }
+    // Two strapped armored cash transport cassettes on rear-right floor
+    const casX1 = layout.salRearX + 1.8;
+    drawRoundedBox(ctx, casX1, 3.2, casX1 + 4.4, 7.6, 0.3, '#14532d', deform, '#090d16', 0.4);
+    strokePoly(ctx, [[casX1 + 2.2, 3.2], [casX1 + 2.2, 7.6]], '#eab308', 0.42, deform);
+    drawRoundedBox(ctx, casX1 + 5.2, 3.4, casX1 + 9.2, 7.4, 0.3, '#1e3a8a', deform, '#090d16', 0.4);
+    strokePoly(ctx, [[casX1 + 7.2, 3.4], [casX1 + 7.2, 7.4]], '#cbd5e1', 0.4, deform);
     return;
   }
 
-  if (isMedLab) {
-    // 1. White leatherette medical examination couch (left rear)
-    const cx = layout.labCouchX;
-    const cy = layout.labCouchY;
-    drawBoxShadow(ctx, cx - 5.2, cy - 2.15, cx + 5.2, cy + 2.15, 0.45, -0.35, 0.35, 0.2, deform);
-    drawRoundedBox(ctx, cx - 5.2, cy - 2.15, cx + 5.2, cy + 2.15, 0.45, '#f8fafc', deform, '#475569', 0.42);
-    drawRoundedBox(ctx, cx + 2.8, cy - 1.5, cx + 4.7, cy + 1.5, 0.3, '#e2e8f0', deform, '#94a3b8', 0.25);
-    drawRoundedBox(ctx, cx - 4.7, cy - 1.7, cx + 2.4, cy + 1.7, 0.25, '#d1fae5', deform);
-
-    // 2. Doctor Desk & Lab Analyzer / Microscope + Doctor Swivel Chair
-    const dx = layout.labDoctorX;
-    const dy = layout.labDoctorY;
-    drawRoundedBox(ctx, dx - 3.8, dy + 2.2, dx + 3.8, halfW - 1.45, 0.3, '#f1f5f9', deform, '#475569', 0.4);
-    // Lab blood analyzer & microscope pad on desk
-    drawRoundedBox(ctx, dx - 2.2, dy + 2.6, dx + 0.6, dy + 4.4, 0.2, '#0f172a', deform, '#059669', 0.25);
-    drawDeformedDot(ctx, dx + 2.1, dy + 3.5, 0.7, '#334155', deform, '#cbd5e1', 0.25);
-    // Doctor chair
-    drawRoundedBox(ctx, dx - 1.45, dy - 1.45, dx + 1.45, dy + 1.45, 0.45, '#059669', deform, '#0f172a', 0.35);
-
-    // 3. Patient Waiting Seat + Cold-Chain Vaccine Fridge & Sink
-    const wx = layout.labWaitX;
-    const wy = layout.labWaitY;
-    drawRoundedBox(ctx, wx - 1.5, wy - 1.7, wx + 1.5, wy + 1.7, 0.38, '#10b981', deform, '#0f172a', 0.35);
-    // Vaccine cold-chain fridge near front bulkhead
-    drawRoundedBox(ctx, layout.salFrontX - 3.0, halfW - 4.5, layout.salFrontX - 0.5, halfW - 1.5, 0.25, '#e2e8f0', deform, '#0284c7', 0.4);
-    // Stainless steel washbasin next to desk
-    drawRoundedBox(ctx, layout.salRearX + 0.8, halfW - 4.2, layout.salRearX + 3.6, halfW - 1.4, 0.25, '#94a3b8', deform, '#334155', 0.35);
-    drawDeformedDot(ctx, layout.salRearX + 2.2, halfW - 2.8, 0.65, '#334155', deform);
-  }
+  // cargo_cmf has an open, unobstructed cargo bay (no passenger seats!)
 }
 
 export function renderGazelleChassisLayer(vCtx: VehicleRenderContext): void {
@@ -1634,8 +1450,8 @@ function renderGazelleCabUpper(
       0.32
     );
 
-    // Stamped Steel Cab Roof
-    const roofColor = car.roofColor && g.body.id !== 'body_gazelle_utility' && g.body.id !== 'body_gazelle_med_module' ? car.roofColor : cabColor;
+    // Stamped Steel Cab Roof (always respects vehicle paint color)
+    const roofColor = car.roofColor || cabColor;
     drawBoxShadow(ctx, roofX1, -roofHW, roofX2, roofHW, 1.35, -0.4, 0.45, 0.26, deform);
     drawRoundedBox(
       ctx,
@@ -1796,30 +1612,6 @@ function renderGazelleCabUpper(
       );
       strokePoly(ctx, [[roofX1 + 0.6, -roofHW * 0.5], [roofX2 - 1.8, -roofHW * 0.38]], 'rgba(15,23,42,0.16)', 0.4, deform);
       strokePoly(ctx, [[roofX1 + 0.6, roofHW * 0.5], [roofX2 - 1.8, roofHW * 0.38]], 'rgba(15,23,42,0.16)', 0.4, deform);
-    } else if (g.body.id === 'body_gazelle_tow') {
-      const barX = roofX1 + 2.2;
-      const barLit = optics.sirenOn || optics.ignitionOn || optics.leftTurn > 0.1 || optics.rightTurn > 0.1;
-      drawRoundedBox(ctx, barX - 1.25, -5.6, barX + 1.25, 5.6, 0.55, '#0f172a', deform, '#334155', 0.4);
-      drawRoundedBox(ctx, barX - 0.95, -5.2, barX + 0.95, -1.6, 0.35, barLit ? '#f59e0b' : '#b45309', deform);
-      drawRoundedBox(ctx, barX - 0.95, 1.6, barX + 0.95, 5.2, 0.35, barLit ? '#f59e0b' : '#b45309', deform);
-      drawRoundedBox(ctx, barX - 0.95, -1.4, barX + 0.95, 1.4, 0.25, '#e2e8f0', deform);
-      if (barLit) {
-        const pulse = Math.sin(nowSec * 16) > 0;
-        drawDeformedDot(ctx, barX, pulse ? -3.4 : 3.4, 1.05, '#fef9c3', deform);
-      }
-    } else if (g.body.id === 'body_gazelle_utility') {
-      drawAmberBeacon(ctx, roofX1 + 2.6, 0, 1.55, optics.sirenOn || optics.ignitionOn, deform, nowSec);
-    } else if (g.body.id === 'body_gazelle_med_module') {
-      // Full-width red/blue SGU emergency LED bar mounted on ambulance cab roof
-      drawGazelleEmergencyLightbar(
-        ctx,
-        roofX2 - 1.8,
-        roofHW * 0.78,
-        optics.sirenOn,
-        optics.sirenStrobe,
-        deform,
-        2.5
-      );
     }
   }
 }
@@ -2114,19 +1906,31 @@ function renderGazelleSuperstructure(
   }
 
   // --------------------------------------------------------------------------
-  // 7. АВАРИЙНО-РЕМОНТНАЯ МАСТЕРСКАЯ «АВМ / ГАЗ» (body_gazelle_utility)
+  // 7. АВАРИЙНО-РЕМОНТНАЯ МАСТЕРСКАЯ «АВМ» (body_gazelle_utility)
   // --------------------------------------------------------------------------
   if (bId === 'body_gazelle_utility') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
 
-    // High-visibility municipal yellow steel workshop van body
-    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.55, createRoofGradient(ctx, bodyHW, '#eab308'), deform, '#713f12', 0.65);
+    // Steel workshop van body painted in vehicle's chosen color (never overrides paint!)
+    const utilColor = car.color || '#eab308';
+    drawRoundedBox(
+      ctx,
+      bx1,
+      -bodyHW,
+      bx2,
+      bodyHW,
+      0.55,
+      createRoofGradient(ctx, bodyHW, utilColor),
+      deform,
+      shadePaint(utilColor, -0.45),
+      0.65
+    );
 
-    // Red reflective emergency perimeter stripes
+    // Subtle reflective perimeter safety accent stripes
     for (const side of [-1, 1] as const) {
-      strokePoly(ctx, [[bx1 + 0.6, side * (bodyHW - 0.55)], [bx2 - 0.6, side * (bodyHW - 0.55)]], '#dc2626', 1.0, deform);
+      strokePoly(ctx, [[bx1 + 0.6, side * (bodyHW - 0.55)], [bx2 - 0.6, side * (bodyHW - 0.55)]], '#dc2626', 0.9, deform);
     }
-    strokePoly(ctx, [[bx1 + 0.55, -bodyHW + 0.7], [bx1 + 0.55, bodyHW - 0.7]], '#dc2626', 0.9, deform);
+    strokePoly(ctx, [[bx1 + 0.55, -bodyHW + 0.7], [bx1 + 0.55, bodyHW - 0.7]], '#dc2626', 0.85, deform);
 
     // Heavy tubular roof expedition rack
     const rackX1 = bx1 + 1.4;
@@ -2162,10 +1966,6 @@ function renderGazelleSuperstructure(
     drawRoundedBox(ctx, rackX1 + 1.8, 1.2, rackX2 - 2.6, 3.1, 0.85, '#0284c7', deform, '#0f172a', 0.4);
     drawRoundedBox(ctx, rackX1 + 1.8, 3.7, rackX2 - 2.6, 5.6, 0.85, '#dc2626', deform, '#0f172a', 0.4);
     drawRoundedBox(ctx, rackX1 + 0.6, 6.2, rackX2 - 0.6, 7.6, 0.55, '#64748b', deform, '#0f172a', 0.38);
-
-    // Rear corner amber warning flasher
-    const nowSec = performance.now() * 0.001;
-    drawAmberBeacon(ctx, bx1 + 1.8, 0, 1.1, optics.sirenOn || optics.ignitionOn, deform, nowSec + 1.2);
     return;
   }
 
@@ -2211,100 +2011,6 @@ function renderGazelleSuperstructure(
     strokePoly(ctx, [[bx1 + 0.55, -3.5], [bx1 + 0.55, 3.5]], '#0284c7', 0.6, deform);
     return;
   }
-
-  // --------------------------------------------------------------------------
-  // 9. МОДУЛЬНЫЙ СПЕЦМЕДБЛОК КЛАССА С (body_gazelle_med_module)
-  // --------------------------------------------------------------------------
-  if (bId === 'body_gazelle_med_module') {
-    if (car.isPlayerInsideSaloon) {
-      // Cutaway upper rim framing around open Pass-1 interior (rear lights & floor already drawn in Pass 1)
-      const wallT = 0.85;
-      drawRoundedBox(ctx, bx1, -bodyHW, bx2, -bodyHW + wallT, 0.2, '#f8fafc', deform, '#475569', 0.45);
-      drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW, 0.2, '#f8fafc', deform, '#475569', 0.45);
-      drawRoundedBox(ctx, bx2 - wallT, -bodyHW, bx2, bodyHW, 0.2, '#f8fafc', deform, '#475569', 0.45);
-      // Red perimeter stripe on thin cutaway rails + front header repeater LEDs
-      for (const side of [-1, 1] as const) {
-        strokePoly(ctx, [[bx1 + 0.4, side * (bodyHW - 0.42)], [bx2 - 0.4, side * (bodyHW - 0.42)]], '#dc2626', 0.48, deform);
-        const flash = optics.sirenOn && (side < 0 ? Math.sin(optics.sirenStrobe) > 0 : Math.sin(optics.sirenStrobe) <= 0);
-        drawRoundedBox(
-          ctx,
-          bx2 - 1.1,
-          side * (bodyHW - 2.2) - 0.6,
-          bx2 - 0.2,
-          side * (bodyHW - 2.2) + 0.6,
-          0.18,
-          flash ? (side < 0 ? '#ff3333' : '#38bdf8') : (side < 0 ? '#7f1d1d' : '#1e3a8a'),
-          deform
-        );
-      }
-      return;
-    }
-
-    drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
-
-    // Crisp white insulated square Class-C medical module box
-    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.55, createRoofGradient(ctx, bodyHW, '#f8fafc'), deform, '#475569', 0.68);
-    // Anodized perimeter aluminum trim & red emergency stripes
-    for (const side of [-1, 1] as const) {
-      strokePoly(ctx, [[bx1 + 0.6, side * (bodyHW - 0.55)], [bx2 - 0.6, side * (bodyHW - 0.55)]], '#dc2626', 0.95, deform);
-      // Side flood scene lights
-      drawRoundedBox(
-        ctx,
-        (bx1 + bx2) * 0.5 - 3.2,
-        side * (bodyHW - 0.15) - 0.28,
-        (bx1 + bx2) * 0.5 + 3.2,
-        side * (bodyHW - 0.15) + 0.28,
-        0.14,
-        optics.sirenOn ? '#e0f2fe' : '#cbd5e1',
-        deform,
-        '#1e293b',
-        0.2
-      );
-    }
-    strokePoly(ctx, [[bx1 + 0.6, -bodyHW + 0.65], [bx1 + 0.6, bodyHW - 0.65]], '#dc2626', 0.85, deform);
-
-    // Central roof Red Cross emblem + medical HVAC unit + rear beacons
-    const boxMidX = (bx1 + bx2) * 0.5;
-    drawMedicalCrossEmblem(ctx, boxMidX - 1.5, 0, 2.9, deform, '#dc2626', '#ffffff');
-
-    // Roof medical HVAC climate pod behind cab overhang
-    drawBoxShadow(ctx, bx2 - 6.8, -4.4, bx2 - 1.4, 4.4, 0.65, -0.55, 0.55, 0.24, deform);
-    drawRoundedBox(ctx, bx2 - 6.8, -4.4, bx2 - 1.4, 4.4, 0.65, '#e2e8f0', deform, '#475569', 0.45);
-    drawRoundedBox(ctx, bx2 - 5.6, -2.8, bx2 - 2.6, 2.8, 0.35, '#1e293b', deform);
-
-    // Front module corner red/blue repeaters + rear blue corner beacons
-    for (const side of [-1, 1] as const) {
-      const fFlash = optics.sirenOn && (side < 0 ? Math.sin(optics.sirenStrobe) > 0 : Math.sin(optics.sirenStrobe) <= 0);
-      drawRoundedBox(
-        ctx,
-        bx2 - 1.35,
-        side * (bodyHW - 2.2) - 0.65,
-        bx2 - 0.25,
-        side * (bodyHW - 2.2) + 0.65,
-        0.2,
-        fFlash ? (side < 0 ? '#ff3333' : '#38bdf8') : (side < 0 ? '#7f1d1d' : '#1e3a8a'),
-        deform
-      );
-      const rFlash = optics.sirenOn && (side < 0 ? Math.sin(optics.sirenStrobe) <= 0 : Math.sin(optics.sirenStrobe) > 0);
-      drawRoundedBox(
-        ctx,
-        bx1 + 0.25,
-        side * (bodyHW - 2.2) - 0.75,
-        bx1 + 1.25,
-        side * (bodyHW - 2.2) + 0.75,
-        0.22,
-        rFlash ? '#38bdf8' : '#1e3a8a',
-        deform,
-        '#0f172a',
-        0.28
-      );
-    }
-
-    // Right side medical module door handle
-    if (g.layout) {
-      drawRoundedBox(ctx, g.layout.doorSlideX - 0.65, bodyHW - 0.25, g.layout.doorSlideX + 0.65, bodyHW + 0.25, 0.14, '#111827', deform);
-    }
-  }
 }
 
 function renderGazelleIntegralUpper(
@@ -2325,36 +2031,39 @@ function renderGazelleIntegralUpper(
   const roofX2 = wsX1 + 0.25;
   const roofHW = cabinW * 0.46;
   const cabColor = getGazelleCabShellColor(car, g);
-  const roofColor =
-    kind === 'med_reanim'
-      ? '#fef08a'
-      : kind === 'med_03' || kind === 'med_lab'
-      ? '#f8fafc'
-      : car.roofColor || cabColor;
+  const roofColor = car.roofColor || cabColor;
 
   // --- A. CUTAWAY OPEN-ROOF MODE WHEN PLAYER IS WALKING / SITTING INSIDE ---
   if (car.isPlayerInsideSaloon) {
     const doorSlideX = g.layout?.doorSlideX ?? (cabFrontX - 15.6);
-    // Thin side window rail eaves framing the open cabin (leaving door opening clear on +Y)
+    const hasSideGlass = kind === 'passenger';
+    const wallBorder = kind === 'armored_incass' ? '#090d16' : '#0f172a';
+    // Thin side upper rail eaves framing the open cabin (leaving door opening clear on +Y)
     for (const side of [-1, 1] as const) {
       const wyOut = side * (cabHW - 0.25);
-      const wyIn = side * (cabHW - 0.95);
+      const wyIn = side * (cabHW - (kind === 'armored_incass' ? 1.15 : 0.95));
       if (side < 0) {
-        drawRoundedBox(ctx, roofX1, wyIn, wsX1 + 0.4, wyOut, 0.2, cabColor, deform, '#0f172a', 0.42);
-        strokePoly(ctx, [[roofX1 + 1.2, side * (cabHW - 0.6)], [wsX1 - 0.4, side * (cabHW - 0.6)]], 'rgba(56,189,248,0.45)', 0.55, deform);
+        drawRoundedBox(ctx, roofX1, wyIn, wsX1 + 0.4, wyOut, 0.2, cabColor, deform, wallBorder, 0.45);
+        if (hasSideGlass) {
+          strokePoly(ctx, [[roofX1 + 1.2, side * (cabHW - 0.6)], [wsX1 - 0.4, side * (cabHW - 0.6)]], 'rgba(56,189,248,0.45)', 0.55, deform);
+        }
       } else {
         // Split around sliding door gap
         const gapX1 = doorSlideX - 3.3;
         const gapX2 = doorSlideX + 3.3;
         if (gapX1 > roofX1 + 1.0) {
-          drawRoundedBox(ctx, roofX1, wyIn, gapX1, wyOut, 0.2, cabColor, deform, '#0f172a', 0.42);
-          strokePoly(ctx, [[roofX1 + 1.2, side * (cabHW - 0.6)], [gapX1 - 0.4, side * (cabHW - 0.6)]], 'rgba(56,189,248,0.45)', 0.55, deform);
+          drawRoundedBox(ctx, roofX1, wyIn, gapX1, wyOut, 0.2, cabColor, deform, wallBorder, 0.45);
+          if (hasSideGlass) {
+            strokePoly(ctx, [[roofX1 + 1.2, side * (cabHW - 0.6)], [gapX1 - 0.4, side * (cabHW - 0.6)]], 'rgba(56,189,248,0.45)', 0.55, deform);
+          }
           // Retracted sliding door panel parked along outer track
           drawRoundedBox(ctx, gapX1 - 6.6, cabHW - 0.1, gapX1 - 0.15, cabHW + 0.72, 0.2, shadePaint(cabColor, -0.08), deform, '#090d16', 0.36);
         }
         if (wsX1 + 0.4 > gapX2 + 0.5) {
-          drawRoundedBox(ctx, gapX2, wyIn, wsX1 + 0.4, wyOut, 0.2, cabColor, deform, '#0f172a', 0.42);
-          strokePoly(ctx, [[gapX2 + 0.4, side * (cabHW - 0.6)], [wsX1 - 0.4, side * (cabHW - 0.6)]], 'rgba(56,189,248,0.45)', 0.55, deform);
+          drawRoundedBox(ctx, gapX2, wyIn, wsX1 + 0.4, wyOut, 0.2, cabColor, deform, wallBorder, 0.45);
+          if (hasSideGlass) {
+            strokePoly(ctx, [[gapX2 + 0.4, side * (cabHW - 0.6)], [wsX1 - 0.4, side * (cabHW - 0.6)]], 'rgba(56,189,248,0.45)', 0.55, deform);
+          }
         }
       }
       // Subtle rear-edge corner pillar lip
@@ -2362,7 +2071,7 @@ function renderGazelleIntegralUpper(
       drawRoundedBox(ctx, rearEndX + 0.35, cabHW * 0.45, roofX1 + 0.4, cabHW * 0.84, 0.15, cabColor, deform, '#0f172a', 0.35);
     }
 
-    // Thin front header brow above windshield carrying lights / SGU / route board
+    // Thin front header brow above windshield
     drawRoundedBox(ctx, wsX1 - 2.3, -roofHW, wsX1 + 0.35, roofHW, 0.5, roofColor, deform, '#1e293b', 0.45);
     if (kind === 'passenger') {
       drawRoadTrainMarkers(ctx, wsX1 - 0.7, [-2.2, 0, 2.2], optics.roadTrainOn, deform);
@@ -2386,48 +2095,130 @@ function renderGazelleIntegralUpper(
         );
         ctx.restore();
       }
-    } else if (kind === 'med_03' || kind === 'med_reanim') {
-      drawGazelleEmergencyLightbar(ctx, wsX1 - 1.05, roofHW * 0.78, optics.sirenOn, optics.sirenStrobe, deform, 2.35);
     }
     return;
   }
 
-  // --- B. FULL SEALED EXTERIOR MONOCOQUE ЦМФ GREENHOUSE & ROOF ---
-  // 1. Flush-bonded panoramic side window bands + pillar mullions + sliding door handle
+  // --- B. FULL SEALED EXTERIOR MONOCOQUE ЦМФ SIDES & REAR DOORS ---
+  const frontCabDoorBackX = cabFrontX - 10.6;
+
   for (const side of [-1, 1] as const) {
     const syOut = side * (cabHW - 0.5);
     const syIn = side * (roofHW - 0.15);
     const winX1 = roofX1 + 1.2;
     const winX2 = wsX1 + 0.1;
-    const glassTint = kind === 'med_03' || kind === 'med_reanim' ? 'smoke' : 'blue';
 
-    fillPoly(
-      ctx,
-      [
-        [winX1, syIn],
-        [winX2, syIn],
-        [wsX2 - 0.9, syOut],
-        [winX1 + 0.2, syOut],
-      ],
-      createGlassGradient(ctx, winX1, syIn, winX2, syOut, glassTint),
-      deform,
-      '#090d16',
-      0.42
-    );
-
-    // Vertical window B/C/D pillar mullions
-    for (let px = winX1 + 5.8; px < winX2 - 2.5; px += 7.2) {
-      strokePoly(ctx, [[px, syIn], [px, syOut]], '#090d16', 0.62, deform);
+    if (kind === 'passenger') {
+      // Flush-bonded panoramic side window bands + pillar mullions
+      fillPoly(
+        ctx,
+        [
+          [winX1, syIn],
+          [winX2, syIn],
+          [wsX2 - 0.9, syOut],
+          [winX1 + 0.2, syOut],
+        ],
+        createGlassGradient(ctx, winX1, syIn, winX2, syOut, 'blue'),
+        deform,
+        '#090d16',
+        0.42
+      );
+      for (let px = winX1 + 5.8; px < winX2 - 2.5; px += 7.2) {
+        strokePoly(ctx, [[px, syIn], [px, syOut]], '#090d16', 0.62, deform);
+      }
+    } else if (kind === 'cargo_cmf') {
+      // FRONT CAB DOORS ONLY get glass windows — rear cargo flanks are SOLID stamped metal (NO windows!)
+      fillPoly(
+        ctx,
+        [
+          [frontCabDoorBackX, syIn],
+          [winX2, syIn],
+          [wsX2 - 0.9, syOut],
+          [frontCabDoorBackX + 0.2, syOut],
+        ],
+        createGlassGradient(ctx, frontCabDoorBackX, syIn, winX2, syOut, 'smoke'),
+        deform,
+        '#090d16',
+        0.42
+      );
+      // Solid stamped sheet-metal blind side panels behind front doors (in vehicle's paint color!)
+      fillPoly(
+        ctx,
+        [
+          [winX1, syIn],
+          [frontCabDoorBackX - 0.35, syIn],
+          [frontCabDoorBackX - 0.35, syOut],
+          [winX1 + 0.2, syOut],
+        ],
+        shadePaint(cabColor, -0.06),
+        deform,
+        shadePaint(cabColor, -0.42),
+        0.45
+      );
+      // Authentic GAZ-2705 recessed stamped panel ribs along blind cargo sides
+      const midSideY = (syIn + syOut) * 0.5;
+      strokePoly(ctx, [[winX1 + 1.0, midSideY], [frontCabDoorBackX - 1.2, midSideY]], 'rgba(15,23,42,0.34)', 0.45, deform);
+      strokePoly(ctx, [[winX1 + 1.0, midSideY - side * 0.32], [frontCabDoorBackX - 1.2, midSideY - side * 0.32]], 'rgba(255,255,255,0.22)', 0.32, deform);
+      // Vertical B/C-pillar body panel stamp seams
+      for (let px = winX1 + 6.2; px < frontCabDoorBackX - 2.2; px += 7.8) {
+        strokePoly(ctx, [[px, syIn], [px, syOut]], 'rgba(15,23,42,0.38)', 0.48, deform);
+      }
+    } else if (kind === 'armored_incass') {
+      // Narrow heavily framed ballistic front cab door windows
+      fillPoly(
+        ctx,
+        [
+          [frontCabDoorBackX + 0.8, syIn],
+          [winX2 - 0.2, syIn],
+          [wsX2 - 1.1, syOut],
+          [frontCabDoorBackX + 1.0, syOut],
+        ],
+        createGlassGradient(ctx, frontCabDoorBackX + 0.8, syIn, winX2, syOut, 'smoke'),
+        deform,
+        '#090d16',
+        0.85
+      );
+      // Heavy welded ballistic steel side armor panels behind front doors (in vehicle's paint color!)
+      fillPoly(
+        ctx,
+        [
+          [winX1, syIn],
+          [frontCabDoorBackX + 0.2, syIn],
+          [frontCabDoorBackX + 0.2, syOut],
+          [winX1 + 0.2, syOut],
+        ],
+        shadePaint(cabColor, -0.10),
+        deform,
+        '#0f172a',
+        0.65
+      );
+      // Narrow armored slit observation port + 2 circular gunports (бойницы) per side
+      const midSideY = (syIn + syOut) * 0.5;
+      const slitX = (winX1 + frontCabDoorBackX) * 0.5 + 1.4;
+      drawRoundedBox(
+        ctx,
+        slitX - 2.2,
+        midSideY - 0.42,
+        slitX + 2.2,
+        midSideY + 0.42,
+        0.14,
+        '#0f172a',
+        deform,
+        '#334155',
+        0.32
+      );
+      strokePoly(ctx, [[slitX - 1.6, midSideY], [slitX + 1.6, midSideY]], '#38bdf8', 0.32, deform);
+      for (const gx of [winX1 + 4.4, frontCabDoorBackX - 3.0]) {
+        drawDeformedDot(ctx, gx, midSideY, 0.72, '#0f172a', deform, '#64748b', 0.28);
+        drawDeformedDot(ctx, gx, midSideY, 0.32, '#475569', deform);
+      }
+      // Welded armor seam ribs & bolt dots along flanks
+      for (let px = winX1 + 7.2; px < frontCabDoorBackX - 2.0; px += 8.0) {
+        strokePoly(ctx, [[px, syIn], [px, syOut]], '#1e293b', 0.62, deform);
+      }
     }
 
-    // Frosted lower white privacy glaze on 03 / Reanim ambulances
-    if (kind === 'med_03' || kind === 'med_reanim') {
-      const fYOut = side * (cabHW - 0.56);
-      const fYIn = side * ((cabHW + roofHW) * 0.5 - 0.1);
-      strokePoly(ctx, [[winX1 + 0.6, (fYOut + fYIn) * 0.5], [cabFrontX - 11.2, (fYOut + fYIn) * 0.5]], 'rgba(241,245,249,0.45)', 0.55, deform);
-    }
-
-    // Front door handle + right sliding door handle
+    // Front door handle + right sliding door handle & vertical door shutlines
     drawRoundedBox(ctx, cabFrontX - 10.2, side * (cabHW - 0.42) - 0.2, cabFrontX - 8.6, side * (cabHW - 0.42) + 0.2, 0.14, '#111827', deform);
     if (side > 0 && g.layout) {
       const dx = g.layout.doorSlideX;
@@ -2437,21 +2228,54 @@ function renderGazelleIntegralUpper(
     }
   }
 
-  // 2. Rear twin barn-door glazed windows & vertical center seam
-  for (const side of [-1, 1] as const) {
-    const wy1 = side < 0 ? -roofHW * 0.78 : 0.7;
-    const wy2 = side < 0 ? -0.7 : roofHW * 0.78;
+  // 2. Rear twin barn doors (glazed ONLY on passenger bus; SOLID metal on cargo_cmf & armored_incass!)
+  if (kind === 'passenger') {
+    for (const side of [-1, 1] as const) {
+      const wy1 = side < 0 ? -roofHW * 0.78 : 0.7;
+      const wy2 = side < 0 ? -0.7 : roofHW * 0.78;
+      drawRoundedBox(
+        ctx,
+        rearEndX + 0.2,
+        wy1,
+        roofX1 + 0.1,
+        wy2,
+        0.22,
+        createGlassGradient(ctx, rearEndX, wy1, roofX1, wy2, 'smoke'),
+        deform,
+        '#090d16',
+        0.35
+      );
+    }
+  } else {
+    // Solid steel rear barn doors without glass
+    for (const side of [-1, 1] as const) {
+      const wy1 = side < 0 ? -roofHW * 0.82 : 0.45;
+      const wy2 = side < 0 ? -0.45 : roofHW * 0.82;
+      drawRoundedBox(
+        ctx,
+        rearEndX + 0.2,
+        wy1,
+        roofX1 + 0.1,
+        wy2,
+        0.18,
+        shadePaint(cabColor, -0.08),
+        deform,
+        kind === 'armored_incass' ? '#0f172a' : shadePaint(cabColor, -0.45),
+        kind === 'armored_incass' ? 0.55 : 0.38
+      );
+    }
+    // Center rear door latch / heavy vault deadbolt on armored_incass
     drawRoundedBox(
       ctx,
-      rearEndX + 0.2,
-      wy1,
-      roofX1 + 0.1,
-      wy2,
-      0.22,
-      createGlassGradient(ctx, rearEndX, wy1, roofX1, wy2, 'smoke'),
+      rearEndX - 0.15,
+      -0.55,
+      rearEndX + 0.75,
+      0.55,
+      0.16,
+      kind === 'armored_incass' ? '#0f172a' : '#334155',
       deform,
-      '#090d16',
-      0.35
+      '#cbd5e1',
+      0.24
     );
   }
 
@@ -2480,7 +2304,7 @@ function renderGazelleIntegralUpper(
 
   const roofMidX = (roofX1 + roofX2) * 0.5;
 
-  // --- C. VARIANT-SPECIFIC ROOF HARDWARE & LIVERY ---
+  // --- C. VARIANT-SPECIFIC ROOF HARDWARE ---
   if (kind === 'passenger') {
     // Stamped longitudinal roof ribs + front backlit LED route display + clearance lights + mid HVAC + rear escape hatch
     for (const ry of [-roofHW * 0.62, 0, roofHW * 0.62]) {
@@ -2511,108 +2335,65 @@ function renderGazelleIntegralUpper(
     return;
   }
 
-  if (kind === 'med_03') {
-    // Class B Ambulance 03: red roof shoulder stripes, Red Cross, stainless rotary vent fan, front SGU lightbar, twin rear blue strobes
-    for (const side of [-1, 1] as const) {
-      strokePoly(ctx, [[roofX1 + 1.8, side * (roofHW - 0.85)], [roofX2 - 4.0, side * (roofHW - 0.85)]], '#dc2626', 0.75, deform);
+  if (kind === 'cargo_cmf') {
+    // Classic 5 stamped longitudinal steel cargo van roof stiffening ribs
+    for (const ry of [-roofHW * 0.68, -roofHW * 0.34, 0, roofHW * 0.34, roofHW * 0.68]) {
+      strokePoly(ctx, [[roofX1 + 1.5, ry], [roofX2 - 2.0, ry]], 'rgba(15,23,42,0.22)', 0.5, deform);
+      strokePoly(ctx, [[roofX1 + 1.5, ry - 0.35], [roofX2 - 2.0, ry - 0.35]], 'rgba(255,255,255,0.20)', 0.32, deform);
     }
-    drawMedicalCrossEmblem(ctx, roofMidX - 1.5, 0, 3.1, deform, '#dc2626');
-
-    // Stainless rotary medical mushroom exhaust vent
-    const ventX = roofX1 + 4.6;
-    drawBoxShadow(ctx, ventX - 1.8, -1.8, ventX + 1.8, 1.8, 1.5, -0.4, 0.4, 0.22, deform);
-    drawDeformedDot(ctx, ventX, 0, 1.85, '#e2e8f0', deform, '#475569', 0.42);
-    drawDeformedDot(ctx, ventX, 0, 0.85, '#94a3b8', deform, '#334155', 0.28);
-
-    // Front SGU lightbar above cab brow
-    drawGazelleEmergencyLightbar(ctx, roofX2 - 1.8, roofHW * 0.78, optics.sirenOn, optics.sirenStrobe, deform, 2.5);
-
-    // Twin rear roof corner blue strobes
-    for (const side of [-1, 1] as const) {
-      const flash = optics.sirenOn && (side < 0 ? Math.sin(optics.sirenStrobe) > 0 : Math.sin(optics.sirenStrobe) <= 0);
-      drawRoundedBox(
-        ctx,
-        roofX1 + 0.25,
-        side * roofHW * 0.6 - 0.75,
-        roofX1 + 1.2,
-        side * roofHW * 0.6 + 0.75,
-        0.22,
-        flash ? '#38bdf8' : '#1e3a8a',
-        deform,
-        '#0f172a',
-        0.28
-      );
+    // Subtle transverse structural roof bow weld seams
+    for (let sx = roofX1 + 8.5; sx < roofX2 - 4.5; sx += 9.5) {
+      strokePoly(ctx, [[sx, -roofHW + 0.6], [sx, roofHW - 0.6]], 'rgba(15,23,42,0.16)', 0.38, deform);
     }
+    // Compact spun-aluminum cargo bay roof vent mushroom
+    drawDeformedDot(ctx, roofX1 + 5.4, 0, 1.45, '#cbd5e1', deform, '#334155', 0.38);
+    drawDeformedDot(ctx, roofX1 + 5.4, 0, 0.65, '#64748b', deform);
+    drawRoadTrainMarkers(ctx, roofX2 - 0.72, [-2.2, 0, 2.2], optics.roadTrainOn, deform);
     return;
   }
 
-  if (kind === 'med_reanim') {
-    // High-Roof Class C Reanimobile: red perimeter frame, central cross on white disc, HVAC pod, twin antennas, front + rear SGU lightbars, side scene LEDs
+  if (kind === 'armored_incass') {
+    // Reinforced armored ballistic steel roof: bolted plate overlap seams + rivet dots
+    const roofSpan = roofX2 - roofX1;
+    const seamStep = Math.max(7.2, roofSpan / 4);
+    for (let sx = roofX1 + seamStep; sx < roofX2 - 3.2; sx += seamStep) {
+      strokePoly(ctx, [[sx, -roofHW + 0.5], [sx, roofHW - 0.5]], '#1e293b', 0.78, deform);
+      for (let ry = -roofHW + 1.4; ry <= roofHW - 1.4; ry += 2.2) {
+        drawDeformedDot(ctx, sx - 0.32, ry, 0.22, '#0f172a', deform);
+      }
+    }
+    // Perimeter armored steel roof lip frame
     strokePoly(
       ctx,
       [
-        [roofX1 + 0.8, -roofHW + 0.65],
-        [roofX2 - 0.6, -roofHW + 0.65],
-        [roofX2 - 0.6, roofHW - 0.65],
-        [roofX1 + 0.8, roofHW - 0.65],
+        [roofX1 + 0.7, -roofHW + 0.65],
+        [roofX2 - 0.7, -roofHW + 0.65],
+        [roofX2 - 0.7, roofHW - 0.65],
+        [roofX1 + 0.7, roofHW - 0.65],
       ],
-      '#dc2626',
-      0.75,
+      '#0f172a',
+      0.72,
       deform,
       true
     );
-    drawMedicalCrossEmblem(ctx, roofMidX + 1.0, 0, 2.9, deform, '#dc2626', '#ffffff');
 
-    // Medical climate HVAC condenser pod
-    const acX = roofX1 + (roofX2 - roofX1) * 0.28;
-    drawBoxShadow(ctx, acX - 3.0, -roofHW * 0.48, acX + 3.0, roofHW * 0.48, 0.7, -0.6, 0.55, 0.26, deform);
-    drawRoundedBox(ctx, acX - 3.0, -roofHW * 0.48, acX + 3.0, roofHW * 0.48, 0.7, '#f1f5f9', deform, '#475569', 0.46);
-    drawRoundedBox(ctx, acX - 2.0, -roofHW * 0.3, acX + 2.0, roofHW * 0.3, 0.35, '#1e293b', deform);
+    // Armored ballistic steel escape hatch with cross-brace & locking handles
+    const hatchX = roofMidX - 1.0;
+    drawBoxShadow(ctx, hatchX - 2.9, -2.7, hatchX + 2.9, 2.7, 0.5, -0.45, 0.45, 0.28, deform);
+    drawRoundedBox(ctx, hatchX - 2.9, -2.7, hatchX + 2.9, 2.7, 0.42, '#1e293b', deform, '#090d16', 0.5);
+    drawRoundedBox(ctx, hatchX - 2.3, -2.1, hatchX + 2.3, 2.1, 0.3, shadePaint(roofColor, -0.18), deform, '#334155', 0.38);
+    strokePoly(ctx, [[hatchX - 2.1, 0], [hatchX + 2.1, 0]], '#0f172a', 0.65, deform);
+    strokePoly(ctx, [[hatchX, -1.9], [hatchX, 1.9]], '#0f172a', 0.65, deform);
+    drawDeformedDot(ctx, hatchX - 1.0, 0, 0.42, '#cbd5e1', deform);
+    drawDeformedDot(ctx, hatchX + 1.0, 0, 0.42, '#cbd5e1', deform);
 
-    // Telemetry/GPS antenna pods
-    drawDeformedDot(ctx, roofMidX - 4.0, -roofHW * 0.62, 0.5, '#0f172a', deform);
-    drawDeformedDot(ctx, roofMidX - 4.0, roofHW * 0.62, 0.5, '#0f172a', deform);
+    // Dual FVU armored air-filtration mushroom domes behind hatch
+    const fvuX = roofX1 + 4.4;
+    drawDeformedDot(ctx, fvuX, -roofHW * 0.44, 1.35, '#1e293b', deform, '#64748b', 0.4);
+    drawDeformedDot(ctx, fvuX, roofHW * 0.44, 1.35, '#1e293b', deform, '#64748b', 0.4);
 
-    // Dual front & rear SGU red/blue LED lightbars
-    drawGazelleEmergencyLightbar(ctx, roofX2 - 1.8, roofHW * 0.78, optics.sirenOn, optics.sirenStrobe, deform, 2.6);
-    drawGazelleEmergencyLightbar(ctx, roofX1 + 1.5, roofHW * 0.72, optics.sirenOn, optics.sirenStrobe + Math.PI, deform, 2.1);
-
-    // Side scene-flood LED strips
-    for (const side of [-1, 1] as const) {
-      drawRoundedBox(
-        ctx,
-        roofMidX - 4.5,
-        side * (roofHW - 0.15) - 0.28,
-        roofMidX + 4.5,
-        side * (roofHW - 0.15) + 0.28,
-        0.14,
-        optics.sirenOn ? '#e0f2fe' : '#cbd5e1',
-        deform,
-        '#1e293b',
-        0.2
-      );
-    }
-    return;
-  }
-
-  if (kind === 'med_lab') {
-    // Mobile Clinic / FAP: emerald green roof trim & medical cross, A/C condenser pod, twin vents, stowed right awning cassette
-    for (const side of [-1, 1] as const) {
-      strokePoly(ctx, [[roofX1 + 1.4, side * (roofHW - 0.75)], [roofX2 - 2.5, side * (roofHW - 0.75)]], '#059669', 0.8, deform);
-    }
-    drawMedicalCrossEmblem(ctx, roofMidX + 0.5, 0, 2.9, deform, '#059669', '#ecfdf5');
-
-    // Clinic A/C pod
-    const acX = roofX1 + 5.2;
-    drawBoxShadow(ctx, acX - 2.8, -roofHW * 0.46, acX + 2.8, roofHW * 0.46, 0.65, -0.5, 0.5, 0.24, deform);
-    drawRoundedBox(ctx, acX - 2.8, -roofHW * 0.46, acX + 2.8, roofHW * 0.46, 0.65, '#f1f5f9', deform, '#475569', 0.45);
-    drawRoundedBox(ctx, acX - 1.8, -roofHW * 0.28, acX + 1.8, roofHW * 0.28, 0.32, '#1e293b', deform);
-
-    // Right-side roll-out diagnostic awning cassette
-    drawBoxShadow(ctx, roofX1 + 2.2, roofHW * 0.78, roofX2 - 6.0, roofHW * 0.98, 0.35, -0.35, 0.45, 0.24, deform);
-    drawRoundedBox(ctx, roofX1 + 2.2, roofHW * 0.78, roofX2 - 6.0, roofHW * 0.98, 0.35, '#cbd5e1', deform, '#334155', 0.4);
-    strokePoly(ctx, [[roofX1 + 2.8, roofHW * 0.88], [roofX2 - 6.6, roofHW * 0.88]], '#059669', 0.38, deform);
-
+    // GLONASS / satellite armored tracking dome ahead of hatch
+    drawDeformedDot(ctx, roofX2 - 5.2, 0, 1.15, '#e2e8f0', deform, '#1e293b', 0.42);
     drawRoadTrainMarkers(ctx, roofX2 - 0.72, [-2.2, 0, 2.2], optics.roadTrainOn, deform);
   }
 }
@@ -2718,12 +2499,6 @@ export function renderGazelleHoodLayer(vCtx: VehicleRenderContext): void {
   // Dual windshield washer nozzles
   drawDeformedDot(ctx, hoodX1 + 1.4, -2.2, 0.32, '#0f172a', hoodDeform);
   drawDeformedDot(ctx, hoodX1 + 1.4, 2.2, 0.32, '#0f172a', hoodDeform);
-
-  // Medical cross decal painted directly onto the hood (for 03 / Reanim / Lab / Medblock)
-  if (g.walkableKind && g.walkableKind !== 'passenger') {
-    const crossColor = g.walkableKind === 'med_lab' ? '#059669' : '#dc2626';
-    drawMedicalCrossEmblem(ctx, (hoodX1 + hoodX2) * 0.5 + 0.35, 0, 1.55, hoodDeform, crossColor);
-  }
 
   drawNativeHoodOverEffects(ctx, car, hoodDeform, hingeX, hoodX2, hoodHW, frontHW, cabColor);
 }

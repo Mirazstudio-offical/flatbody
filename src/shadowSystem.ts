@@ -1646,7 +1646,6 @@ function renderVehicleShadow(
     cabinWidthRatio = 0.94;
   } else if (
     vType === 'van' ||
-    vType === 'ambulance' ||
     vType === 'bus_minibus' ||
     vType === 'delivery_truck' ||
     vType.startsWith('tractor_') ||

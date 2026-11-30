@@ -650,7 +650,7 @@ export const SteeringWheelModel: React.FC<SteeringWheelModelProps> = ({
             fontFamily="sans-serif"
             letterSpacing="1"
           >
-            {carType === 'taxi' ? 'ТАКСИ' : 'ДПС'}
+            СЛУЖБА
           </text>
           <text
             x="70"
@@ -658,10 +658,10 @@ export const SteeringWheelModel: React.FC<SteeringWheelModelProps> = ({
             textAnchor="middle"
             fontSize="3.8"
             fontWeight="bold"
-            fill={carType === 'taxi' ? '#facc15' : '#ef4444'}
+            fill="#ef4444"
             fontFamily="monospace"
           >
-            {carType === 'taxi' ? '•••' : 'СЛУЖБА'}
+            СПЕЦ
           </text>
         </g>
       )}

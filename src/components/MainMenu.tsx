@@ -33,7 +33,7 @@ import {
   type UserProfileData,
   type User as FirebaseUser
 } from '../firebase';
-import { WeatherType } from '../types';
+import { WeatherType, type RoofLightbarId, type VehicleLiveryId } from '../types';
 import { VehicleSelect, type PowertrainSelection } from './VehicleSelect';
 import {
   KEYBIND_GROUPS,
@@ -90,6 +90,8 @@ export interface MainMenuProps {
     mode: 'career' | 'freeroam';
     vehicleType?: string;
     vehicleColor?: string;
+    roofLightbarId?: RoofLightbarId;
+    liveryId?: VehicleLiveryId;
     powertrain?: PowertrainSelection;
   }) => void;
   onJoinServer?: (options: {
@@ -1996,8 +1998,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       <VehicleSelect
         defaultSpawnId={spawn.id}
         onBack={() => go('freeroam_map', true)}
-        onStart={({ spawnId, saveName, vehicleType, vehicleColor, powertrain }) => {
-          onNewGame({ spawnId, saveName, timeHour: newTime, weather: newWeather, mode: 'freeroam', vehicleType, vehicleColor, powertrain });
+        onStart={({ spawnId, saveName, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain }) => {
+          onNewGame({ spawnId, saveName, timeHour: newTime, weather: newWeather, mode: 'freeroam', vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain });
         }}
       />
     )}

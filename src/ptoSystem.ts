@@ -17,8 +17,6 @@ export function vehicleHasPto(v: Vehicle | null | undefined): boolean {
   return (
     v.type === 'excavator_ek12' ||
     v.type === 'truck_water' ||
-    bodyId === 'body_fire_pumper' ||
-    bodyId === 'body_fire_ladder' ||
     bodyId === 'body_tanker_water' ||
     v.type.startsWith('tractor_') ||
     !!v.fluidTank?.hasWaterHose ||

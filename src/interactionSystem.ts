@@ -25,7 +25,7 @@ import {
   getVehicleCraneGeometry,
   resolveVehicleTruckFrameAndBody,
   isGazelleWalkableVehicle,
-  isGazelleMedicalVehicle,
+  getGazelleWalkableSaloonKind,
 } from './truckChassisVariants';
 import { getEngineBayLayout } from './engineBlueprint';
 import { getVehicleCabinDimensions } from './vehicleArchetypes';
@@ -274,15 +274,15 @@ function getVehicleZones(veh: Vehicle): {
     };
   }
 
-  // Vans / SUVs / Ambulances / Cargo vans
-  if (t.includes('van') || t.includes('suv') || t.startsWith('ambulance')) {
+  // Vans / SUVs / Cargo vans
+  if (t.includes('van') || t.includes('suv')) {
     return {
       roof: makeVehicleLocalRect(veh, -halfL * 0.82, halfL * 0.34, -halfW * 0.88, halfW * 0.88, 2.5),
       hood: makeVehicleLocalRect(veh, halfL * 0.36, halfL * 0.97, -halfW * 0.86, halfW * 0.86, 2.5),
     };
   }
 
-  // Standard passenger cars (sedan, hatchback, coupe, wagon, sports, supercar, taxi, police)
+  // Standard passenger cars (sedan, hatchback, coupe, wagon, sports, supercar)
   return {
     roof: makeVehicleLocalRect(veh, -halfL * 0.58, halfL * 0.28, -halfW * 0.86, halfW * 0.86, 2.5),
     hood: makeVehicleLocalRect(veh, halfL * 0.30, halfL * 0.97, -halfW * 0.86, halfW * 0.86, 2.5),
@@ -711,7 +711,14 @@ export function findPointedInteraction(
     // Exit doors
     const doors = getBusDoors(bus, bus.length, bus.width);
     const isGzWalkable = isGazelleWalkableVehicle(bus);
-    const isGzMed = isGazelleMedicalVehicle(bus);
+    const gzKind = getGazelleWalkableSaloonKind(bus);
+    const exitTitle = gzKind === 'armored_incass'
+      ? 'Выйти из бронеотсека'
+      : gzKind === 'cargo_cmf'
+      ? 'Выйти из фургона'
+      : isGzWalkable
+      ? 'Выйти из салона'
+      : 'Спуститься из автобуса';
     for (const d of doors) {
       const doorWorldX = bus.x + d.vestibuleLocalX * cos - d.vestibuleLocalY * sin;
       const doorWorldY = bus.y + d.vestibuleLocalX * sin + d.vestibuleLocalY * cos;
@@ -720,7 +727,7 @@ export function findPointedInteraction(
         tryAdd(
           {
             type: 'exit_bus_saloon',
-            actionTitle: isGzMed ? 'Выйти из медблока' : (isGzWalkable ? 'Выйти из салона' : 'Спуститься из автобуса'),
+            actionTitle: exitTitle,
             detail: d.nameRu,
             x: doorWorldX,
             y: doorWorldY,
@@ -2104,8 +2111,11 @@ export function findPointedInteraction(
           // Bus & walkable GAZelle boarding doors
           if (veh.type === 'bus' || veh.type === 'bus_minibus' || isGazelleWalkableVehicle(veh)) {
             const busDoors = getBusDoors(veh, veh.length, veh.width);
-            const enterTitle = isGazelleMedicalVehicle(veh)
-              ? 'Войти в медблок'
+            const gzKind = getGazelleWalkableSaloonKind(veh);
+            const enterTitle = gzKind === 'armored_incass'
+              ? 'Войти в бронеотсек'
+              : gzKind === 'cargo_cmf'
+              ? 'Войти в фургон'
               : (veh.type === 'gazelle_old' || veh.type === 'gazelle_business')
               ? 'Войти в салон ГАЗели'
               : 'Войти в салон автобуса';
