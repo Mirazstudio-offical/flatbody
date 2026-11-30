@@ -19,6 +19,7 @@ import {
   getBuildingEntrancePos,
   getOutsideTemperature,
   getPropHitbox,
+  isPointNearBuilding,
 } from './physics';
 import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 import { getUniversalWaterDepthAt } from './riverSystem';
@@ -1013,12 +1014,7 @@ function resolvePedestrianCollisions(
   const nearbyBlds = bldGrid ? bldGrid.queryRadius(x, y, 75, _bldScratch) : world.buildings;
   for (let i = 0; i < nearbyBlds.length; i++) {
     const bld = nearbyBlds[i];
-    if (
-      x + pedRadius > bld.x &&
-      x - pedRadius < bld.x + bld.width &&
-      y + pedRadius > bld.y &&
-      y - pedRadius < bld.y + bld.height
-    ) {
+    if (isPointNearBuilding(x, y, pedRadius, bld)) {
       const res = checkPedestrianBuildingCollision(x, y, pedRadius, bld);
       if (res.collided) {
         const pushDx = res.x - x;

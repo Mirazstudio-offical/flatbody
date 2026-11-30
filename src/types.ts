@@ -1650,6 +1650,7 @@ export interface Building {
   y: number;
   width: number;
   height: number;
+  angle?: number;
   type: 
     | 'office' 
     | 'residential' 
@@ -1736,6 +1737,7 @@ export interface ParkingSpot {
   x: number;
   y: number;
   angle: number;
+  rotAngle?: number;
   width?: number;
   length?: number;
   openSide?: 'north' | 'south' | 'east' | 'west';
@@ -1757,6 +1759,8 @@ export interface ParkingArea {
   y: number;
   width: number;
   height: number;
+  angle?: number;
+  polygon?: Vector2D[];
   spots: ParkingSpot[];
   arrows?: ParkingArrow[];
 }
@@ -1767,6 +1771,8 @@ export interface StaticDriveway {
   y: number;
   width: number;
   height: number;
+  angle?: number;
+  polygon?: Vector2D[];
   type: 'ramp' | 'connection' | 'dirt' | 'gravel';
 }
 
@@ -3830,6 +3836,9 @@ export interface SidewalkBlock {
   y: number;
   width: number;
   height: number;
+  angle?: number;
+  polygon?: Vector2D[];
+  innerPolygon?: Vector2D[];
   sidewalkWidth: number; // width of the perimeter walkway band
   style: 'urban' | 'commercial' | 'village' | 'park';
   innerLawnColor?: string;
@@ -3843,6 +3852,7 @@ export interface SidewalkBlock {
     y: number;
     width: number;
     height: number;
+    angle?: number;
     style?: 'stone' | 'concrete' | 'cobblestone' | 'asphalt';
   }[];
   plazas?: {
@@ -3850,6 +3860,7 @@ export interface SidewalkBlock {
     y: number;
     width: number;
     height: number;
+    angle?: number;
     shape?: 'rect' | 'circle';
     style?: 'stone' | 'tile' | 'cobblestone';
   }[];

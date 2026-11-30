@@ -810,6 +810,9 @@ export class TerrainRenderer {
     isWet: boolean = false
   ) {
     if (maxX < 4870 || minX > 7870 || maxY < 4870 || minY > 7870) return;
+    if (world.sidewalks && world.sidewalks.some(sw => sw.style === 'village' && (sw.polygon || sw.angle))) {
+      return;
+    }
 
     const season = world.calendar?.season || 'summer';
     const isWinter = season === 'winter';
