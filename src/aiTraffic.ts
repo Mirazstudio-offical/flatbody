@@ -1,4 +1,4 @@
-import { Building, CarType, DriverArchetype, DriverProfile, GameWorld, Intersection, Pedestrian, PedestrianPath, RoadSegment, Vector2D, Vehicle, StreetProp } from './types';
+import { Building, CarType, DriverArchetype, DriverProfile, GameWorld, Intersection, Pedestrian, PedestrianPath, RoadSegment, RoofLightbarId, Vector2D, Vehicle, VehicleLiveryId, StreetProp } from './types';
 import { CAR_CONFIGS, CAR_PALETTE, createDefaultVehicleDamage, createDefaultFuelSystem, createDefaultEngineState, PX_S_TO_SPEED_KMH, SPEED_KMH_TO_PX_S } from './vehicleHelpers';
 import { applyPowertrain, buildPowertrainPick } from './powertrainVariants';
 import { sound } from './audio';
@@ -1680,7 +1680,13 @@ export function ensureDriverProfile(car: Vehicle): DriverProfile {
     type === 'muscle' ||
     type === 'suv_luxury' ||
     type === 'sedan_luxury';
-  const isTaxiOrCourier = type === 'delivery_truck' || type === 'bus_minibus';
+  const isPatrolOrSecurity = car.liveryId === 'dps' || car.liveryId === 'incassation';
+  const isTaxiOrCourier =
+    car.liveryId === 'taxi' ||
+    type === 'delivery_truck' ||
+    type === 'bus_minibus' ||
+    type === 'gazelle_old' ||
+    type === 'gazelle_business';
   const isVintageOrBudget =
     type === 'sedan_classic' ||
     type === 'wagon_classic' ||
@@ -1689,7 +1695,9 @@ export function ensureDriverProfile(car: Vehicle): DriverProfile {
     type === 'compact_matiz' ||
     type === 'van_cargo_old';
 
-  if (isHeavyCommercial) {
+  if (isPatrolOrSecurity) {
+    archetype = u1 < 0.72 ? 'professional' : 'confident';
+  } else if (isHeavyCommercial) {
     archetype = u1 < 0.78 ? 'professional' : (u1 < 0.92 ? 'confident' : 'normal');
   } else if (isTractorOrMoped) {
     archetype = u1 < 0.45 ? 'cautious' : (u1 < 0.75 ? 'elderly' : 'normal');
@@ -1863,13 +1871,23 @@ export function getVehicleCruiseSpeedPx(car: Vehicle, road: RoadSegment | null):
   else if (type === 'moped_soviet') {
     vehicleCruiseKmh = Math.min(41, roadLimitKmh * 0.66 * (0.92 + (profile.speedFactor - 0.85) * 0.4));
   }
-  // Heavy dump trucks, concrete mixers, garbage trucks, ZIL-130 / ZIL-4331
-  else if (['truck_zil_dump', 'truck_water'].includes(type) || (type === 'truck_semi' && (car.bodyId === 'body_dump_kamaz_5511' || car.bodyId === 'body_cement_mixer' || car.bodyId === 'body_garbage_compactor'))) {
+  // Heavy dump trucks, concrete mixers, cranes, heavy vacuum trucks, garbage trucks, ZIL-130 / ZIL-4331
+  else if (
+    ['truck_zil_dump', 'truck_water'].includes(type) ||
+    car.bodyId === 'body_crane_ks3577' ||
+    car.bodyId === 'body_vacuum_twin_ko505' ||
+    car.bodyId === 'body_vacuum_sludge_ko505' ||
+    (type === 'truck_semi' && (car.bodyId === 'body_dump_kamaz_5511' || car.bodyId === 'body_cement_mixer' || car.bodyId === 'body_garbage_compactor'))
+  ) {
     vehicleCruiseKmh = Math.min(72, roadLimitKmh * 0.84 * profile.speedFactor);
   }
   // Long-haul semi trucks, delivery trucks, city buses, old cargo vans
   else if (['truck_semi', 'truck_flatbed', 'bus', 'bus_minibus', 'delivery_truck', 'van_cargo_old'].includes(type)) {
     vehicleCruiseKmh = Math.min(84, roadLimitKmh * 0.90 * profile.speedFactor);
+  }
+  // Gazelle light commercial vans / minibuses / trucks
+  else if (type === 'gazelle_old' || type === 'gazelle_business') {
+    vehicleCruiseKmh = Math.min(88, roadLimitKmh * 0.94 * profile.speedFactor);
   }
   // Sports cars & supercars & sport motorcycles
   else if (['sports', 'supercar', 'coupe_gt', 'moto_sport'].includes(type)) {
@@ -1918,17 +1936,20 @@ export function getTurnSpeedPx(car: Vehicle, isRightTurn: boolean, isTurnaround:
   return turnKmh * SPEED_KMH_TO_PX_S;
 }
 
-/**
- * Returns weighted vehicle archetype distribution tailored to the territory and road hierarchy.
- */
-export function getTerritoryVehicleArchetypes(road: RoadSegment | null, x: number, y: number): { type: CarType; weight: number }[] {
+type TrafficTerritory = 'highway' | 'industrial' | 'residential' | 'city';
+
+function classifyTrafficTerritory(road: RoadSegment | null, x: number, y: number): TrafficTerritory {
   const name = road?.name || '';
   const isAvenueOrHighway = road?.isAvenue || (road?.lanes || 2) >= 4 || (road?.width || 96) >= 140 ||
     name.includes('Трасса') || name.includes('Шоссе') || name.includes('Highway') ||
     name.includes('Вектор') || name.includes('Boulevard') || name.includes('проспект');
 
+  if (isAvenueOrHighway) return 'highway';
+
   const isIndustrialOrCargo = name.includes('пакгауз') || name.includes('Карьер') ||
     name.includes('МТС') || name.includes('Грузов') || (x < 1600 && y < 1600);
+
+  if (isIndustrialOrCargo) return 'industrial';
 
   const isResidentialOrGarages = (road?.width || 96) <= 96 ||
     name.includes('тупик') || name.includes('гараж') || name.includes('Дачн') ||
@@ -1936,8 +1957,18 @@ export function getTerritoryVehicleArchetypes(road: RoadSegment | null, x: numbe
     name.includes('Кленов') || name.includes('Речн') || name.includes('Моторный') ||
     name.includes('Автомобилистов');
 
+  if (isResidentialOrGarages) return 'residential';
+  return 'city';
+}
+
+/**
+ * Returns weighted vehicle archetype distribution tailored to the territory and road hierarchy.
+ */
+export function getTerritoryVehicleArchetypes(road: RoadSegment | null, x: number, y: number): { type: CarType; weight: number }[] {
+  const territory = classifyTrafficTerritory(road, x, y);
+
   // 1. HIGHWAYS, EXPRESSWAYS & MAIN AVENUES (M-12, Pacific Hwy, Grand Blvd, Metro Ave)
-  if (isAvenueOrHighway) {
+  if (territory === 'highway') {
     return [
       { type: 'sedan', weight: 14 },
       { type: 'sedan_compact', weight: 10 },
@@ -1948,8 +1979,11 @@ export function getTerritoryVehicleArchetypes(road: RoadSegment | null, x: numbe
       { type: 'suv', weight: 8 },
       { type: 'suv_luxury', weight: 4 },
       { type: 'truck_semi', weight: 9 },
+      { type: 'truck_zil_dump', weight: 2 },
       { type: 'truck_water', weight: 3 },
       { type: 'truck_flatbed', weight: 5 },
+      { type: 'gazelle_business', weight: 5 },
+      { type: 'gazelle_old', weight: 3 },
       { type: 'pickup_heavy', weight: 3 },
       { type: 'bus', weight: 5 },
       { type: 'bus_minibus', weight: 2 },
@@ -1961,14 +1995,16 @@ export function getTerritoryVehicleArchetypes(road: RoadSegment | null, x: numbe
   }
 
   // 2. INDUSTRIAL DEPOT, FREIGHT TERMINAL & QUARRY ACCESS
-  if (isIndustrialOrCargo) {
+  if (territory === 'industrial') {
     return [
       { type: 'truck_zil_dump', weight: 14 },
       { type: 'truck_semi', weight: 18 },
       { type: 'truck_flatbed', weight: 14 },
       { type: 'truck_water', weight: 6 },
-      { type: 'van_cargo_old', weight: 10 },
-      { type: 'delivery_truck', weight: 8 },
+      { type: 'gazelle_business', weight: 7 },
+      { type: 'gazelle_old', weight: 6 },
+      { type: 'van_cargo_old', weight: 8 },
+      { type: 'delivery_truck', weight: 7 },
       { type: 'pickup_heavy', weight: 4 },
       { type: 'van', weight: 3 },
       { type: 'sedan_logan', weight: 4 },
@@ -1980,7 +2016,7 @@ export function getTerritoryVehicleArchetypes(road: RoadSegment | null, x: numbe
   }
 
   // 3. RESIDENTIAL LANES, DACHAS, GARAGES & OUTSKIRTS
-  if (isResidentialOrGarages) {
+  if (territory === 'residential') {
     return [
       { type: 'sedan_classic', weight: 10 },
       { type: 'wagon_classic', weight: 9 },
@@ -1992,7 +2028,9 @@ export function getTerritoryVehicleArchetypes(road: RoadSegment | null, x: numbe
       { type: 'compact_matiz', weight: 5 },
       { type: 'classic_compact', weight: 3 },
       { type: 'suv_classic_box', weight: 7 },
-      { type: 'van_cargo_old', weight: 5 },
+      { type: 'gazelle_old', weight: 6 },
+      { type: 'gazelle_business', weight: 4 },
+      { type: 'van_cargo_old', weight: 4 },
       { type: 'pickup', weight: 4 },
       { type: 'moto_izh_jupiter', weight: 5 },
       { type: 'moto_ural_sidecar', weight: 4 },
@@ -2017,9 +2055,13 @@ export function getTerritoryVehicleArchetypes(road: RoadSegment | null, x: numbe
     { type: 'crossover_compact', weight: 7 },
     { type: 'suv', weight: 6 },
     { type: 'wagon_modern', weight: 4 },
-    { type: 'delivery_truck', weight: 6 },
+    { type: 'gazelle_business', weight: 7 },
+    { type: 'gazelle_old', weight: 4 },
+    { type: 'delivery_truck', weight: 5 },
     { type: 'van', weight: 4 },
     { type: 'bus', weight: 3 },
+    { type: 'truck_water', weight: 2 },
+    { type: 'truck_zil_dump', weight: 2 },
     { type: 'truck_semi', weight: 2 }
   ];
 }
@@ -6863,9 +6905,14 @@ function respawnCarNearPlayer(car: Vehicle, playerPos: Vector2D, world: GameWorl
         car.ghostingAlpha = 1.0;
         car.damage = createDefaultVehicleDamage(car.length, car.width);
         car.engineState = createDefaultEngineState(car.type, true, false);
-        car.hasGBO = ['sedan_classic', 'wagon_classic', 'taxi_yellow', 'delivery_truck', 'van_cargo_old'].includes(car.type) ? Math.random() < 0.4 : false;
+        car.hasGBO =
+          car.liveryId === 'taxi' ||
+          ['sedan_classic', 'wagon_classic', 'delivery_truck', 'van_cargo_old', 'gazelle_old', 'gazelle_business'].includes(car.type)
+            ? Math.random() < 0.45
+            : false;
         car.fuelSystem = createDefaultFuelSystem(car.type, false);
         applyPowertrain(car);
+        car.damage = createDefaultVehicleDamage(car.length, car.width);
         return true;
       }
     }
@@ -6900,6 +6947,317 @@ export function dispatchFireEngine(_world: GameWorld, _targetPos: Vector2D, _fir
   return false;
 }
 
+interface TrafficChassisPreset {
+  weight: number;
+  frameId: string;
+  bodyId: string;
+  colors: string[];
+  roofLightbarId?: RoofLightbarId;
+  liveryId?: VehicleLiveryId;
+  beaconActiveChance?: number;
+}
+
+interface TrafficModifierRoll {
+  frameId?: string;
+  bodyId?: string;
+  color: string;
+  roofLightbarId: RoofLightbarId;
+  liveryId: VehicleLiveryId;
+  sirenOn: boolean;
+}
+
+function pickWeightedItem<T extends { weight: number }>(items: T[]): T {
+  let total = 0;
+  for (let i = 0; i < items.length; i++) total += items[i].weight;
+  let r = Math.random() * total;
+  for (let i = 0; i < items.length; i++) {
+    if (r < items[i].weight) return items[i];
+    r -= items[i].weight;
+  }
+  return items[0];
+}
+
+function pickRandomColor(colors: string[]): string {
+  return colors[Math.floor(Math.random() * colors.length)];
+}
+
+/**
+ * Selects realistic modular frame/body combinations (never bare frames) and
+ * independent roof lightbar / body decal livery modifiers for AI traffic vehicles.
+ * User-spawned vehicles remain unaffected by this helper.
+ */
+function rollTrafficVehicleModifiers(
+  cType: CarType,
+  territory: TrafficTerritory,
+  baseColor: string
+): TrafficModifierRoll {
+  const isIndustrial = territory === 'industrial';
+  const isHighway = territory === 'highway';
+  const isCity = territory === 'city';
+  const isResidential = territory === 'residential';
+
+  // 1. GAZ-53 (truck_flatbed)
+  if (cType === 'truck_flatbed') {
+    const presets: TrafficChassisPreset[] = [
+      { weight: 28, frameId: 'frm_gaz53_std_3700', bodyId: 'body_flatbed_wood', colors: ['#0284c7', '#2563eb', '#4b5563', '#3f6212'] },
+      { weight: isResidential ? 24 : 15, frameId: 'frm_gaz53_std_3700', bodyId: 'body_covered_slate', colors: ['#3b82f6', '#0284c7', '#4d7c0f', '#475569'] },
+      { weight: 16, frameId: 'frm_gaz53_std_3700', bodyId: 'body_box_insulated', colors: ['#e2e8f0', '#0284c7', '#d97706', '#64748b'] },
+      { weight: isIndustrial ? 18 : 11, frameId: 'frm_gaz53_short_3300', bodyId: 'body_dump_zil_mmz', colors: ['#0284c7', '#0369a1', '#4d7c0f'] },
+      { weight: isHighway ? 14 : 8, frameId: 'frm_gaz53_long_4500', bodyId: 'body_flatbed_wood', colors: ['#0284c7', '#334155', '#1d4ed8'] },
+      { weight: isHighway ? 12 : 7, frameId: 'frm_gaz53_long_4500', bodyId: 'body_box_insulated', colors: ['#f1f5f9', '#0284c7', '#cbd5e1'] },
+      { weight: isResidential ? 14 : 6, frameId: 'frm_gaz_awd_4x4', bodyId: 'body_flatbed_wood', colors: ['#3f6212', '#365314', '#475569', '#0284c7'] },
+      { weight: isResidential ? 10 : 4, frameId: 'frm_gaz_awd_4x4', bodyId: 'body_covered_slate', colors: ['#3f6212', '#4d7c0f', '#334155'] },
+      { weight: isCity ? 10 : 7, frameId: 'frm_gaz53_std_3700', bodyId: 'body_tanker_water', colors: ['#0284c7', '#ea580c', '#0369a1'], roofLightbarId: 'amber_beacon', liveryId: Math.random() < 0.4 ? 'road_service' : 'none', beaconActiveChance: 0.45 },
+      { weight: isIndustrial ? 10 : 5, frameId: 'frm_gaz53_std_3700', bodyId: 'body_tanker_fuel', colors: ['#ea580c', '#d97706', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.35 },
+      { weight: isResidential || isCity ? 11 : 6, frameId: 'frm_gaz53_std_3700', bodyId: 'body_vacuum_ko503', colors: ['#0284c7', '#ea580c', '#15803d', '#0369a1'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isCity || isHighway ? 6 : 3, frameId: 'frm_gaz53_long_4500', bodyId: 'body_tow_platform', colors: ['#eab308', '#f59e0b', '#0284c7'], roofLightbarId: 'amber_bar', liveryId: Math.random() < 0.55 ? 'road_service' : 'none', beaconActiveChance: 0.6 },
+    ];
+    const pick = pickWeightedItem(presets);
+    const roofLightbarId = pick.roofLightbarId || 'none';
+    return {
+      frameId: pick.frameId,
+      bodyId: pick.bodyId,
+      color: pickRandomColor(pick.colors),
+      roofLightbarId,
+      liveryId: pick.liveryId || 'none',
+      sirenOn: roofLightbarId !== 'none' && !!pick.beaconActiveChance && Math.random() < pick.beaconActiveChance,
+    };
+  }
+
+  // 2. ZIL-130 (truck_zil_dump)
+  if (cType === 'truck_zil_dump') {
+    const presets: TrafficChassisPreset[] = [
+      { weight: isIndustrial ? 30 : 22, frameId: 'frm_zil130_dump_3300', bodyId: 'body_dump_zil_mmz', colors: ['#0284c7', '#0369a1', '#2563eb', '#3f6212'] },
+      { weight: 18, frameId: 'frm_zil130_std_3800', bodyId: 'body_flatbed_wood', colors: ['#0284c7', '#0369a1', '#4d7c0f'] },
+      { weight: 10, frameId: 'frm_zil130_std_3800', bodyId: 'body_covered_slate', colors: ['#0284c7', '#3b82f6', '#3f6212'] },
+      { weight: 12, frameId: 'frm_zil130_std_3800', bodyId: 'body_box_insulated', colors: ['#0284c7', '#e2e8f0', '#64748b'] },
+      { weight: isHighway ? 12 : 7, frameId: 'frm_zil130_long_4500', bodyId: 'body_flatbed_wood', colors: ['#0284c7', '#0369a1', '#334155'] },
+      { weight: isHighway ? 11 : 6, frameId: 'frm_zil130_long_4500', bodyId: 'body_box_insulated', colors: ['#e2e8f0', '#0284c7', '#cbd5e1'] },
+      { weight: isIndustrial ? 8 : 4, frameId: 'frm_zil4327_awd_4x4', bodyId: 'body_flatbed_wood', colors: ['#3f6212', '#365314', '#0284c7'] },
+      { weight: isCity ? 10 : 6, frameId: 'frm_zil130_std_3800', bodyId: 'body_tanker_water', colors: ['#0284c7', '#ea580c'], roofLightbarId: 'amber_beacon', liveryId: Math.random() < 0.45 ? 'road_service' : 'none', beaconActiveChance: 0.5 },
+      { weight: isIndustrial ? 9 : 5, frameId: 'frm_zil130_std_3800', bodyId: 'body_tanker_fuel', colors: ['#ea580c', '#d97706', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.35 },
+      { weight: isCity ? 11 : 6, frameId: 'frm_zil130_std_3800', bodyId: 'body_garbage_compactor', colors: ['#16a34a', '#ea580c', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.5 },
+      { weight: isCity ? 9 : 6, frameId: 'frm_zil130_std_3800', bodyId: 'body_vacuum_ko503', colors: ['#0284c7', '#ea580c', '#15803d'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isCity ? 7 : 4, frameId: 'frm_zil130_std_3800', bodyId: 'body_vacuum_kombi_ko560', colors: ['#ea580c', '#0284c7', '#d97706'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.5 },
+      { weight: isIndustrial ? 9 : 5, frameId: 'frm_zil130_std_3800', bodyId: 'body_crane_ks3577', colors: ['#eab308', '#ea580c', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isCity || isHighway ? 6 : 3, frameId: 'frm_zil130_long_4500', bodyId: 'body_tow_platform', colors: ['#eab308', '#f59e0b', '#0284c7'], roofLightbarId: 'amber_bar', liveryId: Math.random() < 0.5 ? 'road_service' : 'none', beaconActiveChance: 0.6 },
+      { weight: isHighway || isIndustrial ? 7 : 3, frameId: 'frm_zil133_tandem_6x4', bodyId: 'body_flatbed_wood', colors: ['#0284c7', '#0369a1', '#475569'] },
+      { weight: isIndustrial ? 6 : 3, frameId: 'frm_zil133_tandem_6x4', bodyId: 'body_vacuum_twin_ko505', colors: ['#0284c7', '#ea580c', '#15803d'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isHighway ? 5 : 2, frameId: 'frm_zil130_tractor_3300', bodyId: 'body_fifth_wheel', colors: ['#0284c7', '#1d4ed8', '#475569'] },
+    ];
+    const pick = pickWeightedItem(presets);
+    const roofLightbarId = pick.roofLightbarId || 'none';
+    return {
+      frameId: pick.frameId,
+      bodyId: pick.bodyId,
+      color: pickRandomColor(pick.colors),
+      roofLightbarId,
+      liveryId: pick.liveryId || 'none',
+      sirenOn: roofLightbarId !== 'none' && !!pick.beaconActiveChance && Math.random() < pick.beaconActiveChance,
+    };
+  }
+
+  // 3. ZIL-4331 (truck_water)
+  if (cType === 'truck_water') {
+    const presets: TrafficChassisPreset[] = [
+      { weight: isCity ? 20 : 14, frameId: 'frm_zil4331_std_3800', bodyId: 'body_tanker_water', colors: ['#0284c7', '#ea580c', '#f59e0b'], roofLightbarId: 'amber_beacon', liveryId: Math.random() < 0.55 ? 'road_service' : 'none', beaconActiveChance: 0.55 },
+      { weight: isIndustrial || isHighway ? 16 : 10, frameId: 'frm_zil4331_std_3800', bodyId: 'body_tanker_fuel', colors: ['#ea580c', '#d97706', '#dc2626'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.4 },
+      { weight: isCity || isHighway ? 14 : 9, frameId: 'frm_zil4331_std_3800', bodyId: 'body_tow_platform', colors: ['#eab308', '#f59e0b', '#0284c7', '#f8fafc'], roofLightbarId: 'amber_bar', liveryId: Math.random() < 0.6 ? 'road_service' : 'none', beaconActiveChance: 0.65 },
+      { weight: 15, frameId: 'frm_zil4331_std_3800', bodyId: 'body_box_insulated', colors: ['#cbd5e1', '#f1f5f9', '#0284c7', '#64748b'] },
+      { weight: 11, frameId: 'frm_zil4331_std_3800', bodyId: 'body_flatbed_wood', colors: ['#0284c7', '#334155', '#475569'] },
+      { weight: isCity ? 14 : 8, frameId: 'frm_zil4331_std_3800', bodyId: 'body_garbage_compactor', colors: ['#16a34a', '#ea580c', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.5 },
+      { weight: isCity ? 10 : 7, frameId: 'frm_zil4331_std_3800', bodyId: 'body_vacuum_ko503', colors: ['#0284c7', '#ea580c', '#15803d'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isCity ? 9 : 6, frameId: 'frm_zil4331_std_3800', bodyId: 'body_vacuum_kombi_ko560', colors: ['#ea580c', '#d97706', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.5 },
+      { weight: isIndustrial ? 11 : 6, frameId: 'frm_zil4331_std_3800', bodyId: 'body_crane_ks3577', colors: ['#eab308', '#ea580c', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isCity ? 8 : 4, frameId: 'frm_zil4331_std_3800', bodyId: 'body_armored_vault', colors: ['#f8fafc', '#e2e8f0', '#1e3a5f', '#14532d'], roofLightbarId: 'security_bar', liveryId: 'incassation', beaconActiveChance: 0 },
+      { weight: isIndustrial ? 9 : 5, frameId: 'frm_zil133_tandem_6x4', bodyId: 'body_vacuum_twin_ko505', colors: ['#0284c7', '#ea580c', '#15803d'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isIndustrial ? 8 : 4, frameId: 'frm_zil133_tandem_6x4', bodyId: 'body_vacuum_sludge_ko505', colors: ['#ea580c', '#d97706', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isIndustrial ? 10 : 4, frameId: 'frm_zil130_dump_3300', bodyId: 'body_dump_zil_mmz', colors: ['#0284c7', '#ea580c', '#475569'] },
+    ];
+    const pick = pickWeightedItem(presets);
+    const roofLightbarId = pick.roofLightbarId || 'none';
+    return {
+      frameId: pick.frameId,
+      bodyId: pick.bodyId,
+      color: pickRandomColor(pick.colors),
+      roofLightbarId,
+      liveryId: pick.liveryId || 'none',
+      sirenOn: roofLightbarId !== 'none' && !!pick.beaconActiveChance && Math.random() < pick.beaconActiveChance,
+    };
+  }
+
+  // 4. KAMAZ (truck_semi)
+  if (cType === 'truck_semi') {
+    const presets: TrafficChassisPreset[] = [
+      { weight: isHighway ? 22 : 14, frameId: 'frm_kamaz_5320_std', bodyId: 'body_box_insulated', colors: ['#ea580c', '#f8fafc', '#2563eb', '#475569'] },
+      { weight: isHighway ? 18 : 10, frameId: 'frm_kamaz_53212_long', bodyId: 'body_box_insulated', colors: ['#f1f5f9', '#ea580c', '#1d4ed8', '#334155'] },
+      { weight: 14, frameId: 'frm_kamaz_5320_std', bodyId: 'body_flatbed_wood', colors: ['#ea580c', '#d97706', '#2563eb', '#3f6212'] },
+      { weight: isHighway || isIndustrial ? 11 : 6, frameId: 'frm_kamaz_53212_long', bodyId: 'body_flatbed_wood', colors: ['#ea580c', '#334155', '#1d4ed8'] },
+      { weight: isHighway ? 14 : 7, frameId: 'frm_kamaz_5410_semi', bodyId: 'body_fifth_wheel', colors: ['#ea580c', '#dc2626', '#2563eb', '#f8fafc'] },
+      { weight: isIndustrial ? 24 : 13, frameId: 'frm_kamaz_5511_dump', bodyId: 'body_dump_kamaz_5511', colors: ['#ea580c', '#d97706', '#eab308', '#2563eb'] },
+      { weight: isIndustrial ? 14 : 6, frameId: 'frm_kamaz_65201_8x4', bodyId: 'body_dump_kamaz_5511', colors: ['#ea580c', '#d97706', '#f8fafc', '#dc2626'] },
+      { weight: isIndustrial ? 14 : 7, frameId: 'frm_kamaz_5511_dump', bodyId: 'body_cement_mixer', colors: ['#2563eb', '#ea580c', '#f8fafc', '#eab308'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isIndustrial ? 8 : 3, frameId: 'frm_kamaz_65201_8x4', bodyId: 'body_cement_mixer', colors: ['#f8fafc', '#2563eb', '#ea580c'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.5 },
+      { weight: isCity ? 14 : 7, frameId: 'frm_kamaz_5320_std', bodyId: 'body_garbage_compactor', colors: ['#16a34a', '#ea580c', '#2563eb'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.5 },
+      { weight: isCity ? 10 : 5, frameId: 'frm_kamaz_43253_4x2', bodyId: 'body_garbage_compactor', colors: ['#16a34a', '#ea580c', '#eab308'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.5 },
+      { weight: isCity ? 10 : 6, frameId: 'frm_kamaz_43253_4x2', bodyId: 'body_box_insulated', colors: ['#f8fafc', '#ea580c', '#2563eb'] },
+      { weight: isIndustrial || isHighway ? 11 : 6, frameId: 'frm_kamaz_5320_std', bodyId: 'body_tanker_fuel', colors: ['#ea580c', '#dc2626', '#d97706'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.4 },
+      { weight: isIndustrial ? 9 : 4, frameId: 'frm_kamaz_4310_6x6', bodyId: 'body_flatbed_wood', colors: ['#3f6212', '#365314', '#ea580c'] },
+      { weight: isIndustrial ? 6 : 3, frameId: 'frm_kamaz_4310_6x6', bodyId: 'body_tanker_fuel', colors: ['#ea580c', '#3f6212', '#d97706'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.35 },
+      { weight: isCity ? 8 : 5, frameId: 'frm_kamaz_5320_std', bodyId: 'body_tanker_water', colors: ['#0284c7', '#ea580c'], roofLightbarId: 'amber_beacon', liveryId: Math.random() < 0.45 ? 'road_service' : 'none', beaconActiveChance: 0.5 },
+      { weight: isIndustrial ? 10 : 5, frameId: 'frm_kamaz_5320_std', bodyId: 'body_crane_ks3577', colors: ['#eab308', '#ea580c', '#2563eb'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isIndustrial ? 8 : 4, frameId: 'frm_kamaz_53212_long', bodyId: 'body_crane_ks3577', colors: ['#eab308', '#dc2626', '#ea580c'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isHighway || isCity ? 7 : 4, frameId: 'frm_kamaz_53212_long', bodyId: 'body_tow_platform', colors: ['#eab308', '#f59e0b', '#ea580c'], roofLightbarId: 'amber_bar', liveryId: Math.random() < 0.6 ? 'road_service' : 'none', beaconActiveChance: 0.6 },
+      { weight: isIndustrial || isCity ? 7 : 4, frameId: 'frm_kamaz_5320_std', bodyId: 'body_vacuum_twin_ko505', colors: ['#ea580c', '#0284c7', '#15803d'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isIndustrial ? 7 : 4, frameId: 'frm_kamaz_53212_long', bodyId: 'body_vacuum_sludge_ko505', colors: ['#ea580c', '#d97706', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
+      { weight: isCity ? 7 : 4, frameId: 'frm_kamaz_43253_4x2', bodyId: 'body_vacuum_kombi_ko560', colors: ['#ea580c', '#0284c7', '#eab308'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.5 },
+    ];
+    const pick = pickWeightedItem(presets);
+    const roofLightbarId = pick.roofLightbarId || 'none';
+    return {
+      frameId: pick.frameId,
+      bodyId: pick.bodyId,
+      color: pickRandomColor(pick.colors),
+      roofLightbarId,
+      liveryId: pick.liveryId || 'none',
+      sirenOn: roofLightbarId !== 'none' && !!pick.beaconActiveChance && Math.random() < pick.beaconActiveChance,
+    };
+  }
+
+  // 5. GAZelle (gazelle_old & gazelle_business)
+  if (cType === 'gazelle_old' || cType === 'gazelle_business') {
+    const gazelleFleetColors = ['#f8fafc', '#e2e8f0', '#cbd5e1', '#1d4ed8', '#0284c7', '#334155', '#15803d', '#b91c1c'];
+    const presets: TrafficChassisPreset[] = [
+      { weight: 22, frameId: 'frm_gazelle_std_2900', bodyId: 'body_gazelle_tent', colors: gazelleFleetColors },
+      { weight: isHighway || isIndustrial ? 18 : 12, frameId: 'frm_gazelle_long_3500', bodyId: 'body_gazelle_tent', colors: gazelleFleetColors },
+      { weight: isHighway ? 11 : 6, frameId: 'frm_gazelle_xl_4200', bodyId: 'body_gazelle_tent', colors: ['#f8fafc', '#e2e8f0', '#1d4ed8', '#334155'] },
+      { weight: isCity || isHighway ? 16 : 11, frameId: 'frm_gazelle_std_2900', bodyId: 'body_gazelle_box_iso', colors: ['#f8fafc', '#e2e8f0', '#0284c7', '#cbd5e1'] },
+      { weight: isHighway || isCity ? 13 : 8, frameId: 'frm_gazelle_long_3500', bodyId: 'body_gazelle_box_iso', colors: ['#f8fafc', '#e2e8f0', '#1d4ed8'] },
+      { weight: isHighway ? 8 : 4, frameId: 'frm_gazelle_xl_4200', bodyId: 'body_gazelle_box_iso', colors: ['#f8fafc', '#e2e8f0'] },
+      { weight: isIndustrial || isResidential ? 14 : 9, frameId: 'frm_gazelle_std_2900', bodyId: 'body_gazelle_flatbed', colors: gazelleFleetColors },
+      { weight: isResidential || isIndustrial ? 12 : 7, frameId: 'frm_gazelle_fermer_3500', bodyId: 'body_gazelle_flatbed', colors: ['#f8fafc', '#0284c7', '#334155', '#3f6212'] },
+      { weight: isResidential ? 10 : 5, frameId: 'frm_gazelle_fermer_3500', bodyId: 'body_gazelle_tent', colors: ['#f8fafc', '#1d4ed8', '#475569'] },
+      { weight: isResidential ? 9 : 4, frameId: 'frm_gazelle_fermer_4x4', bodyId: 'body_gazelle_flatbed', colors: ['#3f6212', '#475569', '#0284c7', '#f8fafc'] },
+      { weight: isResidential ? 8 : 4, frameId: 'frm_gazelle_awd_4x4', bodyId: 'body_gazelle_cargo_cmf', colors: ['#3f6212', '#f8fafc', '#475569', '#0284c7'] },
+      { weight: isCity ? 12 : 7, frameId: 'frm_gazelle_std_2900', bodyId: 'body_gazelle_bread', colors: ['#f8fafc', '#fef3c7', '#e2e8f0', '#d97706'] },
+      { weight: isCity ? 18 : 12, frameId: 'frm_gazelle_std_2900', bodyId: 'body_gazelle_cargo_cmf', colors: gazelleFleetColors },
+      { weight: isCity || isHighway ? 11 : 7, frameId: 'frm_gazelle_long_3500', bodyId: 'body_gazelle_cargo_cmf', colors: gazelleFleetColors },
+      { weight: isCity ? 16 : isHighway ? 9 : 7, frameId: 'frm_gazelle_std_2900', bodyId: 'body_gazelle_pass_bus', colors: ['#facc15', '#f8fafc', '#e2e8f0', '#38bdf8', '#f59e0b'] },
+      { weight: isCity ? 9 : 5, frameId: 'frm_gazelle_long_3500', bodyId: 'body_gazelle_pass_bus', colors: ['#f8fafc', '#facc15', '#e2e8f0'] },
+      { weight: isIndustrial || isResidential ? 10 : 5, frameId: 'frm_gazelle_tipper_2900', bodyId: 'body_gazelle_tipper', colors: ['#0284c7', '#f8fafc', '#ea580c', '#475569'] },
+      { weight: isResidential || isCity ? 7 : 4, frameId: 'frm_gazelle_std_2900', bodyId: 'body_gazelle_tanker_milk', colors: ['#f8fafc', '#0284c7', '#e2e8f0'] },
+      { weight: isCity || isHighway ? 9 : 5, frameId: 'frm_gazelle_long_3500', bodyId: 'body_gazelle_tow', colors: ['#eab308', '#f59e0b', '#f8fafc', '#0284c7'], roofLightbarId: 'amber_bar', liveryId: Math.random() < 0.6 ? 'road_service' : 'none', beaconActiveChance: 0.6 },
+      { weight: isCity || isIndustrial ? 9 : 6, frameId: 'frm_gazelle_std_2900', bodyId: 'body_gazelle_utility', colors: ['#ea580c', '#eab308', '#f8fafc', '#0284c7'], roofLightbarId: 'amber_beacon', liveryId: Math.random() < 0.7 ? 'road_service' : 'none', beaconActiveChance: 0.5 },
+      { weight: isResidential ? 6 : 3, frameId: 'frm_gazelle_fermer_4x4', bodyId: 'body_gazelle_utility', colors: ['#ea580c', '#3f6212', '#eab308'], roofLightbarId: 'amber_beacon', liveryId: 'road_service', beaconActiveChance: 0.45 },
+      { weight: isCity ? 9 : isHighway ? 5 : 2, frameId: 'frm_gazelle_std_2900', bodyId: 'body_gazelle_armored_incass', colors: ['#f8fafc', '#e2e8f0', '#14532d', '#1e3a5f', '#334155'], roofLightbarId: 'security_bar', liveryId: 'incassation', beaconActiveChance: 0 },
+    ];
+    const pick = pickWeightedItem(presets);
+    const roofLightbarId = pick.roofLightbarId || 'none';
+    return {
+      frameId: pick.frameId,
+      bodyId: pick.bodyId,
+      color: pickRandomColor(pick.colors),
+      roofLightbarId,
+      liveryId: pick.liveryId || 'none',
+      sirenOn: roofLightbarId !== 'none' && !!pick.beaconActiveChance && Math.random() < pick.beaconActiveChance,
+    };
+  }
+
+  // 6. Civilian passenger cars, SUVs & light commercial vehicles:
+  // Apply independent roof lightbar + decal livery modifiers realistically
+  const taxiEligibleTypes: CarType[] = [
+    'sedan_polo',
+    'sedan_accent',
+    'sedan_logan',
+    'sedan_compact',
+    'sedan',
+    'wagon_modern',
+    'sedan_nexia',
+  ];
+  const dpsEligibleTypes: CarType[] = [
+    'sedan_polo',
+    'sedan_accent',
+    'sedan',
+    'sedan_samara',
+    'suv',
+    'suv_classic_box',
+  ];
+  const roadServiceEligibleTypes: CarType[] = [
+    'pickup',
+    'pickup_heavy',
+    'van_cargo_old',
+    'delivery_truck',
+  ];
+  const securityEligibleTypes: CarType[] = [
+    'suv',
+    'suv_classic_box',
+    'van',
+    'van_cargo_old',
+  ];
+
+  // Patrol DPS (white/silver paint + DPS decals + blue/red lightbar, silent normal patrol)
+  if (dpsEligibleTypes.includes(cType)) {
+    const dpsChance = isCity || isHighway ? 0.028 : 0.012;
+    if (Math.random() < dpsChance) {
+      return {
+        color: Math.random() < 0.72 ? '#f8fafc' : '#e2e8f0',
+        roofLightbarId: 'dps_blue_red',
+        liveryId: 'dps',
+        sirenOn: false,
+      };
+    }
+  }
+
+  // Taxi (taxi decals + illuminated roof checker sign — silent)
+  if (taxiEligibleTypes.includes(cType)) {
+    const taxiChance = isCity ? 0.14 : isHighway ? 0.06 : isResidential ? 0.04 : 0.03;
+    if (Math.random() < taxiChance) {
+      const rPaint = Math.random();
+      const taxiColor = rPaint < 0.48 ? '#facc15' : rPaint < 0.78 ? '#f8fafc' : baseColor;
+      return {
+        color: taxiColor,
+        roofLightbarId: 'taxi_sign',
+        liveryId: 'taxi',
+        sirenOn: true,
+      };
+    }
+  }
+
+  // Road service / technical support pickups & vans (amber lightbar/beacon + road service livery)
+  if (roadServiceEligibleTypes.includes(cType)) {
+    const roadSvcChance = isIndustrial ? 0.14 : 0.08;
+    if (Math.random() < roadSvcChance) {
+      const bar: RoofLightbarId = Math.random() < 0.55 ? 'amber_bar' : 'amber_beacon';
+      return {
+        color: Math.random() < 0.55 ? pickRandomColor(['#f59e0b', '#ea580c', '#f8fafc']) : baseColor,
+        roofLightbarId: bar,
+        liveryId: 'road_service',
+        sirenOn: Math.random() < 0.5,
+      };
+    }
+  }
+
+  // Cash-in-transit / security vans & SUVs
+  if (securityEligibleTypes.includes(cType)) {
+    const secChance = isCity ? 0.035 : 0.015;
+    if (Math.random() < secChance) {
+      return {
+        color: pickRandomColor(['#f8fafc', '#e2e8f0', '#1e3a5f', '#14532d']),
+        roofLightbarId: Math.random() < 0.7 ? 'security_bar' : 'none',
+        liveryId: 'incassation',
+        sirenOn: false,
+      };
+    }
+  }
+
+  return {
+    color: baseColor,
+    roofLightbarId: 'none',
+    liveryId: 'none',
+    sirenOn: false,
+  };
+}
+
 // Spawns a brand new AI vehicle dynamically near the player to keep the traffic density alive
 export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): boolean {
   // Count only active AI traffic vehicles (never count parked map vehicles against the active traffic cap!)
@@ -6919,71 +7277,40 @@ export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): bo
 
     if (isSpawnPositionClear(chosen.spawnX, chosen.spawnY, world, chosen.angle, chosen.lane.laneId)) {
       const road = findRoadByLaneId(world, chosen.lane.laneId);
+      const territory = classifyTrafficTerritory(road, chosen.spawnX, chosen.spawnY);
       const archetypes = getTerritoryVehicleArchetypes(road, chosen.spawnX, chosen.spawnY);
       const cType = pickWeightedVehicleType(archetypes);
       const cfg = CAR_CONFIGS[cType] || CAR_CONFIGS.sedan;
 
-      let color = CAR_PALETTE[Math.floor(Math.random() * CAR_PALETTE.length)];
-      // Assign realistic modular frame + body for the 4 unified truck chassis
-      let frameId: string | undefined;
-      let bodyId: string | undefined;
-      if (cType === 'truck_flatbed') {
-        const opts = [
-          { frameId: 'frm_gaz53_std_3700', bodyId: 'body_flatbed_wood', color: '#0284c7' },
-          { frameId: 'frm_gaz53_std_3700', bodyId: 'body_covered_slate', color: '#3b82f6' },
-          { frameId: 'frm_gaz53_short_3300', bodyId: 'body_dump_gaz_saz', color: '#0284c7' },
-        ];
-        const pick = opts[Math.floor(Math.random() * opts.length)];
-        frameId = pick.frameId; bodyId = pick.bodyId; color = pick.color;
-      } else if (cType === 'truck_zil_dump') {
-        const opts = [
-          { frameId: 'frm_zil130_dump_3300', bodyId: 'body_dump_zil_mmz', color: '#0284c7' },
-          { frameId: 'frm_zil130_std_3800', bodyId: 'body_flatbed_wood', color: '#0369a1' },
-          { frameId: 'frm_zil130_std_3800', bodyId: 'body_covered_slate', color: '#0284c7' },
-        ];
-        const pick = opts[Math.floor(Math.random() * opts.length)];
-        frameId = pick.frameId; bodyId = pick.bodyId; color = pick.color;
-      } else if (cType === 'truck_water') {
-        const opts = [
-          { frameId: 'frm_zil4331_std_3800', bodyId: 'body_tanker_water', color: '#0284c7' },
-          { frameId: 'frm_zil4331_std_3800', bodyId: 'body_tanker_fuel', color: '#ea580c' },
-          { frameId: 'frm_zil4331_std_3800', bodyId: 'body_tow_platform', color: '#eab308' },
-          { frameId: 'frm_zil4331_std_3800', bodyId: 'body_box_insulated', color: '#cbd5e1' },
-        ];
-        const pick = opts[Math.floor(Math.random() * opts.length)];
-        frameId = pick.frameId; bodyId = pick.bodyId; color = pick.color;
-      } else if (cType === 'truck_semi') {
-        const opts = [
-          { frameId: 'frm_kamaz_5320_std', bodyId: 'body_box_insulated', color: '#ea580c' },
-          { frameId: 'frm_kamaz_5511_dump', bodyId: 'body_dump_kamaz_5511', color: '#d97706' },
-          { frameId: 'frm_kamaz_5511_dump', bodyId: 'body_cement_mixer', color: '#2563eb' },
-          { frameId: 'frm_kamaz_5320_std', bodyId: 'body_garbage_compactor', color: '#16a34a' },
-          { frameId: 'frm_kamaz_5410_semi', bodyId: 'body_fifth_wheel', color: '#ea580c' },
-        ];
-        const pick = opts[Math.floor(Math.random() * opts.length)];
-        frameId = pick.frameId; bodyId = pick.bodyId; color = pick.color;
-      }
-
-      if (cType === 'bus') color = '#eab308';
-      else if (cType === 'bus_minibus') color = '#f59e0b';
-      else if (cType === 'van_camper') color = '#fef08a';
-      else if (cType === 'van_cargo_old') color = '#94a3b8';
-      else if (cType === 'muscle'|| cType === 'muscle_classic') color = '#991b1b';
-      else if (cType === 'delivery_truck') color = '#78350f';
-      else if (cType === 'supercar') color = '#ef4444';
-      else if (cType === 'retro_bubble') color = '#38bdf8';
-      else if (cType === 'sedan_luxury') color = '#1e293b';
+      let baseColor = CAR_PALETTE[Math.floor(Math.random() * CAR_PALETTE.length)];
+      if (cType === 'bus') baseColor = '#eab308';
+      else if (cType === 'bus_minibus') baseColor = '#f59e0b';
+      else if (cType === 'van_camper') baseColor = '#fef08a';
+      else if (cType === 'van_cargo_old') baseColor = '#94a3b8';
+      else if (cType === 'muscle' || cType === 'muscle_classic') baseColor = '#991b1b';
+      else if (cType === 'delivery_truck') baseColor = '#78350f';
+      else if (cType === 'supercar') baseColor = '#ef4444';
+      else if (cType === 'retro_bubble') baseColor = '#38bdf8';
+      else if (cType === 'sedan_luxury') baseColor = '#1e293b';
       // Tractors Authentic Colors
-      else if (cType === 'tractor_mtz82') color = '#2563eb'; // Belarus Blue
-      else if (cType === 'tractor_mtz80') color = '#dc2626'; // Red
-      else if (cType === 'tractor_mtz80_old') color = '#0284c7'; // Faded Blue
+      else if (cType === 'tractor_mtz82') baseColor = '#2563eb'; // Belarus Blue
+      else if (cType === 'tractor_mtz80') baseColor = '#dc2626'; // Red
+      else if (cType === 'tractor_mtz80_old') baseColor = '#0284c7'; // Faded Blue
       // Motorcycles & Mopeds
-      else if (cType === 'moto_jawa350') color = '#991b1b'; // Cherry Red
-      else if (cType === 'moto_izh_jupiter') color = '#0284c7'; // Soviet Sky Blue
-      else if (cType === 'moto_ural_sidecar') color = '#3f6212'; // Military Khaki Olive
-      else if (cType === 'moto_sport') color = '#10b981'; // Green Kawasaki / Racing
-      else if (cType === 'moto_chopper') color = '#0f172a'; // Midnight Black
-      else if (cType === 'moped_soviet') color = '#f97316'; // Orange-Red Karpaty
+      else if (cType === 'moto_jawa350') baseColor = '#991b1b'; // Cherry Red
+      else if (cType === 'moto_izh_jupiter') baseColor = '#0284c7'; // Soviet Sky Blue
+      else if (cType === 'moto_ural_sidecar') baseColor = '#3f6212'; // Military Khaki Olive
+      else if (cType === 'moto_sport') baseColor = '#10b981'; // Green Kawasaki / Racing
+      else if (cType === 'moto_chopper') baseColor = '#0f172a'; // Midnight Black
+      else if (cType === 'moped_soviet') baseColor = '#f97316'; // Orange-Red Karpaty
+
+      const rolled = rollTrafficVehicleModifiers(cType, territory, baseColor);
+      const frameId = rolled.frameId;
+      const bodyId = rolled.bodyId;
+      const color = rolled.color;
+      const roofLightbarId = rolled.roofLightbarId;
+      const liveryId = rolled.liveryId;
+      const sirenOn = rolled.sirenOn;
 
       let roofColor = color;
       if (cType === 'truck_zil_dump') roofColor = '#f8fafc';
@@ -6992,7 +7319,7 @@ export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): bo
       if (cType === 'wagon_allroad') roofColor = '#0f172a';
 
       const id = `veh_dynamic_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-      const targetCruisePx = getVehicleCruiseSpeedPx({ type: cType, id, bodyId } as any, road);
+      const targetCruisePx = getVehicleCruiseSpeedPx({ type: cType, id, bodyId, liveryId } as any, road);
       const rawSpeedVal = targetCruisePx * (0.85 + Math.random() * 0.12);
       const speedVal = getSafeSpawnSpeed(chosen.spawnX, chosen.spawnY, chosen.angle, chosen.lane.laneId, rawSpeedVal, world);
 
@@ -7001,6 +7328,10 @@ export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): bo
         type: cType,
         frameId,
         bodyId,
+        roofLightbarId,
+        liveryId,
+        sirenOn,
+        sirenStrobe: sirenOn ? Math.random() * Math.PI * 2 : 0,
         x: chosen.spawnX,
         y: chosen.spawnY,
         vx: Math.cos(chosen.angle) * speedVal,
@@ -7028,8 +7359,12 @@ export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): bo
         turnSignalTimer: 0,
         isParked: false,
         isPlayerControlled: false,
-        requiredFuel: createDefaultFuelSystem(cType).fuelType === 'diesel'? 'diesel': (createDefaultFuelSystem(cType).octaneNumber === 92 ? 'ai92': 'ai95'),
-        hasGBO: ['sedan_classic', 'wagon_classic', 'taxi_yellow', 'delivery_truck', 'van_cargo_old'].includes(cType) ? Math.random() < 0.4 : false,
+        requiredFuel: createDefaultFuelSystem(cType).fuelType === 'diesel' ? 'diesel' : (createDefaultFuelSystem(cType).octaneNumber === 92 ? 'ai92' : 'ai95'),
+        hasGBO:
+          liveryId === 'taxi' ||
+          ['sedan_classic', 'wagon_classic', 'delivery_truck', 'van_cargo_old', 'gazelle_old', 'gazelle_business'].includes(cType)
+            ? Math.random() < 0.45
+            : false,
         engineState: createDefaultEngineState(cType, true, false),
         fuelSystem: createDefaultFuelSystem(cType, false),
         targetSpeed: targetCruisePx,
@@ -7050,6 +7385,8 @@ export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): bo
         damage: createDefaultVehicleDamage(cfg.length, cfg.width)
       };
       applyPowertrain(dynamicCar);
+      // Sync damage zone geometry with resolved modular chassis length
+      dynamicCar.damage = createDefaultVehicleDamage(dynamicCar.length, dynamicCar.width);
       world.vehicles.push(dynamicCar);
       return true;
     }
