@@ -97,9 +97,10 @@ export const TURBO_KITS: TurboSpecDef[] = [
   { id: 'trb_t25', nameRu: 'Турбокомпрессор T25 (малый)', boostMax: 0.18, spoolRPM: 2600, lagRate: 3.2, massKg: 9 },
   { id: 'trb_t28', nameRu: 'Турбокомпрессор T28 (средний)', boostMax: 0.27, spoolRPM: 3000, lagRate: 2.4, massKg: 13 },
   { id: 'trb_t4', nameRu: 'Турбокомпрессор T4 (большой)', boostMax: 0.42, spoolRPM: 3400, lagRate: 1.7, massKg: 19 },
-  { id: 'trb_vnt', nameRu: 'Турбина VNT с изменяемой геометрией', boostMax: 0.30, spoolRPM: 2100, lagRate: 2.8, massKg: 14 },
+  { id: 'trb_vnt', nameRu: 'Турбина VNT с изменяемой геометрией', boostMax: 0.30, spoolRPM: 1450, lagRate: 2.8, massKg: 14 },
   { id: 'trb_twinturbo', nameRu: 'Biturbo (двухвальный наддув)', boostMax: 0.50, spoolRPM: 2900, lagRate: 2.2, massKg: 26, isTwin: true },
-  { id: 'trb_sch', nameRu: 'Механический нагнетатель (компрессор)', boostMax: 0.30, spoolRPM: 1200, lagRate: 6.0, massKg: 28, isSupercharged: true }
+  { id: 'trb_sch', nameRu: 'Механический нагнетатель (компрессор)', boostMax: 0.30, spoolRPM: 1200, lagRate: 6.0, massKg: 28, isSupercharged: true },
+  { id: 'trb_tkr_diesel', nameRu: 'Турбокомпрессор ТКР-7 / ТКР-8.5 (грузовой дизель)', boostMax: 0.34, spoolRPM: 1050, lagRate: 2.6, massKg: 24 }
 ];
 
 export interface EngineVariantDef {
@@ -127,6 +128,7 @@ const TBI = TURBO_KITS[3]; // big T4
 const TVN = TURBO_KITS[4]; // VNT diesel
 const TTN = TURBO_KITS[5]; // biturbo
 const TSC = TURBO_KITS[6]; // supercharger
+const TKR = TURBO_KITS[7]; // heavy diesel TKR
 
 export const ENGINE_VARIANTS: EngineVariantDef[] = [
   // ---- Современные бензиновые (город / кроссоверы / универсалы) ----
@@ -166,11 +168,11 @@ export const ENGINE_VARIANTS: EngineVariantDef[] = [
   { id: 'eng_44_v8_td', nameRu: '4.4 л V8 Twin-Turbo Diesel', fuel: 'diesel', idleRPM: 620, redlineRPM: 4400, maxRPM: 5100, powerMult: 1.55, consumptionMult: 1.2, massKg: 245, rpmResponseMult: 0.85, heatMult: 1.12, lpgCompatible: false, turbo: TTN, cats: ['luxury', 'suv', 'sport'], weight: 1 },
   { id: 'eng_50_v8_td', nameRu: '5.0 л V8 TD Heavy (ТНВД)', fuel: 'diesel', idleRPM: 620, redlineRPM: 3400, maxRPM: 4000, powerMult: 1.35, consumptionMult: 1.15, massKg: 310, rpmResponseMult: 0.65, heatMult: 1.08, lpgCompatible: false, turbo: TVN, cats: ['truck', 'heavy', 'emergency'], weight: 2 },
   // ---- Среднетоннажные и тяжёлые дизели ----
-  { id: 'eng_yamz_236', nameRu: 'ЯМЗ-236 V6 (ТНВД 12 цил)', fuel: 'diesel', idleRPM: 620, redlineRPM: 2400, maxRPM: 2900, powerMult: 1.18, consumptionMult: 1.1, massKg: 720, rpmResponseMult: 0.5, heatMult: 1.05, lpgCompatible: false, turbo: TMD, cats: ['truck', 'heavy', 'bus'], weight: 4, note: 'Классический средний дизель грузового класса' },
-  { id: 'eng_yamz_238', nameRu: 'ЯМЗ-238 V8 (турбо)', fuel: 'diesel', idleRPM: 600, redlineRPM: 2500, maxRPM: 3000, powerMult: 1.32, consumptionMult: 1.15, massKg: 880, rpmResponseMult: 0.48, heatMult: 1.1, lpgCompatible: false, turbo: TMD, cats: ['truck', 'heavy'], weight: 4 },
-  { id: 'eng_kamaz_740', nameRu: 'КАМАЗ-740 V8 (турбо)', fuel: 'diesel', idleRPM: 590, redlineRPM: 2600, maxRPM: 3150, powerMult: 1.42, consumptionMult: 1.12, massKg: 850, rpmResponseMult: 0.5, heatMult: 1.12, lpgCompatible: false, turbo: TMD, cats: ['truck', 'heavy'], weight: 4 },
+  { id: 'eng_yamz_236', nameRu: 'ЯМЗ-236 V6 (ТНВД 12 цил)', fuel: 'diesel', idleRPM: 620, redlineRPM: 2400, maxRPM: 2900, powerMult: 1.18, consumptionMult: 1.1, massKg: 720, rpmResponseMult: 0.5, heatMult: 1.05, lpgCompatible: false, turbo: TKR, cats: ['truck', 'heavy', 'bus'], weight: 4, note: 'Классический средний дизель грузового класса' },
+  { id: 'eng_yamz_238', nameRu: 'ЯМЗ-238 V8 (турбо)', fuel: 'diesel', idleRPM: 600, redlineRPM: 2500, maxRPM: 3000, powerMult: 1.32, consumptionMult: 1.15, massKg: 880, rpmResponseMult: 0.48, heatMult: 1.1, lpgCompatible: false, turbo: TKR, cats: ['truck', 'heavy'], weight: 4 },
+  { id: 'eng_kamaz_740', nameRu: 'КАМАЗ-740 V8 (турбо)', fuel: 'diesel', idleRPM: 590, redlineRPM: 2600, maxRPM: 3150, powerMult: 1.42, consumptionMult: 1.12, massKg: 850, rpmResponseMult: 0.5, heatMult: 1.12, lpgCompatible: false, turbo: TKR, cats: ['truck', 'heavy'], weight: 4 },
   { id: 'eng_d434_zil_petrol', nameRu: 'Д-Petrol 4.6 л V8 Combined', fuel: 'diesel', idleRPM: 600, redlineRPM: 2550, maxRPM: 3000, powerMult: 1.25, consumptionMult: 1.08, massKg: 700, rpmResponseMult: 0.52, heatMult: 1.05, lpgCompatible: false, cats: ['truck'], weight: 2 },
-  { id: 'eng_bus_d536', nameRu: '6-цил Рядный Турбо-Дизель (автобус)', fuel: 'diesel', idleRPM: 640, redlineRPM: 2500, maxRPM: 3000, powerMult: 1.25, consumptionMult: 0.95, massKg: 640, rpmResponseMult: 0.55, heatMult: 1.05, lpgCompatible: false, turbo: TMD, cats: ['bus', 'truck'], weight: 5 },
+  { id: 'eng_bus_d536', nameRu: '6-цил Рядный Турбо-Дизель (автобус)', fuel: 'diesel', idleRPM: 640, redlineRPM: 2500, maxRPM: 3000, powerMult: 1.25, consumptionMult: 0.95, massKg: 640, rpmResponseMult: 0.55, heatMult: 1.05, lpgCompatible: false, turbo: TKR, cats: ['bus', 'truck'], weight: 5 },
   { id: 'eng_hydro_d244', nameRu: 'Д-244 4-цил Дизель (станция ГСТ)', fuel: 'diesel', idleRPM: 650, redlineRPM: 2400, maxRPM: 2900, powerMult: 1.0, consumptionMult: 0.9, massKg: 390, rpmResponseMult: 0.5, heatMult: 1.0, lpgCompatible: false, cats: ['machinery'], weight: 10 },
   { id: 'eng_d245_ek12', nameRu: 'ММЗ Д-245.12С 4.75 л Турбо (ТВЭКС ЕК-12)', fuel: 'diesel', idleRPM: 750, redlineRPM: 2200, maxRPM: 2550, powerMult: 1.08, consumptionMult: 0.94, massKg: 460, rpmResponseMult: 0.46, heatMult: 1.02, lpgCompatible: false, turbo: TVN, cats: ['machinery'], weight: 12, note: 'Рядный 4-цил турбодизель 105 л.с. с отбором мощности на сдвоенный аксиально-поршневой гидронасос' },
   // ---- Тракторные ----

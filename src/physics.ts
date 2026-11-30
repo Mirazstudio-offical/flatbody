@@ -1,5 +1,5 @@
 import { CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock,   getVehicleHeadlightDynamicState } from './vehicleHelpers';
-import { applyPowertrain, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
+import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection } from './types';
 import { getBuildingLayout, constrainPlayerToInterior } from './buildingInteriors';
 import { constrainPlayerToBusInterior } from './busInteriorSystem';
@@ -9460,18 +9460,20 @@ export function updateVehiclePhysics(
         if (playerAutoShiftPref === 'auto' && eng.engineRunning && eng.currentGear !== -1
             && (vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.vehicleId === vehicle.id)))) {
           const maxFwdGear = (eng.gearRatios?.length || 7) - 2;
+          const autoUpRPM = idleRPM + (redlineRPM - idleRPM) * 0.92;
+          const autoDownRPM = idleRPM + (redlineRPM - idleRPM) * 0.25;
           const autoT = ((eng as any)._autoShiftTimer || 0) - dt;
           if (autoT > 0) {
             (eng as any)._autoShiftTimer = autoT;
-          } else if (eng.shiftCooldown <= 0 && eng.engineRPM > redlineRPM * 0.94 && eng.currentGear >= 1 && eng.currentGear < maxFwdGear) {
+          } else if (eng.shiftCooldown <= 0 && eng.engineRPM > autoUpRPM && eng.currentGear >= 1 && eng.currentGear < maxFwdGear) {
             eng.currentGear++;
-            eng.shiftCooldown = 0.45;
-            (eng as any)._autoShiftTimer = 0.7;
+            eng.shiftCooldown = 0.24;
+            (eng as any)._autoShiftTimer = 0.40;
             sound.playGearShift();
-          } else if (eng.shiftCooldown <= 0 && eng.engineRPM < redlineRPM * 0.30 && eng.currentGear > 1) {
+          } else if (eng.shiftCooldown <= 0 && eng.engineRPM < autoDownRPM && eng.currentGear > 1) {
             eng.currentGear--;
-            eng.shiftCooldown = 0.45;
-            (eng as any)._autoShiftTimer = 0.7;
+            eng.shiftCooldown = 0.24;
+            (eng as any)._autoShiftTimer = 0.40;
             sound.playGearShift();
           }
         }
@@ -9595,12 +9597,16 @@ export function updateVehiclePhysics(
         const topGearRatio = Math.abs(eng.gearRatios[topGearIdx] || 0.78);
         const firstGearRatio = Math.abs(eng.gearRatios[2] || 3.5);
 
-        // Final drive (главная пара) from powertrain variants: legacy cars without
-        // a variant transmissionKind keep historical behavior anchored at 3.9
+        // Final drive (главная пара) anchored to each vehicle class's nominal final drive so
+        // heavy truck/bus/tractor gearboxes (4.8–5.4) are not penalized against passenger 3.9
+        const pwCat = getVehiclePowertrainCategory(vehicle.type);
+        const refFd = (pwCat === 'truck' || pwCat === 'heavy' || pwCat === 'bus')
+          ? 4.65
+          : (pwCat === 'tractor' ? 5.4 : (pwCat === 'moto' || pwCat === 'moped') ? 4.4 : 3.9);
         const isLegacyPowertrain = eng.transmissionKind === undefined;
-        const fd = isLegacyPowertrain ? 3.9 : Math.max(2.0, eng.finalDriveRatio || 3.9);
-        const fdAccel = fd / 3.9;   // short pair multiplies wheel torque
-        const fdSpeed = 3.9 / fd;    // ... and lowers speed at redline per gear
+        const fd = isLegacyPowertrain ? refFd : Math.max(2.0, eng.finalDriveRatio || refFd);
+        const fdAccel = Math.max(0.85, Math.min(1.22, fd / refFd));
+        const fdSpeed = Math.max(0.84, Math.min(1.16, refFd / fd));
 
         let currentGearRatio = eng.gearRatios[eng.currentGear + 1] !== undefined ? eng.gearRatios[eng.currentGear + 1] : 0;
         
@@ -9647,21 +9653,22 @@ export function updateVehiclePhysics(
         const isHeavyTruckOrBus = vehicle.type.startsWith('truck_') || vehicle.type === 'bus'|| vehicle.type === 'bus_minibus';
         const isDieselEngine = fuel?.fuelType === 'diesel'|| isTractor || isHeavyTruckOrBus || vehicle.type === 'pickup_heavy'|| vehicle.type === 'delivery_truck'|| vehicle.type === 'van_camper';
 
+        const hasVariantRpmResp = eng.rpmResponseMult !== undefined && eng.rpmResponseMult !== 1.0;
         if (isTractor) {
-          // Heavy flywheel on MTZ tractor (smooth, heavy diesel spool up)
-          rpmRiseRate = 4.2;
-          rpmDecayRate = 3.5;
+          // Heavy flywheel on MTZ tractor (avoid double-slowdown when diesel variant rpmResponseMult is present)
+          rpmRiseRate = hasVariantRpmResp ? 8.5 : 4.2;
+          rpmDecayRate = hasVariantRpmResp ? 6.5 : 3.5;
         } else if (isHeavyTruckOrBus) {
-          rpmRiseRate = 5.5;
-          rpmDecayRate = 4.5;
+          rpmRiseRate = hasVariantRpmResp ? 10.5 : 5.5;
+          rpmDecayRate = hasVariantRpmResp ? 8.0 : 4.5;
         } else if (vehicle.type === 'supercar'|| vehicle.type === 'sports'|| vehicle.type === 'moto_sport') {
           rpmRiseRate = 22.0;
           rpmDecayRate = 16.0;
         }
 
         // Powertrain variant response: flywheel inertia / sport cams / ECU map
-        if (eng.rpmResponseMult !== undefined && eng.rpmResponseMult !== 1.0) {
-          const resp = eng.rpmResponseMult;
+        if (hasVariantRpmResp) {
+          const resp = eng.rpmResponseMult!;
           rpmRiseRate *= resp;
           rpmDecayRate *= Math.max(0.45, 0.9 + (resp - 1.0) * 0.55);
         }
@@ -9711,8 +9718,8 @@ export function updateVehiclePhysics(
             const launchRPM = idleRPM + effectiveThrottle * (maxThrottleRPM - idleRPM) * 0.32;
             coupledRPM = Math.max(launchRPM, wheelDrivenRPM);
           } else {
-            // Manual: at launch (< 4.3 km/h), allow clutch slip ONLY when throttle is actively pressed (launching)
-            if (v_speed * PX_S_TO_SPEED_KMH < (isHeavyTruckOrBus ? 1.0 : 4.3) && effectiveThrottle >= 0.10) {
+            // Manual: at launch, allow clutch slip when throttle is actively pressed
+            if (v_speed * PX_S_TO_SPEED_KMH < (isHeavyTruckOrBus ? 3.2 : 4.3) && effectiveThrottle >= 0.10) {
               const launchRPM = idleRPM + effectiveThrottle * (maxThrottleRPM - idleRPM) * 0.30;
               coupledRPM = Math.max(launchRPM, wheelDrivenRPM);
             } else {
@@ -9735,9 +9742,13 @@ export function updateVehiclePhysics(
         const minAllowableRPM = (eng.transmissionType === 'MANUAL'&& eng.currentGear !== 0) ? 0 : (idleRPM - 50);
         eng.engineRPM = Math.max(minAllowableRPM, Math.min(maxRPM * (eng.isDieselRunaway ? 1.08 : 1.0), eng.engineRPM));
         
-        // Dynamic torque curve: 75% torque at idle, 100% at mid-range, 80% at redline
+        // Dynamic torque curve: diesels deliver broad low-end torque; petrol peaks at mid-range
         const normRPM = Math.max(0, Math.min(1.15, (eng.engineRPM - idleRPM) / Math.max(1, redlineRPM - idleRPM)));
-        T_factor = eng.isDieselRunaway ? 1.25 : (0.75 + 0.25 * Math.sin(Math.min(1.0, normRPM) * Math.PI));
+        T_factor = eng.isDieselRunaway
+          ? 1.25
+          : (isDieselEngine
+              ? (0.86 + 0.14 * Math.sin(Math.pow(Math.min(1.0, normRPM), 0.7) * Math.PI))
+              : (0.75 + 0.25 * Math.sin(Math.min(1.0, normRPM) * Math.PI)));
         
         // Apply Chip Tuning torque boost (+15% torque) — only for legacy non-variant vehicles
         if (vehicle.hasChiptuning && eng.chipLevel === undefined) {
@@ -9755,7 +9766,12 @@ export function updateVehiclePhysics(
           const turboHp = Math.max(0, Math.min(1, (eng.turboHealth ?? 100) / 100));
           const icHp = Math.max(0, Math.min(1, (eng.intercoolerHealth ?? 100) / 100));
           const loadThrottle = eng.isDieselRunaway ? 1.0 : effectiveThrottle;
-          const rpmReady = Math.min(1.0, Math.max(0, (eng.engineRPM - spec.spoolRPM) / Math.max(500, spec.spoolRPM * 0.55)));
+          // Clamp spool threshold into the engine's actual RPM band so low-RPM diesels (2200–2600 redline)
+          // always build boost cleanly even on saved vehicles with legacy turbo specs
+          const rpmSpan = Math.max(600, redlineRPM - idleRPM);
+          const effectiveSpoolRPM = Math.min(spec.spoolRPM, idleRPM + rpmSpan * 0.38);
+          const spoolBand = Math.max(350, Math.min(spec.spoolRPM * 0.55, rpmSpan * 0.42));
+          const rpmReady = Math.min(1.0, Math.max(0, (eng.engineRPM - effectiveSpoolRPM) / spoolBand));
           const boostCap = spec.boostMax * turboHp * (0.28 + 0.72 * icHp);
           const boostTarget = loadThrottle > 0.05 && turboHp > 0.12 ? boostCap * rpmReady : 0;
           const prevBoost = eng.turboBoost ?? 0;
@@ -9908,9 +9924,8 @@ export function updateVehiclePhysics(
           gearAccelMult = 1.65;
         } else if (eng.currentGear > 1 && firstGearRatio > 0) {
           const ratioFraction = Math.min(1.0, Math.max(0.12, gearRatio / firstGearRatio));
-          // Direct mechanical ratio scaling with a raised floor so top gears
-          // (4-10-speed boxes) keep meaningful thrust for real top speed
-          gearAccelMult = 0.45 + 0.65 * Math.pow(ratioFraction, 0.9);
+          // Smooth mechanical ratio scaling without abrupt 1st->2nd torque cliff
+          gearAccelMult = 0.52 + 0.98 * Math.pow(ratioFraction, 0.78);
         }
 
         // Transfer case / Tractor range low-gear reduction (пониженная передача)
@@ -10056,8 +10071,28 @@ export function updateVehiclePhysics(
               }
             }
 
+            // Real mass-to-power scaling: bare frames accelerate crisply while heavy superstructures & full tanks feel heavier
+            const resolvedTruckForMass = resolveVehicleTruckFrameAndBody(vehicle);
+            const ownFluidVol = vehicle.fluidTank ? (vehicle.fluidTank.currentVolume ?? vehicle.fluidTank.currentAmount ?? 0) : 0;
+            const ownFluidPayloadKg = ownFluidVol * 0.45;
+            const curOwnMass = Math.max(300, (cfg.mass || 1400) + (vehicle.massBonusKg || 0) + ownFluidPayloadKg);
+            let refOwnMass: number;
+            if (resolvedTruckForMass) {
+              const plat = resolvedTruckForMass.platform;
+              const isGazellePlat = plat === 'gazelle_old' || plat === 'gazelle_business';
+              const nomPwMass = isGazellePlat ? 260 : 1150;
+              const nomBodyMass = isGazellePlat ? 450 : (plat === 'kamaz' ? 1500 : (plat === 'gaz53' ? 850 : 1100));
+              refOwnMass = (cfg.mass || 4000) + nomPwMass + nomBodyMass;
+            } else {
+              const nomPwMass = (pwCat === 'truck' || pwCat === 'heavy' || pwCat === 'bus')
+                ? 1050
+                : (pwCat === 'tractor' ? 850 : (pwCat === 'moto' || pwCat === 'moped') ? 55 : 200);
+              refOwnMass = (cfg.mass || 1400) + nomPwMass;
+            }
+            const chassisMassFactor = Math.max(0.60, Math.min(1.38, refOwnMass / curOwnMass));
+
             const speedScaleFactor = SPEED_KMH_TO_PX_S / 2.7778; // 1.6
-            driveAccel = (cfg.acceleration || 30) * speedScaleFactor * gearAccelMult * T_factor * fuelFactor * effectiveThrottle * clutchGrip * speedCapFactor * (eng.transmissionEfficiency ?? 0.97);
+            driveAccel = (cfg.acceleration || 30) * speedScaleFactor * gearAccelMult * T_factor * fuelFactor * effectiveThrottle * clutchGrip * speedCapFactor * (eng.transmissionEfficiency ?? 0.97) * chassisMassFactor;
           }
         }
         
@@ -10299,36 +10334,22 @@ export function updateVehiclePhysics(
       }
     } else {
       vehicle.brakeLightsOn = isHandbraking;
-      // Natural rolling resistance, cold transmission viscous drag (-30°C frost) and aerodynamic drag (v^2)
-      // Note: Handbrake strictly applies physical braking torque to the REAR contact patches (fBrakeRL/fBrakeRR),
-      // where it authentically locks the rear tires and reduces lateral grip.
-      // It does NOT apply artificial linear deceleration to engineAccel!
+      // Cold gear oil / ATF viscosity drag (< 15°C) + offroad/towing extraDrag.
+      // Base rolling resistance (c_rr * Fz) and aerodynamic drag (fAero) are applied ONCE
+      // in the 4-wheel contact patch and chassis integrator below to prevent double-counting.
       const vAbs = Math.abs(vehicle.speed);
       const tireRollingMult = eng?.tireRollingMult ?? 1.0;
-      let rollingResistance = (3.0 + vAbs * 0.008) * tireRollingMult;
-      
-      // Cold gear oil / ATF viscosity drag (< 15°C)
+      let auxiliaryDrag = 0;
+
       const transTemp = eng?.transmissionTemp ?? 20;
       if (transTemp < 15) {
         const coldViscousDrag = Math.min(18.0, (15 - transTemp) * 0.55);
-        rollingResistance += coldViscousDrag;
+        auxiliaryDrag += coldViscousDrag;
       }
 
       if (extraDrag > 0) {
-        rollingResistance += extraDrag * (0.55 + 0.45 * tireRollingMult);
+        auxiliaryDrag += extraDrag * (0.55 + 0.45 * tireRollingMult);
       }
-      
-      let aeroCoeff = 0.000045;
-      if (['truck_zil_dump', 'truck_semi', 'truck_water', 'truck_flatbed', 'bus', 'delivery_truck', 'pickup_heavy'].includes(cfg.type)) {
-        aeroCoeff = 0.000085;
-      } else if (cfg.type.startsWith('tractor_') || ['suv', 'suv_luxury', 'offroad_hardcore', 'suv_classic_box', 'van', 'van_camper', 'van_cargo_old', 'gazelle_old', 'gazelle_business'].includes(cfg.type)) {
-        aeroCoeff = 0.000065;
-      } else if (['supercar', 'sports', 'coupe_gt', 'hatch_hot', 'moto_sport'].includes(cfg.type)) {
-        aeroCoeff = 0.000032;
-      }
-      
-      const aeroDrag = aeroCoeff * vAbs * vAbs;
-      const totalDrag = rollingResistance + aeroDrag;
 
       const isEngineActive = eng ? (eng.engineRunning || eng.isDieselRunaway) : false;
       const activeThrottle = isEngineActive ? throttle : 0;
@@ -10337,20 +10358,20 @@ export function updateVehiclePhysics(
       if (isHandbraking && vAbs * PX_S_TO_SPEED_KMH < 2.0 && activeThrottle === 0) {
         vehicle.speed = 0;
         engineAccel = 0;
-      } else if (vAbs > 1) {
+      } else if (vAbs > 1 && auxiliaryDrag > 0) {
         const safeDt = Math.max(0.0001, dt);
         if (vehicle.speed > 0) {
           // Limit drag deceleration to prevent overshooting zero
           const maxDrag = Math.max(0, vehicle.speed / safeDt + engineAccel);
-          const effectiveDrag = Math.min(totalDrag, maxDrag);
+          const effectiveDrag = Math.min(auxiliaryDrag, maxDrag);
           engineAccel -= effectiveDrag;
         } else {
           // Limit drag deceleration to prevent overshooting zero
           const maxDrag = Math.max(0, -vehicle.speed / safeDt - engineAccel);
-          const effectiveDrag = Math.min(totalDrag, maxDrag);
+          const effectiveDrag = Math.min(auxiliaryDrag, maxDrag);
           engineAccel += effectiveDrag;
         }
-      } else if (activeThrottle === 0 && (!eng || eng.transmissionType !== 'AUTO'|| eng.autoGearMode === 'P'|| eng.autoGearMode === 'N' || !isEngineActive)) {
+      } else if (vAbs <= 1 && activeThrottle === 0 && (!eng || eng.transmissionType !== 'AUTO'|| eng.autoGearMode === 'P'|| eng.autoGearMode === 'N' || !isEngineActive)) {
         vehicle.speed = 0;
       }
     }
@@ -10379,7 +10400,8 @@ export function updateVehiclePhysics(
     // Apply engine acceleration
     vehicle.speed += engineAccel * dt;
 
-    const maxSpeedPx = cfg.maxSpeed * SPEED_KMH_TO_PX_S;
+    const pwTopSpeedMultClamp = (eng?.tireTopSpeedMult ?? 1) * Math.pow(Math.max(0.5, eng?.powerMult ?? 1), 0.35);
+    const maxSpeedPx = cfg.maxSpeed * pwTopSpeedMultClamp * SPEED_KMH_TO_PX_S;
     const reverseMaxSpeedPx = cfg.reverseMaxSpeed * SPEED_KMH_TO_PX_S;
 
     // Hard speed limits
@@ -10723,8 +10745,8 @@ export function updateVehiclePhysics(
           fy = -(vTireLat / contactSpeed) * Fmax * kineticMu * (isHandbrakePulled && !isFront ? 0.22 : 0.28);
         }
       } else {
-        // Rolling tire under propulsion and service braking
-        const c_rr = 0.015;
+        // Rolling tire under propulsion and service braking (scaled by tire compound rolling resistance)
+        const c_rr = 0.0045 * (eng?.tireRollingMult ?? 1.0);
 
         // Service brake is strictly dissipative: it opposes existing wheel rolling velocity, never propels from rest
         let effectiveBrakeForce = 0;
@@ -10839,6 +10861,15 @@ export function updateVehiclePhysics(
       : Math.min(MAX_TIRE_SUBSTEPS, Math.ceil(dt / SUBSTEP_MAX_DT));
     const subDt = dt / tireSubSteps;
 
+    // Aerodynamic drag coefficient (constant for frame; bare-frame trucks have lower frontal area than boxed bodies)
+    const resolvedTruckAero = resolveVehicleTruckFrameAndBody(vehicle);
+    const isBareFrameTruck = resolvedTruckAero?.body.id === 'body_none';
+    let aeroCoeff = 0.000032;
+    if (['supercar', 'sports', 'coupe_gt', 'hatch_hot', 'moto_sport'].includes(cfg.type)) aeroCoeff = 0.000024;
+    else if (isBareFrameTruck) aeroCoeff = 0.000042;
+    else if (cfg.type.startsWith('truck_') || cfg.type === 'bus') aeroCoeff = 0.000052;
+    else if (cfg.type.startsWith('tractor_') || ['suv', 'suv_luxury', 'offroad_hardcore', 'suv_classic_box', 'van', 'van_camper', 'van_cargo_old', 'gazelle_old', 'gazelle_business', 'bus_minibus', 'delivery_truck', 'pickup_heavy'].includes(cfg.type)) aeroCoeff = 0.000044;
+
     let wheelFL!: WheelState;
     let wheelFR!: WheelState;
     let wheelRL!: WheelState;
@@ -10878,11 +10909,8 @@ export function updateVehiclePhysics(
       centerDiffDrag = Math.abs(steerAngle) * 45.0 * totalMass / 1400.0;
     }
 
-    // Aerodynamic drag
+    // Aerodynamic drag (applied once here)
     const curSpeedAbs = Math.hypot(curVx, curVy);
-    let aeroCoeff = 0.000045;
-    if (['supercar', 'sports', 'coupe_gt', 'hatch_hot'].includes(cfg.type)) aeroCoeff = 0.000032;
-    else if (cfg.type.startsWith('truck_') || cfg.type === 'bus') aeroCoeff = 0.000085;
     const fAero = aeroCoeff * curSpeedAbs * curSpeedAbs * Math.sign(vLong) * totalMass;
 
     // Slope force along body axes
