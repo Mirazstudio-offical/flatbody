@@ -54,55 +54,14 @@ export class SpatialGrid<T extends SpatialItem> {
   }
 
   public insert(item: T) {
+    const halfW = (item.width || (item.radius ? item.radius * 2 : 20)) * 0.5;
+    const halfH = (item.height || (item.radius ? item.radius * 2 : 20)) * 0.5;
+
     const inv = this.invCellSize;
-    const anyItem = item as any;
-    let minX: number;
-    let maxX: number;
-    let minY: number;
-    let maxY: number;
-
-    if (Array.isArray(anyItem.polygon) && anyItem.polygon.length >= 3) {
-      minX = Infinity; maxX = -Infinity; minY = Infinity; maxY = -Infinity;
-      for (let i = 0; i < anyItem.polygon.length; i++) {
-        const pt = anyItem.polygon[i];
-        if (pt.x < minX) minX = pt.x;
-        if (pt.x > maxX) maxX = pt.x;
-        if (pt.y < minY) minY = pt.y;
-        if (pt.y > maxY) maxY = pt.y;
-      }
-    } else if (
-      item.width !== undefined &&
-      item.height !== undefined &&
-      ('roofDetails' in anyItem || 'sidewalkWidth' in anyItem)
-    ) {
-      const ang = anyItem.angle || 0;
-      if (Math.abs(ang) > 1e-4) {
-        const cx = item.x + item.width * 0.5;
-        const cy = item.y + item.height * 0.5;
-        const r = Math.hypot(item.width, item.height) * 0.5;
-        minX = cx - r;
-        maxX = cx + r;
-        minY = cy - r;
-        maxY = cy + r;
-      } else {
-        minX = item.x;
-        maxX = item.x + item.width;
-        minY = item.y;
-        maxY = item.y + item.height;
-      }
-    } else {
-      const halfW = (item.width || (item.radius ? item.radius * 2 : 20)) * 0.5;
-      const halfH = (item.height || (item.radius ? item.radius * 2 : 20)) * 0.5;
-      minX = item.x - halfW;
-      maxX = item.x + halfW;
-      minY = item.y - halfH;
-      maxY = item.y + halfH;
-    }
-
-    const minCx = Math.floor(minX * inv);
-    const maxCx = Math.floor(maxX * inv);
-    const minCy = Math.floor(minY * inv);
-    const maxCy = Math.floor(maxY * inv);
+    const minCx = Math.floor((item.x - halfW) * inv);
+    const maxCx = Math.floor((item.x + halfW) * inv);
+    const minCy = Math.floor((item.y - halfH) * inv);
+    const maxCy = Math.floor((item.y + halfH) * inv);
     const curFrame = this.frameId;
 
     for (let cx = minCx; cx <= maxCx; cx++) {

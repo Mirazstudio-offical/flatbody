@@ -3106,15 +3106,9 @@ export function renderUnifiedWorldShadows(
       const bld = sortedBuildingsScratch[i];
       const bldH = getBuildingHeightPx(bld);
       const bOff = getShadowOffset(bldH, sunState);
-      const bAng = bld.angle || 0;
-      const bCx = bld.x + bld.width * 0.5;
-      const bCy = bld.y + bld.height * 0.5;
 
       // 1. Main Building 3D Wall Shadow
-      if (bAng !== 0) {
-        const zB = bld.type === 'gas_station_canopy' ? 44 : (bld.type === 'garage_ramp' ? 6 : 0);
-        extrudeRotatedRectShadow(sCtx, bCx, bCy, bld.width, bld.height, bAng, zB, bldH, sunState);
-      } else if (bld.type === 'gas_station_canopy') {
+      if (bld.type === 'gas_station_canopy') {
         extrudeRectShadow(sCtx, bld.x, bld.y, bld.width, bld.height, 44, bldH, sunState);
       } else if (bld.type === 'garage_ramp') {
         extrudeRectShadow(sCtx, bld.x, bld.y, bld.width, bld.height, 6, bldH, sunState);
@@ -3122,15 +3116,8 @@ export function renderUnifiedWorldShadows(
         extrudeRectShadow(sCtx, bld.x, bld.y, bld.width, bld.height, 0, bldH, sunState);
       }
 
-      if (bAng !== 0) {
-        sCtx.save();
-        sCtx.translate(bCx, bCy);
-        sCtx.rotate(bAng);
-        sCtx.translate(-bCx, -bCy);
-      }
-
       // Exterior balconies & fire escapes on residential/industrial facades
-      if (drawRooftops && bld.balconies && bld.balconies.length > 0 && bAng === 0) {
+      if (drawRooftops && bld.balconies && bld.balconies.length > 0) {
         for (const bal of bld.balconies) {
           let bx = bld.x;
           let by = bld.y;
@@ -3156,7 +3143,7 @@ export function renderUnifiedWorldShadows(
           extrudeRectShadow(sCtx, bx, by, bw, bh, bldH * 0.25, bldH * 0.88, sunState);
         }
       }
-      if (drawRooftops && bld.fireEscapes && bld.fireEscapes.length > 0 && bAng === 0) {
+      if (drawRooftops && bld.fireEscapes && bld.fireEscapes.length > 0) {
         for (const fe of bld.fireEscapes) {
           let fx = bld.x;
           let fy = bld.y;
@@ -3184,17 +3171,13 @@ export function renderUnifiedWorldShadows(
       }
       // 3. Soft Penumbra Outline along the projected building shadow boundary
       if (softness > 0 && sunState.penumbraFactor > 0.05) {
-        const cosA = bAng !== 0 ? Math.cos(-bAng) : 1;
-        const sinA = bAng !== 0 ? Math.sin(-bAng) : 0;
-        const lOffX = bOff.dx * cosA - bOff.dy * sinA;
-        const lOffY = bOff.dx * sinA + bOff.dy * cosA;
         sCtx.strokeStyle = penumbraStrokeColor;
         sCtx.lineWidth = Math.max(1.0, 3.2 * sunState.penumbraFactor);
-        sCtx.strokeRect(bld.x + lOffX, bld.y + lOffY, bld.width, bld.height);
+        sCtx.strokeRect(bld.x + bOff.dx, bld.y + bOff.dy, bld.width, bld.height);
         if (softness >= 50) {
           sCtx.strokeStyle = outerPenumbraStrokeColor;
           sCtx.lineWidth = Math.max(2.0, 6.8 * sunState.penumbraFactor);
-          sCtx.strokeRect(bld.x + lOffX, bld.y + lOffY, bld.width, bld.height);
+          sCtx.strokeRect(bld.x + bOff.dx, bld.y + bOff.dy, bld.width, bld.height);
         }
         sCtx.fillStyle = shadowColor;
         sCtx.strokeStyle = shadowColor;
@@ -3209,10 +3192,6 @@ export function renderUnifiedWorldShadows(
       // Drawn AFTER clearing the roof so they cast crisp 3D shadows right across the building's roof!
       if (drawRooftops) {
         renderBuildingRooftopShadows(sCtx, bld, sunState);
-      }
-
-      if (bAng !== 0) {
-        sCtx.restore();
       }
     }
   }

@@ -17,8 +17,7 @@ import {
   ParkingSpot,
   Particle,
   Season,
-  RoadSegment,
-  Vector2D
+  RoadSegment
 } from './types';
 
 type Road = RoadSegment;
@@ -1195,20 +1194,9 @@ export class GameRenderer {
     this.renderGround(chunkCtx, world, minX, minY, maxX, maxY);
 
     // 2. Sidewalks intersecting this chunk
-    const chunkSidewalks = world.sidewalks.filter(sw => {
-      if (sw.polygon && sw.polygon.length >= 3) {
-        let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity, pMaxY = -Infinity;
-        for (const pt of sw.polygon) {
-          if (pt.x < pMinX) pMinX = pt.x;
-          if (pt.x > pMaxX) pMaxX = pt.x;
-          if (pt.y < pMinY) pMinY = pt.y;
-          if (pt.y > pMaxY) pMaxY = pt.y;
-        }
-        return pMaxX >= minX && pMinX <= maxX && pMaxY >= minY && pMinY <= maxY;
-      }
-      const pad = sw.angle ? Math.max(sw.width, sw.height) * 0.5 : 0;
-      return sw.x + sw.width + pad >= minX && sw.x - pad <= maxX && sw.y + sw.height + pad >= minY && sw.y - pad <= maxY;
-    });
+    const chunkSidewalks = world.sidewalks.filter(sw => 
+      sw.x + sw.width >= minX && sw.x <= maxX && sw.y + sw.height >= minY && sw.y <= maxY
+    );
     if (chunkSidewalks.length > 0) {
       this.renderSidewalks(chunkCtx, chunkSidewalks, minX, minY, maxX, maxY, world);
     }
@@ -4530,50 +4518,6 @@ export class GameRenderer {
     }
   }
 
-  private tracePolygonPath(ctx: CanvasRenderingContext2D, pts: Vector2D[], cornerRadius: number = 0) {
-    const n = pts.length;
-    if (n < 3) return;
-    ctx.beginPath();
-    if (cornerRadius <= 0) {
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
-      ctx.closePath();
-      return;
-    }
-    for (let i = 0; i < n; i++) {
-      const prev = pts[(i - 1 + n) % n];
-      const curr = pts[i];
-      const next = pts[(i + 1) % n];
-      const dx1 = curr.x - prev.x;
-      const dy1 = curr.y - prev.y;
-      const dx2 = next.x - curr.x;
-      const dy2 = next.y - curr.y;
-      const d1 = Math.hypot(dx1, dy1) || 1;
-      const d2 = Math.hypot(dx2, dy2) || 1;
-      const r = Math.min(cornerRadius, d1 * 0.35, d2 * 0.35);
-      const p1x = curr.x - (dx1 / d1) * r;
-      const p1y = curr.y - (dy1 / d1) * r;
-      const p2x = curr.x + (dx2 / d2) * r;
-      const p2y = curr.y + (dy2 / d2) * r;
-      if (i === 0) ctx.moveTo(p1x, p1y);
-      else ctx.lineTo(p1x, p1y);
-      ctx.quadraticCurveTo(curr.x, curr.y, p2x, p2y);
-    }
-    ctx.closePath();
-  }
-
-  private getPolyBounds(pts: Vector2D[]): { minX: number; minY: number; maxX: number; maxY: number } {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i];
-      if (p.x < minX) minX = p.x;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.y > maxY) maxY = p.y;
-    }
-    return { minX, minY, maxX, maxY };
-  }
-
   // --- PAVED SIDEWALKS, CURB STONES & BLOCK COURTYARDS ---
   private renderSidewalks(
     ctx: CanvasRenderingContext2D,
@@ -4591,15 +4535,7 @@ export class GameRenderer {
     const season = world?.calendar?.season;
 
     for (const sw of sidewalks) {
-      const hasPoly = !!(sw.polygon && sw.polygon.length >= 3);
-      const polyBounds = hasPoly ? this.getPolyBounds(sw.polygon!) : null;
-      const swPad = sw.angle ? Math.max(sw.width, sw.height) * 0.5 : 0;
-      const bMinX = polyBounds ? polyBounds.minX : sw.x - swPad;
-      const bMinY = polyBounds ? polyBounds.minY : sw.y - swPad;
-      const bMaxX = polyBounds ? polyBounds.maxX : sw.x + sw.width + swPad;
-      const bMaxY = polyBounds ? polyBounds.maxY : sw.y + sw.height + swPad;
-
-      if (bMaxX < minX || bMinX > maxX || bMaxY < minY || bMinY > maxY) {
+      if (sw.x + sw.width < minX || sw.x > maxX || sw.y + sw.height < minY || sw.y > maxY) {
         continue;
       }
 
@@ -4627,116 +4563,33 @@ export class GameRenderer {
         curbHighlight = '#f8fafc';
       }
 
+      // Outer sidewalk footprint with rounded corners (curb returns)
       const swRadius = 20;
-
-      if (hasPoly) {
-        const poly = sw.polygon!;
-        const innerPoly = sw.innerPolygon && sw.innerPolygon.length >= 3 ? sw.innerPolygon : null;
-
-        ctx.fillStyle = paveColor;
-        this.tracePolygonPath(ctx, poly, swRadius);
-        ctx.fill();
-
-        if (surfWet > 0.10 && !isFrozen && snowCover < 0.55) {
-          ctx.fillStyle = `rgba(15, 23, 36, ${(Math.min(0.24, surfWet * 0.24) * (1 - snowCover)).toFixed(3)})`;
-          this.tracePolygonPath(ctx, poly, swRadius);
-          ctx.fill();
-        }
-
-        if (snowCover > 0.08) {
-          const swSnowAlpha = Math.min(0.76, Math.pow(Math.min(1, (snowCover - 0.06) / 0.78), 0.9) * 0.76);
-          ctx.fillStyle = `rgba(241, 245, 249, ${swSnowAlpha.toFixed(3)})`;
-          this.tracePolygonPath(ctx, poly, swRadius);
-          ctx.fill();
-        }
-
-        // Expansion joint lines clipped to outer sidewalk polygon
-        ctx.save();
-        this.tracePolygonPath(ctx, poly, swRadius);
-        ctx.clip();
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.20)';
-        ctx.lineWidth = 1;
-        const tileStep = 32;
-        const x0 = Math.floor(polyBounds!.minX / tileStep) * tileStep;
-        const y0 = Math.floor(polyBounds!.minY / tileStep) * tileStep;
-        ctx.beginPath();
-        for (let tx = x0; tx <= polyBounds!.maxX; tx += tileStep) {
-          ctx.moveTo(tx, polyBounds!.minY);
-          ctx.lineTo(tx, polyBounds!.maxY);
-        }
-        for (let ty = y0; ty <= polyBounds!.maxY; ty += tileStep) {
-          ctx.moveTo(polyBounds!.minX, ty);
-          ctx.lineTo(polyBounds!.maxX, ty);
-        }
-        ctx.stroke();
-        ctx.restore();
-
-        // Raised outer curb bevel
-        ctx.strokeStyle = curbHighlight;
-        ctx.lineWidth = 2.5;
-        this.tracePolygonPath(ctx, poly, swRadius);
-        ctx.stroke();
-
-        ctx.strokeStyle = curbDark;
-        ctx.lineWidth = 1.5;
-        this.tracePolygonPath(ctx, poly, swRadius);
-        ctx.stroke();
-
-        // Inner courtyard lawn
-        if (innerPoly) {
-          const innerBounds = this.getPolyBounds(innerPoly);
-          const innerRadius = Math.max(6, swRadius - sw.sidewalkWidth * 0.4);
-          if (season === 'autumn') {
-            ctx.fillStyle = '#78541a';
-          } else if (season === 'spring') {
-            ctx.fillStyle = '#4d7c0f';
-          } else if (season === 'winter') {
-            ctx.fillStyle = '#6c7a62';
-          } else {
-            ctx.fillStyle = sw.innerLawnColor || '#15803d';
-          }
-          this.tracePolygonPath(ctx, innerPoly, innerRadius);
-          ctx.fill();
-
-          if (snowCover > 0.05) {
-            const lawnSnowAlpha = Math.min(0.92, Math.pow(Math.min(1, snowCover), 0.78) * 0.94);
-            ctx.fillStyle = `rgba(232, 240, 248, ${lawnSnowAlpha.toFixed(3)})`;
-            this.tracePolygonPath(ctx, innerPoly, innerRadius);
-            ctx.fill();
-          }
-
-          ctx.save();
-          this.tracePolygonPath(ctx, innerPoly, innerRadius);
-          ctx.clip();
-          TerrainRenderer.renderCourtyardLawnDetails(
-            ctx,
-            innerBounds.minX,
-            innerBounds.minY,
-            innerBounds.maxX - innerBounds.minX,
-            innerBounds.maxY - innerBounds.minY,
-            snowCover > 0.55 ? 'winter' : (season === 'winter' ? 'autumn' : season),
-            (ww ? ww.soilMoisture > 0.22 : false) && snowCover < 0.45 && !isFrozen
-          );
-          ctx.restore();
-
-          ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-          ctx.lineWidth = 1.5;
-          this.tracePolygonPath(ctx, innerPoly, innerRadius);
-          ctx.stroke();
-        }
+      ctx.fillStyle = paveColor;
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(sw.x, sw.y, sw.width, sw.height, swRadius);
       } else {
-        const swAng = sw.angle || 0;
-        if (swAng !== 0) {
-          const scx = sw.x + sw.width * 0.5;
-          const scy = sw.y + sw.height * 0.5;
-          ctx.save();
-          ctx.translate(scx, scy);
-          ctx.rotate(swAng);
-          ctx.translate(-scx, -scy);
-        }
+        ctx.rect(sw.x, sw.y, sw.width, sw.height);
+      }
+      ctx.fill();
 
-        // Outer sidewalk footprint with rounded corners (curb returns)
-        ctx.fillStyle = paveColor;
+      // Continuous post-rain wet darkening on concrete slabs
+      if (surfWet > 0.10 && !isFrozen && snowCover < 0.55) {
+        ctx.fillStyle = `rgba(15, 23, 36, ${(Math.min(0.24, surfWet * 0.24) * (1 - snowCover)).toFixed(3)})`;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(sw.x, sw.y, sw.width, sw.height, swRadius);
+        } else {
+          ctx.rect(sw.x, sw.y, sw.width, sw.height);
+        }
+        ctx.fill();
+      }
+
+      // Progressive sidewalk snow crust & trampled walkway (driven by physical snowCover, not calendar snap)
+      if (snowCover > 0.08) {
+        const swSnowAlpha = Math.min(0.76, Math.pow(Math.min(1, (snowCover - 0.06) / 0.78), 0.9) * 0.76);
+        ctx.fillStyle = `rgba(241, 245, 249, ${swSnowAlpha.toFixed(3)})`;
         ctx.beginPath();
         if (ctx.roundRect) {
           ctx.roundRect(sw.x, sw.y, sw.width, sw.height, swRadius);
@@ -4745,316 +4598,277 @@ export class GameRenderer {
         }
         ctx.fill();
 
-        // Continuous post-rain wet darkening on concrete slabs
-        if (surfWet > 0.10 && !isFrozen && snowCover < 0.55) {
-          ctx.fillStyle = `rgba(15, 23, 36, ${(Math.min(0.24, surfWet * 0.24) * (1 - snowCover)).toFixed(3)})`;
-          ctx.beginPath();
-          if (ctx.roundRect) {
-            ctx.roundRect(sw.x, sw.y, sw.width, sw.height, swRadius);
+        // Worn grey pedestrian trampled footpath in the middle once snow sticks
+        if (snowCover > 0.22) {
+          const treadAlpha = Math.min(0.42, (snowCover - 0.20) * 0.65);
+          ctx.fillStyle = `rgba(100, 116, 139, ${treadAlpha.toFixed(3)})`;
+          const pathThickness = Math.max(16, sw.sidewalkWidth * 0.55);
+          if (sw.width > sw.height) {
+            ctx.fillRect(sw.x + 8, sw.y + sw.height / 2 - pathThickness / 2, sw.width - 16, pathThickness);
           } else {
-            ctx.rect(sw.x, sw.y, sw.width, sw.height);
-          }
-          ctx.fill();
-        }
-
-        // Progressive sidewalk snow crust & trampled walkway (driven by physical snowCover, not calendar snap)
-        if (snowCover > 0.08) {
-          const swSnowAlpha = Math.min(0.76, Math.pow(Math.min(1, (snowCover - 0.06) / 0.78), 0.9) * 0.76);
-          ctx.fillStyle = `rgba(241, 245, 249, ${swSnowAlpha.toFixed(3)})`;
-          ctx.beginPath();
-          if (ctx.roundRect) {
-            ctx.roundRect(sw.x, sw.y, sw.width, sw.height, swRadius);
-          } else {
-            ctx.rect(sw.x, sw.y, sw.width, sw.height);
-          }
-          ctx.fill();
-
-          // Worn grey pedestrian trampled footpath in the middle once snow sticks
-          if (snowCover > 0.22) {
-            const treadAlpha = Math.min(0.42, (snowCover - 0.20) * 0.65);
-            ctx.fillStyle = `rgba(100, 116, 139, ${treadAlpha.toFixed(3)})`;
-            const pathThickness = Math.max(16, sw.sidewalkWidth * 0.55);
-            if (sw.width > sw.height) {
-              ctx.fillRect(sw.x + 8, sw.y + sw.height / 2 - pathThickness / 2, sw.width - 16, pathThickness);
-            } else {
-              ctx.fillRect(sw.x + sw.width / 2 - pathThickness / 2, sw.y + 8, pathThickness, sw.height - 16);
-            }
+            ctx.fillRect(sw.x + sw.width / 2 - pathThickness / 2, sw.y + 8, pathThickness, sw.height - 16);
           }
         }
+      }
 
-        // 2. Concrete slab expansion joint lines (tile grid texture on walkway)
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.20)';
-        ctx.lineWidth = 1;
-        const tileStep = 32;
+      // 2. Concrete slab expansion joint lines (tile grid texture on walkway)
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.20)';
+      ctx.lineWidth = 1;
+      const tileStep = 32;
 
-        ctx.beginPath();
-        // Top & bottom horizontal sidewalk corridors
-        for (let tx = sw.x; tx <= sw.x + sw.width; tx += tileStep) {
-          ctx.moveTo(tx, sw.y);
-          ctx.lineTo(tx, sw.y + sw.sidewalkWidth);
-          ctx.moveTo(tx, sw.y + sw.height - sw.sidewalkWidth);
-          ctx.lineTo(tx, sw.y + sw.height);
+      ctx.beginPath();
+      // Top & bottom horizontal sidewalk corridors
+      for (let tx = sw.x; tx <= sw.x + sw.width; tx += tileStep) {
+        ctx.moveTo(tx, sw.y);
+        ctx.lineTo(tx, sw.y + sw.sidewalkWidth);
+        ctx.moveTo(tx, sw.y + sw.height - sw.sidewalkWidth);
+        ctx.lineTo(tx, sw.y + sw.height);
+      }
+      // Left & right vertical sidewalk corridors
+      for (let ty = sw.y; ty <= sw.y + sw.height; ty += tileStep) {
+        ctx.moveTo(sw.x, ty);
+        ctx.lineTo(sw.x + sw.sidewalkWidth, ty);
+        ctx.moveTo(sw.x + sw.width - sw.sidewalkWidth, ty);
+        ctx.lineTo(sw.x + sw.width, ty);
+      }
+      ctx.stroke();
+
+      // 3. Raised Curb Outer Bevel with rounded corners
+      ctx.strokeStyle = curbHighlight;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(sw.x + 1, sw.y + 1, sw.width - 2, sw.height - 2, Math.max(0, swRadius - 1));
+      } else {
+        ctx.rect(sw.x + 1, sw.y + 1, sw.width - 2, sw.height - 2);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = curbDark;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(sw.x, sw.y, sw.width, sw.height, swRadius);
+      } else {
+        ctx.rect(sw.x, sw.y, sw.width, sw.height);
+      }
+      ctx.stroke();
+
+      // 4. Inner Lawn / Courtyard Garden (inside the sidewalk corridor)
+      const innerX = sw.x + sw.sidewalkWidth;
+      const innerY = sw.y + sw.sidewalkWidth;
+      const innerW = sw.width - sw.sidewalkWidth * 2;
+      const innerH = sw.height - sw.sidewalkWidth * 2;
+
+      if (innerW > 0 && innerH > 0) {
+        const innerRadius = Math.max(4, swRadius - sw.sidewalkWidth * 0.4);
+        // Inner seasonal lawn with continuous snow cover blending
+        if (season === 'autumn') {
+          ctx.fillStyle = '#78541a'; // Autumn dry leaves lawn
+        } else if (season === 'spring') {
+          ctx.fillStyle = '#4d7c0f'; // Fresh tender lawn
+        } else if (season === 'winter') {
+          ctx.fillStyle = '#6c7a62'; // Dormant frost-dulled grass beneath snow
+        } else {
+          ctx.fillStyle = sw.innerLawnColor || '#15803d';
         }
-        // Left & right vertical sidewalk corridors
-        for (let ty = sw.y; ty <= sw.y + sw.height; ty += tileStep) {
-          ctx.moveTo(sw.x, ty);
-          ctx.lineTo(sw.x + sw.sidewalkWidth, ty);
-          ctx.moveTo(sw.x + sw.width - sw.sidewalkWidth, ty);
-          ctx.lineTo(sw.x + sw.width, ty);
-        }
-        ctx.stroke();
-
-        // 3. Raised Curb Outer Bevel with rounded corners
-        ctx.strokeStyle = curbHighlight;
-        ctx.lineWidth = 2.5;
         ctx.beginPath();
         if (ctx.roundRect) {
-          ctx.roundRect(sw.x + 1, sw.y + 1, sw.width - 2, sw.height - 2, Math.max(0, swRadius - 1));
+          ctx.roundRect(innerX, innerY, innerW, innerH, innerRadius);
         } else {
-          ctx.rect(sw.x + 1, sw.y + 1, sw.width - 2, sw.height - 2);
+          ctx.rect(innerX, innerY, innerW, innerH);
         }
-        ctx.stroke();
+        ctx.fill();
 
-        ctx.strokeStyle = curbDark;
+        if (snowCover > 0.05) {
+          const lawnSnowAlpha = Math.min(0.92, Math.pow(Math.min(1, snowCover), 0.78) * 0.94);
+          ctx.fillStyle = `rgba(232, 240, 248, ${lawnSnowAlpha.toFixed(3)})`;
+          ctx.beginPath();
+          if (ctx.roundRect) {
+            ctx.roundRect(innerX, innerY, innerW, innerH, innerRadius);
+          } else {
+            ctx.rect(innerX, innerY, innerW, innerH);
+          }
+          ctx.fill();
+        }
+
+        // Rich micro-relief grass blades, clover patches & wildflowers on courtyard lawn
+        TerrainRenderer.renderCourtyardLawnDetails(
+          ctx,
+          innerX,
+          innerY,
+          innerW,
+          innerH,
+          snowCover > 0.55 ? 'winter' : (season === 'winter' ? 'autumn' : season),
+          (ww ? ww.soilMoisture > 0.22 : false) && snowCover < 0.45 && !isFrozen
+        );
+
+        // Lawn edging curb stone
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         if (ctx.roundRect) {
-          ctx.roundRect(sw.x, sw.y, sw.width, sw.height, swRadius);
+          ctx.roundRect(innerX, innerY, innerW, innerH, innerRadius);
         } else {
-          ctx.rect(sw.x, sw.y, sw.width, sw.height);
+          ctx.rect(innerX, innerY, innerW, innerH);
         }
         ctx.stroke();
 
-        // 4. Inner Lawn / Courtyard Garden (inside the sidewalk corridor)
-        const innerX = sw.x + sw.sidewalkWidth;
-        const innerY = sw.y + sw.sidewalkWidth;
-        const innerW = sw.width - sw.sidewalkWidth * 2;
-        const innerH = sw.height - sw.sidewalkWidth * 2;
+        // 4a. Inner Paved Plazas & Gathering Squares (Paved gathering squares, Fountain plazas)
+        if (sw.plazas) {
+          for (const pl of sw.plazas) {
+            ctx.save();
+            const plX = pl.x;
+            const plY = pl.y;
+            const plW = pl.width;
+            const plH = pl.height;
 
-        if (innerW > 0 && innerH > 0) {
-          const innerRadius = Math.max(4, swRadius - sw.sidewalkWidth * 0.4);
-          // Inner seasonal lawn with continuous snow cover blending
-          if (season === 'autumn') {
-            ctx.fillStyle = '#78541a'; // Autumn dry leaves lawn
-          } else if (season === 'spring') {
-            ctx.fillStyle = '#4d7c0f'; // Fresh tender lawn
-          } else if (season === 'winter') {
-            ctx.fillStyle = '#6c7a62'; // Dormant frost-dulled grass beneath snow
-          } else {
-            ctx.fillStyle = sw.innerLawnColor || '#15803d';
-          }
-          ctx.beginPath();
-          if (ctx.roundRect) {
-            ctx.roundRect(innerX, innerY, innerW, innerH, innerRadius);
-          } else {
-            ctx.rect(innerX, innerY, innerW, innerH);
-          }
-          ctx.fill();
+            let plazaPave = '#94a3b8';
+            let plazaBorder = '#cbd5e1';
+            let plazaJoint = 'rgba(15, 23, 42, 0.18)';
 
-          if (snowCover > 0.05) {
-            const lawnSnowAlpha = Math.min(0.92, Math.pow(Math.min(1, snowCover), 0.78) * 0.94);
-            ctx.fillStyle = `rgba(232, 240, 248, ${lawnSnowAlpha.toFixed(3)})`;
-            ctx.beginPath();
-            if (ctx.roundRect) {
-              ctx.roundRect(innerX, innerY, innerW, innerH, innerRadius);
-            } else {
-              ctx.rect(innerX, innerY, innerW, innerH);
+            if (pl.style === 'cobblestone') {
+              plazaPave = '#64748b';
+              plazaBorder = '#94a3b8';
+              plazaJoint = 'rgba(15, 23, 42, 0.28)';
+            } else if (pl.style === 'tile') {
+              plazaPave = '#cbd5e1';
+              plazaBorder = '#f1f5f9';
+              plazaJoint = 'rgba(30, 41, 59, 0.22)';
+            } else if (pl.style === 'stone') {
+              plazaPave = '#78716c';
+              plazaBorder = '#a8a29e';
+              plazaJoint = 'rgba(28, 25, 23, 0.25)';
             }
-            ctx.fill();
-          }
 
-          // Rich micro-relief grass blades, clover patches & wildflowers on courtyard lawn
-          TerrainRenderer.renderCourtyardLawnDetails(
-            ctx,
-            innerX,
-            innerY,
-            innerW,
-            innerH,
-            snowCover > 0.55 ? 'winter' : (season === 'winter' ? 'autumn' : season),
-            (ww ? ww.soilMoisture > 0.22 : false) && snowCover < 0.45 && !isFrozen
-          );
+            if (pl.shape === 'circle') {
+              const radius = plW / 2;
+              const cx = plX + radius;
+              const cy = plY + radius;
 
-          // Lawn edging curb stone
-          ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          if (ctx.roundRect) {
-            ctx.roundRect(innerX, innerY, innerW, innerH, innerRadius);
-          } else {
-            ctx.rect(innerX, innerY, innerW, innerH);
-          }
-          ctx.stroke();
-        }
-        if (swAng !== 0) {
-          ctx.restore();
-        }
-      }
+              // Shadow / curb
+              ctx.fillStyle = 'rgba(15, 23, 42, 0.3)';
+              ctx.beginPath();
+              ctx.arc(cx + 2, cy + 2, radius + 2, 0, Math.PI * 2);
+              ctx.fill();
 
-      // 4a. Inner Paved Plazas & Gathering Squares (Paved gathering squares, Fountain plazas)
-      if (sw.plazas) {
-        for (const pl of sw.plazas) {
-          ctx.save();
-          const plX = pl.x;
-          const plY = pl.y;
-          const plW = pl.width;
-          const plH = pl.height;
-          if (pl.angle) {
-            const pcx = plX + plW * 0.5;
-            const pcy = plY + plH * 0.5;
-            ctx.translate(pcx, pcy);
-            ctx.rotate(pl.angle);
-            ctx.translate(-pcx, -pcy);
-          }
+              // Main circle fill
+              ctx.fillStyle = plazaPave;
+              ctx.beginPath();
+              ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+              ctx.fill();
 
-          let plazaPave = '#94a3b8';
-          let plazaBorder = '#cbd5e1';
-          let plazaJoint = 'rgba(15, 23, 42, 0.18)';
+              // Outer curb
+              ctx.strokeStyle = plazaBorder;
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+              ctx.stroke();
 
-          if (pl.style === 'cobblestone') {
-            plazaPave = '#64748b';
-            plazaBorder = '#94a3b8';
-            plazaJoint = 'rgba(15, 23, 42, 0.28)';
-          } else if (pl.style === 'tile') {
-            plazaPave = '#cbd5e1';
-            plazaBorder = '#f1f5f9';
-            plazaJoint = 'rgba(30, 41, 59, 0.22)';
-          } else if (pl.style === 'stone') {
-            plazaPave = '#78716c';
-            plazaBorder = '#a8a29e';
-            plazaJoint = 'rgba(28, 25, 23, 0.25)';
-          }
+              // Decorative concentric rings
+              ctx.strokeStyle = plazaJoint;
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.arc(cx, cy, radius * 0.65, 0, Math.PI * 2);
+              ctx.arc(cx, cy, radius * 0.35, 0, Math.PI * 2);
+              ctx.stroke();
 
-          if (pl.shape === 'circle') {
-            const radius = plW / 2;
-            const cx = plX + radius;
-            const cy = plY + radius;
-
-            // Shadow / curb
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.3)';
-            ctx.beginPath();
-            ctx.arc(cx + 2, cy + 2, radius + 2, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Main circle fill
-            ctx.fillStyle = plazaPave;
-            ctx.beginPath();
-            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Outer curb
-            ctx.strokeStyle = plazaBorder;
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-            ctx.stroke();
-
-            // Decorative concentric rings
-            ctx.strokeStyle = plazaJoint;
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            ctx.arc(cx, cy, radius * 0.65, 0, Math.PI * 2);
-            ctx.arc(cx, cy, radius * 0.35, 0, Math.PI * 2);
-            ctx.stroke();
-
-            // Radiating spoke joints
-            ctx.beginPath();
-            for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
-              ctx.moveTo(cx + Math.cos(a) * (radius * 0.35), cy + Math.sin(a) * (radius * 0.35));
-              ctx.lineTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
-            }
-            ctx.stroke();
-          } else {
-            // Rectangular plaza
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
-            ctx.fillRect(plX + 2, plY + 2, plW, plH);
-
-            ctx.fillStyle = plazaPave;
-            ctx.fillRect(plX, plY, plW, plH);
-
-            // Grid joint lines
-            ctx.strokeStyle = plazaJoint;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            const pTile = 24;
-            for (let px = plX; px <= plX + plW; px += pTile) {
-              ctx.moveTo(px, plY);
-              ctx.lineTo(px, plY + plH);
-            }
-            for (let py = plY; py <= plY + plH; py += pTile) {
-              ctx.moveTo(plX, py);
-              ctx.lineTo(plX + plW, py);
-            }
-            ctx.stroke();
-
-            // Outer curb border
-            ctx.strokeStyle = plazaBorder;
-            ctx.lineWidth = 2;
-            ctx.strokeRect(plX, plY, plW, plH);
-          }
-          ctx.restore();
-        }
-      }
-
-      // 4b. Inner Paved Walkways / Paths (Тротуары во дворах и парках)
-      if (sw.walkways) {
-        for (const wk of sw.walkways) {
-          ctx.save();
-          if (wk.angle) {
-            const wcx = wk.x + wk.width * 0.5;
-            const wcy = wk.y + wk.height * 0.5;
-            ctx.translate(wcx, wcy);
-            ctx.rotate(wk.angle);
-            ctx.translate(-wcx, -wcy);
-          }
-          let pathColor = '#64748b'; // standard urban path
-          let pathBorder = '#94a3b8';
-          let pathJoint = 'rgba(15, 23, 42, 0.20)';
-
-          if (wk.style === 'stone') {
-            pathColor = '#78716c';
-            pathBorder = '#a8a29e';
-            pathJoint = 'rgba(28, 25, 23, 0.25)';
-          } else if (wk.style === 'cobblestone') {
-            pathColor = '#475569';
-            pathBorder = '#64748b';
-            pathJoint = 'rgba(15, 23, 42, 0.30)';
-          } else if (wk.style === 'asphalt') {
-            pathColor = '#334155';
-            pathBorder = '#475569';
-            pathJoint = 'transparent';
-          }
-
-          // Pavement base
-          ctx.fillStyle = pathColor;
-          ctx.fillRect(wk.x, wk.y, wk.width, wk.height);
-
-          // Sidewalk tile joint lines
-          if (pathJoint !== 'transparent') {
-            ctx.strokeStyle = pathJoint;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            const wStep = Math.min(wk.width, wk.height) > 30 ? 24 : 18;
-            if (wk.width > wk.height) {
-              for (let px = wk.x; px <= wk.x + wk.width; px += wStep) {
-                ctx.moveTo(px, wk.y);
-                ctx.lineTo(px, wk.y + wk.height);
+              // Radiating spoke joints
+              ctx.beginPath();
+              for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+                ctx.moveTo(cx + Math.cos(a) * (radius * 0.35), cy + Math.sin(a) * (radius * 0.35));
+                ctx.lineTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
               }
+              ctx.stroke();
             } else {
-              for (let py = wk.y; py <= wk.y + wk.height; py += wStep) {
-                ctx.moveTo(wk.x, py);
-                ctx.lineTo(wk.x + wk.width, py);
-              }
-            }
-            ctx.stroke();
-          }
+              // Rectangular plaza
+              ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+              ctx.fillRect(plX + 2, plY + 2, plW, plH);
 
-          // Curb border edges
-          ctx.strokeStyle = pathBorder;
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(wk.x, wk.y, wk.width, wk.height);
-          ctx.restore();
+              ctx.fillStyle = plazaPave;
+              ctx.fillRect(plX, plY, plW, plH);
+
+              // Grid joint lines
+              ctx.strokeStyle = plazaJoint;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              const pTile = 24;
+              for (let px = plX; px <= plX + plW; px += pTile) {
+                ctx.moveTo(px, plY);
+                ctx.lineTo(px, plY + plH);
+              }
+              for (let py = plY; py <= plY + plH; py += pTile) {
+                ctx.moveTo(plX, py);
+                ctx.lineTo(plX + plW, py);
+              }
+              ctx.stroke();
+
+              // Outer curb border
+              ctx.strokeStyle = plazaBorder;
+              ctx.lineWidth = 2;
+              ctx.strokeRect(plX, plY, plW, plH);
+            }
+            ctx.restore();
+          }
+        }
+
+        // 4b. Inner Paved Walkways / Paths (Тротуары во дворах и парках)
+        if (sw.walkways) {
+          for (const wk of sw.walkways) {
+            ctx.save();
+            let pathColor = '#64748b'; // standard urban path
+            let pathBorder = '#94a3b8';
+            let pathJoint = 'rgba(15, 23, 42, 0.20)';
+
+            if (wk.style === 'stone') {
+              pathColor = '#78716c';
+              pathBorder = '#a8a29e';
+              pathJoint = 'rgba(28, 25, 23, 0.25)';
+            } else if (wk.style === 'cobblestone') {
+              pathColor = '#475569';
+              pathBorder = '#64748b';
+              pathJoint = 'rgba(15, 23, 42, 0.30)';
+            } else if (wk.style === 'asphalt') {
+              pathColor = '#334155';
+              pathBorder = '#475569';
+              pathJoint = 'transparent';
+            }
+
+            // Pavement base
+            ctx.fillStyle = pathColor;
+            ctx.fillRect(wk.x, wk.y, wk.width, wk.height);
+
+            // Sidewalk tile joint lines
+            if (pathJoint !== 'transparent') {
+              ctx.strokeStyle = pathJoint;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              const wStep = Math.min(wk.width, wk.height) > 30 ? 24 : 18;
+              if (wk.width > wk.height) {
+                // Horizontal path: draw transverse joint lines
+                for (let px = wk.x; px <= wk.x + wk.width; px += wStep) {
+                  ctx.moveTo(px, wk.y);
+                  ctx.lineTo(px, wk.y + wk.height);
+                }
+              } else {
+                // Vertical path: draw transverse joint lines
+                for (let py = wk.y; py <= wk.y + wk.height; py += wStep) {
+                  ctx.moveTo(wk.x, py);
+                  ctx.lineTo(wk.x + wk.width, py);
+                }
+              }
+              ctx.stroke();
+            }
+
+            // Curb border edges
+            ctx.strokeStyle = pathBorder;
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(wk.x, wk.y, wk.width, wk.height);
+            ctx.restore();
+          }
         }
       }
+
     }
   }
 
@@ -5068,68 +4882,14 @@ export class GameRenderer {
   ) {
     if (!world.driveways) return;
     for (const dw of world.driveways) {
-      const hasPoly = !!(dw.polygon && dw.polygon.length >= 3);
-      const polyBounds = hasPoly ? this.getPolyBounds(dw.polygon!) : null;
-      const dwPad = dw.angle ? Math.max(dw.width, dw.height) * 0.5 : 0;
-      const bMinX = polyBounds ? polyBounds.minX : dw.x - dwPad;
-      const bMinY = polyBounds ? polyBounds.minY : dw.y - dwPad;
-      const bMaxX = polyBounds ? polyBounds.maxX : dw.x + dw.width + dwPad;
-      const bMaxY = polyBounds ? polyBounds.maxY : dw.y + dw.height + dwPad;
-      if (bMaxX < minX || bMinX > maxX || bMaxY < minY || bMinY > maxY) continue;
-
-      if (hasPoly) {
-        const poly = dw.polygon!;
-        if (dw.type === 'dirt') {
-          ctx.fillStyle = '#5c3d23';
-          this.tracePolygonPath(ctx, poly, 0);
-          ctx.fill();
-          ctx.strokeStyle = '#3a2514';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-        } else if (dw.type === 'gravel') {
-          ctx.fillStyle = '#57534e';
-          this.tracePolygonPath(ctx, poly, 0);
-          ctx.fill();
-          ctx.save();
-          this.tracePolygonPath(ctx, poly, 0);
-          ctx.clip();
-          ctx.fillStyle = '#78716c';
-          const step = 14;
-          for (let gx = polyBounds!.minX + 4; gx < polyBounds!.maxX - 4; gx += step) {
-            for (let gy = polyBounds!.minY + 4; gy < polyBounds!.maxY - 4; gy += step) {
-              ctx.fillRect(gx, gy, 2, 2);
-            }
-          }
-          ctx.restore();
-          ctx.strokeStyle = '#44403c';
-          ctx.lineWidth = 1.2;
-          this.tracePolygonPath(ctx, poly, 0);
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = '#32343a';
-          this.tracePolygonPath(ctx, poly, 0);
-          ctx.fill();
-          ctx.strokeStyle = '#475569';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-        }
-        continue;
-      }
-
-      const dwAng = dw.angle || 0;
-      if (dwAng !== 0) {
-        const dcx = dw.x + dw.width * 0.5;
-        const dcy = dw.y + dw.height * 0.5;
-        ctx.save();
-        ctx.translate(dcx, dcy);
-        ctx.rotate(dwAng);
-        ctx.translate(-dcx, -dcy);
-      }
+      if (dw.x + dw.width < minX || dw.x > maxX || dw.y + dw.height < minY || dw.y > maxY) continue;
 
       if (dw.type === 'dirt') {
+        // Rustic earthy dirt driveway with wheel ruts
         ctx.fillStyle = '#5c3d23';
         ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
 
+        // Dark damp wheel tracks
         ctx.fillStyle = '#3a2514';
         if (dw.width > dw.height) {
           ctx.fillRect(dw.x, dw.y + dw.height * 0.2, dw.width, Math.max(3, dw.height * 0.2));
@@ -5143,9 +4903,11 @@ export class GameRenderer {
         ctx.lineWidth = 1.2;
         ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
       } else if (dw.type === 'gravel') {
+        // Natural crushed stone / gravel driveway
         ctx.fillStyle = '#57534e';
         ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
 
+        // Crushed stone flecks
         ctx.fillStyle = '#78716c';
         const step = 14;
         for (let gx = dw.x + 4; gx < dw.x + dw.width - 4; gx += step) {
@@ -5158,6 +4920,7 @@ export class GameRenderer {
         ctx.lineWidth = 1.2;
         ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
       } else {
+        // Draw clean asphalt surface
         ctx.fillStyle = '#32343a';
         ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
 
@@ -5165,53 +4928,21 @@ export class GameRenderer {
         ctx.lineWidth = 1.5;
         ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
       }
-
-      if (dwAng !== 0) {
-        ctx.restore();
-      }
     }
   }
 
   // --- PARKING LOTS ---
   private renderParkings(ctx: CanvasRenderingContext2D, world: GameWorld, minX: number, minY: number, maxX: number, maxY: number) {
     for (const pk of world.parkings) {
-      const hasPoly = !!(pk.polygon && pk.polygon.length >= 3);
-      const polyBounds = hasPoly ? this.getPolyBounds(pk.polygon!) : null;
-      const pkPad = pk.angle ? Math.max(pk.width, pk.height) * 0.5 : 0;
-      const bMinX = polyBounds ? polyBounds.minX : pk.x - pkPad;
-      const bMinY = polyBounds ? polyBounds.minY : pk.y - pkPad;
-      const bMaxX = polyBounds ? polyBounds.maxX : pk.x + pk.width + pkPad;
-      const bMaxY = polyBounds ? polyBounds.maxY : pk.y + pk.height + pkPad;
-      if (bMaxX < minX || bMinX > maxX || bMaxY < minY || bMinY > maxY) continue;
+      if (pk.x + pk.width < minX || pk.x > maxX || pk.y + pk.height < minY || pk.y > maxY) continue;
 
       // 1. Asphalt Surface with Durable Curb Trim
-      if (hasPoly) {
-        ctx.fillStyle = '#32343a';
-        this.tracePolygonPath(ctx, pk.polygon!, 6);
-        ctx.fill();
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-      } else {
-        const pkAng = pk.angle || 0;
-        if (pkAng !== 0) {
-          const pcx = pk.x + pk.width * 0.5;
-          const pcy = pk.y + pk.height * 0.5;
-          ctx.save();
-          ctx.translate(pcx, pcy);
-          ctx.rotate(pkAng);
-          ctx.translate(-pcx, -pcy);
-        }
-        ctx.fillStyle = '#32343a'; // deep clean dark asphalt
-        ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
+      ctx.fillStyle = '#32343a'; // deep clean dark asphalt
+      ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
 
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 2.5;
-        ctx.strokeRect(pk.x, pk.y, pk.width, pk.height);
-        if (pkAng !== 0) {
-          ctx.restore();
-        }
-      }
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(pk.x, pk.y, pk.width, pk.height);
 
       // 2. Individual Direction Arrows from map.json (Разметка 1.18)
       if (pk.arrows && pk.arrows.length > 0) {
@@ -5243,11 +4974,6 @@ export class GameRenderer {
     const bumperThick = 4;
 
     ctx.save();
-    if (spot.rotAngle) {
-      ctx.translate(spot.x, spot.y);
-      ctx.rotate(spot.rotAngle);
-      ctx.translate(-spot.x, -spot.y);
-    }
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 1.5;
     ctx.lineCap = 'square';
@@ -5444,8 +5170,7 @@ export class GameRenderer {
     const ctx = this.ctx;
 
     for (const bld of buildings) {
-      const bPad = bld.angle ? Math.max(bld.width, bld.height) * 0.55 + 40 : 40;
-      if (bld.x + bld.width + bPad < minX || bld.x - bPad > maxX || bld.y + bld.height + bPad < minY || bld.y - bPad > maxY) {
+      if (bld.x + bld.width + 40 < minX || bld.x - 40 > maxX || bld.y + bld.height + 40 < minY || bld.y - 40 > maxY) {
         continue;
       }
       if (bld.type === 'gas_station_canopy' || bld.type === 'gas_station_island') {
@@ -5475,16 +5200,6 @@ export class GameRenderer {
         const layout = getBuildingLayout(bld, floor, player.insideApartmentId || undefined);
         renderBuildingInterior(ctx, bld, layout, player, timeHour);
         continue;
-      }
-
-      const bAng = bld.angle || 0;
-      if (bAng !== 0) {
-        const bcx = bld.x + bld.width * 0.5;
-        const bcy = bld.y + bld.height * 0.5;
-        ctx.save();
-        ctx.translate(bcx, bcy);
-        ctx.rotate(bAng);
-        ctx.translate(-bcx, -bcy);
       }
 
       // 1. Building shadow is projected dynamically in 3D via unified shadow shroud (shadowSystem.ts)
@@ -6287,7 +6002,9 @@ export class GameRenderer {
         // Chrome door lock handle
         ctx.fillStyle = '#cbd5e1';
         ctx.fillRect(gdx + gdw / 2 - 2, gdy + 1, 4, 1.5);
-      } else {
+        continue;
+      }
+
       for (const ent of entranceList) {
         let ex = 0, ey = 0, ew = 0, eh = 0;
         let doorX = 0, doorY = 0, doorW = 0, doorH = 0;
@@ -6413,10 +6130,6 @@ export class GameRenderer {
           ctx.fillStyle = '#475569';
           ctx.fillRect(ex + 4, ey - 6, 3.5, 3.5);
         }
-      }
-      }
-      if (bAng !== 0) {
-        ctx.restore();
       }
     }
   }
@@ -6709,9 +6422,7 @@ export class GameRenderer {
     const now = Date.now();
 
     for (const bld of buildings) {
-      const bAng = bld.angle || 0;
-      const bPad = bAng !== 0 ? Math.max(bld.width, bld.height) * 0.55 + 60 : 60;
-      if (bld.x + bld.width + bPad < minX || bld.x - bPad > maxX || bld.y + bld.height + bPad < minY || bld.y - bPad > maxY) {
+      if (bld.x + bld.width + 60 < minX || bld.x - 60 > maxX || bld.y + bld.height + 60 < minY || bld.y - 60 > maxY) {
         continue;
       }
       if (bld.type === 'gas_station_canopy') {
@@ -6739,19 +6450,6 @@ export class GameRenderer {
         continue;
       }
 
-      let plx = player ? player.x : 0;
-      let ply = player ? player.y : 0;
-      if (player && bAng !== 0) {
-        const bcx = bld.x + bld.width * 0.5;
-        const bcy = bld.y + bld.height * 0.5;
-        const dxp = player.x - bcx;
-        const dyp = player.y - bcy;
-        const cosA = Math.cos(-bAng);
-        const sinA = Math.sin(-bAng);
-        plx = bcx + dxp * cosA - dyp * sinA;
-        ply = bcy + dxp * sinA + dyp * cosA;
-      }
-
       if (
         bld.type === 'railway_station' ||
         bld.type === 'railway_warehouse' ||
@@ -6759,8 +6457,8 @@ export class GameRenderer {
       ) {
         const isPlayerInside = player && (
           (player.isInsideBuilding && player.insideBuildingId === bld.id) ||
-          (plx >= bld.x - 4 && plx <= bld.x + bld.width + 4 &&
-           ply >= bld.y - 4 && ply <= bld.y + bld.height + 4)
+          (player.x >= bld.x - 4 && player.x <= bld.x + bld.width + 4 &&
+           player.y >= bld.y - 4 && player.y <= bld.y + bld.height + 4)
         );
         if (!isPlayerInside) {
           RailwayRenderer.renderRailwayBuildingRoof(ctx, bld, nightAlpha);
@@ -6771,20 +6469,11 @@ export class GameRenderer {
       // Skip rendering the roof if the player is inside this specific building, so they can see the interior
       const isPlayerInside = player && (
         (player.isInsideBuilding && player.insideBuildingId === bld.id) ||
-        (plx >= bld.x - 4 && plx <= bld.x + bld.width + 4 &&
-         ply >= bld.y - 4 && ply <= bld.y + bld.height + 4)
+        (player.x >= bld.x - 4 && player.x <= bld.x + bld.width + 4 &&
+         player.y >= bld.y - 4 && player.y <= bld.y + bld.height + 4)
       );
       if (isPlayerInside) {
         continue;
-      }
-
-      if (bAng !== 0) {
-        const bcx = bld.x + bld.width * 0.5;
-        const bcy = bld.y + bld.height * 0.5;
-        ctx.save();
-        ctx.translate(bcx, bcy);
-        ctx.rotate(bAng);
-        ctx.translate(-bcx, -bcy);
       }
 
       // 1. FACADE DETAILS (BALCONIES & FIRE ESCAPES)
@@ -7032,8 +6721,8 @@ export class GameRenderer {
 
           // Check if player stands under entrance canopy
           const isPlayerUnderEntrance = player && (
-            plx >= ex - 4 && plx <= ex + ew + 4 &&
-            ply >= ey - 4 && ply <= ey + eh + 4
+            player.x >= ex - 4 && player.x <= ex + ew + 4 &&
+            player.y >= ey - 4 && player.y <= ey + eh + 4
           );
 
           // Illuminated Canopy Glow onto sidewalk
@@ -7268,8 +6957,8 @@ export class GameRenderer {
         } else {
           // Standard Residential Canopy
           const isPlayerUnderResCanopy = player && (
-            plx >= ex - 4 && plx <= ex + ew + 4 &&
-            ply >= ey - 4 && ply <= ey + eh + 4
+            player.x >= ex - 4 && player.x <= ex + ew + 4 &&
+            player.y >= ey - 4 && player.y <= ey + eh + 4
           );
           if (isPlayerUnderResCanopy) {
             ctx.globalAlpha = 0.2;
@@ -7334,9 +7023,6 @@ export class GameRenderer {
         RoofRenderer.renderIndustrialRoof(ctx, bld, nightAlpha, now, world);
       } else {
         RoofRenderer.renderFlatBuildingRoof(ctx, bld, nightAlpha, now, world);
-      }
-      if (bAng !== 0) {
-        ctx.restore();
       }
     }
   }
@@ -9346,55 +9032,19 @@ export class GameRenderer {
     ctx.fillStyle = 'rgb(96, 150, 128)';
     for (let i = 0; i < sidewalks.length; i++) {
       const sw = sidewalks[i];
-      if (sw.polygon && sw.polygon.length >= 3) {
-        const pb = this.getPolyBounds(sw.polygon);
-        if (pb.maxX < minX || pb.minX > maxX || pb.maxY < minY || pb.minY > maxY) continue;
-        this.tracePolygonPath(ctx, sw.polygon, 20);
-        ctx.fill();
-      } else {
-        const pad = sw.angle ? Math.max(sw.width, sw.height) * 0.5 : 0;
-        if (sw.x + sw.width + pad < minX || sw.x - pad > maxX || sw.y + sw.height + pad < minY || sw.y - pad > maxY) continue;
-        if (sw.angle) {
-          const cx = sw.x + sw.width * 0.5;
-          const cy = sw.y + sw.height * 0.5;
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.rotate(sw.angle);
-          ctx.fillRect(-sw.width * 0.5, -sw.height * 0.5, sw.width, sw.height);
-          ctx.restore();
-        } else {
-          ctx.fillRect(sw.x, sw.y, sw.width, sw.height);
-        }
-      }
+      if (sw.x + sw.width < minX || sw.x > maxX || sw.y + sw.height < minY || sw.y > maxY) continue;
+      ctx.fillRect(sw.x, sw.y, sw.width, sw.height);
     }
 
     // 4b. Static Driveways (MAT_DIRT / MAT_ASPHALT)
     if (world.driveways) {
       for (let i = 0; i < world.driveways.length; i++) {
         const dw = world.driveways[i];
+        if (dw.x + dw.width < minX || dw.x > maxX || dw.y + dw.height < minY || dw.y > maxY) continue;
         if (dw.type === 'dirt') ctx.fillStyle = 'rgb(64, 145, 128)';
         else if (dw.type === 'gravel') ctx.fillStyle = 'rgb(64, 80, 128)';
         else ctx.fillStyle = 'rgb(128, 175, 128)';
-        if (dw.polygon && dw.polygon.length >= 3) {
-          const pb = this.getPolyBounds(dw.polygon);
-          if (pb.maxX < minX || pb.minX > maxX || pb.maxY < minY || pb.minY > maxY) continue;
-          this.tracePolygonPath(ctx, dw.polygon, 0);
-          ctx.fill();
-        } else {
-          const pad = dw.angle ? Math.max(dw.width, dw.height) * 0.5 : 0;
-          if (dw.x + dw.width + pad < minX || dw.x - pad > maxX || dw.y + dw.height + pad < minY || dw.y - pad > maxY) continue;
-          if (dw.angle) {
-            const cx = dw.x + dw.width * 0.5;
-            const cy = dw.y + dw.height * 0.5;
-            ctx.save();
-            ctx.translate(cx, cy);
-            ctx.rotate(dw.angle);
-            ctx.fillRect(-dw.width * 0.5, -dw.height * 0.5, dw.width, dw.height);
-            ctx.restore();
-          } else {
-            ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
-          }
-        }
+        ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
       }
     }
 
@@ -9610,26 +9260,8 @@ export class GameRenderer {
     if (world.parkings) {
       for (let i = 0; i < world.parkings.length; i++) {
         const pk = world.parkings[i];
-        if (pk.polygon && pk.polygon.length >= 3) {
-          const pb = this.getPolyBounds(pk.polygon);
-          if (pb.maxX < minX || pb.minX > maxX || pb.maxY < minY || pb.minY > maxY) continue;
-          this.tracePolygonPath(ctx, pk.polygon, 6);
-          ctx.fill();
-        } else {
-          const pad = pk.angle ? Math.max(pk.width, pk.height) * 0.5 : 0;
-          if (pk.x + pk.width + pad < minX || pk.x - pad > maxX || pk.y + pk.height + pad < minY || pk.y - pad > maxY) continue;
-          if (pk.angle) {
-            const cx = pk.x + pk.width * 0.5;
-            const cy = pk.y + pk.height * 0.5;
-            ctx.save();
-            ctx.translate(cx, cy);
-            ctx.rotate(pk.angle);
-            ctx.fillRect(-pk.width * 0.5, -pk.height * 0.5, pk.width, pk.height);
-            ctx.restore();
-          } else {
-            ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
-          }
-        }
+        if (pk.x + pk.width < minX || pk.x > maxX || pk.y + pk.height < minY || pk.y > maxY) continue;
+        ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
       }
     }
 

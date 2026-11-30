@@ -662,58 +662,7 @@ export function checkCarBoxCollision(
   return bestResult;
 }
 
-export function isPointInPolygon(x: number, y: number, poly: { x: number; y: number }[]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i].x, yi = poly[i].y;
-    const xj = poly[j].x, yj = poly[j].y;
-    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi)) {
-      inside = !inside;
-    }
-  }
-  return inside;
-}
-
-export function isPointNearBuilding(x: number, y: number, pad: number, b: Building): boolean {
-  const ang = b.angle || 0;
-  if (ang === 0) {
-    return x >= b.x - pad && x <= b.x + b.width + pad && y >= b.y - pad && y <= b.y + b.height + pad;
-  }
-  const cx = b.x + b.width * 0.5;
-  const cy = b.y + b.height * 0.5;
-  const dx = x - cx;
-  const dy = y - cy;
-  const cos = Math.cos(-ang);
-  const sin = Math.sin(-ang);
-  const lx = dx * cos - dy * sin;
-  const ly = dx * sin + dy * cos;
-  return Math.abs(lx) <= b.width * 0.5 + pad && Math.abs(ly) <= b.height * 0.5 + pad;
-}
-
-function isPointInBoxOrRotatedOrPoly(
-  x: number,
-  y: number,
-  item: { x: number; y: number; width: number; height: number; angle?: number; polygon?: { x: number; y: number }[] }
-): boolean {
-  if (item.polygon && item.polygon.length >= 3) {
-    return isPointInPolygon(x, y, item.polygon);
-  }
-  const ang = item.angle || 0;
-  if (ang !== 0) {
-    const cx = item.x + item.width * 0.5;
-    const cy = item.y + item.height * 0.5;
-    const dx = x - cx;
-    const dy = y - cy;
-    const cos = Math.cos(-ang);
-    const sin = Math.sin(-ang);
-    const lx = dx * cos - dy * sin;
-    const ly = dx * sin + dy * cos;
-    return Math.abs(lx) <= item.width * 0.5 && Math.abs(ly) <= item.height * 0.5;
-  }
-  return x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height;
-}
-
-// Check intersection between rotated car box and building (axis-aligned or rotated) using SAT
+// Check intersection between rotated car box and AABB building using SAT
 export function checkCarBuildingCollision(car: Vehicle, building: Building): CollisionResult {
   if (building.type === 'garage_ramp' || (building as any).garageSubtype === 'ramp') {
     return { collided: false, normalX: 0, normalY: 0, depth: 0 };
@@ -727,44 +676,6 @@ export function checkCarBuildingCollision(car: Vehicle, building: Building): Col
       }
     }
     return { collided: false, normalX: 0, normalY: 0, depth: 0 };
-  }
-
-  const bAng = building.angle || 0;
-  if (bAng !== 0) {
-    const cx = building.x + building.width * 0.5;
-    const cy = building.y + building.height * 0.5;
-    const halfL = building.width * 0.5;
-    const halfW = building.height * 0.5;
-    const cosA = Math.cos(bAng);
-    const sinA = Math.sin(bAng);
-    const bObb: VehicleCollisionOBB = {
-      centerX: cx,
-      centerY: cy,
-      halfL,
-      halfW,
-      angle: bAng,
-      axes: [
-        { x: cosA, y: sinA },
-        { x: -sinA, y: cosA }
-      ],
-      corners: [
-        { x: cx + (-halfL * cosA - (-halfW) * sinA), y: cy + (-halfL * sinA + (-halfW) * cosA) },
-        { x: cx + (halfL * cosA - (-halfW) * sinA), y: cy + (halfL * sinA + (-halfW) * cosA) },
-        { x: cx + (halfL * cosA - halfW * sinA), y: cy + (halfL * sinA + halfW * cosA) },
-        { x: cx + (-halfL * cosA - halfW * sinA), y: cy + (-halfL * sinA + halfW * cosA) }
-      ]
-    };
-    const carObbs = getVehicleCollisionOBBs(car, 0);
-    let best: CollisionResult = { collided: false, normalX: 0, normalY: 0, depth: 0 };
-    let maxD = 0;
-    for (const obb of carObbs) {
-      const res = checkOBBOBBCollision(bObb, obb);
-      if (res.collided && res.overlap > maxD) {
-        maxD = res.overlap;
-        best = { collided: true, normalX: res.normalX, normalY: res.normalY, depth: res.overlap };
-      }
-    }
-    return best;
   }
 
   return checkCarBoxCollision(car, building);
@@ -861,54 +772,6 @@ export function checkPedestrianBuildingCollision(
       }
     }
     return { x: px, y: py, collided: false };
-  }
-
-  const bAng = building.angle || 0;
-  if (bAng !== 0) {
-    const cx = building.x + building.width * 0.5;
-    const cy = building.y + building.height * 0.5;
-    const dx = px - cx;
-    const dy = py - cy;
-    const cosNeg = Math.cos(-bAng);
-    const sinNeg = Math.sin(-bAng);
-    const localX = cx + (dx * cosNeg - dy * sinNeg);
-    const localY = cy + (dx * sinNeg + dy * cosNeg);
-    const closestX = Math.max(building.x, Math.min(localX, building.x + building.width));
-    const closestY = Math.max(building.y, Math.min(localY, building.y + building.height));
-    const distX = localX - closestX;
-    const distY = localY - closestY;
-    const distSq = distX * distX + distY * distY;
-    let outLocalX = localX;
-    let outLocalY = localY;
-    let collided = false;
-    if (distSq < radius * radius && distSq > 0.0001) {
-      const dist = Math.sqrt(distSq);
-      const overlap = radius - dist;
-      outLocalX = localX + (distX / dist) * overlap;
-      outLocalY = localY + (distY / dist) * overlap;
-      collided = true;
-    } else if (distSq <= 0.0001) {
-      const dLeft = localX - building.x;
-      const dRight = (building.x + building.width) - localX;
-      const dTop = localY - building.y;
-      const dBottom = (building.y + building.height) - localY;
-      const minD = Math.min(dLeft, dRight, dTop, dBottom);
-      if (minD === dLeft) outLocalX = building.x - radius;
-      else if (minD === dRight) outLocalX = building.x + building.width + radius;
-      else if (minD === dTop) outLocalY = building.y - radius;
-      else outLocalY = building.y + building.height + radius;
-      collided = true;
-    }
-    if (!collided) return { x: px, y: py, collided: false };
-    const rdx = outLocalX - cx;
-    const rdy = outLocalY - cy;
-    const cosPos = Math.cos(bAng);
-    const sinPos = Math.sin(bAng);
-    return {
-      x: cx + (rdx * cosPos - rdy * sinPos),
-      y: cy + (rdx * sinPos + rdy * cosPos),
-      collided: true
-    };
   }
 
   const closestX = Math.max(building.x, Math.min(px, building.x + building.width));
@@ -6465,7 +6328,8 @@ export function updatePlayerPedestrianPhysics(
   // Collision with buildings
   const pedRadius = 4.6;
   for (const bld of buildings) {
-    if (isPointNearBuilding(newX, newY, pedRadius, bld)) {
+    if (newX + pedRadius > bld.x && newX - pedRadius < bld.x + bld.width &&
+        newY + pedRadius > bld.y && newY - pedRadius < bld.y + bld.height) {
       const res = checkPedestrianBuildingCollision(newX, newY, pedRadius, bld);
       newX = res.x;
       newY = res.y;
@@ -7118,7 +6982,7 @@ export function updatePlayerNeedsAndVitals(
   if (!isVehicleSheltered && !isBuildingSheltered && world.buildings) {
     for (const b of world.buildings) {
       if (b.type === 'gas_station_canopy' || (b as any).hasCanopy || (b.type as string) === 'canopy') {
-        if (isPointNearBuilding(player.x, player.y, 0, b)) {
+        if (player.x >= b.x && player.x <= b.x + b.width && player.y >= b.y && player.y <= b.y + b.height) {
           isCanopySheltered = true;
           break;
         }
@@ -8315,37 +8179,14 @@ export function ensureSurfaceSpatialIndex(world: GameWorld): void {
     }
   }
 
-  const getShapeBounds = (item: { x: number; y: number; width: number; height: number; angle?: number; polygon?: { x: number; y: number }[] }) => {
-    if (item.polygon && item.polygon.length >= 3) {
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      for (let i = 0; i < item.polygon.length; i++) {
-        const pt = item.polygon[i];
-        if (pt.x < minX) minX = pt.x;
-        if (pt.x > maxX) maxX = pt.x;
-        if (pt.y < minY) minY = pt.y;
-        if (pt.y > maxY) maxY = pt.y;
-      }
-      return { minX, maxX, minY, maxY };
-    }
-    const ang = item.angle || 0;
-    if (ang !== 0) {
-      const cx = item.x + item.width * 0.5;
-      const cy = item.y + item.height * 0.5;
-      const r = Math.hypot(item.width, item.height) * 0.5;
-      return { minX: cx - r, maxX: cx + r, minY: cy - r, maxY: cy + r };
-    }
-    return { minX: item.x, maxX: item.x + item.width, minY: item.y, maxY: item.y + item.height };
-  };
-
   // Index Parkings
   const parkings = world.parkings || [];
   for (let i = 0; i < parkings.length; i++) {
     const pk = parkings[i];
-    const bnd = getShapeBounds(pk);
-    const minCx = Math.floor(bnd.minX / SURFACE_CELL_SIZE);
-    const maxCx = Math.floor(bnd.maxX / SURFACE_CELL_SIZE);
-    const minCy = Math.floor(bnd.minY / SURFACE_CELL_SIZE);
-    const maxCy = Math.floor(bnd.maxY / SURFACE_CELL_SIZE);
+    const minCx = Math.floor(pk.x / SURFACE_CELL_SIZE);
+    const maxCx = Math.floor((pk.x + pk.width) / SURFACE_CELL_SIZE);
+    const minCy = Math.floor(pk.y / SURFACE_CELL_SIZE);
+    const maxCy = Math.floor((pk.y + pk.height) / SURFACE_CELL_SIZE);
 
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cy = minCy; cy <= maxCy; cy++) {
@@ -8358,11 +8199,10 @@ export function ensureSurfaceSpatialIndex(world: GameWorld): void {
   const sidewalks = world.sidewalks || [];
   for (let i = 0; i < sidewalks.length; i++) {
     const sw = sidewalks[i];
-    const bnd = getShapeBounds(sw);
-    const minCx = Math.floor(bnd.minX / SURFACE_CELL_SIZE);
-    const maxCx = Math.floor(bnd.maxX / SURFACE_CELL_SIZE);
-    const minCy = Math.floor(bnd.minY / SURFACE_CELL_SIZE);
-    const maxCy = Math.floor(bnd.maxY / SURFACE_CELL_SIZE);
+    const minCx = Math.floor(sw.x / SURFACE_CELL_SIZE);
+    const maxCx = Math.floor((sw.x + sw.width) / SURFACE_CELL_SIZE);
+    const minCy = Math.floor(sw.y / SURFACE_CELL_SIZE);
+    const maxCy = Math.floor((sw.y + sw.height) / SURFACE_CELL_SIZE);
 
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cy = minCy; cy <= maxCy; cy++) {
@@ -8375,11 +8215,10 @@ export function ensureSurfaceSpatialIndex(world: GameWorld): void {
   const driveways = world.driveways || [];
   for (let i = 0; i < driveways.length; i++) {
     const dw = driveways[i];
-    const bnd = getShapeBounds(dw);
-    const minCx = Math.floor(bnd.minX / SURFACE_CELL_SIZE);
-    const maxCx = Math.floor(bnd.maxX / SURFACE_CELL_SIZE);
-    const minCy = Math.floor(bnd.minY / SURFACE_CELL_SIZE);
-    const maxCy = Math.floor(bnd.maxY / SURFACE_CELL_SIZE);
+    const minCx = Math.floor(dw.x / SURFACE_CELL_SIZE);
+    const maxCx = Math.floor((dw.x + dw.width) / SURFACE_CELL_SIZE);
+    const minCy = Math.floor(dw.y / SURFACE_CELL_SIZE);
+    const maxCy = Math.floor((dw.y + dw.height) / SURFACE_CELL_SIZE);
 
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cy = minCy; cy <= maxCy; cy++) {
@@ -8536,7 +8375,7 @@ export function getSurfaceTypeAt(world: GameWorld, x: number, y: number): { type
     const parkings = cell.parkings;
     for (let i = 0; i < parkings.length; i++) {
       const pk = parkings[i];
-      if (isPointInBoxOrRotatedOrPoly(x, y, pk)) {
+      if (x >= pk.x && x <= pk.x + pk.width && y >= pk.y && y <= pk.y + pk.height) {
         return { type: 'concrete', grip: 0.98, extraDrag: 0 };
       }
     }
@@ -8544,7 +8383,7 @@ export function getSurfaceTypeAt(world: GameWorld, x: number, y: number): { type
     const sidewalks = cell.sidewalks;
     for (let i = 0; i < sidewalks.length; i++) {
       const sw = sidewalks[i];
-      if (isPointInBoxOrRotatedOrPoly(x, y, sw)) {
+      if (x >= sw.x && x <= sw.x + sw.width && y >= sw.y && y <= sw.y + sw.height) {
         return { type: 'concrete', grip: 0.98, extraDrag: 1 };
       }
     }
@@ -8552,9 +8391,7 @@ export function getSurfaceTypeAt(world: GameWorld, x: number, y: number): { type
     const driveways = cell.driveways;
     for (let i = 0; i < driveways.length; i++) {
       const dw = driveways[i];
-      if (isPointInBoxOrRotatedOrPoly(x, y, dw)) {
-        if (dw.type === 'dirt') return { type: 'dirt_road', grip: 0.82, extraDrag: 3 };
-        if (dw.type === 'gravel') return { type: 'gravel_road', grip: 0.88, extraDrag: 2 };
+      if (x >= dw.x && x <= dw.x + dw.width && y >= dw.y && y <= dw.y + dw.height) {
         return { type: 'concrete', grip: 0.98, extraDrag: 0 };
       }
     }
@@ -14460,7 +14297,7 @@ export function updateBreakablePropsAndLivingWorld(world: GameWorld, player: Pla
         if (world.buildings) {
           for (let bi = 0; bi < world.buildings.length; bi++) {
             const b = world.buildings[bi];
-            if (isPointNearBuilding(tx, ty, 10, b)) {
+            if (tx >= b.x - 10 && tx <= b.x + b.width + 10 && ty >= b.y - 10 && ty <= b.y + b.height + 10) {
               return true;
             }
           }
@@ -14662,7 +14499,12 @@ export function updateBreakablePropsAndLivingWorld(world: GameWorld, player: Pla
         // Prevent pushed props from penetrating building walls
         let hitBuilding = false;
         for (const b of world.buildings) {
-          if (isPointNearBuilding(nextX, nextY, 5, b)) {
+          if (
+            nextX >= b.x - 5 &&
+            nextX <= b.x + b.width + 5 &&
+            nextY >= b.y - 5 &&
+            nextY <= b.y + b.height + 5
+          ) {
             hitBuilding = true;
             break;
           }
@@ -15329,7 +15171,7 @@ export function updateBreakablePropsAndLivingWorld(world: GameWorld, player: Pla
           cachedShade = false;
           for (let bi = 0; bi < world.buildings.length; bi++) {
             const b = world.buildings[bi];
-            if (isPointNearBuilding(puddle.x, puddle.y, 45, b)) {
+            if (puddle.x >= b.x - 45 && puddle.x <= b.x + b.width + 45 && puddle.y >= b.y - 45 && puddle.y <= b.y + b.height + 45) {
               cachedShade = true;
               break;
             }
@@ -15506,7 +15348,7 @@ export function updateBreakablePropsAndLivingWorld(world: GameWorld, player: Pla
         for (let bi = 0; bi < world.buildings.length; bi++) {
           const b = world.buildings[bi];
           if ((b as any).interiors || (b as any).hasInterior) continue;
-          if (isPointNearBuilding(nextX, nextY, 4, b)) {
+          if (nextX > b.x - 4 && nextX < b.x + b.width + 4 && nextY > b.y - 4 && nextY < b.y + b.height + 4) {
             blocked = true;
             break;
           }
@@ -15628,18 +15470,6 @@ export interface BuildingEntranceInfo {
 
 export function getAllBuildingEntrances(bld: Building): BuildingEntranceInfo[] {
   const result: BuildingEntranceInfo[] = [];
-  const bAng = bld.angle || 0;
-  const cx = bld.x + bld.width * 0.5;
-  const cy = bld.y + bld.height * 0.5;
-  const cosA = bAng !== 0 ? Math.cos(bAng) : 1;
-  const sinA = bAng !== 0 ? Math.sin(bAng) : 0;
-  const rotateIfNeeded = (px: number, py: number): { x: number; y: number } => {
-    if (bAng === 0) return { x: px, y: py };
-    const dx = px - cx;
-    const dy = py - cy;
-    return { x: cx + dx * cosA - dy * sinA, y: cy + dx * sinA + dy * cosA };
-  };
-
   if (bld.entrances && bld.entrances.length > 0) {
     for (let i = 0; i < bld.entrances.length; i++) {
       const ent = bld.entrances[i];
@@ -15683,11 +15513,6 @@ export function getAllBuildingEntrances(bld: Building): BuildingEntranceInfo[] {
           ex = bld.x + bld.width * ratio;
           ey = bld.y + bld.height;
         }
-        if (bAng !== 0) {
-          const rot = rotateIfNeeded(ex, ey);
-          ex = rot.x;
-          ey = rot.y;
-        }
       }
 
       if (!Number.isFinite(ex)) ex = bld.x + bld.width / 2;
@@ -15714,19 +15539,17 @@ export function getAllBuildingEntrances(bld: Building): BuildingEntranceInfo[] {
       ex = bld.x + bld.width;
       ey = bld.y + bld.height / 2;
     }
-    const rot = rotateIfNeeded(ex, ey);
     result.push({
-      x: rot.x,
-      y: rot.y,
+      x: ex,
+      y: ey,
       side: bld.entranceSide,
       offsetRatio: 0.5,
       number: 1
     });
   } else {
-    const rot = rotateIfNeeded(bld.x + bld.width / 2, bld.y + bld.height);
     result.push({
-      x: rot.x,
-      y: rot.y,
+      x: bld.x + bld.width / 2,
+      y: bld.y + bld.height,
       side: 'south',
       offsetRatio: 0.5,
       number: 1

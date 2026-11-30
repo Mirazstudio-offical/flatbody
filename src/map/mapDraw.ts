@@ -192,15 +192,8 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, world: GameWorld, v
   const shadow = px < 4;
   for (const b of world.buildings) {
     if (b.type === 'park_monument') continue;
-    const ang = b.angle || 0;
-    const pad = ang !== 0 ? Math.hypot(b.width, b.height) * 0.5 : 0;
-    const cx = b.x + b.width * 0.5;
-    const cy = b.y + b.height * 0.5;
-    if (ang !== 0) {
-      if (cx + pad < v.minX || cx - pad > v.maxX || cy + pad < v.minY || cy - pad > v.maxY) continue;
-    } else if (b.x + b.width < v.minX || b.x > v.maxX || b.y + b.height < v.minY || b.y > v.maxY) {
-      continue;
-    }
+    if (b.x + b.width < v.minX || b.x > v.maxX || b.y + b.height < v.minY || b.y > v.maxY) continue;
+    if (shadow) { ctx.fillStyle = C.buildingShadow; ctx.fillRect(b.x + 3 * px, b.y + 3 * px, b.width, b.height); }
     let fill: string = C.building;
     let edge: string = C.buildingEdge;
     switch (b.type) {
@@ -214,85 +207,27 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, world: GameWorld, v
       case 'railway_station': fill = 'rgba(48,84,96,0.92)'; edge = '#6ab0c0'; break;
       case 'industrial': fill = 'rgba(78,70,58,0.92)'; edge = '#8f8570'; break;
     }
-    if (ang !== 0) {
-      ctx.save();
-      if (shadow) {
-        ctx.save();
-        ctx.translate(cx + 3 * px, cy + 3 * px);
-        ctx.rotate(ang);
-        ctx.fillStyle = C.buildingShadow;
-        ctx.fillRect(-b.width * 0.5, -b.height * 0.5, b.width, b.height);
-        ctx.restore();
-      }
-      ctx.translate(cx, cy);
-      ctx.rotate(ang);
-      ctx.fillStyle = fill;
-      ctx.fillRect(-b.width * 0.5, -b.height * 0.5, b.width, b.height);
-      ctx.strokeStyle = edge;
-      ctx.lineWidth = Math.max(1 * px, 1.2);
-      ctx.strokeRect(-b.width * 0.5, -b.height * 0.5, b.width, b.height);
-      ctx.restore();
-    } else {
-      if (shadow) { ctx.fillStyle = C.buildingShadow; ctx.fillRect(b.x + 3 * px, b.y + 3 * px, b.width, b.height); }
-      ctx.fillStyle = fill;
-      ctx.fillRect(b.x, b.y, b.width, b.height);
-      ctx.strokeStyle = edge;
-      ctx.lineWidth = Math.max(1 * px, 1.2);
-      ctx.strokeRect(b.x, b.y, b.width, b.height);
-    }
+    ctx.fillStyle = fill;
+    ctx.fillRect(b.x, b.y, b.width, b.height);
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = Math.max(1 * px, 1.2);
+    ctx.strokeRect(b.x, b.y, b.width, b.height);
   }
 }
 
 export function drawParkings(ctx: CanvasRenderingContext2D, world: GameWorld, v: View, px: number, label: boolean) {
   for (const p of world.parkings) {
-    const ang = p.angle || 0;
-    const cx = p.x + p.width * 0.5;
-    const cy = p.y + p.height * 0.5;
-    const pad = ang !== 0 ? Math.hypot(p.width, p.height) * 0.5 : 0;
-    if (p.polygon && p.polygon.length >= 3) {
-      ctx.fillStyle = C.parking;
-      ctx.beginPath();
-      ctx.moveTo(p.polygon[0].x, p.polygon[0].y);
-      for (let i = 1; i < p.polygon.length; i++) ctx.lineTo(p.polygon[i].x, p.polygon[i].y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = C.parkingEdge;
-      ctx.lineWidth = Math.max(1 * px, 1.2);
-      ctx.stroke();
-      if (label) {
-        let sx = 0, sy = 0;
-        for (const pt of p.polygon) { sx += pt.x; sy += pt.y; }
-        ctx.fillStyle = C.parkingEdge;
-        ctx.font = `700 ${Math.round(18 * px * 1.1)}px ${MAP_FONT}`;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('P', sx / p.polygon.length, sy / p.polygon.length);
-      }
-      continue;
-    }
-    if (ang !== 0) {
-      if (cx + pad < v.minX || cx - pad > v.maxX || cy + pad < v.minY || cy - pad > v.maxY) continue;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(ang);
-      ctx.fillStyle = C.parking;
-      ctx.fillRect(-p.width * 0.5, -p.height * 0.5, p.width, p.height);
-      ctx.strokeStyle = C.parkingEdge;
-      ctx.lineWidth = Math.max(1 * px, 1.2);
-      ctx.strokeRect(-p.width * 0.5, -p.height * 0.5, p.width, p.height);
-      ctx.restore();
-    } else {
-      if (p.x + p.width < v.minX || p.x > v.maxX || p.y + p.height < v.minY || p.y > v.maxY) continue;
-      ctx.fillStyle = C.parking;
-      ctx.fillRect(p.x, p.y, p.width, p.height);
-      ctx.strokeStyle = C.parkingEdge;
-      ctx.lineWidth = Math.max(1 * px, 1.2);
-      ctx.strokeRect(p.x, p.y, p.width, p.height);
-    }
+    if (p.x + p.width < v.minX || p.x > v.maxX || p.y + p.height < v.minY || p.y > v.maxY) continue;
+    ctx.fillStyle = C.parking;
+    ctx.fillRect(p.x, p.y, p.width, p.height);
+    ctx.strokeStyle = C.parkingEdge;
+    ctx.lineWidth = Math.max(1 * px, 1.2);
+    ctx.strokeRect(p.x, p.y, p.width, p.height);
     if (label) {
       ctx.fillStyle = C.parkingEdge;
       ctx.font = `700 ${Math.round(18 * px * 1.1)}px ${MAP_FONT}`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('P', cx, cy);
+      ctx.fillText('P', p.x + p.width / 2, p.y + p.height / 2);
     }
   }
 }

@@ -710,20 +710,7 @@ export class AnimalSystem {
     const blds = bldGrid ? bldGrid.queryRadius(x, y, 160, this.scratchBuildings) : world.buildings;
     for (let i = 0; i < blds.length; i++) {
       const b = blds[i];
-      const ang = b.angle || 0;
-      if (ang !== 0) {
-        const cx = b.x + b.width * 0.5;
-        const cy = b.y + b.height * 0.5;
-        const dx = x - cx;
-        const dy = y - cy;
-        const cos = Math.cos(-ang);
-        const sin = Math.sin(-ang);
-        const lx = dx * cos - dy * sin;
-        const ly = dx * sin + dy * cos;
-        if (Math.abs(lx) < b.width * 0.5 + pad && Math.abs(ly) < b.height * 0.5 + pad) {
-          return true;
-        }
-      } else if (x > b.x - pad && x < b.x + b.width + pad && y > b.y - pad && y < b.y + b.height + pad) {
+      if (x > b.x - pad && x < b.x + b.width + pad && y > b.y - pad && y < b.y + b.height + pad) {
         return true;
       }
     }

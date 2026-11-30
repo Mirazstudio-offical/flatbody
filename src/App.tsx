@@ -7269,22 +7269,19 @@ export default function App() {
             const exitEnt = ents.find(e => e.number === entNum) || ents[0] || { x: bld.x + bld.width / 2, y: bld.y + bld.height + 14, side: 'south'as const };
             p.insideEntranceNumber = null; // Clear entrance tracking on exit
             
-            let offX = 0;
-            let offY = 14;
+            let exitX = exitEnt.x;
+            let exitY = exitEnt.y + 14;
             if (exitEnt.side === 'north') {
-              offX = 0; offY = -14;
+              exitY = exitEnt.y - 14;
             } else if (exitEnt.side === 'south') {
-              offX = 0; offY = 14;
+              exitY = exitEnt.y + 14;
             } else if (exitEnt.side === 'west') {
-              offX = -14; offY = 0;
+              exitX = exitEnt.x - 14;
+              exitY = exitEnt.y;
             } else if (exitEnt.side === 'east') {
-              offX = 14; offY = 0;
+              exitX = exitEnt.x + 14;
+              exitY = exitEnt.y;
             }
-            const bAng = bld.angle || 0;
-            const rOffX = bAng ? offX * Math.cos(bAng) - offY * Math.sin(bAng) : offX;
-            const rOffY = bAng ? offX * Math.sin(bAng) + offY * Math.cos(bAng) : offY;
-            let exitX = exitEnt.x + rOffX;
-            let exitY = exitEnt.y + rOffY;
             if (!Number.isFinite(exitX)) exitX = bld.x + bld.width / 2;
             if (!Number.isFinite(exitY)) exitY = bld.y + bld.height + 14;
             p.x = exitX;

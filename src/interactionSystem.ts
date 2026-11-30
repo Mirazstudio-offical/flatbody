@@ -2738,12 +2738,11 @@ export function findPointedInteraction(
       for (const bld of world.buildings) {
         if (bld.type === 'park_monument') continue;
         // Fast bounding rejection
-        const bPad = bld.angle ? Math.max(bld.width, bld.height) * 0.55 + 90 : 90;
         if (
-          px < bld.x - bPad ||
-          px > bld.x + bld.width + bPad ||
-          py < bld.y - bPad ||
-          py > bld.y + bld.height + bPad
+          px < bld.x - 90 ||
+          px > bld.x + bld.width + 90 ||
+          py < bld.y - 90 ||
+          py > bld.y + bld.height + 90
         ) {
           continue;
         }
@@ -2756,7 +2755,7 @@ export function findPointedInteraction(
             cy: ent.y,
             width: isHorizontal ? 22 : 12,
             height: isHorizontal ? 12 : 22,
-            angle: bld.angle || 0,
+            angle: 0,
             radius: 2,
           };
 
