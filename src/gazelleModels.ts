@@ -686,11 +686,12 @@ function renderGazelleCabLower(
   // Sliding boarding door threshold & step pocket on right side (+Y) for integral bodies
   if (g.isIntegral && g.layout) {
     const dx = g.layout.doorSlideX;
+    const dh = g.layout.doorSlideHalf;
     drawRoundedBox(
       ctx,
-      dx - 3.3,
+      dx - dh,
       cabHW - 1.0,
-      dx + 3.3,
+      dx + dh,
       cabHW + 0.1,
       0.22,
       '#1e293b',
@@ -700,9 +701,9 @@ function renderGazelleCabLower(
     );
     drawRoundedBox(
       ctx,
-      dx - 2.9,
+      dx - dh + 0.35,
       cabHW - 0.7,
-      dx + 2.9,
+      dx + dh - 0.35,
       cabHW - 0.1,
       0.14,
       g.walkableKind === 'passenger' ? '#eab308' : '#94a3b8',
@@ -1087,12 +1088,14 @@ function renderGazelleSaloonCutawayFloorAndFurniture(
       }
     }
 
-    // Yellow high-visibility anti-slip safety step at sliding door threshold
+    // Yellow high-visibility anti-slip safety step at widened sliding door threshold
+    const stepX1 = layout.doorSlideX - layout.doorSlideHalf + 0.15;
+    const stepX2 = layout.doorSlideX + layout.doorSlideHalf - 0.15;
     drawRoundedBox(
       ctx,
-      layout.doorSlideX - 3.2,
+      stepX1,
       floorHW - 1.55,
-      layout.doorSlideX + 3.2,
+      stepX2,
       floorHW + 0.15,
       0.16,
       '#0b111c',
@@ -1102,9 +1105,9 @@ function renderGazelleSaloonCutawayFloorAndFurniture(
     );
     drawRoundedBox(
       ctx,
-      layout.doorSlideX - 3.1,
+      stepX1 + 0.15,
       floorHW - 1.55,
-      layout.doorSlideX + 3.1,
+      stepX2 - 0.15,
       floorHW - 0.92,
       0.12,
       '#eab308',
@@ -1218,9 +1221,11 @@ function renderGazelleSaloonCutawayFloorAndFurniture(
 
     // Entry stanchion pole, NFC fare validator & ОП-5 fire extinguisher
     const floorHW = halfW - 1.3;
-    drawDeformedDot(ctx, layout.doorSlideX - 2.9, floorHW - 2.0, 0.46, '#eab308', deform, '#713f12', 0.22);
-    drawRoundedBox(ctx, layout.doorSlideX + 2.4, floorHW - 2.3, layout.doorSlideX + 3.4, floorHW - 1.3, 0.2, '#0284c7', deform, '#0f172a', 0.25);
-    drawDeformedDot(ctx, layout.doorSlideX + 2.9, floorHW - 1.8, 0.22, optics.ignitionOn ? '#22c55e' : '#78350f', deform);
+    const poleX = layout.doorSlideX - layout.doorSlideHalf + 0.65;
+    const valX = layout.doorSlideX + layout.doorSlideHalf - 0.75;
+    drawDeformedDot(ctx, poleX, floorHW - 2.0, 0.46, '#eab308', deform, '#713f12', 0.22);
+    drawRoundedBox(ctx, valX - 0.5, floorHW - 2.3, valX + 0.5, floorHW - 1.3, 0.2, '#0284c7', deform, '#0f172a', 0.25);
+    drawDeformedDot(ctx, valX, floorHW - 1.8, 0.22, optics.ignitionOn ? '#22c55e' : '#78350f', deform);
     drawDeformedDot(ctx, layout.partitionX - 0.9, -floorHW + 1.1, 0.65, '#dc2626', deform, '#7f1d1d', 0.28);
     return;
   }
@@ -2035,17 +2040,21 @@ function renderGazelleIntegralAnimatedDoors(
   const wallBorder = isArmored ? '#090d16' : '#0f172a';
 
   // --- 1. RIGHT-SIDE SLIDING DOOR (+Y FLANK) ---
-  // Exterior stainless-steel sliding door track rail running behind doorway
+  // Exterior stainless-steel sliding door track rail spanning full retracted travel
+  const railX1 = pose.gapX1 - pose.slideTravel - 0.45;
+  const railX2 = pose.gapX1 + 0.25;
   strokePoly(
     ctx,
     [
-      [pose.gapX1 - 6.7, cabHW + 0.08],
-      [pose.gapX1 + 0.2, cabHW + 0.08],
+      [railX1, cabHW + 0.08],
+      [railX2, cabHW + 0.08],
     ],
     '#334155',
-    0.42,
+    0.44,
     deform
   );
+  drawDeformedDot(ctx, railX1, cabHW + 0.08, 0.22, '#0f172a', deform);
+  drawDeformedDot(ctx, railX2, cabHW + 0.08, 0.22, '#0f172a', deform);
 
   // Open side doorway recess (visible in exterior view as door slides open)
   if (!isCutaway && pose.sideProg > 0.02) {
@@ -2284,9 +2293,10 @@ function renderGazelleIntegralUpper(
           strokePoly(ctx, [[roofX1 + 1.2, side * (cabHW - 0.6)], [wsX1 - 0.4, side * (cabHW - 0.6)]], 'rgba(56,189,248,0.45)', 0.55, deform);
         }
       } else {
-        // Split around sliding door gap
-        const gapX1 = doorSlideX - 3.3;
-        const gapX2 = doorSlideX + 3.3;
+        // Split around widened sliding door gap
+        const slideHalf = g.layout?.doorSlideHalf ?? 5.4;
+        const gapX1 = doorPose ? doorPose.gapX1 : doorSlideX - slideHalf;
+        const gapX2 = doorPose ? doorPose.gapX2 : doorSlideX + slideHalf;
         if (gapX1 > roofX1 + 1.0) {
           drawRoundedBox(ctx, roofX1, wyIn, gapX1, wyOut, 0.2, cabColor, deform, wallBorder, 0.45);
           if (hasSideGlass) {
@@ -2349,6 +2359,9 @@ function renderGazelleIntegralUpper(
     const winX1 = roofX1 + 1.2;
     const winX2 = wsX1 + 0.1;
 
+    const slideGapX1 = side > 0 && g.layout ? g.layout.doorSlideX - g.layout.doorSlideHalf : 9999;
+    const slideGapX2 = side > 0 && g.layout ? g.layout.doorSlideX + g.layout.doorSlideHalf : -9999;
+
     if (kind === 'passenger') {
       // Flush-bonded panoramic side window bands + pillar mullions
       fillPoly(
@@ -2365,6 +2378,7 @@ function renderGazelleIntegralUpper(
         0.42
       );
       for (let px = winX1 + 5.8; px < winX2 - 2.5; px += 7.2) {
+        if (side > 0 && px > slideGapX1 - 0.6 && px < slideGapX2 + 0.6) continue;
         strokePoly(ctx, [[px, syIn], [px, syOut]], '#090d16', 0.62, deform);
       }
     } else if (kind === 'cargo_cmf') {
@@ -2402,6 +2416,7 @@ function renderGazelleIntegralUpper(
       strokePoly(ctx, [[winX1 + 1.0, midSideY - side * 0.32], [frontCabDoorBackX - 1.2, midSideY - side * 0.32]], 'rgba(255,255,255,0.22)', 0.32, deform);
       // Vertical B/C-pillar body panel stamp seams
       for (let px = winX1 + 6.2; px < frontCabDoorBackX - 2.2; px += 7.8) {
+        if (side > 0 && px > slideGapX1 - 0.6 && px < slideGapX2 + 0.6) continue;
         strokePoly(ctx, [[px, syIn], [px, syOut]], 'rgba(15,23,42,0.38)', 0.48, deform);
       }
     } else if (kind === 'armored_incass') {
@@ -2455,6 +2470,7 @@ function renderGazelleIntegralUpper(
       }
       // Welded armor seam ribs & bolt dots along flanks
       for (let px = winX1 + 7.2; px < frontCabDoorBackX - 2.0; px += 8.0) {
+        if (side > 0 && px > slideGapX1 - 0.6 && px < slideGapX2 + 0.6) continue;
         strokePoly(ctx, [[px, syIn], [px, syOut]], '#1e293b', 0.62, deform);
       }
     }
@@ -2463,9 +2479,10 @@ function renderGazelleIntegralUpper(
     drawRoundedBox(ctx, cabFrontX - 10.2, side * (cabHW - 0.42) - 0.2, cabFrontX - 8.6, side * (cabHW - 0.42) + 0.2, 0.14, '#111827', deform);
     if (side > 0 && g.layout && !sideDoorIsMoving) {
       const dx = g.layout.doorSlideX;
-      drawRoundedBox(ctx, dx + 1.6, side * (cabHW - 0.42) - 0.2, dx + 3.2, side * (cabHW - 0.42) + 0.2, 0.14, '#111827', deform);
-      strokePoly(ctx, [[dx - 3.3, side * cabHW], [dx - 3.3, side * roofHW]], 'rgba(15,23,42,0.55)', 0.48, deform);
-      strokePoly(ctx, [[dx + 3.3, side * cabHW], [dx + 3.3, side * roofHW]], 'rgba(15,23,42,0.55)', 0.48, deform);
+      const dh = g.layout.doorSlideHalf;
+      drawRoundedBox(ctx, dx + dh - 2.0, side * (cabHW - 0.42) - 0.2, dx + dh - 0.45, side * (cabHW - 0.42) + 0.2, 0.14, '#111827', deform);
+      strokePoly(ctx, [[dx - dh, side * cabHW], [dx - dh, side * roofHW]], 'rgba(15,23,42,0.62)', 0.52, deform);
+      strokePoly(ctx, [[dx + dh, side * cabHW], [dx + dh, side * roofHW]], 'rgba(15,23,42,0.62)', 0.52, deform);
     }
   }
 

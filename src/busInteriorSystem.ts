@@ -99,6 +99,8 @@ export interface GazelleInteriorLayout {
   salRearX: number;
   salFrontX: number;
   doorSlideX: number;
+  doorSlideHalf: number;
+  doorSlideWidth: number;
   escortSeatX: number;
   escortSeatY: number;
   passengerLeftXs: number[];
@@ -286,7 +288,10 @@ export function getGazelleInteriorLayout(veh: {
 
   const salRearX = -halfL + 3.2;
   const salFrontX = cabFrontX - 11.4;
-  const doorSlideX = salFrontX - 4.4;
+  // Realistic GAZelle ЦМФ sliding side door (~1.08 m wide on pass/cargo, ~1.00 m on armored incassation)
+  const doorSlideHalf = kind === 'armored_incass' ? 5.0 : 5.4;
+  const doorSlideWidth = doorSlideHalf * 2;
+  const doorSlideX = salFrontX - 0.1 - doorSlideHalf;
 
   // Passenger ЦМФ seating rows proportioned to player torso/legs (~9.6 px row pitch, 3 rear seats)
   const rearBenchX = salRearX + 3.2;
@@ -297,7 +302,7 @@ export function getGazelleInteriorLayout(veh: {
     passengerLeftXs.push(Number(x.toFixed(2)));
   }
 
-  const rightStart = doorSlideX - 7.0;
+  const rightStart = doorSlideX - doorSlideHalf - 3.4;
   const passengerRightXs: number[] = [];
   for (let x = rightStart; x >= leftEnd - 0.5; x -= 9.6) {
     passengerRightXs.push(Number(x.toFixed(2)));
@@ -321,6 +326,8 @@ export function getGazelleInteriorLayout(veh: {
     salRearX,
     salFrontX,
     doorSlideX,
+    doorSlideHalf,
+    doorSlideWidth,
     escortSeatX,
     escortSeatY,
     passengerLeftXs,
@@ -387,6 +394,7 @@ export interface GazelleDoorVisualPose {
   slideDoorInY: number;
   slideCenterX: number;
   slideCenterY: number;
+  slideTravel: number;
   slidePopT: number;
   slideTrackT: number;
   rearHingeX: number;
@@ -424,12 +432,13 @@ export function getGazelleDoorVisualPose(
   const rearProg = getGazelleRearDoorsProgress(veh);
 
   // Sliding right-side door: first pops outward onto rail (0..0.18), then glides rearward (0.18..1.0)
-  const gapX1 = layout.doorSlideX - 3.3;
-  const gapX2 = layout.doorSlideX + 3.3;
+  const gapX1 = layout.doorSlideX - layout.doorSlideHalf;
+  const gapX2 = layout.doorSlideX + layout.doorSlideHalf;
+  const slideTravel = layout.doorSlideWidth - 0.6;
   const slidePopT = smoothstep01(sideProg / 0.18);
   const slideTrackT = smoothstep01((sideProg - 0.18) / 0.82);
-  const slideShiftX = -6.55 * slideTrackT;
-  const popOutY = 1.18 * slidePopT;
+  const slideShiftX = -slideTravel * slideTrackT;
+  const popOutY = 1.24 * slidePopT;
   const doorThick = layout.kind === 'armored_incass' ? 1.05 : 0.82;
   const slideDoorX1 = gapX1 + slideShiftX;
   const slideDoorX2 = gapX2 + slideShiftX;
@@ -485,6 +494,7 @@ export function getGazelleDoorVisualPose(
     slideDoorInY,
     slideCenterX: (slideDoorX1 + slideDoorX2) * 0.5,
     slideCenterY: (slideDoorInY + slideDoorOutY) * 0.5,
+    slideTravel,
     slidePopT,
     slideTrackT,
     rearHingeX,
@@ -690,7 +700,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
           vestibuleLocalY: Math.max(2.5, halfW - 6.2),
           exitLocalX: gz.doorSlideX,
           exitLocalY: halfW + 6.8,
-          width: 7.5,
+          width: gz.doorSlideWidth,
         },
       ];
 

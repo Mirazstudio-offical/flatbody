@@ -751,6 +751,8 @@ export function findPointedInteraction(
           const panelWX = bus.x + d.localX * cos - d.localY * sin;
           const panelWY = bus.y + d.localX * sin + d.localY * cos;
 
+          const sideDoorSpanW = doorPose ? (doorPose.gapX2 - doorPose.gapX1) : d.width;
+
           if (!isTargetOpen && prog <= 0.18) {
             tryAdd(
               {
@@ -763,7 +765,7 @@ export function findPointedInteraction(
                   kind: 'rect',
                   cx: panelWX,
                   cy: panelWY,
-                  width: isRear ? 5.5 : 10.5,
+                  width: isRear ? 5.5 : sideDoorSpanW + 0.8,
                   height: isRear ? Math.max(14, bus.width * 0.76) : 5.5,
                   angle: bus.angle,
                   radius: 1.5,
@@ -786,7 +788,7 @@ export function findPointedInteraction(
                   kind: 'rect',
                   cx: doorWorldX,
                   cy: doorWorldY,
-                  width: isRear ? 7.5 : 10,
+                  width: isRear ? 7.5 : sideDoorSpanW,
                   height: isRear ? Math.max(11, bus.width * 0.58) : 7.5,
                   angle: bus.angle,
                   radius: 2,
@@ -813,8 +815,8 @@ export function findPointedInteraction(
                     kind: 'rect',
                     cx: leafWX,
                     cy: leafWY,
-                    width: 8.5,
-                    height: 4.0,
+                    width: sideDoorSpanW + 0.8,
+                    height: 4.2,
                     angle: bus.angle,
                     radius: 1.2,
                   },
@@ -2270,6 +2272,8 @@ export function findPointedInteraction(
                   ? (gzKind === 'armored_incass' ? 'Закрыть задние бронедвери' : 'Закрыть задние двери')
                   : (gzKind === 'armored_incass' ? 'Закрыть боковую бронедверь' : 'Закрыть боковую дверь');
 
+                const sideDoorSpanW = doorPose ? (doorPose.gapX2 - doorPose.gapX1) : bd.width;
+
                 if (!isTargetOpen && prog <= 0.18) {
                   // Step 1: Door is closed — player must open it before entering inside
                   tryAdd(
@@ -2283,7 +2287,7 @@ export function findPointedInteraction(
                         kind: 'rect',
                         cx: dwx,
                         cy: dwy,
-                        width: isRear ? 5.8 : 10.5,
+                        width: isRear ? 5.8 : sideDoorSpanW + 0.8,
                         height: isRear ? Math.max(14, veh.width * 0.78) : 5.5,
                         angle: veh.angle,
                         radius: 1.5,
@@ -2311,7 +2315,7 @@ export function findPointedInteraction(
                         kind: 'rect',
                         cx: entryWX,
                         cy: entryWY,
-                        width: isRear ? 7.2 : 9.6,
+                        width: isRear ? 7.2 : sideDoorSpanW,
                         height: isRear ? Math.max(12, veh.width * 0.62) : 6.4,
                         angle: veh.angle,
                         radius: 1.5,
@@ -2337,8 +2341,8 @@ export function findPointedInteraction(
                           kind: 'rect',
                           cx: leafWX,
                           cy: leafWY,
-                          width: 8.6,
-                          height: 4.0,
+                          width: sideDoorSpanW + 0.8,
+                          height: 4.2,
                           angle: veh.angle,
                           radius: 1.2,
                         },
