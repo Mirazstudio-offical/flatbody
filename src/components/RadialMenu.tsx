@@ -37,6 +37,7 @@ import {
   RotateCcw,
   Pause,
   CarFront,
+  DoorOpen,
   type LucideIcon
 } from 'lucide-react';
 import { sound } from '../audio';
@@ -60,6 +61,7 @@ import {
   resolveVehicleTruckFrameAndBody,
   MOUNT_TYPE_LABELS_RU
 } from '../powertrainVariants';
+import { isGazelleIntegralBody } from '../truckChassisVariants';
 import {
   ROOF_LIGHTBAR_OPTIONS,
   VEHICLE_LIVERY_OPTIONS,
@@ -630,6 +632,42 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
                       setTick((t) => t + 1);
                     }}
                   />
+                </>
+              )}
+
+              {isGazelleIntegralBody(veh) && (
+                <>
+                  <Sl>Двери кузова</Sl>
+                  <div className="g2">
+                    <Tile
+                      Icon={DoorOpen}
+                      label="Боковая"
+                      st={veh.sideDoorOpen ? 'откр.' : 'закр.'}
+                      on={!!veh.sideDoorOpen}
+                      onClick={() => {
+                        if (veh.sideDoorProgress === undefined) {
+                          veh.sideDoorProgress = veh.sideDoorOpen ? 1 : 0;
+                        }
+                        veh.sideDoorOpen = !veh.sideDoorOpen;
+                        sound.playCarDoor();
+                        setTick((t) => t + 1);
+                      }}
+                    />
+                    <Tile
+                      Icon={DoorOpen}
+                      label="Задние"
+                      st={veh.rearDoorsOpen ? 'откр.' : 'закр.'}
+                      on={!!veh.rearDoorsOpen}
+                      onClick={() => {
+                        if (veh.rearDoorsProgress === undefined) {
+                          veh.rearDoorsProgress = veh.rearDoorsOpen ? 1 : 0;
+                        }
+                        veh.rearDoorsOpen = !veh.rearDoorsOpen;
+                        sound.playCarDoor();
+                        setTick((t) => t + 1);
+                      }}
+                    />
+                  </div>
                 </>
               )}
 

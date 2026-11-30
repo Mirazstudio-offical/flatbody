@@ -1070,6 +1070,11 @@ export interface Vehicle {
   heaterTemp?: number;
   engineTemp?: number;
   windowOpen?: boolean;
+  // Integral GAZelle / Van walk-in doors (right sliding door & rear twin swing barn doors)
+  sideDoorOpen?: boolean;
+  sideDoorProgress?: number; // 0 = closed, 1 = slid open rearward along outer rail
+  rearDoorsOpen?: boolean;
+  rearDoorsProgress?: number; // 0 = closed, 1 = twin rear barn doors swung open
   cabinHumidity?: number;
   acOn?: boolean;
   recircOn?: boolean;

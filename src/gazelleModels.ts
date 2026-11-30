@@ -10,7 +10,12 @@ import {
   TruckBodyVariant,
   TruckPlatformId,
 } from './truckChassisVariants';
-import { getGazelleInteriorLayout, GazelleInteriorLayout } from './busInteriorSystem';
+import {
+  getGazelleInteriorLayout,
+  GazelleInteriorLayout,
+  getGazelleDoorVisualPose,
+  GazelleDoorVisualPose,
+} from './busInteriorSystem';
 import {
   createArticulatedHoodDeform,
   drawDetachedHoodHingeStubs,
@@ -1107,21 +1112,19 @@ function renderGazelleSaloonCutawayFloorAndFurniture(
       '#713f12',
       0.22
     );
-    if (!isPass) {
-      // Rear loading threshold plate (for ambulance stretcher)
-      drawRoundedBox(
-        ctx,
-        floorX1 - 0.25,
-        -4.5,
-        floorX1 + 1.0,
-        4.5,
-        0.16,
-        '#eab308',
-        deform,
-        '#0f172a',
-        0.25
-      );
-    }
+    // Rear loading / boarding threshold plate across twin rear doors
+    drawRoundedBox(
+      ctx,
+      floorX1 - 0.35,
+      -5.2,
+      floorX1 + 0.95,
+      5.2,
+      0.16,
+      isPass ? '#475569' : '#eab308',
+      deform,
+      '#0f172a',
+      0.25
+    );
 
     // 2. Cockpit Dashboard, Illuminated Cluster, Live Steering Wheel & Driver/Passenger Seats
     const dashX = layout.cabFrontX - 1.5;
@@ -2013,6 +2016,238 @@ function renderGazelleSuperstructure(
   }
 }
 
+function renderGazelleIntegralAnimatedDoors(
+  vCtx: VehicleRenderContext,
+  g: GazelleResolved,
+  cabColor: string,
+  rearEndX: number,
+  roofX1: number,
+  cabHW: number,
+  pose: GazelleDoorVisualPose,
+  isCutaway: boolean
+): void {
+  const { ctx, deform } = vCtx;
+  const kind = g.walkableKind;
+  if (!kind) return;
+
+  const isPass = kind === 'passenger';
+  const isArmored = kind === 'armored_incass';
+  const wallBorder = isArmored ? '#090d16' : '#0f172a';
+
+  // --- 1. RIGHT-SIDE SLIDING DOOR (+Y FLANK) ---
+  // Exterior stainless-steel sliding door track rail running behind doorway
+  strokePoly(
+    ctx,
+    [
+      [pose.gapX1 - 6.7, cabHW + 0.08],
+      [pose.gapX1 + 0.2, cabHW + 0.08],
+    ],
+    '#334155',
+    0.42,
+    deform
+  );
+
+  // Open side doorway recess (visible in exterior view as door slides open)
+  if (!isCutaway && pose.sideProg > 0.02) {
+    const uncoveredX1 = Math.max(pose.gapX1, pose.slideDoorX2 - 0.15);
+    const uncoveredX2 = pose.gapX2;
+    if (uncoveredX2 - uncoveredX1 > 0.25) {
+      drawRoundedBox(
+        ctx,
+        uncoveredX1,
+        cabHW - 2.35,
+        uncoveredX2,
+        cabHW - 0.08,
+        0.14,
+        '#090d16',
+        deform,
+        '#1e293b',
+        0.3
+      );
+      // Yellow anti-slip stepwell threshold visible in open side doorway
+      drawRoundedBox(
+        ctx,
+        uncoveredX1 + 0.15,
+        cabHW - 1.1,
+        uncoveredX2 - 0.15,
+        cabHW - 0.32,
+        0.1,
+        '#eab308',
+        deform
+      );
+    }
+  }
+
+  // Render the animated sliding door leaf (always in cutaway mode, or whenever opening/open in exterior mode)
+  if (isCutaway || pose.sideProg > 0.02) {
+    const x1 = pose.slideDoorX1;
+    const x2 = pose.slideDoorX2;
+    const yIn = pose.slideDoorInY;
+    const yOut = pose.slideDoorOutY;
+
+    // Roller arm brackets bridging between body track and popped-out door leaf
+    if (pose.slidePopT > 0.08) {
+      for (const bx of [x1 + 0.85, x2 - 0.85]) {
+        strokePoly(ctx, [[bx, cabHW - 0.15], [bx, yIn + 0.2]], '#1e293b', 0.45, deform);
+      }
+      // Cast shadow beneath extended sliding door leaf
+      drawBoxShadow(ctx, x1, yIn, x2, yOut, 0.2, -0.35, 0.7, 0.26 * pose.slidePopT, deform);
+    }
+
+    // Main sliding door body panel
+    drawRoundedBox(
+      ctx,
+      x1,
+      yIn,
+      x2,
+      yOut,
+      0.18,
+      shadePaint(cabColor, -0.05),
+      deform,
+      wallBorder,
+      isArmored ? 0.56 : 0.42
+    );
+
+    // Interior dark trim edge along inner face of door
+    strokePoly(ctx, [[x1 + 0.25, yIn + 0.18], [x2 - 0.25, yIn + 0.18]], '#1e293b', 0.34, deform);
+
+    // Variant detail on sliding door leaf
+    if (isPass) {
+      strokePoly(
+        ctx,
+        [[x1 + 0.55, (yIn + yOut) * 0.5], [x2 - 0.55, (yIn + yOut) * 0.5]],
+        'rgba(56,189,248,0.65)',
+        0.48,
+        deform
+      );
+    } else if (isArmored) {
+      drawDeformedDot(ctx, (x1 + x2) * 0.5, (yIn + yOut) * 0.5, 0.35, '#0f172a', deform, '#64748b', 0.2);
+    } else {
+      strokePoly(
+        ctx,
+        [[x1 + 0.5, yOut - 0.25], [x2 - 0.5, yOut - 0.25]],
+        'rgba(255,255,255,0.22)',
+        0.25,
+        deform
+      );
+    }
+
+    // Black exterior pull handle near leading edge of sliding door
+    drawRoundedBox(ctx, x2 - 1.75, yOut - 0.15, x2 - 0.45, yOut + 0.22, 0.1, '#111827', deform);
+  }
+
+  // --- 2. REAR TWIN SWING BARN DOORS (-X TAIL) ---
+  // Open rear doorway cavity & loading threshold (exterior view when doors swing open)
+  if (!isCutaway && pose.rearProg > 0.02) {
+    drawRoundedBox(
+      ctx,
+      rearEndX + 0.15,
+      -pose.rearSpanHW + 0.25,
+      roofX1 + 1.35,
+      pose.rearSpanHW - 0.25,
+      0.16,
+      '#090d16',
+      deform,
+      '#1e293b',
+      0.34
+    );
+    drawRoundedBox(
+      ctx,
+      rearEndX + 0.35,
+      -5.4,
+      rearEndX + 1.25,
+      5.4,
+      0.12,
+      isPass ? '#475569' : '#eab308',
+      deform,
+      '#0f172a',
+      0.22
+    );
+  }
+
+  // Render articulated twin rear leaves (always in cutaway mode, or whenever opening/open in exterior mode)
+  if (isCutaway || pose.rearProg > 0.02) {
+    const leafThick = isArmored ? 1.1 : 0.84;
+    const halfT = leafThick * 0.5;
+
+    for (const leaf of pose.rearLeaves) {
+      const hOut: Pt = [leaf.hingeX + leaf.outX * halfT, leaf.hingeY + leaf.outY * halfT];
+      const tOut: Pt = [leaf.tipX + leaf.outX * halfT, leaf.tipY + leaf.outY * halfT];
+      const tIn: Pt = [leaf.tipX - leaf.outX * halfT, leaf.tipY - leaf.outY * halfT];
+      const hIn: Pt = [leaf.hingeX - leaf.outX * halfT, leaf.hingeY - leaf.outY * halfT];
+
+      // Soft cast shadow on ground under swinging door leaf
+      if (leaf.openT > 0.04) {
+        const shAlpha = (0.28 * leaf.openT).toFixed(2);
+        const shPts: Pt[] = [
+          [hOut[0] - 0.55, hOut[1] + 0.75],
+          [tOut[0] - 0.55, tOut[1] + 0.75],
+          [tIn[0] - 0.55, tIn[1] + 0.75],
+          [hIn[0] - 0.55, hIn[1] + 0.75],
+        ];
+        fillPoly(ctx, shPts, `rgba(2,6,23,${shAlpha})`, deform);
+      }
+
+      // Main rear barn door leaf polygon
+      fillPoly(
+        ctx,
+        [hOut, tOut, tIn, hIn],
+        shadePaint(cabColor, -0.06),
+        deform,
+        isArmored ? '#090d16' : shadePaint(cabColor, -0.45),
+        isArmored ? 0.58 : 0.42
+      );
+
+      // Inner dark trim strip along interior face of door
+      strokePoly(
+        ctx,
+        [
+          [leaf.hingeX - leaf.outX * (halfT * 0.65) + leaf.dirX * 0.35, leaf.hingeY - leaf.outY * (halfT * 0.65) + leaf.dirY * 0.35],
+          [leaf.tipX - leaf.outX * (halfT * 0.65) - leaf.dirX * 0.35, leaf.tipY - leaf.outY * (halfT * 0.65) - leaf.dirY * 0.35],
+        ],
+        '#1e293b',
+        0.34,
+        deform
+      );
+
+      // Variant-specific door detail (glass on passenger, steel rib on cargo, armor plate on incassation)
+      if (isPass) {
+        strokePoly(
+          ctx,
+          [
+            [leaf.hingeX + leaf.dirX * 1.1, leaf.hingeY + leaf.dirY * 1.1],
+            [leaf.tipX - leaf.dirX * 0.9, leaf.tipY - leaf.dirY * 0.9],
+          ],
+          'rgba(56,189,248,0.68)',
+          0.46,
+          deform
+        );
+      } else if (isArmored) {
+        strokePoly(
+          ctx,
+          [
+            [leaf.hingeX + leaf.dirX * 0.9, leaf.hingeY + leaf.dirY * 0.9],
+            [leaf.tipX - leaf.dirX * 0.9, leaf.tipY - leaf.dirY * 0.9],
+          ],
+          '#0f172a',
+          0.48,
+          deform
+        );
+      }
+
+      // Rear corner heavy hinge knuckle
+      drawDeformedDot(ctx, leaf.hingeX, leaf.hingeY, isArmored ? 0.52 : 0.42, '#1e293b', deform, '#64748b', 0.22);
+
+      // Right primary leaf exterior handle / deadbolt near latch tip
+      if (leaf.side > 0) {
+        const hx = leaf.tipX - leaf.dirX * 0.85 + leaf.outX * (halfT + 0.14);
+        const hy = leaf.tipY - leaf.dirY * 0.85 + leaf.outY * (halfT + 0.14);
+        drawDeformedDot(ctx, hx, hy, isArmored ? 0.42 : 0.32, isArmored ? '#0f172a' : '#111827', deform, '#cbd5e1', 0.2);
+      }
+    }
+  }
+}
+
 function renderGazelleIntegralUpper(
   vCtx: VehicleRenderContext,
   g: GazelleResolved,
@@ -2032,6 +2267,7 @@ function renderGazelleIntegralUpper(
   const roofHW = cabinW * 0.46;
   const cabColor = getGazelleCabShellColor(car, g);
   const roofColor = car.roofColor || cabColor;
+  const doorPose = getGazelleDoorVisualPose(car, g.layout, rearEndX);
 
   // --- A. CUTAWAY OPEN-ROOF MODE WHEN PLAYER IS WALKING / SITTING INSIDE ---
   if (car.isPlayerInsideSaloon) {
@@ -2056,8 +2292,6 @@ function renderGazelleIntegralUpper(
           if (hasSideGlass) {
             strokePoly(ctx, [[roofX1 + 1.2, side * (cabHW - 0.6)], [gapX1 - 0.4, side * (cabHW - 0.6)]], 'rgba(56,189,248,0.45)', 0.55, deform);
           }
-          // Retracted sliding door panel parked along outer track
-          drawRoundedBox(ctx, gapX1 - 6.6, cabHW - 0.1, gapX1 - 0.15, cabHW + 0.72, 0.2, shadePaint(cabColor, -0.08), deform, '#090d16', 0.36);
         }
         if (wsX1 + 0.4 > gapX2 + 0.5) {
           drawRoundedBox(ctx, gapX2, wyIn, wsX1 + 0.4, wyOut, 0.2, cabColor, deform, wallBorder, 0.45);
@@ -2066,9 +2300,14 @@ function renderGazelleIntegralUpper(
           }
         }
       }
-      // Subtle rear-edge corner pillar lip
-      drawRoundedBox(ctx, rearEndX + 0.35, -cabHW * 0.84, roofX1 + 0.4, -cabHW * 0.45, 0.15, cabColor, deform, '#0f172a', 0.35);
-      drawRoundedBox(ctx, rearEndX + 0.35, cabHW * 0.45, roofX1 + 0.4, cabHW * 0.84, 0.15, cabColor, deform, '#0f172a', 0.35);
+      // Subtle rear-edge outer corner pillars (outside twin rear door hinges)
+      drawRoundedBox(ctx, rearEndX + 0.35, -cabHW + 0.15, roofX1 + 0.4, -cabHW * 0.86, 0.15, cabColor, deform, '#0f172a', 0.35);
+      drawRoundedBox(ctx, rearEndX + 0.35, cabHW * 0.86, roofX1 + 0.4, cabHW - 0.15, 0.15, cabColor, deform, '#0f172a', 0.35);
+    }
+
+    // Live animated right sliding door + rear twin swing doors in cutaway mode
+    if (doorPose) {
+      renderGazelleIntegralAnimatedDoors(vCtx, g, cabColor, rearEndX, roofX1, cabHW, doorPose, true);
     }
 
     // Thin front header brow above windshield
@@ -2101,6 +2340,8 @@ function renderGazelleIntegralUpper(
 
   // --- B. FULL SEALED EXTERIOR MONOCOQUE ЦМФ SIDES & REAR DOORS ---
   const frontCabDoorBackX = cabFrontX - 10.6;
+  const sideDoorIsMoving = !!doorPose && doorPose.sideProg > 0.02;
+  const rearDoorsAreMoving = !!doorPose && doorPose.rearProg > 0.02;
 
   for (const side of [-1, 1] as const) {
     const syOut = side * (cabHW - 0.5);
@@ -2218,9 +2459,9 @@ function renderGazelleIntegralUpper(
       }
     }
 
-    // Front door handle + right sliding door handle & vertical door shutlines
+    // Front door handle + closed right sliding door handle & shutlines
     drawRoundedBox(ctx, cabFrontX - 10.2, side * (cabHW - 0.42) - 0.2, cabFrontX - 8.6, side * (cabHW - 0.42) + 0.2, 0.14, '#111827', deform);
-    if (side > 0 && g.layout) {
+    if (side > 0 && g.layout && !sideDoorIsMoving) {
       const dx = g.layout.doorSlideX;
       drawRoundedBox(ctx, dx + 1.6, side * (cabHW - 0.42) - 0.2, dx + 3.2, side * (cabHW - 0.42) + 0.2, 0.14, '#111827', deform);
       strokePoly(ctx, [[dx - 3.3, side * cabHW], [dx - 3.3, side * roofHW]], 'rgba(15,23,42,0.55)', 0.48, deform);
@@ -2228,55 +2469,65 @@ function renderGazelleIntegralUpper(
     }
   }
 
-  // 2. Rear twin barn doors (glazed ONLY on passenger bus; SOLID metal on cargo_cmf & armored_incass!)
-  if (kind === 'passenger') {
-    for (const side of [-1, 1] as const) {
-      const wy1 = side < 0 ? -roofHW * 0.78 : 0.7;
-      const wy2 = side < 0 ? -0.7 : roofHW * 0.78;
+  // 2. Closed rear twin barn doors (skipped when animated rear doors are opening/open)
+  if (!rearDoorsAreMoving) {
+    if (kind === 'passenger') {
+      for (const side of [-1, 1] as const) {
+        const wy1 = side < 0 ? -roofHW * 0.78 : 0.7;
+        const wy2 = side < 0 ? -0.7 : roofHW * 0.78;
+        drawRoundedBox(
+          ctx,
+          rearEndX + 0.2,
+          wy1,
+          roofX1 + 0.1,
+          wy2,
+          0.22,
+          createGlassGradient(ctx, rearEndX, wy1, roofX1, wy2, 'smoke'),
+          deform,
+          '#090d16',
+          0.35
+        );
+      }
+      // Subtle center vertical seam + handle between passenger rear doors
+      strokePoly(ctx, [[rearEndX + 0.15, 0], [roofX1 + 0.1, 0]], '#0f172a', 0.45, deform);
+      drawRoundedBox(ctx, rearEndX - 0.08, 0.35, rearEndX + 0.55, 1.15, 0.14, '#111827', deform);
+    } else {
+      // Solid steel rear barn doors without glass
+      for (const side of [-1, 1] as const) {
+        const wy1 = side < 0 ? -roofHW * 0.82 : 0.45;
+        const wy2 = side < 0 ? -0.45 : roofHW * 0.82;
+        drawRoundedBox(
+          ctx,
+          rearEndX + 0.2,
+          wy1,
+          roofX1 + 0.1,
+          wy2,
+          0.18,
+          shadePaint(cabColor, -0.08),
+          deform,
+          kind === 'armored_incass' ? '#0f172a' : shadePaint(cabColor, -0.45),
+          kind === 'armored_incass' ? 0.55 : 0.38
+        );
+      }
+      // Center rear door latch / heavy vault deadbolt on armored_incass
       drawRoundedBox(
         ctx,
-        rearEndX + 0.2,
-        wy1,
-        roofX1 + 0.1,
-        wy2,
-        0.22,
-        createGlassGradient(ctx, rearEndX, wy1, roofX1, wy2, 'smoke'),
+        rearEndX - 0.15,
+        -0.55,
+        rearEndX + 0.75,
+        0.55,
+        0.16,
+        kind === 'armored_incass' ? '#0f172a' : '#334155',
         deform,
-        '#090d16',
-        0.35
+        '#cbd5e1',
+        0.24
       );
     }
-  } else {
-    // Solid steel rear barn doors without glass
-    for (const side of [-1, 1] as const) {
-      const wy1 = side < 0 ? -roofHW * 0.82 : 0.45;
-      const wy2 = side < 0 ? -0.45 : roofHW * 0.82;
-      drawRoundedBox(
-        ctx,
-        rearEndX + 0.2,
-        wy1,
-        roofX1 + 0.1,
-        wy2,
-        0.18,
-        shadePaint(cabColor, -0.08),
-        deform,
-        kind === 'armored_incass' ? '#0f172a' : shadePaint(cabColor, -0.45),
-        kind === 'armored_incass' ? 0.55 : 0.38
-      );
-    }
-    // Center rear door latch / heavy vault deadbolt on armored_incass
-    drawRoundedBox(
-      ctx,
-      rearEndX - 0.15,
-      -0.55,
-      rearEndX + 0.75,
-      0.55,
-      0.16,
-      kind === 'armored_incass' ? '#0f172a' : '#334155',
-      deform,
-      '#cbd5e1',
-      0.24
-    );
+  }
+
+  // 2.5 Animated side sliding door & rear twin swing barn doors (exterior mode)
+  if (doorPose) {
+    renderGazelleIntegralAnimatedDoors(vCtx, g, cabColor, rearEndX, roofX1, cabHW, doorPose, false);
   }
 
   // 3. Seamless Full-Length Integral Roof Deck

@@ -4210,6 +4210,36 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
     }
   }
 
+  // Smooth integral GAZelle walk-in door animations (must run even on parked/engine-off vehicles!)
+  if (car.sideDoorOpen !== undefined || car.sideDoorProgress !== undefined) {
+    const targetSide = car.sideDoorOpen ? 1 : 0;
+    if (car.sideDoorProgress === undefined) {
+      car.sideDoorProgress = targetSide;
+    } else if (Math.abs(car.sideDoorProgress - targetSide) > 0.0005) {
+      const rate = targetSide > 0.5 ? (1 / 0.56) : (1 / 0.48);
+      const step = Math.min(0.25, Math.max(0, dt)) * rate;
+      car.sideDoorProgress = targetSide > 0.5
+        ? Math.min(1, car.sideDoorProgress + step)
+        : Math.max(0, car.sideDoorProgress - step);
+    } else {
+      car.sideDoorProgress = targetSide;
+    }
+  }
+  if (car.rearDoorsOpen !== undefined || car.rearDoorsProgress !== undefined) {
+    const targetRear = car.rearDoorsOpen ? 1 : 0;
+    if (car.rearDoorsProgress === undefined) {
+      car.rearDoorsProgress = targetRear;
+    } else if (Math.abs(car.rearDoorsProgress - targetRear) > 0.0005) {
+      const rate = targetRear > 0.5 ? (1 / 0.64) : (1 / 0.54);
+      const step = Math.min(0.25, Math.max(0, dt)) * rate;
+      car.rearDoorsProgress = targetRear > 0.5
+        ? Math.min(1, car.rearDoorsProgress + step)
+        : Math.max(0, car.rearDoorsProgress - step);
+    } else {
+      car.rearDoorsProgress = targetRear;
+    }
+  }
+
   // Fast-path: completely skip inactive parked/stationary cars with engine off, no fire, and no leaks
   const isVehicleInactive = !eng.engineRunning && 
     !eng.radiatorPunctured && 

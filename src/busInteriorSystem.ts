@@ -330,6 +330,169 @@ export function getGazelleInteriorLayout(veh: {
   };
 }
 
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function smoothstep01(t: number): number {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+}
+
+export function getGazelleSideDoorProgress(veh: {
+  sideDoorOpen?: boolean;
+  sideDoorProgress?: number;
+}): number {
+  if (typeof veh.sideDoorProgress === 'number' && Number.isFinite(veh.sideDoorProgress)) {
+    return clamp01(veh.sideDoorProgress);
+  }
+  return veh.sideDoorOpen ? 1 : 0;
+}
+
+export function getGazelleRearDoorsProgress(veh: {
+  rearDoorsOpen?: boolean;
+  rearDoorsProgress?: number;
+}): number {
+  if (typeof veh.rearDoorsProgress === 'number' && Number.isFinite(veh.rearDoorsProgress)) {
+    return clamp01(veh.rearDoorsProgress);
+  }
+  return veh.rearDoorsOpen ? 1 : 0;
+}
+
+export interface GazelleRearDoorLeafPose {
+  side: -1 | 1;
+  hingeX: number;
+  hingeY: number;
+  tipX: number;
+  tipY: number;
+  midX: number;
+  midY: number;
+  dirX: number;
+  dirY: number;
+  outX: number;
+  outY: number;
+  length: number;
+  swingRad: number;
+  openT: number;
+}
+
+export interface GazelleDoorVisualPose {
+  sideProg: number;
+  rearProg: number;
+  gapX1: number;
+  gapX2: number;
+  slideDoorX1: number;
+  slideDoorX2: number;
+  slideDoorOutY: number;
+  slideDoorInY: number;
+  slideCenterX: number;
+  slideCenterY: number;
+  slidePopT: number;
+  slideTrackT: number;
+  rearHingeX: number;
+  rearSpanHW: number;
+  rearLeaves: [GazelleRearDoorLeafPose, GazelleRearDoorLeafPose];
+}
+
+/**
+ * Shared geometric pose for integral GAZelle right sliding door and rear twin swing barn doors.
+ * Used identically by gazelleModels.ts (renderer) and interactionSystem.ts (hitboxes & outlines).
+ */
+export function getGazelleDoorVisualPose(
+  veh: {
+    type?: string;
+    length?: number;
+    width?: number;
+    frameId?: string;
+    bodyId?: string;
+    engineState?: { frameId?: string; bodyId?: string };
+    sideDoorOpen?: boolean;
+    sideDoorProgress?: number;
+    rearDoorsOpen?: boolean;
+    rearDoorsProgress?: number;
+  },
+  layoutOverride?: GazelleInteriorLayout | null,
+  rearEndXOverride?: number
+): GazelleDoorVisualPose | null {
+  const layout = layoutOverride ?? getGazelleInteriorLayout(veh);
+  if (!layout || !layout.isIntegral) return null;
+
+  const halfL = layout.halfL;
+  const halfW = layout.halfW;
+  const cabHW = halfW - 0.35;
+  const sideProg = getGazelleSideDoorProgress(veh);
+  const rearProg = getGazelleRearDoorsProgress(veh);
+
+  // Sliding right-side door: first pops outward onto rail (0..0.18), then glides rearward (0.18..1.0)
+  const gapX1 = layout.doorSlideX - 3.3;
+  const gapX2 = layout.doorSlideX + 3.3;
+  const slidePopT = smoothstep01(sideProg / 0.18);
+  const slideTrackT = smoothstep01((sideProg - 0.18) / 0.82);
+  const slideShiftX = -6.55 * slideTrackT;
+  const popOutY = 1.18 * slidePopT;
+  const doorThick = layout.kind === 'armored_incass' ? 1.05 : 0.82;
+  const slideDoorX1 = gapX1 + slideShiftX;
+  const slideDoorX2 = gapX2 + slideShiftX;
+  const slideDoorInY = cabHW - doorThick + popOutY;
+  const slideDoorOutY = cabHW + popOutY;
+
+  // Rear twin barn doors hinged at outer rear corners (-halfL, ±rearSpanHW)
+  const rearEndX = rearEndXOverride ?? (-halfL + 0.45);
+  const rearHingeX = rearEndX + 0.35;
+  const rearSpanHW = cabHW * 0.86;
+  const leafLen = rearSpanHW - 0.22;
+  const maxSwingRad = layout.kind === 'armored_incass' ? 2.05 : 2.30;
+
+  const buildLeaf = (side: -1 | 1): GazelleRearDoorLeafPose => {
+    // Natural van twin-door stagger: right primary leaf unlatches slightly before left leaf
+    const rawT = side > 0 ? clamp01(rearProg * 1.14) : clamp01((rearProg - 0.12) / 0.88);
+    const openT = smoothstep01(rawT);
+    const swingRad = openT * maxSwingRad;
+    const dirX = -Math.sin(swingRad);
+    const dirY = -side * Math.cos(swingRad);
+    const outX = -Math.cos(swingRad);
+    const outY = side * Math.sin(swingRad);
+    const hingeX = rearHingeX;
+    const hingeY = side * rearSpanHW;
+    const tipX = hingeX + dirX * leafLen;
+    const tipY = hingeY + dirY * leafLen;
+    return {
+      side,
+      hingeX,
+      hingeY,
+      tipX,
+      tipY,
+      midX: (hingeX + tipX) * 0.5,
+      midY: (hingeY + tipY) * 0.5,
+      dirX,
+      dirY,
+      outX,
+      outY,
+      length: leafLen,
+      swingRad,
+      openT,
+    };
+  };
+
+  return {
+    sideProg,
+    rearProg,
+    gapX1,
+    gapX2,
+    slideDoorX1,
+    slideDoorX2,
+    slideDoorOutY,
+    slideDoorInY,
+    slideCenterX: (slideDoorX1 + slideDoorX2) * 0.5,
+    slideCenterY: (slideDoorInY + slideDoorOutY) * 0.5,
+    slidePopT,
+    slideTrackT,
+    rearHingeX,
+    rearSpanHW,
+    rearLeaves: [buildLeaf(-1), buildLeaf(1)],
+  };
+}
+
 /**
  * Returns list of interactive passenger and driver seats for a bus or walkable GAZelle archetype
  */
@@ -531,19 +694,22 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
         },
       ];
 
-      if (gz.kind !== 'passenger') {
-        doors.push({
-          id: 'door_rear',
-          nameRu: gz.kind === 'armored_incass' ? 'Задние бронедвери сейфового отсека' : 'Задние распашные ворота',
-          localX: -halfL + 0.5,
-          localY: 0,
-          vestibuleLocalX: -halfL + 6.5,
-          vestibuleLocalY: 1.5,
-          exitLocalX: -halfL - 7.0,
-          exitLocalY: 0,
-          width: 10,
-        });
-      }
+      doors.push({
+        id: 'door_rear',
+        nameRu:
+          gz.kind === 'armored_incass'
+            ? 'Задние бронедвери сейфового отсека'
+            : gz.kind === 'passenger'
+            ? 'Задние распашные двери салона'
+            : 'Задние распашные ворота',
+        localX: -halfL + 0.5,
+        localY: 0,
+        vestibuleLocalX: gz.salRearX + 3.0,
+        vestibuleLocalY: gz.kind === 'armored_incass' ? 1.5 : 0,
+        exitLocalX: -halfL - 7.2,
+        exitLocalY: 0,
+        width: 10,
+      });
       return doors;
     }
   }

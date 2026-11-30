@@ -7019,6 +7019,52 @@ export default function App() {
         break;
       }
 
+      case 'open_gazelle_door': {
+        const bus = (target.data?.bus || target.data) as Vehicle | undefined;
+        const doorKey = target.data?.doorKey as 'side' | 'rear' | undefined;
+        if (bus && doorKey) {
+          const faceAngle = Math.atan2(target.y - p.y, target.x - p.x);
+          p.aimAngle = faceAngle;
+          p.angle = faceAngle;
+          if (doorKey === 'rear') {
+            if (bus.rearDoorsProgress === undefined) bus.rearDoorsProgress = 0;
+            bus.rearDoorsOpen = true;
+            addPlayerNotification(p, 'Задние двери ГАЗели открыты', 'info');
+          } else {
+            if (bus.sideDoorProgress === undefined) bus.sideDoorProgress = 0;
+            bus.sideDoorOpen = true;
+            addPlayerNotification(p, 'Боковая дверь ГАЗели открыта', 'info');
+          }
+          triggerPlayerActionAnim(p, 'open_hood', 0.56);
+          sound.playCarDoor();
+          setVitalsRefreshTick(t => t + 1);
+        }
+        break;
+      }
+
+      case 'close_gazelle_door': {
+        const bus = (target.data?.bus || target.data) as Vehicle | undefined;
+        const doorKey = target.data?.doorKey as 'side' | 'rear' | undefined;
+        if (bus && doorKey) {
+          const faceAngle = Math.atan2(target.y - p.y, target.x - p.x);
+          p.aimAngle = faceAngle;
+          p.angle = faceAngle;
+          if (doorKey === 'rear') {
+            if (bus.rearDoorsProgress === undefined) bus.rearDoorsProgress = 1;
+            bus.rearDoorsOpen = false;
+            addPlayerNotification(p, 'Задние двери ГАЗели закрыты', 'info');
+          } else {
+            if (bus.sideDoorProgress === undefined) bus.sideDoorProgress = 1;
+            bus.sideDoorOpen = false;
+            addPlayerNotification(p, 'Боковая дверь ГАЗели закрыта', 'info');
+          }
+          triggerPlayerActionAnim(p, 'close_hood', 0.50);
+          sound.playCarDoor();
+          setVitalsRefreshTick(t => t + 1);
+        }
+        break;
+      }
+
       case 'sit_seat': {
         if (target.data) {
           sitPlayerOnSeat(p, target.data);
