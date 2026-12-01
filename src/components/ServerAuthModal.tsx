@@ -24,6 +24,7 @@ export const ServerAuthModal: React.FC<ServerAuthModalProps> = ({
   const [authState, setAuthState] = useState<ServerAuthState>(onlineManager.authState);
   const [challenge, setChallenge] = useState<ServerAuthChallenge | null>(onlineManager.authChallenge);
   const [kickReason, setKickReason] = useState<string | null>(onlineManager.authKickReason);
+  const [kickTitle, setKickTitle] = useState<string | null>(onlineManager.authKickTitle);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -35,6 +36,7 @@ export const ServerAuthModal: React.FC<ServerAuthModalProps> = ({
       setAuthState(onlineManager.authState);
       setChallenge(onlineManager.authChallenge ? { ...onlineManager.authChallenge } : null);
       setKickReason(onlineManager.authKickReason);
+      setKickTitle(onlineManager.authKickTitle);
     };
     sync();
     const unsub = onlineManager.subscribe(sync);
@@ -108,7 +110,7 @@ export const ServerAuthModal: React.FC<ServerAuthModalProps> = ({
               </div>
               <div className="min-w-0">
                 <h2 className="text-lg font-bold tracking-tight text-white">
-                  Подключение отклонено
+                  {kickTitle || 'Подключение отклонено'}
                 </h2>
                 <p className="text-sm text-[#a8a49a] mt-1 leading-relaxed">
                   {kickReason}
