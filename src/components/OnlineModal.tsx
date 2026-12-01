@@ -31,6 +31,7 @@ import { openHostSession, closeHostSession, type HostAccess } from '../hostSessi
 import { 
   auth, 
   subscribeToP2PServers, 
+  updateUserProfile,
   P2PServerRoom 
 } from '../firebase';
 
@@ -133,11 +134,14 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
     const newNick = `${randP}_${randN}`;
     setNickname(newNick);
     onlineManager.setPlayerName(newNick);
+    if (auth.currentUser) void updateUserProfile(auth.currentUser.uid, { nickname: newNick, displayName: newNick });
   };
 
   const handleSaveNick = (name: string) => {
     setNickname(name);
     onlineManager.setPlayerName(name);
+    const clean = name.trim().slice(0, 20);
+    if (auth.currentUser && clean) void updateUserProfile(auth.currentUser.uid, { nickname: clean, displayName: clean });
   };
 
   const handleCreateServerSubmit = async (e: React.FormEvent) => {
