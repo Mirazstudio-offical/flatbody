@@ -436,6 +436,8 @@ class OnlineManager {
   public authState: ServerAuthState = 'idle';
   public authChallenge: ServerAuthChallenge | null = null;
   public authKickReason: string | null = null;
+  /** Optional custom title for the kicked/closed modal (null = default "Подключение отклонено"). */
+  public authKickTitle: string | null = null;
 
   // Host-side per-peer authentication, moderation & persistent save hooks
   private authenticatedPeers: Set<string> = new Set();
@@ -564,6 +566,7 @@ class OnlineManager {
     this.status = 'connecting';
     this.errorMessage = null;
     this.authKickReason = null;
+    this.authKickTitle = null;
     this.authChallenge = null;
     this.authState = asHost ? 'authenticated' : 'idle';
     this.notify();
@@ -745,6 +748,10 @@ class OnlineManager {
     });
 
     conn.on('close', () => {
+      // Closed by us (leaveRoom / reconnect) -> the connection is no longer the registered one
+      const wasActive = this.connections.get(conn.peer) === conn;
+      const lostHost = wasActive && !this.isHost && this.status === 'connected' &&
+        conn.peer === `m2d_${this.roomCode}_host`;
       this.connections.delete(conn.peer);
       this.authenticatedPeers.delete(conn.peer);
       this.pendingAuthPeers.delete(conn.peer);
@@ -755,6 +762,10 @@ class OnlineManager {
         this.remotePlayers.delete(conn.peer);
         this.remotePlayersDirty = true;
         this.speechBubbles.delete(conn.peer);
+      }
+      if (lostHost) {
+        this.handleServerClosed();
+        return;
       }
       this.notify();
     });
@@ -1313,9 +1324,24 @@ class OnlineManager {
 
   public clearAuthKick() {
     this.authKickReason = null;
+    this.authKickTitle = null;
     if (this.authState === 'kicked') {
       this.authState = 'idle';
     }
+    this.notify();
+  }
+
+  /**
+   * The host is the server: once it is gone nobody sends world state, traffic or saves any more.
+   * A guest therefore leaves the room and gets the "server closed" screen instead of playing on
+   * in a stale copy of the world.
+   */
+  private handleServerClosed(reason: string = 'Хост закрыл сервер. Соединение потеряно.') {
+    if (this.isHost || this.status !== 'connected') return;
+    this.leaveRoom();
+    this.authState = 'kicked';
+    this.authKickReason = reason;
+    this.authKickTitle = 'Сервер закрыт';
     this.notify();
   }
 
@@ -1694,6 +1720,10 @@ class OnlineManager {
       }
 
       case 'leave': {
+        if (!this.isHost && this.status === 'connected' && packet.peerId === `m2d_${this.roomCode}_host`) {
+          this.handleServerClosed();
+          break;
+        }
         const player = this.remotePlayers.get(packet.peerId);
         if (player) {
           this.addSystemMessage(`${player.name} покинул комнату.`);
