@@ -1089,3 +1089,120 @@ export function drawSideMirrorArm(
     );
   }
 }
+
+export interface DoorLeafRenderShape {
+  side: -1 | 1;
+  hingeX: number;
+  hingeY: number;
+  tipX: number;
+  tipY: number;
+  dirX: number;
+  dirY: number;
+  outX: number;
+  outY: number;
+  openT: number;
+}
+
+export function drawArticulatedDoorLeaf(
+  ctx: CanvasRenderingContext2D,
+  leaf: DoorLeafRenderShape,
+  deform: DeformFn,
+  options: {
+    leafThick?: number;
+    fillColor: string;
+    borderColor?: string;
+    borderWidth?: number;
+    innerTrimColor?: string;
+    glassStripeColor?: string;
+    showHinge?: boolean;
+    hingeRadius?: number;
+    showHandle?: boolean;
+    handleColor?: string;
+  }
+): void {
+  const halfT = (options.leafThick ?? 0.84) * 0.5;
+  const hOut: Pt = [leaf.hingeX + leaf.outX * halfT, leaf.hingeY + leaf.outY * halfT];
+  const tOut: Pt = [leaf.tipX + leaf.outX * halfT, leaf.tipY + leaf.outY * halfT];
+  const tIn: Pt = [leaf.tipX - leaf.outX * halfT, leaf.tipY - leaf.outY * halfT];
+  const hIn: Pt = [leaf.hingeX - leaf.outX * halfT, leaf.hingeY - leaf.outY * halfT];
+
+  if (leaf.openT > 0.04) {
+    const shAlpha = (0.28 * leaf.openT).toFixed(2);
+    const shPts: Pt[] = [
+      [hOut[0] - 0.55, hOut[1] + 0.75],
+      [tOut[0] - 0.55, tOut[1] + 0.75],
+      [tIn[0] - 0.55, tIn[1] + 0.75],
+      [hIn[0] - 0.55, hIn[1] + 0.75],
+    ];
+    fillPoly(ctx, shPts, `rgba(2,6,23,${shAlpha})`, deform);
+  }
+
+  fillPoly(
+    ctx,
+    [hOut, tOut, tIn, hIn],
+    options.fillColor,
+    deform,
+    options.borderColor ?? '#0f172a',
+    options.borderWidth ?? 0.42
+  );
+
+  if (options.innerTrimColor !== '') {
+    strokePoly(
+      ctx,
+      [
+        [
+          leaf.hingeX - leaf.outX * (halfT * 0.65) + leaf.dirX * 0.35,
+          leaf.hingeY - leaf.outY * (halfT * 0.65) + leaf.dirY * 0.35,
+        ],
+        [
+          leaf.tipX - leaf.outX * (halfT * 0.65) - leaf.dirX * 0.35,
+          leaf.tipY - leaf.outY * (halfT * 0.65) - leaf.dirY * 0.35,
+        ],
+      ],
+      options.innerTrimColor ?? '#1e293b',
+      0.34,
+      deform
+    );
+  }
+
+  if (options.glassStripeColor) {
+    strokePoly(
+      ctx,
+      [
+        [leaf.hingeX + leaf.dirX * 0.9, leaf.hingeY + leaf.dirY * 0.9],
+        [leaf.tipX - leaf.dirX * 0.85, leaf.tipY - leaf.dirY * 0.85],
+      ],
+      options.glassStripeColor,
+      0.46,
+      deform
+    );
+  }
+
+  if (options.showHinge !== false) {
+    drawDeformedDot(
+      ctx,
+      leaf.hingeX,
+      leaf.hingeY,
+      options.hingeRadius ?? 0.4,
+      '#1e293b',
+      deform,
+      '#64748b',
+      0.22
+    );
+  }
+
+  if (options.showHandle) {
+    const hx = leaf.tipX - leaf.dirX * 0.8 + leaf.outX * (halfT + 0.14);
+    const hy = leaf.tipY - leaf.dirY * 0.8 + leaf.outY * (halfT + 0.14);
+    drawDeformedDot(
+      ctx,
+      hx,
+      hy,
+      0.32,
+      options.handleColor ?? '#111827',
+      deform,
+      '#cbd5e1',
+      0.2
+    );
+  }
+}

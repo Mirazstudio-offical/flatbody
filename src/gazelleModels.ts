@@ -15,6 +15,7 @@ import {
   GazelleInteriorLayout,
   getGazelleDoorVisualPose,
   GazelleDoorVisualPose,
+  getTruckBodyDoorVisualPose,
   getVehicleDoorProgress,
 } from './busInteriorSystem';
 import {
@@ -48,6 +49,7 @@ import {
   drawChromePipe,
   drawTreadedTire,
   drawRoadTrainMarkers,
+  drawArticulatedDoorLeaf,
 } from './vehicleModelPrimitives';
 
 export const REDRAWN_GAZELLE_TYPES = new Set<string>([
@@ -1753,17 +1755,53 @@ function renderGazelleSuperstructure(
   // Drop shadow of superstructure onto chassis rails & rear wheels
   drawBoxShadow(ctx, bx1, -bodyHW, bx2, bodyHW, 0.85, -0.5, 0.6, 0.34, deform);
 
-  const drawGazelleRearSwingDoors = (prog: number, leafColor: string, edgeColor: string) => {
-    if (prog <= 0.05) return;
-    const openAngle = prog * 1.62;
-    const leafL = bodyHW * 0.88;
-    for (const side of [-1, 1] as const) {
-      const hingeY = side * (bodyHW - 0.45);
-      const tipX = bx1 - Math.sin(openAngle) * leafL;
-      const tipY = hingeY + side * Math.cos(openAngle) * leafL * 0.22;
-      strokePoly(ctx, [[bx1, hingeY], [tipX, tipY]], edgeColor, 1.85, deform);
-      strokePoly(ctx, [[bx1, hingeY], [tipX, tipY]], leafColor, 1.05, deform);
-      drawDeformedDot(ctx, bx1, hingeY, 0.38, '#cbd5e1', deform, '#0f172a', 0.22);
+  const tbPose = getTruckBodyDoorVisualPose(car, null, rc);
+  const drawGazelleRearSwingDoors = (
+    leafColor: string,
+    edgeColor: string,
+    accentColor?: string,
+    drawSill = true
+  ) => {
+    if (!tbPose || !tbPose.rearLeaves) return;
+    if (!car.isPlayerInsideSaloon && tbPose.rearProg > 0.02) {
+      // Open rear doorway cavity & loading sill in exterior view
+      drawRoundedBox(
+        ctx,
+        bx1 + 0.05,
+        -tbPose.rearSpanHW + 0.2,
+        bx1 + 2.8,
+        tbPose.rearSpanHW - 0.2,
+        0.16,
+        '#090d16',
+        deform,
+        edgeColor,
+        0.36
+      );
+      if (drawSill) {
+        drawRoundedBox(
+          ctx,
+          bx1 + 0.18,
+          -Math.min(5.2, tbPose.rearSpanHW - 0.6),
+          bx1 + 1.1,
+          Math.min(5.2, tbPose.rearSpanHW - 0.6),
+          0.12,
+          '#eab308',
+          deform,
+          '#0f172a',
+          0.22
+        );
+      }
+    }
+    if (car.isPlayerInsideSaloon || tbPose.rearProg > 0.02) {
+      for (const leaf of tbPose.rearLeaves) {
+        drawArticulatedDoorLeaf(ctx, leaf, deform, {
+          fillColor: leafColor,
+          borderColor: edgeColor,
+          leafThick: 0.86,
+          showHandle: leaf.side > 0,
+          glassStripeColor: accentColor,
+        });
+      }
     }
   };
 
@@ -1799,7 +1837,7 @@ function renderGazelleSuperstructure(
 
     // Animated rear tailgate (closed vertical board vs dropped horizontal tailgate)
     if (tProg > 0.05) {
-      const dropLen = 3.6 * tProg;
+      const dropLen = tbPose ? tbPose.tailgateDropLen : 3.8 * tProg;
       drawRoundedBox(ctx, bx1 - dropLen, -bodyHW + 0.2, bx1 + 0.35, bodyHW - 0.2, 0.25, sideColor, deform, '#1e293b', 0.55);
       for (const cy of [-bodyHW + 0.9, bodyHW - 0.9]) {
         strokePoly(ctx, [[bx1 + 0.4, cy], [bx1 - dropLen + 0.4, cy]], '#cbd5e1', 0.45, deform);
@@ -1824,7 +1862,8 @@ function renderGazelleSuperstructure(
   // --------------------------------------------------------------------------
   if (bId === 'body_gazelle_tent') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
-    const rProg = getVehicleDoorProgress(car, 'rear');
+    const rProg = tbPose ? tbPose.rearProg : getVehicleDoorProgress(car, 'rear');
+    const rearSpanHW = tbPose ? tbPose.rearSpanHW : bodyHW - 0.55;
 
     if (car.isPlayerInsideSaloon) {
       // Cutaway euro-tent walls & subtle overhead bow hints (floor drawn in Pass 1)
@@ -1832,13 +1871,12 @@ function renderGazelleSuperstructure(
       drawRoundedBox(ctx, bx1, -bodyHW - 0.1, bx2, -bodyHW + wallT, 0.3, '#475569', deform, '#0f172a', 0.5);
       drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW + 0.1, 0.3, '#475569', deform, '#0f172a', 0.5);
       drawRoundedBox(ctx, bx2 - wallT, -bodyHW, bx2, bodyHW, 0.3, '#334155', deform, '#0f172a', 0.5);
-      for (const side of [-1, 1] as const) {
-        drawRoundedBox(ctx, bx1, side * (bodyHW - 2.1) - 1.1, bx1 + 1.1, side * (bodyHW - 2.1) + 1.1, 0.2, '#334155', deform, '#0f172a', 0.4);
-      }
+      drawRoundedBox(ctx, bx1, -bodyHW - 0.1, bx1 + 1.1, -rearSpanHW, 0.2, '#334155', deform, '#0f172a', 0.4);
+      drawRoundedBox(ctx, bx1, rearSpanHW, bx1 + 1.1, bodyHW + 0.1, 0.2, '#334155', deform, '#0f172a', 0.4);
       for (let rx = bx1 + 3.2; rx < bx2 - 2.0; rx += 5.4) {
         strokePoly(ctx, [[rx, -bodyHW + wallT], [rx, bodyHW - wallT]], 'rgba(148,163,184,0.18)', 0.45, deform);
       }
-      drawGazelleRearSwingDoors(rProg, '#cbd5e1', '#1e293b');
+      drawGazelleRearSwingDoors('#cbd5e1', '#1e293b', '#475569');
       return;
     }
 
@@ -1860,15 +1898,17 @@ function renderGazelleSuperstructure(
       }
     }
 
-    // Rear swing barn doors top edge & twin vertical locking bar cams
-    drawRoundedBox(ctx, bx1, -bodyHW + 0.2, bx1 + 0.95, bodyHW - 0.2, 0.2, '#cbd5e1', deform, '#1e293b', 0.4);
-    for (const ly of [-3.2, -1.0, 1.0, 3.2]) {
-      drawDeformedDot(ctx, bx1 + 0.25, ly, 0.34, '#334155', deform, '#0f172a', 0.22);
+    // Rear swing barn doors top edge & twin vertical locking bar cams (hidden when open)
+    if (rProg <= 0.02) {
+      drawRoundedBox(ctx, bx1, -bodyHW + 0.2, bx1 + 0.95, bodyHW - 0.2, 0.2, '#cbd5e1', deform, '#1e293b', 0.4);
+      for (const ly of [-3.2, -1.0, 1.0, 3.2]) {
+        drawDeformedDot(ctx, bx1 + 0.25, ly, 0.34, '#334155', deform, '#0f172a', 0.22);
+      }
     }
     for (const side of [-1, 1] as const) {
       drawDeformedDot(ctx, bx1 + 0.35, side * (bodyHW - 0.8), 0.42, optics.positionOn ? '#ef4444' : '#7f1d1d', deform);
     }
-    drawGazelleRearSwingDoors(rProg, '#cbd5e1', '#1e293b');
+    drawGazelleRearSwingDoors('#cbd5e1', '#1e293b', '#475569');
     return;
   }
 
@@ -1877,16 +1917,19 @@ function renderGazelleSuperstructure(
   // --------------------------------------------------------------------------
   if (bId === 'body_gazelle_box_iso') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
-    const rProg = getVehicleDoorProgress(car, 'rear');
+    const rProg = tbPose ? tbPose.rearProg : getVehicleDoorProgress(car, 'rear');
+    const rearSpanHW = tbPose ? tbPose.rearSpanHW : bodyHW - 0.55;
 
     if (car.isPlayerInsideSaloon) {
       const wallT = 1.45;
       drawRoundedBox(ctx, bx1, -bodyHW, bx2, -bodyHW + wallT, 0.35, '#e2e8f0', deform, '#475569', 0.55);
       drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW, 0.35, '#e2e8f0', deform, '#475569', 0.55);
       drawRoundedBox(ctx, bx2 - wallT, -bodyHW, bx2, bodyHW, 0.35, '#e2e8f0', deform, '#475569', 0.55);
+      drawRoundedBox(ctx, bx1, -bodyHW, bx1 + 1.1, -rearSpanHW, 0.2, '#cbd5e1', deform, '#475569', 0.45);
+      drawRoundedBox(ctx, bx1, rearSpanHW, bx1 + 1.1, bodyHW, 0.2, '#cbd5e1', deform, '#475569', 0.45);
       // Reefer unit overhanging cab
       drawRoundedBox(ctx, bx2 - 1.8, -4.4, bx2 + 1.55, 4.4, 0.7, '#f8fafc', deform, '#334155', 0.5);
-      drawGazelleRearSwingDoors(rProg, '#f1f5f9', '#475569');
+      drawGazelleRearSwingDoors('#f1f5f9', '#475569', '#94a3b8');
       return;
     }
 
@@ -1897,7 +1940,9 @@ function renderGazelleSuperstructure(
     // Aluminum perimeter edge trim & corner caps
     strokePoly(ctx, [[bx1 + 0.55, -bodyHW + 0.55], [bx2 - 0.55, -bodyHW + 0.55]], '#94a3b8', 0.65, deform);
     strokePoly(ctx, [[bx1 + 0.55, bodyHW - 0.55], [bx2 - 0.55, bodyHW - 0.55]], '#94a3b8', 0.65, deform);
-    strokePoly(ctx, [[bx1 + 0.55, -bodyHW + 0.55], [bx1 + 0.55, bodyHW - 0.55]], '#94a3b8', 0.65, deform);
+    if (rProg <= 0.02) {
+      strokePoly(ctx, [[bx1 + 0.55, -bodyHW + 0.55], [bx1 + 0.55, bodyHW - 0.55]], '#94a3b8', 0.65, deform);
+    }
     strokePoly(ctx, [[bx2 - 0.55, -bodyHW + 0.55], [bx2 - 0.55, bodyHW - 0.55]], '#94a3b8', 0.65, deform);
 
     for (let sx = bx1 + 6.5; sx < bx2 - 4.0; sx += 7.5) {
@@ -1915,7 +1960,7 @@ function renderGazelleSuperstructure(
       drawDeformedDot(ctx, bx1 + 0.35, side * (bodyHW - 0.75), 0.42, optics.positionOn ? '#ef4444' : '#7f1d1d', deform);
       drawDeformedDot(ctx, bx2 - 0.35, side * (bodyHW - 0.75), 0.42, optics.positionOn ? '#f8fafc' : '#94a3b8', deform);
     }
-    drawGazelleRearSwingDoors(rProg, '#f1f5f9', '#475569');
+    drawGazelleRearSwingDoors('#f1f5f9', '#475569', '#94a3b8');
     return;
   }
 
@@ -1925,30 +1970,36 @@ function renderGazelleSuperstructure(
   if (bId === 'body_gazelle_bread') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
     const breadBase = '#f3ead8';
-    const rProg = getVehicleDoorProgress(car, 'rear');
-    const sProg = getVehicleDoorProgress(car, 'side');
-    const midX = (bx1 + bx2) * 0.5;
+    const rProg = tbPose ? tbPose.rearProg : getVehicleDoorProgress(car, 'rear');
+    const sProg = tbPose ? tbPose.sideProg : getVehicleDoorProgress(car, 'side');
+    const rearSpanHW = tbPose ? tbPose.rearSpanHW : bodyHW - 0.55;
+    const sideGapX1 = tbPose ? tbPose.sideGapX1 : (bx1 + bx2) * 0.5 - 3.6;
+    const sideGapX2 = tbPose ? tbPose.sideGapX2 : (bx1 + bx2) * 0.5 + 3.6;
 
     if (car.isPlayerInsideSaloon) {
       const wallT = 1.45;
       drawRoundedBox(ctx, bx1, -bodyHW, bx2, -bodyHW + wallT, 0.3, breadBase, deform, '#78350f', 0.55);
       drawRoundedBox(ctx, bx2 - wallT, -bodyHW, bx2, bodyHW, 0.3, breadBase, deform, '#78350f', 0.55);
-      if (sProg > 0.12) {
-        drawRoundedBox(ctx, bx1, bodyHW - wallT, midX - 3.6, bodyHW, 0.25, breadBase, deform, '#78350f', 0.5);
-        drawRoundedBox(ctx, midX + 3.6, bodyHW - wallT, bx2, bodyHW, 0.25, breadBase, deform, '#78350f', 0.5);
-        // Swung-open side compartment door leaf
-        const ang = sProg * 1.48;
-        strokePoly(
-          ctx,
-          [[midX + 3.6, bodyHW], [midX + 3.6 + Math.cos(ang) * 7.2, bodyHW + Math.sin(ang) * 7.2]],
-          '#78350f',
-          1.45,
-          deform
-        );
+      drawRoundedBox(ctx, bx1, -bodyHW, bx1 + 1.1, -rearSpanHW, 0.2, breadBase, deform, '#78350f', 0.45);
+      drawRoundedBox(ctx, bx1, rearSpanHW, bx1 + 1.1, bodyHW, 0.2, breadBase, deform, '#78350f', 0.45);
+      if (sProg > 0.02) {
+        drawRoundedBox(ctx, bx1, bodyHW - wallT, sideGapX1, bodyHW, 0.25, breadBase, deform, '#78350f', 0.5);
+        drawRoundedBox(ctx, sideGapX2, bodyHW - wallT, bx2, bodyHW, 0.25, breadBase, deform, '#78350f', 0.5);
+        // Side compartment threshold step
+        drawRoundedBox(ctx, sideGapX1 + 0.15, bodyHW - 1.15, sideGapX2 - 0.15, bodyHW + 0.05, 0.12, '#d97706', deform, '#451a03', 0.25);
+        if (tbPose?.sideHingedLeaf) {
+          drawArticulatedDoorLeaf(ctx, tbPose.sideHingedLeaf, deform, {
+            fillColor: breadBase,
+            borderColor: '#78350f',
+            leafThick: 0.88,
+            showHandle: true,
+            glassStripeColor: '#92400e',
+          });
+        }
       } else {
         drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW, 0.3, breadBase, deform, '#78350f', 0.55);
       }
-      drawGazelleRearSwingDoors(rProg, breadBase, '#78350f');
+      drawGazelleRearSwingDoors(breadBase, '#78350f', '#92400e');
       return;
     }
 
@@ -1956,26 +2007,26 @@ function renderGazelleSuperstructure(
     drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.45, createRoofGradient(ctx, bodyHW, breadBase), deform, '#78350f', 0.62);
     drawCorrugatedDeck(ctx, bx1 + 0.9, -bodyHW + 0.8, bx2 - 0.9, bodyHW - 0.8, 3.4, 'transverse', deform, 0.22, 0.14);
 
-    for (const side of [-1, 1] as const) {
-      strokePoly(ctx, [[bx1 + 0.6, side * (bodyHW - 0.55)], [bx2 - 0.6, side * (bodyHW - 0.55)]], '#92400e', 0.95, deform);
-      if (side > 0) {
-        const bayCount = 4;
-        for (let bi = 0; bi < bayCount; bi++) {
-          const dX = bx1 + 1.2 + ((bi + 0.5) / bayCount) * (bx2 - bx1 - 2.4);
-          drawRoundedBox(ctx, dX - 0.6, bodyHW - 0.25, dX + 0.6, bodyHW + 0.25, 0.15, '#1e293b', deform);
-        }
-      }
+    strokePoly(ctx, [[bx1 + 0.6, -(bodyHW - 0.55)], [bx2 - 0.6, -(bodyHW - 0.55)]], '#92400e', 0.95, deform);
+    if (sProg > 0.02) {
+      // Split right-side brown stripe around open side loading bay + show dark open cavity & sill
+      strokePoly(ctx, [[bx1 + 0.6, bodyHW - 0.55], [sideGapX1, bodyHW - 0.55]], '#92400e', 0.95, deform);
+      strokePoly(ctx, [[sideGapX2, bodyHW - 0.55], [bx2 - 0.6, bodyHW - 0.55]], '#92400e', 0.95, deform);
+      drawRoundedBox(ctx, sideGapX1 + 0.1, bodyHW - 2.35, sideGapX2 - 0.1, bodyHW + 0.1, 0.14, '#090d16', deform, '#78350f', 0.34);
+      drawRoundedBox(ctx, sideGapX1 + 0.25, bodyHW - 1.05, sideGapX2 - 0.25, bodyHW - 0.1, 0.1, '#d97706', deform);
+    } else {
+      strokePoly(ctx, [[bx1 + 0.6, bodyHW - 0.55], [bx2 - 0.6, bodyHW - 0.55]], '#92400e', 0.95, deform);
+      drawRoundedBox(ctx, sideGapX1 + 0.8, bodyHW - 0.22, sideGapX1 + 2.0, bodyHW + 0.22, 0.12, '#1e293b', deform);
     }
 
-    if (sProg > 0.05) {
-      const ang = sProg * 1.48;
-      strokePoly(
-        ctx,
-        [[midX + 3.6, bodyHW], [midX + 3.6 + Math.cos(ang) * 7.2, bodyHW + Math.sin(ang) * 7.2]],
-        '#78350f',
-        1.45,
-        deform
-      );
+    if (sProg > 0.02 && tbPose?.sideHingedLeaf) {
+      drawArticulatedDoorLeaf(ctx, tbPose.sideHingedLeaf, deform, {
+        fillColor: breadBase,
+        borderColor: '#78350f',
+        leafThick: 0.88,
+        showHandle: true,
+        glassStripeColor: '#92400e',
+      });
     }
 
     const ventX1 = bx1 + (bx2 - bx1) * 0.30;
@@ -1984,7 +2035,7 @@ function renderGazelleSuperstructure(
       drawDeformedDot(ctx, vx, 0, 1.55, '#cbd5e1', deform, '#475569', 0.45);
       drawDeformedDot(ctx, vx, 0, 0.65, '#64748b', deform);
     }
-    drawGazelleRearSwingDoors(rProg, breadBase, '#78350f');
+    drawGazelleRearSwingDoors(breadBase, '#78350f', '#92400e');
     return;
   }
 
@@ -2071,14 +2122,17 @@ function renderGazelleSuperstructure(
   if (bId === 'body_gazelle_utility') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
     const utilColor = car.color || '#eab308';
-    const rProg = getVehicleDoorProgress(car, 'rear');
+    const rProg = tbPose ? tbPose.rearProg : getVehicleDoorProgress(car, 'rear');
+    const rearSpanHW = tbPose ? tbPose.rearSpanHW : bodyHW - 0.55;
 
     if (car.isPlayerInsideSaloon) {
       const wallT = 1.45;
       drawRoundedBox(ctx, bx1, -bodyHW, bx2, -bodyHW + wallT, 0.35, utilColor, deform, shadePaint(utilColor, -0.45), 0.55);
       drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW, 0.35, utilColor, deform, shadePaint(utilColor, -0.45), 0.55);
       drawRoundedBox(ctx, bx2 - wallT, -bodyHW, bx2, bodyHW, 0.35, utilColor, deform, shadePaint(utilColor, -0.45), 0.55);
-      drawGazelleRearSwingDoors(rProg, utilColor, shadePaint(utilColor, -0.45));
+      drawRoundedBox(ctx, bx1, -bodyHW, bx1 + 1.1, -rearSpanHW, 0.2, utilColor, deform, shadePaint(utilColor, -0.45), 0.45);
+      drawRoundedBox(ctx, bx1, rearSpanHW, bx1 + 1.1, bodyHW, 0.2, utilColor, deform, shadePaint(utilColor, -0.45), 0.45);
+      drawGazelleRearSwingDoors(utilColor, shadePaint(utilColor, -0.45), '#dc2626');
       return;
     }
 
@@ -2098,7 +2152,9 @@ function renderGazelleSuperstructure(
     for (const side of [-1, 1] as const) {
       strokePoly(ctx, [[bx1 + 0.6, side * (bodyHW - 0.55)], [bx2 - 0.6, side * (bodyHW - 0.55)]], '#dc2626', 0.9, deform);
     }
-    strokePoly(ctx, [[bx1 + 0.55, -bodyHW + 0.7], [bx1 + 0.55, bodyHW - 0.7]], '#dc2626', 0.85, deform);
+    if (rProg <= 0.02) {
+      strokePoly(ctx, [[bx1 + 0.55, -bodyHW + 0.7], [bx1 + 0.55, bodyHW - 0.7]], '#dc2626', 0.85, deform);
+    }
 
     const rackX1 = bx1 + 1.4;
     const rackX2 = bx2 - 1.4;
@@ -2131,7 +2187,7 @@ function renderGazelleSuperstructure(
     drawRoundedBox(ctx, rackX1 + 1.8, 1.2, rackX2 - 2.6, 3.1, 0.85, '#0284c7', deform, '#0f172a', 0.4);
     drawRoundedBox(ctx, rackX1 + 1.8, 3.7, rackX2 - 2.6, 5.6, 0.85, '#dc2626', deform, '#0f172a', 0.4);
     drawRoundedBox(ctx, rackX1 + 0.6, 6.2, rackX2 - 0.6, 7.6, 0.55, '#64748b', deform, '#0f172a', 0.38);
-    drawGazelleRearSwingDoors(rProg, utilColor, shadePaint(utilColor, -0.45));
+    drawGazelleRearSwingDoors(utilColor, shadePaint(utilColor, -0.45), '#dc2626');
     return;
   }
 

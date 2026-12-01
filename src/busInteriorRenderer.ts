@@ -2,6 +2,8 @@ import type { VehicleRenderContext } from './vehicleArchetypes';
 import {
   getCityBusInteriorLayout,
   getMinibusInteriorLayout,
+  getCityBusDoorsVisualPose,
+  getMinibusDoorVisualPose,
 } from './busInteriorSystem';
 import {
   Pt,
@@ -15,6 +17,7 @@ import {
   drawBoxShadow,
   createGlassGradient,
   drawGlassGlint,
+  drawArticulatedDoorLeaf,
 } from './vehicleModelPrimitives';
 
 // ============================================================================
@@ -829,12 +832,15 @@ function renderCityBusInteriorUpper(
     deform
   );
 
-  // Right side window rail segments leaving exact door gaps at doorFrontX, doorMidX, doorRearX
+  const doorsPose = getCityBusDoorsVisualPose(car);
+  const [frontEntry, midEntry, rearEntry] = doorsPose.doors;
+
+  // Right side window rail segments leaving exact door gaps at rear, mid, front doors
   const rSegments: [number, number][] = [
-    [rX + 2.0, cb.doorRearX - 4.2],
-    [cb.doorRearX + 4.2, cb.doorMidX - 4.5],
-    [cb.doorMidX + 4.5, cb.doorFrontX - 4.0],
-    [cb.doorFrontX + 4.0, wsRear + 0.4],
+    [rX + 2.0, rearEntry.gapX1 - 0.1],
+    [rearEntry.gapX2 + 0.1, midEntry.gapX1 - 0.1],
+    [midEntry.gapX2 + 0.1, frontEntry.gapX1 - 0.1],
+    [frontEntry.gapX2 + 0.1, wsRear + 0.4],
   ];
   for (const [sx1, sx2] of rSegments) {
     if (sx2 > sx1 + 1.0) {
@@ -850,66 +856,19 @@ function renderCityBusInteriorUpper(
     drawRoundedBox(ctx, px - 0.35, -wallIn - 0.1, px + 0.35, -wallIn + 0.42, 0.1, '#dc2626', deform);
   }
 
-  // 3 pneumatic boarding doors on right flank (+Y) with dynamic open/close animation
-  const fProg = typeof (car as any).frontDoorProgress === 'number' ? (car as any).frontDoorProgress : ((car as any).frontDoorOpen ? 1 : 0);
-  const mProg = typeof (car as any).midDoorProgress === 'number' ? (car as any).midDoorProgress : ((car as any).midDoorOpen ? 1 : 0);
-  const rProg = typeof (car as any).rearDoorsProgress === 'number' ? (car as any).rearDoorsProgress : ((car as any).rearDoorsOpen ? 1 : 0);
-
-  const busDoorsData = [
-    { dx: cb.doorFrontX, halfSpan: 3.8, prog: fProg },
-    { dx: cb.doorMidX, halfSpan: 4.3, prog: mProg },
-    { dx: cb.doorRearX, halfSpan: 4.0, prog: rProg },
-  ] as const;
-
-  for (const { dx, halfSpan, prog } of busDoorsData) {
-    if (prog > 0.08) {
-      const swingY = 1.9 * prog;
-      const fwdSwingX = 0.6 * prog;
-      // Forward leaf swung open
-      fillPoly(
-        ctx,
-        [
-          [dx + halfSpan - 0.2, halfW - 0.2],
-          [dx + halfSpan + fwdSwingX, halfW + swingY],
-          [dx + halfSpan + fwdSwingX - 0.4, halfW + swingY + 0.3],
-          [dx + halfSpan - 0.6, halfW + 0.1],
-        ],
-        '#1e293b',
-        deform,
-        '#090d16',
-        0.35
-      );
-      // Rearward leaf swung open
-      fillPoly(
-        ctx,
-        [
-          [dx - halfSpan + 0.2, halfW - 0.2],
-          [dx - halfSpan - fwdSwingX, halfW + swingY],
-          [dx - halfSpan - fwdSwingX + 0.4, halfW + swingY + 0.3],
-          [dx - halfSpan + 0.6, halfW + 0.1],
-        ],
-        '#1e293b',
-        deform,
-        '#090d16',
-        0.35
-      );
-    } else {
-      // Closed flush pneumatic doors with tinted glass panes & black center seal
-      drawRoundedBox(
-        ctx,
-        dx - halfSpan + 0.15,
-        halfW - 0.95,
-        dx + halfSpan - 0.15,
-        halfW - 0.05,
-        0.2,
-        '#0f172a',
-        deform,
-        '#334155',
-        0.35
-      );
-      strokePoly(ctx, [[dx, halfW - 0.95], [dx, halfW - 0.05]], '#020617', 0.5, deform);
-      drawRoundedBox(ctx, dx - halfSpan + 0.6, halfW - 0.85, dx - 0.4, halfW - 0.15, 0.15, 'rgba(56,189,248,0.55)', deform);
-      drawRoundedBox(ctx, dx + 0.4, halfW - 0.85, dx + halfSpan - 0.6, halfW - 0.15, 0.15, 'rgba(56,189,248,0.55)', deform);
+  // 3 articulated pneumatic boarding door pairs on right flank (+Y)
+  for (const entry of doorsPose.doors) {
+    for (const leaf of entry.leaves) {
+      drawArticulatedDoorLeaf(ctx, leaf, deform, {
+        leafThick: 0.86,
+        fillColor: '#0f172a',
+        borderColor: '#334155',
+        borderWidth: 0.38,
+        innerTrimColor: '#1e293b',
+        glassStripeColor: 'rgba(56,189,248,0.62)',
+        showHinge: true,
+        hingeRadius: 0.34,
+      });
     }
   }
 
@@ -1010,8 +969,9 @@ function renderMinibusInteriorUpper(
   drawRoundedBox(ctx, rX + 1.5, -halfW + 0.15, wsRear + 0.4, -wallIn + 0.15, 0.2, '#0f172a', deform, '#020617', 0.38);
   strokePoly(ctx, [[rX + 2.5, -halfW + 0.62], [wsRear - 0.4, -halfW + 0.62]], 'rgba(56,189,248,0.48)', 0.65, deform);
 
-  const doorX1 = mb.doorSlideX - 3.8;
-  const doorX2 = mb.doorSlideX + 3.8;
+  const doorPose = getMinibusDoorVisualPose(car, mb, rX);
+  const doorX1 = doorPose.gapX1;
+  const doorX2 = doorPose.gapX2;
   drawRoundedBox(ctx, rX + 1.5, wallIn - 0.15, doorX1, halfW - 0.15, 0.2, '#0f172a', deform, '#020617', 0.38);
   strokePoly(ctx, [[rX + 2.5, halfW - 0.62], [doorX1 - 0.6, halfW - 0.62]], 'rgba(56,189,248,0.48)', 0.65, deform);
   drawRoundedBox(ctx, doorX2, wallIn - 0.15, wsRear + 0.4, halfW - 0.15, 0.2, '#0f172a', deform, '#020617', 0.38);
@@ -1022,35 +982,38 @@ function renderMinibusInteriorUpper(
     strokePoly(ctx, [[px, -halfW + 0.15], [px, -wallIn + 0.15]], shadePaint(baseColor, -0.12), 0.72, deform);
   }
 
-  // Sliding side door leaf with dynamic animation
-  const sProg = typeof (car as any).sideDoorProgress === 'number' ? (car as any).sideDoorProgress : ((car as any).sideDoorOpen ? 1 : 0);
-  const slideOffX = -7.6 * sProg;
-  const slideY = halfW + (sProg > 0.02 ? 0.35 : -0.55);
-  drawRoundedBox(
-    ctx,
-    doorX1 + slideOffX,
-    slideY - 0.45,
-    doorX2 + slideOffX,
-    slideY + 0.45,
-    0.22,
-    shadePaint(baseColor, -0.08),
-    deform,
-    '#090d16',
-    0.38
-  );
-  strokePoly(ctx, [[doorX1 + slideOffX + 0.8, slideY], [doorX2 + slideOffX - 0.8, slideY]], 'rgba(56,189,248,0.45)', 0.35, deform);
+  // Sliding side door leaf with pop-and-slide roller animation
+  {
+    const sx1 = doorPose.slideDoorX1;
+    const sx2 = doorPose.slideDoorX2;
+    const syIn = doorPose.slideDoorInY;
+    const syOut = doorPose.slideDoorOutY;
+    if (doorPose.slidePopT > 0.08) {
+      for (const bx of [sx1 + 0.8, sx2 - 0.8]) {
+        strokePoly(ctx, [[bx, doorPose.cabHW - 0.15], [bx, syIn + 0.2]], '#1e293b', 0.45, deform);
+      }
+      drawBoxShadow(ctx, sx1, syIn, sx2, syOut, 0.2, -0.35, 0.7, 0.26 * doorPose.slidePopT, deform);
+    }
+    drawRoundedBox(ctx, sx1, syIn, sx2, syOut, 0.2, shadePaint(baseColor, -0.06), deform, '#090d16', 0.42);
+    strokePoly(ctx, [[sx1 + 0.5, (syIn + syOut) * 0.5], [sx2 - 0.5, (syIn + syOut) * 0.5]], 'rgba(56,189,248,0.58)', 0.45, deform);
+    drawRoundedBox(ctx, sx2 - 1.7, syOut - 0.15, sx2 - 0.45, syOut + 0.2, 0.1, '#111827', deform);
+  }
 
-  // Twin rear doors with dynamic animation
-  const rProg = typeof (car as any).rearDoorsProgress === 'number' ? (car as any).rearDoorsProgress : ((car as any).rearDoorsOpen ? 1 : 0);
-  if (rProg > 0.08) {
-    const openAngle = rProg * 1.5;
-    const leafL = halfW * 0.42;
-    const leftTipX = rX - Math.sin(openAngle) * leafL;
-    const leftTipY = -halfW * 0.45 - Math.cos(openAngle) * leafL;
-    strokePoly(ctx, [[rX, -halfW * 0.45], [leftTipX, leftTipY]], shadePaint(baseColor, -0.15), 1.2, deform);
-    const rightTipX = rX - Math.sin(openAngle) * leafL;
-    const rightTipY = halfW * 0.45 + Math.cos(openAngle) * leafL;
-    strokePoly(ctx, [[rX, halfW * 0.45], [rightTipX, rightTipY]], shadePaint(baseColor, -0.15), 1.2, deform);
+  // Articulated rear corner pillars outside barn hinges + twin barn doors
+  drawRoundedBox(ctx, rX + 0.25, -halfW + 0.15, rX + 1.8, -doorPose.rearSpanHW - 0.05, 0.2, shadePaint(baseColor, -0.14), deform, '#090d16', 0.38);
+  drawRoundedBox(ctx, rX + 0.25, doorPose.rearSpanHW + 0.05, rX + 1.8, halfW - 0.15, 0.2, shadePaint(baseColor, -0.14), deform, '#090d16', 0.38);
+  for (const leaf of doorPose.rearLeaves) {
+    drawArticulatedDoorLeaf(ctx, leaf, deform, {
+      leafThick: 0.82,
+      fillColor: shadePaint(baseColor, -0.06),
+      borderColor: shadePaint(baseColor, -0.45),
+      borderWidth: 0.42,
+      innerTrimColor: '#1e293b',
+      glassStripeColor: 'rgba(56,189,248,0.62)',
+      showHinge: true,
+      hingeRadius: 0.4,
+      showHandle: leaf.side > 0,
+    });
   }
 
   // 2. Front Panoramic Windshield, Amber Route Display & Mirrors
@@ -1088,9 +1051,6 @@ function renderMinibusInteriorUpper(
     strokePoly(ctx, [[mBaseX - 0.7, mBaseY], [mTipX, mTipY], [mBaseX + 1.0, mBaseY]], '#0f172a', 0.72, deform);
     drawRoundedBox(ctx, mTipX - 1.15, mTipY - 0.58, mTipX + 1.15, mTipY + 0.58, 0.4, '#1e293b', deform, '#475569', 0.32);
   }
-
-  // Rear barn-door header frame
-  drawRoundedBox(ctx, rX + 0.2, -wallIn, rX + 1.8, wallIn, 0.25, shadePaint(baseColor, -0.14), deform, '#090d16', 0.4);
 
   // 3. Semi-Transparent Overhead Handrails & Dome Strips
   ctx.save();

@@ -9,7 +9,7 @@ import {
   type TruckFrameVariant,
   type TruckBodyVariant
 } from './truckChassisVariants';
-import { getVehicleDoorProgress } from './busInteriorSystem';
+import { getVehicleDoorProgress, getTruckBodyDoorVisualPose } from './busInteriorSystem';
 export { getTruckFrameAxlePositions } from './truckChassisVariants';
 export {
   getVehicleBasePolygon,
@@ -19,7 +19,7 @@ export {
 } from './vehicleArchetypes';
 export type { VehicleRenderContext } from './vehicleArchetypes';
 import type { VehicleRenderContext } from './vehicleArchetypes';
-import { shadePaint } from './vehicleModelPrimitives';
+import { shadePaint, drawArticulatedDoorLeaf } from './vehicleModelPrimitives';
 import {
   renderWheeledAsphaltPaver,
   renderHeavyTandemRoller,
@@ -1338,18 +1338,31 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     const boxL = Math.max(12, boxX2 - boxX1);
     const boxW = halfW * 2 - 0.8;
     const halfBoxW = boxW / 2;
-    const rProg = getVehicleDoorProgress(car, 'rear');
+    const tbPose = getTruckBodyDoorVisualPose(car, null, rc);
+    const rProg = tbPose ? tbPose.rearProg : getVehicleDoorProgress(car, 'rear');
+    const rearSpanHW = tbPose ? tbPose.rearSpanHW : halfBoxW - 0.55;
 
     const drawBoxRearDoors = () => {
-      if (rProg <= 0.05) return;
-      const openAngle = rProg * 1.62;
-      const leafL = halfBoxW * 0.86;
-      for (const side of [-1, 1] as const) {
-        const hingeY = side * (halfBoxW - 0.5);
-        const tipX = boxX1 - Math.sin(openAngle) * leafL;
-        const tipY = hingeY + side * Math.cos(openAngle) * leafL * 0.22;
-        drawDeformedLine(boxX1, hingeY, tipX, tipY, '#475569', 2.0);
-        drawDeformedLine(boxX1, hingeY, tipX, tipY, '#f8fafc', 1.1);
+      if (!car.isPlayerInsideSaloon && rProg > 0.02) {
+        drawDeformedRect(boxX1 + 0.05, -rearSpanHW + 0.2, 2.8, rearSpanHW * 2 - 0.4, '#090d16');
+        drawDeformedRect(
+          boxX1 + 0.18,
+          -Math.min(5.2, rearSpanHW - 0.6),
+          0.9,
+          Math.min(10.4, rearSpanHW * 2 - 1.2),
+          '#eab308'
+        );
+      }
+      if ((car.isPlayerInsideSaloon || rProg > 0.02) && tbPose?.rearLeaves) {
+        for (const leaf of tbPose.rearLeaves) {
+          drawArticulatedDoorLeaf(ctx, leaf, deform, {
+            fillColor: '#f8fafc',
+            borderColor: '#475569',
+            leafThick: 0.9,
+            showHandle: leaf.side > 0,
+            glassStripeColor: '#cbd5e1',
+          });
+        }
       }
     };
 
@@ -1368,11 +1381,12 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     if (car.isPlayerInsideSaloon) {
       // Cutaway mode: floor drawn in Pass 1; draw insulated perimeter walls & rear door frame
       const wt = 1.3;
+      const jambH = Math.max(1.0, halfBoxW - rearSpanHW);
       drawDeformedRect(boxX1, -halfBoxW, boxL, wt, '#e2e8f0');
       drawDeformedRect(boxX1, halfBoxW - wt, boxL, wt, '#e2e8f0');
       drawDeformedRect(boxX2 - wt, -halfBoxW, wt, boxW, '#e2e8f0');
-      drawDeformedRect(boxX1, -halfBoxW, 1.1, 2.2, '#64748b');
-      drawDeformedRect(boxX1, halfBoxW - 2.2, 1.1, 2.2, '#64748b');
+      drawDeformedRect(boxX1, -halfBoxW, 1.1, jambH, '#64748b');
+      drawDeformedRect(boxX1, rearSpanHW, 1.1, jambH, '#64748b');
       drawDeformedLine(boxX1, -halfBoxW, boxX2, -halfBoxW, '#475569', 0.9);
       drawDeformedLine(boxX1, halfBoxW, boxX2, halfBoxW, '#475569', 0.9);
       drawBoxRearDoors();
@@ -1391,7 +1405,13 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     drawDeformedRect(boxX1, -halfBoxW, boxL, 1.1, '#94a3b8');
     drawDeformedRect(boxX1, halfBoxW - 1.1, boxL, 1.1, '#94a3b8');
     drawDeformedRect(boxX2 - 1.0, -halfBoxW, 1.0, boxW, '#94a3b8');
-    drawDeformedRect(boxX1, -halfBoxW, 1.2, boxW, '#64748b');
+    if (rProg <= 0.02) {
+      drawDeformedRect(boxX1, -halfBoxW, 1.2, boxW, '#64748b');
+    } else {
+      const jambH = Math.max(1.0, halfBoxW - rearSpanHW);
+      drawDeformedRect(boxX1, -halfBoxW, 1.2, jambH, '#64748b');
+      drawDeformedRect(boxX1, rearSpanHW, 1.2, jambH, '#64748b');
+    }
     [
       [boxX1, -halfBoxW],
       [boxX1, halfBoxW - 1.4],
@@ -1415,14 +1435,16 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
 
     drawDeformedRect(boxX1 + 2.5, -1.6, boxL - 5.0, 3.2, 'rgba(226, 232, 240, 0.55)');
 
-    drawDeformedLine(boxX1 + 0.3, -halfBoxW + 0.8, boxX1 + 0.3, halfBoxW - 0.8, '#0f172a', 0.9);
-    drawDeformedLine(boxX1, 0, boxX1 + 1.2, 0, '#0f172a', 0.9);
-    [-halfBoxW + 0.6, -halfBoxW + 2.2, halfBoxW - 2.8, halfBoxW - 1.2].forEach(hy => {
-      drawDeformedRect(boxX1 - 0.4, hy, 1.0, 0.7, '#64748b');
-    });
-    [-2.4, -1.2, 1.2, 2.4].forEach(ly => {
-      drawDeformedRect(boxX1 - 0.5, ly - 0.35, 0.7, 0.7, '#cbd5e1');
-    });
+    if (rProg <= 0.02) {
+      drawDeformedLine(boxX1 + 0.3, -halfBoxW + 0.8, boxX1 + 0.3, halfBoxW - 0.8, '#0f172a', 0.9);
+      drawDeformedLine(boxX1, 0, boxX1 + 1.2, 0, '#0f172a', 0.9);
+      [-halfBoxW + 0.6, -halfBoxW + 2.2, halfBoxW - 2.8, halfBoxW - 1.2].forEach(hy => {
+        drawDeformedRect(boxX1 - 0.4, hy, 1.0, 0.7, '#64748b');
+      });
+      [-2.4, -1.2, 1.2, 2.4].forEach(ly => {
+        drawDeformedRect(boxX1 - 0.5, ly - 0.35, 0.7, 0.7, '#cbd5e1');
+      });
+    }
     drawDeformedRect(boxX1 - 0.9, -halfBoxW + 0.5, 0.9, 2.2, '#0f172a');
     drawDeformedRect(boxX1 - 0.9, halfBoxW - 2.7, 0.9, 2.2, '#0f172a');
 
@@ -3685,29 +3707,43 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     const bedL = Math.max(12, bedX2 - bedX1);
     const bedW = halfW * 2 - 0.8;
     const halfBedW = bedW / 2;
-    const rProg = getVehicleDoorProgress(car, 'rear');
+    const tbPose = getTruckBodyDoorVisualPose(car, null, rc);
+    const rProg = tbPose ? tbPose.rearProg : getVehicleDoorProgress(car, 'rear');
+    const rearSpanHW = tbPose ? tbPose.rearSpanHW : halfBedW - 0.55;
 
     const drawCoveredRearDoors = () => {
-      if (rProg <= 0.05) return;
-      const openAngle = rProg * 1.62;
-      const leafL = halfBedW * 0.86;
-      for (const side of [-1, 1] as const) {
-        const hingeY = side * (halfBedW - 0.5);
-        const tipX = bedX1 - Math.sin(openAngle) * leafL;
-        const tipY = hingeY + side * Math.cos(openAngle) * leafL * 0.22;
-        drawDeformedLine(bedX1, hingeY, tipX, tipY, '#271003', 2.0);
-        drawDeformedLine(bedX1, hingeY, tipX, tipY, '#78350f', 1.1);
+      if (!car.isPlayerInsideSaloon && rProg > 0.02) {
+        drawDeformedRect(bedX1 + 0.05, -rearSpanHW + 0.2, 2.8, rearSpanHW * 2 - 0.4, '#090d16');
+        drawDeformedRect(
+          bedX1 + 0.18,
+          -Math.min(5.2, rearSpanHW - 0.6),
+          0.9,
+          Math.min(10.4, rearSpanHW * 2 - 1.2),
+          '#eab308'
+        );
+      }
+      if ((car.isPlayerInsideSaloon || rProg > 0.02) && tbPose?.rearLeaves) {
+        for (const leaf of tbPose.rearLeaves) {
+          drawArticulatedDoorLeaf(ctx, leaf, deform, {
+            fillColor: '#78350f',
+            borderColor: '#271003',
+            leafThick: 0.9,
+            showHandle: leaf.side > 0,
+            glassStripeColor: '#92400e',
+          });
+        }
       }
     };
 
     if (car.isPlayerInsideSaloon) {
       // Cutaway mode: floor + benches + stove drawn in Pass 1; draw timber side walls & rear doors
       const wt = 1.4;
+      const jambH = Math.max(1.0, halfBedW - rearSpanHW);
       drawDeformedRect(bedX1, -halfBedW, bedL, wt, '#451a03');
       drawDeformedRect(bedX1, halfBedW - wt, bedL, wt, '#451a03');
       drawDeformedRect(bedX2 - wt, -halfBedW, wt, bedW, '#271003');
-      drawDeformedRect(bedX1, -halfBedW, 1.2, 2.2, '#271003');
-      drawDeformedRect(bedX1, halfBedW - 2.2, 1.2, 2.2, '#271003');
+      drawDeformedRect(bedX1, -halfBedW, 1.2, jambH, '#271003');
+      drawDeformedRect(bedX1, rearSpanHW, 1.2, jambH, '#271003');
       drawCoveredRearDoors();
       return;
     }
@@ -3716,15 +3752,17 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     drawDeformedRect(bedX1 - 0.4, -halfBedW - 0.4, bedL + 0.8, bedW + 0.8, 'rgba(2, 6, 23, 0.45)');
     drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#451a03');
     drawDeformedRect(bedX2 - 1.5, -halfBedW, 1.5, bedW, '#271003');
-    drawDeformedRect(bedX1, -halfBedW, 1.6, bedW, '#271003');
-    drawDeformedLine(bedX1 + 0.8, -halfBedW + 1, bedX1 + 0.8, halfBedW - 1, '#78350f', 0.8);
-    drawDeformedLine(bedX1, 0, bedX1 + 1.6, 0, '#0f172a', 1.0);
-    drawDeformedRect(bedX1 - 0.4, -halfBedW * 0.7, 1.0, 1.4, '#1e293b');
-    drawDeformedRect(bedX1 - 0.4, halfBedW * 0.7 - 1.4, 1.0, 1.4, '#1e293b');
-    drawDeformedCircle(bedX1 + 0.4, 0.8, 0.5, '#cbd5e1');
+    if (rProg <= 0.02) {
+      drawDeformedRect(bedX1, -halfBedW, 1.6, bedW, '#271003');
+      drawDeformedLine(bedX1 + 0.8, -halfBedW + 1, bedX1 + 0.8, halfBedW - 1, '#78350f', 0.8);
+      drawDeformedLine(bedX1, 0, bedX1 + 1.6, 0, '#0f172a', 1.0);
+      drawDeformedRect(bedX1 - 0.4, -halfBedW * 0.7, 1.0, 1.4, '#1e293b');
+      drawDeformedRect(bedX1 - 0.4, halfBedW * 0.7 - 1.4, 1.0, 1.4, '#1e293b');
+      drawDeformedCircle(bedX1 + 0.4, 0.8, 0.5, '#cbd5e1');
+    }
 
     // 2. Corrugated Slate Roof
-    const roofX1 = bedX1 - 0.5;
+    const roofX1 = rProg > 0.02 ? bedX1 + 1.1 : bedX1 - 0.5;
     const roofX2 = bedX2 + 0.5;
     const roofL = roofX2 - roofX1;
     const roofW = bedW + 1.0;
@@ -4679,28 +4717,43 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     const vaultW = halfW * 2 - 0.8;
     const halfVaultW = vaultW / 2;
     const vaultBaseColor = car.color || '#cbd5e1';
-    const rProg = getVehicleDoorProgress(car, 'rear');
+    const tbPose = getTruckBodyDoorVisualPose(car, null, rc);
+    const rProg = tbPose ? tbPose.rearProg : getVehicleDoorProgress(car, 'rear');
+    const rearSpanHW = tbPose ? tbPose.rearSpanHW : halfVaultW - 0.55;
 
     const drawArmoredRearDoors = () => {
-      if (rProg <= 0.05) return;
-      const openAngle = rProg * 1.58;
-      const leafL = halfVaultW * 0.82;
-      for (const side of [-1, 1] as const) {
-        const hingeY = side * (halfVaultW - 0.55);
-        const tipX = vaultX1 - Math.sin(openAngle) * leafL;
-        const tipY = hingeY + side * Math.cos(openAngle) * leafL * 0.22;
-        drawDeformedLine(vaultX1, hingeY, tipX, tipY, '#0f172a', 2.2);
-        drawDeformedLine(vaultX1, hingeY, tipX, tipY, vaultBaseColor, 1.2);
+      if (!car.isPlayerInsideSaloon && rProg > 0.02) {
+        drawDeformedRect(vaultX1 + 0.05, -rearSpanHW + 0.2, 2.8, rearSpanHW * 2 - 0.4, '#090d16');
+        drawDeformedRect(
+          vaultX1 + 0.18,
+          -Math.min(5.2, rearSpanHW - 0.6),
+          0.9,
+          Math.min(10.4, rearSpanHW * 2 - 1.2),
+          '#eab308'
+        );
+      }
+      if ((car.isPlayerInsideSaloon || rProg > 0.02) && tbPose?.rearLeaves) {
+        for (const leaf of tbPose.rearLeaves) {
+          drawArticulatedDoorLeaf(ctx, leaf, deform, {
+            fillColor: vaultBaseColor,
+            borderColor: '#0f172a',
+            borderWidth: 0.55,
+            leafThick: 1.15,
+            showHandle: leaf.side > 0,
+            glassStripeColor: '#1e293b',
+          });
+        }
       }
     };
 
     if (car.isPlayerInsideSaloon) {
       const wt = 1.5;
+      const jambH = Math.max(1.0, halfVaultW - rearSpanHW);
       drawDeformedRect(vaultX1, -halfVaultW, vaultL, wt, vaultBaseColor);
       drawDeformedRect(vaultX1, halfVaultW - wt, vaultL, wt, vaultBaseColor);
       drawDeformedRect(vaultX2 - wt, -halfVaultW, wt, vaultW, vaultBaseColor);
-      drawDeformedRect(vaultX1, -halfVaultW, 1.3, 2.2, '#0f172a');
-      drawDeformedRect(vaultX1, halfVaultW - 2.2, 1.3, 2.2, '#0f172a');
+      drawDeformedRect(vaultX1, -halfVaultW, 1.3, jambH, '#0f172a');
+      drawDeformedRect(vaultX1, rearSpanHW, 1.3, jambH, '#0f172a');
       drawDeformedLine(vaultX1, -halfVaultW, vaultX2, -halfVaultW, '#1e293b', 1.3);
       drawDeformedLine(vaultX1, halfVaultW, vaultX2, halfVaultW, '#1e293b', 1.3);
       drawArmoredRearDoors();
@@ -4720,7 +4773,9 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
       drawDeformedLine(vaultX1, -halfVaultW, vaultX2, -halfVaultW, '#1e293b', 1.3);
       drawDeformedLine(vaultX1, halfVaultW, vaultX2, halfVaultW, '#1e293b', 1.3);
       drawDeformedLine(vaultX2, -halfVaultW, vaultX2, halfVaultW, '#1e293b', 1.3);
-      drawDeformedLine(vaultX1, -halfVaultW, vaultX1, halfVaultW, '#1e293b', 1.3);
+      if (rProg <= 0.02) {
+        drawDeformedLine(vaultX1, -halfVaultW, vaultX1, halfVaultW, '#1e293b', 1.3);
+      }
 
       const seamStep = Math.max(5.0, vaultL / 4);
       for (let sx = vaultX1 + seamStep; sx < vaultX2 - 2.0; sx += seamStep) {
@@ -4753,8 +4808,10 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
       const satX = vaultX1 + vaultL * 0.84;
       drawDeformedCircle(satX, 0, 1.5, '#e2e8f0', '#334155', 0.5);
 
-      drawDeformedRect(vaultX1 - 1.6, -halfVaultW * 0.82, 1.6, vaultW * 0.82, '#0f172a');
-      drawDeformedRect(vaultX1 - 0.4, -0.8, 1.6, 1.6, '#0f172a');
+      if (rProg <= 0.02) {
+        drawDeformedRect(vaultX1 - 1.6, -halfVaultW * 0.82, 1.6, vaultW * 0.82, '#0f172a');
+        drawDeformedRect(vaultX1 - 0.4, -0.8, 1.6, 1.6, '#0f172a');
+      }
       drawArmoredRearDoors();
     }
   } else if (car.type === 'delivery_truck') {

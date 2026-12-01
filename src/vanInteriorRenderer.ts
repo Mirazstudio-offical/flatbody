@@ -1,19 +1,17 @@
 import type { VehicleRenderContext } from './vehicleArchetypes';
 import {
   getVanInteriorLayout,
-  getVehicleDoorProgress,
+  getVanDoorVisualPose,
 } from './busInteriorSystem';
 import {
-  Pt,
   DeformFn,
   LiveOpticsState,
   shadePaint,
-  fillPoly,
   strokePoly,
   drawRoundedBox,
   drawDeformedDot,
-  createGlassGradient,
-  drawGlassGlint,
+  drawBoxShadow,
+  drawArticulatedDoorLeaf,
 } from './vehicleModelPrimitives';
 
 // ============================================================================
@@ -27,21 +25,20 @@ import {
 
 export function renderVanInteriorChassisLayer(
   vCtx: VehicleRenderContext,
-  opt: LiveOpticsState
+  _opt: LiveOpticsState
 ): void {
-  const { ctx, car, halfL, halfW, deform } = vCtx;
+  const { ctx, car, halfL, deform } = vCtx;
   const layout = getVanInteriorLayout(car);
   if (!layout) return;
 
-  const { minX, maxX, minY, maxY, partitionX, type } = layout;
+  const { minX, maxX, minY, maxY, wallOutY, type } = layout;
   const floorW = maxY - minY;
-  const floorL = maxX - minX;
 
   // 1. Base Saloon Floor Cutaway
   if (type === 'van') {
     // Heavy-duty non-slip coated birch plywood floor (translucent dark slate)
     drawRoundedBox(ctx, minX, minY, maxX, maxY, 0.4, '#1e293b', deform, '#0f172a', 0.5);
-    // Longitudinal recessed lashing tracks (airline tracks / airline rails with tie-down rings)
+    // Longitudinal recessed lashing tracks (airline rails with tie-down rings)
     for (const ty of [-floorW * 0.32, 0, floorW * 0.32]) {
       strokePoly(ctx, [[minX + 1.2, ty], [maxX - 1.2, ty]], '#64748b', 0.8, deform);
       for (let rx = minX + 3.0; rx < maxX - 2.5; rx += 5.5) {
@@ -52,11 +49,9 @@ export function renderVanInteriorChassisLayer(
     // Stamped ribbed steel floor with dark olive-drab paint + central black ribbed rubber runner mat
     const floorColor = shadePaint(car.color || '#3f4f3e', -0.22);
     drawRoundedBox(ctx, minX, minY, maxX, maxY, 0.4, floorColor, deform, '#1c241c', 0.6);
-    // Transverse floor stamping corrugations
     for (let rx = minX + 2.0; rx < maxX - 2.0; rx += 3.2) {
       strokePoly(ctx, [[rx, minY + 0.6], [rx, maxY - 0.6]], 'rgba(0,0,0,0.35)', 0.55, deform);
     }
-    // Heavy black rubber anti-slip center runner mat
     drawRoundedBox(ctx, minX + 1.0, -floorW * 0.22, maxX - 1.0, floorW * 0.22, 0.2, '#181e24', deform, '#0f172a', 0.4);
   } else if (type === 'delivery_truck') {
     // Commercial embossed aluminum diamond treadplate deck
@@ -64,8 +59,9 @@ export function renderVanInteriorChassisLayer(
     for (let rx = minX + 2.2; rx < maxX - 2.2; rx += 3.6) {
       strokePoly(ctx, [[rx, minY + 0.8], [rx, maxY - 0.8]], '#64748b', 0.5, deform);
     }
-    // High-visibility safety yellow stepwell edges
+    // High-visibility safety yellow rear loading dock edge + bulkhead step edge
     drawRoundedBox(ctx, maxX - 2.2, minY + 0.5, maxX - 0.6, maxY - 0.5, 0.15, '#eab308', deform);
+    drawRoundedBox(ctx, minX + 0.2, minY + 0.8, minX + 1.4, maxY - 0.8, 0.15, '#eab308', deform);
   } else if (type === 'van_camper') {
     // Warm natural oak vinyl flooring planks
     drawRoundedBox(ctx, minX, minY, maxX, maxY, 0.4, '#78350f', deform, '#451a03', 0.6);
@@ -76,13 +72,13 @@ export function renderVanInteriorChassisLayer(
       drawRoundedBox(ctx, minX + 0.5, py + 0.2, maxX - 0.5, py + plankW - 0.2, 0.1, shade, deform);
     }
     // Cozy woven corridor carpet runner
-    drawRoundedBox(ctx, minX + 4.0, -2.6, maxX - 3.5, 2.6, 0.25, '#0284c7', deform, '#0369a1', 0.35);
+    drawRoundedBox(ctx, minX + 4.0, -2.4, maxX - 2.0, 2.4, 0.25, '#0284c7', deform, '#0369a1', 0.35);
   }
 
   // 2. Interior Wheel Arch Boxes (Left & Right rear wheel wells)
-  const archX = -halfL * 0.52;
+  const archX = type === 'van_camper' ? -halfL * 0.44 : -halfL * 0.52;
   const archL = 7.2;
-  const archW = 2.4;
+  const archW = 2.3;
   for (const side of [-1, 1] as const) {
     const archY1 = side > 0 ? maxY - archW : minY;
     const archY2 = side > 0 ? maxY : minY + archW;
@@ -100,70 +96,65 @@ export function renderVanInteriorChassisLayer(
     );
   }
 
-  // 3. Side Boarding Door Recessed Stepwell
+  // 3. Side Boarding Door Recessed Stepwell (aligned strictly with sideDoorX & sideDoorHalf)
   if (layout.hasSideDoor) {
-    const sDoorX = layout.sideDoorX;
+    const sx1 = layout.sideDoorX - (layout.sideDoorHalf - 0.15);
+    const sx2 = layout.sideDoorX + (layout.sideDoorHalf - 0.15);
     drawRoundedBox(
       ctx,
-      sDoorX - 3.8,
-      maxY - 1.8,
-      sDoorX + 3.8,
-      halfW - 0.1,
+      sx1,
+      maxY - 1.65,
+      sx2,
+      wallOutY - 0.15,
       0.2,
       '#090d16',
       deform,
       '#334155',
       0.35
     );
-    // Aluminum anti-slip door tread threshold
-    strokePoly(
+    drawRoundedBox(
       ctx,
-      [[sDoorX - 3.5, maxY - 0.2], [sDoorX + 3.5, maxY - 0.2]],
-      '#cbd5e1',
-      0.65,
+      sx1 + 0.25,
+      maxY - 0.45,
+      sx2 - 0.25,
+      wallOutY - 0.55,
+      0.1,
+      type === 'van_camper' ? '#94a3b8' : '#eab308',
       deform
     );
   }
 
   // 4. Saloon Variant Interior Furniture & Cargo Props
   if (type === 'van') {
-    // Euro pallet with strapped corrugated cargo cartons
     const palX = minX + 4.5;
     const palY = -1.5;
     drawRoundedBox(ctx, palX - 3.5, palY - 4.2, palX + 3.5, palY + 4.2, 0.2, '#a16207', deform, '#78350f', 0.4);
-    // Stamped pallet boards
     for (const by of [-3.0, 0, 3.0]) {
       strokePoly(ctx, [[palX - 3.4, palY + by], [palX + 3.4, palY + by]], '#78350f', 0.5, deform);
     }
-    // Cardboard boxes
     drawRoundedBox(ctx, palX - 3.0, palY - 3.6, palX + 0.2, palY + 0.2, 0.2, '#ca8a04', deform, '#854d0e', 0.35);
     drawRoundedBox(ctx, palX + 0.5, palY - 3.5, palX + 3.0, palY + 1.2, 0.2, '#d97706', deform, '#9a3412', 0.35);
     drawRoundedBox(ctx, palX - 2.8, palY + 0.6, palX + 2.8, palY + 3.8, 0.2, '#eab308', deform, '#a16207', 0.35);
-    // Black ratchet tie-down strap across cargo
     strokePoly(ctx, [[palX - 3.8, palY - 0.5], [palX + 3.8, palY - 0.5]], '#0f172a', 0.65, deform);
   } else if (type === 'van_cargo_old') {
-    // Folding troop bench along left wall
     const benchX1 = minX + 3.0;
     const benchX2 = maxX - 2.5;
-    drawRoundedBox(ctx, benchX1, minY + 0.4, benchX2, minY + 2.6, 0.15, '#78350f', deform, '#451a03', 0.4);
+    drawRoundedBox(ctx, benchX1, minY + 0.4, benchX2, minY + 2.5, 0.15, '#78350f', deform, '#451a03', 0.4);
     for (let bx = benchX1 + 1.5; bx < benchX2 - 1.0; bx += 3.5) {
-      strokePoly(ctx, [[bx, minY + 0.5], [bx, minY + 2.5]], '#451a03', 0.4, deform);
+      strokePoly(ctx, [[bx, minY + 0.5], [bx, minY + 2.4]], '#451a03', 0.4, deform);
     }
-    // Spare tire mounted on right wall bracket
-    const tireX = minX + 5.5;
+    // Spare tire mounted forward of rear wheel / aft of side door on right wall
+    const tireX = minX + 4.2;
     const tireY = maxY - 1.2;
-    drawRoundedBox(ctx, tireX - 2.2, tireY - 1.5, tireX + 2.2, tireY + 0.8, 0.4, '#0f172a', deform, '#334155', 0.5);
-    drawDeformedDot(ctx, tireX, tireY - 0.3, 0.6, '#cbd5e1', deform);
-    // Green wooden field tool chest
-    drawRoundedBox(ctx, minX + 2.0, -1.8, minX + 5.5, 1.8, 0.2, '#2d4a22', deform, '#182b13', 0.4);
-    drawDeformedDot(ctx, minX + 3.75, 0, 0.28, '#ca8a04', deform);
+    drawRoundedBox(ctx, tireX - 2.0, tireY - 1.4, tireX + 2.0, tireY + 0.8, 0.4, '#0f172a', deform, '#334155', 0.5);
+    drawDeformedDot(ctx, tireX, tireY - 0.3, 0.55, '#cbd5e1', deform);
+    drawRoundedBox(ctx, minX + 1.8, -1.8, minX + 5.2, 1.8, 0.2, '#2d4a22', deform, '#182b13', 0.4);
+    drawDeformedDot(ctx, minX + 3.5, 0, 0.28, '#ca8a04', deform);
   } else if (type === 'delivery_truck') {
-    // Multi-tier package shelving racks along left & right walls
     for (const side of [-1, 1] as const) {
       const shelfY1 = side > 0 ? maxY - 3.2 : minY + 0.4;
       const shelfY2 = side > 0 ? maxY - 0.4 : minY + 3.2;
       drawRoundedBox(ctx, minX + 1.8, shelfY1, maxX - 2.0, shelfY2, 0.2, '#475569', deform, '#1e293b', 0.4);
-      // Delivery packages on shelves
       const boxCount = 4;
       const boxStep = (maxX - minX - 4.2) / boxCount;
       const colors = ['#ca8a04', '#d97706', '#e2e8f0', '#94a3b8'];
@@ -171,46 +162,40 @@ export function renderVanInteriorChassisLayer(
         const bx1 = minX + 2.2 + b * boxStep;
         const bx2 = bx1 + boxStep * 0.82;
         drawRoundedBox(ctx, bx1, shelfY1 + 0.3, bx2, shelfY2 - 0.3, 0.15, colors[b % colors.length], deform, '#0f172a', 0.3);
-        // Shipping label
         drawRoundedBox(ctx, bx1 + 0.4, shelfY1 + 0.6, bx1 + 1.4, shelfY1 + 1.2, 0.05, '#ffffff', deform);
       }
     }
   } else if (type === 'van_camper') {
-    // 1. Kitchenette Galley along Left Wall
+    // 1. Kitchenette Galley along Left Wall (-Y)
     const kitX1 = minX + 7.5;
     const kitX2 = maxX - 1.5;
     const kitY1 = minY + 0.4;
     const kitY2 = minY + 3.6;
     drawRoundedBox(ctx, kitX1, kitY1, kitX2, kitY2, 0.2, '#f8fafc', deform, '#94a3b8', 0.4);
-    // Stainless steel sink + mixer tap
     drawRoundedBox(ctx, kitX1 + 1.0, kitY1 + 0.6, kitX1 + 3.4, kitY2 - 0.6, 0.2, '#94a3b8', deform, '#475569', 0.35);
     drawDeformedDot(ctx, kitX1 + 1.6, kitY1 + 1.2, 0.25, '#cbd5e1', deform);
-    // 2-burner black tempered glass gas hob
     drawRoundedBox(ctx, kitX1 + 4.2, kitY1 + 0.6, kitX2 - 1.0, kitY2 - 0.6, 0.2, '#0f172a', deform, '#334155', 0.3);
     drawDeformedDot(ctx, kitX1 + 5.5, (kitY1 + kitY2) * 0.5, 0.45, '#38bdf8', deform);
     drawDeformedDot(ctx, kitX2 - 2.2, (kitY1 + kitY2) * 0.5, 0.45, '#38bdf8', deform);
 
-    // 2. Dinette Dining Table & Bench Seats
+    // 2. Dinette Dining Table & Benches cleanly aft of side entry stepwell (no overlap with doorway!)
     const dinX1 = minX + 7.5;
-    const dinX2 = maxX - 1.5;
-    const dinY1 = maxY - 3.8;
-    const dinY2 = maxY - 0.4;
-    // Front bench
-    drawRoundedBox(ctx, dinX2 - 2.2, dinY1, dinX2, dinY2, 0.2, '#0284c7', deform, '#0f172a', 0.35);
-    // Rear bench
-    drawRoundedBox(ctx, dinX1, dinY1, dinX1 + 2.2, dinY2, 0.2, '#0284c7', deform, '#0f172a', 0.35);
-    // Dining table
-    drawRoundedBox(ctx, dinX1 + 2.6, dinY1 + 0.3, dinX2 - 2.6, dinY2 - 0.3, 0.2, '#e2e8f0', deform, '#64748b', 0.4);
+    const dinX2 = Math.min(maxX - 1.5, layout.sideDoorX - layout.sideDoorHalf - 1.0);
+    if (dinX2 - dinX1 > 5.5) {
+      const dinY1 = maxY - 3.6;
+      const dinY2 = maxY - 0.4;
+      drawRoundedBox(ctx, dinX2 - 2.0, dinY1, dinX2, dinY2, 0.2, '#0284c7', deform, '#0f172a', 0.35);
+      drawRoundedBox(ctx, dinX1, dinY1, dinX1 + 2.0, dinY2, 0.2, '#0284c7', deform, '#0f172a', 0.35);
+      drawRoundedBox(ctx, dinX1 + 2.3, dinY1 + 0.3, dinX2 - 2.3, dinY2 - 0.3, 0.2, '#e2e8f0', deform, '#64748b', 0.4);
+    }
 
     // 3. Rear Double Bed
-    const bedX1 = minX + 0.6;
-    const bedX2 = minX + 6.8;
+    const bedX1 = minX + 0.5;
+    const bedX2 = minX + 6.6;
     drawRoundedBox(ctx, bedX1, minY + 0.5, bedX2, maxY - 0.5, 0.35, '#38bdf8', deform, '#0284c7', 0.45);
-    // Quilted duvet texture
     for (let rx = bedX1 + 1.2; rx < bedX2 - 0.8; rx += 1.6) {
       strokePoly(ctx, [[rx, minY + 0.8], [rx, maxY - 0.8]], '#0284c7', 0.4, deform);
     }
-    // Pillows
     drawRoundedBox(ctx, bedX1 + 0.4, minY + 1.0, bedX1 + 1.8, -0.6, 0.2, '#ffffff', deform, '#cbd5e1', 0.3);
     drawRoundedBox(ctx, bedX1 + 0.4, 0.6, bedX1 + 1.8, maxY - 1.0, 0.2, '#ffffff', deform, '#cbd5e1', 0.3);
   }
@@ -220,42 +205,83 @@ export function renderVanInteriorUpperLayer(
   vCtx: VehicleRenderContext,
   opt: LiveOpticsState
 ): void {
-  const { ctx, car, halfL, halfW, deform } = vCtx;
+  const { ctx, car, halfL, rc, deform } = vCtx;
   const layout = getVanInteriorLayout(car);
   if (!layout) return;
 
+  const rearEndX = -halfL + rc + 0.45;
+  const doorPose = getVanDoorVisualPose(car, layout, rearEndX);
+  if (!doorPose) return;
+
   const { minX, maxX, minY, maxY, partitionX, type } = layout;
-  const floorW = maxY - minY;
-  const baseColor = car.color || '#cbd5e1';
+  const wallThick = Math.max(0.95, doorPose.cabHW - maxY);
+  const baseColor = type === 'van_camper' ? car.color || '#f8fafc' : car.color || '#cbd5e1';
+  const wallEdgeColor = shadePaint(baseColor, -0.25);
 
   // 1. Cockpit Bulkhead Partition (Separating driver cockpit from saloon)
   if (type === 'van_camper') {
-    // Open camper archway with privacy curtain rail
     drawRoundedBox(ctx, partitionX - 0.6, minY - 0.2, partitionX + 0.6, minY + 2.6, 0.15, '#475569', deform);
     drawRoundedBox(ctx, partitionX - 0.6, maxY - 2.6, partitionX + 0.6, maxY + 0.2, 0.15, '#475569', deform);
-    // Overhead curtain wire
     strokePoly(ctx, [[partitionX, minY + 2.4], [partitionX, maxY - 2.4]], '#cbd5e1', 0.45, deform);
   } else {
-    // Full-width steel bulkhead with center/side mesh observation window
     drawRoundedBox(ctx, partitionX - 0.6, minY - 0.2, partitionX + 0.6, maxY + 0.2, 0.2, '#0f172a', deform, '#334155', 0.4);
-    // Window in partition
     drawRoundedBox(ctx, partitionX - 0.3, -3.2, partitionX + 0.3, 3.2, 0.1, 'rgba(56,189,248,0.35)', deform, '#475569', 0.3);
   }
 
-  // 2. Cutaway Perimeter Walls & Roof Eaves
-  const wallThick = 1.2;
-  // Left wall (+Y is right side in this engine, -Y is left side)
-  drawRoundedBox(ctx, minX - 0.2, minY - wallThick, maxX + 0.2, minY, 0.2, '#0f172a', deform, shadePaint(baseColor, -0.25), 0.35);
-  // Right wall (split around side sliding door if present)
+  // 2. Cutaway Perimeter Walls & Roof Eaves (aligned with rearHingeX and side doorway gaps)
+  const wallStartX = Math.min(minX - 0.2, doorPose.rearHingeX + 0.4);
+  drawRoundedBox(ctx, wallStartX, minY - wallThick, maxX + 0.2, minY, 0.2, '#0f172a', deform, wallEdgeColor, 0.35);
+
   if (layout.hasSideDoor) {
-    const sDoorX = layout.sideDoorX;
-    const doorGapHalf = 3.8;
-    // Front segment
-    drawRoundedBox(ctx, sDoorX + doorGapHalf, maxY, maxX + 0.2, maxY + wallThick, 0.2, '#0f172a', deform, shadePaint(baseColor, -0.25), 0.35);
-    // Rear segment
-    drawRoundedBox(ctx, minX - 0.2, maxY, sDoorX - doorGapHalf, maxY + wallThick, 0.2, '#0f172a', deform, shadePaint(baseColor, -0.25), 0.35);
+    if (maxX + 0.2 > doorPose.gapX2 + 0.2) {
+      drawRoundedBox(ctx, doorPose.gapX2, maxY, maxX + 0.2, maxY + wallThick, 0.2, '#0f172a', deform, wallEdgeColor, 0.35);
+    }
+    if (doorPose.gapX1 > wallStartX + 0.2) {
+      drawRoundedBox(ctx, wallStartX, maxY, doorPose.gapX1, maxY + wallThick, 0.2, '#0f172a', deform, wallEdgeColor, 0.35);
+    }
   } else {
-    drawRoundedBox(ctx, minX - 0.2, maxY, maxX + 0.2, maxY + wallThick, 0.2, '#0f172a', deform, shadePaint(baseColor, -0.25), 0.35);
+    drawRoundedBox(ctx, wallStartX, maxY, maxX + 0.2, maxY + wallThick, 0.2, '#0f172a', deform, wallEdgeColor, 0.35);
+  }
+
+  // Solid rear bulkhead on camper (no rear doors!) vs rear corner hinge pillars on barn/rollup vans
+  if (doorPose.rearDoorKind === 'none') {
+    drawRoundedBox(
+      ctx,
+      rearEndX + 0.25,
+      minY - wallThick,
+      minX,
+      maxY + wallThick,
+      0.22,
+      shadePaint(baseColor, -0.08),
+      deform,
+      '#0f172a',
+      0.42
+    );
+  } else {
+    drawRoundedBox(
+      ctx,
+      rearEndX + 0.25,
+      -doorPose.cabHW,
+      wallStartX + 1.0,
+      -doorPose.rearSpanHW - 0.05,
+      0.16,
+      shadePaint(baseColor, -0.14),
+      deform,
+      '#0f172a',
+      0.35
+    );
+    drawRoundedBox(
+      ctx,
+      rearEndX + 0.25,
+      doorPose.rearSpanHW + 0.05,
+      wallStartX + 1.0,
+      doorPose.cabHW,
+      0.16,
+      shadePaint(baseColor, -0.14),
+      deform,
+      '#0f172a',
+      0.35
+    );
   }
 
   // 3. Interior Saloon LED Ceiling Strip / Lamps
@@ -269,75 +295,93 @@ export function renderVanInteriorUpperLayer(
     drawRoundedBox(ctx, lx - 1.8, -0.5, lx + 1.8, 0.5, 0.15, ledColor, deform, '#1e293b', 0.25);
   }
 
-  // 4. Side Sliding / Swing Door Leaf with Smooth Animation
+  // 4. Side Sliding / Hinged Door Leaf (synchronized strictly with getVanDoorVisualPose)
   if (layout.hasSideDoor) {
-    const sDoorX = layout.sideDoorX;
-    const sProg = getVehicleDoorProgress(car, 'side');
-    if (type === 'van_cargo_old' || type === 'van_camper') {
-      // Swing door
-      if (sProg > 0.08) {
-        const swingAngle = sProg * 1.55;
-        const leafL = 7.2;
-        const tipX = sDoorX - Math.sin(swingAngle) * leafL;
-        const tipY = maxY + Math.cos(swingAngle) * leafL;
-        strokePoly(ctx, [[sDoorX, maxY], [tipX, tipY]], shadePaint(baseColor, -0.12), 1.4, deform);
-        drawDeformedDot(ctx, tipX, tipY, 0.35, '#cbd5e1', deform);
-      } else {
-        drawRoundedBox(ctx, sDoorX - 3.6, maxY - 0.4, sDoorX + 3.6, maxY + 0.8, 0.2, shadePaint(baseColor, -0.05), deform, '#0f172a', 0.4);
-        drawDeformedDot(ctx, sDoorX + 2.6, maxY + 0.2, 0.3, '#cbd5e1', deform);
+    if (doorPose.sideDoorKind === 'hinged' && doorPose.sideHingedLeaf) {
+      drawArticulatedDoorLeaf(ctx, doorPose.sideHingedLeaf, deform, {
+        leafThick: 0.78,
+        fillColor: shadePaint(baseColor, -0.06),
+        borderColor: '#0f172a',
+        borderWidth: 0.42,
+        innerTrimColor: '#1e293b',
+        glassStripeColor: type === 'van_camper' ? 'rgba(56,189,248,0.62)' : undefined,
+        showHinge: true,
+        hingeRadius: 0.38,
+        showHandle: true,
+      });
+    } else if (doorPose.sideDoorKind === 'slide') {
+      const x1 = doorPose.slideDoorX1;
+      const x2 = doorPose.slideDoorX2;
+      const yIn = doorPose.slideDoorInY;
+      const yOut = doorPose.slideDoorOutY;
+      if (doorPose.slidePopT > 0.08) {
+        for (const bx of [x1 + 0.8, x2 - 0.8]) {
+          strokePoly(ctx, [[bx, doorPose.cabHW - 0.15], [bx, yIn + 0.2]], '#1e293b', 0.45, deform);
+        }
+        drawBoxShadow(ctx, x1, yIn, x2, yOut, 0.2, -0.35, 0.7, 0.26 * doorPose.slidePopT, deform);
       }
-    } else {
-      // Sliding door
-      const slideOffX = -7.4 * sProg;
-      const slideY = maxY + (sProg > 0.02 ? 0.4 : -0.2);
-      drawRoundedBox(
-        ctx,
-        sDoorX - 3.6 + slideOffX,
-        slideY - 0.4,
-        sDoorX + 3.6 + slideOffX,
-        slideY + 0.7,
-        0.2,
-        shadePaint(baseColor, -0.08),
-        deform,
-        '#0f172a',
-        0.4
-      );
-      // Outer handle
-      drawRoundedBox(
-        ctx,
-        sDoorX - 2.8 + slideOffX,
-        slideY + 0.35,
-        sDoorX - 1.8 + slideOffX,
-        slideY + 0.65,
-        0.08,
-        '#cbd5e1',
-        deform
-      );
+      drawRoundedBox(ctx, x1, yIn, x2, yOut, 0.18, shadePaint(baseColor, -0.06), deform, '#0f172a', 0.42);
+      strokePoly(ctx, [[x1 + 0.25, yIn + 0.18], [x2 - 0.25, yIn + 0.18]], '#1e293b', 0.34, deform);
+      drawRoundedBox(ctx, x2 - 1.7, yOut - 0.15, x2 - 0.45, yOut + 0.2, 0.1, '#111827', deform);
     }
   }
 
-  // 5. Rear Twin Barn Doors / Tailgate with Smooth Animation
-  const rProg = getVehicleDoorProgress(car, 'rear');
-  if (rProg > 0.08) {
-    // Twin doors swung open 180° outward
-    const openAngle = rProg * 1.52;
-    const leafL = (floorW * 0.5) - 0.2;
-    // Left rear door leaf (-Y side)
-    const leftTipX = minX - Math.sin(openAngle) * leafL;
-    const leftTipY = minY - Math.cos(openAngle) * leafL;
-    strokePoly(ctx, [[minX, minY], [leftTipX, leftTipY]], shadePaint(baseColor, -0.15), 1.5, deform);
-    drawDeformedDot(ctx, leftTipX, leftTipY, 0.4, '#0f172a', deform);
-    // Right rear door leaf (+Y side)
-    const rightTipX = minX - Math.sin(openAngle) * leafL;
-    const rightTipY = maxY + Math.cos(openAngle) * leafL;
-    strokePoly(ctx, [[minX, maxY], [rightTipX, rightTipY]], shadePaint(baseColor, -0.15), 1.5, deform);
-    drawDeformedDot(ctx, rightTipX, rightTipY, 0.4, '#0f172a', deform);
-  } else {
-    // Closed twin barn doors with vertical seam and chrome locking latch rod
-    drawRoundedBox(ctx, minX - 1.2, minY, minX - 0.1, maxY, 0.2, shadePaint(baseColor, -0.12), deform, '#0f172a', 0.4);
-    // Vertical split seam
-    strokePoly(ctx, [[minX - 1.2, 0], [minX - 0.1, 0]], '#090d16', 0.6, deform);
-    // Latch bars
-    strokePoly(ctx, [[minX - 0.7, -floorW * 0.35], [minX - 0.7, floorW * 0.35]], '#cbd5e1', 0.4, deform);
+  // 5. Rear Doors (Twin Barn Doors OR Stepvan Overhead Roll-Up Shutter)
+  if (doorPose.rearDoorKind === 'barn' && doorPose.rearLeaves) {
+    for (const leaf of doorPose.rearLeaves) {
+      drawArticulatedDoorLeaf(ctx, leaf, deform, {
+        leafThick: 0.82,
+        fillColor: shadePaint(baseColor, -0.08),
+        borderColor: '#0f172a',
+        borderWidth: 0.42,
+        innerTrimColor: '#1e293b',
+        glassStripeColor: type === 'van_cargo_old' ? 'rgba(56,189,248,0.48)' : undefined,
+        showHinge: true,
+        hingeRadius: 0.4,
+        showHandle: leaf.side > 0,
+      });
+    }
+  } else if (doorPose.rearDoorKind === 'rollup') {
+    const shY = doorPose.rearSpanHW;
+    // Ceiling guide rails along left & right walls of stepvan bay
+    for (const side of [-1, 1] as const) {
+      strokePoly(
+        ctx,
+        [[rearEndX + 0.4, side * shY], [doorPose.shutterDrumX + 0.4, side * shY]],
+        '#475569',
+        0.52,
+        deform
+      );
+    }
+    // Coiled / closing aluminum slatted roll-up shutter curtain
+    drawRoundedBox(
+      ctx,
+      doorPose.shutterPanelX1,
+      -shY + 0.15,
+      doorPose.shutterPanelX2,
+      shY - 0.15,
+      0.2,
+      '#cbd5e1',
+      deform,
+      '#1e293b',
+      0.42
+    );
+    // Horizontal aluminum slat seams
+    for (let sx = doorPose.shutterPanelX1 + 0.45; sx < doorPose.shutterPanelX2 - 0.35; sx += 0.55) {
+      strokePoly(ctx, [[sx, -shY + 0.35], [sx, shY - 0.35]], '#64748b', 0.28, deform);
+    }
+    // Pull strap / T-latch handle at rear bottom lip of shutter
+    drawRoundedBox(
+      ctx,
+      doorPose.shutterPanelX1 - 0.22,
+      -1.2,
+      doorPose.shutterPanelX1 + 0.35,
+      1.2,
+      0.1,
+      '#0f172a',
+      deform,
+      '#94a3b8',
+      0.2
+    );
   }
 }

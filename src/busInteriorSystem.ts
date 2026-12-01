@@ -122,13 +122,18 @@ export interface VanInteriorLayout {
   type: string;
   halfL: number;
   halfW: number;
+  wallOutY: number;
   minX: number;
   maxX: number;
   minY: number;
   maxY: number;
   partitionX: number;
-  sideDoorX?: number;
+  sideDoorX: number;
+  sideDoorHalf: number;
+  sideDoorWidth: number;
   hasSideDoor: boolean;
+  sideDoorKind: 'slide' | 'hinged' | 'none';
+  rearDoorKind: 'barn' | 'rollup' | 'none';
 }
 
 export interface TruckBodyInteriorLayout {
@@ -136,6 +141,7 @@ export interface TruckBodyInteriorLayout {
   isCovered: boolean;
   isOpenBed: boolean;
   isTipper: boolean;
+  isGazelle: boolean;
   halfL: number;
   halfW: number;
   bedX1: number;
@@ -478,26 +484,49 @@ export function getVanInteriorLayout(veh?: {
   const type = veh?.type;
   if (type !== 'van' && type !== 'van_cargo_old' && type !== 'delivery_truck' && type !== 'van_camper') return null;
   const cfg = type ? CAR_CONFIGS[type] : null;
-  const halfL = (veh?.length || cfg?.length || 68) * 0.5;
-  const halfW = (veh?.width || cfg?.width || 24) * 0.5;
+  const halfL = (veh?.length || cfg?.length || 50) * 0.5;
+  const halfW = (veh?.width || cfg?.width || 22) * 0.5;
+  const wallOutY = type === 'van_camper' ? halfW * 1.03 : halfW;
   const partitionX = type === 'van_cargo_old' ? halfL * 0.35 : halfL * 0.28;
   const minX = -halfL + 2.5;
   const maxX = partitionX - 0.8;
-  const minY = -halfW + 1.6;
-  const maxY = halfW - 1.6;
-  const sideDoorX = type === 'van_cargo_old' ? 2.5 : type === 'delivery_truck' ? 3.5 : 2.0;
+  const minY = -wallOutY + 1.5;
+  const maxY = wallOutY - 1.5;
   const hasSideDoor = type !== 'delivery_truck';
+  const sideDoorKind: 'slide' | 'hinged' | 'none' =
+    type === 'delivery_truck'
+      ? 'none'
+      : type === 'van_cargo_old' || type === 'van_camper'
+      ? 'hinged'
+      : 'slide';
+  const rearDoorKind: 'barn' | 'rollup' | 'none' =
+    type === 'van_camper'
+      ? 'none'
+      : type === 'delivery_truck'
+      ? 'rollup'
+      : 'barn';
+  const sideDoorHalf = type === 'van_camper' ? 3.2 : type === 'van_cargo_old' ? 3.3 : 3.6;
+  const sideDoorWidth = sideDoorHalf * 2;
+  const sideDoorX =
+    type === 'van_cargo_old'
+      ? Math.min(2.2, maxX - sideDoorHalf - 0.6)
+      : Math.min(1.6, maxX - sideDoorHalf - 0.6);
   return {
     type,
     halfL,
     halfW,
+    wallOutY,
     minX,
     maxX,
     minY,
     maxY,
     partitionX,
     sideDoorX,
+    sideDoorHalf,
+    sideDoorWidth,
     hasSideDoor,
+    sideDoorKind,
+    rearDoorKind,
   };
 }
 
@@ -536,23 +565,73 @@ export function getTruckBodyInteriorLayout(veh?: {
 
   const halfL = (veh.length || resolved.frame.lengthPx || 70) * 0.5;
   const halfW = (veh.width || 24) * 0.5;
-  const isKamaz = resolved.platform === 'kamaz';
-  const isGazelle = resolved.platform === 'gazelle_old' || resolved.platform === 'gazelle_business';
-  const cabLen = isKamaz ? 16 : isGazelle ? 14 : 18;
-  const cabRearX = halfL - cabLen;
-  const bedX1 = -halfL + (isGazelle ? 2.5 : 3.2);
-  const bedX2 = cabRearX - 1.4;
-  const halfBedW = halfW - 0.5;
-  const minX = bedX1 + 1.2;
-  const maxX = bedX2 - 1.2;
-  const minY = -halfBedW + 1.2;
-  const maxY = halfBedW - 1.2;
+  const platform = resolved.platform;
+  const isGazelle = platform === 'gazelle_old' || platform === 'gazelle_business';
+  const isFermer = resolved.frame.id.includes('fermer');
+  const hasSleeper = resolved.frame.id === 'frm_kamaz_5410_semi' || bId === 'body_fifth_wheel';
+
+  let cabinL = 13.0;
+  let cabinX = halfL - cabinL * 1.35;
+  if (isGazelle) {
+    cabinL = isFermer ? 21.8 : 13.8;
+    cabinX = halfL - (isFermer ? 19.2 : 15.2);
+  } else if (platform === 'kamaz') {
+    cabinL = hasSleeper ? 15.2 : 12.6;
+    cabinX = halfL - cabinL * 0.5 - 2.0;
+  } else if (platform === 'gaz53') {
+    cabinL = 12.8;
+    cabinX = halfL - cabinL * 1.35;
+  } else if (platform === 'zil130') {
+    cabinL = 13.0;
+    cabinX = halfL - cabinL * 1.35;
+  } else {
+    cabinL = 13.4;
+    cabinX = halfL - cabinL * 1.35;
+  }
+
+  let cabRearX: number;
+  let bedX1: number;
+  let bedX2: number;
+  let halfBedW: number;
+
+  if (isGazelle) {
+    cabRearX = cabinX - cabinL * 0.5 - 0.35;
+    bedX1 = -halfL + 0.65;
+    bedX2 = cabRearX - 0.9;
+    halfBedW = halfW + 0.35;
+  } else {
+    cabRearX = cabinX - cabinL * 0.5 - 0.4;
+    const rearBodyX = -halfL + 1.5;
+    if (bId === 'body_armored_vault') {
+      bedX1 = rearBodyX + 0.4;
+      bedX2 = cabRearX - 0.8;
+      halfBedW = halfW - 0.4;
+    } else if (bId === 'body_flatbed_wood') {
+      bedX1 = rearBodyX + 0.5;
+      bedX2 = cabRearX - 1.6;
+      halfBedW = halfW - 0.3;
+    } else if (bId === 'body_covered_slate') {
+      bedX1 = rearBodyX + 0.5;
+      bedX2 = cabRearX - 1.6;
+      halfBedW = halfW - 0.4;
+    } else {
+      bedX1 = rearBodyX + 0.5;
+      bedX2 = cabRearX - 1.4;
+      halfBedW = halfW - 0.4;
+    }
+  }
+
+  const minX = bedX1 + 1.0;
+  const maxX = Math.max(minX + 6, bedX2 - 1.4);
+  const minY = -halfBedW + 1.4;
+  const maxY = halfBedW - 1.4;
 
   return {
     bodyId: bId,
     isCovered,
     isOpenBed,
     isTipper,
+    isGazelle,
     halfL,
     halfW,
     bedX1,
@@ -712,6 +791,493 @@ export function getGazelleDoorVisualPose(
     rearHingeX,
     rearSpanHW,
     rearLeaves: [buildLeaf(-1), buildLeaf(1)],
+  };
+}
+
+export type ArticulatedDoorLeafPose = GazelleRearDoorLeafPose;
+
+function buildTwinRearBarnLeaves(
+  rearHingeX: number,
+  rearSpanHW: number,
+  leafLen: number,
+  rearProg: number,
+  maxSwingRad: number
+): [ArticulatedDoorLeafPose, ArticulatedDoorLeafPose] {
+  const buildLeaf = (side: -1 | 1): ArticulatedDoorLeafPose => {
+    const rawT = side > 0 ? clamp01(rearProg * 1.14) : clamp01((rearProg - 0.12) / 0.88);
+    const openT = smoothstep01(rawT);
+    const swingRad = openT * maxSwingRad;
+    const dirX = -Math.sin(swingRad);
+    const dirY = -side * Math.cos(swingRad);
+    const outX = -Math.cos(swingRad);
+    const outY = side * Math.sin(swingRad);
+    const hingeX = rearHingeX;
+    const hingeY = side * rearSpanHW;
+    const tipX = hingeX + dirX * leafLen;
+    const tipY = hingeY + dirY * leafLen;
+    return {
+      side,
+      hingeX,
+      hingeY,
+      tipX,
+      tipY,
+      midX: (hingeX + tipX) * 0.5,
+      midY: (hingeY + tipY) * 0.5,
+      dirX,
+      dirY,
+      outX,
+      outY,
+      length: leafLen,
+      swingRad,
+      openT,
+    };
+  };
+  return [buildLeaf(-1), buildLeaf(1)];
+}
+
+/**
+ * Side hinged outward-opening door (hinged at front jamb `hingeX`, closing rearward to `hingeX - length`).
+ */
+function buildRightSideHingedLeaf(
+  hingeX: number,
+  hingeY: number,
+  length: number,
+  sideProg: number,
+  maxSwingRad: number = 1.65
+): ArticulatedDoorLeafPose {
+  const openT = smoothstep01(sideProg);
+  const swingRad = openT * maxSwingRad;
+  const dirX = -Math.cos(swingRad);
+  const dirY = Math.sin(swingRad);
+  const outX = Math.sin(swingRad);
+  const outY = Math.cos(swingRad);
+  const tipX = hingeX + dirX * length;
+  const tipY = hingeY + dirY * length;
+  return {
+    side: 1,
+    hingeX,
+    hingeY,
+    tipX,
+    tipY,
+    midX: (hingeX + tipX) * 0.5,
+    midY: (hingeY + tipY) * 0.5,
+    dirX,
+    dirY,
+    outX,
+    outY,
+    length,
+    swingRad,
+    openT,
+  };
+}
+
+export interface CityBusDoorEntryPose {
+  doorKey: 'front' | 'middle' | 'rear';
+  dx: number;
+  halfSpan: number;
+  gapX1: number;
+  gapX2: number;
+  wallY: number;
+  prog: number;
+  /** Rearward (-1) and forward (+1) outward-swinging twin leaves */
+  leaves: [ArticulatedDoorLeafPose, ArticulatedDoorLeafPose];
+}
+
+export interface CityBusDoorsVisualPose {
+  halfL: number;
+  halfW: number;
+  wallY: number;
+  doors: [CityBusDoorEntryPose, CityBusDoorEntryPose, CityBusDoorEntryPose];
+}
+
+export function getCityBusDoorsVisualPose(
+  veh?: {
+    type?: string;
+    length?: number;
+    width?: number;
+    frontDoorOpen?: boolean;
+    frontDoorProgress?: number;
+    midDoorOpen?: boolean;
+    midDoorProgress?: number;
+    rearDoorsOpen?: boolean;
+    rearDoorsProgress?: number;
+  } | null
+): CityBusDoorsVisualPose {
+  const cb = getCityBusInteriorLayout(veh);
+  const wallY = cb.halfW - 0.35;
+  const buildEntry = (
+    doorKey: 'front' | 'middle' | 'rear',
+    dx: number,
+    halfSpan: number
+  ): CityBusDoorEntryPose => {
+    const prog = veh ? getVehicleDoorProgress(veh, doorKey) : 0;
+    const openT = smoothstep01(prog);
+    const swingRad = openT * 1.50;
+    const leafLen = halfSpan - 0.12;
+    const gapX1 = dx - halfSpan;
+    const gapX2 = dx + halfSpan;
+
+    // Rearward leaf (-1): hinged at rear jamb (gapX1), closed pointing +X
+    const rDirX = Math.cos(swingRad);
+    const rDirY = Math.sin(swingRad);
+    const rTipX = gapX1 + rDirX * leafLen;
+    const rTipY = wallY + rDirY * leafLen;
+    const rearLeaf: ArticulatedDoorLeafPose = {
+      side: -1,
+      hingeX: gapX1,
+      hingeY: wallY,
+      tipX: rTipX,
+      tipY: rTipY,
+      midX: (gapX1 + rTipX) * 0.5,
+      midY: (wallY + rTipY) * 0.5,
+      dirX: rDirX,
+      dirY: rDirY,
+      outX: -Math.sin(swingRad),
+      outY: Math.cos(swingRad),
+      length: leafLen,
+      swingRad,
+      openT,
+    };
+
+    // Forward leaf (+1): hinged at front jamb (gapX2), closed pointing -X
+    const fDirX = -Math.cos(swingRad);
+    const fDirY = Math.sin(swingRad);
+    const fTipX = gapX2 + fDirX * leafLen;
+    const fTipY = wallY + fDirY * leafLen;
+    const fwdLeaf: ArticulatedDoorLeafPose = {
+      side: 1,
+      hingeX: gapX2,
+      hingeY: wallY,
+      tipX: fTipX,
+      tipY: fTipY,
+      midX: (gapX2 + fTipX) * 0.5,
+      midY: (wallY + fTipY) * 0.5,
+      dirX: fDirX,
+      dirY: fDirY,
+      outX: Math.sin(swingRad),
+      outY: Math.cos(swingRad),
+      length: leafLen,
+      swingRad,
+      openT,
+    };
+
+    return {
+      doorKey,
+      dx,
+      halfSpan,
+      gapX1,
+      gapX2,
+      wallY,
+      prog,
+      leaves: [rearLeaf, fwdLeaf],
+    };
+  };
+
+  return {
+    halfL: cb.halfL,
+    halfW: cb.halfW,
+    wallY,
+    doors: [
+      buildEntry('front', cb.doorFrontX, 3.8),
+      buildEntry('middle', cb.doorMidX, 4.3),
+      buildEntry('rear', cb.doorRearX, 4.0),
+    ],
+  };
+}
+
+export interface MinibusDoorVisualPose {
+  halfL: number;
+  halfW: number;
+  cabHW: number;
+  sideProg: number;
+  rearProg: number;
+  gapX1: number;
+  gapX2: number;
+  slideDoorX1: number;
+  slideDoorX2: number;
+  slideDoorInY: number;
+  slideDoorOutY: number;
+  slideCenterX: number;
+  slideCenterY: number;
+  slideTravel: number;
+  slidePopT: number;
+  slideTrackT: number;
+  rearEndX: number;
+  rearHingeX: number;
+  rearSpanHW: number;
+  rearLeaves: [ArticulatedDoorLeafPose, ArticulatedDoorLeafPose];
+}
+
+export function getMinibusDoorVisualPose(
+  veh: {
+    type?: string;
+    length?: number;
+    width?: number;
+    sideDoorOpen?: boolean;
+    sideDoorProgress?: number;
+    rearDoorsOpen?: boolean;
+    rearDoorsProgress?: number;
+  },
+  layoutOverride?: MinibusInteriorLayout | null,
+  rearEndXOverride?: number
+): MinibusDoorVisualPose {
+  const mb = layoutOverride ?? getMinibusInteriorLayout(veh);
+  const cabHW = mb.halfW - 0.35;
+  const sideProg = getVehicleDoorProgress(veh, 'side');
+  const rearProg = getVehicleDoorProgress(veh, 'rear');
+
+  const doorSlideHalf = 4.0;
+  const gapX1 = mb.doorSlideX - doorSlideHalf;
+  const gapX2 = mb.doorSlideX + doorSlideHalf;
+  const slideTravel = doorSlideHalf * 2 - 0.4;
+  const slidePopT = smoothstep01(sideProg / 0.18);
+  const slideTrackT = smoothstep01((sideProg - 0.18) / 0.82);
+  const slideShiftX = -slideTravel * slideTrackT;
+  const popOutY = 1.15 * slidePopT;
+  const doorThick = 0.82;
+  const slideDoorX1 = gapX1 + slideShiftX;
+  const slideDoorX2 = gapX2 + slideShiftX;
+  const slideDoorInY = cabHW - doorThick + popOutY;
+  const slideDoorOutY = cabHW + popOutY;
+
+  const rearEndX = rearEndXOverride ?? (-mb.halfL + 0.45);
+  const rearHingeX = rearEndX + 0.35;
+  const rearSpanHW = cabHW * 0.86;
+  const leafLen = rearSpanHW - 0.22;
+
+  return {
+    halfL: mb.halfL,
+    halfW: mb.halfW,
+    cabHW,
+    sideProg,
+    rearProg,
+    gapX1,
+    gapX2,
+    slideDoorX1,
+    slideDoorX2,
+    slideDoorInY,
+    slideDoorOutY,
+    slideCenterX: (slideDoorX1 + slideDoorX2) * 0.5,
+    slideCenterY: (slideDoorInY + slideDoorOutY) * 0.5,
+    slideTravel,
+    slidePopT,
+    slideTrackT,
+    rearEndX,
+    rearHingeX,
+    rearSpanHW,
+    rearLeaves: buildTwinRearBarnLeaves(rearHingeX, rearSpanHW, leafLen, rearProg, 2.25),
+  };
+}
+
+export interface VanDoorVisualPose {
+  type: string;
+  halfL: number;
+  halfW: number;
+  wallOutY: number;
+  cabHW: number;
+  sideProg: number;
+  rearProg: number;
+  hasSideDoor: boolean;
+  sideDoorKind: 'slide' | 'hinged' | 'none';
+  rearDoorKind: 'barn' | 'rollup' | 'none';
+  gapX1: number;
+  gapX2: number;
+  slideDoorX1: number;
+  slideDoorX2: number;
+  slideDoorInY: number;
+  slideDoorOutY: number;
+  slideCenterX: number;
+  slideCenterY: number;
+  slideTravel: number;
+  slidePopT: number;
+  sideHingedLeaf: ArticulatedDoorLeafPose | null;
+  rearEndX: number;
+  rearHingeX: number;
+  rearSpanHW: number;
+  rearLeaves: [ArticulatedDoorLeafPose, ArticulatedDoorLeafPose] | null;
+  shutterRollT: number;
+  shutterDrumX: number;
+  shutterPanelX1: number;
+  shutterPanelX2: number;
+}
+
+export function getVanDoorVisualPose(
+  veh: {
+    type?: string;
+    length?: number;
+    width?: number;
+    sideDoorOpen?: boolean;
+    sideDoorProgress?: number;
+    rearDoorsOpen?: boolean;
+    rearDoorsProgress?: number;
+  },
+  layoutOverride?: VanInteriorLayout | null,
+  rearEndXOverride?: number
+): VanDoorVisualPose | null {
+  const layout = layoutOverride ?? getVanInteriorLayout(veh);
+  if (!layout) return null;
+
+  const cabHW = layout.wallOutY - 0.35;
+  const sideProg = layout.hasSideDoor ? getVehicleDoorProgress(veh, 'side') : 0;
+  const rearProg = layout.rearDoorKind !== 'none' ? getVehicleDoorProgress(veh, 'rear') : 0;
+
+  const gapX1 = layout.sideDoorX - layout.sideDoorHalf;
+  const gapX2 = layout.sideDoorX + layout.sideDoorHalf;
+  const slideTravel = layout.sideDoorWidth - 0.4;
+  const slidePopT = layout.sideDoorKind === 'slide' ? smoothstep01(sideProg / 0.18) : 0;
+  const slideTrackT = layout.sideDoorKind === 'slide' ? smoothstep01((sideProg - 0.18) / 0.82) : 0;
+  const slideShiftX = -slideTravel * slideTrackT;
+  const popOutY = 1.12 * slidePopT;
+  const doorThick = 0.78;
+  const slideDoorX1 = gapX1 + slideShiftX;
+  const slideDoorX2 = gapX2 + slideShiftX;
+  const slideDoorInY = cabHW - doorThick + popOutY;
+  const slideDoorOutY = cabHW + popOutY;
+
+  const sideHingedLeaf =
+    layout.sideDoorKind === 'hinged'
+      ? buildRightSideHingedLeaf(gapX2, cabHW - 0.1, layout.sideDoorWidth - 0.2, sideProg, 1.65)
+      : null;
+
+  const rearEndX = rearEndXOverride ?? (-layout.halfL + 0.45);
+  const rearHingeX = rearEndX + 0.35;
+  const rearSpanHW = cabHW * 0.85;
+  const leafLen = rearSpanHW - 0.22;
+  const rearLeaves =
+    layout.rearDoorKind === 'barn'
+      ? buildTwinRearBarnLeaves(rearHingeX, rearSpanHW, leafLen, rearProg, 2.25)
+      : null;
+
+  const shutterRollT = layout.rearDoorKind === 'rollup' ? smoothstep01(rearProg) : 0;
+  const shutterFullLen = 9.0;
+  const shutterDrumX = rearEndX + 0.6 + shutterFullLen;
+  const shutterPanelX1 = rearEndX + 0.35 + (shutterDrumX - (rearEndX + 0.35)) * shutterRollT;
+  const shutterPanelX2 = Math.max(shutterPanelX1 + 1.35, Math.min(shutterDrumX + 0.8, shutterPanelX1 + 1.6 + shutterRollT * 1.4));
+
+  return {
+    type: layout.type,
+    halfL: layout.halfL,
+    halfW: layout.halfW,
+    wallOutY: layout.wallOutY,
+    cabHW,
+    sideProg,
+    rearProg,
+    hasSideDoor: layout.hasSideDoor,
+    sideDoorKind: layout.sideDoorKind,
+    rearDoorKind: layout.rearDoorKind,
+    gapX1,
+    gapX2,
+    slideDoorX1,
+    slideDoorX2,
+    slideDoorInY,
+    slideDoorOutY,
+    slideCenterX: (slideDoorX1 + slideDoorX2) * 0.5,
+    slideCenterY: (slideDoorInY + slideDoorOutY) * 0.5,
+    slideTravel,
+    slidePopT,
+    sideHingedLeaf,
+    rearEndX,
+    rearHingeX,
+    rearSpanHW,
+    rearLeaves,
+    shutterRollT,
+    shutterDrumX,
+    shutterPanelX1,
+    shutterPanelX2,
+  };
+}
+
+export interface TruckBodyDoorVisualPose {
+  bodyId: string;
+  isCovered: boolean;
+  isOpenBed: boolean;
+  bx1: number;
+  bx2: number;
+  bodyHW: number;
+  rearProg: number;
+  sideProg: number;
+  tailProg: number;
+  rearHingeX: number;
+  rearSpanHW: number;
+  rearLeaves: [ArticulatedDoorLeafPose, ArticulatedDoorLeafPose] | null;
+  hasBreadSideDoor: boolean;
+  sideGapX1: number;
+  sideGapX2: number;
+  sideHingedLeaf: ArticulatedDoorLeafPose | null;
+  tailgateDropLen: number;
+  tailgateX1: number;
+  tailgateX2: number;
+}
+
+export function getTruckBodyDoorVisualPose(
+  veh: {
+    type?: string;
+    length?: number;
+    width?: number;
+    frameId?: string;
+    bodyId?: string;
+    engineState?: { frameId?: string; bodyId?: string };
+    sideDoorOpen?: boolean;
+    sideDoorProgress?: number;
+    rearDoorsOpen?: boolean;
+    rearDoorsProgress?: number;
+    tailgateOpen?: boolean;
+    tailgateProgress?: number;
+  },
+  layoutOverride?: TruckBodyInteriorLayout | null,
+  rearCrushOffset: number = 0
+): TruckBodyDoorVisualPose | null {
+  const tb = layoutOverride ?? getTruckBodyInteriorLayout(veh);
+  if (!tb || (!tb.isCovered && !tb.isOpenBed)) return null;
+
+  const bx1 = tb.bedX1 + rearCrushOffset;
+  const bx2 = tb.bedX2;
+  const bodyHW = tb.halfBedW;
+  const rearProg = tb.isCovered ? getVehicleDoorProgress(veh, 'rear') : 0;
+  const sideProg = tb.bodyId === 'body_gazelle_bread' ? getVehicleDoorProgress(veh, 'side') : 0;
+  const tailProg = tb.isOpenBed ? getVehicleDoorProgress(veh, 'tailgate') : 0;
+
+  const rearHingeX = bx1 + 0.35;
+  const rearSpanHW = bodyHW - 0.55;
+  const leafLen = rearSpanHW - 0.25;
+  const maxSwingRad = tb.bodyId === 'body_armored_vault' ? 2.15 : 2.35;
+  const rearLeaves = tb.isCovered
+    ? buildTwinRearBarnLeaves(rearHingeX, rearSpanHW, leafLen, rearProg, maxSwingRad)
+    : null;
+
+  const hasBreadSideDoor = tb.bodyId === 'body_gazelle_bread';
+  const sideMidX = (bx1 + bx2) * 0.5;
+  const sideGapX1 = sideMidX - 3.6;
+  const sideGapX2 = sideMidX + 3.6;
+  const sideHingedLeaf = hasBreadSideDoor
+    ? buildRightSideHingedLeaf(sideGapX2, bodyHW - 0.2, 7.0, sideProg, 1.65)
+    : null;
+
+  const dropT = smoothstep01(tailProg);
+  const tailgateDropLen = 3.8 * dropT;
+  const tailgateX1 = tailProg > 0.05 ? bx1 - tailgateDropLen : bx1;
+  const tailgateX2 = tailProg > 0.05 ? bx1 + 0.35 : bx1 + 1.6;
+
+  return {
+    bodyId: tb.bodyId,
+    isCovered: tb.isCovered,
+    isOpenBed: tb.isOpenBed,
+    bx1,
+    bx2,
+    bodyHW,
+    rearProg,
+    sideProg,
+    tailProg,
+    rearHingeX,
+    rearSpanHW,
+    rearLeaves,
+    hasBreadSideDoor,
+    sideGapX1,
+    sideGapX2,
+    sideHingedLeaf,
+    tailgateDropLen,
+    tailgateX1,
+    tailgateX2,
   };
 }
 
@@ -1129,44 +1695,61 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       const isBukhanka = van.type === 'van_cargo_old';
       const isCamper = van.type === 'van_camper';
       const isDelivery = van.type === 'delivery_truck';
+      const doors: BusDoor[] = [];
 
-      const doors: BusDoor[] = [
-        {
+      if (van.rearDoorKind !== 'none') {
+        doors.push({
           id: 'door_rear',
           doorKey: 'rear',
-          nameRu: isBukhanka ? 'Задние распашные двери Буханки' : 'Задние распашные двери фургона',
-          openTitle: 'Открыть задние двери',
-          closeTitle: 'Закрыть задние двери',
-          enterTitle: isBukhanka ? 'Войти в салон Буханки' : isCamper ? 'Войти в кемпер' : 'Войти в фургон',
-          exitTitle: isBukhanka ? 'Выйти из Буханки' : isCamper ? 'Выйти из кемпера' : 'Выйти из фургона',
+          nameRu: isBukhanka
+            ? 'Задние распашные двери Буханки'
+            : isDelivery
+            ? 'Задняя роллетная дверь фургона'
+            : 'Задние распашные двери фургона',
+          openTitle: isDelivery ? 'Поднять роллетную дверь' : 'Открыть задние двери',
+          closeTitle: isDelivery ? 'Опустить роллетную дверь' : 'Закрыть задние двери',
+          enterTitle: isBukhanka ? 'Войти в салон Буханки' : 'Войти в фургон',
+          exitTitle: isBukhanka ? 'Выйти из Буханки' : 'Выйти из фургона',
           requiresOpen: true,
           localX: -halfL + 0.5,
           localY: 0,
-          vestibuleLocalX: -halfL + 3.0,
+          vestibuleLocalX: isDelivery ? -halfL + 4.4 : -halfL + 3.2,
           vestibuleLocalY: 0,
-          exitLocalX: -halfL - 6.5,
+          exitLocalX: -halfL - 6.8,
           exitLocalY: 0,
-          width: 9.0,
-        },
-      ];
+          width: isDelivery ? 14.0 : van.wallOutY * 1.5,
+        });
+      }
 
-      if (van.hasSideDoor && van.sideDoorX !== undefined) {
+      if (van.hasSideDoor) {
         doors.push({
           id: 'door_slide',
           doorKey: 'side',
-          nameRu: isBukhanka ? 'Боковая дверь салона Буханки' : isCamper ? 'Дверь жилого модуля' : 'Боковая сдвижная дверь фургона',
+          nameRu: isBukhanka
+            ? 'Боковая дверь салона Буханки'
+            : isCamper
+            ? 'Дверь жилого модуля'
+            : 'Боковая сдвижная дверь фургона',
           openTitle: 'Открыть боковую дверь',
           closeTitle: 'Закрыть боковую дверь',
-          enterTitle: isBukhanka ? 'Войти в салон Буханки' : isCamper ? 'Войти в жилой модуль' : 'Войти в грузовой отсек',
-          exitTitle: isBukhanka ? 'Выйти из Буханки' : isCamper ? 'Выйти из кемпера' : 'Выйти из фургона',
+          enterTitle: isBukhanka
+            ? 'Войти в салон Буханки'
+            : isCamper
+            ? 'Войти в жилой модуль'
+            : 'Войти в грузовой отсек',
+          exitTitle: isBukhanka
+            ? 'Выйти из Буханки'
+            : isCamper
+            ? 'Выйти из кемпера'
+            : 'Выйти из фургона',
           requiresOpen: true,
           localX: van.sideDoorX,
-          localY: halfW,
+          localY: van.wallOutY,
           vestibuleLocalX: van.sideDoorX,
-          vestibuleLocalY: halfW - 4.5,
+          vestibuleLocalY: Math.max(2.0, van.wallOutY - 4.4),
           exitLocalX: van.sideDoorX,
-          exitLocalY: halfW + 6.5,
-          width: 8.0,
+          exitLocalY: van.wallOutY + 6.8,
+          width: van.sideDoorWidth,
         });
       }
       return doors;
@@ -1192,7 +1775,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
         vestibuleLocalY: Math.max(2.5, halfW - 6.4),
         exitLocalX: mb.doorSlideX,
         exitLocalY: halfW + 7.2,
-        width: 8.5,
+        width: 8.0,
       },
       {
         id: 'door_rear',
@@ -1205,9 +1788,9 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
         requiresOpen: true,
         localX: -halfL + 0.5,
         localY: 0,
-        vestibuleLocalX: -halfL + 3.2,
+        vestibuleLocalX: mb.rearWallX + 2.6,
         vestibuleLocalY: 0,
-        exitLocalX: -halfL - 6.8,
+        exitLocalX: -halfL - 7.0,
         exitLocalY: 0,
         width: 8.5,
       },
@@ -1232,7 +1815,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       vestibuleLocalY: Math.max(3.0, halfW - 7.8),
       exitLocalX: cb.doorFrontX,
       exitLocalY: halfW + 7.6,
-      width: 8.5,
+      width: 7.6,
     },
     {
       id: 'door_middle',
@@ -1249,7 +1832,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       vestibuleLocalY: Math.max(2.5, halfW - 8.2),
       exitLocalX: cb.doorMidX,
       exitLocalY: halfW + 7.6,
-      width: 9.2,
+      width: 8.6,
     },
     {
       id: 'door_rear',
@@ -1266,7 +1849,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       vestibuleLocalY: Math.max(2.5, halfW - 8.2),
       exitLocalX: cb.doorRearX,
       exitLocalY: halfW + 7.6,
-      width: 8.8,
+      width: 8.0,
     },
   ];
 }
