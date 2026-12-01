@@ -1920,6 +1920,36 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
       deform
     );
     drawGlassGlint(ctx, -halfL * 0.63, -roofW * 0.32, -halfL * 0.41, roofW * 0.32, 0.16, deform);
+
+    // Exterior animated sliding side door & twin rear doors
+    const mbSProg = typeof (car as any).sideDoorProgress === 'number' ? (car as any).sideDoorProgress : ((car as any).sideDoorOpen ? 1 : 0);
+    if (mbSProg > 0.02) {
+      const doorSlideX = halfL * 0.20;
+      const slideOffX = -7.6 * mbSProg;
+      drawRoundedBox(
+        ctx,
+        doorSlideX - 3.8 + slideOffX,
+        halfW - 0.15,
+        doorSlideX + 3.8 + slideOffX,
+        halfW + 0.85,
+        0.22,
+        shadePaint(baseColor, -0.06),
+        deform,
+        '#0f172a',
+        0.4
+      );
+    }
+    const mbRProg = typeof (car as any).rearDoorsProgress === 'number' ? (car as any).rearDoorsProgress : ((car as any).rearDoorsOpen ? 1 : 0);
+    if (mbRProg > 0.05) {
+      const openAngle = mbRProg * 1.48;
+      const leafL = halfW * 0.42;
+      const leftTipX = rX - Math.sin(openAngle) * leafL;
+      const leftTipY = -halfW * 0.45 - Math.cos(openAngle) * leafL;
+      strokePoly(ctx, [[rX, -halfW * 0.45], [leftTipX, leftTipY]], shadePaint(baseColor, -0.14), 1.3, deform);
+      const rightTipX = rX - Math.sin(openAngle) * leafL;
+      const rightTipY = halfW * 0.45 + Math.cos(openAngle) * leafL;
+      strokePoly(ctx, [[rX, halfW * 0.45], [rightTipX, rightTipY]], shadePaint(baseColor, -0.14), 1.3, deform);
+    }
     return;
   }
 
@@ -2090,6 +2120,48 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
     // Roof panel expansion seams
     for (const sx of [halfL * 0.36, -halfL * 0.46]) {
       strokePoly(ctx, [[sx, -roofW + 0.6], [sx, roofW - 0.6]], 'rgba(15,23,42,0.24)', 0.45, deform);
+    }
+
+    // 3 pneumatic passenger boarding doors on right flank (+Y) when open
+    const fProg = typeof (car as any).frontDoorProgress === 'number' ? (car as any).frontDoorProgress : ((car as any).frontDoorOpen ? 1 : 0);
+    const mProg = typeof (car as any).midDoorProgress === 'number' ? (car as any).midDoorProgress : ((car as any).midDoorOpen ? 1 : 0);
+    const rProg = typeof (car as any).rearDoorsProgress === 'number' ? (car as any).rearDoorsProgress : ((car as any).rearDoorsOpen ? 1 : 0);
+    const busDoorsData = [
+      { dx: halfL * 0.60, halfSpan: 3.8, prog: fProg },
+      { dx: -halfL * 0.04, halfSpan: 4.3, prog: mProg },
+      { dx: -halfL * 0.66, halfSpan: 4.0, prog: rProg },
+    ] as const;
+    for (const { dx, halfSpan, prog } of busDoorsData) {
+      if (prog > 0.06) {
+        const swingY = 2.1 * prog;
+        const fwdSwingX = 0.65 * prog;
+        fillPoly(
+          ctx,
+          [
+            [dx + halfSpan - 0.2, halfW - 0.2],
+            [dx + halfSpan + fwdSwingX, halfW + swingY],
+            [dx + halfSpan + fwdSwingX - 0.45, halfW + swingY + 0.35],
+            [dx + halfSpan - 0.65, halfW + 0.1],
+          ],
+          '#1e293b',
+          deform,
+          '#090d16',
+          0.35
+        );
+        fillPoly(
+          ctx,
+          [
+            [dx - halfSpan + 0.2, halfW - 0.2],
+            [dx - halfSpan - fwdSwingX, halfW + swingY],
+            [dx - halfSpan - fwdSwingX + 0.45, halfW + swingY + 0.35],
+            [dx - halfSpan + 0.65, halfW + 0.1],
+          ],
+          '#1e293b',
+          deform,
+          '#090d16',
+          0.35
+        );
+      }
     }
   }
 }

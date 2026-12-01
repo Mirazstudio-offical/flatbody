@@ -61,7 +61,13 @@ import {
   resolveVehicleTruckFrameAndBody,
   MOUNT_TYPE_LABELS_RU
 } from '../powertrainVariants';
-import { isGazelleIntegralBody } from '../truckChassisVariants';
+import {
+  isVehicleWalkable,
+  getBusDoors,
+  isVehicleDoorOpen,
+  setVehicleDoorOpen,
+  type VehicleDoorKey
+} from '../busInteriorSystem';
 import {
   ROOF_LIGHTBAR_OPTIONS,
   VEHICLE_LIVERY_OPTIONS,
@@ -635,41 +641,44 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
                 </>
               )}
 
-              {isGazelleIntegralBody(veh) && (
-                <>
-                  <Sl>Двери кузова</Sl>
-                  <div className="g2">
-                    <Tile
-                      Icon={DoorOpen}
-                      label="Боковая"
-                      st={veh.sideDoorOpen ? 'откр.' : 'закр.'}
-                      on={!!veh.sideDoorOpen}
-                      onClick={() => {
-                        if (veh.sideDoorProgress === undefined) {
-                          veh.sideDoorProgress = veh.sideDoorOpen ? 1 : 0;
-                        }
-                        veh.sideDoorOpen = !veh.sideDoorOpen;
-                        sound.playCarDoor();
-                        setTick((t) => t + 1);
-                      }}
-                    />
-                    <Tile
-                      Icon={DoorOpen}
-                      label="Задние"
-                      st={veh.rearDoorsOpen ? 'откр.' : 'закр.'}
-                      on={!!veh.rearDoorsOpen}
-                      onClick={() => {
-                        if (veh.rearDoorsProgress === undefined) {
-                          veh.rearDoorsProgress = veh.rearDoorsOpen ? 1 : 0;
-                        }
-                        veh.rearDoorsOpen = !veh.rearDoorsOpen;
-                        sound.playCarDoor();
-                        setTick((t) => t + 1);
-                      }}
-                    />
-                  </div>
-                </>
-              )}
+              {(() => {
+                if (!isVehicleWalkable(veh)) return null;
+                const controllableDoors = getBusDoors(veh).filter(
+                  (d): d is typeof d & { doorKey: VehicleDoorKey } => d.doorKey !== 'none'
+                );
+                if (controllableDoors.length === 0) return null;
+                const hasTailgate = controllableDoors.some(d => d.doorKey === 'tailgate');
+                return (
+                  <>
+                    <Sl>{hasTailgate ? 'Кузов и борт' : 'Двери салона / кузова'}</Sl>
+                    <div className={controllableDoors.length >= 2 ? 'g2' : undefined}>
+                      {controllableDoors.map((d) => {
+                        const open = isVehicleDoorOpen(veh, d.doorKey);
+                        const shortLabel =
+                          d.doorKey === 'front' ? 'Передняя' :
+                          d.doorKey === 'middle' ? 'Средняя' :
+                          d.doorKey === 'side' ? 'Боковая' :
+                          d.doorKey === 'tailgate' ? 'Задний борт' : 'Задние';
+                        return (
+                          <Tile
+                            key={d.id}
+                            Icon={DoorOpen}
+                            cls={controllableDoors.length === 1 ? 'row' : undefined}
+                            label={shortLabel}
+                            st={open ? 'откр.' : 'закр.'}
+                            on={open}
+                            onClick={() => {
+                              setVehicleDoorOpen(veh, d.doorKey, !open);
+                              sound.playCarDoor();
+                              setTick((t) => t + 1);
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()}
 
               {diffCaps.supported && (
                 <>

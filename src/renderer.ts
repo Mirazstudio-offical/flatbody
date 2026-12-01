@@ -54,7 +54,8 @@ import {
   getTruckFrameAxlePositions,
   renderConfigurableTruckWheels,
   renderTruckBareFrame,
-  renderTruckFifthWheelCoupling
+  renderTruckFifthWheelCoupling,
+  renderTruckBodyCutawayFloorLayer
 } from './vehicleVisuals';
 import { resolveVehicleTruckFrameAndBody, isVehicleCraneTruck, getVehicleCraneGeometry } from './truckChassisVariants';
 import { isExcavatorVehicle, getExcavatorGeometry, getExcavatorLightAnchors } from './excavatorSystem';
@@ -11604,6 +11605,11 @@ export class GameRenderer {
           ctx.lineWidth = 1.1;
           ctx.strokeRect(cabRearX, -halfW + 0.4, (halfL - cabRearX) - fc, halfW * 2 - 0.8);
           ctx.restore();
+
+          // 4. Cutaway cargo bed / box floor under player when inside truck body
+          if (car.isPlayerInsideSaloon) {
+            renderTruckBodyCutawayFloorLayer(buildLowerVCtx(), resolvedTruckBody);
+          }
         } else if (isRedrawnPassenger) {
           renderPassengerCarChassisLayer(buildLowerVCtx(), bodyPoly, polyDvs);
         } else if (isRedrawnVan) {

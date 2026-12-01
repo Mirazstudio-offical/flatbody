@@ -9,6 +9,7 @@ import {
   type TruckFrameVariant,
   type TruckBodyVariant
 } from './truckChassisVariants';
+import { getVehicleDoorProgress } from './busInteriorSystem';
 export { getTruckFrameAxlePositions } from './truckChassisVariants';
 export {
   getVehicleBasePolygon,
@@ -868,6 +869,132 @@ export function renderTruckBareFrame(
 }
 
 /**
+ * Pass 1 cutaway interior floor layer for walkable truck bodies (flatbeds, dump beds, insulated boxes, covered kung, armored vault).
+ * Drawn BEFORE the player so the player walks visibly ON TOP of the truck cargo floor.
+ */
+export function renderTruckBodyCutawayFloorLayer(
+  vCtx: VehicleRenderContext,
+  resolvedTruckBase?: ReturnType<typeof resolveVehicleTruckFrameAndBody>
+): void {
+  const { car, halfL, halfW, rc, cabinX, cabinL, drawDeformedRect, drawDeformedLine, drawDeformedCircle } = vCtx;
+  if (!car.isPlayerInsideSaloon) return;
+
+  const base = resolvedTruckBase ?? resolveVehicleTruckFrameAndBody(car);
+  if (!base || !base.body.attachmentCarType) return;
+  const effectiveType = base.body.attachmentCarType;
+  const cabBackX = cabinX - cabinL * 0.5 - 0.4;
+  const rearBodyX = -halfL + rc + 1.5;
+
+  if (effectiveType === 'truck_box') {
+    const boxX1 = rearBodyX + 0.5;
+    const boxX2 = cabBackX - 1.4;
+    const boxL = Math.max(12, boxX2 - boxX1);
+    const boxW = halfW * 2 - 0.8;
+    const halfBoxW = boxW / 2;
+    drawDeformedRect(boxX1, -halfBoxW, boxL, boxW, '#94a3b8');
+    drawDeformedRect(boxX1 + 1.2, -halfBoxW + 1.2, boxL - 2.4, boxW - 2.4, '#cbd5e1');
+    for (let rx = boxX1 + 2.4; rx < boxX2 - 2.0; rx += 3.2) {
+      drawDeformedLine(rx, -halfBoxW + 1.4, rx, halfBoxW - 1.4, '#64748b', 0.45);
+    }
+    // Insulated pallet & thermal cargo crate near front bulkhead
+    drawDeformedRect(boxX2 - 5.8, -halfBoxW + 2.0, 3.8, 5.2, '#b45309');
+    drawDeformedRect(boxX2 - 5.4, -halfBoxW + 2.4, 3.0, 4.4, '#d97706');
+    return;
+  }
+
+  if (effectiveType === 'truck_flatbed') {
+    const bedX1 = rearBodyX + 0.5;
+    const bedX2 = cabBackX - 1.6;
+    const bedL = Math.max(12, bedX2 - bedX1);
+    const bedW = halfW * 2 - 0.6;
+    const halfBedW = bedW / 2;
+    drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#78350f');
+    const plankCount = 8;
+    const plankH = bedW / plankCount;
+    const woodShades = ['#92400e', '#78350f', '#a16207', '#854d0e', '#9a3412', '#78350f', '#a16207', '#854d0e'];
+    for (let p = 0; p < plankCount; p++) {
+      const py = -halfBedW + p * plankH;
+      drawDeformedRect(bedX1 + 0.5, py + 0.35, bedL - 1.0, plankH - 0.7, woodShades[p % woodShades.length]);
+      if (p > 0) drawDeformedLine(bedX1 + 0.2, py, bedX2 - 0.2, py, 'rgba(0,0,0,0.4)', 0.75);
+    }
+    drawDeformedLine(bedX1 + 1.8, -halfBedW * 0.45, bedX2 - 1.8, -halfBedW * 0.45, '#475569', 0.9);
+    drawDeformedLine(bedX1 + 1.8, halfBedW * 0.45, bedX2 - 1.8, halfBedW * 0.45, '#475569', 0.9);
+    return;
+  }
+
+  if (effectiveType === 'truck_covered') {
+    const bedX1 = rearBodyX + 0.5;
+    const bedX2 = cabBackX - 1.6;
+    const bedL = Math.max(12, bedX2 - bedX1);
+    const bedW = halfW * 2 - 0.8;
+    const halfBedW = bedW / 2;
+    drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#451a03');
+    drawDeformedRect(bedX1 + 1.2, -halfBedW + 1.2, bedL - 2.4, bedW - 2.4, '#78350f');
+    for (let py = -halfBedW + 2.6; py < halfBedW - 1.5; py += 2.6) {
+      drawDeformedLine(bedX1 + 1.4, py, bedX2 - 1.4, py, 'rgba(15,23,42,0.38)', 0.65);
+    }
+    // Troop wooden benches along left & right walls + potbelly stove ("буржуйка") in front-left
+    drawDeformedRect(bedX1 + 3.0, -halfBedW + 1.5, bedL - 8.0, 2.2, '#92400e');
+    drawDeformedRect(bedX1 + 3.0, halfBedW - 3.7, bedL - 8.0, 2.2, '#92400e');
+    const pipeX = bedX2 - Math.min(7.0, bedL * 0.22);
+    const pipeY = -halfBedW * 0.44;
+    drawDeformedRect(pipeX - 2.0, pipeY - 2.0, 4.0, 4.0, '#1e293b');
+    drawDeformedCircle(pipeX, pipeY, 1.3, '#334155', '#94a3b8', 0.4);
+    return;
+  }
+
+  if (effectiveType === 'truck_armored') {
+    const vaultX1 = rearBodyX + 0.4;
+    const vaultX2 = cabBackX - 0.8;
+    const vaultL = Math.max(12, vaultX2 - vaultX1);
+    const vaultW = halfW * 2 - 0.8;
+    const halfVaultW = vaultW / 2;
+    drawDeformedRect(vaultX1, -halfVaultW, vaultL, vaultW, '#1e293b');
+    drawDeformedRect(vaultX1 + 1.3, -halfVaultW + 1.3, vaultL - 2.6, vaultW - 2.6, '#334155');
+    for (let rx = vaultX1 + 2.5; rx < vaultX2 - 2.0; rx += 3.5) {
+      drawDeformedLine(rx, -halfVaultW + 1.5, rx, halfVaultW - 1.5, '#0f172a', 0.55);
+    }
+    // Safe deposit locker & armored cash-bag racks against bulkhead
+    drawDeformedRect(vaultX2 - 4.4, -halfVaultW + 1.8, 2.8, vaultW * 0.45, '#0f172a');
+    drawDeformedRect(vaultX2 - 4.0, -halfVaultW + 2.2, 2.0, vaultW * 0.45 - 0.8, '#475569');
+    return;
+  }
+
+  if (effectiveType === 'truck_dump') {
+    const dumpX1 = rearBodyX - 0.5;
+    const dumpX2 = cabBackX - 3.2;
+    const dumpW = halfW * 2 - 0.8;
+    const bedX1 = dumpX1 + 2.2;
+    const bedX2 = dumpX2 - 1.4;
+    const bedL = Math.max(8, bedX2 - bedX1);
+    const bedW = dumpW - 3.6;
+    const halfBedW = bedW / 2;
+    drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#334155');
+    drawDeformedRect(bedX1 + 1.0, -halfBedW + 1.0, bedL - 2.0, bedW - 2.0, '#1e293b');
+    [-halfBedW * 0.5, 0, halfBedW * 0.5].forEach(sy => {
+      drawDeformedLine(bedX1 + 1.0, sy, bedX2 - 1.0, sy, '#0f172a', 1.0);
+    });
+    return;
+  }
+
+  if (effectiveType === 'truck_zil_dump') {
+    const dumpX1 = rearBodyX + 0.2;
+    const dumpX2 = cabBackX - 2.8;
+    const dumpW = halfW * 2 - 1.0;
+    const bedX1 = dumpX1 + 2.0;
+    const bedX2 = dumpX2 - 1.4;
+    const bedL = Math.max(7, bedX2 - bedX1);
+    const bedW = dumpW - 3.6;
+    const halfBedW = bedW / 2;
+    drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#334155');
+    drawDeformedRect(bedX1 + 1.0, -halfBedW + 1.0, bedL - 2.0, bedW - 2.0, '#475569');
+    [-halfBedW * 0.35, 0, halfBedW * 0.35].forEach(gy => {
+      drawDeformedLine(bedX1 + 1.2, gy, bedX2 - 1.2, gy, '#1e293b', 1.1);
+    });
+  }
+}
+
+/**
  * High-fidelity rendering for specialized vehicle accessories, cabins, and equipment
  */
 export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext): void {
@@ -1211,9 +1338,23 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     const boxL = Math.max(12, boxX2 - boxX1);
     const boxW = halfW * 2 - 0.8;
     const halfBoxW = boxW / 2;
+    const rProg = getVehicleDoorProgress(car, 'rear');
+
+    const drawBoxRearDoors = () => {
+      if (rProg <= 0.05) return;
+      const openAngle = rProg * 1.62;
+      const leafL = halfBoxW * 0.86;
+      for (const side of [-1, 1] as const) {
+        const hingeY = side * (halfBoxW - 0.5);
+        const tipX = boxX1 - Math.sin(openAngle) * leafL;
+        const tipY = hingeY + side * Math.cos(openAngle) * leafL * 0.22;
+        drawDeformedLine(boxX1, hingeY, tipX, tipY, '#475569', 2.0);
+        drawDeformedLine(boxX1, hingeY, tipX, tipY, '#f8fafc', 1.1);
+      }
+    };
 
     // 1. Subframe Mounting Sill & Drop Shadow over Frame
-    drawDeformedRect(boxX1 - 0.5, -halfBoxW - 0.5, boxL + 1.0, boxW + 1.0, 'rgba(2, 6, 23, 0.45)');
+    drawDeformedRect(boxX1 - 0.5, -halfBoxW - 0.5, boxL + 1.0, boxW + 1.0, 'rgba(2, 6, 23, 0.36)');
 
     // 2. Thermo-King / Carrier Nose-Mounted Refrigeration Unit on Front Bulkhead
     const reeferX1 = boxX2;
@@ -1221,9 +1362,22 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     const reeferW = boxW * 0.54;
     drawDeformedRect(reeferX1 - 0.2, -reeferW / 2, reeferL, reeferW, '#1e293b');
     drawDeformedRect(reeferX1 + 0.1, -reeferW / 2 + 0.4, reeferL - 0.5, reeferW - 0.8, '#e2e8f0');
-    // Twin condenser fans on reefer unit
     drawDeformedCircle(reeferX1 + 0.6, -reeferW * 0.24, 1.1, '#0f172a', '#64748b', 0.4);
     drawDeformedCircle(reeferX1 + 0.6, reeferW * 0.24, 1.1, '#0f172a', '#64748b', 0.4);
+
+    if (car.isPlayerInsideSaloon) {
+      // Cutaway mode: floor drawn in Pass 1; draw insulated perimeter walls & rear door frame
+      const wt = 1.3;
+      drawDeformedRect(boxX1, -halfBoxW, boxL, wt, '#e2e8f0');
+      drawDeformedRect(boxX1, halfBoxW - wt, boxL, wt, '#e2e8f0');
+      drawDeformedRect(boxX2 - wt, -halfBoxW, wt, boxW, '#e2e8f0');
+      drawDeformedRect(boxX1, -halfBoxW, 1.1, 2.2, '#64748b');
+      drawDeformedRect(boxX1, halfBoxW - 2.2, 1.1, 2.2, '#64748b');
+      drawDeformedLine(boxX1, -halfBoxW, boxX2, -halfBoxW, '#475569', 0.9);
+      drawDeformedLine(boxX1, halfBoxW, boxX2, halfBoxW, '#475569', 0.9);
+      drawBoxRearDoors();
+      return;
+    }
 
     // 3. Insulated Sandwich-Panel Van Body Roof with Extruded Anodized Aluminum Corner Profiles
     const roofGrad = ctx.createLinearGradient(0, -halfBoxW, 0, halfBoxW);
@@ -1234,12 +1388,10 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     roofGrad.addColorStop(1, '#94a3b8');
     drawDeformedRect(boxX1, -halfBoxW, boxL, boxW, roofGrad);
 
-    // Extruded aluminum perimeter rails with corner castings
     drawDeformedRect(boxX1, -halfBoxW, boxL, 1.1, '#94a3b8');
     drawDeformedRect(boxX1, halfBoxW - 1.1, boxL, 1.1, '#94a3b8');
     drawDeformedRect(boxX2 - 1.0, -halfBoxW, 1.0, boxW, '#94a3b8');
     drawDeformedRect(boxX1, -halfBoxW, 1.2, boxW, '#64748b');
-    // Corner cast aluminum caps
     [
       [boxX1, -halfBoxW],
       [boxX1, halfBoxW - 1.4],
@@ -1250,44 +1402,35 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
       drawDeformedCircle(cx + 0.7, cy + 0.7, 0.3, '#e2e8f0');
     });
 
-    // Transverse riveted roof sheet seams & side vertical stiffener studs
     const panelStep = Math.max(4.5, boxL / 6);
     for (let bx = boxX1 + panelStep; bx < boxX2 - 2.0; bx += panelStep) {
       drawDeformedLine(bx, -halfBoxW + 0.8, bx, halfBoxW - 0.8, '#cbd5e1', 0.8);
       drawDeformedLine(bx + 0.4, -halfBoxW + 0.8, bx + 0.4, halfBoxW - 0.8, 'rgba(255,255,255,0.8)', 0.5);
-      // Rivet line
       for (let ry = -halfBoxW + 1.4; ry <= halfBoxW - 1.4; ry += 2.6) {
         drawDeformedCircle(bx - 0.2, ry, 0.22, '#64748b');
       }
-      // Side wall vertical stiffener ribs
       drawDeformedRect(bx - 0.3, -halfBoxW - 0.2, 0.6, 0.5, '#64748b');
       drawDeformedRect(bx - 0.3, halfBoxW - 0.3, 0.6, 0.5, '#64748b');
     }
 
-    // Translucent central skylight strip / thermal expansion rib
     drawDeformedRect(boxX1 + 2.5, -1.6, boxL - 5.0, 3.2, 'rgba(226, 232, 240, 0.55)');
 
-    // 4. Rear Double Swing Doors, Espagnolette Locking Bars & Rubber Dock Bumpers
-    // Black EPDM rubber door gasket seal
     drawDeformedLine(boxX1 + 0.3, -halfBoxW + 0.8, boxX1 + 0.3, halfBoxW - 0.8, '#0f172a', 0.9);
     drawDeformedLine(boxX1, 0, boxX1 + 1.2, 0, '#0f172a', 0.9);
-    // 4 heavy stainless steel door hinges on outer edges
     [-halfBoxW + 0.6, -halfBoxW + 2.2, halfBoxW - 2.8, halfBoxW - 1.2].forEach(hy => {
       drawDeformedRect(boxX1 - 0.4, hy, 1.0, 0.7, '#64748b');
     });
-    // Twin vertical espagnolette locking rods (штанговые запоры фургона)
     [-2.4, -1.2, 1.2, 2.4].forEach(ly => {
       drawDeformedRect(boxX1 - 0.5, ly - 0.35, 0.7, 0.7, '#cbd5e1');
     });
-    // Heavy rubber loading dock bumpers at rear corners
     drawDeformedRect(boxX1 - 0.9, -halfBoxW + 0.5, 0.9, 2.2, '#0f172a');
     drawDeformedRect(boxX1 - 0.9, halfBoxW - 2.7, 0.9, 2.2, '#0f172a');
 
-    // Upper corner clearance marker lights (amber front, red rear)
     drawDeformedRect(boxX2 - 0.8, -halfBoxW - 0.2, 0.8, 0.6, '#f59e0b');
     drawDeformedRect(boxX2 - 0.8, halfBoxW - 0.4, 0.8, 0.6, '#f59e0b');
     drawDeformedRect(boxX1 + 0.1, -halfBoxW - 0.2, 0.8, 0.6, '#ef4444');
     drawDeformedRect(boxX1 + 0.1, halfBoxW - 0.4, 0.8, 0.6, '#ef4444');
+    drawBoxRearDoors();
   }
 
   // --- TRUCK SEMI (СЕДЕЛЬНО-СЦЕПНОЕ УСТРОЙСТВО ССУ И ПЕРЕХОДНОЙ МОСТИК ПОВЕРХ РАМЫ) ---
@@ -1688,10 +1831,16 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     });
 
     // 3. Outer Tipper Body Shell & Inclined Side Box Ribs (Скошенный ковш КАМАЗ-5511 без заднего борта)
-    drawDeformedRect(dumpX1, -halfDumpW, dumpL, dumpW, dumpColor);
+    if (!car.isPlayerInsideSaloon) {
+      drawDeformedRect(dumpX1, -halfDumpW, dumpL, dumpW, dumpColor);
+    }
     // Box-section top rail along left, front, and right sides
     drawDeformedRect(dumpX1, -halfDumpW, dumpL, 1.8, dumpColor);
     drawDeformedRect(dumpX1, halfDumpW - 1.8, dumpL, 1.8, dumpColor);
+    if (car.isPlayerInsideSaloon) {
+      drawDeformedRect(dumpX2 - 1.6, -halfDumpW, 1.6, dumpW, dumpColor);
+      drawDeformedRect(dumpX1, -halfDumpW, 1.8, dumpW, dumpColor);
+    }
     drawDeformedLine(dumpX1, -halfDumpW, dumpX2, -halfDumpW, '#0f172a', 1.3);
     drawDeformedLine(dumpX1, halfDumpW, dumpX2, halfDumpW, '#0f172a', 1.3);
     drawDeformedLine(dumpX2, -halfDumpW, dumpX2, halfDumpW, '#0f172a', 1.4);
@@ -1710,30 +1859,29 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
       drawDeformedLine(rx - 0.4, halfDumpW - 2.0, rx - 0.4, halfDumpW, 'rgba(255,255,255,0.25)', 0.6);
     }
 
-    // 4. Recessed Heavy Steel Bucket Interior with Exhaust-Heated Double Floor Channels
-    const bedX1 = dumpX1 + 3.2;
-    const bedX2 = dumpX2 - 1.8;
-    const bedL = Math.max(8, bedX2 - bedX1);
-    const bedW = dumpW - 4.4;
-    const halfBedW = bedW / 2;
+    if (!car.isPlayerInsideSaloon) {
+      // 4. Recessed Heavy Steel Bucket Interior with Exhaust-Heated Double Floor Channels
+      const bedX1 = dumpX1 + 3.2;
+      const bedX2 = dumpX2 - 1.8;
+      const bedL = Math.max(8, bedX2 - bedX1);
+      const bedW = dumpW - 4.4;
+      const halfBedW = bedW / 2;
 
-    drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#334155');
-    drawDeformedRect(bedX1 + 1.2, -halfBedW + 1.2, bedL - 2.4, bedW - 2.4, '#1e293b');
-    // Chute side slope shadows
-    drawDeformedRect(bedX1, -halfBedW, bedL, 1.8, 'rgba(15, 23, 42, 0.55)');
-    drawDeformedRect(bedX1, halfBedW - 1.8, bedL, 1.8, 'rgba(2, 6, 23, 0.65)');
+      drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#334155');
+      drawDeformedRect(bedX1 + 1.2, -halfBedW + 1.2, bedL - 2.4, bedW - 2.4, '#1e293b');
+      drawDeformedRect(bedX1, -halfBedW, bedL, 1.8, 'rgba(15, 23, 42, 0.55)');
+      drawDeformedRect(bedX1, halfBedW - 1.8, bedL, 1.8, 'rgba(2, 6, 23, 0.65)');
 
-    // Longitudinal wear bars & gravel scrape grooves
-    [-halfBedW * 0.55, -halfBedW * 0.20, halfBedW * 0.20, halfBedW * 0.55].forEach(sy => {
-      drawDeformedLine(bedX1 + 1.0, sy, bedX2 - 1.0, sy, '#0f172a', 1.2);
-      drawDeformedLine(bedX1 + 1.5, sy + 0.35, bedX2 - 1.5, sy + 0.35, 'rgba(148, 163, 184, 0.35)', 0.6);
-    });
-    // Residual sand/gravel dust in front bulkhead corners
-    drawDeformedRect(bedX2 - 2.2, -halfBedW + 0.6, 2.0, bedW - 1.2, 'rgba(180, 83, 9, 0.28)');
+      [-halfBedW * 0.55, -halfBedW * 0.20, halfBedW * 0.20, halfBedW * 0.55].forEach(sy => {
+        drawDeformedLine(bedX1 + 1.0, sy, bedX2 - 1.0, sy, '#0f172a', 1.2);
+        drawDeformedLine(bedX1 + 1.5, sy + 0.35, bedX2 - 1.5, sy + 0.35, 'rgba(148, 163, 184, 0.35)', 0.6);
+      });
+      drawDeformedRect(bedX2 - 2.2, -halfBedW + 0.6, 2.0, bedW - 1.2, 'rgba(180, 83, 9, 0.28)');
+    }
 
-    // 5. Slanted Rear Scoop Discharge Apron (Вздернутый задний лоток без борта)
-    drawDeformedRect(dumpX1, -halfDumpW + 0.8, 3.2, dumpW - 1.6, 'rgba(0, 0, 0, 0.25)');
-    drawDeformedLine(dumpX1 + 3.2, -halfDumpW + 0.8, dumpX1 + 3.2, halfDumpW - 0.8, '#0f172a', 1.2);
+    // 5. Slanted Rear Scoop Discharge Apron
+    drawDeformedRect(dumpX1, -halfDumpW + 0.8, 2.0, dumpW - 1.6, 'rgba(0, 0, 0, 0.25)');
+    drawDeformedLine(dumpX1 + 2.0, -halfDumpW + 0.8, dumpX1 + 2.0, halfDumpW - 0.8, '#0f172a', 1.2);
     drawDeformedLine(dumpX1, -halfDumpW, dumpX1, halfDumpW, '#0f172a', 1.4);
   }
 
@@ -1769,8 +1917,15 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
       drawDeformedLine(dumpX2 + 0.5, vy + 0.35, visorFrontX - 0.6, vy + 0.35, 'rgba(255,255,255,0.25)', 0.5);
     });
 
-    // Main Semicircular Dump Body Shell
-    drawDeformedRect(dumpX1, -halfDumpW, dumpL, dumpW, dumpColor);
+    // Main Semicircular Dump Body Shell (skip floor when player inside Pass 1 drew it)
+    if (!car.isPlayerInsideSaloon) {
+      drawDeformedRect(dumpX1, -halfDumpW, dumpL, dumpW, dumpColor);
+    } else {
+      drawDeformedRect(dumpX1, -halfDumpW, dumpL, 1.8, dumpColor);
+      drawDeformedRect(dumpX1, halfDumpW - 1.8, dumpL, 1.8, dumpColor);
+      drawDeformedRect(dumpX2 - 1.6, -halfDumpW, 1.6, dumpW, dumpColor);
+      drawDeformedRect(dumpX1, -halfDumpW, 1.8, dumpW, dumpColor);
+    }
 
     // Thick Tubular Perimeter Box-Beam Top Rim
     drawDeformedLine(dumpX1, -halfDumpW, dumpX2, -halfDumpW, '#0f172a', 1.6);
@@ -1780,7 +1935,6 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     drawDeformedLine(dumpX1, halfDumpW - 0.6, dumpX2, halfDumpW - 0.6, 'rgba(255,255,255,0.28)', 0.7);
     drawDeformedLine(dumpX1, -halfDumpW, dumpX1, halfDumpW, '#0f172a', 1.6);
 
-    // Curved External Stiffening Ribs on Flanks
     const ribStep = Math.max(4.2, (dumpL - 4.0) / 4);
     for (let rx = dumpX1 + 3.2; rx <= dumpX2 - 2.5; rx += ribStep) {
       drawDeformedRect(rx - 0.7, -halfDumpW, 1.4, 2.0, 'rgba(0,0,0,0.35)');
@@ -1789,24 +1943,26 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
       drawDeformedLine(rx, halfDumpW - 2.0, rx, halfDumpW, 'rgba(255,255,255,0.25)', 0.6);
     }
 
-    // 3. Scuffed Semicircular Steel Trough Interior
-    const bedX1 = dumpX1 + 2.4;
-    const bedX2 = dumpX2 - 1.6;
-    const bedL = Math.max(7, bedX2 - bedX1);
-    const bedW = dumpW - 4.4;
-    const halfBedW = bedW / 2;
+    if (!car.isPlayerInsideSaloon) {
+      // 3. Scuffed Semicircular Steel Trough Interior
+      const bedX1 = dumpX1 + 2.4;
+      const bedX2 = dumpX2 - 1.6;
+      const bedL = Math.max(7, bedX2 - bedX1);
+      const bedW = dumpW - 4.4;
+      const halfBedW = bedW / 2;
 
-    drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#334155');
-    drawDeformedRect(bedX1 + 1.0, -halfBedW + 1.2, bedL - 2.0, bedW - 2.4, '#475569');
-    [-halfBedW * 0.32, 0, halfBedW * 0.32].forEach(gy => {
-      drawDeformedLine(bedX1 + 1.2, gy, bedX2 - 1.2, gy, '#1e293b', 1.3);
-      drawDeformedLine(bedX1 + 1.2, gy + 0.35, bedX2 - 1.2, gy + 0.35, 'rgba(255,255,255,0.22)', 0.6);
-    });
-    drawDeformedRect(bedX2 - 2.0, -halfBedW + 0.6, 1.8, bedW - 1.2, 'rgba(120, 53, 15, 0.32)');
+      drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#334155');
+      drawDeformedRect(bedX1 + 1.0, -halfBedW + 1.2, bedL - 2.0, bedW - 2.4, '#475569');
+      [-halfBedW * 0.32, 0, halfBedW * 0.32].forEach(gy => {
+        drawDeformedLine(bedX1 + 1.2, gy, bedX2 - 1.2, gy, '#1e293b', 1.3);
+        drawDeformedLine(bedX1 + 1.2, gy + 0.35, bedX2 - 1.2, gy + 0.35, 'rgba(255,255,255,0.22)', 0.6);
+      });
+      drawDeformedRect(bedX2 - 2.0, -halfBedW + 0.6, 1.8, bedW - 1.2, 'rgba(120, 53, 15, 0.32)');
+    }
 
-    // 4. Top-Hinged Rear Tailgate & Discharge Lip (Задний откидной борт на верхних петлях)
-    drawDeformedRect(dumpX1, -halfDumpW + 0.8, 2.4, dumpW - 1.6, 'rgba(0,0,0,0.28)');
-    drawDeformedLine(dumpX1 + 2.4, -halfDumpW + 0.8, dumpX1 + 2.4, halfDumpW - 0.8, 'rgba(0,0,0,0.45)', 1.1);
+    // 4. Top-Hinged Rear Tailgate & Discharge Lip
+    drawDeformedRect(dumpX1, -halfDumpW + 0.8, 1.8, dumpW - 1.6, 'rgba(0,0,0,0.28)');
+    drawDeformedLine(dumpX1 + 1.8, -halfDumpW + 0.8, dumpX1 + 1.8, halfDumpW - 0.8, 'rgba(0,0,0,0.45)', 1.1);
     drawDeformedCircle(dumpX1 + 1.0, -halfDumpW + 1.3, 1.0, '#0f172a', '#cbd5e1', 0.4);
     drawDeformedCircle(dumpX1 + 1.0, halfDumpW - 1.3, 1.0, '#0f172a', '#cbd5e1', 0.4);
   }
@@ -3432,41 +3588,43 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     const bedL = Math.max(12, bedX2 - bedX1);
     const bedW = halfW * 2 - 0.6;
     const halfBedW = bedW / 2;
+    const tProg = getVehicleDoorProgress(car, 'tailgate');
 
-    // 1. Subframe Shadow & Transverse Support Bolsters over Bare Frame
-    drawDeformedRect(bedX1 - 0.4, -halfBedW - 0.4, bedL + 0.8, bedW + 0.8, 'rgba(2, 6, 23, 0.42)');
+    if (!car.isPlayerInsideSaloon) {
+      // 1. Subframe Shadow & Transverse Support Bolsters over Bare Frame
+      drawDeformedRect(bedX1 - 0.4, -halfBedW - 0.4, bedL + 0.8, bedW + 0.8, 'rgba(2, 6, 23, 0.42)');
 
-    // 2. Authentic Pine/Oak Wooden Bed Floor Planks (Дощатый настил пола бортовой платформы)
-    drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#78350f');
-    const plankCount = 8;
-    const plankH = bedW / plankCount;
-    const woodShades = ['#92400e', '#78350f', '#a16207', '#854d0e', '#9a3412', '#78350f', '#a16207', '#854d0e'];
+      // 2. Authentic Pine/Oak Wooden Bed Floor Planks
+      drawDeformedRect(bedX1, -halfBedW, bedL, bedW, '#78350f');
+      const plankCount = 8;
+      const plankH = bedW / plankCount;
+      const woodShades = ['#92400e', '#78350f', '#a16207', '#854d0e', '#9a3412', '#78350f', '#a16207', '#854d0e'];
 
-    for (let p = 0; p < plankCount; p++) {
-      const py = -halfBedW + p * plankH;
-      const shade = woodShades[p % woodShades.length];
-      drawDeformedRect(bedX1 + 0.5, py + 0.35, bedL - 1.0, plankH - 0.7, shade);
-      drawDeformedLine(bedX1 + 1.2, py + 0.8, bedX2 - 1.2, py + 0.8, 'rgba(255, 255, 255, 0.10)', 0.5);
-      if (p > 0) {
-        drawDeformedLine(bedX1 + 0.2, py, bedX2 - 0.2, py, 'rgba(0, 0, 0, 0.45)', 0.8);
+      for (let p = 0; p < plankCount; p++) {
+        const py = -halfBedW + p * plankH;
+        const shade = woodShades[p % woodShades.length];
+        drawDeformedRect(bedX1 + 0.5, py + 0.35, bedL - 1.0, plankH - 0.7, shade);
+        drawDeformedLine(bedX1 + 1.2, py + 0.8, bedX2 - 1.2, py + 0.8, 'rgba(255, 255, 255, 0.10)', 0.5);
+        if (p > 0) {
+          drawDeformedLine(bedX1 + 0.2, py, bedX2 - 0.2, py, 'rgba(0, 0, 0, 0.45)', 0.8);
+        }
+      }
+
+      const stripY1 = -halfBedW * 0.45;
+      const stripY2 = halfBedW * 0.45;
+      drawDeformedLine(bedX1 + 1.8, stripY1, bedX2 - 1.8, stripY1, '#475569', 0.9);
+      drawDeformedLine(bedX1 + 1.8, stripY2, bedX2 - 1.8, stripY2, '#475569', 0.9);
+
+      const beamCount = Math.max(4, Math.round(bedL / 8));
+      for (let i = 0; i < beamCount; i++) {
+        const bx = bedX1 + 2.5 + i * ((bedL - 5.0) / Math.max(1, beamCount - 1));
+        [-halfBedW * 0.7, -halfBedW * 0.25, halfBedW * 0.25, halfBedW * 0.7].forEach(ry => {
+          drawDeformedCircle(bx, ry, 0.35, '#1e293b');
+        });
       }
     }
 
-    // Steel Floor Skid Wear Strips & Transverse Bolster Bolts
-    const stripY1 = -halfBedW * 0.45;
-    const stripY2 = halfBedW * 0.45;
-    drawDeformedLine(bedX1 + 1.8, stripY1, bedX2 - 1.8, stripY1, '#475569', 0.9);
-    drawDeformedLine(bedX1 + 1.8, stripY2, bedX2 - 1.8, stripY2, '#475569', 0.9);
-
-    const beamCount = Math.max(4, Math.round(bedL / 8));
-    for (let i = 0; i < beamCount; i++) {
-      const bx = bedX1 + 2.5 + i * ((bedL - 5.0) / Math.max(1, beamCount - 1));
-      [-halfBedW * 0.7, -halfBedW * 0.25, halfBedW * 0.25, halfBedW * 0.7].forEach(ry => {
-        drawDeformedCircle(bx, ry, 0.35, '#1e293b');
-      });
-    }
-
-    // 3. High Front Protective Headboard (Передний защитный щит за кабиной)
+    // 3. High Front Protective Headboard
     const frontBoardX = bedX2 - 1.8;
     drawDeformedRect(frontBoardX, -halfBedW, 1.8, bedW, '#451a03');
     drawDeformedRect(frontBoardX + 0.3, -halfBedW + 0.6, 1.2, bedW - 1.2, '#92400e');
@@ -3484,7 +3642,6 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     drawDeformedRect(bedX1 + 0.4, halfBedW - boardThick + 0.3, bedL - 0.8, boardThick - 0.6, '#a16207');
     drawDeformedLine(bedX1, halfBedW - boardThick, bedX2, halfBedW - boardThick, 'rgba(0,0,0,0.5)', 0.8);
 
-    // 4 Corner Posts & Intermediate Drop-Side Stakes
     drawDeformedRect(bedX1 - 0.3, -halfBedW - 0.3, 1.8, boardThick + 0.6, '#0f172a');
     drawDeformedRect(bedX1 - 0.3, halfBedW - boardThick - 0.3, 1.8, boardThick + 0.6, '#0f172a');
     drawDeformedRect(bedX2 - 1.5, -halfBedW - 0.3, 1.8, boardThick + 0.6, '#0f172a');
@@ -3499,18 +3656,25 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
       drawDeformedCircle(sx, halfBedW + 0.4, 0.5, '#cbd5e1');
     });
 
-    // Outer Tarpaulin Tie-Down Hooks
     for (let hx = bedX1 + 3.5; hx < bedX2 - 3.5; hx += 5.0) {
       drawDeformedCircle(hx, -halfBedW - 0.35, 0.4, '#94a3b8');
       drawDeformedCircle(hx, halfBedW + 0.35, 0.4, '#94a3b8');
     }
 
-    // 5. Rear Tailgate with Corner Locking Hinges
-    drawDeformedRect(bedX1, -halfBedW, boardThick, bedW, '#571c05');
-    drawDeformedRect(bedX1 + 0.3, -halfBedW + 0.6, boardThick - 0.6, bedW - 1.2, '#92400e');
-    drawDeformedLine(bedX1 + boardThick, -halfBedW, bedX1 + boardThick, halfBedW, 'rgba(0,0,0,0.5)', 0.8);
-    drawDeformedRect(bedX1 - 0.4, -halfBedW * 0.82, 1.4, 1.2, '#1e293b');
-    drawDeformedRect(bedX1 - 0.4, halfBedW * 0.82 - 1.2, 1.4, 1.2, '#1e293b');
+    // 5. Rear Tailgate (closed vertical vs dropped horizontal with chains)
+    if (tProg > 0.05) {
+      const dropLen = 3.8 * tProg;
+      drawDeformedRect(bedX1 - dropLen, -halfBedW, dropLen + 0.3, bedW, '#571c05');
+      drawDeformedRect(bedX1 - dropLen + 0.3, -halfBedW + 0.6, Math.max(0.4, dropLen - 0.4), bedW - 1.2, '#92400e');
+      drawDeformedLine(bedX1 + 0.3, -halfBedW + 0.8, bedX1 - dropLen + 0.3, -halfBedW + 0.8, '#cbd5e1', 0.55);
+      drawDeformedLine(bedX1 + 0.3, halfBedW - 0.8, bedX1 - dropLen + 0.3, halfBedW - 0.8, '#cbd5e1', 0.55);
+    } else {
+      drawDeformedRect(bedX1, -halfBedW, boardThick, bedW, '#571c05');
+      drawDeformedRect(bedX1 + 0.3, -halfBedW + 0.6, boardThick - 0.6, bedW - 1.2, '#92400e');
+      drawDeformedLine(bedX1 + boardThick, -halfBedW, bedX1 + boardThick, halfBedW, 'rgba(0,0,0,0.5)', 0.8);
+      drawDeformedRect(bedX1 - 0.4, -halfBedW * 0.82, 1.4, 1.2, '#1e293b');
+      drawDeformedRect(bedX1 - 0.4, halfBedW * 0.82 - 1.2, 1.4, 1.2, '#1e293b');
+    }
   }
 
   // --- TRUCK COVERED WITH SLATE ROOF (КРЫТЫЙ БОРТОВОЙ КУНГ С ШИФЕРНОЙ КРЫШЕЙ И ПЕЧКОЙ) ---
@@ -3521,6 +3685,32 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     const bedL = Math.max(12, bedX2 - bedX1);
     const bedW = halfW * 2 - 0.8;
     const halfBedW = bedW / 2;
+    const rProg = getVehicleDoorProgress(car, 'rear');
+
+    const drawCoveredRearDoors = () => {
+      if (rProg <= 0.05) return;
+      const openAngle = rProg * 1.62;
+      const leafL = halfBedW * 0.86;
+      for (const side of [-1, 1] as const) {
+        const hingeY = side * (halfBedW - 0.5);
+        const tipX = bedX1 - Math.sin(openAngle) * leafL;
+        const tipY = hingeY + side * Math.cos(openAngle) * leafL * 0.22;
+        drawDeformedLine(bedX1, hingeY, tipX, tipY, '#271003', 2.0);
+        drawDeformedLine(bedX1, hingeY, tipX, tipY, '#78350f', 1.1);
+      }
+    };
+
+    if (car.isPlayerInsideSaloon) {
+      // Cutaway mode: floor + benches + stove drawn in Pass 1; draw timber side walls & rear doors
+      const wt = 1.4;
+      drawDeformedRect(bedX1, -halfBedW, bedL, wt, '#451a03');
+      drawDeformedRect(bedX1, halfBedW - wt, bedL, wt, '#451a03');
+      drawDeformedRect(bedX2 - wt, -halfBedW, wt, bedW, '#271003');
+      drawDeformedRect(bedX1, -halfBedW, 1.2, 2.2, '#271003');
+      drawDeformedRect(bedX1, halfBedW - 2.2, 1.2, 2.2, '#271003');
+      drawCoveredRearDoors();
+      return;
+    }
 
     // 1. Timber Superstructure Body Frame & Walls
     drawDeformedRect(bedX1 - 0.4, -halfBedW - 0.4, bedL + 0.8, bedW + 0.8, 'rgba(2, 6, 23, 0.45)');
@@ -3533,7 +3723,7 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     drawDeformedRect(bedX1 - 0.4, halfBedW * 0.7 - 1.4, 1.0, 1.4, '#1e293b');
     drawDeformedCircle(bedX1 + 0.4, 0.8, 0.5, '#cbd5e1');
 
-    // 2. Corrugated Slate Roof (Асбестоцементная кровля из волнистого шифера)
+    // 2. Corrugated Slate Roof
     const roofX1 = bedX1 - 0.5;
     const roofX2 = bedX2 + 0.5;
     const roofL = roofX2 - roofX1;
@@ -3556,7 +3746,6 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
       }
     }
 
-    // Overlapping Slate Sheets along Length
     const seam1X = roofX1 + roofL * 0.34;
     const seam2X = roofX1 + roofL * 0.67;
     [seam1X, seam2X].forEach(sx => {
@@ -3565,7 +3754,6 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
       drawDeformedLine(sx + 0.5, -halfRoofW + 0.4, sx + 0.5, halfRoofW - 0.4, '#475569', 0.6);
     });
 
-    // Roofing Nails with Round Washers
     const purlinXPositions = [roofX1 + roofL * 0.16, roofX1 + roofL * 0.50, roofX1 + roofL * 0.84];
     purlinXPositions.forEach(px => {
       for (let w = 0; w < waveCount; w += 2) {
@@ -3574,16 +3762,15 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
       }
     });
 
-    // Weathering / Natural Moss Patches on Aged Slate
     drawDeformedRect(seam1X - 3.5, -halfRoofW + 1.2, 5.0, 3.2, 'rgba(77, 124, 15, 0.28)');
     drawDeformedRect(seam2X - 2.0, halfRoofW - 4.5, 4.2, 3.0, 'rgba(77, 124, 15, 0.24)');
 
-    // Stovepipe Chimney with Conical Rain Cap (Печная труба буржуйки с зонтиком)
     const pipeX = roofX2 - Math.min(7.0, roofL * 0.22);
     const pipeY = -halfRoofW * 0.44;
     drawDeformedRect(pipeX - 1.8, pipeY - 1.8, 3.6, 3.6, '#334155');
     drawDeformedCircle(pipeX, pipeY, 2.1, '#94a3b8', '#1e293b', 0.6);
     drawDeformedCircle(pipeX, pipeY, 0.6, '#cbd5e1');
+    drawCoveredRearDoors();
   }
 
   // --- CEMENT MIXER (АВТОБЕТОНОСМЕСИТЕЛЬ АБС-6ДА / СБ-92 «МИКСЕР») ---
@@ -4485,75 +4672,91 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     drawDeformedRect(stingerX - 2.2, -halfDeckW * 0.66, 1.8, 2.2, '#0f172a');
     drawDeformedRect(stingerX - 2.2, halfDeckW * 0.66 - 2.2, 1.8, 2.2, '#0f172a');
   } else if (effectiveType === 'truck_armored') {
-    // =========================================================================
-    // HEAVILY ARMORED CASH-IN-TRANSIT VAULT BODY (БРОНЕКУЗОВ «ИНКАССАЦИЯ» ГОСТ Р 50574)
-    // =========================================================================
     const cabBackX = resolvedTruck ? resolvedTruck.cabRearX : (cabinX - cabinL / 2);
     const vaultX1 = resolvedTruck ? resolvedTruck.rearBodyX + 0.4 : (-halfL + rc + 1.5);
     const vaultX2 = resolvedTruck ? cabBackX - 0.8 : (cabinX + cabinL * 0.44);
     const vaultL = Math.max(12, vaultX2 - vaultX1);
     const vaultW = halfW * 2 - 0.8;
     const halfVaultW = vaultW / 2;
-
-    // 1. Armored Vault Base Shell (Painted in vehicle's chosen color with heavy armor shading)
     const vaultBaseColor = car.color || '#cbd5e1';
-    drawDeformedRect(vaultX1 - 0.4, -halfVaultW - 0.4, vaultL + 0.8, vaultW + 0.8, 'rgba(2, 6, 23, 0.48)');
-    const armorGrad = ctx.createLinearGradient(0, -halfVaultW, 0, halfVaultW);
-    armorGrad.addColorStop(0, shadePaint(vaultBaseColor, -0.22));
-    armorGrad.addColorStop(0.18, shadePaint(vaultBaseColor, 0.14));
-    armorGrad.addColorStop(0.50, vaultBaseColor);
-    armorGrad.addColorStop(0.82, shadePaint(vaultBaseColor, -0.10));
-    armorGrad.addColorStop(1, shadePaint(vaultBaseColor, -0.28));
-    drawDeformedRect(vaultX1, -halfVaultW, vaultL, vaultW, armorGrad);
+    const rProg = getVehicleDoorProgress(car, 'rear');
 
-    // 2. Welded Ballistic Armor Edge Trim (decals/stripes are controlled via independent liveryId)
-    drawDeformedRect(vaultX1, -halfVaultW + 0.35, vaultL, 1.1, 'rgba(15, 23, 42, 0.28)');
-    drawDeformedRect(vaultX1, halfVaultW - 1.45, vaultL, 1.1, 'rgba(15, 23, 42, 0.28)');
-
-    // Heavy overlapping ballistic steel roof plates & rivets
-    drawDeformedLine(vaultX1, -halfVaultW, vaultX2, -halfVaultW, '#1e293b', 1.3);
-    drawDeformedLine(vaultX1, halfVaultW, vaultX2, halfVaultW, '#1e293b', 1.3);
-    drawDeformedLine(vaultX2, -halfVaultW, vaultX2, halfVaultW, '#1e293b', 1.3);
-    drawDeformedLine(vaultX1, -halfVaultW, vaultX1, halfVaultW, '#1e293b', 1.3);
-
-    const seamStep = Math.max(5.0, vaultL / 4);
-    for (let sx = vaultX1 + seamStep; sx < vaultX2 - 2.0; sx += seamStep) {
-      drawDeformedLine(sx, -halfVaultW + 1.0, sx, halfVaultW - 1.0, 'rgba(15, 23, 42, 0.36)', 0.9);
-      for (let ry = -halfVaultW + 2.0; ry <= halfVaultW - 2.0; ry += 2.8) {
-        drawDeformedCircle(sx - 0.3, ry, 0.25, 'rgba(15, 23, 42, 0.5)');
+    const drawArmoredRearDoors = () => {
+      if (rProg <= 0.05) return;
+      const openAngle = rProg * 1.58;
+      const leafL = halfVaultW * 0.82;
+      for (const side of [-1, 1] as const) {
+        const hingeY = side * (halfVaultW - 0.55);
+        const tipX = vaultX1 - Math.sin(openAngle) * leafL;
+        const tipY = hingeY + side * Math.cos(openAngle) * leafL * 0.22;
+        drawDeformedLine(vaultX1, hingeY, tipX, tipY, '#0f172a', 2.2);
+        drawDeformedLine(vaultX1, hingeY, tipX, tipY, vaultBaseColor, 1.2);
       }
+    };
+
+    if (car.isPlayerInsideSaloon) {
+      const wt = 1.5;
+      drawDeformedRect(vaultX1, -halfVaultW, vaultL, wt, vaultBaseColor);
+      drawDeformedRect(vaultX1, halfVaultW - wt, vaultL, wt, vaultBaseColor);
+      drawDeformedRect(vaultX2 - wt, -halfVaultW, wt, vaultW, vaultBaseColor);
+      drawDeformedRect(vaultX1, -halfVaultW, 1.3, 2.2, '#0f172a');
+      drawDeformedRect(vaultX1, halfVaultW - 2.2, 1.3, 2.2, '#0f172a');
+      drawDeformedLine(vaultX1, -halfVaultW, vaultX2, -halfVaultW, '#1e293b', 1.3);
+      drawDeformedLine(vaultX1, halfVaultW, vaultX2, halfVaultW, '#1e293b', 1.3);
+      drawArmoredRearDoors();
+    } else {
+      drawDeformedRect(vaultX1 - 0.4, -halfVaultW - 0.4, vaultL + 0.8, vaultW + 0.8, 'rgba(2, 6, 23, 0.48)');
+      const armorGrad = ctx.createLinearGradient(0, -halfVaultW, 0, halfVaultW);
+      armorGrad.addColorStop(0, shadePaint(vaultBaseColor, -0.22));
+      armorGrad.addColorStop(0.18, shadePaint(vaultBaseColor, 0.14));
+      armorGrad.addColorStop(0.50, vaultBaseColor);
+      armorGrad.addColorStop(0.82, shadePaint(vaultBaseColor, -0.10));
+      armorGrad.addColorStop(1, shadePaint(vaultBaseColor, -0.28));
+      drawDeformedRect(vaultX1, -halfVaultW, vaultL, vaultW, armorGrad);
+
+      drawDeformedRect(vaultX1, -halfVaultW + 0.35, vaultL, 1.1, 'rgba(15, 23, 42, 0.28)');
+      drawDeformedRect(vaultX1, halfVaultW - 1.45, vaultL, 1.1, 'rgba(15, 23, 42, 0.28)');
+
+      drawDeformedLine(vaultX1, -halfVaultW, vaultX2, -halfVaultW, '#1e293b', 1.3);
+      drawDeformedLine(vaultX1, halfVaultW, vaultX2, halfVaultW, '#1e293b', 1.3);
+      drawDeformedLine(vaultX2, -halfVaultW, vaultX2, halfVaultW, '#1e293b', 1.3);
+      drawDeformedLine(vaultX1, -halfVaultW, vaultX1, halfVaultW, '#1e293b', 1.3);
+
+      const seamStep = Math.max(5.0, vaultL / 4);
+      for (let sx = vaultX1 + seamStep; sx < vaultX2 - 2.0; sx += seamStep) {
+        drawDeformedLine(sx, -halfVaultW + 1.0, sx, halfVaultW - 1.0, 'rgba(15, 23, 42, 0.36)', 0.9);
+        for (let ry = -halfVaultW + 2.0; ry <= halfVaultW - 2.0; ry += 2.8) {
+          drawDeformedCircle(sx - 0.3, ry, 0.25, 'rgba(15, 23, 42, 0.5)');
+        }
+      }
+
+      [0.25, 0.55, 0.80].forEach(frac => {
+        const px = vaultX1 + vaultL * frac;
+        drawDeformedCircle(px, -halfVaultW + 0.9, 1.1, '#0f172a');
+        drawDeformedCircle(px, -halfVaultW + 0.9, 0.55, '#64748b');
+        drawDeformedCircle(px, halfVaultW - 0.9, 1.1, '#0f172a');
+        drawDeformedCircle(px, halfVaultW - 0.9, 0.55, '#64748b');
+      });
+
+      const hatchX = vaultX1 + vaultL * 0.58;
+      drawDeformedRect(hatchX - 3.2, -2.8, 6.4, 5.6, '#1e293b');
+      drawDeformedRect(hatchX - 2.6, -2.2, 5.2, 4.4, shadePaint(vaultBaseColor, -0.18));
+      drawDeformedLine(hatchX - 2.4, 0, hatchX + 2.4, 0, '#1e293b', 0.9);
+      drawDeformedLine(hatchX, -2.0, hatchX, 2.0, '#1e293b', 0.9);
+      drawDeformedCircle(hatchX - 1.2, 0, 0.55, '#cbd5e1');
+      drawDeformedCircle(hatchX + 1.2, 0, 0.55, '#cbd5e1');
+
+      const fvuX = vaultX1 + vaultL * 0.24;
+      drawDeformedCircle(fvuX, -vaultW * 0.22, 1.6, '#1e293b', '#78716c', 0.5);
+      drawDeformedCircle(fvuX, vaultW * 0.22, 1.6, '#1e293b', '#78716c', 0.5);
+
+      const satX = vaultX1 + vaultL * 0.84;
+      drawDeformedCircle(satX, 0, 1.5, '#e2e8f0', '#334155', 0.5);
+
+      drawDeformedRect(vaultX1 - 1.6, -halfVaultW * 0.82, 1.6, vaultW * 0.82, '#0f172a');
+      drawDeformedRect(vaultX1 - 0.4, -0.8, 1.6, 1.6, '#0f172a');
+      drawArmoredRearDoors();
     }
-
-    // 3. Circular Ballistic Gun Loops / Firing Ports along Sides (Бойницы с бронезаглушками)
-    [0.25, 0.55, 0.80].forEach(frac => {
-      const px = vaultX1 + vaultL * frac;
-      drawDeformedCircle(px, -halfVaultW + 0.9, 1.1, '#0f172a');
-      drawDeformedCircle(px, -halfVaultW + 0.9, 0.55, '#64748b');
-      drawDeformedCircle(px, halfVaultW - 0.9, 1.1, '#0f172a');
-      drawDeformedCircle(px, halfVaultW - 0.9, 0.55, '#64748b');
-    });
-
-    // 4. Armored Roof Escape Hatch, FVU Filtration Domes & GLONASS Antenna
-    const hatchX = vaultX1 + vaultL * 0.58;
-    drawDeformedRect(hatchX - 3.2, -2.8, 6.4, 5.6, '#1e293b');
-    drawDeformedRect(hatchX - 2.6, -2.2, 5.2, 4.4, shadePaint(vaultBaseColor, -0.18));
-    drawDeformedLine(hatchX - 2.4, 0, hatchX + 2.4, 0, '#1e293b', 0.9);
-    drawDeformedLine(hatchX, -2.0, hatchX, 2.0, '#1e293b', 0.9);
-    drawDeformedCircle(hatchX - 1.2, 0, 0.55, '#cbd5e1');
-    drawDeformedCircle(hatchX + 1.2, 0, 0.55, '#cbd5e1');
-
-    // Dual mushroom air filtration domes (Грибки ФВУ)
-    const fvuX = vaultX1 + vaultL * 0.24;
-    drawDeformedCircle(fvuX, -vaultW * 0.22, 1.6, '#1e293b', '#78716c', 0.5);
-    drawDeformedCircle(fvuX, vaultW * 0.22, 1.6, '#1e293b', '#78716c', 0.5);
-
-    // GLONASS/GPS satellite tracking dome
-    const satX = vaultX1 + vaultL * 0.84;
-    drawDeformedCircle(satX, 0, 1.5, '#e2e8f0', '#334155', 0.5);
-
-    // 5. Rear Armored Vault Door, External Hinges & Collector Step Bumper
-    drawDeformedRect(vaultX1 - 1.6, -halfVaultW * 0.82, 1.6, vaultW * 0.82, '#0f172a');
-    drawDeformedRect(vaultX1 - 0.4, -0.8, 1.6, 1.6, '#0f172a'); // Heavy vault deadbolt
   } else if (car.type === 'delivery_truck') {
     // City Delivery Stepvan (FedEx / UPS style)
     // Ribbed corrugated cargo body

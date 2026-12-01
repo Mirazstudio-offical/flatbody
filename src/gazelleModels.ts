@@ -15,6 +15,7 @@ import {
   GazelleInteriorLayout,
   getGazelleDoorVisualPose,
   GazelleDoorVisualPose,
+  getVehicleDoorProgress,
 } from './busInteriorSystem';
 import {
   createArticulatedHoodDeform,
@@ -1273,9 +1274,78 @@ export function renderGazelleChassisLayer(vCtx: VehicleRenderContext): void {
   // 2. Cab lower body shell (or full ЦМФ lower hull) with model-integrated front bumper, grille & live headlights
   renderGazelleCabLower(vCtx, g, optics);
 
-  // 3. If player is currently walking or sitting inside saloon, render cutaway floor & interior furniture in Pass 1
-  if (vCtx.car.isPlayerInsideSaloon && g.layout) {
-    renderGazelleSaloonCutawayFloorAndFurniture(vCtx, g, optics);
+  // 3. If player is currently walking or sitting inside saloon or cargo bed, render cutaway floor & interior in Pass 1
+  if (vCtx.car.isPlayerInsideSaloon) {
+    if (g.layout) {
+      renderGazelleSaloonCutawayFloorAndFurniture(vCtx, g, optics);
+    } else {
+      renderGazelleSuperstructureCutawayFloor(vCtx, g);
+    }
+  }
+}
+
+function renderGazelleSuperstructureCutawayFloor(
+  vCtx: VehicleRenderContext,
+  g: GazelleResolved
+): void {
+  const bId = g.body.id;
+  if (bId === 'body_none') return;
+  const { ctx, car, halfL, halfW, rc, cabinX, cabinL, deform } = vCtx;
+  const cabRearX = cabinX - cabinL * 0.5 - 0.35;
+  const bx2 = cabRearX - 0.9;
+  const bx1 = -halfL + rc + 0.65;
+  if (bx2 - bx1 < 8) return;
+
+  const bodyHW = halfW + 0.35;
+  const wallT = 1.35;
+
+  if (bId === 'body_gazelle_flatbed') {
+    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.45, '#475569', deform, '#1e293b', 0.55);
+    drawWoodPlankDeck(ctx, bx1 + wallT, -bodyHW + wallT, bx2 - wallT, bodyHW - wallT, 1.9, '#8c6239', deform);
+    return;
+  }
+
+  if (bId === 'body_gazelle_tipper') {
+    const dumpColor = shadePaint(car.color || '#475569', -0.15);
+    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.4, dumpColor, deform, '#0f172a', 0.65);
+    drawRoundedBox(ctx, bx1 + wallT, -bodyHW + wallT, bx2 - wallT, bodyHW - wallT, 0.25, '#334155', deform, '#0f172a', 0.45);
+    drawCorrugatedDeck(ctx, bx1 + wallT + 0.5, -bodyHW + wallT + 0.5, bx2 - wallT - 0.5, bodyHW - wallT - 0.5, 2.8, 'transverse', deform, 0.14, 0.26);
+    return;
+  }
+
+  if (bId === 'body_gazelle_tent') {
+    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.45, '#334155', deform, '#0f172a', 0.55);
+    drawWoodPlankDeck(ctx, bx1 + wallT, -bodyHW + wallT, bx2 - wallT, bodyHW - wallT, 1.95, '#7c5836', deform);
+    // Steel pallet lashing strips along floor
+    strokePoly(ctx, [[bx1 + 2.2, -bodyHW * 0.48], [bx2 - 2.2, -bodyHW * 0.48]], '#475569', 0.65, deform);
+    strokePoly(ctx, [[bx1 + 2.2, bodyHW * 0.48], [bx2 - 2.2, bodyHW * 0.48]], '#475569', 0.65, deform);
+    return;
+  }
+
+  if (bId === 'body_gazelle_box_iso') {
+    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.45, '#cbd5e1', deform, '#334155', 0.55);
+    drawTreadplateSurface(ctx, bx1 + wallT, -bodyHW + wallT, bx2 - wallT, bodyHW - wallT, '#94a3b8', deform, 2.2);
+    // Cold-air duct grate at front bulkhead
+    drawRoundedBox(ctx, bx2 - 3.2, -bodyHW + 2.2, bx2 - wallT - 0.3, bodyHW - 2.2, 0.25, '#1e293b', deform);
+    return;
+  }
+
+  if (bId === 'body_gazelle_bread') {
+    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.45, '#d6ccb8', deform, '#78350f', 0.55);
+    drawWoodPlankDeck(ctx, bx1 + wallT, -bodyHW + wallT, bx2 - wallT, bodyHW - wallT, 2.0, '#b48a5a', deform);
+    // Lateral bread tray rack rails inside front & left side
+    for (let rx = bx1 + 3.2; rx < bx2 - 2.4; rx += 5.4) {
+      drawRoundedBox(ctx, rx - 1.8, -bodyHW + wallT + 0.3, rx + 1.8, -bodyHW + wallT + 3.0, 0.2, '#78350f', deform, '#451a03', 0.35);
+    }
+    return;
+  }
+
+  if (bId === 'body_gazelle_utility') {
+    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.45, '#334155', deform, '#0f172a', 0.55);
+    drawTreadplateSurface(ctx, bx1 + wallT, -bodyHW + wallT, bx2 - wallT, bodyHW - wallT, '#475569', deform, 2.0);
+    // Workbench + vise along left wall + tool cabinet along front bulkhead
+    drawRoundedBox(ctx, bx1 + 3.0, -bodyHW + wallT + 0.3, bx2 - 3.5, -bodyHW + wallT + 3.1, 0.25, '#92400e', deform, '#1e293b', 0.4);
+    drawRoundedBox(ctx, bx2 - 3.4, 1.2, bx2 - wallT - 0.3, bodyHW - wallT - 0.4, 0.25, '#b91c1c', deform, '#0f172a', 0.4);
   }
 }
 
@@ -1683,6 +1753,20 @@ function renderGazelleSuperstructure(
   // Drop shadow of superstructure onto chassis rails & rear wheels
   drawBoxShadow(ctx, bx1, -bodyHW, bx2, bodyHW, 0.85, -0.5, 0.6, 0.34, deform);
 
+  const drawGazelleRearSwingDoors = (prog: number, leafColor: string, edgeColor: string) => {
+    if (prog <= 0.05) return;
+    const openAngle = prog * 1.62;
+    const leafL = bodyHW * 0.88;
+    for (const side of [-1, 1] as const) {
+      const hingeY = side * (bodyHW - 0.45);
+      const tipX = bx1 - Math.sin(openAngle) * leafL;
+      const tipY = hingeY + side * Math.cos(openAngle) * leafL * 0.22;
+      strokePoly(ctx, [[bx1, hingeY], [tipX, tipY]], edgeColor, 1.85, deform);
+      strokePoly(ctx, [[bx1, hingeY], [tipX, tipY]], leafColor, 1.05, deform);
+      drawDeformedDot(ctx, bx1, hingeY, 0.38, '#cbd5e1', deform, '#0f172a', 0.22);
+    }
+  };
+
   // --------------------------------------------------------------------------
   // 1. БОРТОВАЯ ПЛАТФОРМА ГАЗ-3302 (body_gazelle_flatbed)
   // --------------------------------------------------------------------------
@@ -1690,24 +1774,39 @@ function renderGazelleSuperstructure(
     // Rear lights & underrun bumper underneath rear sill
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
 
-    // Outer steel sideboard frame (silver-gray metallic steel sides)
     const sideColor = '#64748b';
-    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.55, sideColor, deform, '#1e293b', 0.65);
-
-    // Inner weathered wood/plywood cargo deck
     const wallT = 1.25;
-    drawWoodPlankDeck(ctx, bx1 + wallT, -bodyHW + wallT, bx2 - wallT, bodyHW - wallT, 1.9, '#8c6239', deform);
+    const tProg = getVehicleDoorProgress(car, 'tailgate');
 
-    // Cargo tie-down rings in 4 corners
-    for (const tx of [bx1 + 2.8, bx2 - 2.8]) {
-      for (const ty of [-bodyHW + 2.4, bodyHW - 2.4]) {
-        drawDeformedDot(ctx, tx, ty, 0.42, '#cbd5e1', deform, '#0f172a', 0.28);
+    if (!car.isPlayerInsideSaloon) {
+      // Outer steel sideboard frame & weathered wood/plywood cargo deck
+      drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.55, sideColor, deform, '#1e293b', 0.65);
+      drawWoodPlankDeck(ctx, bx1 + wallT, -bodyHW + wallT, bx2 - wallT, bodyHW - wallT, 1.9, '#8c6239', deform);
+      for (const tx of [bx1 + 2.8, bx2 - 2.8]) {
+        for (const ty of [-bodyHW + 2.4, bodyHW - 2.4]) {
+          drawDeformedDot(ctx, tx, ty, 0.42, '#cbd5e1', deform, '#0f172a', 0.28);
+        }
       }
+    } else {
+      // Cutaway mode: floor was drawn in Pass 1; draw raised left/right sideboards only
+      drawRoundedBox(ctx, bx1, -bodyHW, bx2, -bodyHW + wallT, 0.3, sideColor, deform, '#1e293b', 0.55);
+      drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW, 0.3, sideColor, deform, '#1e293b', 0.55);
     }
 
     // Front protective bulkhead behind cab with mesh window guard
     drawRoundedBox(ctx, bx2 - wallT - 0.25, -bodyHW, bx2 + 0.15, bodyHW, 0.3, '#334155', deform, '#0f172a', 0.5);
     strokePoly(ctx, [[bx2 - 0.5, -bodyHW + 2.2], [bx2 - 0.5, bodyHW - 2.2]], '#94a3b8', 0.55, deform);
+
+    // Animated rear tailgate (closed vertical board vs dropped horizontal tailgate)
+    if (tProg > 0.05) {
+      const dropLen = 3.6 * tProg;
+      drawRoundedBox(ctx, bx1 - dropLen, -bodyHW + 0.2, bx1 + 0.35, bodyHW - 0.2, 0.25, sideColor, deform, '#1e293b', 0.55);
+      for (const cy of [-bodyHW + 0.9, bodyHW - 0.9]) {
+        strokePoly(ctx, [[bx1 + 0.4, cy], [bx1 - dropLen + 0.4, cy]], '#cbd5e1', 0.45, deform);
+      }
+    } else {
+      drawRoundedBox(ctx, bx1, -bodyHW + 0.2, bx1 + wallT, bodyHW - 0.2, 0.25, sideColor, deform, '#1e293b', 0.55);
+    }
 
     // Sideboard hinge latches & corner locks
     const hingeCount = Math.max(3, Math.round((bx2 - bx1) / 8));
@@ -1725,6 +1824,23 @@ function renderGazelleSuperstructure(
   // --------------------------------------------------------------------------
   if (bId === 'body_gazelle_tent') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
+    const rProg = getVehicleDoorProgress(car, 'rear');
+
+    if (car.isPlayerInsideSaloon) {
+      // Cutaway euro-tent walls & subtle overhead bow hints (floor drawn in Pass 1)
+      const wallT = 1.45;
+      drawRoundedBox(ctx, bx1, -bodyHW - 0.1, bx2, -bodyHW + wallT, 0.3, '#475569', deform, '#0f172a', 0.5);
+      drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW + 0.1, 0.3, '#475569', deform, '#0f172a', 0.5);
+      drawRoundedBox(ctx, bx2 - wallT, -bodyHW, bx2, bodyHW, 0.3, '#334155', deform, '#0f172a', 0.5);
+      for (const side of [-1, 1] as const) {
+        drawRoundedBox(ctx, bx1, side * (bodyHW - 2.1) - 1.1, bx1 + 1.1, side * (bodyHW - 2.1) + 1.1, 0.2, '#334155', deform, '#0f172a', 0.4);
+      }
+      for (let rx = bx1 + 3.2; rx < bx2 - 2.0; rx += 5.4) {
+        strokePoly(ctx, [[rx, -bodyHW + wallT], [rx, bodyHW - wallT]], 'rgba(148,163,184,0.18)', 0.45, deform);
+      }
+      drawGazelleRearSwingDoors(rProg, '#cbd5e1', '#1e293b');
+      return;
+    }
 
     // Steel base skirt beneath PVC tarpaulin
     drawRoundedBox(ctx, bx1, -bodyHW - 0.1, bx2, bodyHW + 0.1, 0.55, '#334155', deform, '#0f172a', 0.55);
@@ -1739,7 +1855,6 @@ function renderGazelleSuperstructure(
     for (let rx = bx1 + 3.2; rx < bx2 - 2.0; rx += bowStep) {
       strokePoly(ctx, [[rx, -bodyHW + 0.55], [rx, bodyHW - 0.55]], 'rgba(248,250,252,0.22)', 0.65, deform);
       strokePoly(ctx, [[rx + 0.55, -bodyHW + 0.55], [rx + 0.55, bodyHW - 0.55]], 'rgba(15,23,42,0.24)', 0.52, deform);
-      // Side tie-down grommets & lacing cord
       for (const side of [-1, 1] as const) {
         drawDeformedDot(ctx, rx, side * (bodyHW - 0.25), 0.26, '#e2e8f0', deform, '#0f172a', 0.22);
       }
@@ -1750,10 +1865,10 @@ function renderGazelleSuperstructure(
     for (const ly of [-3.2, -1.0, 1.0, 3.2]) {
       drawDeformedDot(ctx, bx1 + 0.25, ly, 0.34, '#334155', deform, '#0f172a', 0.22);
     }
-    // Upper rear corner red clearance markers
     for (const side of [-1, 1] as const) {
       drawDeformedDot(ctx, bx1 + 0.35, side * (bodyHW - 0.8), 0.42, optics.positionOn ? '#ef4444' : '#7f1d1d', deform);
     }
+    drawGazelleRearSwingDoors(rProg, '#cbd5e1', '#1e293b');
     return;
   }
 
@@ -1762,6 +1877,18 @@ function renderGazelleSuperstructure(
   // --------------------------------------------------------------------------
   if (bId === 'body_gazelle_box_iso') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
+    const rProg = getVehicleDoorProgress(car, 'rear');
+
+    if (car.isPlayerInsideSaloon) {
+      const wallT = 1.45;
+      drawRoundedBox(ctx, bx1, -bodyHW, bx2, -bodyHW + wallT, 0.35, '#e2e8f0', deform, '#475569', 0.55);
+      drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW, 0.35, '#e2e8f0', deform, '#475569', 0.55);
+      drawRoundedBox(ctx, bx2 - wallT, -bodyHW, bx2, bodyHW, 0.35, '#e2e8f0', deform, '#475569', 0.55);
+      // Reefer unit overhanging cab
+      drawRoundedBox(ctx, bx2 - 1.8, -4.4, bx2 + 1.55, 4.4, 0.7, '#f8fafc', deform, '#334155', 0.5);
+      drawGazelleRearSwingDoors(rProg, '#f1f5f9', '#475569');
+      return;
+    }
 
     // Crisp white insulated sandwich-panel box with anodized aluminum corner extrusions
     const boxGrad = createRoofGradient(ctx, bodyHW, '#f1f5f9');
@@ -1773,24 +1900,22 @@ function renderGazelleSuperstructure(
     strokePoly(ctx, [[bx1 + 0.55, -bodyHW + 0.55], [bx1 + 0.55, bodyHW - 0.55]], '#94a3b8', 0.65, deform);
     strokePoly(ctx, [[bx2 - 0.55, -bodyHW + 0.55], [bx2 - 0.55, bodyHW - 0.55]], '#94a3b8', 0.65, deform);
 
-    // Subtle sandwich-panel roof seam joints
     for (let sx = bx1 + 6.5; sx < bx2 - 4.0; sx += 7.5) {
       strokePoly(ctx, [[sx, -bodyHW + 0.7], [sx, bodyHW - 0.7]], 'rgba(100,116,139,0.28)', 0.42, deform);
     }
 
-    // Refrigeration condenser unit (Элинж / Thermo King) protruding on front bulkhead above cab
+    // Refrigeration condenser unit
     drawRoundedBox(ctx, bx2 - 1.8, -4.4, bx2 + 1.55, 4.4, 0.7, '#f8fafc', deform, '#334155', 0.5);
-    // Condenser fan grille & blue/cyan refrigeration accent stripe
     drawRoundedBox(ctx, bx2 - 1.2, -3.4, bx2 + 0.85, 3.4, 0.4, '#1e293b', deform);
     drawDeformedDot(ctx, bx2 - 0.15, -1.65, 1.05, '#334155', deform, '#64748b', 0.3);
     drawDeformedDot(ctx, bx2 - 0.15, 1.65, 1.05, '#334155', deform, '#64748b', 0.3);
     strokePoly(ctx, [[bx2 + 1.15, -3.5], [bx2 + 1.15, 3.5]], '#0284c7', 0.55, deform);
 
-    // Rear stainless steel door hinges & corner clearance markers
     for (const side of [-1, 1] as const) {
       drawDeformedDot(ctx, bx1 + 0.35, side * (bodyHW - 0.75), 0.42, optics.positionOn ? '#ef4444' : '#7f1d1d', deform);
       drawDeformedDot(ctx, bx2 - 0.35, side * (bodyHW - 0.75), 0.42, optics.positionOn ? '#f8fafc' : '#94a3b8', deform);
     }
+    drawGazelleRearSwingDoors(rProg, '#f1f5f9', '#475569');
     return;
   }
 
@@ -1799,18 +1924,40 @@ function renderGazelleSuperstructure(
   // --------------------------------------------------------------------------
   if (bId === 'body_gazelle_bread') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
+    const breadBase = '#f3ead8';
+    const rProg = getVehicleDoorProgress(car, 'rear');
+    const sProg = getVehicleDoorProgress(car, 'side');
+    const midX = (bx1 + bx2) * 0.5;
+
+    if (car.isPlayerInsideSaloon) {
+      const wallT = 1.45;
+      drawRoundedBox(ctx, bx1, -bodyHW, bx2, -bodyHW + wallT, 0.3, breadBase, deform, '#78350f', 0.55);
+      drawRoundedBox(ctx, bx2 - wallT, -bodyHW, bx2, bodyHW, 0.3, breadBase, deform, '#78350f', 0.55);
+      if (sProg > 0.12) {
+        drawRoundedBox(ctx, bx1, bodyHW - wallT, midX - 3.6, bodyHW, 0.25, breadBase, deform, '#78350f', 0.5);
+        drawRoundedBox(ctx, midX + 3.6, bodyHW - wallT, bx2, bodyHW, 0.25, breadBase, deform, '#78350f', 0.5);
+        // Swung-open side compartment door leaf
+        const ang = sProg * 1.48;
+        strokePoly(
+          ctx,
+          [[midX + 3.6, bodyHW], [midX + 3.6 + Math.cos(ang) * 7.2, bodyHW + Math.sin(ang) * 7.2]],
+          '#78350f',
+          1.45,
+          deform
+        );
+      } else {
+        drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW, 0.3, breadBase, deform, '#78350f', 0.55);
+      }
+      drawGazelleRearSwingDoors(rProg, breadBase, '#78350f');
+      return;
+    }
 
     // Warm cream/beige insulated aluminum bread-van body
-    const breadBase = '#f3ead8';
     drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.45, createRoofGradient(ctx, bodyHW, breadBase), deform, '#78350f', 0.62);
-
-    // Corrugated aluminum roof ribs
     drawCorrugatedDeck(ctx, bx1 + 0.9, -bodyHW + 0.8, bx2 - 0.9, bodyHW - 0.8, 3.4, 'transverse', deform, 0.22, 0.14);
 
-    // Classic brown bakery livery accent stripes along both sides
     for (const side of [-1, 1] as const) {
       strokePoly(ctx, [[bx1 + 0.6, side * (bodyHW - 0.55)], [bx2 - 0.6, side * (bodyHW - 0.55)]], '#92400e', 0.95, deform);
-      // 4 side tray-compartment bay door handles on right side (side > 0)
       if (side > 0) {
         const bayCount = 4;
         for (let bi = 0; bi < bayCount; bi++) {
@@ -1820,13 +1967,24 @@ function renderGazelleSuperstructure(
       }
     }
 
-    // Two classic bread-van roof mushroom ventilator cowls
+    if (sProg > 0.05) {
+      const ang = sProg * 1.48;
+      strokePoly(
+        ctx,
+        [[midX + 3.6, bodyHW], [midX + 3.6 + Math.cos(ang) * 7.2, bodyHW + Math.sin(ang) * 7.2]],
+        '#78350f',
+        1.45,
+        deform
+      );
+    }
+
     const ventX1 = bx1 + (bx2 - bx1) * 0.30;
     const ventX2 = bx1 + (bx2 - bx1) * 0.70;
     for (const vx of [ventX1, ventX2]) {
       drawDeformedDot(ctx, vx, 0, 1.55, '#cbd5e1', deform, '#475569', 0.45);
       drawDeformedDot(ctx, vx, 0, 0.65, '#64748b', deform);
     }
+    drawGazelleRearSwingDoors(rProg, breadBase, '#78350f');
     return;
   }
 
@@ -1836,25 +1994,27 @@ function renderGazelleSuperstructure(
   if (bId === 'body_gazelle_tipper') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
 
-    // Heavy welded steel dump bed (industrial steel blue-gray / cab color tinted)
     const dumpColor = shadePaint(car.color || '#475569', -0.15);
-    drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.4, dumpColor, deform, '#0f172a', 0.72);
-
-    // Recessed ribbed steel cargo floor
     const wallT = 1.45;
-    drawRoundedBox(ctx, bx1 + wallT, -bodyHW + wallT, bx2 - wallT, bodyHW - wallT, 0.25, '#334155', deform, '#0f172a', 0.45);
-    drawCorrugatedDeck(ctx, bx1 + wallT + 0.5, -bodyHW + wallT + 0.5, bx2 - wallT - 0.5, bodyHW - wallT - 0.5, 2.8, 'transverse', deform, 0.14, 0.26);
+    if (!car.isPlayerInsideSaloon) {
+      drawRoundedBox(ctx, bx1, -bodyHW, bx2, bodyHW, 0.4, dumpColor, deform, '#0f172a', 0.72);
+      drawRoundedBox(ctx, bx1 + wallT, -bodyHW + wallT, bx2 - wallT, bodyHW - wallT, 0.25, '#334155', deform, '#0f172a', 0.45);
+      drawCorrugatedDeck(ctx, bx1 + wallT + 0.5, -bodyHW + wallT + 0.5, bx2 - wallT - 0.5, bodyHW - wallT - 0.5, 2.8, 'transverse', deform, 0.14, 0.26);
+    } else {
+      // Cutaway mode: floor was drawn in Pass 1; draw raised hopper perimeter rims only
+      drawRoundedBox(ctx, bx1, -bodyHW, bx2, -bodyHW + wallT, 0.3, dumpColor, deform, '#0f172a', 0.65);
+      drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW, 0.3, dumpColor, deform, '#0f172a', 0.65);
+      drawRoundedBox(ctx, bx1, -bodyHW, bx1 + wallT, bodyHW, 0.3, dumpColor, deform, '#0f172a', 0.65);
+      drawRoundedBox(ctx, bx2 - wallT, -bodyHW, bx2, bodyHW, 0.3, dumpColor, deform, '#0f172a', 0.65);
+    }
 
-    // Heavy external structural side stiffener ribs
     for (let rx = bx1 + 3.2; rx < bx2 - 2.2; rx += 4.2) {
       for (const side of [-1, 1] as const) {
         drawRoundedBox(ctx, rx - 0.45, side * (bodyHW - 1.5), rx + 0.45, side * (bodyHW + 0.2), 0.15, shadePaint(dumpColor, 0.12), deform, '#0f172a', 0.35);
       }
     }
 
-    // Protective steel cab-over visor canopy (козырёк)
     drawRoundedBox(ctx, bx2 - 0.6, -bodyHW + 0.2, bx2 + 3.2, bodyHW - 0.2, 0.4, shadePaint(dumpColor, 0.08), deform, '#0f172a', 0.55);
-    // Reinforced rear swinging tailgate pivot pins
     for (const side of [-1, 1] as const) {
       drawDeformedDot(ctx, bx1 + 0.45, side * (bodyHW - 0.65), 0.5, '#cbd5e1', deform, '#0f172a', 0.3);
     }
@@ -1867,11 +2027,9 @@ function renderGazelleSuperstructure(
   if (bId === 'body_gazelle_tow') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
 
-    // Steel flatbed recovery deck with yellow/black chevron edge striping
     const towBase = '#334155';
     drawRoundedBox(ctx, bx1, -bodyHW - 0.2, bx2 + 0.3, bodyHW + 0.2, 0.45, towBase, deform, '#0f172a', 0.65);
 
-    // Side safety rails with yellow/black hazard marking
     for (const side of [-1, 1] as const) {
       const sy = side * (bodyHW - 0.45);
       strokePoly(ctx, [[bx1 + 0.6, sy], [bx2 - 0.3, sy]], '#f59e0b', 1.15, deform);
@@ -1880,7 +2038,6 @@ function renderGazelleSuperstructure(
       }
     }
 
-    // Two perforated galvanized wheel-track channels + central steel sheet
     const trackIn = 2.4;
     const trackOut = bodyHW - 1.35;
     for (const side of [-1, 1] as const) {
@@ -1889,7 +2046,6 @@ function renderGazelleSuperstructure(
       drawTreadplateSurface(ctx, bx1 + 0.6, ty1, bx2 - 2.6, ty2, '#475569', deform, 2.3);
     }
 
-    // Sloped beaver-tail rear break line & stowed pull-out aluminum loading ramps
     const breakX = bx1 + 5.8;
     strokePoly(ctx, [[breakX, -bodyHW + 0.8], [breakX, bodyHW - 0.8]], '#0f172a', 0.75, deform);
     for (const side of [-1, 1] as const) {
@@ -1898,15 +2054,11 @@ function renderGazelleSuperstructure(
       drawRoundedBox(ctx, bx1 - 0.4, ry1, bx1 + 1.6, ry2, 0.2, '#94a3b8', deform, '#1e293b', 0.35);
     }
 
-    // Front steel headache rack + 4.5t electric recovery winch drum & steel cable hook
     drawRoundedBox(ctx, bx2 - 2.4, -bodyHW + 0.5, bx2 + 0.2, bodyHW - 0.5, 0.35, '#1e293b', deform, '#090d14', 0.5);
-    // Electric winch motor & spooled steel cable drum
     drawRoundedBox(ctx, bx2 - 2.1, -2.5, bx2 - 0.2, 2.5, 0.4, '#0f172a', deform, '#64748b', 0.4);
     drawRoundedBox(ctx, bx2 - 1.8, -1.4, bx2 - 0.5, 1.4, 0.25, '#94a3b8', deform);
-    // Spooled cable & red tow hook
     strokePoly(ctx, [[bx2 - 2.1, 0], [bx2 - 5.5, 0]], '#cbd5e1', 0.42, deform);
     drawDeformedDot(ctx, bx2 - 5.8, 0, 0.55, '#dc2626', deform, '#0f172a', 0.28);
-    // Two rear-facing LED work floodlights on headache rack
     for (const wy of [-4.6, 4.6]) {
       drawRoundedBox(ctx, bx2 - 1.4, wy - 0.65, bx2 - 0.4, wy + 0.65, 0.2, optics.headlightsOn ? '#e0f2fe' : '#64748b', deform, '#0f172a', 0.28);
     }
@@ -1918,9 +2070,18 @@ function renderGazelleSuperstructure(
   // --------------------------------------------------------------------------
   if (bId === 'body_gazelle_utility') {
     drawBodyRearLightsAndBumper(ctx, bx1, bodyHW, optics, deform);
-
-    // Steel workshop van body painted in vehicle's chosen color (never overrides paint!)
     const utilColor = car.color || '#eab308';
+    const rProg = getVehicleDoorProgress(car, 'rear');
+
+    if (car.isPlayerInsideSaloon) {
+      const wallT = 1.45;
+      drawRoundedBox(ctx, bx1, -bodyHW, bx2, -bodyHW + wallT, 0.35, utilColor, deform, shadePaint(utilColor, -0.45), 0.55);
+      drawRoundedBox(ctx, bx1, bodyHW - wallT, bx2, bodyHW, 0.35, utilColor, deform, shadePaint(utilColor, -0.45), 0.55);
+      drawRoundedBox(ctx, bx2 - wallT, -bodyHW, bx2, bodyHW, 0.35, utilColor, deform, shadePaint(utilColor, -0.45), 0.55);
+      drawGazelleRearSwingDoors(rProg, utilColor, shadePaint(utilColor, -0.45));
+      return;
+    }
+
     drawRoundedBox(
       ctx,
       bx1,
@@ -1934,13 +2095,11 @@ function renderGazelleSuperstructure(
       0.65
     );
 
-    // Subtle reflective perimeter safety accent stripes
     for (const side of [-1, 1] as const) {
       strokePoly(ctx, [[bx1 + 0.6, side * (bodyHW - 0.55)], [bx2 - 0.6, side * (bodyHW - 0.55)]], '#dc2626', 0.9, deform);
     }
     strokePoly(ctx, [[bx1 + 0.55, -bodyHW + 0.7], [bx1 + 0.55, bodyHW - 0.7]], '#dc2626', 0.85, deform);
 
-    // Heavy tubular roof expedition rack
     const rackX1 = bx1 + 1.4;
     const rackX2 = bx2 - 1.4;
     const rackHW = bodyHW - 1.45;
@@ -1961,7 +2120,6 @@ function renderGazelleSuperstructure(
       strokePoly(ctx, [[rx, -rackHW], [rx, rackHW]], '#334155', 0.5, deform);
     }
 
-    // Aluminum extension ladder strapped to left half of roof rack
     const ladY1 = -rackHW + 0.85;
     const ladY2 = -1.1;
     strokePoly(ctx, [[rackX1 + 0.4, ladY1], [rackX2 - 0.4, ladY1]], '#e2e8f0', 0.65, deform);
@@ -1970,10 +2128,10 @@ function renderGazelleSuperstructure(
       strokePoly(ctx, [[lx, ladY1], [lx, ladY2]], '#cbd5e1', 0.38, deform);
     }
 
-    // Oxygen (blue) & propane (red) welding cylinders + pipe storage tube on right half of rack
     drawRoundedBox(ctx, rackX1 + 1.8, 1.2, rackX2 - 2.6, 3.1, 0.85, '#0284c7', deform, '#0f172a', 0.4);
     drawRoundedBox(ctx, rackX1 + 1.8, 3.7, rackX2 - 2.6, 5.6, 0.85, '#dc2626', deform, '#0f172a', 0.4);
     drawRoundedBox(ctx, rackX1 + 0.6, 6.2, rackX2 - 0.6, 7.6, 0.55, '#64748b', deform, '#0f172a', 0.38);
+    drawGazelleRearSwingDoors(rProg, utilColor, shadePaint(utilColor, -0.45));
     return;
   }
 

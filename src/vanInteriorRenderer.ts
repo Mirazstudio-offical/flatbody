@@ -225,6 +225,7 @@ export function renderVanInteriorUpperLayer(
   if (!layout) return;
 
   const { minX, maxX, minY, maxY, partitionX, type } = layout;
+  const floorW = maxY - minY;
   const baseColor = car.color || '#cbd5e1';
 
   // 1. Cockpit Bulkhead Partition (Separating driver cockpit from saloon)

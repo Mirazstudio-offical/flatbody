@@ -5,6 +5,7 @@ import {
   getGazelleWalkableSaloonKind,
   GazelleWalkableSaloonKind,
   resolveVehicleTruckFrameAndBody,
+  isGazelleIntegralBody,
 } from './truckChassisVariants';
 
 export interface BusSeat {
