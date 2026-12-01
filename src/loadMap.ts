@@ -376,7 +376,7 @@ export function ensureTrailers(world: GameWorld): void {
 
 const MAP_DB_NAME = 'FlatbodyDB';
 const MAP_DB_VERSION = 2;
-const MAP_CACHE_KEY = 'cached_map_json_v2';
+const MAP_CACHE_KEY = 'cached_map_json_v3';
 
 interface CachedMapEntry {
   signature: string;
@@ -520,7 +520,7 @@ export async function loadMap(): Promise<GameWorld> {
 
   const baseUrl = (import.meta as any).env?.BASE_URL || '/';
   const cleanBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  const url = `${cleanBase}map.json?v=degrid_v3`;
+  const url = `${cleanBase}map.json?v=parking_v1`;
 
   // Tier 2: Check IndexedDB persistent cache and validate via lightweight HEAD request
   const cachedEntry = await getMapRecordFromIndexedDB<CachedMapEntry>(MAP_CACHE_KEY);
