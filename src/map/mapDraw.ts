@@ -1,4 +1,5 @@
 import type { GameWorld, Player } from '../types';
+import type { RemotePlayerState } from '../onlineSystem';
 import { isVehicleInAccident } from '../navigation';
 import { RIVER_WAYPOINTS } from '../riverSystem';
 import { MAP_COLORS as C, MAP_FONT } from './mapTheme';
@@ -323,6 +324,49 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, player: Player, px: nu
   ctx.fillStyle = C.player; ctx.fill();
   ctx.lineWidth = 1.8 * px; ctx.strokeStyle = C.playerEdge; ctx.lineJoin = 'round'; ctx.stroke();
   ctx.restore();
+}
+
+/**
+ * World position of another online player on the map: the vehicle they drive (so the marker does not
+ * lag behind the car) or their own position on foot / inside a bus saloon.
+ */
+export function remotePlayerMapPos(world: GameWorld, rp: RemotePlayerState): { x: number; y: number; angle: number } {
+  if (rp.isInVehicle && rp.currentVehicleId) {
+    const veh = world.vehicles.find(v => v.id === rp.currentVehicleId);
+    if (veh) return { x: veh.x, y: veh.y, angle: veh.angle };
+  } else if (rp.insideBusId) {
+    const bus = world.vehicles.find(v => v.id === rp.insideBusId);
+    if (bus) {
+      const lx = rp.busLocalX ?? 0, ly = rp.busLocalY ?? 0;
+      const cos = Math.cos(bus.angle), sin = Math.sin(bus.angle);
+      return { x: bus.x + lx * cos - ly * sin, y: bus.y + lx * sin + ly * cos, angle: bus.angle };
+    }
+  }
+  return { x: rp.x, y: rp.y, angle: rp.angle };
+}
+
+/** Other online players: green arrows (the local player stays amber). */
+export function drawRemotePlayers(
+  ctx: CanvasRenderingContext2D, world: GameWorld, remotes: RemotePlayerState[], view: View, px: number
+) {
+  for (let i = 0; i < remotes.length; i++) {
+    const rp = remotes[i];
+    const pos = remotePlayerMapPos(world, rp);
+    const m = 40 * px;
+    if (pos.x < view.minX - m || pos.x > view.maxX + m || pos.y < view.minY - m || pos.y > view.maxY + m) continue;
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.rotate(pos.angle);
+    ctx.beginPath();
+    ctx.moveTo(10 * px, 0);
+    ctx.lineTo(-6.5 * px, -6.5 * px);
+    ctx.lineTo(-2.5 * px, 0);
+    ctx.lineTo(-6.5 * px, 6.5 * px);
+    ctx.closePath();
+    ctx.fillStyle = C.remotePlayer; ctx.fill();
+    ctx.lineWidth = 1.8 * px; ctx.strokeStyle = C.remotePlayerEdge; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.restore();
+  }
 }
 
 /** Terrain + water + parks for the big map. */
