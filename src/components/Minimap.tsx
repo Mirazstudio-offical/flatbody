@@ -6,8 +6,9 @@ import { MAP_COLORS as C, MAP_FONT, GROUP_COLORS, formatDistance } from '../map/
 import { collectLandmarks } from '../map/landmarks';
 import {
   drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals,
-  drawRoute, drawDestination, drawTraffic, drawPedestrians, drawPlayer, drawPin, type View
+  drawRoute, drawDestination, drawTraffic, drawPedestrians, drawPlayer, drawRemotePlayers, drawPin, type View
 } from '../map/mapDraw';
+import { onlineManager } from '../onlineSystem';
 import './minimap.css';
 
 export interface MinimapProps {
@@ -206,6 +207,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
       drawDestination(ctx, world, px, time);
       drawTraffic(ctx, world, v, px, time, 11);
       if (rng < 700) drawPedestrians(ctx, world, v, px);
+      if (onlineManager.status === 'connected') drawRemotePlayers(ctx, world, onlineManager.getRemotePlayersArray(), v, px);
       drawPlayer(ctx, player, px, time, true);
       ctx.restore();
 

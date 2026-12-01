@@ -40,6 +40,8 @@ export const MAP_COLORS = {
   routeGlow: 'rgba(224,171,69,0.28)',
   player: '#e0ab45',
   playerEdge: '#1a1409',
+  remotePlayer: '#4ade80',
+  remotePlayerEdge: '#0b2314',
   traffic: '#a29e93',
   trafficParked: '#5e5b54',
   trafficJam: '#d9745a',

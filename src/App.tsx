@@ -2680,6 +2680,12 @@ export default function App() {
         cam.targetY = p.y;
       }
     };
+    onlineManager.onLocalSeatConflict = (vehicleId: string, otherName: string) => {
+      const p = playerRef.current;
+      if (!p || !p.isInVehicle || p.currentVehicleId !== vehicleId) return;
+      handleEnterExitVehicle();
+      addPlayerNotification(p, `Место водителя уже занял ${otherName}.`, 'warning');
+    };
     onlineManager.onGuestTeleported = (x: number, y: number, reason?: string) => {
       const p = playerRef.current;
       const w = worldRef.current;
@@ -6840,6 +6846,21 @@ export default function App() {
           return;
         }
 
+        // Online: the driver seat is taken when another player already sits behind the wheel
+        if (onlineManager.status === 'connected') {
+          const remoteDriver = onlineManager.getRemoteDriverOf(closestVeh.id);
+          if (remoteDriver) {
+            sound.playAlert();
+            addPlayerNotification(player, `Место водителя занято: ${remoteDriver.name}.`, 'warning');
+            return;
+          }
+        }
+        // A stale "driven by a remote player" mark must not follow the vehicle once its driver is gone
+        if ((closestVeh as any).isRemoteControlled) {
+          (closestVeh as any).isRemoteControlled = false;
+          delete (closestVeh as any).remoteDriverName;
+        }
+
         const canUnlock = playerHasKeyForVehicle(player, closestVeh);
         if (closestVeh.isLocked) {
           if (canUnlock) {
@@ -7178,6 +7199,12 @@ export default function App() {
       case 'enter_crane_cab': {
         const veh = (target.data && target.data.id) ? (world.vehicles.find(v => v.id === target.data.id) || target.data) : null;
         if (veh) {
+          const remoteOperator = onlineManager.status === 'connected' ? onlineManager.getRemoteDriverOf(veh.id) : null;
+          if (remoteOperator) {
+            sound.playAlert();
+            addPlayerNotification(p, `Кабина занята: ${remoteOperator.name}.`, 'warning');
+            break;
+          }
           p.isInVehicle = true;
           p.currentVehicleId = veh.id;
           p.craneOperatorActive = true;

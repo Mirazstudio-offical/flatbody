@@ -13,8 +13,9 @@ import {
 } from '../map/mapTheme';
 import {
   drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
-  drawTraffic, drawPedestrians, drawPlayer, drawPin, type View
+  drawTraffic, drawPedestrians, drawPlayer, drawRemotePlayers, remotePlayerMapPos, drawPin, type View
 } from '../map/mapDraw';
+import { onlineManager } from '../onlineSystem';
 
 interface FullScreenMapProps {
   world: GameWorld | null;
@@ -200,6 +201,8 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
       drawDestination(ctx, world, px, time);
       if (z > 0.07) drawTraffic(ctx, world, view_, px, time, 12);
       if (z > 0.5) drawPedestrians(ctx, world, view_, px);
+      const remotes = onlineManager.status === 'connected' ? onlineManager.getRemotePlayersArray() : [];
+      if (remotes.length > 0) drawRemotePlayers(ctx, world, remotes, view_, px * 1.1);
       drawPlayer(ctx, player, px * 1.15, time, true);
 
       // free map point
@@ -257,6 +260,21 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
         const text = 'ВЫ', tw3 = ctx.measureText(text).width + 14;
         ctx.fillStyle = C.amber; ctx.beginPath(); ctx.roundRect(sx - tw3 / 2, sy - 9, tw3, 18, 5); ctx.fill();
         ctx.fillStyle = '#1a1409'; ctx.fillText(text, sx, sy + 0.5);
+      }
+
+      // other players' labels
+      if (z > 0.15 && remotes.length > 0) {
+        ctx.font = `700 12px ${MAP_FONT}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (const rp of remotes) {
+          const rpos = remotePlayerMapPos(world, rp);
+          const rx = toX(rpos.x), ry = toY(rpos.y) - 26;
+          if (rx < -60 || ry < -30 || rx > w + 60 || ry > h + 30) continue;
+          const rtext = (rp.name || 'Игрок').toUpperCase().slice(0, 18);
+          const rw = ctx.measureText(rtext).width + 14;
+          ctx.fillStyle = C.remotePlayer; ctx.beginPath(); ctx.roundRect(rx - rw / 2, ry - 9, rw, 18, 5); ctx.fill();
+          ctx.fillStyle = C.remotePlayerEdge; ctx.fillText(rtext, rx, ry + 0.5);
+        }
       }
 
       // scale bar + zoom readout (DOM, ~5 Hz)
@@ -550,6 +568,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
       {legend && (
         <div className="fm-legend">
           <div><s style={{ background: C.player }} />Вы</div>
+          <div><s style={{ background: C.remotePlayer }} />Игроки</div>
           <div><s style={{ background: C.traffic }} />Трафик</div>
           <div><s style={{ background: C.signalGreen }} />Светофор</div>
           <div><s className="sq" style={{ background: C.parkingEdge }} />Парковка</div>

@@ -1820,10 +1820,10 @@ export class GameRenderer {
       this.renderPlayerPedestrian(player, false, ambientTempC);
     }
 
-    // 13b. Remote Players on Foot
+    // 13b. Remote Players on Foot (passengers inside a bus saloon are drawn later, on top of the bus)
     if (remotePlayers && remotePlayers.length > 0) {
       for (const rp of remotePlayers) {
-        if (!rp.isInVehicle && !(rp as any).insideCarId && !(rp as any).insideBusId) {
+        if (!rp.isInVehicle && !rp.insideBusId && !(rp as any).insideCarId) {
           this.renderPlayerPedestrian(rp as unknown as Player, true, ambientTempC);
         }
       }
@@ -1855,6 +1855,14 @@ export class GameRenderer {
     // 14-bus-player. Render Player inside bus saloon on top of bus interior floor & seats
     if (player.insideBusId) {
       this.renderPlayerPedestrian(player);
+    }
+
+    // 14-bus-remote. Other players riding inside a bus saloon, anchored to the local copy of that bus
+    if (remotePlayers && remotePlayers.length > 0) {
+      for (const rp of remotePlayers) {
+        const anchored = this.resolveRemoteBusPassenger(rp, world);
+        if (anchored) this.renderPlayerPedestrian(anchored as unknown as Player, true, ambientTempC);
+      }
     }
 
     // 14-rail. Railway Rolling Stock (Locomotives, passenger coaches, freight cars)
@@ -1989,7 +1997,7 @@ export class GameRenderer {
     }
 
     // 20. Multiplayer Overhead Nametags & Speech Bubbles (drawn above roofs/trees in world space)
-    this.renderMultiplayerOverhead(player, remotePlayers, speechBubbles, world);
+    this.renderMultiplayerOverhead(player, remotePlayers, speechBubbles, world, camera);
 
     // 21. Softbody mesh overlay (G key or the «Игра» setting): drawn last, above every world layer
     if (camera.gridMode || getDisplaySettings().showSoftbodyMesh) {
@@ -10292,14 +10300,40 @@ export class GameRenderer {
   }
 
   /**
+   * For a remote player riding inside a bus saloon, returns a copy of the state whose position and
+   * heading are computed from the local copy of that bus (so the passenger moves with the bus
+   * instead of lagging behind or hanging in the air). Returns null for everybody else.
+   */
+  private resolveRemoteBusPassenger(rp: RemotePlayerState, world?: GameWorld): RemotePlayerState | null {
+    if (rp.isInVehicle || !rp.insideBusId || !world) return null;
+    const bus = world.vehicles.find((v) => v.id === rp.insideBusId);
+    if (!bus) return null;
+    const lx = rp.busLocalX ?? 0;
+    const ly = rp.busLocalY ?? 0;
+    const cos = Math.cos(bus.angle);
+    const sin = Math.sin(bus.angle);
+    return {
+      ...rp,
+      x: bus.x + lx * cos - ly * sin,
+      y: bus.y + lx * sin + ly * cos,
+      angle: bus.angle + (rp.busRelAngle ?? 0)
+    };
+  }
+
+  /**
    * Renders overhead nametags and speech bubbles for both local player and remote players.
    */
   private renderMultiplayerOverhead(
     localPlayer: Player,
     remotePlayers: RemotePlayerState[] = [],
     speechBubbles?: Map<string, SpeechBubble>,
-    world?: GameWorld
+    world?: GameWorld,
+    camera?: Camera
   ) {
+    // Labels are drawn in the camera-rotated world space; cancel the camera rotation so that
+    // they always stay upright and face the screen, whatever the heading of the map is.
+    const screenAngle = camera ? camera.angle + Math.PI / 2 : 0;
+
     // 1. Remote Players Overhead Tags & Bubbles
     if (remotePlayers && remotePlayers.length > 0) {
       for (const rp of remotePlayers) {
@@ -10313,10 +10347,16 @@ export class GameRenderer {
             posX = veh.x;
             posY = veh.y;
           }
+        } else {
+          const anchored = this.resolveRemoteBusPassenger(rp, world);
+          if (anchored) {
+            posX = anchored.x;
+            posY = anchored.y;
+          }
         }
 
         const bubble = performanceConfig.enableSpeechBubbles ? speechBubbles?.get(rp.peerId) : undefined;
-        this.renderNametagAndSpeechBubble(rp.name, posX, posY, isDriving, bubble?.text);
+        this.renderNametagAndSpeechBubble(rp.name, posX, posY, isDriving, bubble?.text, false, screenAngle);
       }
     }
 
@@ -10341,7 +10381,8 @@ export class GameRenderer {
         posY,
         isDriving,
         localBubble.text,
-        true
+        true,
+        screenAngle
       );
     }
   }
@@ -10355,11 +10396,21 @@ export class GameRenderer {
     y: number,
     isDriving: boolean,
     bubbleText?: string,
-    isLocalPlayer: boolean = false
+    isLocalPlayer: boolean = false,
+    screenAngle: number = 0
   ) {
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(x, y);
+    // Keep the label upright on screen (cancels the camera rotation applied to the whole world layer)
+    if (screenAngle !== 0) ctx.rotate(screenAngle);
+
+    // Reset any drawing state leaked from previous world layers so the card and its text always render
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.setLineDash([]);
 
     const tagH = 14;
     const tagBaseY = isDriving ? -26 : -18;
