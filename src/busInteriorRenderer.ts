@@ -850,40 +850,67 @@ function renderCityBusInteriorUpper(
     drawRoundedBox(ctx, px - 0.35, -wallIn - 0.1, px + 0.35, -wallIn + 0.42, 0.1, '#dc2626', deform);
   }
 
-  // Open inward-plug/folded door leaves parked neatly at each of the 3 door jambs
-  for (const [dx, halfSpan] of [
-    [cb.doorFrontX, 3.8],
-    [cb.doorMidX, 4.3],
-    [cb.doorRearX, 4.0],
-  ] as const) {
-    // Forward leaf swung open inside/outward
-    fillPoly(
-      ctx,
-      [
-        [dx + halfSpan - 0.2, halfW - 0.2],
-        [dx + halfSpan + 0.6, halfW + 1.8],
-        [dx + halfSpan + 0.2, halfW + 2.1],
-        [dx + halfSpan - 0.6, halfW + 0.1],
-      ],
-      '#1e293b',
-      deform,
-      '#090d16',
-      0.35
-    );
-    // Rearward leaf swung open
-    fillPoly(
-      ctx,
-      [
-        [dx - halfSpan + 0.2, halfW - 0.2],
-        [dx - halfSpan - 0.6, halfW + 1.8],
-        [dx - halfSpan - 0.2, halfW + 2.1],
-        [dx - halfSpan + 0.6, halfW + 0.1],
-      ],
-      '#1e293b',
-      deform,
-      '#090d16',
-      0.35
-    );
+  // 3 pneumatic boarding doors on right flank (+Y) with dynamic open/close animation
+  const fProg = typeof (car as any).frontDoorProgress === 'number' ? (car as any).frontDoorProgress : ((car as any).frontDoorOpen ? 1 : 0);
+  const mProg = typeof (car as any).midDoorProgress === 'number' ? (car as any).midDoorProgress : ((car as any).midDoorOpen ? 1 : 0);
+  const rProg = typeof (car as any).rearDoorsProgress === 'number' ? (car as any).rearDoorsProgress : ((car as any).rearDoorsOpen ? 1 : 0);
+
+  const busDoorsData = [
+    { dx: cb.doorFrontX, halfSpan: 3.8, prog: fProg },
+    { dx: cb.doorMidX, halfSpan: 4.3, prog: mProg },
+    { dx: cb.doorRearX, halfSpan: 4.0, prog: rProg },
+  ] as const;
+
+  for (const { dx, halfSpan, prog } of busDoorsData) {
+    if (prog > 0.08) {
+      const swingY = 1.9 * prog;
+      const fwdSwingX = 0.6 * prog;
+      // Forward leaf swung open
+      fillPoly(
+        ctx,
+        [
+          [dx + halfSpan - 0.2, halfW - 0.2],
+          [dx + halfSpan + fwdSwingX, halfW + swingY],
+          [dx + halfSpan + fwdSwingX - 0.4, halfW + swingY + 0.3],
+          [dx + halfSpan - 0.6, halfW + 0.1],
+        ],
+        '#1e293b',
+        deform,
+        '#090d16',
+        0.35
+      );
+      // Rearward leaf swung open
+      fillPoly(
+        ctx,
+        [
+          [dx - halfSpan + 0.2, halfW - 0.2],
+          [dx - halfSpan - fwdSwingX, halfW + swingY],
+          [dx - halfSpan - fwdSwingX + 0.4, halfW + swingY + 0.3],
+          [dx - halfSpan + 0.6, halfW + 0.1],
+        ],
+        '#1e293b',
+        deform,
+        '#090d16',
+        0.35
+      );
+    } else {
+      // Closed flush pneumatic doors with tinted glass panes & black center seal
+      drawRoundedBox(
+        ctx,
+        dx - halfSpan + 0.15,
+        halfW - 0.95,
+        dx + halfSpan - 0.15,
+        halfW - 0.05,
+        0.2,
+        '#0f172a',
+        deform,
+        '#334155',
+        0.35
+      );
+      strokePoly(ctx, [[dx, halfW - 0.95], [dx, halfW - 0.05]], '#020617', 0.5, deform);
+      drawRoundedBox(ctx, dx - halfSpan + 0.6, halfW - 0.85, dx - 0.4, halfW - 0.15, 0.15, 'rgba(56,189,248,0.55)', deform);
+      drawRoundedBox(ctx, dx + 0.4, halfW - 0.85, dx + halfSpan - 0.6, halfW - 0.15, 0.15, 'rgba(56,189,248,0.55)', deform);
+    }
   }
 
   // 2. Curved Panoramic Front Windshield Header + Lit Route Matrix + Mirrors + Rear Window Sill
@@ -995,20 +1022,36 @@ function renderMinibusInteriorUpper(
     strokePoly(ctx, [[px, -halfW + 0.15], [px, -wallIn + 0.15]], shadePaint(baseColor, -0.12), 0.72, deform);
   }
 
-  // Retracted Open Sliding Door Leaf parked along right flank track rail behind door opening
+  // Sliding side door leaf with dynamic animation
+  const sProg = typeof (car as any).sideDoorProgress === 'number' ? (car as any).sideDoorProgress : ((car as any).sideDoorOpen ? 1 : 0);
+  const slideOffX = -7.6 * sProg;
+  const slideY = halfW + (sProg > 0.02 ? 0.35 : -0.55);
   drawRoundedBox(
     ctx,
-    doorX1 - 7.8,
-    halfW - 0.05,
-    doorX1 - 0.2,
-    halfW + 0.85,
+    doorX1 + slideOffX,
+    slideY - 0.45,
+    doorX2 + slideOffX,
+    slideY + 0.45,
     0.22,
     shadePaint(baseColor, -0.08),
     deform,
     '#090d16',
     0.38
   );
-  strokePoly(ctx, [[doorX1 - 7.1, halfW + 0.4], [doorX1 - 0.9, halfW + 0.4]], 'rgba(56,189,248,0.45)', 0.35, deform);
+  strokePoly(ctx, [[doorX1 + slideOffX + 0.8, slideY], [doorX2 + slideOffX - 0.8, slideY]], 'rgba(56,189,248,0.45)', 0.35, deform);
+
+  // Twin rear doors with dynamic animation
+  const rProg = typeof (car as any).rearDoorsProgress === 'number' ? (car as any).rearDoorsProgress : ((car as any).rearDoorsOpen ? 1 : 0);
+  if (rProg > 0.08) {
+    const openAngle = rProg * 1.5;
+    const leafL = halfW * 0.42;
+    const leftTipX = rX - Math.sin(openAngle) * leafL;
+    const leftTipY = -halfW * 0.45 - Math.cos(openAngle) * leafL;
+    strokePoly(ctx, [[rX, -halfW * 0.45], [leftTipX, leftTipY]], shadePaint(baseColor, -0.15), 1.2, deform);
+    const rightTipX = rX - Math.sin(openAngle) * leafL;
+    const rightTipY = halfW * 0.45 + Math.cos(openAngle) * leafL;
+    strokePoly(ctx, [[rX, halfW * 0.45], [rightTipX, rightTipY]], shadePaint(baseColor, -0.15), 1.2, deform);
+  }
 
   // 2. Front Panoramic Windshield, Amber Route Display & Mirrors
   fillPoly(

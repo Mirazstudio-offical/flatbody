@@ -93,7 +93,7 @@ import {
 } from './physics';
 import { GameRenderer } from './renderer';
 import { getBuildingFloorsCount, getBuildingLayout, constrainPlayerToInterior, clearInteriorCanvasCache, getApartmentDoorSegment } from './buildingInteriors';
-import { sitPlayerOnSeat, standPlayerUp } from './busInteriorSystem';
+import { sitPlayerOnSeat, standPlayerUp, setVehicleDoorOpen, VehicleDoorKey } from './busInteriorSystem';
 import { calculateGpsRoute } from './navigation';
 import { sound } from './audio';
 import { TaxiFleetSystem } from './taxiSystem';
@@ -7048,22 +7048,22 @@ export default function App() {
         break;
       }
 
+      case 'open_vehicle_door':
       case 'open_gazelle_door': {
         const bus = (target.data?.bus || target.data) as Vehicle | undefined;
-        const doorKey = target.data?.doorKey as 'side' | 'rear' | undefined;
+        const doorKey = target.data?.doorKey as VehicleDoorKey | undefined;
         if (bus && doorKey) {
           const faceAngle = Math.atan2(target.y - p.y, target.x - p.x);
           p.aimAngle = faceAngle;
           p.angle = faceAngle;
-          if (doorKey === 'rear') {
-            if (bus.rearDoorsProgress === undefined) bus.rearDoorsProgress = 0;
-            bus.rearDoorsOpen = true;
-            addPlayerNotification(p, 'Задние двери ГАЗели открыты', 'info');
-          } else {
-            if (bus.sideDoorProgress === undefined) bus.sideDoorProgress = 0;
-            bus.sideDoorOpen = true;
-            addPlayerNotification(p, 'Боковая дверь ГАЗели открыта', 'info');
-          }
+          setVehicleDoorOpen(bus, doorKey, true);
+          const desc = target.detail || (
+            doorKey === 'tailgate' ? 'Задний борт' :
+            doorKey === 'rear' ? 'Задние двери' :
+            doorKey === 'front' ? 'Передняя дверь' :
+            doorKey === 'middle' ? 'Средняя дверь' : 'Боковая дверь'
+          );
+          addPlayerNotification(p, `${desc}: открыто`, 'info');
           triggerPlayerActionAnim(p, 'open_hood', 0.56);
           sound.playCarDoor();
           setVitalsRefreshTick(t => t + 1);
@@ -7071,22 +7071,22 @@ export default function App() {
         break;
       }
 
+      case 'close_vehicle_door':
       case 'close_gazelle_door': {
         const bus = (target.data?.bus || target.data) as Vehicle | undefined;
-        const doorKey = target.data?.doorKey as 'side' | 'rear' | undefined;
+        const doorKey = target.data?.doorKey as VehicleDoorKey | undefined;
         if (bus && doorKey) {
           const faceAngle = Math.atan2(target.y - p.y, target.x - p.x);
           p.aimAngle = faceAngle;
           p.angle = faceAngle;
-          if (doorKey === 'rear') {
-            if (bus.rearDoorsProgress === undefined) bus.rearDoorsProgress = 1;
-            bus.rearDoorsOpen = false;
-            addPlayerNotification(p, 'Задние двери ГАЗели закрыты', 'info');
-          } else {
-            if (bus.sideDoorProgress === undefined) bus.sideDoorProgress = 1;
-            bus.sideDoorOpen = false;
-            addPlayerNotification(p, 'Боковая дверь ГАЗели закрыта', 'info');
-          }
+          setVehicleDoorOpen(bus, doorKey, false);
+          const desc = target.detail || (
+            doorKey === 'tailgate' ? 'Задний борт' :
+            doorKey === 'rear' ? 'Задние двери' :
+            doorKey === 'front' ? 'Передняя дверь' :
+            doorKey === 'middle' ? 'Средняя дверь' : 'Боковая дверь'
+          );
+          addPlayerNotification(p, `${desc}: закрыто`, 'info');
           triggerPlayerActionAnim(p, 'close_hood', 0.50);
           sound.playCarDoor();
           setVitalsRefreshTick(t => t + 1);

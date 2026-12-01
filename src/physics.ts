@@ -4210,35 +4210,29 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
     }
   }
 
-  // Smooth integral GAZelle walk-in door animations (must run even on parked/engine-off vehicles!)
-  if (car.sideDoorOpen !== undefined || car.sideDoorProgress !== undefined) {
-    const targetSide = car.sideDoorOpen ? 1 : 0;
-    if (car.sideDoorProgress === undefined) {
-      car.sideDoorProgress = targetSide;
-    } else if (Math.abs(car.sideDoorProgress - targetSide) > 0.0005) {
-      const rate = targetSide > 0.5 ? (1 / 0.56) : (1 / 0.48);
+  // Smooth walk-in vehicle door and tailgate animations (bus, van, truck bodies, GAZelle)
+  const animDoor = (
+    isOpen: boolean | undefined,
+    prog: number | undefined,
+    openDuration = 0.54,
+    closeDuration = 0.46
+  ): number | undefined => {
+    if (isOpen === undefined && prog === undefined) return prog;
+    const target = isOpen ? 1 : 0;
+    if (prog === undefined) return target;
+    if (Math.abs(prog - target) > 0.0005) {
+      const rate = target > 0.5 ? 1 / openDuration : 1 / closeDuration;
       const step = Math.min(0.25, Math.max(0, dt)) * rate;
-      car.sideDoorProgress = targetSide > 0.5
-        ? Math.min(1, car.sideDoorProgress + step)
-        : Math.max(0, car.sideDoorProgress - step);
-    } else {
-      car.sideDoorProgress = targetSide;
+      return target > 0.5 ? Math.min(1, prog + step) : Math.max(0, prog - step);
     }
-  }
-  if (car.rearDoorsOpen !== undefined || car.rearDoorsProgress !== undefined) {
-    const targetRear = car.rearDoorsOpen ? 1 : 0;
-    if (car.rearDoorsProgress === undefined) {
-      car.rearDoorsProgress = targetRear;
-    } else if (Math.abs(car.rearDoorsProgress - targetRear) > 0.0005) {
-      const rate = targetRear > 0.5 ? (1 / 0.64) : (1 / 0.54);
-      const step = Math.min(0.25, Math.max(0, dt)) * rate;
-      car.rearDoorsProgress = targetRear > 0.5
-        ? Math.min(1, car.rearDoorsProgress + step)
-        : Math.max(0, car.rearDoorsProgress - step);
-    } else {
-      car.rearDoorsProgress = targetRear;
-    }
-  }
+    return target;
+  };
+
+  car.sideDoorProgress = animDoor(car.sideDoorOpen, car.sideDoorProgress, 0.56, 0.48);
+  car.rearDoorsProgress = animDoor(car.rearDoorsOpen, car.rearDoorsProgress, 0.62, 0.52);
+  car.frontDoorProgress = animDoor(car.frontDoorOpen, car.frontDoorProgress, 0.52, 0.44);
+  car.midDoorProgress = animDoor(car.midDoorOpen, car.midDoorProgress, 0.52, 0.44);
+  car.tailgateProgress = animDoor(car.tailgateOpen, car.tailgateProgress, 0.45, 0.38);
 
   // Fast-path: completely skip inactive parked/stationary cars with engine off, no fire, and no leaks
   const isVehicleInactive = !eng.engineRunning && 

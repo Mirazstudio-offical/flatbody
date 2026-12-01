@@ -1070,11 +1070,17 @@ export interface Vehicle {
   heaterTemp?: number;
   engineTemp?: number;
   windowOpen?: boolean;
-  // Integral GAZelle / Van walk-in doors (right sliding door & rear twin swing barn doors)
+  // Integral GAZelle / Van / Bus / Truck walk-in doors & tailgates
   sideDoorOpen?: boolean;
   sideDoorProgress?: number; // 0 = closed, 1 = slid open rearward along outer rail
   rearDoorsOpen?: boolean;
   rearDoorsProgress?: number; // 0 = closed, 1 = twin rear barn doors swung open
+  frontDoorOpen?: boolean;
+  frontDoorProgress?: number; // 0 = closed, 1 = front bus passenger door open
+  midDoorOpen?: boolean;
+  midDoorProgress?: number; // 0 = closed, 1 = middle bus passenger door open
+  tailgateOpen?: boolean;
+  tailgateProgress?: number; // 0 = closed/raised, 1 = dropped/opened tailgate on flatbed truck
   cabinHumidity?: number;
   acOn?: boolean;
   recircOn?: boolean;

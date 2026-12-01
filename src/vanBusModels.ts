@@ -35,6 +35,10 @@ import {
   renderBusInteriorChassisLayer,
   renderBusInteriorUpperLayer,
 } from './busInteriorRenderer';
+import {
+  renderVanInteriorChassisLayer,
+  renderVanInteriorUpperLayer,
+} from './vanInteriorRenderer';
 
 export const REDRAWN_VAN_BUS_TYPES: ReadonlySet<string> = new Set([
   'van',
@@ -888,6 +892,9 @@ export function renderVanBusChassisLayer(vCtx: VehicleRenderContext): void {
       barnDoorSplit: true,
       hasChmsl: true,
     });
+    if (car.isPlayerInsideSaloon) {
+      renderVanInteriorChassisLayer(vCtx, opt);
+    }
     return;
   }
 
@@ -944,6 +951,9 @@ export function renderVanBusChassisLayer(vCtx: VehicleRenderContext): void {
       barnDoorSplit: false,
       hasChmsl: true,
     });
+    if (car.isPlayerInsideSaloon) {
+      renderVanInteriorChassisLayer(vCtx, opt);
+    }
     return;
   }
 
@@ -1062,6 +1072,9 @@ export function renderVanBusChassisLayer(vCtx: VehicleRenderContext): void {
     // Rear hitch pintle & barn door center seam
     drawDeformedDot(ctx, rX - 0.3, 0, 0.55, '#334155', deform, '#090d16', 0.32);
     strokePoly(ctx, [[rX + 0.4, 0], [rX + 2.4, 0]], 'rgba(15,23,42,0.55)', 0.5, deform);
+    if (car.isPlayerInsideSaloon) {
+      renderVanInteriorChassisLayer(vCtx, opt);
+    }
     return;
   }
 
@@ -1161,6 +1174,9 @@ export function renderVanBusChassisLayer(vCtx: VehicleRenderContext): void {
     });
     for (const side of [-1, 1] as const) {
       drawRoundedBox(ctx, rX - 0.45, side * halfW * 0.68 - 0.7, rX + 0.4, side * halfW * 0.68 + 0.7, 0.18, '#090d16', deform);
+    }
+    if (car.isPlayerInsideSaloon) {
+      renderVanInteriorChassisLayer(vCtx, opt);
     }
     return;
   }
@@ -1343,6 +1359,10 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
   // A. VAN (Bison Transporter Van)
   // --------------------------------------------------------------------------
   if (type === 'van') {
+    if (car.isPlayerInsideSaloon) {
+      renderVanInteriorUpperLayer(vCtx, opt);
+      return;
+    }
     const wsFront = halfL * 0.64;
     const wsRear = halfL * 0.36;
     const roofRear = rX + 1.9;
@@ -1415,6 +1435,24 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
     // Roof radio antenna + rear magnetic loading work-lamp pod
     drawDeformedDot(ctx, wsRear - 1.3, 0, 0.55, '#0f172a', deform);
     strokePoly(ctx, [[wsRear - 1.3, 0], [wsRear - 4.4, 0]], '#1e293b', 0.35, deform);
+
+    // Exterior animated doors
+    const sProg = typeof (car as any).sideDoorProgress === 'number' ? (car as any).sideDoorProgress : ((car as any).sideDoorOpen ? 1 : 0);
+    if (sProg > 0.08) {
+      const slideOffX = -7.4 * sProg;
+      drawRoundedBox(ctx, -halfL * 0.28 + slideOffX, halfW - 0.2, halfL * 0.22 + slideOffX, halfW + 0.7, 0.2, shadePaint(baseColor, -0.08), deform, '#0f172a', 0.4);
+    }
+    const rProg = typeof (car as any).rearDoorsProgress === 'number' ? (car as any).rearDoorsProgress : ((car as any).rearDoorsOpen ? 1 : 0);
+    if (rProg > 0.08) {
+      const openAngle = rProg * 1.5;
+      const leafL = halfW * 0.45;
+      const leftTipX = rX - Math.sin(openAngle) * leafL;
+      const leftTipY = -halfW * 0.48 - Math.cos(openAngle) * leafL;
+      strokePoly(ctx, [[rX, -halfW * 0.48], [leftTipX, leftTipY]], shadePaint(baseColor, -0.15), 1.3, deform);
+      const rightTipX = rX - Math.sin(openAngle) * leafL;
+      const rightTipY = halfW * 0.48 + Math.cos(openAngle) * leafL;
+      strokePoly(ctx, [[rX, halfW * 0.48], [rightTipX, rightTipY]], shadePaint(baseColor, -0.15), 1.3, deform);
+    }
     return;
   }
 
@@ -1422,6 +1460,10 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
   // B. VAN CAMPER (Bison Nomad Camper — C-Class Coachbuilt RV)
   // --------------------------------------------------------------------------
   if (type === 'van_camper') {
+    if (car.isPlayerInsideSaloon) {
+      renderVanInteriorUpperLayer(vCtx, opt);
+      return;
+    }
     const cabW = halfW * 0.88;
     const boxW = halfW * 1.03;
     const wsFront = halfL * 0.66;
@@ -1542,6 +1584,16 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
 
     // Rear folding aluminum roof access ladder / bike carrier bar
     drawRoundedBox(ctx, rX - 0.5, -boxW * 0.58, rX + 0.55, -boxW * 0.22, 0.2, '#94a3b8', deform, '#1e293b', 0.32);
+
+    // Exterior animated doors
+    const sProg = typeof (car as any).sideDoorProgress === 'number' ? (car as any).sideDoorProgress : ((car as any).sideDoorOpen ? 1 : 0);
+    if (sProg > 0.08) {
+      const swingAngle = sProg * 1.55;
+      const leafL = 7.0;
+      const tipX = 2.0 - Math.sin(swingAngle) * leafL;
+      const tipY = boxW + Math.cos(swingAngle) * leafL;
+      strokePoly(ctx, [[2.0, boxW], [tipX, tipY]], '#94a3b8', 1.4, deform);
+    }
     return;
   }
 
@@ -1549,6 +1601,10 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
   // C. VAN CARGO OLD (Bison Pathfinder — UAZ-452 "Bukhanka")
   // --------------------------------------------------------------------------
   if (type === 'van_cargo_old') {
+    if (car.isPlayerInsideSaloon) {
+      renderVanInteriorUpperLayer(vCtx, opt);
+      return;
+    }
     const wsFront = fX - 1.3;
     const wsRear = halfL * 0.62;
     const gW = halfW * 0.84;
@@ -1625,6 +1681,27 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
     drawDeformedDot(ctx, -halfL * 0.48, rkW * 0.22, 1.5, '#64748b', deform, '#1e293b', 0.35);
     drawRoundedBox(ctx, -halfL * 0.04, -rkW * 0.74, halfL * 0.14, -rkW * 0.18, 0.35, '#991b1b', deform, '#0f172a', 0.4);
     strokePoly(ctx, [[-halfL * 0.01, -rkW * 0.64], [halfL * 0.11, -rkW * 0.28]], 'rgba(255,255,255,0.22)', 0.35, deform);
+
+    // Exterior animated doors
+    const sProg = typeof (car as any).sideDoorProgress === 'number' ? (car as any).sideDoorProgress : ((car as any).sideDoorOpen ? 1 : 0);
+    if (sProg > 0.08) {
+      const swingAngle = sProg * 1.55;
+      const leafL = 7.0;
+      const tipX = 2.5 - Math.sin(swingAngle) * leafL;
+      const tipY = halfW + Math.cos(swingAngle) * leafL;
+      strokePoly(ctx, [[2.5, halfW], [tipX, tipY]], shadePaint(baseColor, -0.15), 1.3, deform);
+    }
+    const rProg = typeof (car as any).rearDoorsProgress === 'number' ? (car as any).rearDoorsProgress : ((car as any).rearDoorsOpen ? 1 : 0);
+    if (rProg > 0.08) {
+      const openAngle = rProg * 1.5;
+      const leafL = halfW * 0.45;
+      const leftTipX = rX - Math.sin(openAngle) * leafL;
+      const leftTipY = -halfW * 0.48 - Math.cos(openAngle) * leafL;
+      strokePoly(ctx, [[rX, -halfW * 0.48], [leftTipX, leftTipY]], shadePaint(baseColor, -0.15), 1.3, deform);
+      const rightTipX = rX - Math.sin(openAngle) * leafL;
+      const rightTipY = halfW * 0.48 + Math.cos(openAngle) * leafL;
+      strokePoly(ctx, [[rX, halfW * 0.48], [rightTipX, rightTipY]], shadePaint(baseColor, -0.15), 1.3, deform);
+    }
     return;
   }
 
@@ -1632,6 +1709,10 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
   // D. DELIVERY TRUCK (Bison Express Stepvan)
   // --------------------------------------------------------------------------
   if (type === 'delivery_truck') {
+    if (car.isPlayerInsideSaloon) {
+      renderVanInteriorUpperLayer(vCtx, opt);
+      return;
+    }
     const wsFront = halfL * 0.66;
     const wsRear = halfL * 0.52;
     const gW = halfW * 0.84;
@@ -1692,6 +1773,19 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
 
     // 3 amber front DOT roof clearance markers + 2 outer corner markers
     drawRoadTrainMarkers(ctx, wsRear - 0.85, [-roofW * 0.62, -1.7, 0, 1.7, roofW * 0.62], opt.positionOn || opt.roadTrainOn, deform);
+
+    // Exterior animated rear roll-up / barn doors
+    const rProg = typeof (car as any).rearDoorsProgress === 'number' ? (car as any).rearDoorsProgress : ((car as any).rearDoorsOpen ? 1 : 0);
+    if (rProg > 0.08) {
+      const openAngle = rProg * 1.5;
+      const leafL = halfW * 0.45;
+      const leftTipX = rX - Math.sin(openAngle) * leafL;
+      const leftTipY = -halfW * 0.48 - Math.cos(openAngle) * leafL;
+      strokePoly(ctx, [[rX, -halfW * 0.48], [leftTipX, leftTipY]], '#64748b', 1.3, deform);
+      const rightTipX = rX - Math.sin(openAngle) * leafL;
+      const rightTipY = halfW * 0.48 + Math.cos(openAngle) * leafL;
+      strokePoly(ctx, [[rX, halfW * 0.48], [rightTipX, rightTipY]], '#64748b', 1.3, deform);
+    }
     return;
   }
 

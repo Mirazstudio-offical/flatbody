@@ -16,9 +16,17 @@ export interface BusSeat {
   labelRu: string;
 }
 
+export type VehicleDoorKey = 'front' | 'middle' | 'rear' | 'side' | 'tailgate' | 'none';
+
 export interface BusDoor {
   id: string;
+  doorKey: VehicleDoorKey;
   nameRu: string;
+  openTitle?: string;
+  closeTitle?: string;
+  enterTitle?: string;
+  exitTitle?: string;
+  requiresOpen?: boolean;
   localX: number;
   localY: number;
   vestibuleLocalX: number;
@@ -107,6 +115,35 @@ export interface GazelleInteriorLayout {
   passengerRightXs: number[];
   rearBenchX: number;
   rearSeatYs: number[];
+}
+
+export interface VanInteriorLayout {
+  type: string;
+  halfL: number;
+  halfW: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  partitionX: number;
+  sideDoorX?: number;
+  hasSideDoor: boolean;
+}
+
+export interface TruckBodyInteriorLayout {
+  bodyId: string;
+  isCovered: boolean;
+  isOpenBed: boolean;
+  isTipper: boolean;
+  halfL: number;
+  halfW: number;
+  bedX1: number;
+  bedX2: number;
+  halfBedW: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
 }
 
 export function getCityBusInteriorLayout(veh?: { length?: number; width?: number } | null): CityBusInteriorLayout {
@@ -346,24 +383,198 @@ function smoothstep01(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
+export function getVehicleDoorProgress(veh: {
+  sideDoorOpen?: boolean;
+  sideDoorProgress?: number;
+  rearDoorsOpen?: boolean;
+  rearDoorsProgress?: number;
+  frontDoorOpen?: boolean;
+  frontDoorProgress?: number;
+  midDoorOpen?: boolean;
+  midDoorProgress?: number;
+  tailgateOpen?: boolean;
+  tailgateProgress?: number;
+}, doorKey: VehicleDoorKey): number {
+  if (doorKey === 'front') {
+    if (typeof veh.frontDoorProgress === 'number' && Number.isFinite(veh.frontDoorProgress)) return clamp01(veh.frontDoorProgress);
+    return veh.frontDoorOpen ? 1 : 0;
+  }
+  if (doorKey === 'middle') {
+    if (typeof veh.midDoorProgress === 'number' && Number.isFinite(veh.midDoorProgress)) return clamp01(veh.midDoorProgress);
+    return veh.midDoorOpen ? 1 : 0;
+  }
+  if (doorKey === 'tailgate') {
+    if (typeof veh.tailgateProgress === 'number' && Number.isFinite(veh.tailgateProgress)) return clamp01(veh.tailgateProgress);
+    if (typeof veh.rearDoorsProgress === 'number' && Number.isFinite(veh.rearDoorsProgress)) return clamp01(veh.rearDoorsProgress);
+    return veh.tailgateOpen || veh.rearDoorsOpen ? 1 : 0;
+  }
+  if (doorKey === 'rear') {
+    if (typeof veh.rearDoorsProgress === 'number' && Number.isFinite(veh.rearDoorsProgress)) return clamp01(veh.rearDoorsProgress);
+    return veh.rearDoorsOpen ? 1 : 0;
+  }
+  if (doorKey === 'side') {
+    if (typeof veh.sideDoorProgress === 'number' && Number.isFinite(veh.sideDoorProgress)) return clamp01(veh.sideDoorProgress);
+    return veh.sideDoorOpen ? 1 : 0;
+  }
+  return 1;
+}
+
+export function isVehicleDoorOpen(veh: {
+  sideDoorOpen?: boolean;
+  rearDoorsOpen?: boolean;
+  frontDoorOpen?: boolean;
+  midDoorOpen?: boolean;
+  tailgateOpen?: boolean;
+}, doorKey: VehicleDoorKey): boolean {
+  if (doorKey === 'front') return !!veh.frontDoorOpen;
+  if (doorKey === 'middle') return !!veh.midDoorOpen;
+  if (doorKey === 'tailgate') return !!veh.tailgateOpen || !!veh.rearDoorsOpen;
+  if (doorKey === 'rear') return !!veh.rearDoorsOpen;
+  if (doorKey === 'side') return !!veh.sideDoorOpen;
+  return true;
+}
+
+export function setVehicleDoorOpen(veh: Vehicle, doorKey: VehicleDoorKey, open: boolean): void {
+  if (doorKey === 'front') {
+    veh.frontDoorOpen = open;
+    if (veh.frontDoorProgress === undefined) veh.frontDoorProgress = open ? 0 : 1;
+  } else if (doorKey === 'middle') {
+    veh.midDoorOpen = open;
+    if (veh.midDoorProgress === undefined) veh.midDoorProgress = open ? 0 : 1;
+  } else if (doorKey === 'tailgate') {
+    veh.tailgateOpen = open;
+    veh.rearDoorsOpen = open;
+    if (veh.tailgateProgress === undefined) veh.tailgateProgress = open ? 0 : 1;
+    if (veh.rearDoorsProgress === undefined) veh.rearDoorsProgress = open ? 0 : 1;
+  } else if (doorKey === 'rear') {
+    veh.rearDoorsOpen = open;
+    if (veh.rearDoorsProgress === undefined) veh.rearDoorsProgress = open ? 0 : 1;
+  } else if (doorKey === 'side') {
+    veh.sideDoorOpen = open;
+    if (veh.sideDoorProgress === undefined) veh.sideDoorProgress = open ? 0 : 1;
+  }
+}
+
 export function getGazelleSideDoorProgress(veh: {
   sideDoorOpen?: boolean;
   sideDoorProgress?: number;
 }): number {
-  if (typeof veh.sideDoorProgress === 'number' && Number.isFinite(veh.sideDoorProgress)) {
-    return clamp01(veh.sideDoorProgress);
-  }
-  return veh.sideDoorOpen ? 1 : 0;
+  return getVehicleDoorProgress(veh, 'side');
 }
 
 export function getGazelleRearDoorsProgress(veh: {
   rearDoorsOpen?: boolean;
   rearDoorsProgress?: number;
 }): number {
-  if (typeof veh.rearDoorsProgress === 'number' && Number.isFinite(veh.rearDoorsProgress)) {
-    return clamp01(veh.rearDoorsProgress);
-  }
-  return veh.rearDoorsOpen ? 1 : 0;
+  return getVehicleDoorProgress(veh, 'rear');
+}
+
+export function getVanInteriorLayout(veh?: {
+  type?: string;
+  length?: number;
+  width?: number;
+} | null): VanInteriorLayout | null {
+  const type = veh?.type;
+  if (type !== 'van' && type !== 'van_cargo_old' && type !== 'delivery_truck' && type !== 'van_camper') return null;
+  const cfg = type ? CAR_CONFIGS[type] : null;
+  const halfL = (veh?.length || cfg?.length || 68) * 0.5;
+  const halfW = (veh?.width || cfg?.width || 24) * 0.5;
+  const partitionX = type === 'van_cargo_old' ? halfL * 0.35 : halfL * 0.28;
+  const minX = -halfL + 2.5;
+  const maxX = partitionX - 0.8;
+  const minY = -halfW + 1.6;
+  const maxY = halfW - 1.6;
+  const sideDoorX = type === 'van_cargo_old' ? 2.5 : type === 'delivery_truck' ? 3.5 : 2.0;
+  const hasSideDoor = type !== 'delivery_truck';
+  return {
+    type,
+    halfL,
+    halfW,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    partitionX,
+    sideDoorX,
+    hasSideDoor,
+  };
+}
+
+export function getTruckBodyInteriorLayout(veh?: {
+  type?: string;
+  length?: number;
+  width?: number;
+  frameId?: string;
+  bodyId?: string;
+  engineState?: { frameId?: string; bodyId?: string };
+} | null): TruckBodyInteriorLayout | null {
+  if (!veh || !veh.type) return null;
+  const resolved = resolveVehicleTruckFrameAndBody(veh as {
+    type: string;
+    frameId?: string;
+    bodyId?: string;
+    engineState?: { frameId?: string; bodyId?: string };
+  });
+  if (!resolved) return null;
+  const bId = resolved.body.id;
+  const isCovered =
+    bId === 'body_box_insulated' ||
+    bId === 'body_covered_slate' ||
+    bId === 'body_gazelle_box_iso' ||
+    bId === 'body_gazelle_tent' ||
+    bId === 'body_gazelle_bread' ||
+    bId === 'body_gazelle_utility' ||
+    bId === 'body_armored_vault';
+  const isOpenBed = bId === 'body_flatbed_wood' || bId === 'body_gazelle_flatbed';
+  const isTipper =
+    bId === 'body_dump_zil_mmz' ||
+    bId === 'body_dump_kamaz_5511' ||
+    bId === 'body_gazelle_tipper';
+
+  if (!isCovered && !isOpenBed && !isTipper) return null;
+
+  const halfL = (veh.length || resolved.frame.lengthPx || 70) * 0.5;
+  const halfW = (veh.width || 24) * 0.5;
+  const isKamaz = resolved.platform === 'kamaz';
+  const isGazelle = resolved.platform === 'gazelle_old' || resolved.platform === 'gazelle_business';
+  const cabLen = isKamaz ? 16 : isGazelle ? 14 : 18;
+  const cabRearX = halfL - cabLen;
+  const bedX1 = -halfL + (isGazelle ? 2.5 : 3.2);
+  const bedX2 = cabRearX - 1.4;
+  const halfBedW = halfW - 0.5;
+  const minX = bedX1 + 1.2;
+  const maxX = bedX2 - 1.2;
+  const minY = -halfBedW + 1.2;
+  const maxY = halfBedW - 1.2;
+
+  return {
+    bodyId: bId,
+    isCovered,
+    isOpenBed,
+    isTipper,
+    halfL,
+    halfW,
+    bedX1,
+    bedX2,
+    halfBedW,
+    minX,
+    maxX,
+    minY,
+    maxY,
+  };
+}
+
+export function isVehicleWalkable(veh?: {
+  type?: string;
+  frameId?: string;
+  bodyId?: string;
+  engineState?: { frameId?: string; bodyId?: string };
+} | null): boolean {
+  if (!veh || !veh.type) return false;
+  if (veh.type === 'bus' || veh.type === 'bus_minibus') return true;
+  if (isGazelleIntegralBody(veh)) return true;
+  if (veh.type === 'van' || veh.type === 'van_cargo_old' || veh.type === 'delivery_truck' || veh.type === 'van_camper') return true;
+  return getTruckBodyInteriorLayout(veh) !== null;
 }
 
 export interface GazelleRearDoorLeafPose {
@@ -673,7 +884,7 @@ export function getBusSeatPositions(busTypeOrVehicle: string | Vehicle): BusSeat
 }
 
 /**
- * Returns passenger boarding doors for a bus or walkable GAZelle archetype
+ * Returns passenger and cargo boarding doors for any walkable vehicle (bus, van, truck body, GAZelle)
  */
 export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number = 122, width: number = 29): BusDoor[] {
   const veh = typeof busTypeOrVehicle === 'object' ? busTypeOrVehicle : null;
@@ -683,17 +894,34 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
   const halfW = (veh?.width || cfg?.width || width) / 2;
 
   if (veh) {
+    // 1. Integral GAZelle variants (пассажирская, грузовая ЦМФ, инкассаторская)
     const gz = getGazelleInteriorLayout(veh);
     if (gz) {
-      const doors: BusDoor[] = [
+      return [
         {
           id: 'door_slide',
+          doorKey: 'side',
           nameRu:
             gz.kind === 'passenger'
               ? 'Сдвижная дверь салона'
               : gz.kind === 'armored_incass'
               ? 'Бронедверь отсека инкассации'
               : 'Сдвижная грузовая дверь',
+          openTitle: gz.kind === 'armored_incass' ? 'Открыть боковую бронедверь' : 'Открыть боковую дверь',
+          closeTitle: gz.kind === 'armored_incass' ? 'Закрыть боковую бронедверь' : 'Закрыть боковую дверь',
+          enterTitle:
+            gz.kind === 'passenger'
+              ? 'Войти в салон ГАЗели'
+              : gz.kind === 'armored_incass'
+              ? 'Войти в бронеотсек'
+              : 'Войти в фургон',
+          exitTitle:
+            gz.kind === 'passenger'
+              ? 'Выйти из салона'
+              : gz.kind === 'armored_incass'
+              ? 'Выйти из бронеотсека'
+              : 'Выйти из фургона',
+          requiresOpen: true,
           localX: gz.doorSlideX,
           localY: halfW,
           vestibuleLocalX: gz.doorSlideX,
@@ -702,51 +930,301 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
           exitLocalY: halfW + 6.8,
           width: gz.doorSlideWidth,
         },
+        {
+          id: 'door_rear',
+          doorKey: 'rear',
+          nameRu:
+            gz.kind === 'armored_incass'
+              ? 'Задние бронедвери сейфового отсека'
+              : gz.kind === 'passenger'
+              ? 'Задние распашные двери салона'
+              : 'Задние распашные ворота',
+          openTitle: gz.kind === 'armored_incass' ? 'Открыть задние бронедвери' : 'Открыть задние двери',
+          closeTitle: gz.kind === 'armored_incass' ? 'Закрыть задние бронедвери' : 'Закрыть задние двери',
+          enterTitle:
+            gz.kind === 'passenger'
+              ? 'Войти в салон ГАЗели'
+              : gz.kind === 'armored_incass'
+              ? 'Войти в бронеотсек'
+              : 'Войти в фургон',
+          exitTitle:
+            gz.kind === 'passenger'
+              ? 'Выйти из салона'
+              : gz.kind === 'armored_incass'
+              ? 'Выйти из бронеотсека'
+              : 'Выйти из фургона',
+          requiresOpen: true,
+          localX: -halfL + 0.5,
+          localY: 0,
+          vestibuleLocalX: gz.salRearX + 3.0,
+          vestibuleLocalY: gz.kind === 'armored_incass' ? 1.5 : 0,
+          exitLocalX: -halfL - 7.2,
+          exitLocalY: 0,
+          width: 10,
+        },
+      ];
+    }
+
+    // 2. Specialized Truck Superstructure Bodies (фургоны, будки, кунги, евротенты, открытые борта, самосвалы)
+    const tb = getTruckBodyInteriorLayout(veh);
+    if (tb) {
+      const doors: BusDoor[] = [];
+      if (tb.isCovered) {
+        let nameRu = 'Задние распашные ворота';
+        let openTitle = 'Открыть распашные ворота';
+        let closeTitle = 'Закрыть ворота';
+        let enterTitle = 'Войти в фургон';
+        let exitTitle = 'Выйти из фургона';
+
+        if (tb.bodyId === 'body_covered_slate') {
+          nameRu = 'Двери кунга';
+          openTitle = 'Открыть двери кунга';
+          closeTitle = 'Закрыть двери кунга';
+          enterTitle = 'Войти в кунг';
+          exitTitle = 'Выйти из кунга';
+        } else if (tb.bodyId === 'body_gazelle_tent') {
+          nameRu = 'Ворота евротента';
+          openTitle = 'Открыть ворота евротента';
+          closeTitle = 'Закрыть ворота евротента';
+          enterTitle = 'Войти в кузов под тент';
+          exitTitle = 'Выйти из-под тента';
+        } else if (tb.bodyId === 'body_gazelle_utility') {
+          nameRu = 'Двери мастерской АВМ';
+          openTitle = 'Открыть двери мастерской';
+          closeTitle = 'Закрыть двери мастерской';
+          enterTitle = 'Войти в мастерскую АВМ';
+          exitTitle = 'Выйти из мастерской';
+        } else if (tb.bodyId === 'body_armored_vault') {
+          nameRu = 'Бронедвери сейфового отсека';
+          openTitle = 'Открыть бронедвери';
+          closeTitle = 'Закрыть бронедвери';
+          enterTitle = 'Войти в бронеотсек';
+          exitTitle = 'Выйти из бронеотсека';
+        }
+
+        doors.push({
+          id: 'door_rear',
+          doorKey: 'rear',
+          nameRu,
+          openTitle,
+          closeTitle,
+          enterTitle,
+          exitTitle,
+          requiresOpen: true,
+          localX: tb.bedX1,
+          localY: 0,
+          vestibuleLocalX: tb.bedX1 + 3.2,
+          vestibuleLocalY: 0,
+          exitLocalX: tb.bedX1 - 7.0,
+          exitLocalY: 0,
+          width: tb.halfBedW * 1.8,
+        });
+
+        if (tb.bodyId === 'body_gazelle_bread') {
+          doors.push({
+            id: 'door_side',
+            doorKey: 'side',
+            nameRu: 'Боковая дверь хлебного фургона',
+            openTitle: 'Открыть боковую дверь',
+            closeTitle: 'Закрыть боковую дверь',
+            enterTitle: 'Войти в хлебный фургон',
+            exitTitle: 'Выйти из фургона',
+            requiresOpen: true,
+            localX: (tb.bedX1 + tb.bedX2) * 0.5,
+            localY: tb.halfBedW,
+            vestibuleLocalX: (tb.bedX1 + tb.bedX2) * 0.5,
+            vestibuleLocalY: tb.halfBedW - 3.8,
+            exitLocalX: (tb.bedX1 + tb.bedX2) * 0.5,
+            exitLocalY: tb.halfBedW + 6.2,
+            width: 7.5,
+          });
+        }
+        return doors;
+      }
+
+      if (tb.isOpenBed) {
+        // Open flatbed platform with drop tailgate & climb-in points
+        doors.push({
+          id: 'door_tailgate',
+          doorKey: 'tailgate',
+          nameRu: 'Задний борт бортовой платформы',
+          openTitle: 'Откинуть задний борт',
+          closeTitle: 'Поднять задний борт',
+          enterTitle: 'Залезть в кузов',
+          exitTitle: 'Слезть из кузова',
+          requiresOpen: false,
+          localX: tb.bedX1,
+          localY: 0,
+          vestibuleLocalX: tb.bedX1 + 3.0,
+          vestibuleLocalY: 0,
+          exitLocalX: tb.bedX1 - 6.8,
+          exitLocalY: 0,
+          width: tb.halfBedW * 1.8,
+        });
+        // Side climb points
+        const midBedX = (tb.bedX1 + tb.bedX2) * 0.5;
+        for (const side of [-1, 1] as const) {
+          doors.push({
+            id: side > 0 ? 'door_bed_r' : 'door_bed_l',
+            doorKey: 'none',
+            nameRu: side > 0 ? 'Правый борт кузова' : 'Левый борт кузова',
+            enterTitle: 'Залезть в кузов',
+            exitTitle: 'Слезть из кузова',
+            requiresOpen: false,
+            localX: midBedX,
+            localY: side * tb.halfBedW,
+            vestibuleLocalX: midBedX,
+            vestibuleLocalY: side * (tb.halfBedW - 3.2),
+            exitLocalX: midBedX,
+            exitLocalY: side * (tb.halfBedW + 6.0),
+            width: 8.5,
+          });
+        }
+        return doors;
+      }
+
+      if (tb.isTipper) {
+        // Tipper hopper bed
+        const midBedX = (tb.bedX1 + tb.bedX2) * 0.5;
+        doors.push({
+          id: 'door_bed',
+          doorKey: 'none',
+          nameRu: 'Кузов самосвала',
+          enterTitle: 'Залезть в кузов самосвала',
+          exitTitle: 'Слезть из кузова',
+          requiresOpen: false,
+          localX: tb.bedX1,
+          localY: 0,
+          vestibuleLocalX: tb.bedX1 + 3.0,
+          vestibuleLocalY: 0,
+          exitLocalX: tb.bedX1 - 6.8,
+          exitLocalY: 0,
+          width: tb.halfBedW * 1.8,
+        });
+        for (const side of [-1, 1] as const) {
+          doors.push({
+            id: side > 0 ? 'door_tipper_r' : 'door_tipper_l',
+            doorKey: 'none',
+            nameRu: side > 0 ? 'Правый борт самосвала' : 'Левый борт самосвала',
+            enterTitle: 'Залезть в кузов самосвала',
+            exitTitle: 'Слезть из кузова',
+            requiresOpen: false,
+            localX: midBedX,
+            localY: side * tb.halfBedW,
+            vestibuleLocalX: midBedX,
+            vestibuleLocalY: side * (tb.halfBedW - 3.2),
+            exitLocalX: midBedX,
+            exitLocalY: side * (tb.halfBedW + 6.0),
+            width: 8.5,
+          });
+        }
+        return doors;
+      }
+    }
+
+    // 3. Standalone Vans (Буханка, Sprinter/Transit, Степван Bison, Camper)
+    const van = getVanInteriorLayout(veh);
+    if (van) {
+      const isBukhanka = van.type === 'van_cargo_old';
+      const isCamper = van.type === 'van_camper';
+      const isDelivery = van.type === 'delivery_truck';
+
+      const doors: BusDoor[] = [
+        {
+          id: 'door_rear',
+          doorKey: 'rear',
+          nameRu: isBukhanka ? 'Задние распашные двери Буханки' : 'Задние распашные двери фургона',
+          openTitle: 'Открыть задние двери',
+          closeTitle: 'Закрыть задние двери',
+          enterTitle: isBukhanka ? 'Войти в салон Буханки' : isCamper ? 'Войти в кемпер' : 'Войти в фургон',
+          exitTitle: isBukhanka ? 'Выйти из Буханки' : isCamper ? 'Выйти из кемпера' : 'Выйти из фургона',
+          requiresOpen: true,
+          localX: -halfL + 0.5,
+          localY: 0,
+          vestibuleLocalX: -halfL + 3.0,
+          vestibuleLocalY: 0,
+          exitLocalX: -halfL - 6.5,
+          exitLocalY: 0,
+          width: 9.0,
+        },
       ];
 
-      doors.push({
-        id: 'door_rear',
-        nameRu:
-          gz.kind === 'armored_incass'
-            ? 'Задние бронедвери сейфового отсека'
-            : gz.kind === 'passenger'
-            ? 'Задние распашные двери салона'
-            : 'Задние распашные ворота',
-        localX: -halfL + 0.5,
-        localY: 0,
-        vestibuleLocalX: gz.salRearX + 3.0,
-        vestibuleLocalY: gz.kind === 'armored_incass' ? 1.5 : 0,
-        exitLocalX: -halfL - 7.2,
-        exitLocalY: 0,
-        width: 10,
-      });
+      if (van.hasSideDoor && van.sideDoorX !== undefined) {
+        doors.push({
+          id: 'door_slide',
+          doorKey: 'side',
+          nameRu: isBukhanka ? 'Боковая дверь салона Буханки' : isCamper ? 'Дверь жилого модуля' : 'Боковая сдвижная дверь фургона',
+          openTitle: 'Открыть боковую дверь',
+          closeTitle: 'Закрыть боковую дверь',
+          enterTitle: isBukhanka ? 'Войти в салон Буханки' : isCamper ? 'Войти в жилой модуль' : 'Войти в грузовой отсек',
+          exitTitle: isBukhanka ? 'Выйти из Буханки' : isCamper ? 'Выйти из кемпера' : 'Выйти из фургона',
+          requiresOpen: true,
+          localX: van.sideDoorX,
+          localY: halfW,
+          vestibuleLocalX: van.sideDoorX,
+          vestibuleLocalY: halfW - 4.5,
+          exitLocalX: van.sideDoorX,
+          exitLocalY: halfW + 6.5,
+          width: 8.0,
+        });
+      }
       return doors;
     }
   }
 
+  // 4. Urban Minibus (РАФ-2203 / микроавтобус)
   if (busType === 'bus_minibus') {
     const mb = getMinibusInteriorLayout(veh ?? { length: halfL * 2, width: halfW * 2 });
     return [
       {
         id: 'door_slide',
-        nameRu: 'Сдвижная дверь салона',
+        doorKey: 'side',
+        nameRu: 'Сдвижная дверь салона микроавтобуса',
+        openTitle: 'Открыть боковую дверь',
+        closeTitle: 'Закрыть боковую дверь',
+        enterTitle: 'Войти в салон микроавтобуса',
+        exitTitle: 'Выйти из микроавтобуса',
+        requiresOpen: true,
         localX: mb.doorSlideX,
         localY: halfW,
         vestibuleLocalX: mb.doorSlideX,
         vestibuleLocalY: Math.max(2.5, halfW - 6.4),
         exitLocalX: mb.doorSlideX,
         exitLocalY: halfW + 7.2,
-        width: 8,
+        width: 8.5,
+      },
+      {
+        id: 'door_rear',
+        doorKey: 'rear',
+        nameRu: 'Задние распашные двери микроавтобуса',
+        openTitle: 'Открыть задние двери',
+        closeTitle: 'Закрыть задние двери',
+        enterTitle: 'Войти в салон через задние двери',
+        exitTitle: 'Выйти через задние двери',
+        requiresOpen: true,
+        localX: -halfL + 0.5,
+        localY: 0,
+        vestibuleLocalX: -halfL + 3.2,
+        vestibuleLocalY: 0,
+        exitLocalX: -halfL - 6.8,
+        exitLocalY: 0,
+        width: 8.5,
       },
     ];
   }
 
-  // City bus has 3 double-leaf boarding doors (front, middle wheelchair bay, rear)
+  // 5. City Bus (ЛиАЗ-5256 / Metro Linemaster CityBus) with 3 double boarding doors
   const cb = getCityBusInteriorLayout(veh ?? { length: halfL * 2, width: halfW * 2 });
   return [
     {
       id: 'door_front',
-      nameRu: 'Передняя дверь (у кабины)',
+      doorKey: 'front',
+      nameRu: 'Передняя дверь автобуса (у кабины)',
+      openTitle: 'Открыть переднюю дверь',
+      closeTitle: 'Закрыть переднюю дверь',
+      enterTitle: 'Войти в салон автобуса',
+      exitTitle: 'Спуститься из автобуса',
+      requiresOpen: true,
       localX: cb.doorFrontX,
       localY: halfW,
       vestibuleLocalX: cb.doorFrontX,
@@ -757,7 +1235,13 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
     },
     {
       id: 'door_middle',
-      nameRu: 'Средняя дверь (накопительная площадка)',
+      doorKey: 'middle',
+      nameRu: 'Средняя дверь автобуса (накопительная площадка)',
+      openTitle: 'Открыть среднюю дверь',
+      closeTitle: 'Закрыть среднюю дверь',
+      enterTitle: 'Войти в салон автобуса',
+      exitTitle: 'Спуститься из автобуса',
+      requiresOpen: true,
       localX: cb.doorMidX,
       localY: halfW,
       vestibuleLocalX: cb.doorMidX,
@@ -768,7 +1252,13 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
     },
     {
       id: 'door_rear',
-      nameRu: 'Задняя дверь (выход)',
+      doorKey: 'rear',
+      nameRu: 'Задняя дверь автобуса (выход)',
+      openTitle: 'Открыть заднюю дверь',
+      closeTitle: 'Закрыть заднюю дверь',
+      enterTitle: 'Войти в салон автобуса',
+      exitTitle: 'Спуститься из автобуса',
+      requiresOpen: true,
       localX: cb.doorRearX,
       localY: halfW,
       vestibuleLocalX: cb.doorRearX,
@@ -781,7 +1271,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
 }
 
 /**
- * Constrains player to stay inside the bus or GAZelle saloon, aisles and seat bays
+ * Constrains player to stay inside the active vehicle interior, saloon, van, or truck bed
  */
 export function constrainPlayerToBusInterior(
   player: Player,
@@ -790,45 +1280,28 @@ export function constrainPlayerToBusInterior(
 ): void {
   const gz = getGazelleInteriorLayout(bus);
   const isMinibus = bus.type === 'bus_minibus';
+  const isCityBus = bus.type === 'bus';
+  const van = getVanInteriorLayout(bus);
+  const tb = getTruckBodyInteriorLayout(bus);
   const halfL = bus.length / 2;
   const halfW = bus.width / 2;
-  const playerRadius = gz ? 1.95 : (isMinibus ? 2.25 : 2.55);
+  const playerRadius = gz ? 1.95 : (isMinibus ? 2.25 : (isCityBus ? 2.55 : 2.0));
 
-  const cb = !gz && !isMinibus ? getCityBusInteriorLayout(bus) : null;
-  const mb = !gz && isMinibus ? getMinibusInteriorLayout(bus) : null;
+  const cb = isCityBus ? getCityBusInteriorLayout(bus) : null;
+  const mb = isMinibus ? getMinibusInteriorLayout(bus) : null;
 
-  let px = player.busLocalX ?? (gz ? gz.doorSlideX : (mb ? mb.doorSlideX : cb!.doorFrontX));
-  let py = player.busLocalY ?? (gz ? 3.5 : (mb ? 3.2 : 4.5));
+  let minX: number;
+  let maxX: number;
+  let minY: number;
+  let maxY: number;
 
-  // 1. Boundary of outer bus/GAZelle interior shell
-  const minX = gz
-    ? (gz.salRearX - 0.4 + playerRadius)
-    : mb
-    ? (mb.rearWallX + playerRadius)
-    : (cb!.rearWallX + playerRadius);
-  const maxX = gz
-    ? (gz.isIntegral ? (gz.cabFrontX - 3.6 - playerRadius) : (gz.salFrontX - playerRadius))
-    : mb
-    ? (mb.frontWallX - 1.4 - playerRadius)
-    : (cb!.frontWallX - 1.8 - playerRadius);
-  const minY = gz
-    ? (-halfW + 1.8 + playerRadius)
-    : mb
-    ? (-mb.wallInY + playerRadius)
-    : (-cb!.wallInY + playerRadius);
-  const maxY = gz
-    ? (halfW - 1.8 - playerRadius)
-    : mb
-    ? (mb.wallInY - playerRadius)
-    : (cb!.wallInY - playerRadius);
-
-  px = Math.max(minX, Math.min(maxX, px));
-  py = Math.max(minY, Math.min(maxY, py));
-
-  // 2. Interior Walls & Driver bulkhead
   const walls: { x1: number; y1: number; x2: number; y2: number }[] = [];
 
   if (gz) {
+    minX = gz.salRearX - 0.4 + playerRadius;
+    maxX = gz.isIntegral ? (gz.cabFrontX - 3.6 - playerRadius) : (gz.salFrontX - playerRadius);
+    minY = -halfW + 1.8 + playerRadius;
+    maxY = halfW - 1.8 - playerRadius;
     if (gz.isIntegral) {
       walls.push({ x1: gz.partitionX, y1: -halfW + 1.5, x2: gz.partitionX, y2: 1.0 });
       walls.push({ x1: gz.cabFrontX - 3.3, y1: -halfW + 1.5, x2: gz.cabFrontX - 3.3, y2: halfW - 1.5 });
@@ -836,19 +1309,44 @@ export function constrainPlayerToBusInterior(
       walls.push({ x1: gz.salFrontX + 0.5, y1: -halfW + 1.5, x2: gz.salFrontX + 0.5, y2: halfW - 1.5 });
     }
   } else if (mb) {
-    // Minibus driver modesty partition behind driver seat with wide walkway on right
+    minX = mb.rearWallX + playerRadius;
+    maxX = mb.frontWallX - 1.4 - playerRadius;
+    minY = -mb.wallInY + playerRadius;
+    maxY = mb.wallInY - playerRadius;
     walls.push({ x1: mb.cabPartitionX, y1: -mb.wallInY, x2: mb.cabPartitionX, y2: mb.cabPartitionEndY });
-    // Front dashboard bulkhead
     walls.push({ x1: mb.frontWallX - 1.0, y1: -mb.wallInY, x2: mb.frontWallX - 1.0, y2: mb.wallInY });
   } else if (cb) {
-    // City bus driver cabin enclosure (rear partition + glazed side screen + hinged entry gate)
+    minX = cb.rearWallX + playerRadius;
+    maxX = cb.frontWallX - 1.8 - playerRadius;
+    minY = -cb.wallInY + playerRadius;
+    maxY = cb.wallInY - playerRadius;
     walls.push({ x1: cb.cabPartitionX, y1: -cb.wallInY, x2: cb.cabPartitionX, y2: cb.cabSideY });
     walls.push({ x1: cb.cabPartitionX + 5.5, y1: cb.cabSideY, x2: cb.frontWallX - 2.4, y2: cb.cabSideY });
-    // Front curved dashboard barrier
     walls.push({ x1: cb.frontWallX - 1.6, y1: -cb.wallInY, x2: cb.frontWallX - 1.6, y2: cb.wallInY });
-    // Rear engine raised compartment bulkhead behind back seats
     walls.push({ x1: cb.rearWallX + 0.8, y1: -cb.wallInY, x2: cb.rearWallX + 0.8, y2: cb.wallInY });
+  } else if (van) {
+    minX = van.minX + playerRadius;
+    maxX = van.maxX - playerRadius;
+    minY = van.minY + playerRadius;
+    maxY = van.maxY - playerRadius;
+    walls.push({ x1: van.partitionX, y1: van.minY, x2: van.partitionX, y2: van.maxY });
+  } else if (tb) {
+    minX = tb.minX + playerRadius;
+    maxX = tb.maxX - playerRadius;
+    minY = tb.minY + playerRadius;
+    maxY = tb.maxY - playerRadius;
+  } else {
+    minX = -halfL + 2.5 + playerRadius;
+    maxX = halfL * 0.4 - playerRadius;
+    minY = -halfW + 1.5 + playerRadius;
+    maxY = halfW - 1.5 - playerRadius;
   }
+
+  let px = player.busLocalX ?? (minX + maxX) * 0.5;
+  let py = player.busLocalY ?? 0;
+
+  px = Math.max(minX, Math.min(maxX, px));
+  py = Math.max(minY, Math.min(maxY, py));
 
   // Resolve collision against walls
   for (const wall of walls) {

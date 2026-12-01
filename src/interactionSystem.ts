@@ -24,6 +24,10 @@ import {
   getGazelleDoorVisualPose,
   getGazelleSideDoorProgress,
   getGazelleRearDoorsProgress,
+  isVehicleWalkable,
+  isVehicleDoorOpen,
+  getVehicleDoorProgress,
+  VehicleDoorKey,
 } from './busInteriorSystem';
 import {
   isVehicleCraneTruck,
@@ -92,6 +96,8 @@ export type InteractionType =
   | 'exit_passenger_car'
   | 'enter_bus_saloon'
   | 'exit_bus_saloon'
+  | 'open_vehicle_door'
+  | 'close_vehicle_door'
   | 'open_gazelle_door'
   | 'close_gazelle_door'
   | 'sit_seat'
@@ -735,28 +741,30 @@ export function findPointedInteraction(
       const doorWorldX = bus.x + d.vestibuleLocalX * cos - d.vestibuleLocalY * sin;
       const doorWorldY = bus.y + d.vestibuleLocalX * sin + d.vestibuleLocalY * cos;
       const distLocal = Math.hypot(localX - d.vestibuleLocalX, localY - d.vestibuleLocalY);
-      if (distLocal < 28) {
-        if (isGzIntegral) {
-          const isRear = d.id === 'door_rear';
-          const doorKey: 'side' | 'rear' = isRear ? 'rear' : 'side';
-          const isTargetOpen = isRear ? !!bus.rearDoorsOpen : !!bus.sideDoorOpen;
-          const prog = isRear ? getGazelleRearDoorsProgress(bus) : getGazelleSideDoorProgress(bus);
-          const openTitle = isRear
-            ? (gzKind === 'armored_incass' ? 'Открыть задние бронедвери' : 'Открыть задние двери')
-            : (gzKind === 'armored_incass' ? 'Открыть боковую бронедверь' : 'Открыть боковую дверь');
-          const closeTitle = isRear
-            ? (gzKind === 'armored_incass' ? 'Закрыть задние бронедвери' : 'Закрыть задние двери')
-            : (gzKind === 'armored_incass' ? 'Закрыть боковую бронедверь' : 'Закрыть боковую дверь');
+      const panelWX = bus.x + d.localX * cos - d.localY * sin;
+      const panelWY = bus.y + d.localX * sin + d.localY * cos;
+      const distPanel = Math.hypot(localX - d.localX, localY - d.localY);
 
-          const panelWX = bus.x + d.localX * cos - d.localY * sin;
-          const panelWY = bus.y + d.localX * sin + d.localY * cos;
+      if (distLocal < 32 || distPanel < 28) {
+        const requiresOpen = d.requiresOpen !== false;
+        const doorKey: VehicleDoorKey = d.doorKey || 'rear';
+        const isTargetOpen = doorKey === 'none' ? true : isVehicleDoorOpen(bus, doorKey);
+        const prog = doorKey === 'none' ? 1 : getVehicleDoorProgress(bus, doorKey);
 
-          const sideDoorSpanW = doorPose ? (doorPose.gapX2 - doorPose.gapX1) : d.width;
+        const openTitle = d.openTitle || (doorKey === 'tailgate' ? 'Откинуть задний борт' : 'Открыть дверь');
+        const closeTitle = d.closeTitle || (doorKey === 'tailgate' ? 'Поднять задний борт' : 'Закрыть дверь');
+        const currentExitTitle = d.exitTitle || exitTitle;
 
-          if (!isTargetOpen && prog <= 0.18) {
+        const isRear = doorKey === 'rear' || doorKey === 'tailgate';
+        const sideDoorSpanW = (isGzIntegral && doorPose && doorKey === 'side')
+          ? (doorPose.gapX2 - doorPose.gapX1)
+          : (d.width || 8);
+
+        if (requiresOpen) {
+          if (!isTargetOpen && prog <= 0.22) {
             tryAdd(
               {
-                type: 'open_gazelle_door',
+                type: 'open_vehicle_door',
                 actionTitle: openTitle,
                 detail: d.nameRu,
                 x: panelWX,
@@ -765,22 +773,22 @@ export function findPointedInteraction(
                   kind: 'rect',
                   cx: panelWX,
                   cy: panelWY,
-                  width: isRear ? 5.5 : sideDoorSpanW + 0.8,
-                  height: isRear ? Math.max(14, bus.width * 0.76) : 5.5,
+                  width: isRear ? 6.0 : sideDoorSpanW + 1.0,
+                  height: isRear ? Math.max(14, bus.width * 0.74) : 6.0,
                   angle: bus.angle,
                   radius: 1.5,
                 },
                 data: { bus, door: d, doorKey },
               },
-              38,
+              42,
               4.5,
               1
             );
-          } else if (isTargetOpen && prog >= 0.70) {
+          } else if (isTargetOpen && prog >= 0.60) {
             tryAdd(
               {
                 type: 'exit_bus_saloon',
-                actionTitle: exitTitle,
+                actionTitle: currentExitTitle,
                 detail: d.nameRu,
                 x: doorWorldX,
                 y: doorWorldY,
@@ -788,25 +796,25 @@ export function findPointedInteraction(
                   kind: 'rect',
                   cx: doorWorldX,
                   cy: doorWorldY,
-                  width: isRear ? 7.5 : sideDoorSpanW,
-                  height: isRear ? Math.max(11, bus.width * 0.58) : 7.5,
+                  width: isRear ? 8.0 : sideDoorSpanW,
+                  height: isRear ? Math.max(12, bus.width * 0.60) : 7.5,
                   angle: bus.angle,
                   radius: 2,
                 },
                 data: { bus, door: d },
               },
-              36,
+              40,
               4.5,
               1
             );
 
-            // Allow closing the open door leaf from inside the saloon
-            if (doorPose && !isRear) {
+            // Close door option
+            if (isGzIntegral && doorPose && doorKey === 'side') {
               const leafWX = bus.x + doorPose.slideCenterX * cos - doorPose.slideCenterY * sin;
               const leafWY = bus.y + doorPose.slideCenterX * sin + doorPose.slideCenterY * cos;
               tryAdd(
                 {
-                  type: 'close_gazelle_door',
+                  type: 'close_vehicle_door',
                   actionTitle: closeTitle,
                   detail: d.nameRu,
                   x: leafWX,
@@ -826,14 +834,14 @@ export function findPointedInteraction(
                 3.0,
                 2
               );
-            } else if (doorPose && isRear) {
+            } else if (isGzIntegral && doorPose && doorKey === 'rear') {
               for (const leaf of doorPose.rearLeaves) {
                 const leafWX = bus.x + leaf.midX * cos - leaf.midY * sin;
                 const leafWY = bus.y + leaf.midX * sin + leaf.midY * cos;
                 const leafAngle = bus.angle + Math.atan2(leaf.dirY, leaf.dirX);
                 tryAdd(
                   {
-                    type: 'close_gazelle_door',
+                    type: 'close_vehicle_door',
                     actionTitle: closeTitle,
                     detail: d.nameRu,
                     x: leafWX,
@@ -854,33 +862,106 @@ export function findPointedInteraction(
                   2
                 );
               }
+            } else {
+              tryAdd(
+                {
+                  type: 'close_vehicle_door',
+                  actionTitle: closeTitle,
+                  detail: d.nameRu,
+                  x: panelWX,
+                  y: panelWY,
+                  outline: {
+                    kind: 'rect',
+                    cx: panelWX,
+                    cy: panelWY,
+                    width: isRear ? 7.0 : sideDoorSpanW + 1.0,
+                    height: isRear ? Math.max(14, bus.width * 0.74) : 6.0,
+                    angle: bus.angle,
+                    radius: 1.5,
+                  },
+                  data: { bus, door: d, doorKey },
+                },
+                44,
+                3.0,
+                2
+              );
             }
           }
-          continue;
-        }
-
-        tryAdd(
-          {
-            type: 'exit_bus_saloon',
-            actionTitle: exitTitle,
-            detail: d.nameRu,
-            x: doorWorldX,
-            y: doorWorldY,
-            outline: {
-              kind: 'rect',
-              cx: doorWorldX,
-              cy: doorWorldY,
-              width: 12,
-              height: 8,
-              angle: bus.angle,
-              radius: 2,
+        } else {
+          // Direct climb-out (flatbed / tipper)
+          tryAdd(
+            {
+              type: 'exit_bus_saloon',
+              actionTitle: currentExitTitle,
+              detail: d.nameRu,
+              x: doorWorldX,
+              y: doorWorldY,
+              outline: {
+                kind: 'rect',
+                cx: doorWorldX,
+                cy: doorWorldY,
+                width: isRear ? 9.0 : sideDoorSpanW,
+                height: isRear ? Math.max(12, bus.width * 0.68) : 8.0,
+                angle: bus.angle,
+                radius: 2,
+              },
+              data: { bus, door: d },
             },
-            data: { bus, door: d },
-          },
-          36,
-          4,
-          1
-        );
+            38,
+            4.5,
+            1
+          );
+
+          if (doorKey === 'tailgate') {
+            if (!isTargetOpen && prog <= 0.22) {
+              tryAdd(
+                {
+                  type: 'open_vehicle_door',
+                  actionTitle: openTitle,
+                  detail: d.nameRu,
+                  x: panelWX,
+                  y: panelWY,
+                  outline: {
+                    kind: 'rect',
+                    cx: panelWX,
+                    cy: panelWY,
+                    width: 6.0,
+                    height: Math.max(14, bus.width * 0.78),
+                    angle: bus.angle,
+                    radius: 1.5,
+                  },
+                  data: { bus, door: d, doorKey },
+                },
+                40,
+                3.5,
+                2
+              );
+            } else if (isTargetOpen && prog >= 0.60) {
+              tryAdd(
+                {
+                  type: 'close_vehicle_door',
+                  actionTitle: closeTitle,
+                  detail: d.nameRu,
+                  x: panelWX,
+                  y: panelWY,
+                  outline: {
+                    kind: 'rect',
+                    cx: panelWX,
+                    cy: panelWY,
+                    width: 6.0,
+                    height: Math.max(14, bus.width * 0.78),
+                    angle: bus.angle,
+                    radius: 1.5,
+                  },
+                  data: { bus, door: d, doorKey },
+                },
+                40,
+                3.5,
+                2
+              );
+            }
+          }
+        }
       }
     }
 
@@ -2243,42 +2324,34 @@ export function findPointedInteraction(
             }
           }
 
-          // Bus & walkable GAZelle boarding doors
-          if (veh.type === 'bus' || veh.type === 'bus_minibus' || isGazelleWalkableVehicle(veh)) {
+          // Boarding doors & climb-in points for buses, vans, trucks, and walkable bodies
+          if (isVehicleWalkable(veh)) {
             const busDoors = getBusDoors(veh, veh.length, veh.width);
-            const gzKind = getGazelleWalkableSaloonKind(veh);
             const isGzIntegral = isGazelleIntegralBody(veh);
             const doorPose = isGzIntegral ? getGazelleDoorVisualPose(veh) : null;
-            const enterTitle = gzKind === 'armored_incass'
-              ? 'Войти в бронеотсек'
-              : gzKind === 'cargo_cmf'
-              ? 'Войти в фургон'
-              : (veh.type === 'gazelle_old' || veh.type === 'gazelle_business')
-              ? 'Войти в салон ГАЗели'
-              : 'Войти в салон автобуса';
+
             for (const bd of busDoors) {
               const dwx = veh.x + bd.localX * cos - bd.localY * sin;
               const dwy = veh.y + bd.localX * sin + bd.localY * cos;
+              const requiresOpen = bd.requiresOpen !== false;
+              const doorKey: VehicleDoorKey = bd.doorKey || 'rear';
+              const isTargetOpen = doorKey === 'none' ? true : isVehicleDoorOpen(veh, doorKey);
+              const prog = doorKey === 'none' ? 1 : getVehicleDoorProgress(veh, doorKey);
 
-              if (isGzIntegral) {
-                const isRear = bd.id === 'door_rear';
-                const doorKey: 'side' | 'rear' = isRear ? 'rear' : 'side';
-                const isTargetOpen = isRear ? !!veh.rearDoorsOpen : !!veh.sideDoorOpen;
-                const prog = isRear ? getGazelleRearDoorsProgress(veh) : getGazelleSideDoorProgress(veh);
-                const openTitle = isRear
-                  ? (gzKind === 'armored_incass' ? 'Открыть задние бронедвери' : 'Открыть задние двери')
-                  : (gzKind === 'armored_incass' ? 'Открыть боковую бронедверь' : 'Открыть боковую дверь');
-                const closeTitle = isRear
-                  ? (gzKind === 'armored_incass' ? 'Закрыть задние бронедвери' : 'Закрыть задние двери')
-                  : (gzKind === 'armored_incass' ? 'Закрыть боковую бронедверь' : 'Закрыть боковую дверь');
+              const openTitle = bd.openTitle || (doorKey === 'tailgate' ? 'Откинуть задний борт' : 'Открыть дверь');
+              const closeTitle = bd.closeTitle || (doorKey === 'tailgate' ? 'Поднять задний борт' : 'Закрыть дверь');
+              const enterTitle = bd.enterTitle || 'Войти в салон';
+              const isRear = doorKey === 'rear' || doorKey === 'tailgate';
+              const sideDoorSpanW = (isGzIntegral && doorPose && doorKey === 'side')
+                ? (doorPose.gapX2 - doorPose.gapX1)
+                : (bd.width || 8);
 
-                const sideDoorSpanW = doorPose ? (doorPose.gapX2 - doorPose.gapX1) : bd.width;
-
-                if (!isTargetOpen && prog <= 0.18) {
+              if (requiresOpen) {
+                if (!isTargetOpen && prog <= 0.22) {
                   // Step 1: Door is closed — player must open it before entering inside
                   tryAdd(
                     {
-                      type: 'open_gazelle_door',
+                      type: 'open_vehicle_door',
                       actionTitle: openTitle,
                       detail: bd.nameRu,
                       x: dwx,
@@ -2287,8 +2360,8 @@ export function findPointedInteraction(
                         kind: 'rect',
                         cx: dwx,
                         cy: dwy,
-                        width: isRear ? 5.8 : sideDoorSpanW + 0.8,
-                        height: isRear ? Math.max(14, veh.width * 0.78) : 5.5,
+                        width: isRear ? 6.0 : sideDoorSpanW + 1.0,
+                        height: isRear ? Math.max(14, veh.width * 0.78) : 6.0,
                         angle: veh.angle,
                         radius: 1.5,
                       },
@@ -2298,7 +2371,7 @@ export function findPointedInteraction(
                     4.5,
                     1
                   );
-                } else if (isTargetOpen && prog >= 0.70) {
+                } else if (isTargetOpen && prog >= 0.65) {
                   // Step 2: Door is open — expose BOTH the open doorway (enter) and the open door leaf (close)
                   const entryLX = isRear ? bd.localX + 0.9 : bd.localX;
                   const entryLY = isRear ? 0 : bd.localY - 0.6;
@@ -2315,8 +2388,8 @@ export function findPointedInteraction(
                         kind: 'rect',
                         cx: entryWX,
                         cy: entryWY,
-                        width: isRear ? 7.2 : sideDoorSpanW,
-                        height: isRear ? Math.max(12, veh.width * 0.62) : 6.4,
+                        width: isRear ? 7.6 : sideDoorSpanW,
+                        height: isRear ? Math.max(12, veh.width * 0.65) : 6.8,
                         angle: veh.angle,
                         radius: 1.5,
                       },
@@ -2327,12 +2400,12 @@ export function findPointedInteraction(
                     1
                   );
 
-                  if (doorPose && !isRear) {
+                  if (isGzIntegral && doorPose && doorKey === 'side') {
                     const leafWX = veh.x + doorPose.slideCenterX * cos - doorPose.slideCenterY * sin;
                     const leafWY = veh.y + doorPose.slideCenterX * sin + doorPose.slideCenterY * cos;
                     tryAdd(
                       {
-                        type: 'close_gazelle_door',
+                        type: 'close_vehicle_door',
                         actionTitle: closeTitle,
                         detail: bd.nameRu,
                         x: leafWX,
@@ -2352,14 +2425,14 @@ export function findPointedInteraction(
                       3.5,
                       1
                     );
-                  } else if (doorPose && isRear) {
+                  } else if (isGzIntegral && doorPose && doorKey === 'rear') {
                     for (const leaf of doorPose.rearLeaves) {
                       const leafWX = veh.x + leaf.midX * cos - leaf.midY * sin;
                       const leafWY = veh.y + leaf.midX * sin + leaf.midY * cos;
                       const leafAngle = veh.angle + Math.atan2(leaf.dirY, leaf.dirX);
                       tryAdd(
                         {
-                          type: 'close_gazelle_door',
+                          type: 'close_vehicle_door',
                           actionTitle: closeTitle,
                           detail: bd.nameRu,
                           x: leafWX,
@@ -2380,25 +2453,107 @@ export function findPointedInteraction(
                         1
                       );
                     }
+                  } else {
+                    tryAdd(
+                      {
+                        type: 'close_vehicle_door',
+                        actionTitle: closeTitle,
+                        detail: bd.nameRu,
+                        x: dwx,
+                        y: dwy,
+                        outline: {
+                          kind: 'rect',
+                          cx: dwx,
+                          cy: dwy,
+                          width: isRear ? 6.5 : sideDoorSpanW + 1.0,
+                          height: isRear ? Math.max(14, veh.width * 0.78) : 5.8,
+                          angle: veh.angle,
+                          radius: 1.5,
+                        },
+                        data: { bus: veh, door: bd, doorKey },
+                      },
+                      60,
+                      3.5,
+                      1
+                    );
                   }
                 }
-                continue;
-              }
+              } else {
+                // Open bed or tipper: direct climb-in
+                tryAdd(
+                  {
+                    type: 'enter_bus_saloon',
+                    actionTitle: enterTitle,
+                    detail: bd.nameRu,
+                    x: dwx,
+                    y: dwy,
+                    outline: {
+                      kind: 'rect',
+                      cx: dwx,
+                      cy: dwy,
+                      width: isRear ? 8.0 : sideDoorSpanW,
+                      height: isRear ? Math.max(12, veh.width * 0.70) : 6.8,
+                      angle: veh.angle,
+                      radius: 1.5,
+                    },
+                    data: { bus: veh, door: bd },
+                  },
+                  58,
+                  4.5,
+                  1
+                );
 
-              tryAdd(
-                {
-                  type: 'enter_bus_saloon',
-                  actionTitle: enterTitle,
-                  detail: bd.nameRu,
-                  x: dwx,
-                  y: dwy,
-                  outline: { kind: 'rect', cx: dwx, cy: dwy, width: 11, height: 6.5, angle: veh.angle, radius: 1.5 },
-                  data: { bus: veh, door: bd },
-                },
-                58,
-                4,
-                1
-              );
+                // If tailgate present, can drop/raise tailgate
+                if (doorKey === 'tailgate') {
+                  if (!isTargetOpen && prog <= 0.22) {
+                    tryAdd(
+                      {
+                        type: 'open_vehicle_door',
+                        actionTitle: openTitle,
+                        detail: bd.nameRu,
+                        x: dwx,
+                        y: dwy,
+                        outline: {
+                          kind: 'rect',
+                          cx: dwx,
+                          cy: dwy,
+                          width: 6.0,
+                          height: Math.max(14, veh.width * 0.78),
+                          angle: veh.angle,
+                          radius: 1.5,
+                        },
+                        data: { bus: veh, door: bd, doorKey },
+                      },
+                      58,
+                      3.5,
+                      2
+                    );
+                  } else if (isTargetOpen && prog >= 0.65) {
+                    tryAdd(
+                      {
+                        type: 'close_vehicle_door',
+                        actionTitle: closeTitle,
+                        detail: bd.nameRu,
+                        x: dwx,
+                        y: dwy,
+                        outline: {
+                          kind: 'rect',
+                          cx: dwx,
+                          cy: dwy,
+                          width: 6.0,
+                          height: Math.max(14, veh.width * 0.78),
+                          angle: veh.angle,
+                          radius: 1.5,
+                        },
+                        data: { bus: veh, door: bd, doorKey },
+                      },
+                      58,
+                      3.5,
+                      2
+                    );
+                  }
+                }
+              }
             }
           }
 
