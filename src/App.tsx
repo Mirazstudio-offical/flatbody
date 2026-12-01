@@ -218,6 +218,7 @@ import {
   auth,
   onAuthStateChanged,
   ensureUserProfileExists,
+  fetchUserProfile,
   updateUserOnlineStatus,
   saveHostedServerBackup,
   type HostedServerBackup,
@@ -504,6 +505,13 @@ export default function App() {
       setCurrentUser(usr);
       if (usr) {
         await ensureUserProfileExists(usr);
+        // The account is the source of truth for the nickname: signing in (or switching accounts)
+        // must replace the nickname that was stored locally in this browser.
+        const prof = await fetchUserProfile(usr.uid);
+        const accountNick = (prof?.nickname || prof?.displayName || '').trim();
+        if (accountNick && accountNick !== onlineManager.localPlayerName) {
+          onlineManager.setPlayerName(accountNick);
+        }
       }
     });
     return unsub;

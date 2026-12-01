@@ -392,7 +392,8 @@ export const fetchUserProfile = async (uid: string): Promise<UserProfileData | n
   }
 };
 
-export const updateUserProfile = async (uid: string, updates: Partial<UserProfileData>) => {
+/** Writes the public profile. Resolves to true only when Firestore accepted the write (errors are logged, never thrown). */
+export const updateUserProfile = async (uid: string, updates: Partial<UserProfileData>): Promise<boolean> => {
   try {
     const sanitized = sanitizeForFirestore(updates);
     // Strictly strip any PII fields like email before writing to public_profiles
@@ -419,8 +420,10 @@ export const updateUserProfile = async (uid: string, updates: Partial<UserProfil
       ...sanitized,
       updatedAt: serverTimestamp()
     }, { merge: true });
+    return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${PUBLIC_PROFILES_COL}/${uid}`);
+    return false;
   }
 };
 

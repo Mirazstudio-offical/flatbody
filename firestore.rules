@@ -213,7 +213,9 @@ service cloud.firestore {
     // Public non-PII player profiles for friend search & presence (no email allowed)
     match /public_profiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
-      allow list: if isSignedIn() && resource.data.uid is string;
+      // Profiles are public by design and carry no PII (validated on write), so any signed-in player may search them.
+      // A condition on resource.data cannot be proven from a range query on nicknameLower and made the search fail.
+      allow list: if isSignedIn();
       allow create: if isValidId(userId) && isOwner(userId) && isValidPublicProfile(incoming(), userId);
       allow update: if isValidId(userId) && isOwner(userId) && isValidPublicProfile(incoming(), userId)
         && incoming().uid == existing().uid;

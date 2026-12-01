@@ -671,6 +671,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const [friendsSubTab, setFriendsSubTab] = useState<FriendsSubTab>('list');
   const [nickname, setNickname] = useState<string>(onlineManager.localPlayerName);
   const [nickSaved, setNickSaved] = useState(false);
+  const [nickError, setNickError] = useState('');
+  // Follow nickname changes made elsewhere (account login, online window) without clobbering typing
+  const seenLocalNickRef = useRef<string>(onlineManager.localPlayerName);
+  useEffect(() => {
+    const unsub = onlineManager.subscribe(() => {
+      if (onlineManager.localPlayerName !== seenLocalNickRef.current) {
+        seenLocalNickRef.current = onlineManager.localPlayerName;
+        setNickname(onlineManager.localPlayerName);
+      }
+    });
+    return () => { unsub(); };
+  }, []);
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [profile, setProfile] = useState<UserProfileData | null>(null);
@@ -812,12 +824,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const isOutgoingPendingTo = (uid: string) =>
     outgoingReqs.some(r => r.receiverUid === uid);
 
-  const saveNickname = () => {
+  const saveNickname = async () => {
     const clean = nickname.trim();
     if (!clean) return;
+    seenLocalNickRef.current = clean.slice(0, 20);
     onlineManager.setPlayerName(clean);
+    setNickError('');
     if (currentUser) {
-      void updateUserProfile(currentUser.uid, { nickname: clean, displayName: clean });
+      const ok = await updateUserProfile(currentUser.uid, { nickname: clean, displayName: clean });
+      if (!ok) {
+        setNickSaved(false);
+        setNickError('Ник сохранён только на этом устройстве: не удалось записать его в аккаунт. Друзья не смогут найти вас по нему.');
+        return;
+      }
     }
     setNickSaved(true);
     window.setTimeout(() => setNickSaved(false), 2000);
@@ -1013,7 +1032,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         <div className="lbl" style={{ marginTop: 16 }}>Имя, под которым вас видят в онлайне и по которому вас находят друзья</div>
                         <input className="inp" value={nickname} maxLength={20} onChange={e => setNickname(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') saveNickname(); e.stopPropagation(); }} />
                         <button className="btn btn-p" style={{ marginTop: 16 }} onClick={saveNickname} disabled={!nickname.trim()}>Сохранить</button>
-                        {nickSaved && <div className="ok">Позывной сохранён</div>}
+                        {nickSaved && <div className="ok">{currentUser ? 'Позывной сохранён в аккаунте' : 'Позывной сохранён'}</div>}
+                        {nickError && <div className="err">{nickError}</div>}
                       </div>
                       <div className="panel st d4" style={{ flex: 1, padding: '22px 24px' }}>
                         <div className="cn" style={{ fontSize: 20, fontWeight: 700 }}>Статистика</div>
