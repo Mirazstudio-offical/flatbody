@@ -429,6 +429,27 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
   const access: HostAccess = isHost ? (hs?.access ?? 'all') : accessPref;
   const maxPlayers = hs?.maxPlayers ?? DEFAULT_MAX_PLAYERS;
   const players = connected ? onlineManager.getRemotePlayersArray().length + 1 : 1;
+  // Everyone in the session: the local player first, then the others (re-read on every online update via `tick`)
+  const hostPeerId = onlineManager.roomCode ? `m2d_${onlineManager.roomCode}_host` : '';
+  const sessionStatusOf = (p: { isInVehicle?: boolean; insideBusId?: string | null }) =>
+    p.isInVehicle ? 'За рулём' : p.insideBusId ? 'В салоне автобуса' : 'Пешком';
+  const sessionPlayers: { key: string; name: string; role: string; status: string; ping?: number }[] = [
+    {
+      key: 'local',
+      name: onlineManager.localPlayerName || 'Вы',
+      role: isHost ? 'Вы, хост' : 'Вы',
+      status: session.vehicleType ? 'За рулём' : 'Пешком'
+    },
+    ...(connected
+      ? onlineManager.getRemotePlayersArray().map(rp => ({
+          key: rp.peerId,
+          name: rp.name || 'Игрок',
+          role: rp.peerId === hostPeerId ? 'Хост' : '',
+          status: sessionStatusOf(rp),
+          ping: rp.ping
+        }))
+      : [])
+  ];
   const roomDisplay = session.serverRoomCode || onlineManager.roomCode || 'P2P';
   const onSub =
     st === 'connecting' ? 'Подключение к сети…'
@@ -621,16 +642,35 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
                 )}
               </div>
               <div id="onBody" style={{ display: 'flex', gap: 20 }}>
-                <div className={'panel' + (isHost ? '' : ' dim')} style={{ flex: 1, padding: '8px 0' }}>
-                  <div className="set"><span>Кто может войти</span><Seg value={access} onChange={changeAccess} options={[{ v: 'all', label: 'Все' }, { v: 'code', label: 'По коду' }]} /></div>
-                  <div className="set">
-                    <span>Код приглашения</span>
-                    <div className="row2" style={{ alignItems: 'center', gap: 12 }}>
-                      <span className="cn" style={{ fontSize: 22, fontWeight: 700, color: '#e0ab45' }}>{connected ? onlineManager.roomCode : '—'}</span>
-                      <button className="btn btn-s btn-sm" onClick={copyCode} disabled={!connected}>{copied ? 'Скопировано' : 'Копировать'}</button>
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 20 }}>
+                  <div className={'panel' + (isHost ? '' : ' dim')} style={{ padding: '8px 0' }}>
+                    <div className="set"><span>Кто может войти</span><Seg value={access} onChange={changeAccess} options={[{ v: 'all', label: 'Все' }, { v: 'code', label: 'По коду' }]} /></div>
+                    <div className="set">
+                      <span>Код приглашения</span>
+                      <div className="row2" style={{ alignItems: 'center', gap: 12 }}>
+                        <span className="cn" style={{ fontSize: 22, fontWeight: 700, color: '#e0ab45' }}>{connected ? onlineManager.roomCode : '—'}</span>
+                        <button className="btn btn-s btn-sm" onClick={copyCode} disabled={!connected}>{copied ? 'Скопировано' : 'Копировать'}</button>
+                      </div>
                     </div>
                   </div>
-                  <div className="set"><span>Игроков в сессии</span><b>{players} / {maxPlayers}</b></div>
+                  <div className="panel" style={{ padding: '14px 22px 8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
+                      <span className="cn" style={{ fontSize: 20, fontWeight: 700 }}>Игроки в сессии</span>
+                      <b className="mut" style={{ fontSize: 14 }}>{players} / {maxPlayers}</b>
+                    </div>
+                    <div id="pll" className="scroll" style={{ marginTop: 6 }}>
+                      {sessionPlayers.map(sp => (
+                        <div className="fr" key={sp.key}>
+                          <span className="av" style={{ background: avatarColor(sp.name) }}>{sp.name.charAt(0).toUpperCase()}</span>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sp.name}</div>
+                            <div className="mut" style={{ fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sp.role ? sp.role + ' · ' : ''}{sp.status}</div>
+                          </div>
+                          {typeof sp.ping === 'number' && <span className="mut" style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>{Math.round(sp.ping)} мс</span>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
                 <div className="panel" style={{ flex: 1, padding: '16px 22px 12px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>

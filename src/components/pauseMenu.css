@@ -81,6 +81,7 @@ button:disabled{opacity:.45;pointer-events:none}
 .scroll::-webkit-scrollbar-thumb{background:#3a352b;border-radius:3px}
 #rows{max-height:585px}
 #frl{max-height:300px}
+#pll{max-height:230px}
 .kv{display:flex;gap:6px}
 .kv .key{margin:0}
 .kv .key+.key{margin-left:0}

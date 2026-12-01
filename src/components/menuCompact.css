@@ -117,6 +117,8 @@
 .gm[data-mob] .pan .th .car canvas{height:100%!important;width:auto!important;max-width:100%}
 .gm[data-mob] #rows{max-height:calc(var(--sh) - 72px - 76px - 14px)!important}
 .gm[data-mob] #frl{max-height:150px}
+.gm[data-mob] #pll{max-height:104px}
+.gm[data-mob] #pll .fr{height:50px}
 .gm[data-mob] .btn-sm{height:42px}
 
 /* ---- quick (radial) menu ---- */

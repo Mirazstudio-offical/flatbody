@@ -122,6 +122,13 @@ export interface RemotePlayerState {
   vehicleState?: RemoteVehicleState | null;
   trailerState?: RemoteVehicleState | null;
 
+  // Passenger inside a bus / minibus saloon: position is relative to the bus so that
+  // every peer places the passenger on top of its own (moving) copy of the bus.
+  insideBusId?: string | null;
+  busLocalX?: number;
+  busLocalY?: number;
+  busRelAngle?: number;
+
   // Metadata
   lastUpdated: number;
   ping?: number;
@@ -438,6 +445,13 @@ class OnlineManager {
   public onHostTeleportSelf?: (x: number, y: number, targetName: string) => void;
   public onGuestTeleported?: (x: number, y: number, reason?: string) => void;
   public onGuestServerSaveReceived?: (save: ServerPlayerSaveRecord) => void;
+  /** Fired when two players ended up in the driver seat of the same vehicle and the local one must give it up. */
+  public onLocalSeatConflict?: (vehicleId: string, otherName: string) => void;
+
+  // Driver-seat arbitration state
+  private localDrivenVehicleId: string | null = null;
+  private activeRemoteVehIds: Set<string> = new Set();
+  private flaggedRemoteVehIds: Set<string> = new Set();
 
   private peerAntiCheatMap: Map<string, { lastX: number; lastY: number; lastTime: number; lastCash?: number; violations: number }> = new Map();
   public lastTrafficSync: { trafficEnabled?: boolean; receivedAt?: number; seq?: number; vehicles: SyncTrafficVehicle[]; pedestrians: SyncPedestrian[] } | null = null;
@@ -1930,6 +1944,9 @@ class OnlineManager {
 
     this.remotePlayers.clear();
     this.remotePlayersDirty = true;
+    this.flaggedRemoteVehIds.clear();
+    this.activeRemoteVehIds.clear();
+    this.localDrivenVehicleId = null;
     this.lastSyncedDamageSig = '';
     this.lastFullDamageSentAt = 0;
     this.speechBubbles.clear();
@@ -2158,6 +2175,20 @@ class OnlineManager {
       lastUpdated: nowMs
     };
 
+    // Passenger riding inside a bus saloon: send bus-relative coordinates
+    if (!player.isInVehicle && player.insideBusId) {
+      const bus = world.vehicles.find((v) => v.id === player.insideBusId);
+      if (bus && typeof player.busLocalX === 'number' && typeof player.busLocalY === 'number') {
+        let rel = player.angle - bus.angle;
+        while (rel > Math.PI) rel -= Math.PI * 2;
+        while (rel < -Math.PI) rel += Math.PI * 2;
+        state.insideBusId = bus.id;
+        state.busLocalX = r1(player.busLocalX);
+        state.busLocalY = r1(player.busLocalY);
+        state.busRelAngle = r3(rel);
+      }
+    }
+
     this.broadcastPacket({
       type: 'sync',
       packetId: this.nextPacketId(),
@@ -2173,6 +2204,12 @@ class OnlineManager {
     if (this.status !== 'connected') return;
 
     const now = Date.now();
+
+    // Remember which vehicle the local player is driving right now (local authority over its state)
+    const localDriver = world.player;
+    this.localDrivenVehicleId = localDriver && localDriver.isInVehicle && localDriver.currentVehicleId
+      ? localDriver.currentVehicleId
+      : null;
 
     // Host world atmosphere/time/mode broadcasting (~every 2.5s or immediately on peer join)
     if (this.isHost) {
@@ -2524,9 +2561,27 @@ class OnlineManager {
     });
 
     // 3. Update or spawn remote players' vehicles in local world
+    const activeRemoteVehIds = this.activeRemoteVehIds;
+    activeRemoteVehIds.clear();
     this.remotePlayers.forEach((p) => {
       if (p.isInVehicle && p.vehicleState) {
         const vs = p.vehicleState;
+
+        // Two players in the driver seat of the same vehicle: the local player keeps full authority
+        // over the vehicle state. Remote data must never overwrite it (that used to turn the local
+        // car into a "remote" one and made it undrivable). The peer with the greater id gives up the seat.
+        if (this.localDrivenVehicleId && this.localDrivenVehicleId === vs.id) {
+          if (this.localPeerId > p.peerId) {
+            this.onLocalSeatConflict?.(vs.id, p.name);
+          }
+          return;
+        }
+
+        activeRemoteVehIds.add(vs.id);
+        if (p.trailerState) activeRemoteVehIds.add(p.trailerState.id);
+        this.flaggedRemoteVehIds.add(vs.id);
+        if (p.trailerState) this.flaggedRemoteVehIds.add(p.trailerState.id);
+
         let veh = vehById.get(vs.id);
 
         if (!veh) {
@@ -2718,6 +2773,44 @@ class OnlineManager {
         }
       }
     });
+
+    // 3b. Release vehicles whose remote driver is gone (left the seat, left the room or timed out).
+    // The "remote controlled" flag used to stay forever, so such a vehicle was frozen as somebody
+    // else's car and could not be driven normally by anyone else.
+    if (this.flaggedRemoteVehIds.size > 0) {
+      this.flaggedRemoteVehIds.forEach((id) => {
+        if (activeRemoteVehIds.has(id)) return;
+        this.flaggedRemoteVehIds.delete(id);
+        const v = world.vehicles.find((x) => x.id === id);
+        if (!v) return;
+        (v as any).isRemoteControlled = false;
+        delete (v as any).remoteDriverName;
+        if (!v.isPlayerControlled) {
+          v.isParked = true;
+          v.speed = 0;
+          v.vx = 0;
+          v.vy = 0;
+          v.isHonking = false;
+          v.brakeLightsOn = false;
+          v.turnSignal = 'none';
+        }
+        if (this.lastHonkingVehicles.has(id)) {
+          sound.stopHorn();
+          this.lastHonkingVehicles.delete(id);
+        }
+      });
+    }
+  }
+
+  /**
+   * Returns the remote player currently sitting in the driver seat of the given vehicle, if any.
+   */
+  public getRemoteDriverOf(vehicleId: string): RemotePlayerState | null {
+    if (!vehicleId) return null;
+    for (const p of this.remotePlayers.values()) {
+      if (p.isInVehicle && p.currentVehicleId === vehicleId) return p;
+    }
+    return null;
   }
 
   public getRemotePlayersArray(): RemotePlayerState[] {
