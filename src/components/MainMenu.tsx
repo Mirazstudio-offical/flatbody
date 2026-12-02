@@ -1317,7 +1317,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <input value={serverQuery} onChange={e => setServerQuery(e.target.value)} onKeyDown={e => e.stopPropagation()} placeholder={serversTab === 'mine' ? 'Поиск среди моих серверов' : 'Поиск по названию или хосту'} />
                     </div>
                     <div className="chip" style={{ width: 250, height: 40 }}>
-                      <input value={roomCode} onChange={e => setRoomCode(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') connectTo(roomCode); e.stopPropagation(); }} placeholder="Код комнаты" style={{ fontFamily: 'ui-monospace,monospace' }} />
+                      <input value={roomCode} onChange={e => setRoomCode(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') connectTo(roomCode); e.stopPropagation(); }} placeholder="Код комнаты или ws://адрес" style={{ fontFamily: 'ui-monospace,monospace' }} />
                       <button onClick={() => connectTo(roomCode)} disabled={!roomCode.trim()} className="cn" style={{ color: '#e0ab45', fontWeight: 600, fontSize: 14 }}>Войти</button>
                     </div>
                   </div>

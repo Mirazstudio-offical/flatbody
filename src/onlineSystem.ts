@@ -411,6 +411,9 @@ export type OnlineStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
 class OnlineManager {
   private peer: Peer | null = null;
+  private ws: WebSocket | null = null;
+  private isWsClient: boolean = false;
+  private activeHostPeerId: string = '';
   private broadcastChannel: BroadcastChannel | null = null;
   private connections: Map<string, DataConnection> = new Map();
   private fastConnections: Map<string, DataConnection> = new Map();
@@ -522,10 +525,35 @@ class OnlineManager {
     });
   }
 
+  public isWebSocketTarget(raw: string): boolean {
+    const t = raw.trim().toLowerCase();
+    if (!t) return false;
+    if (/^(wss?|https?):\/\//.test(t)) return true;
+    if (/^localhost(:\d+)?(\/.*)?$/.test(t)) return true;
+    if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/.*)?$/.test(t)) return true;
+    if (/^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?(\/.*)?$/.test(t)) return true;
+    if (/:(\d{2,5})(\/.*)?$/.test(t)) return true;
+    return false;
+  }
+
+  public parseWebSocketUrl(raw: string): string {
+    const t = raw.trim();
+    if (/^wss?:\/\//i.test(t)) return t;
+    if (/^https:\/\//i.test(t)) return 'wss://' + t.slice(8);
+    if (/^http:\/\//i.test(t)) return 'ws://' + t.slice(7);
+    const isLocal = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(t);
+    const pageHttps = typeof window !== 'undefined' && window.location?.protocol === 'https:';
+    const scheme = isLocal ? 'ws://' : pageHttps ? 'wss://' : 'ws://';
+    return scheme + t;
+  }
+
   /**
-   * Sanitizes room code into safe peer ID string.
+   * Sanitizes room code into safe peer ID string, or preserves dedicated WebSocket server addresses.
    */
   public sanitizeRoomCode(code: string): string {
+    if (this.isWebSocketTarget(code)) {
+      return code.trim().slice(0, 128);
+    }
     return code
       .trim()
       .toLowerCase()
@@ -536,9 +564,19 @@ class OnlineManager {
   }
 
   /**
-   * Internal teardown of the PeerJS instance without resetting the entire room state.
+   * Internal teardown of the PeerJS / WebSocket transport without resetting the entire room state.
    */
   private destroyPeerOnly() {
+    if (this.ws) {
+      try {
+        this.ws.onopen = null;
+        this.ws.onmessage = null;
+        this.ws.onerror = null;
+        this.ws.onclose = null;
+        this.ws.close();
+      } catch {}
+      this.ws = null;
+    }
     if (this.peer && !this.peer.destroyed) {
       try {
         this.peer.destroy();
@@ -560,11 +598,7 @@ class OnlineManager {
   }
 
   /**
-   * Connect to or create a P2P room.
-   * Seamlessly auto-negotiates Host and Client roles:
-   * 1. Attempts to become room host (`m2d_${room}_host`) or connect to existing host.
-   * 2. If host ID is taken, transparently joins as a client.
-   * 3. If host is offline/unavailable, transparently takes over as the host.
+   * Connect to or create a P2P room or dedicated WebSocket server.
    */
   public async joinOrCreateRoom(
     rawRoomCode: string,
@@ -585,6 +619,7 @@ class OnlineManager {
       this.serverSettings = { ...DEFAULT_SERVER_SETTINGS };
     }
 
+    const isWsTarget = !asHost && this.isWebSocketTarget(rawRoomCode);
     const cleanCode = this.sanitizeRoomCode(rawRoomCode);
     this.roomCode = cleanCode;
     this.serverDisplayName = (serverDisplayName || `Сервер ${cleanCode}`).trim();
@@ -594,7 +629,78 @@ class OnlineManager {
     this.authKickTitle = null;
     this.authChallenge = null;
     this.authState = asHost ? 'authenticated' : 'idle';
+    this.isHost = asHost;
+    this.isWsClient = isWsTarget;
+    this.activeHostPeerId = isWsTarget ? 'dedicated_host' : `m2d_${cleanCode}_host`;
     this.notify();
+
+    // Dedicated Node.js WebSocket server connection
+    if (isWsTarget) {
+      const wsUrl = this.parseWebSocketUrl(rawRoomCode);
+      const randomSuffix = Math.random().toString(36).substring(2, 7);
+      this.localPeerId = `ws_cli_${randomSuffix}`;
+      try {
+        const socket = new WebSocket(wsUrl);
+        this.ws = socket;
+
+        socket.onopen = () => {
+          if (this.ws !== socket) return;
+          this.status = 'connected';
+          this.errorMessage = null;
+          try {
+            socket.send(
+              JSON.stringify({
+                type: 'join',
+                packetId: this.nextPacketId(),
+                peerId: this.localPeerId,
+                name: this.localPlayerName,
+              } as NetworkPacket)
+            );
+          } catch {}
+          this.addSystemMessage(`Подключение к выделенному серверу ${wsUrl}...`);
+          this.notify();
+        };
+
+        socket.onmessage = (ev) => {
+          if (this.ws !== socket) return;
+          try {
+            const text = typeof ev.data === 'string' ? ev.data : '';
+            if (!text) return;
+            const parsed = JSON.parse(text);
+            this.handleIncomingPacket(parsed, 'webrtc', this.activeHostPeerId || 'dedicated_host');
+          } catch {}
+        };
+
+        socket.onerror = () => {
+          if (this.ws !== socket) return;
+          if (this.status !== 'connected') {
+            this.status = 'error';
+            this.errorMessage = `Не удалось подключиться к серверу ${wsUrl}`;
+            this.notify();
+          }
+        };
+
+        socket.onclose = () => {
+          if (this.ws !== socket) return;
+          this.ws = null;
+          if (this.status === 'connected') {
+            this.handleServerClosed('Соединение с выделенным сервером потеряно.');
+          } else if (this.status === 'connecting') {
+            const reason = `Выделенный сервер ${wsUrl} недоступен.`;
+            this.status = 'error';
+            this.errorMessage = reason;
+            this.authState = 'kicked';
+            this.authKickReason = reason;
+            this.notify();
+          }
+        };
+      } catch (err: any) {
+        this.status = 'error';
+        this.errorMessage = err?.message || `Ошибка подключения к ${wsUrl}`;
+        this.notify();
+      }
+      return;
+    }
 
     // 1. Setup local BroadcastChannel (for instant zero-latency multi-tab connection on same machine)
     try {
@@ -858,6 +964,12 @@ class OnlineManager {
   }
 
   private sendDirectPacket(targetPeerId: string | undefined, packet: NetworkPacket, preferFast: boolean = false) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify(packet));
+        return;
+      } catch {}
+    }
     const conn = targetPeerId
       ? (preferFast ? this.getFastOrCtrlConn(targetPeerId) : this.connections.get(targetPeerId))
       : null;
@@ -1455,9 +1567,18 @@ class OnlineManager {
   }
 
   /**
-   * Broadcast packet across reliable WebRTC peer connections and local BroadcastChannel.
+   * Broadcast packet across reliable WebRTC peer connections, WebSocket server, and local BroadcastChannel.
    */
   public broadcastPacket(packet: NetworkPacket) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify(packet));
+      } catch (err) {
+        console.warn('[OnlineManager] WebSocket send error:', err);
+      }
+      return;
+    }
+
     // Send over BroadcastChannel
     if (this.broadcastChannel) {
       try {
@@ -1480,9 +1601,18 @@ class OnlineManager {
   }
 
   /**
-   * Broadcast high-frequency state over unordered fast DataChannels (with backpressure guard).
+   * Broadcast high-frequency state over unordered fast DataChannels or WebSocket (with backpressure guard).
    */
   public broadcastFastPacket(packet: NetworkPacket, maxBufferedBytes: number = 65536) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      if (this.ws.bufferedAmount <= maxBufferedBytes) {
+        try {
+          this.ws.send(JSON.stringify(packet));
+        } catch {}
+      }
+      return;
+    }
+
     if (this.broadcastChannel) {
       try {
         this.broadcastChannel.postMessage(packet);
@@ -2081,6 +2211,9 @@ class OnlineManager {
       case 'room_info': {
         // Host-star topology: guests do NOT open peer-to-peer mesh links to each other;
         // Host relays player packets cleanly and pushes full state on join.
+        if (packet.hostPeerId) {
+          this.activeHostPeerId = packet.hostPeerId;
+        }
         this.forceFullSyncNext = true;
         this.notify();
         break;
@@ -2112,7 +2245,8 @@ class OnlineManager {
         if (this.isHost) break;
         if (typeof packet.ts === 'number') {
           this.hostPingMs = Math.max(1, Math.min(9999, Math.round(Date.now() - packet.ts)));
-          const hostRp = this.remotePlayers.get(`m2d_${this.roomCode}_host`);
+          const hostKey = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
+          const hostRp = this.remotePlayers.get(hostKey);
           if (hostRp) hostRp.ping = this.hostPingMs;
         }
         break;
@@ -2209,6 +2343,19 @@ class OnlineManager {
         name: this.localPlayerName
       });
     }
+
+    if (this.ws) {
+      try {
+        this.ws.onopen = null;
+        this.ws.onmessage = null;
+        this.ws.onerror = null;
+        this.ws.onclose = null;
+        this.ws.close();
+      } catch {}
+      this.ws = null;
+    }
+    this.isWsClient = false;
+    this.activeHostPeerId = '';
 
     this.fastConnections.forEach((conn) => {
       try {

@@ -33,3 +33,36 @@ jobs:
           git add -A
           git commit -m "build"
           git push origin build --force
+
+  build-server:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build plain JS dedicated game server
+        run: npm run build:server
+
+      - name: Upload dedicated server artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flatbody-dedicated-server
+          path: dist-server/
+
+      - name: Deploy plain JS server to server branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan server
+          git rm -rf .
+          cp -r dist-server/. .
+          git add -A
+          git commit -m "build dedicated server"
+          git push origin server --force

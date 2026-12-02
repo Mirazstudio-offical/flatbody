@@ -620,15 +620,15 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
         {!connected && viewMode === 'direct_code' && (
           <div className="gu-panel gu-pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
-              <div className="gu-lbl">Код комнаты или PeerJS ID</div>
+              <div className="gu-lbl">Код комнаты или адрес сервера (ws:// / wss://)</div>
               <input
                 type="text"
                 className="gu-inp gu-mono"
                 value={roomCode}
-                maxLength={24}
+                maxLength={128}
                 onChange={e => setRoomCode(e.target.value)}
                 onKeyDown={e => e.stopPropagation()}
-                placeholder="Код комнаты"
+                placeholder="Код комнаты или ws://localhost:3001"
               />
             </div>
             <button
