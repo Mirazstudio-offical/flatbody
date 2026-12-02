@@ -4302,16 +4302,16 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
     const isMachinery = isRoadMachinery(car.type);
     const rpmNorm = Math.max(0.2, (eng.engineRPM || 800) / 3800);
     const throttleRatio = (car as any)._lastThrottle !== undefined ? (car as any)._lastThrottle : 0.4;
-    const baseHeat = car.acOn ? 2.9 : 2.4; // A/C compressor adds extra load and heat generation
-    // Combustion heat scales quadratically with RPM and linearly with throttle
-    // Heavy road machinery runs with steady governed industrial diesel RPM without runaway heat spikes
+    const baseHeat = car.acOn ? 1.4 : 0.9; // A/C compressor adds extra load and heat generation
+    // Combustion heat scales with RPM and throttle; heavy machinery has industrial governing
     // Powertrain variant: engine thermal character * firmware load (turbo boost adds extra heat)
     const pwHeatMult = (eng.heatMult ?? 1.0) * (1 + (eng.turboBoost ?? 0) * 0.35);
     const heatGen = isMachinery
-      ? (1.2 + Math.pow(rpmNorm, 1.1) * 2.6) * (0.45 + throttleRatio * 0.55) * pwHeatMult
-      : (baseHeat + Math.pow(rpmNorm, 1.8) * 8.8) * (0.45 + throttleRatio * 0.55) * pwHeatMult;
+      ? (1.0 + Math.pow(rpmNorm, 1.1) * 2.2) * (0.45 + throttleRatio * 0.55) * pwHeatMult
+      : (baseHeat + Math.pow(rpmNorm, 1.6) * 4.8) * (0.42 + throttleRatio * 0.58) * pwHeatMult;
 
     let cooling = 0;
+    const outsideTemp = typeof world?.outsideTemp === 'number' ? world.outsideTemp : 14;
     if (eng.radiatorWater > 10) {
       if (isMachinery) {
         // Heavy road construction equipment has high-flow viscous cooling fans and oversized radiators
@@ -4321,18 +4321,19 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         cooling = Math.max(0, (eng.temperature - 79) * 2.8 * coolingFactor);
       } else {
         // Radiator cooling: base fan flow (lost when coolingFanBroken) + ram-air effect through grille at speed
+        // Thermostat stays closed below ~84°C; above 84°C coolant circulates and stabilizes engine at 86-90°C
         const airFlowKmh = Math.abs(car.speed) * PX_S_TO_SPEED_KMH;
-        const fanBase = eng.coolingFanBroken ? 0.18 : 1.0;
+        const fanBase = eng.coolingFanBroken ? 0.22 : 1.0;
         const ramAirFactor = fanBase + (airFlowKmh / 50.0) * 1.55;
         const coolingFactor = (eng.radiatorWater / 100) * ramAirFactor;
-        cooling = (eng.temperature - 84) * 0.85 * coolingFactor;
+        cooling = Math.max(0, (eng.temperature - 84) * 1.85 * coolingFactor);
       }
     } else {
-      // Dry engine cooling (convection through metal surface only)
-      cooling = (eng.temperature - 20) * 0.02;
+      // Dry engine cooling (ambient convective radiation through metal block only)
+      cooling = Math.max(0, (eng.temperature - outsideTemp) * 0.04);
     }
 
-    eng.temperature = Math.min(145, Math.max(20, eng.temperature + (heatGen - cooling) * dt));
+    eng.temperature = Math.min(145, Math.max(outsideTemp, eng.temperature + (heatGen - cooling) * dt));
     car.engineTemp = eng.temperature;
 
     if (eng.temperature > 102) {
@@ -4380,7 +4381,8 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
       }
     }
   } else {
-    eng.temperature = Math.max(20, eng.temperature - 4.0 * dt);
+    const outsideTemp = typeof world?.outsideTemp === 'number' ? world.outsideTemp : 14;
+    eng.temperature = Math.max(outsideTemp, eng.temperature - 0.45 * dt);
     car.engineTemp = eng.temperature;
     eng.overheatingSteam = false;
   }
@@ -7910,30 +7912,30 @@ export function updatePlayerNeedsAndVitals(
   const glucoseBurn = (bs.metabolicRateMet || 1.3) > 6.5 ? (bs.metabolicRateMet! - 6.0) * 0.32 * dt : 0;
   bs.bloodGlucose = Math.max(42, Math.min(130, (bs.bloodGlucose ?? 85) + (targetGlucose - (bs.bloodGlucose ?? 85)) * 0.045 * dt - glucoseBurn));
 
-  if ((bs.bloodGlucose ?? 85) < 62 && !player.isSleeping) {
-    bs.dizziness = Math.min(45, (bs.dizziness || 0) + 1.8 * dt);
+  if ((bs.bloodGlucose ?? 85) < 50 && !player.isSleeping) {
+    bs.dizziness = Math.min(18, (bs.dizziness || 0) + 0.2 * dt);
   }
 
-  // 1. Drain Hunger (Голод) - True MET-proportional caloric expenditure
+  // 1. Drain Hunger (Голод) - Balanced caloric expenditure
   const metVal = bs.metabolicRateMet ?? 1.3;
-  const hungerDrain = 0.022 * metVal;
+  const hungerDrain = 0.012 * metVal;
   player.needs.hunger = Math.max(0, player.needs.hunger - hungerDrain * dt);
 
   // 2. Drain Thirst (Жажда) - Basal + sweat evaporation + cold respiratory moisture loss
-  const coldRespWaterLoss = (!player.isInVehicle && ambientTemp < 4.0) ? Math.min(0.035, (4.0 - ambientTemp) * 0.0012 * metVal) : 0;
-  const sweatFluidLoss = (bs.sweatRate || 0) * 0.16;
-  const thirstDrain = 0.044 + Math.max(0, metVal - 1.0) * 0.018 + sweatFluidLoss + coldRespWaterLoss;
+  const coldRespWaterLoss = (!player.isInVehicle && ambientTemp < 4.0) ? Math.min(0.025, (4.0 - ambientTemp) * 0.001 * metVal) : 0;
+  const sweatFluidLoss = (bs.sweatRate || 0) * 0.12;
+  const thirstDrain = 0.028 + Math.max(0, metVal - 1.0) * 0.012 + sweatFluidLoss + coldRespWaterLoss;
   if (ambientTemp > 24.0 && !player.isInVehicle && (bs.sweatRate || 0) < 0.05) {
-    player.needs.thirst = Math.max(0, player.needs.thirst - (thirstDrain + Math.min(0.14, (ambientTemp - 24.0) * 0.015)) * dt);
+    player.needs.thirst = Math.max(0, player.needs.thirst - (thirstDrain + Math.min(0.10, (ambientTemp - 24.0) * 0.01)) * dt);
   } else {
     player.needs.thirst = Math.max(0, player.needs.thirst - thirstDrain * dt);
   }
   bs.hydration = player.needs.thirst;
 
   // 3. Stamina / Oxygen Debt (EPOC) / Muscle Fatigue (Анаэробный резерв, кислородный долг и мышечная усталость)
-  const isDrowsy = player.needs.sleepiness > 75;
+  const isDrowsy = player.needs.sleepiness > 80;
   const isDehydrated = player.needs.thirst < 22;
-  const isStarving = player.needs.hunger < 18 || (bs.bloodGlucose ?? 85) < 62;
+  const isStarving = player.needs.hunger < 18 || (bs.bloodGlucose ?? 85) < 55;
 
   // Peripheral muscle fatigue accumulates slowly during heavy exertion (> 4.5 MET) and eases during low intensity / sitting
   if (metVal > 4.5 && !player.isInVehicle) {
@@ -7981,39 +7983,12 @@ export function updatePlayerNeedsAndVitals(
   }
   bs.energy = player.needs.energy;
 
-  // 4. Sleepiness (Сонливость) - Ultra-realistic circadian rhythm and homeostatic sleep drive model
+  // 4. Sleepiness (Сонливость) - Circadian rhythm and homeostatic sleep drive
   if (player.consecutiveWakeHours === undefined) {
-    player.consecutiveWakeHours = 6.0; // Assume awake for 6 hours on initialization
+    player.consecutiveWakeHours = 4.0; // Assume fresh waking state on initialization
   }
 
-  // Detect instant time skips (e.g., from debug menu presets, time cycles, etc.)
-  if (player.prevTimeHour !== undefined) {
-    let deltaHours = timeHour - player.prevTimeHour;
-    if (deltaHours < -12) {
-      deltaHours += 24; // Handle passing midnight
-    }
-    // If the skip is positive and exceeds a normal frame tick (which is dt / 60 <= 0.005)
-    if (deltaHours > 0.08 && !player.isSleeping) {
-      // Dynamic sleepiness accumulation for skipped hours (approx 3.8 units per hour)
-      const skippedSleepiness = deltaHours * 3.8;
-      player.needs.sleepiness = Math.min(100, player.needs.sleepiness + skippedSleepiness);
-      
-      // Update consecutive wake hours to reflect skipped time
-      player.consecutiveWakeHours = (player.consecutiveWakeHours || 0) + deltaHours;
-
-      // Also adjust hunger and thirst during the skipped hours so skipping time has physiological costs!
-      const hungerDrainPerHour = 2.1;
-      const thirstDrainPerHour = 3.9;
-      player.needs.hunger = Math.max(0, player.needs.hunger - deltaHours * hungerDrainPerHour);
-      player.needs.thirst = Math.max(0, player.needs.thirst - deltaHours * thirstDrainPerHour);
-
-      addPlayerNotification(
-        player,
-        `Время переместилось вперед на ${deltaHours.toFixed(1)} ч. Организм отреагировал усталостью.`,
-        'info'
-      );
-    }
-  }
+  // Smooth time tracking without artificial starvation/fatigue penalties on time presets or skips
   player.prevTimeHour = timeHour;
 
   if (player.isSleeping) {
@@ -8024,79 +7999,67 @@ export function updatePlayerNeedsAndVitals(
     player.consecutiveWakeHours = (player.consecutiveWakeHours || 0) + elapsedHours;
   }
 
-  // A. Base fatigue accumulation rate (calibrated for 24-minute full day cycle)
-  let baseRate = 0.082;
+  // A. Base fatigue accumulation rate (calibrated so player comfortably enjoys 30-45 real minutes of activity)
+  let baseRate = 0.022;
 
   // B. Circadian Rhythm Multiplier based on biological clock
   let circadianMultiplier = 1.0;
   if (timeHour >= 2.0 && timeHour < 6.0) {
-    circadianMultiplier = 2.4; // Melatonin peak, heavy biological sleep pressure
+    circadianMultiplier = 1.6; // Melatonin peak, gentle biological sleep pressure
   } else if (timeHour >= 6.0 && timeHour < 12.0) {
-    // "Second wind" (второе дыхание) morning alert window. Sun & morning cortisol block sleepiness
-    circadianMultiplier = 0.35;
+    // "Second wind" morning alert window. Sun & morning cortisol block sleepiness
+    circadianMultiplier = 0.45;
   } else if (timeHour >= 12.0 && timeHour < 16.0) {
-    circadianMultiplier = 0.85; // Afternoon postprandial dip (nap pressure)
+    circadianMultiplier = 0.85; // Afternoon dip
   } else if (timeHour >= 16.0 && timeHour < 21.0) {
-    circadianMultiplier = 0.55; // Evening alert plateau before sunset
+    circadianMultiplier = 0.65; // Evening plateau
   } else {
     // 21:00 to 02:00
-    circadianMultiplier = 1.7; // Sunset melatonin release onset
+    circadianMultiplier = 1.35; // Night onset
   }
 
   // C. Homeostatic Sleep Pressure (Time awake multiplier)
   let homeostaticMultiplier = 1.0;
   const wakeHours = player.consecutiveWakeHours || 0;
-  if (wakeHours > 16.0) {
-    // Awake for more than 16 hours: exponential rise in fatigue
-    homeostaticMultiplier = 1.0 + (wakeHours - 16.0) * 0.18;
-  } else if (wakeHours < 4.0) {
-    // Freshly woke up: low sleep pressure
-    homeostaticMultiplier = 0.55;
+  if (wakeHours > 20.0) {
+    homeostaticMultiplier = 1.0 + Math.min(1.5, (wakeHours - 20.0) * 0.08);
+  } else if (wakeHours < 6.0) {
+    homeostaticMultiplier = 0.65;
   }
 
-  // D. Daytime Napping "Circadian Crash" Penalty (Дневной сон и сбой биоритма):
-  // Applies ONLY if the player took a daytime nap (woke up between 09:00 and 20:00)
-  // and then tries to stay awake at night. It must NOT trigger if the player just woke up from normal night sleep!
-  let circadianCrashModifier = 1.0;
-  const isNightTime = timeHour >= 22 || timeHour < 6;
-  const lastSleepWasDaytime = player.lastSleepEndHour !== undefined && (player.lastSleepEndHour >= 9.0 && player.lastSleepEndHour <= 20.0);
-  if (isNightTime && wakeHours < 6.0 && lastSleepWasDaytime) {
-    circadianCrashModifier = 1.30; // mild adjustment for waking up from an extended afternoon nap
-  }
-
-  // E. Physical Exertion & Driving Factors
+  // D. Physical Exertion & Driving Factors
   let physicalFactor = 1.0;
   if (!player.isInVehicle && (bs.metabolicRateMet || 1.3) > 6.5) {
-    physicalFactor = 1.65; // Sustained running/heavy exertion exhausts central nervous drive
+    physicalFactor = 1.35; // Sustained heavy physical sprinting
   } else if (player.isInVehicle && player.speed > 10) {
-    // Highway driving monotony / sleepiness, especially in dark hours (highway hypnosis)
-    physicalFactor = isNightTime ? 1.25 : 0.95;
+    const isNightTime = timeHour >= 22 || timeHour < 6;
+    physicalFactor = isNightTime ? 1.1 : 0.95;
   }
 
-  // Calculate final sleepiness rate
-  const finalSleepinessRate = baseRate * circadianMultiplier * homeostaticMultiplier * circadianCrashModifier * physicalFactor;
+  // Calculate final sleepiness rate with safety cap
+  const rawSleepinessRate = baseRate * circadianMultiplier * homeostaticMultiplier * physicalFactor;
+  const finalSleepinessRate = Math.min(0.045, rawSleepinessRate);
   player.needs.sleepiness = Math.min(100, player.needs.sleepiness + finalSleepinessRate * dt);
 
-  // F. Sleep deprivation side effects: dizziness and sudden faints (micro-sleeps)
-  if (player.needs.sleepiness > 80 && !player.isSleeping && !player.isFainting) {
+  // F. Sleep deprivation side effects: gentle drowsiness (no sudden violent dizziness storms or surprise faints)
+  if (player.needs.sleepiness > 85 && !player.isSleeping && !player.isFainting) {
     if (!player.bodyState.dizziness) player.bodyState.dizziness = 0;
-    player.bodyState.dizziness = Math.min(100, player.bodyState.dizziness + 3.5 * dt);
+    // Mild drowsy blur up to 25%, not a 100% spinning cyclone
+    player.bodyState.dizziness = Math.min(25, player.bodyState.dizziness + 0.35 * dt);
 
-    if (player.needs.sleepiness >= 96 && wakeHours > 24.0) {
-      // 1.5% chance per second of collapsing from absolute physical exhaustion (micro-sleep/faint)
-      if (Math.random() < 0.015 * dt) {
+    if (player.needs.sleepiness >= 99 && wakeHours > 48.0) {
+      if (Math.random() < 0.005 * dt) {
         player.isFainting = true;
-        player.faintTimer = 15 + Math.random() * 15; // Unconscious for 15-30s
+        player.faintTimer = 12 + Math.random() * 8; // Brief 12-20s micro-sleep
         sound.playGroan();
 
-        // Slightly recover sleepiness so they don't loop-collapse instantly
-        player.needs.sleepiness = Math.max(68, player.needs.sleepiness - 22);
-        player.needs.energy = Math.min(45, player.needs.energy + 20);
-        player.consecutiveWakeHours = Math.max(12.0, player.consecutiveWakeHours - 6.0);
+        player.needs.sleepiness = Math.max(65, player.needs.sleepiness - 25);
+        player.needs.energy = Math.min(50, player.needs.energy + 25);
+        player.consecutiveWakeHours = Math.max(14.0, player.consecutiveWakeHours - 10.0);
 
         addPlayerNotification(
           player,
-          'ВЫ ПОТЕРЯЛИ СОЗНАНИЕ ОТ ПРЕДЕЛЬНОГО ИСТОЩЕНИЯ! Организм принудительно отключился для микросна.',
+          'ВЫ ОТКЛЮЧИЛИСЬ ОТ КРИТИЧЕСКОГО НЕДОСЫПА! Организм взял паузу на микросон.',
           'warning'
         );
       }

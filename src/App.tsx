@@ -200,7 +200,7 @@ import {
   updateBedSleepCycle, 
   finishSleep 
 } from './bedSleepSystem';
-import { toggleApartmentLock, getApartmentById, getCityApartments, resetCityApartmentsForWorld } from './propertySystem';
+import { toggleApartmentLock, getApartmentById, getCityApartments, resetCityApartmentsForWorld, hasPlayerApartmentKey } from './propertySystem';
 import { 
   buildFurnitureStorageId, 
   getExistingFurnitureStorage, 
@@ -881,9 +881,8 @@ export default function App() {
   const calendarRef = useRef<GameCalendarState>(calendar);
   calendarRef.current = calendar;
 
-  const timeHourRef = useRef<number>(10.0);
-  timeHourRef.current = timeHour;
-  const displayTimeHourRef = useRef<number>(10.0);
+  const timeHourRef = useRef<number>(timeHour);
+  const displayTimeHourRef = useRef<number>(timeHour);
 
   const isTimeAutoCyclingRef = useRef<boolean>(true);
   isTimeAutoCyclingRef.current = isTimeAutoCycling;
@@ -8004,11 +8003,20 @@ export default function App() {
 
       case 'bed_sleep': {
         const { furn, aptId, bld, furnitureType } = target.data || {};
+        const effectiveAptId = aptId || p.insideApartmentId;
+        if (effectiveAptId) {
+          const apt = getApartmentById(effectiveAptId);
+          if (apt && !apt.isOwned && !hasPlayerApartmentKey(p, apt)) {
+            addPlayerNotification(p, 'Это чужая квартира. Вы не можете спать в чужой постели.', 'warning');
+            sound.playDeny();
+            break;
+          }
+        }
         const bedType = furnitureType || (furn ? furn.type : 'bed');
         const bedX = target.worldX ?? (furn ? (bld ? bld.x + furn.x : furn.x) : p.x);
         const bedY = target.worldY ?? (furn ? (bld ? bld.y + furn.y : furn.y) : p.y);
         const bldId = bld ? bld.id : (p.insideBuildingId || '');
-        const nextState = startLyingOnBed(p, bedType, bldId, bedX, bedY, timeHourRef.current, aptId);
+        const nextState = startLyingOnBed(p, bedType, bldId, bedX, bedY, timeHourRef.current, effectiveAptId || undefined);
         setBedSleepState(nextState);
         bedSleepStateRef.current = nextState;
         setVitalsRefreshTick(t => t + 1);
@@ -8231,10 +8239,50 @@ export default function App() {
         const zoneY = (bestZone && bestZone.y > 0) ? bestZone.y : (layout.height / 2 - 10);
         const zoneW = bestZone?.width ?? 20;
         const zoneH = bestZone?.height ?? 20;
-        const destX = bld.x + zoneX + zoneW / 2;
-        const destY = bld.y + (zoneY < layout.height / 2 ? zoneY + zoneH + 14 : zoneY - 14);
+
+        // Find the host room (entrance hall, lobby, stairwell) enclosing this zone
+        const hostRoom = layout.rooms?.find(r =>
+          r &&
+          zoneX + zoneW / 2 >= r.x &&
+          zoneX + zoneW / 2 <= r.x + r.width &&
+          zoneY + zoneH / 2 >= r.y &&
+          zoneY + zoneH / 2 <= r.y + r.height
+        );
+
+        let chosenRelX = zoneX + zoneW / 2;
+        let chosenRelY = zoneY + zoneH + 14;
+
+        if (hostRoom) {
+          const margin = 6;
+          const candidates = [
+            { x: zoneX + zoneW / 2, y: zoneY + zoneH + 14 }, // step down into hall
+            { x: zoneX + zoneW + 14, y: zoneY + zoneH / 2 }, // step right into hall
+            { x: zoneX + zoneW / 2, y: zoneY - 14 },          // step up into hall
+            { x: zoneX - 14, y: zoneY + zoneH / 2 },          // step left into hall
+          ];
+          const valid = candidates.find(c =>
+            c.x >= hostRoom.x + margin &&
+            c.x <= hostRoom.x + hostRoom.width - margin &&
+            c.y >= hostRoom.y + margin &&
+            c.y <= hostRoom.y + hostRoom.height - margin
+          );
+          if (valid) {
+            chosenRelX = valid.x;
+            chosenRelY = valid.y;
+          } else {
+            chosenRelX = hostRoom.x + hostRoom.width / 2;
+            chosenRelY = hostRoom.y + hostRoom.height / 2;
+          }
+        } else {
+          chosenRelY = zoneY < layout.height / 2 ? zoneY + zoneH + 14 : zoneY - 14;
+        }
+
+        const destX = bld.x + chosenRelX;
+        const destY = bld.y + chosenRelY;
         player.x = destX;
         player.y = destY;
+        player.isInsideApartment = false;
+        player.insideApartmentId = null;
 
         cameraRef.current.x = destX;
         cameraRef.current.y = destY;

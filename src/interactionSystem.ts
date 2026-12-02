@@ -1566,10 +1566,15 @@ export function findPointedInteraction(
             furn.type === 'jail_cot'
           ) {
             hasPrimaryFurnitureAction = true;
+            const isAptBed = furn.type === 'bed' || furn.type === 'kids_bed';
+            const apt = player.insideApartmentId ? getApartmentById(player.insideApartmentId) : undefined;
+            const hasKey = apt ? hasPlayerApartmentKey(player, apt) : false;
+            const isForeignApt = Boolean(isAptBed && player.isInsideApartment && apt && !apt.isOwned && !hasKey);
+
             tryAdd(
               {
                 type: 'bed_sleep',
-                actionTitle: 'Лечь на кровать',
+                actionTitle: isForeignApt ? 'Чужая кровать' : 'Лечь на кровать',
                 x: furnWorldX,
                 y: furnWorldY,
                 worldX: furnWorldX,
@@ -1584,6 +1589,7 @@ export function findPointedInteraction(
                   aptId: player.insideApartmentId,
                   worldX: furnWorldX,
                   worldY: furnWorldY,
+                  isForeignApt,
                 },
               },
               56,
