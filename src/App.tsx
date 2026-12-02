@@ -80,7 +80,8 @@ import {
   getAllBuildingEntrances,
   updateBreakablePropsAndLivingWorld,
   updatePlayerNeedsAndVitals,
-  updatePlayerPedestrianPhysics, 
+  updatePlayerPedestrianPhysics,
+  syncPlayerWithMovingParent,
   updateSkidMarksAndParticles, 
   updateVehiclePhysics,
   toggleTrailerHitch,
@@ -4705,8 +4706,22 @@ export default function App() {
             if (!player.needsHospitalEvacuation) {
               camera.targetX = player.x;
               camera.targetY = player.y;
-              camera.targetAngle = 0;
-              if (player.insideCarId || player.insideBusId) {
+              if (player.insideBusId) {
+                const bus = world.vehicles.find(v => v.id === player.insideBusId);
+                camera.targetAngle = bus ? bus.angle : 0;
+              } else if (player.insideCarId) {
+                const car = (world.rollingStock || []).find(c => c.id === player.insideCarId);
+                camera.targetAngle = car ? car.angle : 0;
+              } else if (player.sittingState?.type === 'bus_seat' && player.sittingState.targetId) {
+                const bus = world.vehicles.find(v => v.id === player.sittingState!.targetId);
+                camera.targetAngle = bus ? bus.angle : 0;
+              } else if (player.sittingState?.type === 'train_seat' && player.sittingState.targetId) {
+                const car = (world.rollingStock || []).find(c => c.id === player.sittingState!.targetId);
+                camera.targetAngle = car ? car.angle : 0;
+              } else {
+                camera.targetAngle = 0;
+              }
+              if (player.insideCarId || player.insideBusId || player.sittingState?.type === 'bus_seat' || player.sittingState?.type === 'train_seat') {
                 camera.targetZoom = 2.4 * userZoomFactorRef.current;
               } else {
                 camera.targetZoom = 1.3 * userZoomFactorRef.current;
@@ -5280,6 +5295,25 @@ export default function App() {
           }
         }
 
+        // Sync player walking or seated inside a vehicle with this frame's updated vehicle pose (zero-lag lock)
+        if (!player.isInVehicle) {
+          const ridingBusId =
+            player.sittingState?.type === 'bus_seat' && player.sittingState.targetId
+              ? player.sittingState.targetId
+              : player.insideBusId;
+          if (ridingBusId) {
+            const bus = world.vehicles.find(v => v.id === ridingBusId);
+            if (bus) {
+              syncPlayerWithMovingParent(player, bus, true);
+              if (!player.needsHospitalEvacuation) {
+                camera.targetX = player.x;
+                camera.targetY = player.y;
+                camera.targetAngle = bus.angle;
+              }
+            }
+          }
+        }
+
         // Survival & Needs Simulation (Hunger, Thirst, Fatigue, Sleepiness, Health)
         updatePlayerNeedsAndVitals(player, world, dt, input, timeHourRef.current);
 
@@ -5801,7 +5835,13 @@ export default function App() {
         }
 
         // 8.5. Smooth Camera Lerp with velocity-responsive tracking
-        if (player.insideCarId || player.insideBusId) {
+        const isRidingMovingParent = Boolean(
+          player.insideCarId ||
+          player.insideBusId ||
+          player.sittingState?.type === 'bus_seat' ||
+          player.sittingState?.type === 'train_seat'
+        );
+        if (isRidingMovingParent) {
           // Direct rock-solid tracking while inside train or bus eliminates all camera interpolation lag and jitter
           camera.x = player.x;
           camera.y = player.y;
@@ -5868,7 +5908,7 @@ export default function App() {
         let angleDiff = (camera.targetAngle - camera.angle) % (Math.PI * 2);
         if (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
         if (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-        const rotSpeed = player.isInVehicle ? 3.0 : 1.5;
+        const rotSpeed = player.isInVehicle ? 3.0 : isRidingMovingParent ? 5.5 : 1.5;
         camera.angle += angleDiff * Math.min(1.0, rotSpeed * dt);
         const tPhysEnd = performance.now();
 
@@ -6942,6 +6982,11 @@ export default function App() {
 
         player.isInVehicle = true;
         player.currentVehicleId = closestVeh.id;
+        player.insideBusId = null;
+        player.busLocalX = undefined;
+        player.busLocalY = undefined;
+        player.sittingState = null;
+        (player as any)._parentTrack = undefined;
         player.x = closestVeh.x;
         player.y = closestVeh.y;
 
@@ -6988,8 +7033,16 @@ export default function App() {
 
           p.x = bus.x + p.busLocalX * cos - p.busLocalY * sin;
           p.y = bus.y + p.busLocalX * sin + p.busLocalY * cos;
+          p.angle = bus.angle;
+          p.aimAngle = bus.angle;
           p.vx = 0;
           p.vy = 0;
+          (p as any)._parentTrack = {
+            id: bus.id,
+            angle: bus.angle,
+            vx: typeof bus.vx === 'number' ? bus.vx : Math.cos(bus.angle) * (bus.speed || 0),
+            vy: typeof bus.vy === 'number' ? bus.vy : Math.sin(bus.angle) * (bus.speed || 0),
+          };
 
           camera.shakeTimer = 0;
           camera.shakeIntensity = 0;
@@ -6997,6 +7050,7 @@ export default function App() {
           camera.y = p.y;
           camera.targetX = p.x;
           camera.targetY = p.y;
+          camera.targetAngle = bus.angle;
           camera.zoom = 2.4 * userZoomFactorRef.current;
           camera.targetZoom = 2.4 * userZoomFactorRef.current;
 
@@ -7021,6 +7075,7 @@ export default function App() {
 
           p.insideBusId = null;
           p.sittingState = null;
+          (p as any)._parentTrack = undefined;
           world.player = p;
 
           p.x = bus.x + exitLocalX * cos - exitLocalY * sin;
@@ -7035,6 +7090,7 @@ export default function App() {
           camera.y = p.y;
           camera.targetX = p.x;
           camera.targetY = p.y;
+          camera.targetAngle = 0;
           camera.zoom = 1.3 * userZoomFactorRef.current;
           camera.targetZoom = 1.3 * userZoomFactorRef.current;
 
@@ -7044,6 +7100,7 @@ export default function App() {
         } else {
           p.insideBusId = null;
           p.sittingState = null;
+          (p as any)._parentTrack = undefined;
         }
         break;
       }
@@ -7096,7 +7153,32 @@ export default function App() {
 
       case 'sit_seat': {
         if (target.data) {
-          sitPlayerOnSeat(p, target.data);
+          const seatData = { ...target.data };
+          let parentAngle: number | undefined;
+          if (seatData.type === 'bus_seat' && seatData.targetId) {
+            const bus = (world.vehicles || []).find(v => v.id === seatData.targetId);
+            if (bus) {
+              const cos = Math.cos(bus.angle);
+              const sin = Math.sin(bus.angle);
+              const lx = seatData.localX ?? 0;
+              const ly = seatData.localY ?? 0;
+              seatData.worldX = bus.x + lx * cos - ly * sin;
+              seatData.worldY = bus.y + lx * sin + ly * cos;
+              parentAngle = bus.angle;
+            }
+          } else if (seatData.type === 'train_seat' && seatData.targetId) {
+            const car = (world.rollingStock || []).find(c => c.id === seatData.targetId);
+            if (car) {
+              const cos = Math.cos(car.angle);
+              const sin = Math.sin(car.angle);
+              const lx = seatData.localX ?? 0;
+              const ly = seatData.localY ?? 0;
+              seatData.worldX = car.x + lx * cos - ly * sin;
+              seatData.worldY = car.y + lx * sin + ly * cos;
+              parentAngle = car.angle;
+            }
+          }
+          sitPlayerOnSeat(p, seatData, parentAngle);
           world.player = p;
         }
         break;
@@ -7118,6 +7200,7 @@ export default function App() {
           
           // Instantly assign inside state so collision physics treats the player as inside carriage
           p.insideCarId = car.id;
+          p.sittingState = null;
           world.player = p;
 
           // Place player in local coordinates relative to the carriage inside the entered vestibule
@@ -7135,8 +7218,16 @@ export default function App() {
           // Immediately compute player world position inside the carriage
           p.x = car.x + p.carLocalX * cos - p.carLocalY * sin;
           p.y = car.y + p.carLocalX * sin + p.carLocalY * cos;
+          p.angle = car.angle;
+          p.aimAngle = car.angle;
           p.vx = 0;
           p.vy = 0;
+          (p as any)._parentTrack = {
+            id: car.id,
+            angle: car.angle,
+            vx: Math.cos(car.angle) * (car.speed || 0),
+            vy: Math.sin(car.angle) * (car.speed || 0),
+          };
 
           // Clear any trauma camera shake or panic jitter from standing near tracks
           camera.shakeTimer = 0;
@@ -7145,6 +7236,7 @@ export default function App() {
           camera.y = p.y;
           camera.targetX = p.x;
           camera.targetY = p.y;
+          camera.targetAngle = car.angle;
           camera.zoom = 2.4 * userZoomFactorRef.current;
           camera.targetZoom = 2.4 * userZoomFactorRef.current;
 
@@ -7170,6 +7262,8 @@ export default function App() {
           const exitLocalY = target.data?.exitLocalY ?? ((p.carLocalY ?? 0) <= 0 ? -car.width / 2 - 7 : car.width / 2 + 7);
 
           p.insideCarId = null;
+          p.sittingState = null;
+          (p as any)._parentTrack = undefined;
           world.player = p;
 
           p.x = car.x + exitLocalX * cos - exitLocalY * sin;
@@ -7184,6 +7278,7 @@ export default function App() {
           camera.y = p.y;
           camera.targetX = p.x;
           camera.targetY = p.y;
+          camera.targetAngle = 0;
           camera.zoom = 1.3 * userZoomFactorRef.current;
           camera.targetZoom = 1.3 * userZoomFactorRef.current;
 
@@ -7192,6 +7287,8 @@ export default function App() {
           }, 180);
         } else {
           p.insideCarId = null;
+          p.sittingState = null;
+          (p as any)._parentTrack = undefined;
         }
         break;
       }

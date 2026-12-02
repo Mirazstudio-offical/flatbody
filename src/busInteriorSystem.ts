@@ -1933,6 +1933,59 @@ export function constrainPlayerToBusInterior(
     }
   }
 
+  // Resolve collision against solid interior furniture/shelves that leave clear aisles
+  const furnitureBoxes: { minX: number; maxX: number; minY: number; maxY: number }[] = [];
+  if (van) {
+    if (van.type === 'delivery_truck') {
+      furnitureBoxes.push(
+        { minX: van.minX + 1.8, maxX: van.maxX - 2.0, minY: van.minY + 0.4, maxY: van.minY + 3.2 },
+        { minX: van.minX + 1.8, maxX: van.maxX - 2.0, minY: van.maxY - 3.2, maxY: van.maxY - 0.4 }
+      );
+    } else if (van.type === 'van_camper') {
+      furnitureBoxes.push({
+        minX: van.minX + 7.5,
+        maxX: van.maxX - 1.5,
+        minY: van.minY + 0.4,
+        maxY: van.minY + 3.6,
+      });
+      const dinX1 = van.minX + 7.5;
+      const dinX2 = Math.min(van.maxX - 1.5, van.sideDoorX - van.sideDoorHalf - 1.0);
+      if (dinX2 - dinX1 > 5.5) {
+        furnitureBoxes.push({
+          minX: dinX1,
+          maxX: dinX2,
+          minY: van.maxY - 3.6,
+          maxY: van.maxY - 0.4,
+        });
+      }
+    }
+  }
+
+  for (const box of furnitureBoxes) {
+    const closestX = Math.max(box.minX, Math.min(px, box.maxX));
+    const closestY = Math.max(box.minY, Math.min(py, box.maxY));
+    const distDx = px - closestX;
+    const distDy = py - closestY;
+    const distSq = distDx * distDx + distDy * distDy;
+    const minDist = playerRadius + 0.35;
+    if (distSq < minDist * minDist && distSq > 0.0001) {
+      const dist = Math.sqrt(distSq);
+      const overlap = minDist - dist;
+      px += (distDx / dist) * overlap;
+      py += (distDy / dist) * overlap;
+    } else if (distSq <= 0.0001) {
+      const dLeft = px - box.minX;
+      const dRight = box.maxX - px;
+      const dTop = py - box.minY;
+      const dBottom = box.maxY - py;
+      const minD = Math.min(dLeft, dRight, dTop, dBottom);
+      if (minD === dLeft) px = box.minX - minDist;
+      else if (minD === dRight) px = box.maxX + minDist;
+      else if (minD === dTop) py = box.minY - minDist;
+      else py = box.maxY + minDist;
+    }
+  }
+
   player.busLocalX = px;
   player.busLocalY = py;
 }
@@ -2013,13 +2066,33 @@ export function getTrainCoachSeats(car: RollingStockCar): BusSeat[] {
  */
 export function sitPlayerOnSeat(
   player: Player,
-  seatState: PlayerSeatState
+  seatState: PlayerSeatState,
+  parentAngle?: number
 ): void {
   player.sittingState = seatState;
   player.speed = 0;
   player.vx = 0;
   player.vy = 0;
-  player.angle = seatState.angle;
+
+  if (seatState.type === 'bus_seat') {
+    if (seatState.targetId && !player.insideBusId) {
+      player.insideBusId = seatState.targetId;
+    }
+    if (typeof seatState.localX === 'number') player.busLocalX = seatState.localX;
+    if (typeof seatState.localY === 'number') player.busLocalY = seatState.localY;
+    player.angle = (parentAngle ?? 0) + (seatState.angle || 0);
+  } else if (seatState.type === 'train_seat') {
+    if (seatState.targetId && !player.insideCarId) {
+      player.insideCarId = seatState.targetId;
+    }
+    if (typeof seatState.localX === 'number') player.carLocalX = seatState.localX;
+    if (typeof seatState.localY === 'number') player.carLocalY = seatState.localY;
+    player.angle = (parentAngle ?? 0) + (seatState.angle || 0);
+  } else {
+    player.angle = seatState.angle;
+  }
+
+  player.aimAngle = player.angle;
   player.x = seatState.worldX;
   player.y = seatState.worldY;
 
@@ -2032,6 +2105,20 @@ export function sitPlayerOnSeat(
  */
 export function standPlayerUp(player: Player): void {
   if (!player.sittingState) return;
+  const seat = player.sittingState;
+  if (seat.type === 'bus_seat' && seat.targetId) {
+    if (!player.insideBusId) player.insideBusId = seat.targetId;
+    if (typeof seat.localX === 'number') player.busLocalX = seat.localX;
+    if (typeof seat.localY === 'number') player.busLocalY = seat.localY;
+  } else if (seat.type === 'train_seat' && seat.targetId) {
+    if (!player.insideCarId) player.insideCarId = seat.targetId;
+    if (typeof seat.localX === 'number') player.carLocalX = seat.localX;
+    if (typeof seat.localY === 'number') player.carLocalY = seat.localY;
+  }
   player.sittingState = null;
+  player.vx = 0;
+  player.vy = 0;
+  player.speed = 0;
+  player.aimAngle = player.angle;
   sound.playUseItem();
 }

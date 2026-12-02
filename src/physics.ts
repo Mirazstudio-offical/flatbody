@@ -2,7 +2,7 @@ import { CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefau
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection } from './types';
 import { getBuildingLayout, constrainPlayerToInterior } from './buildingInteriors';
-import { constrainPlayerToBusInterior } from './busInteriorSystem';
+import { constrainPlayerToBusInterior, getTruckBodyInteriorLayout } from './busInteriorSystem';
 import { sound } from './audio';
 import { isPtoOn, hasPtoDrive, getPtoWorkingRPM } from './ptoSystem';
 import { isVehicleVacuumTruck, resolveVehicleTruckFrameAndBody } from './truckChassisVariants';
@@ -5521,6 +5521,94 @@ function getCachedFireProps(world: GameWorld): StreetProp[] {
   return _firePropsCache;
 }
 
+function normalizeAngleDelta(a: number): number {
+  let d = a % (Math.PI * 2);
+  if (d < -Math.PI) d += Math.PI * 2;
+  if (d > Math.PI) d -= Math.PI * 2;
+  return d;
+}
+
+/**
+ * Synchronizes a passenger walking or sitting inside a moving vehicle/train carriage
+ * with the parent's updated position, heading rotation, and local-frame velocity.
+ */
+export function syncPlayerWithMovingParent(
+  player: Player,
+  parent: Vehicle | RollingStockCar,
+  isVehicle: boolean
+): void {
+  const parentVx = typeof (parent as any).vx === 'number'
+    ? (parent as any).vx
+    : Math.cos(parent.angle) * (parent.speed || 0);
+  const parentVy = typeof (parent as any).vy === 'number'
+    ? (parent as any).vy
+    : Math.sin(parent.angle) * (parent.speed || 0);
+
+  const track = (player as any)._parentTrack as
+    | { id: string; angle: number; vx: number; vy: number }
+    | undefined;
+
+  if (track && track.id === parent.id) {
+    const dAngle = normalizeAngleDelta(parent.angle - track.angle);
+    if (Math.abs(dAngle) > 1e-7) {
+      player.angle = normalizeAngleDelta(player.angle + dAngle);
+      if (player.aimAngle !== undefined) {
+        player.aimAngle = normalizeAngleDelta(player.aimAngle + dAngle);
+      }
+      const c = Math.cos(dAngle);
+      const s = Math.sin(dAngle);
+      const nvx = (player.vx || 0) * c - (player.vy || 0) * s;
+      const nvy = (player.vx || 0) * s + (player.vy || 0) * c;
+      player.vx = nvx;
+      player.vy = nvy;
+    }
+    track.angle = parent.angle;
+  } else {
+    (player as any)._parentTrack = {
+      id: parent.id,
+      angle: parent.angle,
+      vx: parentVx,
+      vy: parentVy,
+    };
+  }
+
+  const cos = Math.cos(parent.angle);
+  const sin = Math.sin(parent.angle);
+  const seat = player.sittingState;
+  const isSeatedInParent = Boolean(
+    seat &&
+    seat.targetId === parent.id &&
+    ((isVehicle && seat.type === 'bus_seat') || (!isVehicle && seat.type === 'train_seat'))
+  );
+
+  if (isSeatedInParent && seat) {
+    const lx = seat.localX ?? 0;
+    const ly = seat.localY ?? 0;
+    player.x = parent.x + lx * cos - ly * sin;
+    player.y = parent.y + lx * sin + ly * cos;
+    player.angle = normalizeAngleDelta(parent.angle + (seat.angle || 0));
+    player.aimAngle = player.angle;
+    seat.worldX = player.x;
+    seat.worldY = player.y;
+    if (isVehicle) {
+      player.busLocalX = lx;
+      player.busLocalY = ly;
+    } else {
+      player.carLocalX = lx;
+      player.carLocalY = ly;
+    }
+    if ((player as any)._parentTrack) {
+      (player as any)._parentTrack.vx = parentVx;
+      (player as any)._parentTrack.vy = parentVy;
+    }
+  } else if ((isVehicle && player.insideBusId === parent.id) || (!isVehicle && player.insideCarId === parent.id)) {
+    const lx = isVehicle ? (player.busLocalX ?? 0) : (player.carLocalX ?? 0);
+    const ly = isVehicle ? (player.busLocalY ?? 0) : (player.carLocalY ?? 0);
+    player.x = parent.x + lx * cos - ly * sin;
+    player.y = parent.y + lx * sin + ly * cos;
+  }
+}
+
 export function updatePlayerPedestrianPhysics(
   player: Player,
   input: InputState,
@@ -5590,6 +5678,16 @@ export function updatePlayerPedestrianPhysics(
     if (input.forward || input.backward || input.left || input.right || input.jump || input.handbrake) {
       player.sittingState = null;
       justStoodUp = true;
+      player.aimAngle = player.angle;
+      if (seat.type === 'bus_seat' && seat.targetId) {
+        if (!player.insideBusId) player.insideBusId = seat.targetId;
+        if (typeof seat.localX === 'number') player.busLocalX = seat.localX;
+        if (typeof seat.localY === 'number') player.busLocalY = seat.localY;
+      } else if (seat.type === 'train_seat' && seat.targetId) {
+        if (!player.insideCarId) player.insideCarId = seat.targetId;
+        if (typeof seat.localX === 'number') player.carLocalX = seat.localX;
+        if (typeof seat.localY === 'number') player.carLocalY = seat.localY;
+      }
       sound.playUseItem();
     } else {
       // First-principles physiological recovery while sitting:
@@ -5611,22 +5709,12 @@ export function updatePlayerPedestrianPhysics(
           ? (world.vehicles || []).find(v => v.id === seat.targetId)
           : (world.rollingStock || []).find(c => c.id === seat.targetId);
         if (parent) {
-          const cos = Math.cos(parent.angle);
-          const sin = Math.sin(parent.angle);
-          const lx = seat.localX ?? 0;
-          const ly = seat.localY ?? 0;
-          player.x = parent.x + lx * cos - ly * sin;
-          player.y = parent.y + lx * sin + ly * cos;
-          player.angle = parent.angle + (seat.angle || 0);
-          if (seat.type === 'bus_seat') {
-            player.busLocalX = lx;
-            player.busLocalY = ly;
-          } else {
-            player.carLocalX = lx;
-            player.carLocalY = ly;
-          }
+          syncPlayerWithMovingParent(player, parent, seat.type === 'bus_seat');
         } else {
           player.sittingState = null;
+          if (seat.type === 'bus_seat') player.insideBusId = null;
+          else player.insideCarId = null;
+          (player as any)._parentTrack = undefined;
         }
       } else {
         player.x = seat.worldX;
@@ -5662,6 +5750,12 @@ export function updatePlayerPedestrianPhysics(
     : null;
 
   const isIndoors = Boolean(insideBus || insideCar || insideBld);
+  if (!insideBus && !insideCar) {
+    (player as any)._parentTrack = undefined;
+  } else if (insideCar) {
+    // Trains advance before player physics; apply carriage rotation to player heading & local velocity now
+    syncPlayerWithMovingParent(player, insideCar, false);
+  }
 
   // Decay jump recovery cooldown & landing knee compression
   if ((player.jumpCooldown || 0) > 0) {
@@ -5766,8 +5860,15 @@ export function updatePlayerPedestrianPhysics(
     (hunger < 18 ? 0.86 : 1.0) *
     (coreTemp < 35.3 ? 0.82 : 1.0)
   );
-  const sprintBasePx = 54 + (114 - 54) * Math.min(1.0, anaerobicCapacity);
-  const walkBasePx = 30 * walkPhysioMod;
+  let sprintBasePx = 54 + (114 - 54) * Math.min(1.0, anaerobicCapacity);
+  let walkBasePx = 30 * walkPhysioMod;
+  if (insideBus) {
+    walkBasePx = Math.min(walkBasePx, 25);
+    sprintBasePx = Math.min(sprintBasePx, 46);
+  } else if (insideCar) {
+    walkBasePx = Math.min(walkBasePx, 28);
+    sprintBasePx = Math.min(sprintBasePx, 58);
+  }
 
   const clothingFactor = Math.max(0.45, 1.0 - mPenalty * 0.0065);
   const mobilityFactor = clothingFactor * weightPenalty;
@@ -6011,7 +6112,9 @@ export function updatePlayerPedestrianPhysics(
   // TRUE BALLISTIC 3D VERTICAL JUMP (Space key on foot)
   // ---------------------------------------------------------------------------
   const wantsJump = Boolean(input.jump || input.handbrake);
-  if (wantsJump && !justStoodUp && !player.isJumping && (player.jumpCooldown || 0) <= 0 && !player.isSwimming && pWaterDepth < 0.55) {
+  const truckBedLayout = insideBus ? getTruckBodyInteriorLayout(insideBus) : null;
+  const inEnclosedVehicle = Boolean(insideCar || (insideBus && !(truckBedLayout && (truckBedLayout.isOpenBed || truckBedLayout.isTipper))));
+  if (wantsJump && !justStoodUp && !inEnclosedVehicle && !player.isJumping && (player.jumpCooldown || 0) <= 0 && !player.isSwimming && pWaterDepth < 0.55) {
     if (hasFracture) {
       const nowMs = Date.now();
       const lastWarn = (player as any)._lastFractureJumpWarn || 0;
@@ -6189,6 +6292,56 @@ export function updatePlayerPedestrianPhysics(
       if (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
       if (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
       player.angle += angleDiff * Math.min(1.0, (player.isSwimming ? 7 : 18) * dt);
+    }
+  }
+
+  // Inertial / centrifugal sway inside accelerating, braking, or sharply cornering vehicles
+  const activeMovingParent = insideBus ?? insideCar;
+  if (activeMovingParent && dt > 0.0001) {
+    const curPVx = typeof (activeMovingParent as any).vx === 'number'
+      ? (activeMovingParent as any).vx
+      : Math.cos(activeMovingParent.angle) * (activeMovingParent.speed || 0);
+    const curPVy = typeof (activeMovingParent as any).vy === 'number'
+      ? (activeMovingParent as any).vy
+      : Math.sin(activeMovingParent.angle) * (activeMovingParent.speed || 0);
+    const track = (player as any)._parentTrack as
+      | { id: string; angle: number; vx: number; vy: number }
+      | undefined;
+
+    if (track && track.id === activeMovingParent.id) {
+      const dvx = curPVx - track.vx;
+      const dvy = curPVy - track.vy;
+      const ax = dvx / dt;
+      const ay = dvy / dt;
+      const accelMag = Math.hypot(ax, ay);
+      const braceThreshold = 62; // ~0.4g human leg/handrail bracing threshold
+      if (accelMag > braceThreshold) {
+        const excessFrac = (accelMag - braceThreshold) / accelMag;
+        const inertialScale = 0.28;
+        const impX = -ax * excessFrac * inertialScale * dt;
+        const impY = -ay * excessFrac * inertialScale * dt;
+        const impMag = Math.hypot(impX, impY);
+        const maxImpulse = 65;
+        if (impMag > maxImpulse) {
+          player.vx += (impX / impMag) * maxImpulse;
+          player.vy += (impY / impMag) * maxImpulse;
+        } else {
+          player.vx += impX;
+          player.vy += impY;
+        }
+        if (Math.hypot(dvx, dvy) > 140) {
+          player.landingImpact = Math.max(player.landingImpact || 0, 0.45);
+        }
+      }
+      track.vx = curPVx;
+      track.vy = curPVy;
+    } else {
+      (player as any)._parentTrack = {
+        id: activeMovingParent.id,
+        angle: activeMovingParent.angle,
+        vx: curPVx,
+        vy: curPVy,
+      };
     }
   }
 
