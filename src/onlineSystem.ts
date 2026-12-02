@@ -345,7 +345,7 @@ async function hashAccountPassword(salt: string, password: string): Promise<stri
 
 export interface SyncTrafficVehicle {
   id: string;
-  type: CarType;
+  type?: CarType;
   x: number;
   y: number;
   vx: number;
@@ -353,7 +353,7 @@ export interface SyncTrafficVehicle {
   angle: number;
   speed: number;
   steerAngle?: number;
-  color: string;
+  color?: string;
   roofColor?: string;
   headlightsOn?: boolean;
   brakeLightsOn?: boolean;
@@ -370,9 +370,9 @@ export interface SyncPedestrian {
   angle: number;
   speed: number;
   walkCycle: number;
-  skinColor: string;
-  shirtColor: string;
-  pantsColor: string;
+  skinColor?: string;
+  shirtColor?: string;
+  pantsColor?: string;
   hairColor?: string;
 }
 
@@ -403,7 +403,9 @@ export type NetworkPacket =
   | { type: 'kick'; packetId: string; reason: string; targetPeerId?: string }
   | { type: 'teleport'; packetId: string; x: number; y: number; reason?: string; targetPeerId?: string }
   | { type: 'player_save_upload'; packetId: string; peerId: string; nickname: string; save: ServerPlayerSaveRecord }
-  | { type: 'player_save_restore'; packetId: string; save: ServerPlayerSaveRecord; targetPeerId?: string };
+  | { type: 'player_save_restore'; packetId: string; save: ServerPlayerSaveRecord; targetPeerId?: string }
+  | { type: 'ping'; packetId: string; peerId: string; ts: number; lastPingMs?: number; targetPeerId?: string }
+  | { type: 'pong'; packetId: string; peerId: string; ts: number; targetPeerId?: string };
 
 export type OnlineStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
@@ -411,8 +413,10 @@ class OnlineManager {
   private peer: Peer | null = null;
   private broadcastChannel: BroadcastChannel | null = null;
   private connections: Map<string, DataConnection> = new Map();
+  private fastConnections: Map<string, DataConnection> = new Map();
   private recentPacketIds: Set<string> = new Set();
   private packetCounter: number = 0;
+  private shortPeerTag: string = Math.random().toString(36).slice(2, 6);
 
   public status: OnlineStatus = 'disconnected';
   public errorMessage: string | null = null;
@@ -421,14 +425,27 @@ class OnlineManager {
   public isHost: boolean = false;
   public localPeerId: string = '';
   public localPlayerName: string = '';
+  public hostPingMs: number | null = null;
 
   public remotePlayers: Map<string, RemotePlayerState> = new Map();
   private cachedRemotePlayersArr: RemotePlayerState[] = [];
   private remotePlayersDirty: boolean = true;
   private lastSyncedDamageSig: string = '';
   private lastFullDamageSentAt: number = 0;
+  private lastAppearanceSig: string = '';
+  private lastAppearanceSentAt: number = 0;
+  private forceFullSyncNext: boolean = false;
+  private lastFullLocalPlayerState: RemotePlayerState | null = null;
   private syncVehByIdMap: Map<string, Vehicle> = new Map();
   private syncPedByIdMap: Map<string, Pedestrian> = new Map();
+  private knownTrafficVehByPeer: Map<string, Set<string>> = new Map();
+  private knownTrafficPedByPeer: Map<string, Set<string>> = new Map();
+  private lastAppliedTrafficSeq: number = 0;
+  private syncedTrafficVehs: Vehicle[] = [];
+  private syncedTrafficVehIds: Set<string> = new Set();
+  private syncedPeds: Pedestrian[] = [];
+  private lastAppliedRemoteDamageAt: Map<string, number> = new Map();
+  private relayThrottleByPair: Map<string, number> = new Map();
   public chatMessages: ChatMessage[] = [];
   public speechBubbles: Map<string, SpeechBubble> = new Map();
 
@@ -464,6 +481,7 @@ class OnlineManager {
   private listeners: Set<() => void> = new Set();
   private syncTimer: number = 0;
   private worldSyncTimer: number = 0;
+  private pingTimer: number = 0;
   private lastHonkingVehicles: Set<string> = new Set();
 
   constructor() {
@@ -527,6 +545,12 @@ class OnlineManager {
       } catch {}
     }
     this.peer = null;
+    this.fastConnections.forEach((conn) => {
+      try {
+        conn.close();
+      } catch {}
+    });
+    this.fastConnections.clear();
     this.connections.forEach((conn) => {
       try {
         conn.close();
@@ -713,13 +737,18 @@ class OnlineManager {
     }
   }
 
-  private connectToPeer(targetPeerId: string) {
+  private connectToPeer(targetPeerId: string, fast: boolean = false) {
     if (!this.peer || this.peer.destroyed || targetPeerId === this.localPeerId) return;
-    if (this.connections.has(targetPeerId)) return;
+    if (fast) {
+      if (this.fastConnections.has(targetPeerId)) return;
+    } else {
+      if (this.connections.has(targetPeerId)) return;
+    }
 
     try {
       const conn = this.peer.connect(targetPeerId, {
-        reliable: true
+        reliable: !fast,
+        label: fast ? 'fast' : 'ctrl'
       });
       this.setupConnectionHandlers(conn);
     } catch (err) {
@@ -728,10 +757,17 @@ class OnlineManager {
   }
 
   private setupConnectionHandlers(conn: DataConnection) {
+    const isFast = conn.label === 'fast';
+
     conn.on('open', () => {
+      if (isFast) {
+        this.fastConnections.set(conn.peer, conn);
+        return;
+      }
+
       this.connections.set(conn.peer, conn);
 
-      // Guest initiates handshake with join packet; host waits for join before authorizing & sharing room_info
+      // Guest initiates handshake with join packet and opens secondary unreliable channel for high-frequency sync
       if (!this.isHost) {
         conn.send({
           type: 'join',
@@ -739,6 +775,7 @@ class OnlineManager {
           peerId: this.localPeerId,
           name: this.localPlayerName
         } as NetworkPacket);
+        this.connectToPeer(conn.peer, true);
       }
 
       this.notify();
@@ -749,11 +786,28 @@ class OnlineManager {
     });
 
     conn.on('close', () => {
+      if (isFast) {
+        if (this.fastConnections.get(conn.peer) === conn) {
+          this.fastConnections.delete(conn.peer);
+        }
+        return;
+      }
+
       // Closed by us (leaveRoom / reconnect) -> the connection is no longer the registered one
       const wasActive = this.connections.get(conn.peer) === conn;
       const lostHost = wasActive && !this.isHost && this.status === 'connected' &&
         conn.peer === `m2d_${this.roomCode}_host`;
-      this.connections.delete(conn.peer);
+      if (wasActive) {
+        this.connections.delete(conn.peer);
+      }
+      const fastConn = this.fastConnections.get(conn.peer);
+      if (fastConn) {
+        try { fastConn.close(); } catch {}
+        this.fastConnections.delete(conn.peer);
+      }
+      this.knownTrafficVehByPeer.delete(conn.peer);
+      this.knownTrafficPedByPeer.delete(conn.peer);
+      this.lastAppliedRemoteDamageAt.delete(conn.peer);
       this.authenticatedPeers.delete(conn.peer);
       this.pendingAuthPeers.delete(conn.peer);
       this.activeNickByPeer.delete(conn.peer);
@@ -773,15 +827,40 @@ class OnlineManager {
 
     conn.on('error', (err) => {
       console.warn('[OnlineManager] Connection error with', conn.peer, err);
-      this.connections.delete(conn.peer);
+      if (isFast) {
+        if (this.fastConnections.get(conn.peer) === conn) {
+          this.fastConnections.delete(conn.peer);
+        }
+        return;
+      }
+      if (this.connections.get(conn.peer) === conn) {
+        this.connections.delete(conn.peer);
+      }
+      this.fastConnections.delete(conn.peer);
+      this.knownTrafficVehByPeer.delete(conn.peer);
+      this.knownTrafficPedByPeer.delete(conn.peer);
       this.authenticatedPeers.delete(conn.peer);
       this.pendingAuthPeers.delete(conn.peer);
       this.activeNickByPeer.delete(conn.peer);
     });
   }
 
-  private sendDirectPacket(targetPeerId: string | undefined, packet: NetworkPacket) {
-    const conn = targetPeerId ? this.connections.get(targetPeerId) : null;
+  private isConnCongested(conn: DataConnection, maxBufferedBytes: number): boolean {
+    const dc = (conn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
+    return Boolean(dc && typeof dc.bufferedAmount === 'number' && dc.bufferedAmount > maxBufferedBytes);
+  }
+
+  private getFastOrCtrlConn(peerId: string): DataConnection | undefined {
+    const fast = this.fastConnections.get(peerId);
+    if (fast && fast.open) return fast;
+    const ctrl = this.connections.get(peerId);
+    return ctrl && ctrl.open ? ctrl : undefined;
+  }
+
+  private sendDirectPacket(targetPeerId: string | undefined, packet: NetworkPacket, preferFast: boolean = false) {
+    const conn = targetPeerId
+      ? (preferFast ? this.getFastOrCtrlConn(targetPeerId) : this.connections.get(targetPeerId))
+      : null;
     if (conn && conn.open) {
       try {
         conn.send(packet);
@@ -799,6 +878,9 @@ class OnlineManager {
     this.pendingAuthPeers.delete(peerId);
     this.authenticatedPeers.add(peerId);
     this.activeNickByPeer.set(peerId, normNick);
+    this.knownTrafficVehByPeer.delete(peerId);
+    this.knownTrafficPedByPeer.delete(peerId);
+    this.forceFullSyncNext = true;
 
     this.sendDirectPacket(peerId, {
       type: 'auth_result',
@@ -832,6 +914,26 @@ class OnlineManager {
       targetPeerId: peerId
     });
 
+    // Push full cached states of Host + existing remote players immediately over reliable channel
+    if (this.lastFullLocalPlayerState) {
+      this.sendDirectPacket(peerId, {
+        type: 'sync',
+        packetId: this.nextPacketId(),
+        peerId: this.localPeerId,
+        player: this.lastFullLocalPlayerState
+      });
+    }
+    this.remotePlayers.forEach((rp) => {
+      if (rp.peerId !== peerId) {
+        this.sendDirectPacket(peerId, {
+          type: 'sync',
+          packetId: this.nextPacketId(),
+          peerId: rp.peerId,
+          player: rp
+        });
+      }
+    });
+
     // If the host has a server-side saved profile for this nickname, push it directly to the authenticated player
     if (this.serverSettings.savePlayerData !== false) {
       const serverSaves = loadServerPlayerSaves(this.roomCode);
@@ -847,6 +949,7 @@ class OnlineManager {
     }
 
     this.worldSyncTimer = 99;
+    this.syncTimer = 99;
     this.addSystemMessage(
       authMode === 'register'
         ? `${displayName} зарегистрировал аккаунт и вошел в комнату.`
@@ -1348,11 +1451,11 @@ class OnlineManager {
 
   private nextPacketId(): string {
     this.packetCounter++;
-    return `${this.localPeerId}_${Date.now()}_${this.packetCounter}`;
+    return `${this.shortPeerTag}_${this.packetCounter}`;
   }
 
   /**
-   * Broadcast packet across all WebRTC peer connections and local BroadcastChannel.
+   * Broadcast packet across reliable WebRTC peer connections and local BroadcastChannel.
    */
   public broadcastPacket(packet: NetworkPacket) {
     // Send over BroadcastChannel
@@ -1364,7 +1467,7 @@ class OnlineManager {
       }
     }
 
-    // Send to WebRTC connections
+    // Send to reliable WebRTC connections
     this.connections.forEach((conn) => {
       if (conn.open) {
         try {
@@ -1372,6 +1475,27 @@ class OnlineManager {
         } catch (err) {
           console.warn('[OnlineManager] Send error to', conn.peer, err);
         }
+      }
+    });
+  }
+
+  /**
+   * Broadcast high-frequency state over unordered fast DataChannels (with backpressure guard).
+   */
+  public broadcastFastPacket(packet: NetworkPacket, maxBufferedBytes: number = 65536) {
+    if (this.broadcastChannel) {
+      try {
+        this.broadcastChannel.postMessage(packet);
+      } catch {}
+    }
+
+    this.connections.forEach((ctrlConn, peerId) => {
+      const conn = this.fastConnections.get(peerId);
+      const sendConn = conn && conn.open ? conn : ctrlConn;
+      if (sendConn && sendConn.open && !this.isConnCongested(sendConn, maxBufferedBytes)) {
+        try {
+          sendConn.send(packet);
+        } catch {}
       }
     });
   }
@@ -1386,12 +1510,14 @@ class OnlineManager {
     // Ignore self packets
     if ('peerId' in packet && packet.peerId === this.localPeerId) return;
 
-    // Deduplicate packets
-    if (this.recentPacketIds.has(packet.packetId)) return;
-    this.recentPacketIds.add(packet.packetId);
-    if (this.recentPacketIds.size > 300) {
-      const first = this.recentPacketIds.values().next().value;
-      if (first) this.recentPacketIds.delete(first);
+    // Deduplicate packets (skip allocation churn for high-rate ping/pong)
+    if (packet.type !== 'ping' && packet.type !== 'pong') {
+      if (this.recentPacketIds.has(packet.packetId)) return;
+      this.recentPacketIds.add(packet.packetId);
+      if (this.recentPacketIds.size > 300) {
+        const first = this.recentPacketIds.values().next().value;
+        if (first) this.recentPacketIds.delete(first);
+      }
     }
 
     // Ignore targeted packets addressed to a different peer
@@ -1402,13 +1528,20 @@ class OnlineManager {
     const effectiveSenderId = senderPeerId || ('peerId' in packet ? packet.peerId : undefined);
 
     // Host firewall: block & do NOT relay any gameplay packets from peers that haven't completed auth
-    if (this.isHost && effectiveSenderId && packet.type !== 'join' && packet.type !== 'auth_submit' && packet.type !== 'leave') {
+    if (
+      this.isHost &&
+      effectiveSenderId &&
+      packet.type !== 'join' &&
+      packet.type !== 'auth_submit' &&
+      packet.type !== 'leave' &&
+      packet.type !== 'ping'
+    ) {
       if (this.serverSettings.passwordRequired && !this.authenticatedPeers.has(effectiveSenderId)) {
         return;
       }
     }
 
-    // Host relay: relay authenticated non-auth/non-admin packets to other authenticated clients
+    // Host relay: relay authenticated non-auth/non-admin packets to other authenticated clients (star topology)
     if (
       this.isHost &&
       source === 'webrtc' &&
@@ -1420,7 +1553,9 @@ class OnlineManager {
       packet.type !== 'kick' &&
       packet.type !== 'teleport' &&
       packet.type !== 'player_save_upload' &&
-      packet.type !== 'player_save_restore'
+      packet.type !== 'player_save_restore' &&
+      packet.type !== 'ping' &&
+      packet.type !== 'pong'
     ) {
       // Drop chat packets from muted players before relaying to others
       if (packet.type === 'chat') {
@@ -1444,13 +1579,44 @@ class OnlineManager {
           }
         }
       }
-      this.connections.forEach((conn, peer) => {
-        if (peer !== senderPeerId && conn.open) {
-          if (this.serverSettings.passwordRequired && !this.authenticatedPeers.has(peer)) return;
+
+      const isSyncPacket = packet.type === 'sync';
+      const hasFullAppearance = isSyncPacket && Boolean((packet.player as any)?.skinColor);
+      const senderState = isSyncPacket ? packet.player : null;
+      const nowRelay = isSyncPacket ? Date.now() : 0;
+
+      this.connections.forEach((ctrlConn, peer) => {
+        if (peer === senderPeerId || !ctrlConn.open) return;
+        if (this.serverSettings.passwordRequired && !this.authenticatedPeers.has(peer)) return;
+
+        if (isSyncPacket) {
+          // If sender is very far away from target peer (> 4500px) and this is a routine tick, throttle relay to ~4 Hz
+          if (!hasFullAppearance && senderState) {
+            const targetRp = this.remotePlayers.get(peer);
+            if (targetRp) {
+              const dx = senderState.x - targetRp.x;
+              const dy = senderState.y - targetRp.y;
+              if (dx * dx + dy * dy > 4500 * 4500) {
+                const pairKey = `${senderPeerId}->${peer}`;
+                const lastT = this.relayThrottleByPair.get(pairKey) || 0;
+                if (nowRelay - lastT < 250) return;
+                this.relayThrottleByPair.set(pairKey, nowRelay);
+              }
+            }
+          }
+
+          const sendConn = hasFullAppearance ? ctrlConn : this.getFastOrCtrlConn(peer);
+          if (!sendConn || !sendConn.open) return;
+          if (!hasFullAppearance && this.isConnCongested(sendConn, 65536)) return;
           try {
-            conn.send(packet);
+            sendConn.send(packet);
           } catch {}
+          return;
         }
+
+        try {
+          ctrlConn.send(packet);
+        } catch {}
       });
     }
 
@@ -1647,6 +1813,7 @@ class OnlineManager {
           this.authState = 'authenticated';
           this.authChallenge = null;
           this.authKickReason = null;
+          this.forceFullSyncNext = true;
           if (packet.settings) {
             this.serverSettings = { ...this.serverSettings, ...packet.settings };
           }
@@ -1737,40 +1904,97 @@ class OnlineManager {
       }
 
       case 'sync': {
-        const p = packet.player;
-        if (!p || p.peerId === this.localPeerId) return;
+        const incoming = packet.player;
+        if (!incoming || incoming.peerId === this.localPeerId) return;
 
         if (this.isHost && this.serverSettings.antiCheat !== 'none') {
-          let record = this.peerAntiCheatMap.get(p.peerId);
+          let record = this.peerAntiCheatMap.get(incoming.peerId);
           const nowTime = Date.now();
           if (record) {
-            const distMoved = Math.hypot(p.x - record.lastX, p.y - record.lastY);
+            const distMoved = Math.hypot(incoming.x - record.lastX, incoming.y - record.lastY);
             const timeDiff = (nowTime - record.lastTime) / 1000;
-            if (this.serverSettings.antiCheat === 'strict' && timeDiff > 0.02 && (distMoved / timeDiff) > 2500 && !p.isInVehicle) {
+            if (this.serverSettings.antiCheat === 'strict' && timeDiff > 0.02 && (distMoved / timeDiff) > 2500 && !incoming.isInVehicle) {
               record.violations++;
               if (record.violations > 5) return;
             }
-            record.lastX = p.x;
-            record.lastY = p.y;
+            record.lastX = incoming.x;
+            record.lastY = incoming.y;
             record.lastTime = nowTime;
           } else {
-            this.peerAntiCheatMap.set(p.peerId, { lastX: p.x, lastY: p.y, lastTime: nowTime, violations: 0 });
+            this.peerAntiCheatMap.set(incoming.peerId, { lastX: incoming.x, lastY: incoming.y, lastTime: nowTime, violations: 0 });
           }
         }
 
-        // Preserve previously synced heavy damage geometry arrays if omitted in a delta packet
-        const prevRemote = this.remotePlayers.get(p.peerId);
-        if (prevRemote?.vehicleState?.damage && p.vehicleState?.damage && prevRemote.vehicleState.id === p.vehicleState.id) {
-          if (!p.vehicleState.damage.scratches) {
-            p.vehicleState.damage.scratches = prevRemote.vehicleState.damage.scratches;
+        const prevRemote = this.remotePlayers.get(incoming.peerId);
+
+        // Rehydrate omitted static appearance/inventory fields from previous state
+        const p: RemotePlayerState = {
+          ...incoming,
+          skinColor: incoming.skinColor ?? prevRemote?.skinColor ?? '#f1c27d',
+          shirtColor: incoming.shirtColor ?? prevRemote?.shirtColor ?? '#3b82f6',
+          pantsColor: incoming.pantsColor ?? prevRemote?.pantsColor ?? '#1e293b',
+          hairColor: incoming.hairColor ?? prevRemote?.hairColor ?? '#3f2e21',
+          equippedClothing: incoming.equippedClothing ?? prevRemote?.equippedClothing ?? {},
+          leftHandItem: incoming.leftHandItem !== undefined ? incoming.leftHandItem : prevRemote?.leftHandItem,
+          rightHandItem: incoming.rightHandItem !== undefined ? incoming.rightHandItem : prevRemote?.rightHandItem,
+          activeHand: incoming.activeHand ?? prevRemote?.activeHand ?? 'right',
+          ping: incoming.ping !== undefined ? incoming.ping : prevRemote?.ping,
+          lastUpdated: Date.now()
+        };
+
+        if (p.vehicleState) {
+          const prevVeh = prevRemote?.vehicleState && prevRemote.vehicleState.id === p.vehicleState.id
+            ? prevRemote.vehicleState
+            : null;
+          const hadDamagePayload = Boolean(incoming.vehicleState?.damage);
+          if (!p.vehicleState.type) p.vehicleState.type = prevVeh?.type || 'sedan';
+          if (!p.vehicleState.color) p.vehicleState.color = prevVeh?.color || '#3b82f6';
+          if (!p.vehicleState.roofColor) p.vehicleState.roofColor = prevVeh?.roofColor || p.vehicleState.color;
+          if (!p.vehicleState.damage) {
+            p.vehicleState.damage = prevVeh?.damage || {
+              frontCrumple: 0, rearCrumple: 0, leftDent: 0, rightDent: 0,
+              frontLeftDent: 0, frontRightDent: 0, rearLeftDent: 0, rearRightDent: 0,
+              hoodBuckled: false, windshieldCracked: false, rearGlassCracked: false,
+              leftHeadlightBroken: false, rightHeadlightBroken: false,
+              leftTaillightBroken: false, rightTaillightBroken: false
+            };
+          } else if (prevVeh?.damage) {
+            if (!p.vehicleState.damage.scratches) {
+              p.vehicleState.damage.scratches = prevVeh.damage.scratches;
+            }
+            if (!p.vehicleState.damage.deformedVertices) {
+              p.vehicleState.damage.deformedVertices = prevVeh.damage.deformedVertices;
+            }
           }
-          if (!p.vehicleState.damage.deformedVertices) {
-            p.vehicleState.damage.deformedVertices = prevRemote.vehicleState.damage.deformedVertices;
+          (p as any)._damageSeq = hadDamagePayload
+            ? (((prevRemote as any)?._damageSeq || 0) + 1)
+            : ((prevRemote as any)?._damageSeq || 0);
+        }
+
+        if (p.trailerState) {
+          const prevTr = prevRemote?.trailerState && prevRemote.trailerState.id === p.trailerState.id
+            ? prevRemote.trailerState
+            : null;
+          if (!p.trailerState.type) p.trailerState.type = prevTr?.type || 'trailer_barrel';
+          if (!p.trailerState.color) p.trailerState.color = prevTr?.color || '#64748b';
+          if (!p.trailerState.roofColor) p.trailerState.roofColor = prevTr?.roofColor || p.trailerState.color;
+          if (!p.trailerState.damage) {
+            p.trailerState.damage = prevTr?.damage || {
+              frontCrumple: 0, rearCrumple: 0, leftDent: 0, rightDent: 0,
+              frontLeftDent: 0, frontRightDent: 0, rearLeftDent: 0, rearRightDent: 0,
+              hoodBuckled: false, windshieldCracked: false, rearGlassCracked: false,
+              leftHeadlightBroken: false, rightHeadlightBroken: false,
+              leftTaillightBroken: false, rightTaillightBroken: false
+            };
+          } else if (prevTr?.damage && !p.trailerState.damage.deformedVertices) {
+            p.trailerState.damage.deformedVertices = prevTr.damage.deformedVertices;
           }
         }
-        p.lastUpdated = Date.now();
+
         this.remotePlayers.set(p.peerId, p);
-        this.remotePlayersDirty = true;
+        if (!prevRemote) {
+          this.remotePlayersDirty = true;
+        }
         break;
       }
 
@@ -1855,15 +2079,42 @@ class OnlineManager {
       }
 
       case 'room_info': {
-        // Connect to peers listed by host if not connected yet
-        if (Array.isArray(packet.players)) {
-          packet.players.forEach((p) => {
-            if (p.peerId !== this.localPeerId && !this.connections.has(p.peerId)) {
-              this.connectToPeer(p.peerId);
-            }
-          });
-        }
+        // Host-star topology: guests do NOT open peer-to-peer mesh links to each other;
+        // Host relays player packets cleanly and pushes full state on join.
+        this.forceFullSyncNext = true;
         this.notify();
+        break;
+      }
+
+      case 'ping': {
+        if (!this.isHost) break;
+        const sender = effectiveSenderId || packet.peerId;
+        if (!sender) break;
+        if (typeof packet.lastPingMs === 'number') {
+          const rp = this.remotePlayers.get(sender);
+          if (rp) rp.ping = packet.lastPingMs;
+        }
+        this.sendDirectPacket(
+          sender,
+          {
+            type: 'pong',
+            packetId: this.nextPacketId(),
+            peerId: this.localPeerId,
+            ts: packet.ts,
+            targetPeerId: sender
+          },
+          true
+        );
+        break;
+      }
+
+      case 'pong': {
+        if (this.isHost) break;
+        if (typeof packet.ts === 'number') {
+          this.hostPingMs = Math.max(1, Math.min(9999, Math.round(Date.now() - packet.ts)));
+          const hostRp = this.remotePlayers.get(`m2d_${this.roomCode}_host`);
+          if (hostRp) hostRp.ping = this.hostPingMs;
+        }
         break;
       }
     }
@@ -1959,6 +2210,13 @@ class OnlineManager {
       });
     }
 
+    this.fastConnections.forEach((conn) => {
+      try {
+        conn.close();
+      } catch {}
+    });
+    this.fastConnections.clear();
+
     this.connections.forEach((conn) => {
       try {
         conn.close();
@@ -1987,6 +2245,20 @@ class OnlineManager {
     this.localDrivenVehicleId = null;
     this.lastSyncedDamageSig = '';
     this.lastFullDamageSentAt = 0;
+    this.lastAppearanceSig = '';
+    this.lastAppearanceSentAt = 0;
+    this.forceFullSyncNext = false;
+    this.lastFullLocalPlayerState = null;
+    this.knownTrafficVehByPeer.clear();
+    this.knownTrafficPedByPeer.clear();
+    this.lastAppliedTrafficSeq = 0;
+    this.syncedTrafficVehs = [];
+    this.syncedTrafficVehIds.clear();
+    this.syncedPeds = [];
+    this.lastAppliedRemoteDamageAt.clear();
+    this.relayThrottleByPair.clear();
+    this.hostPingMs = null;
+    this.pingTimer = 0;
     this.speechBubbles.clear();
     this.chatMessages = [];
     this.lastTrafficSync = null;
@@ -2044,7 +2316,7 @@ class OnlineManager {
 
   /**
    * Synchronizes the local player's state (and their vehicle + trailer if driving)
-   * to all other players in the room.
+   * to all other players in the room using delta compression for static/heavy fields.
    */
   public broadcastLocalState(player: Player, world: GameWorld) {
     if (this.status !== 'connected') return;
@@ -2053,135 +2325,187 @@ class OnlineManager {
       this.lastLocalHostPos = { x: player.x, y: player.y };
     }
 
-    let vehicleState: RemoteVehicleState | null = null;
-    let trailerState: RemoteVehicleState | null = null;
-
     const r1 = (n: number) => Math.round(n * 10) / 10;
     const r3 = (n: number) => Math.round(n * 1000) / 1000;
     const nowMs = Date.now();
 
-    if (player.isInVehicle && player.currentVehicleId) {
-      const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
-      if (veh) {
-        const dmg = veh.damage;
-        const dmgSig = `${veh.id}_${dmg.scratches?.length || 0}_${Math.round(dmg.frontCrumple * 10)}_${Math.round(dmg.rearCrumple * 10)}_${Math.round(dmg.leftDent * 10)}_${Math.round(dmg.rightDent * 10)}`;
-        const sendHeavyDamage = dmgSig !== this.lastSyncedDamageSig || nowMs - this.lastFullDamageSentAt > 1500;
-        if (sendHeavyDamage) {
-          this.lastSyncedDamageSig = dmgSig;
-          this.lastFullDamageSentAt = nowMs;
-        }
-        vehicleState = {
-          id: veh.id,
-          type: veh.type,
-          x: r1(veh.x),
-          y: r1(veh.y),
-          vx: r1(veh.vx),
-          vy: r1(veh.vy),
-          angle: r3(veh.angle),
-          steerAngle: r3(veh.steerAngle),
-          speed: r1(veh.speed),
-          color: veh.color,
-          roofColor: veh.roofColor,
-          headlightsOn: veh.headlightsOn,
-          headlightMode: veh.headlightMode,
-          brakeLightsOn: veh.brakeLightsOn,
-          isReversing: veh.isReversing,
-          turnSignal: veh.turnSignal,
-          isHonking: veh.isHonking,
-          sirenOn: veh.sirenOn,
-          wipersOn: veh.wipersOn,
-          engineRunning: veh.engineState?.engineRunning,
-          engineRPM: veh.engineState?.engineRPM ? Math.round(veh.engineState.engineRPM) : undefined,
-          engineTemperature: veh.engineState?.temperature ? r1(veh.engineState.temperature) : undefined,
-          damage: {
-            frontCrumple: r1(dmg.frontCrumple),
-            rearCrumple: r1(dmg.rearCrumple),
-            leftDent: r1(dmg.leftDent),
-            rightDent: r1(dmg.rightDent),
-            frontLeftDent: r1(dmg.frontLeftDent),
-            frontRightDent: r1(dmg.frontRightDent),
-            rearLeftDent: r1(dmg.rearLeftDent),
-            rearRightDent: r1(dmg.rearRightDent),
-            hoodBuckled: dmg.hoodBuckled,
-            windshieldCracked: dmg.windshieldCracked,
-            rearGlassCracked: dmg.rearGlassCracked,
-            leftHeadlightBroken: dmg.leftHeadlightBroken,
-            rightHeadlightBroken: dmg.rightHeadlightBroken,
-            leftTaillightBroken: dmg.leftTaillightBroken,
-            rightTaillightBroken: dmg.rightTaillightBroken,
-            engineSmoking: dmg.engineSmoking,
-            underHoodSmolder: dmg.underHoodSmolder,
-            engineFire: dmg.engineFire,
-            fuelTankFire: dmg.fuelTankFire,
-            cabinFire: dmg.cabinFire,
-            isFullyBurnt: dmg.isFullyBurnt,
-            scratches: sendHeavyDamage ? (dmg.scratches ? [...dmg.scratches] : []) : undefined,
-            deformedVertices: sendHeavyDamage ? (dmg.deformedVertices ? [...dmg.deformedVertices] : []) : undefined,
-            frameBentAngle: dmg.frameBentAngle,
-            hoodRaisedAmount: dmg.hoodRaisedAmount,
-            bumperSagLeft: dmg.bumperSagLeft,
-            bumperSagRight: dmg.bumperSagRight
-          },
-          trailerId: veh.trailerId,
-          towedById: veh.towedById,
-          trailerDollyAngle: veh.trailerDollyAngle !== undefined ? r3(veh.trailerDollyAngle) : undefined,
-          trailerDollyX: veh.trailerDollyX !== undefined ? r1(veh.trailerDollyX) : undefined,
-          trailerDollyY: veh.trailerDollyY !== undefined ? r1(veh.trailerDollyY) : undefined
-        };
+    const veh = player.isInVehicle && player.currentVehicleId
+      ? world.vehicles.find((v) => v.id === player.currentVehicleId) || null
+      : null;
+    const trailerVeh = veh?.trailerId
+      ? world.vehicles.find((v) => v.id === veh.trailerId) || null
+      : null;
 
-        // If towing a trailer, serialize trailer vehicle as well
-        if (veh.trailerId) {
-          const trailerVeh = world.vehicles.find((v) => v.id === veh.trailerId);
-          if (trailerVeh) {
-            trailerState = {
-              id: trailerVeh.id,
-              type: trailerVeh.type,
-              x: r1(trailerVeh.x),
-              y: r1(trailerVeh.y),
-              vx: r1(trailerVeh.vx),
-              vy: r1(trailerVeh.vy),
-              angle: r3(trailerVeh.angle),
-              steerAngle: r3(trailerVeh.steerAngle),
-              speed: r1(trailerVeh.speed),
-              color: trailerVeh.color,
-              roofColor: trailerVeh.roofColor,
-              headlightsOn: trailerVeh.headlightsOn,
-              headlightMode: trailerVeh.headlightMode,
-              brakeLightsOn: trailerVeh.brakeLightsOn,
-              isReversing: trailerVeh.isReversing,
-              turnSignal: trailerVeh.turnSignal,
-              isHonking: false,
-              damage: {
-                frontCrumple: trailerVeh.damage?.frontCrumple || 0,
-                rearCrumple: trailerVeh.damage?.rearCrumple || 0,
-                leftDent: trailerVeh.damage?.leftDent || 0,
-                rightDent: trailerVeh.damage?.rightDent || 0,
-                frontLeftDent: 0,
-                frontRightDent: 0,
-                rearLeftDent: 0,
-                rearRightDent: 0,
-                hoodBuckled: false,
-                windshieldCracked: false,
-                rearGlassCracked: false,
-                leftHeadlightBroken: false,
-                rightHeadlightBroken: false,
-                leftTaillightBroken: trailerVeh.damage?.leftTaillightBroken || false,
-                rightTaillightBroken: trailerVeh.damage?.rightTaillightBroken || false,
-                deformedVertices: sendHeavyDamage && trailerVeh.damage?.deformedVertices ? [...trailerVeh.damage.deformedVertices] : undefined
-              },
-              towedById: veh.id,
-              trailerDollyAngle: trailerVeh.trailerDollyAngle !== undefined ? r3(trailerVeh.trailerDollyAngle) : undefined,
-              trailerDollyX: trailerVeh.trailerDollyX !== undefined ? r1(trailerVeh.trailerDollyX) : undefined,
-              trailerDollyY: trailerVeh.trailerDollyY !== undefined ? r1(trailerVeh.trailerDollyY) : undefined,
-              trailerRearX: trailerVeh.trailerRearX !== undefined ? r1(trailerVeh.trailerRearX) : undefined,
-              trailerRearY: trailerVeh.trailerRearY !== undefined ? r1(trailerVeh.trailerRearY) : undefined
-            };
-          }
+    const eq = player.equippedClothing || {};
+    const eqSig = `${eq.hat?.itemId || ''},${eq.jacket?.itemId || ''},${eq.shirt?.itemId || ''},${eq.pants?.itemId || ''},${eq.shoes?.itemId || ''},${eq.glasses?.itemId || ''},${eq.backpack?.itemId || ''}`;
+    const appearanceSig =
+      `${player.skinColor}|${player.shirtColor}|${player.pantsColor}|${player.hairColor}|${player.activeHand}|` +
+      `${player.leftHandItem?.itemId || ''}:${player.leftHandItem?.count || 0}|` +
+      `${player.rightHandItem?.itemId || ''}:${player.rightHandItem?.count || 0}|` +
+      `${eqSig}|${veh ? `${veh.id}:${veh.type}:${veh.color}:${veh.roofColor || ''}` : ''}|${trailerVeh ? `${trailerVeh.id}:${trailerVeh.type}:${trailerVeh.color}` : ''}`;
+
+    const sendFullAppearance =
+      this.forceFullSyncNext ||
+      appearanceSig !== this.lastAppearanceSig ||
+      nowMs - this.lastAppearanceSentAt > 3000;
+
+    if (sendFullAppearance) {
+      this.forceFullSyncNext = false;
+      this.lastAppearanceSig = appearanceSig;
+      this.lastAppearanceSentAt = nowMs;
+    }
+
+    let fullVehicleState: RemoteVehicleState | null = null;
+    let fullTrailerState: RemoteVehicleState | null = null;
+    let wireVehicleState: any = null;
+    let wireTrailerState: any = null;
+
+    if (veh) {
+      const dmg = veh.damage;
+      const dmgSig = `${veh.id}_${dmg.scratches?.length || 0}_${Math.round(dmg.frontCrumple * 10)}_${Math.round(dmg.rearCrumple * 10)}_${Math.round(dmg.leftDent * 10)}_${Math.round(dmg.rightDent * 10)}_${dmg.engineFire ? 1 : 0}_${dmg.windshieldCracked ? 1 : 0}`;
+      const sendDamagePayload = sendFullAppearance || dmgSig !== this.lastSyncedDamageSig || nowMs - this.lastFullDamageSentAt > 2500;
+      const sendHeavyDamage = dmgSig !== this.lastSyncedDamageSig || nowMs - this.lastFullDamageSentAt > 2500;
+      if (sendDamagePayload) {
+        this.lastSyncedDamageSig = dmgSig;
+        this.lastFullDamageSentAt = nowMs;
+      }
+
+      const dmgObj = {
+        frontCrumple: r1(dmg.frontCrumple),
+        rearCrumple: r1(dmg.rearCrumple),
+        leftDent: r1(dmg.leftDent),
+        rightDent: r1(dmg.rightDent),
+        frontLeftDent: r1(dmg.frontLeftDent),
+        frontRightDent: r1(dmg.frontRightDent),
+        rearLeftDent: r1(dmg.rearLeftDent),
+        rearRightDent: r1(dmg.rearRightDent),
+        hoodBuckled: dmg.hoodBuckled,
+        windshieldCracked: dmg.windshieldCracked,
+        rearGlassCracked: dmg.rearGlassCracked,
+        leftHeadlightBroken: dmg.leftHeadlightBroken,
+        rightHeadlightBroken: dmg.rightHeadlightBroken,
+        leftTaillightBroken: dmg.leftTaillightBroken,
+        rightTaillightBroken: dmg.rightTaillightBroken,
+        engineSmoking: dmg.engineSmoking,
+        underHoodSmolder: dmg.underHoodSmolder,
+        engineFire: dmg.engineFire,
+        fuelTankFire: dmg.fuelTankFire,
+        cabinFire: dmg.cabinFire,
+        isFullyBurnt: dmg.isFullyBurnt,
+        scratches: sendHeavyDamage ? (dmg.scratches ? [...dmg.scratches] : []) : undefined,
+        deformedVertices: sendHeavyDamage ? (dmg.deformedVertices ? [...dmg.deformedVertices] : []) : undefined,
+        frameBentAngle: dmg.frameBentAngle,
+        hoodRaisedAmount: dmg.hoodRaisedAmount,
+        bumperSagLeft: dmg.bumperSagLeft,
+        bumperSagRight: dmg.bumperSagRight
+      };
+
+      const vehBase: any = {
+        id: veh.id,
+        x: r1(veh.x),
+        y: r1(veh.y),
+        vx: r1(veh.vx),
+        vy: r1(veh.vy),
+        angle: r3(veh.angle),
+        steerAngle: r3(veh.steerAngle),
+        speed: r1(veh.speed),
+        headlightsOn: veh.headlightsOn,
+        headlightMode: veh.headlightMode,
+        brakeLightsOn: veh.brakeLightsOn,
+        isReversing: veh.isReversing,
+        turnSignal: veh.turnSignal,
+        isHonking: veh.isHonking,
+        sirenOn: veh.sirenOn,
+        wipersOn: veh.wipersOn,
+        engineRunning: veh.engineState?.engineRunning,
+        engineRPM: veh.engineState?.engineRPM ? Math.round(veh.engineState.engineRPM) : undefined,
+        engineTemperature: veh.engineState?.temperature ? r1(veh.engineState.temperature) : undefined,
+        trailerId: veh.trailerId,
+        towedById: veh.towedById,
+        trailerDollyAngle: veh.trailerDollyAngle !== undefined ? r3(veh.trailerDollyAngle) : undefined,
+        trailerDollyX: veh.trailerDollyX !== undefined ? r1(veh.trailerDollyX) : undefined,
+        trailerDollyY: veh.trailerDollyY !== undefined ? r1(veh.trailerDollyY) : undefined
+      };
+
+      if (sendFullAppearance) {
+        vehBase.type = veh.type;
+        vehBase.color = veh.color;
+        vehBase.roofColor = veh.roofColor;
+      }
+      if (sendDamagePayload) {
+        vehBase.damage = dmgObj;
+      }
+
+      wireVehicleState = vehBase;
+      fullVehicleState = {
+        ...vehBase,
+        type: veh.type,
+        color: veh.color,
+        roofColor: veh.roofColor,
+        damage: dmgObj
+      };
+
+      if (trailerVeh) {
+        const tBase: any = {
+          id: trailerVeh.id,
+          x: r1(trailerVeh.x),
+          y: r1(trailerVeh.y),
+          vx: r1(trailerVeh.vx),
+          vy: r1(trailerVeh.vy),
+          angle: r3(trailerVeh.angle),
+          steerAngle: r3(trailerVeh.steerAngle),
+          speed: r1(trailerVeh.speed),
+          headlightsOn: trailerVeh.headlightsOn,
+          headlightMode: trailerVeh.headlightMode,
+          brakeLightsOn: trailerVeh.brakeLightsOn,
+          isReversing: trailerVeh.isReversing,
+          turnSignal: trailerVeh.turnSignal,
+          isHonking: false,
+          towedById: veh.id,
+          trailerDollyAngle: trailerVeh.trailerDollyAngle !== undefined ? r3(trailerVeh.trailerDollyAngle) : undefined,
+          trailerDollyX: trailerVeh.trailerDollyX !== undefined ? r1(trailerVeh.trailerDollyX) : undefined,
+          trailerDollyY: trailerVeh.trailerDollyY !== undefined ? r1(trailerVeh.trailerDollyY) : undefined,
+          trailerRearX: trailerVeh.trailerRearX !== undefined ? r1(trailerVeh.trailerRearX) : undefined,
+          trailerRearY: trailerVeh.trailerRearY !== undefined ? r1(trailerVeh.trailerRearY) : undefined
+        };
+        const tDmg = {
+          frontCrumple: trailerVeh.damage?.frontCrumple || 0,
+          rearCrumple: trailerVeh.damage?.rearCrumple || 0,
+          leftDent: trailerVeh.damage?.leftDent || 0,
+          rightDent: trailerVeh.damage?.rightDent || 0,
+          frontLeftDent: 0,
+          frontRightDent: 0,
+          rearLeftDent: 0,
+          rearRightDent: 0,
+          hoodBuckled: false,
+          windshieldCracked: false,
+          rearGlassCracked: false,
+          leftHeadlightBroken: false,
+          rightHeadlightBroken: false,
+          leftTaillightBroken: trailerVeh.damage?.leftTaillightBroken || false,
+          rightTaillightBroken: trailerVeh.damage?.rightTaillightBroken || false,
+          deformedVertices: sendHeavyDamage && trailerVeh.damage?.deformedVertices ? [...trailerVeh.damage.deformedVertices] : undefined
+        };
+        if (sendFullAppearance) {
+          tBase.type = trailerVeh.type;
+          tBase.color = trailerVeh.color;
+          tBase.roofColor = trailerVeh.roofColor;
         }
+        if (sendDamagePayload) {
+          tBase.damage = tDmg;
+        }
+        wireTrailerState = tBase;
+        fullTrailerState = {
+          ...tBase,
+          type: trailerVeh.type,
+          color: trailerVeh.color,
+          roofColor: trailerVeh.roofColor,
+          damage: tDmg
+        };
       }
     }
 
-    const state: RemotePlayerState = {
+    const wireState: any = {
       peerId: this.localPeerId,
       name: this.localPlayerName,
       x: r1(player.x),
@@ -2197,21 +2521,28 @@ class OnlineManager {
       isJumping: player.isJumping,
       landingImpact: player.landingImpact ? r3(player.landingImpact) : 0,
       isFlying: player.isFlying,
-      skinColor: player.skinColor,
-      shirtColor: player.shirtColor,
-      pantsColor: player.pantsColor,
-      hairColor: player.hairColor,
-      equippedClothing: player.equippedClothing || {},
-      leftHandItem: player.leftHandItem,
-      rightHandItem: player.rightHandItem,
-      activeHand: player.activeHand,
       actionAnim: player.actionAnim || null,
       isInVehicle: player.isInVehicle,
       currentVehicleId: player.currentVehicleId,
-      vehicleState,
-      trailerState,
+      vehicleState: wireVehicleState,
+      trailerState: wireTrailerState,
       lastUpdated: nowMs
     };
+
+    if (!this.isHost && this.hostPingMs !== null) {
+      wireState.ping = this.hostPingMs;
+    }
+
+    if (sendFullAppearance) {
+      wireState.skinColor = player.skinColor;
+      wireState.shirtColor = player.shirtColor;
+      wireState.pantsColor = player.pantsColor;
+      wireState.hairColor = player.hairColor;
+      wireState.equippedClothing = player.equippedClothing || {};
+      wireState.leftHandItem = player.leftHandItem;
+      wireState.rightHandItem = player.rightHandItem;
+      wireState.activeHand = player.activeHand;
+    }
 
     // Passenger riding inside a bus saloon: send bus-relative coordinates
     if (!player.isInVehicle && player.insideBusId) {
@@ -2220,19 +2551,41 @@ class OnlineManager {
         let rel = player.angle - bus.angle;
         while (rel > Math.PI) rel -= Math.PI * 2;
         while (rel < -Math.PI) rel += Math.PI * 2;
-        state.insideBusId = bus.id;
-        state.busLocalX = r1(player.busLocalX);
-        state.busLocalY = r1(player.busLocalY);
-        state.busRelAngle = r3(rel);
+        wireState.insideBusId = bus.id;
+        wireState.busLocalX = r1(player.busLocalX);
+        wireState.busLocalY = r1(player.busLocalY);
+        wireState.busRelAngle = r3(rel);
       }
     }
 
-    this.broadcastPacket({
+    if (this.isHost) {
+      this.lastFullLocalPlayerState = {
+        ...(wireState as RemotePlayerState),
+        skinColor: player.skinColor,
+        shirtColor: player.shirtColor,
+        pantsColor: player.pantsColor,
+        hairColor: player.hairColor,
+        equippedClothing: player.equippedClothing || {},
+        leftHandItem: player.leftHandItem,
+        rightHandItem: player.rightHandItem,
+        activeHand: player.activeHand,
+        vehicleState: fullVehicleState,
+        trailerState: fullTrailerState
+      };
+    }
+
+    const packet: NetworkPacket = {
       type: 'sync',
       packetId: this.nextPacketId(),
       peerId: this.localPeerId,
-      player: state
-    });
+      player: wireState as RemotePlayerState
+    };
+
+    if (sendFullAppearance) {
+      this.broadcastPacket(packet);
+    } else {
+      this.broadcastFastPacket(packet, 65536);
+    }
   }
 
   /**
@@ -2248,6 +2601,25 @@ class OnlineManager {
     this.localDrivenVehicleId = localDriver && localDriver.isInVehicle && localDriver.currentVehicleId
       ? localDriver.currentVehicleId
       : null;
+
+    // Guest RTT ping measurement every 2s over fast channel
+    if (!this.isHost) {
+      this.pingTimer += dt;
+      if (this.pingTimer >= 2.0) {
+        this.pingTimer = 0;
+        this.sendDirectPacket(
+          `m2d_${this.roomCode}_host`,
+          {
+            type: 'ping',
+            packetId: this.nextPacketId(),
+            peerId: this.localPeerId,
+            ts: now,
+            lastPingMs: this.hostPingMs ?? undefined
+          },
+          true
+        );
+      }
+    }
 
     // Host world atmosphere/time/mode broadcasting (~every 2.5s or immediately on peer join)
     if (this.isHost) {
@@ -2271,12 +2643,15 @@ class OnlineManager {
       }
     }
 
-    // Host traffic broadcasting (skip completely when no remote guests are connected!)
+    // Host traffic broadcasting with per-guest AOI and static-field delta
     if (this.isHost && this.remotePlayers.size > 0) {
       this.syncTimer += dt;
-      if (this.syncTimer >= 0.14) {
+      const trafficInterval = this.connections.size > 4 ? 0.16 : 0.14;
+      if (this.syncTimer >= trafficInterval) {
         this.syncTimer = 0;
         if (!this.serverSettings.trafficEnabled) {
+          this.knownTrafficVehByPeer.clear();
+          this.knownTrafficPedByPeer.clear();
           this.broadcastPacket({
             type: 'traffic_sync',
             packetId: this.nextPacketId(),
@@ -2288,19 +2663,20 @@ class OnlineManager {
           const r1 = (n: number) => Math.round(n * 10) / 10;
           const r3 = (n: number) => Math.round(n * 1000) / 1000;
           const remotes = this.getRemotePlayersArray();
-          const maxDistSq = 2400 * 2400;
+          const broadDistSq = 2300 * 2300;
+          const peerDistSq = 2100 * 2100;
+          const pedPeerDistSq = 1850 * 1850;
           const isNearAnyGuest = (x: number, y: number): boolean => {
             for (let i = 0; i < remotes.length; i++) {
               const dx = x - remotes[i].x;
               const dy = y - remotes[i].y;
-              if (dx * dx + dy * dy <= maxDistSq) return true;
+              if (dx * dx + dy * dy <= broadDistSq) return true;
             }
             return false;
           };
 
-          const vehiclesToSync: SyncTrafficVehicle[] = [];
-          const maxVeh = Math.max(24, this.serverSettings.vehicleCount * Math.max(1, remotes.length));
-          for (let i = 0; i < world.vehicles.length && vehiclesToSync.length < maxVeh; i++) {
+          const candVehs: Vehicle[] = [];
+          for (let i = 0; i < world.vehicles.length; i++) {
             const v = world.vehicles[i];
             if (
               v.isPlayerControlled ||
@@ -2316,60 +2692,181 @@ class OnlineManager {
             ) {
               continue;
             }
-            if (!isNearAnyGuest(v.x, v.y)) continue;
-            vehiclesToSync.push({
-              id: v.id,
-              type: v.type,
-              x: r1(v.x),
-              y: r1(v.y),
-              vx: r1(v.vx),
-              vy: r1(v.vy),
-              angle: r3(v.angle),
-              speed: r1(v.speed),
-              steerAngle: r3(v.steerAngle),
-              color: v.color,
-              roofColor: v.roofColor,
-              headlightsOn: v.headlightsOn,
-              brakeLightsOn: v.brakeLightsOn,
-              turnSignal: v.turnSignal,
-              isParked: v.isParked
-            });
+            if (isNearAnyGuest(v.x, v.y)) {
+              candVehs.push(v);
+            }
           }
 
-          const pedsToSync: SyncPedestrian[] = [];
-          const maxPeds = Math.max(36, this.serverSettings.pedestrianCount * Math.max(1, remotes.length));
-          for (let i = 0; i < world.pedestrians.length && pedsToSync.length < maxPeds; i++) {
+          const candPeds: Pedestrian[] = [];
+          for (let i = 0; i < world.pedestrians.length; i++) {
             const p = world.pedestrians[i];
-            if (!isNearAnyGuest(p.x, p.y)) continue;
-            pedsToSync.push({
-              id: p.id,
-              x: r1(p.x),
-              y: r1(p.y),
-              vx: r1(p.vx),
-              vy: r1(p.vy),
-              angle: r3(p.angle),
-              speed: r1(p.speed),
-              walkCycle: r3(p.walkCycle),
-              skinColor: p.skinColor,
-              shirtColor: p.shirtColor,
-              pantsColor: p.pantsColor,
-              hairColor: p.hairColor
-            });
+            if (isNearAnyGuest(p.x, p.y)) {
+              candPeds.push(p);
+            }
           }
 
-          this.broadcastPacket({
-            type: 'traffic_sync',
-            packetId: this.nextPacketId(),
-            trafficEnabled: true,
-            vehicles: vehiclesToSync,
-            pedestrians: pedsToSync
+          const perPeerMaxVeh = Math.max(14, this.serverSettings.vehicleCount || 15);
+          const perPeerMaxPeds = Math.max(18, this.serverSettings.pedestrianCount || 10);
+
+          this.connections.forEach((ctrlConn, peerId) => {
+            if (!ctrlConn.open) return;
+            if (this.serverSettings.passwordRequired && !this.authenticatedPeers.has(peerId)) return;
+
+            const sendConn = this.getFastOrCtrlConn(peerId);
+            if (!sendConn || !sendConn.open || this.isConnCongested(sendConn, 49152)) return;
+
+            const rp = this.remotePlayers.get(peerId);
+            const center = rp ? { x: rp.x, y: rp.y } : this.lastLocalHostPos;
+            if (!center) return;
+
+            let prevVehSet = this.knownTrafficVehByPeer.get(peerId);
+            if (!prevVehSet) {
+              prevVehSet = new Set();
+            }
+            const nextVehSet = new Set<string>();
+            const peerVehCandidates: { v: Vehicle; d2: number }[] = [];
+            for (let i = 0; i < candVehs.length; i++) {
+              const v = candVehs[i];
+              const dx = v.x - center.x;
+              const dy = v.y - center.y;
+              const d2 = dx * dx + dy * dy;
+              if (d2 <= peerDistSq) {
+                peerVehCandidates.push({ v, d2 });
+              }
+            }
+            if (peerVehCandidates.length > perPeerMaxVeh) {
+              peerVehCandidates.sort((a, b) => a.d2 - b.d2);
+              peerVehCandidates.length = perPeerMaxVeh;
+            }
+
+            const peerVehicles: SyncTrafficVehicle[] = new Array(peerVehCandidates.length);
+            for (let i = 0; i < peerVehCandidates.length; i++) {
+              const v = peerVehCandidates[i].v;
+              nextVehSet.add(v.id);
+              const isKnown = prevVehSet.has(v.id);
+              const item: SyncTrafficVehicle = {
+                id: v.id,
+                x: r1(v.x),
+                y: r1(v.y),
+                vx: r1(v.vx),
+                vy: r1(v.vy),
+                angle: r3(v.angle),
+                speed: r1(v.speed),
+                steerAngle: r3(v.steerAngle),
+                headlightsOn: v.headlightsOn,
+                brakeLightsOn: v.brakeLightsOn,
+                turnSignal: v.turnSignal,
+                isParked: v.isParked
+              };
+              if (!isKnown) {
+                item.type = v.type;
+                item.color = v.color;
+                item.roofColor = v.roofColor;
+              }
+              peerVehicles[i] = item;
+            }
+            this.knownTrafficVehByPeer.set(peerId, nextVehSet);
+
+            let prevPedSet = this.knownTrafficPedByPeer.get(peerId);
+            if (!prevPedSet) {
+              prevPedSet = new Set();
+            }
+            const nextPedSet = new Set<string>();
+            const peerPedCandidates: { p: Pedestrian; d2: number }[] = [];
+            for (let i = 0; i < candPeds.length; i++) {
+              const p = candPeds[i];
+              const dx = p.x - center.x;
+              const dy = p.y - center.y;
+              const d2 = dx * dx + dy * dy;
+              if (d2 <= pedPeerDistSq) {
+                peerPedCandidates.push({ p, d2 });
+              }
+            }
+            if (peerPedCandidates.length > perPeerMaxPeds) {
+              peerPedCandidates.sort((a, b) => a.d2 - b.d2);
+              peerPedCandidates.length = perPeerMaxPeds;
+            }
+
+            const peerPeds: SyncPedestrian[] = new Array(peerPedCandidates.length);
+            for (let i = 0; i < peerPedCandidates.length; i++) {
+              const p = peerPedCandidates[i].p;
+              nextPedSet.add(p.id);
+              const isKnown = prevPedSet.has(p.id);
+              const item: SyncPedestrian = {
+                id: p.id,
+                x: r1(p.x),
+                y: r1(p.y),
+                vx: r1(p.vx),
+                vy: r1(p.vy),
+                angle: r3(p.angle),
+                speed: r1(p.speed),
+                walkCycle: r3(p.walkCycle)
+              };
+              if (!isKnown) {
+                item.skinColor = p.skinColor;
+                item.shirtColor = p.shirtColor;
+                item.pantsColor = p.pantsColor;
+                item.hairColor = p.hairColor;
+              }
+              peerPeds[i] = item;
+            }
+            this.knownTrafficPedByPeer.set(peerId, nextPedSet);
+
+            try {
+              sendConn.send({
+                type: 'traffic_sync',
+                packetId: this.nextPacketId(),
+                trafficEnabled: true,
+                vehicles: peerVehicles,
+                pedestrians: peerPeds
+              } as NetworkPacket);
+            } catch {}
           });
+
+          // Keep BroadcastChannel working for local multi-tab testing
+          if (this.broadcastChannel) {
+            try {
+              const maxBcVeh = Math.max(24, perPeerMaxVeh * Math.max(1, remotes.length));
+              const maxBcPed = Math.max(36, perPeerMaxPeds * Math.max(1, remotes.length));
+              const bcVehs: SyncTrafficVehicle[] = [];
+              for (let i = 0; i < candVehs.length && bcVehs.length < maxBcVeh; i++) {
+                const v = candVehs[i];
+                bcVehs.push({
+                  id: v.id, type: v.type, x: r1(v.x), y: r1(v.y), vx: r1(v.vx), vy: r1(v.vy),
+                  angle: r3(v.angle), speed: r1(v.speed), steerAngle: r3(v.steerAngle),
+                  color: v.color, roofColor: v.roofColor, headlightsOn: v.headlightsOn,
+                  brakeLightsOn: v.brakeLightsOn, turnSignal: v.turnSignal, isParked: v.isParked
+                });
+              }
+              const bcPeds: SyncPedestrian[] = [];
+              for (let i = 0; i < candPeds.length && bcPeds.length < maxBcPed; i++) {
+                const p = candPeds[i];
+                bcPeds.push({
+                  id: p.id, x: r1(p.x), y: r1(p.y), vx: r1(p.vx), vy: r1(p.vy),
+                  angle: r3(p.angle), speed: r1(p.speed), walkCycle: r3(p.walkCycle),
+                  skinColor: p.skinColor, shirtColor: p.shirtColor, pantsColor: p.pantsColor, hairColor: p.hairColor
+                });
+              }
+              this.broadcastChannel.postMessage({
+                type: 'traffic_sync',
+                packetId: this.nextPacketId(),
+                trafficEnabled: true,
+                vehicles: bcVehs,
+                pedestrians: bcPeds
+              });
+            } catch {}
+          }
         }
       }
     }
 
-    // Build reusable O(1) vehicle lookup map when syncing traffic or remote player vehicles
-    const needVehLookup = (!this.isHost && !!this.lastTrafficSync) || this.remotePlayers.size > 0;
+    const hasNewTrafficPacket =
+      !this.isHost &&
+      Boolean(this.lastTrafficSync) &&
+      (this.lastTrafficSync!.seq !== this.lastAppliedTrafficSeq);
+
+    // Build O(1) vehicle lookup map ONLY when needed (new traffic packet or remote vehicles active)
+    const needVehLookup = hasNewTrafficPacket || this.remotePlayers.size > 0 || this.flaggedRemoteVehIds.size > 0;
     const vehById = this.syncVehByIdMap;
     if (needVehLookup) {
       vehById.clear();
@@ -2386,107 +2883,15 @@ class OnlineManager {
       const isTrafficOn = syncData.trafficEnabled !== false && this.serverSettings.trafficEnabled !== false;
 
       if (!isTrafficOn) {
-        world.pedestrians = [];
-        world.vehicles = world.vehicles.filter((v) =>
-          v.isPlayerControlled ||
-          (v as any).isRemoteControlled ||
-          v.isParked ||
-          v.isDerelict ||
-          (v as any).playerOwned ||
-          (v as any).isSpawnedByPlayer ||
-          v.ownerId === 'player' ||
-          Boolean(v.keyId) ||
-          v.id === 'evac_ambulance_special' ||
-          v.isTrailer
-        );
-      } else {
-        const elapsedSec = Math.max(0, Math.min(0.22, ((now - (syncData.receivedAt || now)) * 0.001)));
-        const posAlpha = Math.min(1, dt * 12);
-        const angAlpha = Math.min(1, dt * 14);
-        const list = syncData.vehicles;
-
-        for (let i = 0; i < list.length; i++) {
-          const sv = list[i];
-          let v = vehById.get(sv.id);
-          const predX = sv.x + (sv.vx || 0) * elapsedSec;
-          const predY = sv.y + (sv.vy || 0) * elapsedSec;
-
-          if (!v) {
-            // Host dynamically spawned an AI traffic vehicle; create it on Guest
-            const cfg = CAR_CONFIGS[sv.type] || CAR_CONFIGS.sedan;
-            v = {
-              id: sv.id,
-              type: sv.type,
-              x: predX,
-              y: predY,
-              vx: sv.vx || 0,
-              vy: sv.vy || 0,
-              angle: sv.angle,
-              steerAngle: sv.steerAngle || 0,
-              targetSteerAngle: sv.steerAngle || 0,
-              speed: sv.speed || 0,
-              lateralVelocity: 0,
-              angularVelocity: 0,
-              isDrifting: false,
-              driftFactor: 0,
-              mass: cfg.mass,
-              width: cfg.width,
-              length: cfg.length,
-              wheelBase: cfg.wheelBase,
-              color: sv.color,
-              roofColor: sv.roofColor || sv.color,
-              headlightsOn: Boolean(sv.headlightsOn),
-              headlightMode: sv.headlightsOn ? 'low' : 'off',
-              brakeLightsOn: Boolean(sv.brakeLightsOn),
-              isReversing: false,
-              turnSignal: sv.turnSignal || 'none',
-              turnSignalTimer: 0,
-              requiredFuel: 'ai92',
-              engineState: createDefaultEngineState(sv.type),
-              fuelSystem: createDefaultFuelSystem(sv.type),
-              damage: ensureVehicleDamage({ length: cfg.length, width: cfg.width }),
-              isPlayerControlled: false,
-              isParked: Boolean(sv.isParked),
-              targetSpeed: sv.speed || 0,
-              currentLaneId: null,
-              targetWaypointIndex: 0
-            } as Vehicle;
-            (v as any).isSyncedTraffic = true;
-            (v as any)._lastTrafficSyncSeq = syncSeq;
-            world.vehicles.push(v);
-            vehById.set(v.id, v);
-          } else if (!v.isPlayerControlled && !(v as any).isRemoteControlled) {
-            const dx = predX - v.x;
-            const dy = predY - v.y;
-            if (dx * dx + dy * dy > 360 * 360) {
-              v.x = predX;
-              v.y = predY;
-              v.angle = sv.angle;
-            } else {
-              v.x += dx * posAlpha;
-              v.y += dy * posAlpha;
-              let dAng = sv.angle - v.angle;
-              while (dAng > Math.PI) dAng -= Math.PI * 2;
-              while (dAng < -Math.PI) dAng += Math.PI * 2;
-              v.angle += dAng * angAlpha;
-            }
-            v.vx = sv.vx;
-            v.vy = sv.vy;
-            v.speed = sv.speed;
-            if (typeof sv.steerAngle === 'number') v.steerAngle = sv.steerAngle;
-            if (typeof sv.headlightsOn === 'boolean') v.headlightsOn = sv.headlightsOn;
-            if (typeof sv.brakeLightsOn === 'boolean') v.brakeLightsOn = sv.brakeLightsOn;
-            if (sv.turnSignal) v.turnSignal = sv.turnSignal;
-            v.turnSignalTimer = (v.turnSignalTimer || 0) + dt;
-            if (typeof sv.isParked === 'boolean') v.isParked = sv.isParked;
-            (v as any).isSyncedTraffic = true;
-            (v as any)._lastTrafficSyncSeq = syncSeq;
-          }
+        this.lastAppliedTrafficSeq = syncSeq;
+        if (world.pedestrians.length > 0) {
+          world.pedestrians = [];
         }
-
-        // Remove dynamic AI traffic vehicles that the Host despawned
-        world.vehicles = world.vehicles.filter((v) => {
-          if (
+        this.syncedPeds = [];
+        if (this.syncedTrafficVehs.length > 0) {
+          this.syncedTrafficVehs = [];
+          this.syncedTrafficVehIds.clear();
+          world.vehicles = world.vehicles.filter((v) =>
             v.isPlayerControlled ||
             (v as any).isRemoteControlled ||
             v.isParked ||
@@ -2497,87 +2902,266 @@ class OnlineManager {
             Boolean(v.keyId) ||
             v.id === 'evac_ambulance_special' ||
             v.isTrailer
-          ) {
-            return true;
-          }
-          return (v as any)._lastTrafficSyncSeq === syncSeq;
-        });
+          );
+        }
+      } else {
+        // 1. Reconcile spawns/despawns and target snapshots ONLY when a new traffic_sync packet arrives
+        if (hasNewTrafficPacket) {
+          this.lastAppliedTrafficSeq = syncSeq;
+          const list = syncData.vehicles;
+          const recvAt = syncData.receivedAt || now;
+          this.syncedTrafficVehs.length = 0;
+          this.syncedTrafficVehIds.clear();
+          let anyDespawnedVeh = false;
 
-        // Synchronize pedestrians from Host
-        const pedById = this.syncPedByIdMap;
-        pedById.clear();
-        for (let i = 0; i < world.pedestrians.length; i++) {
-          const p = world.pedestrians[i];
-          pedById.set(p.id, p);
+          for (let i = 0; i < list.length; i++) {
+            const sv = list[i];
+            let v = vehById.get(sv.id);
+
+            if (!v) {
+              const vType = sv.type || 'sedan';
+              const cfg = CAR_CONFIGS[vType] || CAR_CONFIGS.sedan;
+              const col = sv.color || '#64748b';
+              v = {
+                id: sv.id,
+                type: vType,
+                x: sv.x,
+                y: sv.y,
+                vx: sv.vx || 0,
+                vy: sv.vy || 0,
+                angle: sv.angle,
+                steerAngle: sv.steerAngle || 0,
+                targetSteerAngle: sv.steerAngle || 0,
+                speed: sv.speed || 0,
+                lateralVelocity: 0,
+                angularVelocity: 0,
+                isDrifting: false,
+                driftFactor: 0,
+                mass: cfg.mass,
+                width: cfg.width,
+                length: cfg.length,
+                wheelBase: cfg.wheelBase,
+                color: col,
+                roofColor: sv.roofColor || col,
+                headlightsOn: Boolean(sv.headlightsOn),
+                headlightMode: sv.headlightsOn ? 'low' : 'off',
+                brakeLightsOn: Boolean(sv.brakeLightsOn),
+                isReversing: false,
+                turnSignal: sv.turnSignal || 'none',
+                turnSignalTimer: 0,
+                requiredFuel: 'ai92',
+                engineState: createDefaultEngineState(vType),
+                fuelSystem: createDefaultFuelSystem(vType),
+                damage: ensureVehicleDamage({ length: cfg.length, width: cfg.width }),
+                isPlayerControlled: false,
+                isParked: Boolean(sv.isParked),
+                targetSpeed: sv.speed || 0,
+                currentLaneId: null,
+                targetWaypointIndex: 0
+              } as Vehicle;
+              (v as any).isSyncedTraffic = true;
+              (v as any)._lastTrafficSyncSeq = syncSeq;
+              (v as any)._netSync = { x: sv.x, y: sv.y, vx: sv.vx || 0, vy: sv.vy || 0, angle: sv.angle, receivedAt: recvAt };
+              world.vehicles.push(v);
+              vehById.set(v.id, v);
+              this.syncedTrafficVehs.push(v);
+              this.syncedTrafficVehIds.add(v.id);
+            } else if (!v.isPlayerControlled && !(v as any).isRemoteControlled) {
+              v.vx = sv.vx;
+              v.vy = sv.vy;
+              v.speed = sv.speed;
+              if (typeof sv.steerAngle === 'number') v.steerAngle = sv.steerAngle;
+              if (typeof sv.headlightsOn === 'boolean') v.headlightsOn = sv.headlightsOn;
+              if (typeof sv.brakeLightsOn === 'boolean') v.brakeLightsOn = sv.brakeLightsOn;
+              if (sv.turnSignal) v.turnSignal = sv.turnSignal;
+              if (typeof sv.isParked === 'boolean') v.isParked = sv.isParked;
+              (v as any).isSyncedTraffic = true;
+              (v as any)._lastTrafficSyncSeq = syncSeq;
+              const nt = (v as any)._netSync;
+              if (nt) {
+                nt.x = sv.x;
+                nt.y = sv.y;
+                nt.vx = sv.vx || 0;
+                nt.vy = sv.vy || 0;
+                nt.angle = sv.angle;
+                nt.receivedAt = recvAt;
+              } else {
+                (v as any)._netSync = { x: sv.x, y: sv.y, vx: sv.vx || 0, vy: sv.vy || 0, angle: sv.angle, receivedAt: recvAt };
+              }
+              this.syncedTrafficVehs.push(v);
+              this.syncedTrafficVehIds.add(v.id);
+            }
+          }
+
+          // Check if any previously synced traffic vehicle dropped out; only compact in-place when needed
+          for (let i = 0; i < world.vehicles.length; i++) {
+            const v = world.vehicles[i];
+            if ((v as any).isSyncedTraffic && !this.syncedTrafficVehIds.has(v.id)) {
+              anyDespawnedVeh = true;
+              break;
+            }
+          }
+          if (anyDespawnedVeh) {
+            let writeIdx = 0;
+            for (let i = 0; i < world.vehicles.length; i++) {
+              const v = world.vehicles[i];
+              const keep =
+                v.isPlayerControlled ||
+                (v as any).isRemoteControlled ||
+                v.isParked ||
+                v.isDerelict ||
+                (v as any).playerOwned ||
+                (v as any).isSpawnedByPlayer ||
+                v.ownerId === 'player' ||
+                Boolean(v.keyId) ||
+                v.id === 'evac_ambulance_special' ||
+                v.isTrailer ||
+                (v as any)._lastTrafficSyncSeq === syncSeq;
+              if (keep) {
+                world.vehicles[writeIdx++] = v;
+              }
+            }
+            world.vehicles.length = writeIdx;
+          }
+
+          // Reconcile pedestrians from Host
+          const pedById = this.syncPedByIdMap;
+          pedById.clear();
+          for (let i = 0; i < world.pedestrians.length; i++) {
+            const p = world.pedestrians[i];
+            pedById.set(p.id, p);
+          }
+
+          const pedList = syncData.pedestrians || [];
+          this.syncedPeds.length = 0;
+          for (let i = 0; i < pedList.length; i++) {
+            const sp = pedList[i];
+            let ped = pedById.get(sp.id);
+
+            if (!ped) {
+              ped = {
+                id: sp.id,
+                x: sp.x,
+                y: sp.y,
+                vx: sp.vx || 0,
+                vy: sp.vy || 0,
+                angle: sp.angle || 0,
+                speed: sp.speed || 0,
+                targetSpeed: sp.speed || 0,
+                skinColor: sp.skinColor || '#f1c27d',
+                shirtColor: sp.shirtColor || '#3b82f6',
+                pantsColor: sp.pantsColor || '#1e293b',
+                hairColor: sp.hairColor || '#3f2e21',
+                walkCycle: sp.walkCycle || 0,
+                targetPathId: null,
+                targetWaypointIndex: 0,
+                routeWaypoints: [],
+                isCrossingRoad: false,
+                waitingAtCurb: false,
+                crosswalkWaitTimer: 0,
+                crosswalkCooldownTimer: 0,
+                state: (sp.speed || 0) > 1.5 ? 'walking' : 'waiting_light',
+                panicTimer: 0,
+                behaviorTimer: 0,
+                alertBubbleText: null,
+                alertBubbleTimer: 0
+              };
+              (ped as any)._lastTrafficSyncSeq = syncSeq;
+              (ped as any)._netSync = { x: sp.x, y: sp.y, vx: sp.vx || 0, vy: sp.vy || 0, angle: sp.angle || 0, walkCycle: sp.walkCycle || 0, receivedAt: recvAt };
+              world.pedestrians.push(ped);
+              pedById.set(ped.id, ped);
+            } else {
+              ped.vx = sp.vx;
+              ped.vy = sp.vy;
+              ped.speed = sp.speed;
+              (ped as any)._lastTrafficSyncSeq = syncSeq;
+              const nt = (ped as any)._netSync;
+              if (nt) {
+                nt.x = sp.x;
+                nt.y = sp.y;
+                nt.vx = sp.vx || 0;
+                nt.vy = sp.vy || 0;
+                nt.angle = sp.angle || 0;
+                nt.walkCycle = sp.walkCycle || 0;
+                nt.receivedAt = recvAt;
+              } else {
+                (ped as any)._netSync = { x: sp.x, y: sp.y, vx: sp.vx || 0, vy: sp.vy || 0, angle: sp.angle || 0, walkCycle: sp.walkCycle || 0, receivedAt: recvAt };
+              }
+            }
+            this.syncedPeds.push(ped);
+          }
+
+          // In-place compaction only if pedestrian count changed
+          if (world.pedestrians.length !== this.syncedPeds.length) {
+            let writeIdx = 0;
+            for (let i = 0; i < world.pedestrians.length; i++) {
+              const p = world.pedestrians[i];
+              if ((p as any)._lastTrafficSyncSeq === syncSeq) {
+                world.pedestrians[writeIdx++] = p;
+              }
+            }
+            world.pedestrians.length = writeIdx;
+          }
         }
 
-        const pedList = syncData.pedestrians || [];
-        for (let i = 0; i < pedList.length; i++) {
-          const sp = pedList[i];
-          let ped = pedById.get(sp.id);
-          const predPX = sp.x + (sp.vx || 0) * elapsedSec;
-          const predPY = sp.y + (sp.vy || 0) * elapsedSec;
+        // 2. Smooth per-frame interpolation over active synced traffic & peds (zero Map/Array allocations)
+        const posAlpha = 1 - Math.exp(-12 * dt);
+        const angAlpha = 1 - Math.exp(-14 * dt);
 
-          if (!ped) {
-            ped = {
-              id: sp.id,
-              x: predPX,
-              y: predPY,
-              vx: sp.vx || 0,
-              vy: sp.vy || 0,
-              angle: sp.angle || 0,
-              speed: sp.speed || 0,
-              targetSpeed: sp.speed || 0,
-              skinColor: sp.skinColor || '#f1c27d',
-              shirtColor: sp.shirtColor || '#3b82f6',
-              pantsColor: sp.pantsColor || '#1e293b',
-              hairColor: sp.hairColor || '#3f2e21',
-              walkCycle: sp.walkCycle || 0,
-              targetPathId: null,
-              targetWaypointIndex: 0,
-              routeWaypoints: [],
-              isCrossingRoad: false,
-              waitingAtCurb: false,
-              crosswalkWaitTimer: 0,
-              crosswalkCooldownTimer: 0,
-              state: (sp.speed || 0) > 1.5 ? 'walking' : 'waiting_light',
-              panicTimer: 0,
-              behaviorTimer: 0,
-              alertBubbleText: null,
-              alertBubbleTimer: 0
-            };
-            (ped as any)._lastTrafficSyncSeq = syncSeq;
-            world.pedestrians.push(ped);
-            pedById.set(ped.id, ped);
+        for (let i = 0; i < this.syncedTrafficVehs.length; i++) {
+          const v = this.syncedTrafficVehs[i];
+          const nt = (v as any)._netSync;
+          if (!nt) continue;
+          const elapsedSec = Math.max(0, Math.min(0.24, (now - nt.receivedAt) * 0.001));
+          const predX = nt.x + nt.vx * elapsedSec;
+          const predY = nt.y + nt.vy * elapsedSec;
+          const dx = predX - v.x;
+          const dy = predY - v.y;
+          if (dx * dx + dy * dy > 360 * 360) {
+            v.x = predX;
+            v.y = predY;
+            v.angle = nt.angle;
           } else {
-            const dx = predPX - ped.x;
-            const dy = predPY - ped.y;
-            if (dx * dx + dy * dy > 240 * 240) {
-              ped.x = predPX;
-              ped.y = predPY;
-              ped.angle = sp.angle;
-            } else {
-              ped.x += dx * posAlpha;
-              ped.y += dy * posAlpha;
-              let dAng = sp.angle - ped.angle;
-              while (dAng > Math.PI) dAng -= Math.PI * 2;
-              while (dAng < -Math.PI) dAng += Math.PI * 2;
-              ped.angle += dAng * angAlpha;
-            }
-            ped.vx = sp.vx;
-            ped.vy = sp.vy;
-            ped.speed = sp.speed;
-            if ((ped.speed || 0) > 1.0) {
-              ped.walkCycle = (ped.walkCycle || 0) + dt * ped.speed * 0.16;
-              ped.state = 'walking';
-            } else {
-              ped.walkCycle = sp.walkCycle;
-            }
-            (ped as any)._lastTrafficSyncSeq = syncSeq;
+            v.x += dx * posAlpha;
+            v.y += dy * posAlpha;
+            let dAng = nt.angle - v.angle;
+            while (dAng > Math.PI) dAng -= Math.PI * 2;
+            while (dAng < -Math.PI) dAng += Math.PI * 2;
+            v.angle += dAng * angAlpha;
+          }
+          if (v.turnSignal !== 'none') {
+            v.turnSignalTimer = (v.turnSignalTimer || 0) + dt;
           }
         }
 
-        world.pedestrians = world.pedestrians.filter((p) => (p as any)._lastTrafficSyncSeq === syncSeq);
+        for (let i = 0; i < this.syncedPeds.length; i++) {
+          const ped = this.syncedPeds[i];
+          const nt = (ped as any)._netSync;
+          if (!nt) continue;
+          const elapsedSec = Math.max(0, Math.min(0.24, (now - nt.receivedAt) * 0.001));
+          const predPX = nt.x + nt.vx * elapsedSec;
+          const predPY = nt.y + nt.vy * elapsedSec;
+          const dx = predPX - ped.x;
+          const dy = predPY - ped.y;
+          if (dx * dx + dy * dy > 240 * 240) {
+            ped.x = predPX;
+            ped.y = predPY;
+            ped.angle = nt.angle;
+          } else {
+            ped.x += dx * posAlpha;
+            ped.y += dy * posAlpha;
+            let dAng = nt.angle - ped.angle;
+            while (dAng > Math.PI) dAng -= Math.PI * 2;
+            while (dAng < -Math.PI) dAng += Math.PI * 2;
+            ped.angle += dAng * angAlpha;
+          }
+          if ((ped.speed || 0) > 1.0) {
+            ped.walkCycle = (ped.walkCycle || 0) + dt * ped.speed * 0.16;
+            ped.state = 'walking';
+          } else {
+            ped.walkCycle = nt.walkCycle;
+          }
+        }
       }
     }
 
@@ -2601,13 +3185,12 @@ class OnlineManager {
     // 3. Update or spawn remote players' vehicles in local world
     const activeRemoteVehIds = this.activeRemoteVehIds;
     activeRemoteVehIds.clear();
+    const remoteLerp = 1 - Math.exp(-16 * dt);
+
     this.remotePlayers.forEach((p) => {
       if (p.isInVehicle && p.vehicleState) {
         const vs = p.vehicleState;
 
-        // Two players in the driver seat of the same vehicle: the local player keeps full authority
-        // over the vehicle state. Remote data must never overwrite it (that used to turn the local
-        // car into a "remote" one and made it undrivable). The peer with the greater id gives up the seat.
         if (this.localDrivenVehicleId && this.localDrivenVehicleId === vs.id) {
           if (this.localPeerId > p.peerId) {
             this.onLocalSeatConflict?.(vs.id, p.name);
@@ -2623,7 +3206,6 @@ class OnlineManager {
         let veh = vehById.get(vs.id);
 
         if (!veh) {
-          // Vehicle does not exist in local world; spawn it!
           const cfg = CAR_CONFIGS[vs.type] || CAR_CONFIGS.sedan;
           veh = {
             id: vs.id,
@@ -2674,8 +3256,10 @@ class OnlineManager {
           };
           (veh as any).isRemoteControlled = true;
           (veh as any).remoteDriverName = p.name;
+          (veh as any)._appliedDamageSeq = (p as any)._damageSeq || 0;
           applyPowertrain(veh);
           world.vehicles.push(veh);
+          vehById.set(veh.id, veh);
         }
 
         // Apply synchronized state to the vehicle
@@ -2684,19 +3268,29 @@ class OnlineManager {
         veh.isPlayerControlled = false;
         veh.isParked = false;
 
-        // Smooth position interpolation
-        const lerpFactor = Math.min(1, dt * 15);
-        veh.x += (vs.x - veh.x) * lerpFactor;
-        veh.y += (vs.y - veh.y) * lerpFactor;
+        // Mild velocity dead-reckoning + exponential smooth interpolation
+        const leadSec = Math.abs(vs.speed || 0) > 2
+          ? Math.max(0, Math.min(0.11, (now - p.lastUpdated) * 0.001))
+          : 0;
+        const targetX = vs.x + (vs.vx || 0) * leadSec;
+        const targetY = vs.y + (vs.vy || 0) * leadSec;
+        const dx = targetX - veh.x;
+        const dy = targetY - veh.y;
+        if (dx * dx + dy * dy > 450 * 450) {
+          veh.x = targetX;
+          veh.y = targetY;
+          veh.angle = vs.angle;
+        } else {
+          veh.x += dx * remoteLerp;
+          veh.y += dy * remoteLerp;
+          let angleDiff = vs.angle - veh.angle;
+          while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+          while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+          veh.angle += angleDiff * remoteLerp;
+        }
         veh.vx = vs.vx;
         veh.vy = vs.vy;
         veh.speed = vs.speed;
-
-        // Angular interpolation
-        let angleDiff = vs.angle - veh.angle;
-        while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-        while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-        veh.angle += angleDiff * lerpFactor;
         veh.steerAngle = vs.steerAngle;
 
         // Lights & signals
@@ -2705,7 +3299,13 @@ class OnlineManager {
         veh.brakeLightsOn = vs.brakeLightsOn;
         veh.isReversing = vs.isReversing;
         veh.turnSignal = vs.turnSignal;
+        if (veh.turnSignal !== 'none') {
+          veh.turnSignalTimer = (veh.turnSignalTimer || 0) + dt;
+        }
         veh.sirenOn = vs.sirenOn;
+        if (veh.sirenOn) {
+          veh.sirenStrobe = ((veh.sirenStrobe || 0) + dt * 16) % (Math.PI * 2);
+        }
         veh.wipersOn = vs.wipersOn;
 
         // Horn sound and wave
@@ -2731,8 +3331,10 @@ class OnlineManager {
           veh.engineState.temperature = vs.engineTemperature ?? veh.engineState.temperature;
         }
 
-        // Damage & Softbody Geometry
-        if (vs.damage) {
+        // Damage & Softbody Geometry: ONLY reconcile when a new damage packet actually arrived
+        const pDamageSeq = (p as any)._damageSeq || 0;
+        if (vs.damage && (veh as any)._appliedDamageSeq !== pDamageSeq) {
+          (veh as any)._appliedDamageSeq = pDamageSeq;
           veh.damage = ensureVehicleDamage({ damage: vs.damage as unknown as VehicleDamage, length: veh.length, width: veh.width });
         }
 
@@ -2794,13 +3396,14 @@ class OnlineManager {
             };
             (trailer as any).isRemoteControlled = true;
             world.vehicles.push(trailer);
+            vehById.set(trailer.id, trailer);
           }
 
           veh.trailerId = trailer.id;
           trailer.towedById = veh.id;
           trailer.isTrailer = true;
-          trailer.x += (ts.x - trailer.x) * lerpFactor;
-          trailer.y += (ts.y - trailer.y) * lerpFactor;
+          trailer.x += (ts.x - trailer.x) * remoteLerp;
+          trailer.y += (ts.y - trailer.y) * remoteLerp;
           trailer.angle = ts.angle;
           trailer.trailerDollyAngle = ts.trailerDollyAngle;
           if (ts.trailerRearX !== undefined) trailer.trailerRearX = ts.trailerRearX;
@@ -2812,14 +3415,12 @@ class OnlineManager {
       }
     });
 
-    // 3b. Release vehicles whose remote driver is gone (left the seat, left the room or timed out).
-    // The "remote controlled" flag used to stay forever, so such a vehicle was frozen as somebody
-    // else's car and could not be driven normally by anyone else.
+    // 3b. Release vehicles whose remote driver is gone
     if (this.flaggedRemoteVehIds.size > 0) {
       this.flaggedRemoteVehIds.forEach((id) => {
         if (activeRemoteVehIds.has(id)) return;
         this.flaggedRemoteVehIds.delete(id);
-        const v = world.vehicles.find((x) => x.id === id);
+        const v = vehById.get(id) || world.vehicles.find((x) => x.id === id);
         if (!v) return;
         (v as any).isRemoteControlled = false;
         delete (v as any).remoteDriverName;

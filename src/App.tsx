@@ -4555,15 +4555,26 @@ export default function App() {
           const ws = onlineManager.lastWorldStateSync;
           lastAppliedWorldSyncRef.current = ws.updatedAt || Date.now();
           if (ws.calendar) {
+            const prevCal = calendarRef.current;
+            const dateChanged =
+              ws.calendar.day !== prevCal.day ||
+              ws.calendar.month !== prevCal.month ||
+              ws.calendar.year !== prevCal.year ||
+              ws.calendar.season !== prevCal.season;
             calendarRef.current = { ...ws.calendar };
             world.calendar = { ...ws.calendar };
             world.season = ws.calendar.season;
-            setCalendar({ ...ws.calendar });
+            if (dateChanged) {
+              setCalendar({ ...ws.calendar });
+            }
           }
           if (typeof ws.timeHour === 'number') {
+            const largeJump = Math.abs(ws.timeHour - timeHourRef.current) > 0.25;
             timeHourRef.current = ws.timeHour;
             world.timeHour = ws.timeHour;
-            setTimeHour(ws.timeHour);
+            if (largeJump) {
+              setTimeHour(ws.timeHour);
+            }
           }
           if (ws.weather && ws.weather !== weatherRef.current) {
             weatherRef.current = ws.weather;
@@ -5154,8 +5165,14 @@ export default function App() {
           const distToPlayerSq = dxP * dxP + dyP * dyP;
           const isMoving = Math.abs(veh.speed) > 1 || Math.abs(veh.vx || 0) > 1 || Math.abs(veh.vy || 0) > 1;
 
+          // Authoritative remote-player and host-synced traffic vehicles are interpolated by onlineManager.update();
+          // skipping full local physics & spatial queries avoids fighting network positions and cuts guest CPU cost.
+          if ((veh as any).isRemoteControlled || (isNetworkGuest && (veh as any).isSyncedTraffic)) {
+            continue;
+          }
+
           // Put stationary/parked non-player vehicles far outside the camera viewport to sleep
-          if (!veh.isPlayerControlled && !(veh as any).isRemoteControlled && !isMoving && distToPlayerSq > sleepMargin * sleepMargin) {
+          if (!veh.isPlayerControlled && !isMoving && distToPlayerSq > sleepMargin * sleepMargin) {
             continue;
           }
 
@@ -5170,7 +5187,6 @@ export default function App() {
           // (ticks once every 30 frames for slow cooling/state maintenance, wakes instantly on proximity/motion)
           if (
             !veh.isPlayerControlled &&
-            !(veh as any).isRemoteControlled &&
             !isMoving &&
             veh.isParked &&
             !veh.engineState?.engineRunning &&
