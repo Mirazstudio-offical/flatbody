@@ -194,7 +194,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
   const tunePool = useMemo(() => TUNE_VARIANTS.filter(t => {
     if (t.requiresTurbo && !(pickedEng ? pickedEng.turbo : false)) return false;
     if (pickedEng) {
-      if (pickedEng.fuel === 'diesel') return !!t.isDieselTune;
+      if (pickedEng.fuel === 'diesel') return t.id === 'tune_stock' || !!t.isDieselTune;
       if (t.isDieselTune || t.id === 'tune_agricultural') return false;
     } else if (t.isDieselTune) {
       // без выбранного двигателя дизельные карты и агро не предлагать

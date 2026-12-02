@@ -136,37 +136,37 @@ export const ENGINE_VARIANTS: EngineVariantDef[] = [
   { id: 'eng_12_4cil_econ', nameRu: '1.2 л R4 Эконом (атмо)', fuel: 'ai92', idleRPM: 800, redlineRPM: 6200, maxRPM: 7100, powerMult: 0.85, consumptionMult: 0.85, massKg: 82, rpmResponseMult: 1.10, heatMult: 0.97, lpgCompatible: true, cats: ['city'], weight: 8 },
   { id: 'eng_14_8v', nameRu: '1.4 л 8V Бюджетный (атмо)', fuel: 'ai92', idleRPM: 780, redlineRPM: 6000, maxRPM: 6900, powerMult: 0.92, consumptionMult: 0.9, massKg: 95, rpmResponseMult: 1.05, heatMult: 1.0, lpgCompatible: true, cats: ['city', 'van'], weight: 10 },
   { id: 'eng_14_t', nameRu: '1.4 л TSI 150 л.с. (турбо)', fuel: 'ai95', idleRPM: 790, redlineRPM: 6600, maxRPM: 7600, powerMult: 1.12, consumptionMult: 0.92, massKg: 105, rpmResponseMult: 1.12, heatMult: 1.05, lpgCompatible: false, turbo: TMD, cats: ['city', 'suv'], weight: 7, note: 'Современный турбомотор с неплохой тягой снизу' },
-  { id: 'eng_16_8v', nameRu: '1.6 л 8V Классический (атмо)', fuel: 'ai92', idleRPM: 800, redlineRPM: 5800, maxRPM: 6600, powerMult: 0.95, consumptionMult: 0.95, massKg: 110, rpmResponseMult: 1.0, heatMult: 1.0, lpgCompatible: true, cats: ['city', 'retro', 'van', 'suv'], weight: 14, note: 'Народный нижневальный мотор, тяга снизу, любит 92-й' },
-  { id: 'eng_16_16v', nameRu: '1.6 л 16V Инжектор (атмо)', fuel: 'ai95', idleRPM: 820, redlineRPM: 6400, maxRPM: 7300, powerMult: 1.04, consumptionMult: 0.94, massKg: 108, rpmResponseMult: 1.08, heatMult: 1.0, lpgCompatible: true, cats: ['city', 'suv'], weight: 10 },
+  { id: 'eng_16_8v', nameRu: '1.6 л 8V Классический (атмо)', fuel: 'ai92', idleRPM: 800, redlineRPM: 5800, maxRPM: 6600, powerMult: 0.95, consumptionMult: 0.95, massKg: 110, rpmResponseMult: 1.0, heatMult: 1.0, lpgCompatible: true, cats: ['city', 'retro', 'van', 'suv', 'offroad'], weight: 14, note: 'Народный нижневальный мотор, тяга снизу, любит 92-й' },
+  { id: 'eng_16_16v', nameRu: '1.6 л 16V Инжектор (атмо)', fuel: 'ai95', idleRPM: 820, redlineRPM: 6400, maxRPM: 7300, powerMult: 1.04, consumptionMult: 0.94, massKg: 108, rpmResponseMult: 1.08, heatMult: 1.0, lpgCompatible: true, cats: ['city', 'suv', 'offroad'], weight: 10 },
   { id: 'eng_15_vtec', nameRu: '1.5 л 16V Высокооборотный (атмо)', fuel: 'ai95', idleRPM: 860, redlineRPM: 6900, maxRPM: 8000, powerMult: 1.06, consumptionMult: 0.97, massKg: 96, rpmResponseMult: 1.2, heatMult: 1.02, lpgCompatible: false, cats: ['city', 'sport'], weight: 5, note: 'Верховый мотор: пик тяги на высоких оборотах' },
-  { id: 'eng_20_na', nameRu: '2.0 л R4 150 л.с. (атмо)', fuel: 'ai95', idleRPM: 780, redlineRPM: 6300, maxRPM: 7200, powerMult: 1.10, consumptionMult: 1.05, massKg: 128, rpmResponseMult: 1.0, heatMult: 1.02, lpgCompatible: true, cats: ['city', 'suv', 'luxury', 'emergency'], weight: 8 },
+  { id: 'eng_20_na', nameRu: '2.0 л R4 150 л.с. (атмо)', fuel: 'ai95', idleRPM: 780, redlineRPM: 6300, maxRPM: 7200, powerMult: 1.10, consumptionMult: 1.05, massKg: 128, rpmResponseMult: 1.0, heatMult: 1.02, lpgCompatible: true, cats: ['city', 'suv', 'luxury', 'emergency', 'offroad'], weight: 8 },
   { id: 'eng_18_t', nameRu: '1.8 л Турбо (EJ-серия)', fuel: 'ai95', idleRPM: 830, redlineRPM: 6500, maxRPM: 7600, powerMult: 1.25, consumptionMult: 1.02, massKg: 122, rpmResponseMult: 1.05, heatMult: 1.08, lpgCompatible: false, turbo: TMD, cats: ['sport', 'luxury', 'city'], weight: 4 },
   { id: 'eng_20_t', nameRu: '2.0 л Турбо 245 л.с. (hot)', fuel: 'ai95', idleRPM: 860, redlineRPM: 6900, maxRPM: 8000, powerMult: 1.42, consumptionMult: 1.12, massKg: 132, rpmResponseMult: 1.1, heatMult: 1.12, lpgCompatible: false, turbo: TMD, cats: ['sport', 'luxury'], weight: 4 },
   { id: 'eng_25_t5', nameRu: '2.5 л T5 Тиск (турбо)', fuel: 'ai98', idleRPM: 870, redlineRPM: 6900, maxRPM: 8000, powerMult: 1.55, consumptionMult: 1.18, massKg: 150, rpmResponseMult: 1.05, heatMult: 1.15, lpgCompatible: false, turbo: TBI, cats: ['sport', 'luxury', 'emergency', 'suv'], weight: 2 },
   { id: 'eng_30_t6', nameRu: '3.0 л V6 Biturbo', fuel: 'ai98', idleRPM: 620, redlineRPM: 6900, maxRPM: 8000, powerMult: 1.62, consumptionMult: 1.25, massKg: 185, rpmResponseMult: 0.92, heatMult: 1.12, lpgCompatible: false, turbo: TTN, cats: ['luxury', 'sport', 'suv'], weight: 2 },
-  { id: 'eng_42_v8', nameRu: '4.2 л V8 32V (атмо)', fuel: 'ai98', idleRPM: 640, redlineRPM: 6800, maxRPM: 7800, powerMult: 1.60, consumptionMult: 1.3, massKg: 210, rpmResponseMult: 0.9, heatMult: 1.1, lpgCompatible: false, cats: ['luxury', 'muscle'], weight: 2 },
+  { id: 'eng_42_v8', nameRu: '4.2 л V8 32V (атмо)', fuel: 'ai98', idleRPM: 640, redlineRPM: 6800, maxRPM: 7800, powerMult: 1.60, consumptionMult: 1.3, massKg: 210, rpmResponseMult: 0.9, heatMult: 1.1, lpgCompatible: false, cats: ['luxury', 'muscle', 'offroad'], weight: 2 },
   { id: 'eng_50_sc_v8', nameRu: '5.0 л V8 Supercharged', fuel: 'ai98', idleRPM: 700, redlineRPM: 7100, maxRPM: 8100, powerMult: 1.88, consumptionMult: 1.45, massKg: 220, rpmResponseMult: 1.0, heatMult: 1.2, lpgCompatible: false, turbo: TSC, cats: ['muscle', 'sport', 'emergency', 'luxury'], weight: 1 },
   { id: 'eng_52_v10', nameRu: '5.2 л V10 FSI (атмо)', fuel: 'ai100', idleRPM: 720, redlineRPM: 8600, maxRPM: 8800, powerMult: 1.92, consumptionMult: 1.5, massKg: 215, rpmResponseMult: 1.35, heatMult: 1.18, lpgCompatible: false, cats: ['sport'], weight: 1, note: 'Отсечка на 8600 об/мин — атмосферный пик максимального биения' },
   { id: 'eng_62_w12', nameRu: '6.2 л V8 Компрессор (Charger Edition)', fuel: 'ai98', idleRPM: 680, redlineRPM: 7000, maxRPM: 8100, powerMult: 1.95, consumptionMult: 1.55, massKg: 245, rpmResponseMult: 0.92, heatMult: 1.22, lpgCompatible: false, turbo: TSC, cats: ['sport', 'muscle'], weight: 1 },
   // ---- ГАЗовые / эконом/ так принадлежность ----
   { id: 'eng_16_boost_95', nameRu: '1.6 л 16V Спортивный распредвал', fuel: 'ai95', idleRPM: 850, redlineRPM: 6700, maxRPM: 7600, powerMult: 1.12, consumptionMult: 1.04, massKg: 108, rpmResponseMult: 1.15, heatMult: 1.06, lpgCompatible: true, cats: ['city', 'sport', 'retro'], weight: 3, note: 'Ранние ковка/спорт-распредвалы' },
   // ---- Ретро и советские карбюраторные ----
-  { id: 'eng_11_mez', nameRu: '1.1 л МеМЗ-245 Карбюратор', fuel: 'ai92', idleRPM: 850, redlineRPM: 5400, maxRPM: 6100, powerMult: 0.7, consumptionMult: 0.88, massKg: 88, rpmResponseMult: 1.0, heatMult: 0.92, lpgCompatible: true, cats: ['retro', 'city'], weight: 4, note: 'Анемичный таврический моторчик' },
+  { id: 'eng_11_mez', nameRu: '1.1 л МеМЗ-245 Карбюратор', fuel: 'ai92', idleRPM: 850, redlineRPM: 5400, maxRPM: 6100, powerMult: 0.7, consumptionMult: 0.88, massKg: 88, rpmResponseMult: 1.0, heatMult: 0.92, lpgCompatible: true, cats: ['retro'], weight: 4, note: 'Анемичный таврический моторчик' },
   { id: 'eng_12_soviet', nameRu: '1.2 л Классический карбюратор', fuel: 'ai92', idleRPM: 850, redlineRPM: 5300, maxRPM: 6100, powerMult: 0.78, consumptionMult: 0.9, massKg: 96, rpmResponseMult: 0.95, heatMult: 0.95, lpgCompatible: true, cats: ['retro'], weight: 6 },
-  { id: 'eng_15_soviet', nameRu: '1.5 л Классический карбюратор (ВАЗ)', fuel: 'ai92', idleRPM: 820, redlineRPM: 5600, maxRPM: 6400, powerMult: 0.88, consumptionMult: 0.98, massKg: 116, rpmResponseMult: 0.95, heatMult: 0.98, lpgCompatible: true, cats: ['retro', 'city'], weight: 8 },
-  { id: 'eng_16_zil_v8', nameRu: '6.0 л V8 ЗИЛ-130 Карбюратор', fuel: 'ai92', idleRPM: 560, redlineRPM: 3200, maxRPM: 3800, powerMult: 1.05, consumptionMult: 1.35, massKg: 520, rpmResponseMult: 0.55, heatMult: 1.05, lpgCompatible: false, cats: ['retro'], weight: 1, note: 'Тяжёлый бензиновый грузовик-мотор с большим запасом тяги' },
+  { id: 'eng_15_soviet', nameRu: '1.5 л Классический карбюратор (ВАЗ)', fuel: 'ai92', idleRPM: 820, redlineRPM: 5600, maxRPM: 6400, powerMult: 0.88, consumptionMult: 0.98, massKg: 116, rpmResponseMult: 0.95, heatMult: 0.98, lpgCompatible: true, cats: ['retro'], weight: 8 },
+  { id: 'eng_16_zil_v8', nameRu: '6.0 л V8 ЗИЛ-130 Карбюратор', fuel: 'ai92', idleRPM: 560, redlineRPM: 3200, maxRPM: 3800, powerMult: 1.05, consumptionMult: 1.35, massKg: 520, rpmResponseMult: 0.55, heatMult: 1.05, lpgCompatible: false, cats: ['truck'], weight: 3, note: 'Тяжёлый бензиновый грузовик-мотор с большим запасом тяги' },
   // ---- Коммерческие двигатели ГАЗель (ЗМЗ / УМЗ / Cummins) ----
-  { id: 'eng_zmz_402', nameRu: 'ЗМЗ-4026 2.4 л 8V Карбюратор (ГАЗель)', fuel: 'ai92', idleRPM: 750, redlineRPM: 4800, maxRPM: 5400, powerMult: 0.88, consumptionMult: 1.08, massKg: 175, rpmResponseMult: 0.85, heatMult: 1.04, lpgCompatible: true, cats: ['van', 'retro'], weight: 6, note: 'Классический нижневальный карбюраторный мотор старых ГАЗелей с паровозной тягой на низах' },
-  { id: 'eng_zmz_405', nameRu: 'ЗМЗ-40522 2.5 л 16V Инжектор (140 л.с.)', fuel: 'ai92', idleRPM: 820, redlineRPM: 5600, maxRPM: 6300, powerMult: 1.08, consumptionMult: 1.02, massKg: 182, rpmResponseMult: 1.02, heatMult: 1.02, lpgCompatible: true, cats: ['van'], weight: 10, note: 'Легендарный 16-клапанный инжекторный двигатель ГАЗели — бодрый разгон и высокий ресурс' },
-  { id: 'eng_umz_4216', nameRu: 'УМЗ-4216 2.9 л 8V «Бизнес» (107 л.с.)', fuel: 'ai92', idleRPM: 800, redlineRPM: 4700, maxRPM: 5300, powerMult: 0.98, consumptionMult: 1.12, massKg: 178, rpmResponseMult: 0.88, heatMult: 1.08, lpgCompatible: true, cats: ['van'], weight: 9, note: 'Тяговитый нижневальный бензиновый мотор ГАЗели Бизнес, отлично переваривает ГБО' },
-  { id: 'eng_cummins_isf28', nameRu: 'Cummins ISF 2.8 л Turbo Diesel (120 л.с.)', fuel: 'diesel', idleRPM: 750, redlineRPM: 3800, maxRPM: 4400, powerMult: 1.16, consumptionMult: 0.78, massKg: 214, rpmResponseMult: 0.86, heatMult: 0.98, lpgCompatible: false, turbo: TVN, cats: ['van'], weight: 10, note: 'Современный турбодизель Common Rail ГАЗели Бизнес с высоким крутящим моментом 270 Н·м и низким расходом' },
+  { id: 'eng_zmz_402', nameRu: 'ЗМЗ-4026 2.4 л 8V Карбюратор (ГАЗель)', fuel: 'ai92', idleRPM: 750, redlineRPM: 4800, maxRPM: 5400, powerMult: 0.88, consumptionMult: 1.08, massKg: 175, rpmResponseMult: 0.85, heatMult: 1.04, lpgCompatible: true, cats: ['van', 'offroad'], weight: 6, note: 'Классический нижневальный карбюраторный мотор старых ГАЗелей с паровозной тягой на низах' },
+  { id: 'eng_zmz_405', nameRu: 'ЗМЗ-40522 2.5 л 16V Инжектор (140 л.с.)', fuel: 'ai92', idleRPM: 820, redlineRPM: 5600, maxRPM: 6300, powerMult: 1.08, consumptionMult: 1.02, massKg: 182, rpmResponseMult: 1.02, heatMult: 1.02, lpgCompatible: true, cats: ['van', 'offroad'], weight: 10, note: 'Легендарный 16-клапанный инжекторный двигатель ГАЗели — бодрый разгон и высокий ресурс' },
+  { id: 'eng_umz_4216', nameRu: 'УМЗ-4216 2.9 л 8V «Бизнес» (107 л.с.)', fuel: 'ai92', idleRPM: 800, redlineRPM: 4700, maxRPM: 5300, powerMult: 0.98, consumptionMult: 1.12, massKg: 178, rpmResponseMult: 0.88, heatMult: 1.08, lpgCompatible: true, cats: ['van', 'offroad'], weight: 9, note: 'Тяговитый нижневальный бензиновый мотор ГАЗели Бизнес, отлично переваривает ГБО' },
+  { id: 'eng_cummins_isf28', nameRu: 'Cummins ISF 2.8 л Turbo Diesel (120 л.с.)', fuel: 'diesel', idleRPM: 750, redlineRPM: 3800, maxRPM: 4400, powerMult: 1.16, consumptionMult: 0.78, massKg: 214, rpmResponseMult: 0.86, heatMult: 0.98, lpgCompatible: false, turbo: TVN, cats: ['van', 'offroad'], weight: 10, note: 'Современный турбодизель Common Rail ГАЗели Бизнес с высоким крутящим моментом 270 Н·м и низким расходом' },
   // ---- Лёгкие современные дизели ----
-  { id: 'eng_19_tdi', nameRu: '1.9 л TDI 105 л.с. (турбо-дизель)', fuel: 'diesel', idleRPM: 820, redlineRPM: 4500, maxRPM: 5200, powerMult: 1.02, consumptionMult: 0.72, massKg: 128, rpmResponseMult: 0.9, heatMult: 1.0, lpgCompatible: false, turbo: TVN, cats: ['city', 'van', 'suv', 'retro'], weight: 8, note: 'Экономичный дизель с отличной тягой на низах' },
+  { id: 'eng_19_tdi', nameRu: '1.9 л TDI 105 л.с. (турбо-дизель)', fuel: 'diesel', idleRPM: 820, redlineRPM: 4500, maxRPM: 5200, powerMult: 1.02, consumptionMult: 0.72, massKg: 128, rpmResponseMult: 0.9, heatMult: 1.0, lpgCompatible: false, turbo: TVN, cats: ['city', 'van', 'suv', 'retro', 'offroad'], weight: 8, note: 'Экономичный дизель с отличной тягой на низах' },
   { id: 'eng_22_na_d', nameRu: '2.2 л Дизель Атмо (старый)', fuel: 'diesel', idleRPM: 740, redlineRPM: 4000, maxRPM: 4600, powerMult: 0.72, consumptionMult: 0.85, massKg: 140, rpmResponseMult: 0.75, heatMult: 0.95, lpgCompatible: false, cats: ['retro', 'van'], weight: 3 },
-  { id: 'eng_24_td', nameRu: '2.4 л TD Рядный (турбо-дизель)', fuel: 'diesel', idleRPM: 750, redlineRPM: 4200, maxRPM: 4800, powerMult: 1.05, consumptionMult: 0.85, massKg: 165, rpmResponseMult: 0.8, heatMult: 1.02, lpgCompatible: false, turbo: TVN, cats: ['van', 'suv', 'city'], weight: 5 },
-  { id: 'eng_28_td_lux', nameRu: '2.8 л 24V Turbo-Diesel', fuel: 'diesel', idleRPM: 700, redlineRPM: 4400, maxRPM: 5000, powerMult: 1.18, consumptionMult: 0.9, massKg: 185, rpmResponseMult: 0.85, heatMult: 1.05, lpgCompatible: false, turbo: TVN, cats: ['suv', 'luxury', 'van', 'emergency'], weight: 4 },
-  { id: 'eng_44_v8_td', nameRu: '4.4 л V8 Twin-Turbo Diesel', fuel: 'diesel', idleRPM: 620, redlineRPM: 4400, maxRPM: 5100, powerMult: 1.55, consumptionMult: 1.2, massKg: 245, rpmResponseMult: 0.85, heatMult: 1.12, lpgCompatible: false, turbo: TTN, cats: ['luxury', 'suv', 'sport'], weight: 1 },
-  { id: 'eng_50_v8_td', nameRu: '5.0 л V8 TD Heavy (ТНВД)', fuel: 'diesel', idleRPM: 620, redlineRPM: 3400, maxRPM: 4000, powerMult: 1.35, consumptionMult: 1.15, massKg: 310, rpmResponseMult: 0.65, heatMult: 1.08, lpgCompatible: false, turbo: TVN, cats: ['truck', 'heavy', 'emergency'], weight: 2 },
+  { id: 'eng_24_td', nameRu: '2.4 л TD Рядный (турбо-дизель)', fuel: 'diesel', idleRPM: 750, redlineRPM: 4200, maxRPM: 4800, powerMult: 1.05, consumptionMult: 0.85, massKg: 165, rpmResponseMult: 0.8, heatMult: 1.02, lpgCompatible: false, turbo: TVN, cats: ['van', 'suv', 'city', 'offroad'], weight: 5 },
+  { id: 'eng_28_td_lux', nameRu: '2.8 л 24V Turbo-Diesel', fuel: 'diesel', idleRPM: 700, redlineRPM: 4400, maxRPM: 5000, powerMult: 1.18, consumptionMult: 0.9, massKg: 185, rpmResponseMult: 0.85, heatMult: 1.05, lpgCompatible: false, turbo: TVN, cats: ['suv', 'luxury', 'van', 'emergency', 'offroad'], weight: 4 },
+  { id: 'eng_44_v8_td', nameRu: '4.4 л V8 Twin-Turbo Diesel', fuel: 'diesel', idleRPM: 620, redlineRPM: 4400, maxRPM: 5100, powerMult: 1.55, consumptionMult: 1.2, massKg: 245, rpmResponseMult: 0.85, heatMult: 1.12, lpgCompatible: false, turbo: TTN, cats: ['luxury', 'suv', 'offroad'], weight: 1 },
+  { id: 'eng_50_v8_td', nameRu: '5.0 л V8 TD Heavy (ТНВД)', fuel: 'diesel', idleRPM: 620, redlineRPM: 3400, maxRPM: 4000, powerMult: 1.35, consumptionMult: 1.15, massKg: 310, rpmResponseMult: 0.65, heatMult: 1.08, lpgCompatible: false, turbo: TVN, cats: ['truck', 'heavy', 'emergency', 'offroad'], weight: 2 },
   // ---- Среднетоннажные и тяжёлые дизели ----
   { id: 'eng_yamz_236', nameRu: 'ЯМЗ-236 V6 (ТНВД 12 цил)', fuel: 'diesel', idleRPM: 620, redlineRPM: 2400, maxRPM: 2900, powerMult: 1.18, consumptionMult: 1.1, massKg: 720, rpmResponseMult: 0.5, heatMult: 1.05, lpgCompatible: false, turbo: TKR, cats: ['truck', 'heavy', 'bus'], weight: 4, note: 'Классический средний дизель грузового класса' },
   { id: 'eng_yamz_238', nameRu: 'ЯМЗ-238 V8 (турбо)', fuel: 'diesel', idleRPM: 600, redlineRPM: 2500, maxRPM: 3000, powerMult: 1.32, consumptionMult: 1.15, massKg: 880, rpmResponseMult: 0.48, heatMult: 1.1, lpgCompatible: false, turbo: TKR, cats: ['truck', 'heavy'], weight: 4 },
@@ -218,25 +218,25 @@ export interface TransmissionDef {
 export const TRANSMISSION_VARIANTS: TransmissionDef[] = [
   // ---- Механические (MT) ----
   { id: 'trn_mt3_retro', nameRu: 'МКПП 3-ступ (старь)', kind: 'MT', ratios: [-3.5, 0, 3.7, 2.2, 1.5], finalDrive: 4.3, massKg: 38, isManualYesNo: true, cats: ['retro'], weight: 5, efficiency: 0.90 },
-  { id: 'trn_mt4_retro', nameRu: 'МКПП 4-ступ (ретро)', kind: 'MT', ratios: [-3.5, 0, 3.6, 2.1, 1.36, 0.96], finalDrive: 4.1, massKg: 42, isManualYesNo: true, cats: ['retro', 'city'], weight: 6, efficiency: 0.92 },
-  { id: 'trn_mt4_econ', nameRu: 'МКПП 4-ступ Экономика', kind: 'MT', ratios: [-3.4, 0, 3.9, 2.2, 1.44, 1.0], finalDrive: 4.0, massKg: 44, isManualYesNo: true, cats: ['retro', 'city'], weight: 5, efficiency: 0.92 },
+  { id: 'trn_mt4_retro', nameRu: 'МКПП 4-ступ (ретро)', kind: 'MT', ratios: [-3.5, 0, 3.6, 2.1, 1.36, 0.96], finalDrive: 4.1, massKg: 42, isManualYesNo: true, cats: ['retro'], weight: 6, efficiency: 0.92 },
+  { id: 'trn_mt4_econ', nameRu: 'МКПП 4-ступ Экономика', kind: 'MT', ratios: [-3.4, 0, 3.9, 2.2, 1.44, 1.0], finalDrive: 4.0, massKg: 44, isManualYesNo: true, cats: ['retro'], weight: 5, efficiency: 0.92 },
   { id: 'trn_mt5_city', nameRu: 'МКПП 5-ступ (стандарт)', kind: 'MT', ratios: [-3.4, 0, 3.5, 2.05, 1.38, 1.0, 0.78], finalDrive: 3.9, massKg: 50, isManualYesNo: true, cats: ['city', 'retro', 'suv', 'van', 'offroad'], weight: 16, efficiency: 0.94 },
   { id: 'trn_mt5_econ_long', nameRu: 'МКПП 5-ступ эконом (long)', kind: 'MT', ratios: [-3.2, 0, 3.3, 2.0, 1.35, 0.97, 0.73], finalDrive: 3.7, massKg: 50, isManualYesNo: true, cats: ['city', 'suv'], weight: 5, efficiency: 0.94, note: 'Длинная главная пара — экономия, хуже разгон' },
-  { id: 'trn_mt5_short', nameRu: 'МКПП 5-ступ короткая пара', kind: 'MT', ratios: [-3.6, 0, 3.7, 2.15, 1.45, 1.05, 0.82], finalDrive: 4.3, massKg: 50, isManualYesNo: true, cats: ['city', 'sport', 'retro'], weight: 5, efficiency: 0.94, note: 'Короткая пара — резкий разгон, бóльший расход' },
+  { id: 'trn_mt5_short', nameRu: 'МКПП 5-ступ короткая пара', kind: 'MT', ratios: [-3.6, 0, 3.7, 2.15, 1.45, 1.05, 0.82], finalDrive: 4.3, massKg: 50, isManualYesNo: true, cats: ['city', 'sport', 'retro', 'offroad'], weight: 5, efficiency: 0.94, note: 'Короткая пара — резкий разгон, бóльший расход' },
   { id: 'trn_mt6_sport', nameRu: 'МКПП 6-ступ Sport (близкие ряд)', kind: 'MT', ratios: [-3.0, 0, 3.05, 2.10, 1.56, 1.21, 1.00, 0.82], finalDrive: 3.7, massKg: 56, isManualYesNo: true, cats: ['sport', 'muscle'], weight: 6, efficiency: 0.95 },
   { id: 'trn_mt6_sport_short', nameRu: 'МКПП 6-ступ Sport (короткий ряд)', kind: 'MT', ratios: [-3.1, 0, 3.2, 2.2, 1.6, 1.25, 1.02, 0.85], finalDrive: 4.1, massKg: 56, isManualYesNo: true, cats: ['sport'], weight: 3, efficiency: 0.95 },
   // ---- Роботизированные (AMT: single clutch, jerky shifts) ----
   { id: 'trn_amt5', nameRu: 'РКПП 5-ступ (робот, однодисковая)', kind: 'AMT', ratios: [-2.9, 0, 3.0, 1.9, 1.3, 1.0], finalDrive: 4.0, massKg: 48, shiftCooldown: 0.8, cats: ['city', 'retro', 'suv'], weight: 3, efficiency: 0.93, note: 'Робот с характерным «клевком» при переключении' },
   { id: 'trn_amt6', nameRu: 'РКПП 6-ступ (робот EasyTronic)', kind: 'AMT', ratios: [-3.2, 0, 4.0, 2.34, 1.6, 1.18, 1.0], finalDrive: 4.1, massKg: 52, shiftCooldown: 0.75, cats: ['city', 'suv', 'van'], weight: 2, efficiency: 0.93 },
   // ---- Классические АКПП (torque converter) ----
-  { id: 'trn_at3_retro', nameRu: 'АКПП 3-ступ (старая, гидротрансформатор)', kind: 'AT', ratios: [-3.0, 0, 2.8, 1.65, 1.0], finalDrive: 3.7, massKg: 62, shiftCooldown: 0.45, hasTorqueConverter: true, cats: ['retro', 'muscle', 'luxury'], weight: 4, efficiency: 0.86, note: 'Старый 3-диапазонный автомат, высокий расход' },
-  { id: 'trn_at4', nameRu: 'АКПП 4-ступ', kind: 'AT', ratios: [-2.9, 0, 3.0, 1.95, 1.4, 1.0], finalDrive: 3.9, massKg: 66, shiftCooldown: 0.4, hasTorqueConverter: true, cats: ['city', 'retro', 'suv', 'van', 'muscle'], weight: 6, efficiency: 0.88 },
+  { id: 'trn_at3_retro', nameRu: 'АКПП 3-ступ (старая, гидротрансформатор)', kind: 'AT', ratios: [-3.0, 0, 2.8, 1.65, 1.0], finalDrive: 3.7, massKg: 62, shiftCooldown: 0.45, hasTorqueConverter: true, cats: ['retro', 'muscle'], weight: 4, efficiency: 0.86, note: 'Старый 3-диапазонный автомат, высокий расход' },
+  { id: 'trn_at4', nameRu: 'АКПП 4-ступ', kind: 'AT', ratios: [-2.9, 0, 3.0, 1.95, 1.4, 1.0], finalDrive: 3.9, massKg: 66, shiftCooldown: 0.4, hasTorqueConverter: true, cats: ['city', 'retro', 'suv', 'van', 'muscle', 'offroad'], weight: 6, efficiency: 0.88 },
   { id: 'trn_at5', nameRu: 'АКПП 5-ступ', kind: 'AT', ratios: [-3.1, 0, 3.2, 2.05, 1.42, 1.0, 0.75], finalDrive: 3.7, massKg: 70, shiftCooldown: 0.35, hasTorqueConverter: true, cats: ['city', 'suv', 'luxury', 'van', 'muscle', 'offroad'], weight: 6, efficiency: 0.9 },
   { id: 'trn_at6', nameRu: 'АКПП 6-ступ (Tip)', kind: 'AT', ratios: [-3.2, 0, 4.7, 2.9, 2.0, 1.45, 1.0, 0.8], finalDrive: 3.9, massKg: 74, shiftCooldown: 0.32, hasTorqueConverter: true, cats: ['city', 'suv', 'luxury', 'van', 'offroad', 'emergency', 'muscle'], weight: 8, efficiency: 0.91 },
   { id: 'trn_at7', nameRu: 'АКПП 7-ступ (7G-Tronic)', kind: 'AT', ratios: [-3.15, 0, 4.5, 3.0, 2.2, 1.68, 1.28, 1.0, 0.82], finalDrive: 3.4, massKg: 78, shiftCooldown: 0.3, hasTorqueConverter: true, cats: ['luxury', 'suv'], weight: 4, efficiency: 0.92 },
   { id: 'trn_at8', nameRu: 'АКПП 8-ступ ZF 8HP', kind: 'AT', ratios: [-2.7, 0, 5.0, 3.2, 2.15, 1.72, 1.35, 1.0, 0.85, 0.66], finalDrive: 3.1, massKg: 80, shiftCooldown: 0.25, hasTorqueConverter: true, cats: ['luxury', 'sport', 'emergency', 'suv', 'offroad'], weight: 5, efficiency: 0.93 },
   { id: 'trn_at10', nameRu: 'АКПП 10-ступ (со-инжиниринг)', kind: 'AT', ratios: [-2.4, 0, 4.7, 3.1, 2.3, 1.75, 1.4, 1.15, 1.0, 0.87, 0.74, 0.63], finalDrive: 3.1, massKg: 82, shiftCooldown: 0.22, hasTorqueConverter: true, cats: ['muscle', 'sport', 'luxury'], weight: 3, efficiency: 0.93 },
-  { id: 'trn_at6_truck', nameRu: 'АКПП 6-ступ Heavy-Duty (Advance)', kind: 'AT', ratios: [-3.4, 0, 3.6, 2.35, 1.65, 1.2, 1.0, 0.8], finalDrive: 4.9, massKg: 130, shiftCooldown: 0.4, hasTorqueConverter: true, cats: ['truck', 'heavy', 'bus', 'offroad', 'emergency'], weight: 4, efficiency: 0.88 },
+  { id: 'trn_at6_truck', nameRu: 'АКПП 6-ступ Heavy-Duty (Advance)', kind: 'AT', ratios: [-3.4, 0, 3.6, 2.35, 1.65, 1.2, 1.0, 0.8], finalDrive: 4.9, massKg: 130, shiftCooldown: 0.4, hasTorqueConverter: true, cats: ['truck', 'heavy', 'bus', 'emergency'], weight: 4, efficiency: 0.88 },
   // ---- Тн - DSG (dual clutch, instant shifts) ----
   { id: 'trn_dsg6', nameRu: 'DSG 6-ступ (dual wet clutch)', kind: 'DSG', ratios: [-2.9, 0, 3.3, 2.1, 1.45, 1.05, 0.85], finalDrive: 3.9, massKg: 62, shiftCooldown: 0.12, cats: ['city', 'sport', 'suv'], weight: 4, efficiency: 0.95 },
   { id: 'trn_dsg7', nameRu: 'DSG 7-ступ (dry clutch DQ200)', kind: 'DSG', ratios: [-2.9, 0, 3.7, 2.4, 1.55, 1.16, 0.9, 0.74], finalDrive: 3.6, massKg: 60, shiftCooldown: 0.11, cats: ['city', 'sport', 'suv', 'luxury'], weight: 4, efficiency: 0.96 },
@@ -247,7 +247,7 @@ export const TRANSMISSION_VARIANTS: TransmissionDef[] = [
   // ---- Гидростатика для спецтехники (ГСТ) ----
   { id: 'trn_hydro_2r', nameRu: 'ГСТ Гидростатическая 2-диапазонная', kind: 'HYDRO', ratios: [-3.6, 0, 5.2, 2.0], finalDrive: 6.2, massKg: 90, cats: ['machinery'], weight: 10, efficiency: 0.83, note: 'Гидростатический привод до 5/14 км/h, рабочий/транспортный режим' },
   // ---- Грузовые и тракторные диапазонные (делитель) ----
-  { id: 'trn_range_cam6', nameRu: 'РД МКПП 6-ступ с делителем', kind: 'RANGE', ratios: [-4.5, 0, 4.8, 3.1, 2.0, 1.42, 1.0, 0.75], finalDrive: 4.8, massKg: 190, isManualYesNo: true, divider: 'divider', cats: ['truck', 'heavy', 'bus', 'offroad', 'emergency'], weight: 8, efficiency: 0.9, note: '6 передач × 2 делителя | понижающий [LO] умножает тягу' },
+  { id: 'trn_range_cam6', nameRu: 'РД МКПП 6-ступ с делителем', kind: 'RANGE', ratios: [-4.5, 0, 4.8, 3.1, 2.0, 1.42, 1.0, 0.75], finalDrive: 4.8, massKg: 190, isManualYesNo: true, divider: 'divider', cats: ['truck', 'heavy', 'bus', 'emergency'], weight: 8, efficiency: 0.9, note: '6 передач × 2 делителя | понижающий [LO] умножает тягу' },
   { id: 'trn_range_9_semi', nameRu: 'РД МКПП 9-ступ (дальнобой)', kind: 'RANGE', ratios: [-9.6, 0, 9.1, 6.6, 4.9, 3.7, 2.9, 2.25, 1.8, 1.45, 1.18, 1.0], finalDrive: 3.9, massKg: 260, isManualYesNo: true, divider: 'divider', cats: ['truck', 'heavy'], weight: 4, efficiency: 0.92, note: '9 передач × делитель тягового диапазона' },
   { id: 'trn_range_tr', nameRu: 'Тракторная КПП 9FD + понижающий ряд', kind: 'RANGE', ratios: [-4.5, 0, 5.5, 4.3, 3.3, 2.5, 1.9, 1.4, 1.0, 0.8, 0.65], finalDrive: 5.4, massKg: 210, isManualYesNo: true, divider: 'tractor_range', cats: ['tractor'], weight: 10, efficiency: 0.89, note: '9 передач × 2 тракторных ряда (1/2) = 18 передач' },
   // ---- Мото ----
@@ -317,25 +317,25 @@ export interface TireSetDef {
 
 export const TIRE_SETS: TireSetDef[] = [
   // Летние
-  { id: 'tir_summer_econ', nameRu: 'Летние Бюджет (эконом)', gripMult: 0.93, wetGripMult: 0.88, iceGripMult: 0.7, rollingMult: 1.03, driftGripMult: 0.9, topSpeedMult: 0.98, massKg: 29, weight: 10, note: 'Жёсткая смесевая резина, слабое мокрое сцепление' },
-  { id: 'tir_summer_city', nameRu: 'Летние Шоссейные (городские)', gripMult: 1.0, wetGripMult: 0.97, iceGripMult: 0.78, rollingMult: 1.0, driftGripMult: 1.0, topSpeedMult: 1.0, massKg: 34, weight: 18 },
-  { id: 'tir_summer_comfort', nameRu: 'Летние Комфорт (тихие)', gripMult: 0.97, wetGripMult: 0.99, iceGripMult: 0.76, rollingMult: 0.97, driftGripMult: 0.95, topSpeedMult: 1.0, massKg: 36, weight: 8, note: 'Мягкие, тихие, с меньшим сопротивлением качению' },
-  { id: 'tir_summer_uhp', nameRu: 'Летние UHP Высокие скорости', gripMult: 1.09, wetGripMult: 1.03, iceGripMult: 0.8, rollingMult: 1.06, driftGripMult: 1.08, topSpeedMult: 1.02, massKg: 42, weight: 6 },
-  { id: 'tir_summer_semi_slick', nameRu: 'Полуслики Track-Day', gripMult: 1.17, wetGripMult: 0.94, iceGripMult: 0.68, rollingMult: 1.11, driftGripMult: 1.16, topSpeedMult: 1.03, massKg: 46, weight: 3, isSemiSlick: true, note: 'Гоночный состав: липкая резина, но не для дождя и льда' },
+  { id: 'tir_summer_econ', nameRu: 'Летние Бюджет (эконом)', gripMult: 0.93, wetGripMult: 0.88, iceGripMult: 0.7, rollingMult: 1.03, driftGripMult: 0.9, topSpeedMult: 0.98, massKg: 29, cats: ['city', 'retro', 'van'], weight: 10, note: 'Жёсткая смесевая резина, слабое мокрое сцепление' },
+  { id: 'tir_summer_city', nameRu: 'Летние Шоссейные (городские)', gripMult: 1.0, wetGripMult: 0.97, iceGripMult: 0.78, rollingMult: 1.0, driftGripMult: 1.0, topSpeedMult: 1.0, massKg: 34, cats: ['city', 'retro', 'suv', 'van', 'luxury', 'muscle', 'sport', 'offroad', 'emergency'], weight: 18 },
+  { id: 'tir_summer_comfort', nameRu: 'Летние Комфорт (тихие)', gripMult: 0.97, wetGripMult: 0.99, iceGripMult: 0.76, rollingMult: 0.97, driftGripMult: 0.95, topSpeedMult: 1.0, massKg: 36, cats: ['city', 'suv', 'luxury', 'van', 'emergency'], weight: 8, note: 'Мягкие, тихие, с меньшим сопротивлением качению' },
+  { id: 'tir_summer_uhp', nameRu: 'Летние UHP Высокие скорости', gripMult: 1.09, wetGripMult: 1.03, iceGripMult: 0.8, rollingMult: 1.06, driftGripMult: 1.08, topSpeedMult: 1.02, massKg: 42, cats: ['sport', 'muscle', 'luxury', 'city', 'suv', 'emergency'], weight: 6 },
+  { id: 'tir_summer_semi_slick', nameRu: 'Полуслики Track-Day', gripMult: 1.17, wetGripMult: 0.94, iceGripMult: 0.68, rollingMult: 1.11, driftGripMult: 1.16, topSpeedMult: 1.03, massKg: 46, cats: ['sport', 'muscle'], weight: 3, isSemiSlick: true, note: 'Гоночный состав: липкая резина, но не для дождя и льда' },
   // Зимние
-  { id: 'tir_winter_friction', nameRu: 'Зимние Фрикционные (Velcro)', gripMult: 0.94, wetGripMult: 1.04, iceGripMult: 1.15, rollingMult: 1.07, driftGripMult: 0.98, topSpeedMult: 0.96, massKg: 38, weight: 10, note: 'Годны на морозе, на асфальте подвывают' },
-  { id: 'tir_winter_studded', nameRu: 'Зимние Шипованные', gripMult: 0.9, wetGripMult: 1.0, iceGripMult: 1.4, rollingMult: 1.08, driftGripMult: 0.92, topSpeedMult: 0.94, massKg: 42, weight: 8, isStudded: true, note: 'Шипы: уверенный лед, шум на асфальте' },
-  { id: 'tir_allseason', nameRu: 'Всесезонные', gripMult: 0.96, wetGripMult: 0.95, iceGripMult: 0.94, rollingMult: 1.0, driftGripMult: 0.97, topSpeedMult: 0.99, massKg: 35, weight: 6, note: 'Компромисс между сезонами' },
+  { id: 'tir_winter_friction', nameRu: 'Зимние Фрикционные (Velcro)', gripMult: 0.94, wetGripMult: 1.04, iceGripMult: 1.15, rollingMult: 1.07, driftGripMult: 0.98, topSpeedMult: 0.96, massKg: 38, cats: ['city', 'retro', 'suv', 'van', 'luxury', 'offroad', 'emergency'], weight: 10, note: 'Годны на морозе, на асфальте подвывают' },
+  { id: 'tir_winter_studded', nameRu: 'Зимние Шипованные', gripMult: 0.9, wetGripMult: 1.0, iceGripMult: 1.4, rollingMult: 1.08, driftGripMult: 0.92, topSpeedMult: 0.94, massKg: 42, cats: ['city', 'retro', 'suv', 'van', 'offroad', 'emergency'], weight: 8, isStudded: true, note: 'Шипы: уверенный лед, шум на асфальте' },
+  { id: 'tir_allseason', nameRu: 'Всесезонные', gripMult: 0.96, wetGripMult: 0.95, iceGripMult: 0.94, rollingMult: 1.0, driftGripMult: 0.97, topSpeedMult: 0.99, massKg: 35, cats: ['city', 'retro', 'suv', 'van', 'luxury', 'offroad', 'emergency'], weight: 6, note: 'Компромисс между сезонами' },
   // Внедорожные
-  { id: 'tir_allterrain', nameRu: 'AT All-Terrain', gripMult: 0.93, wetGripMult: 0.99, iceGripMult: 1.05, rollingMult: 1.09, driftGripMult: 0.95, topSpeedMult: 0.98, massKg: 58, weight: 6, isOffroad: true },
-  { id: 'tir_mud', nameRu: 'MT Mud-Terrain (грязевые)', gripMult: 0.85, wetGripMult: 0.93, iceGripMult: 0.94, rollingMult: 1.14, driftGripMult: 0.9, topSpeedMult: 0.94, massKg: 66, weight: 3, isOffroad: true, note: 'Крупные грунтозацепы: асфальт гудит и грызёт канавки' },
+  { id: 'tir_allterrain', nameRu: 'AT All-Terrain', gripMult: 0.93, wetGripMult: 0.99, iceGripMult: 1.05, rollingMult: 1.09, driftGripMult: 0.95, topSpeedMult: 0.98, massKg: 58, cats: ['suv', 'offroad', 'van'], weight: 6, isOffroad: true },
+  { id: 'tir_mud', nameRu: 'MT Mud-Terrain (грязевые)', gripMult: 0.85, wetGripMult: 0.93, iceGripMult: 0.94, rollingMult: 1.14, driftGripMult: 0.9, topSpeedMult: 0.94, massKg: 66, cats: ['offroad', 'suv'], weight: 3, isOffroad: true, note: 'Крупные грунтозацепы: асфальт гудит и грызёт канавки' },
   // Ретро
-  { id: 'tir_retro_diagonal', nameRu: 'Диагональные (ретро)', gripMult: 0.82, wetGripMult: 0.8, iceGripMult: 0.7, rollingMult: 0.97, driftGripMult: 0.88, topSpeedMult: 0.95, massKg: 28, weight: 8, note: 'Старая диагональная конструкция: расплывчатый руль' },
+  { id: 'tir_retro_diagonal', nameRu: 'Диагональные (ретро)', gripMult: 0.82, wetGripMult: 0.8, iceGripMult: 0.7, rollingMult: 0.97, driftGripMult: 0.88, topSpeedMult: 0.95, massKg: 28, cats: ['retro'], weight: 8, note: 'Старая диагональная конструкция: расплывчатый руль' },
   // Грузовые
   { id: 'tir_truck_highway', nameRu: 'Грузовые Магистральные (H)', gripMult: 0.96, wetGripMult: 0.92, iceGripMult: 0.75, rollingMult: 0.96, driftGripMult: 0.95, topSpeedMult: 1.0, massKg: 190, cats: ['truck', 'heavy', 'bus'], weight: 10 },
-  { id: 'tir_truck_allpos', nameRu: 'Грузовые Всесезонные', gripMult: 0.94, wetGripMult: 0.96, iceGripMult: 0.85, rollingMult: 0.99, driftGripMult: 0.94, topSpeedMult: 0.99, massKg: 190, cats: ['truck', 'heavy', 'bus', 'offroad'], weight: 6 },
+  { id: 'tir_truck_allpos', nameRu: 'Грузовые Всесезонные', gripMult: 0.94, wetGripMult: 0.96, iceGripMult: 0.85, rollingMult: 0.99, driftGripMult: 0.94, topSpeedMult: 0.99, massKg: 190, cats: ['truck', 'heavy', 'bus', 'machinery'], weight: 6 },
   // Тракторные
-  { id: 'tir_agro_r1', nameRu: 'Агрошины R1 (задний привод)', gripMult: 0.88, wetGripMult: 0.9, iceGripMult: 1.0, rollingMult: 0.92, driftGripMult: 0.9, topSpeedMult: 0.9, massKg: 240, cats: ['tractor'], weight: 10, note: 'Глубокие грунтозацепы для пашни' },
+  { id: 'tir_agro_r1', nameRu: 'Агрошины R1 (задний привод)', gripMult: 0.88, wetGripMult: 0.9, iceGripMult: 1.0, rollingMult: 0.92, driftGripMult: 0.9, topSpeedMult: 0.9, massKg: 240, cats: ['tractor', 'machinery'], weight: 10, note: 'Глубокие грунтозацепы для пашни' },
   // Мото
   { id: 'tir_moto_sport', nameRu: 'Мотов покрышки Sport', gripMult: 1.12, wetGripMult: 0.9, iceGripMult: 0.6, rollingMult: 1.05, driftGripMult: 1.12, topSpeedMult: 1.03, massKg: 9, cats: ['moto'], weight: 6 },
   { id: 'tir_moto_tour', nameRu: 'Мотов покрышки Touring', gripMult: 1.0, wetGripMult: 0.97, iceGripMult: 0.72, rollingMult: 1.0, driftGripMult: 1.0, topSpeedMult: 1.0, massKg: 10, cats: ['moto'], weight: 8 },
@@ -376,6 +376,22 @@ export interface PowertrainPick {
   body?: TruckBodyVariant | null;
 }
 
+const MOTO_ENGINE_IDS_BY_TYPE: Record<string, string[]> = {
+  moto_sport: ['eng_moto4t_600'],
+  moto_chopper: ['eng_chopper_v2_1100'],
+  moto_ural_sidecar: ['eng_ural_ohv_750'],
+  moto_izh_jupiter: ['eng_izj_2t_350'],
+  moto_jawa350: ['eng_jawa_2t_350'],
+};
+
+const MOTO_TRANS_IDS_BY_TYPE: Record<string, string[]> = {
+  moto_sport: ['trn_moto6'],
+  moto_chopper: ['trn_moto5', 'trn_moto6'],
+  moto_ural_sidecar: ['trn_moto4'],
+  moto_izh_jupiter: ['trn_moto4', 'trn_moto5'],
+  moto_jawa350: ['trn_moto4', 'trn_moto5'],
+};
+
 export function pickPowertrain(
   type: CarType | string | undefined,
   rng: () => number = Math.random
@@ -388,9 +404,31 @@ export function pickPowertrain(
   if (cat === 'machinery') {
     engine = ENGINE_VARIANTS.find(e => e.id === 'eng_hydro_d244')!;
   } else {
-    let poolCat = cat;
-    if (cat === 'retro' && (tstr === 'micro_car' || tstr === 'retro_bubble')) poolCat = 'retro';
-    engine = pickWeighted(ENGINE_VARIANTS, poolCat, cat === 'city' ? 'retro' : undefined, rng);
+    let enginePool = ENGINE_VARIANTS;
+    if (MOTO_ENGINE_IDS_BY_TYPE[tstr]) {
+      const allowed = MOTO_ENGINE_IDS_BY_TYPE[tstr];
+      const filtered = ENGINE_VARIANTS.filter(e => allowed.includes(e.id));
+      if (filtered.length > 0) enginePool = filtered;
+    } else if (tstr === 'supercar') {
+      const filtered = ENGINE_VARIANTS.filter(e => e.fuel !== 'diesel' && e.powerMult >= 1.4 && e.cats.includes('sport'));
+      if (filtered.length > 0) enginePool = filtered;
+    } else if (tstr === 'compact_matiz') {
+      const filtered = ENGINE_VARIANTS.filter(e => ['eng_08_3cil_econ', 'eng_12_4cil_econ', 'eng_14_8v'].includes(e.id));
+      if (filtered.length > 0) enginePool = filtered;
+    } else if (tstr === 'suv_classic_box') {
+      const filtered = ENGINE_VARIANTS.filter(e => !['eng_42_v8', 'eng_44_v8_td', 'eng_50_v8_td'].includes(e.id));
+      if (filtered.length > 0) enginePool = filtered;
+    } else if (tstr === 'pickup_heavy') {
+      const filtered = ENGINE_VARIANTS.filter(e => !['eng_16_8v', 'eng_16_16v'].includes(e.id));
+      if (filtered.length > 0) enginePool = filtered;
+    } else if (tstr === 'truck_flatbed' || tstr === 'truck_zil_dump') {
+      const filtered = ENGINE_VARIANTS.filter(e => !['eng_kamaz_740', 'eng_yamz_238'].includes(e.id));
+      if (filtered.length > 0) enginePool = filtered;
+    } else if (tstr === 'truck_semi') {
+      const filtered = ENGINE_VARIANTS.filter(e => e.id !== 'eng_16_zil_v8');
+      if (filtered.length > 0) enginePool = filtered;
+    }
+    engine = pickWeighted(enginePool, cat, undefined, rng);
   }
 
   // --- Transmission ---
@@ -398,7 +436,19 @@ export function pickPowertrain(
   if (cat === 'machinery') {
     transmission = TRANSMISSION_VARIANTS.find(t => t.id === 'trn_hydro_2r')!;
   } else {
-    transmission = pickWeighted(TRANSMISSION_VARIANTS, cat, undefined, rng);
+    let transPool = TRANSMISSION_VARIANTS;
+    if (MOTO_TRANS_IDS_BY_TYPE[tstr]) {
+      const allowed = MOTO_TRANS_IDS_BY_TYPE[tstr];
+      const filtered = TRANSMISSION_VARIANTS.filter(t => allowed.includes(t.id));
+      if (filtered.length > 0) transPool = filtered;
+    } else if (tstr === 'supercar') {
+      const filtered = TRANSMISSION_VARIANTS.filter(t => t.kind !== 'CVT' && t.id !== 'trn_mt5_short');
+      if (filtered.length > 0) transPool = filtered;
+    } else if (tstr === 'truck_flatbed' || tstr === 'truck_zil_dump') {
+      const filtered = TRANSMISSION_VARIANTS.filter(t => t.id !== 'trn_range_9_semi');
+      if (filtered.length > 0) transPool = filtered;
+    }
+    transmission = pickWeighted(transPool, cat, undefined, rng);
   }
 
   // --- Tune ---
@@ -409,8 +459,10 @@ export function pickPowertrain(
     tune = pickWeighted(TUNE_VARIANTS, 'tractor', undefined, rng);
   } else {
     const tunePool = TUNE_VARIANTS.filter(t => {
-      if (engine.fuel === 'diesel' && t.isDieselTune) return true;
-      if (engine.fuel !== 'diesel' && (t.isDieselTune || t.id === 'tune_agricultural')) return false;
+      if (engine.fuel === 'diesel') {
+        return t.id === 'tune_stock' || !!t.isDieselTune;
+      }
+      if (t.isDieselTune || t.id === 'tune_agricultural') return false;
       if (t.requiresTurbo && !(engine.turbo && engine.turbo.boostMax > 0)) return false;
       return true;
     });
@@ -418,12 +470,31 @@ export function pickPowertrain(
   }
 
   // --- Tires ---
-  const tires = pickWeighted(TIRE_SETS, cat, undefined, rng);
+  let tirePool = TIRE_SETS;
+  if (tstr === 'supercar') {
+    const filtered = TIRE_SETS.filter(t => ['tir_summer_uhp', 'tir_summer_semi_slick', 'tir_summer_city'].includes(t.id));
+    if (filtered.length > 0) tirePool = filtered;
+  } else if (tstr === 'moto_sport') {
+    const filtered = TIRE_SETS.filter(t => t.id === 'tir_moto_sport');
+    if (filtered.length > 0) tirePool = filtered;
+  } else if (MOTO_ENGINE_IDS_BY_TYPE[tstr]) {
+    const filtered = TIRE_SETS.filter(t => t.id === 'tir_moto_tour');
+    if (filtered.length > 0) tirePool = filtered;
+  }
+  const tires = pickWeighted(tirePool, cat, undefined, rng);
 
   // --- Turbo kit (aftermarket only for N/A petrol engines with slim chance) ---
   let turboKit: TurboSpecDef | null = engine.turbo || null;
   let turboIsAftermarket = false;
-  if (!turboKit && engine.fuel !== 'diesel' && (cat === 'city' || cat === 'sport') && engine.lpgCompatible) {
+  if (
+    !turboKit &&
+    engine.fuel !== 'diesel' &&
+    (cat === 'city' || cat === 'sport') &&
+    engine.lpgCompatible &&
+    engine.massKg >= 95 &&
+    tstr !== 'supercar' &&
+    tstr !== 'compact_matiz'
+  ) {
     if (rng() < 0.06) {
       turboKit = TURBO_KITS[1];
       turboIsAftermarket = true;
@@ -513,8 +584,8 @@ export function buildPowertrainPick(
   if (tune.requiresTurbo && !(turboKit && turboKit.boostMax > 0)) {
     tune = TUNE_VARIANTS.find(t => t.id === 'tune_stock')!;
   }
-  // Diesel firmware on a petrol engine is meaningless
-  if ((tune.isDieselTune && engine.fuel !== 'diesel') || (!tune.isDieselTune && (tune.id === 'tune_diesel_eco' || tune.id === 'tune_diesel_power'))) {
+  // Diesel vs petrol firmware compatibility guard
+  if ((tune.isDieselTune && engine.fuel !== 'diesel') || (!tune.isDieselTune && tune.id !== 'tune_stock' && engine.fuel === 'diesel')) {
     tune = TUNE_VARIANTS.find(t => t.id === 'tune_stock')!;
   }
   // Agro tires on a passenger car fall back if not matched (persona choice is kept, but truck tires on a sedan are too extreme)
