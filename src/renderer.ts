@@ -10322,6 +10322,26 @@ export class GameRenderer {
   }
 
   /**
+   * Computes a vertical world-space offset above a character or vehicle so overhead
+   * nametags and speech bubbles sit cleanly above the head or vehicle body.
+   */
+  private computeOverheadWorldLift(
+    isDriving: boolean,
+    veh: { width?: number; height?: number; angle?: number } | undefined,
+    screenAngle: number
+  ): number {
+    if (!isDriving) return 13;
+    if (veh && typeof veh.width === 'number' && typeof veh.height === 'number') {
+      const rel = (veh.angle ?? 0) - screenAngle;
+      const halfExtY =
+        Math.abs(veh.width * 0.5 * Math.sin(rel)) +
+        Math.abs(veh.height * 0.5 * Math.cos(rel));
+      return Math.max(16, Math.min(54, halfExtY + 5));
+    }
+    return 22;
+  }
+
+  /**
    * Renders overhead nametags and speech bubbles for both local player and remote players.
    */
   private renderMultiplayerOverhead(
@@ -10334,16 +10354,19 @@ export class GameRenderer {
     // Labels are drawn in the camera-rotated world space; cancel the camera rotation so that
     // they always stay upright and face the screen, whatever the heading of the map is.
     const screenAngle = camera ? camera.angle + Math.PI / 2 : 0;
+    const zoom = camera?.zoom ?? 1;
+    const now = Date.now();
 
     // 1. Remote Players Overhead Tags & Bubbles
     if (remotePlayers && remotePlayers.length > 0) {
       for (const rp of remotePlayers) {
         let posX = rp.x;
         let posY = rp.y;
-        let isDriving = rp.isInVehicle;
+        const isDriving = rp.isInVehicle;
+        let veh: Vehicle | undefined;
 
         if (rp.isInVehicle && rp.currentVehicleId && world) {
-          const veh = world.vehicles.find((v) => v.id === rp.currentVehicleId);
+          veh = world.vehicles.find((v) => v.id === rp.currentVehicleId);
           if (veh) {
             posX = veh.x;
             posY = veh.y;
@@ -10356,8 +10379,20 @@ export class GameRenderer {
           }
         }
 
+        const worldLift = this.computeOverheadWorldLift(isDriving, veh, screenAngle);
         const bubble = performanceConfig.enableSpeechBubbles ? speechBubbles?.get(rp.peerId) : undefined;
-        this.renderNametagAndSpeechBubble(rp.name, posX, posY, isDriving, bubble?.text, false, screenAngle);
+        this.renderNametagAndSpeechBubble(
+          rp.name,
+          posX,
+          posY,
+          isDriving,
+          bubble,
+          false,
+          screenAngle,
+          zoom,
+          worldLift,
+          now
+        );
       }
     }
 
@@ -10366,145 +10401,286 @@ export class GameRenderer {
     if (localBubble && localBubble.text) {
       let posX = localPlayer.x;
       let posY = localPlayer.y;
-      let isDriving = localPlayer.isInVehicle;
+      const isDriving = localPlayer.isInVehicle;
+      let veh: Vehicle | undefined;
 
       if (localPlayer.isInVehicle && localPlayer.currentVehicleId && world) {
-        const veh = world.vehicles.find((v) => v.id === localPlayer.currentVehicleId);
+        veh = world.vehicles.find((v) => v.id === localPlayer.currentVehicleId);
         if (veh) {
           posX = veh.x;
           posY = veh.y;
         }
       }
 
+      const worldLift = this.computeOverheadWorldLift(isDriving, veh, screenAngle);
       this.renderNametagAndSpeechBubble(
         (localPlayer as any).name || 'Вы',
         posX,
         posY,
         isDriving,
-        localBubble.text,
+        localBubble,
         true,
-        screenAngle
+        screenAngle,
+        zoom,
+        worldLift,
+        now
       );
     }
   }
 
   /**
-   * Renders a stylish nametag pill and comic-style speech bubble above a character or car.
+   * Wraps text by actual pixel width, preserving explicit line breaks and capping at maxLines.
+   */
+  private wrapBubbleLines(
+    ctx: CanvasRenderingContext2D,
+    rawText: string,
+    maxTextW: number,
+    maxLines: number
+  ): string[] {
+    const paragraphs = rawText.split(/\r?\n/);
+    const lines: string[] = [];
+    let truncated = false;
+
+    const pushLine = (line: string): boolean => {
+      if (lines.length < maxLines) {
+        lines.push(line);
+        return true;
+      }
+      truncated = true;
+      return false;
+    };
+
+    outer: for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
+      const para = paragraphs[pIdx].trim();
+      if (!para) {
+        if (lines.length > 0 && pIdx < paragraphs.length - 1) {
+          if (!pushLine('')) break outer;
+        }
+        continue;
+      }
+      const words = para.split(/\s+/);
+      let curLine = '';
+
+      for (const word of words) {
+        const candidate = curLine ? `${curLine} ${word}` : word;
+        if (ctx.measureText(candidate).width <= maxTextW) {
+          curLine = candidate;
+          continue;
+        }
+
+        if (curLine) {
+          if (!pushLine(curLine)) break outer;
+          curLine = '';
+        }
+
+        if (ctx.measureText(word).width <= maxTextW) {
+          curLine = word;
+        } else {
+          // Break a single very long token so it never overflows the bubble
+          let chunk = '';
+          for (const ch of word) {
+            if (ctx.measureText(chunk + ch).width > maxTextW && chunk.length > 0) {
+              if (!pushLine(chunk)) break outer;
+              chunk = ch;
+            } else {
+              chunk += ch;
+            }
+          }
+          curLine = chunk;
+        }
+      }
+
+      if (curLine) {
+        if (!pushLine(curLine)) break outer;
+      }
+    }
+
+    if (lines.length === 0) {
+      lines.push(rawText.slice(0, 24));
+    }
+
+    if (truncated && lines.length > 0) {
+      let last = lines[lines.length - 1];
+      while (last.length > 1 && ctx.measureText(`${last}…`).width > maxTextW) {
+        last = last.slice(0, -1);
+      }
+      lines[lines.length - 1] = `${last}…`;
+    }
+
+    return lines;
+  }
+
+  /**
+   * Renders an overhead nametag pill and unified dark speech bubble above a character or vehicle.
    */
   private renderNametagAndSpeechBubble(
     name: string,
     x: number,
     y: number,
     isDriving: boolean,
-    bubbleText?: string,
+    bubble?: SpeechBubble,
     isLocalPlayer: boolean = false,
-    screenAngle: number = 0
+    screenAngle: number = 0,
+    zoom: number = 1,
+    worldLift: number = 13,
+    now: number = Date.now()
   ) {
+    const showNameTag = !isLocalPlayer && performanceConfig.enableNameTags;
+    const rawBubbleText = bubble?.text?.trim() || '';
+    const showBubble = rawBubbleText.length > 0;
+    if (!showNameTag && !showBubble) return;
+
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(x, y);
     // Keep the label upright on screen (cancels the camera rotation applied to the whole world layer)
     if (screenAngle !== 0) ctx.rotate(screenAngle);
+    // Lift above the character head or vehicle body in world units, then switch to consistent screen-pixel units
+    ctx.translate(0, -worldLift);
+    const uiScale = 1 / Math.max(0.85, Math.min(2.5, zoom));
+    if (uiScale !== 1) ctx.scale(uiScale, uiScale);
 
     // Reset any drawing state leaked from previous world layers so the card and its text always render
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.shadowBlur = 0;
     ctx.shadowColor = 'transparent';
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
     ctx.setLineDash([]);
 
-    const tagH = 14;
-    const tagBaseY = isDriving ? -26 : -18;
+    const tagH = 20;
+    const tagBottomY = 0;
 
-    // Only draw nametag for remote players or when explicitly desired
-    if (!isLocalPlayer && performanceConfig.enableNameTags) {
-      ctx.font = 'bold 8.5px sans-serif';
-      const tagText = isDriving ? `[CAR] ${name}` : name;
-      const textW = ctx.measureText(tagText).width;
-      const padX = 5;
-      const tagW = textW + padX * 2;
+    // 1. Remote Player Nametag Pill
+    if (showNameTag) {
+      ctx.font = '600 11px "Barlow", system-ui, -apple-system, sans-serif';
+      const displayName = name || 'Игрок';
+      const textW = ctx.measureText(displayName).width;
+      const dotR = 3;
+      const dotGap = 6;
+      const padX = 8;
+      const innerW = dotR * 2 + dotGap + textW;
+      const tagW = innerW + padX * 2;
+      const tagLeft = -tagW / 2;
+      const tagTop = tagBottomY - tagH;
 
-      // Tag background
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      safeRoundRect(ctx, -tagW / 2, tagBaseY - tagH, tagW, tagH, 6);
+      // Always begin a fresh path so previous world shapes never leak into the nametag
+      ctx.beginPath();
+      safeRoundRect(ctx, tagLeft, tagTop, tagW, tagH, 6);
+      ctx.fillStyle = 'rgba(14, 16, 21, 0.88)';
       ctx.fill();
-
-      // Border outline
-      ctx.strokeStyle = isDriving ? '#38bdf8' : '#22c55e';
-      ctx.lineWidth = 0.9;
-      safeRoundRect(ctx, -tagW / 2, tagBaseY - tagH, tagW, tagH, 6);
+      ctx.strokeStyle = isDriving ? 'rgba(56, 189, 248, 0.65)' : 'rgba(154, 201, 133, 0.55)';
+      ctx.lineWidth = 1;
       ctx.stroke();
 
-      // Text
-      ctx.fillStyle = '#f8fafc';
-      ctx.textAlign = 'center';
+      // Status indicator dot (cyan while driving, sage green on foot)
+      const dotCx = tagLeft + padX + dotR;
+      const dotCy = tagTop + tagH / 2;
+      ctx.beginPath();
+      ctx.arc(dotCx, dotCy, dotR, 0, Math.PI * 2);
+      ctx.fillStyle = isDriving ? '#38bdf8' : '#9ac985';
+      ctx.fill();
+
+      // Player nickname text
+      ctx.fillStyle = '#f1f5f9';
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(tagText, 0, tagBaseY - tagH / 2);
+      ctx.fillText(displayName, dotCx + dotR + dotGap, dotCy + 0.5);
     }
 
-    // Speech bubble
-    if (bubbleText && bubbleText.trim()) {
-      ctx.font = 'bold 9.5px sans-serif';
-      // Sanitize and cap overhead bubble text to prevent canvas stalls on long prompts
-      const trimmedText = bubbleText.trim();
-      const displayBubbleText = trimmedText.length > 120 ? trimmedText.slice(0, 117) + '...' : trimmedText;
-      const words = displayBubbleText.split(/\s+/);
-      const lines: string[] = [];
-      let curLine = '';
-
-      for (const w of words) {
-        if ((curLine + ' ' + w).trim().length > 22) {
-          if (curLine) lines.push(curLine.trim());
-          curLine = w;
-        } else {
-          curLine += ' ' + w;
-        }
-        if (lines.length >= 4) break;
+    // 2. Speech Bubble (dark obsidian card with seamless unified pointer tail)
+    if (showBubble && bubble) {
+      const remainingMs = bubble.expiresAt - now;
+      if (remainingMs <= 0) {
+        ctx.restore();
+        return;
       }
-      if (curLine && lines.length < 4) lines.push(curLine.trim());
-      if (lines.length === 0) lines.push(displayBubbleText.slice(0, 22));
+      const fadeOut = remainingMs < 600 ? Math.max(0, remainingMs / 600) : 1;
+      const elapsedMs = bubble.createdAt ? Math.max(0, now - bubble.createdAt) : 200;
+      const fadeIn = elapsedMs < 140 ? Math.min(1, elapsedMs / 140) : 1;
+      const alpha = fadeIn * fadeOut;
+      const popScale = elapsedMs < 140 ? 0.94 + 0.06 * fadeIn : 1;
 
-      const lineH = 12;
-      let maxLineW = 24;
+      ctx.font = '500 12px "Barlow", system-ui, -apple-system, sans-serif';
+      const displayBubbleText =
+        rawBubbleText.length > 140 ? `${rawBubbleText.slice(0, 137)}...` : rawBubbleText;
+      const maxTextW = 192;
+      const lines = this.wrapBubbleLines(ctx, displayBubbleText, maxTextW, 3);
+
+      const lineH = 16;
+      let maxLineW = 18;
       for (const l of lines) {
         const w = ctx.measureText(l).width;
         if (w > maxLineW) maxLineW = w;
       }
-      const pad = 6;
-      const bubbleW = maxLineW + pad * 2;
-      const bubbleH = lines.length * lineH + pad * 2;
-      const bubbleBottomY = tagBaseY - (isLocalPlayer ? 10 : tagH + 8);
+
+      const padX = 10;
+      const padY = 6;
+      const tailH = 6;
+      const tailHalfW = 5;
+      const bubbleW = Math.max(36, maxLineW + padX * 2);
+      const bubbleH = lines.length * lineH + padY * 2;
+      const anchorY = showNameTag ? tagBottomY - tagH - 6 : -2;
+      const bubbleBottomY = anchorY - tailH;
       const bubbleTopY = bubbleBottomY - bubbleH;
+      const left = -bubbleW / 2;
+      const right = bubbleW / 2;
+      const r = Math.min(8, bubbleW / 2, bubbleH / 2);
 
-      // Bubble card background
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-      safeRoundRect(ctx, -bubbleW / 2, bubbleTopY, bubbleW, bubbleH, 6);
-      ctx.fill();
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (popScale !== 1) {
+        ctx.translate(0, anchorY);
+        ctx.scale(popScale, popScale);
+        ctx.translate(0, -anchorY);
+      }
 
-      // Bubble card border
-      ctx.strokeStyle = isLocalPlayer ? '#0284c7' : '#059669';
-      ctx.lineWidth = 1.2;
-      safeRoundRect(ctx, -bubbleW / 2, bubbleTopY, bubbleW, bubbleH, 6);
-      ctx.stroke();
-
-      // Bubble pointer triangle pointing down
+      // Single seamless path combining rounded card + downward pointer tail (no seam line)
       ctx.beginPath();
-      ctx.moveTo(-4, bubbleBottomY);
-      ctx.lineTo(4, bubbleBottomY);
-      ctx.lineTo(0, bubbleBottomY + 5);
+      ctx.moveTo(left + r, bubbleTopY);
+      ctx.lineTo(right - r, bubbleTopY);
+      ctx.arcTo(right, bubbleTopY, right, bubbleTopY + r, r);
+      ctx.lineTo(right, bubbleBottomY - r);
+      ctx.arcTo(right, bubbleBottomY, right - r, bubbleBottomY, r);
+      ctx.lineTo(tailHalfW, bubbleBottomY);
+      ctx.lineTo(0, bubbleBottomY + tailH);
+      ctx.lineTo(-tailHalfW, bubbleBottomY);
+      ctx.lineTo(left + r, bubbleBottomY);
+      ctx.arcTo(left, bubbleBottomY, left, bubbleBottomY - r, r);
+      ctx.lineTo(left, bubbleTopY + r);
+      ctx.arcTo(left, bubbleTopY, left + r, bubbleTopY, r);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+
+      // Soft drop shadow for separation over bright asphalt/snow
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+      ctx.fillStyle = 'rgba(16, 18, 24, 0.92)';
       ctx.fill();
-      ctx.strokeStyle = isLocalPlayer ? '#0284c7' : '#059669';
+
+      // Clear shadow before border & text
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = 'transparent';
+      ctx.shadowOffsetY = 0;
+
+      ctx.strokeStyle = isLocalPlayer
+        ? 'rgba(224, 171, 69, 0.85)'
+        : isDriving
+        ? 'rgba(56, 189, 248, 0.8)'
+        : 'rgba(154, 201, 133, 0.8)';
+      ctx.lineWidth = 1.1;
       ctx.stroke();
 
       // Bubble text lines
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = '#f8fafc';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       lines.forEach((line, idx) => {
-        ctx.fillText(line, 0, bubbleTopY + pad + idx * lineH);
+        ctx.fillText(line, 0, bubbleTopY + padY + idx * lineH);
       });
+
+      ctx.restore();
     }
 
     ctx.restore();

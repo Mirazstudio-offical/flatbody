@@ -1,5 +1,5 @@
 import { Building, CarType, DriverArchetype, DriverProfile, GameWorld, Intersection, Pedestrian, PedestrianPath, RoadSegment, RoofLightbarId, Vector2D, Vehicle, VehicleLiveryId, StreetProp } from './types';
-import { CAR_CONFIGS, CAR_PALETTE, createDefaultVehicleDamage, createDefaultFuelSystem, createDefaultEngineState, PX_S_TO_SPEED_KMH, SPEED_KMH_TO_PX_S } from './vehicleHelpers';
+import { CAR_CONFIGS, CAR_PALETTE, createDefaultVehicleDamage, createDefaultFuelSystem, createDefaultEngineState, getVehicleAxleGeometry, PX_S_TO_SPEED_KMH, SPEED_KMH_TO_PX_S } from './vehicleHelpers';
 import { applyPowertrain, buildPowertrainPick } from './powertrainVariants';
 import { sound } from './audio';
 import { getPropHitbox } from './physics';
@@ -2244,12 +2244,14 @@ export function isLaneClearForMerge(
  */
 export function startLateralSpline(car: Vehicle, targetOffset: number, longitudinalHorizon: number) {
   const currentOff = car.avoidanceOffset || 0;
+  const deltaLat = Math.abs(targetOffset - currentOff);
+  const smoothMinDist = Math.max(46, deltaLat * 2.25);
   car.targetAvoidanceOffset = targetOffset;
   car.avoidanceSpline = {
     startOffset: currentOff,
     targetOffset,
     traveledDist: 0,
-    totalDist: Math.max(42, longitudinalHorizon)
+    totalDist: Math.max(smoothMinDist, longitudinalHorizon)
   };
 }
 
@@ -2393,41 +2395,24 @@ export function executeLaneChange(
   car.turnSignal = direction;
   car.laneChangeCooldown = Math.max(2.6, 4.2 - (1.0 - profile.politeness) * 1.4);
 
+  const smoothedTargetPts = getSmoothedLaneWaypoints(targetLane);
+
   // Compute current lateral position of the car relative to the NEW targetLane centerline
   // so that switching routeWaypoints to targetLane does NOT cause any discontinuity!
-  const p0 = targetLane.waypoints[0];
-  const p1 = targetLane.waypoints[targetLane.waypoints.length - 1];
-  const segDx = p1.x - p0.x;
-  const segDy = p1.y - p0.y;
-  const segLen = Math.hypot(segDx, segDy);
+  const targetFrenet = projectPointToFrenet(car.x, car.y, smoothedTargetPts, 0);
   let initialOffsetFromTarget = direction === 'left' ? -24 : 24;
-  if (segLen > 1) {
-    const leftNormX = -segDy / segLen;
-    const leftNormY = segDx / segLen;
-    initialOffsetFromTarget = (car.x - p0.x) * leftNormX + (car.y - p0.y) * leftNormY;
-    initialOffsetFromTarget = Math.max(-36, Math.min(36, initialOffsetFromTarget));
+  if (smoothedTargetPts.length >= 2) {
+    initialOffsetFromTarget = Math.max(-38, Math.min(38, targetFrenet.d));
   }
 
   car.currentLaneId = targetLane.laneId;
-  car.routeWaypoints = [...targetLane.waypoints];
-
-  const laneCos = Math.cos(targetLane.direction);
-  const laneSin = Math.sin(targetLane.direction);
-  let bestIdx = 0;
-  for (let i = 0; i < targetLane.waypoints.length; i++) {
-    const wp = targetLane.waypoints[i];
-    const wpAhead = (wp.x - car.x) * laneCos + (wp.y - car.y) * laneSin;
-    if (wpAhead > 18) {
-      bestIdx = i;
-      break;
-    }
-    bestIdx = i;
-  }
-  car.targetWaypointIndex = Math.min(targetLane.waypoints.length - 1, bestIdx);
+  car.routeWaypoints = smoothedTargetPts;
+  car.targetWaypointIndex = Math.min(smoothedTargetPts.length - 1, targetFrenet.segmentIndex + 1);
 
   // Set current offset to exact current position relative to target lane, then smoothly S-curve to 0
   car.avoidanceOffset = initialOffsetFromTarget;
-  const mergeHorizon = Math.max(90, Math.min(240, 55 + Math.max(35, car.speed) * (1.25 + profile.politeness * 0.35)));
+  const minSmoothHorizon = Math.max(95, Math.abs(initialOffsetFromTarget) * 3.8);
+  const mergeHorizon = Math.max(minSmoothHorizon, Math.min(250, 60 + Math.max(35, car.speed) * (1.3 + profile.politeness * 0.35)));
   startLateralSpline(car, 0, mergeHorizon);
 
   car.laneChangeState = {
@@ -3034,79 +3019,788 @@ export function updateTrafficLights(intersections: Intersection[], dt: number, w
   }
 }
 
-// Pure pursuit arc-length lookahead point finder with forward extrapolation (NO BACKWARD CLAMPING)
-function getLookaheadPointOnPolyline(
-  carX: number,
-  carY: number,
-  waypoints: Vector2D[],
-  startIndex: number,
-  lookaheadDist: number
-): { point: Vector2D; targetIndex: number } {
-  if (waypoints.length === 0) {
-    return { point: { x: carX, y: carY }, targetIndex: 0 };
+// --- SMOOTH SPLINE PATH CACHE & CONTINUOUS FRENET TRACKER ---
+const smoothedLanePathCache = new WeakMap<
+  RoadSegment['lanePaths'][0],
+  { srcLen: number; fx: number; fy: number; lx: number; ly: number; pts: Vector2D[] }
+>();
+const smoothedConnPathCache = new WeakMap<
+  object,
+  { srcLen: number; fx: number; fy: number; lx: number; ly: number; pts: Vector2D[] }
+>();
+const smoothedPolylineSet = new WeakSet<Vector2D[]>();
+
+function dedupeWaypoints(pts: Vector2D[], minSep: number = 0.5): Vector2D[] {
+  if (!pts || pts.length === 0) return [];
+  if (pts.length === 1) return [{ x: pts[0].x, y: pts[0].y }];
+  const out: Vector2D[] = [{ x: pts[0].x, y: pts[0].y }];
+  const minSepSq = minSep * minSep;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = out[out.length - 1];
+    const p = pts[i];
+    if (distSq(prev.x, prev.y, p.x, p.y) >= minSepSq) {
+      out.push({ x: p.x, y: p.y });
+    }
   }
-  if (waypoints.length === 1) {
-    return { point: waypoints[0], targetIndex: 0 };
+  const last = pts[pts.length - 1];
+  const prev = out[out.length - 1];
+  if (distSq(prev.x, prev.y, last.x, last.y) < minSepSq && out.length > 1) {
+    out[out.length - 1] = { x: last.x, y: last.y };
+  } else if (distSq(prev.x, prev.y, last.x, last.y) >= 1e-4) {
+    out.push({ x: last.x, y: last.y });
+  }
+  return out;
+}
+
+function evalCentripetalCatmullRom(
+  p0: Vector2D,
+  p1: Vector2D,
+  p2: Vector2D,
+  p3: Vector2D,
+  samples: number,
+  out: Vector2D[]
+) {
+  const alpha = 0.5;
+  const d01 = Math.max(1e-3, Math.pow(Math.hypot(p1.x - p0.x, p1.y - p0.y), alpha));
+  const d12 = Math.max(1e-3, Math.pow(Math.hypot(p2.x - p1.x, p2.y - p1.y), alpha));
+  const d23 = Math.max(1e-3, Math.pow(Math.hypot(p3.x - p2.x, p3.y - p2.y), alpha));
+
+  const t0 = 0;
+  const t1 = t0 + d01;
+  const t2 = t1 + d12;
+  const t3 = t2 + d23;
+
+  for (let s = 1; s <= samples; s++) {
+    const t = t1 + (t2 - t1) * (s / samples);
+    const a1x = ((t1 - t) / (t1 - t0)) * p0.x + ((t - t0) / (t1 - t0)) * p1.x;
+    const a1y = ((t1 - t) / (t1 - t0)) * p0.y + ((t - t0) / (t1 - t0)) * p1.y;
+    const a2x = ((t2 - t) / (t2 - t1)) * p1.x + ((t - t1) / (t2 - t1)) * p2.x;
+    const a2y = ((t2 - t) / (t2 - t1)) * p1.y + ((t - t1) / (t2 - t1)) * p2.y;
+    const a3x = ((t3 - t) / (t3 - t2)) * p2.x + ((t - t2) / (t3 - t2)) * p3.x;
+    const a3y = ((t3 - t) / (t3 - t2)) * p2.y + ((t - t2) / (t3 - t2)) * p3.y;
+
+    const b1x = ((t2 - t) / (t2 - t0)) * a1x + ((t - t0) / (t2 - t0)) * a2x;
+    const b1y = ((t2 - t) / (t2 - t0)) * a1y + ((t - t0) / (t2 - t0)) * a2y;
+    const b2x = ((t3 - t) / (t3 - t1)) * a2x + ((t - t1) / (t3 - t1)) * a3x;
+    const b2y = ((t3 - t) / (t3 - t1)) * a2y + ((t - t1) / (t3 - t1)) * a3y;
+
+    const cx = ((t2 - t) / (t2 - t1)) * b1x + ((t - t1) / (t2 - t1)) * b2x;
+    const cy = ((t2 - t) / (t2 - t1)) * b1y + ((t - t1) / (t2 - t1)) * b2y;
+    out.push({ x: cx, y: cy });
+  }
+}
+
+function resamplePolylineArcLength(pts: Vector2D[], stepPx: number): Vector2D[] {
+  if (pts.length <= 2) return pts.map((p) => ({ x: p.x, y: p.y }));
+  let totalLen = 0;
+  for (let i = 1; i < pts.length; i++) {
+    totalLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  if (totalLen < stepPx * 1.5) {
+    return pts.map((p) => ({ x: p.x, y: p.y }));
   }
 
-  // Project car onto the current segment to prevent backward lookahead vectors
-  let remainingDist = lookaheadDist;
-  let currIdx = Math.min(startIndex, waypoints.length - 1);
-  let currX = carX;
-  let currY = carY;
+  const numSegs = Math.max(2, Math.round(totalLen / stepPx));
+  const actualStep = totalLen / numSegs;
+  const resampled: Vector2D[] = [{ x: pts[0].x, y: pts[0].y }];
 
-  if (currIdx > 0) {
-    const prevWp = waypoints[currIdx - 1];
-    const wp = waypoints[currIdx];
-    const segDx = wp.x - prevWp.x;
-    const segDy = wp.y - prevWp.y;
-    const segLenSq = segDx * segDx + segDy * segDy;
-    if (segLenSq > 0.001) {
-      const t = ((carX - prevWp.x) * segDx + (carY - prevWp.y) * segDy) / segLenSq;
-      const clampedT = Math.max(0, Math.min(1, t));
-      currX = prevWp.x + segDx * clampedT;
-      currY = prevWp.y + segDy * clampedT;
+  let targetS = actualStep;
+  let accumS = 0;
+  let i = 1;
+
+  while (i < pts.length && resampled.length < numSegs) {
+    const pA = pts[i - 1];
+    const pB = pts[i];
+    const segLen = Math.hypot(pB.x - pA.x, pB.y - pA.y);
+    if (accumS + segLen >= targetS && segLen > 1e-4) {
+      const t = (targetS - accumS) / segLen;
+      resampled.push({
+        x: pA.x + (pB.x - pA.x) * t,
+        y: pA.y + (pB.y - pA.y) * t
+      });
+      targetS += actualStep;
+    } else {
+      accumS += segLen;
+      i++;
     }
   }
 
-  while (currIdx < waypoints.length) {
-    const wp = waypoints[currIdx];
-    const segLen = Math.hypot(wp.x - currX, wp.y - currY);
-    if (segLen >= remainingDist) {
-      const ratio = remainingDist / Math.max(0.001, segLen);
-      return {
-        point: {
-          x: currX + (wp.x - currX) * ratio,
-          y: currY + (wp.y - currY) * ratio
-        },
-        targetIndex: currIdx
+  const last = pts[pts.length - 1];
+  const prev = resampled[resampled.length - 1];
+  if (distSq(prev.x, prev.y, last.x, last.y) < 1.0 && resampled.length > 1) {
+    resampled[resampled.length - 1] = { x: last.x, y: last.y };
+  } else {
+    resampled.push({ x: last.x, y: last.y });
+  }
+  return resampled;
+}
+
+function relaxInteriorCurve(pts: Vector2D[], iterations: number = 2): Vector2D[] {
+  if (pts.length < 5) return pts;
+  let cur = pts;
+  for (let it = 0; it < iterations; it++) {
+    const next: Vector2D[] = new Array(cur.length);
+    next[0] = cur[0];
+    next[cur.length - 1] = cur[cur.length - 1];
+    for (let i = 1; i < cur.length - 1; i++) {
+      // Keep near-endpoints lightly constrained so C1 end-tangents are preserved
+      const w = (i === 1 || i === cur.length - 2) ? 0.14 : 0.25;
+      next[i] = {
+        x: cur[i].x * (1 - 2 * w) + (cur[i - 1].x + cur[i + 1].x) * w,
+        y: cur[i].y * (1 - 2 * w) + (cur[i - 1].y + cur[i + 1].y) * w
       };
     }
-    remainingDist -= segLen;
-    currX = wp.x;
-    currY = wp.y;
-    currIdx++;
+    cur = next;
+  }
+  return cur;
+}
+
+function buildSmoothArcLengthPolyline(
+  rawPts: Vector2D[],
+  stepPx: number = 10,
+  startTan?: Vector2D,
+  endTan?: Vector2D
+): Vector2D[] {
+  const pts = dedupeWaypoints(rawPts, 0.5);
+  if (pts.length < 2) {
+    smoothedPolylineSet.add(pts);
+    return pts;
   }
 
-  // If lookahead exceeds the final waypoint, extrapolate along the final segment vector
-  const lastWp = waypoints[waypoints.length - 1];
-  const secondLastWp = waypoints[Math.max(0, waypoints.length - 2)];
-  const segDx = lastWp.x - secondLastWp.x;
-  const segDy = lastWp.y - secondLastWp.y;
-  const segLen = Math.hypot(segDx, segDy);
-
-  if (segLen > 0.001) {
-    const extraDist = remainingDist;
-    return {
-      point: {
-        x: lastWp.x + (segDx / segLen) * extraDist,
-        y: lastWp.y + (segDy / segLen) * extraDist
-      },
-      targetIndex: waypoints.length - 1
-    };
+  // Validate supplied boundary tangents against raw chord direction so mismatched junctions never loop
+  let validStartTan = startTan;
+  if (validStartTan) {
+    const d0x = pts[1].x - pts[0].x;
+    const d0y = pts[1].y - pts[0].y;
+    const d0 = Math.hypot(d0x, d0y);
+    if (d0 > 0.5) {
+      const dot = (d0x / d0) * validStartTan.x + (d0y / d0) * validStartTan.y;
+      if (dot < 0.65) validStartTan = undefined;
+    }
+  }
+  let validEndTan = endTan;
+  if (validEndTan) {
+    const n = pts.length;
+    const dLx = pts[n - 1].x - pts[n - 2].x;
+    const dLy = pts[n - 1].y - pts[n - 2].y;
+    const dL = Math.hypot(dLx, dLy);
+    if (dL > 0.5) {
+      const dot = (dLx / dL) * validEndTan.x + (dLy / dL) * validEndTan.y;
+      if (dot < 0.65) validEndTan = undefined;
+    }
   }
 
-  return { point: lastWp, targetIndex: waypoints.length - 1 };
+  if (pts.length === 2) {
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) {
+      smoothedPolylineSet.add(pts);
+      return pts;
+    }
+    const dirX = dx / len;
+    const dirY = dy / len;
+    const sDot = validStartTan ? dirX * validStartTan.x + dirY * validStartTan.y : 1;
+    const eDot = validEndTan ? dirX * validEndTan.x + dirY * validEndTan.y : 1;
+    if (sDot > 0.996 && eDot > 0.996) {
+      smoothedPolylineSet.add(pts);
+      return pts;
+    }
+    const sT = validStartTan || { x: dirX, y: dirY };
+    const eT = validEndTan || { x: dirX, y: dirY };
+    const handle = len * 0.42;
+    const p0 = pts[0];
+    const p1 = { x: p0.x + sT.x * handle, y: p0.y + sT.y * handle };
+    const p3 = pts[1];
+    const p2 = { x: p3.x - eT.x * handle, y: p3.y - eT.y * handle };
+    const steps = Math.max(8, Math.ceil(len / 4));
+    const dense: Vector2D[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const mt = 1 - t;
+      const mt2 = mt * mt;
+      const t2 = t * t;
+      dense.push({
+        x: mt2 * mt * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t2 * t * p3.x,
+        y: mt2 * mt * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t2 * t * p3.y
+      });
+    }
+    const out = resamplePolylineArcLength(dense, stepPx);
+    smoothedPolylineSet.add(out);
+    return out;
+  }
+
+  // Check if polyline is already straight (< 0.85 deg interior bends & aligned with tangents)
+  let maxBend = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a1 = Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x);
+    const a2 = Math.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x);
+    const b = Math.abs(angleDiff(a2, a1));
+    if (b > maxBend) maxBend = b;
+  }
+  if (maxBend < 0.015) {
+    const firstDirX = pts[1].x - pts[0].x;
+    const firstDirY = pts[1].y - pts[0].y;
+    const fLen = Math.hypot(firstDirX, firstDirY) || 1;
+    const sDot = validStartTan ? (firstDirX / fLen) * validStartTan.x + (firstDirY / fLen) * validStartTan.y : 1;
+    const eDot = validEndTan ? (firstDirX / fLen) * validEndTan.x + (firstDirY / fLen) * validEndTan.y : 1;
+    if (sDot > 0.996 && eDot > 0.996) {
+      smoothedPolylineSet.add(pts);
+      return pts;
+    }
+  }
+
+  // Sharp 3-point L-corner fillet (converts coarse [start, corner, end] into smooth tangent-matched quarter arc)
+  if (pts.length === 3 && maxBend > 0.22) {
+    const a = pts[0];
+    const corner = pts[1];
+    const b = pts[2];
+    const d1 = Math.hypot(corner.x - a.x, corner.y - a.y);
+    const d2 = Math.hypot(b.x - corner.x, b.y - corner.y);
+    const k = 0.5523; // Circular cubic Bezier handle ratio
+    const sT = validStartTan || { x: (corner.x - a.x) / Math.max(1e-3, d1), y: (corner.y - a.y) / Math.max(1e-3, d1) };
+    const eT = validEndTan || { x: (b.x - corner.x) / Math.max(1e-3, d2), y: (b.y - corner.y) / Math.max(1e-3, d2) };
+    const p1 = { x: a.x + sT.x * (d1 * k), y: a.y + sT.y * (d1 * k) };
+    const p2 = { x: b.x - eT.x * (d2 * k), y: b.y - eT.y * (d2 * k) };
+    const approxLen = d1 + d2;
+    const steps = Math.max(10, Math.ceil(approxLen / 4));
+    const dense: Vector2D[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const mt = 1 - t;
+      const mt2 = mt * mt;
+      const t2 = t * t;
+      dense.push({
+        x: mt2 * mt * a.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t2 * t * b.x,
+        y: mt2 * mt * a.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t2 * t * b.y
+      });
+    }
+    const out = resamplePolylineArcLength(dense, stepPx);
+    smoothedPolylineSet.add(out);
+    return out;
+  }
+
+  // General N >= 3 Centripetal Catmull-Rom with optional tangent clamping
+  const n = pts.length;
+  const dFirst = Math.max(4, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+  const dLast = Math.max(4, Math.hypot(pts[n - 1].x - pts[n - 2].x, pts[n - 1].y - pts[n - 2].y));
+
+  const pMinus1 = validStartTan
+    ? { x: pts[0].x - validStartTan.x * dFirst, y: pts[0].y - validStartTan.y * dFirst }
+    : { x: pts[0].x - (pts[1].x - pts[0].x), y: pts[0].y - (pts[1].y - pts[0].y) };
+  const pPlusN = validEndTan
+    ? { x: pts[n - 1].x + validEndTan.x * dLast, y: pts[n - 1].y + validEndTan.y * dLast }
+    : { x: pts[n - 1].x + (pts[n - 1].x - pts[n - 2].x), y: pts[n - 1].y + (pts[n - 1].y - pts[n - 2].y) };
+
+  const dense: Vector2D[] = [{ x: pts[0].x, y: pts[0].y }];
+  for (let i = 0; i < n - 1; i++) {
+    const q0 = i === 0 ? pMinus1 : pts[i - 1];
+    const q1 = pts[i];
+    const q2 = pts[i + 1];
+    const q3 = i + 2 < n ? pts[i + 2] : pPlusN;
+    const spanLen = Math.hypot(q2.x - q1.x, q2.y - q1.y);
+    const subSamples = Math.max(3, Math.min(18, Math.ceil(spanLen / 4)));
+    evalCentripetalCatmullRom(q0, q1, q2, q3, subSamples, dense);
+  }
+
+  const uniformDense = resamplePolylineArcLength(dense, Math.max(4, stepPx * 0.45));
+  const relaxed = relaxInteriorCurve(uniformDense, 2);
+  const out = resamplePolylineArcLength(relaxed, stepPx);
+  smoothedPolylineSet.add(out);
+  return out;
+}
+
+function getSmoothedLaneWaypoints(lane: RoadSegment['lanePaths'][0]): Vector2D[] {
+  const raw = lane.waypoints;
+  if (!raw || raw.length < 2) return raw || [];
+  const f = raw[0];
+  const l = raw[raw.length - 1];
+  const cached = smoothedLanePathCache.get(lane);
+  if (
+    cached &&
+    cached.srcLen === raw.length &&
+    cached.fx === f.x &&
+    cached.fy === f.y &&
+    cached.lx === l.x &&
+    cached.ly === l.y
+  ) {
+    smoothedPolylineSet.add(cached.pts);
+    return cached.pts;
+  }
+  const smoothed = buildSmoothArcLengthPolyline(raw, 12);
+  smoothedLanePathCache.set(lane, { srcLen: raw.length, fx: f.x, fy: f.y, lx: l.x, ly: l.y, pts: smoothed });
+  return smoothed;
+}
+
+function getSmoothedConnectionWaypoints(
+  world: GameWorld,
+  conn: RoadSegment['lanePaths'][0]['connections'][0],
+  sourceLane?: RoadSegment['lanePaths'][0] | null
+): Vector2D[] {
+  const raw = conn.pathWaypoints;
+  if (!raw || raw.length < 2) return raw || [];
+  const f = raw[0];
+  const l = raw[raw.length - 1];
+  const cached = smoothedConnPathCache.get(conn);
+  if (
+    cached &&
+    cached.srcLen === raw.length &&
+    cached.fx === f.x &&
+    cached.fy === f.y &&
+    cached.lx === l.x &&
+    cached.ly === l.y
+  ) {
+    smoothedPolylineSet.add(cached.pts);
+    return cached.pts;
+  }
+
+  let startTan: Vector2D | undefined;
+  if (sourceLane && sourceLane.waypoints && sourceLane.waypoints.length >= 2) {
+    const sw = sourceLane.waypoints;
+    const pA = sw[sw.length - 2];
+    const pB = sw[sw.length - 1];
+    const d = Math.hypot(pB.x - pA.x, pB.y - pA.y);
+    if (d > 0.5) startTan = { x: (pB.x - pA.x) / d, y: (pB.y - pA.y) / d };
+  }
+
+  let endTan: Vector2D | undefined;
+  const targetLane = findLaneById(world, conn.targetLaneId);
+  if (targetLane && targetLane.waypoints && targetLane.waypoints.length >= 2) {
+    const tw = targetLane.waypoints;
+    const pA = tw[0];
+    const pB = tw[1];
+    const d = Math.hypot(pB.x - pA.x, pB.y - pA.y);
+    if (d > 0.5) endTan = { x: (pB.x - pA.x) / d, y: (pB.y - pA.y) / d };
+  }
+
+  const smoothed = buildSmoothArcLengthPolyline(raw, 10, startTan, endTan);
+  smoothedConnPathCache.set(conn, { srcLen: raw.length, fx: f.x, fy: f.y, lx: l.x, ly: l.y, pts: smoothed });
+  return smoothed;
+}
+
+function ensureCarSmoothedRoute(car: Vehicle, world: GameWorld) {
+  if (!car.routeWaypoints || car.routeWaypoints.length < 2) return;
+  if (smoothedPolylineSet.has(car.routeWaypoints)) return;
+
+  let nextRoute: Vector2D[] | null = null;
+  if ((car as any).isFireDispatch) {
+    nextRoute = buildSmoothArcLengthPolyline(car.routeWaypoints, 12);
+  } else if (car.currentConnection) {
+    const srcLane = findLaneById(world, car.currentLaneId);
+    nextRoute = getSmoothedConnectionWaypoints(world, car.currentConnection, srcLane);
+  } else if (car.currentLaneId) {
+    const lane = findLaneById(world, car.currentLaneId);
+    if (lane && lane.waypoints && lane.waypoints.length >= 2) {
+      nextRoute = getSmoothedLaneWaypoints(lane);
+    }
+  }
+
+  if (nextRoute && nextRoute.length >= 2) {
+    const proj = projectPointToFrenet(car.x, car.y, nextRoute, 0);
+    car.routeWaypoints = nextRoute;
+    car.targetWaypointIndex = Math.min(nextRoute.length - 1, proj.segmentIndex + 1);
+  } else {
+    smoothedPolylineSet.add(car.routeWaypoints);
+  }
+}
+
+function getSegmentUnitTangent(pts: Vector2D[], segIdx: number): { tx: number; ty: number; len: number } {
+  const pA = pts[segIdx];
+  const pB = pts[segIdx + 1];
+  const dx = pB.x - pA.x;
+  const dy = pB.y - pA.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-4) return { tx: 1, ty: 0, len: 0 };
+  return { tx: dx / len, ty: dy / len, len };
+}
+
+function getVertexSmoothTangent(pts: Vector2D[], idx: number, boundaryNextPts?: Vector2D[]): { tx: number; ty: number } {
+  const maxSeg = pts.length - 2;
+  if (maxSeg < 0) return { tx: 1, ty: 0 };
+  let sx = 0;
+  let sy = 0;
+  if (idx > 0) {
+    const tPrev = getSegmentUnitTangent(pts, Math.min(maxSeg, idx - 1));
+    if (tPrev.len > 1e-4) {
+      sx += tPrev.tx;
+      sy += tPrev.ty;
+    }
+  }
+  if (idx <= maxSeg) {
+    const tCurr = getSegmentUnitTangent(pts, idx);
+    if (tCurr.len > 1e-4) {
+      sx += tCurr.tx;
+      sy += tCurr.ty;
+    }
+  } else if (boundaryNextPts && boundaryNextPts.length >= 2) {
+    const tNext = getSegmentUnitTangent(boundaryNextPts, 0);
+    if (tNext.len > 1e-4) {
+      sx += tNext.tx;
+      sy += tNext.ty;
+    }
+  }
+  const len = Math.hypot(sx, sy);
+  if (len > 1e-4) return { tx: sx / len, ty: sy / len };
+  const fallback = getSegmentUnitTangent(pts, Math.min(maxSeg, Math.max(0, idx)));
+  return { tx: fallback.tx, ty: fallback.ty };
+}
+
+interface SmoothPathTrackingResult {
+  closestPt: Vector2D;
+  closestSegIdx: number;
+  closestT: number;
+  signedLatOffset: number;
+  smoothTanX: number;
+  smoothTanY: number;
+  smoothNormX: number;
+  smoothNormY: number;
+  lookaheadPt: Vector2D;
+  lookaheadNormX: number;
+  lookaheadNormY: number;
+  nextTargetIdx: number;
+  remDistToEnd: number;
+  distToLastWp: number;
+  lastWpAhead: number;
+}
+
+function evaluateSmoothPathTracking(
+  carX: number,
+  carY: number,
+  carAngle: number,
+  rearX: number,
+  rearY: number,
+  waypoints: Vector2D[],
+  startIndex: number,
+  lookaheadDist: number,
+  nextWaypoints?: Vector2D[]
+): SmoothPathTrackingResult {
+  const n = waypoints.length;
+  const maxSeg = n - 2;
+  const clampedStart = Math.max(0, Math.min(n - 1, startIndex));
+
+  // Project vehicle center over local window around current targetWaypointIndex
+  const scanStart = Math.max(0, clampedStart - 3);
+  const scanEnd = Math.min(maxSeg, clampedStart + 14);
+
+  let bestSeg = Math.min(maxSeg, Math.max(0, clampedStart - 1));
+  let bestT = 0;
+  let bestDistSq = Infinity;
+  let bestProjX = waypoints[0].x;
+  let bestProjY = waypoints[0].y;
+
+  for (let i = scanStart; i <= scanEnd; i++) {
+    const pA = waypoints[i];
+    const pB = waypoints[i + 1];
+    const dx = pB.x - pA.x;
+    const dy = pB.y - pA.y;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-4) continue;
+    const t = Math.max(0, Math.min(1, ((carX - pA.x) * dx + (carY - pA.y) * dy) / lenSq));
+    const px = pA.x + dx * t;
+    const py = pA.y + dy * t;
+    const dSq = distSq(carX, carY, px, py);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestSeg = i;
+      bestT = t;
+      bestProjX = px;
+      bestProjY = py;
+    }
+  }
+
+  // Smooth C0-continuous tangent at closest projection (interpolated between vertex tangents)
+  const vtA = getVertexSmoothTangent(waypoints, bestSeg, nextWaypoints);
+  const vtB = getVertexSmoothTangent(waypoints, bestSeg + 1, nextWaypoints);
+  const rawTx = vtA.tx + (vtB.tx - vtA.tx) * bestT;
+  const rawTy = vtA.ty + (vtB.ty - vtA.ty) * bestT;
+  const tLen = Math.hypot(rawTx, rawTy) || 1;
+  const smoothTanX = rawTx / tLen;
+  const smoothTanY = rawTy / tLen;
+  const smoothNormX = -smoothTanY;
+  const smoothNormY = smoothTanX;
+
+  const signedLatOffset = (carX - bestProjX) * smoothNormX + (carY - bestProjY) * smoothNormY;
+  const nextTargetIdx = Math.max(clampedStart, Math.min(n - 1, bestSeg + 1));
+
+  // Compute remaining arc-length from center projection to end of active polyline
+  let remDistToEnd = 0;
+  {
+    const firstSegLen = Math.hypot(waypoints[bestSeg + 1].x - waypoints[bestSeg].x, waypoints[bestSeg + 1].y - waypoints[bestSeg].y);
+    remDistToEnd += firstSegLen * (1 - bestT);
+    for (let i = bestSeg + 1; i <= maxSeg; i++) {
+      remDistToEnd += Math.hypot(waypoints[i + 1].x - waypoints[i].x, waypoints[i + 1].y - waypoints[i].y);
+      if (remDistToEnd > 80) break;
+    }
+  }
+
+  const lastWp = waypoints[n - 1];
+  const distToLastWp = Math.hypot(lastWp.x - carX, lastWp.y - carY);
+  const lastWpAhead = (lastWp.x - carX) * Math.cos(carAngle) + (lastWp.y - carY) * Math.sin(carAngle);
+
+  // Project rear axle cleanly onto local segments around bestSeg for Pure Pursuit march start
+  let rearSeg = bestSeg;
+  let rearDistSq = Infinity;
+  let rearProjX = bestProjX;
+  let rearProjY = bestProjY;
+  const rStart = Math.max(0, bestSeg - 6);
+  const rEnd = Math.min(maxSeg, bestSeg + 1);
+  for (let i = rStart; i <= rEnd; i++) {
+    const pA = waypoints[i];
+    const pB = waypoints[i + 1];
+    const dx = pB.x - pA.x;
+    const dy = pB.y - pA.y;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-4) continue;
+    const t = Math.max(0, Math.min(1, ((rearX - pA.x) * dx + (rearY - pA.y) * dy) / lenSq));
+    const px = pA.x + dx * t;
+    const py = pA.y + dy * t;
+    const dSq = distSq(rearX, rearY, px, py);
+    if (dSq < rearDistSq) {
+      rearDistSq = dSq;
+      rearSeg = i;
+      rearProjX = px;
+      rearProjY = py;
+    }
+  }
+
+  // March arc-length forward from rearProj along active polyline (+ seamless continuation onto nextWaypoints)
+  let remainingDist = lookaheadDist;
+  let seg = rearSeg;
+  let segStartX = rearProjX;
+  let segStartY = rearProjY;
+  let lookX = lastWp.x;
+  let lookY = lastWp.y;
+  let lookTanX = smoothTanX;
+  let lookTanY = smoothTanY;
+  let resolved = false;
+
+  while (seg <= maxSeg) {
+    const wpEnd = waypoints[seg + 1];
+    const dx = wpEnd.x - segStartX;
+    const dy = wpEnd.y - segStartY;
+    const segRemLen = Math.hypot(dx, dy);
+    if (segRemLen >= remainingDist && segRemLen > 1e-4) {
+      const ratio = remainingDist / segRemLen;
+      lookX = segStartX + dx * ratio;
+      lookY = segStartY + dy * ratio;
+      const fullSegLen = Math.hypot(waypoints[seg + 1].x - waypoints[seg].x, waypoints[seg + 1].y - waypoints[seg].y) || 1;
+      const uAtLook = Math.max(0, Math.min(1, Math.hypot(lookX - waypoints[seg].x, lookY - waypoints[seg].y) / fullSegLen));
+      const lvA = getVertexSmoothTangent(waypoints, seg, nextWaypoints);
+      const lvB = getVertexSmoothTangent(waypoints, seg + 1, nextWaypoints);
+      const lx = lvA.tx + (lvB.tx - lvA.tx) * uAtLook;
+      const ly = lvA.ty + (lvB.ty - lvA.ty) * uAtLook;
+      const lLen = Math.hypot(lx, ly) || 1;
+      lookTanX = lx / lLen;
+      lookTanY = ly / lLen;
+      resolved = true;
+      break;
+    }
+    remainingDist -= segRemLen;
+    seg++;
+    if (seg <= maxSeg) {
+      segStartX = waypoints[seg].x;
+      segStartY = waypoints[seg].y;
+    }
+  }
+
+  if (!resolved && nextWaypoints && nextWaypoints.length >= 2) {
+    const nStartIdx = 0;
+    if (distSq(lastWp.x, lastWp.y, nextWaypoints[0].x, nextWaypoints[0].y) < 4.0) {
+      segStartX = nextWaypoints[0].x;
+      segStartY = nextWaypoints[0].y;
+    } else {
+      const bridgeLen = Math.hypot(nextWaypoints[0].x - lastWp.x, nextWaypoints[0].y - lastWp.y);
+      if (bridgeLen >= remainingDist && bridgeLen > 1e-4) {
+        const r = remainingDist / bridgeLen;
+        lookX = lastWp.x + (nextWaypoints[0].x - lastWp.x) * r;
+        lookY = lastWp.y + (nextWaypoints[0].y - lastWp.y) * r;
+        lookTanX = (nextWaypoints[0].x - lastWp.x) / bridgeLen;
+        lookTanY = (nextWaypoints[0].y - lastWp.y) / bridgeLen;
+        resolved = true;
+      } else {
+        remainingDist -= bridgeLen;
+        segStartX = nextWaypoints[0].x;
+        segStartY = nextWaypoints[0].y;
+      }
+    }
+
+    if (!resolved) {
+      for (let ni = nStartIdx; ni < nextWaypoints.length - 1; ni++) {
+        const pEnd = nextWaypoints[ni + 1];
+        const dx = pEnd.x - segStartX;
+        const dy = pEnd.y - segStartY;
+        const segLen = Math.hypot(dx, dy);
+        if (segLen >= remainingDist && segLen > 1e-4) {
+          const r = remainingDist / segLen;
+          lookX = segStartX + dx * r;
+          lookY = segStartY + dy * r;
+          const fullLen = Math.hypot(pEnd.x - nextWaypoints[ni].x, pEnd.y - nextWaypoints[ni].y) || 1;
+          const u = Math.max(0, Math.min(1, Math.hypot(lookX - nextWaypoints[ni].x, lookY - nextWaypoints[ni].y) / fullLen));
+          const lvA = getVertexSmoothTangent(nextWaypoints, ni);
+          const lvB = getVertexSmoothTangent(nextWaypoints, ni + 1);
+          const lx = lvA.tx + (lvB.tx - lvA.tx) * u;
+          const ly = lvA.ty + (lvB.ty - lvA.ty) * u;
+          const lLen = Math.hypot(lx, ly) || 1;
+          lookTanX = lx / lLen;
+          lookTanY = ly / lLen;
+          resolved = true;
+          break;
+        }
+        remainingDist -= segLen;
+        segStartX = pEnd.x;
+        segStartY = pEnd.y;
+      }
+      if (!resolved) {
+        const nLast = nextWaypoints[nextWaypoints.length - 1];
+        const nPrev = nextWaypoints[nextWaypoints.length - 2];
+        const dx = nLast.x - nPrev.x;
+        const dy = nLast.y - nPrev.y;
+        const len = Math.hypot(dx, dy) || 1;
+        lookTanX = dx / len;
+        lookTanY = dy / len;
+        lookX = nLast.x + lookTanX * remainingDist;
+        lookY = nLast.y + lookTanY * remainingDist;
+        resolved = true;
+      }
+    }
+  }
+
+  if (!resolved) {
+    const prevLast = waypoints[Math.max(0, n - 2)];
+    const dx = lastWp.x - prevLast.x;
+    const dy = lastWp.y - prevLast.y;
+    const len = Math.hypot(dx, dy);
+    if (len > 1e-4) {
+      lookTanX = dx / len;
+      lookTanY = dy / len;
+      lookX = lastWp.x + lookTanX * remainingDist;
+      lookY = lastWp.y + lookTanY * remainingDist;
+    }
+  }
+
+  return {
+    closestPt: { x: bestProjX, y: bestProjY },
+    closestSegIdx: bestSeg,
+    closestT: bestT,
+    signedLatOffset,
+    smoothTanX,
+    smoothTanY,
+    smoothNormX,
+    smoothNormY,
+    lookaheadPt: { x: lookX, y: lookY },
+    lookaheadNormX: -lookTanY,
+    lookaheadNormY: lookTanX,
+    nextTargetIdx,
+    remDistToEnd,
+    distToLastWp,
+    lastWpAhead
+  };
+}
+
+function scanUpcomingCurvature(
+  waypoints: Vector2D[],
+  startSegIdx: number,
+  startT: number,
+  scanDist: number,
+  nearDist: number,
+  currentSpeed: number,
+  aLatMax: number,
+  nextWaypoints?: Vector2D[]
+): { nearCurvature: number; immediateSpeedCap: number; cornerBrakeDecel: number } {
+  const n = waypoints.length;
+  if (n < 2) {
+    return { nearCurvature: 0, immediateSpeedCap: Infinity, cornerBrakeDecel: Infinity };
+  }
+
+  // Build local stride-based curvature evaluation without heap allocations (<= 48 scalar samples on path)
+  const stride = 22; // ~22px chord window filters sub-pixel noise cleanly while preserving real curve radius
+  let accumDist = 0;
+
+  // Start point at projection
+  const p0A = waypoints[Math.min(n - 2, Math.max(0, startSegIdx))];
+  const p0B = waypoints[Math.min(n - 1, Math.max(1, startSegIdx + 1))];
+  let prevSampleX = p0A.x + (p0B.x - p0A.x) * startT;
+  let prevSampleY = p0A.y + (p0B.y - p0A.y) * startT;
+  let prevDirX = 0;
+  let prevDirY = 0;
+  let prevSegLen = 0;
+  let hasPrevDir = false;
+
+  let nearCurvature = 0;
+  let immediateSpeedCap = Infinity;
+  let cornerBrakeDecel = Infinity;
+
+  const evalSample = (x: number, y: number, distFromStart: number) => {
+    const dx = x - prevSampleX;
+    const dy = y - prevSampleY;
+    const d = Math.hypot(dx, dy);
+    if (d < 6) return;
+    const dirX = dx / d;
+    const dirY = dy / d;
+    if (hasPrevDir) {
+      const turn = Math.abs(angleDiff(Math.atan2(dirY, dirX), Math.atan2(prevDirY, prevDirX)));
+      const arcStep = 0.5 * (prevSegLen + d);
+      if (arcStep > 2 && turn > 0.015) {
+        const kappa = turn / arcStep;
+        if (distFromStart <= nearDist && kappa > nearCurvature) {
+          nearCurvature = kappa;
+        }
+        const vCurve = Math.max(36, Math.sqrt(aLatMax / kappa));
+        if (distFromStart <= 26) {
+          if (vCurve < immediateSpeedCap) immediateSpeedCap = vCurve;
+        } else if (currentSpeed > vCurve) {
+          const brakeDist = Math.max(12, distFromStart - 16);
+          const reqDecel = (vCurve * vCurve - currentSpeed * currentSpeed) / (2 * brakeDist);
+          if (reqDecel < cornerBrakeDecel) cornerBrakeDecel = reqDecel;
+        }
+      }
+    }
+    prevSampleX = x;
+    prevSampleY = y;
+    prevDirX = dirX;
+    prevDirY = dirY;
+    prevSegLen = d;
+    hasPrevDir = true;
+  };
+
+  let curX = prevSampleX;
+  let curY = prevSampleY;
+  let carryDist = 0;
+
+  const walkPolyline = (poly: Vector2D[], firstSeg: number) => {
+    for (let i = firstSeg; i < poly.length - 1; i++) {
+      const target = poly[i + 1];
+      let segDx = target.x - curX;
+      let segDy = target.y - curY;
+      let segRem = Math.hypot(segDx, segDy);
+      while (carryDist + segRem >= stride && segRem > 1e-4) {
+        const take = stride - carryDist;
+        const r = take / segRem;
+        curX += segDx * r;
+        curY += segDy * r;
+        accumDist += stride;
+        evalSample(curX, curY, accumDist);
+        carryDist = 0;
+        if (accumDist >= scanDist) return true;
+        segDx = target.x - curX;
+        segDy = target.y - curY;
+        segRem = Math.hypot(segDx, segDy);
+      }
+      carryDist += segRem;
+      curX = target.x;
+      curY = target.y;
+    }
+    return false;
+  };
+
+  const done = walkPolyline(waypoints, Math.min(n - 2, Math.max(0, startSegIdx)));
+  if (!done && nextWaypoints && nextWaypoints.length >= 2) {
+    // Evaluate boundary bend too
+    evalSample(nextWaypoints[0].x, nextWaypoints[0].y, accumDist + carryDist);
+    walkPolyline(nextWaypoints, 0);
+  }
+
+  return { nearCurvature, immediateSpeedCap, cornerBrakeDecel };
 }
 
 // AI Traffic Management System
@@ -3356,11 +4050,12 @@ export function updateAITraffic(
           
           // Recalculate directed lane-aware route waypoints to lead cleanly to the fire
           const startPoint = { x: car.x, y: car.y };
-          car.routeWaypoints = calculateGpsRoute(world, startPoint, nearestFirePos, true, {
+          const rawDispatchRoute = calculateGpsRoute(world, startPoint, nearestFirePos, true, {
             startAngle: car.angle,
             startLaneId: car.currentLaneId || undefined,
           });
-          car.targetWaypointIndex = 1;
+          car.routeWaypoints = buildSmoothArcLengthPolyline(rawDispatchRoute, 12);
+          car.targetWaypointIndex = Math.min(car.routeWaypoints.length - 1, 1);
           car.aiState = 'driving';
           
           if (player) {
@@ -3764,26 +4459,20 @@ export function updateAITraffic(
       car.steerAngle += (steer - car.steerAngle) * Math.min(1.0, 6.0 * dt);
 
       if (Math.abs(car.speed) > 0.5) {
-        const yawRate = (car.speed / (car.wheelBase || 28)) * Math.tan(car.steerAngle);
+        const { wheelBase: revWheelBase } = getVehicleAxleGeometry(car);
+        const yawRate = (car.speed / Math.max(12, revWheelBase)) * Math.tan(car.steerAngle);
         car.angularVelocity = yawRate;
+        const prevAngle = car.angle;
         car.angle += yawRate * dt;
         car.angle = ((car.angle + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+        (car as any)._aiMidAngle = prevAngle + yawRate * 0.5 * dt;
       } else {
         car.angularVelocity = 0;
+        (car as any)._aiMidAngle = car.angle;
       }
 
       if (car.reverseTimer <= 0) {
-        // Recovery complete
-        // Softly realign towards the next waypoint so it doesn't get completely lost,
-        // and break repeated reverse-oscillation loops against poles/curbs.
-        const nextWp = car.routeWaypoints[car.targetWaypointIndex];
-        if (nextWp) {
-           const targetAngle = Math.atan2(nextWp.y - car.y, nextWp.x - car.x);
-           if (Math.abs(angleDiff(targetAngle, car.angle)) > Math.PI / 2 || (car.consecutiveReverses || 0) >= 1) {
-              car.angle = targetAngle;
-           }
-        }
-
+        // Recovery complete: smoothly hand off to Pure Pursuit without teleport-snapping body angle
         car.consecutiveReverses = (car.consecutiveReverses || 0) + 1;
         car.aiState = (car.inIntersection || car.currentConnection) ? 'in_intersection' : 'driving';
         car.speed = 18;
@@ -3825,15 +4514,11 @@ export function updateAITraffic(
       const u5 = u4 * u;
       // Quintic position poly: 10u^3 - 15u^4 + 6u^5
       const polyPos = 10 * u3 - 15 * u4 + 6 * u5;
-      // Quintic derivative dp/du: 30u^2 - 60u^3 + 30u^4
-      const polyDeriv = 30 * u2 - 60 * u3 + 30 * u4;
 
       const deltaLat = sp.targetOffset - sp.startOffset;
       car.avoidanceOffset = sp.startOffset + deltaLat * polyPos;
-
-      // Exact tangent slope dy/ds along the S-curve for feedforward steering alignment
-      const dyDs = (deltaLat / Math.max(22, sp.totalDist)) * polyDeriv;
-      car.avoidanceHeadingBias = Math.atan(dyDs) * 0.65;
+      // Lookahead evaluation of the quintic curve handles tangent feedforward cleanly in Pure Pursuit
+      car.avoidanceHeadingBias = 0;
 
       if (u >= 0.999) {
         car.avoidanceOffset = sp.targetOffset;
@@ -3865,8 +4550,8 @@ export function updateAITraffic(
       const currentOff = car.avoidanceOffset || 0;
       if (Math.abs(targetOff - currentOff) > 1.2) {
         const horizon = car.avoidancePhase === 'emergency_evading'
-          ? Math.max(38, Math.abs(car.speed) * 0.72)
-          : Math.max(60, Math.abs(car.speed) * 1.15);
+          ? Math.max(46, Math.abs(car.speed) * 0.85)
+          : Math.max(66, Math.abs(car.speed) * 1.2);
         startLateralSpline(car, targetOff, horizon);
       } else {
         car.avoidanceOffset = targetOff;
@@ -3980,160 +4665,192 @@ export function updateAITraffic(
     }
     car.inIntersection = insideIntersection !== null;
 
-    // 2. Direct Waypoint Tracking & Pure Pursuit
+    // 2. Smooth Continuous Spline Tracking, Rear-Axle Pure Pursuit & Rate-Limited Steering
     const carX = car.x;
     const carY = car.y;
+    let activeCornerImmediateCap = Infinity;
+    let activeCornerBrakeDecel = Infinity;
 
     if (car.routeWaypoints && car.routeWaypoints.length > 0) {
-      const targetWp = car.routeWaypoints[car.targetWaypointIndex];
-      if (targetWp) {
-        const distToWp = Math.hypot(targetWp.x - carX, targetWp.y - carY);
+      ensureCarSmoothedRoute(car, world);
 
-        // Vector math to check if the car has passed the current segment
-        const prevWp = car.routeWaypoints[Math.max(0, car.targetWaypointIndex - 1)];
-        const segDx = targetWp.x - prevWp.x;
-        const segDy = targetWp.y - prevWp.y;
-        const segLenSq = segDx * segDx + segDy * segDy;
-        const toCarDx = carX - prevWp.x;
-        const toCarDy = carY - prevWp.y;
-        const projRatio = segLenSq > 0 ? (toCarDx * segDx + toCarDy * segDy) / segLenSq : 1;
+      if (car.routeWaypoints.length >= 2) {
+        const { rearAxleDist, wheelBase } = getVehicleAxleGeometry(car);
+        const isHeavyVehicle =
+          car.length > 52 ||
+          wheelBase > 34 ||
+          car.type.startsWith('truck_') ||
+          car.type.startsWith('tractor_') ||
+          car.type === 'bus';
+        const isMoto = car.type.startsWith('moto_') || car.type === 'moped_soviet';
+        const isSports = car.type === 'sports' || car.type === 'supercar' || car.type === 'coupe_gt';
 
-        // Calculate Cross-Track Error (lateral displacement from segment centerline)
-        const segLen = Math.sqrt(segLenSq);
-        const cte = segLen > 0 ? (toCarDx * segDy - toCarDy * segDx) / segLen : 0;
+        // Resolve optional downstream path for seamless cross-boundary lookahead & curvature preview
+        let exitLookaheadPath: Vector2D[] | undefined;
+        let curvePreviewPath: Vector2D[] | undefined;
+        if (car.currentConnection) {
+          const destLane = findLaneById(world, car.currentConnection.targetLaneId);
+          if (destLane && destLane.waypoints && destLane.waypoints.length >= 2) {
+            exitLookaheadPath = getSmoothedLaneWaypoints(destLane);
+            curvePreviewPath = exitLookaheadPath;
+          }
+        } else if (car.currentLaneId) {
+          const curLane = findLaneById(world, car.currentLaneId);
+          if (curLane && curLane.connections && curLane.connections.length > 0) {
+            const previewConn =
+              curLane.connections.find((c) => c.turnType === car.plannedTurn) || curLane.connections[0];
+            if (previewConn && previewConn.pathWaypoints && previewConn.pathWaypoints.length >= 2) {
+              curvePreviewPath = getSmoothedConnectionWaypoints(world, previewConn, curLane);
+            }
+          }
+        }
 
-        // Check if target waypoint is behind the vehicle heading
-        const toWpDx = targetWp.x - carX;
-        const toWpDy = targetWp.y - carY;
-        const wpAhead = toWpDx * Math.cos(car.angle) + toWpDy * Math.sin(car.angle);
+        const absSpeed = Math.abs(car.speed);
+        const cosA = Math.cos(car.angle);
+        const sinA = Math.sin(car.angle);
+        const rearX = carX - cosA * rearAxleDist;
+        const rearY = carY - sinA * rearAxleDist;
 
-        const isCurvedRoad = !car.currentConnection && car.routeWaypoints.length > 2 && (
-          (car.targetWaypointIndex < car.routeWaypoints.length - 1 && Math.abs(angleDiff(
-            Math.atan2(car.routeWaypoints[car.targetWaypointIndex + 1].y - targetWp.y, car.routeWaypoints[car.targetWaypointIndex + 1].x - targetWp.x),
-            Math.atan2(segDy, segDx)
-          )) > 0.04)
+        // Lateral acceleration comfort limit tailored to vehicle mass, weather grip & driver personality
+        const isWetWeather = world.weather === 'rain' || world.weather === 'storm';
+        const baseLatAccel = isHeavyVehicle ? 86 : isSports ? 142 : isMoto ? 128 : 114;
+        const aLatMax = baseLatAccel * (profile.corneringFactor || 1.0) * (isWetWeather ? 0.78 : 1.0);
+
+        const prevIdx = Math.max(0, Math.min(car.routeWaypoints.length - 2, (car.targetWaypointIndex || 1) - 1));
+        const curvScanDist = Math.max(135, absSpeed * 1.55 + 55);
+        const nearCurvScanDist = Math.max(52, wheelBase * 1.8 + absSpeed * 0.22);
+        const curvScan = scanUpcomingCurvature(
+          car.routeWaypoints,
+          prevIdx,
+          0,
+          curvScanDist,
+          nearCurvScanDist,
+          Math.max(0, car.speed),
+          aLatMax,
+          curvePreviewPath
         );
-        const isCurve = !!car.currentConnection || isCurvedRoad;
-        const isHeavyVehicle = car.length > 52 || (car.wheelBase || 28) > 34;
-        const isRightTurn = car.currentConnection?.turnType === 'right' || car.plannedTurn === 'right';
+        activeCornerImmediateCap = curvScan.immediateSpeedCap;
+        activeCornerBrakeDecel = curvScan.cornerBrakeDecel;
 
-        // Advance threshold on curves and straights
-        const advanceThreshold = isCurve 
-          ? (isHeavyVehicle 
-              ? (isRightTurn ? 16 : 22) 
-              : (isRightTurn ? 12 : 16)) 
-          : 36;
+        // Continuous lookahead distance (never drops below wheelbase floor; zero boolean flips)
+        const curveTightness = Math.min(1, curvScan.nearCurvature / 0.017);
+        const baseLookahead = Math.max(wheelBase * 1.18, 28) + absSpeed * 0.28;
+        const cornerLookahead = Math.max(wheelBase * 0.94, 24) + absSpeed * 0.14;
+        const targetLookahead = Math.min(118, baseLookahead * (1 - curveTightness) + cornerLookahead * curveTightness);
+        const prevLookahead: number =
+          typeof (car as any)._smoothedLookahead === 'number' ? (car as any)._smoothedLookahead : targetLookahead;
+        const lookaheadDist = prevLookahead + (targetLookahead - prevLookahead) * Math.min(1, 10.0 * dt);
+        (car as any)._smoothedLookahead = lookaheadDist;
 
-        if (distToWp < advanceThreshold || projRatio >= 0.85 || (distToWp < 55 && wpAhead < -4)) {
-          if (car.targetWaypointIndex < car.routeWaypoints.length - 1) {
-            car.targetWaypointIndex++;
-          } else {
-            advanceCarRoute(car, world);
-          }
-        }
-
-        // Keep a curve-like tight lookahead if we recently exited a connection and are still aligning (heading difference > 0.12 rad)
-        let isAligning = false;
-        if (!isCurve && car.targetWaypointIndex === 1 && car.routeWaypoints.length > 1) {
-          const laneDir = Math.atan2(car.routeWaypoints[1].y - car.routeWaypoints[0].y, car.routeWaypoints[1].x - car.routeWaypoints[0].x);
-          if (Math.abs(angleDiff(laneDir, car.angle)) > 0.12) {
-            isAligning = true;
-          }
-        }
-        const isTightTracking = isCurve || isAligning;
-
-        // Pure pursuit dynamic lookahead distance (scaled with speed and vehicle size)
-        let lookaheadDist = isTightTracking
-          ? Math.max(18, Math.min(30, 14 + car.speed * 0.12)) // Tighter, more precise lookahead to stay in lane
-          : Math.max(38, Math.min(85, 24 + car.speed * 0.4));
-
-        if (isHeavyVehicle) {
-          lookaheadDist = isTightTracking
-            ? Math.max(15, Math.min(22, 13 + car.speed * 0.08)) // Extremely precise lookahead for heavy trucks
-            : Math.max(45, Math.min(95, 30 + car.speed * 0.4));
-        }
-
-        const { point: lookaheadPt } = getLookaheadPointOnPolyline(
+        const track = evaluateSmoothPathTracking(
           carX,
           carY,
+          car.angle,
+          rearX,
+          rearY,
           car.routeWaypoints,
-          car.targetWaypointIndex,
-          lookaheadDist
+          car.targetWaypointIndex || 0,
+          lookaheadDist,
+          exitLookaheadPath
         );
 
-        // Pure pursuit target directly follows the lane connection curve.
-        // On connection exit, smoothly anchor target to destination lane centerline to prevent overshooting into oncoming traffic.
-        let targetX = lookaheadPt.x;
-        let targetY = lookaheadPt.y;
+        car.targetWaypointIndex = track.nextTargetIdx;
 
-        if (car.currentConnection && car.targetWaypointIndex >= car.routeWaypoints.length - 2) {
-          const destLane = findLaneById(world, car.currentConnection.targetLaneId);
-          if (destLane && destLane.waypoints.length > 0) {
-            const exitAnchor = destLane.waypoints[0];
-            const blendFactor = 0.6;
-            targetX = targetX * (1 - blendFactor) + exitAnchor.x * blendFactor;
-            targetY = targetY * (1 - blendFactor) + exitAnchor.y * blendFactor;
-          }
+        // Recompute curvature precisely from the projected point when approaching bends closely
+        if (Math.abs(track.closestSegIdx - prevIdx) >= 1) {
+          const refinedCurv = scanUpcomingCurvature(
+            car.routeWaypoints,
+            track.closestSegIdx,
+            track.closestT,
+            curvScanDist,
+            nearCurvScanDist,
+            Math.max(0, car.speed),
+            aLatMax,
+            curvePreviewPath
+          );
+          activeCornerImmediateCap = refinedCurv.immediateSpeedCap;
+          activeCornerBrakeDecel = refinedCurv.cornerBrakeDecel;
         }
 
-        // Combine active S-curve avoidance offset with subtle driver lane-positioning habit on straight segments
-        const naturalBias = (!isTightTracking && (!car.avoidancePhase || car.avoidancePhase === 'none'))
-          ? profile.preferredLaneBias
-          : 0;
-        const totalLateralOffset = (car.avoidanceOffset || 0) + naturalBias;
-
-        // Apply dynamic lateral avoidance offset to target tracking point
-        if (Math.abs(totalLateralOffset) > 0.05) {
-          const tDirX = segLen > 0 ? segDx / segLen : Math.cos(car.angle);
-          const tDirY = segLen > 0 ? segDy / segLen : Math.sin(car.angle);
-          const normX = -tDirY;
-          const normY = tDirX;
-          targetX += normX * totalLateralOffset;
-          targetY += normY * totalLateralOffset;
+        const isCurveOrTurn = !!car.currentConnection || curvScan.nearCurvature > 0.004;
+        const advanceThreshold = isCurveOrTurn ? 11.5 : 15.0;
+        if (
+          track.remDistToEnd <= advanceThreshold ||
+          (track.distToLastWp < 46 && track.lastWpAhead < -2.5)
+        ) {
+          advanceCarRoute(car, world);
         }
 
-        const ldx = targetX - carX;
-        const ldy = targetY - carY;
-        let alpha = angleDiff(Math.atan2(ldy, ldx), car.angle);
+        // Smooth lateral offset: gentle personal lane bias fades naturally on curves,
+        // and active quintic S-curves evaluate feedforward offset at the lookahead arc point.
+        const isAvoidingNow = !!(car.avoidancePhase && car.avoidancePhase !== 'none');
+        const naturalBias = !isAvoidingNow ? profile.preferredLaneBias * (1 - curveTightness * 0.85) : 0;
+        const currentAvoidOff = car.avoidanceOffset || 0;
+        let lookaheadAvoidOff = currentAvoidOff;
+        if (car.avoidanceSpline) {
+          const sp = car.avoidanceSpline;
+          const uLook = Math.max(0, Math.min(1, (sp.traveledDist + lookaheadDist * 0.48) / Math.max(1, sp.totalDist)));
+          const u2 = uLook * uLook;
+          const u3 = u2 * uLook;
+          const u4 = u3 * uLook;
+          const u5 = u4 * uLook;
+          const polyLook = 10 * u3 - 15 * u4 + 6 * u5;
+          lookaheadAvoidOff = sp.startOffset + (sp.targetOffset - sp.startOffset) * polyLook;
+        }
 
-        // Active Cross-Track Error (CTE) Centering Bias + S-curve tangent feedforward angle
-        const effectiveCte = cte - totalLateralOffset;
-        const cteCorrection = Math.atan2(effectiveCte * 0.8, Math.max(15, lookaheadDist));
-        alpha += cteCorrection - (car.avoidanceHeadingBias || 0);
+        const currentTotalOffset = currentAvoidOff + naturalBias;
+        const lookaheadTotalOffset = lookaheadAvoidOff + naturalBias;
 
-        // Standard geometric pure pursuit formula around rear axle:
-        const wheelBase = car.wheelBase || 28;
-        const curvature = (2 * Math.sin(alpha)) / Math.max(8, lookaheadDist);
-        let maxSteerLimit = CAR_CONFIGS[car.type]?.maxSteerAngle || 0.85;
-        if (isHeavyVehicle && isTightTracking) {
-          maxSteerLimit = Math.max(maxSteerLimit, 1.30); // 74.5 deg steering lock for heavy vehicles on turns
+        const targetX = track.lookaheadPt.x + track.lookaheadNormX * lookaheadTotalOffset;
+        const targetY = track.lookaheadPt.y + track.lookaheadNormY * lookaheadTotalOffset;
+
+        // Rear-axle Pure Pursuit + subtle damped cross-track correction along straights
+        const ldx = targetX - rearX;
+        const ldy = targetY - rearY;
+        const distToTarget = Math.hypot(ldx, ldy);
+        const rawAlpha = angleDiff(Math.atan2(ldy, ldx), car.angle);
+        const latErr = track.signedLatOffset - currentTotalOffset;
+        const cteGain = 0.16 * (1 - 0.65 * curveTightness);
+        const cteCorrection = -Math.atan2(latErr * cteGain, Math.max(24, lookaheadDist));
+        const alpha = Math.max(-Math.PI * 0.65, Math.min(Math.PI * 0.65, rawAlpha + cteCorrection));
+
+        const ppChord = Math.max(wheelBase * 0.88, Math.min(distToTarget, lookaheadDist * 1.25));
+        const curvature = (2 * Math.sin(alpha)) / ppChord;
+
+        // Physically plausible wheel lock; permits tight geometry only on low-speed turnarounds/fire dispatch
+        const cfgMaxSteer = CAR_CONFIGS[car.type]?.maxSteerAngle || 0.65;
+        let maxSteerLimit = Math.min(0.72, Math.max(0.56, cfgMaxSteer));
+        if (isHeavyVehicle) {
+          maxSteerLimit = Math.min(0.66, maxSteerLimit);
         }
-        if (car.plannedTurn === 'right'|| car.currentConnection?.turnType === 'right' || car.currentConnection?.turnType === 'turnaround') {
-          maxSteerLimit = Math.max(maxSteerLimit, 1.32); // 75.6 deg steering lock for tight right turns & turnarounds
+        if ((car.currentConnection?.turnType === 'turnaround' || (car as any).isFireDispatch) && absSpeed < 55) {
+          maxSteerLimit = Math.max(maxSteerLimit, isHeavyVehicle ? 0.84 : 0.80);
+        } else if (isHeavyVehicle && car.currentConnection && Math.abs(curvature * wheelBase) > 0.78 && absSpeed < 45) {
+          // Allow heavy long-wheelbase frames enough wheel angle to clear tightest inner-city corners cleanly
+          maxSteerLimit = Math.min(0.82, Math.max(maxSteerLimit, Math.atan(Math.abs(curvature * wheelBase))));
         }
-        if ((car as any).isFireDispatch) {
-          maxSteerLimit = 1.35; // Emergency steering boost for sharp turns
-        }
+
         const desiredSteer = Math.max(-maxSteerLimit, Math.min(maxSteerLimit, Math.atan(curvature * wheelBase)));
 
-        // Smooth steering response (responsive steering for heavy vehicle low-speed turns, emergency evasion & misaligned recovery)
-        const isMisaligned = Math.abs(alpha) > 0.35 && Math.abs(car.speed) < 35;
+        // Smooth rate-limited + damped front wheel steering actuator (eliminates stepped/jerky wheel snaps)
         const isEvadingNow = car.avoidancePhase === 'emergency_evading' || car.aiState === 'evading';
-        const steerSpeed = (car as any).isFireDispatch
-          ? 20.0
-          : (isEvadingNow ? 18.0 : (isMisaligned ? 24.0 : (isHeavyVehicle ? 16.0 : 12.0)));
-        car.steerAngle += (desiredSteer - car.steerAngle) * Math.min(1.0, steerSpeed * dt);
+        const steerGain = isEvadingNow ? 10.5 : (isHeavyVehicle ? 5.2 : 6.8);
+        const maxSteerRate = isEvadingNow ? 3.2 : (isHeavyVehicle ? 1.6 : 2.15);
+        const rawSteerDelta = (desiredSteer - car.steerAngle) * Math.min(1.0, steerGain * dt);
+        const maxSteerStep = maxSteerRate * dt;
+        car.steerAngle += Math.max(-maxSteerStep, Math.min(maxSteerStep, rawSteerDelta));
 
-        // Bicycle yaw kinematic update with low-speed angle correction boost
-        if (Math.abs(car.speed) > 0.5) {
-          let yawRate = (car.speed / wheelBase) * Math.tan(car.steerAngle);
-          if (isMisaligned) {
-            yawRate *= (1.0 + Math.min(1.8, Math.abs(alpha) * 1.6));
-          }
+        // Pure physical Ackermann bicycle yaw rate around rear axle (zero artificial spin multipliers)
+        if (absSpeed > 0.5) {
+          const yawRate = (car.speed / wheelBase) * Math.tan(car.steerAngle);
           car.angularVelocity = yawRate;
+          const prevAngle = car.angle;
           car.angle += yawRate * dt;
+          car.angle = ((car.angle + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+          (car as any)._aiMidAngle = prevAngle + yawRate * 0.5 * dt;
         } else {
           car.angularVelocity = 0;
+          (car as any)._aiMidAngle = car.angle;
         }
 
         // Turn signal management (prioritize active lane change and avoidance turn signals)
@@ -4143,7 +4860,7 @@ export function updateAITraffic(
           // Preserve active lane change signal
         } else if (car.turnSignal === 'hazard') {
           // Preserve hazard flashers
-        } else if (car.plannedTurn === 'left'|| car.currentConnection?.turnType === 'turnaround') {
+        } else if (car.plannedTurn === 'left' || car.currentConnection?.turnType === 'turnaround') {
           car.turnSignal = 'left';
         } else if (car.plannedTurn === 'right') {
           car.turnSignal = 'right';
@@ -4546,11 +5263,16 @@ export function updateAITraffic(
       if (aDiff > 1.35 && !isOverlapping) {
         let minDistToMyPath = Infinity;
         if (car.routeWaypoints && car.routeWaypoints.length > 0) {
-          const checkMax = Math.min(car.routeWaypoints.length, car.targetWaypointIndex + 5);
-          for (let wi = car.targetWaypointIndex; wi < checkMax; wi++) {
+          let scanDist = 0;
+          for (let wi = car.targetWaypointIndex; wi < car.routeWaypoints.length; wi++) {
             const wp = car.routeWaypoints[wi];
+            if (wi > car.targetWaypointIndex) {
+              const prev = car.routeWaypoints[wi - 1];
+              scanDist += Math.hypot(wp.x - prev.x, wp.y - prev.y);
+            }
             const d = Math.hypot(other.x - wp.x, other.y - wp.y);
             if (d < minDistToMyPath) minDistToMyPath = d;
+            if (scanDist > 95) break;
           }
         }
         const minClearance = (car.width + other.width) * 0.5 + 6;
@@ -4574,14 +5296,19 @@ export function updateAITraffic(
         // Ignore trajectory conflicts with stationary vehicles that are not in the intersection (e.g., parked or waiting at their own stop line)
         const isOtherStationaryOutside = Math.abs(other.speed) < 2.0 && !other.inIntersection && !other.currentConnection;
         if (!isOtherStationaryOutside && !other.isParked) {
-          const checkEnd = Math.min(car.routeWaypoints.length, car.targetWaypointIndex + 8);
-          for (let wi = car.targetWaypointIndex; wi < checkEnd; wi++) {
+          let scanDist = 0;
+          const otherRadius = Math.hypot(other.length, other.width) * 0.5;
+          for (let wi = car.targetWaypointIndex; wi < car.routeWaypoints.length; wi++) {
             const wp = car.routeWaypoints[wi];
-            const otherRadius = Math.hypot(other.length, other.width) * 0.5;
+            if (wi > car.targetWaypointIndex) {
+              const prev = car.routeWaypoints[wi - 1];
+              scanDist += Math.hypot(wp.x - prev.x, wp.y - prev.y);
+            }
             if (Math.hypot(other.x - wp.x, other.y - wp.y) < (car.width * 0.5 + otherRadius + 6)) {
               isTrajectoryConflict = true;
               break;
             }
+            if (scanDist > 110) break;
           }
         }
       }
@@ -5140,9 +5867,9 @@ export function updateAITraffic(
     const isTurnaround = car.currentConnection?.turnType === 'turnaround';
     const turnMaxSpeed = getTurnSpeedPx(car, isRightTurn, isTurnaround);
 
-    // Keep v0 at defaultCruiseSpeed while approaching on the straight segment;
-    // turn speed reduction is shaped via a continuous kinematic approach curve below (prevents sudden brake-slamming 160px before intersections!)
-    const v0 = (car.inIntersection || car.currentConnection) ? turnMaxSpeed : defaultCruiseSpeed;
+    // Smooth target speed capped naturally by both intersection limits and real path curvature
+    const baseV0 = (car.inIntersection || car.currentConnection) ? Math.min(turnMaxSpeed, defaultCruiseSpeed) : defaultCruiseSpeed;
+    const v0 = Math.min(baseV0, activeCornerImmediateCap);
 
     // Ghosting recovery alpha is handled exclusively in physics.ts with overlap clearance checks
     const hasActivePriorityPass = car.priorityPassUntil && nowSec < car.priorityPassUntil;
@@ -5173,7 +5900,8 @@ export function updateAITraffic(
     }
 
     // Individualized IDM parameters scaled by vehicle class and driver personality
-    const isHeavyCar = car.length > 52 || (car.wheelBase || 28) > 34 || car.type.startsWith('truck_') || car.type.startsWith('tractor_') || car.type === 'bus';
+    const { wheelBase: idmWheelBase } = getVehicleAxleGeometry(car);
+    const isHeavyCar = car.length > 52 || idmWheelBase > 34 || car.type.startsWith('truck_') || car.type.startsWith('tractor_') || car.type === 'bus';
     const isAgile = car.type === 'sports' || car.type === 'supercar' || car.type.startsWith('moto_');
     const baseAMax = isAgile ? 200 : (isHeavyCar ? 85 : 140);
     const baseBComf = isAgile ? 210 : (isHeavyCar ? 120 : 165);
@@ -5189,7 +5917,15 @@ export function updateAITraffic(
     // Free acceleration component
     let idm_accel = a_max * (1 - Math.pow(v / Math.max(1, v0), delta_exp));
 
-    // Smooth kinematic deceleration when approaching a planned left/right turn
+    // Curvature-aware pre-corner deceleration (smooth early lift-off before bends & intersection turns)
+    if (activeCornerBrakeDecel < 0) {
+      const clampedCurveDecel = Math.max(-b_comf * 1.45, activeCornerBrakeDecel);
+      if (clampedCurveDecel < idm_accel) {
+        idm_accel = clampedCurveDecel;
+      }
+    }
+
+    // Fallback kinematic deceleration when approaching a planned left/right turn before entering intersection
     if (!car.inIntersection && !car.currentConnection && car.plannedTurn !== 'straight' && car.routeWaypoints && car.routeWaypoints.length > 0) {
       const turnEntryWp = car.routeWaypoints[car.routeWaypoints.length - 1];
       const distToTurnEntry = Math.hypot(turnEntryWp.x - car.x, turnEntryWp.y - car.y);
@@ -5198,7 +5934,7 @@ export function updateAITraffic(
         if (distToTurnEntry < Math.max(180, neededBrakingDist)) {
           const turnApproachDecel = (turnMaxSpeed * turnMaxSpeed - v * v) / (2 * Math.max(10, distToTurnEntry - 12));
           if (turnApproachDecel < idm_accel) {
-            idm_accel = turnApproachDecel;
+            idm_accel = Math.max(-b_comf * 1.5, turnApproachDecel);
           }
         }
       }
@@ -5452,11 +6188,6 @@ export function updateAITraffic(
         car.speed = Math.max(car.speed, 20);
         car.idmAcceleration = Math.max(car.idmAcceleration || 0, 110);
         car.aiState = (car.inIntersection || car.currentConnection) ? 'in_intersection' : 'driving';
-        if (hasStaticPropObstacle && activeWp) {
-          // Gently align towards next waypoint so static prop doesn't re-trap us
-          const targetA = Math.atan2(activeWp.y - car.y, activeWp.x - car.x);
-          car.angle += angleDiff(targetA, car.angle) * Math.min(1, dt * 3.5);
-        }
       }
 
       // Trigger autonomous reverse recovery when diagonally misaligned after a crash or wedging
@@ -6203,10 +6934,11 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
 
     const targetLane = findLaneById(world, car.currentConnection.targetLaneId);
     if (targetLane) {
+      const smoothedTargetPts = getSmoothedLaneWaypoints(targetLane);
+      const proj = projectPointToFrenet(car.x, car.y, smoothedTargetPts, 0);
       car.currentLaneId = targetLane.laneId;
-      car.routeWaypoints = [...targetLane.waypoints];
-      // Target waypoint index 1 ahead (end of lane), because waypoint index 0 is the entry point
-      car.targetWaypointIndex = Math.min(targetLane.waypoints.length - 1, 1);
+      car.routeWaypoints = smoothedTargetPts;
+      car.targetWaypointIndex = Math.min(smoothedTargetPts.length - 1, Math.max(1, proj.segmentIndex + 1));
       // NOTE: Do not snap car.angle or car.steerAngle abruptly. Pure pursuit will naturally straighten wheels and smoothly align heading.
       car.currentConnection = null;
       car.inIntersection = false;
@@ -6498,10 +7230,12 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
     car.recentTurns.push(selectedConn.turnType);
     if (car.recentTurns.length > 8) car.recentTurns.shift();
 
+    const smoothedConnPts = getSmoothedConnectionWaypoints(world, selectedConn, currentLane);
     car.currentConnection = selectedConn;
-    car.routeWaypoints = [...selectedConn.pathWaypoints];
-    // Start tracking from waypoint 1 on connection curve, because waypoint 0 is where the car currently is
-    car.targetWaypointIndex = Math.min(selectedConn.pathWaypoints.length - 1, 1);
+    car.routeWaypoints = smoothedConnPts;
+    // Start tracking past waypoint 0 using continuous projection along the smoothed connection curve
+    const connProj = projectPointToFrenet(car.x, car.y, smoothedConnPts, 0);
+    car.targetWaypointIndex = Math.min(smoothedConnPts.length - 1, Math.max(1, connProj.segmentIndex + 1));
     car.plannedTurn = selectedConn.turnType === 'turnaround'? 'left': (selectedConn.turnType as 'straight'| 'left'| 'right');
     car.inIntersection = selectedConn.turnType !== 'turnaround';
     return;
@@ -6524,9 +7258,10 @@ function reacquireClosestLane(car: Vehicle, world: GameWorld) {
         : hRoad.lanePaths.find((lp) => Math.cos(lp.direction) < -0.5);
       const chosen = targetLane || hRoad.lanePaths[0];
       if (chosen) {
+        const smoothedPts = getSmoothedLaneWaypoints(chosen);
         car.currentLaneId = chosen.laneId;
-        car.routeWaypoints = [...chosen.waypoints];
-        car.targetWaypointIndex = Math.min(chosen.waypoints.length - 1, 1);
+        car.routeWaypoints = smoothedPts;
+        car.targetWaypointIndex = Math.min(smoothedPts.length - 1, 1);
         car.angle = chosen.direction;
         car.currentConnection = null;
         car.inIntersection = false;
@@ -6598,23 +7333,15 @@ function reacquireClosestLane(car: Vehicle, world: GameWorld) {
 
   if (bestCandidate) {
     const lane = bestCandidate.lane;
-    const wpTarget = lane.waypoints[bestCandidate.targetWpIndex] || lane.waypoints[lane.waypoints.length - 1];
-    const wpPrev = lane.waypoints[Math.max(0, bestCandidate.targetWpIndex - 1)];
-    const segHeading = Math.atan2(wpTarget.y - wpPrev.y, wpTarget.x - wpPrev.x) || lane.direction;
+    const smoothedPts = getSmoothedLaneWaypoints(lane);
+    const proj = projectPointToFrenet(car.x, car.y, smoothedPts, 0);
     car.currentLaneId = lane.laneId;
-    car.routeWaypoints = [...lane.waypoints];
-    car.targetWaypointIndex = bestCandidate.targetWpIndex;
+    car.routeWaypoints = smoothedPts;
+    car.targetWaypointIndex = Math.min(smoothedPts.length - 1, Math.max(1, proj.segmentIndex + 1));
     car.currentConnection = null;
     car.inIntersection = false;
     car.plannedTurn = 'straight';
     car.turnSignal = 'none';
-
-    // Do NOT abruptly snap car.angle by 90 degrees!
-    // Pure Pursuit will smoothly align the vehicle's wheels and heading towards the new waypoint.
-    const hDiff = Math.abs(angleDiff(segHeading, car.angle));
-    if (hDiff > 1.5 && Math.abs(car.speed) < 2) {
-      car.angle = segHeading;
-    }
   }
 }
 
@@ -6778,15 +7505,16 @@ function getCandidateSpawnPoints(
       const isForest = firstWp.x < 3800 && firstWp.y < 3800;
       if (isForest && Math.random() > 0.15) continue;
 
-      for (let i = 0; i < lane.waypoints.length - 1; i++) {
-        const wp1 = lane.waypoints[i];
-        const wp2 = lane.waypoints[i + 1];
+      const spawnPts = getSmoothedLaneWaypoints(lane);
+      for (let i = 0; i < spawnPts.length - 1; i++) {
+        const wp1 = spawnPts[i];
+        const wp2 = spawnPts[i + 1];
         const segDx = wp2.x - wp1.x;
         const segDy = wp2.y - wp1.y;
         const segLen = Math.hypot(segDx, segDy);
-        if (segLen < 10) continue;
+        if (segLen < 8) continue;
 
-        const samples = [0.2, 0.5, 0.8];
+        const samples = segLen < 24 ? [0.5] : [0.2, 0.5, 0.8];
         for (const prog of samples) {
           const px = wp1.x + segDx * prog;
           const py = wp1.y + segDy * prog;
@@ -6890,7 +7618,7 @@ function respawnCarNearPlayer(car: Vehicle, playerPos: Vector2D, world: GameWorl
         car.steerAngle = 0;
         car.targetSteerAngle = 0;
         car.currentLaneId = chosen.lane.laneId;
-        car.routeWaypoints = [...chosen.lane.waypoints];
+        car.routeWaypoints = getSmoothedLaneWaypoints(chosen.lane);
         car.targetWaypointIndex = chosen.targetWpIndex;
         car.currentConnection = null;
         car.inIntersection = false;
@@ -7370,7 +8098,7 @@ export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): bo
         targetSpeed: targetCruisePx,
         currentLaneId: chosen.lane.laneId,
         targetWaypointIndex: chosen.targetWpIndex,
-        routeWaypoints: [...chosen.lane.waypoints],
+        routeWaypoints: getSmoothedLaneWaypoints(chosen.lane),
         currentConnection: null,
         inIntersection: false,
         plannedTurn: 'straight',

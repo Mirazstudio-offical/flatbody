@@ -12144,13 +12144,14 @@ export function updateVehiclePhysics(
 
         // Kinematic velocity aligned with vehicle heading and rear-axle pivot rotation
         const { rearAxleDist: npcRearAxleDist } = getVehicleAxleGeometry(vehicle);
-        const cosA = Math.cos(vehicle.angle);
-        const sinA = Math.sin(vehicle.angle);
+        const velAngle = typeof (vehicle as any)._aiMidAngle === 'number' ? (vehicle as any)._aiMidAngle : vehicle.angle;
+        (vehicle as any)._aiMidAngle = undefined;
+        const cosA = Math.cos(velAngle);
+        const sinA = Math.sin(velAngle);
         let yawRate = vehicle.angularVelocity || 0;
         if (Math.abs(vehicle.speed) < 0.5) {
           yawRate = 0;
           vehicle.angularVelocity = 0;
-          vehicle.steerAngle = 0;
         }
         vehicle.vx = cosA * vehicle.speed - sinA * (yawRate * npcRearAxleDist);
         vehicle.vy = sinA * vehicle.speed + cosA * (yawRate * npcRearAxleDist);

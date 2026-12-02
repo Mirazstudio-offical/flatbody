@@ -147,6 +147,7 @@ export interface ChatMessage {
 
 export interface SpeechBubble {
   text: string;
+  createdAt?: number;
   expiresAt: number;
   isVehicle?: boolean;
 }
@@ -1795,9 +1796,12 @@ class OnlineManager {
 
         // Set speech bubble above remote player (or their car)
         if (!msg.isSystem) {
+          const nowTs = Date.now();
+          const durationMs = Math.min(9500, Math.max(4500, 3600 + msg.text.length * 45));
           this.speechBubbles.set(msg.senderPeerId, {
             text: msg.text,
-            expiresAt: Date.now() + 5000,
+            createdAt: nowTs,
+            expiresAt: nowTs + durationMs,
             isVehicle: false
           });
         }
@@ -1900,13 +1904,17 @@ class OnlineManager {
 
     // Set local player's speech bubble (compact overhead preview)
     const bubblePreview = safeText.length > 120 ? safeText.slice(0, 117) + '...' : safeText;
+    const nowTs = Date.now();
+    const durationMs = Math.min(9500, Math.max(4500, 3600 + bubblePreview.length * 45));
     this.speechBubbles.set('local', {
       text: bubblePreview,
-      expiresAt: Date.now() + 5000
+      createdAt: nowTs,
+      expiresAt: nowTs + durationMs
     });
     this.speechBubbles.set(this.localPeerId, {
       text: bubblePreview,
-      expiresAt: Date.now() + 5000
+      createdAt: nowTs,
+      expiresAt: nowTs + durationMs
     });
 
     try {
