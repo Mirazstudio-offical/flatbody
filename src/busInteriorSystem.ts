@@ -725,7 +725,7 @@ export function getGazelleDoorVisualPose(
   // Sliding right-side door: first pops outward onto rail (0..0.18), then glides rearward (0.18..1.0)
   const gapX1 = layout.doorSlideX - layout.doorSlideHalf;
   const gapX2 = layout.doorSlideX + layout.doorSlideHalf;
-  const slideTravel = layout.doorSlideWidth - 0.6;
+  const slideTravel = layout.doorSlideWidth - 0.15;
   const slidePopT = smoothstep01(sideProg / 0.18);
   const slideTrackT = smoothstep01((sideProg - 0.18) / 0.82);
   const slideShiftX = -slideTravel * slideTrackT;
@@ -879,7 +879,7 @@ export interface CityBusDoorEntryPose {
   gapX2: number;
   wallY: number;
   prog: number;
-  /** Rearward (-1) and forward (+1) outward-swinging twin leaves */
+  /** Rearward (-1) and forward (+1) inward-folding planetary door leaves */
   leaves: [ArticulatedDoorLeafPose, ArticulatedDoorLeafPose];
 }
 
@@ -912,49 +912,57 @@ export function getCityBusDoorsVisualPose(
   ): CityBusDoorEntryPose => {
     const prog = veh ? getVehicleDoorProgress(veh, doorKey) : 0;
     const openT = smoothstep01(prog);
-    const swingRad = openT * 1.50;
+    // Authentic city-bus planetary door: rotary stanchions swing both leaves INWARD (-Y)
+    // and tuck them flush along the front/rear modesty screens inside the stepwell.
+    const swingRad = openT * 1.48;
     const leafLen = halfSpan - 0.12;
     const gapX1 = dx - halfSpan;
     const gapX2 = dx + halfSpan;
+    const armShiftInY = -0.55 * openT;
+    const armSpreadX = 0.25 * openT;
 
-    // Rearward leaf (-1): hinged at rear jamb (gapX1), closed pointing +X
+    // Rearward leaf (-1): pivots at rear jamb (gapX1), rotates inward (-Y)
+    const rHingeX = gapX1 - armSpreadX;
+    const rHingeY = wallY + armShiftInY;
     const rDirX = Math.cos(swingRad);
-    const rDirY = Math.sin(swingRad);
-    const rTipX = gapX1 + rDirX * leafLen;
-    const rTipY = wallY + rDirY * leafLen;
+    const rDirY = -Math.sin(swingRad);
+    const rTipX = rHingeX + rDirX * leafLen;
+    const rTipY = rHingeY + rDirY * leafLen;
     const rearLeaf: ArticulatedDoorLeafPose = {
       side: -1,
-      hingeX: gapX1,
-      hingeY: wallY,
+      hingeX: rHingeX,
+      hingeY: rHingeY,
       tipX: rTipX,
       tipY: rTipY,
-      midX: (gapX1 + rTipX) * 0.5,
-      midY: (wallY + rTipY) * 0.5,
+      midX: (rHingeX + rTipX) * 0.5,
+      midY: (rHingeY + rTipY) * 0.5,
       dirX: rDirX,
       dirY: rDirY,
-      outX: -Math.sin(swingRad),
+      outX: Math.sin(swingRad),
       outY: Math.cos(swingRad),
       length: leafLen,
       swingRad,
       openT,
     };
 
-    // Forward leaf (+1): hinged at front jamb (gapX2), closed pointing -X
+    // Forward leaf (+1): pivots at front jamb (gapX2), rotates inward (-Y)
+    const fHingeX = gapX2 + armSpreadX;
+    const fHingeY = wallY + armShiftInY;
     const fDirX = -Math.cos(swingRad);
-    const fDirY = Math.sin(swingRad);
-    const fTipX = gapX2 + fDirX * leafLen;
-    const fTipY = wallY + fDirY * leafLen;
+    const fDirY = -Math.sin(swingRad);
+    const fTipX = fHingeX + fDirX * leafLen;
+    const fTipY = fHingeY + fDirY * leafLen;
     const fwdLeaf: ArticulatedDoorLeafPose = {
       side: 1,
-      hingeX: gapX2,
-      hingeY: wallY,
+      hingeX: fHingeX,
+      hingeY: fHingeY,
       tipX: fTipX,
       tipY: fTipY,
-      midX: (gapX2 + fTipX) * 0.5,
-      midY: (wallY + fTipY) * 0.5,
+      midX: (fHingeX + fTipX) * 0.5,
+      midY: (fHingeY + fTipY) * 0.5,
       dirX: fDirX,
       dirY: fDirY,
-      outX: Math.sin(swingRad),
+      outX: -Math.sin(swingRad),
       outY: Math.cos(swingRad),
       length: leafLen,
       swingRad,
@@ -1029,7 +1037,7 @@ export function getMinibusDoorVisualPose(
   const doorSlideHalf = 4.0;
   const gapX1 = mb.doorSlideX - doorSlideHalf;
   const gapX2 = mb.doorSlideX + doorSlideHalf;
-  const slideTravel = doorSlideHalf * 2 - 0.4;
+  const slideTravel = doorSlideHalf * 2 - 0.1;
   const slidePopT = smoothstep01(sideProg / 0.18);
   const slideTrackT = smoothstep01((sideProg - 0.18) / 0.82);
   const slideShiftX = -slideTravel * slideTrackT;
@@ -1123,7 +1131,7 @@ export function getVanDoorVisualPose(
 
   const gapX1 = layout.sideDoorX - layout.sideDoorHalf;
   const gapX2 = layout.sideDoorX + layout.sideDoorHalf;
-  const slideTravel = layout.sideDoorWidth - 0.4;
+  const slideTravel = layout.sideDoorWidth - 0.1;
   const slidePopT = layout.sideDoorKind === 'slide' ? smoothstep01(sideProg / 0.18) : 0;
   const slideTrackT = layout.sideDoorKind === 'slide' ? smoothstep01((sideProg - 0.18) / 0.82) : 0;
   const slideShiftX = -slideTravel * slideTrackT;
@@ -1610,7 +1618,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       }
 
       if (tb.isOpenBed) {
-        // Open flatbed platform with drop tailgate & climb-in points
+        // Open flatbed platform with single rear tailgate / climb-in zone
         doors.push({
           id: 'door_tailgate',
           doorKey: 'tailgate',
@@ -1622,37 +1630,17 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
           requiresOpen: false,
           localX: tb.bedX1,
           localY: 0,
-          vestibuleLocalX: tb.bedX1 + 3.0,
+          vestibuleLocalX: tb.bedX1 + 4.4,
           vestibuleLocalY: 0,
           exitLocalX: tb.bedX1 - 6.8,
           exitLocalY: 0,
           width: tb.halfBedW * 1.8,
         });
-        // Side climb points
-        const midBedX = (tb.bedX1 + tb.bedX2) * 0.5;
-        for (const side of [-1, 1] as const) {
-          doors.push({
-            id: side > 0 ? 'door_bed_r' : 'door_bed_l',
-            doorKey: 'none',
-            nameRu: side > 0 ? 'Правый борт кузова' : 'Левый борт кузова',
-            enterTitle: 'Залезть в кузов',
-            exitTitle: 'Слезть из кузова',
-            requiresOpen: false,
-            localX: midBedX,
-            localY: side * tb.halfBedW,
-            vestibuleLocalX: midBedX,
-            vestibuleLocalY: side * (tb.halfBedW - 3.2),
-            exitLocalX: midBedX,
-            exitLocalY: side * (tb.halfBedW + 6.0),
-            width: 8.5,
-          });
-        }
         return doors;
       }
 
       if (tb.isTipper) {
-        // Tipper hopper bed
-        const midBedX = (tb.bedX1 + tb.bedX2) * 0.5;
+        // Tipper hopper bed with single rear climb-in zone
         doors.push({
           id: 'door_bed',
           doorKey: 'none',
@@ -1662,29 +1650,12 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
           requiresOpen: false,
           localX: tb.bedX1,
           localY: 0,
-          vestibuleLocalX: tb.bedX1 + 3.0,
+          vestibuleLocalX: tb.bedX1 + 3.6,
           vestibuleLocalY: 0,
           exitLocalX: tb.bedX1 - 6.8,
           exitLocalY: 0,
           width: tb.halfBedW * 1.8,
         });
-        for (const side of [-1, 1] as const) {
-          doors.push({
-            id: side > 0 ? 'door_tipper_r' : 'door_tipper_l',
-            doorKey: 'none',
-            nameRu: side > 0 ? 'Правый борт самосвала' : 'Левый борт самосвала',
-            enterTitle: 'Залезть в кузов самосвала',
-            exitTitle: 'Слезть из кузова',
-            requiresOpen: false,
-            localX: midBedX,
-            localY: side * tb.halfBedW,
-            vestibuleLocalX: midBedX,
-            vestibuleLocalY: side * (tb.halfBedW - 3.2),
-            exitLocalX: midBedX,
-            exitLocalY: side * (tb.halfBedW + 6.0),
-            width: 8.5,
-          });
-        }
         return doors;
       }
     }

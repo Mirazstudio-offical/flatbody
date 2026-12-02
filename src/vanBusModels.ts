@@ -1482,6 +1482,10 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
         }
         drawRoundedBox(ctx, vanPose.slideDoorX1, vanPose.slideDoorInY, vanPose.slideDoorX2, vanPose.slideDoorOutY, 0.18, shadePaint(baseColor, -0.06), deform, '#0f172a', 0.42);
         drawRoundedBox(ctx, vanPose.slideDoorX2 - 1.75, vanPose.slideDoorOutY - 0.15, vanPose.slideDoorX2 - 0.45, vanPose.slideDoorOutY + 0.22, 0.1, '#111827', deform);
+      } else {
+        strokePoly(ctx, [[vanPose.gapX1, roofW], [vanPose.gapX1, halfW - 0.15]], 'rgba(15,23,42,0.58)', 0.5, deform);
+        strokePoly(ctx, [[vanPose.gapX2, roofW], [vanPose.gapX2, halfW - 0.15]], 'rgba(15,23,42,0.58)', 0.5, deform);
+        drawRoundedBox(ctx, vanPose.gapX2 - 1.75, halfW - 0.62, vanPose.gapX2 - 0.45, halfW - 0.16, 0.12, '#111827', deform);
       }
       if (vanPose.rearProg > 0.02 && vanPose.rearLeaves) {
         drawRoundedBox(ctx, vanPose.rearEndX + 0.15, -vanPose.rearSpanHW + 0.25, vanPose.rearEndX + 2.8, vanPose.rearSpanHW - 0.25, 0.16, '#090d16', deform, '#1e293b', 0.32);
@@ -1634,20 +1638,26 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
 
     // Exterior animated hinged habitation side door (no rear door on C-class camper)
     const camperPose = getVanDoorVisualPose(car, null, rX + 0.45);
-    if (camperPose && camperPose.sideProg > 0.02 && camperPose.sideHingedLeaf) {
-      drawRoundedBox(ctx, camperPose.gapX1, camperPose.cabHW - 2.1, camperPose.gapX2, camperPose.cabHW - 0.05, 0.14, '#090d16', deform, '#1e293b', 0.3);
-      drawRoundedBox(ctx, camperPose.gapX1 + 0.2, camperPose.cabHW - 0.95, camperPose.gapX2 - 0.2, camperPose.cabHW - 0.28, 0.1, '#94a3b8', deform);
-      drawArticulatedDoorLeaf(ctx, camperPose.sideHingedLeaf, deform, {
-        leafThick: 0.78,
-        fillColor: shadePaint(car.color || '#f8fafc', -0.06),
-        borderColor: '#0f172a',
-        borderWidth: 0.42,
-        innerTrimColor: '#1e293b',
-        glassStripeColor: 'rgba(56,189,248,0.62)',
-        showHinge: true,
-        hingeRadius: 0.38,
-        showHandle: true,
-      });
+    if (camperPose) {
+      if (camperPose.sideProg > 0.02 && camperPose.sideHingedLeaf) {
+        drawRoundedBox(ctx, camperPose.gapX1, camperPose.cabHW - 2.1, camperPose.gapX2, camperPose.cabHW - 0.05, 0.14, '#090d16', deform, '#1e293b', 0.3);
+        drawRoundedBox(ctx, camperPose.gapX1 + 0.2, camperPose.cabHW - 0.95, camperPose.gapX2 - 0.2, camperPose.cabHW - 0.28, 0.1, '#94a3b8', deform);
+        drawArticulatedDoorLeaf(ctx, camperPose.sideHingedLeaf, deform, {
+          leafThick: 0.78,
+          fillColor: shadePaint(car.color || '#f8fafc', -0.06),
+          borderColor: '#0f172a',
+          borderWidth: 0.42,
+          innerTrimColor: '#1e293b',
+          glassStripeColor: 'rgba(56,189,248,0.62)',
+          showHinge: true,
+          hingeRadius: 0.38,
+          showHandle: true,
+        });
+      } else {
+        drawRoundedBox(ctx, camperPose.gapX1, boxW * 0.86, camperPose.gapX2, boxW - 0.12, 0.2, shadePaint(car.color || '#f8fafc', -0.06), deform, 'rgba(15,23,42,0.58)', 0.45);
+        strokePoly(ctx, [[camperPose.gapX1 + 0.7, boxW - 0.35], [camperPose.gapX2 - 0.7, boxW - 0.35]], 'rgba(56,189,248,0.62)', 0.42, deform);
+        drawRoundedBox(ctx, camperPose.gapX1 + 0.45, boxW - 0.32, camperPose.gapX1 + 1.75, boxW + 0.08, 0.12, '#1e293b', deform);
+      }
     }
     return;
   }
@@ -1753,6 +1763,10 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
           hingeRadius: 0.38,
           showHandle: true,
         });
+      } else {
+        strokePoly(ctx, [[bukhPose.gapX1, roofW], [bukhPose.gapX1, halfW - 0.15]], 'rgba(15,23,42,0.58)', 0.5, deform);
+        strokePoly(ctx, [[bukhPose.gapX2, roofW], [bukhPose.gapX2, halfW - 0.15]], 'rgba(15,23,42,0.58)', 0.5, deform);
+        drawRoundedBox(ctx, bukhPose.gapX1 + 0.45, halfW - 0.58, bukhPose.gapX1 + 1.75, halfW - 0.14, 0.12, '#111827', deform);
       }
       if (bukhPose.rearProg > 0.02 && bukhPose.rearLeaves) {
         drawRoundedBox(ctx, bukhPose.rearEndX + 0.15, -bukhPose.rearSpanHW + 0.25, bukhPose.rearEndX + 2.8, bukhPose.rearSpanHW - 0.25, 0.16, '#090d16', deform, '#1e293b', 0.32);
@@ -2032,6 +2046,11 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
       drawRoundedBox(ctx, mbPose.slideDoorX1, mbPose.slideDoorInY, mbPose.slideDoorX2, mbPose.slideDoorOutY, 0.2, shadePaint(baseColor, -0.06), deform, '#0f172a', 0.42);
       strokePoly(ctx, [[mbPose.slideDoorX1 + 0.5, (mbPose.slideDoorInY + mbPose.slideDoorOutY) * 0.5], [mbPose.slideDoorX2 - 0.5, (mbPose.slideDoorInY + mbPose.slideDoorOutY) * 0.5]], 'rgba(56,189,248,0.58)', 0.45, deform);
       drawRoundedBox(ctx, mbPose.slideDoorX2 - 1.7, mbPose.slideDoorOutY - 0.15, mbPose.slideDoorX2 - 0.45, mbPose.slideDoorOutY + 0.2, 0.1, '#111827', deform);
+    } else {
+      strokePoly(ctx, [[mbPose.gapX1, roofW], [mbPose.gapX1, halfW - 0.15]], 'rgba(15,23,42,0.58)', 0.52, deform);
+      strokePoly(ctx, [[mbPose.gapX2, roofW], [mbPose.gapX2, halfW - 0.15]], 'rgba(15,23,42,0.58)', 0.52, deform);
+      strokePoly(ctx, [[mbPose.gapX1 + 0.45, halfW - 0.55], [mbPose.gapX2 - 0.45, halfW - 0.55]], 'rgba(56,189,248,0.55)', 0.42, deform);
+      drawRoundedBox(ctx, mbPose.gapX2 - 1.7, halfW - 0.58, mbPose.gapX2 - 0.45, halfW - 0.14, 0.12, '#111827', deform);
     }
     if (mbPose.rearProg > 0.02) {
       drawRoundedBox(ctx, mbPose.rearEndX + 0.15, -mbPose.rearSpanHW + 0.25, mbPose.rearEndX + 2.8, mbPose.rearSpanHW - 0.25, 0.16, '#090d16', deform, '#1e293b', 0.32);
@@ -2253,9 +2272,41 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
       strokePoly(ctx, [[sx, -roofW + 0.6], [sx, roofW - 0.6]], 'rgba(15,23,42,0.24)', 0.45, deform);
     }
 
-    // 3 pneumatic passenger boarding doors on right flank (+Y) rendered from shared visual pose
+    // 3 pneumatic planetary boarding doors on right flank (+Y) rendered from shared visual pose
     for (const entry of cbPose.doors) {
+      if (entry.prog > 0.02) {
+        // Recessed open stepwell vestibule bay visible from exterior roof edge when planetary doors fold inward
+        const bayInY = Math.min(halfW - 4.3, roofW - 1.2);
+        drawRoundedBox(
+          ctx,
+          entry.gapX1 - 0.55,
+          bayInY,
+          entry.gapX2 + 0.55,
+          halfW - 0.12,
+          0.22,
+          '#090d16',
+          deform,
+          '#334155',
+          0.34
+        );
+        drawRoundedBox(
+          ctx,
+          entry.gapX1 + 0.35,
+          bayInY + 0.25,
+          entry.gapX2 - 0.35,
+          bayInY + 0.95,
+          0.1,
+          '#eab308',
+          deform
+        );
+      }
       for (const leaf of entry.leaves) {
+        if (entry.prog > 0.04) {
+          const stanchionX = leaf.side < 0 ? entry.gapX1 - 0.45 : entry.gapX2 + 0.45;
+          const stanchionY = entry.wallY - 1.15;
+          strokePoly(ctx, [[stanchionX, stanchionY], [leaf.hingeX, leaf.hingeY]], '#475569', 0.4, deform);
+          drawDeformedDot(ctx, stanchionX, stanchionY, 0.34, '#eab308', deform, '#0f172a', 0.18);
+        }
         drawArticulatedDoorLeaf(ctx, leaf, deform, {
           leafThick: 0.86,
           fillColor: '#0f172a',

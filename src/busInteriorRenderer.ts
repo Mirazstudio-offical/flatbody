@@ -856,9 +856,13 @@ function renderCityBusInteriorUpper(
     drawRoundedBox(ctx, px - 0.35, -wallIn - 0.1, px + 0.35, -wallIn + 0.42, 0.1, '#dc2626', deform);
   }
 
-  // 3 articulated pneumatic boarding door pairs on right flank (+Y)
+  // 3 articulated pneumatic planetary boarding door pairs on right flank (+Y, fold inward)
   for (const entry of doorsPose.doors) {
     for (const leaf of entry.leaves) {
+      const stanchionX = leaf.side < 0 ? entry.gapX1 - 0.45 : entry.gapX2 + 0.45;
+      const stanchionY = entry.wallY - 1.15;
+      strokePoly(ctx, [[stanchionX, stanchionY], [leaf.hingeX, leaf.hingeY]], '#475569', 0.42, deform);
+      drawDeformedDot(ctx, stanchionX, stanchionY, 0.38, '#eab308', deform, '#0f172a', 0.2);
       drawArticulatedDoorLeaf(ctx, leaf, deform, {
         leafThick: 0.86,
         fillColor: '#0f172a',
