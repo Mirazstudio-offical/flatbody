@@ -13085,11 +13085,18 @@ export function updateVehiclePhysics(
               // If already reversing and rear bumped a building, complete reverse early
               vehicle.reverseTimer = 0;
             } else {
-              vehicle.aiState = 'reversing';
-              vehicle.reverseTimer = 1.2;
-              vehicle.recoveryTargetAngle = vehicle.angle;
-              vehicle.recoverySteer = 0;
-              vehicle.speed = -35;
+              // Steer away forward along road rather than reversing
+              vehicle.aiState = (vehicle.inIntersection || vehicle.currentConnection) ? 'in_intersection' : 'driving';
+              vehicle.avoidanceCooldown = 0;
+              vehicle.speed = Math.max(14, vehicle.speed * 0.5);
+              if (vehicle.routeWaypoints && vehicle.routeWaypoints.length > 1) {
+                const targetWp = vehicle.routeWaypoints[vehicle.targetWaypointIndex || 1];
+                if (targetWp) {
+                  const targetAng = Math.atan2(targetWp.y - vehicle.y, targetWp.x - vehicle.x);
+                  const aD = ((targetAng - vehicle.angle + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+                  vehicle.angle += aD * 0.25;
+                }
+              }
             }
           }
         } else {
@@ -14774,7 +14781,8 @@ export function updateBreakablePropsAndLivingWorld(world: GameWorld, player: Pla
                 veh.speed = 0;
                 veh.aiState = 'stopping_obstacle';
               } else {
-                veh.aiState = 'reversing';
+                veh.aiState = (veh.inIntersection || veh.currentConnection) ? 'in_intersection' : 'driving';
+                veh.avoidanceCooldown = 0;
               }
             }
           } else {
