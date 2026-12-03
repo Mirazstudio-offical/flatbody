@@ -305,6 +305,18 @@ export function drawPedestrians(ctx: CanvasRenderingContext2D, world: GameWorld,
 }
 
 /** Player arrow (amber, dark outline). `px` = world units per screen pixel; `pulse` draws a radar ring. */
+/**
+ * Heading for the local player's map arrow. In a vehicle `player.angle` is not updated while driving,
+ * so the arrow must follow the car's angle (same convention as `remotePlayerMapPos`).
+ */
+export function playerMapAngle(world: GameWorld, player: Player): number {
+  if (player.isInVehicle && player.currentVehicleId) {
+    const veh = world.vehicles.find(v => v.id === player.currentVehicleId);
+    if (veh) return veh.angle;
+  }
+  return player.angle;
+}
+
 export function drawPlayer(ctx: CanvasRenderingContext2D, player: Player, px: number, time: number, pulse: boolean, rotation = player.angle) {
   ctx.save();
   ctx.translate(player.x, player.y);

@@ -234,6 +234,7 @@ import {
   returnNozzleToPump, 
   startGasPumpFueling, 
   updateGasPumps, 
+  enforceFuelHoseLimits, 
   isPlayerNearGasStationCashier, 
   FUEL_GRADES 
 } from './gasStationSystem';
@@ -5360,6 +5361,7 @@ export default function App() {
             addPlayerNotification(player, `Заправка на колонке №${pump.pumpNumber} завершена (${pump.displayLiters?.toFixed(1)} л)! Извлеките пистолет.`, 'info');
           }
         });
+        if (player) enforceFuelHoseLimits(world, player);
 
         if (isInvincibleRef.current || isCreativeModeRef.current || isCleanModeRef.current) {
           player.needs.health = 100;

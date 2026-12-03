@@ -1,5 +1,5 @@
 import { Camera, FuelType, GameWorld, GasPumpDispenser, Player, Vehicle } from './types';
-import { FUEL_GRADES, GAS_STATION_CONFIG } from './gasStationSystem';
+import { FUEL_GRADES, GAS_STATION_CONFIG, FUEL_HOSE_MAX_LENGTH, getPumpNozzleOrigin as pumpNozzleOrigin } from './gasStationSystem';
 import { getVehicleFuelCapPosition } from './vehicleHelpers';
 import { getCurrentSunShadowState } from './shadowSystem';
 import { performanceConfig } from './performanceConfig';
@@ -558,28 +558,7 @@ export class GasStationRenderer {
    * Calculate precise origin coordinates for a nozzle / hose on a dispenser unit.
    */
   public static getPumpNozzleOrigin(pump: GasPumpDispenser, fuelType?: FuelType | null): { x: number; y: number } {
-    const isLpg = pump.id === 'gas_pump_5_lpg';
-    const pumpW = 28;
-
-    if (isLpg) {
-      // High-pressure hose manifold on the East side (driveway) of the LPG dispenser
-      return { x: pump.x + pumpW / 2 + 1, y: pump.y + 3 };
-    }
-
-    // Modern MPD: dispensers 1, 3 face West (-1) and dispensers 2, 4 face East (+1)
-    const facingSide = pump.pumpNumber % 2 === 1 ? -1 : 1;
-    const holsterX = pump.x + facingSide * (pumpW / 2 + 1);
-
-    const yOffsets: Record<string, number> = {
-      ai92: -15,
-      ai95: -7.5,
-      ai98: 0,
-      ai100: 7.5,
-      diesel: 15
-    };
-
-    const yOff = (fuelType && yOffsets[fuelType] !== undefined) ? yOffsets[fuelType] : 0;
-    return { x: holsterX, y: pump.y + yOff };
+    return pumpNozzleOrigin(pump, fuelType);
   }
 
   /**
@@ -1014,6 +993,7 @@ export class GasStationRenderer {
     if (!world.gasPumps) return;
 
     const time = Date.now() / 1000;
+    this.hoseSeen.clear();
 
     // 1. Hose connected to player holding nozzle
     if (player.heldFuelNozzle) {
@@ -1024,7 +1004,7 @@ export class GasStationRenderer {
         const targetX = player.x + Math.cos(player.angle + 0.45) * 4.8;
         const targetY = player.y + Math.sin(player.angle + 0.45) * 4.8;
 
-        this.drawCatenaryHose(ctx, origin.x, origin.y, targetX, targetY, nozzle.color, false, time);
+        this.drawCatenaryHose(ctx, origin.x, origin.y, targetX, targetY, nozzle.color, false, time, `${pump.id}:hand`);
         // Draw metallic nozzle in player's hand
         this.drawHandNozzle(ctx, targetX, targetY, player.angle, nozzle.color);
       }
@@ -1042,16 +1022,103 @@ export class GasStationRenderer {
             const capPos = getVehicleFuelCapPosition(veh);
 
             const grade = FUEL_GRADES[veh.fuelingState.fuelType] || FUEL_GRADES.ai95;
-            this.drawCatenaryHose(ctx, origin.x, origin.y, capPos.x, capPos.y, grade.color, pump.isPumping, time);
+            this.drawCatenaryHose(ctx, origin.x, origin.y, capPos.x, capPos.y, grade.color, pump.isPumping, time, `${pump.id}:veh:${veh.id}`);
             this.drawInsertedNozzle(ctx, capPos.x, capPos.y, veh.angle + Math.PI / 2, grade.color, pump.isPumping);
           }
         }
       }
     }
+
+    // forget ropes of hoses that are no longer deployed so they start fresh next time
+    for (const k of Array.from(this.hoseRopes.keys())) {
+      if (!this.hoseSeen.has(k)) this.hoseRopes.delete(k);
+    }
+  }
+
+  /** Persistent rope simulation per hose (key = pump id + end type): fixed length, lies on the ground. */
+  private static hoseRopes = new Map<string, { pts: { x: number; y: number; px: number; py: number }[]; t: number; side: number }>();
+  private static hoseSeen = new Set<string>();
+  private static readonly HOSE_SEGMENTS = 16;
+
+  private static simulateHose(
+    key: string, x1: number, y1: number, x2: number, y2: number
+  ): { x: number; y: number }[] {
+    const N = this.HOSE_SEGMENTS;
+    const L = FUEL_HOSE_MAX_LENGTH;
+    const seg = L / N;
+    const now = Date.now();
+    let rope = this.hoseRopes.get(key);
+    if (!rope) {
+      let h = 0;
+      for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+      rope = { pts: [], t: now, side: (h & 1) ? 1 : -1 };
+      this.hoseRopes.set(key, rope);
+    }
+    const d = Math.max(1, Math.hypot(x2 - x1, y2 - y1));
+    const ux = (x2 - x1) / d, uy = (y2 - y1) / d;
+    const nx = -uy * rope.side, ny = ux * rope.side;
+
+    if (rope.pts.length !== N + 1) {
+      // lay the hose out as a parabola arc whose arc length is ~L (slack -> sideways loop)
+      const bulge = d < L ? Math.sqrt(3 * d * (L - d) / 8) : 0;
+      rope.pts = [];
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const off = 4 * t * (1 - t) * bulge;
+        const x = x1 + (x2 - x1) * t + nx * off;
+        const y = y1 + (y2 - y1) * t + ny * off;
+        rope.pts.push({ x, y, px: x, py: y });
+      }
+      rope.t = now;
+    }
+
+    const dt = Math.min(0.05, Math.max(0.001, (now - rope.t) / 1000));
+    rope.t = now;
+    const pts = rope.pts;
+    const slack = Math.max(0, 1 - d / L);
+    const damp = 0.86; // hose drags on asphalt: strong friction, no bouncing
+
+    for (let i = 1; i < N; i++) {
+      const p = pts[i];
+      const vx = (p.x - p.px) * damp, vy = (p.y - p.py) * damp;
+      p.px = p.x; p.py = p.y;
+      // slack hose keeps bulging to its own side instead of collapsing into a straight line
+      const bend = Math.sin(Math.PI * i / N) * slack * 18 * dt;
+      p.x += vx + nx * bend;
+      p.y += vy + ny * bend;
+    }
+    for (let it = 0; it < 10; it++) {
+      pts[0].x = x1; pts[0].y = y1;
+      pts[N].x = x2; pts[N].y = y2;
+      for (let i = 0; i < N; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.0001;
+        const diff = (dist - seg) / dist;
+        const wa = i === 0 ? 0 : 0.5, wb = i + 1 === N ? 0 : 0.5;
+        const wsum = wa + wb || 1;
+        a.x += dx * diff * (wa / wsum); a.y += dy * diff * (wa / wsum);
+        b.x -= dx * diff * (wb / wsum); b.y -= dy * diff * (wb / wsum);
+      }
+    }
+    pts[0].x = x1; pts[0].y = y1;
+    pts[N].x = x2; pts[N].y = y2;
+    return pts;
+  }
+
+  private static hosePath(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[], ox = 0, oy = 0) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x + ox, pts[0].y + oy);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2;
+      ctx.quadraticCurveTo(pts[i].x + ox, pts[i].y + oy, mx + ox, my + oy);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x + ox, last.y + oy);
   }
 
   /**
-   * Draw realistic elastic catenary curve for rubber hose.
+   * Draw a fixed-length rubber hose lying on the ground (rope simulation, not a free elastic curve).
    */
   private static drawCatenaryHose(
     ctx: CanvasRenderingContext2D,
@@ -1061,57 +1128,43 @@ export class GasStationRenderer {
     y2: number,
     gradeColor: string,
     isPumping: boolean,
-    time: number
+    time: number,
+    key: string = 'hose'
   ) {
-    const dist = Math.hypot(x2 - x1, y2 - y1);
-    const midX = (x1 + x2) / 2;
-    // Sag down with gravity / distance
-    const sag = Math.min(14, dist * 0.18);
-    const midY = (y1 + y2) / 2 + sag;
+    this.hoseSeen.add(key);
+    const pts = this.simulateHose(key, x1, y1, x2, y2);
 
     ctx.save();
-
-    // Dynamic Hose Drop Shadow on Asphalt (driven by solar/lunar position)
     const sun = getCurrentSunShadowState();
     const hSx = sun.castX * 0.35;
     const hSy = sun.castY * 0.35;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
     ctx.strokeStyle = `rgba(0, 0, 0, ${(0.14 + sun.shadowOpacity * 0.45).toFixed(2)})`;
     ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(x1 + hSx * 0.6, y1 + hSy * 0.6);
-    ctx.quadraticCurveTo(midX + hSx, midY + hSy, x2 + hSx * 0.6, y2 + hSy * 0.6);
+    this.hosePath(ctx, pts, hSx * 0.8, hSy * 0.8);
     ctx.stroke();
 
-    // Base Heavy Rubber Hose (Black, proportional to 0.74x player & pump island)
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 2.0;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.quadraticCurveTo(midX, midY, x2, y2);
+    this.hosePath(ctx, pts);
     ctx.stroke();
 
-    // Highlight sheen along rubber hose
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1 - 0.35);
-    ctx.quadraticCurveTo(midX, midY - 0.35, x2, y2 - 0.35);
+    this.hosePath(ctx, pts, 0, -0.35);
     ctx.stroke();
 
-    // If fuel is flowing, draw pulsating glowing energy dots inside hose
     if (isPumping) {
       ctx.strokeStyle = gradeColor;
       ctx.lineWidth = 0.8;
       ctx.setLineDash([4, 8]);
       ctx.lineDashOffset = -(time * 40);
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.quadraticCurveTo(midX, midY, x2, y2);
+      this.hosePath(ctx, pts);
       ctx.stroke();
       ctx.setLineDash([]);
     }
-
     ctx.restore();
   }
 

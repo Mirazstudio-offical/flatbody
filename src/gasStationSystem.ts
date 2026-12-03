@@ -638,6 +638,85 @@ export function startGasPumpFueling(
   return true;
 }
 
+/** Real length of a pump hose in world units (~10 u = 1 m, like the water hose): the hose is NOT infinite. */
+export const FUEL_HOSE_MAX_LENGTH = 90;
+
+/**
+ * Precise origin of a nozzle / hose on a dispenser unit (holster side of the pump).
+ */
+export function getPumpNozzleOrigin(pump: GasPumpDispenser, fuelType?: FuelType | null): { x: number; y: number } {
+  const isLpg = pump.id === 'gas_pump_5_lpg';
+  const pumpW = 28;
+  if (isLpg) {
+    // High-pressure hose manifold on the East side (driveway) of the LPG dispenser
+    return { x: pump.x + pumpW / 2 + 1, y: pump.y + 3 };
+  }
+  // Modern MPD: dispensers 1, 3 face West (-1) and dispensers 2, 4 face East (+1)
+  const facingSide = pump.pumpNumber % 2 === 1 ? -1 : 1;
+  const holsterX = pump.x + facingSide * (pumpW / 2 + 1);
+  const yOffsets: Record<string, number> = { ai92: -15, ai95: -7.5, ai98: 0, ai100: 7.5, diesel: 15 };
+  const yOff = (fuelType && yOffsets[fuelType] !== undefined) ? yOffsets[fuelType] : 0;
+  return { x: holsterX, y: pump.y + yOff };
+}
+
+let lastHoseWarnAt = 0;
+function warnHose(player: Player, text: string, type: 'info' | 'warning') {
+  const now = Date.now();
+  if (now - lastHoseWarnAt < 2500) return;
+  lastHoseWarnAt = now;
+  addPlayerNotification(player, text, type);
+}
+
+/**
+ * The hose has a fixed length. On foot the player is held back by the taut hose; if the player gets into a car
+ * (or is teleported) with the nozzle in hand, the nozzle snaps back to the holster. A car that drives off with the
+ * nozzle still in its tank rips the nozzle out and the dispenser shuts down.
+ */
+export function enforceFuelHoseLimits(world: GameWorld, player: Player): void {
+  if (!world.gasPumps) return;
+
+  const held = player.heldFuelNozzle;
+  if (held) {
+    const pump = world.gasPumps.find(p => p.id === held.pumpId);
+    if (!pump) {
+      player.heldFuelNozzle = null;
+    } else {
+      const o = getPumpNozzleOrigin(pump, held.fuelType);
+      const d = Math.hypot(player.x - o.x, player.y - o.y);
+      if (player.isInVehicle || d > FUEL_HOSE_MAX_LENGTH * 1.8) {
+        returnNozzleToPump(player, pump);
+        warnHose(player, 'Шланг не дотягивается: пистолет вернулся на колонку.', 'warning');
+      } else if (d > FUEL_HOSE_MAX_LENGTH) {
+        const k = FUEL_HOSE_MAX_LENGTH / d;
+        player.x = o.x + (player.x - o.x) * k;
+        player.y = o.y + (player.y - o.y) * k;
+        warnHose(player, 'Шланг натянулся до предела — дальше не отойти.', 'info');
+      }
+    }
+  }
+
+  if (world.vehicles) {
+    for (const veh of world.vehicles) {
+      const fs = veh.fuelingState;
+      if (!fs || !fs.nozzleInTank) continue;
+      const pump = world.gasPumps.find(p => p.id === fs.pumpId);
+      if (!pump) { veh.fuelingState = null; continue; }
+      const o = getPumpNozzleOrigin(pump, fs.fuelType);
+      const cap = getVehicleFuelCapPosition(veh);
+      if (Math.hypot(cap.x - o.x, cap.y - o.y) > FUEL_HOSE_MAX_LENGTH) {
+        veh.fuelingState = null;
+        pump.connectedVehicleId = null;
+        pump.connectedFuelType = null;
+        pump.nozzleTaken = null;
+        pump.isPumping = false;
+        pump.status = 'idle';
+        sound.playHurt();
+        warnHose(player, 'Автомобиль уехал со шлангом: пистолет выдернут, колонка отключена!', 'warning');
+      }
+    }
+  }
+}
+
 /**
  * Pumping simulation in physics loop (call every frame with dt).
  */

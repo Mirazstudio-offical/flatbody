@@ -6,7 +6,7 @@ import { MAP_COLORS as C, MAP_FONT, GROUP_COLORS, formatDistance } from '../map/
 import { collectLandmarks } from '../map/landmarks';
 import {
   drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals,
-  drawRoute, drawDestination, drawTraffic, drawPedestrians, drawPlayer, drawRemotePlayers, drawPin, type View
+  drawRoute, drawDestination, drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, drawPin, type View
 } from '../map/mapDraw';
 import { onlineManager } from '../onlineSystem';
 import './minimap.css';
@@ -208,7 +208,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
       drawTraffic(ctx, world, v, px, time, 11);
       if (rng < 700) drawPedestrians(ctx, world, v, px);
       if (onlineManager.status === 'connected') drawRemotePlayers(ctx, world, onlineManager.getRemotePlayersArray(), v, px);
-      drawPlayer(ctx, player, px, time, true);
+      drawPlayer(ctx, player, px, time, true, playerMapAngle(world, player));
       ctx.restore();
 
       // screen layer: landmarks, off-screen destination arrow, compass

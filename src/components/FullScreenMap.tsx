@@ -13,7 +13,7 @@ import {
 } from '../map/mapTheme';
 import {
   drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
-  drawTraffic, drawPedestrians, drawPlayer, drawRemotePlayers, remotePlayerMapPos, drawPin, type View
+  drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, remotePlayerMapPos, drawPin, type View
 } from '../map/mapDraw';
 import { onlineManager } from '../onlineSystem';
 
@@ -203,7 +203,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
       if (z > 0.5) drawPedestrians(ctx, world, view_, px);
       const remotes = onlineManager.status === 'connected' ? onlineManager.getRemotePlayersArray() : [];
       if (remotes.length > 0) drawRemotePlayers(ctx, world, remotes, view_, px * 1.1);
-      drawPlayer(ctx, player, px * 1.15, time, true);
+      drawPlayer(ctx, player, px * 1.15, time, true, playerMapAngle(world, player));
 
       // free map point
       const sel = selectedRef.current;
