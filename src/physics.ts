@@ -8,6 +8,7 @@ import { isPtoOn, hasPtoDrive, getPtoWorkingRPM } from './ptoSystem';
 import { isVehicleVacuumTruck, resolveVehicleTruckFrameAndBody } from './truckChassisVariants';
 import { isExcavatorVehicle, isExcavatorRoadLocked, updateExcavatorSuperstructure, EK12_EXHAUST_LOCAL, EK12_TURRET_LOCAL_X } from './excavatorSystem';
 import { trafficDiagnostics, isVehicleDisabledOrCrashed } from './aiTraffic';
+import { doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 import { performanceConfig } from './performanceConfig';
 import { createDefaultPlayerInventory, addPlayerNotification, getPlayerTotalCarriedWeight } from './items';
 import { defaultBodyState } from './sensations';
@@ -8972,7 +8973,7 @@ export function updateVehiclePhysics(
   const nowSecPhys = performance.now() / 1000;
   const holdGhosting =
     (vehicle.priorityPassUntil !== undefined && nowSecPhys < vehicle.priorityPassUntil) ||
-    ((vehicle.sirenOn || (vehicle as any).isFireDispatch) && (vehicle.stuckTimer || 0) > 1.5);
+    ((vehicle.id === 'evac_ambulance_special' || (vehicle as any).isFireDispatch || (vehicle.sirenOn && doesRoofLightbarPlaySirenAudio(vehicle))) && (vehicle.stuckTimer || 0) > 1.5);
   if (!holdGhosting && vehicle.ghostingAlpha !== undefined && vehicle.ghostingAlpha < 1.0) {
     let overlappingNearbyVehicle = false;
     if (vehicle.ghostingAlpha < 0.85 && !vehicle.isPlayerControlled) {
@@ -13089,7 +13090,6 @@ export function updateVehiclePhysics(
               vehicle.recoveryTargetAngle = vehicle.angle;
               vehicle.recoverySteer = 0;
               vehicle.speed = -35;
-              vehicle.ghostingAlpha = 0.5; // Allow ghosting to avoid re-triggering collision
             }
           }
         } else {

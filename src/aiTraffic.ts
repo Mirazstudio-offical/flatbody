@@ -384,9 +384,9 @@ export function predictSpatiotemporalConflict(
   pathB: Vector2D[],
   speedB: number,
   customMargin: number = 28
-): { hasConflict: boolean; timeOverlap: boolean; conflictDistance: number; tArrivalA: number; tArrivalB: number } {
+): { hasConflict: boolean; timeOverlap: boolean; conflictDistance: number; tArrivalA: number; tArrivalB: number; tClearA: number; tClearB: number } {
   if (!pathA || !pathB || pathA.length < 2 || pathB.length < 2) {
-    return { hasConflict: false, timeOverlap: false, conflictDistance: Infinity, tArrivalA: 0, tArrivalB: 0 };
+    return { hasConflict: false, timeOverlap: false, conflictDistance: Infinity, tArrivalA: 0, tArrivalB: 0, tClearA: 0, tClearB: 0 };
   }
 
   const marginSq = customMargin * customMargin;
@@ -426,25 +426,30 @@ export function predictSpatiotemporalConflict(
   }
 
   if (!hasGeometricConflict) {
-    return { hasConflict: false, timeOverlap: false, conflictDistance: Infinity, tArrivalA: 0, tArrivalB: 0 };
+    return { hasConflict: false, timeOverlap: false, conflictDistance: Infinity, tArrivalA: 0, tArrivalB: 0, tClearA: 0, tClearB: 0 };
   }
 
-  // 2. Compute predicted arrival time windows at the critical conflict zone
-  const effSpeedA = Math.max(12, Math.abs(speedA) > 2 ? Math.abs(speedA) : 32);
-  const effSpeedB = Math.max(12, Math.abs(speedB) > 2 ? Math.abs(speedB) : 32);
+  // 2. Compute predicted arrival time windows at the critical conflict zone.
+  // If a vehicle is ALREADY inside the intersection and stopped/crawling (< 8 px/s),
+  // do NOT assume it clears at 32 px/s; treat it as actively occupying the zone right now.
+  const isStalledInBoxA = (carA.inIntersection || !!carA.currentConnection) && Math.abs(speedA) < 8;
+  const isStalledInBoxB = (carB.inIntersection || !!carB.currentConnection) && Math.abs(speedB) < 8;
+
+  const effSpeedA = isStalledInBoxA ? 6 : Math.max(14, Math.abs(speedA) > 2 ? Math.abs(speedA) : 32);
+  const effSpeedB = isStalledInBoxB ? 6 : Math.max(14, Math.abs(speedB) > 2 ? Math.abs(speedB) : 32);
 
   // Time to reach and clear conflict zone for vehicle A (accounting for approach distance if not yet inside)
   const approachDistA = (!carA.inIntersection && !carA.currentConnection && pathA.length > 0) ? Math.hypot(pathA[0].x - carA.x, pathA[0].y - carA.y) : 0;
-  const tArrivalA = (approachDistA + bestDistAlongA) / effSpeedA;
-  const tClearA = (approachDistA + bestDistAlongA + carA.length + customMargin) / effSpeedA;
+  const tArrivalA = isStalledInBoxA ? 0 : (approachDistA + bestDistAlongA) / effSpeedA;
+  const tClearA = isStalledInBoxA ? 4.5 : (approachDistA + bestDistAlongA + carA.length + customMargin) / effSpeedA;
 
   // Time to reach and clear conflict zone for vehicle B (accounting for approach distance if not yet inside)
   const approachDistB = (!carB.inIntersection && !carB.currentConnection && pathB.length > 0) ? Math.hypot(pathB[0].x - carB.x, pathB[0].y - carB.y) : 0;
-  const tArrivalB = (approachDistB + bestDistAlongB) / effSpeedB;
-  const tClearB = (approachDistB + bestDistAlongB + carB.length + customMargin) / effSpeedB;
+  const tArrivalB = isStalledInBoxB ? 0 : (approachDistB + bestDistAlongB) / effSpeedB;
+  const tClearB = isStalledInBoxB ? 4.5 : (approachDistB + bestDistAlongB + carB.length + customMargin) / effSpeedB;
 
-  // Check temporal overlap with safety headway buffer (0.85 seconds)
-  const temporalBuffer = 0.85;
+  // Check temporal overlap with safety headway buffer (0.75 seconds)
+  const temporalBuffer = 0.75;
   const timeOverlap = (tArrivalA - temporalBuffer < tClearB) && (tArrivalB - temporalBuffer < tClearA);
 
   return {
@@ -452,7 +457,9 @@ export function predictSpatiotemporalConflict(
     timeOverlap,
     conflictDistance: Math.sqrt(minConflictDistSq),
     tArrivalA,
-    tArrivalB
+    tArrivalB,
+    tClearA,
+    tClearB
   };
 }
 
@@ -552,20 +559,40 @@ export function isVehiclePenetratingDrivingCorridor(
     const carFrenet = projectPointToFrenet(fx, fy, car.routeWaypoints, car.targetWaypointIndex || 0);
     const otherFrenet = projectPointToFrenet(other.x, other.y, car.routeWaypoints, car.targetWaypointIndex || 0);
 
+    const segIdx = Math.min(car.routeWaypoints.length - 2, Math.max(0, otherFrenet.segmentIndex));
+    const wpA = car.routeWaypoints[segIdx];
+    const wpB = car.routeWaypoints[segIdx + 1];
+    const segAngle = Math.atan2(wpB.y - wpA.y, wpB.x - wpA.x);
+
+    const aDiffSeg = Math.abs(angleDiff(other.angle, segAngle));
+    const otherEffectiveHalfW = Math.abs(Math.sin(aDiffSeg)) * (other.length * 0.5) + Math.abs(Math.cos(aDiffSeg)) * (other.width * 0.5);
+    const otherEffectiveHalfL = Math.abs(Math.cos(aDiffSeg)) * (other.length * 0.5) + Math.abs(Math.sin(aDiffSeg)) * (other.width * 0.5);
+
+    // If 'other' is beyond the end of car.routeWaypoints (e.g. across the intersection past our stop line),
+    // do not clamp it onto our lane endpoint as a corridor blocker (intersection arbiter handles junction crossings).
+    if (otherFrenet.segmentIndex >= car.routeWaypoints.length - 2) {
+      const endWp = car.routeWaypoints[car.routeWaypoints.length - 1];
+      const prevWp = car.routeWaypoints[car.routeWaypoints.length - 2];
+      const endLen = Math.hypot(endWp.x - prevWp.x, endWp.y - prevWp.y) || 1;
+      const endTx = (endWp.x - prevWp.x) / endLen;
+      const endTy = (endWp.y - prevWp.y) / endLen;
+      const pastEndDist = (other.x - endWp.x) * endTx + (other.y - endWp.y) * endTy;
+      if (pastEndDist > otherEffectiveHalfL + 5.0) {
+        return { isInCorridor: false, distLong: otherFrenet.s - carFrenet.s, distLat: Math.abs(otherFrenet.d), minDistToPath: Math.abs(otherFrenet.d), deltaS: otherFrenet.s - carFrenet.s };
+      }
+    }
+
     const deltaS = otherFrenet.s - carFrenet.s;
     const lateralDist = Math.abs(otherFrenet.d - (car.avoidanceOffset || 0));
-    const aDiff = Math.abs(angleDiff(other.angle, car.angle));
-    const otherEffectiveHalfW = Math.abs(Math.sin(aDiff)) * (other.length * 0.5) + Math.abs(Math.cos(aDiff)) * (other.width * 0.5);
-    const clearanceW = car.width * 0.5 + otherEffectiveHalfW + 3.5;
+    const clearanceW = car.width * 0.5 + otherEffectiveHalfW + 2.5;
 
     // FRENET FRAME PRINCIPLE:
-    // If deltaS <= 0, the obstacle is mathematically behind the car along the lane curve!
-    // It can NEVER penetrate the forward driving corridor.
+    // If deltaS <= 0, the obstacle is mathematically behind the car's front bumper along the lane curve!
     if (deltaS <= 0) {
       return { isInCorridor: false, distLong: deltaS, distLat: lateralDist, minDistToPath: lateralDist, deltaS };
     }
 
-    const isInCorridor = deltaS > 0 && deltaS <= lookaheadDist && lateralDist < clearanceW;
+    const isInCorridor = deltaS > 0 && deltaS <= lookaheadDist + otherEffectiveHalfL && lateralDist < clearanceW;
     return { isInCorridor, distLong: deltaS, distLat: lateralDist, minDistToPath: lateralDist, deltaS };
   }
 
@@ -579,7 +606,7 @@ export function isVehiclePenetratingDrivingCorridor(
 
   const aDiff = Math.abs(angleDiff(other.angle, car.angle));
   const otherEffectiveHalfW = Math.abs(Math.sin(aDiff)) * (other.length * 0.5) + Math.abs(Math.cos(aDiff)) * (other.width * 0.5);
-  const clearanceThreshold = car.width * 0.5 + otherEffectiveHalfW + 3.0;
+  const clearanceThreshold = car.width * 0.5 + otherEffectiveHalfW + 2.5;
 
   if (distLong <= 0) {
     return { isInCorridor: false, distLong, distLat, minDistToPath: distLat, deltaS: distLong };
@@ -751,14 +778,14 @@ export class GlobalMutualYieldArbiter {
       };
     }
 
-    // Detect Mutual Deadlock (both stopped for > 1.4s)
+    // Detect Mutual Deadlock (both stopped for > 2.2s)
     const isBothStopped = pair.stoppedSinceA > 0 && pair.stoppedSinceB > 0 && 
-      (now - pair.stoppedSinceA > 1.4 && now - pair.stoppedSinceB > 1.4);
+      (now - pair.stoppedSinceA > 2.2 && now - pair.stoppedSinceB > 2.2);
 
     if (isBothStopped) {
       // First-Clear-Path Rule: Evaluate physical forward clearance for both vehicles
-      const blockedA = isVehicleForwardPathBlocked(carA, carB, Math.max(35, carA.length * 0.9));
-      const blockedB = isVehicleForwardPathBlocked(carB, carA, Math.max(35, carB.length * 0.9));
+      const blockedA = isVehicleForwardPathBlocked(carA, carB, Math.max(36, carA.length * 0.85));
+      const blockedB = isVehicleForwardPathBlocked(carB, carA, Math.max(36, carB.length * 0.85));
 
       let winnerId: string;
       if (!blockedA && blockedB) {
@@ -773,34 +800,48 @@ export class GlobalMutualYieldArbiter {
         // Neither car is physically blocking the other's immediate nose
         winnerId = this.determinePriorityWinner(carA, carB);
       } else {
-        // MUTUAL NOSE WEDGE: Both cars are mutually blocking each other's forward path
-        // Check rear clearance to reverse and open the space
-        const rearClearA = world ? isVehicleRearPathClear(carA, world, nearbyVehicles, 30) : false;
-        const rearClearB = world ? isVehicleRearPathClear(carB, world, nearbyVehicles, 30) : false;
+        // MUTUAL NOSE WEDGE: Both cars are mutually blocking each other's forward path.
+        // Back out ONE vehicle physically (never both!) while steering toward open lane/shoulder so they pass without ghosting.
+        const rearClearA = world ? isVehicleRearPathClear(carA, world, nearbyVehicles, 34) : false;
+        const rearClearB = world ? isVehicleRearPathClear(carB, world, nearbyVehicles, 34) : false;
+
+        const pickAToReverse = () => {
+          carA.aiState = 'reversing';
+          carA.reverseTimer = 1.4;
+          // Steer nose slightly toward right shoulder/lane while reversing to open clearance
+          carA.recoveryTargetAngle = carA.angle + 0.45;
+          carA.speed = -28;
+          winnerId = carB.id;
+        };
+        const pickBToReverse = () => {
+          carB.aiState = 'reversing';
+          carB.reverseTimer = 1.4;
+          carB.recoveryTargetAngle = carB.angle + 0.45;
+          carB.speed = -28;
+          winnerId = carA.id;
+        };
 
         if (rearClearA && !rearClearB) {
-          carA.aiState = 'reversing';
-          carA.reverseTimer = 1.8;
-          carA.speed = -25;
-          winnerId = carB.id;
+          pickAToReverse();
         } else if (!rearClearA && rearClearB) {
-          carB.aiState = 'reversing';
-          carB.reverseTimer = 1.8;
-          carB.speed = -25;
-          winnerId = carA.id;
+          pickBToReverse();
         } else if (rearClearA && rearClearB) {
-          const progressA = carA.targetWaypointIndex || 0;
-          const progressB = carB.targetWaypointIndex || 0;
-          if (progressA <= progressB) {
-            carA.aiState = 'reversing';
-            carA.reverseTimer = 1.8;
-            carA.speed = -25;
-            winnerId = carB.id;
+          // Prefer reversing the car that pulled out on the wrong side (avoidanceOffset > 6),
+          // or is not yet inside an intersection, or is lighter / less far along.
+          const wrongSideA = (carA.avoidanceOffset || 0) > 6;
+          const wrongSideB = (carB.avoidanceOffset || 0) > 6;
+          if (wrongSideA && !wrongSideB) {
+            pickAToReverse();
+          } else if (wrongSideB && !wrongSideA) {
+            pickBToReverse();
+          } else if (!carA.inIntersection && carB.inIntersection) {
+            pickAToReverse();
+          } else if (!carB.inIntersection && carA.inIntersection) {
+            pickBToReverse();
           } else {
-            carB.aiState = 'reversing';
-            carB.reverseTimer = 1.8;
-            carB.speed = -25;
-            winnerId = carA.id;
+            const w = this.determinePriorityWinner(carA, carB);
+            if (w === carB.id) pickAToReverse();
+            else pickBToReverse();
           }
         } else {
           winnerId = this.determinePriorityWinner(carA, carB);
@@ -808,12 +849,12 @@ export class GlobalMutualYieldArbiter {
       }
 
       pair.electedSovereignId = winnerId;
-      pair.sovereignExpiry = now + 3.8;
+      pair.sovereignExpiry = now + 3.5;
 
       trafficDiagnostics.cyclesDissolved++;
       trafficDiagnostics.log(
         'deadlock',
-        `Deadlock resolved (First-Clear-Path) between Car #${carA.id.slice(-4)} & Car #${carB.id.slice(-4)}. Leader: Car #${winnerId.slice(-4)}`,
+        `Deadlock resolved physically (First-Clear-Path) between Car #${carA.id.slice(-4)} & Car #${carB.id.slice(-4)}. Leader: Car #${winnerId.slice(-4)}`,
         winnerId
       );
 
@@ -1332,25 +1373,38 @@ export class IntersectionReservationManager {
           Math.abs(dxInter) <= halfW && Math.abs(dyInter) <= halfH &&
           (other.inIntersection || other.currentConnection || other.isPlayerControlled || Math.abs(other.speed) > 8);
 
-        // Build synthetic forward trajectory for player or unreserved vehicle
+        // Build synthetic forward trajectory (use REMAINING waypoints when inside intersection so exited cars don't block behind!)
         const otherCos = Math.cos(other.angle);
         const otherSin = Math.sin(other.angle);
         const projDist = Math.max(95, Math.abs(other.speed) * 2.1 + other.length);
-        const otherPath: Vector2D[] =
-          (other.currentConnection && other.currentConnection.pathWaypoints.length >= 2)
-            ? other.currentConnection.pathWaypoints
-            : [
-                { x: other.x - otherCos * (other.length * 0.3), y: other.y - otherSin * (other.length * 0.3) },
-                { x: other.x + otherCos * (projDist * 0.5), y: other.y + otherSin * (projDist * 0.5) },
-                { x: other.x + otherCos * projDist, y: other.y + otherSin * projDist }
-              ];
+        let otherPath: Vector2D[];
+        if (other.currentConnection && other.routeWaypoints && other.routeWaypoints.length >= 2) {
+          const sliceStart = Math.max(0, Math.min(other.routeWaypoints.length - 2, (other.targetWaypointIndex || 1) - 1));
+          otherPath = other.routeWaypoints.slice(sliceStart);
+        } else if (other.currentConnection && other.currentConnection.pathWaypoints.length >= 2) {
+          otherPath = other.currentConnection.pathWaypoints;
+        } else {
+          otherPath = [
+            { x: other.x - otherCos * (other.length * 0.3), y: other.y - otherSin * (other.length * 0.3) },
+            { x: other.x + otherCos * (projDist * 0.5), y: other.y + otherSin * (projDist * 0.5) },
+            { x: other.x + otherCos * projDist, y: other.y + otherSin * projDist }
+          ];
+        }
 
         const isOtherHeavy = other.length > 52 || (other.wheelBase || 28) > 34;
-        const margin = (isCarHeavy || isOtherHeavy) ? 44 : 28;
+        const margin = (isCarHeavy || isOtherHeavy) ? 40 : 26;
 
-        // A. Vehicle already inside intersection box crossing our path
+        // A. Vehicle already inside intersection box crossing our path (or physically sitting on our path)
         if (isPhysicallyInsideBox) {
-          if (doPathsIntersectOrConflict(conn.pathWaypoints, otherPath, margin)) {
+          const isOtherSittingOnPath = doPathsIntersectOrConflict(
+            conn.pathWaypoints,
+            [
+              { x: other.x - otherCos * (other.length * 0.4), y: other.y - otherSin * (other.length * 0.4) },
+              { x: other.x + otherCos * (other.length * 0.4), y: other.y + otherSin * (other.length * 0.4) }
+            ],
+            margin
+          );
+          if (isOtherSittingOnPath || doPathsIntersectOrConflict(conn.pathWaypoints, otherPath, margin)) {
             const relHeading = Math.abs(angleDiff(other.angle, car.angle));
             // Ignore same-lane leader directly ahead if it is smoothly exiting
             const isSameLaneAhead = relHeading < 0.45 && other.currentConnection?.targetLaneId === conn.targetLaneId && other.speed > 18;
@@ -1375,7 +1429,7 @@ export class IntersectionReservationManager {
                   other, otherPath, Math.max(30, other.speed),
                   margin + 6
                 );
-                if (conflict.hasConflict && (conflict.timeOverlap || conflict.tArrivalB < 2.8)) {
+                if (conflict.hasConflict && (conflict.timeOverlap || conflict.tArrivalB < conflict.tClearA + 0.7)) {
                   this.registerWaiting(car, intersectionId, conn, false);
                   return { granted: false, reason: 'yielding_left_turn_oncoming' };
                 }
@@ -2098,9 +2152,9 @@ export function getAdjacentSameDirectionLanes(
   const cDirX = cDx / cLen;
   const cDirY = cDy / cLen;
 
-  // Normal pointing to the LEFT of lane heading (-sin, cos):
-  const leftNormX = -cDirY;
-  const leftNormY = cDirX;
+  // Normal pointing to the RIGHT of lane heading (-sin, cos) in Canvas 2D (+Y down):
+  const rightNormX = -cDirY;
+  const rightNormY = cDirX;
 
   let leftCandidate: RoadSegment['lanePaths'][0] | null = null;
   let minLeftDist = Infinity;
@@ -2113,19 +2167,19 @@ export function getAdjacentSameDirectionLanes(
     if (Math.abs(angleDiff(lane.direction, currentLane.direction)) > 0.45) continue;
 
     const lStart = lane.waypoints[0];
-    // Signed lateral offset: positive = LEFT, negative = RIGHT
-    const lateralOffset = (lStart.x - cStart.x) * leftNormX + (lStart.y - cStart.y) * leftNormY;
+    // Signed lateral offset along (-sin, cos): positive = RIGHT, negative = LEFT
+    const lateralOffset = (lStart.x - cStart.x) * rightNormX + (lStart.y - cStart.y) * rightNormY;
 
-    // Normal adjacent lane spacing is 14 to 48 pixels
-    if (lateralOffset > 10 && lateralOffset < 50) {
-      if (lateralOffset < minLeftDist) {
-        minLeftDist = lateralOffset;
+    // Normal adjacent lane spacing is 14 to 58 pixels
+    if (lateralOffset < -10 && lateralOffset > -58) {
+      const absOffset = Math.abs(lateralOffset);
+      if (absOffset < minLeftDist) {
+        minLeftDist = absOffset;
         leftCandidate = lane;
       }
-    } else if (lateralOffset < -10 && lateralOffset > -50) {
-      const absOffset = Math.abs(lateralOffset);
-      if (absOffset < minRightDist) {
-        minRightDist = absOffset;
+    } else if (lateralOffset > 10 && lateralOffset < 58) {
+      if (lateralOffset < minRightDist) {
+        minRightDist = lateralOffset;
         rightCandidate = lane;
       }
     }
@@ -2400,9 +2454,9 @@ export function executeLaneChange(
   // Compute current lateral position of the car relative to the NEW targetLane centerline
   // so that switching routeWaypoints to targetLane does NOT cause any discontinuity!
   const targetFrenet = projectPointToFrenet(car.x, car.y, smoothedTargetPts, 0);
-  let initialOffsetFromTarget = direction === 'left' ? -24 : 24;
+  let initialOffsetFromTarget = direction === 'left' ? 24 : -24;
   if (smoothedTargetPts.length >= 2) {
-    initialOffsetFromTarget = Math.max(-38, Math.min(38, targetFrenet.d));
+    initialOffsetFromTarget = Math.max(-52, Math.min(52, targetFrenet.d));
   }
 
   car.currentLaneId = targetLane.laneId;
@@ -2448,6 +2502,7 @@ export interface DetectedTrafficObstacle {
   ttc?: number;
   isParked: boolean;
   isCrashed: boolean;
+  isBypassableStationary?: boolean;
 }
 
 // Scans for obstacles, stopped/slow vehicles, multi-car braking waves, solid props, and collision threats ahead
@@ -2470,6 +2525,26 @@ export function scanTrafficObstacles(
   const desiredCruisePx = getVehicleCruiseSpeedPx(car, road);
   const lookaheadDist = Math.max(160, Math.min(880, 90 + car.speed * 2.1));
 
+  const hasRouteCurve = !!(car.routeWaypoints && car.routeWaypoints.length >= 2);
+  const carFrontFrenet = hasRouteCurve
+    ? projectPointToFrenet(
+        car.x + carCos * (car.length * 0.5),
+        car.y + carSin * (car.length * 0.5),
+        car.routeWaypoints,
+        car.targetWaypointIndex || 0
+      )
+    : null;
+  let routeEndWp: Vector2D | null = null;
+  let routeEndTx = carCos;
+  let routeEndTy = carSin;
+  if (hasRouteCurve) {
+    routeEndWp = car.routeWaypoints[car.routeWaypoints.length - 1];
+    const prevWp = car.routeWaypoints[car.routeWaypoints.length - 2];
+    const eLen = Math.hypot(routeEndWp.x - prevWp.x, routeEndWp.y - prevWp.y) || 1;
+    routeEndTx = (routeEndWp.x - prevWp.x) / eLen;
+    routeEndTy = (routeEndWp.y - prevWp.y) / eLen;
+  }
+
   let leadObstacle: DetectedTrafficObstacle | null = null;
   let minObsDist = Infinity;
   let platoonBrakingObstacle: { distLong: number; speed: number; decel: number } | null = null;
@@ -2491,6 +2566,7 @@ export function scanTrafficObstacles(
     const relX = other.x - car.x;
     const relY = other.y - car.y;
     const distLong = relX * carCos + relY * carSin;
+    // In Canvas 2D (+Y down), (-sin, cos) points RIGHT: signedLat > 0 is RIGHT, < 0 is LEFT
     const signedLat = relX * -carSin + relY * carCos;
     const distLat = Math.abs(signedLat);
     const aDiff = Math.abs(angleDiff(other.angle, car.angle));
@@ -2499,18 +2575,51 @@ export function scanTrafficObstacles(
     const otherEffHalfW = Math.abs(Math.sin(aDiff)) * (other.length * 0.5) + Math.abs(Math.cos(aDiff)) * (other.width * 0.5);
     const otherEffHalfL = Math.abs(Math.cos(aDiff)) * (other.length * 0.5) + Math.abs(Math.sin(aDiff)) * (other.width * 0.5);
 
-    // Check oncoming traffic in close forward proximity (needed to verify if left bypass is safe)
-    if (aDiff > 1.8 && distLong > -10 && distLong < 190 + car.speed * 1.65 && signedLat > -15 && signedLat < 48) {
-      oncomingVehiclesInCloseProximity = true;
+    // Curved Frenet projection for vehicles beyond immediate bumper range (prevents false blocks on bends/intersections)
+    let otherFrenet: FrenetCoordinates | null = null;
+    let isPastRouteEnd = false;
+    let frenetLat = distLat;
+    let segEffHalfW = otherEffHalfW;
+    if (hasRouteCurve && carFrontFrenet) {
+      otherFrenet = projectPointToFrenet(other.x, other.y, car.routeWaypoints, car.targetWaypointIndex || 0);
+      const segIdx = Math.min(car.routeWaypoints.length - 2, Math.max(0, otherFrenet.segmentIndex));
+      const wpA = car.routeWaypoints[segIdx];
+      const wpB = car.routeWaypoints[segIdx + 1];
+      const segAngle = Math.atan2(wpB.y - wpA.y, wpB.x - wpA.x);
+      const aDiffSeg = Math.abs(angleDiff(other.angle, segAngle));
+      segEffHalfW = Math.abs(Math.sin(aDiffSeg)) * (other.length * 0.5) + Math.abs(Math.cos(aDiffSeg)) * (other.width * 0.5);
+      const segEffHalfL = Math.abs(Math.cos(aDiffSeg)) * (other.length * 0.5) + Math.abs(Math.sin(aDiffSeg)) * (other.width * 0.5);
+      frenetLat = Math.abs(otherFrenet.d - (car.avoidanceOffset || 0));
+      if (otherFrenet.segmentIndex >= car.routeWaypoints.length - 2 && routeEndWp) {
+        const pastEndDist = (other.x - routeEndWp.x) * routeEndTx + (other.y - routeEndWp.y) * routeEndTy;
+        if (pastEndDist > segEffHalfL + 8.0) {
+          isPastRouteEnd = true;
+        }
+      }
+    }
+
+    // Check oncoming traffic on our LEFT side (-d) in close forward proximity (needed to verify if left bypass is safe)
+    if (aDiff > 1.8) {
+      if (hasRouteCurve && carFrontFrenet && otherFrenet) {
+        const dS = otherFrenet.s - carFrontFrenet.s;
+        if (!isPastRouteEnd && dS > -10 && dS < 190 + car.speed * 1.65 && otherFrenet.d < 15 && otherFrenet.d > -56) {
+          oncomingVehiclesInCloseProximity = true;
+        }
+      } else if (distLong > -10 && distLong < 190 + car.speed * 1.65 && signedLat < 15 && signedLat > -56) {
+        oncomingVehiclesInCloseProximity = true;
+      }
     }
 
     // 1. Check imminent head-on collision threat (Уход от лобового столкновения)
-    // Require actual closing motion (> 25 px/s) so stationary cars turning across stopped stop-line vehicles never freeze at -600 decel
+    // Require actual closing motion (> 25 px/s) and actual corridor overlap along Frenet curve
     const rawHeadOnClosing = Math.max(0, car.speed) + Math.max(0, other.speed);
+    const inHeadOnCorridor = (hasRouteCurve && carFrontFrenet && otherFrenet && distLong > 36)
+      ? (otherFrenet.s > carFrontFrenet.s - 2 && !isPastRouteEnd && frenetLat < (car.width * 0.5 + segEffHalfW + 5.5))
+      : distLat < (car.width * 0.5 + otherEffHalfW + 6.5);
     if (
       rawHeadOnClosing > 25 &&
       !(Math.abs(other.speed) < 3.0 && !other.inIntersection && (car.inIntersection || car.currentConnection)) &&
-      aDiff > 1.8 && distLong > 4 && distLong < 185 && distLat < (car.width * 0.5 + otherEffHalfW + 6.5)
+      aDiff > 1.8 && distLong > 4 && distLong < 185 && inHeadOnCorridor
     ) {
       const closingSpeed = rawHeadOnClosing;
       const netGap = Math.max(1, distLong - car.length * 0.5 - otherEffHalfL);
@@ -2540,13 +2649,23 @@ export function scanTrafficObstacles(
       }
     }
 
-    // 2. Forward path corridor check (in our lane or directly ahead)
+    // 2. Forward path corridor check (in our lane or directly ahead, checking curved Frenet lane beyond 36px)
     const pathHalfW = car.width * 0.5 + otherEffHalfW + 3.5;
-    if (distLong > 2 && distLong < lookaheadDist && distLat < pathHalfW) {
+    const inForwardCorridor = (distLong > 36 && hasRouteCurve && carFrontFrenet && otherFrenet)
+      ? (otherFrenet.s > carFrontFrenet.s - 2 && !isPastRouteEnd && frenetLat < (car.width * 0.5 + segEffHalfW + 3.0))
+      : distLat < pathHalfW;
+    if (distLong > 2 && distLong < lookaheadDist && inForwardCorridor) {
       const isCrashed = isVehicleDisabledOrCrashed(other) || (other.spinoutTimer !== undefined && other.spinoutTimer > 0);
       const isHazard = other.turnSignal === 'hazard';
       const otherForwardVel = other.speed * Math.cos(aDiff);
       const isStationary = other.isParked || isCrashed || isHazard || Math.abs(other.speed) < 6;
+      const isStoppedNonQueue =
+        !other.inIntersection &&
+        Math.abs(other.speed) < 4.0 &&
+        other.aiState !== 'stopping_light' &&
+        !(other as any).isQueuedForRedLight &&
+        (other.stoppedYieldTimer || 0) > 2.0;
+      const isBypassableStationary = other.isParked || isCrashed || isHazard || isStoppedNonQueue;
       // Fix: compare other's speed against our desired cruise speed, NOT "< 45 px/s (10 km/h)"!
       const isSlow =
         !isStationary &&
@@ -2600,7 +2719,8 @@ export function scanTrafficObstacles(
               isForwardCrashThreat: true,
               ttc,
               isParked: other.isParked,
-              isCrashed
+              isCrashed,
+              isBypassableStationary
             };
           }
         }
@@ -2627,7 +2747,8 @@ export function scanTrafficObstacles(
             isSlow,
             isHeadOnThreat: false,
             isParked: other.isParked,
-            isCrashed
+            isCrashed,
+            isBypassableStationary
           };
         }
       }
@@ -2654,15 +2775,6 @@ export function scanTrafficObstacles(
   }
 
   // Also check solid street props on road (project onto curved route polyline beyond bumper range so roundabout/curve sidewalk props never trigger false blocks)
-  const hasRouteCurve = !!(car.routeWaypoints && car.routeWaypoints.length >= 2);
-  const carFrontFrenet = hasRouteCurve
-    ? projectPointToFrenet(
-        car.x + carCos * (car.length * 0.5),
-        car.y + carSin * (car.length * 0.5),
-        car.routeWaypoints,
-        car.targetWaypointIndex || 0
-      )
-    : null;
   const propsToCheck = propGrid ? propGrid.queryRadius(car.x, car.y, Math.min(lookaheadDist + 15, 240)) : world.props;
   for (const prop of propsToCheck) {
     const hitbox = getPropHitbox(prop);
@@ -2722,18 +2834,22 @@ export function scanTrafficObstacles(
 }
 
 // Checks if the planned lateral bypass path is clear of oncoming vehicles over the full passing horizon
+// Note: lateralOffset < 0 = LEFT (into oncoming lane in Canvas 2D), lateralOffset > 0 = RIGHT (toward shoulder)
 export function isOncomingConflictWithOffset(
   car: Vehicle,
   lateralOffset: number,
   world: GameWorld,
   vehGrid?: SpatialGrid<Vehicle>
 ): boolean {
-  if (lateralOffset <= 2) return false; // Rightward or tiny shift stays inside own lane
+  if (lateralOffset >= -2) return false; // Rightward or tiny shift stays inside own lane / shoulder
   const carCos = Math.cos(car.angle);
   const carSin = Math.sin(car.angle);
   const myPassSpeed = Math.max(45, car.speed);
   const scanRadius = Math.max(320, 180 + myPassSpeed * 1.8);
   const nearbyVehicles = vehGrid ? vehGrid.queryRadius(car.x, car.y, scanRadius) : world.vehicles;
+
+  const hasRoute = !!(car.routeWaypoints && car.routeWaypoints.length >= 2);
+  const carF = hasRoute ? projectPointToFrenet(car.x, car.y, car.routeWaypoints, car.targetWaypointIndex || 0) : null;
 
   for (const other of nearbyVehicles) {
     if (other.id === car.id || other.isParked) continue;
@@ -2743,17 +2859,24 @@ export function isOncomingConflictWithOffset(
 
     const relX = other.x - car.x;
     const relY = other.y - car.y;
-    const distLong = relX * carCos + relY * carSin;
+    let distLong = relX * carCos + relY * carSin;
+    let signedLat = relX * -carSin + relY * carCos;
+
+    if (hasRoute && carF) {
+      const otherF = projectPointToFrenet(other.x, other.y, car.routeWaypoints, car.targetWaypointIndex || 0);
+      distLong = otherF.s - carF.s;
+      signedLat = otherF.d;
+    }
+
     const closingVel = myPassSpeed + Math.max(25, other.speed);
-    // Required longitudinal clearance for a ~2.4s bypass maneuver
+    // Required longitudinal clearance for a ~2.1s bypass maneuver
     const requiredClearLong = Math.max(150, closingVel * 2.1);
     if (distLong <= -15 || distLong > requiredClearLong) continue;
 
-    const signedLat = relX * -carSin + relY * carCos;
     const combinedHalfW = (car.width + other.width) * 0.5 + 5.0;
 
-    // If oncoming car is within the lateral strip that our offset will occupy:
-    if (signedLat > -combinedHalfW && signedLat < (lateralOffset + combinedHalfW)) {
+    // Oncoming traffic is on our LEFT (signedLat < 0); conflict if inside lateral strip [lateralOffset - combinedHalfW, combinedHalfW]
+    if (signedLat < combinedHalfW && signedLat > (lateralOffset - combinedHalfW)) {
       return true;
     }
   }
@@ -2778,7 +2901,7 @@ export function isBypassCorridorClear(
   // Pre-filter buildings within probe envelope once instead of iterating all buildings 4 times
   const nearBuildings = [];
   if (world && world.buildings) {
-    const envR = 120 + Math.abs(lateralOffset);
+    const envR = 125 + Math.abs(lateralOffset);
     const minBx = car.x - envR;
     const maxBx = car.x + envR;
     const minBy = car.y - envR;
@@ -2791,10 +2914,74 @@ export function isBypassCorridorClear(
     }
   }
 
+  const hasRoute = !!(car.routeWaypoints && car.routeWaypoints.length >= 2);
+  const carF = hasRoute ? projectPointToFrenet(car.x, car.y, car.routeWaypoints, car.targetWaypointIndex || 0) : null;
+
+  const samplePointAtForwardArc = (forwardArc: number): { x: number; y: number } => {
+    if (!hasRoute || !carF) {
+      return {
+        x: car.x + carCos * forwardArc + normX * lateralOffset,
+        y: car.y + carSin * forwardArc + normY * lateralOffset
+      };
+    }
+    const wps = car.routeWaypoints;
+    let rem = forwardArc;
+    let seg = Math.min(wps.length - 2, Math.max(0, carF.segmentIndex));
+    // Find initial offset along current segment
+    const pA0 = wps[seg];
+    const pB0 = wps[seg + 1];
+    const dx0 = pB0.x - pA0.x;
+    const dy0 = pB0.y - pA0.y;
+    const len0 = Math.hypot(dx0, dy0) || 1;
+    let t = Math.max(0, Math.min(1, ((car.x - pA0.x) * dx0 + (car.y - pA0.y) * dy0) / (len0 * len0)));
+    let curX = pA0.x + dx0 * t;
+    let curY = pA0.y + dy0 * t;
+    let tx = dx0 / len0;
+    let ty = dy0 / len0;
+
+    while (rem > 0 && seg < wps.length - 1) {
+      const pEnd = wps[seg + 1];
+      const sdx = pEnd.x - curX;
+      const sdy = pEnd.y - curY;
+      const segRem = Math.hypot(sdx, sdy);
+      if (segRem >= rem && segRem > 0.001) {
+        tx = sdx / segRem;
+        ty = sdy / segRem;
+        curX += tx * rem;
+        curY += ty * rem;
+        rem = 0;
+        break;
+      }
+      rem -= segRem;
+      curX = pEnd.x;
+      curY = pEnd.y;
+      if (seg < wps.length - 2) {
+        seg++;
+        const nNext = wps[seg + 1];
+        const ndx = nNext.x - curX;
+        const ndy = nNext.y - curY;
+        const nLen = Math.hypot(ndx, ndy) || 1;
+        tx = ndx / nLen;
+        ty = ndy / nLen;
+      } else {
+        curX += tx * rem;
+        curY += ty * rem;
+        break;
+      }
+    }
+    const curveNormX = -ty;
+    const curveNormY = tx;
+    return {
+      x: curX + curveNormX * lateralOffset,
+      y: curY + curveNormY * lateralOffset
+    };
+  };
+
   const probeDistances = [12, 36, 68, 105];
   for (const forwardDist of probeDistances) {
-    const px = car.x + carCos * forwardDist + normX * lateralOffset;
-    const py = car.y + carSin * forwardDist + normY * lateralOffset;
+    const pt = samplePointAtForwardArc(forwardDist);
+    const px = pt.x;
+    const py = pt.y;
 
     for (let bi = 0; bi < nearBuildings.length; bi++) {
       const bld = nearBuildings[bi];
@@ -2823,8 +3010,13 @@ export function isBypassCorridorClear(
     if (other.ghostingAlpha !== undefined && other.ghostingAlpha < 0.9) continue;
     const relX = other.x - car.x;
     const relY = other.y - car.y;
-    const dLong = relX * carCos + relY * carSin;
-    const sLat = relX * normX + relY * normY;
+    let dLong = relX * carCos + relY * carSin;
+    let sLat = relX * normX + relY * normY;
+    if (hasRoute && carF) {
+      const oF = projectPointToFrenet(other.x, other.y, car.routeWaypoints, car.targetWaypointIndex || 0);
+      dLong = oF.s - carF.s;
+      sLat = oF.d;
+    }
     const lMargin = (car.length + other.length) * 0.5 + 10;
     const wMargin = (car.width + other.width) * 0.5 + 4.5;
     if (dLong > -lMargin * 0.7 && dLong < lMargin + 35 && Math.abs(sLat - lateralOffset) < wMargin) {
@@ -2849,36 +3041,36 @@ export function findBestEscapeCorridor(
   const myHalfW = car.width * 0.5;
   const clearanceBuffer = 6.5;
 
-  // Exact lateral offsets required to clear the threat on the right (negative) or left (positive)
-  const neededRightOffset = Math.min(-14.0, threat.minLatSpan - myHalfW - clearanceBuffer);
-  const neededLeftOffset = Math.max(14.0, threat.maxLatSpan + myHalfW + clearanceBuffer);
+  // In Canvas 2D (-sin, cos): positive = RIGHT (shoulder), negative = LEFT (oncoming/left lane)
+  const neededRightOffset = Math.max(14.0, threat.maxLatSpan + myHalfW + clearanceBuffer);
+  const neededLeftOffset = Math.min(-14.0, threat.minLatSpan - myHalfW - clearanceBuffer);
 
   // Candidate escape offsets ordered by preference:
-  // For head-on threats, strongly prefer swerving right (towards shoulder, away from oncoming lane).
+  // For head-on threats, strongly prefer swerving right (+, towards shoulder, away from oncoming lane).
   // For forward rear-end threats, prefer whichever side requires less steering deflection first.
   const candidates: number[] = [];
   if (threat.isHeadOnThreat) {
     candidates.push(
-      Math.max(-32, neededRightOffset),
-      Math.max(-36, neededRightOffset - 6),
-      Math.min(32, neededLeftOffset)
+      Math.min(34, neededRightOffset),
+      Math.min(38, neededRightOffset + 6),
+      Math.max(-34, neededLeftOffset)
     );
   } else {
     const rightDeflection = Math.abs(neededRightOffset - (car.avoidanceOffset || 0));
     const leftDeflection = Math.abs(neededLeftOffset - (car.avoidanceOffset || 0));
     if (rightDeflection <= leftDeflection + 4) {
       candidates.push(
-        Math.max(-34, neededRightOffset),
-        Math.min(34, neededLeftOffset),
-        Math.max(-38, neededRightOffset - 6),
-        Math.min(38, neededLeftOffset + 6)
+        Math.min(36, neededRightOffset),
+        Math.max(-36, neededLeftOffset),
+        Math.min(40, neededRightOffset + 6),
+        Math.max(-40, neededLeftOffset - 6)
       );
     } else {
       candidates.push(
-        Math.min(34, neededLeftOffset),
-        Math.max(-34, neededRightOffset),
-        Math.min(38, neededLeftOffset + 6),
-        Math.max(-38, neededRightOffset - 6)
+        Math.max(-36, neededLeftOffset),
+        Math.min(36, neededRightOffset),
+        Math.max(-40, neededLeftOffset - 6),
+        Math.min(40, neededRightOffset + 6)
       );
     }
   }
@@ -2888,7 +3080,7 @@ export function findBestEscapeCorridor(
     if (candOffset + myHalfW > threat.minLatSpan - 2.0 && candOffset - myHalfW < threat.maxLatSpan + 2.0) {
       continue;
     }
-    if (candOffset > 4 && isOncomingConflictWithOffset(car, candOffset, world, vehGrid)) {
+    if (candOffset < -4 && isOncomingConflictWithOffset(car, candOffset, world, vehGrid)) {
       continue;
     }
     if (isBypassCorridorClear(car, candOffset, world, propGrid, vehGrid, threat.id)) {
@@ -4187,10 +4379,15 @@ export function updateAITraffic(
     let isEmergencyYieldPullOver = false;
     let isYieldingThisFrame = false;
     let nearbySirenCar: Vehicle | null = null;
-    if (activeSirenCount > 0 && !(car as any).isFireDispatch && !car.sirenOn) {
+    if (activeSirenCount > 0 && !(car as any).isFireDispatch && !(car.sirenOn && doesRoofLightbarPlaySirenAudio(car))) {
       const nearbyForSiren = vehGrid ? vehGrid.queryRadius(car.x, car.y, 280) : world.vehicles;
       for (const eCar of nearbyForSiren) {
-        if (eCar.sirenOn && eCar.id !== car.id) {
+        if (
+          eCar.id !== car.id &&
+          ((eCar.sirenOn && doesRoofLightbarPlaySirenAudio(eCar)) ||
+            (eCar as any).isFireDispatch ||
+            eCar.id === 'evac_ambulance_special')
+        ) {
           const distToSiren = Math.hypot(eCar.x - car.x, eCar.y - car.y);
           if (distToSiren < 280) {
             const eCos = Math.cos(eCar.angle);
@@ -4230,9 +4427,9 @@ export function updateAITraffic(
           }
 
           if (headingDiffToSiren < 1.1 && eDistLong > 0 && eDistLong < 240 && eDistLat < 48) {
-            // Directly ahead in the same lane/direction: pull onto the right shoulder and keep rolling
-            // out of the lane instead of slamming to 0 km/h and blocking the ambulance!
-            car.targetAvoidanceOffset = -22;
+            // Directly ahead in the same lane/direction: pull onto the right shoulder (+offset in Canvas 2D)
+            // and keep rolling out of the lane instead of slamming to 0 km/h and blocking the ambulance!
+            car.targetAvoidanceOffset = 22;
             car.turnSignal = 'right';
             isEmergencyYieldPullOver = true;
             if (Math.abs(car.avoidanceOffset || 0) > 15) {
@@ -4244,10 +4441,10 @@ export function updateAITraffic(
               car.aiState = 'driving';
             }
           } else if (headingDiffToSiren >= 1.1 && eDistLong > -10 && eDistLong < 210 && eDistLat < 110) {
-            // Crossing approach: pull right and yield cleanly outside the emergency vehicle's path
+            // Crossing approach: pull right (+offset) and yield cleanly outside the emergency vehicle's path
             car.aiState = 'yielding';
             isYieldingThisFrame = true;
-            car.targetAvoidanceOffset = -12;
+            car.targetAvoidanceOffset = 12;
             car.turnSignal = 'right';
           }
         }
@@ -4485,10 +4682,9 @@ export function updateAITraffic(
         car.targetAvoidanceOffset = 0;
         car.avoidanceObstacleId = null;
         if (car.consecutiveReverses >= 2) {
-          // Break repeated reverse-bouncing against a prop/curb with brief ghost-glide forward
-          car.ghostingAlpha = 0.35;
-          car.priorityPassUntil = nowSec + 3.0;
-          car.speed = 24;
+          // After repeated reverse attempts, allow immediate S-curve bypass re-evaluation without ghosting
+          car.avoidanceCooldown = 0;
+          car.speed = 18;
           car.consecutiveReverses = 0;
         }
         trafficDiagnostics.log('info', `Car #${car.id.slice(-4)} recovered from reverse turn maneuver`, car.id);
@@ -4505,7 +4701,7 @@ export function updateAITraffic(
     // Minimum-Jerk Quintic Polynomial S-Curve Progression (5th-order trajectory for lane changes, overtaking & bypass)
     if (car.avoidanceSpline) {
       const sp = car.avoidanceSpline;
-      const forwardStep = Math.max(24, Math.abs(car.speed)) * dt;
+      const forwardStep = Math.max(0, Math.abs(car.speed)) * dt;
       sp.traveledDist = Math.min(sp.totalDist, sp.traveledDist + forwardStep);
       const u = Math.max(0, Math.min(1, sp.traveledDist / Math.max(1, sp.totalDist)));
       const u2 = u * u;
@@ -4599,7 +4795,9 @@ export function updateAITraffic(
         car.avoidanceTimer = 0;
         car.avoidanceSpline = null;
         car.targetAvoidanceOffset = 0;
-        car.avoidanceOffset = (car.avoidanceOffset || 0) * 0.5;
+        if (car.inIntersection || car.currentConnection) {
+          car.avoidanceOffset = 0;
+        }
         car.avoidanceHeadingBias = 0;
         car.avoidanceObstacleId = null;
         car.avoidanceCooldown = 2.0;
@@ -4641,7 +4839,7 @@ export function updateAITraffic(
         const centerClear = isBypassCorridorClear(car, 0, world, propGrid);
         if (centerClear) {
           car.avoidancePhase = 'returning';
-          car.turnSignal = (car.avoidanceOffset || 0) > 0 ? 'right' : 'left';
+          car.turnSignal = (car.avoidanceOffset || 0) > 0 ? 'left' : 'right';
           startLateralSpline(car, 0, Math.max(68, Math.abs(car.speed) * 1.25));
         }
       }
@@ -4992,7 +5190,7 @@ export function updateAITraffic(
         car.aiState = 'evading';
         car.avoidancePhase = 'emergency_evading';
         car.avoidanceObstacleId = emergencyThreat.id;
-        car.turnSignal = evadeOffset < 0 ? 'right' : 'left';
+        car.turnSignal = evadeOffset > 0 ? 'right' : 'left';
       }
       // Whether swerving or panic-braking in-lane, alert with horn
       car.honkTimer = 0.8;
@@ -5040,6 +5238,7 @@ export function updateAITraffic(
 
     // PRIORITY 3: Continuous Quintic S-Curve Obstacle Bypass on the Move (Умный объезд препятствий и аварий)
     // Uses full lateral bounding span [minLatSpan, maxLatSpan] of the obstacle or multi-car wreck cluster
+    // Note: in Canvas 2D (-sin, cos), +offset = RIGHT (shoulder), -offset = LEFT (oncoming/adjacent lane)
     const bypassLookahead = Math.max(145, 75 + car.speed * 1.15);
     if (
       leadObstacle &&
@@ -5051,69 +5250,73 @@ export function updateAITraffic(
       !car.inIntersection &&
       !car.currentConnection &&
       leadObstacle.distLong < bypassLookahead &&
-      (leadObstacle.isSlow || leadObstacle.type === 'prop')
+      (leadObstacle.isSlow || leadObstacle.isCrashed || leadObstacle.isParked || leadObstacle.isBypassableStationary || leadObstacle.type === 'prop')
     ) {
       const carHalfW = car.width * 0.5;
       const safetyMargin = 5.5;
 
-      // Exact lateral offsets required to clear the entire lateral span [minLatSpan, maxLatSpan] of the obstacle/cluster:
-      // Left offset (+): car's right flank (offset - carHalfW) must be > maxLatSpan + safetyMargin
-      const neededLeftOffset = Math.min(34.0, Math.max(0, leadObstacle.maxLatSpan + carHalfW + safetyMargin));
-      // Right offset (-): car's left flank (-offset + carHalfW) must be < minLatSpan - safetyMargin
-      const neededRightOffset = Math.min(34.0, Math.max(0, -leadObstacle.minLatSpan + carHalfW + safetyMargin));
+      // Exact lateral offsets required to clear the entire lateral span [minLatSpan, maxLatSpan]:
+      // Left bypass (-neededLeftMag): right flank (-offset + carHalfW) < minLatSpan - safetyMargin
+      const neededLeftMag = Math.min(42.0, Math.max(0, -leadObstacle.minLatSpan + carHalfW + safetyMargin));
+      // Right bypass (+neededRightMag): left flank (+offset - carHalfW) > maxLatSpan + safetyMargin
+      const neededRightMag = Math.min(42.0, Math.max(0, leadObstacle.maxLatSpan + carHalfW + safetyMargin));
 
-      const preferLeft = leadObstacle.signedLat <= 2.5;
+      const preferLeft = leadObstacle.signedLat >= -2.5;
       const splineHorizon = Math.max(62, Math.min(150, Math.max(leadObstacle.distLong * 0.92, car.speed * 1.1)));
 
+      const initiateBypassOrBackup = (chosenOffset: number, signal: 'left' | 'right') => {
+        const minManeuverDist = car.length * 0.5 + leadObstacle.length * 0.5 + 22;
+        if (
+          leadObstacle.distLong < minManeuverDist &&
+          Math.abs(car.speed) < 12 &&
+          (car.consecutiveReverses || 0) < 2 &&
+          isVehicleRearPathClear(car, world, vehGrid ? vehGrid.queryRadius(car.x, car.y, car.length + 55) : world.vehicles, 28)
+        ) {
+          car.aiState = 'reversing';
+          car.reverseTimer = 0.85;
+          // Angle nose slightly toward chosen bypass side while backing up
+          car.recoveryTargetAngle = car.angle + (chosenOffset > 0 ? 0.36 : -0.36);
+          car.speed = -26;
+          car.turnSignal = signal;
+          return;
+        }
+        car.avoidancePhase = 'swerving';
+        startLateralSpline(car, chosenOffset, splineHorizon);
+        car.avoidanceObstacleId = leadObstacle.id;
+        car.turnSignal = Math.abs(chosenOffset) > 7 ? signal : 'none';
+        car.aiState = 'avoiding_obstacle';
+        car.targetSpeed = Math.max(car.speed, 42);
+      };
+
       if (preferLeft) {
-        const hasOncomingConflict = neededLeftOffset > 3.5 && isOncomingConflictWithOffset(car, neededLeftOffset, world, vehGrid);
-        const isLeftClear = neededLeftOffset > 3.5 && isBypassCorridorClear(car, +neededLeftOffset, world, propGrid);
+        const hasOncomingConflict = neededLeftMag > 3.5 && isOncomingConflictWithOffset(car, -neededLeftMag, world, vehGrid);
+        const isLeftClear = neededLeftMag > 3.5 && isBypassCorridorClear(car, -neededLeftMag, world, propGrid, vehGrid, leadObstacle.id);
+        const isRightClear = neededRightMag > 3.5 && isBypassCorridorClear(car, +neededRightMag, world, propGrid, vehGrid, leadObstacle.id);
 
         if (!hasOncomingConflict && isLeftClear) {
-          car.avoidancePhase = 'swerving';
-          startLateralSpline(car, +neededLeftOffset, splineHorizon);
-          car.avoidanceObstacleId = leadObstacle.id;
-          car.turnSignal = neededLeftOffset > 7 ? 'left' : 'none';
-          car.aiState = 'avoiding_obstacle';
-          car.targetSpeed = Math.max(car.speed, 42);
+          initiateBypassOrBackup(-neededLeftMag, 'left');
+        } else if (isRightClear && (!hasOncomingConflict || neededRightMag <= 34.0)) {
+          // Shoulder/right bypass is physically clear and avoids waiting on busy oncoming lane
+          initiateBypassOrBackup(+neededRightMag, 'right');
         } else if (hasOncomingConflict && isLeftClear && (car.stoppedYieldTimer || 0) < 4.0) {
           // Left bypass physically clear of props, temporarily yielding to oncoming traffic before pulling out
           car.aiState = 'yielding';
           isYieldingThisFrame = true;
           car.turnSignal = 'left';
-        } else if (neededRightOffset > 3.5) {
-          // Fallback right bypass (shoulder / right side)
-          const isRightClear = isBypassCorridorClear(car, -neededRightOffset, world, propGrid);
-          if (isRightClear) {
-            car.avoidancePhase = 'swerving';
-            startLateralSpline(car, -neededRightOffset, splineHorizon);
-            car.avoidanceObstacleId = leadObstacle.id;
-            car.turnSignal = neededRightOffset > 7 ? 'right' : 'none';
-            car.aiState = 'avoiding_obstacle';
-            car.targetSpeed = Math.max(car.speed, 42);
-          }
+        } else if (isRightClear) {
+          initiateBypassOrBackup(+neededRightMag, 'right');
         }
       } else {
-        // Obstacle is on the left side of lane -> Prefer right bypass
-        const isRightClear = neededRightOffset > 3.5 && isBypassCorridorClear(car, -neededRightOffset, world, propGrid);
+        // Obstacle is on the left side of lane -> Prefer right bypass (+neededRightMag)
+        const isRightClear = neededRightMag > 3.5 && isBypassCorridorClear(car, +neededRightMag, world, propGrid, vehGrid, leadObstacle.id);
         if (isRightClear) {
-          car.avoidancePhase = 'swerving';
-          startLateralSpline(car, -neededRightOffset, splineHorizon);
-          car.avoidanceObstacleId = leadObstacle.id;
-          car.turnSignal = neededRightOffset > 7 ? 'right' : 'none';
-          car.aiState = 'avoiding_obstacle';
-          car.targetSpeed = Math.max(car.speed, 42);
-        } else if (neededLeftOffset > 3.5) {
-          // Fallback left bypass
-          const hasOncomingConflict = isOncomingConflictWithOffset(car, neededLeftOffset, world, vehGrid);
-          const isLeftClear = isBypassCorridorClear(car, +neededLeftOffset, world, propGrid);
+          initiateBypassOrBackup(+neededRightMag, 'right');
+        } else if (neededLeftMag > 3.5) {
+          // Fallback left bypass (-neededLeftMag)
+          const hasOncomingConflict = isOncomingConflictWithOffset(car, -neededLeftMag, world, vehGrid);
+          const isLeftClear = isBypassCorridorClear(car, -neededLeftMag, world, propGrid, vehGrid, leadObstacle.id);
           if (!hasOncomingConflict && isLeftClear) {
-            car.avoidancePhase = 'swerving';
-            startLateralSpline(car, +neededLeftOffset, splineHorizon);
-            car.avoidanceObstacleId = leadObstacle.id;
-            car.turnSignal = neededLeftOffset > 7 ? 'left' : 'none';
-            car.aiState = 'avoiding_obstacle';
-            car.targetSpeed = Math.max(car.speed, 42);
+            initiateBypassOrBackup(-neededLeftMag, 'left');
           } else if (hasOncomingConflict && isLeftClear && (car.stoppedYieldTimer || 0) < 4.0) {
             car.aiState = 'yielding';
             isYieldingThisFrame = true;
@@ -5130,14 +5333,17 @@ export function updateAITraffic(
 
     const fx = car.x + carCos * halfL;
     const fy = car.y + carSin * halfL;
-    const flx = car.x + carCos * halfL - carSin * halfW;
-    const fly = car.y + carSin * halfL + carCos * halfW;
-    const frx = car.x + carCos * halfL + carSin * halfW;
-    const fry = car.y + carSin * halfL - carCos * halfW;
+    // In Canvas 2D (+Y down): (-sin, cos) is front-RIGHT corner, (+sin, -cos) is front-LEFT corner
+    const frx = car.x + carCos * halfL - carSin * halfW;
+    const fry = car.y + carSin * halfL + carCos * halfW;
+    const flx = car.x + carCos * halfL + carSin * halfW;
+    const fly = car.y + carSin * halfL - carCos * halfW;
 
+    const hasCurveWaypoints = !!(car.routeWaypoints && car.routeWaypoints.length >= 2);
     const forwardLookaheadDist = Math.max(120, Math.min(850, 70 + car.speed * 1.8));
-    const L_center = forwardLookaheadDist;
-    const L_side = Math.max(65, Math.min(500, 45 + car.speed * 1.2));
+    // Keep straight bumper rays short when following curved route waypoints so rays don't overshoot corners into cross lanes
+    const L_center = hasCurveWaypoints ? Math.min(48, Math.max(20, car.speed * 0.35 + 18)) : forwardLookaheadDist;
+    const L_side = hasCurveWaypoints ? Math.min(28, Math.max(12, car.speed * 0.22 + 12)) : Math.max(65, Math.min(500, 45 + car.speed * 1.2));
 
     const centralRayEnd = { x: fx + carCos * L_center, y: fy + carSin * L_center };
     const leftRayEnd = { x: flx + Math.cos(car.angle - 0.22) * L_side, y: fly + Math.sin(car.angle - 0.22) * L_side };
@@ -5149,15 +5355,7 @@ export function updateAITraffic(
     for (const other of nearbyVehicles) {
       if (other.id === car.id || other.isParked) continue;
 
-      // If car has active sovereign pass and this obstacle is the ignored car (or any crossing car when ghosting)
-      if (car.priorityPassUntil && nowSec < car.priorityPassUntil) {
-        if (other.id === car.priorityPassIgnoreId || (car.ghostingAlpha !== undefined && car.ghostingAlpha < 0.82)) {
-          continue;
-        }
-      }
-
-      // If either car is actively in anti-deadlock ghosting mode (< 0.82, strictly below physics.ts 0.85 collision gate),
-      // bypass obstacle avoidance so AI radar resumes seeing vehicles BEFORE hard collisions re-engage!
+      // Only active siren emergency ghosting bypasses obstacle detection
       if ((car.ghostingAlpha !== undefined && car.ghostingAlpha < 0.82) ||
           (other.ghostingAlpha !== undefined && other.ghostingAlpha < 0.82)) {
         continue;
@@ -5177,8 +5375,8 @@ export function updateAITraffic(
 
       const aDiff = Math.abs(angleDiff(other.angle, car.angle));
 
-      // Head-on encounter detection (facing each other nose-to-nose)
-      if (aDiff > 2.0 && directDist < 85 && distLong > -10) {
+      // Head-on encounter detection (facing each other nose-to-nose in same corridor)
+      if (aDiff > 2.0 && directDist < 85 && distLong > -10 && distLat < combinedHalfW + 6) {
         car.hasHeadOnConflict = true;
       }
 
@@ -5251,32 +5449,51 @@ export function updateAITraffic(
       const isOtherHeavy = other.length > 52 || (other.wheelBase || 28) > 34;
       let safetyBuffer = 2.5;
       
-      // Dynamic large safety buffer for heavy vehicles turning on curves
+      // Moderate safety buffer for heavy vehicles turning on curves without causing false 48px adjacent-lane hits
       if ((isCarHeavy && car.currentConnection) || (isOtherHeavy && other.currentConnection)) {
-        safetyBuffer = 14.5; // Smooth yielding corridor
+        safetyBuffer = 6.5;
       }
       
-      const otherOBB = getOBB(other, safetyBuffer); // safety buffer around other vehicle
+      const otherOBB = getOBB(other, safetyBuffer);
       const isOverlapping = isOBBOverlapping(carOBB, otherOBB);
+
+      // Inside intersections: if both vehicles have remaining route trajectories that do NOT cross/approach
+      // AND they aren't physically blocking/overlapping right now, skip so parallel/diverging turns flow smoothly!
+      if ((car.inIntersection || car.currentConnection) && (other.inIntersection || other.currentConnection) && !isOverlapping) {
+        if (car.routeWaypoints && car.routeWaypoints.length >= 2 && other.routeWaypoints && other.routeWaypoints.length >= 2) {
+          const myStartIdx = Math.max(0, (car.targetWaypointIndex || 1) - 1);
+          const otherStartIdx = Math.max(0, (other.targetWaypointIndex || 1) - 1);
+          const myRem = [{ x: car.x, y: car.y }, ...car.routeWaypoints.slice(myStartIdx, myStartIdx + 10)];
+          const otherRem = [{ x: other.x, y: other.y }, ...other.routeWaypoints.slice(otherStartIdx, otherStartIdx + 10)];
+          const minSep = (car.width + other.width) * 0.5 + 3.5;
+          if (!doPathsIntersectOrConflict(myRem, otherRem, minSep) && !isVehicleForwardPathBlocked(car, other, 26)) {
+            continue;
+          }
+        }
+      }
 
       // Oncoming traffic separated by lanes on straight or curved roads -> Ignore
       if (aDiff > 1.35 && !isOverlapping) {
-        let minDistToMyPath = Infinity;
-        if (car.routeWaypoints && car.routeWaypoints.length > 0) {
+        if (!car.currentConnection && !other.currentConnection && frenetDistLat > (car.width + other.width) * 0.5 + 3.5 && distLat > 16) {
+          continue;
+        }
+        const tightPathOBB = getOBB(other, car.width * 0.5 + 4.0);
+        let hitsMyPath = false;
+        if (car.routeWaypoints && car.routeWaypoints.length >= 2) {
           let scanDist = 0;
-          for (let wi = car.targetWaypointIndex; wi < car.routeWaypoints.length; wi++) {
+          const startWi = Math.max(1, car.targetWaypointIndex || 1);
+          for (let wi = startWi; wi < car.routeWaypoints.length; wi++) {
+            const prev = car.routeWaypoints[wi - 1];
             const wp = car.routeWaypoints[wi];
-            if (wi > car.targetWaypointIndex) {
-              const prev = car.routeWaypoints[wi - 1];
-              scanDist += Math.hypot(wp.x - prev.x, wp.y - prev.y);
+            scanDist += Math.hypot(wp.x - prev.x, wp.y - prev.y);
+            if (isRayIntersectingOBB(prev, wp, tightPathOBB)) {
+              hitsMyPath = true;
+              break;
             }
-            const d = Math.hypot(other.x - wp.x, other.y - wp.y);
-            if (d < minDistToMyPath) minDistToMyPath = d;
             if (scanDist > 95) break;
           }
         }
-        const minClearance = (car.width + other.width) * 0.5 + 6;
-        if (minDistToMyPath > minClearance || (!car.currentConnection && !other.currentConnection && distLat > 16)) {
+        if (!hitsMyPath) {
           continue;
         }
       }
@@ -5290,21 +5507,21 @@ export function updateAITraffic(
       const isRightIntersect = isRayIntersectingOBB({ x: frx, y: fry }, rightRayEnd, otherOBB);
       const isRayIntersect = isCentralIntersect || isLeftIntersect || isRightIntersect;
 
-      // Trajectory overlap waypoint check along vehicle's planned path
+      // Trajectory overlap check along vehicle's remaining planned path using exact OBB swept segments
+      // (never giant bounding-circle radius that false-flags parallel lanes 48px away!)
       let isTrajectoryConflict = false;
-      if (car.routeWaypoints && car.routeWaypoints.length > 0) {
-        // Ignore trajectory conflicts with stationary vehicles that are not in the intersection (e.g., parked or waiting at their own stop line)
+      if (car.routeWaypoints && car.routeWaypoints.length >= 2) {
+        // Ignore trajectory conflicts with stationary vehicles outside intersections (parked or waiting at own stop line)
         const isOtherStationaryOutside = Math.abs(other.speed) < 2.0 && !other.inIntersection && !other.currentConnection;
         if (!isOtherStationaryOutside && !other.isParked) {
           let scanDist = 0;
-          const otherRadius = Math.hypot(other.length, other.width) * 0.5;
-          for (let wi = car.targetWaypointIndex; wi < car.routeWaypoints.length; wi++) {
+          const otherTightOBB = getOBB(other, car.width * 0.5 + 3.0);
+          const startWi = Math.max(1, car.targetWaypointIndex || 1);
+          for (let wi = startWi; wi < car.routeWaypoints.length; wi++) {
+            const prev = car.routeWaypoints[wi - 1];
             const wp = car.routeWaypoints[wi];
-            if (wi > car.targetWaypointIndex) {
-              const prev = car.routeWaypoints[wi - 1];
-              scanDist += Math.hypot(wp.x - prev.x, wp.y - prev.y);
-            }
-            if (Math.hypot(other.x - wp.x, other.y - wp.y) < (car.width * 0.5 + otherRadius + 6)) {
+            scanDist += Math.hypot(wp.x - prev.x, wp.y - prev.y);
+            if (isRayIntersectingOBB(prev, wp, otherTightOBB)) {
               isTrajectoryConflict = true;
               break;
             }
@@ -5324,9 +5541,16 @@ export function updateAITraffic(
       const isConflict = isOverlapping || isRayIntersect || isTrajectoryConflict || corridorCheck.isInCorridor;
 
       if (isConflict) {
-        // Evaluate pairwise arbitration for angled / intersection encounters (NOT for regular car-following in same lane!)
+        // Evaluate pairwise arbitration ONLY for actual physical/intersection deadlocks (never at red lights or queued traffic!)
         const isSameDirectionAhead = distLong > 0 && aDiff < 0.6 && !car.inIntersection && !other.inIntersection;
-        if (!isSameDirectionAhead) {
+        const isPhysicalEncounter =
+          isOverlapping ||
+          isVehicleForwardPathBlocked(car, other, 60) ||
+          isVehicleForwardPathBlocked(other, car, 60) ||
+          (car.inIntersection && other.inIntersection);
+        let electedSovereignLeader = false;
+        let electedYieldToOther = false;
+        if (!isSameDirectionAhead && isPhysicalEncounter && car.aiState !== 'stopping_light' && !(car as any).isQueuedForRedLight) {
           const pairwiseEncounter = globalMutualYieldArbiter.registerEncounter(
             car,
             other,
@@ -5337,12 +5561,11 @@ export function updateAITraffic(
           );
 
           if (pairwiseEncounter.isSovereignLeader) {
-            car.priorityPassUntil = nowSec + 3.8;
+            car.priorityPassUntil = nowSec + 3.5;
             car.priorityPassIgnoreId = other.id;
-            car.ghostingAlpha = 0.35;
-            car.aiState = 'driving';
-            car.speed = Math.max(car.speed, 12);
-            continue;
+            electedSovereignLeader = true;
+          } else if (pairwiseEncounter.sovereignId === other.id) {
+            electedYieldToOther = true;
           }
         }
 
@@ -5350,9 +5573,18 @@ export function updateAITraffic(
         let weHavePriority = false;
         const myTurn = car.currentConnection?.turnType || car.plannedTurn || 'straight';
         const otherTurn = other.currentConnection?.turnType || other.plannedTurn || 'straight';
+        const activeInterId = insideIntersection?.id || car.currentConnection?.intersectionId || other.currentConnection?.intersectionId;
+        const arbiterWaveLeader = activeInterId ? intersectionArbiter.electedPriority.get(activeInterId) : undefined;
+        const isWaveLeaderMe = Boolean(arbiterWaveLeader && nowSec < arbiterWaveLeader.expiry && arbiterWaveLeader.vehicleId === car.id);
+        const isWaveLeaderOther = Boolean(arbiterWaveLeader && nowSec < arbiterWaveLeader.expiry && arbiterWaveLeader.vehicleId === other.id);
 
+        if (electedSovereignLeader || isWaveLeaderMe || (car.priorityPassUntil && nowSec < car.priorityPassUntil && car.priorityPassIgnoreId === other.id)) {
+          weHavePriority = true;
+        } else if (electedYieldToOther || isWaveLeaderOther || (other.priorityPassUntil && nowSec < other.priorityPassUntil && other.priorityPassIgnoreId === car.id)) {
+          weHavePriority = false;
+        }
         // Rule 0: Unprotected Left Turn / Turnaround MUST yield to oncoming straight or right-turning traffic (ПДД 13.4 / 13.12)
-        if ((myTurn === 'left' || myTurn === 'turnaround') && (otherTurn === 'straight' || otherTurn === 'right')) {
+        else if ((myTurn === 'left' || myTurn === 'turnaround') && (otherTurn === 'straight' || otherTurn === 'right')) {
           weHavePriority = false;
         } else if ((myTurn === 'straight' || myTurn === 'right') && (otherTurn === 'left' || otherTurn === 'turnaround')) {
           weHavePriority = true;
@@ -5395,8 +5627,8 @@ export function updateAITraffic(
         }
 
         // CRITICAL FAILSAFE: Even if we have priority, if the other vehicle is already physically
-        // blocking our immediate path or overlapping, we MUST slow down/yield to avoid ramming into it!
-        const isPhysicallyObstructing = isOverlapping || (distLong > 0 && distLong < combinedHalfL + 16 && distLat < combinedHalfW + 8);
+        // blocking our immediate forward path or overlapping, we MUST slow down/yield to avoid ramming into it!
+        const isPhysicallyObstructing = isOverlapping || isVehicleForwardPathBlocked(car, other, Math.max(22, car.length * 0.42));
         const isBeingBypassed = (car.avoidancePhase === 'passing' || car.avoidancePhase === 'swerving') && car.avoidanceObstacleId === other.id;
         if (isBeingBypassed && distLat >= (car.width + other.width) * 0.5 + 1.5 && !isOverlapping) {
           // Allow passing by without stopping
@@ -5872,8 +6104,6 @@ export function updateAITraffic(
     const v0 = Math.min(baseV0, activeCornerImmediateCap);
 
     // Ghosting recovery alpha is handled exclusively in physics.ts with overlap clearance checks
-    const hasActivePriorityPass = car.priorityPassUntil && nowSec < car.priorityPassUntil;
-
     // Auto-maintenance: if AI vehicle is driving smoothly without recent crash, restore minor bumper dents
     if (car.damage && car.speed > 15 && (!car.lastDamageTime || nowSec - car.lastDamageTime > 12)) {
       if (car.engineState && !car.engineState.radiatorPunctured && !car.engineState.oilPunctured) {
@@ -6031,7 +6261,8 @@ export function updateAITraffic(
     car.targetSpeed = effectiveV0;
 
     // Hard emergency braking for imminent forward/head-on crash or close high-closing-speed obstacle
-    const isGhostPassing = !!hasActivePriorityPass || (car.ghostingAlpha !== undefined && car.ghostingAlpha < 0.88);
+    const isGhostPassing = (car.ghostingAlpha !== undefined && car.ghostingAlpha < 0.85) ||
+      (leadVehicleRef?.ghostingAlpha !== undefined && leadVehicleRef.ghostingAlpha < 0.85);
     const leadClosingSpeed = hasLeadCar ? (v - leadCarSpeed) : 0;
     const leadTtc = (hasLeadCar && leadClosingSpeed > 4) ? (minGapToLeadCar / leadClosingSpeed) : 999;
     const isImminentCrash =
@@ -6123,8 +6354,8 @@ export function updateAITraffic(
         deadlockedCars++;
       }
 
-      // Emergency vehicles (fire engines, ambulances, police with sirens) self-ghost past blocked traffic
-      if (((car as any).isFireDispatch || car.sirenOn) && car.stuckTimer > 1.8) {
+      // Emergency vehicles (fire engines, ambulances, police with active siren audio) self-ghost past blocked traffic
+      if (((car as any).isFireDispatch || (car.sirenOn && doesRoofLightbarPlaySirenAudio(car)) || car.id === 'evac_ambulance_special') && car.stuckTimer > 1.8) {
         car.ghostingAlpha = 0.35;
         car.priorityPassUntil = nowSec + 3.2;
         car.targetSpeed = 100;
@@ -6133,61 +6364,122 @@ export function updateAITraffic(
         car.aiState = (car.inIntersection || car.currentConnection) ? 'in_intersection' : 'driving';
       }
 
-      // Vehicle stalled inside an intersection box or on an intersection connection -> clear promptly!
-      if ((car.inIntersection || car.currentConnection) && car.stuckTimer > 3.2 && !(car as any).isFireDispatch) {
-        if (car.intersectionReservationId) {
-          intersectionArbiter.releaseReservation(car.id, car.intersectionReservationId);
-          car.intersectionReservationId = null;
-          car.hasExclusiveIntersectionToken = false;
+      // Vehicle stalled inside an intersection box or on an intersection connection -> resolve physically without ghost mode!
+      if ((car.inIntersection || car.currentConnection) && car.stuckTimer > 2.4 && !(car as any).isFireDispatch) {
+        const nearbyInterVehs = vehGrid ? vehGrid.queryRadius(car.x, car.y, car.length + 55) : world.vehicles;
+        let fwdBlocker: Vehicle | null = null;
+        for (const oCar of nearbyInterVehs) {
+          if (oCar.id === car.id || (oCar.ghostingAlpha !== undefined && oCar.ghostingAlpha < 0.85)) continue;
+          if (isVehicleForwardPathBlocked(car, oCar, Math.max(28, car.length * 0.6))) {
+            fwdBlocker = oCar;
+            break;
+          }
         }
-        car.ghostingAlpha = 0.35;
-        car.priorityPassUntil = nowSec + 3.5;
-        car.targetSpeed = 56;
-        car.speed = Math.max(car.speed, 22);
-        car.idmAcceleration = Math.max(car.idmAcceleration || 0, 110);
-        car.aiState = 'in_intersection';
+        if (!fwdBlocker) {
+          // Path is actually physically clear — clear stale yield hold and roll forward to exit intersection
+          const interId = insideIntersection?.id || car.currentConnection?.intersectionId;
+          if (interId) {
+            intersectionArbiter.electedPriority.set(interId, {
+              vehicleId: car.id,
+              expiry: nowSec + 3.0,
+              reason: 'intersection_exit_recovery'
+            });
+          }
+          car.priorityPassUntil = nowSec + 2.8;
+          car.stuckTimer = 0;
+          car.targetSpeed = Math.max(car.targetSpeed, 44);
+          car.aiState = 'in_intersection';
+        } else if ((car.consecutiveReverses || 0) < 2 && !isVehicleDisabledOrCrashed(car) && (car.aiState as string) !== 'reversing') {
+          if (isVehicleRearPathClear(car, world, nearbyInterVehs, 30)) {
+            if (car.intersectionReservationId) {
+              intersectionArbiter.releaseReservation(car.id, car.intersectionReservationId);
+              car.intersectionReservationId = null;
+              car.hasExclusiveIntersectionToken = false;
+            }
+            const relLatBlocker = (fwdBlocker.x - car.x) * -carSin + (fwdBlocker.y - car.y) * carCos;
+            car.aiState = 'reversing';
+            car.reverseTimer = 1.0;
+            car.recoveryTargetAngle = car.angle + (relLatBlocker >= 0 ? -0.42 : 0.42);
+            car.speed = -26;
+            trafficDiagnostics.log('reverse', `Car #${car.id.slice(-4)} reversing to clear intersection wedge`, car.id);
+          }
+        }
       }
 
-      // Proactive pairwise deadlock resolution ONLY for non-queued head vehicles (never ghost through a queue!)
-      if (car.stuckTimer > 4.0 && !(car as any).isFireDispatch && !isQueuedForRedLight && (!isQueuedBehindCar || isLeadDisabled)) {
+      // Proactive pairwise deadlock resolution ONLY for non-queued head vehicles (without ghost mode!)
+      if (car.stuckTimer > 3.5 && !(car as any).isFireDispatch && !isQueuedForRedLight && (!isQueuedBehindCar || isLeadDisabled)) {
         const nearbyStallVehs = vehGrid ? vehGrid.queryRadius(car.x, car.y, 95) : world.vehicles;
         for (const oCar of nearbyStallVehs) {
           if (oCar.id !== car.id && !oCar.isParked && oCar.id !== 'evac_ambulance_special') {
+            const isPhysicalBlock =
+              isOBBOverlapping(carOBB, getOBB(oCar, 4)) ||
+              isVehicleForwardPathBlocked(car, oCar, 55) ||
+              isVehicleForwardPathBlocked(oCar, car, 55);
+            if (!isPhysicalBlock) continue;
             const arbRes = globalMutualYieldArbiter.registerEncounter(car, oCar, true, nowSec, world, nearbyStallVehs);
             if (arbRes.isSovereignLeader) {
-              car.priorityPassUntil = nowSec + 3.8;
+              car.priorityPassUntil = nowSec + 3.5;
               car.priorityPassIgnoreId = oCar.id;
-              car.ghostingAlpha = 0.35;
-              car.targetSpeed = 54;
-              car.speed = Math.max(car.speed, 20);
-              car.idmAcceleration = Math.max(car.idmAcceleration || 0, 105);
-              car.aiState = 'driving';
+              car.aiState = (car.inIntersection || car.currentConnection) ? 'in_intersection' : 'driving';
               break;
             }
           }
         }
       }
 
-      // Stalled head vehicle (static prop, yielding deadlock, or blocked behind crashed/disabled car) ->
-      // release stale reservations, abort stuck avoidance, and glide through smoothly!
-      // NEVER ghost-drive a follower through a normal moving/stopped car queue!
-      if (car.stuckTimer > 5.5 && !(car as any).isFireDispatch && !isQueuedForRedLight && (!isQueuedBehindCar || isLeadDisabled)) {
-        if (car.intersectionReservationId) {
-          intersectionArbiter.releaseReservation(car.id, car.intersectionReservationId);
-          car.intersectionReservationId = null;
-          car.hasExclusiveIntersectionToken = false;
+      // Stalled head vehicle on road (static prop, parked/disabled blocker, or wedged) ->
+      // initiate S-curve bypass or reverse-for-swing-room physically! NEVER ghost-drive!
+      if (car.stuckTimer > 3.0 && !(car as any).isFireDispatch && !isQueuedForRedLight && (!isQueuedBehindCar || isLeadDisabled)) {
+        if (!car.inIntersection && !car.currentConnection && (car.avoidancePhase === 'none' || car.avoidancePhase === 'returning') && leadObstacle) {
+          const carHalfW = car.width * 0.5;
+          const margin = 5.5;
+          const leftMag = Math.min(42.0, Math.max(0, -leadObstacle.minLatSpan + carHalfW + margin));
+          const rightMag = Math.min(42.0, Math.max(0, leadObstacle.maxLatSpan + carHalfW + margin));
+          const leftOk = leftMag > 3.5 && !isOncomingConflictWithOffset(car, -leftMag, world, vehGrid) && isBypassCorridorClear(car, -leftMag, world, propGrid, vehGrid, leadObstacle.id);
+          const rightOk = rightMag > 3.5 && isBypassCorridorClear(car, +rightMag, world, propGrid, vehGrid, leadObstacle.id);
+          const chosenOffset = leftOk ? -leftMag : (rightOk ? +rightMag : null);
+          if (chosenOffset !== null) {
+            const minSwingDist = car.length * 0.5 + leadObstacle.length * 0.5 + 22;
+            const nearbyStall = vehGrid ? vehGrid.queryRadius(car.x, car.y, car.length + 55) : world.vehicles;
+            if (leadObstacle.distLong < minSwingDist && (car.consecutiveReverses || 0) < 2 && isVehicleRearPathClear(car, world, nearbyStall, 28)) {
+              car.aiState = 'reversing';
+              car.reverseTimer = 0.9;
+              car.recoveryTargetAngle = car.angle + (chosenOffset > 0 ? 0.38 : -0.38);
+              car.speed = -26;
+              car.stuckTimer = 0;
+            } else {
+              car.avoidanceCooldown = 0;
+              car.avoidancePhase = 'swerving';
+              startLateralSpline(car, chosenOffset, 75);
+              car.avoidanceObstacleId = leadObstacle.id;
+              car.turnSignal = chosenOffset > 0 ? 'right' : 'left';
+              car.aiState = 'avoiding_obstacle';
+              car.targetSpeed = 42;
+              car.stuckTimer = 0;
+            }
+          }
         }
-        car.avoidancePhase = 'none';
-        car.avoidanceSpline = null;
-        car.targetAvoidanceOffset = 0;
-        car.avoidanceOffset = 0;
-        car.avoidanceObstacleId = null;
-        car.ghostingAlpha = 0.35;
-        car.priorityPassUntil = nowSec + 3.5;
-        car.targetSpeed = 54;
-        car.speed = Math.max(car.speed, 20);
-        car.idmAcceleration = Math.max(car.idmAcceleration || 0, 110);
-        car.aiState = (car.inIntersection || car.currentConnection) ? 'in_intersection' : 'driving';
+      }
+
+      if (car.stuckTimer > 4.5 && !(car as any).isFireDispatch && !isQueuedForRedLight && (!isQueuedBehindCar || isLeadDisabled) && !isVehicleDisabledOrCrashed(car) && (car.aiState as string) !== 'reversing') {
+        if ((car.consecutiveReverses || 0) < 2) {
+          const nearbyRevVehs = vehGrid ? vehGrid.queryRadius(car.x, car.y, car.length + 55) : world.vehicles;
+          if (isVehicleRearPathClear(car, world, nearbyRevVehs, 32)) {
+            if (car.intersectionReservationId) {
+              intersectionArbiter.releaseReservation(car.id, car.intersectionReservationId);
+              car.intersectionReservationId = null;
+              car.hasExclusiveIntersectionToken = false;
+            }
+            car.avoidancePhase = 'none';
+            car.avoidanceSpline = null;
+            car.targetAvoidanceOffset = 0;
+            car.aiState = 'reversing';
+            car.reverseTimer = 1.1;
+            car.recoveryTargetAngle = car.angle + 0.45;
+            car.speed = -28;
+            trafficDiagnostics.log('reverse', `Car #${car.id.slice(-4)} reversing physically from stall`, car.id);
+          }
+        }
       }
 
       // Trigger autonomous reverse recovery when diagonally misaligned after a crash or wedging
@@ -6201,8 +6493,8 @@ export function updateAITraffic(
         trafficDiagnostics.log('info', `Car #${car.id.slice(-4)} initiating reverse turn recovery from blockage`, car.id);
       }
 
-      // Hard deadlock dissolution ONLY for distant off-screen cars (> 1300 px away from all active observers)
-      if (car.stuckTimer > 8.0 && distSqToPlayer > 1300 * 1300 && !(car as any).isFireDispatch && !car.isParked && !isOwnedOrKeyed) {
+      // Hard deadlock dissolution ONLY for unrecoverable off-screen cars (> 950 px away from all active observers)
+      if (car.stuckTimer > 12.0 && distSqToPlayer > 950 * 950 && !(car as any).isFireDispatch && !car.isParked && !isOwnedOrKeyed) {
         intersectionArbiter.releaseReservation(car.id);
         car.intersectionReservationId = null;
         vehiclesToDespawn.push(car.id);
@@ -6551,7 +6843,7 @@ function buildGeminiVehiclePerception(
   const { leftLane, rightLane } = getAdjacentSameDirectionLanes(world, car.currentLaneId);
   const leftLaneClear = leftLane ? isLaneClearForMerge(car, leftLane, world, vehGrid, propGrid) : false;
   const rightLaneClear = rightLane ? isLaneClearForMerge(car, rightLane, world, vehGrid, propGrid) : false;
-  const oncomingConflict = !leftLane ? isOncomingConflictWithOffset(car, 16, world, vehGrid) : false;
+  const oncomingConflict = !leftLane ? isOncomingConflictWithOffset(car, -16, world, vehGrid) : false;
 
   // 7. Front building contact & rear clearance
   let frontWallBlocked = false;
@@ -6755,8 +7047,8 @@ function applyGeminiDecisionToVehicle(
       car.targetSpeed = target;
       car.aiState = 'yielding';
       car.turnSignal = 'right';
-      if (!car.inIntersection && !car.currentConnection && Math.abs((car.targetAvoidanceOffset || 0) - -12) > 2) {
-        startLateralSpline(car, -12, Math.max(45, v * 0.9 + 25));
+      if (!car.inIntersection && !car.currentConnection && Math.abs((car.targetAvoidanceOffset || 0) - 12) > 2) {
+        startLateralSpline(car, 12, Math.max(45, v * 0.9 + 25));
       }
       const diff = target - v;
       car.idmAcceleration = Math.max(-280, Math.min(maxAccel * 0.5, diff * 2.4));
@@ -6773,7 +7065,7 @@ function applyGeminiDecisionToVehicle(
           car.aiState = 'lane_changing';
         } else if (car.avoidancePhase === 'none' && !car.avoidanceSpline) {
           car.avoidancePhase = 'swerving';
-          startLateralSpline(car, 14, Math.max(60, v * 1.1 + 30));
+          startLateralSpline(car, -14, Math.max(60, v * 1.1 + 30));
           car.aiState = 'avoiding_obstacle';
         }
       }
@@ -6792,7 +7084,7 @@ function applyGeminiDecisionToVehicle(
           car.aiState = 'lane_changing';
         } else if (car.avoidancePhase === 'none' && !car.avoidanceSpline) {
           car.avoidancePhase = 'swerving';
-          startLateralSpline(car, -14, Math.max(60, v * 1.1 + 30));
+          startLateralSpline(car, 14, Math.max(60, v * 1.1 + 30));
           car.aiState = 'avoiding_obstacle';
         }
       }
@@ -7144,8 +7436,8 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
           const dy = midY - car.y;
           const longDistToStopLine = dx * Math.cos(car.angle) + dy * Math.sin(car.angle);
           distToStopLine = Math.max(0, longDistToStopLine);
-          // Only treat as past the stop line if car center has genuinely crossed beyond the stop-line plane
-          if (longDistToStopLine < -(car.length * 0.4)) {
+          // Match main loop stop-line past threshold (-12) so long buses/trucks aren't frozen mid-crosswalk
+          if (longDistToStopLine < (car.speed > 10 ? -(car.length * 0.25) : -12)) {
             isPastLine = true;
           }
         }
