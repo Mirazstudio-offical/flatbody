@@ -1,0 +1,305 @@
+/* Engine Bay Inspection & Servicing — Main Menu / Pause Menu design system inside ShadowHost.
+   Desktop stage: 1440x900 scaled cleanly.
+   Compact stage ([data-mob]): sw x 560 logical px (900..1350 x 560) — zero clipping,
+   zero page scroll, scroll ONLY inside the subsystem diagnostic list. */
+
+* { box-sizing: border-box; }
+#w { position: fixed; inset: 0; overflow: hidden; }
+.bd { position: fixed; inset: 0; background: rgba(9, 9, 10, .88); transition: opacity .24s ease; }
+.bd.gone { opacity: 0; }
+
+.gm {
+  position: absolute; left: 0; top: 0; width: 1440px; height: 900px;
+  transform-origin: 0 0; overflow: hidden; background: transparent;
+  font: 15px/1.4 'Barlow', system-ui, sans-serif; color: #e9e6df;
+  transition: opacity .24s ease;
+}
+.gm.gone { opacity: 0; pointer-events: none; }
+.a { position: absolute; pointer-events: none; }
+.cn { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; text-transform: uppercase; letter-spacing: .07em; }
+.mut { color: #a29e93; }
+.num { font-variant-numeric: tabular-nums; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; text-align: left; }
+button:disabled { opacity: .42; pointer-events: none; }
+:focus-visible { outline: 2px solid #e0ab45; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---- Top bar (matches MainMenu / PauseMenu .top) ---- */
+.top {
+  position: absolute; left: 64px; right: 64px; top: 30px; height: 44px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.top-l, .top-r { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ttl { font-size: 26px; font-weight: 700; color: #fff; white-space: nowrap; }
+.sub-top { font-size: 14px; color: #8f8b81; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px;
+  border-radius: 10px; background: rgba(22, 22, 24, .82); border: 1px solid rgba(255, 255, 255, .1);
+  transition: border-color .15s, background .15s; white-space: nowrap;
+}
+button.chip:hover { border-color: rgba(201, 146, 43, .55); background: rgba(30, 30, 34, .92); }
+.back { width: 44px; padding: 0; justify-content: center; flex: none; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+
+/* ---- Buttons & keycaps ---- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 44px; padding: 0 18px; border-radius: 10px; font-weight: 600; font-size: 14.5px;
+  white-space: nowrap; transition: filter .15s, background .15s, border-color .15s;
+}
+.btn:hover { filter: brightness(1.1); }
+.btn-p { background: #c9922b; color: #1a1409; font-weight: 700; }
+.btn-s { background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .14); color: #e9e6df; }
+.btn-s.on { background: rgba(201, 146, 43, .18); border-color: rgba(201, 146, 43, .58); color: #f0c264; }
+.btn-danger { background: rgba(217, 116, 90, .14); border: 1px solid rgba(217, 116, 90, .42); color: #f2b4a0; }
+.btn-sm { height: 34px; padding: 0 12px; font-size: 13px; border-radius: 8px; }
+.btn-xs { height: 30px; padding: 0 10px; font-size: 12.5px; border-radius: 7px; }
+
+.key {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 28px; height: 26px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, .22); font-size: 12px; font-weight: 600;
+  color: #cfcbc1; margin-right: 8px;
+}
+.hint {
+  position: absolute; left: 64px; right: 64px; bottom: 22px;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 13px; color: #a29e93;
+}
+.hint-g { display: flex; align-items: center; }
+.hint-g .key + span + .key { margin-left: 22px; }
+
+/* ---- Scrollable list helper (ONLY on subsystem diagnostics list) ---- */
+.scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #3a352b transparent; }
+.scroll::-webkit-scrollbar { width: 5px; }
+.scroll::-webkit-scrollbar-thumb { background: #3a352b; border-radius: 3px; }
+
+/* ---- Main 2-column workspace ---- */
+.panel {
+  background: rgba(18, 18, 20, .95);
+  border: 1px solid rgba(255, 255, 255, .09);
+  border-radius: 14px;
+}
+.eb-body {
+  position: absolute; left: 64px; right: 64px; top: 94px; bottom: 62px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.58fr) 446px;
+  gap: 16px;
+}
+
+/* ---- Left column: Real Engine Bay Viewport ---- */
+.eb-bay-panel {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+}
+.eb-spec-strip {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 12px 18px; border-bottom: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(12, 12, 14, .75);
+}
+.eb-engine-name {
+  font-size: 16px; font-weight: 700; color: #f4f1ea;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.eb-spec-meta {
+  display: flex; align-items: center; gap: 8px; font-size: 13px; color: #a29e93;
+  white-space: nowrap; flex: none; font-variant-numeric: tabular-nums;
+}
+.eb-spec-sep { color: #545149; }
+
+.eb-canvas-wrap {
+  position: relative; flex: 1; min-height: 0; width: 100%;
+  background: #090a0d; overflow: hidden;
+}
+.eb-canvas {
+  display: block; width: 100%; height: 100%;
+  touch-action: manipulation;
+}
+
+/* Tactile steel dipstick inspection strip (appears cleanly inside bay footer when pulled) */
+.eb-dipstick-bar {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 10px 18px;
+  border-top: 1px solid rgba(224, 171, 69, .32);
+  background: linear-gradient(180deg, rgba(28, 23, 14, .92), rgba(16, 15, 13, .96));
+}
+.eb-dip-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.eb-dip-title { font-size: 13.5px; font-weight: 600; color: #f0c264; }
+.eb-dip-sub { font-size: 12.5px; color: #cfcbc1; font-variant-numeric: tabular-nums; }
+
+.eb-blade {
+  position: relative; flex: none; width: 290px; height: 26px;
+  border-radius: 4px 13px 13px 4px;
+  background: linear-gradient(180deg, #52565e 0%, #7d838e 48%, #474a52 100%);
+  border: 1px solid rgba(255, 255, 255, .22);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .6);
+  display: flex; align-items: center; padding: 0 12px 0 36px; overflow: hidden;
+}
+.eb-blade-hatch {
+  position: absolute; left: 48px; right: 24px; top: 4px; bottom: 4px;
+  background: repeating-linear-gradient(45deg, rgba(15, 17, 21, .45), rgba(15, 17, 21, .45) 2px, transparent 2px, transparent 6px);
+  border-left: 2px solid rgba(255, 255, 255, .35);
+  border-right: 2px solid rgba(255, 255, 255, .35);
+}
+.eb-blade-oil {
+  position: relative; z-index: 1; height: 12px; border-radius: 2px 6px 6px 2px;
+  background: linear-gradient(90deg, rgba(161, 98, 7, .92), rgba(217, 119, 6, .96) 70%, rgba(245, 158, 11, .9));
+  box-shadow: 0 0 4px rgba(0, 0, 0, .55);
+  transition: width .22s ease;
+}
+.eb-blade-mark {
+  position: absolute; z-index: 2; font-size: 9.5px; font-weight: 700;
+  color: rgba(244, 241, 234, .85); letter-spacing: .05em; pointer-events: none;
+}
+.eb-blade-mark.min { left: 10px; }
+.eb-blade-mark.max { right: 6px; }
+
+/* Hands bar at bottom of engine bay */
+.eb-hands-bar {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 9px 18px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(12, 12, 14, .88);
+}
+.eb-hands-list { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.eb-hand-slot { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.eb-hand-lbl { font-size: 12.5px; color: #8f8b81; flex: none; }
+.eb-hand-val {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 13px; font-weight: 600; color: #f4f1ea;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px;
+}
+.eb-hand-empty { font-size: 13px; color: #67645c; }
+.eb-bay-note {
+  font-size: 12.5px; color: #a29e93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ---- Right column: Service & Inspection Bench ---- */
+.eb-bench {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+}
+.eb-bench-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 18px; border-bottom: 1px solid rgba(255, 255, 255, .08);
+}
+.eb-bench-title { font-size: 16.5px; font-weight: 700; color: #e0ab45; line-height: 1.1; }
+.eb-bench-meta { font-size: 12.5px; color: #a29e93; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Service units (Coolant, Oil, Battery) — compact fixed stack, ZERO scroll */
+.eb-service-stack {
+  flex: none; display: flex; flex-direction: column;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+}
+.eb-svc-row {
+  padding: 11px 18px;
+  border-top: 1px solid rgba(255, 255, 255, .06);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.eb-svc-row:first-child { border-top: 0; }
+.eb-svc-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.eb-svc-name {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 14px; font-weight: 600; color: #f4f1ea; min-width: 0;
+}
+.eb-svc-val {
+  font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.eb-meter {
+  width: 100%; height: 5px; border-radius: 3px;
+  background: rgba(255, 255, 255, .09); overflow: hidden;
+}
+.eb-meter > i {
+  display: block; height: 100%; border-radius: 3px;
+  transition: width .22s ease, background-color .22s ease;
+}
+.eb-svc-actions {
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+}
+.eb-svc-actions .eb-grow { flex: 1; min-width: 0; }
+
+/* Diagnostics & Selected Part Inspector — scrollable list ONLY here */
+.eb-diag-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 11px 18px 8px; background: rgba(12, 12, 14, .45);
+}
+.eb-diag-list {
+  flex: 1; min-height: 0; padding: 0 18px 14px;
+  background: rgba(12, 12, 14, .45);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.eb-part-focus {
+  flex: none; border-radius: 10px; padding: 10px 13px;
+  background: rgba(201, 146, 43, .1); border: 1px solid rgba(201, 146, 43, .38);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.eb-part-focus.is-bad {
+  background: rgba(217, 116, 90, .1); border-color: rgba(217, 116, 90, .42);
+}
+.eb-part-focus-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.eb-part-focus-title { font-size: 14px; font-weight: 700; color: #f4f1ea; }
+.eb-part-focus-state { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.eb-part-focus-desc { font-size: 12.5px; color: #cfcbc1; line-height: 1.35; }
+
+.eb-sub-row {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 11px; border-radius: 8px;
+  background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .07);
+  transition: background .15s, border-color .15s; cursor: pointer;
+}
+.eb-sub-row:hover { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .14); }
+.eb-sub-row.on { background: rgba(201, 146, 43, .12); border-color: rgba(201, 146, 43, .45); }
+.eb-sub-row.is-bad { border-color: rgba(217, 116, 90, .38); }
+.eb-sub-l { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.eb-sub-name { font-size: 13.5px; font-weight: 600; color: #f4f1ea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eb-sub-detail { font-size: 12px; color: #a29e93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eb-sub-status { font-size: 12px; font-weight: 600; white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
+
+.c-ok { color: #9ac985; }
+.c-warn { color: #f0c264; }
+.c-bad { color: #f2b4a0; }
+
+/* ---- Compact mode ([data-mob] — landscape phones & short windows, sh = 560px) ---- */
+.gm[data-mob] .sub-top { display: none; }
+.gm[data-mob] .eb-body {
+  left: 28px; right: 28px; top: 64px; bottom: 32px;
+  grid-template-columns: minmax(0, 1.48fr) 396px;
+  gap: 12px;
+}
+@media (pointer: coarse) {
+  .gm[data-mob] .eb-body { bottom: 14px; }
+}
+.gm[data-mob] .eb-spec-strip { padding: 8px 14px; gap: 10px; }
+.gm[data-mob] .eb-engine-name { font-size: 14.5px; }
+.gm[data-mob] .eb-spec-meta { font-size: 12px; gap: 6px; }
+.gm[data-mob] .eb-dipstick-bar { padding: 7px 14px; gap: 10px; }
+.gm[data-mob] .eb-blade { width: 210px; height: 22px; padding-left: 28px; }
+.gm[data-mob] .eb-hands-bar { padding: 7px 14px; gap: 10px; }
+.gm[data-mob] .eb-hand-val { max-width: 165px; font-size: 12.5px; }
+.gm[data-mob] .eb-bay-note { display: none; }
+
+.gm[data-mob] .eb-bench-head { padding: 8px 14px; }
+.gm[data-mob] .eb-bench-title { font-size: 15px; }
+.gm[data-mob] .eb-svc-row { padding: 8px 14px; gap: 5px; }
+.gm[data-mob] .eb-svc-name { font-size: 13px; }
+.gm[data-mob] .eb-svc-val { font-size: 12px; }
+.gm[data-mob] .eb-diag-head { padding: 8px 14px 5px; }
+.gm[data-mob] .eb-diag-list { padding: 0 14px 10px; gap: 5px; }
+.gm[data-mob] .eb-part-focus { padding: 8px 10px; }
+.gm[data-mob] .eb-sub-row { padding: 6px 9px; }
+
+/* Override menuCompact.css 50px button height for compact inline bench controls */
+.gm[data-mob] .btn.eb-top-btn { height: 42px; padding: 0 14px; font-size: 14px; }
+.gm[data-mob] .btn.btn-sm { height: 32px; padding: 0 10px; font-size: 12.5px; }
+.gm[data-mob] .btn.btn-xs { height: 30px; padding: 0 9px; font-size: 12px; }
+
+@container (max-width: 1080px) {
+  .gm[data-mob] .eb-body {
+    grid-template-columns: minmax(0, 1.38fr) 346px;
+    gap: 10px;
+  }
+  .gm[data-mob] .eb-spec-meta { display: none; }
+  .gm[data-mob] .eb-blade { width: 170px; }
+  .gm[data-mob] .eb-hand-val { max-width: 125px; }
+}
