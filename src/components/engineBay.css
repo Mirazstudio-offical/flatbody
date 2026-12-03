@@ -262,6 +262,8 @@ button.chip:hover { border-color: rgba(201, 146, 43, .55); background: rgba(30, 
 
 /* ---- Compact mode ([data-mob] — landscape phones & short windows, sh = 560px) ---- */
 .gm[data-mob] .sub-top { display: none; }
+.gm[data-mob] .top-r .chip { max-width: 280px; }
+.gm[data-mob] .top-r .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gm[data-mob] .eb-body {
   left: 28px; right: 28px; top: 64px; bottom: 32px;
   grid-template-columns: minmax(0, 1.48fr) 396px;

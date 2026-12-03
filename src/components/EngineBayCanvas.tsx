@@ -2410,7 +2410,21 @@ export const EngineBayCanvas: React.FC<EngineBayCanvasProps> = ({
     };
 
     raf = requestAnimationFrame(renderFrame);
-    return () => cancelAnimationFrame(raf);
+
+    let ro: ResizeObserver | null = null;
+    const canvasEl = canvasRef.current;
+    if (canvasEl && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(renderFrame);
+      });
+      ro.observe(canvasEl);
+    }
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+    };
   }, [
     vehicle,
     mod,

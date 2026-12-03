@@ -120,20 +120,12 @@ const EngineBayContent: React.FC<{
   const wrapRef = useRef<HTMLDivElement>(null);
   const gmRef = useRef<HTMLDivElement>(null);
 
-  useLayoutEffect(() => {
-    const id = requestAnimationFrame(() => setEntered(true));
-    let detach = () => {};
-    if (wrapRef.current && gmRef.current) {
-      detach = attachStageFit(wrapRef.current, gmRef.current);
-    }
-    return () => {
-      cancelAnimationFrame(id);
-      detach();
-    };
-  }, []);
+  useLayoutEffect(() => attachStageFit(() => wrapRef.current, () => gmRef.current), []);
 
   useEffect(() => {
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)));
     return () => {
+      cancelAnimationFrame(raf);
       if (pourTimerRef.current !== null) {
         window.clearTimeout(pourTimerRef.current);
       }
