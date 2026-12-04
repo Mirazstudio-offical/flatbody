@@ -214,6 +214,7 @@ import {
 import { ChatOverlay } from './components/ChatOverlay';
 import { ServerAuthModal } from './components/ServerAuthModal';
 import { onlineManager, OnlineStatus, type AntiCheatLevel, type ServerPlayerSaveRecord } from './onlineSystem';
+import { applyParkedStates, type NetParkedVehicle } from './netVehicles';
 import { closeHostSession, openHostSession, getHostSession, type HostAccess } from './hostSession';
 import {
   auth,
@@ -2677,6 +2678,98 @@ export default function App() {
     onlineManager.onHostSaveRequested = async () => {
       return await persistActiveHostedServer();
     };
+    onlineManager.onWorldDeltaApplied = (ws) => {
+      if (onlineManager.isHost) return;
+      const w = worldRef.current;
+      if (!w) return;
+      if (Array.isArray(ws.groundItems)) w.groundItems = ws.groundItems as any[];
+      if (Array.isArray(ws.stains)) w.stains = ws.stains as any[];
+      if (Array.isArray(ws.puddles)) w.puddles = ws.puddles as any[];
+      if (Array.isArray(ws.litter)) w.litter = ws.litter as any[];
+      if (Array.isArray(ws.skidMarks)) w.skidMarks = ws.skidMarks as any[];
+      if (Array.isArray(ws.towingRopes)) w.towingRopes = ws.towingRopes as any[];
+      if (Array.isArray(ws.detachedParts)) w.detachedParts = ws.detachedParts as any[];
+      if (Array.isArray(ws.rollingStock)) w.rollingStock = ws.rollingStock as any[];
+
+      if (Array.isArray(ws.parkedVehicles)) {
+        const skipIds = new Set(
+          w.vehicles
+            .filter((v) => v.isPlayerControlled || (v as any).isRemoteControlled)
+            .map((v) => v.id)
+        );
+        applyParkedStates(w.vehicles, ws.parkedVehicles as NetParkedVehicle[], skipIds);
+      }
+    };
+    onlineManager.onGuestProfileSync = (_peerId, profile) => {
+      const p = playerRef.current;
+      if (!p) return;
+      if (typeof profile.cash === 'number' && Number.isFinite(profile.cash) && profile.cash >= 0) p.cash = profile.cash;
+      if (Array.isArray(profile.inventory)) p.inventory = profile.inventory;
+      if (profile.needs) p.needs = profile.needs;
+      if (profile.bodyState) p.bodyState = profile.bodyState;
+      if (profile.equippedClothing) p.equippedClothing = profile.equippedClothing;
+      if (profile.leftHandItem !== undefined) p.leftHandItem = profile.leftHandItem;
+      if (profile.rightHandItem !== undefined) p.rightHandItem = profile.rightHandItem;
+      if (profile.activeHand) p.activeHand = profile.activeHand;
+      setVitalsRefreshTick((tick) => tick + 1);
+    };
+    onlineManager.onWorldActionRequest = (peerId, _name, action, payload) => {
+      const w = worldRef.current;
+      const remote = onlineManager.getRemotePlayersArray().find((rp) => rp.peerId === peerId);
+      if (!w || !remote) return { allowed: false, reason: 'Игрок не найден на сервере.' };
+      const data = payload && typeof payload === 'object' ? payload as any : {};
+
+      if (action === 'pickup_item') {
+        const targetId = typeof data.targetId === 'string' ? data.targetId : null;
+        const candidates = (w.groundItems || []).filter((gi) =>
+          (!targetId || gi.id === targetId) &&
+          Math.hypot(gi.x - remote.x, gi.y - remote.y) <= 90
+        );
+        const gi = candidates[0];
+        if (!gi?.item) return { allowed: false, reason: 'Предмет недоступен для подбора.' };
+        w.groundItems = (w.groundItems || []).filter((item) => item.id !== gi.id);
+
+        const normNick = onlineManager.getPlayerNameNorm(peerId);
+        if (normNick) {
+          const saves = onlineManager.getServerPlayerSaves();
+          const save = saves[normNick];
+          const inventory = Array.isArray(save?.inventory) ? [...save.inventory] : [];
+          inventory.push(JSON.parse(JSON.stringify(gi.item)));
+          onlineManager.setServerPlayerSaveInventory(normNick, inventory);
+          onlineManager.sendHostProfileToGuest(peerId, {
+            inventory,
+            cash: save?.cash
+          });
+        }
+        return { allowed: true };
+      }
+
+      if (action === 'drop_item') {
+        const itemId = typeof data.itemId === 'string' ? data.itemId : null;
+        if (!itemId) return { allowed: false, reason: 'Предмет не указан.' };
+        const normNick = onlineManager.getPlayerNameNorm(peerId);
+        if (!normNick) return { allowed: false, reason: 'Профиль игрока не найден.' };
+        const saves = onlineManager.getServerPlayerSaves();
+        const save = saves[normNick];
+        const inventory = Array.isArray(save?.inventory) ? [...save.inventory] : [];
+        const idx = inventory.findIndex((item: any) => item?.itemId === itemId);
+        if (idx < 0) return { allowed: false, reason: 'Предмет отсутствует в инвентаре.' };
+        const [item] = inventory.splice(idx, 1);
+        if (!w.groundItems) w.groundItems = [];
+        w.groundItems.push({
+          id: `ground_${peerId}_${Date.now()}`,
+          x: remote.x,
+          y: remote.y,
+          item,
+          spawnTime: Date.now()
+        } as any);
+        onlineManager.setServerPlayerSaveInventory(normNick, inventory);
+        onlineManager.sendHostProfileToGuest(peerId, { inventory, cash: save?.cash });
+        return { allowed: true };
+      }
+
+      return { allowed: false, reason: 'Действие не подтверждено хостом сервера.' };
+    };
     onlineManager.onHostTeleportSelf = (x: number, y: number) => {
       const p = playerRef.current;
       const w = worldRef.current;
@@ -4685,6 +4778,16 @@ export default function App() {
         if (onlineSyncTimerRef.current >= onlineSyncInterval) {
           onlineSyncTimerRef.current = 0;
           onlineManager.broadcastLocalState(player, world);
+          onlineManager.broadcastProfile({
+            cash: typeof (player as any).cash === 'number' ? (player as any).cash : undefined,
+            inventory: (player as any).inventory,
+            needs: (player as any).needs,
+            bodyState: (player as any).bodyState,
+            equippedClothing: player.equippedClothing,
+            leftHandItem: player.leftHandItem,
+            rightHandItem: player.rightHandItem,
+            activeHand: player.activeHand
+          });
         }
 
         // 1. Update Dynamic Spatial Grids (done early so AI & physics use current frame positions)
@@ -7161,6 +7264,37 @@ export default function App() {
     const camera = cameraRef.current;
     if (!p || !world || !camera) return;
 
+    const isNetworkGuest = (
+      onlineManager.status === 'connected' || onlineManager.status === 'connecting'
+    ) && !onlineManager.isHost;
+    if (isNetworkGuest) {
+      const hostValidatedTypes = new Set([
+        'pickup_item', 'pickup_litter', 'eco_recycle', 'trash_throw',
+        'tow_rope_detach', 'gate_open_close', 'gate_lock_unlock',
+        'apartment_door_lock', 'furniture_pickup', 'furniture_rotate',
+        'furniture_storage', 'bed_sleep', 'trailer_hitch', 'trailer_unhitch',
+        'trailer_connect_plug', 'trailer_disconnect_plug', 'trailer_connect_brakes',
+        'trailer_disconnect_brakes', 'trailer_toggle_handbrake',
+        'vacuum_gate_valve_toggle', 'vacuum_hose_mode_toggle',
+        'water_hose_take', 'water_hose_stow', 'fuel_insert', 'fuel_remove',
+        'pump_take_nozzle', 'pump_return_nozzle', 'gas_cashier',
+        'open_hood', 'close_hood', 'hand_item'
+      ]);
+      if (hostValidatedTypes.has(target.type)) {
+        const payload = JSON.stringify({
+          targetType: target.type,
+          worldX: p.x,
+          worldY: p.y,
+          vehicleId: p.currentVehicleId,
+          targetId: (target.data as any)?.id || (target.data as any)?.groundItemId || null,
+          itemId: (target.data as any)?.item?.itemId || (target.data as any)?.itemId || null
+        });
+        onlineManager.requestWorldAction(target.type, JSON.parse(payload));
+        addPlayerNotification(p, 'Действие отправлено хосту на проверку.', 'info');
+        return;
+      }
+    }
+
     switch (target.type) {
       case 'enter_bus_saloon': {
         const busData = target.data?.bus || target.data;
@@ -8315,6 +8449,13 @@ export default function App() {
     const p = playerRef.current;
     const world = worldRef.current;
     if (!p || !world) return;
+    if (
+      (onlineManager.status === 'connected' || onlineManager.status === 'connecting') &&
+      !onlineManager.isHost
+    ) {
+      addPlayerNotification(p, 'Использование предметов подтверждает хост сервера.', 'warning');
+      return;
+    }
 
     const activeHand = p.activeHand || 'right';
     const handItem = activeHand === 'left' ? p.leftHandItem : p.rightHandItem;
@@ -8649,6 +8790,10 @@ export default function App() {
       <TruckSuperstructureHUD
         player={playerRef.current}
         world={worldRef.current}
+        readOnlyForHostAuthority={
+          (onlineManager.status === 'connected' || onlineManager.status === 'connecting') &&
+          !onlineManager.isHost
+        }
         inputRef={inputRef}
         isMobileTouch={isMobileTouch}
         onForceUpdate={() => setVitalsRefreshTick((t) => t + 1)}

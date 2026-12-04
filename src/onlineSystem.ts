@@ -390,6 +390,17 @@ export interface SyncWorldState {
   vehicleCount?: number;
   pedestrianCount?: number;
   updatedAt?: number;
+  revision?: number;
+  groundItems?: unknown[];
+  stains?: unknown[];
+  puddles?: unknown[];
+  litter?: unknown[];
+  skidMarks?: unknown[];
+  towingRopes?: unknown[];
+  detachedParts?: unknown[];
+  rollingStock?: unknown[];
+  props?: unknown[];
+  parkedVehicles?: unknown[];
 }
 
 export type NetworkPacket = 
@@ -409,7 +420,11 @@ export type NetworkPacket =
   | { type: 'player_save_upload'; packetId: string; peerId: string; nickname: string; save: ServerPlayerSaveRecord }
   | { type: 'player_save_restore'; packetId: string; save: ServerPlayerSaveRecord; targetPeerId?: string }
   | { type: 'ping'; packetId: string; peerId: string; ts: number; lastPingMs?: number; targetPeerId?: string }
-  | { type: 'pong'; packetId: string; peerId: string; ts: number; targetPeerId?: string };
+  | { type: 'pong'; packetId: string; peerId: string; ts: number; targetPeerId?: string }
+  | { type: 'profile_sync'; packetId: string; peerId: string; profile: { cash?: number; inventory?: any[]; needs?: any; bodyState?: any; equippedClothing?: any; leftHandItem?: any; rightHandItem?: any; activeHand?: 'left' | 'right' }; targetPeerId?: string }
+  | { type: 'world_action_request'; packetId: string; peerId: string; action: string; payload: unknown; nonce: string }
+  | { type: 'world_action_result'; packetId: string; success: boolean; reason?: string; revision?: number; targetPeerId?: string }
+  | { type: 'world_delta'; packetId: string; revision: number; worldState: SyncWorldState };
 
 export type OnlineStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
@@ -472,6 +487,10 @@ class OnlineManager {
   public onHostTeleportSelf?: (x: number, y: number, targetName: string) => void;
   public onGuestTeleported?: (x: number, y: number, reason?: string) => void;
   public onGuestServerSaveReceived?: (save: ServerPlayerSaveRecord) => void;
+  /** Host-authoritative validation hook for gameplay mutations requested by an authenticated guest. */
+  public onWorldActionRequest?: (peerId: string, playerName: string, action: string, payload: unknown) => Promise<{ allowed: boolean; reason?: string }> | { allowed: boolean; reason?: string };
+  public onWorldDeltaApplied?: (worldState: SyncWorldState) => void;
+  public onGuestProfileSync?: (peerId: string, profile: any) => void;
   /** Fired when two players ended up in the driver seat of the same vehicle and the local one must give it up. */
   public onLocalSeatConflict?: (vehicleId: string, otherName: string) => void;
 
@@ -502,6 +521,7 @@ class OnlineManager {
   public lastTrafficSync: { trafficEnabled?: boolean; receivedAt?: number; seq?: number; vehicles: SyncTrafficVehicle[]; pedestrians: SyncPedestrian[] } | null = null;
   private trafficSyncSeq: number = 0;
   public lastWorldStateSync: SyncWorldState | null = null;
+  private worldRevision: number = 0;
 
   private listeners: Set<() => void> = new Set();
   private syncTimer: number = 0;
@@ -2230,6 +2250,62 @@ class OnlineManager {
     }
 
     switch (packet.type) {
+      case 'profile_sync': {
+        if (this.isHost) {
+          if (!effectiveSenderId || effectiveSenderId !== packet.peerId) break;
+          break;
+        } else if ((!packet.targetPeerId || packet.targetPeerId === this.localPeerId) && packet.peerId === this.localPeerId) {
+          this.onGuestProfileSync?.(packet.peerId, packet.profile);
+        }
+        break;
+      }
+
+      case 'world_action_request': {
+        if (!this.isHost) break;
+        if (!effectiveSenderId || effectiveSenderId !== packet.peerId) break;
+        if (this.serverSettings.passwordRequired && !this.authenticatedPeers.has(packet.peerId)) break;
+        const peerName = this.activeNickByPeer.get(packet.peerId) ||
+          this.remotePlayers.get(packet.peerId)?.name ||
+          'Игрок';
+        Promise.resolve(this.onWorldActionRequest?.(packet.peerId, peerName, packet.action, packet.payload))
+          .then((res) => {
+            const outcome = res || { allowed: false, reason: 'Хост отклонил действие.' };
+            this.worldRevision++;
+            this.sendDirectPacket(packet.peerId, {
+              type: 'world_action_result',
+              packetId: this.nextPacketId(),
+              success: outcome.allowed,
+              reason: outcome.reason,
+              revision: outcome.allowed ? this.worldRevision : undefined,
+              targetPeerId: packet.peerId
+            });
+          })
+          .catch(() => {
+            this.sendDirectPacket(packet.peerId, {
+              type: 'world_action_result',
+              packetId: this.nextPacketId(),
+              success: false,
+              reason: 'Хост отклонил действие.',
+              targetPeerId: packet.peerId
+            });
+          });
+        break;
+      }
+
+      case 'world_action_result': {
+        if (packet.targetPeerId && packet.targetPeerId !== this.localPeerId) break;
+        this.notify();
+        break;
+      }
+
+      case 'world_delta': {
+        if (this.isHost) break;
+        this.lastWorldStateSync = { ...this.lastWorldStateSync, ...packet.worldState, updatedAt: Date.now(), revision: packet.revision };
+        this.onWorldDeltaApplied?.(this.lastWorldStateSync);
+        this.notify();
+        break;
+      }
+
       case 'join': {
         if (!this.isHost) break;
         const peerId = effectiveSenderId || packet.peerId;
@@ -2556,6 +2632,7 @@ class OnlineManager {
           if (typeof packet.worldState.pedestrianCount === 'number') {
             this.serverSettings.pedestrianCount = packet.worldState.pedestrianCount;
           }
+          this.onWorldDeltaApplied?.(this.lastWorldStateSync);
           this.notify();
         }
         break;
@@ -3014,6 +3091,54 @@ class OnlineManager {
     world.vehicles = world.vehicles.filter((v) => !(v as any).isRemoteControlled);
   }
 
+  /** Host-only: merge a guest's server-owned profile snapshot into persistent server state. */
+  public updateGuestProfileSave(peerId: string, profile: any): void {
+    if (!this.isHost || !this.roomCode) return;
+    const normNick = this.activeNickByPeer.get(peerId);
+    if (!normNick) return;
+    const rp = this.remotePlayers.get(peerId);
+    const saves = loadServerPlayerSaves(this.roomCode);
+    const prev = saves[normNick];
+    const name = rp?.name || prev?.nickname || normNick;
+    saves[normNick] = {
+      nickname: name,
+      normNick,
+      cash: typeof profile?.cash === 'number' ? profile.cash : prev?.cash ?? 0,
+      x: rp?.x ?? prev?.x ?? 4400,
+      y: rp?.y ?? prev?.y ?? 2800,
+      angle: rp?.angle ?? prev?.angle ?? 0,
+      isInVehicle: rp?.isInVehicle ?? prev?.isInVehicle,
+      vehicleType: rp?.vehicleState?.type ?? prev?.vehicleType,
+      vehicleColor: rp?.vehicleState?.color ?? prev?.vehicleColor,
+      inventory: Array.isArray(profile?.inventory) ? profile.inventory : prev?.inventory,
+      equippedClothing: profile?.equippedClothing ?? prev?.equippedClothing,
+      leftHandItem: profile?.leftHandItem ?? prev?.leftHandItem,
+      rightHandItem: profile?.rightHandItem ?? prev?.rightHandItem,
+      activeHand: profile?.activeHand ?? prev?.activeHand,
+      needs: profile?.needs ?? prev?.needs,
+      bodyState: profile?.bodyState ?? prev?.bodyState,
+      updatedAt: Date.now()
+    };
+    saveServerPlayerSaves(this.roomCode, saves);
+  }
+
+  public getPlayerNameNorm(peerId: string): string | null {
+    return this.activeNickByPeer.get(peerId) || null;
+  }
+
+  public getServerPlayerSaves(): Record<string, ServerPlayerSaveRecord> {
+    return this.roomCode ? loadServerPlayerSaves(this.roomCode) : {};
+  }
+
+  public setServerPlayerSaveInventory(normNick: string, inventory: any[]): void {
+    if (!this.roomCode) return;
+    const saves = loadServerPlayerSaves(this.roomCode);
+    const prev = saves[normNick];
+    if (!prev) return;
+    saves[normNick] = { ...prev, inventory, updatedAt: Date.now() };
+    saveServerPlayerSaves(this.roomCode, saves);
+  }
+
   /**
    * Broadcasts updated server traffic settings immediately to all connected guests.
    */
@@ -3040,6 +3165,70 @@ class OnlineManager {
       this.worldSyncTimer = 2.6;
     }
     this.notify();
+  }
+
+  /** Guest -> host: a gameplay mutation request. Hosts validate and acknowledge it. */
+  public requestWorldAction(action: string, payload: unknown): boolean {
+    if (this.status !== 'connected') return false;
+    if (!this.isHost && this.authState !== 'authenticated') return false;
+    const allowedActions = new Set([
+      'pickup_item', 'drop_item', 'use_item', 'buy_item', 'sell_item',
+      'craft_item', 'vehicle_spawn', 'vehicle_remove', 'vehicle_enter',
+      'ground_mutation', 'weapon_fire', 'repair_vehicle', 'property_purchase'
+    ]);
+    if (!allowedActions.has(action)) return false;
+    const json = JSON.stringify(payload ?? {});
+    if (json.length > 32_768) return false;
+    this.broadcastPacket({
+      type: 'world_action_request',
+      packetId: this.nextPacketId(),
+      peerId: this.localPeerId,
+      action,
+      payload,
+      nonce: `${this.localSessionNonce}:${Date.now()}`
+    });
+    return true;
+  }
+
+  /** Broadcast a player's server-owned profile snapshot. */
+  public broadcastProfile(profile: {
+    cash?: number;
+    inventory?: any[];
+    needs?: any;
+    bodyState?: any;
+    equippedClothing?: any;
+    leftHandItem?: any;
+    rightHandItem?: any;
+    activeHand?: 'left' | 'right';
+  }): void {
+    if (this.status !== 'connected') return;
+    if (!this.isHost && this.authState !== 'authenticated') return;
+    this.broadcastPacket({
+      type: 'profile_sync',
+      packetId: this.nextPacketId(),
+      peerId: this.localPeerId,
+      profile
+    });
+  }
+
+  public sendHostProfileToGuest(peerId: string, profile: {
+    cash?: number;
+    inventory?: any[];
+    needs?: any;
+    bodyState?: any;
+    equippedClothing?: any;
+    leftHandItem?: any;
+    rightHandItem?: any;
+    activeHand?: 'left' | 'right';
+  }): void {
+    if (!this.isHost || this.status !== 'connected') return;
+    this.sendDirectPacket(peerId, {
+      type: 'profile_sync',
+      packetId: this.nextPacketId(),
+      peerId,
+      profile,
+      targetPeerId: peerId
+    });
   }
 
   /**
@@ -3385,7 +3574,27 @@ class OnlineManager {
             savePlayerData: this.serverSettings.savePlayerData,
             trafficEnabled: this.serverSettings.trafficEnabled,
             vehicleCount: this.serverSettings.vehicleCount,
-            pedestrianCount: this.serverSettings.pedestrianCount
+            pedestrianCount: this.serverSettings.pedestrianCount,
+            revision: ++this.worldRevision,
+            groundItems: (world.groundItems || []).slice(0, 512),
+            stains: (world.stains || []).slice(-512),
+            puddles: (world.puddles || []).slice(-512),
+            litter: (world.litter || []).slice(-512),
+            skidMarks: (world.skidMarks || []).slice(-512),
+            towingRopes: (world.towingRopes || []).slice(0, 128),
+            detachedParts: (world.detachedParts || []).slice(0, 256),
+            rollingStock: (world.rollingStock || []).slice(0, 128),
+            props: (world.props || []).slice(0, 512),
+            parkedVehicles: (world.vehicles || [])
+              .filter((v) => v.isParked || v.isTrailer || (v as any).isPlayerTouched)
+              .slice(0, 256)
+              .map((v) => ({
+                id: v.id, type: v.type, x: v.x, y: v.y, angle: v.angle,
+                vx: v.vx, vy: v.vy, speed: v.speed, steerAngle: v.steerAngle,
+                color: v.color, roofColor: v.roofColor, isParked: v.isParked,
+                isTrailer: v.isTrailer, trailerId: v.trailerId, towedById: v.towedById,
+                damage: v.damage
+              }))
           }
         });
       }
