@@ -581,6 +581,15 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
     );
   };
 
+  // Shared button look for the expanded panel
+  const expandedBtn = (on: boolean, onCls: string) =>
+    `inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-xs font-semibold transition active:scale-95 cursor-pointer ${
+      on ? onCls : 'bg-[#0c0e12] border-[#2a3039] text-[#c9d1dc] hover:text-white hover:border-[#3a4150]'
+    }`;
+  const Kbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+    <span className="ml-1 px-1 rounded bg-[#1b1f27] border border-[#2a3039] text-[10px] font-mono text-[#8b93a1]">{children}</span>
+  );
+
   return (
     <div
       id="speedometer-cluster"
@@ -699,123 +708,66 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
           );
         })()
       ) : (
-        /* FULL ANALOG INSTRUMENT CLUSTER (BENTO PANEL DESIGN) */
-        <div
-          className="relative bg-[#14161a]/95 border border-[#2a2e38] rounded-[2px] p-3 sm:p-4 md:p-5 shadow-2xl flex flex-col items-center gap-2.5 sm:gap-3.5 w-full max-w-[340px] sm:max-w-[420px] md:max-w-[480px] scale-[0.75] sm:scale-[0.88] md:scale-100 origin-bottom select-none animate-in fade-in duration-150"
-        >
-          {/* TOP ANNUNCIATOR STRIP & SHIFT LIGHTS */}
-          <div className="w-full flex items-center justify-between text-[#9ba3af] text-[9px] font-mono font-bold uppercase tracking-wider border-b border-[#2a2e38] pb-2.5 gap-2">
-            {/* Left: Signal & In-Game Telemetry (Time, Outside Temp, Compass) */}
-            <div className="flex items-center gap-1.5">
-              <span className={`p-1 rounded-[2px] ${playerTurnSignal === 'left' || playerTurnSignal === 'hazard' ? 'bg-[#c68a35]/20 text-[#d99a41] animate-pulse border border-[#c68a35]/40' : 'text-[#5a6272] border border-transparent'}`}>
-                <ArrowLeft className="w-3.5 h-3.5" />
+        /* EXPANDED INSTRUMENT PANEL */
+        <div className="relative flex flex-col gap-2.5 sm:gap-3 p-3 sm:p-4 rounded-2xl bg-[#0c0e12]/95 border border-[#272c36] shadow-2xl text-[#e5e7eb] select-none origin-bottom scale-[0.72] sm:scale-[0.86] md:scale-100 animate-in fade-in duration-150">
+          {/* HEADER: engine state, warnings, clock, ambient temperature, heading, grade */}
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`px-2.5 py-1 rounded-md border text-xs font-bold ${
+                isEngineRunning
+                  ? 'text-emerald-300 bg-emerald-950/50 border-emerald-700/60'
+                  : isStalled
+                  ? 'text-amber-300 bg-amber-950/50 border-amber-600/60 animate-pulse'
+                  : 'text-rose-300 bg-rose-950/40 border-rose-800/60'
+              }`}>
+                {isEngineRunning ? 'Двигатель работает' : isStalled ? 'Двигатель заглох' : 'Двигатель выключен'}
               </span>
-
-              {/* In-Game Date, Time, Outside Temp & Compass chips */}
-              <div className="flex items-center gap-1.5 text-[9px] font-mono text-[#cbd5e1] bg-[#0b0c0e]/80 px-2 py-1 rounded-[2px] border border-[#2a2e38]">
-                <span className="flex items-center gap-1 text-[#f0f3f6] font-bold" title="Календарная дата">
-                  <Calendar className="w-2.5 h-2.5 text-[#c68a35]" />
-                  {gameDateStr}
+              {(isOverheating || isLowOil) && (
+                <span className="flex items-center gap-1 text-xs font-semibold text-red-300">
+                  <AlertTriangle className="w-4 h-4 animate-pulse" />
+                  {isOverheating ? 'Перегрев двигателя' : 'Низкое давление масла'}
                 </span>
-                <span className="text-[#3a3f4d]">|</span>
-                <span className="flex items-center gap-1 text-[#f0f3f6] font-bold" title="Игровое время">
-                  <Clock className="w-2.5 h-2.5 text-[#c68a35]" />
-                  {gameTimeStr}
-                </span>
-                <span className="text-[#3a3f4d]">|</span>
-                <span className="flex items-center gap-1 text-[#f0f3f6] font-bold" title="Температура за бортом">
-                  <Thermometer className="w-2.5 h-2.5 text-[#c68a35]" />
-                  {ambientTempStr}
-                </span>
-                {isIcyRoad && (
-                  <>
-                    <span className="text-[#3a3f4d]">|</span>
-                    <span className="flex items-center gap-0.5 text-cyan-400 font-extrabold animate-pulse" title="Внимание: Гололёд / Обледенение дороги!">
-                      <Snowflake className="w-2.5 h-2.5" />
-                      <span>ГОЛОЛЁД</span>
-                    </span>
-                  </>
-                )}
-                <span className="text-[#3a3f4d]">|</span>
-                <span className="flex items-center gap-1 text-[#c68a35] font-bold" title="Компас / Курс">
-                  <Compass className="w-2.5 h-2.5" />
-                  {compassHeading}
-                </span>
-                {Math.abs(gradePercent) >= 2 && (
-                  <>
-                    <span className="text-[#3a3f4d]">|</span>
-                    <span
-                      className="flex items-center gap-0.5 font-mono font-extrabold text-[#c68a35]"
-                      title={gradePercent > 0 ? `Крутой подъём: +${gradePercent}%` : `Спуск: ${gradePercent}%`}
-                    >
-                      <span>{gradePercent > 0 ? '▲' : '▼'}</span>
-                      <span>{gradePercent > 0 ? `+${gradePercent}%` : `${gradePercent}%`}</span>
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Right / Center: Sport RPM Shift Lights or Range & Consumption + Engine State */}
-            <div className="flex items-center gap-2">
-              {theme === 'sport' ? (
-                <div className="flex items-center gap-1.5 bg-[#0b0c0e]/80 px-2 py-1 rounded-[2px] border border-[#2a2e38]">
+              )}
+              {theme === 'sport' && (
+                <div className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#15181f] border border-[#272c36]" title="Индикаторы передач">
                   {[0.6, 0.7, 0.8, 0.88, 0.95].map((thresh, idx) => {
                     const active = rpmRatio >= thresh;
-                    let dotColor = 'bg-[#c68a35]';
-                    if (idx >= 3) dotColor = 'bg-red-500';
-                    return (
-                      <span
-                        key={idx}
-                        className={`w-2 h-1 rounded-none transition-all ${active ? `${dotColor} shadow-[0_0_6px_currentColor] animate-pulse` : 'bg-[#2a2e38]'}`}
-                      />
-                    );
+                    const dotColor = idx >= 3 ? 'bg-red-500' : 'bg-amber-400';
+                    return <span key={idx} className={`w-2.5 h-1.5 rounded-sm ${active ? dotColor : 'bg-[#2a3039]'}`} />;
                   })}
                 </div>
-              ) : (
-                <div className="hidden sm:flex items-center gap-1.5 bg-[#0b0c0e]/80 px-2.5 py-1 rounded-[2px] border border-[#2a2e38] text-[9px] font-mono text-[#cbd5e1]">
-                  <span className="flex items-center gap-1 text-[#c68a35] font-semibold" title="Запас хода">
-                    <Fuel className="w-2.5 h-2.5 text-[#c68a35]" />
-                    {estimatedRangeKm} км
-                  </span>
-                  <span className="text-[#3a3f4d]">|</span>
-                  <span className="flex items-center gap-1 text-[#9ba3af] font-semibold" title="Мгновенный расход">
-                    <Droplet className="w-2.5 h-2.5 text-[#c68a35]" />
-                    {instantConsumptionShort}
-                  </span>
-                </div>
               )}
-
-              <span className={`text-[9px] font-mono font-bold px-2 py-1 rounded-[2px] border ${
-                isEngineRunning 
-                  ? 'text-[#c68a35] bg-[#c68a35]/15 border-[#c68a35]/40' 
-                  : isStalled 
-                  ? 'text-amber-400 bg-amber-950/40 border-amber-500/20 animate-pulse' 
-                  : 'text-red-400 bg-red-950/40 border-red-800/40'
-              }`}>
-                {isEngineRunning ? 'МОТОР ВКЛ' : isStalled ? 'ЗАГЛОХ' : 'МОТОР ВЫКЛ'}
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap text-xs font-mono">
+              <span className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#15181f] border border-[#272c36] text-[#e5e7eb]" title="Календарная дата">
+                <Calendar className="w-3.5 h-3.5 text-amber-400" />{gameDateStr}
               </span>
-
-              {/* Headlights and Right Signal Indicator */}
-              <div className="flex items-center gap-1.5">
-                {playerHeadlightMode !== 'off' && (
-                  <span className="p-1 rounded-[2px] border bg-[#c68a35]/20 text-[#d99a41] border-[#c68a35]/40">
-                    <Lightbulb className="w-3.5 h-3.5" />
-                  </span>
-                )}
-                <span className={`p-1 rounded-[2px] ${playerTurnSignal === 'right' || playerTurnSignal === 'hazard' ? 'bg-[#c68a35]/20 text-[#d99a41] animate-pulse border border-[#c68a35]/40' : 'text-[#5a6272] border border-transparent'}`}>
-                  <ArrowRight className="w-3.5 h-3.5" />
+              <span className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#15181f] border border-[#272c36] text-[#e5e7eb]" title="Игровое время">
+                <Clock className="w-3.5 h-3.5 text-amber-400" />{gameTimeStr}
+              </span>
+              <span className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#15181f] border border-[#272c36] text-[#e5e7eb]" title="Температура за бортом">
+                <Thermometer className="w-3.5 h-3.5 text-amber-400" />{ambientTempStr}
+              </span>
+              {isIcyRoad && (
+                <span className="flex items-center gap-1 px-2 py-1 rounded-md bg-cyan-950/60 border border-cyan-700/60 text-cyan-200 font-bold animate-pulse" title="Внимание: гололёд, дорога может быть скользкой">
+                  <Snowflake className="w-3.5 h-3.5" />Гололёд
                 </span>
-              </div>
+              )}
+              <span className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#15181f] border border-[#272c36] text-[#e5e7eb]" title="Курс">
+                <Compass className="w-3.5 h-3.5 text-amber-400" />{compassHeading}
+              </span>
+              {Math.abs(gradePercent) >= 2 && (
+                <span className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#15181f] border border-[#272c36] text-amber-300 font-bold" title={gradePercent > 0 ? 'Подъём' : 'Спуск'}>
+                  {gradePercent > 0 ? '▲' : '▼'} {gradePercent > 0 ? `+${gradePercent}%` : `${gradePercent}%`}
+                </span>
+              )}
             </div>
           </div>
 
-          {/* MAIN GAUGES SVG CANVAS BENTO CELL */}
-          <div className="w-full bg-[#0b0c0e]/60 border border-[#2a2e38] rounded-[2px] p-2.5 sm:p-3 flex items-center justify-center relative shadow-inner">
-            <svg
-              viewBox="0 0 460 135"
-              className="w-[310px] sm:w-[380px] md:w-[440px] h-[95px] sm:h-[115px] md:h-[135px] overflow-visible"
-            >
+          {/* GAUGES: tachometer | aux gauges, MFD, warning lamps, speed | speedometer */}
+          <div className="flex items-stretch justify-center gap-2 sm:gap-3">
+            <div className="w-[150px] sm:w-[168px] shrink-0 rounded-xl bg-[#08090c] border border-[#1f232c] p-1.5 flex items-center justify-center">
+              <svg viewBox="5 0 140 135" className="w-full h-auto overflow-visible">
               <defs>
                 {/* Dial gradient filters */}
                 <radialGradient id="dialGrad" cx="50%" cy="50%" r="50%">
@@ -827,7 +779,6 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
                   <feComposite in="SourceGraphic" in2="glow" operator="over" />
                 </filter>
               </defs>
-
               {/* ================= GAUGE 1: TACHOMETER (RPM) ================= */}
               <g id="tachometer-gauge" transform="translate(10, 0)">
                 {/* Outer Bezel */}
@@ -913,9 +864,11 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
                   </text>
                 </g>
               </g>
-
-              {/* ================= CENTER CLUSTER: AUX GAUGES & MULTI-FUNCTION DISPLAY ================= */}
-              <g id="aux-gauges" transform="translate(150, 0)">
+              </svg>
+            </div>
+            <div className="w-[262px] sm:w-[300px] shrink-0 rounded-xl bg-[#08090c] border border-[#1f232c] p-1.5 flex items-center justify-center">
+              <svg viewBox="0 0 150 135" className="w-full h-auto overflow-visible">
+                <g id="aux-gauges" transform="translate(0, 0)">
                 {/* 1. OIL PRESSURE / LEVEL GAUGE (LEFT AUX) */}
                 <g transform="translate(25, 23)">
                   <circle cx="0" cy="0" r="18" fill="url(#dialGrad)" stroke="#1e293b" strokeWidth="1.2" />
@@ -1017,20 +970,6 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
                     strokeWidth="0.8"
                   />
 
-                  {/* LCD Top Telemetry Header Bar: Clock | Outside Temp | Compass */}
-                  <g transform="translate(4, 7)">
-                    <text x="0" y="0" fontSize="5" fill="#38bdf8" fontWeight="bold" fontFamily="monospace">
-                      {gameTimeStr}
-                    </text>
-                    <text x="60" y="0" textAnchor="middle" fontSize="5" fill="#f59e0b" fontWeight="bold" fontFamily="monospace">
-                      {ambientTempStr}
-                    </text>
-                    <text x="120" y="0" textAnchor="end" fontSize="5" fill="#10b981" fontWeight="black" fontFamily="monospace">
-                      {compassHeading}
-                    </text>
-                    <line x1="0" y1="2" x2="120" y2="2" stroke="#1e293b" strokeWidth="0.6" />
-                  </g>
-
                   {/* LCD Mode Tabs: [ECO] [RANGE] [TRIP] [SYS] (and [TANK] / [GBO] if equipped) */}
                   {(() => {
                     const availableModes: TripComputerMode[] = ['eco', 'range', 'trip', 'sys'];
@@ -1045,7 +984,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
                     const tabStep = numTabs === 6 ? 20.0 : (numTabs === 5 ? 24.2 : 30.5);
 
                     return (
-                      <g transform="translate(4, 16)">
+                      <g transform="translate(4, 9)">
                         {availableModes.map((m, idx) => {
                           const isSelected = tripMode === m;
                           const tabX = idx * tabStep;
@@ -1090,7 +1029,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
                   })()}
 
                   {/* LCD Main Telemetry Content based on Selected Tab */}
-                  <g transform="translate(6, 29)">
+                  <g transform="translate(6, 22)">
                     {tripMode === 'eco' && (
                       <>
                         <text x="0" y="0" fontSize="5.5" fill="#38bdf8" fontWeight="bold" fontFamily="monospace">
@@ -1150,10 +1089,8 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
                         <text x="116" y="0" textAnchor="end" fontSize="6.5" fill="#f8fafc" fontWeight="900" fontFamily="monospace">
                           {sysVoltageStr} V
                         </text>
-                        <text x="58" y="5" textAnchor="middle" fontSize="3.8" fill={isDiffLocked ? '#f59e0b' : '#94a3b8'} fontFamily="monospace" fontWeight={isDiffLocked ? 'bold' : 'normal'}>
-                          {diffCaps.supported
-                            ? `DIFF: ${diffLockDesc} (МОБ:${dl?.center ? 'ВКЛ' : '0'} З:${dl?.rear ? 'ВКЛ' : '0'} П:${dl?.front ? 'ВКЛ' : '0'})`
-                            : `BATTERY HEALTH: ${batteryCharge}%`}
+                        <text x="58" y="5" textAnchor="middle" fontSize="4.2" fill="#94a3b8" fontFamily="monospace">
+                          {`АКБ: ${batteryCharge}%`}
                         </text>
                       </>
                     )}
@@ -1428,35 +1365,17 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
                   {speedKmh} <tspan fontSize="8" fill="#94a3b8">КМ/Ч</tspan>
                 </text>
 
-                {/* Differential Lock Schematic in Center Display for 4WD / Locked Vehicles */}
-                {diffCaps.supported && (
-                  <g transform="translate(80, 134)" className="cursor-pointer" onClick={handleCycleDiffLock}>
-                    {/* Front Axle */}
-                    <line x1="-10" y1="-3" x2="10" y2="-3" stroke={dl?.front ? '#f59e0b' : '#334155'} strokeWidth="1.2" />
-                    {/* Front Wheels */}
-                    <rect x="-12" y="-4.5" width="2.5" height="3.5" rx="0.5" fill={dl?.front ? '#f59e0b' : '#475569'} />
-                    <rect x="9.5" y="-4.5" width="2.5" height="3.5" rx="0.5" fill={dl?.front ? '#f59e0b' : '#475569'} />
-                    {/* Driveshaft */}
-                    <line x1="0" y1="-3" x2="0" y2="3" stroke={dl?.center ? '#f59e0b' : '#334155'} strokeWidth="1.2" />
-                    {/* Center Diff */}
-                    <circle cx="0" cy="0" r="1.6" fill={dl?.center ? '#f59e0b' : '#1e293b'} stroke={dl?.center ? '#fbbf24' : '#475569'} strokeWidth="0.7" />
-                    {/* Rear Axle */}
-                    <line x1="-10" y1="3" x2="10" y2="3" stroke={dl?.rear ? '#f59e0b' : '#334155'} strokeWidth="1.2" />
-                    {/* Rear Wheels */}
-                    <rect x="-12" y="1.5" width="2.5" height="3.5" rx="0.5" fill={dl?.rear ? '#f59e0b' : '#475569'} />
-                    <rect x="9.5" y="1.5" width="2.5" height="3.5" rx="0.5" fill={dl?.rear ? '#f59e0b' : '#475569'} />
-                    {/* Axle Lock Indicator Dots */}
-                    {dl?.front && <circle cx="0" cy="-3" r="1" fill="#fef08a" />}
-                    {dl?.rear && <circle cx="0" cy="3" r="1" fill="#fef08a" />}
-                    <text x="0" y="8" textAnchor="middle" fontSize="3.2" fill={isDiffLocked ? '#f59e0b' : '#475569'} fontWeight="bold" fontFamily="monospace">
-                      {isDiffLocked ? 'DIFF LOCK' : 'DIFF OPEN'}
-                    </text>
-                  </g>
-                )}
-              </g>
-
+                {/* Digital Speed & Odometer readout in center */}
+                <text x="80" y="122" textAnchor="middle" fontSize="13" fontWeight="900" fill="#f8fafc" fontFamily="monospace" letterSpacing="0.5">
+                  {speedKmh} <tspan fontSize="8" fill="#94a3b8">КМ/Ч</tspan>
+                </text>
+                </g>
+              </svg>
+            </div>
+            <div className="w-[150px] sm:w-[168px] shrink-0 rounded-xl bg-[#08090c] border border-[#1f232c] p-1.5 flex items-center justify-center">
+              <svg viewBox="5 0 140 135" className="w-full h-auto overflow-visible">
               {/* ================= GAUGE 2: SPEEDOMETER ================= */}
-              <g id="speedometer-gauge" transform="translate(310, 0)">
+              <g id="speedometer-gauge" transform="translate(5, 0)">
                 {/* Outer Bezel */}
                 <circle cx="70" cy="70" r="58" fill="url(#dialGrad)" stroke={themeStyles.border.includes('amber') ? '#78350f' : '#1e293b'} strokeWidth="3" />
                 <circle cx="70" cy="70" r="56" fill="none" stroke={themeStyles.dialStroke} strokeWidth="1" strokeOpacity="0.4" />
@@ -1485,355 +1404,238 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
                 {/* Odometer readout */}
                 <rect x="52" y="104" width="36" height="11" rx="2" fill="#020617" stroke="#334155" strokeWidth="0.8" />
                 <text x="70" y="112" textAnchor="middle" fontSize="7" fontWeight="bold" fill="#38bdf8" fontFamily="monospace">
-                  014829
+                  {totalOdoStr}
                 </text>
               </g>
-            </svg>
+              </svg>
+            </div>
           </div>
 
-          {/* BOTTOM QUICK CONTROLS BAR (LIGHTS, SIGNALS, IGNITION, RADIAL MENU) */}
-          <div className="w-full flex items-center justify-center gap-2 pt-2.5 border-t border-[#2a2e38]">
-            {/* Left Signal (Q) */}
-            <button
-              type="button"
-              onClick={() => onToggleTurnSignal?.('left')}
-              className={`px-3 py-1.5 rounded-[2px] border text-[10px] font-bold font-mono flex items-center gap-1 transition-all active:scale-98 cursor-pointer ${
-                playerTurnSignal === 'left' || playerTurnSignal === 'hazard'
-                  ? 'bg-[#c68a35]/30 border-[#c68a35] text-[#d99a41] animate-pulse font-extrabold'
-                  : 'bg-[#0b0c0e] border-[#2a2e38] text-[#9ba3af] hover:text-[#f0f3f6]'
-              }`}
-              title={`Левый поворотник [${kLbl('turnSignalLeft')}]`}
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{kLbl('turnSignalLeft')}</span>
-            </button>
-
-            {/* Hazard */}
-            <button
-              type="button"
-              onClick={() => onToggleTurnSignal?.('hazard')}
-              className={`px-3 py-1.5 rounded-[2px] border text-[10px] font-bold font-mono flex items-center gap-1 transition-all active:scale-98 cursor-pointer ${
-                playerTurnSignal === 'hazard'
-                  ? 'bg-red-950/40 border-red-500 text-red-300 animate-pulse font-extrabold'
-                  : 'bg-[#0b0c0e] border-[#2a2e38] text-[#9ba3af] hover:text-[#f0f3f6]'
-              }`}
-              title={`Аварийка [${kLbl('hazardLights')}]`}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              <span>{kLbl('hazardLights')}</span>
-            </button>
-
-            {/* Right Signal */}
-            <button
-              type="button"
-              onClick={() => onToggleTurnSignal?.('right')}
-              className={`px-3 py-1.5 rounded-[2px] border text-[10px] font-bold font-mono flex items-center gap-1 transition-all active:scale-98 cursor-pointer ${
-                playerTurnSignal === 'right' || playerTurnSignal === 'hazard'
-                  ? 'bg-[#c68a35]/30 border-[#c68a35] text-[#d99a41] animate-pulse font-extrabold'
-                  : 'bg-[#0b0c0e] border-[#2a2e38] text-[#9ba3af] hover:text-[#f0f3f6]'
-              }`}
-              title={`Правый поворотник [${kLbl('turnSignalRight')}]`}
-            >
-              <span>{kLbl('turnSignalRight')}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-
-            <div className="h-5 w-px bg-[#2a2e38] mx-1" />
-
-            {/* Headlights Toggle */}
-            <button
-              type="button"
-              onClick={onToggleHeadlights}
-              className={`px-3 py-1.5 rounded-[2px] border text-[10px] font-bold font-mono flex items-center gap-1 transition-all active:scale-98 cursor-pointer ${
-                playerHeadlightMode === 'high'
-                  ? 'bg-[#c68a35]/40 border-[#c68a35] text-[#f0f3f6] font-extrabold shadow-[0_0_8px_rgba(198,138,53,0.3)]'
-                  : playerHeadlightMode === 'low'
-                  ? 'bg-[#c68a35]/20 border-[#c68a35]/60 text-[#d99a41] font-extrabold shadow-[0_0_8px_rgba(198,138,53,0.2)]'
-                  : 'bg-[#0b0c0e] border-[#2a2e38] text-[#9ba3af] hover:text-[#f0f3f6]'
-              }`}
-              title={`Фары: Ближний / Дальний / Выкл [${kLbl('headlights')}]`}
-            >
-              <Lightbulb className="w-3.5 h-3.5" />
-              <span>{kLbl('headlights')}</span>
-            </button>
-
-            {/* Water Truck Washing Nozzles Button */}
-            {vehicle?.type === 'truck_water' && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (vehicle) {
-                    vehicle.isWashingNozzlesActive = !vehicle.isWashingNozzlesActive;
-                    sound.playButtonPress();
-                  }
-                }}
-                className={`px-3 py-1.5 rounded-xl border text-[10px] font-bold font-mono flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
-                  vehicle.isWashingNozzlesActive
-                    ? isPtoOn(vehicle) && isEngineRunning
-                      ? 'bg-cyan-500/30 border-cyan-400 text-cyan-300 animate-pulse shadow-[0_0_10px_rgba(6,182,212,0.2)] font-extrabold'
-                      : 'bg-amber-500/20 border-amber-500/40 text-amber-300 font-extrabold'
-                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                }`}
-                title={`Поливомоечные сопла: смывать мусор [${kLbl('specialMode')}]`}
-              >
-                <Droplet className="w-3.5 h-3.5 text-cyan-400" />
-                <span>СОПЛА [{kLbl('specialMode')}]: {vehicle.isWashingNozzlesActive ? (isPtoOn(vehicle) && isEngineRunning ? 'ВКЛ' : 'САМОТЁК') : 'ВЫКЛ'}</span>
-              </button>
-            )}
-
-            {/* MTZ Tractor Split Brakes Latch Toggle */}
-            {carType.startsWith('tractor_') && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (vehicle) {
-                    const nextLatch = vehicle.tractorBrakeLatch === false;
-                    vehicle.tractorBrakeLatch = nextLatch;
-                    sound.playButtonPress();
-                  }
-                }}
-                className={`px-3 py-1.5 rounded-xl border text-[10px] font-bold font-mono flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
-                  vehicle.tractorBrakeLatch !== false
-                    ? 'bg-emerald-600/30 border-emerald-500/50 text-emerald-300 shadow-[0_0_8px_rgba(16,185,129,0.2)] font-extrabold'
-                    : 'bg-amber-500/20 border-amber-500/40 text-amber-300 font-extrabold'
-                }`}
-                title={`Блокировка спаренных педалей тормоза МТЗ [${kLbl('tractorBrakeLatch')}]`}
-              >
-                {vehicle.tractorBrakeLatch !== false ? (
-                  <Lock className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <Unlock className="w-3.5 h-3.5 text-amber-400" />
-                )}
-                <span>
-                  ТОРМОЗА [{kLbl('tractorBrakeLatch')}]: {vehicle.tractorBrakeLatch !== false ? 'СБЛОКИР.' : 'РАЗДЕЛЬН.'}
-                </span>
-              </button>
-            )}
-
-            {/* MTZ Live Brake Pedal Indicators */}
-            {carType.startsWith('tractor_') && (
-              <div className="flex items-center gap-1 bg-slate-950/60 border border-slate-800/80 px-2.5 py-1.5 rounded-xl text-[10px] font-bold font-mono text-slate-300">
-                <span className="text-slate-500 text-[8px] mr-1">ПЕДАЛИ:</span>
-                <span className={`px-1.5 py-0.5 rounded transition-all ${((vehicle as any)?._brakeLeftVal > 0.1) ? 'bg-rose-600 text-white font-extrabold scale-105' : 'bg-slate-900 text-slate-500'}`}>
-                  Л [{kLbl('tractorBrakeLeft')}]
-                </span>
-                <span className={`px-1.5 py-0.5 rounded transition-all ${((vehicle as any)?._brakeRightVal > 0.1) ? 'bg-rose-600 text-white font-extrabold scale-105' : 'bg-slate-900 text-slate-500'}`}>
-                  П [{kLbl('tractorBrakeRight')}]
-                </span>
-              </div>
-            )}
-
-            {/* DIFFERENTIAL LOCK AXLE CONTROLS */}
-            {diffCaps.supported && (
-              <div className="flex items-center gap-1 bg-slate-900/90 border border-slate-800 rounded-xl px-2 py-1 shadow-inner">
-                {/* Main Differential Cycle Button */}
+          {/* CONTROLS, GROUPED BY FUNCTION (each control appears once) */}
+          <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {/* Lights and turn signals */}
+            <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2">
+              <span className="text-[10px] uppercase tracking-wider font-bold text-[#8b93a1]">Свет и поворотники</span>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleCycleDiffLock}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
-                    isDiffLocked
-                      ? 'bg-amber-500/25 border border-amber-400 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.25)] font-extrabold'
-                      : 'bg-slate-950/80 border border-slate-800 text-slate-400 hover:text-white'
-                  }`}
-                  title={`Циклическое переключение блокировок дифференциала [${kLbl('diffLock')}]`}
+                  onClick={() => onToggleTurnSignal?.('left')}
+                  className={expandedBtn(playerTurnSignal === 'left' || playerTurnSignal === 'hazard', 'bg-amber-500/25 border-amber-400 text-amber-100 animate-pulse')}
+                  title={`Левый поворотник [${kLbl('turnSignalLeft')}]`}
                 >
-                  <ShieldAlert className={`w-3.5 h-3.5 ${isDiffLocked ? 'text-amber-400 animate-pulse' : 'text-slate-500'}`} />
-                  <span>ДИФФ [{kLbl('diffLock')}]:</span>
-                  <span className={`font-black ${isDiffLocked ? 'text-amber-300' : 'text-slate-500'}`}>
-                    {diffLockDesc}
-                  </span>
+                  <ArrowLeft className="w-4 h-4" />Левый<Kbd>{kLbl('turnSignalLeft')}</Kbd>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleTurnSignal?.('hazard')}
+                  className={expandedBtn(playerTurnSignal === 'hazard', 'bg-red-950/60 border-red-500 text-red-100 animate-pulse')}
+                  title={`Аварийная сигнализация [${kLbl('hazardLights')}]`}
+                >
+                  <AlertTriangle className="w-4 h-4" />Авария<Kbd>{kLbl('hazardLights')}</Kbd>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleTurnSignal?.('right')}
+                  className={expandedBtn(playerTurnSignal === 'right' || playerTurnSignal === 'hazard', 'bg-amber-500/25 border-amber-400 text-amber-100 animate-pulse')}
+                  title={`Правый поворотник [${kLbl('turnSignalRight')}]`}
+                >
+                  Правый<Kbd>{kLbl('turnSignalRight')}</Kbd><ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleHeadlights}
+                  className={expandedBtn(playerHeadlightMode !== 'off', playerHeadlightMode === 'high' ? 'bg-sky-900/60 border-sky-400 text-sky-100' : 'bg-amber-500/20 border-amber-500/70 text-amber-100')}
+                  title={`Фары: ближний / дальний / выкл [${kLbl('headlights')}]`}
+                >
+                  <Lightbulb className="w-4 h-4" />
+                  Фары: {playerHeadlightMode === 'high' ? 'дальний' : playerHeadlightMode === 'low' ? 'ближний' : 'выкл'}
+                  <Kbd>{kLbl('headlights')}</Kbd>
+                </button>
+              </div>
+            </div>
 
-                {/* Per-Axle Direct Toggles */}
-                <div className="flex items-center gap-0.5 ml-1 border-l border-slate-800 pl-1.5">
+            {/* Differential locks */}
+            {diffCaps.supported && (
+              <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-[#8b93a1]">Дифференциал</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleCycleDiffLock}
+                    className={expandedBtn(isDiffLocked, 'bg-amber-500/25 border-amber-400 text-amber-100')}
+                    title={`Переключение блокировок дифференциала [${kLbl('diffLock')}]`}
+                  >
+                    <ShieldAlert className="w-4 h-4" />
+                    {diffLockDesc}
+                    <Kbd>{kLbl('diffLock')}</Kbd>
+                  </button>
                   {diffCaps.hasCenter && (
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAxle('center')}
-                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold transition active:scale-90 cursor-pointer ${
-                        dl?.center
-                          ? 'bg-amber-500 text-slate-950 font-black shadow-sm'
-                          : 'bg-slate-950 text-slate-500 hover:text-slate-300 border border-slate-800'
-                      }`}
-                      title="Межосевая блокировка (МОБ) 50:50"
-                    >
-                      МОБ
-                    </button>
+                    <button type="button" onClick={() => handleToggleAxle('center')} className={expandedBtn(!!dl?.center, 'bg-amber-500/25 border-amber-400 text-amber-100')} title="Межосевая блокировка (МОБ) 50:50">МОБ</button>
                   )}
                   {diffCaps.hasRear && (
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAxle('rear')}
-                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold transition active:scale-90 cursor-pointer ${
-                        dl?.rear
-                          ? 'bg-amber-500 text-slate-950 font-black shadow-sm'
-                          : 'bg-slate-950 text-slate-500 hover:text-slate-300 border border-slate-800'
-                      }`}
-                      title="Межколесная блокировка задней оси (МКБ-З)"
-                    >
-                      МКБ-З
-                    </button>
+                    <button type="button" onClick={() => handleToggleAxle('rear')} className={expandedBtn(!!dl?.rear, 'bg-amber-500/25 border-amber-400 text-amber-100')} title="Межколесная блокировка задней оси (МКБ-З)">МКБ-З</button>
                   )}
                   {diffCaps.hasFront && (
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAxle('front')}
-                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold transition active:scale-90 cursor-pointer ${
-                        dl?.front
-                          ? 'bg-amber-500 text-slate-950 font-black shadow-sm'
-                          : 'bg-slate-950 text-slate-500 hover:text-slate-300 border border-slate-800'
-                      }`}
-                      title="Межколесная блокировка передней оси (МКБ-П)"
-                    >
-                      МКБ-П
-                    </button>
+                    <button type="button" onClick={() => handleToggleAxle('front')} className={expandedBtn(!!dl?.front, 'bg-amber-500/25 border-amber-400 text-amber-100')} title="Межколесная блокировка передней оси (МКБ-П)">МКБ-П</button>
                   )}
                 </div>
               </div>
             )}
 
-            {/* Mechanical Ignition Slot */}
-            {(() => {
-              const t = vehicle.type || '';
-              const requiresMechKey = 
-                t === 'classic_compact' || 
-                t === 'retro_bubble' || 
-                t === 'sedan_classic' || 
-                t === 'wagon_classic' || 
-                t === 'micro_car' ||
-                t === 'muscle_classic' ||
-                t === 'suv_classic_box' ||
-                t === 'offroad_hardcore' ||
-                t.startsWith('tractor_') || 
-                t.startsWith('truck_') ||
-                t === 'van_cargo_old' ||
-                t === 'delivery_truck';
-
-              if (!requiresMechKey) return null;
-
-              const isInserted = !!vehicle.insertedKeyType;
-              const isGoldKey = vehicle.insertedKeyType === 'gold';
-              const keyName = isGoldKey ? 'Золотой' : 'Железный';
-
-              return (
-                <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-[10px] font-mono shrink-0">
-                  <span className="text-slate-500 font-bold">ЗАМОК:</span>
-                  {isInserted ? (
+            {/* Special equipment */}
+            {(vehicle?.type === 'truck_water' || carType.startsWith('tractor_')) && (
+              <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-[#8b93a1]">Оборудование</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {vehicle?.type === 'truck_water' && (
                     <button
                       type="button"
-                      onClick={onTakeOutKey}
-                      className="flex items-center gap-1 text-amber-400 hover:text-amber-300 font-bold cursor-pointer transition active:scale-95 bg-amber-500/10 hover:bg-amber-500/20 px-1.5 py-0.5 rounded-md border border-amber-500/30"
-                      title="Кликните, чтобы вынуть ключ из зажигания"
-                    >
-                      <Key className={`w-3 h-3 ${isGoldKey ? 'text-amber-400' : 'text-slate-300'}`} />
-                      <span>{keyName}</span>
-                      <span className="text-[9px] text-slate-400 font-normal underline">(Вынуть)</span>
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-1">
-                      <span className="text-rose-400 font-bold bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/30">
-                        Щель пуста
-                      </span>
-                      {(() => {
-                        const neededKeyType = getVehicleRequiredKeyType(vehicle);
-                        if (!neededKeyType) return null;
-                        const hasThisKey = hasKeysInInventory.includes(neededKeyType);
-                        if (hasThisKey) {
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => onInsertKey?.(neededKeyType)}
-                              className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-black cursor-pointer transition active:scale-95 bg-emerald-500/20 hover:bg-emerald-500/30 px-2 py-0.5 rounded-md border border-emerald-500/50 shadow-[0_0_8px_rgba(16,185,129,0.2)] animate-pulse"
-                              title="Кликните, чтобы вставить подходящий ключ"
-                            >
-                              <Key className="w-3 h-3 text-emerald-400" />
-                              <span>Вставить</span>
-                            </button>
-                          );
-                        } else {
-                          const isGold = neededKeyType === 'gold';
-                          return (
-                            <span className="text-slate-500 text-[9px] flex items-center gap-1">
-                              (Нужен {isGold ? 'Золотой' : 'Железный'} <Key className="w-2.5 h-2.5 inline" />)
-                            </span>
-                          );
+                      onClick={() => {
+                        if (vehicle) {
+                          vehicle.isWashingNozzlesActive = !vehicle.isWashingNozzlesActive;
+                          sound.playButtonPress();
                         }
-                      })()}
+                      }}
+                      className={expandedBtn(!!vehicle.isWashingNozzlesActive, isPtoOn(vehicle) && isEngineRunning ? 'bg-cyan-900/50 border-cyan-400 text-cyan-100' : 'bg-amber-500/20 border-amber-500/70 text-amber-100')}
+                      title={`Поливомоечные сопла [${kLbl('specialMode')}]`}
+                    >
+                      <Droplet className="w-4 h-4 text-cyan-300" />
+                      Сопла: {vehicle.isWashingNozzlesActive ? (isPtoOn(vehicle) && isEngineRunning ? 'вкл' : 'самотёк') : 'выкл'}
+                      <Kbd>{kLbl('specialMode')}</Kbd>
+                    </button>
+                  )}
+                  {carType.startsWith('tractor_') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (vehicle) {
+                          vehicle.tractorBrakeLatch = vehicle.tractorBrakeLatch === false;
+                          sound.playButtonPress();
+                        }
+                      }}
+                      className={expandedBtn(vehicle.tractorBrakeLatch !== false, 'bg-emerald-900/50 border-emerald-500 text-emerald-100')}
+                      title={`Сцепка педалей тормоза [${kLbl('tractorBrakeLatch')}]`}
+                    >
+                      {vehicle.tractorBrakeLatch !== false ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                      Тормоза: {vehicle.tractorBrakeLatch !== false ? 'сцеплены' : 'раздельно'}
+                      <Kbd>{kLbl('tractorBrakeLatch')}</Kbd>
+                    </button>
+                  )}
+                  {carType.startsWith('tractor_') && (
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#c9d1dc]">
+                      <span className="text-[#8b93a1]">Педали:</span>
+                      <span className={`px-2 py-1 rounded-md border ${((vehicle as any)?._brakeLeftVal > 0.1) ? 'bg-rose-600 border-rose-400 text-white' : 'bg-[#0c0e12] border-[#2a3039] text-[#8b93a1]'}`}>Л<Kbd>{kLbl('tractorBrakeLeft')}</Kbd></span>
+                      <span className={`px-2 py-1 rounded-md border ${((vehicle as any)?._brakeRightVal > 0.1) ? 'bg-rose-600 border-rose-400 text-white' : 'bg-[#0c0e12] border-[#2a3039] text-[#8b93a1]'}`}>П<Kbd>{kLbl('tractorBrakeRight')}</Kbd></span>
                     </div>
                   )}
                 </div>
-              );
-            })()}
-
-            {/* Electronic Taximeter Unit */}
-            {(() => {
-              const taxi = TaxiFleetSystem.getInstance();
-              const order = taxi.activeOrder;
-              if (!order && !taxi.profile.isShiftActive) return null;
-              
-              if (order) {
-                const currentFare = Math.round(
-                  order.baseFare +
-                  (order.distanceDrivenMeters / 1000) * order.ratePerKm +
-                  order.paidWaitingFare
-                );
-                return (
-                  <div className="flex items-center gap-2 bg-amber-950/90 border border-amber-500/70 rounded-xl px-2.5 py-1 text-[10px] font-mono shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.25)]">
-                    <div className="flex items-center gap-1 text-amber-400 font-bold">
-                      <Car className="w-3.5 h-3.5" />
-                      <span className="uppercase tracking-tight hidden sm:inline">ТАКСОМЕТР:</span>
-                    </div>
-                    <span className="text-amber-300 font-black text-xs font-mono">{currentFare} ₽</span>
-                    <span className="text-amber-500/80">|</span>
-                    <span className="text-zinc-300">
-                      {order.stage === 'driving_to_pickup' && 'ПОДАЧА'}
-                      {order.stage === 'waiting_for_passenger' && `ОЖИДАНИЕ (${Math.floor(order.waitingSeconds)}с)`}
-                      {order.stage === 'passenger_boarding' && 'ПОСАДКА'}
-                      {order.stage === 'in_transit' && `${(order.distanceDrivenMeters / 1000).toFixed(1)} км`}
-                      {order.stage === 'passenger_alighting' && 'ВЫСАДКА'}
-                    </span>
-                  </div>
-                );
-              }
-
-              return (
-                <div className="flex items-center gap-1.5 bg-slate-900 border border-emerald-500/40 rounded-xl px-2.5 py-1 text-[10px] font-mono shrink-0">
-                  <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="text-emerald-400 font-bold hidden sm:inline">ТАКСИ: НА ЛИНИИ</span>
-                  <span className="text-emerald-400 font-bold sm:hidden">ТАКСИ</span>
-                </div>
-              );
-            })()}
-
-            {/* Engine Start / Stop (J) */}
-            <button
-              type="button"
-              onClick={onToggleEngine}
-              className={`px-3.5 py-1.5 rounded-xl border text-[10px] font-bold font-mono flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
-                isEngineRunning
-                  ? 'bg-emerald-950/85 border-emerald-500 text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.25)] font-extrabold'
-                  : isStalled
-                  ? 'bg-amber-950/85 border-amber-500 text-amber-300 animate-pulse font-extrabold'
-                  : 'bg-rose-950/85 border-rose-600 text-rose-300'
-              }`}
-              title={`Зажигание: Запустить / Заглушить двигатель [${kLbl('engineToggle')}]`}
-            >
-              <Power className="w-3.5 h-3.5" />
-              <span>{isEngineRunning ? 'СТАРТ' : 'ЗАПУСК'}</span>
-            </button>
-
-            {/* Radial Menu Trigger Button */}
-            {onOpenRadialMenu && (
-              <button
-                type="button"
-                onClick={onOpenRadialMenu}
-                className="px-3 py-1.5 rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:text-white text-[10px] font-bold font-mono flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                title={`Бортовое меню автомобиля [${kLbl('vehicleBoard')}]`}
-              >
-                <Gauge className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="hidden sm:inline">ПРИБОРЫ</span>
-              </button>
+              </div>
             )}
+
+            {/* Ignition, key, taxi and menus */}
+            <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2">
+              <span className="text-[10px] uppercase tracking-wider font-bold text-[#8b93a1]">Запуск и доступ</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onToggleEngine}
+                  className={expandedBtn(false, isEngineRunning
+                    ? 'bg-emerald-950/70 border-emerald-500 text-emerald-100'
+                    : isStalled
+                    ? 'bg-amber-950/70 border-amber-500 text-amber-100 animate-pulse'
+                    : 'bg-rose-950/60 border-rose-600 text-rose-100')}
+                  title={`Зажигание [${kLbl('engineToggle')}]`}
+                >
+                  <Power className="w-4 h-4" />
+                  {isEngineRunning ? 'Заглушить' : isStalled ? 'Запустить снова' : 'Запустить'}
+                  <Kbd>{kLbl('engineToggle')}</Kbd>
+                </button>
+                {onOpenRadialMenu && (
+                  <button
+                    type="button"
+                    onClick={onOpenRadialMenu}
+                    className={expandedBtn(false, '')}
+                    title={`Бортовое меню автомобиля [${kLbl('vehicleBoard')}]`}
+                  >
+                    <Gauge className="w-4 h-4 text-emerald-300" />Бортовое меню<Kbd>{kLbl('vehicleBoard')}</Kbd>
+                  </button>
+                )}
+                {(() => {
+                  const t = vehicle.type || '';
+                  const requiresMechKey =
+                    t === 'classic_compact' || t === 'retro_bubble' || t === 'sedan_classic' || t === 'wagon_classic' ||
+                    t === 'micro_car' || t === 'muscle_classic' || t === 'suv_classic_box' || t === 'offroad_hardcore' ||
+                    t.startsWith('tractor_') || t.startsWith('truck_') || t === 'van_cargo_old' || t === 'delivery_truck';
+                  if (!requiresMechKey) return null;
+
+                  const isInserted = !!vehicle.insertedKeyType;
+                  const isGoldKey = vehicle.insertedKeyType === 'gold';
+                  const keyName = isGoldKey ? 'Золотой' : 'Железный';
+                  const neededKeyType = getVehicleRequiredKeyType(vehicle);
+                  const hasThisKey = !!neededKeyType && hasKeysInInventory.includes(neededKeyType);
+
+                  if (isInserted) {
+                    return (
+                      <button
+                        type="button"
+                        onClick={onTakeOutKey}
+                        className={expandedBtn(true, 'bg-amber-500/15 border-amber-500/60 text-amber-100')}
+                        title="Вынуть ключ из зажигания"
+                      >
+                        <Key className="w-4 h-4" />Ключ: {keyName} · вынуть
+                      </button>
+                    );
+                  }
+                  if (neededKeyType && hasThisKey) {
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => onInsertKey?.(neededKeyType)}
+                        className={expandedBtn(true, 'bg-emerald-900/50 border-emerald-500 text-emerald-100')}
+                        title="Вставить подходящий ключ"
+                      >
+                        <Key className="w-4 h-4" />Вставить ключ
+                      </button>
+                    );
+                  }
+                  return (
+                    <span className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-rose-700/60 bg-rose-950/40 text-xs font-semibold text-rose-200">
+                      <Key className="w-4 h-4" />
+                      Ключ не вставлен{neededKeyType ? ` · нужен ${neededKeyType === 'gold' ? 'золотой' : 'железный'}` : ''}
+                    </span>
+                  );
+                })()}
+                {(() => {
+                  const taxi = TaxiFleetSystem.getInstance();
+                  const order = taxi.activeOrder;
+                  if (!order && !taxi.profile.isShiftActive) return null;
+                  if (order) {
+                    const currentFare = Math.round(
+                      order.baseFare + (order.distanceDrivenMeters / 1000) * order.ratePerKm + order.paidWaitingFare
+                    );
+                    const stageText =
+                      order.stage === 'driving_to_pickup' ? 'подача' :
+                      order.stage === 'waiting_for_passenger' ? `ожидание ${Math.floor(order.waitingSeconds)} с` :
+                      order.stage === 'passenger_boarding' ? 'посадка' :
+                      order.stage === 'in_transit' ? `${(order.distanceDrivenMeters / 1000).toFixed(1)} км` :
+                      order.stage === 'passenger_alighting' ? 'высадка' : '';
+                    return (
+                      <span className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-amber-500/60 bg-amber-950/60 text-xs font-semibold text-amber-200">
+                        <Car className="w-4 h-4" />
+                        <span className="font-mono text-sm font-black text-amber-100">{currentFare} ₽</span>
+                        <span className="text-amber-500/70">·</span>
+                        <span>{stageText}</span>
+                      </span>
+                    );
+                  }
+                  return (
+                    <span className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-emerald-600/50 bg-emerald-950/40 text-xs font-semibold text-emerald-300">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />Такси: на линии
+                    </span>
+                  );
+                })()}
+              </div>
+            </div>
           </div>
         </div>
       )}
