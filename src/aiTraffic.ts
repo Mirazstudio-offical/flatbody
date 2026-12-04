@@ -6,6 +6,7 @@ import { getPropHitbox } from './physics';
 import { SpatialGrid } from './spatialGrid';
 import { performanceConfig } from './performanceConfig';
 import { isRoadSegmentBlocked, calculateGpsRoute } from './navigation';
+import { canVehicleTakeConnection } from './turnFeasibility';
 import { getLevelCrossings, isCrossingApproachOccupied } from './levelCrossingSystem';
 import { onlineManager } from './onlineSystem';
 import { spawnWeatherAwarePedestrianNear, updatePedestriansSystem } from './pedestrianSystem';
@@ -7379,7 +7380,10 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
             !c.targetLaneId.startsWith('road_forest_') &&
             !c.targetLaneId.startsWith('trail_'))
       );
-      const pool = validConns.length > 0 ? validConns : currentLane.connections;
+      const basePool = validConns.length > 0 ? validConns : currentLane.connections;
+      // Prefer turns the vehicle can physically make; keep the full pool if none qualifies
+      const feasibleConns = basePool.filter((c) => canVehicleTakeConnection(car, c));
+      const pool = feasibleConns.length > 0 ? feasibleConns : basePool;
       const gDec = geminiTrafficController.getDecision(car.id);
       const desiredTurn = gDec?.turnChoice || car.plannedTurn || 'straight';
       selectedConn = pool.find((c) => c.turnType === desiredTurn) || pool[0];
@@ -7488,6 +7492,11 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
           }
         }
 
+        // Long vehicles (buses, long trucks) cannot make tight corners: such turns are not chosen
+        if (!canVehicleTakeConnection(car, conn)) {
+          weight = 0.0;
+        }
+
         // Village & Forest dirt trail Exclusion: Normal AI traffic cars NEVER route into village dirt tracks or secluded forest trails
         if (
           conn.targetLaneId &&
@@ -7512,8 +7521,9 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
           r -= s.weight;
         }
       } else {
-        // If all connections lead to blocked roads, fallback to the first connection
-        selectedConn = scored[0].conn;
+        // If all connections lead to blocked roads, fallback to the first connection the vehicle can physically take
+        const geometricallyOk = scored.find((sc) => canVehicleTakeConnection(car, sc.conn));
+        selectedConn = (geometricallyOk || scored[0]).conn;
       }
     }
 
