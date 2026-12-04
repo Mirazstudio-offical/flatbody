@@ -709,7 +709,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
         })()
       ) : (
         /* EXPANDED INSTRUMENT PANEL */
-        <div className="relative flex flex-col gap-2.5 sm:gap-3 p-3 sm:p-4 rounded-2xl bg-[#0c0e12]/95 border border-[#272c36] shadow-2xl text-[#e5e7eb] select-none origin-bottom scale-[0.72] sm:scale-[0.86] md:scale-100 animate-in fade-in duration-150">
+        <div className="relative flex flex-col gap-2.5 sm:gap-3 p-3 sm:p-4 rounded-2xl bg-[#0c0e12]/95 border border-[#272c36] shadow-2xl text-[#e5e7eb] select-none animate-in fade-in duration-150 w-[calc(100vw-16px)] max-w-[760px] max-h-[calc(100dvh-44px)] overflow-y-auto overscroll-contain">
           {/* HEADER: engine state, warnings, clock, ambient temperature, heading, grade */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2 flex-wrap">
@@ -765,8 +765,8 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
           </div>
 
           {/* GAUGES: tachometer | aux gauges, MFD, warning lamps, speed | speedometer */}
-          <div className="flex items-start justify-center gap-2 sm:gap-3">
-            <div className="w-[150px] sm:w-[168px] shrink-0 rounded-xl bg-[#08090c] border border-[#1f232c] p-1.5 flex items-center justify-center">
+          <div className="flex items-center justify-center gap-1.5 sm:gap-3">
+            <div className="flex-[1_1_0] min-w-0 rounded-xl bg-[#08090c] border border-[#1f232c] p-1.5 flex items-center justify-center">
               <svg viewBox="5 0 140 135" className="w-full h-auto overflow-visible">
               <defs>
                 {/* Dial gradient filters */}
@@ -866,7 +866,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
               </g>
               </svg>
             </div>
-            <div className="w-[262px] sm:w-[300px] shrink-0 rounded-xl bg-[#08090c] border border-[#1f232c] p-1.5 flex items-center justify-center">
+            <div className="flex-[1.8_1_0] min-w-0 rounded-xl bg-[#08090c] border border-[#1f232c] p-1.5 flex items-center justify-center">
               <svg viewBox="0 0 150 135" className="w-full h-auto overflow-visible">
                 <g id="aux-gauges" transform="translate(0, 0)">
                 {/* 1. OIL PRESSURE / LEVEL GAUGE (LEFT AUX) */}
@@ -1372,7 +1372,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
                 </g>
               </svg>
             </div>
-            <div className="w-[150px] sm:w-[168px] shrink-0 rounded-xl bg-[#08090c] border border-[#1f232c] p-1.5 flex items-center justify-center">
+            <div className="flex-[1_1_0] min-w-0 rounded-xl bg-[#08090c] border border-[#1f232c] p-1.5 flex items-center justify-center">
               <svg viewBox="5 0 140 135" className="w-full h-auto overflow-visible">
               {/* ================= GAUGE 2: SPEEDOMETER ================= */}
               <g id="speedometer-gauge" transform="translate(5, 0)">
