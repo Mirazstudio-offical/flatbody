@@ -765,7 +765,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
           </div>
 
           {/* GAUGES: tachometer | aux gauges, MFD, warning lamps, speed | speedometer */}
-          <div className="flex items-stretch justify-center gap-2 sm:gap-3">
+          <div className="flex items-start justify-center gap-2 sm:gap-3">
             <div className="w-[150px] sm:w-[168px] shrink-0 rounded-xl bg-[#08090c] border border-[#1f232c] p-1.5 flex items-center justify-center">
               <svg viewBox="5 0 140 135" className="w-full h-auto overflow-visible">
               <defs>
@@ -1412,9 +1412,9 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
           </div>
 
           {/* CONTROLS, GROUPED BY FUNCTION (each control appears once) */}
-          <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-2 items-start">
             {/* Lights and turn signals */}
-            <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2">
+            <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2 h-full min-w-0">
               <span className="text-[10px] uppercase tracking-wider font-bold text-[#8b93a1]">Свет и поворотники</span>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -1456,7 +1456,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
 
             {/* Differential locks */}
             {diffCaps.supported && (
-              <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2">
+              <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2 h-full min-w-0">
                 <span className="text-[10px] uppercase tracking-wider font-bold text-[#8b93a1]">Дифференциал</span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
@@ -1484,7 +1484,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
 
             {/* Special equipment */}
             {(vehicle?.type === 'truck_water' || carType.startsWith('tractor_')) && (
-              <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2">
+              <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2 h-full min-w-0">
                 <span className="text-[10px] uppercase tracking-wider font-bold text-[#8b93a1]">Оборудование</span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {vehicle?.type === 'truck_water' && (
@@ -1533,7 +1533,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
             )}
 
             {/* Ignition, key, taxi and menus */}
-            <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2">
+            <div className="rounded-xl bg-[#11141a] border border-[#272c36] p-2.5 flex flex-col gap-2 h-full min-w-0">
               <span className="text-[10px] uppercase tracking-wider font-bold text-[#8b93a1]">Запуск и доступ</span>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
