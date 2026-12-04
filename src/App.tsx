@@ -8503,54 +8503,12 @@ export default function App() {
             speedKmh={speedKmh}
             hudTick={hudTick}
             gear={gear}
-            isDrifting={isDrifting}
             isHandbraking={inputRef.current.handbrake}
             playerTurnSignal={playerTurnSignal}
             playerHeadlightMode={playerHeadlightMode}
             timeHour={timeHour}
             calendar={calendar}
             weather={weather}
-            onToggleTurnSignal={toggleTurnSignal}
-            onToggleHeadlights={toggleHeadlights}
-            onToggleEngine={handleToggleEngine}
-            onOpenRadialMenu={() => setIsVehicleBoardOpen(true)}
-            onSelectGear={handleSelectGear}
-            onTakeOutKey={() => {
-              const world = worldRef.current;
-              const player = playerRef.current;
-              if (world && player && player.isInVehicle && player.currentVehicleId) {
-                const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
-                if (veh) {
-                  takeOutKeyFromVehicle(player, veh);
-                  setVitalsRefreshTick((t) => t + 1);
-                }
-              }
-            }}
-            hasKeysInInventory={(() => {
-              const player = playerRef.current;
-              if (!player) return [];
-              const keys: ('gold'| 'iron')[] = [];
-              const hasGold = (player.inventory || []).some(i => i && i.itemId === 'car_key_gold') || player.leftHandItem?.itemId === 'car_key_gold'|| player.rightHandItem?.itemId === 'car_key_gold';
-              const hasIron = (player.inventory || []).some(i => i && i.itemId === 'car_key_iron') || player.leftHandItem?.itemId === 'car_key_iron'|| player.rightHandItem?.itemId === 'car_key_iron';
-              if (hasGold) keys.push('gold');
-              if (hasIron) keys.push('iron');
-              return keys;
-            })()}
-            onInsertKey={(keyType) => {
-              const world = worldRef.current;
-              const player = playerRef.current;
-              if (world && player && player.isInVehicle && player.currentVehicleId) {
-                const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
-                if (veh) {
-                  insertKeyToVehicle(player, veh, keyType);
-                  setVitalsRefreshTick((t) => t + 1);
-                }
-              }
-            }}
-            onToggleDiffLock={() => {
-              inputRef.current.diffLockToggle = true;
-            }}
-            onToggleAxleDiffLock={handleToggleAxleDiffLock}
             isMobileTouch={isMobileTouch}
           />
         );
@@ -9296,6 +9254,35 @@ export default function App() {
         onToggleWindow={handleToggleWindow}
         onToggleTrailerHitch={handleToggleTrailerHitch}
         onToggleRoadTrainLights={handleToggleRoadTrainLights}
+        onToggleAxleDiffLock={handleToggleAxleDiffLock}
+        onToggleTractorBrakeLatch={() => {
+          const veh = worldRef.current?.vehicles.find((v) => v.id === playerRef.current?.currentVehicleId);
+          if (!veh) return;
+          veh.tractorBrakeLatch = veh.tractorBrakeLatch === false;
+          sound.playButtonPress();
+          setVitalsRefreshTick((t) => t + 1);
+        }}
+        onToggleWashingNozzles={() => {
+          const veh = worldRef.current?.vehicles.find((v) => v.id === playerRef.current?.currentVehicleId);
+          if (!veh) return;
+          veh.isWashingNozzlesActive = !veh.isWashingNozzlesActive;
+          sound.playButtonPress();
+          setVitalsRefreshTick((t) => t + 1);
+        }}
+        onTakeOutKey={() => {
+          const player = playerRef.current;
+          const veh = worldRef.current?.vehicles.find((v) => v.id === player?.currentVehicleId);
+          if (!player || !veh) return;
+          takeOutKeyFromVehicle(player, veh);
+          setVitalsRefreshTick((t) => t + 1);
+        }}
+        onInsertKey={(keyType) => {
+          const player = playerRef.current;
+          const veh = worldRef.current?.vehicles.find((v) => v.id === player?.currentVehicleId);
+          if (!player || !veh) return;
+          insertKeyToVehicle(player, veh, keyType);
+          setVitalsRefreshTick((t) => t + 1);
+        }}
         onCycleDiffLock={() => {
           inputRef.current.diffLockToggle = true;
         }}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { togglePto, isPtoOn, hasPtoDrive, vehicleHasPto } from '../ptoSystem';
 import { Player, GameWorld } from '../types';
 import { X } from 'lucide-react';
+import { getVehicleRequiredKeyType } from '../items';
 import { sound } from '../audio';
 import { toggleTrailerHitch } from '../physics';
 import { getLiquidNameRu, hasRoadTrainLights, getVehicleDiffCapabilities, cycleVehicleDiffLock } from '../vehicleHelpers';
@@ -30,6 +31,11 @@ interface VehicleBoardMenuProps {
   onCycleDiffLock?: () => void;
   onToggleAC?: () => void;
   onToggleRecirc?: () => void;
+  onToggleAxleDiffLock?: (axle: 'center' | 'rear' | 'front') => void;
+  onToggleTractorBrakeLatch?: () => void;
+  onToggleWashingNozzles?: () => void;
+  onTakeOutKey?: () => void;
+  onInsertKey?: (keyType: 'gold' | 'iron') => void;
 }
 
 export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
@@ -50,7 +56,12 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
   onToggleRoadTrainLights,
   onCycleDiffLock,
   onToggleAC,
-  onToggleRecirc
+  onToggleRecirc,
+  onToggleAxleDiffLock,
+  onToggleTractorBrakeLatch,
+  onToggleWashingNozzles,
+  onTakeOutKey,
+  onInsertKey
 }) => {
   const [, setTick] = useState(0);
   // Close menu on Escape or E key
@@ -114,6 +125,27 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
   const gboOn = veh.fuelSystem?.gboActive !== false;
   const tank = veh.fluidTank;
   const covered = family === 'guard';
+
+  const type = veh.type;
+  const isTractor = type.startsWith('tractor_');
+  const isWaterTruck = type === 'truck_water';
+  const requiresMechKey =
+    ['classic_compact', 'retro_bubble', 'sedan_classic', 'wagon_classic', 'micro_car', 'muscle_classic',
+      'suv_classic_box', 'offroad_hardcore', 'van_cargo_old', 'delivery_truck'].includes(type) ||
+    isTractor || type.startsWith('truck_');
+  const neededKey = getVehicleRequiredKeyType(veh);
+  const keyItemId = neededKey === 'gold' ? 'car_key_gold' : 'car_key_iron';
+  const hasKey = !!neededKey && (
+    (player.inventory || []).some((i) => i?.itemId === keyItemId) ||
+    player.leftHandItem?.itemId === keyItemId ||
+    player.rightHandItem?.itemId === keyItemId
+  );
+  const axles = ([
+    ['center', 'МОБ', diffCaps.hasCenter],
+    ['rear', 'МКБ задняя', diffCaps.hasRear],
+    ['front', 'МКБ передняя', diffCaps.hasFront]
+  ] as const).filter(([, , has]) => diffCaps.supported && has);
+  const showExtras = requiresMechKey || isTractor || isWaterTruck || axles.length > 1;
 
   return (
     <div id="radial-menu-backdrop" className="hw-backdrop" onClick={onClose}>
@@ -359,6 +391,44 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
               );
             })()}
           </Group>
+
+          {showExtras && (
+            <Group title="КЛЮЧ И ОБОРУДОВАНИЕ">
+              {requiresMechKey && (
+                <Cell
+                  label="Ключ"
+                  note={veh.insertedKeyType ? 'в замке' : hasKey ? 'есть с собой' : neededKey ? `нужен ${neededKey === 'gold' ? 'золотой' : 'железный'}` : 'не вставлен'}
+                  lamp={<Lamp on={!!veh.insertedKeyType} tone="amber" />}
+                >
+                  <HwSwitch
+                    family={family}
+                    on={!!veh.insertedKeyType}
+                    label="Ключ зажигания"
+                    onClick={() => {
+                      if (veh.insertedKeyType) onTakeOutKey?.();
+                      else if (neededKey && hasKey) onInsertKey?.(neededKey);
+                      setTick((t) => t + 1);
+                    }}
+                  />
+                </Cell>
+              )}
+              {axles.length > 1 && axles.map(([axle, label]) => (
+                <Cell key={axle} label={label} lamp={<Lamp on={!!dl?.[axle]} tone="red" />}>
+                  <HwSwitch family={family} on={!!dl?.[axle]} label={label} lens="red" onClick={() => { onToggleAxleDiffLock?.(axle); setTick((t) => t + 1); }} />
+                </Cell>
+              ))}
+              {isTractor && (
+                <Cell label="Сцепка тормозов" note={veh.tractorBrakeLatch !== false ? 'сцеплены' : 'раздельно'} lamp={<Lamp on={veh.tractorBrakeLatch !== false} tone="green" />}>
+                  <HwSwitch family={family} on={veh.tractorBrakeLatch !== false} label="Сцепка педалей тормоза" lens="green" onClick={() => { onToggleTractorBrakeLatch?.(); setTick((t) => t + 1); }} />
+                </Cell>
+              )}
+              {isWaterTruck && (
+                <Cell label="Сопла" note={veh.isWashingNozzlesActive ? (hasPtoDrive(veh) ? 'включены' : 'самотёк') : 'выключены'} lamp={<Lamp on={!!veh.isWashingNozzlesActive} tone="blue" />}>
+                  <HwSwitch family={family} on={!!veh.isWashingNozzlesActive} label="Поливомоечные сопла" lens="blue" onClick={() => { onToggleWashingNozzles?.(); setTick((t) => t + 1); }} />
+                </Cell>
+              )}
+            </Group>
+          )}
 
           <Group title="ПРИЦЕП">
             <Cell label="Сцепка" keyHint="H" note={veh.trailerId ? 'сцеплен' : 'расцеплен'} lamp={<Lamp on={!!veh.trailerId} tone="green" />}>
