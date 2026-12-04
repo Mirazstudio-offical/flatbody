@@ -6,7 +6,7 @@ import { VehiclePreviewCanvas } from './VehiclePreviewCanvas';
 import { onlineManager } from '../onlineSystem';
 import { sound } from '../audio';
 import { performanceConfig, DEFAULT_CONFIG, detectGraphicsPreset, PerformanceConfig, GraphicsPresetId } from '../performanceConfig';
-import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset } from '../graphicsSettings';
+import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset, autoTuneGraphics } from '../graphicsSettings';
 import { geminiTrafficController } from '../geminiTrafficDecisions';
 import {
   KEYBIND_GROUPS,
@@ -289,6 +289,8 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
   /* ---------- настройки (те же источники, что в главном меню) ---------- */
   const [tab, setTab] = useState<TabId>('gfx');
   const [perf, setPerf] = useState(() => ({ ...performanceConfig }));
+  const [autoTuningGraphics, setAutoTuningGraphics] = useState(false);
+  const [autoTuneMessage, setAutoTuneMessage] = useState('');
   const [muted, setMuted] = useState<boolean>(() => sound.getMuted());
   const [masterVol, setMasterVol] = useState<number>(() => Math.round(sound.getMasterVolume() * 100));
   const [engineVol, setEngineVol] = useState<number>(() => Math.round(sound.getEngineVolume() * 100));
@@ -305,6 +307,23 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
   const resetPerf = () => {
     applyGfxPatch({ ...DEFAULT_CONFIG });
     setPerf({ ...performanceConfig });
+  };
+  const runGraphicsAutoTune = async () => {
+    if (autoTuningGraphics) return;
+    setAutoTuningGraphics(true);
+    setAutoTuneMessage('Измерение производительности графики...');
+    try {
+      const result = await autoTuneGraphics();
+      setPerf({ ...performanceConfig });
+      setAutoTuneMessage(
+        `Готово: настроено ${result.settingsCount} параметров. Canvas ${Math.round(result.cpuCapacity * 100)}%, WebGL ${Math.round(result.gpuCapacity * 100)}%.`
+      );
+    } catch (error) {
+      console.error('Graphics auto-tuning failed', error);
+      setAutoTuneMessage(`Автонастройка не выполнена: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setAutoTuningGraphics(false);
+    }
   };
   const gfxRow = (it: GfxItem): Row => {
     if (it.kind === 'tg') {
@@ -327,6 +346,9 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
       { t: 'hdr', l: 'Пресет' },
       { t: 'seg', l: 'Быстрая настройка', v: detectGraphicsPreset(perf), o: GFX_PRESET_OPTIONS,
         set: v => { applyGfxPreset(v as GraphicsPresetId); setPerf({ ...performanceConfig }); } },
+      { t: 'btn', l: 'Автонастройка графики', label: autoTuningGraphics ? 'Проверка...' : 'Автонастройка графики',
+        act: () => { void runGraphicsAutoTune(); }, disabled: autoTuningGraphics },
+      ...(autoTuneMessage ? [{ t: 'note' as const, l: autoTuneMessage }] : []),
       { t: 'seg', l: 'Лимит кадров', v: local.fpsLimit, set: v => patchGame({ fpsLimit: v }),
         o: [{ v: 30, label: '30' }, { v: 60, label: '60' }, { v: 120, label: '120' }, { v: 0, label: 'Max' }] },
       ...GFX_GROUPS.flatMap(g => [{ t: 'hdr' as const, l: g.title }, ...g.items.map(gfxRow)]),
