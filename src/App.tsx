@@ -214,6 +214,7 @@ import {
 import { ChatOverlay } from './components/ChatOverlay';
 import { ServerAuthModal } from './components/ServerAuthModal';
 import { onlineManager, OnlineStatus, type AntiCheatLevel, type ServerPlayerSaveRecord } from './onlineSystem';
+import { startBackgroundTicker } from './backgroundTicker';
 import { closeHostSession, openHostSession, getHostSession, type HostAccess } from './hostSession';
 import {
   auth,
@@ -3395,6 +3396,7 @@ export default function App() {
   useEffect(() => {
     let isMounted = true;
     let animationFrameId: number = 0;
+    let stopNetTicker: () => void = () => {};
     let cleanupListeners: (() => void) | null = null;
 
     sound.init();
@@ -3483,7 +3485,6 @@ export default function App() {
       // When user switches tabs, focuses studio chat, or minimizes window,
       // hibernate heavy canvas rendering, pause engine audio and throttle loop to 0-2 FPS.
       let isWindowHibernated = false;
-      let lastHibernationTick = 0;
 
       const clearAllHeldInputs = () => {
         const inp = inputRef.current;
@@ -4486,21 +4487,35 @@ export default function App() {
     let fpsTimer = 0;
     let lastFrameAt = -Infinity;
 
+    // The network must not depend on rendering: requestAnimationFrame stops in hidden tabs,
+    // and the game loop returns early while a menu is open.
+    let lastNetTick = performance.now();
+    stopNetTicker = startBackgroundTicker(() => {
+      const now = performance.now();
+      const dt = Math.min((now - lastNetTick) / 1000, 1);
+      const idle = isWindowHibernated || isMainMenuOpenRef.current || isPauseMenuOpenRef.current;
+      if (!idle) {
+        lastNetTick = now;
+        return;
+      }
+      if (dt < 0.09 || isLoadingRef.current || onlineManager.status === 'disconnected') return;
+      lastNetTick = now;
+      const world = worldRef.current;
+      const player = playerRef.current;
+      if (!world || !player) return;
+      world.player = player;
+      onlineManager.update(dt, world);
+      if (!isMainMenuOpenRef.current) onlineManager.broadcastLocalState(player, world);
+    }, 200);
+
     const gameLoop = (now: number) => {
       if (isMainMenuOpenRef.current || isPauseMenuOpenRef.current || isLoadingRef.current) {
         animationFrameId = requestAnimationFrame(gameLoop);
         return;
       }
 
-      // If page is hidden (user switched tabs, is writing prompt in chat, or browser minimized),
-      // hibernate CPU/GPU rendering: update network heartbeat at max 2 Hz and skip canvas draws
+      // Hidden page: skip simulation and canvas draws (the network keeps running in the ticker above)
       if (isWindowHibernated) {
-        if (now - lastHibernationTick > 500) {
-          lastHibernationTick = now;
-          if (worldRef.current && playerRef.current) {
-            onlineManager.update(0.5, worldRef.current);
-          }
-        }
         animationFrameId = requestAnimationFrame(gameLoop);
         return;
       }
@@ -6261,6 +6276,7 @@ export default function App() {
 
     return () => {
       isMounted = false;
+      stopNetTicker();
       if (animationFrameId) cancelAnimationFrame(animationFrameId);
       if (cleanupListeners) cleanupListeners();
     };
