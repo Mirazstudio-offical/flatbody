@@ -4238,6 +4238,8 @@ export interface InputState {
   brakeLeft?: boolean;  // Separate left brake pedal (for MTZ)
   brakeRight?: boolean; // Separate right brake pedal (for MTZ)
   steeringAxis?: number; // Analog steering input (-1.0 left to +1.0 right) for mobile steering wheel or gamepad
+  moveAxisX?: number; // Analog on-foot direction from the mobile joystick (-1.0 left to +1.0 right)
+  moveAxisY?: number; // Analog on-foot direction from the mobile joystick (-1.0 up to +1.0 down)
   handbrake: boolean;
   jump?: boolean;
   sprint: boolean;

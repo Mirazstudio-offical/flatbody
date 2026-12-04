@@ -1438,6 +1438,15 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   const fireStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lastTouchBtnMsRef = useRef<number>(0);
 
+  // The joystick unmounts in a vehicle and may never receive touchend
+  useEffect(() => {
+    if (!isInVehicle) return;
+    joystickTouchId.current = null;
+    setJoystickActive(false);
+    inputRef.current.moveAxisX = undefined;
+    inputRef.current.moveAxisY = undefined;
+  }, [isInVehicle, inputRef]);
+
   // Reset mobile firing / ADS states cleanly when holstering weapon or entering a vehicle
   useEffect(() => {
     if (isInVehicle || !heldWeaponId) {
@@ -1574,6 +1583,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         inputRef.current.backward = normY > threshold;
         inputRef.current.left = normX < -threshold;
         inputRef.current.right = normX > threshold;
+        // Booleans only give 8 directions; the exact stick vector gives free rotation
+        const isPushed = inputRef.current.forward || inputRef.current.backward || inputRef.current.left || inputRef.current.right;
+        inputRef.current.moveAxisX = isPushed ? normX : undefined;
+        inputRef.current.moveAxisY = isPushed ? normY : undefined;
         break;
       }
     }
@@ -1592,6 +1605,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         inputRef.current.backward = false;
         inputRef.current.left = false;
         inputRef.current.right = false;
+        inputRef.current.moveAxisX = undefined;
+        inputRef.current.moveAxisY = undefined;
         break;
       }
     }

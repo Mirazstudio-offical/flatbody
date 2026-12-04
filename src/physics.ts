@@ -5637,6 +5637,10 @@ export function updatePlayerPedestrianPhysics(
     if (input.backward) moveY += 1;
     if (input.left) moveX -= 1;
     if (input.right) moveX += 1;
+    if ((moveX || moveY) && typeof input.moveAxisX === 'number' && typeof input.moveAxisY === 'number') {
+      moveX = input.moveAxisX;
+      moveY = input.moveAxisY;
+    }
 
     const len = Math.hypot(moveX, moveY);
     const flySpeed = input.sprint ? 800 : 350; // Super fast fly when holding Shift
@@ -5778,6 +5782,10 @@ export function updatePlayerPedestrianPhysics(
     if (input.backward) moveY += 1;
     if (input.left) moveX -= 1;
     if (input.right) moveX += 1;
+    if ((moveX || moveY) && typeof input.moveAxisX === 'number' && typeof input.moveAxisY === 'number') {
+      moveX = input.moveAxisX;
+      moveY = input.moveAxisY;
+    }
   }
 
   const len = Math.hypot(moveX, moveY);

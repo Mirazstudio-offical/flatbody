@@ -1153,6 +1153,8 @@ export default function App() {
 
   const activeWorldRef = useRef<{
     worldId: string;
+    /** Save slot that this session writes into (set on load and on the first save). */
+    saveId?: string;
     worldName: string;
     origin: 'singleplayer' | 'server';
     serverRoomCode?: string;
@@ -1245,6 +1247,7 @@ export default function App() {
   }, []);
 
   const syncSavesToStorage = (updatedSaves: any[]) => {
+    savesRef.current = updatedSaves;
     setSaves(updatedSaves);
     void saveSavesToStorage(updatedSaves);
   };
@@ -1373,8 +1376,15 @@ export default function App() {
         transferCaseMode: v.transferCaseMode
       }));
 
+    // One world keeps one slot: autosave and manual save both rewrite it in place
+    const existingSave =
+      savesRef.current.find(s => s.id === activeMeta.saveId) ||
+      savesRef.current.find(
+        s => (s.worldId || `world_${s.id}`) === targetWorldId && (s.origin || 'singleplayer') === targetOrigin
+      );
+
     const newSave = {
-      id: Date.now().toString() + '_' + Math.random().toString(36).slice(2, 6),
+      id: existingSave?.id || Date.now().toString() + '_' + Math.random().toString(36).slice(2, 6),
       worldId: targetWorldId,
       origin: targetOrigin,
       mapId: 'flatbody',
@@ -1382,7 +1392,7 @@ export default function App() {
       serverRoomCode: targetOrigin === 'server' ? activeMeta.serverRoomCode : undefined,
       serverName: targetOrigin === 'server' ? activeMeta.serverName : undefined,
       isAutosave,
-      name: saveName,
+      name: existingSave?.name || saveName,
       date: `${dateString} в ${timeString}`,
       mode: world.gameMode || 'career',
       playerX: player.x,
@@ -1427,15 +1437,8 @@ export default function App() {
       phoneNotes: getActiveWorldPhoneNotes()
     };
 
-    let updated = [...savesRef.current];
-    if (isAutosave) {
-      // Only overwrite the autosave belonging to THIS specific worldId (never clobber other worlds!)
-      updated = updated.filter(
-        s => !((s.isAutosave || s.name === 'Автосохранение') && (s.worldId || 'legacy') === targetWorldId)
-      );
-    }
-    updated.unshift(newSave);
-    syncSavesToStorage(updated);
+    activeMeta.saveId = newSave.id;
+    syncSavesToStorage([newSave, ...savesRef.current.filter(s => s.id !== newSave.id)]);
     sessionStatsRef.current.lastSaveAt = Date.now();
   };
 
@@ -1846,6 +1849,7 @@ export default function App() {
 
     activeWorldRef.current = {
       worldId: save.worldId || `world_${save.id}`,
+      saveId: save.id,
       worldName: (save.name || 'flatbody').replace(/^Авто ·\s*/, ''),
       origin: 'singleplayer'
     };
@@ -3260,12 +3264,16 @@ export default function App() {
     }
   };
 
+  // The autosave timer must call the latest handleCreateSave, otherwise it writes stale React state (GPS target)
+  const handleCreateSaveRef = useRef(handleCreateSave);
+  handleCreateSaveRef.current = handleCreateSave;
+
   // Periodic autosave based on settings.autoSaveInterval (scoped strictly to active worldId)
   useEffect(() => {
     if (settings.autoSaveInterval <= 0) return;
     const interval = setInterval(() => {
       if (worldRef.current && playerRef.current && !isMainMenuOpenRef.current && !isPauseMenuOpenRef.current) {
-        handleCreateSave('Автосохранение', { isAutosave: true });
+        handleCreateSaveRef.current('Автосохранение', { isAutosave: true });
       }
     }, settings.autoSaveInterval * 1000);
     return () => clearInterval(interval);
@@ -4689,19 +4697,25 @@ export default function App() {
             const cosCam = Math.cos(camera.angle);
             const sinCam = Math.sin(camera.angle);
 
-            if (input.forward) {
+            const hasAnalogMove = typeof input.moveAxisX === 'number' && typeof input.moveAxisY === 'number'
+              && (input.forward || input.backward || input.left || input.right);
+            if (hasAnalogMove) {
+              dx = -input.moveAxisY! * cosCam + input.moveAxisX! * sinCam;
+              dy = -input.moveAxisY! * sinCam - input.moveAxisX! * cosCam;
+            }
+            if (!hasAnalogMove && input.forward) {
               dx += cosCam;
               dy += sinCam;
             }
-            if (input.backward) {
+            if (!hasAnalogMove && input.backward) {
               dx -= cosCam;
               dy -= sinCam;
             }
-            if (input.left) {
+            if (!hasAnalogMove && input.left) {
               dx -= -sinCam;
               dy += cosCam;
             }
-            if (input.right) {
+            if (!hasAnalogMove && input.right) {
               dx += -sinCam;
               dy -= cosCam;
             }
