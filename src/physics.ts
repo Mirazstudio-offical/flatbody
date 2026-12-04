@@ -7771,6 +7771,9 @@ export function updatePlayerNeedsAndVitals(
       player.evacPhase = 'dispatch';
       player.hospitalEvacTimer = 0;
       if (player.isInVehicle) {
+        if (curVehicle) {
+          curVehicle.isPlayerControlled = false;
+        }
         player.isInVehicle = false;
         player.currentVehicleId = null;
       }
@@ -8147,6 +8150,12 @@ export function updatePlayerNeedsAndVitals(
     player.vx = 0;
     player.vy = 0;
     if (player.isInVehicle) {
+      const evacVeh = player.currentVehicleId
+        ? world.vehicles.find((v) => v.id === player.currentVehicleId)
+        : null;
+      if (evacVeh) {
+        evacVeh.isPlayerControlled = false;
+      }
       player.isInVehicle = false;
       player.currentVehicleId = null;
     }

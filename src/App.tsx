@@ -1262,7 +1262,7 @@ export default function App() {
     if (!world || !player) return;
 
     const isAutosave = Boolean(opts?.isAutosave || customName === 'Автосохранение');
-    const isConnectedGuest = onlineManager.status === 'connected' && !onlineManager.isHost;
+    const isConnectedGuest = (onlineManager.status === 'connected' || onlineManager.status === 'connecting') && !onlineManager.isHost;
 
     // Guests on a foreign server cannot manually export/save it; autosave runs only after authentication and if server allows savePlayerData
     if (isConnectedGuest) {
@@ -2705,8 +2705,33 @@ export default function App() {
     };
     onlineManager.onLocalSeatConflict = (vehicleId: string, otherName: string) => {
       const p = playerRef.current;
+      const w = worldRef.current;
       if (!p || !p.isInVehicle || p.currentVehicleId !== vehicleId) return;
-      handleEnterExitVehicle();
+      const veh = w?.vehicles.find((v) => v.id === vehicleId);
+      if (veh) {
+        veh.isPlayerControlled = false;
+        if (p.craneOperatorActive) {
+          veh.craneOperatorActive = false;
+          veh.craneControlMode = false;
+        }
+        const doorAngle = veh.angle - Math.PI / 2;
+        p.x = veh.x + Math.cos(doorAngle) * (veh.width / 2 + 18);
+        p.y = veh.y + Math.sin(doorAngle) * (veh.width / 2 + 18);
+      }
+      p.vx = 0;
+      p.vy = 0;
+      p.isInVehicle = false;
+      p.currentVehicleId = null;
+      p.craneOperatorActive = false;
+      setIsInVehicle(false);
+      setActiveCarName('');
+      setSpeedKmh(0);
+      setPlayerTurnSignal('none');
+      sound.stopEngine();
+      sound.playCarDoor();
+      if (w) {
+        onlineManager.broadcastLocalState(p, w, true);
+      }
       addPlayerNotification(p, `Место водителя уже занял ${otherName}.`, 'warning');
     };
     onlineManager.onGuestTeleported = (x: number, y: number, reason?: string) => {
@@ -3258,12 +3283,16 @@ export default function App() {
       }
       player.isInVehicle = true;
       player.currentVehicleId = newVehicle.id;
+      newVehicle.isPlayerControlled = true;
+      (newVehicle as any).isSyncedTraffic = false;
+      delete (newVehicle as any)._netSync;
       player.x = newVehicle.x;
       player.y = newVehicle.y;
       player.angle = newVehicle.angle;
       setIsInVehicle(true);
       setActiveCarName(config.name);
       sound.playCarDoor();
+      onlineManager.broadcastLocalState(player, world, true);
       addPlayerNotification(player, `Вы сели за руль ${config.name}! Ключ в замке зажигания.`, 'pickup');
       addPlayerNotification(player, newVehicle.powertrainLabel || describePowertrain(newVehicle), 'info');
     } else {
@@ -3543,6 +3572,10 @@ export default function App() {
         } else {
           isWindowHibernated = false;
           lastTime = performance.now();
+          onlineManager.onTabVisible();
+          if (worldRef.current && playerRef.current) {
+            onlineManager.broadcastLocalState(playerRef.current, worldRef.current, true);
+          }
         }
       };
 
@@ -4505,7 +4538,24 @@ export default function App() {
     let lastFrameAt = -Infinity;
 
     const gameLoop = (now: number) => {
-      if (isMainMenuOpenRef.current || isPauseMenuOpenRef.current || isLoadingRef.current) {
+      if (isMainMenuOpenRef.current || isLoadingRef.current) {
+        animationFrameId = requestAnimationFrame(gameLoop);
+        return;
+      }
+
+      if (isPauseMenuOpenRef.current) {
+        if (onlineManager.status === 'connected' && worldRef.current && playerRef.current) {
+          const pauseDt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.1);
+          lastTime = now;
+          onlineManager.update(pauseDt, worldRef.current);
+          onlineSyncTimerRef.current += pauseDt;
+          if (onlineSyncTimerRef.current >= 0.2) {
+            onlineSyncTimerRef.current = 0;
+            onlineManager.broadcastLocalState(playerRef.current, worldRef.current);
+          }
+        } else {
+          lastTime = now;
+        }
         animationFrameId = requestAnimationFrame(gameLoop);
         return;
       }
@@ -4517,6 +4567,7 @@ export default function App() {
           lastHibernationTick = now;
           if (worldRef.current && playerRef.current) {
             onlineManager.update(0.5, worldRef.current);
+            onlineManager.broadcastLocalState(playerRef.current, worldRef.current);
           }
         }
         animationFrameId = requestAnimationFrame(gameLoop);
@@ -4651,7 +4702,7 @@ export default function App() {
 
         // 2 & 3. Update Traffic Lights, Moving Trains & Railway Signaling
         // Network Guests do not run local AI traffic or pedestrian spawners; they receive authoritative traffic_sync from Host.
-        const isNetworkGuest = onlineManager.status === 'connected' && !onlineManager.isHost;
+        const isNetworkGuest = (onlineManager.status === 'connected' || onlineManager.status === 'connecting') && !onlineManager.isHost;
         const tAiStart = performance.now();
         updateTrafficLights(world.intersections, dt);
         TrainSystem.update(world, dt, player.x, player.y, player);
@@ -5191,7 +5242,7 @@ export default function App() {
 
           // Authoritative remote-player and host-synced traffic vehicles are interpolated by onlineManager.update();
           // skipping full local physics & spatial queries avoids fighting network positions and cuts guest CPU cost.
-          if ((veh as any).isRemoteControlled || (isNetworkGuest && (veh as any).isSyncedTraffic)) {
+          if (!veh.isPlayerControlled && ((veh as any).isRemoteControlled || (isNetworkGuest && (veh as any).isSyncedTraffic))) {
             continue;
           }
 
@@ -5332,6 +5383,32 @@ export default function App() {
               const speedRatio = Math.min(1.0, speedAbs / 500);
               camera.targetZoom = (1.15 - speedRatio * 0.30) * userZoomFactorRef.current;
             }
+          }
+        }
+
+        if (player.isInVehicle && !playerCar) {
+          const fallbackVeh = player.currentVehicleId
+            ? world.vehicles.find((v) => v.id === player.currentVehicleId)
+            : null;
+          if (fallbackVeh && !(fallbackVeh as any).isRemoteControlled) {
+            fallbackVeh.isPlayerControlled = true;
+            (fallbackVeh as any).isSyncedTraffic = false;
+            delete (fallbackVeh as any)._netSync;
+            playerCar = fallbackVeh;
+            player.x = fallbackVeh.x;
+            player.y = fallbackVeh.y;
+            camera.targetX = fallbackVeh.x;
+            camera.targetY = fallbackVeh.y;
+            camera.targetAngle = fallbackVeh.angle;
+          } else {
+            player.isInVehicle = false;
+            player.currentVehicleId = null;
+            player.craneOperatorActive = false;
+            setIsInVehicle(false);
+            setActiveCarName('');
+            setSpeedKmh(0);
+            setPlayerTurnSignal('none');
+            sound.stopEngine();
           }
         }
 
@@ -5633,9 +5710,19 @@ export default function App() {
 
           // Force unmount from vehicle if trapped inside
           if (player.isInVehicle) {
+            const evacVeh = player.currentVehicleId
+              ? world.vehicles.find((v) => v.id === player.currentVehicleId)
+              : null;
+            if (evacVeh) {
+              evacVeh.isPlayerControlled = false;
+            }
             player.isInVehicle = false;
             player.currentVehicleId = null;
+            player.craneOperatorActive = false;
             setIsInVehicle(false);
+            setActiveCarName('');
+            sound.stopEngine();
+            onlineManager.broadcastLocalState(player, world, true);
           }
 
           if (!player.evacStartPos) {
@@ -6910,11 +6997,24 @@ export default function App() {
         // Note: engine running state and current gear are preserved on the vehicle object
         sound.stopEngine();
         sound.playCarDoor();
+        onlineManager.broadcastLocalState(player, world, true);
+      } else {
+        player.vx = 0;
+        player.vy = 0;
+        player.isInVehicle = false;
+        player.currentVehicleId = null;
+        player.craneOperatorActive = false;
+        setIsInVehicle(false);
+        setActiveCarName('');
+        setSpeedKmh(0);
+        setPlayerTurnSignal('none');
+        sound.stopEngine();
+        onlineManager.broadcastLocalState(player, world, true);
       }
     } else {
-      // Prefer explicitly pointed vehicle; fallback to closest within radius
+      // Prefer explicitly pointed vehicle; only accept vehicles still present in world.vehicles
       let closestVeh: Vehicle | null = targetVehicle
-        ? (world.vehicles.find((v) => v.id === targetVehicle.id) || targetVehicle)
+        ? (world.vehicles.find((v) => v.id === targetVehicle.id) || null)
         : null;
 
       if (!closestVeh) {
@@ -6936,7 +7036,7 @@ export default function App() {
         }
 
         // Online: the driver seat is taken when another player already sits behind the wheel
-        if (onlineManager.status === 'connected') {
+        if (onlineManager.status === 'connected' || onlineManager.status === 'connecting') {
           const remoteDriver = onlineManager.getRemoteDriverOf(closestVeh.id);
           if (remoteDriver) {
             sound.playAlert();
@@ -6944,11 +7044,13 @@ export default function App() {
             return;
           }
         }
-        // A stale "driven by a remote player" mark must not follow the vehicle once its driver is gone
+        // A stale "driven by a remote player" or synced-traffic mark must not block local control
         if ((closestVeh as any).isRemoteControlled) {
           (closestVeh as any).isRemoteControlled = false;
           delete (closestVeh as any).remoteDriverName;
         }
+        (closestVeh as any).isSyncedTraffic = false;
+        delete (closestVeh as any)._netSync;
 
         const canUnlock = playerHasKeyForVehicle(player, closestVeh);
         if (closestVeh.isLocked) {
@@ -7021,6 +7123,12 @@ export default function App() {
           setGear('N');
         }
 
+        if (player.isFlying) {
+          player.isFlying = false;
+          isFlyingRef.current = false;
+        }
+        player.z = 0;
+        player.vz = 0;
         player.isInVehicle = true;
         player.currentVehicleId = closestVeh.id;
         player.insideBusId = null;
@@ -7035,6 +7143,10 @@ export default function App() {
         const cfg = CAR_CONFIGS[closestVeh.type] || CAR_CONFIGS.sedan;
         setActiveCarName(cfg?.name || 'Автомобиль');
         sound.playCarDoor();
+        onlineManager.broadcastLocalState(player, world, true);
+      } else if (targetVehicle) {
+        sound.playAlert();
+        addPlayerNotification(player, 'Транспорт уже отъехал или исчез.', 'info');
       }
     }
   };
@@ -7053,7 +7165,7 @@ export default function App() {
       case 'enter_bus_saloon': {
         const busData = target.data?.bus || target.data;
         const door = target.data?.door;
-        const bus = busData as Vehicle;
+        const bus = busData?.id ? (world.vehicles.find((v) => v.id === busData.id) || null) : null;
         if (bus) {
           setFadeActive(true);
           sound.playCarDoor();
@@ -7095,6 +7207,7 @@ export default function App() {
           camera.zoom = 2.4 * userZoomFactorRef.current;
           camera.targetZoom = 2.4 * userZoomFactorRef.current;
 
+          onlineManager.broadcastLocalState(p, world, true);
           setTimeout(() => {
             setFadeActive(false);
           }, 180);
@@ -7135,6 +7248,7 @@ export default function App() {
           camera.zoom = 1.3 * userZoomFactorRef.current;
           camera.targetZoom = 1.3 * userZoomFactorRef.current;
 
+          onlineManager.broadcastLocalState(p, world, true);
           setTimeout(() => {
             setFadeActive(false);
           }, 180);
@@ -7142,6 +7256,7 @@ export default function App() {
           p.insideBusId = null;
           p.sittingState = null;
           (p as any)._parentTrack = undefined;
+          onlineManager.broadcastLocalState(p, world, true);
         }
         break;
       }
@@ -7343,14 +7458,21 @@ export default function App() {
         break;
 
       case 'enter_crane_cab': {
-        const veh = (target.data && target.data.id) ? (world.vehicles.find(v => v.id === target.data.id) || target.data) : null;
+        const veh = (target.data && target.data.id) ? (world.vehicles.find(v => v.id === target.data.id) || null) : null;
         if (veh) {
-          const remoteOperator = onlineManager.status === 'connected' ? onlineManager.getRemoteDriverOf(veh.id) : null;
+          const remoteOperator =
+            onlineManager.status === 'connected' || onlineManager.status === 'connecting'
+              ? onlineManager.getRemoteDriverOf(veh.id)
+              : null;
           if (remoteOperator) {
             sound.playAlert();
             addPlayerNotification(p, `Кабина занята: ${remoteOperator.name}.`, 'warning');
             break;
           }
+          (veh as any).isSyncedTraffic = false;
+          delete (veh as any)._netSync;
+          (veh as any).isRemoteControlled = false;
+          delete (veh as any).remoteDriverName;
           p.isInVehicle = true;
           p.currentVehicleId = veh.id;
           p.craneOperatorActive = true;
@@ -7359,6 +7481,7 @@ export default function App() {
           veh.isPlayerControlled = true;
           setIsInVehicle(true);
           sound.playCarDoor();
+          onlineManager.broadcastLocalState(p, world, true);
           addPlayerNotification(p, 'Вы заняли рабочее место крановщика КС-3577 (кабина на поворотной платформе)', 'info');
           setVitalsRefreshTick(t => t + 1);
         }
@@ -8549,6 +8672,19 @@ export default function App() {
           const veh = world.vehicles.find((v) => v.id === player.currentVehicleId) ||
             world.vehicles.find((v) => isVehicleCraneTruck(v) && Math.hypot(v.x - player.x, v.y - player.y) < 150);
           if (veh) {
+            const remoteOperator =
+              onlineManager.status === 'connected' || onlineManager.status === 'connecting'
+                ? onlineManager.getRemoteDriverOf(veh.id)
+                : null;
+            if (remoteOperator) {
+              sound.playAlert();
+              addPlayerNotification(player, `Кабина занята: ${remoteOperator.name}.`, 'warning');
+              return;
+            }
+            (veh as any).isSyncedTraffic = false;
+            delete (veh as any)._netSync;
+            (veh as any).isRemoteControlled = false;
+            delete (veh as any).remoteDriverName;
             player.isInVehicle = true;
             player.currentVehicleId = veh.id;
             player.craneOperatorActive = true;
@@ -8557,6 +8693,7 @@ export default function App() {
             veh.isPlayerControlled = true;
             setIsInVehicle(true);
             sound.playCarDoor();
+            onlineManager.broadcastLocalState(player, world, true);
             addPlayerNotification(player, 'Вы заняли рабочее место крановщика КС-3577 (кабина на поворотной платформе)', 'info');
             setVitalsRefreshTick((t) => t + 1);
           }

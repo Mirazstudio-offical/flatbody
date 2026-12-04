@@ -129,7 +129,11 @@ export interface RemotePlayerState {
   busLocalY?: number;
   busRelAngle?: number;
 
-  // Metadata
+  // Metadata & ordering
+  seq?: number;
+  sessionNonce?: string;
+  seatEnteredAt?: number;
+  isHost?: boolean;
   lastUpdated: number;
   ping?: number;
   cash?: number;
@@ -471,10 +475,28 @@ class OnlineManager {
   /** Fired when two players ended up in the driver seat of the same vehicle and the local one must give it up. */
   public onLocalSeatConflict?: (vehicleId: string, otherName: string) => void;
 
-  // Driver-seat arbitration state
+  // Driver-seat arbitration & monotonic sync state
   private localDrivenVehicleId: string | null = null;
+  private localSeatEnteredAt: number = 0;
+  private lastSyncedInVehicle: boolean = false;
+  private lastSyncedVehId: string | null = null;
   private activeRemoteVehIds: Set<string> = new Set();
   private flaggedRemoteVehIds: Set<string> = new Set();
+  private localSyncSeq: number = 0;
+  private localSessionNonce: string = '';
+  private peerSyncSeq: Map<string, { nonce: string; seq: number }> = new Map();
+  private peerLastActivityAt: Map<string, number> = new Map();
+  private peerIceDisconnectSince: Map<string, number> = new Map();
+
+  // Host/Guest liveness & background heartbeat state
+  private hostHandshakeCompleted: boolean = false;
+  private hasBroadcastHostLink: boolean = false;
+  private lastHostActivityAt: number = 0;
+  private connectStartedAt: number = 0;
+  private lastHostPingSentAt: number = 0;
+  private lastHostReconnectAt: number = 0;
+  private hostVisibleProbeDeadlineAt: number = 0;
+  private bgNetworkIntervalId: number | null = null;
 
   private peerAntiCheatMap: Map<string, { lastX: number; lastY: number; lastTime: number; lastCash?: number; violations: number }> = new Map();
   public lastTrafficSync: { trafficEnabled?: boolean; receivedAt?: number; seq?: number; vehicles: SyncTrafficVehicle[]; pedestrians: SyncPedestrian[] } | null = null;
@@ -632,6 +654,19 @@ class OnlineManager {
     this.isHost = asHost;
     this.isWsClient = isWsTarget;
     this.activeHostPeerId = isWsTarget ? 'dedicated_host' : `m2d_${cleanCode}_host`;
+    this.localSyncSeq = 0;
+    this.localSessionNonce = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    this.localSeatEnteredAt = 0;
+    this.lastSyncedInVehicle = false;
+    this.lastSyncedVehId = null;
+    this.hostHandshakeCompleted = asHost;
+    this.hasBroadcastHostLink = false;
+    this.connectStartedAt = Date.now();
+    this.lastHostActivityAt = Date.now();
+    this.lastHostPingSentAt = 0;
+    this.lastHostReconnectAt = 0;
+    this.hostVisibleProbeDeadlineAt = 0;
+    this.startBackgroundNetworkLoop();
     this.notify();
 
     // Dedicated Node.js WebSocket server connection
@@ -645,7 +680,7 @@ class OnlineManager {
 
         socket.onopen = () => {
           if (this.ws !== socket) return;
-          this.status = 'connected';
+          this.lastHostActivityAt = Date.now();
           this.errorMessage = null;
           try {
             socket.send(
@@ -676,6 +711,7 @@ class OnlineManager {
           if (this.status !== 'connected') {
             this.status = 'error';
             this.errorMessage = `Не удалось подключиться к серверу ${wsUrl}`;
+            this.stopBackgroundNetworkLoop();
             this.notify();
           }
         };
@@ -691,12 +727,14 @@ class OnlineManager {
             this.errorMessage = reason;
             this.authState = 'kicked';
             this.authKickReason = reason;
+            this.stopBackgroundNetworkLoop();
             this.notify();
           }
         };
       } catch (err: any) {
         this.status = 'error';
         this.errorMessage = err?.message || `Ошибка подключения к ${wsUrl}`;
+        this.stopBackgroundNetworkLoop();
         this.notify();
       }
       return;
@@ -740,16 +778,19 @@ class OnlineManager {
       });
 
       this.peer.on('open', (id) => {
+        if (this.status === 'disconnected' || this.status === 'error') return;
         this.localPeerId = id;
-        this.status = 'connected';
         this.errorMessage = null;
 
         if (this.isHost) {
+          this.status = 'connected';
+          this.hostHandshakeCompleted = true;
           this.authState = 'authenticated';
           this.activeNickByPeer.set(id, normalizeServerNick(this.localPlayerName));
           this.addSystemMessage(`Вы создали комнату «${this.roomCode}» (Хост). Ожидание игроков...`);
         } else {
-          // Connect directly to host and send join handshake over BroadcastChannel too (for multi-tab)
+          // Guest stays in 'connecting' until Host acknowledges join (auth_challenge / auth_result / room_info)
+          this.connectStartedAt = Date.now();
           this.connectToPeer(hostPeerId);
           if (this.broadcastChannel) {
             try {
@@ -767,7 +808,7 @@ class OnlineManager {
         this.notify();
       });
 
-      // Handle incoming peer connections (Host receives clients, or mesh clients receive peers)
+      // Handle incoming peer connections (Host receives clients)
       this.peer.on('connection', (conn) => {
         this.setupConnectionHandlers(conn);
       });
@@ -782,6 +823,7 @@ class OnlineManager {
           this.errorMessage = `Код комнаты «${cleanCode}» уже занят другим сервером. Выберите другой код.`;
           this.authState = 'kicked';
           this.authKickReason = this.errorMessage;
+          this.stopBackgroundNetworkLoop();
           this.destroyPeerOnly();
           this.notify();
           return;
@@ -790,8 +832,7 @@ class OnlineManager {
         // 2. Client could not reach host -> Never hijack as host; report server offline cleanly
         if (errType === 'peer-unavailable') {
           if (!this.isHost && errMsg.includes(hostPeerId)) {
-            // If BroadcastChannel already authenticated us (local multi-tab host), ignore PeerJS cloud miss
-            if (this.authState === 'authenticated' || this.authChallenge) {
+            if (this.hasBroadcastHostLink && (this.hostHandshakeCompleted || this.authChallenge)) {
               return;
             }
             const reason = `Сервер «${cleanCode}» не найден или хост уже завершил сессию.`;
@@ -799,24 +840,48 @@ class OnlineManager {
             this.errorMessage = reason;
             this.authState = 'kicked';
             this.authKickReason = reason;
+            this.authKickTitle = 'Сервер недоступен';
             this.authChallenge = null;
+            this.stopBackgroundNetworkLoop();
             this.destroyPeerOnly();
             this.notify();
             return;
           }
-          // Non-fatal: if another remote client disconnected, ignore
           return;
         }
 
-        // 3. Network or socket issues: BroadcastChannel keeps local tabs running smoothly
-        if (this.broadcastChannel) {
-          this.status = 'connected';
-          this.errorMessage = null;
+        // 3. If local multi-tab BroadcastChannel link with Host is genuinely established, keep running
+        if (!this.isHost && this.hasBroadcastHostLink && this.hostHandshakeCompleted) {
+          return;
+        }
+
+        // 4. Host with active WebRTC connections can survive temporary signaling disconnects
+        if (this.isHost && this.connections.size > 0 && (errType === 'network' || errType === 'server-error' || errType === 'socket-error' || errType === 'disconnected')) {
+          return;
+        }
+
+        // 5. Guest already connected to host over an open WebRTC channel can survive signaling blips
+        const hostConn = this.connections.get(hostPeerId);
+        if (!this.isHost && this.hostHandshakeCompleted && hostConn?.open && (errType === 'network' || errType === 'server-error' || errType === 'socket-error' || errType === 'disconnected')) {
+          return;
+        }
+
+        // 6. Otherwise fail cleanly instead of trapping guest in an isolated world
+        if (!this.isHost && !this.hostHandshakeCompleted) {
+          const reason = `Ошибка подключения к серверу: ${errMsg || errType}`;
+          this.status = 'error';
+          this.errorMessage = reason;
+          this.authState = 'kicked';
+          this.authKickReason = reason;
+          this.authKickTitle = 'Ошибка подключения';
+          this.authChallenge = null;
+          this.stopBackgroundNetworkLoop();
+          this.destroyPeerOnly();
           this.notify();
           return;
         }
 
-        if (this.connections.size === 0 && !this.broadcastChannel) {
+        if (this.connections.size === 0 && !this.hasBroadcastHostLink) {
           this.status = 'error';
           this.errorMessage = `Сетевая ошибка: ${errMsg || errType}`;
           this.notify();
@@ -824,31 +889,396 @@ class OnlineManager {
       });
 
       this.peer.on('disconnected', () => {
-        if (this.status === 'connected' && this.peer && !this.peer.destroyed) {
-          try {
-            this.peer.reconnect();
-          } catch {}
+        if ((this.status === 'connected' || this.status === 'connecting') && this.peer && !this.peer.destroyed) {
+          const now = Date.now();
+          if (now - this.lastHostReconnectAt > 2500) {
+            this.lastHostReconnectAt = now;
+            try {
+              this.peer.reconnect();
+            } catch {}
+          }
         }
       });
     } catch (err: any) {
-      // Fallback: If BroadcastChannel is working, we can still be connected locally
-      if (this.broadcastChannel) {
-        this.status = 'connected';
-        this.addSystemMessage(`Комната «${this.roomCode}» активна в локальном режиме!`);
+      if (this.isHost) {
+        if (this.broadcastChannel) {
+          this.status = 'connected';
+          this.hostHandshakeCompleted = true;
+          this.addSystemMessage(`Комната «${this.roomCode}» активна в локальном режиме!`);
+        } else {
+          this.status = 'error';
+          this.errorMessage = err.message || 'Ошибка подключения к сети';
+          this.stopBackgroundNetworkLoop();
+        }
       } else {
         this.status = 'error';
         this.errorMessage = err.message || 'Ошибка подключения к сети';
+        this.authState = 'kicked';
+        this.authKickReason = this.errorMessage;
+        this.stopBackgroundNetworkLoop();
       }
       this.notify();
     }
   }
 
+  private getIceState(conn: DataConnection | undefined): string {
+    if (!conn) return 'closed';
+    const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+    return pc?.iceConnectionState || pc?.connectionState || (conn.open ? 'connected' : 'closed');
+  }
+
+  private isConnectionDead(conn: DataConnection | undefined): boolean {
+    if (!conn || !conn.open) return true;
+    const ice = this.getIceState(conn);
+    return ice === 'failed' || ice === 'closed';
+  }
+
+  private removePeer(peerId: string, systemMessage?: string, announceLeaveOnHost: boolean = true) {
+    if (!peerId) return;
+    const player = this.remotePlayers.get(peerId);
+    const hadAnyState =
+      Boolean(player) ||
+      this.connections.has(peerId) ||
+      this.fastConnections.has(peerId) ||
+      this.authenticatedPeers.has(peerId) ||
+      this.pendingAuthPeers.has(peerId) ||
+      this.activeNickByPeer.has(peerId);
+
+    const ctrlConn = this.connections.get(peerId);
+    if (ctrlConn) {
+      this.connections.delete(peerId);
+      try { ctrlConn.close(); } catch {}
+    }
+    const fastConn = this.fastConnections.get(peerId);
+    if (fastConn) {
+      this.fastConnections.delete(peerId);
+      try { fastConn.close(); } catch {}
+    }
+
+    this.knownTrafficVehByPeer.delete(peerId);
+    this.knownTrafficPedByPeer.delete(peerId);
+    this.lastAppliedRemoteDamageAt.delete(peerId);
+    this.authenticatedPeers.delete(peerId);
+    this.pendingAuthPeers.delete(peerId);
+    this.activeNickByPeer.delete(peerId);
+    this.peerAntiCheatMap.delete(peerId);
+    this.peerLastActivityAt.delete(peerId);
+    this.peerSyncSeq.delete(peerId);
+    this.peerIceDisconnectSince.delete(peerId);
+    this.speechBubbles.delete(peerId);
+
+    Array.from(this.relayThrottleByPair.keys()).forEach((k) => {
+      if (k.startsWith(`${peerId}->`) || k.endsWith(`->${peerId}`)) {
+        this.relayThrottleByPair.delete(k);
+      }
+    });
+
+    if (player) {
+      this.remotePlayers.delete(peerId);
+      this.remotePlayersDirty = true;
+    }
+
+    if (this.isHost && announceLeaveOnHost && (player || hadAnyState)) {
+      const leaveName = player?.name || 'Игрок';
+      this.broadcastPacket({
+        type: 'leave',
+        packetId: this.nextPacketId(),
+        peerId,
+        name: leaveName
+      });
+    }
+
+    if (systemMessage) {
+      this.addSystemMessage(systemMessage);
+    }
+    if (hadAnyState) {
+      this.notify();
+    }
+  }
+
+  private startBackgroundNetworkLoop() {
+    this.stopBackgroundNetworkLoop();
+    if (typeof window === 'undefined') return;
+    this.bgNetworkIntervalId = window.setInterval(() => {
+      this.backgroundHeartbeatTick();
+    }, 1000);
+  }
+
+  private stopBackgroundNetworkLoop() {
+    if (this.bgNetworkIntervalId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.bgNetworkIntervalId);
+      this.bgNetworkIntervalId = null;
+    }
+  }
+
+  private backgroundHeartbeatTick() {
+    if (this.status !== 'connected' && this.status !== 'connecting') return;
+    const now = Date.now();
+
+    // 1. Auto-reconnect PeerJS signaling websocket if dropped
+    if (this.peer && !this.peer.destroyed && this.peer.disconnected) {
+      if (now - this.lastHostReconnectAt > 3000) {
+        this.lastHostReconnectAt = now;
+        try { this.peer.reconnect(); } catch {}
+      }
+    }
+
+    // 2. Guest connection startup timeout & host liveness checks (works even when tab hidden or paused!)
+    if (!this.isHost) {
+      if (this.status === 'connecting' && !this.hostHandshakeCompleted) {
+        const waitingAuthModal =
+          this.authState === 'pending_register' || this.authState === 'pending_login';
+        if (!waitingAuthModal && this.connectStartedAt > 0 && now - this.connectStartedAt > 12000) {
+          const reason = `Сервер «${this.roomCode}» не отвечает. Проверьте код комнаты или статус хоста.`;
+          this.leaveRoom();
+          this.status = 'error';
+          this.errorMessage = reason;
+          this.authState = 'kicked';
+          this.authKickReason = reason;
+          this.authKickTitle = 'Время ожидания истекло';
+          this.notify();
+          return;
+        }
+        return;
+      }
+
+      if (this.status === 'connected') {
+        const hostId = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
+
+        // Send periodic ping even while minimized or paused so Host knows we're alive
+        if (now - this.lastHostPingSentAt >= 2000) {
+          this.lastHostPingSentAt = now;
+          this.sendDirectPacket(
+            hostId,
+            {
+              type: 'ping',
+              packetId: this.nextPacketId(),
+              peerId: this.localPeerId,
+              ts: now,
+              lastPingMs: this.hostPingMs ?? undefined
+            },
+            false
+          );
+        }
+
+        // Check WebRTC channel health if not using WebSocket / pure BroadcastChannel
+        if (!this.ws && !this.hasBroadcastHostLink) {
+          const ctrlConn = this.connections.get(hostId);
+          if (!ctrlConn || !ctrlConn.open) {
+            this.handleServerClosed('Соединение с хостом разорвано.');
+            return;
+          }
+          const ice = this.getIceState(ctrlConn);
+          if (ice === 'failed' || ice === 'closed') {
+            this.handleServerClosed('Сетевой канал с хостом закрыт.');
+            return;
+          }
+          if (ice === 'disconnected') {
+            const since = this.peerIceDisconnectSince.get(hostId) || now;
+            this.peerIceDisconnectSince.set(hostId, since);
+            if (now - since > 6000) {
+              this.handleServerClosed('Потеряна связь с хостом сервера.');
+              return;
+            }
+          } else {
+            this.peerIceDisconnectSince.delete(hostId);
+          }
+
+          // Recover secondary fast DataChannel if it dropped while ctrl is alive
+          const fastConn = this.fastConnections.get(hostId);
+          if (fastConn && this.isConnectionDead(fastConn)) {
+            this.fastConnections.delete(hostId);
+            try { fastConn.close(); } catch {}
+            this.connectToPeer(hostId, true);
+          }
+        }
+
+        // Check tab-resume probe deadline
+        if (this.hostVisibleProbeDeadlineAt > 0 && now > this.hostVisibleProbeDeadlineAt) {
+          if (now - this.lastHostActivityAt > 4000) {
+            this.handleServerClosed('Хост не отвечает после возврата во вкладку. Соединение потеряно.');
+            return;
+          }
+          this.hostVisibleProbeDeadlineAt = 0;
+        }
+
+        // General host silence timeout (e.g. host tab crashed / network cut without clean close)
+        if (this.lastHostActivityAt > 0 && now - this.lastHostActivityAt > 15000) {
+          this.handleServerClosed('Хост перестал отвечать. Соединение с сервером потеряно.');
+          return;
+        }
+      }
+      return;
+    }
+
+    // 3. Host-side background peer pruning & world keepalive (works even when Host paused or tab hidden!)
+    if (this.isHost && this.status === 'connected') {
+      const toRemove: { peerId: string; msg?: string }[] = [];
+
+      this.connections.forEach((conn, peerId) => {
+        const lastAct = this.peerLastActivityAt.get(peerId) || 0;
+        const ice = this.getIceState(conn);
+        if (!conn.open || ice === 'failed' || ice === 'closed') {
+          const rp = this.remotePlayers.get(peerId);
+          toRemove.push({ peerId, msg: rp ? `${rp.name} отключился.` : undefined });
+          return;
+        }
+        if (ice === 'disconnected') {
+          const since = this.peerIceDisconnectSince.get(peerId) || now;
+          this.peerIceDisconnectSince.set(peerId, since);
+          if (now - since > 8000) {
+            const rp = this.remotePlayers.get(peerId);
+            toRemove.push({ peerId, msg: rp ? `${rp.name} потерял соединение.` : undefined });
+            return;
+          }
+        } else {
+          this.peerIceDisconnectSince.delete(peerId);
+        }
+        if (lastAct > 0 && now - lastAct > 15000) {
+          const rp = this.remotePlayers.get(peerId);
+          toRemove.push({ peerId, msg: rp ? `${rp.name} вышел по таймауту.` : undefined });
+        }
+      });
+
+      this.remotePlayers.forEach((p, peerId) => {
+        const lastAct = this.peerLastActivityAt.get(peerId) || p.lastUpdated || 0;
+        if (now - lastAct > 15000) {
+          toRemove.push({ peerId, msg: `${p.name} вышел по таймауту.` });
+        }
+      });
+
+      // Clean up orphaned activeNickByPeer entries (e.g., pending auth / BroadcastChannel crash)
+      this.activeNickByPeer.forEach((_nick, peerId) => {
+        if (peerId === this.localPeerId) return;
+        const lastAct = this.peerLastActivityAt.get(peerId) || 0;
+        if (!this.connections.has(peerId) && !this.remotePlayers.has(peerId) && (lastAct === 0 || now - lastAct > 15000)) {
+          toRemove.push({ peerId });
+        }
+      });
+
+      for (let i = 0; i < toRemove.length; i++) {
+        this.removePeer(toRemove[i].peerId, toRemove[i].msg, true);
+      }
+
+      // Send lightweight host keepalive sync if lastFullLocalPlayerState exists so guests never falsely time out while Host is paused
+      if (this.lastFullLocalPlayerState && (this.remotePlayers.size > 0 || this.connections.size > 0)) {
+        if (now - (this.lastFullLocalPlayerState.lastUpdated || 0) >= 2200) {
+          this.localSyncSeq++;
+          const keepaliveState: RemotePlayerState = {
+            ...this.lastFullLocalPlayerState,
+            seq: this.localSyncSeq,
+            sessionNonce: this.localSessionNonce,
+            isHost: true,
+            lastUpdated: now
+          };
+          this.lastFullLocalPlayerState = keepaliveState;
+          this.broadcastPacket({
+            type: 'sync',
+            packetId: this.nextPacketId(),
+            peerId: this.localPeerId,
+            player: keepaliveState
+          });
+        }
+      }
+    }
+  }
+
+  /**
+   * Called by App.tsx when the browser tab becomes visible again after minimization / switching tabs.
+   * Immediately verifies channel liveness and requests/pushes fresh full state instead of lingering in an isolated world.
+   */
+  public onTabVisible() {
+    if (this.status !== 'connected' && this.status !== 'connecting') return;
+    const now = Date.now();
+    this.forceFullSyncNext = true;
+
+    if (this.peer && !this.peer.destroyed && this.peer.disconnected) {
+      try { this.peer.reconnect(); } catch {}
+    }
+
+    if (this.isHost) {
+      this.backgroundHeartbeatTick();
+      return;
+    }
+
+    // Guest: if WS closed or WebRTC ctrl channel died while tab was backgrounded, close immediately
+    if (this.isWsClient) {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        this.handleServerClosed('Соединение с выделенным сервером было потеряно.');
+        return;
+      }
+      this.hostVisibleProbeDeadlineAt = now + 4000;
+      this.sendDirectPacket(this.activeHostPeerId, {
+        type: 'ping',
+        packetId: this.nextPacketId(),
+        peerId: this.localPeerId,
+        ts: now,
+        lastPingMs: this.hostPingMs ?? undefined
+      });
+      return;
+    }
+
+    const hostId = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
+    if (!this.hasBroadcastHostLink) {
+      const ctrlConn = this.connections.get(hostId);
+      if (!ctrlConn || this.isConnectionDead(ctrlConn)) {
+        this.handleServerClosed('Соединение с хостом было потеряно пока вкладка была неактивна.');
+        return;
+      }
+      // Re-establish fast channel if WebRTC dropped it during tab sleep
+      const fastConn = this.fastConnections.get(hostId);
+      if (!fastConn || this.isConnectionDead(fastConn)) {
+        if (fastConn) {
+          this.fastConnections.delete(hostId);
+          try { fastConn.close(); } catch {}
+        }
+        this.connectToPeer(hostId, true);
+      }
+    }
+
+    // Send immediate ping over reliable channel and require response within 4s if host has been silent
+    if (now - this.lastHostActivityAt > 3500) {
+      this.hostVisibleProbeDeadlineAt = now + 4000;
+    }
+    this.sendDirectPacket(hostId, {
+      type: 'ping',
+      packetId: this.nextPacketId(),
+      peerId: this.localPeerId,
+      ts: now,
+      lastPingMs: this.hostPingMs ?? undefined
+    });
+  }
+
+  /**
+   * Best-effort notification when Host closes or reloads browser tab.
+   */
+  public notifyHostClosingOnUnload() {
+    if (this.status !== 'connected' || !this.localPeerId) return;
+    const leavePkt: NetworkPacket = {
+      type: 'leave',
+      packetId: this.nextPacketId(),
+      peerId: this.localPeerId,
+      name: this.localPlayerName
+    };
+    this.broadcastPacket(leavePkt);
+  }
+
   private connectToPeer(targetPeerId: string, fast: boolean = false) {
     if (!this.peer || this.peer.destroyed || targetPeerId === this.localPeerId) return;
     if (fast) {
-      if (this.fastConnections.has(targetPeerId)) return;
+      const existingFast = this.fastConnections.get(targetPeerId);
+      if (existingFast && !this.isConnectionDead(existingFast)) return;
+      if (existingFast) {
+        this.fastConnections.delete(targetPeerId);
+        try { existingFast.close(); } catch {}
+      }
     } else {
-      if (this.connections.has(targetPeerId)) return;
+      const existingCtrl = this.connections.get(targetPeerId);
+      if (existingCtrl && !this.isConnectionDead(existingCtrl)) return;
+      if (existingCtrl) {
+        this.connections.delete(targetPeerId);
+        try { existingCtrl.close(); } catch {}
+      }
     }
 
     try {
@@ -872,9 +1302,12 @@ class OnlineManager {
       }
 
       this.connections.set(conn.peer, conn);
+      this.peerLastActivityAt.set(conn.peer, Date.now());
+      this.peerIceDisconnectSince.delete(conn.peer);
 
       // Guest initiates handshake with join packet and opens secondary unreliable channel for high-frequency sync
       if (!this.isHost) {
+        this.lastHostActivityAt = Date.now();
         conn.send({
           type: 'join',
           packetId: this.nextPacketId(),
@@ -899,36 +1332,23 @@ class OnlineManager {
         return;
       }
 
-      // Closed by us (leaveRoom / reconnect) -> the connection is no longer the registered one
       const wasActive = this.connections.get(conn.peer) === conn;
-      const lostHost = wasActive && !this.isHost && this.status === 'connected' &&
-        conn.peer === `m2d_${this.roomCode}_host`;
+      const hostPeerId = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
+      const lostHost =
+        wasActive &&
+        !this.isHost &&
+        (this.status === 'connected' || this.status === 'connecting') &&
+        conn.peer === hostPeerId &&
+        !this.hasBroadcastHostLink;
+
       if (wasActive) {
-        this.connections.delete(conn.peer);
-      }
-      const fastConn = this.fastConnections.get(conn.peer);
-      if (fastConn) {
-        try { fastConn.close(); } catch {}
-        this.fastConnections.delete(conn.peer);
-      }
-      this.knownTrafficVehByPeer.delete(conn.peer);
-      this.knownTrafficPedByPeer.delete(conn.peer);
-      this.lastAppliedRemoteDamageAt.delete(conn.peer);
-      this.authenticatedPeers.delete(conn.peer);
-      this.pendingAuthPeers.delete(conn.peer);
-      this.activeNickByPeer.delete(conn.peer);
-      const player = this.remotePlayers.get(conn.peer);
-      if (player) {
-        this.addSystemMessage(`${player.name} вышел из комнаты.`);
-        this.remotePlayers.delete(conn.peer);
-        this.remotePlayersDirty = true;
-        this.speechBubbles.delete(conn.peer);
+        const player = this.remotePlayers.get(conn.peer);
+        this.removePeer(conn.peer, player ? `${player.name} вышел из комнаты.` : undefined, this.isHost);
       }
       if (lostHost) {
         this.handleServerClosed();
         return;
       }
-      this.notify();
     });
 
     conn.on('error', (err) => {
@@ -939,15 +1359,22 @@ class OnlineManager {
         }
         return;
       }
-      if (this.connections.get(conn.peer) === conn) {
-        this.connections.delete(conn.peer);
+      const wasActive = this.connections.get(conn.peer) === conn;
+      const hostPeerId = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
+      const lostHost =
+        wasActive &&
+        !this.isHost &&
+        (this.status === 'connected' || this.status === 'connecting') &&
+        conn.peer === hostPeerId &&
+        !this.hasBroadcastHostLink;
+
+      if (wasActive) {
+        const player = this.remotePlayers.get(conn.peer);
+        this.removePeer(conn.peer, player ? `${player.name} потерял соединение.` : undefined, this.isHost);
       }
-      this.fastConnections.delete(conn.peer);
-      this.knownTrafficVehByPeer.delete(conn.peer);
-      this.knownTrafficPedByPeer.delete(conn.peer);
-      this.authenticatedPeers.delete(conn.peer);
-      this.pendingAuthPeers.delete(conn.peer);
-      this.activeNickByPeer.delete(conn.peer);
+      if (lostHost) {
+        this.handleServerClosed('Ошибка сетевого соединения с хостом.');
+      }
     });
   }
 
@@ -990,6 +1417,7 @@ class OnlineManager {
     this.pendingAuthPeers.delete(peerId);
     this.authenticatedPeers.add(peerId);
     this.activeNickByPeer.set(peerId, normNick);
+    this.peerLastActivityAt.set(peerId, Date.now());
     this.knownTrafficVehByPeer.delete(peerId);
     this.knownTrafficPedByPeer.delete(peerId);
     this.forceFullSyncNext = true;
@@ -1176,20 +1604,14 @@ class OnlineManager {
       reason,
       targetPeerId: peerId
     });
-    this.remotePlayers.delete(peerId);
-    this.remotePlayersDirty = true;
-    this.speechBubbles.delete(peerId);
-    this.authenticatedPeers.delete(peerId);
-    this.pendingAuthPeers.delete(peerId);
-    this.activeNickByPeer.delete(peerId);
-    const conn = this.connections.get(peerId);
-    if (conn) {
+    const ctrlConn = this.connections.get(peerId);
+    this.connections.delete(peerId);
+    this.removePeer(peerId, undefined, true);
+    if (ctrlConn) {
       setTimeout(() => {
-        try { conn.close(); } catch {}
+        try { ctrlConn.close(); } catch {}
       }, 220);
-      this.connections.delete(peerId);
     }
-    this.notify();
   }
 
   public kickPlayer(nickQuery: string, reason = 'Кикнут хостом сервера'): boolean {
@@ -1553,7 +1975,7 @@ class OnlineManager {
    * in a stale copy of the world.
    */
   private handleServerClosed(reason: string = 'Хост закрыл сервер. Соединение потеряно.') {
-    if (this.isHost || this.status !== 'connected') return;
+    if (this.isHost || (this.status !== 'connected' && this.status !== 'connecting')) return;
     this.leaveRoom();
     this.authState = 'kicked';
     this.authKickReason = reason;
@@ -1656,6 +2078,49 @@ class OnlineManager {
     }
 
     const effectiveSenderId = senderPeerId || ('peerId' in packet ? packet.peerId : undefined);
+    const nowRecv = Date.now();
+
+    // Update liveness timestamps immediately on any valid packet
+    if (this.isHost) {
+      if (effectiveSenderId && effectiveSenderId !== this.localPeerId) {
+        this.peerLastActivityAt.set(effectiveSenderId, nowRecv);
+      }
+    } else {
+      const hostPeerId = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
+      const isFromHost =
+        effectiveSenderId === hostPeerId ||
+        packet.type === 'room_info' ||
+        packet.type === 'auth_challenge' ||
+        packet.type === 'auth_result' ||
+        packet.type === 'server_settings' ||
+        packet.type === 'traffic_sync' ||
+        packet.type === 'world_state_sync' ||
+        packet.type === 'pong' ||
+        packet.type === 'kick' ||
+        packet.type === 'player_save_restore';
+      if (isFromHost) {
+        this.lastHostActivityAt = nowRecv;
+        this.hostVisibleProbeDeadlineAt = 0;
+        if (source === 'broadcast') {
+          this.hasBroadcastHostLink = true;
+        }
+      }
+    }
+
+    // Host: if a previously timed-out/kicked peer wakes up (e.g., from background tab sleep) and sends sync/ping, reject cleanly
+    if (
+      this.isHost &&
+      effectiveSenderId &&
+      effectiveSenderId !== this.localPeerId &&
+      (packet.type === 'sync' || packet.type === 'ping') &&
+      !this.activeNickByPeer.has(effectiveSenderId)
+    ) {
+      this.disconnectPeerWithReason(
+        effectiveSenderId,
+        'Соединение с сервером истекло из-за долгой неактивности. Переподключитесь.'
+      );
+      return;
+    }
 
     // Host firewall: block & do NOT relay any gameplay packets from peers that haven't completed auth
     if (
@@ -1711,8 +2176,21 @@ class OnlineManager {
       }
 
       const isSyncPacket = packet.type === 'sync';
-      const hasFullAppearance = isSyncPacket && Boolean((packet.player as any)?.skinColor);
       const senderState = isSyncPacket ? packet.player : null;
+      const prevRelayState = senderState ? this.remotePlayers.get(senderState.peerId) : undefined;
+      const isStateTransition = Boolean(
+        senderState &&
+        (!prevRelayState ||
+          prevRelayState.isInVehicle !== senderState.isInVehicle ||
+          prevRelayState.currentVehicleId !== senderState.currentVehicleId ||
+          prevRelayState.insideBusId !== senderState.insideBusId)
+      );
+      const mustRelayReliable = Boolean(
+        isSyncPacket &&
+        (Boolean((senderState as any)?.skinColor) ||
+          Boolean(senderState?.vehicleState?.damage) ||
+          isStateTransition)
+      );
       const nowRelay = isSyncPacket ? Date.now() : 0;
 
       this.connections.forEach((ctrlConn, peer) => {
@@ -1720,8 +2198,7 @@ class OnlineManager {
         if (this.serverSettings.passwordRequired && !this.authenticatedPeers.has(peer)) return;
 
         if (isSyncPacket) {
-          // If sender is very far away from target peer (> 4500px) and this is a routine tick, throttle relay to ~4 Hz
-          if (!hasFullAppearance && senderState) {
+          if (!mustRelayReliable && senderState) {
             const targetRp = this.remotePlayers.get(peer);
             if (targetRp) {
               const dx = senderState.x - targetRp.x;
@@ -1735,9 +2212,9 @@ class OnlineManager {
             }
           }
 
-          const sendConn = hasFullAppearance ? ctrlConn : this.getFastOrCtrlConn(peer);
+          const sendConn = mustRelayReliable ? ctrlConn : this.getFastOrCtrlConn(peer);
           if (!sendConn || !sendConn.open) return;
-          if (!hasFullAppearance && this.isConnCongested(sendConn, 65536)) return;
+          if (!mustRelayReliable && this.isConnCongested(sendConn, 65536)) return;
           try {
             sendConn.send(packet);
           } catch {}
@@ -1756,6 +2233,7 @@ class OnlineManager {
         const peerId = effectiveSenderId || packet.peerId;
         const displayName = (packet.name || 'Игрок').trim().slice(0, 24) || 'Игрок';
         const normNick = normalizeServerNick(displayName);
+        this.peerLastActivityAt.set(peerId, nowRecv);
 
         // Enforce persistent server ban list BEFORE auth
         const bans = loadServerBans(this.roomCode);
@@ -1774,7 +2252,67 @@ class OnlineManager {
           return;
         }
 
-        // Reject if another connected player (or the host) is already online with this nickname
+        // Purge any stale/disconnected peer entries before checking duplicate online nicknames
+        const stalePeersToPrune: string[] = [];
+        this.activeNickByPeer.forEach((_activeNorm, existingPeer) => {
+          if (existingPeer === this.localPeerId || existingPeer === peerId) return;
+          const existingConn = this.connections.get(existingPeer);
+          const lastAct = this.peerLastActivityAt.get(existingPeer) || 0;
+          const connDead = existingConn ? this.isConnectionDead(existingConn) : true;
+          const broadcastRecent = !existingConn && lastAct > 0 && nowRecv - lastAct < 12000 && this.remotePlayers.has(existingPeer);
+          if (connDead && !broadcastRecent) {
+            stalePeersToPrune.push(existingPeer);
+          } else if (lastAct > 0 && nowRecv - lastAct > 15000) {
+            stalePeersToPrune.push(existingPeer);
+          }
+        });
+        for (let i = 0; i < stalePeersToPrune.length; i++) {
+          this.removePeer(stalePeersToPrune[i], undefined, true);
+        }
+
+        // Idempotent handling when same peerId sends join twice (e.g. BroadcastChannel + PeerJS on localhost)
+        const existingPending = this.pendingAuthPeers.get(peerId);
+        if (existingPending && existingPending.normNick === normNick) {
+          const accounts = loadServerAccounts(this.roomCode);
+          const mode: 'register' | 'login' = accounts[normNick] ? 'login' : 'register';
+          this.sendDirectPacket(peerId, {
+            type: 'auth_challenge',
+            packetId: this.nextPacketId(),
+            mode,
+            roomCode: this.roomCode,
+            serverName: this.serverDisplayName || `Сервер ${this.roomCode}`,
+            nickname: displayName,
+            targetPeerId: peerId
+          });
+          return;
+        }
+        if (this.authenticatedPeers.has(peerId) && this.activeNickByPeer.get(peerId) === normNick) {
+          this.sendDirectPacket(peerId, {
+            type: 'auth_result',
+            packetId: this.nextPacketId(),
+            success: true,
+            mode: 'none',
+            authenticatedNick: displayName,
+            settings: { ...this.serverSettings },
+            targetPeerId: peerId
+          });
+          const playerList = Array.from(this.remotePlayers.values()).map((p) => ({
+            peerId: p.peerId,
+            name: p.name
+          }));
+          playerList.push({ peerId: this.localPeerId, name: this.localPlayerName });
+          this.sendDirectPacket(peerId, {
+            type: 'room_info',
+            packetId: this.nextPacketId(),
+            hostPeerId: this.localPeerId,
+            players: playerList,
+            settings: { ...this.serverSettings },
+            targetPeerId: peerId
+          });
+          return;
+        }
+
+        // Reject if another genuinely active connected player (or the host) is already online with this nickname
         let duplicateOnline = false;
         this.activeNickByPeer.forEach((activeNorm, existingPeer) => {
           if (existingPeer !== peerId && activeNorm === normNick) {
@@ -1819,6 +2357,7 @@ class OnlineManager {
 
       case 'auth_challenge': {
         if (this.isHost) break;
+        this.hostHandshakeCompleted = true;
         this.authState = packet.mode === 'register' ? 'pending_register' : 'pending_login';
         this.authChallenge = {
           mode: packet.mode,
@@ -1940,6 +2479,9 @@ class OnlineManager {
       case 'auth_result': {
         if (this.isHost) break;
         if (packet.success) {
+          this.hostHandshakeCompleted = true;
+          this.status = 'connected';
+          this.errorMessage = null;
           this.authState = 'authenticated';
           this.authChallenge = null;
           this.authKickReason = null;
@@ -2018,24 +2560,36 @@ class OnlineManager {
       }
 
       case 'leave': {
-        if (!this.isHost && this.status === 'connected' && packet.peerId === `m2d_${this.roomCode}_host`) {
+        const hostPeerId = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
+        if (!this.isHost && (this.status === 'connected' || this.status === 'connecting') && packet.peerId === hostPeerId) {
           this.handleServerClosed();
           break;
         }
         const player = this.remotePlayers.get(packet.peerId);
-        if (player) {
-          this.addSystemMessage(`${player.name} покинул комнату.`);
-          this.remotePlayers.delete(packet.peerId);
-          this.remotePlayersDirty = true;
-          this.speechBubbles.delete(packet.peerId);
-        }
-        this.notify();
+        this.removePeer(packet.peerId, player ? `${player.name} покинул комнату.` : undefined, false);
         break;
       }
 
       case 'sync': {
         const incoming = packet.player;
         if (!incoming || incoming.peerId === this.localPeerId) return;
+
+        // Enforce monotonic per-session ordering so out-of-order fast UDP packets never overwrite newer reliable ctrl state
+        const incomingSeq = typeof incoming.seq === 'number' ? incoming.seq : 0;
+        const incomingNonce = typeof incoming.sessionNonce === 'string' ? incoming.sessionNonce : '';
+        const prevSeqInfo = this.peerSyncSeq.get(incoming.peerId);
+        if (prevSeqInfo && incomingSeq > 0) {
+          if (incomingNonce && prevSeqInfo.nonce && incomingNonce !== prevSeqInfo.nonce) {
+            this.peerSyncSeq.set(incoming.peerId, { nonce: incomingNonce, seq: incomingSeq });
+          } else if (incomingSeq <= prevSeqInfo.seq) {
+            return;
+          } else {
+            prevSeqInfo.seq = incomingSeq;
+            if (incomingNonce) prevSeqInfo.nonce = incomingNonce;
+          }
+        } else if (incomingSeq > 0) {
+          this.peerSyncSeq.set(incoming.peerId, { nonce: incomingNonce, seq: incomingSeq });
+        }
 
         if (this.isHost && this.serverSettings.antiCheat !== 'none') {
           let record = this.peerAntiCheatMap.get(incoming.peerId);
@@ -2068,6 +2622,7 @@ class OnlineManager {
           leftHandItem: incoming.leftHandItem !== undefined ? incoming.leftHandItem : prevRemote?.leftHandItem,
           rightHandItem: incoming.rightHandItem !== undefined ? incoming.rightHandItem : prevRemote?.rightHandItem,
           activeHand: incoming.activeHand ?? prevRemote?.activeHand ?? 'right',
+          insideBusId: incoming.insideBusId !== undefined ? incoming.insideBusId : null,
           ping: incoming.ping !== undefined ? incoming.ping : prevRemote?.ping,
           lastUpdated: Date.now()
         };
@@ -2124,6 +2679,7 @@ class OnlineManager {
         this.remotePlayers.set(p.peerId, p);
         if (!prevRemote) {
           this.remotePlayersDirty = true;
+          this.notify();
         }
         break;
       }
@@ -2213,6 +2769,11 @@ class OnlineManager {
         // Host relays player packets cleanly and pushes full state on join.
         if (packet.hostPeerId) {
           this.activeHostPeerId = packet.hostPeerId;
+        }
+        if (!this.isHost) {
+          this.hostHandshakeCompleted = true;
+          this.status = 'connected';
+          this.errorMessage = null;
         }
         this.forceFullSyncNext = true;
         this.notify();
@@ -2335,6 +2896,8 @@ class OnlineManager {
    * Leave room and close all peer connections.
    */
   public leaveRoom() {
+    this.stopBackgroundNetworkLoop();
+
     if (this.status === 'connected' && this.localPeerId) {
       this.broadcastPacket({
         type: 'leave',
@@ -2390,6 +2953,21 @@ class OnlineManager {
     this.flaggedRemoteVehIds.clear();
     this.activeRemoteVehIds.clear();
     this.localDrivenVehicleId = null;
+    this.localSeatEnteredAt = 0;
+    this.lastSyncedInVehicle = false;
+    this.lastSyncedVehId = null;
+    this.localSyncSeq = 0;
+    this.localSessionNonce = '';
+    this.peerSyncSeq.clear();
+    this.peerLastActivityAt.clear();
+    this.peerIceDisconnectSince.clear();
+    this.hostHandshakeCompleted = false;
+    this.hasBroadcastHostLink = false;
+    this.lastHostActivityAt = 0;
+    this.connectStartedAt = 0;
+    this.lastHostPingSentAt = 0;
+    this.lastHostReconnectAt = 0;
+    this.hostVisibleProbeDeadlineAt = 0;
     this.lastSyncedDamageSig = '';
     this.lastFullDamageSentAt = 0;
     this.lastAppearanceSig = '';
@@ -2465,7 +3043,7 @@ class OnlineManager {
    * Synchronizes the local player's state (and their vehicle + trailer if driving)
    * to all other players in the room using delta compression for static/heavy fields.
    */
-  public broadcastLocalState(player: Player, world: GameWorld) {
+  public broadcastLocalState(player: Player, world: GameWorld, forceReliable: boolean = false) {
     if (this.status !== 'connected') return;
     if (!this.isHost && this.authState !== 'authenticated') return;
     if (this.isHost) {
@@ -2483,18 +3061,33 @@ class OnlineManager {
       ? world.vehicles.find((v) => v.id === veh.trailerId) || null
       : null;
 
+    const effectiveInVehicle = Boolean(player.isInVehicle && veh);
+    const effectiveVehId = effectiveInVehicle && veh ? veh.id : null;
+    if (effectiveInVehicle && (!this.lastSyncedInVehicle || this.lastSyncedVehId !== effectiveVehId)) {
+      this.localSeatEnteredAt = nowMs;
+    } else if (!effectiveInVehicle) {
+      this.localSeatEnteredAt = 0;
+    }
+    const vehicleStateChanged =
+      effectiveInVehicle !== this.lastSyncedInVehicle || effectiveVehId !== this.lastSyncedVehId;
+    this.lastSyncedInVehicle = effectiveInVehicle;
+    this.lastSyncedVehId = effectiveVehId;
+
     const eq = player.equippedClothing || {};
     const eqSig = `${eq.hat?.itemId || ''},${eq.jacket?.itemId || ''},${eq.shirt?.itemId || ''},${eq.pants?.itemId || ''},${eq.shoes?.itemId || ''},${eq.glasses?.itemId || ''},${eq.backpack?.itemId || ''}`;
     const appearanceSig =
       `${player.skinColor}|${player.shirtColor}|${player.pantsColor}|${player.hairColor}|${player.activeHand}|` +
       `${player.leftHandItem?.itemId || ''}:${player.leftHandItem?.count || 0}|` +
       `${player.rightHandItem?.itemId || ''}:${player.rightHandItem?.count || 0}|` +
+      `${effectiveInVehicle ? 1 : 0}:${effectiveVehId || ''}:${player.insideBusId || ''}|` +
       `${eqSig}|${veh ? `${veh.id}:${veh.type}:${veh.color}:${veh.roofColor || ''}` : ''}|${trailerVeh ? `${trailerVeh.id}:${trailerVeh.type}:${trailerVeh.color}` : ''}`;
 
     const sendFullAppearance =
+      forceReliable ||
+      vehicleStateChanged ||
       this.forceFullSyncNext ||
       appearanceSig !== this.lastAppearanceSig ||
-      nowMs - this.lastAppearanceSentAt > 3000;
+      nowMs - this.lastAppearanceSentAt > 1800;
 
     if (sendFullAppearance) {
       this.forceFullSyncNext = false;
@@ -2506,11 +3099,12 @@ class OnlineManager {
     let fullTrailerState: RemoteVehicleState | null = null;
     let wireVehicleState: any = null;
     let wireTrailerState: any = null;
+    let sendDamagePayload = false;
 
     if (veh) {
       const dmg = veh.damage;
       const dmgSig = `${veh.id}_${dmg.scratches?.length || 0}_${Math.round(dmg.frontCrumple * 10)}_${Math.round(dmg.rearCrumple * 10)}_${Math.round(dmg.leftDent * 10)}_${Math.round(dmg.rightDent * 10)}_${dmg.engineFire ? 1 : 0}_${dmg.windshieldCracked ? 1 : 0}`;
-      const sendDamagePayload = sendFullAppearance || dmgSig !== this.lastSyncedDamageSig || nowMs - this.lastFullDamageSentAt > 2500;
+      sendDamagePayload = sendFullAppearance || dmgSig !== this.lastSyncedDamageSig || nowMs - this.lastFullDamageSentAt > 2500;
       const sendHeavyDamage = dmgSig !== this.lastSyncedDamageSig || nowMs - this.lastFullDamageSentAt > 2500;
       if (sendDamagePayload) {
         this.lastSyncedDamageSig = dmgSig;
@@ -2549,6 +3143,9 @@ class OnlineManager {
 
       const vehBase: any = {
         id: veh.id,
+        type: veh.type,
+        color: veh.color,
+        roofColor: veh.roofColor,
         x: r1(veh.x),
         y: r1(veh.y),
         vx: r1(veh.vx),
@@ -2574,11 +3171,6 @@ class OnlineManager {
         trailerDollyY: veh.trailerDollyY !== undefined ? r1(veh.trailerDollyY) : undefined
       };
 
-      if (sendFullAppearance) {
-        vehBase.type = veh.type;
-        vehBase.color = veh.color;
-        vehBase.roofColor = veh.roofColor;
-      }
       if (sendDamagePayload) {
         vehBase.damage = dmgObj;
       }
@@ -2595,6 +3187,9 @@ class OnlineManager {
       if (trailerVeh) {
         const tBase: any = {
           id: trailerVeh.id,
+          type: trailerVeh.type,
+          color: trailerVeh.color,
+          roofColor: trailerVeh.roofColor,
           x: r1(trailerVeh.x),
           y: r1(trailerVeh.y),
           vx: r1(trailerVeh.vx),
@@ -2633,11 +3228,6 @@ class OnlineManager {
           rightTaillightBroken: trailerVeh.damage?.rightTaillightBroken || false,
           deformedVertices: sendHeavyDamage && trailerVeh.damage?.deformedVertices ? [...trailerVeh.damage.deformedVertices] : undefined
         };
-        if (sendFullAppearance) {
-          tBase.type = trailerVeh.type;
-          tBase.color = trailerVeh.color;
-          tBase.roofColor = trailerVeh.roofColor;
-        }
         if (sendDamagePayload) {
           tBase.damage = tDmg;
         }
@@ -2652,9 +3242,15 @@ class OnlineManager {
       }
     }
 
+    this.localSyncSeq++;
+
     const wireState: any = {
       peerId: this.localPeerId,
       name: this.localPlayerName,
+      seq: this.localSyncSeq,
+      sessionNonce: this.localSessionNonce,
+      isHost: this.isHost,
+      seatEnteredAt: effectiveInVehicle ? this.localSeatEnteredAt : 0,
       x: r1(player.x),
       y: r1(player.y),
       vx: r1(player.vx),
@@ -2669,10 +3265,11 @@ class OnlineManager {
       landingImpact: player.landingImpact ? r3(player.landingImpact) : 0,
       isFlying: player.isFlying,
       actionAnim: player.actionAnim || null,
-      isInVehicle: player.isInVehicle,
-      currentVehicleId: player.currentVehicleId,
+      isInVehicle: effectiveInVehicle,
+      currentVehicleId: effectiveVehId,
       vehicleState: wireVehicleState,
       trailerState: wireTrailerState,
+      insideBusId: null,
       lastUpdated: nowMs
     };
 
@@ -2692,7 +3289,7 @@ class OnlineManager {
     }
 
     // Passenger riding inside a bus saloon: send bus-relative coordinates
-    if (!player.isInVehicle && player.insideBusId) {
+    if (!effectiveInVehicle && player.insideBusId) {
       const bus = world.vehicles.find((v) => v.id === player.insideBusId);
       if (bus && typeof player.busLocalX === 'number' && typeof player.busLocalY === 'number') {
         let rel = player.angle - bus.angle;
@@ -2728,7 +3325,7 @@ class OnlineManager {
       player: wireState as RemotePlayerState
     };
 
-    if (sendFullAppearance) {
+    if (sendFullAppearance || sendDamagePayload) {
       this.broadcastPacket(packet);
     } else {
       this.broadcastFastPacket(packet, 65536);
@@ -2749,13 +3346,14 @@ class OnlineManager {
       ? localDriver.currentVehicleId
       : null;
 
-    // Guest RTT ping measurement every 2s over fast channel
+    // Guest RTT ping measurement every 2s
     if (!this.isHost) {
       this.pingTimer += dt;
       if (this.pingTimer >= 2.0) {
         this.pingTimer = 0;
+        this.lastHostPingSentAt = now;
         this.sendDirectPacket(
-          `m2d_${this.roomCode}_host`,
+          this.activeHostPeerId || `m2d_${this.roomCode}_host`,
           {
             type: 'ping',
             packetId: this.nextPacketId(),
@@ -3319,15 +3917,23 @@ class OnlineManager {
       }
     });
 
-    // 2. Prune timed-out remote players (> 10s no sync)
+    // 2. Prune timed-out remote players (> 15s no sync/activity) with full peer cleanup
+    const hostPeerId = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
+    const timedOutPeers: { peerId: string; name: string }[] = [];
     this.remotePlayers.forEach((p, peerId) => {
-      if (now - p.lastUpdated > 10000) {
-        this.remotePlayers.delete(peerId);
-        this.remotePlayersDirty = true;
-        this.speechBubbles.delete(peerId);
-        this.notify();
+      const lastAct = this.peerLastActivityAt.get(peerId) || p.lastUpdated || 0;
+      if (now - lastAct > 15000) {
+        timedOutPeers.push({ peerId, name: p.name });
       }
     });
+    for (let i = 0; i < timedOutPeers.length; i++) {
+      const tp = timedOutPeers[i];
+      if (!this.isHost && tp.peerId === hostPeerId) {
+        this.handleServerClosed('Хост перестал отвечать. Соединение потеряно.');
+        return;
+      }
+      this.removePeer(tp.peerId, `${tp.name} вышел из комнаты по таймауту.`, this.isHost);
+    }
 
     // 3. Update or spawn remote players' vehicles in local world
     const activeRemoteVehIds = this.activeRemoteVehIds;
@@ -3339,7 +3945,13 @@ class OnlineManager {
         const vs = p.vehicleState;
 
         if (this.localDrivenVehicleId && this.localDrivenVehicleId === vs.id) {
-          if (this.localPeerId > p.peerId) {
+          const remoteEntered = typeof p.seatEnteredAt === 'number' && p.seatEnteredAt > 0 ? p.seatEnteredAt : Number.MAX_SAFE_INTEGER;
+          const localEntered = this.localSeatEnteredAt > 0 ? this.localSeatEnteredAt : Number.MAX_SAFE_INTEGER;
+          const remoteWins =
+            remoteEntered !== localEntered
+              ? remoteEntered < localEntered
+              : (Boolean(p.isHost) && !this.isHost) || (!Boolean(p.isHost) && !this.isHost && this.localPeerId > p.peerId);
+          if (remoteWins) {
             this.onLocalSeatConflict?.(vs.id, p.name);
           }
           return;
@@ -3409,8 +4021,22 @@ class OnlineManager {
           vehById.set(veh.id, veh);
         }
 
-        // Apply synchronized state to the vehicle
+        // Reconcile vehicle type/colors if spawned with fallback earlier
+        if (vs.type && veh.type !== vs.type) {
+          const cfg = CAR_CONFIGS[vs.type] || CAR_CONFIGS.sedan;
+          veh.type = vs.type;
+          veh.mass = cfg.mass;
+          veh.width = cfg.width;
+          veh.length = cfg.length;
+          veh.wheelBase = cfg.wheelBase;
+        }
+        if (vs.color) veh.color = vs.color;
+        if (vs.roofColor) veh.roofColor = vs.roofColor;
+
+        // Apply synchronized state to the vehicle & strip synced-traffic flag so host/guests don't fight over it
         (veh as any).isRemoteControlled = true;
+        (veh as any).isSyncedTraffic = false;
+        delete (veh as any)._netSync;
         (veh as any).remoteDriverName = p.name;
         veh.isPlayerControlled = false;
         veh.isParked = false;
@@ -3549,15 +4175,28 @@ class OnlineManager {
           veh.trailerId = trailer.id;
           trailer.towedById = veh.id;
           trailer.isTrailer = true;
-          trailer.x += (ts.x - trailer.x) * remoteLerp;
-          trailer.y += (ts.y - trailer.y) * remoteLerp;
-          trailer.angle = ts.angle;
+          const tdx = ts.x - trailer.x;
+          const tdy = ts.y - trailer.y;
+          if (tdx * tdx + tdy * tdy > 450 * 450) {
+            trailer.x = ts.x;
+            trailer.y = ts.y;
+            trailer.angle = ts.angle;
+          } else {
+            trailer.x += tdx * remoteLerp;
+            trailer.y += tdy * remoteLerp;
+            let tAngDiff = ts.angle - trailer.angle;
+            while (tAngDiff > Math.PI) tAngDiff -= Math.PI * 2;
+            while (tAngDiff < -Math.PI) tAngDiff += Math.PI * 2;
+            trailer.angle += tAngDiff * remoteLerp;
+          }
           trailer.trailerDollyAngle = ts.trailerDollyAngle;
           if (ts.trailerRearX !== undefined) trailer.trailerRearX = ts.trailerRearX;
           if (ts.trailerRearY !== undefined) trailer.trailerRearY = ts.trailerRearY;
           trailer.turnSignal = ts.turnSignal;
           trailer.brakeLightsOn = ts.brakeLightsOn;
           (trailer as any).isRemoteControlled = true;
+          (trailer as any).isSyncedTraffic = false;
+          delete (trailer as any)._netSync;
         }
       }
     });
@@ -3594,7 +4233,9 @@ class OnlineManager {
   public getRemoteDriverOf(vehicleId: string): RemotePlayerState | null {
     if (!vehicleId) return null;
     for (const p of this.remotePlayers.values()) {
-      if (p.isInVehicle && p.currentVehicleId === vehicleId) return p;
+      if (p.isInVehicle && (p.currentVehicleId === vehicleId || p.vehicleState?.id === vehicleId)) {
+        return p;
+      }
     }
     return null;
   }

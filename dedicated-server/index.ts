@@ -78,6 +78,9 @@ interface ConnectedPeer {
   normNick: string;
   authAttempts: number;
   joinedAt: number;
+  lastActivityAt: number;
+  lastSyncSeq: number;
+  sessionNonce: string;
   lastPingMs?: number;
   playerState: any | null;
   antiCheat: { lastX: number; lastY: number; lastTime: number; violations: number } | null;
@@ -526,6 +529,7 @@ function mergePlayerSyncState(prev: any | null, incoming: any): any {
     leftHandItem: incoming.leftHandItem !== undefined ? incoming.leftHandItem : prev?.leftHandItem,
     rightHandItem: incoming.rightHandItem !== undefined ? incoming.rightHandItem : prev?.rightHandItem,
     activeHand: incoming.activeHand ?? prev?.activeHand ?? 'right',
+    insideBusId: incoming.insideBusId !== undefined ? incoming.insideBusId : (prev?.insideBusId ?? null),
     lastUpdated: Date.now(),
   };
 
@@ -558,9 +562,14 @@ function mergePlayerSyncState(prev: any | null, incoming: any): any {
 }
 
 function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
+  if (peers.get(peer.peerId) !== peer) {
+    return;
+  }
   if (!packet || typeof packet !== 'object' || typeof packet.type !== 'string' || typeof packet.packetId !== 'string') {
     return;
   }
+  peer.lastActivityAt = Date.now();
+  peer.isAlive = true;
 
   if (packet.type !== 'ping' && packet.type !== 'pong') {
     if (recentPacketIds.has(packet.packetId)) return;
@@ -577,6 +586,18 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
 
   switch (packet.type) {
     case 'join': {
+      const nowJoin = Date.now();
+      const staleIds: string[] = [];
+      peers.forEach((other) => {
+        if (other.peerId === peer.peerId) return;
+        if (other.ws.readyState !== WebSocket.OPEN || !other.isAlive || (nowJoin - other.lastActivityAt > 25_000)) {
+          staleIds.push(other.peerId);
+        }
+      });
+      for (const staleId of staleIds) {
+        cleanupPeer(staleId, true);
+      }
+
       const displayName = String(packet.name || 'Игрок').trim().slice(0, 24) || 'Игрок';
       const normNick = normalizeNick(displayName);
       if (typeof packet.peerId === 'string' && packet.peerId.trim()) {
@@ -756,6 +777,21 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
       const incoming = packet.player;
       if (!incoming || typeof incoming.x !== 'number' || typeof incoming.y !== 'number') return;
 
+      const incomingSeq = typeof incoming.seq === 'number' ? incoming.seq : -1;
+      const incomingNonce = typeof incoming.sessionNonce === 'string' ? incoming.sessionNonce : '';
+      if (incomingNonce && peer.sessionNonce && incomingNonce !== peer.sessionNonce) {
+        peer.sessionNonce = incomingNonce;
+        peer.lastSyncSeq = -1;
+      } else if (!peer.sessionNonce && incomingNonce) {
+        peer.sessionNonce = incomingNonce;
+      }
+      if (incomingSeq >= 0) {
+        if (incomingSeq <= peer.lastSyncSeq && incomingNonce === peer.sessionNonce) {
+          return;
+        }
+        peer.lastSyncSeq = incomingSeq;
+      }
+
       if (serverSettings.antiCheat !== 'none') {
         const nowMs = Date.now();
         if (peer.antiCheat) {
@@ -773,7 +809,14 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
         }
       }
 
-      peer.playerState = mergePlayerSyncState(peer.playerState, {
+      const prevState = peer.playerState;
+      const isVehicleTransition =
+        !prevState ||
+        Boolean(prevState.isInVehicle) !== Boolean(incoming.isInVehicle) ||
+        (prevState.currentVehicleId ?? null) !== (incoming.currentVehicleId ?? null) ||
+        (prevState.insideBusId ?? null) !== (incoming.insideBusId ?? null);
+
+      peer.playerState = mergePlayerSyncState(prevState, {
         ...incoming,
         peerId: peer.peerId,
         name: peer.name,
@@ -782,7 +825,7 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
       syncRemotePlayersShim();
 
       // Relay to other authenticated peers with distant throttling + backpressure check
-      const hasFullAppearance = Boolean(incoming.skinColor);
+      const hasFullAppearance = Boolean(incoming.skinColor) || isVehicleTransition;
       const nowRelay = Date.now();
       const relayPayload = JSON.stringify({
         type: 'sync',
@@ -993,6 +1036,7 @@ const wss = new WebSocketServer({
 
 wss.on('connection', (ws) => {
   const tempPeerId = `ws_${crypto.randomBytes(4).toString('hex')}`;
+  const nowConn = Date.now();
   const peer: ConnectedPeer = {
     peerId: tempPeerId,
     ws,
@@ -1001,7 +1045,10 @@ wss.on('connection', (ws) => {
     name: 'Игрок',
     normNick: '',
     authAttempts: 0,
-    joinedAt: Date.now(),
+    joinedAt: nowConn,
+    lastActivityAt: nowConn,
+    lastSyncSeq: -1,
+    sessionNonce: '',
     playerState: null,
     antiCheat: null,
     knownTrafficVehs: new Set(),
@@ -1012,6 +1059,7 @@ wss.on('connection', (ws) => {
 
   ws.on('pong', () => {
     peer.isAlive = true;
+    peer.lastActivityAt = Date.now();
   });
 
   ws.on('message', (raw) => {
@@ -1031,10 +1079,11 @@ wss.on('connection', (ws) => {
   });
 });
 
-// Keepalive ping every 20s to prune dead sockets
+// Keepalive ping every 10s to prune dead or inactive sockets (>25s)
 const wsHeartbeatInterval = setInterval(() => {
+  const nowHb = Date.now();
   peers.forEach((p) => {
-    if (!p.isAlive) {
+    if (!p.isAlive || (nowHb - p.lastActivityAt > 25_000)) {
       cleanupPeer(p.peerId, true);
       try { p.ws.terminate(); } catch {}
       return;
@@ -1042,7 +1091,7 @@ const wsHeartbeatInterval = setInterval(() => {
     p.isAlive = false;
     try { p.ws.ping(); } catch {}
   });
-}, 20_000);
+}, 10_000);
 
 // --- Headless Simulation Loop (20 Hz) + Per-Guest AOI Traffic Broadcast (8 Hz) ---
 const SIM_DT = 1 / TICK_HZ;

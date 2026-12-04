@@ -1,4 +1,5 @@
 import { Building, GameWorld, InventoryItem, Player, Vehicle } from './types';
+import { onlineManager } from './onlineSystem';
 import {
   CAR_CONFIGS,
   ensureVehicleFluidTank,
@@ -2395,20 +2396,24 @@ export function findPointedInteraction(
             1
           );
 
-          const cab = getCraneCabOutline(veh);
-          tryAdd(
-            {
-              type: 'enter_crane_cab',
-              actionTitle: 'Кабина крановщика',
-              x: cab.cx,
-              y: cab.cy,
-              outline: cab.outline,
-              data: veh,
-            },
-            68,
-            5,
-            1
-          );
+          const craneDriver =
+            onlineManager.status === 'connected' ? onlineManager.getRemoteDriverOf(veh.id) : null;
+          if (!craneDriver && !(veh as any).isRemoteControlled) {
+            const cab = getCraneCabOutline(veh);
+            tryAdd(
+              {
+                type: 'enter_crane_cab',
+                actionTitle: 'Кабина крановщика',
+                x: cab.cx,
+                y: cab.cy,
+                outline: cab.outline,
+                data: veh,
+              },
+              68,
+              5,
+              1
+            );
+          }
         }
 
         // --- Fuel Cap (Insert / Remove Gas Nozzle) ---
@@ -2782,22 +2787,26 @@ export function findPointedInteraction(
           }
 
           // Roof / Cabin (enter vehicle!)
-          const rx = zones.roof.kind === 'rect' ? zones.roof.cx : veh.x;
-          const ry = zones.roof.kind === 'rect' ? zones.roof.cy : veh.y;
-          tryAdd(
-            {
-              type: 'enter_vehicle',
-              actionTitle: 'Сесть в машину',
-              detail: cfg.name,
-              x: rx,
-              y: ry,
-              outline: zones.roof,
-              data: veh,
-            },
-            68,
-            2,
-            3
-          );
+          const remoteDriver =
+            onlineManager.status === 'connected' ? onlineManager.getRemoteDriverOf(veh.id) : null;
+          if (!remoteDriver && !(veh as any).isRemoteControlled) {
+            const rx = zones.roof.kind === 'rect' ? zones.roof.cx : veh.x;
+            const ry = zones.roof.kind === 'rect' ? zones.roof.cy : veh.y;
+            tryAdd(
+              {
+                type: 'enter_vehicle',
+                actionTitle: 'Сесть в машину',
+                detail: cfg.name,
+                x: rx,
+                y: ry,
+                outline: zones.roof,
+                data: veh,
+              },
+              68,
+              2,
+              3
+            );
+          }
         } else {
           // --- Trailer Hitch / Coupler / Plug / Brakes / Handbrake ---
           const couplerOffset = veh.couplerOffset !== undefined ? veh.couplerOffset : cfg.length * 0.5 + 8;

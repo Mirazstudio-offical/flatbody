@@ -27,6 +27,9 @@ interface HostSession {
 
 let session: HostSession | null = null;
 let heartbeat: number | undefined;
+let countSyncTimer: number | undefined;
+let unsubOnline: (() => void) | undefined;
+let lastReportedCount = -1;
 let busy = false;
 const listeners = new Set<() => void>();
 
@@ -50,21 +53,44 @@ function stopHeartbeat() {
     window.clearInterval(heartbeat);
     heartbeat = undefined;
   }
+  if (countSyncTimer !== undefined) {
+    window.clearTimeout(countSyncTimer);
+    countSyncTimer = undefined;
+  }
+  if (unsubOnline) {
+    unsubOnline();
+    unsubOnline = undefined;
+  }
+  lastReportedCount = -1;
 }
 
 function startHeartbeat() {
   stopHeartbeat();
-  heartbeat = window.setInterval(() => {
+  const pushCount = () => {
     if (!session?.docId) return;
     if (onlineManager.status !== 'connected' || !onlineManager.isHost) return;
     const count = onlineManager.getRemotePlayersArray().length + 1;
+    lastReportedCount = count;
     updateP2PServerHeartbeat(session.docId, count, 'active');
-  }, 10000);
+  };
+  heartbeat = window.setInterval(pushCount, 10000);
+  unsubOnline = onlineManager.subscribe(() => {
+    if (!session?.docId) return;
+    if (onlineManager.status !== 'connected' || !onlineManager.isHost) return;
+    const count = onlineManager.getRemotePlayersArray().length + 1;
+    if (count === lastReportedCount) return;
+    if (countSyncTimer !== undefined) window.clearTimeout(countSyncTimer);
+    countSyncTimer = window.setTimeout(() => {
+      countSyncTimer = undefined;
+      pushCount();
+    }, 1000);
+  });
 }
 
 // Best-effort cleanup when host closes the browser tab
 if (typeof window !== 'undefined') {
   const cleanupOnUnload = () => {
+    onlineManager.notifyHostClosingOnUnload();
     if (session?.docId) {
       const id = session.docId;
       session.docId = null;
