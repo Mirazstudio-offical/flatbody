@@ -773,6 +773,99 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
       break;
     }
 
+    case 'profile_sync': {
+      if (!peer.authenticated || packet.peerId !== peer.peerId) break;
+      // Clients cannot authoritatively mutate profile or inventory. Only the dedicated
+      // server's validated save upload and server-side action handlers may update it.
+      break;
+    }
+
+    case 'world_action_request': {
+      if (!peer.authenticated || packet.peerId !== peer.peerId) break;
+      const data = packet.payload && typeof packet.payload === 'object' ? packet.payload as any : {};
+      let allowed = false;
+      let reason: string | undefined;
+      if (packet.action === 'pickup_item') {
+        const targetId = typeof data.targetId === 'string' ? data.targetId : null;
+        const candidates = (world.groundItems || []).filter((gi: any) =>
+          (!targetId || gi.id === targetId) &&
+          peer.playerState &&
+          Math.hypot(gi.x - peer.playerState.x, gi.y - peer.playerState.y) <= 90
+        );
+        const gi = candidates[0];
+        if (!gi?.item) {
+          reason = 'Предмет недоступен для подбора.';
+        } else {
+          world.groundItems = (world.groundItems || []).filter((item: any) => item.id !== gi.id);
+          const save = playerSavesDb[peer.normNick] || {
+            nickname: peer.name,
+            normNick: peer.normNick,
+            cash: 0,
+            x: peer.playerState?.x ?? 4400,
+            y: peer.playerState?.y ?? 2800,
+            angle: peer.playerState?.angle ?? 0,
+            inventory: [],
+            updatedAt: Date.now()
+          };
+          const inventory = Array.isArray(save.inventory) ? [...save.inventory] : [];
+          inventory.push(JSON.parse(JSON.stringify(gi.item)));
+          save.inventory = inventory;
+          save.updatedAt = Date.now();
+          playerSavesDb[peer.normNick] = save;
+          schedulePersist('player_saves');
+          sendJson(peer.ws, {
+            type: 'profile_sync',
+            packetId: nextPacketId(),
+            peerId: peer.peerId,
+            targetPeerId: peer.peerId,
+            profile: { inventory, cash: save.cash }
+          });
+          allowed = true;
+        }
+      } else if (packet.action === 'drop_item') {
+        const itemId = typeof data.itemId === 'string' ? data.itemId : null;
+        const save = playerSavesDb[peer.normNick];
+        const inventory = Array.isArray(save?.inventory) ? [...save.inventory] : [];
+        const idx = itemId ? inventory.findIndex((item: any) => item?.itemId === itemId) : -1;
+        if (!save || idx < 0) {
+          reason = 'Предмет отсутствует в инвентаре.';
+        } else {
+          const [item] = inventory.splice(idx, 1);
+          if (!world.groundItems) world.groundItems = [];
+          world.groundItems.push({
+            id: `ground_${peer.peerId}_${Date.now()}`,
+            x: peer.playerState?.x ?? 4400,
+            y: peer.playerState?.y ?? 2800,
+            item,
+            spawnTime: Date.now()
+          });
+          save.inventory = inventory;
+          save.updatedAt = Date.now();
+          playerSavesDb[peer.normNick] = save;
+          schedulePersist('player_saves');
+          sendJson(peer.ws, {
+            type: 'profile_sync',
+            packetId: nextPacketId(),
+            peerId: peer.peerId,
+            targetPeerId: peer.peerId,
+            profile: { inventory, cash: save.cash }
+          });
+          allowed = true;
+        }
+      } else {
+        reason = 'Действие не подтверждено сервером.';
+      }
+      sendJson(peer.ws, {
+        type: 'world_action_result',
+        packetId: nextPacketId(),
+        success: allowed,
+        reason,
+        revision: allowed ? Date.now() : undefined,
+        targetPeerId: peer.peerId,
+      });
+      break;
+    }
+
     case 'sync': {
       const incoming = packet.player;
       if (!incoming || typeof incoming.x !== 'number' || typeof incoming.y !== 'number') return;
@@ -955,6 +1048,26 @@ function buildWorldStatePayload() {
     trafficEnabled: serverSettings.trafficEnabled,
     vehicleCount: serverSettings.vehicleCount,
     pedestrianCount: serverSettings.pedestrianCount,
+    revision: Date.now(),
+    groundItems: (world.groundItems || []).slice(0, 512),
+    stains: (world.stains || []).slice(-512),
+    puddles: (world.puddles || []).slice(-512),
+    litter: (world.litter || []).slice(-512),
+    skidMarks: (world.skidMarks || []).slice(-512),
+    towingRopes: (world.towingRopes || []).slice(0, 128),
+    detachedParts: (world.detachedParts || []).slice(0, 256),
+    rollingStock: (world.rollingStock || []).slice(0, 128),
+    props: (world.props || []).slice(0, 512),
+    parkedVehicles: (world.vehicles || [])
+      .filter((v: any) => v.isParked || v.isTrailer || v.isPlayerTouched)
+      .slice(0, 256)
+      .map((v: any) => ({
+        id: v.id, type: v.type, x: v.x, y: v.y, angle: v.angle,
+        vx: v.vx, vy: v.vy, speed: v.speed, steerAngle: v.steerAngle,
+        color: v.color, roofColor: v.roofColor, isParked: v.isParked,
+        isTrailer: v.isTrailer, trailerId: v.trailerId, towedById: v.towedById,
+        damage: v.damage
+      })),
   };
 }
 

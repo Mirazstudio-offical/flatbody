@@ -162,6 +162,7 @@ interface InventoryModalProps {
   onRequestLimbTreatment?: (itemIndex: number, item: InventoryItem) => void;
   onInspectDocument?: (item: InventoryItem) => void;
   initialOpenContainerHand?: 'left' | 'right' | null;
+  readOnlyForHostAuthority?: boolean;
 }
 
 const InventoryModalContent: React.FC<{
@@ -171,13 +172,15 @@ const InventoryModalContent: React.FC<{
   onRequestLimbTreatment?: (itemIndex: number, item: InventoryItem) => void;
   onInspectDocument?: (item: InventoryItem) => void;
   initialOpenContainerHand?: 'left' | 'right' | null;
+  readOnlyForHostAuthority?: boolean;
 }> = ({
   onClose,
   player,
   world,
   onRequestLimbTreatment,
   onInspectDocument,
-  initialOpenContainerHand
+  initialOpenContainerHand,
+  readOnlyForHostAuthority = false
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<ItemCategory | 'all'>('all');
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
@@ -455,6 +458,10 @@ const InventoryModalContent: React.FC<{
   };
 
   const handleUseItem = (idx: number, forceDirectUse: boolean = false) => {
+    if (readOnlyForHostAuthority) {
+      addPlayerNotification(player, 'Изменения инвентаря выполняются только хостом сервера.', 'warning');
+      return;
+    }
     const item = player.inventory?.[idx];
     if (!item) return;
 
@@ -490,6 +497,10 @@ const InventoryModalContent: React.FC<{
   };
 
   const handleUseHandItem = (hand: 'left' | 'right', forceDirectUse: boolean = false) => {
+    if (readOnlyForHostAuthority) {
+      addPlayerNotification(player, 'Изменения инвентаря выполняются только хостом сервера.', 'warning');
+      return;
+    }
     const item = hand === 'left' ? player.leftHandItem : player.rightHandItem;
     if (!item) return;
     ensureHybridContainerProps(item);
@@ -523,6 +534,10 @@ const InventoryModalContent: React.FC<{
   };
 
   const handleDropItem = (idx: number) => {
+    if (readOnlyForHostAuthority) {
+      addPlayerNotification(player, 'Изменения инвентаря выполняются только хостом сервера.', 'warning');
+      return;
+    }
     if (!world) return;
     dropItemFromPlayer(player, idx, world, 1);
     forceRender(n => n + 1);
@@ -796,6 +811,10 @@ const InventoryModalContent: React.FC<{
   }, [world?.groundItems, world?.groundItems?.length, Math.round(player.x), Math.round(player.y), renderVer, activeTab]);
 
   const handlePickupGroundItem = (gi: GroundItem, targetKey?: string) => {
+    if (readOnlyForHostAuthority) {
+      addPlayerNotification(player, 'Подбор предметов подтверждает хост сервера.', 'warning');
+      return;
+    }
     if (!world) return;
     if (targetKey === 'hand:left' || targetKey === 'hand:right') {
       const hand = targetKey === 'hand:left' ? 'left' : 'right';
