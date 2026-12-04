@@ -736,8 +736,16 @@ function computeArmImpairment(player: Player): { left: number; right: number; ei
     }
     return { imp: Math.min(1.8, imp), broken };
   };
-  const l = evalPart(bs.bodyParts.leftArm);
-  const r = evalPart(bs.bodyParts.rightArm);
+  const l = evalPart([
+    ...(bs.bodyParts.leftArm || []),
+    ...(bs.bodyParts.leftForearm || []),
+    ...(bs.bodyParts.leftHand || [])
+  ]);
+  const r = evalPart([
+    ...(bs.bodyParts.rightArm || []),
+    ...(bs.bodyParts.rightForearm || []),
+    ...(bs.bodyParts.rightHand || [])
+  ]);
   return { left: l.imp, right: r.imp, eitherBroken: l.broken || r.broken };
 }
 

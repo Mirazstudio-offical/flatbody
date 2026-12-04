@@ -3,13 +3,14 @@ import {
   AnimalAnatomyState,
   AnimalBodyZone,
   BallisticProjectile,
-  BodyPartsMap,
   EntityAnatomyState,
   EntityWoundEntry,
   GameWorld,
   InjuryType,
   Pedestrian,
 } from './types';
+
+type PedestrianBodyZone = 'head' | 'torso' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg';
 import { addOrGrowFluidStain } from './physics';
 import { ANIMAL_SPECIES_CONFIG } from './animalSystem';
 
@@ -181,7 +182,7 @@ export function resolvePedestrianHitZone(
   hitX: number,
   hitY: number,
   projAngle: number
-): keyof BodyPartsMap {
+): PedestrianBodyZone {
   const dx = hitX - ped.x;
   const dy = hitY - ped.y;
   const cosA = Math.cos(ped.angle);
@@ -286,7 +287,7 @@ export function applyBallisticTraumaToPedestrian(
 
   const anat = ensurePedestrianAnatomy(ped);
   const zone = resolvePedestrianHitZone(ped, hitX, hitY, proj.angle);
-  const zoneNamesRu: Record<keyof BodyPartsMap, string> = {
+  const zoneNamesRu: Record<PedestrianBodyZone, string> = {
     head: 'Голова',
     torso: 'Грудь / Торс',
     leftArm: 'Левая рука',
@@ -624,7 +625,7 @@ export function updatePedestrianAnatomy(
   let totalBleedRate = 0;
   let totalRawPain = 0;
   let legFractures = 0;
-  const partKeys: (keyof BodyPartsMap)[] = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
+  const partKeys: PedestrianBodyZone[] = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
   for (const k of partKeys) {
     const list = anat.parts[k];
     for (let i = 0; i < list.length; i++) {

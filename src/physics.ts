@@ -5790,15 +5790,17 @@ export function updatePlayerPedestrianPhysics(
 
   const len = Math.hypot(moveX, moveY);
 
-  // Check leg injuries for speed penalties, limping, and jump restrictions
-  const leftFractured = player.bodyState?.bodyParts?.leftLeg.some(i => i.type === 'fracture' && !i.treated);
-  const rightFractured = player.bodyState?.bodyParts?.rightLeg.some(i => i.type === 'fracture' && !i.treated);
+  // Check leg injuries (thigh, shin, foot) for speed penalties, limping, and jump restrictions
+  const bp = player.bodyState?.bodyParts;
+  const leftLegParts = bp ? [...(bp.leftLeg || []), ...(bp.leftShin || []), ...(bp.leftFoot || [])] : [];
+  const rightLegParts = bp ? [...(bp.rightLeg || []), ...(bp.rightShin || []), ...(bp.rightFoot || [])] : [];
+  const leftFractured = leftLegParts.some(i => i.type === 'fracture' && !i.treated);
+  const rightFractured = rightLegParts.some(i => i.type === 'fracture' && !i.treated);
   const isDoubleFracture = leftFractured && rightFractured;
   const hasFracture = leftFractured || rightFractured;
-  const hasLegInjury = player.bodyState?.bodyParts && (
-    player.bodyState.bodyParts.leftLeg.some(i => !i.treated && i.type !== 'abrasion') ||
-    player.bodyState.bodyParts.rightLeg.some(i => !i.treated && i.type !== 'abrasion')
-  );
+  const hasLegInjury =
+    leftLegParts.some(i => !i.treated && i.type !== 'abrasion') ||
+    rightLegParts.some(i => !i.treated && i.type !== 'abrasion');
   const legPenalty = isDoubleFracture ? 0.10 : (hasFracture ? 0.24 : (hasLegInjury ? 0.58 : 1.0));
 
   // Calculate realistic carried weight and bulky hands penalty
@@ -7694,11 +7696,14 @@ export function updatePlayerNeedsAndVitals(
       // Mild burns (Degree 1 up to 90°C, Degree 2 above 90°C)
       const degree: 1 | 2 = ambientTemp > 90 ? 2 : 1;
       const burnSeverity = Math.min(100, Math.round(15 + heatRatio * 45));
-      addInjuryToPart(bs, 'torso', 'burn', burnSeverity * 0.75, degree);
-      addInjuryToPart(bs, 'leftLeg', 'burn', burnSeverity * 0.7, degree);
-      addInjuryToPart(bs, 'rightLeg', 'burn', burnSeverity * 0.7, degree);
-      addInjuryToPart(bs, 'leftArm', 'burn', burnSeverity * 0.55, degree);
-      addInjuryToPart(bs, 'rightArm', 'burn', burnSeverity * 0.55, degree);
+      addInjuryToPart(bs, 'torso', 'burn', burnSeverity * 0.7, degree);
+      addInjuryToPart(bs, 'abdomen', 'burn', burnSeverity * 0.6, degree);
+      addInjuryToPart(bs, 'leftShin', 'burn', burnSeverity * 0.72, degree);
+      addInjuryToPart(bs, 'rightShin', 'burn', burnSeverity * 0.72, degree);
+      addInjuryToPart(bs, 'leftForearm', 'burn', burnSeverity * 0.65, degree);
+      addInjuryToPart(bs, 'rightForearm', 'burn', burnSeverity * 0.65, degree);
+      addInjuryToPart(bs, 'leftHand', 'burn', burnSeverity * 0.75, degree);
+      addInjuryToPart(bs, 'rightHand', 'burn', burnSeverity * 0.75, degree);
 
       // Increasing pulsating pain & panic
       bs.panicLevel = Math.min(100, (bs.panicLevel || 0) + (10 + heatRatio * 18) * dt);
@@ -7723,11 +7728,21 @@ export function updatePlayerNeedsAndVitals(
       const degree: 2 | 3 = isExtreme ? 3 : 2;
       const burnSeverity = Math.min(100, Math.round(50 + heatRatio * 50));
       addInjuryToPart(bs, 'torso', 'burn', burnSeverity, degree);
+      addInjuryToPart(bs, 'neck', 'burn', burnSeverity * 0.85, degree);
       addInjuryToPart(bs, 'head', 'burn', burnSeverity * 0.85, degree);
-      addInjuryToPart(bs, 'leftLeg', 'burn', burnSeverity * 0.9, degree);
-      addInjuryToPart(bs, 'rightLeg', 'burn', burnSeverity * 0.9, degree);
-      addInjuryToPart(bs, 'leftArm', 'burn', burnSeverity * 0.8, degree);
-      addInjuryToPart(bs, 'rightArm', 'burn', burnSeverity * 0.8, degree);
+      addInjuryToPart(bs, 'abdomen', 'burn', burnSeverity * 0.85, degree);
+      addInjuryToPart(bs, 'leftLeg', 'burn', burnSeverity * 0.8, degree);
+      addInjuryToPart(bs, 'rightLeg', 'burn', burnSeverity * 0.8, degree);
+      addInjuryToPart(bs, 'leftShin', 'burn', burnSeverity * 0.9, degree);
+      addInjuryToPart(bs, 'rightShin', 'burn', burnSeverity * 0.9, degree);
+      addInjuryToPart(bs, 'leftFoot', 'burn', burnSeverity * 0.75, degree);
+      addInjuryToPart(bs, 'rightFoot', 'burn', burnSeverity * 0.75, degree);
+      addInjuryToPart(bs, 'leftArm', 'burn', burnSeverity * 0.75, degree);
+      addInjuryToPart(bs, 'rightArm', 'burn', burnSeverity * 0.75, degree);
+      addInjuryToPart(bs, 'leftForearm', 'burn', burnSeverity * 0.85, degree);
+      addInjuryToPart(bs, 'rightForearm', 'burn', burnSeverity * 0.85, degree);
+      addInjuryToPart(bs, 'leftHand', 'burn', burnSeverity * 0.9, degree);
+      addInjuryToPart(bs, 'rightHand', 'burn', burnSeverity * 0.9, degree);
 
       // High shock & maximum panic
       bs.panicLevel = 100;

@@ -8154,34 +8154,40 @@ export function applyMedicalEffectById(
     return { applied: res };
   }
   if (medId === 'panthenol' || medId === 'panthenol_spray' || medId === 'panthenol_foam') {
-    applyPanthenolSpray(player, targetInjuryId);
-    triggerPlayerActionAnim(player, 'med_spray', 1.2, 'panthenol');
-    return { applied: true };
+    const res = applyPanthenolSpray(player, targetInjuryId);
+    if (!res && targetInjuryId) return { applied: false, errorMsg: 'Пантенол подходит только для ожогов и ссадин' };
+    if (res) triggerPlayerActionAnim(player, 'med_spray', 1.2, 'panthenol');
+    return { applied: res };
   }
   if (medId === 'spasatel_ointment') {
-    applySpasatelOintment(player, targetInjuryId);
-    triggerPlayerActionAnim(player, 'med_spray', 1.2, medId);
-    return { applied: true };
+    const res = applySpasatelOintment(player, targetInjuryId);
+    if (!res && targetInjuryId) return { applied: false, errorMsg: 'Мазь подходит только для ожогов, ушибов и ссадин' };
+    if (res) triggerPlayerActionAnim(player, 'med_spray', 1.2, medId);
+    return { applied: res };
   }
   if (medId === 'zelenka') {
-    applyZelenka(player, targetInjuryId);
-    triggerPlayerActionAnim(player, 'med_spray', 1.1, medId);
-    return { applied: true };
+    const res = applyZelenka(player, targetInjuryId);
+    if (!res && targetInjuryId) return { applied: false, errorMsg: 'Зелёнка не подходит для этой травмы' };
+    if (res) triggerPlayerActionAnim(player, 'med_spray', 1.1, medId);
+    return { applied: res };
   }
   if (medId === 'iodine') {
-    applyIodine(player, targetInjuryId);
-    triggerPlayerActionAnim(player, 'med_spray', 1.1, medId);
-    return { applied: true };
+    const res = applyIodine(player, targetInjuryId);
+    if (!res && targetInjuryId) return { applied: false, errorMsg: 'Йод не подходит для этой травмы' };
+    if (res) triggerPlayerActionAnim(player, 'med_spray', 1.1, medId);
+    return { applied: res };
   }
   if (medId === 'diclofenac_gel') {
-    applyDiclofenacGel(player, targetInjuryId);
-    triggerPlayerActionAnim(player, 'med_spray', 1.2, medId);
-    return { applied: true };
+    const res = applyDiclofenacGel(player, targetInjuryId);
+    if (!res && targetInjuryId) return { applied: false, errorMsg: 'Диклофенак подходит для ушибов и растяжений' };
+    if (res) triggerPlayerActionAnim(player, 'med_spray', 1.2, medId);
+    return { applied: res };
   }
   if (medId === 'hydrogen_peroxide') {
-    applyHydrogenPeroxide(player, targetInjuryId);
-    triggerPlayerActionAnim(player, 'med_spray', 1.1, medId);
-    return { applied: true };
+    const res = applyHydrogenPeroxide(player, targetInjuryId);
+    if (!res && targetInjuryId) return { applied: false, errorMsg: 'Перекись подходит для ран и ссадин' };
+    if (res) triggerPlayerActionAnim(player, 'med_spray', 1.1, medId);
+    return { applied: res };
   }
   if (medId === 'ammonia_spirit') {
     applyAmmoniaSpirit(player);
@@ -11722,31 +11728,32 @@ export function useItemOnPlayer(
     }
 
     // Specific item effects
+    let medApplied = true;
     if (item.itemId === 'painkillers'|| item.itemId === 'morphine') {
       administerMedication(player, item.itemId);
     } else if (item.itemId === 'vitamins') {
       player.needs.energy = Math.min(100, player.needs.energy + 4);
       administerMedication(player, 'vitamins');
     } else if (item.itemId === 'bandage') {
-      applyBandage(player, targetInjuryId);
+      medApplied = applyBandage(player, targetInjuryId);
     } else if (item.itemId === 'splint') {
-      applySplint(player, targetInjuryId);
-    } else if (item.itemId === 'medical_patch') {
-      applyMedicalPatch(player, targetInjuryId);
+      medApplied = applySplint(player, targetInjuryId);
+    } else if (item.itemId === 'medical_patch' || item.itemId === 'patch_bactericidal_single') {
+      medApplied = applyMedicalPatch(player, targetInjuryId);
     } else if (item.itemId === 'medkit') {
       applyMedkit(player);
-    } else if (item.itemId === 'panthenol' || item.itemId === 'panthenol_spray') {
-      applyPanthenolSpray(player, targetInjuryId);
+    } else if (item.itemId === 'panthenol' || item.itemId === 'panthenol_spray' || item.itemId === 'panthenol_foam') {
+      medApplied = applyPanthenolSpray(player, targetInjuryId);
     } else if (item.itemId === 'spasatel_ointment') {
-      applySpasatelOintment(player, targetInjuryId);
+      medApplied = applySpasatelOintment(player, targetInjuryId);
     } else if (item.itemId === 'zelenka') {
-      applyZelenka(player, targetInjuryId);
+      medApplied = applyZelenka(player, targetInjuryId);
     } else if (item.itemId === 'iodine') {
-      applyIodine(player, targetInjuryId);
+      medApplied = applyIodine(player, targetInjuryId);
     } else if (item.itemId === 'diclofenac_gel') {
-      applyDiclofenacGel(player, targetInjuryId);
+      medApplied = applyDiclofenacGel(player, targetInjuryId);
     } else if (item.itemId === 'hydrogen_peroxide') {
-      applyHydrogenPeroxide(player, targetInjuryId);
+      medApplied = applyHydrogenPeroxide(player, targetInjuryId);
     } else if (item.itemId === 'ammonia_spirit') {
       applyAmmoniaSpirit(player);
     } else if (item.itemId === 'balm_star') {
@@ -11756,7 +11763,12 @@ export function useItemOnPlayer(
     } else if (item.itemId === 'valerian_drops') {
       applyValerianDrops(player);
     } else if (item.itemId === 'antiseptic'&& player.bodyState) {
-      applyAntiseptic(player, targetInjuryId);
+      medApplied = applyAntiseptic(player, targetInjuryId);
+    }
+
+    if (!medApplied && targetInjuryId) {
+      addPlayerNotification(player, 'Средство не подходит для выбранной травмы', 'warning');
+      return { success: false, message: 'Средство не подходит для выбранной травмы' };
     }
 
     // Soothe panic & fear when eating, drinking, or taking medicine
@@ -13076,31 +13088,32 @@ export function useHandItemOnPlayer(
     }
 
     // Specific item effects
+    let medApplied = true;
     if (item.itemId === 'painkillers'|| item.itemId === 'morphine') {
       administerMedication(player, item.itemId);
     } else if (item.itemId === 'vitamins') {
       player.needs.energy = Math.min(100, player.needs.energy + 4);
       administerMedication(player, 'vitamins');
     } else if (item.itemId === 'bandage') {
-      applyBandage(player, targetInjuryId);
+      medApplied = applyBandage(player, targetInjuryId);
     } else if (item.itemId === 'splint') {
-      applySplint(player, targetInjuryId);
-    } else if (item.itemId === 'medical_patch') {
-      applyMedicalPatch(player, targetInjuryId);
+      medApplied = applySplint(player, targetInjuryId);
+    } else if (item.itemId === 'medical_patch' || item.itemId === 'patch_bactericidal_single') {
+      medApplied = applyMedicalPatch(player, targetInjuryId);
     } else if (item.itemId === 'medkit') {
       applyMedkit(player);
-    } else if (item.itemId === 'panthenol' || item.itemId === 'panthenol_spray') {
-      applyPanthenolSpray(player, targetInjuryId);
+    } else if (item.itemId === 'panthenol' || item.itemId === 'panthenol_spray' || item.itemId === 'panthenol_foam') {
+      medApplied = applyPanthenolSpray(player, targetInjuryId);
     } else if (item.itemId === 'spasatel_ointment') {
-      applySpasatelOintment(player, targetInjuryId);
+      medApplied = applySpasatelOintment(player, targetInjuryId);
     } else if (item.itemId === 'zelenka') {
-      applyZelenka(player, targetInjuryId);
+      medApplied = applyZelenka(player, targetInjuryId);
     } else if (item.itemId === 'iodine') {
-      applyIodine(player, targetInjuryId);
+      medApplied = applyIodine(player, targetInjuryId);
     } else if (item.itemId === 'diclofenac_gel') {
-      applyDiclofenacGel(player, targetInjuryId);
+      medApplied = applyDiclofenacGel(player, targetInjuryId);
     } else if (item.itemId === 'hydrogen_peroxide') {
-      applyHydrogenPeroxide(player, targetInjuryId);
+      medApplied = applyHydrogenPeroxide(player, targetInjuryId);
     } else if (item.itemId === 'ammonia_spirit') {
       applyAmmoniaSpirit(player);
     } else if (item.itemId === 'balm_star') {
@@ -13110,7 +13123,12 @@ export function useHandItemOnPlayer(
     } else if (item.itemId === 'valerian_drops') {
       applyValerianDrops(player);
     } else if (item.itemId === 'antiseptic'&& player.bodyState) {
-      applyAntiseptic(player, targetInjuryId);
+      medApplied = applyAntiseptic(player, targetInjuryId);
+    }
+
+    if (!medApplied && targetInjuryId) {
+      addPlayerNotification(player, 'Средство не подходит для выбранной травмы', 'warning');
+      return { success: false, message: 'Средство не подходит для выбранной травмы' };
     }
 
     if (item.category === 'food') soothePanic(player, 18);

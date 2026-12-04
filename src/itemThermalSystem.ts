@@ -543,7 +543,7 @@ export function processPlayerItemThermalBurns(
 
   // Helper to apply localized thermal injury (burn or frostbite)
   const applyContactBurn = (
-    part: 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg' | 'torso',
+    part: 'leftArm' | 'leftHand' | 'rightArm' | 'rightHand' | 'leftLeg' | 'rightLeg' | 'torso' | 'abdomen',
     item: InventoryItem,
     surfaceTemp: number,
     contactLocationName: string
@@ -582,7 +582,7 @@ export function processPlayerItemThermalBurns(
 
   // Helper to apply localized cold contact / frostbite
   const applyContactCold = (
-    part: 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg' | 'torso',
+    part: 'leftArm' | 'leftHand' | 'rightArm' | 'rightHand' | 'leftLeg' | 'rightLeg' | 'torso' | 'abdomen',
     item: InventoryItem,
     coreTemp: number,
     surfaceTemp: number,
@@ -641,7 +641,7 @@ export function processPlayerItemThermalBurns(
         sound.playGroan();
         lastDropSoundTime = now;
 
-        const partKey = hand === 'left' ? 'leftArm' : 'rightArm';
+        const partKey = hand === 'left' ? 'leftHand' : 'rightHand';
         addInjuryToPart(bs, partKey, 'burn', 35, 2);
 
         addPlayerNotification(
@@ -655,7 +655,7 @@ export function processPlayerItemThermalBurns(
 
     // 2. High heat: sustained contact burns (T >= 52°C)
     if (surfaceTemp >= 52.0 && !hasInsulatedGloves) {
-      const partKey = hand === 'left' ? 'leftArm' : 'rightArm';
+      const partKey = hand === 'left' ? 'leftHand' : 'rightHand';
       const handName = hand === 'left' ? 'ладонь левой руки' : 'ладонь правой руки';
       applyContactBurn(partKey, item, surfaceTemp, handName);
       return;
@@ -681,7 +681,7 @@ export function processPlayerItemThermalBurns(
           sound.playShiver();
           lastDropSoundTime = now;
 
-          const partKey = hand === 'left' ? 'leftArm' : 'rightArm';
+          const partKey = hand === 'left' ? 'leftHand' : 'rightHand';
           addInjuryToPart(bs, partKey, 'burn', 25, 1);
 
           addPlayerNotification(
@@ -694,7 +694,7 @@ export function processPlayerItemThermalBurns(
       }
 
       // Sustained cold contact in hand
-      const partKey = hand === 'left' ? 'leftArm' : 'rightArm';
+      const partKey = hand === 'left' ? 'leftHand' : 'rightHand';
       const handName = hand === 'left' ? 'голой ладони левой руки' : 'голой ладони правой руки';
       applyContactCold(partKey, item, coreTemp, surfaceTemp, handName);
     }

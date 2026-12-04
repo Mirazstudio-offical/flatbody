@@ -1,23 +1,134 @@
-import { BodyPartsMap, BodyState, Injury, InjuryType, Player, InputState, Vehicle } from './types';
+import {
+  BodyPartKey,
+  BodyPartsMap,
+  BodyState,
+  ExternalBodyPartKey,
+  Injury,
+  InjuryType,
+  InternalOrganKey,
+  Player,
+  InputState,
+  Vehicle
+} from './types';
 import { sound } from './audio';
 import { addPlayerNotification } from './items';
-import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 
-export const BODY_PART_KEYS: (keyof BodyPartsMap)[] = [
+export const EXTERNAL_BODY_PART_KEYS: ExternalBodyPartKey[] = [
   'head',
+  'neck',
   'torso',
+  'abdomen',
   'leftArm',
+  'leftForearm',
+  'leftHand',
   'rightArm',
+  'rightForearm',
+  'rightHand',
   'leftLeg',
-  'rightLeg'];
+  'leftShin',
+  'leftFoot',
+  'rightLeg',
+  'rightShin',
+  'rightFoot'
+];
 
-export const BODY_PART_NAMES_RU: Record<keyof BodyPartsMap, string> = {
+export const INTERNAL_ORGAN_KEYS: InternalOrganKey[] = [
+  'brain',
+  'heart',
+  'lungs',
+  'stomach',
+  'liver',
+  'kidneys'
+];
+
+export const BODY_PART_KEYS: BodyPartKey[] = [
+  ...EXTERNAL_BODY_PART_KEYS,
+  ...INTERNAL_ORGAN_KEYS
+];
+
+export const BODY_PART_NAMES_RU: Record<BodyPartKey, string> = {
   head: 'Голова',
-  torso: 'Грудь / Торс',
-  leftArm: 'Левая рука',
-  rightArm: 'Правая рука',
-  leftLeg: 'Левая нога',
-  rightLeg: 'Правая нога'};
+  neck: 'Шея',
+  torso: 'Грудь',
+  abdomen: 'Живот',
+  leftArm: 'Левое плечо',
+  leftForearm: 'Левое предплечье',
+  leftHand: 'Левая кисть',
+  rightArm: 'Правое плечо',
+  rightForearm: 'Правое предплечье',
+  rightHand: 'Правая кисть',
+  leftLeg: 'Левое бедро',
+  leftShin: 'Левая голень',
+  leftFoot: 'Левая стопа',
+  rightLeg: 'Правое бедро',
+  rightShin: 'Правая голень',
+  rightFoot: 'Правая стопа',
+  brain: 'Головной мозг',
+  heart: 'Сердце',
+  lungs: 'Лёгкие',
+  stomach: 'Желудок',
+  liver: 'Печень',
+  kidneys: 'Почки'
+};
+
+export const ANATOMY_ZONE_CENTERS: Record<BodyPartKey, { x: number; y: number; rx: number; ry: number }> = {
+  head: { x: 110, y: 34, rx: 12, ry: 14 },
+  neck: { x: 110, y: 62, rx: 6, ry: 5 },
+  torso: { x: 110, y: 97, rx: 22, ry: 18 },
+  abdomen: { x: 110, y: 150, rx: 19, ry: 16 },
+  leftArm: { x: 67, y: 95, rx: 7, ry: 16 },
+  leftForearm: { x: 55, y: 140, rx: 6, ry: 14 },
+  leftHand: { x: 46, y: 174, rx: 5, ry: 7 },
+  rightArm: { x: 153, y: 95, rx: 7, ry: 16 },
+  rightForearm: { x: 165, y: 140, rx: 6, ry: 14 },
+  rightHand: { x: 174, y: 174, rx: 5, ry: 7 },
+  leftLeg: { x: 92, y: 206, rx: 10, ry: 20 },
+  leftShin: { x: 89, y: 268, rx: 8, ry: 20 },
+  leftFoot: { x: 85, y: 314, rx: 7, ry: 7 },
+  rightLeg: { x: 128, y: 206, rx: 10, ry: 20 },
+  rightShin: { x: 131, y: 268, rx: 8, ry: 20 },
+  rightFoot: { x: 135, y: 314, rx: 7, ry: 7 },
+  brain: { x: 110, y: 29, rx: 10, ry: 8 },
+  heart: { x: 115, y: 98, rx: 7, ry: 8 },
+  lungs: { x: 110, y: 94, rx: 16, ry: 12 },
+  stomach: { x: 118, y: 133, rx: 8, ry: 8 },
+  liver: { x: 98, y: 130, rx: 9, ry: 7 },
+  kidneys: { x: 110, y: 149, rx: 14, ry: 6 }
+};
+
+export function isInternalOrganKey(key: BodyPartKey): key is InternalOrganKey {
+  return (INTERNAL_ORGAN_KEYS as readonly string[]).includes(key);
+}
+
+/**
+ * Deterministic fallback or assigned SVG spot inside the anatomical zone
+ */
+export function getInjurySpot(partKey: BodyPartKey, injury: Injury): { x: number; y: number } {
+  const anchor = ANATOMY_ZONE_CENTERS[partKey] || ANATOMY_ZONE_CENTERS.torso;
+  if (typeof injury.spotX === 'number' && typeof injury.spotY === 'number') {
+    return { x: injury.spotX, y: injury.spotY };
+  }
+  let hash = 0;
+  for (let i = 0; i < injury.id.length; i++) {
+    hash = ((hash << 5) - hash + injury.id.charCodeAt(i)) | 0;
+  }
+  const normA = ((Math.abs(hash) % 100) / 100) * 2 - 1;
+  const normB = ((Math.abs(hash >> 7) % 100) / 100) * 2 - 1;
+  return {
+    x: Math.round((anchor.x + normA * anchor.rx * 0.52) * 10) / 10,
+    y: Math.round((anchor.y + normB * anchor.ry * 0.52) * 10) / 10
+  };
+}
+
+function generateSpotInZone(partKey: BodyPartKey): { x: number; y: number } {
+  const anchor = ANATOMY_ZONE_CENTERS[partKey] || ANATOMY_ZONE_CENTERS.torso;
+  const angle = Math.random() * Math.PI * 2;
+  const r = Math.sqrt(Math.random()) * 0.58;
+  return {
+    x: Math.round((anchor.x + Math.cos(angle) * anchor.rx * r) * 10) / 10,
+    y: Math.round((anchor.y + Math.sin(angle) * anchor.ry * r) * 10) / 10
+  };
+}
 
 /**
  * Creates an empty default BodyPartsMap
@@ -25,12 +136,45 @@ export const BODY_PART_NAMES_RU: Record<keyof BodyPartsMap, string> = {
 export function createDefaultBodyPartsMap(): BodyPartsMap {
   return {
     head: [],
+    neck: [],
     torso: [],
+    abdomen: [],
     leftArm: [],
+    leftForearm: [],
+    leftHand: [],
     rightArm: [],
+    rightForearm: [],
+    rightHand: [],
     leftLeg: [],
-    rightLeg: []
+    leftShin: [],
+    leftFoot: [],
+    rightLeg: [],
+    rightShin: [],
+    rightFoot: [],
+    brain: [],
+    heart: [],
+    lungs: [],
+    stomach: [],
+    liver: [],
+    kidneys: []
   };
+}
+
+/**
+ * Ensures legacy saved BodyPartsMap objects contain all 22 anatomical keys
+ */
+export function ensureFullBodyPartsMap(parts?: Partial<BodyPartsMap> | null): BodyPartsMap {
+  const base = createDefaultBodyPartsMap();
+  if (!parts) return base;
+  for (const k of BODY_PART_KEYS) {
+    const raw = (parts as Record<string, unknown>)[k];
+    if (Array.isArray(raw)) {
+      base[k] = raw as Injury[];
+    } else if (raw && typeof raw === 'object' && Array.isArray((raw as { injuries?: unknown }).injuries)) {
+      base[k] = (raw as { injuries: Injury[] }).injuries;
+    }
+  }
+  return base;
 }
 
 /**
@@ -76,11 +220,12 @@ export function createDefaultBodyState(): BodyState {
  */
 export function addInjuryToPart(
   bodyState: BodyState,
-  partKey: keyof BodyPartsMap,
+  partKey: BodyPartKey,
   type: InjuryType,
   severity: number = 50,
   burnDegree?: 1 | 2 | 3
 ): Injury {
+  bodyState.bodyParts = ensureFullBodyPartsMap(bodyState.bodyParts);
   const part = bodyState.bodyParts[partKey];
   const existing = part.find(i => i.type === type && !i.treated);
   if (existing) {
@@ -88,10 +233,14 @@ export function addInjuryToPart(
     if (burnDegree && (!existing.burnDegree || burnDegree > existing.burnDegree)) {
       existing.burnDegree = burnDegree;
     }
+    if (type === 'bleeding' || type === 'internal_bleeding') {
+      existing.bleedingRate = Math.min(100, (existing.bleedingRate || 25) + severity * 0.45);
+    }
     existing.pain = calculateInjuryPain(existing.type, existing.severity, existing.treated, existing.burnDegree);
     return existing;
   }
 
+  const spot = generateSpotInZone(partKey);
   const newInj: Injury = {
     id: `inj_${partKey}_${type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
     type,
@@ -99,8 +248,10 @@ export function addInjuryToPart(
     severity: Math.min(100, severity),
     pain: calculateInjuryPain(type, severity, false, burnDegree),
     treatedTimer: 0,
-    bleedingRate: type === 'bleeding'? severity : 0,
-    burnDegree: type === 'burn'? (burnDegree || 1) : undefined
+    bleedingRate: type === 'bleeding' || type === 'internal_bleeding' ? severity : 0,
+    burnDegree: type === 'burn' ? (burnDegree || 1) : undefined,
+    spotX: spot.x,
+    spotY: spot.y
   };
 
   part.push(newInj);
@@ -119,12 +270,15 @@ export function calculateInjuryPain(
   let base = 0;
   switch (type) {
     case 'fracture':
-      base = treated ? 25 : 55; // Untreated fracture is excruciating
+      base = treated ? 25 : 55;
+      break;
+    case 'internal_bleeding':
+      base = treated ? 18 : 48;
       break;
     case 'burn':
-      if (burnDegree === 3) base = treated ? 25 : 65; // 3rd degree deep thermal burn
-      else if (burnDegree === 2) base = treated ? 15 : 42; // 2nd degree blister burn
-      else base = treated ? 6 : 20; // 1st degree skin redness burn
+      if (burnDegree === 3) base = treated ? 25 : 65;
+      else if (burnDegree === 2) base = treated ? 15 : 42;
+      else base = treated ? 6 : 20;
       break;
     case 'bleeding':
       base = treated ? 10 : 35;
@@ -190,61 +344,66 @@ export function distributeImpactDamage(
     addPlayerNotification(player, `Вы потеряли сознание от сильного удара! (${Math.round(player.faintTimer)}s)`, 'warning');
   }
 
-  // Multi-limb distribution based on realistic mechanics:
-  // Car bumper strikes legs first, hood hits torso, head/arms hit windshield or pavement
+  // Multi-limb & internal organ trauma distribution
   if (impactForce >= 25) {
-    // 1. Legs (High risk of fracture / heavy contusion above ~25 km/h)
+    // 1. Legs: shins, knees/thighs & ankles
     const legDamage = impactForce * (isVehicleCollision ? 0.95 : 0.65);
     if (legDamage >= 28) {
-      // Fracture at least one leg!
-      addInjuryToPart(bs, 'leftLeg', 'fracture', legDamage);
+      addInjuryToPart(bs, Math.random() < 0.6 ? 'leftShin' : 'leftLeg', 'fracture', legDamage);
       if (legDamage >= 52) {
-        // Fractures in BOTH legs on high-speed hit (>40-50 km/h)
-        addInjuryToPart(bs, 'rightLeg', 'fracture', legDamage * 0.9);
+        addInjuryToPart(bs, Math.random() < 0.6 ? 'rightShin' : 'rightLeg', 'fracture', legDamage * 0.9);
       } else {
-        addInjuryToPart(bs, 'rightLeg', 'sprain', legDamage * 0.8);
+        addInjuryToPart(bs, Math.random() < 0.5 ? 'rightFoot' : 'rightLeg', 'sprain', legDamage * 0.8);
       }
     } else {
-      addInjuryToPart(bs, 'leftLeg', 'bruise', legDamage);
-      addInjuryToPart(bs, 'rightLeg', 'sprain', legDamage * 0.8);
+      addInjuryToPart(bs, 'leftShin', 'bruise', legDamage);
+      addInjuryToPart(bs, 'rightFoot', 'sprain', legDamage * 0.8);
     }
-    addInjuryToPart(bs, 'leftLeg', 'bleeding', Math.min(85, legDamage * 0.7));
+    addInjuryToPart(bs, 'leftShin', 'bleeding', Math.min(85, legDamage * 0.65));
 
-    // 2. Torso (Blunt chest trauma, rib fractures above ~35 impact Force)
+    // 2. Torso & Abdomen + Internal Organs
     const torsoDamage = impactForce * 0.7;
     addInjuryToPart(bs, 'torso', 'bruise', torsoDamage);
     if (torsoDamage >= 35) {
       addInjuryToPart(bs, 'torso', 'fracture', torsoDamage * 0.85); // Broken ribs
-      addInjuryToPart(bs, 'torso', 'bleeding', torsoDamage * 0.6);
+      addInjuryToPart(bs, 'abdomen', 'bruise', torsoDamage * 0.75);
+      if (torsoDamage >= 48) {
+        addInjuryToPart(bs, Math.random() < 0.55 ? 'liver' : 'lungs', 'internal_bleeding', Math.min(85, torsoDamage * 0.75));
+      } else {
+        addInjuryToPart(bs, 'lungs', 'bruise', torsoDamage * 0.65);
+      }
     } else if (torsoDamage >= 18) {
-      addInjuryToPart(bs, 'torso', 'abrasion', torsoDamage);
+      addInjuryToPart(bs, 'abdomen', 'abrasion', torsoDamage);
     }
 
-    // 3. Head (Concussion, whiplash, laceration)
+    // 3. Head, Neck & Brain
     const headDamage = impactForce * 0.5;
     if (headDamage >= 18) {
       addInjuryToPart(bs, 'head', 'bruise', headDamage);
+      addInjuryToPart(bs, 'neck', 'sprain', headDamage * 0.75);
       if (headDamage >= 32) {
         addInjuryToPart(bs, 'head', 'bleeding', headDamage * 0.75);
+        addInjuryToPart(bs, 'brain', 'bruise', headDamage * 0.8);
       }
     }
 
-    // 4. Arms (Defensive reflex injuries / pavement slide / fracture)
+    // 4. Arms, Forearms & Hands
     const armDamage = impactForce * 0.55;
     if (armDamage >= 30) {
-      addInjuryToPart(bs, Math.random() > 0.5 ? 'leftArm': 'rightArm', 'fracture', armDamage);
+      const targetArmSeg: BodyPartKey = Math.random() > 0.5
+        ? (Math.random() > 0.45 ? 'leftForearm' : 'leftArm')
+        : (Math.random() > 0.45 ? 'rightForearm' : 'rightArm');
+      addInjuryToPart(bs, targetArmSeg, 'fracture', armDamage);
     } else {
-      addInjuryToPart(bs, 'leftArm', 'bruise', armDamage);
-      addInjuryToPart(bs, 'rightArm', 'abrasion', armDamage);
+      addInjuryToPart(bs, 'leftForearm', 'bruise', armDamage);
+      addInjuryToPart(bs, 'rightHand', 'abrasion', armDamage);
     }
   } else {
-    // Minor low-speed collision (5-20 km/h): scrapes, sprains, and minor bruises
-    // Only apply if impactForce is actually significant to avoid injuries from minor car-taps or slow parking bumps
     if (impactForce > 2.5) {
-      addInjuryToPart(bs, 'torso', 'bruise', Math.max(1, Math.round(impactForce * 1.2)));
-      addInjuryToPart(bs, 'leftLeg', 'abrasion', Math.max(1, Math.round(impactForce * 1.0)));
+      addInjuryToPart(bs, 'abdomen', 'bruise', Math.max(1, Math.round(impactForce * 1.2)));
+      addInjuryToPart(bs, 'leftShin', 'abrasion', Math.max(1, Math.round(impactForce * 1.0)));
       if (impactForce > 12) {
-        addInjuryToPart(bs, 'rightLeg', 'sprain', Math.round(impactForce * 0.9));
+        addInjuryToPart(bs, 'rightFoot', 'sprain', Math.round(impactForce * 0.9));
       }
     }
   }
@@ -363,7 +522,7 @@ export function applySoftBodyOccupantTrauma(
   // --- ANATOMICAL LIMB INJURY DISTRIBUTION FROM SOFT-BODY INTRUSION & G-VECTOR ---
   const isRearEnd = dirLocalX > 0.45 && frontCrushTrauma < 5;
 
-  // 1. LEGS: Driven primarily by frontal firewall/pedal-box intrusion, driver-side sill crush, or open cockpit impact
+  // 1. LEGS: Pedal-box intrusion crushes feet/shins first, dashboard/sill crushes thighs
   const leftLegLoad =
     frontCrushTrauma * 1.05 +
     driverSideCrushTrauma * 0.85 +
@@ -374,28 +533,28 @@ export function applySoftBodyOccupantTrauma(
     (isOpenCockpit ? gTrauma * 0.65 : gTrauma * 0.10);
 
   if (leftLegLoad >= 34) {
-    addInjuryToPart(bs, 'leftLeg', 'fracture', Math.min(100, leftLegLoad));
+    addInjuryToPart(bs, frontCrushTrauma > driverSideCrushTrauma ? 'leftShin' : 'leftLeg', 'fracture', Math.min(100, leftLegLoad));
     if (leftLegLoad >= 48) {
-      addInjuryToPart(bs, 'leftLeg', 'bleeding', Math.min(85, leftLegLoad * 0.65));
+      addInjuryToPart(bs, 'leftShin', 'bleeding', Math.min(85, leftLegLoad * 0.65));
     }
   } else if (leftLegLoad >= 18) {
-    addInjuryToPart(bs, 'leftLeg', 'sprain', leftLegLoad);
+    addInjuryToPart(bs, 'leftFoot', 'sprain', leftLegLoad);
   } else if (leftLegLoad >= 8) {
     addInjuryToPart(bs, 'leftLeg', 'bruise', leftLegLoad);
   }
 
   if (rightLegLoad >= 38) {
-    addInjuryToPart(bs, 'rightLeg', 'fracture', Math.min(100, rightLegLoad));
+    addInjuryToPart(bs, frontCrushTrauma > passengerSideCrushTrauma ? 'rightShin' : 'rightLeg', 'fracture', Math.min(100, rightLegLoad));
     if (rightLegLoad >= 54) {
-      addInjuryToPart(bs, 'rightLeg', 'bleeding', Math.min(85, rightLegLoad * 0.6));
+      addInjuryToPart(bs, 'rightShin', 'bleeding', Math.min(85, rightLegLoad * 0.6));
     }
   } else if (rightLegLoad >= 20) {
-    addInjuryToPart(bs, 'rightLeg', 'sprain', rightLegLoad);
+    addInjuryToPart(bs, 'rightFoot', 'sprain', rightLegLoad);
   } else if (rightLegLoad >= 9) {
     addInjuryToPart(bs, 'rightLeg', 'bruise', rightLegLoad);
   }
 
-  // 2. TORSO: Seatbelt/steering wheel deceleration + direct driver-side door/B-pillar rib crush
+  // 2. TORSO, ABDOMEN & INTERNAL THORACIC/ABDOMINAL ORGANS
   const torsoLoad =
     gTrauma * 0.72 +
     driverSideCrushTrauma * 1.0 +
@@ -404,17 +563,23 @@ export function applySoftBodyOccupantTrauma(
     rearCrushTrauma * 0.45;
   if (torsoLoad >= 10) {
     addInjuryToPart(bs, 'torso', 'bruise', Math.min(100, torsoLoad));
+    if (torsoLoad >= 18) {
+      addInjuryToPart(bs, 'abdomen', 'bruise', Math.min(90, torsoLoad * 0.8));
+    }
   }
   if (torsoLoad >= 36) {
     addInjuryToPart(bs, 'torso', 'fracture', Math.min(100, torsoLoad * 0.85)); // Broken ribs
     if (torsoLoad >= 50) {
-      addInjuryToPart(bs, 'torso', 'bleeding', Math.min(85, torsoLoad * 0.55));
+      addInjuryToPart(bs, 'lungs', 'internal_bleeding', Math.min(85, torsoLoad * 0.65));
+      addInjuryToPart(bs, Math.random() < 0.55 ? 'liver' : 'kidneys', 'internal_bleeding', Math.min(80, torsoLoad * 0.55));
+    } else {
+      addInjuryToPart(bs, 'lungs', 'bruise', Math.min(80, torsoLoad * 0.6));
     }
   } else if (torsoLoad >= 20) {
     addInjuryToPart(bs, 'torso', 'abrasion', torsoLoad * 0.8);
   }
 
-  // 3. ARMS: Driver-side intrusion directly crushes left arm; steering wheel recoil loads both arms
+  // 3. ARMS, FOREARMS & HANDS
   const leftArmLoad =
     driverSideCrushTrauma * 1.05 +
     frontCrushTrauma * 0.35 +
@@ -425,17 +590,18 @@ export function applySoftBodyOccupantTrauma(
     gTrauma * (isOpenCockpit ? 0.60 : 0.28);
 
   if (leftArmLoad >= 30) {
-    addInjuryToPart(bs, 'leftArm', 'fracture', Math.min(100, leftArmLoad));
+    addInjuryToPart(bs, Math.random() < 0.55 ? 'leftForearm' : 'leftArm', 'fracture', Math.min(100, leftArmLoad));
   } else if (leftArmLoad >= 14) {
     addInjuryToPart(bs, 'leftArm', 'bruise', leftArmLoad);
+    if (leftArmLoad >= 20) addInjuryToPart(bs, 'leftHand', 'abrasion', leftArmLoad * 0.7);
   }
   if (rightArmLoad >= 34) {
-    addInjuryToPart(bs, 'rightArm', 'fracture', Math.min(100, rightArmLoad));
+    addInjuryToPart(bs, Math.random() < 0.55 ? 'rightForearm' : 'rightArm', 'fracture', Math.min(100, rightArmLoad));
   } else if (rightArmLoad >= 16) {
-    addInjuryToPart(bs, 'rightArm', 'abrasion', rightArmLoad);
+    addInjuryToPart(bs, 'rightForearm', 'abrasion', rightArmLoad);
   }
 
-  // 4. HEAD: Concussion / whiplash (amplified on rear-end) + B-pillar / windshield strike
+  // 4. HEAD, NECK & BRAIN (Concussion / whiplash)
   const whiplashMult = isRearEnd ? 1.25 : 1.0;
   const headLoad =
     gTrauma * 0.52 * whiplashMult +
@@ -444,10 +610,17 @@ export function applySoftBodyOccupantTrauma(
     rearCrushTrauma * 0.65 +
     (windshieldJustCracked ? 10 : 0);
 
+  if (headLoad >= 12) {
+    addInjuryToPart(bs, 'neck', 'sprain', Math.min(90, headLoad * 0.85));
+  }
   if (headLoad >= 15) {
     addInjuryToPart(bs, 'head', 'bruise', Math.min(100, headLoad));
+    addInjuryToPart(bs, 'brain', 'bruise', Math.min(85, headLoad * 0.65));
     if (headLoad >= 32 || (windshieldJustCracked && headLoad >= 22)) {
       addInjuryToPart(bs, 'head', 'bleeding', Math.min(90, headLoad * 0.72));
+    }
+    if (headLoad >= 58) {
+      addInjuryToPart(bs, 'brain', 'internal_bleeding', Math.min(90, headLoad * 0.6));
     }
   }
 
@@ -550,14 +723,25 @@ export function updateBodySystem(
     player.bodyState = createDefaultBodyState();
   }
   const bs = player.bodyState;
+  bs.bodyParts = ensureFullBodyPartsMap(bs.bodyParts);
+
+  const isMoving = Math.hypot(player.vx, player.vy) > 8;
 
   // 1. Clean / update active injuries & timers
   let activeBleedingCount = 0;
   let totalBleedingRate = 0;
+  let internalBleedingRate = 0;
   let hasUntreatedLegFracture = false;
   let hasTreatedLegFracture = false;
   let hasLegInjury = false;
   let hasUntreatedArmFracture = false;
+
+  const isLegPart = (k: BodyPartKey) =>
+    k === 'leftLeg' || k === 'leftShin' || k === 'leftFoot' ||
+    k === 'rightLeg' || k === 'rightShin' || k === 'rightFoot';
+  const isArmPart = (k: BodyPartKey) =>
+    k === 'leftArm' || k === 'leftForearm' || k === 'leftHand' ||
+    k === 'rightArm' || k === 'rightForearm' || k === 'rightHand';
 
   for (const k of BODY_PART_KEYS) {
     const part = bs.bodyParts[k] || [];
@@ -565,28 +749,26 @@ export function updateBodySystem(
       const inj = part[i];
       if (inj.treated) {
         inj.treatedTimer = (inj.treatedTimer || 0) + dt;
-        // Treated injuries gradually heal and fade over time:
-        // Abrasions & Bruises heal in ~80-100s
-        if ((inj.type === 'abrasion'|| inj.type === 'bruise') && inj.treatedTimer > 90) {
+        if ((inj.type === 'abrasion' || inj.type === 'bruise') && inj.treatedTimer > 90) {
           part.splice(i, 1);
           continue;
         }
-        // Sprains heal in ~150s
-        if (inj.type === 'sprain'&& inj.treatedTimer > 150) {
+        if (inj.type === 'sprain' && inj.treatedTimer > 150) {
           part.splice(i, 1);
           continue;
         }
-        // Bleeding wounds heal/close in ~120s once bandaged
-        if (inj.type === 'bleeding'&& inj.treatedTimer > 120) {
+        if (inj.type === 'bleeding' && inj.treatedTimer > 120) {
           part.splice(i, 1);
           continue;
         }
-        // Fractures heal in ~240s once immobilized with a splint
-        if (inj.type === 'fracture'&& inj.treatedTimer > 240) {
+        if (inj.type === 'internal_bleeding' && inj.treatedTimer > 220) {
           part.splice(i, 1);
           continue;
         }
-        // Burns heal gradually when treated (1st degree ~160s, 2nd degree ~280s, 3rd degree ~450s)
+        if (inj.type === 'fracture' && inj.treatedTimer > 240) {
+          part.splice(i, 1);
+          continue;
+        }
         if (inj.type === 'burn') {
           const burnHealTime = inj.burnDegree === 3 ? 450 : (inj.burnDegree === 2 ? 280 : 160);
           if (inj.treatedTimer > burnHealTime) {
@@ -596,39 +778,51 @@ export function updateBodySystem(
         }
       }
 
-      // Check bleeding
-      if (inj.type === 'bleeding'&& !inj.treated) {
+      if (inj.type === 'bleeding' && !inj.treated) {
         activeBleedingCount++;
         totalBleedingRate += (inj.bleedingRate || inj.severity || 50);
       }
 
-      // Check limb conditions
-      if (k === 'leftLeg'|| k === 'rightLeg') {
+      if (inj.type === 'internal_bleeding' && !inj.treated) {
+        const rate = inj.bleedingRate || inj.severity || 45;
+        internalBleedingRate += rate * (isMoving ? 1.25 : 0.75);
+        // Minor/moderate internal bleeds can slowly thrombose while resting still
+        if (!isMoving && (inj.severity || 50) < 55 && inj.bleedingRate !== undefined) {
+          inj.bleedingRate = Math.max(0, inj.bleedingRate - 0.18 * dt);
+          if (inj.bleedingRate <= 1) {
+            inj.treated = true;
+            inj.treatedTimer = 0;
+          }
+        }
+      }
+
+      if (isLegPart(k)) {
         if (inj.type === 'fracture') {
           if (!inj.treated) hasUntreatedLegFracture = true;
           else hasTreatedLegFracture = true;
         }
         if (!inj.treated) hasLegInjury = true;
       }
-      if (k === 'leftArm'|| k === 'rightArm') {
-        if (inj.type === 'fracture'&& !inj.treated) {
+      if (isArmPart(k)) {
+        if (inj.type === 'fracture' && !inj.treated) {
           hasUntreatedArmFracture = true;
         }
       }
 
-      // Update local pain
       inj.pain = calculateInjuryPain(inj.type, inj.severity || 50, inj.treated, inj.burnDegree);
     }
   }
 
-  // 2. Blood loss & hemorrhagic shock simulation
-  if (totalBleedingRate > 0) {
-    const bloodLossDelta = (totalBleedingRate / 100) * 0.45 * dt; // Slow steady drain
+  // 2. Blood loss & hemorrhagic shock simulation (external + internal hemorrhage)
+  const combinedBleedRate = totalBleedingRate + internalBleedingRate * 0.7;
+  if (combinedBleedRate > 0) {
+    const bloodLossDelta = (combinedBleedRate / 100) * 0.42 * dt;
     bs.bloodLoss = Math.min(100, (bs.bloodLoss || 0) + bloodLossDelta);
-    // Continuous health drain from active bleeding
-    player.needs.health = Math.max(1, player.needs.health - bloodLossDelta * 0.6);
+    player.needs.health = Math.max(1, player.needs.health - bloodLossDelta * 0.55);
+    if (internalBleedingRate > 15) {
+      bs.dizziness = Math.min(100, (bs.dizziness || 0) + 0.65 * dt);
+    }
   } else {
-    // Very slow natural blood regeneration if well-hydrated & fed
     if (player.needs.hunger > 50 && player.needs.thirst > 50 && (bs.bloodLoss || 0) > 0) {
       bs.bloodLoss = Math.max(0, (bs.bloodLoss || 0) - 0.05 * dt);
     }
@@ -644,7 +838,6 @@ export function updateBodySystem(
   bs.painLevel = rawBasePain;
 
   // 4. Dynamic Movement Pain Modulation
-  const isMoving = Math.hypot(player.vx, player.vy) > 8;
   const isSprinting = isMoving && (input?.sprint ?? false);
   let movementPainMultiplier = 1.0;
   let dynamicPainBonus = 0;

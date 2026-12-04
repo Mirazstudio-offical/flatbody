@@ -1,12 +1,21 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { Player, BodyPartsMap, Injury, InventoryItem } from '../types';
-import { getBodyPartLabel, getBodyPartStatusText } from '../sensations';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { BodyPartKey, InventoryItem, Player } from '../types';
+import { BODY_PART_KEYS, ensureFullBodyPartsMap, isInternalOrganKey } from '../bodySystem';
+import {
+  PalpationFeedback,
+  attemptSensoryTreatmentClick,
+  computeSensoryPrecision,
+  getBodyPartLabel,
+  getBodyPartStatusText,
+  getDetailedBodySensations,
+  palpateAtSvgPoint
+} from '../sensations';
 import { ItemIconCanvas } from './ItemIconCanvas';
 import { ShadowHost, attachStageFit } from './ShadowHost';
 import { useTopmostEscape } from './gameUi';
-import { AnatomyFigureSvg, AnatomyZoneStyle } from './SelfInspectionModal';
+import { AnatomyClickFeedback, AnatomyModelSvg, AnatomyViewLayer } from './AnatomyModelSvg';
 import selfInspectionCss from './selfInspection.css?inline';
-import { ShieldCheck, Heart, AlertTriangle, CheckCircle2, X } from 'lucide-react';
+import { Activity, AlertCircle, CheckCircle2, Crosshair, Eye, X } from 'lucide-react';
 
 interface LimbTreatmentModalProps {
   isOpen: boolean;
@@ -17,15 +26,6 @@ interface LimbTreatmentModalProps {
   onApplyTreatment: (itemIndex: number, injuryId: string) => void;
 }
 
-const BODY_ZONES: (keyof BodyPartsMap)[] = [
-  'head',
-  'torso',
-  'leftArm',
-  'rightArm',
-  'leftLeg',
-  'rightLeg'
-];
-
 const LimbTreatmentModalContent: React.FC<{
   onClose: () => void;
   player: Player;
@@ -35,167 +35,78 @@ const LimbTreatmentModalContent: React.FC<{
 }> = ({ onClose, player, itemIndex, targetItem, onApplyTreatment }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const gmRef = useRef<HTMLDivElement>(null);
-  const [selectedPart, setSelectedPart] = useState<keyof BodyPartsMap>('torso');
-  const [selectedInjuryId, setSelectedInjuryId] = useState<string | null>(null);
+
+  const initialParts = ensureFullBodyPartsMap(player.bodyState?.bodyParts);
+  const initialFocus =
+    BODY_PART_KEYS.find(k => (initialParts[k] || []).some(i => !i.treated)) || 'torso';
+
+  const [selectedPart, setSelectedPart] = useState<BodyPartKey>(initialFocus);
+  const [viewLayer, setViewLayer] = useState<AnatomyViewLayer>(() =>
+    isInternalOrganKey(initialFocus) ? 'internal' : 'external'
+  );
+  const [palpation, setPalpation] = useState<PalpationFeedback | null>(null);
+  const [attemptFeedback, setAttemptFeedback] = useState<{ hit: boolean; text: string } | null>(null);
+  const [clickRipple, setClickRipple] = useState<AnatomyClickFeedback | null>(null);
 
   useLayoutEffect(() => attachStageFit(() => wrapRef.current, () => gmRef.current), []);
   useTopmostEscape(onClose);
 
-  const isInjuryCompatible = (injury: Injury): boolean => {
-    if (!targetItem || injury.treated) return false;
+  const medId =
+    targetItem.fluidStorage?.attributes?.medicalEffectId ||
+    targetItem.originalCatalogId ||
+    (targetItem.contents && targetItem.contents[0]?.itemId) ||
+    targetItem.itemId;
 
-    const itemId =
-      targetItem.fluidStorage?.attributes?.medicalEffectId ||
-      targetItem.originalCatalogId ||
-      (targetItem.contents && targetItem.contents[0]?.itemId) ||
-      targetItem.itemId;
+  const detailed = getDetailedBodySensations(player);
+  const precision = computeSensoryPrecision(player);
+  const clarityPct = Math.round(precision.clarity * 100);
+  const currentSensation = detailed.parts[selectedPart];
 
-    if (itemId === 'splint') return injury.type === 'fracture';
-    if (itemId === 'panthenol' || itemId === 'panthenol_spray' || itemId === 'panthenol_foam') {
-      return injury.type === 'burn' || injury.type === 'abrasion';
-    }
-    if (itemId === 'spasatel_ointment') {
-      return injury.type === 'burn' || injury.type === 'abrasion' || injury.type === 'bruise';
-    }
-    if (itemId === 'zelenka') {
-      return injury.type === 'abrasion' || injury.type === 'bleeding' || injury.type === 'bruise' || injury.type === 'burn';
-    }
-    if (itemId === 'iodine') {
-      return injury.type === 'abrasion' || injury.type === 'bruise' || injury.type === 'sprain';
-    }
-    if (itemId === 'diclofenac_gel') {
-      return injury.type === 'sprain' || injury.type === 'bruise' || injury.type === 'fracture';
-    }
-    if (itemId === 'hydrogen_peroxide') {
-      return injury.type === 'bleeding' || injury.type === 'abrasion';
-    }
-    if (itemId === 'bandage') {
-      return injury.type === 'bleeding' || injury.type === 'abrasion' || injury.type === 'bruise' || injury.type === 'burn' || injury.type === 'sprain';
-    }
-    if (itemId === 'medical_patch' || itemId === 'patch_bactericidal_single') {
-      return injury.type === 'abrasion' || injury.type === 'bruise' || injury.type === 'burn';
-    }
-    if (itemId === 'antiseptic') {
-      return injury.type === 'abrasion' || injury.type === 'bleeding' || injury.type === 'bruise' || injury.type === 'burn';
-    }
-    return !injury.treated;
-  };
+  const partsMap = ensureFullBodyPartsMap(player.bodyState?.bodyParts);
+  const currentInjuries = partsMap[selectedPart] || [];
 
-  useEffect(() => {
-    if (!player?.bodyState || !targetItem) return;
-    const bs = player.bodyState;
-    for (const partKey of BODY_ZONES) {
-      const partRaw = bs.bodyParts[partKey];
-      const injuries: Injury[] = Array.isArray(partRaw) ? partRaw : ((partRaw as any)?.injuries || []);
-      const firstComp = injuries.find(i => isInjuryCompatible(i));
-      if (firstComp) {
-        setSelectedPart(partKey);
-        setSelectedInjuryId(firstComp.id);
-        return;
-      }
-    }
-  }, [targetItem]);
+  const handleTargetClick = (partKey: BodyPartKey, svgX: number, svgY: number) => {
+    const res = attemptSensoryTreatmentClick(player, medId, partKey, svgX, svgY);
+    setSelectedPart(res.matchedPartKey || partKey);
+    setClickRipple({ x: svgX, y: svgY, hit: res.hit, stamp: Date.now() });
 
-  const bs = player.bodyState!;
-
-  const getPartInjuries = (partKey: keyof BodyPartsMap): Injury[] => {
-    const raw = bs.bodyParts[partKey];
-    return Array.isArray(raw) ? raw : ((raw as any)?.injuries || []);
-  };
-
-  const allCompatibleInjuries: { partKey: keyof BodyPartsMap; injury: Injury }[] = [];
-  for (const partKey of BODY_ZONES) {
-    const injuries = getPartInjuries(partKey);
-    for (const inj of injuries) {
-      if (isInjuryCompatible(inj)) {
-        allCompatibleInjuries.push({ partKey, injury: inj });
-      }
-    }
-  }
-
-  const getZoneStyle = (partKey: keyof BodyPartsMap): AnatomyZoneStyle => {
-    const injuries = getPartInjuries(partKey);
-    if (!injuries || injuries.length === 0) {
-      return {
-        fill: 'rgba(154, 201, 133, 0.16)',
-        stroke: '#9ac985',
-        severity: 'healthy',
-        count: 0
-      };
-    }
-    const hasComp = injuries.some(i => isInjuryCompatible(i));
-    if (hasComp) {
-      return {
-        fill: 'rgba(229, 72, 77, 0.34)',
-        stroke: '#e5484d',
-        severity: 'severe',
-        hasFracture: injuries.some(i => i.type === 'fracture' && !i.treated),
-        hasBleeding: injuries.some(i => i.type === 'bleeding' && !i.treated),
-        hasBurn: injuries.some(i => i.type === 'burn' && !i.treated),
-        count: injuries.length
-      };
-    }
-    if (injuries.some(i => !i.treated)) {
-      return {
-        fill: 'rgba(224, 171, 69, 0.25)',
-        stroke: '#e0ab45',
-        severity: 'minor',
-        count: injuries.length
-      };
-    }
-    return {
-      fill: 'rgba(201, 146, 43, 0.18)',
-      stroke: '#c9922b',
-      severity: 'treated',
-      allTreated: true,
-      count: injuries.length
-    };
-  };
-
-  const currentInjuries = getPartInjuries(selectedPart);
-
-  const getInjuryHumanName = (injury: Injury) => {
-    switch (injury.type) {
-      case 'bruise':
-        return (injury.severity || 50) > 65 ? 'Обширный синяк и гематома' : 'Ушиб и припухлость';
-      case 'sprain':
-        return 'Растяжение связок';
-      case 'fracture':
-        return 'Перелом кости';
-      case 'bleeding':
-        return (injury.severity || 50) > 60 ? 'Сильное кровотечение из раны' : 'Кровоточащая рана';
-      case 'abrasion':
-        return 'Содранная кожа и ссадины';
-      case 'burn': {
-        const deg = injury.burnDegree || 1;
-        if (deg === 3) return 'Глубокий тяжёлый ожог кожи';
-        if (deg === 2) return 'Ожог с волдырями';
-        return 'Покраснение и термический ожог';
-      }
-      default:
-        return 'Повреждение';
-    }
-  };
-
-  const getInjurySensoryDesc = (injury: Injury) => {
-    if (injury.treated) return 'Рана уже обработана и перевязана';
-    switch (injury.type) {
-      case 'fracture': return 'Острая пронзительная боль при движении, требуется фиксация шиной';
-      case 'bleeding': return 'Из раны течёт кровь, нужно промыть и туго перевязать';
-      case 'burn': return 'Кожа горит и печёт, требуется мазь или повязка от ожогов';
-      case 'sprain': return 'Сустав опух и болит при повороте';
-      case 'bruise': return 'Кровоподтёк, тупая боль при нажатии';
-      case 'abrasion': return 'Кожа содрана и щиплет';
-      default: return 'Требуется обработка';
-    }
-  };
-
-  const handleConfirmApply = () => {
-    if (selectedInjuryId) {
-      onApplyTreatment(itemIndex, selectedInjuryId);
+    if (res.hit && res.matchedInjury) {
+      setAttemptFeedback({ hit: true, text: res.message });
+      onApplyTreatment(itemIndex, res.matchedInjury.id);
       onClose();
+      return;
     }
+
+    setAttemptFeedback({ hit: false, text: res.message });
   };
+
+  const handleHoverPoint = (partKey: BodyPartKey | null, svgX: number, svgY: number) => {
+    if (!partKey) {
+      setPalpation(null);
+      return;
+    }
+    setPalpation(palpateAtSvgPoint(player, partKey, svgX, svgY));
+  };
+
+  const getMedActionPromptRu = () => {
+    if (medId === 'splint') return 'Нащупайте точку резкой боли и хруста и кликните туда, чтобы наложить шину';
+    if (medId === 'bandage') return 'Кликните прямо по кровоточащей ране или месту отёка, чтобы туго забинтовать';
+    if (medId === 'panthenol' || medId === 'panthenol_spray' || medId === 'panthenol_foam') {
+      return 'Наведите на участок обожжённой кожи и кликните, чтобы нанести охлаждающую пену';
+    }
+    if (medId === 'diclofenac_gel') return 'Найдите центр ноющей или стреляющей боли в тканях и нанесите гель';
+    return 'Кликните прямо на повреждённый или болезненный участок тела';
+  };
+
+  const meterColor =
+    clarityPct >= 75 ? '#9ac985' : clarityPct >= 50 ? '#e0ab45' : '#e5484d';
+
+  const feltCardClass =
+    currentSensation?.severity === 'severe'
+      ? 'si-dual-card is-felt-danger'
+      : currentSensation?.severity === 'minor' || currentSensation?.severity === 'moderate' || currentSensation?.hasHiddenInternalPain
+      ? 'si-dual-card is-felt-alert'
+      : 'si-dual-card';
 
   return (
     <ShadowHost zIndex={120} css={selfInspectionCss}>
@@ -220,20 +131,15 @@ const LimbTreatmentModalContent: React.FC<{
                 <ItemIconCanvas itemId={targetItem.itemId} item={targetItem} size={28} />
               </div>
               <div className="cn ttl">Обработка: {targetItem.nameRu}</div>
-              <span className="sub-top">Выберите повреждённую часть тела и рану</span>
+              <span className="sub-top">{getMedActionPromptRu()}</span>
             </div>
             <div className="top-r">
-              <button
-                type="button"
-                disabled={!selectedInjuryId}
-                onClick={handleConfirmApply}
-                className="btn btn-p"
-              >
-                <Heart width={16} height={16} />
-                <span>
-                  {selectedInjuryId ? `Применить ${targetItem.nameRu}` : 'Выберите рану'}
+              <div className="chip">
+                <Crosshair size={16} color={meterColor} />
+                <span style={{ fontSize: 13.5, fontVariantNumeric: 'tabular-nums', color: meterColor }}>
+                  Чёткость ощущений: {clarityPct}%
                 </span>
-              </button>
+              </div>
               <button
                 type="button"
                 className="chip back"
@@ -246,187 +152,143 @@ const LimbTreatmentModalContent: React.FC<{
             </div>
           </header>
 
-          <main
-            className="si-body"
-            style={{ gridTemplateColumns: '420px minmax(0, 1fr)' }}
-          >
-            {/* LEFT: Body Silhouette + 6 Stacked Zones */}
+          <main className="si-body treat-layout">
+            {/* LEFT: Direct Interactive Body Target (NO limb list) */}
             <section className="panel si-col">
               <div className="si-col-head">
-                <div>
-                  <div className="si-col-title">Осмотр тела</div>
-                  <div className="si-col-sub">Выберите область с необработанной травмой</div>
+                <span className="cn si-col-title">Куда применить</span>
+                <div className="si-seg" role="tablist" aria-label="Слой осмотра">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewLayer === 'external'}
+                    className={`si-seg-btn${viewLayer === 'external' ? ' on' : ''}`}
+                    onClick={() => setViewLayer('external')}
+                  >
+                    Тело
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewLayer === 'internal'}
+                    className={`si-seg-btn${viewLayer === 'internal' ? ' on' : ''}`}
+                    onClick={() => setViewLayer('internal')}
+                  >
+                    Органы
+                  </button>
                 </div>
-                <span className="si-col-meta">6 областей</span>
               </div>
 
-              <div className="si-body-split">
-                <div className="si-figure">
-                  <AnatomyFigureSvg
+              <div className="si-model-wrap">
+                <div className="si-figure-stage is-targeting">
+                  <AnatomyModelSvg
+                    player={player}
                     selectedPart={selectedPart}
-                    onSelectPart={part => {
-                      setSelectedPart(part);
-                      const firstComp = getPartInjuries(part).find(i => isInjuryCompatible(i));
-                      setSelectedInjuryId(firstComp ? firstComp.id : null);
-                    }}
-                    getZoneStyle={getZoneStyle}
+                    viewLayer={viewLayer}
+                    onSelectPart={part => setSelectedPart(part)}
+                    targetingMode
+                    onHoverPoint={handleHoverPoint}
+                    onTargetClick={handleTargetClick}
+                    lastFeedback={clickRipple}
                   />
                 </div>
 
-                <div className="si-zones">
-                  {BODY_ZONES.map(partKey => {
-                    const st = getZoneStyle(partKey);
-                    const injs = getPartInjuries(partKey);
-                    const isSelected = selectedPart === partKey;
-                    const dotColor =
-                      st.severity === 'severe'
-                        ? '#e5484d'
-                        : st.severity === 'minor'
-                        ? '#e0ab45'
-                        : st.severity === 'treated'
-                        ? '#c9922b'
-                        : '#9ac985';
-
-                    return (
-                      <button
-                        key={partKey}
-                        type="button"
-                        onClick={() => {
-                          setSelectedPart(partKey);
-                          const firstComp = getPartInjuries(partKey).find(i => isInjuryCompatible(i));
-                          setSelectedInjuryId(firstComp ? firstComp.id : null);
-                        }}
-                        className={`si-zone-btn ${isSelected ? 'on' : ''}`}
-                      >
-                        <div className="si-zone-top">
-                          <span className="si-zone-name">{getBodyPartLabel(partKey)}</span>
-                          <span
-                            className="dot"
-                            style={{ background: dotColor }}
-                          />
-                        </div>
-                        <div className="si-zone-state">
-                          {injs.length === 0 ? 'В порядке' : getBodyPartStatusText(injs)}
-                        </div>
-                      </button>
-                    );
-                  })}
+                <div className="si-legend">
+                  <span className="si-leg-item">
+                    <span className="si-leg-sw" style={{ background: '#e5484d' }} />
+                    Рана / ожог / внутри
+                  </span>
+                  <span className="si-leg-item">
+                    <span className="si-leg-sw" style={{ background: '#f0c264' }} />
+                    Точка боли
+                  </span>
+                  <span className="si-leg-item">
+                    <span className="si-leg-sw" style={{ background: '#9ac985' }} />
+                    Норма
+                  </span>
                 </div>
               </div>
             </section>
 
-            {/* RIGHT: Injury Selection */}
+            {/* RIGHT: Live Palpation & Visible vs Felt Guidance (NO wound list) */}
             <section className="panel si-col">
               <div className="si-col-head">
-                <div>
-                  <div className="si-col-title">{getBodyPartLabel(selectedPart)}</div>
+                <div style={{ minWidth: 0 }}>
+                  <div className="cn si-col-title">
+                    {palpation ? palpation.partLabelRu : getBodyPartLabel(selectedPart)}
+                  </div>
                   <div className="si-col-sub">
-                    {itemIndex === -1 ? 'Средство находится в активной руке' : 'Средство находится в карманах'}
+                    {itemIndex < 0 ? 'Средство в активной руке' : 'Средство из кармана или рюкзака'}
                   </div>
                 </div>
                 <span className="si-col-meta">
-                  Подходит для ран: {allCompatibleInjuries.length}
+                  {currentInjuries.length === 0 ? 'Без повреждений' : getBodyPartStatusText(currentInjuries)}
                 </span>
               </div>
 
-              <div className="si-mid-top scroll">
-                {allCompatibleInjuries.length === 0 ? (
-                  <div className="si-healthy-box" style={{ borderColor: 'rgba(224,171,69,0.35)', background: 'rgba(201,146,43,0.08)' }}>
-                    <div className="si-healthy-row">
-                      <AlertTriangle width={20} height={20} color="#e0ab45" style={{ flex: 'none' }} />
-                      <div>
-                        <div className="si-healthy-title">Нет подходящих ран</div>
-                        <div className="si-healthy-sub">
-                          На теле нет необработанных повреждений, для которых подходит «{targetItem.nameRu}»
-                        </div>
-                      </div>
-                    </div>
+              <div className="treat-panel-body">
+                {/* Tactile Precision Bar */}
+                <div className="treat-prec-row">
+                  <div className="treat-meter">
+                    <div
+                      className="treat-meter-fill"
+                      style={{ width: `${clarityPct}%`, background: meterColor }}
+                    />
                   </div>
-                ) : currentInjuries.length === 0 ? (
-                  <div className="si-healthy-box">
-                    <div className="si-healthy-row">
-                      <ShieldCheck width={20} height={20} color="#9ac985" style={{ flex: 'none' }} />
-                      <div>
-                        <div className="si-healthy-title">Здесь повреждений нет</div>
-                        <div className="si-healthy-sub">
-                          Выберите травмированную часть тела на силуэте или перейдите к одной из ран ниже
-                        </div>
-                      </div>
-                    </div>
-                    <div className="si-other-parts">
-                      <div className="si-other-lbl">Где требуется обработка:</div>
-                      <div className="si-other-btns">
-                        {allCompatibleInjuries.map(({ partKey, injury }) => (
-                          <button
-                            key={injury.id}
-                            type="button"
-                            className="btn btn-s btn-xs"
-                            onClick={() => {
-                              setSelectedPart(partKey);
-                              setSelectedInjuryId(injury.id);
-                            }}
-                          >
-                            {getBodyPartLabel(partKey)}: {getInjuryHumanName(injury)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  currentInjuries.map(injury => {
-                    const compatible = isInjuryCompatible(injury);
-                    const isSelected = selectedInjuryId === injury.id;
+                  <div style={{ minWidth: 0 }}>{precision.reasonRu}</div>
+                </div>
 
-                    return (
-                      <div
-                        key={injury.id}
-                        onClick={() => {
-                          if (compatible) setSelectedInjuryId(injury.id);
-                        }}
-                        className={
-                          'si-injury' +
-                          (injury.treated ? ' is-treated' : '') +
-                          (isSelected ? ' on' : '')
-                        }
-                        style={{
-                          cursor: compatible ? 'pointer' : 'not-allowed',
-                          opacity: compatible ? 1 : 0.48
-                        }}
-                      >
-                        <div className="si-injury-top">
-                          <div className="si-injury-name">
-                            {injury.treated ? (
-                              <CheckCircle2 width={16} height={16} color="#9ac985" style={{ flex: 'none' }} />
-                            ) : (
-                              <AlertTriangle width={16} height={16} color="#efa690" style={{ flex: 'none' }} />
-                            )}
-                            <span>{getInjuryHumanName(injury)}</span>
-                          </div>
-                          {compatible ? (
-                            <button
-                              type="button"
-                              onClick={e => {
-                                e.stopPropagation();
-                                onApplyTreatment(itemIndex, injury.id);
-                                onClose();
-                              }}
-                              className="btn btn-p btn-xs"
-                            >
-                              Обработать
-                            </button>
-                          ) : (
-                            <span
-                              className="si-injury-sev"
-                              style={{ color: injury.treated ? '#9ac985' : '#a29e93' }}
-                            >
-                              {injury.treated ? 'Уже обработано' : 'Не подходит'}
-                            </span>
-                          )}
-                        </div>
-                        <div className="si-injury-desc">{getInjurySensoryDesc(injury)}</div>
-                      </div>
-                    );
-                  })
+                {/* Live Palpation Readout Under Pointer */}
+                <div className={`si-palp-card${palpation && (palpation.intensity === 'hotspot' || palpation.intensity === 'hidden') ? ' is-hotspot' : ''}`}>
+                  <div className="si-dual-head" style={{ color: '#f0c264' }}>
+                    <span>Пальпация под указателем</span>
+                    {palpation && (
+                      <span>{palpation.partLabelRu}</span>
+                    )}
+                  </div>
+                  <div className="si-dual-text">
+                    {palpation
+                      ? palpation.sensationRu
+                      : getMedActionPromptRu()}
+                  </div>
+                </div>
+
+                {/* Visible Inspection of Active Zone */}
+                <div className="si-dual-card">
+                  <div className="si-dual-head">
+                    <span className="si-dual-head-l">
+                      <Eye size={13} strokeWidth={1.8} />
+                      <span>Что вижу на участке «{getBodyPartLabel(selectedPart)}»</span>
+                    </span>
+                  </div>
+                  <div className="si-dual-text">
+                    {currentSensation?.visibleInspectionRu || 'Кожные покровы внешне целы.'}
+                  </div>
+                </div>
+
+                {/* Felt Sensation of Active Zone */}
+                <div className={feltCardClass}>
+                  <div className="si-dual-head" style={{ color: currentSensation?.severity === 'severe' ? '#f2b4a0' : '#f0c264' }}>
+                    <span className="si-dual-head-l">
+                      <Activity size={13} strokeWidth={1.8} />
+                      <span>Что чувствую в глубине</span>
+                    </span>
+                  </div>
+                  <div className="si-dual-text">
+                    {currentSensation?.feltSensationRu || 'Ткани спокойны.'}
+                  </div>
+                </div>
+
+                {/* Click Hit / Miss Feedback */}
+                {attemptFeedback && (
+                  <div className={`si-feedback-banner ${attemptFeedback.hit ? 'is-hit' : 'is-miss'}`}>
+                    {attemptFeedback.hit ? (
+                      <CheckCircle2 size={16} style={{ flex: 'none', marginTop: 1 }} />
+                    ) : (
+                      <AlertCircle size={16} style={{ flex: 'none', marginTop: 1 }} />
+                    )}
+                    <span>{attemptFeedback.text}</span>
+                  </div>
                 )}
               </div>
             </section>
@@ -434,12 +296,14 @@ const LimbTreatmentModalContent: React.FC<{
 
           <div className="hint">
             <div className="hint-g">
-              <span className="key">Клик</span>
-              <span>Выбрать рану</span>
+              <span className="key">Наведение</span>
+              <span>Прощупать очаг боли</span>
+              <span className="key">ЛКМ</span>
+              <span>Нанести / наложить прямо на точку</span>
               <span className="key">Esc</span>
               <span>Отмена</span>
             </div>
-            <div>Быстрая обработка раны выбранным средством</div>
+            <div>Попадание зависит от локализации боли и чёткости ощущений</div>
           </div>
         </div>
       </div>

@@ -1,4 +1,5 @@
-import { ActiveMedication, BodyState, MedicationPhase, Player, BodyPartsMap, Injury } from './types';
+import { ActiveMedication, BodyPartKey, Player, BodyPartsMap } from './types';
+import { isInternalOrganKey } from './bodySystem';
 import { addPlayerNotification } from './items';
 import { sound } from './audio';
 
@@ -194,8 +195,9 @@ export function applySplint(player: Player, targetInjuryId?: string): boolean {
   const parts = player.bodyState.bodyParts;
 
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    if (isInternalOrganKey(key)) continue;
+    const part = parts[key] || [];
     const fracture = targetInjuryId
       ? part.find(i => i.id === targetInjuryId && !i.treated && i.type === 'fracture')
       : part.find(i => !i.treated && i.type === 'fracture');
@@ -203,9 +205,10 @@ export function applySplint(player: Player, targetInjuryId?: string): boolean {
     if (fracture) {
       fracture.treated = true;
       fracture.treatedTimer = 0;
+      fracture.treatedWith = 'splint';
       fracture.pain = Math.round(fracture.pain ? fracture.pain * 0.45 : 25);
       sound.playUseItem();
-      addPlayerNotification(player, `Наложена шина на ${getPartNameRu(key)}. Перелом зафиксирован!`, 'heal');
+      addPlayerNotification(player, `Наложена шина на ${getPartNameRu(key)}. Перелом зафиксирован.`, 'heal');
       return true;
     }
   }
@@ -221,19 +224,21 @@ export function applyPanthenol(player: Player, targetInjuryId?: string): boolean
   const parts = player.bodyState.bodyParts;
 
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    if (isInternalOrganKey(key)) continue;
+    const part = parts[key] || [];
     const injuryToTreat = targetInjuryId
-      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'burn'|| i.type === 'abrasion'))
-      : part.find(i => !i.treated && (i.type === 'burn'|| i.type === 'abrasion'));
+      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'burn' || i.type === 'abrasion'))
+      : part.find(i => !i.treated && (i.type === 'burn' || i.type === 'abrasion'));
 
     if (injuryToTreat) {
       injuryToTreat.treated = true;
       injuryToTreat.treatedTimer = 0;
-      injuryToTreat.pain = Math.round((injuryToTreat.pain || 20) * 0.35); // Rapid cooling & pain relief
+      injuryToTreat.treatedWith = 'panthenol';
+      injuryToTreat.pain = Math.round((injuryToTreat.pain || 20) * 0.35);
       sound.playUseItem();
-      const degText = injuryToTreat.burnDegree ? `(${injuryToTreat.burnDegree}-я степень)`: '';
-      addPlayerNotification(player, `Нанесен Пантенол на ${getPartNameRu(key)}${degText}. Охлаждающая пена снимает жжение и отек!`, 'heal');
+      const degText = injuryToTreat.burnDegree ? ` (${injuryToTreat.burnDegree}-я степень)` : '';
+      addPlayerNotification(player, `Нанесён Пантенол на ${getPartNameRu(key)}${degText}. Охлаждающая пена снимает жжение.`, 'heal');
       return true;
     }
   }
@@ -253,19 +258,21 @@ export function applySpasatel(player: Player, targetInjuryId?: string): boolean 
   const parts = player.bodyState.bodyParts;
 
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    if (isInternalOrganKey(key)) continue;
+    const part = parts[key] || [];
     const injuryToTreat = targetInjuryId
-      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'burn'|| i.type === 'abrasion'|| i.type === 'bruise'))
-      : part.find(i => !i.treated && (i.type === 'burn'|| i.type === 'abrasion'|| i.type === 'bruise'));
+      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'burn' || i.type === 'abrasion' || i.type === 'bruise'))
+      : part.find(i => !i.treated && (i.type === 'burn' || i.type === 'abrasion' || i.type === 'bruise'));
 
     if (injuryToTreat) {
       injuryToTreat.treated = true;
       injuryToTreat.treatedTimer = 0;
+      injuryToTreat.treatedWith = 'spasatel_ointment';
       injuryToTreat.bleedingRate = 0;
       injuryToTreat.pain = Math.round((injuryToTreat.pain || 15) * 0.4);
       sound.playUseItem();
-      addPlayerNotification(player, `Бальзам "Спасатель"нанесен на ${getPartNameRu(key)}. Запущена ускоренная регенерация тканей.`, 'heal');
+      addPlayerNotification(player, `Бальзам «Спасатель» нанесён на ${getPartNameRu(key)}. Ускорена регенерация тканей.`, 'heal');
       return true;
     }
   }
@@ -285,15 +292,17 @@ export function applyZelenka(player: Player, targetInjuryId?: string): boolean {
   const parts = player.bodyState.bodyParts;
 
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    if (isInternalOrganKey(key)) continue;
+    const part = parts[key] || [];
     const injuryToTreat = targetInjuryId
-      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'abrasion'|| i.type === 'bleeding'|| i.type === 'bruise'|| i.type === 'burn'))
-      : part.find(i => !i.treated && (i.type === 'abrasion'|| i.type === 'bleeding'|| i.type === 'bruise'|| i.type === 'burn'));
+      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'abrasion' || i.type === 'bleeding' || i.type === 'bruise' || i.type === 'burn'))
+      : part.find(i => !i.treated && (i.type === 'abrasion' || i.type === 'bleeding' || i.type === 'bruise' || i.type === 'burn'));
 
     if (injuryToTreat) {
       injuryToTreat.treated = true;
       injuryToTreat.treatedTimer = 0;
+      injuryToTreat.treatedWith = 'zelenka';
       injuryToTreat.bleedingRate = 0;
       injuryToTreat.pain = Math.round((injuryToTreat.pain || 15) * 0.5);
       sound.playUseItem();
@@ -313,15 +322,17 @@ export function applyIodine(player: Player, targetInjuryId?: string): boolean {
   const parts = player.bodyState.bodyParts;
 
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    if (isInternalOrganKey(key)) continue;
+    const part = parts[key] || [];
     const injuryToTreat = targetInjuryId
-      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'abrasion'|| i.type === 'bruise'|| i.type === 'sprain'))
-      : part.find(i => !i.treated && (i.type === 'abrasion'|| i.type === 'bruise'|| i.type === 'sprain'));
+      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'abrasion' || i.type === 'bruise' || i.type === 'sprain'))
+      : part.find(i => !i.treated && (i.type === 'abrasion' || i.type === 'bruise' || i.type === 'sprain'));
 
     if (injuryToTreat) {
       injuryToTreat.treated = true;
       injuryToTreat.treatedTimer = 0;
+      injuryToTreat.treatedWith = 'iodine';
       injuryToTreat.pain = Math.round((injuryToTreat.pain || 15) * 0.45);
       sound.playUseItem();
       addPlayerNotification(player, `Йодная сетка нанесена на ${getPartNameRu(key)}. Прогревающий и антисептический эффект.`, 'heal');
@@ -340,24 +351,30 @@ export function applyDiclofenac(player: Player, targetInjuryId?: string): boolea
   const parts = player.bodyState.bodyParts;
 
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    if (isInternalOrganKey(key)) continue;
+    const part = parts[key] || [];
     const injuryToTreat = targetInjuryId
-      ? part.find(i => i.id === targetInjuryId && (i.type === 'sprain'|| i.type === 'bruise'|| i.type === 'fracture'|| !i.treated))
-      : part.find(i => i.type === 'sprain'|| i.type === 'bruise'|| i.type === 'fracture'|| !i.treated);
+      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'sprain' || i.type === 'bruise'))
+      : part.find(i => !i.treated && (i.type === 'sprain' || i.type === 'bruise'));
 
     if (injuryToTreat) {
       injuryToTreat.treated = true;
       injuryToTreat.treatedTimer = 0;
+      injuryToTreat.treatedWith = 'diclofenac_gel';
       injuryToTreat.pain = Math.round((injuryToTreat.pain || 25) * 0.3);
       administerMedication(player, 'diclofenac_gel');
       sound.playUseItem();
-      addPlayerNotification(player, `Диклофенак гель втерт в ${getPartNameRu(key)}. Воспаление и боль в суставе сняты!`, 'heal');
+      addPlayerNotification(player, `Диклофенак гель втёрт в ${getPartNameRu(key)}. Воспаление и боль сняты.`, 'heal');
       return true;
     }
   }
 
-  // If no specific injury, apply topical pain relief
+  if (targetInjuryId) {
+    return false;
+  }
+
+  // If no specific injury target requested, apply systemic topical relief
   administerMedication(player, 'diclofenac_gel');
   return true;
 }
@@ -374,19 +391,21 @@ export function applyHydrogenPeroxide(player: Player, targetInjuryId?: string): 
   const parts = player.bodyState.bodyParts;
 
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    if (isInternalOrganKey(key)) continue;
+    const part = parts[key] || [];
     const injuryToTreat = targetInjuryId
-      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'bleeding'|| i.type === 'abrasion'))
-      : part.find(i => !i.treated && (i.type === 'bleeding'|| i.type === 'abrasion'));
+      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'bleeding' || i.type === 'abrasion'))
+      : part.find(i => !i.treated && (i.type === 'bleeding' || i.type === 'abrasion'));
 
     if (injuryToTreat) {
       injuryToTreat.treated = true;
       injuryToTreat.treatedTimer = 0;
+      injuryToTreat.treatedWith = 'hydrogen_peroxide';
       injuryToTreat.bleedingRate = 0;
       injuryToTreat.pain = Math.round((injuryToTreat.pain || 15) * 0.5);
       sound.playUseItem();
-      addPlayerNotification(player, `Перекись водорода промыла рану на ${getPartNameRu(key)}. Пена остановила кровь и очистила ткани.`, 'heal');
+      addPlayerNotification(player, `Перекись водорода промыла рану на ${getPartNameRu(key)}. Кровь остановлена.`, 'heal');
       return true;
     }
   }
@@ -461,19 +480,21 @@ export function applyBandage(player: Player, targetInjuryId?: string): boolean {
   const parts = player.bodyState.bodyParts;
 
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    if (isInternalOrganKey(key)) continue;
+    const part = parts[key] || [];
     const injuryToTreat = targetInjuryId
-      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'bleeding'|| i.type === 'bruise'|| i.type === 'abrasion'|| i.type === 'sprain'|| i.type === 'burn'))
-      : part.find(i => !i.treated && (i.type === 'bleeding'|| i.type === 'bruise'|| i.type === 'abrasion'|| i.type === 'sprain'|| i.type === 'burn'));
+      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'bleeding' || i.type === 'bruise' || i.type === 'abrasion' || i.type === 'sprain' || i.type === 'burn'))
+      : part.find(i => !i.treated && (i.type === 'bleeding' || i.type === 'bruise' || i.type === 'abrasion' || i.type === 'sprain' || i.type === 'burn'));
 
     if (injuryToTreat) {
       injuryToTreat.treated = true;
       injuryToTreat.treatedTimer = 0;
-      injuryToTreat.bleedingRate = 0; // Bleeding stopped
+      injuryToTreat.treatedWith = 'bandage';
+      injuryToTreat.bleedingRate = 0;
       injuryToTreat.pain = Math.round(injuryToTreat.pain ? injuryToTreat.pain * 0.5 : 12);
       sound.playUseItem();
-      addPlayerNotification(player, `Наложена тугая асептическая повязка на ${getPartNameRu(key)} (${injuryToTreat.type === 'bleeding'? 'Остановка кровотечения': injuryToTreat.type === 'burn'? 'Защита ожога': 'Перевязка'})`, 'heal');
+      addPlayerNotification(player, `Наложена тугая асептическая повязка на ${getPartNameRu(key)} (${injuryToTreat.type === 'bleeding' ? 'Остановка кровотечения' : injuryToTreat.type === 'burn' ? 'Защита ожога' : 'Перевязка'})`, 'heal');
       return true;
     }
   }
@@ -482,25 +503,28 @@ export function applyBandage(player: Player, targetInjuryId?: string): boolean {
 }
 
 /**
- * Applies a comprehensive trauma medkit
+ * Applies a bactericidal medical patch
  */
 export function applyMedicalPatch(player: Player, targetInjuryId?: string): boolean {
   if (!player.bodyState) return false;
   const parts = player.bodyState.bodyParts;
 
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    if (isInternalOrganKey(key)) continue;
+    const part = parts[key] || [];
     const injuryToTreat = targetInjuryId
-      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'abrasion'|| i.type === 'bruise'|| i.type === 'burn'))
-      : part.find(i => !i.treated && (i.type === 'abrasion'|| i.type === 'bruise'|| i.type === 'burn'));
+      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'abrasion' || i.type === 'bruise' || i.type === 'burn'))
+      : part.find(i => !i.treated && (i.type === 'abrasion' || i.type === 'bruise' || i.type === 'burn'));
 
     if (injuryToTreat) {
       injuryToTreat.treated = true;
       injuryToTreat.treatedTimer = 0;
+      injuryToTreat.treatedWith = 'medical_patch';
       injuryToTreat.bleedingRate = 0;
       injuryToTreat.pain = Math.round((injuryToTreat.pain || 10) * 0.4);
       sound.playUseItem();
+      addPlayerNotification(player, `Пластырь наклеен на ${getPartNameRu(key)}.`, 'heal');
       return true;
     }
   }
@@ -513,18 +537,21 @@ export function applyAntiseptic(player: Player, targetInjuryId?: string): boolea
   const parts = player.bodyState.bodyParts;
 
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    if (isInternalOrganKey(key)) continue;
+    const part = parts[key] || [];
     const injuryToTreat = targetInjuryId
-      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'abrasion'|| i.type === 'bleeding'|| i.type === 'bruise'|| i.type === 'burn'))
-      : part.find(i => !i.treated && (i.type === 'abrasion'|| i.type === 'bleeding'|| i.type === 'bruise'|| i.type === 'burn'));
+      ? part.find(i => i.id === targetInjuryId && !i.treated && (i.type === 'abrasion' || i.type === 'bleeding' || i.type === 'bruise' || i.type === 'burn'))
+      : part.find(i => !i.treated && (i.type === 'abrasion' || i.type === 'bleeding' || i.type === 'bruise' || i.type === 'burn'));
 
     if (injuryToTreat) {
       injuryToTreat.treated = true;
       injuryToTreat.treatedTimer = 0;
+      injuryToTreat.treatedWith = 'antiseptic';
       injuryToTreat.bleedingRate = 0;
       injuryToTreat.pain = Math.round((injuryToTreat.pain || 15) * 0.5);
       sound.playUseItem();
+      addPlayerNotification(player, `Антисептик нанесён на ${getPartNameRu(key)}.`, 'heal');
       return true;
     }
   }
@@ -533,37 +560,33 @@ export function applyAntiseptic(player: Player, targetInjuryId?: string): boolea
 }
 
 /**
- * Applies a comprehensive trauma medkit
+ * Applies a comprehensive trauma medkit (also stabilizes internal bleeding with hemostatic agents)
  */
 export function applyMedkit(player: Player): boolean {
   if (!player.bodyState) return false;
   const parts = player.bodyState.bodyParts;
 
-  // Restore substantial HP
   player.needs.health = Math.min(100, player.needs.health + 40);
 
-  // Bandage all bleeding, burns and abrasions
-  let treatedCount = 0;
   for (const k in parts) {
-    const key = k as keyof BodyPartsMap;
-    const part = parts[key];
+    const key = k as BodyPartKey;
+    const part = parts[key] || [];
     part.forEach(inj => {
-      if (!inj.treated && (inj.type === 'bleeding'|| inj.type === 'bruise'|| inj.type === 'abrasion'|| inj.type === 'sprain'|| inj.type === 'burn')) {
+      if (!inj.treated && (inj.type === 'bleeding' || inj.type === 'internal_bleeding' || inj.type === 'bruise' || inj.type === 'abrasion' || inj.type === 'sprain' || inj.type === 'burn')) {
         inj.treated = true;
         inj.treatedTimer = 0;
+        inj.treatedWith = inj.type === 'internal_bleeding' ? 'medkit_hemostatic' : 'bandage';
         inj.bleedingRate = 0;
         inj.pain = Math.round((inj.pain || 20) * 0.4);
-        treatedCount++;
       }
     });
   }
 
-  // Administer professional analgesic
   administerMedication(player, 'painkillers');
   player.bodyState.temperature = 36.6;
   player.bodyState.wetness = Math.max(0, player.bodyState.wetness - 30);
   sound.playUseItem();
-  addPlayerNotification(player, `Аптечка применена: здоровье восстановлено, кровотечения и ожоги перевязаны, введен анальгетик.`, 'heal');
+  addPlayerNotification(player, `Аптечка применена: раны перевязаны, внутреннее кровотечение стабилизировано гемостатиком, введён анальгетик.`, 'heal');
   return true;
 }
 
@@ -584,7 +607,7 @@ export function updateMedicineSystem(player: Player, dt: number) {
       if (med.timer >= med.absorptionDuration) {
         med.phase = 'peak';
         med.timer = 0;
-        addPlayerNotification(player, `${med.nameRu}: наступает активная фаза действия! Боль отступает.`, 'heal');
+        addPlayerNotification(player, `${med.nameRu}: наступает активная фаза действия. Боль отступает.`, 'heal');
       }
     } else if (med.phase === 'peak') {
       if (med.timer >= med.peakDuration) {
@@ -599,26 +622,40 @@ export function updateMedicineSystem(player: Player, dt: number) {
       }
     } else if (med.phase === 'decay') {
       if (med.timer >= med.decayDuration) {
-        // Drug fully cleared
         meds.splice(i, 1);
         addPlayerNotification(player, `Действие ${med.nameRu} полностью завершилось.`, 'warning');
         continue;
       }
     }
 
-    // Compute real-time curve effectiveness
     med.currentEffectiveness = calculateDrugEffectiveness(med);
   }
 }
 
-function getPartNameRu(key: keyof BodyPartsMap): string {
+function getPartNameRu(key: BodyPartKey): string {
   switch (key) {
-    case 'head': return 'Голову';
-    case 'torso': return 'Грудь';
-    case 'leftArm': return 'Левую руку';
-    case 'rightArm': return 'Правую руку';
-    case 'leftLeg': return 'Левую ногу';
-    case 'rightLeg': return 'Правую ногу';
+    case 'head': return 'голову';
+    case 'neck': return 'шею';
+    case 'torso': return 'грудь';
+    case 'abdomen': return 'живот';
+    case 'leftArm': return 'левое плечо';
+    case 'leftForearm': return 'левое предплечье';
+    case 'leftHand': return 'левую кисть';
+    case 'rightArm': return 'правое плечо';
+    case 'rightForearm': return 'правое предплечье';
+    case 'rightHand': return 'правую кисть';
+    case 'leftLeg': return 'левое бедро';
+    case 'leftShin': return 'левую голень';
+    case 'leftFoot': return 'левую стопу';
+    case 'rightLeg': return 'правое бедро';
+    case 'rightShin': return 'правую голень';
+    case 'rightFoot': return 'правую стопу';
+    case 'brain': return 'область головы';
+    case 'heart': return 'область сердца';
+    case 'lungs': return 'грудную клетку';
+    case 'stomach': return 'область желудка';
+    case 'liver': return 'правое подреберье';
+    case 'kidneys': return 'поясницу';
     default: return key;
   }
 }

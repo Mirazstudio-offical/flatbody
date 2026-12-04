@@ -433,10 +433,17 @@ export function computeHumanPose(
       } else if ( (lItem && lItem.itemId.startsWith('furn_')) || (rItem && rItem.itemId.startsWith('furn_')) ) {
         actionType = 'carrying_furniture';
       } else if (isMoving) {
+        const bp = entity.bodyState?.bodyParts;
         const hasLegInjury = Boolean(
-          entity.bodyState?.bodyParts &&
-            (entity.bodyState.bodyParts.leftLeg?.some((i: any) => !i.treated && i.type !== 'abrasion') ||
-              entity.bodyState.bodyParts.rightLeg?.some((i: any) => !i.treated && i.type !== 'abrasion'))
+          bp &&
+            [
+              ...(bp.leftLeg || []),
+              ...(bp.leftShin || []),
+              ...(bp.leftFoot || []),
+              ...(bp.rightLeg || []),
+              ...(bp.rightShin || []),
+              ...(bp.rightFoot || [])
+            ].some((i: any) => !i.treated && i.type !== 'abrasion')
         );
         if (isWading && waterDepth > 0.22) {
           actionType = 'wading';

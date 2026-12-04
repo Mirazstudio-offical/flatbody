@@ -3531,7 +3531,7 @@ export interface GroundItem {
   lastInteractTime?: number;
 }
 
-export type InjuryType = 'abrasion' | 'bruise' | 'sprain' | 'fracture' | 'bleeding' | 'burn';
+export type InjuryType = 'abrasion' | 'bruise' | 'sprain' | 'fracture' | 'bleeding' | 'burn' | 'internal_bleeding';
 
 export interface Injury {
   id: string;
@@ -3542,10 +3542,41 @@ export interface Injury {
   treatedTimer?: number;  // Seconds since treatment began
   bleedingRate?: number;  // 0 to 100 current bleeding speed
   burnDegree?: 1 | 2 | 3; // 1 = erythema/redness, 2 = blisters/dermis, 3 = deep necrotic tissue damage
+  spotX?: number;         // Anatomical SVG coordinate X (0..220)
+  spotY?: number;         // Anatomical SVG coordinate Y (0..340)
+  treatedWith?: string;   // Item ID used for visual dressing rendering (bandage, splint, medical_patch, panthenol, etc.)
 }
 
+export type ExternalBodyPartKey =
+  | 'head'
+  | 'neck'
+  | 'torso'
+  | 'abdomen'
+  | 'leftArm'
+  | 'leftForearm'
+  | 'leftHand'
+  | 'rightArm'
+  | 'rightForearm'
+  | 'rightHand'
+  | 'leftLeg'
+  | 'leftShin'
+  | 'leftFoot'
+  | 'rightLeg'
+  | 'rightShin'
+  | 'rightFoot';
+
+export type InternalOrganKey =
+  | 'brain'
+  | 'heart'
+  | 'lungs'
+  | 'stomach'
+  | 'liver'
+  | 'kidneys';
+
+export type BodyPartKey = ExternalBodyPartKey | InternalOrganKey;
+
 export interface BodyPartState {
-  id: 'head' | 'torso' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg';
+  id: BodyPartKey;
   nameRu: string;
   injuries: Injury[];
   fracture: boolean;
@@ -3556,12 +3587,30 @@ export interface BodyPartState {
 }
 
 export interface BodyPartsMap {
+  // External body & limb segments (16)
   head: Injury[];
+  neck: Injury[];
   torso: Injury[];
-  leftArm: Injury[];
-  rightArm: Injury[];
-  leftLeg: Injury[];
-  rightLeg: Injury[];
+  abdomen: Injury[];
+  leftArm: Injury[];       // Левое плечо (верхняя часть руки)
+  leftForearm: Injury[];   // Левое предплечье
+  leftHand: Injury[];      // Левая кисть
+  rightArm: Injury[];      // Правое плечо
+  rightForearm: Injury[];  // Правое предплечье
+  rightHand: Injury[];     // Правая кисть
+  leftLeg: Injury[];       // Левое бедро
+  leftShin: Injury[];      // Левая голень
+  leftFoot: Injury[];      // Левая стопа
+  rightLeg: Injury[];      // Правое бедро
+  rightShin: Injury[];     // Правая голень
+  rightFoot: Injury[];     // Правая стопа
+  // Internal organs (6)
+  brain: Injury[];         // Головной мозг
+  heart: Injury[];         // Сердце
+  lungs: Injury[];         // Лёгкие
+  stomach: Injury[];       // Желудок
+  liver: Injury[];         // Печень
+  kidneys: Injury[];       // Почки
 }
 
 export type MedicationPhase = 'absorption' | 'peak' | 'action' | 'decay';
@@ -4527,7 +4576,7 @@ export interface EntityAnatomyState {
   deadTimer: number;
   deathSide: -1 | 1;
   bloodDripTimer: number;
-  lastHitZone?: keyof BodyPartsMap;
+  lastHitZone?: 'head' | 'torso' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg';
   lastHitTime: number;
   gunshotTraumaCount: number;
   pneumaticHitCount: number;
