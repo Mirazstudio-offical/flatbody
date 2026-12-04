@@ -2679,8 +2679,9 @@ class OnlineManager {
         }
 
         this.remotePlayers.set(p.peerId, p);
+        // Every sync stores a new object, so the cached array used by the renderer must be rebuilt
+        this.remotePlayersDirty = true;
         if (!prevRemote) {
-          this.remotePlayersDirty = true;
           this.notify();
         }
         break;
