@@ -58,7 +58,7 @@ import {
 } from './vehicleHelpers';
 import { applyPowertrain, describePowertrain, buildPowertrainPick, pickPowertrain, getPowertrainPickByIds, makePowertrainRng } from './powertrainVariants';
 import { hasVehicleRoofLightbar, doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
-import { loadMap, sanitizeWorldVehicles } from './loadMap';
+import { DEFAULT_MAP_ID, loadMap, loadMapSpawns, sanitizeWorldVehicles } from './loadMap';
 import { SpatialGrid } from './spatialGrid';
 import { updateAITraffic, updatePedestrians, updateTrafficLights } from './aiTraffic';
 import { geminiTrafficController } from './geminiTrafficDecisions';
@@ -214,7 +214,6 @@ import {
 import { ChatOverlay } from './components/ChatOverlay';
 import { ServerAuthModal } from './components/ServerAuthModal';
 import { onlineManager, OnlineStatus, type AntiCheatLevel, type ServerPlayerSaveRecord } from './onlineSystem';
-import { startBackgroundTicker } from './backgroundTicker';
 import { closeHostSession, openHostSession, getHostSession, type HostAccess } from './hostSession';
 import {
   auth,
@@ -319,7 +318,7 @@ import {
   Menu as MenuIcon
 } from 'lucide-react';
 
-import { SPAWN_LOCATIONS, getAllSpawnLocations, type SpawnLocation } from './spawnLocations';
+import { SPAWN_LOCATIONS, getAllSpawnLocations, resolveSpawnLocationsFromRaw, type SpawnLocation } from './spawnLocations';
 import { GpuPostFx } from './gpu/postFx';
 export { SPAWN_LOCATIONS, getAllSpawnLocations, type SpawnLocation };
 
@@ -1156,12 +1155,14 @@ export default function App() {
     /** Save slot that this session writes into (set on load and on the first save). */
     saveId?: string;
     worldName: string;
+    mapId?: string;
     origin: 'singleplayer' | 'server';
     serverRoomCode?: string;
     serverName?: string;
   }>({
     worldId: `world_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     worldName: 'flatbody',
+    mapId: DEFAULT_MAP_ID,
     origin: 'singleplayer'
   });
 
@@ -1387,7 +1388,7 @@ export default function App() {
       id: existingSave?.id || Date.now().toString() + '_' + Math.random().toString(36).slice(2, 6),
       worldId: targetWorldId,
       origin: targetOrigin,
-      mapId: 'flatbody',
+      mapId: activeMeta.mapId || DEFAULT_MAP_ID,
       modIds: [] as string[],
       serverRoomCode: targetOrigin === 'server' ? activeMeta.serverRoomCode : undefined,
       serverName: targetOrigin === 'server' ? activeMeta.serverName : undefined,
@@ -1442,9 +1443,10 @@ export default function App() {
     sessionStatsRef.current.lastSaveAt = Date.now();
   };
 
-  const reloadFreshMap = async () => {
+  const reloadFreshMap = async (mapId?: string) => {
     try {
-      const freshWorld = await loadMap();
+      const targetMapId = mapId || activeWorldRef.current.mapId || DEFAULT_MAP_ID;
+      const freshWorld = await loadMap(targetMapId);
       worldRef.current = freshWorld;
       const bldGrid = spatialGridBuildingsRef.current;
       bldGrid.clear();
@@ -1827,7 +1829,8 @@ export default function App() {
 
     onlineManager.leaveRoom();
     await closeHostSession();
-    await reloadFreshMap();
+    const saveMapId = save.mapId || DEFAULT_MAP_ID;
+    await reloadFreshMap(saveMapId);
 
     setLoadingScreen(prev => ({
       ...prev,
@@ -1851,6 +1854,7 @@ export default function App() {
       worldId: save.worldId || `world_${save.id}`,
       saveId: save.id,
       worldName: (save.name || 'flatbody').replace(/^Авто ·\s*/, ''),
+      mapId: saveMapId,
       origin: 'singleplayer'
     };
 
@@ -1871,6 +1875,7 @@ export default function App() {
   };
 
   const handleNewGame = async (options?: {
+    mapId?: string;
     spawnId?: string;
     saveName?: string;
     timeHour?: number;
@@ -1883,8 +1888,11 @@ export default function App() {
     powertrain?: { engineId?: string; transmissionId?: string; tuneId?: string; tireSetId?: string; turboKitId?: string; frameId?: string; bodyId?: string };
   } | string) => {
     const opts = typeof options === 'string' ? { spawnId: options, mode: 'career' as const } : (options || {});
+    const targetMapId = opts.mapId || DEFAULT_MAP_ID;
     const mode = opts.mode || 'career';
-    const previewSpawnLoc = SPAWN_LOCATIONS.find(s => s.id === opts.spawnId) || SPAWN_LOCATIONS[0];
+    const rawMapSpawns = await loadMapSpawns(targetMapId).catch(() => []);
+    const resolvedSpawns = resolveSpawnLocationsFromRaw(rawMapSpawns, targetMapId === DEFAULT_MAP_ID);
+    const previewSpawnLoc = resolvedSpawns.find(s => s.id === opts.spawnId) || SPAWN_LOCATIONS.find(s => s.id === opts.spawnId) || resolvedSpawns[0] || SPAWN_LOCATIONS[0];
     const vehCfg = opts.vehicleType ? (CAR_CONFIGS[opts.vehicleType] || CAR_CONFIGS.sedan) : null;
     const targetTime = opts.timeHour !== undefined ? opts.timeHour : 12.0;
     const targetWeather: WeatherType = opts.weather || 'clear';
@@ -1914,7 +1922,7 @@ export default function App() {
 
     onlineManager.leaveRoom();
     await closeHostSession();
-    await reloadFreshMap();
+    await reloadFreshMap(targetMapId);
 
     setLoadingScreen(prev => ({
       ...prev,
@@ -1939,6 +1947,7 @@ export default function App() {
     activeWorldRef.current = {
       worldId: newWorldId,
       worldName: opts.saveName || previewSpawnLoc.nameRu.split('(')[0].trim(),
+      mapId: targetMapId,
       origin: 'singleplayer'
     };
 
@@ -3404,7 +3413,6 @@ export default function App() {
   useEffect(() => {
     let isMounted = true;
     let animationFrameId: number = 0;
-    let stopNetTicker: () => void = () => {};
     let cleanupListeners: (() => void) | null = null;
 
     sound.init();
@@ -3493,6 +3501,7 @@ export default function App() {
       // When user switches tabs, focuses studio chat, or minimizes window,
       // hibernate heavy canvas rendering, pause engine audio and throttle loop to 0-2 FPS.
       let isWindowHibernated = false;
+      let lastHibernationTick = 0;
 
       const clearAllHeldInputs = () => {
         const inp = inputRef.current;
@@ -4495,35 +4504,21 @@ export default function App() {
     let fpsTimer = 0;
     let lastFrameAt = -Infinity;
 
-    // The network must not depend on rendering: requestAnimationFrame stops in hidden tabs,
-    // and the game loop returns early while a menu is open.
-    let lastNetTick = performance.now();
-    stopNetTicker = startBackgroundTicker(() => {
-      const now = performance.now();
-      const dt = Math.min((now - lastNetTick) / 1000, 1);
-      const idle = isWindowHibernated || isMainMenuOpenRef.current || isPauseMenuOpenRef.current;
-      if (!idle) {
-        lastNetTick = now;
-        return;
-      }
-      if (dt < 0.09 || isLoadingRef.current || onlineManager.status === 'disconnected') return;
-      lastNetTick = now;
-      const world = worldRef.current;
-      const player = playerRef.current;
-      if (!world || !player) return;
-      world.player = player;
-      onlineManager.update(dt, world);
-      if (!isMainMenuOpenRef.current) onlineManager.broadcastLocalState(player, world);
-    }, 200);
-
     const gameLoop = (now: number) => {
       if (isMainMenuOpenRef.current || isPauseMenuOpenRef.current || isLoadingRef.current) {
         animationFrameId = requestAnimationFrame(gameLoop);
         return;
       }
 
-      // Hidden page: skip simulation and canvas draws (the network keeps running in the ticker above)
+      // If page is hidden (user switched tabs, is writing prompt in chat, or browser minimized),
+      // hibernate CPU/GPU rendering: update network heartbeat at max 2 Hz and skip canvas draws
       if (isWindowHibernated) {
+        if (now - lastHibernationTick > 500) {
+          lastHibernationTick = now;
+          if (worldRef.current && playerRef.current) {
+            onlineManager.update(0.5, worldRef.current);
+          }
+        }
         animationFrameId = requestAnimationFrame(gameLoop);
         return;
       }
@@ -6290,7 +6285,6 @@ export default function App() {
 
     return () => {
       isMounted = false;
-      stopNetTicker();
       if (animationFrameId) cancelAnimationFrame(animationFrameId);
       if (cleanupListeners) cleanupListeners();
     };
@@ -8751,7 +8745,7 @@ export default function App() {
 
             {/* List of Locations */}
             <div className="p-4 grid grid-cols-1 gap-2.5 max-h-[70vh] overflow-y-auto">
-              {SPAWN_LOCATIONS.map((loc) => {
+              {resolveSpawnLocationsFromRaw(worldRef.current?.spawnPoints, (activeWorldRef.current.mapId || DEFAULT_MAP_ID) === DEFAULT_MAP_ID).map((loc) => {
                 const isCurrent = currentSpawnId === loc.id;
                 return (
                   <button
@@ -10012,8 +10006,8 @@ export default function App() {
           saves={saves}
           onLoadSave={(id) => handleLoadSave(id)}
           onDeleteSave={handleDeleteSave}
-          onNewGame={({ spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain }) => {
-            handleNewGame({ spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain });
+          onNewGame={({ mapId, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain }) => {
+            handleNewGame({ mapId, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain });
           }}
           onJoinServer={(opts) => handleJoinServerWorld(opts)}
           onCreateServer={(opts) => handleCreateServerWorld(opts)}

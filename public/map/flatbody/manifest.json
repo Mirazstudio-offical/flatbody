@@ -1,0 +1,32 @@
+{
+  "formatVersion": 2,
+  "id": "flatbody",
+  "name": "Flatbody",
+  "nameRu": "Flatbody — Степной край",
+  "description": "Основной игровой мир 52×30 км: мегаполис, промзона, северная тайга, деревня Полыновка, скоростная трасса М-12, горный серпантин и железная дорога.",
+  "defaultSpawnId": "central_park",
+  "width": 52000,
+  "height": 30000,
+  "weather": "clear",
+  "thumb": "m1",
+  "stats": {
+    "roads": 211,
+    "buildings": 433,
+    "trees": 38914,
+    "spawnPoints": 26,
+    "railwayTracks": 16
+  },
+  "files": {
+    "roads": "roads.json",
+    "buildings": "buildings.json",
+    "interiors": "interiors.json",
+    "trees": "trees.json",
+    "props": "props.json",
+    "vehicles": "vehicles.json",
+    "actors": "actors.json",
+    "environment": "environment.json",
+    "railway": "railway.json",
+    "spawns": "spawns.json",
+    "shops": "shops.json"
+  }
+}

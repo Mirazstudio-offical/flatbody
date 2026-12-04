@@ -14,7 +14,7 @@ import type {
   Vehicle,
   WeatherType,
 } from '../src/types';
-import { normalizeWorld, sanitizeWorldVehicles } from '../src/loadMap';
+import { assembleMapFromParts, normalizeWorld, sanitizeWorldVehicles } from '../src/loadMap';
 import { SpatialGrid } from '../src/spatialGrid';
 import { updateAITraffic, updatePedestrians, updateTrafficLights } from '../src/aiTraffic';
 import { updateVehiclePhysics } from '../src/physics';
@@ -31,8 +31,6 @@ import {
   updateSurfaceHydrologyAndSnow,
 } from '../src/weatherTransition';
 import { setDedicatedRemotePlayers } from './shims/onlineSystem';
-import { PEER_SILENCE_MS, NICK_TAKEOVER_MS, isStaleSync } from '../src/netRules';
-import { collectParkedStates, markPlayerTouched } from '../src/netVehicles';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,9 +84,6 @@ interface ConnectedPeer {
   knownTrafficVehs: Set<string>;
   knownTrafficPeds: Set<string>;
   relayLastSentAt: Map<string, number>;
-  /** Last time any packet arrived: a silent client is dropped, its nickname can be reused. */
-  lastHeardAt: number;
-  drivingVehicleId: string | null;
 }
 
 function parseCliArgs(argv: string[]): Record<string, string> {
@@ -162,8 +157,14 @@ performanceConfig.maxVehicles = Math.max(12, serverSettings.vehicleCount * 2);
 performanceConfig.maxActivePedestrians = serverSettings.pedestrianCount;
 
 function resolveMapPath(): string {
+  const mapName = String(args.mapName ?? process.env.MAP_NAME ?? 'flatbody').replace(/[^a-zA-Z0-9_-]/g, '');
   const candidates = [
     args.map || process.env.MAP_PATH,
+    path.join(__dirname, 'map', mapName, 'manifest.json'),
+    path.join(__dirname, 'map', mapName),
+    path.join(process.cwd(), 'map', mapName, 'manifest.json'),
+    path.join(process.cwd(), 'public', 'map', mapName, 'manifest.json'),
+    path.resolve(__dirname, '..', 'public', 'map', mapName, 'manifest.json'),
     path.join(__dirname, 'map.json'),
     path.join(process.cwd(), 'map.json'),
     path.join(process.cwd(), 'public', 'map.json'),
@@ -174,7 +175,23 @@ function resolveMapPath(): string {
     const resolved = path.resolve(p);
     if (fs.existsSync(resolved)) return resolved;
   }
-  throw new Error(`map.json not found. Checked: ${candidates.join(', ')}`);
+  throw new Error(`Map not found. Checked: ${candidates.join(', ')}`);
+}
+
+function loadRawMapFromResolvedPath(resolvedPath: string): any {
+  const stat = fs.statSync(resolvedPath);
+  const manifestPath = stat.isDirectory() ? path.join(resolvedPath, 'manifest.json') : resolvedPath;
+  if (path.basename(manifestPath) === 'manifest.json' && fs.existsSync(manifestPath)) {
+    const mapDir = path.dirname(manifestPath);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const parts: Record<string, any> = {};
+    for (const [partKey, relFile] of Object.entries(manifest.files || {})) {
+      const partPath = path.join(mapDir, String(relFile));
+      parts[partKey] = JSON.parse(fs.readFileSync(partPath, 'utf8'));
+    }
+    return assembleMapFromParts(manifest, parts);
+  }
+  return JSON.parse(fs.readFileSync(resolvedPath, 'utf8'));
 }
 
 function ensureDir(dir: string) {
@@ -279,7 +296,7 @@ function r3(n: number): number {
 // --- Load & Initialize GameWorld ---
 const mapFilePath = resolveMapPath();
 const mapLoadStart = Date.now();
-const parsedMap = JSON.parse(fs.readFileSync(mapFilePath, 'utf8'));
+const parsedMap = loadRawMapFromResolvedPath(mapFilePath);
 const world: GameWorld = sanitizeWorldVehicles(normalizeWorld(parsedMap));
 
 const initialCal = createInitialCalendarState(2026, 10, 8, 12.0);
@@ -395,43 +412,10 @@ function disconnectPeerWithReason(peer: ConnectedPeer, reason: string) {
   }, 150);
 }
 
-/** Player-driven vehicles: the server keeps them out of AI traffic and reports them as player-owned. */
-function claimVehicle(vehicleId: string, state: any) {
-  const veh = world.vehicles.find((v) => v.id === vehicleId);
-  if (!veh) return;
-  markPlayerTouched(veh);
-  (veh as any).isRemoteControlled = true;
-  veh.isParked = false;
-  if (state && typeof state.x === 'number' && typeof state.y === 'number') {
-    veh.x = state.x;
-    veh.y = state.y;
-    if (typeof state.angle === 'number') veh.angle = state.angle;
-    veh.speed = typeof state.speed === 'number' ? state.speed : 0;
-  }
-}
-
-function releaseVehicle(vehicleId: string) {
-  const veh = world.vehicles.find((v) => v.id === vehicleId);
-  if (!veh) return;
-  (veh as any).isRemoteControlled = false;
-  if (Math.abs(veh.speed) < 0.5) {
-    veh.speed = 0;
-    veh.vx = 0;
-    veh.vy = 0;
-    veh.isParked = true;
-  }
-}
-
-const parkedDamageSent = new Map<string, string>();
-let parkedAcc = 0;
-let parkedFullCounter = 0;
-
 function cleanupPeer(peerId: string, announce: boolean = true) {
   const peer = peers.get(peerId);
   if (!peer) return;
   peers.delete(peerId);
-  if (peer.drivingVehicleId) releaseVehicle(peer.drivingVehicleId);
-  peer.drivingVehicleId = null;
   if (peer.authenticated) {
     broadcastJson({
       type: 'leave',
@@ -577,7 +561,6 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
   if (!packet || typeof packet !== 'object' || typeof packet.type !== 'string' || typeof packet.packetId !== 'string') {
     return;
   }
-  peer.lastHeardAt = Date.now();
 
   if (packet.type !== 'ping' && packet.type !== 'pong') {
     if (recentPacketIds.has(packet.packetId)) return;
@@ -639,18 +622,11 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
         return;
       }
 
-      // A silent holder of the nickname is a leftover of a broken connection: replace it
       let duplicateOnline = false;
-      const silentHolders: ConnectedPeer[] = [];
       peers.forEach((other) => {
         if (other.peerId !== peer.peerId && other.authenticated && other.normNick === normNick) {
-          if (Date.now() - other.lastHeardAt > NICK_TAKEOVER_MS) silentHolders.push(other);
-          else duplicateOnline = true;
+          duplicateOnline = true;
         }
-      });
-      silentHolders.forEach((other) => {
-        cleanupPeer(other.peerId, true);
-        try { other.ws.close(1000, 'Replaced'); } catch {}
       });
       if (duplicateOnline) {
         sendJson(peer.ws, {
@@ -779,29 +755,6 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
     case 'sync': {
       const incoming = packet.player;
       if (!incoming || typeof incoming.x !== 'number' || typeof incoming.y !== 'number') return;
-      // Unordered channel: an older state must never overwrite a newer one
-      if (isStaleSync(peer.playerState?.netSeq, incoming.netSeq)) return;
-
-      // First claim wins the driver seat; the second player gets a notice and stays on foot
-      const wantedVeh = incoming.isInVehicle && typeof incoming.currentVehicleId === 'string' ? incoming.currentVehicleId : null;
-      if (wantedVeh) {
-        let owner: string | null = null;
-        peers.forEach((other) => {
-          if (other.peerId !== peer.peerId && other.authenticated && other.playerState?.isInVehicle &&
-              other.playerState.currentVehicleId === wantedVeh) owner = other.name;
-        });
-        if (owner) {
-          sendJson(peer.ws, { type: 'seat_denied', packetId: nextPacketId(), vehicleId: wantedVeh, ownerName: owner, targetPeerId: peer.peerId });
-          incoming.isInVehicle = false;
-          incoming.currentVehicleId = null;
-          incoming.vehicleState = null;
-          incoming.trailerState = null;
-        }
-      }
-      const nextDriven = incoming.isInVehicle && typeof incoming.currentVehicleId === 'string' ? incoming.currentVehicleId : null;
-      if (peer.drivingVehicleId && peer.drivingVehicleId !== nextDriven) releaseVehicle(peer.drivingVehicleId);
-      if (nextDriven) claimVehicle(nextDriven, incoming.vehicleState);
-      peer.drivingVehicleId = nextDriven;
 
       if (serverSettings.antiCheat !== 'none') {
         const nowMs = Date.now();
@@ -1054,8 +1007,6 @@ wss.on('connection', (ws) => {
     knownTrafficVehs: new Set(),
     knownTrafficPeds: new Set(),
     relayLastSentAt: new Map(),
-    lastHeardAt: Date.now(),
-    drivingVehicleId: null,
   };
   peers.set(tempPeerId, peer);
 
@@ -1083,12 +1034,6 @@ wss.on('connection', (ws) => {
 // Keepalive ping every 20s to prune dead sockets
 const wsHeartbeatInterval = setInterval(() => {
   peers.forEach((p) => {
-    // The socket can answer pings while the game itself is frozen: judge by the game packets too
-    if (p.authenticated && Date.now() - p.lastHeardAt > PEER_SILENCE_MS) {
-      cleanupPeer(p.peerId, true);
-      try { p.ws.terminate(); } catch {}
-      return;
-    }
     if (!p.isAlive) {
       cleanupPeer(p.peerId, true);
       try { p.ws.terminate(); } catch {}
@@ -1164,7 +1109,6 @@ function broadcastTrafficSnapshot() {
       v.ownerId === 'player' ||
       (v as any).playerOwned ||
       (v as any).isSpawnedByPlayer ||
-      (v as any).isPlayerTouched ||
       v.isTrailer
     ) {
       continue;
@@ -1348,16 +1292,6 @@ function simulationStep() {
       const nearbyVehs = vehGrid.queryRadius(veh.x, veh.y, 180, scratchNearbyVehicles);
       const nearbyBlds = bldGrid.queryRadius(veh.x, veh.y, 250, scratchNearbyBuildings);
       updateVehiclePhysics(veh, null, world, nearbyBlds, nearbyVehs, SIM_DT, undefined);
-    }
-  }
-
-  parkedAcc += SIM_DT;
-  if (parkedAcc >= 1) {
-    parkedAcc = 0;
-    parkedFullCounter++;
-    const parked = collectParkedStates(world.vehicles, parkedDamageSent, parkedFullCounter % 10 === 0);
-    if (parked.length > 0) {
-      broadcastJson({ type: 'vehicle_states', packetId: nextPacketId(), vehicles: parked });
     }
   }
 

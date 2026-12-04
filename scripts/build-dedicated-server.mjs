@@ -54,6 +54,10 @@ async function main() {
     },
   });
 
+  const srcMapDir = path.join(rootDir, 'public', 'map');
+  if (fs.existsSync(srcMapDir)) {
+    fs.cpSync(srcMapDir, path.join(outDir, 'map'), { recursive: true });
+  }
   const srcMap = path.join(rootDir, 'public', 'map.json');
   if (fs.existsSync(srcMap)) {
     fs.copyFileSync(srcMap, path.join(outDir, 'map.json'));

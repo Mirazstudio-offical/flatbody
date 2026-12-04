@@ -18,7 +18,7 @@ import {
   getCompatibleBodiesForFrame,
   MOUNT_TYPE_LABELS_RU
 } from '../powertrainVariants';
-import { SPAWN_LOCATIONS } from '../spawnLocations';
+import { SPAWN_LOCATIONS, type SpawnLocation } from '../spawnLocations';
 import type { RoofLightbarId, VehicleLiveryId } from '../types';
 import {
   ROOF_LIGHTBAR_OPTIONS,
@@ -51,6 +51,7 @@ export interface VehicleSelectResult {
 
 interface VehicleSelectProps {
   defaultSpawnId?: string;
+  spawnLocations?: SpawnLocation[];
   onBack: () => void;
   onStart: (result: VehicleSelectResult) => void;
 }
@@ -104,7 +105,8 @@ const Fact: React.FC<{ l: string; v: string }> = ({ l, v }) => (<div className="
 /* component                                                           */
 /* ------------------------------------------------------------------ */
 
-export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, onBack, onStart }) => {
+export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, spawnLocations, onBack, onStart }) => {
+  const activeSpawnLocations = spawnLocations && spawnLocations.length > 0 ? spawnLocations : SPAWN_LOCATIONS;
   const [filt, setFilt] = useState<'all' | VehicleCategory>('all');
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'cars' | 'cfgs'>('cars');
@@ -114,7 +116,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
   const [customHex, setCustomHex] = useState<string | null>(null);
   const [spawn, setSpawn] = useState(() => {
     if (defaultSpawnId) {
-      const idx = SPAWN_LOCATIONS.findIndex(s => s.id === defaultSpawnId);
+      const idx = activeSpawnLocations.findIndex(s => s.id === defaultSpawnId);
       return idx >= 0 ? idx : 0;
     }
     return 0;
@@ -156,7 +158,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
   const colHex = customHex || col.hex;
   const colRoof = customHex || col.roofHex || col.hex;
   const colLabel = customHex ? `Свой (${customHex.toUpperCase()})` : col.name;
-  const loc = SPAWN_LOCATIONS[spawn] || SPAWN_LOCATIONS[0];
+  const loc = activeSpawnLocations[spawn] || activeSpawnLocations[0];
   const trans = transmissionOf(car);
 
   /* ---------- configurable truck frame & body options ---------- */
@@ -649,7 +651,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, on
               </Node>
               <Node id="spawn" n="Точка старта" v={shortSpawn(loc.nameRu)}>
                 <div className="lf">
-                  {SPAWN_LOCATIONS.map((s, i) => (
+                  {activeSpawnLocations.map((s, i) => (
                     <button key={s.id} className={'opt' + (i === spawn ? ' on' : '')} onClick={() => setSpawn(i)}>
                       <span style={{ fontWeight: 600, textAlign: 'left' }}>{shortSpawn(s.nameRu)}</span>
                       <span className="mut" style={{ fontSize: 13, marginLeft: 10, flex: 'none' }}>{SPAWN_CAT[s.category || ''] || ''}</span>

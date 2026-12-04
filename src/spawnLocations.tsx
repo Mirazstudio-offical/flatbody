@@ -264,12 +264,68 @@ export const SPAWN_LOCATIONS: SpawnLocation[] = [
   }
 ];
 
+function iconAndCategoryForKey(iconKey?: string): { icon: React.ReactNode; category: SpawnLocation['category'] } {
+  switch (iconKey) {
+    case 'train':
+      return { icon: <Train className="w-7 h-7 text-sky-400" />, category: 'city' };
+    case 'agency':
+      return { icon: <Building2 className="w-7 h-7 text-yellow-400" />, category: 'city' };
+    case 'car':
+      return { icon: <Navigation className="w-7 h-7 text-amber-400" />, category: 'highway' };
+    case 'nature':
+      return { icon: <TreePine className="w-7 h-7 text-emerald-400" />, category: 'nature' };
+    case 'industrial':
+      return { icon: <Truck className="w-7 h-7 text-stone-400" />, category: 'industrial' };
+    case 'garage':
+      return { icon: <Wrench className="w-7 h-7 text-amber-500" />, category: 'industrial' };
+    case 'hospital':
+      return { icon: <HeartPulse className="w-7 h-7 text-rose-500" />, category: 'city' };
+    case 'fuel':
+      return { icon: <Fuel className="w-7 h-7 text-blue-400" />, category: 'highway' };
+    case 'police':
+      return { icon: <Shield className="w-7 h-7 text-indigo-400" />, category: 'city' };
+    case 'fire':
+      return { icon: <Flame className="w-7 h-7 text-orange-400" />, category: 'city' };
+    case 'mall':
+      return { icon: <ShoppingBag className="w-7 h-7 text-purple-400" />, category: 'city' };
+    case 'mountain':
+      return { icon: <Mountain className="w-7 h-7 text-cyan-400" />, category: 'mountain' };
+    default:
+      return { icon: <MapPin className="w-7 h-7 text-sky-400" />, category: 'city' };
+  }
+}
+
+export function resolveSpawnLocationsFromRaw(rawSpawns: any[] | null | undefined, fallbackToBuiltin = true): SpawnLocation[] {
+  if (!Array.isArray(rawSpawns) || rawSpawns.length === 0) {
+    return fallbackToBuiltin ? [...SPAWN_LOCATIONS] : [];
+  }
+  const byId = new globalThis.Map(SPAWN_LOCATIONS.map(s => [s.id, s]));
+  const result: SpawnLocation[] = [];
+  for (const sp of rawSpawns) {
+    if (!sp || !sp.id) continue;
+    const preset = byId.get(sp.id);
+    const derived = iconAndCategoryForKey(sp.iconKey);
+    result.push({
+      id: sp.id,
+      name: sp.nameEn || preset?.name || sp.nameRu || sp.id,
+      nameRu: sp.nameRu || preset?.nameRu || sp.id,
+      x: typeof sp.x === 'number' ? sp.x : (preset?.x ?? 4400),
+      y: typeof sp.y === 'number' ? sp.y : (preset?.y ?? 2400),
+      description: sp.description || preset?.description || 'Точка старта на карте',
+      icon: preset?.icon || derived.icon,
+      category: preset?.category || derived.category,
+    });
+  }
+  return result.length > 0 ? result : (fallbackToBuiltin ? [...SPAWN_LOCATIONS] : []);
+}
+
 export function getAllSpawnLocations(world: GameWorld | null): SpawnLocation[] {
   const list = [...SPAWN_LOCATIONS];
   if (world && Array.isArray(world.spawnPoints)) {
     for (const sp of world.spawnPoints) {
       if (!sp || !sp.id) continue;
       if (!list.some(s => s.id === sp.id)) {
+        const derived = iconAndCategoryForKey((sp as any).iconKey);
         list.push({
           id: sp.id,
           name: sp.nameEn || sp.nameRu,
@@ -277,8 +333,8 @@ export function getAllSpawnLocations(world: GameWorld | null): SpawnLocation[] {
           x: sp.x,
           y: sp.y,
           description: sp.description || 'Точка спавна с карты',
-          icon: <MapPin className="w-7 h-7 text-sky-400" />,
-          category: 'city'
+          icon: derived.icon,
+          category: derived.category,
         });
       }
     }

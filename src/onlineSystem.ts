@@ -16,8 +16,6 @@ import {
 import { CAR_CONFIGS, createDefaultEngineState, createDefaultFuelSystem, ensureVehicleDamage } from './vehicleHelpers';
 import { applyPowertrain } from './powertrainVariants';
 import { sound } from './audio';
-import { NetParkedVehicle, applyParkedStates, collectParkedStates, markPlayerTouched } from './netVehicles';
-import { HOST_SILENCE_MS, PEER_SILENCE_MS, NICK_TAKEOVER_MS, CONNECT_TIMEOUT_MS, LOCAL_STALL_MS, isStaleSync } from './netRules';
 
 export interface RemoteVehicleState {
   id: string;
@@ -132,8 +130,6 @@ export interface RemotePlayerState {
   busRelAngle?: number;
 
   // Metadata
-  /** Monotonic per-sender counter: the fast channel is unordered, older states must be ignored. */
-  netSeq?: number;
   lastUpdated: number;
   ping?: number;
   cash?: number;
@@ -403,8 +399,6 @@ export type NetworkPacket =
   | { type: 'auth_result'; packetId: string; success: boolean; mode?: 'register' | 'login' | 'none'; retryable?: boolean; attemptsLeft?: number; reason?: string; authenticatedNick?: string; settings?: ServerSettings; targetPeerId?: string }
   | { type: 'server_settings'; packetId: string; settings: ServerSettings; targetPeerId?: string }
   | { type: 'traffic_sync'; packetId: string; trafficEnabled?: boolean; vehicles: SyncTrafficVehicle[]; pedestrians: SyncPedestrian[] }
-  | { type: 'vehicle_states'; packetId: string; vehicles: NetParkedVehicle[] }
-  | { type: 'seat_denied'; packetId: string; vehicleId: string; ownerName: string; targetPeerId?: string }
   | { type: 'world_state_sync'; packetId: string; worldState: SyncWorldState }
   | { type: 'kick'; packetId: string; reason: string; targetPeerId?: string }
   | { type: 'teleport'; packetId: string; x: number; y: number; reason?: string; targetPeerId?: string }
@@ -477,19 +471,6 @@ class OnlineManager {
   /** Fired when two players ended up in the driver seat of the same vehicle and the local one must give it up. */
   public onLocalSeatConflict?: (vehicleId: string, otherName: string) => void;
 
-  // Liveness tracking
-  private lastHeardByPeer: Map<string, number> = new Map();
-  private lastHostHeardAt: number = 0;
-  private connectStartedAt: number = 0;
-  private lastTickAt: number = 0;
-  private netSeqCounter: number = 0;
-
-  // Driverless player-used vehicles (host -> guests)
-  private parkedSyncTimer: number = 0;
-  private parkedFullTimer: number = 0;
-  private sentParkedDamage: Map<string, string> = new Map();
-  private pendingParkedStates: NetParkedVehicle[] | null = null;
-
   // Driver-seat arbitration state
   private localDrivenVehicleId: string | null = null;
   private activeRemoteVehIds: Set<string> = new Set();
@@ -516,13 +497,6 @@ class OnlineManager {
       const randNum = Math.floor(100 + Math.random() * 900);
       const randName = defaultNames[Math.floor(Math.random() * defaultNames.length)];
       this.localPlayerName = `${randName}_${randNum}`;
-    }
-    if (typeof window !== 'undefined') {
-      // Tell the others right away when the tab is closed or reloaded
-      window.addEventListener('pagehide', () => {
-        if (this.status !== 'connected' || !this.localPeerId) return;
-        this.broadcastPacket({ type: 'leave', packetId: this.nextPacketId(), peerId: this.localPeerId, name: this.localPlayerName });
-      });
     }
   }
 
@@ -650,9 +624,6 @@ class OnlineManager {
     this.roomCode = cleanCode;
     this.serverDisplayName = (serverDisplayName || `Сервер ${cleanCode}`).trim();
     this.status = 'connecting';
-    this.connectStartedAt = Date.now();
-    this.lastHostHeardAt = 0;
-    this.lastTickAt = 0;
     this.errorMessage = null;
     this.authKickReason = null;
     this.authKickTitle = null;
@@ -837,9 +808,6 @@ class OnlineManager {
           return;
         }
 
-        // A guest is never "connected" just because of an error: the host timeout decides
-        if (!this.isHost) return;
-
         // 3. Network or socket issues: BroadcastChannel keeps local tabs running smoothly
         if (this.broadcastChannel) {
           this.status = 'connected';
@@ -930,7 +898,37 @@ class OnlineManager {
         }
         return;
       }
-      this.handleConnectionLost(conn);
+
+      // Closed by us (leaveRoom / reconnect) -> the connection is no longer the registered one
+      const wasActive = this.connections.get(conn.peer) === conn;
+      const lostHost = wasActive && !this.isHost && this.status === 'connected' &&
+        conn.peer === `m2d_${this.roomCode}_host`;
+      if (wasActive) {
+        this.connections.delete(conn.peer);
+      }
+      const fastConn = this.fastConnections.get(conn.peer);
+      if (fastConn) {
+        try { fastConn.close(); } catch {}
+        this.fastConnections.delete(conn.peer);
+      }
+      this.knownTrafficVehByPeer.delete(conn.peer);
+      this.knownTrafficPedByPeer.delete(conn.peer);
+      this.lastAppliedRemoteDamageAt.delete(conn.peer);
+      this.authenticatedPeers.delete(conn.peer);
+      this.pendingAuthPeers.delete(conn.peer);
+      this.activeNickByPeer.delete(conn.peer);
+      const player = this.remotePlayers.get(conn.peer);
+      if (player) {
+        this.addSystemMessage(`${player.name} вышел из комнаты.`);
+        this.remotePlayers.delete(conn.peer);
+        this.remotePlayersDirty = true;
+        this.speechBubbles.delete(conn.peer);
+      }
+      if (lostHost) {
+        this.handleServerClosed();
+        return;
+      }
+      this.notify();
     });
 
     conn.on('error', (err) => {
@@ -941,80 +939,16 @@ class OnlineManager {
         }
         return;
       }
-      this.handleConnectionLost(conn);
-      try { conn.close(); } catch {}
+      if (this.connections.get(conn.peer) === conn) {
+        this.connections.delete(conn.peer);
+      }
+      this.fastConnections.delete(conn.peer);
+      this.knownTrafficVehByPeer.delete(conn.peer);
+      this.knownTrafficPedByPeer.delete(conn.peer);
+      this.authenticatedPeers.delete(conn.peer);
+      this.pendingAuthPeers.delete(conn.peer);
+      this.activeNickByPeer.delete(conn.peer);
     });
-  }
-
-  private handleConnectionLost(conn: DataConnection) {
-    // Closed by us (leaveRoom / reconnect) -> the connection is no longer the registered one
-    if (this.connections.get(conn.peer) !== conn) return;
-    const lostHost = !this.isHost && this.status === 'connected' && conn.peer === `m2d_${this.roomCode}_host`;
-    this.dropPeer(conn.peer, 'вышел из комнаты.');
-    if (lostHost) this.handleServerClosed('Соединение с хостом потеряно.');
-  }
-
-  /** Forgets everything about a peer, so that neither a ghost player nor a taken nickname stays behind. */
-  private dropPeer(peerId: string, message?: string) {
-    const conn = this.connections.get(peerId);
-    const fast = this.fastConnections.get(peerId);
-    this.connections.delete(peerId);
-    this.fastConnections.delete(peerId);
-    if (fast) { try { fast.close(); } catch {} }
-    // Delayed so that a final 'kick' packet can still be flushed
-    if (conn) setTimeout(() => { try { conn.close(); } catch {} }, 220);
-    this.knownTrafficVehByPeer.delete(peerId);
-    this.knownTrafficPedByPeer.delete(peerId);
-    this.lastAppliedRemoteDamageAt.delete(peerId);
-    this.authenticatedPeers.delete(peerId);
-    this.pendingAuthPeers.delete(peerId);
-    this.activeNickByPeer.delete(peerId);
-    this.peerAntiCheatMap.delete(peerId);
-    this.lastHeardByPeer.delete(peerId);
-    this.speechBubbles.delete(peerId);
-    const player = this.remotePlayers.get(peerId);
-    if (player) {
-      if (message) this.addSystemMessage(`${player.name} ${message}`);
-      this.remotePlayers.delete(peerId);
-      this.remotePlayersDirty = true;
-    }
-    this.notify();
-  }
-
-  /** Detects dead links. Runs on every network tick, including background and pause ticks. */
-  private checkLiveness(now: number) {
-    // If this tab itself was frozen, give everyone a fresh grace period instead of dropping them
-    if (this.lastTickAt && now - this.lastTickAt > LOCAL_STALL_MS) {
-      this.lastHeardByPeer.forEach((_, id) => this.lastHeardByPeer.set(id, now));
-      this.remotePlayers.forEach((p) => { p.lastUpdated = now; });
-      if (this.lastHostHeardAt) this.lastHostHeardAt = now;
-      this.connectStartedAt = now;
-    }
-    this.lastTickAt = now;
-
-    if (this.isHost) {
-      const dead: string[] = [];
-      this.lastHeardByPeer.forEach((at, id) => { if (now - at > PEER_SILENCE_MS) dead.push(id); });
-      dead.forEach((id) => {
-        this.broadcastPacket({ type: 'leave', packetId: this.nextPacketId(), peerId: id, name: this.remotePlayers.get(id)?.name || '' });
-        this.dropPeer(id, 'отключён: нет связи.');
-      });
-      return;
-    }
-    if (this.lastHostHeardAt) {
-      if (now - this.lastHostHeardAt > HOST_SILENCE_MS) this.handleServerClosed('Нет связи с хостом. Подключитесь заново.');
-    } else if (now - this.connectStartedAt > CONNECT_TIMEOUT_MS) {
-      this.failConnection(`Сервер «${this.roomCode}» не отвечает.`);
-    }
-  }
-
-  private failConnection(reason: string) {
-    this.leaveRoom();
-    this.status = 'error';
-    this.errorMessage = reason;
-    this.authState = 'kicked';
-    this.authKickReason = reason;
-    this.notify();
   }
 
   private isConnCongested(conn: DataConnection, maxBufferedBytes: number): boolean {
@@ -1723,40 +1657,6 @@ class OnlineManager {
 
     const effectiveSenderId = senderPeerId || ('peerId' in packet ? packet.peerId : undefined);
 
-    if (this.isHost) {
-      if (effectiveSenderId && effectiveSenderId !== this.localPeerId && packet.type !== 'leave') {
-        this.lastHeardByPeer.set(effectiveSenderId, Date.now());
-      }
-    } else {
-      const hostId = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
-      // Over BroadcastChannel only host-originated packet types prove that the host is alive
-      const fromHost = source === 'webrtc'
-        ? senderPeerId === hostId
-        : ['world_state_sync', 'traffic_sync', 'pong', 'auth_challenge', 'auth_result'].includes(packet.type);
-      if (fromHost) this.lastHostHeardAt = Date.now();
-    }
-
-    // Host is the authority on driver seats: the first claim wins. Resolve before relaying.
-    if (this.isHost && packet.type === 'sync' && packet.player) {
-      const incoming = packet.player;
-      const wanted = incoming.isInVehicle ? incoming.currentVehicleId : null;
-      if (wanted && !isStaleSync(this.remotePlayers.get(incoming.peerId)?.netSeq, incoming.netSeq)) {
-        let ownerName: string | null = this.localDrivenVehicleId === wanted ? this.localPlayerName : null;
-        this.remotePlayers.forEach((other) => {
-          if (other.peerId !== incoming.peerId && other.isInVehicle && other.currentVehicleId === wanted) ownerName = other.name;
-        });
-        if (ownerName) {
-          this.sendDirectPacket(incoming.peerId, {
-            type: 'seat_denied', packetId: this.nextPacketId(), vehicleId: wanted, ownerName, targetPeerId: incoming.peerId
-          });
-          incoming.isInVehicle = false;
-          incoming.currentVehicleId = null;
-          incoming.vehicleState = null;
-          incoming.trailerState = null;
-        }
-      }
-    }
-
     // Host firewall: block & do NOT relay any gameplay packets from peers that haven't completed auth
     if (
       this.isHost &&
@@ -1873,17 +1773,6 @@ class OnlineManager {
           if (conn) setTimeout(() => { try { conn.close(); } catch {} }, 180);
           return;
         }
-
-        // A silent holder of this nickname is a leftover of a broken session: replace it
-        const silentHolders: string[] = [];
-        this.activeNickByPeer.forEach((activeNorm, existingPeer) => {
-          if (existingPeer === peerId || existingPeer === this.localPeerId || activeNorm !== normNick) return;
-          if (Date.now() - (this.lastHeardByPeer.get(existingPeer) || 0) > NICK_TAKEOVER_MS) silentHolders.push(existingPeer);
-        });
-        silentHolders.forEach((id) => {
-          this.broadcastPacket({ type: 'leave', packetId: this.nextPacketId(), peerId: id, name: displayName });
-          this.dropPeer(id);
-        });
 
         // Reject if another connected player (or the host) is already online with this nickname
         let duplicateOnline = false;
@@ -2133,10 +2022,6 @@ class OnlineManager {
           this.handleServerClosed();
           break;
         }
-        if (this.isHost) {
-          this.dropPeer(packet.peerId, 'покинул комнату.');
-          break;
-        }
         const player = this.remotePlayers.get(packet.peerId);
         if (player) {
           this.addSystemMessage(`${player.name} покинул комнату.`);
@@ -2148,20 +2033,9 @@ class OnlineManager {
         break;
       }
 
-      case 'vehicle_states': {
-        if (!this.isHost && Array.isArray(packet.vehicles)) this.pendingParkedStates = packet.vehicles;
-        break;
-      }
-
-      case 'seat_denied': {
-        if (!this.isHost) this.onLocalSeatConflict?.(packet.vehicleId, packet.ownerName);
-        break;
-      }
-
       case 'sync': {
         const incoming = packet.player;
         if (!incoming || incoming.peerId === this.localPeerId) return;
-        if (isStaleSync(this.remotePlayers.get(incoming.peerId)?.netSeq, incoming.netSeq)) return;
 
         if (this.isHost && this.serverSettings.antiCheat !== 'none') {
           let record = this.peerAntiCheatMap.get(incoming.peerId);
@@ -2203,8 +2077,6 @@ class OnlineManager {
             ? prevRemote.vehicleState
             : null;
           const hadDamagePayload = Boolean(incoming.vehicleState?.damage);
-          // Delta packets omit the type: do not build a vehicle until it has been received once
-          (p.vehicleState as any)._typeKnown = Boolean(incoming.vehicleState?.type || (prevVeh as any)?._typeKnown);
           if (!p.vehicleState.type) p.vehicleState.type = prevVeh?.type || 'sedan';
           if (!p.vehicleState.color) p.vehicleState.color = prevVeh?.color || '#3b82f6';
           if (!p.vehicleState.roofColor) p.vehicleState.roofColor = prevVeh?.roofColor || p.vehicleState.color;
@@ -2539,11 +2411,6 @@ class OnlineManager {
     this.lastTrafficSync = null;
     this.lastWorldStateSync = null;
     this.peerAntiCheatMap.clear();
-    this.lastHeardByPeer.clear();
-    this.lastHostHeardAt = 0;
-    this.lastTickAt = 0;
-    this.sentParkedDamage.clear();
-    this.pendingParkedStates = null;
     this.authenticatedPeers.clear();
     this.pendingAuthPeers.clear();
     this.activeNickByPeer.clear();
@@ -2806,7 +2673,6 @@ class OnlineManager {
       currentVehicleId: player.currentVehicleId,
       vehicleState: wireVehicleState,
       trailerState: wireTrailerState,
-      netSeq: ++this.netSeqCounter,
       lastUpdated: nowMs
     };
 
@@ -2882,40 +2748,6 @@ class OnlineManager {
     this.localDrivenVehicleId = localDriver && localDriver.isInVehicle && localDriver.currentVehicleId
       ? localDriver.currentVehicleId
       : null;
-
-    this.checkLiveness(now);
-    if (this.status !== 'connected') return;
-
-    // A vehicle the local player drives leaves the traffic stream (otherwise a guest skips its physics)
-    if (this.localDrivenVehicleId) {
-      const own = world.vehicles.find((v) => v.id === this.localDrivenVehicleId);
-      if (own) {
-        markPlayerTouched(own);
-        const trailer = own.trailerId ? world.vehicles.find((v) => v.id === own.trailerId) : null;
-        if (trailer) markPlayerTouched(trailer);
-      }
-    }
-
-    if (this.isHost) {
-      this.parkedSyncTimer += dt;
-      this.parkedFullTimer += dt;
-      if (this.parkedSyncTimer >= 1 && this.remotePlayers.size > 0) {
-        this.parkedSyncTimer = 0;
-        const full = this.parkedFullTimer >= 10;
-        if (full) this.parkedFullTimer = 0;
-        const parked = collectParkedStates(world.vehicles, this.sentParkedDamage, full);
-        if (parked.length) this.broadcastPacket({ type: 'vehicle_states', packetId: this.nextPacketId(), vehicles: parked });
-      }
-    } else if (this.pendingParkedStates) {
-      const driven = new Set<string>();
-      this.remotePlayers.forEach((p) => {
-        if (p.isInVehicle && p.currentVehicleId) driven.add(p.currentVehicleId);
-        if (p.trailerState) driven.add(p.trailerState.id);
-      });
-      if (this.localDrivenVehicleId) driven.add(this.localDrivenVehicleId);
-      applyParkedStates(world.vehicles, this.pendingParkedStates, driven);
-      this.pendingParkedStates = null;
-    }
 
     // Guest RTT ping measurement every 2s over fast channel
     if (!this.isHost) {
@@ -2996,7 +2828,6 @@ class OnlineManager {
             if (
               v.isPlayerControlled ||
               (v as any).isRemoteControlled ||
-              (v as any).isPlayerTouched ||
               v.isParked ||
               v.isDerelict ||
               v.id === 'evac_ambulance_special' ||
@@ -3210,7 +3041,6 @@ class OnlineManager {
           world.vehicles = world.vehicles.filter((v) =>
             v.isPlayerControlled ||
             (v as any).isRemoteControlled ||
-            (v as any).isPlayerTouched ||
             v.isParked ||
             v.isDerelict ||
             (v as any).playerOwned ||
@@ -3283,7 +3113,7 @@ class OnlineManager {
               vehById.set(v.id, v);
               this.syncedTrafficVehs.push(v);
               this.syncedTrafficVehIds.add(v.id);
-            } else if (!v.isPlayerControlled && !(v as any).isRemoteControlled && !(v as any).isPlayerTouched) {
+            } else if (!v.isPlayerControlled && !(v as any).isRemoteControlled) {
               v.vx = sv.vx;
               v.vy = sv.vy;
               v.speed = sv.speed;
@@ -3325,7 +3155,6 @@ class OnlineManager {
               const keep =
                 v.isPlayerControlled ||
                 (v as any).isRemoteControlled ||
-                (v as any).isPlayerTouched ||
                 v.isParked ||
                 v.isDerelict ||
                 (v as any).playerOwned ||
@@ -3429,7 +3258,7 @@ class OnlineManager {
         for (let i = 0; i < this.syncedTrafficVehs.length; i++) {
           const v = this.syncedTrafficVehs[i];
           const nt = (v as any)._netSync;
-          if (!nt || !(v as any).isSyncedTraffic) continue;
+          if (!nt) continue;
           const elapsedSec = Math.max(0, Math.min(0.24, (now - nt.receivedAt) * 0.001));
           const predX = nt.x + nt.vx * elapsedSec;
           const predY = nt.y + nt.vy * elapsedSec;
@@ -3490,17 +3319,15 @@ class OnlineManager {
       }
     });
 
-    // 2. Guests forget players the host stopped relaying (the host itself relies on checkLiveness)
-    if (!this.isHost) {
-      this.remotePlayers.forEach((p, peerId) => {
-        if (now - p.lastUpdated > PEER_SILENCE_MS) {
-          this.remotePlayers.delete(peerId);
-          this.remotePlayersDirty = true;
-          this.speechBubbles.delete(peerId);
-          this.notify();
-        }
-      });
-    }
+    // 2. Prune timed-out remote players (> 10s no sync)
+    this.remotePlayers.forEach((p, peerId) => {
+      if (now - p.lastUpdated > 10000) {
+        this.remotePlayers.delete(peerId);
+        this.remotePlayersDirty = true;
+        this.speechBubbles.delete(peerId);
+        this.notify();
+      }
+    });
 
     // 3. Update or spawn remote players' vehicles in local world
     const activeRemoteVehIds = this.activeRemoteVehIds;
@@ -3511,8 +3338,12 @@ class OnlineManager {
       if (p.isInVehicle && p.vehicleState) {
         const vs = p.vehicleState;
 
-        // The host settles seat conflicts (see 'seat_denied'); never overwrite the car we are driving
-        if (this.localDrivenVehicleId && this.localDrivenVehicleId === vs.id) return;
+        if (this.localDrivenVehicleId && this.localDrivenVehicleId === vs.id) {
+          if (this.localPeerId > p.peerId) {
+            this.onLocalSeatConflict?.(vs.id, p.name);
+          }
+          return;
+        }
 
         activeRemoteVehIds.add(vs.id);
         if (p.trailerState) activeRemoteVehIds.add(p.trailerState.id);
@@ -3520,7 +3351,6 @@ class OnlineManager {
         if (p.trailerState) this.flaggedRemoteVehIds.add(p.trailerState.id);
 
         let veh = vehById.get(vs.id);
-        if (!veh && !(vs as any)._typeKnown) return;
 
         if (!veh) {
           const cfg = CAR_CONFIGS[vs.type] || CAR_CONFIGS.sedan;
@@ -3580,7 +3410,6 @@ class OnlineManager {
         }
 
         // Apply synchronized state to the vehicle
-        markPlayerTouched(veh);
         (veh as any).isRemoteControlled = true;
         (veh as any).remoteDriverName = p.name;
         veh.isPlayerControlled = false;
@@ -3729,7 +3558,6 @@ class OnlineManager {
           trailer.turnSignal = ts.turnSignal;
           trailer.brakeLightsOn = ts.brakeLightsOn;
           (trailer as any).isRemoteControlled = true;
-          markPlayerTouched(trailer);
         }
       }
     });

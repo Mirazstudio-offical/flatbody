@@ -3,7 +3,14 @@ import { createPortal } from 'react-dom';
 import menuCss from './mainMenu.css?inline';
 import compactCss from './menuCompact.css?inline';
 import { stageMetrics, applyCompactState } from './ShadowHost';
-import { SPAWN_LOCATIONS } from '../spawnLocations';
+import { SPAWN_LOCATIONS, resolveSpawnLocationsFromRaw, type SpawnLocation } from '../spawnLocations';
+import {
+  BUILTIN_MAPS_FALLBACK,
+  DEFAULT_MAP_ID,
+  loadMapCatalog,
+  loadMapSpawns,
+  type MapCatalogEntry
+} from '../loadMap';
 import { performanceConfig, savePerformanceConfig, DEFAULT_CONFIG, detectGraphicsPreset, PerformanceConfig, GraphicsPresetId } from '../performanceConfig';
 import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset } from '../graphicsSettings';
 import { sound } from '../audio';
@@ -83,6 +90,7 @@ export interface MainMenuProps {
   onLoadSave: (saveId: string) => void;
   onDeleteSave: (saveId: string) => void;
   onNewGame: (options: {
+    mapId?: string;
     spawnId: string;
     saveName: string;
     timeHour: number;
@@ -130,10 +138,10 @@ export interface MainMenuProps {
   currentUser?: FirebaseUser | null;
 }
 
-type ScreenType = 'main' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create';
+type ScreenType = 'main' | 'select_map' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create';
 
 // Parallax position of the scene behind each screen (see .p0 .. .p5 in the CSS)
-const POS: Record<ScreenType, number> = { main: 0, new: 1, freeroam_map: 1, freeroam_car: 1, saves: 2, servers: 3, account: 4, settings: 5, create: 4 };
+const POS: Record<ScreenType, number> = { main: 0, select_map: 1, new: 1, freeroam_map: 1, freeroam_car: 1, saves: 2, servers: 3, account: 4, settings: 5, create: 4 };
 
 /* ------------------------------------------------------------------ */
 /* helpers                                                             */
@@ -377,6 +385,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       if (listeningAction) return;
       if (cur === 'main') return;
       if (cur === 'create') go('servers', true);
+      else if (cur === 'new' || cur === 'freeroam_map') go('select_map', true);
+      else if (cur === 'select_map') go(selectMapReturnTo, true);
       else go('main', true);
     };
     window.addEventListener('keydown', onKey);
@@ -440,17 +450,64 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const selectedSave = filteredSaves.find(s => s.id === selectedSaveId) || filteredSaves[0] || singleplayerSaves.find(s => s.id === selectedSaveId) || singleplayerSaves[0] || null;
   const lastSave = singleplayerSaves[0] || null;
 
-  /* ---------- new session (career) ---------- */
+  /* ---------- new session: Step 1 (Map) -> Step 2 (Spawn) ---------- */
+  const [newGameMode, setNewGameMode] = useState<'career' | 'freeroam'>('career');
+  const [selectMapReturnTo, setSelectMapReturnTo] = useState<'main' | 'saves'>('main');
+  const [mapsCatalog, setMapsCatalog] = useState<MapCatalogEntry[]>(BUILTIN_MAPS_FALLBACK);
+  const [selectedMapId, setSelectedMapId] = useState<string>(DEFAULT_MAP_ID);
+  const [mapSpawns, setMapSpawns] = useState<SpawnLocation[]>(SPAWN_LOCATIONS);
   const [spawnCategory, setSpawnCategory] = useState<string>('all');
   const [spawnIndex, setSpawnIndex] = useState<number>(0);
   const [newName, setNewName] = useState<string>('Карьера: ' + SPAWN_LOCATIONS[0].nameRu.split('(')[0].trim());
   const [newTime, setNewTime] = useState<number>(12);
   const [newWeather, setNewWeather] = useState<WeatherType>('clear');
-  const spawn = SPAWN_LOCATIONS[spawnIndex] || SPAWN_LOCATIONS[0];
-  const visibleSpawns = SPAWN_LOCATIONS.map((loc, i) => ({ loc, i })).filter(({ loc }) => spawnCategory === 'all' || loc.category === spawnCategory);
+
+  useEffect(() => {
+    let alive = true;
+    loadMapCatalog().then((list) => {
+      if (!alive || !Array.isArray(list) || list.length === 0) return;
+      setMapsCatalog(list);
+      if (!list.some(m => m.id === selectedMapId)) {
+        setSelectedMapId(list[0].id);
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  const selectedMap = mapsCatalog.find(m => m.id === selectedMapId) || mapsCatalog[0] || BUILTIN_MAPS_FALLBACK[0];
+
+  useEffect(() => {
+    let alive = true;
+    loadMapSpawns(selectedMap.id).then((raw) => {
+      if (!alive) return;
+      const resolved = resolveSpawnLocationsFromRaw(raw, selectedMap.id === DEFAULT_MAP_ID);
+      if (resolved.length > 0) {
+        setMapSpawns(resolved);
+        const defIdx = selectedMap.defaultSpawnId
+          ? resolved.findIndex(s => s.id === selectedMap.defaultSpawnId)
+          : 0;
+        const nextIdx = defIdx >= 0 ? defIdx : 0;
+        setSpawnIndex(nextIdx);
+        setSpawnCategory('all');
+        setNewName('Карьера: ' + resolved[nextIdx].nameRu.split('(')[0].trim());
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [selectedMap.id]);
+
+  const spawn = mapSpawns[spawnIndex] || mapSpawns[0] || SPAWN_LOCATIONS[0];
+  const visibleSpawns = mapSpawns.map((loc, i) => ({ loc, i })).filter(({ loc }) => spawnCategory === 'all' || loc.category === spawnCategory);
   const pickSpawn = (i: number) => {
     setSpawnIndex(i);
-    setNewName('Карьера: ' + SPAWN_LOCATIONS[i].nameRu.split('(')[0].trim());
+    const chosen = mapSpawns[i] || mapSpawns[0];
+    if (chosen) {
+      setNewName('Карьера: ' + chosen.nameRu.split('(')[0].trim());
+    }
+  };
+  const startNewGameFlow = (mode: 'career' | 'freeroam', returnTo: 'main' | 'saves' = 'main') => {
+    setNewGameMode(mode);
+    setSelectMapReturnTo(returnTo);
+    go('select_map');
   };
 
   /* ---------- online servers ---------- */
@@ -932,7 +989,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <span className="mut" style={{ font: "400 13px 'Barlow',sans-serif", textTransform: 'none', letterSpacing: 0 }}>«{lastSave.name}» — {lastSave.date}</span>
                     </button>
                   )}
-                  <button className="menu-i cn sl d2" onClick={() => go('new')}
+                  <button className="menu-i cn sl d2" onClick={() => startNewGameFlow('career', 'main')}
                     style={!lastSave
                       ? { background: 'rgba(201,146,43,.16)', borderLeftColor: '#c9922b', color: '#fff', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 2, height: 68 }
                       : { flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 2, height: 62 }
@@ -943,7 +1000,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </div>
                     <span className="mut" style={{ font: "400 12px 'Barlow',sans-serif", textTransform: 'none', letterSpacing: 0, paddingLeft: 36 }}>Трафик, пешеходы, погода, экономика</span>
                   </button>
-                  <button className="menu-i cn sl d3" onClick={() => go('freeroam_map')} style={{ flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 2, height: 62 }}>
+                  <button className="menu-i cn sl d3" onClick={() => startNewGameFlow('freeroam', 'main')} style={{ flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 2, height: 62 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       <Ic><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" /></Ic>
                       <span>Свободная езда (Freeroam)</span>
@@ -980,10 +1037,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       )}
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 18 }}>
-                      <button className="btn btn-p" onClick={() => (lastSave ? onLoadSave(lastSave.id) : go('freeroam_map'))}>
+                      <button className="btn btn-p" onClick={() => (lastSave ? onLoadSave(lastSave.id) : startNewGameFlow('freeroam', 'main'))}>
                         <PlayIcon />{lastSave ? 'Продолжить' : 'Freeroam'}
                       </button>
-                      <button className="btn btn-s" onClick={() => go(lastSave ? 'freeroam_map' : 'new')}>
+                      <button className="btn btn-s" onClick={() => startNewGameFlow(lastSave ? 'freeroam' : 'career', 'main')}>
                         {lastSave ? 'Свободная езда' : 'Карьера'}
                       </button>
                     </div>
@@ -1753,11 +1810,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </button>
                   ))}
                   <div className="st d8" style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <button className="card-new" style={{ flex: 1 }} onClick={() => go('freeroam_map')}>
+                    <button className="card-new" style={{ flex: 1 }} onClick={() => startNewGameFlow('freeroam', 'saves')}>
                       <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#e0ab45" strokeWidth="1.6"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" /></svg>
                       <span className="cn" style={{ fontSize: 16, fontWeight: 600 }}>Новый Freeroam</span>
                     </button>
-                    <button className="card-new" style={{ flex: 1, borderColor: 'rgba(52,211,153,0.45)', color: '#34d399', background: 'rgba(16,185,129,0.06)' }} onClick={() => go('new')}>
+                    <button className="card-new" style={{ flex: 1, borderColor: 'rgba(52,211,153,0.45)', color: '#34d399', background: 'rgba(16,185,129,0.06)' }} onClick={() => startNewGameFlow('career', 'saves')}>
                       <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#34d399" strokeWidth="1.6"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
                       <span className="cn" style={{ fontSize: 16, fontWeight: 600 }}>Новая Карьера</span>
                     </button>
@@ -1782,11 +1839,125 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </section>
             )}
 
-            {/* ========================== NEW CAREER SESSION ========================== */}
+            {/* ========================== STEP 1: MAP SELECTION ========================== */}
+            {cur === 'select_map' && (
+              <section className={scrCls}>
+                {Top(newGameMode === 'career' ? 'Карьера: Выбор карты' : 'Freeroam: Выбор карты', () => go(selectMapReturnTo, true), (
+                  <div className="row2" style={{ alignItems: 'center', gap: 12 }}>
+                    <span className="mut mc-steps" style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
+                      Шаг 1 из {newGameMode === 'career' ? '2' : '3'} · Выбор карты
+                    </span>
+                    <span className={'mode-badge ' + (newGameMode === 'career' ? 'mode-career' : 'mode-freeroam')} style={{ fontSize: 13, padding: '4px 10px' }}>
+                      {newGameMode === 'career' ? 'РЕЖИМ КАРЬЕРЫ' : 'FREEROAM'}
+                    </span>
+                    {AccountChip}
+                  </div>
+                ))}
+                <div className="a mc-main" style={{ left: 64, top: 112, width: 880 }}>
+                  <div className="st d1 mc-filters" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
+                    <div className="mut" style={{ fontSize: 14 }}>
+                      Доступные игровые карты (<span style={{ fontVariantNumeric: 'tabular-nums', color: '#e9e6df', fontWeight: 600 }}>{mapsCatalog.length}</span>)
+                    </div>
+                    <div className="mut" style={{ fontSize: 13 }}>
+                      Выберите карту и перейдите к точке спавна
+                    </div>
+                  </div>
+                  <div className="scroll mc-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gridAutoRows: 280, gap: 20, alignContent: 'start', height: 650 }}>
+                    {mapsCatalog.map((m, idx) => {
+                      const isSel = m.id === selectedMap.id;
+                      const kmW = Math.round((m.width || 52000) / 1000);
+                      const kmH = Math.round((m.height || 30000) / 1000);
+                      const spCount = m.stats?.spawnPoints ?? mapSpawns.length;
+                      return (
+                        <button
+                          key={m.id}
+                          className={'card st d' + Math.min(idx + 2, 9) + (isSel ? ' card-on' : '')}
+                          onClick={() => setSelectedMapId(m.id)}
+                          onDoubleClick={() => {
+                            setSelectedMapId(m.id);
+                            go(newGameMode === 'career' ? 'new' : 'freeroam_map');
+                          }}
+                        >
+                          <div className={'th mc-th ' + (m.thumb || thumbAt(idx))} style={{ height: 162, position: 'relative' }}>
+                            <svg viewBox="0 0 320 160" width="100%" height="100%" style={{ position: 'absolute', inset: 0, opacity: 0.72 }}>
+                              <path d="M0 112 Q80 96 150 108 T320 88" fill="none" stroke="rgba(96,165,250,0.45)" strokeWidth="6" />
+                              <path d="M24 92 L92 92 L126 78 L210 78 L305 64" fill="none" stroke="rgba(224,171,69,0.8)" strokeWidth="2.5" />
+                              <path d="M72 34 L72 132 M118 46 L118 124 M44 64 L142 64" fill="none" stroke="rgba(233,230,223,0.42)" strokeWidth="1.8" />
+                              <path d="M18 128 Q120 120 220 124 T312 114" fill="none" stroke="rgba(162,158,147,0.5)" strokeWidth="1.4" strokeDasharray="5 4" />
+                              <circle cx="88" cy="76" r="5" fill="#e0ab45" />
+                              <circle cx="212" cy="78" r="4" fill="#38bdf8" />
+                            </svg>
+                          </div>
+                          <div style={{ padding: '14px 16px' }}>
+                            <div className="cn" style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {m.nameRu || m.name}
+                            </div>
+                            <div className="mut" style={{ fontSize: 13, marginTop: 6, fontVariantNumeric: 'tabular-nums', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {kmW} × {kmH} км · {spCount} точек старта
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="panel a st d3 mc-side" style={{ left: 976, top: 112, width: 400, height: 716, padding: 14, display: 'flex', flexDirection: 'column' }}>
+                  <div className={'th mc-sth ' + (selectedMap.thumb || 'm1')} style={{ height: 144, borderRadius: 9, flex: 'none', position: 'relative' }}>
+                    <svg viewBox="0 0 360 144" width="100%" height="100%" style={{ position: 'absolute', inset: 0, opacity: 0.78 }}>
+                      <path d="M0 104 Q90 88 170 98 T360 76" fill="none" stroke="rgba(96,165,250,0.45)" strokeWidth="6" />
+                      <path d="M22 84 L108 84 L148 70 L248 70 L344 54" fill="none" stroke="rgba(224,171,69,0.85)" strokeWidth="2.8" />
+                      <path d="M84 26 L84 122 M132 36 L132 114 M48 56 L160 56" fill="none" stroke="rgba(233,230,223,0.44)" strokeWidth="1.8" />
+                      <path d="M16 118 Q130 108 240 112 T348 100" fill="none" stroke="rgba(162,158,147,0.55)" strokeWidth="1.4" strokeDasharray="5 4" />
+                    </svg>
+                  </div>
+                  <div className="mc-sbody" style={{ padding: '14px 10px 0', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                    <div className="cn mut" style={{ fontSize: 12 }}>Выбранная карта</div>
+                    <div className="cn mc-name" style={{ fontSize: 26, fontWeight: 700, marginTop: 2, lineHeight: 1.1 }}>{selectedMap.nameRu || selectedMap.name}</div>
+                    <div className="mut mc-desc" style={{ fontSize: 13, lineHeight: 1.45, marginTop: 8 }}>{selectedMap.description}</div>
+                    <div style={{ marginTop: 14, borderTop: '1px solid rgba(255,255,255,.07)' }}>
+                      <div className="stat-row" style={{ padding: '10px 0' }}>
+                        <span className="mut" style={{ fontSize: 13 }}>Размер мира</span>
+                        <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                          {Math.round((selectedMap.width || 52000) / 1000)} × {Math.round((selectedMap.height || 30000) / 1000)} км
+                        </span>
+                      </div>
+                      <div className="stat-row" style={{ padding: '10px 0' }}>
+                        <span className="mut" style={{ fontSize: 13 }}>Точек спавна</span>
+                        <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{selectedMap.stats?.spawnPoints ?? mapSpawns.length}</span>
+                      </div>
+                      <div className="stat-row" style={{ padding: '10px 0' }}>
+                        <span className="mut" style={{ fontSize: 13 }}>Дорог / зданий</span>
+                        <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                          {selectedMap.stats?.roads ?? '—'} / {selectedMap.stats?.buildings ?? '—'}
+                        </span>
+                      </div>
+                      <div className="stat-row" style={{ padding: '10px 0' }}>
+                        <span className="mut" style={{ fontSize: 13 }}>Ж/Д путей</span>
+                        <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{selectedMap.stats?.railwayTracks ?? '—'}</span>
+                      </div>
+                    </div>
+                    <div style={{ flex: 1 }} />
+                    <button
+                      className="btn btn-p"
+                      style={{ width: '100%', height: 50, fontSize: 17, marginBottom: 4 }}
+                      onClick={() => go(newGameMode === 'career' ? 'new' : 'freeroam_map')}
+                    >
+                      <PlayIcon />Далее: Точка спавна
+                    </button>
+                  </div>
+                </div>
+                {Hint([['Esc', 'Назад']])}
+              </section>
+            )}
+
+            {/* ========================== STEP 2: NEW CAREER SPAWN ========================== */}
             {cur === 'new' && (
               <section className={scrCls}>
-                {Top('Карьера: Новая сессия', () => go('main', true), (
+                {Top('Карьера: Точка спавна', () => go('select_map', true), (
                   <div className="row2" style={{ alignItems: 'center', gap: 10 }}>
+                    <span className="mut mc-steps" style={{ fontSize: 13 }}>
+                      Шаг 2 из 2 · Карта: {selectedMap.name}
+                    </span>
                     <span className="mode-badge mode-career" style={{ fontSize: 13, padding: '4px 10px' }}>
                       РЕЖИМ КАРЬЕРЫ
                     </span>
@@ -1813,12 +1984,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="panel a st d3 mc-side" style={{ left: 976, top: 112, width: 400, height: 716, padding: 14, display: 'flex', flexDirection: 'column' }}>
                   <div className={'th mc-sth ' + (CATEGORY_THUMB[spawn.category || ''] || thumbAt(spawnIndex))} style={{ height: 118, borderRadius: 9, flex: 'none' }} />
                   <div className="mc-sbody" style={{ padding: '12px 10px 0', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                    <div className="cn mut" style={{ fontSize: 12 }}>Точка старта</div>
+                    <div className="cn mut" style={{ fontSize: 12 }}>Точка старта · {selectedMap.name}</div>
                     <div className="cn mc-name" style={{ fontSize: 24, fontWeight: 700, marginTop: 2, lineHeight: 1.1 }}>{spawn.nameRu}</div>
                     <div className="mut mc-desc" style={{ fontSize: 13, lineHeight: 1.4, marginTop: 6 }}>{spawn.description}</div>
                     <div style={{ marginTop: 12 }}><div className="lbl">Название сохранения</div><input className="inp" value={newName} onChange={e => setNewName(e.target.value)} onKeyDown={e => e.stopPropagation()} /></div>
                     <div style={{ marginTop: 12 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span className="lbl">Время суток</span><span style={{ fontSize: 13, fontWeight: 600 }}>{fmtHour(newTime)}</span></div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span className="lbl">Время суток</span><span style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{fmtHour(newTime)}</span></div>
                       <div style={{ marginRight: 9 }}><Track label="Время суток" value={newTime} min={0} max={23.5} step={0.5} onChange={setNewTime} /></div>
                     </div>
                     <div style={{ marginTop: 12 }}>
@@ -1830,7 +2001,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </div>
                     <div style={{ flex: 1 }} />
                     <button className="btn btn-p" style={{ width: '100%', height: 50, fontSize: 17, marginBottom: 4 }}
-                      onClick={() => onNewGame({ spawnId: spawn.id, saveName: newName.trim() || 'Карьера: ' + spawn.nameRu, timeHour: newTime, weather: newWeather, mode: 'career' })}>
+                      onClick={() => onNewGame({ mapId: selectedMap.id, spawnId: spawn.id, saveName: newName.trim() || 'Карьера: ' + spawn.nameRu, timeHour: newTime, weather: newWeather, mode: 'career' })}>
                       <PlayIcon />Начать карьеру
                     </button>
                   </div>
@@ -1839,11 +2010,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </section>
             )}
 
-            {/* ========================== FREEROAM MAP SELECTION ========================== */}
+            {/* ========================== STEP 2: FREEROAM SPAWN SELECTION ========================== */}
             {cur === 'freeroam_map' && (
               <section className={scrCls}>
-                {Top('Freeroam: Выбор карты', () => go('main', true), (
+                {Top('Freeroam: Точка спавна', () => go('select_map', true), (
                   <div className="row2" style={{ alignItems: 'center', gap: 10 }}>
+                    <span className="mut mc-steps" style={{ fontSize: 13 }}>
+                      Шаг 2 из 3 · Карта: {selectedMap.name}
+                    </span>
                     <span className="mode-badge mode-freeroam" style={{ fontSize: 13, padding: '4px 10px' }}>
                       FREEROAM
                     </span>
@@ -1870,11 +2044,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="panel a st d3 mc-side" style={{ left: 976, top: 112, width: 400, height: 716, padding: 14, display: 'flex', flexDirection: 'column' }}>
                   <div className={'th mc-sth ' + (CATEGORY_THUMB[spawn.category || ''] || thumbAt(spawnIndex))} style={{ height: 118, borderRadius: 9, flex: 'none' }} />
                   <div className="mc-sbody" style={{ padding: '12px 10px 0', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                    <div className="cn mut" style={{ fontSize: 12 }}>Точка старта</div>
+                    <div className="cn mut" style={{ fontSize: 12 }}>Точка старта · {selectedMap.name}</div>
                     <div className="cn mc-name" style={{ fontSize: 24, fontWeight: 700, marginTop: 2, lineHeight: 1.1 }}>{spawn.nameRu}</div>
                     <div className="mut mc-desc" style={{ fontSize: 13, lineHeight: 1.4, marginTop: 6 }}>{spawn.description}</div>
                     <div style={{ marginTop: 14 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span className="lbl">Время суток</span><span style={{ fontSize: 13, fontWeight: 600 }}>{fmtHour(newTime)}</span></div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span className="lbl">Время суток</span><span style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{fmtHour(newTime)}</span></div>
                       <div style={{ marginRight: 9 }}><Track label="Время суток" value={newTime} min={0} max={23.5} step={0.5} onChange={setNewTime} /></div>
                     </div>
                     <div style={{ marginTop: 14 }}>
@@ -1882,7 +2056,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <Seg value={newWeather} onChange={setNewWeather} options={[{ v: 'clear', label: 'Ясно' }, { v: 'overcast', label: 'Пасмурно' }, { v: 'rain', label: 'Дождь' }, { v: 'fog', label: 'Туман' }]} />
                     </div>
                     <div className="mc-note" style={{ marginTop: 12, padding: '8px 10px', background: 'rgba(201,146,43,0.08)', borderRadius: 8, border: '1px solid rgba(201,146,43,0.25)', fontSize: 12, color: '#e0ab45', lineHeight: 1.4 }}>
-                      Свободная езда: без трафика и пешеходов. Выберите карту, затем настройте автомобиль.
+                      Свободная езда: без трафика и пешеходов. Выберите точку старта, затем настройте автомобиль.
                     </div>
                     <div style={{ flex: 1 }} />
                     <button className="btn btn-p" style={{ width: '100%', height: 50, fontSize: 17, marginBottom: 4 }}
@@ -2017,9 +2191,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     {cur === 'freeroam_car' && (
       <VehicleSelect
         defaultSpawnId={spawn.id}
+        spawnLocations={mapSpawns}
         onBack={() => go('freeroam_map', true)}
         onStart={({ spawnId, saveName, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain }) => {
-          onNewGame({ spawnId, saveName, timeHour: newTime, weather: newWeather, mode: 'freeroam', vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain });
+          onNewGame({ mapId: selectedMap.id, spawnId, saveName, timeHour: newTime, weather: newWeather, mode: 'freeroam', vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain });
         }}
       />
     )}

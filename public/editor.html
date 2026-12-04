@@ -848,9 +848,11 @@ canvas#editorCanvas {
     <button class="btn icon-only" title="Повторить (Ctrl+Y)" onclick="redo()" id="btn-redo">Redo</button>
     <div style="width: 1px; height: 20px; background: var(--border); margin: 0 4px;"></div>
     <button class="btn" title="Расписание поездов, стрелочные маршруты и сигналы [H]" onclick="window.RailwayEditor.openTrainScheduleModal()" style="border-color:#38bdf8;color:#38bdf8;font-weight:700;"> Расписание ЖД</button>
-    <button class="btn" title="Загрузить map.json с сервера" onclick="loadMapFileFromServer()">Загрузить /map.json</button>
-    <button class="btn" onclick="openLoadFileDialog()">Загрузить файл</button>
-    <button class="btn success" onclick="saveToFile()">Скачать map.json</button>
+    <button class="btn" title="Загрузить карту с сервера (/map/flatbody)" onclick="loadMapFileFromServer()">Загрузить карту</button>
+    <button class="btn" title="Загрузить папку карты (manifest.json + файлы)" onclick="openLoadFolderDialog()">Открыть папку</button>
+    <button class="btn" onclick="openLoadFileDialog()">Загрузить JSON</button>
+    <button class="btn success" title="Сохранить карту в папку (manifest.json + файлы)" onclick="exportMapFolder()">Экспорт папки</button>
+    <button class="btn success" onclick="saveToFile()">Скачать JSON</button>
     <button class="btn primary" onclick="saveToLocalStorageAndPlay()">Сохранить и Играть</button>
     <button class="btn danger" title="Очистить сохраненную карту из браузера" onclick="resetToDefaultMap()">Сброс кэша</button>
     <button class="btn" onclick="toggleHelpModal()">Помощь</button>
@@ -1037,6 +1039,7 @@ canvas#editorCanvas {
 
 <!-- HIDDEN FILE INPUT -->
 <input type="file" id="file-loader" accept=".json" style="display:none;" onchange="handleFileSelected(event)">
+<input type="file" id="folder-loader" webkitdirectory multiple style="display:none;" onchange="handleFolderSelected(event)">
 
 <!-- TOAST -->
 <div id="toast">Действие выполнено</div>
@@ -5120,8 +5123,137 @@ function getDefaultMapData() {
   };
 }
 
-async function loadMapFileFromServer() {
+function assembleEditorMapFromParts(manifest, parts) {
+  const rebuilt = {};
+  if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'width')) rebuilt.width = manifest.width;
+  if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'height')) rebuilt.height = manifest.height;
+  if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'weather')) rebuilt.weather = manifest.weather;
+
+  for (const [partKey, partObj] of Object.entries(parts || {})) {
+    if (partKey === 'interiors' || partKey === 'buildings' || !partObj || typeof partObj !== 'object') continue;
+    Object.assign(rebuilt, partObj);
+  }
+
+  const interiorsMap = parts?.interiors?.interiors || {};
+  const rawBuildings = Array.isArray(parts?.buildings?.buildings) ? parts.buildings.buildings : [];
+  rebuilt.buildings = rawBuildings.map((b) => {
+    if (b && Object.prototype.hasOwnProperty.call(interiorsMap, b.id)) {
+      return { ...b, interiors: interiorsMap[b.id] };
+    }
+    return b;
+  });
+
+  if (manifest?.extra && typeof manifest.extra === 'object') {
+    Object.assign(rebuilt, manifest.extra);
+  }
+  return rebuilt;
+}
+
+function splitEditorMapIntoParts(src, mapId = 'flatbody') {
+  const PART_FILES = {
+    roads: 'roads.json',
+    buildings: 'buildings.json',
+    interiors: 'interiors.json',
+    trees: 'trees.json',
+    props: 'props.json',
+    vehicles: 'vehicles.json',
+    actors: 'actors.json',
+    environment: 'environment.json',
+    railway: 'railway.json',
+    spawns: 'spawns.json',
+    shops: 'shops.json'
+  };
+  const KNOWN = new Set([
+    'width', 'height', 'weather',
+    'roads', 'intersections', 'roundabouts', 'sidewalks', 'parkings', 'driveways', 'pedestrianPaths',
+    'buildings', 'trees', 'props', 'guardrails', 'gasPumps', 'vehicles',
+    'pedestrians', 'birds', 'animals', 'puddles', 'litter', 'groundItems', 'skidMarks', 'stains', 'particles',
+    'railwayTracks', 'railwayPlatforms', 'rollingStock', 'railwaySignals', 'trainSchedules',
+    'spawnPoints', 'minimapMarkers', 'shopCatalogPresets'
+  ]);
+  const pick = (keys) => {
+    const o = {};
+    for (const k of keys) if (Object.prototype.hasOwnProperty.call(src, k)) o[k] = src[k];
+    return o;
+  };
+  const extra = {};
+  for (const k of Object.keys(src)) if (!KNOWN.has(k)) extra[k] = src[k];
+  const interiors = {};
+  const buildingsWithoutInteriors = (Array.isArray(src.buildings) ? src.buildings : []).map((b) => {
+    if (b && Object.prototype.hasOwnProperty.call(b, 'interiors')) {
+      interiors[b.id] = b.interiors;
+      const copy = { ...b };
+      delete copy.interiors;
+      return copy;
+    }
+    return b;
+  });
+  const partsData = {
+    roads: pick(['roads', 'intersections', 'roundabouts', 'sidewalks', 'parkings', 'driveways', 'pedestrianPaths']),
+    buildings: { buildings: buildingsWithoutInteriors },
+    interiors: { interiors },
+    trees: pick(['trees']),
+    props: pick(['props', 'guardrails', 'gasPumps']),
+    vehicles: pick(['vehicles']),
+    actors: pick(['pedestrians', 'birds', 'animals']),
+    environment: pick(['puddles', 'litter', 'groundItems', 'skidMarks', 'stains', 'particles']),
+    railway: pick(['railwayTracks', 'railwayPlatforms', 'rollingStock', 'railwaySignals', 'trainSchedules']),
+    spawns: pick(['spawnPoints', 'minimapMarkers']),
+    shops: pick(['shopCatalogPresets'])
+  };
+  const manifest = {
+    formatVersion: 2,
+    id: mapId,
+    name: mapId === 'flatbody' ? 'Flatbody' : mapId,
+    nameRu: mapId === 'flatbody' ? 'Flatbody — Степной край' : mapId,
+    description: 'Игровая карта в модульном формате.',
+    defaultSpawnId: src.spawnPoints?.[0]?.id || 'central_park',
+    width: src.width,
+    height: src.height,
+    weather: src.weather,
+    thumb: 'm1',
+    stats: {
+      roads: Array.isArray(src.roads) ? src.roads.length : 0,
+      buildings: Array.isArray(src.buildings) ? src.buildings.length : 0,
+      trees: Array.isArray(src.trees) ? src.trees.length : 0,
+      spawnPoints: Array.isArray(src.spawnPoints) ? src.spawnPoints.length : 0,
+      railwayTracks: Array.isArray(src.railwayTracks) ? src.railwayTracks.length : 0
+    },
+    files: PART_FILES,
+    ...(Object.keys(extra).length > 0 ? { extra } : {})
+  };
+  return { manifest, partsData, PART_FILES };
+}
+
+async function loadMapFileFromServer(mapId = 'flatbody') {
   try {
+    const manifestUrl = `/map/${encodeURIComponent(mapId)}/manifest.json`;
+    const mRes = await fetch(manifestUrl, { cache: 'no-cache' });
+    if (mRes.ok) {
+      const manifest = await mRes.json();
+      const entries = Object.entries(manifest.files || {});
+      const loaded = await Promise.all(
+        entries.map(async ([k, rel]) => {
+          const r = await fetch(`/map/${encodeURIComponent(mapId)}/${rel}`, { cache: 'no-cache' });
+          if (!r.ok) throw new Error(`HTTP ${r.status} for ${rel}`);
+          return [k, await r.json()];
+        })
+      );
+      const parts = {};
+      for (const [k, v] of loaded) parts[k] = v;
+      mapData = assembleEditorMapFromParts(manifest, parts);
+      ensureMapDataDefaults(mapData);
+      window.mapData = mapData;
+      rebuildSpatialIndex();
+      historyStack.length = 0;
+      historyIndex = -1;
+      pushHistory(`Loaded folder map ${mapId}`);
+      renderOutliner();
+      updateFooterCounts();
+      centerCamera();
+      showToast(`Карта "${mapId}" (${entries.length} файлов) загружена`);
+      return;
+    }
     const res = await fetch('/map.json', { cache: 'no-cache' });
     if (res.ok) {
       mapData = await res.json();
@@ -5134,12 +5266,12 @@ async function loadMapFileFromServer() {
       renderOutliner();
       updateFooterCounts();
       centerCamera();
-      showToast('Файл /map.json успешно загружен!');
+      showToast('Файл /map.json успешно загружен');
     } else {
       throw new Error(`HTTP ${res.status}`);
     }
   } catch (err) {
-    console.warn('Could not auto-load /map.json, using standalone default railway map data', err);
+    console.warn('Could not auto-load map from server, using standalone default railway map data', err);
     mapData = getDefaultMapData();
     window.mapData = mapData;
     rebuildSpatialIndex();
@@ -5149,14 +5281,15 @@ async function loadMapFileFromServer() {
     renderOutliner();
     updateFooterCounts();
     centerCamera();
-    showToast('Готова готовая карта ЖД и автодорог');
+    showToast('Готова стандартная карта ЖД и автодорог');
   }
 }
 
 function resetToDefaultMap() {
-  if (confirm('Сбросить карту к исходному файлу /map.json и удалить изменения в браузере?')) {
+  if (confirm('Сбросить карту к исходной папке /map/flatbody и удалить изменения в браузере?')) {
     localStorage.removeItem('flatbody_custom_map');
-    loadMapFileFromServer();
+    localStorage.removeItem('flatbody_custom_map_indexeddb');
+    loadMapFileFromServer('flatbody');
   }
 }
 
@@ -7810,6 +7943,46 @@ function openLoadFileDialog() {
   document.getElementById('file-loader').click();
 }
 
+function openLoadFolderDialog() {
+  document.getElementById('folder-loader').click();
+}
+
+async function handleFolderSelected(e) {
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  if (files.length === 0) return;
+  try {
+    const manifestFile = files.find((f) => f.name === 'manifest.json');
+    if (!manifestFile) {
+      alert('В выбранной папке не найден файл manifest.json');
+      return;
+    }
+    const manifest = JSON.parse(await manifestFile.text());
+    const byName = new Map(files.map((f) => [f.name, f]));
+    const parts = {};
+    for (const [partKey, relFile] of Object.entries(manifest.files || {})) {
+      const base = String(relFile).split('/').pop();
+      const f = byName.get(base);
+      if (!f) {
+        alert(`Отсутствует файл части карты: ${relFile}`);
+        return;
+      }
+      parts[partKey] = JSON.parse(await f.text());
+    }
+    mapData = assembleEditorMapFromParts(manifest, parts);
+    ensureMapDataDefaults(mapData);
+    window.mapData = mapData;
+    rebuildSpatialIndex();
+    pushHistory('Load Folder Map');
+    renderOutliner();
+    updateFooterCounts();
+    centerCamera();
+    showToast(`Папка карты "${manifest.id || 'map'}" загружена`);
+  } catch (err) {
+    alert('Ошибка загрузки папки карты: ' + (err.message || err));
+  }
+}
+
 function handleFileSelected(e) {
   const file = e.target.files[0];
   if (!file) return;
@@ -7817,17 +7990,45 @@ function handleFileSelected(e) {
   reader.onload = (evt) => {
     try {
       mapData = JSON.parse(evt.target.result);
+      ensureMapDataDefaults(mapData);
+      window.mapData = mapData;
+      rebuildSpatialIndex();
       pushHistory('Load JSON');
       renderOutliner();
       updateFooterCounts();
       centerCamera();
-      showToast(`Карта "${file.name}" загружена!`);
+      showToast(`Карта "${file.name}" загружена`);
     } catch (err) {
       alert('Ошибка чтения файла: ' + err.message);
     }
   };
   reader.readAsText(file);
   e.target.value = '';
+}
+
+async function exportMapFolder() {
+  const { manifest, partsData, PART_FILES } = splitEditorMapIntoParts(mapData, 'flatbody');
+  if (typeof window.showDirectoryPicker === 'function') {
+    try {
+      const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+      const writeJson = async (name, data, pretty = false) => {
+        const fh = await dirHandle.getFileHandle(name, { create: true });
+        const writable = await fh.createWritable();
+        await writable.write(pretty ? JSON.stringify(data, null, 2) + '\n' : JSON.stringify(data));
+        await writable.close();
+      };
+      await writeJson('manifest.json', manifest, true);
+      for (const [partKey, fileName] of Object.entries(PART_FILES)) {
+        await writeJson(fileName, partsData[partKey], false);
+      }
+      showToast('Карта сохранена в выбранную папку (12 файлов)');
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      console.warn('Directory picker failed, falling back to alert:', err);
+    }
+  }
+  alert('Ваш браузер не поддерживает прямую запись в папку. Используйте "Скачать JSON" или скрипт scripts/convert_map_to_folder.mjs.');
 }
 
 function saveToFile() {
@@ -7839,7 +8040,7 @@ function saveToFile() {
   a.download = 'map.json';
   a.click();
   URL.revokeObjectURL(url);
-  showToast('Файл map.json скачан!');
+  showToast('Файл map.json скачан');
 }
 
 async function saveToLocalStorageAndPlay() {

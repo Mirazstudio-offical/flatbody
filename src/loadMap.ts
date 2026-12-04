@@ -374,19 +374,108 @@ export function ensureTrailers(world: GameWorld): void {
   }
 }
 
+export const DEFAULT_MAP_ID = 'flatbody';
+
+export interface MapCatalogEntry {
+  id: string;
+  name: string;
+  nameRu: string;
+  description: string;
+  manifest: string;
+  width: number;
+  height: number;
+  defaultSpawnId?: string;
+  thumb?: string;
+  stats?: {
+    roads?: number;
+    buildings?: number;
+    trees?: number;
+    spawnPoints?: number;
+    railwayTracks?: number;
+  };
+}
+
+export interface MapManifest extends MapCatalogEntry {
+  formatVersion: number;
+  weather?: string;
+  files: Record<string, string>;
+  extra?: Record<string, any>;
+}
+
+export const BUILTIN_MAPS_FALLBACK: MapCatalogEntry[] = [
+  {
+    id: DEFAULT_MAP_ID,
+    name: 'Flatbody',
+    nameRu: 'Flatbody — Степной край',
+    description:
+      'Основной игровой мир 52×30 км: мегаполис, промзона, северная тайга, деревня Полыновка, скоростная трасса М-12, горный серпантин и железная дорога.',
+    manifest: `${DEFAULT_MAP_ID}/manifest.json`,
+    width: 52000,
+    height: 30000,
+    defaultSpawnId: 'central_park',
+    thumb: 'm1',
+    stats: {
+      roads: 211,
+      buildings: 433,
+      trees: 38914,
+      spawnPoints: 26,
+      railwayTracks: 16,
+    },
+  },
+];
+
 const MAP_DB_NAME = 'FlatbodyDB';
 const MAP_DB_VERSION = 2;
-const MAP_CACHE_KEY = 'cached_map_json_v5';
+const MAP_CACHE_PREFIX = 'cached_map_folder_v1_';
 
 interface CachedMapEntry {
   signature: string;
   url: string;
+  mapId: string;
   data: any;
   savedAt: number;
 }
 
-// In-memory raw map template so New Game / Load Save / Exit to Menu clones instantly without re-fetching 11 MB
-let inMemoryMapTemplate: any | null = null;
+// In-memory raw map templates keyed by mapId so New Game / Load Save clones instantly without re-fetching
+const inMemoryMapTemplates = new Map<string, any>();
+let inMemoryMapCatalog: MapCatalogEntry[] | null = null;
+const inMemoryMapSpawns = new Map<string, any[]>();
+
+function getCleanBaseUrl(): string {
+  const baseUrl = (import.meta as any).env?.BASE_URL || '/';
+  return baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+}
+
+/**
+ * Reassembles a complete raw world object from a folder-format manifest.json and loaded part JSONs.
+ * Shared by client map loader, map editor, and dedicated server.
+ */
+export function assembleMapFromParts(manifest: any, parts: Record<string, any>): any {
+  const rebuilt: any = {};
+  if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'width')) rebuilt.width = manifest.width;
+  if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'height')) rebuilt.height = manifest.height;
+  if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'weather')) rebuilt.weather = manifest.weather;
+
+  for (const [partKey, partObj] of Object.entries(parts || {})) {
+    if (partKey === 'interiors' || partKey === 'buildings' || !partObj || typeof partObj !== 'object') continue;
+    Object.assign(rebuilt, partObj);
+  }
+
+  const interiorsMap = parts?.interiors?.interiors || {};
+  const rawBuildings = Array.isArray(parts?.buildings?.buildings) ? parts.buildings.buildings : [];
+  rebuilt.buildings = rawBuildings.map((b: any) => {
+    if (b && Object.prototype.hasOwnProperty.call(interiorsMap, b.id)) {
+      return { ...b, interiors: interiorsMap[b.id] };
+    }
+    return b;
+  });
+
+  if (manifest?.extra && typeof manifest.extra === 'object') {
+    Object.assign(rebuilt, manifest.extra);
+  }
+
+  return rebuilt;
+}
 
 function openMapDB(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
@@ -417,12 +506,19 @@ function cloneRawMapData(raw: any): any {
   return JSON.parse(JSON.stringify(raw));
 }
 
-export function invalidateMapCache(): void {
-  inMemoryMapTemplate = null;
+export function invalidateMapCache(mapId?: string): void {
+  if (mapId) {
+    inMemoryMapTemplates.delete(mapId);
+    inMemoryMapSpawns.delete(mapId);
+  } else {
+    inMemoryMapTemplates.clear();
+    inMemoryMapSpawns.clear();
+    inMemoryMapCatalog = null;
+  }
 }
 
 export function clearCustomMapStorage(): void {
-  inMemoryMapTemplate = null;
+  inMemoryMapTemplates.clear();
   localStorage.removeItem('flatbody_custom_map');
   localStorage.removeItem('flatbody_custom_map_indexeddb');
   openMapDB().then((db) => {
@@ -477,12 +573,69 @@ function getHeaderSignature(headers: Headers): string {
 }
 
 /**
- * Loads the game world from public/map.json (or custom map saved from the editor in localStorage/IndexedDB).
- * Uses a two-tier cache (in-memory template + IndexedDB with ETag/Last-Modified validation) to avoid re-downloading 11 MB.
+ * Loads the list of available maps from public/map/maps.json.
  */
-export async function loadMap(): Promise<GameWorld> {
-  // Check IndexedDB first if custom editor map is flagged
-  if (localStorage.getItem('flatbody_custom_map_indexeddb') === 'true') {
+export async function loadMapCatalog(): Promise<MapCatalogEntry[]> {
+  if (inMemoryMapCatalog && inMemoryMapCatalog.length > 0) {
+    return inMemoryMapCatalog;
+  }
+  const cleanBase = getCleanBaseUrl();
+  const catalogUrl = `${cleanBase}map/maps.json`;
+  try {
+    const res = await fetch(catalogUrl, { cache: 'default', headers: { Accept: 'application/json' } });
+    if (res.ok) {
+      const parsed = await res.json();
+      if (parsed && Array.isArray(parsed.maps) && parsed.maps.length > 0) {
+        inMemoryMapCatalog = parsed.maps;
+        return parsed.maps;
+      }
+    }
+  } catch (err) {
+    console.warn('[MapLoader] Не удалось загрузить каталог карт map/maps.json, использован встроенный список:', err);
+  }
+  return BUILTIN_MAPS_FALLBACK;
+}
+
+/**
+ * Loads only spawnPoints for a specific map (lightweight ~50 KB fetch for New Game UI).
+ */
+export async function loadMapSpawns(mapId: string = DEFAULT_MAP_ID): Promise<any[]> {
+  const cleanId = mapId || DEFAULT_MAP_ID;
+  const cachedSpawns = inMemoryMapSpawns.get(cleanId);
+  if (cachedSpawns) return cachedSpawns;
+
+  const template = inMemoryMapTemplates.get(cleanId);
+  if (template && Array.isArray(template.spawnPoints)) {
+    inMemoryMapSpawns.set(cleanId, template.spawnPoints);
+    return template.spawnPoints;
+  }
+
+  const cleanBase = getCleanBaseUrl();
+  const spawnsUrl = `${cleanBase}map/${encodeURIComponent(cleanId)}/spawns.json`;
+  try {
+    const res = await fetch(spawnsUrl, { cache: 'default', headers: { Accept: 'application/json' } });
+    if (res.ok) {
+      const parsed = await res.json();
+      if (parsed && Array.isArray(parsed.spawnPoints)) {
+        inMemoryMapSpawns.set(cleanId, parsed.spawnPoints);
+        return parsed.spawnPoints;
+      }
+    }
+  } catch (err) {
+    console.warn(`[MapLoader] Не удалось загрузить точки спавна для карты "${cleanId}":`, err);
+  }
+  return [];
+}
+
+/**
+ * Loads the game world from public/map/<mapId>/ (manifest.json + modular data files),
+ * or custom map saved from the editor in localStorage/IndexedDB.
+ */
+export async function loadMap(mapId: string = DEFAULT_MAP_ID): Promise<GameWorld> {
+  const targetMapId = mapId || DEFAULT_MAP_ID;
+
+  // Check IndexedDB first if custom editor map is flagged (default map)
+  if (targetMapId === DEFAULT_MAP_ID && localStorage.getItem('flatbody_custom_map_indexeddb') === 'true') {
     try {
       const idbMap = await getMapRecordFromIndexedDB<any>('custom_map');
       if (idbMap && Array.isArray(idbMap.roads) && idbMap.roads.length > 0) {
@@ -495,42 +648,46 @@ export async function loadMap(): Promise<GameWorld> {
     }
   }
 
-  const customMapRaw = localStorage.getItem('flatbody_custom_map');
-  if (customMapRaw) {
-    try {
-      const parsed = JSON.parse(customMapRaw);
-      if (parsed && Array.isArray(parsed.roads) && parsed.roads.length > 0) {
-        console.log('[MapLoader] Загружена пользовательская карта из Редактора (localStorage)');
-        const world = normalizeWorld(parsed);
-        return sanitizeWorldVehicles(world);
-      } else {
+  if (targetMapId === DEFAULT_MAP_ID) {
+    const customMapRaw = localStorage.getItem('flatbody_custom_map');
+    if (customMapRaw) {
+      try {
+        const parsed = JSON.parse(customMapRaw);
+        if (parsed && Array.isArray(parsed.roads) && parsed.roads.length > 0) {
+          console.log('[MapLoader] Загружена пользовательская карта из Редактора (localStorage)');
+          const world = normalizeWorld(parsed);
+          return sanitizeWorldVehicles(world);
+        } else {
+          localStorage.removeItem('flatbody_custom_map');
+        }
+      } catch (e) {
+        console.warn('[MapLoader] Ошибка парсинга карты из localStorage, загрузка из папки карты', e);
         localStorage.removeItem('flatbody_custom_map');
       }
-    } catch (e) {
-      console.warn('[MapLoader] Ошибка парсинга карты из localStorage, загрузка из файла map.json', e);
-      localStorage.removeItem('flatbody_custom_map');
     }
   }
 
-  // Tier 1: Instant in-memory template clone (avoids network + JSON.parse on save load / new game)
-  if (inMemoryMapTemplate) {
-    const world = normalizeWorld(cloneRawMapData(inMemoryMapTemplate));
+  // Tier 1: Instant in-memory template clone
+  const memTemplate = inMemoryMapTemplates.get(targetMapId);
+  if (memTemplate) {
+    const world = normalizeWorld(cloneRawMapData(memTemplate));
     return sanitizeWorldVehicles(world);
   }
 
-  const baseUrl = (import.meta as any).env?.BASE_URL || '/';
-  const cleanBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  const url = `${cleanBase}map.json?v=courtyards_v1`;
+  const cleanBase = getCleanBaseUrl();
+  const mapDirUrl = `${cleanBase}map/${encodeURIComponent(targetMapId)}`;
+  const manifestUrl = `${mapDirUrl}/manifest.json`;
+  const cacheKey = `${MAP_CACHE_PREFIX}${targetMapId}`;
 
-  // Tier 2: Check IndexedDB persistent cache and validate via lightweight HEAD request
-  const cachedEntry = await getMapRecordFromIndexedDB<CachedMapEntry>(MAP_CACHE_KEY);
-  if (cachedEntry?.data && cachedEntry.url === url && Array.isArray(cachedEntry.data.roads) && cachedEntry.data.roads.length > 0) {
+  // Tier 2: Check IndexedDB persistent cache and validate via lightweight HEAD on manifest.json
+  const cachedEntry = await getMapRecordFromIndexedDB<CachedMapEntry>(cacheKey);
+  if (cachedEntry?.data && cachedEntry.url === manifestUrl && Array.isArray(cachedEntry.data.roads) && cachedEntry.data.roads.length > 0) {
     let isFresh = false;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       isFresh = true;
     } else {
       try {
-        const headRes = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
+        const headRes = await fetch(manifestUrl, { method: 'HEAD', cache: 'no-cache' });
         if (headRes.ok) {
           const remoteSig = getHeaderSignature(headRes.headers);
           if (remoteSig !== '||' && remoteSig === cachedEntry.signature) {
@@ -540,69 +697,105 @@ export async function loadMap(): Promise<GameWorld> {
           }
         }
       } catch {
-        // Offline or transient network error — serve validated IndexedDB cache
         isFresh = true;
       }
     }
 
     if (isFresh) {
-      inMemoryMapTemplate = cachedEntry.data;
-      console.log(`[MapLoader] Карта загружена из кэша IndexedDB (Дорог: ${cachedEntry.data.roads.length}, Зданий: ${cachedEntry.data.buildings?.length || 0})`);
-      const world = normalizeWorld(cloneRawMapData(inMemoryMapTemplate));
+      inMemoryMapTemplates.set(targetMapId, cachedEntry.data);
+      if (Array.isArray(cachedEntry.data.spawnPoints)) {
+        inMemoryMapSpawns.set(targetMapId, cachedEntry.data.spawnPoints);
+      }
+      console.log(`[MapLoader] Карта "${targetMapId}" загружена из кэша IndexedDB (Дорог: ${cachedEntry.data.roads.length}, Зданий: ${cachedEntry.data.buildings?.length || 0})`);
+      const world = normalizeWorld(cloneRawMapData(cachedEntry.data));
       return sanitizeWorldVehicles(world);
     }
   }
 
   try {
-    const res = await fetch(url, {
+    const manifestRes = await fetch(manifestUrl, {
       cache: 'default',
-      headers: {
-        'Accept': 'application/json'
-      }
+      headers: { Accept: 'application/json' },
     });
 
-    if (!res.ok) {
-      throw new Error(`Файл карты "${url}" не найден или сервер вернул статус HTTP ${res.status} (${res.statusText})`);
+    if (!manifestRes.ok) {
+      throw new Error(`Манифест карты "${manifestUrl}" не найден (HTTP ${manifestRes.status})`);
     }
 
-    const parsed = await res.json();
-    if (!parsed || !Array.isArray(parsed.roads) || parsed.roads.length === 0) {
-      throw new Error(`Файл "${url}" поврежден или не содержит дорог (roads).`);
+    const manifest: MapManifest = await manifestRes.json();
+    if (!manifest || !manifest.files || typeof manifest.files !== 'object') {
+      throw new Error(`Манифест "${manifestUrl}" повреждён или не содержит список файлов.`);
     }
 
-    inMemoryMapTemplate = parsed;
-    const signature = getHeaderSignature(res.headers);
-    // Persist asynchronously to IndexedDB without blocking game startup
-    void putMapRecordToIndexedDB(MAP_CACHE_KEY, {
+    const partEntries = Object.entries(manifest.files);
+    const loadedParts = await Promise.all(
+      partEntries.map(async ([partKey, relFile]) => {
+        const partUrl = `${mapDirUrl}/${relFile}`;
+        const res = await fetch(partUrl, {
+          cache: 'default',
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) {
+          throw new Error(`Не удалось загрузить файл карты "${partUrl}" (HTTP ${res.status})`);
+        }
+        const json = await res.json();
+        return [partKey, json] as const;
+      })
+    );
+
+    const partsObj: Record<string, any> = {};
+    for (const [partKey, json] of loadedParts) {
+      partsObj[partKey] = json;
+    }
+
+    const assembled = assembleMapFromParts(manifest, partsObj);
+    if (!assembled || !Array.isArray(assembled.roads) || assembled.roads.length === 0) {
+      throw new Error(`Карта "${targetMapId}" повреждена или не содержит дорог (roads).`);
+    }
+
+    inMemoryMapTemplates.set(targetMapId, assembled);
+    if (Array.isArray(assembled.spawnPoints)) {
+      inMemoryMapSpawns.set(targetMapId, assembled.spawnPoints);
+    }
+
+    const signature = getHeaderSignature(manifestRes.headers);
+    void putMapRecordToIndexedDB(cacheKey, {
       signature,
-      url,
-      data: parsed,
-      savedAt: Date.now()
+      url: manifestUrl,
+      mapId: targetMapId,
+      data: assembled,
+      savedAt: Date.now(),
     } as CachedMapEntry);
 
-    console.log(`[MapLoader] Карта успешно загружена из "${url}" (Дорог: ${parsed.roads.length}, Зданий: ${parsed.buildings?.length || 0})`);
-    const world = normalizeWorld(cloneRawMapData(parsed));
+    console.log(`[MapLoader] Карта "${targetMapId}" загружена из папки "${mapDirUrl}" (${partEntries.length} файлов, Дорог: ${assembled.roads.length}, Зданий: ${assembled.buildings?.length || 0})`);
+    const world = normalizeWorld(cloneRawMapData(assembled));
     return sanitizeWorldVehicles(world);
   } catch (err: any) {
     if (cachedEntry?.data && Array.isArray(cachedEntry.data.roads) && cachedEntry.data.roads.length > 0) {
-      console.warn(`[MapLoader] Сетевая загрузка не удалась, использован кэш IndexedDB.`);
-      inMemoryMapTemplate = cachedEntry.data;
+      console.warn(`[MapLoader] Сетевая загрузка не удалась, использован кэш IndexedDB для "${targetMapId}".`);
+      inMemoryMapTemplates.set(targetMapId, cachedEntry.data);
       const world = normalizeWorld(cloneRawMapData(cachedEntry.data));
       return sanitizeWorldVehicles(world);
     }
 
-    console.warn(`[MapLoader] Сетевая загрузка "${url}" не удалась (${err.message || err}). Повторная попытка загрузки map.json...`);
-    const fallbackRes = await fetch(`${cleanBase}map.json`);
-    if (fallbackRes.ok) {
-      const parsed = await fallbackRes.json();
-      if (parsed && Array.isArray(parsed.roads) && parsed.roads.length > 0) {
-        inMemoryMapTemplate = parsed;
-        const world = normalizeWorld(cloneRawMapData(parsed));
-        return sanitizeWorldVehicles(world);
-      }
+    if (targetMapId === DEFAULT_MAP_ID) {
+      console.warn(`[MapLoader] Загрузка папки "${mapDirUrl}" не удалась (${err.message || err}). Пробуем резервный map.json...`);
+      try {
+        const fallbackRes = await fetch(`${cleanBase}map.json`);
+        if (fallbackRes.ok) {
+          const parsed = await fallbackRes.json();
+          if (parsed && Array.isArray(parsed.roads) && parsed.roads.length > 0) {
+            inMemoryMapTemplates.set(targetMapId, parsed);
+            const world = normalizeWorld(cloneRawMapData(parsed));
+            return sanitizeWorldVehicles(world);
+          }
+        }
+      } catch {}
     }
-    throw new Error(`Ошибка загрузки карты из map.json: ${err.message || err}`);
+
+    throw new Error(`Ошибка загрузки карты "${targetMapId}": ${err.message || err}`);
   }
 }
+
 
 

@@ -183,8 +183,7 @@ export interface PlayerCloudSave {
 }
 
 const PUBLIC_PROFILES_COL = "public_profiles";
-// Generous: browsers may throttle a hidden host tab's heartbeat timer to once a minute
-const P2P_SERVER_STALE_MS = 90_000;
+const P2P_SERVER_STALE_MS = 45_000;
 
 const toLowerNormalized = (val: string | undefined | null, maxLen: number): string => {
   return (val || "").trim().slice(0, maxLen).toLowerCase();
