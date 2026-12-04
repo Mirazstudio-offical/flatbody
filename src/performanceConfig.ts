@@ -216,7 +216,7 @@ export const DEFAULT_CONFIG: PerformanceConfig = {
   gpuFireSmoke: 75,
 };
 
-/** One-click presets. Each one overrides only the keys listed here. */
+/** Presets are partial overrides on DEFAULT_CONFIG; application starts from the complete defaults. */
 export const GRAPHICS_PRESETS: Record<GraphicsPresetId, Partial<PerformanceConfig>> = {
   low: {
     maxVehicles: 12, nearbyVehiclesTarget: 5, maxActivePedestrians: 40,
@@ -300,8 +300,8 @@ export function getRecommendedDefaultConfig(): PerformanceConfig {
 /** Returns the preset whose values all match the current config, or null for custom values. */
 export function detectGraphicsPreset(cfg: PerformanceConfig): GraphicsPresetId | null {
   for (const id of Object.keys(GRAPHICS_PRESETS) as GraphicsPresetId[]) {
-    const p = GRAPHICS_PRESETS[id];
-    if ((Object.keys(p) as (keyof PerformanceConfig)[]).every(k => cfg[k] === p[k])) return id;
+    const expected = { ...DEFAULT_CONFIG, ...GRAPHICS_PRESETS[id] };
+    if ((Object.keys(DEFAULT_CONFIG) as (keyof PerformanceConfig)[]).every(k => cfg[k] === expected[k])) return id;
   }
   return null;
 }

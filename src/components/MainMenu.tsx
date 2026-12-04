@@ -12,7 +12,7 @@ import {
   type MapCatalogEntry
 } from '../loadMap';
 import { performanceConfig, savePerformanceConfig, DEFAULT_CONFIG, detectGraphicsPreset, PerformanceConfig, GraphicsPresetId } from '../performanceConfig';
-import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset } from '../graphicsSettings';
+import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset, autoTuneGraphics } from '../graphicsSettings';
 import { sound } from '../audio';
 import { onlineManager } from '../onlineSystem';
 import { openHostSession } from '../hostSession';
@@ -667,6 +667,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   type SetTab = 'gfx' | 'sound' | 'ctrl' | 'game';
   const [setTab, setSetTab] = useState<SetTab>('gfx');
   const [perf, setPerf] = useState(() => ({ ...performanceConfig }));
+  const [autoTuningGraphics, setAutoTuningGraphics] = useState(false);
+  const [autoTuneMessage, setAutoTuneMessage] = useState('');
   const [muted, setMuted] = useState<boolean>(() => sound.getMuted());
   const [masterVol, setMasterVol] = useState<number>(() => Math.round(sound.getMasterVolume() * 100));
   const [engineVol, setEngineVol] = useState<number>(() => Math.round(sound.getEngineVolume() * 100));
@@ -688,6 +690,23 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const applyPreset = (id: GraphicsPresetId) => {
     applyGfxPreset(id);
     setPerf({ ...performanceConfig });
+  };
+  const runGraphicsAutoTune = async () => {
+    if (autoTuningGraphics) return;
+    setAutoTuningGraphics(true);
+    setAutoTuneMessage('Измерение производительности графики...');
+    try {
+      const result = await autoTuneGraphics();
+      setPerf({ ...performanceConfig });
+      setAutoTuneMessage(
+        `Готово: настроено ${result.settingsCount} параметров. Canvas ${Math.round(result.cpuCapacity * 100)}%, WebGL ${Math.round(result.gpuCapacity * 100)}%.`
+      );
+    } catch (error) {
+      console.error('Graphics auto-tuning failed', error);
+      setAutoTuneMessage(`Автонастройка не выполнена: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setAutoTuningGraphics(false);
+    }
   };
   // Renders one entry of the shared graphics spec (see src/graphicsSettings.ts)
   const renderGfxItem = (it: GfxItem) => {
@@ -1597,6 +1616,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <div className="set" style={{ height: 70 }}>
                         <span>Быстрая настройка</span>
                         <Seg value={detectGraphicsPreset(perf)} onChange={v => applyPreset(v as GraphicsPresetId)} options={GFX_PRESET_OPTIONS} />
+                      </div>
+                      <div className="set" style={{ height: 'auto', minHeight: 70, paddingTop: 8, paddingBottom: 8 }}>
+                        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <span>Индивидуальный подбор под устройство</span>
+                          {autoTuneMessage && <span role="status" style={{ fontSize: 12, opacity: 0.75 }}>{autoTuneMessage}</span>}
+                        </div>
+                        <button className="btn btn-s" disabled={autoTuningGraphics} onClick={() => { void runGraphicsAutoTune(); }}>
+                          {autoTuningGraphics ? 'Проверка...' : 'Автонастройка'}
+                        </button>
                       </div>
                       <div className="set" style={{ height: 70 }}>
                         <span>Лимит кадров</span>

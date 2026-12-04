@@ -1,4 +1,4 @@
-import { PerformanceConfig, GRAPHICS_PRESETS, GraphicsPresetId, performanceConfig, savePerformanceConfig } from './performanceConfig';
+import { DEFAULT_CONFIG, PerformanceConfig, GRAPHICS_PRESETS, GraphicsPresetId, isMobileOrLowEndDevice, performanceConfig, savePerformanceConfig } from './performanceConfig';
 
 /**
  * Single source of truth for the graphics settings screen (main menu and pause menu both render from this).
@@ -157,6 +157,227 @@ export const GFX_GROUPS: GfxGroup[] = [
 /** Number of individually tunable graphics controls (for UI copy and tests). */
 export const GFX_CONTROL_COUNT = GFX_GROUPS.reduce((n, g) => n + g.items.length, 0);
 
+export interface GraphicsBenchmark {
+  canvasPathsPerMs: number;
+  webglPixelsPerMs: number;
+  webgl2: boolean;
+  hardwareConcurrency: number;
+  deviceMemoryGb: number;
+  devicePixelRatio: number;
+  viewportPixels: number;
+  mobile: boolean;
+}
+
+export interface GraphicsAutoTuneResult {
+  benchmark: GraphicsBenchmark;
+  cpuCapacity: number;
+  gpuCapacity: number;
+  settingsCount: number;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
+const roundTo = (value: number, step: number) => Math.round(value / step) * step;
+
+function logCapacity(value: number, minimum: number, maximum: number): number {
+  if (value <= minimum) return 0;
+  if (value >= maximum) return 1;
+  return Math.log(value / minimum) / Math.log(maximum / minimum);
+}
+
+/** Builds a complete, device-specific config from measured browser and hardware capabilities. */
+export function buildAutoTunedConfig(benchmark: GraphicsBenchmark): {
+  config: PerformanceConfig;
+  cpuCapacity: number;
+  gpuCapacity: number;
+} {
+  const coreCapacity = clamp((benchmark.hardwareConcurrency - 2) / 10, 0, 1);
+  const memoryCapacity = clamp((benchmark.deviceMemoryGb - 2) / 14, 0, 1);
+  const cpuCapacity = clamp(
+    logCapacity(benchmark.canvasPathsPerMs, 35, 900) * 0.65 + coreCapacity * 0.25 + memoryCapacity * 0.1,
+    0.15,
+    1
+  );
+  const gpuCapacity = benchmark.webgl2
+    ? clamp(logCapacity(benchmark.webglPixelsPerMs, 30_000, 1_000_000) * 0.8 + memoryCapacity * 0.2, 0.15, 1)
+    : 0.15;
+  const config: PerformanceConfig = { ...DEFAULT_CONFIG };
+  const cpu = cpuCapacity;
+  const gpu = gpuCapacity;
+
+  config.maxVehicles = roundTo(lerp(22, 36, cpu), 1);
+  config.nearbyVehiclesTarget = roundTo(lerp(8, 12, cpu), 1);
+  config.maxActivePedestrians = roundTo(lerp(80, 150, cpu), 5);
+  config.maxActiveAnimals = roundTo(lerp(52, 72, cpu), 2);
+
+  config.renderScale = gpu >= 0.58 ? 1 : 0.85;
+  const maxMobileDpr = benchmark.mobile ? 1.5 : 2;
+  const effectiveDpr = Math.min(benchmark.devicePixelRatio || 1, maxMobileDpr);
+  const fullResolutionPixels = benchmark.viewportPixels * effectiveDpr * effectiveDpr;
+  const pixelBudget = 1_500_000 + gpu * 7_500_000;
+  config.hiDpi = effectiveDpr > 1 && fullResolutionPixels <= pixelBudget;
+  config.imageSmoothing = true;
+  config.minimapUpdateMs = cpu >= 0.78 ? 66 : cpu >= 0.5 ? 150 : 250;
+
+  config.shadowResolutionScale = gpu >= 0.78 ? 1 : 0.75;
+  config.shadowIntensity = roundTo(lerp(90, 110, gpu), 5);
+  config.shadowLengthScale = roundTo(lerp(95, 105, gpu), 5);
+  config.shadowSoftness = roundTo(lerp(45, 80, gpu), 5);
+  config.enableShadows = true;
+  config.enableBuildingShadows = true;
+  config.enableRooftopShadows = true;
+  config.enableTreeShadows = true;
+  config.enableVehicleShadows = true;
+  config.enableVehicleDetailShadows = true;
+  config.enablePedestrianShadows = true;
+  config.enablePropShadows = true;
+  config.enableMicroShadows = true;
+  config.enableDynamicLighting = true;
+  config.headlightQuality = gpu >= 0.72 ? 2 : 1;
+  config.enableAdditiveGlow = true;
+  config.enableHeadlightGlare = gpu >= 0.68;
+
+  config.drawDistance = lerp(0.95, 1.1, cpu);
+  config.maxVisiblePedestrians = roundTo(lerp(120, 180, cpu), 10);
+  config.maxVisibleVehicles = roundTo(lerp(90, 130, cpu), 5);
+  config.maxVisibleTrees = roundTo(lerp(900, 2000, cpu), 100);
+  config.maxVisibleProps = roundTo(lerp(900, 2000, cpu), 100);
+  config.skidMarksLimit = roundTo(lerp(1500, 3500, cpu), 100);
+  config.stainsLimit = roundTo(lerp(600, 1500, cpu), 50);
+  config.puddlesLimit = roundTo(lerp(300, 800, gpu), 25);
+  config.litterLimit = roundTo(lerp(180, 400, cpu), 10);
+  config.renderParticleLimit = roundTo(lerp(300, 500, gpu), 25);
+  config.particleLimit = roundTo(lerp(240, 450, cpu), 50);
+  config.rainDensity = roundTo(lerp(80, 100, gpu), 5);
+
+  config.enableBirds = true;
+  config.enableAnimals = true;
+  config.enableCloudShadows = true;
+  config.enableDynamicGrass = true;
+  config.enableSoftShadowBlur = false;
+  config.enableScreenShake = true;
+  config.enableCameraJitter = true;
+  config.enableScreenEffects = true;
+  config.enableSpeechBubbles = true;
+  config.enableNameTags = true;
+
+  config.enableLiquidReflections = true;
+  config.liquidReflectionStrength = roundTo(lerp(55, 80, gpu), 5);
+  config.liquidReflectionLimit = roundTo(lerp(120, 350, gpu), 25);
+  config.enableLiquidShadows = true;
+  config.liquidShadowStrength = roundTo(lerp(45, 70, gpu), 5);
+
+  config.enableGpuPostFx = benchmark.webgl2;
+  config.gpuBloom = roundTo(lerp(25, 35, gpu), 5);
+  config.gpuBloomRadius = roundTo(lerp(85, 120, gpu), 5);
+  config.gpuGrading = roundTo(lerp(10, 20, gpu), 5);
+  config.gpuClarity = 0;
+  config.gpuRelief = roundTo(lerp(30, 45, gpu), 5);
+  config.gpuSharpness = roundTo(lerp(15, 20, gpu), 5);
+  config.gpuVignette = 0;
+  config.gpuGrain = 0;
+  config.gpuChromatic = 0;
+  config.gpuAntiAlias = config.enableGpuPostFx;
+  config.gpuBicubicUpscale = config.renderScale < 1;
+  config.gpuGi = roundTo(lerp(35, 55, gpu), 5);
+  config.gpuWet = roundTo(lerp(50, 75, gpu), 5);
+  config.gpuWaterShader = roundTo(lerp(75, 100, gpu), 5);
+  config.gpuWaterWakes = roundTo(lerp(70, 100, gpu), 5);
+  config.gpuHeatShimmer = roundTo(lerp(70, 115, gpu), 5);
+  config.gpuFireLighting = roundTo(lerp(80, 115, gpu), 5);
+  config.gpuFogScattering = roundTo(lerp(75, 110, gpu), 5);
+  config.gpuExposure = 100;
+  config.gpuContrast = 100;
+  config.gpuSaturation = roundTo(lerp(100, 105, gpu), 5);
+  config.enableGpuFireShader = benchmark.webgl2;
+  config.gpuFireScale = gpu >= 0.82 ? 1 : 0.75;
+  config.gpuFireSmoke = roundTo(lerp(75, 115, gpu), 5);
+
+  return { config, cpuCapacity, gpuCapacity };
+}
+
+function measureWebGl2(): { available: boolean; pixelsPerMs: number } {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
+  if (!gl) return { available: false, pixelsPerMs: 0 };
+
+  const passes = 20;
+  for (let i = 0; i < 3; i++) {
+    gl.clearColor(0.25, 0.35, 0.55, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+  gl.finish();
+  const start = performance.now();
+  for (let i = 0; i < passes; i++) {
+    gl.clearColor((i % 3) * 0.25, 0.35, 0.55, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+  gl.finish();
+  const elapsed = Math.max(0.1, performance.now() - start);
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return { available: true, pixelsPerMs: (canvas.width * canvas.height * passes) / elapsed };
+}
+
+/** Benchmarks this browser/device and applies a complete individually calculated config. */
+export async function autoTuneGraphics(): Promise<GraphicsAutoTuneResult> {
+  if (typeof document === 'undefined' || typeof navigator === 'undefined' || typeof window === 'undefined') {
+    throw new Error('Автонастройка графики доступна только в браузере');
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 144;
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) throw new Error('Браузер не смог создать Canvas 2D-контекст');
+
+  for (let i = 0; i < 150; i++) {
+    context.beginPath();
+    context.arc(i % canvas.width, (i * 3) % canvas.height, 3, 0, Math.PI * 2);
+    context.fill();
+  }
+  const rounds = 6;
+  const pathsPerRound = 350;
+  let canvasElapsed = 0;
+  for (let round = 0; round < rounds; round++) {
+    const start = performance.now();
+    for (let i = 0; i < pathsPerRound; i++) {
+      const x = (i * 37 + round * 13) % canvas.width;
+      const y = (i * 61 + round * 7) % canvas.height;
+      context.beginPath();
+      context.arc(x, y, 2 + (i % 4), 0, Math.PI * 2);
+      context.fillStyle = i % 2 ? '#a8782d' : '#64748b';
+      context.fill();
+    }
+    canvasElapsed += performance.now() - start;
+    await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+  }
+
+  const webgl = measureWebGl2();
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const mobile = isMobileOrLowEndDevice();
+  const benchmark: GraphicsBenchmark = {
+    canvasPathsPerMs: (rounds * pathsPerRound) / Math.max(0.1, canvasElapsed),
+    webglPixelsPerMs: webgl.pixelsPerMs,
+    webgl2: webgl.available,
+    hardwareConcurrency: nav.hardwareConcurrency || 4,
+    deviceMemoryGb: nav.deviceMemory || (mobile ? 4 : 8),
+    devicePixelRatio: window.devicePixelRatio || 1,
+    viewportPixels: window.innerWidth * window.innerHeight,
+    mobile,
+  };
+  const tuned = buildAutoTunedConfig(benchmark);
+  applyGfxPatch(tuned.config);
+
+  return {
+    benchmark,
+    cpuCapacity: tuned.cpuCapacity,
+    gpuCapacity: tuned.gpuCapacity,
+    settingsCount: Object.keys(tuned.config).length,
+  };
+}
+
 /** Writes a patch to the live config, persists it, and tells the game to re-apply canvas sizing. */
 export function applyGfxPatch(patch: Partial<PerformanceConfig>) {
   Object.assign(performanceConfig, patch);
@@ -168,7 +389,7 @@ export function applyGfxPatch(patch: Partial<PerformanceConfig>) {
 }
 
 export function applyGfxPreset(id: GraphicsPresetId) {
-  applyGfxPatch({ ...GRAPHICS_PRESETS[id] });
+  applyGfxPatch({ ...DEFAULT_CONFIG, ...GRAPHICS_PRESETS[id] });
 }
 
 export const GFX_PRESET_OPTIONS: { v: GraphicsPresetId; label: string }[] = [

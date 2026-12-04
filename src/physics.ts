@@ -60,6 +60,8 @@ export interface CollisionResult {
   depth: number;
 }
 
+type RecyclableParticle = Particle & { _recycleAfterPush?: boolean };
+
 function angleDiff(a: number, b: number): number {
   let diff = (a - b) % (Math.PI * 2);
   if (diff < -Math.PI) diff += Math.PI * 2;
@@ -2407,6 +2409,13 @@ export function emitBeamNGCrashParticles(
     hasRadiatorPuncture = false,
     isConcrete = false
   } = options;
+  const impactAngle = Math.atan2(normalY, normalX);
+  const pushCrashParticle = (particle: Particle) => {
+    if (Object.prototype.hasOwnProperty.call(pList, '_hooked')) {
+      (particle as RecyclableParticle)._recycleAfterPush = true;
+    }
+    pList.push(particle);
+  };
 
   // 1. INCANDESCENT METAL FRICTION SPARKS (BeamNG high-velocity directional streaks)
   const totalFriction = impactSpeed + scrapeSpeed * 1.4;
@@ -2445,7 +2454,7 @@ export function emitBeamNGCrashParticles(
       const sparkInheritVx = vehicleA.vx * 0.32 + (vehicleB ? vehicleB.vx * 0.2 : 0);
       const sparkInheritVy = vehicleA.vy * 0.32 + (vehicleB ? vehicleB.vy * 0.2 : 0);
 
-      pList.push({
+      pushCrashParticle({
         x: contactX + (Math.random() - 0.5) * 5,
         y: contactY + (Math.random() - 0.5) * 5,
         vx: dirX * spd + sparkInheritVx,
@@ -2472,9 +2481,9 @@ export function emitBeamNGCrashParticles(
     if (hasWindshieldCrack) {
       const pebbleCount = Math.floor(6 + Math.min(9, impactSpeed * 0.08));
       for (let g = 0; g < pebbleCount; g++) {
-        const spreadAngle = Math.atan2(normalY, normalX) + (Math.random() - 0.5) * 1.8;
+        const spreadAngle = impactAngle + (Math.random() - 0.5) * 1.8;
         const spd = 45 + Math.random() * (impactSpeed * 2.0 + 75);
-        pList.push({
+        pushCrashParticle({
           x: contactX + (Math.random() - 0.5) * 8,
           y: contactY + (Math.random() - 0.5) * 8,
           vx: Math.cos(spreadAngle) * spd + vehicleA.vx * 0.25,
@@ -2503,10 +2512,10 @@ export function emitBeamNGCrashParticles(
     if (hasHeadlightBreak) {
       const hlCount = 4 + Math.floor(Math.random() * 4);
       for (let h = 0; h < hlCount; h++) {
-        const spreadAngle = Math.atan2(normalY, normalX) + (Math.random() - 0.5) * 1.5;
+        const spreadAngle = impactAngle + (Math.random() - 0.5) * 1.5;
         const spd = 50 + Math.random() * (impactSpeed * 1.9 + 65);
         const isAmber = (h % 3 === 0);
-        pList.push({
+        pushCrashParticle({
           x: contactX + (Math.random() - 0.5) * 6,
           y: contactY + (Math.random() - 0.5) * 6,
           vx: Math.cos(spreadAngle) * spd + vehicleA.vx * 0.25,
@@ -2535,9 +2544,9 @@ export function emitBeamNGCrashParticles(
     if (hasTaillightBreak) {
       const tlCount = 4 + Math.floor(Math.random() * 4);
       for (let t = 0; t < tlCount; t++) {
-        const spreadAngle = Math.atan2(normalY, normalX) + (Math.random() - 0.5) * 1.5;
+        const spreadAngle = impactAngle + (Math.random() - 0.5) * 1.5;
         const spd = 45 + Math.random() * (impactSpeed * 1.9 + 55);
-        pList.push({
+        pushCrashParticle({
           x: contactX + (Math.random() - 0.5) * 6,
           y: contactY + (Math.random() - 0.5) * 6,
           vx: Math.cos(spreadAngle) * spd + vehicleA.vx * 0.25,
@@ -2568,9 +2577,9 @@ export function emitBeamNGCrashParticles(
     // Paint flakes (thin sheet metal flakes, matching vehicle body color with primer back)
     const flakeCount = Math.min(7, Math.floor(2 + impactSpeed * 0.06));
     for (let f = 0; f < flakeCount; f++) {
-      const ang = Math.atan2(normalY, normalX) + (Math.random() - 0.5) * 2.0;
+      const ang = impactAngle + (Math.random() - 0.5) * 2.0;
       const spd = 30 + Math.random() * (impactSpeed * 1.5 + 45);
-      pList.push({
+      pushCrashParticle({
         x: contactX + (Math.random() - 0.5) * 6,
         y: contactY + (Math.random() - 0.5) * 6,
         vx: Math.cos(ang) * spd + vehicleA.vx * 0.2,
@@ -2598,9 +2607,9 @@ export function emitBeamNGCrashParticles(
     // Plastic bumper clips & black fascia fragments
     const clipCount = Math.min(5, Math.floor(1 + impactSpeed * 0.04));
     for (let c = 0; c < clipCount; c++) {
-      const ang = Math.atan2(normalY, normalX) + (Math.random() - 0.5) * 1.8;
+      const ang = impactAngle + (Math.random() - 0.5) * 1.8;
       const spd = 25 + Math.random() * (impactSpeed * 1.4 + 40);
-      pList.push({
+      pushCrashParticle({
         x: contactX + (Math.random() - 0.5) * 6,
         y: contactY + (Math.random() - 0.5) * 6,
         vx: Math.cos(ang) * spd + vehicleA.vx * 0.2,
@@ -2628,9 +2637,9 @@ export function emitBeamNGCrashParticles(
     if (isConcrete) {
       const chipCount = 3 + Math.floor(Math.random() * 4);
       for (let k = 0; k < chipCount; k++) {
-        const ang = Math.atan2(normalY, normalX) + (Math.random() - 0.5) * 1.6;
+        const ang = impactAngle + (Math.random() - 0.5) * 1.6;
         const spd = 20 + Math.random() * 65;
-        pList.push({
+        pushCrashParticle({
           x: contactX + (Math.random() - 0.5) * 6,
           y: contactY + (Math.random() - 0.5) * 6,
           vx: Math.cos(ang) * spd,
@@ -2661,7 +2670,7 @@ export function emitBeamNGCrashParticles(
   if (impactSpeed > 36) {
     const dustPuffCount = 1 + Math.floor(Math.random() * 2);
     for (let d = 0; d < dustPuffCount; d++) {
-      pList.push({
+      pushCrashParticle({
         x: contactX + (Math.random() - 0.5) * 10,
         y: contactY + (Math.random() - 0.5) * 10,
         vx: vehicleA.vx * 0.25 + (Math.random() - 0.5) * 20,
@@ -2682,9 +2691,9 @@ export function emitBeamNGCrashParticles(
   if (hasRadiatorPuncture && impactSpeed > 28) {
     const steamCount = 3 + Math.floor(Math.random() * 3);
     for (let s = 0; s < steamCount; s++) {
-      const ang = Math.atan2(normalY, normalX) + (Math.random() - 0.5) * 1.2;
+      const ang = impactAngle + (Math.random() - 0.5) * 1.2;
       const spd = 30 + Math.random() * 60;
-      pList.push({
+      pushCrashParticle({
         x: contactX + (Math.random() - 0.5) * 8,
         y: contactY + (Math.random() - 0.5) * 8,
         vx: Math.cos(ang) * spd + vehicleA.vx * 0.3,
@@ -13867,7 +13876,12 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
       const cleanMode = world.cleanMode;
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
+        const recycleInput = (item as RecyclableParticle)._recycleAfterPush === true;
         if (cleanMode && (item.type === 'engine_smoke'|| item.type === 'tire_smoke'|| item.type === 'exhaust')) {
+          if (recycleInput && particlePool.length < 250) {
+            delete (item as RecyclableParticle)._recycleAfterPush;
+            particlePool.push(item);
+          }
           continue;
         }
 
@@ -13876,8 +13890,30 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
           const dx = item.x - activePlayer.x;
           const dy = item.y - activePlayer.y;
           if (dx * dx + dy * dy > 1960000) { // 1400^2 px
+            if (recycleInput && particlePool.length < 250) {
+              delete (item as RecyclableParticle)._recycleAfterPush;
+              particlePool.push(item);
+            }
             continue;
           }
+        }
+
+        if (recycleInput) {
+          delete (item as RecyclableParticle)._recycleAfterPush;
+          if (item.initialAlpha === undefined) {
+            item.initialAlpha = item.alpha;
+          }
+          if (item.shapeSeed === undefined) {
+            item.shapeSeed = (Math.random() * 16384) | 0;
+          }
+          if (item.angle === undefined) {
+            item.angle = (item.shapeSeed & 63) * 0.1;
+          }
+          if (item.angularVelocity === undefined) {
+            item.angularVelocity = (((item.shapeSeed >> 6) & 15) - 7.5) * 0.18;
+          }
+          originalPush.call(this, item);
+          continue;
         }
 
         const p = particlePool.pop();
@@ -13915,6 +13951,7 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
           p.glassSubtype = item.glassSubtype;
           p.isGrounded = item.isGrounded;
           p.isWet = item.isWet;
+          delete (p as RecyclableParticle)._recycleAfterPush;
           originalPush.call(this, p);
         } else {
           if (item.initialAlpha === undefined) {
