@@ -136,13 +136,13 @@ export function ensurePlayerWeaponRuntime(player: Player): PlayerWeaponRuntime {
 function findLooseAmmoIndex(player: Player, compatibleAmmoIds: string[], preferredId?: string): number {
   if (preferredId && compatibleAmmoIds.includes(preferredId)) {
     const idx = player.inventory.findIndex(
-      (it) => it.itemId === preferredId && (it.count ?? 1) > 0
+      (it) => it?.itemId === preferredId && (it.count ?? 1) > 0
     );
     if (idx !== -1) return idx;
   }
   for (const aid of compatibleAmmoIds) {
     const idx = player.inventory.findIndex(
-      (it) => it.itemId === aid && (it.count ?? 1) > 0
+      (it) => it?.itemId === aid && (it.count ?? 1) > 0
     );
     if (idx !== -1) return idx;
   }
@@ -173,6 +173,7 @@ function findBestCompatibleMagIndex(player: Player, compatibleMagIds: string[]):
   let bestCo2 = -1;
   for (let i = 0; i < player.inventory.length; i++) {
     const it = player.inventory[i];
+    if (!it) continue; // empty inventory slot
     if (!compatibleMagIds.includes(it.itemId)) continue;
     if (!it.magazineState) {
       it.magazineState = buildInitialMagazineState(it.itemId, false);
@@ -300,7 +301,7 @@ export function installCo2IntoWeapon(
     // Look in inventory for a CO2 weapon needing gas
     wpnItem =
       player.inventory.find(
-        (it) => isWeaponItemId(it.itemId) && WEAPON_SPECS[it.itemId]?.propellant === 'co2_12g'
+        (it) => !!it && isWeaponItemId(it.itemId) && WEAPON_SPECS[it.itemId]?.propellant === 'co2_12g'
       ) || null;
   }
   if (!wpnItem || !isWeaponItemId(wpnItem.itemId)) {
@@ -333,7 +334,7 @@ export function pumpPcpWeapon(
   if (!wpnItem) {
     wpnItem =
       player.inventory.find(
-        (it) => isWeaponItemId(it.itemId) && WEAPON_SPECS[it.itemId]?.propellant === 'pcp_tank'
+        (it) => !!it && isWeaponItemId(it.itemId) && WEAPON_SPECS[it.itemId]?.propellant === 'pcp_tank'
       ) || null;
   }
   if (!wpnItem || !isWeaponItemId(wpnItem.itemId)) {
@@ -378,9 +379,9 @@ export function cleanWeaponWithOil(
   if (!wpnItem) {
     wpnItem =
       player.inventory.find(
-        (it) => isWeaponItemId(it.itemId) && ((it.weaponState?.fouling ?? 0) > 5 || it.weaponState?.isJammed)
+        (it) => !!it && isWeaponItemId(it.itemId) && ((it.weaponState?.fouling ?? 0) > 5 || it.weaponState?.isJammed)
       ) ||
-      player.inventory.find((it) => isWeaponItemId(it.itemId)) ||
+      player.inventory.find((it) => !!it && isWeaponItemId(it.itemId)) ||
       null;
   }
   if (!wpnItem || !isWeaponItemId(wpnItem.itemId)) {
@@ -496,7 +497,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
 
   // 2. If CO2 weapon has depleted cartridge and player has a fresh 12g CO2 cartridge -> swap CO2
   if (spec.propellant === 'co2_12g' && getWeaponEffectiveCo2(state) <= 2) {
-    const co2Idx = player.inventory.findIndex((it) => it.itemId === 'co2_cartridge_12g' && (it.count ?? 1) > 0);
+    const co2Idx = player.inventory.findIndex((it) => it?.itemId === 'co2_cartridge_12g' && (it.count ?? 1) > 0);
     if (co2Idx !== -1) {
       runtime.reloadState = {
         phase: 'swap_co2',
@@ -1419,7 +1420,7 @@ function advanceReloadStage(
     }
 
     case 'swap_co2': {
-      const idx = player.inventory.findIndex((it) => it.itemId === 'co2_cartridge_12g' && (it.count ?? 1) > 0);
+      const idx = player.inventory.findIndex((it) => it?.itemId === 'co2_cartridge_12g' && (it.count ?? 1) > 0);
       if (idx !== -1) {
         const co2Item = player.inventory[idx];
         if ((co2Item.count ?? 1) <= 1) player.inventory.splice(idx, 1);
@@ -1603,7 +1604,7 @@ function advanceReloadStage(
 
     case 'insert_mag': {
       let magIdx = rs.targetMagItemId
-        ? player.inventory.findIndex((it) => it.id === rs.targetMagItemId)
+        ? player.inventory.findIndex((it) => it?.id === rs.targetMagItemId)
         : -1;
       if (magIdx === -1) {
         magIdx = findBestCompatibleMagIndex(player, spec.compatibleMagIds);

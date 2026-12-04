@@ -2100,6 +2100,8 @@ class OnlineManager {
         packet.type === 'player_save_restore';
       if (isFromHost) {
         this.lastHostActivityAt = nowRecv;
+        // The remote-player timeout in update() reads this map for the host too
+        this.peerLastActivityAt.set(hostPeerId, nowRecv);
         this.hostVisibleProbeDeadlineAt = 0;
         if (source === 'broadcast') {
           this.hasBroadcastHostLink = true;
