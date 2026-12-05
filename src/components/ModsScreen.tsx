@@ -96,8 +96,6 @@ export const ModsScreen: React.FC = () => {
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }}
       onDrop={e => { e.preventDefault(); setDragging(false); void install(e.dataTransfer.files); }}
     >
-      <input ref={inputRef} type="file" accept=".zip,.fbmod,application/zip" multiple hidden onChange={e => { void install(e.target.files); }} />
-
       <div className={'a panel st d1 mods-list' + (dragging ? ' mods-drop' : '')}>
         <div className="mods-head">
           <span className="cn" style={{ fontSize: 20, fontWeight: 700 }}>Установленные</span>
@@ -169,15 +167,11 @@ export const ModsScreen: React.FC = () => {
             </div>
           </>
         ) : (
-          <div className="scroll mods-body" style={{ lineHeight: 1.6 }}>
-            <div className="cn" style={{ fontSize: 22, fontWeight: 700, marginBottom: 8 }}>Как устроен мод</div>
-            <div className="mods-tree">
-              <span>mod.json</span><span className="mut">название, автор, версия</span>
-              <span>scripts/main.js</span><span className="mut">код мода</span>
-              <span>data/items.json</span><span className="mut">предметы</span>
-              <span>data/vehicles.json</span><span className="mut">транспорт</span>
-              <span>map/имя_карты/</span><span className="mut">карты</span>
-              <span>textures/ sounds/</span><span className="mut">картинки и звуки</span>
+          <div className="empty" style={{ flex: 1 }}>
+            <Puzzle size={40} color="#c9922b" />
+            <div className="cn" style={{ fontSize: 22, fontWeight: 700 }}>Мод не выбран</div>
+            <div className="mut" style={{ fontSize: 14, maxWidth: 360 }}>
+              Выберите установленный мод слева, чтобы посмотреть описание и настройки, или установите новый архив (.zip / .fbmod)
             </div>
           </div>
         )}
@@ -191,7 +185,31 @@ export const ModsScreen: React.FC = () => {
             : <span className="mut">Native-моды выполняют произвольный код вместе с игрой и могут получить доступ к данным аккаунта. Устанавливайте только то, чему доверяете</span>}
         </div>
         <a className="btn btn-s" href={`${(import.meta as any).env?.BASE_URL || './'}mods/example-mod.zip`} download="example-mod.zip"><Download size={17} />Пример мода</a>
-        <button className="btn btn-p" onClick={() => inputRef.current?.click()} disabled={busy}><Upload size={17} />{busy ? 'Установка...' : 'Установить мод'}</button>
+        <label
+          tabIndex={0}
+          role="button"
+          className="btn btn-p"
+          style={{ cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.7 : 1 }}
+          onKeyDown={e => {
+            if (!busy && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              inputRef.current?.click();
+            }
+          }}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".zip,.fbmod,application/zip,application/x-zip-compressed"
+            multiple
+            disabled={busy}
+            aria-label="Установить мод"
+            onClick={e => { (e.currentTarget as HTMLInputElement).value = ''; }}
+            onChange={e => { void install(e.target.files); }}
+            style={{ position: 'fixed', left: '-9999px', top: 0, width: '1px', height: '1px', opacity: 0 }}
+          />
+          <Upload size={17} />{busy ? 'Установка...' : 'Установить мод'}
+        </label>
       </div>
     </div>
   );

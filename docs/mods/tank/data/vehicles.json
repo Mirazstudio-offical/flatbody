@@ -1,0 +1,72 @@
+{
+  "tank_t72": {
+    "base": "suv",
+    "id": "deal_tank_t72",
+    "type": "tank_t72",
+    "name": "T-72B3 Main Battle Tank",
+    "nameRu": "Т-72Б3 (ОБТ)",
+    "brand": "Уралвагонзавод",
+    "category": "special",
+    "classType": "Main Battle Tank (41.5t)",
+    "year": 2016,
+    "descriptionRu": "Основной боевой танк с 125-мм гладкоствольной пушкой 2А46М-5, автоматом заряжания, динамической защитой Контакт-5, сменными танковыми двигателями и КПП.",
+    "priceRub": 85000000,
+    "width": 38,
+    "length": 74,
+    "wheelBase": 48,
+    "mass": 41500,
+    "maxSpeed": 65,
+    "reverseMaxSpeed": 18,
+    "acceleration": 34,
+    "brakingForce": 280,
+    "friction": 0.986,
+    "turnSpeed": 1.85,
+    "maxSteerAngle": 0.42,
+    "minSteerAngle": 0.28,
+    "grip": 1.08,
+    "driftGrip": 0.94,
+    "topSpeedKmh": 65,
+    "powerHp": 840,
+    "accelSec": 9.5,
+    "displacementL": 38.88,
+    "engineSpec": "В-84МС V12 38.8L (840 л.с.)",
+    "driveType": "AWD",
+    "transmission": "MANUAL",
+    "gearRatios": [-3.8, 0, 5.4, 3.6, 2.5, 1.8, 1.32, 1.0, 0.78],
+    "finalDriveRatio": 4.6,
+    "hasTransferCase": false,
+    "powertrainCategory": "heavy",
+    "fuelType": "diesel",
+    "fuelTypeLabel": "Дизель / Многотопливный",
+    "tankCapacity": 1200,
+    "lpgCapacity": 0,
+    "fuelCapOffset": {
+      "localFFrac": -0.34,
+      "localRFrac": 0.44,
+      "isTrailer": false
+    },
+    "diffCapabilities": {
+      "supported": true,
+      "hasCenter": true,
+      "hasRear": true,
+      "hasFront": true,
+      "systemNameRu": "Жёсткие бортовые редукторы и БКП",
+      "driveLayoutRu": "Гусеничный привод (два борта)"
+    },
+    "bodyPanels": {
+      "hasHood": true,
+      "hasFrontBumper": false,
+      "hasRearBumper": false,
+      "hasFenders": false,
+      "hasDoors": false,
+      "hasTrunk": false
+    },
+    "availableColors": [
+      { "name": "Защитный оливковый", "hex": "#4b5838" },
+      { "name": "Парадный зелёный", "hex": "#354a2c" },
+      { "name": "Пустынный песок", "hex": "#a89367" },
+      { "name": "Зимний камуфляж", "hex": "#cbd5e1" },
+      { "name": "Городской графит", "hex": "#3f464d" }
+    ]
+  }
+}

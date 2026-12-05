@@ -1,0 +1,68 @@
+{
+  "tank_shell_apfsds": {
+    "base": "extinguisher_empty",
+    "name": "125mm APFSDS 3BM42 Mango",
+    "nameRu": "125-мм ОБПС ЗБМ42 «Манго»",
+    "category": "ammo",
+    "maxStack": 10,
+    "description": "125mm armor-piercing fin-stabilized discarding sabot projectile. Extreme velocity and penetration.",
+    "descriptionRu": "Бронебойный подкалиберный снаряд 125 мм. Сверхвысокая скорость, пробитие преград навылет, рикошет на малых углах.",
+    "weight": 7.0,
+    "usable": false
+  },
+  "tank_shell_he": {
+    "base": "extinguisher_empty",
+    "name": "125mm HE-FRAG 3OF26",
+    "nameRu": "125-мм ОФС ЗОФ26",
+    "category": "ammo",
+    "maxStack": 10,
+    "description": "125mm high-explosive fragmentation shell. Shockwave blast, shrapnel cone, fires and craters.",
+    "descriptionRu": "Осколочно-фугасный снаряд 125 мм. Мощная ударная волна, 22 осколка, поджог и разрушение преград.",
+    "weight": 23.0,
+    "usable": false
+  },
+  "tank_shell_heat": {
+    "base": "extinguisher_empty",
+    "name": "125mm HEAT-FS 3BK18M",
+    "nameRu": "125-мм КС ЗБК18М",
+    "category": "ammo",
+    "maxStack": 10,
+    "description": "125mm high-explosive anti-tank shaped-charge shell. Ignites vehicle fuel and engine compartments.",
+    "descriptionRu": "Кумулятивный невращающийся снаряд 125 мм. Прожигает броню и поджигает двигатель и топливный бак.",
+    "weight": 19.0,
+    "usable": false
+  },
+  "tank_shell_smoke": {
+    "base": "extinguisher_empty",
+    "name": "125mm Smoke 3D6",
+    "nameRu": "125-мм Дымовой ЗД17",
+    "category": "ammo",
+    "maxStack": 10,
+    "description": "125mm smoke-screening projectile. Deploys dense tactical concealment cloud.",
+    "descriptionRu": "Дымовой снаряд 125 мм. Ставит плотную дымовую завесу в точке падения.",
+    "weight": 16.0,
+    "usable": false
+  },
+  "tank_mg_belt": {
+    "base": "extinguisher_empty",
+    "name": "7.62x54R PKT Belt (250 rds)",
+    "nameRu": "Короб ПКТ 7.62×54R (250 патр.)",
+    "category": "ammo",
+    "maxStack": 6,
+    "description": "250-round linked belt box for the coaxial 7.62mm PKT tank machine gun.",
+    "descriptionRu": "Пулемётная лента на 250 патронов 7.62×54R для спаренного танкового ПКТ.",
+    "weight": 8.5,
+    "usable": false
+  },
+  "tank_repair_kit": {
+    "base": "extinguisher_empty",
+    "name": "Tank Field Repair Kit (ZIP)",
+    "nameRu": "Танковый ремкомплект ЗИП",
+    "category": "tool",
+    "maxStack": 4,
+    "description": "Heavy track tensioning wrench, master pins, and armor welding rods for field tank repair.",
+    "descriptionRu": "Ключ натяжения гусениц, траковые пальцы и электроды для полевого ремонта танка и МТО.",
+    "weight": 9.0,
+    "usable": false
+  }
+}

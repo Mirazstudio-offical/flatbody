@@ -204,7 +204,6 @@ a.btn{text-decoration:none;color:inherit}
 .mods-log{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap}
 .mods-actions{display:flex;gap:10px;flex:none}
 .mods-actions .btn{white-space:nowrap}
-.mods-tree{display:grid;grid-template-columns:auto 1fr;gap:8px 22px;font-size:15px}
 .gm[data-mob] .mods-list{left:28px;top:68px;width:calc((100% - 70px) * .43);height:calc(var(--sh) - 68px - 78px)}
 .gm[data-mob] .mods-info{left:calc(42px + (100% - 70px) * .43);top:68px;width:calc((100% - 70px) * .57);height:calc(var(--sh) - 68px - 78px);padding:14px 16px;gap:10px}
 .gm[data-mob] .mods-bar{left:28px;top:calc(var(--sh) - 64px);width:calc(100% - 56px)}
