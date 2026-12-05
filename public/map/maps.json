@@ -17,6 +17,24 @@
         "spawnPoints": 26,
         "railwayTracks": 16
       }
+    },
+    {
+      "id": "crash_test_grid",
+      "name": "Crash Test Grid",
+      "nameRu": "Полигон краш-тестов",
+      "description": "Испытательный полигон с разгонными прямыми, полосами торможения и слалома, ударными барьерами, грунтовым участком и площадкой для проверки управляемости.",
+      "manifest": "crash_test_grid/manifest.json",
+      "width": 9600,
+      "height": 7800,
+      "defaultSpawnId": "crash_paddock",
+      "thumb": "m7",
+      "stats": {
+        "roads": 12,
+        "buildings": 0,
+        "trees": 0,
+        "spawnPoints": 6,
+        "railwayTracks": 0
+      }
     }
   ]
 }
