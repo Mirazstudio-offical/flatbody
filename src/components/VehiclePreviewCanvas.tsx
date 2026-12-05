@@ -214,6 +214,36 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
     ctx.ellipse(0, 0, halfL * 1.05, halfW * 1.15, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    if ((config as any).isTrackedTank) {
+      const base = color || '#4b5838';
+      // Tracks
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(-halfL * 0.92, -halfW * 0.96, halfL * 1.84, halfW * 0.42);
+      ctx.fillRect(-halfL * 0.92, halfW * 0.54, halfL * 1.84, halfW * 0.42);
+      // Hull
+      ctx.fillStyle = base;
+      ctx.fillRect(-halfL * 0.96, -halfW * 0.74, halfL * 1.92, halfW * 1.48);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4 / scale;
+      ctx.strokeRect(-halfL * 0.96, -halfW * 0.74, halfL * 1.92, halfW * 1.48);
+      // Rear MTO grille
+      ctx.fillStyle = 'rgba(15,23,42,0.55)';
+      ctx.fillRect(-halfL * 0.85, -halfW * 0.58, halfL * 0.48, halfW * 1.16);
+      // Turret
+      ctx.fillStyle = base;
+      ctx.beginPath();
+      ctx.arc(3, 0, halfW * 0.76, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 125mm gun barrel
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(5, -1.8, halfL * 1.15, 3.6);
+      ctx.fillStyle = base;
+      ctx.fillRect(19, -2.4, 8, 4.8);
+      ctx.restore();
+      return;
+    }
+
     const isMachinery = isRoadMachinery(dummyCar.type);
     const isHeavyTruck = resolvedTruck || dummyCar.type === 'bus' || dummyCar.type === 'delivery_truck' || dummyCar.type === 'pickup_heavy';
     const isSport = dummyCar.type === 'sports' || dummyCar.type === 'supercar' || dummyCar.type === 'coupe_gt' || dummyCar.type === 'hatch_hot' || dummyCar.type === 'muscle' || dummyCar.type === 'muscle_classic';

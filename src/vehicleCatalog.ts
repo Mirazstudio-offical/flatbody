@@ -123,6 +123,16 @@ for (const entry of VEHICLE_CATALOG) {
   catalogCache.set(entry.type, entry);
 }
 
+export function rebuildVehicleCatalog(): void {
+  const next = Object.values(MASTER_VEHICLE_CONFIGS).map(toCatalogEntry);
+  VEHICLE_CATALOG.length = 0;
+  VEHICLE_CATALOG.push(...next);
+  catalogCache.clear();
+  for (const entry of VEHICLE_CATALOG) {
+    catalogCache.set(entry.type, entry);
+  }
+}
+
 export function getVehicleCatalogItem(type: string): VehicleCatalogEntry | undefined {
   return catalogCache.get(type);
 }

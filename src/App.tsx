@@ -143,7 +143,7 @@ import { getExcavatorGeometry, isExcavatorVehicle } from './excavatorSystem';
 import { toggleCraneHookAttach } from './physics';
 import { MainMenu } from './components/MainMenu';
 import { ModOverlay } from './components/ModOverlay';
-import { prepareMods, startMods, stopMods, frameMods, drawMods, hasRunningMods, getActiveModIds, type ModHost } from './mods/modSession';
+import { prepareMods, startMods, stopMods, frameMods, drawMods, hasRunningMods, getActiveModIds, refreshModCatalogs, type ModHost } from './mods/modSession';
 import { refreshModMaps } from './mods/modMaps';
 import { GameLoadingScreen, type LoadingScreenState } from './components/GameLoadingScreen';
 import { VehicleBoardMenu } from './components/VehicleBoardMenu';
@@ -3538,6 +3538,7 @@ export default function App() {
 
   useEffect(() => {
     void refreshModMaps();
+    void refreshModCatalogs();
     return () => stopMods();
   }, []);
 

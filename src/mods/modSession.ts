@@ -7,11 +7,12 @@
  */
 import { ITEM_CATALOG } from '../items';
 import { CAR_CONFIGS } from '../vehicleHelpers';
+import { rebuildVehicleCatalog } from '../vehicleCatalog';
 import { sound } from '../audio';
 import type { MapOverlay } from '../loadMap';
 import { applyOp, importValue, parsePath, WRITE_OPS, type Roots } from './bridge';
 import { readJson } from './modPackage';
-import { listMods, loadModData, storeModData, type InstalledMod } from './modStorage';
+import { listMods, loadModData, onModsChanged, storeModData, type InstalledMod } from './modStorage';
 import { buildMapOverlay } from './modMaps';
 import { NativeRuntime, type NativeHost } from './nativeRuntime';
 
@@ -127,11 +128,43 @@ function applyDataFile(mod: InstalledMod, file: string, catalog: 'items' | 'vehi
   }
 }
 
+function restoreCatalogOriginals() {
+  for (const o of originals.values()) {
+    if (o.existed) CATALOGS[o.catalog][o.key] = o.value;
+    else delete CATALOGS[o.catalog][o.key];
+  }
+  originals.clear();
+  rebuildVehicleCatalog();
+}
+
+export async function refreshModCatalogs(): Promise<void> {
+  if (host) return;
+  restoreCatalogOriginals();
+  const mods = (await listMods().catch(() => [])).filter(m => m.enabled);
+  if (host) return;
+  for (const mod of mods) {
+    try {
+      applyDataFile(mod, 'data/items.json', 'items');
+      applyDataFile(mod, 'data/vehicles.json', 'vehicles');
+    } catch (e: any) {
+      log(mod.id, 'error', String(e?.message || e));
+    }
+  }
+  rebuildVehicleCatalog();
+  emit();
+}
+
+onModsChanged(() => {
+  if (!host) void refreshModCatalogs();
+});
+
 export async function prepareMods(): Promise<MapOverlay | undefined> {
   stopMods();
   const mine = generation;
   const mods = (await listMods().catch(() => [])).filter(m => m.enabled);
-  if (mine !== generation || !mods.length) return undefined;
+  if (mine !== generation) return undefined;
+  restoreCatalogOriginals();
+  if (!mods.length) return undefined;
   prepared = mods;
   for (const mod of mods) {
     modLogs.delete(mod.id);
@@ -142,6 +175,7 @@ export async function prepareMods(): Promise<MapOverlay | undefined> {
       log(mod.id, 'error', String(e?.message || e));
     }
   }
+  rebuildVehicleCatalog();
   emit();
   return buildMapOverlay(mods);
 }
@@ -154,13 +188,10 @@ export function stopMods(): void {
   host = null;
   panels = [];
   dirtyStatic.clear();
-  for (const o of originals.values()) {
-    if (o.existed) CATALOGS[o.catalog][o.key] = o.value;
-    else delete CATALOGS[o.catalog][o.key];
-  }
-  originals.clear();
+  restoreCatalogOriginals();
   removeInputListeners();
   emit();
+  void refreshModCatalogs();
 }
 
 function dispose(r: Running) {

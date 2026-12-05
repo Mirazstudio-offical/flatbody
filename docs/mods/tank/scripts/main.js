@@ -193,7 +193,28 @@ game.on('start', async () => {
     persistedTanks = {};
   }
   attachDomListeners();
-  await game.notify('Т-72Б3 ОБТ активен. Нажмите [Вызвать Т-72Б3] или F8');
+  const activeTank = getActivePlayerTank();
+  if (activeTank && activeTank._tank) {
+    const t = activeTank._tank;
+    applyTankPowertrain(activeTank, t, t.engineId, t.transmissionId);
+    if (activeTank.fuelSystem) {
+      activeTank.fuelSystem.maxFuel = 1200;
+      activeTank.fuelSystem.currentFuel = Math.max(activeTank.fuelSystem.currentFuel || 0, 1200);
+      activeTank.fuelSystem.fuelType = 'diesel';
+    }
+    const player = game.core.player;
+    const hasShell = player && Array.isArray(player.inventory) && player.inventory.some(it => it && String(it.itemId).startsWith('tank_shell_'));
+    if (!hasShell) {
+      await game.giveItem('tank_shell_apfsds', 4);
+      await game.giveItem('tank_shell_he', 4);
+      await game.giveItem('tank_shell_heat', 2);
+      await game.giveItem('tank_mg_belt', 1);
+      await game.giveItem('tank_repair_kit', 1);
+    }
+    await game.notify('Т-72Б3 готов к бою: ЛКМ — 125-мм пушка, ПКМ — ПКТ, 1-4 — снаряды, G — стабилизатор');
+  } else {
+    await game.notify('Т-72Б3 ОБТ активен. Нажмите [Вызвать Т-72Б3] или F8');
+  }
 });
 
 game.on('key', async (code, down) => {

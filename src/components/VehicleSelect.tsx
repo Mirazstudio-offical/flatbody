@@ -4,6 +4,8 @@ import { ShadowHost, attachStageFit } from './ShadowHost';
 import { useTopmostEscape } from './gameUi';
 import { VehiclePreviewCanvas } from './VehiclePreviewCanvas';
 import { VEHICLE_CATALOG, type VehicleCatalogEntry, type VehicleCategory } from '../vehicleCatalog';
+import { refreshModCatalogs } from '../mods/modSession';
+import { onModsChanged } from '../mods/modStorage';
 import { CAR_CONFIGS, getVehicleDriveType } from '../vehicleHelpers';
 import {
   ENGINE_VARIANTS,
@@ -108,6 +110,7 @@ const Fact: React.FC<{ l: string; v: string }> = ({ l, v }) => (<div className="
 export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, spawnLocations, onBack, onStart }) => {
   const activeSpawnLocations = spawnLocations && spawnLocations.length > 0 ? spawnLocations : SPAWN_LOCATIONS;
   const [filt, setFilt] = useState<'all' | VehicleCategory>('all');
+  const [catalogTick, setCatalogTick] = useState(0);
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'cars' | 'cfgs'>('cars');
   const [pvHoodOpen, setPvHoodOpen] = useState(false);
@@ -138,6 +141,12 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
 
   useLayoutEffect(() => attachStageFit(() => wrapRef.current, () => gmRef.current), []);
   useEffect(() => { const t = window.setTimeout(() => setAnimate(false), 900); return () => window.clearTimeout(t); }, []);
+  useEffect(() => {
+    let alive = true;
+    void refreshModCatalogs().then(() => { if (alive) setCatalogTick(t => t + 1); });
+    const off = onModsChanged(() => { void refreshModCatalogs().then(() => { if (alive) setCatalogTick(t => t + 1); }); });
+    return () => { alive = false; off(); };
+  }, []);
 
   const vis = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -145,7 +154,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
       .map((c, i) => ({ c, i }))
       .filter(({ c }) => (filt === 'all' || c.category === filt)
         && (!q || c.nameRu.toLowerCase().includes(q) || c.brand.toLowerCase().includes(q) || c.classType.toLowerCase().includes(q)));
-  }, [filt, query]);
+  }, [filt, query, catalogTick]);
 
   // keep the selection inside the filtered list (like the mock-up does)
   useEffect(() => {
