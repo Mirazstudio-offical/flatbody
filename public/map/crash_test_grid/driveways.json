@@ -1,0 +1,20 @@
+{
+  "driveways": [
+    {
+      "id": "grid_mud_pad",
+      "x": 350,
+      "y": 2700,
+      "width": 2200,
+      "height": 250,
+      "type": "dirt"
+    },
+    {
+      "id": "grid_gravel_pad",
+      "x": 350,
+      "y": 3330,
+      "width": 2200,
+      "height": 250,
+      "type": "gravel"
+    }
+  ]
+}
