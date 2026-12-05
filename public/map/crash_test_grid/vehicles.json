@@ -3,8 +3,8 @@
     {
       "id": "grid_impact_target_sedan",
       "type": "sedan",
-      "x": 7400,
-      "y": 3450,
+      "x": 3700,
+      "y": 1725,
       "angle": 1.57079632679,
       "speed": 0,
       "vx": 0,
@@ -20,8 +20,8 @@
     {
       "id": "grid_impact_target_hatchback",
       "type": "hatchback",
-      "x": 7100,
-      "y": 3700,
+      "x": 3550,
+      "y": 1850,
       "angle": -0.78539816339,
       "speed": 0,
       "vx": 0,

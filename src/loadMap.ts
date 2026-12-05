@@ -429,10 +429,10 @@ export const BUILTIN_MAPS_FALLBACK: MapCatalogEntry[] = [
     name: 'Crash Test Grid',
     nameRu: 'Полигон краш-тестов',
     description:
-      'Испытательный полигон с разгонными прямыми, полосами торможения и слалома, ударными барьерами, грунтовым участком и площадкой для проверки управляемости.',
+      'Компактный испытательный полигон в стиле Gridmap: скоростные заезды, фронтальные и смещённые удары, слалом, площадка управляемости и грунтовый сектор.',
     manifest: 'crash_test_grid/manifest.json',
-    width: 9600,
-    height: 7800,
+    width: 4800,
+    height: 3900,
     defaultSpawnId: 'crash_paddock',
     thumb: 'm7',
     stats: {

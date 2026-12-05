@@ -4,8 +4,8 @@
       "id": "crash_paddock",
       "nameRu": "Паддок",
       "nameEn": "Test Paddock",
-      "x": 1150,
-      "y": 1100,
+      "x": 575,
+      "y": 550,
       "description": "Стартовая площадка и выезд на испытательные трассы.",
       "iconKey": "industrial"
     },
@@ -13,8 +13,8 @@
       "id": "crash_acceleration",
       "nameRu": "Разгонная прямая",
       "nameEn": "Acceleration Straight",
-      "x": 1100,
-      "y": 2250,
+      "x": 550,
+      "y": 1125,
       "description": "Длинная прямая для разгона, проверки максимальной скорости и тормозов.",
       "iconKey": "industrial"
     },
@@ -22,8 +22,8 @@
       "id": "crash_front_impact",
       "nameRu": "Фронтальный удар",
       "nameEn": "Frontal Impact Lane",
-      "x": 1100,
-      "y": 3450,
+      "x": 550,
+      "y": 1725,
       "description": "Полоса с неподвижной преградой для испытаний фронтального столкновения.",
       "iconKey": "industrial"
     },
@@ -31,8 +31,8 @@
       "id": "crash_slalom",
       "nameRu": "Слалом",
       "nameEn": "Slalom Course",
-      "x": 1100,
-      "y": 4650,
+      "x": 550,
+      "y": 2325,
       "description": "Конусная трасса для проверки переставки и боковой устойчивости.",
       "iconKey": "industrial"
     },
@@ -40,8 +40,8 @@
       "id": "crash_rough_road",
       "nameRu": "Грунтовый участок",
       "nameEn": "Rough Road",
-      "x": 1100,
-      "y": 5850,
+      "x": 550,
+      "y": 2925,
       "description": "Грунтовая полоса для проверки поведения подвески и сцепления.",
       "iconKey": "industrial"
     },
@@ -49,8 +49,8 @@
       "id": "crash_handling",
       "nameRu": "Площадка управляемости",
       "nameEn": "Handling Pad",
-      "x": 5200,
-      "y": 4650,
+      "x": 2600,
+      "y": 2325,
       "description": "Замкнутый маршрут и открытая площадка для проверки управляемости.",
       "iconKey": "industrial"
     }

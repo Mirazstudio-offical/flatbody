@@ -3,10 +3,10 @@
   "id": "crash_test_grid",
   "name": "Crash Test Grid",
   "nameRu": "Полигон краш-тестов",
-  "description": "Испытательный полигон с разгонными прямыми, полосами торможения и слалома, ударными барьерами, грунтовым участком и площадкой для проверки управляемости.",
+  "description": "Компактный испытательный полигон в стиле Gridmap: скоростные заезды, фронтальные и смещённые удары, слалом, площадка управляемости и грунтовый сектор.",
   "defaultSpawnId": "crash_paddock",
-  "width": 9600,
-  "height": 7800,
+  "width": 4800,
+  "height": 3900,
   "weather": "clear",
   "thumb": "m7",
   "stats": {
@@ -21,6 +21,8 @@
     "props": "props.json",
     "vehicles": "vehicles.json",
     "guardrails": "guardrails.json",
-    "spawns": "spawns.json"
+    "spawns": "spawns.json",
+    "parkings": "parkings.json",
+    "driveways": "driveways.json"
   }
 }
