@@ -2220,7 +2220,27 @@ export interface SkidMark {
   treadPattern?: 'street' | 'offroad' | 'heavy_lug' | 'slick';
 }
 
-export type FluidStainType = 'oil' | 'coolant' | 'fuel' | 'sand' | 'soil' | 'water' | 'sewage' | 'snow_footprint' | 'blood';
+export type FluidStainType =
+  | 'oil'
+  | 'coolant'
+  | 'fuel'
+  | 'diesel'
+  | 'brake_fluid'
+  | 'washer_fluid'
+  | 'culinary_oil'
+  | 'alcohol'
+  | 'wine'
+  | 'beer'
+  | 'milk'
+  | 'coffee_tea'
+  | 'juice_sauce'
+  | 'detergent'
+  | 'sand'
+  | 'soil'
+  | 'water'
+  | 'sewage'
+  | 'snow_footprint'
+  | 'blood';
 
 export interface FluidStain {
   id: string;

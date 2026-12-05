@@ -1,4 +1,4 @@
-import { InventoryItem, Player, GameWorld, Vehicle, ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes } from './types';
+import { InventoryItem, Player, GameWorld, Vehicle, ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes, FluidStainType } from './types';
 export type { ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes };
 import { sound } from './audio';
 import { addPlayerNotification } from './items';
@@ -100,7 +100,7 @@ export interface LiquidDef {
   };
   tasteMessages?: string[];
   toxicWarning?: string;
-  stainType?: 'fuel' | 'oil' | 'sand' | 'water' | 'antifreeze';
+  stainType?: FluidStainType | 'antifreeze';
 }
 
 export type LiquidCookingMedium = 'water' | 'oil' | 'alcohol' | 'sugar' | 'acid' | 'non_culinary' | 'granular';
@@ -140,7 +140,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#b45309',
     effects: { thirst: 35, energy: 10, sleepiness: -5, soothePanic: 35 },
     tasteMessages: ['Ароматный заваренный чай', 'Приятный терпкий вкус чая'],
-    stainType: 'water'
+    stainType: 'coffee_tea'
   },
   coffee: {
     id: 'coffee',
@@ -153,7 +153,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#78350f',
     effects: { thirst: 15, energy: 35, sleepiness: -35, soothePanic: 20 },
     tasteMessages: ['Бодрящий крепкий кофе с плотной пенкой', 'Насыщенный аромат свежесваренной арабики'],
-    stainType: 'water'
+    stainType: 'coffee_tea'
   },
   energy_drink: {
     id: 'energy_drink',
@@ -166,7 +166,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#84cc16',
     effects: { thirst: 20, energy: 55, sleepiness: -50, hunger: 5, soothePanic: 10 },
     tasteMessages: ['Кисло-сладкий цитрусовый вкус энергетика', 'Взрывной заряд таурина и кофеина'],
-    stainType: 'water'
+    stainType: 'beer'
   },
   cola: {
     id: 'cola',
@@ -179,7 +179,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#451a03',
     effects: { thirst: 25, energy: 15, hunger: 10, soothePanic: 15 },
     tasteMessages: ['Сладкая шипящая кола', 'Классический карамельно-газированный вкус'],
-    stainType: 'water'
+    stainType: 'coffee_tea'
   },
   juice: {
     id: 'juice',
@@ -192,7 +192,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#ea580c',
     effects: { thirst: 30, hunger: 15, health: 5, soothePanic: 20 },
     tasteMessages: ['Натуральный сладкий фруктово-ягодный сок', 'Сочный витаминный вкус мякоти'],
-    stainType: 'water'
+    stainType: 'juice_sauce'
   },
   milk: {
     id: 'milk',
@@ -205,7 +205,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#f8fafc',
     effects: { thirst: 25, hunger: 30, health: 5, soothePanic: 30 },
     tasteMessages: ['Нежное свежее цельное молоко', 'Мягкий сливочный вкус молока'],
-    stainType: 'water'
+    stainType: 'milk'
   },
   dairy_fermented: {
     id: 'dairy_fermented',
@@ -218,7 +218,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#f8fafc',
     effects: { thirst: 20, hunger: 32, health: 10, energy: 18, soothePanic: 22 },
     tasteMessages: ['Натуральный кисломолочный продукт со сливочной кислинкой'],
-    stainType: 'water'
+    stainType: 'milk'
   },
   kvas: {
     id: 'kvas',
@@ -231,7 +231,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#92400e',
     effects: { thirst: 35, energy: 10, hunger: 10, soothePanic: 25 },
     tasteMessages: ['Освежающий ядреный квас из бочки', 'Хлебная кислинка и плотная пена'],
-    stainType: 'water'
+    stainType: 'beer'
   },
   beer: {
     id: 'beer',
@@ -244,7 +244,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#eab308',
     effects: { thirst: 15, alcohol: 15, sleepiness: 15, soothePanic: 40 },
     tasteMessages: ['Освежающее хмельное пиво с легкой солодовой горчинкой'],
-    stainType: 'water'
+    stainType: 'beer'
   },
   vodka: {
     id: 'vodka',
@@ -257,7 +257,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#e2e8f0',
     effects: { alcohol: 45, health: -5, soothePanic: 60 },
     tasteMessages: ['Обжигающий крепкий глоток спиртного'],
-    stainType: 'water'
+    stainType: 'alcohol'
   },
   wine: {
     id: 'wine',
@@ -270,7 +270,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#881337',
     effects: { thirst: 15, alcohol: 12, soothePanic: 35 },
     tasteMessages: ['Благородный букет виноградного вина'],
-    stainType: 'water'
+    stainType: 'wine'
   },
   honey: {
     id: 'honey',
@@ -283,7 +283,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#d97706',
     effects: { hunger: 45, energy: 35, thirst: 5, health: 14, soothePanic: 30 },
     tasteMessages: ['Густой ароматный натуральный мёд тает на языке...', 'Сладкий тягучий мёд согревает горло.'],
-    stainType: 'water'
+    stainType: 'culinary_oil'
   },
   broth: {
     id: 'broth',
@@ -296,7 +296,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#b45309',
     effects: { hunger: 55, thirst: 35, energy: 20, health: 15, soothePanic: 40 },
     tasteMessages: ['Наваристый горячий бульон с пряностями и кореньями...', 'Сытный согревающий суповой бульон.'],
-    stainType: 'water'
+    stainType: 'coffee_tea'
   },
   caviar: {
     id: 'caviar',
@@ -310,7 +310,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#ea580c',
     effects: { hunger: 58, energy: 28, health: 22, soothePanic: 45 },
     tasteMessages: ['Нежная отборная икра с насыщенным деликатесным вкусом...'],
-    stainType: 'water'
+    stainType: 'juice_sauce'
   },
   jam: {
     id: 'jam',
@@ -323,7 +323,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#be123c',
     effects: { hunger: 40, energy: 30, thirst: 5, health: 12, soothePanic: 28 },
     tasteMessages: ['Сладкое ароматное домашнее варенье на сахарном сиропе...'],
-    stainType: 'water'
+    stainType: 'juice_sauce'
   },
   pickles: {
     id: 'pickles',
@@ -349,7 +349,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#b45309',
     effects: { hunger: 55, energy: 22, health: 12, soothePanic: 25 },
     tasteMessages: ['Сытные консервы автоклавной стерилизации в собственном соку.'],
-    stainType: 'oil'
+    stainType: 'coffee_tea'
   },
   puree: {
     id: 'puree',
@@ -362,7 +362,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#dc2626',
     effects: { hunger: 38, energy: 20, health: 10, soothePanic: 20 },
     tasteMessages: ['Густая однородная кулинарная паста и уваренное пюре.'],
-    stainType: 'water'
+    stainType: 'juice_sauce'
   },
   rendered_fat: {
     id: 'rendered_fat',
@@ -375,7 +375,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#fef3c7',
     effects: { hunger: 45, energy: 22, health: 6 },
     tasteMessages: ['Сытный вытопленный кулинарный жир для жарки и заправки блюд.'],
-    stainType: 'oil'
+    stainType: 'culinary_oil'
   },
   oil_culinary: {
     id: 'oil_culinary',
@@ -388,7 +388,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#eab308',
     effects: { hunger: 22, health: 4 },
     tasteMessages: ['Маслянистое растительное масло отжима для жарки и заправки.'],
-    stainType: 'oil'
+    stainType: 'culinary_oil'
   },
   vinegar: {
     id: 'vinegar',
@@ -401,7 +401,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#fef08a',
     effects: { thirst: -8, hunger: 4 },
     tasteMessages: ['Кисло-пряный кулинарный уксус для маринадов и заправок.'],
-    stainType: 'water'
+    stainType: 'alcohol'
   },
   sauce: {
     id: 'sauce',
@@ -414,7 +414,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#dc2626',
     effects: { hunger: 18, energy: 10, soothePanic: 15 },
     tasteMessages: ['Насыщенный пряный соус для заправки и подачи блюд.'],
-    stainType: 'water'
+    stainType: 'juice_sauce'
   },
   syrup_sweet: {
     id: 'syrup_sweet',
@@ -427,7 +427,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#fef9c3',
     effects: { hunger: 40, energy: 32, soothePanic: 35 },
     tasteMessages: ['Густой сладкий уваренный сироп и сгущённое лакомство.'],
-    stainType: 'water'
+    stainType: 'culinary_oil'
   },
   dry_mix: {
     id: 'dry_mix',
@@ -818,7 +818,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#be123c',
     effects: { health: 2 },
     tasteMessages: ['Концентрированный натуральный пищевой пигмент.'],
-    stainType: 'water'
+    stainType: 'juice_sauce'
   },
   botanical_extract: {
     id: 'botanical_extract',
@@ -831,7 +831,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#991b1b',
     effects: { thirst: 8, health: 10, energy: 8, soothePanic: 15 },
     tasteMessages: ['Концентрированная растительная вытяжка из плодов и трав.'],
-    stainType: 'water'
+    stainType: 'juice_sauce'
   },
   essential_oil: {
     id: 'essential_oil',
@@ -844,7 +844,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     color: '#fbbf24',
     effects: { energy: 10, soothePanic: 25 },
     tasteMessages: ['Высококонцентрированное душистое эфирное масло.'],
-    stainType: 'oil'
+    stainType: 'culinary_oil'
   },
   medical_solution: {
     id: 'medical_solution',
@@ -858,7 +858,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     effects: { health: 20, soothePanic: 20 },
     tasteMessages: ['Фармацевтический препарат для первой помощи и лечения.'],
     toxicWarning: 'Медицинский препарат. Применять согласно назначению.',
-    stainType: 'water'
+    stainType: 'alcohol'
   },
   gasoline_95: {
     id: 'gasoline_95',
@@ -918,7 +918,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     isFlammable: true,
     color: '#a16207',
     toxicWarning: 'Тяжелое дизельное топливо! Не предназначено для питья.',
-    stainType: 'fuel'
+    stainType: 'diesel'
   },
   motor_oil: {
     id: 'motor_oil',
@@ -942,7 +942,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     isFlammable: false,
     color: '#ec4899',
     toxicWarning: 'Осторожно: антифриз на основе этиленгликоля — СМЕРТЕЛЬНЫЙ ЯД!',
-    stainType: 'antifreeze'
+    stainType: 'coolant'
   },
   brake_fluid: {
     id: 'brake_fluid',
@@ -954,7 +954,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     isFlammable: false,
     color: '#facc15',
     toxicWarning: 'Химически агрессивная тормозная жидкость! ЯД!',
-    stainType: 'antifreeze'
+    stainType: 'brake_fluid'
   },
   washer_fluid: {
     id: 'washer_fluid',
@@ -966,7 +966,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     isFlammable: false,
     color: '#3b82f6',
     toxicWarning: 'Незамерзающая жидкость со спиртом и ПАВ! Пить нельзя.',
-    stainType: 'water'
+    stainType: 'washer_fluid'
   },
   detergent: {
     id: 'detergent',
@@ -979,7 +979,7 @@ export const LIQUID_REGISTRY: Record<LiquidId, LiquidDef> = {
     isGranular: true,
     color: '#e0f2fe',
     toxicWarning: 'Бытовое моющее средство. Предназначено для стиральной машины.',
-    stainType: 'water'
+    stainType: 'detergent'
   },
   sand: {
     id: 'sand',
@@ -5916,19 +5916,113 @@ export function updateHybridContainerInteraction(
   return changed;
 }
 
+export function resolveLiquidStainType(
+  liquidId: LiquidId | string | null | undefined,
+  attributes?: FluidSubstanceAttributes
+): FluidStainType {
+  if (!liquidId) return 'water';
+  const def = LIQUID_REGISTRY[liquidId as LiquidId];
+  if (attributes?.physicalForm === 'dry' && liquidId === 'sand') return 'sand';
+  if (!def || !def.stainType) return 'water';
+  if (def.stainType === 'antifreeze') return 'coolant';
+  if (def.stainType === 'sand' && attributes?.physicalForm === 'liquid') return 'water';
+  return def.stainType as FluidStainType;
+}
+
+export function spawnLiquidGroundStain(
+  world: GameWorld,
+  x: number,
+  y: number,
+  stainType: FluidStainType,
+  amountMl: number = 500,
+  splashAngle?: number,
+  dropletColor?: string
+): void {
+  if (!world.stains) world.stains = [];
+  const scale = Math.max(0.55, Math.min(1.6, Math.sqrt(Math.max(100, amountMl) / 500)));
+  const startR = Math.round(14 * scale + Math.random() * 6);
+  const maxR = Math.round(48 * scale + 20);
+  const baseAlpha =
+    stainType === 'oil' || stainType === 'blood' || stainType === 'milk' || stainType === 'sewage'
+      ? 0.85
+      : stainType === 'water' || stainType === 'alcohol'
+        ? 0.68
+        : 0.78;
+
+  const existingStain = world.stains.find(
+    st => st.type === stainType && Math.hypot(st.x - x, st.y - y) < 36
+  );
+  if (existingStain) {
+    existingStain.radius = Math.min(85, existingStain.radius + 10 * scale);
+    existingStain.maxRadius = Math.max(existingStain.maxRadius, maxR);
+    existingStain.alpha = Math.min(0.92, Math.max(existingStain.alpha, baseAlpha));
+    existingStain.life = 0;
+  } else {
+    world.stains.push({
+      id: `stain_${stainType}_${Date.now()}_${Math.random()}`,
+      x,
+      y,
+      radius: startR,
+      maxRadius: maxR,
+      type: stainType,
+      alpha: baseAlpha,
+      life: 0,
+      maxLife: stainType === 'water' || stainType === 'alcohol' ? 180 : 540,
+      onFire: false,
+      fireIntensity: 0
+    });
+  }
+
+  if (world.particles && dropletColor) {
+    const dir = splashAngle ?? Math.random() * Math.PI * 2;
+    for (let i = 0; i < 6; i++) {
+      const pAngle = dir + (Math.random() * 0.8 - 0.4);
+      const pSpeed = 24 + Math.random() * 44;
+      world.particles.push({
+        x,
+        y,
+        vx: Math.cos(pAngle) * pSpeed,
+        vy: Math.sin(pAngle) * pSpeed,
+        radius: 1.6 + Math.random() * 1.6,
+        color: dropletColor,
+        alpha: 0.88,
+        life: 0,
+        maxLife: 0.34,
+        type: 'debris',
+        debrisSubtype: 'liquid_drop',
+        z: 0.7 + Math.random() * 0.5,
+        vz: 8 + Math.random() * 12
+      });
+    }
+  }
+}
+
 /**
  * Drains ONLY the liquid phase from a hybrid container, leaving all solid items inside (still wet/coated!).
  */
 export function drainLiquidFromContainer(
-  container: InventoryItem
+  container: InventoryItem,
+  world?: GameWorld,
+  player?: Player
 ): { drainedMl: number; liquidNameRu: string } {
   if (!container.fluidStorage) {
     return { drainedMl: 0, liquidNameRu: '' };
   }
   const storage = container.fluidStorage;
   const drainedMl = Math.round(storage.currentMl || 0);
-  const liqDef = storage.liquidId ? LIQUID_REGISTRY[storage.liquidId as LiquidId] : undefined;
+  const liqId = storage.liquidId as LiquidId | null;
+  const liqDef = liqId ? LIQUID_REGISTRY[liqId] : undefined;
   const liquidNameRu = storage.attributes?.varietyRu || liqDef?.nameRu || storage.liquidId || 'Жидкость';
+
+  if (drainedMl > 0 && world && player && !player.isInsideBuilding) {
+    const stainType = resolveLiquidStainType(liqId, storage.attributes);
+    if (stainType !== 'snow_footprint') {
+      const angle = player.aimAngle !== undefined ? player.aimAngle : (player.angle || 0);
+      const sx = player.x + Math.cos(angle) * 20;
+      const sy = player.y + Math.sin(angle) * 20;
+      spawnLiquidGroundStain(world, sx, sy, stainType, drainedMl, angle, liqDef?.color || '#38bdf8');
+    }
+  }
 
   storage.currentMl = 0;
   storage.liquidId = null;
@@ -7446,15 +7540,11 @@ export function handlePourNonDrinkableFluid(
       const angle = player.aimAngle !== undefined ? player.aimAngle : (player.angle || 0);
       const stainX = player.x + Math.cos(angle) * 22;
       const stainY = player.y + Math.sin(angle) * 22;
-      const stainType = liquid.stainType === 'oil'
-        ? 'oil'
-        : (liquid.stainType === 'fuel'
-          ? 'fuel'
-          : (liquid.stainType === 'antifreeze' ? 'coolant' : 'water'));
+      const stainType = resolveLiquidStainType(storage.liquidId, storage.attributes);
 
       if (!world.stains) world.stains = [];
 
-      let existingStain = world.stains.find(st => st.type === stainType && Math.hypot(st.x - stainX, st.y - stainY) < 40);
+      const existingStain = world.stains.find(st => st.type === stainType && Math.hypot(st.x - stainX, st.y - stainY) < 40);
       if (existingStain) {
         existingStain.radius = Math.min(85, existingStain.radius + 15);
         existingStain.life = 0;
@@ -7465,7 +7555,7 @@ export function handlePourNonDrinkableFluid(
           y: stainY,
           radius: 24,
           maxRadius: 75,
-          type: stainType as any,
+          type: stainType,
           alpha: 0.85,
           life: 0,
           maxLife: 600,

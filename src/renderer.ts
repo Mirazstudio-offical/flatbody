@@ -4440,6 +4440,140 @@ export class GameRenderer {
           ctx.fill();
           ctx.restore();
         }
+      } else if (stain.type === 'diesel') {
+        // Heavy straw-amber-olive distillate puddle with broad oily halo
+        const grad = safeRadialGradient(ctx, -rx * 0.12, -ry * 0.12, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(62, 52, 18, ${Math.min(0.88, stainAlpha * 0.82)})`);
+        grad.addColorStop(0.55, `rgba(112, 86, 22, ${stainAlpha * 0.68})`);
+        grad.addColorStop(0.84, `rgba(146, 114, 34, ${stainAlpha * 0.44})`);
+        grad.addColorStop(0.95, `rgba(98, 92, 56, ${stainAlpha * 0.24})`);
+        grad.addColorStop(1, `rgba(98, 92, 56, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
+      } else if (stain.type === 'culinary_oil') {
+        // Translucent golden-amber triglyceride lens with bright amber rim
+        const grad = safeRadialGradient(ctx, -rx * 0.14, -ry * 0.14, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(217, 152, 22, ${stainAlpha * 0.56})`);
+        grad.addColorStop(0.58, `rgba(234, 179, 32, ${stainAlpha * 0.46})`);
+        grad.addColorStop(0.86, `rgba(250, 204, 72, ${stainAlpha * 0.34})`);
+        grad.addColorStop(1, `rgba(250, 204, 72, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
+      } else if (stain.type === 'alcohol') {
+        // Ultra-low-tension volatile spirit film: clear wet darkening + cool outer halo
+        const grad = safeRadialGradient(ctx, -rx * 0.08, -ry * 0.08, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(20, 30, 44, ${stainAlpha * 0.32})`);
+        grad.addColorStop(0.68, `rgba(28, 42, 58, ${stainAlpha * 0.26})`);
+        grad.addColorStop(0.92, `rgba(148, 178, 204, ${stainAlpha * 0.18})`);
+        grad.addColorStop(1, `rgba(148, 178, 204, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
+      } else if (stain.type === 'wine') {
+        // Deep ruby-garnet grape wine pool with burgundy core & magenta edge
+        const grad = safeRadialGradient(ctx, -rx * 0.12, -ry * 0.12, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(68, 8, 26, ${Math.min(0.90, stainAlpha * 0.86)})`);
+        grad.addColorStop(0.58, `rgba(116, 18, 46, ${stainAlpha * 0.72})`);
+        grad.addColorStop(0.86, `rgba(148, 32, 64, ${stainAlpha * 0.46})`);
+        grad.addColorStop(1, `rgba(110, 20, 44, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
+      } else if (stain.type === 'beer') {
+        // Sparkling translucent amber-gold beer / kvas with micro-foam collar
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(168, 102, 16, ${stainAlpha * 0.64})`);
+        grad.addColorStop(0.62, `rgba(208, 140, 24, ${stainAlpha * 0.54})`);
+        grad.addColorStop(0.88, `rgba(244, 212, 128, ${stainAlpha * 0.42})`);
+        grad.addColorStop(0.96, `rgba(254, 249, 224, ${stainAlpha * 0.34})`);
+        grad.addColorStop(1, `rgba(254, 249, 224, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
+      } else if (stain.type === 'juice_sauce') {
+        // Dense crimson-orange fruit juice / puree / jam / sauce pool
+        const grad = safeRadialGradient(ctx, -rx * 0.12, -ry * 0.12, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(154, 28, 18, ${Math.min(0.92, stainAlpha * 0.88)})`);
+        grad.addColorStop(0.58, `rgba(204, 48, 24, ${stainAlpha * 0.76})`);
+        grad.addColorStop(0.86, `rgba(224, 78, 36, ${stainAlpha * 0.48})`);
+        grad.addColorStop(1, `rgba(180, 40, 20, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
+      } else if (stain.type === 'brake_fluid') {
+        // DOT-4 polyglycol-ether syrupy warm gold-amber fluid
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(164, 120, 18, ${stainAlpha * 0.72})`);
+        grad.addColorStop(0.60, `rgba(206, 160, 28, ${stainAlpha * 0.58})`);
+        grad.addColorStop(0.88, `rgba(240, 200, 68, ${stainAlpha * 0.36})`);
+        grad.addColorStop(1, `rgba(240, 200, 68, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
+      } else if (stain.type === 'washer_fluid') {
+        // Non-freezing icy sapphire-cerulean alcohol-surfactant washer fluid
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(24, 108, 198, ${stainAlpha * 0.64})`);
+        grad.addColorStop(0.60, `rgba(48, 146, 232, ${stainAlpha * 0.52})`);
+        grad.addColorStop(0.88, `rgba(125, 211, 252, ${stainAlpha * 0.34})`);
+        grad.addColorStop(1, `rgba(125, 211, 252, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
+      } else if (stain.type === 'milk') {
+        // High-albedo opaque white Mie-scattering milk / kefir with bluish whey rim
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(248, 250, 252, ${Math.min(0.95, stainAlpha * 0.92)})`);
+        grad.addColorStop(0.62, `rgba(238, 244, 248, ${stainAlpha * 0.84})`);
+        grad.addColorStop(0.86, `rgba(206, 224, 238, ${stainAlpha * 0.54})`);
+        grad.addColorStop(1, `rgba(196, 216, 232, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
+      } else if (stain.type === 'coffee_tea') {
+        // Rich dark espresso-mahogany / amber-tea translucent beverage puddle
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(42, 18, 8, ${Math.min(0.90, stainAlpha * 0.84)})`);
+        grad.addColorStop(0.58, `rgba(88, 42, 16, ${stainAlpha * 0.72})`);
+        grad.addColorStop(0.86, `rgba(144, 78, 28, ${stainAlpha * 0.44})`);
+        grad.addColorStop(1, `rgba(144, 78, 28, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
+      } else if (stain.type === 'detergent') {
+        // Pearlescent cyan-aqua surfactant gel + bright soapy foam collar
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(56, 178, 206, ${stainAlpha * 0.68})`);
+        grad.addColorStop(0.62, `rgba(128, 218, 238, ${stainAlpha * 0.58})`);
+        grad.addColorStop(0.88, `rgba(236, 252, 255, ${stainAlpha * 0.48})`);
+        grad.addColorStop(1, `rgba(236, 252, 255, 0)`);
+
+        ctx.fillStyle = grad;
+        this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+        ctx.fill();
+
       } else if (stain.type === 'sewage') {
         // Murky olive-brown sewage & municipal sludge pool with dark organic sediment meniscus
         const grad = safeRadialGradient(ctx, -rx * 0.1, -ry * 0.1, 0, 0, 0, rx);
@@ -8968,13 +9102,12 @@ export class GameRenderer {
    *     128 = MAT_ASPHALT (Paved asphalt roads, intersections, parkings, gas station apron)
    *     160 = MAT_WATER_BODY (River "Быстрица", Salt Lakes, Park Fountain basin)
    *     192 = MAT_PUDDLE_WATER (Road/ground water puddles & spilled water stains)
-   *     224 = MAT_FUEL (Gasoline / diesel spills)
-   *     240 = MAT_OIL (Motor oil / lubricant spills)
-   *     255 = MAT_COOLANT (Antifreeze / coolant spills)
+   *     224 = MAT_LIQUID_A (Hydrocarbons, oils, spirits, fermented liquids: sub 0..7 in B>>5)
+   *     255 = MAT_LIQUID_B (Glycols, sewage, blood, brake/washer fluid, dairy, coffee/tea, detergent: sub 0..7 in B>>5)
    * - G channel encodes continuous surface parameter:
    *     For fluids (192..255): radial film/pool thickness (1.0 at center -> 0.04 at outer meniscus rim)
    *     For asphalt/dirt roads (64, 128): tire-polished wheel track weight (0.55 on crown -> 0.92 in wheel ruts)
-   * - B channel encodes fluid alpha/opacity (0..255)
+   * - B channel encodes fluid alpha/opacity (for 192: 0..255; for 224/255: sub*32 + alphaLevel[4..30])
    */
   private renderMaterialStaticRegion(
     ctx: CanvasRenderingContext2D,
@@ -9435,7 +9568,7 @@ export class GameRenderer {
       }
     }
 
-    // 10. Fluid Stains: Water (192), Fuel (224), Oil (240), Coolant (255)
+    // 10. Fluid Stains: Water (192), Liquid Group A (224 + sub 0..7 in B), Liquid Group B (255 + sub 0..7 in B)
     if (world.stains && world.stains.length > 0) {
       const stainStart = Math.max(0, world.stains.length - performanceConfig.stainsLimit);
       for (let si = stainStart; si < world.stains.length; si++) {
@@ -9462,19 +9595,39 @@ export class GameRenderer {
         if (filmAngle !== 0) ctx.rotate(filmAngle);
         ctx.scale(rx, ry);
 
-        const matR = stain.type === 'water'
-          ? 192
-          : stain.type === 'fuel'
-            ? 224
-            : stain.type === 'oil'
-              ? 240
-              : 255; // 'coolant'
-        // Quantize alpha into 8 cached unit-radius radial gradients to avoid 1,500 createRadialGradient allocations per frame
+        let matR = 192;
+        let subId = 0;
+        switch (stain.type) {
+          case 'water': matR = 192; subId = 0; break;
+          // Group A (R = 224): hydrocarbons, oils, alcohols, fermented, juices
+          case 'fuel': matR = 224; subId = 0; break;
+          case 'diesel': matR = 224; subId = 1; break;
+          case 'oil': matR = 224; subId = 2; break;
+          case 'culinary_oil': matR = 224; subId = 3; break;
+          case 'alcohol': matR = 224; subId = 4; break;
+          case 'wine': matR = 224; subId = 5; break;
+          case 'beer': matR = 224; subId = 6; break;
+          case 'juice_sauce': matR = 224; subId = 7; break;
+          // Group B (R = 255): glycols, biological, technical, colloidal, infusions, surfactant
+          case 'coolant': matR = 255; subId = 0; break;
+          case 'sewage': matR = 255; subId = 1; break;
+          case 'blood': matR = 255; subId = 2; break;
+          case 'brake_fluid': matR = 255; subId = 3; break;
+          case 'washer_fluid': matR = 255; subId = 4; break;
+          case 'milk': matR = 255; subId = 5; break;
+          case 'coffee_tea': matR = 255; subId = 6; break;
+          case 'detergent': matR = 255; subId = 7; break;
+          default: matR = 192; subId = 0; break;
+        }
+
+        // Quantize alpha into 8 cached unit-radius radial gradients to avoid createRadialGradient allocations per frame
         const alphaStep = Math.max(1, Math.min(8, Math.round(stainAlpha * 8)));
-        const gradKey = `${matR}_${alphaStep}`;
+        const gradKey = `${matR}_${subId}_${alphaStep}`;
         let grad = this.matStainGradCache.get(gradKey);
         if (!grad) {
-          const alphaB = Math.max(16, Math.min(255, alphaStep * 32 - 1));
+          const alphaB = matR === 192
+            ? Math.max(16, Math.min(255, alphaStep * 32 - 1))
+            : subId * 32 + Math.min(30, Math.max(4, Math.round((alphaStep / 8) * 30)));
           grad = safeRadialGradient(ctx, 0, 0, 0, 0, 0, 1);
           grad.addColorStop(0.0, `rgb(${matR}, 255, ${alphaB})`);
           grad.addColorStop(0.55, `rgb(${matR}, 180, ${alphaB})`);
@@ -14776,7 +14929,7 @@ export class GameRenderer {
           radiusY: ry * 1.12,
           angle: filmAngle,
           intensity: fireInt,
-          kind: st.type === 'oil' ? FireEmitterKind.OilPool : FireEmitterKind.FuelPool,
+          kind: (st.type === 'oil' || st.type === 'culinary_oil' || st.type === 'diesel') ? FireEmitterKind.OilPool : FireEmitterKind.FuelPool,
           seed: (seedInt % 997) * 0.013,
           windVx,
           windVy,

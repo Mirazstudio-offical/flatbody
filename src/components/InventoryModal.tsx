@@ -4012,7 +4012,7 @@ const InventoryModalContent: React.FC<{
                                 className="btn btn-d btn-xs"
                                 title="Слить только жидкость (предметы останутся внутри влажными)"
                                 onClick={() => {
-                                  const drained = drainLiquidFromContainer(openContainer);
+                                  const drained = drainLiquidFromContainer(openContainer, world || undefined, player);
                                   if (drained.drainedMl > 0) {
                                     sound.playWaterSpray();
                                     addPlayerNotification(

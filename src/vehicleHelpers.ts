@@ -562,11 +562,12 @@ export function liquidTypeToStainType(liquid: StoredLiquidType): FluidStainType 
       return 'oil';
     case 'coolant':
       return 'coolant';
+    case 'diesel':
+      return 'diesel';
     case 'fuel_ai95':
     case 'fuel_ai92':
     case 'fuel_ai98':
     case 'fuel_ai100':
-    case 'diesel':
     default:
       return 'fuel';
   }

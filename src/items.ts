@@ -11383,7 +11383,7 @@ export function useItemOnPlayer(
       if (world.stains) {
         for (const st of world.stains) {
           if (!st.onFire && Math.hypot(st.x - player.x, st.y - player.y) < 120) {
-            if (st.type === 'fuel'|| st.type === 'oil') {
+            if (st.type === 'fuel' || st.type === 'diesel' || st.type === 'oil' || st.type === 'culinary_oil' || st.type === 'alcohol') {
               st.onFire = true;
               st.fireIntensity = 0.35;
               ignitedStainsCount++;
@@ -12707,7 +12707,7 @@ export function useHandItemOnPlayer(
       if (world.stains) {
         for (const st of world.stains) {
           if (!st.onFire && Math.hypot(st.x - player.x, st.y - player.y) < 120) {
-            if (st.type === 'fuel'|| st.type === 'oil') {
+            if (st.type === 'fuel' || st.type === 'diesel' || st.type === 'oil' || st.type === 'culinary_oil' || st.type === 'alcohol') {
               st.onFire = true;
               st.fireIntensity = 0.35;
               ignitedStainsCount++;

@@ -436,13 +436,16 @@ export function updateWaterHosePhysics(player: Player, world: GameWorld, dt: num
               const areaDelta = Math.max(0.15, oldR * oldR - st.radius * st.radius);
               suckedLiters += areaDelta * 1.45;
 
-              if (st.type === 'oil') {
+              if (st.type === 'oil' || st.type === 'culinary_oil') {
                 suckedType = 'oil';
                 suckedColor = '#1e293b';
               } else if (st.type === 'fuel') {
                 suckedType = 'fuel_ai92';
                 suckedColor = '#f59e0b';
-              } else if (st.type === 'coolant') {
+              } else if (st.type === 'diesel') {
+                suckedType = 'diesel';
+                suckedColor = '#d97706';
+              } else if (st.type === 'coolant' || st.type === 'brake_fluid') {
                 suckedType = 'coolant';
                 suckedColor = '#22c55e';
               } else if (st.type === 'sewage') {
@@ -750,6 +753,8 @@ function spawnLiquidStream(
       particleColor = Math.random() < 0.6 ? '#5c6b32' : '#3f4d22';
     } else if (stainType === 'oil') {
       particleColor = '#1e293b';
+    } else if (stainType === 'diesel') {
+      particleColor = Math.random() < 0.6 ? '#b45309' : '#d97706';
     }
 
     if (world.particles && world.particles.length < 500) {

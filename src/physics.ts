@@ -3331,7 +3331,7 @@ export function addOrGrowFluidStain(
   if (!world.stains) world.stains = [];
 
   // If water stain, douse any overlapping fire stains immediately
-  if (type === 'water') {
+  if (type === 'water' || type === 'washer_fluid' || type === 'milk' || type === 'beer' || type === 'wine' || type === 'coffee_tea' || type === 'sewage') {
     for (const st of world.stains) {
       if (st.onFire) {
         const dx = st.x - x;
@@ -3372,16 +3372,34 @@ export function addOrGrowFluidStain(
   }
 
   if (world.stains.length < 600) {
+    const startRadius = type === 'water' || type === 'alcohol' ? 2.2 : type === 'blood' ? 4.2 : 2.5;
+    const maxRadius = type === 'water' || type === 'alcohol'
+      ? (6 + Math.random() * 4)
+      : type === 'blood'
+        ? (8 + Math.random() * 8)
+        : (8 + Math.random() * 12);
+    const initAlpha =
+      type === 'oil' ? 0.75 :
+      type === 'blood' ? 0.80 :
+      type === 'milk' || type === 'sewage' || type === 'juice_sauce' ? 0.76 :
+      type === 'coolant' || type === 'diesel' || type === 'brake_fluid' || type === 'culinary_oil' || type === 'coffee_tea' || type === 'wine' ? 0.68 :
+      type === 'water' || type === 'washer_fluid' || type === 'beer' || type === 'detergent' ? 0.60 :
+      type === 'alcohol' ? 0.50 : 0.45;
+    const maxLife =
+      type === 'alcohol' ? (45 + Math.random() * 20) :
+      type === 'water' || type === 'washer_fluid' || type === 'wine' || type === 'beer' ? (60 + Math.random() * 30) :
+      (180 + Math.random() * 120);
+
     world.stains.push({
       id: Math.random().toString(36).substring(2, 9),
       x,
       y,
-      radius: type === 'water' ? 2.2 : type === 'blood' ? 4.2 : 2.5,
-      maxRadius: type === 'water' ? (6 + Math.random() * 4) : type === 'blood' ? (8 + Math.random() * 8) : (8 + Math.random() * 12),
+      radius: startRadius,
+      maxRadius,
       type,
-      alpha: type === 'oil' ? 0.75 : type === 'blood' ? 0.80 : (type === 'coolant' ? 0.65 : (type === 'water' ? 0.60 : 0.45)),
+      alpha: initAlpha,
       life: 0,
-      maxLife: type === 'water' ? (60 + Math.random() * 30) : (180 + Math.random() * 120)
+      maxLife
     });
   }
 }
@@ -3391,9 +3409,63 @@ export function addOrGrowFluidStain(
 // Real spills: a drop of a few ml covers only a small area. The film grows fast at first, then
 // stalls as viscosity and the thinning film hold it back. Caps are kept close to the drop size
 // so a small spill stays a puddle instead of covering the street.
-const FILM_SPREAD_RATE: Partial<Record<FluidStainType, number>> = { fuel: 1.1, water: 1.3, sewage: 0.75, coolant: 0.8, oil: 0.45, blood: 0.55 };
-const FILM_CAP_MULT: Partial<Record<FluidStainType, number>> = { fuel: 1.6, water: 1.4, sewage: 1.35, coolant: 1.5, oil: 1.3, blood: 1.35 };
-const FILM_CAP_MAX: Partial<Record<FluidStainType, number>> = { fuel: 34, water: 30, sewage: 28, coolant: 30, oil: 26, blood: 22 };
+const FILM_SPREAD_RATE: Partial<Record<FluidStainType, number>> = {
+  alcohol: 1.55,
+  washer_fluid: 1.35,
+  water: 1.30,
+  wine: 1.25,
+  beer: 1.22,
+  fuel: 1.10,
+  coffee_tea: 1.10,
+  detergent: 0.95,
+  diesel: 0.85,
+  milk: 0.85,
+  coolant: 0.80,
+  sewage: 0.75,
+  brake_fluid: 0.72,
+  juice_sauce: 0.58,
+  blood: 0.55,
+  culinary_oil: 0.52,
+  oil: 0.45,
+};
+const FILM_CAP_MULT: Partial<Record<FluidStainType, number>> = {
+  alcohol: 1.80,
+  fuel: 1.60,
+  diesel: 1.50,
+  washer_fluid: 1.50,
+  coolant: 1.50,
+  wine: 1.45,
+  detergent: 1.45,
+  water: 1.40,
+  beer: 1.40,
+  coffee_tea: 1.40,
+  brake_fluid: 1.40,
+  sewage: 1.35,
+  milk: 1.35,
+  blood: 1.35,
+  culinary_oil: 1.35,
+  juice_sauce: 1.30,
+  oil: 1.30,
+};
+const FILM_CAP_MAX: Partial<Record<FluidStainType, number>> = {
+  alcohol: 36,
+  fuel: 34,
+  washer_fluid: 32,
+  water: 30,
+  diesel: 30,
+  coolant: 30,
+  wine: 28,
+  beer: 28,
+  coffee_tea: 28,
+  detergent: 28,
+  sewage: 28,
+  milk: 26,
+  brake_fluid: 26,
+  culinary_oil: 26,
+  oil: 26,
+  juice_sauce: 24,
+  blood: 22,
+};
 
 export function updateFluidSpread(st: FluidStain, dt: number) {
   const rate = FILM_SPREAD_RATE[st.type];
@@ -4826,7 +4898,8 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
 
         // Periodically spawn small fuel stain under the engine/radiator anchor
         if (Math.random() < 3.0 * dt) {
-          addOrGrowFluidStain(world, radAnchor.x + (Math.random() * 4 - 2), radAnchor.y + (Math.random() * 4 - 2), 'fuel');
+          const leakStainType: FluidStainType = fuel.fuelType === 'diesel' ? 'diesel' : 'fuel';
+          addOrGrowFluidStain(world, radAnchor.x + (Math.random() * 4 - 2), radAnchor.y + (Math.random() * 4 - 2), leakStainType);
         }
       }
     }
@@ -4867,6 +4940,7 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
       fuel.tankLevel = Math.max(0, fuel.tankLevel - leakRate);
       
       const last = (car as any)._lastFuelAnchor;
+      const fuelLeakType: FluidStainType = fuel.fuelType === 'diesel' ? 'diesel' : 'fuel';
       const addFuelStain = (wx: number, wy: number) => {
         if (isTanker) {
           // Spawn multiple and larger stains
@@ -4876,7 +4950,7 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
             const sy = wy + (Math.random() * 24 - 12);
             let found = false;
             for (const stain of world.stains) {
-              if (stain.type === 'fuel') {
+              if (stain.type === fuelLeakType) {
                 const dx = stain.x - sx;
                 const dy = stain.y - sy;
                 if (dx * dx + dy * dy < 25 * 25) { // larger merge radius for tanker spills
@@ -4896,7 +4970,7 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
                 y: sy,
                 radius: 12 + Math.random() * 8, // much larger starting radius
                 maxRadius: 28 + Math.random() * 20, // much larger max radius
-                type: 'fuel',
+                type: fuelLeakType,
                 alpha: 0.85,
                 life: 0,
                 maxLife: 240 + Math.random() * 120
@@ -4904,7 +4978,7 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
             }
           }
         } else {
-          addOrGrowFluidStain(world, wx, wy, 'fuel');
+          addOrGrowFluidStain(world, wx, wy, fuelLeakType);
         }
       };
 
@@ -5257,15 +5331,16 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
       fuel.tankLevel = Math.max(0, fuel.tankLevel - drainRate);
 
       // Periodically spawn / grow burning fuel puddles under the fuel tank & chassis
+      const burnLeakType: FluidStainType = fuel.fuelType === 'diesel' ? 'diesel' : 'fuel';
       if (Math.random() < 9.0 * dt) {
-        addOrGrowFluidStain(world, fuelAnchor.x + (Math.random() * 8 - 4), fuelAnchor.y + (Math.random() * 8 - 4), 'fuel');
+        addOrGrowFluidStain(world, fuelAnchor.x + (Math.random() * 8 - 4), fuelAnchor.y + (Math.random() * 8 - 4), burnLeakType);
       }
     }
 
     // Ground puddle ignition and life refresh under burning car
     if (world.stains) {
       for (const st of world.stains) {
-        if (st.type === 'fuel'|| st.type === 'oil') {
+        if (st.type === 'fuel' || st.type === 'diesel' || st.type === 'oil' || st.type === 'culinary_oil' || st.type === 'alcohol') {
           const dx = st.x - car.x;
           const dy = st.y - car.y;
           if (Math.hypot(dx, dy) < car.length * 0.48 + st.radius) {
@@ -10715,17 +10790,19 @@ export function updateVehiclePhysics(
         if (st.type === 'snow_footprint') continue;
         const rSt = st.radius || 15;
         let baseGripReduction = 0.35;
-        if (st.type === 'oil' || st.type === 'fuel') baseGripReduction = 0.28;
-        else if (st.type === 'coolant') baseGripReduction = 0.38;
-        else if (st.type === 'water') baseGripReduction = 0.52 - freezeProg * 0.40;
+        if (st.type === 'oil' || st.type === 'culinary_oil' || st.type === 'fuel' || st.type === 'diesel' || st.type === 'brake_fluid') baseGripReduction = 0.28;
+        else if (st.type === 'coolant' || st.type === 'detergent') baseGripReduction = 0.36;
+        else if (st.type === 'water' || st.type === 'wine' || st.type === 'beer' || st.type === 'milk' || st.type === 'coffee_tea' || st.type === 'juice_sauce' || st.type === 'sewage') baseGripReduction = 0.52 - freezeProg * 0.40;
+        else if (st.type === 'alcohol' || st.type === 'washer_fluid') baseGripReduction = 0.54;
         else if (st.type === 'sand') baseGripReduction = 0.65;
 
         const effectiveGrip = baseGripReduction + (1.0 - baseGripReduction) * heavyMassLoadDamping;
+        const isFreezableAqueous = st.type === 'water' || st.type === 'wine' || st.type === 'beer' || st.type === 'milk' || st.type === 'coffee_tea' || st.type === 'sewage';
 
-        if (Math.hypot(tFLX - st.x, tFLY - st.y) < rSt + 6) { stainFL = Math.min(stainFL, effectiveGrip); if (st.type === 'water') { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
-        if (Math.hypot(tFRX - st.x, tFRY - st.y) < rSt + 6) { stainFR = Math.min(stainFR, effectiveGrip); if (st.type === 'water') { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
-        if (Math.hypot(tRLX - st.x, tRLY - st.y) < rSt + 6) { stainRL = Math.min(stainRL, effectiveGrip); if (st.type === 'water') { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
-        if (Math.hypot(tRRX - st.x, tRRY - st.y) < rSt + 6) { stainRR = Math.min(stainRR, effectiveGrip); if (st.type === 'water') { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
+        if (Math.hypot(tFLX - st.x, tFLY - st.y) < rSt + 6) { stainFL = Math.min(stainFL, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
+        if (Math.hypot(tFRX - st.x, tFRY - st.y) < rSt + 6) { stainFR = Math.min(stainFR, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
+        if (Math.hypot(tRLX - st.x, tRLY - st.y) < rSt + 6) { stainRL = Math.min(stainRL, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
+        if (Math.hypot(tRRX - st.x, tRRY - st.y) < rSt + 6) { stainRR = Math.min(stainRR, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
       }
     }
 
@@ -11322,11 +11399,11 @@ export function updateVehiclePhysics(
           for (let si = 0; si < world.stains.length; si++) {
             const st = world.stains[si];
             if (Math.abs(currX - st.x) < st.radius && Math.abs(currY - st.y) < st.radius) {
-              if (st.type === 'oil' || st.type === 'fuel' || st.type === 'coolant') {
+              if (st.type === 'oil' || st.type === 'culinary_oil' || st.type === 'fuel' || st.type === 'diesel' || st.type === 'coolant' || st.type === 'brake_fluid') {
                 coat.oil = Math.min(1.0, coat.oil + 0.55);
               } else if (st.type === 'sand') {
                 coat.sand = Math.min(1.0, coat.sand + 0.55);
-              } else if (st.type === 'water') {
+              } else if (st.type !== 'soil' && st.type !== 'snow_footprint') {
                 coat.water = Math.min(1.0, coat.water + 0.42);
               }
               break;
@@ -13393,22 +13470,29 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
       // Fuel/oil burns: increase fire intensity quickly
       st.fireIntensity = Math.min(1.0, (st.fireIntensity || 0.1) + dt * 2.0);
 
-      if (st.type === 'fuel') {
-        st.life += dt * 25; // burns out very quickly (approx 8-12 sec)
-        st.radius = Math.min(st.maxRadius, st.radius + dt * 1.5); // spread slightly initially
+      if (st.type === 'fuel' || st.type === 'alcohol') {
+        st.life += dt * (st.type === 'alcohol' ? 30 : 25); // volatile spirits & gasoline burn briskly
+        st.radius = Math.min(st.maxRadius, st.radius + dt * 1.5);
         const ratio = st.life / st.maxLife;
         if (ratio > 0.5) {
-          st.radius = Math.max(0.1, st.radius - dt * 2.5); // shrink as fuel is consumed
+          st.radius = Math.max(0.1, st.radius - dt * 2.5);
         }
-      } else if (st.type === 'oil') {
-        st.life += dt * 8; // burns more slowly and thickly
+      } else if (st.type === 'diesel') {
+        st.life += dt * 14; // heavy diesel burns steadier and slower than gasoline
+        st.radius = Math.min(st.maxRadius, st.radius + dt * 0.9);
+        const ratio = st.life / st.maxLife;
+        if (ratio > 0.55) {
+          st.radius = Math.max(0.1, st.radius - dt * 1.6);
+        }
+      } else if (st.type === 'oil' || st.type === 'culinary_oil') {
+        st.life += dt * (st.type === 'culinary_oil' ? 10 : 8); // oils burn more slowly and thickly
         st.radius = Math.min(st.maxRadius, st.radius + dt * 0.5);
         const ratio = st.life / st.maxLife;
         if (ratio > 0.6) {
-          st.radius = Math.max(0.1, st.radius - dt * 1.0); // shrink as oil is consumed
+          st.radius = Math.max(0.1, st.radius - dt * 1.0);
         }
       } else {
-        // coolant and sand cannot burn, put out fire if set
+        // aqueous / non-flammable liquids and solids cannot sustain open fire
         st.onFire = false;
         st.fireIntensity = 0;
       }
@@ -13416,7 +13500,8 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
       // Flames and near-field smoke crown are rendered via GpuFireRenderer WebGL2 volumetric shader.
       // Emit billowing overhead top-down pyrolysis smoke clouds and sparse embers that drift with horizontal wind.
       if (isStainNear) {
-        const stainSmokeChance = (st.type === 'fuel' ? 6.2 : 7.4) * dt * (0.45 + 0.55 * (st.fireIntensity || 0.5));
+        const smokeMult = st.type === 'alcohol' ? 1.2 : st.type === 'fuel' ? 6.2 : st.type === 'diesel' ? 7.8 : 7.4;
+        const stainSmokeChance = smokeMult * dt * (0.45 + 0.55 * (st.fireIntensity || 0.5));
         if (Math.random() < stainSmokeChance) {
           const eddyAng = Math.random() * Math.PI * 2;
           const eddySpd = 4 + Math.random() * 10;
@@ -13427,10 +13512,10 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
             vy: Math.sin(eddyAng) * eddySpd + wind.vy * 0.52,
             z: 2.0,
             radius: 7.5 + st.radius * 0.65 + Math.random() * 5.5,
-            color: st.type === 'oil' ? '#0b0f17' : '#18202c',
-            secondaryColor: '#f97316',
-            alpha: 0.86,
-            initialAlpha: 0.86,
+            color: (st.type === 'oil' || st.type === 'diesel') ? '#0b0f17' : '#18202c',
+            secondaryColor: st.type === 'alcohol' ? '#60a5fa' : '#f97316',
+            alpha: st.type === 'alcohol' ? 0.35 : 0.86,
+            initialAlpha: st.type === 'alcohol' ? 0.35 : 0.86,
             life: 0,
             maxLife: 1.85 + Math.random() * 0.95,
             type: 'engine_smoke',
@@ -13441,7 +13526,7 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
         }
 
         // Occasional 360-degree radially ejecting incandescent carbon embers
-        if (Math.random() < 1.8 * dt * (st.fireIntensity || 0.5)) {
+        if (st.type !== 'alcohol' && Math.random() < 1.8 * dt * (st.fireIntensity || 0.5)) {
           const spAng = Math.random() * Math.PI * 2;
           const spSpd = 14 + Math.random() * 34;
           world.particles.push({
@@ -13460,11 +13545,12 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
         }
       }
 
-      // SPREAD FIRE TO NEIGHBORING FUEL/OIL STAINS (chain reaction!)
+      // SPREAD FIRE TO NEIGHBORING FLAMMABLE STAINS (chain reaction!)
       if (st.fireIntensity > 0.45) {
         for (let j = 0; j < stainsLen; j++) {
           const other = stainsList[j];
-          if (other !== st && !other.onFire && !newlyIgnited.has(other.id) && (other.type === 'fuel'|| other.type === 'oil')) {
+          const isOtherFlammable = other.type === 'fuel' || other.type === 'diesel' || other.type === 'oil' || other.type === 'culinary_oil' || other.type === 'alcohol';
+          if (other !== st && !other.onFire && !newlyIgnited.has(other.id) && isOtherFlammable) {
             const dx = other.x - st.x;
             const dy = other.y - st.y;
             const distSq = dx * dx + dy * dy;
@@ -13483,9 +13569,9 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
 
       // SPREAD FIRE TO VEHICLES:
       // A burning puddle on the ground can ONLY ignite a vehicle IF:
-      // 1. It is a FUEL puddle (st.type === 'fuel')
+      // 1. It is a FUEL / DIESEL / ALCOHOL puddle
       // 2. The puddle directly reaches the vehicle's fuel tank (rear of vehicle)
-      if (st.type === 'fuel'&& st.fireIntensity > 0.4) {
+      if ((st.type === 'fuel' || st.type === 'diesel' || st.type === 'alcohol') && st.fireIntensity > 0.4) {
         for (const car of world.vehicles) {
           if (!car.damage) {
             car.damage = createDefaultVehicleDamage(car.length, car.width);
@@ -13511,7 +13597,7 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
                   car.damage.fireIntensity = 0.7;
                   car.damage.groundPuddleIgnited = true;
                   if (car.isPlayerControlled) {
-                    addPlayerNotification(player, `Горящая лужа бензина подожгла бензобак машины сзади!`, 'warning');
+                    addPlayerNotification(player, `Горящая лужа топлива подожгла бак машины сзади!`, 'warning');
                   }
                 }
               } else {
@@ -13528,9 +13614,13 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
 
       // Climate-aware drying & snow footprint infill
       let dryMultiplier = 1.0;
-      if (st.type === 'water') {
-        const tDry = outsideTemp <= 0 ? 0.12 : Math.max(0.30, Math.min(2.2, 0.35 + outsideTemp * 0.06));
+      if (st.type === 'water' || st.type === 'washer_fluid' || st.type === 'wine' || st.type === 'beer' || st.type === 'coffee_tea' || st.type === 'detergent') {
+        const tDry = outsideTemp <= 0 ? (st.type === 'washer_fluid' ? 0.35 : 0.12) : Math.max(0.30, Math.min(2.2, 0.35 + outsideTemp * 0.06));
         const wDry = 1.0 + Math.min(1.0, windSpeed * 0.01);
+        dryMultiplier = tDry * wDry;
+      } else if (st.type === 'alcohol') {
+        const tDry = Math.max(0.95, Math.min(3.5, 1.3 + outsideTemp * 0.07));
+        const wDry = 1.0 + Math.min(1.2, windSpeed * 0.014);
         dryMultiplier = tDry * wDry;
       } else if (st.type === 'snow_footprint') {
         const wwFoot = getEffectiveWeatherWeights(world);
@@ -13541,14 +13631,30 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
       st.life += dt * dryMultiplier;
     }
 
-    if (typeof st.alpha !== 'number'|| !isFinite(st.alpha)) {
-      st.alpha = st.type === 'oil'? 0.75 : (st.type === 'coolant'? 0.65 : (st.type === 'water'? 0.60 : (st.type === 'snow_footprint' ? 0.55 : 0.45)));
+    const baseAlphaVal =
+      st.type === 'oil' || st.type === 'blood' || st.type === 'milk' || st.type === 'sewage' || st.type === 'juice_sauce'
+        ? 0.78
+        : st.type === 'coolant' || st.type === 'diesel' || st.type === 'brake_fluid' || st.type === 'culinary_oil' || st.type === 'coffee_tea' || st.type === 'wine'
+          ? 0.68
+          : st.type === 'water' || st.type === 'washer_fluid' || st.type === 'beer' || st.type === 'detergent'
+            ? 0.60
+            : st.type === 'snow_footprint'
+              ? 0.55
+              : 0.48;
+
+    if (typeof st.alpha !== 'number' || !isFinite(st.alpha)) {
+      st.alpha = baseAlphaVal;
     }
 
-    const fadeDuration = st.type === 'water'? 20 : (st.type === 'snow_footprint' ? 28 : 60);
+    const fadeDuration =
+      st.type === 'water' || st.type === 'alcohol' || st.type === 'washer_fluid'
+        ? 20
+        : st.type === 'snow_footprint'
+          ? 28
+          : 60;
     const fadeStart = Math.max(0, st.maxLife - fadeDuration);
     if (st.life > fadeStart) {
-      st.alpha = Math.max(0, (1 - (st.life - fadeStart) / fadeDuration) * (st.type === 'oil'? 0.75 : (st.type === 'coolant'? 0.65 : (st.type === 'water'? 0.60 : (st.type === 'snow_footprint' ? 0.55 : 0.45)))));
+      st.alpha = Math.max(0, (1 - (st.life - fadeStart) / fadeDuration) * baseAlphaVal);
     }
 
     // In-place retention condition
