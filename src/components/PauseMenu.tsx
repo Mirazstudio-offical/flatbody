@@ -26,8 +26,8 @@ import {
   sendWorldInvite,
   type FriendshipData,
   type UserProfileData,
-  type User as FirebaseUser
-} from '../firebase';
+  type AuthUser
+} from '../supabase';
 import {
   openHostSession,
   closeHostSession,
@@ -96,7 +96,7 @@ interface PauseMenuProps {
   settings: PauseSettings;
   onUpdateSettings: (next: PauseSettings) => void;
   session: PauseSessionInfo;
-  currentUser?: FirebaseUser | null;
+  currentUser?: AuthUser | null;
 }
 
 /* ------------------------------------------------------------------ */

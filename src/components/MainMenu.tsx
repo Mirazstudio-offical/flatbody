@@ -32,14 +32,16 @@ import {
   fetchUserProfile,
   updateUserProfile,
   loginWithGoogle,
+  loginWithEmail,
+  registerWithEmail,
   logoutUser,
   type P2PServerRoom,
   type HostedServerBackup,
   type FriendshipData,
   type FriendRequestData,
   type UserProfileData,
-  type User as FirebaseUser
-} from '../firebase';
+  type AuthUser
+} from '../supabase';
 import { WeatherType, type RoofLightbarId, type VehicleLiveryId } from '../types';
 import { VehicleSelect, type PowertrainSelection } from './VehicleSelect';
 import {
@@ -135,7 +137,7 @@ export interface MainMenuProps {
     geminiTrafficIntervalMs?: number;
   };
   onUpdateSettings: (newSettings: any) => void;
-  currentUser?: FirebaseUser | null;
+  currentUser?: AuthUser | null;
 }
 
 type ScreenType = 'main' | 'select_map' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create';
@@ -761,6 +763,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   }, []);
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
   const [profile, setProfile] = useState<UserProfileData | null>(null);
   const [friends, setFriends] = useState<FriendshipData[]>([]);
   const [friendProfiles, setFriendProfiles] = useState<Record<string, UserProfileData>>({});
@@ -844,6 +848,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     try {
       const results = await searchUsers(q);
       setFriendSearchResults(results.filter(u => u.uid !== currentUser?.uid));
+    } catch (err: any) {
+      showFriendNotice(`Не удалось выполнить поиск: ${err?.message || 'ошибка сети'}`);
     } finally {
       setFriendSearching(false);
     }
@@ -928,6 +934,26 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     setAuthBusy(true); setAuthError('');
     try { await logoutUser(); } catch (e: any) { setAuthError(e?.message || 'Не удалось выйти'); }
     finally { setAuthBusy(false); }
+  };
+  const emailAuth = async (register: boolean) => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      if (register) {
+        const result = await registerWithEmail(authEmail, authPassword);
+        if (result.needsEmailConfirmation) {
+          setAuthError('Проверьте почту и подтвердите адрес для завершения регистрации.');
+        }
+      } else {
+        await loginWithEmail(authEmail, authPassword);
+      }
+      setAuthPassword('');
+    } catch (error: any) {
+      setAuthError(error?.message || (register ? 'Не удалось создать аккаунт' : 'Не удалось войти'));
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const initial = (nickname || '?').charAt(0).toUpperCase();
@@ -1090,7 +1116,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <div style={{ width: 104, height: 104, borderRadius: '50%', background: 'linear-gradient(135deg,#e0ab45,#a8741c)', display: 'flex', alignItems: 'center', justifyContent: 'center', font: "700 52px 'Barlow Condensed',sans-serif", color: '#1a1409' }}>{initial}</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div className="cn" style={{ fontSize: 36, fontWeight: 700, lineHeight: 1.05, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nickname}</div>
-                        <div className="mut" style={{ marginTop: 6 }}>{currentUser ? 'Связано: ' + (currentUser.email || currentUser.displayName || 'аккаунт Google') : 'Гостевой профиль (P2P)'}</div>
+                        <div className="mut" style={{ marginTop: 6 }}>{currentUser ? 'Связано: ' + (currentUser.email || currentUser.displayName || 'аккаунт') : 'Локальный профиль без облачной учётной записи'}</div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: 14 }}><span className="dot" style={{ background: '#7fbf6a' }} />В главном меню</div>
                       </div>
                       {currentUser
@@ -1100,6 +1126,47 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     {authError && (
                       <div className="panel st" style={{ padding: '16px 20px', borderColor: 'rgba(224,171,69,.4)', background: 'rgba(224,171,69,.06)', marginTop: -6 }}>
                         <div style={{ color: '#e0ab45', fontWeight: 600, fontSize: 14 }}>{authError}</div>
+                      </div>
+                    )}
+                    {!currentUser && (
+                      <div className="panel st" style={{ padding: '18px 22px' }}>
+                        <div className="cn" style={{ fontSize: 20, fontWeight: 700, marginBottom: 12 }}>Вход по email</div>
+                        <div className="row2" style={{ gap: 10, flexWrap: 'wrap' }}>
+                          <input
+                            className="inp"
+                            type="email"
+                            value={authEmail}
+                            onChange={event => setAuthEmail(event.target.value)}
+                            onKeyDown={event => { event.stopPropagation(); event.nativeEvent.stopPropagation(); }}
+                            autoComplete="email"
+                            placeholder="name@example.com"
+                            style={{ flex: '1 1 190px', minWidth: 0 }}
+                          />
+                          <input
+                            className="inp"
+                            type="password"
+                            value={authPassword}
+                            onChange={event => setAuthPassword(event.target.value)}
+                            onKeyDown={event => { event.stopPropagation(); event.nativeEvent.stopPropagation(); }}
+                            autoComplete="current-password"
+                            placeholder="Пароль"
+                            style={{ flex: '1 1 150px', minWidth: 0 }}
+                          />
+                          <button
+                            className="btn btn-p"
+                            onClick={() => emailAuth(false)}
+                            disabled={authBusy || !authEmail.trim() || !authPassword}
+                          >
+                            Войти
+                          </button>
+                          <button
+                            className="btn btn-s"
+                            onClick={() => emailAuth(true)}
+                            disabled={authBusy || !authEmail.trim() || authPassword.length < 6}
+                          >
+                            Создать аккаунт
+                          </button>
+                        </div>
                       </div>
                     )}
                     <div style={{ display: 'flex', gap: 20 }}>
@@ -1170,8 +1237,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
                       {!currentUser ? (
                         <div className="empty">
-                          <div className="mut">Войдите через Google, чтобы искать игроков, отправлять заявки и видеть друзей в сети.</div>
-                          <button className="btn btn-p" onClick={signIn} disabled={authBusy}>Войти через Google</button>
+                          <div className="mut">Войдите через Google или почту, чтобы искать игроков, отправлять заявки и видеть друзей в сети.</div>
+                          <div className="row2" style={{ gap: 8, flexWrap: 'wrap' }}>
+                            <button className="btn btn-p" onClick={signIn} disabled={authBusy}>Войти через Google</button>
+                            <button className="btn btn-s" onClick={() => setAccTab('profile')}>Войти по email</button>
+                          </div>
                         </div>
                       ) : friendsSubTab === 'list' ? (
                         friends.length === 0 ? (

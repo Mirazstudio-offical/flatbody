@@ -1523,7 +1523,7 @@ class OnlineManager {
 
   /**
    * Exports all persistent host-side server data (password accounts, bans, mutes, player saves)
-   * for storage in Cloud Firestore / local DB.
+   * for storage in Supabase / local DB.
    */
   public exportServerState(targetRoomCode?: string): ServerPersistentState {
     const code = this.sanitizeRoomCode(targetRoomCode || this.roomCode);
@@ -1537,7 +1537,7 @@ class OnlineManager {
   }
 
   /**
-   * Imports persisted server data (from Firestore DB) into host storage before starting the server.
+   * Imports persisted server data (from Supabase) into host storage before starting the server.
    */
   public importServerState(roomCode: string, state: Partial<ServerPersistentState>) {
     const code = this.sanitizeRoomCode(roomCode);
