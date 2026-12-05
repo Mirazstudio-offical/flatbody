@@ -170,13 +170,34 @@ export function pointDistanceToOutline(
   wy: number,
   outline: InteractionOutlineShape
 ): { inside: boolean; dist: number } {
+  if (!Number.isFinite(wx) || !Number.isFinite(wy)) {
+    return { inside: false, dist: Infinity };
+  }
+
   if (outline.kind === 'circle') {
+    if (
+      !Number.isFinite(outline.cx) ||
+      !Number.isFinite(outline.cy) ||
+      !Number.isFinite(outline.radius) ||
+      outline.radius < 0
+    ) {
+      return { inside: false, dist: Infinity };
+    }
     const d = Math.hypot(wx - outline.cx, wy - outline.cy);
     if (d <= outline.radius) return { inside: true, dist: 0 };
     return { inside: false, dist: d - outline.radius };
   }
 
   if (outline.kind === 'rect') {
+    if (
+      !Number.isFinite(outline.cx) ||
+      !Number.isFinite(outline.cy) ||
+      !Number.isFinite(outline.width) ||
+      !Number.isFinite(outline.height) ||
+      !Number.isFinite(outline.angle)
+    ) {
+      return { inside: false, dist: Infinity };
+    }
     const dx = wx - outline.cx;
     const dy = wy - outline.cy;
     const cos = Math.cos(-outline.angle);
@@ -194,7 +215,7 @@ export function pointDistanceToOutline(
   // Polygon hit test + edge distance
   const pts = outline.points;
   const n = pts.length;
-  if (n < 3) return { inside: false, dist: 99999 };
+  if (n < 3) return { inside: false, dist: Infinity };
   let inside = false;
   let minDist = Infinity;
   for (let i = 0, j = n - 1; i < n; j = i++) {
@@ -202,6 +223,9 @@ export function pointDistanceToOutline(
     const yi = pts[i].y;
     const xj = pts[j].x;
     const yj = pts[j].y;
+    if (!Number.isFinite(xi) || !Number.isFinite(yi) || !Number.isFinite(xj) || !Number.isFinite(yj)) {
+      return { inside: false, dist: Infinity };
+    }
     const intersect = yi > wy !== yj > wy && wx < ((xj - xi) * (wy - yi)) / (yj - yi + 1e-9) + xi;
     if (intersect) inside = !inside;
 
@@ -296,22 +320,14 @@ function getVehicleZones(veh: Vehicle): {
           hood: makeVehicleLocalRect(veh, gz.cabFrontX - 0.4, halfL * 0.99, -halfW * 0.86, halfW * 0.86, 2),
         };
       }
-      const resolved = resolveVehicleTruckFrameAndBody(veh);
-      if (resolved) {
-        const isFermer = resolved.frame.id.includes('fermer');
-        const cabinL = isFermer ? 21.8 : 13.8;
-        const cabinX = halfL - (isFermer ? 19.2 : 15.2);
-        const cabFrontX = cabinX + cabinL * 0.5;
-        const cabRearX = cabinX - cabinL * 0.5;
-        return {
-          roof: makeVehicleLocalRect(veh, cabRearX + 0.4, cabFrontX - 1.2, -halfW * 0.84, halfW * 0.74, 2.5),
-          hood: makeVehicleLocalRect(veh, cabFrontX - 0.4, halfL * 0.99, -halfW * 0.86, halfW * 0.86, 2),
-        };
-      }
     }
+    const { cabinL, cabinX } = getVehicleCabinDimensions(veh, halfL, halfW, 0, 0);
+    const cabFrontX = cabinX + cabinL * 0.5;
+    const cabRearX = cabinX - cabinL * 0.5;
+    const hoodX1 = cabFrontX < halfL * 0.86 ? cabFrontX - 0.2 : Math.max(cabRearX + 1.0, halfL * 0.70);
     return {
-      roof: makeVehicleLocalRect(veh, halfL * 0.18, halfL * 0.68, -halfW * 0.92, halfW * 0.92, 2.5),
-      hood: makeVehicleLocalRect(veh, halfL * 0.70, halfL * 0.99, -halfW * 0.86, halfW * 0.86, 2),
+      roof: makeVehicleLocalRect(veh, cabRearX + 0.4, cabFrontX - 0.4, -halfW * 0.90, halfW * 0.90, 2.5),
+      hood: makeVehicleLocalRect(veh, hoodX1, halfL * 0.99, -halfW * 0.86, halfW * 0.86, 2),
     };
   }
 
@@ -376,8 +392,8 @@ function getVehicleHoodInteractionZones(
   const halfL = L * 0.5;
   const halfW = W * 0.5;
   const dmg = veh.damage;
-  const fc = dmg?.frontCrush || 0;
-  const rc = dmg?.rearCrush || 0;
+  const fc = dmg?.frontCrumple || 0;
+  const rc = dmg?.rearCrumple || 0;
   const ld = dmg?.leftDent || 0;
   const rd = dmg?.rightDent || 0;
   const { cabinL, cabinW, cabinX } = getVehicleCabinDimensions(veh, halfL, halfW, ld, rd);
@@ -806,12 +822,13 @@ export function findPointedInteraction(
     priority: number,
     ignoreReach: boolean = false
   ) => {
+    if (!Number.isFinite(target.x) || !Number.isFinite(target.y)) return;
     const ptrHit = pointDistanceToOutline(mx, my, target.outline);
     const effectivePad = hitPad + touchBonus;
-    if (!ptrHit.inside && ptrHit.dist > effectivePad) return;
+    if (!ptrHit.inside && (!Number.isFinite(ptrHit.dist) || ptrHit.dist > effectivePad)) return;
 
     const playerDist = ignoreReach ? 0 : pointDistanceToOutline(px, py, target.outline).dist;
-    if (!ignoreReach && playerDist > maxReach) return;
+    if (!ignoreReach && (!Number.isFinite(playerDist) || playerDist > maxReach)) return;
 
     const score = (ptrHit.inside ? 0 : 100) + priority * 10 + ptrHit.dist * 2;
     hits.push({
@@ -1770,16 +1787,25 @@ export function findPointedInteraction(
           const holdingJetter = holdingThisVehHose && !!player.heldWaterHose?.isJetterHose;
           const isGateOpen = !!veh.fluidTank.drainValveOpen;
 
+          const dmg = veh.damage;
+          const hasSoftbody = !!(dmg?.deformedVertices && dmg.deformedVertices.length >= 16);
+          const rc = hasSoftbody ? 0 : Math.min(halfL * 0.55, dmg?.rearCrumple || 0);
+          const ld = hasSoftbody ? 0 : Math.min(halfW * 0.65, dmg?.leftDent || 0);
+          const rd = hasSoftbody ? 0 : Math.min(halfW * 0.65, dmg?.rightDent || 0);
+          const { cabinL, cabinX } = getVehicleCabinDimensions(veh, halfL, halfW, ld, rd);
+          const truckCabRearX = cabinX - cabinL * 0.5 - 0.4;
+          const truckRearBodyX = -halfL + rc + 1.5;
+
           if (veh.type === 'trailer_vacuum') {
-            const tankFront = halfL * 0.70;
-            const tankRear = -halfL * 0.88;
-            const tankX = (tankFront + tankRear) / 2;
-            const tankL = tankFront - tankRear;
-            const tankW = halfW * 1.46;
-            const trayW = 2.4;
+            const tankFront = halfL * 0.54;
+            const tankRear = -halfL * 0.82;
+            const trayX1 = tankRear + 1.5;
+            const trayX2 = tankFront - 1.0;
+            const trayLen = Math.max(10, trayX2 - trayX1);
+            const trayY = -halfW * 0.86;
 
             // 1. Rear ANM-53 slide gate valve (Задвижка АНМ-53)
-            const gatePos = toWorld(tankRear - 3.0, -0.5);
+            const gatePos = toWorld(tankRear - 1.8, 0);
             tryAdd(
               {
                 type: 'vacuum_gate_valve_toggle',
@@ -1790,26 +1816,26 @@ export function findPointedInteraction(
                   kind: 'rect',
                   cx: gatePos.x,
                   cy: gatePos.y,
-                  width: 6.8,
-                  height: 7.4,
+                  width: 5.4,
+                  height: 5.4,
                   angle: veh.angle,
                   radius: 1.5,
                 },
                 data: veh,
               },
               60,
-              6,
-              0
+              4,
+              1
             );
 
             // 2. Left side suction hose carrier tray (Левый пенал рукава)
-            const trayPos = toWorld(tankX, -tankW / 2 - trayW * 0.5 + 0.2);
+            const trayPos = toWorld((trayX1 + trayX2) * 0.5, trayY);
             const trayOutline: InteractionOutlineShape = {
               kind: 'rect',
               cx: trayPos.x,
               cy: trayPos.y,
-              width: Math.max(10, tankL - 2.4),
-              height: trayW + 1.8,
+              width: trayLen + 1.0,
+              height: 3.4,
               angle: veh.angle,
               radius: 1.4,
             };
@@ -1824,7 +1850,7 @@ export function findPointedInteraction(
                   data: veh,
                 },
                 62,
-                6,
+                4,
                 0
               );
             } else if (!player.heldWaterHose && veh.fluidTank.hasWaterHose) {
@@ -1839,13 +1865,13 @@ export function findPointedInteraction(
                   data: { veh, hoseMode: 'vacuum' as const },
                 },
                 62,
-                5,
+                4,
                 1
               );
             }
 
-            // 3. Front vacuum pump mounted on drawbar behind tech box
-            const pumpPos = toWorld(halfL + 1.8, -0.6);
+            // 3. Front vacuum pump mounted on drawbar directly ahead of cistern
+            const pumpPos = toWorld(tankFront + 2.6, 0);
             tryAdd(
               {
                 type: 'vacuum_pump_panel',
@@ -1856,20 +1882,20 @@ export function findPointedInteraction(
                   kind: 'rect',
                   cx: pumpPos.x,
                   cy: pumpPos.y,
-                  width: 7.8,
-                  height: 7.0,
+                  width: 5.6,
+                  height: 5.8,
                   angle: veh.angle,
                   radius: 1.6,
                 },
                 data: veh,
               },
               64,
-              5,
+              4,
               1
             );
           } else {
-            const bodyX1 = resolvedTruck ? resolvedTruck.rearBodyX + 0.4 : -halfL + 3.2;
-            const bodyX2 = resolvedTruck ? resolvedTruck.cabRearX - 0.6 : halfL * 0.25;
+            const bodyX1 = resolvedTruck ? truckRearBodyX + 0.4 : -halfL + 3.2;
+            const bodyX2 = resolvedTruck ? truckCabRearX - 0.6 : halfL * 0.25;
 
             if (vacBodyId === 'body_vacuum_kombi_ko560') {
               const totalLen = Math.max(16, bodyX2 - bodyX1);
@@ -1890,7 +1916,7 @@ export function findPointedInteraction(
               const reelX = tankRear - 1.8;
 
               // 1. Rear lower ANM-53 gate valve
-              const gatePos = toWorld(tankRear - 4.4, -1.8);
+              const gatePos = toWorld(tankRear - 4.4, -1.4);
               tryAdd(
                 {
                   type: 'vacuum_gate_valve_toggle',
@@ -1901,26 +1927,26 @@ export function findPointedInteraction(
                     kind: 'rect',
                     cx: gatePos.x,
                     cy: gatePos.y,
-                    width: 4.8,
-                    height: 3.6,
+                    width: 3.6,
+                    height: 3.0,
                     angle: veh.angle,
                     radius: 1.2,
                   },
                   data: veh,
                 },
                 60,
-                5,
-                0
+                4,
+                1
               );
 
               // 2. Rear orange RVD high-pressure jetter hose reel (Барабан РВД)
-              const reelPos = toWorld(reelX - 0.3, 1.4);
+              const reelPos = toWorld(reelX, 1.4);
               const reelOutline: InteractionOutlineShape = {
                 kind: 'rect',
                 cx: reelPos.x,
                 cy: reelPos.y,
-                width: 4.6,
-                height: 6.4,
+                width: 3.8,
+                height: 6.2,
                 angle: veh.angle,
                 radius: 1.4,
               };
@@ -1935,7 +1961,7 @@ export function findPointedInteraction(
                     data: veh,
                   },
                   62,
-                  5,
+                  4,
                   0
                 );
               } else if (!player.heldWaterHose && veh.fluidTank.hasWaterHose) {
@@ -1950,7 +1976,7 @@ export function findPointedInteraction(
                     data: { veh, hoseMode: 'jetter' as const },
                   },
                   62,
-                  5,
+                  4,
                   1
                 );
               }
@@ -1977,7 +2003,7 @@ export function findPointedInteraction(
                     data: veh,
                   },
                   62,
-                  5,
+                  4,
                   0
                 );
               } else if (!player.heldWaterHose && veh.fluidTank.hasWaterHose) {
@@ -1992,7 +2018,7 @@ export function findPointedInteraction(
                     data: { veh, hoseMode: 'vacuum' as const },
                   },
                   62,
-                  5,
+                  4,
                   1
                 );
               }
@@ -2017,7 +2043,7 @@ export function findPointedInteraction(
                   data: veh,
                 },
                 64,
-                5,
+                4,
                 1
               );
             } else if (vacBodyId === 'body_vacuum_sludge_ko505') {
@@ -2025,11 +2051,18 @@ export function findPointedInteraction(
               const pumpBayX1 = pumpBayX2 - 7.0;
               const pumpMidX = (pumpBayX1 + pumpBayX2) / 2;
               const bayW = halfW * 2 - 2.6;
+              const tankFront = pumpBayX1 - 0.5;
               const tankRear = bodyX1 + 2.6;
+              const tankW = Math.min(17.4, halfW * 1.36);
+              const ko505TrayW = 2.25;
+              const lTrayY = -tankW / 2 - 0.55 - ko505TrayW;
+              const tX1 = tankRear + 0.6;
+              const tX2 = tankFront - 0.6;
+              const tLen = Math.max(10, tX2 - tX1);
               const doorShift = veh.fluidTank.rearDoorOpen ? -3.8 : 0;
 
               // 1. Rear lower discharge gate valve АНМ-53
-              const gatePos = toWorld(tankRear + doorShift - 3.6, 0);
+              const gatePos = toWorld(tankRear + doorShift - 4.2, 0);
               tryAdd(
                 {
                   type: 'vacuum_gate_valve_toggle',
@@ -2040,26 +2073,68 @@ export function findPointedInteraction(
                     kind: 'rect',
                     cx: gatePos.x,
                     cy: gatePos.y,
-                    width: 5.6,
-                    height: 5.2,
+                    width: 4.0,
+                    height: 3.8,
                     angle: veh.angle,
                     radius: 1.5,
                   },
                   data: veh,
                 },
                 60,
-                5,
-                0
+                4,
+                holdingThisVehHose ? 0 : 1
               );
 
-              // 2. Revolving hydraulic suction boom tip (Всасывающая стрела)
+              // 2. Left side hose carrier tray (Левый пенал рукава)
+              const trayPos = toWorld((tX1 + tX2) * 0.5, lTrayY + ko505TrayW * 0.5);
+              const trayOutline: InteractionOutlineShape = {
+                kind: 'rect',
+                cx: trayPos.x,
+                cy: trayPos.y,
+                width: tLen + 0.8,
+                height: ko505TrayW + 1.8,
+                angle: veh.angle,
+                radius: 1.4,
+              };
+              if (holdingThisVehHose) {
+                tryAdd(
+                  {
+                    type: 'water_hose_stow',
+                    actionTitle: 'Уложить вакуумный рукав',
+                    x: trayPos.x,
+                    y: trayPos.y,
+                    outline: trayOutline,
+                    data: veh,
+                  },
+                  64,
+                  4,
+                  0
+                );
+              } else if (!player.heldWaterHose && veh.fluidTank.hasWaterHose) {
+                tryAdd(
+                  {
+                    type: 'water_hose_take',
+                    actionTitle: 'Взять вакуумный рукав',
+                    detail: getLiquidNameRu(veh.fluidTank.liquidType || 'water'),
+                    x: trayPos.x,
+                    y: trayPos.y,
+                    outline: trayOutline,
+                    data: { veh, hoseMode: 'vacuum' as const },
+                  },
+                  64,
+                  4,
+                  1
+                );
+              }
+
+              // 3. Revolving hydraulic suction boom tip (Всасывающая стрела)
               const boomTip = getVehicleWaterHoseAnchor(veh);
               if (boomTip) {
                 const boomOutline: InteractionOutlineShape = {
                   kind: 'circle',
                   cx: boomTip.x,
                   cy: boomTip.y,
-                  radius: 5.5,
+                  radius: 4.4,
                 };
                 if (holdingThisVehHose) {
                   tryAdd(
@@ -2072,8 +2147,8 @@ export function findPointedInteraction(
                       data: veh,
                     },
                     64,
-                    6,
-                    0
+                    4,
+                    1
                   );
                 } else if (!player.heldWaterHose && veh.fluidTank.hasWaterHose) {
                   tryAdd(
@@ -2087,13 +2162,13 @@ export function findPointedInteraction(
                       data: { veh, hoseMode: 'vacuum' as const },
                     },
                     64,
-                    5,
+                    4,
                     1
                   );
                 }
               }
 
-              // 3. VK-6M2 pump bay behind cab (left side)
+              // 4. VK-6M2 pump bay behind cab (left side)
               const pumpPos = toWorld(pumpMidX, -bayW * 0.5 + 3.2);
               tryAdd(
                 {
@@ -2113,7 +2188,7 @@ export function findPointedInteraction(
                   data: veh,
                 },
                 64,
-                5,
+                4,
                 1
               );
             } else if (vacBodyId === 'body_vacuum_twin_ko505') {
@@ -2135,7 +2210,7 @@ export function findPointedInteraction(
               const tLen = Math.max(10, tX2 - tX1);
 
               // 1. Rear Y-collector + ANM-53 gate valve
-              const gatePos = toWorld(tankRear - 3.6, 0);
+              const gatePos = toWorld(tankRear - 3.8, 0);
               tryAdd(
                 {
                   type: 'vacuum_gate_valve_toggle',
@@ -2146,16 +2221,16 @@ export function findPointedInteraction(
                     kind: 'rect',
                     cx: gatePos.x,
                     cy: gatePos.y,
-                    width: 6.4,
-                    height: 7.2,
+                    width: 5.4,
+                    height: 6.0,
                     angle: veh.angle,
                     radius: 1.5,
                   },
                   data: veh,
                 },
                 60,
-                5,
-                0
+                4,
+                1
               );
 
               // 2. Left side hose carrier tray (Левый пенал)
@@ -2180,7 +2255,7 @@ export function findPointedInteraction(
                     data: veh,
                   },
                   62,
-                  5,
+                  4,
                   0
                 );
               } else if (!player.heldWaterHose && veh.fluidTank.hasWaterHose) {
@@ -2195,7 +2270,7 @@ export function findPointedInteraction(
                     data: { veh, hoseMode: 'vacuum' as const },
                   },
                   62,
-                  5,
+                  4,
                   1
                 );
               }
@@ -2220,7 +2295,7 @@ export function findPointedInteraction(
                   data: veh,
                 },
                 64,
-                5,
+                4,
                 1
               );
             } else {
@@ -2240,7 +2315,7 @@ export function findPointedInteraction(
               const trayLen = Math.max(8, trayX2 - trayX1);
 
               // 1. Rear ANM-53 slide gate valve
-              const gatePos = toWorld(tankRear - 3.6, 0);
+              const gatePos = toWorld(tankRear - 3.8, 0);
               tryAdd(
                 {
                   type: 'vacuum_gate_valve_toggle',
@@ -2251,16 +2326,16 @@ export function findPointedInteraction(
                     kind: 'rect',
                     cx: gatePos.x,
                     cy: gatePos.y,
-                    width: 6.4,
-                    height: 7.4,
+                    width: 5.4,
+                    height: 6.0,
                     angle: veh.angle,
                     radius: 1.5,
                   },
                   data: veh,
                 },
                 60,
-                5,
-                0
+                4,
+                1
               );
 
               // 2. Left side hose carrier tray (Левый пенал)
@@ -2285,7 +2360,7 @@ export function findPointedInteraction(
                     data: veh,
                   },
                   62,
-                  5,
+                  4,
                   0
                 );
               } else if (!player.heldWaterHose && veh.fluidTank.hasWaterHose) {
@@ -2300,7 +2375,7 @@ export function findPointedInteraction(
                     data: { veh, hoseMode: 'vacuum' as const },
                   },
                   62,
-                  5,
+                  4,
                   1
                 );
               }
@@ -2325,7 +2400,7 @@ export function findPointedInteraction(
                   data: veh,
                 },
                 64,
-                5,
+                4,
                 1
               );
             }
@@ -3324,7 +3399,9 @@ function pickBest(hits: CandidateEntry[]): InteractionTarget | null {
   hits.sort((a, b) => {
     if (a.inside !== b.inside) return a.inside ? -1 : 1;
     if (a.priority !== b.priority) return a.priority - b.priority;
-    return a.pointerDist - b.pointerDist;
+    const da = Number.isFinite(a.pointerDist) ? a.pointerDist : Infinity;
+    const db = Number.isFinite(b.pointerDist) ? b.pointerDist : Infinity;
+    return da - db;
   });
   return hits[0].target;
 }

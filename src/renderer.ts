@@ -10852,6 +10852,34 @@ export class GameRenderer {
 
     const ctx = this.ctx;
     const outline = target.outline;
+    if (outline.kind === 'rect') {
+      if (
+        !Number.isFinite(outline.cx) ||
+        !Number.isFinite(outline.cy) ||
+        !Number.isFinite(outline.width) ||
+        !Number.isFinite(outline.height) ||
+        !Number.isFinite(outline.angle)
+      ) {
+        return;
+      }
+    } else if (outline.kind === 'circle') {
+      if (
+        !Number.isFinite(outline.cx) ||
+        !Number.isFinite(outline.cy) ||
+        !Number.isFinite(outline.radius) ||
+        outline.radius < 0
+      ) {
+        return;
+      }
+    } else if (outline.kind === 'polygon') {
+      if (
+        outline.points.length < 3 ||
+        outline.points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))
+      ) {
+        return;
+      }
+    }
+
     const z = Math.max(0.4, camera.zoom || 1);
     const lw = Math.max(0.85, Math.min(2.2, 1.85 / z));
 
