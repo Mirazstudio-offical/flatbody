@@ -142,6 +142,9 @@ import { isVehicleCraneTruck, getVehicleCraneGeometry } from './truckChassisVari
 import { getExcavatorGeometry, isExcavatorVehicle } from './excavatorSystem';
 import { toggleCraneHookAttach } from './physics';
 import { MainMenu } from './components/MainMenu';
+import { ModOverlay } from './components/ModOverlay';
+import { prepareMods, startMods, stopMods, frameMods, drawMods, hasRunningMods, getActiveModIds, type ModHost } from './mods/modSession';
+import { refreshModMaps } from './mods/modMaps';
 import { GameLoadingScreen, type LoadingScreenState } from './components/GameLoadingScreen';
 import { VehicleBoardMenu } from './components/VehicleBoardMenu';
 import { TimeScaleButton, SlowMotionIndicator, DEFAULT_SLOW_SCALE } from './components/TimeScaleControl';
@@ -1394,7 +1397,7 @@ export default function App() {
       worldId: targetWorldId,
       origin: targetOrigin,
       mapId: activeMeta.mapId || DEFAULT_MAP_ID,
-      modIds: [] as string[],
+      modIds: getActiveModIds(),
       serverRoomCode: targetOrigin === 'server' ? activeMeta.serverRoomCode : undefined,
       serverName: targetOrigin === 'server' ? activeMeta.serverName : undefined,
       isAutosave,
@@ -1448,10 +1451,20 @@ export default function App() {
     sessionStatsRef.current.lastSaveAt = Date.now();
   };
 
-  const reloadFreshMap = async (mapId?: string) => {
+  // Mods only take part when a singleplayer path asks for them; every other reload shuts them down
+  const reloadFreshMap = async (mapId?: string, withMods = false): Promise<boolean> => {
     try {
       const targetMapId = mapId || activeWorldRef.current.mapId || DEFAULT_MAP_ID;
-      const freshWorld = await loadMap(targetMapId);
+      stopMods();
+      const overlay = withMods ? await prepareMods() : undefined;
+      let freshWorld: GameWorld;
+      try {
+        freshWorld = await loadMap(targetMapId, overlay);
+      } catch (err) {
+        if (withMods || targetMapId === DEFAULT_MAP_ID) throw err;
+        // Leaving a world that came from a mod: fall back to the built-in map
+        freshWorld = await loadMap(DEFAULT_MAP_ID);
+      }
       worldRef.current = freshWorld;
       const bldGrid = spatialGridBuildingsRef.current;
       bldGrid.clear();
@@ -1472,9 +1485,19 @@ export default function App() {
       seedInitialGroundItems(freshWorld);
       setTrafficCount(freshWorld.vehicles.length);
       setPedCount(freshWorld.pedestrians.length);
+      return true;
     } catch (err) {
       console.error('[App] Failed to reload map:', err);
+      return false;
     }
+  };
+
+  // The world could not be built (usually the mod that owns the map is off): never apply a session onto another map
+  const abortSessionStart = async () => {
+    stopMods();
+    setLoadingScreen(prev => ({ ...prev, stepText: 'Карта недоступна. Проверьте, что нужный мод установлен и включён', progress: 100 }));
+    await waitMs(2600);
+    setLoadingScreen(prev => ({ ...prev, isOpen: false }));
   };
 
   const waitMs = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
@@ -1835,7 +1858,7 @@ export default function App() {
     onlineManager.leaveRoom();
     await closeHostSession();
     const saveMapId = save.mapId || DEFAULT_MAP_ID;
-    await reloadFreshMap(saveMapId);
+    if (!(await reloadFreshMap(saveMapId, true))) return abortSessionStart();
 
     setLoadingScreen(prev => ({
       ...prev,
@@ -1868,6 +1891,7 @@ export default function App() {
       stepText: 'Синхронизация камеры и запуск сессии...',
       progress: 100
     }));
+    startMods(modHost);
     setIsMainMenuOpen(false);
     setIsPauseMenuOpen(false);
     await waitMs(180);
@@ -1927,7 +1951,7 @@ export default function App() {
 
     onlineManager.leaveRoom();
     await closeHostSession();
-    await reloadFreshMap(targetMapId);
+    if (!(await reloadFreshMap(targetMapId, true))) return abortSessionStart();
 
     setLoadingScreen(prev => ({
       ...prev,
@@ -2109,6 +2133,7 @@ export default function App() {
       stepText: 'Готово к старту',
       progress: 100
     }));
+    startMods(modHost);
     setIsMainMenuOpen(false);
     setIsPauseMenuOpen(false);
     await waitMs(180);
@@ -3398,6 +3423,104 @@ export default function App() {
       addPlayerNotification(player, newVehicle.powertrainLabel || describePowertrain(newVehicle), 'info');
     }
   };
+
+  // What running mods may do to the game. Rebuilt every render; the proxy below always calls the latest one.
+  const modHostImpl: ModHost = {
+    roots: () => ({
+      world: worldRef.current,
+      player: playerRef.current,
+      camera: cameraRef.current,
+      input: inputRef.current,
+      items: ITEM_CATALOG,
+      vehicles: CAR_CONFIGS
+    }),
+    state: () => {
+      const p = playerRef.current;
+      const w = worldRef.current;
+      const v = p.isInVehicle ? w?.vehicles.find(x => x.id === p.currentVehicleId) : undefined;
+      return {
+        player: { x: p.x, y: p.y, angle: p.angle, speed: p.speed, isInVehicle: p.isInVehicle, currentVehicleId: p.currentVehicleId, health: p.needs?.health },
+        vehicle: v ? { id: v.id, type: v.type, x: v.x, y: v.y, angle: v.angle, speed: v.speed } : null,
+        timeHour: timeHourRef.current,
+        weather: weatherRef.current,
+        mode: w?.gameMode || 'career',
+        mapId: activeWorldRef.current.mapId || DEFAULT_MAP_ID
+      };
+    },
+    notify: text => addPlayerNotification(playerRef.current, text, 'info'),
+    teleport: (x, y) => {
+      const p = playerRef.current;
+      const v = p.isInVehicle ? worldRef.current?.vehicles.find(c => c.id === p.currentVehicleId) : undefined;
+      p.x = x; p.y = y; p.vx = 0; p.vy = 0;
+      if (v) { v.x = x; v.y = y; v.vx = 0; v.vy = 0; v.speed = 0; }
+      Object.assign(cameraRef.current, { x, y, targetX: x, targetY: y });
+    },
+    setTime: hour => {
+      const cal = { ...calendarRef.current, timeHour: hour };
+      calendarRef.current = cal;
+      setCalendar(cal);
+      timeHourRef.current = hour;
+      displayTimeHourRef.current = hour;
+      setTimeHour(hour);
+      if (worldRef.current) { worldRef.current.calendar = cal; worldRef.current.timeHour = hour; }
+    },
+    setWeather: next => {
+      const w = worldRef.current;
+      const weather = next as WeatherType;
+      if (!w || weatherRef.current === weather) return;
+      previousWeatherRef.current = weatherRef.current;
+      w.previousWeather = weatherRef.current;
+      w.weather = weather;
+      w.weatherTransition = 0;
+      weatherTransitionRef.current = 0;
+      weatherRef.current = weather;
+      setWeather(weather);
+    },
+    setTraffic: handleSetAiTraffic,
+    spawnVehicle: (type, opts) => {
+      const w = worldRef.current;
+      if (!w) return null;
+      const before = new Set(w.vehicles.map(v => v.id));
+      handleSpawnVehicleDirectly(type, opts.color || '#c68a35', false);
+      const v = w.vehicles.find(c => !before.has(c.id));
+      if (!v) return null;
+      if (opts.x !== undefined) v.x = opts.x;
+      if (opts.y !== undefined) v.y = opts.y;
+      if (opts.angle !== undefined) v.angle = opts.angle;
+      return v.id;
+    },
+    giveItem: (itemId, count) => addItemToPlayer(playerRef.current, createItem(itemId, count)),
+    worldChanged: keys => {
+      const w = worldRef.current;
+      if (!w) return;
+      const rebuild = <T,>(key: string, grid: SpatialGrid<any>, list: T[] | undefined) => {
+        if (!keys.has(key)) return;
+        grid.clear();
+        (list || []).forEach(e => grid.insert(e));
+      };
+      rebuild('buildings', spatialGridBuildingsRef.current, w.buildings);
+      rebuild('trees', spatialGridTreesRef.current, w.trees);
+      rebuild('props', spatialGridPropsRef.current, w.props);
+      rebuild('sidewalks', spatialGridSidewalksRef.current, w.sidewalks);
+    },
+    isPlaying: () => {
+      const m = modalStateRef.current;
+      const { isRadialMenuOpen: _radial, isCreativeMode: _creative, ...windows } = m;
+      return !isMainMenuOpenRef.current && !isPauseMenuOpenRef.current && !isLoadingRef.current &&
+        !isOnlineModalOpenRef.current && !isChatFocusedRef.current && !Object.values(windows).some(Boolean);
+    }
+  };
+  const modHostRef = useRef<ModHost>(modHostImpl);
+  modHostRef.current = modHostImpl;
+  const [modHost] = useState<ModHost>(() => new Proxy({} as ModHost, {
+    get: (_t, key) => (...args: unknown[]) => (modHostRef.current as any)[key](...args)
+  }));
+  const modCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    void refreshModMaps();
+    return () => stopMods();
+  }, []);
 
   // The autosave timer must call the latest handleCreateSave, otherwise it writes stale React state (GPS target)
   const handleCreateSaveRef = useRef(handleCreateSave);
@@ -6392,6 +6515,26 @@ export default function App() {
         }
         const tRenderEnd = performance.now();
 
+        if (hasRunningMods()) {
+          // Mods are singleplayer only: the moment a session goes online they are gone
+          if (onlineManager.status !== 'disconnected') stopMods();
+          else frameMods(dt);
+        }
+        {
+          const layer = modCanvasRef.current;
+          const ctx = layer?.getContext('2d');
+          if (layer && ctx) {
+            const ratio = Math.min(window.devicePixelRatio || 1, 2);
+            const width = Math.round(layer.clientWidth * ratio);
+            const height = Math.round(layer.clientHeight * ratio);
+            if (layer.width !== width || layer.height !== height) { layer.width = width; layer.height = height; }
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, width, height);
+            ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+            if (!isOpaqueFullscreenModalOpen) drawMods(ctx, camera, layer.clientWidth, layer.clientHeight);
+          }
+        }
+
         // 11. Mini-map draws itself (see components/Minimap.tsx); only its last frame time is read here
         const tMinimapStart = 0;
         const tMinimapEnd = minimapFrameMsRef.current;
@@ -8720,6 +8863,10 @@ export default function App() {
         id="gpu-canvas" ref={gpuCanvasRef}
         className="absolute inset-0 w-full h-full pointer-events-none"
         style={{ display: 'none' }}/>
+      <ModOverlay
+        canvasRef={modCanvasRef}
+        visible={modHostImpl.isPlaying()}
+      />
 
       {/* TOP-LEFT: PAUSE BUTTON + GAME MENU + SIMULATION SPEED (BeamNG style) */}
       <div id="hud-top-left" className="absolute z-50 flex flex-col items-start gap-2 pointer-events-none select-none" style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', left: 'calc(env(safe-area-inset-left, 0px) + 12px)' }}>

@@ -1,0 +1,9 @@
+{
+  "golden_apple": {
+    "base": "apple",
+    "name": "Golden Apple",
+    "nameRu": "Золотое яблоко",
+    "descriptionRu": "Предмет из мода «Пульт водителя». Восстанавливает здоровье и сытость.",
+    "effects": { "health": 50, "hunger": 60, "thirst": 30, "energy": 40 }
+  }
+}

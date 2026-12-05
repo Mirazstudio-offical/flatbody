@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { Puzzle } from 'lucide-react';
 import menuCss from './mainMenu.css?inline';
 import compactCss from './menuCompact.css?inline';
 import { stageMetrics, applyCompactState } from './ShadowHost';
@@ -44,6 +45,9 @@ import {
 } from '../supabase';
 import { WeatherType, type RoofLightbarId, type VehicleLiveryId } from '../types';
 import { VehicleSelect, type PowertrainSelection } from './VehicleSelect';
+import { ModsScreen } from './ModsScreen';
+import { onModsChanged } from '../mods/modStorage';
+import { refreshModMaps } from '../mods/modMaps';
 import {
   KEYBIND_GROUPS,
   KEYBIND_DEFINITIONS,
@@ -140,10 +144,10 @@ export interface MainMenuProps {
   currentUser?: AuthUser | null;
 }
 
-type ScreenType = 'main' | 'select_map' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create';
+type ScreenType = 'main' | 'select_map' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create' | 'mods';
 
 // Parallax position of the scene behind each screen (see .p0 .. .p5 in the CSS)
-const POS: Record<ScreenType, number> = { main: 0, select_map: 1, new: 1, freeroam_map: 1, freeroam_car: 1, saves: 2, servers: 3, account: 4, settings: 5, create: 4 };
+const POS: Record<ScreenType, number> = { main: 0, select_map: 1, new: 1, freeroam_map: 1, freeroam_car: 1, saves: 2, servers: 3, account: 4, settings: 5, create: 4, mods: 4 };
 
 /* ------------------------------------------------------------------ */
 /* helpers                                                             */
@@ -464,17 +468,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const [newTime, setNewTime] = useState<number>(12);
   const [newWeather, setNewWeather] = useState<WeatherType>('clear');
 
+  // Installed mods can add maps or replace spawn points
+  const [modsRevision, setModsRevision] = useState(0);
+  useEffect(() => onModsChanged(() => setModsRevision(n => n + 1)), []);
+
   useEffect(() => {
     let alive = true;
-    loadMapCatalog().then((list) => {
+    refreshModMaps().catch(() => {}).then(loadMapCatalog).then((list) => {
       if (!alive || !Array.isArray(list) || list.length === 0) return;
       setMapsCatalog(list);
-      if (!list.some(m => m.id === selectedMapId)) {
-        setSelectedMapId(list[0].id);
-      }
+      setSelectedMapId(id => (list.some(m => m.id === id) ? id : list[0].id));
+      if (modsRevision === 0) setModsRevision(1);
     }).catch(() => {});
     return () => { alive = false; };
-  }, []);
+  }, [modsRevision]);
 
   const selectedMap = mapsCatalog.find(m => m.id === selectedMapId) || mapsCatalog[0] || BUILTIN_MAPS_FALLBACK[0];
 
@@ -495,7 +502,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       }
     }).catch(() => {});
     return () => { alive = false; };
-  }, [selectedMap.id]);
+  }, [selectedMap.id, modsRevision]);
 
   const spawn = mapSpawns[spawnIndex] || mapSpawns[0] || SPAWN_LOCATIONS[0];
   const visibleSpawns = mapSpawns.map((loc, i) => ({ loc, i })).filter(({ loc }) => spawnCategory === 'all' || loc.category === spawnCategory);
@@ -1054,7 +1061,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   </button>
                   <button className="menu-i cn sl d4" onClick={() => go('saves')}><Ic><path d="M4 7h16M4 12h16M4 17h10" /></Ic>Загрузить сессию</button>
                   <button className="menu-i cn sl d5" onClick={() => go('servers')}><Ic><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16" /></Ic>Онлайн</button>
-                  <button className="menu-i cn sl d6" onClick={() => go('account')}><Ic><circle cx="12" cy="9" r="4" /><path d="M4 20c1-4 4-6 8-6s7 2 8 6" /></Ic>Аккаунт</button>
+                  <button className="menu-i cn sl d6" onClick={() => go('mods')}><Puzzle size={24} color="#c9922b" />Моды</button>
                   <button className="menu-i cn sl d7" onClick={() => go('settings')}><Gear />Настройки</button>
                 </div>
 
@@ -1091,6 +1098,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </div>
                   </div>
                 </div>
+              </section>
+            )}
+
+            {/* ============================ MODS ============================ */}
+            {cur === 'mods' && (
+              <section className={scrCls}>
+                {Top('Моды', () => go('main', true), <div className="row2">{AccountChip}</div>)}
+                <ModsScreen />
               </section>
             )}
 

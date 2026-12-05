@@ -462,6 +462,43 @@ const inMemoryMapTemplates = new Map<string, any>();
 let inMemoryMapCatalog: MapCatalogEntry[] | null = null;
 const inMemoryMapSpawns = new Map<string, any[]>();
 
+/** Map files supplied by mods, keyed "<mapId>/<file>.json", plus catalog entries for their maps. */
+export interface MapOverlay {
+  files: Map<string, unknown>;
+  catalog: MapCatalogEntry[];
+}
+
+// Used by the menu only (map list and spawn points). A world is built from mods only when loadMap gets an overlay.
+let modMaps: MapOverlay = { files: new Map(), catalog: [] };
+
+export function setModMaps(overlay: MapOverlay): void {
+  modMaps = overlay;
+}
+
+const overlayTouches = (overlay: MapOverlay, mapId: string) =>
+  [...overlay.files.keys()].some(k => k.startsWith(mapId + '/'));
+
+/** Builds a map from mod files, taking everything the mods do not replace from the game itself. Never cached. */
+async function loadOverlayMap(mapId: string, overlay: MapOverlay): Promise<GameWorld> {
+  const mapDirUrl = `${getCleanBaseUrl()}map/${encodeURIComponent(mapId)}`;
+  const part = async (file: string): Promise<any> => {
+    const own = overlay.files.get(`${mapId}/${file}`);
+    if (own !== undefined) return cloneRawMapData(own);
+    const res = await fetch(`${mapDirUrl}/${file}`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`Карта "${mapId}": нет файла ${file}`);
+    return res.json();
+  };
+  const manifest: MapManifest = await part('manifest.json');
+  if (!manifest?.files || typeof manifest.files !== 'object') throw new Error(`Карта "${mapId}": повреждён manifest.json`);
+  const entries = await Promise.all(Object.entries(manifest.files).map(async ([key, file]) => {
+    if (!/^[\w-]+(\.[\w-]+)*\.json$/.test(String(file))) throw new Error(`Карта "${mapId}": недопустимое имя файла ${file}`);
+    return [key, await part(String(file))] as const;
+  }));
+  const assembled = assembleMapFromParts({ ...manifest, id: mapId }, Object.fromEntries(entries));
+  if (!Array.isArray(assembled.roads) || assembled.roads.length === 0) throw new Error(`Карта "${mapId}" не содержит дорог (roads)`);
+  return sanitizeWorldVehicles(normalizeWorld(assembled));
+}
+
 function getCleanBaseUrl(): string {
   const baseUrl = (import.meta as any).env?.BASE_URL || '/';
   return baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
@@ -598,6 +635,12 @@ function getHeaderSignature(headers: Headers): string {
  * Loads the list of available maps from public/map/maps.json.
  */
 export async function loadMapCatalog(): Promise<MapCatalogEntry[]> {
+  const base = await loadBaseMapCatalog();
+  const added = new Map(modMaps.catalog.map(m => [m.id, m]));
+  return [...base.map(m => { const own = added.get(m.id); added.delete(m.id); return own ?? m; }), ...added.values()];
+}
+
+async function loadBaseMapCatalog(): Promise<MapCatalogEntry[]> {
   if (inMemoryMapCatalog && inMemoryMapCatalog.length > 0) {
     return inMemoryMapCatalog;
   }
@@ -623,6 +666,13 @@ export async function loadMapCatalog(): Promise<MapCatalogEntry[]> {
  */
 export async function loadMapSpawns(mapId: string = DEFAULT_MAP_ID): Promise<any[]> {
   const cleanId = mapId || DEFAULT_MAP_ID;
+  if (overlayTouches(modMaps, cleanId)) {
+    try {
+      return (await loadOverlayMap(cleanId, modMaps)).spawnPoints || [];
+    } catch (err) {
+      console.warn(`[MapLoader] Точки спавна карты из мода "${cleanId}" не загружены:`, err);
+    }
+  }
   const cachedSpawns = inMemoryMapSpawns.get(cleanId);
   if (cachedSpawns) return cachedSpawns;
 
@@ -653,8 +703,9 @@ export async function loadMapSpawns(mapId: string = DEFAULT_MAP_ID): Promise<any
  * Loads the game world from public/map/<mapId>/ (manifest.json + modular data files),
  * or custom map saved from the editor in localStorage/IndexedDB.
  */
-export async function loadMap(mapId: string = DEFAULT_MAP_ID): Promise<GameWorld> {
+export async function loadMap(mapId: string = DEFAULT_MAP_ID, overlay?: MapOverlay): Promise<GameWorld> {
   const targetMapId = mapId || DEFAULT_MAP_ID;
+  if (overlay && overlayTouches(overlay, targetMapId)) return loadOverlayMap(targetMapId, overlay);
 
   // Check IndexedDB first if custom editor map is flagged (default map)
   if (targetMapId === DEFAULT_MAP_ID && localStorage.getItem('flatbody_custom_map_indexeddb') === 'true') {
