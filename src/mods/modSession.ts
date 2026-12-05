@@ -1,22 +1,24 @@
 /**
- * Lifetime of mods inside one singleplayer session:
+ * Lifetime of mods inside a game session:
  *   prepare()  before the world is loaded: reads enabled mods, applies item/vehicle data
- *   start()    once the world is ready: boots a sandbox per mod
+ *   start()    once the world is ready: boots native code for each mod
  *   frame()    every game frame
- *   stop()     leaving the session: kills sandboxes and restores the game catalogs
+ *   stop()     leaving the session: disposes native mods and restores game catalogs
  */
 import { ITEM_CATALOG } from '../items';
 import { CAR_CONFIGS } from '../vehicleHelpers';
 import { sound } from '../audio';
 import type { MapOverlay } from '../loadMap';
 import { applyOp, importValue, parsePath, WRITE_OPS, type Roots } from './bridge';
-import { decodeText, readJson } from './modPackage';
+import { readJson } from './modPackage';
 import { listMods, loadModData, storeModData, type InstalledMod } from './modStorage';
 import { buildMapOverlay } from './modMaps';
-import { createSandbox, type Sandbox } from './sandbox';
+import { NativeRuntime, type NativeHost } from './nativeRuntime';
 
 export interface ModHost {
   roots: () => Roots;
+  /** Live JavaScript objects made available to native mods. */
+  native: () => Record<string, unknown>;
   state: () => Record<string, unknown>;
   notify: (text: string) => void;
   teleport: (x: number, y: number) => void;
@@ -36,23 +38,14 @@ export interface DrawOp { type: 'rect' | 'circle' | 'line' | 'text' | 'image'; s
 
 interface Running {
   mod: InstalledMod;
-  sandbox: Sandbox;
+  native: NativeRuntime | null;
   ready: boolean;
-  bootTimer: number;
-  awaitingSince: number;
-  stalledFrames: number;
-  pendingDt: number;
-  messages: number;
-  windowStart: number;
   layers: Map<string, DrawOp[]>;
   images: Map<string, ImageBitmap | null>;
   sounds: Map<string, Promise<AudioBuffer>>;
   data: Record<string, unknown> | null;
 }
 
-const BOOT_TIMEOUT = 8000;
-const HANG_TIMEOUT = 5000;
-const MESSAGES_PER_SECOND = 6000;
 const WEATHERS = ['clear', 'overcast', 'rain', 'drizzle', 'storm', 'fog', 'snow', 'blizzard'];
 const CATALOGS: Record<string, Record<string, any>> = { items: ITEM_CATALOG as any, vehicles: CAR_CONFIGS as any };
 const STATIC_ARRAYS = new Set(['buildings', 'trees', 'props', 'sidewalks']);
@@ -171,8 +164,7 @@ export function stopMods(): void {
 }
 
 function dispose(r: Running) {
-  window.clearTimeout(r.bootTimer);
-  r.sandbox.destroy();
+  r.native?.dispose();
   r.images.forEach(img => img?.close());
   panels = panels.filter(p => p.modId !== r.mod.id);
 }
@@ -200,59 +192,32 @@ export function startMods(next: ModHost): void {
 }
 
 function boot(mod: InstalledMod) {
-  const sandbox = createSandbox();
   const r: Running = {
-    mod, sandbox, ready: false, bootTimer: 0, awaitingSince: 0, stalledFrames: 0, pendingDt: 0,
-    messages: 0, windowStart: performance.now(), layers: new Map(), images: new Map(), sounds: new Map(), data: null
+    mod,
+    native: null,
+    ready: false,
+    layers: new Map(),
+    images: new Map(),
+    sounds: new Map(),
+    data: null
   };
   running.push(r);
-  r.bootTimer = window.setTimeout(() => kill(r, 'не запустился за 8 секунд'), BOOT_TIMEOUT);
-  sandbox.port.onmessage = e => { void receive(r, e.data); };
-}
-
-async function receive(r: Running, m: any) {
-  if (!running.includes(r) || !m || typeof m !== 'object') return;
-  const now = performance.now();
-  if (now - r.windowStart > 1000) { r.windowStart = now; r.messages = 0; }
-  if (++r.messages > MESSAGES_PER_SECOND) return kill(r, 'слишком много обращений к игре');
-
-  switch (m.t) {
-    case 'booted': {
-      const files: Record<string, string> = Object.create(null);
-      for (const [path, data] of r.mod.files) {
-        if (/\.(js|json|txt|md|csv)$/i.test(path)) files[path] = decodeText(data);
+  try {
+    r.native = new NativeRuntime(
+      mod.id,
+      mod.manifest,
+      mod.files,
+      host as NativeHost,
+      {
+        log: (level, message) => log(mod.id, level, message),
+        command: (method, args) => invoke(r, method, args)
       }
-      r.sandbox.port.postMessage({ t: 'init', manifest: r.mod.manifest, files: { ...files }, state: host!.state() });
-      break;
-    }
-    case 'ready':
-      window.clearTimeout(r.bootTimer);
-      r.ready = true;
-      log(r.mod.id, 'info', 'Запущен');
-      break;
-    case 'ack':
-      r.awaitingSince = 0;
-      r.stalledFrames = 0;
-      break;
-    case 'log':
-      log(r.mod.id, m.level === 'error' || m.level === 'warn' ? m.level : 'info', text(m.message, 600));
-      break;
-    case 'error':
-      log(r.mod.id, 'error', text(m.message, 600));
-      break;
-    case 'fatal':
-      kill(r, text(m.message, 600));
-      break;
-    case 'call': {
-      let reply: { value?: unknown; error?: string };
-      try {
-        reply = { value: await invoke(r, String(m.method), Array.isArray(m.args) ? m.args : [m.args]) };
-      } catch (e: any) {
-        reply = { error: String(e?.message || e) };
-      }
-      if (running.includes(r)) r.sandbox.port.postMessage({ t: 'reply', id: m.id, ...reply });
-      break;
-    }
+    );
+    r.native.start();
+    r.ready = true;
+    log(mod.id, 'info', 'Запущен в native runtime');
+  } catch (e: any) {
+    kill(r, String(e?.stack || e?.message || e).slice(0, 600));
   }
 }
 
@@ -413,22 +378,20 @@ function stopOrphanLoops() {
 }
 
 export function pressModButton(modId: string, panelId: string, buttonId: string) {
-  running.find(r => r.mod.id === modId)?.sandbox.port.postMessage({ t: 'event', name: 'button', a: buttonId, b: panelId });
+  const r = running.find(x => x.mod.id === modId);
+  if (r?.native) void r.native.button(buttonId, panelId).catch(e => log(modId, 'error', String(e?.stack || e?.message || e).slice(0, 600)));
 }
 
 /* ---------- input ---------- */
 
 const held = new Set<string>();
-const isTyping = (e: Event) => {
-  const el = e.composedPath()[0] as HTMLElement | undefined;
-  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
-};
 function sendKey(code: string, down: boolean) {
-  running.forEach(r => r.ready && r.sandbox.port.postMessage({ t: 'event', name: 'key', a: code, b: down }));
+  running.forEach(r => {
+    if (r.ready && r.native) void r.native.key(code, down).catch(e => log(r.mod.id, 'error', String(e?.stack || e?.message || e).slice(0, 600)));
+  });
 }
 function onKeyDown(e: KeyboardEvent) {
-  // Typed text (passwords, chat, nicknames) must never reach a mod
-  if (e.repeat || isTyping(e) || !host?.isPlaying()) return;
+  if (e.repeat) return;
   held.add(e.code);
   sendKey(e.code, true);
 }
@@ -455,21 +418,9 @@ export function frameMods(dt: number): void {
     host.worldChanged(new Set(dirtyStatic));
     dirtyStatic.clear();
   }
-  const now = performance.now();
-  let state: Record<string, unknown> | null = null;
   for (const r of [...running]) {
-    if (!r.ready) continue;
-    r.pendingDt += dt;
-    if (r.awaitingSince) {
-      // Counting frames too keeps a backgrounded tab or a paused game from looking like a hang
-      if (++r.stalledFrames > 60 && now - r.awaitingSince > HANG_TIMEOUT) kill(r, 'завис и не отвечает');
-      continue;
-    }
-    state = state || host.state();
-    r.awaitingSince = now;
-    r.stalledFrames = 0;
-    r.sandbox.port.postMessage({ t: 'tick', dt: r.pendingDt, state });
-    r.pendingDt = 0;
+    if (!r.ready || !r.native) continue;
+    void r.native.tick(dt, host.state()).catch(e => log(r.mod.id, 'error', String(e?.stack || e?.message || e).slice(0, 600)));
   }
 }
 

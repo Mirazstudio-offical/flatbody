@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowDown, ArrowUp, Download, Puzzle, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Puzzle, TriangleAlert, Trash2, Upload } from 'lucide-react';
 import { describeContents, parseModArchive } from '../mods/modPackage';
 import { installMod, listMods, moveMod, onModsChanged, removeMod, saveMod, type InstalledMod } from '../mods/modStorage';
 import { getModSessionVersion, modLogs, subscribeModSession } from '../mods/modSession';
@@ -185,10 +185,10 @@ export const ModsScreen: React.FC = () => {
 
       <div className="a st d3 mods-bar">
         <div className="mods-safe">
-          <ShieldCheck size={20} color="#9ac985" />
+          <TriangleAlert size={20} color="#e0ab45" />
           {notice
             ? <span className={notice.ok ? 'pg' : 'pr'}>{notice.text}</span>
-            : <span className="mut">Моды меняют игру, но не видят аккаунт и не выходят в сеть. Работают в одиночной игре со следующего запуска сессии</span>}
+            : <span className="mut">Native-моды выполняют произвольный код вместе с игрой и могут получить доступ к данным аккаунта. Устанавливайте только то, чему доверяете</span>}
         </div>
         <a className="btn btn-s" href={`${(import.meta as any).env?.BASE_URL || './'}mods/example-mod.zip`} download="example-mod.zip"><Download size={17} />Пример мода</a>
         <button className="btn btn-p" onClick={() => inputRef.current?.click()} disabled={busy}><Upload size={17} />{busy ? 'Установка...' : 'Установить мод'}</button>

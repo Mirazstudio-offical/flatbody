@@ -1451,8 +1451,8 @@ export default function App() {
     sessionStatsRef.current.lastSaveAt = Date.now();
   };
 
-  // Mods only take part when a singleplayer path asks for them; every other reload shuts them down
-  const reloadFreshMap = async (mapId?: string, withMods = false): Promise<boolean> => {
+  // Native mods are prepared for every session, including hosted and joined worlds.
+  const reloadFreshMap = async (mapId?: string, withMods = true): Promise<boolean> => {
     try {
       const targetMapId = mapId || activeWorldRef.current.mapId || DEFAULT_MAP_ID;
       stopMods();
@@ -1485,6 +1485,7 @@ export default function App() {
       seedInitialGroundItems(freshWorld);
       setTrafficCount(freshWorld.vehicles.length);
       setPedCount(freshWorld.pedestrians.length);
+      if (withMods) startMods(modHost);
       return true;
     } catch (err) {
       console.error('[App] Failed to reload map:', err);
@@ -1891,7 +1892,6 @@ export default function App() {
       stepText: 'Синхронизация камеры и запуск сессии...',
       progress: 100
     }));
-    startMods(modHost);
     setIsMainMenuOpen(false);
     setIsPauseMenuOpen(false);
     await waitMs(180);
@@ -2133,7 +2133,6 @@ export default function App() {
       stepText: 'Готово к старту',
       progress: 100
     }));
-    startMods(modHost);
     setIsMainMenuOpen(false);
     setIsPauseMenuOpen(false);
     await waitMs(180);
@@ -3433,6 +3432,26 @@ export default function App() {
       input: inputRef.current,
       items: ITEM_CATALOG,
       vehicles: CAR_CONFIGS
+    }),
+    native: () => ({
+      world: worldRef.current,
+      player: playerRef.current,
+      camera: cameraRef.current,
+      input: inputRef.current,
+      calendar: calendarRef.current,
+      weather: weatherRef.current,
+      timeHour: timeHourRef.current,
+      items: ITEM_CATALOG,
+      vehicles: CAR_CONFIGS,
+      activeWorld: activeWorldRef.current,
+      setWeather,
+      setTimeHour,
+      setIsInVehicle,
+      setTrafficCount,
+      setPedCount,
+      handleSpawnVehicleDirectly,
+      addItemToPlayer,
+      createItem
     }),
     state: () => {
       const p = playerRef.current;
@@ -6516,9 +6535,7 @@ export default function App() {
         const tRenderEnd = performance.now();
 
         if (hasRunningMods()) {
-          // Mods are singleplayer only: the moment a session goes online they are gone
-          if (onlineManager.status !== 'disconnected') stopMods();
-          else frameMods(dt);
+          frameMods(dt);
         }
         {
           const layer = modCanvasRef.current;
