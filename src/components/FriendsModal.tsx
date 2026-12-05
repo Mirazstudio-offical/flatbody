@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Users, UserPlus, Search, Check, X, Trash2, Send, Radio, Play, UserCheck, Loader2, Clock } from 'lucide-react';
-import { auth } from '../firebase';
+import { auth } from '../supabase';
 import { 
   searchUsers, 
   sendFriendRequest, 
@@ -15,7 +15,7 @@ import {
   FriendshipData, 
   FriendRequestData, 
   UserProfileData 
-} from '../firebase';
+} from '../supabase';
 import { sound } from '../audio';
 import { onlineManager } from '../onlineSystem';
 import { ModalShell, Tabs, Avatar } from './gameUi';
@@ -58,8 +58,12 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, onJ
       for (const f of fetchedFriends) {
         const otherUid = f.users.find(u => u !== currentUser.uid);
         if (otherUid) {
-          const prof = await fetchUserProfile(otherUid);
-          if (prof) profilesMap[otherUid] = prof;
+          try {
+            const prof = await fetchUserProfile(otherUid);
+            if (prof) profilesMap[otherUid] = prof;
+          } catch (error) {
+            console.error('[Supabase] Failed to load a friend profile:', error);
+          }
         }
       }
       setFriendProfiles(profilesMap);
@@ -92,10 +96,14 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({ isOpen, onClose, onJ
     if (!searchQuery.trim()) return;
     sound.playButtonPress();
     setSearching(true);
-    const results = await searchUsers(searchQuery);
-    // Filter out current user
-    setSearchResults(results.filter(u => u.uid !== currentUser?.uid));
-    setSearching(false);
+    try {
+      const results = await searchUsers(searchQuery);
+      setSearchResults(results.filter(u => u.uid !== currentUser?.uid));
+    } catch (error: any) {
+      showNotification(`Не удалось выполнить поиск: ${error.message || error}`);
+    } finally {
+      setSearching(false);
+    }
   };
 
   const handleSendRequest = async (targetUser: UserProfileData) => {

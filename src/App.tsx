@@ -224,8 +224,8 @@ import {
   updateUserOnlineStatus,
   saveHostedServerBackup,
   type HostedServerBackup,
-  type User
-} from './firebase';
+  type AuthUser
+} from './supabase';
 import { 
   getNearbyGasPump, 
   getNearbyVehicleForFueling, 
@@ -490,7 +490,7 @@ export default function App() {
   const isOnlineModalOpenRef = useRef<boolean>(false);
   isOnlineModalOpenRef.current = isOnlineModalOpen;
 
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [isUserProfileModalOpen, setIsUserProfileModalOpen] = useState<boolean>(false);
   const [isFriendsModalOpen, setIsFriendsModalOpen] = useState<boolean>(false);
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>(onlineManager.status);
@@ -507,20 +507,24 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, async (usr) => {
       setCurrentUser(usr);
       if (usr) {
-        await ensureUserProfileExists(usr);
-        // The account is the source of truth for the nickname: signing in (or switching accounts)
-        // must replace the nickname that was stored locally in this browser.
-        const prof = await fetchUserProfile(usr.uid);
-        const accountNick = (prof?.nickname || prof?.displayName || '').trim();
-        if (accountNick && accountNick !== onlineManager.localPlayerName) {
-          onlineManager.setPlayerName(accountNick);
+        try {
+          await ensureUserProfileExists(usr);
+          // The account is the source of truth for the nickname: signing in (or switching accounts)
+          // must replace the nickname that was stored locally in this browser.
+          const prof = await fetchUserProfile(usr.uid);
+          const accountNick = (prof?.nickname || prof?.displayName || '').trim();
+          if (accountNick && accountNick !== onlineManager.localPlayerName) {
+            onlineManager.setPlayerName(accountNick);
+          }
+        } catch (error) {
+          console.error('[Supabase] Failed to initialize the signed-in profile:', error);
         }
       }
     });
     return unsub;
   }, []);
 
-  // Sync online status to Firestore
+  // Sync online status to Supabase
   useEffect(() => {
     if (!currentUser) return;
 
@@ -2394,7 +2398,7 @@ export default function App() {
   };
 
   /**
-   * Builds a compact, Firestore-friendly snapshot of the hosted world & host player state
+   * Builds a compact, JSON-friendly snapshot of the hosted world & host player state
    * compatible with applySavedStateToWorld().
    */
   const buildHostWorldStateSnapshot = (): Record<string, any> | null => {
@@ -2497,7 +2501,7 @@ export default function App() {
 
   /**
    * Saves the currently hosted dedicated server (world state, accounts + password hashes, bans, mutes, guest saves)
-   * to Firestore (`hosted_servers`) + local backup cache.
+   * to Supabase (`hosted_servers`) + local backup cache.
    */
   const persistActiveHostedServer = async (): Promise<boolean> => {
     if (!onlineManager.isHost || !onlineManager.roomCode) return false;
@@ -3033,12 +3037,12 @@ export default function App() {
       });
     }
 
-    // If host is stopping a hosted server, persist all server data to Firestore DB BEFORE tearing down the room
+    // If host is stopping a hosted server, persist all server data before tearing down the room
     if (isStoppingHostedServer) {
       await persistActiveHostedServer();
       setLoadingScreen(prev => ({
         ...prev,
-        stepText: 'Сервер сохранён в БД. Закрытие комнаты...',
+        stepText: 'Закрытие комнаты...',
         progress: 65
       }));
     }
@@ -10360,7 +10364,7 @@ export default function App() {
       />
 
       <React.Suspense fallback={null}>
-      {/* Firebase User Profile & Cloud Saves Modal */}
+      {/* Supabase User Profile & Cloud Saves Modal */}
       {isUserProfileModalOpen && (
         <UserProfileModal
           isOpen={isUserProfileModalOpen}

@@ -20,7 +20,14 @@ jobs:
 
       - run: npm ci
 
-      - run: npm run build
+      - name: Build frontend
+        env:
+          VITE_SUPABASE_URL: https://zpipuherkeguoyfdmyhw.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ZGEIT1qE2wBC7JyWXpyHVg_ZV5tCoRj
+        run: |
+          test -n "$VITE_SUPABASE_URL" || { echo "::error::VITE_SUPABASE_URL must be set in this workflow"; exit 1; }
+          test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::VITE_SUPABASE_PUBLISHABLE_KEY must be set in this workflow"; exit 1; }
+          npm run build
 
       - name: Deploy to build branch
         run: |

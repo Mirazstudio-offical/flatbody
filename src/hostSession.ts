@@ -1,11 +1,11 @@
 import { onlineManager, AntiCheatLevel } from './onlineSystem';
-import { auth, createP2PServerDoc, removeP2PServerDoc, updateP2PServerHeartbeat } from './firebase';
+import { auth, createP2PServerDoc, removeP2PServerDoc, updateP2PServerHeartbeat } from './supabase';
 
 /**
  * Host-side P2P session manager shared across MainMenu, PauseMenu, and OnlineModal.
  *
  * The room itself lives in onlineManager (PeerJS). This module owns the optional entry in the
- * public server catalogue (Firestore `p2p_servers`) and its 10s heartbeat, independent of any React
+ * public server catalogue (Supabase `p2p_servers`) and its 10s heartbeat, independent of any React
  * component lifetime, and cleans up on exit / tab close so stale rooms disappear promptly.
  *
  * access = 'all'  -> the room is listed in the server catalogue
@@ -103,7 +103,7 @@ if (typeof window !== 'undefined') {
 
 async function registerInCatalogue(s: HostSession, hostName: string, settings?: any): Promise<void> {
   if (!auth.currentUser) {
-    // Only signed-in users can list public rooms in Firestore (enforced by firestore.rules)
+    // Only signed-in users can list public rooms in Supabase (enforced by row-level security)
     s.docId = null;
     return;
   }

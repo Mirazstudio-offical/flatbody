@@ -33,7 +33,7 @@ import {
   subscribeToP2PServers, 
   updateUserProfile,
   P2PServerRoom 
-} from '../firebase';
+} from '../supabase';
 
 interface OnlineModalProps {
   isOpen: boolean;
@@ -93,7 +93,7 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [, setTick] = useState<number>(0);
 
-  // Firestore P2P Server List States
+  // Supabase P2P Server List States
   const [viewMode, setViewMode] = useState<'server_browser' | 'create_server' | 'direct_code'>('server_browser');
   const [servers, setServers] = useState<P2PServerRoom[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -114,13 +114,13 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
       setTick((t) => t + 1);
     });
 
-    const unsubFirestore = subscribeToP2PServers((fetchedServers) => {
+    const unsubServers = subscribeToP2PServers((fetchedServers) => {
       setServers(fetchedServers);
     });
 
     return () => {
       unsubOnline();
-      unsubFirestore();
+      unsubServers();
     };
   }, []);
 
@@ -244,7 +244,7 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
         <span className="gu-av">{(nickname || '?').charAt(0).toUpperCase()}</span>
         <div className="gu-grow">
           <div className="gu-lbl" style={{ marginBottom: 4 }}>
-            {auth.currentUser ? `Аккаунт: ${auth.currentUser.displayName || nickname}` : 'Гостевой профиль'}
+            {auth.currentUser ? `Аккаунт: ${auth.currentUser.displayName || nickname}` : 'Локальный профиль'}
           </div>
           <div className="gu-row2" style={{ gap: 8 }}>
             <input

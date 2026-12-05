@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Radio, Play, X, Sparkles, User } from 'lucide-react';
-import { auth, subscribeToWorldInvites, respondToWorldInvite, WorldInviteData } from '../firebase';
+import { auth, subscribeToWorldInvites, respondToWorldInvite, WorldInviteData } from '../supabase';
 import { sound } from '../audio';
 
 interface WorldInviteToastProps {

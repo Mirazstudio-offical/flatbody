@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
-  User as UserIcon,
   LogOut,
   Globe,
+  Mail,
   Upload,
   Download,
   Save,
@@ -15,26 +15,26 @@ import {
   Edit3,
   HardDrive
 } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import { 
-  auth, 
   loginWithGoogle, 
-  loginAnonymously, 
+  loginWithEmail,
+  registerWithEmail,
   logoutUser, 
   fetchUserProfile, 
   updateUserProfile, 
   UserProfileData, 
   savePlayerDataToCloud, 
   loadPlayerDataFromCloud, 
-  PlayerCloudSave 
-} from '../firebase';
+  PlayerCloudSave,
+  type AuthUser
+} from '../supabase';
 import { sound } from '../audio';
 import { ModalShell, Tabs, Avatar } from './gameUi';
 
 interface UserProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
-  currentUser: User | null;
+  currentUser: AuthUser | null;
   currentPlayerData?: {
     money: number;
     health: number;
@@ -58,6 +58,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [authError, setAuthError] = useState<{ message: string } | null>(null);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
 
   // Profile Form States
   const [displayName, setDisplayName] = useState<string>('');
@@ -80,23 +82,33 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   const loadProfile = async (uid: string) => {
     setLoading(true);
-    const data = await fetchUserProfile(uid);
-    if (data) {
-      setProfile(data);
-      setDisplayName(data.displayName || '');
-      setNickname(data.nickname || '');
-      setAvatarUrl(data.avatarUrl || '');
-      setBio(data.bio || '');
+    try {
+      const data = await fetchUserProfile(uid);
+      if (data) {
+        setProfile(data);
+        setDisplayName(data.displayName || '');
+        setNickname(data.nickname || '');
+        setAvatarUrl(data.avatarUrl || '');
+        setBio(data.bio || '');
+      }
+    } catch (error: any) {
+      setAuthError({ message: error.message || 'Не удалось загрузить профиль' });
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const handleFetchCloudSave = async () => {
     if (!currentUser) return;
     setLoadingSave(true);
-    const save = await loadPlayerDataFromCloud(currentUser.uid);
-    setCloudSave(save);
-    setLoadingSave(false);
+    try {
+      const save = await loadPlayerDataFromCloud(currentUser.uid);
+      setCloudSave(save);
+    } catch (error: any) {
+      setAuthError({ message: error.message || 'Не удалось загрузить облачное сохранение' });
+    } finally {
+      setLoadingSave(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -107,7 +119,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     setAuthError(null);
     try {
       await loginWithGoogle();
-      setSaveSuccess('Успешный вход через Google!');
+      setSaveSuccess('Выполнен вход через Google');
       setTimeout(() => setSaveSuccess(null), 3000);
     } catch (err: any) {
       setAuthError({
@@ -118,17 +130,25 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     }
   };
 
-  const handleLoginAnon = async () => {
+  const handleEmailAuth = async (register: boolean) => {
     sound.playButtonPress();
     setLoading(true);
     setAuthError(null);
     try {
-      await loginAnonymously();
-      setSaveSuccess('Гостевой вход выполнен!');
+      if (register) {
+        const result = await registerWithEmail(authEmail, authPassword);
+        setSaveSuccess(result.needsEmailConfirmation
+          ? 'Проверьте почту и подтвердите адрес для завершения регистрации'
+          : 'Аккаунт создан');
+      } else {
+        await loginWithEmail(authEmail, authPassword);
+        setSaveSuccess('Выполнен вход по email');
+      }
+      setAuthPassword('');
       setTimeout(() => setSaveSuccess(null), 3000);
     } catch (err: any) {
       setAuthError({
-        message: err.message || 'Ошибка локального входа'
+        message: err.message || (register ? 'Не удалось создать аккаунт' : 'Не удалось войти')
       });
     } finally {
       setLoading(false);
@@ -137,8 +157,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   const handleLogout = async () => {
     sound.playButtonPress();
-    await logoutUser();
-    setProfile(null);
+    try {
+      await logoutUser();
+      setProfile(null);
+    } catch (error: any) {
+      setAuthError({ message: error.message || 'Не удалось выйти из аккаунта' });
+    }
   };
 
   const handleSaveProfile = async () => {
@@ -147,14 +171,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     setSaving(true);
 
     try {
-      await updateUserProfile(currentUser.uid, {
+      const updated = await updateUserProfile(currentUser.uid, {
         displayName: displayName.trim() || 'Пилот',
         nickname: nickname.trim() || 'Пилот',
         avatarUrl: avatarUrl.trim(),
         bio: bio.trim()
       });
+      if (!updated) throw new Error('Сервер отклонил сохранение профиля');
 
-      setSaveSuccess('Профиль успешно сохранен!');
+      setSaveSuccess('Профиль сохранён');
       setTimeout(() => setSaveSuccess(null), 3000);
       await loadProfile(currentUser.uid);
     } catch (err: any) {
@@ -177,7 +202,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         needs: currentPlayerData.needs || {},
         version: '1.4'
       });
-      setSaveSuccess('Игровой прогресс сохранен в облако!');
+      setSaveSuccess('Игровой прогресс сохранён в облако');
       setTimeout(() => setSaveSuccess(null), 3000);
       await handleFetchCloudSave();
     } catch (err: any) {
@@ -191,7 +216,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     if (!cloudSave || !onLoadCloudSaveData) return;
     sound.playButtonPress();
     onLoadCloudSaveData(cloudSave);
-    setSaveSuccess('Прогресс успешно загружен из облака!');
+    setSaveSuccess('Прогресс загружен из облака');
     setTimeout(() => setSaveSuccess(null), 3000);
   };
 
@@ -226,7 +251,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       footerHints={[['Esc', 'Закрыть']]}
       footerRight={
         <span className="gu-row2 gu-mut" style={{ fontSize: 13, gap: 8 }}>
-          <span className="gu-dot gu-on" />Firestore подключён
+          <span className="gu-dot gu-on" />Supabase
         </span>
       }
     >
@@ -243,7 +268,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               <>
                 <div className="gu-cn" style={{ fontSize: 34, fontWeight: 700, lineHeight: 1.05, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownName}</div>
                 <div className="gu-mut" style={{ marginTop: 6, fontSize: 14 }}>
-                  {currentUser.isAnonymous ? 'Гостевой вход' : 'Google'} · {currentUser.email || 'без e-mail'}
+                  {currentUser.provider === 'google' ? 'Google' : 'Email'} · {currentUser.email || 'без e-mail'}
                 </div>
                 <div className="gu-mut" style={{ marginTop: 2, fontSize: 12 }}>UID {currentUser.uid.slice(0, 10)}</div>
               </>
@@ -251,7 +276,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               <>
                 <div className="gu-cn" style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.05, color: '#fff' }}>Вы не вошли</div>
                 <div className="gu-mut" style={{ marginTop: 8, fontSize: 14, maxWidth: 420 }}>
-                  Войдите через Google, чтобы сохранять прогресс в облаке и добавлять друзей, или продолжите с локальным профилем.
+                  Войдите через Google или почту, чтобы сохранять прогресс в облаке и добавлять друзей. Играть локально можно без учётной записи.
                 </div>
               </>
             )}
@@ -263,12 +288,52 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               <button type="button" className="gu-btn gu-btn-p" onClick={handleLoginGoogle} disabled={loading}>
                 {loading ? <Loader2 width={18} height={18} className="gu-spin" /> : <Globe width={18} height={18} />}Войти через Google
               </button>
-              <button type="button" className="gu-btn gu-btn-s" onClick={handleLoginAnon} disabled={loading}>
-                <UserIcon width={18} height={18} />Локальный профиль
-              </button>
             </div>
           )}
         </div>
+
+        {!currentUser && (
+          <div className="gu-panel gu-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="gu-grp">Вход по email</div>
+            <input
+              type="email"
+              className="gu-inp"
+              value={authEmail}
+              onChange={event => setAuthEmail(event.target.value)}
+              onKeyDown={event => { event.stopPropagation(); event.nativeEvent.stopPropagation(); }}
+              autoComplete="email"
+              placeholder="name@example.com"
+            />
+            <input
+              type="password"
+              className="gu-inp"
+              value={authPassword}
+              onChange={event => setAuthPassword(event.target.value)}
+              onKeyDown={event => { event.stopPropagation(); event.nativeEvent.stopPropagation(); }}
+              autoComplete="current-password"
+              placeholder="Пароль"
+            />
+            <div className="gu-row2 gu-wrap">
+              <button
+                type="button"
+                className="gu-btn gu-btn-p"
+                onClick={() => handleEmailAuth(false)}
+                disabled={loading || !authEmail.trim() || !authPassword}
+              >
+                {loading ? <Loader2 width={18} height={18} className="gu-spin" /> : <Mail width={18} height={18} />}
+                Войти по email
+              </button>
+              <button
+                type="button"
+                className="gu-btn gu-btn-s"
+                onClick={() => handleEmailAuth(true)}
+                disabled={loading || !authEmail.trim() || authPassword.length < 6}
+              >
+                Создать аккаунт
+              </button>
+            </div>
+          </div>
+        )}
 
         {authError && (
           <div className="gu-note gu-warn" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
