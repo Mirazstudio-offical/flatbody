@@ -168,12 +168,16 @@ const profileFromRow = (row: any): UserProfileData => ({
   stats: row.stats || { gamesPlayed: 0, distanceDriven: 0, moneyEarned: 0 }
 });
 
+// Auth redirects must match the allow list in Supabase, so drop any query string or hash.
+const authRedirectUrl = (): string | undefined =>
+  typeof window === 'undefined' ? undefined : window.location.origin + window.location.pathname;
+
 export const loginWithGoogle = async (): Promise<void> => {
   const client = requireSupabase();
   const { error } = await client.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: typeof window === 'undefined' ? undefined : window.location.href
+      redirectTo: authRedirectUrl()
     }
   });
   if (error) throw error;
@@ -202,7 +206,7 @@ export const registerWithEmail = async (
     email: email.trim(),
     password,
     options: {
-      emailRedirectTo: typeof window === 'undefined' ? undefined : window.location.href
+      emailRedirectTo: authRedirectUrl()
     }
   });
   if (error) throw error;
@@ -363,56 +367,35 @@ export const removeP2PServerDoc = async (serverId: string): Promise<void> => {
   }
 };
 
-const getTimestampMillis = (value: string | number | null | undefined): number | null => {
-  if (typeof value === 'number') return value;
-  if (typeof value === 'string') {
-    const timestamp = Date.parse(value);
-    return Number.isFinite(timestamp) ? timestamp : null;
-  }
-  return null;
-};
-
-const filterLiveP2PServers = (servers: P2PServerRoom[]): P2PServerRoom[] => {
-  const now = Date.now();
-  return servers
-    .filter((server) => {
-      if (server.status !== 'active' && server.status !== 'in_game') return false;
-      const updatedAt = getTimestampMillis(server.updatedAt) ?? getTimestampMillis(server.createdAt);
-      return updatedAt === null || now - updatedAt <= 45_000;
-    })
-    .sort((a, b) =>
-      (getTimestampMillis(b.updatedAt) ?? getTimestampMillis(b.createdAt) ?? 0)
-      - (getTimestampMillis(a.updatedAt) ?? getTimestampMillis(a.createdAt) ?? 0)
-    );
-};
-
 export const subscribeToP2PServers = (callback: (servers: P2PServerRoom[]) => void): (() => void) => {
   if (!supabase) {
     console.error('[Supabase] Cannot subscribe to server listings: project environment is missing.');
     callback([]);
     return () => {};
   }
-  let latest: P2PServerRoom[] = [];
-  const emit = () => callback(filterLiveP2PServers(latest));
+  let active = true;
   const refresh = async () => {
-    const { data, error } = await supabase.from('p2p_servers').select('*').in('status', ['active', 'in_game']);
+    // Stale rooms are hidden by row-level security using database time.
+    const { data, error } = await supabase.from('p2p_servers').select('*')
+      .in('status', ['active', 'in_game'])
+      .order('updated_at', { ascending: false });
     if (error) {
       logSupabaseError('load server listings', error);
       return;
     }
-    latest = (data || []).map(p2pRoomFromRow);
-    emit();
+    if (active) callback((data || []).map(p2pRoomFromRow));
   };
   void refresh();
-  const channel = supabase.channel('p2p-server-listings')
+  const channel = supabase.channel(`p2p-server-listings-${Math.random().toString(36).slice(2)}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'p2p_servers' }, () => { void refresh(); })
     .subscribe((status, error) => {
       if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') && error) {
         logSupabaseError('subscribe to server listings', error);
       }
     });
-  const sweepTimer = typeof window !== 'undefined' ? window.setInterval(emit, 10_000) : undefined;
+  const sweepTimer = typeof window !== 'undefined' ? window.setInterval(() => { void refresh(); }, 10_000) : undefined;
   return () => {
+    active = false;
     if (sweepTimer !== undefined) window.clearInterval(sweepTimer);
     void supabase?.removeChannel(channel);
   };
