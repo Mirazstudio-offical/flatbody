@@ -200,10 +200,12 @@ export function normalizeWorld(parsed: any): GameWorld {
         : undefined,
   };
 
-  ensureWorldGasStation(world);
-  ensureRealEstateAgencyBuilding(world);
-  ensureTrailers(world);
-  ensureWorldGuardrails(world);
+  if (!parsed.id || parsed.id === DEFAULT_MAP_ID) {
+    ensureWorldGasStation(world);
+    ensureRealEstateAgencyBuilding(world);
+    ensureTrailers(world);
+    ensureWorldGuardrails(world);
+  }
   initializeCityApartmentsFromWorld(world);
   setWorldRoadsForElevation(world.roads);
   return world;
@@ -422,6 +424,25 @@ export const BUILTIN_MAPS_FALLBACK: MapCatalogEntry[] = [
       railwayTracks: 16,
     },
   },
+  {
+    id: 'crash_test_grid',
+    name: 'Crash Test Grid',
+    nameRu: 'Полигон краш-тестов',
+    description:
+      'Испытательный полигон с разгонными прямыми, полосами торможения и слалома, ударными барьерами, грунтовым участком и площадкой для проверки управляемости.',
+    manifest: 'crash_test_grid/manifest.json',
+    width: 9600,
+    height: 7800,
+    defaultSpawnId: 'crash_paddock',
+    thumb: 'm7',
+    stats: {
+      roads: 12,
+      buildings: 0,
+      trees: 0,
+      spawnPoints: 6,
+      railwayTracks: 0,
+    },
+  },
 ];
 
 const MAP_DB_NAME = 'FlatbodyDB';
@@ -452,6 +473,7 @@ function getCleanBaseUrl(): string {
  */
 export function assembleMapFromParts(manifest: any, parts: Record<string, any>): any {
   const rebuilt: any = {};
+  if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'id')) rebuilt.id = manifest.id;
   if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'width')) rebuilt.width = manifest.width;
   if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'height')) rebuilt.height = manifest.height;
   if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'weather')) rebuilt.weather = manifest.weather;

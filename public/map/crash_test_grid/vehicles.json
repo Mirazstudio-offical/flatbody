@@ -1,0 +1,38 @@
+{
+  "vehicles": [
+    {
+      "id": "grid_impact_target_sedan",
+      "type": "sedan",
+      "x": 7400,
+      "y": 3450,
+      "angle": 1.57079632679,
+      "speed": 0,
+      "vx": 0,
+      "vy": 0,
+      "steerAngle": 0,
+      "mass": 1450,
+      "width": 20,
+      "length": 44,
+      "wheelBase": 27,
+      "color": "#64748b",
+      "isParked": true
+    },
+    {
+      "id": "grid_impact_target_hatchback",
+      "type": "hatchback",
+      "x": 7100,
+      "y": 3700,
+      "angle": -0.78539816339,
+      "speed": 0,
+      "vx": 0,
+      "vy": 0,
+      "steerAngle": 0,
+      "mass": 1180,
+      "width": 18,
+      "length": 37,
+      "wheelBase": 24,
+      "color": "#b45309",
+      "isParked": true
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "guardrails": [
+    {
+      "id": "grid_outer_impact_rail",
+      "x1": 5200,
+      "y1": 3320,
+      "x2": 8500,
+      "y2": 3320,
+      "width": 6,
+      "type": "w_beam",
+      "hasStartAttenuator": true,
+      "hasEndAttenuator": true,
+      "startAttenuatorCompression": 0,
+      "endAttenuatorCompression": 0,
+      "deformations": [],
+      "isSideBarrier": true
+    },
+    {
+      "id": "grid_skid_pad_north_rail",
+      "x1": 5200,
+      "y1": 4480,
+      "x2": 8100,
+      "y2": 4480,
+      "width": 6,
+      "type": "w_beam",
+      "hasStartAttenuator": true,
+      "hasEndAttenuator": true,
+      "startAttenuatorCompression": 0,
+      "endAttenuatorCompression": 0,
+      "deformations": [],
+      "isSideBarrier": true
+    },
+    {
+      "id": "grid_skid_pad_south_rail",
+      "x1": 5200,
+      "y1": 6420,
+      "x2": 8100,
+      "y2": 6420,
+      "width": 6,
+      "type": "w_beam",
+      "hasStartAttenuator": true,
+      "hasEndAttenuator": true,
+      "startAttenuatorCompression": 0,
+      "endAttenuatorCompression": 0,
+      "deformations": [],
+      "isSideBarrier": true
+    }
+  ]
+}
