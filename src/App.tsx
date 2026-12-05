@@ -142,6 +142,7 @@ import { isVehicleCraneTruck, getVehicleCraneGeometry } from './truckChassisVari
 import { getExcavatorGeometry, isExcavatorVehicle } from './excavatorSystem';
 import { toggleCraneHookAttach } from './physics';
 import { MainMenu } from './components/MainMenu';
+import { AuthDialogHost } from './components/AuthModal';
 import { ModOverlay } from './components/ModOverlay';
 import { prepareMods, startMods, stopMods, frameMods, drawMods, hasRunningMods, getActiveModIds, refreshModCatalogs, type ModHost } from './mods/modSession';
 import { refreshModMaps } from './mods/modMaps';
@@ -10527,6 +10528,8 @@ export default function App() {
           void handleJoinServerWorld({ roomCode: code, nickname: onlineManager.localPlayerName });
         }}
       />
+
+      <AuthDialogHost currentUser={currentUser} />
 
       <React.Suspense fallback={null}>
       {/* Supabase User Profile & Cloud Saves Modal */}

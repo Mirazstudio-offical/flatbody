@@ -4,6 +4,7 @@ import { Puzzle } from 'lucide-react';
 import menuCss from './mainMenu.css?inline';
 import compactCss from './menuCompact.css?inline';
 import { stageMetrics, applyCompactState } from './ShadowHost';
+import { openAuthDialog } from '../authDialog';
 import { SPAWN_LOCATIONS, resolveSpawnLocationsFromRaw, type SpawnLocation } from '../spawnLocations';
 import {
   BUILTIN_MAPS_FALLBACK,
@@ -32,9 +33,6 @@ import {
   removeFriend,
   fetchUserProfile,
   updateUserProfile,
-  loginWithGoogle,
-  loginWithEmail,
-  registerWithEmail,
   logoutUser,
   type P2PServerRoom,
   type HostedServerBackup,
@@ -770,8 +768,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   }, []);
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
   const [profile, setProfile] = useState<UserProfileData | null>(null);
   const [friends, setFriends] = useState<FriendshipData[]>([]);
   const [friendProfiles, setFriendProfiles] = useState<Record<string, UserProfileData>>({});
@@ -930,39 +926,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     setNickSaved(true);
     window.setTimeout(() => setNickSaved(false), 2000);
   };
-  const signIn = async () => {
-    if (authBusy) return;
-    setAuthBusy(true); setAuthError('');
-    try { await loginWithGoogle(); } catch (e: any) { setAuthError(e?.message || 'Не удалось войти'); }
-    finally { setAuthBusy(false); }
-  };
   const signOut = async () => {
     if (authBusy) return;
     setAuthBusy(true); setAuthError('');
     try { await logoutUser(); } catch (e: any) { setAuthError(e?.message || 'Не удалось выйти'); }
     finally { setAuthBusy(false); }
   };
-  const emailAuth = async (register: boolean) => {
-    if (authBusy) return;
-    setAuthBusy(true);
-    setAuthError('');
-    try {
-      if (register) {
-        const result = await registerWithEmail(authEmail, authPassword);
-        if (result.needsEmailConfirmation) {
-          setAuthError('Проверьте почту и подтвердите адрес для завершения регистрации.');
-        }
-      } else {
-        await loginWithEmail(authEmail, authPassword);
-      }
-      setAuthPassword('');
-    } catch (error: any) {
-      setAuthError(error?.message || (register ? 'Не удалось создать аккаунт' : 'Не удалось войти'));
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
   const initial = (nickname || '?').charAt(0).toUpperCase();
 
   /* ---------- shared chunks ---------- */
@@ -1136,52 +1105,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       </div>
                       {currentUser
                         ? <button className="btn btn-s" onClick={signOut} disabled={authBusy}>Выйти из аккаунта</button>
-                        : <button className="btn btn-p" onClick={signIn} disabled={authBusy}>{authBusy ? 'Вход...' : 'Войти через Google'}</button>}
+                        : <button className="btn btn-p" onClick={openAuthDialog}>Войти или зарегистрироваться</button>}
                     </div>
                     {authError && (
                       <div className="panel st" style={{ padding: '16px 20px', borderColor: 'rgba(224,171,69,.4)', background: 'rgba(224,171,69,.06)', marginTop: -6 }}>
                         <div style={{ color: '#e0ab45', fontWeight: 600, fontSize: 14 }}>{authError}</div>
-                      </div>
-                    )}
-                    {!currentUser && (
-                      <div className="panel st" style={{ padding: '18px 22px' }}>
-                        <div className="cn" style={{ fontSize: 20, fontWeight: 700, marginBottom: 12 }}>Вход по email</div>
-                        <div className="row2" style={{ gap: 10, flexWrap: 'wrap' }}>
-                          <input
-                            className="inp"
-                            type="email"
-                            value={authEmail}
-                            onChange={event => setAuthEmail(event.target.value)}
-                            onKeyDown={event => { event.stopPropagation(); event.nativeEvent.stopPropagation(); }}
-                            autoComplete="email"
-                            placeholder="name@example.com"
-                            style={{ flex: '1 1 190px', minWidth: 0 }}
-                          />
-                          <input
-                            className="inp"
-                            type="password"
-                            value={authPassword}
-                            onChange={event => setAuthPassword(event.target.value)}
-                            onKeyDown={event => { event.stopPropagation(); event.nativeEvent.stopPropagation(); }}
-                            autoComplete="current-password"
-                            placeholder="Пароль"
-                            style={{ flex: '1 1 150px', minWidth: 0 }}
-                          />
-                          <button
-                            className="btn btn-p"
-                            onClick={() => emailAuth(false)}
-                            disabled={authBusy || !authEmail.trim() || !authPassword}
-                          >
-                            Войти
-                          </button>
-                          <button
-                            className="btn btn-s"
-                            onClick={() => emailAuth(true)}
-                            disabled={authBusy || !authEmail.trim() || authPassword.length < 6}
-                          >
-                            Создать аккаунт
-                          </button>
-                        </div>
                       </div>
                     )}
                     <div style={{ display: 'flex', gap: 20 }}>
@@ -1202,7 +1130,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                             <div className="stat-row"><span className="mut">Заработано, ₽</span><span className="stat-n" style={{ fontSize: 30 }}>{Math.round(profile?.stats?.moneyEarned ?? 0).toLocaleString('ru-RU')}</span></div>
                           </div>
                         ) : (
-                          <div className="mut" style={{ marginTop: 16, fontSize: 14, lineHeight: 1.5 }}>Войдите через Google, чтобы видеть статистику и список друзей.</div>
+                          <div className="mut" style={{ marginTop: 16, fontSize: 14, lineHeight: 1.5 }}>Войдите в аккаунт, чтобы видеть статистику и список друзей.</div>
                         )}
                       </div>
                     </div>
@@ -1252,11 +1180,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
                       {!currentUser ? (
                         <div className="empty">
-                          <div className="mut">Войдите через Google или почту, чтобы искать игроков, отправлять заявки и видеть друзей в сети.</div>
-                          <div className="row2" style={{ gap: 8, flexWrap: 'wrap' }}>
-                            <button className="btn btn-p" onClick={signIn} disabled={authBusy}>Войти через Google</button>
-                            <button className="btn btn-s" onClick={() => setAccTab('profile')}>Войти по email</button>
-                          </div>
+                          <div className="mut">Войдите в аккаунт, чтобы искать игроков, отправлять заявки и видеть друзей в сети.</div>
+                          <button className="btn btn-p" onClick={openAuthDialog}>Войти в аккаунт</button>
                         </div>
                       ) : friendsSubTab === 'list' ? (
                         friends.length === 0 ? (
@@ -2273,7 +2198,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
                   {hostAccess === 'all' && !currentUser && (
                     <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(224,171,69,.1)', border: '1px solid rgba(224,171,69,.28)', color: '#e6c278', fontSize: 12, lineHeight: 1.35 }}>
-                      Без входа в Google-аккаунт сервер не отображается в публичном списке — подключение доступно по коду комнаты.
+                      Без входа в аккаунт сервер не попадёт в общий список, подключиться можно только по коду. <button onClick={openAuthDialog} style={{ textDecoration: 'underline', fontWeight: 600 }}>Войти</button>
                     </div>
                   )}
 
