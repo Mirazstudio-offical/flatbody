@@ -12,6 +12,7 @@ import {
   Tree,
   Vehicle,
 } from './types';
+import { isLargeWorld } from './worldBounds';
 import { getBiomeSampleAt } from './biomeSystem';
 import { getUniversalWaterDepthAt } from './riverSystem';
 import {
@@ -1515,6 +1516,11 @@ export class AnimalSystem {
     pedGrid?: SpatialGrid<Pedestrian>
   ) {
     if (!performanceConfig.enableAnimals) {
+      if (world.animals && world.animals.length > 0) world.animals.length = 0;
+      return;
+    }
+    // Wildlife is Flatbody's (biome-driven); smaller maps get none.
+    if (!isLargeWorld(world)) {
       if (world.animals && world.animals.length > 0) world.animals.length = 0;
       return;
     }

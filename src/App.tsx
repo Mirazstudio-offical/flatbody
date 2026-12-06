@@ -1,5 +1,5 @@
 import { isPtoOn, togglePto, vehicleHasPto } from './ptoSystem';
-import { getWorldBounds } from './worldBounds';
+import { getWorldBounds, isLargeWorld } from './worldBounds';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { setDisplaySettings } from './displaySettings';
 import { matchesKeybind, getKeybindLabel } from './keybinds';
@@ -329,8 +329,10 @@ import { GpuPostFx } from './gpu/postFx';
 export { SPAWN_LOCATIONS, getAllSpawnLocations, type SpawnLocation };
 
 
+const DEFAULT_STREET_NAME = 'Grand Boulevard';
+
 function findStreetNameAtPosition(world: GameWorld | null, px: number, py: number): string {
-  if (!world || !world.roads) return 'Grand Boulevard';
+  if (!world || !world.roads) return DEFAULT_STREET_NAME;
   const candidateRoads = getRoadsNearPoint(world, px, py);
   for (let i = 0; i < candidateRoads.length; i++) {
     const road = candidateRoads[i];
@@ -376,7 +378,8 @@ function findStreetNameAtPosition(world: GameWorld | null, px: number, py: numbe
       }
     }
   }
-  return 'Grand Boulevard';
+  // Off any road: Flatbody keeps its legacy default, smaller maps get a neutral label.
+  return isLargeWorld(world) ? DEFAULT_STREET_NAME : 'Вне дорог';
 }
 
 export default function App() {
@@ -5980,8 +5983,12 @@ export default function App() {
 
           // Dynamically locate City Hospital #1 in world map
           const hospitalBld = world.buildings.find(b => b.type === 'hospital');
-          const hospX = hospitalBld ? hospitalBld.x + hospitalBld.width / 2 : 3525;
-          const hospY = hospitalBld ? hospitalBld.y + hospitalBld.height + 40 : 1014;
+          // Without a hospital: Flatbody keeps its legacy point, smaller maps use their own first spawn.
+          const mapSpawn = world.spawnPoints?.[0];
+          const noHospX = isLargeWorld(world) ? 3525 : (mapSpawn?.x ?? player.evacStartPos.x);
+          const noHospY = isLargeWorld(world) ? 1014 : (mapSpawn?.y ?? player.evacStartPos.y);
+          const hospX = hospitalBld ? hospitalBld.x + hospitalBld.width / 2 : noHospX;
+          const hospY = hospitalBld ? hospitalBld.y + hospitalBld.height + 40 : noHospY;
 
           // Initialize ambulance dispatch
           if (!player.evacPhase || player.evacPhase === 'dispatch') {

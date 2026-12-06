@@ -51,11 +51,26 @@ const COLOR_SALT_BASIN = { r: 156, g: 166, b: 142 };    // Saline mineral silt
 const COLOR_URBAN_GROUND = { r: 38, g: 86, b: 48 };     // Calm urban park & greenbelt turf
 const COLOR_INDUSTRIAL = { r: 34, g: 41, b: 52 };       // Heavy industrial concrete
 
+// Flatbody's biomes are a function of world coordinates. Smaller maps (e.g. the crash test grid) must not
+// inherit them, so loading such a map switches every off-road lookup to one neutral, predictable ground.
+const UNIFORM_GROUND: BiomeSample = {
+  moisture: 0.5, forestWeight: 0, woodlandWeight: 0, meadowWeight: 1, steppeWeight: 0, clayWeight: 0, saltWeight: 0,
+  urbanWeight: 0, industrialWeight: 0,
+  baseColor: `rgb(${COLOR_MEADOW_STEPPE.r}, ${COLOR_MEADOW_STEPPE.g}, ${COLOR_MEADOW_STEPPE.b})`,
+  r: COLOR_MEADOW_STEPPE.r, g: COLOR_MEADOW_STEPPE.g, b: COLOR_MEADOW_STEPPE.b,
+  surfaceType: 'grass', grip: 0.76, extraDrag: 7
+};
+let uniformGround: BiomeSample | null = null;
+export function setUniformGround(enabled: boolean): void {
+  uniformGround = enabled ? UNIFORM_GROUND : null;
+}
+
 /**
  * Calculates continuous ecological moisture, biome weights, blended ground color,
  * and realistic surface physics properties for any coordinate (x, y) in the world.
  */
 export function getBiomeSampleAt(x: number, y: number): BiomeSample {
+  if (uniformGround) return uniformGround;
   const noise = getOrganicBiomeNoise(x, y);
 
   // 1. Urban Zone Detection (City core around x: 3800..5600, y: 1600..3600)

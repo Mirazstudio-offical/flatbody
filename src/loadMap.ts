@@ -6,6 +6,8 @@ import { ensureWorldGuardrails } from './guardrails';
 import { createRealEstateAgencyLayout } from './buildingInteriors';
 import { initializeCityApartmentsFromWorld } from './propertySystem';
 import { setWorldRoadsForElevation } from './terrainElevation';
+import { setUniformGround } from './biomeSystem';
+import { isLargeWorld } from './worldBounds';
 
 export interface LoadedMapResult {
   world: GameWorld;
@@ -208,6 +210,7 @@ export function normalizeWorld(parsed: any): GameWorld {
   }
   initializeCityApartmentsFromWorld(world);
   setWorldRoadsForElevation(world.roads);
+  setUniformGround(!isLargeWorld(world));
   return world;
 }
 

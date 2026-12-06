@@ -16290,7 +16290,7 @@ export class GameRenderer {
     }
 
     // F. Gas Station Nighttime Light Cutouts (real canopy lighting)
-    if (maxX >= 4800 && minX <= 5520 && maxY >= 4800 && minY <= 5520) {
+    if (isLargeWorld(world) && maxX >= 4800 && minX <= 5520 && maxY >= 4800 && minY <= 5520) {
       GasStationRenderer.renderLightmapCutouts(lCtx, nightAlpha, fogFactor, cCtx);
     }
 
@@ -17643,7 +17643,7 @@ export class GameRenderer {
     }
 
     // F. Gas Station Additive Glow & Optics
-    if (maxX >= 4800 && minX <= 5520 && maxY >= 4800 && minY <= 5520) {
+    if (isLargeWorld(world) && maxX >= 4800 && minX <= 5520 && maxY >= 4800 && minY <= 5520) {
       GasStationRenderer.renderAdditiveGlow(ctx, nightAlpha, fogFactor);
     }
 
