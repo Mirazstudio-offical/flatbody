@@ -865,7 +865,7 @@ async function runAllTests() {
   console.log('');
 
   // Save telemetry to file
-  const outDir = path.resolve(process.cwd(), 'public/assets/aistudio');
+  const outDir = path.resolve(process.cwd(), 'out/reports');
   if (!fs.existsSync(outDir)) {
     fs.mkdirSync(outDir, { recursive: true });
   }

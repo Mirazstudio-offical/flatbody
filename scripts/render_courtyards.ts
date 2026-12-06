@@ -5,7 +5,7 @@ import puppeteer from 'puppeteer';
 const mapPath = path.resolve('public/map.json');
 const map = JSON.parse(fs.readFileSync(mapPath, 'utf-8'));
 
-const outDir = path.resolve('public/assets/aistudio/renders/courtyards');
+const outDir = path.resolve('out/renders/courtyards');
 fs.mkdirSync(outDir, { recursive: true });
 
 // Target blocks to render
