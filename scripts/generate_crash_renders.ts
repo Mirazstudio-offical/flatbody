@@ -1194,7 +1194,7 @@ async function runFullPhysicsAndRender() {
   }
 
   // Write SVGs
-  const outDir = path.resolve(process.cwd(), 'public/assets/aistudio/renders');
+  const outDir = path.resolve(process.cwd(), 'out/renders');
   if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
 
   for (const sc of scenarios) {
