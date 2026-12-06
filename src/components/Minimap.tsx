@@ -185,7 +185,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
             minY: sCache.centerY - cacheHalfSpan,
             maxY: sCache.centerY + cacheHalfSpan
           };
-          drawTerrain(sCtx, world, px);
+          drawTerrain(sCtx, world, px, builtinPlaces);
           drawRoads(sCtx, world, cacheView, px, rng < 900);
           drawRails(sCtx, world, cacheView, px);
           drawParkings(sCtx, world, cacheView, px, false);

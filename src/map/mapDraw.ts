@@ -382,7 +382,15 @@ export function drawRemotePlayers(
 }
 
 /** Terrain + water + parks for the big map. */
-export function drawTerrain(ctx: CanvasRenderingContext2D, world: GameWorld, px: number) {
+export function drawTerrain(ctx: CanvasRenderingContext2D, world: GameWorld, px: number, includeBuiltin = true) {
+  if (!includeBuiltin) {
+    // Any map other than Flatbody: plain ground exactly the size of the world, with a visible border.
+    ctx.fillStyle = C.bg; ctx.fillRect(-2000, -2000, world.width + 4000, world.height + 4000);
+    ctx.fillStyle = C.steppe; ctx.fillRect(0, 0, world.width, world.height);
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = Math.max(2, 2 * px);
+    ctx.strokeRect(0, 0, world.width, world.height);
+    return;
+  }
   const minX = -4000, minY = -5000;
   const W = Math.max(56000, world.width + 4000), H = Math.max(35000, world.height + 5000);
   ctx.fillStyle = C.bg; ctx.fillRect(minX, minY, W, H);

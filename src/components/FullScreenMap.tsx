@@ -66,6 +66,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
   const view = useRef({ x: player.x, y: player.y, zoom: ZOOM_START });
   const target = useRef({ x: player.x, y: player.y, zoom: ZOOM_START });
   const worldRef = useRef(world); worldRef.current = world;
+  const builtinRef = useRef(builtinPlaces); builtinRef.current = builtinPlaces;
   const playerRef = useRef(player); playerRef.current = player;
 
   const all = useMemo(() => collectLandmarks(world, builtinPlaces), [world, builtinPlaces]);
@@ -183,7 +184,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
       ctx.scale(z, z);
       const view_: View = { minX: v.x - w / 2 * px - 200, maxX: v.x + w / 2 * px + 200, minY: v.y - h / 2 * px - 200, maxY: v.y + h / 2 * px + 200 };
 
-      drawTerrain(ctx, world, px);
+      drawTerrain(ctx, world, px, builtinRef.current);
 
       // blueprint grid (screen-aligned spacing, snaps to 1/2/5 x 10^n world units)
       const raw = 90 * px, pow = Math.pow(10, Math.floor(Math.log10(raw)));
