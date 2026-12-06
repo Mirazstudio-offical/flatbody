@@ -1,0 +1,49 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check (may not exceed the recorded baseline)
+        run: |
+          npx tsc --noEmit > tsc.log || true
+          found=$(grep -c "error TS" tsc.log || true)
+          base=$(cat .github/tsc-baseline.txt)
+          echo "TypeScript errors: $found (baseline $base)"
+          if [ "$found" -gt "$base" ]; then
+            grep "error TS" tsc.log | head -50
+            echo "::error::TypeScript errors grew from $base to $found"
+            exit 1
+          fi
+          if [ "$found" -lt "$base" ]; then
+            echo "::notice::Errors dropped to $found, lower .github/tsc-baseline.txt"
+          fi
+
+      - name: Build frontend
+        env:
+          VITE_SUPABASE_URL: https://zpipuherkeguoyfdmyhw.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ZGEIT1qE2wBC7JyWXpyHVg_ZV5tCoRj
+        run: npm run build
+
+      - name: Build dedicated server
+        run: npm run build:server

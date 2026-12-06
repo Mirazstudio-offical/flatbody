@@ -33,33 +33,6 @@ jobs:
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::VITE_SUPABASE_PUBLISHABLE_KEY must be set in this workflow"; exit 1; }
           npm run build
 
-      - name: Deploy to build branch
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          rm -rf "$RUNNER_TEMP/site" && cp -r dist "$RUNNER_TEMP/site"
-          git checkout --orphan build
-          git rm -rf .
-          git clean -fdxq
-          cp -r "$RUNNER_TEMP/site/." .
-          touch .nojekyll
-          git add -A
-          git commit -m "build"
-          git push origin build --force
-
-  build-server:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
       - name: Build plain JS dedicated game server
         run: npm run build:server
 
@@ -69,11 +42,27 @@ jobs:
           name: flatbody-dedicated-server
           path: dist-server/
 
-      - name: Deploy plain JS server to server branch
+      - name: Stash build output outside the work tree
+        run: |
+          rm -rf "$RUNNER_TEMP/site" "$RUNNER_TEMP/srv"
+          cp -r dist "$RUNNER_TEMP/site"
+          cp -r dist-server "$RUNNER_TEMP/srv"
+
+      - name: Deploy to build branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          rm -rf "$RUNNER_TEMP/srv" && cp -r dist-server "$RUNNER_TEMP/srv"
+          git checkout --orphan build
+          git rm -rf .
+          git clean -fdxq
+          cp -r "$RUNNER_TEMP/site/." .
+          touch .nojekyll
+          git add -A
+          git commit -m "build"
+          git push origin build --force
+
+      - name: Deploy plain JS server to server branch
+        run: |
           git checkout --orphan server
           git rm -rf .
           git clean -fdxq
