@@ -774,7 +774,7 @@ export function updateWorldItemsThermodynamics(
     : undefined;
 
   if (curVehicle) {
-    playerAmbientTemp = curVehicle.heaterTemp ?? outsideTemp;
+    playerAmbientTemp = Math.min(350, curVehicle.heaterTemp ?? outsideTemp);
   } else if (player.isInsideBuilding) {
     playerAmbientTemp = 21.0; // Room temperature inside apartments/stores
   }

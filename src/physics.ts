@@ -4195,6 +4195,11 @@ function updateVehicleFluidStorageSystem(
   }
 }
 
+/** Exponential approach of a temperature to a target; frame-rate independent. */
+function approachTemp(cur: number, target: number, tauSec: number, dt: number): number {
+  return cur + (target - cur) * (1 - Math.exp(-dt / tauSec));
+}
+
 export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld) {
   let spawnedMissingPowertrain = false;
   if (!car.engineState) {
@@ -5372,7 +5377,7 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         dmg.fireProgress = Math.min(0.25, 0.12 + (t / 20.0) * 0.13);
         dmg.fireIntensity = 0.65;
         car.cabinSmoke = Math.min(25, (t / 20.0) * 25); // дым начинает подсасываться сзади
-        car.heaterTemp = (car.heaterTemp ?? 20) + 1.0 * dt;
+        car.heaterTemp = approachTemp(car.heaterTemp ?? 20, 70, 20, dt);
       } else if (t < 60.0) {
         // ЭТАП 2: Прогорание бака и прорыв через багажник в салон (20–60 сек)
         // Бак окончательно прогорает / плавится, разливая остатки бензина под днищем
@@ -5390,7 +5395,7 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
 
         // Дым и температура в салоне нарастают с задней части
         car.cabinSmoke = Math.min(100, 25 + p2 * 75);
-        car.heaterTemp = (car.heaterTemp ?? 20) + 3.8 * dt;
+        car.heaterTemp = approachTemp(car.heaterTemp ?? 20, 150 + p2 * 250, 12, dt);
 
         if (t > 42.0 && !dmg.cabinFire) {
           dmg.cabinFire = true;
@@ -5413,7 +5418,11 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         dmg.fireProgress = 0.55 + p3 * 0.30; // 0.55 to 0.85
         dmg.fireIntensity = 1.0;
         car.cabinSmoke = 100;
-        car.heaterTemp = Math.min(350, (car.heaterTemp ?? 20) + 7.5 * dt);
+        car.heaterTemp = approachTemp(car.heaterTemp ?? 20, 650 + p3 * 200, 10, dt);
+        if (dmg.engineFire) {
+          eng.temperature = approachTemp(eng.temperature, 600, 15, dt);
+          car.engineTemp = eng.temperature;
+        }
         eng.engineHealth = 0;
       } else if (t < 195.0) {
         // ЭТАП 4: Догорание обшивки, резины и каркаса (135–195 сек)
@@ -5421,7 +5430,9 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         dmg.fireProgress = 0.85 + p4 * 0.15;
         dmg.fireIntensity = Math.max(0.15, 1.0 - p4 * 0.75); // пламя постепенно спадает
         car.cabinSmoke = 100;
-        car.heaterTemp = Math.max(100, (car.heaterTemp ?? 20) - 1.2 * dt);
+        car.heaterTemp = approachTemp(car.heaterTemp ?? 20, 200 + (1 - p4) * 450, 20, dt);
+        eng.temperature = approachTemp(eng.temperature, 250 + (1 - p4) * 350, 25, dt);
+        car.engineTemp = eng.temperature;
       } else {
         // ЭТАП 5: Обугленный остов (195+ сек)
         dmg.isFullyBurnt = true;
@@ -5461,9 +5472,9 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         const p2 = (t - 15.0) / 33.0;
         dmg.fireProgress = 0.15 + p2 * 0.30; // 0.15 to 0.45
         dmg.fireIntensity = Math.min(1.0, 0.3 + p2 * 0.5);
-        car.heaterTemp = (car.heaterTemp ?? 20) + 1.8 * dt;
+        car.heaterTemp = approachTemp(car.heaterTemp ?? 20, 40 + p2 * 260, 14, dt);
         car.cabinSmoke = Math.min(100, p2 * 100);
-        eng.temperature = Math.max(eng.temperature, 120 + p2 * 80);
+        eng.temperature = Math.max(eng.temperature, approachTemp(eng.temperature, 250 + p2 * 350, 8, dt));
         car.engineTemp = eng.temperature;
         eng.engineHealth = Math.max(0, (eng.engineHealth ?? 100) - 15 * dt);
 
@@ -5495,7 +5506,9 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         const p3 = (t - 48.0) / 47.0;
         dmg.fireProgress = 0.45 + p3 * 0.35; // 0.45 to 0.80
         dmg.fireIntensity = 1.0;
-        car.heaterTemp = Math.min(350, (car.heaterTemp ?? 20) + 9.5 * dt);
+        car.heaterTemp = approachTemp(car.heaterTemp ?? 20, 300 + p3 * 450, 10, dt);
+        eng.temperature = approachTemp(eng.temperature, 650, 10, dt);
+        car.engineTemp = eng.temperature;
         car.cabinSmoke = 100;
         eng.engineHealth = 0;
       } else if (t < 165.0) {
@@ -5508,13 +5521,18 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         dmg.fireProgress = 0.80 + p4 * 0.15; // 0.80 to 0.95
         dmg.fireIntensity = 1.0;
         car.cabinSmoke = 100;
-        car.heaterTemp = Math.min(350, (car.heaterTemp ?? 20) + 2.0 * dt);
+        car.heaterTemp = approachTemp(car.heaterTemp ?? 20, 780, 12, dt);
+        eng.temperature = approachTemp(eng.temperature, 700, 12, dt);
+        car.engineTemp = eng.temperature;
       } else if (t < 215.0) {
         // ЭТАП 5: Затухание и обугливание каркаса (165–215 сек)
         const p5 = (t - 165.0) / 50.0;
         dmg.fireProgress = 0.95 + p5 * 0.05;
         dmg.fireIntensity = Math.max(0.1, 1.0 - p5 * 0.8);
         car.cabinSmoke = 100;
+        car.heaterTemp = approachTemp(car.heaterTemp ?? 20, 150 + (1 - p5) * 600, 20, dt);
+        eng.temperature = approachTemp(eng.temperature, 200 + (1 - p5) * 500, 25, dt);
+        car.engineTemp = eng.temperature;
       } else {
         // ЭТАП 6: Полное выгорание
         dmg.isFullyBurnt = true;
@@ -5525,6 +5543,18 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         dmg.fireIntensity = 0;
         car.cabinSmoke = 0;
       }
+    }
+  }
+
+  // Flames out (put out or burnt out): hot cabin air and engine bay shed heat quickly instead of lingering
+  if (!isFireActive) {
+    const outsideForCooling = typeof world?.outsideTemp === 'number' ? world.outsideTemp : 14;
+    if (typeof car.heaterTemp === 'number' && car.heaterTemp > 60) {
+      car.heaterTemp = approachTemp(car.heaterTemp, outsideForCooling, 12, dt);
+    }
+    if (eng.temperature > 145) {
+      eng.temperature = approachTemp(eng.temperature, 145, 10, dt);
+      car.engineTemp = eng.temperature;
     }
   }
 
@@ -7841,7 +7871,7 @@ export function updatePlayerNeedsAndVitals(
 
       // Rapid health loss
       const hpDamage = isExtreme
-        ? (16.0 + (ambientTemp - 150) * 0.12) // deadly inferno > 150°C
+        ? (16.0 + (Math.min(ambientTemp, 350) - 150) * 0.12) // deadly inferno > 150°C
         : (5.0 + (ambientTemp - 120) * 0.35); // 5 to 15.5 HP/sec
       player.needs.health = Math.max(0, player.needs.health - hpDamage * dt);
     }
