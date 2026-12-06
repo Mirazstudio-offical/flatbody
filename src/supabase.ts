@@ -465,6 +465,38 @@ export const removeP2PServerDoc = async (serverId: string): Promise<void> => {
   }
 };
 
+/** Deletes catalogue rows nobody has heartbeated for ten minutes. Best effort: a failure never blocks hosting. */
+export const purgeStaleP2PServers = async (): Promise<void> => {
+  if (!supabase) return;
+  const { error } = await supabase.rpc('purge_stale_p2p_servers');
+  if (error && error.code !== 'PGRST202' && error.code !== '42883') {
+    logSupabaseError('purge stale server listings', error);
+  }
+};
+
+let latestAccessToken: string | null = null;
+if (supabase) {
+  void supabase.auth.getSession().then(({ data }) => { latestAccessToken = data.session?.access_token ?? null; });
+  supabase.auth.onAuthStateChange((_event, session) => { latestAccessToken = session?.access_token ?? null; });
+}
+
+/**
+ * Removes a listing while the page is closing. An ordinary supabase-js request is cancelled by the browser at
+ * that point and the room stayed in the list for up to 90 seconds, so this sends a keepalive request directly.
+ */
+export const removeP2PServerDocOnUnload = (serverId: string): void => {
+  if (!supabaseUrl || !supabaseKey || !latestAccessToken || typeof fetch === 'undefined') return;
+  try {
+    void fetch(`${supabaseUrl}/rest/v1/p2p_servers?id=eq.${encodeURIComponent(serverId)}`, {
+      method: 'DELETE',
+      keepalive: true,
+      headers: { apikey: supabaseKey, Authorization: `Bearer ${latestAccessToken}` }
+    }).catch(() => {});
+  } catch {
+    // Nothing else can be done while unloading; the freshness window removes the row.
+  }
+};
+
 export const subscribeToP2PServers = (callback: (servers: P2PServerRoom[]) => void): (() => void) => {
   if (!supabase) {
     console.error('[Supabase] Cannot subscribe to server listings: project environment is missing.');
@@ -472,16 +504,42 @@ export const subscribeToP2PServers = (callback: (servers: P2PServerRoom[]) => vo
     return () => {};
   }
   let active = true;
+  // Rooms older than this are dead. Must match the window in list_active_p2p_servers().
+  const FRESH_WINDOW_MS = 90_000;
+  let rpcMissing = false;
   const refresh = async () => {
-    // Stale rooms are hidden by row-level security using database time.
-    const { data, error } = await supabase.from('p2p_servers').select('*')
-      .in('status', ['active', 'in_game'])
-      .order('updated_at', { ascending: false });
-    if (error) {
-      logSupabaseError('load server listings', error);
-      return;
+    // Freshness is judged by database time inside list_active_p2p_servers(). Row-level security alone is not
+    // enough: hosts may read their own stale rows, so the host of a dead room kept seeing it in the list.
+    let rows: any[] | null = null;
+    if (!rpcMissing) {
+      const { data, error } = await supabase.rpc('list_active_p2p_servers');
+      if (!error) {
+        rows = data || [];
+      } else if (error.code === 'PGRST202' || error.code === '42883') {
+        // Project without the 20261206000100 migration: fall back to the plain query below.
+        rpcMissing = true;
+        console.warn('[Supabase] list_active_p2p_servers() is missing; apply supabase/migrations/20261206000100_p2p_list_freshness.sql.');
+      } else {
+        logSupabaseError('load server listings', error);
+        return;
+      }
     }
-    if (active) callback((data || []).map(p2pRoomFromRow));
+    if (rows === null) {
+      const { data, error } = await supabase.from('p2p_servers').select('*')
+        .in('status', ['active', 'in_game'])
+        .order('updated_at', { ascending: false });
+      if (error) {
+        logSupabaseError('load server listings', error);
+        return;
+      }
+      // Without the function, drop rows the owner can still read after they went stale (client clock).
+      const now = Date.now();
+      rows = (data || []).filter((row: any) => {
+        const t = Date.parse(row.updated_at);
+        return Number.isFinite(t) && now - t < FRESH_WINDOW_MS;
+      });
+    }
+    if (active) callback(rows.map(p2pRoomFromRow));
   };
   void refresh();
   const channel = supabase.channel(`p2p-server-listings-${Math.random().toString(36).slice(2)}`)

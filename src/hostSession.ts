@@ -1,5 +1,12 @@
 import { onlineManager, AntiCheatLevel } from './onlineSystem';
-import { auth, createP2PServerDoc, removeP2PServerDoc, updateP2PServerHeartbeat } from './supabase';
+import {
+  auth,
+  createP2PServerDoc,
+  purgeStaleP2PServers,
+  removeP2PServerDoc,
+  removeP2PServerDocOnUnload,
+  updateP2PServerHeartbeat
+} from './supabase';
 
 /**
  * Host-side P2P session manager shared across MainMenu, PauseMenu, and OnlineModal.
@@ -31,6 +38,7 @@ let countSyncTimer: number | undefined;
 let unsubOnline: (() => void) | undefined;
 let lastReportedCount = -1;
 let busy = false;
+let registering = false;
 const listeners = new Set<() => void>();
 
 const notify = () => listeners.forEach(l => l());
@@ -67,8 +75,19 @@ function stopHeartbeat() {
 function startHeartbeat() {
   stopHeartbeat();
   const pushCount = () => {
-    if (!session?.docId) return;
+    if (!session) return;
     if (onlineManager.status !== 'connected' || !onlineManager.isHost) return;
+    if (!session.docId) {
+      // The listing could not be created earlier (session not restored yet, network blip). Retry instead of
+      // leaving a public room unlisted for the whole session.
+      if (session.access === 'all' && !registering && !busy) {
+        const s = session;
+        registering = true;
+        void registerInCatalogue(s, onlineManager.localPlayerName, onlineManager.serverSettings)
+          .finally(() => { registering = false; });
+      }
+      return;
+    }
     const count = onlineManager.getRemotePlayersArray().length + 1;
     lastReportedCount = count;
     // The error is already logged; the next heartbeat retries.
@@ -95,11 +114,38 @@ if (typeof window !== 'undefined') {
     if (session?.docId) {
       const id = session.docId;
       session.docId = null;
-      void removeP2PServerDoc(id);
+      removeP2PServerDocOnUnload(id);
     }
   };
   window.addEventListener('beforeunload', cleanupOnUnload);
   window.addEventListener('pagehide', cleanupOnUnload);
+}
+
+/**
+ * Resolves true once the room is really open (the PeerJS broker accepted the host id), false when it failed or
+ * did not open in time. The listing must not appear before that, or players see a room nobody can join.
+ */
+function waitForHostConnected(timeoutMs = 15000): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (onlineManager.status === 'connected') {
+      resolve(true);
+      return;
+    }
+    let done = false;
+    let unsub: (() => void) | undefined;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      unsub?.();
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => finish(onlineManager.status === 'connected'), timeoutMs);
+    unsub = onlineManager.subscribe(() => {
+      if (onlineManager.status === 'connected') finish(true);
+      else if (onlineManager.status === 'error' || onlineManager.status === 'disconnected') finish(false);
+    });
+  });
 }
 
 async function registerInCatalogue(s: HostSession, hostName: string, settings?: any): Promise<void> {
@@ -109,6 +155,7 @@ async function registerInCatalogue(s: HostSession, hostName: string, settings?: 
     return;
   }
   try {
+    await purgeStaleP2PServers();
     s.docId = await createP2PServerDoc({
       hostUid: auth.currentUser.uid,
       hostName: hostName.slice(0, 64),
@@ -185,7 +232,8 @@ export async function openHostSession(opts: {
       antiCheat: opts.antiCheat ?? ('moderate' as AntiCheatLevel)
     };
     onlineManager.joinOrCreateRoom(code, nickname, true, s.serverName, settings);
-    if (s.access === 'all') await registerInCatalogue(s, nickname, settings);
+    const roomOpen = await waitForHostConnected();
+    if (roomOpen && session === s && s.access === 'all') await registerInCatalogue(s, nickname, settings);
     startHeartbeat();
     return code;
   } finally {
