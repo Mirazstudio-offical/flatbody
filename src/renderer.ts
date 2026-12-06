@@ -1649,7 +1649,7 @@ export class GameRenderer {
       }
 
       if (activeInteraction) {
-        this.renderInteractionOutline(activeInteraction, camera);
+        this.renderInteractionOutline(activeInteraction, camera, world);
       }
 
       ctx.restore();
@@ -2006,7 +2006,7 @@ export class GameRenderer {
     }
 
     if (activeInteraction) {
-      this.renderInteractionOutline(activeInteraction, camera);
+      this.renderInteractionOutline(activeInteraction, camera, world);
     }
 
     ctx.restore();
@@ -10846,12 +10846,35 @@ export class GameRenderer {
    */
   private renderInteractionOutline(
     target: InteractionTarget,
-    camera: Camera
+    camera: Camera,
+    world?: GameWorld
   ) {
     if (!target || !target.outline || target.type === 'hand_item') return;
 
     const ctx = this.ctx;
-    const outline = target.outline;
+    let outline = target.outline;
+
+    // Re-anchor outlines that belong to a moving vehicle or railway car using the body's live transform at draw
+    // time. The cached world position was sampled earlier in the frame, so on a moving parent it trailed the
+    // body and looked like it was jittering against the road.
+    if (outline.kind === 'rect' && outline.anchor && world) {
+      const a = outline.anchor;
+      const parent: { x: number; y: number; angle: number } | undefined =
+        a.kind === 'vehicle'
+          ? world.vehicles?.find((v) => v.id === a.id)
+          : world.rollingStock?.find((c) => c.id === a.id);
+      if (parent) {
+        const pc = Math.cos(parent.angle);
+        const ps = Math.sin(parent.angle);
+        outline = {
+          ...outline,
+          cx: parent.x + a.localX * pc - a.localY * ps,
+          cy: parent.y + a.localX * ps + a.localY * pc,
+          angle: parent.angle + a.angleOffset,
+        };
+      }
+    }
+
     if (outline.kind === 'rect') {
       if (
         !Number.isFinite(outline.cx) ||

@@ -9660,23 +9660,18 @@ export function createDefaultPlayerInventory(): InventoryItem[] {
   const wallet = createStarterWallet();
   const plasticBag = createItem('plastic_bag', 1);
 
+  // Everyday carry of an ordinary city resident: documents of value and a phone first, then a drink, a small
+  // snack and a few practical odds and ends. Total mass stays well under 1.5 kg so a fresh character walks at
+  // full pace and does not start the game already burdened.
   return [
     wallet,
     plasticBag,
     createPhone('phone_aura_pro_black'),
-    createItem('paper_packaging_mini', 1),
-    createItem('paper_packaging_small', 1),
-    createItem('paper_packaging', 1),
-    createItem('paper_packaging_large', 1),
-    createItem('paper_packaging_open', 1),
-    createItem('candy_pouch_mini', 1),
-    createItem('candy_pouch_small', 1),
-    createItem('candy_pouch_euro', 1),
-    createItem('candy_pouch', 1),
-    createItem('candy_pouch_large', 1),
     createItem('drinking_water', 1),
-    createItem('coffee', 1),
-    createItem('zippo_lighter', 1)
+    createItem('cookie_single', 2),
+    createItem('bandage', 1),
+    createItem('zippo_lighter', 1),
+    createItem('flashlight', 1)
   ];
 }
 
