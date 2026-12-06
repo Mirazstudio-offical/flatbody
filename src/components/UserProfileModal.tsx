@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   LogOut,
-  Globe,
-  Mail,
+  LogIn,
   Upload,
   Download,
   Save,
@@ -16,9 +15,6 @@ import {
   HardDrive
 } from 'lucide-react';
 import { 
-  loginWithGoogle, 
-  loginWithEmail,
-  registerWithEmail,
   logoutUser, 
   fetchUserProfile, 
   updateUserProfile, 
@@ -28,6 +24,7 @@ import {
   PlayerCloudSave,
   type AuthUser
 } from '../supabase';
+import { openAuthDialog } from '../authDialog';
 import { sound } from '../audio';
 import { ModalShell, Tabs, Avatar } from './gameUi';
 
@@ -58,8 +55,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [authError, setAuthError] = useState<{ message: string } | null>(null);
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
 
   // Profile Form States
   const [displayName, setDisplayName] = useState<string>('');
@@ -112,48 +107,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   };
 
   if (!isOpen) return null;
-
-  const handleLoginGoogle = async () => {
-    sound.playButtonPress();
-    setLoading(true);
-    setAuthError(null);
-    try {
-      await loginWithGoogle();
-      setSaveSuccess('Выполнен вход через Google');
-      setTimeout(() => setSaveSuccess(null), 3000);
-    } catch (err: any) {
-      setAuthError({
-        message: err.message || 'Ошибка авторизации Google'
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleEmailAuth = async (register: boolean) => {
-    sound.playButtonPress();
-    setLoading(true);
-    setAuthError(null);
-    try {
-      if (register) {
-        const result = await registerWithEmail(authEmail, authPassword);
-        setSaveSuccess(result.needsEmailConfirmation
-          ? 'Проверьте почту и подтвердите адрес для завершения регистрации'
-          : 'Аккаунт создан');
-      } else {
-        await loginWithEmail(authEmail, authPassword);
-        setSaveSuccess('Выполнен вход по email');
-      }
-      setAuthPassword('');
-      setTimeout(() => setSaveSuccess(null), 3000);
-    } catch (err: any) {
-      setAuthError({
-        message: err.message || (register ? 'Не удалось создать аккаунт' : 'Не удалось войти')
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleLogout = async () => {
     sound.playButtonPress();
@@ -276,7 +229,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               <>
                 <div className="gu-cn" style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.05, color: '#fff' }}>Вы не вошли</div>
                 <div className="gu-mut" style={{ marginTop: 8, fontSize: 14, maxWidth: 420 }}>
-                  Войдите через Google или почту, чтобы сохранять прогресс в облаке и добавлять друзей. Играть локально можно без учётной записи.
+                  Войдите в аккаунт, чтобы сохранять прогресс в облаке и добавлять друзей. Играть локально можно без учётной записи.
                 </div>
               </>
             )}
@@ -284,56 +237,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           {currentUser ? (
             <button type="button" className="gu-btn gu-btn-s" onClick={handleLogout}><LogOut width={18} height={18} />Выйти</button>
           ) : (
-            <div className="gu-row2 gu-wrap">
-              <button type="button" className="gu-btn gu-btn-p" onClick={handleLoginGoogle} disabled={loading}>
-                {loading ? <Loader2 width={18} height={18} className="gu-spin" /> : <Globe width={18} height={18} />}Войти через Google
-              </button>
-            </div>
+            <button type="button" className="gu-btn gu-btn-p" onClick={() => { sound.playButtonPress(); openAuthDialog(); }}>
+              <LogIn width={18} height={18} />Войти
+            </button>
           )}
         </div>
-
-        {!currentUser && (
-          <div className="gu-panel gu-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="gu-grp">Вход по email</div>
-            <input
-              type="email"
-              className="gu-inp"
-              value={authEmail}
-              onChange={event => setAuthEmail(event.target.value)}
-              onKeyDown={event => { event.stopPropagation(); event.nativeEvent.stopPropagation(); }}
-              autoComplete="email"
-              placeholder="name@example.com"
-            />
-            <input
-              type="password"
-              className="gu-inp"
-              value={authPassword}
-              onChange={event => setAuthPassword(event.target.value)}
-              onKeyDown={event => { event.stopPropagation(); event.nativeEvent.stopPropagation(); }}
-              autoComplete="current-password"
-              placeholder="Пароль"
-            />
-            <div className="gu-row2 gu-wrap">
-              <button
-                type="button"
-                className="gu-btn gu-btn-p"
-                onClick={() => handleEmailAuth(false)}
-                disabled={loading || !authEmail.trim() || !authPassword}
-              >
-                {loading ? <Loader2 width={18} height={18} className="gu-spin" /> : <Mail width={18} height={18} />}
-                Войти по email
-              </button>
-              <button
-                type="button"
-                className="gu-btn gu-btn-s"
-                onClick={() => handleEmailAuth(true)}
-                disabled={loading || !authEmail.trim() || authPassword.length < 6}
-              >
-                Создать аккаунт
-              </button>
-            </div>
-          </div>
-        )}
 
         {authError && (
           <div className="gu-note gu-warn" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

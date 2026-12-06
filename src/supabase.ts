@@ -7,6 +7,14 @@ const supabaseKey = (
   ''
 ).trim();
 
+// Read before createClient: the client consumes and rewrites the URL after an auth redirect.
+const initialAuthParams = typeof window === 'undefined'
+  ? new URLSearchParams()
+  : new URLSearchParams(window.location.hash.replace(/^#/, '') || window.location.search);
+let redirectError = initialAuthParams.get('error_description') || initialAuthParams.get('error');
+let recoveryPending = initialAuthParams.get('type') === 'recovery' && !redirectError;
+const recoveryListeners = new Set<() => void>();
+
 export const supabase = supabaseUrl && supabaseKey
   ? createClient(supabaseUrl, supabaseKey, {
       auth: {
@@ -16,6 +24,12 @@ export const supabase = supabaseUrl && supabaseKey
       }
     })
   : null;
+
+supabase?.auth.onAuthStateChange((event) => {
+  if (event !== 'PASSWORD_RECOVERY') return;
+  recoveryPending = true;
+  recoveryListeners.forEach((listener) => listener());
+});
 
 export interface AuthUser {
   uid: string;
@@ -168,15 +182,101 @@ const profileFromRow = (row: any): UserProfileData => ({
   stats: row.stats || { gamesPlayed: 0, distanceDriven: 0, moneyEarned: 0 }
 });
 
-export const loginWithGoogle = async (): Promise<void> => {
-  const client = requireSupabase();
-  const { error } = await client.auth.signInWithOAuth({
-    provider: 'google',
-    options: {
-      redirectTo: typeof window === 'undefined' ? undefined : window.location.href
-    }
+// Auth redirects must match the allow list in Supabase, so drop any query string or hash.
+const authRedirectUrl = (): string | undefined =>
+  typeof window === 'undefined' ? undefined : window.location.origin + window.location.pathname;
+
+export type OAuthProviderId = 'google' | 'github' | 'discord';
+
+export interface AuthProviders {
+  /** null means the project settings could not be loaded. */
+  oauth: Record<OAuthProviderId, boolean> | null;
+  signupDisabled: boolean;
+}
+
+export const fetchAuthProviders = async (): Promise<AuthProviders> => {
+  const unknown: AuthProviders = { oauth: null, signupDisabled: false };
+  if (!supabaseUrl || !supabaseKey) return unknown;
+  try {
+    const response = await fetch(`${supabaseUrl}/auth/v1/settings`, { headers: { apikey: supabaseKey } });
+    if (!response.ok) return unknown;
+    const settings = await response.json();
+    return {
+      oauth: {
+        google: Boolean(settings.external?.google),
+        github: Boolean(settings.external?.github),
+        discord: Boolean(settings.external?.discord)
+      },
+      signupDisabled: Boolean(settings.disable_signup)
+    };
+  } catch (error) {
+    logSupabaseError('load auth providers', error);
+    return unknown;
+  }
+};
+
+export const loginWithProvider = async (provider: OAuthProviderId): Promise<void> => {
+  const { error } = await requireSupabase().auth.signInWithOAuth({
+    provider,
+    options: { redirectTo: authRedirectUrl() }
   });
   if (error) throw error;
+};
+
+export const requestPasswordReset = async (email: string): Promise<void> => {
+  const { error } = await requireSupabase().auth.resetPasswordForEmail(email.trim(), {
+    redirectTo: authRedirectUrl()
+  });
+  if (error) throw error;
+};
+
+export const updatePassword = async (password: string): Promise<void> => {
+  const { error } = await requireSupabase().auth.updateUser({ password });
+  if (error) throw error;
+  recoveryPending = false;
+};
+
+export const resendSignupEmail = async (email: string): Promise<void> => {
+  const { error } = await requireSupabase().auth.resend({
+    type: 'signup',
+    email: email.trim(),
+    options: { emailRedirectTo: authRedirectUrl() }
+  });
+  if (error) throw error;
+};
+
+export const isPasswordRecoveryPending = (): boolean => recoveryPending;
+export const dismissPasswordRecovery = (): void => { recoveryPending = false; };
+
+export const onPasswordRecovery = (listener: () => void): (() => void) => {
+  recoveryListeners.add(listener);
+  return () => { recoveryListeners.delete(listener); };
+};
+
+/** Error returned by the last auth redirect (expired email link, cancelled provider login). */
+export const getAuthRedirectError = (): string | null => redirectError;
+export const clearAuthRedirectError = (): void => { redirectError = null; };
+
+const authErrorTexts: [RegExp, string][] = [
+  [/invalid login credentials/i, 'Неверная почта или пароль.'],
+  [/email not confirmed/i, 'Почта ещё не подтверждена. Откройте ссылку из письма.'],
+  [/already registered|already been registered/i, 'Аккаунт с этой почтой уже есть. Войдите или восстановите пароль.'],
+  [/email address .*not authorized/i, 'На этот адрес письма пока не отправляются. Сообщите владельцу игры.'],
+  [/rate limit|security purposes|too many/i, 'Слишком много попыток. Подождите немного и повторите.'],
+  [/password should be|weak password/i, 'Пароль слишком простой. Нужно не меньше 6 символов.'],
+  [/different from the old/i, 'Новый пароль должен отличаться от старого.'],
+  [/invalid or has expired|otp_expired/i, 'Ссылка из письма уже использована или устарела. Запросите новую.'],
+  [/provider is not enabled|unsupported provider/i, 'Этот способ входа ещё не подключён.'],
+  [/signups? not allowed|signup is disabled/i, 'Регистрация сейчас закрыта.'],
+  [/invalid.*email|unable to validate email/i, 'Проверьте адрес почты.'],
+  [/access_denied|access denied/i, 'Вход отменён.'],
+  [/failed to fetch|network/i, 'Нет связи с сервером. Проверьте интернет.']
+];
+
+export const describeAuthError = (error: unknown): string => {
+  const message = typeof error === 'string' ? error : (error as { message?: string })?.message || '';
+  const match = authErrorTexts.find(([pattern]) => pattern.test(message));
+  return match ? match[1] : message || 'Не удалось выполнить вход.';
 };
 
 export const loginWithEmail = async (email: string, password: string): Promise<AuthUser> => {
@@ -195,14 +295,16 @@ export const loginWithEmail = async (email: string, password: string): Promise<A
 
 export const registerWithEmail = async (
   email: string,
-  password: string
+  password: string,
+  displayName?: string
 ): Promise<{ needsEmailConfirmation: boolean }> => {
   const client = requireSupabase();
   const { data, error } = await client.auth.signUp({
     email: email.trim(),
     password,
     options: {
-      emailRedirectTo: typeof window === 'undefined' ? undefined : window.location.href
+      emailRedirectTo: authRedirectUrl(),
+      data: displayName?.trim() ? { display_name: displayName.trim().slice(0, 20) } : undefined
     }
   });
   if (error) throw error;
@@ -363,56 +465,35 @@ export const removeP2PServerDoc = async (serverId: string): Promise<void> => {
   }
 };
 
-const getTimestampMillis = (value: string | number | null | undefined): number | null => {
-  if (typeof value === 'number') return value;
-  if (typeof value === 'string') {
-    const timestamp = Date.parse(value);
-    return Number.isFinite(timestamp) ? timestamp : null;
-  }
-  return null;
-};
-
-const filterLiveP2PServers = (servers: P2PServerRoom[]): P2PServerRoom[] => {
-  const now = Date.now();
-  return servers
-    .filter((server) => {
-      if (server.status !== 'active' && server.status !== 'in_game') return false;
-      const updatedAt = getTimestampMillis(server.updatedAt) ?? getTimestampMillis(server.createdAt);
-      return updatedAt === null || now - updatedAt <= 45_000;
-    })
-    .sort((a, b) =>
-      (getTimestampMillis(b.updatedAt) ?? getTimestampMillis(b.createdAt) ?? 0)
-      - (getTimestampMillis(a.updatedAt) ?? getTimestampMillis(a.createdAt) ?? 0)
-    );
-};
-
 export const subscribeToP2PServers = (callback: (servers: P2PServerRoom[]) => void): (() => void) => {
   if (!supabase) {
     console.error('[Supabase] Cannot subscribe to server listings: project environment is missing.');
     callback([]);
     return () => {};
   }
-  let latest: P2PServerRoom[] = [];
-  const emit = () => callback(filterLiveP2PServers(latest));
+  let active = true;
   const refresh = async () => {
-    const { data, error } = await supabase.from('p2p_servers').select('*').in('status', ['active', 'in_game']);
+    // Stale rooms are hidden by row-level security using database time.
+    const { data, error } = await supabase.from('p2p_servers').select('*')
+      .in('status', ['active', 'in_game'])
+      .order('updated_at', { ascending: false });
     if (error) {
       logSupabaseError('load server listings', error);
       return;
     }
-    latest = (data || []).map(p2pRoomFromRow);
-    emit();
+    if (active) callback((data || []).map(p2pRoomFromRow));
   };
   void refresh();
-  const channel = supabase.channel('p2p-server-listings')
+  const channel = supabase.channel(`p2p-server-listings-${Math.random().toString(36).slice(2)}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'p2p_servers' }, () => { void refresh(); })
     .subscribe((status, error) => {
       if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') && error) {
         logSupabaseError('subscribe to server listings', error);
       }
     });
-  const sweepTimer = typeof window !== 'undefined' ? window.setInterval(emit, 10_000) : undefined;
+  const sweepTimer = typeof window !== 'undefined' ? window.setInterval(() => { void refresh(); }, 10_000) : undefined;
   return () => {
+    active = false;
     if (sweepTimer !== undefined) window.clearInterval(sweepTimer);
     void supabase?.removeChannel(channel);
   };

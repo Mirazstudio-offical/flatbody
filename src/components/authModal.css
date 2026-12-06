@@ -1,0 +1,93 @@
+/* Sign-in dialog. Desktop stage 1440x900; compact stage ([data-mob]) is sw x 560 logical px. */
+
+* { box-sizing: border-box; }
+.gmw { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.gm {
+  position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform-origin: 0 0;
+  display: flex; align-items: center; justify-content: center;
+  font: 15px/1.4 'Barlow', system-ui, sans-serif; color: #e9e6df;
+}
+.cn { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; text-transform: uppercase; letter-spacing: .07em; }
+.mut { color: #a29e93; }
+h2, p { margin: 0; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid #e0ab45; outline-offset: 2px; }
+
+.dlg {
+  width: 880px; border-radius: 16px; background: #161618; border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .55); overflow: hidden; animation: rise .28s ease both;
+}
+.dlg.narrow { width: 520px; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+.head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 24px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.head-l { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.head h2 { font-size: 26px; font-weight: 700; color: #fff; white-space: nowrap; }
+.icon { width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .12); }
+.icon:hover { border-color: rgba(201, 146, 43, .55); }
+
+.body { display: flex; align-items: stretch; }
+.providers { width: 340px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 24px; background: rgba(255, 255, 255, .025); border-right: 1px solid rgba(255, 255, 255, .08); }
+.label { font-size: 14px; font-weight: 600; color: #a29e93; margin-bottom: 2px; }
+.provider { display: flex; align-items: center; gap: 14px; height: 58px; padding: 0 14px 0 10px; border-radius: 12px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12); text-align: left; }
+.provider:not(:disabled):hover { border-color: rgba(224, 171, 69, .6); background: rgba(201, 146, 43, .12); }
+.mono { width: 38px; height: 38px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 9px; background: #0f0f11; font-size: 18px; font-weight: 700; color: #e0ab45; letter-spacing: 0; }
+.provider-name { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; }
+.state { font-size: 12.5px; color: #a29e93; white-space: nowrap; display: flex; }
+.foot { margin-top: auto; padding-top: 12px; font-size: 13.5px; }
+
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 24px 28px; }
+.seg-tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 18px; border-radius: 12px; background: #0f0f11; }
+.seg-tab { flex: 1; height: 42px; border-radius: 9px; font-size: 18px; font-weight: 600; color: #a29e93; }
+.seg-tab.on { background: rgba(201, 146, 43, .2); color: #f0c264; }
+
+form { display: flex; flex-direction: column; gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; color: #a29e93; }
+input { width: 100%; height: 48px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .14); background: #0f0f11; color: #f2efe8; font: 16px 'Barlow', system-ui, sans-serif; user-select: text; -webkit-user-select: text; }
+input:focus { outline: none; border-color: #e0ab45; }
+input::placeholder { color: #6f6c64; }
+.pass { position: relative; display: block; }
+.pass input { padding-right: 50px; }
+.eye { position: absolute; right: 4px; top: 4px; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: #a29e93; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 22px; border-radius: 10px; font-weight: 600; font-size: 15px; white-space: nowrap; }
+.btn:not(:disabled):hover { filter: brightness(1.1); }
+.btn-p { background: #c9922b; color: #1a1409; font-weight: 700; }
+.btn-s { background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .14); }
+.wide { width: 100%; margin-top: 4px; }
+.link { align-self: center; font-size: 14px; color: #e0ab45; padding: 2px 8px; }
+.link:hover { text-decoration: underline; }
+
+.sent { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.sent .btn { align-self: stretch; }
+.addr { font-weight: 600; font-size: 18px; color: #fff; overflow-wrap: anywhere; }
+
+/* Reserved height: a message never makes the dialog jump. */
+.msg { min-height: 52px; padding-top: 10px; }
+.note { display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; line-height: 1.3; }
+.note svg { flex: none; }
+.note.err { background: rgba(217, 116, 90, .14); border: 1px solid rgba(217, 116, 90, .42); color: #f2b4a0; }
+.note.ok { background: rgba(127, 191, 106, .12); border: 1px solid rgba(127, 191, 106, .38); color: #b8dfaa; }
+
+.spin { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+/* ---- Compact stage: phones and short windows ---- */
+.gm[data-mob] .dlg { width: 820px; }
+.gm[data-mob] .dlg.narrow { width: 520px; }
+.gm[data-mob] .head { padding: 10px 18px; }
+.gm[data-mob] .providers { width: 310px; padding: 16px; gap: 8px; }
+.gm[data-mob] .provider { height: 52px; }
+.gm[data-mob] .main { padding: 14px 20px 8px; }
+.gm[data-mob] .seg-tabs { margin-bottom: 10px; }
+.gm[data-mob] .seg-tab { height: 38px; }
+.gm[data-mob] form { gap: 8px; }
+.gm[data-mob] .field { gap: 3px; }
+.gm[data-mob] input { height: 42px; }
+.gm[data-mob] .eye { top: 1px; }
+.gm[data-mob] .dlg .btn { height: 44px; }
+.gm[data-mob] .wide { margin-top: 2px; }
+.gm[data-mob] .msg { min-height: 44px; padding-top: 6px; }
+.gm[data-mob] .note { padding: 6px 10px; font-size: 13px; }

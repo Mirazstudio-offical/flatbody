@@ -71,7 +71,8 @@ function startHeartbeat() {
     if (onlineManager.status !== 'connected' || !onlineManager.isHost) return;
     const count = onlineManager.getRemotePlayersArray().length + 1;
     lastReportedCount = count;
-    updateP2PServerHeartbeat(session.docId, count, 'active');
+    // The error is already logged; the next heartbeat retries.
+    updateP2PServerHeartbeat(session.docId, count, 'active').catch(() => {});
   };
   heartbeat = window.setInterval(pushCount, 10000);
   unsubOnline = onlineManager.subscribe(() => {
