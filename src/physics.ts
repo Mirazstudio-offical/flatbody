@@ -13351,8 +13351,13 @@ export function updateVehiclePhysics(
   }
   sanitizeVehicleKinematics(vehicle);
   const { minX: minVehX, maxX: maxVehX, minY: minVehY, maxY: maxVehY } = getWorldBounds(world, 15);
-  vehicle.x = Math.max(minVehX, Math.min(maxVehX, vehicle.x));
-  vehicle.y = Math.max(minVehY, Math.min(maxVehY, vehicle.y));
+  const clampedX = Math.max(minVehX, Math.min(maxVehX, vehicle.x));
+  const clampedY = Math.max(minVehY, Math.min(maxVehY, vehicle.y));
+  // Hitting the edge of the world stops the car instead of leaving it "driving" against the wall.
+  let hitEdge = false;
+  if (clampedX !== vehicle.x) { hitEdge = true; vehicle.x = clampedX; vehicle.vx = 0; }
+  if (clampedY !== vehicle.y) { hitEdge = true; vehicle.y = clampedY; vehicle.vy = 0; }
+  if (hitEdge) vehicle.speed = vehicle.vx * Math.cos(vehicle.angle) + vehicle.vy * Math.sin(vehicle.angle);
 }
 
 export function updateDetachedParts(world: GameWorld, dt: number) {
