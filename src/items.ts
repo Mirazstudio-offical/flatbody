@@ -10322,7 +10322,7 @@ export function remoteCarFinder(
 
   targetVeh.turnSignal = 'hazard';
   targetVeh.isHonking = true;
-  sound.playHorn(targetVeh.type);
+  sound.playHorn(targetVeh.type, 900);
   setTimeout(() => {
     if (targetVeh) {
       targetVeh.turnSignal = 'none';

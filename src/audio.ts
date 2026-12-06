@@ -36,6 +36,7 @@ class SoundEngine {
   private isEngineRunning: boolean = false;
   private isScreeching: boolean = false;
   private isHornPlaying: boolean = false;
+  private hornAutoStopTimer: ReturnType<typeof setTimeout> | null = null;
 
   private distortionCurve: Float32Array | null = null;
   private masterVolume: number = typeof localStorage !== 'undefined' ? Number(localStorage.getItem('city_sim_master_volume') || '0.8') : 0.8;
@@ -377,7 +378,9 @@ class SoundEngine {
   }
 
   // --- MULTI-TONE REALISTIC BRASS HORN ---
-  public playHorn(carType?: string) {
+  // autoStopMs: for one-shot beeps (GPS arrival, key fob, spawn) the horn stops itself;
+  // without it the horn sounds until stopHorn() is called (player holding the button, siren).
+  public playHorn(carType?: string, autoStopMs?: number) {
     if (!this.ctx || this.isMuted || this.isHornPlaying) return;
     try {
       const now = this.ctx.currentTime;
@@ -419,18 +422,22 @@ class SoundEngine {
       this.hornOsc3.connect(hornFilter);
 
       hornFilter.connect(this.hornGain);
-      this.hornGain.connect(this.ctx.destination);
+      this.hornGain.connect(this.getOutNode());
 
       this.hornOsc1.start(now);
       this.hornOsc2.start(now);
       this.hornOsc3.start(now);
       this.isHornPlaying = true;
+      if (autoStopMs && autoStopMs > 0) {
+        this.hornAutoStopTimer = setTimeout(() => { this.hornAutoStopTimer = null; this.stopHorn(); }, autoStopMs);
+      }
     } catch {
       // Ignore
     }
   }
 
   public stopHorn() {
+    if (this.hornAutoStopTimer) { clearTimeout(this.hornAutoStopTimer); this.hornAutoStopTimer = null; }
     if (!this.isHornPlaying || !this.ctx) return;
     try {
       if (this.hornGain) {

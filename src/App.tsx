@@ -3424,7 +3424,7 @@ export default function App() {
       addPlayerNotification(player, `Вы сели за руль ${config.name}! Ключ в замке зажигания.`, 'pickup');
       addPlayerNotification(player, newVehicle.powertrainLabel || describePowertrain(newVehicle), 'info');
     } else {
-      sound.playHorn();
+      sound.playHorn(undefined, 500);
       addPlayerNotification(player, `Транспорт ${config.name} заспавнен рядом! Ключ в инвентаре.`, 'pickup');
       addPlayerNotification(player, newVehicle.powertrainLabel || describePowertrain(newVehicle), 'info');
     }
@@ -5871,7 +5871,7 @@ export default function App() {
               world.gpsDestination = null;
               world.gpsPath = null;
               setGpsDestination(null);
-              sound.playHorn('sedan');
+              sound.playHorn('sedan', 600);
             } else if (!world.gpsPath || Math.random() < 0.05) {
               const activeVeh = player.currentVehicleId
                 ? world.vehicles.find(v => v.id === player.currentVehicleId)
