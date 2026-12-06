@@ -1,4 +1,5 @@
 import { isPtoOn, togglePto, vehicleHasPto } from './ptoSystem';
+import { getWorldBounds } from './worldBounds';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { setDisplaySettings } from './displaySettings';
 import { matchesKeybind, getKeybindLabel } from './keybinds';
@@ -5025,10 +5026,7 @@ export default function App() {
             }
 
             // Constraint boundaries (full open-world size including northern wilderness)
-            const minWorldX = -4000;
-            const maxWorldX = Math.max(52000, world.width || 52000) - 50;
-            const minWorldY = -5000;
-            const maxWorldY = Math.max(30000, world.height || 30000) - 50;
+            const { minX: minWorldX, maxX: maxWorldX, minY: minWorldY, maxY: maxWorldY } = getWorldBounds(world, 50);
             player.x = Math.max(minWorldX, Math.min(maxWorldX, player.x));
             player.y = Math.max(minWorldY, Math.min(maxWorldY, player.y));
 

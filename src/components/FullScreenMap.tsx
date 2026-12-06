@@ -15,6 +15,7 @@ import {
   drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
   drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, remotePlayerMapPos, drawPin, type View
 } from '../map/mapDraw';
+import { getWorldBounds } from '../worldBounds';
 import { onlineManager } from '../onlineSystem';
 
 interface FullScreenMapProps {
@@ -397,6 +398,8 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
     setDropOpen(false);
     if (hit) { setSelected({ kind: 'poi', lm: hit }); flyTo(hit.x, hit.y); return; }
     const wp = screenToWorld(p.x, p.y);
+    const b = getWorldBounds(worldRef.current);
+    if (wp.x < b.minX || wp.x > b.maxX || wp.y < b.minY || wp.y > b.maxY) return; // outside the map
     setSelected({ kind: 'point', x: Math.round(wp.x), y: Math.round(wp.y) });
   };
 
