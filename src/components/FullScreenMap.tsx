@@ -26,6 +26,8 @@ interface FullScreenMapProps {
   onTeleport: (loc: SpawnLocation) => void;
   onSetGpsTarget: (target: { x: number; y: number; name?: string } | null) => void;
   streetName: string;
+  /** Include the hardcoded Flatbody places; false on other maps. */
+  builtinPlaces?: boolean;
 }
 
 const ZOOM_MIN = 0.03;
@@ -43,7 +45,7 @@ const ICONS: Record<LandmarkIconKey, React.ComponentType<{ className?: string }>
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 const FullMapInner: React.FC<FullScreenMapProps> = ({
-  world, player, isOpen, onClose, onTeleport, onSetGpsTarget, streetName
+  world, player, isOpen, onClose, onTeleport, onSetGpsTarget, streetName, builtinPlaces = true
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -66,7 +68,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
   const worldRef = useRef(world); worldRef.current = world;
   const playerRef = useRef(player); playerRef.current = player;
 
-  const all = useMemo(() => collectLandmarks(world), [world]);
+  const all = useMemo(() => collectLandmarks(world, builtinPlaces), [world, builtinPlaces]);
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: all.length };
     for (const m of all) c[m.group] = (c[m.group] || 0) + 1;

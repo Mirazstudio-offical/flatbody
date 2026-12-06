@@ -16,6 +16,8 @@ export interface MinimapProps {
   playerRef: React.MutableRefObject<Player>;
   cameraRef: React.MutableRefObject<Camera>;
   streetName: string;
+  /** Include the hardcoded Flatbody places; false on other maps. */
+  builtinPlaces?: boolean;
   /** Pauses redrawing (e.g. while the full-screen map covers everything). */
   paused?: boolean;
   onOpenMap: () => void;
@@ -35,7 +37,7 @@ const tap = (fn: () => void) => ({
 });
 
 export const Minimap: React.FC<MinimapProps> = React.memo(({
-  worldRef, playerRef, cameraRef, streetName, paused = false, onOpenMap, onCameraZoomIn, onCameraZoomOut, frameTimeRef
+  worldRef, playerRef, cameraRef, streetName, builtinPlaces = true, paused = false, onOpenMap, onCameraZoomIn, onCameraZoomOut, frameTimeRef
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [range, setRange] = useState(RANGE_DEFAULT);
@@ -217,7 +219,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
         const dx = x - player.x, dy = y - player.y;
         return { x: cx + (dx * cos - dy * sin) * scale, y: cy + (dx * sin + dy * cos) * scale };
       };
-      const marks = collectLandmarks(world);
+      const marks = collectLandmarks(world, builtinPlaces);
       for (const m of marks) {
         if (Math.abs(m.x - player.x) > reach || Math.abs(m.y - player.y) > reach) continue;
         const s = toScreen(m.x, m.y);

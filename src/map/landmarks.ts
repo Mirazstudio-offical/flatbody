@@ -32,14 +32,15 @@ const asGroup = (k: string | undefined): MapMarkerGroup =>
 const spawnFor = (id: string, nameRu: string, x: number, y: number, description = ''): SpawnLocation =>
   ({ id, name: nameRu, nameRu, x, y, description, icon: null });
 
-let cache: { world: GameWorld | null; marks: Landmark[] } | null = null;
+let cache: { world: GameWorld | null; builtin: boolean; marks: Landmark[] } | null = null;
 
 /**
  * Collects every point of interest of the world (named buildings, gas station, shops, spawn points,
  * markers from public/map.json). The result is cached per world object.
+ * `includeBuiltin` adds the hardcoded Flatbody shops and spawn locations; pass false for any other map.
  */
-export function collectLandmarks(world: GameWorld | null): Landmark[] {
-  if (cache && cache.world === world) return cache.marks;
+export function collectLandmarks(world: GameWorld | null, includeBuiltin = true): Landmark[] {
+  if (cache && cache.world === world && cache.builtin === includeBuiltin) return cache.marks;
   const marks: Landmark[] = [];
   const seen = new Set<string>();
   const near = (x: number, y: number, r: number) => marks.some(m => Math.hypot(m.x - x, m.y - y) < r);
@@ -111,7 +112,7 @@ export function collectLandmarks(world: GameWorld | null): Landmark[] {
     }
   }
 
-  for (const s of CITY_SHOPS) {
+  for (const s of includeBuiltin ? CITY_SHOPS : []) {
     if (seen.has(s.id)) continue;
     seen.add(s.id);
     let group: MapMarkerGroup = 'shops';
@@ -134,7 +135,7 @@ export function collectLandmarks(world: GameWorld | null): Landmark[] {
     push({ id: s.id, nameRu: s.nameRu, group, x, y, iconKey, description: s.description });
   }
 
-  for (const sp of SPAWN_LOCATIONS) {
+  for (const sp of includeBuiltin ? SPAWN_LOCATIONS : []) {
     if (seen.has(sp.id)) continue;
     seen.add(sp.id);
     if (near(sp.x, sp.y, 90)) continue;
@@ -165,6 +166,6 @@ export function collectLandmarks(world: GameWorld | null): Landmark[] {
     }
   }
 
-  cache = { world, marks };
+  cache = { world, builtin: includeBuiltin, marks };
   return marks;
 }
