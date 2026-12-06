@@ -34,7 +34,8 @@ export class RailwaySignalingSystem {
    * Initialize or synchronize signal map from world
    */
   public static ensureInitialized(world: GameWorld): void {
-    if (!world.railwaySignals || world.railwaySignals.length === 0) {
+    // The default signals sit on Flatbody's tracks, so only maps that have a railway get them.
+    if ((!world.railwaySignals || world.railwaySignals.length === 0) && (world.railwayTracks?.length || 0) > 0) {
       this.populateDefaultSignals(world);
     }
 
