@@ -175,6 +175,10 @@ export interface GraphicsAutoTuneResult {
   settingsCount: number;
 }
 
+/** Calibrated on the shader benchmark below: ~0.65M px/ms is an AMD Radeon integrated GPU, a strong discrete GPU is >10M. */
+const GPU_BENCH_MIN_PX_PER_MS = 100_000;
+const GPU_BENCH_MAX_PX_PER_MS = 15_000_000;
+
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 const roundTo = (value: number, step: number) => Math.round(value / step) * step;
@@ -199,61 +203,66 @@ export function buildAutoTunedConfig(benchmark: GraphicsBenchmark): {
     1
   );
   const gpuCapacity = benchmark.webgl2
-    ? clamp(logCapacity(benchmark.webglPixelsPerMs, 30_000, 1_000_000) * 0.8 + memoryCapacity * 0.2, 0.15, 1)
+    ? clamp(logCapacity(benchmark.webglPixelsPerMs, GPU_BENCH_MIN_PX_PER_MS, GPU_BENCH_MAX_PX_PER_MS) * 0.8 + memoryCapacity * 0.2, 0.15, 1)
     : 0.15;
   const config: PerformanceConfig = { ...DEFAULT_CONFIG };
   const cpu = cpuCapacity;
   const gpu = gpuCapacity;
+  // Draw lists and visible counts are bound by whichever of CPU and GPU is weaker.
+  const perf = Math.min(cpu, gpu);
+  // Feature tiers: weak integrated GPUs stay on Medium-like features, heavy shaders need a real GPU.
+  const mid = gpu >= 0.4;
+  const strong = gpu >= 0.6;
 
   config.maxVehicles = roundTo(lerp(22, 36, cpu), 1);
   config.nearbyVehiclesTarget = roundTo(lerp(8, 12, cpu), 1);
   config.maxActivePedestrians = roundTo(lerp(80, 150, cpu), 5);
   config.maxActiveAnimals = roundTo(lerp(52, 72, cpu), 2);
 
-  config.renderScale = gpu >= 0.58 ? 1 : 0.85;
+  config.renderScale = gpu >= 0.58 ? 1 : gpu >= 0.3 ? 0.85 : 0.75;
   const maxMobileDpr = benchmark.mobile ? 1.5 : 2;
   const effectiveDpr = Math.min(benchmark.devicePixelRatio || 1, maxMobileDpr);
   const fullResolutionPixels = benchmark.viewportPixels * effectiveDpr * effectiveDpr;
-  const pixelBudget = 1_500_000 + gpu * 7_500_000;
-  config.hiDpi = effectiveDpr > 1 && fullResolutionPixels <= pixelBudget;
+  const pixelBudget = 1_000_000 + gpu * 7_500_000;
+  config.hiDpi = effectiveDpr > 1 && gpu >= 0.5 && fullResolutionPixels <= pixelBudget;
   config.imageSmoothing = true;
   config.minimapUpdateMs = cpu >= 0.78 ? 66 : cpu >= 0.5 ? 150 : 250;
 
-  config.shadowResolutionScale = gpu >= 0.78 ? 1 : 0.75;
+  config.shadowResolutionScale = gpu >= 0.78 ? 1 : gpu >= 0.45 ? 0.75 : 0.5;
   config.shadowIntensity = roundTo(lerp(90, 110, gpu), 5);
   config.shadowLengthScale = roundTo(lerp(95, 105, gpu), 5);
   config.shadowSoftness = roundTo(lerp(45, 80, gpu), 5);
   config.enableShadows = true;
   config.enableBuildingShadows = true;
-  config.enableRooftopShadows = true;
+  config.enableRooftopShadows = strong;
   config.enableTreeShadows = true;
   config.enableVehicleShadows = true;
-  config.enableVehicleDetailShadows = true;
-  config.enablePedestrianShadows = true;
-  config.enablePropShadows = true;
-  config.enableMicroShadows = true;
+  config.enableVehicleDetailShadows = strong;
+  config.enablePedestrianShadows = strong;
+  config.enablePropShadows = strong;
+  config.enableMicroShadows = strong;
   config.enableDynamicLighting = true;
   config.headlightQuality = gpu >= 0.72 ? 2 : 1;
   config.enableAdditiveGlow = true;
   config.enableHeadlightGlare = gpu >= 0.68;
 
-  config.drawDistance = lerp(0.95, 1.1, cpu);
-  config.maxVisiblePedestrians = roundTo(lerp(120, 180, cpu), 10);
-  config.maxVisibleVehicles = roundTo(lerp(90, 130, cpu), 5);
-  config.maxVisibleTrees = roundTo(lerp(900, 2000, cpu), 100);
-  config.maxVisibleProps = roundTo(lerp(900, 2000, cpu), 100);
-  config.skidMarksLimit = roundTo(lerp(1500, 3500, cpu), 100);
-  config.stainsLimit = roundTo(lerp(600, 1500, cpu), 50);
-  config.puddlesLimit = roundTo(lerp(300, 800, gpu), 25);
-  config.litterLimit = roundTo(lerp(180, 400, cpu), 10);
-  config.renderParticleLimit = roundTo(lerp(300, 500, gpu), 25);
+  config.drawDistance = lerp(0.85, 1.1, perf);
+  config.maxVisiblePedestrians = roundTo(lerp(80, 180, perf), 10);
+  config.maxVisibleVehicles = roundTo(lerp(65, 130, perf), 5);
+  config.maxVisibleTrees = roundTo(lerp(650, 2000, perf), 100);
+  config.maxVisibleProps = roundTo(lerp(700, 2000, perf), 100);
+  config.skidMarksLimit = roundTo(lerp(1200, 3500, perf), 100);
+  config.stainsLimit = roundTo(lerp(450, 1500, perf), 50);
+  config.puddlesLimit = roundTo(lerp(220, 800, gpu), 25);
+  config.litterLimit = roundTo(lerp(120, 400, perf), 10);
+  config.renderParticleLimit = roundTo(lerp(240, 500, gpu), 25);
   config.particleLimit = roundTo(lerp(240, 450, cpu), 50);
-  config.rainDensity = roundTo(lerp(80, 100, gpu), 5);
+  config.rainDensity = roundTo(lerp(65, 100, gpu), 5);
 
   config.enableBirds = true;
   config.enableAnimals = true;
   config.enableCloudShadows = true;
-  config.enableDynamicGrass = true;
+  config.enableDynamicGrass = strong;
   config.enableSoftShadowBlur = false;
   config.enableScreenShake = true;
   config.enableCameraJitter = true;
@@ -261,13 +270,13 @@ export function buildAutoTunedConfig(benchmark: GraphicsBenchmark): {
   config.enableSpeechBubbles = true;
   config.enableNameTags = true;
 
-  config.enableLiquidReflections = true;
+  config.enableLiquidReflections = mid;
   config.liquidReflectionStrength = roundTo(lerp(55, 80, gpu), 5);
   config.liquidReflectionLimit = roundTo(lerp(120, 350, gpu), 25);
-  config.enableLiquidShadows = true;
+  config.enableLiquidShadows = strong;
   config.liquidShadowStrength = roundTo(lerp(45, 70, gpu), 5);
 
-  config.enableGpuPostFx = benchmark.webgl2;
+  config.enableGpuPostFx = benchmark.webgl2 && strong;
   config.gpuBloom = roundTo(lerp(25, 35, gpu), 5);
   config.gpuBloomRadius = roundTo(lerp(85, 120, gpu), 5);
   config.gpuGrading = roundTo(lerp(10, 20, gpu), 5);
@@ -289,13 +298,17 @@ export function buildAutoTunedConfig(benchmark: GraphicsBenchmark): {
   config.gpuExposure = 100;
   config.gpuContrast = 100;
   config.gpuSaturation = roundTo(lerp(100, 105, gpu), 5);
-  config.enableGpuFireShader = benchmark.webgl2;
+  config.enableGpuFireShader = benchmark.webgl2 && gpu >= 0.5;
   config.gpuFireScale = gpu >= 0.82 ? 1 : 0.75;
   config.gpuFireSmoke = roundTo(lerp(75, 115, gpu), 5);
 
   return { config, cpuCapacity, gpuCapacity };
 }
 
+/**
+ * Fragment-bound benchmark: a full-screen ALU-heavy shader, so integrated GPUs score far below discrete ones
+ * (a plain clear() costs almost nothing and made every device look like a high-end one).
+ */
 function measureWebGl2(): { available: boolean; pixelsPerMs: number } {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -303,21 +316,56 @@ function measureWebGl2(): { available: boolean; pixelsPerMs: number } {
   const gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
   if (!gl) return { available: false, pixelsPerMs: 0 };
 
-  const passes = 20;
-  for (let i = 0; i < 3; i++) {
-    gl.clearColor(0.25, 0.35, 0.55, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+  const vs = `#version 300 es
+void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+  const fs = `#version 300 es
+precision highp float;
+uniform float t;
+out vec4 o;
+void main() {
+  vec2 p = gl_FragCoord.xy * 0.01;
+  float a = 0.0;
+  for (int i = 0; i < 48; i++) {
+    p = vec2(sin(p.y * 1.7 + t) + p.x * 0.3, cos(p.x * 1.3 - t) + p.y * 0.3);
+    a += length(p) * 0.02;
   }
-  gl.finish();
-  const start = performance.now();
-  for (let i = 0; i < passes; i++) {
-    gl.clearColor((i % 3) * 0.25, 0.35, 0.55, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+  o = vec4(fract(a), 0.3, 0.5, 1.0);
+}`;
+  const compile = (type: number, src: string) => {
+    const shader = gl.createShader(type)!;
+    gl.shaderSource(shader, src);
+    gl.compileShader(shader);
+    return shader;
+  };
+  const program = gl.createProgram()!;
+  gl.attachShader(program, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return { available: true, pixelsPerMs: GPU_BENCH_MIN_PX_PER_MS };
   }
-  gl.finish();
-  const elapsed = Math.max(0.1, performance.now() - start);
+  gl.useProgram(program);
+  const timeLoc = gl.getUniformLocation(program, 't');
+  const sink = new Uint8Array(4);
+  const run = (passes: number) => {
+    const start = performance.now();
+    for (let i = 0; i < passes; i++) {
+      gl.uniform1f(timeLoc, i * 0.1);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    // readPixels forces the GPU to finish, unlike gl.finish() which browsers may treat as a no-op.
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sink);
+    return Math.max(0.05, performance.now() - start);
+  };
+
+  run(2);
+  const passes = 12;
+  const rates: number[] = [];
+  for (let k = 0; k < 3; k++) rates.push((canvas.width * canvas.height * passes) / run(passes));
   gl.getExtension('WEBGL_lose_context')?.loseContext();
-  return { available: true, pixelsPerMs: (canvas.width * canvas.height * passes) / elapsed };
+  rates.sort((a, b) => a - b);
+  return { available: true, pixelsPerMs: rates[1] };
 }
 
 /** Benchmarks this browser/device and applies a complete individually calculated config. */
