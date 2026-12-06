@@ -1017,14 +1017,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     }>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       <Ic><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></Ic>
-                      <span>Карьера (Career)</span>
+                      <span className="mi-t">Карьера <small>(Career)</small></span>
                     </div>
                     <span className="mut" style={{ font: "400 12px 'Barlow',sans-serif", textTransform: 'none', letterSpacing: 0, paddingLeft: 36 }}>Трафик, пешеходы, погода, экономика</span>
                   </button>
                   <button className="menu-i cn sl d3" onClick={() => startNewGameFlow('freeroam', 'main')} style={{ flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 2, height: 62 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       <Ic><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" /></Ic>
-                      <span>Свободная езда (Freeroam)</span>
+                      <span className="mi-t">Свободная езда <small>(Freeroam)</small></span>
                     </div>
                     <span className="mut" style={{ font: "400 12px 'Barlow',sans-serif", textTransform: 'none', letterSpacing: 0, paddingLeft: 36 }}>Выбор машины, без трафика и пешеходов</span>
                   </button>
