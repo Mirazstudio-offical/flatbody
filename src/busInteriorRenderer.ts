@@ -3,6 +3,7 @@ import {
   getCityBusInteriorLayout,
   getMinibusInteriorLayout,
   getCityBusDoorsVisualPose,
+  CITY_BUS_DOOR_HALF_SPAN,
   getMinibusDoorVisualPose,
 } from './busInteriorSystem';
 import {
@@ -493,15 +494,15 @@ function renderCityBusInteriorChassis(
   );
 
   // 4. Three Recessed Boarding Door Stepwells (+ Middle Wheelchair Fold-Out Ramp Plate)
-  drawDoorStepwell(ctx, cb.doorFrontX, wY - 2.65, wY + 0.15, 7.6, deform);
-  drawDoorStepwell(ctx, cb.doorMidX, wY - 2.65, wY + 0.15, 8.6, deform);
-  drawDoorStepwell(ctx, cb.doorRearX, wY - 2.65, wY + 0.15, 8.0, deform);
+  drawDoorStepwell(ctx, cb.doorFrontX, wY - 2.65, wY + 0.15, CITY_BUS_DOOR_HALF_SPAN.front * 2, deform);
+  drawDoorStepwell(ctx, cb.doorMidX, wY - 2.65, wY + 0.15, CITY_BUS_DOOR_HALF_SPAN.middle * 2, deform);
+  drawDoorStepwell(ctx, cb.doorRearX, wY - 2.65, wY + 0.15, CITY_BUS_DOOR_HALF_SPAN.rear * 2, deform);
   // Fold-out manual wheelchair ramp hinge plate tucked cleanly inside middle door sill
   drawRoundedBox(
     ctx,
-    cb.doorMidX - 3.0,
+    cb.doorMidX - CITY_BUS_DOOR_HALF_SPAN.middle * 0.7,
     wY - 2.55,
-    cb.doorMidX + 3.0,
+    cb.doorMidX + CITY_BUS_DOOR_HALF_SPAN.middle * 0.7,
     wY - 0.7,
     0.15,
     '#334155',
@@ -627,10 +628,10 @@ function renderCityBusInteriorChassis(
 
   // 8. Tempered-Glass Door Modesty Screens & Vertical Stanchion Bases + NFC Validators + Fire Extinguisher
   const modestyScreens: [number, number, number][] = [
-    [cb.doorFrontX - 4.1, wY - 4.5, wY - 0.2],
-    [cb.doorMidX + 4.6, wY - 4.5, wY - 0.2],
-    [cb.doorMidX - 4.6, wY - 4.5, wY - 0.2],
-    [cb.doorRearX + 4.3, wY - 4.5, wY - 0.2],
+    [cb.doorFrontX - (CITY_BUS_DOOR_HALF_SPAN.front + 0.3), wY - 4.5, wY - 0.2],
+    [cb.doorMidX + (CITY_BUS_DOOR_HALF_SPAN.middle + 0.3), wY - 4.5, wY - 0.2],
+    [cb.doorMidX - (CITY_BUS_DOOR_HALF_SPAN.middle + 0.3), wY - 4.5, wY - 0.2],
+    [cb.doorRearX + (CITY_BUS_DOOR_HALF_SPAN.rear + 0.3), wY - 4.5, wY - 0.2],
   ];
   for (const [mx, y1, y2] of modestyScreens) {
     strokePoly(ctx, [[mx, y1], [mx, y2]], '#eab308', 0.72, deform);
@@ -639,10 +640,10 @@ function renderCityBusInteriorChassis(
   }
 
   // NFC Contactless Fare Validators at all 3 doors
-  drawCardValidator(ctx, cb.doorFrontX - 4.1, wY - 3.9, opt.ignitionOn, deform);
-  drawCardValidator(ctx, cb.doorMidX + 4.6, wY - 3.9, opt.ignitionOn, deform);
-  drawCardValidator(ctx, cb.doorMidX - 4.6, wY - 3.9, opt.ignitionOn, deform);
-  drawCardValidator(ctx, cb.doorRearX + 4.3, wY - 3.9, opt.ignitionOn, deform);
+  drawCardValidator(ctx, cb.doorFrontX - (CITY_BUS_DOOR_HALF_SPAN.front + 0.3), wY - 3.9, opt.ignitionOn, deform);
+  drawCardValidator(ctx, cb.doorMidX + (CITY_BUS_DOOR_HALF_SPAN.middle + 0.3), wY - 3.9, opt.ignitionOn, deform);
+  drawCardValidator(ctx, cb.doorMidX - (CITY_BUS_DOOR_HALF_SPAN.middle + 0.3), wY - 3.9, opt.ignitionOn, deform);
+  drawCardValidator(ctx, cb.doorRearX + (CITY_BUS_DOOR_HALF_SPAN.rear + 0.3), wY - 3.9, opt.ignitionOn, deform);
 
   // Additional aisle stanchion column bases
   for (const [px, py] of [
@@ -936,7 +937,7 @@ function renderCityBusInteriorUpper(
   }
 
   // Transverse ceiling crossbar handrails connecting left/right walls & longitudinal rails
-  for (const bx of [cb.doorFrontX - 4.1, cb.wheelchairBayX2, cb.wheelchairBayX1, cb.doorRearX + 4.3]) {
+  for (const bx of [cb.doorFrontX - (CITY_BUS_DOOR_HALF_SPAN.front + 0.3), cb.wheelchairBayX2, cb.wheelchairBayX1, cb.doorRearX + (CITY_BUS_DOOR_HALF_SPAN.rear + 0.3)]) {
     strokePoly(ctx, [[bx, -wallIn + 0.4], [bx, wallIn - 0.4]], '#eab308', 0.55, deform);
   }
 

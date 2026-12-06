@@ -153,6 +153,13 @@ export interface TruckBodyInteriorLayout {
   maxY: number;
 }
 
+/**
+ * Half-widths (in px) of the three city bus boarding doors. At roughly 11 px per metre these give clear openings
+ * of about 1.0 m (front and rear) and 1.15 m (middle), which is what a real low-floor city bus has. The previous
+ * 0.5 m openings were barely wider than the player's shoulders.
+ */
+export const CITY_BUS_DOOR_HALF_SPAN = { front: 5.6, middle: 6.4, rear: 5.6 } as const;
+
 export function getCityBusInteriorLayout(veh?: { length?: number; width?: number } | null): CityBusInteriorLayout {
   const cfg = CAR_CONFIGS['bus'];
   const halfL = (veh?.length || cfg?.length || 122) * 0.5;
@@ -986,9 +993,9 @@ export function getCityBusDoorsVisualPose(
     halfW: cb.halfW,
     wallY,
     doors: [
-      buildEntry('front', cb.doorFrontX, 3.8),
-      buildEntry('middle', cb.doorMidX, 4.3),
-      buildEntry('rear', cb.doorRearX, 4.0),
+      buildEntry('front', cb.doorFrontX, CITY_BUS_DOOR_HALF_SPAN.front),
+      buildEntry('middle', cb.doorMidX, CITY_BUS_DOOR_HALF_SPAN.middle),
+      buildEntry('rear', cb.doorRearX, CITY_BUS_DOOR_HALF_SPAN.rear),
     ],
   };
 }
@@ -1786,7 +1793,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       vestibuleLocalY: Math.max(3.0, halfW - 7.8),
       exitLocalX: cb.doorFrontX,
       exitLocalY: halfW + 7.6,
-      width: 7.6,
+      width: CITY_BUS_DOOR_HALF_SPAN.front * 2,
     },
     {
       id: 'door_middle',
@@ -1803,7 +1810,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       vestibuleLocalY: Math.max(2.5, halfW - 8.2),
       exitLocalX: cb.doorMidX,
       exitLocalY: halfW + 7.6,
-      width: 8.6,
+      width: CITY_BUS_DOOR_HALF_SPAN.middle * 2,
     },
     {
       id: 'door_rear',
@@ -1820,7 +1827,7 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       vestibuleLocalY: Math.max(2.5, halfW - 8.2),
       exitLocalX: cb.doorRearX,
       exitLocalY: halfW + 7.6,
-      width: 8.0,
+      width: CITY_BUS_DOOR_HALF_SPAN.rear * 2,
     },
   ];
 }

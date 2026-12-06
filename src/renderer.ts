@@ -10857,7 +10857,7 @@ export class GameRenderer {
     // Re-anchor outlines that belong to a moving vehicle or railway car using the body's live transform at draw
     // time. The cached world position was sampled earlier in the frame, so on a moving parent it trailed the
     // body and looked like it was jittering against the road.
-    if (outline.kind === 'rect' && outline.anchor && world) {
+    if (outline.anchor && world) {
       const a = outline.anchor;
       const parent: { x: number; y: number; angle: number } | undefined =
         a.kind === 'vehicle'
@@ -10866,12 +10866,19 @@ export class GameRenderer {
       if (parent) {
         const pc = Math.cos(parent.angle);
         const ps = Math.sin(parent.angle);
-        outline = {
-          ...outline,
-          cx: parent.x + a.localX * pc - a.localY * ps,
-          cy: parent.y + a.localX * ps + a.localY * pc,
-          angle: parent.angle + a.angleOffset,
-        };
+        const toWorld = (lx: number, ly: number) => ({
+          x: parent.x + lx * pc - ly * ps,
+          y: parent.y + lx * ps + ly * pc,
+        });
+        if (outline.kind === 'rect') {
+          const w = toWorld(a.localX, a.localY);
+          outline = { ...outline, cx: w.x, cy: w.y, angle: parent.angle + a.angleOffset };
+        } else if (outline.kind === 'circle') {
+          const w = toWorld(a.localX, a.localY);
+          outline = { ...outline, cx: w.x, cy: w.y };
+        } else if (outline.kind === 'polygon' && a.localPoints) {
+          outline = { ...outline, points: a.localPoints.map((pt) => toWorld(pt.x, pt.y)) };
+        }
       }
     }
 

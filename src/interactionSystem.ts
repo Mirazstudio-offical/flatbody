@@ -123,9 +123,13 @@ export type InteractionType =
 export interface InteractionOutlineAnchor {
   kind: 'vehicle' | 'rollingStock';
   id: string;
+  /** Local centre of a rect or circle outline in the parent's frame. */
   localX: number;
   localY: number;
+  /** Rect only: outline rotation relative to the parent. */
   angleOffset: number;
+  /** Polygon only: vertices in the parent's frame. */
+  localPoints?: { x: number; y: number }[];
 }
 
 export type InteractionOutlineShape =
@@ -144,10 +148,12 @@ export type InteractionOutlineShape =
       cx: number;
       cy: number;
       radius: number;
+      anchor?: InteractionOutlineAnchor;
     }
   | {
       kind: 'polygon';
       points: { x: number; y: number }[];
+      anchor?: InteractionOutlineAnchor;
     };
 
 export interface InteractionTarget {
@@ -660,6 +666,95 @@ export function canUseActiveHandItem(player: Player | null | undefined): boolean
   return getActiveHandUsableItem(player) !== null;
 }
 
+type AnchorParent = { kind: 'vehicle' | 'rollingStock'; id: string; x: number; y: number; angle: number };
+
+/**
+ * Finds the moving body (road vehicle or railway car) an interaction target belongs to: first by what the
+ * target itself carries, then by where the player currently is (inside a saloon, a carriage or a cab).
+ */
+function resolveAnchorParent(
+  data: any,
+  player: Player,
+  world: GameWorld
+): AnchorParent | null {
+  const vehicles = world.vehicles || [];
+  const cars = world.rollingStock || [];
+  const lookup = (id: unknown): AnchorParent | null => {
+    if (typeof id !== 'string' || !id) return null;
+    const v = vehicles.find((c) => c.id === id);
+    if (v) return { kind: 'vehicle', id: v.id, x: v.x, y: v.y, angle: v.angle };
+    const rs = cars.find((c) => c.id === id);
+    if (rs) return { kind: 'rollingStock', id: rs.id, x: rs.x, y: rs.y, angle: rs.angle };
+    return null;
+  };
+
+  if (data && typeof data === 'object') {
+    const hinted =
+      lookup(data.bus?.id) ||
+      lookup(data.car?.id) ||
+      lookup(data.veh?.id) ||
+      lookup(data.vehicle?.id) ||
+      lookup(data.trailer?.id) ||
+      lookup(data.targetId) ||
+      (typeof data.angle === 'number' ? lookup(data.id) : null);
+    if (hinted) return hinted;
+  }
+
+  if (player.insideBusId) return lookup(player.insideBusId);
+  if (player.insideCarId) return lookup(player.insideCarId);
+  if (player.isInVehicle && player.currentVehicleId) return lookup(player.currentVehicleId);
+  return null;
+}
+
+/**
+ * Returns the outline tied to its moving parent by local offset, so the renderer can re-derive the world
+ * position from the parent's live transform every frame. Outlines that already carry an anchor are kept.
+ */
+function withParentAnchor(
+  outline: InteractionOutlineShape,
+  data: any,
+  player: Player,
+  world: GameWorld
+): InteractionOutlineShape {
+  if (outline.anchor) return outline;
+  const parent = resolveAnchorParent(data, player, world);
+  if (!parent) return outline;
+
+  const cos = Math.cos(parent.angle);
+  const sin = Math.sin(parent.angle);
+  const toLocal = (wx: number, wy: number) => {
+    const dx = wx - parent.x;
+    const dy = wy - parent.y;
+    return { x: dx * cos + dy * sin, y: -dx * sin + dy * cos };
+  };
+
+  if (outline.kind === 'rect') {
+    const l = toLocal(outline.cx, outline.cy);
+    return {
+      ...outline,
+      anchor: { kind: parent.kind, id: parent.id, localX: l.x, localY: l.y, angleOffset: outline.angle - parent.angle },
+    };
+  }
+  if (outline.kind === 'circle') {
+    const l = toLocal(outline.cx, outline.cy);
+    return {
+      ...outline,
+      anchor: { kind: parent.kind, id: parent.id, localX: l.x, localY: l.y, angleOffset: 0 },
+    };
+  }
+  return {
+    ...outline,
+    anchor: {
+      kind: parent.kind,
+      id: parent.id,
+      localX: 0,
+      localY: 0,
+      angleOffset: 0,
+      localPoints: outline.points.map((pt) => toLocal(pt.x, pt.y)),
+    },
+  };
+}
+
 interface CandidateEntry {
   target: InteractionTarget;
   inside: boolean;
@@ -846,9 +941,11 @@ export function findPointedInteraction(
     if (!ignoreReach && (!Number.isFinite(playerDist) || playerDist > maxReach)) return;
 
     const score = (ptrHit.inside ? 0 : 100) + priority * 10 + ptrHit.dist * 2;
+    const anchoredOutline = withParentAnchor(target.outline, target.data, player, world);
     hits.push({
       target: {
         ...target,
+        outline: anchoredOutline,
         dist: playerDist,
         score,
       },
