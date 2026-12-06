@@ -115,6 +115,19 @@ export type InteractionType =
   | 'sit_seat'
   | 'stand_up';
 
+/**
+ * Ties an outline to a moving parent (road vehicle or railway car) by local offset. The renderer re-derives the
+ * world position from the parent's live transform every frame, so the contour stays rigidly glued to the body
+ * instead of trailing a position that was sampled earlier in the frame.
+ */
+export interface InteractionOutlineAnchor {
+  kind: 'vehicle' | 'rollingStock';
+  id: string;
+  localX: number;
+  localY: number;
+  angleOffset: number;
+}
+
 export type InteractionOutlineShape =
   | {
       kind: 'rect';
@@ -124,6 +137,7 @@ export type InteractionOutlineShape =
       height: number;
       angle: number;
       radius?: number;
+      anchor?: InteractionOutlineAnchor;
     }
   | {
       kind: 'circle';
@@ -261,6 +275,7 @@ function makeVehicleLocalRect(
     height: Math.max(4, yMax - yMin),
     angle: veh.angle,
     radius,
+    anchor: { kind: 'vehicle', id: veh.id, localX: lx, localY: ly, angleOffset: 0 },
   };
 }
 
@@ -1209,6 +1224,7 @@ export function findPointedInteraction(
             height: 8,
             angle: bus.angle + s.angle,
             radius: 2,
+            anchor: { kind: 'vehicle', id: bus.id, localX: s.localX, localY: s.localY, angleOffset: s.angle },
           },
           data: {
             type: 'bus_seat',
@@ -1261,7 +1277,16 @@ export function findPointedInteraction(
           actionTitle: 'Спуститься из вагона',
           x: wx,
           y: wy,
-          outline: { kind: 'rect', cx: wx, cy: wy, width: 12, height: 7, angle: car.angle, radius: 1.5 },
+          outline: {
+            kind: 'rect',
+            cx: wx,
+            cy: wy,
+            width: 12,
+            height: 7,
+            angle: car.angle,
+            radius: 1.5,
+            anchor: { kind: 'rollingStock', id: car.id, localX: d.lx, localY: d.ly, angleOffset: 0 },
+          },
           data: { car, doorId: d.id, exitLocalY: d.exitLocalY },
         },
         28,
@@ -1281,7 +1306,16 @@ export function findPointedInteraction(
           detail: s.labelRu,
           x: wx,
           y: wy,
-          outline: { kind: 'rect', cx: wx, cy: wy, width: 9, height: 7, angle: car.angle + s.angle, radius: 1.5 },
+          outline: {
+            kind: 'rect',
+            cx: wx,
+            cy: wy,
+            width: 9,
+            height: 7,
+            angle: car.angle + s.angle,
+            radius: 1.5,
+            anchor: { kind: 'rollingStock', id: car.id, localX: s.localX, localY: s.localY, angleOffset: s.angle },
+          },
           data: {
             type: 'train_seat',
             targetId: car.id,

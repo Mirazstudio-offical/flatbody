@@ -839,7 +839,7 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
   if (oxygenDebt > 40) {
     activeSymptoms.push({
       id: 'oxygen_debt_symptom',
-      label: 'Тяжёлая одышка',
+      label: oxygenDebt > 72 ? 'Тяжёлая одышка' : 'Одышка',
       description: oxygenDebt > 72 ? 'Дыхание сбито после рывка' : 'Учащённое глубокое дыхание',
       severity: oxygenDebt > 72 ? 'danger' : 'warning',
       iconType: 'cough'

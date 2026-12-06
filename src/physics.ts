@@ -8063,20 +8063,33 @@ export function updatePlayerNeedsAndVitals(
   if ((bs.coPoisoning || 0) > 20) maxEnergy = Math.min(maxEnergy, 100 - bs.coPoisoning! * 0.7);
   maxEnergy = Math.max(15, maxEnergy);
 
-  const isHeavyExertion = !player.isInVehicle && metVal > 5.8 && onFootSpeedPx > 32;
+  // A jump flag can outlive the jump itself (player sat down or boarded a vehicle mid-air, and the pedestrian
+  // integrator that lands the player is skipped while seated). A stale flag used to feed oxygen debt forever.
+  if ((player.isInVehicle || player.sittingState) && player.isJumping) {
+    player.isJumping = false;
+    player.z = 0;
+    player.vz = 0;
+  }
+
+  const isHeavyExertion = !player.isInVehicle && !player.sittingState && metVal > 5.8 && onFootSpeedPx > 32;
   if (isHeavyExertion) {
     const anaerobicEffort = metVal - 5.2;
     const staminaBurnRate = anaerobicEffort * (3.1 + totalMobilityPenalty * 0.08) * (isDehydrated ? 1.25 : 1.0);
     player.needs.energy = Math.max(0, player.needs.energy - staminaBurnRate * dt);
-    bs.oxygenDebt = Math.min(100, (bs.oxygenDebt || 0) + anaerobicEffort * 2.2 * dt);
-  } else if (player.isJumping) {
-    bs.oxygenDebt = Math.min(100, (bs.oxygenDebt || 0) + 2.5 * dt);
+    // Anaerobic work builds the debt; the aerobic system still pays back a small share while running
+    const debtNow = bs.oxygenDebt || 0;
+    bs.oxygenDebt = Math.max(0, Math.min(100, debtNow + anaerobicEffort * 2.2 * dt - debtNow * 0.006 * dt));
   } else {
-    // Repay oxygen debt (EPOC) first; fastest seated/idle, slower while walking
-    const epocClearRate = (player.sittingState || player.isInVehicle)
-      ? 14.0
-      : (onFootSpeedPx < 2.2 ? 10.0 : (onFootSpeedPx < 36 ? 6.5 : 3.2));
-    bs.oxygenDebt = Math.max(0, (bs.oxygenDebt || 0) - epocClearRate * (isDehydrated ? 0.65 : 1.0) * dt);
+    // EPOC (excess post-exercise oxygen consumption) decays exponentially, not linearly: the fast
+    // alactacid/lactacid phase has a half-life of roughly 10-25 s, dominated by posture and residual effort.
+    // A small constant floor guarantees the tail reaches zero instead of lingering asymptotically.
+    const epocDecayPerSec = (player.sittingState || player.isInVehicle)
+      ? 0.060
+      : (onFootSpeedPx < 2.2 ? 0.046 : (onFootSpeedPx < 36 ? 0.032 : 0.018));
+    const debtNow = bs.oxygenDebt || 0;
+    const hydrationMod = isDehydrated ? 0.65 : 1.0;
+    const epocClear = (debtNow * epocDecayPerSec + 0.6) * hydrationMod;
+    bs.oxygenDebt = Math.max(0, debtNow - epocClear * dt);
 
     // ATP stamina recovers proportional to posture & throttled slightly while oxygen debt is high
     let recoveryRate = (player.sittingState || player.isInVehicle)
