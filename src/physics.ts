@@ -11,6 +11,13 @@ import { isExcavatorVehicle, isExcavatorRoadLocked, updateExcavatorSuperstructur
 import { trafficDiagnostics, isVehicleDisabledOrCrashed } from './aiTraffic';
 import { doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 import { performanceConfig } from './performanceConfig';
+import {
+  getVehicleWheelTrackSpecs,
+  createEmptySubstanceCoat,
+  emitEntityFootprint,
+  updateGroundFootprints,
+  SubstanceCoat,
+} from './groundTracks';
 import { createDefaultPlayerInventory, addPlayerNotification, getPlayerTotalCarriedWeight } from './items';
 import { defaultBodyState } from './sensations';
 import { updateBodySystem, distributeImpactDamage, addInjuryToPart } from './bodySystem';
@@ -6084,23 +6091,10 @@ export function updatePlayerPedestrianPhysics(
       });
     }
   } else if (!isIndoors && !isAirborne && pWaterDepth <= 0.05 && (player.wetFootstepCount || 0) > 0 && len > 0.01 && world) {
-    if (Math.random() < 0.22) {
-      player.wetFootstepCount!--;
-      if (!world.stains) world.stains = [];
-      world.stains.push({
-        id: 'wet_step_' + Date.now() + Math.random(),
-        x: player.x,
-        y: player.y,
-        type: 'water',
-        radius: 3.5,
-        maxRadius: 4.5,
-        alpha: 0.35,
-        life: 0,
-        maxLife: 18,
-        onFire: false,
-        fireIntensity: 0
-      });
-    }
+    const pAny = player as any;
+    if (!pAny._footCoat) pAny._footCoat = createEmptySubstanceCoat();
+    pAny._footCoat.water = Math.max(pAny._footCoat.water, Math.min(0.85, (player.wetFootstepCount || 0) / 30));
+    player.wetFootstepCount = Math.max(0, (player.wetFootstepCount || 0) - dt * 14);
   }
 
   // Resolve Surface Traction, Rolling/Foot Resistance & Weather Cover
@@ -6490,30 +6484,51 @@ export function updatePlayerPedestrianPhysics(
     const speedRatio = groundSpeed / 30;
 
     if (Math.floor(prevWalkCycle / Math.PI) !== Math.floor(player.walkCycle / Math.PI)) {
+      const pAny = player as any;
+      if (!pAny._footCoat) pAny._footCoat = createEmptySubstanceCoat();
+      const footCoat: SubstanceCoat = pAny._footCoat;
+      const stepParity: -1 | 1 = (Math.floor(player.walkCycle / Math.PI) & 1) === 0 ? -1 : 1;
+
+      if (world) {
+        const feetOuter = player.equippedClothing?.feet?.outerwear;
+        const shoeId = String(feetOuter?.originalCatalogId || feetOuter?.itemId || '').toLowerCase();
+        const playerFootKind = !feetOuter
+          ? 'barefoot'
+          : shoeId.includes('winter') || shoeId.includes('valenk')
+            ? 'winter_boots'
+            : shoeId.includes('boot')
+              ? 'boots'
+              : shoeId.includes('loafer') || shoeId.includes('shoe')
+                ? 'loafers'
+                : shoeId.includes('sandal')
+                  ? 'sandals'
+                  : 'sneakers';
+        const footLat = 2.35 * stepParity;
+        const fx = player.x - Math.sin(player.angle) * footLat;
+        const fy = player.y + Math.cos(player.angle) * footLat;
+
+        emitEntityFootprint({
+          world,
+          x: fx,
+          y: fy,
+          angle: player.angle,
+          kind: playerFootKind,
+          side: stepParity,
+          scale: 1.0,
+          surfaceType: isIndoors ? 'indoor' : surfaceType,
+          snowDepth: isIndoors ? 0 : localSnowDepth,
+          slushLevel: isIndoors ? 0 : localSlush,
+          isWetGround: !isIndoors && (localWetness > 0.22 || pWaterDepth > 0.02 || surfaceType === 'mud'),
+          waterDepth: isIndoors ? 0 : pWaterDepth,
+          coat: footCoat,
+          slipDrag: isActivelyRunning ? 0.22 : 0.05,
+        });
+      }
+
       if (isIndoors) {
         sound.playDryFootstep('indoor', isActivelyRunning, speedRatio);
       } else if (world) {
-        const stepParity = (Math.floor(player.walkCycle / Math.PI) & 1) === 0 ? -1 : 1;
         if (localSnowDepth > 0.10 && pWaterDepth <= 0.04) {
-          const footLat = 3.2 * stepParity;
-          const fx = player.x - Math.sin(player.angle) * footLat;
-          const fy = player.y + Math.cos(player.angle) * footLat;
-          if (!world.stains) world.stains = [];
-          world.stains.push({
-            id: 'snow_step_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
-            x: fx,
-            y: fy,
-            type: 'snow_footprint',
-            radius: 3.1,
-            maxRadius: 3.1,
-            alpha: Math.min(0.75, 0.30 + localSnowDepth * 0.45),
-            life: 0,
-            maxLife: 95,
-            spreadAngle: player.angle,
-            spreadElong: 1.35,
-            onFire: false,
-            fireIntensity: 0
-          });
           sound.playSnowFootstep(stepTempC, isActivelyRunning, localSlush > 0.22 && stepTempC > -1.2);
         } else if (pWaterDepth > 0.02 || localWetness > 0.22 || localSlush > 0.15) {
           sound.playWetFootstep(pWaterDepth > 0.02, isActivelyRunning);
@@ -8760,6 +8775,509 @@ export function getSurfaceOffroadProps(surfType: string, isWet: boolean, isStorm
       break;
   }
   return { baseSink, wetExtraDrag, wetGripMult, isOffroad, bermColor, grooveColor };
+}
+
+interface VehicleFrameTrackCtx {
+  wheelFL: WheelState;
+  wheelFR: WheelState;
+  wheelRL: WheelState;
+  wheelRR: WheelState;
+  isHandbraking: boolean;
+  isBurnoutHolding: boolean;
+  isBrakeLocked: boolean;
+  isAbsActive: boolean;
+  brake: number;
+  slipMagnitude: number;
+  clearanceFactor: number;
+  massFactor: number;
+}
+
+function sampleTrackWheelCoating(world: GameWorld, x: number, y: number, coat: SubstanceCoat) {
+  if (world.puddles && world.puddles.length > 0) {
+    for (let pi = 0; pi < world.puddles.length; pi++) {
+      const pud = world.puddles[pi];
+      const pr = Math.max(pud.radiusX, pud.radiusY);
+      if (Math.abs(x - pud.x) < pr && Math.abs(y - pud.y) < pr) {
+        coat.water = Math.min(1.0, coat.water + 0.50);
+        coat.mud = Math.max(0, coat.mud - 0.12);
+        break;
+      }
+    }
+  }
+  if (world.stains && world.stains.length > 0) {
+    for (let si = 0; si < world.stains.length; si++) {
+      const st = world.stains[si];
+      if (st.type === 'soil' || st.type === 'snow_footprint') continue;
+      if (Math.abs(x - st.x) < st.radius && Math.abs(y - st.y) < st.radius) {
+        if (st.type === 'oil' || st.type === 'culinary_oil' || st.type === 'fuel' || st.type === 'diesel' || st.type === 'brake_fluid') {
+          coat.oil = Math.min(1.0, coat.oil + 0.60);
+        } else if (st.type === 'sand') {
+          coat.sand = Math.min(1.0, coat.sand + 0.58);
+        } else if (st.type === 'blood') {
+          coat.oil = Math.min(0.65, coat.oil + 0.35);
+        } else {
+          coat.water = Math.min(1.0, coat.water + 0.46);
+        }
+        break;
+      }
+    }
+  }
+}
+
+export function emitVehicleWheelTracks(
+  vehicle: Vehicle,
+  world: GameWorld,
+  dt: number,
+  player?: Player
+) {
+  if (!world.skidMarks) world.skidMarks = [];
+  const specs = getVehicleWheelTrackSpecs(vehicle);
+  if (specs.length === 0) return;
+
+  const cosA = Math.cos(vehicle.angle);
+  const sinA = Math.sin(vehicle.angle);
+  const vAny = vehicle as any;
+
+  if (!vAny._vWheelTracker) {
+    const posMap: Record<string, { x: number; y: number; arc: number; coat: SubstanceCoat }> = {};
+    for (let i = 0; i < specs.length; i++) {
+      const s = specs[i];
+      posMap[s.id] = {
+        x: vehicle.x + cosA * s.localX - sinA * s.localY,
+        y: vehicle.y + sinA * s.localX + cosA * s.localY,
+        arc: 0,
+        coat: createEmptySubstanceCoat(),
+      };
+    }
+    vAny._vWheelTracker = {
+      wheels: posMap,
+      lastX: vehicle.x,
+      lastY: vehicle.y,
+      lastAngle: vehicle.angle,
+    };
+    return;
+  }
+
+  const tracker = vAny._vWheelTracker as {
+    wheels: Record<string, { x: number; y: number; arc: number; coat: SubstanceCoat }>;
+    lastX: number;
+    lastY: number;
+    lastAngle: number;
+  };
+
+  const movedDist = Math.hypot(vehicle.x - tracker.lastX, vehicle.y - tracker.lastY);
+  const dAng = Math.abs(vehicle.angle - tracker.lastAngle);
+  if (movedDist > 95) {
+    // Teleport / respawn reset
+    for (let i = 0; i < specs.length; i++) {
+      const s = specs[i];
+      const wx = vehicle.x + cosA * s.localX - sinA * s.localY;
+      const wy = vehicle.y + sinA * s.localX + cosA * s.localY;
+      if (!tracker.wheels[s.id]) {
+        tracker.wheels[s.id] = { x: wx, y: wy, arc: 0, coat: createEmptySubstanceCoat() };
+      } else {
+        tracker.wheels[s.id].x = wx;
+        tracker.wheels[s.id].y = wy;
+      }
+    }
+    tracker.lastX = vehicle.x;
+    tracker.lastY = vehicle.y;
+    tracker.lastAngle = vehicle.angle;
+    return;
+  }
+
+  const frameCtx: VehicleFrameTrackCtx | undefined = vAny._frameTrackCtx;
+  const aiTrackState: { isSkidding: boolean; slipRatio: number; absPulse: boolean } | undefined = vAny._aiTrackState;
+  const hasSlipping = Boolean(
+    frameCtx &&
+    (frameCtx.wheelFL.isSlipping || frameCtx.wheelFR.isSlipping || frameCtx.wheelRL.isSlipping || frameCtx.wheelRR.isSlipping || vehicle.isDrifting)
+  ) || Boolean(aiTrackState?.isSkidding);
+
+  const minStep = hasSlipping ? 2.8 : 4.8;
+  if (movedDist < minStep && dAng * 18 < minStep) return;
+
+  // Distance cull for ambient non-player rolling tracks so far-away traffic doesn't flush out player's local history
+  let distSqToPlayer = 0;
+  if (player && !vehicle.isPlayerControlled && !vehicle.towedById) {
+    const dxP = vehicle.x - player.x;
+    const dyP = vehicle.y - player.y;
+    distSqToPlayer = dxP * dxP + dyP * dyP;
+    if (distSqToPlayer > 1250 * 1250) {
+      // Just advance anchors cleanly without emitting
+      for (let i = 0; i < specs.length; i++) {
+        const s = specs[i];
+        const wx = vehicle.x + cosA * s.localX - sinA * s.localY;
+        const wy = vehicle.y + sinA * s.localX + cosA * s.localY;
+        if (!tracker.wheels[s.id]) {
+          tracker.wheels[s.id] = { x: wx, y: wy, arc: 0, coat: createEmptySubstanceCoat() };
+        } else {
+          tracker.wheels[s.id].x = wx;
+          tracker.wheels[s.id].y = wy;
+        }
+      }
+      tracker.lastX = vehicle.x;
+      tracker.lastY = vehicle.y;
+      tracker.lastAngle = vehicle.angle;
+      return;
+    }
+  }
+
+  const isAmbientFar = distSqToPlayer > 760 * 760 && !hasSlipping;
+  const curCal = world.calendar || createInitialCalendarState(2026, 10, 8, typeof world.timeHour === 'number' ? world.timeHour : 12);
+  const curAtmo = calculateClimateAtmosphere(curCal, world.weather || 'clear');
+  const isFreezing = curAtmo.isFreezing || curAtmo.surfaceTemp <= 0;
+  const ww = getEffectiveWeatherWeights(world, isFreezing);
+
+  const isOffroadWet = ww.soilMoisture > 0.28 || ww.rain > 0.10 || ww.slushLevel > 0.15;
+  const isRoadWet = ww.isWetSurface || ww.surfaceWetness > 0.24 || ww.rain > 0.12 || ww.slushLevel > 0.15;
+  const isStormWeather = world.weather === 'storm' || world.weather === 'blizzard' || ww.soilMoisture > 0.78;
+  const isSnowyOffroad = ww.snowCover > 0.14 || ww.snow > 0.12;
+  const isSnowyRoad = ww.roadSnowCover > 0.10 || ww.slushLevel > 0.14 || ww.snow > 0.14;
+  const isIcy = (ww.iceFreezeProgress > 0.35 && (ww.surfaceWetness > 0.08 || ww.roadSnowCover > 0.15)) || ww.blizzard > 0.2;
+
+  const cfg = CAR_CONFIGS[vehicle.type] || CAR_CONFIGS.sedan;
+  const massFactor = frameCtx?.massFactor ?? Math.min(2.6, Math.max(0.65, (cfg?.mass || 1400) / 1400));
+  const clearanceFactor = frameCtx?.clearanceFactor ?? 1.0;
+  const vSpeedKmh = Math.abs(vehicle.speed || 0) * PX_S_TO_SPEED_KMH;
+  const isMachinery = isRoadMachinery(vehicle.type);
+
+  for (let i = 0; i < specs.length; i++) {
+    const spec = specs[i];
+    const currX = vehicle.x + cosA * spec.localX - sinA * spec.localY;
+    const currY = vehicle.y + sinA * spec.localX + cosA * spec.localY;
+
+    let wState = tracker.wheels[spec.id];
+    if (!wState) {
+      wState = { x: currX, y: currY, arc: 0, coat: createEmptySubstanceCoat() };
+      tracker.wheels[spec.id] = wState;
+      continue;
+    }
+
+    const prevX = wState.x;
+    const prevY = wState.y;
+    const segLen = Math.hypot(currX - prevX, currY - prevY);
+    if (segLen < 0.45 || segLen > 85) {
+      wState.x = currX;
+      wState.y = currY;
+      continue;
+    }
+
+    const prevArc = wState.arc;
+    const nextArc = prevArc + segLen;
+    wState.arc = nextArc;
+    wState.x = currX;
+    wState.y = currY;
+
+    const coat = wState.coat;
+    const waterHere = getUniversalWaterDepthAt(world, currX, currY);
+    if (waterHere > 0.22 && !isFreezing) {
+      // Deep river/pond bottom mud washes tires
+      coat.water = 1.0;
+      coat.mud = Math.max(0, coat.mud - 0.3);
+      continue;
+    }
+
+    const surf = getSurfaceTypeAt(world, currX, currY);
+    const isHardRoad = surf.type === 'asphalt' || surf.type === 'concrete' || surf.type === 'rock';
+    const snowDepthHere = isHardRoad ? ww.roadSnowCover : ww.snowCover;
+    const slushHere = ww.slushLevel;
+    const isSnowHere = snowDepthHere > 0.10 || slushHere > 0.14 || (isHardRoad ? isSnowyRoad : isSnowyOffroad);
+    const offroad = getSurfaceOffroadProps(surf.type, isHardRoad ? isRoadWet : isOffroadWet, isStormWeather, isSnowHere);
+
+    // Resolve slip state for this wheel
+    let wheelSlip = aiTrackState ? aiTrackState.slipRatio : 0;
+    let isWheelSkidding = Boolean(aiTrackState?.isSkidding);
+    let isPowerSpin = false;
+    let wheelSkidIntensity = isWheelSkidding ? Math.min(1.0, wheelSlip) : 0;
+
+    if (frameCtx) {
+      const wRef = spec.isRearAxle
+        ? (spec.localY <= 0 ? frameCtx.wheelRL : frameCtx.wheelRR)
+        : (spec.localY <= 0 ? frameCtx.wheelFL : frameCtx.wheelFR);
+      isPowerSpin = !frameCtx.isHandbraking && !frameCtx.isBrakeLocked && Math.abs(wRef.slipRatio) > 0.85;
+      isWheelSkidding = wRef.isSlipping || wRef.skidIntensity > 0.18;
+      wheelSkidIntensity = wRef.skidIntensity;
+      wheelSlip = Math.min(1.5, Math.max(isPowerSpin ? Math.abs(wRef.slipRatio) - 0.5 : 0, wRef.skidIntensity));
+    }
+
+    sampleTrackWheelCoating(world, currX, currY, coat);
+    if (waterHere > 0.02) {
+      coat.water = Math.min(1.0, coat.water + 0.45);
+    }
+
+    // 1. Snow / Slush Compaction Rut (works on BOTH asphalt/concrete AND offroad terrains!)
+    if (isSnowHere && (snowDepthHere > 0.09 || slushHere > 0.15)) {
+      const isSlushy = slushHere > 0.22 && !isFreezing;
+      const snowDepthVal = Math.min(
+        1.5,
+        (isHardRoad ? 0.16 + Math.max(snowDepthHere, slushHere) * 0.48 : Math.max(0.24, offroad.baseSink * 0.85 + snowDepthHere * 0.55)) *
+          Math.min(1.35, 0.72 + spec.loadWeight * 0.28) *
+          (1.0 + wheelSlip * 0.35)
+      );
+      const cutThrough = isHardRoad && (wheelSlip > 0.48 || isSlushy);
+      const grooveCol = isHardRoad
+        ? (cutThrough ? '#1e293b' : '#3b4c63')
+        : (isSlushy ? '#475569' : '#6f87a6');
+      const bermCol = isSlushy ? '#cbd8e6' : '#eff6ff';
+      const trackW = spec.width * (0.94 + Math.min(0.6, snowDepthVal) * 0.22);
+
+      if (!isAmbientFar) {
+        world.skidMarks.push({
+          x1: prevX,
+          y1: prevY,
+          x2: currX,
+          y2: currY,
+          alpha: Math.min(0.92, 0.38 + Math.max(snowDepthHere, slushHere) * 0.45 + wheelSlip * 0.18),
+          color: grooveCol,
+          grooveColor: grooveCol,
+          bermColor: bermCol,
+          width: trackW,
+          depth: snowDepthVal,
+          surfaceType: surf.type,
+          isWet: isSlushy || isRoadWet,
+          isSnowy: true,
+          isFrozen: isFreezing && snowDepthHere > 0.2,
+          isDual: spec.isDual,
+          dualGap: spec.dualGap,
+          loadWeight: spec.loadWeight,
+          slipRatio: wheelSlip,
+          arcDist: prevArc,
+          trackKind: 'snow_rut',
+          treadPattern: spec.treadPattern,
+        });
+      }
+      if (isSlushy) coat.water = Math.min(1.0, coat.water + segLen * 0.02);
+      continue;
+    }
+
+    // 2. Soft Offroad Terrain (Dirt road, mud, sand, grass, gravel road)
+    if (offroad.isOffroad) {
+      if (surf.type === 'sand') {
+        coat.sand = Math.min(1.0, coat.sand + segLen * 0.024);
+      } else if (surf.type === 'gravel_road') {
+        coat.sand = Math.min(0.75, coat.sand + segLen * 0.015);
+      } else if (surf.type === 'mud' || isOffroadWet) {
+        coat.mud = Math.min(1.0, coat.mud + segLen * 0.028);
+        coat.water = Math.min(1.0, coat.water + segLen * 0.018);
+      } else if (surf.type === 'dirt_road' || surf.type === 'grass') {
+        coat.mud = Math.min(0.85, coat.mud + segLen * 0.016);
+      }
+
+      if (isAmbientFar && !isWheelSkidding) continue;
+
+      const rawDepth = offroad.baseSink * massFactor * clearanceFactor * (0.75 + spec.loadWeight * 0.25) * (1.0 + wheelSlip * 0.48);
+      const tireDepth =
+        surf.type === 'gravel_road' && !isOffroadWet && !isWheelSkidding
+          ? Math.max(0.06, rawDepth * 0.56)
+          : isMachinery && spec.treadPattern === 'drum'
+            ? Math.max(0.14, rawDepth * 0.92)
+            : Math.max(0.08, rawDepth);
+
+      const rutW = spec.width * (0.94 + Math.min(1.2, tireDepth) * 0.22);
+      const rutAlpha = Math.min(0.95, Math.max(0.28, 0.34 + tireDepth * 0.45 + wheelSlip * 0.22));
+      const wetRut = isOffroadWet || surf.type === 'mud' || coat.water > 0.35;
+
+      world.skidMarks.push({
+        x1: prevX,
+        y1: prevY,
+        x2: currX,
+        y2: currY,
+        alpha: rutAlpha,
+        color: offroad.grooveColor,
+        width: rutW,
+        depth: tireDepth,
+        surfaceType: surf.type,
+        isWet: wetRut,
+        isDual: spec.isDual,
+        dualGap: spec.dualGap,
+        loadWeight: spec.loadWeight,
+        bermColor: offroad.bermColor,
+        grooveColor: offroad.grooveColor,
+        slipRatio: wheelSlip,
+        arcDist: prevArc,
+        trackKind: spec.treadPattern === 'drum' ? 'compaction' : 'rut',
+        treadPattern: spec.treadPattern,
+      });
+      continue;
+    }
+
+    // 3. Hard Pavement (Asphalt / Concrete / Rock)
+    const isAxleLocked = Boolean(frameCtx && ((frameCtx.isHandbraking && spec.isRearAxle) || frameCtx.isBrakeLocked));
+    const isHardCornerOrBrake = Boolean(
+      frameCtx &&
+      ((vSpeedKmh > 22.0 && Math.abs(vehicle.steerAngle || 0) > 0.15) || (vSpeedKmh > 14.0 && frameCtx.brake > 0.38))
+    );
+    const intentionalMark = Boolean(
+      frameCtx &&
+      (isAxleLocked || (frameCtx.isBurnoutHolding && (spec.isRearAxle ? (frameCtx.wheelRL.isSlipping || frameCtx.wheelRR.isSlipping) : (frameCtx.wheelFL.isSlipping || frameCtx.wheelFR.isSlipping))))
+    );
+    const isSkidOnRoad =
+      Boolean(aiTrackState?.isSkidding) ||
+      (vSpeedKmh > 6.0 && (vehicle.isDrifting || isWheelSkidding || isHardCornerOrBrake)) ||
+      intentionalMark;
+
+    if (isRoadWet && coat.oil < 0.08 && coat.mud < 0.08) {
+      coat.water = Math.max(coat.water, 0.48);
+    }
+
+    if (isSkidOnRoad && !isIcy) {
+      const markAlpha = Math.max(
+        0.18,
+        Math.min(
+          0.86,
+          wheelSkidIntensity * 0.56 +
+            ((frameCtx?.slipMagnitude ?? 0) / 75) +
+            (isAxleLocked ? 0.32 : 0) +
+            (isPowerSpin ? 0.30 : 0) +
+            (isHardCornerOrBrake ? 0.18 : 0) +
+            (aiTrackState?.isSkidding ? Math.min(0.45, aiTrackState.slipRatio * 0.5) : 0)
+        )
+      );
+      const isAbsPulsed = Boolean((frameCtx?.isAbsActive && (frameCtx?.brake ?? 0) > 0.35 && !isAxleLocked) || aiTrackState?.absPulse);
+
+      world.skidMarks.push({
+        x1: prevX,
+        y1: prevY,
+        x2: currX,
+        y2: currY,
+        alpha: markAlpha,
+        color: '#0e131b',
+        width: spec.width * (1.0 + Math.min(0.20, wheelSlip * 0.14)),
+        depth: 0,
+        surfaceType: surf.type === 'concrete' ? 'concrete' : 'asphalt',
+        isWet: isRoadWet || coat.water > 0.25,
+        isDual: spec.isDual,
+        dualGap: spec.dualGap,
+        isAbsPulse: isAbsPulsed,
+        loadWeight: spec.loadWeight,
+        slipRatio: Math.max(0.28, wheelSlip),
+        arcDist: prevArc,
+        trackKind: 'rubber',
+        treadPattern: spec.treadPattern,
+      });
+    } else if (coat.oil > 0.06 || coat.mud > 0.06 || coat.sand > 0.06 || coat.water > 0.12) {
+      // Wet road water-clearing tracks OR carried mud/sand/oil tracks onto clean pavement
+      const isPureAmbientWet = coat.oil <= 0.06 && coat.mud <= 0.06 && coat.sand <= 0.06;
+      if (isAmbientFar && isPureAmbientWet) {
+        // Skip far-away AI normal wet rolling tracks to preserve buffer
+      } else {
+        let trackKind: 'oil_carry' | 'mud_carry' | 'sand_carry' | 'wet_carry' = 'wet_carry';
+        let carryAlpha = 0.24;
+        let carryColor = '#141b24';
+        if (coat.oil >= coat.mud && coat.oil >= coat.sand && coat.oil > 0.06) {
+          trackKind = 'oil_carry';
+          carryAlpha = Math.min(0.76, coat.oil * 0.74);
+          carryColor = '#0b0f17';
+        } else if (coat.mud >= coat.sand && coat.mud > 0.06) {
+          trackKind = 'mud_carry';
+          carryAlpha = Math.min(0.72, coat.mud * 0.70);
+          carryColor = isRoadWet ? '#2b1e14' : '#4a3523';
+        } else if (coat.sand > 0.06) {
+          trackKind = 'sand_carry';
+          carryAlpha = Math.min(0.66, coat.sand * 0.64);
+          carryColor = '#bfa372';
+        } else {
+          trackKind = 'wet_carry';
+          carryAlpha = Math.min(0.50, coat.water * 0.48);
+          carryColor = '#151f2b';
+        }
+
+        world.skidMarks.push({
+          x1: prevX,
+          y1: prevY,
+          x2: currX,
+          y2: currY,
+          alpha: carryAlpha,
+          color: carryColor,
+          width: spec.width * 0.98,
+          depth: 0,
+          surfaceType: surf.type === 'concrete' ? 'concrete' : 'asphalt',
+          isWet: trackKind === 'wet_carry' || trackKind === 'oil_carry' || isRoadWet,
+          isDual: spec.isDual,
+          dualGap: spec.dualGap,
+          loadWeight: spec.loadWeight,
+          slipRatio: wheelSlip,
+          arcDist: prevArc,
+          trackKind,
+          treadPattern: spec.treadPattern,
+        });
+      }
+    }
+
+    // Taper tire coatings when rolling on hard pavement
+    const wear = segLen * 0.0038;
+    coat.oil = Math.max(0, coat.oil - wear * 0.70);
+    coat.mud = Math.max(0, coat.mud - wear * 0.85);
+    coat.sand = Math.max(0, coat.sand - wear * 1.00);
+    coat.water = Math.max(0, coat.water - wear * 1.15);
+  }
+
+  tracker.lastX = vehicle.x;
+  tracker.lastY = vehicle.y;
+  tracker.lastAngle = vehicle.angle;
+}
+
+function emitStationaryWheelChurn(
+  vehicle: Vehicle,
+  world: GameWorld,
+  dt: number,
+  isFrontSlipping: boolean,
+  isRearSlipping: boolean,
+  massFactor: number,
+  clearanceFactor: number
+) {
+  const vAny = vehicle as any;
+  vAny._wheelChurnTimer = (vAny._wheelChurnTimer || 0) + dt;
+  if (vAny._wheelChurnTimer <= 0.08) return;
+  vAny._wheelChurnTimer = 0;
+
+  if (!world.skidMarks) world.skidMarks = [];
+  const specs = getVehicleWheelTrackSpecs(vehicle);
+  const cosA = Math.cos(vehicle.angle);
+  const sinA = Math.sin(vehicle.angle);
+  const ww = getEffectiveWeatherWeights(world, isWorldFreezing(world));
+  const isWet = ww.soilMoisture > 0.28 || ww.rain > 0.10 || ww.slushLevel > 0.15;
+  const isStorm = world.weather === 'storm' || world.weather === 'blizzard';
+  const isSnow = ww.snowCover > 0.16 || ww.snow > 0.14;
+
+  for (let i = 0; i < specs.length; i++) {
+    const spec = specs[i];
+    const slipActive = spec.isRearAxle ? isRearSlipping : isFrontSlipping;
+    if (!slipActive) continue;
+    const wx = vehicle.x + cosA * spec.localX - sinA * spec.localY;
+    const wy = vehicle.y + sinA * spec.localX + cosA * spec.localY;
+    const surf = getSurfaceTypeAt(world, wx, wy);
+    const isHard = surf.type === 'asphalt' || surf.type === 'concrete';
+    const snowHere = isHard ? ww.roadSnowCover : ww.snowCover;
+    const offroad = getSurfaceOffroadProps(surf.type, isWet, isStorm, isSnow);
+    if (!offroad.isOffroad && snowHere <= 0.10) continue;
+
+    const digDepth = Math.min(
+      1.55,
+      Math.max(0.24, offroad.baseSink) * massFactor * clearanceFactor * (0.8 + spec.loadWeight * 0.2) * 1.45
+    );
+    world.skidMarks.push({
+      x1: wx - cosA * 2.5,
+      y1: wy - sinA * 2.5,
+      x2: wx + cosA * 2.5,
+      y2: wy + sinA * 2.5,
+      alpha: 0.90,
+      color: snowHere > 0.10 ? '#475569' : offroad.grooveColor,
+      width: spec.width * 1.28,
+      depth: digDepth,
+      surfaceType: surf.type,
+      isWet: isWet || surf.type === 'mud',
+      isSnowy: snowHere > 0.10,
+      isDual: spec.isDual,
+      dualGap: spec.dualGap,
+      bermColor: snowHere > 0.10 ? '#eff6ff' : offroad.bermColor,
+      grooveColor: snowHere > 0.10 ? '#475569' : offroad.grooveColor,
+      slipRatio: 1.4,
+      arcDist: (Date.now() * 0.05) % 100,
+      trackKind: snowHere > 0.10 ? 'snow_rut' : 'rut',
+      treadPattern: spec.treadPattern,
+    });
+  }
 }
 
 export function toggleCraneHookAttach(
@@ -11344,7 +11862,7 @@ export function updateVehiclePhysics(
       sound.stopTireScreech();
     }
 
-    // Geometry anchors for tire ruts, skid marks and particles
+    // Geometry anchors for wheel particle effects
     const newRearX = vehicle.x - newCosA * geomRearAxleDist;
     const newRearY = vehicle.y - newSinA * geomRearAxleDist;
 
@@ -11360,282 +11878,26 @@ export function updateVehiclePhysics(
     const rightFrontX = isSoloMoto ? frontCenterX : (frontCenterX + newSinA * halfTrack);
     const rightFrontY = isSoloMoto ? frontCenterY : (frontCenterY - newCosA * halfTrack);
 
-    // 4. Continuous Volumetric Offroad Ruts, Tire Tread Classification & Substance Carry-Over Tracking
-    const vAny = vehicle as any;
-    if (!vAny._tireTracker) {
-      vAny._tireTracker = {
-        rlX: leftRearX, rlY: leftRearY,
-        rrX: rightRearX, rrY: rightRearY,
-        flX: leftFrontX, flY: leftFrontY,
-        frX: rightFrontX, frY: rightFrontY,
-        arcRL: 0, arcRR: 0, arcFL: 0, arcFR: 0,
-        coatRL: { mud: 0, water: 0, oil: 0, sand: 0 },
-        coatRR: { mud: 0, water: 0, oil: 0, sand: 0 },
-        coatFL: { mud: 0, water: 0, oil: 0, sand: 0 },
-        coatFR: { mud: 0, water: 0, oil: 0, sand: 0 },
-        lastRearX: newRearX, lastRearY: newRearY,
-        churnTimer: 0
-      };
-    }
+    // 4. Store dynamic brush-model tire telemetry for unified post-step volumetric wheel tracks
+    const vAnyTrack = vehicle as any;
+    vAnyTrack._frameTrackCtx = {
+      wheelFL,
+      wheelFR,
+      wheelRL,
+      wheelRR,
+      isHandbraking,
+      isBurnoutHolding,
+      isBrakeLocked: !!vehicle.isBrakeLocked,
+      isAbsActive: !!vehicle.absActive,
+      brake,
+      slipMagnitude,
+      clearanceFactor,
+      massFactor,
+    };
 
-    const tracker = vAny._tireTracker;
-    if (!tracker.coatRL) {
-      tracker.coatRL = { mud: 0, water: 0, oil: 0, sand: 0 };
-      tracker.coatRR = { mud: 0, water: 0, oil: 0, sand: 0 };
-      tracker.coatFL = { mud: 0, water: 0, oil: 0, sand: 0 };
-      tracker.coatFR = { mud: 0, water: 0, oil: 0, sand: 0 };
-    }
-    const vTypeStr = String(vehicle.type || '');
-    const treadPattern: 'street' | 'offroad' | 'heavy_lug' | 'slick' =
-      (vTypeStr.includes('truck') || vTypeStr.includes('tractor') || vTypeStr.includes('semi') || vTypeStr.includes('kamaz') || vTypeStr.includes('dump') || vTypeStr.includes('bus'))
-        ? 'heavy_lug'
-        : (vTypeStr.includes('suv') || vTypeStr.includes('pickup') || vTypeStr.includes('niva') || vTypeStr.includes('uaz') || vTypeStr.includes('jeep') || vTypeStr.includes('offroad'))
-          ? 'offroad'
-          : (vTypeStr.includes('sport') || vTypeStr.includes('super') || vTypeStr.includes('race'))
-            ? 'slick'
-            : 'street';
-
-    const dMoved = Math.hypot(newRearX - tracker.lastRearX, newRearY - tracker.lastRearY);
-    const hasWheelSpin = isFrontSlipping || isRearSlipping || vehicle.isDrifting;
-    const minStep = hasWheelSpin ? 3.2 : 5.2;
-
-    if (dMoved >= minStep) {
-      // Helper function to deposit track for a specific wheel
-      const depositTireTrack = (
-        currX: number, currY: number,
-        prevX: number, prevY: number,
-        isFrontAxle: boolean,
-        wheel: WheelState,
-        arcKey: 'arcRL' | 'arcRR' | 'arcFL' | 'arcFR',
-        coatKey: 'coatRL' | 'coatRR' | 'coatFL' | 'coatFR'
-      ) => {
-        const segLen = Math.hypot(currX - prevX, currY - prevY);
-        if (segLen < 0.5 || segLen > 85) return; // guard against teleport/respawn jumps
-
-        const prevArc = tracker[arcKey] || 0;
-        const nextArc = prevArc + segLen;
-        tracker[arcKey] = nextArc;
-        const coat = tracker[coatKey];
-
-        const surf = getSurfaceTypeAt(world, currX, currY);
-        const offroad = getSurfaceOffroadProps(surf.type, isWetSurface, isStormWeather, isSnowySurface);
-        const isWheelPowerSpin = !isHandbraking && !vehicle.isBrakeLocked && Math.abs(wheel.slipRatio) > 0.85;
-        const isWheelSkidding = wheel.isSlipping || wheel.skidIntensity > 0.18;
-        const wheelSlipAmt = Math.min(1.5, Math.max(
-          isWheelPowerSpin ? Math.abs(wheel.slipRatio) - 0.5 : 0,
-          wheel.skidIntensity
-        ));
-
-        // Sample nearby puddles and fluid/sand stains to coat tire treads
-        if (world.puddles) {
-          for (let pi = 0; pi < world.puddles.length; pi++) {
-            const pud = world.puddles[pi];
-            const pr = Math.max(pud.radiusX, pud.radiusY);
-            if (Math.abs(currX - pud.x) < pr && Math.abs(currY - pud.y) < pr) {
-              coat.water = Math.min(1.0, coat.water + 0.45);
-              break;
-            }
-          }
-        }
-        if (world.stains) {
-          for (let si = 0; si < world.stains.length; si++) {
-            const st = world.stains[si];
-            if (Math.abs(currX - st.x) < st.radius && Math.abs(currY - st.y) < st.radius) {
-              if (st.type === 'oil' || st.type === 'culinary_oil' || st.type === 'fuel' || st.type === 'diesel' || st.type === 'coolant' || st.type === 'brake_fluid') {
-                coat.oil = Math.min(1.0, coat.oil + 0.55);
-              } else if (st.type === 'sand') {
-                coat.sand = Math.min(1.0, coat.sand + 0.55);
-              } else if (st.type !== 'soil' && st.type !== 'snow_footprint') {
-                coat.water = Math.min(1.0, coat.water + 0.42);
-              }
-              break;
-            }
-          }
-        }
-
-        if (offroad.isOffroad) {
-          // Accumulate soil/mud/sand coating on tire treads while rolling offroad
-          if (surf.type === 'sand') {
-            coat.sand = Math.min(1.0, coat.sand + segLen * 0.022);
-          } else if (surf.type === 'gravel_road') {
-            coat.sand = Math.min(0.72, coat.sand + segLen * 0.015);
-          } else if (surf.type === 'mud' || isWetSurface) {
-            coat.mud = Math.min(1.0, coat.mud + segLen * 0.026);
-            coat.water = Math.min(1.0, coat.water + segLen * 0.018);
-          } else if (surf.type === 'dirt_road' || surf.type === 'grass') {
-            coat.mud = Math.min(0.85, coat.mud + segLen * 0.016);
-          }
-
-          // Offroad soil deformation & volumetric rut digging (including shallow gravel tracks on gravel_road)
-          const rawDepth = offroad.baseSink * massFactor * clearanceFactor * (1.0 + wheelSlipAmt * 0.48);
-          const tireDepth = surf.type === 'gravel_road' && !isWetSurface && !isSnowySurface && !isWheelSkidding
-            ? Math.max(0.06, rawDepth * 0.55)
-            : Math.max(0.08, rawDepth);
-          const rutWidth = baseTireWidth * (0.94 + Math.min(1.2, tireDepth) * 0.24);
-          const rutAlpha = Math.min(0.94, Math.max(0.26, 0.32 + tireDepth * 0.46 + wheelSlipAmt * 0.22));
-          const wetRut = isWetSurface || surf.type === 'mud' || coat.water > 0.35;
-
-          world.skidMarks.push({
-            x1: prevX,
-            y1: prevY,
-            x2: currX,
-            y2: currY,
-            alpha: rutAlpha,
-            color: offroad.grooveColor,
-            width: rutWidth,
-            depth: tireDepth,
-            surfaceType: surf.type,
-            isWet: wetRut,
-            bermColor: offroad.bermColor,
-            grooveColor: offroad.grooveColor,
-            slipRatio: wheelSlipAmt,
-            arcDist: prevArc,
-            trackKind: 'rut',
-            treadPattern
-          });
-        } else {
-          // Asphalt or concrete: check for vulcanized rubber skid, cornering/braking scrub, wet road film, or carried substance tracks
-          const isAxleLocked = (isHandbraking && !isFrontAxle) || vehicle.isBrakeLocked;
-          const isHardCornerOrBrake = (vSpeedKmh > 22.0 && Math.abs(vehicle.steerAngle || 0) > 0.15) || (vSpeedKmh > 14.0 && brake > 0.38);
-          const intentionalMark = isAxleLocked || (isBurnoutHolding && (isFrontAxle ? isFrontSlipping : isRearSlipping));
-          const isSkidOnRoad = (vSpeedKmh > 6.0 && (vehicle.isDrifting || isWheelSkidding || isHardCornerOrBrake)) || intentionalMark;
-
-          if (isWetSurface && !isSkidOnRoad && coat.oil < 0.08 && coat.mud < 0.08) {
-            coat.water = Math.max(coat.water, 0.48);
-          }
-
-          if (isSkidOnRoad) {
-            const markAlpha = Math.max(0.16, Math.min(0.84,
-              wheel.skidIntensity * 0.56 +
-              (slipMagnitude / 75) +
-              (isAxleLocked ? 0.32 : 0) +
-              (isWheelPowerSpin ? 0.30 : 0) +
-              (isHardCornerOrBrake ? 0.18 : 0)
-            ));
-            const markColor = isSnowySurface ? 'rgba(235, 242, 250, 0.80)' : '#0e131b';
-            world.skidMarks.push({
-              x1: prevX,
-              y1: prevY,
-              x2: currX,
-              y2: currY,
-              alpha: markAlpha,
-              color: markColor,
-              width: baseTireWidth * (1.0 + Math.min(0.20, wheelSlipAmt * 0.14)),
-              depth: 0,
-              surfaceType: surf.type === 'concrete' ? 'concrete' : 'asphalt',
-              isWet: isWetSurface || coat.water > 0.25,
-              slipRatio: Math.max(0.25, wheelSlipAmt),
-              arcDist: prevArc,
-              trackKind: 'rubber',
-              treadPattern
-            });
-          } else if (coat.oil > 0.06 || coat.mud > 0.06 || coat.sand > 0.06 || coat.water > 0.10) {
-            // Deposit tapering carried-substance tire tread imprints onto clean asphalt/concrete
-            let trackKind: 'oil_carry' | 'mud_carry' | 'sand_carry' | 'wet_carry' = 'wet_carry';
-            let carryAlpha = 0.24;
-            let carryColor = '#141b24';
-            if (coat.oil >= coat.mud && coat.oil >= coat.sand && coat.oil > 0.06) {
-              trackKind = 'oil_carry';
-              carryAlpha = Math.min(0.74, coat.oil * 0.72);
-              carryColor = '#0b0f17';
-            } else if (coat.mud >= coat.sand && coat.mud > 0.06) {
-              trackKind = 'mud_carry';
-              carryAlpha = Math.min(0.70, coat.mud * 0.68);
-              carryColor = isWetSurface ? '#2b1e14' : '#4a3523';
-            } else if (coat.sand > 0.06) {
-              trackKind = 'sand_carry';
-              carryAlpha = Math.min(0.64, coat.sand * 0.62);
-              carryColor = '#bfa372';
-            } else {
-              trackKind = 'wet_carry';
-              carryAlpha = Math.min(0.52, coat.water * 0.50);
-              carryColor = '#151f2b';
-            }
-            world.skidMarks.push({
-              x1: prevX,
-              y1: prevY,
-              x2: currX,
-              y2: currY,
-              alpha: carryAlpha,
-              color: carryColor,
-              width: baseTireWidth * 0.98,
-              depth: 0,
-              surfaceType: surf.type === 'concrete' ? 'concrete' : 'asphalt',
-              isWet: trackKind === 'wet_carry' || trackKind === 'oil_carry' || isWetSurface,
-              slipRatio: wheelSlipAmt,
-              arcDist: prevArc,
-              trackKind,
-              treadPattern
-            });
-          }
-
-          // Decay carried tire coatings as the wheel rolls over hard pavement
-          const wear = segLen * 0.0036;
-          coat.oil = Math.max(0, coat.oil - wear * 0.70);
-          coat.mud = Math.max(0, coat.mud - wear * 0.85);
-          coat.sand = Math.max(0, coat.sand - wear * 1.00);
-          coat.water = Math.max(0, coat.water - wear * 1.15);
-        }
-      };
-
-      // Deposit tracks for rear tires
-      depositTireTrack(leftRearX, leftRearY, tracker.rlX, tracker.rlY, false, wheelRL, 'arcRL', 'coatRL');
-      if (!isSoloMoto) {
-        depositTireTrack(rightRearX, rightRearY, tracker.rrX, tracker.rrY, false, wheelRR, 'arcRR', 'coatRR');
-      }
-
-      // Deposit tracks for front tires
-      depositTireTrack(leftFrontX, leftFrontY, tracker.flX, tracker.flY, true, wheelFL, 'arcFL', 'coatFL');
-      if (!isSoloMoto) {
-        depositTireTrack(rightFrontX, rightFrontY, tracker.frX, tracker.frY, true, wheelFR, 'arcFR', 'coatFR');
-      }
-
-      // Update tracker
-      tracker.rlX = leftRearX; tracker.rlY = leftRearY;
-      tracker.rrX = rightRearX; tracker.rrY = rightRearY;
-      tracker.flX = leftFrontX; tracker.flY = leftFrontY;
-      tracker.frX = rightFrontX; tracker.frY = rightFrontY;
-      tracker.lastRearX = newRearX; tracker.lastRearY = newRearY;
-    }
-
-    // 5. Stationary wheel churn: digging deep trenches when spinning wheels in place in mud/dirt
+    // 5. Stationary wheel churn: digging deep trenches when spinning wheels in place in mud/dirt/snow
     if (Math.abs(vehicle.speed) < 3.0 && effectiveThrottle > 0.35 && (isFrontSlipping || isRearSlipping)) {
-      tracker.churnTimer = (tracker.churnTimer || 0) + dt;
-      if (tracker.churnTimer > 0.08) {
-        tracker.churnTimer = 0;
-        const churnAxle = (currX: number, currY: number) => {
-          const surf = getSurfaceTypeAt(world, currX, currY);
-          const offroad = getSurfaceOffroadProps(surf.type, isWetSurface, isStormWeather, isSnowySurface);
-          if (offroad.isOffroad) {
-            const digDepth = Math.min(1.4, offroad.baseSink * massFactor * clearanceFactor * 1.55);
-            world.skidMarks.push({
-              x1: currX - newHeadingCos * 2.5,
-              y1: currY - newHeadingSin * 2.5,
-              x2: currX + newHeadingCos * 2.5,
-              y2: currY + newHeadingSin * 2.5,
-              alpha: 0.90,
-              color: offroad.grooveColor,
-              width: baseTireWidth * 1.35,
-              depth: digDepth,
-              surfaceType: surf.type,
-              isWet: isWetSurface || surf.type === 'mud',
-              bermColor: offroad.bermColor,
-              grooveColor: offroad.grooveColor,
-              slipRatio: 1.35,
-              arcDist: (Date.now() * 0.05) % 100
-            });
-          }
-        };
-
-        if (isRearSlipping) {
-          churnAxle(leftRearX, leftRearY);
-          if (!isSoloMoto) churnAxle(rightRearX, rightRearY);
-        }
-        if (isFrontSlipping) {
-          churnAxle(leftFrontX, leftFrontY);
-          if (!isSoloMoto) churnAxle(rightFrontX, rightFrontY);
-        }
-      }
+      emitStationaryWheelChurn(vehicle, world, dt, isFrontSlipping, isRearSlipping, massFactor, clearanceFactor);
     }
 
     // 6. Dynamic Particles: Dust clouds and Mud clods ejected from wheels based on first-principles traction physics
@@ -12091,33 +12353,13 @@ export function updateVehiclePhysics(
         vehicle.vy *= speedRatio;
         vehicle.speed = newSpeed;
 
-        // Produce dual-wheel tire marks while spinning out at high speed
-        if (curSpeed > 28 && world.skidMarks && Math.random() < 0.55) {
-          const spCos = Math.cos(vehicle.angle);
-          const spSin = Math.sin(vehicle.angle);
-          const spRearX = vehicle.x - spCos * (vehicle.length * 0.34);
-          const spRearY = vehicle.y - spSin * (vehicle.length * 0.34);
-          const spHalfTrack = (vehicle.width || 18) * 0.40;
-          const stepDx = vehicle.vx * dt * 1.8;
-          const stepDy = vehicle.vy * dt * 1.8;
-          const spAlpha = Math.min(0.58, curSpeed / 140);
-          for (const side of [-1, 1]) {
-            const wx = spRearX + spSin * spHalfTrack * side;
-            const wy = spRearY - spCos * spHalfTrack * side;
-            world.skidMarks.push({
-              x1: wx,
-              y1: wy,
-              x2: wx + stepDx,
-              y2: wy + stepDy,
-              alpha: spAlpha,
-              color: '#111827',
-              width: 5.5,
-              depth: 0,
-              surfaceType: 'asphalt',
-              isWet: false,
-              slipRatio: 0.9
-            });
-          }
+        // Mark continuous high-speed spinout state for unified post-step multi-wheel ribbon tracker
+        if (curSpeed > 28) {
+          (vehicle as any)._aiTrackState = {
+            isSkidding: true,
+            slipRatio: Math.min(1.3, 0.55 + curSpeed / 120),
+            absPulse: false,
+          };
         }
       } else {
         vehicle.vx = 0;
@@ -12144,31 +12386,13 @@ export function updateVehiclePhysics(
           vehicle.lateralVelocity = -vehicle.vx * sinA + vehicle.vy * cosA;
           (vehicle as any).lateralSlip = vehicle.lateralVelocity;
 
-          // Deposit dramatic dual-wheel tire skid marks while spinning / skidding at speed
-          if (curSpeed > 35 && world.skidMarks && Math.random() < 0.45) {
-            const spRearX = vehicle.x - cosA * (vehicle.length * 0.34);
-            const spRearY = vehicle.y - sinA * (vehicle.length * 0.34);
-            const spHalfTrack = (vehicle.width || 18) * 0.40;
-            const stepDx = vehicle.vx * dt * 1.6;
-            const stepDy = vehicle.vy * dt * 1.6;
-            const spAlpha = Math.min(0.58, curSpeed / 145);
-            for (const side of [-1, 1]) {
-              const wx = spRearX + sinA * spHalfTrack * side;
-              const wy = spRearY - cosA * spHalfTrack * side;
-              world.skidMarks.push({
-                x1: wx,
-                y1: wy,
-                x2: wx + stepDx,
-                y2: wy + stepDy,
-                alpha: spAlpha,
-                color: '#111827',
-                width: 5.5,
-                depth: 0,
-                surfaceType: 'asphalt',
-                isWet: false,
-                slipRatio: 0.85
-              });
-            }
+          // Continuous pushed/disabled skid state for unified multi-wheel tracker
+          if (curSpeed > 32) {
+            (vehicle as any)._aiTrackState = {
+              isSkidding: true,
+              slipRatio: Math.min(1.25, 0.50 + curSpeed / 135),
+              absPulse: false,
+            };
           }
         } else {
           vehicle.vx = 0;
@@ -12227,33 +12451,13 @@ export function updateVehiclePhysics(
             }
             vehicle.brakeLightsOn = effectiveIdmAccel < -20 * speedScaleFactor || vehicle.speed * PX_S_TO_SPEED_KMH < 1.4;
 
-            // Deposit physical tire brake skidmarks during emergency panic braking or evasive swerves
-            if (effectiveIdmAccel < -360 && vehicle.speed > 42 && world.skidMarks && Math.random() < 0.55) {
-              const bCos = Math.cos(vehicle.angle);
-              const bSin = Math.sin(vehicle.angle);
-              const bRearX = vehicle.x - bCos * (vehicle.length * 0.32);
-              const bRearY = vehicle.y - bSin * (vehicle.length * 0.32);
-              const bHalfTrack = (vehicle.width || 18) * 0.40;
-              const stepDx = bCos * vehicle.speed * dt * 1.35;
-              const stepDy = bSin * vehicle.speed * dt * 1.35;
-              const skidAlpha = Math.min(0.48, Math.abs(effectiveIdmAccel) / 1150);
-              for (const side of [-1, 1]) {
-                const wx = bRearX + bSin * bHalfTrack * side;
-                const wy = bRearY - bCos * bHalfTrack * side;
-                world.skidMarks.push({
-                  x1: wx,
-                  y1: wy,
-                  x2: wx + stepDx,
-                  y2: wy + stepDy,
-                  alpha: skidAlpha,
-                  color: '#111827',
-                  width: 4.8,
-                  depth: 0,
-                  surfaceType: 'asphalt',
-                  isWet: isWetRoad,
-                  slipRatio: 0.78,
-                });
-              }
+            // Continuous emergency braking tire tracks (modern AI cars use ABS cadence)
+            if (effectiveIdmAccel < -340 && vehicle.speed > 38) {
+              (vehicle as any)._aiTrackState = {
+                isSkidding: true,
+                slipRatio: Math.min(1.1, Math.abs(effectiveIdmAccel) / 620),
+                absPulse: !cfg?.type.includes('classic') && !cfg?.type.includes('soviet') && !cfg?.type.includes('truck'),
+              };
             }
           } else {
             if (vehicle.speed < vehicle.targetSpeed) {
@@ -12442,6 +12646,11 @@ export function updateVehiclePhysics(
     vehicle.x += moveX;
     vehicle.y += moveY;
   }
+
+  // Emit continuous multi-wheel volumetric tracks (all axles, duals, motos, tractors, rollers, AI & active vehicles)
+  emitVehicleWheelTracks(vehicle, world, dt, player);
+  (vehicle as any)._aiTrackState = undefined;
+  (vehicle as any)._frameTrackCtx = undefined;
 
   // Smooth exponential decay of physics knockback & spin recoil (Cushioned tire friction dampening)
   if (vehicle.knockbackVx || vehicle.knockbackVy || vehicle.knockbackSpin) {
@@ -13498,6 +13707,9 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
     smList.length = maxMarks;
   }
 
+  // Weather-aware decay & snow infill for player/NPC/animal footprints
+  updateGroundFootprints(world, dt, windSpeed);
+
   // Fluid Stains aging & drying & BURNING dynamics
   if (!world.stains) world.stains = [];
   const newlyIgnited = new Set<string>();
@@ -13754,8 +13966,8 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
     }
   }
 
-  // Update trailer towing physics and tow hitch constraint positioning
-  updateTrailerTowingPhysics(world, dt);
+  // Update trailer towing physics, hitch constraints, and continuous trailer wheel tracks
+  updateTrailerTowingPhysics(world, dt, player);
   updateTowingRopesPhysics(world, dt, player);
 
 
@@ -16326,7 +16538,7 @@ export function updateTowingRopesPhysics(world: GameWorld, dt: number, player: P
   }
 }
 
-export function updateTrailerTowingPhysics(world: GameWorld, dt: number) {
+export function updateTrailerTowingPhysics(world: GameWorld, dt: number, player?: Player) {
   for (const veh of world.vehicles) {
     if (!veh.trailerId) continue;
     const trailer = world.vehicles.find(v => v.id === veh.trailerId);
@@ -16503,6 +16715,11 @@ export function updateTrailerTowingPhysics(world: GameWorld, dt: number) {
       trailer.vx = (trailer.x - oldX) / Math.max(0.001, dt);
       trailer.vy = (trailer.y - oldY) / Math.max(0.001, dt);
       trailer.speed = veh.speed * Math.cos(veh.angle - trailer.angle);
+    }
+
+    // Continuous multi-axle / dual-bogie trailer wheel tracks
+    if (Math.hypot(trailer.x - oldX, trailer.y - oldY) > 0.25) {
+      emitVehicleWheelTracks(trailer, world, dt, player);
     }
   }
 }

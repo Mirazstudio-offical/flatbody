@@ -396,6 +396,7 @@ export interface SyncWorldState {
   puddles?: unknown[];
   litter?: unknown[];
   skidMarks?: unknown[];
+  footprints?: unknown[];
   towingRopes?: unknown[];
   detachedParts?: unknown[];
   rollingStock?: unknown[];
@@ -3602,6 +3603,7 @@ class OnlineManager {
             puddles: (world.puddles || []).slice(-512),
             litter: (world.litter || []).slice(-512),
             skidMarks: (world.skidMarks || []).slice(-512),
+            footprints: (world.footprints || []).slice(-512),
             towingRopes: (world.towingRopes || []).slice(0, 128),
             detachedParts: (world.detachedParts || []).slice(0, 256),
             rollingStock: (world.rollingStock || []).slice(0, 128),

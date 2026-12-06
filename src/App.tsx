@@ -2721,6 +2721,7 @@ export default function App() {
       if (Array.isArray(ws.puddles)) w.puddles = ws.puddles as any[];
       if (Array.isArray(ws.litter)) w.litter = ws.litter as any[];
       if (Array.isArray(ws.skidMarks)) w.skidMarks = ws.skidMarks as any[];
+      if (Array.isArray((ws as any).footprints)) w.footprints = (ws as any).footprints as any[];
       if (Array.isArray(ws.towingRopes)) w.towingRopes = ws.towingRopes as any[];
       if (Array.isArray(ws.detachedParts)) w.detachedParts = ws.detachedParts as any[];
       if (Array.isArray(ws.rollingStock)) w.rollingStock = ws.rollingStock as any[];
@@ -10880,6 +10881,9 @@ export default function App() {
               }
               if (worldRef.current.skidMarks) {
                 worldRef.current.skidMarks = worldRef.current.skidMarks.slice(0, 100);
+              }
+              if (worldRef.current.footprints) {
+                worldRef.current.footprints = worldRef.current.footprints.slice(0, 100);
               }
             }
             sound.purgeAudioGraph();

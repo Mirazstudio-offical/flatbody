@@ -5,6 +5,7 @@ import {
   AnimalSpecies,
   AnimalTemperament,
   Building,
+  FootprintKind,
   GameWorld,
   Pedestrian,
   Player,
@@ -22,7 +23,14 @@ import {
   checkPedestrianRollingStockCollision,
   checkPedestrianVehicleCollision,
   getPropHitbox,
+  getSurfaceTypeAt,
 } from './physics';
+import { getEffectiveWeatherWeights } from './weatherTransition';
+import {
+  emitEntityFootprint,
+  createEmptySubstanceCoat,
+  SubstanceCoat,
+} from './groundTracks';
 import { registerSoftBodyImpactContext } from './softbodyDamage';
 import { distributeImpactDamage } from './bodySystem';
 import { addPlayerNotification } from './items';
@@ -1531,7 +1539,7 @@ export class AnimalSystem {
     const timeHour = world.timeHour ?? 12;
     const isNight = timeHour < 5.6 || timeHour > 20.6;
     const isRaining = world.weather === 'rain' || world.weather === 'storm';
-    const isSnowGround = (world.snowCover ?? 0) > 0.35;
+    const wwAnimals = getEffectiveWeatherWeights(world);
     const maxActive = performanceConfig.maxActiveAnimals || 52;
 
     // Anchor around player (or current vehicle)
@@ -2302,11 +2310,63 @@ export class AnimalSystem {
       }
 
       const nextStrideTick = Math.floor(a.gaitPhase / Math.PI);
-      if (speed > 18 && nextStrideTick !== prevStrideTick) {
+      if (speed > 10 && nextStrideTick !== prevStrideTick) {
         const invS = 1 / (speed || 1);
         ForestSystem.stampGrassTrample(a.x, a.y, Math.max(2.2, a.bodyWidth * 0.45), a.vx * invS, a.vy * invS, nowSec);
-        if (isSnowGround && a.massKg >= 12 && Math.random() < 0.45) {
-          addOrGrowFluidStain(world, a.x, a.y, 'snow_footprint');
+
+        // Emit species-accurate anatomical footprints (within 820px of player)
+        const dxPl = a.x - anchorX;
+        const dyPl = a.y - anchorY;
+        if (dxPl * dxPl + dyPl * dyPl < 820 * 820 && a.state !== 'in_tree' && a.state !== 'dead') {
+          const aAny = a as any;
+          if (!aAny._footCoat) aAny._footCoat = createEmptySubstanceCoat();
+          const coat: SubstanceCoat = aAny._footCoat;
+          const spec = getAnimalFootprintSpec(a.species, a.massKg, a.bodyWidth);
+          const cosA = Math.cos(a.angle);
+          const sinA = Math.sin(a.angle);
+
+          const stampPaw = (lx: number, ly: number, kind: FootprintKind, side: -1 | 1, scale: number) => {
+            const px = a.x + cosA * lx - sinA * ly;
+            const py = a.y + sinA * lx + cosA * ly;
+            const surf = getSurfaceTypeAt(world, px, py);
+            const isHard = surf.type === 'asphalt' || surf.type === 'concrete' || surf.type === 'rock';
+            const snowHere = isHard ? wwAnimals.roadSnowCover : wwAnimals.snowCover;
+            const isWet = isHard
+              ? (wwAnimals.surfaceWetness > 0.22 || wwAnimals.rain > 0.14)
+              : (wwAnimals.soilMoisture > 0.26 || wwAnimals.rain > 0.14);
+            const waterD = getUniversalWaterDepthAt(world, px, py);
+            emitEntityFootprint({
+              world,
+              x: px,
+              y: py,
+              angle: a.angle,
+              kind,
+              side,
+              scale,
+              surfaceType: surf.type,
+              snowDepth: snowHere,
+              slushLevel: wwAnimals.slushLevel,
+              isWetGround: isWet || surf.type === 'mud',
+              waterDepth: waterD,
+              coat,
+              slipDrag: a.gaitType === 'gallop' || a.gaitType === 'bound' ? 0.18 : 0.03,
+            });
+          };
+
+          if (spec.bounding) {
+            // Classic Y-shaped bounding cluster: 2 elongated hind feet ahead side-by-side + staggered tiny front paws
+            const latHind = Math.max(1.1, spec.spread);
+            stampPaw(a.bodyLength * 0.22, -latHind, 'bounding_hind', -1, spec.scale);
+            stampPaw(a.bodyLength * 0.22, latHind, 'bounding_hind', 1, spec.scale);
+            stampPaw(-a.bodyLength * 0.14, -latHind * 0.28, 'tiny_paw', -1, spec.scale * 0.85);
+            stampPaw(-a.bodyLength * 0.28, latHind * 0.28, 'tiny_paw', 1, spec.scale * 0.85);
+          } else {
+            // Quadruped alternating stride (direct-register trail for fox/cat, wide tracks for bear/boar/cow/moose/horse)
+            const side: -1 | 1 = (nextStrideTick & 1) === 0 ? -1 : 1;
+            const isFrontLimb = (nextStrideTick & 2) === 0;
+            const longOff = (isFrontLimb ? 0.24 : -0.24) * a.bodyLength;
+            stampPaw(longOff, side * spec.spread, spec.kind, side, spec.scale);
+          }
         }
       }
 
@@ -2327,5 +2387,43 @@ export class AnimalSystem {
       // Vehicle & train collision physics!
       this.resolveVehicleAndTrainCollisions(a, world, player, vehGrid, nowSec);
     }
+  }
+}
+
+function getAnimalFootprintSpec(
+  species: AnimalSpecies,
+  _massKg: number,
+  bodyWidth: number
+): { kind: FootprintKind; scale: number; spread: number; bounding: boolean } {
+  switch (species) {
+    case 'moose':
+      return { kind: 'cloven_dewclaw', scale: clamp(bodyWidth * 0.17, 1.45, 2.15), spread: bodyWidth * 0.34, bounding: false };
+    case 'wild_boar':
+      return { kind: 'cloven_dewclaw', scale: clamp(bodyWidth * 0.16, 1.00, 1.42), spread: bodyWidth * 0.32, bounding: false };
+    case 'roe_deer':
+      return { kind: 'cloven_hoof', scale: clamp(bodyWidth * 0.15, 0.82, 1.22), spread: bodyWidth * 0.28, bounding: false };
+    case 'cow':
+      return { kind: 'cloven_hoof', scale: clamp(bodyWidth * 0.17, 1.40, 1.95), spread: bodyWidth * 0.36, bounding: false };
+    case 'sheep':
+      return { kind: 'cloven_hoof', scale: clamp(bodyWidth * 0.14, 0.74, 1.08), spread: bodyWidth * 0.30, bounding: false };
+    case 'horse':
+      return { kind: 'hoof', scale: clamp(bodyWidth * 0.18, 1.55, 2.10), spread: bodyWidth * 0.34, bounding: false };
+    case 'bear':
+      return { kind: 'bear_paw', scale: clamp(bodyWidth * 0.19, 1.65, 2.30), spread: bodyWidth * 0.40, bounding: false };
+    case 'wolf':
+      return { kind: 'paw_clawed', scale: clamp(bodyWidth * 0.16, 1.00, 1.36), spread: bodyWidth * 0.26, bounding: false };
+    case 'dog':
+      return { kind: 'paw_clawed', scale: clamp(bodyWidth * 0.16, 0.76, 1.18), spread: bodyWidth * 0.28, bounding: false };
+    case 'fox':
+      return { kind: 'paw_clawed', scale: clamp(bodyWidth * 0.15, 0.68, 0.94), spread: bodyWidth * 0.08, bounding: false };
+    case 'cat':
+      return { kind: 'paw_retracted', scale: clamp(bodyWidth * 0.15, 0.58, 0.80), spread: bodyWidth * 0.12, bounding: false };
+    case 'hare':
+      return { kind: 'bounding_hind', scale: clamp(bodyWidth * 0.18, 0.78, 1.10), spread: bodyWidth * 0.38, bounding: true };
+    case 'squirrel':
+      return { kind: 'bounding_hind', scale: clamp(bodyWidth * 0.17, 0.48, 0.68), spread: bodyWidth * 0.32, bounding: true };
+    case 'hedgehog':
+    default:
+      return { kind: 'tiny_paw', scale: clamp(bodyWidth * 0.15, 0.52, 0.74), spread: bodyWidth * 0.28, bounding: false };
   }
 }

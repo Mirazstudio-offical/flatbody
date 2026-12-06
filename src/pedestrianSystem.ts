@@ -19,9 +19,17 @@ import {
   getBuildingEntrancePos,
   getOutsideTemperature,
   getPropHitbox,
+  getSurfaceTypeAt,
 } from './physics';
 import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 import { getUniversalWaterDepthAt } from './riverSystem';
+import { getEffectiveWeatherWeights, WeatherWeights } from './weatherTransition';
+import {
+  emitEntityFootprint,
+  emitCyclistWheelTrack,
+  createEmptySubstanceCoat,
+  SubstanceCoat,
+} from './groundTracks';
 import { SpatialGrid } from './spatialGrid';
 import { performanceConfig } from './performanceConfig';
 import { onlineManager } from './onlineSystem';
@@ -1274,6 +1282,7 @@ export function updatePedestriansSystem(
   const isStormOrBlizzard = weather === 'storm' || weather === 'blizzard';
   const isNight = timeHour >= 22 || timeHour <= 5.5;
   const nowSec = typeof performance !== 'undefined' ? performance.now() * 0.001 : Date.now() * 0.001;
+  const wwFoot = getEffectiveWeatherWeights(world);
 
   const playerCar = world.vehicles.find((v) => v.isPlayerControlled);
   const targetPos: Vector2D = playerPos || (playerCar ? { x: playerCar.x, y: playerCar.y } : { x: 4400, y: 2800 });
@@ -1691,6 +1700,7 @@ export function updatePedestriansSystem(
           );
           ped.x = col.x;
           ped.y = col.y;
+          emitPedestrianFootprintOrBikeTrack(ped, world, targetPos, wwFoot);
         }
         continue;
       } else {
@@ -2548,6 +2558,9 @@ export function updatePedestriansSystem(
       psy.lastPosX = ped.x;
       psy.lastPosY = ped.y;
     }
+
+    // Emit realistic NPC footprints (matching footwearType & child scale) or cyclist bicycle tracks
+    emitPedestrianFootprintOrBikeTrack(ped, world, targetPos, wwFoot);
   }
 
   if (pedsToDespawn.size > 0) {
@@ -2810,6 +2823,9 @@ function updateFirefighterPed(
 
   ped.x = clamp(ped.x, 15, world.width - 15);
   ped.y = clamp(ped.y, 15, world.height - 15);
+  if (Math.abs(ped.speed || 0) > 2.5) {
+    emitPedestrianFootprintOrBikeTrack(ped, world, { x: ped.x, y: ped.y }, getEffectiveWeatherWeights(world));
+  }
 }
 
 function updateCivilianExtinguishing(ped: Pedestrian, world: GameWorld, dt: number): void {
@@ -2900,4 +2916,97 @@ function updateCivilianExtinguishing(ped: Pedestrian, world: GameWorld, dt: numb
       }
     }
   }
+}
+
+function emitPedestrianFootprintOrBikeTrack(
+  ped: Pedestrian,
+  world: GameWorld,
+  anchorPos: Vector2D,
+  wwFoot: WeatherWeights
+): void {
+  if (ped.isInsideBuilding || !ped.speed || Math.abs(ped.speed) < 2.5) return;
+  const dxA = ped.x - anchorPos.x;
+  const dyA = ped.y - anchorPos.y;
+  if (dxA * dxA + dyA * dyA > 760 * 760) return;
+
+  const pAny = ped as any;
+  if (!pAny._footCoat) pAny._footCoat = createEmptySubstanceCoat();
+  const coat: SubstanceCoat = pAny._footCoat;
+
+  if (ped.isCyclist) {
+    if (pAny._bikePrevX === undefined) {
+      pAny._bikePrevX = ped.x;
+      pAny._bikePrevY = ped.y;
+      pAny._bikeArc = 0;
+      return;
+    }
+    const segLen = Math.hypot(ped.x - pAny._bikePrevX, ped.y - pAny._bikePrevY);
+    if (segLen < 4.2 || segLen > 60) {
+      if (segLen > 60) {
+        pAny._bikePrevX = ped.x;
+        pAny._bikePrevY = ped.y;
+      }
+      return;
+    }
+    const surf = getSurfaceTypeAt(world, ped.x, ped.y);
+    const isHard = surf.type === 'asphalt' || surf.type === 'concrete' || surf.type === 'rock';
+    const snowHere = isHard ? wwFoot.roadSnowCover : wwFoot.snowCover;
+    const isWet = isHard
+      ? (wwFoot.surfaceWetness > 0.24 || wwFoot.rain > 0.14)
+      : (wwFoot.soilMoisture > 0.28 || wwFoot.rain > 0.14);
+
+    pAny._bikeArc = (pAny._bikeArc || 0) + segLen;
+    emitCyclistWheelTrack(
+      world,
+      pAny._bikePrevX,
+      pAny._bikePrevY,
+      ped.x,
+      ped.y,
+      pAny._bikeArc,
+      surf.type,
+      snowHere,
+      wwFoot.slushLevel,
+      isWet,
+      coat
+    );
+    pAny._bikePrevX = ped.x;
+    pAny._bikePrevY = ped.y;
+    return;
+  }
+
+  const strideIdx = Math.floor(ped.walkCycle / Math.PI);
+  if (pAny._lastFootStride === strideIdx) return;
+  pAny._lastFootStride = strideIdx;
+
+  const side: -1 | 1 = (strideIdx & 1) === 0 ? -1 : 1;
+  const scale = ped.isChild ? 0.72 : 1.0;
+  const lat = 2.15 * scale * side;
+  const fx = ped.x - Math.sin(ped.angle) * lat;
+  const fy = ped.y + Math.cos(ped.angle) * lat;
+
+  const surf = getSurfaceTypeAt(world, fx, fy);
+  const isHard = surf.type === 'asphalt' || surf.type === 'concrete' || surf.type === 'rock';
+  const snowHere = isHard ? wwFoot.roadSnowCover : wwFoot.snowCover;
+  const isWet = isHard
+    ? (wwFoot.surfaceWetness > 0.22 || wwFoot.rain > 0.14)
+    : (wwFoot.soilMoisture > 0.28 || wwFoot.rain > 0.14);
+  const waterDepth = getUniversalWaterDepthAt(world, fx, fy);
+  const kind = ped.isFirefighter ? 'boots' : (ped.footwearType || 'sneakers');
+
+  emitEntityFootprint({
+    world,
+    x: fx,
+    y: fy,
+    angle: ped.angle,
+    kind,
+    side,
+    scale,
+    surfaceType: surf.type,
+    snowDepth: snowHere,
+    slushLevel: wwFoot.slushLevel,
+    isWetGround: isWet || surf.type === 'mud',
+    waterDepth,
+    coat,
+    slipDrag: ped.speed > 58 ? 0.18 : 0.04,
+  });
 }
