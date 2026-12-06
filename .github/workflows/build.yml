@@ -1,4 +1,4 @@
-name: Build & Deploy to build branch
+name: Build & Deploy
 
 on:
   push:
@@ -47,41 +47,17 @@ jobs:
           name: flatbody-dedicated-server
           path: dist-server/
 
-      - name: Stash build output outside the work tree
-        run: |
-          rm -rf "$RUNNER_TEMP/site" "$RUNNER_TEMP/srv"
-          cp -r dist "$RUNNER_TEMP/site"
-          cp -r dist-server "$RUNNER_TEMP/srv"
-
       - name: Publish dedicated server to the latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd "$RUNNER_TEMP/srv" && zip -qr "$RUNNER_TEMP/flatbody-server.zip" .)
+          (cd dist-server && zip -qr "$RUNNER_TEMP/flatbody-server.zip" .)
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest "$RUNNER_TEMP/flatbody-server.zip"             --target "$GITHUB_SHA"             --title "Dedicated server (latest main)"             --notes "Built from commit $GITHUB_SHA. Unzip and run: node server.mjs"
 
-      - name: Deploy to build branch
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout --orphan build
-          git rm -rf .
-          git clean -fdxq
-          cp -r "$RUNNER_TEMP/site/." .
-          touch .nojekyll
-          git add -A
-          git commit -m "build"
-          git push origin build --force
-
-  # Transitional: works only after Settings -> Pages -> Source is switched to
-  # "GitHub Actions". Until then it fails harmlessly and the build branch keeps
-  # serving the site. Once Pages is switched, remove the build branch step above
-  # and the continue-on-error line below.
   deploy-pages:
     needs: build
     runs-on: ubuntu-latest
-    continue-on-error: true
     permissions:
       pages: write
       id-token: write
