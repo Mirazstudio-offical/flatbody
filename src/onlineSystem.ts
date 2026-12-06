@@ -428,6 +428,31 @@ export type NetworkPacket =
 
 export type OnlineStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
+/**
+ * STUN alone cannot connect players behind symmetric NATs or mobile carrier NAT. A TURN relay fixes that; it is
+ * optional and configured with VITE_TURN_URLS (comma separated), VITE_TURN_USERNAME and VITE_TURN_CREDENTIAL.
+ */
+function buildIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' }
+  ];
+  const env = (import.meta as any).env || {};
+  const turnUrls = String(env.VITE_TURN_URLS || '')
+    .split(',')
+    .map((u: string) => u.trim())
+    .filter(Boolean);
+  if (turnUrls.length > 0) {
+    servers.push({
+      urls: turnUrls,
+      username: String(env.VITE_TURN_USERNAME || ''),
+      credential: String(env.VITE_TURN_CREDENTIAL || '')
+    });
+  }
+  return servers;
+}
+
 class OnlineManager {
   private peer: Peer | null = null;
   private ws: WebSocket | null = null;
@@ -789,11 +814,7 @@ class OnlineManager {
       this.peer = new Peer(targetPeerId, {
         debug: 0,
         config: {
-          iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' },
-            { urls: 'stun:stun2.l.google.com:19302' }
-          ]
+          iceServers: buildIceServers()
         }
       });
 
