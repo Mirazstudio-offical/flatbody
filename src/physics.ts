@@ -12030,6 +12030,8 @@ export function updateVehiclePhysics(
 
     if (eng && eng.engineRunning) {
       const rpmRatio = (eng.engineRPM || 800) / 6000;
+      // The audio graph is torn down on tab hide / window blur; bring it back while the engine still runs
+      sound.startEngine();
       sound.updateEngine(rpmRatio, input.forward);
     } else {
       sound.stopEngine();
