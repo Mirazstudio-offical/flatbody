@@ -4500,7 +4500,9 @@ export default function App() {
         e.preventDefault();
         return;
       }
-      // Zoom in or out depending on deltaY direction
+      // Zoom the game camera only when the wheel is over the game canvas itself.
+      // Minimap, modals and their lists (incl. Shadow DOM hosts) keep the wheel for scrolling/own zoom.
+      if (!canvas || e.target !== canvas || isWorldPointerBlocked()) return;
       const zoomStep = 0.08;
       if (e.deltaY < 0) {
         userZoomFactorRef.current = Math.min(3.0, userZoomFactorRef.current + zoomStep);
