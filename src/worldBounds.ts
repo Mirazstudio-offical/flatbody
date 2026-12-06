@@ -1,29 +1,24 @@
 import type { GameWorld } from './types';
+import { FLATBODY_FEATURES, type MapFeatures } from './mapFeatures';
 
-/** Flatbody-sized worlds extend into the northern wilderness at negative coordinates. */
-const LARGE_WORLD_W = 52000;
-const LARGE_WORLD_H = 30000;
+type SizedWorld = { width?: number; height?: number; features?: MapFeatures } | null | undefined;
 
-/** True for Flatbody-sized worlds, which own the hardcoded Flatbody statics (gas station lot, yards, lakes). */
-export function isLargeWorld(world: { width?: number; height?: number } | null | undefined): boolean {
-  return (world?.width || LARGE_WORLD_W) >= LARGE_WORLD_W && (world?.height || LARGE_WORLD_H) >= LARGE_WORLD_H;
-}
+/** The map's feature switches. Worlds that were not loaded through the map loader keep the legacy (Flatbody) ones. */
+export const getMapFeatures = (world: { features?: MapFeatures } | null | undefined): MapFeatures =>
+  world?.features ?? FLATBODY_FEATURES;
+
+export const hasFlatbodyStatics = (world: { features?: MapFeatures } | null | undefined) => getMapFeatures(world).flatbodyStatics;
 
 export interface WorldBounds { minX: number; maxX: number; minY: number; maxY: number }
 
-/**
- * Playable area of a world. Large open worlds (Flatbody) keep their legacy margin around the
- * origin; every smaller map is limited to exactly [0, width] x [0, height].
- */
-export function getWorldBounds(world: { width?: number; height?: number } | null | undefined, margin = 0): WorldBounds {
-  const w = world?.width || LARGE_WORLD_W;
-  const h = world?.height || LARGE_WORLD_H;
-  const large = isLargeWorld(world);
+/** Playable area of a world: the map's own `bounds` origin up to its width/height (minus `margin`). */
+export function getWorldBounds(world: SizedWorld, margin = 0): WorldBounds {
+  const b = getMapFeatures(world).bounds;
   return {
-    minX: large ? -4000 : 0,
-    maxX: w - margin,
-    minY: large ? -5000 : 0,
-    maxY: h - margin,
+    minX: b.minX,
+    maxX: (world?.width || 52000) - margin,
+    minY: b.minY,
+    maxY: (world?.height || 30000) - margin,
   };
 }
 

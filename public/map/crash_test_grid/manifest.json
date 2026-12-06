@@ -7,6 +7,7 @@
   "defaultSpawnId": "crash_paddock",
   "width": 4800,
   "height": 3900,
+  "features": { "flatbodyStatics": false, "biomes": "uniform", "wildlife": false, "bounds": { "minX": 0, "minY": 0 } },
   "weather": "clear",
   "thumb": "m7",
   "stats": {

@@ -6752,7 +6752,7 @@ export function updatePlayerPedestrianPhysics(
 
   // World bounds clamp (full world size including northern wilderness)
   const { minX: minWorldX, maxX: maxWorldX, minY: minWorldY, maxY: maxWorldY } =
-    getWorldBounds({ width: effectiveWorldW, height: effectiveWorldH }, 20);
+    getWorldBounds({ width: effectiveWorldW, height: effectiveWorldH, features: world?.features }, 20);
   player.x = Math.max(minWorldX, Math.min(maxWorldX, newX));
   player.y = Math.max(minWorldY, Math.min(maxWorldY, newY));
 }

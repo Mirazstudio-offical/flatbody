@@ -1,5 +1,5 @@
 import { isPtoOn, togglePto, vehicleHasPto } from './ptoSystem';
-import { getWorldBounds, isLargeWorld } from './worldBounds';
+import { getWorldBounds, hasFlatbodyStatics } from './worldBounds';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { setDisplaySettings } from './displaySettings';
 import { matchesKeybind, getKeybindLabel } from './keybinds';
@@ -379,7 +379,7 @@ function findStreetNameAtPosition(world: GameWorld | null, px: number, py: numbe
     }
   }
   // Off any road: Flatbody keeps its legacy default, smaller maps get a neutral label.
-  return isLargeWorld(world) ? DEFAULT_STREET_NAME : 'Вне дорог';
+  return hasFlatbodyStatics(world) ? DEFAULT_STREET_NAME : 'Вне дорог';
 }
 
 export default function App() {
@@ -5985,8 +5985,8 @@ export default function App() {
           const hospitalBld = world.buildings.find(b => b.type === 'hospital');
           // Without a hospital: Flatbody keeps its legacy point, smaller maps use their own first spawn.
           const mapSpawn = world.spawnPoints?.[0];
-          const noHospX = isLargeWorld(world) ? 3525 : (mapSpawn?.x ?? player.evacStartPos.x);
-          const noHospY = isLargeWorld(world) ? 1014 : (mapSpawn?.y ?? player.evacStartPos.y);
+          const noHospX = hasFlatbodyStatics(world) ? 3525 : (mapSpawn?.x ?? player.evacStartPos.x);
+          const noHospY = hasFlatbodyStatics(world) ? 1014 : (mapSpawn?.y ?? player.evacStartPos.y);
           const hospX = hospitalBld ? hospitalBld.x + hospitalBld.width / 2 : noHospX;
           const hospY = hospitalBld ? hospitalBld.y + hospitalBld.height + 40 : noHospY;
 
@@ -8924,7 +8924,7 @@ export default function App() {
       {/* TOP-RIGHT: MINI-MAP (BeamNG menu style) */}
       <div id="hud-top-right" className="absolute z-40 flex flex-col items-end pointer-events-none select-none" style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', right: 'calc(env(safe-area-inset-right, 0px) + 12px)' }}>
         <Minimap
-          builtinPlaces={(activeWorldRef.current.mapId || DEFAULT_MAP_ID) === DEFAULT_MAP_ID}
+          builtinPlaces={hasFlatbodyStatics(worldRef.current)}
           worldRef={worldRef}
           playerRef={playerRef}
           cameraRef={cameraRef}
@@ -9131,7 +9131,7 @@ export default function App() {
       <React.Suspense fallback={null}>
         {isFullMapOpen && (
           <FullScreenMap
-            builtinPlaces={(activeWorldRef.current.mapId || DEFAULT_MAP_ID) === DEFAULT_MAP_ID}
+            builtinPlaces={hasFlatbodyStatics(worldRef.current)}
             world={worldRef.current}
             player={playerRef.current}
             camera={cameraRef.current}

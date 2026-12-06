@@ -21,7 +21,7 @@ import {
 } from './types';
 
 type Road = RoadSegment;
-import { isLargeWorld } from './worldBounds';
+import { hasFlatbodyStatics } from './worldBounds';
 import { 
   CAR_CONFIGS, 
   canVehicleHaveHitch, 
@@ -1708,10 +1708,10 @@ export class GameRenderer {
     }
 
     // 3. Gas Station Full Heavy-Duty Asphalt Apron & Paved Driveways
-    if (isLargeWorld(world)) GasStationRenderer.renderGroundApron(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
+    if (hasFlatbodyStatics(world)) GasStationRenderer.renderGroundApron(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
 
     // 3b. Garage Cooperative Ground Apron (Concrete slabs, gravel verges, weeds & oil stains)
-    if (isLargeWorld(world)) GarageCooperativeRenderer.renderGroundApron(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
+    if (hasFlatbodyStatics(world)) GarageCooperativeRenderer.renderGroundApron(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
 
     // 4b. Post-Soviet Atmosphere & Cyrillic Signage
     this.renderPostSovietAtmosphereAndSignage(world, minX, minY, maxX, maxY);
@@ -9120,7 +9120,7 @@ export class GameRenderer {
     maxY: number
   ) {
     // The hardcoded ground below belongs to Flatbody; other (smaller) maps must not draw it.
-    const flatbodyStatics = isLargeWorld(world);
+    const flatbodyStatics = hasFlatbodyStatics(world);
     // 1b. Agricultural Field Biomes & Silica Sand / Salt Shores (MAT_EARTH = 32, G encodes sub-biome)
     const agParcels = [
       { x: 10300, y: 1200, w: 6100, h: 2500, g: 160 },
@@ -16290,7 +16290,7 @@ export class GameRenderer {
     }
 
     // F. Gas Station Nighttime Light Cutouts (real canopy lighting)
-    if (isLargeWorld(world) && maxX >= 4800 && minX <= 5520 && maxY >= 4800 && minY <= 5520) {
+    if (hasFlatbodyStatics(world) && maxX >= 4800 && minX <= 5520 && maxY >= 4800 && minY <= 5520) {
       GasStationRenderer.renderLightmapCutouts(lCtx, nightAlpha, fogFactor, cCtx);
     }
 
@@ -17643,7 +17643,7 @@ export class GameRenderer {
     }
 
     // F. Gas Station Additive Glow & Optics
-    if (isLargeWorld(world) && maxX >= 4800 && minX <= 5520 && maxY >= 4800 && minY <= 5520) {
+    if (hasFlatbodyStatics(world) && maxX >= 4800 && minX <= 5520 && maxY >= 4800 && minY <= 5520) {
       GasStationRenderer.renderAdditiveGlow(ctx, nightAlpha, fogFactor);
     }
 
