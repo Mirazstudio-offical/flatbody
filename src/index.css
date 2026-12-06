@@ -2,6 +2,11 @@
 
 @layer base {
   :root {
+    /* Overlay layers above gameplay HUD (z 30-50). Use these instead of ad-hoc 90/100/9999/10000 values. */
+    --z-toast: 110;
+    --z-blocking: 200;
+    --z-fade: 300;
+    --z-devtool: 400;
     --beam-ochre: #c68a35;
     --beam-ochre-hover: #d99a41;
     --beam-ochre-glow: rgba(198, 138, 53, 0.35);

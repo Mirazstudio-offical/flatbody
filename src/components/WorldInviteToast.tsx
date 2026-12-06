@@ -44,7 +44,7 @@ export const WorldInviteToast: React.FC<WorldInviteToastProps> = ({ onJoinRoom }
   };
 
   return (
-    <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[100] w-full max-w-md px-4 animate-in slide-in-from-top duration-300 pointer-events-auto">
+    <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[var(--z-toast)] w-full max-w-md px-4 animate-in slide-in-from-top duration-300 pointer-events-auto">
       <div className="bg-slate-900/95 border-2 border-sky-500/80 rounded-2xl p-4 shadow-2xl shadow-sky-500/20 backdrop-blur-md flex items-center justify-between gap-3 select-none">
         
         <div className="flex items-center gap-3">

@@ -66,7 +66,19 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
   onUseHotbarItem,
   isMobileTouch = false
 }) => {
+  // The full vitals card and the centered speedometer collide below ~1100px; in a vehicle fall back to the compact chip.
+  const [narrowViewport, setNarrowViewport] = React.useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1100px)').matches
+  );
+  React.useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1100px)');
+    const onChange = () => setNarrowViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   if (!player || !player.needs) return null;
+  const compactVitals = isMobileTouch || (player.isInVehicle && narrowViewport);
 
   const activeHand = player.activeHand || 'right';
   const leftItem = player.leftHandItem;
@@ -152,8 +164,8 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
           </div>
         )}
 
-        {isMobileTouch ? (
-          /* Compact Mobile View */
+        {compactVitals ? (
+          /* Compact view: phones, and narrow windows while driving */
           <button
             id="hud-self-inspection-btn"
             onClick={onOpenSelfInspection}
@@ -174,7 +186,7 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
           /* Main Menu Styled Diagnostics & Vitals Widget */
           <div className="gu-hud-card p-3 flex flex-col gap-2 w-[280px]">
             <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
-              <span className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-[#e0ab45] gu-cn">
+              <span className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-[#e0ab45] gu-cn whitespace-nowrap">
                 <Activity className="w-3.5 h-3.5" /> Состояние организма
               </span>
               <span className="text-[11px] font-mono text-[#a29e93]">{Math.round(player.needs.health)}% HP</span>
@@ -183,11 +195,11 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
             <div className="grid grid-cols-2 gap-1.5">
               {/* Health */}
               <div className="gu-card-sm !p-2 flex flex-col gap-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[#cfcbc1] flex items-center gap-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-[#cfcbc1] flex items-center gap-1 min-w-0 truncate">
                     <Heart className="w-3 h-3 text-[#efa690]" /> Здоровье
                   </span>
-                  <span className="gu-mono font-semibold text-white">
+                  <span className="gu-mono font-semibold text-white shrink-0">
                     {Math.round(player.needs.health)}%
                   </span>
                 </div>
@@ -198,11 +210,11 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
 
               {/* Energy */}
               <div className="gu-card-sm !p-2 flex flex-col gap-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[#cfcbc1] flex items-center gap-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-[#cfcbc1] flex items-center gap-1 min-w-0 truncate">
                     <Zap className="w-3 h-3 text-[#e0ab45]" /> Выносливость
                   </span>
-                  <span className="gu-mono font-semibold text-white">
+                  <span className="gu-mono font-semibold text-white shrink-0">
                     {Math.round(player.needs.energy)}%
                   </span>
                 </div>
@@ -213,11 +225,11 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
 
               {/* Hunger */}
               <div className="gu-card-sm !p-2 flex flex-col gap-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[#cfcbc1] flex items-center gap-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-[#cfcbc1] flex items-center gap-1 min-w-0 truncate">
                     <Utensils className="w-3 h-3 text-[#e0ab45]" /> Сытость
                   </span>
-                  <span className="gu-mono font-semibold text-white">
+                  <span className="gu-mono font-semibold text-white shrink-0">
                     {Math.round(player.needs.hunger)}%
                   </span>
                 </div>
@@ -228,11 +240,11 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
 
               {/* Thirst */}
               <div className="gu-card-sm !p-2 flex flex-col gap-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[#cfcbc1] flex items-center gap-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-[#cfcbc1] flex items-center gap-1 min-w-0 truncate">
                     <Droplet className="w-3 h-3 text-[#7dd3fc]" /> Жажда
                   </span>
-                  <span className="gu-mono font-semibold text-white">
+                  <span className="gu-mono font-semibold text-white shrink-0">
                     {Math.round(player.needs.thirst)}%
                   </span>
                 </div>

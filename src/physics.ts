@@ -7896,7 +7896,7 @@ export function updatePlayerNeedsAndVitals(
 
     // Fire audio synthesis & groans
     const hasAudibleFire = isVehicleFireActive || ambientTemp > 65;
-    sound.updateEngineFireSound(hasAudibleFire, Math.min(1.0, 0.3 + fireProgress * 0.7));
+    sound.updateEngineFireSound(hasAudibleFire, Math.min(1.0, 0.3 + fireProgress * 0.7), 'cabin');
 
     // Russian warnings
     if (!player.notifications) player.notifications = [];
@@ -12055,7 +12055,9 @@ export function updateVehiclePhysics(
     );
 
     sound.updateEngineFireSound(
-      vehicle.damage ? (!!vehicle.damage.engineFire || !!vehicle.damage.fuelTankFire || !!vehicle.damage.cabinFire) : false
+      vehicle.damage ? (!!vehicle.damage.engineFire || !!vehicle.damage.fuelTankFire || !!vehicle.damage.cabinFire) : false,
+      Math.min(1.0, 0.3 + (vehicle.damage?.fireProgress || 0.1) * 0.7),
+      'vehicle'
     );
 
   } else {

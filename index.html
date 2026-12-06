@@ -23,9 +23,9 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
     <style>
+      /* No margin/padding reset here: Tailwind's preflight already does it inside @layer base.
+         An unlayered reset would override every Tailwind spacing utility (p-*, m-*, px-*) in the light DOM. */
       * {
-        margin: 0;
-        padding: 0;
         box-sizing: border-box;
         user-select: none;
         -webkit-user-select: none;

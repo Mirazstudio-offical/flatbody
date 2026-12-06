@@ -327,6 +327,7 @@ import {
 
 import { SPAWN_LOCATIONS, getAllSpawnLocations, resolveSpawnLocationsFromRaw, type SpawnLocation } from './spawnLocations';
 import { GpuPostFx } from './gpu/postFx';
+import { formatDistance } from './map/mapTheme';
 export { SPAWN_LOCATIONS, getAllSpawnLocations, type SpawnLocation };
 
 
@@ -9104,24 +9105,20 @@ export default function App() {
 
       {/* FLOATING GPS NAVIGATION HUD BANNER */}
       {gpsDestination && (
-        <div id="gps-hud-banner"className="absolute top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
-          <div className="bg-slate-900/95 backdrop-blur-md border border-sky-400/60 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 text-white text-xs">
-            <div className="bg-sky-500/20 p-2 rounded-xl border border-sky-400/40 text-sky-300 animate-pulse flex items-center justify-center">
-              <Navigation className="w-4 h-4"/>
-            </div>
-            <div className="flex flex-col">
-              <div className="flex items-center gap-1.5">
-                <span className="font-bold text-sky-200">{gpsDestination.name || 'Точка на карте'}</span>
-                <span className="bg-sky-500/20 text-sky-300 text-[10px] font-bold px-1.5 py-0.2 rounded border border-sky-500/30">GPS</span>
-                <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-medium px-1.5 py-0.2 rounded border border-emerald-500/30">Объезд пробок/ДТП</span>
-              </div>
-              <span className="text-[11px] text-slate-300 font-mono">
-                {Math.round(Math.hypot(gpsDestination.x - playerRef.current.x, gpsDestination.y - playerRef.current.y))} м до цели
+        <div id="gps-hud-banner" className="absolute left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', width: 'max-content', maxWidth: 'clamp(180px, calc(100vw - 560px), 360px)' }}>
+          <div className="gu-hud-card px-3 py-2 flex items-center gap-2.5 text-[#e9e6df]">
+            <Navigation className="w-4 h-4 shrink-0 text-[#e0ab45]" aria-hidden="true"/>
+            <div className="flex flex-col min-w-0">
+              <span className="text-[13px] font-semibold leading-tight truncate" title={gpsDestination.name || 'Точка на карте'}>{gpsDestination.name || 'Точка на карте'}</span>
+              <span className="text-[11px] text-[#a29e93] tabular-nums leading-tight">
+                {formatDistance(Math.hypot(gpsDestination.x - playerRef.current.x, gpsDestination.y - playerRef.current.y))} до цели
               </span>
             </div>
             <button
-              id="btn-cancel-gps"onClick={() => handleSetGpsTarget(null)}
-              className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-all ml-1.5"title="Отменить маршрут">
+              id="btn-cancel-gps" type="button" onClick={() => handleSetGpsTarget(null)}
+              className="hud-btn hud-sq shrink-0" style={{ width: 28, minWidth: 28, height: 28, padding: 0 }}
+              title="Отменить маршрут" aria-label="Отменить маршрут">
               <X className="w-4 h-4"/>
             </button>
           </div>
@@ -9292,7 +9289,7 @@ export default function App() {
 
       {/* CINEMATIC TRANSITION OVERLAY */}
       <div 
-        id="fade-transition-overlay"className={`fixed inset-0 bg-slate-950 transition-opacity duration-200 z-[9999] pointer-events-none ${
+        id="fade-transition-overlay"className={`fixed inset-0 bg-slate-950 transition-opacity duration-200 z-[var(--z-fade)] pointer-events-none ${
           fadeActive ? 'opacity-100': 'opacity-0'}`}
       />
 
@@ -9970,15 +9967,17 @@ export default function App() {
 
       {/* FAINTING & CONCUSSION OVERLAY (Only for non-evacuation faints) */}
       {playerRef.current?.isFainting && !playerRef.current?.needsHospitalEvacuation && (
-        <div 
-          id="fainting-overlay"className="fixed bottom-12 left-1/2 -translate-x-1/2 z-[10000] bg-slate-950/80 backdrop-blur-md px-6 py-3 rounded-2xl border border-rose-500/40 text-white flex items-center gap-3 shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-500">
-          <div className="w-8 h-8 rounded-full bg-rose-500/20 border border-rose-500/60 flex items-center justify-center text-rose-400 shrink-0">
-            <Heart className="w-4 h-4 animate-ping"/>
+        <div
+          id="fainting-overlay" role="status" aria-live="polite"
+          className="gu-hud-card fixed left-1/2 -translate-x-1/2 z-[var(--z-blocking)] pointer-events-none px-4 py-2.5 flex items-center gap-3 w-max max-w-[min(420px,calc(100vw-32px))] animate-in fade-in duration-300"
+          style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 132px)' }}>
+          <div className="w-8 h-8 rounded-full bg-[#efa690]/15 border border-[#efa690]/50 flex items-center justify-center text-[#efa690] shrink-0">
+            <Heart className="w-4 h-4"/>
           </div>
-          <div className="text-left">
-            <h3 className="text-xs font-bold text-rose-300">ТРАВМАТИЧЕСКИЙ ШОК / КОНТУЗИЯ</h3>
-            <p className="text-[11px] text-slate-300">
-              Потеря сознания... Приход в себя через {Math.ceil(playerRef.current?.faintTimer || 0)}s
+          <div className="text-left min-w-0">
+            <h3 className="text-[13px] font-semibold text-[#efa690] truncate">Потеря сознания</h3>
+            <p className="text-[12px] text-[#cfcbc1] tabular-nums">
+              Приход в себя через {Math.ceil(playerRef.current?.faintTimer || 0)} с
             </p>
           </div>
         </div>
@@ -9987,7 +9986,7 @@ export default function App() {
       {/* HOSPITAL INTENSIVE CARE UNIT & TREATMENT SUMMARY */}
       {playerRef.current?.isHospitalized && (
         <div 
-          id="hospital-overlay"className="fixed inset-0 z-[10000] bg-slate-950/92 backdrop-blur-2xl flex flex-col items-center justify-center p-4 text-white animate-in fade-in duration-500 overflow-y-auto">
+          id="hospital-overlay"className="fixed inset-0 z-[var(--z-blocking)] bg-slate-950/92 backdrop-blur-2xl flex flex-col items-center justify-center p-4 text-white animate-in fade-in duration-500 overflow-y-auto">
           <div className="relative flex flex-col max-w-2xl w-full bg-slate-900/95 border border-sky-500/40 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-sky-950/60 my-auto">
             {/* Hospital Header */}
             <div className="flex items-center justify-between gap-4 mb-5 pb-4 border-b border-slate-800">

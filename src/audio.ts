@@ -103,7 +103,7 @@ class SoundEngine {
       this.stopHorn();
       this.updateOverheatingSteam(false, 0);
       this.updateWheelRubScrape(0, 0);
-      this.updateEngineFireSound(false, 0);
+      this.clearFireSound();
       this.stopForestAmbiance();
     }
   }
@@ -143,7 +143,7 @@ class SoundEngine {
     this.stopHorn();
     this.updateOverheatingSteam(false, 0);
     this.updateWheelRubScrape(0, 0);
-    this.updateEngineFireSound(false, 0);
+    this.clearFireSound();
     this.stopForestAmbiance();
   }
 
@@ -2518,14 +2518,40 @@ class SoundEngine {
   private fireFilter: BiquadFilterNode | null = null;
   private fireGain: GainNode | null = null;
   private isFirePlaying: boolean = false;
+  private fireStopTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Fire requests per caller (vehicle physics, cabin heat); the loop runs while any caller wants it. */
+  private fireRequests = new Map<string, number>();
 
-  public updateEngineFireSound(active: boolean, intensity: number = 1.0) {
-    if (!this.ctx || this.isMuted) return;
+  /**
+   * Requests or releases the fire loop for one source. Several systems may ask at once:
+   * the loudest request wins and the loop only stops when every source has released it.
+   */
+  public updateEngineFireSound(active: boolean, intensity: number = 1.0, source: string = 'vehicle') {
+    if (active) this.fireRequests.set(source, Math.min(1.0, Math.max(0.1, intensity)));
+    else this.fireRequests.delete(source);
+    this.applyFireSound();
+  }
 
-    if (active) {
-      const normIntensity = Math.min(1.0, Math.max(0.1, intensity));
+  /** Drops every fire request and fades the loop out (mute, teardown). */
+  public clearFireSound() {
+    this.fireRequests.clear();
+    this.applyFireSound();
+  }
+
+  private applyFireSound() {
+    if (!this.ctx) return;
+
+    // Muted: never start the loop, but still allow it to be stopped.
+    if (this.fireRequests.size > 0 && !this.isMuted) {
+      let normIntensity = 0.1;
+      for (const v of this.fireRequests.values()) normIntensity = Math.max(normIntensity, v);
       const targetGain = 0.15 + normIntensity * 0.35;
       const targetFreq = 450 + normIntensity * 850;
+
+      if (this.fireStopTimer) {
+        clearTimeout(this.fireStopTimer);
+        this.fireStopTimer = null;
+      }
 
       if (!this.isFirePlaying) {
         try {
@@ -2550,23 +2576,23 @@ class SoundEngine {
 
           this.fireNoiseSource.connect(this.fireFilter);
           this.fireFilter.connect(this.fireGain);
-          this.fireGain.connect(this.ctx.destination);
+          // Through the master bus so the volume slider and mute apply to fire like to the other sounds.
+          this.fireGain.connect(this.getOutNode());
 
           this.fireNoiseSource.start();
           this.isFirePlaying = true;
         } catch {}
-      } else {
-        if (this.fireFilter && this.fireGain) {
-          this.fireFilter.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.1);
-          this.fireGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.1);
-        }
+      } else if (this.fireFilter && this.fireGain) {
+        this.fireFilter.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.1);
+        this.fireGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.1);
       }
-    } else if (this.isFirePlaying) {
+    } else if (this.isFirePlaying && !this.fireStopTimer) {
       try {
         if (this.fireGain) {
           this.fireGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
         }
-        setTimeout(() => {
+        this.fireStopTimer = setTimeout(() => {
+          this.fireStopTimer = null;
           if (this.fireNoiseSource) {
             try { this.fireNoiseSource.stop(); this.fireNoiseSource.disconnect(); } catch {}
             this.fireNoiseSource = null;
