@@ -72,6 +72,7 @@ import {
   cycleWeaponFireMode,
   ensurePlayerWeaponRuntime,
   getActiveHeldWeapon,
+  getReloadableHeldWeapon,
   inspectOrPumpWeapon,
   startWeaponReload,
   updatePlayerWeaponSystem,
@@ -4367,7 +4368,7 @@ export default function App() {
           return;
         }
         // Weapon controls on foot: R = reload / clear jam / cock, B = fire mode / safety, V = pump / chamber inspect
-        if (getActiveHeldWeapon(p)) {
+        if (getReloadableHeldWeapon(p)) {
           if (code === 'KeyR') {
             startWeaponReload(p, worldRef.current || undefined);
             sound.resume();
@@ -5069,6 +5070,7 @@ export default function App() {
 
           // Firearms & Pneumatic Weapon System (Physiological Aiming, Recoil, Reloading & Firing)
           const activeHeldWpn = getActiveHeldWeapon(player);
+          const reloadableHeldWpn = activeHeldWpn || getReloadableHeldWeapon(player, player.weaponRuntime?.reloadState?.hand);
           const nowWeaponSec = performance.now() * 0.001;
           if (activeHeldWpn) {
             const rt = ensurePlayerWeaponRuntime(player);
@@ -5099,7 +5101,7 @@ export default function App() {
             if (input.lastPointerType === 'touch' && input.isRightMouseDown) {
               input.isRightMouseDown = false;
             }
-            if (player.weaponRuntime) {
+            if (reloadableHeldWpn || player.weaponRuntime) {
               updatePlayerWeaponSystem(player, world, input, camera, dt, nowWeaponSec, false);
             }
           }

@@ -2831,6 +2831,9 @@ export interface UnifiedAttributes {
   /** Размер / калибр */
   size?: string;
   sizeNameRu?: string;
+  caliberRu?: string;
+  bulletTypeRu?: string;
+  insideRu?: string;
   /** Единые визуальные атрибуты (форма, цвета, материал, этикетка, размер) */
   visuals?: UnifiedVisualAttributes;
   /** Быстрый доступ к цвету содержимого/вещества в hex */
@@ -3348,6 +3351,67 @@ export interface CulinaryItemData {
   platingItem?: InventoryItem;
 }
 
+export interface CartridgeAttributes {
+  ammoTypeId: string;
+  caliber: string;
+  caliberRu: string;
+  caliberMm: number;
+  weaponClass: WeaponClass;
+  bulletType: string;
+  bulletTypeRu: string;
+  shapeRu: string;
+  casingMaterialRu: string;
+  bulletMaterialRu: string;
+  insideRu: string;
+  propellantPowderRu: string;
+  powderChargeGrams?: number;
+  casingColor: string;
+  casingColorNameRu: string;
+  tipColor: string;
+  tipColorNameRu: string;
+  massGrams: number;
+  pelletCount: number;
+  velocityMult: number;
+  penetration: number;
+  expansion: number;
+  bluntFactor: number;
+  isTracer?: boolean;
+  tracerColor?: string;
+  isNonLethal?: boolean;
+  isSteelBb?: boolean;
+}
+
+export interface MagazineLoadedRoundSummary {
+  ammoTypeId: string;
+  nameRu: string;
+  shortLabelRu: string;
+  count: number;
+  tipColor: string;
+  casingColor: string;
+}
+
+export interface MagazineAttributes {
+  magTypeId: string;
+  modelNameRu: string;
+  caliber: string;
+  caliberRu: string;
+  capacity: number;
+  loadedRoundsCount: number;
+  loadedAmmoSummaryRu: string;
+  loadedRoundBreakdown: MagazineLoadedRoundSummary[];
+  compatibleAmmoIds: string[];
+  compatibleAmmoNamesRu: string[];
+  color: string;
+  colorNameRu: string;
+  accentColor: string;
+  shape: string;
+  shapeNameRu: string;
+  materialRu: string;
+  feedMechanismRu: string;
+  hasIntegratedCo2?: boolean;
+  co2Pressure?: number;
+}
+
 export interface InventoryItem {
   id: string;
   itemId: string;
@@ -3456,6 +3520,10 @@ export interface InventoryItem {
   doughAttributes?: DoughAttributes;
   /** Атрибуты скалки (модель, форма, материал, цвет, узор, габариты, ручки) */
   rollingPinAttributes?: RollingPinAttributes;
+  /** Атрибуты патрона / пули / шарика (калибр, материалы, содержимое, форма, цвет, баллистика) */
+  cartridgeAttributes?: CartridgeAttributes;
+  /** Атрибуты магазина (вместимость, текущие патроны, совместимые калибры, цвет, форма, материал) */
+  magazineAttributes?: MagazineAttributes;
   // Nutrition & Biochemical Culinary Simulation
   nutrients?: {
     calories: number; // kcal
@@ -4459,10 +4527,12 @@ export interface WeaponReloadState {
   phase: WeaponReloadPhase;
   hand: 'left' | 'right';
   weaponItemId: string;
+  weaponItemUid?: string;
   progress: number;   // 0..1
   duration: number;   // seconds
   targetMagItemId?: string;
   targetMagInvIndex?: number;
+  ejectedMag?: InventoryItem | null;
   targetAmmoItemId?: string;
   roundsLoadedSoFar?: number;
   wasChamberEmpty?: boolean;

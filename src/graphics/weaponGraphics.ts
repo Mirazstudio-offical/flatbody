@@ -8,6 +8,8 @@ import {
   MAGAZINE_SPECS,
   WEAPON_SPECS,
   WeaponSpec,
+  getCartridgeAmmoTypeId,
+  getMagazineTypeId,
   isAmmoItemId,
   isMagazineItemId,
   isWeaponItemId,
@@ -380,13 +382,19 @@ function drawMagazineSideProfile(
   magId: string,
   item?: InventoryItem
 ): void {
-  const spec = MAGAZINE_SPECS[magId];
+  const spec = MAGAZINE_SPECS[magId] || MAGAZINE_SPECS.mag_pm_8;
   if (!spec) return;
   drawShadow(ctx, 7.6, 1.8, 6.2, 0.2);
 
   const ms = item?.magazineState;
-  const loaded = ms ? ms.rounds.length : spec.capacity;
-  const fillRatio = spec.capacity > 0 ? loaded / spec.capacity : 0;
+  const ma = item?.magazineAttributes;
+  const bodyColor = ma?.color || spec.color;
+  const accentColor = ma?.accentColor || spec.accentColor;
+  const loaded = ms ? ms.rounds.length : (ma?.loadedRoundsCount ?? spec.capacity);
+  const cap = ms?.capacity || ma?.capacity || spec.capacity;
+  const fillRatio = cap > 0 ? loaded / cap : 0;
+  const topRoundId = ms && ms.rounds.length > 0 ? ms.rounds[ms.rounds.length - 1] : spec.defaultAmmoId;
+  const topRoundTipColor = AMMO_SPECS[topRoundId]?.tipColor || '#d4af37';
 
   ctx.save();
   ctx.lineJoin = 'round';
@@ -394,11 +402,11 @@ function drawMagazineSideProfile(
 
   if (spec.style === 'rotary_drum') {
     // Circular machined pellet drum showing loaded pellets
-    ctx.fillStyle = spec.color;
+    ctx.fillStyle = bodyColor;
     ctx.beginPath();
     ctx.arc(0, 0, 6.8, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = spec.accentColor;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 0.85;
     ctx.stroke();
 
@@ -409,12 +417,12 @@ function drawMagazineSideProfile(
     ctx.fill();
 
     // Individual pellet chambers
-    const n = spec.capacity;
+    const n = cap;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 - Math.PI * 0.5;
       const cx = Math.cos(a) * 4.35;
       const cy = Math.sin(a) * 4.35;
-      ctx.fillStyle = i < loaded ? '#94a3b8' : '#090d16';
+      ctx.fillStyle = i < loaded ? topRoundTipColor : '#090d16';
       ctx.beginPath();
       ctx.arc(cx, cy, 1.05, 0, Math.PI * 2);
       ctx.fill();
@@ -426,16 +434,16 @@ function drawMagazineSideProfile(
   if (spec.style === 'linear_strip') {
     // IZh-61 5-shot linear pellet strip
     ctx.rotate(-0.22);
-    ctx.fillStyle = spec.color;
+    ctx.fillStyle = bodyColor;
     ctx.beginPath();
     ctx.roundRect(-7.5, -2.1, 15.0, 4.2, 0.7);
     ctx.fill();
-    ctx.strokeStyle = spec.accentColor;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 0.5;
     ctx.stroke();
     for (let i = 0; i < 5; i++) {
       const cx = -5.2 + i * 2.6;
-      ctx.fillStyle = i < loaded ? '#cbd5e1' : '#090d16';
+      ctx.fillStyle = i < loaded ? topRoundTipColor : '#090d16';
       ctx.beginPath();
       ctx.arc(cx, 0, 0.95, 0, Math.PI * 2);
       ctx.fill();
@@ -446,7 +454,7 @@ function drawMagazineSideProfile(
 
   if (spec.style === 'ak_bakelite' || spec.style === 'ak_steel') {
     // Iconic curved banana AK magazine
-    ctx.fillStyle = spec.color;
+    ctx.fillStyle = bodyColor;
     ctx.beginPath();
     ctx.moveTo(-4.0, -7.8);
     ctx.lineTo(2.4, -7.8);
@@ -461,7 +469,7 @@ function drawMagazineSideProfile(
 
     // Ribbing for steel AKM mag
     if (spec.style === 'ak_steel') {
-      ctx.strokeStyle = spec.accentColor;
+      ctx.strokeStyle = accentColor;
       ctx.lineWidth = 0.55;
       for (let r = -4; r <= 4; r += 2.6) {
         ctx.beginPath();
@@ -472,7 +480,7 @@ function drawMagazineSideProfile(
     }
     // Feed lips & visible top brass cartridge
     if (loaded > 0) {
-      ctx.fillStyle = '#d4af37';
+      ctx.fillStyle = topRoundTipColor;
       ctx.beginPath();
       ctx.ellipse(-0.8, -8.1, 2.3, 0.9, -0.05, 0, Math.PI * 2);
       ctx.fill();
@@ -486,7 +494,7 @@ function drawMagazineSideProfile(
   const w = spec.style === 'co2_pistol_mag' ? 6.2 : spec.style === 'svd_box' ? 7.6 : 4.8;
   const h = spec.style === 'smg_stick' ? 16.0 : spec.style === 'svd_box' ? 11.2 : 13.6;
 
-  ctx.fillStyle = spec.color;
+  ctx.fillStyle = bodyColor;
   ctx.beginPath();
   ctx.roundRect(-w * 0.5, -h * 0.5, w, h, 0.6);
   ctx.fill();
@@ -519,7 +527,7 @@ function drawMagazineSideProfile(
 
   // Top round visible at feed lips
   if (loaded > 0) {
-    ctx.fillStyle = spec.caliber.includes('bb') ? '#e2e8f0' : '#d4af37';
+    ctx.fillStyle = spec.caliber.includes('bb') ? '#e2e8f0' : topRoundTipColor;
     ctx.beginPath();
     ctx.ellipse(0, -h * 0.5 - 0.35, w * 0.36, 0.85, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -528,116 +536,207 @@ function drawMagazineSideProfile(
   ctx.restore();
 }
 
-function drawAmmoPackSideProfile(ctx: CanvasRenderingContext2D, ammoId: string): void {
-  const spec = AMMO_SPECS[ammoId];
+function drawCartridgeSideProfile(
+  ctx: CanvasRenderingContext2D,
+  ammoId: string,
+  item?: InventoryItem
+): void {
+  const spec = AMMO_SPECS[ammoId] || AMMO_SPECS.ammo_9x18_fmj;
   if (!spec) return;
-  drawShadow(ctx, 7.5, 2.0, 7.5, 0.22);
+  const ca = item?.cartridgeAttributes;
+  const casingColor = ca?.casingColor || spec.casingColor;
+  const tipColor = ca?.tipColor || spec.tipColor;
+  drawShadow(ctx, 7.4, 1.7, 5.6, 0.2);
 
   ctx.save();
-  // Round metallic pellet tin for airgun pellets
-  if (spec.weaponClass === 'pneumatic' && !spec.isSteelBb) {
-    const grad = ctx.createRadialGradient(-2, -2, 1, 0, 0, 7.6);
-    grad.addColorStop(0, spec.boxAccent);
-    grad.addColorStop(0.55, spec.boxColor);
-    grad.addColorStop(1, '#0f172a');
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // 1. Copper-coated or zinc steel BB sphere (4.5mm BB)
+  if (spec.isSteelBb) {
+    const grad = ctx.createRadialGradient(-2.0, -2.2, 0.6, 0, 0, 6.4);
+    grad.addColorStop(0, '#fff7ed');
+    grad.addColorStop(0.35, tipColor);
+    grad.addColorStop(1, '#3b2412');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(0, 0, 7.4, 0, Math.PI * 2);
+    ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = 'rgba(0,0,0,0.38)';
+    ctx.lineWidth = 0.55;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // 2. Airgun lead diabolo pellet / slug (4.5mm, 5.5mm, 6.35mm)
+  if (spec.weaponClass === 'pneumatic') {
+    ctx.rotate(-0.35);
+    const isHeavy = spec.bulletType === 'pellet_slug' || spec.bulletType === 'pellet_heavy';
+    const isPointed = spec.bulletType === 'pellet_pointed';
+    const isHollow = spec.bulletType === 'pellet_hollow';
+    const isWadcutter = spec.bulletType === 'pellet_wadcutter';
+
+    const grad = ctx.createLinearGradient(0, -4.5, 0, 4.5);
+    grad.addColorStop(0, '#e2e8f0');
+    grad.addColorStop(0.5, tipColor);
+    grad.addColorStop(1, '#334155');
+    ctx.fillStyle = grad;
+
+    ctx.beginPath();
+    if (spec.bulletType === 'pellet_slug') {
+      // Cylindrical boat-tail airgun slug
+      ctx.moveTo(-6.2, -3.0);
+      ctx.lineTo(1.8, -3.0);
+      ctx.quadraticCurveTo(6.6, -2.5, 7.2, 0);
+      ctx.quadraticCurveTo(6.6, 2.5, 1.8, 3.0);
+      ctx.lineTo(-6.2, 3.0);
+      ctx.lineTo(-5.2, 1.5);
+      ctx.lineTo(-5.2, -1.5);
+      ctx.closePath();
+    } else {
+      // Classic waisted diabolo pellet silhouette
+      const lenTail = -6.8;
+      const skirtHalf = isHeavy ? 3.8 : 3.4;
+      const waistHalf = isHeavy ? 2.2 : 1.7;
+      ctx.moveTo(lenTail, -skirtHalf);
+      ctx.lineTo(-1.2, -waistHalf);
+      ctx.lineTo(1.8, -3.2);
+      if (isPointed) {
+        ctx.lineTo(7.5, 0);
+        ctx.lineTo(1.8, 3.2);
+      } else if (isWadcutter) {
+        ctx.lineTo(5.6, -2.9);
+        ctx.lineTo(5.6, 2.9);
+        ctx.lineTo(1.8, 3.2);
+      } else {
+        ctx.quadraticCurveTo(7.2, -2.4, 7.2, 0);
+        ctx.quadraticCurveTo(7.2, 2.4, 1.8, 3.2);
+      }
+      ctx.lineTo(-1.2, waistHalf);
+      ctx.lineTo(lenTail, skirtHalf);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 0.55;
     ctx.stroke();
 
-    // Inner label ring
-    ctx.fillStyle = 'rgba(15,23,42,0.72)';
-    ctx.beginPath();
-    ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Diabolo pellet silhouette in center
-    ctx.fillStyle = '#e2e8f0';
-    ctx.beginPath();
-    ctx.moveTo(-2.5, -1.6);
-    ctx.lineTo(-0.5, -0.7);
-    ctx.lineTo(2.4, -1.3);
-    ctx.quadraticCurveTo(3.6, 0, 2.4, 1.3);
-    ctx.lineTo(-0.5, 0.7);
-    ctx.lineTo(-2.5, 1.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  // Steel BB bottle for 4.5mm BBs
-  if (spec.isSteelBb) {
-    ctx.fillStyle = spec.boxColor;
-    ctx.beginPath();
-    ctx.roundRect(-4.6, -4.2, 9.2, 11.2, 1.6);
-    ctx.fill();
-    ctx.fillStyle = spec.boxAccent;
-    ctx.fillRect(-4.6, -0.8, 9.2, 4.2);
-    // Funnel cap
-    ctx.fillStyle = '#dc2626';
-    ctx.beginPath();
-    ctx.moveTo(-2.2, -4.2);
-    ctx.lineTo(-1.1, -7.8);
-    ctx.lineTo(1.1, -7.8);
-    ctx.lineTo(2.2, -4.2);
-    ctx.closePath();
-    ctx.fill();
-    // Metallic BB dots
-    ctx.fillStyle = '#e5e7eb';
-    ctx.beginPath();
-    ctx.arc(-1.8, 1.3, 1.1, 0, Math.PI * 2);
-    ctx.arc(0.5, 1.3, 1.1, 0, Math.PI * 2);
-    ctx.arc(2.5, 1.3, 1.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  // Firearm cardboard / military ammo box
-  ctx.fillStyle = spec.boxColor;
-  ctx.beginPath();
-  ctx.roundRect(-7.8, -5.6, 15.6, 11.4, 1.0);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 0.6;
-  ctx.stroke();
-
-  // Accent caliber stripe
-  ctx.fillStyle = spec.boxAccent;
-  ctx.fillRect(-7.8, -2.0, 15.6, 3.8);
-
-  // Top flap seam
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.lineWidth = 0.45;
-  ctx.beginPath();
-  ctx.moveTo(-7.6, -3.7);
-  ctx.lineTo(7.6, -3.7);
-  ctx.stroke();
-
-  // Miniature cartridge / shotgun shell row drawn on front
-  const is12g = spec.caliber === '12g';
-  const count = is12g ? 3 : 4;
-  for (let i = 0; i < count; i++) {
-    const cx = -((count - 1) * 0.5) * (is12g ? 3.8 : 2.8) + i * (is12g ? 3.8 : 2.8);
-    if (is12g) {
-      ctx.fillStyle = spec.casingColor;
-      ctx.fillRect(cx - 1.2, -3.2, 2.4, 5.2);
-      ctx.fillStyle = '#d4af37';
-      ctx.fillRect(cx - 1.25, 1.4, 2.5, 1.7);
-    } else {
-      ctx.fillStyle = spec.casingColor;
-      ctx.fillRect(cx - 0.85, -0.4, 1.7, 3.8);
-      ctx.fillStyle = spec.tipColor;
+    if (isHollow) {
+      ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.moveTo(cx - 0.85, -0.4);
-      ctx.quadraticCurveTo(cx, -3.4, cx + 0.85, -0.4);
-      ctx.closePath();
+      ctx.ellipse(6.5, 0, 0.8, 1.4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+    return;
+  }
+
+  // 3. 12g Shotgun Shell
+  if (spec.caliber === '12g') {
+    ctx.rotate(-0.32);
+    // Polymer hull
+    ctx.fillStyle = casingColor;
+    ctx.beginPath();
+    ctx.roundRect(-7.4, -3.4, 14.4, 6.8, 0.8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+    ctx.lineWidth = 0.55;
+    ctx.stroke();
+
+    // Ribbed translucent sheen highlight
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fillRect(-4.0, -2.8, 10.2, 1.3);
+
+    // Brass head + extractor rim
+    ctx.fillStyle = '#d4af37';
+    ctx.fillRect(-7.6, -3.55, 3.4, 7.1);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-8.3, -3.85, 0.9, 7.7);
+
+    // Crimped nose / visible slug or rubber tip
+    ctx.fillStyle = tipColor;
+    ctx.beginPath();
+    ctx.roundRect(6.2, -2.7, 1.3, 5.4, 0.4);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  // 4. Rifle, Pistol, Revolver & .22LR Metallic Cartridges
+  ctx.rotate(-0.42);
+  const isBottleNeck =
+    spec.caliber === '5.45x39' ||
+    spec.caliber === '7.62x39' ||
+    spec.caliber === '7.62x54R' ||
+    spec.caliber === '7.62x25';
+  const isRimmed = spec.caliber === '.357' || spec.caliber === '7.62x54R' || spec.caliber === '.22LR';
+  const caseW = isBottleNeck ? 4.4 : spec.caliber === '.22LR' ? 2.8 : 3.8;
+  const bulletW = isBottleNeck ? 3.0 : caseW * 0.92;
+  const caseStart = -8.0;
+  const shoulderX = isBottleNeck ? 0.6 : 1.4;
+  const neckEnd = isBottleNeck ? 2.4 : 1.5;
+  const tipX = isBottleNeck ? 8.6 : 6.8;
+
+  // Case body + shoulder + neck
+  ctx.fillStyle = casingColor;
+  ctx.beginPath();
+  ctx.moveTo(caseStart, -caseW * 0.5);
+  ctx.lineTo(shoulderX, -caseW * 0.5);
+  ctx.lineTo(neckEnd, -bulletW * 0.5);
+  ctx.lineTo(neckEnd, bulletW * 0.5);
+  ctx.lineTo(shoulderX, caseW * 0.5);
+  ctx.lineTo(caseStart, caseW * 0.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.42)';
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+
+  // Case rim / extractor groove
+  ctx.fillStyle = casingColor;
+  const rimHalf = isRimmed ? caseW * 0.64 : caseW * 0.52;
+  ctx.fillRect(caseStart - 1.0, -rimHalf, 0.95, rimHalf * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(caseStart - 0.15, -caseW * 0.45, 0.5, caseW * 0.9);
+
+  // Specular highlight along case
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillRect(caseStart + 0.8, -caseW * 0.34, shoulderX - caseStart - 1.2, caseW * 0.22);
+
+  // Bullet projectile tip
+  ctx.fillStyle = tipColor;
+  ctx.beginPath();
+  ctx.moveTo(neckEnd - 0.2, -bulletW * 0.5);
+  if (isBottleNeck) {
+    ctx.quadraticCurveTo(neckEnd + 3.8, -bulletW * 0.45, tipX, 0);
+    ctx.quadraticCurveTo(neckEnd + 3.8, bulletW * 0.45, neckEnd - 0.2, bulletW * 0.5);
+  } else {
+    ctx.quadraticCurveTo(tipX, -bulletW * 0.46, tipX, 0);
+    ctx.quadraticCurveTo(tipX, bulletW * 0.46, neckEnd - 0.2, bulletW * 0.5);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.38)';
+  ctx.lineWidth = 0.45;
+  ctx.stroke();
+
+  // Colored ballistic tip paint band for AP / Tracer / JHP
+  if (spec.isTracer) {
+    ctx.fillStyle = spec.tracerColor || '#4ade80';
+    ctx.beginPath();
+    ctx.arc(tipX - 0.7, 0, bulletW * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (spec.bulletType === 'ap') {
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.arc(tipX - 0.6, 0, bulletW * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (spec.bulletType === 'jhp') {
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.ellipse(tipX - 0.2, 0, 0.6, bulletW * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   ctx.restore();
@@ -763,11 +862,13 @@ export function drawWeaponOrAmmoItem(
     }
   }
   if (isMagazineItemId(itemId)) {
-    drawMagazineSideProfile(ctx, itemId, item);
+    const magId = getMagazineTypeId(item) || (MAGAZINE_SPECS[itemId] ? itemId : 'mag_pm_8');
+    drawMagazineSideProfile(ctx, magId, item);
     return true;
   }
   if (isAmmoItemId(itemId)) {
-    drawAmmoPackSideProfile(ctx, itemId);
+    const ammoId = getCartridgeAmmoTypeId(item) || (AMMO_SPECS[itemId] ? itemId : 'ammo_9x18_fmj');
+    drawCartridgeSideProfile(ctx, ammoId, item);
     return true;
   }
   return drawSupportWeaponGear(ctx, itemId);

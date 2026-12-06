@@ -1,6 +1,9 @@
 import {
+  CartridgeAttributes,
   InventoryItem,
+  MagazineAttributes,
   MagazineItemState,
+  MagazineLoadedRoundSummary,
   PneumaticPropellantType,
   WeaponCategory,
   WeaponClass,
@@ -8,6 +11,10 @@ import {
   WeaponFireMode,
   WeaponItemState,
 } from './types';
+
+// Unified catalog item identifiers for cartridges and magazines
+export const UNIFIED_CARTRIDGE_ITEM_ID = 'cartridge';
+export const UNIFIED_MAGAZINE_ITEM_ID = 'magazine';
 
 // ============================================================================
 // AMMUNITION SPECIFICATIONS (Real-world ballistics & terminal mechanics)
@@ -2513,12 +2520,28 @@ export function isWeaponItemId(itemId?: string | null): boolean {
   return Boolean(itemId && WEAPON_SPECS[itemId]);
 }
 
+export function isMagazineTypeId(typeId?: string | null): boolean {
+  return Boolean(typeId && MAGAZINE_SPECS[typeId]);
+}
+
+export function isAmmoTypeId(typeId?: string | null): boolean {
+  return Boolean(typeId && AMMO_SPECS[typeId]);
+}
+
 export function isMagazineItemId(itemId?: string | null): boolean {
-  return Boolean(itemId && MAGAZINE_SPECS[itemId]);
+  return itemId === UNIFIED_MAGAZINE_ITEM_ID || Boolean(itemId && MAGAZINE_SPECS[itemId]);
 }
 
 export function isAmmoItemId(itemId?: string | null): boolean {
-  return Boolean(itemId && AMMO_SPECS[itemId]);
+  return itemId === UNIFIED_CARTRIDGE_ITEM_ID || Boolean(itemId && AMMO_SPECS[itemId]);
+}
+
+export function isMagazineItem(item?: InventoryItem | null): boolean {
+  return Boolean(item && isMagazineItemId(item.itemId));
+}
+
+export function isCartridgeItem(item?: InventoryItem | null): boolean {
+  return Boolean(item && isAmmoItemId(item.itemId));
 }
 
 export function getWeaponSpec(itemId?: string | null): WeaponSpec | null {
@@ -2531,6 +2554,590 @@ export function getMagazineSpec(itemId?: string | null): MagazineSpec | null {
 
 export function getAmmoSpec(itemId?: string | null): AmmoSpec | null {
   return itemId ? AMMO_SPECS[itemId] || null : null;
+}
+
+export function getCartridgeAmmoTypeId(item?: InventoryItem | null): string | null {
+  if (!item) return null;
+  if (item.cartridgeAttributes?.ammoTypeId && AMMO_SPECS[item.cartridgeAttributes.ammoTypeId]) {
+    return item.cartridgeAttributes.ammoTypeId;
+  }
+  if (AMMO_SPECS[item.itemId]) return item.itemId;
+  if (item.originalCatalogId && AMMO_SPECS[item.originalCatalogId]) return item.originalCatalogId;
+  return item.itemId === UNIFIED_CARTRIDGE_ITEM_ID ? 'ammo_9x18_fmj' : null;
+}
+
+export function getMagazineTypeId(item?: InventoryItem | null): string | null {
+  if (!item) return null;
+  if (item.magazineState?.magTypeId && MAGAZINE_SPECS[item.magazineState.magTypeId]) {
+    return item.magazineState.magTypeId;
+  }
+  if (item.magazineAttributes?.magTypeId && MAGAZINE_SPECS[item.magazineAttributes.magTypeId]) {
+    return item.magazineAttributes.magTypeId;
+  }
+  if (MAGAZINE_SPECS[item.itemId]) return item.itemId;
+  if (item.originalCatalogId && MAGAZINE_SPECS[item.originalCatalogId]) return item.originalCatalogId;
+  return item.itemId === UNIFIED_MAGAZINE_ITEM_ID ? 'mag_pm_8' : null;
+}
+
+const CALIBER_LABELS_RU: Record<string, string> = {
+  '9x18': '9×18 мм ПМ',
+  '7.62x25': '7,62×25 мм ТТ',
+  '9x19': '9×19 мм Parabellum',
+  '.357': '.357 Magnum (9×33R)',
+  '5.45x39': '5,45×39 мм',
+  '7.62x39': '7,62×39 мм',
+  '7.62x54R': '7,62×54 мм R',
+  '12g': '12/70 (12 калибр)',
+  '.22lr': '.22 LR (5,6 мм кольц.)',
+  '4.5bb': '4,5 мм BB (.177)',
+  '4.5pellet': '4,5 мм (.177)',
+  '5.5pellet': '5,5 мм (.22)',
+  '6.35slug': '6,35 мм (.25)',
+};
+
+const BULLET_TYPE_NAMES_RU: Record<AmmoSpec['bulletType'], string> = {
+  fmj: 'Оболочечная пуля (FMJ)',
+  jhp: 'Экспансивная с полостью (JHP)',
+  ap: 'Бронебойная со стальным сердечником (AP/БП)',
+  subsonic: 'Дозвуковая утяжелённая пуля (УС)',
+  tracer: 'Трассирующая пуля',
+  sp: 'Полуоболочечная охотничья пуля (SP)',
+  sniper: 'Снайперская пуля повышенной точности',
+  buckshot: 'Крупная картечь 8,5 мм (9 дробин)',
+  birdshot: 'Дробь №5 (16 дробин)',
+  slug: 'Калиберная свинцовая пуля',
+  rubber: 'Резиновая травматическая пуля',
+  lead: 'Безоболочечная свинцовая пуля',
+  bb_steel: 'Сферический стальной шарик BB',
+  pellet_domed: 'Пневматическая пулька со сферической головкой (Domed)',
+  pellet_wadcutter: 'Матчевая плоскоголовая пулька (Wadcutter)',
+  pellet_pointed: 'Остроконечная пробивная пулька (Pointed)',
+  pellet_hollow: 'Экспансивная пулька с выемкой (Hollow Point)',
+  pellet_heavy: 'Тяжёлая воланчиковая пуля (Heavy)',
+  pellet_slug: 'Полнотелая штампованная пуля (Slug)',
+};
+
+interface AmmoConstructionMeta {
+  shapeRu: string;
+  casingMaterialRu: string;
+  bulletMaterialRu: string;
+  insideRu: string;
+  propellantPowderRu: string;
+  powderChargeGrams?: number;
+  casingColorNameRu: string;
+  tipColorNameRu: string;
+}
+
+const AMMO_CONSTRUCTION_OVERRIDES: Record<string, AmmoConstructionMeta> = {
+  ammo_9x18_fmj: {
+    shapeRu: 'Цилиндрическая гильза без закраины с тупоконечной пулей',
+    casingMaterialRu: 'Биметаллическая стальная гильза, плакированная томпаком',
+    bulletMaterialRu: 'Биметаллическая оболочка, свинцовая рубашка и грибовидный стальной сердечник',
+    insideRu: 'Бездымный пироксилиновый порох П-125 (0,25 г) и капсюль «Бердан»',
+    propellantPowderRu: 'Пироксилиновый порох П-125',
+    powderChargeGrams: 0.25,
+    casingColorNameRu: 'Латунно-золотистый',
+    tipColorNameRu: 'Медный',
+  },
+  ammo_9x18_jhp: {
+    shapeRu: 'Цилиндрическая гильза с пулей с экспансивной воронкой',
+    casingMaterialRu: 'Латунная гильза CuZn30',
+    bulletMaterialRu: 'Томпаковая оболочка и мягкий свинцовый сердечник без стали',
+    insideRu: 'Быстрогорящий пластинчатый бездымный порох (0,27 г) и капсюль',
+    propellantPowderRu: 'Пластинчатый нитроцеллюлозный порох',
+    powderChargeGrams: 0.27,
+    casingColorNameRu: 'Латунно-жёлтый',
+    tipColorNameRu: 'Блестящий медный с полостью',
+  },
+  ammo_762x25_fmj: {
+    shapeRu: 'Бутылочная гильза с кольцевой проточкой',
+    casingMaterialRu: 'Латунная гильза с лаковой герметизацией стыка',
+    bulletMaterialRu: 'Биметаллическая оболочка со свинцовой рубашкой и стальным сердечником',
+    insideRu: 'Увеличенная навеска пороха П-45 (0,52 г) и капсюль-воспламенитель',
+    propellantPowderRu: 'Высокоэнергетический порох П-45',
+    powderChargeGrams: 0.52,
+    casingColorNameRu: 'Матовая латунь',
+    tipColorNameRu: 'Тёмно-медный',
+  },
+  ammo_9x19_fmj: {
+    shapeRu: 'Слабоконическая гильза с оживальной пулей',
+    casingMaterialRu: 'Цельнотянутая латунь',
+    bulletMaterialRu: 'Мельхиоровая / томпаковая оболочка со свинцовым сердечником',
+    insideRu: 'Бездымный сферический порох (0,36 г) и капсюль «Боксер»',
+    propellantPowderRu: 'Сферический бездымный порох',
+    powderChargeGrams: 0.36,
+    casingColorNameRu: 'Светлая латунь',
+    tipColorNameRu: 'Красновато-медный',
+  },
+  ammo_9x19_ap: {
+    shapeRu: 'Коническая гильза с заострённым бронебойным носиком',
+    casingMaterialRu: 'Биметаллическая стальная гильза',
+    bulletMaterialRu: 'Выступающий термоупрочнённый стальной сердечник в полиэтиленовой рубашке и биметалле',
+    insideRu: 'Форсированный заряд мелкозернистого пороха (0,42 г) и усиленный капсюль',
+    propellantPowderRu: 'Форсированный пистолетный порох',
+    powderChargeGrams: 0.42,
+    casingColorNameRu: 'Оливково-лакированный',
+    tipColorNameRu: 'Чёрный с бронебойным наконечником',
+  },
+  ammo_9x19_subsonic: {
+    shapeRu: 'Цилиндроконическая гильза с удлинённой тяжёлой пулей',
+    casingMaterialRu: 'Никелированная латунь',
+    bulletMaterialRu: 'Медная цельная оболочка с тяжёлым свинцовым сердечником (9,5 г)',
+    insideRu: 'Дозированная навеска быстрогорящего пороха (0,24 г) без сверхзвукового хлопка',
+    propellantPowderRu: 'Быстрогорящий дозвуковой порох',
+    powderChargeGrams: 0.24,
+    casingColorNameRu: 'Серебристо-серый',
+    tipColorNameRu: 'Бронзовый',
+  },
+  ammo_357_jhp: {
+    shapeRu: 'Удлинённая цилиндрическая револьверная гильза с выступающей закраиной',
+    casingMaterialRu: 'Толстостенная латунь с рантом',
+    bulletMaterialRu: 'Медная полуоболочка с глубокой экспансивной полостью и свинцом',
+    insideRu: 'Медленногорящий магнум-порох (0,95 г) и усиленный капсюль Magnum',
+    propellantPowderRu: 'Магнум-порох',
+    powderChargeGrams: 0.95,
+    casingColorNameRu: 'Полированная латунь',
+    tipColorNameRu: 'Бледно-свинцовый в медной юбке',
+  },
+  ammo_545x39_fmj: {
+    shapeRu: 'Бутылочная автоматная гильза с длинной остроконечной пулей',
+    casingMaterialRu: 'Лакированная низкоуглеродистая сталь',
+    bulletMaterialRu: 'Биметаллическая оболочка, свинцовая рубашка, стальной сердечник и воздушная полость в носу',
+    insideRu: 'Флегматизированный пироксилиновый порох ВУфл (1,45 г) и капсюль',
+    propellantPowderRu: 'Автоматный порох ВУфл',
+    powderChargeGrams: 1.45,
+    casingColorNameRu: 'Болотно-оливковый лак',
+    tipColorNameRu: 'Медно-бронзовый',
+  },
+  ammo_545x39_ap: {
+    shapeRu: 'Бутылочная автоматная гильза с чёрным маркировочным носиком',
+    casingMaterialRu: 'Стальная гильза с полимерным защитным лаком',
+    bulletMaterialRu: 'Закалённый сердечник из инструментальной стали У12А и томпаковая оболочка',
+    insideRu: 'Усиленный сферический пороховой заряд (1,52 г) и герметичный капсюль',
+    propellantPowderRu: 'Сферический порох ССНф',
+    powderChargeGrams: 1.52,
+    casingColorNameRu: 'Тёмно-серый',
+    tipColorNameRu: 'Чёрный лаковый пояс',
+  },
+  ammo_545x39_tracer: {
+    shapeRu: 'Бутылочная гильза с зелёным трассирующим носиком',
+    casingMaterialRu: 'Стальная лакированная гильза',
+    bulletMaterialRu: 'Свинцовый сердечник в передней части и стаканчик с пиротехническим составом в донце',
+    insideRu: 'Бездымный порох (1,38 г), а внутри донца пули — спрессованный светящийся трассер',
+    propellantPowderRu: 'Пироксилиновый порох + пиросостав трассера',
+    powderChargeGrams: 1.38,
+    casingColorNameRu: 'Оливковый лак',
+    tipColorNameRu: 'Ярко-зелёный (трассер)',
+  },
+  ammo_762x39_fmj: {
+    shapeRu: 'Конусно-бутылочная гильза образца 1943 г.',
+    casingMaterialRu: 'Стальная гильза с зелёным защитным лаком',
+    bulletMaterialRu: 'Биметаллическая оболочка, мягкий стальной сердечник и свинцовая рубашка',
+    insideRu: 'Флегматизированный порох ВУфл (1,62 г) и ударный капсюль',
+    propellantPowderRu: 'Зернёный порох ВУфл',
+    powderChargeGrams: 1.62,
+    casingColorNameRu: 'Зелёный лак',
+    tipColorNameRu: 'Медный',
+  },
+  ammo_762x39_sp: {
+    shapeRu: 'Конусно-бутылочная гильза с оголённой свинцовой головкой',
+    casingMaterialRu: 'Биметаллическая лакированная гильза',
+    bulletMaterialRu: 'Полуоткрытая медная оболочка с массивным оголённым свинцовым носиком',
+    insideRu: 'Охотничий трубчатый бездымный порох (1,60 г) и капсюль',
+    propellantPowderRu: 'Трубчатый порох',
+    powderChargeGrams: 1.6,
+    casingColorNameRu: 'Оливково-зелёный',
+    tipColorNameRu: 'Свинцово-серый оголённый',
+  },
+  ammo_762x54r_lps: {
+    shapeRu: 'Винтовочная бутылочная гильза с выраженной закраиной',
+    casingMaterialRu: 'Стальная биметаллическая гильза с рантом',
+    bulletMaterialRu: 'Томпаковая оболочка, стальной сердечник и свинцовая рубашка',
+    insideRu: 'Винтовочный трубчатый порох ВТ (3,1 г) и капсюль',
+    propellantPowderRu: 'Винтовочный порох ВТ',
+    powderChargeGrams: 3.1,
+    casingColorNameRu: 'Бронзово-биметаллический',
+    tipColorNameRu: 'Серебристо-красноватый',
+  },
+  ammo_762x54r_sn: {
+    shapeRu: 'Длинная винтовочная бутылочная гильза высокой однородности',
+    casingMaterialRu: 'Точно калиброванная латунная / биметаллическая гильза',
+    bulletMaterialRu: 'Биметаллическая оболочка, прецизионный стальной сердечник и донный свинцовый вкладыш',
+    insideRu: 'Высокостабильный трубчатый порох ВТ (3,15 г) без разнобоя по массе',
+    propellantPowderRu: 'Прецизионный порох ВТ',
+    powderChargeGrams: 3.15,
+    casingColorNameRu: 'Тёплый латунный',
+    tipColorNameRu: 'Чистый томпак',
+  },
+  ammo_12g_buckshot: {
+    shapeRu: 'Цилиндрическая трубка 12/70 с закрытием «звездой» и латунным донцем',
+    casingMaterialRu: 'Морозостойкий красный полиэтилен высокого давления и латунная юбка 16 мм',
+    bulletMaterialRu: '9 свинцово-сурьмянистых картечин диаметром 8,5 мм',
+    insideRu: 'Порох «Сокол» (2,15 г), обтюратор, амортизирующий пыж-контейнер и 9 картечин',
+    propellantPowderRu: 'Пластинчатый порох «Сокол»',
+    powderChargeGrams: 2.15,
+    casingColorNameRu: 'Бордово-красный пластик',
+    tipColorNameRu: 'Свинцовая завальцовка',
+  },
+  ammo_12g_birdshot: {
+    shapeRu: 'Цилиндрическая дробовая гильза 12/70 с запрессованной звездой',
+    casingMaterialRu: 'Синий экструдированный пластик и латунный поддон',
+    bulletMaterialRu: 'Свинцовая калиброванная дробь №5 (3,0 мм) с графитовой пересыпкой',
+    insideRu: 'Быстрый дробовой порох (1,85 г), полимерный стаканчик-контейнер и заряд дроби',
+    propellantPowderRu: 'Дробовой порох «Сунар-35»',
+    powderChargeGrams: 1.85,
+    casingColorNameRu: 'Синий пластик',
+    tipColorNameRu: 'Вороненый свинцовый глянец',
+  },
+  ammo_12g_slug: {
+    shapeRu: 'Закрученная ружейная гильза 12/70 с видимым торцом пули',
+    casingMaterialRu: 'Чёрный толстостенный полиэтилен и высокая латунная юбка',
+    bulletMaterialRu: 'Тяжёлая 28-граммовая свинцовая пуля «Бреннеке» со стабилизатором',
+    insideRu: 'Прогрессивный порох (2,3 г), войлочно-полимерный хвост-стабилизатор и монолитная пуля',
+    propellantPowderRu: 'Прогрессивный порох «Сунар-42»',
+    powderChargeGrams: 2.3,
+    casingColorNameRu: 'Угольно-чёрный пластик',
+    tipColorNameRu: 'Блестящий свинец',
+  },
+  ammo_12g_rubber: {
+    shapeRu: 'Травматический патрон 12/70 с глубокой вальцовкой',
+    casingMaterialRu: 'Полупрозрачный серый пластик и низкое латунное донце',
+    bulletMaterialRu: 'Эластичный плотный каучук (резиновая цилиндрическая пуля)',
+    insideRu: 'Уменьшенный заряд быстрогорящего пороха (0,75 г) и резиновый снаряд с картонным пыжом',
+    propellantPowderRu: 'Малоимпульсный порох',
+    powderChargeGrams: 0.75,
+    casingColorNameRu: 'Серый пластик',
+    tipColorNameRu: 'Чёрная резина',
+  },
+  ammo_22lr_lead: {
+    shapeRu: 'Миниатюрная цилиндрическая гильза кольцевого воспламенения',
+    casingMaterialRu: 'Тонкостенная латунь с закраиной (ударный состав внутри фланца)',
+    bulletMaterialRu: 'Сплошной штампованный свинцовый сплав с осалкой (воском)',
+    insideRu: 'Микронавеска малокалиберного пороха (0,10 г) и кольцевой инициирующий состав в ранте',
+    propellantPowderRu: 'Мелкозернистый порох .22',
+    powderChargeGrams: 0.1,
+    casingColorNameRu: 'Светлая латунь',
+    tipColorNameRu: 'Тёмно-серый осаленный свинец',
+  },
+  ammo_bb_45_steel: {
+    shapeRu: 'Идеально сферический шарик диаметром 4,42 мм',
+    casingMaterialRu: 'Бесгильзовый боеприпас',
+    bulletMaterialRu: 'Калиброванная углеродистая сталь с гальваническим омеднением',
+    insideRu: 'Монолитный стальной сердечник без пороха (метается сжатым газом CO2)',
+    propellantPowderRu: 'Отсутствует (газ CO2 от баллончика)',
+    casingColorNameRu: 'Медно-бронзовый',
+    tipColorNameRu: 'Полированная медь',
+  },
+  ammo_pellet_45_domed: {
+    shapeRu: 'Воланчик «диаболо» со сферической головкой и конусной юбкой',
+    casingMaterialRu: 'Бесгильзовый боеприпас',
+    bulletMaterialRu: 'Штампованный мягкий свинец со сниженным трением',
+    insideRu: 'Однородный свинцовый сплав с полостью в хвостовой юбке для обтюрации воздухом',
+    propellantPowderRu: 'Отсутствует (сжатый воздух / CO2)',
+    casingColorNameRu: 'Графитовый свинец',
+    tipColorNameRu: 'Серебристо-серый',
+  },
+  ammo_pellet_45_wadcutter: {
+    shapeRu: 'Цилиндр «диаболо» с плоским торцом (высекает ровные круги на мишени)',
+    casingMaterialRu: 'Бесгильзовый боеприпас',
+    bulletMaterialRu: 'Высокочистый калиброванный свинец',
+    insideRu: 'Сплошная плоская передняя масса и тонкая гофрированная юбка',
+    propellantPowderRu: 'Отсутствует (сжатый воздух / CO2)',
+    casingColorNameRu: 'Тускло-серый',
+    tipColorNameRu: 'Светло-серый срез',
+  },
+  ammo_pellet_45_pointed: {
+    shapeRu: 'Заострённый конический «диаболо» с массивной головой',
+    casingMaterialRu: 'Бесгильзовый боеприпас',
+    bulletMaterialRu: 'Упрочнённый свинцово-сурьмянистый сплав',
+    insideRu: 'Утяжелённый передний конус и глубокая юбка',
+    propellantPowderRu: 'Отсутствует (сжатый воздух)',
+    casingColorNameRu: 'Тёмный графит',
+    tipColorNameRu: 'Латунно-жёлтое острие',
+  },
+  ammo_pellet_45_hollow: {
+    shapeRu: 'Воланчик с глубокой экспансивной воронкой в носике',
+    casingMaterialRu: 'Бесгильзовый боеприпас',
+    bulletMaterialRu: 'Мягкий пластичный свинец для быстрого раскрытия',
+    insideRu: 'Передняя воздушная полость и полая юбка — деформируется при ударе',
+    propellantPowderRu: 'Отсутствует (сжатый воздух)',
+    casingColorNameRu: 'Тёмно-серый',
+    tipColorNameRu: 'Красная маркировка',
+  },
+  ammo_pellet_55_heavy: {
+    shapeRu: 'Крупный тяжёлый воланчик 5,5 мм с полукруглой головой',
+    casingMaterialRu: 'Бесгильзовый боеприпас',
+    bulletMaterialRu: 'Мягкий баллистический свинец повышенной чистоты',
+    insideRu: 'Монолитная свинцовая головка (1,18 г) и сбалансированная юбка для PCP',
+    propellantPowderRu: 'Отсутствует (сжатый воздух PCP)',
+    casingColorNameRu: 'Сталь-графит',
+    tipColorNameRu: 'Серебристо-матовый',
+  },
+  ammo_pellet_635_slug: {
+    shapeRu: 'Полнотелая цилиндрическая пуля со скруглённым носиком (Slug)',
+    casingMaterialRu: 'Бесгильзовый боеприпас',
+    bulletMaterialRu: 'Прессуемый чистый свинец высокой плотности (2,5 г)',
+    insideRu: 'Полностью монолитный свинцовый цилиндр с небольшой донной выемкой',
+    propellantPowderRu: 'Отсутствует (сжатый воздух PCP)',
+    casingColorNameRu: 'Антрацитовый свинец',
+    tipColorNameRu: 'Светло-серая оживальная часть',
+  },
+};
+
+interface MagazineConstructionMeta {
+  colorNameRu: string;
+  shapeNameRu: string;
+  materialRu: string;
+  feedMechanismRu: string;
+}
+
+const MAGAZINE_CONSTRUCTION_BY_ID: Record<string, MagazineConstructionMeta> = {
+  mag_pm_8: {
+    colorNameRu: 'Воронёный тёмно-серый',
+    shapeNameRu: 'Прямой компактный однорядный коробчатый',
+    materialRu: 'Штампованная углеродистая сталь с боковым окном контроля',
+    feedMechanismRu: 'Плоская пластинчатая пружина и стальной подаватель с зубом ЗЗ',
+  },
+  mag_tt33_8: {
+    colorNameRu: 'Воронёная тёмная сталь',
+    shapeNameRu: 'Прямой однорядный удлинённый коробчатый',
+    materialRu: 'Фрезерованная и штампованная сталь с ушком под страховочный ремешок',
+    feedMechanismRu: 'Витая пружина и стальной подаватель без окна',
+  },
+  mag_glock17_17: {
+    colorNameRu: 'Матовый угольно-чёрный',
+    shapeNameRu: 'Прямой двухрядный с перестроением в 1 ряд',
+    materialRu: 'Ударопрочный полиамид со стальным внутренним каркасом',
+    feedMechanismRu: 'Витая пружина и полимерный подаватель с пронумерованными отверстиями (4–17)',
+  },
+  mag_kedr_20: {
+    colorNameRu: 'Фосфатированный графитовый',
+    shapeNameRu: 'Прямой двухрядный укороченный рожок',
+    materialRu: 'Сварная штампованная сталь',
+    feedMechanismRu: 'Пружинный толкатель с двухрядным выходом',
+  },
+  mag_kedr_30: {
+    colorNameRu: 'Воронёный серо-чёрный',
+    shapeNameRu: 'Длинный прямой коробчатый (30 патр.)',
+    materialRu: 'Штампованная сталь с продольными рёбрами жёсткости',
+    feedMechanismRu: 'Длинноходная пружина с двухрядной подачей',
+  },
+  mag_mp5_30: {
+    colorNameRu: 'Глубокий чёрный матовый',
+    shapeNameRu: 'Слегка изогнутый секторный («банан»)',
+    materialRu: 'Сварная штампованная сталь с антикоррозийным покрытием',
+    feedMechanismRu: 'Спиральная пружина и стальной подаватель',
+  },
+  mag_ak74_30: {
+    colorNameRu: 'Рыже-коричневый (бакелит)',
+    shapeNameRu: 'Секторный изогнутый («рожок»)',
+    materialRu: 'Стеклонаполненный реактопласт (бакелит АГ-4В) со стальными губками',
+    feedMechanismRu: 'Витая стальная пружина и полимерный подаватель',
+  },
+  mag_akm_30: {
+    colorNameRu: 'Воронёный тёмно-графитовый',
+    shapeNameRu: 'Резко изогнутый секторный («рожок») с рёбрами',
+    materialRu: 'Толстая штампованная ребристая сталь',
+    feedMechanismRu: 'Усиленная проволочная пружина и штампованный подаватель',
+  },
+  mag_svd_10: {
+    colorNameRu: 'Тёмно-стальной матовый',
+    shapeNameRu: 'Короткий широкий трапециевидный коробчатый',
+    materialRu: 'Штампованная сталь с контрольным отверстием на 10-й патрон',
+    feedMechanismRu: 'Витая пружина с выступом под затворную задержку',
+  },
+  mag_toz78_10: {
+    colorNameRu: 'Матовый чёрный',
+    shapeNameRu: 'Компактный трапециевидный коробчатый',
+    materialRu: 'Оружейный армированный полимер',
+    feedMechanismRu: 'Короткая пружина с боковым бегунком облегчения зарядки',
+  },
+  mag_mp654_13: {
+    colorNameRu: 'Тёмно-стальной с латунным клапаном',
+    shapeNameRu: 'Моноблочный пистолетный магазин-рамка',
+    materialRu: 'Фрезерованная оружейная сталь и латунный клапанный блок',
+    feedMechanismRu: 'Сдвижной подаватель с пазом-фиксатором на 13 BB и потайной винт прокола CO2 12г',
+  },
+  mag_cp88_8: {
+    colorNameRu: 'Серый металлик (силумин)',
+    shapeNameRu: 'Круглый зубчатый барабанчик-клип',
+    materialRu: 'Литой алюминиево-цинковый сплав (силумин)',
+    feedMechanismRu: 'Храповой венец (поворачивается тягой УСМ пистолета)',
+  },
+  mag_brt92_18: {
+    colorNameRu: 'Угольно-серый металл',
+    shapeNameRu: 'Полноразмерный двухрядный пистолетный блок',
+    materialRu: 'Цинковый сплав со стальной шахтой шариков',
+    feedMechanismRu: 'Спиральная пружина BB + встроенный поджимной винт баллончика CO2',
+  },
+  mag_drozd_30: {
+    colorNameRu: 'Чёрный с золотистым клапаном',
+    shapeNameRu: 'Длинный моноблочный магазин-рукоятка',
+    materialRu: 'Сталь, полиамидный корпус и латунный клапан',
+    feedMechanismRu: 'Линейный подаватель на 30 BB + интегрированный отсек CO2 12г',
+  },
+  mag_izh61_5: {
+    colorNameRu: 'Чёрный пластик',
+    shapeNameRu: 'Плоская 5-гнездовая линейная планка (рейка)',
+    materialRu: 'Ударопрочный полистирол',
+    feedMechanismRu: 'Шаговый храповый профиль (сдвигается в приёмнике винтовки)',
+  },
+  mag_edgun_9: {
+    colorNameRu: 'Графитовый анодированный с красным акцентом',
+    shapeNameRu: 'Кольцевой точный барабанчик-клип',
+    materialRu: 'Анодированный авиационный алюминий Д16Т',
+    feedMechanismRu: 'Индексируемый ротор без преднатяга пружины',
+  },
+  mag_ataman_8: {
+    colorNameRu: 'Чёрный анодированный с золотой шкалой',
+    shapeNameRu: 'Крупный круглый автоиндексируемый барабанчик',
+    materialRu: 'Фрезерованный дюралюминий с прозрачной крышкой-фиксатором',
+    feedMechanismRu: 'Спиральная часовая пружина автопроворота барабана',
+  },
+};
+
+export function buildCartridgeAttributes(ammoTypeId: string): CartridgeAttributes {
+  const spec = AMMO_SPECS[ammoTypeId] || AMMO_SPECS.ammo_9x18_fmj;
+  const meta = AMMO_CONSTRUCTION_OVERRIDES[spec.id] || {
+    shapeRu: spec.weaponClass === 'pneumatic' ? 'Пневматический боеприпас' : 'Гильзовый патрон',
+    casingMaterialRu: spec.weaponClass === 'pneumatic' ? 'Бесгильзовый' : 'Латунь / сталь',
+    bulletMaterialRu: 'Свинцовый сплав',
+    insideRu: spec.weaponClass === 'pneumatic' ? 'Однородный металлический корпус' : 'Бездымный порох и капсюль',
+    propellantPowderRu: spec.weaponClass === 'pneumatic' ? 'Отсутствует' : 'Бездымный порох',
+    casingColorNameRu: 'Металлик',
+    tipColorNameRu: 'Металл',
+  };
+  const caliberDisplay = CALIBER_LABELS_RU[spec.caliber] || spec.caliberRu;
+  return {
+    ammoTypeId: spec.id,
+    caliber: spec.caliber,
+    caliberRu: caliberDisplay,
+    caliberMm: spec.caliberMm,
+    weaponClass: spec.weaponClass,
+    bulletType: spec.bulletType,
+    bulletTypeRu: BULLET_TYPE_NAMES_RU[spec.bulletType] || spec.shortLabelRu,
+    shapeRu: meta.shapeRu,
+    casingMaterialRu: meta.casingMaterialRu,
+    bulletMaterialRu: meta.bulletMaterialRu,
+    insideRu: meta.insideRu,
+    propellantPowderRu: meta.propellantPowderRu,
+    ...(meta.powderChargeGrams !== undefined ? { powderChargeGrams: meta.powderChargeGrams } : {}),
+    casingColor: spec.casingColor,
+    casingColorNameRu: meta.casingColorNameRu,
+    tipColor: spec.tipColor,
+    tipColorNameRu: meta.tipColorNameRu,
+    massGrams: spec.massGrams,
+    pelletCount: spec.pelletCount,
+    velocityMult: spec.velocityMult,
+    penetration: spec.penetration,
+    expansion: spec.expansion,
+    bluntFactor: spec.bluntFactor,
+    ...(spec.isTracer ? { isTracer: true, tracerColor: spec.tracerColor } : {}),
+    ...(spec.isNonLethal ? { isNonLethal: true } : {}),
+    ...(spec.isSteelBb ? { isSteelBb: true } : {}),
+  };
+}
+
+export function createCartridgeItem(ammoTypeId: string, count: number = 1): InventoryItem {
+  const spec = AMMO_SPECS[ammoTypeId] || AMMO_SPECS.ammo_9x18_fmj;
+  const attrs = buildCartridgeAttributes(spec.id);
+  const clampedCount = Math.max(1, Math.min(spec.maxStack, Math.round(count)));
+  return {
+    id: `cart_${spec.id}_${Date.now()}_${Math.floor(Math.random() * 100000)}`,
+    itemId: UNIFIED_CARTRIDGE_ITEM_ID,
+    originalCatalogId: spec.id,
+    name: `Cartridge (${spec.name})`,
+    nameRu: `Патрон · ${spec.shortLabelRu}`,
+    category: 'ammo',
+    count: clampedCount,
+    maxStack: spec.maxStack,
+    icon: '',
+    description: `${spec.name} (${spec.caliber})`,
+    descriptionRu: spec.descriptionRu,
+    effects: {},
+    weight: spec.unitWeightKg, // STRICTLY unit weight: getItemTotalWeight multiplies by count!
+    volume: Number(Math.max(0.002, spec.unitWeightKg * 0.65).toFixed(4)),
+    usable: true,
+    cartridgeAttributes: attrs,
+  };
+}
+
+export function buildMagazineAttributes(magTypeId: string, state?: MagazineItemState | null): MagazineAttributes {
+  const spec = MAGAZINE_SPECS[magTypeId] || MAGAZINE_SPECS.mag_pm_8;
+  const rounds = state?.rounds || [];
+  const cap = state?.capacity ?? spec.capacity;
+  const countMap = new Map<string, number>();
+  for (const rId of rounds) {
+    const resolvedId = AMMO_SPECS[rId] ? rId : spec.defaultAmmoId;
+    countMap.set(resolvedId, (countMap.get(resolvedId) || 0) + 1);
+  }
+  const breakdown: MagazineLoadedRoundSummary[] = [];
+  for (const [aid, cnt] of countMap.entries()) {
+    const aSpec = AMMO_SPECS[aid];
+    breakdown.push({
+      ammoTypeId: aid,
+      nameRu: aSpec?.nameRu || aid,
+      shortLabelRu: aSpec?.shortLabelRu || aid,
+      count: cnt,
+      tipColor: aSpec?.tipColor || '#d4af37',
+      casingColor: aSpec?.casingColor || '#c9a648',
+    });
+  }
+  const loadedAmmoSummaryRu =
+    breakdown.length > 0
+      ? breakdown.map((b) => `${b.shortLabelRu} (${b.count} шт.)`).join(', ')
+      : `Пустой (0/${cap})`;
+  const compatibleAmmoNamesRu = spec.compatibleAmmoIds.map(
+    (aid) => AMMO_SPECS[aid]?.nameRu || AMMO_SPECS[aid]?.shortLabelRu || aid
+  );
+  const meta = MAGAZINE_CONSTRUCTION_BY_ID[spec.id] || {
+    colorNameRu: 'Тёмно-серый',
+    shapeNameRu: 'Коробчатый магазин',
+    materialRu: 'Сталь / полимер',
+    feedMechanismRu: 'Пружинный подаватель',
+  };
+  return {
+    magTypeId: spec.id,
+    modelNameRu: spec.nameRu,
+    caliber: spec.caliber,
+    caliberRu: CALIBER_LABELS_RU[spec.caliber] || spec.caliber,
+    capacity: cap,
+    loadedRoundsCount: rounds.length,
+    loadedAmmoSummaryRu,
+    loadedRoundBreakdown: breakdown,
+    compatibleAmmoIds: [...spec.compatibleAmmoIds],
+    compatibleAmmoNamesRu,
+    color: spec.color,
+    colorNameRu: meta.colorNameRu,
+    accentColor: spec.accentColor,
+    shape: spec.style,
+    shapeNameRu: meta.shapeNameRu,
+    materialRu: meta.materialRu,
+    feedMechanismRu: meta.feedMechanismRu,
+    ...(spec.hasIntegratedCo2 ? { hasIntegratedCo2: true, co2Pressure: state?.co2Pressure ?? 0 } : {}),
+  };
+}
+
+export function syncMagazineAttributes(magItem: InventoryItem): void {
+  const magTypeId = getMagazineTypeId(magItem);
+  if (!magTypeId) return;
+  const spec = MAGAZINE_SPECS[magTypeId];
+  if (!spec) return;
+  if (!magItem.magazineState) {
+    magItem.magazineState = buildInitialMagazineState(magTypeId, false);
+  } else {
+    magItem.magazineState.magTypeId = magTypeId;
+    magItem.magazineState.caliber = spec.caliber;
+    magItem.magazineState.capacity = spec.capacity;
+    if (spec.hasIntegratedCo2) {
+      magItem.magazineState.hasIntegratedCo2 = true;
+    }
+  }
+  const attrs = buildMagazineAttributes(magTypeId, magItem.magazineState);
+  magItem.magazineAttributes = attrs;
+  magItem.nameRu = spec.nameRu || `Магазин (${attrs.caliberRu}, ${attrs.capacity} шт.)`;
+  magItem.name = spec.name;
+  magItem.descriptionRu = spec.descriptionRu;
 }
 
 export function buildInitialMagazineState(magId: string, loaded: boolean = true, ammoOverride?: string): MagazineItemState {
@@ -2555,20 +3162,21 @@ export function buildInitialMagazineState(magId: string, loaded: boolean = true,
 }
 
 export function createLoadedMagazineItem(magId: string, loaded: boolean = true, ammoOverride?: string): InventoryItem {
-  const spec = MAGAZINE_SPECS[magId];
-  const state = buildInitialMagazineState(magId, loaded, ammoOverride);
+  const spec = MAGAZINE_SPECS[magId] || MAGAZINE_SPECS.mag_pm_8;
+  const state = buildInitialMagazineState(spec.id, loaded, ammoOverride);
   const ammoSpec = AMMO_SPECS[spec.defaultAmmoId];
   const totalWeight = Number((spec.emptyWeightKg + state.rounds.length * (ammoSpec?.unitWeightKg || 0.01)).toFixed(3));
-  return {
-    id: `mag_${magId}_${Date.now()}_${Math.floor(Math.random() * 100000)}`,
-    itemId: spec.id,
+  const item: InventoryItem = {
+    id: `mag_${spec.id}_${Date.now()}_${Math.floor(Math.random() * 100000)}`,
+    itemId: UNIFIED_MAGAZINE_ITEM_ID,
+    originalCatalogId: spec.id,
     name: spec.name,
     nameRu: spec.nameRu,
     category: 'ammo',
     count: 1,
     maxStack: 1,
-    icon: 'magazine',
-    description: spec.name,
+    icon: '',
+    description: `${spec.name} (${spec.caliber})`,
     descriptionRu: spec.descriptionRu,
     effects: {},
     weight: totalWeight,
@@ -2576,6 +3184,9 @@ export function createLoadedMagazineItem(magId: string, loaded: boolean = true, 
     usable: true,
     magazineState: state,
   };
+  syncMagazineAttributes(item);
+  recalculateMagazineWeight(item);
+  return item;
 }
 
 export function buildInitialWeaponState(weaponId: string, loaded: boolean = true): WeaponItemState {
@@ -2768,6 +3379,7 @@ export function setWeaponEffectiveCo2(ws: WeaponItemState, val: number): void {
   const clamped = Math.max(0, Math.min(100, val));
   if (ws.insertedMag?.magazineState?.hasIntegratedCo2) {
     ws.insertedMag.magazineState.co2Pressure = clamped;
+    syncMagazineAttributes(ws.insertedMag);
   } else {
     ws.co2Pressure = clamped;
   }
@@ -2782,6 +3394,7 @@ export function recalculateMagazineWeight(magItem: InventoryItem): void {
     ammoKg += AMMO_SPECS[aid]?.unitWeightKg || 0.01;
   }
   magItem.weight = Number((spec.emptyWeightKg + ammoKg).toFixed(3));
+  syncMagazineAttributes(magItem);
 }
 
 export function recalculateWeaponWeight(wpnItem: InventoryItem): void {

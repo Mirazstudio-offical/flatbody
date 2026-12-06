@@ -41,6 +41,10 @@ import {
   AMMO_SPECS,
   MAGAZINE_SPECS,
   WEAPON_SPECS,
+  buildCartridgeAttributes,
+  buildMagazineAttributes,
+  getCartridgeAmmoTypeId,
+  getMagazineTypeId,
   getWeaponDisplaySubtitleRu,
   isAmmoItemId,
   isMagazineItemId,
@@ -2141,36 +2145,50 @@ const InventoryModalContent: React.FC<{
                           {selectedEntry.item.descriptionRu}
                         </div>
 
-                        {/* Weapon / Magazine / Ammo Live Ballistics & Maintenance Controls */}
+                        {/* Weapon / Magazine / Cartridge Live Attributes & Maintenance Controls */}
                         {(isWeaponItemId(selectedEntry.item.itemId) ||
                           isMagazineItemId(selectedEntry.item.itemId) ||
                           isAmmoItemId(selectedEntry.item.itemId)) && (() => {
                           const it = selectedEntry.item;
                           const wSpec = WEAPON_SPECS[it.itemId];
-                          const mSpec = MAGAZINE_SPECS[it.itemId];
-                          const aSpec = AMMO_SPECS[it.itemId];
+                          const mTypeId = isMagazineItemId(it.itemId) ? getMagazineTypeId(it) : null;
+                          const mSpec = mTypeId ? MAGAZINE_SPECS[mTypeId] : null;
+                          const aTypeId = isAmmoItemId(it.itemId) ? getCartridgeAmmoTypeId(it) : null;
+                          const aSpec = aTypeId ? AMMO_SPECS[aTypeId] : null;
+                          const magAttrs = mSpec ? (it.magazineAttributes || buildMagazineAttributes(mSpec.id, it.magazineState)) : null;
+                          const cartAttrs = aSpec ? (it.cartridgeAttributes || buildCartridgeAttributes(aSpec.id)) : null;
+                          const insertedMagName = it.weaponState?.insertedMag
+                            ? (it.weaponState.insertedMag.magazineAttributes?.modelNameRu || it.weaponState.insertedMag.nameRu)
+                            : null;
                           return (
-                            <div
-                              style={{
-                                marginTop: 8,
-                                padding: '8px 10px',
-                                borderRadius: 6,
-                                border: '1px solid rgba(201, 146, 43, 0.35)',
-                                background: 'rgba(20, 20, 22, 0.72)',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 6,
-                                fontSize: 11.5,
-                                fontVariantNumeric: 'tabular-nums',
-                              }}
-                            >
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
                               {wSpec && (
                                 <>
-                                  <div style={{ color: '#f0c264', fontWeight: 700 }}>
-                                    {getWeaponDisplaySubtitleRu(it)}
+                                  <div className="inv-sec-row">
+                                    <span className="inv-grp-lbl">Оружие и состояние</span>
+                                    <span className="mono" style={{ fontSize: 11.5, color: '#e0ab45', fontWeight: 600 }}>
+                                      {getWeaponDisplaySubtitleRu(it)}
+                                    </span>
                                   </div>
-                                  <div style={{ color: 'rgba(242,238,231,0.75)' }}>
-                                    Начальная скорость: {wSpec.muzzleVelocityMs} м/с · Дальность: {wSpec.effectiveRangeM} м · Нагар: {Math.round(it.weaponState?.fouling ?? 0)}%
+                                  <div className="inv-kv-grid inv-kv-g2">
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Начальная скорость</span>
+                                      <span className="inv-kv-v mono">{wSpec.muzzleVelocityMs} м/с</span>
+                                    </div>
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Прицельная дальность</span>
+                                      <span className="inv-kv-v mono">{wSpec.effectiveRangeM} м</span>
+                                    </div>
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Нагар / загрязнение</span>
+                                      <span className="inv-kv-v mono">{Math.round(it.weaponState?.fouling ?? 0)}%</span>
+                                    </div>
+                                    {insertedMagName && (
+                                      <div className="inv-kv">
+                                        <span className="inv-kv-k">Установлен магазин</span>
+                                        <span className="inv-kv-v" style={{ color: '#e6b85c' }}>{insertedMagName}</span>
+                                      </div>
+                                    )}
                                   </div>
                                   {it.weaponState?.insertedMag && (
                                     <button
@@ -2187,11 +2205,77 @@ const InventoryModalContent: React.FC<{
                                   )}
                                 </>
                               )}
-                              {mSpec && (
+
+                              {magAttrs && mSpec && (
                                 <>
-                                  <div style={{ color: '#f0c264', fontWeight: 700 }}>
-                                    Калибр {mSpec.caliber} · Снаряжено {it.magazineState?.rounds.length ?? 0}/{mSpec.capacity}
-                                    {it.magazineState?.hasIntegratedCo2 ? ` · CO2 ${Math.round(it.magazineState.co2Pressure ?? 0)}%` : ''}
+                                  <div className="inv-sec-row">
+                                    <span className="inv-grp-lbl">Магазин · {magAttrs.modelNameRu}</span>
+                                    <span className="mono" style={{ fontSize: 11.5, color: '#e0ab45', fontWeight: 600 }}>
+                                      {magAttrs.loadedRoundsCount}/{magAttrs.capacity} патр.
+                                      {magAttrs.hasIntegratedCo2 ? ` · CO2 ${Math.round(magAttrs.co2Pressure ?? 0)}%` : ''}
+                                    </span>
+                                  </div>
+                                  <div className="inv-kv-grid inv-kv-g2">
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Калибр</span>
+                                      <span className="inv-kv-v mono" style={{ color: '#e6b85c' }}>{magAttrs.caliberRu}</span>
+                                    </div>
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Вместимость</span>
+                                      <span className="inv-kv-v mono">{magAttrs.loadedRoundsCount} / {magAttrs.capacity} шт.</span>
+                                    </div>
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Цвет корпуса</span>
+                                      <span className="inv-kv-v" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                        <span className="inv-swatch" style={{ backgroundColor: magAttrs.color }} />
+                                        <span>{magAttrs.colorNameRu}</span>
+                                      </span>
+                                    </div>
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Форма</span>
+                                      <span className="inv-kv-v">{magAttrs.shapeNameRu}</span>
+                                    </div>
+                                    <div className="inv-kv" style={{ gridColumn: '1 / -1' }}>
+                                      <span className="inv-kv-k">Материал и конструкция</span>
+                                      <span className="inv-kv-v" style={{ fontWeight: 400, color: '#cfcbc1' }}>
+                                        {magAttrs.materialRu} · {magAttrs.feedMechanismRu}
+                                      </span>
+                                    </div>
+                                    <div className="inv-kv" style={{ gridColumn: '1 / -1' }}>
+                                      <span className="inv-kv-k">Патроны внутри</span>
+                                      {magAttrs.loadedRoundBreakdown.length > 0 ? (
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                                          {magAttrs.loadedRoundBreakdown.map((b) => (
+                                            <span
+                                              key={b.ammoTypeId}
+                                              className="mono"
+                                              style={{
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: 4,
+                                                fontSize: 11,
+                                                padding: '2px 6px',
+                                                borderRadius: 4,
+                                                background: 'rgba(255,255,255,0.06)',
+                                                border: '1px solid rgba(255,255,255,0.12)',
+                                                color: '#f2eee7',
+                                              }}
+                                            >
+                                              <span className="inv-swatch" style={{ backgroundColor: b.tipColor }} />
+                                              <span>{b.shortLabelRu} ×{b.count}</span>
+                                            </span>
+                                          ))}
+                                        </div>
+                                      ) : (
+                                        <span className="inv-kv-v" style={{ color: '#9c9689' }}>{magAttrs.loadedAmmoSummaryRu}</span>
+                                      )}
+                                    </div>
+                                    <div className="inv-kv" style={{ gridColumn: '1 / -1' }}>
+                                      <span className="inv-kv-k">Какие патроны вмещает</span>
+                                      <span className="inv-kv-v" style={{ fontWeight: 400, color: '#cfcbc1' }}>
+                                        {magAttrs.compatibleAmmoNamesRu.join(', ')}
+                                      </span>
+                                    </div>
                                   </div>
                                   <div style={{ display: 'flex', gap: 6 }}>
                                     <button
@@ -2205,7 +2289,7 @@ const InventoryModalContent: React.FC<{
                                     >
                                       <span>Снарядить</span>
                                     </button>
-                                    {(it.magazineState?.rounds.length ?? 0) > 0 && (
+                                    {magAttrs.loadedRoundsCount > 0 && (
                                       <button
                                         type="button"
                                         className="btn btn-s btn-sm"
@@ -2221,10 +2305,63 @@ const InventoryModalContent: React.FC<{
                                   </div>
                                 </>
                               )}
-                              {aSpec && (
-                                <div style={{ color: 'rgba(242,238,231,0.82)' }}>
-                                  Калибр: {aSpec.caliberRu} · Масса пули: {aSpec.massGrams} г · Пробитие: {aSpec.penetration} · Экспансивность: {aSpec.expansion.toFixed(1)}x
-                                </div>
+
+                              {cartAttrs && (
+                                <>
+                                  <div className="inv-sec-row">
+                                    <span className="inv-grp-lbl">Патрон · Характеристики</span>
+                                    <span className="mono" style={{ fontSize: 11.5, color: '#e0ab45', fontWeight: 600 }}>
+                                      {cartAttrs.caliberRu} ({cartAttrs.caliberMm} мм)
+                                    </span>
+                                  </div>
+                                  <div className="inv-kv-grid inv-kv-g2">
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Калибр</span>
+                                      <span className="inv-kv-v mono" style={{ color: '#e6b85c' }}>{cartAttrs.caliberRu}</span>
+                                    </div>
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Тип пули / снаряда</span>
+                                      <span className="inv-kv-v">{cartAttrs.bulletTypeRu}</span>
+                                    </div>
+                                    <div className="inv-kv" style={{ gridColumn: '1 / -1' }}>
+                                      <span className="inv-kv-k">Форма</span>
+                                      <span className="inv-kv-v">{cartAttrs.shapeRu}</span>
+                                    </div>
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Из чего (гильза / корпус)</span>
+                                      <span className="inv-kv-v" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                        <span className="inv-swatch" style={{ backgroundColor: cartAttrs.casingColor }} />
+                                        <span>{cartAttrs.casingMaterialRu} ({cartAttrs.casingColorNameRu})</span>
+                                      </span>
+                                    </div>
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Из чего (пуля / дробь)</span>
+                                      <span className="inv-kv-v" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                        <span className="inv-swatch" style={{ backgroundColor: cartAttrs.tipColor }} />
+                                        <span>{cartAttrs.bulletMaterialRu} ({cartAttrs.tipColorNameRu})</span>
+                                      </span>
+                                    </div>
+                                    <div className="inv-kv" style={{ gridColumn: '1 / -1' }}>
+                                      <span className="inv-kv-k">Что внутри</span>
+                                      <span className="inv-kv-v" style={{ fontWeight: 400, color: '#cfcbc1' }}>
+                                        {cartAttrs.insideRu}
+                                        {cartAttrs.powderChargeGrams !== undefined ? ` · Навеска пороха: ${cartAttrs.powderChargeGrams} г` : ''}
+                                      </span>
+                                    </div>
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Масса снаряда</span>
+                                      <span className="inv-kv-v mono">
+                                        {cartAttrs.massGrams} г{cartAttrs.pelletCount > 1 ? ` × ${cartAttrs.pelletCount} шт.` : ''}
+                                      </span>
+                                    </div>
+                                    <div className="inv-kv">
+                                      <span className="inv-kv-k">Баллистика</span>
+                                      <span className="inv-kv-v mono">
+                                        Пробитие {cartAttrs.penetration} · Экспанс. {cartAttrs.expansion.toFixed(1)}× · V×{cartAttrs.velocityMult.toFixed(2)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </>
                               )}
                             </div>
                           );
@@ -2334,6 +2471,7 @@ const InventoryModalContent: React.FC<{
                           );
 
                           if (it.doughAttributes && !hasFluid && !hasHybridCapacity) return null;
+                          if ((it.cartridgeAttributes || it.magazineAttributes) && !hasFluid && !hasHybridCapacity) return null;
                           if (!hasAnySpec) return null;
 
                           return (

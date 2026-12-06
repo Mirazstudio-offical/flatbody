@@ -8,6 +8,7 @@ import { getFireModeLabelRu } from '../weaponData';
 import {
   cycleWeaponFireMode,
   getActiveHeldWeapon,
+  getReloadableHeldWeapon,
   inspectOrPumpWeapon,
   startWeaponReload,
 } from '../weaponSystem';
@@ -1429,8 +1430,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   const joystickTouchId = useRef<number | null>(null);
 
   // Twin-Stick Fire & Aim Pad State (On-foot Weapons)
-  const heldWeapon = !isInVehicle ? getActiveHeldWeapon(player) : null;
-  const heldWeaponId = heldWeapon?.item.itemId ?? null;
+  const activeWeapon = !isInVehicle ? getActiveHeldWeapon(player) : null;
+  const heldWeapon = activeWeapon || (!isInVehicle ? getReloadableHeldWeapon(player, player?.weaponRuntime?.reloadState?.hand) : null);
+  const heldWeaponId = activeWeapon?.item.itemId ?? null;
   const [isFiringPad, setIsFiringPad] = useState<boolean>(false);
   const [fireKnob, setFireKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isAdsOn, setIsAdsOn] = useState<boolean>(() => !!inputRef.current.isRightMouseDown);
@@ -2049,6 +2051,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 </div>
 
                 {/* PRIMARY COMBAT ROW: ADS TOGGLE + TWIN-STICK FIRE PAD */}
+                {activeWeapon && (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -2107,6 +2110,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                     </div>
                   </div>
                 </div>
+                )}
               </>
             )}
 

@@ -21,15 +21,19 @@ import {
   WeaponSpec,
   buildInitialMagazineState,
   buildInitialWeaponState,
+  createCartridgeItem,
+  getCartridgeAmmoTypeId,
   getFireModeLabelRu,
+  getMagazineTypeId,
   getWeaponCurrentAmmoCount,
   getWeaponEffectiveCo2,
-  isAmmoItemId,
-  isMagazineItemId,
+  isCartridgeItem,
+  isMagazineItem,
   isWeaponItemId,
   recalculateMagazineWeight,
   recalculateWeaponWeight,
   setWeaponEffectiveCo2,
+  syncMagazineAttributes,
 } from './weaponData';
 import {
   applyBallisticTraumaToAnimal,
@@ -66,6 +70,17 @@ export interface ActiveHeldWeapon {
   state: WeaponItemState;
 }
 
+function buildHeldWeaponResult(item: InventoryItem, hand: 'left' | 'right'): ActiveHeldWeapon | null {
+  if (!isWeaponItemId(item.itemId)) return null;
+  const spec = WEAPON_SPECS[item.itemId];
+  if (!spec) return null;
+  if (!item.weaponState) {
+    item.weaponState = buildInitialWeaponState(item.itemId, true);
+    recalculateWeaponWeight(item);
+  }
+  return { item, hand, spec, state: item.weaponState };
+}
+
 export function getActiveHeldWeapon(player: Player | null | undefined): ActiveHeldWeapon | null {
   if (!player) return null;
   const primaryHand: 'left' | 'right' = player.activeHand === 'left' ? 'left' : 'right';
@@ -73,25 +88,42 @@ export function getActiveHeldWeapon(player: Player | null | undefined): ActiveHe
   const primaryItem = primaryHand === 'left' ? player.leftHandItem : player.rightHandItem;
   const secondaryItem = secondaryHand === 'left' ? player.leftHandItem : player.rightHandItem;
 
-  let chosen: InventoryItem | null = null;
-  let chosenHand: 'left' | 'right' = primaryHand;
+  if (primaryItem && isWeaponItemId(primaryItem.itemId)) {
+    return buildHeldWeaponResult(primaryItem, primaryHand);
+  }
+  if (!primaryItem && secondaryItem && isWeaponItemId(secondaryItem.itemId)) {
+    return buildHeldWeaponResult(secondaryItem, secondaryHand);
+  }
+  return null;
+}
+
+/**
+ * Returns a weapon held in either hand (prioritizing preferredHand or activeHand)
+ * even if the other hand currently holds a tool, mag, cartridge, or light source.
+ */
+export function getReloadableHeldWeapon(
+  player: Player | null | undefined,
+  preferredHand?: 'left' | 'right'
+): ActiveHeldWeapon | null {
+  if (!player) return null;
+  if (preferredHand) {
+    const prefItem = preferredHand === 'left' ? player.leftHandItem : player.rightHandItem;
+    if (prefItem && isWeaponItemId(prefItem.itemId)) {
+      return buildHeldWeaponResult(prefItem, preferredHand);
+    }
+  }
+  const primaryHand: 'left' | 'right' = player.activeHand === 'left' ? 'left' : 'right';
+  const secondaryHand: 'left' | 'right' = primaryHand === 'left' ? 'right' : 'left';
+  const primaryItem = primaryHand === 'left' ? player.leftHandItem : player.rightHandItem;
+  const secondaryItem = secondaryHand === 'left' ? player.leftHandItem : player.rightHandItem;
 
   if (primaryItem && isWeaponItemId(primaryItem.itemId)) {
-    chosen = primaryItem;
-    chosenHand = primaryHand;
-  } else if (!primaryItem && secondaryItem && isWeaponItemId(secondaryItem.itemId)) {
-    chosen = secondaryItem;
-    chosenHand = secondaryHand;
+    return buildHeldWeaponResult(primaryItem, primaryHand);
   }
-  if (!chosen) return null;
-
-  const spec = WEAPON_SPECS[chosen.itemId];
-  if (!spec) return null;
-  if (!chosen.weaponState) {
-    chosen.weaponState = buildInitialWeaponState(chosen.itemId, true);
-    recalculateWeaponWeight(chosen);
+  if (secondaryItem && isWeaponItemId(secondaryItem.itemId)) {
+    return buildHeldWeaponResult(secondaryItem, secondaryHand);
   }
-  return { item: chosen, hand: chosenHand, spec, state: chosen.weaponState };
+  return null;
 }
 
 export function ensurePlayerWeaponRuntime(player: Player): PlayerWeaponRuntime {
@@ -130,63 +162,246 @@ export function ensurePlayerWeaponRuntime(player: Player): PlayerWeaponRuntime {
 }
 
 // ============================================================================
-// INVENTORY SEARCH & CONSUMPTION HELPERS FOR AMMO / MAGS / CO2
+// INVENTORY / CONTAINER / HAND SEARCH & SAFE CONSUMPTION HELPERS
 // ============================================================================
 
-function findLooseAmmoIndex(player: Player, compatibleAmmoIds: string[], preferredId?: string): number {
-  if (preferredId && compatibleAmmoIds.includes(preferredId)) {
-    const idx = player.inventory.findIndex(
-      (it) => it?.itemId === preferredId && (it.count ?? 1) > 0
-    );
-    if (idx !== -1) return idx;
+type StorageLocation =
+  | { kind: 'inventory'; slotIndex: number; item: InventoryItem }
+  | { kind: 'container'; parent: InventoryItem; contentIndex: number; item: InventoryItem }
+  | { kind: 'hand'; hand: 'left' | 'right'; item: InventoryItem };
+
+function collectPlayerStorageSources(
+  player: Player,
+  excludeHands?: ('left' | 'right')[]
+): StorageLocation[] {
+  const result: StorageLocation[] = [];
+  const pushNested = (parent: InventoryItem) => {
+    if (!parent.contents || parent.contents.length === 0) return;
+    for (let ci = 0; ci < parent.contents.length; ci++) {
+      const child = parent.contents[ci];
+      if (!child) continue;
+      result.push({ kind: 'container', parent, contentIndex: ci, item: child });
+      if (child.contents && child.contents.length > 0) {
+        pushNested(child);
+      }
+    }
+  };
+
+  if (player.inventory) {
+    for (let i = 0; i < player.inventory.length; i++) {
+      const it = player.inventory[i];
+      if (!it) continue;
+      result.push({ kind: 'inventory', slotIndex: i, item: it });
+      pushNested(it);
+    }
   }
-  for (const aid of compatibleAmmoIds) {
-    const idx = player.inventory.findIndex(
-      (it) => it?.itemId === aid && (it.count ?? 1) > 0
-    );
-    if (idx !== -1) return idx;
-  }
-  return -1;
+
+  const checkHand = (h: 'left' | 'right') => {
+    if (excludeHands?.includes(h)) return;
+    const hItem = h === 'left' ? player.leftHandItem : player.rightHandItem;
+    if (!hItem) return;
+    result.push({ kind: 'hand', hand: h, item: hItem });
+    pushNested(hItem);
+  };
+  checkHand('left');
+  checkHand('right');
+
+  return result;
 }
 
-function consumeOneLooseRound(player: Player, compatibleAmmoIds: string[], preferredId?: string): string | null {
-  const idx = findLooseAmmoIndex(player, compatibleAmmoIds, preferredId);
-  if (idx === -1) return null;
-  const item = player.inventory[idx];
-  const ammoId = item.itemId;
-  const currentCount = item.count ?? 1;
-  if (currentCount <= 1) {
-    player.inventory.splice(idx, 1);
-  } else {
-    item.count = currentCount - 1;
-    const spec = AMMO_SPECS[ammoId];
-    if (spec) {
-      item.weight = Number((spec.unitWeightKg * item.count).toFixed(3));
+function removeItemAtStorageLocation(player: Player, loc: StorageLocation): InventoryItem | null {
+  if (loc.kind === 'inventory') {
+    const it = player.inventory[loc.slotIndex] || null;
+    player.inventory[loc.slotIndex] = null as any;
+    return it;
+  }
+  if (loc.kind === 'container') {
+    if (!loc.parent.contents) return null;
+    const [removed] = loc.parent.contents.splice(loc.contentIndex, 1);
+    return removed || null;
+  }
+  if (loc.kind === 'hand') {
+    if (loc.hand === 'left') {
+      const it = player.leftHandItem || null;
+      player.leftHandItem = null;
+      return it;
     }
+    const it = player.rightHandItem || null;
+    player.rightHandItem = null;
+    return it;
+  }
+  return null;
+}
+
+function dropItemNearPlayer(player: Player, world: GameWorld | undefined, item: InventoryItem): void {
+  if (!world) return;
+  if (!world.groundItems) world.groundItems = [];
+  const angle = player.angle || 0;
+  world.groundItems.push({
+    id: `ground_${item.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    x: player.x + Math.cos(angle) * 14,
+    y: player.y + Math.sin(angle) * 14,
+    item,
+    spawnTime: Date.now(),
+  });
+}
+
+function placeEjectedMagazineSafely(
+  player: Player,
+  world: GameWorld | undefined,
+  mag: InventoryItem,
+  vacatedLoc?: StorageLocation | null,
+  weaponHand?: 'left' | 'right'
+): void {
+  // 1. Try putting back into the exact vacated slot/container/hand from which the new mag came
+  if (vacatedLoc) {
+    if (vacatedLoc.kind === 'inventory' && !player.inventory[vacatedLoc.slotIndex]) {
+      player.inventory[vacatedLoc.slotIndex] = mag;
+      addPlayerNotification(player, `Старый магазин убран (${mag.nameRu})`, 'pickup');
+      return;
+    }
+    if (vacatedLoc.kind === 'container' && vacatedLoc.parent.contents) {
+      vacatedLoc.parent.contents.push(mag);
+      addPlayerNotification(player, `Старый магазин убран в ${vacatedLoc.parent.nameRu}`, 'pickup');
+      return;
+    }
+    if (vacatedLoc.kind === 'hand') {
+      const handBusy = vacatedLoc.hand === 'left' ? player.leftHandItem : player.rightHandItem;
+      if (!handBusy) {
+        if (vacatedLoc.hand === 'left') player.leftHandItem = mag;
+        else player.rightHandItem = mag;
+        return;
+      }
+    }
+  }
+
+  // 2. Try clothing pockets without hijacking hands
+  if (addItemToPlayer(player, mag, { preferPockets: true, skipHands: true })) {
+    return;
+  }
+
+  // 3. Try other hand (never overwrite the weapon hand!)
+  const otherHand: 'left' | 'right' = weaponHand === 'left' ? 'right' : 'left';
+  if (weaponHand) {
+    const otherOccupied = otherHand === 'left' ? player.leftHandItem : player.rightHandItem;
+    if (!otherOccupied) {
+      if (otherHand === 'left') player.leftHandItem = mag;
+      else player.rightHandItem = mag;
+      addPlayerNotification(player, `Магазин в ${otherHand === 'left' ? 'левой' : 'правой'} руке`, 'info');
+      return;
+    }
+  } else if (addItemToPlayer(player, mag, { preferPockets: true })) {
+    return;
+  }
+
+  // 4. Fallback: drop on ground so the magazine is NEVER silently lost
+  dropItemNearPlayer(player, world, mag);
+  addPlayerNotification(player, `Магазин сброшен на землю (${mag.nameRu})`, 'info');
+}
+
+function findLooseAmmoLocation(
+  player: Player,
+  compatibleAmmoIds: string[],
+  preferredId?: string,
+  excludeHands?: ('left' | 'right')[]
+): StorageLocation | null {
+  const sources = collectPlayerStorageSources(player, excludeHands);
+  const matchLocation = (targetAid: string): StorageLocation | null => {
+    for (const loc of sources) {
+      if (!isCartridgeItem(loc.item)) continue;
+      if ((loc.item.count ?? 1) <= 0) continue;
+      const aid = getCartridgeAmmoTypeId(loc.item);
+      if (aid === targetAid) return loc;
+    }
+    return null;
+  };
+
+  if (preferredId && compatibleAmmoIds.includes(preferredId)) {
+    const pref = matchLocation(preferredId);
+    if (pref) return pref;
+  }
+  for (const aid of compatibleAmmoIds) {
+    const found = matchLocation(aid);
+    if (found) return found;
+  }
+  return null;
+}
+
+function consumeOneLooseRound(
+  player: Player,
+  compatibleAmmoIds: string[],
+  preferredId?: string,
+  excludeHands?: ('left' | 'right')[]
+): string | null {
+  const loc = findLooseAmmoLocation(player, compatibleAmmoIds, preferredId, excludeHands);
+  if (!loc) return null;
+  const ammoId = getCartridgeAmmoTypeId(loc.item);
+  if (!ammoId) return null;
+  const spec = AMMO_SPECS[ammoId];
+  const currentCount = loc.item.count ?? 1;
+  if (currentCount <= 1) {
+    removeItemAtStorageLocation(player, loc);
+  } else {
+    loc.item.count = currentCount - 1;
+    // Keep unit weight consistent so getItemTotalWeight(item) stays unitWeight * count
+    if (spec) loc.item.weight = spec.unitWeightKg;
   }
   return ammoId;
 }
 
-function findBestCompatibleMagIndex(player: Player, compatibleMagIds: string[]): number {
-  let bestIdx = -1;
+function findCo2CartridgeLocation(
+  player: Player,
+  excludeHands?: ('left' | 'right')[]
+): StorageLocation | null {
+  const sources = collectPlayerStorageSources(player, excludeHands);
+  return (
+    sources.find((loc) => loc.item.itemId === 'co2_cartridge_12g' && (loc.item.count ?? 1) > 0) || null
+  );
+}
+
+function consumeOneCo2Cartridge(player: Player, excludeHands?: ('left' | 'right')[]): boolean {
+  const loc = findCo2CartridgeLocation(player, excludeHands);
+  if (!loc) return false;
+  const currentCount = loc.item.count ?? 1;
+  if (currentCount <= 1) {
+    removeItemAtStorageLocation(player, loc);
+  } else {
+    loc.item.count = currentCount - 1;
+  }
+  return true;
+}
+
+function findBestCompatibleMagLocation(
+  player: Player,
+  compatibleMagIds: string[],
+  excludeHands?: ('left' | 'right')[],
+  allowEmpty: boolean = false
+): StorageLocation | null {
+  const sources = collectPlayerStorageSources(player, excludeHands);
+  let bestLoc: StorageLocation | null = null;
   let bestRounds = -1;
   let bestCo2 = -1;
-  for (let i = 0; i < player.inventory.length; i++) {
-    const it = player.inventory[i];
-    if (!it) continue; // empty inventory slot
-    if (!compatibleMagIds.includes(it.itemId)) continue;
-    if (!it.magazineState) {
-      it.magazineState = buildInitialMagazineState(it.itemId, false);
+
+  for (const loc of sources) {
+    if (!isMagazineItem(loc.item)) continue;
+    const mTypeId = getMagazineTypeId(loc.item);
+    if (!mTypeId || !compatibleMagIds.includes(mTypeId)) continue;
+    if (!loc.item.magazineState) {
+      loc.item.magazineState = buildInitialMagazineState(mTypeId, false);
+      syncMagazineAttributes(loc.item);
     }
-    const r = it.magazineState.rounds.length;
-    const co2 = it.magazineState.hasIntegratedCo2 ? (it.magazineState.co2Pressure ?? 0) : 100;
+    const r = loc.item.magazineState.rounds.length;
+    const co2 = loc.item.magazineState.hasIntegratedCo2 ? (loc.item.magazineState.co2Pressure ?? 0) : 100;
     if (r > bestRounds || (r === bestRounds && co2 > bestCo2)) {
       bestRounds = r;
       bestCo2 = co2;
-      bestIdx = i;
+      bestLoc = loc;
     }
   }
-  return bestRounds > 0 ? bestIdx : -1;
+  if (!bestLoc) return null;
+  if (!allowEmpty && bestRounds <= 0 && bestCo2 <= 0) return null;
+  if (!allowEmpty && bestRounds <= 0) return null;
+  return bestLoc;
 }
 
 // ============================================================================
@@ -198,16 +413,21 @@ export function loadMagazineFromInventory(
   magItem: InventoryItem,
   specificAmmoId?: string
 ): { loadedCount: number; messageRu: string } {
-  if (!isMagazineItemId(magItem.itemId)) {
+  if (!isMagazineItem(magItem)) {
     return { loadedCount: 0, messageRu: 'Этот предмет не является магазином.' };
   }
-  const magSpec = MAGAZINE_SPECS[magItem.itemId];
+  const magTypeId = getMagazineTypeId(magItem);
+  const magSpec = magTypeId ? MAGAZINE_SPECS[magTypeId] : null;
+  if (!magSpec) {
+    return { loadedCount: 0, messageRu: 'Неизвестная модель магазина.' };
+  }
   if (!magItem.magazineState) {
-    magItem.magazineState = buildInitialMagazineState(magItem.itemId, false);
+    magItem.magazineState = buildInitialMagazineState(magSpec.id, false);
   }
   const ms = magItem.magazineState;
   const freeSlots = ms.capacity - ms.rounds.length;
   if (freeSlots <= 0) {
+    syncMagazineAttributes(magItem);
     return { loadedCount: 0, messageRu: `Магазин уже полностью снаряжён (${ms.rounds.length}/${ms.capacity}).` };
   }
 
@@ -241,11 +461,12 @@ export function unloadMagazineToInventory(
   player: Player,
   magItem: InventoryItem
 ): { unloadedCount: number; messageRu: string } {
-  if (!isMagazineItemId(magItem.itemId) || !magItem.magazineState) {
+  if (!isMagazineItem(magItem) || !magItem.magazineState) {
     return { unloadedCount: 0, messageRu: 'Магазин пуст.' };
   }
   const ms = magItem.magazineState;
   if (ms.rounds.length === 0) {
+    syncMagazineAttributes(magItem);
     return { unloadedCount: 0, messageRu: 'В магазине нет патронов.' };
   }
 
@@ -257,7 +478,7 @@ export function unloadMagazineToInventory(
 
   let total = 0;
   for (const [aid, cnt] of counts.entries()) {
-    const pack = createItem(aid, cnt);
+    const pack = createCartridgeItem(aid, cnt);
     addItemToPlayer(player, pack, { preferPockets: true });
     total += cnt;
   }
@@ -269,9 +490,10 @@ export function unloadMagazineToInventory(
 
 export function ejectWeaponMagazine(
   player: Player,
-  targetWeaponItem?: InventoryItem
+  targetWeaponItem?: InventoryItem,
+  world?: GameWorld
 ): { ok: boolean; messageRu: string } {
-  const held = targetWeaponItem ? null : getActiveHeldWeapon(player);
+  const held = targetWeaponItem ? null : getReloadableHeldWeapon(player);
   const wpnItem = targetWeaponItem || held?.item;
   if (!wpnItem || !wpnItem.weaponState) {
     return { ok: false, messageRu: 'Оружие не выбрано.' };
@@ -284,7 +506,8 @@ export function ejectWeaponMagazine(
   const mag = ws.insertedMag;
   ws.insertedMag = null;
   recalculateWeaponWeight(wpnItem);
-  addItemToPlayer(player, mag, { preferPockets: true });
+  syncMagazineAttributes(mag);
+  placeEjectedMagazineSafely(player, world, mag, null, held?.hand);
   sound.playWeaponMechanical('mag_out', 0.95);
   const cnt = mag.magazineState?.rounds.length ?? 0;
   const cap = mag.magazineState?.capacity ?? 0;
@@ -295,14 +518,14 @@ export function installCo2IntoWeapon(
   player: Player,
   targetWeaponItem?: InventoryItem
 ): { ok: boolean; messageRu: string } {
-  const held = targetWeaponItem ? null : getActiveHeldWeapon(player);
+  const held = targetWeaponItem ? null : getReloadableHeldWeapon(player);
   let wpnItem = targetWeaponItem || held?.item || null;
-  if (!wpnItem) {
-    // Look in inventory for a CO2 weapon needing gas
+  if (!wpnItem || WEAPON_SPECS[wpnItem.itemId]?.propellant !== 'co2_12g') {
+    const sources = collectPlayerStorageSources(player);
     wpnItem =
-      player.inventory.find(
-        (it) => !!it && isWeaponItemId(it.itemId) && WEAPON_SPECS[it.itemId]?.propellant === 'co2_12g'
-      ) || null;
+      sources.find(
+        (loc) => isWeaponItemId(loc.item.itemId) && WEAPON_SPECS[loc.item.itemId]?.propellant === 'co2_12g'
+      )?.item || null;
   }
   if (!wpnItem || !isWeaponItemId(wpnItem.itemId)) {
     return { ok: false, messageRu: 'Возьмите в руки или держите при себе CO2-пневматику.' };
@@ -315,11 +538,7 @@ export function installCo2IntoWeapon(
     wpnItem.weaponState = buildInitialWeaponState(wpnItem.itemId, false);
   }
   const ws = wpnItem.weaponState;
-  if (ws.insertedMag?.magazineState?.hasIntegratedCo2) {
-    ws.insertedMag.magazineState.co2Pressure = 100;
-  } else {
-    ws.co2Pressure = 100;
-  }
+  setWeaponEffectiveCo2(ws, 100);
   ws.co2TempPenalty = 0;
   sound.playWeaponMechanical('co2_pierce', 1.0);
   return { ok: true, messageRu: `Установлен новый баллончик CO2 12г в ${spec.shortNameRu} (100%).` };
@@ -329,13 +548,14 @@ export function pumpPcpWeapon(
   player: Player,
   targetWeaponItem?: InventoryItem
 ): { ok: boolean; messageRu: string } {
-  const held = targetWeaponItem ? null : getActiveHeldWeapon(player);
+  const held = targetWeaponItem ? null : getReloadableHeldWeapon(player);
   let wpnItem = targetWeaponItem || held?.item || null;
-  if (!wpnItem) {
+  if (!wpnItem || WEAPON_SPECS[wpnItem.itemId]?.propellant !== 'pcp_tank') {
+    const sources = collectPlayerStorageSources(player);
     wpnItem =
-      player.inventory.find(
-        (it) => !!it && isWeaponItemId(it.itemId) && WEAPON_SPECS[it.itemId]?.propellant === 'pcp_tank'
-      ) || null;
+      sources.find(
+        (loc) => isWeaponItemId(loc.item.itemId) && WEAPON_SPECS[loc.item.itemId]?.propellant === 'pcp_tank'
+      )?.item || null;
   }
   if (!wpnItem || !isWeaponItemId(wpnItem.itemId)) {
     return { ok: false, messageRu: 'Нет PCP-винтовки в руках или инвентаре.' };
@@ -374,14 +594,17 @@ export function cleanWeaponWithOil(
   player: Player,
   targetWeaponItem?: InventoryItem
 ): { ok: boolean; messageRu: string } {
-  const held = targetWeaponItem ? null : getActiveHeldWeapon(player);
+  const held = targetWeaponItem ? null : getReloadableHeldWeapon(player);
   let wpnItem = targetWeaponItem || held?.item || null;
   if (!wpnItem) {
+    const sources = collectPlayerStorageSources(player);
     wpnItem =
-      player.inventory.find(
-        (it) => !!it && isWeaponItemId(it.itemId) && ((it.weaponState?.fouling ?? 0) > 5 || it.weaponState?.isJammed)
-      ) ||
-      player.inventory.find((it) => !!it && isWeaponItemId(it.itemId)) ||
+      sources.find(
+        (loc) =>
+          isWeaponItemId(loc.item.itemId) &&
+          ((loc.item.weaponState?.fouling ?? 0) > 5 || loc.item.weaponState?.isJammed)
+      )?.item ||
+      sources.find((loc) => isWeaponItemId(loc.item.itemId))?.item ||
       null;
   }
   if (!wpnItem || !isWeaponItemId(wpnItem.itemId)) {
@@ -402,7 +625,7 @@ export function cleanWeaponWithOil(
 // ============================================================================
 
 export function cycleWeaponFireMode(player: Player): void {
-  const active = getActiveHeldWeapon(player);
+  const active = getReloadableHeldWeapon(player);
   if (!active) return;
   const { spec, state } = active;
   if (spec.fireModes.length <= 1) return;
@@ -420,7 +643,7 @@ export function cycleWeaponFireMode(player: Player): void {
 }
 
 export function inspectOrPumpWeapon(player: Player): void {
-  const active = getActiveHeldWeapon(player);
+  const active = getReloadableHeldWeapon(player);
   if (!active) return;
   const { item, spec, state } = active;
   const runtime = ensurePlayerWeaponRuntime(player);
@@ -442,6 +665,7 @@ export function inspectOrPumpWeapon(player: Player): void {
       phase: 'pump_air',
       hand: active.hand,
       weaponItemId: item.itemId,
+      weaponItemUid: item.id,
       progress: 0,
       duration: 0.38,
       labelRu: `Накачка (${cur + 1}/${maxPumps})`,
@@ -475,7 +699,7 @@ export function inspectOrPumpWeapon(player: Player): void {
 }
 
 export function startWeaponReload(player: Player, _world?: GameWorld): void {
-  const active = getActiveHeldWeapon(player);
+  const active = getReloadableHeldWeapon(player);
   if (!active) return;
   const { item, hand, spec, state } = active;
   const runtime = ensurePlayerWeaponRuntime(player);
@@ -487,6 +711,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
       phase: 'clear_jam',
       hand,
       weaponItemId: item.itemId,
+      weaponItemUid: item.id,
       progress: 0,
       duration: Math.max(0.7, spec.reloadRackSec * 1.45),
       labelRu: 'Устранение задержки',
@@ -497,12 +722,12 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
 
   // 2. If CO2 weapon has depleted cartridge and player has a fresh 12g CO2 cartridge -> swap CO2
   if (spec.propellant === 'co2_12g' && getWeaponEffectiveCo2(state) <= 2) {
-    const co2Idx = player.inventory.findIndex((it) => it?.itemId === 'co2_cartridge_12g' && (it.count ?? 1) > 0);
-    if (co2Idx !== -1) {
+    if (findCo2CartridgeLocation(player, [hand])) {
       runtime.reloadState = {
         phase: 'swap_co2',
         hand,
         weaponItemId: item.itemId,
+        weaponItemUid: item.id,
         progress: 0,
         duration: 1.55,
         labelRu: 'Замена баллончика CO2',
@@ -523,7 +748,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
       return;
     }
     const needAmmo = !state.chamberedAmmoId;
-    if (needAmmo && findLooseAmmoIndex(player, spec.compatibleAmmoIds) === -1) {
+    if (needAmmo && !findLooseAmmoLocation(player, spec.compatibleAmmoIds, undefined, [hand])) {
       addPlayerNotification(player, `Нет пулек (${spec.caliberRu}) в инвентаре`, 'warning');
       return;
     }
@@ -531,6 +756,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
       phase: 'break_barrel',
       hand,
       weaponItemId: item.itemId,
+      weaponItemUid: item.id,
       progress: 0,
       duration: spec.shellLoadSec || 1.35,
       labelRu: spec.propellant === 'spring_piston' ? 'Взведение и зарядка пули' : 'Зарядка пули в казённик',
@@ -546,7 +772,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
       addPlayerNotification(player, 'Оба ствола уже заряжены (2/2)', 'info');
       return;
     }
-    if (findLooseAmmoIndex(player, spec.compatibleAmmoIds) === -1) {
+    if (!findLooseAmmoLocation(player, spec.compatibleAmmoIds, undefined, [hand])) {
       addPlayerNotification(player, `Нет патронов ${spec.caliberRu} в инвентаре`, 'warning');
       return;
     }
@@ -554,6 +780,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
       phase: 'break_barrel',
       hand,
       weaponItemId: item.itemId,
+      weaponItemUid: item.id,
       progress: 0,
       duration: 0.72,
       labelRu: 'Перелом стволов',
@@ -570,7 +797,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
       addPlayerNotification(player, `Барабан полон (${rounds.length}/${cap})`, 'info');
       return;
     }
-    if (findLooseAmmoIndex(player, spec.compatibleAmmoIds) === -1) {
+    if (!findLooseAmmoLocation(player, spec.compatibleAmmoIds, undefined, [hand])) {
       addPlayerNotification(player, `Нет патронов ${spec.caliberRu} в инвентаре`, 'warning');
       return;
     }
@@ -579,6 +806,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
         phase: 'eject_shells',
         hand,
         weaponItemId: item.itemId,
+        weaponItemUid: item.id,
         progress: 0,
         duration: 0.7,
         labelRu: 'Экстракция гильз',
@@ -589,6 +817,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
         phase: 'load_shell',
         hand,
         weaponItemId: item.itemId,
+        weaponItemUid: item.id,
         progress: 0,
         duration: spec.shellLoadSec || 0.45,
         labelRu: `Зарядка барабана (${rounds.length}/${cap})`,
@@ -611,6 +840,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
         phase: 'rack_bolt',
         hand,
         weaponItemId: item.itemId,
+        weaponItemUid: item.id,
         progress: 0,
         duration: spec.reloadRackSec,
         labelRu: 'Досылание патрона',
@@ -618,7 +848,20 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
       sound.playWeaponMechanical('bolt_rack', 0.95);
       return;
     }
-    if (findLooseAmmoIndex(player, spec.compatibleAmmoIds) === -1) {
+    if (!findLooseAmmoLocation(player, spec.compatibleAmmoIds, undefined, [hand])) {
+      if (rounds.length > 0 && !state.chamberedAmmoId) {
+        runtime.reloadState = {
+          phase: 'rack_bolt',
+          hand,
+          weaponItemId: item.itemId,
+          weaponItemUid: item.id,
+          progress: 0,
+          duration: spec.reloadRackSec,
+          labelRu: 'Досылание патрона',
+        };
+        sound.playWeaponMechanical('bolt_rack', 0.95);
+        return;
+      }
       addPlayerNotification(player, `Нет патронов ${spec.caliberRu} в инвентаре`, 'warning');
       return;
     }
@@ -626,6 +869,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
       phase: 'load_shell',
       hand,
       weaponItemId: item.itemId,
+      weaponItemUid: item.id,
       progress: 0,
       duration: spec.shellLoadSec || 0.48,
       wasChamberEmpty: !state.chamberedAmmoId,
@@ -636,23 +880,44 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
   }
 
   // 7. Detachable magazine / rotary drum / linear clip
-  const bestMagIdx = findBestCompatibleMagIndex(player, spec.compatibleMagIds);
   const currentMag = state.insertedMag;
   const currentMagCount = currentMag?.magazineState?.rounds.length ?? 0;
   const currentMagCap = currentMag?.magazineState?.capacity ?? 0;
+  const currentCo2 = getWeaponEffectiveCo2(state);
+  const hasLooseAmmo = findLooseAmmoLocation(player, spec.compatibleAmmoIds, undefined, [hand]) !== null;
 
-  if (bestMagIdx !== -1) {
-    const targetMag = player.inventory[bestMagIdx];
+  // Prefer loaded spare mags; if no inserted mag and player has loose ammo, also allow installing an empty mag
+  const loadedSpareLoc = findBestCompatibleMagLocation(player, spec.compatibleMagIds, [hand], false);
+  const anySpareLoc = loadedSpareLoc || (!currentMag && hasLooseAmmo ? findBestCompatibleMagLocation(player, spec.compatibleMagIds, [hand], true) : null);
+  const spareRounds = anySpareLoc?.item.magazineState?.rounds.length ?? -1;
+  const spareCo2 = anySpareLoc?.item.magazineState?.hasIntegratedCo2
+    ? (anySpareLoc.item.magazineState.co2Pressure ?? 0)
+    : 100;
+
+  const shouldSwapMag = Boolean(
+    anySpareLoc && (
+      !currentMag ||
+      spareRounds > currentMagCount ||
+      (spec.propellant === 'co2_12g' &&
+        currentMag?.magazineState?.hasIntegratedCo2 &&
+        currentCo2 <= 2 &&
+        spareRounds > 0 &&
+        spareCo2 > 15)
+    )
+  );
+
+  if (shouldSwapMag && anySpareLoc) {
     const wasChamberEmpty = spec.weaponClass === 'firearm' ? !state.chamberedAmmoId : false;
     if (currentMag) {
       runtime.reloadState = {
         phase: 'eject_mag',
         hand,
         weaponItemId: item.itemId,
+        weaponItemUid: item.id,
         progress: 0,
         duration: spec.reloadMagOutSec,
-        targetMagInvIndex: bestMagIdx,
-        targetMagItemId: targetMag.id,
+        targetMagInvIndex: anySpareLoc.kind === 'inventory' ? anySpareLoc.slotIndex : undefined,
+        targetMagItemId: anySpareLoc.item.id,
         wasChamberEmpty,
         labelRu: 'Смена магазина',
       };
@@ -662,10 +927,11 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
         phase: 'insert_mag',
         hand,
         weaponItemId: item.itemId,
+        weaponItemUid: item.id,
         progress: 0,
         duration: spec.reloadMagInSec,
-        targetMagInvIndex: bestMagIdx,
-        targetMagItemId: targetMag.id,
+        targetMagInvIndex: anySpareLoc.kind === 'inventory' ? anySpareLoc.slotIndex : undefined,
+        targetMagItemId: anySpareLoc.item.id,
         wasChamberEmpty,
         labelRu: 'Установка магазина',
       };
@@ -674,21 +940,20 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
     return;
   }
 
-  // No spare loaded magazine -> if current mag has room and loose ammo exists, top up current mag directly!
-  if (currentMag && currentMag.magazineState && currentMagCount < currentMagCap) {
-    if (findLooseAmmoIndex(player, spec.compatibleAmmoIds) !== -1) {
-      runtime.reloadState = {
-        phase: 'load_shell',
-        hand,
-        weaponItemId: item.itemId,
-        progress: 0,
-        duration: Math.max(0.28, spec.reloadMagInSec * 0.45),
-        wasChamberEmpty: spec.weaponClass === 'firearm' ? !state.chamberedAmmoId : false,
-        labelRu: `Снаряжение магазина (${currentMagCount}/${currentMagCap})`,
-      };
-      sound.playWeaponMechanical('shell_insert', 0.85);
-      return;
-    }
+  // Top up current magazine directly if it has room and player carries loose rounds
+  if (currentMag && currentMag.magazineState && currentMagCount < currentMagCap && hasLooseAmmo) {
+    runtime.reloadState = {
+      phase: 'load_shell',
+      hand,
+      weaponItemId: item.itemId,
+      weaponItemUid: item.id,
+      progress: 0,
+      duration: Math.max(0.28, spec.reloadMagInSec * 0.45),
+      wasChamberEmpty: spec.weaponClass === 'firearm' ? !state.chamberedAmmoId : false,
+      labelRu: `Снаряжение магазина (${currentMagCount}/${currentMagCap})`,
+    };
+    sound.playWeaponMechanical('shell_insert', 0.85);
+    return;
   }
 
   // If mag has ammo and firearm chamber is empty -> rack bolt!
@@ -697,6 +962,7 @@ export function startWeaponReload(player: Player, _world?: GameWorld): void {
       phase: 'rack_bolt',
       hand,
       weaponItemId: item.itemId,
+      weaponItemUid: item.id,
       progress: 0,
       duration: spec.reloadRackSec,
       labelRu: 'Передёргивание затвора',
@@ -1268,6 +1534,14 @@ function attemptFireWeapon(
 // MAIN PLAYER WEAPON TICK (AIMING, RELOAD PROGRESSION, BOLT CYCLE, FIRING)
 // ============================================================================
 
+function flushPendingEjectedMag(player: Player, runtime: PlayerWeaponRuntime, world?: GameWorld): void {
+  const pending = runtime.reloadState?.ejectedMag;
+  if (pending && runtime.reloadState) {
+    runtime.reloadState.ejectedMag = null;
+    placeEjectedMagazineSafely(player, world, pending, null, runtime.reloadState.hand);
+  }
+}
+
 export function updatePlayerWeaponSystem(
   player: Player,
   world: GameWorld,
@@ -1279,12 +1553,14 @@ export function updatePlayerWeaponSystem(
 ): void {
   const runtime = ensurePlayerWeaponRuntime(player);
   const active = getActiveHeldWeapon(player);
+  const reloadable = active || getReloadableHeldWeapon(player, runtime.reloadState?.hand);
 
   // Decay flash & cooldown timers even if weapon stowed
   if (runtime.muzzleFlashTimer > 0) runtime.muzzleFlashTimer = Math.max(0, runtime.muzzleFlashTimer - dt);
   if (runtime.fireCooldown > 0) runtime.fireCooldown = Math.max(0, runtime.fireCooldown - dt);
 
-  if (!active || player.isInVehicle) {
+  if (!reloadable || player.isInVehicle) {
+    flushPendingEjectedMag(player, runtime, world);
     runtime.isAiming = false;
     runtime.aimProgress = Math.max(0, runtime.aimProgress - dt * 5);
     runtime.isHoldingBreath = false;
@@ -1294,7 +1570,7 @@ export function updatePlayerWeaponSystem(
     return;
   }
 
-  const { item, hand, spec, state } = active;
+  const { item, hand, spec, state } = reloadable;
 
   // Passive thermal cooling & CO2 bulb re-warming
   if (state.barrelTempC > 20) {
@@ -1304,8 +1580,14 @@ export function updatePlayerWeaponSystem(
     state.co2TempPenalty = Math.max(0, (state.co2TempPenalty || 0) - 0.08 * dt);
   }
 
-  // Validate active reload still matches current held weapon
-  if (runtime.reloadState && (runtime.reloadState.weaponItemId !== item.itemId || runtime.reloadState.hand !== hand)) {
+  // Validate active reload still matches current held weapon (match by UID if present, itemId, hand)
+  if (
+    runtime.reloadState &&
+    (runtime.reloadState.weaponItemId !== item.itemId ||
+      runtime.reloadState.hand !== hand ||
+      (runtime.reloadState.weaponItemUid && runtime.reloadState.weaponItemUid !== item.id))
+  ) {
+    flushPendingEjectedMag(player, runtime, world);
     runtime.reloadState = null;
   }
 
@@ -1329,6 +1611,7 @@ export function updatePlayerWeaponSystem(
         }
       }
       state.isCocked = true;
+      recalculateWeaponWeight(item);
     }
   }
 
@@ -1337,8 +1620,17 @@ export function updatePlayerWeaponSystem(
     const rs = runtime.reloadState;
     rs.progress += dt / Math.max(0.08, rs.duration);
     if (rs.progress >= 1) {
-      advanceReloadStage(player, world, active, runtime);
+      advanceReloadStage(player, world, reloadable, runtime);
     }
+  }
+
+  if (!active || active.item.id !== item.id) {
+    runtime.isAiming = false;
+    runtime.aimProgress = Math.max(0, runtime.aimProgress - dt * 5);
+    runtime.isHoldingBreath = false;
+    runtime.burstShotsLeft = 0;
+    runtime.triggerWasDown = false;
+    return;
   }
 
   // Physiological aiming & sway
@@ -1414,17 +1706,14 @@ function advanceReloadStage(
           state.chamberedAmmoId = state.internalRounds.pop()!;
         }
       }
+      recalculateWeaponWeight(item);
       runtime.reloadState = null;
       addPlayerNotification(player, `${spec.shortNameRu}: задержка устранена`, 'info');
       break;
     }
 
     case 'swap_co2': {
-      const idx = player.inventory.findIndex((it) => it?.itemId === 'co2_cartridge_12g' && (it.count ?? 1) > 0);
-      if (idx !== -1) {
-        const co2Item = player.inventory[idx];
-        if ((co2Item.count ?? 1) <= 1) player.inventory.splice(idx, 1);
-        else co2Item.count = (co2Item.count ?? 1) - 1;
+      if (consumeOneCo2Cartridge(player, [active.hand])) {
         setWeaponEffectiveCo2(state, 100);
         state.co2TempPenalty = 0;
         sound.playWeaponMechanical('co2_pierce', 1.0);
@@ -1446,7 +1735,7 @@ function advanceReloadStage(
     case 'break_barrel': {
       if (spec.feedType === 'break_single') {
         if (!state.chamberedAmmoId) {
-          const aid = consumeOneLooseRound(player, spec.compatibleAmmoIds);
+          const aid = consumeOneLooseRound(player, spec.compatibleAmmoIds, undefined, [active.hand]);
           if (aid) state.chamberedAmmoId = aid;
         }
         if (spec.propellant === 'spring_piston') state.isCocked = true;
@@ -1464,6 +1753,7 @@ function advanceReloadStage(
           phase: 'load_shell',
           hand: active.hand,
           weaponItemId: item.itemId,
+          weaponItemUid: item.id,
           progress: 0,
           duration: spec.shellLoadSec || 0.55,
           labelRu: 'Зарядка стволов',
@@ -1484,11 +1774,12 @@ function advanceReloadStage(
       state.spentShellsInCylinder = 0;
       const rounds = state.internalRounds || (state.internalRounds = []);
       const cap = spec.internalCapacity || 6;
-      if (rounds.length < cap && findLooseAmmoIndex(player, spec.compatibleAmmoIds) !== -1) {
+      if (rounds.length < cap && findLooseAmmoLocation(player, spec.compatibleAmmoIds, undefined, [active.hand])) {
         runtime.reloadState = {
           phase: 'load_shell',
           hand: active.hand,
           weaponItemId: item.itemId,
+          weaponItemUid: item.id,
           progress: 0,
           duration: spec.shellLoadSec || 0.45,
           labelRu: `Зарядка барабана (${rounds.length}/${cap})`,
@@ -1502,14 +1793,14 @@ function advanceReloadStage(
 
     case 'load_shell': {
       if (spec.feedType === 'break_double') {
-        const aid = consumeOneLooseRound(player, spec.compatibleAmmoIds);
+        const aid = consumeOneLooseRound(player, spec.compatibleAmmoIds, undefined, [active.hand]);
         if (aid) {
           if (!state.chamberedAmmoId) state.chamberedAmmoId = aid;
           else if (!state.secondChamberAmmoId) state.secondChamberAmmoId = aid;
         }
         recalculateWeaponWeight(item);
         const hasBoth = !!(state.chamberedAmmoId && state.secondChamberAmmoId);
-        if (!hasBoth && findLooseAmmoIndex(player, spec.compatibleAmmoIds) !== -1) {
+        if (!hasBoth && findLooseAmmoLocation(player, spec.compatibleAmmoIds, undefined, [active.hand])) {
           rs.progress = 0;
           sound.playWeaponMechanical('shell_insert', 0.9);
         } else {
@@ -1522,12 +1813,12 @@ function advanceReloadStage(
       if (spec.feedType === 'cylinder' || spec.feedType === 'internal_tube' || spec.feedType === 'internal_mag') {
         const cap = spec.internalCapacity || 5;
         const rounds = state.internalRounds || (state.internalRounds = []);
-        const aid = consumeOneLooseRound(player, spec.compatibleAmmoIds);
+        const aid = consumeOneLooseRound(player, spec.compatibleAmmoIds, undefined, [active.hand]);
         if (aid && rounds.length < cap) {
           rounds.push(aid);
           recalculateWeaponWeight(item);
         }
-        if (rounds.length < cap && findLooseAmmoIndex(player, spec.compatibleAmmoIds) !== -1) {
+        if (rounds.length < cap && findLooseAmmoLocation(player, spec.compatibleAmmoIds, undefined, [active.hand])) {
           rs.progress = 0;
           rs.labelRu = `Дозарядка (${rounds.length}/${cap})`;
           sound.playWeaponMechanical('shell_insert', 0.88);
@@ -1536,6 +1827,7 @@ function advanceReloadStage(
             phase: 'rack_bolt',
             hand: active.hand,
             weaponItemId: item.itemId,
+            weaponItemUid: item.id,
             progress: 0,
             duration: spec.reloadRackSec,
             labelRu: 'Досылание патрона',
@@ -1548,17 +1840,17 @@ function advanceReloadStage(
         break;
       }
 
-      // Direct top-up of inserted detachable magazine when no spare mag exists
+      // Direct top-up of inserted detachable magazine when no fuller spare mag exists
       const ms = state.insertedMag?.magazineState;
       if (ms && ms.rounds.length < ms.capacity) {
         const batch = spec.weaponClass === 'pneumatic' ? Math.min(4, ms.capacity - ms.rounds.length) : 1;
         for (let b = 0; b < batch; b++) {
-          const aid = consumeOneLooseRound(player, spec.compatibleAmmoIds);
+          const aid = consumeOneLooseRound(player, spec.compatibleAmmoIds, undefined, [active.hand]);
           if (!aid) break;
           ms.rounds.push(aid);
         }
         recalculateWeaponWeight(item);
-        if (ms.rounds.length < ms.capacity && findLooseAmmoIndex(player, spec.compatibleAmmoIds) !== -1) {
+        if (ms.rounds.length < ms.capacity && findLooseAmmoLocation(player, spec.compatibleAmmoIds, undefined, [active.hand])) {
           rs.progress = 0;
           rs.labelRu = `Снаряжение (${ms.rounds.length}/${ms.capacity})`;
           sound.playWeaponMechanical('shell_insert', 0.82);
@@ -1570,6 +1862,7 @@ function advanceReloadStage(
           phase: 'rack_bolt',
           hand: active.hand,
           weaponItemId: item.itemId,
+          weaponItemUid: item.id,
           progress: 0,
           duration: spec.reloadRackSec,
           labelRu: 'Передёргивание затвора',
@@ -1584,18 +1877,28 @@ function advanceReloadStage(
     case 'eject_mag': {
       const oldMag = state.insertedMag;
       state.insertedMag = null;
+      let pendingEjected: InventoryItem | null = null;
       if (oldMag) {
-        addItemToPlayer(player, oldMag, { preferPockets: true });
+        syncMagazineAttributes(oldMag);
+        // Never dump ejected mag into hands mid-swap (would hijack activeHand or clutter offhand!);
+        // hold temporarily until insert_mag if pockets can't take it yet.
+        const fitPocket = addItemToPlayer(player, oldMag, { preferPockets: true, skipHands: true });
+        if (!fitPocket) {
+          pendingEjected = oldMag;
+        }
       }
       recalculateWeaponWeight(item);
       runtime.reloadState = {
         phase: 'insert_mag',
         hand: active.hand,
         weaponItemId: item.itemId,
+        weaponItemUid: item.id,
         progress: 0,
         duration: spec.reloadMagInSec,
+        targetMagInvIndex: rs.targetMagInvIndex,
         targetMagItemId: rs.targetMagItemId,
         wasChamberEmpty: rs.wasChamberEmpty,
+        ejectedMag: pendingEjected,
         labelRu: 'Установка магазина',
       };
       sound.playWeaponMechanical('mag_in', 0.95);
@@ -1603,36 +1906,71 @@ function advanceReloadStage(
     }
 
     case 'insert_mag': {
-      let magIdx = rs.targetMagItemId
-        ? player.inventory.findIndex((it) => it?.id === rs.targetMagItemId)
-        : -1;
-      if (magIdx === -1) {
-        magIdx = findBestCompatibleMagIndex(player, spec.compatibleMagIds);
-      }
-      if (magIdx !== -1) {
-        const [newMag] = player.inventory.splice(magIdx, 1);
-        if (!newMag.magazineState) {
-          newMag.magazineState = buildInitialMagazineState(newMag.itemId, false);
-        }
-        state.insertedMag = newMag;
-        recalculateWeaponWeight(item);
+      const pendingOldMag = rs.ejectedMag || null;
+      rs.ejectedMag = null;
+
+      const sources = collectPlayerStorageSources(player, [active.hand]);
+      let newMagLoc: StorageLocation | null = rs.targetMagItemId
+        ? sources.find((loc) => loc.item.id === rs.targetMagItemId && isMagazineItem(loc.item)) || null
+        : null;
+      if (!newMagLoc) {
+        newMagLoc =
+          findBestCompatibleMagLocation(player, spec.compatibleMagIds, [active.hand], false) ||
+          findBestCompatibleMagLocation(player, spec.compatibleMagIds, [active.hand], true);
       }
 
+      if (newMagLoc) {
+        const newMag = removeItemAtStorageLocation(player, newMagLoc);
+        if (newMag) {
+          const mTypeId = getMagazineTypeId(newMag) || spec.defaultMagId || 'mag_pm_8';
+          if (!newMag.magazineState) {
+            newMag.magazineState = buildInitialMagazineState(mTypeId, false);
+          }
+          syncMagazineAttributes(newMag);
+          state.insertedMag = newMag;
+          recalculateWeaponWeight(item);
+        }
+      }
+
+      if (pendingOldMag) {
+        placeEjectedMagazineSafely(player, world, pendingOldMag, newMagLoc, active.hand);
+      }
+
+      const insertedCount = state.insertedMag?.magazineState?.rounds.length || 0;
+      const insertedCap = state.insertedMag?.magazineState?.capacity || 0;
       const needsRack =
         spec.weaponClass === 'firearm' &&
         !state.chamberedAmmoId &&
-        (state.insertedMag?.magazineState?.rounds.length || 0) > 0;
+        insertedCount > 0;
 
       if (needsRack) {
         runtime.reloadState = {
           phase: 'rack_bolt',
           hand: active.hand,
           weaponItemId: item.itemId,
+          weaponItemUid: item.id,
           progress: 0,
           duration: spec.reloadRackSec,
           labelRu: 'Досылание патрона',
         };
         sound.playWeaponMechanical('bolt_rack', 0.95);
+      } else if (
+        state.insertedMag &&
+        insertedCount < insertedCap &&
+        insertedCount === 0 &&
+        findLooseAmmoLocation(player, spec.compatibleAmmoIds, undefined, [active.hand])
+      ) {
+        runtime.reloadState = {
+          phase: 'load_shell',
+          hand: active.hand,
+          weaponItemId: item.itemId,
+          weaponItemUid: item.id,
+          progress: 0,
+          duration: Math.max(0.28, spec.reloadMagInSec * 0.45),
+          wasChamberEmpty: spec.weaponClass === 'firearm' ? !state.chamberedAmmoId : false,
+          labelRu: `Снаряжение (${insertedCount}/${insertedCap})`,
+        };
+        sound.playWeaponMechanical('shell_insert', 0.85);
       } else {
         runtime.reloadState = null;
       }

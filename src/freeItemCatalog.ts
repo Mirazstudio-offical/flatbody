@@ -26,7 +26,15 @@ import {
 } from './doughData';
 import { LEGACY_PRODUCE_PRESETS, LEGACY_BRANCH_PRESETS } from './produceData';
 import { EXTENDED_LEGACY_CONTAINER_MAP } from './unifiedSubstanceCatalog';
-import { AMMO_SPECS, MAGAZINE_SPECS, WEAPON_SPECS } from './weaponData';
+import {
+  AMMO_SPECS,
+  MAGAZINE_SPECS,
+  UNIFIED_CARTRIDGE_ITEM_ID,
+  UNIFIED_MAGAZINE_ITEM_ID,
+  WEAPON_SPECS,
+  createCartridgeItem,
+  createLoadedMagazineItem,
+} from './weaponData';
 import {
   InventoryItem,
   ContainerVisualAttributes,
@@ -902,17 +910,12 @@ export function getAllFreeCatalogItems(): FreeCatalogEntry[] {
 
   const entries: FreeCatalogEntry[] = [];
 
-  // 1. All raw base items from ITEM_CATALOG
+  // 1. All raw base items from ITEM_CATALOG (skip raw cartridge/magazine stubs since all presets follow below)
   for (const [key, def] of Object.entries(ITEM_CATALOG)) {
+    if (key === UNIFIED_CARTRIDGE_ITEM_ID || key === UNIFIED_MAGAZINE_ITEM_ID) continue;
     const wSpec = WEAPON_SPECS[key];
-    const mSpec = MAGAZINE_SPECS[key];
-    const aSpec = AMMO_SPECS[key];
     const searchTags = wSpec
       ? `оружие ${wSpec.weaponClass === 'pneumatic' ? 'пневматика воздушка' : 'огнестрел огнестрельное'} ${wSpec.caliberRu} ${wSpec.caliber} ${wSpec.category} ${wSpec.propellant}`
-      : mSpec
-      ? `магазин обойма барабанчик ${mSpec.caliber} ${mSpec.capacity}`
-      : aSpec
-      ? `патроны боеприпасы пульки шарики ${aSpec.caliberRu} ${aSpec.caliber} ${aSpec.bulletType} ${aSpec.weaponClass === 'pneumatic' ? 'пневматика' : 'огнестрел'}`
       : undefined;
     entries.push({
       id: key,
@@ -926,14 +929,45 @@ export function getAllFreeCatalogItems(): FreeCatalogEntry[] {
       weight: def.weight || 0,
       isRawBase: true,
       searchTags,
-      create: (count = 1) => {
-        if (aSpec) {
-          const spawnCount = count <= 1 ? aSpec.defaultPackCount : Math.min(aSpec.maxStack, count);
-          return createItem(key, spawnCount, undefined, true);
-        }
-        return createItem(key, count, undefined, true);
-      },
+      create: (count = 1) => createItem(key, count, undefined, true),
     });
+  }
+
+  // 1b. Unified Cartridge presets (itemId: 'cartridge')
+  for (const aSpec of Object.values(AMMO_SPECS)) {
+    entries.push(
+      makePresetEntry(
+        `preset_cart_${aSpec.id}`,
+        'Патроны и пули',
+        (count = 1) => {
+          const spawnCount = count <= 1 ? aSpec.defaultPackCount : Math.min(aSpec.maxStack, count);
+          return createCartridgeItem(aSpec.id, spawnCount);
+        },
+        {
+          nameRuOverride: aSpec.nameRu,
+          categoryOverride: 'ammo',
+          accentColor: aSpec.tipColor,
+          searchTags: `патрон патроны пуля боеприпас ${aSpec.caliberRu} ${aSpec.caliber} ${aSpec.bulletType} ${aSpec.weaponClass === 'pneumatic' ? 'пневматика' : 'огнестрел'}`,
+        }
+      )
+    );
+  }
+
+  // 1c. Unified Magazine presets (itemId: 'magazine')
+  for (const mSpec of Object.values(MAGAZINE_SPECS)) {
+    entries.push(
+      makePresetEntry(
+        `preset_mag_${mSpec.id}`,
+        'Магазины и обоймы',
+        () => createLoadedMagazineItem(mSpec.id, true),
+        {
+          nameRuOverride: mSpec.nameRu,
+          categoryOverride: 'ammo',
+          accentColor: mSpec.color,
+          searchTags: `магазин обойма барабанчик ${mSpec.caliber} ${mSpec.capacity} ${mSpec.compatibleAmmoIds.join(' ')}`,
+        }
+      )
+    );
   }
 
   // 2. All liquids & substances from LIQUID_REGISTRY in glass jars (0.5L)

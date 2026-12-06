@@ -36,6 +36,7 @@ import {
 import {
   cycleWeaponFireMode,
   getActiveHeldWeapon,
+  getReloadableHeldWeapon,
   inspectOrPumpWeapon,
   startWeaponReload,
 } from '../weaponSystem';
@@ -503,9 +504,11 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
 
       {/* 4. ACTIVE WEAPON HUD CARD (Firearms & Pneumatics — Main Menu Obsidian/Amber Standard) */}
       {!player.isInVehicle && (() => {
-        const heldWpn = getActiveHeldWeapon(player);
+        const activeWpn = getActiveHeldWeapon(player);
+        const heldWpn = activeWpn || getReloadableHeldWeapon(player, player.weaponRuntime?.reloadState?.hand);
         if (!heldWpn) return null;
         const { item: wItem, spec: wSpec, state: ws } = heldWpn;
+        const isFireReady = Boolean(activeWpn && activeWpn.item.id === wItem.id);
         const counts = getWeaponCurrentAmmoCount(wItem);
         const rt = player.weaponRuntime;
         const nextAmmo = counts.nextAmmoId ? AMMO_SPECS[counts.nextAmmoId] : null;
@@ -651,7 +654,11 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
                 </button>
               </div>
               <span className="text-[9px] font-mono text-white/50 whitespace-nowrap">
-                {isMobileTouch ? 'Стик / экран — прицел' : 'ПКМ прицел · Shift вдох'}
+                {!isFireReady
+                  ? 'Освободите активную руку для огня'
+                  : isMobileTouch
+                  ? 'Стик / экран — прицел'
+                  : 'ПКМ прицел · Shift вдох'}
               </span>
             </div>
           </div>

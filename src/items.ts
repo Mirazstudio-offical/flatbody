@@ -66,9 +66,16 @@ import { triggerPlayerActionAnim } from './humanAnimationSystem';
 import {
   AMMO_SPECS,
   MAGAZINE_SPECS,
+  UNIFIED_CARTRIDGE_ITEM_ID,
+  UNIFIED_MAGAZINE_ITEM_ID,
   WEAPON_SPECS,
+  buildCartridgeAttributes,
   buildInitialMagazineState,
   buildInitialWeaponState,
+  createCartridgeItem,
+  createLoadedMagazineItem,
+  getCartridgeAmmoTypeId,
+  getMagazineTypeId,
   isAmmoItemId,
   isMagazineItemId,
   isWeaponItemId,
@@ -77,6 +84,7 @@ import {
 } from './weaponData';
 import {
   cleanWeaponWithOil,
+  getReloadableHeldWeapon,
   installCo2IntoWeapon,
   loadMagazineFromInventory,
   pumpPcpWeapon,
@@ -4944,41 +4952,37 @@ for (const w of Object.values(WEAPON_SPECS)) {
   };
 }
 
-for (const m of Object.values(MAGAZINE_SPECS)) {
-  ITEM_CATALOG[m.id] = {
-    itemId: m.id,
-    name: m.name,
-    nameRu: m.nameRu,
-    category: 'ammo',
-    maxStack: 1,
-    icon: '',
-    description: `${m.name} (${m.caliber}, ${m.capacity} rds)`,
-    descriptionRu: m.descriptionRu,
-    effects: {},
-    weight: m.emptyWeightKg,
-    volume: m.volumeL,
-    usable: true,
-    biteCount: 1,
-  };
-}
+ITEM_CATALOG[UNIFIED_MAGAZINE_ITEM_ID] = {
+  itemId: UNIFIED_MAGAZINE_ITEM_ID,
+  name: 'Magazine',
+  nameRu: 'Магазин',
+  category: 'ammo',
+  maxStack: 1,
+  icon: '',
+  description: 'Detachable firearm or airgun magazine with caliber, capacity, shape, color, and loaded rounds attributes.',
+  descriptionRu: 'Съёмный оружейный или пневматический магазин. Все характеристики (калибр, вместимость, форма, цвет, материал, совместимые и заряженные патроны) задаются в атрибутах.',
+  effects: {},
+  weight: 0.15,
+  volume: 0.18,
+  usable: true,
+  biteCount: 1,
+};
 
-for (const a of Object.values(AMMO_SPECS)) {
-  ITEM_CATALOG[a.id] = {
-    itemId: a.id,
-    name: a.name,
-    nameRu: a.nameRu,
-    category: 'ammo',
-    maxStack: a.maxStack,
-    icon: '',
-    description: `${a.name} (${a.caliber})`,
-    descriptionRu: a.descriptionRu,
-    effects: {},
-    weight: a.unitWeightKg,
-    volume: Number(Math.max(0.002, a.unitWeightKg * 0.65).toFixed(4)),
-    usable: true,
-    biteCount: 1,
-  };
-}
+ITEM_CATALOG[UNIFIED_CARTRIDGE_ITEM_ID] = {
+  itemId: UNIFIED_CARTRIDGE_ITEM_ID,
+  name: 'Cartridge',
+  nameRu: 'Патрон',
+  category: 'ammo',
+  maxStack: 500,
+  icon: '',
+  description: 'Ammunition cartridge, shell, or airgun pellet with caliber, material, internal charge, and ballistic attributes.',
+  descriptionRu: 'Боеприпас (патрон, дробь или пулька). Калибр, тип снаряда, материалы гильзы и пули, внутреннее содержимое и баллистика задаются в атрибутах.',
+  effects: {},
+  weight: 0.01,
+  volume: 0.008,
+  usable: true,
+  biteCount: 1,
+};
 
 ITEM_CATALOG.co2_cartridge_12g = {
   itemId: 'co2_cartridge_12g',
@@ -6152,6 +6156,20 @@ export function createItem(rawItemId: string, count: number = 1, initialPortions
     return normalizeItemAttributes(brItem);
   }
 
+  // Unified Cartridge & Magazine routing (supports both new 'cartridge'/'magazine' and legacy ammo_*/mag_* IDs)
+  if (AMMO_SPECS[rawItemId] || AMMO_SPECS[itemId] || rawItemId === UNIFIED_CARTRIDGE_ITEM_ID || itemId === UNIFIED_CARTRIDGE_ITEM_ID) {
+    const aId = AMMO_SPECS[rawItemId] ? rawItemId : (AMMO_SPECS[itemId] ? itemId : 'ammo_9x18_fmj');
+    const cartItem = createCartridgeItem(aId, count);
+    initItemThermalProperties(cartItem, 20.0);
+    return normalizeItemAttributes(cartItem, ITEM_CATALOG[UNIFIED_CARTRIDGE_ITEM_ID]);
+  }
+  if (MAGAZINE_SPECS[rawItemId] || MAGAZINE_SPECS[itemId] || rawItemId === UNIFIED_MAGAZINE_ITEM_ID || itemId === UNIFIED_MAGAZINE_ITEM_ID) {
+    const mId = MAGAZINE_SPECS[rawItemId] ? rawItemId : (MAGAZINE_SPECS[itemId] ? itemId : 'mag_pm_8');
+    const magItem = createLoadedMagazineItem(mId, true);
+    initItemThermalProperties(magItem, 20.0);
+    return normalizeItemAttributes(magItem, ITEM_CATALOG[UNIFIED_MAGAZINE_ITEM_ID]);
+  }
+
   const discreteAlias = LEGACY_DISCRETE_CONTAINER_ALIASES[itemId] || LEGACY_DISCRETE_CONTAINER_ALIASES[rawItemId];
   const legacyMap = getResolvedFluidContainerConfig(itemId);
 
@@ -6390,12 +6408,18 @@ export function createItem(rawItemId: string, count: number = 1, initialPortions
     createdItem.weaponState = buildInitialWeaponState(resolvedItemId, true);
     recalculateWeaponWeight(createdItem);
   } else if (isMagazineItemId(resolvedItemId)) {
-    createdItem.magazineState = buildInitialMagazineState(resolvedItemId, true);
+    const mId = getMagazineTypeId(createdItem) || 'mag_pm_8';
+    createdItem.itemId = UNIFIED_MAGAZINE_ITEM_ID;
+    createdItem.magazineState = buildInitialMagazineState(mId, true);
     recalculateMagazineWeight(createdItem);
   } else if (isAmmoItemId(resolvedItemId)) {
-    const aSpec = AMMO_SPECS[resolvedItemId];
+    const aId = getCartridgeAmmoTypeId(createdItem) || 'ammo_9x18_fmj';
+    const aSpec = AMMO_SPECS[aId];
+    createdItem.itemId = UNIFIED_CARTRIDGE_ITEM_ID;
+    createdItem.cartridgeAttributes = buildCartridgeAttributes(aId);
     if (aSpec) {
-      createdItem.weight = Number((aSpec.unitWeightKg * createdItem.count).toFixed(3));
+      createdItem.weight = aSpec.unitWeightKg;
+      createdItem.maxStack = aSpec.maxStack;
     }
   }
 
@@ -6518,6 +6542,46 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
     applyDoughAttributesToItem(item, buildDefaultDoughAttributes());
   } else if (item.itemId === 'rolling_pin' && !item.rollingPinAttributes) {
     applyRollingPinAttributesToItem(item);
+  }
+
+  // Seamless migration of legacy ammo_* and mag_* items into unified 'cartridge' & 'magazine'
+  if (AMMO_SPECS[item.itemId] || item.itemId === UNIFIED_CARTRIDGE_ITEM_ID) {
+    const ammoTypeId = getCartridgeAmmoTypeId(item) || 'ammo_9x18_fmj';
+    const aSpec = AMMO_SPECS[ammoTypeId] || AMMO_SPECS.ammo_9x18_fmj;
+    if (item.itemId !== UNIFIED_CARTRIDGE_ITEM_ID) {
+      item.originalCatalogId = item.originalCatalogId || item.itemId;
+      item.itemId = UNIFIED_CARTRIDGE_ITEM_ID;
+    }
+    item.category = 'ammo';
+    item.usable = true;
+    item.maxStack = aSpec.maxStack;
+    item.weight = aSpec.unitWeightKg; // Strictly unit weight
+    item.volume = Number(Math.max(0.002, aSpec.unitWeightKg * 0.65).toFixed(4));
+    item.name = `Cartridge (${aSpec.name})`;
+    item.nameRu = `Патрон · ${aSpec.shortLabelRu}`;
+    item.descriptionRu = aSpec.descriptionRu;
+    item.cartridgeAttributes = buildCartridgeAttributes(aSpec.id);
+  } else if (MAGAZINE_SPECS[item.itemId] || item.itemId === UNIFIED_MAGAZINE_ITEM_ID) {
+    const magTypeId = getMagazineTypeId(item) || 'mag_pm_8';
+    const mSpec = MAGAZINE_SPECS[magTypeId] || MAGAZINE_SPECS.mag_pm_8;
+    if (item.itemId !== UNIFIED_MAGAZINE_ITEM_ID) {
+      item.originalCatalogId = item.originalCatalogId || item.itemId;
+      item.itemId = UNIFIED_MAGAZINE_ITEM_ID;
+    }
+    item.category = 'ammo';
+    item.usable = true;
+    item.maxStack = 1;
+    item.volume = mSpec.volumeL;
+    if (!item.magazineState) {
+      item.magazineState = buildInitialMagazineState(mSpec.id, false);
+    } else {
+      item.magazineState.magTypeId = mSpec.id;
+    }
+    recalculateMagazineWeight(item);
+  }
+
+  if (item.weaponState?.insertedMag) {
+    normalizeItemAttributes(item.weaponState.insertedMag);
   }
 
   if (item.originalCatalogId && LEGACY_SUBSTANCE_ID_ALIASES[item.originalCatalogId]) {
@@ -6997,6 +7061,36 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
         ? 'Узорная скалка: раскатывает тесто и отпечатывает рельефный орнамент'
         : 'Кухонная скалка: раскатывает тесто в лепёшки и тонкие пласты в сетке взаимодействия';
     }
+  } else if (item.cartridgeAttributes) {
+    const ca = item.cartridgeAttributes;
+    varietyRu = `${ca.caliberRu} · ${ca.bulletTypeRu}`;
+    weightGrams = ca.massGrams;
+    visuals.color = ca.casingColor;
+    visuals.colorNameRu = ca.casingColorNameRu;
+    visuals.secondaryColor = ca.tipColor;
+    visuals.shapeNameRu = ca.shapeRu;
+    visuals.materialNameRu = ca.casingMaterialRu;
+    resolvedIngredients = [ca.casingMaterialRu, ca.bulletMaterialRu, ca.propellantPowderRu];
+    if (!purpose) {
+      purpose = ca.weaponClass === 'pneumatic'
+        ? `Боеприпас для пневматического оружия калибра ${ca.caliberRu}`
+        : `Боеприпас для огнестрельного оружия калибра ${ca.caliberRu}`;
+    }
+  } else if (item.magazineAttributes) {
+    const ma = item.magazineAttributes;
+    varietyRu = ma.modelNameRu;
+    state = ma.loadedRoundsCount > 0 ? 'loaded' : 'empty';
+    stateNameRu = `${ma.loadedRoundsCount} / ${ma.capacity} патр.`;
+    visuals.shape = ma.shape;
+    visuals.shapeNameRu = ma.shapeNameRu;
+    visuals.color = ma.color;
+    visuals.colorNameRu = ma.colorNameRu;
+    visuals.secondaryColor = ma.accentColor;
+    visuals.materialNameRu = ma.materialRu;
+    resolvedIngredients = [ma.materialRu, ma.feedMechanismRu];
+    if (!purpose) {
+      purpose = `Подача патронов калибра ${ma.caliberRu} (вмещает ${ma.capacity} шт.)`;
+    }
   }
 
   // 5. Fallback defaults for standard items so every InventoryItem has a coherent JSON schema
@@ -7026,6 +7120,9 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
     ...defAttrs,
     ...prevAttrs,
     varietyRu,
+    ...(item.cartridgeAttributes?.caliberRu ? { caliberRu: item.cartridgeAttributes.caliberRu } : item.magazineAttributes?.caliberRu ? { caliberRu: item.magazineAttributes.caliberRu } : {}),
+    ...(item.cartridgeAttributes?.bulletTypeRu ? { bulletTypeRu: item.cartridgeAttributes.bulletTypeRu } : {}),
+    ...(item.cartridgeAttributes?.insideRu ? { insideRu: item.cartridgeAttributes.insideRu } : item.magazineAttributes?.loadedAmmoSummaryRu ? { insideRu: item.magazineAttributes.loadedAmmoSummaryRu } : {}),
     ...(resolvedIngredients !== undefined ? { ingredients: resolvedIngredients } : {}),
     ...(preparationMethod ? { preparationMethod } : {}),
     ...(purpose ? { purpose } : {}),
@@ -9685,7 +9782,9 @@ export function addItemToPlayer(
   }
 
   const isSimpleStackable = (it: InventoryItem): boolean => {
-    const catMax = ITEM_CATALOG[it.itemId]?.maxStack ?? 1;
+    const catMax = it.itemId === UNIFIED_CARTRIDGE_ITEM_ID
+      ? (AMMO_SPECS[getCartridgeAmmoTypeId(it) || 'ammo_9x18_fmj']?.maxStack || 500)
+      : (ITEM_CATALOG[it.itemId]?.maxStack ?? 1);
     const maxStack = Math.max(it.maxStack || 1, catMax);
     if (maxStack <= 1) return false;
     if (
@@ -9700,10 +9799,20 @@ export function addItemToPlayer(
       it.chocolateAttributes ||
       it.gummyAttributes ||
       it.pelmenAttributes ||
+      it.magazineAttributes ||
+      it.magazineState ||
       it.wetness ||
       (it.contents && it.contents.length > 0)
     ) {
       return false;
+    }
+    return true;
+  };
+
+  const canStackVariantsTogether = (a: InventoryItem, b: InventoryItem): boolean => {
+    if (a.itemId !== b.itemId) return false;
+    if (a.itemId === UNIFIED_CARTRIDGE_ITEM_ID) {
+      return getCartridgeAmmoTypeId(a) === getCartridgeAmmoTypeId(b);
     }
     return true;
   };
@@ -9742,8 +9851,12 @@ export function addItemToPlayer(
   }
 
   if (isSimpleStackable(itemToAdd)) {
-    const catMax = ITEM_CATALOG[itemToAdd.itemId]?.maxStack ?? 1;
-    itemToAdd.maxStack = Math.max(itemToAdd.maxStack || 1, catMax);
+    const catMax = itemToAdd.itemId === UNIFIED_CARTRIDGE_ITEM_ID
+      ? (AMMO_SPECS[getCartridgeAmmoTypeId(itemToAdd) || 'ammo_9x18_fmj']?.maxStack || 500)
+      : (ITEM_CATALOG[itemToAdd.itemId]?.maxStack ?? 1);
+    itemToAdd.maxStack = itemToAdd.itemId === UNIFIED_CARTRIDGE_ITEM_ID
+      ? catMax
+      : Math.max(itemToAdd.maxStack || 1, catMax);
   } else {
     itemToAdd.count = 1;
     itemToAdd.maxStack = 1;
@@ -9770,7 +9883,7 @@ export function addItemToPlayer(
       const existing = player.inventory[i];
       if (
         existing &&
-        existing.itemId === itemToAdd.itemId &&
+        canStackVariantsTogether(existing, itemToAdd) &&
         isSimpleStackable(existing) &&
         existing.count < (existing.maxStack || 1)
       ) {
@@ -9862,10 +9975,34 @@ export function moveInventoryItem(player: Player, fromIdx: number, toIdx: number
 
   if (!itemFrom) return false;
 
+  // Merge stacks of identical simple stackables (e.g. matching cartridges) when dropped onto each other
+  if (
+    itemTo &&
+    fromIdx !== toIdx &&
+    itemFrom.itemId === itemTo.itemId &&
+    itemFrom.itemId === UNIFIED_CARTRIDGE_ITEM_ID &&
+    getCartridgeAmmoTypeId(itemFrom) === getCartridgeAmmoTypeId(itemTo) &&
+    itemTo.count < (itemTo.maxStack || 1)
+  ) {
+    const space = (itemTo.maxStack || 1) - itemTo.count;
+    const toMerge = Math.min(space, itemFrom.count || 1);
+    if (toMerge > 0) {
+      const testMerged: InventoryItem = { ...itemTo, count: itemTo.count + toMerge };
+      if (canItemFitInCompartment(player, toIdx, testMerged, { ignoreSlotIdx: toIdx }).fits) {
+        itemTo.count += toMerge;
+        itemFrom.count -= toMerge;
+        if (itemFrom.count <= 0) {
+          player.inventory[fromIdx] = null as any;
+        }
+        return true;
+      }
+    }
+  }
+
   // Validate itemFrom fits in toIdx's compartment
   const checkFrom = canItemFitInCompartment(player, toIdx, itemFrom, { ignoreSlotIdx: fromIdx });
   if (!checkFrom.fits) {
-    addPlayerNotification(player, checkFrom.reason || 'Нельзя положить этот предмет в данный отсек!', 'warning');
+    addPlayerNotification(player, checkFrom.reason || 'Нельзя положить этот предмет в данный отсек', 'warning');
     return false;
   }
 
@@ -9873,7 +10010,7 @@ export function moveInventoryItem(player: Player, fromIdx: number, toIdx: number
   if (itemTo) {
     const checkTo = canItemFitInCompartment(player, fromIdx, itemTo, { ignoreSlotIdx: toIdx });
     if (!checkTo.fits) {
-      addPlayerNotification(player, checkTo.reason || 'Нельзя переместить ответный предмет в этот отсек!', 'warning');
+      addPlayerNotification(player, checkTo.reason || 'Нельзя переместить ответный предмет в этот отсек', 'warning');
       return false;
     }
   }
@@ -10736,11 +10873,12 @@ export function useItemOnPlayer(
   if (isWeaponItemId(item.itemId)) {
     const hand: 'left' | 'right' = player.activeHand === 'left' ? 'left' : 'right';
     const prevHand = hand === 'left' ? player.leftHandItem : player.rightHandItem;
-    const [equipped] = player.inventory.splice(itemIndex, 1);
+    const equipped = item;
+    player.inventory[itemIndex] = null as any;
     if (hand === 'left') player.leftHandItem = equipped;
     else player.rightHandItem = equipped;
     if (prevHand) {
-      addItemToPlayer(player, prevHand, { preferPockets: true });
+      addItemToPlayer(player, prevHand, { preferPockets: true, skipHands: true });
     }
     sound.playWeaponMechanical('mag_in', 0.75);
     addPlayerNotification(player, `Взято в руки: ${equipped.nameRu}`, 'info');
@@ -10752,16 +10890,41 @@ export function useItemOnPlayer(
     return { success: res.loadedCount > 0, message: res.messageRu };
   }
   if (isAmmoItemId(item.itemId)) {
-    const mag = player.inventory.find(
-      (it) =>
-        isMagazineItemId(it.itemId) &&
-        MAGAZINE_SPECS[it.itemId]?.compatibleAmmoIds.includes(item.itemId) &&
-        (it.magazineState?.rounds.length ?? 0) < (it.magazineState?.capacity ?? MAGAZINE_SPECS[it.itemId].capacity)
-    );
-    if (mag) {
-      const res = loadMagazineFromInventory(player, mag, item.itemId);
+    const ammoTypeId = getCartridgeAmmoTypeId(item) || 'ammo_9x18_fmj';
+    const candidates: Array<{ mag: InventoryItem; parentWpn?: InventoryItem }> = [];
+    const handItems = [player.leftHandItem, player.rightHandItem];
+    for (const hItem of handItems) {
+      if (!hItem) continue;
+      if (isWeaponItemId(hItem.itemId) && hItem.weaponState?.insertedMag) {
+        candidates.push({ mag: hItem.weaponState.insertedMag, parentWpn: hItem });
+      } else if (isMagazineItemId(hItem.itemId)) {
+        candidates.push({ mag: hItem });
+      }
+    }
+    for (const flatItem of getAllPlayerItemsFlat(player)) {
+      if (!flatItem) continue;
+      if (isMagazineItemId(flatItem.itemId)) {
+        candidates.push({ mag: flatItem });
+      } else if (isWeaponItemId(flatItem.itemId) && flatItem.weaponState?.insertedMag) {
+        candidates.push({ mag: flatItem.weaponState.insertedMag, parentWpn: flatItem });
+      }
+    }
+    const foundTarget = candidates.find(({ mag }) => {
+      const mTypeId = getMagazineTypeId(mag);
+      const mSpec = mTypeId ? MAGAZINE_SPECS[mTypeId] : null;
+      if (!mSpec || !mSpec.compatibleAmmoIds.includes(ammoTypeId)) return false;
+      return (mag.magazineState?.rounds.length ?? 0) < (mag.magazineState?.capacity ?? mSpec.capacity);
+    });
+    if (foundTarget) {
+      const res = loadMagazineFromInventory(player, foundTarget.mag, ammoTypeId);
+      if (foundTarget.parentWpn) recalculateWeaponWeight(foundTarget.parentWpn);
       addPlayerNotification(player, res.messageRu, res.loadedCount > 0 ? 'info' : 'warning');
       return { success: res.loadedCount > 0, message: res.messageRu };
+    }
+    const heldWpn = getReloadableHeldWeapon(player);
+    if (heldWpn && heldWpn.spec.compatibleAmmoIds.includes(ammoTypeId)) {
+      startWeaponReload(player, world);
+      return { success: true, message: `Зарядка ${heldWpn.spec.shortNameRu}` };
     }
     addPlayerNotification(player, 'Возьмите совместимое оружие и нажмите R для зарядки', 'info');
     return { success: false, message: 'Нет неполных совместимых магазинов' };
@@ -10769,7 +10932,7 @@ export function useItemOnPlayer(
   if (item.itemId === 'co2_cartridge_12g') {
     const res = installCo2IntoWeapon(player);
     if (res.ok) {
-      if ((item.count ?? 1) <= 1) player.inventory.splice(itemIndex, 1);
+      if ((item.count ?? 1) <= 1) player.inventory[itemIndex] = null as any;
       else item.count = (item.count ?? 1) - 1;
     }
     addPlayerNotification(player, res.messageRu, res.ok ? 'info' : 'warning');
@@ -12001,20 +12164,53 @@ export function useHandItemOnPlayer(
   }
   if (isMagazineItemId(item.itemId)) {
     const res = loadMagazineFromInventory(player, item);
+    if (res.loadedCount === 0) {
+      const heldWpn = getReloadableHeldWeapon(player);
+      const mTypeId = getMagazineTypeId(item);
+      if (heldWpn && mTypeId && heldWpn.spec.compatibleMagIds.includes(mTypeId)) {
+        startWeaponReload(player, world);
+        return { success: true, message: `Перезарядка: ${heldWpn.spec.shortNameRu}` };
+      }
+    }
     addPlayerNotification(player, res.messageRu, res.loadedCount > 0 ? 'info' : 'warning');
     return { success: res.loadedCount > 0, message: res.messageRu };
   }
   if (isAmmoItemId(item.itemId)) {
-    const mag = player.inventory.find(
-      (it) =>
-        isMagazineItemId(it.itemId) &&
-        MAGAZINE_SPECS[it.itemId]?.compatibleAmmoIds.includes(item.itemId) &&
-        (it.magazineState?.rounds.length ?? 0) < (it.magazineState?.capacity ?? MAGAZINE_SPECS[it.itemId].capacity)
-    );
-    if (mag) {
-      const res = loadMagazineFromInventory(player, mag, item.itemId);
+    const ammoTypeId = getCartridgeAmmoTypeId(item) || 'ammo_9x18_fmj';
+    const candidates: Array<{ mag: InventoryItem; parentWpn?: InventoryItem }> = [];
+    const handItems = [player.leftHandItem, player.rightHandItem];
+    for (const hItem of handItems) {
+      if (!hItem) continue;
+      if (isWeaponItemId(hItem.itemId) && hItem.weaponState?.insertedMag) {
+        candidates.push({ mag: hItem.weaponState.insertedMag, parentWpn: hItem });
+      } else if (isMagazineItemId(hItem.itemId)) {
+        candidates.push({ mag: hItem });
+      }
+    }
+    for (const flatItem of getAllPlayerItemsFlat(player)) {
+      if (!flatItem) continue;
+      if (isMagazineItemId(flatItem.itemId)) {
+        candidates.push({ mag: flatItem });
+      } else if (isWeaponItemId(flatItem.itemId) && flatItem.weaponState?.insertedMag) {
+        candidates.push({ mag: flatItem.weaponState.insertedMag, parentWpn: flatItem });
+      }
+    }
+    const foundTarget = candidates.find(({ mag }) => {
+      const mTypeId = getMagazineTypeId(mag);
+      const mSpec = mTypeId ? MAGAZINE_SPECS[mTypeId] : null;
+      if (!mSpec || !mSpec.compatibleAmmoIds.includes(ammoTypeId)) return false;
+      return (mag.magazineState?.rounds.length ?? 0) < (mag.magazineState?.capacity ?? mSpec.capacity);
+    });
+    if (foundTarget) {
+      const res = loadMagazineFromInventory(player, foundTarget.mag, ammoTypeId);
+      if (foundTarget.parentWpn) recalculateWeaponWeight(foundTarget.parentWpn);
       addPlayerNotification(player, res.messageRu, res.loadedCount > 0 ? 'info' : 'warning');
       return { success: res.loadedCount > 0, message: res.messageRu };
+    }
+    const heldWpn = getReloadableHeldWeapon(player);
+    if (heldWpn && heldWpn.spec.compatibleAmmoIds.includes(ammoTypeId)) {
+      startWeaponReload(player, world);
+      return { success: true, message: `Зарядка ${heldWpn.spec.shortNameRu}` };
     }
     addPlayerNotification(player, 'Возьмите совместимое оружие и нажмите R для зарядки', 'info');
     return { success: false, message: 'Нет неполных совместимых магазинов' };

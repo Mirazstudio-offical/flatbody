@@ -682,6 +682,8 @@ export function canItemsStackSafely(a: InventoryItem, b: InventoryItem): boolean
   const bVar = b.attributes?.varietyRu || '';
   if (aVar !== bVar) return false;
 
+  if (a.cartridgeAttributes?.ammoTypeId !== b.cartridgeAttributes?.ammoTypeId) return false;
+
   if (Boolean(a.cheeseGlazed) !== Boolean(b.cheeseGlazed)) return false;
 
   const aTemp = a.temperature ?? a.surfaceTemperature ?? 20;
@@ -897,7 +899,7 @@ export function doesItemSuitFurnitureType(item: InventoryItem, furnitureType: st
         id.includes('pen') ||
         id.includes('doc') ||
         id.includes('newspaper') ||
-        id.includes('magazine') ||
+        (id.includes('magazine') && item.itemId !== 'magazine' && !item.magazineState && !item.magazineAttributes && item.category !== 'ammo') ||
         id.includes('battery') ||
         id.includes('compass')
       ) {
