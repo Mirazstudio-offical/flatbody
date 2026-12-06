@@ -6,6 +6,8 @@ import { ensureWorldGuardrails } from './guardrails';
 import { createRealEstateAgencyLayout } from './buildingInteriors';
 import { initializeCityApartmentsFromWorld } from './propertySystem';
 import { setWorldRoadsForElevation } from './terrainElevation';
+import { setUniformGround } from './biomeSystem';
+import { resolveMapFeatures } from './mapFeatures';
 
 export interface LoadedMapResult {
   world: GameWorld;
@@ -162,6 +164,7 @@ export function normalizeWorld(parsed: any): GameWorld {
   });
 
   const world: GameWorld = {
+    features: resolveMapFeatures(parsed.id, parsed.features, DEFAULT_MAP_ID),
     width: typeof parsed.width === 'number' ? parsed.width : 8000,
     height: typeof parsed.height === 'number' ? parsed.height : 8000,
     roads: normalizedRoads,
@@ -208,6 +211,7 @@ export function normalizeWorld(parsed: any): GameWorld {
   }
   initializeCityApartmentsFromWorld(world);
   setWorldRoadsForElevation(world.roads);
+  setUniformGround(world.features!.biomes === 'uniform');
   return world;
 }
 
@@ -514,6 +518,7 @@ export function assembleMapFromParts(manifest: any, parts: Record<string, any>):
   if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'width')) rebuilt.width = manifest.width;
   if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'height')) rebuilt.height = manifest.height;
   if (manifest && Object.prototype.hasOwnProperty.call(manifest, 'weather')) rebuilt.weather = manifest.weather;
+  if (manifest && manifest.features && typeof manifest.features === 'object') rebuilt.features = manifest.features;
 
   for (const [partKey, partObj] of Object.entries(parts || {})) {
     if (partKey === 'interiors' || partKey === 'buildings' || !partObj || typeof partObj !== 'object') continue;

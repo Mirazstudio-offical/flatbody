@@ -7,6 +7,7 @@
   "defaultSpawnId": "central_park",
   "width": 52000,
   "height": 30000,
+  "features": { "flatbodyStatics": true, "biomes": "flatbody", "wildlife": true, "bounds": { "minX": -4000, "minY": -5000 } },
   "weather": "clear",
   "thumb": "m1",
   "stats": {

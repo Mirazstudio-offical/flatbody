@@ -1,4 +1,5 @@
 import { CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock,   getVehicleHeadlightDynamicState } from './vehicleHelpers';
+import { getWorldBounds } from './worldBounds';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection } from './types';
 import { getBuildingLayout, constrainPlayerToInterior } from './buildingInteriors';
@@ -6750,10 +6751,8 @@ export function updatePlayerPedestrianPhysics(
   }
 
   // World bounds clamp (full world size including northern wilderness)
-  const minWorldX = -4000;
-  const maxWorldX = Math.max(52000, effectiveWorldW) - 20;
-  const minWorldY = -5000;
-  const maxWorldY = Math.max(30000, effectiveWorldH) - 20;
+  const { minX: minWorldX, maxX: maxWorldX, minY: minWorldY, maxY: maxWorldY } =
+    getWorldBounds({ width: effectiveWorldW, height: effectiveWorldH, features: world?.features }, 20);
   player.x = Math.max(minWorldX, Math.min(maxWorldX, newX));
   player.y = Math.max(minWorldY, Math.min(maxWorldY, newY));
 }
@@ -13351,12 +13350,14 @@ export function updateVehiclePhysics(
     }
   }
   sanitizeVehicleKinematics(vehicle);
-  const minVehX = -4000;
-  const maxVehX = Math.max(52000, world.width || 52000) - 15;
-  const minVehY = -5000;
-  const maxVehY = Math.max(30000, world.height || 30000) - 15;
-  vehicle.x = Math.max(minVehX, Math.min(maxVehX, vehicle.x));
-  vehicle.y = Math.max(minVehY, Math.min(maxVehY, vehicle.y));
+  const { minX: minVehX, maxX: maxVehX, minY: minVehY, maxY: maxVehY } = getWorldBounds(world, 15);
+  const clampedX = Math.max(minVehX, Math.min(maxVehX, vehicle.x));
+  const clampedY = Math.max(minVehY, Math.min(maxVehY, vehicle.y));
+  // Hitting the edge of the world stops the car instead of leaving it "driving" against the wall.
+  let hitEdge = false;
+  if (clampedX !== vehicle.x) { hitEdge = true; vehicle.x = clampedX; vehicle.vx = 0; }
+  if (clampedY !== vehicle.y) { hitEdge = true; vehicle.y = clampedY; vehicle.vy = 0; }
+  if (hitEdge) vehicle.speed = vehicle.vx * Math.cos(vehicle.angle) + vehicle.vy * Math.sin(vehicle.angle);
 }
 
 export function updateDetachedParts(world: GameWorld, dt: number) {

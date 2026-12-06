@@ -4208,6 +4208,8 @@ export interface DetachedVehiclePart {
 }
 
 export interface GameWorld {
+  /** Per-map behaviour switches from the manifest (see mapFeatures.ts). */
+  features?: import('./mapFeatures').MapFeatures;
   player?: Player;
   timeOfDay?: any;
   gameMode?: GameMode;

@@ -15,6 +15,7 @@ import {
   drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
   drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, remotePlayerMapPos, drawPin, type View
 } from '../map/mapDraw';
+import { getWorldBounds } from '../worldBounds';
 import { onlineManager } from '../onlineSystem';
 
 interface FullScreenMapProps {
@@ -66,6 +67,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
   const view = useRef({ x: player.x, y: player.y, zoom: ZOOM_START });
   const target = useRef({ x: player.x, y: player.y, zoom: ZOOM_START });
   const worldRef = useRef(world); worldRef.current = world;
+  const builtinRef = useRef(builtinPlaces); builtinRef.current = builtinPlaces;
   const playerRef = useRef(player); playerRef.current = player;
 
   const all = useMemo(() => collectLandmarks(world, builtinPlaces), [world, builtinPlaces]);
@@ -183,7 +185,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
       ctx.scale(z, z);
       const view_: View = { minX: v.x - w / 2 * px - 200, maxX: v.x + w / 2 * px + 200, minY: v.y - h / 2 * px - 200, maxY: v.y + h / 2 * px + 200 };
 
-      drawTerrain(ctx, world, px);
+      drawTerrain(ctx, world, px, builtinRef.current);
 
       // blueprint grid (screen-aligned spacing, snaps to 1/2/5 x 10^n world units)
       const raw = 90 * px, pow = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -397,6 +399,8 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
     setDropOpen(false);
     if (hit) { setSelected({ kind: 'poi', lm: hit }); flyTo(hit.x, hit.y); return; }
     const wp = screenToWorld(p.x, p.y);
+    const b = getWorldBounds(worldRef.current);
+    if (wp.x < b.minX || wp.x > b.maxX || wp.y < b.minY || wp.y > b.maxY) return; // outside the map
     setSelected({ kind: 'point', x: Math.round(wp.x), y: Math.round(wp.y) });
   };
 

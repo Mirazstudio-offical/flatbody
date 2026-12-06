@@ -1,4 +1,5 @@
 import { isPtoOn, togglePto, vehicleHasPto } from './ptoSystem';
+import { getWorldBounds, hasFlatbodyStatics } from './worldBounds';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { setDisplaySettings } from './displaySettings';
 import { matchesKeybind, getKeybindLabel } from './keybinds';
@@ -328,8 +329,10 @@ import { GpuPostFx } from './gpu/postFx';
 export { SPAWN_LOCATIONS, getAllSpawnLocations, type SpawnLocation };
 
 
+const DEFAULT_STREET_NAME = 'Grand Boulevard';
+
 function findStreetNameAtPosition(world: GameWorld | null, px: number, py: number): string {
-  if (!world || !world.roads) return 'Grand Boulevard';
+  if (!world || !world.roads) return DEFAULT_STREET_NAME;
   const candidateRoads = getRoadsNearPoint(world, px, py);
   for (let i = 0; i < candidateRoads.length; i++) {
     const road = candidateRoads[i];
@@ -375,7 +378,8 @@ function findStreetNameAtPosition(world: GameWorld | null, px: number, py: numbe
       }
     }
   }
-  return 'Grand Boulevard';
+  // Off any road: Flatbody keeps its legacy default, smaller maps get a neutral label.
+  return hasFlatbodyStatics(world) ? DEFAULT_STREET_NAME : 'Вне дорог';
 }
 
 export default function App() {
@@ -5025,10 +5029,7 @@ export default function App() {
             }
 
             // Constraint boundaries (full open-world size including northern wilderness)
-            const minWorldX = -4000;
-            const maxWorldX = Math.max(52000, world.width || 52000) - 50;
-            const minWorldY = -5000;
-            const maxWorldY = Math.max(30000, world.height || 30000) - 50;
+            const { minX: minWorldX, maxX: maxWorldX, minY: minWorldY, maxY: maxWorldY } = getWorldBounds(world, 50);
             player.x = Math.max(minWorldX, Math.min(maxWorldX, player.x));
             player.y = Math.max(minWorldY, Math.min(maxWorldY, player.y));
 
@@ -5982,8 +5983,12 @@ export default function App() {
 
           // Dynamically locate City Hospital #1 in world map
           const hospitalBld = world.buildings.find(b => b.type === 'hospital');
-          const hospX = hospitalBld ? hospitalBld.x + hospitalBld.width / 2 : 3525;
-          const hospY = hospitalBld ? hospitalBld.y + hospitalBld.height + 40 : 1014;
+          // Without a hospital: Flatbody keeps its legacy point, smaller maps use their own first spawn.
+          const mapSpawn = world.spawnPoints?.[0];
+          const noHospX = hasFlatbodyStatics(world) ? 3525 : (mapSpawn?.x ?? player.evacStartPos.x);
+          const noHospY = hasFlatbodyStatics(world) ? 1014 : (mapSpawn?.y ?? player.evacStartPos.y);
+          const hospX = hospitalBld ? hospitalBld.x + hospitalBld.width / 2 : noHospX;
+          const hospY = hospitalBld ? hospitalBld.y + hospitalBld.height + 40 : noHospY;
 
           // Initialize ambulance dispatch
           if (!player.evacPhase || player.evacPhase === 'dispatch') {
@@ -8919,7 +8924,7 @@ export default function App() {
       {/* TOP-RIGHT: MINI-MAP (BeamNG menu style) */}
       <div id="hud-top-right" className="absolute z-40 flex flex-col items-end pointer-events-none select-none" style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', right: 'calc(env(safe-area-inset-right, 0px) + 12px)' }}>
         <Minimap
-          builtinPlaces={(activeWorldRef.current.mapId || DEFAULT_MAP_ID) === DEFAULT_MAP_ID}
+          builtinPlaces={hasFlatbodyStatics(worldRef.current)}
           worldRef={worldRef}
           playerRef={playerRef}
           cameraRef={cameraRef}
@@ -9126,7 +9131,7 @@ export default function App() {
       <React.Suspense fallback={null}>
         {isFullMapOpen && (
           <FullScreenMap
-            builtinPlaces={(activeWorldRef.current.mapId || DEFAULT_MAP_ID) === DEFAULT_MAP_ID}
+            builtinPlaces={hasFlatbodyStatics(worldRef.current)}
             world={worldRef.current}
             player={playerRef.current}
             camera={cameraRef.current}

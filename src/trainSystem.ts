@@ -61,6 +61,14 @@ export class TrainSystem {
     }
     this.gameElapsedTime = 0;
 
+    // Maps without a railway (and no schedules) get no trains; the defaults below are Flatbody's.
+    const hasRails = (world.railwayTracks?.length || 0) > 0;
+    if (!hasRails && !(world.trainSchedules && world.trainSchedules.length > 0)) {
+      this.consists = [];
+      this.initialized = true;
+      return;
+    }
+
     // Check if world has custom trainSchedules
     if (world.trainSchedules && world.trainSchedules.length > 0) {
       this.initFromSchedules(world);
