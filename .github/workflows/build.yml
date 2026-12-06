@@ -68,13 +68,3 @@ jobs:
           git add -A
           git commit -m "build"
           git push origin build --force
-
-      - name: Deploy plain JS server to server branch
-        run: |
-          git checkout --orphan server
-          git rm -rf .
-          git clean -fdxq
-          cp -r "$RUNNER_TEMP/srv/." .
-          git add -A
-          git commit -m "build dedicated server"
-          git push origin server --force
