@@ -9,3 +9,7 @@ coverage/
 .env*
 !.env.example
 out/
+
+# AI Studio artifacts (screenshots, downloaded reports, generated renders)
+public/assets/aistudio/
+.aistudio/
