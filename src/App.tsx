@@ -8924,7 +8924,6 @@ export default function App() {
       {/* TOP-RIGHT: MINI-MAP (BeamNG menu style) */}
       <div id="hud-top-right" className="absolute z-40 flex flex-col items-end pointer-events-none select-none" style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', right: 'calc(env(safe-area-inset-right, 0px) + 12px)' }}>
         <Minimap
-          builtinPlaces={hasFlatbodyStatics(worldRef.current)}
           worldRef={worldRef}
           playerRef={playerRef}
           cameraRef={cameraRef}
