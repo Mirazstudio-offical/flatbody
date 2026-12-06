@@ -33,6 +33,11 @@ jobs:
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::VITE_SUPABASE_PUBLISHABLE_KEY must be set in this workflow"; exit 1; }
           npm run build
 
+      - name: Upload site for GitHub Pages
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
       - name: Build plain JS dedicated game server
         run: npm run build:server
 
@@ -68,3 +73,21 @@ jobs:
           git add -A
           git commit -m "build"
           git push origin build --force
+
+  # Transitional: works only after Settings -> Pages -> Source is switched to
+  # "GitHub Actions". Until then it fails harmlessly and the build branch keeps
+  # serving the site. Once Pages is switched, remove the build branch step above
+  # and the continue-on-error line below.
+  deploy-pages:
+    needs: build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
