@@ -464,8 +464,8 @@ export function getApartmentForPlot(plotIdentifier: string | number): PropertyAp
 /**
  * Checks if the player has the key for a specific apartment or suburban estate in inventory or hands
  */
-export function hasPlayerApartmentKey(player: Player, apt: PropertyApartment): boolean {
-  if (!player || !player.inventory) return false;
+export function hasPlayerApartmentKey(player: Player, apt: PropertyApartment | undefined): boolean {
+  if (!player || !player.inventory || !apt) return false;
   const aptPlotId = apt.plotId || (apt.buildingId ? apt.buildingId.match(/plot_\d+/)?.[0] : undefined);
   return player.inventory.some(item => {
     if (!item) return false;
