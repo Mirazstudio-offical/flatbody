@@ -21,6 +21,7 @@ import {
 } from './types';
 
 type Road = RoadSegment;
+import { isLargeWorld } from './worldBounds';
 import { 
   CAR_CONFIGS, 
   canVehicleHaveHitch, 
@@ -1707,10 +1708,10 @@ export class GameRenderer {
     }
 
     // 3. Gas Station Full Heavy-Duty Asphalt Apron & Paved Driveways
-    GasStationRenderer.renderGroundApron(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
+    if (isLargeWorld(world)) GasStationRenderer.renderGroundApron(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
 
     // 3b. Garage Cooperative Ground Apron (Concrete slabs, gravel verges, weeds & oil stains)
-    GarageCooperativeRenderer.renderGroundApron(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
+    if (isLargeWorld(world)) GarageCooperativeRenderer.renderGroundApron(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
 
     // 4b. Post-Soviet Atmosphere & Cyrillic Signage
     this.renderPostSovietAtmosphereAndSignage(world, minX, minY, maxX, maxY);
@@ -9118,6 +9119,8 @@ export class GameRenderer {
     maxX: number,
     maxY: number
   ) {
+    // The hardcoded ground below belongs to Flatbody; other (smaller) maps must not draw it.
+    const flatbodyStatics = isLargeWorld(world);
     // 1b. Agricultural Field Biomes & Silica Sand / Salt Shores (MAT_EARTH = 32, G encodes sub-biome)
     const agParcels = [
       { x: 10300, y: 1200, w: 6100, h: 2500, g: 160 },
@@ -9129,21 +9132,21 @@ export class GameRenderer {
       { x: 28200, y: 1200, w: 6200, h: 2500, g: 160 },
       { x: 28200, y: 4300, w: 6200, h: 2600, g: 160 }
     ];
-    for (let pi = 0; pi < agParcels.length; pi++) {
+    for (let pi = 0; flatbodyStatics && pi < agParcels.length; pi++) {
       const fp = agParcels[pi];
       if (fp.x + fp.w >= minX && fp.x <= maxX && fp.y + fp.h >= minY && fp.y <= maxY) {
         ctx.fillStyle = `rgb(32, ${fp.g}, 128)`;
         ctx.fillRect(fp.x, fp.y, fp.w, fp.h);
       }
     }
-    if (maxY >= 7150 && minY <= 8350 && maxX >= 16800 && minX <= 35200) {
+    if (flatbodyStatics && maxY >= 7150 && minY <= 8350 && maxX >= 16800 && minX <= 35200) {
       ctx.fillStyle = 'rgb(32, 84, 128)';
       ctx.fillRect(16850, 7180, 6300, 1140);
       ctx.fillRect(26850, 7180, 8300, 1140);
     }
 
     // 2. Salt Lake Water Bodies (MAT_WATER_BODY = 160)
-    if (maxY >= 7300 && minY <= 8200) {
+    if (flatbodyStatics && maxY >= 7300 && minY <= 8200) {
       ctx.fillStyle = 'rgb(160, 210, 255)';
       if (maxX >= 17000 && minX <= 23000) {
         ctx.fillRect(17000, 7300, 6000, 900);
@@ -9154,7 +9157,7 @@ export class GameRenderer {
     }
 
     // 3. Industrial Concrete Yard & Garage Cooperative Grounds
-    if (maxX >= 5600 && minX <= 8000 && maxY >= 0 && minY <= 3300) {
+    if (flatbodyStatics && maxX >= 5600 && minX <= 8000 && maxY >= 0 && minY <= 3300) {
       ctx.fillStyle = 'rgb(96, 150, 128)';
       ctx.fillRect(5600, 0, 2400, 3300);
     }
@@ -9191,7 +9194,7 @@ export class GameRenderer {
     }
 
     // 5. Gas Station Asphalt Lot, Entrance/Exit Driveways & Concrete Pump Island Pad
-    if (maxX >= 4848 && minX <= 5504 && maxY >= 4848 && minY <= 5560) {
+    if (flatbodyStatics && maxX >= 4848 && minX <= 5504 && maxY >= 4848 && minY <= 5560) {
       ctx.fillStyle = 'rgb(128, 175, 128)';
       ctx.fillRect(4940, 4900, 520, 580);
       // West entrance flared driveway

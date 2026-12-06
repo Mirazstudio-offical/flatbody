@@ -4,6 +4,11 @@ import type { GameWorld } from './types';
 const LARGE_WORLD_W = 52000;
 const LARGE_WORLD_H = 30000;
 
+/** True for Flatbody-sized worlds, which own the hardcoded Flatbody statics (gas station lot, yards, lakes). */
+export function isLargeWorld(world: { width?: number; height?: number } | null | undefined): boolean {
+  return (world?.width || LARGE_WORLD_W) >= LARGE_WORLD_W && (world?.height || LARGE_WORLD_H) >= LARGE_WORLD_H;
+}
+
 export interface WorldBounds { minX: number; maxX: number; minY: number; maxY: number }
 
 /**
@@ -13,7 +18,7 @@ export interface WorldBounds { minX: number; maxX: number; minY: number; maxY: n
 export function getWorldBounds(world: { width?: number; height?: number } | null | undefined, margin = 0): WorldBounds {
   const w = world?.width || LARGE_WORLD_W;
   const h = world?.height || LARGE_WORLD_H;
-  const large = w >= LARGE_WORLD_W && h >= LARGE_WORLD_H;
+  const large = isLargeWorld(world);
   return {
     minX: large ? -4000 : 0,
     maxX: w - margin,
