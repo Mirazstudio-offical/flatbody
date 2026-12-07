@@ -75,6 +75,7 @@ export interface PauseSettings {
   shiftMode: 'auto' | 'manual';
   /** Show the softbody mesh (nodes and beams) over every vehicle. */
   showSoftbodyMesh: boolean;
+  showPerfBadge: boolean;
   /** Smoke and exhaust density in percent (0 hides smoke so damage is visible). */
   smokeDensity: number;
   /** Experimental: drive AI traffic via Gemini Decisions API (gemini-decision-1) instead of built-in AI. */
@@ -351,6 +352,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
         ? [{ t: 'note' as const, l: autoTuneMessage || getGraphicsMode().summary }] : []),
       { t: 'seg', l: 'Лимит кадров', v: local.fpsLimit, set: v => patchGame({ fpsLimit: v }),
         o: [{ v: 30, label: '30' }, { v: 60, label: '60' }, { v: 120, label: '120' }, { v: 0, label: 'Max' }] },
+      { t: 'tg', l: 'Плашка FPS и пинга', v: !!local.showPerfBadge, set: v => patchGame({ showPerfBadge: v }) },
       ...GFX_GROUPS.flatMap(g => [{ t: 'hdr' as const, l: g.title }, ...g.items.map(gfxRow)]),
       { t: 'btn', l: 'Параметры графики', label: 'Сбросить графику', act: resetPerf }
     ];

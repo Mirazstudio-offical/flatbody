@@ -134,6 +134,7 @@ export interface MainMenuProps {
     mouseSensitivity: number;
     shiftMode?: 'auto' | 'manual';
     showSoftbodyMesh?: boolean;
+    showPerfBadge?: boolean;
     smokeDensity?: number;
     useGeminiDecisionsTraffic?: boolean;
     geminiTrafficIntervalMs?: number;
@@ -1639,6 +1640,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         <span>Лимит кадров</span>
                         <Seg value={local.fpsLimit} onChange={v => patchGame({ fpsLimit: v })} options={[{ v: 30, label: '30' }, { v: 60, label: '60' }, { v: 120, label: '120' }, { v: 0, label: 'Max' }]} />
                       </div>
+                      <div className="set"><span>Плашка FPS и пинга</span><Toggle on={!!local.showPerfBadge} onChange={() => patchGame({ showPerfBadge: !local.showPerfBadge })} label="Плашка FPS и пинга" /></div>
                       {GFX_GROUPS.map(g => (
                         <React.Fragment key={g.title}>
                           <div className="grp cn">{g.title}</div>

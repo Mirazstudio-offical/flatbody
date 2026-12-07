@@ -150,6 +150,7 @@ import { prepareMods, startMods, stopMods, frameMods, drawMods, hasRunningMods, 
 import { refreshModMaps } from './mods/modMaps';
 import { GameLoadingScreen, type LoadingScreenState } from './components/GameLoadingScreen';
 import { VehicleBoardMenu } from './components/VehicleBoardMenu';
+import { PerfBadge } from './components/PerfBadge';
 import { autoTuneGraphicsOnFirstRun } from './graphicsSettings';
 import { loadTouchUiScale, nextTouchUiScale, saveTouchUiScale } from './touchUiScale';
 import { TimeScaleButton, SlowMotionIndicator, DEFAULT_SLOW_SCALE } from './components/TimeScaleControl';
@@ -606,6 +607,7 @@ export default function App() {
       mouseSensitivity: 1.0,
       shiftMode: 'manual' as 'auto' | 'manual',
       showSoftbodyMesh: false,
+      showPerfBadge: false,
       smokeDensity: 100,
       useGeminiDecisionsTraffic: false,
       geminiTrafficIntervalMs: 500,
@@ -8933,6 +8935,12 @@ export default function App() {
           </button>
           <TimeScaleButton value={timeScale} onToggle={toggleSlowMotion} />
         </div>
+        {settings.showPerfBadge && (
+          <PerfBadge
+            fps={fps}
+            pingMs={onlineManager.status === 'connected' && !onlineManager.isHost ? onlineManager.hostPingMs : undefined}
+          />
+        )}
       </div>
 
       {/* Slow-motion cue: small readout + soft vignette */}
