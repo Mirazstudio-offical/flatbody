@@ -593,7 +593,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                   </div>
                 </Node>
               </Node>
-              <Node id="look" n="Внешний вид" v={[colLabel, activeFrontAttachmentId !== 'none' ? activeFrontAttachmentSpec.shortRu : null, activeLiveryId !== 'none' ? activeLiverySpec.shortRu : null, activeLightbarId !== 'none' ? activeLightbarSpec.shortRu : null].filter(Boolean).join(' · ')}>
+              <Node id="look" n="Внешний вид" v={[colLabel, activeFrontAttachmentId !== 'none' ? activeFrontAttachmentSpec.shortNameRu : null, activeLiveryId !== 'none' ? activeLiverySpec.shortRu : null, activeLightbarId !== 'none' ? activeLightbarSpec.shortRu : null].filter(Boolean).join(' · ')}>
                 <Node id="paint" n="Окраска" v={colLabel}>
                   <div className="lf">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -616,7 +616,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                   </div>
                 </Node>
                 {canMountFrontAttachment && (
-                  <Node id="frontAttach" n="Передняя навеска" v={activeFrontAttachmentSpec.shortRu}>
+                  <Node id="frontAttach" n="Передняя навеска" v={activeFrontAttachmentSpec.shortNameRu}>
                     <div className="lf" id="frontAttachOpts">
                       {FRONT_ATTACHMENT_OPTIONS.map(opt => (
                         <button
@@ -626,7 +626,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                           title={opt.descRu}
                         >
                           <span style={{ fontWeight: 600, textAlign: 'left' }}>{opt.nameRu}</span>
-                          <span className="mut" style={{ fontSize: 11.5, marginLeft: 8, flex: 'none', whiteSpace: 'nowrap' }}>{opt.shortRu}</span>
+                          <span className="mut" style={{ fontSize: 11.5, marginLeft: 8, flex: 'none', whiteSpace: 'nowrap' }}>{opt.shortNameRu}</span>
                         </button>
                       ))}
                     </div>

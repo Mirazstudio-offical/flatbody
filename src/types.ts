@@ -1,4 +1,7 @@
 export type TimeOfDay = 'morning' | 'day' | 'sunset' | 'night';
+/** Surface name as returned by getSurfaceTypeAt (open string: the set of surfaces is defined in physics.ts). */
+export type SurfaceType = string;
+
 export type WeatherType = 'clear' | 'overcast' | 'rain' | 'drizzle' | 'storm' | 'fog' | 'snow' | 'blizzard';
 export type Season = 'winter' | 'spring' | 'summer' | 'autumn';
 
@@ -2206,6 +2209,8 @@ export interface Animal {
 
 export interface Puddle {
   id: string;
+  /** Visual opacity 0..1; optional, set by systems that fade a puddle (e.g. tractor blade clearing). */
+  alpha?: number;
   x: number;
   y: number;
   radiusX: number;
@@ -2355,7 +2360,7 @@ export interface Particle {
   alpha: number;
   life: number;
   maxLife: number;
-  type: 'tire_smoke' | 'spark' | 'exhaust' | 'engine_smoke' | 'glass_shard' | 'debris' | 'flame' | 'water_splash' | 'rain_drop' | 'water_fountain' | 'leaf' | 'feather' | 'water_spray' | 'dust' | 'mud_clod';
+  type: 'tire_smoke' | 'spark' | 'exhaust' | 'engine_smoke' | 'glass_shard' | 'debris' | 'flame' | 'water_splash' | 'rain_drop' | 'water_fountain' | 'leaf' | 'feather' | 'water_spray' | 'dust' | 'mud_clod' | 'snow_spray';
   underVehicle?: boolean;
   initialAlpha?: number;
   z?: number;
