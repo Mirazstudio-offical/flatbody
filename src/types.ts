@@ -1334,6 +1334,8 @@ export interface Pedestrian {
   hasHeadphones?: boolean;
   hasShorts?: boolean;
   footwearType?: 'sneakers' | 'boots' | 'winter_boots' | 'loafers' | 'sandals';
+  /** Fire-truck crew member spawned by a firefighting vehicle (excluded from ordinary pedestrian behaviour). */
+  isFirefighter?: boolean;
   footwearColor?: string;
   scarfColor?: string | null;
   glovesColor?: string | null;
