@@ -201,7 +201,7 @@ export function PerformanceProfiler({
 
   return (
     <div 
-      className={`fixed bottom-4 left-4 z-[9999] bg-slate-950/95 text-slate-100 rounded-xl border border-slate-800 shadow-2xl transition-all duration-300 font-mono flex flex-col ${
+      className={`fixed bottom-4 left-4 z-[var(--z-devtool)] bg-slate-950/95 text-slate-100 rounded-xl border border-slate-800 shadow-2xl transition-all duration-300 font-mono flex flex-col ${
         isMinimized ? 'w-80 h-12' : 'w-96 md:w-[420px] max-h-[85vh]'
       }`}
       style={{ boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)' }}

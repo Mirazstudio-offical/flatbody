@@ -53,7 +53,7 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
   override render() {
     if (this.state.hasError) {
       return (
-        <div className="fixed inset-0 bg-slate-950 flex flex-col items-center justify-center p-6 text-white select-none z-[9999]">
+        <div className="fixed inset-0 bg-slate-950 flex flex-col items-center justify-center p-6 text-white select-none z-[var(--z-devtool)]">
           <div className="max-w-lg w-full bg-slate-900 border border-rose-800/80 rounded-2xl p-6 shadow-2xl flex flex-col gap-4">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-xl bg-rose-950/80 border border-rose-600 flex items-center justify-center text-rose-400 font-bold text-xl">

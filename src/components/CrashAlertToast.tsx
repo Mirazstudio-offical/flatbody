@@ -14,7 +14,7 @@ export const CrashAlertToast: React.FC<CrashAlertToastProps> = ({
   onDismiss
 }) => {
   return (
-    <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[90] max-w-lg w-[92vw] sm:w-auto bg-rose-950/95 border border-rose-600/80 rounded-2xl shadow-2xl p-3.5 sm:p-4 text-white backdrop-blur-xl animate-in fade-in slide-in-from-top-4 duration-300">
+    <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[var(--z-toast)] max-w-lg w-[92vw] sm:w-auto bg-rose-950/95 border border-rose-600/80 rounded-2xl shadow-2xl p-3.5 sm:p-4 text-white backdrop-blur-xl animate-in fade-in slide-in-from-top-4 duration-300">
       <div className="flex items-start gap-3">
         <div className="w-9 h-9 rounded-xl bg-rose-900/80 border border-rose-500/50 flex items-center justify-center text-rose-300 shrink-0">
           <AlertOctagon className="w-5 h-5 animate-pulse" />

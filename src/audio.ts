@@ -36,6 +36,7 @@ class SoundEngine {
   private isEngineRunning: boolean = false;
   private isScreeching: boolean = false;
   private isHornPlaying: boolean = false;
+  private hornAutoStopTimer: ReturnType<typeof setTimeout> | null = null;
 
   private distortionCurve: Float32Array | null = null;
   private masterVolume: number = typeof localStorage !== 'undefined' ? Number(localStorage.getItem('city_sim_master_volume') || '0.8') : 0.8;
@@ -103,7 +104,7 @@ class SoundEngine {
       this.stopHorn();
       this.updateOverheatingSteam(false, 0);
       this.updateWheelRubScrape(0, 0);
-      this.updateEngineFireSound(false, 0);
+      this.clearFireSound();
       this.stopForestAmbiance();
     }
   }
@@ -143,7 +144,7 @@ class SoundEngine {
     this.stopHorn();
     this.updateOverheatingSteam(false, 0);
     this.updateWheelRubScrape(0, 0);
-    this.updateEngineFireSound(false, 0);
+    this.clearFireSound();
     this.stopForestAmbiance();
   }
 
@@ -377,7 +378,9 @@ class SoundEngine {
   }
 
   // --- MULTI-TONE REALISTIC BRASS HORN ---
-  public playHorn(carType?: string) {
+  // autoStopMs: for one-shot beeps (GPS arrival, key fob, spawn) the horn stops itself;
+  // without it the horn sounds until stopHorn() is called (player holding the button, siren).
+  public playHorn(carType?: string, autoStopMs?: number) {
     if (!this.ctx || this.isMuted || this.isHornPlaying) return;
     try {
       const now = this.ctx.currentTime;
@@ -419,18 +422,22 @@ class SoundEngine {
       this.hornOsc3.connect(hornFilter);
 
       hornFilter.connect(this.hornGain);
-      this.hornGain.connect(this.ctx.destination);
+      this.hornGain.connect(this.getOutNode());
 
       this.hornOsc1.start(now);
       this.hornOsc2.start(now);
       this.hornOsc3.start(now);
       this.isHornPlaying = true;
+      if (autoStopMs && autoStopMs > 0) {
+        this.hornAutoStopTimer = setTimeout(() => { this.hornAutoStopTimer = null; this.stopHorn(); }, autoStopMs);
+      }
     } catch {
       // Ignore
     }
   }
 
   public stopHorn() {
+    if (this.hornAutoStopTimer) { clearTimeout(this.hornAutoStopTimer); this.hornAutoStopTimer = null; }
     if (!this.isHornPlaying || !this.ctx) return;
     try {
       if (this.hornGain) {
@@ -2518,14 +2525,40 @@ class SoundEngine {
   private fireFilter: BiquadFilterNode | null = null;
   private fireGain: GainNode | null = null;
   private isFirePlaying: boolean = false;
+  private fireStopTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Fire requests per caller (vehicle physics, cabin heat); the loop runs while any caller wants it. */
+  private fireRequests = new Map<string, number>();
 
-  public updateEngineFireSound(active: boolean, intensity: number = 1.0) {
-    if (!this.ctx || this.isMuted) return;
+  /**
+   * Requests or releases the fire loop for one source. Several systems may ask at once:
+   * the loudest request wins and the loop only stops when every source has released it.
+   */
+  public updateEngineFireSound(active: boolean, intensity: number = 1.0, source: string = 'vehicle') {
+    if (active) this.fireRequests.set(source, Math.min(1.0, Math.max(0.1, intensity)));
+    else this.fireRequests.delete(source);
+    this.applyFireSound();
+  }
 
-    if (active) {
-      const normIntensity = Math.min(1.0, Math.max(0.1, intensity));
+  /** Drops every fire request and fades the loop out (mute, teardown). */
+  public clearFireSound() {
+    this.fireRequests.clear();
+    this.applyFireSound();
+  }
+
+  private applyFireSound() {
+    if (!this.ctx) return;
+
+    // Muted: never start the loop, but still allow it to be stopped.
+    if (this.fireRequests.size > 0 && !this.isMuted) {
+      let normIntensity = 0.1;
+      for (const v of this.fireRequests.values()) normIntensity = Math.max(normIntensity, v);
       const targetGain = 0.15 + normIntensity * 0.35;
       const targetFreq = 450 + normIntensity * 850;
+
+      if (this.fireStopTimer) {
+        clearTimeout(this.fireStopTimer);
+        this.fireStopTimer = null;
+      }
 
       if (!this.isFirePlaying) {
         try {
@@ -2550,23 +2583,23 @@ class SoundEngine {
 
           this.fireNoiseSource.connect(this.fireFilter);
           this.fireFilter.connect(this.fireGain);
-          this.fireGain.connect(this.ctx.destination);
+          // Through the master bus so the volume slider and mute apply to fire like to the other sounds.
+          this.fireGain.connect(this.getOutNode());
 
           this.fireNoiseSource.start();
           this.isFirePlaying = true;
         } catch {}
-      } else {
-        if (this.fireFilter && this.fireGain) {
-          this.fireFilter.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.1);
-          this.fireGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.1);
-        }
+      } else if (this.fireFilter && this.fireGain) {
+        this.fireFilter.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.1);
+        this.fireGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.1);
       }
-    } else if (this.isFirePlaying) {
+    } else if (this.isFirePlaying && !this.fireStopTimer) {
       try {
         if (this.fireGain) {
           this.fireGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
         }
-        setTimeout(() => {
+        this.fireStopTimer = setTimeout(() => {
+          this.fireStopTimer = null;
           if (this.fireNoiseSource) {
             try { this.fireNoiseSource.stop(); this.fireNoiseSource.disconnect(); } catch {}
             this.fireNoiseSource = null;
