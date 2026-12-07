@@ -90,6 +90,7 @@ import {
 } from './motorcycleModels';
 import {
   isRedrawnHeavyEquipment,
+  getTractorLightAnchors,
   renderHeavyEquipmentWheels,
   renderHeavyEquipmentChassisLayer,
   renderHeavyEquipmentUpperLayer
@@ -12465,7 +12466,7 @@ export class GameRenderer {
         }
       }
 
-      if (effectiveTurnSignal !== 'none' && !isExcavatorVehicle(car)) {
+      if (effectiveTurnSignal !== 'none' && !isExcavatorVehicle(car) && !(isTractor && isRedrawnHeavyEquipment(car.type))) {
         const turnVehicleProxy = isTrailer 
           ? ({ ...car, type: 'sedan_logan', turnSignal: effectiveTurnSignal, turnSignalTimer: effectiveTurnSignalTimer } as Vehicle)
           : car;
@@ -15693,10 +15694,19 @@ export class GameRenderer {
       const isTractor = car.type.startsWith('tractor_');
       const { core: headCoreRgb, outer: headOuterRgb } = getVehicleHeadlightColors(car);
 
-      const leftLampLX = car.length * optics.headlightLeft.xFrac - Math.max(fld, fc);
-      const leftLampLY = car.width * optics.headlightLeft.yFrac + ld * 0.15;
-      const rightLampLX = car.length * optics.headlightRight.xFrac - Math.max(frd, fc);
-      const rightLampLY = car.width * optics.headlightRight.yFrac - rd * 0.15;
+      const tAnchors = isTractor ? getTractorLightAnchors(car) : null;
+      const leftLampLX = tAnchors
+        ? tAnchors.headlightLeft.x - Math.max(fld, fc)
+        : car.length * optics.headlightLeft.xFrac - Math.max(fld, fc);
+      const leftLampLY = tAnchors
+        ? tAnchors.headlightLeft.y + ld * 0.15
+        : car.width * optics.headlightLeft.yFrac + ld * 0.15;
+      const rightLampLX = tAnchors
+        ? tAnchors.headlightRight.x - Math.max(frd, fc)
+        : car.length * optics.headlightRight.xFrac - Math.max(frd, fc);
+      const rightLampLY = tAnchors
+        ? tAnchors.headlightRight.y - rd * 0.15
+        : car.width * optics.headlightRight.yFrac - rd * 0.15;
 
       const hasHeadlightsOn = getVehicleHeadlightOn(car);
       const hasPositionLightsOn = !!(car.positionLightsOn || hasHeadlightsOn);
@@ -15749,6 +15759,21 @@ export class GameRenderer {
 
           if (leftActive) renderHeadlampBeam(leftLampLX, leftLampLY, true);
           if (rightActive) renderHeadlampBeam(rightLampLX, rightLampLY, false);
+
+          // Upper cab-roof halogen work floodlamps on MTZ UK panoramic cab
+          if (tAnchors && car.type !== 'tractor_mtz80_old') {
+            const drawCabRoofFlood = (pt: { x: number; y: number }) => {
+              const fx = car.x + cosA * pt.x - sinA * pt.y;
+              const fy = car.y + sinA * pt.x + cosA * pt.y;
+              const reach = 84 * fogFactor;
+              const spread = 46 * fogFactor * fogSpreadMult;
+              drawOpticalBeamCutout(lCtx, 'low_beam_vintage', fx, fy, car.angle, reach, spread, 0.52);
+              drawOpticalBeamColor(cCtx, 'low_beam_vintage', fx, fy, car.angle, reach, spread, 0.36, [255, 234, 178], [255, 204, 114]);
+              this.drawRadialCutout(lCtx, fx, fy, 4.0, 0.85, 'tight');
+            };
+            drawCabRoofFlood(tAnchors.cabFrontFloodLeft);
+            drawCabRoofFlood(tAnchors.cabFrontFloodRight);
+          }
 
           // Smooth near-field bumper apron (fills ground directly in front of radiator grille)
           const bumperX = car.x + cosA * (halfL - fc + 10);
@@ -15954,11 +15979,11 @@ export class GameRenderer {
         if (isReversing) {
           cutRearBeamCone(rearLeftLX, rearLeftLY, 52, 36, 0.75, [236, 246, 255], 0.55);
           cutRearBeamCone(rearRightLX, rearRightLY, 52, 36, 0.75, [236, 246, 255], 0.55);
-          if (isTractor) {
-            const cabFloodLX = -halfL * 0.26;
-            const cabFloodLY = halfW * 0.35;
-            cutRearBeamCone(cabFloodLX, -cabFloodLY, 58, 42, 0.75, [255, 238, 175], 0.56);
-            cutRearBeamCone(cabFloodLX, cabFloodLY, 58, 42, 0.75, [255, 238, 175], 0.56);
+          if (tAnchors) {
+            cutRearBeamCone(tAnchors.cabRearFloodLeft.x, tAnchors.cabRearFloodLeft.y, 58, 42, 0.75, [255, 238, 175], 0.56);
+            if (car.type !== 'tractor_mtz80_old') {
+              cutRearBeamCone(tAnchors.cabRearFloodRight.x, tAnchors.cabRearFloodRight.y, 58, 42, 0.75, [255, 238, 175], 0.56);
+            }
           }
         }
         if (isBraking) {
@@ -15980,14 +16005,14 @@ export class GameRenderer {
           if (signalState.intensity > 0.05) {
             const isLeft = car.turnSignal === 'left' || car.turnSignal === 'hazard';
             const isRight = car.turnSignal === 'right' || car.turnSignal === 'hazard';
-            const frontTurnLX = isTractor ? (car.type === 'tractor_mtz80_old' ? 0.6 : (halfL * 0.10 + 0.6)) : leftLampLX;
-            const frontTurnLY = isTractor ? (halfW * 0.76 * 0.48) : Math.abs(leftLampLY);
+            const frontTurnLX = tAnchors ? tAnchors.frontTurnLeft.x : leftLampLX;
+            const frontTurnLY = tAnchors ? Math.abs(tAnchors.frontTurnLeft.y) : Math.abs(leftLampLY);
             if (isLeft) {
-              cutSmoothRearLight(frontTurnLX, -frontTurnLY - 1.5, 16 * signalState.intensity, 0.65 * signalState.intensity, [255, 162, 22], 0.60);
+              cutSmoothRearLight(frontTurnLX, -frontTurnLY - (tAnchors ? 0.4 : 1.5), 16 * signalState.intensity, 0.65 * signalState.intensity, [255, 162, 22], 0.60);
               cutSmoothRearLight(rearLeftLX, rearLeftLY - 1.5, 16 * signalState.intensity, 0.65 * signalState.intensity, [255, 162, 22], 0.60);
             }
             if (isRight) {
-              cutSmoothRearLight(frontTurnLX, frontTurnLY + 1.5, 16 * signalState.intensity, 0.65 * signalState.intensity, [255, 162, 22], 0.60);
+              cutSmoothRearLight(frontTurnLX, frontTurnLY + (tAnchors ? 0.4 : 1.5), 16 * signalState.intensity, 0.65 * signalState.intensity, [255, 162, 22], 0.60);
               cutSmoothRearLight(rearRightLX, rearRightLY + 1.5, 16 * signalState.intensity, 0.65 * signalState.intensity, [255, 162, 22], 0.60);
             }
           }
@@ -15997,8 +16022,8 @@ export class GameRenderer {
       // Road Train Marker Lights Lightmap Cutout & Amber Roof Tint
       if (hasRoadTrainLights(car) && car.roadTrainLightsOn !== false && isIgnitionOn) {
         let mRoofX = halfL * 0.35;
-        if (isTractor) {
-          mRoofX = -halfL * 0.08 + (halfL * 0.52 * 0.68) / 2 - 1.0;
+        if (tAnchors) {
+          mRoofX = tAnchors.roadTrainX;
         } else if (car.type === 'truck_semi') {
           mRoofX = halfL * 0.52 + (halfL * 0.48 * 0.70) / 2 - 1.2;
         } else if (car.type.startsWith('truck_')) {
@@ -16306,13 +16331,16 @@ export class GameRenderer {
             const exBeacon = getExcavatorLightAnchors(car, this.currentParticleCamera.angle).beacon;
             wx = exBeacon.x;
             wy = exBeacon.y;
+          } else if (isTractorMach) {
+            const tBeacon = getTractorLightAnchors(car);
+            wx = car.x + cosA * tBeacon.beaconX - sinA * tBeacon.beaconY;
+            wy = car.y + sinA * tBeacon.beaconX + cosA * tBeacon.beaconY;
           } else {
             let bX = halfL * 0.25;
             if (car.type === 'roller_heavy_tandem') bX = -halfL * 0.09;
             else if (car.type === 'roller_compact_sidewalk') bX = -halfL * 0.58;
             else if (car.type === 'roller_pneumatic') bX = -halfL * 0.28;
             else if (car.type === 'paver_asphalt_wheeled') bX = -halfL * 0.42;
-            else if (isTractorMach) bX = -halfL * 0.10;
             wx = car.x + cosA * bX;
             wy = car.y + sinA * bX;
           }
@@ -17013,13 +17041,16 @@ export class GameRenderer {
             const exBeacon = getExcavatorLightAnchors(car, this.currentParticleCamera.angle).beacon;
             wx = exBeacon.x;
             wy = exBeacon.y;
+          } else if (isTractor) {
+            const tBeacon = getTractorLightAnchors(car);
+            wx = car.x + cosA * tBeacon.beaconX - sinA * tBeacon.beaconY;
+            wy = car.y + sinA * tBeacon.beaconX + cosA * tBeacon.beaconY;
           } else {
             let bX = halfL * 0.25;
             if (car.type === 'roller_heavy_tandem') bX = -halfL * 0.09;
             else if (car.type === 'roller_compact_sidewalk') bX = -halfL * 0.58;
             else if (car.type === 'roller_pneumatic') bX = -halfL * 0.28;
             else if (car.type === 'paver_asphalt_wheeled') bX = -halfL * 0.42;
-            else if (isTractor) bX = -halfL * 0.10;
             wx = car.x + cosA * bX;
             wy = car.y + sinA * bX;
           }
@@ -17264,14 +17295,31 @@ export class GameRenderer {
           if (!isSoloMoto) drawRearLightAdditive(rearRightLX, rearRightLY, 4.0, 'rgba(255, 20, 20, 0.90)', true);
         }
 
+        const tAnchors2 = isTractor ? getTractorLightAnchors(car) : null;
+
+        if (hasHeadlightsOn && tAnchors2 && car.type !== 'tractor_mtz80_old' && !dmg.leftHeadlightBroken) {
+          for (const fPt of [tAnchors2.cabFrontFloodLeft, tAnchors2.cabFrontFloodRight]) {
+            const fx = car.x + cosA * fPt.x - sinA * fPt.y;
+            const fy = car.y + sinA * fPt.x + cosA * fPt.y;
+            const floodPip = ctx.createRadialGradient(fx, fy, 0.2, fx, fy, 3.4);
+            floodPip.addColorStop(0, 'rgba(255, 245, 208, 0.85)');
+            floodPip.addColorStop(0.5, 'rgba(255, 224, 150, 0.30)');
+            floodPip.addColorStop(1, 'rgba(255, 210, 120, 0)');
+            ctx.fillStyle = floodPip;
+            ctx.beginPath();
+            ctx.arc(fx, fy, 3.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
         if (isReversing) {
           drawRearLightAdditive(rearLeftLX, rearLeftLY, 3.2, 'rgba(240, 248, 255, 0.72)');
           drawRearLightAdditive(rearRightLX, rearRightLY, 3.2, 'rgba(240, 248, 255, 0.72)');
-          if (isTractor) {
-            const cabFloodLX = -halfL * 0.26;
-            const cabFloodLY = halfW * 0.35;
-            drawRearLightAdditive(cabFloodLX, -cabFloodLY, 4.0, 'rgba(255, 244, 205, 0.75)');
-            drawRearLightAdditive(cabFloodLX, cabFloodLY, 4.0, 'rgba(255, 244, 205, 0.75)');
+          if (tAnchors2) {
+            drawRearLightAdditive(tAnchors2.cabRearFloodLeft.x, tAnchors2.cabRearFloodLeft.y, 4.0, 'rgba(255, 244, 205, 0.75)');
+            if (car.type !== 'tractor_mtz80_old') {
+              drawRearLightAdditive(tAnchors2.cabRearFloodRight.x, tAnchors2.cabRearFloodRight.y, 4.0, 'rgba(255, 244, 205, 0.75)');
+            }
           }
         }
 
@@ -17295,8 +17343,8 @@ export class GameRenderer {
             const isRight = car.turnSignal === 'right' || car.turnSignal === 'hazard';
             const intensity = signalState.intensity;
 
-            const frontTurnLX = isTractor ? (car.type === 'tractor_mtz80_old' ? 0.6 : (halfL * 0.10 + 0.6)) : leftLampLX;
-            const frontTurnLY = isTractor ? (halfW * 0.76 * 0.48) : Math.abs(leftLampLY);
+            const frontTurnLX = tAnchors2 ? tAnchors2.frontTurnLeft.x : leftLampLX;
+            const frontTurnLY = tAnchors2 ? Math.abs(tAnchors2.frontTurnLeft.y) : Math.abs(leftLampLY);
 
             if (isLeft) {
               drawTurnSignalAdditive(frontTurnLX, -frontTurnLY, true, -1, intensity);
@@ -17312,11 +17360,12 @@ export class GameRenderer {
 
       // Road Train Marker Lights (Огни автопоезда - 3 мягких оптических янтарных огонька на крыше кабины)
       if (hasRoadTrainLights(car) && car.roadTrainLightsOn !== false && isIgnitionOn) {
+        const tAnchorsRT = isTractor ? getTractorLightAnchors(car) : null;
         let mRoofX = halfL * 0.35;
         let mOffsetsY = [-2.8, 0, 2.8];
-        if (isTractor) {
-          mRoofX = -halfL * 0.08 + (halfL * 0.52 * 0.68) / 2 - 1.0;
-          mOffsetsY = [-2.5, 0, 2.5];
+        if (tAnchorsRT) {
+          mRoofX = tAnchorsRT.roadTrainX;
+          mOffsetsY = tAnchorsRT.roadTrainOffsetsY;
         } else if (car.type === 'truck_semi') {
           mRoofX = halfL * 0.52 + (halfL * 0.48 * 0.70) / 2 - 1.2;
           mOffsetsY = [-3.0, 0, 3.0];

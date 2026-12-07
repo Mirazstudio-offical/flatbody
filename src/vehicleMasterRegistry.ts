@@ -7236,19 +7236,19 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
     },
     "opticsMounts": {
       "headlightLeft": {
-        "xFrac": 0.36,
-        "yFrac": -0.27
+        "xFrac": 0.375,
+        "yFrac": -0.26
       },
       "headlightRight": {
-        "xFrac": 0.36,
-        "yFrac": 0.27
+        "xFrac": 0.375,
+        "yFrac": 0.26
       },
       "taillightLeft": {
-        "xFrac": -0.39,
+        "xFrac": -0.38,
         "yFrac": -0.38
       },
       "taillightRight": {
-        "xFrac": -0.39,
+        "xFrac": -0.38,
         "yFrac": 0.38
       },
       "thirdBrakeLight": {
@@ -7379,19 +7379,19 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
     },
     "opticsMounts": {
       "headlightLeft": {
-        "xFrac": 0.36,
-        "yFrac": -0.27
+        "xFrac": 0.375,
+        "yFrac": -0.26
       },
       "headlightRight": {
-        "xFrac": 0.36,
-        "yFrac": 0.27
+        "xFrac": 0.375,
+        "yFrac": 0.26
       },
       "taillightLeft": {
-        "xFrac": -0.39,
+        "xFrac": -0.38,
         "yFrac": -0.38
       },
       "taillightRight": {
-        "xFrac": -0.39,
+        "xFrac": -0.38,
         "yFrac": 0.38
       },
       "thirdBrakeLight": {
@@ -7508,19 +7508,19 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
     },
     "opticsMounts": {
       "headlightLeft": {
-        "xFrac": 0.36,
-        "yFrac": -0.26
+        "xFrac": 0.375,
+        "yFrac": -0.245
       },
       "headlightRight": {
-        "xFrac": 0.36,
-        "yFrac": 0.26
+        "xFrac": 0.375,
+        "yFrac": 0.245
       },
       "taillightLeft": {
-        "xFrac": -0.39,
+        "xFrac": -0.38,
         "yFrac": -0.37
       },
       "taillightRight": {
-        "xFrac": -0.39,
+        "xFrac": -0.38,
         "yFrac": 0.37
       },
       "thirdBrakeLight": {

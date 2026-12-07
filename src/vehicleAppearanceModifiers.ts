@@ -1,8 +1,33 @@
-import { Vehicle, RoofLightbarId, VehicleLiveryId } from './types';
+import { Vehicle, RoofLightbarId, VehicleLiveryId, FrontAttachmentId } from './types';
 import { isGazelleIntegralBody, isConfigurableTruckType, resolveVehicleTruckFrameAndBody } from './truckChassisVariants';
 import type { VehicleRenderContext } from './vehicleVisuals';
 
-export type { RoofLightbarId, VehicleLiveryId };
+export type { RoofLightbarId, VehicleLiveryId, FrontAttachmentId };
+
+export interface FrontAttachmentOption {
+  id: FrontAttachmentId;
+  nameRu: string;
+  shortNameRu: string;
+  descRu: string;
+  swatchColors: [string, string];
+}
+
+export const FRONT_ATTACHMENT_OPTIONS: FrontAttachmentOption[] = [
+  {
+    id: 'none',
+    nameRu: 'Без навесного оборудования',
+    shortNameRu: 'Штатный',
+    descRu: 'Заводской передний брус с противовесами без отвала',
+    swatchColors: ['#334155', '#64748b'],
+  },
+  {
+    id: 'blade_dozer',
+    nameRu: 'Поворотный гидравлический отвал',
+    shortNameRu: 'Отвал',
+    descRu: 'Передний гидроповоротный бульдозерно-снегоуборочный отвал (подъём и поворот ±28°)',
+    swatchColors: ['#d97706', '#eab308'],
+  },
+];
 
 export interface RoofLightbarOption {
   id: RoofLightbarId;
@@ -136,6 +161,23 @@ export function isRoofLightbarSupported(carType: string): boolean {
 export function isVehicleLiverySupported(carType: string): boolean {
   if (!carType) return false;
   return !carType.startsWith('trailer_');
+}
+
+export function isFrontAttachmentSupported(carType: string): boolean {
+  return (
+    carType === 'tractor_mtz82' ||
+    carType === 'tractor_mtz80' ||
+    carType === 'tractor_mtz80_old'
+  );
+}
+
+export function getFrontAttachmentSpec(id?: string | null): FrontAttachmentOption {
+  return FRONT_ATTACHMENT_OPTIONS.find((o) => o.id === id) || FRONT_ATTACHMENT_OPTIONS[0];
+}
+
+export function hasVehicleFrontBlade(car?: { frontAttachmentId?: string; type?: string } | null): boolean {
+  if (!car || car.frontAttachmentId !== 'blade_dozer') return false;
+  return !car.type || isFrontAttachmentSupported(car.type);
 }
 
 export function getRoofLightbarSpec(id?: string | null): RoofLightbarOption {

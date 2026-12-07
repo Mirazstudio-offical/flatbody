@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { CarType, RoofLightbarId, Vehicle, VehicleLiveryId } from '../types';
+import { CarType, FrontAttachmentId, RoofLightbarId, Vehicle, VehicleLiveryId } from '../types';
 import { CAR_CONFIGS, createDefaultVehicleDamage, isRoadMachinery } from '../vehicleHelpers';
 import { 
   getVehicleBasePolygon, 
@@ -57,6 +57,7 @@ export interface VehiclePreviewCanvasProps {
   bodyId?: string;
   roofLightbarId?: RoofLightbarId;
   liveryId?: VehicleLiveryId;
+  frontAttachmentId?: FrontAttachmentId;
   engineId?: string;
   turboKitId?: string;
   hoodOpen?: boolean;
@@ -75,6 +76,7 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
   bodyId,
   roofLightbarId,
   liveryId,
+  frontAttachmentId,
   engineId,
   turboKitId,
   hoodOpen,
@@ -116,7 +118,8 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
     // Use a reference minimum bounding size (44x20 = standard sedan) so small vehicles
     // (mopeds, motorcycles, microcars) look proportionally smaller than sedans, SUVs, and trucks
     const isExcavator = carType === 'excavator_ek12';
-    const refLength = Math.max(isExcavator ? effLength * 1.65 : effLength, 44);
+    const hasBlade = frontAttachmentId === 'blade_dozer';
+    const refLength = Math.max(isExcavator ? effLength * 1.65 : (hasBlade ? effLength + 9 : effLength), 44);
     const refWidth = Math.max(effWidth, 20);
     const scaleX = (canvas.width * 0.78) / (refLength + 10);
     const scaleY = (canvas.height * 0.74) / (refWidth * 2 + 10);
@@ -171,6 +174,9 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
       roofColor: roofColor || color || '#38bdf8',
       roofLightbarId: roofLightbarId || 'none',
       liveryId: liveryId || 'none',
+      frontAttachmentId: frontAttachmentId || 'none',
+      tractorBladePos: 0.18,
+      tractorBladeAngle: 0,
       sirenOn: Boolean(roofLightbarId && roofLightbarId !== 'none'),
       sirenStrobe: 0.35,
       headlightsOn: true,
@@ -481,7 +487,7 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
     }
 
     ctx.restore();
-  }, [carType, color, roofColor, frameId, bodyId, roofLightbarId, liveryId, engineId, turboKitId, hoodOpen, width, height, showPedestal, angle]);
+  }, [carType, color, roofColor, frameId, bodyId, roofLightbarId, liveryId, frontAttachmentId, engineId, turboKitId, hoodOpen, width, height, showPedestal, angle]);
 
   return (
     <canvas

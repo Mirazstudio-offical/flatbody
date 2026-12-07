@@ -42,7 +42,7 @@ import {
   type UserProfileData,
   type AuthUser
 } from '../supabase';
-import { WeatherType, type RoofLightbarId, type VehicleLiveryId } from '../types';
+import { WeatherType, type FrontAttachmentId, type RoofLightbarId, type VehicleLiveryId } from '../types';
 import { VehicleSelect, type PowertrainSelection } from './VehicleSelect';
 import { ModsScreen } from './ModsScreen';
 import { onModsChanged } from '../mods/modStorage';
@@ -105,6 +105,7 @@ export interface MainMenuProps {
     vehicleColor?: string;
     roofLightbarId?: RoofLightbarId;
     liveryId?: VehicleLiveryId;
+    frontAttachmentId?: FrontAttachmentId;
     powertrain?: PowertrainSelection;
   }) => void;
   onJoinServer?: (options: {
@@ -2235,8 +2236,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         defaultSpawnId={spawn.id}
         spawnLocations={mapSpawns}
         onBack={() => go('freeroam_map', true)}
-        onStart={({ spawnId, saveName, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain }) => {
-          onNewGame({ mapId: selectedMap.id, spawnId, saveName, timeHour: newTime, weather: newWeather, mode: 'freeroam', vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain });
+        onStart={({ spawnId, saveName, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, powertrain }) => {
+          onNewGame({ mapId: selectedMap.id, spawnId, saveName, timeHour: newTime, weather: newWeather, mode: 'freeroam', vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, powertrain });
         }}
       />
     )}

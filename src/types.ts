@@ -40,6 +40,10 @@ export type VehicleLiveryId =
   | 'incassation'
   | 'road_service';
 
+export type FrontAttachmentId =
+  | 'none'
+  | 'blade_dozer';
+
 export type CarType = 
   | 'sedan' 
   | 'hatchback' 
@@ -880,6 +884,7 @@ export interface Vehicle {
   bodyId?: string;
   roofLightbarId?: RoofLightbarId;
   liveryId?: VehicleLiveryId;
+  frontAttachmentId?: FrontAttachmentId;
   color: string;
   roofColor: string;
   dumpColor?: string;
@@ -1151,6 +1156,14 @@ export interface Vehicle {
   _exRollRecoilVel?: number;
   _exReliefSoundTimer?: number;
   _exDigCooldown?: number;
+  // MTZ Tractor Front Hydraulic Swivel Dozer Blade (Передний поворотный отвал)
+  tractorBladePos?: number;         // 0.0 raised transport .. 1.0 lowered scraping ground
+  tractorBladeAngle?: number;       // -1.0 swiveled left (-28 deg) .. 0.0 straight .. +1.0 swiveled right (+28 deg)
+  _tractorBladePosVel?: number;     // Transient lift hydraulic cylinder velocity (1/s)
+  _tractorBladeAngleVel?: number;   // Transient swivel hydraulic cylinder velocity (1/s)
+  _tractorBladeSnowLoad?: number;   // 0..1 snow accumulation on blade moldboard face
+  _tractorBladeSoilLoad?: number;   // 0..1 earth/mud coating on blade moldboard face
+  _tractorBladeCooldown?: number;   // Cooldown timer for track/particle/sound emission
   _waterSpraySoundTimer?: number;
   _washSweepTimer?: number;
   _washParticleTimer?: number;
@@ -3883,6 +3896,7 @@ export interface ActivePlacement {
   color?: string;    // vehicle color hex
   roofLightbarId?: RoofLightbarId;
   liveryId?: VehicleLiveryId;
+  frontAttachmentId?: FrontAttachmentId;
   count?: number;    // item stack count
 }
 
@@ -4507,6 +4521,11 @@ export interface InputState {
   exBladeDown?: boolean;
   exStabilizersDown?: boolean;
   exStabilizersUp?: boolean;
+  // MTZ Tractor front hydraulic swivel blade controls
+  tractorBladeUp?: boolean;
+  tractorBladeDown?: boolean;
+  tractorBladeLeft?: boolean;
+  tractorBladeRight?: boolean;
   // Aiming right-mouse button hold state
   isRightMouseDown?: boolean;
   hasTouchAimTarget?: boolean;

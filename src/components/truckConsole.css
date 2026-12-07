@@ -248,3 +248,31 @@
 .tc-strip .tc-key.is-bad { background: var(--tc-bad); border-color: var(--tc-bad); color: #1f0d08; }
 .tc-strip .tc-key svg { color: var(--tc-ink-2); }
 .tc-strip .tc-key.is-on svg, .tc-strip .tc-key.is-good svg, .tc-strip .tc-key.is-blue svg, .tc-strip .tc-key.is-bad svg { color: inherit; }
+
+/* tractor blade telemetry pill anchored directly above the two bottom-center CabLevers */
+.tc-tractor-pill {
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 114px);
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 6px 0 9px;
+  border-radius: 8px;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.tc-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tc-ink-2); flex: none; }
+.tc-dot.is-good { background: var(--tc-good); }
+.tc-dot.is-amber { background: #e0ab45; }
+.tc-dot.is-bad { background: var(--tc-bad); }
+.tc-tp-val { color: var(--tc-ink); font-weight: 500; }
+.tc-tp-sep { color: var(--tc-ink-2); opacity: 0.5; }
+.tc-tp-spd { color: #e0ab45; font-weight: 600; }
+.tc-tp-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 5px;
+  background: var(--tc-key); border: 1px solid var(--tc-line); color: var(--tc-ink);
+  touch-action: none;
+}
+.tc-tp-btn:disabled { opacity: 0.4; cursor: default; }
+.tc-tp-btn svg { width: 13px; height: 13px; color: #e0ab45; }
+
