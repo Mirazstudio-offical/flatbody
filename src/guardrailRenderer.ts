@@ -29,19 +29,49 @@ export class GuardrailRenderer {
         continue;
       }
 
-      this.renderSingleGuardrail(ctx, rail, nightAlpha);
+      this.renderSingleGuardrail(ctx, rail, nightAlpha, minX, minY, maxX, maxY);
     }
   }
 
   private static renderSingleGuardrail(
     ctx: CanvasRenderingContext2D,
     rail: GuardrailSegment,
-    nightAlpha: number
+    nightAlpha: number,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
   ): void {
     const dx = rail.x2 - rail.x1;
     const dy = rail.y2 - rail.y1;
     const length = Math.hypot(dx, dy);
     if (length < 10) return;
+
+    // Rails can be kilometres long: only the part of the segment that is on screen is drawn.
+    // [tLo, tHi] is the visible parametric range (Liang-Barsky against the padded viewport).
+    const pad = 60;
+    let tLo = 0;
+    let tHi = 1;
+    const clip = (p: number, q: number): boolean => {
+      if (p === 0) return q >= 0;
+      const r = q / p;
+      if (p < 0) {
+        if (r > tHi) return false;
+        if (r > tLo) tLo = r;
+      } else {
+        if (r < tLo) return false;
+        if (r < tHi) tHi = r;
+      }
+      return true;
+    };
+    if (
+      !clip(-dx, rail.x1 - (minX - pad)) ||
+      !clip(dx, (maxX + pad) - rail.x1) ||
+      !clip(-dy, rail.y1 - (minY - pad)) ||
+      !clip(dy, (maxY + pad) - rail.y1)
+    ) {
+      return;
+    }
 
     const angle = Math.atan2(dy, dx);
     const cos = Math.cos(angle);
@@ -64,7 +94,9 @@ export class GuardrailRenderer {
     const startOffset = rail.hasStartAttenuator ? (rail.startAttenuatorLength || 28) : 6;
     const endOffset = rail.hasEndAttenuator ? length - (rail.endAttenuatorLength || 28) : length - 6;
 
-    for (let i = 0; i <= numPosts; i++) {
+    const postFrom = Math.max(0, Math.floor((tLo * length) / postSpacing));
+    const postTo = Math.min(numPosts, Math.ceil((tHi * length) / postSpacing));
+    for (let i = postFrom; i <= postTo; i++) {
       const dist = i * postSpacing;
       if (dist < startOffset || dist > endOffset) continue;
 
@@ -101,7 +133,9 @@ export class GuardrailRenderer {
     const steps = Math.max(10, Math.floor(length / 10));
     const pts: { x: number; y: number }[] = [];
 
-    for (let i = 0; i <= steps; i++) {
+    const stepFrom = Math.max(0, Math.floor(tLo * steps));
+    const stepTo = Math.min(steps, Math.ceil(tHi * steps));
+    for (let i = stepFrom; i <= stepTo; i++) {
       const t = i / steps;
       const defOffset = this.getDeformationOffset(rail, t);
       pts.push({
@@ -167,7 +201,9 @@ export class GuardrailRenderer {
     const reflectorSpacing = 44;
     const numReflectors = Math.floor(length / reflectorSpacing);
 
-    for (let i = 1; i < numReflectors; i++) {
+    const reflFrom = Math.max(1, Math.floor((tLo * length) / reflectorSpacing));
+    const reflTo = Math.min(numReflectors - 1, Math.ceil((tHi * length) / reflectorSpacing));
+    for (let i = reflFrom; i <= reflTo; i++) {
       const dist = i * reflectorSpacing;
       if (dist < startOffset || dist > endOffset) continue;
 
@@ -217,7 +253,7 @@ export class GuardrailRenderer {
     // 5. CRASH CUSHIONS & IMPACT ATTENUATORS AT THE TERMINALS (Ударогасители)
     // Heavy-duty energy absorbing telescoping cartridges with chevron hazard face
     // -----------------------------------------------------------------------
-    if (rail.hasStartAttenuator) {
+    if (rail.hasStartAttenuator && tLo <= 0) {
       this.renderImpactAttenuator(
         ctx,
         rail.x1,
@@ -230,7 +266,7 @@ export class GuardrailRenderer {
       );
     }
 
-    if (rail.hasEndAttenuator) {
+    if (rail.hasEndAttenuator && tHi >= 1) {
       this.renderImpactAttenuator(
         ctx,
         rail.x2,
@@ -248,6 +284,7 @@ export class GuardrailRenderer {
     // -----------------------------------------------------------------------
     if (rail.deformations && rail.deformations.length > 0) {
       for (const def of rail.deformations) {
+        if (def.t < tLo - 0.01 || def.t > tHi + 0.01) continue;
         const defX = rail.x1 + dx * def.t + normX * def.lateralOffset;
         const defY = rail.y1 + dy * def.t + normY * def.lateralOffset;
 
