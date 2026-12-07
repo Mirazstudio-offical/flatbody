@@ -1,5 +1,5 @@
 /**
- * Headless crash-test harness для urban-sandboxx.
+ * Headless crash-test harness для flatbody.
  *
  * Гоняет НАСТОЯЩУЮ физику игры (updateVehiclePhysics + updateBreakablePropsAndLivingWorld +
  * node-beam softbody) в Node, без браузера. Мир минимальный: пустые дороги, здания-«стены»,

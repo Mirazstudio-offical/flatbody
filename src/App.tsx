@@ -452,7 +452,7 @@ export default function App() {
     type: 'elevator'| 'stairs';
   } | null>(null);
   const [fadeActive, setFadeActive] = useState<boolean>(false);
-  const [playerHeadlightMode, setPlayerHeadlightMode] = useState<'off'| 'low'| 'high'>('low');
+  const [playerHeadlightMode, setPlayerHeadlightMode] = useState<'off'| 'low'| 'high'>('off');
   const [fps, setFps] = useState<number>(60);
   const [streetName, setStreetName] = useState<string>('Grand Boulevard');
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -1765,6 +1765,10 @@ export default function App() {
         veh.isParked = false;
         const cfg = CAR_CONFIGS[veh.type] || CAR_CONFIGS.sedan;
         setActiveCarName(cfg?.name || 'Автомобиль');
+        // Keep the HUD light button in step with the real lights of the restored vehicle
+        if (!veh.headlightsOn) veh.headlightMode = 'off';
+        else if (veh.headlightMode !== 'low' && veh.headlightMode !== 'high') veh.headlightMode = 'low';
+        setPlayerHeadlightMode(veh.headlightMode);
         sound.startEngine();
       } else {
         player.isInVehicle = false;
