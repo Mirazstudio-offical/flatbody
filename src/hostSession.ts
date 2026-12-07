@@ -172,7 +172,9 @@ async function registerInCatalogue(s: HostSession, hostName: string, settings?: 
       pedestrianCount: settings?.pedestrianCount ?? 10,
       hasPassword: settings?.passwordRequired || false,
       savePlayerData: settings?.savePlayerData ?? true,
-      antiCheat: settings?.antiCheat ?? 'moderate'
+      antiCheat: settings?.antiCheat ?? 'moderate',
+      // Tells the server browser this host answers latency probes (older hosts would treat a probe as a player)
+      metadata: { probe: 1 }
     });
   } catch (err) {
     console.error('Failed to register server in the catalogue', err);

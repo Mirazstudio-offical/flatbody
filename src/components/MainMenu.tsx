@@ -14,9 +14,10 @@ import {
   type MapCatalogEntry
 } from '../loadMap';
 import { performanceConfig, savePerformanceConfig, DEFAULT_CONFIG, detectGraphicsPreset, PerformanceConfig, GraphicsPresetId } from '../performanceConfig';
-import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset, autoTuneGraphics } from '../graphicsSettings';
+import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset, autoTuneGraphics, getActiveGfxPreset, getGraphicsMode, type GfxPresetChoice } from '../graphicsSettings';
 import { sound } from '../audio';
 import { onlineManager } from '../onlineSystem';
+import { useServerPings, describeServerPing } from '../useServerPings';
 import { openHostSession } from '../hostSession';
 import { geminiTrafficController } from '../geminiTrafficDecisions';
 import {
@@ -134,6 +135,7 @@ export interface MainMenuProps {
     mouseSensitivity: number;
     shiftMode?: 'auto' | 'manual';
     showSoftbodyMesh?: boolean;
+    showPerfBadge?: boolean;
     smokeDensity?: number;
     useGeminiDecisionsTraffic?: boolean;
     geminiTrafficIntervalMs?: number;
@@ -211,8 +213,8 @@ const Toggle: React.FC<{ on: boolean; onChange: () => void; label: string }> = (
   <button className={'tg' + (on ? ' on' : '')} role="switch" aria-checked={on} aria-label={label} onClick={onChange} />
 );
 
-const Seg: React.FC<{ options: { v: any; label: string }[]; value: any; onChange: (v: any) => void }> = ({ options, value, onChange }) => (
-  <div className="seg">
+const Seg: React.FC<{ options: { v: any; label: string }[]; value: any; onChange: (v: any) => void; compact?: boolean }> = ({ options, value, onChange, compact }) => (
+  <div className={'seg' + (compact ? ' seg-compact' : '')}>
     {options.map(o => (
       <span key={String(o.v)} role="button" tabIndex={0} className={o.v === value ? 'on' : ''} onClick={() => onChange(o.v)}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onChange(o.v); } }}>
@@ -530,6 +532,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const [modeFilter, setModeFilter] = useState<string>('all');
   const [onlyFree, setOnlyFree] = useState(false);
   useEffect(() => subscribeToP2PServers(setServers), []);
+  const serverPings = useServerPings(servers, cur === 'servers' && serversTab === 'all');
   useEffect(() => subscribeToHostedServers(currentUser?.uid || null, setMyServers), [currentUser?.uid]);
   const filteredServers = servers.filter(s => {
     const q = serverQuery.trim().toLowerCase();
@@ -694,20 +697,23 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     applyGfxPatch({ ...DEFAULT_CONFIG });
     setPerf({ ...performanceConfig });
   };
-  const applyPreset = (id: GraphicsPresetId) => {
+  const applyPreset = (id: GfxPresetChoice) => {
+    if (id === 'auto') {
+      void runGraphicsAutoTune();
+      return;
+    }
     applyGfxPreset(id);
     setPerf({ ...performanceConfig });
+    setAutoTuneMessage('');
   };
   const runGraphicsAutoTune = async () => {
     if (autoTuningGraphics) return;
     setAutoTuningGraphics(true);
     setAutoTuneMessage('Измерение производительности графики...');
     try {
-      const result = await autoTuneGraphics();
+      await autoTuneGraphics();
       setPerf({ ...performanceConfig });
-      setAutoTuneMessage(
-        `Готово: настроено ${result.settingsCount} параметров. Canvas ${Math.round(result.cpuCapacity * 100)}%, WebGL ${Math.round(result.gpuCapacity * 100)}%.`
-      );
+      setAutoTuneMessage('');
     } catch (error) {
       console.error('Graphics auto-tuning failed', error);
       setAutoTuneMessage(`Автонастройка не выполнена: ${error instanceof Error ? error.message : String(error)}`);
@@ -1421,7 +1427,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 {serversTab === 'all' ? (
                   <>
                     <div className="panel a st d2 mc-list" style={{ left: 64, top: 226, width: 850, height: 602, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                      <div className="row hd cn" style={{ borderBottom: '1px solid rgba(255,255,255,.08)', flex: 'none' }}><span /><span>Название</span><span>Режим</span><span>Игроки</span></div>
+                      <div className="row hd cn has-ping" style={{ borderBottom: '1px solid rgba(255,255,255,.08)', flex: 'none' }}><span /><span>Название</span><span>Режим</span><span>Пинг</span><span>Игроки</span></div>
                       <div className="scroll" style={{ flex: 1 }}>
                         {filteredServers.length === 0 ? (
                           <div className="empty" style={{ height: '100%' }}>
@@ -1437,7 +1443,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         ) : filteredServers.map(s => {
                           const cp = s.currentPlayers || 1, mp = s.maxPlayers || 8;
                           return (
-                            <button key={s.id} className={'row rw' + (selectedServer?.id === s.id ? ' row-on' : '')} onClick={() => setSelectedServerId(s.id || '')} onDoubleClick={() => connectTo(s.peerId, { serverName: s.name, gameMode: s.gameMode })}>
+                            <button key={s.id} className={'row rw has-ping' + (selectedServer?.id === s.id ? ' row-on' : '')} onClick={() => setSelectedServerId(s.id || '')} onDoubleClick={() => connectTo(s.peerId, { serverName: s.name, gameMode: s.gameMode })}>
                               <span className="rowdot"><span className="dot" style={{ background: s.status === 'active' ? '#7fbf6a' : '#e0ab45' }} /></span>
                               <div style={{ minWidth: 0 }}>
                                 <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1451,6 +1457,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 <div className="mut" style={{ fontSize: 12 }}>Хост: {s.hostName}</div>
                               </div>
                               <span>{modeName(s.gameMode)}</span>
+                              <span title={describeServerPing(s, serverPings).hint} style={{ color: describeServerPing(s, serverPings).color, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{describeServerPing(s, serverPings).label}</span>
                               <span className={fillClass(cp, mp)}>{cp} / {mp}</span>
                             </button>
                           );
@@ -1624,22 +1631,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     <>
                       <div className="grp cn" style={{ paddingTop: 18 }}>Пресет</div>
                       <div className="set" style={{ height: 70 }}>
-                        <span>Быстрая настройка</span>
-                        <Seg value={detectGraphicsPreset(perf)} onChange={v => applyPreset(v as GraphicsPresetId)} options={GFX_PRESET_OPTIONS} />
+                        <span>Качество</span>
+                        <Seg compact value={autoTuningGraphics ? 'auto' : getActiveGfxPreset(perf)} onChange={v => applyPreset(v as GfxPresetChoice)} options={GFX_PRESET_OPTIONS} />
                       </div>
-                      <div className="set" style={{ height: 'auto', minHeight: 70, paddingTop: 8, paddingBottom: 8 }}>
-                        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <span>Индивидуальный подбор под устройство</span>
-                          {autoTuneMessage && <span role="status" style={{ fontSize: 12, opacity: 0.75 }}>{autoTuneMessage}</span>}
+                      {(autoTuneMessage || getGraphicsMode().mode === 'auto') && (
+                        <div className="set" style={{ height: 'auto', minHeight: 40, paddingTop: 4, paddingBottom: 4 }}>
+                          <span role="status" style={{ fontSize: 12, opacity: 0.75 }}>{autoTuneMessage || getGraphicsMode().summary}</span>
                         </div>
-                        <button className="btn btn-s" disabled={autoTuningGraphics} onClick={() => { void runGraphicsAutoTune(); }}>
-                          {autoTuningGraphics ? 'Проверка...' : 'Автонастройка'}
-                        </button>
-                      </div>
+                      )}
                       <div className="set" style={{ height: 70 }}>
                         <span>Лимит кадров</span>
                         <Seg value={local.fpsLimit} onChange={v => patchGame({ fpsLimit: v })} options={[{ v: 30, label: '30' }, { v: 60, label: '60' }, { v: 120, label: '120' }, { v: 0, label: 'Max' }]} />
                       </div>
+                      <div className="set"><span>Плашка FPS и пинга</span><Toggle on={!!local.showPerfBadge} onChange={() => patchGame({ showPerfBadge: !local.showPerfBadge })} label="Плашка FPS и пинга" /></div>
                       {GFX_GROUPS.map(g => (
                         <React.Fragment key={g.title}>
                           <div className="grp cn">{g.title}</div>

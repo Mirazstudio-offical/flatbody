@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG, PerformanceConfig, GRAPHICS_PRESETS, GraphicsPresetId, isMobileOrLowEndDevice, performanceConfig, savePerformanceConfig } from './performanceConfig';
+import { DEFAULT_CONFIG, PerformanceConfig, GRAPHICS_PRESETS, GraphicsPresetId, detectGraphicsPreset, hasSavedPerformanceConfig, isMobileOrLowEndDevice, performanceConfig, savePerformanceConfig } from './performanceConfig';
 
 /**
  * Single source of truth for the graphics settings screen (main menu and pause menu both render from this).
@@ -416,18 +416,74 @@ export async function autoTuneGraphics(): Promise<GraphicsAutoTuneResult> {
     mobile,
   };
   const tuned = buildAutoTunedConfig(benchmark);
-  applyGfxPatch(tuned.config);
-
-  return {
+  writeGfxPatch(tuned.config);
+  const result: GraphicsAutoTuneResult = {
     benchmark,
     cpuCapacity: tuned.cpuCapacity,
     gpuCapacity: tuned.gpuCapacity,
     settingsCount: Object.keys(tuned.config).length,
   };
+  setGraphicsMode('auto', describeAutoTune(result));
+  return result;
+}
+
+const MODE_KEY = 'city_sim_gfx_mode_v1';
+
+/** 'auto' while the current config is the device-tuned one; any manual change switches it to 'manual'. */
+export function getGraphicsMode(): { mode: 'auto' | 'manual'; summary: string } {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(MODE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.mode === 'auto') return { mode: 'auto', summary: String(parsed.summary || '') };
+    }
+  } catch {
+    // corrupted value: treat as manual
+  }
+  return { mode: 'manual', summary: '' };
+}
+
+function setGraphicsMode(mode: 'auto' | 'manual', summary = '') {
+  try {
+    localStorage.setItem(MODE_KEY, JSON.stringify({ mode, summary }));
+  } catch {
+    // storage unavailable
+  }
+}
+
+export function describeAutoTune(r: GraphicsAutoTuneResult): string {
+  return `Подобрано под устройство: Canvas ${Math.round(r.cpuCapacity * 100)}%, WebGL ${Math.round(r.gpuCapacity * 100)}%.`;
+}
+
+/** Value for the preset selector: 'auto' while auto mode is active, else the matching preset (null = custom). */
+export function getActiveGfxPreset(cfg: PerformanceConfig): GfxPresetChoice | null {
+  return getGraphicsMode().mode === 'auto' ? 'auto' : detectGraphicsPreset(cfg);
+}
+
+/**
+ * First launch only: with no saved graphics settings and no recorded mode, measure the device once
+ * and apply the result. Players who already touched graphics are never overwritten.
+ */
+export async function autoTuneGraphicsOnFirstRun(): Promise<GraphicsAutoTuneResult | null> {
+  if (typeof window === 'undefined' || hasSavedPerformanceConfig()) return null;
+  try {
+    if (localStorage.getItem(MODE_KEY) !== null) return null;
+    // Claim the slot first so a crash or reload mid-benchmark cannot re-run it every launch
+    setGraphicsMode('manual');
+    return await autoTuneGraphics();
+  } catch (error) {
+    console.error('First-run graphics auto-tune failed', error);
+    return null;
+  }
 }
 
 /** Writes a patch to the live config, persists it, and tells the game to re-apply canvas sizing. */
 export function applyGfxPatch(patch: Partial<PerformanceConfig>) {
+  setGraphicsMode('manual');
+  writeGfxPatch(patch);
+}
+
+function writeGfxPatch(patch: Partial<PerformanceConfig>) {
   Object.assign(performanceConfig, patch);
   savePerformanceConfig(performanceConfig);
   if ('renderScale' in patch || 'hiDpi' in patch || 'shadowResolutionScale' in patch) {
@@ -440,7 +496,10 @@ export function applyGfxPreset(id: GraphicsPresetId) {
   applyGfxPatch({ ...DEFAULT_CONFIG, ...GRAPHICS_PRESETS[id] });
 }
 
-export const GFX_PRESET_OPTIONS: { v: GraphicsPresetId; label: string }[] = [
+export type GfxPresetChoice = GraphicsPresetId | 'auto';
+
+export const GFX_PRESET_OPTIONS: { v: GfxPresetChoice; label: string }[] = [
+  { v: 'auto', label: 'Авто' },
   { v: 'low', label: 'Низкие' },
   { v: 'medium', label: 'Средние' },
   { v: 'high', label: 'Высокие' },

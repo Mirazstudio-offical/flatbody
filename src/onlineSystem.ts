@@ -433,7 +433,10 @@ export type OnlineStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
  * STUN alone cannot connect players behind symmetric NATs or mobile carrier NAT. A TURN relay fixes that; it is
  * optional and configured with VITE_TURN_URLS (comma separated), VITE_TURN_USERNAME and VITE_TURN_CREDENTIAL.
  */
-function buildIceServers(): RTCIceServer[] {
+/** DataConnection label of a server-browser latency probe (see OnlineManager.handleProbeConnection). */
+export const PROBE_CONNECTION_LABEL = 'probe';
+
+export function buildIceServers(): RTCIceServer[] {
   const servers: RTCIceServer[] = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
@@ -852,6 +855,10 @@ class OnlineManager {
 
       // Handle incoming peer connections (Host receives clients)
       this.peer.on('connection', (conn) => {
+        if (this.isHost && conn.label === PROBE_CONNECTION_LABEL) {
+          this.handleProbeConnection(conn);
+          return;
+        }
         this.setupConnectionHandlers(conn);
       });
 
@@ -1332,6 +1339,37 @@ class OnlineManager {
     } catch (err) {
       console.warn('[OnlineManager] Failed to connect to peer:', targetPeerId, err);
     }
+  }
+
+  /**
+   * Latency probe from the server browser. Answers echo requests and nothing else: the probe is never
+   * put into connections / remotePlayers, so players see no join or leave and the catalogue count is unaffected.
+   */
+  private probeConnections = new Set<DataConnection>();
+  private handleProbeConnection(conn: DataConnection) {
+    if (this.probeConnections.size >= 8) {
+      try { conn.close(); } catch {}
+      return;
+    }
+    this.probeConnections.add(conn);
+    const drop = () => {
+      window.clearTimeout(killTimer);
+      this.probeConnections.delete(conn);
+      try { conn.close(); } catch {}
+    };
+    const killTimer = window.setTimeout(drop, 6000);
+    conn.on('data', (data: any) => {
+      if (data && data.type === 'probe_ping' && typeof data.ts === 'number') {
+        try { conn.send({ type: 'probe_pong', ts: data.ts }); } catch {}
+      }
+    });
+    conn.on('close', drop);
+    conn.on('error', drop);
+  }
+
+  /** Peer id a host registers under for a room code (same derivation as joinOrCreateRoom). */
+  public getHostPeerIdForRoom(rawRoomCode: string): string {
+    return `m2d_${this.sanitizeRoomCode(rawRoomCode)}_host`;
   }
 
   private setupConnectionHandlers(conn: DataConnection) {

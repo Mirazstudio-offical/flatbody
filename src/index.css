@@ -318,3 +318,18 @@
 .hud-chat.touch .hud-chat-input { max-height: 84px; }
 
 @media (prefers-reduced-motion: reduce) { .hud-menu, .hud-chat-panel { animation: none; } .hud-btn, .hud-row, .hud-chat { transition: none; } }
+
+/* FPS / ping readout (optional, see PerfBadge) */
+.hud-perf {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
+  background: rgba(34,36,42,.72); border: 1px solid rgba(255,255,255,.14); border-radius: 6px;
+  font: 600 13px 'Barlow Condensed','Arial Narrow',sans-serif; letter-spacing: .06em;
+  font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; user-select: none;
+}
+.hud-perf-k { color: #a29e93; text-transform: uppercase; font-size: 11px; letter-spacing: .12em; }
+.hud-perf-v { min-width: 2ch; text-align: right; color: #e9e6df; }
+.hud-perf-v.good { color: #9ac985; }
+.hud-perf-v.mid { color: #e0ab45; }
+.hud-perf-v.bad { color: #d9745a; }
+.hud-perf-v.none { color: #a29e93; }
+.hud-perf-sep { width: 1px; height: 12px; background: rgba(255,255,255,.18); margin: 0 2px; }

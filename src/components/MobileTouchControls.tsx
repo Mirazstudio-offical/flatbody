@@ -5,6 +5,7 @@ import { getVehicleControlTheme, CONTROL_THEME_META } from './vehicleControlStyl
 import { SteeringWheelModel } from './SteeringWheelModel';
 import { ShiftKnobModel } from './ShiftKnobModel';
 import { getFireModeLabelRu } from '../weaponData';
+import { TOUCH_UI_AUTO, formatTouchUiScale, useTouchUiScale } from '../touchUiScale';
 import {
   cycleWeaponFireMode,
   getActiveHeldWeapon,
@@ -1419,10 +1420,14 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   isRoadTrainLightsOn = false,
   onToggleRoadTrainLights,
   tractorBrakeLatch = true,
-  uiScale = 0.75,
+  uiScale = TOUCH_UI_AUTO,
   onCycleUiScale,
   hideDriveControls = false,
 }) => {
+  const scale = useTouchUiScale(
+    uiScale,
+    `${isInVehicle ? 'v' : 'f'}${hideDriveControls ? 'h' : ''}${hasRoadTrainLights ? 't' : ''}${getActiveHeldWeapon(player) ? 'w' : ''}${hasHeldWaterHose ? 'o' : ''}`
+  );
   // Joystick State (Used for Pedestrian Walking)
   const [joystickActive, setJoystickActive] = useState<boolean>(false);
   const [joystickCenter, setJoystickCenter] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -1621,7 +1626,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       {hasHeldWaterHose && !isInVehicle && (
         <div
           className="absolute top-[52px] left-2.5 flex flex-col gap-1.5 pointer-events-auto z-30 origin-top-left"
-          style={uiScale ? { transform: `scale(${uiScale})` } : undefined}
+          style={{ transform: `scale(${scale})` }}
         >
           <button
             type="button"
@@ -1656,7 +1661,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         <div 
           id="touch-steering-cluster" 
           className="absolute bottom-2.5 left-2.5 pointer-events-auto flex flex-col items-center gap-1.5 z-40 touch-none origin-bottom-left"
-          style={{ ...(uiScale ? { transform: `scale(${uiScale})` } : {}), ...(hideDriveControls ? { display: 'none' } : {}) }}
+          style={{ transform: `scale(${scale})`, ...(hideDriveControls ? { display: 'none' } : {}) }}
         >
           {/* TURN SIGNAL / INDICATORS BAR ABOVE STEERING WHEEL */}
           <div id="touch-turn-signals" className="flex items-center gap-1.5">
@@ -1710,7 +1715,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         <div
           id="touch-joystick-zone"
           className="absolute bottom-0 left-0 w-32 h-32 sm:w-36 sm:h-36 pointer-events-auto touch-none origin-bottom-left"
-          style={uiScale ? { transform: `scale(${uiScale})` } : undefined}
+          style={{ transform: `scale(${scale})` }}
           onTouchStart={handleJoystickStart}
           onTouchMove={handleJoystickMove}
           onTouchEnd={handleJoystickEnd}
@@ -1740,7 +1745,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       <div 
         id="touch-actions-zone" 
         className="absolute bottom-2.5 right-2.5 sm:bottom-3 sm:right-3 pointer-events-auto flex flex-col items-end gap-1.5 z-40 touch-none origin-bottom-right"
-        style={{ ...(uiScale ? { transform: `scale(${uiScale})` } : {}), ...(hideDriveControls ? { display: 'none' } : {}) }}
+        style={{ transform: `scale(${scale})`, ...(hideDriveControls ? { display: 'none' } : {}) }}
       >
         {/* COMPACT TOOLBAR FOR LIGHTS, AUXILIARY & UI SCALE */}
         {isInVehicle && (
@@ -1751,9 +1756,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 type="button"
                 onClick={() => { triggerHaptic(10); onCycleUiScale(); }}
                 className="w-7 h-7 rounded-lg bg-[rgba(34,36,42,0.72)] border border-white/15 text-slate-300 font-mono text-[9px] font-black flex items-center justify-center active:scale-95 transition"
-                title="Настроить масштаб кнопок (65% / 75% / 85% / 100%)"
+                title="Размер кнопок: Авто / 100% / 130% / 160% / 75%"
               >
-                {Math.round((uiScale || 0.75) * 100)}%
+                {formatTouchUiScale(uiScale)}
               </button>
             )}
 
@@ -2121,9 +2126,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                   type="button"
                   onClick={() => { triggerHaptic(10); onCycleUiScale(); }}
                   className="w-7 h-7 rounded-lg bg-[rgba(34,36,42,0.72)] border border-white/15 text-slate-300 font-mono text-[9px] font-black flex items-center justify-center active:scale-95 transition shadow-lg self-center"
-                  title="Настроить масштаб кнопок (65% / 75% / 85% / 100%)"
+                  title="Размер кнопок: Авто / 100% / 130% / 160% / 75%"
                 >
-                  {Math.round((uiScale || 0.75) * 100)}%
+                  {formatTouchUiScale(uiScale)}
                 </button>
               )}
 
