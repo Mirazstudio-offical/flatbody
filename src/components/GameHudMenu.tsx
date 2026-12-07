@@ -28,6 +28,7 @@ import {
   Clock
 } from 'lucide-react';
 import { WeatherType } from '../types';
+import { formatTouchUiScale } from '../touchUiScale';
 import { TimeScalePicker, DEFAULT_SLOW_SCALE } from './TimeScaleControl';
 import { GameCalendarState, formatGameDate, formatGameTime, getRussianSeasonName } from '../calendarSystem';
 
@@ -237,7 +238,7 @@ export const GameHudMenu: React.FC<GameHudMenuProps> = (p) => {
       <div className="hud-list">
         <Row Icon={Smartphone} label="Сенсорные кнопки" value={p.isMobileTouch ? 'ВКЛ' : 'ВЫКЛ'} on={p.isMobileTouch} onClick={p.onToggleTouch} />
         {p.isMobileTouch && (
-          <Row Icon={Sliders} label="Размер кнопок" value={Math.round(p.touchUiScale * 100) + '%'} onClick={p.onCycleTouchScale} />
+          <Row Icon={Sliders} label="Размер кнопок" value={formatTouchUiScale(p.touchUiScale)} onClick={p.onCycleTouchScale} />
         )}
       </div>
     </div>

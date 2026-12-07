@@ -1334,6 +1334,8 @@ export interface Pedestrian {
   hasHeadphones?: boolean;
   hasShorts?: boolean;
   footwearType?: 'sneakers' | 'boots' | 'winter_boots' | 'loafers' | 'sandals';
+  /** Fire-truck crew member spawned by a firefighting vehicle (excluded from ordinary pedestrian behaviour). */
+  isFirefighter?: boolean;
   footwearColor?: string;
   scarfColor?: string | null;
   glovesColor?: string | null;
@@ -2208,16 +2210,86 @@ export interface SkidMark {
   alpha: number;
   color: string;
   width: number;
-  // Volumetric Offroad Rut properties
-  depth?: number;          // 0.0 to 1.5+ (depth/sink level into the ground)
-  surfaceType?: string;    // 'grass' | 'dirt_road' | 'mud' | 'sand' | 'gravel_road' | 'asphalt' | 'concrete'
-  isWet?: boolean;         // wet muddy rut reflection
-  bermColor?: string;      // displaced outer soil berm color
+  // Volumetric Offroad Rut & Multi-Surface Relief properties
+  depth?: number;          // 0.0 to 1.6+ (depth/sink level into soft soil/snow/mud/sand)
+  surfaceType?: string;    // 'grass' | 'dirt_road' | 'mud' | 'sand' | 'gravel_road' | 'asphalt' | 'concrete' | 'snow'
+  isWet?: boolean;         // wet muddy rut / standing water / wet road track reflection
+  isSnowy?: boolean;       // snow or slush compaction rut / rim on road or offroad
+  isFrozen?: boolean;      // frozen brittle crust along rut walls
+  isDual?: boolean;        // twin dual-tire truck/bus rear wheels (twin channels + extruded center ridge)
+  dualGap?: number;        // spacing between dual tires
+  isAbsPulse?: boolean;    // ABS pulsed brake cadence modulation
+  loadWeight?: number;     // normalized axle load factor (0.5..2.0+) affecting berm height & tread depth
+  seed?: number;           // deterministic segment variation seed
+  bermColor?: string;      // displaced outer soil/snow/sand berm color
   grooveColor?: string;    // dark inner trench shadow color
   slipRatio?: number;      // wheel slip intensity for churned vs rolled tread profile
   arcDist?: number;        // cumulative rolling distance for phase-continuous tread lugs
-  trackKind?: 'rubber' | 'mud_carry' | 'wet_carry' | 'oil_carry' | 'sand_carry' | 'rut';
-  treadPattern?: 'street' | 'offroad' | 'heavy_lug' | 'slick';
+  trackKind?:
+    | 'rubber'
+    | 'mud_carry'
+    | 'wet_carry'
+    | 'oil_carry'
+    | 'sand_carry'
+    | 'rut'
+    | 'snow_rut'
+    | 'compaction'
+    | 'bicycle';
+  treadPattern?:
+    | 'street'
+    | 'offroad'
+    | 'heavy_lug'
+    | 'slick'
+    | 'agri'
+    | 'moto'
+    | 'drum'
+    | 'bicycle';
+}
+
+export type FootprintKind =
+  | 'winter_boots'
+  | 'boots'
+  | 'sneakers'
+  | 'loafers'
+  | 'sandals'
+  | 'barefoot'
+  | 'cloven_hoof'
+  | 'cloven_dewclaw'
+  | 'hoof'
+  | 'paw_clawed'
+  | 'paw_retracted'
+  | 'bear_paw'
+  | 'bounding_hind'
+  | 'tiny_paw';
+
+export type FootprintSubstance =
+  | 'snow'
+  | 'slush'
+  | 'mud'
+  | 'sand'
+  | 'dirt'
+  | 'grass'
+  | 'water'
+  | 'oil'
+  | 'blood';
+
+export interface FootprintMark {
+  x: number;
+  y: number;
+  angle: number;
+  kind: FootprintKind;
+  substance: FootprintSubstance;
+  side: -1 | 1;
+  scale: number;
+  depth: number;
+  alpha: number;
+  maxAlpha: number;
+  age: number;
+  maxAge: number;
+  isWet?: boolean;
+  isSnowy?: boolean;
+  slipDrag?: number;
+  seed?: number;
 }
 
 export type FluidStainType =
@@ -4312,6 +4384,7 @@ export interface GameWorld {
   litter: LitterItem[];
   groundItems?: GroundItem[];
   skidMarks: SkidMark[];
+  footprints?: FootprintMark[];
   stains: FluidStain[];
   particles: Particle[];
   weather: WeatherType;

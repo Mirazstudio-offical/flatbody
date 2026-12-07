@@ -20,6 +20,11 @@ import {
   RoadSegment
 } from './types';
 
+import {
+  renderVolumetricWheelTracks,
+  renderGroundFootprints,
+} from './groundTracks';
+
 type Road = RoadSegment;
 import { hasFlatbodyStatics } from './worldBounds';
 import { 
@@ -1725,8 +1730,11 @@ export class GameRenderer {
     // 5. Puddles (Road wet spots with continuous freeze/thaw crust)
     this.renderPuddles(world.puddles, minX, minY, maxX, maxY, freezeProg);
 
-    // 6. Skid Marks
+    // 6. Volumetric Tire Tracks, Offroad Ruts & Snow Tracks
     this.renderSkidMarks(world.skidMarks, minX, minY, maxX, maxY);
+
+    // 6a. Anatomical Footprints (Player, NPCs, Wildlife)
+    renderGroundFootprints(this.ctx, world.footprints, minX, minY, maxX, maxY);
 
     // 6b. Fluid Stains (Oil, Coolant, Fuel on road surface - Layer 0)
     this.renderStains(world.stains, minX, minY, maxX, maxY, isFreezing);
@@ -3813,268 +3821,9 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  // --- SKID MARKS, CARRIED SUBSTANCE TRACKS & VOLUMETRIC OFFROAD RUTS ---
+  // --- VOLUMETRIC SKID MARKS, CARRIED SUBSTANCE TRACKS & OFFROAD / SNOW RUTS ---
   private renderSkidMarks(skidMarks: GameWorld['skidMarks'], minX: number, minY: number, maxX: number, maxY: number) {
-    const ctx = this.ctx;
-    ctx.save();
-    // Use butt caps with a micro tangent extension so connected segments form a seamless ribbon
-    // without overlapping round-cap "bead" blobs at every segment joint.
-    ctx.lineCap = 'butt';
-    ctx.lineJoin = 'round';
-
-    const sunState = getCurrentSunShadowState();
-    const sunDirX = sunState.sunDirX ?? 0.42;
-    const sunDirY = sunState.sunDirY ?? 0.91;
-
-    const smStart = Math.max(0, skidMarks.length - performanceConfig.skidMarksLimit);
-    const highDetailCutoff = skidMarks.length - (isMobileOrLowEndDevice() ? 220 : 450);
-
-    for (let i = smStart; i < skidMarks.length; i++) {
-      const sm = skidMarks[i];
-      if (sm.alpha < 0.04) continue;
-      if (Math.max(sm.x1, sm.x2) < minX || Math.min(sm.x1, sm.x2) > maxX ||
-          Math.max(sm.y1, sm.y2) < minY || Math.min(sm.y1, sm.y2) > maxY) continue;
-
-      const dx = sm.x2 - sm.x1;
-      const dy = sm.y2 - sm.y1;
-      const segLen = Math.hypot(dx, dy);
-      if (segLen < 0.25) continue;
-
-      const tx = dx / segLen;
-      const ty = dy / segLen;
-      // Normal perpendicular to wheel path
-      const nx = -ty;
-      const ny = tx;
-
-      // Tiny 0.45px overlap along tangent prevents hairline gaps on curves without double-alpha blobs
-      const x1 = sm.x1 - tx * 0.45;
-      const y1 = sm.y1 - ty * 0.45;
-      const x2 = sm.x2 + tx * 0.45;
-      const y2 = sm.y2 + ty * 0.45;
-      const tread = sm.treadPattern || 'street';
-      const surfType = sm.surfaceType || 'asphalt';
-      const isFreshDetail = i >= highDetailCutoff;
-
-      if (sm.depth && sm.depth > 0.04) {
-        const depth = Math.max(0.05, Math.min(1.5, sm.depth));
-        const w = sm.width;
-        const isSandRut = surfType === 'sand';
-        const isGravelRut = surfType === 'gravel_road';
-        const isGrassRut = surfType === 'grass';
-        // Granular sand avalanches into wider, softer berms; clay/mud forms steep extruded ridges
-        const bermOffset = w * (isSandRut ? 0.64 : 0.56) + depth * (isSandRut ? 1.05 : 0.85);
-        const bermWidth = Math.max(1.2, w * ((isSandRut ? 0.34 : 0.24) + depth * 0.18));
-
-        // 1. Two distinct lateral extruded soil/sand/turf berms
-        if (isFreshDetail) {
-          ctx.strokeStyle = isSandRut ? 'rgba(68, 48, 22, 0.38)' : 'rgba(8, 4, 1, 0.52)';
-          ctx.globalAlpha = Math.max(0, Math.min(0.85, sm.alpha * (0.45 + depth * 0.35)));
-          ctx.lineWidth = bermWidth * 1.18;
-          ctx.beginPath();
-          ctx.moveTo(x1 - nx * bermOffset - sunDirX * 0.65, y1 - ny * bermOffset - sunDirY * 0.65);
-          ctx.lineTo(x2 - nx * bermOffset - sunDirX * 0.65, y2 - ny * bermOffset - sunDirY * 0.65);
-          ctx.moveTo(x1 + nx * bermOffset - sunDirX * 0.65, y1 + ny * bermOffset - sunDirY * 0.65);
-          ctx.lineTo(x2 + nx * bermOffset - sunDirX * 0.65, y2 + ny * bermOffset - sunDirY * 0.65);
-          ctx.stroke();
-        }
-
-        // Main extruded soil berm ridges (left & right)
-        ctx.strokeStyle = sm.bermColor || (isSandRut ? '#c2a36b' : isGrassRut ? '#364221' : (sm.isWet ? '#2b1a0e' : '#4a301d'));
-        ctx.globalAlpha = Math.max(0, Math.min(0.92, sm.alpha * (0.62 + depth * 0.25)));
-        ctx.lineWidth = bermWidth;
-        ctx.beginPath();
-        ctx.moveTo(x1 - nx * bermOffset, y1 - ny * bermOffset);
-        ctx.lineTo(x2 - nx * bermOffset, y2 - ny * bermOffset);
-        ctx.moveTo(x1 + nx * bermOffset, y1 + ny * bermOffset);
-        ctx.lineTo(x2 + nx * bermOffset, y2 + ny * bermOffset);
-        ctx.stroke();
-
-        // Sunlit crest or wet specular rim on the berm ridges (fresh segments only)
-        if (isFreshDetail) {
-          ctx.strokeStyle = sm.isWet
-            ? 'rgba(195, 222, 245, 0.34)'
-            : isSandRut
-              ? 'rgba(245, 228, 188, 0.45)'
-              : isGravelRut
-                ? 'rgba(195, 198, 206, 0.38)'
-                : 'rgba(145, 108, 78, 0.34)';
-          ctx.globalAlpha = Math.max(0, Math.min(0.75, sm.alpha * (0.40 + depth * 0.25)));
-          ctx.lineWidth = Math.max(0.7, bermWidth * 0.42);
-          ctx.beginPath();
-          ctx.moveTo(x1 - nx * bermOffset + sunDirX * 0.4, y1 - ny * bermOffset + sunDirY * 0.4);
-          ctx.lineTo(x2 - nx * bermOffset + sunDirX * 0.4, y2 - ny * bermOffset + sunDirY * 0.4);
-          ctx.moveTo(x1 + nx * bermOffset + sunDirX * 0.4, y1 + ny * bermOffset + sunDirY * 0.4);
-          ctx.lineTo(x2 + nx * bermOffset + sunDirX * 0.4, y2 + ny * bermOffset + sunDirY * 0.4);
-          ctx.stroke();
-        }
-
-        // 2. Compacted depressed rut trench floor
-        ctx.strokeStyle = sm.grooveColor || sm.color;
-        ctx.globalAlpha = Math.max(0, Math.min(0.96, sm.alpha * (0.78 + depth * 0.22)));
-        ctx.lineWidth = w;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-
-        // 3. Directional 3D inner trench wall shadow
-        const wallShadowOff = w * 0.26;
-        const sunSideSign = (nx * sunDirX + ny * sunDirY) >= 0 ? 1 : -1;
-        ctx.strokeStyle = isSandRut ? '#3d2912' : '#070402';
-        ctx.globalAlpha = Math.max(0, Math.min(0.88, sm.alpha * (0.38 + depth * 0.55)));
-        ctx.lineWidth = Math.max(1.1, w * (0.32 + Math.min(0.25, depth * 0.2)));
-        ctx.beginPath();
-        ctx.moveTo(x1 + nx * sunSideSign * wallShadowOff, y1 + ny * sunSideSign * wallShadowOff);
-        ctx.lineTo(x2 + nx * sunSideSign * wallShadowOff, y2 + ny * sunSideSign * wallShadowOff);
-        ctx.stroke();
-
-        // 4. Phase-continuous vehicle-class tire tread lug imprints inside the rut (fresh segments)
-        if (isFreshDetail && depth > 0.10 && w >= 3.8 && tread !== 'slick') {
-          const lugSpacing = tread === 'heavy_lug' ? 6.4 : (tread === 'offroad' ? 5.2 : 4.2);
-          const baseArc = sm.arcDist !== undefined ? sm.arcDist : (Math.abs(sm.x1 * 0.7 + sm.y1 * 0.7));
-          const firstLug = Math.ceil((baseArc - segLen) / lugSpacing) * lugSpacing;
-          ctx.strokeStyle = sm.isWet
-            ? 'rgba(8, 4, 2, 0.68)'
-            : isSandRut
-              ? 'rgba(92, 66, 32, 0.50)'
-              : isGrassRut
-                ? 'rgba(22, 34, 12, 0.55)'
-                : 'rgba(18, 10, 5, 0.54)';
-          ctx.globalAlpha = Math.max(0, Math.min(0.72, sm.alpha * (0.36 + depth * 0.36)));
-          ctx.lineWidth = tread === 'heavy_lug' ? 1.55 : (tread === 'offroad' ? 1.25 : 0.95);
-          const halfLugW = w * (tread === 'heavy_lug' ? 0.44 : 0.38);
-          const chevBack = tx * (tread === 'heavy_lug' ? 1.45 : 1.05);
-          const chevBackY = ty * (tread === 'heavy_lug' ? 1.45 : 1.05);
-
-          ctx.beginPath();
-          for (let dArc = firstLug; dArc <= baseArc; dArc += lugSpacing) {
-            const t = Math.max(0, Math.min(1, 1 - (baseArc - dArc) / Math.max(0.5, segLen)));
-            const lx = sm.x1 + dx * t;
-            const ly = sm.y1 + dy * t;
-            if (tread === 'heavy_lug') {
-              ctx.moveTo(lx - nx * halfLugW - chevBack, ly - ny * halfLugW - chevBackY);
-              ctx.lineTo(lx + chevBack * 0.35, ly + chevBackY * 0.35);
-              ctx.lineTo(lx + nx * halfLugW - chevBack, ly + ny * halfLugW - chevBackY);
-            } else if (tread === 'offroad') {
-              ctx.moveTo(lx - nx * halfLugW, ly - ny * halfLugW);
-              ctx.lineTo(lx - nx * 0.08 + chevBack * 0.4, ly - ny * 0.08 + chevBackY * 0.4);
-              ctx.moveTo(lx + nx * 0.08 - chevBack * 0.4, ly + ny * 0.08 - chevBackY * 0.4);
-              ctx.lineTo(lx + nx * halfLugW, ly + ny * halfLugW);
-            } else {
-              ctx.moveTo(lx - nx * halfLugW, ly - ny * halfLugW);
-              ctx.lineTo(lx + nx * halfLugW, ly + ny * halfLugW);
-            }
-          }
-          ctx.stroke();
-        }
-
-        // 5. Standing rainwater & wet mud specular reflection inside wet ruts
-        if (sm.isWet && depth > 0.14) {
-          ctx.strokeStyle = 'rgba(10, 6, 3, 0.55)';
-          ctx.globalAlpha = Math.max(0, Math.min(0.75, sm.alpha * 0.65));
-          ctx.lineWidth = Math.max(1.2, w * 0.52);
-          ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
-          ctx.stroke();
-
-          const glintHash = ((Math.floor(sm.x1 * 0.12) * 73856093) ^ (Math.floor(sm.y1 * 0.12) * 19349663)) >>> 0;
-          if ((glintHash % 5) !== 0) {
-            ctx.strokeStyle = 'rgba(186, 226, 252, 0.54)';
-            ctx.globalAlpha = Math.max(0, Math.min(0.70, sm.alpha * (0.34 + depth * 0.42)));
-            ctx.lineWidth = Math.max(0.85, w * 0.22);
-            ctx.beginPath();
-            ctx.moveTo(x1 - nx * (w * 0.08), y1 - ny * (w * 0.08));
-            ctx.lineTo(x2 - nx * (w * 0.08), y2 - ny * (w * 0.08));
-            ctx.stroke();
-          }
-        }
-      } else {
-        // Hard Pavement (Asphalt / Concrete): Vulcanized Rubber Skidmarks OR Carried Substance Tracks (Mud, Oil, Sand, Water)
-        const w = sm.width;
-        const kind = sm.trackKind || 'rubber';
-        const shoulderOff = w * 0.34;
-        const ribW = Math.max(0.95, w * 0.26);
-
-        if (kind === 'mud_carry' || kind === 'sand_carry') {
-          // Carried soil/mud or sand lug stamps left on clean asphalt after driving offroad
-          const lugSpacing = tread === 'heavy_lug' ? 5.8 : 4.6;
-          const baseArc = sm.arcDist !== undefined ? sm.arcDist : (Math.abs(sm.x1 * 0.7 + sm.y1 * 0.7));
-          const firstLug = Math.ceil((baseArc - segLen) / lugSpacing) * lugSpacing;
-          ctx.strokeStyle = sm.color;
-          ctx.globalAlpha = Math.max(0, Math.min(0.88, sm.alpha * 0.72));
-          ctx.lineWidth = ribW * 1.1;
-          ctx.beginPath();
-          ctx.moveTo(x1 - nx * shoulderOff, y1 - ny * shoulderOff);
-          ctx.lineTo(x2 - nx * shoulderOff, y2 - ny * shoulderOff);
-          ctx.moveTo(x1 + nx * shoulderOff, y1 + ny * shoulderOff);
-          ctx.lineTo(x2 + nx * shoulderOff, y2 + ny * shoulderOff);
-          for (let dArc = firstLug; dArc <= baseArc; dArc += lugSpacing) {
-            const t = Math.max(0, Math.min(1, 1 - (baseArc - dArc) / Math.max(0.5, segLen)));
-            const lx = sm.x1 + dx * t;
-            const ly = sm.y1 + dy * t;
-            ctx.moveTo(lx - nx * (w * 0.42) - tx * 0.9, ly - ny * (w * 0.42) - ty * 0.9);
-            ctx.lineTo(lx, ly + ty * 0.3);
-            ctx.lineTo(lx + nx * (w * 0.42) - tx * 0.9, ly + ny * (w * 0.42) - ty * 0.9);
-          }
-          ctx.stroke();
-        } else {
-          // Vulcanized rubber skidmark, oil track, or wet water tire track on asphalt/concrete:
-          // Multi-rib contact patch (outer high-pressure shoulders + twin inner tread ribs + center drainage channel)
-          const slip = sm.slipRatio ?? 0.3;
-          ctx.strokeStyle = sm.color;
-          ctx.globalAlpha = Math.max(0, Math.min(1.0, sm.alpha * (kind === 'wet_carry' ? 0.44 : (sm.isWet ? 0.50 : 0.56))));
-          ctx.lineWidth = w * 0.90;
-          ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
-          ctx.stroke();
-
-          // Outer left & right high-pressure tire shoulder ribs + inner longitudinal tread ribs
-          ctx.strokeStyle = kind === 'oil_carry' ? '#070a0f' : sm.color;
-          ctx.globalAlpha = Math.max(0, Math.min(1.0, sm.alpha * 0.96));
-          ctx.lineWidth = ribW;
-          ctx.beginPath();
-          ctx.moveTo(x1 - nx * shoulderOff, y1 - ny * shoulderOff);
-          ctx.lineTo(x2 - nx * shoulderOff, y2 - ny * shoulderOff);
-          ctx.moveTo(x1 + nx * shoulderOff, y1 + ny * shoulderOff);
-          ctx.lineTo(x2 + nx * shoulderOff, y2 + ny * shoulderOff);
-          if (w >= 4.2 && tread !== 'slick') {
-            const innerOff = w * 0.11;
-            ctx.moveTo(x1 - nx * innerOff, y1 - ny * innerOff);
-            ctx.lineTo(x2 - nx * innerOff, y2 - ny * innerOff);
-            ctx.moveTo(x1 + nx * innerOff, y1 + ny * innerOff);
-            ctx.lineTo(x2 + nx * innerOff, y2 + ny * innerOff);
-          }
-          ctx.stroke();
-
-          // High-slip thermal rubber scorching / molten polymer micro-banding during hard drift or burnout
-          if (kind === 'rubber' && slip > 0.65) {
-            ctx.strokeStyle = 'rgba(8, 10, 15, 0.72)';
-            ctx.globalAlpha = Math.max(0, Math.min(0.65, sm.alpha * (slip - 0.5) * 0.75));
-            ctx.lineWidth = w * 1.04;
-            ctx.beginPath();
-            ctx.moveTo(x1, y1);
-            ctx.lineTo(x2, y2);
-            ctx.stroke();
-          }
-
-          // Displaced water-film or iridescent oil meniscus sheen along edges of wet/oily tire tracks
-          if (sm.isWet || kind === 'oil_carry' || kind === 'wet_carry') {
-            ctx.strokeStyle = kind === 'oil_carry' ? 'rgba(148, 182, 225, 0.34)' : 'rgba(190, 222, 248, 0.28)';
-            ctx.globalAlpha = Math.max(0, Math.min(0.52, sm.alpha * 0.46));
-            ctx.lineWidth = 0.85;
-            ctx.beginPath();
-            ctx.moveTo(x1 - nx * (w * 0.48), y1 - ny * (w * 0.48));
-            ctx.lineTo(x2 - nx * (w * 0.48), y2 - ny * (w * 0.48));
-            ctx.moveTo(x1 + nx * (w * 0.48), y1 + ny * (w * 0.48));
-            ctx.lineTo(x2 + nx * (w * 0.48), y2 + ny * (w * 0.48));
-            ctx.stroke();
-          }
-        }
-      }
-    }
-    ctx.restore();
+    renderVolumetricWheelTracks(this.ctx, skidMarks, minX, minY, maxX, maxY);
   }
 
   // --- ORGANIC BLOB PATH HELPER ---
@@ -9509,14 +9258,14 @@ export class GameRenderer {
       }
     }
 
-    // 8b. Tire SkidMarks & 3D Offroad Wheel Ruts encoded into uMat.b (> 134 -> 0.525..1.0)
-    // Batched into 4 representative material paths instead of up to 3,500 individual beginPath/stroke calls!
+    // 8b. Tire SkidMarks, Dual Rear Ruts & 3D Offroad/Snow Wheel Ruts encoded into uMat.b (> 134 -> 0.525..1.0)
+    // Width-stratified batched paths + dual-channel spacing so GPU PostFX computes true 3D wall normals and wet reflections
     if (world.skidMarks && world.skidMarks.length > 0) {
       const smStart = Math.max(0, world.skidMarks.length - performanceConfig.skidMarksLimit);
       ctx.lineCap = 'butt';
-      ctx.lineWidth = 4.5;
       const drawBatchedBucket = (
         style: string,
+        lineW: number,
         predicate: (sm: GameWorld['skidMarks'][number]) => boolean
       ) => {
         let count = 0;
@@ -9524,22 +9273,72 @@ export class GameRenderer {
         for (let i = smStart; i < world.skidMarks.length; i++) {
           const sm = world.skidMarks[i];
           if (sm.alpha < 0.08) continue;
-          if (Math.max(sm.x1, sm.x2) < minX || Math.min(sm.x1, sm.x2) > maxX ||
-              Math.max(sm.y1, sm.y2) < minY || Math.min(sm.y1, sm.y2) > maxY) continue;
+          if (Math.max(sm.x1, sm.x2) < minX - 12 || Math.min(sm.x1, sm.x2) > maxX + 12 ||
+              Math.max(sm.y1, sm.y2) < minY - 12 || Math.min(sm.y1, sm.y2) > maxY + 12) continue;
           if (!predicate(sm)) continue;
-          ctx.moveTo(sm.x1, sm.y1);
-          ctx.lineTo(sm.x2, sm.y2);
-          count++;
+          if (sm.isDual) {
+            const dx = sm.x2 - sm.x1;
+            const dy = sm.y2 - sm.y1;
+            const segLen = Math.hypot(dx, dy);
+            if (segLen > 0.2) {
+              const nx = -dy / segLen;
+              const ny = dx / segLen;
+              const off = sm.width * 0.5 + (sm.dualGap ?? 1.25) * 0.5;
+              ctx.moveTo(sm.x1 - nx * off, sm.y1 - ny * off);
+              ctx.lineTo(sm.x2 - nx * off, sm.y2 - ny * off);
+              ctx.moveTo(sm.x1 + nx * off, sm.y1 + ny * off);
+              ctx.lineTo(sm.x2 + nx * off, sm.y2 + ny * off);
+              count += 2;
+            }
+          } else {
+            ctx.moveTo(sm.x1, sm.y1);
+            ctx.lineTo(sm.x2, sm.y2);
+            count++;
+          }
         }
         if (count > 0) {
+          ctx.lineWidth = lineW;
           ctx.strokeStyle = style;
           ctx.stroke();
         }
       };
-      drawBatchedBucket('rgb(64, 135, 196)', (sm) => !!(sm.depth && sm.depth > 0.04 && !sm.isWet));
-      drawBatchedBucket('rgb(64, 210, 210)', (sm) => !!(sm.depth && sm.depth > 0.04 && sm.isWet));
-      drawBatchedBucket('rgb(128, 235, 198)', (sm) => !(sm.depth && sm.depth > 0.04) && sm.surfaceType !== 'concrete');
-      drawBatchedBucket('rgb(96, 235, 198)', (sm) => !(sm.depth && sm.depth > 0.04) && sm.surfaceType === 'concrete');
+
+      const isDeep = (sm: GameWorld['skidMarks'][number]) =>
+        !!((sm.depth && sm.depth > 0.04) || sm.trackKind === 'snow_rut' || sm.trackKind === 'compaction' || sm.trackKind === 'rut');
+      const isRoadSurf = (sm: GameWorld['skidMarks'][number]) =>
+        sm.surfaceType === 'asphalt' || sm.surfaceType === 'concrete';
+
+      // Soft terrain ruts (dry / wet) stratified by tire width (narrow bike/moto vs standard vs tractor/roller)
+      drawBatchedBucket('rgb(64, 135, 196)', 2.2, (sm) => isDeep(sm) && !isRoadSurf(sm) && !sm.isWet && sm.width < 3.4);
+      drawBatchedBucket('rgb(64, 135, 196)', 4.8, (sm) => isDeep(sm) && !isRoadSurf(sm) && !sm.isWet && sm.width >= 3.4 && sm.width <= 6.2);
+      drawBatchedBucket('rgb(64, 135, 196)', 8.2, (sm) => isDeep(sm) && !isRoadSurf(sm) && !sm.isWet && sm.width > 6.2);
+
+      drawBatchedBucket('rgb(64, 210, 210)', 2.2, (sm) => isDeep(sm) && !isRoadSurf(sm) && !!sm.isWet && sm.width < 3.4);
+      drawBatchedBucket('rgb(64, 210, 210)', 4.8, (sm) => isDeep(sm) && !isRoadSurf(sm) && !!sm.isWet && sm.width >= 3.4 && sm.width <= 6.2);
+      drawBatchedBucket('rgb(64, 210, 210)', 8.2, (sm) => isDeep(sm) && !isRoadSurf(sm) && !!sm.isWet && sm.width > 6.2);
+
+      // Paved road tracks (rubber, wet water tracks, road snow compaction)
+      drawBatchedBucket('rgb(128, 235, 202)', 4.8, (sm) => (!isDeep(sm) || isRoadSurf(sm)) && sm.surfaceType !== 'concrete' && sm.width <= 6.2);
+      drawBatchedBucket('rgb(128, 235, 202)', 8.2, (sm) => (!isDeep(sm) || isRoadSurf(sm)) && sm.surfaceType !== 'concrete' && sm.width > 6.2);
+      drawBatchedBucket('rgb(96, 235, 202)', 4.8, (sm) => (!isDeep(sm) || isRoadSurf(sm)) && sm.surfaceType === 'concrete');
+    }
+
+    // 8c. Footprints in snow/mud/wet encoded into uMat.b for subtle 3D shader relief & specular highlights
+    if (world.footprints && world.footprints.length > 0) {
+      const fpStart = Math.max(0, world.footprints.length - 500);
+      ctx.fillStyle = 'rgb(64, 165, 190)';
+      ctx.beginPath();
+      let fpCount = 0;
+      for (let i = fpStart; i < world.footprints.length; i++) {
+        const fp = world.footprints[i];
+        if (fp.alpha < 0.08 || (fp.depth < 0.12 && !fp.isWet)) continue;
+        if (fp.x < minX || fp.x > maxX || fp.y < minY || fp.y > maxY) continue;
+        const r = Math.max(0.9, 1.45 * fp.scale);
+        ctx.moveTo(fp.x + r, fp.y);
+        ctx.arc(fp.x, fp.y, r, 0, Math.PI * 2);
+        fpCount++;
+      }
+      if (fpCount > 0) ctx.fill();
     }
 
     // 9. Road & Ground Puddles (MAT_PUDDLE_WATER = 192, G = radial depth/meniscus 255->10, B = alpha)

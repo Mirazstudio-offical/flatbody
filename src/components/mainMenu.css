@@ -157,6 +157,9 @@ input::placeholder{color:#8f8b81}
 .pill{cursor:pointer;transition:background .15s,border-color .15s,color .15s}
 .pill:not(.pill-on):hover{background:rgba(255,255,255,.12)}
 .row{grid-template-columns:34px 1fr 190px 100px}
+.row.has-ping{grid-template-columns:34px 1fr 150px 84px 90px}
+.seg.seg-compact>span{padding:0 8px;white-space:nowrap}
+.gm[data-mob] .mc-content .seg.seg-compact>span,.gm[data-mob] .seg.seg-compact>span{padding:0 8px;font-size:14px}
 .rowdot{display:flex;align-items:center;justify-content:center}
 .scroll{overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#3a352b transparent}
 .scroll::-webkit-scrollbar{width:5px}

@@ -24,6 +24,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { onlineManager, OnlineStatus } from '../onlineSystem';
+import { useServerPings, describeServerPing } from '../useServerPings';
 import { sound } from '../audio';
 import { ModalShell, Tabs } from './gameUi';
 import { CAR_CONFIGS } from '../vehicleHelpers';
@@ -124,6 +125,15 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
     };
   }, []);
 
+  const filteredServers = servers.filter(srv => {
+    const matchQuery = srv.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                       srv.hostName.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchMode = filterMode === 'all' || srv.gameMode === filterMode;
+    return matchQuery && matchMode;
+  });
+
+  const pings = useServerPings(servers, isOpen && status !== 'connected' && viewMode === 'server_browser');
+
   if (!isOpen) return null;
 
   const handleRandomizeNick = () => {
@@ -215,13 +225,6 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
       setTimeout(() => setCopied(false), 2000);
     } catch {}
   };
-
-  const filteredServers = servers.filter(srv => {
-    const matchQuery = srv.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                       srv.hostName.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchMode = filterMode === 'all' || srv.gameMode === filterMode;
-    return matchQuery && matchMode;
-  });
 
   const remotePlayers = onlineManager.getRemotePlayersArray();
   const totalPlayers = remotePlayers.length + (status === 'connected' ? 1 : 0);
@@ -512,6 +515,12 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
                         <div className="gu-rw-d">Хост: {srv.hostName} · {mapName(srv.mapName)} · {modeName(srv.gameMode)}</div>
                       </div>
                       <div className="gu-rw-end">
+                        {(() => {
+                          const pv = describeServerPing(srv, pings);
+                          return (
+                            <span title={pv.hint} style={{ minWidth: 56, textAlign: 'right', fontWeight: 600, color: pv.color, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{pv.label}</span>
+                          );
+                        })()}
                         <span style={{ fontWeight: 600, color: fillClass(cp, mp), fontVariantNumeric: 'tabular-nums' }}>{cp} / {mp}</span>
                         <button type="button" className="gu-btn gu-btn-p gu-btn-sm" onClick={() => handleJoinServerFromList(srv)} disabled={cp >= mp}>
                           <Play width={14} height={14} fill="#1a1409" />Войти
