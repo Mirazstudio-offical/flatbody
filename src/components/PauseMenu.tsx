@@ -6,7 +6,7 @@ import { VehiclePreviewCanvas } from './VehiclePreviewCanvas';
 import { onlineManager } from '../onlineSystem';
 import { sound } from '../audio';
 import { performanceConfig, DEFAULT_CONFIG, detectGraphicsPreset, PerformanceConfig, GraphicsPresetId } from '../performanceConfig';
-import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset, autoTuneGraphics } from '../graphicsSettings';
+import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset, autoTuneGraphics, getActiveGfxPreset, getGraphicsMode, type GfxPresetChoice } from '../graphicsSettings';
 import { geminiTrafficController } from '../geminiTrafficDecisions';
 import {
   KEYBIND_GROUPS,
@@ -313,11 +313,9 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
     setAutoTuningGraphics(true);
     setAutoTuneMessage('Измерение производительности графики...');
     try {
-      const result = await autoTuneGraphics();
+      await autoTuneGraphics();
       setPerf({ ...performanceConfig });
-      setAutoTuneMessage(
-        `Готово: настроено ${result.settingsCount} параметров. Canvas ${Math.round(result.cpuCapacity * 100)}%, WebGL ${Math.round(result.gpuCapacity * 100)}%.`
-      );
+      setAutoTuneMessage('');
     } catch (error) {
       console.error('Graphics auto-tuning failed', error);
       setAutoTuneMessage(`Автонастройка не выполнена: ${error instanceof Error ? error.message : String(error)}`);
@@ -344,11 +342,13 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
   const rowsFor = (id: TabId): Row[] => {
     if (id === 'gfx') return [
       { t: 'hdr', l: 'Пресет' },
-      { t: 'seg', l: 'Быстрая настройка', v: detectGraphicsPreset(perf), o: GFX_PRESET_OPTIONS,
-        set: v => { applyGfxPreset(v as GraphicsPresetId); setPerf({ ...performanceConfig }); } },
-      { t: 'btn', l: 'Автонастройка графики', label: autoTuningGraphics ? 'Проверка...' : 'Автонастройка графики',
-        act: () => { void runGraphicsAutoTune(); }, disabled: autoTuningGraphics },
-      ...(autoTuneMessage ? [{ t: 'note' as const, l: autoTuneMessage }] : []),
+      { t: 'seg', l: 'Быстрая настройка', v: autoTuningGraphics ? 'auto' : getActiveGfxPreset(perf), o: GFX_PRESET_OPTIONS,
+        set: v => {
+          if (v === 'auto') { void runGraphicsAutoTune(); return; }
+          applyGfxPreset(v as GraphicsPresetId); setPerf({ ...performanceConfig }); setAutoTuneMessage('');
+        } },
+      ...(autoTuneMessage || getGraphicsMode().mode === 'auto'
+        ? [{ t: 'note' as const, l: autoTuneMessage || getGraphicsMode().summary }] : []),
       { t: 'seg', l: 'Лимит кадров', v: local.fpsLimit, set: v => patchGame({ fpsLimit: v }),
         o: [{ v: 30, label: '30' }, { v: 60, label: '60' }, { v: 120, label: '120' }, { v: 0, label: 'Max' }] },
       ...GFX_GROUPS.flatMap(g => [{ t: 'hdr' as const, l: g.title }, ...g.items.map(gfxRow)]),

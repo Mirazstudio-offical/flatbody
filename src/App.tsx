@@ -150,6 +150,7 @@ import { prepareMods, startMods, stopMods, frameMods, drawMods, hasRunningMods, 
 import { refreshModMaps } from './mods/modMaps';
 import { GameLoadingScreen, type LoadingScreenState } from './components/GameLoadingScreen';
 import { VehicleBoardMenu } from './components/VehicleBoardMenu';
+import { autoTuneGraphicsOnFirstRun } from './graphicsSettings';
 import { loadTouchUiScale, nextTouchUiScale, saveTouchUiScale } from './touchUiScale';
 import { TimeScaleButton, SlowMotionIndicator, DEFAULT_SLOW_SCALE } from './components/TimeScaleControl';
 import { PauseMenu, type PauseSessionInfo } from './components/PauseMenu';
@@ -499,6 +500,13 @@ export default function App() {
   const [isRealEstateModalOpen, setIsRealEstateModalOpen] = useState<boolean>(false);
   const [isPropertyDocumentModalOpen, setIsPropertyDocumentModalOpen] = useState<boolean>(false);
   const [selectedPropertyDocItem, setSelectedPropertyDocItem] = useState<InventoryItem | null>(null);
+
+  // First launch only: measure the device once and pick graphics settings (no-op if settings already exist).
+  // Delayed so the first frame and the menu paint before the short benchmark runs.
+  useEffect(() => {
+    const id = window.setTimeout(() => { void autoTuneGraphicsOnFirstRun(); }, 1200);
+    return () => window.clearTimeout(id);
+  }, []);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (usr) => {

@@ -14,7 +14,7 @@ import {
   type MapCatalogEntry
 } from '../loadMap';
 import { performanceConfig, savePerformanceConfig, DEFAULT_CONFIG, detectGraphicsPreset, PerformanceConfig, GraphicsPresetId } from '../performanceConfig';
-import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset, autoTuneGraphics } from '../graphicsSettings';
+import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset, autoTuneGraphics, getActiveGfxPreset, getGraphicsMode, type GfxPresetChoice } from '../graphicsSettings';
 import { sound } from '../audio';
 import { onlineManager } from '../onlineSystem';
 import { openHostSession } from '../hostSession';
@@ -694,20 +694,23 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     applyGfxPatch({ ...DEFAULT_CONFIG });
     setPerf({ ...performanceConfig });
   };
-  const applyPreset = (id: GraphicsPresetId) => {
+  const applyPreset = (id: GfxPresetChoice) => {
+    if (id === 'auto') {
+      void runGraphicsAutoTune();
+      return;
+    }
     applyGfxPreset(id);
     setPerf({ ...performanceConfig });
+    setAutoTuneMessage('');
   };
   const runGraphicsAutoTune = async () => {
     if (autoTuningGraphics) return;
     setAutoTuningGraphics(true);
     setAutoTuneMessage('Измерение производительности графики...');
     try {
-      const result = await autoTuneGraphics();
+      await autoTuneGraphics();
       setPerf({ ...performanceConfig });
-      setAutoTuneMessage(
-        `Готово: настроено ${result.settingsCount} параметров. Canvas ${Math.round(result.cpuCapacity * 100)}%, WebGL ${Math.round(result.gpuCapacity * 100)}%.`
-      );
+      setAutoTuneMessage('');
     } catch (error) {
       console.error('Graphics auto-tuning failed', error);
       setAutoTuneMessage(`Автонастройка не выполнена: ${error instanceof Error ? error.message : String(error)}`);
@@ -1625,17 +1628,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <div className="grp cn" style={{ paddingTop: 18 }}>Пресет</div>
                       <div className="set" style={{ height: 70 }}>
                         <span>Быстрая настройка</span>
-                        <Seg value={detectGraphicsPreset(perf)} onChange={v => applyPreset(v as GraphicsPresetId)} options={GFX_PRESET_OPTIONS} />
+                        <Seg value={autoTuningGraphics ? 'auto' : getActiveGfxPreset(perf)} onChange={v => applyPreset(v as GfxPresetChoice)} options={GFX_PRESET_OPTIONS} />
                       </div>
-                      <div className="set" style={{ height: 'auto', minHeight: 70, paddingTop: 8, paddingBottom: 8 }}>
-                        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <span>Индивидуальный подбор под устройство</span>
-                          {autoTuneMessage && <span role="status" style={{ fontSize: 12, opacity: 0.75 }}>{autoTuneMessage}</span>}
+                      {(autoTuneMessage || getGraphicsMode().mode === 'auto') && (
+                        <div className="set" style={{ height: 'auto', minHeight: 40, paddingTop: 4, paddingBottom: 4 }}>
+                          <span role="status" style={{ fontSize: 12, opacity: 0.75 }}>{autoTuneMessage || getGraphicsMode().summary}</span>
                         </div>
-                        <button className="btn btn-s" disabled={autoTuningGraphics} onClick={() => { void runGraphicsAutoTune(); }}>
-                          {autoTuningGraphics ? 'Проверка...' : 'Автонастройка'}
-                        </button>
-                      </div>
+                      )}
                       <div className="set" style={{ height: 70 }}>
                         <span>Лимит кадров</span>
                         <Seg value={local.fpsLimit} onChange={v => patchGame({ fpsLimit: v })} options={[{ v: 30, label: '30' }, { v: 60, label: '60' }, { v: 120, label: '120' }, { v: 0, label: 'Max' }]} />

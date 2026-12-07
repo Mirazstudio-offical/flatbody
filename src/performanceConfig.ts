@@ -306,6 +306,15 @@ export function detectGraphicsPreset(cfg: PerformanceConfig): GraphicsPresetId |
   return null;
 }
 
+/** True when the player (or an earlier auto-tune) already persisted graphics settings. */
+export function hasSavedPerformanceConfig(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function loadPerformanceConfig(): PerformanceConfig {
   const base = getRecommendedDefaultConfig();
   try {
