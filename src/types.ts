@@ -1159,11 +1159,15 @@ export interface Vehicle {
   // MTZ Tractor Front Hydraulic Swivel Dozer Blade (Передний поворотный отвал)
   tractorBladePos?: number;         // 0.0 raised transport .. 1.0 lowered scraping ground
   tractorBladeAngle?: number;       // -1.0 swiveled left (-28 deg) .. 0.0 straight .. +1.0 swiveled right (+28 deg)
+  tractorBladeFloat?: boolean;      // Hydro-distributor float mode (copies ground at ~0.68 without gouging asphalt)
   _tractorBladePosVel?: number;     // Transient lift hydraulic cylinder velocity (1/s)
   _tractorBladeAngleVel?: number;   // Transient swivel hydraulic cylinder velocity (1/s)
   _tractorBladeSnowLoad?: number;   // 0..1 snow accumulation on blade moldboard face
   _tractorBladeSoilLoad?: number;   // 0..1 earth/mud coating on blade moldboard face
+  _tractorBladeSoilType?: 'soil' | 'sand';
   _tractorBladeCooldown?: number;   // Cooldown timer for track/particle/sound emission
+  _tractorBladePrevX?: number;      // Previous blade center X for continuous swath bridging
+  _tractorBladePrevY?: number;      // Previous blade center Y for continuous swath bridging
   _waterSpraySoundTimer?: number;
   _washSweepTimer?: number;
   _washParticleTimer?: number;
@@ -2257,6 +2261,24 @@ export interface SkidMark {
     | 'moto'
     | 'drum'
     | 'bicycle';
+}
+
+export interface BladeClearedSwath {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  width: number;
+  kind: 'snow_clear' | 'turf_strip' | 'grade_earth' | 'grade_gravel' | 'grade_sand' | 'pavement_scrape';
+  surfaceType: string;
+  isWet?: boolean;
+  alpha: number;
+  /** -1 = displaced snow/earth bank on left edge, +1 = right edge, 0 = split/none */
+  dischargeSide: number;
+  dischargeOffset: number;
+  /** 0..1 displaced windrow bank height along trailing edge only (0 when cleared by a later overlapping pass) */
+  bankAmount: number;
+  bermColor?: string;
 }
 
 export type FootprintKind =
@@ -4398,6 +4420,7 @@ export interface GameWorld {
   litter: LitterItem[];
   groundItems?: GroundItem[];
   skidMarks: SkidMark[];
+  bladeSwaths?: BladeClearedSwath[];
   footprints?: FootprintMark[];
   stains: FluidStain[];
   particles: Particle[];

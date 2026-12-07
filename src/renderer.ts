@@ -1731,6 +1731,9 @@ export class GameRenderer {
     // 5. Puddles (Road wet spots with continuous freeze/thaw crust)
     this.renderPuddles(world.puddles, minX, minY, maxX, maxY, freezeProg);
 
+    // 5b. Tractor Dozer Blade Cleared Swaths (clean cleared asphalt/gravel/dirt, stripped turf, outer windrow)
+    this.renderTractorBladeSwaths(world, minX, minY, maxX, maxY);
+
     // 6. Volumetric Tire Tracks, Offroad Ruts & Snow Tracks
     this.renderSkidMarks(world.skidMarks, minX, minY, maxX, maxY);
 
@@ -3818,6 +3821,199 @@ export class GameRenderer {
 
     // 2. Highly Distinctive Shop Storefronts & Banners (Removed per user request)
     // No banners or text labels on building facades.
+
+    ctx.restore();
+  }
+
+  // --- TRACTOR DOZER BLADE CLEARED SWATHS, STRIPPED TURF & OUTER DISCHARGE WINDROWS ---
+  private renderTractorBladeSwaths(
+    world: GameWorld,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
+  ) {
+    const swaths = world.bladeSwaths;
+    if (!swaths || swaths.length === 0) return;
+
+    const ctx = this.ctx;
+    const dirtPat = GameRenderer.getDirtPattern(ctx);
+    const wetDirtPat = GameRenderer.getWetDirtPattern(ctx);
+    const gravelPat = GameRenderer.getGravelPattern(ctx);
+    const asphaltPat = GameRenderer.getAsphaltPattern(ctx);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Collect visible swaths once
+    const visible: NonNullable<GameWorld['bladeSwaths']> = [];
+    for (let i = 0; i < swaths.length; i++) {
+      const sw = swaths[i];
+      if (
+        Math.max(sw.x1, sw.x2) < minX - 52 ||
+        Math.min(sw.x1, sw.x2) > maxX + 52 ||
+        Math.max(sw.y1, sw.y2) < minY - 52 ||
+        Math.min(sw.y1, sw.y2) > maxY + 52
+      ) {
+        continue;
+      }
+      if (Math.hypot(sw.x2 - sw.x1, sw.y2 - sw.y1) < 0.15) continue;
+      visible.push(sw);
+    }
+    if (visible.length === 0) {
+      ctx.restore();
+      return;
+    }
+
+    // Pass 1: Cleared lanes & graded soil/gravel/sand strips
+    for (let i = 0; i < visible.length; i++) {
+      const sw = visible[i];
+
+      if (sw.kind === 'pavement_scrape') {
+        const dx = sw.x2 - sw.x1;
+        const dy = sw.y2 - sw.y1;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const edgeOff = sw.width * 0.44;
+        ctx.globalAlpha = Math.min(0.35, sw.alpha);
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(sw.x1 - nx * edgeOff, sw.y1 - ny * edgeOff);
+        ctx.lineTo(sw.x2 - nx * edgeOff, sw.y2 - ny * edgeOff);
+        ctx.moveTo(sw.x1 + nx * edgeOff, sw.y1 + ny * edgeOff);
+        ctx.lineTo(sw.x2 + nx * edgeOff, sw.y2 + ny * edgeOff);
+        ctx.stroke();
+        continue;
+      }
+
+      if (sw.kind === 'snow_clear') {
+        if (sw.surfaceType === 'asphalt' || sw.surfaceType === 'concrete') {
+          // Reveal clean bare/damp pavement while keeping center road markings visible beneath
+          ctx.globalAlpha = sw.isWet ? 0.46 : 0.34;
+          ctx.strokeStyle = sw.surfaceType === 'concrete' ? '#525760' : asphaltPat;
+          ctx.lineWidth = sw.width;
+          ctx.beginPath();
+          ctx.moveTo(sw.x1, sw.y1);
+          ctx.lineTo(sw.x2, sw.y2);
+          ctx.stroke();
+          if (sw.isWet) {
+            ctx.globalAlpha = 0.22;
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = sw.width * 0.92;
+            ctx.stroke();
+          }
+        } else if (sw.surfaceType === 'gravel_road') {
+          ctx.globalAlpha = 0.90;
+          ctx.strokeStyle = gravelPat;
+          ctx.lineWidth = sw.width;
+          ctx.beginPath();
+          ctx.moveTo(sw.x1, sw.y1);
+          ctx.lineTo(sw.x2, sw.y2);
+          ctx.stroke();
+        } else if (sw.surfaceType === 'sand') {
+          ctx.globalAlpha = 0.88;
+          ctx.strokeStyle = sw.isWet ? '#9a7744' : '#c29b61';
+          ctx.lineWidth = sw.width;
+          ctx.beginPath();
+          ctx.moveTo(sw.x1, sw.y1);
+          ctx.lineTo(sw.x2, sw.y2);
+          ctx.stroke();
+        } else {
+          // Dirt road, mud, or grass field cleared of snow reveals bare soil/track
+          ctx.globalAlpha = 0.86;
+          ctx.strokeStyle = sw.isWet ? wetDirtPat : dirtPat;
+          ctx.lineWidth = sw.width;
+          ctx.beginPath();
+          ctx.moveTo(sw.x1, sw.y1);
+          ctx.lineTo(sw.x2, sw.y2);
+          ctx.stroke();
+        }
+        continue;
+      }
+
+      if (sw.kind === 'turf_strip' || sw.kind === 'grade_earth') {
+        if (sw.kind === 'turf_strip') {
+          // Crisp cut-sod perimeter rim before filling bare exposed earth
+          ctx.globalAlpha = 0.38;
+          ctx.strokeStyle = '#24160b';
+          ctx.lineWidth = sw.width + 2.6;
+          ctx.beginPath();
+          ctx.moveTo(sw.x1, sw.y1);
+          ctx.lineTo(sw.x2, sw.y2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = sw.kind === 'turf_strip' ? 0.92 : 0.84;
+        ctx.strokeStyle = sw.isWet ? wetDirtPat : dirtPat;
+        ctx.lineWidth = sw.width;
+        ctx.beginPath();
+        ctx.moveTo(sw.x1, sw.y1);
+        ctx.lineTo(sw.x2, sw.y2);
+        ctx.stroke();
+        continue;
+      }
+
+      if (sw.kind === 'grade_gravel') {
+        ctx.globalAlpha = 0.86;
+        ctx.strokeStyle = gravelPat;
+        ctx.lineWidth = sw.width;
+        ctx.beginPath();
+        ctx.moveTo(sw.x1, sw.y1);
+        ctx.lineTo(sw.x2, sw.y2);
+        ctx.stroke();
+        continue;
+      }
+
+      if (sw.kind === 'grade_sand') {
+        ctx.globalAlpha = 0.86;
+        ctx.strokeStyle = sw.isWet ? '#9a7744' : '#c29b61';
+        ctx.lineWidth = sw.width;
+        ctx.beginPath();
+        ctx.moveTo(sw.x1, sw.y1);
+        ctx.lineTo(sw.x2, sw.y2);
+        ctx.stroke();
+      }
+    }
+
+    // Pass 2: Single outer displaced windrow bank along the trailing wing only (never inside the plowed lane)
+    for (let i = 0; i < visible.length; i++) {
+      const sw = visible[i];
+      if (sw.bankAmount <= 0.02 || sw.dischargeSide === 0 || sw.dischargeOffset <= 0) continue;
+
+      const dx = sw.x2 - sw.x1;
+      const dy = sw.y2 - sw.y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 0.15) continue;
+
+      const nx = -dy / len;
+      const ny = dx / len;
+      const off = sw.dischargeSide * sw.dischargeOffset;
+      const bx1 = sw.x1 + nx * off;
+      const by1 = sw.y1 + ny * off;
+      const bx2 = sw.x2 + nx * off;
+      const by2 = sw.y2 + ny * off;
+      const ridgeW = 2.0 + sw.bankAmount * 2.6;
+
+      // Ground contact shadow beneath snow/earth bank
+      ctx.globalAlpha = Math.min(0.22, 0.10 + sw.bankAmount * 0.14);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = ridgeW + 2.0;
+      ctx.beginPath();
+      ctx.moveTo(bx1 + 0.8, by1 + 0.9);
+      ctx.lineTo(bx2 + 0.8, by2 + 0.9);
+      ctx.stroke();
+
+      // Pushed snow / earth ridge
+      ctx.globalAlpha = Math.min(0.86, 0.42 + sw.bankAmount * 0.46);
+      ctx.strokeStyle = sw.bermColor || (sw.kind === 'snow_clear' ? '#e2e8f0' : '#573b22');
+      ctx.lineWidth = ridgeW;
+      ctx.beginPath();
+      ctx.moveTo(bx1, by1);
+      ctx.lineTo(bx2, by2);
+      ctx.stroke();
+    }
 
     ctx.restore();
   }
@@ -9322,6 +9518,57 @@ export class GameRenderer {
       drawBatchedBucket('rgb(128, 235, 202)', 4.8, (sm) => (!isDeep(sm) || isRoadSurf(sm)) && sm.surfaceType !== 'concrete' && sm.width <= 6.2);
       drawBatchedBucket('rgb(128, 235, 202)', 8.2, (sm) => (!isDeep(sm) || isRoadSurf(sm)) && sm.surfaceType !== 'concrete' && sm.width > 6.2);
       drawBatchedBucket('rgb(96, 235, 202)', 4.8, (sm) => (!isDeep(sm) || isRoadSurf(sm)) && sm.surfaceType === 'concrete');
+    }
+
+    // 8b-blade. Tractor Blade Cleared Lanes & Turf Strips encoded in uMat.b >= 248 so GPU PostFX removes snow/slush/ice cleanly
+    if (world.bladeSwaths && world.bladeSwaths.length > 0) {
+      const swaths = world.bladeSwaths;
+      ctx.lineCap = 'round';
+      const drawBladeMatBucket = (
+        style: string,
+        predicate: (sw: NonNullable<GameWorld['bladeSwaths']>[number]) => boolean
+      ) => {
+        // Group roughly by swath width bucket (narrow/standard/wide) so one stroke pass per material type suffices
+        const buckets = new Map<number, typeof swaths>();
+        for (let i = 0; i < swaths.length; i++) {
+          const sw = swaths[i];
+          if (Math.max(sw.x1, sw.x2) < minX - 48 || Math.min(sw.x1, sw.x2) > maxX + 48 ||
+              Math.max(sw.y1, sw.y2) < minY - 48 || Math.min(sw.y1, sw.y2) > maxY + 48) continue;
+          if (!predicate(sw)) continue;
+          const wQ = Math.max(8, Math.round(sw.width * 0.5) * 2);
+          let arr = buckets.get(wQ);
+          if (!arr) {
+            arr = [];
+            buckets.set(wQ, arr);
+          }
+          arr.push(sw);
+        }
+        if (buckets.size === 0) return;
+        ctx.strokeStyle = style;
+        buckets.forEach((arr, wQ) => {
+          ctx.lineWidth = wQ;
+          ctx.beginPath();
+          for (let i = 0; i < arr.length; i++) {
+            const sw = arr[i];
+            ctx.moveTo(sw.x1, sw.y1);
+            ctx.lineTo(sw.x2, sw.y2);
+          }
+          ctx.stroke();
+        });
+      };
+
+      // Asphalt cleared roads (matId=4, bladeRoadClear B=250)
+      drawBladeMatBucket('rgb(128, 130, 250)', (sw) => sw.kind === 'snow_clear' && sw.surfaceType === 'asphalt');
+      // Concrete cleared roads (matId=3, bladeRoadClear B=250)
+      drawBladeMatBucket('rgb(96, 130, 250)', (sw) => sw.kind === 'snow_clear' && sw.surfaceType === 'concrete');
+      // Dirt/Gravel/Grass snow cleared or graded surfaces (matId=2, bladeEarthClear B=250)
+      drawBladeMatBucket(
+        'rgb(64, 145, 250)',
+        (sw) => (sw.kind === 'snow_clear' && sw.surfaceType !== 'asphalt' && sw.surfaceType !== 'concrete') ||
+                 sw.kind === 'grade_earth' || sw.kind === 'grade_gravel'
+      );
+      // Stripped turf & sand soil (matId=1 earth chernozem G=32, bladeEarthClear B=248)
+      drawBladeMatBucket('rgb(32, 32, 248)', (sw) => sw.kind === 'turf_strip' || sw.kind === 'grade_sand');
     }
 
     // 8c. Footprints in snow/mud/wet encoded into uMat.b for subtle 3D shader relief & specular highlights

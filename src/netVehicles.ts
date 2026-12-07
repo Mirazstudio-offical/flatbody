@@ -17,6 +17,7 @@ export interface NetParkedVehicle {
   frontAttachmentId?: Vehicle['frontAttachmentId'];
   tractorBladePos?: number;
   tractorBladeAngle?: number;
+  tractorBladeFloat?: boolean;
   hoodOpen?: boolean;
   isParked?: boolean;
   isTrailer?: boolean;
@@ -54,6 +55,7 @@ export function applyParkedStates(
     if (src.frontAttachmentId !== undefined) dst.frontAttachmentId = src.frontAttachmentId;
     if (src.tractorBladePos !== undefined) dst.tractorBladePos = src.tractorBladePos;
     if (src.tractorBladeAngle !== undefined) dst.tractorBladeAngle = src.tractorBladeAngle;
+    if (src.tractorBladeFloat !== undefined) dst.tractorBladeFloat = src.tractorBladeFloat;
     if (src.hoodOpen !== undefined && dst.engineState) dst.engineState.hoodOpen = src.hoodOpen;
     if (src.isParked !== undefined) dst.isParked = src.isParked;
     if (src.isTrailer !== undefined) dst.isTrailer = src.isTrailer;

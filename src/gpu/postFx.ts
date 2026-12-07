@@ -1078,8 +1078,10 @@ void main() {
   // --- Procedural Material Micro-Normals (Asphalt Aggregate, Concrete Grain, Soil Biomes, Tire Ruts, Snowdrifts) --------
   vec2 matMicroN = vec2(0.0);
   vec2 cachedRutGrad = vec2(0.0);
-  float roadSkidMask = isRoad ? clamp((matAlpha - 0.52) * 2.15, 0.0, 1.0) : 0.0;
-  float offroadRutMask = isEarthOrDirt ? clamp((matAlpha - 0.52) * 2.15, 0.0, 1.0) : 0.0;
+  float bladeRoadClear = isRoad ? smoothstep(0.91, 0.96, matAlpha) : 0.0;
+  float bladeEarthClear = isEarthOrDirt ? smoothstep(0.91, 0.96, matAlpha) : 0.0;
+  float roadSkidMask = (isRoad && matAlpha < 0.91) ? clamp((matAlpha - 0.52) * 2.15, 0.0, 1.0) : 0.0;
+  float offroadRutMask = (isEarthOrDirt && matAlpha < 0.91) ? clamp((matAlpha - 0.52) * 2.15, 0.0, 1.0) : 0.0;
 
   if (isRoad) {
     vec3 ag1 = noise2DAndGrad(worldPos * 0.72);
@@ -1090,7 +1092,7 @@ void main() {
     if (uSnow > 0.01) {
       float rutMask = max(rutSmooth, roadSkidMask);
       vec3 snN = noise2DAndGrad(worldPos * 0.16 + vec2(5.2, 11.8));
-      matMicroN = mix(matMicroN, worldDirToScreenUv(snN.yz) * 0.065, uSnow * (1.0 - rutMask * 0.75));
+      matMicroN = mix(matMicroN, worldDirToScreenUv(snN.yz) * 0.065, uSnow * (1.0 - max(rutMask * 0.75, bladeRoadClear * 0.92)));
     }
   } else if (isEarthOrDirt) {
     vec3 er1 = noise2DAndGrad(worldPos * 0.34);
@@ -1118,10 +1120,10 @@ void main() {
       vec4 mRR = texture(uMat, clamp(uv + vec2( matTexel.x * 1.5, 0.0), vec2(0.001), vec2(0.999)));
       vec4 mRD = texture(uMat, clamp(uv + vec2(0.0, -matTexel.y * 1.5), vec2(0.001), vec2(0.999)));
       vec4 mRU = texture(uMat, clamp(uv + vec2(0.0,  matTexel.y * 1.5), vec2(0.001), vec2(0.999)));
-      float rL = (mRL.a >= 0.94 && classifyMatCode(mRL.r * 255.0) == matId) ? clamp((mRL.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
-      float rR = (mRR.a >= 0.94 && classifyMatCode(mRR.r * 255.0) == matId) ? clamp((mRR.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
-      float rD = (mRD.a >= 0.94 && classifyMatCode(mRD.r * 255.0) == matId) ? clamp((mRD.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
-      float rU = (mRU.a >= 0.94 && classifyMatCode(mRU.r * 255.0) == matId) ? clamp((mRU.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
+      float rL = (mRL.a >= 0.94 && mRL.b < 0.91 && classifyMatCode(mRL.r * 255.0) == matId) ? clamp((mRL.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
+      float rR = (mRR.a >= 0.94 && mRR.b < 0.91 && classifyMatCode(mRR.r * 255.0) == matId) ? clamp((mRR.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
+      float rD = (mRD.a >= 0.94 && mRD.b < 0.91 && classifyMatCode(mRD.r * 255.0) == matId) ? clamp((mRD.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
+      float rU = (mRU.a >= 0.94 && mRU.b < 0.91 && classifyMatCode(mRU.r * 255.0) == matId) ? clamp((mRU.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
       cachedRutGrad = vec2(rR - rL, rU - rD);
       vec2 rutWallN = -cachedRutGrad * 0.18;
       matMicroN = mix(matMicroN, matMicroN * 0.45 + rutWallN, min(1.0, offroadRutMask * 1.35));
@@ -1130,7 +1132,7 @@ void main() {
     if (uSnow > 0.01) {
       vec3 drift1 = noise2DAndGrad(worldPos * 0.055);
       vec3 drift2 = noise2DAndGrad(worldPos * 0.22 + vec2(19.1, -6.4));
-      matMicroN = mix(matMicroN, worldDirToScreenUv(drift1.yz * 0.65 + drift2.yz * 0.35) * 0.085, uSnow * (1.0 - offroadRutMask * 0.65));
+      matMicroN = mix(matMicroN, worldDirToScreenUv(drift1.yz * 0.65 + drift2.yz * 0.35) * 0.085, uSnow * (1.0 - max(offroadRutMask * 0.65, bladeEarthClear * 0.90)));
     }
   }
 
@@ -1833,7 +1835,7 @@ void main() {
     float isConcrete = (matId == 3) ? 1.0 : 0.0;
 
     // 0. 3D MINERAL AGGREGATE MICRO-RELIEF & TIRE-POLISHED WHEEL LANES
-    if (uSnow < 0.65) {
+    if (uSnow < 0.65 || bladeRoadClear > 0.40) {
       // Direct 3D normal-mapped aggregate & concrete grain lighting from sun (subtle matte grain, no harsh speckles)
       float aggSlope = clamp(-dot(matMicroN * (isConcrete > 0.5 ? 12.0 : 16.0), uSun), -0.26, 0.26);
       c *= 1.0 + aggSlope * (isConcrete > 0.5 ? 0.14 : 0.20) * (0.45 + 0.55 * uDay);
@@ -1913,12 +1915,15 @@ void main() {
     }
 
     // B. SNOWY, SLUSHY & ICY ROAD SHADER (First-snow slush tracks, compacted snow shoulders, glaze-ice wheel ruts, crystal sparkle)
-    if (uRoadSnow > 0.01 || uSlush > 0.01 || uFreezing > 0.15) {
+    if ((uRoadSnow > 0.01 || uSlush > 0.01 || uFreezing > 0.15) && bladeRoadClear < 0.98) {
       vec3 snNoise = noise2DAndGrad(worldPos * 0.08 + vec2(7.1, -19.3));
-      // Snow accumulates on road shoulders/edges first while tire ruts stay darker and slushier
-      float snowCoverMask = clamp(uRoadSnow * (1.0 - rutMask * 0.78 + (snNoise.x - 0.45) * 0.45), 0.0, 1.0);
-      float slushMask = clamp(uSlush * (0.45 + 0.55 * rutMask + (snNoise.x - 0.45) * 0.35), 0.0, 1.0);
-      float glazeIceMask = clamp((uFreezing * (0.35 + 0.65 * max(uWet, uRoadSnow)) + uRoadSnow * 0.35) * (0.35 + 0.65 * rutMask), 0.0, 1.0);
+      float roadClearInvSnow = 1.0 - bladeRoadClear * 0.97;
+      float roadClearInvSlush = 1.0 - bladeRoadClear * 0.90;
+      float roadClearInvIce = 1.0 - bladeRoadClear * 0.85;
+      // Snow accumulates on road shoulders/edges first while plowed lanes stay clear bare road
+      float snowCoverMask = clamp(uRoadSnow * (1.0 - rutMask * 0.78 + (snNoise.x - 0.45) * 0.45), 0.0, 1.0) * roadClearInvSnow;
+      float slushMask = clamp(uSlush * (0.45 + 0.55 * rutMask + (snNoise.x - 0.45) * 0.35), 0.0, 1.0) * roadClearInvSlush;
+      float glazeIceMask = clamp((uFreezing * (0.35 + 0.65 * max(uWet, uRoadSnow)) + uRoadSnow * 0.35) * (0.35 + 0.65 * rutMask), 0.0, 1.0) * roadClearInvIce;
 
       // First-snow wet slush: dark murky grey-brown wheel tracks & slushy snow-water edges
       if (slushMask > 0.02) {
@@ -1959,13 +1964,13 @@ void main() {
     float isForestFloor = (matId == 1 && matParam > 0.78) ? 1.0 : 0.0;
 
     // Base 3D soil/earth micro-normal directional relief across all earth biomes
-    if (uSnow < 0.6) {
+    if (uSnow < 0.6 || bladeEarthClear > 0.40) {
       float earthSlope = clamp(-dot(matMicroN * 18.0, uSun), -0.38, 0.38);
       c *= 1.0 + earthSlope * (isDirtTrackOrBank > 0.5 ? 0.28 : 0.18) * (0.45 + 0.55 * uDay);
     }
 
     // 0A. SILICA SAND & SALT FLATS QUARTZ SCINTILLATION + WIND RIPPLE SHADING
-    if (isSandOrSalt > 0.5 && uSnow < 0.5) {
+    if (isSandOrSalt > 0.5 && (uSnow < 0.5 || bladeEarthClear > 0.40)) {
       vec2 quartzCell = floor(worldPos * 3.0);
       float qHash = hash(quartzCell + floor((uCamPos + uSun * 110.0) * 0.03));
       float quartzGlint = smoothstep(0.945, 0.995, qHash) * (0.60 * uDay + 0.70 * lampHere + luma(wide) * 1.4);
@@ -1975,7 +1980,7 @@ void main() {
     }
 
     // 0B. PLOWED CHERNOZEM FURROW RELIEF & HUMUS VELVET ABSORPTION
-    if (isPlowedChernozem > 0.5 && uSnow < 0.5) {
+    if (isPlowedChernozem > 0.5 && (uSnow < 0.5 || bladeEarthClear > 0.40)) {
       float furrowCrest = sin(worldPos.y * 0.78);
       float furrowSun = clamp(-dot(matMicroN * 15.0, uSun), -0.45, 0.45);
       // Deep furrow troughs trap ambient light; overturned moist clod crests catch warm solar rim
@@ -1983,15 +1988,15 @@ void main() {
     }
 
     // 0C. CRUSHED GRAVEL & DIRT ROAD MINERAL FACET GLINTS
-    if (isDirtTrackOrBank > 0.5 && uSnow < 0.5) {
+    if (isDirtTrackOrBank > 0.5 && (uSnow < 0.5 || bladeEarthClear > 0.40)) {
       vec2 gravCell = floor(worldPos * (isGravelSurface > 0.5 ? 2.5 : 1.9));
       float gHash = hash(gravCell + floor(uCamPos * 0.02));
       float stoneFacet = (gHash - 0.5) * (isGravelSurface > 0.5 ? 0.14 : 0.09);
       c *= 1.0 + stoneFacet * (1.0 - uWet * 0.45);
     }
 
-    // 0D. MEADOW, STEPPE & CROP CANOPY ANISOTROPIC WIND-GUST WAVES
-    if (isMeadowOrCrop > 0.5 && uSnow < 0.6 && offroadRutMask < 0.35) {
+    // 0D. MEADOW, STEPPE & CROP CANOPY ANISOTROPIC WIND-GUST WAVES (suppressed where turf was scalped by blade)
+    if (isMeadowOrCrop > 0.5 && uSnow < 0.6 && offroadRutMask < 0.35 && bladeEarthClear < 0.35) {
       float wSpd = length(uWind);
       vec2 wDir = wSpd > 0.1 ? (uWind / wSpd) : vec2(0.92, 0.39);
       vec2 wPerp = vec2(-wDir.y, wDir.x);
@@ -2044,23 +2049,24 @@ void main() {
     }
 
     // B. SNOWY EARTH & FIRST-SNOW PATCHY ACCUMULATION SHADER (Искрящийся снег и сугробы)
-    if (uSnow > 0.01) {
+    if (uSnow > 0.01 && bladeEarthClear < 0.96) {
       // Smooth patchy snow dusting overlay on grass/fields during real-time accumulation between chunk rebuilds
+      float earthSnowScale = 1.0 - bladeEarthClear * 0.94;
       vec3 snPatch = noise2DAndGrad(worldPos * 0.025 + vec2(11.3, -6.7));
-      float earthSnowTintMask = clamp((uSnow - (1.0 - snPatch.x) * (1.0 - uSnow) * 0.65) * (1.0 - offroadRutMask * 0.55), 0.0, 1.0);
+      float earthSnowTintMask = clamp((uSnow - (1.0 - snPatch.x) * (1.0 - uSnow) * 0.65) * (1.0 - offroadRutMask * 0.55), 0.0, 1.0) * earthSnowScale;
       vec3 freshSnowCol = mix(vec3(0.74, 0.80, 0.88), vec3(0.93, 0.96, 0.99), uDay * 0.80 + 0.20);
       c = mix(c, max(c, freshSnowCol), earthSnowTintMask * 0.34);
 
       // Cold azure-blue ambient scattering in snowdrift shadow troughs + warm sunlit crests
       float driftSlope = clamp(-dot(matMicroN * 10.0, uSun), -0.5, 0.5);
-      vec3 snowShadowTint = vec3(-0.03, 0.00, 0.05) * max(0.0, -driftSlope) * uSnow * uDay;
-      vec3 snowCrestTint = sunGlintCol * 0.06 * max(0.0, driftSlope) * uSnow * uDay;
+      vec3 snowShadowTint = vec3(-0.03, 0.00, 0.05) * max(0.0, -driftSlope) * uSnow * uDay * earthSnowScale;
+      vec3 snowCrestTint = sunGlintCol * 0.06 * max(0.0, driftSlope) * uSnow * uDay * earthSnowScale;
       c += snowShadowTint + snowCrestTint;
 
       // Crystalline snow-crust scintillation (тысячи искрящихся снежинок на солнце и в свете фар)
       vec2 snowCell = floor(worldPos * 3.1);
       float sHash = hash(snowCell + floor((uCamPos + uSun * 150.0) * 0.035));
-      float snowSparkle = smoothstep(0.964, 0.995, sHash) * uSnow * (0.65 * uDay + 0.85 * lampHere + luma(wide) * 1.8);
+      float snowSparkle = smoothstep(0.964, 0.995, sHash) * uSnow * earthSnowScale * (0.65 * uDay + 0.85 * lampHere + luma(wide) * 1.8);
       c += vec3(0.94, 0.98, 1.0) * snowSparkle * 0.72;
     }
   }

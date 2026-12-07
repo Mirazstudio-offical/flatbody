@@ -25,6 +25,7 @@ import { getEffectiveWeatherWeights } from './weatherTransition';
 import { getRiverWaterAt } from './riverSystem';
 import { ForestSystem } from './forestSystem';
 import { performanceConfig } from './performanceConfig';
+import { getBladeTurfCutAt } from './tractorBladeSystem';
 
 interface TrampledGrassCell {
   crush: number;      // 0.0 (upright) to 1.0 (completely flattened to the soil)
@@ -1985,11 +1986,15 @@ export class TerrainRenderer {
         const surf = classifyGrassSurfaceFast(px, py);
         if (surf === 'none') continue;
 
+        // Blade turf stripping check (срезов дёрна отвалом трактора — полное удаление травы)
+        const turfCut = getBladeTurfCutAt(world, px, py);
+        if (turfCut >= 0.42) continue;
+
         // Trampling check
         const tcx = Math.floor(px / tCell);
         const tcy = Math.floor(py / tCell);
         const trample = this.trampledCells.get(this.getTrampleKey(tcx, tcy));
-        const crush = trample ? trample.crush : 0;
+        const crush = Math.max(trample ? trample.crush : 0, turfCut * 0.95);
 
         // Mechanical parting around nearby vehicles & player
         let pushX = 0;
@@ -2083,7 +2088,7 @@ export class TerrainRenderer {
             const satDist = (0.32 + this.prng(gx - s * 17, gy + s * 29, 3502) * 0.26) * step;
             const sx = px + Math.cos(satAng) * satDist;
             const sy = py + Math.sin(satAng) * satDist;
-            if (classifyGrassSurfaceFast(sx, sy) === 'none') continue;
+            if (classifyGrassSurfaceFast(sx, sy) === 'none' || getBladeTurfCutAt(world, sx, sy) >= 0.42) continue;
             const satBlades = isLawn ? 4 : 4 + (s % 2);
             const satScale = lenScale * (0.78 + (s % 2) * 0.16);
             spawnGrassTuft(
@@ -2102,7 +2107,7 @@ export class TerrainRenderer {
           }
 
           // --- D. BOTANICAL PLANT SPECIES DIVERSITY (Разные типы растений среди травы) ---
-          if (crush < 0.5) {
+          if (crush < 0.5 && turfCut < 0.15) {
             if (surf === 'clover' || (speciesRng < 0.24 && !isSteppeZone)) {
               // TYPE 1: Three-Leaf Clover Trefoil Shamrocks (Клевер ползучий и луговой с шевронами)
               hasCloverOrRosettes = true;

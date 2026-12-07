@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ChevronsDown,
   Compass,
   Maximize2,
   Minimize2,
   RotateCcw,
   RotateCw,
   ShieldAlert,
+  Waves,
 } from 'lucide-react';
 import { GameWorld, InputState, Player } from '../types';
 import {
@@ -15,7 +17,9 @@ import {
   ensureTractorBladeState,
   getTractorBladeGeometry,
   isTractorWithBlade,
+  setTractorBladeCutMode,
   stowTractorBladeForTransport,
+  toggleTractorBladeFloat,
 } from '../tractorBladeSystem';
 import { getKeybindLabel } from '../keybinds';
 import { sound } from '../audio';
@@ -201,10 +205,23 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
   const downKey = getKeybindLabel('tractorBladeDown');
   const leftKey = getKeybindLabel('tractorBladeLeft');
   const rightKey = getKeybindLabel('tractorBladeRight');
+  const floatKey = getKeybindLabel('tractorBladeFloat');
 
   const handleStow = () => {
     if (!isRunning) return;
     stowTractorBladeForTransport(veh, player);
+    onForceUpdate?.();
+  };
+
+  const handleFloatToggle = () => {
+    if (!isRunning) return;
+    toggleTractorBladeFloat(veh, player);
+    onForceUpdate?.();
+  };
+
+  const handleCutMode = () => {
+    if (!isRunning) return;
+    setTractorBladeCutMode(veh, player);
     onForceUpdate?.();
   };
 
@@ -222,7 +239,7 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
         <div className="tc tc-card tc-tractor-pill" {...stopWorld}>
           <span className={`tc-dot ${!isRunning ? 'is-bad' : geom.isScrapingGround ? 'is-amber' : 'is-good'}`} />
           <span className="tc-tp-val" title="Подъём и опускание отвала">
-            Отв {heightText}
+            {geom.isFloatMode ? 'Плав.' : 'Отв'} {heightText}
           </span>
           <span className="tc-tp-sep">·</span>
           <span className="tc-tp-val" title="Угол поворота отвала">
@@ -232,6 +249,16 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
           <span className="tc-tp-spd">
             {formatTractorGear(gear)} · {Math.round(Math.abs(speedKmh))} км/ч
           </span>
+          <button
+            type="button"
+            className={`tc-tp-btn${geom.isFloatMode ? ' is-active' : ''}`}
+            onClick={handleFloatToggle}
+            disabled={!isRunning}
+            title="Плавающий режим отвала (чистка снега без зарывания)"
+            aria-label="Плавающий режим отвала"
+          >
+            <Waves />
+          </button>
           <button
             type="button"
             className="tc-tp-btn"
@@ -288,8 +315,12 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
 
   const status = !isRunning
     ? { cls: 'is-bad', text: 'Заглушен' }
+    : geom.isFloatMode
+    ? { cls: 'is-good', text: 'Плавающий' }
+    : geom.bladePos > 0.62
+    ? { cls: 'is-amber', text: 'Срез дёрна' }
     : geom.isScrapingGround
-    ? { cls: 'is-amber', text: 'Срезание' }
+    ? { cls: 'is-amber', text: 'Работа' }
     : { cls: 'is-good', text: 'Готов' };
 
   return (
@@ -357,6 +388,30 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
           neg={{ key: 'tractorBladeLeft', icon: <RotateCcw />, cap: leftKey, title: `Повернуть влево [${leftKey}]` }}
           pos={{ key: 'tractorBladeRight', icon: <RotateCw />, cap: rightKey, title: `Повернуть вправо [${rightKey}]` }}
         />
+      </div>
+
+      <div className="tc-row c2">
+        <button
+          type="button"
+          className={`tc-key${geom.isFloatMode ? ' is-on' : ''}`}
+          disabled={!isRunning}
+          onClick={handleFloatToggle}
+          title={`Плавающий режим гидрораспределителя Р-80 для чистки дорог [${floatKey}]`}
+        >
+          <Waves />
+          <span>Плавающий</span>
+          {floatKey && <span className="tc-cap">{floatKey}</span>}
+        </button>
+        <button
+          type="button"
+          className={`tc-key${!geom.isFloatMode && geom.bladePos > 0.64 ? ' is-on' : ''}`}
+          disabled={!isRunning}
+          onClick={handleCutMode}
+          title="Принудительное опускание для среза дёрна и планировки грунта"
+        >
+          <ChevronsDown />
+          <span>Срез дёрна</span>
+        </button>
       </div>
 
       <div className="tc-row c2">

@@ -144,7 +144,7 @@ import { ExcavatorHUD } from './components/ExcavatorHUD';
 import { TractorBladeHUD } from './components/TractorBladeHUD';
 import { isVehicleCraneTruck, getVehicleCraneGeometry } from './truckChassisVariants';
 import { getExcavatorGeometry, isExcavatorVehicle } from './excavatorSystem';
-import { ensureTractorBladeState, isTractorWithBlade } from './tractorBladeSystem';
+import { ensureTractorBladeState, isTractorWithBlade, toggleTractorBladeFloat } from './tractorBladeSystem';
 import { toggleCraneHookAttach } from './physics';
 import { MainMenu } from './components/MainMenu';
 import { AuthDialogHost } from './components/AuthModal';
@@ -4218,6 +4218,11 @@ export default function App() {
         }
 
         if (!e.repeat) {
+          if (curVeh && isTractorWithBlade(curVeh) && matchesKeybind('tractorBladeFloat', code)) {
+            toggleTractorBladeFloat(curVeh, p || undefined);
+            e.preventDefault();
+            return;
+          }
           if (matchesKeybind('transferCase', code)) {
             inputRef.current.transferCaseToggle = true;
             e.preventDefault();
