@@ -343,7 +343,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
   const rowsFor = (id: TabId): Row[] => {
     if (id === 'gfx') return [
       { t: 'hdr', l: 'Пресет' },
-      { t: 'seg', l: 'Быстрая настройка', v: autoTuningGraphics ? 'auto' : getActiveGfxPreset(perf), o: GFX_PRESET_OPTIONS,
+      { t: 'seg', l: 'Качество', v: autoTuningGraphics ? 'auto' : getActiveGfxPreset(perf), o: GFX_PRESET_OPTIONS,
         set: v => {
           if (v === 'auto') { void runGraphicsAutoTune(); return; }
           applyGfxPreset(v as GraphicsPresetId); setPerf({ ...performanceConfig }); setAutoTuneMessage('');

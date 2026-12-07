@@ -24,7 +24,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { onlineManager, OnlineStatus } from '../onlineSystem';
-import { serverPinger, pingTone } from '../serverPing';
+import { useServerPings, describeServerPing } from '../useServerPings';
 import { sound } from '../audio';
 import { ModalShell, Tabs } from './gameUi';
 import { CAR_CONFIGS } from '../vehicleHelpers';
@@ -132,34 +132,7 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
     return matchQuery && matchMode;
   });
 
-  // Latency of the listed servers. Only hosts that announce probe support are measured (see serverPing.ts).
-  const [pings, setPings] = useState<Record<string, number | null>>({});
-  const probeCodes = (isOpen && status !== 'connected' && viewMode === 'server_browser')
-    ? filteredServers.filter(srv => srv.metadata?.probe && srv.peerId).slice(0, 12).map(srv => srv.peerId)
-    : [];
-  const probeKey = probeCodes.join('|');
-  const [pingRound, setPingRound] = useState(0);
-
-  useEffect(() => {
-    if (!probeKey) return;
-    let cancelled = false;
-    for (const code of probeKey.split('|')) {
-      const known = serverPinger.peek(code);
-      if (known !== undefined) setPings(prev => (prev[code] === known ? prev : { ...prev, [code]: known }));
-      void serverPinger.ping(code).then(ms => {
-        if (!cancelled) setPings(prev => (prev[code] === ms ? prev : { ...prev, [code]: ms }));
-      });
-    }
-    // Re-measure while the list stays open; results are cached so this stays cheap
-    const timer = window.setTimeout(() => setPingRound(r => r + 1), 30000);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [probeKey, pingRound]);
-
-  // Drop the probe connection to the broker when the browser is left or the modal closes
-  useEffect(() => {
-    if (!probeKey) serverPinger.dispose();
-  }, [probeKey]);
-  useEffect(() => () => serverPinger.dispose(), []);
+  const pings = useServerPings(servers, isOpen && status !== 'connected' && viewMode === 'server_browser');
 
   if (!isOpen) return null;
 
@@ -543,16 +516,9 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
                       </div>
                       <div className="gu-rw-end">
                         {(() => {
-                          const supported = !!srv.metadata?.probe;
-                          const ms = supported ? pings[srv.peerId] : null;
-                          const tone = pingTone(ms);
-                          const color = tone === 'good' ? '#9ac985' : tone === 'mid' ? '#e0ab45' : tone === 'bad' ? '#d9745a' : '#a29e93';
-                          const label = !supported ? '—' : ms === undefined ? '…' : ms === null ? '—' : `${ms} мс`;
-                          const hint = !supported
-                            ? 'Хост работает на старой версии: пинг недоступен'
-                            : ms === null ? 'Хост не ответил на проверку связи' : 'Задержка до хоста сервера';
+                          const pv = describeServerPing(srv, pings);
                           return (
-                            <span title={hint} style={{ minWidth: 56, textAlign: 'right', fontWeight: 600, color, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{label}</span>
+                            <span title={pv.hint} style={{ minWidth: 56, textAlign: 'right', fontWeight: 600, color: pv.color, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{pv.label}</span>
                           );
                         })()}
                         <span style={{ fontWeight: 600, color: fillClass(cp, mp), fontVariantNumeric: 'tabular-nums' }}>{cp} / {mp}</span>
