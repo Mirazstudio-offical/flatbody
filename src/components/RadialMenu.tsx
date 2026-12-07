@@ -1142,7 +1142,7 @@ const Configurator: React.FC<{
               </Node>
             )}
             {canMountFrontAttachment && (
-              <Node id="frontAttach" n="Передняя навеска" v={activeFrontAttachmentSpec.shortRu} openIds={openIds} toggle={toggle}>
+              <Node id="frontAttach" n="Передняя навеска" v={activeFrontAttachmentSpec.shortNameRu} openIds={openIds} toggle={toggle}>
                 {FRONT_ATTACHMENT_OPTIONS.map((opt) => (
                   <Opt
                     key={opt.id}

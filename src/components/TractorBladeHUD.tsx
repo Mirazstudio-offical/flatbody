@@ -32,7 +32,7 @@ interface TractorBladeHUDProps {
   inputRef: React.MutableRefObject<InputState>;
   isMobileTouch?: boolean;
   speedKmh?: number;
-  gear?: number;
+  gear?: number | string;
   hudTick?: number;
   onForceUpdate?: () => void;
 }
@@ -170,7 +170,9 @@ const BladeCabLever: React.FC<BladeCabLeverProps> = ({
   return <CabLever name={name} title={title} disabled={disabled} onDirChange={onDir} />;
 };
 
-function formatTractorGear(gear: number): string {
+function formatTractorGear(gear: number | string): string {
+  // The cab shows the vehicle's gear letter (P/D/R/N) as a string; numeric gears are mapped below
+  if (typeof gear === 'string') return gear;
   if (gear < 0) return 'R';
   if (gear === 0) return 'N';
   return String(gear);
