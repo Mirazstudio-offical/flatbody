@@ -12,6 +12,7 @@ import {
   StreetProp,
   Tree,
   Vehicle,
+  AnimalState,
 } from './types';
 import { getMapFeatures } from './worldBounds';
 import { getBiomeSampleAt } from './biomeSystem';
@@ -2317,7 +2318,10 @@ export class AnimalSystem {
         // Emit species-accurate anatomical footprints (within 820px of player)
         const dxPl = a.x - anchorX;
         const dyPl = a.y - anchorY;
-        if (dxPl * dxPl + dyPl * dyPl < 820 * 820 && a.state !== 'in_tree' && a.state !== 'dead') {
+        // Read as the full AnimalState: the earlier dead / in_tree branches `continue`, so TypeScript narrows the
+        // state away, but helpers called since then may change it and the check must stay at runtime.
+        const footState = a.state as AnimalState;
+        if (dxPl * dxPl + dyPl * dyPl < 820 * 820 && footState !== 'in_tree' && footState !== 'dead') {
           const aAny = a as any;
           if (!aAny._footCoat) aAny._footCoat = createEmptySubstanceCoat();
           const coat: SubstanceCoat = aAny._footCoat;
