@@ -1548,8 +1548,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
     if (joystickTouchId.current !== null) return;
     const touch = e.changedTouches[0];
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = touch.clientX - rect.left;
-    const y = touch.clientY - rect.top;
+    // The zone is CSS-scaled: convert screen px to the element's own px
+    const k = rect.width / e.currentTarget.offsetWidth || 1;
+    const x = (touch.clientX - rect.left) / k;
+    const y = (touch.clientY - rect.top) / k;
 
     joystickTouchId.current = touch.identifier;
     setJoystickCenter({ x, y });
@@ -1565,8 +1567,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       const touch = e.changedTouches[i];
       if (touch.identifier === joystickTouchId.current) {
         const rect = e.currentTarget.getBoundingClientRect();
-        const touchX = touch.clientX - rect.left;
-        const touchY = touch.clientY - rect.top;
+        const k = rect.width / e.currentTarget.offsetWidth || 1;
+        const touchX = (touch.clientX - rect.left) / k;
+        const touchY = (touch.clientY - rect.top) / k;
 
         const rawDx = touchX - joystickCenter.x;
         const rawDy = touchY - joystickCenter.y;
@@ -2119,18 +2122,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
               </>
             )}
 
-            {/* MOBILITY ROW: UI SCALE + JUMP + SPRINT */}
+            {/* MOBILITY ROW: JUMP + SPRINT */}
             <div className="flex items-end gap-2">
-              {onCycleUiScale && (
-                <button
-                  type="button"
-                  onClick={() => { triggerHaptic(10); onCycleUiScale(); }}
-                  className="w-7 h-7 rounded-lg bg-[rgba(34,36,42,0.72)] border border-white/15 text-slate-300 font-mono text-[9px] font-black flex items-center justify-center active:scale-95 transition shadow-lg self-center"
-                  title="Размер кнопок: Авто / 100% / 130% / 160% / 75%"
-                >
-                  {formatTouchUiScale(uiScale)}
-                </button>
-              )}
 
               {/* JUMP (SPACE) */}
               <TouchButton
