@@ -12,6 +12,9 @@ export interface NetParkedVehicle {
   steerAngle?: number;
   color?: string;
   roofColor?: string;
+  roofLightbarId?: Vehicle['roofLightbarId'];
+  liveryId?: Vehicle['liveryId'];
+  hoodOpen?: boolean;
   isParked?: boolean;
   isTrailer?: boolean;
   trailerId?: string | null;
@@ -43,6 +46,9 @@ export function applyParkedStates(
     if (src.steerAngle !== undefined) dst.steerAngle = src.steerAngle;
     if (src.color !== undefined) dst.color = src.color;
     if (src.roofColor !== undefined) dst.roofColor = src.roofColor;
+    if (src.roofLightbarId !== undefined) dst.roofLightbarId = src.roofLightbarId;
+    if (src.liveryId !== undefined) dst.liveryId = src.liveryId;
+    if (src.hoodOpen !== undefined && dst.engineState) dst.engineState.hoodOpen = src.hoodOpen;
     if (src.isParked !== undefined) dst.isParked = src.isParked;
     if (src.isTrailer !== undefined) dst.isTrailer = src.isTrailer;
     if (src.trailerId !== undefined) dst.trailerId = src.trailerId;
