@@ -9,7 +9,7 @@ import { isPtoOn, hasPtoDrive, getPtoWorkingRPM } from './ptoSystem';
 import { isVehicleVacuumTruck, resolveVehicleTruckFrameAndBody } from './truckChassisVariants';
 import { isExcavatorVehicle, isExcavatorRoadLocked, updateExcavatorSuperstructure, EK12_EXHAUST_LOCAL, EK12_TURRET_LOCAL_X } from './excavatorSystem';
 import { getTractorLightAnchors } from './heavyEquipmentModels';
-import { isTractorWithBlade, updateTractorBlade, computeTractorBladePhysicsModifiers } from './tractorBladeSystem';
+import { isTractorWithBlade, updateTractorBlade, computeTractorBladePhysicsModifiers, getBladeSnowClearAt } from './tractorBladeSystem';
 import { trafficDiagnostics, isVehicleDisabledOrCrashed } from './aiTraffic';
 import { doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 import { performanceConfig } from './performanceConfig';
@@ -8981,10 +8981,11 @@ export function emitVehicleWheelTracks(
     }
 
     const surf = getSurfaceTypeAt(world, currX, currY);
+    const isBladeCleared = getBladeSnowClearAt(world, currX, currY) > 0.42;
     const isHardRoad = surf.type === 'asphalt' || surf.type === 'concrete' || surf.type === 'rock';
-    const snowDepthHere = isHardRoad ? ww.roadSnowCover : ww.snowCover;
-    const slushHere = ww.slushLevel;
-    const isSnowHere = snowDepthHere > 0.10 || slushHere > 0.14 || (isHardRoad ? isSnowyRoad : isSnowyOffroad);
+    const snowDepthHere = isBladeCleared ? 0 : (isHardRoad ? ww.roadSnowCover : ww.snowCover);
+    const slushHere = isBladeCleared ? 0 : ww.slushLevel;
+    const isSnowHere = !isBladeCleared && (snowDepthHere > 0.10 || slushHere > 0.14 || (isHardRoad ? isSnowyRoad : isSnowyOffroad));
     const offroad = getSurfaceOffroadProps(surf.type, isHardRoad ? isRoadWet : isOffroadWet, isStormWeather, isSnowHere);
 
     // Resolve slip state for this wheel
@@ -11342,16 +11343,21 @@ export function updateVehiclePhysics(
     const isOffroadWet = weatherWeights.soilMoisture > 0.28 || weatherWeights.rain > 0.10 || weatherWeights.slushLevel > 0.15;
     const isOffroadSnowy = weatherWeights.snowCover > 0.18 || weatherWeights.snow > 0.15;
 
-    // Sample terrain surface under EACH individual wheel
+    // Sample terrain surface and blade-cleared snow lanes under EACH individual wheel
     const surfFL = getSurfaceTypeAt(world, tFLX, tFLY);
     const surfFR = getSurfaceTypeAt(world, tFRX, tFRY);
     const surfRL = getSurfaceTypeAt(world, tRLX, tRLY);
     const surfRR = getSurfaceTypeAt(world, tRRX, tRRY);
 
-    const offroadFL = getSurfaceOffroadProps(surfFL.type, isOffroadWet, isStormWeather, isOffroadSnowy);
-    const offroadFR = getSurfaceOffroadProps(surfFR.type, isOffroadWet, isStormWeather, isOffroadSnowy);
-    const offroadRL = getSurfaceOffroadProps(surfRL.type, isOffroadWet, isStormWeather, isOffroadSnowy);
-    const offroadRR = getSurfaceOffroadProps(surfRR.type, isOffroadWet, isStormWeather, isOffroadSnowy);
+    const clearedFL = getBladeSnowClearAt(world, tFLX, tFLY) > 0.42;
+    const clearedFR = isSoloMoto ? clearedFL : (getBladeSnowClearAt(world, tFRX, tFRY) > 0.42);
+    const clearedRL = getBladeSnowClearAt(world, tRLX, tRLY) > 0.42;
+    const clearedRR = isSoloMoto ? clearedRL : (getBladeSnowClearAt(world, tRRX, tRRY) > 0.42);
+
+    const offroadFL = getSurfaceOffroadProps(surfFL.type, isOffroadWet, isStormWeather, clearedFL ? false : isOffroadSnowy);
+    const offroadFR = getSurfaceOffroadProps(surfFR.type, isOffroadWet, isStormWeather, clearedFR ? false : isOffroadSnowy);
+    const offroadRL = getSurfaceOffroadProps(surfRL.type, isOffroadWet, isStormWeather, clearedRL ? false : isOffroadSnowy);
+    const offroadRR = getSurfaceOffroadProps(surfRR.type, isOffroadWet, isStormWeather, clearedRR ? false : isOffroadSnowy);
 
     // Heavy mass load damping for commercial vehicles cutting through fluid films
     const heavyMassLoadDamping = Math.min(0.68, Math.max(0, (totalMass - 1500) / 22000));
@@ -11411,10 +11417,15 @@ export function updateVehiclePhysics(
     const tireSetGripMult = eng?.tireGripMult ?? 1.0;
     const tireSetWetMult = eng?.tireWetGripMult ?? 1.0;
     const tireSetIceMult = eng?.tireIceGripMult ?? 1.0;
-    let muFL = weatherGrip * stainFL * surfFL.grip * offroadFL.wetGripMult * tireDmgFL;
-    let muFR = weatherGrip * stainFR * surfFR.grip * offroadFR.wetGripMult * tireDmgFR;
-    let muRL = weatherGrip * stainRL * surfRL.grip * offroadRL.wetGripMult * tireDmgRL;
-    let muRR = weatherGrip * stainRR * surfRR.grip * offroadRR.wetGripMult * tireDmgRR;
+    const clearedRoadGrip = Math.max(weatherGrip, isWetSurface ? 0.78 : 0.94);
+    const roadGripFL = clearedFL ? clearedRoadGrip : weatherGrip;
+    const roadGripFR = clearedFR ? clearedRoadGrip : weatherGrip;
+    const roadGripRL = clearedRL ? clearedRoadGrip : weatherGrip;
+    const roadGripRR = clearedRR ? clearedRoadGrip : weatherGrip;
+    let muFL = roadGripFL * stainFL * surfFL.grip * offroadFL.wetGripMult * tireDmgFL;
+    let muFR = roadGripFR * stainFR * surfFR.grip * offroadFR.wetGripMult * tireDmgFR;
+    let muRL = roadGripRL * stainRL * surfRL.grip * offroadRL.wetGripMult * tireDmgRL;
+    let muRR = roadGripRR * stainRR * surfRR.grip * offroadRR.wetGripMult * tireDmgRR;
     if (tireSetGripMult !== 1.0) {
       muFL *= tireSetGripMult; muFR *= tireSetGripMult; muRL *= tireSetGripMult; muRR *= tireSetGripMult;
     }
@@ -11706,6 +11717,11 @@ export function updateVehiclePhysics(
     else if (cfg.type.startsWith('truck_') || cfg.type === 'bus') aeroCoeff = 0.000052;
     else if (cfg.type.startsWith('tractor_') || ['suv', 'suv_luxury', 'offroad_hardcore', 'suv_classic_box', 'van', 'van_camper', 'van_cargo_old', 'gazelle_old', 'gazelle_business', 'bus_minibus', 'delivery_truck', 'pickup_heavy'].includes(cfg.type)) aeroCoeff = 0.000044;
 
+    const bladePhysMod = isTractorWithBlade(vehicle)
+      ? computeTractorBladePhysicsModifiers(vehicle, world, surfFL.type, totalMass)
+      : null;
+    const frontBladeFzMult = bladePhysMod ? Math.max(0.42, 1.0 - bladePhysMod.frontAxleUnloadFrac) : 1.0;
+
     let wheelFL!: WheelState;
     let wheelFR!: WheelState;
     let wheelRL!: WheelState;
@@ -11713,8 +11729,8 @@ export function updateVehiclePhysics(
 
     for (let tireSub = 0; tireSub < tireSubSteps; tireSub++) {
     // Calculate forces on all 4 independent contact patches
-    wheelFL = computeWheelForce(Lf, -halfTrack, true, true, Fz_FL, muFL, fDriveFL, fBrakeFL);
-    wheelFR = isSoloMoto ? wheelFL : computeWheelForce(Lf, halfTrack, true, false, Fz_FR, muFR, fDriveFR, fBrakeFR);
+    wheelFL = computeWheelForce(Lf, -halfTrack, true, true, Fz_FL * frontBladeFzMult, muFL, fDriveFL, fBrakeFL);
+    wheelFR = isSoloMoto ? wheelFL : computeWheelForce(Lf, halfTrack, true, false, Fz_FR * frontBladeFzMult, muFR, fDriveFR, fBrakeFR);
     wheelRL = computeWheelForce(-Lr, -halfTrack, false, true, Fz_RL, muRL, fDriveRL, fBrakeRL);
     wheelRR = isSoloMoto ? wheelRL : computeWheelForce(-Lr, halfTrack, false, false, Fz_RR, muRR, fDriveRR, fBrakeRR);
 
@@ -11753,10 +11769,6 @@ export function updateVehiclePhysics(
     const terrainSlope = slope || getTerrainSlope(vehicle.x, vehicle.y);
     const fSlopeLong = -(terrainSlope.slopeX * cosA + terrainSlope.slopeY * sinA) * g_acc * totalMass * 0.05;
     const fSlopeLat = -(-terrainSlope.slopeX * sinA + terrainSlope.slopeY * cosA) * g_acc * totalMass * 0.05;
-
-    const bladePhysMod = isTractorWithBlade(vehicle)
-      ? computeTractorBladePhysicsModifiers(vehicle, world, surfFL.type, totalMass)
-      : null;
 
     // Sum of body forces
     const F_body_x = (fbx_FL + fbx_FR + fbx_RL + fbx_RR) - (Math.sign(vLong) * centerDiffDrag) - fAero + fSlopeLong - (bladePhysMod?.longitudinalDragN ?? 0);

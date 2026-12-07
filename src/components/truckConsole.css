@@ -275,4 +275,7 @@
 }
 .tc-tp-btn:disabled { opacity: 0.4; cursor: default; }
 .tc-tp-btn svg { width: 13px; height: 13px; color: #e0ab45; }
+.tc-tp-btn.is-active { background: var(--tc-amber); border-color: var(--tc-amber); color: var(--tc-amber-ink); }
+.tc-tp-btn.is-active svg { color: inherit; }
+
 

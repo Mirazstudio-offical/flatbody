@@ -34,6 +34,7 @@ export interface RemoteVehicleState {
   frontAttachmentId?: string;
   tractorBladePos?: number;
   tractorBladeAngle?: number;
+  tractorBladeFloat?: boolean;
   hoodOpen?: boolean;
   
   // Lights & signals
@@ -3429,7 +3430,8 @@ class OnlineManager {
         trailerDollyX: veh.trailerDollyX !== undefined ? r1(veh.trailerDollyX) : undefined,
         trailerDollyY: veh.trailerDollyY !== undefined ? r1(veh.trailerDollyY) : undefined,
         tractorBladePos: veh.tractorBladePos !== undefined ? r2(veh.tractorBladePos) : undefined,
-        tractorBladeAngle: veh.tractorBladeAngle !== undefined ? r2(veh.tractorBladeAngle) : undefined
+        tractorBladeAngle: veh.tractorBladeAngle !== undefined ? r2(veh.tractorBladeAngle) : undefined,
+        tractorBladeFloat: veh.tractorBladeFloat ? true : undefined
       };
 
       if (sendDamagePayload) {
@@ -3671,7 +3673,7 @@ class OnlineManager {
                 vx: v.vx, vy: v.vy, speed: v.speed, steerAngle: v.steerAngle,
                 color: v.color, roofColor: v.roofColor, isParked: v.isParked,
                 roofLightbarId: v.roofLightbarId, liveryId: v.liveryId, frontAttachmentId: v.frontAttachmentId,
-                tractorBladePos: v.tractorBladePos, tractorBladeAngle: v.tractorBladeAngle,
+                tractorBladePos: v.tractorBladePos, tractorBladeAngle: v.tractorBladeAngle, tractorBladeFloat: v.tractorBladeFloat,
                 hoodOpen: !!v.engineState?.hoodOpen,
                 isTrailer: v.isTrailer, trailerId: v.trailerId, towedById: v.towedById,
                 damage: v.damage
@@ -4309,7 +4311,8 @@ class OnlineManager {
             liveryId: vs.liveryId as any,
             frontAttachmentId: vs.frontAttachmentId as any,
             tractorBladePos: vs.tractorBladePos,
-            tractorBladeAngle: vs.tractorBladeAngle
+            tractorBladeAngle: vs.tractorBladeAngle,
+            tractorBladeFloat: vs.tractorBladeFloat
           };
           (veh as any).isRemoteControlled = true;
           (veh as any).remoteDriverName = p.name;
@@ -4383,6 +4386,7 @@ class OnlineManager {
         if (vs.frontAttachmentId !== undefined) veh.frontAttachmentId = vs.frontAttachmentId as any;
         if (vs.tractorBladePos !== undefined) veh.tractorBladePos = vs.tractorBladePos;
         if (vs.tractorBladeAngle !== undefined) veh.tractorBladeAngle = vs.tractorBladeAngle;
+        if (vs.tractorBladeFloat !== undefined) veh.tractorBladeFloat = vs.tractorBladeFloat;
         if (vs.hoodOpen !== undefined && veh.engineState) veh.engineState.hoodOpen = vs.hoodOpen;
 
         // Horn sound and wave
