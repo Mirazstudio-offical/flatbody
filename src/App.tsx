@@ -150,6 +150,7 @@ import { prepareMods, startMods, stopMods, frameMods, drawMods, hasRunningMods, 
 import { refreshModMaps } from './mods/modMaps';
 import { GameLoadingScreen, type LoadingScreenState } from './components/GameLoadingScreen';
 import { VehicleBoardMenu } from './components/VehicleBoardMenu';
+import { loadTouchUiScale, nextTouchUiScale, saveTouchUiScale } from './touchUiScale';
 import { TimeScaleButton, SlowMotionIndicator, DEFAULT_SLOW_SCALE } from './components/TimeScaleControl';
 import { PauseMenu, type PauseSessionInfo } from './components/PauseMenu';
 import { getVehicleCatalogItem } from './vehicleCatalog';
@@ -401,26 +402,13 @@ export default function App() {
     if (typeof window === 'undefined') return false;
     return 'ontouchstart'in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 900;
   });
-  const [touchUiScale, setTouchUiScale] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0.75;
-    const saved = localStorage.getItem('urban_sandbox_ui_scale');
-    if (saved) {
-      const parsed = parseFloat(saved);
-      if (!isNaN(parsed) && parsed >= 0.5 && parsed <= 1.2) return parsed;
-    }
-    return 0.75; // Default calibrated compact 75%
-  });
+  // 0 = auto (sized from the screen), otherwise a fixed multiplier chosen by the player
+  const [touchUiScale, setTouchUiScale] = useState<number>(loadTouchUiScale);
 
   const handleCycleTouchScale = useCallback(() => {
     setTouchUiScale((prev) => {
-      let next = 0.75;
-      if (prev <= 0.68) next = 0.75;
-      else if (prev <= 0.78) next = 0.85;
-      else if (prev <= 0.9) next = 1.0;
-      else next = 0.65;
-      try {
-        localStorage.setItem('urban_sandbox_ui_scale', next.toString());
-      } catch {}
+      const next = nextTouchUiScale(prev);
+      saveTouchUiScale(next);
       return next;
     });
   }, []);
@@ -4461,7 +4449,19 @@ export default function App() {
       }
     };
 
+    // After every tap the browser replays it as mousemove/mousedown/mouseup (compat mouse events).
+    // Those replays must not count as a real mouse: they flipped lastPointerType to 'mouse' and moved
+    // mouseX/mouseY to the tapped HUD button, so the driver camera "peeked" toward it on each tap.
+    let lastTouchEventMs = -Infinity;
+    const markTouchEvent = () => { lastTouchEventMs = performance.now(); };
+    const isTouchReplayedMouse = (e: MouseEvent): boolean => {
+      const caps = (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities;
+      if (caps && typeof caps.firesTouchEvents === 'boolean') return caps.firesTouchEvents;
+      return performance.now() - lastTouchEventMs < 800;
+    };
+
     const handleMouseMove = (e: MouseEvent) => {
+      if (isTouchReplayedMouse(e)) return;
       inputRef.current.mouseX = e.clientX;
       inputRef.current.mouseY = e.clientY;
       inputRef.current.lastPointerType = 'mouse';
@@ -4513,6 +4513,7 @@ export default function App() {
     };
 
     const handleMouseDown = (e: MouseEvent) => {
+      if (isTouchReplayedMouse(e) && e.target !== canvas) return;
       if (e.button === 0) {
         inputRef.current.isMouseDown = true;
       }
@@ -4567,6 +4568,7 @@ export default function App() {
     const LONG_TAP_MOVE_CANCEL_PX = 14;
 
     const handleTouchStart = (e: TouchEvent) => {
+      markTouchEvent();
       inputRef.current.lastPointerType = 'touch';
       const player = playerRef.current;
       let canvasTouch: Touch | null = null;
@@ -4678,6 +4680,7 @@ export default function App() {
     };
 
     const handleTouchMove = (e: TouchEvent) => {
+      markTouchEvent();
       inputRef.current.lastPointerType = 'touch';
       if (e.touches.length > 0 && canvas && !isWorldPointerBlocked() && !activePlacementRef.current) {
         let canvasTouch: Touch | null = null;
@@ -4725,6 +4728,7 @@ export default function App() {
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
+      markTouchEvent();
       const lt = longTapRef.current;
       if (!lt.active) return;
       let stillActive = false;
