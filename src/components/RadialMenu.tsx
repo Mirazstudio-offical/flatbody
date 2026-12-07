@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Player, GameWorld, RoofLightbarId, Vehicle, VehicleLiveryId, WeatherType } from '../types';
+import { FrontAttachmentId, Player, GameWorld, RoofLightbarId, Vehicle, VehicleLiveryId, WeatherType } from '../types';
 import {
   Lightbulb,
   Power,
@@ -71,12 +71,15 @@ import {
 import {
   ROOF_LIGHTBAR_OPTIONS,
   VEHICLE_LIVERY_OPTIONS,
+  FRONT_ATTACHMENT_OPTIONS,
   isRoofLightbarSupported,
   isVehicleLiverySupported,
+  isFrontAttachmentSupported,
   hasVehicleRoofLightbar,
   doesRoofLightbarPlaySirenAudio,
   getRoofLightbarSpec,
-  getVehicleLiverySpec
+  getVehicleLiverySpec,
+  getFrontAttachmentSpec
 } from '../vehicleAppearanceModifiers';
 import { VehiclePreviewCanvas } from './VehiclePreviewCanvas';
 import { ShadowHost, attachStageFit } from './ShadowHost';
@@ -86,6 +89,7 @@ interface VehicleConfigSelection {
   color?: { name: string; hex: string; roofHex?: string };
   roofLightbarId?: RoofLightbarId;
   liveryId?: VehicleLiveryId;
+  frontAttachmentId?: FrontAttachmentId;
   powertrain?: {
     engineId?: string;
     transmissionId?: string;
@@ -902,13 +906,17 @@ const Configurator: React.FC<{
   const [bodyId, setBodyId] = useState<string>(veh.bodyId || es?.bodyId || 'body_none');
   const [roofLightbarId, setRoofLightbarId] = useState<RoofLightbarId>(veh.roofLightbarId || 'none');
   const [liveryId, setLiveryId] = useState<VehicleLiveryId>(veh.liveryId || 'none');
+  const [frontAttachmentId, setFrontAttachmentId] = useState<FrontAttachmentId>(veh.frontAttachmentId || 'none');
   const [previewHoodOpen, setPreviewHoodOpen] = useState<boolean>(!!es?.hoodOpen);
   const canMountLightbar = isRoofLightbarSupported(veh.type);
   const canApplyLivery = isVehicleLiverySupported(veh.type);
+  const canMountFrontAttachment = isFrontAttachmentSupported(veh.type);
   const activeLightbarId: RoofLightbarId = canMountLightbar ? roofLightbarId : 'none';
   const activeLiveryId: VehicleLiveryId = canApplyLivery ? liveryId : 'none';
+  const activeFrontAttachmentId: FrontAttachmentId = canMountFrontAttachment ? frontAttachmentId : 'none';
   const activeLightbarSpec = getRoofLightbarSpec(activeLightbarId);
   const activeLiverySpec = getVehicleLiverySpec(activeLiveryId);
+  const activeFrontAttachmentSpec = getFrontAttachmentSpec(activeFrontAttachmentId);
 
   const framePool = useMemo(() => getCompatibleFramesForTruck(veh.type), [veh.type]);
   const pickedFrame = useMemo(
@@ -956,13 +964,13 @@ const Configurator: React.FC<{
     : (colorIdx >= 0 && colorIdx < colorList.length ? colorList[colorIdx] : null);
   const previewColor = selColor ? selColor.hex : (veh.color || '#c68a35');
 
-  const initial = useRef({ colorIdx, engId, trnId, tuneId, tirId, tboId, frameId, bodyId, roofLightbarId, liveryId });
+  const initial = useRef({ colorIdx, engId, trnId, tuneId, tirId, tboId, frameId, bodyId, roofLightbarId, liveryId, frontAttachmentId });
   const reset = () => {
     const i = initial.current;
     setCustomHex(null);
     setColorIdx(i.colorIdx); setEngId(i.engId); setTrnId(i.trnId); setTuneId(i.tuneId); setTirId(i.tirId); setTboId(i.tboId);
     setFrameId(i.frameId); setBodyId(i.bodyId);
-    setRoofLightbarId(i.roofLightbarId); setLiveryId(i.liveryId);
+    setRoofLightbarId(i.roofLightbarId); setLiveryId(i.liveryId); setFrontAttachmentId(i.frontAttachmentId);
   };
 
   const apply = () => {
@@ -970,6 +978,7 @@ const Configurator: React.FC<{
       color: selColor ?? undefined,
       roofLightbarId: activeLightbarId,
       liveryId: activeLiveryId,
+      frontAttachmentId: activeFrontAttachmentId,
       powertrain: {
         engineId: engId || undefined,
         transmissionId: trnId || undefined,
@@ -1008,6 +1017,7 @@ const Configurator: React.FC<{
                 bodyId={pickedBody?.id}
                 roofLightbarId={activeLightbarId}
                 liveryId={activeLiveryId}
+                frontAttachmentId={activeFrontAttachmentId}
                 engineId={pickedEng?.id || es?.engineId}
                 turboKitId={factoryTurbo ? factoryTurbo.id : tboId}
                 hoodOpen={previewHoodOpen}
@@ -1125,6 +1135,19 @@ const Configurator: React.FC<{
                     key={opt.id}
                     on={activeLiveryId === opt.id}
                     onClick={() => setLiveryId(opt.id)}
+                    title={opt.nameRu}
+                    sub={opt.descRu}
+                  />
+                ))}
+              </Node>
+            )}
+            {canMountFrontAttachment && (
+              <Node id="frontAttach" n="Передняя навеска" v={activeFrontAttachmentSpec.shortRu} openIds={openIds} toggle={toggle}>
+                {FRONT_ATTACHMENT_OPTIONS.map((opt) => (
+                  <Opt
+                    key={opt.id}
+                    on={activeFrontAttachmentId === opt.id}
+                    onClick={() => setFrontAttachmentId(opt.id)}
                     title={opt.nameRu}
                     sub={opt.descRu}
                   />

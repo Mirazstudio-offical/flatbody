@@ -38,6 +38,10 @@ export type KeybindAction =
   | 'tractorBrakeLatch'
   | 'tractorBrakeLeft'
   | 'tractorBrakeRight'
+  | 'tractorBladeUp'
+  | 'tractorBladeDown'
+  | 'tractorBladeLeft'
+  | 'tractorBladeRight'
   // Player on foot
   | 'sprint'
   | 'jump'
@@ -123,6 +127,10 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
   { id: 'tractorBrakeLatch', label: 'МТЗ: сцепка педалей тормоза', group: 'special', context: 'vehicle', defaultCode: 'Slash' },
   { id: 'tractorBrakeLeft', label: 'МТЗ: левый раздельный тормоз', group: 'special', context: 'vehicle', defaultCode: 'Comma' },
   { id: 'tractorBrakeRight', label: 'МТЗ: правый раздельный тормоз', group: 'special', context: 'vehicle', defaultCode: 'Period' },
+  { id: 'tractorBladeUp', label: 'МТЗ: отвал вверх (подъём)', group: 'special', context: 'vehicle', defaultCode: 'Equal' },
+  { id: 'tractorBladeDown', label: 'МТЗ: отвал вниз (опускание)', group: 'special', context: 'vehicle', defaultCode: 'Minus' },
+  { id: 'tractorBladeLeft', label: 'МТЗ: поворот отвала влево', group: 'special', context: 'vehicle', defaultCode: 'Semicolon' },
+  { id: 'tractorBladeRight', label: 'МТЗ: поворот отвала вправо', group: 'special', context: 'vehicle', defaultCode: 'Quote' },
 
   // Player on foot
   { id: 'sprint', label: 'Бег пешком', group: 'player', context: 'foot', defaultCode: 'ShiftLeft' },

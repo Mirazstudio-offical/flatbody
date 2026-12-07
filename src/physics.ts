@@ -8,6 +8,8 @@ import { sound } from './audio';
 import { isPtoOn, hasPtoDrive, getPtoWorkingRPM } from './ptoSystem';
 import { isVehicleVacuumTruck, resolveVehicleTruckFrameAndBody } from './truckChassisVariants';
 import { isExcavatorVehicle, isExcavatorRoadLocked, updateExcavatorSuperstructure, EK12_EXHAUST_LOCAL, EK12_TURRET_LOCAL_X } from './excavatorSystem';
+import { getTractorLightAnchors } from './heavyEquipmentModels';
+import { isTractorWithBlade, updateTractorBlade, computeTractorBladePhysicsModifiers } from './tractorBladeSystem';
 import { trafficDiagnostics, isVehicleDisabledOrCrashed } from './aiTraffic';
 import { doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 import { performanceConfig } from './performanceConfig';
@@ -3299,9 +3301,10 @@ export function getVehicleAnchor(
       f = EK12_TURRET_LOCAL_X + cosT * EK12_EXHAUST_LOCAL.x - sinT * EK12_EXHAUST_LOCAL.y;
       r = sinT * EK12_EXHAUST_LOCAL.x + cosT * EK12_EXHAUST_LOCAL.y;
     } else if (isTractor) {
-      // MTZ Tractor: Vertical hood exhaust stack on front-right hood
-      f = 0.22 * L;
-      r = -0.38 * W;
+      // MTZ Tractor: Vertical hood exhaust stack synchronized with top-down blueprint model
+      const tAnch = getTractorLightAnchors(car as Vehicle);
+      f = tAnch.exhaustX;
+      r = tAnch.exhaustY;
     } else if (isTruck) {
       // All Trucks (KamAZ, ZIL, KrAZ, MAZ, GAZ, Dumpers, Tankers, Mixers, Garbage Trucks): Side exit pipe under chassis frame (выхлоп под рамой в бок)
       f = -0.05 * L;
@@ -9613,6 +9616,20 @@ export function updateVehiclePhysics(
       }
     }
   }
+  if (isTractorWithBlade(vehicle)) {
+    updateTractorBlade(vehicle, input, world, dt, (wx, wy) => getSurfaceTypeAt(world, wx, wy), player);
+    if ((vehicle.tractorBladePos ?? 0) > 0.52) {
+      const bladeCrawlMod = computeTractorBladePhysicsModifiers(
+        vehicle,
+        world,
+        getSurfaceTypeAt(world, vehicle.x, vehicle.y).type,
+        vehicle.mass || 3900
+      );
+      if (bladeCrawlMod.maxCrawlPxS !== null && Math.abs(vehicle.speed) > bladeCrawlMod.maxCrawlPxS) {
+        vehicle.speed *= Math.pow(0.68, dt * 10);
+      }
+    }
+  }
   if (input && (
     (isVehicleCraneTruck(vehicle) && (vehicle.craneControlMode || vehicle.craneOutriggersDeployed || (vehicle.craneOutriggerExt ?? 0) > 0.35)) ||
     isExcavatorRoadLocked(vehicle)
@@ -11737,8 +11754,12 @@ export function updateVehiclePhysics(
     const fSlopeLong = -(terrainSlope.slopeX * cosA + terrainSlope.slopeY * sinA) * g_acc * totalMass * 0.05;
     const fSlopeLat = -(-terrainSlope.slopeX * sinA + terrainSlope.slopeY * cosA) * g_acc * totalMass * 0.05;
 
+    const bladePhysMod = isTractorWithBlade(vehicle)
+      ? computeTractorBladePhysicsModifiers(vehicle, world, surfFL.type, totalMass)
+      : null;
+
     // Sum of body forces
-    const F_body_x = (fbx_FL + fbx_FR + fbx_RL + fbx_RR) - (Math.sign(vLong) * centerDiffDrag) - fAero + fSlopeLong;
+    const F_body_x = (fbx_FL + fbx_FR + fbx_RL + fbx_RR) - (Math.sign(vLong) * centerDiffDrag) - fAero + fSlopeLong - (bladePhysMod?.longitudinalDragN ?? 0);
     const F_body_y = (fby_FL + fby_FR + fby_RL + fby_RR) + fSlopeLat;
 
     // Sum of Yaw Moments around Center of Mass: Tau = r x F
@@ -11749,7 +11770,8 @@ export function updateVehiclePhysics(
     let Tau_z = (Lf * fby_FL + halfTrack * fbx_FL) +
                 (Lf * fby_FR - halfTrack * fbx_FR) +
                 (-Lr * fby_RL + halfTrack * fbx_RL) +
-                (-Lr * fby_RR - halfTrack * fbx_RR);
+                (-Lr * fby_RR - halfTrack * fbx_RR) +
+                (bladePhysMod?.yawMoment ?? 0);
 
     // Articulated hydraulic steering moment for rollers
     if (isArticulated) {

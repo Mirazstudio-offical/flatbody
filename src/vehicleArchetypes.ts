@@ -376,32 +376,32 @@ function getVehicleBasePolygonRaw(
     ];
   }
 
-  // 9. TRACTORS (Narrow long diesel hood, front ballast, UK/MK cab, wide rear fenders & 3-point hitch)
+  // 9. TRACTORS (Slim Belarus hood, front ballast/yoke, wide UK / compact MK cab, 15.5R38 rear fenders & 3-point hitch)
   const isTractor = type === 'tractor_mtz82' || type === 'tractor_mtz80' || type === 'tractor_mtz80_old';
   if (isTractor) {
     const isOld = type === 'tractor_mtz80_old';
-    const hoodW = isOld ? halfW * 0.33 : halfW * 0.36;
+    const hoodW = isOld ? halfW * 0.31 : halfW * 0.34;
     const cabShoulderW = isOld ? halfW * 0.58 : halfW * 0.74;
     const hitchRearX = -halfL + rc + 0.4;
     return [
       { x: halfL - fc, y: 0 },
-      { x: halfL - fc - 0.4, y: hoodW },
-      { x: halfL * 0.72, y: hoodW - frd * 0.25 },
+      { x: halfL - fc - 0.5, y: hoodW * 1.15 },
+      { x: halfL * 0.74, y: hoodW - frd * 0.25 },
       { x: halfL * 0.08, y: hoodW - rd * 0.25 },
-      { x: -halfL * 0.04, y: cabShoulderW - rd * 0.3 },
-      { x: -halfL * 0.20, y: halfW * 0.97 - rd * 0.3 },
-      { x: -halfL * 0.82, y: halfW * 0.97 - rrd * 0.3 },
-      { x: -halfL * 0.85, y: halfW * 0.42 },
+      { x: -halfL * 0.02, y: cabShoulderW - rd * 0.3 },
+      { x: -halfL * 0.18, y: halfW * 0.97 - rd * 0.3 },
+      { x: -halfL * 0.78, y: halfW * 0.97 - rrd * 0.3 },
+      { x: -halfL * 0.84, y: halfW * 0.42 },
       { x: hitchRearX, y: halfW * 0.32 },
       { x: hitchRearX, y: 0 },
       { x: hitchRearX, y: -halfW * 0.32 },
-      { x: -halfL * 0.85, y: -halfW * 0.42 },
-      { x: -halfL * 0.82, y: -halfW * 0.97 + rld * 0.3 },
-      { x: -halfL * 0.20, y: -halfW * 0.97 + ld * 0.3 },
-      { x: -halfL * 0.04, y: -cabShoulderW + ld * 0.3 },
+      { x: -halfL * 0.84, y: -halfW * 0.42 },
+      { x: -halfL * 0.78, y: -halfW * 0.97 + rld * 0.3 },
+      { x: -halfL * 0.18, y: -halfW * 0.97 + ld * 0.3 },
+      { x: -halfL * 0.02, y: -cabShoulderW + ld * 0.3 },
       { x: halfL * 0.08, y: -hoodW + ld * 0.25 },
-      { x: halfL * 0.72, y: -hoodW + fld * 0.25 },
-      { x: halfL - fc - 0.4, y: -hoodW }
+      { x: halfL * 0.74, y: -hoodW + fld * 0.25 },
+      { x: halfL - fc - 0.5, y: -hoodW * 1.15 }
     ];
   }
 
@@ -823,13 +823,13 @@ export function getVehicleCabinDimensions(
     cabinW = car.width * 0.86;
     cabinX = car.length * 0.18;
   } else if (type === 'tractor_mtz80_old') {
-    cabinL = car.length * 0.36;
-    cabinW = car.width * 0.70;
-    cabinX = -car.length * 0.18;
+    cabinL = car.length * 0.29;
+    cabinW = car.width * 0.58;
+    cabinX = -car.length * 0.125;
   } else if (type === 'tractor_mtz82' || type === 'tractor_mtz80') {
-    cabinL = car.length * 0.42;
-    cabinW = car.width * 0.76;
-    cabinX = -car.length * 0.16;
+    cabinL = car.length * 0.31;
+    cabinW = car.width * 0.74;
+    cabinX = -car.length * 0.125;
   } else if (type === 'roller_heavy_tandem' || type === 'roller_pneumatic') {
     cabinL = car.length * 0.38;
     cabinW = car.width * 0.85;

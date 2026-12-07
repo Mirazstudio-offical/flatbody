@@ -22,6 +22,7 @@ import {
   FuelType,
   GasPumpDispenser,
   CarType,
+  FrontAttachmentId,
   RoofLightbarId,
   VehicleLiveryId,
   RollingStockCar,
@@ -140,8 +141,10 @@ import { LandscapeGuard } from './components/LandscapeGuard';
 import { MobileTouchControls } from './components/MobileTouchControls';
 import { TruckSuperstructureHUD } from './components/TruckSuperstructureHUD';
 import { ExcavatorHUD } from './components/ExcavatorHUD';
+import { TractorBladeHUD } from './components/TractorBladeHUD';
 import { isVehicleCraneTruck, getVehicleCraneGeometry } from './truckChassisVariants';
 import { getExcavatorGeometry, isExcavatorVehicle } from './excavatorSystem';
+import { ensureTractorBladeState, isTractorWithBlade } from './tractorBladeSystem';
 import { toggleCraneHookAttach } from './physics';
 import { MainMenu } from './components/MainMenu';
 import { AuthDialogHost } from './components/AuthModal';
@@ -742,6 +745,7 @@ export default function App() {
     color?: { name: string; hex: string; roofHex?: string };
     roofLightbarId?: RoofLightbarId;
     liveryId?: VehicleLiveryId;
+    frontAttachmentId?: FrontAttachmentId;
     powertrain?: { engineId?: string; transmissionId?: string; tuneId?: string; tireSetId?: string; turboKitId?: string; frameId?: string; bodyId?: string };
   }) => {
     const w = worldRef.current;
@@ -762,6 +766,20 @@ export default function App() {
     }
     if (cfg.liveryId !== undefined) {
       veh.liveryId = cfg.liveryId;
+    }
+    if (cfg.frontAttachmentId !== undefined) {
+      veh.frontAttachmentId = cfg.frontAttachmentId;
+      if (cfg.frontAttachmentId === 'blade_dozer') {
+        ensureTractorBladeState(veh);
+      } else {
+        veh._tractorBladePosVel = 0;
+        veh._tractorBladeAngleVel = 0;
+        inputRef.current.tractorBladeUp = false;
+        inputRef.current.tractorBladeDown = false;
+        inputRef.current.tractorBladeLeft = false;
+        inputRef.current.tractorBladeRight = false;
+      }
+      setVitalsRefreshTick((t) => t + 1);
     }
     if (cfg.powertrain) {
       const es = veh.engineState;
@@ -1923,6 +1941,7 @@ export default function App() {
     vehicleColor?: string;
     roofLightbarId?: RoofLightbarId;
     liveryId?: VehicleLiveryId;
+    frontAttachmentId?: FrontAttachmentId;
     powertrain?: { engineId?: string; transmissionId?: string; tuneId?: string; tireSetId?: string; turboKitId?: string; frameId?: string; bodyId?: string };
   } | string) => {
     const opts = typeof options === 'string' ? { spawnId: options, mode: 'career' as const } : (options || {});
@@ -2060,6 +2079,7 @@ export default function App() {
           roofColor: opts.vehicleColor || '#38bdf8',
           roofLightbarId: opts.roofLightbarId || 'none',
           liveryId: opts.liveryId || 'none',
+          frontAttachmentId: opts.frontAttachmentId || 'none',
           headlightsOn: false,
           headlightMode: 'off',
           brakeLightsOn: false,
@@ -2096,6 +2116,7 @@ export default function App() {
         (newVehicle as any).playerOwned = true;
         const prevSpawnLen = newVehicle.length;
         applyPowertrain(newVehicle, buildPowertrainPick(carType, opts.powertrain));
+        ensureTractorBladeState(newVehicle);
         if (newVehicle.length !== prevSpawnLen) {
           newVehicle.damage = createDefaultVehicleDamage(newVehicle.length, newVehicle.width);
         }
@@ -3201,6 +3222,7 @@ export default function App() {
         roofColor: placement.color || '#f43f5e',
         roofLightbarId: placement.roofLightbarId || 'none',
         liveryId: placement.liveryId || 'none',
+        frontAttachmentId: placement.frontAttachmentId || 'none',
         headlightsOn: false,
         headlightMode: 'off',
         brakeLightsOn: false,
@@ -3237,6 +3259,7 @@ export default function App() {
       (newVehicle as any).isSpawnedByPlayer = true;
       (newVehicle as any).playerOwned = true;
       applyPowertrain(newVehicle);
+      ensureTractorBladeState(newVehicle);
       world.vehicles.push(newVehicle);
       spatialGridVehiclesRef.current.insert(newVehicle);
 
@@ -3316,7 +3339,7 @@ export default function App() {
     carType: string,
     color: string,
     autoEnter: boolean = false,
-    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId }
+    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId; frontAttachmentId?: FrontAttachmentId }
   ) => {
     const world = worldRef.current;
     const player = playerRef.current;
@@ -3357,6 +3380,7 @@ export default function App() {
       roofColor: color || '#c68a35',
       roofLightbarId: mods?.roofLightbarId || 'none',
       liveryId: mods?.liveryId || 'none',
+      frontAttachmentId: mods?.frontAttachmentId || 'none',
       headlightsOn: false,
       headlightMode: 'off',
       brakeLightsOn: false,
@@ -3393,6 +3417,7 @@ export default function App() {
     (newVehicle as any).isSpawnedByPlayer = true;
     (newVehicle as any).playerOwned = true;
     applyPowertrain(newVehicle);
+    ensureTractorBladeState(newVehicle);
 
     world.vehicles.push(newVehicle);
     spatialGridVehiclesRef.current.insert(newVehicle);
@@ -3810,6 +3835,10 @@ export default function App() {
         inp.exBladeDown = false;
         inp.exStabilizersUp = false;
         inp.exStabilizersDown = false;
+        inp.tractorBladeUp = false;
+        inp.tractorBladeDown = false;
+        inp.tractorBladeLeft = false;
+        inp.tractorBladeRight = false;
       };
 
       const handleVisibilityChange = () => {
@@ -4165,6 +4194,28 @@ export default function App() {
         }
         if (matchesKeybind('tractorBrakeLeft', code)) inputRef.current.brakeLeft = true;
         if (matchesKeybind('tractorBrakeRight', code)) inputRef.current.brakeRight = true;
+        if (curVeh && isTractorWithBlade(curVeh)) {
+          if (matchesKeybind('tractorBladeUp', code)) {
+            inputRef.current.tractorBladeUp = true;
+            if (!e.repeat) sound.playHydraulicHiss(0.16);
+            e.preventDefault();
+          }
+          if (matchesKeybind('tractorBladeDown', code)) {
+            inputRef.current.tractorBladeDown = true;
+            if (!e.repeat) sound.playHydraulicHiss(0.16);
+            e.preventDefault();
+          }
+          if (matchesKeybind('tractorBladeLeft', code)) {
+            inputRef.current.tractorBladeLeft = true;
+            if (!e.repeat) sound.playHydraulicHiss(0.16);
+            e.preventDefault();
+          }
+          if (matchesKeybind('tractorBladeRight', code)) {
+            inputRef.current.tractorBladeRight = true;
+            if (!e.repeat) sound.playHydraulicHiss(0.16);
+            e.preventDefault();
+          }
+        }
 
         if (!e.repeat) {
           if (matchesKeybind('transferCase', code)) {
@@ -4422,6 +4473,10 @@ export default function App() {
       if (matchesKeybind('craneBoomExtend', code)) inputRef.current.craneBoomExtend = false;
       if (matchesKeybind('craneHookUp', code)) inputRef.current.craneHookUp = false;
       if (matchesKeybind('craneHookDown', code)) inputRef.current.craneHookDown = false;
+      if (matchesKeybind('tractorBladeUp', code)) inputRef.current.tractorBladeUp = false;
+      if (matchesKeybind('tractorBladeDown', code)) inputRef.current.tractorBladeDown = false;
+      if (matchesKeybind('tractorBladeLeft', code)) inputRef.current.tractorBladeLeft = false;
+      if (matchesKeybind('tractorBladeRight', code)) inputRef.current.tractorBladeRight = false;
     };
 
     const isWorldPointerBlocked = (): boolean => {
@@ -7276,6 +7331,10 @@ export default function App() {
             inputRef.current.exStabilizersDown = false;
             inputRef.current.exStabilizersUp = false;
           }
+          inputRef.current.tractorBladeUp = false;
+          inputRef.current.tractorBladeDown = false;
+          inputRef.current.tractorBladeLeft = false;
+          inputRef.current.tractorBladeRight = false;
           // Position player to driver-side door
           const doorAngle = veh.angle - Math.PI / 2;
           player.x = veh.x + Math.cos(doorAngle) * (veh.width / 2 + 18);
@@ -8971,7 +9030,12 @@ export default function App() {
         const playerCar = worldRef.current && playerRef.current
           ? worldRef.current.vehicles.find((v) => v.id === playerRef.current.currentVehicleId) || null
           : null;
-        if (isMobileTouch && (playerRef.current?.craneOperatorActive || (playerCar && isExcavatorVehicle(playerCar) && playerCar.exOperatorMode))) {
+        if (
+          isMobileTouch &&
+          (playerRef.current?.craneOperatorActive ||
+            (playerCar && isExcavatorVehicle(playerCar) && playerCar.exOperatorMode) ||
+            (playerCar && isTractorWithBlade(playerCar)))
+        ) {
           return null;
         }
         return (
@@ -9059,6 +9123,18 @@ export default function App() {
         world={worldRef.current}
         inputRef={inputRef}
         isMobileTouch={isMobileTouch}
+        onForceUpdate={() => setVitalsRefreshTick((t) => t + 1)}
+      />
+
+      {/* MTZ TRACTOR FRONT HYDRAULIC BLADE CONSOLE (DESKTOP + MOBILE) */}
+      <TractorBladeHUD
+        player={playerRef.current}
+        world={worldRef.current}
+        inputRef={inputRef}
+        isMobileTouch={isMobileTouch}
+        speedKmh={speedKmh}
+        gear={gear}
+        hudTick={hudTick}
         onForceUpdate={() => setVitalsRefreshTick((t) => t + 1)}
       />
 
@@ -10299,7 +10375,8 @@ export default function App() {
             angle: 0,
             color,
             roofLightbarId: mods?.roofLightbarId,
-            liveryId: mods?.liveryId
+            liveryId: mods?.liveryId,
+            frontAttachmentId: mods?.frontAttachmentId
           });
         }}
         onSpawnVehicleNearPlayer={(key, color, autoEnter, mods) => {
@@ -10492,8 +10569,8 @@ export default function App() {
           saves={saves}
           onLoadSave={(id) => handleLoadSave(id)}
           onDeleteSave={handleDeleteSave}
-          onNewGame={({ mapId, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain }) => {
-            handleNewGame({ mapId, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, powertrain });
+          onNewGame={({ mapId, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, powertrain }) => {
+            handleNewGame({ mapId, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, powertrain });
           }}
           onJoinServer={(opts) => handleJoinServerWorld(opts)}
           onCreateServer={(opts) => handleCreateServerWorld(opts)}

@@ -1,4 +1,7 @@
+import type { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
+import { hasVehicleFrontBlade } from './vehicleAppearanceModifiers';
+import { getTractorBladeGeometry } from './tractorBladeSystem';
 import {
   createArticulatedHoodDeform,
   drawDetachedHoodHingeStubs,
@@ -60,6 +63,162 @@ export const REDRAWN_HEAVY_EQUIPMENT_TYPES: ReadonlySet<string> = new Set([
 
 export function isRedrawnHeavyEquipment(type: string | undefined | null): boolean {
   return !!type && REDRAWN_HEAVY_EQUIPMENT_TYPES.has(type);
+}
+
+export interface TractorLightAnchors {
+  headlightLeft: { x: number; y: number };
+  headlightRight: { x: number; y: number };
+  frontTurnLeft: { x: number; y: number };
+  frontTurnRight: { x: number; y: number };
+  taillightLeft: { x: number; y: number };
+  taillightRight: { x: number; y: number };
+  cabFrontFloodLeft: { x: number; y: number };
+  cabFrontFloodRight: { x: number; y: number };
+  cabRearFloodLeft: { x: number; y: number };
+  cabRearFloodRight: { x: number; y: number };
+  roadTrainX: number;
+  roadTrainOffsetsY: [number, number, number];
+  beaconX: number;
+  beaconY: number;
+  exhaustX: number;
+  exhaustY: number;
+}
+
+/**
+ * Single source of truth for MTZ-80 / MTZ-82.1 light emitters, strobe beacon & vertical exhaust pipe.
+ * Local vehicle coordinates (pre-deform, 1 m = 10 px) shared 1:1 between model drawing and renderer lighting.
+ */
+export function getTractorLightAnchors(
+  car: Pick<Vehicle, 'type' | 'length' | 'width'>
+): TractorLightAnchors {
+  const isOld = car.type === 'tractor_mtz80_old';
+  const length = car.length || (car.type === 'tractor_mtz82' ? 39 : 38);
+  const width = car.width || 20;
+  const halfL = length * 0.5;
+  const halfW = width * 0.5;
+
+  const cabX1 = isOld ? -halfL * 0.54 : -halfL * 0.56;
+  const cabX2 = isOld ? halfL * 0.04 : halfL * 0.06;
+  const cabW = isOld ? halfW * 0.58 : halfW * 0.74;
+  const roofX1 = cabX1 + (isOld ? 0.9 : 0.7);
+  const roofX2 = cabX2 - (isOld ? 0.9 : 1.1);
+  const roofW = cabW * (isOld ? 0.86 : 0.84);
+
+  const hlX = length * 0.375;
+  const hlY = width * (isOld ? 0.245 : 0.26);
+  const ftX = cabX2 - 0.35;
+  const ftY = cabW + 0.95;
+  const tlX = -length * 0.38;
+  const tlY = width * (isOld ? 0.37 : 0.38);
+
+  const hoodW = isOld ? halfW * 0.31 : halfW * 0.34;
+
+  return {
+    headlightLeft: { x: hlX, y: -hlY },
+    headlightRight: { x: hlX, y: hlY },
+    frontTurnLeft: { x: ftX, y: -ftY },
+    frontTurnRight: { x: ftX, y: ftY },
+    taillightLeft: { x: tlX, y: -tlY },
+    taillightRight: { x: tlX, y: tlY },
+    cabFrontFloodLeft: { x: roofX2 + 0.35, y: -roofW * 0.60 },
+    cabFrontFloodRight: { x: roofX2 + 0.35, y: roofW * 0.60 },
+    cabRearFloodLeft: { x: roofX1 - 0.35, y: isOld ? 0 : -roofW * 0.58 },
+    cabRearFloodRight: { x: roofX1 - 0.35, y: isOld ? 0 : roofW * 0.58 },
+    roadTrainX: roofX2 - 0.15,
+    roadTrainOffsetsY: isOld ? [-1.9, 0, 1.9] : [-2.4, 0, 2.4],
+    beaconX: roofX1 + (isOld ? 2.5 : 2.1),
+    beaconY: isOld ? 0 : -roofW * 0.56,
+    exhaustX: halfL * 0.45,
+    exhaustY: hoodW * 0.96,
+  };
+}
+
+function drawTractorBlueprintTire(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  len: number,
+  wid: number,
+  steerAngle: number,
+  mode: 'rear_lug' | 'front_4wd_lug' | 'front_3rib',
+  rimColor: string,
+  sideSign: -1 | 1
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  if (steerAngle) ctx.rotate(steerAngle);
+
+  const hl = len * 0.5;
+  const hw = wid * 0.5;
+  const r = Math.min(0.95, wid * 0.32);
+
+  // Inboard steel dish flange & axle hub lug peek on top-down blueprint
+  const inboardSign = -sideSign;
+  const dishY1 = inboardSign > 0 ? hw - 0.1 : -hw - 0.85;
+  ctx.fillStyle = rimColor;
+  ctx.beginPath();
+  ctx.roundRect(-hl * 0.36, dishY1, len * 0.36, 0.95, 0.25);
+  ctx.fill();
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 0.35;
+  ctx.stroke();
+
+  // Tire contact shadow & dark vulcanized rubber body
+  ctx.fillStyle = '#0b1017';
+  ctx.beginPath();
+  ctx.roundRect(-hl, -hw, len, wid, r);
+  ctx.fill();
+  ctx.strokeStyle = '#030712';
+  ctx.lineWidth = 0.45;
+  ctx.stroke();
+
+  // Crown shoulder cylindrical lighting across tread face
+  const crown = ctx.createLinearGradient(0, -hw, 0, hw);
+  crown.addColorStop(0.0, 'rgba(255,255,255,0.05)');
+  crown.addColorStop(0.30, 'rgba(148,163,184,0.16)');
+  crown.addColorStop(0.70, 'rgba(15,23,42,0.14)');
+  crown.addColorStop(1.0, 'rgba(0,0,0,0.42)');
+  ctx.fillStyle = crown;
+  ctx.beginPath();
+  ctx.roundRect(-hl + 0.22, -hw + 0.2, len - 0.44, wid - 0.4, r * 0.72);
+  ctx.fill();
+
+  if (mode === 'rear_lug' || mode === 'front_4wd_lug') {
+    const step = mode === 'rear_lug' ? 2.15 : 1.75;
+    const lw = mode === 'rear_lug' ? 1.05 : 0.82;
+    for (let tx = -hl + 1.1; tx <= hl - 1.1; tx += step) {
+      // Staggered Belarus R-1 herringbone cleats (left chevron & right chevron with realistic center gap)
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(tx - 0.75, -hw + 0.16);
+      ctx.lineTo(tx + 0.85, -0.22);
+      ctx.moveTo(tx - 0.15, 0.22);
+      ctx.lineTo(tx - 1.35, hw - 0.16);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(226,232,240,0.22)';
+      ctx.lineWidth = 0.35;
+      ctx.beginPath();
+      ctx.moveTo(tx - 0.6, -hw + 0.22);
+      ctx.lineTo(tx + 0.95, -0.22);
+      ctx.moveTo(tx, 0.22);
+      ctx.lineTo(tx - 1.15, hw - 0.22);
+      ctx.stroke();
+    }
+  } else {
+    // 3 longitudinal steering guide ribs on 9.00-20 / 7.50-20 2WD tires
+    for (const ry of [-hw * 0.48, 0, hw * 0.48]) {
+      ctx.strokeStyle = 'rgba(203,213,225,0.22)';
+      ctx.lineWidth = 0.42;
+      ctx.beginPath();
+      ctx.moveTo(-hl + 0.6, ry);
+      ctx.lineTo(hl - 0.6, ry);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
 }
 
 // ============================================================================
@@ -236,51 +395,69 @@ export function renderHeavyEquipmentWheels(vCtx: VehicleRenderContext): void {
   const type = car.type;
   const steer = car.steerAngle || 0;
 
-  // --- TRACTORS (MTZ-82 4x4, MTZ-80 2WD, MTZ-80 Veteran) ---
+  // --- TRACTORS (MTZ-82.1 4x4, MTZ-80 2WD, MTZ-80 Veteran) ---
   if (type === 'tractor_mtz82' || type === 'tractor_mtz80' || type === 'tractor_mtz80_old') {
     const is82 = type === 'tractor_mtz82';
     const isOld = type === 'tractor_mtz80_old';
-    const frontX = is82 ? halfL * 0.56 : halfL * 0.58;
-    const rearX = -halfL * 0.50;
+    const frontX = halfL * 0.68;
+    const rearX = -halfL * 0.48;
+    const fTrack = is82 ? halfW * 0.70 : halfW * 0.66;
+    const rTrack = halfW - 2.05;
+    const rimCol = isOld ? '#94a3b8' : '#fef08a';
 
-    // Front beam / portal axle housing
-    const fTrack = is82 ? halfW * 0.72 : halfW * 0.68;
-    strokePoly(ctx, [[frontX, -fTrack], [frontX, fTrack]], '#0f172a', is82 ? 2.2 : 1.5, deform);
-    strokePoly(ctx, [[frontX, -fTrack], [frontX, fTrack]], '#334155', is82 ? 1.1 : 0.75, deform);
+    // Front axle beam / ПВМ-82 portal bridge + steering tie-rod
     if (is82) {
-      // Front 4WD differential pumpkin + driveshaft
-      drawDeformedDot(ctx, frontX, halfW * 0.16, 1.5, '#1e293b', deform, '#090d16', 0.4);
-      strokePoly(ctx, [[frontX, halfW * 0.16], [0, halfW * 0.12]], '#334155', 0.85, deform);
+      // Heavy portal cast axle housing + central offset bevel pumpkin + cardan shaft
+      strokePoly(ctx, [[frontX, -fTrack + 1.2], [frontX, fTrack - 1.2]], '#0f172a', 2.4, deform);
+      strokePoly(ctx, [[frontX, -fTrack + 1.4], [frontX, fTrack - 1.4]], '#334155', 1.2, deform);
+      drawDeformedDot(ctx, frontX - 0.1, halfW * 0.14, 1.55, '#1e293b', deform, '#090d16', 0.45);
+      // Center-right front drive cardan shaft running rearward to transfer box
+      strokePoly(ctx, [[frontX - 0.4, halfW * 0.14], [0, halfW * 0.11]], '#475569', 0.85, deform);
+      // Hydraulic steering cylinder & tie-rod behind PVM beam
+      strokePoly(ctx, [[frontX - 1.65, -fTrack + 1.8], [frontX - 1.65, fTrack - 1.8]], '#475569', 0.65, deform);
+      drawHydraulicCylinder(ctx, frontX - 1.65, -1.8, frontX - 1.65, 2.8, 0.72, '#1e293b', deform);
+    } else {
+      // MTZ-80 2WD high-clearance extensible tubular front beam + kingpin uprights + twin tie-rods
+      strokePoly(ctx, [[frontX, -fTrack + 0.9], [frontX, fTrack - 0.9]], '#0f172a', 1.55, deform);
+      strokePoly(ctx, [[frontX, -fTrack + 1.0], [frontX, fTrack - 1.0]], '#475569', 0.75, deform);
+      drawDeformedDot(ctx, frontX, 0, 0.9, '#1e293b', deform, '#090d16', 0.3);
+      strokePoly(ctx, [[frontX - 1.35, -fTrack + 1.3], [frontX - 1.35, fTrack - 1.3]], '#64748b', 0.55, deform);
     }
 
-    // Rear heavy cast-iron axle trumpet housings
-    strokePoly(ctx, [[rearX, -halfW * 0.82], [rearX, halfW * 0.82]], '#0f172a', 2.8, deform);
+    // Rear heavy cast-iron planetary axle trumpet housings & final-drive casing
+    strokePoly(ctx, [[rearX, -rTrack + 1.8], [rearX, rTrack - 1.8]], '#090d16', 3.4, deform);
+    strokePoly(ctx, [[rearX, -rTrack + 2.0], [rearX, rTrack - 2.0]], '#334155', 1.6, deform);
 
-    // Front steering wheels (chunky 4WD chevron on MTZ-82, slim 3-rib on MTZ-80 / Veteran)
-    const fLen = is82 ? 7.6 : 6.4;
-    const fWid = is82 ? 3.2 : 2.15;
-    const rimCol = isOld ? '#d97706' : '#e2e8f0';
+    // Front steered & Rear drive tires (authentic blueprint dimensions: 11.2-20 / 9.00-20 & 15.5R38)
+    const fLen = is82 ? 8.2 : isOld ? 7.0 : 7.4;
+    const fWid = is82 ? 3.05 : isOld ? 1.95 : 2.15;
     for (const side of [-1, 1] as const) {
       const [fx, fy] = deform(frontX, side * fTrack);
-      drawTreadedTire(ctx, fx, fy, fLen, fWid, steer, is82 ? 'agri' : 'road', rimCol);
-      // Turning steel front fenders on MTZ-82 4x4
+      drawTractorBlueprintTire(ctx, fx, fy, fLen, fWid, steer, is82 ? 'front_4wd_lug' : 'front_3rib', rimCol, side);
+
+      // Steerable front mudguard on MTZ-82.1 (covers rear 60% of chevron tread, leaving front tread visible)
       if (is82) {
         ctx.save();
         ctx.translate(fx, fy);
         ctx.rotate(steer);
-        ctx.fillStyle = '#1e293b';
+        const mgX1 = -fLen * 0.56;
+        const mgLen = fLen * 0.62;
+        const mgW = fWid + 0.55;
+        ctx.fillStyle = '#18212f';
         ctx.strokeStyle = '#090d16';
         ctx.lineWidth = 0.45;
         ctx.beginPath();
-        ctx.roundRect(-fLen * 0.48, -fWid * 0.56, fLen * 0.96, fWid * 1.12, 0.7);
+        ctx.roundRect(mgX1, -mgW * 0.5, mgLen, mgW, 0.55);
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(mgX1 + mgLen * 0.35, -mgW * 0.5, 0.9, mgW);
         ctx.restore();
       }
 
-      // Massive rear agricultural herringbone tires
-      const [rx, ry] = deform(rearX, side * (halfW - 1.95));
-      drawTreadedTire(ctx, rx, ry, 13.0, 4.35, 0, 'agri', rimCol);
+      // Massive 15.5R38 rear lugged drive tires with cast dish weights
+      const [rx, ry] = deform(rearX, side * rTrack);
+      drawTractorBlueprintTire(ctx, rx, ry, 14.4, 4.1, 0, 'rear_lug', rimCol, side);
     }
     return;
   }
@@ -389,81 +566,243 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
   const nowSec = typeof performance !== 'undefined' ? performance.now() * 0.001 : 0;
 
   // ==========================================================================
-  // A. TRACTORS (MTZ-82 4x4, MTZ-80 2WD, MTZ-80 Veteran MK Cab)
+  // A. TRACTORS (MTZ-82.1 4x4, MTZ-80 2WD, MTZ-80 Veteran MK Cab + Dozer Blade)
   // ==========================================================================
   if (type === 'tractor_mtz82' || type === 'tractor_mtz80' || type === 'tractor_mtz80_old') {
     const is82 = type === 'tractor_mtz82';
     const isOld = type === 'tractor_mtz80_old';
     const baseColor = car.color || (isOld ? '#2563eb' : is82 ? '#0284c7' : '#dc2626');
-    const hoodW = isOld ? halfW * 0.33 : halfW * 0.35;
-    const hoodRearX = halfL * 0.04;
+    const anchors = getTractorLightAnchors(car);
+    const hoodW = isOld ? halfW * 0.31 : halfW * 0.34;
+    const hoodRearX = halfL * 0.06;
     const hoodFrontX = halfL * 0.84;
+    const cabX1 = isOld ? -halfL * 0.54 : -halfL * 0.56;
+    const cabX2 = isOld ? halfL * 0.04 : halfL * 0.06;
+    const cabW = isOld ? halfW * 0.58 : halfW * 0.74;
 
-    // 1. Cast-iron longitudinal half-frame rails & central transmission housing
-    drawRoundedBox(ctx, -halfL * 0.72, -hoodW * 0.82, halfL * 0.88, hoodW * 0.82, 0.5, '#1e293b', deform, '#090d16', 0.55);
-
-    // 2. Front cast-iron suitcase ballast weight rack & tow jaw
-    const plateCount = is82 ? 8 : isOld ? 4 : 6;
-    const rackW = is82 ? halfW * 0.44 : isOld ? halfW * 0.28 : halfW * 0.36;
-    drawRoundedBox(ctx, hoodFrontX, -rackW, fX - 0.1, rackW, 0.35, '#111827', deform, '#020617', 0.5);
-    const step = (rackW * 2 - 0.6) / plateCount;
-    for (let i = 0; i < plateCount; i++) {
-      const py = -rackW + 0.3 + i * step;
-      drawRoundedBox(ctx, hoodFrontX + 0.25, py + 0.1, fX - 0.25, py + step - 0.1, 0.15, '#334155', deform, '#0f172a', 0.22);
+    // 1. Cast powertrain housing (clutch/gearbox/differential tunnel) & longitudinal U-channel half-frame rails
+    drawRoundedBox(ctx, -halfL * 0.70, -hoodW * 0.84, halfL * 0.86, hoodW * 0.84, 0.45, '#1a2230', deform, '#090d16', 0.55);
+    for (const side of [-1, 1] as const) {
+      strokePoly(ctx, [[halfL * 0.06, side * hoodW * 0.78], [halfL * 0.87, side * hoodW * 0.78]], '#334155', 0.65, deform);
     }
-    // Front towing clevis pin
-    drawDeformedDot(ctx, fX - 0.35, 0, 0.65, '#64748b', deform, '#090d16', 0.3);
 
-    // 3. Engine bay recess when hood is open/buckled/detached (sculpted Belarus hood itself renders in renderHeavyEquipmentHoodLayer)
+    // 2. Twin Under-Cab Saddle Diesel Tanks + Cab Boarding Steps
+    const stepX1 = cabX2 - 3.6;
+    const stepX2 = cabX2 - 0.1;
+    for (const side of [-1, 1] as const) {
+      const tankYIn = cabW * 0.66;
+      const tankYOut = cabW * 0.95;
+      drawRoundedBox(
+        ctx,
+        cabX1 + 2.2,
+        side < 0 ? -tankYOut : tankYIn,
+        stepX2 - 0.3,
+        side < 0 ? -tankYIn : tankYOut,
+        0.35,
+        '#18202c',
+        deform,
+        '#090d16',
+        0.38
+      );
+      if (side > 0) {
+        drawDeformedDot(ctx, cabX2 - 1.8, tankYOut - 0.45, 0.42, '#64748b', deform, '#090d16', 0.2);
+      }
+      // Steel serrated boarding ladder step at cab doorway
+      drawRoundedBox(
+        ctx,
+        stepX1,
+        side < 0 ? -cabW - 1.1 : cabW * 0.86,
+        stepX2,
+        side < 0 ? -cabW * 0.86 : cabW + 1.1,
+        0.22,
+        '#334155',
+        deform,
+        '#090d16',
+        0.35
+      );
+    }
+
+    // 3. Front Cast-Iron Ballast Bracket & Suitcase Plates (always mounted ahead of radiator bar)
+    const plateCount = is82 ? 8 : isOld ? 4 : 6;
+    const rackW = is82 ? halfW * 0.42 : isOld ? halfW * 0.27 : halfW * 0.35;
+    drawRoundedBox(ctx, hoodFrontX, -rackW, fX - 0.15, rackW, 0.32, '#0f172a', deform, '#020617', 0.48);
+    const step = (rackW * 2 - 0.5) / plateCount;
+    for (let i = 0; i < plateCount; i++) {
+      const py = -rackW + 0.25 + i * step;
+      drawRoundedBox(ctx, hoodFrontX + 0.22, py + 0.08, fX - 0.28, py + step - 0.08, 0.14, '#334155', deform, '#090d16', 0.2);
+    }
+    drawDeformedDot(ctx, fX - 0.3, 0, 0.55, '#64748b', deform, '#090d16', 0.25);
+
+    // 4. Optional Front Hydraulic Swivel Dozer Blade Assembly (Передний поворотный отвал)
+    if (hasVehicleFrontBlade(car)) {
+      const bladeGeom = getTractorBladeGeometry(car);
+      const bPos = bladeGeom.bladePos;
+      const bYaw = bladeGeom.bladeYawRad;
+      const halfBW = bladeGeom.bladeWidthPx * 0.5;
+      const pivotX = bladeGeom.pivotLocalX;
+      const reachX = 3.1 - bPos * 0.55;
+      const pushBeamRearX = halfL * 0.10;
+      const cosB = Math.cos(bYaw);
+      const sinB = Math.sin(bYaw);
+
+      const toBladeChassis = (bx: number, by: number): [number, number] => [
+        pivotX + reachX * cosB + bx * cosB - by * sinB,
+        reachX * sinB + bx * sinB + by * cosB,
+      ];
+
+      // Longitudinal push-frame beams hugging outside the lower engine sump up to front yoke
+      for (const side of [-1, 1] as const) {
+        const beamY = side * (hoodW * 0.96 + 0.55);
+        strokePoly(
+          ctx,
+          [[pushBeamRearX, beamY], [halfL * 0.82, beamY], [pivotX - 0.4, side * 2.1]],
+          '#090d16',
+          1.45,
+          deform
+        );
+        strokePoly(
+          ctx,
+          [[pushBeamRearX, beamY], [halfL * 0.82, beamY], [pivotX - 0.4, side * 2.1]],
+          '#334155',
+          0.72,
+          deform
+        );
+      }
+
+      // Front overhead hydraulic lift gantry arch & central lift cylinder
+      drawRoundedBox(ctx, halfL * 0.85, -3.2, pivotX + 0.2, 3.2, 0.28, '#1e293b', deform, '#090d16', 0.42);
+      drawHydraulicCylinder(ctx, halfL * 0.82, 0, pivotX + cosB * (reachX * 0.55), sinB * (reachX * 0.55), 0.78, '#475569', deform);
+
+      // Left-side swivel turntable yoke + hydraulic angling cylinder (extends/retracts as blade turns)
+      const cylAnchorX = halfL * 0.89;
+      const cylAnchorY = -3.0;
+      const [lugX, lugY] = toBladeChassis(-1.1, -3.9);
+      drawHydraulicCylinder(ctx, cylAnchorX, cylAnchorY, lugX, lugY, 0.75, '#1e293b', deform);
+      drawDeformedDot(ctx, pivotX, 0, 1.05, '#334155', deform, '#090d16', 0.35);
+
+      // Ground contact drop shadow under blade (tightens cleanly as blade drops to grade)
+      const elevOff = (1 - bPos) * 2.1;
+      const shadowPoly: Pt[] = [
+        toBladeChassis(-1.4 + elevOff, -halfBW + 0.3),
+        toBladeChassis(1.6 + elevOff, -halfBW + 0.3),
+        toBladeChassis(1.6 + elevOff, halfBW - 0.3),
+        toBladeChassis(-1.4 + elevOff, halfBW - 0.3),
+      ];
+      fillPoly(ctx, shadowPoly, `rgba(0,0,0,${(0.32 - bPos * 0.14).toFixed(2)})`, deform);
+
+      // Moldboard curved heavy steel plate (коммунальный жёлто-оранжевый отвал)
+      const bladeColor = '#eab308';
+      const moldPts: Pt[] = [
+        toBladeChassis(-1.35, -halfBW),
+        toBladeChassis(1.25, -halfBW + 0.35),
+        toBladeChassis(1.45, 0),
+        toBladeChassis(1.25, halfBW - 0.35),
+        toBladeChassis(-1.35, halfBW),
+      ];
+      fillPoly(ctx, moldPts, bladeColor, deform, '#090d16', 0.65);
+
+      // Vertical box-section reinforcing gusset ribs behind moldboard
+      for (const gy of [-halfBW * 0.68, -halfBW * 0.25, halfBW * 0.25, halfBW * 0.68]) {
+        strokePoly(ctx, [toBladeChassis(-1.35, gy), toBladeChassis(0.45, gy)], '#1e293b', 0.95, deform);
+      }
+
+      // Hardened steel / rubber lower scraper knife along leading edge
+      strokePoly(
+        ctx,
+        [toBladeChassis(1.18, -halfBW + 0.3), toBladeChassis(1.42, 0), toBladeChassis(1.18, halfBW - 0.3)],
+        bladeGeom.isScrapingGround ? '#e2e8f0' : '#64748b',
+        0.9,
+        deform
+      );
+
+      // Hazard corner chevron wing tips
+      for (const side of [-1, 1] as const) {
+        const yA = side < 0 ? -halfBW + 0.15 : halfBW - 2.35;
+        const yB = side < 0 ? -halfBW + 2.35 : halfBW - 0.15;
+        fillPoly(
+          ctx,
+          [
+            toBladeChassis(-1.1, yA),
+            toBladeChassis(1.0, yA),
+            toBladeChassis(1.0, yB),
+            toBladeChassis(-1.1, yB),
+          ],
+          '#0f172a',
+          deform
+        );
+        strokePoly(ctx, [toBladeChassis(-0.7, yA + 0.4), toBladeChassis(0.6, yB - 0.4)], '#facc15', 0.72, deform);
+      }
+
+      // Live plowed snow or dirt coating accumulated along the front concave blade curve
+      const snowLoad = car._tractorBladeSnowLoad ?? 0;
+      const soilLoad = car._tractorBladeSoilLoad ?? 0;
+      if (snowLoad > 0.06) {
+        strokePoly(
+          ctx,
+          [toBladeChassis(0.35, -halfBW + 1.4), toBladeChassis(0.55, 0), toBladeChassis(0.35, halfBW - 1.4)],
+          `rgba(241, 245, 249, ${Math.min(0.85, snowLoad * 0.85).toFixed(2)})`,
+          1.45,
+          deform
+        );
+      } else if (soilLoad > 0.06) {
+        strokePoly(
+          ctx,
+          [toBladeChassis(0.35, -halfBW + 1.4), toBladeChassis(0.55, 0), toBladeChassis(0.35, halfBW - 1.4)],
+          `rgba(92, 61, 36, ${Math.min(0.82, soilLoad * 0.82).toFixed(2)})`,
+          1.35,
+          deform
+        );
+      }
+    }
+
+    // 5. Open Engine Bay Recess when Hood is Open/Detached
     if (hoodExposed) {
       drawRoundedBox(
         ctx,
         hoodRearX + 0.25,
-        -hoodW * 0.94,
+        -hoodW * 0.92,
         hoodFrontX - 0.35,
-        hoodW * 0.94,
+        hoodW * 0.92,
         0.35,
         '#0b0f17',
         deform,
         'rgba(148,163,184,0.22)',
         0.48
       );
-      // Right vertical exhaust muffler stack & left cyclone pre-cleaner stay mounted to the diesel frame
-      drawDeformedDot(ctx, halfL * 0.46, hoodW * 0.84, 1.05, '#111827', deform, '#475569', 0.35);
-      drawDeformedDot(ctx, halfL * 0.46, hoodW * 0.84, 0.48, '#64748b', deform);
-      drawDeformedDot(ctx, halfL * 0.52, -hoodW * 0.72, 1.05, '#1e293b', deform, '#94a3b8', 0.32);
-      drawDeformedDot(ctx, halfL * 0.52, -hoodW * 0.72, 0.52, '#334155', deform);
+      // Exhaust stack & air pre-cleaner stay fixed to manifold/engine chassis
+      drawDeformedDot(ctx, anchors.exhaustX, anchors.exhaustY, 1.0, '#111827', deform, '#475569', 0.35);
+      drawDeformedDot(ctx, anchors.exhaustX, anchors.exhaustY, 0.45, '#64748b', deform);
+      drawDeformedDot(ctx, halfL * 0.50, -hoodW * 0.74, 0.98, '#1e293b', deform, '#94a3b8', 0.3);
+      drawDeformedDot(ctx, halfL * 0.50, -hoodW * 0.74, 0.48, '#334155', deform);
     }
 
-    // 4. Side Radiator-Bracket Headlights (exact sync with opticsMounts: xFrac +0.36, yFrac ±0.27)
-    const hlX = halfL * 0.72;
-    const hlY = (halfW * 2) * (isOld ? 0.26 : 0.27);
+    // 6. Side Radiator-Bracket Headlights (exact sync with getTractorLightAnchors)
     for (const side of [-1, 1] as const) {
+      const pt = side < 0 ? anchors.headlightLeft : anchors.headlightRight;
       const broken = side < 0 ? opt.leftHeadBroken : opt.rightHeadBroken;
-      // Steel mounting stalk from radiator shell
-      strokePoly(ctx, [[hlX - 0.2, side * hoodW * 0.9], [hlX - 0.2, side * hlY]], '#1e293b', 0.7, deform);
+      strokePoly(ctx, [[pt.x - 0.2, side * hoodW * 0.88], [pt.x - 0.2, pt.y]], '#1e293b', 0.72, deform);
       drawIntegratedHeadlight(
         ctx,
-        hlX - 0.95,
-        side * hlY - 0.95,
-        hlX + 0.95,
-        side * hlY + 0.95,
+        pt.x - 0.95,
+        pt.y - 0.95,
+        pt.x + 0.95,
+        pt.y + 0.95,
         side,
         'round_classic',
         opt.headlightsOn,
         opt.highBeam,
         opt.positionOn,
-        side < 0 ? opt.leftTurn : opt.rightTurn,
+        0,
         broken,
         deform
       );
     }
 
-    // 5. Rear Curved Mudguard Fenders + Side Cab Boarding Steps + Rear Tail/Turn Lamps
-    const fendX1 = -halfL * 0.82;
-    const fendX2 = -halfL * 0.16;
+    // 7. Rear Stamped Steel Mudguards + Rubber Skirts + Synchronized Tail/Brake/Turn Clusters
+    const fendX1 = -halfL * 0.78;
+    const fendX2 = -halfL * 0.18;
     for (const side of [-1, 1] as const) {
-      const fIn = isOld ? halfW * 0.62 : halfW * 0.56;
+      const fIn = isOld ? halfW * 0.60 : halfW * 0.55;
       const fOut = halfW * 0.97;
       drawRoundedBox(
         ctx,
@@ -477,44 +816,16 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
         '#090d16',
         0.52
       );
-      // Black fender rubber edge lip
       strokePoly(ctx, [[fendX1 + 0.6, side * fOut], [fendX2 - 0.6, side * fOut]], '#0f172a', 0.65, deform);
 
-      // Steel cab entry footstep ahead of rear tire
-      drawRoundedBox(
-        ctx,
-        -halfL * 0.14,
-        side < 0 ? -halfW * 0.84 : halfW * 0.44,
-        halfL * 0.04,
-        side < 0 ? -halfW * 0.44 : halfW * 0.84,
-        0.25,
-        '#334155',
-        deform,
-        '#090d16',
-        0.35
-      );
-
-      // Front amber/white fender clearance marker + Rear integrated tail/brake/turn cluster (xFrac -0.39, yFrac ±0.38)
+      const tlPt = side < 0 ? anchors.taillightLeft : anchors.taillightRight;
       const turnInt = side < 0 ? opt.leftTurn : opt.rightTurn;
-      drawRoundedBox(
-        ctx,
-        fendX2 - 0.9,
-        side * (fIn + fOut) * 0.5 - 0.6,
-        fendX2 - 0.1,
-        side * (fIn + fOut) * 0.5 + 0.6,
-        0.2,
-        turnInt > 0.08 ? '#fbbf24' : opt.positionOn ? '#fef3c7' : '#94a3b8',
-        deform,
-        '#090d16',
-        0.25
-      );
-      const tlY = (halfW * 2) * (isOld ? 0.37 : 0.38);
       drawIntegratedTaillight(
         ctx,
-        -halfL * 0.83,
-        side * tlY - 1.1,
-        -halfL * 0.72,
-        side * tlY + 1.1,
+        tlPt.x - 0.9,
+        tlPt.y - 1.15,
+        tlPt.x + 0.9,
+        tlPt.y + 1.15,
         side,
         opt.positionOn,
         opt.braking,
@@ -526,18 +837,16 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
       );
     }
 
-    // 6. Detailed Rear 3-Point Hydraulic Hitch (lift arms, top link, hydraulic cylinder, PTO stub)
-    drawRoundedBox(ctx, -halfL * 0.84, -halfW * 0.32, -halfL * 0.62, halfW * 0.32, 0.35, '#1e293b', deform, '#090d16', 0.45);
-    // Lower forged lift arms + sway chains
+    // 8. Rear Hydraulic Lift Housing + НУ-2 Three-Point Hitch (Draft Arms, Top Link, Cylinder, PTO Guard)
+    drawRoundedBox(ctx, -halfL * 0.80, -halfW * 0.30, -halfL * 0.56, halfW * 0.30, 0.35, '#1e293b', deform, '#090d16', 0.45);
     for (const side of [-1, 1] as const) {
-      strokePoly(ctx, [[-halfL * 0.72, side * halfW * 0.24], [rX + 0.7, side * halfW * 0.30]], '#0f172a', 1.35, deform);
-      strokePoly(ctx, [[-halfL * 0.72, side * halfW * 0.24], [rX + 0.7, side * halfW * 0.30]], '#64748b', 0.65, deform);
+      strokePoly(ctx, [[-halfL * 0.68, side * halfW * 0.22], [rX + 0.7, side * halfW * 0.30]], '#0f172a', 1.35, deform);
+      strokePoly(ctx, [[-halfL * 0.68, side * halfW * 0.22], [rX + 0.7, side * halfW * 0.30]], '#64748b', 0.65, deform);
       drawDeformedDot(ctx, rX + 0.7, side * halfW * 0.30, 0.52, '#cbd5e1', deform, '#090d16', 0.25);
     }
-    // Cross drawbar beam + central adjustable top link + PTO spline shaft
-    strokePoly(ctx, [[rX + 0.7, -halfW * 0.30], [rX + 0.7, halfW * 0.30]], '#334155', 0.95, deform);
-    drawHydraulicCylinder(ctx, -halfL * 0.74, 0, rX + 1.3, 0, 0.9, '#475569', deform);
-    drawDeformedDot(ctx, rX + 0.7, 0, 0.65, '#f59e0b', deform, '#090d16', 0.3);
+    strokePoly(ctx, [[rX + 0.7, -halfW * 0.30], [rX + 0.7, halfW * 0.30]], '#334155', 0.92, deform);
+    drawHydraulicCylinder(ctx, -halfL * 0.72, 0, rX + 1.25, 0, 0.85, '#475569', deform);
+    drawDeformedDot(ctx, rX + 0.7, 0, 0.62, '#f59e0b', deform, '#090d16', 0.3);
     return;
   }
 
@@ -1627,93 +1936,112 @@ export function renderHeavyEquipmentUpperLayer(vCtx: VehicleRenderContext): void
   const litMach = opt.ignitionOn || opt.positionOn || opt.headlightsOn;
 
   // ==========================================================================
-  // A. TRACTORS UPPER (MTZ-82/80 Wide UK Cab vs MTZ-80 Veteran Small MK Cab)
+  // A. TRACTORS UPPER (MTZ-82.1/80 Wide UK Panoramic Cab vs MTZ-80 Veteran MK Cab)
   // ==========================================================================
   if (type === 'tractor_mtz82' || type === 'tractor_mtz80' || type === 'tractor_mtz80_old') {
     const is82 = type === 'tractor_mtz82';
     const isOld = type === 'tractor_mtz80_old';
     const baseColor = car.color || (isOld ? '#2563eb' : is82 ? '#0284c7' : '#dc2626');
+    const anchors = getTractorLightAnchors(car);
 
-    const cabX1 = -halfL * 0.62;
-    const cabX2 = halfL * 0.06;
-    const cabW = isOld ? halfW * 0.56 : halfW * 0.72;
+    const cabX1 = isOld ? -halfL * 0.54 : -halfL * 0.56;
+    const cabX2 = isOld ? halfL * 0.04 : halfL * 0.06;
+    const cabW = isOld ? halfW * 0.58 : halfW * 0.74;
 
-    // 1. Cast shadow under cab overhang
-    drawBoxShadow(ctx, cabX1, -cabW, cabX2, cabW, 0.9, -0.65, 0.65, 0.28, deform);
+    // 1. Grounded cast shadow under cab overhang
+    drawBoxShadow(ctx, cabX1, -cabW, cabX2, cabW, 0.85, -0.65, 0.65, 0.28, deform);
 
-    // 2. Panoramic Safety Glass Greenhouse (tinted glass + visible tractor seat & steering wheel)
+    // 2. Cab Painted Steel Beltline Sill + Panoramic Sloped ROPS Safety Glazing
+    drawRoundedBox(ctx, cabX1, -cabW, cabX2, cabW, 0.8, shadePaint(baseColor, -0.10), deform, '#090d16', 0.6);
     drawRoundedBox(
       ctx,
-      cabX1,
-      -cabW,
-      cabX2,
-      cabW,
-      0.9,
+      cabX1 + 0.45,
+      -cabW + 0.45,
+      cabX2 - 0.45,
+      cabW - 0.45,
+      0.7,
       createGlassGradient(ctx, cabX2, -cabW, cabX1, cabW, isOld ? 'green' : 'blue'),
       deform,
       '#090d16',
-      0.68
+      0.58
     );
-    drawCabinInteriorHint(ctx, cabX2 - 1.5, cabX1 + 4.0, cabW * 0.80, deform, {
+
+    // Visible Operator Seat, Steering Column Wheel & Right Hydraulic Lever Console
+    drawCabinInteriorHint(ctx, cabX2 - 1.5, cabX1 + 2.8, cabW * 0.78, deform, {
       driverY: 0,
       dualFrontSeats: false,
-      wheelRadius: 1.55,
+      wheelRadius: 1.45,
     });
-    drawGlassGlint(ctx, cabX1 + 0.8, -cabW * 0.85, cabX2 - 0.6, cabW * 0.85, 0.14, deform);
+    drawGlassGlint(ctx, cabX1 + 0.8, -cabW * 0.82, cabX2 - 0.6, cabW * 0.82, 0.14, deform);
 
-    // 4 Corner steel safety ROPS pillars
-    for (const px of [cabX1 + 0.5, cabX2 - 0.5]) {
-      for (const side of [-1, 1] as const) {
-        drawDeformedDot(ctx, px, side * (cabW - 0.5), 0.58, '#0f172a', deform);
-      }
+    // Front Windshield Wiper Blade
+    strokePoly(ctx, [[cabX2 - 0.5, -1.6], [cabX2 - 1.2, 1.4]], '#0f172a', 0.42, deform);
+
+    // 3. Cowl / A-Pillar Side Bracket Amber Position & Turn Indicators (exact sync with getTractorLightAnchors)
+    for (const side of [-1, 1] as const) {
+      const ft = side < 0 ? anchors.frontTurnLeft : anchors.frontTurnRight;
+      const turnInt = side < 0 ? opt.leftTurn : opt.rightTurn;
+      strokePoly(ctx, [[ft.x, side * (cabW - 0.3)], [ft.x, ft.y]], '#1e293b', 0.6, deform);
+      const lensCol =
+        turnInt > 0.08
+          ? '#fbbf24'
+          : opt.positionOn || opt.headlightsOn
+          ? '#fef3c7'
+          : '#b45309';
+      drawRoundedBox(ctx, ft.x - 0.65, ft.y - 0.55, ft.x + 0.65, ft.y + 0.55, 0.25, lensCol, deform, '#090d16', 0.25);
     }
 
-    // 3. Cab Roof Panel (White molded fiberglass on UK MTZ-82/80; body-colored steel roof on MK Veteran!)
-    const roofW = cabW * 0.84;
-    const roofX1 = cabX1 + 1.1;
-    const roofX2 = cabX2 - 1.2;
+    // 4. Tapered Cab Roof Shell (White molded fiberglass on UK cab; body-colored stamped steel on MK cab)
+    const roofX1 = cabX1 + (isOld ? 0.9 : 0.7);
+    const roofX2 = cabX2 - (isOld ? 0.9 : 1.1);
+    const roofW = cabW * (isOld ? 0.86 : 0.84);
     const roofColor = isOld ? shadePaint(baseColor, 0.10) : is82 ? '#f8fafc' : '#f1f5f9';
-    drawRoundedBox(
+
+    // Trapezoidal fiberglass UK roof profile tapers slightly forward; MK steel roof is compact & square
+    const roofFrontHW = isOld ? roofW : roofW * 0.92;
+    fillPoly(
       ctx,
-      roofX1,
-      -roofW,
-      roofX2,
-      roofW,
-      isOld ? 0.75 : 1.25,
+      [
+        [roofX2, -roofFrontHW],
+        [roofX2, roofFrontHW],
+        [roofX1, roofW],
+        [roofX1, -roofW],
+      ],
       createRoofGradient(ctx, roofW, roofColor),
       deform,
       '#1e293b',
-      0.6
+      0.62
     );
 
     if (isOld) {
-      // Classic small MK cab: ribbed canvas/steel ventilation roof hatch + vintage single front spot
-      drawRoundedBox(ctx, roofX1 + 1.4, -roofW * 0.58, roofX2 - 1.4, roofW * 0.58, 0.35, shadePaint(baseColor, -0.08), deform, '#1e293b', 0.42);
-      drawRoundedBox(ctx, roofX2 - 0.2, -1.1, roofX2 + 0.7, 1.1, 0.2, opt.headlightsOn ? '#fef3c7' : '#cbd5e1', deform, '#090d16', 0.28);
+      // MK Stamped steel ventilation hatch + single rear implement work lamp
+      drawRoundedBox(ctx, roofX1 + 1.1, -roofW * 0.54, roofX2 - 1.1, roofW * 0.54, 0.35, shadePaint(baseColor, -0.06), deform, '#1e293b', 0.38);
+      const rl = anchors.cabRearFloodLeft;
+      drawRoundedBox(ctx, rl.x - 0.45, -0.85, rl.x + 0.45, 0.85, 0.2, opt.reversing || opt.headlightsOn ? '#fef3c7' : '#64748b', deform, '#090d16', 0.25);
     } else {
-      // Modern UK panoramic cab: flip-up roof sunroof hatch + 4 front/rear halogen work floodlights
-      drawRoundedBox(ctx, roofX1 + 1.6, -roofW * 0.56, roofX2 - 1.8, roofW * 0.56, 0.45, '#e2e8f0', deform, '#475569', 0.42);
+      // UK Panoramic Cab flip-up sunroof ventilation hatch + front/rear twin work floodlights
+      drawRoundedBox(ctx, roofX1 + 1.4, -roofW * 0.52, roofX2 - 1.6, roofW * 0.52, 0.4, '#e2e8f0', deform, '#475569', 0.42);
       for (const side of [-1, 1] as const) {
-        // Front roof work lamps
+        const ff = side < 0 ? anchors.cabFrontFloodLeft : anchors.cabFrontFloodRight;
+        const rf = side < 0 ? anchors.cabRearFloodLeft : anchors.cabRearFloodRight;
         drawRoundedBox(
           ctx,
-          roofX2 - 0.1,
-          side * roofW * 0.56 - 0.75,
-          roofX2 + 0.85,
-          side * roofW * 0.56 + 0.75,
+          ff.x - 0.4,
+          ff.y - 0.72,
+          ff.x + 0.45,
+          ff.y + 0.72,
           0.2,
           opt.headlightsOn ? '#fef3c7' : '#94a3b8',
           deform,
           '#090d16',
-          0.28
+          0.26
         );
-        // Rear implement work lamps
         drawRoundedBox(
           ctx,
-          roofX1 - 0.8,
-          side * roofW * 0.54 - 0.65,
-          roofX1 + 0.1,
-          side * roofW * 0.54 + 0.65,
+          rf.x - 0.45,
+          rf.y - 0.68,
+          rf.x + 0.4,
+          rf.y + 0.68,
           0.2,
           opt.reversing || opt.headlightsOn ? '#fef3c7' : '#64748b',
           deform,
@@ -1723,13 +2051,19 @@ export function renderHeavyEquipmentUpperLayer(vCtx: VehicleRenderContext): void
       }
     }
 
-    // Side cab mirrors on outrigger stalks
-    for (const side of [-1, 1] as const) {
-      drawSideMirrorArm(ctx, cabX2 - 0.8, side * cabW, side, isOld ? 1.8 : 2.1, 1.75, 0.9, '#1e293b', deform);
+    // 5. Three Amber Road-Train Roof Marker Pips (Огни автопоезда — synced 1:1)
+    const trainLit = car.roadTrainLightsOn !== false && litMach;
+    for (const ry of anchors.roadTrainOffsetsY) {
+      drawDeformedDot(ctx, anchors.roadTrainX, ry, 0.42, trainLit ? '#fbbf24' : '#78350f', deform, '#090d16', 0.2);
     }
 
-    // Flashing roof amber beacon synced with renderer.ts (bX = -halfL * 0.10)
-    drawAmberBeacon(ctx, -halfL * 0.10, isOld ? 0 : -roofW * 0.44, 1.25, litMach, deform, nowSec);
+    // 6. Long-arm West-Coast Exterior Mirrors
+    for (const side of [-1, 1] as const) {
+      drawSideMirrorArm(ctx, cabX2 + 0.1, side * cabW, side, isOld ? 1.6 : 2.1, 1.85, 0.88, '#1e293b', deform);
+    }
+
+    // 7. Roof Amber Strobe Beacon (exact sync with getTractorLightAnchors)
+    drawAmberBeacon(ctx, anchors.beaconX, anchors.beaconY, 1.15, litMach, deform, nowSec);
     return;
   }
 
@@ -1983,11 +2317,12 @@ export function renderHeavyEquipmentHoodLayer(vCtx: VehicleRenderContext): void 
   const is82 = type === 'tractor_mtz82';
   const isOld = type === 'tractor_mtz80_old';
   const baseColor = car.color || (isOld ? '#2563eb' : is82 ? '#0284c7' : '#dc2626');
-  const hoodW = isOld ? halfW * 0.33 : halfW * 0.35;
-  const hoodRearX = halfL * 0.04;
+  const anchors = getTractorLightAnchors(car);
+  const hoodW = isOld ? halfW * 0.31 : halfW * 0.34;
+  const hoodRearX = halfL * 0.06;
   const hoodFrontX = halfL * 0.84;
-  const rearHW = hoodW * (isOld ? 1.06 : 1.08);
-  const frontHW = hoodW * (isOld ? 0.66 : 0.88);
+  const rearHW = hoodW * (isOld ? 1.05 : 1.08);
+  const frontHW = hoodW * (isOld ? 0.66 : 0.90);
 
   if (car.damage?.hoodDetached) {
     drawDetachedHoodHingeStubs(ctx, deform, hoodRearX, hoodW);
@@ -1999,46 +2334,47 @@ export function renderHeavyEquipmentHoodLayer(vCtx: VehicleRenderContext): void 
 
   const hoodPts: Pt[] = isOld
     ? [
-        [hoodFrontX + 0.2, -hoodW * 0.66],
-        [hoodFrontX - 0.9, -hoodW],
-        [hoodRearX, -hoodW * 1.06],
-        [hoodRearX, hoodW * 1.06],
-        [hoodFrontX - 0.9, hoodW],
-        [hoodFrontX + 0.2, hoodW * 0.66],
+        [hoodFrontX + 0.25, -frontHW],
+        [hoodFrontX - 1.1, -hoodW],
+        [hoodRearX, -rearHW],
+        [hoodRearX, rearHW],
+        [hoodFrontX - 1.1, hoodW],
+        [hoodFrontX + 0.25, frontHW],
       ]
     : [
-        [hoodFrontX + 0.2, -hoodW * 0.88],
-        [hoodFrontX - 0.4, -hoodW],
-        [hoodRearX, -hoodW * 1.08],
-        [hoodRearX, hoodW * 1.08],
-        [hoodFrontX - 0.4, hoodW],
-        [hoodFrontX + 0.2, hoodW * 0.88],
+        [hoodFrontX + 0.2, -frontHW],
+        [hoodFrontX - 0.5, -hoodW],
+        [hoodRearX, -rearHW],
+        [hoodRearX, rearHW],
+        [hoodFrontX - 0.5, hoodW],
+        [hoodFrontX + 0.2, frontHW],
       ];
-  fillPoly(ctx, hoodPts, createBodyMetallicGradient(ctx, hoodW, baseColor), hoodDeform, '#090d16', 0.65);
+  fillPoly(ctx, hoodPts, createBodyMetallicGradient(ctx, hoodW, baseColor), hoodDeform, '#090d16', 0.62);
 
-  // Top radiator intake grille & sculpted hood center ridge
-  drawRoundedBox(ctx, hoodFrontX - 2.2, -hoodW * 0.68, hoodFrontX - 0.35, hoodW * 0.68, 0.3, '#0f172a', hoodDeform, '#475569', 0.35);
-  for (let gy = -hoodW * 0.52; gy <= hoodW * 0.52; gy += 0.9) {
-    strokePoly(ctx, [[hoodFrontX - 1.95, gy], [hoodFrontX - 0.55, gy]], '#64748b', 0.28, hoodDeform);
+  // Stamped Belarus hood center ridge + dark radiator cowl top mesh
+  drawRoundedBox(ctx, hoodFrontX - 2.1, -frontHW * 0.72, hoodFrontX - 0.35, frontHW * 0.72, 0.25, '#0f172a', hoodDeform, '#475569', 0.32);
+  for (let gy = -frontHW * 0.54; gy <= frontHW * 0.54; gy += 0.85) {
+    strokePoly(ctx, [[hoodFrontX - 1.85, gy], [hoodFrontX - 0.55, gy]], '#64748b', 0.26, hoodDeform);
   }
-  strokePoly(ctx, [[hoodRearX + 0.8, 0], [hoodFrontX - 2.4, 0]], 'rgba(255,255,255,0.28)', 0.45, hoodDeform);
+  strokePoly(ctx, [[hoodRearX + 0.7, 0], [hoodFrontX - 2.4, 0]], 'rgba(255,255,255,0.28)', 0.45, hoodDeform);
 
-  // Side cooling louver slits along hood cheeks
+  // Side cooling louver slits along hood cheeks + white Belarus nameplate trim strip
   for (const side of [-1, 1] as const) {
+    strokePoly(ctx, [[hoodRearX + 1.6, side * hoodW * 0.86], [hoodFrontX - 2.6, side * hoodW * 0.82]], 'rgba(241,245,249,0.52)', 0.45, hoodDeform);
     for (let lx = hoodRearX + 2.2; lx <= hoodFrontX - 3.6; lx += 1.4) {
-      strokePoly(ctx, [[lx, side * (hoodW - 0.55)], [lx, side * (hoodW - 0.15)]], 'rgba(15,23,42,0.55)', 0.35, hoodDeform);
+      strokePoly(ctx, [[lx, side * (hoodW - 0.5)], [lx, side * (hoodW - 0.12)]], 'rgba(15,23,42,0.55)', 0.32, hoodDeform);
     }
   }
 
-  // Radiator brass/black cap on bonnet nose
-  drawDeformedDot(ctx, hoodFrontX - 2.9, 0, 0.52, '#1e293b', hoodDeform, '#cbd5e1', 0.22);
+  // Brass/black radiator cap on bonnet nose
+  drawDeformedDot(ctx, hoodFrontX - 2.8, 0, 0.48, '#1e293b', hoodDeform, '#cbd5e1', 0.22);
 
-  // When closed, vertical exhaust muffler stack & cyclone air pre-cleaner protrude through the bonnet
+  // Vertical exhaust muffler canister w/ rain flapper & left cyclone pre-cleaner protruding cleanly through closed bonnet
   if (!isVehicleHoodVisualOpenOrBuckled(car)) {
-    drawDeformedDot(ctx, halfL * 0.46, hoodW * 0.84, 1.05, '#111827', deform, '#475569', 0.35);
-    drawDeformedDot(ctx, halfL * 0.46, hoodW * 0.84, 0.48, '#64748b', deform);
-    drawDeformedDot(ctx, halfL * 0.52, -hoodW * 0.72, 1.05, '#1e293b', deform, '#94a3b8', 0.32);
-    drawDeformedDot(ctx, halfL * 0.52, -hoodW * 0.72, 0.52, '#334155', deform);
+    drawDeformedDot(ctx, anchors.exhaustX, anchors.exhaustY, 1.0, '#111827', deform, '#475569', 0.35);
+    drawDeformedDot(ctx, anchors.exhaustX, anchors.exhaustY, 0.46, '#64748b', deform);
+    drawDeformedDot(ctx, halfL * 0.50, -hoodW * 0.74, 0.98, '#1e293b', deform, '#94a3b8', 0.3);
+    drawDeformedDot(ctx, halfL * 0.50, -hoodW * 0.74, 0.48, '#334155', deform);
   }
 
   drawNativeHoodOverEffects(ctx, car, hoodDeform, hoodRearX, hoodFrontX, rearHW, frontHW, baseColor);
