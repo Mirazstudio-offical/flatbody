@@ -1,7 +1,7 @@
 # perf/KNOWLEDGE.md — Карта проекта и база знаний по производительности
 
 ## 1. Стек, версии и среда выполнения
-- **Приложение**: `flatbody` (urban-sandbox2d) — 2D/псевдо-3D open-world симулятор вождения и выживания с видом сверху.
+- **Приложение**: `flatbody` — 2D/псевдо-3D open-world симулятор вождения и выживания с видом сверху.
 - **Фреймворк**: React `19.0.1`, React DOM `19.0.1`, Vite `6.4.3`, TypeScript (`~5.8.2`), Tailwind CSS `4.1.14`, Express `4.21.2` (`server.ts` отдаёт `dist/` в production при `NODE_ENV=production node server.ts` на порту `3000`).
 - **Рендеринг**:
   - Основная сцена: **HTML5 Canvas 2D** (`src/renderer.ts`, ~16 400+ строк; вспомогательные модули: `src/terrainRenderer.ts`, `src/shadowSystem.ts`, `src/vehicleRenderer.ts`, `src/pedestrianRenderer.ts` и др.).

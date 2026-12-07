@@ -1,6 +1,6 @@
 # flatbody
 
-**Демо (GitHub Pages):** [https://mirazstudio-offical.github.io/urban-sandboxx/](https://mirazstudio-offical.github.io/urban-sandboxx/)
+**Демо (GitHub Pages):** [https://mirazstudio-offical.github.io/flatbody/](https://mirazstudio-offical.github.io/flatbody/)
 
 ## Подключение Supabase
 
@@ -17,7 +17,7 @@
 4. В **Authentication → Providers** включите Email и Google. Для Google создайте OAuth credentials у Google, укажите их в настройках Google provider в Supabase и добавьте показанный там Supabase callback URL в список redirect URI Google OAuth-клиента.
 5. В **Authentication → URL Configuration** задайте Site URL и добавьте redirect URLs для локального запуска и опубликованного приложения, например:
    - `http://localhost:3000/**`
-   - `https://mirazstudio-offical.github.io/urban-sandboxx/**`
+   - `https://mirazstudio-offical.github.io/flatbody/**`
 
 Для разработки используйте `npm run dev` с локальным `.env.local`. GitHub Actions уже передаёт URL проекта и публичный `publishable` key из `.github/workflows/build.yml` в Vite при сборке, поэтому отдельные GitHub Actions Variables не нужны. Эти параметры в любом случае попадают в клиентский JavaScript; защищайте данные политиками RLS и никогда не добавляйте `service_role` key в клиент.
 
