@@ -29,6 +29,9 @@ export interface RemoteVehicleState {
   speed: number;
   color: string;
   roofColor: string;
+  roofLightbarId?: string;
+  liveryId?: string;
+  hoodOpen?: boolean;
   
   // Lights & signals
   headlightsOn: boolean;
@@ -3332,7 +3335,7 @@ class OnlineManager {
       `${player.leftHandItem?.itemId || ''}:${player.leftHandItem?.count || 0}|` +
       `${player.rightHandItem?.itemId || ''}:${player.rightHandItem?.count || 0}|` +
       `${effectiveInVehicle ? 1 : 0}:${effectiveVehId || ''}:${player.insideBusId || ''}|` +
-      `${eqSig}|${veh ? `${veh.id}:${veh.type}:${veh.color}:${veh.roofColor || ''}` : ''}|${trailerVeh ? `${trailerVeh.id}:${trailerVeh.type}:${trailerVeh.color}` : ''}`;
+      `${eqSig}|${veh ? `${veh.id}:${veh.type}:${veh.color}:${veh.roofColor || ''}:${veh.roofLightbarId || ''}:${veh.liveryId || ''}:${veh.engineState?.hoodOpen ? 1 : 0}` : ''}|${trailerVeh ? `${trailerVeh.id}:${trailerVeh.type}:${trailerVeh.color}` : ''}`;
 
     const sendFullAppearance =
       forceReliable ||
@@ -3425,6 +3428,13 @@ class OnlineManager {
 
       if (sendDamagePayload) {
         vehBase.damage = dmgObj;
+      }
+
+      // Cosmetics and hood flag change rarely: ride along with the full-appearance packets only
+      if (sendFullAppearance) {
+        vehBase.roofLightbarId = veh.roofLightbarId || 'none';
+        vehBase.liveryId = veh.liveryId || 'none';
+        vehBase.hoodOpen = !!veh.engineState?.hoodOpen;
       }
 
       wireVehicleState = vehBase;
@@ -3653,6 +3663,7 @@ class OnlineManager {
                 id: v.id, type: v.type, x: v.x, y: v.y, angle: v.angle,
                 vx: v.vx, vy: v.vy, speed: v.speed, steerAngle: v.steerAngle,
                 color: v.color, roofColor: v.roofColor, isParked: v.isParked,
+                roofLightbarId: v.roofLightbarId, liveryId: v.liveryId, hoodOpen: !!v.engineState?.hoodOpen,
                 isTrailer: v.isTrailer, trailerId: v.trailerId, towedById: v.towedById,
                 damage: v.damage
               }))
@@ -4284,7 +4295,9 @@ class OnlineManager {
             isHonking: vs.isHonking || false,
             hornEffectTimer: 0,
             sirenOn: vs.sirenOn || false,
-            wipersOn: vs.wipersOn || false
+            wipersOn: vs.wipersOn || false,
+            roofLightbarId: vs.roofLightbarId as any,
+            liveryId: vs.liveryId as any
           };
           (veh as any).isRemoteControlled = true;
           (veh as any).remoteDriverName = p.name;
@@ -4353,6 +4366,9 @@ class OnlineManager {
           veh.sirenStrobe = ((veh.sirenStrobe || 0) + dt * 16) % (Math.PI * 2);
         }
         veh.wipersOn = vs.wipersOn;
+        if (vs.roofLightbarId !== undefined) veh.roofLightbarId = vs.roofLightbarId as any;
+        if (vs.liveryId !== undefined) veh.liveryId = vs.liveryId as any;
+        if (vs.hoodOpen !== undefined && veh.engineState) veh.engineState.hoodOpen = vs.hoodOpen;
 
         // Horn sound and wave
         if (vs.isHonking) {
