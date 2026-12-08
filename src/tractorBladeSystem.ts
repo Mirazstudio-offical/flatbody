@@ -3,6 +3,7 @@ import type {
   GameWorld,
   InputState,
   Player,
+  SurfaceType,
   Vehicle,
 } from './types';
 import { sound } from './audio';
