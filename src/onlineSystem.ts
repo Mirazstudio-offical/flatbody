@@ -32,9 +32,12 @@ export interface RemoteVehicleState {
   roofLightbarId?: string;
   liveryId?: string;
   frontAttachmentId?: string;
+  rearAttachmentId?: string;
   tractorBladePos?: number;
   tractorBladeAngle?: number;
   tractorBladeFloat?: boolean;
+  tractorBrushPos?: number;
+  isPtoActive?: boolean;
   hoodOpen?: boolean;
   
   // Lights & signals
@@ -3340,7 +3343,7 @@ class OnlineManager {
       `${player.leftHandItem?.itemId || ''}:${player.leftHandItem?.count || 0}|` +
       `${player.rightHandItem?.itemId || ''}:${player.rightHandItem?.count || 0}|` +
       `${effectiveInVehicle ? 1 : 0}:${effectiveVehId || ''}:${player.insideBusId || ''}|` +
-      `${eqSig}|${veh ? `${veh.id}:${veh.type}:${veh.color}:${veh.roofColor || ''}:${veh.roofLightbarId || ''}:${veh.liveryId || ''}:${veh.frontAttachmentId || ''}:${veh.engineState?.hoodOpen ? 1 : 0}` : ''}|${trailerVeh ? `${trailerVeh.id}:${trailerVeh.type}:${trailerVeh.color}` : ''}`;
+      `${eqSig}|${veh ? `${veh.id}:${veh.type}:${veh.color}:${veh.roofColor || ''}:${veh.roofLightbarId || ''}:${veh.liveryId || ''}:${veh.frontAttachmentId || ''}:${veh.rearAttachmentId || ''}:${veh.engineState?.hoodOpen ? 1 : 0}` : ''}|${trailerVeh ? `${trailerVeh.id}:${trailerVeh.type}:${trailerVeh.color}` : ''}`;
 
     const sendFullAppearance =
       forceReliable ||
@@ -3431,7 +3434,9 @@ class OnlineManager {
         trailerDollyY: veh.trailerDollyY !== undefined ? r1(veh.trailerDollyY) : undefined,
         tractorBladePos: veh.tractorBladePos !== undefined ? r2(veh.tractorBladePos) : undefined,
         tractorBladeAngle: veh.tractorBladeAngle !== undefined ? r2(veh.tractorBladeAngle) : undefined,
-        tractorBladeFloat: veh.tractorBladeFloat ? true : undefined
+        tractorBladeFloat: veh.tractorBladeFloat ? true : undefined,
+        tractorBrushPos: veh.tractorBrushPos !== undefined ? r2(veh.tractorBrushPos) : undefined,
+        isPtoActive: veh.isPtoActive ? true : undefined
       };
 
       if (sendDamagePayload) {
@@ -3443,6 +3448,7 @@ class OnlineManager {
         vehBase.roofLightbarId = veh.roofLightbarId || 'none';
         vehBase.liveryId = veh.liveryId || 'none';
         vehBase.frontAttachmentId = veh.frontAttachmentId || 'none';
+        vehBase.rearAttachmentId = veh.rearAttachmentId || 'none';
         vehBase.hoodOpen = !!veh.engineState?.hoodOpen;
       }
 
@@ -3673,7 +3679,9 @@ class OnlineManager {
                 vx: v.vx, vy: v.vy, speed: v.speed, steerAngle: v.steerAngle,
                 color: v.color, roofColor: v.roofColor, isParked: v.isParked,
                 roofLightbarId: v.roofLightbarId, liveryId: v.liveryId, frontAttachmentId: v.frontAttachmentId,
+                rearAttachmentId: v.rearAttachmentId,
                 tractorBladePos: v.tractorBladePos, tractorBladeAngle: v.tractorBladeAngle, tractorBladeFloat: v.tractorBladeFloat,
+                tractorBrushPos: v.tractorBrushPos, isPtoActive: v.isPtoActive,
                 hoodOpen: !!v.engineState?.hoodOpen,
                 isTrailer: v.isTrailer, trailerId: v.trailerId, towedById: v.towedById,
                 damage: v.damage
@@ -4310,9 +4318,12 @@ class OnlineManager {
             roofLightbarId: vs.roofLightbarId as any,
             liveryId: vs.liveryId as any,
             frontAttachmentId: vs.frontAttachmentId as any,
+            rearAttachmentId: vs.rearAttachmentId as any,
             tractorBladePos: vs.tractorBladePos,
             tractorBladeAngle: vs.tractorBladeAngle,
-            tractorBladeFloat: vs.tractorBladeFloat
+            tractorBladeFloat: vs.tractorBladeFloat,
+            tractorBrushPos: vs.tractorBrushPos,
+            isPtoActive: vs.isPtoActive
           };
           (veh as any).isRemoteControlled = true;
           (veh as any).remoteDriverName = p.name;
@@ -4384,9 +4395,12 @@ class OnlineManager {
         if (vs.roofLightbarId !== undefined) veh.roofLightbarId = vs.roofLightbarId as any;
         if (vs.liveryId !== undefined) veh.liveryId = vs.liveryId as any;
         if (vs.frontAttachmentId !== undefined) veh.frontAttachmentId = vs.frontAttachmentId as any;
+        if (vs.rearAttachmentId !== undefined) veh.rearAttachmentId = vs.rearAttachmentId as any;
         if (vs.tractorBladePos !== undefined) veh.tractorBladePos = vs.tractorBladePos;
         if (vs.tractorBladeAngle !== undefined) veh.tractorBladeAngle = vs.tractorBladeAngle;
         if (vs.tractorBladeFloat !== undefined) veh.tractorBladeFloat = vs.tractorBladeFloat;
+        if (vs.tractorBrushPos !== undefined) veh.tractorBrushPos = vs.tractorBrushPos;
+        if (vs.isPtoActive !== undefined) veh.isPtoActive = vs.isPtoActive;
         if (vs.hoodOpen !== undefined && veh.engineState) veh.engineState.hoodOpen = vs.hoodOpen;
 
         // Horn sound and wave

@@ -49,6 +49,7 @@ import {
   DoughAttributes,
   RollingPinAttributes,
   FrontAttachmentId,
+  RearAttachmentId,
   RoofLightbarId,
   VehicleLiveryId
 } from '../types';
@@ -59,9 +60,11 @@ import {
   ROOF_LIGHTBAR_OPTIONS,
   VEHICLE_LIVERY_OPTIONS,
   FRONT_ATTACHMENT_OPTIONS,
+  REAR_ATTACHMENT_OPTIONS,
   isRoofLightbarSupported,
   isVehicleLiverySupported,
-  isFrontAttachmentSupported
+  isFrontAttachmentSupported,
+  isRearAttachmentSupported
 } from '../vehicleAppearanceModifiers';
 import { ITEM_CATALOG, getCandyPackagingShapeNameRu, getChocolatePackagingShapeNameRu } from '../items';
 import { formatRgbString } from '../phoneData';
@@ -79,13 +82,13 @@ export interface CreativeMenuModalProps {
     key: string,
     nameRu: string,
     color: string,
-    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId; frontAttachmentId?: FrontAttachmentId }
+    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId; frontAttachmentId?: FrontAttachmentId; rearAttachmentId?: RearAttachmentId }
   ) => void;
   onSpawnVehicleNearPlayer?: (
     key: string,
     color: string,
     autoEnter?: boolean,
-    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId; frontAttachmentId?: FrontAttachmentId }
+    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId; frontAttachmentId?: FrontAttachmentId; rearAttachmentId?: RearAttachmentId }
   ) => void;
   activePlacement: ActivePlacement | null;
   // Props
@@ -199,6 +202,7 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
   const [selectedLightbarId, setSelectedLightbarId] = useState<RoofLightbarId>('none');
   const [selectedLiveryId, setSelectedLiveryId] = useState<VehicleLiveryId>('none');
   const [selectedFrontAttachmentId, setSelectedFrontAttachmentId] = useState<FrontAttachmentId>('none');
+  const [selectedRearAttachmentId, setSelectedRearAttachmentId] = useState<RearAttachmentId>('none');
   const [itemCategoryFilter, setItemCategoryFilter] = useState<'all' | 'weapon' | 'ammo' | 'food' | 'med' | 'tool' | 'valuable'>('all');
   const [propCategoryFilter, setPropCategoryFilter] = useState<'all' | 'road' | 'urban' | 'nature'>('all');
 
@@ -216,9 +220,11 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
   const canMountLightbar = selectedVehicle ? isRoofLightbarSupported(selectedVehicle.type) : false;
   const canApplyLivery = selectedVehicle ? isVehicleLiverySupported(selectedVehicle.type) : false;
   const canMountFrontAttachment = selectedVehicle ? isFrontAttachmentSupported(selectedVehicle.type) : false;
+  const canMountRearAttachment = selectedVehicle ? isRearAttachmentSupported(selectedVehicle.type) : false;
   const activeLightbarId: RoofLightbarId = canMountLightbar ? selectedLightbarId : 'none';
   const activeLiveryId: VehicleLiveryId = canApplyLivery ? selectedLiveryId : 'none';
   const activeFrontAttachmentId: FrontAttachmentId = canMountFrontAttachment ? selectedFrontAttachmentId : 'none';
+  const activeRearAttachmentId: RearAttachmentId = canMountRearAttachment ? selectedRearAttachmentId : 'none';
 
   const filteredProps = PROP_CATALOG.filter(prop => {
     if (propCategoryFilter === 'all') return true;
@@ -494,6 +500,7 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                           roofLightbarId={activeLightbarId}
                           liveryId={activeLiveryId}
                           frontAttachmentId={activeFrontAttachmentId}
+                          rearAttachmentId={activeRearAttachmentId}
                           width={240}
                           height={140}
                           showPedestal={true}
@@ -548,8 +555,8 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Roof Lightbar, Body Decal & Front Attachment Modifiers */}
-                      {(canApplyLivery || canMountLightbar || canMountFrontAttachment) && (
+                      {/* Roof Lightbar, Body Decal & Front/Rear Attachment Modifiers */}
+                      {(canApplyLivery || canMountLightbar || canMountFrontAttachment || canMountRearAttachment) && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {canMountFrontAttachment && (
                             <div className="space-y-1 sm:col-span-2">
@@ -562,6 +569,24 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                                 className="w-full px-2.5 py-1.5 bg-[#0d0e12] border border-white/10 focus:border-[#c68a35] rounded-lg text-xs text-white focus:outline-none"
                               >
                                 {FRONT_ATTACHMENT_OPTIONS.map((opt) => (
+                                  <option key={opt.id} value={opt.id} className="bg-[#0d0e12] text-white">
+                                    {opt.nameRu}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                          {canMountRearAttachment && (
+                            <div className="space-y-1 sm:col-span-2">
+                              <label className="text-[10px] font-mono uppercase tracking-wider text-[#8b929e] block">
+                                Заднее навесное оборудование
+                              </label>
+                              <select
+                                value={activeRearAttachmentId}
+                                onChange={(e) => setSelectedRearAttachmentId(e.target.value as RearAttachmentId)}
+                                className="w-full px-2.5 py-1.5 bg-[#0d0e12] border border-white/10 focus:border-[#c68a35] rounded-lg text-xs text-white focus:outline-none"
+                              >
+                                {REAR_ATTACHMENT_OPTIONS.map((opt) => (
                                   <option key={opt.id} value={opt.id} className="bg-[#0d0e12] text-white">
                                     {opt.nameRu}
                                   </option>
@@ -633,7 +658,8 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                                 onSpawnVehicleNearPlayer(selectedVehicle.type, creativeVehicleColor, false, {
                                   roofLightbarId: activeLightbarId,
                                   liveryId: activeLiveryId,
-                                  frontAttachmentId: activeFrontAttachmentId
+                                  frontAttachmentId: activeFrontAttachmentId,
+                                  rearAttachmentId: activeRearAttachmentId
                                 });
                               }
                               onClose();
@@ -650,7 +676,8 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                                 onSpawnVehicleNearPlayer(selectedVehicle.type, creativeVehicleColor, true, {
                                   roofLightbarId: activeLightbarId,
                                   liveryId: activeLiveryId,
-                                  frontAttachmentId: activeFrontAttachmentId
+                                  frontAttachmentId: activeFrontAttachmentId,
+                                  rearAttachmentId: activeRearAttachmentId
                                 });
                               }
                               onClose();
@@ -667,7 +694,8 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                             onSelectVehicleForPlacement(selectedVehicle.type, selectedVehicle.nameRu, creativeVehicleColor, {
                               roofLightbarId: activeLightbarId,
                               liveryId: activeLiveryId,
-                              frontAttachmentId: activeFrontAttachmentId
+                              frontAttachmentId: activeFrontAttachmentId,
+                              rearAttachmentId: activeRearAttachmentId
                             });
                             onClose();
                           }}

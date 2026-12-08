@@ -105,7 +105,8 @@ export interface MainMenuProps {
     vehicleColor?: string;
     roofLightbarId?: RoofLightbarId;
     liveryId?: VehicleLiveryId;
-    frontAttachmentId?: FrontAttachmentId;
+    frontAttachmentId?: import('../types').FrontAttachmentId;
+    rearAttachmentId?: import('../types').RearAttachmentId;
     powertrain?: PowertrainSelection;
   }) => void;
   onJoinServer?: (options: {
@@ -2236,8 +2237,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         defaultSpawnId={spawn.id}
         spawnLocations={mapSpawns}
         onBack={() => go('freeroam_map', true)}
-        onStart={({ spawnId, saveName, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, powertrain }) => {
-          onNewGame({ mapId: selectedMap.id, spawnId, saveName, timeHour: newTime, weather: newWeather, mode: 'freeroam', vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, powertrain });
+        onStart={({ spawnId, saveName, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain }) => {
+          onNewGame({ mapId: selectedMap.id, spawnId, saveName, timeHour: newTime, weather: newWeather, mode: 'freeroam', vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain });
         }}
       />
     )}

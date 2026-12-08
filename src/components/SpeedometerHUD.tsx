@@ -10,6 +10,7 @@ import { sound } from '../audio';
 import { TaxiFleetSystem } from '../taxiSystem';
 import { getOutsideTemperature } from '../physics';
 import { getTerrainSlope } from '../terrainElevation';
+import { isTractorWithImplement } from '../tractorBladeSystem';
 
 export type DashboardTheme = 'sport' | 'truck' | 'retro' | 'emergency' | 'luxury';
 
@@ -460,8 +461,14 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
         <svg
           viewBox="0 0 400 128"
           className="block h-auto rounded-2xl border border-white/10 bg-[#101216]/90 shadow-xl"
-          // Sized to the gap between the steering wheel and the pedals, so the road stays visible
-          style={{ width: isMobileTouch ? 'clamp(280px, calc(100vw - 500px), 420px)' : 'min(460px, calc(100vw - 16px))', fontFamily: FONT, fontVariantNumeric: 'tabular-nums' }}
+          // Sized to the gap between the steering wheel (and tractor side levers) and the pedals, so the road stays visible
+          style={{
+            width: isMobileTouch
+              ? (isTractorWithImplement(vehicle) ? 'clamp(206px, calc(100vw - 530px), 340px)' : 'clamp(280px, calc(100vw - 500px), 420px)')
+              : 'min(460px, calc(100vw - 16px))',
+            fontFamily: FONT,
+            fontVariantNumeric: 'tabular-nums'
+          }}
         >
           <Dial cx={64} ratio={currentRPM / maxRPM} redFrom={redlineRPM / maxRPM} max={maxRPM / 1000} unit="x1000 об/мин" big={currentGearLabel} bigColor={AMBER} />
           <Dial cx={336} ratio={speedKmh / maxSpeed} max={maxSpeed} unit="км/ч" big={String(speedKmh)} bigColor={TEXT} />
