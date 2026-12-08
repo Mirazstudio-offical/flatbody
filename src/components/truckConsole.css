@@ -249,15 +249,27 @@
 .tc-strip .tc-key svg { color: var(--tc-ink-2); }
 .tc-strip .tc-key.is-on svg, .tc-strip .tc-key.is-good svg, .tc-strip .tc-key.is-blue svg, .tc-strip .tc-key.is-bad svg { color: inherit; }
 
-/* tractor blade telemetry pill anchored directly above the two bottom-center CabLevers */
-.tc-tractor-pill {
-  left: 50%; transform: translateX(-50%);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 114px);
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 28px; padding: 0 6px 0 9px;
+/* tractor cab levers & quick bar docked left of the standard speedometer (between wheel and cluster) */
+.tc-tractor-side-dock {
+  left: calc(env(safe-area-inset-left, 0px) + clamp(106px, 14.5vw, 132px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 2px);
+  display: flex; align-items: flex-end; gap: clamp(2px, 0.5vw, 6px);
+  padding: 0;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.55));
+}
+.tc-tractor-side-dock .tc-lv3 { width: clamp(32px, 4.3vw, 40px); height: 96px; }
+.tc-tractor-side-dock .tc-lv3-hit { width: 100%; height: 96px; }
+.tc-tractor-side-dock .tc-lv3-arm { height: 70px; bottom: -10px; }
+.tc-tractor-side-dock .tc-lv3-grip { top: -23px; width: 24px; height: 24px; margin-left: -12px; }
+
+.tc-tractor-side-bar {
+  left: calc(env(safe-area-inset-left, 0px) + clamp(106px, 14.5vw, 132px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 98px);
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 28px; padding: 0 5px 0 7px;
   border-radius: 8px;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 .tc-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tc-ink-2); flex: none; }
@@ -277,5 +289,3 @@
 .tc-tp-btn svg { width: 13px; height: 13px; color: #e0ab45; }
 .tc-tp-btn.is-active { background: var(--tc-amber); border-color: var(--tc-amber); color: var(--tc-amber-ink); }
 .tc-tp-btn.is-active svg { color: inherit; }
-
-

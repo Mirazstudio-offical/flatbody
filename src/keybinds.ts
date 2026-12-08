@@ -43,6 +43,9 @@ export type KeybindAction =
   | 'tractorBladeLeft'
   | 'tractorBladeRight'
   | 'tractorBladeFloat'
+  | 'tractorBrushUp'
+  | 'tractorBrushDown'
+  | 'tractorBrushToggle'
   // Player on foot
   | 'sprint'
   | 'jump'
@@ -133,6 +136,9 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
   { id: 'tractorBladeLeft', label: 'МТЗ: поворот отвала влево', group: 'special', context: 'vehicle', defaultCode: 'Semicolon' },
   { id: 'tractorBladeRight', label: 'МТЗ: поворот отвала вправо', group: 'special', context: 'vehicle', defaultCode: 'Quote' },
   { id: 'tractorBladeFloat', label: 'МТЗ: плавающий режим отвала', group: 'special', context: 'vehicle', defaultCode: 'KeyF', hint: 'Автоматически держит отвал по уровню дороги' },
+  { id: 'tractorBrushUp', label: 'МТЗ: щётка вверх (подъём)', group: 'special', context: 'vehicle', defaultCode: 'Digit0' },
+  { id: 'tractorBrushDown', label: 'МТЗ: щётка вниз (опускание)', group: 'special', context: 'vehicle', defaultCode: 'Digit9' },
+  { id: 'tractorBrushToggle', label: 'МТЗ: опустить / поднять щётку', group: 'special', context: 'vehicle', defaultCode: 'Backslash' },
 
   // Player on foot
   { id: 'sprint', label: 'Бег пешком', group: 'player', context: 'foot', defaultCode: 'ShiftLeft' },

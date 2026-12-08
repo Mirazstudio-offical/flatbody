@@ -15,9 +15,12 @@ export interface NetParkedVehicle {
   roofLightbarId?: Vehicle['roofLightbarId'];
   liveryId?: Vehicle['liveryId'];
   frontAttachmentId?: Vehicle['frontAttachmentId'];
+  rearAttachmentId?: Vehicle['rearAttachmentId'];
   tractorBladePos?: number;
   tractorBladeAngle?: number;
   tractorBladeFloat?: boolean;
+  tractorBrushPos?: number;
+  isPtoActive?: boolean;
   hoodOpen?: boolean;
   isParked?: boolean;
   isTrailer?: boolean;
@@ -53,9 +56,12 @@ export function applyParkedStates(
     if (src.roofLightbarId !== undefined) dst.roofLightbarId = src.roofLightbarId;
     if (src.liveryId !== undefined) dst.liveryId = src.liveryId;
     if (src.frontAttachmentId !== undefined) dst.frontAttachmentId = src.frontAttachmentId;
+    if (src.rearAttachmentId !== undefined) dst.rearAttachmentId = src.rearAttachmentId;
     if (src.tractorBladePos !== undefined) dst.tractorBladePos = src.tractorBladePos;
     if (src.tractorBladeAngle !== undefined) dst.tractorBladeAngle = src.tractorBladeAngle;
     if (src.tractorBladeFloat !== undefined) dst.tractorBladeFloat = src.tractorBladeFloat;
+    if (src.tractorBrushPos !== undefined) dst.tractorBrushPos = src.tractorBrushPos;
+    if (src.isPtoActive !== undefined) dst.isPtoActive = src.isPtoActive;
     if (src.hoodOpen !== undefined && dst.engineState) dst.engineState.hoodOpen = src.hoodOpen;
     if (src.isParked !== undefined) dst.isParked = src.isParked;
     if (src.isTrailer !== undefined) dst.isTrailer = src.isTrailer;

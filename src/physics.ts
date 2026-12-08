@@ -9,7 +9,15 @@ import { isPtoOn, hasPtoDrive, getPtoWorkingRPM } from './ptoSystem';
 import { isVehicleVacuumTruck, resolveVehicleTruckFrameAndBody } from './truckChassisVariants';
 import { isExcavatorVehicle, isExcavatorRoadLocked, updateExcavatorSuperstructure, EK12_EXHAUST_LOCAL, EK12_TURRET_LOCAL_X } from './excavatorSystem';
 import { getTractorLightAnchors } from './heavyEquipmentModels';
-import { isTractorWithBlade, updateTractorBlade, computeTractorBladePhysicsModifiers, getBladeSnowClearAt } from './tractorBladeSystem';
+import {
+  isTractorWithBlade,
+  isTractorWithBrush,
+  updateTractorBlade,
+  updateTractorBrush,
+  computeTractorBladePhysicsModifiers,
+  computeTractorBrushPhysicsModifiers,
+  getBladeSnowClearAt
+} from './tractorBladeSystem';
 import { trafficDiagnostics, isVehicleDisabledOrCrashed } from './aiTraffic';
 import { doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 import { performanceConfig } from './performanceConfig';
@@ -9631,6 +9639,20 @@ export function updateVehiclePhysics(
       }
     }
   }
+  if (isTractorWithBrush(vehicle)) {
+    updateTractorBrush(vehicle, input, world, dt, (wx, wy) => getSurfaceTypeAt(world, wx, wy), player);
+    if ((vehicle.tractorBrushPos ?? 0) > 0.56) {
+      const brushCrawlMod = computeTractorBrushPhysicsModifiers(
+        vehicle,
+        world,
+        getSurfaceTypeAt(world, vehicle.x, vehicle.y).type,
+        vehicle.mass || 3900
+      );
+      if (brushCrawlMod.maxCrawlPxS !== null && Math.abs(vehicle.speed) > brushCrawlMod.maxCrawlPxS) {
+        vehicle.speed *= Math.pow(0.75, dt * 10);
+      }
+    }
+  }
   if (input && (
     (isVehicleCraneTruck(vehicle) && (vehicle.craneControlMode || vehicle.craneOutriggersDeployed || (vehicle.craneOutriggerExt ?? 0) > 0.35)) ||
     isExcavatorRoadLocked(vehicle)
@@ -11720,6 +11742,9 @@ export function updateVehiclePhysics(
     const bladePhysMod = isTractorWithBlade(vehicle)
       ? computeTractorBladePhysicsModifiers(vehicle, world, surfFL.type, totalMass)
       : null;
+    const brushPhysMod = isTractorWithBrush(vehicle)
+      ? computeTractorBrushPhysicsModifiers(vehicle, world, surfFL.type, totalMass)
+      : null;
     const frontBladeFzMult = bladePhysMod ? Math.max(0.42, 1.0 - bladePhysMod.frontAxleUnloadFrac) : 1.0;
 
     let wheelFL!: WheelState;
@@ -11771,7 +11796,7 @@ export function updateVehiclePhysics(
     const fSlopeLat = -(-terrainSlope.slopeX * sinA + terrainSlope.slopeY * cosA) * g_acc * totalMass * 0.05;
 
     // Sum of body forces
-    const F_body_x = (fbx_FL + fbx_FR + fbx_RL + fbx_RR) - (Math.sign(vLong) * centerDiffDrag) - fAero + fSlopeLong - (bladePhysMod?.longitudinalDragN ?? 0);
+    const F_body_x = (fbx_FL + fbx_FR + fbx_RL + fbx_RR) - (Math.sign(vLong) * centerDiffDrag) - fAero + fSlopeLong - (bladePhysMod?.longitudinalDragN ?? 0) - (brushPhysMod?.longitudinalDragN ?? 0);
     const F_body_y = (fby_FL + fby_FR + fby_RL + fby_RR) + fSlopeLat;
 
     // Sum of Yaw Moments around Center of Mass: Tau = r x F
@@ -11783,7 +11808,8 @@ export function updateVehiclePhysics(
                 (Lf * fby_FR - halfTrack * fbx_FR) +
                 (-Lr * fby_RL + halfTrack * fbx_RL) +
                 (-Lr * fby_RR - halfTrack * fbx_RR) +
-                (bladePhysMod?.yawMoment ?? 0);
+                (bladePhysMod?.yawMoment ?? 0) +
+                (brushPhysMod?.yawMoment ?? 0);
 
     // Articulated hydraulic steering moment for rollers
     if (isArticulated) {
