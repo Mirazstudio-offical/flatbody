@@ -419,7 +419,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
           <aside className="panel a mc-side" style={{ left: 976, top: 112, width: 400, height: 716, padding: 14, display: 'flex', flexDirection: 'column' }}>
             <div className={'cth g' + (ci % 8)} id="pvbox" style={{ height: 98, borderRadius: 9, flex: 'none', position: 'relative' }}>
               <div id="pv" style={{ width: '84%', display: 'flex', justifyContent: 'center' }}><Car c={car} color={colHex} roof={colRoof} frameId={pickedFrame?.id} bodyId={pickedBody?.id} roofLightbarId={activeLightbarId} liveryId={activeLiveryId} frontAttachmentId={activeFrontAttachmentId} rearAttachmentId={activeRearAttachmentId} engineId={pickedEng?.id} turboKitId={factoryTurbo ? factoryTurbo.id : pickedTurbo?.id} hoodOpen={pvHoodOpen} w={240} h={108} /></div>
-              {!car.type.startsWith('moto_') && car.type !== 'ural_sidecar' && (
+              {!car.type.startsWith('moto_') && (
                 <button
                   type="button"
                   onClick={() => setPvHoodOpen(v => !v)}

@@ -3337,7 +3337,13 @@ class OnlineManager {
     this.lastSyncedVehId = effectiveVehId;
 
     const eq = player.equippedClothing || {};
-    const eqSig = `${eq.hat?.itemId || ''},${eq.jacket?.itemId || ''},${eq.shirt?.itemId || ''},${eq.pants?.itemId || ''},${eq.shoes?.itemId || ''},${eq.glasses?.itemId || ''},${eq.backpack?.itemId || ''}`;
+    const eqSig = Object.keys(eq)
+      .sort()
+      .map(slot => {
+        const layers = eq[slot as keyof typeof eq] || {};
+        return slot + ':' + Object.keys(layers).sort().map(layer => `${layer}=${(layers as Record<string, { itemId?: string } | undefined>)[layer]?.itemId || ''}`).join('+');
+      })
+      .join(',');
     const appearanceSig =
       `${player.skinColor}|${player.shirtColor}|${player.pantsColor}|${player.hairColor}|${player.activeHand}|` +
       `${player.leftHandItem?.itemId || ''}:${player.leftHandItem?.count || 0}|` +

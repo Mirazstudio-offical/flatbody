@@ -4572,7 +4572,7 @@ export default function App() {
       ) {
         return true;
       }
-      if (playerRef.current?.sleepState?.isLyingDown) return true;
+      if (playerRef.current?.isSleeping) return true;
       return false;
     };
 
@@ -8196,7 +8196,7 @@ export default function App() {
 
       case 'water_hose_take': {
         const rawData = target.data as Vehicle | { veh: Vehicle; hoseMode?: 'vacuum' | 'jetter' };
-        const veh = rawData && 'veh' in rawData ? rawData.veh : rawData;
+        const veh = (rawData && 'veh' in rawData ? rawData.veh : rawData) as Vehicle;
         const requestedMode = rawData && 'hoseMode' in rawData ? rawData.hoseMode : undefined;
         if (requestedMode && veh?.fluidTank) {
           veh.fluidTank.activeHoseMode = requestedMode;
@@ -8624,7 +8624,7 @@ export default function App() {
           const apt = getApartmentById(effectiveAptId);
           if (apt && !apt.isOwned && !hasPlayerApartmentKey(p, apt)) {
             addPlayerNotification(p, 'Это чужая квартира. Вы не можете спать в чужой постели.', 'warning');
-            sound.playDeny();
+            sound.playAlert();
             break;
           }
         }

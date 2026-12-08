@@ -624,7 +624,7 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
               <Sl k="O">Окно двери</Sl>
               <Tile Icon={Wind} cls="row" label={isWindowOpen ? 'Опущено' : 'Поднято'} on={isWindowOpen} onClick={() => { sound.playUseItem(); if (onToggleWindow) onToggleWindow(); else veh.windowOpen = !veh.windowOpen; setTick((t) => t + 1); }} />
 
-              {veh.engineState && !veh.type.startsWith('moto_') && veh.type !== 'ural_sidecar' && !(veh.type as string).startsWith('trailer_') && (
+              {veh.engineState && !veh.type.startsWith('moto_') && !(veh.type as string).startsWith('trailer_') && (
                 <>
                   <Sl>Капот</Sl>
                   <Tile
@@ -1042,7 +1042,7 @@ const Configurator: React.FC<{
                 <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }}>
                   {selColor ? selColor.name : 'Текущая окраска'}
                 </span>
-                {!veh.type.startsWith('moto_') && veh.type !== 'ural_sidecar' && (
+                {!veh.type.startsWith('moto_') && (
                   <button
                     type="button"
                     onClick={() => setPreviewHoodOpen((v) => !v)}
