@@ -8,7 +8,8 @@ import type {
 } from './types';
 import { sound } from './audio';
 import { addPlayerNotification } from './items';
-import { hasVehicleFrontBlade } from './vehicleAppearanceModifiers';
+import { hasVehicleFrontBlade, hasVehicleRearBrush } from './vehicleAppearanceModifiers';
+import { hasPtoDrive } from './ptoSystem';
 import { emitWaterDisturbance, getUniversalWaterDepthAt } from './riverSystem';
 import { getEffectiveWeatherWeights } from './weatherTransition';
 import {
@@ -29,6 +30,15 @@ export const TRACTOR_BLADE_SPECS = {
   maxLiftCm: 52,
   groundContactThreshold: 0.52,
   floatTargetPos: 0.68, // Ground-contour float position (cleans snow/litter without gouging asphalt)
+} as const;
+
+export const TRACTOR_BRUSH_SPECS = {
+  widthMm: 2000,
+  widthPx: 20.0,
+  maxLiftCm: 38,
+  groundContactThreshold: 0.56,
+  workTargetPos: 0.84,
+  spinRateRadS: 26.0,
 } as const;
 
 const LIFT_RATE = 0.62;
@@ -142,6 +152,16 @@ export function isTractorVehicle(car: Vehicle | { type?: string } | null | undef
 
 export function isTractorWithBlade(car: Vehicle | { type?: string; frontAttachmentId?: string } | null | undefined): boolean {
   return isTractorVehicle(car) && hasVehicleFrontBlade(car);
+}
+
+export function isTractorWithBrush(car: Vehicle | { type?: string; rearAttachmentId?: string } | null | undefined): boolean {
+  return isTractorVehicle(car) && hasVehicleRearBrush(car);
+}
+
+export function isTractorWithImplement(
+  car: Vehicle | { type?: string; frontAttachmentId?: string; rearAttachmentId?: string } | null | undefined
+): boolean {
+  return isTractorWithBlade(car) || isTractorWithBrush(car);
 }
 
 export function ensureTractorBladeState(v: Vehicle): void {
@@ -972,5 +992,356 @@ export function updateTractorBlade(
         addPlayerNotification(player, 'Нож искрит по сухому асфальту — включите плавающий режим [F]', 'warning');
       }
     }
+  }
+}
+
+// ============================================================================
+// MTZ REAR 3-POINT HITCH ROTARY SWEEPER BRUSH (ЩЁТКА МК-454 С ПРИВОДОМ ОТ ВОМ)
+// ============================================================================
+
+export function ensureTractorBrushState(v: Vehicle): void {
+  if (!isTractorWithBrush(v)) return;
+  if (v.tractorBrushPos === undefined || !Number.isFinite(v.tractorBrushPos)) v.tractorBrushPos = 0.14;
+  v.tractorBrushPos = clamp01(v.tractorBrushPos);
+}
+
+export function toggleTractorBrushWork(v: Vehicle, player?: Player | null): void {
+  if (!isTractorWithBrush(v)) return;
+  if (!v.engineState?.engineRunning) {
+    if (player && player.currentVehicleId === v.id) {
+      addPlayerNotification(player, 'Заведите дизель для управления задней навеской', 'warning');
+    }
+    return;
+  }
+  ensureTractorBrushState(v);
+  const currentlyDown = (v.tractorBrushPos ?? 0.14) >= TRACTOR_BRUSH_SPECS.groundContactThreshold;
+  if (currentlyDown) {
+    v.tractorBrushPos = 0.08;
+    v._tractorBrushPosVel = -0.4;
+  } else {
+    v.tractorBrushPos = TRACTOR_BRUSH_SPECS.workTargetPos;
+    v._tractorBrushPosVel = 0.4;
+  }
+  sound.playHydraulicHiss(0.22);
+  if (player && player.currentVehicleId === v.id) {
+    addPlayerNotification(
+      player,
+      currentlyDown
+        ? 'Задняя щётка поднята в транспортное положение'
+        : hasPtoDrive(v)
+        ? 'Задняя щётка опущена и работает от ВОМ'
+        : 'Задняя щётка опущена — включите ВОМ [P] для вращения и чистки',
+      currentlyDown || hasPtoDrive(v) ? 'info' : 'warning'
+    );
+  }
+}
+
+export interface TractorBrushGeometry {
+  brushLocalX: number;
+  brushWidthPx: number;
+  brushPos: number;
+  worldCenterX: number;
+  worldCenterY: number;
+  worldLeftTipX: number;
+  worldLeftTipY: number;
+  worldRightTipX: number;
+  worldRightTipY: number;
+  brushHeightCm: number;
+  isBrushingGround: boolean;
+  spinAngle: number;
+}
+
+export function getTractorBrushGeometry(v: Vehicle): TractorBrushGeometry {
+  const halfL = (v.length || 39) / 2;
+  const brushPos = clamp01(v.tractorBrushPos ?? 0.14);
+  const brushWidthPx = TRACTOR_BRUSH_SPECS.widthPx;
+  const halfBW = brushWidthPx * 0.5;
+  // Lowering arcs slightly outward from tractor rear hitch
+  const brushLocalX = -halfL - 5.2 - brushPos * 0.45;
+  const cosV = Math.cos(v.angle || 0);
+  const sinV = Math.sin(v.angle || 0);
+  const worldCenterX = v.x + brushLocalX * cosV;
+  const worldCenterY = v.y + brushLocalX * sinV;
+  // Local lateral axis: (-sinV, cosV)
+  const worldLeftTipX = worldCenterX + halfBW * sinV;
+  const worldLeftTipY = worldCenterY - halfBW * cosV;
+  const worldRightTipX = worldCenterX - halfBW * sinV;
+  const worldRightTipY = worldCenterY + halfBW * cosV;
+  const isBrushingGround = brushPos >= TRACTOR_BRUSH_SPECS.groundContactThreshold;
+  const clearanceFrac = clamp01(1 - brushPos / TRACTOR_BRUSH_SPECS.groundContactThreshold);
+  const brushHeightCm = isBrushingGround ? 0 : Math.round(clearanceFrac * TRACTOR_BRUSH_SPECS.maxLiftCm);
+  return {
+    brushLocalX,
+    brushWidthPx,
+    brushPos,
+    worldCenterX,
+    worldCenterY,
+    worldLeftTipX,
+    worldLeftTipY,
+    worldRightTipX,
+    worldRightTipY,
+    brushHeightCm,
+    isBrushingGround,
+    spinAngle: v._tractorBrushSpinAngle ?? 0,
+  };
+}
+
+export interface TractorBrushPhysicsModifier {
+  longitudinalDragN: number;
+  yawMoment: number;
+  maxCrawlPxS: number | null;
+}
+
+export function computeTractorBrushPhysicsModifiers(
+  vehicle: Vehicle,
+  _world: GameWorld,
+  _surfaceType: string,
+  vehicleMassKg: number
+): TractorBrushPhysicsModifier {
+  if (!isTractorWithBrush(vehicle)) {
+    return { longitudinalDragN: 0, yawMoment: 0, maxCrawlPxS: null };
+  }
+  const geom = getTractorBrushGeometry(vehicle);
+  if (!geom.isBrushingGround) {
+    return { longitudinalDragN: 0, yawMoment: 0, maxCrawlPxS: null };
+  }
+  const depthFrac = clamp01(
+    (geom.brushPos - TRACTOR_BRUSH_SPECS.groundContactThreshold) /
+      (1 - TRACTOR_BRUSH_SPECS.groundContactThreshold)
+  );
+  const speed = vehicle.speed || 0;
+  const ptoOn = hasPtoDrive(vehicle);
+  // Active PTO sweeping bristles push lightly forward/reduce drag; dragged unpowered brush creates noticeable drag
+  const baseDrag = ptoOn ? 0.12 + depthFrac * 0.16 : 0.34 + depthFrac * 0.28;
+  const speedFactor = Math.min(1.0, Math.abs(speed) / 14);
+  const longitudinalDragN =
+    Math.sign(speed) * speedFactor * vehicleMassKg * 9.81 * baseDrag;
+  // Mounted at slight sweep angle toward right discharge edge -> tiny corrective yaw
+  const yawMoment = ptoOn ? Math.sign(speed) * speedFactor * 420 : 0;
+  const maxCrawlPxS = ptoOn ? 115 : 88;
+  return { longitudinalDragN, yawMoment, maxCrawlPxS };
+}
+
+export function updateTractorBrush(
+  vehicle: Vehicle,
+  input: InputState | null | undefined,
+  world: GameWorld,
+  dt: number,
+  getSurfaceAt: ((wx: number, wy: number) => { type: string }) | null,
+  player: Player | null
+): void {
+  if (!isTractorWithBrush(vehicle)) return;
+  ensureTractorBrushState(vehicle);
+
+  const safeDt = Math.min(0.05, Math.max(0.001, dt));
+  const isRunning = !!vehicle.engineState?.engineRunning;
+  const hasPressure = isRunning && !vehicle.engineState?.isSeized;
+  const curPos = vehicle.tractorBrushPos ?? 0.14;
+
+  const liftDir = input ? (input.tractorBrushDown ? 1 : 0) - (input.tractorBrushUp ? 1 : 0) : 0;
+  const pumpFactor = hasPressure ? computePumpFlowFactor(vehicle.engineState?.engineRPM ?? 800, vehicle.engineTemp ?? 45) : 0;
+  const activeCount = (liftDir !== 0 ? 1 : 0) + (input?.tractorBladeUp || input?.tractorBladeDown ? 1 : 0);
+  const share = computeFlowShare(Math.max(1, activeCount));
+
+  let targetPosVel = 0;
+  if (hasPressure && liftDir !== 0) {
+    targetPosVel = liftDir * LIFT_RATE * pumpFactor * share * computeEndStopCushion(curPos, liftDir);
+  }
+  let nextPosVel = stepHydraulicVelocity(vehicle._tractorBrushPosVel ?? 0, targetPosVel, 6.0, 9.0, safeDt);
+  if (Math.abs(nextPosVel) > 0.0005) {
+    const nextPos = clamp01(curPos + nextPosVel * safeDt);
+    if ((nextPos === 0 && nextPosVel < 0) || (nextPos === 1 && nextPosVel > 0)) nextPosVel = 0;
+    vehicle.tractorBrushPos = nextPos;
+  }
+  vehicle._tractorBrushPosVel = nextPosVel;
+
+  const ptoDriven = hasPtoDrive(vehicle);
+  if (ptoDriven) {
+    const rpmFactor = 0.72 + clamp01((vehicle.engineState?.engineRPM ?? 900) / 1800) * 0.48;
+    vehicle._tractorBrushSpinAngle = ((vehicle._tractorBrushSpinAngle ?? 0) + TRACTOR_BRUSH_SPECS.spinRateRadS * rpmFactor * safeDt) % (Math.PI * 2);
+  }
+
+  vehicle._tractorBrushCooldown = Math.max(0, (vehicle._tractorBrushCooldown ?? 0) - safeDt);
+  vehicle._tractorBrushPtoWarnTimer = Math.max(0, (vehicle._tractorBrushPtoWarnTimer ?? 0) - safeDt);
+
+  const geom = getTractorBrushGeometry(vehicle);
+  if (!geom.isBrushingGround) {
+    vehicle._tractorBrushPrevX = undefined;
+    vehicle._tractorBrushPrevY = undefined;
+    vehicle._tractorBrushLoad = Math.max(0, (vehicle._tractorBrushLoad ?? 0) - safeDt * 0.45);
+    return;
+  }
+
+  const vehSpeed = vehicle.speed || 0;
+  const speedAbs = Math.abs(vehSpeed);
+  const isMoving = speedAbs > 1.6;
+
+  if (!ptoDriven) {
+    if (isMoving && player && player.currentVehicleId === vehicle.id && vehicle._tractorBrushPtoWarnTimer <= 0) {
+      vehicle._tractorBrushPtoWarnTimer = 9.0;
+      addPlayerNotification(player, 'Задняя щётка опущена — включите ВОМ [P] для активной чистки', 'warning');
+    }
+    return;
+  }
+
+  const cosV = Math.cos(vehicle.angle || 0);
+  const sinV = Math.sin(vehicle.angle || 0);
+  const dirSign = vehSpeed >= 0 ? 1 : -1;
+  // Sweeper angle discharges debris cleanly to the right road shoulder: (-sinV, cosV)
+  const rightX = -sinV;
+  const rightY = cosV;
+
+  const surfC = getSurfaceAt ? getSurfaceAt(geom.worldCenterX, geom.worldCenterY).type : 'asphalt';
+  const weather = getEffectiveWeatherWeights(world);
+  const roadSnow = weather.roadSnowCover ?? 0;
+  const groundSnow = weather.snowCover ?? 0;
+  const slush = weather.slushLevel ?? 0;
+  const isHardPavement = surfC === 'asphalt' || surfC === 'concrete';
+  const hasSnow = isHardPavement ? roadSnow > 0.05 || slush > 0.1 : groundSnow > 0.05 || roadSnow > 0.05 || slush > 0.1;
+
+  // 1. Disperse/dry puddles
+  if (world.puddles && world.puddles.length > 0) {
+    const reach = geom.brushWidthPx * 0.56;
+    for (let i = world.puddles.length - 1; i >= 0; i--) {
+      const p = world.puddles[i];
+      const maxR = Math.max(p.radiusX, p.radiusY);
+      if (Math.hypot(p.x - geom.worldCenterX, p.y - geom.worldCenterY) < maxR + reach) {
+        const shrink = safeDt * 18.0;
+        p.radiusX = Math.max(0, p.radiusX - shrink);
+        p.radiusY = Math.max(0, p.radiusY - shrink * 0.85);
+        if (world.particles && world.particles.length < 420 && Math.random() < 0.45) {
+          world.particles.push({
+            x: geom.worldRightTipX,
+            y: geom.worldRightTipY,
+            vx: rightX * (20 + Math.random() * 18) + (Math.random() - 0.5) * 10,
+            vy: rightY * (20 + Math.random() * 18) + (Math.random() - 0.5) * 10,
+            radius: 1.5 + Math.random() * 1.6,
+            color: '#93c5fd',
+            alpha: 0.68,
+            life: 0,
+            maxLife: 0.34,
+            type: 'water_spray',
+          });
+        }
+        if (p.radiusX < 2.2 || p.radiusY < 2.2) world.puddles.splice(i, 1);
+      }
+    }
+  }
+
+  // 2. Sweep litter completely clean
+  if (world.litter && world.litter.length > 0) {
+    const reach = geom.brushWidthPx * 0.62;
+    for (let i = world.litter.length - 1; i >= 0; i--) {
+      const lit = world.litter[i];
+      if ((lit as any).canopyFloating) continue;
+      if (Math.hypot(lit.x - geom.worldCenterX, lit.y - geom.worldCenterY) <= reach) {
+        world.litter.splice(i, 1);
+      }
+    }
+  }
+
+  // 3. Scrub stains (oil, mud, sand, snow footprints) & footprints
+  if (world.footprints && world.footprints.length > 0) {
+    const reach = geom.brushWidthPx * 0.56;
+    for (let i = world.footprints.length - 1; i >= 0; i--) {
+      const fp = world.footprints[i];
+      if (Math.hypot(fp.x - geom.worldCenterX, fp.y - geom.worldCenterY) <= reach) {
+        world.footprints.splice(i, 1);
+      }
+    }
+  }
+
+  if (world.stains && world.stains.length > 0) {
+    const reach = geom.brushWidthPx * 0.56;
+    for (let i = world.stains.length - 1; i >= 0; i--) {
+      const st = world.stains[i];
+      if (Math.hypot(st.x - geom.worldCenterX, st.y - geom.worldCenterY) <= reach + st.radius) {
+        st.radius = Math.max(0, st.radius - safeDt * 9.5);
+        if (st.radius < 2.0) world.stains.splice(i, 1);
+      }
+    }
+  }
+
+  // 4. Scrub shallow skidMarks / snow ruts & paint bare-pavement clean snow swath
+  if (!isMoving) return;
+  const prevX = vehicle._tractorBrushPrevX;
+  const prevY = vehicle._tractorBrushPrevY;
+  const moveDist = prevX !== undefined && prevY !== undefined ? Math.hypot(geom.worldCenterX - prevX, geom.worldCenterY - prevY) : 99;
+  if (moveDist < 2.2 && vehicle._tractorBrushCooldown > 0) return;
+
+  const backX = prevX !== undefined && prevY !== undefined && moveDist < 36
+    ? prevX
+    : geom.worldCenterX - cosV * dirSign * 4.0;
+  const backY = prevX !== undefined && prevY !== undefined && moveDist < 36
+    ? prevY
+    : geom.worldCenterY - sinV * dirSign * 4.0;
+  const frontX = geom.worldCenterX;
+  const frontY = geom.worldCenterY;
+
+  vehicle._tractorBrushPrevX = frontX;
+  vehicle._tractorBrushPrevY = frontY;
+  vehicle._tractorBrushCooldown = 0.065;
+
+  const halfW = geom.brushWidthPx * 0.48;
+  const segMidX = (backX + frontX) * 0.5;
+  const segMidY = (backY + frontY) * 0.5;
+
+  if (world.skidMarks && world.skidMarks.length > 0) {
+    const reachSq = (halfW + 2.5) * (halfW + 2.5);
+    for (let i = world.skidMarks.length - 1; i >= 0; i--) {
+      const sm = world.skidMarks[i];
+      const smx = (sm.x1 + sm.x2) * 0.5;
+      const smy = (sm.y1 + sm.y2) * 0.5;
+      if ((smx - segMidX) * (smx - segMidX) + (smy - segMidY) * (smy - segMidY) > reachSq) continue;
+      sm.alpha -= safeDt * 2.2;
+      if (sm.alpha < 0.14 || sm.trackKind === 'snow_rut') world.skidMarks.splice(i, 1);
+    }
+  }
+
+  if (!world.bladeSwaths) world.bladeSwaths = [];
+  const swaths = world.bladeSwaths;
+  const spatial = getWorldBladeSpatial(world);
+
+  if (hasSnow) {
+    if (spatial) {
+      stampSegmentIntoGrid(spatial.snowClearedCells, 28000, SNOW_GRID_CELL_PX, backX, backY, frontX, frontY, halfW, 1.0);
+    }
+    if (swaths.length >= MAX_BLADE_SWATHS) swaths.splice(0, 120);
+    swaths.push({
+      x1: backX,
+      y1: backY,
+      x2: frontX,
+      y2: frontY,
+      width: geom.brushWidthPx * 0.94,
+      kind: 'snow_clear',
+      surfaceType: surfC,
+      alpha: Math.min(0.95, 0.72 + Math.max(roadSnow, groundSnow) * 0.28),
+      dischargeSide: 1,
+      dischargeOffset: halfW + 1.5,
+      bankAmount: 0,
+    });
+    vehicle._tractorBrushLoad = clamp01((vehicle._tractorBrushLoad ?? 0) + safeDt * 0.4);
+  } else if (isHardPavement) {
+    if (spatial) {
+      stampSegmentIntoGrid(spatial.snowClearedCells, 28000, SNOW_GRID_CELL_PX, backX, backY, frontX, frontY, halfW, 0.85);
+    }
+  }
+
+  // Discharge snow/dust plume sideways off the spinning polypropylene bristles
+  if (world.particles && world.particles.length < 420 && Math.random() < 0.7) {
+    const snowColor = Math.random() < 0.5 ? '#f8fafc' : '#e2e8f0';
+    const dustColor = Math.random() < 0.5 ? '#9ca3af' : '#d6d3d1';
+    world.particles.push({
+      x: geom.worldRightTipX + (Math.random() - 0.5) * 3,
+      y: geom.worldRightTipY + (Math.random() - 0.5) * 3,
+      vx: rightX * (24 + Math.random() * 24) - cosV * 8 + (Math.random() - 0.5) * 10,
+      vy: rightY * (24 + Math.random() * 24) - sinV * 8 + (Math.random() - 0.5) * 10,
+      radius: hasSnow ? 1.8 + Math.random() * 1.9 : 1.4 + Math.random() * 1.6,
+      color: hasSnow ? snowColor : dustColor,
+      alpha: hasSnow ? 0.78 : 0.45,
+      life: 0,
+      maxLife: 0.36,
+      type: hasSnow ? 'snow_spray' : 'dust',
+    });
   }
 }

@@ -1,8 +1,8 @@
-import { Vehicle, RoofLightbarId, VehicleLiveryId, FrontAttachmentId } from './types';
+import { Vehicle, RoofLightbarId, VehicleLiveryId, FrontAttachmentId, RearAttachmentId } from './types';
 import { isGazelleIntegralBody, isConfigurableTruckType, resolveVehicleTruckFrameAndBody } from './truckChassisVariants';
 import type { VehicleRenderContext } from './vehicleVisuals';
 
-export type { RoofLightbarId, VehicleLiveryId, FrontAttachmentId };
+export type { RoofLightbarId, VehicleLiveryId, FrontAttachmentId, RearAttachmentId };
 
 export interface FrontAttachmentOption {
   id: FrontAttachmentId;
@@ -26,6 +26,31 @@ export const FRONT_ATTACHMENT_OPTIONS: FrontAttachmentOption[] = [
     shortNameRu: 'Отвал',
     descRu: 'Передний гидроповоротный бульдозерно-снегоуборочный отвал (подъём и поворот ±28°)',
     swatchColors: ['#d97706', '#eab308'],
+  },
+];
+
+export interface RearAttachmentOption {
+  id: RearAttachmentId;
+  nameRu: string;
+  shortNameRu: string;
+  descRu: string;
+  swatchColors: [string, string];
+}
+
+export const REAR_ATTACHMENT_OPTIONS: RearAttachmentOption[] = [
+  {
+    id: 'none',
+    nameRu: 'Без задней навески',
+    shortNameRu: 'Штатная',
+    descRu: 'Открытая трёхточечная навеска НУ-2 без оборудования',
+    swatchColors: ['#334155', '#64748b'],
+  },
+  {
+    id: 'brush_sweeper',
+    nameRu: 'Подметальная щётка МК-454 (ВОМ)',
+    shortNameRu: 'Щётка',
+    descRu: 'Задняя роторная коммунальная щётка на трёхточке с приводом от ВОМ для чистки дорог и снега',
+    swatchColors: ['#ea580c', '#f59e0b'],
   },
 ];
 
@@ -178,6 +203,23 @@ export function getFrontAttachmentSpec(id?: string | null): FrontAttachmentOptio
 export function hasVehicleFrontBlade(car?: { frontAttachmentId?: string; type?: string } | null): boolean {
   if (!car || car.frontAttachmentId !== 'blade_dozer') return false;
   return !car.type || isFrontAttachmentSupported(car.type);
+}
+
+export function isRearAttachmentSupported(carType: string): boolean {
+  return (
+    carType === 'tractor_mtz82' ||
+    carType === 'tractor_mtz80' ||
+    carType === 'tractor_mtz80_old'
+  );
+}
+
+export function getRearAttachmentSpec(id?: string | null): RearAttachmentOption {
+  return REAR_ATTACHMENT_OPTIONS.find((o) => o.id === id) || REAR_ATTACHMENT_OPTIONS[0];
+}
+
+export function hasVehicleRearBrush(car?: { rearAttachmentId?: string; type?: string } | null): boolean {
+  if (!car || car.rearAttachmentId !== 'brush_sweeper') return false;
+  return !car.type || isRearAttachmentSupported(car.type);
 }
 
 export function getRoofLightbarSpec(id?: string | null): RoofLightbarOption {

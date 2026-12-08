@@ -47,6 +47,10 @@ export type FrontAttachmentId =
   | 'none'
   | 'blade_dozer';
 
+export type RearAttachmentId =
+  | 'none'
+  | 'brush_sweeper';
+
 export type CarType = 
   | 'sedan' 
   | 'hatchback' 
@@ -888,6 +892,7 @@ export interface Vehicle {
   roofLightbarId?: RoofLightbarId;
   liveryId?: VehicleLiveryId;
   frontAttachmentId?: FrontAttachmentId;
+  rearAttachmentId?: RearAttachmentId;
   color: string;
   roofColor: string;
   dumpColor?: string;
@@ -1171,6 +1176,15 @@ export interface Vehicle {
   _tractorBladeCooldown?: number;   // Cooldown timer for track/particle/sound emission
   _tractorBladePrevX?: number;      // Previous blade center X for continuous swath bridging
   _tractorBladePrevY?: number;      // Previous blade center Y for continuous swath bridging
+  // MTZ Tractor Rear 3-Point Hitch Rotary Sweeper Brush (Подметальная щётка МК-454)
+  tractorBrushPos?: number;         // 0.0 raised transport .. 1.0 lowered brushing ground
+  _tractorBrushPosVel?: number;     // Transient lift hydraulic cylinder velocity (1/s)
+  _tractorBrushSpinAngle?: number;  // Continuous drum bristle rotation angle (rad, driven by PTO/ВОМ)
+  _tractorBrushLoad?: number;       // 0..1 snow/dust bristles load
+  _tractorBrushCooldown?: number;   // Cooldown timer for cleaning swath emission
+  _tractorBrushPrevX?: number;      // Previous brush center X for continuous swath bridging
+  _tractorBrushPrevY?: number;      // Previous brush center Y for continuous swath bridging
+  _tractorBrushPtoWarnTimer?: number;
   _waterSpraySoundTimer?: number;
   _washSweepTimer?: number;
   _washParticleTimer?: number;
@@ -3924,6 +3938,7 @@ export interface ActivePlacement {
   roofLightbarId?: RoofLightbarId;
   liveryId?: VehicleLiveryId;
   frontAttachmentId?: FrontAttachmentId;
+  rearAttachmentId?: RearAttachmentId;
   count?: number;    // item stack count
 }
 
@@ -4554,6 +4569,9 @@ export interface InputState {
   tractorBladeDown?: boolean;
   tractorBladeLeft?: boolean;
   tractorBladeRight?: boolean;
+  // MTZ Tractor rear sweeper brush lift controls
+  tractorBrushUp?: boolean;
+  tractorBrushDown?: boolean;
   // Aiming right-mouse button hold state
   isRightMouseDown?: boolean;
   hasTouchAimTarget?: boolean;
