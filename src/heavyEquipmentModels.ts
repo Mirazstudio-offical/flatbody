@@ -934,7 +934,11 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
       drawRoundedBox(ctx, bX - 1.65, halfBW - 0.35, bX + 1.65, halfBW + 0.95, 0.32, '#ea580c', deform, '#431407', 0.4);
 
       // Municipal Orange Half-Wrap Steel Protective Shroud Over Top-Rear of Drum
-      const shroudGrad = createCylindricalGradient(ctx, bX, bX + 2.2, '#f97316', '#c2410c');
+      const shroudGrad = ctx.createLinearGradient(bX - 0.55, 0, bX + 2.1, 0);
+      shroudGrad.addColorStop(0.0, '#ea580c');
+      shroudGrad.addColorStop(0.32, '#fb923c');
+      shroudGrad.addColorStop(0.72, '#ea580c');
+      shroudGrad.addColorStop(1.0, '#c2410c');
       drawRoundedBox(
         ctx,
         bX - 0.55,

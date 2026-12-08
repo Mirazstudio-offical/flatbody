@@ -3,6 +3,7 @@ import type {
   GameWorld,
   InputState,
   Player,
+  SurfaceType,
   Vehicle,
 } from './types';
 import { sound } from './audio';
@@ -1138,7 +1139,7 @@ export function updateTractorBrush(
   const curPos = vehicle.tractorBrushPos ?? 0.14;
 
   const liftDir = input ? (input.tractorBrushDown ? 1 : 0) - (input.tractorBrushUp ? 1 : 0) : 0;
-  const pumpFactor = hasPressure ? computePumpFlowFactor(vehicle.engineState?.engineRPM ?? 800, 750, 2200) : 0;
+  const pumpFactor = hasPressure ? computePumpFlowFactor(vehicle.engineState?.engineRPM ?? 800, vehicle.engineTemp ?? 45) : 0;
   const activeCount = (liftDir !== 0 ? 1 : 0) + (input?.tractorBladeUp || input?.tractorBladeDown ? 1 : 0);
   const share = computeFlowShare(Math.max(1, activeCount));
 
@@ -1340,7 +1341,7 @@ export function updateTractorBrush(
       alpha: hasSnow ? 0.78 : 0.45,
       life: 0,
       maxLife: 0.36,
-      type: hasSnow ? 'tire_spray' : 'dust',
+      type: hasSnow ? 'snow_spray' : 'dust',
     });
   }
 }
