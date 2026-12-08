@@ -35,9 +35,8 @@ export const TRACTOR_BLADE_SPECS = {
 export const TRACTOR_BRUSH_SPECS = {
   widthMm: 2000,
   widthPx: 20.0,
-  maxAngleDeg: 28,
-  maxAngleRad: (28 * Math.PI) / 180,
-  defaultAngleNorm: 1, // +28 deg sweeping to right road shoulder
+  fixedAngleDeg: 28,
+  fixedAngleRad: (28 * Math.PI) / 180, // Fixed factory sweep angle (+28 deg to right road shoulder, non-swivelable)
   maxLiftCm: 38,
   groundContactThreshold: 0.56,
   workTargetPos: 0.84,
@@ -1005,24 +1004,7 @@ export function updateTractorBlade(
 export function ensureTractorBrushState(v: Vehicle): void {
   if (!isTractorWithBrush(v)) return;
   if (v.tractorBrushPos === undefined || !Number.isFinite(v.tractorBrushPos)) v.tractorBrushPos = 0.14;
-  if (v.tractorBrushAngle === undefined || !Number.isFinite(v.tractorBrushAngle)) {
-    v.tractorBrushAngle = TRACTOR_BRUSH_SPECS.defaultAngleNorm;
-  }
   v.tractorBrushPos = clamp01(v.tractorBrushPos);
-  v.tractorBrushAngle = clampNegPos(v.tractorBrushAngle);
-}
-
-export function cycleTractorBrushAngle(v: Vehicle, player?: Player | null): void {
-  if (!isTractorWithBrush(v)) return;
-  ensureTractorBrushState(v);
-  const cur = v.tractorBrushAngle ?? TRACTOR_BRUSH_SPECS.defaultAngleNorm;
-  const next = cur > 0.35 ? 0 : cur < -0.35 ? 1 : -1;
-  v.tractorBrushAngle = next;
-  sound.playHydraulicHiss(0.18);
-  if (player && player.currentVehicleId === v.id) {
-    const label = next > 0 ? '+28° (вправо)' : next < 0 ? '-28° (влево)' : '0° (прямо)';
-    addPlayerNotification(player, `Угол поворота задней щётки: ${label}`, 'info');
-  }
 }
 
 export function toggleTractorBrushWork(v: Vehicle, player?: Player | null): void {
@@ -1061,7 +1043,6 @@ export interface TractorBrushGeometry {
   brushWidthPx: number;
   effSweepWidthPx: number;
   brushPos: number;
-  brushAngleNorm: number;
   brushYawRad: number;
   worldCenterX: number;
   worldCenterY: number;
@@ -1080,11 +1061,10 @@ export interface TractorBrushGeometry {
 export function getTractorBrushGeometry(v: Vehicle): TractorBrushGeometry {
   const halfL = (v.length || 39) / 2;
   const brushPos = clamp01(v.tractorBrushPos ?? 0.14);
-  const brushAngleNorm = clampNegPos(v.tractorBrushAngle ?? TRACTOR_BRUSH_SPECS.defaultAngleNorm);
-  const brushYawRad = brushAngleNorm * TRACTOR_BRUSH_SPECS.maxAngleRad;
+  const brushYawRad = TRACTOR_BRUSH_SPECS.fixedAngleRad;
   const brushWidthPx = TRACTOR_BRUSH_SPECS.widthPx;
   const halfBW = brushWidthPx * 0.5;
-  // Clear rear 15.5R38 tires cleanly even when brush is angled at 28 deg
+  // Clear rear 15.5R38 tires cleanly at the fixed 28 deg sweep angle
   const brushLocalX = -halfL - 6.4 - brushPos * 0.45;
   const cosV = Math.cos(v.angle || 0);
   const sinV = Math.sin(v.angle || 0);
@@ -1105,9 +1085,9 @@ export function getTractorBrushGeometry(v: Vehicle): TractorBrushGeometry {
   const [worldLeftTipX, worldLeftTipY] = localToWorld(leftTipLX, leftTipLY);
   const [worldRightTipX, worldRightTipY] = localToWorld(rightTipLX, rightTipLY);
 
-  const sideDischargeSign = Math.abs(brushAngleNorm) < 0.08 ? 0 : Math.sign(brushAngleNorm);
-  const edgeDirLX = -sinB * (sideDischargeSign || 1);
-  const edgeDirLY = cosB * (sideDischargeSign || 1);
+  const sideDischargeSign = 1;
+  const edgeDirLX = -sinB;
+  const edgeDirLY = cosB;
   const worldDischargeX = cosV * edgeDirLX - sinV * edgeDirLY;
   const worldDischargeY = sinV * edgeDirLX + cosV * edgeDirLY;
 
@@ -1120,7 +1100,6 @@ export function getTractorBrushGeometry(v: Vehicle): TractorBrushGeometry {
     brushWidthPx,
     effSweepWidthPx,
     brushPos,
-    brushAngleNorm,
     brushYawRad,
     worldCenterX,
     worldCenterY,

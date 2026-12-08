@@ -1178,7 +1178,6 @@ export interface Vehicle {
   _tractorBladePrevY?: number;      // Previous blade center Y for continuous swath bridging
   // MTZ Tractor Rear 3-Point Hitch Rotary Sweeper Brush (Подметальная щётка МК-454)
   tractorBrushPos?: number;         // 0.0 raised transport .. 1.0 lowered brushing ground
-  tractorBrushAngle?: number;       // -1.0 (-28 deg left) .. 0.0 (straight) .. +1.0 (+28 deg right)
   _tractorBrushPosVel?: number;     // Transient lift hydraulic cylinder velocity (1/s)
   _tractorBrushSpinAngle?: number;  // Continuous drum bristle rotation angle (rad, driven by PTO/ВОМ)
   _tractorBrushLoad?: number;       // 0..1 snow/dust bristles load
