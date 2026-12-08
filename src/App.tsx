@@ -163,7 +163,7 @@ import { GameLoadingScreen, type LoadingScreenState } from './components/GameLoa
 import { VehicleBoardMenu } from './components/VehicleBoardMenu';
 import { PerfBadge } from './components/PerfBadge';
 import { autoTuneGraphicsOnFirstRun } from './graphicsSettings';
-import { loadTouchUiScale, nextTouchUiScale, saveTouchUiScale } from './touchUiScale';
+import { loadTouchUiScale, saveTouchUiScale } from './touchUiScale';
 import { TimeScaleButton, SlowMotionIndicator, DEFAULT_SLOW_SCALE } from './components/TimeScaleControl';
 import { PauseMenu, type PauseSessionInfo } from './components/PauseMenu';
 import { getVehicleCatalogItem } from './vehicleCatalog';
@@ -419,12 +419,9 @@ export default function App() {
   // 0 = auto (sized from the screen), otherwise a fixed multiplier chosen by the player
   const [touchUiScale, setTouchUiScale] = useState<number>(loadTouchUiScale);
 
-  const handleCycleTouchScale = useCallback(() => {
-    setTouchUiScale((prev) => {
-      const next = nextTouchUiScale(prev);
-      saveTouchUiScale(next);
-      return next;
-    });
+  const handleSetTouchScale = useCallback((value: number) => {
+    setTouchUiScale(value);
+    saveTouchUiScale(value);
   }, []);
   const [timeScale, setTimeScale] = useState<number>(1.0);
   const timeScaleRef = useRef<number>(1.0);
@@ -9279,7 +9276,6 @@ export default function App() {
             onToggleRoadTrainLights={handleToggleRoadTrainLights}
             tractorBrakeLatch={playerCar?.tractorBrakeLatch !== false}
             uiScale={touchUiScale}
-            onCycleUiScale={handleCycleTouchScale}
             onToggleTransferCase={() => {
               inputRef.current.transferCaseToggle = true;
             }}
@@ -10614,6 +10610,8 @@ export default function App() {
               localStorage.setItem('city_sim_game_settings', JSON.stringify(newSettings));
             } catch {}
           }}
+          touchUiScale={touchUiScale}
+          onSetTouchUiScale={handleSetTouchScale}
           onResume={() => setIsPauseMenuOpen(false)}
           onSave={() => {
             handleCreateSave();
