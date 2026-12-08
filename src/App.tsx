@@ -1409,6 +1409,7 @@ export default function App() {
         tractorBladeAngle: v.tractorBladeAngle,
         tractorBladeFloat: v.tractorBladeFloat,
         tractorBrushPos: v.tractorBrushPos,
+        tractorBrushAngle: v.tractorBrushAngle,
         hasGBO: v.hasGBO,
         tractorBrakeLatch: v.tractorBrakeLatch,
         hasRearviewCamera: v.hasRearviewCamera,
@@ -1705,7 +1706,8 @@ export default function App() {
             tractorBladePos: sv.tractorBladePos,
             tractorBladeAngle: sv.tractorBladeAngle,
             tractorBladeFloat: sv.tractorBladeFloat,
-            tractorBrushPos: sv.tractorBrushPos
+            tractorBrushPos: sv.tractorBrushPos,
+            tractorBrushAngle: sv.tractorBrushAngle
           } as Vehicle;
           (v as any).playerOwned = sv.playerOwned ?? (sv.ownerId === 'player');
           (v as any).isSpawnedByPlayer = sv.isSpawnedByPlayer ?? (sv.ownerId === 'player');
@@ -1772,6 +1774,7 @@ export default function App() {
           if (sv.tractorBladeAngle !== undefined) v.tractorBladeAngle = sv.tractorBladeAngle;
           if (sv.tractorBladeFloat !== undefined) v.tractorBladeFloat = sv.tractorBladeFloat;
           if (sv.tractorBrushPos !== undefined) v.tractorBrushPos = sv.tractorBrushPos;
+          if (sv.tractorBrushAngle !== undefined) v.tractorBrushAngle = sv.tractorBrushAngle;
           ensureTractorBladeState(v);
           ensureTractorBrushState(v);
           if (sv.hasGBO !== undefined) v.hasGBO = sv.hasGBO;
