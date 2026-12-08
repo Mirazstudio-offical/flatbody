@@ -17,6 +17,7 @@ import { hasPtoDrive, isPtoOn, togglePto } from '../ptoSystem';
 import {
   TRACTOR_BLADE_SPECS,
   TRACTOR_BRUSH_SPECS,
+  cycleTractorBrushAngle,
   ensureTractorBladeState,
   ensureTractorBrushState,
   getTractorBladeGeometry,
@@ -210,6 +211,11 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
   const heightText = geom ? (geom.bladeHeightCm > 0 ? `+${geom.bladeHeightCm} см` : `${geom.bladeHeightCm} см`) : '';
 
   const brushPct = brushGeom ? Math.round(brushGeom.brushPos * 100) : 0;
+  const brushAngleDeg = brushGeom
+    ? Math.round(brushGeom.brushAngleNorm * TRACTOR_BRUSH_SPECS.maxAngleDeg)
+    : TRACTOR_BRUSH_SPECS.maxAngleDeg;
+  const brushAngleText =
+    brushAngleDeg === 0 ? '0°' : brushAngleDeg > 0 ? `+${brushAngleDeg}°` : `${brushAngleDeg}°`;
   const brushHeightText = brushGeom
     ? (brushGeom.brushHeightCm > 0 ? `+${brushGeom.brushHeightCm} см` : 'контакт')
     : '';
@@ -253,6 +259,12 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
   const handleBrushToggle = () => {
     if (!isRunning || !hasBrush) return;
     toggleTractorBrushWork(veh, player);
+    onForceUpdate?.();
+  };
+
+  const handleBrushAngleCycle = () => {
+    if (!hasBrush) return;
+    cycleTractorBrushAngle(veh, player);
     onForceUpdate?.();
   };
 
@@ -320,6 +332,15 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
               </button>
               <button
                 type="button"
+                className={`tc-tp-btn${brushAngleDeg !== 0 ? ' is-active' : ''}`}
+                onClick={handleBrushAngleCycle}
+                title={`Поворот щётки (${brushAngleText})`}
+                aria-label={`Поворот щётки ${brushAngleText}`}
+              >
+                <RotateCw />
+              </button>
+              <button
+                type="button"
                 className={`tc-tp-btn${ptoOn ? ' is-active' : ''}`}
                 onClick={handlePtoToggle}
                 title="Привод ВОМ для щётки"
@@ -376,7 +397,7 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
 
   const collapsedSummary = [
     hasBlade && geom ? `Отвал ${heightText} · ${swivelText}` : null,
-    hasBrush && brushGeom ? `Щётка ${brushHeightText}` : null,
+    hasBrush && brushGeom ? `Щётка ${brushHeightText} · ${brushAngleText}` : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -541,10 +562,14 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
             <div className={`tc-bar ${brushGeom.isBrushingGround ? 'is-amber' : ''}`}>
               <i style={{ width: `${Math.max(4, brushPct)}%` }} />
             </div>
-            <div className="tc-stats" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+            <div className="tc-stats">
               <div className="tc-stat">
                 <span>Навеска</span>
                 <b>{brushGeom.isBrushingGround ? 'Опущена' : `+${brushGeom.brushHeightCm} см`}</b>
+              </div>
+              <div className="tc-stat">
+                <span>Угол</span>
+                <b>{brushAngleText}</b>
               </div>
               <div className="tc-stat">
                 <span>ВОМ</span>
@@ -590,6 +615,17 @@ export const TractorBladeHUD: React.FC<TractorBladeHUDProps> = ({
               <Cog />
               <span>ВОМ</span>
               {ptoKey && <span className="tc-cap">{ptoKey}</span>}
+            </button>
+          </div>
+          <div className="tc-row" style={{ gridTemplateColumns: '1fr' }}>
+            <button
+              type="button"
+              className={`tc-key${brushAngleDeg !== 0 ? ' is-on' : ''}`}
+              onClick={handleBrushAngleCycle}
+              title="Поворот рамы щётки МК-454 (+28° / 0° / -28°)"
+            >
+              <RotateCw />
+              <span>Угол щётки: {brushAngleText}</span>
             </button>
           </div>
         </div>

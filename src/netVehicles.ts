@@ -20,6 +20,7 @@ export interface NetParkedVehicle {
   tractorBladeAngle?: number;
   tractorBladeFloat?: boolean;
   tractorBrushPos?: number;
+  tractorBrushAngle?: number;
   isPtoActive?: boolean;
   hoodOpen?: boolean;
   isParked?: boolean;
@@ -61,6 +62,7 @@ export function applyParkedStates(
     if (src.tractorBladeAngle !== undefined) dst.tractorBladeAngle = src.tractorBladeAngle;
     if (src.tractorBladeFloat !== undefined) dst.tractorBladeFloat = src.tractorBladeFloat;
     if (src.tractorBrushPos !== undefined) dst.tractorBrushPos = src.tractorBrushPos;
+    if (src.tractorBrushAngle !== undefined) dst.tractorBrushAngle = src.tractorBrushAngle;
     if (src.isPtoActive !== undefined) dst.isPtoActive = src.isPtoActive;
     if (src.hoodOpen !== undefined && dst.engineState) dst.engineState.hoodOpen = src.hoodOpen;
     if (src.isParked !== undefined) dst.isParked = src.isParked;

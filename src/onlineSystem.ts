@@ -37,6 +37,7 @@ export interface RemoteVehicleState {
   tractorBladeAngle?: number;
   tractorBladeFloat?: boolean;
   tractorBrushPos?: number;
+  tractorBrushAngle?: number;
   isPtoActive?: boolean;
   hoodOpen?: boolean;
   
@@ -3436,6 +3437,7 @@ class OnlineManager {
         tractorBladeAngle: veh.tractorBladeAngle !== undefined ? r2(veh.tractorBladeAngle) : undefined,
         tractorBladeFloat: veh.tractorBladeFloat ? true : undefined,
         tractorBrushPos: veh.tractorBrushPos !== undefined ? r2(veh.tractorBrushPos) : undefined,
+        tractorBrushAngle: veh.tractorBrushAngle !== undefined ? r2(veh.tractorBrushAngle) : undefined,
         isPtoActive: veh.isPtoActive ? true : undefined
       };
 
@@ -3681,7 +3683,7 @@ class OnlineManager {
                 roofLightbarId: v.roofLightbarId, liveryId: v.liveryId, frontAttachmentId: v.frontAttachmentId,
                 rearAttachmentId: v.rearAttachmentId,
                 tractorBladePos: v.tractorBladePos, tractorBladeAngle: v.tractorBladeAngle, tractorBladeFloat: v.tractorBladeFloat,
-                tractorBrushPos: v.tractorBrushPos, isPtoActive: v.isPtoActive,
+                tractorBrushPos: v.tractorBrushPos, tractorBrushAngle: v.tractorBrushAngle, isPtoActive: v.isPtoActive,
                 hoodOpen: !!v.engineState?.hoodOpen,
                 isTrailer: v.isTrailer, trailerId: v.trailerId, towedById: v.towedById,
                 damage: v.damage
@@ -4323,6 +4325,7 @@ class OnlineManager {
             tractorBladeAngle: vs.tractorBladeAngle,
             tractorBladeFloat: vs.tractorBladeFloat,
             tractorBrushPos: vs.tractorBrushPos,
+            tractorBrushAngle: vs.tractorBrushAngle,
             isPtoActive: vs.isPtoActive
           };
           (veh as any).isRemoteControlled = true;
@@ -4400,6 +4403,7 @@ class OnlineManager {
         if (vs.tractorBladeAngle !== undefined) veh.tractorBladeAngle = vs.tractorBladeAngle;
         if (vs.tractorBladeFloat !== undefined) veh.tractorBladeFloat = vs.tractorBladeFloat;
         if (vs.tractorBrushPos !== undefined) veh.tractorBrushPos = vs.tractorBrushPos;
+        if (vs.tractorBrushAngle !== undefined) veh.tractorBrushAngle = vs.tractorBrushAngle;
         if (vs.isPtoActive !== undefined) veh.isPtoActive = vs.isPtoActive;
         if (vs.hoodOpen !== undefined && veh.engineState) veh.engineState.hoodOpen = vs.hoodOpen;
 

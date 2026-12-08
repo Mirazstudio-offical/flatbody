@@ -852,100 +852,141 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
       const bGeom = getTractorBrushGeometry(car);
       const bPos = bGeom.brushPos;
       const bX = bGeom.brushLocalX;
+      const bYaw = bGeom.brushYawRad;
+      const cosB = Math.cos(bYaw);
+      const sinB = Math.sin(bYaw);
       const halfBW = TRACTOR_BRUSH_SPECS.widthPx * 0.5;
       const brushDrumR = 2.05;
       const hitchPivotX = rX + 0.6;
-      const frameX = bX + 2.4;
+      const swivelPinX = bX + 3.0;
+
+      const toBrushChassis = (bx: number, by: number): Pt => [
+        bX + bx * cosB - by * sinB,
+        bx * sinB + by * cosB,
+      ];
 
       // Ground drop-shadow shifts slightly backward when raised in transport position
       const shadowShift = (1 - bPos) * 1.95;
       ctx.save();
-      ctx.globalAlpha = 0.26 + bPos * 0.14;
+      ctx.globalAlpha = 0.24 + bPos * 0.14;
       fillPoly(
         ctx,
         [
-          [bX - brushDrumR - 1.1 - shadowShift, -halfBW - 0.8],
-          [bX + brushDrumR + 0.9 - shadowShift, -halfBW - 0.8],
-          [bX + brushDrumR + 0.9 - shadowShift, halfBW + 0.8],
-          [bX - brushDrumR - 1.1 - shadowShift, halfBW + 0.8],
+          toBrushChassis(-brushDrumR - 2.6 - shadowShift, -halfBW - 0.8),
+          toBrushChassis(brushDrumR + 0.9 - shadowShift, -halfBW - 0.8),
+          toBrushChassis(brushDrumR + 0.9 - shadowShift, halfBW + 0.8),
+          toBrushChassis(-brushDrumR - 2.6 - shadowShift, halfBW + 0.8),
         ],
         '#020617',
         deform
       );
       ctx.restore();
 
-      // НУ-2 Hitch A-frame arms + Top link + Yellow corrugated PTO shaft (кардан ВОМ)
+      // НУ-2 Hitch A-frame arms + Top link + Yellow corrugated PTO shaft (кардан ВОМ) + Swivel Turntable
       for (const side of [-1, 1] as const) {
-        strokePoly(ctx, [[hitchPivotX, side * halfW * 0.30], [frameX, side * halfBW * 0.46]], '#1e293b', 1.25, deform);
-        strokePoly(ctx, [[hitchPivotX, side * halfW * 0.30], [frameX, side * halfBW * 0.46]], '#64748b', 0.55, deform);
-        drawDeformedDot(ctx, frameX, side * halfBW * 0.46, 0.45, '#e2e8f0', deform);
+        strokePoly(ctx, [[hitchPivotX, side * halfW * 0.30], [swivelPinX, side * 2.2]], '#1e293b', 1.25, deform);
+        strokePoly(ctx, [[hitchPivotX, side * halfW * 0.30], [swivelPinX, side * 2.2]], '#64748b', 0.55, deform);
+        drawDeformedDot(ctx, swivelPinX, side * 2.2, 0.45, '#e2e8f0', deform);
       }
-      strokePoly(ctx, [[hitchPivotX, 0], [frameX, 0]], '#d97706', 1.1, deform);
-      strokePoly(ctx, [[hitchPivotX + 0.4, 0], [frameX - 0.3, 0]], '#fbbf24', 0.55, deform);
+      strokePoly(ctx, [[hitchPivotX, 0], [swivelPinX, 0]], '#d97706', 1.1, deform);
+      strokePoly(ctx, [[hitchPivotX + 0.4, 0], [swivelPinX - 0.25, 0]], '#fbbf24', 0.55, deform);
 
-      // Central bevel gearbox + steel frame beam behind hitch
-      drawRoundedBox(ctx, frameX - 1.5, -1.65, frameX + 1.0, 1.65, 0.32, '#1e293b', deform, '#090d16', 0.42);
-      strokePoly(ctx, [[frameX - 0.6, -halfBW * 0.88], [frameX - 0.6, halfBW * 0.88]], '#334155', 1.15, deform);
-
-      // Twin trailing pneumatic caster support wheels (опорные колёса)
-      for (const side of [-1, 1] as const) {
-        const wY = side * (halfBW * 0.58);
-        const wX = frameX + 0.55;
-        strokePoly(ctx, [[frameX, wY], [wX, wY]], '#475569', 0.72, deform);
-        drawRoundedBox(ctx, wX - 1.05, wY - 0.55, wX + 0.75, wY + 0.55, 0.32, '#111827', deform, '#020617', 0.3);
-        drawRoundedBox(ctx, wX - 0.65, wY - 0.25, wX + 0.35, wY + 0.25, 0.16, '#94a3b8', deform);
-      }
-
-      // Cylindrical Polypropylene Bristle Drum + Helical Rotating Rings driven by PTO
-      const drumX1 = bX - brushDrumR;
-      const drumX2 = bX + brushDrumR;
-      drawRoundedBox(
+      // Central swivel turntable quadrant + bevel gearbox mounted on rotated brush beam
+      drawDeformedDot(ctx, swivelPinX, 0, 1.15, '#1e293b', deform, '#090d16', 0.4);
+      drawDeformedDot(ctx, swivelPinX, 0, 0.48, '#f59e0b', deform);
+      fillPoly(
         ctx,
-        drumX1,
-        -halfBW,
-        drumX2,
-        halfBW,
-        0.75,
+        [
+          toBrushChassis(0.8, -1.6),
+          toBrushChassis(3.4, -1.4),
+          toBrushChassis(3.4, 1.4),
+          toBrushChassis(0.8, 1.6),
+        ],
+        '#1e293b',
+        deform,
+        '#090d16',
+        0.42
+      );
+      strokePoly(ctx, [toBrushChassis(2.1, -halfBW * 0.86), toBrushChassis(2.1, halfBW * 0.86)], '#334155', 1.15, deform);
+      strokePoly(ctx, [toBrushChassis(2.1, -halfBW * 0.86), toBrushChassis(0.2, -halfBW * 0.92)], '#334155', 1.0, deform);
+      strokePoly(ctx, [toBrushChassis(2.1, halfBW * 0.86), toBrushChassis(0.2, halfBW * 0.92)], '#334155', 1.0, deform);
+
+      // Cylindrical Polypropylene Bristle Drum + Helical Rotating Rings driven by PTO (rotated with brush angle)
+      const drumPts: Pt[] = [
+        toBrushChassis(-brushDrumR, -halfBW),
+        toBrushChassis(brushDrumR, -halfBW),
+        toBrushChassis(brushDrumR, halfBW),
+        toBrushChassis(-brushDrumR, halfBW),
+      ];
+      fillPoly(
+        ctx,
+        drumPts,
         bPos >= TRACTOR_BRUSH_SPECS.groundContactThreshold ? '#d97706' : '#b45309',
         deform,
         '#451a03',
-        0.42
+        0.45
       );
-      // Animated helical bristle stripes rotating cleanly across the drum face
+      // Animated helical bristle stripes rotating cleanly across the angled drum face
       const spinPhase = ((car._tractorBrushSpinAngle ?? 0) / (Math.PI * 2)) % 1;
       const stripeCount = 9;
       for (let i = 0; i < stripeCount; i++) {
         const u = -0.88 + (i / (stripeCount - 1)) * 1.76;
         const yB = u * halfBW;
         const bandShift = Math.sin(spinPhase * Math.PI * 2 + i * 0.9) * (brushDrumR * 0.62);
-        const cxStrip = bX + bandShift;
         const isLit = Math.cos(spinPhase * Math.PI * 2 + i * 0.9) > 0;
         strokePoly(
           ctx,
-          [[cxStrip - 0.7, yB - 0.55], [cxStrip + 0.7, yB + 0.55]],
+          [toBrushChassis(bandShift - 0.7, yB - 0.55), toBrushChassis(bandShift + 0.7, yB + 0.55)],
           isLit ? '#fef3c7' : '#78350f',
           0.55,
           deform
         );
       }
 
-      // Right chain-drive casing & left side bearing cheek
-      drawRoundedBox(ctx, bX - 1.4, -halfBW - 0.65, bX + 1.4, -halfBW + 0.35, 0.28, '#1e293b', deform, '#090d16', 0.35);
-      drawRoundedBox(ctx, bX - 1.65, halfBW - 0.35, bX + 1.65, halfBW + 0.95, 0.32, '#ea580c', deform, '#431407', 0.4);
+      // Left bearing cheek & right chain-drive casing
+      fillPoly(
+        ctx,
+        [
+          toBrushChassis(-1.4, -halfBW - 0.65),
+          toBrushChassis(1.4, -halfBW - 0.65),
+          toBrushChassis(1.4, -halfBW + 0.35),
+          toBrushChassis(-1.4, -halfBW + 0.35),
+        ],
+        '#1e293b',
+        deform,
+        '#090d16',
+        0.35
+      );
+      fillPoly(
+        ctx,
+        [
+          toBrushChassis(-1.65, halfBW - 0.35),
+          toBrushChassis(1.65, halfBW - 0.35),
+          toBrushChassis(1.65, halfBW + 0.95),
+          toBrushChassis(-1.65, halfBW + 0.95),
+        ],
+        '#ea580c',
+        deform,
+        '#431407',
+        0.4
+      );
 
       // Municipal Orange Half-Wrap Steel Protective Shroud Over Top-Rear of Drum
-      const shroudGrad = ctx.createLinearGradient(bX - 0.55, 0, bX + 2.1, 0);
+      const [g1x, g1y] = toBrushChassis(-0.6, 0);
+      const [g2x, g2y] = toBrushChassis(2.1, 0);
+      const shroudGrad = ctx.createLinearGradient(g1x, g1y, g2x, g2y);
       shroudGrad.addColorStop(0.0, '#ea580c');
       shroudGrad.addColorStop(0.32, '#fb923c');
       shroudGrad.addColorStop(0.72, '#ea580c');
       shroudGrad.addColorStop(1.0, '#c2410c');
-      drawRoundedBox(
+      fillPoly(
         ctx,
-        bX - 0.55,
-        -halfBW - 0.35,
-        bX + 2.1,
-        halfBW + 0.35,
-        0.42,
+        [
+          toBrushChassis(-0.55, -halfBW - 0.35),
+          toBrushChassis(2.1, -halfBW - 0.35),
+          toBrushChassis(2.1, halfBW + 0.35),
+          toBrushChassis(-0.55, halfBW + 0.35),
+        ],
         shroudGrad,
         deform,
         '#431407',
@@ -953,23 +994,60 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
       );
       // Hazard reflective white-red tips on shroud ends
       for (const side of [-1, 1] as const) {
-        drawRoundedBox(
+        const yIn = side < 0 ? -halfBW - 0.25 : halfBW - 1.5;
+        const yOut = side < 0 ? -halfBW + 1.5 : halfBW + 0.25;
+        fillPoly(
           ctx,
-          bX - 0.4,
-          side < 0 ? -halfBW - 0.25 : halfBW - 1.5,
-          bX + 1.9,
-          side < 0 ? -halfBW + 1.5 : halfBW + 0.25,
-          0.2,
+          [
+            toBrushChassis(-0.4, yIn),
+            toBrushChassis(1.9, yIn),
+            toBrushChassis(1.9, yOut),
+            toBrushChassis(-0.4, yOut),
+          ],
           '#f8fafc',
           deform
         );
         strokePoly(
           ctx,
-          [[bX + 0.1, side * (halfBW - 0.9)], [bX + 1.4, side * (halfBW - 0.2)]],
+          [toBrushChassis(0.1, side * (halfBW - 0.9)), toBrushChassis(1.4, side * (halfBW - 0.2))],
           '#dc2626',
           0.72,
           deform
         );
+      }
+
+      // Twin Trailing Swivel Caster Support Wheels (опорные рояльные колёса за щёткой)
+      for (const side of [-1, 1] as const) {
+        const wY = side * (halfBW * 0.58);
+        // Steel outrigger bracket extending cleanly backward past the orange shroud
+        strokePoly(ctx, [toBrushChassis(-0.2, wY), toBrushChassis(-3.2, wY)], '#090d16', 1.25, deform);
+        strokePoly(ctx, [toBrushChassis(-0.2, wY), toBrushChassis(-3.2, wY)], '#475569', 0.65, deform);
+        // Vertical swivel spindle head + trailing caster fork
+        const [pivX, pivY] = toBrushChassis(-2.7, wY);
+        drawDeformedDot(ctx, pivX, pivY, 0.52, '#cbd5e1', deform, '#090d16', 0.25);
+        // Trailing pneumatic rubber caster wheel behind spindle (aligned rearward)
+        const wheelPoly: Pt[] = [
+          toBrushChassis(-4.9, wY - 0.72),
+          toBrushChassis(-2.5, wY - 0.72),
+          toBrushChassis(-2.5, wY + 0.72),
+          toBrushChassis(-4.9, wY + 0.72),
+        ];
+        fillPoly(ctx, wheelPoly, '#0f172a', deform, '#020617', 0.35);
+        // Bright steel hub / rim + fork cheek visible across center of caster tire
+        fillPoly(
+          ctx,
+          [
+            toBrushChassis(-4.2, wY - 0.36),
+            toBrushChassis(-3.1, wY - 0.36),
+            toBrushChassis(-3.1, wY + 0.36),
+            toBrushChassis(-4.2, wY + 0.36),
+          ],
+          '#cbd5e1',
+          deform,
+          '#334155',
+          0.2
+        );
+        strokePoly(ctx, [toBrushChassis(-3.65, wY - 0.85), toBrushChassis(-3.65, wY + 0.85)], '#64748b', 0.48, deform);
       }
     }
     return;
