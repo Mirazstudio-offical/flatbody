@@ -35,6 +35,8 @@ export const TRACTOR_BLADE_SPECS = {
 export const TRACTOR_BRUSH_SPECS = {
   widthMm: 2000,
   widthPx: 20.0,
+  fixedAngleDeg: 28,
+  fixedAngleRad: (28 * Math.PI) / 180, // Fixed factory sweep angle (+28 deg to right road shoulder, non-swivelable)
   maxLiftCm: 38,
   groundContactThreshold: 0.56,
   workTargetPos: 0.84,
@@ -1039,13 +1041,18 @@ export function toggleTractorBrushWork(v: Vehicle, player?: Player | null): void
 export interface TractorBrushGeometry {
   brushLocalX: number;
   brushWidthPx: number;
+  effSweepWidthPx: number;
   brushPos: number;
+  brushYawRad: number;
   worldCenterX: number;
   worldCenterY: number;
   worldLeftTipX: number;
   worldLeftTipY: number;
   worldRightTipX: number;
   worldRightTipY: number;
+  sideDischargeSign: number;
+  worldDischargeX: number;
+  worldDischargeY: number;
   brushHeightCm: number;
   isBrushingGround: boolean;
   spinAngle: number;
@@ -1054,32 +1061,55 @@ export interface TractorBrushGeometry {
 export function getTractorBrushGeometry(v: Vehicle): TractorBrushGeometry {
   const halfL = (v.length || 39) / 2;
   const brushPos = clamp01(v.tractorBrushPos ?? 0.14);
+  const brushYawRad = TRACTOR_BRUSH_SPECS.fixedAngleRad;
   const brushWidthPx = TRACTOR_BRUSH_SPECS.widthPx;
   const halfBW = brushWidthPx * 0.5;
-  // Lowering arcs slightly outward from tractor rear hitch
-  const brushLocalX = -halfL - 5.2 - brushPos * 0.45;
+  // Clear rear 15.5R38 tires cleanly at the fixed 28 deg sweep angle
+  const brushLocalX = -halfL - 6.4 - brushPos * 0.45;
   const cosV = Math.cos(v.angle || 0);
   const sinV = Math.sin(v.angle || 0);
-  const worldCenterX = v.x + brushLocalX * cosV;
-  const worldCenterY = v.y + brushLocalX * sinV;
-  // Local lateral axis: (-sinV, cosV)
-  const worldLeftTipX = worldCenterX + halfBW * sinV;
-  const worldLeftTipY = worldCenterY - halfBW * cosV;
-  const worldRightTipX = worldCenterX - halfBW * sinV;
-  const worldRightTipY = worldCenterY + halfBW * cosV;
+  const cosB = Math.cos(brushYawRad);
+  const sinB = Math.sin(brushYawRad);
+
+  const localToWorld = (lx: number, ly: number): [number, number] => [
+    v.x + cosV * lx - sinV * ly,
+    v.y + sinV * lx + cosV * ly,
+  ];
+
+  const leftTipLX = brushLocalX - sinB * (-halfBW);
+  const leftTipLY = cosB * (-halfBW);
+  const rightTipLX = brushLocalX - sinB * halfBW;
+  const rightTipLY = cosB * halfBW;
+
+  const [worldCenterX, worldCenterY] = localToWorld(brushLocalX, 0);
+  const [worldLeftTipX, worldLeftTipY] = localToWorld(leftTipLX, leftTipLY);
+  const [worldRightTipX, worldRightTipY] = localToWorld(rightTipLX, rightTipLY);
+
+  const sideDischargeSign = 1;
+  const edgeDirLX = -sinB;
+  const edgeDirLY = cosB;
+  const worldDischargeX = cosV * edgeDirLX - sinV * edgeDirLY;
+  const worldDischargeY = sinV * edgeDirLX + cosV * edgeDirLY;
+
+  const effSweepWidthPx = brushWidthPx * Math.max(0.75, cosB);
   const isBrushingGround = brushPos >= TRACTOR_BRUSH_SPECS.groundContactThreshold;
   const clearanceFrac = clamp01(1 - brushPos / TRACTOR_BRUSH_SPECS.groundContactThreshold);
   const brushHeightCm = isBrushingGround ? 0 : Math.round(clearanceFrac * TRACTOR_BRUSH_SPECS.maxLiftCm);
   return {
     brushLocalX,
     brushWidthPx,
+    effSweepWidthPx,
     brushPos,
+    brushYawRad,
     worldCenterX,
     worldCenterY,
     worldLeftTipX,
     worldLeftTipY,
     worldRightTipX,
     worldRightTipY,
+    sideDischargeSign,
+    worldDischargeX,
+    worldDischargeY,
     brushHeightCm,
     isBrushingGround,
     spinAngle: v._tractorBrushSpinAngle ?? 0,
@@ -1111,13 +1141,12 @@ export function computeTractorBrushPhysicsModifiers(
   );
   const speed = vehicle.speed || 0;
   const ptoOn = hasPtoDrive(vehicle);
-  // Active PTO sweeping bristles push lightly forward/reduce drag; dragged unpowered brush creates noticeable drag
   const baseDrag = ptoOn ? 0.12 + depthFrac * 0.16 : 0.34 + depthFrac * 0.28;
   const speedFactor = Math.min(1.0, Math.abs(speed) / 14);
   const longitudinalDragN =
     Math.sign(speed) * speedFactor * vehicleMassKg * 9.81 * baseDrag;
-  // Mounted at slight sweep angle toward right discharge edge -> tiny corrective yaw
-  const yawMoment = ptoOn ? Math.sign(speed) * speedFactor * 420 : 0;
+  const yawMoment =
+    ptoOn && geom.sideDischargeSign !== 0 ? Math.sign(speed) * speedFactor * geom.sideDischargeSign * 420 : 0;
   const maxCrawlPxS = ptoOn ? 115 : 88;
   return { longitudinalDragN, yawMoment, maxCrawlPxS };
 }
@@ -1187,9 +1216,10 @@ export function updateTractorBrush(
   const cosV = Math.cos(vehicle.angle || 0);
   const sinV = Math.sin(vehicle.angle || 0);
   const dirSign = vehSpeed >= 0 ? 1 : -1;
-  // Sweeper angle discharges debris cleanly to the right road shoulder: (-sinV, cosV)
-  const rightX = -sinV;
-  const rightY = cosV;
+  const dischargeTipX = geom.sideDischargeSign < 0 ? geom.worldLeftTipX : geom.worldRightTipX;
+  const dischargeTipY = geom.sideDischargeSign < 0 ? geom.worldLeftTipY : geom.worldRightTipY;
+  const dischargeDirX = geom.sideDischargeSign !== 0 ? geom.worldDischargeX : -sinV;
+  const dischargeDirY = geom.sideDischargeSign !== 0 ? geom.worldDischargeY : cosV;
 
   const surfC = getSurfaceAt ? getSurfaceAt(geom.worldCenterX, geom.worldCenterY).type : 'asphalt';
   const weather = getEffectiveWeatherWeights(world);
@@ -1201,7 +1231,7 @@ export function updateTractorBrush(
 
   // 1. Disperse/dry puddles
   if (world.puddles && world.puddles.length > 0) {
-    const reach = geom.brushWidthPx * 0.56;
+    const reach = geom.effSweepWidthPx * 0.56;
     for (let i = world.puddles.length - 1; i >= 0; i--) {
       const p = world.puddles[i];
       const maxR = Math.max(p.radiusX, p.radiusY);
@@ -1211,10 +1241,10 @@ export function updateTractorBrush(
         p.radiusY = Math.max(0, p.radiusY - shrink * 0.85);
         if (world.particles && world.particles.length < 420 && Math.random() < 0.45) {
           world.particles.push({
-            x: geom.worldRightTipX,
-            y: geom.worldRightTipY,
-            vx: rightX * (20 + Math.random() * 18) + (Math.random() - 0.5) * 10,
-            vy: rightY * (20 + Math.random() * 18) + (Math.random() - 0.5) * 10,
+            x: dischargeTipX,
+            y: dischargeTipY,
+            vx: dischargeDirX * (20 + Math.random() * 18) + (Math.random() - 0.5) * 10,
+            vy: dischargeDirY * (20 + Math.random() * 18) + (Math.random() - 0.5) * 10,
             radius: 1.5 + Math.random() * 1.6,
             color: '#93c5fd',
             alpha: 0.68,
@@ -1282,7 +1312,7 @@ export function updateTractorBrush(
   vehicle._tractorBrushPrevY = frontY;
   vehicle._tractorBrushCooldown = 0.065;
 
-  const halfW = geom.brushWidthPx * 0.48;
+  const halfW = geom.effSweepWidthPx * 0.48;
   const segMidX = (backX + frontX) * 0.5;
   const segMidY = (backY + frontY) * 0.5;
 
@@ -1312,11 +1342,11 @@ export function updateTractorBrush(
       y1: backY,
       x2: frontX,
       y2: frontY,
-      width: geom.brushWidthPx * 0.94,
+      width: geom.effSweepWidthPx * 0.94,
       kind: 'snow_clear',
       surfaceType: surfC,
       alpha: Math.min(0.95, 0.72 + Math.max(roadSnow, groundSnow) * 0.28),
-      dischargeSide: 1,
+      dischargeSide: geom.sideDischargeSign,
       dischargeOffset: halfW + 1.5,
       bankAmount: 0,
     });
@@ -1332,10 +1362,10 @@ export function updateTractorBrush(
     const snowColor = Math.random() < 0.5 ? '#f8fafc' : '#e2e8f0';
     const dustColor = Math.random() < 0.5 ? '#9ca3af' : '#d6d3d1';
     world.particles.push({
-      x: geom.worldRightTipX + (Math.random() - 0.5) * 3,
-      y: geom.worldRightTipY + (Math.random() - 0.5) * 3,
-      vx: rightX * (24 + Math.random() * 24) - cosV * 8 + (Math.random() - 0.5) * 10,
-      vy: rightY * (24 + Math.random() * 24) - sinV * 8 + (Math.random() - 0.5) * 10,
+      x: dischargeTipX + (Math.random() - 0.5) * 3,
+      y: dischargeTipY + (Math.random() - 0.5) * 3,
+      vx: dischargeDirX * (24 + Math.random() * 24) - cosV * 8 + (Math.random() - 0.5) * 10,
+      vy: dischargeDirY * (24 + Math.random() * 24) - sinV * 8 + (Math.random() - 0.5) * 10,
       radius: hasSnow ? 1.8 + Math.random() * 1.9 : 1.4 + Math.random() * 1.6,
       color: hasSnow ? snowColor : dustColor,
       alpha: hasSnow ? 0.78 : 0.45,
