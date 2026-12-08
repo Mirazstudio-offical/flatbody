@@ -85,6 +85,9 @@ export interface PauseSettings {
 }
 
 interface PauseMenuProps {
+  /** Touch control size: 0 = auto, otherwise a fixed multiplier. Rows are hidden when the setter is absent. */
+  touchUiScale?: number;
+  onSetTouchUiScale?: (value: number) => void;
   onResume: () => void;
   onSave: () => void;
   onExitToMainMenu: () => void;
@@ -190,7 +193,8 @@ const TABS: [TabId, string][] = [['gfx', 'Графика'], ['sound', 'Звук'
 /* ------------------------------------------------------------------ */
 
 export const PauseMenu: React.FC<PauseMenuProps> = ({
-  onResume, onSave, onExitToMainMenu, onOpenPerformanceTest, onOpenCollisionTest, onOpenFriends, settings, onUpdateSettings, session, currentUser
+  onResume, onSave, onExitToMainMenu, onOpenPerformanceTest, onOpenCollisionTest, onOpenFriends, settings, onUpdateSettings, session, currentUser,
+  touchUiScale, onSetTouchUiScale
 }) => {
   const [cur, setCur] = useState<'online' | 'settings' | null>(null);
   const [entered, setEntered] = useState(false);
@@ -367,6 +371,14 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
         { t: 'hdr', l: 'Мышь' },
         { t: 'sld', l: 'Чувствительность мыши', v: local.mouseSensitivity, min: 0.5, max: 2.5, step: 0.1, fmt: v => v.toFixed(1) + '×', set: v => patchGame({ mouseSensitivity: v }) },
       ];
+      if (onSetTouchUiScale) {
+        ctrlRows.push({ t: 'hdr', l: 'Сенсорные кнопки' });
+        ctrlRows.push({
+          t: 'seg', l: 'Размер кнопок', v: touchUiScale ?? 0,
+          o: [{ v: 0, label: 'Авто' }, { v: 0.75, label: '75%' }, { v: 1, label: '100%' }, { v: 1.3, label: '130%' }, { v: 1.6, label: '160%' }],
+          set: v => onSetTouchUiScale(v)
+        });
+      }
       if (keybindNotice) {
         ctrlRows.push({ t: 'note', l: keybindNotice });
       }

@@ -5,7 +5,7 @@ import { getVehicleControlTheme, CONTROL_THEME_META } from './vehicleControlStyl
 import { SteeringWheelModel } from './SteeringWheelModel';
 import { ShiftKnobModel } from './ShiftKnobModel';
 import { getFireModeLabelRu } from '../weaponData';
-import { TOUCH_UI_AUTO, formatTouchUiScale, useTouchUiScale } from '../touchUiScale';
+import { TOUCH_UI_AUTO, useTouchUiScale } from '../touchUiScale';
 import {
   cycleWeaponFireMode,
   getActiveHeldWeapon,
@@ -91,7 +91,6 @@ interface MobileTouchControlsProps {
   onToggleRoadTrainLights?: () => void;
   tractorBrakeLatch?: boolean;
   uiScale?: number;
-  onCycleUiScale?: () => void;
   /** Crane operator cab: wheel and pedals are not used, the truck console owns the screen edges. */
   hideDriveControls?: boolean;
 }
@@ -1421,7 +1420,6 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   onToggleRoadTrainLights,
   tractorBrakeLatch = true,
   uiScale = TOUCH_UI_AUTO,
-  onCycleUiScale,
   hideDriveControls = false,
 }) => {
   const scale = useTouchUiScale(
@@ -1750,21 +1748,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         className="absolute bottom-2.5 right-2.5 sm:bottom-3 sm:right-3 pointer-events-auto flex flex-col items-end gap-1.5 z-40 touch-none origin-bottom-right"
         style={{ transform: `scale(${scale})`, ...(hideDriveControls ? { display: 'none' } : {}) }}
       >
-        {/* COMPACT TOOLBAR FOR LIGHTS, AUXILIARY & UI SCALE */}
+        {/* COMPACT TOOLBAR FOR LIGHTS & AUXILIARY */}
         {isInVehicle && (
           <div className="flex items-center gap-1.5">
-            {/* Quick UI Scale cycle badge */}
-            {onCycleUiScale && (
-              <button
-                type="button"
-                onClick={() => { triggerHaptic(10); onCycleUiScale(); }}
-                className="w-7 h-7 rounded-lg bg-[rgba(34,36,42,0.72)] border border-white/15 text-slate-300 font-mono text-[9px] font-black flex items-center justify-center active:scale-95 transition"
-                title="Размер кнопок: Авто / 100% / 130% / 160% / 75%"
-              >
-                {formatTouchUiScale(uiScale)}
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => { triggerHaptic(15); onToggleHeadlights?.(); }}
