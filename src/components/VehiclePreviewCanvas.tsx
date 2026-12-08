@@ -187,7 +187,6 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
       tractorBladePos: 0.18,
       tractorBladeAngle: 0,
       tractorBrushPos: 0.14,
-      tractorBrushAngle: 1,
       sirenOn: Boolean(roofLightbarId && roofLightbarId !== 'none'),
       sirenStrobe: 0.35,
       headlightsOn: true,

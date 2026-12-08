@@ -858,12 +858,11 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
       const halfBW = TRACTOR_BRUSH_SPECS.widthPx * 0.5;
       const brushDrumR = 2.05;
       const hitchPivotX = rX + 0.6;
-      const swivelPinX = bX + 3.0;
-
       const toBrushChassis = (bx: number, by: number): Pt => [
         bX + bx * cosB - by * sinB,
         bx * sinB + by * cosB,
       ];
+      const [frameMidX, frameMidY] = toBrushChassis(2.8, 0);
 
       // Ground drop-shadow shifts slightly backward when raised in transport position
       const shadowShift = (1 - bPos) * 1.95;
@@ -882,18 +881,17 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
       );
       ctx.restore();
 
-      // НУ-2 Hitch A-frame arms + Top link + Yellow corrugated PTO shaft (кардан ВОМ) + Swivel Turntable
+      // Rigid welded НУ-2 Hitch A-frame + Top link + Yellow corrugated PTO shaft (кардан ВОМ)
       for (const side of [-1, 1] as const) {
-        strokePoly(ctx, [[hitchPivotX, side * halfW * 0.30], [swivelPinX, side * 2.2]], '#1e293b', 1.25, deform);
-        strokePoly(ctx, [[hitchPivotX, side * halfW * 0.30], [swivelPinX, side * 2.2]], '#64748b', 0.55, deform);
-        drawDeformedDot(ctx, swivelPinX, side * 2.2, 0.45, '#e2e8f0', deform);
+        const [mountX, mountY] = toBrushChassis(2.5, side * 2.1);
+        strokePoly(ctx, [[hitchPivotX, side * halfW * 0.30], [mountX, mountY]], '#1e293b', 1.25, deform);
+        strokePoly(ctx, [[hitchPivotX, side * halfW * 0.30], [mountX, mountY]], '#64748b', 0.55, deform);
+        drawDeformedDot(ctx, mountX, mountY, 0.42, '#e2e8f0', deform);
       }
-      strokePoly(ctx, [[hitchPivotX, 0], [swivelPinX, 0]], '#d97706', 1.1, deform);
-      strokePoly(ctx, [[hitchPivotX + 0.4, 0], [swivelPinX - 0.25, 0]], '#fbbf24', 0.55, deform);
+      strokePoly(ctx, [[hitchPivotX, 0], [frameMidX, frameMidY]], '#d97706', 1.1, deform);
+      strokePoly(ctx, [[hitchPivotX + 0.4, 0], [frameMidX - 0.25, frameMidY]], '#fbbf24', 0.55, deform);
 
-      // Central swivel turntable quadrant + bevel gearbox mounted on rotated brush beam
-      drawDeformedDot(ctx, swivelPinX, 0, 1.15, '#1e293b', deform, '#090d16', 0.4);
-      drawDeformedDot(ctx, swivelPinX, 0, 0.48, '#f59e0b', deform);
+      // Fixed bevel gearbox mounted directly on the angled brush beam
       fillPoly(
         ctx,
         [
