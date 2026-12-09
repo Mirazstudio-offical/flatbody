@@ -1986,15 +1986,17 @@ export class TerrainRenderer {
         const surf = classifyGrassSurfaceFast(px, py);
         if (surf === 'none') continue;
 
-        // Blade turf stripping check (срезов дёрна отвалом трактора — полное удаление травы)
+        // Blade turf stripping check (рваная кромка среза дёрна с примятой и повреждённой травой по краю)
         const turfCut = getBladeTurfCutAt(world, px, py);
-        if (turfCut >= 0.42) continue;
+        const turfEdgeNoise = (this.prng(Math.floor(px), Math.floor(py), 3199) - 0.5) * 0.26;
+        if (turfCut + turfEdgeNoise >= 0.48) continue;
+        const turfDamage = turfCut > 0.08 ? Math.min(1, turfCut * 1.45) : 0;
 
         // Trampling check
         const tcx = Math.floor(px / tCell);
         const tcy = Math.floor(py / tCell);
         const trample = this.trampledCells.get(this.getTrampleKey(tcx, tcy));
-        const crush = Math.max(trample ? trample.crush : 0, turfCut * 0.95);
+        const crush = Math.max(trample ? trample.crush : 0, turfDamage);
 
         // Mechanical parting around nearby vehicles & player
         let pushX = 0;
@@ -2088,9 +2090,11 @@ export class TerrainRenderer {
             const satDist = (0.32 + this.prng(gx - s * 17, gy + s * 29, 3502) * 0.26) * step;
             const sx = px + Math.cos(satAng) * satDist;
             const sy = py + Math.sin(satAng) * satDist;
-            if (classifyGrassSurfaceFast(sx, sy) === 'none' || getBladeTurfCutAt(world, sx, sy) >= 0.42) continue;
+            const satTurfCut = getBladeTurfCutAt(world, sx, sy);
+            const satTurfJitter = (this.prng(Math.floor(sx), Math.floor(sy), 3511) - 0.5) * 0.26;
+            if (classifyGrassSurfaceFast(sx, sy) === 'none' || satTurfCut + satTurfJitter >= 0.48) continue;
             const satBlades = isLawn ? 4 : 4 + (s % 2);
-            const satScale = lenScale * (0.78 + (s % 2) * 0.16);
+            const satScale = lenScale * (0.78 + (s % 2) * 0.16) * (1 - satTurfCut * 0.55);
             spawnGrassTuft(
               sx,
               sy,
@@ -2102,7 +2106,7 @@ export class TerrainRenderer {
               swayY * 0.92,
               waveSin,
               isLawn,
-              isSteppeZone
+              isSteppeZone || satTurfCut > 0.14
             );
           }
 

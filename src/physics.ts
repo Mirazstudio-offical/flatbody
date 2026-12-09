@@ -8989,11 +8989,12 @@ export function emitVehicleWheelTracks(
     }
 
     const surf = getSurfaceTypeAt(world, currX, currY);
-    const isBladeCleared = getBladeSnowClearAt(world, currX, currY) > 0.42;
+    const clearFrac = getBladeSnowClearAt(world, currX, currY);
     const isHardRoad = surf.type === 'asphalt' || surf.type === 'concrete' || surf.type === 'rock';
-    const snowDepthHere = isBladeCleared ? 0 : (isHardRoad ? ww.roadSnowCover : ww.snowCover);
-    const slushHere = isBladeCleared ? 0 : ww.slushLevel;
-    const isSnowHere = !isBladeCleared && (snowDepthHere > 0.10 || slushHere > 0.14 || (isHardRoad ? isSnowyRoad : isSnowyOffroad));
+    const baseSnowDepth = isHardRoad ? ww.roadSnowCover : ww.snowCover;
+    const snowDepthHere = baseSnowDepth * Math.max(0, 1 - clearFrac * 0.96);
+    const slushHere = ww.slushLevel * Math.max(0, 1 - clearFrac * 0.92);
+    const isSnowHere = clearFrac < 0.86 && (snowDepthHere > 0.08 || slushHere > 0.12 || ((isHardRoad ? isSnowyRoad : isSnowyOffroad) && clearFrac < 0.55));
     const offroad = getSurfaceOffroadProps(surf.type, isHardRoad ? isRoadWet : isOffroadWet, isStormWeather, isSnowHere);
 
     // Resolve slip state for this wheel
@@ -11371,15 +11372,15 @@ export function updateVehiclePhysics(
     const surfRL = getSurfaceTypeAt(world, tRLX, tRLY);
     const surfRR = getSurfaceTypeAt(world, tRRX, tRRY);
 
-    const clearedFL = getBladeSnowClearAt(world, tFLX, tFLY) > 0.42;
-    const clearedFR = isSoloMoto ? clearedFL : (getBladeSnowClearAt(world, tFRX, tFRY) > 0.42);
-    const clearedRL = getBladeSnowClearAt(world, tRLX, tRLY) > 0.42;
-    const clearedRR = isSoloMoto ? clearedRL : (getBladeSnowClearAt(world, tRRX, tRRY) > 0.42);
+    const clearFracFL = getBladeSnowClearAt(world, tFLX, tFLY);
+    const clearFracFR = isSoloMoto ? clearFracFL : getBladeSnowClearAt(world, tFRX, tFRY);
+    const clearFracRL = getBladeSnowClearAt(world, tRLX, tRLY);
+    const clearFracRR = isSoloMoto ? clearFracRL : getBladeSnowClearAt(world, tRRX, tRRY);
 
-    const offroadFL = getSurfaceOffroadProps(surfFL.type, isOffroadWet, isStormWeather, clearedFL ? false : isOffroadSnowy);
-    const offroadFR = getSurfaceOffroadProps(surfFR.type, isOffroadWet, isStormWeather, clearedFR ? false : isOffroadSnowy);
-    const offroadRL = getSurfaceOffroadProps(surfRL.type, isOffroadWet, isStormWeather, clearedRL ? false : isOffroadSnowy);
-    const offroadRR = getSurfaceOffroadProps(surfRR.type, isOffroadWet, isStormWeather, clearedRR ? false : isOffroadSnowy);
+    const offroadFL = getSurfaceOffroadProps(surfFL.type, isOffroadWet, isStormWeather, clearFracFL > 0.65 ? false : isOffroadSnowy);
+    const offroadFR = getSurfaceOffroadProps(surfFR.type, isOffroadWet, isStormWeather, clearFracFR > 0.65 ? false : isOffroadSnowy);
+    const offroadRL = getSurfaceOffroadProps(surfRL.type, isOffroadWet, isStormWeather, clearFracRL > 0.65 ? false : isOffroadSnowy);
+    const offroadRR = getSurfaceOffroadProps(surfRR.type, isOffroadWet, isStormWeather, clearFracRR > 0.65 ? false : isOffroadSnowy);
 
     // Heavy mass load damping for commercial vehicles cutting through fluid films
     const heavyMassLoadDamping = Math.min(0.68, Math.max(0, (totalMass - 1500) / 22000));
@@ -11440,10 +11441,14 @@ export function updateVehiclePhysics(
     const tireSetWetMult = eng?.tireWetGripMult ?? 1.0;
     const tireSetIceMult = eng?.tireIceGripMult ?? 1.0;
     const clearedRoadGrip = Math.max(weatherGrip, isWetSurface ? 0.78 : 0.94);
-    const roadGripFL = clearedFL ? clearedRoadGrip : weatherGrip;
-    const roadGripFR = clearedFR ? clearedRoadGrip : weatherGrip;
-    const roadGripRL = clearedRL ? clearedRoadGrip : weatherGrip;
-    const roadGripRR = clearedRR ? clearedRoadGrip : weatherGrip;
+    const effClearFL = Math.min(1, Math.max(0, (clearFracFL - 0.12) / 0.80));
+    const effClearFR = Math.min(1, Math.max(0, (clearFracFR - 0.12) / 0.80));
+    const effClearRL = Math.min(1, Math.max(0, (clearFracRL - 0.12) / 0.80));
+    const effClearRR = Math.min(1, Math.max(0, (clearFracRR - 0.12) / 0.80));
+    const roadGripFL = weatherGrip + (clearedRoadGrip - weatherGrip) * effClearFL;
+    const roadGripFR = weatherGrip + (clearedRoadGrip - weatherGrip) * effClearFR;
+    const roadGripRL = weatherGrip + (clearedRoadGrip - weatherGrip) * effClearRL;
+    const roadGripRR = weatherGrip + (clearedRoadGrip - weatherGrip) * effClearRR;
     let muFL = roadGripFL * stainFL * surfFL.grip * offroadFL.wetGripMult * tireDmgFL;
     let muFR = roadGripFR * stainFR * surfFR.grip * offroadFR.wetGripMult * tireDmgFR;
     let muRL = roadGripRL * stainRL * surfRL.grip * offroadRL.wetGripMult * tireDmgRL;
@@ -14528,7 +14533,7 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
     p.y += p.vy * dt;
 
     // Aerodynamic entity wake interaction for airborne aerosols, dust, leaves, and grounded micro-debris
-    const isAerosol = p.type === 'exhaust' || p.type === 'tire_smoke' || p.type === 'engine_smoke' || p.type === 'dust' || p.type === 'water_spray' || p.type === 'leaf' || p.type === 'feather';
+    const isAerosol = p.type === 'exhaust' || p.type === 'tire_smoke' || p.type === 'engine_smoke' || p.type === 'dust' || p.type === 'water_spray' || p.type === 'snow_spray' || p.type === 'leaf' || p.type === 'feather';
     const isLightDebris = (p.type === 'debris' || p.type === 'glass_shard') && (p.radius < 3.5);
     if (isAerosol || isLightDebris) {
       // 1. Moving vehicle bow-wave & Kármán slipstream vortex
@@ -14830,6 +14835,26 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
       p.angle = (p.angle ?? 0) + (p.angularVelocity ?? 0.8) * dt;
       p.life += dt;
       p.alpha = (p.initialAlpha ?? 0.82) * Math.max(0, 1 - Math.pow(p.life / p.maxLife, 1.15));
+    } else if (p.type === 'snow_spray') {
+      // Thrown snow powder & slush spray: strong drag on initial throw velocity, wind drift, ballistic settling, gradual dispersion
+      const snowDrag = Math.pow(0.91, dt * 60);
+      p.vx = p.vx * snowDrag + (wind.vx - p.vx) * Math.min(1.0, 1.45 * dt);
+      p.vy = p.vy * snowDrag + (wind.vy - p.vy) * Math.min(1.0, 1.45 * dt);
+      if (p.z !== undefined) {
+        p.vz = (p.vz ?? 12) - 180 * dt;
+        p.z = Math.max(0, p.z + p.vz * dt);
+        if (p.z <= 0) {
+          p.vz = 0;
+          p.vx *= 0.86;
+          p.vy *= 0.86;
+        }
+      }
+      const targetR = p.targetRadius ?? Math.max(p.radius * 2.1, 7.5);
+      p.radius += (targetR - p.radius) * Math.min(1.0, 2.8 * dt);
+      p.angle = (p.angle ?? 0) + (p.angularVelocity ?? 1.2) * dt;
+      p.life += dt * (1.0 + (windSpeed / 90.0) * 0.45);
+      const progress = Math.min(1.0, Math.max(0, p.life / Math.max(0.05, p.maxLife)));
+      p.alpha = (p.initialAlpha ?? 0.86) * Math.max(0, 1 - Math.pow(progress, 1.25));
     } else if (p.type === 'leaf' || p.type === 'feather') {
       // Botanical leaf / bird feather fluttering in turbulent wind
       p.vx += (wind.vx - p.vx) * Math.min(1.0, 2.5 * dt) + Math.sin(p.life * 7.0 + (p.shapeSeed || 0)) * 18 * dt;

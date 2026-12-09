@@ -17,6 +17,8 @@ export enum VolumetricParticleKind {
   TerraDust = 4,
   /** Atomized hydrodynamic water spray / splash mist with refractive specular glints */
   HydroMist = 5,
+  /** Pulverized frost snow powder, snow chunks & slush spray thrown by snowplows and rotary brushes */
+  SnowPowder = 6,
 }
 
 /**
@@ -315,7 +317,7 @@ void main() {
     finalCol = mix(dustShadow, dustLit, 0.24 + 0.76 * (selfShadow * 0.75 + internalRidge * 0.25));
     finalCol += vec3(0.98, 0.88, 0.72) * edgeRim * 0.22 * uDayFactor;
     outAlpha *= (0.88 + 0.14 * step(0.32, grainNoise));
-  } else {
+  } else if (vKind < 5.5) {
     // 5: HYDRODYNAMIC WATER SPRAY / ATOMIZED MIST (Refractive droplet glints + translucent cyan-white veil)
     float dropCell = hash21(floor(vWorldPos * 2.5) + floor(uTime * 18.0));
     float dropSparkle = smoothstep(0.80, 0.97, dropCell) * (0.48 + 0.52 * uDayFactor);
@@ -323,6 +325,15 @@ void main() {
     vec3 mistLit = vec3(0.95, 0.99, 1.0) * (0.45 + 0.55 * uDayFactor);
     finalCol = mix(mistShadow, mistLit, 0.35 + 0.65 * selfShadow) + vec3(1.0) * dropSparkle * 0.45;
     outAlpha *= (0.76 + 0.26 * smoothstep(0.35, 0.88, fbm));
+  } else {
+    // 6: PULVERIZED SNOW POWDER & SLUSH SPRAY (Matte granular snow clusters, azure shadow pocket, crisp ice crystals)
+    float flakeCell = hash21(floor(vWorldPos * 2.8) + floor(uTime * 10.0));
+    float iceSparkle = smoothstep(0.88, 0.99, flakeCell) * (0.38 + 0.62 * uDayFactor);
+    vec3 snowShadow = mix(baseCol * vec3(0.68, 0.76, 0.88), vec3(0.56, 0.66, 0.78), 0.25) * (0.36 + 0.64 * uDayFactor);
+    vec3 snowLit = mix(baseCol * 1.08, vec3(0.98, 0.99, 1.0), 0.42 * uDayFactor);
+    finalCol = mix(snowShadow, snowLit, 0.26 + 0.74 * (selfShadow * 0.72 + internalRidge * 0.28));
+    finalCol += vec3(0.96, 0.99, 1.0) * (edgeRim * 0.24 + iceSparkle * 0.32) * (0.40 + 0.60 * uDayFactor);
+    outAlpha = clamp(outAlpha * (0.94 + 0.16 * step(0.42, flakeCell)), 0.0, 0.95);
   }
 
   // Premultiplied alpha output for artifact-free compositing onto 2D Canvas
@@ -581,6 +592,8 @@ export class GpuParticleShaderRenderer {
       let kind = VolumetricParticleKind.CarbonSmoke;
       if (p.type === 'dust') {
         kind = VolumetricParticleKind.TerraDust;
+      } else if (p.type === 'snow_spray') {
+        kind = VolumetricParticleKind.SnowPowder;
       } else if (p.type === 'water_spray' || p.type === 'water_splash' || p.type === 'water_fountain') {
         kind = VolumetricParticleKind.HydroMist;
       } else if (p.isSteam) {

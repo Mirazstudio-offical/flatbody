@@ -2288,16 +2288,39 @@ export interface BladeClearedSwath {
   x2: number;
   y2: number;
   width: number;
-  kind: 'snow_clear' | 'turf_strip' | 'grade_earth' | 'grade_gravel' | 'grade_sand' | 'pavement_scrape';
+  kind:
+    | 'snow_clear'
+    | 'brush_snow_sweep'
+    | 'brush_slush_smear'
+    | 'brush_dry_sweep'
+    | 'turf_strip'
+    | 'grade_earth'
+    | 'grade_gravel'
+    | 'grade_sand'
+    | 'pavement_scrape';
   surfaceType: string;
   isWet?: boolean;
   alpha: number;
-  /** -1 = displaced snow/earth bank on left edge, +1 = right edge, 0 = split/none */
+  /** -1 = displaced snow/earth bank on left edge, +1 = right edge, 0 = split/dual-side spill */
   dischargeSide: number;
   dischargeOffset: number;
-  /** 0..1 displaced windrow bank height along trailing edge only (0 when cleared by a later overlapping pass) */
+  /** 0..1 displaced windrow bank height along trailing edge (or both wings if dualWing is true) */
   bankAmount: number;
   bermColor?: string;
+  /** Implement that created the swath */
+  tool?: 'blade' | 'brush';
+  /** 0..1 residual compacted snow/slush film ("накат" / smeared slurry) left on the swath */
+  residual?: number;
+  /** 0..1 surface chatter/skipping amplitude from excessive speed, bounce, or frozen crust */
+  chatter?: number;
+  /** 0..1 edge jaggedness/roughness */
+  roughness?: number;
+  /** Deterministic spatial seed for procedural ragged edges and striations */
+  seed?: number;
+  /** True when pushing straight (0 deg) so snow/earth spills off both blade wings */
+  dualWing?: boolean;
+  /** World-space angle (rad) of the implement face/bristles relative to swath axis */
+  toolAngle?: number;
 }
 
 export type FootprintKind =

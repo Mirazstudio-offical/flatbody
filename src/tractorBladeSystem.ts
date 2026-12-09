@@ -12,6 +12,7 @@ import { hasVehicleFrontBlade, hasVehicleRearBrush } from './vehicleAppearanceMo
 import { hasPtoDrive } from './ptoSystem';
 import { emitWaterDisturbance, getUniversalWaterDepthAt } from './riverSystem';
 import { getEffectiveWeatherWeights } from './weatherTransition';
+import { SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 import {
   computeEndStopCushion,
   computeFlowShare,
@@ -21,6 +22,44 @@ import {
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const clampNegPos = (v: number) => Math.max(-1, Math.min(1, v));
+
+function bladeHash2(ix: number, iy: number, seed: number): number {
+  let h = (Math.imul(ix | 0, 374761393) + Math.imul(iy | 0, 668265263) + Math.imul(seed | 0, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = h ^ (h >>> 16);
+  return (h >>> 0) / 4294967295;
+}
+
+function bladeNoise2D(wx: number, wy: number, seed: number): number {
+  const ix = Math.floor(wx);
+  const iy = Math.floor(wy);
+  const fx = wx - ix;
+  const fy = wy - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = bladeHash2(ix, iy, seed);
+  const b = bladeHash2(ix + 1, iy, seed);
+  const c = bladeHash2(ix, iy + 1, seed);
+  const d = bladeHash2(ix + 1, iy + 1, seed);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function distToSegmentSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq < 1e-4) {
+    const dx = px - ax;
+    const dy = py - ay;
+    return dx * dx + dy * dy;
+  }
+  const t = clamp01(((px - ax) * abx + (py - ay) * aby) / lenSq);
+  const cx = ax + abx * t;
+  const cy = ay + aby * t;
+  const dx = px - cx;
+  const dy = py - cy;
+  return dx * dx + dy * dy;
+}
 
 export const TRACTOR_BLADE_SPECS = {
   widthMm: 2300,
@@ -80,6 +119,14 @@ function getWorldBladeSpatial(world: GameWorld | null | undefined): WorldBladeSp
   return state;
 }
 
+interface StampGridOptions {
+  edgeValue?: number;
+  chatterAmp?: number;
+  roughness?: number;
+  seed?: number;
+  additive?: boolean;
+}
+
 function stampSegmentIntoGrid(
   grid: Map<number, number>,
   maxCells: number,
@@ -89,7 +136,8 @@ function stampSegmentIntoGrid(
   x2: number,
   y2: number,
   halfWidth: number,
-  value: number
+  value: number,
+  opts?: StampGridOptions
 ): void {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -99,8 +147,14 @@ function stampSegmentIntoGrid(
   const nx = -ty;
   const ny = tx;
 
-  const alongStep = Math.max(2, cellPx * 0.7);
-  const latStep = Math.max(2, cellPx * 0.7);
+  const edgeVal = opts?.edgeValue ?? value * 0.42;
+  const chatterAmp = opts?.chatterAmp ?? 0.08;
+  const roughness = opts?.roughness ?? 0.24;
+  const seed = opts?.seed ?? 137;
+  const additive = !!opts?.additive;
+
+  const alongStep = Math.max(1.8, cellPx * 0.55);
+  const latStep = Math.max(1.8, cellPx * 0.55);
   const alongSteps = Math.max(1, Math.ceil(segLen / alongStep));
   const latSteps = Math.max(1, Math.ceil(halfWidth / latStep));
 
@@ -108,20 +162,51 @@ function stampSegmentIntoGrid(
     const u = alongSteps === 0 ? 0.5 : a / alongSteps;
     const bx = x1 + dx * u;
     const by = y1 + dy * u;
+
+    // Speed-dependent washboard bounce / skip factor along the path
+    let alongMod = 1.0;
+    if (chatterAmp > 0.01) {
+      const chatterWave = Math.sin((bx * tx + by * ty) * 0.34 + bladeNoise2D(bx * 0.08, by * 0.08, seed + 17) * 3.1);
+      const skipNoise = bladeNoise2D(bx * 0.14, by * 0.14, seed + 31);
+      const skip = clamp01((chatterWave * 0.55 + (skipNoise - 0.5) * 0.9) * chatterAmp);
+      alongMod = 1.0 - skip * 0.65;
+    }
+
     for (let l = -latSteps; l <= latSteps; l++) {
-      const off = (l / latSteps) * halfWidth;
+      const latFrac = l / latSteps; // -1..+1
+      const off = latFrac * halfWidth;
       const wx = bx + nx * off;
       const wy = by + ny * off;
+
+      // Ragged edge boundary perturbation in world space so cleared borders are never ruler-straight
+      const edgeNoise = bladeNoise2D(wx * 0.22, wy * 0.22, seed);
+      const effAbsFrac = Math.abs(latFrac) + (edgeNoise - 0.5) * roughness;
+      if (effAbsFrac > 1.04) continue;
+
+      let cellTarget = value * alongMod;
+      if (effAbsFrac > 0.72) {
+        const edgeT = clamp01((effAbsFrac - 0.72) / 0.32);
+        cellTarget = (value + (edgeVal - value) * edgeT) * alongMod;
+      } else {
+        // Subtle longitudinal blade/bristle streak variance inside the lane
+        const laneVar = (bladeNoise2D(wx * 0.32, wy * 0.32, seed + 53) - 0.5) * 0.12;
+        cellTarget = clamp01(cellTarget + laneVar);
+      }
+
       const cx = Math.floor(wx / cellPx);
       const cy = Math.floor(wy / cellPx);
       const key = getSpatialKey(cx, cy);
       const prev = grid.get(key) ?? 0;
-      if (value > prev) {
+      const nextVal = additive
+        ? clamp01(Math.max(prev, cellTarget, prev + cellTarget * 0.55))
+        : Math.max(prev, cellTarget);
+
+      if (nextVal > prev + 0.004) {
         if (!grid.has(key) && grid.size >= maxCells) {
           const oldest = grid.keys().next().value;
           if (oldest !== undefined) grid.delete(oldest);
         }
-        grid.set(key, value);
+        grid.set(key, nextVal);
       }
     }
   }
@@ -399,10 +484,10 @@ export function computeTractorBladePhysicsModifiers(
 
   const maxKmh = isHard
     ? hasSnow
-      ? (isFloatSkim ? 28 : 24 - depthFrac * 10)
-      : (isFloatSkim ? 32 : 24 - depthFrac * 14)
-    : 22 - depthFrac * 11;
-  const maxCrawlPxS = maxKmh * 2.0833;
+      ? (isFloatSkim ? 19 : 15 - depthFrac * 5)
+      : (isFloatSkim ? 22 : 15 - depthFrac * 7)
+    : 13 - depthFrac * 6;
+  const maxCrawlPxS = maxKmh * SPEED_KMH_TO_PX_S;
 
   return {
     active: true,
@@ -588,15 +673,13 @@ export function updateTractorBlade(
   const sinV = Math.sin(vehicle.angle || 0);
   const dirSign = vehSpeed >= 0 ? 1 : -1;
 
-  // 1. Disperse / sweep puddles
+  // 1. Disperse / sweep puddles along physical blade edge segment
   if (isMoving && world.puddles && world.puddles.length > 0) {
     for (let i = world.puddles.length - 1; i >= 0; i--) {
       const p = world.puddles[i];
       const maxR = Math.max(p.radiusX, p.radiusY);
-      const dC = Math.hypot(p.x - geom.worldCenterX, p.y - geom.worldCenterY);
-      const dL = Math.hypot(p.x - geom.worldLeftTipX, p.y - geom.worldLeftTipY);
-      const dR = Math.hypot(p.x - geom.worldRightTipX, p.y - geom.worldRightTipY);
-      if (Math.min(dC, dL, dR) < maxR + 6) {
+      const reach = maxR + 4.5;
+      if (distToSegmentSq(p.x, p.y, geom.worldLeftTipX, geom.worldLeftTipY, geom.worldRightTipX, geom.worldRightTipY) <= reach * reach) {
         const shrink = safeDt * Math.min(26, speedAbs * 0.48) * (0.45 + depthFrac * 0.55);
         p.radiusX = Math.max(0, p.radiusX - shrink);
         p.radiusY = Math.max(0, p.radiusY - shrink * 0.85);
@@ -660,58 +743,62 @@ export function updateTractorBlade(
     }
   }
 
-  // 3. Sweep loose street litter / leaves / trash ahead & toward trailing wing
+  // 3. Sweep loose street litter / leaves / trash ahead & toward wing tips along physical moldboard segment
   if (isMoving && world.litter && world.litter.length > 0) {
-    const maxLitReach = geom.effSweepWidthPx * 0.58 + 5;
+    const bladeHitR = 4.6;
+    const bladeHitRSq = bladeHitR * bladeHitR;
+    const boxReach = geom.effSweepWidthPx * 0.56 + bladeHitR;
     for (let i = world.litter.length - 1; i >= 0; i--) {
       const lit = world.litter[i];
       if ((lit as any).canopyFloating) continue;
-      const dx = lit.x - geom.worldCenterX;
-      const dy = lit.y - geom.worldCenterY;
-      if (Math.abs(dx) > maxLitReach + 4 || Math.abs(dy) > maxLitReach + 4) continue;
-      if (Math.hypot(dx, dy) > maxLitReach) continue;
+      if (Math.abs(lit.x - geom.worldCenterX) > boxReach || Math.abs(lit.y - geom.worldCenterY) > boxReach) continue;
+      if (distToSegmentSq(lit.x, lit.y, geom.worldLeftTipX, geom.worldLeftTipY, geom.worldRightTipX, geom.worldRightTipY) > bladeHitRSq) continue;
 
-      const sidePush = geom.sideDischargeSign !== 0 ? 0.82 : (Math.random() < 0.5 ? -0.45 : 0.45);
-      const nx = cosV * dirSign * 0.55 + geom.worldDischargeX * sidePush;
-      const ny = sinV * dirSign * 0.55 + geom.worldDischargeY * sidePush;
+      const sideSign = geom.sideDischargeSign !== 0
+        ? 0.82
+        : ((lit.x - geom.worldCenterX) * (-sinV) + (lit.y - geom.worldCenterY) * cosV >= 0 ? 0.48 : -0.48);
+      const nx = cosV * dirSign * 0.58 + geom.worldDischargeX * sideSign;
+      const ny = sinV * dirSign * 0.58 + geom.worldDischargeY * sideSign;
       const lenN = Math.hypot(nx, ny) || 1;
-      const pushSpeed = Math.max(24, speedAbs * 0.95);
-      lit.vx = (nx / lenN) * pushSpeed + (Math.random() - 0.5) * 14;
-      lit.vy = (ny / lenN) * pushSpeed + (Math.random() - 0.5) * 14;
-      lit.rotationSpeed = (lit.rotationSpeed || 0) + (geom.sideDischargeSign || 1) * (10 + Math.random() * 14);
+      const pushSpeed = Math.max(20, speedAbs * 0.92);
+      lit.vx = (nx / lenN) * pushSpeed + (Math.random() - 0.5) * 12;
+      lit.vy = (ny / lenN) * pushSpeed + (Math.random() - 0.5) * 12;
+      lit.rotationSpeed = (lit.rotationSpeed || 0) + (geom.sideDischargeSign || Math.sign(sideSign) || 1) * (10 + Math.random() * 14);
       lit.isAirborne = true;
       lit.airborneTimer = Math.max(lit.airborneTimer || 0, 0.28);
 
-      // Light leaves/papers caught repeatedly under heavy moldboard crumble/clear away
       const litAny = lit as { _bladeScrapeTime?: number };
       litAny._bladeScrapeTime = (litAny._bladeScrapeTime || 0) + safeDt;
       const isOrganicOrPaper = lit.type === 'leaf' || lit.type === 'paper' || lit.type === 'newspaper' || lit.type === 'wrapper' || lit.type === 'butt';
-      if (litAny._bladeScrapeTime > (isOrganicOrPaper ? 0.42 : 1.15)) {
+      if (litAny._bladeScrapeTime > (isOrganicOrPaper ? 0.52 : 1.35)) {
         world.litter.splice(i, 1);
       }
     }
   }
 
-  // 4. Erase footprints under the blade edge
+  // 4. Erase footprints strictly beneath the blade edge segment
   if (isMoving && world.footprints && world.footprints.length > 0) {
-    const fpReach = geom.effSweepWidthPx * 0.54 + 2.5;
+    const fpHitR = 3.6;
+    const fpHitRSq = fpHitR * fpHitR;
+    const boxReach = geom.effSweepWidthPx * 0.54 + fpHitR;
     for (let i = world.footprints.length - 1; i >= 0; i--) {
       const fp = world.footprints[i];
-      if (Math.abs(fp.x - geom.worldCenterX) > fpReach || Math.abs(fp.y - geom.worldCenterY) > fpReach) continue;
-      if (Math.hypot(fp.x - geom.worldCenterX, fp.y - geom.worldCenterY) <= fpReach) {
+      if (Math.abs(fp.x - geom.worldCenterX) > boxReach || Math.abs(fp.y - geom.worldCenterY) > boxReach) continue;
+      if (distToSegmentSq(fp.x, fp.y, geom.worldLeftTipX, geom.worldLeftTipY, geom.worldRightTipX, geom.worldRightTipY) <= fpHitRSq) {
         world.footprints.splice(i, 1);
       }
     }
   }
 
-  // 5. Push / grade stains (sand heaps, soil heaps, oil/coolant/sewage, snow_footprint)
+  // 5. Push / grade stains (sand heaps, soil heaps, oil/coolant/sewage, snow_footprint) along blade segment
   if (isMoving && world.stains && world.stains.length > 0) {
     const latFactor = geom.sideDischargeSign !== 0 ? 0.82 : 0.0;
+    const boxReach = geom.effSweepWidthPx * 0.56 + 18;
     for (let i = world.stains.length - 1; i >= 0; i--) {
       const st = world.stains[i];
-      const maxReach = geom.effSweepWidthPx * 0.58 + st.radius;
-      if (Math.abs(st.x - geom.worldCenterX) > maxReach + 4 || Math.abs(st.y - geom.worldCenterY) > maxReach + 4) continue;
-      if (Math.hypot(st.x - geom.worldCenterX, st.y - geom.worldCenterY) > maxReach) continue;
+      const maxReach = 4.2 + st.radius;
+      if (Math.abs(st.x - geom.worldCenterX) > boxReach || Math.abs(st.y - geom.worldCenterY) > boxReach) continue;
+      if (distToSegmentSq(st.x, st.y, geom.worldLeftTipX, geom.worldLeftTipY, geom.worldRightTipX, geom.worldRightTipY) > maxReach * maxReach) continue;
 
       if (st.type === 'snow_footprint') {
         world.stains.splice(i, 1);
@@ -720,8 +807,11 @@ export function updateTractorBlade(
 
       if (st.type === 'sand' || st.type === 'soil' || st.type === 'sewage') {
         const pushStep = Math.min(28, speedAbs * safeDt * 1.18);
-        st.x += cosV * dirSign * pushStep * (1 - latFactor * 0.38) + geom.worldDischargeX * pushStep * latFactor;
-        st.y += sinV * dirSign * pushStep * (1 - latFactor * 0.38) + geom.worldDischargeY * pushStep * latFactor;
+        const sideSpill = geom.sideDischargeSign !== 0
+          ? 0
+          : ((st.x - geom.worldCenterX) * (-sinV) + (st.y - geom.worldCenterY) * cosV >= 0 ? 0.24 : -0.24);
+        st.x += cosV * dirSign * pushStep * (1 - latFactor * 0.38) + geom.worldDischargeX * pushStep * (latFactor + sideSpill);
+        st.y += sinV * dirSign * pushStep * (1 - latFactor * 0.38) + geom.worldDischargeY * pushStep * (latFactor + sideSpill);
         st.radius = Math.max(2.0, st.radius - safeDt * 0.55);
         vehicle._tractorBladeSoilType = st.type === 'sand' ? 'sand' : 'soil';
         vehicle._tractorBladeSoilLoad = clamp01((vehicle._tractorBladeSoilLoad ?? 0) + safeDt * 0.65);
@@ -761,6 +851,9 @@ export function updateTractorBlade(
   const halfSweepW = sweepW * 0.5;
   const segMidX = (backX + frontX) * 0.5;
   const segMidY = (backY + frontY) * 0.5;
+  const speedKmh = speedAbs * PX_S_TO_SPEED_KMH;
+  const freezeProg = weather.iceFreezeProgress ?? 0;
+  const swathSeed = ((Math.floor(segMidX * 13) ^ Math.floor(segMidY * 31)) >>> 0) % 65535;
 
   // 6a. Level existing wheel ruts (world.skidMarks) beneath the blade sweep path
   if (isMoving && world.skidMarks && world.skidMarks.length > 0 && (hasSnowOnSurface || !isHardPavement)) {
@@ -771,7 +864,6 @@ export function updateTractorBlade(
       const smy = (sm.y1 + sm.y2) * 0.5;
       const dSq = (smx - segMidX) * (smx - segMidX) + (smy - segMidY) * (smy - segMidY);
       if (dSq > rutReachSq) continue;
-      // Erase shallow tracks / reduce deep ruts smoothly under the scraper
       if ((sm.depth ?? 0) < 0.7 || sm.trackKind === 'snow_rut' || sm.trackKind === 'compaction' || !isHardPavement) {
         world.skidMarks.splice(i, 1);
       } else {
@@ -781,7 +873,7 @@ export function updateTractorBlade(
     }
   }
 
-  // 6b. Clear old displaced windrow banks from previous overlapping passes so multi-pass plowing pushes snow/dirt off the road!
+  // 6b. Clear old displaced windrow banks from previous overlapping passes (single-side & dual-wing spillover)
   let absorbedPrevBank = 0;
   if (isMoving && swaths.length > 0) {
     const scanStart = Math.max(0, swaths.length - 500);
@@ -795,11 +887,25 @@ export function updateTractorBlade(
       const plen = Math.hypot(pdx, pdy) || 1;
       const pnx = -pdy / plen;
       const pny = pdx / plen;
-      const bankX = pMidX + pnx * (prevSw.dischargeSide * prevSw.dischargeOffset);
-      const bankY = pMidY + pny * (prevSw.dischargeSide * prevSw.dischargeOffset);
-      if (Math.hypot(bankX - segMidX, bankY - segMidY) < halfSweepW + 2.5) {
-        absorbedPrevBank = Math.min(0.6, absorbedPrevBank + prevSw.bankAmount * 0.45);
-        prevSw.bankAmount = 0;
+      if (prevSw.dualWing) {
+        const bLx = pMidX - pnx * prevSw.dischargeOffset;
+        const bLy = pMidY - pny * prevSw.dischargeOffset;
+        const bRx = pMidX + pnx * prevSw.dischargeOffset;
+        const bRy = pMidY + pny * prevSw.dischargeOffset;
+        if (
+          Math.hypot(bLx - segMidX, bLy - segMidY) < halfSweepW + 2.5 ||
+          Math.hypot(bRx - segMidX, bRy - segMidY) < halfSweepW + 2.5
+        ) {
+          absorbedPrevBank = Math.min(0.6, absorbedPrevBank + prevSw.bankAmount * 0.45);
+          prevSw.bankAmount = 0;
+        }
+      } else if (prevSw.dischargeSide !== 0) {
+        const bankX = pMidX + pnx * (prevSw.dischargeSide * prevSw.dischargeOffset);
+        const bankY = pMidY + pny * (prevSw.dischargeSide * prevSw.dischargeOffset);
+        if (Math.hypot(bankX - segMidX, bankY - segMidY) < halfSweepW + 2.5) {
+          absorbedPrevBank = Math.min(0.6, absorbedPrevBank + prevSw.bankAmount * 0.45);
+          prevSw.bankAmount = 0;
+        }
       }
     }
   }
@@ -811,6 +917,25 @@ export function updateTractorBlade(
       (vehicle._tractorBladeSnowLoad ?? 0) + 0.14 * Math.max(0.35, snowIntensity) + absorbedPrevBank * 0.5
     );
 
+    // Physical blade clearing leaves compacted snow/frost ("накат"), especially in float mode, frost crust, or high speed
+    const isStraight = geom.sideDischargeSign === 0;
+    const excessSpeedFrac = clamp01((speedKmh - (geom.isFloatMode ? 11.0 : 13.0)) / 11.0);
+    const residual = clamp01(
+      0.16 +
+      (geom.isFloatMode ? 0.14 : 0.0) +
+      freezeProg * 0.18 +
+      excessSpeedFrac * 0.22 -
+      depthFrac * 0.12 -
+      (isStraight ? 0 : 0.04)
+    );
+    const chatter = clamp01(
+      0.06 +
+      excessSpeedFrac * 0.44 +
+      (isHardPavement && !geom.isFloatMode ? 0.09 : 0.0) +
+      freezeProg * 0.16
+    );
+    const coreClear = clamp01(1.0 - residual);
+
     if (spatial) {
       stampSegmentIntoGrid(
         spatial.snowClearedCells,
@@ -821,13 +946,19 @@ export function updateTractorBlade(
         frontX,
         frontY,
         halfSweepW,
-        1.0
+        coreClear,
+        {
+          edgeValue: coreClear * 0.45,
+          chatterAmp: chatter * 0.55,
+          roughness: 0.28 + chatter * 0.16,
+          seed: swathSeed,
+          additive: true,
+        }
       );
     }
 
     if (swaths.length >= MAX_BLADE_SWATHS) swaths.splice(0, 120);
-    const hasTrailingBank = snowIntensity > 0.14 || absorbedPrevBank > 0.05;
-    const dischargeSide = geom.sideDischargeSign !== 0 ? geom.sideDischargeSign : 1;
+    const hasTrailingBank = snowIntensity > 0.12 || absorbedPrevBank > 0.05;
     swaths.push({
       x1: backX,
       y1: backY,
@@ -837,27 +968,49 @@ export function updateTractorBlade(
       kind: 'snow_clear',
       surfaceType: surfC,
       isWet: slush > 0.16 || (weather.surfaceWetness ?? 0) > 0.16 || !isHardPavement,
-      alpha: 0.94,
-      dischargeSide: geom.sideDischargeSign === 0 ? 0 : dischargeSide,
-      dischargeOffset: halfSweepW + 2.4,
-      bankAmount: hasTrailingBank ? clamp01(0.28 + snowIntensity * 0.58 + absorbedPrevBank * 0.45) : 0,
+      alpha: 0.92,
+      dischargeSide: isStraight ? 0 : geom.sideDischargeSign,
+      dischargeOffset: halfSweepW + 2.2,
+      bankAmount: hasTrailingBank
+        ? clamp01((isStraight ? 0.22 : 0.30) + snowIntensity * (isStraight ? 0.42 : 0.56) + absorbedPrevBank * 0.42)
+        : 0,
       bermColor: slush > 0.30 ? '#cbd5e1' : '#f1f5f9',
+      tool: 'blade',
+      residual,
+      chatter,
+      roughness: clamp01(0.28 + chatter * 0.35),
+      seed: swathSeed,
+      dualWing: isStraight,
+      toolAngle: (vehicle.angle || 0) + geom.bladeYawRad,
     });
 
-    if (world.particles && world.particles.length < 420 && isMoving && snowIntensity > 0.10) {
-      const count = Math.min(4, 1 + Math.floor(speedAbs / 12));
+    // Realistic snow powder / wet slush emission (NOT cyan water vapor for cold dry snow)
+    if (world.particles && world.particles.length < 420 && isMoving && speedKmh > 3.2 && snowIntensity > 0.10) {
+      const count = Math.min(4, 1 + Math.floor(speedKmh / 6.5));
       for (let i = 0; i < count; i++) {
+        const emitSide = isStraight ? (i % 2 === 0 ? 1 : -1) : geom.sideDischargeSign;
+        const tipX = emitSide >= 0 ? geom.worldRightTipX : geom.worldLeftTipX;
+        const tipY = emitSide >= 0 ? geom.worldRightTipY : geom.worldLeftTipY;
+        const disX = isStraight ? (-sinV * emitSide) : geom.worldDischargeX;
+        const disY = isStraight ? (cosV * emitSide) : geom.worldDischargeY;
+        const isSlushy = slush > 0.28 && freezeProg < 0.35;
+        const emitWater = isSlushy && Math.random() < 0.45;
         world.particles.push({
-          x: trailingWingX + (Math.random() - 0.5) * 3.5,
-          y: trailingWingY + (Math.random() - 0.5) * 3.5,
-          vx: geom.worldDischargeX * (18 + Math.random() * 24) + (Math.random() - 0.5) * 14,
-          vy: geom.worldDischargeY * (18 + Math.random() * 24) + (Math.random() - 0.5) * 14,
-          radius: 1.8 + Math.random() * 2.4,
-          color: slush > 0.26 ? '#cbd5e1' : '#f8fafc',
-          alpha: 0.88,
+          x: tipX + (Math.random() - 0.5) * 3.2,
+          y: tipY + (Math.random() - 0.5) * 3.2,
+          vx: disX * (14 + Math.random() * 20) + cosV * vehSpeed * 0.25 + (Math.random() - 0.5) * 12,
+          vy: disY * (14 + Math.random() * 20) + sinV * vehSpeed * 0.25 + (Math.random() - 0.5) * 12,
+          radius: emitWater ? (1.5 + Math.random() * 1.6) : (1.7 + Math.random() * 2.1),
+          targetRadius: emitWater ? undefined : (4.2 + Math.random() * 3.8),
+          z: 1.5 + Math.random() * 1.8,
+          vz: 18 + Math.random() * 22,
+          color: isSlushy ? '#cbd5e1' : (Math.random() < 0.5 ? '#f8fafc' : '#e2e8f0'),
+          alpha: isSlushy ? 0.78 : 0.88,
+          initialAlpha: isSlushy ? 0.78 : 0.88,
           life: 0,
-          maxLife: 0.52,
-          type: 'water_spray',
+          maxLife: emitWater ? 0.34 : (0.44 + Math.random() * 0.22),
+          shapeSeed: Math.floor(Math.random() * 1024),
+          type: emitWater ? 'water_spray' : 'snow_spray',
         });
       }
     }
@@ -875,7 +1028,7 @@ export function updateTractorBlade(
     // On grass, scalping turf requires deeper setting than gentle float skim, OR explicit deep cut
     const isTurfCut = isGrass && geom.bladePos > 0.62;
     if (isGrass && !isTurfCut) {
-      // Skimming grass lightly without cutting sod: no soil swath, just minor dust/dew
+      // Skimming grass lightly without cutting sod: no soil swath
       return;
     }
 
@@ -883,6 +1036,10 @@ export function updateTractorBlade(
     vehicle._tractorBladeSoilLoad = clamp01(
       (vehicle._tractorBladeSoilLoad ?? 0) + (isTurfCut ? 0.14 : 0.11) + absorbedPrevBank * 0.4
     );
+
+    const excessSpeedFrac = clamp01((speedKmh - 8.5) / 8.5);
+    const chatter = clamp01(0.08 + excessSpeedFrac * 0.42);
+    const isStraight = geom.sideDischargeSign === 0;
 
     if (isTurfCut && spatial) {
       stampSegmentIntoGrid(
@@ -894,7 +1051,14 @@ export function updateTractorBlade(
         frontX,
         frontY,
         halfSweepW,
-        0.55 + depthFrac * 0.45
+        0.58 + depthFrac * 0.42,
+        {
+          edgeValue: 0.26,
+          chatterAmp: chatter * 0.45,
+          roughness: 0.36,
+          seed: swathSeed + 19,
+          additive: true,
+        }
       );
     }
 
@@ -917,10 +1081,19 @@ export function updateTractorBlade(
       surfaceType: surfC,
       isWet: soilWet,
       alpha: 0.88,
-      dischargeSide: geom.sideDischargeSign,
+      dischargeSide: isStraight ? 0 : geom.sideDischargeSign,
       dischargeOffset: halfSweepW + 2.0,
-      bankAmount: geom.sideDischargeSign !== 0 && depthFrac > 0.22 ? clamp01(0.28 + depthFrac * 0.55) : 0,
+      bankAmount: depthFrac > 0.22
+        ? clamp01((isStraight ? 0.22 : 0.28) + depthFrac * (isStraight ? 0.40 : 0.55) + absorbedPrevBank * 0.35)
+        : 0,
       bermColor: isSand ? '#d97706' : isGravel ? '#71717a' : soilWet ? '#331f11' : '#573b22',
+      tool: 'blade',
+      residual: isTurfCut ? 0.12 : 0.16,
+      chatter,
+      roughness: isTurfCut ? 0.55 : 0.38,
+      seed: swathSeed,
+      dualWing: isStraight,
+      toolAngle: (vehicle.angle || 0) + geom.bladeYawRad,
     });
 
     // Overflow spills into physical soil/sand mound when blade gets full
@@ -938,17 +1111,29 @@ export function updateTractorBlade(
     if (world.particles && world.particles.length < 420 && isMoving) {
       const count = isSand || isGravel ? 2 : 3;
       for (let i = 0; i < count; i++) {
+        const emitSide = isStraight ? (i % 2 === 0 ? 1 : -1) : geom.sideDischargeSign;
+        const tipX = emitSide >= 0 ? geom.worldRightTipX : geom.worldLeftTipX;
+        const tipY = emitSide >= 0 ? geom.worldRightTipY : geom.worldLeftTipY;
+        const disX = isStraight ? (-sinV * emitSide) : geom.worldDischargeX;
+        const disY = isStraight ? (cosV * emitSide) : geom.worldDischargeY;
+        const isSodClump = isTurfCut && i === 0;
         world.particles.push({
-          x: trailingWingX + (Math.random() - 0.5) * 4,
-          y: trailingWingY + (Math.random() - 0.5) * 4,
-          vx: geom.worldDischargeX * (14 + Math.random() * 20) + (Math.random() - 0.5) * 14,
-          vy: geom.worldDischargeY * (14 + Math.random() * 20) + (Math.random() - 0.5) * 14,
-          radius: 1.7 + Math.random() * 2.0,
-          color: isSand ? '#d97706' : isGravel ? '#78716c' : '#573b22',
-          alpha: 0.85,
+          x: tipX + (Math.random() - 0.5) * 4,
+          y: tipY + (Math.random() - 0.5) * 4,
+          vx: disX * (13 + Math.random() * 18) + (Math.random() - 0.5) * 14,
+          vy: disY * (13 + Math.random() * 18) + (Math.random() - 0.5) * 14,
+          radius: isSodClump ? (2.0 + Math.random() * 1.4) : (1.5 + Math.random() * 1.8),
+          z: 1.2 + Math.random() * 1.6,
+          vz: 22 + Math.random() * 24,
+          isWet: soilWet,
+          color: isSodClump ? '#365314' : isSand ? '#d97706' : isGravel ? '#78716c' : soilWet ? '#3b2615' : '#573b22',
+          secondaryColor: isSodClump ? '#3b2615' : undefined,
+          alpha: 0.88,
+          initialAlpha: 0.88,
           life: 0,
-          maxLife: 0.48,
-          type: isSand || isGravel ? 'dust' : 'mud_clod',
+          maxLife: isSand || isGravel ? 0.44 : 0.68,
+          shapeSeed: Math.floor(Math.random() * 1024),
+          type: isSand || isGravel ? (i === 0 ? 'dust' : 'mud_clod') : 'mud_clod',
         });
       }
     }
@@ -971,6 +1156,9 @@ export function updateTractorBlade(
         dischargeSide: 0,
         dischargeOffset: 0,
         bankAmount: 0,
+        tool: 'blade',
+        chatter: clamp01(0.2 + excessKmhFrac(speedKmh) * 0.5),
+        seed: swathSeed,
       });
     }
     if (world.particles && world.particles.length < 420 && speedAbs > 6.5) {
@@ -995,6 +1183,10 @@ export function updateTractorBlade(
       }
     }
   }
+}
+
+function excessKmhFrac(speedKmh: number): number {
+  return clamp01((speedKmh - 12.0) / 10.0);
 }
 
 // ============================================================================
@@ -1124,7 +1316,7 @@ export interface TractorBrushPhysicsModifier {
 
 export function computeTractorBrushPhysicsModifiers(
   vehicle: Vehicle,
-  _world: GameWorld,
+  world: GameWorld,
   _surfaceType: string,
   vehicleMassKg: number
 ): TractorBrushPhysicsModifier {
@@ -1141,13 +1333,19 @@ export function computeTractorBrushPhysicsModifiers(
   );
   const speed = vehicle.speed || 0;
   const ptoOn = hasPtoDrive(vehicle);
-  const baseDrag = ptoOn ? 0.12 + depthFrac * 0.16 : 0.34 + depthFrac * 0.28;
+  const weather = getEffectiveWeatherWeights(world);
+  const deepUnplowedSnow =
+    Math.max(weather.roadSnowCover ?? 0, weather.snowCover ?? 0) > 0.45 &&
+    getBladeSnowClearAt(world, geom.worldCenterX, geom.worldCenterY) < 0.35;
+
+  const baseDrag = (ptoOn ? 0.14 + depthFrac * 0.16 : 0.36 + depthFrac * 0.28) + (deepUnplowedSnow ? 0.22 : 0);
   const speedFactor = Math.min(1.0, Math.abs(speed) / 14);
   const longitudinalDragN =
     Math.sign(speed) * speedFactor * vehicleMassKg * 9.81 * baseDrag;
   const yawMoment =
     ptoOn && geom.sideDischargeSign !== 0 ? Math.sign(speed) * speedFactor * geom.sideDischargeSign * 420 : 0;
-  const maxCrawlPxS = ptoOn ? 115 : 88;
+  const maxKmh = deepUnplowedSnow ? (ptoOn ? 8.5 : 6.0) : (ptoOn ? 14.5 : 10.5);
+  const maxCrawlPxS = maxKmh * SPEED_KMH_TO_PX_S;
   return { longitudinalDragN, yawMoment, maxCrawlPxS };
 }
 
@@ -1203,6 +1401,7 @@ export function updateTractorBrush(
 
   const vehSpeed = vehicle.speed || 0;
   const speedAbs = Math.abs(vehSpeed);
+  const speedKmh = speedAbs * PX_S_TO_SPEED_KMH;
   const isMoving = speedAbs > 1.6;
 
   if (!ptoDriven) {
@@ -1226,20 +1425,30 @@ export function updateTractorBrush(
   const roadSnow = weather.roadSnowCover ?? 0;
   const groundSnow = weather.snowCover ?? 0;
   const slush = weather.slushLevel ?? 0;
+  const freezeProg = weather.iceFreezeProgress ?? 0;
   const isHardPavement = surfC === 'asphalt' || surfC === 'concrete';
+  const maxSnowDepth = isHardPavement ? Math.max(roadSnow, slush * 0.7) : Math.max(groundSnow, roadSnow, slush * 0.7);
   const hasSnow = isHardPavement ? roadSnow > 0.05 || slush > 0.1 : groundSnow > 0.05 || roadSnow > 0.05 || slush > 0.1;
+  const isRoadWet = slush > 0.14 || (weather.surfaceWetness ?? 0) > 0.16 || (weather.rain ?? 0) > 0.08;
+  let splashedWetPuddle = false;
 
-  // 1. Disperse/dry puddles
+  // Tighter drum contact radius when parked vs moving forward
+  const drumHitMargin = isMoving ? 3.8 : 2.1;
+  const drumBoxReach = geom.effSweepWidthPx * 0.56 + drumHitMargin;
+
+  // 1. Disperse/dry puddles strictly under the spinning drum segment
   if (world.puddles && world.puddles.length > 0) {
-    const reach = geom.effSweepWidthPx * 0.56;
     for (let i = world.puddles.length - 1; i >= 0; i--) {
       const p = world.puddles[i];
       const maxR = Math.max(p.radiusX, p.radiusY);
-      if (Math.hypot(p.x - geom.worldCenterX, p.y - geom.worldCenterY) < maxR + reach) {
-        const shrink = safeDt * 18.0;
+      const reach = maxR + drumHitMargin;
+      if (Math.abs(p.x - geom.worldCenterX) > drumBoxReach + maxR || Math.abs(p.y - geom.worldCenterY) > drumBoxReach + maxR) continue;
+      if (distToSegmentSq(p.x, p.y, geom.worldLeftTipX, geom.worldLeftTipY, geom.worldRightTipX, geom.worldRightTipY) <= reach * reach) {
+        splashedWetPuddle = true;
+        const shrink = safeDt * (isMoving ? 18.0 : 5.5);
         p.radiusX = Math.max(0, p.radiusX - shrink);
         p.radiusY = Math.max(0, p.radiusY - shrink * 0.85);
-        if (world.particles && world.particles.length < 420 && Math.random() < 0.45) {
+        if (world.particles && world.particles.length < 420 && Math.random() < (isMoving ? 0.52 : 0.25)) {
           world.particles.push({
             x: dischargeTipX,
             y: dischargeTipY,
@@ -1258,41 +1467,69 @@ export function updateTractorBrush(
     }
   }
 
-  // 2. Sweep litter completely clean
+  // 2. Sweep litter ahead/sideways under spinning bristles (requires movement or direct drum contact)
   if (world.litter && world.litter.length > 0) {
-    const reach = geom.brushWidthPx * 0.62;
+    const litRSq = drumHitMargin * drumHitMargin;
     for (let i = world.litter.length - 1; i >= 0; i--) {
       const lit = world.litter[i];
       if ((lit as any).canopyFloating) continue;
-      if (Math.hypot(lit.x - geom.worldCenterX, lit.y - geom.worldCenterY) <= reach) {
-        world.litter.splice(i, 1);
+      if (Math.abs(lit.x - geom.worldCenterX) > drumBoxReach || Math.abs(lit.y - geom.worldCenterY) > drumBoxReach) continue;
+      if (distToSegmentSq(lit.x, lit.y, geom.worldLeftTipX, geom.worldLeftTipY, geom.worldRightTipX, geom.worldRightTipY) <= litRSq) {
+        if (isMoving || Math.random() < safeDt * 4.5) {
+          world.litter.splice(i, 1);
+        }
       }
     }
   }
 
-  // 3. Scrub stains (oil, mud, sand, snow footprints) & footprints
-  if (world.footprints && world.footprints.length > 0) {
-    const reach = geom.brushWidthPx * 0.56;
+  // 3. Scrub footprints & stains under brush drum segment
+  if (isMoving && world.footprints && world.footprints.length > 0) {
+    const fpRSq = 3.2 * 3.2;
     for (let i = world.footprints.length - 1; i >= 0; i--) {
       const fp = world.footprints[i];
-      if (Math.hypot(fp.x - geom.worldCenterX, fp.y - geom.worldCenterY) <= reach) {
+      if (Math.abs(fp.x - geom.worldCenterX) > drumBoxReach || Math.abs(fp.y - geom.worldCenterY) > drumBoxReach) continue;
+      if (distToSegmentSq(fp.x, fp.y, geom.worldLeftTipX, geom.worldLeftTipY, geom.worldRightTipX, geom.worldRightTipY) <= fpRSq) {
         world.footprints.splice(i, 1);
       }
     }
   }
 
+  let kickedGranularStain: 'sand' | 'soil' | null = null;
   if (world.stains && world.stains.length > 0) {
-    const reach = geom.brushWidthPx * 0.56;
+    const scrubRate = isMoving ? 8.5 : 2.2;
     for (let i = world.stains.length - 1; i >= 0; i--) {
       const st = world.stains[i];
-      if (Math.hypot(st.x - geom.worldCenterX, st.y - geom.worldCenterY) <= reach + st.radius) {
-        st.radius = Math.max(0, st.radius - safeDt * 9.5);
+      const reach = drumHitMargin + st.radius;
+      if (Math.abs(st.x - geom.worldCenterX) > drumBoxReach + st.radius || Math.abs(st.y - geom.worldCenterY) > drumBoxReach + st.radius) continue;
+      if (distToSegmentSq(st.x, st.y, geom.worldLeftTipX, geom.worldLeftTipY, geom.worldRightTipX, geom.worldRightTipY) <= reach * reach) {
+        if (st.type === 'sand' || st.type === 'soil') {
+          kickedGranularStain = st.type;
+        }
+        st.radius = Math.max(0, st.radius - safeDt * scrubRate);
         if (st.radius < 2.0) world.stains.splice(i, 1);
       }
     }
   }
 
-  // 4. Scrub shallow skidMarks / snow ruts & paint bare-pavement clean snow swath
+  if (kickedGranularStain && world.particles && world.particles.length < 420 && Math.random() < 0.65) {
+    world.particles.push({
+      x: dischargeTipX + (Math.random() - 0.5) * 3,
+      y: dischargeTipY + (Math.random() - 0.5) * 3,
+      vx: dischargeDirX * (22 + Math.random() * 20) - cosV * 6 + (Math.random() - 0.5) * 10,
+      vy: dischargeDirY * (22 + Math.random() * 20) - sinV * 6 + (Math.random() - 0.5) * 10,
+      radius: 1.7 + Math.random() * 1.8,
+      targetRadius: 8.5 + Math.random() * 5.0,
+      color: kickedGranularStain === 'sand' ? '#d97706' : '#78716c',
+      alpha: 0.68,
+      initialAlpha: 0.68,
+      life: 0,
+      maxLife: 0.45,
+      shapeSeed: Math.floor(Math.random() * 1024),
+      type: 'dust',
+    });
+  }
+
+  // 4. Scrub shallow skidMarks / snow ruts & sweep snow / slush / dust swath
   if (!isMoving) return;
   const prevX = vehicle._tractorBrushPrevX;
   const prevY = vehicle._tractorBrushPrevY;
@@ -1315,6 +1552,8 @@ export function updateTractorBrush(
   const halfW = geom.effSweepWidthPx * 0.48;
   const segMidX = (backX + frontX) * 0.5;
   const segMidY = (backY + frontY) * 0.5;
+  const brushSeed = ((Math.floor(segMidX * 17) ^ Math.floor(segMidY * 29)) >>> 0) % 65535;
+  const excessBrushSpeedFrac = clamp01((speedKmh - 11.5) / 8.0);
 
   if (world.skidMarks && world.skidMarks.length > 0) {
     const reachSq = (halfW + 2.5) * (halfW + 2.5);
@@ -1332,9 +1571,37 @@ export function updateTractorBrush(
   const swaths = world.bladeSwaths;
   const spatial = getWorldBladeSpatial(world);
 
+  const prevBladeClear = getBladeSnowClearAt(world, segMidX, segMidY);
+  const deepUnplowedSnow = hasSnow && maxSnowDepth > 0.45 && prevBladeClear < 0.35;
+  const isSlushySweep = (hasSnow && slush > 0.22 && freezeProg < 0.35) || (!hasSnow && (isRoadWet || splashedWetPuddle));
+
   if (hasSnow) {
+    // Rotary brush sweeps residual "накат" down to pavement, EXCEPT in deep unplowed snow where bristles clog/smear
+    const brushResidual = deepUnplowedSnow
+      ? clamp01(0.40 + maxSnowDepth * 0.16 + excessBrushSpeedFrac * 0.14)
+      : clamp01(0.05 + (isSlushySweep ? 0.12 : 0.0) + excessBrushSpeedFrac * 0.12 + freezeProg * 0.08);
+    const brushChatter = clamp01(0.10 + excessBrushSpeedFrac * 0.35 + (deepUnplowedSnow ? 0.26 : 0.0));
+    const coreClear = clamp01(1.0 - brushResidual);
+
     if (spatial) {
-      stampSegmentIntoGrid(spatial.snowClearedCells, 28000, SNOW_GRID_CELL_PX, backX, backY, frontX, frontY, halfW, 1.0);
+      stampSegmentIntoGrid(
+        spatial.snowClearedCells,
+        28000,
+        SNOW_GRID_CELL_PX,
+        backX,
+        backY,
+        frontX,
+        frontY,
+        halfW,
+        coreClear,
+        {
+          edgeValue: coreClear * 0.52,
+          chatterAmp: brushChatter * 0.42,
+          roughness: 0.26,
+          seed: brushSeed,
+          additive: true,
+        }
+      );
     }
     if (swaths.length >= MAX_BLADE_SWATHS) swaths.splice(0, 120);
     swaths.push({
@@ -1343,35 +1610,123 @@ export function updateTractorBrush(
       x2: frontX,
       y2: frontY,
       width: geom.effSweepWidthPx * 0.94,
-      kind: 'snow_clear',
+      kind: isSlushySweep ? 'brush_slush_smear' : 'brush_snow_sweep',
       surfaceType: surfC,
-      alpha: Math.min(0.95, 0.72 + Math.max(roadSnow, groundSnow) * 0.28),
+      isWet: isSlushySweep || isRoadWet,
+      alpha: Math.min(0.92, 0.72 + maxSnowDepth * 0.24),
       dischargeSide: geom.sideDischargeSign,
-      dischargeOffset: halfW + 1.5,
-      bankAmount: 0,
+      dischargeOffset: halfW + 1.4,
+      bankAmount: clamp01(0.14 + maxSnowDepth * 0.28),
+      bermColor: isSlushySweep ? '#94a3b8' : '#e2e8f0',
+      tool: 'brush',
+      residual: brushResidual,
+      chatter: brushChatter,
+      roughness: 0.24,
+      seed: brushSeed,
+      toolAngle: (vehicle.angle || 0) + TRACTOR_BRUSH_SPECS.fixedAngleRad,
     });
-    vehicle._tractorBrushLoad = clamp01((vehicle._tractorBrushLoad ?? 0) + safeDt * 0.4);
-  } else if (isHardPavement) {
-    if (spatial) {
-      stampSegmentIntoGrid(spatial.snowClearedCells, 28000, SNOW_GRID_CELL_PX, backX, backY, frontX, frontY, halfW, 0.85);
+    vehicle._tractorBrushLoad = clamp01((vehicle._tractorBrushLoad ?? 0) + safeDt * (deepUnplowedSnow ? 0.7 : 0.35));
+  } else if (isHardPavement || surfC === 'dirt_road' || surfC === 'gravel_road') {
+    if (isHardPavement && spatial) {
+      stampSegmentIntoGrid(
+        spatial.snowClearedCells,
+        28000,
+        SNOW_GRID_CELL_PX,
+        backX,
+        backY,
+        frontX,
+        frontY,
+        halfW,
+        isRoadWet ? 0.78 : 0.88,
+        {
+          edgeValue: 0.45,
+          roughness: 0.22,
+          seed: brushSeed,
+          additive: true,
+        }
+      );
     }
+    if (swaths.length >= MAX_BLADE_SWATHS) swaths.splice(0, 120);
+    swaths.push({
+      x1: backX,
+      y1: backY,
+      x2: frontX,
+      y2: frontY,
+      width: geom.effSweepWidthPx * 0.92,
+      kind: isRoadWet || splashedWetPuddle ? 'brush_slush_smear' : 'brush_dry_sweep',
+      surfaceType: surfC,
+      isWet: isRoadWet || splashedWetPuddle,
+      alpha: isRoadWet || splashedWetPuddle ? 0.46 : 0.28,
+      dischargeSide: geom.sideDischargeSign,
+      dischargeOffset: halfW + 1.2,
+      bankAmount: isRoadWet || splashedWetPuddle ? 0.08 : 0.14,
+      bermColor: isRoadWet ? '#475569' : '#9ca3af',
+      tool: 'brush',
+      residual: isRoadWet ? 0.20 : 0.06,
+      chatter: excessBrushSpeedFrac * 0.22,
+      roughness: 0.20,
+      seed: brushSeed,
+      toolAngle: (vehicle.angle || 0) + TRACTOR_BRUSH_SPECS.fixedAngleRad,
+    });
   }
 
-  // Discharge snow/dust plume sideways off the spinning polypropylene bristles
-  if (world.particles && world.particles.length < 420 && Math.random() < 0.7) {
-    const snowColor = Math.random() < 0.5 ? '#f8fafc' : '#e2e8f0';
-    const dustColor = Math.random() < 0.5 ? '#9ca3af' : '#d6d3d1';
-    world.particles.push({
-      x: dischargeTipX + (Math.random() - 0.5) * 3,
-      y: dischargeTipY + (Math.random() - 0.5) * 3,
-      vx: dischargeDirX * (24 + Math.random() * 24) - cosV * 8 + (Math.random() - 0.5) * 10,
-      vy: dischargeDirY * (24 + Math.random() * 24) - sinV * 8 + (Math.random() - 0.5) * 10,
-      radius: hasSnow ? 1.8 + Math.random() * 1.9 : 1.4 + Math.random() * 1.6,
-      color: hasSnow ? snowColor : dustColor,
-      alpha: hasSnow ? 0.78 : 0.45,
-      life: 0,
-      maxLife: 0.36,
-      type: hasSnow ? 'snow_spray' : 'dust',
-    });
+  // Discharge snow/slush/wet spray or dry dust sideways off the spinning polypropylene bristles
+  if (world.particles && world.particles.length < 420 && Math.random() < 0.74) {
+    if (hasSnow) {
+      const snowCol = isSlushySweep
+        ? (Math.random() < 0.5 ? '#cbd5e1' : '#94a3b8')
+        : (Math.random() < 0.5 ? '#f8fafc' : '#e2e8f0');
+      const emitWater = isSlushySweep && Math.random() < 0.42;
+      world.particles.push({
+        x: dischargeTipX + (Math.random() - 0.5) * 3,
+        y: dischargeTipY + (Math.random() - 0.5) * 3,
+        vx: dischargeDirX * (22 + Math.random() * 22) - cosV * 7 + (Math.random() - 0.5) * 10,
+        vy: dischargeDirY * (22 + Math.random() * 22) - sinV * 7 + (Math.random() - 0.5) * 10,
+        radius: 1.7 + Math.random() * 1.9,
+        targetRadius: emitWater ? undefined : (5.0 + Math.random() * 3.8),
+        z: 1.2 + Math.random() * 1.5,
+        vz: 14 + Math.random() * 18,
+        color: snowCol,
+        alpha: isSlushySweep ? 0.74 : 0.84,
+        initialAlpha: isSlushySweep ? 0.74 : 0.84,
+        life: 0,
+        maxLife: emitWater ? 0.32 : 0.42,
+        shapeSeed: Math.floor(Math.random() * 1024),
+        type: emitWater ? 'water_spray' : 'snow_spray',
+      });
+    } else if (isRoadWet || splashedWetPuddle) {
+      // Wet road / rain: emit dirty road mist spray, NEVER dry dust
+      world.particles.push({
+        x: dischargeTipX + (Math.random() - 0.5) * 3,
+        y: dischargeTipY + (Math.random() - 0.5) * 3,
+        vx: dischargeDirX * (20 + Math.random() * 18) - cosV * 6 + (Math.random() - 0.5) * 9,
+        vy: dischargeDirY * (20 + Math.random() * 18) - sinV * 6 + (Math.random() - 0.5) * 9,
+        radius: 1.4 + Math.random() * 1.5,
+        color: Math.random() < 0.5 ? '#94a3b8' : '#cbd5e1',
+        alpha: 0.58,
+        initialAlpha: 0.58,
+        life: 0,
+        maxLife: 0.30,
+        shapeSeed: Math.floor(Math.random() * 1024),
+        type: 'water_spray',
+      });
+    } else if (isHardPavement || surfC === 'dirt_road' || surfC === 'gravel_road' || surfC === 'sand') {
+      const dustColor = surfC === 'sand' ? '#d97706' : Math.random() < 0.5 ? '#9ca3af' : '#d6d3d1';
+      world.particles.push({
+        x: dischargeTipX + (Math.random() - 0.5) * 3,
+        y: dischargeTipY + (Math.random() - 0.5) * 3,
+        vx: dischargeDirX * (20 + Math.random() * 20) - cosV * 7 + (Math.random() - 0.5) * 10,
+        vy: dischargeDirY * (20 + Math.random() * 20) - sinV * 7 + (Math.random() - 0.5) * 10,
+        radius: 1.5 + Math.random() * 1.6,
+        targetRadius: 8.0 + Math.random() * 5.0,
+        color: dustColor,
+        alpha: 0.46,
+        initialAlpha: 0.46,
+        life: 0,
+        maxLife: 0.40,
+        shapeSeed: Math.floor(Math.random() * 1024),
+        type: 'dust',
+      });
+    }
   }
 }
