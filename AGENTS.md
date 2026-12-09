@@ -98,6 +98,20 @@ When adding or modifying usable items in this codebase, you **must** implement t
 
 ---
 
+## 🔄 Восстановление `.git` после перезапуска контейнера
+- В этой среде при пересоздании или простое контейнера папка `.git` автоматически исключается из снапшота (хранится только рабочий код).
+- Чтобы восстановить привязку к GitHub без перезаписи текущих локальных правок, выполните:
+  1. `git config --global --add safe.directory /app/applet`
+  2. `git init && git remote add origin https://github.com/Mirazstudio-offical/flatbody.git`
+  3. Получите ветку через транзитный заголовок авторизации (без записи токена в `.git/config`):
+     `AUTH_B64=$(printf "x-access-token:%s" "$GITHUB_TOKEN" | base64 -w0)`
+     `git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH_B64" fetch origin main`
+  4. Привяжите индекс к `origin/main` без затирания рабочих файлов:
+     `git checkout -B <branch> && git reset --mixed origin/main`
+- **Безопасность токенов:** категорически запрещено сохранять GitHub PAT / токены в `AGENTS.md`, `.git/config`, `.env*` или любые файлы репозитория. Токен передаётся исключительно через переменную окружения (`GITHUB_TOKEN`) или одноразовый заголовок команды.
+
+---
+
 ## Installed Project Skills (`/skills/*`)
 В проект установлены следующие скиллы (продублированы в `/skills/`, `/.claude/skills/` и `/.agents/skills/`). **Агент ОБЯЗАН прочитать соответствующий `SKILL.md` через `view_file` перед выполнением профильной задачи:**
 
