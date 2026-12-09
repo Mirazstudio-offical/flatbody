@@ -286,7 +286,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
 
   if (collapsed) {
     return (
-      <div className="mm mm-collapsed">
+      <div className="mm mm-collapsed" onMouseDown={(e) => e.preventDefault()}>
         <button type="button" className="mm-btn mm-open" title="Показать миникарту" aria-label="Показать миникарту" {...tap(() => setCollapsed(false))}>
           <MapIcon className="w-5 h-5" />
         </button>
@@ -295,7 +295,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
   }
 
   return (
-    <div className="mm" id="minimap-radar-container">
+    <div className="mm" id="minimap-radar-container" onMouseDown={(e) => e.preventDefault()}>
       <div className="mm-side">
         <button type="button" className="mm-btn" title="Приблизить камеру" aria-label="Приблизить камеру" {...tap(onCameraZoomIn)}><ZoomIn className="w-4 h-4" /></button>
         <button type="button" className="mm-btn" title="Отдалить камеру" aria-label="Отдалить камеру" {...tap(onCameraZoomOut)}><ZoomOut className="w-4 h-4" /></button>
@@ -318,9 +318,8 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
           ref={frameRef}
           className="mm-frame"
           role="button"
-          tabIndex={0}
+          tabIndex={-1}
           title="Открыть карту на весь экран [M]"
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenMap(); } }}
           onWheel={(e) => changeRange(e.deltaY < 0 ? 0.88 : 1.14)}
           {...tap(onOpenMap)}
         >
