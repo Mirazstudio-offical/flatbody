@@ -1078,8 +1078,19 @@ void main() {
   // --- Procedural Material Micro-Normals (Asphalt Aggregate, Concrete Grain, Soil Biomes, Tire Ruts, Snowdrifts) --------
   vec2 matMicroN = vec2(0.0);
   vec2 cachedRutGrad = vec2(0.0);
-  float bladeRoadClear = isRoad ? smoothstep(0.91, 0.96, matAlpha) : 0.0;
-  float bladeEarthClear = isEarthOrDirt ? smoothstep(0.91, 0.96, matAlpha) : 0.0;
+  float bladeRoadClear = 0.0;
+  float bladeEarthClear = 0.0;
+  if ((isRoad || isEarthOrDirt) && matAlpha > 0.90) {
+    vec3 clNoise1 = noise2DAndGrad(worldPos * 0.22 + vec2(3.7, -8.2));
+    vec3 clNoise2 = noise2DAndGrad(worldPos * 0.88 + vec2(-11.4, 5.1));
+    float clEdgeTear = (clNoise1.x - 0.5) * 0.36 + (clNoise2.x - 0.5) * 0.22;
+    float nakatStreak = smoothstep(0.28, 0.78, clNoise1.x * 0.62 + clNoise2.x * 0.38);
+    float rawClear = smoothstep(0.910, 0.976, matAlpha + clEdgeTear * 0.026);
+    float residualFrost = (1.0 - smoothstep(0.58, 0.94, rawClear)) * nakatStreak * 0.30;
+    float modulatedClear = clamp(rawClear - residualFrost, 0.0, 1.0);
+    bladeRoadClear = isRoad ? modulatedClear : 0.0;
+    bladeEarthClear = isEarthOrDirt ? modulatedClear : 0.0;
+  }
   float roadSkidMask = (isRoad && matAlpha < 0.91) ? clamp((matAlpha - 0.52) * 2.15, 0.0, 1.0) : 0.0;
   float offroadRutMask = (isEarthOrDirt && matAlpha < 0.91) ? clamp((matAlpha - 0.52) * 2.15, 0.0, 1.0) : 0.0;
 
