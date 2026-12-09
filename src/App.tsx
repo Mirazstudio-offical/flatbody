@@ -166,6 +166,7 @@ import { autoTuneGraphicsOnFirstRun } from './graphicsSettings';
 import { loadTouchUiScale, saveTouchUiScale } from './touchUiScale';
 import { TimeScaleButton, SlowMotionIndicator, DEFAULT_SLOW_SCALE } from './components/TimeScaleControl';
 import { PauseMenu, type PauseSessionInfo } from './components/PauseMenu';
+import { LazyBoundary } from './components/LazyBoundary';
 import { getVehicleCatalogItem } from './vehicleCatalog';
 import { PlayerNeedsHUD } from './components/PlayerNeedsHUD';
 import { RadialMenu } from './components/RadialMenu';
@@ -9306,7 +9307,7 @@ export default function App() {
       )}
 
       {/* FULL-SCREEN INTERACTIVE MAP MODAL (M key) */}
-      <React.Suspense fallback={null}>
+      <LazyBoundary>
         {isFullMapOpen && (
           <FullScreenMap
             builtinPlaces={hasFlatbodyStatics(worldRef.current)}
@@ -9352,7 +9353,7 @@ export default function App() {
             onToggleMute={toggleSoundMute}
           />
         )}
-      </React.Suspense>
+      </LazyBoundary>
 
       {/* SPAWN LOCATION SELECTION MODAL */}
       {isSpawnMenuOpen && (
@@ -9536,7 +9537,7 @@ export default function App() {
       />
 
       {/* TARGETED LIMB TREATMENT, INSPECTION, INVENTORY, PHONE, DEALERSHIP & SHOP MODALS */}
-      <React.Suspense fallback={null}>
+      <LazyBoundary>
       {treatmentModalItem && (
         <LimbTreatmentModal
           isOpen={!!treatmentModalItem}
@@ -9878,7 +9879,7 @@ export default function App() {
         }}
       />
       )}
-      </React.Suspense>
+      </LazyBoundary>
 
       {/* IN-CAR VEHICLE BOARD RADIAL (приборка) */}
       <VehicleBoardMenu
@@ -9984,7 +9985,7 @@ export default function App() {
       />
 
       {/* GAS STATION, ENGINE BAY, CRANE & VACUUM MODALS (lazy-loaded) */}
-      <React.Suspense fallback={null}>
+      <LazyBoundary>
       {isFuelNozzleModalOpen && (
       <FuelNozzleSelectorModal
         isOpen={isFuelNozzleModalOpen}
@@ -10109,7 +10110,7 @@ export default function App() {
           onForceUpdate={() => setVitalsRefreshTick((t) => t + 1)}
         />
       )}
-      </React.Suspense>
+      </LazyBoundary>
 
       {/* MOBILE LONG-TAP MINIMAL WHITE PROGRESS RING (NO TEXT) */}
       {longTapVisual && (
@@ -10420,7 +10421,7 @@ export default function App() {
       )}
 
       {/* MODERN CREATIVE MODE MODAL (lazy-loaded) */}
-      <React.Suspense fallback={null}>
+      <LazyBoundary>
       {isCreativeMode && !isMainMenuOpen && !activePlacement && (
       <CreativeMenuModal
         isOpen={isCreativeMode && !isMainMenuOpen && !activePlacement}
@@ -10596,7 +10597,7 @@ export default function App() {
           }}
         />
       )}
-      </React.Suspense>
+      </LazyBoundary>
 
       {/* Pause Menu Overlay */}
       {isPauseMenuOpen && !isMainMenuOpen && (
@@ -10670,7 +10671,7 @@ export default function App() {
       <GameLoadingScreen state={loadingScreen} />
 
       {/* Online, Diagnostics, Profile, Real Estate & Storage Modals (lazy-loaded) */}
-      <React.Suspense fallback={null}>
+      <LazyBoundary>
       {isOnlineModalOpen && (
         <OnlineModal
           isOpen={isOnlineModalOpen}
@@ -10711,7 +10712,7 @@ export default function App() {
           }}
         />
       )}
-      </React.Suspense>
+      </LazyBoundary>
 
       {/* Real-time World Invite Toast Notification */}
       <WorldInviteToast
@@ -10722,7 +10723,7 @@ export default function App() {
 
       <AuthDialogHost currentUser={currentUser} />
 
-      <React.Suspense fallback={null}>
+      <LazyBoundary>
       {/* Supabase User Profile & Cloud Saves Modal */}
       {isUserProfileModalOpen && (
         <UserProfileModal
@@ -10954,7 +10955,7 @@ export default function App() {
           />
         );
       })()}
-      </React.Suspense>
+      </LazyBoundary>
 
       {/* Bed Sleeping & Night Awakening Overlay */}
       {bedSleepState && bedSleepState.isActive && playerRef.current && (
@@ -11027,7 +11028,7 @@ export default function App() {
       )}
 
       {/* Crash Diagnostics & Date/Time Picker Modals (lazy-loaded) */}
-      <React.Suspense fallback={null}>
+      <LazyBoundary>
       {isCrashDiagnosticsOpen && (
         <CrashDiagnosticsModal
           isOpen={isCrashDiagnosticsOpen}
@@ -11089,7 +11090,7 @@ export default function App() {
           onClose={() => setIsDateTimePickerOpen(false)}
         />
       )}
-      </React.Suspense>
+      </LazyBoundary>
     </div>
   );
 }
