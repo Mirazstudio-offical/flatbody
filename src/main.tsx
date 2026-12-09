@@ -4,10 +4,12 @@ import App from './App.tsx';
 import './index.css';
 import { RailwaySignalingSystem } from './railwaySignalingSystem';
 import { crashLogger } from './crashLogger';
+import { installStaleBuildNotice } from './staleBuildNotice';
 
 (window as any).RailwaySignalingSystem = RailwaySignalingSystem;
 (window as any).crashLogger = crashLogger;
 
+installStaleBuildNotice();
 crashLogger.log('lifecycle', 'AppStart', 'Application initialized');
 
 interface ErrorBoundaryProps {
