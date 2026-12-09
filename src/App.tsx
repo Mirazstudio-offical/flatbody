@@ -6,6 +6,7 @@ import { matchesKeybind, getKeybindLabel } from './keybinds';
 import { 
   Building, 
   Camera, 
+  GameMode,
   GameWorld, 
   GroundItem,
   InputState, 
@@ -274,6 +275,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Briefcase,
+  Camera as CameraIcon,
   Car,
   Check,
   ChevronLeft,
@@ -587,6 +589,36 @@ export default function App() {
   const [isCollisionTestOpen, setIsCollisionTestOpen] = useState<boolean>(false);
   const isPauseMenuOpenRef = useRef<boolean>(false);
   isPauseMenuOpenRef.current = isPauseMenuOpen;
+  const [isPhotoMode, setIsPhotoMode] = useState<boolean>(false);
+  const isPhotoModeRef = useRef<boolean>(false);
+  isPhotoModeRef.current = isPhotoMode;
+  const photoCamOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const photoDragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({ active: false, lastX: 0, lastY: 0 });
+  const photoTouchRef = useRef<{
+    panActive: boolean;
+    lastX: number;
+    lastY: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+    pinchDist: number | null;
+    lastTapMs: number;
+    lastTapX: number;
+    lastTapY: number;
+  }>({
+    panActive: false,
+    lastX: 0,
+    lastY: 0,
+    startX: 0,
+    startY: 0,
+    moved: false,
+    pinchDist: null,
+    lastTapMs: 0,
+    lastTapX: 0,
+    lastTapY: 0,
+  });
+  const [photoTouchHint, setPhotoTouchHint] = useState<boolean>(false);
+  const photoTouchHintTimerRef = useRef<number | null>(null);
   const [loadingScreen, setLoadingScreen] = useState<LoadingScreenState>({
     isOpen: false,
     actionType: 'new_career',
@@ -744,6 +776,55 @@ export default function App() {
     const on = mode !== 'freeroam';
     aiTrafficOnRef.current = on;
     setIsAiTrafficOn(on);
+  };
+
+  const handleChangeGameMode = (nextMode: GameMode) => {
+    const world = worldRef.current;
+    const player = playerRef.current;
+    if (!world) return;
+    if ((onlineManager.status === 'connected' || onlineManager.status === 'connecting') && !onlineManager.isHost) {
+      return;
+    }
+    if (world.gameMode === nextMode) return;
+
+    world.gameMode = nextMode;
+    applyTrafficDefaultForMode(nextMode);
+
+    if (nextMode === 'freeroam') {
+      setIsTimeAutoCycling(false);
+      isTimeAutoCyclingRef.current = false;
+      world.pedestrians = [];
+      world.vehicles = world.vehicles.filter((v) =>
+        v.isPlayerControlled || (v as any).isRemoteControlled || v.isParked || v.isDerelict ||
+        (v as any).playerOwned || (v as any).isSpawnedByPlayer || v.ownerId === 'player' ||
+        Boolean(v.keyId) || v.id === 'evac_ambulance_special' || v.isTrailer
+      );
+      setTrafficCount(world.vehicles.length);
+      setPedCount(0);
+    } else {
+      setIsTimeAutoCycling(true);
+      isTimeAutoCyclingRef.current = true;
+      if (player && !isInvincibleRef.current && !isCreativeModeRef.current && !isCleanModeRef.current) {
+        player.isInvincible = false;
+      }
+    }
+
+    if (onlineManager.status === 'connected' && onlineManager.isHost) {
+      onlineManager.broadcastTrafficSettingsUpdate(
+        aiTrafficOnRef.current,
+        performanceConfig.nearbyVehiclesTarget,
+        performanceConfig.maxActivePedestrians
+      );
+    }
+
+    if (player) {
+      addPlayerNotification(
+        player,
+        nextMode === 'freeroam' ? 'Режим игры изменён: Freeroam' : 'Режим игры изменён: Карьера',
+        'info'
+      );
+    }
+    setVitalsRefreshTick((t) => t + 1);
   };
 
   // Live vehicle configurator (color + roof lightbar + livery + powertrain) from the radial menu tree
@@ -1103,11 +1184,72 @@ export default function App() {
       lastSaveAt: ss.lastSaveAt,
       worldOrigin: wm.origin,
       worldName: wm.worldName,
-      serverRoomCode: wm.serverRoomCode || (onlineManager.status === 'connected' ? onlineManager.roomCode : undefined)
+      serverRoomCode: wm.serverRoomCode || (onlineManager.status === 'connected' ? onlineManager.roomCode : undefined),
+      gameMode: world?.gameMode || 'career'
     };
   };
 
+  const showPhotoTouchExitHint = () => {
+    setPhotoTouchHint(true);
+    if (photoTouchHintTimerRef.current !== null) {
+      window.clearTimeout(photoTouchHintTimerRef.current);
+    }
+    photoTouchHintTimerRef.current = window.setTimeout(() => {
+      photoTouchHintTimerRef.current = null;
+      setPhotoTouchHint(false);
+    }, 1800);
+  };
+
+  const resetPhotoModeCameraState = () => {
+    photoCamOffsetRef.current = { x: 0, y: 0 };
+    photoDragRef.current = { active: false, lastX: 0, lastY: 0 };
+    photoTouchRef.current.panActive = false;
+    photoTouchRef.current.pinchDist = null;
+    userZoomFactorRef.current = Math.min(3.0, Math.max(0.4, userZoomFactorRef.current));
+    if (canvasRef.current) {
+      canvasRef.current.style.cursor = '';
+    }
+    if (photoTouchHintTimerRef.current !== null) {
+      window.clearTimeout(photoTouchHintTimerRef.current);
+      photoTouchHintTimerRef.current = null;
+    }
+    setPhotoTouchHint(false);
+  };
+
+  const enterPhotoMode = () => {
+    inputRef.current.forward = false;
+    inputRef.current.backward = false;
+    inputRef.current.left = false;
+    inputRef.current.right = false;
+    inputRef.current.handbrake = false;
+    inputRef.current.sprint = false;
+    inputRef.current.isMouseDown = false;
+    inputRef.current.isRightMouseDown = false;
+    setIsPauseMenuOpen(false);
+    setIsRadialMenuOpen(false);
+    setIsVehicleBoardOpen(false);
+    setIsChatFocused(false);
+    setActivePlacement(null);
+    activePlacementRef.current = null;
+    activeInteractionRef.current = null;
+    resetPhotoModeCameraState();
+    isPhotoModeRef.current = true;
+    setIsPhotoMode(true);
+  };
+
+  const exitPhotoMode = () => {
+    resetPhotoModeCameraState();
+    isPhotoModeRef.current = false;
+    setIsPhotoMode(false);
+  };
+
+  const togglePhotoMode = () => {
+    if (isPhotoModeRef.current) exitPhotoMode();
+    else enterPhotoMode();
+  };
+
   const openPauseMenu = () => {
+    if (isPhotoModeRef.current) exitPhotoMode();
     inputRef.current.forward = false;
     inputRef.current.backward = false;
     inputRef.current.left = false;
@@ -1948,6 +2090,7 @@ export default function App() {
     }
 
     resetSessionStats();
+    exitPhotoMode();
     applySavedStateToWorld(save, world, player, camera);
 
     activeWorldRef.current = {
@@ -2043,6 +2186,7 @@ export default function App() {
       return;
     }
     resetSessionStats();
+    exitPhotoMode();
     resetAllWorldSingletons(world);
 
     const newWorldId = `world_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -3096,6 +3240,7 @@ export default function App() {
 
     pendingGuestServerSaveRef.current = null;
     onlineManager.clearAuthKick();
+    exitPhotoMode();
     setIsPauseMenuOpen(false);
     setLoadingScreen({
       isOpen: true,
@@ -3917,6 +4062,9 @@ export default function App() {
         sound.stopTireScreech();
         sound.stopHorn();
         clearAllHeldInputs();
+        photoDragRef.current.active = false;
+        photoTouchRef.current.panActive = false;
+        photoTouchRef.current.pinchDist = null;
       };
 
       window.addEventListener('visibilitychange', handleVisibilityChange);
@@ -3977,6 +4125,11 @@ export default function App() {
 
       if (code === 'Escape') {
         if (isMainMenuOpenRef.current || isLoadingRef.current) {
+          return;
+        }
+        if (isPhotoModeRef.current) {
+          exitPhotoMode();
+          e.preventDefault();
           return;
         }
         if (m.isCrashDiagnosticsOpen) {
@@ -4101,33 +4254,38 @@ export default function App() {
 
       // --- GLOBAL IN-GAME TOGGLES (no auto-repeat) ---
       if (!e.repeat) {
-        if (matchesKeybind('inventory', code)) {
+        if (matchesKeybind('photoMode', code)) {
+          togglePhotoMode();
+          e.preventDefault();
+          return;
+        }
+        if (!isPhotoModeRef.current && matchesKeybind('inventory', code)) {
           if (isFurnitureStorageOpenRef.current) { e.preventDefault(); return; }
           clearAllHeldInputs();
           setIsInventoryOpen((prev) => !prev);
           e.preventDefault();
           return;
         }
-        if (matchesKeybind('bodyInspection', code)) {
+        if (!isPhotoModeRef.current && matchesKeybind('bodyInspection', code)) {
           clearAllHeldInputs();
           setIsInspectionOpen((prev) => !prev);
           e.preventDefault();
           return;
         }
-        if (matchesKeybind('fullMap', code)) {
+        if (!isPhotoModeRef.current && matchesKeybind('fullMap', code)) {
           clearAllHeldInputs();
           setIsFullMapOpen((prev) => !prev);
           e.preventDefault();
           return;
         }
-        if (matchesKeybind('onlineMenu', code)) {
+        if (!isPhotoModeRef.current && matchesKeybind('onlineMenu', code)) {
           sound.playButtonPress();
           clearAllHeldInputs();
           setIsOnlineModalOpen((prev) => !prev);
           e.preventDefault();
           return;
         }
-        if (matchesKeybind('chat', code)) {
+        if (!isPhotoModeRef.current && matchesKeybind('chat', code)) {
           clearAllHeldInputs();
           setIsChatFocused(true);
           e.preventDefault();
@@ -4143,17 +4301,17 @@ export default function App() {
           e.preventDefault();
           return;
         }
-        if (matchesKeybind('aiConsole', code)) {
+        if (!isPhotoModeRef.current && matchesKeybind('aiConsole', code)) {
           setIsConsoleOpen((prev) => !prev);
           e.preventDefault();
           return;
         }
-        if (matchesKeybind('crashDiagnostics', code)) {
+        if (!isPhotoModeRef.current && matchesKeybind('crashDiagnostics', code)) {
           setIsCrashDiagnosticsOpen((prev) => !prev);
           e.preventDefault();
           return;
         }
-        if (matchesKeybind('perfProfiler', code)) {
+        if (!isPhotoModeRef.current && matchesKeybind('perfProfiler', code)) {
           setIsPerfConsoleOpen((prev) => !prev);
           e.preventDefault();
           return;
@@ -4324,7 +4482,7 @@ export default function App() {
             e.preventDefault();
             return;
           }
-          if (matchesKeybind('vehicleBoard', code)) {
+          if (!isPhotoModeRef.current && matchesKeybind('vehicleBoard', code)) {
             clearAllHeldInputs();
             setIsVehicleBoardOpen((prev) => !prev);
             e.preventDefault();
@@ -4427,7 +4585,7 @@ export default function App() {
             e.preventDefault();
             return;
           }
-          if (matchesKeybind('gridMode', code)) {
+          if (!isPhotoModeRef.current && matchesKeybind('gridMode', code)) {
             const cam = cameraRef.current;
             cam.gridMode = !cam.gridMode;
             setIsGridMode(!!cam.gridMode);
@@ -4447,7 +4605,7 @@ export default function App() {
         inputRef.current.jump = true;
         e.preventDefault();
       }
-      if (!e.repeat && p) {
+      if (!e.repeat && p && !isPhotoModeRef.current) {
         if (matchesKeybind('handLeft', code)) {
           p.activeHand = 'left';
           sound.playUseItem();
@@ -4614,6 +4772,28 @@ export default function App() {
       inputRef.current.mouseY = e.clientY;
       inputRef.current.lastPointerType = 'mouse';
 
+      if (isPhotoModeRef.current) {
+        activeInteractionRef.current = null;
+        if (photoDragRef.current.active && !isWorldPointerBlocked()) {
+          const moveDx = e.clientX - photoDragRef.current.lastX;
+          const moveDy = e.clientY - photoDragRef.current.lastY;
+          photoDragRef.current.lastX = e.clientX;
+          photoDragRef.current.lastY = e.clientY;
+          const zoom = Math.max(0.25, cameraRef.current.zoom);
+          const angle = cameraRef.current.angle + Math.PI / 2;
+          const cos = Math.cos(angle);
+          const sin = Math.sin(angle);
+          const sdx = -moveDx / zoom;
+          const sdy = -moveDy / zoom;
+          photoCamOffsetRef.current.x += sdx * cos - sdy * sin;
+          photoCamOffsetRef.current.y += sdx * sin + sdy * cos;
+          if (canvas) canvas.style.cursor = 'grabbing';
+        } else if (canvas && e.target === canvas) {
+          canvas.style.cursor = 'grab';
+        }
+        return;
+      }
+
       const player = playerRef.current;
       if (canvas && e.target === canvas && !isWorldPointerBlocked()) {
         if (!player.isInVehicle) {
@@ -4652,16 +4832,33 @@ export default function App() {
       // Zoom the game camera only when the wheel is over the game canvas itself.
       // Minimap, modals and their lists (incl. Shadow DOM hosts) keep the wheel for scrolling/own zoom.
       if (!canvas || e.target !== canvas || isWorldPointerBlocked()) return;
+      const minZoom = isPhotoModeRef.current ? 0.25 : 0.4;
+      const maxZoom = isPhotoModeRef.current ? 4.0 : 3.0;
       const zoomStep = 0.08;
       if (e.deltaY < 0) {
-        userZoomFactorRef.current = Math.min(3.0, userZoomFactorRef.current + zoomStep);
+        userZoomFactorRef.current = Math.min(maxZoom, userZoomFactorRef.current + zoomStep);
       } else {
-        userZoomFactorRef.current = Math.max(0.4, userZoomFactorRef.current - zoomStep);
+        userZoomFactorRef.current = Math.max(minZoom, userZoomFactorRef.current - zoomStep);
+      }
+      if (isPhotoModeRef.current) {
+        e.preventDefault();
       }
     };
 
     const handleMouseDown = (e: MouseEvent) => {
       if (isTouchReplayedMouse(e) && e.target !== canvas) return;
+      if (isPhotoModeRef.current) {
+        if (canvas && e.target === canvas && !isWorldPointerBlocked()) {
+          if (e.button === 0) {
+            photoDragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+            canvas.style.cursor = 'grabbing';
+            e.preventDefault();
+          } else if (e.button === 2) {
+            e.preventDefault();
+          }
+        }
+        return;
+      }
       if (e.button === 0) {
         inputRef.current.isMouseDown = true;
       }
@@ -4700,9 +4897,22 @@ export default function App() {
 
     const handleMouseUp = (e: MouseEvent) => {
       if (e.button === 0) {
+        if (photoDragRef.current.active) {
+          photoDragRef.current.active = false;
+          if (canvas && isPhotoModeRef.current) {
+            canvas.style.cursor = 'grab';
+          }
+        }
         inputRef.current.isMouseDown = false;
       } else if (e.button === 2) {
         inputRef.current.isRightMouseDown = false;
+      }
+    };
+
+    const handleDoubleClick = (e: MouseEvent) => {
+      if (isPhotoModeRef.current && canvas && e.target === canvas && !isWorldPointerBlocked()) {
+        exitPhotoMode();
+        e.preventDefault();
       }
     };
 
@@ -4718,6 +4928,27 @@ export default function App() {
     const handleTouchStart = (e: TouchEvent) => {
       markTouchEvent();
       inputRef.current.lastPointerType = 'touch';
+      if (isPhotoModeRef.current && !isWorldPointerBlocked()) {
+        cancelLongTap();
+        activeInteractionRef.current = null;
+        if (e.touches.length === 2) {
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          photoTouchRef.current.panActive = false;
+          photoTouchRef.current.moved = true;
+          photoTouchRef.current.pinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+        } else if (e.touches.length === 1 && e.target === canvas) {
+          const t = e.touches[0];
+          photoTouchRef.current.panActive = true;
+          photoTouchRef.current.lastX = t.clientX;
+          photoTouchRef.current.lastY = t.clientY;
+          photoTouchRef.current.startX = t.clientX;
+          photoTouchRef.current.startY = t.clientY;
+          photoTouchRef.current.moved = false;
+          photoTouchRef.current.pinchDist = null;
+        }
+        return;
+      }
       const player = playerRef.current;
       let canvasTouch: Touch | null = null;
       if (canvas) {
@@ -4830,6 +5061,43 @@ export default function App() {
     const handleTouchMove = (e: TouchEvent) => {
       markTouchEvent();
       inputRef.current.lastPointerType = 'touch';
+      if (isPhotoModeRef.current && !isWorldPointerBlocked()) {
+        if (e.touches.length === 2) {
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+          const prevDist = photoTouchRef.current.pinchDist;
+          if (prevDist && prevDist > 4 && dist > 4) {
+            userZoomFactorRef.current = Math.min(4.0, Math.max(0.25, userZoomFactorRef.current * (dist / prevDist)));
+          }
+          photoTouchRef.current.pinchDist = dist;
+          photoTouchRef.current.panActive = false;
+          photoTouchRef.current.moved = true;
+        } else if (e.touches.length === 1 && photoTouchRef.current.panActive) {
+          const t = e.touches[0];
+          const moveDx = t.clientX - photoTouchRef.current.lastX;
+          const moveDy = t.clientY - photoTouchRef.current.lastY;
+          photoTouchRef.current.lastX = t.clientX;
+          photoTouchRef.current.lastY = t.clientY;
+          if (
+            !photoTouchRef.current.moved &&
+            Math.hypot(t.clientX - photoTouchRef.current.startX, t.clientY - photoTouchRef.current.startY) > 10
+          ) {
+            photoTouchRef.current.moved = true;
+          }
+          if (photoTouchRef.current.moved) {
+            const zoom = Math.max(0.25, cameraRef.current.zoom);
+            const angle = cameraRef.current.angle + Math.PI / 2;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            const sdx = -moveDx / zoom;
+            const sdy = -moveDy / zoom;
+            photoCamOffsetRef.current.x += sdx * cos - sdy * sin;
+            photoCamOffsetRef.current.y += sdx * sin + sdy * cos;
+          }
+        }
+        return;
+      }
       if (e.touches.length > 0 && canvas && !isWorldPointerBlocked() && !activePlacementRef.current) {
         let canvasTouch: Touch | null = null;
         for (let i = 0; i < e.touches.length; i++) {
@@ -4877,6 +5145,28 @@ export default function App() {
 
     const handleTouchEnd = (e: TouchEvent) => {
       markTouchEvent();
+      if (isPhotoModeRef.current) {
+        if (e.touches.length < 2) {
+          photoTouchRef.current.pinchDist = null;
+        }
+        if (e.touches.length === 0 && photoTouchRef.current.panActive) {
+          const pt = photoTouchRef.current;
+          pt.panActive = false;
+          if (!pt.moved) {
+            const nowTap = performance.now();
+            if (nowTap - pt.lastTapMs <= 340 && Math.hypot(pt.startX - pt.lastTapX, pt.startY - pt.lastTapY) < 48) {
+              pt.lastTapMs = 0;
+              exitPhotoMode();
+              return;
+            }
+            pt.lastTapMs = nowTap;
+            pt.lastTapX = pt.startX;
+            pt.lastTapY = pt.startY;
+            showPhotoTouchExitHint();
+          }
+        }
+        return;
+      }
       const lt = longTapRef.current;
       if (!lt.active) return;
       let stillActive = false;
@@ -4908,6 +5198,7 @@ export default function App() {
     window.addEventListener('wheel', handleWheel, { passive: false });
     window.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('dblclick', handleDoubleClick);
     window.addEventListener('contextmenu', handleContextMenu);
     window.addEventListener('open_phone_modal', handlePhoneModalEvent);
 
@@ -4928,6 +5219,7 @@ export default function App() {
       window.removeEventListener('wheel', handleWheel);
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('dblclick', handleDoubleClick);
       window.removeEventListener('contextmenu', handleContextMenu);
       window.removeEventListener('open_phone_modal', handlePhoneModalEvent);
     };
@@ -5053,9 +5345,13 @@ export default function App() {
           }
           if (ws.gameMode && ws.gameMode !== world.gameMode) {
             world.gameMode = ws.gameMode;
+            if (ws.gameMode !== 'freeroam' && !isInvincibleRef.current && !isCreativeModeRef.current && !isCleanModeRef.current) {
+              player.isInvincible = false;
+            }
             if (typeof ws.trafficEnabled !== 'boolean') {
               applyTrafficDefaultForMode(ws.gameMode);
             }
+            setVitalsRefreshTick((t) => t + 1);
           }
           if (typeof ws.trafficEnabled === 'boolean' && ws.trafficEnabled !== aiTrafficOnRef.current) {
             aiTrafficOnRef.current = ws.trafficEnabled;
@@ -5241,6 +5537,7 @@ export default function App() {
               }
             }
             const canFire =
+              !isPhotoModeRef.current &&
               !isWorldPointerBlocked() &&
               !activePlacementRef.current &&
               !(bedSleepStateRef.current && bedSleepStateRef.current.isActive);
@@ -5271,7 +5568,7 @@ export default function App() {
           }
 
           // Continuous Hold Item Usage (e.g. Fire Extinguisher, Zippo Lighter)
-          if (input.isMouseDown || input.actionE) {
+          if (!isPhotoModeRef.current && (input.isMouseDown || input.actionE)) {
             const currentSlot = selectedHotbarIndexRef.current ?? 0;
             const item = player.inventory?.[currentSlot];
             if (item && item.usable && (item.itemId === 'extinguisher'|| item.itemId === 'zippo_lighter'|| item.itemId === 'fuel_canister' || (item.itemId === 'canister_metal_20l' && (item.fluidStorage?.liquidId === 'gasoline_95' || item.fluidStorage?.liquidId === 'diesel')))) {
@@ -5766,7 +6063,7 @@ export default function App() {
               if (input.lookOffsetX !== undefined && input.lookOffsetY !== undefined && (input.isTouchLookActive || Math.abs(input.lookOffsetX) > 0.001 || Math.abs(input.lookOffsetY) > 0.001)) {
                 lookNormX = Math.max(-1, Math.min(1, input.lookOffsetX));
                 lookNormY = Math.max(-1, Math.min(1, input.lookOffsetY));
-              } else if (input.lastPointerType === 'mouse') {
+              } else if (!isPhotoModeRef.current && input.lastPointerType === 'mouse') {
                 const halfW = (window.innerWidth || 1920) * 0.5;
                 const halfH = (window.innerHeight || 1080) * 0.5;
                 lookNormX = Math.max(-1, Math.min(1, ((input.mouseX ?? halfW) - halfW) / (halfW || 1)));
@@ -6376,7 +6673,11 @@ export default function App() {
         }
 
         // 8.5. Smooth Camera Lerp with velocity-responsive tracking
-        const isRidingMovingParent = Boolean(
+        if (isPhotoModeRef.current) {
+          camera.targetX += photoCamOffsetRef.current.x;
+          camera.targetY += photoCamOffsetRef.current.y;
+        }
+        const isRidingMovingParent = !isPhotoModeRef.current && Boolean(
           player.insideCarId ||
           player.insideBusId ||
           player.sittingState?.type === 'bus_seat' ||
@@ -6455,7 +6756,7 @@ export default function App() {
 
         // 9. Query objects in Camera Viewport with rotated-screen OBB culling for high-performance rendering
         const tVpStart = performance.now();
-        const invZoom = 1 / Math.max(0.4, camera.zoom);
+        const invZoom = 1 / Math.max(0.25, camera.zoom);
         const drawDist = performanceConfig.drawDistance;
         const vpMargin = (Math.hypot(window.innerWidth, window.innerHeight) * 0.5 * invZoom + 150) * drawDist;
         const bldMargin = vpMargin + 600;
@@ -6615,11 +6916,11 @@ export default function App() {
             vpTrees,
             vpProps,
             vpSidewalks,
-            activePlacementRef.current,
+            isPhotoModeRef.current ? null : activePlacementRef.current,
             currentMouseWorldPos,
             onlineManager.getRemotePlayersArray(),
             onlineManager.getSpeechBubbles(),
-            activeInteractionRef.current
+            isPhotoModeRef.current ? null : activeInteractionRef.current
           );
         }
         // GPU post-processing of the finished 2D frame (lazily created & disposed)
@@ -9043,8 +9344,8 @@ export default function App() {
     <div id="game-container"className="relative w-full h-full overflow-hidden bg-slate-950 font-sans select-none">
       {/* Primary Canvas */}
       <canvas
-        id="main-canvas"ref={canvasRef}
-        className="absolute inset-0 w-full h-full block cursor-crosshair"/>
+        id="main-canvas" ref={canvasRef}
+        className="absolute inset-0 w-full h-full block cursor-crosshair touch-none"/>
       {/* GPU shader layer over the 2D canvas; clicks pass through to the canvas below */}
       <canvas
         id="gpu-canvas" ref={gpuCanvasRef}
@@ -9055,7 +9356,8 @@ export default function App() {
         visible={modHostImpl.isPlaying()}
       />
 
-      {/* TOP-LEFT: PAUSE BUTTON + GAME MENU + SIMULATION SPEED (BeamNG style) */}
+      {/* TOP-LEFT: PAUSE BUTTON + GAME MENU + SIMULATION SPEED + PHOTO MODE */}
+      {!isPhotoMode && (
       <div id="hud-top-left" className="absolute z-50 flex flex-col items-start gap-2 pointer-events-none select-none" style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', left: 'calc(env(safe-area-inset-left, 0px) + 12px)' }}>
         <div className="flex items-center gap-2">
           <button
@@ -9078,6 +9380,15 @@ export default function App() {
             <span>Меню</span>
           </button>
           <TimeScaleButton value={timeScale} onToggle={toggleSlowMotion} />
+          <button
+            id="hud-photo-mode-btn"
+            type="button"
+            className="hud-btn hud-sq"
+            onClick={enterPhotoMode}
+            title={`Фоторежим без интерфейса [${getKeybindLabel('photoMode')}]`}
+            aria-label="Фоторежим">
+            <CameraIcon className="w-5 h-5" />
+          </button>
         </div>
         {settings.showPerfBadge && (
           <PerfBadge
@@ -9086,11 +9397,13 @@ export default function App() {
           />
         )}
       </div>
+      )}
 
       {/* Slow-motion cue: small readout + soft vignette */}
-      {timeScale < 1.0 && !isMainMenuOpen && !isPauseMenuOpen && <SlowMotionIndicator value={timeScale} />}
+      {!isPhotoMode && timeScale < 1.0 && !isMainMenuOpen && !isPauseMenuOpen && <SlowMotionIndicator value={timeScale} />}
 
       {/* TOP-RIGHT: MINI-MAP (BeamNG menu style) */}
+      {!isPhotoMode && (
       <div id="hud-top-right" className="absolute z-40 flex flex-col items-end pointer-events-none select-none" style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', right: 'calc(env(safe-area-inset-right, 0px) + 12px)' }}>
         <Minimap
           worldRef={worldRef}
@@ -9104,9 +9417,10 @@ export default function App() {
           frameTimeRef={minimapFrameMsRef}
         />
       </div>
+      )}
 
       {/* BOTTOM-CENTER DETAILED VEHICLE INSTRUMENT CLUSTER (phones: crane/excavator operator cab levers take this spot) */}
-      {isInVehicle && (() => {
+      {!isPhotoMode && isInVehicle && (() => {
         const playerCar = worldRef.current && playerRef.current
           ? worldRef.current.vehicles.find((v) => v.id === playerRef.current.currentVehicleId) || null
           : null;
@@ -9135,6 +9449,7 @@ export default function App() {
       })()}
 
       {/* KS-3577 BOOM CRANE & VACUUM CISTERN OPERATOR HUD (DESKTOP + MOBILE) */}
+      {!isPhotoMode && (
       <TruckSuperstructureHUD
         player={playerRef.current}
         world={worldRef.current}
@@ -9195,8 +9510,10 @@ export default function App() {
           handleEnterExitVehicle();
         }}
       />
+      )}
 
       {/* TVEX EK-12 WHEELED EXCAVATOR OPERATOR CONSOLE (DESKTOP + MOBILE) */}
+      {!isPhotoMode && (
       <ExcavatorHUD
         player={playerRef.current}
         world={worldRef.current}
@@ -9204,8 +9521,10 @@ export default function App() {
         isMobileTouch={isMobileTouch}
         onForceUpdate={() => setVitalsRefreshTick((t) => t + 1)}
       />
+      )}
 
       {/* MTZ TRACTOR FRONT HYDRAULIC BLADE CONSOLE (DESKTOP + MOBILE) */}
+      {!isPhotoMode && (
       <TractorBladeHUD
         player={playerRef.current}
         world={worldRef.current}
@@ -9216,12 +9535,13 @@ export default function App() {
         hudTick={hudTick}
         onForceUpdate={() => setVitalsRefreshTick((t) => t + 1)}
       />
+      )}
 
       {/* MOBILE ORIENTATION GUARD */}
       <LandscapeGuard />
 
       {/* ADVANCED MOBILE DUAL-ZONE TOUCH CONTROLS */}
-      {isMobileTouch && (() => {
+      {!isPhotoMode && isMobileTouch && (() => {
         const playerCar = worldRef.current && playerRef.current && playerRef.current.isInVehicle
           ? worldRef.current.vehicles.find((v) => v.id === playerRef.current.currentVehicleId) || null
           : null;
@@ -9285,7 +9605,7 @@ export default function App() {
       })()}
 
       {/* FLOATING GPS NAVIGATION HUD BANNER */}
-      {gpsDestination && (
+      {!isPhotoMode && gpsDestination && (
         <div id="gps-hud-banner" className="absolute left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
           style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', width: 'max-content', maxWidth: 'clamp(180px, calc(100vw - 560px), 360px)' }}>
           <div className="gu-hud-card px-3 py-2 flex items-center gap-2.5 text-[#e9e6df]">
@@ -9430,7 +9750,7 @@ export default function App() {
 
 
       {/* ELEVATOR / STAIRS FLOOR SELECTION MENU */}
-      {activeElevatorMenu && (
+      {!isPhotoMode && activeElevatorMenu && (
         <div 
           id="elevator-modal"className="absolute bottom-32 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 backdrop-blur-md border border-sky-500/50 rounded-2xl p-4 shadow-2xl text-white min-w-[280px] max-w-[320px] pointer-events-auto">
           <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-800">
@@ -9475,6 +9795,7 @@ export default function App() {
       />
 
       {/* SURVIVAL VITALS HUD & QUICK HOTBAR */}
+      {!isPhotoMode && (
       <PlayerNeedsHUD
         player={playerRef.current}
         world={worldRef.current}
@@ -9535,6 +9856,7 @@ export default function App() {
         }}
         selectedHotbarIndex={selectedHotbarIndex}
       />
+      )}
 
       {/* TARGETED LIMB TREATMENT, INSPECTION, INVENTORY, PHONE, DEALERSHIP & SHOP MODALS */}
       <LazyBoundary>
@@ -10113,7 +10435,7 @@ export default function App() {
       </LazyBoundary>
 
       {/* MOBILE LONG-TAP MINIMAL WHITE PROGRESS RING (NO TEXT) */}
-      {longTapVisual && (
+      {!isPhotoMode && longTapVisual && (
         <div
           key={longTapVisual.id}
           className="fixed pointer-events-none z-[60] -translate-x-1/2 -translate-y-1/2"
@@ -10147,7 +10469,7 @@ export default function App() {
       )}
 
       {/* FAINTING & CONCUSSION OVERLAY (Only for non-evacuation faints) */}
-      {playerRef.current?.isFainting && !playerRef.current?.needsHospitalEvacuation && (
+      {!isPhotoMode && playerRef.current?.isFainting && !playerRef.current?.needsHospitalEvacuation && (
         <div
           id="fainting-overlay" role="status" aria-live="polite"
           className="gu-hud-card fixed left-1/2 -translate-x-1/2 z-[var(--z-blocking)] pointer-events-none px-4 py-2.5 flex items-center gap-3 w-max max-w-[min(420px,calc(100vw-32px))] animate-in fade-in duration-300"
@@ -10588,7 +10910,7 @@ export default function App() {
       )}
 
       {/* PLACEMENT WORLD PREVIEW HUD */}
-      {isCreativeMode && activePlacement && !isMainMenuOpen && (
+      {!isPhotoMode && isCreativeMode && activePlacement && !isMainMenuOpen && (
         <CreativePlacementHud
           placement={activePlacement}
           onCancel={() => {
@@ -10613,6 +10935,8 @@ export default function App() {
           }}
           touchUiScale={touchUiScale}
           onSetTouchUiScale={handleSetTouchScale}
+          onChangeGameMode={handleChangeGameMode}
+          onEnterPhotoMode={enterPhotoMode}
           onResume={() => setIsPauseMenuOpen(false)}
           onSave={() => {
             handleCreateSave();
@@ -10715,11 +11039,13 @@ export default function App() {
       </LazyBoundary>
 
       {/* Real-time World Invite Toast Notification */}
-      <WorldInviteToast
-        onJoinRoom={(code) => {
-          void handleJoinServerWorld({ roomCode: code, nickname: onlineManager.localPlayerName });
-        }}
-      />
+      {!isPhotoMode && (
+        <WorldInviteToast
+          onJoinRoom={(code) => {
+            void handleJoinServerWorld({ roomCode: code, nickname: onlineManager.localPlayerName });
+          }}
+        />
+      )}
 
       <AuthDialogHost currentUser={currentUser} />
 
@@ -11003,7 +11329,7 @@ export default function App() {
       )}
 
       {/* Online Chat Overlay */}
-      {!isMainMenuOpen && !isPauseMenuOpen && (
+      {!isPhotoMode && !isMainMenuOpen && !isPauseMenuOpen && (
         <ChatOverlay
           isChatFocused={isChatFocused}
           onSetChatFocused={setIsChatFocused}
@@ -11012,7 +11338,7 @@ export default function App() {
       )}
 
       {/* Crash Alert Toast from Previous Session */}
-      {crashToastReport && (
+      {!isPhotoMode && crashToastReport && (
         <CrashAlertToast
           crashReport={crashToastReport}
           onOpenDiagnostics={() => {
@@ -11025,6 +11351,15 @@ export default function App() {
             crashLogger.dismissPreviousCrashNotification();
           }}
         />
+      )}
+
+      {isPhotoMode && photoTouchHint && (
+        <div
+          className="fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none select-none px-3.5 py-1.5 rounded-full bg-black/55 border border-white/15 text-[#e9e6df] text-xs tracking-wide backdrop-blur-sm"
+          style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)' }}
+        >
+          Двойное нажатие — выход из фоторежима
+        </div>
       )}
 
       {/* Crash Diagnostics & Date/Time Picker Modals (lazy-loaded) */}
