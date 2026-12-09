@@ -5,6 +5,7 @@ import { useTopmostEscape } from './gameUi';
 import { VehiclePreviewCanvas } from './VehiclePreviewCanvas';
 import { onlineManager } from '../onlineSystem';
 import { sound } from '../audio';
+import type { GameMode } from '../types';
 import { performanceConfig, DEFAULT_CONFIG, detectGraphicsPreset, PerformanceConfig, GraphicsPresetId } from '../performanceConfig';
 import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset, autoTuneGraphics, getActiveGfxPreset, getGraphicsMode, type GfxPresetChoice } from '../graphicsSettings';
 import { geminiTrafficController } from '../geminiTrafficDecisions';
@@ -64,6 +65,7 @@ export interface PauseSessionInfo {
   worldOrigin?: 'singleplayer' | 'server';
   worldName?: string;
   serverRoomCode?: string;
+  gameMode?: GameMode;
 }
 
 export interface PauseSettings {
@@ -97,6 +99,8 @@ interface PauseMenuProps {
   onOpenCollisionTest?: () => void;
   /** Opens the full Friends & Search modal from Esc -> Online. */
   onOpenFriends?: () => void;
+  onChangeGameMode?: (mode: GameMode) => void;
+  onEnterPhotoMode?: () => void;
   settings: PauseSettings;
   onUpdateSettings: (next: PauseSettings) => void;
   session: PauseSessionInfo;
@@ -186,14 +190,14 @@ type Row =
   | { t: 'btn'; l: string; label: string; act: () => void; disabled?: boolean };
 
 type TabId = 'gfx' | 'sound' | 'ctrl' | 'game';
-const TABS: [TabId, string][] = [['gfx', 'Графика'], ['sound', 'Звук'], ['ctrl', 'Управление'], ['game', 'Геймплей']];
+const TABS: [TabId, string][] = [['gfx', 'Графика'], ['sound', 'Звук'], ['ctrl', 'Управление'], ['game', 'Игра']];
 
 /* ------------------------------------------------------------------ */
 /* component                                                           */
 /* ------------------------------------------------------------------ */
 
 export const PauseMenu: React.FC<PauseMenuProps> = ({
-  onResume, onSave, onExitToMainMenu, onOpenPerformanceTest, onOpenCollisionTest, onOpenFriends, settings, onUpdateSettings, session, currentUser,
+  onResume, onSave, onExitToMainMenu, onOpenPerformanceTest, onOpenCollisionTest, onOpenFriends, onChangeGameMode, onEnterPhotoMode, settings, onUpdateSettings, session, currentUser,
   touchUiScale, onSetTouchUiScale
 }) => {
   const [cur, setCur] = useState<'online' | 'settings' | null>(null);
@@ -404,7 +408,36 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
       });
       return ctrlRows;
     }
+    const currentMode: GameMode = session.gameMode === 'freeroam' ? 'freeroam' : 'career';
+    const isConnectedGuest = onlineManager.status === 'connected' && !onlineManager.isHost;
+    const modeRows: Row[] = onChangeGameMode
+      ? isConnectedGuest
+        ? [
+            { t: 'hdr', l: 'Режим игры' },
+            { t: 'note', l: `Текущий режим: ${currentMode === 'freeroam' ? 'Freeroam' : 'Карьера'}. Режим игры на сервере задаёт хост.` },
+          ]
+        : [
+            { t: 'hdr', l: 'Режим игры' },
+            {
+              t: 'seg',
+              l: 'Режим игры',
+              v: currentMode,
+              o: [
+                { v: 'career', label: 'Карьера' },
+                { v: 'freeroam', label: 'Freeroam' },
+              ],
+              set: (v: GameMode) => onChangeGameMode(v),
+            },
+            {
+              t: 'note',
+              l: currentMode === 'freeroam'
+                ? 'Freeroam: бессмертие, трафик и ход времени можно переключать вручную в центральном меню.'
+                : 'Карьера: потребности, травмы, динамический трафик, погода и смена времени суток.',
+            },
+          ]
+      : [];
     const gameRows: Row[] = [
+      ...modeRows,
       { t: 'hdr', l: 'Геймплей' },
       { t: 'seg', l: 'КПП (переключения)', v: local.shiftMode ?? 'auto',
         o: [{ v: 'manual', label: 'Ручная' }, { v: 'auto', label: 'Авто (сама)' }],
@@ -588,6 +621,11 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             <button className={'menu-i cn' + (cur === 'settings' ? ' sel' : '')} onClick={() => show('settings')}>
               <Ic><circle cx="12" cy="12" r="3" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" /></Ic>Настройки
             </button>
+            {onEnterPhotoMode && (
+              <button className="menu-i cn" onClick={onEnterPhotoMode}>
+                <Ic><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></Ic>Фоторежим
+              </button>
+            )}
             {onOpenPerformanceTest && (
               <button className="menu-i cn" onClick={onOpenPerformanceTest}>
                 <Ic><path d="M4 18a9 9 0 0 1 17 0" /><path d="M12 18l4-6" /><path d="M12 3v2" /></Ic>Замер разгона
@@ -625,6 +663,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
                   {isServerWorld || isGuest
                     ? `${isHost ? 'Сервер (хост)' : 'Сервер'} · ${roomDisplay}`
                     : (isHost ? `Одиночный мир · открыт для друзей (${roomDisplay})` : 'Одиночный мир')}
+                  {` · ${session.gameMode === 'freeroam' ? 'Freeroam' : 'Карьера'}`}
                 </div>
                 <div className="cn" style={{ fontSize: 30, fontWeight: 700, marginTop: 4 }}>{where} · {phase}</div>
                 <div className="mut" style={{ display: 'flex', gap: 22, marginTop: 10, fontSize: 14 }}><span>Карта: {MAP_NAME}</span><span>Авто: {vehicleLabel}</span></div>

@@ -64,6 +64,7 @@ export type KeybindAction =
   | 'fullMap'
   | 'chat'
   | 'onlineMenu'
+  | 'photoMode'
   // Debug & Tools
   | 'slowMotion'
   | 'cycleTime'
@@ -159,6 +160,7 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
   { id: 'fullMap', label: 'Карта (GPS)', group: 'interface', context: 'global', defaultCode: 'KeyM' },
   { id: 'chat', label: 'Чат', group: 'interface', context: 'global', defaultCode: 'Enter' },
   { id: 'onlineMenu', label: 'Онлайн / серверы', group: 'interface', context: 'global', defaultCode: 'KeyO' },
+  { id: 'photoMode', label: 'Фоторежим (скрыть интерфейс)', group: 'interface', context: 'global', defaultCode: 'F8' },
 
   // Debug & Tools
   { id: 'slowMotion', label: 'Замедление времени', group: 'debug', context: 'global', defaultCode: 'KeyT' },
