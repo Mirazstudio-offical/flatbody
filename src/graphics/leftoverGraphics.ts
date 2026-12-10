@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // Photorealistic 2D Studio Canvas Models for Leftovers and Empty Packaging
 // Meticulously styled to match their parent packaging 1:1
 import {

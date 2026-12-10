@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // Procedural 2D Canvas Models for Factory Wrapped Paper Packaging (Butter / Cheese / Dairy Brick)
 // Authentic greaseproof parchment texture with realistic envelope fold shadows,
 // butterfat translucent oil permeation, engraved dairy crest label, micro-barcode, and open unfolded wrap.

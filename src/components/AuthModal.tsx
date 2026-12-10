@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2, MailCheck, X } from 'lucide-react';
 import { ShadowHost, attachStageFit } from './ShadowHost';

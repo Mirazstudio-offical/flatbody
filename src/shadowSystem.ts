@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { GameWorld, Building, Vehicle, Pedestrian, Tree, StreetProp, Player, Vector2D } from './types';
 import { getVehicleBasePolygon } from './vehicleVisuals';
 import { densifyBasePolyForSoftbody, mapPolyToDeformVerts } from './softbodyPolyMap';

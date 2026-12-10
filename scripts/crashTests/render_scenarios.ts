@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 /**
  * Рендер-набор: прогоняет сценарии с записью кадров и пишет JSON для render_strips.py.
  * npx tsx scripts/crashTests/render_scenarios.ts <outDir>   (CRASH_SRC — опционально, A/B)

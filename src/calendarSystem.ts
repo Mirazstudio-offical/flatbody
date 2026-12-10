@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // --- ASTRONOMICAL GREGORIAN CALENDAR & SEASONAL CLIMATE SIMULATION ---
 // First-principles physical model:
 // 1. Gregorian Calendar with astronomical leap years (год % 4, % 100, % 400).

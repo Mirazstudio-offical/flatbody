@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { GameWorld } from './types';
 import { CAR_CONFIGS, ensureVehicleDamage, ensureVehicleEngineState } from './vehicleHelpers';
 import { resolveVehicleTruckFrameAndBody } from './truckChassisVariants';

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // Shared photorealistic 2D Canvas material, lighting & geometry helpers
 // for exact 90-degree orthographic top-down furniture models.
 

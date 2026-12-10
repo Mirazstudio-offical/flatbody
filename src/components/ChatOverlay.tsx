@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import React, { useState, useEffect, useRef } from 'react';
 import { MessageSquare, Send, Minus, Maximize2, Minimize2, Zap, Trash2, Copy, Check, CornerDownLeft } from 'lucide-react';
 import { onlineManager, ChatMessage } from '../onlineSystem';

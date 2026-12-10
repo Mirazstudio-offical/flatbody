@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // --- VOLUMETRIC TERRAIN, AGRICULTURAL FIELDS & DYNAMIC LIVING GRASS ENGINE ---
 // First-principles geographic & botanical simulation:
 // - Smooth, non-pixelated, stripe-free hypsometric & biome ground rendering

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { BodyPartKey, Injury, InventoryItem, Player } from '../types';
 import { BODY_PART_KEYS, ensureFullBodyPartsMap, isInternalOrganKey } from '../bodySystem';

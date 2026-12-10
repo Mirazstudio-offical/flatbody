@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // Procedural 2D Canvas Models for Plastic Candy & Confectionery Packaging
 // Studio-grade BOPP / metallized laminate pouches with realistic crimped seals,
 // anisotropic polymer sheen, die-cut viewing windows, editorial labels, and open/torn states.

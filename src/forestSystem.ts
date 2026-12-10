@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // --- LIVING FOREST ECOSYSTEM, CANOPY DYNAMICS, FAUNA & ATMOSPHERE ENGINE ---
 // First-principles botanical & ecological simulation:
 // 1. Continuous wind-wave crown swaying & damped harmonic impact shaking for all tree species

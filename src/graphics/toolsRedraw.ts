@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // High-Detail Procedural 2.5D Studio Canvas Models for All Tools
 // Redrawn from scratch with consistent top-left studio lighting, metallic gradients,
 // surface micro-textures, bevels, and physical material realism.

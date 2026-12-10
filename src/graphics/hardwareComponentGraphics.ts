@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // Attribute-Driven Procedural 2.5D Studio Canvas Models for Unified Hardware Components
 // Renders unified components: hw_display, hw_cpu, hw_ram, hw_ssd, hw_hdd, hw_battery,
 // hw_motherboard, hw_camera, hw_modem, hw_speaker, hw_charging_port
