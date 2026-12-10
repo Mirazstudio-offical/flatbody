@@ -404,7 +404,7 @@ export function isReusableVesselOrContainer(item: InventoryItem): boolean {
     id.startsWith('detergent_') ||
     id === 'tube_ointment_small' ||
     id === 'aerosol_can_small' ||
-    id === 'can_alu_330' ||
+    id.startsWith('can_alu_') ||
     id === 'tetra_pack_1000' ||
     id.startsWith('cup_plastic_dairy') ||
     id === 'paper_cup'

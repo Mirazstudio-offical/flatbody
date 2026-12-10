@@ -1,4 +1,5 @@
 // Shared procedural 2D canvas drawing helpers for realistic item models
+import type { PackagingMaterialFinish, PackagingClosureType, PackagingLabelStyle } from '../types';
 
 let suppressShadow = false;
 
@@ -2150,4 +2151,490 @@ export function drawFrostAndThermalOverlay(
   if (!item || !renderModelSilhouette) return;
   drawItemWithDynamicState(ctx, item, boundsRadius, renderModelSilhouette, false, 0);
 }
+
+export function drawPackagingMaterialFinishOverlay(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  finish?: PackagingMaterialFinish,
+  radius: number = 1.0
+): void {
+  if (!finish) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+  ctx.clip();
+
+  switch (finish) {
+    case 'kraft': {
+      // Natural kraft speckling & fine cellulose grain
+      ctx.fillStyle = 'rgba(120, 53, 15, 0.06)';
+      ctx.fillRect(x, y, w, h);
+      for (let i = 0; i < 24; i++) {
+        const fx = x + hash01(i, 11) * w;
+        const fy = y + hash01(i, 23) * h;
+        const flen = 0.4 + hash01(i, 37) * 1.2;
+        const fangle = (hash01(i, 41) - 0.5) * 1.2;
+        ctx.strokeStyle = hash01(i, 47) > 0.4 ? 'rgba(69, 26, 3, 0.28)' : 'rgba(254, 243, 199, 0.35)';
+        ctx.lineWidth = 0.18;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx + Math.cos(fangle) * flen, fy + Math.sin(fangle) * flen);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'glossy': {
+      // High-end mirror specular arcs and softbox gradient
+      const gGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+      gGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.38)');
+      gGrad.addColorStop(0.18, 'rgba(255, 255, 255, 0.08)');
+      gGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.42)');
+      gGrad.addColorStop(0.48, 'rgba(255, 255, 255, 0.03)');
+      gGrad.addColorStop(0.82, 'rgba(255, 255, 255, 0.18)');
+      gGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+      ctx.fillStyle = gGrad;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = 0.35;
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, y + h * 0.85);
+      ctx.lineTo(x + 0.5, y + 0.5);
+      ctx.lineTo(x + w * 0.85, y + 0.5);
+      ctx.stroke();
+      break;
+    }
+    case 'matte': {
+      // Soft satin diffuse glow, velvety micro-sheen
+      const mGrad = ctx.createLinearGradient(x, y, x, y + h);
+      mGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.16)');
+      mGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.03)');
+      mGrad.addColorStop(1.0, 'rgba(15, 23, 42, 0.18)');
+      ctx.fillStyle = mGrad;
+      ctx.fillRect(x, y, w, h);
+      break;
+    }
+    case 'frosted': {
+      // Translucent milky blur effect with crystalline micro-frost
+      const frGrad = ctx.createRadialGradient(x + w * 0.35, y + h * 0.35, 1, x + w * 0.5, y + h * 0.5, Math.max(w, h));
+      frGrad.addColorStop(0.0, 'rgba(241, 245, 249, 0.48)');
+      frGrad.addColorStop(0.6, 'rgba(226, 232, 240, 0.36)');
+      frGrad.addColorStop(1.0, 'rgba(148, 163, 184, 0.55)');
+      ctx.fillStyle = frGrad;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(x + w * 0.3, y + h * 0.25, w * 0.25, h * 0.18, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'foil': {
+      // Highly reflective metallic foil with crisp chiseled micro-creases
+      const flGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+      flGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.65)');
+      flGrad.addColorStop(0.2, 'rgba(148, 163, 184, 0.2)');
+      flGrad.addColorStop(0.38, 'rgba(255, 255, 255, 0.85)');
+      flGrad.addColorStop(0.52, 'rgba(51, 65, 85, 0.4)');
+      flGrad.addColorStop(0.72, 'rgba(255, 255, 255, 0.7)');
+      flGrad.addColorStop(1.0, 'rgba(100, 116, 139, 0.35)');
+      ctx.fillStyle = flGrad;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.lineWidth = 0.28;
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.15, y + h * 0.1);
+      ctx.lineTo(x + w * 0.45, y + h * 0.35);
+      ctx.lineTo(x + w * 0.8, y + h * 0.2);
+      ctx.moveTo(x + w * 0.2, y + h * 0.75);
+      ctx.lineTo(x + w * 0.6, y + h * 0.6);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.lineWidth = 0.22;
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.15, y + h * 0.1 + 0.3);
+      ctx.lineTo(x + w * 0.45, y + h * 0.35 + 0.3);
+      ctx.lineTo(x + w * 0.8, y + h * 0.2 + 0.3);
+      ctx.stroke();
+      break;
+    }
+    case 'transparent': {
+      // Crystal clear cellophane with edge Fresnel reflection
+      const tGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+      tGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.25)');
+      tGrad.addColorStop(0.2, 'rgba(255, 255, 255, 0.04)');
+      tGrad.addColorStop(0.75, 'rgba(255, 255, 255, 0.02)');
+      tGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.18)');
+      ctx.fillStyle = tGrad;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+      ctx.lineWidth = 0.3;
+      ctx.strokeRect(x + 0.2, y + 0.2, w - 0.4, h - 0.4);
+      break;
+    }
+    case 'pulp': {
+      // Molded recycled paper pulp with fibrous texture and embossed ridges
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.15)';
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.18)';
+      ctx.lineWidth = 0.45;
+      for (let rx = x + 1.8; rx < x + w - 1.0; rx += 2.2) {
+        ctx.beginPath();
+        ctx.moveTo(rx, y + 0.5);
+        ctx.lineTo(rx, y + h - 0.5);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 0.35;
+      for (let rx = x + 2.0; rx < x + w - 1.0; rx += 2.2) {
+        ctx.beginPath();
+        ctx.moveTo(rx, y + 0.5);
+        ctx.lineTo(rx, y + h - 0.5);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'wicker': {
+      // Alternating woven cane reeds lattice
+      const step = 2.0;
+      for (let wy = y; wy < y + h; wy += step) {
+        const isOdd = Math.floor((wy - y) / step) % 2 === 1;
+        for (let wx = x; wx < x + w; wx += step) {
+          const check = (Math.floor((wx - x) / step) + (isOdd ? 1 : 0)) % 2 === 0;
+          ctx.fillStyle = check ? '#92400e' : '#b45309';
+          ctx.fillRect(wx, wy, Math.min(step, x + w - wx), Math.min(step, y + h - wy));
+          ctx.fillStyle = 'rgba(254, 243, 199, 0.32)';
+          if (check) {
+            ctx.fillRect(wx + 0.3, wy + 0.4, Math.min(step - 0.6, x + w - wx), 0.45);
+          } else {
+            ctx.fillRect(wx + 0.4, wy + 0.3, 0.45, Math.min(step - 0.6, y + h - wy));
+          }
+        }
+      }
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+export function drawPackagingClosureDetail(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  closureType?: PackagingClosureType,
+  capColor?: string
+): void {
+  if (!closureType) return;
+  ctx.save();
+  const cColor = capColor || '#ffffff';
+
+  switch (closureType) {
+    case 'zip_lock': {
+      // Double zip rib track with press-fit teeth
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
+      ctx.fillRect(x, y - 0.6, w, 0.35);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.fillRect(x, y - 0.1, w, 0.4);
+      // Tear notches
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.4)';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 1.2);
+      ctx.lineTo(x + 0.8, y - 0.4);
+      ctx.lineTo(x, y + 0.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x + w, y - 1.2);
+      ctx.lineTo(x + w - 0.8, y - 0.4);
+      ctx.lineTo(x + w, y + 0.4);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'wire_twist': {
+      // Twisted metallic / plastic tie knot with pigtails
+      const cx = x + w * 0.5;
+      const cy = y;
+      ctx.fillStyle = cColor;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 1.4, 0.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = adjustHex(cColor, -0.3);
+      ctx.lineWidth = 0.4;
+      ctx.stroke();
+      ctx.strokeStyle = cColor;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - 0.6, cy);
+      ctx.quadraticCurveTo(cx - 2.0, cy - 1.5, cx - 1.8, cy - 2.8);
+      ctx.moveTo(cx + 0.6, cy);
+      ctx.quadraticCurveTo(cx + 2.0, cy - 1.2, cx + 2.2, cy - 2.4);
+      ctx.stroke();
+      break;
+    }
+    case 'plastic_clip': {
+      // Flat notched bread clip clasp
+      const cx = x + w * 0.5;
+      const cy = y;
+      ctx.fillStyle = cColor;
+      ctx.beginPath();
+      ctx.roundRect(cx - 1.8, cy - 1.4, 3.6, 2.8, 0.4);
+      ctx.fill();
+      ctx.strokeStyle = adjustHex(cColor, -0.35);
+      ctx.lineWidth = 0.3;
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 0.6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'snap_lid': {
+      // Molded snap rim flange
+      ctx.fillStyle = cColor;
+      ctx.beginPath();
+      ctx.roundRect(x - 0.4, y - 0.6, w + 0.8, 1.2, 0.3);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = 0.25;
+      ctx.stroke();
+      ctx.fillStyle = adjustHex(cColor, -0.15);
+      ctx.beginPath();
+      ctx.roundRect(x + w * 0.75, y - 1.2, 1.8, 0.8, 0.25);
+      ctx.fill();
+      break;
+    }
+    case 'dropper_cap': {
+      // Ribbed fluted medicine cap with nozzle
+      const cx = x + w * 0.5;
+      const cy = y;
+      ctx.fillStyle = cColor;
+      ctx.beginPath();
+      ctx.roundRect(cx - 1.8, cy - 2.6, 3.6, 3.0, 0.4);
+      ctx.fill();
+      ctx.strokeStyle = adjustHex(cColor, -0.35);
+      ctx.lineWidth = 0.25;
+      for (let gx = cx - 1.4; gx <= cx + 1.4; gx += 0.55) {
+        ctx.beginPath();
+        ctx.moveTo(gx, cy - 2.4);
+        ctx.lineTo(gx, cy + 0.2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(cx - 0.5, cy - 2.6);
+      ctx.lineTo(cx, cy - 4.2);
+      ctx.lineTo(cx + 0.5, cy - 2.6);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'tuck_flap': {
+      // Perforated carton tear strip / flap score
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.lineWidth = 0.3;
+      ctx.setLineDash([0.8, 0.5]);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + w, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const cx = x + w * 0.5;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+      ctx.beginPath();
+      ctx.arc(cx, y + 0.6, 0.7, 0, Math.PI);
+      ctx.fill();
+      break;
+    }
+    case 'pagoda_lock': {
+      // Interlocking folded takeout flaps
+      const cx = x + w * 0.5;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.4)';
+      ctx.lineWidth = 0.35;
+      ctx.beginPath();
+      ctx.moveTo(x + 0.8, y - 0.8);
+      ctx.lineTo(cx, y + 0.4);
+      ctx.lineTo(x + w - 0.8, y - 0.8);
+      ctx.moveTo(cx - 1.2, y);
+      ctx.lineTo(cx + 1.2, y);
+      ctx.stroke();
+      break;
+    }
+    case 'peel_foil': {
+      // Foil peel pull tab with corner curl
+      const rx = x + w - 1.8;
+      const ry = y - 0.5;
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(rx, ry + 1.2);
+      ctx.lineTo(rx + 1.8, ry + 1.2);
+      ctx.lineTo(rx + 1.8, ry - 0.8);
+      ctx.quadraticCurveTo(rx + 0.8, ry - 0.2, rx, ry + 1.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 0.25;
+      ctx.stroke();
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+export function drawPackagingLabelBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  labelStyle?: PackagingLabelStyle,
+  opts: {
+    paperColor?: string;
+    bandColor?: string;
+    accentColor?: string;
+    labelText?: string;
+    hasBarcode?: boolean;
+  } = {}
+): void {
+  if (!labelStyle) return;
+  const paper = opts.paperColor || '#f8fafc';
+  const band = opts.bandColor || '#1e293b';
+  const accent = opts.accentColor || '#ca8a04';
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 0.8);
+  ctx.clip();
+
+  switch (labelStyle) {
+    case 'classic_crest': {
+      ctx.fillStyle = paper;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 0.35;
+      ctx.strokeRect(x + 0.4, y + 0.4, w - 0.8, h - 0.8);
+      ctx.strokeStyle = hexToRgba(band, 0.4);
+      ctx.lineWidth = 0.2;
+      ctx.strokeRect(x + 0.8, y + 0.8, w - 1.6, h - 1.6);
+      ctx.fillStyle = band;
+      ctx.fillRect(x + 0.8, y + 0.8, w - 1.6, h * 0.28);
+      const cx = x + w * 0.5;
+      const cy = y + h * 0.55;
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(cx - 1.4, cy - 1.0);
+      ctx.lineTo(cx + 1.4, cy - 1.0);
+      ctx.lineTo(cx + 1.1, cy + 0.6);
+      ctx.lineTo(cx, cy + 1.4);
+      ctx.lineTo(cx - 1.1, cy + 0.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = hexToRgba(band, 0.6);
+      ctx.fillRect(x + w * 0.2, y + h * 0.82, w * 0.6, 0.28);
+      break;
+    }
+    case 'minimal_band': {
+      ctx.fillStyle = paper;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = band;
+      ctx.fillRect(x, y + h * 0.2, w, h * 0.42);
+      ctx.fillStyle = accent;
+      ctx.fillRect(x, y + h * 0.62, w, 0.35);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + w * 0.15, y + h * 0.36, w * 0.7, 0.32);
+      break;
+    }
+    case 'kraft_stamp': {
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.3)';
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = band;
+      ctx.lineWidth = 0.45;
+      ctx.beginPath();
+      ctx.roundRect(x + 0.5, y + 0.5, w - 1.0, h - 1.0, 1.2);
+      ctx.stroke();
+      const cx = x + w * 0.5;
+      const cy = y + h * 0.5;
+      ctx.strokeStyle = hexToRgba(band, 0.65);
+      ctx.lineWidth = 0.3;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, w * 0.32, h * 0.3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = band;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'deli_sticker': {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = band;
+      ctx.fillRect(x, y, w, h * 0.22);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(x + 0.6, y + h * 0.32, w * 0.55, 0.28);
+      ctx.fillRect(x + 0.6, y + h * 0.45, w * 0.4, 0.24);
+      drawMicroBarcode(ctx, x + w * 0.48, y + h * 0.58, w * 0.46, h * 0.36, '#0f172a', '#ffffff');
+      break;
+    }
+    case 'pharma_clinical': {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = band;
+      ctx.fillRect(x, y, w, h * 0.26);
+      drawMedicalCross(ctx, x + 1.4, y + h * 0.13, 1.8, '#ffffff');
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(x + 0.6, y + h * 0.4, w * 0.75, 0.35);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(x + 0.6, y + h * 0.58, w * 0.5, 0.25);
+      ctx.fillRect(x + 0.6, y + h * 0.72, w * 0.6, 0.25);
+      break;
+    }
+    case 'botanical': {
+      ctx.fillStyle = paper;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = '#15803d';
+      ctx.lineWidth = 0.3;
+      ctx.strokeRect(x + 0.4, y + 0.4, w - 0.8, h - 0.8);
+      const cx = x + w * 0.5;
+      const cy = y + h * 0.45;
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, w * 0.22, h * 0.18, 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#166534';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, w * 0.18, h * 0.14, -0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = hexToRgba(band, 0.6);
+      ctx.fillRect(x + w * 0.2, y + h * 0.78, w * 0.6, 0.28);
+      break;
+    }
+    case 'stripe_modern': {
+      ctx.fillStyle = paper;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = band;
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.2, y);
+      ctx.lineTo(x + w * 0.5, y);
+      ctx.lineTo(x + w * 0.3, y + h);
+      ctx.lineTo(x, y + h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.55, y);
+      ctx.lineTo(x + w * 0.7, y);
+      ctx.lineTo(x + w * 0.5, y + h);
+      ctx.lineTo(x + w * 0.35, y + h);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+  }
+
+  ctx.restore();
+}
+
 

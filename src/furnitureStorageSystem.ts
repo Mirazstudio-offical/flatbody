@@ -795,7 +795,7 @@ export function fillItemAtSink(
     (cfg as any)?.isGranularOnly ||
       item.itemId.startsWith('sack_') ||
       item.itemId === 'sandbag' ||
-      item.itemId === 'package_bag'
+      item.itemId.startsWith('package_bag')
   );
   if (isGranularOnly) {
     return { success: false, message: `«${item.nameRu}» подходит только для сыпучих веществ`, filledMl: 0 };
@@ -1707,7 +1707,7 @@ export function dispenseCoolerIntoItem(
     (cfg as any)?.isGranularOnly ||
       item.itemId.startsWith('sack_') ||
       item.itemId === 'sandbag' ||
-      item.itemId === 'package_bag'
+      item.itemId.startsWith('package_bag')
   );
   if (isGranularOnly) {
     return { success: false, message: `«${item.nameRu}» не подходит для жидкостей`, filledMl: 0 };

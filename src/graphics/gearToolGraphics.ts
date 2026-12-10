@@ -11,7 +11,10 @@ import {
   drawMicroBarcode,
   drawScrewCap,
   drawMetalCanLid,
-  applyCylinderLightingOverlay
+  applyCylinderLightingOverlay,
+  drawPackagingMaterialFinishOverlay,
+  drawPackagingClosureDetail,
+  drawPackagingLabelBadge
 } from './itemGraphicShared';
 import { drawItemModel2D } from '../itemGraphic';
 import {
