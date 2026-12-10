@@ -7204,7 +7204,7 @@ export function resolveContainerVisualAttributes(
       materialNameRu = metal ? 'Окрашенная штампованная сталь' : 'Ударопрочный HDPE';
       capRgb = metal ? [30, 41, 59] : [22, 101, 52]; labelRgb = metal ? [185, 28, 28] : [234, 179, 8];
       labelAccentRgb = [255, 255, 255]; materialFinish = metal ? 'matte' : 'matte';
-      closureType = 'screw_cap'; labelStyle = 'industrial';
+      closureType = 'screw_cap'; labelStyle = 'stripe_modern';
     } else if (containerId === 'thermos') {
       shape = 'classic'; materialRgb = [148, 163, 184]; materialNameRu = 'Шлифованная нержавеющая сталь';
       capRgb = [51, 65, 85]; labelRgb = null; materialFinish = 'foil'; closureType = 'screw_cap'; labelStyle = 'minimal_band';

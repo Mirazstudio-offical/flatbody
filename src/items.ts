@@ -2012,7 +2012,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     weight: 0.03,
     volume: 0.55,
     usable: true,
-    packagingSize: 'small', packagingShape: 'bottle', materialFinish: 'transparent', closureType: 'screw_cap',
+    packagingSize: 'small', packagingShape: 'square_bottle', materialFinish: 'transparent', closureType: 'screw_cap',
     capColor: '#2563eb', labelColor: '#0284c7', labelAccentColor: '#ffffff', labelStyle: 'minimal_band',
     attributes: { state: 'sealed', visuals: { size: 'small', shape: 'classic', materialFinish: 'transparent', tintColor: '#bae6fd', labelColor: '#0284c7', labelAccentColor: '#ffffff', labelStyle: 'minimal_band', capColor: '#2563eb', closureType: 'screw_cap', labelText: 'ВОДА' } }
   },
@@ -2029,7 +2029,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     weight: 0.06,
     volume: 1.6,
     usable: true,
-    packagingSize: 'large', packagingShape: 'bottle', materialFinish: 'transparent', closureType: 'screw_cap',
+    packagingSize: 'large', packagingShape: 'square_bottle', materialFinish: 'transparent', closureType: 'screw_cap',
     capColor: '#2563eb', labelColor: '#0284c7', labelAccentColor: '#ffffff', labelStyle: 'minimal_band',
     attributes: { state: 'sealed', visuals: { size: 'large', shape: 'classic', materialFinish: 'transparent', tintColor: '#bae6fd', labelColor: '#0284c7', labelAccentColor: '#ffffff', labelStyle: 'minimal_band', capColor: '#2563eb', closureType: 'screw_cap', labelText: 'ВОДА' } }
   },
@@ -2046,9 +2046,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     weight: 0.35,
     volume: 0.55,
     usable: true,
-    packagingSize: 'medium', packagingShape: 'bottle', materialFinish: 'transparent', closureType: 'crown_cap',
+    packagingSize: 'medium', packagingShape: 'square_bottle', materialFinish: 'transparent', closureType: 'screw_cap',
     capColor: '#b91c1c', labelColor: '#b91c1c', labelAccentColor: '#fef3c7', labelStyle: 'classic_crest',
-    attributes: { state: 'sealed', visuals: { size: 'medium', shape: 'bordeaux', materialFinish: 'transparent', tintColor: '#78350f', labelColor: '#b91c1c', labelAccentColor: '#fef3c7', labelStyle: 'classic_crest', capColor: '#b91c1c', closureType: 'crown_cap', labelText: 'НАПИТОК' } }
+    attributes: { state: 'sealed', visuals: { size: 'medium', shape: 'bordeaux', materialFinish: 'transparent', tintColor: '#78350f', labelColor: '#b91c1c', labelAccentColor: '#fef3c7', labelStyle: 'classic_crest', capColor: '#b91c1c', closureType: 'screw_cap', labelText: 'НАПИТОК' } }
   },
   bottle_glass_medium: {
     itemId: 'bottle_glass_medium',
@@ -2063,7 +2063,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     weight: 0.35,
     volume: 0.55,
     usable: true,
-    packagingSize: 'medium', packagingShape: 'bottle', materialFinish: 'transparent', closureType: 'screw_cap',
+    packagingSize: 'medium', packagingShape: 'square_bottle', materialFinish: 'transparent', closureType: 'screw_cap',
     capColor: '#166534', labelColor: '#15803d', labelAccentColor: '#fefce8', labelStyle: 'minimal_band',
     attributes: { state: 'sealed', visuals: { size: 'medium', shape: 'classic', materialFinish: 'transparent', tintColor: '#bbf7d0', labelColor: '#15803d', labelAccentColor: '#fefce8', labelStyle: 'minimal_band', capColor: '#166534', closureType: 'screw_cap', labelText: 'СТЕКЛО' } }
   },
@@ -2080,7 +2080,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     weight: 0.50,
     volume: 1.05,
     usable: true,
-    packagingSize: 'large', packagingShape: 'bottle', materialFinish: 'transparent', closureType: 'screw_cap',
+    packagingSize: 'large', packagingShape: 'square_bottle', materialFinish: 'transparent', closureType: 'screw_cap',
     capColor: '#166534', labelColor: '#15803d', labelAccentColor: '#fefce8', labelStyle: 'minimal_band',
     attributes: { state: 'sealed', visuals: { size: 'large', shape: 'bordeaux', materialFinish: 'transparent', tintColor: '#bbf7d0', labelColor: '#15803d', labelAccentColor: '#fefce8', labelStyle: 'minimal_band', capColor: '#166534', closureType: 'screw_cap', labelText: 'СТЕКЛО' } }
   },
