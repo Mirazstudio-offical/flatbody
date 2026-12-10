@@ -1649,9 +1649,23 @@ export interface MapShopCatalogEntry {
   rollingPinAttributes?: Partial<RollingPinAttributes>;
   isOpen?: boolean;
   labelColor?: string;
+  labelAccentColor?: string;
+  labelPaperColor?: string;
+  labelStyle?: PackagingLabelStyle;
+  labelStyleNameRu?: string;
+  labelText?: string;
   containerTintColor?: string;
-  packagingSize?: 'mini' | 'small' | 'medium' | 'large' | 'king';
-  packagingShape?: CandyPackagingShape | ChocolatePackagingShape;
+  containerAccentColor?: string;
+  packagingSize?: PackagingSize;
+  packagingSizeNameRu?: string;
+  packagingShape?: PackagingShape;
+  packagingShapeNameRu?: string;
+  materialFinish?: PackagingMaterialFinish;
+  materialNameRu?: string;
+  closureType?: PackagingClosureType;
+  closureNameRu?: string;
+  capColor?: string;
+  capColorNameRu?: string;
   originalCatalogId?: string;
   fuelPumpId?: string;
   fuelLiters?: number;
@@ -2550,6 +2564,8 @@ export type ContainerVisualShape =
   | 'bulbous'
   | 'pinched';
 
+export type PackagingSize = 'xs' | 'mini' | 'small' | 'medium' | 'large' | 'king';
+
 export type CandyPackagingShape =
   | 'flat_sachet'   // Плоский четырёхшовный саше-пакет
   | 'pillow'        // Пакет-подушечка (флоу-пак)
@@ -2565,6 +2581,62 @@ export type ChocolatePackagingShape =
   | 'triangular_prism'  // Треугольная картонная коробочка-призма
   | 'craft_envelope_xl' // Крупный картонно-фольгированный конверт XXL
   | 'gift_box';         // Подарочная картонная коробка с коррексом и окошком
+
+export type PackagingShape =
+  | CandyPackagingShape
+  | ChocolatePackagingShape
+  | 'produce_gusset'   // Продуктовый фасовочный пакет с фальцем
+  | 'tshirt_carrier'   // Пакет-майка с петлевыми ручками
+  | 'thermo_tray'      // Термоформованный лоток с запаянной плёнкой
+  | 'pillow_pouch'     // Пакет-подушка для снеков и круп
+  | 'vacuum_flat'      // Плоский вакуумный пакет с рифлением
+  | 'clip_sack'        // Пакет с верхней скрепкой-клипсой
+  | 'folded_brick'     // Сложенная пачка-брикет (мука, сахар, масло, сыр)
+  | 'carton_box'       // Картонная коробка (порошок, крупа, макароны)
+  | 'blister_card'     // Блистерная пластина с фольгой
+  | 'egg_clamshell'    // Яичный пластиковый лоток с защёлкой
+  | 'egg_pulp'         // Прессованный картонный лоток для яиц
+  | 'pagoda_wok'       // Складной картонный бокс-пагода
+  | 'wicker_basket'    // Плетёное ивовое/берестяное лукошко
+  | 'dropper_bottle'   // Аптечный флакон-капельница
+  | 'square_bottle'    // Квадратный/прямоугольный флакон
+  | 'alu_can';         // Алюминиевая банка с ключом
+
+export type PackagingMaterialFinish =
+  | 'glossy'
+  | 'matte'
+  | 'frosted'
+  | 'kraft'
+  | 'foil'
+  | 'transparent'
+  | 'pulp'
+  | 'wicker';
+
+export type PackagingClosureType =
+  | 'heat_seal'
+  | 'crimped_seam'
+  | 'zip_lock'
+  | 'wire_twist'
+  | 'plastic_clip'
+  | 'snap_lid'
+  | 'screw_cap'
+  | 'dropper_cap'
+  | 'tuck_flap'
+  | 'pagoda_lock'
+  | 'envelope_fold'
+  | 'open_handles'
+  | 'peel_foil'
+  | 'none';
+
+export type PackagingLabelStyle =
+  | 'classic_crest'
+  | 'minimal_band'
+  | 'kraft_stamp'
+  | 'deli_sticker'
+  | 'pharma_clinical'
+  | 'botanical'
+  | 'stripe_modern'
+  | 'none';
 
 export type ChocolateShape =
   | 'classic_bar'     // Классическая дольчатая плитка
@@ -2916,12 +2988,26 @@ export interface ContainerVisualAttributes {
   materialRgb: [number, number, number];
   /** Название материала/оттенка тары на русском языке */
   materialNameRu?: string;
+  /** Фактура материала тары */
+  materialFinish?: PackagingMaterialFinish;
+  /** Тип укупорки / крышки */
+  closureType?: PackagingClosureType;
+  /** Название типа крышки на русском языке */
+  closureNameRu?: string;
   /** Цвет этикетки в формате RGB [R, G, B] (или null, если этикетки нет) */
   labelRgb: [number, number, number] | null;
   /** Дополнительный акцентный цвет этикетки в формате RGB [R, G, B] */
   labelAccentRgb?: [number, number, number];
+  /** Цвет бумаги/подложки этикетки в hex */
+  labelPaperColor?: string;
+  /** Стиль оформления этикетки */
+  labelStyle?: PackagingLabelStyle;
+  /** Текст/лейбл на этикетке */
+  labelText?: string;
   /** Цвет крышки / пробки в формате RGB [R, G, B] */
   capRgb?: [number, number, number];
+  /** Название цвета крышки на русском языке */
+  capColorNameRu?: string;
 }
 
 export interface UnifiedVisualAttributes {
@@ -2937,8 +3023,30 @@ export interface UnifiedVisualAttributes {
   secondaryColor?: string;
   /** Цвет корпуса/фона упаковки в hex/CSS */
   tintColor?: string;
+  /** Дополнительный акцентный цвет корпуса упаковки в hex/CSS */
+  accentColor?: string;
   /** Цвет этикетки в hex/CSS */
   labelColor?: string;
+  /** Акцентный цвет этикетки в hex/CSS */
+  labelAccentColor?: string;
+  /** Цвет бумаги/фона этикетки в hex/CSS */
+  labelPaperColor?: string;
+  /** Стиль этикетки */
+  labelStyle?: PackagingLabelStyle;
+  /** Локализованный стиль этикетки */
+  labelStyleNameRu?: string;
+  /** Краткий текст / марка на этикетке */
+  labelText?: string;
+  /** Фактура материала упаковки */
+  materialFinish?: PackagingMaterialFinish;
+  /** Тип застёжки/крышки */
+  closureType?: PackagingClosureType;
+  /** Локализованный тип застёжки/крышки */
+  closureNameRu?: string;
+  /** Цвет крышки/клипсы в hex/CSS */
+  capColor?: string;
+  /** Локализованный цвет крышки/клипсы */
+  capColorNameRu?: string;
   /** Цвет материала тары в RGB [R, G, B] */
   materialRgb?: [number, number, number];
   /** Название материала на русском языке */
@@ -2949,7 +3057,7 @@ export interface UnifiedVisualAttributes {
   labelAccentRgb?: [number, number, number];
   /** Цвет крышки/клипсы в RGB [R, G, B] */
   capRgb?: [number, number, number];
-  /** Размер форм-фактора ('mini' | 'small' | 'medium' | 'large') */
+  /** Размер форм-фактора ('xs' | 'mini' | 'small' | 'medium' | 'large' | 'king') */
   size?: string;
   /** Название размера на русском языке */
   sizeNameRu?: string;
@@ -2995,6 +3103,25 @@ export interface UnifiedAttributes {
   /** Идентификатор кулинарного эквивалента или медицинского эффекта */
   culinaryEquivalentId?: string;
   medicalEffectId?: string;
+  /** Атрибуты упаковки / тары */
+  packagingSize?: PackagingSize;
+  packagingSizeNameRu?: string;
+  packagingShape?: PackagingShape;
+  packagingShapeNameRu?: string;
+  materialFinish?: PackagingMaterialFinish;
+  materialNameRu?: string;
+  closureType?: PackagingClosureType;
+  closureNameRu?: string;
+  capColor?: string;
+  capColorNameRu?: string;
+  containerTintColor?: string;
+  containerAccentColor?: string;
+  labelColor?: string;
+  labelAccentColor?: string;
+  labelPaperColor?: string;
+  labelStyle?: PackagingLabelStyle;
+  labelStyleNameRu?: string;
+  labelText?: string;
   /** Визуальные атрибуты тары в формате RGB */
   containerVisuals?: ContainerVisualAttributes;
   /** Кастомные статусные эффекты при употреблении */
@@ -3693,10 +3820,23 @@ export interface InventoryItem {
   tornItemId?: string;              // Item ID of torn leftover packaging (e.g. vacuum_pack_small_torn)
   isTransparentPackaging?: boolean; // Whether the inner contents are visible through transparent packaging
   labelColor?: string;              // Brand seal label / sticker color (hex or CSS color) for paper/plastic packaging
+  labelAccentColor?: string;        // Secondary label accent color (hex)
+  labelPaperColor?: string;         // Label background/paper color (hex)
+  labelStyle?: PackagingLabelStyle; // Graphic label layout style
+  labelStyleNameRu?: string;        // Russian display name of label style
+  labelText?: string;               // Printed brand / label mark text
   containerTintColor?: string;      // Package body tint color (hex or CSS color)
-  packagingSize?: 'mini' | 'small' | 'medium' | 'large' | 'king'; // Physical form factor size of packaging
-  packagingShape?: CandyPackagingShape | ChocolatePackagingShape; // Physical shape/silhouette of candy/chocolate packaging
+  containerAccentColor?: string;    // Package trim / gusset / seam accent color (hex)
+  packagingSize?: PackagingSize;    // Physical form factor size of packaging
+  packagingSizeNameRu?: string;     // Russian display name of packaging size tier
+  packagingShape?: PackagingShape;  // Physical shape/silhouette of packaging
   packagingShapeNameRu?: string;    // Russian display name of packaging shape
+  materialFinish?: PackagingMaterialFinish; // Surface finish (kraft, matte, glossy, foil, frosted, transparent, pulp, wicker)
+  materialNameRu?: string;          // Russian display name of packaging material finish
+  closureType?: PackagingClosureType; // Closure/lid/seal type (zip_lock, wire_twist, snap_lid, dropper_cap, heat_seal, etc.)
+  closureNameRu?: string;           // Russian display name of closure/lid mechanism
+  capColor?: string;                // Color of lid / cap / clip / tie (hex)
+  capColorNameRu?: string;          // Russian display name of cap/closure color
   containerCapacityL?: number;      // Total internal volume capacity in Liters
   maxContainedItemVolumeL?: number; // Max single item volume that fits in this container
   maxContainedWeightKg?: number;    // Max total weight of contained items in kg

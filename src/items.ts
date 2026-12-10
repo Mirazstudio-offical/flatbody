@@ -1,4 +1,44 @@
-import { GameWorld, GroundItem, InventoryItem, ItemCategory, Player, Vehicle, TowingRope, ContainerVisualAttributes, CandyPackagingShape, ChocolatePackagingShape, ChocolateShape, ChocolateSize, ChocolateAttributes, GummyCandyShape, GummyCandyAttributes, PelmenShape, PelmenSize, PelmenState, PelmenAttributes, KitchenwareKind, KitchenwareMaterial, KitchenwarePattern, KitchenwareAttributes, PhoneAttributes, HardwareComponentKind, HardwareComponentAttributes, ProduceAttributes, PlantBranchAttributes, MeatAttributes, DoughAttributes, RollingPinAttributes, UnifiedAttributes, UnifiedVisualAttributes, MapShopCatalogEntry } from './types';
+import {
+  GameWorld,
+  GroundItem,
+  InventoryItem,
+  ItemCategory,
+  Player,
+  Vehicle,
+  TowingRope,
+  ContainerVisualAttributes,
+  PackagingSize,
+  PackagingShape,
+  PackagingMaterialFinish,
+  PackagingClosureType,
+  PackagingLabelStyle,
+  CandyPackagingShape,
+  ChocolatePackagingShape,
+  ChocolateShape,
+  ChocolateSize,
+  ChocolateAttributes,
+  GummyCandyShape,
+  GummyCandyAttributes,
+  PelmenShape,
+  PelmenSize,
+  PelmenState,
+  PelmenAttributes,
+  KitchenwareKind,
+  KitchenwareMaterial,
+  KitchenwarePattern,
+  KitchenwareAttributes,
+  PhoneAttributes,
+  HardwareComponentKind,
+  HardwareComponentAttributes,
+  ProduceAttributes,
+  PlantBranchAttributes,
+  MeatAttributes,
+  DoughAttributes,
+  RollingPinAttributes,
+  UnifiedAttributes,
+  UnifiedVisualAttributes,
+  MapShopCatalogEntry
+} from './types';
 import { sound } from './audio';
 import { createVehicleNodeBeamSystem, syncNodeBeamToVehicle } from './nodeBeamPhysics';
 import {
@@ -115,7 +155,12 @@ import {
   getContainerFreeVolumeMl,
   updateHybridContainerInteraction,
   drainLiquidFromContainer,
-  isFluidStorageDryForm
+  isFluidStorageDryForm,
+  PACKAGING_SIZE_NAMES_RU,
+  PACKAGING_MATERIAL_FINISH_NAMES_RU,
+  PACKAGING_CLOSURE_NAMES_RU,
+  PACKAGING_LABEL_STYLE_NAMES_RU,
+  describeHexColorRu
 } from './liquidSystem';
 import { EXTENDED_LEGACY_CONTAINER_MAP, EXTENDED_ITEM_PACKAGING_MAP, LEGACY_SUBSTANCE_ID_ALIASES } from './unifiedSubstanceCatalog';
 import { initItemThermalProperties, applyConsumptionThermodynamics, calculateSurfaceTemperature } from './itemThermalSystem';
@@ -125,13 +170,25 @@ export interface ItemPackagingConfig {
   countInside?: number;
   innerItemId?: string;
   labelColor?: string;
+  labelAccentColor?: string;
+  labelPaperColor?: string;
+  labelStyle?: PackagingLabelStyle;
+  labelText?: string;
   containerTintColor?: string;
+  containerAccentColor?: string;
+  packagingSize?: PackagingSize;
+  packagingShape?: PackagingShape;
+  materialFinish?: PackagingMaterialFinish;
+  closureType?: PackagingClosureType;
+  capColor?: string;
+  capColorNameRu?: string;
   customNameRu?: string;
   customDescriptionRu?: string;
   innerGummyPresets?: Partial<GummyCandyAttributes>[];
   innerPelmenPresets?: Partial<PelmenAttributes>[];
   innerChocolatePresets?: Partial<ChocolateAttributes>[];
   innerProduceOverrides?: Partial<ProduceAttributes>;
+  innerMeatOverrides?: Partial<MeatAttributes>;
 }
 
 export interface ItemFluidContainerConfig {
@@ -188,11 +245,23 @@ export interface ItemDefinition {
   tornItemId?: string;
   isTransparentPackaging?: boolean;
   labelColor?: string;              // Custom brand seal label / sticker color
+  labelAccentColor?: string;
+  labelPaperColor?: string;
+  labelStyle?: PackagingLabelStyle;
+  labelStyleNameRu?: string;
+  labelText?: string;
   containerVisuals?: ContainerVisualAttributes; // Visual shape, RGB material color, and RGB label color
   containerTintColor?: string;
-  packagingSize?: 'mini' | 'small' | 'medium' | 'large' | 'king';
-  packagingShape?: CandyPackagingShape | ChocolatePackagingShape;
+  containerAccentColor?: string;
+  packagingSize?: PackagingSize;
+  packagingShape?: PackagingShape;
   packagingShapeNameRu?: string;
+  materialFinish?: PackagingMaterialFinish;
+  materialNameRu?: string;
+  closureType?: PackagingClosureType;
+  closureNameRu?: string;
+  capColor?: string;
+  capColorNameRu?: string;
   gummyAttributes?: GummyCandyAttributes;
   pelmenAttributes?: PelmenAttributes;
   chocolateAttributes?: ChocolateAttributes;
@@ -755,6 +824,32 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     maxContainedWeightKg: 2.5,
     allowedItemCategories: ['valuable', 'misc']
   },
+  plastic_bag_small: {
+    itemId: 'plastic_bag_small',
+    name: 'Small Carrier Bag (5L)',
+    nameRu: 'Малый пакет "Майка" (5л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Compact white HDPE carrier bag with handles for light daily groceries.',
+    descriptionRu: 'Компактный полиэтиленовый пакет "майка" с ручками (5л) для небольших покупок.',
+    effects: {},
+    weight: 0.012,
+    volume: 0.05,
+    usable: false,
+    isContainer: true,
+    containerCapacityL: 5.0,
+    maxContainedItemVolumeL: 4.2,
+    maxContainedWeightKg: 6.0,
+    packagingSize: 'small',
+    packagingShape: 'tshirt_carrier',
+    materialFinish: 'frosted',
+    closureType: 'open_handles',
+    containerTintColor: '#f8fafc',
+    labelColor: '#2563eb',
+    labelStyle: 'minimal_band',
+    labelText: 'МАРКЕТ'
+  },
   plastic_bag: {
     itemId: 'plastic_bag',
     name: 'Plastic Shopping Bag',
@@ -763,7 +858,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     maxStack: 1,
     icon: '',
     description: 'Durable white plastic bag for carrying bulky groceries, auto parts and supplies.',
-    descriptionRu: 'Белый полиэтиленовый пакет "майка"с ручками для покупок и габаритных предметов.',
+    descriptionRu: 'Белый полиэтиленовый пакет "майка" с ручками для покупок и габаритных предметов.',
     effects: {},
     weight: 0.02,
     volume: 0.08,
@@ -771,7 +866,41 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     isContainer: true,
     containerCapacityL: 12.0,
     maxContainedItemVolumeL: 10.0,
-    maxContainedWeightKg: 12.0
+    maxContainedWeightKg: 12.0,
+    packagingSize: 'medium',
+    packagingShape: 'tshirt_carrier',
+    materialFinish: 'frosted',
+    closureType: 'open_handles',
+    containerTintColor: '#f8fafc',
+    labelColor: '#2563eb',
+    labelStyle: 'stripe_modern',
+    labelText: 'МАГАЗИН'
+  },
+  plastic_bag_large: {
+    itemId: 'plastic_bag_large',
+    name: 'Large Carrier Bag (18L)',
+    nameRu: 'Большой пакет "Майка" (18л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Extra-large reinforced plastic grocery bag with handles for heavy bulk loads.',
+    descriptionRu: 'Вместительный усиленный пакет "майка" XL (18л) для крупных покупок.',
+    effects: {},
+    weight: 0.028,
+    volume: 0.11,
+    usable: false,
+    isContainer: true,
+    containerCapacityL: 18.0,
+    maxContainedItemVolumeL: 15.0,
+    maxContainedWeightKg: 18.0,
+    packagingSize: 'large',
+    packagingShape: 'tshirt_carrier',
+    materialFinish: 'frosted',
+    closureType: 'open_handles',
+    containerTintColor: '#eff6ff',
+    labelColor: '#1d4ed8',
+    labelStyle: 'stripe_modern',
+    labelText: 'ОПТ-МАРКЕТ'
   },
   cash: {
     itemId: 'cash',
@@ -1576,7 +1705,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     leftoverNameRu: 'Пустой мешок'},
   sack_empty: {
     itemId: 'sack_empty',
-    name: 'Empty Burlap Sack (12L)',
+    name: 'Empty Burlap Sack (1L)',
     nameRu: 'Пустой джутовый мешок',
     category: 'gear',
     maxStack: 1,
@@ -1588,9 +1717,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     volume: 0.5,
     usable: false,
     isContainer: true,
-    containerCapacityL: 12.0,
-    maxContainedItemVolumeL: 10.0,
-    maxContainedWeightKg: 25.0
+    containerCapacityL: 1.0,
+    maxContainedItemVolumeL: 0.9,
+    maxContainedWeightKg: 2.5,
+    packagingSize: 'small',
+    materialFinish: 'kraft',
+    closureType: 'wire_twist'
   },
   rag: {
     itemId: 'rag',
@@ -2018,7 +2150,31 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     effects: {},
     weight: 0.015,
     volume: 0.35,
-    usable: true
+    usable: true,
+    packagingSize: 'small',
+    packagingShape: 'alu_can',
+    materialFinish: 'foil',
+    closureType: 'peel_foil',
+    labelStyle: 'stripe_modern'
+  },
+  can_alu_500: {
+    itemId: 'can_alu_500',
+    name: 'Aluminum Can (0.50L)',
+    nameRu: 'Алюминиевая банка 0.50л',
+    category: 'drink',
+    maxStack: 1,
+    icon: '',
+    description: 'Tall aluminum beverage can (500 ml).',
+    descriptionRu: 'Высокая алюминиевая банка с ключом-кольцом для напитков и пива (500 мл).',
+    effects: {},
+    weight: 0.018,
+    volume: 0.52,
+    usable: true,
+    packagingSize: 'medium',
+    packagingShape: 'alu_can',
+    materialFinish: 'foil',
+    closureType: 'peel_foil',
+    labelStyle: 'stripe_modern'
   },
   tetra_pack_1000: {
     itemId: 'tetra_pack_1000',
@@ -2032,7 +2188,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     effects: {},
     weight: 0.04,
     volume: 1.05,
-    usable: true
+    usable: true,
+    packagingSize: 'large',
+    packagingShape: 'carton_box',
+    materialFinish: 'matte',
+    closureType: 'screw_cap',
+    labelStyle: 'minimal_band'
   },
   jar_glass_large: {
     itemId: 'jar_glass_large',
@@ -2106,75 +2267,132 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   },
   can_metal_small: {
     itemId: 'can_metal_small',
-    name: 'Tin Can (0.15L)',
-    nameRu: 'Жестяная банка 0.15л',
+    name: 'Tin Can (0.25L)',
+    nameRu: 'Жестяная банка 0.25л',
     category: 'gear',
     maxStack: 1,
     icon: '',
-    description: 'Unified 0.15L tin can.',
-    descriptionRu: 'Унифицированная жестяная банка объемом 0.15 литра.',
+    description: 'Unified 0.25L tin can.',
+    descriptionRu: 'Унифицированная жестяная банка объемом 0.25 литра.',
     effects: {},
-    weight: 0.03,
-    volume: 0.18,
+    weight: 0.04,
+    volume: 0.28,
     usable: true
   },
   sack_cloth_large: {
     itemId: 'sack_cloth_large',
-    name: 'Cloth Sack (15L)',
-    nameRu: 'Тканевый мешок 15л',
+    name: 'Cloth Sack (10L)',
+    nameRu: 'Тканевый мешок 10л',
     category: 'gear',
     maxStack: 1,
     icon: '',
-    description: 'Large 15L heavy-duty canvas sack.',
-    descriptionRu: 'Большой прочный холщовый мешок объемом 15 литров для переноски крупных грузов и припасов.',
+    description: 'Large 10L heavy-duty canvas sack.',
+    descriptionRu: 'Большой прочный холщовый мешок объемом 10 литров для переноски крупных грузов и припасов.',
     effects: {},
-    weight: 0.15,
+    weight: 0.10,
     volume: 0.6,
     usable: false,
     isContainer: true,
-    containerCapacityL: 15.0,
-    maxContainedItemVolumeL: 12.0,
-    maxContainedWeightKg: 30.0
+    containerCapacityL: 10.0,
+    maxContainedItemVolumeL: 8.5,
+    maxContainedWeightKg: 25.0,
+    packagingSize: 'large',
+    materialFinish: 'kraft',
+    closureType: 'wire_twist'
   },
   sack_cloth_medium: {
     itemId: 'sack_cloth_medium',
-    name: 'Cloth Sack (7.5L)',
-    nameRu: 'Тканевый мешок 7.5л',
+    name: 'Cloth Sack (5L)',
+    nameRu: 'Тканевый мешок 5л',
     category: 'gear',
     maxStack: 1,
     icon: '',
-    description: 'Durable 7.5L linen canvas sack.',
-    descriptionRu: 'Плотный холщовый тканевый мешок объемом 7.5 литров для провизии, инструментов и вещей.',
+    description: 'Durable 5L linen canvas sack.',
+    descriptionRu: 'Плотный холщовый тканевый мешок объемом 5 литров для провизии, инструментов и вещей.',
     effects: {},
-    weight: 0.08,
+    weight: 0.06,
     volume: 0.4,
     usable: false,
     isContainer: true,
-    containerCapacityL: 7.5,
-    maxContainedItemVolumeL: 6.0,
-    maxContainedWeightKg: 15.0
+    containerCapacityL: 5.0,
+    maxContainedItemVolumeL: 4.5,
+    maxContainedWeightKg: 12.5,
+    packagingSize: 'medium',
+    materialFinish: 'kraft',
+    closureType: 'wire_twist'
   },
   sack_cloth_small: {
     itemId: 'sack_cloth_small',
-    name: 'Cloth Sack (2.0L)',
-    nameRu: 'Тканевый мешок 2л',
+    name: 'Cloth Sack (1L)',
+    nameRu: 'Тканевый мешок 1л',
     category: 'gear',
     maxStack: 1,
     icon: '',
-    description: 'Compact 2L cloth sack with drawstring.',
-    descriptionRu: 'Компактный тканевый мешок на завязках объемом 2 литра для хранения сыпучих припасов и мелочей.',
+    description: 'Compact 1L cloth sack with drawstring.',
+    descriptionRu: 'Компактный тканевый мешок на завязках объемом 1 литр для хранения сыпучих припасов и мелочей.',
     effects: {},
-    weight: 0.03,
+    weight: 0.02,
     volume: 0.2,
     usable: false,
     isContainer: true,
-    containerCapacityL: 2.0,
-    maxContainedItemVolumeL: 1.8,
-    maxContainedWeightKg: 5.0
+    containerCapacityL: 1.0,
+    maxContainedItemVolumeL: 0.9,
+    maxContainedWeightKg: 2.5,
+    packagingSize: 'small',
+    materialFinish: 'kraft',
+    closureType: 'wire_twist'
+  },
+  lukoshko_mini: {
+    itemId: 'lukoshko_mini',
+    name: 'Mini Wicker Basket (0.12L)',
+    nameRu: 'Плетёное лукошко мини (0.12л)',
+    category: 'gear',
+    maxStack: 1,
+    icon: '',
+    description: 'Miniature woven wicker basket for single portions of forest berries.',
+    descriptionRu: 'Миниатюрное плетёное лукошко на 115 мл для лесных ягод.',
+    effects: {},
+    weight: 0.04,
+    volume: 0.14,
+    usable: false,
+    isContainer: true,
+    containerCapacityL: 0.115,
+    maxContainedItemVolumeL: 0.08,
+    maxContainedWeightKg: 0.4,
+    packagingSize: 'mini',
+    packagingShape: 'wicker_basket',
+    materialFinish: 'wicker',
+    closureType: 'none',
+    containerTintColor: '#d97706',
+    labelStyle: 'botanical'
+  },
+  lukoshko_small: {
+    itemId: 'lukoshko_small',
+    name: 'Small Wicker Basket (0.28L)',
+    nameRu: 'Малое плетёное лукошко (0.28л)',
+    category: 'gear',
+    maxStack: 1,
+    icon: '',
+    description: 'Compact woven wicker basket for forest berries and mushrooms.',
+    descriptionRu: 'Компактное плетёное берестяное лукошко на 280 мл для лесных грибов и ягод.',
+    effects: {},
+    weight: 0.07,
+    volume: 0.32,
+    usable: false,
+    isContainer: true,
+    containerCapacityL: 0.28,
+    maxContainedItemVolumeL: 0.22,
+    maxContainedWeightKg: 0.9,
+    packagingSize: 'small',
+    packagingShape: 'wicker_basket',
+    materialFinish: 'wicker',
+    closureType: 'none',
+    containerTintColor: '#b45309',
+    labelStyle: 'kraft_stamp'
   },
   lukoshko: {
     itemId: 'lukoshko',
-    name: 'Wicker Basket (4.5L)',
+    name: 'Wicker Basket (2.0L)',
     nameRu: 'Плетёное лукошко',
     category: 'gear',
     maxStack: 1,
@@ -2182,13 +2400,94 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     description: 'Lightweight woven wicker basket with handle for forest berries, mushrooms, and provisions.',
     descriptionRu: 'Легкое плетеное берестяное лукошко с ручкой для сбора лесных ягод, грибов, провизии и подручных вещей.',
     effects: {},
-    weight: 0.18,
-    volume: 4.5,
+    weight: 0.15,
+    volume: 2.2,
     usable: false,
     isContainer: true,
-    containerCapacityL: 4.5,
-    maxContainedItemVolumeL: 3.5,
-    maxContainedWeightKg: 7.0
+    containerCapacityL: 2.0,
+    maxContainedItemVolumeL: 1.75,
+    maxContainedWeightKg: 5.0,
+    packagingSize: 'medium',
+    packagingShape: 'wicker_basket',
+    materialFinish: 'wicker',
+    closureType: 'none',
+    containerTintColor: '#b45309',
+    labelStyle: 'kraft_stamp'
+  },
+  package_bag_xs: {
+    itemId: 'package_bag_xs',
+    name: 'Mini Food Bag (0.28L)',
+    nameRu: 'Фасовочный пакет XS (0.28л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Extra-small clear polyethylene food bag for spices, dried mushrooms, and light portions.',
+    descriptionRu: 'Сверхкомпактный фасовочный пакетик с зажимом (0.28л) для специй и мелкой фасовки.',
+    effects: {},
+    weight: 0.002,
+    volume: 0.01,
+    usable: false,
+    isContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 0.28,
+    maxContainedItemVolumeL: 0.26,
+    maxContainedWeightKg: 0.8,
+    packagingSize: 'xs',
+    packagingShape: 'produce_gusset',
+    materialFinish: 'transparent',
+    closureType: 'wire_twist',
+    capColor: '#eab308',
+    labelStyle: 'deli_sticker'
+  },
+  package_bag_mini: {
+    itemId: 'package_bag_mini',
+    name: 'Compact Food Bag (0.65L)',
+    nameRu: 'Фасовочный пакет Мини (0.65л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Compact clear polyethylene food bag for 0.5kg portions, salt, flour, and fresh fruit.',
+    descriptionRu: 'Компактный фасовочный пакет (0.65л) для соли, муки и порционных плодов.',
+    effects: {},
+    weight: 0.003,
+    volume: 0.015,
+    usable: false,
+    isContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 0.65,
+    maxContainedItemVolumeL: 0.6,
+    maxContainedWeightKg: 1.6,
+    packagingSize: 'mini',
+    packagingShape: 'produce_gusset',
+    materialFinish: 'transparent',
+    closureType: 'wire_twist',
+    capColor: '#38bdf8',
+    labelStyle: 'deli_sticker'
+  },
+  package_bag_small: {
+    itemId: 'package_bag_small',
+    name: 'Small Food Bag (1.25L)',
+    nameRu: 'Малый фасовочный пакет (1.25л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Small polyethylene food bag (1.25L) for 1kg packs, vegetables, and fresh greens.',
+    descriptionRu: 'Малый плотный фасовочный пакет (1.25л) для сахара, овощей и фруктов.',
+    effects: {},
+    weight: 0.004,
+    volume: 0.02,
+    usable: false,
+    isContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 1.25,
+    maxContainedItemVolumeL: 1.15,
+    maxContainedWeightKg: 2.8,
+    packagingSize: 'small',
+    packagingShape: 'produce_gusset',
+    materialFinish: 'transparent',
+    closureType: 'wire_twist',
+    capColor: '#22c55e',
+    labelStyle: 'deli_sticker'
   },
   package_bag: {
     itemId: 'package_bag',
@@ -2204,16 +2503,73 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     volume: 0.03,
     usable: false,
     isContainer: true,
+    isTransparentPackaging: true,
     containerCapacityL: 2.5,
     maxContainedItemVolumeL: 2.2,
-    maxContainedWeightKg: 4.5
+    maxContainedWeightKg: 4.5,
+    packagingSize: 'medium',
+    packagingShape: 'produce_gusset',
+    materialFinish: 'transparent',
+    closureType: 'wire_twist',
+    capColor: '#2563eb',
+    labelStyle: 'deli_sticker'
+  },
+  package_bag_large: {
+    itemId: 'package_bag_large',
+    name: 'Large Food Bag (4.0L)',
+    nameRu: 'Большой фасовочный пакет (4.0л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Large translucent produce bag (4.0L) for bulky vegetables and multi-fruit batches.',
+    descriptionRu: 'Объёмный фасовочный пакет (4.0л) с завязкой для крупных овощей и партий плодов.',
+    effects: {},
+    weight: 0.008,
+    volume: 0.04,
+    usable: false,
+    isContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 4.0,
+    maxContainedItemVolumeL: 3.5,
+    maxContainedWeightKg: 7.5,
+    packagingSize: 'large',
+    packagingShape: 'produce_gusset',
+    materialFinish: 'transparent',
+    closureType: 'wire_twist',
+    capColor: '#f59e0b',
+    labelStyle: 'deli_sticker'
   },
 
   // === SINGLE-USE VACUUM PACKAGING & DISPOSABLE CONTAINERS ===
+  vacuum_pack_mini: {
+    itemId: 'vacuum_pack_mini',
+    name: 'Mini Vacuum Pouch (0.12L)',
+    nameRu: 'Мини вакуум-пакет (0.12L)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Compact hermetic vacuum pouch (0.12L) for garlic cloves, frozen berries, and small cuts.',
+    descriptionRu: 'Маленький герметичный вакуумный пакетик для чеснока, замороженных ягод и трав.',
+    effects: {},
+    weight: 0.003,
+    volume: 0.02,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 0.12,
+    maxContainedItemVolumeL: 0.09,
+    maxContainedWeightKg: 0.5,
+    packagingSize: 'mini',
+    packagingShape: 'vacuum_flat',
+    materialFinish: 'transparent',
+    closureType: 'heat_seal',
+    labelStyle: 'deli_sticker'
+  },
   vacuum_pack_small: {
     itemId: 'vacuum_pack_small',
-    name: 'Vacuum Sealed Pouch (0.5L)',
-    nameRu: 'Вакуумный пакет (0.5L)',
+    name: 'Vacuum Sealed Pouch (0.52L)',
+    nameRu: 'Вакуумный пакет (0.52L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
@@ -2226,14 +2582,19 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 0.6,
+    containerCapacityL: 0.52,
     maxContainedItemVolumeL: 0.5,
-    maxContainedWeightKg: 2.0
+    maxContainedWeightKg: 2.0,
+    packagingSize: 'small',
+    packagingShape: 'vacuum_flat',
+    materialFinish: 'transparent',
+    closureType: 'heat_seal',
+    labelStyle: 'deli_sticker'
   },
   vacuum_pack_medium: {
     itemId: 'vacuum_pack_medium',
-    name: 'Vacuum Sealed Pouch (1.2L)',
-    nameRu: 'Вакуумный пакет (1.2L)',
+    name: 'Vacuum Sealed Pouch (1.15L)',
+    nameRu: 'Вакуумный пакет (1.15L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
@@ -2246,69 +2607,243 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 1.5,
-    maxContainedItemVolumeL: 1.2,
-    maxContainedWeightKg: 4.0
+    containerCapacityL: 1.15,
+    maxContainedItemVolumeL: 1.08,
+    maxContainedWeightKg: 4.0,
+    packagingSize: 'medium',
+    packagingShape: 'vacuum_flat',
+    materialFinish: 'transparent',
+    closureType: 'heat_seal',
+    labelStyle: 'deli_sticker'
   },
   vacuum_pack_large: {
     itemId: 'vacuum_pack_large',
-    name: 'Large Vacuum Bag (2.5L)',
-    nameRu: 'Большой вакуум-пакет (2.5L)',
+    name: 'Large Vacuum Bag (1.6L)',
+    nameRu: 'Большой вакуум-пакет (1.6L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Heavy duty vacuum packaging for whole chickens, large roasts, and bulk harvests.',
     descriptionRu: 'Крупногабаритный барьерный вакуумный пакет для цельных тушек птицы и крупных кусков мяса.',
     effects: {},
-    weight: 0.02,
-    volume: 0.2,
+    weight: 0.015,
+    volume: 0.15,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 3.0,
-    maxContainedItemVolumeL: 2.5,
-    maxContainedWeightKg: 8.0
+    containerCapacityL: 1.6,
+    maxContainedItemVolumeL: 1.45,
+    maxContainedWeightKg: 8.0,
+    packagingSize: 'large',
+    packagingShape: 'vacuum_flat',
+    materialFinish: 'transparent',
+    closureType: 'heat_seal',
+    labelStyle: 'deli_sticker'
+  },
+  tray_sealed_food_mini: {
+    itemId: 'tray_sealed_food_mini',
+    name: 'Mini Sealed Food Tray (0.25L)',
+    nameRu: 'Мини-лоток под плёнкой (0.25л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Compact rigid food tray sealed with clear barrier film for berries, slices, and mushrooms.',
+    descriptionRu: 'Компактный пищевой лоток (0.25л) с герметичной прозрачной запайкой плёнкой.',
+    effects: {},
+    weight: 0.012,
+    volume: 0.07,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 0.25,
+    maxContainedItemVolumeL: 0.23,
+    maxContainedWeightKg: 0.9,
+    packagingSize: 'mini',
+    packagingShape: 'thermo_tray',
+    materialFinish: 'transparent',
+    closureType: 'heat_seal',
+    containerTintColor: '#e2e8f0',
+    labelStyle: 'deli_sticker'
+  },
+  tray_sealed_food_small: {
+    itemId: 'tray_sealed_food_small',
+    name: 'Small Sealed Food Tray (0.375L)',
+    nameRu: 'Малый пищевой лоток (0.375л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Small sealed food tray (0.375L) for wings, cherry tomatoes, sliced fruits, and forest mushrooms.',
+    descriptionRu: 'Небольшой герметичный лоток под плёнкой (0.375л) для крылышек, грибов и фруктовой нарезки.',
+    effects: {},
+    weight: 0.015,
+    volume: 0.11,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 0.375,
+    maxContainedItemVolumeL: 0.36,
+    maxContainedWeightKg: 1.4,
+    packagingSize: 'small',
+    packagingShape: 'thermo_tray',
+    materialFinish: 'transparent',
+    closureType: 'heat_seal',
+    containerTintColor: '#e2e8f0',
+    labelStyle: 'deli_sticker'
   },
   tray_sealed_food: {
     itemId: 'tray_sealed_food',
-    name: 'Sealed Food Tray (1.0L)',
-    nameRu: 'Пищевой лоток под пленкой',
+    name: 'Sealed Food Tray (0.55L)',
+    nameRu: 'Пищевой лоток под пленкой (0.55л)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Rigid plastic food tray with transparent heat-sealed barrier film.',
-    descriptionRu: 'Пластиковый подложка-лоток с герметичной прозрачной запайкой пленкой. Используется для мяса, стейков, нарезки фруктов и овощей.',
+    descriptionRu: 'Пластиковый подложка-лоток с герметичной прозрачной запайкой пленкой (0.55л). Используется для мяса, стейков, рыбы и полуфабрикатов.',
     effects: {},
     weight: 0.02,
-    volume: 0.2,
+    volume: 0.16,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 1.2,
+    containerCapacityL: 0.55,
+    maxContainedItemVolumeL: 0.5,
+    maxContainedWeightKg: 2.2,
+    packagingSize: 'medium',
+    packagingShape: 'thermo_tray',
+    materialFinish: 'transparent',
+    closureType: 'heat_seal',
+    containerTintColor: '#1e293b',
+    labelStyle: 'deli_sticker'
+  },
+  tray_sealed_food_large: {
+    itemId: 'tray_sealed_food_large',
+    name: 'Large Sealed Food Tray (1.08L)',
+    nameRu: 'Большой пищевой лоток (1.08л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Deep thermoformed food tray sealed with barrier film for minced meats and family cuts (1.08L).',
+    descriptionRu: 'Глубокий пищевой лоток под запайкой (1.08л) для 1 кг фарша и крупных порций мяса.',
+    effects: {},
+    weight: 0.03,
+    volume: 0.25,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 1.08,
     maxContainedItemVolumeL: 1.0,
-    maxContainedWeightKg: 3.0
+    maxContainedWeightKg: 3.5,
+    packagingSize: 'large',
+    packagingShape: 'thermo_tray',
+    materialFinish: 'transparent',
+    closureType: 'heat_seal',
+    containerTintColor: '#1e293b',
+    labelStyle: 'deli_sticker'
+  },
+  pouch_sealed_snack_mini: {
+    itemId: 'pouch_sealed_snack_mini',
+    name: 'Mini Snack Doypack (0.21L)',
+    nameRu: 'Мини дой-пак для снеков (0.21л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Compact stand-up snack pouch with foil lining for chips, nachos, and walnuts (0.21L).',
+    descriptionRu: 'Небольшой герметичный дой-пак (0.21л) для чипсов, начос и орехов.',
+    effects: {},
+    weight: 0.007,
+    volume: 0.03,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 0.21,
+    maxContainedItemVolumeL: 0.16,
+    maxContainedWeightKg: 0.6,
+    packagingSize: 'mini',
+    packagingShape: 'doypack',
+    materialFinish: 'foil',
+    closureType: 'heat_seal',
+    labelStyle: 'stripe_modern'
+  },
+  pouch_sealed_snack_small: {
+    itemId: 'pouch_sealed_snack_small',
+    name: 'Small Snack Doypack (0.34L)',
+    nameRu: 'Малый дой-пак для снеков (0.34л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Small reclosable stand-up pouch (0.34L) for cookies, chips, and seeds.',
+    descriptionRu: 'Компактный дой-пак с зип-локом (0.34л) для печенья, чипсов и семечек.',
+    effects: {},
+    weight: 0.01,
+    volume: 0.05,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 0.34,
+    maxContainedItemVolumeL: 0.28,
+    maxContainedWeightKg: 1.0,
+    packagingSize: 'small',
+    packagingShape: 'doypack',
+    materialFinish: 'matte',
+    closureType: 'zip_lock',
+    labelStyle: 'classic_crest'
   },
   pouch_sealed_snack: {
     itemId: 'pouch_sealed_snack',
-    name: 'Sealed Snack Doypack (0.8L)',
-    nameRu: 'Герметичный дой-пак',
+    name: 'Sealed Snack Doypack (0.50L)',
+    nameRu: 'Герметичный дой-пак (0.50л)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Airtight stand-up pouch with transparent window for dried fruits, nuts, and snacks.',
-    descriptionRu: 'Герметичный пакет-дойпак с прозрачным окном для сухофруктов, орехов и снеков.',
+    descriptionRu: 'Герметичный пакет-дойпак с прозрачным окном (0.50л) для сухофруктов, орехов и снеков.',
     effects: {},
     weight: 0.015,
-    volume: 0.1,
+    volume: 0.08,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 0.5,
+    maxContainedItemVolumeL: 0.42,
+    maxContainedWeightKg: 1.5,
+    packagingSize: 'medium',
+    packagingShape: 'doypack',
+    materialFinish: 'matte',
+    closureType: 'zip_lock',
+    labelStyle: 'classic_crest'
+  },
+  pouch_sealed_snack_large: {
+    itemId: 'pouch_sealed_snack_large',
+    name: 'Large Snack Doypack (0.80L)',
+    nameRu: 'Большой дой-пак для снеков (0.80л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Family-size stand-up doypack (0.80L) with zip-lock for bulk snacks.',
+    descriptionRu: 'Большой стоячий пакет-дойпак с зип-локом (0.80л) для семейных пачек снеков.',
+    effects: {},
+    weight: 0.02,
+    volume: 0.12,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
     containerCapacityL: 0.8,
     maxContainedItemVolumeL: 0.7,
-    maxContainedWeightKg: 2.0
+    maxContainedWeightKg: 2.5,
+    packagingSize: 'large',
+    packagingShape: 'doypack',
+    materialFinish: 'glossy',
+    closureType: 'zip_lock',
+    labelStyle: 'stripe_modern'
   },
 
   // === DRY-GOODS PACKAGING CONTAINERS (УПАКОВКИ ДЛЯ КРУП, ЗЛАКОВ И МАКАРОННЫХ ИЗДЕЛИЙ) ===
@@ -2368,6 +2903,25 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     volume: 0.17,
     usable: true
   },
+  detergent_box_small: {
+    itemId: 'detergent_box_small',
+    name: 'Compact Detergent Box (0.55L)',
+    nameRu: 'Малая коробка порошка (0.55 л)',
+    category: 'misc',
+    maxStack: 1,
+    icon: '',
+    description: 'Compact moisture-resistant cardboard laundry detergent carton (0.55L).',
+    descriptionRu: 'Компактная картонная коробка с перфорированным носиком для сухого стирального порошка (450 г).',
+    effects: {},
+    weight: 0.03,
+    volume: 0.14,
+    usable: true,
+    packagingSize: 'small',
+    packagingShape: 'carton_box',
+    materialFinish: 'matte',
+    closureType: 'tuck_flap',
+    labelStyle: 'stripe_modern'
+  },
   detergent_box: {
     itemId: 'detergent_box',
     name: 'Detergent Cardboard Box (0.9L)',
@@ -2380,7 +2934,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     effects: {},
     weight: 0.045,
     volume: 0.22,
-    usable: true
+    usable: true,
+    packagingSize: 'medium',
+    packagingShape: 'carton_box',
+    materialFinish: 'matte',
+    closureType: 'tuck_flap',
+    labelStyle: 'stripe_modern'
   },
   detergent_bag_3l: {
     itemId: 'detergent_bag_3l',
@@ -2428,96 +2987,112 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   // === FACTORY WRAPPED PAPER PACKAGING (ЗАВОДСКАЯ БУМАЖНАЯ УПАКОВКА ДЛЯ МАСЛА, СЫРА И ПРОДУКТОВ) ===
   paper_packaging_mini: {
     itemId: 'paper_packaging_mini',
-    name: 'Mini Paper Packaging (0.4L)',
-    nameRu: 'Бумажная упаковка (Мини 0.4L)',
+    name: 'Mini Paper Packaging (0.22L)',
+    nameRu: 'Бумажная упаковка (Мини 0.22L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Factory-wrapped miniature parchment paper block with sealed envelope folds and branded color label.',
-    descriptionRu: 'Заводская пергаментная упаковка (мини-брикет 0.4L) с конвертными складками и цветной этикеткой-пломбой. Отлично подходит для порционного масла, деликатесов и сырков. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
+    descriptionRu: 'Заводская пергаментная упаковка (мини-брикет 0.22L) с конвертными складками и цветной этикеткой-пломбой. Отлично подходит для порционного масла, сыра и сырков. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.01,
-    volume: 0.08,
+    weight: 0.006,
+    volume: 0.05,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 0.45,
-    maxContainedItemVolumeL: 0.4,
-    maxContainedWeightKg: 0.8,
+    containerCapacityL: 0.22,
+    maxContainedItemVolumeL: 0.21,
+    maxContainedWeightKg: 0.5,
     labelColor: '#e11d48',
     packagingSize: 'mini',
+    packagingShape: 'folded_brick',
+    materialFinish: 'kraft',
+    closureType: 'envelope_fold',
+    labelStyle: 'classic_crest',
     temperature: 20.0,
     heatRetention: 0.75,
     heatLossRate: 0.02
   },
   paper_packaging_small: {
     itemId: 'paper_packaging_small',
-    name: 'Small Paper Packaging (0.8L)',
-    nameRu: 'Бумажная упаковка (Малая 0.8L)',
+    name: 'Small Paper Packaging (0.30L)',
+    nameRu: 'Бумажная упаковка (Малая 0.30L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
-    description: 'Standard factory greaseproof butter wrapper (0.8L) with authentic envelope tuck folds and branded label band.',
-    descriptionRu: 'Классическая заводская бумажная упаковка (брикет 0.8L) из подпергамента с аккуратными складками-конвертом и цветной этикеткой. Стандарт для сливочного масла и сыра. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
+    description: 'Standard factory greaseproof butter wrapper (0.30L) with authentic envelope tuck folds and branded label band.',
+    descriptionRu: 'Классическая заводская бумажная упаковка (брикет 0.30L) из подпергамента с аккуратными складками-конвертом и цветной этикеткой. Стандарт для сливочного масла и сыра. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.015,
-    volume: 0.14,
+    weight: 0.01,
+    volume: 0.08,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 0.85,
-    maxContainedItemVolumeL: 0.75,
-    maxContainedWeightKg: 1.6,
+    containerCapacityL: 0.3,
+    maxContainedItemVolumeL: 0.29,
+    maxContainedWeightKg: 0.8,
     labelColor: '#e11d48',
     packagingSize: 'small',
+    packagingShape: 'folded_brick',
+    materialFinish: 'kraft',
+    closureType: 'envelope_fold',
+    labelStyle: 'classic_crest',
     temperature: 20.0,
     heatRetention: 0.75,
     heatLossRate: 0.018
   },
   paper_packaging: {
     itemId: 'paper_packaging',
-    name: 'Paper Packaging',
-    nameRu: 'Бумажная упаковка',
+    name: 'Paper Packaging (0.45L)',
+    nameRu: 'Бумажная упаковка (0.45L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Factory-wrapped rectangular brick in durable greaseproof food paper. Sealed with folded side envelope corners and a printed brand label band.',
-    descriptionRu: 'Заводская бумажная упаковка (пергаментная обертка брикета) со сложенными конвертом краями и фирменной цветной этикеткой-лентой. Надежно защищает масло и сыр. Активируйте в активной руке (ПКМ / удержание) или используйте в инвентаре для вскрытия.',
+    descriptionRu: 'Заводская бумажная упаковка (пергаментная обертка брикета 0.45L) со сложенными конвертом краями и фирменной цветной этикеткой-лентой. Надежно защищает масло и сыр. Активируйте в активной руке (ПКМ / удержание) или используйте в инвентаре для вскрытия.',
     effects: {},
-    weight: 0.02,
-    volume: 0.2,
+    weight: 0.015,
+    volume: 0.12,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 1.2,
-    maxContainedItemVolumeL: 1.0,
-    maxContainedWeightKg: 2.5,
+    containerCapacityL: 0.45,
+    maxContainedItemVolumeL: 0.42,
+    maxContainedWeightKg: 1.5,
     labelColor: '#e11d48',
     packagingSize: 'medium',
+    packagingShape: 'folded_brick',
+    materialFinish: 'kraft',
+    closureType: 'envelope_fold',
+    labelStyle: 'classic_crest',
     temperature: 20.0,
     heatRetention: 0.75,
     heatLossRate: 0.015
   },
   paper_packaging_large: {
     itemId: 'paper_packaging_large',
-    name: 'Large Paper Packaging (2.4L)',
-    nameRu: 'Бумажная упаковка (Большая 2.4L)',
+    name: 'Large Paper Packaging (1.45L)',
+    nameRu: 'Бумажная упаковка (Большая 1.45L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
-    description: 'Large factory-wrapped deli block (2.4L) in heavy-duty food parchment with double-sealed envelope folds and premium brand label band.',
-    descriptionRu: 'Большая заводская бумажная упаковка (крупный брус 2.4L) из плотного подпергамента с двойными складками и широкой цветной этикеткой. Для цельных сырных блоков. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
+    description: 'Large factory-wrapped deli block (1.45L) in heavy-duty food parchment with double-sealed envelope folds and premium brand label band.',
+    descriptionRu: 'Большая заводская бумажная упаковка (крупный брус 1.45L) из плотного подпергамента с двойными складками и широкой цветной этикеткой. Для цельных сырных кругов. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.035,
-    volume: 0.42,
+    weight: 0.03,
+    volume: 0.32,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 2.6,
-    maxContainedItemVolumeL: 2.3,
-    maxContainedWeightKg: 5.0,
+    containerCapacityL: 1.45,
+    maxContainedItemVolumeL: 1.35,
+    maxContainedWeightKg: 3.5,
     labelColor: '#e11d48',
     packagingSize: 'large',
+    packagingShape: 'folded_brick',
+    materialFinish: 'kraft',
+    closureType: 'envelope_fold',
+    labelStyle: 'classic_crest',
     temperature: 20.0,
     heatRetention: 0.80,
     heatLossRate: 0.012
@@ -2526,294 +3101,330 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   // === PLASTIC CANDY & GUMMY PACKAGING (ПЛАСТИКОВЫЕ УПАКОВКИ ИЗ-ПОД МАРМЕЛАДОК И КОНФЕТ РАЗНЫХ ФОРМ И РАЗМЕРОВ) ===
   candy_pouch_mini: {
     itemId: 'candy_pouch_mini',
-    name: 'Mini Plastic Candy Sachet (0.08L)',
-    nameRu: 'Мини-саше от мармеладок (0.08L)',
+    name: 'Mini Plastic Candy Sachet (0.048L)',
+    nameRu: 'Мини-саше от мармеладок (0.048L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Compact 4-side heat-sealed glossy BOPP plastic sachet from fruit gummies with V-tear notches and clear front window.',
     descriptionRu: 'Компактный запаянный пластиковый мини-пакет (форма: плоский 4-шовный саше) из-под фруктовых мармеладок с надсечками для отрыва и прозрачным окошком. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.003,
-    volume: 0.02,
+    weight: 0.002,
+    volume: 0.015,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 0.08,
-    maxContainedItemVolumeL: 0.05,
+    containerCapacityL: 0.048,
+    maxContainedItemVolumeL: 0.035,
     maxContainedWeightKg: 0.08,
     labelColor: '#ec4899',
     packagingSize: 'mini',
     packagingShape: 'flat_sachet',
-    packagingShapeNameRu: 'Плоский саше-пакет (4-шовный)'
+    packagingShapeNameRu: 'Плоский саше-пакет (4-шовный)',
+    materialFinish: 'glossy',
+    closureType: 'heat_seal',
+    labelStyle: 'stripe_modern'
   },
   candy_pouch_small: {
     itemId: 'candy_pouch_small',
-    name: 'Small Candy Flow-Pack Pouch (0.18L)',
-    nameRu: 'Малый флоу-пак от конфет (0.18L)',
+    name: 'Small Candy Flow-Pack Pouch (0.105L)',
+    nameRu: 'Малый флоу-пак от конфет (0.105L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Puffy pillow-shaped polypropylene flow-pack wrapper with sawtooth crimped top/bottom weld fins and oval viewing window.',
     descriptionRu: 'Запаянный пластиковый пакет из-под желейных конфет (форма: пакет-подушечка / флоу-пак) с зубчатыми термошвами и овальным окошком. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.005,
-    volume: 0.04,
+    weight: 0.004,
+    volume: 0.025,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 0.18,
-    maxContainedItemVolumeL: 0.12,
+    containerCapacityL: 0.105,
+    maxContainedItemVolumeL: 0.08,
     maxContainedWeightKg: 0.18,
     labelColor: '#f97316',
     packagingSize: 'small',
     packagingShape: 'pillow',
-    packagingShapeNameRu: 'Пакет-подушечка (Флоу-пак)'
+    packagingShapeNameRu: 'Пакет-подушечка (Флоу-пак)',
+    materialFinish: 'glossy',
+    closureType: 'crimped_seam',
+    labelStyle: 'stripe_modern'
   },
   candy_pouch_euro: {
     itemId: 'candy_pouch_euro',
-    name: 'Euro-Slot Candy Hanging Pouch (0.28L)',
-    nameRu: 'Евро-пакет от мармеладок (0.28L)',
+    name: 'Euro-Slot Candy Hanging Pouch (0.185L)',
+    nameRu: 'Евро-пакет от мармеладок (0.185L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Clear retail polypropylene candy bag topped with a stiff printed header card and sombrero euroslot hang punch.',
     descriptionRu: 'Прозрачный витринный пакет из-под мармеладок (форма: евро-пакет с хедером-подвесом) с плотной цветной шапкой и еврослотом. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.008,
-    volume: 0.06,
+    weight: 0.007,
+    volume: 0.04,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 0.28,
-    maxContainedItemVolumeL: 0.18,
+    containerCapacityL: 0.185,
+    maxContainedItemVolumeL: 0.14,
     maxContainedWeightKg: 0.28,
     labelColor: '#8b5cf6',
     packagingSize: 'small',
     packagingShape: 'hanging_card',
-    packagingShapeNameRu: 'Евро-пакет с хедером-подвесом'
+    packagingShapeNameRu: 'Евро-пакет с хедером-подвесом',
+    materialFinish: 'glossy',
+    closureType: 'heat_seal',
+    labelStyle: 'classic_crest'
   },
   candy_pouch: {
     itemId: 'candy_pouch',
-    name: 'Doypack Gummy Pouch (0.45L)',
-    nameRu: 'Пакет-дойпак от мармелада (0.45L)',
+    name: 'Doypack Gummy Pouch (0.26L)',
+    nameRu: 'Пакет-дойпак от мармелада (0.26L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Glossy stand-up doypack plastic candy pouch with bottom gusset fold, double zip-lock track, tear notches, and clear oval window.',
     descriptionRu: 'Плотный глянцевый пакет из-под мармеладных мишек (форма: стоячий дой-пак с зип-локом и донной складкой). Удобно закрывается повторно. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.012,
-    volume: 0.08,
+    weight: 0.01,
+    volume: 0.055,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 0.45,
-    maxContainedItemVolumeL: 0.25,
+    containerCapacityL: 0.26,
+    maxContainedItemVolumeL: 0.2,
     maxContainedWeightKg: 0.45,
     labelColor: '#e11d48',
     packagingSize: 'medium',
     packagingShape: 'doypack',
-    packagingShapeNameRu: 'Стоячий Дой-пак с зип-локом'
+    packagingShapeNameRu: 'Стоячий Дой-пак с зип-локом',
+    materialFinish: 'glossy',
+    closureType: 'zip_lock',
+    labelStyle: 'classic_crest'
   },
   candy_pouch_large: {
     itemId: 'candy_pouch_large',
-    name: 'Large Gusset Candy Bag (0.90L)',
-    nameRu: 'Большой пакет от мармеладок (0.90L)',
+    name: 'Large Gusset Candy Bag (0.55L)',
+    nameRu: 'Большой пакет от мармеладок (0.55L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Family-size plastic candy bag with wide 3D side gusset pleats, flat block bottom, crimped clip band, and arched window.',
     descriptionRu: 'Семейная большая пачка от конфет и мармелада (форма: объёмный пакет с боковыми фальцами и плоским дном). Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.022,
-    volume: 0.14,
+    weight: 0.018,
+    volume: 0.1,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 0.9,
-    maxContainedItemVolumeL: 0.5,
+    containerCapacityL: 0.55,
+    maxContainedItemVolumeL: 0.42,
     maxContainedWeightKg: 0.9,
     labelColor: '#10b981',
     packagingSize: 'large',
     packagingShape: 'gusset',
-    packagingShapeNameRu: 'Объёмный пакет с боковыми фальцами'
+    packagingShapeNameRu: 'Объёмный пакет с боковыми фальцами',
+    materialFinish: 'glossy',
+    closureType: 'plastic_clip',
+    labelStyle: 'stripe_modern'
   },
 
   // === CHOCOLATE PACKAGING CONTAINERS (УПАКОВКИ ДЛЯ ШОКОЛАДА РАЗНОГО РАЗМЕРА И ФОРМЫ) ===
   chocolate_pack_mini: {
     itemId: 'chocolate_pack_mini',
-    name: 'Mini Foil Chocolate Wrap (0.05L)',
-    nameRu: 'Мини-обёртка для шоколадки (0.05L)',
+    name: 'Mini Foil Chocolate Wrap (0.016L)',
+    nameRu: 'Мини-обёртка для шоколадки (0.016L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Compact metallized foil bonbon wrap with paper belly band for mini chocolate squares and truffles.',
     descriptionRu: 'Компактная фольгированная мини-обёртка с бумажной манжетой (форма: мини-обёртка с крылышками) для порционных долек, трюфелей и шоколадных конфет. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.002,
-    volume: 0.015,
+    weight: 0.001,
+    volume: 0.008,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 0.05,
-    maxContainedItemVolumeL: 0.035,
+    containerCapacityL: 0.016,
+    maxContainedItemVolumeL: 0.015,
     maxContainedWeightKg: 0.05,
     labelColor: '#9f1239',
     containerTintColor: '#e2e8f0',
     packagingSize: 'mini',
     packagingShape: 'mini_foil_wrap',
-    packagingShapeNameRu: 'Мини-обёртка из фольги с манжетой'
+    packagingShapeNameRu: 'Мини-обёртка из фольги с манжетой',
+    materialFinish: 'foil',
+    closureType: 'envelope_fold',
+    labelStyle: 'classic_crest'
   },
   chocolate_pack_bar: {
     itemId: 'chocolate_pack_bar',
-    name: 'Chocolate Bar Flow-Pack (0.14L)',
-    nameRu: 'Флоу-пак для батончика (0.14L)',
+    name: 'Chocolate Bar Flow-Pack (0.055L)',
+    nameRu: 'Флоу-пак для батончика (0.055L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Sleek elongated heat-sealed flow-pack wrapper with crimped ends for chocolate snack bars.',
     descriptionRu: 'Узкий герметичный флоу-пак с зубчатыми торцевыми швами (форма: вытянутый батончик) для шоколадных и вафельных батончиков. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.004,
-    volume: 0.035,
+    weight: 0.003,
+    volume: 0.018,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 0.14,
-    maxContainedItemVolumeL: 0.1,
+    containerCapacityL: 0.055,
+    maxContainedItemVolumeL: 0.05,
     maxContainedWeightKg: 0.15,
     labelColor: '#78350f',
     containerTintColor: '#e2e8f0',
     packagingSize: 'small',
     packagingShape: 'flow_bar',
-    packagingShapeNameRu: 'Узкий флоу-пак для батончика'
+    packagingShapeNameRu: 'Узкий флоу-пак для батончика',
+    materialFinish: 'glossy',
+    closureType: 'crimped_seam',
+    labelStyle: 'stripe_modern'
   },
   chocolate_pack_foil: {
     itemId: 'chocolate_pack_foil',
-    name: 'Classic Foil & Paper Chocolate Sleeve (0.24L)',
-    nameRu: 'Классическая обёртка от шоколадки (0.24L)',
+    name: 'Classic Foil & Paper Chocolate Sleeve (0.115L)',
+    nameRu: 'Классическая обёртка от шоколадки (0.115L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Traditional two-layer chocolate bar wrapper: embossed silver/gold foil inside a printed paper sleeve.',
     descriptionRu: 'Традиционная двухслойная упаковка плитки шоколада: внутренняя тиснёная фольга и наружная бумажная манжета-этикетка. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.007,
-    volume: 0.05,
+    weight: 0.005,
+    volume: 0.03,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 0.24,
-    maxContainedItemVolumeL: 0.18,
+    containerCapacityL: 0.115,
+    maxContainedItemVolumeL: 0.105,
     maxContainedWeightKg: 0.25,
     labelColor: '#1d4ed8',
     containerTintColor: '#e2e8f0',
     packagingSize: 'medium',
     packagingShape: 'foil_paper_sleeve',
-    packagingShapeNameRu: 'Классическая фольга + бумажная обёртка'
+    packagingShapeNameRu: 'Классическая фольга + бумажная обёртка',
+    materialFinish: 'foil',
+    closureType: 'envelope_fold',
+    labelStyle: 'classic_crest'
   },
   chocolate_pack_square: {
     itemId: 'chocolate_pack_square',
-    name: 'Square Chocolate Knick-Pack (0.25L)',
-    nameRu: 'Квадратная упаковка от шоколада (0.25L)',
+    name: 'Square Chocolate Knick-Pack (0.115L)',
+    nameRu: 'Квадратная упаковка от шоколада (0.115L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Square heat-sealed barrier wrapper with snap-open rear crease for square chocolate tiles.',
     descriptionRu: 'Квадратная герметичная упаковка с линией разлома (форма: квадратный кник-пак) для квадратных плиток с начинкой. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.006,
-    volume: 0.05,
+    weight: 0.005,
+    volume: 0.03,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 0.25,
-    maxContainedItemVolumeL: 0.18,
+    containerCapacityL: 0.115,
+    maxContainedItemVolumeL: 0.105,
     maxContainedWeightKg: 0.25,
     labelColor: '#0f766e',
     containerTintColor: '#e2e8f0',
     packagingSize: 'medium',
     packagingShape: 'square_flow',
-    packagingShapeNameRu: 'Квадратный пакет-конверт (кник-пак)'
+    packagingShapeNameRu: 'Квадратный пакет-конверт (кник-пак)',
+    materialFinish: 'matte',
+    closureType: 'heat_seal',
+    labelStyle: 'minimal_band'
   },
   chocolate_pack_prism: {
     itemId: 'chocolate_pack_prism',
-    name: 'Triangular Prism Chocolate Box (0.30L)',
-    nameRu: 'Треугольная туба-призма от шоколада (0.30L)',
+    name: 'Triangular Prism Chocolate Box (0.22L)',
+    nameRu: 'Треугольная туба-призма от шоколада (0.22L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Distinctive triangular cardboard prism box with golden foil inner wrap for peaked nougat chocolate.',
     descriptionRu: 'Фирменная трёхгранная картонная коробочка-призма с торцевым клапаном и золотистой фольгой для треугольного шоколада с нугой. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.015,
-    volume: 0.075,
+    weight: 0.012,
+    volume: 0.055,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 0.3,
-    maxContainedItemVolumeL: 0.22,
+    containerCapacityL: 0.22,
+    maxContainedItemVolumeL: 0.19,
     maxContainedWeightKg: 0.3,
     labelColor: '#ca8a04',
     containerTintColor: '#fbbf24',
     packagingSize: 'medium',
     packagingShape: 'triangular_prism',
-    packagingShapeNameRu: 'Треугольная картонная призма-туба'
+    packagingShapeNameRu: 'Треугольная картонная призма-туба',
+    materialFinish: 'matte',
+    closureType: 'tuck_flap',
+    labelStyle: 'classic_crest'
   },
   chocolate_pack_king: {
     itemId: 'chocolate_pack_king',
-    name: 'King-Size XXL Craft Chocolate Envelope (0.50L)',
-    nameRu: 'Большая крафт-упаковка XXL для шоколада (0.50L)',
+    name: 'King-Size XXL Craft Chocolate Envelope (0.36L)',
+    nameRu: 'Большая крафт-упаковка XXL для шоколада (0.36L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Oversized thick kraft-paper and gold-foil chocolate envelope with tear-strip perforation for 180-300g bars.',
     descriptionRu: 'Крупный плотный крафт-конверт с отрывной перфорацией и золочёной фольгой внутри для больших семейных плиток шоколада (180–300 г). Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.018,
-    volume: 0.11,
+    weight: 0.015,
+    volume: 0.08,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 0.5,
-    maxContainedItemVolumeL: 0.35,
+    containerCapacityL: 0.36,
+    maxContainedItemVolumeL: 0.32,
     maxContainedWeightKg: 0.5,
     labelColor: '#1e293b',
     containerTintColor: '#fbbf24',
-    packagingSize: 'large',
+    packagingSize: 'king',
     packagingShape: 'craft_envelope_xl',
-    packagingShapeNameRu: 'Большой крафт-конверт XXL с фольгой'
+    packagingShapeNameRu: 'Большой крафт-конверт XXL с фольгой',
+    materialFinish: 'kraft',
+    closureType: 'peel_foil',
+    labelStyle: 'kraft_stamp'
   },
   chocolate_pack_box: {
     itemId: 'chocolate_pack_box',
-    name: 'Luxury Assorted Chocolate Gift Box (0.65L)',
-    nameRu: 'Подарочная коробка от шоколадного ассорти (0.65L)',
+    name: 'Luxury Assorted Chocolate Gift Box (0.26L)',
+    nameRu: 'Подарочная коробка от шоколадного ассорти (0.26L)',
     category: 'misc',
     maxStack: 1,
     icon: '',
     description: 'Presentation cardboard gift box with molded gold blister tray, satin ribbon accent, and clear display window.',
     descriptionRu: 'Презентабельная картонная коробка с золотистым коррексом, атласным бантом и прозрачным смотровым окном для набора шоколадных конфет-пралине. Активируйте в активной руке (ПКМ / удержание) для вскрытия.',
     effects: {},
-    weight: 0.042,
-    volume: 0.18,
+    weight: 0.032,
+    volume: 0.1,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 0.65,
-    maxContainedItemVolumeL: 0.35,
+    containerCapacityL: 0.26,
+    maxContainedItemVolumeL: 0.18,
     maxContainedWeightKg: 0.7,
     labelColor: '#881337',
     containerTintColor: '#fbbf24',
     packagingSize: 'large',
     packagingShape: 'gift_box',
-    packagingShapeNameRu: 'Подарочная коробка ассорти с коррексом'
+    packagingShapeNameRu: 'Подарочная коробка ассорти с коррексом',
+    materialFinish: 'matte',
+    closureType: 'snap_lid',
+    labelStyle: 'classic_crest'
   },
 
   // === FURNITURE (МЕБЕЛЬ ДЛЯ КВАРТИРЫ) ===
@@ -4194,6 +4805,31 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     volume: 0.18,
     usable: true
   },
+  blister_pack_6: {
+    itemId: 'blister_pack_6',
+    name: 'Foil Pill Blister Pack (6 cells)',
+    nameRu: 'Фольгированный блистер (6 ячеек)',
+    category: 'med',
+    maxStack: 10,
+    icon: '',
+    description: 'Compact PVC/aluminum foil blister pack holding 6 tablets or patches.',
+    descriptionRu: 'Компактный фольгированный блистер на 6 ячеек для таблеток и пластырей.',
+    effects: {},
+    weight: 0.006,
+    volume: 0.03,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 0.042,
+    maxContainedItemVolumeL: 0.015,
+    maxContainedWeightKg: 0.12,
+    packagingSize: 'xs',
+    packagingShape: 'blister_card',
+    materialFinish: 'foil',
+    closureType: 'peel_foil',
+    labelStyle: 'pharma_clinical'
+  },
   blister_pack_10: {
     itemId: 'blister_pack_10',
     name: 'Foil Pill Blister Pack',
@@ -4205,14 +4841,19 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     descriptionRu: 'Унифицированный пластиково-фольгированный блистер с ячейками для таблеток, капсул или пластырей.',
     effects: {},
     weight: 0.01,
-    volume: 0.05,
+    volume: 0.045,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 0.15,
-    maxContainedItemVolumeL: 0.05,
-    maxContainedWeightKg: 0.2
+    containerCapacityL: 0.065,
+    maxContainedItemVolumeL: 0.025,
+    maxContainedWeightKg: 0.2,
+    packagingSize: 'small',
+    packagingShape: 'blister_card',
+    materialFinish: 'foil',
+    closureType: 'peel_foil',
+    labelStyle: 'pharma_clinical'
   },
   egg_carton_10: {
     itemId: 'egg_carton_10',
@@ -4225,37 +4866,71 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     descriptionRu: 'Формованная картонная ячейковая кассета на 10 куриных яиц с откидной крышкой.',
     effects: {},
     weight: 0.06,
-    volume: 0.85,
+    volume: 0.65,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
-    containerCapacityL: 1.0,
-    maxContainedItemVolumeL: 0.15,
-    maxContainedWeightKg: 1.2
+    containerCapacityL: 0.65,
+    maxContainedItemVolumeL: 0.12,
+    maxContainedWeightKg: 1.2,
+    packagingSize: 'medium',
+    packagingShape: 'egg_pulp',
+    materialFinish: 'pulp',
+    closureType: 'snap_lid',
+    labelStyle: 'deli_sticker'
   },
   egg_carton_quail_18: {
     itemId: 'egg_carton_quail_18',
     name: 'Quail Egg Plastic Clamshell (18 cells)',
-    nameRu: 'Пластиковый коррекc для перепелиных яиц',
+    nameRu: 'Пластиковый коррекс для перепелиных яиц',
     category: 'misc',
     maxStack: 8,
     icon: '',
     description: 'Clear thermoformed plastic tray for small quail eggs.',
     descriptionRu: 'Прозрачный ячеистый пластиковый блистер-коррекс для перепелиных яиц.',
     effects: {},
-    weight: 0.03,
-    volume: 0.45,
+    weight: 0.022,
+    volume: 0.28,
     usable: true,
     isContainer: true,
     singleUseContainer: true,
     isTransparentPackaging: true,
-    containerCapacityL: 0.5,
-    maxContainedItemVolumeL: 0.08,
-    maxContainedWeightKg: 0.6
+    containerCapacityL: 0.26,
+    maxContainedItemVolumeL: 0.05,
+    maxContainedWeightKg: 0.6,
+    packagingSize: 'small',
+    packagingShape: 'egg_clamshell',
+    materialFinish: 'transparent',
+    closureType: 'snap_lid',
+    labelStyle: 'deli_sticker'
+  },
+  takeout_box_mini: {
+    itemId: 'takeout_box_mini',
+    name: 'Small Folded Takeout Box (0.25L)',
+    nameRu: 'Малая коробочка снек-бокс (0.25л)',
+    category: 'misc',
+    maxStack: 10,
+    icon: '',
+    description: 'Compact folded cardboard snack box with pagoda flaps (250 ml).',
+    descriptionRu: 'Компактная складная картонная коробочка-пагода для попкорна и закусок (0.25л).',
+    effects: {},
+    weight: 0.018,
+    volume: 0.26,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    containerCapacityL: 0.25,
+    maxContainedItemVolumeL: 0.22,
+    maxContainedWeightKg: 0.5,
+    packagingSize: 'mini',
+    packagingShape: 'pagoda_wok',
+    materialFinish: 'kraft',
+    closureType: 'pagoda_lock',
+    labelStyle: 'stripe_modern'
   },
   takeout_box_wok: {
     itemId: 'takeout_box_wok',
-    name: 'Folded Cardboard Wok Box',
+    name: 'Folded Cardboard Wok Box (0.60L)',
     nameRu: 'Картонная коробочка WOK',
     category: 'misc',
     maxStack: 10,
@@ -4270,7 +4945,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     singleUseContainer: true,
     containerCapacityL: 0.6,
     maxContainedItemVolumeL: 0.5,
-    maxContainedWeightKg: 0.8
+    maxContainedWeightKg: 0.8,
+    packagingSize: 'medium',
+    packagingShape: 'pagoda_wok',
+    materialFinish: 'kraft',
+    closureType: 'pagoda_lock',
+    labelStyle: 'stripe_modern'
   },
 
   // === STANDALONE SINGLE DISCRETE ITEMS (ЯГОДЫ, ГРИБЫ, ЯЙЦА, СНЕКИ, ТАБЛЕТКИ ПОШТУЧНО) ===
@@ -4806,6 +5486,58 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
       capRgb: [24, 24, 27]
     }
   },
+  bottle_glass_100: {
+    itemId: 'bottle_glass_100',
+    name: 'Compact Glass Bottle (0.12L)',
+    nameRu: 'Стеклянный флакон (120мл)',
+    category: 'misc',
+    maxStack: 10,
+    icon: '',
+    description: 'Compact 120ml apothecary/extract glass bottle with screw cap.',
+    descriptionRu: 'Компактный стеклянный флакон (120мл) для ванильных и ботанических экстрактов.',
+    effects: {},
+    weight: 0.09,
+    volume: 0.145,
+    usable: true,
+    packagingSize: 'xs',
+    packagingShape: 'square_bottle',
+    materialFinish: 'transparent',
+    closureType: 'screw_cap',
+    labelStyle: 'botanical',
+    containerVisuals: {
+      shape: 'square',
+      materialRgb: [120, 53, 15],
+      labelRgb: [254, 243, 199],
+      labelAccentRgb: [22, 163, 74],
+      capRgb: [24, 24, 27]
+    }
+  },
+  bottle_plastic_50: {
+    itemId: 'bottle_plastic_50',
+    name: 'Mini Dropper Bottle (60ml)',
+    nameRu: 'Мини-флакон капельница (60мл)',
+    category: 'misc',
+    maxStack: 12,
+    icon: '',
+    description: 'Miniature 60ml dropper bottle for eye drops, iodine, green antiseptic, or essential oil.',
+    descriptionRu: 'Миниатюрный флакон-капельница (60мл) для капель, настоек, зелёнки, йода и эфирных масел.',
+    effects: {},
+    weight: 0.01,
+    volume: 0.075,
+    usable: true,
+    packagingSize: 'xs',
+    packagingShape: 'dropper_bottle',
+    materialFinish: 'matte',
+    closureType: 'dropper_cap',
+    labelStyle: 'pharma_clinical',
+    containerVisuals: {
+      shape: 'classic',
+      materialRgb: [241, 245, 249],
+      labelRgb: [255, 255, 255],
+      labelAccentRgb: [16, 185, 129],
+      capRgb: [255, 255, 255]
+    }
+  },
   bottle_plastic_100: {
     itemId: 'bottle_plastic_100',
     name: 'Medical Plastic Dropper Bottle (100ml)',
@@ -4819,6 +5551,11 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     weight: 0.025,
     volume: 0.12,
     usable: true,
+    packagingSize: 'mini',
+    packagingShape: 'dropper_bottle',
+    materialFinish: 'matte',
+    closureType: 'dropper_cap',
+    labelStyle: 'pharma_clinical',
     containerVisuals: {
       shape: 'sleek',
       materialRgb: [241, 245, 249],
@@ -4839,21 +5576,50 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     effects: {},
     weight: 0.02,
     volume: 0.27,
-    usable: true
+    usable: true,
+    packagingSize: 'mini',
+    packagingShape: 'carton_box',
+    materialFinish: 'matte',
+    closureType: 'peel_foil',
+    labelStyle: 'botanical'
+  },
+  package_sachet_mini: {
+    itemId: 'package_sachet_mini',
+    name: 'Mini Spice Sachet (60ml)',
+    nameRu: 'Мини-пакетик специй (60мл)',
+    category: 'misc',
+    maxStack: 20,
+    icon: '',
+    description: 'Compact heat-sealed foil sachet (60ml) for dry yeast, paprika, spices, and extracts.',
+    descriptionRu: 'Компактный герметичный пакетик-саше (60мл) для сухих дрожжей, пряностей и специй.',
+    effects: {},
+    weight: 0.0015,
+    volume: 0.06,
+    usable: true,
+    packagingSize: 'xs',
+    packagingShape: 'flat_sachet',
+    materialFinish: 'kraft',
+    closureType: 'heat_seal',
+    labelStyle: 'botanical'
   },
   package_sachet: {
     itemId: 'package_sachet',
-    name: 'Paper Spice Sachet (50ml)',
-    nameRu: 'Бумажный пакетик-саше (50мл)',
+    name: 'Paper Spice Sachet (100ml)',
+    nameRu: 'Бумажный пакетик-саше (100мл)',
     category: 'misc',
     maxStack: 20,
     icon: '',
     description: 'Small laminated paper sachet for dry spices, yeast, or seasoning.',
-    descriptionRu: 'Герметичный бумажно-фольгированный пакетик-саше (50мл) для сухих специй, пряностей и дрожжей.',
+    descriptionRu: 'Герметичный бумажно-фольгированный пакетик-саше (100мл) для сухих специй, пряностей и смесей.',
     effects: {},
     weight: 0.005,
-    volume: 0.05,
-    usable: true
+    volume: 0.1,
+    usable: true,
+    packagingSize: 'mini',
+    packagingShape: 'flat_sachet',
+    materialFinish: 'kraft',
+    closureType: 'heat_seal',
+    labelStyle: 'botanical'
   },
   pill_painkiller_single: {
     itemId: 'pill_painkiller_single',
@@ -5106,7 +5872,7 @@ export const LEGACY_CONTAINER_MAP: Record<string, ItemFluidContainerConfig> = {
   bottle_glass_small: { containerId: 'bottle_glass_small', liquidId: null, amountMl: 0 },
   bottle_glass_medium: { containerId: 'bottle_glass_medium', liquidId: null, amountMl: 0 },
   bottle_glass_large: { containerId: 'bottle_glass_large', liquidId: null, amountMl: 0 },
-  beer: { containerId: 'can_alu_330', liquidId: 'beer', amountMl: 500 },
+  beer: { containerId: 'can_alu_500', liquidId: 'beer', amountMl: 500 },
   vodka: { containerId: 'glass_bottle_500', liquidId: 'vodka', amountMl: 500 },
   wine_white: { containerId: 'bottle_glass_750', liquidId: 'wine', amountMl: 750, attributes: LEGACY_LIQUID_TO_GENERIC_MAP.wine_white.attributes },
   wine_red: { containerId: 'bottle_glass_750', liquidId: 'wine', amountMl: 750, attributes: LEGACY_LIQUID_TO_GENERIC_MAP.wine_red.attributes },
@@ -5128,6 +5894,8 @@ export const LEGACY_CONTAINER_MAP: Record<string, ItemFluidContainerConfig> = {
   brake_fluid: { containerId: 'bottle_plastic_500', liquidId: 'brake_fluid', amountMl: 500 },
 
   // Pharmacy & Medical Empty Containers
+  bottle_glass_100: { containerId: 'bottle_glass_100', liquidId: null, amountMl: 0 },
+  bottle_plastic_50: { containerId: 'bottle_plastic_50', liquidId: null, amountMl: 0 },
   bottle_plastic_100: { containerId: 'bottle_plastic_100', liquidId: null, amountMl: 0 },
   tube_ointment_small: { containerId: 'tube_ointment_small', liquidId: null, amountMl: 0 },
   ampoule_glass_small: { containerId: 'ampoule_glass_small', liquidId: null, amountMl: 0 },
@@ -5138,11 +5906,11 @@ export const LEGACY_CONTAINER_MAP: Record<string, ItemFluidContainerConfig> = {
   panthenol_empty: { containerId: 'aerosol_can_small', liquidId: null, amountMl: 0, isOpen: true },
   ointment_tube_empty: { containerId: 'tube_ointment_small', liquidId: null, amountMl: 0, isOpen: true },
   diclofenac_tube_empty: { containerId: 'tube_ointment_small', liquidId: null, amountMl: 0, isOpen: true },
-  zelenka_bottle_empty: { containerId: 'bottle_plastic_100', liquidId: null, amountMl: 0, isOpen: true },
-  iodine_bottle_empty: { containerId: 'bottle_plastic_100', liquidId: null, amountMl: 0, isOpen: true },
+  zelenka_bottle_empty: { containerId: 'bottle_plastic_50', liquidId: null, amountMl: 0, isOpen: true },
+  iodine_bottle_empty: { containerId: 'bottle_plastic_50', liquidId: null, amountMl: 0, isOpen: true },
   peroxide_bottle_empty: { containerId: 'bottle_plastic_100', liquidId: null, amountMl: 0, isOpen: true },
-  ammonia_bottle_empty: { containerId: 'bottle_plastic_100', liquidId: null, amountMl: 0, isOpen: true },
-  valerian_bottle_empty: { containerId: 'bottle_plastic_100', liquidId: null, amountMl: 0, isOpen: true },
+  ammonia_bottle_empty: { containerId: 'bottle_plastic_50', liquidId: null, amountMl: 0, isOpen: true },
+  valerian_bottle_empty: { containerId: 'bottle_plastic_50', liquidId: null, amountMl: 0, isOpen: true },
   antiseptic_empty: { containerId: 'bottle_plastic_100', liquidId: null, amountMl: 0, isOpen: true },
   pill_bottle_empty: { containerId: 'bottle_plastic_100', liquidId: null, amountMl: 0, isOpen: true },
 
@@ -5159,6 +5927,8 @@ export const LEGACY_CONTAINER_MAP: Record<string, ItemFluidContainerConfig> = {
   // Aluminum Cans
   can_alu_330: { containerId: 'can_alu_330', liquidId: null, amountMl: 0 },
   can_alu_330_open: { containerId: 'can_alu_330', liquidId: null, amountMl: 0, isOpen: true },
+  can_alu_500: { containerId: 'can_alu_500', liquidId: null, amountMl: 0 },
+  can_alu_500_open: { containerId: 'can_alu_500', liquidId: null, amountMl: 0, isOpen: true },
   energy_drink: { containerId: 'can_alu_330', liquidId: 'energy_drink', amountMl: 330 },
   cola: { containerId: 'can_alu_330', liquidId: 'cola', amountMl: 330 },
   cola_zero: { containerId: 'can_alu_330', liquidId: 'cola', amountMl: 330 },
@@ -5221,7 +5991,13 @@ export const LEGACY_CONTAINER_MAP: Record<string, ItemFluidContainerConfig> = {
   broth_mushroom: { containerId: 'bowl', liquidId: 'broth', amountMl: 500, attributes: LEGACY_LIQUID_TO_GENERIC_MAP.broth_mushroom.attributes },
 
   // Plastic Bags & Sacks
+  package_bag_xs: { containerId: 'package_bag_xs', liquidId: null, amountMl: 0 },
+  package_bag_mini: { containerId: 'package_bag_mini', liquidId: null, amountMl: 0 },
+  package_bag_small: { containerId: 'package_bag_small', liquidId: null, amountMl: 0 },
   package_bag: { containerId: 'package_bag', liquidId: null, amountMl: 0 },
+  package_bag_large: { containerId: 'package_bag_large', liquidId: null, amountMl: 0 },
+  package_sachet_mini: { containerId: 'package_sachet_mini', liquidId: null, amountMl: 0 },
+  package_sachet_mini_open: { containerId: 'package_sachet_mini', liquidId: null, amountMl: 0, isOpen: true },
   package_sachet: { containerId: 'package_sachet', liquidId: null, amountMl: 0 },
   package_sachet_open: { containerId: 'package_sachet', liquidId: null, amountMl: 0, isOpen: true },
   grain_pack_pouch: { containerId: 'grain_pack_pouch', liquidId: null, amountMl: 0 },
@@ -5232,6 +6008,8 @@ export const LEGACY_CONTAINER_MAP: Record<string, ItemFluidContainerConfig> = {
   pasta_pack_bag_open: { containerId: 'pasta_pack_bag', liquidId: null, amountMl: 0, isOpen: true },
   pasta_pack_long: { containerId: 'pasta_pack_long', liquidId: null, amountMl: 0 },
   pasta_pack_long_open: { containerId: 'pasta_pack_long', liquidId: null, amountMl: 0, isOpen: true },
+  detergent_box_small: { containerId: 'detergent_box_small', liquidId: null, amountMl: 0 },
+  detergent_box_small_open: { containerId: 'detergent_box_small', liquidId: null, amountMl: 0, isOpen: true },
   detergent_box: { containerId: 'detergent_box', liquidId: null, amountMl: 0 },
   detergent_box_open: { containerId: 'detergent_box', liquidId: null, amountMl: 0, isOpen: true },
   detergent_bag_3l: { containerId: 'detergent_bag_3l', liquidId: null, amountMl: 0 },
@@ -5242,9 +6020,11 @@ export const LEGACY_CONTAINER_MAP: Record<string, ItemFluidContainerConfig> = {
   detergent_bottle_1000_open: { containerId: 'detergent_bottle_1000', liquidId: null, amountMl: 0, isOpen: true },
   tetra_pack_1000_open: { containerId: 'tetra_pack_1000', liquidId: null, amountMl: 0, isOpen: true },
   tetra_pack_250_open: { containerId: 'tetra_pack_250', liquidId: null, amountMl: 0, isOpen: true },
+  plastic_bag_small: { containerId: 'plastic_bag_small', liquidId: null, amountMl: 0 },
   plastic_bag: { containerId: 'plastic_bag', liquidId: null, amountMl: 0 },
-  sugar: { containerId: 'package_bag', liquidId: 'sugar', amountMl: 1000 },
-  salt: { containerId: 'package_bag', liquidId: 'salt', amountMl: 500 },
+  plastic_bag_large: { containerId: 'plastic_bag_large', liquidId: null, amountMl: 0 },
+  sugar: { containerId: 'package_bag_small', liquidId: 'sugar', amountMl: 1000 },
+  salt: { containerId: 'package_bag_mini', liquidId: 'salt', amountMl: 500 },
   salt_coarse: { containerId: 'sack_cloth_small', liquidId: 'salt', amountMl: 1000 },
   sack_cloth_large: { containerId: 'sack_cloth_large', liquidId: null, amountMl: 0 },
   sack_cloth_medium: { containerId: 'sack_cloth_medium', liquidId: null, amountMl: 0 },
@@ -5285,19 +6065,31 @@ const LEGACY_DISCRETE_CONTAINER_ALIASES: Record<string, { baseId: string; isOpen
   chocolate_pack_prism_open: { baseId: 'chocolate_pack_prism', isOpen: true },
   chocolate_pack_king_open: { baseId: 'chocolate_pack_king', isOpen: true },
   chocolate_pack_box_open: { baseId: 'chocolate_pack_box', isOpen: true },
+  vacuum_pack_mini_torn: { baseId: 'vacuum_pack_mini', isOpen: true },
   vacuum_pack_small_torn: { baseId: 'vacuum_pack_small', isOpen: true },
   vacuum_pack_medium_torn: { baseId: 'vacuum_pack_medium', isOpen: true },
   vacuum_pack_large_torn: { baseId: 'vacuum_pack_large', isOpen: true },
   vacuum_pack_torn: { baseId: 'vacuum_pack_medium', isOpen: true },
+  tray_sealed_food_mini_torn: { baseId: 'tray_sealed_food_mini', isOpen: true },
+  tray_sealed_food_mini_open: { baseId: 'tray_sealed_food_mini', isOpen: true },
+  tray_sealed_food_small_torn: { baseId: 'tray_sealed_food_small', isOpen: true },
+  tray_sealed_food_small_open: { baseId: 'tray_sealed_food_small', isOpen: true },
   tray_sealed_food_torn: { baseId: 'tray_sealed_food', isOpen: true },
+  tray_sealed_food_large_torn: { baseId: 'tray_sealed_food_large', isOpen: true },
+  tray_sealed_food_large_open: { baseId: 'tray_sealed_food_large', isOpen: true },
   tray_plastic_empty: { baseId: 'tray_sealed_food', isOpen: true },
+  pouch_sealed_snack_mini_torn: { baseId: 'pouch_sealed_snack_mini', isOpen: true },
+  pouch_sealed_snack_small_torn: { baseId: 'pouch_sealed_snack_small', isOpen: true },
   pouch_sealed_snack_torn: { baseId: 'pouch_sealed_snack', isOpen: true },
-  chips_bag: { baseId: 'pouch_sealed_snack', isOpen: true },
+  pouch_sealed_snack_large_torn: { baseId: 'pouch_sealed_snack_large', isOpen: true },
+  chips_bag: { baseId: 'pouch_sealed_snack_mini', isOpen: true },
   popcorn_bucket: { baseId: 'takeout_box_wok', isOpen: true },
-  nachos_tray_empty: { baseId: 'tray_sealed_food', isOpen: true },
+  nachos_tray_empty: { baseId: 'tray_sealed_food_mini', isOpen: true },
+  blister_pack_6_open: { baseId: 'blister_pack_6', isOpen: true },
   blister_pack_empty: { baseId: 'blister_pack_10', isOpen: true },
   pill_pack: { baseId: 'blister_pack_10', isOpen: true },
-  egg_carton_10_open: { baseId: 'egg_carton_10', isOpen: true }
+  egg_carton_10_open: { baseId: 'egg_carton_10', isOpen: true },
+  takeout_box_mini_open: { baseId: 'takeout_box_mini', isOpen: true }
 };
 
 export const KITCHENWARE_KINDS: ReadonlySet<string> = new Set<KitchenwareKind>([
@@ -6290,6 +7082,14 @@ export function createItem(rawItemId: string, count: number = 1, initialPortions
     labelColor: discreteAlias?.labelColor || def.labelColor,
     containerVisuals: originalDef?.containerVisuals || def.containerVisuals,
     containerTintColor: originalDef?.containerTintColor || def.containerTintColor,
+    materialFinish: originalDef?.materialFinish || def.materialFinish,
+    closureType: originalDef?.closureType || def.closureType,
+    capColor: originalDef?.capColor || def.capColor,
+    labelStyle: originalDef?.labelStyle || def.labelStyle,
+    labelAccentColor: originalDef?.labelAccentColor || def.labelAccentColor,
+    labelPaperColor: originalDef?.labelPaperColor || def.labelPaperColor,
+    labelText: originalDef?.labelText || def.labelText,
+    containerAccentColor: originalDef?.containerAccentColor || def.containerAccentColor,
     packagingSize: originalDef?.packagingSize || def.packagingSize,
     packagingShape: originalDef?.packagingShape || def.packagingShape,
     packagingShapeNameRu:
@@ -6646,6 +7446,46 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
   let innerColorNameRu = prevAttrs.innerColorNameRu || defAttrs.innerColorNameRu;
   let cocoaPercent = prevAttrs.cocoaPercent ?? defAttrs.cocoaPercent;
   let hasFilling = prevAttrs.hasFilling ?? defAttrs.hasFilling;
+
+  // Packaging finish, closure, cap, and label attributes
+  let materialFinish = item.materialFinish || prevAttrs.materialFinish || defAttrs.materialFinish;
+  let closureType = item.closureType || prevAttrs.closureType || defAttrs.closureType;
+  let capColor = item.capColor || prevAttrs.capColor || defAttrs.capColor;
+  let labelStyle = item.labelStyle || prevAttrs.labelStyle || defAttrs.labelStyle;
+  let labelAccentColor = item.labelAccentColor || prevAttrs.labelAccentColor || defAttrs.labelAccentColor;
+  let labelPaperColor = item.labelPaperColor || prevAttrs.labelPaperColor || defAttrs.labelPaperColor;
+  let labelText = item.labelText || prevAttrs.labelText || defAttrs.labelText;
+  let containerAccentColor = item.containerAccentColor || prevAttrs.containerAccentColor || defAttrs.containerAccentColor;
+
+  if (materialFinish && !item.materialFinish) item.materialFinish = materialFinish;
+  if (closureType && !item.closureType) item.closureType = closureType;
+  if (capColor && !item.capColor) item.capColor = capColor;
+  if (labelStyle && !item.labelStyle) item.labelStyle = labelStyle;
+  if (labelAccentColor && !item.labelAccentColor) item.labelAccentColor = labelAccentColor;
+  if (labelPaperColor && !item.labelPaperColor) item.labelPaperColor = labelPaperColor;
+  if (labelText && !item.labelText) item.labelText = labelText;
+  if (containerAccentColor && !item.containerAccentColor) item.containerAccentColor = containerAccentColor;
+
+  if (materialFinish && !visuals.materialFinish) {
+    visuals.materialFinish = materialFinish;
+    if (!visuals.materialFinishNameRu) visuals.materialFinishNameRu = PACKAGING_MATERIAL_FINISH_NAMES_RU[materialFinish] || materialFinish;
+  }
+  if (closureType && !visuals.closureType) {
+    visuals.closureType = closureType;
+    if (!visuals.closureNameRu) visuals.closureNameRu = PACKAGING_CLOSURE_NAMES_RU[closureType] || closureType;
+  }
+  if (capColor && !visuals.capColor) {
+    visuals.capColor = capColor;
+    if (!visuals.capColorNameRu) visuals.capColorNameRu = describeHexColorRu(capColor);
+  }
+  if (labelStyle && !visuals.labelStyle) {
+    visuals.labelStyle = labelStyle;
+    if (!visuals.labelStyleNameRu) visuals.labelStyleNameRu = PACKAGING_LABEL_STYLE_NAMES_RU[labelStyle] || labelStyle;
+  }
+  if (labelAccentColor && !visuals.labelAccentColor) visuals.labelAccentColor = labelAccentColor;
+  if (labelPaperColor && !visuals.labelPaperColor) visuals.labelPaperColor = labelPaperColor;
+  if (labelText && !visuals.labelText) visuals.labelText = labelText;
+  if (containerAccentColor && !visuals.containerAccentColor) visuals.containerAccentColor = containerAccentColor;
 
   // 1. Gummy candy mapping
   if (item.gummyAttributes) {
@@ -7183,6 +8023,14 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
     ...(prevAttrs.physicalForm ? { physicalForm: prevAttrs.physicalForm } : {}),
     ...(prevAttrs.physicalFormRu ? { physicalFormRu: prevAttrs.physicalFormRu } : {}),
     ...(prevAttrs.substanceColorRu ? { substanceColorRu: prevAttrs.substanceColorRu } : {}),
+    ...(materialFinish ? { materialFinish, materialFinishNameRu: visuals.materialFinishNameRu } : {}),
+    ...(closureType ? { closureType, closureNameRu: visuals.closureNameRu } : {}),
+    ...(capColor ? { capColor, capColorNameRu: visuals.capColorNameRu } : {}),
+    ...(labelStyle ? { labelStyle, labelStyleNameRu: visuals.labelStyleNameRu } : {}),
+    ...(labelAccentColor ? { labelAccentColor } : {}),
+    ...(labelPaperColor ? { labelPaperColor } : {}),
+    ...(labelText ? { labelText } : {}),
+    ...(containerAccentColor ? { containerAccentColor } : {}),
     ...(Object.keys(visuals).length > 0 ? { visuals } : {})
   };
   delete unified.sourceIngredients;
@@ -7423,138 +8271,146 @@ export function createChocolatePackaging(options?: {
   });
 }
 
-export const ITEM_PACKAGING_MAP: Record<string, {
-  containerId: string;
-  countInside?: number;
-  innerItemId?: string;
-  labelColor?: string;
-  containerTintColor?: string;
-  customNameRu?: string;
-  customDescriptionRu?: string;
-  innerGummyPresets?: Partial<GummyCandyAttributes>[];
-  innerPelmenPresets?: Partial<PelmenAttributes>[];
-  innerChocolatePresets?: Partial<ChocolateAttributes>[];
-  innerProduceOverrides?: Partial<ProduceAttributes>;
-}> = {
+export const ITEM_PACKAGING_MAP: Record<string, ItemPackagingConfig> = {
   // 1. Peeled & Cut Vegetables in Vacuum / Sealed Trays
-  carrot_peeled: { containerId: 'vacuum_pack_small', countInside: 2, innerItemId: 'carrot_peeled' },
-  garlic_peeled: { containerId: 'vacuum_pack_small', countInside: 5, innerItemId: 'garlic_clove' },
-  cabbage_cut: { containerId: 'vacuum_pack_medium', countInside: 1, innerItemId: 'cabbage_half' },
-  pumpkin_cut: { containerId: 'vacuum_pack_medium', countInside: 1, innerItemId: 'pumpkin_cut' },
-  zucchini_cut: { containerId: 'vacuum_pack_small', countInside: 4, innerItemId: 'zucchini_sliced' },
-  cucumber_sliced: { containerId: 'tray_sealed_food', countInside: 6, innerItemId: 'cucumber_sliced' },
-  tomato_sliced: { containerId: 'tray_sealed_food', countInside: 5, innerItemId: 'tomato_sliced' },
-  bell_pepper_sliced: { containerId: 'tray_sealed_food', countInside: 6, innerItemId: 'bell_pepper_sliced' },
-  cabbage_shredded: { containerId: 'tray_sealed_food', countInside: 1, innerItemId: 'cabbage_shredded' },
-  greens_chopped_mix: { containerId: 'tray_sealed_food', countInside: 2, innerItemId: 'greens_chopped_mix' },
-  vegetable_mix_frozen: { containerId: 'vacuum_pack_medium', countInside: 4, innerItemId: 'broccoli_florets' },
-  berries_mixed_frozen: { containerId: 'vacuum_pack_small', countInside: 12, innerItemId: 'berry_blueberry_single' },
+  carrot_peeled: { containerId: 'vacuum_pack_small', countInside: 4, innerItemId: 'carrot_peeled', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  garlic_peeled: { containerId: 'vacuum_pack_mini', countInside: 14, innerItemId: 'garlic_clove', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  cabbage_cut: { containerId: 'vacuum_pack_medium', countInside: 1, innerItemId: 'cabbage_half', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil' },
+  pumpkin_cut: { containerId: 'vacuum_pack_medium', countInside: 1, innerItemId: 'pumpkin_cut', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil' },
+  zucchini_cut: { containerId: 'vacuum_pack_small', countInside: 5, innerItemId: 'zucchini_sliced', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  cucumber_sliced: { containerId: 'tray_sealed_food_mini', countInside: 6, innerItemId: 'cucumber_sliced', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  tomato_sliced: { containerId: 'tray_sealed_food_mini', countInside: 5, innerItemId: 'tomato_sliced', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  bell_pepper_sliced: { containerId: 'tray_sealed_food_small', countInside: 6, innerItemId: 'bell_pepper_sliced', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  cabbage_shredded: { containerId: 'tray_sealed_food_small', countInside: 1, innerItemId: 'cabbage_shredded', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  greens_chopped_mix: { containerId: 'tray_sealed_food_mini', countInside: 5, innerItemId: 'greens_chopped_mix', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  vegetable_mix_frozen: { containerId: 'vacuum_pack_medium', countInside: 6, innerItemId: 'broccoli_florets', packagingSize: 'medium', materialFinish: 'frosted', closureType: 'peel_foil' },
+  berries_mixed_frozen: { containerId: 'vacuum_pack_mini', countInside: 28, innerItemId: 'berry_blueberry_single', packagingSize: 'mini', materialFinish: 'frosted', closureType: 'peel_foil', labelStyle: 'botanical' },
 
-  // 2. Cultivated & Forest Mushrooms in Unified Food Trays (Лоток с несколькими грибами)
-  champignon_white_whole: { containerId: 'tray_sealed_food', countInside: 6 },
-  champignon_brown_whole: { containerId: 'tray_sealed_food', countInside: 6 },
-  champignon_sliced: { containerId: 'tray_sealed_food', countInside: 6 },
-  oyster_mushroom_cluster: { containerId: 'tray_sealed_food', countInside: 2 },
-  shiitake_fresh: { containerId: 'tray_sealed_food', countInside: 5 },
-  cep_mushroom_whole: { containerId: 'tray_sealed_food', countInside: 3 },
-  boletus_mushroom_whole: { containerId: 'tray_sealed_food', countInside: 4 },
-  aspen_boletus_whole: { containerId: 'tray_sealed_food', countInside: 3 },
-  butter_boletus_whole: { containerId: 'tray_sealed_food', countInside: 5 },
-  morel_spring_mushroom: { containerId: 'tray_sealed_food', countInside: 4 },
-  enoki_mushroom_bunch: { containerId: 'tray_sealed_food', countInside: 2 },
-  portobello_mushroom: { containerId: 'tray_sealed_food', countInside: 2 },
+  // 2. Cultivated & Forest Mushrooms in Unified Food Trays
+  champignon_white_whole: { containerId: 'tray_sealed_food_mini', countInside: 6, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  champignon_brown_whole: { containerId: 'tray_sealed_food_mini', countInside: 6, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  champignon_sliced: { containerId: 'tray_sealed_food_mini', countInside: 12, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  oyster_mushroom_cluster: { containerId: 'tray_sealed_food_large', countInside: 2, packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  shiitake_fresh: { containerId: 'tray_sealed_food_mini', countInside: 5, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  cep_mushroom_whole: { containerId: 'tray_sealed_food_small', countInside: 3, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  boletus_mushroom_whole: { containerId: 'tray_sealed_food_small', countInside: 4, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  aspen_boletus_whole: { containerId: 'tray_sealed_food_small', countInside: 3, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  butter_boletus_whole: { containerId: 'tray_sealed_food_small', countInside: 5, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  morel_spring_mushroom: { containerId: 'tray_sealed_food_mini', countInside: 4, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  enoki_mushroom_bunch: { containerId: 'tray_sealed_food_small', countInside: 2, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  portobello_mushroom: { containerId: 'tray_sealed_food_small', countInside: 2, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
 
   // 3. Fresh Fruit Slices and Cups in Trays
-  apple_slices: { containerId: 'tray_sealed_food', innerItemId: 'apple_sliced', countInside: 6 },
-  apple_sliced: { containerId: 'tray_sealed_food', innerItemId: 'apple_sliced', countInside: 6 },
-  pear_slices: { containerId: 'tray_sealed_food', innerItemId: 'pear_sliced', countInside: 6 },
-  pear_sliced: { containerId: 'tray_sealed_food', innerItemId: 'pear_sliced', countInside: 6 },
-  orange_slices: { containerId: 'tray_sealed_food', innerItemId: 'orange_segments', countInside: 6 },
-  orange_segments: { containerId: 'tray_sealed_food', innerItemId: 'orange_segments', countInside: 6 },
-  lemon_slices: { containerId: 'tray_sealed_food', innerItemId: 'lemon_slice', countInside: 6 },
-  kiwi_sliced: { containerId: 'tray_sealed_food', innerItemId: 'kiwi_sliced', countInside: 6 },
+  apple_slices: { containerId: 'tray_sealed_food_small', innerItemId: 'apple_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  apple_sliced: { containerId: 'tray_sealed_food_small', innerItemId: 'apple_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  pear_slices: { containerId: 'tray_sealed_food_small', innerItemId: 'pear_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  pear_sliced: { containerId: 'tray_sealed_food_small', innerItemId: 'pear_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  orange_slices: { containerId: 'tray_sealed_food_mini', innerItemId: 'orange_segments', countInside: 6, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  orange_segments: { containerId: 'tray_sealed_food_mini', innerItemId: 'orange_segments', countInside: 6, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  lemon_slices: { containerId: 'tray_sealed_food_mini', innerItemId: 'lemon_slice', countInside: 12, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  kiwi_sliced: { containerId: 'tray_sealed_food_mini', innerItemId: 'kiwi_sliced', countInside: 12, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
   watermelon_cubes: {
-    containerId: 'tray_sealed_food',
+    containerId: 'tray_sealed_food_small',
     innerItemId: 'watermelon_whole',
     countInside: 4,
-    innerProduceOverrides: { cutForm: 'diced', cutFormRu: 'Кубики', part: 'piece', partNameRu: 'Кубики мякоти арбуза', isPeeled: true, weightGrams: 75, remainingFraction: 0.02 }
+    packagingSize: 'small',
+    materialFinish: 'transparent',
+    closureType: 'peel_foil',
+    innerProduceOverrides: { cutForm: 'diced', cutFormRu: 'Кубики', part: 'piece', partNameRu: 'Кубики мякоти арбуза', isPeeled: true, weightGrams: 75, remainingFraction: 0.04 }
   },
-  melon_slices: { containerId: 'tray_sealed_food', innerItemId: 'melon_slice', countInside: 4 },
+  melon_slices: {
+    containerId: 'tray_sealed_food_small',
+    innerItemId: 'melon_slice',
+    countInside: 4,
+    packagingSize: 'small',
+    materialFinish: 'transparent',
+    closureType: 'peel_foil',
+    innerProduceOverrides: { cutForm: 'slice', cutFormRu: 'Ломтик', part: 'slice', partNameRu: 'Ломтик сладкой дыни', weightGrams: 75, remainingFraction: 0.08 }
+  },
   melon_diced: {
-    containerId: 'tray_sealed_food',
+    containerId: 'tray_sealed_food_small',
     innerItemId: 'melon_cantaloupe',
     countInside: 4,
-    innerProduceOverrides: { cutForm: 'diced', cutFormRu: 'Кубики', part: 'piece', partNameRu: 'Кубики мякоти дыни', isPeeled: true, weightGrams: 65, remainingFraction: 0.03 }
+    packagingSize: 'small',
+    materialFinish: 'transparent',
+    closureType: 'peel_foil',
+    innerProduceOverrides: { cutForm: 'diced', cutFormRu: 'Кубики', part: 'piece', partNameRu: 'Кубики мякоти дыни', isPeeled: true, weightGrams: 65, remainingFraction: 0.07 }
   },
   watermelon_diced: {
-    containerId: 'tray_sealed_food',
+    containerId: 'tray_sealed_food_small',
     innerItemId: 'watermelon_whole',
     countInside: 4,
-    innerProduceOverrides: { cutForm: 'diced', cutFormRu: 'Кубики', part: 'piece', partNameRu: 'Кубики мякоти арбуза', isPeeled: true, weightGrams: 75, remainingFraction: 0.02 }
+    packagingSize: 'small',
+    materialFinish: 'transparent',
+    closureType: 'peel_foil',
+    innerProduceOverrides: { cutForm: 'diced', cutFormRu: 'Кубики', part: 'piece', partNameRu: 'Кубики мякоти арбуза', isPeeled: true, weightGrams: 75, remainingFraction: 0.04 }
   },
   pomegranate_seeds: {
-    containerId: 'tray_sealed_food',
+    containerId: 'tray_sealed_food_mini',
     innerItemId: 'pomegranate_whole',
     countInside: 2,
-    innerProduceOverrides: { cutForm: 'part', cutFormRu: 'Зёрна', part: 'seeds', partNameRu: 'Рубиновые зёрна граната', isPeeled: true, weightGrams: 80, remainingFraction: 0.2 }
+    packagingSize: 'mini',
+    materialFinish: 'transparent',
+    closureType: 'peel_foil',
+    innerProduceOverrides: { cutForm: 'part', cutFormRu: 'Зёрна', part: 'seeds', partNameRu: 'Рубиновые зёрна граната', isPeeled: true, weightGrams: 80, remainingFraction: 0.21 }
   },
-  grapes_berries: { containerId: 'tray_sealed_food', innerItemId: 'grape_single', countInside: 14 },
+  grapes_berries: { containerId: 'tray_sealed_food_mini', innerItemId: 'grape_single', countInside: 22, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
 
   // 4. Fresh Raw Meats & Poultry in Trays / Vacuum
-  beef_steak: { containerId: 'tray_sealed_food', innerItemId: 'beef_rump_large' },
-  beef_rump_large: { containerId: 'vacuum_pack_medium', innerItemId: 'beef_rump_large' },
-  pork_chops: { containerId: 'tray_sealed_food', innerItemId: 'pork_rump_large' },
-  pork_belly: { containerId: 'vacuum_pack_medium', innerItemId: 'pork_brisket_large' },
-  pork_ribs_medium: { containerId: 'vacuum_pack_medium', innerItemId: 'pork_ribs_medium' },
-  chicken_breast: { containerId: 'tray_sealed_food', innerItemId: 'chicken_breast_large' },
-  chicken_breast_large: { containerId: 'tray_sealed_food', innerItemId: 'chicken_breast_large' },
-  chicken_thighs: { containerId: 'tray_sealed_food', innerItemId: 'chicken_thighs_medium' },
-  chicken_thighs_medium: { containerId: 'tray_sealed_food', innerItemId: 'chicken_thighs_medium' },
-  chicken_wings: { containerId: 'tray_sealed_food', innerItemId: 'chicken_wings_small' },
-  chicken_whole_raw: { containerId: 'vacuum_pack_large', innerItemId: 'chicken_carcass_dressed' },
-  turkey_fillet: { containerId: 'vacuum_pack_medium', innerItemId: 'turkey_breast_large' },
-  beef_minced: { containerId: 'tray_sealed_food' },
-  pork_minced: { containerId: 'tray_sealed_food' },
-  mutton_minced: { containerId: 'tray_sealed_food' },
-  venison_minced: { containerId: 'tray_sealed_food' },
-  goat_minced: { containerId: 'tray_sealed_food' },
-  chicken_minced: { containerId: 'tray_sealed_food' },
-  duck_minced: { containerId: 'tray_sealed_food' },
-  goose_minced: { containerId: 'tray_sealed_food' },
-  turkey_minced: { containerId: 'tray_sealed_food' },
-  pheasant_minced: { containerId: 'tray_sealed_food' },
-  quail_minced: { containerId: 'tray_sealed_food' },
-  salmon_minced: { containerId: 'tray_sealed_food' },
-  tuna_minced: { containerId: 'tray_sealed_food' },
-  cod_minced: { containerId: 'tray_sealed_food' },
-  perch_minced: { containerId: 'tray_sealed_food' },
-  herring_minced: { containerId: 'tray_sealed_food' },
-  pike_minced: { containerId: 'tray_sealed_food' },
-  eel_minced: { containerId: 'tray_sealed_food' },
-  catfish_minced: { containerId: 'tray_sealed_food' },
-  minced_meat_mixed: { containerId: 'tray_sealed_food' },
+  beef_steak: { containerId: 'tray_sealed_food', innerItemId: 'beef_rump_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { cutForm: 'steak', cutFormRu: 'Стейк', weightGrams: 440 } },
+  beef_rump_large: { containerId: 'vacuum_pack_medium', innerItemId: 'beef_rump_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { cutForm: 'cut', cutFormRu: 'Отруб порционный', weightGrams: 950 } },
+  pork_chops: { containerId: 'tray_sealed_food', innerItemId: 'pork_rump_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { cutForm: 'chop', cutFormRu: 'Отбивная на кости', weightGrams: 450 } },
+  pork_belly: { containerId: 'vacuum_pack_medium', innerItemId: 'pork_brisket_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { cutForm: 'slab', cutFormRu: 'Пласт грудинки', weightGrams: 920 } },
+  pork_ribs_medium: { containerId: 'vacuum_pack_large', innerItemId: 'pork_ribs_medium', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  chicken_breast: { containerId: 'tray_sealed_food', innerItemId: 'chicken_breast_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  chicken_breast_large: { containerId: 'tray_sealed_food', innerItemId: 'chicken_breast_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  chicken_thighs: { containerId: 'tray_sealed_food_small', innerItemId: 'chicken_thighs_medium', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  chicken_thighs_medium: { containerId: 'tray_sealed_food_small', innerItemId: 'chicken_thighs_medium', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  chicken_wings: { containerId: 'tray_sealed_food_small', innerItemId: 'chicken_wings_small', countInside: 2, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  chicken_whole_raw: { containerId: 'vacuum_pack_large', innerItemId: 'chicken_carcass_dressed', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  turkey_fillet: { containerId: 'vacuum_pack_large', innerItemId: 'turkey_breast_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  beef_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  pork_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  mutton_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  venison_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  goat_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  chicken_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  duck_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  goose_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  turkey_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  pheasant_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  quail_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  salmon_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  tuna_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  cod_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  perch_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  herring_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  pike_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  eel_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  catfish_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  minced_meat_mixed: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
 
   // 5. Fish & Seafood in Vacuum / Trays
-  salmon_steak: { containerId: 'tray_sealed_food', innerItemId: 'salmon_steak' },
-  salmon_fillet: { containerId: 'vacuum_pack_medium', innerItemId: 'salmon_fillet' },
-  cod_fillet: { containerId: 'vacuum_pack_medium', innerItemId: 'cod_fillet' },
-  tuna_steak: { containerId: 'vacuum_pack_small', innerItemId: 'tuna_steak' },
-  shrimps_raw: { containerId: 'vacuum_pack_medium', innerItemId: 'shrimp_king', countInside: 8 },
-  squid_tubes: { containerId: 'vacuum_pack_medium', innerItemId: 'squid_tubes' },
-  mussels_meat: { containerId: 'vacuum_pack_small', innerItemId: 'mussels_half_shell', countInside: 8 },
+  salmon_steak: { containerId: 'tray_sealed_food', innerItemId: 'salmon_steak', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  salmon_fillet: { containerId: 'vacuum_pack_medium', innerItemId: 'salmon_fillet', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  cod_fillet: { containerId: 'vacuum_pack_medium', innerItemId: 'cod_fillet', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  tuna_steak: { containerId: 'vacuum_pack_small', innerItemId: 'tuna_steak', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { cutForm: 'steak', cutFormRu: 'Стейк из тунца', weightGrams: 420 } },
+  shrimps_raw: { containerId: 'vacuum_pack_medium', innerItemId: 'shrimp_king', countInside: 12, packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { weightGrams: 80 } },
+  squid_tubes: { containerId: 'vacuum_pack_small', innerItemId: 'squid_tubes', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  mussels_meat: { containerId: 'vacuum_pack_small', innerItemId: 'mussels_half_shell', countInside: 8, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { weightGrams: 50 } },
 
   // 6. Nuts & Seeds Snack Pouches
-  walnuts: { containerId: 'pouch_sealed_snack', innerItemId: 'nutmeg_whole_seeds', countInside: 8, labelColor: '#92400e' },
-  sunflower_seeds: { containerId: 'pouch_sealed_snack', innerItemId: 'nutmeg_whole_seeds', countInside: 10, labelColor: '#18181b' },
+  walnuts: { containerId: 'pouch_sealed_snack_mini', innerItemId: 'nutmeg_whole_seeds', countInside: 7, labelColor: '#92400e', packagingSize: 'mini', materialFinish: 'kraft', closureType: 'zip_lock', labelStyle: 'kraft_stamp' },
+  sunflower_seeds: { containerId: 'pouch_sealed_snack_small', innerItemId: 'nutmeg_whole_seeds', countInside: 10, labelColor: '#18181b', packagingSize: 'small', materialFinish: 'foil', closureType: 'zip_lock', labelStyle: 'stripe_modern' },
 
   // 7. Butter & Cheeses in Premium Paper Packaging with Dedicated Label Colors
-  butter_brick_salted: { containerId: 'paper_packaging_small', labelColor: '#facc15' },
-  cheese_cheddar_block: { containerId: 'paper_packaging', labelColor: '#f59e0b' },
-  cheese_gouda_wheel: { containerId: 'paper_packaging_large', labelColor: '#eab308' },
-  cheese_parmesan_wedge: { containerId: 'paper_packaging', labelColor: '#d97706' },
-  cheese_mozzarella_ball: { containerId: 'paper_packaging_small', labelColor: '#0284c7' },
-  cheese_suluguni_braid: { containerId: 'paper_packaging', labelColor: '#b45309' },
-  cheese_feta_block: { containerId: 'paper_packaging_small', labelColor: '#059669' },
+  butter_brick_salted: { containerId: 'paper_packaging_small', labelColor: '#facc15', packagingSize: 'small', materialFinish: 'foil', closureType: 'tuck_flap', labelStyle: 'classic_crest' },
+  cheese_cheddar_block: { containerId: 'paper_packaging', labelColor: '#f59e0b', packagingSize: 'medium', materialFinish: 'kraft', closureType: 'tuck_flap', labelStyle: 'classic_crest' },
+  cheese_gouda_wheel: { containerId: 'paper_packaging_large', labelColor: '#eab308', packagingSize: 'large', materialFinish: 'kraft', closureType: 'tuck_flap', labelStyle: 'classic_crest' },
+  cheese_parmesan_wedge: { containerId: 'paper_packaging_small', labelColor: '#d97706', packagingSize: 'small', materialFinish: 'kraft', closureType: 'tuck_flap', labelStyle: 'classic_crest' },
+  cheese_mozzarella_ball: { containerId: 'paper_packaging_mini', labelColor: '#0284c7', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'minimal_band' },
+  cheese_suluguni_braid: { containerId: 'paper_packaging_small', labelColor: '#b45309', packagingSize: 'small', materialFinish: 'kraft', closureType: 'tuck_flap', labelStyle: 'classic_crest' },
+  cheese_feta_block: { containerId: 'paper_packaging_mini', labelColor: '#059669', packagingSize: 'mini', materialFinish: 'matte', closureType: 'tuck_flap', labelStyle: 'minimal_band' },
 
   // 8. Extended Discrete Packaging (Lukoshko Baskets, Egg Cartons, Blister Packs, Takeout Boxes)
   ...EXTENDED_ITEM_PACKAGING_MAP
@@ -7621,9 +8477,18 @@ export function formatItemEffectSummary(rawItemId: string): string {
 export interface PackageAttributesSpec {
   isOpen?: boolean;
   labelColor?: string;
+  labelAccentColor?: string;
+  labelPaperColor?: string;
+  labelStyle?: PackagingLabelStyle;
+  labelText?: string;
   containerTintColor?: string;
-  packagingSize?: 'mini' | 'small' | 'medium' | 'large' | 'king';
-  packagingShape?: CandyPackagingShape | ChocolatePackagingShape;
+  containerAccentColor?: string;
+  packagingSize?: PackagingSize;
+  packagingShape?: PackagingShape;
+  materialFinish?: PackagingMaterialFinish;
+  closureType?: PackagingClosureType;
+  capColor?: string;
+  capColorNameRu?: string;
   customNameRu?: string;
   customDescriptionRu?: string;
   originalCatalogId?: string;
@@ -7632,15 +8497,37 @@ export interface PackageAttributesSpec {
 function getOpenedPackageBaseNameRu(container: InventoryItem): string {
   const id = container.itemId;
   const baseDef = ITEM_CATALOG[id];
-  if (id === 'tray_sealed_food' || id === 'tray_plastic_sealed') return 'Вскрытый пищевой лоток';
+  if (id === 'tray_sealed_food_mini') return 'Вскрытый мини-лоток (0.25L)';
+  if (id === 'tray_sealed_food_small') return 'Вскрытый малый пищевой лоток (0.375L)';
+  if (id === 'tray_sealed_food' || id === 'tray_plastic_sealed') return 'Вскрытый пищевой лоток (0.6L)';
+  if (id === 'tray_sealed_food_large') return 'Вскрытый большой пищевой лоток (1.08L)';
+  if (id === 'vacuum_pack_mini') return 'Вскрытый мини вакуум-пакет (120ml)';
   if (id === 'vacuum_pack_small') return 'Вскрытый вакуумный пакет (0.5L)';
   if (id === 'vacuum_pack_medium') return 'Вскрытый вакуумный пакет (1.2L)';
   if (id === 'vacuum_pack_large') return 'Вскрытый большой вакуум-пакет (2.5L)';
-  if (id === 'pouch_sealed_snack') return 'Вскрытый дой-пак';
+  if (id === 'pouch_sealed_snack_mini') return 'Вскрытый мини дой-пак (210ml)';
+  if (id === 'pouch_sealed_snack_small') return 'Вскрытый малый дой-пак (340ml)';
+  if (id === 'pouch_sealed_snack') return 'Вскрытый стандартный дой-пак (550ml)';
+  if (id === 'pouch_sealed_snack_large') return 'Вскрытый большой дой-пак (800ml)';
   if (id === 'egg_carton_10') return 'Открытая кассета для яиц (10 ячеек)';
   if (id === 'egg_carton_quail_18') return 'Открытый коррекс для перепелиных яиц';
-  if (id === 'blister_pack_10') return 'Вскрытый блистер для таблеток';
-  if (id === 'takeout_box_wok') return 'Открытая коробочка WOK';
+  if (id === 'blister_pack_6') return 'Вскрытый малый блистер (6 ячеек)';
+  if (id === 'blister_pack_10') return 'Вскрытый блистер для таблеток (10 ячеек)';
+  if (id === 'takeout_box_mini') return 'Открытая мини-коробочка (250ml)';
+  if (id === 'takeout_box_wok') return 'Открытая коробочка WOK (600ml)';
+  if (id === 'lukoshko_mini') return 'Опустошённое мини-лукошко (115ml)';
+  if (id === 'lukoshko_small') return 'Опустошённое малое лукошко (280ml)';
+  if (id === 'lukoshko') return 'Опустошённое лукошко (700ml)';
+  if (id === 'package_bag_xs') return 'Пустой фасовочный пакет XS (0.28L)';
+  if (id === 'package_bag_mini') return 'Пустой мини-пакет (0.65L)';
+  if (id === 'package_bag_small') return 'Пустой малый пакет (1.25L)';
+  if (id === 'package_bag') return 'Пустой фасовочный пакет (2.5L)';
+  if (id === 'package_bag_large') return 'Пустой большой фасовочный пакет (4.0L)';
+  if (id === 'plastic_bag_small') return 'Пустой малый пакет-майка (5L)';
+  if (id === 'plastic_bag') return 'Пустой пакет-майка (12L)';
+  if (id === 'plastic_bag_large') return 'Пустой большой пакет-майка (18L)';
+  if (id === 'detergent_box_small') return 'Открытая пачка стирального порошка (0.55L)';
+  if (id === 'package_sachet_mini') return 'Вскрытый пакетик-саше (60ml)';
   if (id === 'pelmeni_pack_small') return 'Вскрытая малая пачка из-под пельменей';
   if (id === 'pelmeni_pack') return 'Вскрытая пачка из-под пельменей';
   if (id === 'pelmeni_pack_large') return 'Вскрытый большой мешок из-под пельменей';
@@ -7675,17 +8562,21 @@ export function isPackageContainerItem(item: InventoryItem): boolean {
     Boolean(item.singleUseContainer) ||
     Boolean(ITEM_CATALOG[id]?.singleUseContainer) ||
     Boolean(item.isOpen) ||
-    id === 'tray_sealed_food' ||
+    id.startsWith('tray_sealed_food') ||
+    id === 'tray_plastic_sealed' ||
     id.startsWith('vacuum_pack_') ||
-    id === 'pouch_sealed_snack' ||
+    id.startsWith('pouch_sealed_snack') ||
     id.startsWith('paper_packaging') ||
     id.startsWith('candy_pouch') ||
     id.startsWith('chocolate_pack') ||
     id.startsWith('pelmeni_pack') ||
-    id === 'egg_carton_10' ||
-    id === 'egg_carton_quail_18' ||
-    id === 'blister_pack_10' ||
-    id === 'takeout_box_wok'
+    id.startsWith('egg_carton') ||
+    id.startsWith('blister_pack') ||
+    id.startsWith('takeout_box') ||
+    id.startsWith('lukoshko') ||
+    id.startsWith('package_bag') ||
+    id.startsWith('detergent_box') ||
+    id === 'package_sachet_mini'
   );
 }
 
@@ -7830,8 +8721,23 @@ export function createFilledPackage(
   if (attrs?.labelColor) {
     container.labelColor = attrs.labelColor;
   }
+  if (attrs?.labelAccentColor) {
+    container.labelAccentColor = attrs.labelAccentColor;
+  }
+  if (attrs?.labelPaperColor) {
+    container.labelPaperColor = attrs.labelPaperColor;
+  }
+  if (attrs?.labelStyle) {
+    container.labelStyle = attrs.labelStyle;
+  }
+  if (attrs?.labelText) {
+    container.labelText = attrs.labelText;
+  }
   if (attrs?.containerTintColor) {
     container.containerTintColor = attrs.containerTintColor;
+  }
+  if (attrs?.containerAccentColor) {
+    container.containerAccentColor = attrs.containerAccentColor;
   }
   if (attrs?.packagingSize) {
     container.packagingSize = attrs.packagingSize;
@@ -7841,6 +8747,15 @@ export function createFilledPackage(
     container.packagingShapeNameRu = container.itemId.startsWith('chocolate_pack')
       ? getChocolatePackagingShapeNameRu(attrs.packagingShape as ChocolatePackagingShape)
       : getCandyPackagingShapeNameRu(attrs.packagingShape as CandyPackagingShape);
+  }
+  if (attrs?.materialFinish) {
+    container.materialFinish = attrs.materialFinish;
+  }
+  if (attrs?.closureType) {
+    container.closureType = attrs.closureType;
+  }
+  if (attrs?.capColor) {
+    container.capColor = attrs.capColor;
   }
   container.isOpen = Boolean(attrs?.isOpen);
   container.contents = innerItems.map(it => normalizeItemAttributes({ ...it, count: 1, maxStack: 1 }));
@@ -7880,13 +8795,27 @@ export function createPackagedItem(rawItemId: string, count: number = 1): Invent
           applyProduceAttributesToItem(inner, packInfo.innerProduceOverrides);
           normalizeItemAttributes(inner);
         }
+        if (packInfo.innerMeatOverrides) {
+          applyMeatAttributesToItem(inner, packInfo.innerMeatOverrides);
+          normalizeItemAttributes(inner);
+        }
         innerItems.push(inner);
       }
     }
     return createFilledPackage(packInfo.containerId, innerItems, {
       isOpen: false,
       labelColor: packInfo.labelColor,
+      labelAccentColor: packInfo.labelAccentColor,
+      labelPaperColor: packInfo.labelPaperColor,
+      labelStyle: packInfo.labelStyle,
+      labelText: packInfo.labelText,
       containerTintColor: packInfo.containerTintColor,
+      containerAccentColor: packInfo.containerAccentColor,
+      packagingSize: packInfo.packagingSize,
+      packagingShape: packInfo.packagingShape,
+      materialFinish: packInfo.materialFinish,
+      closureType: packInfo.closureType,
+      capColor: packInfo.capColor,
       customNameRu: packInfo.customNameRu,
       customDescriptionRu: packInfo.customDescriptionRu,
       originalCatalogId: itemId
@@ -7956,9 +8885,17 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
     return createFilledPackage(entry.itemId, innerItems, {
       isOpen: Boolean(entry.isOpen),
       labelColor: entry.labelColor,
+      labelAccentColor: entry.labelAccentColor,
+      labelPaperColor: entry.labelPaperColor,
+      labelStyle: entry.labelStyle,
+      labelText: entry.labelText,
       containerTintColor: entry.containerTintColor,
+      containerAccentColor: entry.containerAccentColor,
       packagingSize: entry.packagingSize,
       packagingShape: entry.packagingShape,
+      materialFinish: entry.materialFinish,
+      closureType: entry.closureType,
+      capColor: entry.capColor,
       customNameRu: entry.nameRu,
       customDescriptionRu: entry.description,
       originalCatalogId: entry.originalCatalogId
@@ -7992,8 +8929,38 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
     if (entry.labelColor) {
       container.labelColor = entry.labelColor;
     }
+    if (entry.labelAccentColor) {
+      container.labelAccentColor = entry.labelAccentColor;
+    }
+    if (entry.labelPaperColor) {
+      container.labelPaperColor = entry.labelPaperColor;
+    }
+    if (entry.labelStyle) {
+      container.labelStyle = entry.labelStyle;
+    }
+    if (entry.labelText) {
+      container.labelText = entry.labelText;
+    }
     if (entry.containerTintColor) {
       container.containerTintColor = entry.containerTintColor;
+    }
+    if (entry.containerAccentColor) {
+      container.containerAccentColor = entry.containerAccentColor;
+    }
+    if (entry.packagingSize) {
+      container.packagingSize = entry.packagingSize;
+    }
+    if (entry.packagingShape) {
+      container.packagingShape = entry.packagingShape;
+    }
+    if (entry.materialFinish) {
+      container.materialFinish = entry.materialFinish;
+    }
+    if (entry.closureType) {
+      container.closureType = entry.closureType;
+    }
+    if (entry.capColor) {
+      container.capColor = entry.capColor;
     }
     container.maxStack = 1;
     container.usable = true;
@@ -8070,7 +9037,17 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
       normalizeItemAttributes(raw);
     }
     if (entry.labelColor) raw.labelColor = entry.labelColor;
+    if (entry.labelAccentColor) raw.labelAccentColor = entry.labelAccentColor;
+    if (entry.labelPaperColor) raw.labelPaperColor = entry.labelPaperColor;
+    if (entry.labelStyle) raw.labelStyle = entry.labelStyle;
+    if (entry.labelText) raw.labelText = entry.labelText;
     if (entry.containerTintColor) raw.containerTintColor = entry.containerTintColor;
+    if (entry.containerAccentColor) raw.containerAccentColor = entry.containerAccentColor;
+    if (entry.packagingSize) raw.packagingSize = entry.packagingSize;
+    if (entry.packagingShape) raw.packagingShape = entry.packagingShape;
+    if (entry.materialFinish) raw.materialFinish = entry.materialFinish;
+    if (entry.closureType) raw.closureType = entry.closureType;
+    if (entry.capColor) raw.capColor = entry.capColor;
     if (entry.isOpen !== undefined) raw.isOpen = entry.isOpen;
     return raw;
   }
@@ -8137,18 +9114,40 @@ export function packagePurchasedShopItems(entries: MapShopCatalogEntry[]): Packa
     otherGoods.push(item);
   }
 
-  // 1. Pack loose produce into cellophane bags (`package_bag`)
+  // 1. Pack loose produce into cellophane bags (optimally sized package_bag_xs / mini / small / package_bag / large)
   const produceOutput: InventoryItem[] = [];
   let produceBagsCount = 0;
   let packedProduceCount = 0;
 
+  function createOptimalProduceBag(batchVolumeL: number): InventoryItem {
+    let bagId = 'package_bag_small';
+    if (batchVolumeL <= 0.22) {
+      bagId = 'package_bag_xs';
+    } else if (batchVolumeL <= 0.52) {
+      bagId = 'package_bag_mini';
+    } else if (batchVolumeL <= 1.05) {
+      bagId = 'package_bag_small';
+    } else if (batchVolumeL <= 2.10) {
+      bagId = 'package_bag';
+    } else {
+      bagId = 'package_bag_large';
+    }
+    const bag = createItem(bagId, 1, undefined, true);
+    bag.materialFinish = 'transparent';
+    bag.closureType = 'wire_twist';
+    bag.labelStyle = 'deli_sticker';
+    bag.labelPaperColor = '#ffffff';
+    return normalizeItemAttributes(bag);
+  }
+
   for (const key of produceOrder) {
     const pieces = produceGroups.get(key) || [];
+    const totalVolume = pieces.reduce((sum, p) => sum + getItemTotalVolume(p), 0);
     let currentBag: InventoryItem | null = null;
 
     for (const piece of pieces) {
       if (!currentBag) {
-        currentBag = createItem('package_bag', 1, undefined, true);
+        currentBag = createOptimalProduceBag(totalVolume);
       }
       const res = addItemToContainer(currentBag, piece);
       if (res.success) {
@@ -8157,7 +9156,8 @@ export function packagePurchasedShopItems(entries: MapShopCatalogEntry[]): Packa
         if (currentBag.contents && currentBag.contents.length > 0) {
           produceOutput.push(currentBag);
           produceBagsCount++;
-          const nextBag = createItem('package_bag', 1, undefined, true);
+          const remainingVol = getItemTotalVolume(piece);
+          const nextBag = createOptimalProduceBag(remainingVol);
           const retry = addItemToContainer(nextBag, piece);
           if (retry.success) {
             currentBag = nextBag;

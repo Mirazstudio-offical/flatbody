@@ -1,4 +1,4 @@
-import { InventoryItem, Player, GameWorld, Vehicle, ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes, FluidStainType } from './types';
+import { InventoryItem, Player, GameWorld, Vehicle, ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes, FluidStainType, PackagingSize, PackagingShape, PackagingMaterialFinish, PackagingClosureType, PackagingLabelStyle } from './types';
 export type { ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes };
 import { sound } from './audio';
 import { addPlayerNotification } from './items';
@@ -3371,6 +3371,20 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true
   },
+  can_alu_500: {
+    itemId: 'can_alu_500',
+    name: 'Aluminum Can (0.50L)',
+    nameRu: 'Алюминиевая банка 0.50л',
+    maxMl: 500,
+    emptyWeightKg: 0.018,
+    emptyVolumeL: 0.52,
+    category: 'drink',
+    icon: 'CupSoda',
+    descriptionRu: 'Высокая алюминиевая банка с ключом-кольцом (0.50 л).',
+    descriptionEn: 'Tall aluminum beverage can (500 ml).',
+    requiresOpening: true,
+    isSealedByDefault: true
+  },
   glass_bottle_500: {
     itemId: 'glass_bottle_500',
     name: 'Glass Bottle (0.5L)',
@@ -3605,15 +3619,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
   },
   cup_plastic_dairy_medium: {
     itemId: 'cup_plastic_dairy_medium',
-    name: 'Plastic Dairy Tub (0.40L)',
-    nameRu: 'Пластиковая ванночка-стакан 0.4л',
-    maxMl: 400,
+    name: 'Plastic Dairy Tub (0.35L)',
+    nameRu: 'Пластиковая ванночка-стакан 0.35л',
+    maxMl: 350,
     emptyWeightKg: 0.018,
-    emptyVolumeL: 0.45,
+    emptyVolumeL: 0.38,
     category: 'food',
     icon: 'CupSoda',
-    descriptionRu: 'Широкий пластиковый стакан-ванночка на 400 мл с крышкой и защитной фольгой.',
-    descriptionEn: '400ml plastic dairy tub with lid.',
+    descriptionRu: 'Широкий пластиковый стакан-ванночка на 350 мл с крышкой и защитной фольгой.',
+    descriptionEn: '350ml plastic dairy tub with lid.',
     requiresOpening: true,
     isSealedByDefault: true
   },
@@ -3777,6 +3791,38 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     defaultLiquidId: null,
     defaultAmountMl: 0
   },
+  lukoshko_mini: {
+    itemId: 'lukoshko_mini',
+    name: 'Mini Wicker Basket (0.12L)',
+    nameRu: 'Плетёное лукошко мини (0.12л)',
+    maxMl: 115,
+    emptyWeightKg: 0.04,
+    emptyVolumeL: 0.14,
+    category: 'gear',
+    icon: 'ShoppingBag',
+    descriptionRu: 'Миниатюрное плетёное лукошко для порционной порции лесных ягод.',
+    descriptionEn: 'Mini woven wicker berry basket (115 ml).',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.08
+  },
+  lukoshko_small: {
+    itemId: 'lukoshko_small',
+    name: 'Small Wicker Basket (0.28L)',
+    nameRu: 'Малое плетёное лукошко (0.28л)',
+    maxMl: 280,
+    emptyWeightKg: 0.07,
+    emptyVolumeL: 0.32,
+    category: 'gear',
+    icon: 'ShoppingBag',
+    descriptionRu: 'Компактное плетёное берестяное лукошко для лесных грибов и ягод.',
+    descriptionEn: 'Small woven wicker basket for mushrooms and berries (280 ml).',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.22
+  },
   lukoshko: {
     itemId: 'lukoshko',
     name: 'Wicker Basket (2.0L)',
@@ -3790,6 +3836,54 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     descriptionEn: 'Lightweight woven wicker basket with handle for forest berries, mushrooms, and provisions.',
     defaultLiquidId: null,
     defaultAmountMl: 0
+  },
+  package_bag_xs: {
+    itemId: 'package_bag_xs',
+    name: 'Mini Food Bag (0.28L)',
+    nameRu: 'Фасовочный пакет XS (0.28л)',
+    maxMl: 280,
+    emptyWeightKg: 0.002,
+    emptyVolumeL: 0.01,
+    category: 'gear',
+    icon: 'ShoppingBag',
+    descriptionRu: 'Сверхкомпактный фасовочный пакетик с проволочным зажимом для специй, сушёных грибов и мелкой фасовки.',
+    descriptionEn: 'Extra-small gusset food bag (280 ml).',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.26
+  },
+  package_bag_mini: {
+    itemId: 'package_bag_mini',
+    name: 'Compact Food Bag (0.65L)',
+    nameRu: 'Фасовочный пакет Мини (0.65л)',
+    maxMl: 650,
+    emptyWeightKg: 0.003,
+    emptyVolumeL: 0.015,
+    category: 'gear',
+    icon: 'ShoppingBag',
+    descriptionRu: 'Компактный фасовочный пакет для порции овощей, муки, соли или крахмала (0.65л).',
+    descriptionEn: 'Compact polyethylene food bag (650 ml).',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.6
+  },
+  package_bag_small: {
+    itemId: 'package_bag_small',
+    name: 'Small Food Bag (1.25L)',
+    nameRu: 'Малый фасовочный пакет (1.25л)',
+    maxMl: 1250,
+    emptyWeightKg: 0.004,
+    emptyVolumeL: 0.02,
+    category: 'gear',
+    icon: 'ShoppingBag',
+    descriptionRu: 'Плотный фасовочный пакет на 1.25 л для сахара, фруктов, овощей и зелени.',
+    descriptionEn: 'Small polyethylene food bag (1.25L).',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    supportsHybridContents: true,
+    maxItemVolumeL: 1.15
   },
   package_bag: {
     itemId: 'package_bag',
@@ -3807,6 +3901,38 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     supportsHybridContents: true,
     maxItemVolumeL: 2.2
   },
+  package_bag_large: {
+    itemId: 'package_bag_large',
+    name: 'Large Food Bag (4.0L)',
+    nameRu: 'Большой фасовочный пакет (4.0л)',
+    maxMl: 4000,
+    emptyWeightKg: 0.008,
+    emptyVolumeL: 0.04,
+    category: 'gear',
+    icon: 'ShoppingBag',
+    descriptionRu: 'Объёмный фасовочный пакет с завязкой для крупной партии плодов и овощей (4.0л).',
+    descriptionEn: 'Large polyethylene produce bag (4.0L).',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    supportsHybridContents: true,
+    maxItemVolumeL: 3.5
+  },
+  plastic_bag_small: {
+    itemId: 'plastic_bag_small',
+    name: 'Small Carrier Bag (5.0L)',
+    nameRu: 'Малый пакет-майка (5.0л)',
+    maxMl: 5000,
+    emptyWeightKg: 0.012,
+    emptyVolumeL: 0.05,
+    category: 'gear',
+    icon: 'ShoppingBag',
+    descriptionRu: 'Компактный пакет-майка с ручками для небольших покупок (5.0л).',
+    descriptionEn: 'Small plastic grocery bag with handles (5.0L).',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    supportsHybridContents: true,
+    maxItemVolumeL: 4.2
+  },
   plastic_bag: {
     itemId: 'plastic_bag',
     name: 'Carrier Bag (12.0L)',
@@ -3823,6 +3949,35 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     supportsHybridContents: true,
     maxItemVolumeL: 10.0
   },
+  plastic_bag_large: {
+    itemId: 'plastic_bag_large',
+    name: 'Large Carrier Bag (18.0L)',
+    nameRu: 'Большой пакет-майка (18.0л)',
+    maxMl: 18000,
+    emptyWeightKg: 0.028,
+    emptyVolumeL: 0.11,
+    category: 'gear',
+    icon: 'ShoppingBag',
+    descriptionRu: 'Усиленный вместительный пакет-майка XL для крупных закупок (18.0л).',
+    descriptionEn: 'Extra-large reinforced carrier bag (18.0L).',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    supportsHybridContents: true,
+    maxItemVolumeL: 15.0
+  },
+  bottle_glass_100: {
+    itemId: 'bottle_glass_100',
+    name: 'Compact Glass Bottle (0.12L)',
+    nameRu: 'Стеклянный флакон 0.12л',
+    maxMl: 120,
+    emptyWeightKg: 0.09,
+    emptyVolumeL: 0.145,
+    category: 'drink',
+    icon: 'Wine',
+    descriptionRu: 'Миниатюрный стеклянный флакон на 120 мл для ванильных и ботанических экстрактов.',
+    descriptionEn: 'Compact 120ml glass bottle for botanical extracts.',
+    requiresOpening: true
+  },
   bottle_glass_small: {
     itemId: 'bottle_glass_small',
     name: 'Small Glass Bottle (0.25L)',
@@ -3834,6 +3989,19 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     icon: 'Wine',
     descriptionRu: 'Компактная стеклянная бутылочка объемом 250 мл для соусов, масел и сиропов.',
     descriptionEn: 'Small 250ml glass bottle for sauces, oils, and syrups.',
+    requiresOpening: true
+  },
+  bottle_plastic_50: {
+    itemId: 'bottle_plastic_50',
+    name: 'Mini Dropper Bottle (60ml)',
+    nameRu: 'Пластиковый флакон-капельница 60мл',
+    maxMl: 60,
+    emptyWeightKg: 0.01,
+    emptyVolumeL: 0.075,
+    category: 'gear',
+    icon: 'FlaskConical',
+    descriptionRu: 'Малый аптечный пластиковый флакон-капельница с носиком на 60 мл.',
+    descriptionEn: 'Compact 60ml medical dropper bottle.',
     requiresOpening: true
   },
   bottle_plastic_100: {
@@ -3860,6 +4028,20 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     icon: 'Box',
     descriptionRu: 'Компактный картонный тетрапак на 250 мл с трубочкой для сока или молока.',
     descriptionEn: 'Compact 250ml Tetra Pak carton with straw.',
+    requiresOpening: true,
+    isSealedByDefault: true
+  },
+  package_sachet_mini: {
+    itemId: 'package_sachet_mini',
+    name: 'Mini Spice Sachet (60ml)',
+    nameRu: 'Мини-пакетик специй (60мл)',
+    maxMl: 60,
+    emptyWeightKg: 0.0015,
+    emptyVolumeL: 0.06,
+    category: 'gear',
+    icon: 'ShoppingBag',
+    descriptionRu: 'Компактный герметичный пакетик-саше для молотых пряностей, дрожжей и приправ (60 мл).',
+    descriptionEn: 'Compact 60ml foil sachet pack for ground spices and dry yeast.',
     requiresOpening: true,
     isSealedByDefault: true
   },
@@ -3984,6 +4166,23 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     isSealedByDefault: true,
     supportsHybridContents: true
   },
+  detergent_box_small: {
+    itemId: 'detergent_box_small',
+    name: 'Compact Detergent Box (0.55L)',
+    nameRu: 'Малая коробка порошка (0.55л)',
+    maxMl: 550,
+    emptyWeightKg: 0.03,
+    emptyVolumeL: 0.58,
+    category: 'gear',
+    icon: 'Box',
+    descriptionRu: 'Компактная картонная пачка с носиком для порции стирального порошка (450 г).',
+    descriptionEn: 'Compact cardboard laundry detergent carton (550 ml).',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true
+  },
   detergent_box: {
     itemId: 'detergent_box',
     name: 'Detergent Cardboard Box (0.9L)',
@@ -4051,11 +4250,27 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     isSealedByDefault: true
   },
   // === UNIFIED DISCRETE PACKAGING CONTAINERS (HYBRID FLUID + SOLID) ===
+  vacuum_pack_mini: {
+    itemId: 'vacuum_pack_mini',
+    name: 'Mini Vacuum Pouch (0.12L)',
+    nameRu: 'Мини вакуум-пакет (0.12L)',
+    maxMl: 120,
+    emptyWeightKg: 0.003,
+    emptyVolumeL: 0.02,
+    category: 'misc',
+    icon: 'Package',
+    descriptionRu: 'Маленький герметичный вакуумный пакетик для чеснока, замороженных ягод и трав.',
+    descriptionEn: 'Mini airtight vacuum pouch (120 ml).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.09
+  },
   vacuum_pack_small: {
     itemId: 'vacuum_pack_small',
-    name: 'Vacuum Sealed Pouch (0.5L)',
-    nameRu: 'Вакуумный пакет (0.5L)',
-    maxMl: 600,
+    name: 'Vacuum Sealed Pouch (0.52L)',
+    nameRu: 'Вакуумный пакет (0.52L)',
+    maxMl: 520,
     emptyWeightKg: 0.005,
     emptyVolumeL: 0.05,
     category: 'misc',
@@ -4069,9 +4284,9 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
   },
   vacuum_pack_medium: {
     itemId: 'vacuum_pack_medium',
-    name: 'Vacuum Sealed Pouch (1.2L)',
-    nameRu: 'Вакуумный пакет (1.2L)',
-    maxMl: 1500,
+    name: 'Vacuum Sealed Pouch (1.15L)',
+    nameRu: 'Вакуумный пакет (1.15L)',
+    maxMl: 1150,
     emptyWeightKg: 0.01,
     emptyVolumeL: 0.1,
     category: 'misc',
@@ -4081,15 +4296,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 1.2
+    maxItemVolumeL: 1.08
   },
   vacuum_pack_large: {
     itemId: 'vacuum_pack_large',
-    name: 'Large Vacuum Bag (2.5L)',
-    nameRu: 'Большой вакуум-пакет (2.5L)',
-    maxMl: 3000,
-    emptyWeightKg: 0.02,
-    emptyVolumeL: 0.2,
+    name: 'Large Vacuum Bag (1.6L)',
+    nameRu: 'Большой вакуум-пакет (1.6L)',
+    maxMl: 1600,
+    emptyWeightKg: 0.015,
+    emptyVolumeL: 0.15,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Крупногабаритный барьерный вакуумный пакет.',
@@ -4097,15 +4312,47 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 2.5
+    maxItemVolumeL: 1.45
+  },
+  tray_sealed_food_mini: {
+    itemId: 'tray_sealed_food_mini',
+    name: 'Mini Sealed Food Tray (0.25L)',
+    nameRu: 'Мини-лоток под плёнкой (0.25л)',
+    maxMl: 250,
+    emptyWeightKg: 0.012,
+    emptyVolumeL: 0.07,
+    category: 'misc',
+    icon: 'Package',
+    descriptionRu: 'Компактный пищевой лоток с запайкой под ягоды, нарезку фруктов, огурцы и грибы (0.25л).',
+    descriptionEn: 'Compact sealed food tray for berries and diced fruit (250 ml).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.23
+  },
+  tray_sealed_food_small: {
+    itemId: 'tray_sealed_food_small',
+    name: 'Small Sealed Food Tray (0.375L)',
+    nameRu: 'Малый пищевой лоток (0.375л)',
+    maxMl: 375,
+    emptyWeightKg: 0.015,
+    emptyVolumeL: 0.11,
+    category: 'misc',
+    icon: 'Package',
+    descriptionRu: 'Небольшой герметичный лоток под плёнкой для винограда, томатов черри, крылышек и грибов (0.375л).',
+    descriptionEn: 'Small sealed food tray (375 ml).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.36
   },
   tray_sealed_food: {
     itemId: 'tray_sealed_food',
-    name: 'Sealed Food Tray (1.0L)',
-    nameRu: 'Пищевой лоток под пленкой',
-    maxMl: 1200,
+    name: 'Sealed Food Tray (0.55L)',
+    nameRu: 'Пищевой лоток под пленкой (0.55л)',
+    maxMl: 550,
     emptyWeightKg: 0.02,
-    emptyVolumeL: 0.2,
+    emptyVolumeL: 0.16,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Пластиковый подложка-лоток с герметичной прозрачной запайкой пленкой.',
@@ -4113,15 +4360,63 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
+    maxItemVolumeL: 0.5
+  },
+  tray_sealed_food_large: {
+    itemId: 'tray_sealed_food_large',
+    name: 'Large Sealed Food Tray (1.08L)',
+    nameRu: 'Большой пищевой лоток (1.08л)',
+    maxMl: 1080,
+    emptyWeightKg: 0.03,
+    emptyVolumeL: 0.25,
+    category: 'misc',
+    icon: 'Package',
+    descriptionRu: 'Глубокий пищевой лоток под запайкой для фарша и крупных порций мяса и грибов (1.08л).',
+    descriptionEn: 'Large sealed food tray for minced meat and bulk portions (1080 ml).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
     maxItemVolumeL: 1.0
+  },
+  pouch_sealed_snack_mini: {
+    itemId: 'pouch_sealed_snack_mini',
+    name: 'Mini Snack Doypack (0.21L)',
+    nameRu: 'Мини дой-пак для снеков (0.21л)',
+    maxMl: 210,
+    emptyWeightKg: 0.007,
+    emptyVolumeL: 0.03,
+    category: 'misc',
+    icon: 'Package',
+    descriptionRu: 'Небольшой герметичный дой-пак с прозрачным окном для начос, орехов и чипсов (0.21л).',
+    descriptionEn: 'Mini stand-up snack pouch (210 ml).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.16
+  },
+  pouch_sealed_snack_small: {
+    itemId: 'pouch_sealed_snack_small',
+    name: 'Small Snack Doypack (0.34L)',
+    nameRu: 'Малый дой-пак для снеков (0.34л)',
+    maxMl: 340,
+    emptyWeightKg: 0.01,
+    emptyVolumeL: 0.05,
+    category: 'misc',
+    icon: 'Package',
+    descriptionRu: 'Компактный дой-пак с зип-локом для печенья, чипсов и семечек (0.34л).',
+    descriptionEn: 'Small stand-up snack pouch (340 ml).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.28
   },
   pouch_sealed_snack: {
     itemId: 'pouch_sealed_snack',
-    name: 'Sealed Snack Doypack (0.8L)',
-    nameRu: 'Герметичный дой-пак',
-    maxMl: 800,
+    name: 'Sealed Snack Doypack (0.50L)',
+    nameRu: 'Герметичный дой-пак (0.50л)',
+    maxMl: 500,
     emptyWeightKg: 0.015,
-    emptyVolumeL: 0.1,
+    emptyVolumeL: 0.08,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Герметичный пакет-дойпак с прозрачным окном для снеков и жидкостей.',
@@ -4129,47 +4424,63 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
+    maxItemVolumeL: 0.42
+  },
+  pouch_sealed_snack_large: {
+    itemId: 'pouch_sealed_snack_large',
+    name: 'Large Snack Doypack (0.80L)',
+    nameRu: 'Большой дой-пак для снеков (0.80л)',
+    maxMl: 800,
+    emptyWeightKg: 0.02,
+    emptyVolumeL: 0.12,
+    category: 'misc',
+    icon: 'Package',
+    descriptionRu: 'Большой стоячий пакет-дойпак с зип-локом для семейных снеков (0.80л).',
+    descriptionEn: 'Large stand-up snack pouch (800 ml).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
     maxItemVolumeL: 0.7
   },
   paper_packaging_mini: {
     itemId: 'paper_packaging_mini',
-    name: 'Mini Paper Packaging (0.4L)',
-    nameRu: 'Бумажная упаковка (Мини 0.4L)',
-    maxMl: 450,
-    emptyWeightKg: 0.01,
-    emptyVolumeL: 0.08,
+    name: 'Mini Paper Packaging (0.22L)',
+    nameRu: 'Бумажная упаковка (Мини 0.22L)',
+    maxMl: 220,
+    emptyWeightKg: 0.006,
+    emptyVolumeL: 0.05,
     category: 'misc',
     icon: 'Package',
-    descriptionRu: 'Заводская пергаментная упаковка (мини-брикет 0.4L).',
+    descriptionRu: 'Заводская пергаментная упаковка (мини-брикет 0.22L).',
     descriptionEn: 'Mini parchment paper block wrapper.',
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.4
+    maxItemVolumeL: 0.21
   },
   paper_packaging_small: {
     itemId: 'paper_packaging_small',
-    name: 'Small Paper Packaging (0.8L)',
-    nameRu: 'Бумажная упаковка (Малая 0.8L)',
-    maxMl: 850,
-    emptyWeightKg: 0.015,
-    emptyVolumeL: 0.14,
+    name: 'Small Paper Packaging (0.30L)',
+    nameRu: 'Бумажная упаковка (Малая 0.30L)',
+    maxMl: 300,
+    emptyWeightKg: 0.01,
+    emptyVolumeL: 0.08,
     category: 'misc',
     icon: 'Package',
-    descriptionRu: 'Заводская бумажная упаковка (брикет 0.8L).',
+    descriptionRu: 'Заводская бумажная упаковка (брикет 0.30L).',
     descriptionEn: 'Small greaseproof paper wrapper.',
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.75
+    maxItemVolumeL: 0.29
   },
   paper_packaging: {
     itemId: 'paper_packaging',
-    name: 'Paper Packaging',
-    nameRu: 'Бумажная упаковка',
-    maxMl: 1200,
-    emptyWeightKg: 0.02,
-    emptyVolumeL: 0.2,
+    name: 'Paper Packaging (0.45L)',
+    nameRu: 'Бумажная упаковка (0.45L)',
+    maxMl: 450,
+    emptyWeightKg: 0.015,
+    emptyVolumeL: 0.12,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Заводская бумажная упаковка со сложенными конвертом краями.',
@@ -4177,31 +4488,31 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 1.0
+    maxItemVolumeL: 0.42
   },
   paper_packaging_large: {
     itemId: 'paper_packaging_large',
-    name: 'Large Paper Packaging (2.4L)',
-    nameRu: 'Бумажная упаковка (Большая 2.4L)',
-    maxMl: 2600,
-    emptyWeightKg: 0.035,
-    emptyVolumeL: 0.42,
+    name: 'Large Paper Packaging (1.45L)',
+    nameRu: 'Бумажная упаковка (Большая 1.45L)',
+    maxMl: 1450,
+    emptyWeightKg: 0.03,
+    emptyVolumeL: 0.32,
     category: 'misc',
     icon: 'Package',
-    descriptionRu: 'Большая заводская бумажная упаковка (2.4L).',
+    descriptionRu: 'Большая заводская бумажная упаковка (1.45L).',
     descriptionEn: 'Large parchment paper block wrapper.',
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 2.3
+    maxItemVolumeL: 1.35
   },
   candy_pouch_mini: {
     itemId: 'candy_pouch_mini',
-    name: 'Mini Plastic Candy Sachet (0.08L)',
-    nameRu: 'Мини-саше от мармеладок (0.08L)',
-    maxMl: 80,
-    emptyWeightKg: 0.003,
-    emptyVolumeL: 0.02,
+    name: 'Mini Plastic Candy Sachet (0.048L)',
+    nameRu: 'Мини-саше от мармеладок (0.048L)',
+    maxMl: 48,
+    emptyWeightKg: 0.002,
+    emptyVolumeL: 0.015,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Компактный запаянный пластиковый мини-пакет саше.',
@@ -4209,15 +4520,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.05
+    maxItemVolumeL: 0.035
   },
   candy_pouch_small: {
     itemId: 'candy_pouch_small',
-    name: 'Small Candy Flow-Pack Pouch (0.18L)',
-    nameRu: 'Малый флоу-пак от конфет (0.18L)',
-    maxMl: 180,
-    emptyWeightKg: 0.005,
-    emptyVolumeL: 0.04,
+    name: 'Small Candy Flow-Pack Pouch (0.105L)',
+    nameRu: 'Малый флоу-пак от конфет (0.105L)',
+    maxMl: 105,
+    emptyWeightKg: 0.004,
+    emptyVolumeL: 0.025,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Запаянный пластиковый пакет флоу-пак.',
@@ -4225,15 +4536,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.12
+    maxItemVolumeL: 0.08
   },
   candy_pouch_euro: {
     itemId: 'candy_pouch_euro',
-    name: 'Euro-Slot Candy Hanging Pouch (0.28L)',
-    nameRu: 'Евро-пакет от мармеладок (0.28L)',
-    maxMl: 280,
-    emptyWeightKg: 0.008,
-    emptyVolumeL: 0.06,
+    name: 'Euro-Slot Candy Hanging Pouch (0.185L)',
+    nameRu: 'Евро-пакет от мармеладок (0.185L)',
+    maxMl: 185,
+    emptyWeightKg: 0.007,
+    emptyVolumeL: 0.04,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Прозрачный витринный евро-пакет.',
@@ -4241,15 +4552,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.18
+    maxItemVolumeL: 0.14
   },
   candy_pouch: {
     itemId: 'candy_pouch',
-    name: 'Doypack Gummy Pouch (0.45L)',
-    nameRu: 'Пакет-дойпак от мармелада (0.45L)',
-    maxMl: 450,
-    emptyWeightKg: 0.012,
-    emptyVolumeL: 0.08,
+    name: 'Doypack Gummy Pouch (0.26L)',
+    nameRu: 'Пакет-дойпак от мармелада (0.26L)',
+    maxMl: 260,
+    emptyWeightKg: 0.01,
+    emptyVolumeL: 0.055,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Плотный глянцевый пакет-дойпак с зип-локом.',
@@ -4257,15 +4568,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.25
+    maxItemVolumeL: 0.20
   },
   candy_pouch_large: {
     itemId: 'candy_pouch_large',
-    name: 'Large Gusset Candy Bag (0.90L)',
-    nameRu: 'Большой пакет от мармеладок (0.90L)',
-    maxMl: 900,
-    emptyWeightKg: 0.022,
-    emptyVolumeL: 0.14,
+    name: 'Large Gusset Candy Bag (0.55L)',
+    nameRu: 'Большой пакет от мармеладок (0.55L)',
+    maxMl: 550,
+    emptyWeightKg: 0.018,
+    emptyVolumeL: 0.10,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Большой объёмный пакет с боковыми фальцами.',
@@ -4273,15 +4584,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.5
+    maxItemVolumeL: 0.42
   },
   chocolate_pack_mini: {
     itemId: 'chocolate_pack_mini',
-    name: 'Mini Foil Chocolate Wrap (0.05L)',
-    nameRu: 'Мини-обёртка для шоколадки (0.05L)',
-    maxMl: 50,
-    emptyWeightKg: 0.002,
-    emptyVolumeL: 0.015,
+    name: 'Mini Foil Chocolate Wrap (0.016L)',
+    nameRu: 'Мини-обёртка для шоколадки (0.016L)',
+    maxMl: 16,
+    emptyWeightKg: 0.001,
+    emptyVolumeL: 0.008,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Компактная фольгированная мини-обёртка.',
@@ -4289,15 +4600,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.035
+    maxItemVolumeL: 0.015
   },
   chocolate_pack_bar: {
     itemId: 'chocolate_pack_bar',
-    name: 'Chocolate Bar Flow-Pack (0.14L)',
-    nameRu: 'Флоу-пак для батончика (0.14L)',
-    maxMl: 140,
-    emptyWeightKg: 0.004,
-    emptyVolumeL: 0.035,
+    name: 'Chocolate Bar Flow-Pack (0.055L)',
+    nameRu: 'Флоу-пак для батончика (0.055L)',
+    maxMl: 55,
+    emptyWeightKg: 0.003,
+    emptyVolumeL: 0.018,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Узкий герметичный флоу-пак для батончиков.',
@@ -4305,15 +4616,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.1
+    maxItemVolumeL: 0.05
   },
   chocolate_pack_foil: {
     itemId: 'chocolate_pack_foil',
-    name: 'Classic Foil & Paper Chocolate Sleeve (0.24L)',
-    nameRu: 'Классическая обёртка от шоколадки (0.24L)',
-    maxMl: 240,
-    emptyWeightKg: 0.007,
-    emptyVolumeL: 0.05,
+    name: 'Classic Foil & Paper Chocolate Sleeve (0.115L)',
+    nameRu: 'Классическая обёртка от шоколадки (0.115L)',
+    maxMl: 115,
+    emptyWeightKg: 0.005,
+    emptyVolumeL: 0.03,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Двухслойная обёртка плитки шоколада из фольги и бумаги.',
@@ -4321,15 +4632,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.18
+    maxItemVolumeL: 0.105
   },
   chocolate_pack_square: {
     itemId: 'chocolate_pack_square',
-    name: 'Square Chocolate Knick-Pack (0.25L)',
-    nameRu: 'Квадратная упаковка от шоколада (0.25L)',
-    maxMl: 250,
-    emptyWeightKg: 0.006,
-    emptyVolumeL: 0.05,
+    name: 'Square Chocolate Knick-Pack (0.115L)',
+    nameRu: 'Квадратная упаковка от шоколада (0.115L)',
+    maxMl: 115,
+    emptyWeightKg: 0.005,
+    emptyVolumeL: 0.03,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Квадратный герметичный кник-пак.',
@@ -4337,15 +4648,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.18
+    maxItemVolumeL: 0.105
   },
   chocolate_pack_prism: {
     itemId: 'chocolate_pack_prism',
-    name: 'Triangular Prism Chocolate Box (0.30L)',
-    nameRu: 'Треугольная туба-призма от шоколада (0.30L)',
-    maxMl: 300,
-    emptyWeightKg: 0.015,
-    emptyVolumeL: 0.075,
+    name: 'Triangular Prism Chocolate Box (0.22L)',
+    nameRu: 'Треугольная туба-призма от шоколада (0.22L)',
+    maxMl: 220,
+    emptyWeightKg: 0.012,
+    emptyVolumeL: 0.055,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Трёхгранная картонная коробочка-призма.',
@@ -4353,15 +4664,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.22
+    maxItemVolumeL: 0.19
   },
   chocolate_pack_king: {
     itemId: 'chocolate_pack_king',
-    name: 'King-Size XXL Craft Chocolate Envelope (0.50L)',
-    nameRu: 'Большая крафт-упаковка XXL для шоколада (0.50L)',
-    maxMl: 500,
-    emptyWeightKg: 0.018,
-    emptyVolumeL: 0.11,
+    name: 'King-Size XXL Craft Chocolate Envelope (0.36L)',
+    nameRu: 'Большая крафт-упаковка XXL для шоколада (0.36L)',
+    maxMl: 360,
+    emptyWeightKg: 0.015,
+    emptyVolumeL: 0.08,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Крупный крафт-конверт XXL с фольгой.',
@@ -4369,15 +4680,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.35
+    maxItemVolumeL: 0.32
   },
   chocolate_pack_box: {
     itemId: 'chocolate_pack_box',
-    name: 'Luxury Assorted Chocolate Gift Box (0.65L)',
-    nameRu: 'Подарочная коробка от шоколадного ассорти (0.65L)',
-    maxMl: 650,
-    emptyWeightKg: 0.042,
-    emptyVolumeL: 0.18,
+    name: 'Luxury Assorted Chocolate Gift Box (0.26L)',
+    nameRu: 'Подарочная коробка от шоколадного ассорти (0.26L)',
+    maxMl: 260,
+    emptyWeightKg: 0.032,
+    emptyVolumeL: 0.10,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Картонная коробка ассорти с коррексом.',
@@ -4385,7 +4696,7 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.35
+    maxItemVolumeL: 0.18
   },
   pelmeni_pack_small: {
     itemId: 'pelmeni_pack_small',
@@ -4451,29 +4762,45 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     supportsHybridContents: true,
     maxItemVolumeL: 0.45
   },
-  blister_pack_10: {
-    itemId: 'blister_pack_10',
-    name: 'Foil Pill Blister Pack',
-    nameRu: 'Фольгированный блистер для таблеток',
-    maxMl: 150,
-    emptyWeightKg: 0.01,
-    emptyVolumeL: 0.05,
+  blister_pack_6: {
+    itemId: 'blister_pack_6',
+    name: 'Foil Pill Blister Pack (6 cells)',
+    nameRu: 'Фольгированный блистер (6 ячеек)',
+    maxMl: 42,
+    emptyWeightKg: 0.006,
+    emptyVolumeL: 0.03,
     category: 'med',
     icon: 'Package',
-    descriptionRu: 'Пластиково-фольгированный блистер с ячейками для таблеток, пластырей или жидкостей.',
-    descriptionEn: 'PVC/aluminum foil blister pack.',
+    descriptionRu: 'Компактный блистер на 6 ячеек для таблеток и пластырей.',
+    descriptionEn: 'Compact 6-cell PVC/aluminum foil blister pack.',
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.05
+    maxItemVolumeL: 0.015
+  },
+  blister_pack_10: {
+    itemId: 'blister_pack_10',
+    name: 'Foil Pill Blister Pack (10 cells)',
+    nameRu: 'Фольгированный блистер для таблеток (10 ячеек)',
+    maxMl: 65,
+    emptyWeightKg: 0.01,
+    emptyVolumeL: 0.045,
+    category: 'med',
+    icon: 'Package',
+    descriptionRu: 'Пластиково-фольгированный блистер на 10 ячеек для таблеток, капсул или жидкостей.',
+    descriptionEn: 'PVC/aluminum foil blister pack (10 cells).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.015
   },
   egg_carton_10: {
     itemId: 'egg_carton_10',
     name: 'Molded Pulp Egg Carton (10 cells)',
     nameRu: 'Картонная кассета для яиц (10 ячеек)',
-    maxMl: 1000,
+    maxMl: 650,
     emptyWeightKg: 0.06,
-    emptyVolumeL: 0.85,
+    emptyVolumeL: 0.65,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Формованная картонная ячейковая кассета на 10 яиц с откидной крышкой.',
@@ -4481,15 +4808,15 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.15
+    maxItemVolumeL: 0.12
   },
   egg_carton_quail_18: {
     itemId: 'egg_carton_quail_18',
     name: 'Quail Egg Plastic Clamshell (18 cells)',
     nameRu: 'Пластиковый коррекс для перепелиных яиц',
-    maxMl: 500,
-    emptyWeightKg: 0.03,
-    emptyVolumeL: 0.45,
+    maxMl: 260,
+    emptyWeightKg: 0.022,
+    emptyVolumeL: 0.28,
     category: 'misc',
     icon: 'Package',
     descriptionRu: 'Прозрачный ячеистый пластиковый блистер-коррекс с крышкой на защёлках.',
@@ -4497,11 +4824,27 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     requiresOpening: true,
     isSealedByDefault: true,
     supportsHybridContents: true,
-    maxItemVolumeL: 0.08
+    maxItemVolumeL: 0.05
+  },
+  takeout_box_mini: {
+    itemId: 'takeout_box_mini',
+    name: 'Small Folded Takeout Box (0.25L)',
+    nameRu: 'Малая коробочка снек-бокс (0.25л)',
+    maxMl: 250,
+    emptyWeightKg: 0.018,
+    emptyVolumeL: 0.26,
+    category: 'misc',
+    icon: 'Package',
+    descriptionRu: 'Компактная складная картонная коробочка-пагода для попкорна и закусок (0.25л).',
+    descriptionEn: 'Compact folded cardboard snack box (250 ml).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.22
   },
   takeout_box_wok: {
     itemId: 'takeout_box_wok',
-    name: 'Folded Cardboard Wok Box',
+    name: 'Folded Cardboard Wok Box (0.60L)',
     nameRu: 'Картонная коробочка WOK',
     maxMl: 600,
     emptyWeightKg: 0.03,
@@ -4653,16 +4996,17 @@ export function isSoftOrDiscretePackagingId(itemId: string | undefined | null): 
   const cleanId = itemId.replace(/_(open|torn)$/, '');
   return (
     cleanId.startsWith('vacuum_pack_') ||
-    cleanId === 'tray_sealed_food' ||
-    cleanId === 'pouch_sealed_snack' ||
+    cleanId.startsWith('tray_sealed_food') ||
+    cleanId.startsWith('pouch_sealed_snack') ||
     cleanId.startsWith('paper_packaging') ||
     cleanId.startsWith('candy_pouch') ||
     cleanId.startsWith('chocolate_pack') ||
     cleanId.startsWith('pelmeni_pack') ||
-    cleanId === 'blister_pack_10' ||
-    cleanId === 'egg_carton_10' ||
-    cleanId === 'egg_carton_quail_18' ||
-    cleanId === 'takeout_box_wok'
+    cleanId.startsWith('blister_pack_') ||
+    cleanId.startsWith('egg_carton_') ||
+    cleanId.startsWith('takeout_box_') ||
+    cleanId === 'lukoshko_mini' ||
+    cleanId === 'lukoshko_small'
   );
 }
 
@@ -6066,30 +6410,29 @@ export function getFluidContainerWeight(item: InventoryItem): number {
 
 export function getFluidContainerVolume(item: InventoryItem): number {
   const cfg = getContainerConfig(item.itemId);
+  const id = item.itemId;
   const isRigidDiscretePkg =
-    item.itemId === 'tray_sealed_food' ||
-    item.itemId === 'egg_carton_10' ||
-    item.itemId === 'egg_carton_quail_18' ||
-    item.itemId === 'takeout_box_wok' ||
-    item.itemId === 'chocolate_pack_box' ||
-    item.itemId === 'chocolate_pack_prism';
+    id.startsWith('tray_sealed_food') ||
+    id.startsWith('egg_carton_') ||
+    id.startsWith('takeout_box_') ||
+    id === 'chocolate_pack_box' ||
+    id === 'chocolate_pack_prism';
   const isFlexiblePouchOrBag =
     !isRigidDiscretePkg &&
-    (item.itemId === 'plastic_bag' ||
-      item.itemId === 'package_bag' ||
-      isSoftOrDiscretePackagingId(item.itemId) ||
-      item.itemId === 'grain_pack_pouch' ||
-      item.itemId === 'pasta_pack_bag' ||
-      item.itemId === 'pasta_pack_long' ||
-      item.itemId === 'detergent_bag_3l' ||
-      item.itemId === 'package_sachet');
+    (id.startsWith('plastic_bag') ||
+      id.startsWith('package_bag') ||
+      isSoftOrDiscretePackagingId(id) ||
+      id === 'grain_pack_pouch' ||
+      id === 'pasta_pack_bag' ||
+      id === 'pasta_pack_long' ||
+      id === 'detergent_bag_3l' ||
+      id.startsWith('package_sachet'));
   if (isFlexiblePouchOrBag) {
-    const baseShell =
-      item.itemId === 'plastic_bag'
-        ? 0.08
-        : item.itemId === 'package_bag'
-        ? 0.03
-        : Math.min(0.18, cfg?.emptyVolumeL || 0.04);
+    const baseShell = id.startsWith('plastic_bag')
+      ? Math.min(0.11, cfg?.emptyVolumeL || 0.08)
+      : id.startsWith('package_bag')
+      ? Math.min(0.04, cfg?.emptyVolumeL || 0.025)
+      : Math.min(0.18, cfg?.emptyVolumeL || 0.04);
     const liquidVolL = Math.max(0, (item.fluidStorage?.currentMl || 0) / 1000);
     const solidVolL = getContainerSolidVolumeMl(item) / 1000;
     return Number((baseShell + liquidVolL + solidVolL).toFixed(4));
@@ -6242,13 +6585,81 @@ export function isJarCanOrBottleContainer(containerId: string): boolean {
   );
 }
 
-function hashStringDeterministic(str: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+export const PACKAGING_SIZE_NAMES_RU: Record<PackagingSize, string> = {
+  xs: 'Миниатюрный (XS)',
+  mini: 'Мини',
+  small: 'Малый',
+  medium: 'Средний',
+  large: 'Большой',
+  king: 'Макси (XXL)'
+};
+
+export const PACKAGING_MATERIAL_FINISH_NAMES_RU: Record<PackagingMaterialFinish, string> = {
+  glossy: 'Глянцевый полимер',
+  matte: 'Матовый софт-тач',
+  frosted: 'Морозно-матовый полиэтилен',
+  kraft: 'Крафтовый картон / бумага',
+  foil: 'Металлизированная фольга / алюминий',
+  transparent: 'Прозрачная барьерная плёнка',
+  pulp: 'Формованная целлюлоза',
+  wicker: 'Плетёная береста и лоза'
+};
+
+export const PACKAGING_CLOSURE_NAMES_RU: Record<PackagingClosureType, string> = {
+  heat_seal: 'Термосварной шов',
+  crimped_seam: 'Гофрированный обжим',
+  zip_lock: 'Застёжка zip-lock',
+  wire_twist: 'Проволочный зажим-твист',
+  plastic_clip: 'Пластиковая клипса-скрепка',
+  snap_lid: 'Откидная крышка с защёлкой',
+  screw_cap: 'Винтовая крышка',
+  dropper_cap: 'Крышка-капельница с носиком',
+  tuck_flap: 'Перфорированный клапан',
+  pagoda_lock: 'Складной верхний замок',
+  envelope_fold: 'Сложенный конверт с этикеткой',
+  open_handles: 'Петлевые ручки',
+  peel_foil: 'Отрывная фольга / ключ-кольцо',
+  none: 'Без крышки'
+};
+
+export const PACKAGING_LABEL_STYLE_NAMES_RU: Record<PackagingLabelStyle, string> = {
+  classic_crest: 'Классическая с эмблемой',
+  minimal_band: 'Минималистичная полоса',
+  kraft_stamp: 'Крафтовый штамп',
+  deli_sticker: 'Гастрономическая наклейка',
+  pharma_clinical: 'Медицинская маркировка',
+  botanical: 'Ботанический узор',
+  stripe_modern: 'Контрастная лента',
+  none: 'Без этикетки'
+};
+
+export function describeHexColorRu(hex: string | undefined): string | undefined {
+  if (!hex || typeof hex !== 'string') return undefined;
+  const rgb = hexToRgbTuple(hex, [148, 163, 184]);
+  const [r, g, b] = rgb;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  if (max < 42) return 'Угольно-чёрный';
+  if (min > 232) return 'Белоснежный';
+  if (delta < 18) return max > 180 ? 'Светло-серый' : max > 100 ? 'Графитовый' : 'Тёмно-серый';
+  let hue = 0;
+  if (delta > 0) {
+    if (max === r) hue = ((g - b) / delta) % 6;
+    else if (max === g) hue = (b - r) / delta + 2;
+    else hue = (r - g) / delta + 4;
+    hue = Math.round(hue * 60);
+    if (hue < 0) hue += 360;
   }
-  return Math.abs(h);
+  if (hue < 15 || hue >= 340) return max < 140 ? 'Бордовый' : 'Красный';
+  if (hue < 38) return max < 130 ? 'Шоколадно-коричневый' : 'Оранжевый';
+  if (hue < 56) return 'Золотисто-жёлтый';
+  if (hue < 85) return 'Салатовый';
+  if (hue < 155) return max < 110 ? 'Изумрудно-зелёный' : 'Зелёный';
+  if (hue < 195) return 'Бирюзовый';
+  if (hue < 245) return max < 120 ? 'Тёмно-синий' : 'Синий';
+  if (hue < 295) return 'Фиолетовый';
+  return 'Малиново-розовый';
 }
 
 export function resolveContainerVisualAttributes(
@@ -6274,6 +6685,11 @@ export function resolveContainerVisualAttributes(
     ? hexToRgbTuple(attributes.secondaryColor, [254, 240, 138])
     : undefined;
   let capRgb: [number, number, number] | undefined;
+  let materialFinish: PackagingMaterialFinish = 'transparent';
+  let closureType: PackagingClosureType = 'screw_cap';
+  let labelStyle: PackagingLabelStyle = 'classic_crest';
+  let labelPaperColor: string | undefined;
+  let labelText: string | undefined;
 
   // 1. GLASS JARS (jar_glass_*, jar_spice_*)
   if (containerId.startsWith('jar_glass_') || containerId.startsWith('jar_spice_')) {
@@ -6534,16 +6950,26 @@ export function resolveContainerVisualAttributes(
         labelRgb = [2, 132, 199];
         labelAccentRgb = [255, 255, 255];
         capRgb = [2, 132, 199];
+        labelStyle = 'minimal_band';
       } else if (
-        containerId === 'bottle_plastic_100' &&
+        (containerId === 'bottle_plastic_100' || containerId === 'bottle_plastic_50') &&
         liquidId &&
-        (liquidId === 'food_dye' || liquidId === 'botanical_extract' || liquidId === 'essential_oil')
+        (liquidId === 'food_dye' || liquidId === 'botanical_extract' || liquidId === 'essential_oil' || liquidId === 'medical_solution')
       ) {
         shape = 'classic';
-        materialRgb = liquidId === 'essential_oil' ? [120, 53, 15] : [224, 242, 254];
-        materialNameRu = liquidId === 'essential_oil' ? 'Светозащитный янтарный ПЭТ-флакон' : 'Прозрачный флакон-капельница ПЭТ';
-        if (!labelRgb) labelRgb = [2, 132, 199];
-        labelAccentRgb = [248, 250, 252];
+        materialRgb = liquidId === 'essential_oil' ? [120, 53, 15] : liquidId === 'medical_solution' ? [241, 245, 249] : [224, 242, 254];
+        materialNameRu =
+          liquidId === 'essential_oil'
+            ? 'Светозащитный янтарный ПЭТ-флакон'
+            : liquidId === 'medical_solution'
+            ? 'Матовый аптечный полиэтилен с капельницей'
+            : 'Прозрачный флакон-капельница ПЭТ';
+        materialFinish = liquidId === 'medical_solution' ? 'matte' : 'transparent';
+        closureType = 'dropper_cap';
+        labelStyle = liquidId === 'medical_solution' ? 'pharma_clinical' : 'botanical';
+        labelPaperColor = '#f8fafc';
+        if (!labelRgb) labelRgb = liquidId === 'medical_solution' ? [16, 185, 129] : [2, 132, 199];
+        labelAccentRgb = labelAccentRgb || [248, 250, 252];
         capRgb = liquidId === 'essential_oil' ? [24, 24, 27] : [255, 255, 255];
       } else if (liquidId === 'syrup_sweet') {
         shape = 'pinched';
@@ -6648,6 +7074,107 @@ export function resolveContainerVisualAttributes(
         capRgb = [148, 163, 184];
       }
     }
+  } else if (containerId.startsWith('tetra_pak_')) {
+    shape = 'brick';
+    materialRgb = [248, 250, 252];
+    materialNameRu = 'Многослойный фольгированный тетрапак';
+    materialFinish = 'matte';
+    closureType = containerId === 'tetra_pak_200' ? 'peel_foil' : 'screw_cap';
+    labelStyle = liquidId === 'milk' || liquidId === 'dairy_fermented' ? 'minimal_band' : 'botanical';
+    labelPaperColor = '#ffffff';
+    if (!labelRgb) {
+      labelRgb =
+        liquidId === 'milk'
+          ? [2, 132, 199]
+          : liquidId === 'dairy_fermented'
+            ? [16, 185, 129]
+            : [249, 115, 22];
+    }
+    labelAccentRgb = labelAccentRgb || [255, 255, 255];
+    capRgb = labelRgb;
+  } else if (containerId.startsWith('package_sachet')) {
+    shape = 'sachet';
+    materialRgb = [254, 249, 195];
+    materialNameRu = 'Трёхшовный фольгированный саше-пакет';
+    materialFinish = 'matte';
+    closureType = 'heat_seal';
+    labelStyle = 'botanical';
+    labelPaperColor = '#fef3c7';
+    if (!labelRgb) labelRgb = [180, 83, 9];
+    capRgb = labelRgb;
+  } else if (containerId.startsWith('package_bag')) {
+    shape = 'gusset_bag';
+    materialRgb = [245, 238, 220];
+    materialNameRu = 'Плотная крафт-упаковка с боковым сгибом';
+    materialFinish = 'kraft';
+    closureType = 'crimped_seam';
+    labelStyle = 'kraft_stamp';
+    labelPaperColor = '#fefce8';
+    if (!labelRgb) labelRgb = [180, 83, 9];
+    capRgb = labelRgb;
+  } else if (containerId.startsWith('detergent_box')) {
+    shape = 'box';
+    materialRgb = [248, 250, 252];
+    materialNameRu = 'Влагостойкая картонная коробка';
+    materialFinish = 'matte';
+    closureType = 'tuck_flap';
+    labelStyle = 'stripe_modern';
+    labelPaperColor = '#ffffff';
+    if (!labelRgb) labelRgb = [14, 165, 233];
+    labelAccentRgb = labelAccentRgb || [250, 204, 21];
+    capRgb = labelRgb;
+  } else if (containerId.startsWith('cup_plastic_dairy')) {
+    shape = 'cup';
+    materialRgb = [255, 255, 255];
+    materialNameRu = 'Пищевой полипропиленовый стакан';
+    materialFinish = 'glossy';
+    closureType = 'peel_foil';
+    labelStyle = 'minimal_band';
+    labelPaperColor = '#f8fafc';
+    if (!labelRgb) labelRgb = [2, 132, 199];
+    capRgb = labelRgb;
+  }
+
+  if (containerId.startsWith('can_alu_')) {
+    materialFinish = 'foil';
+    closureType = 'peel_foil';
+    labelStyle = 'stripe_modern';
+  } else if (containerId.startsWith('can_metal_') || containerId.startsWith('tin_round_')) {
+    materialFinish = 'foil';
+    closureType = containerId.startsWith('tin_round_') ? 'snap_lid' : 'peel_foil';
+    labelStyle = 'classic_crest';
+  } else if (containerId.startsWith('bottle_plastic_')) {
+    if (closureType !== 'dropper_cap') closureType = 'screw_cap';
+    if (liquidId === 'milk' || liquidId === 'dairy_fermented' || containerId === 'detergent_jug_1500' || containerId === 'detergent_bottle_1000') {
+      materialFinish = 'matte';
+    }
+    if (containerId === 'detergent_jug_1500' || containerId === 'detergent_bottle_1000' || liquidId === 'detergent') {
+      labelStyle = 'stripe_modern';
+    } else if (liquidId === 'brake_fluid' || liquidId === 'motor_oil' || liquidId === 'antifreeze') {
+      labelStyle = 'stripe_modern';
+    } else if (liquidId === 'botanical_extract' || liquidId === 'essential_oil') {
+      labelStyle = 'botanical';
+    } else if (liquidId === 'medical_solution') {
+      labelStyle = 'pharma_clinical';
+    }
+  } else if (containerId === 'bottle_med_glass_brown') {
+    closureType = 'dropper_cap';
+    labelStyle = 'pharma_clinical';
+    labelPaperColor = '#f8fafc';
+  } else if (containerId.startsWith('bottle_glass_')) {
+    closureType = 'screw_cap';
+    materialFinish = 'transparent';
+    if (liquidId === 'botanical_extract' || liquidId === 'essential_oil') {
+      labelStyle = 'botanical';
+    } else if (liquidId === 'medical_solution') {
+      labelStyle = 'pharma_clinical';
+    }
+  } else if (containerId.startsWith('jar_spice_')) {
+    closureType = 'snap_lid';
+    labelStyle = 'minimal_band';
+  } else if (containerId.startsWith('jar_glass_')) {
+    closureType = 'screw_cap';
+    labelStyle = liquidId === 'honey' || liquidId === 'jam' ? 'botanical' : 'classic_crest';
   }
 
   const finalShape = existingVisuals?.shape || attributes?.containerVisuals?.shape || shape;
@@ -6658,16 +7185,37 @@ export function resolveContainerVisualAttributes(
       : attributes?.containerVisuals?.labelRgb !== undefined
         ? attributes.containerVisuals.labelRgb
         : labelRgb;
+  const finalCapRgb = existingVisuals?.capRgb || attributes?.containerVisuals?.capRgb || capRgb;
+  const finalFinish = existingVisuals?.materialFinish || attributes?.containerVisuals?.materialFinish || materialFinish;
+  const finalClosure = existingVisuals?.closureType || attributes?.containerVisuals?.closureType || closureType;
+  const finalLabelStyle = existingVisuals?.labelStyle || attributes?.containerVisuals?.labelStyle || labelStyle;
+  const finalCapHex = finalCapRgb ? rgbTupleToCss(finalCapRgb) : undefined;
 
   return {
     shape: finalShape,
     shapeNameRu: existingVisuals?.shapeNameRu || SHAPE_NAMES_RU[finalShape] || 'Классическая',
     materialRgb: finalMaterialRgb,
     materialNameRu: existingVisuals?.materialNameRu || attributes?.containerVisuals?.materialNameRu || materialNameRu,
+    materialFinish: finalFinish,
+    closureType: finalClosure,
+    closureNameRu: existingVisuals?.closureNameRu || attributes?.containerVisuals?.closureNameRu || PACKAGING_CLOSURE_NAMES_RU[finalClosure],
     labelRgb: finalLabelRgb,
     labelAccentRgb: existingVisuals?.labelAccentRgb || attributes?.containerVisuals?.labelAccentRgb || labelAccentRgb,
-    capRgb: existingVisuals?.capRgb || attributes?.containerVisuals?.capRgb || capRgb
+    labelPaperColor: existingVisuals?.labelPaperColor || attributes?.containerVisuals?.labelPaperColor || labelPaperColor || '#f8fafc',
+    labelStyle: finalLabelStyle,
+    labelText: existingVisuals?.labelText || attributes?.containerVisuals?.labelText || labelText,
+    capRgb: finalCapRgb,
+    capColorNameRu: existingVisuals?.capColorNameRu || attributes?.containerVisuals?.capColorNameRu || describeHexColorRu(finalCapHex)
   };
+}
+
+function hashStringDeterministic(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
 }
 
 export function syncItemContainerProperties(item: InventoryItem): void {
@@ -6731,7 +7279,7 @@ export function syncItemContainerProperties(item: InventoryItem): void {
 
   if (cfg?.requiresOpening && !isOpened) {
     item.usable = true;
-  } else if ((item.itemId === 'package_bag' || item.itemId === 'plastic_bag') && (!storage.liquidId || storage.currentMl <= 0)) {
+  } else if ((item.itemId.startsWith('package_bag') || item.itemId.startsWith('plastic_bag')) && (!storage.liquidId || storage.currentMl <= 0)) {
     item.usable = hasSolids;
   } else if (isDiscretePkg && (!storage.liquidId || storage.currentMl <= 0)) {
     item.usable = hasSolids || !isOpened;
@@ -6857,13 +7405,14 @@ export function canCloseFluidContainer(item: InventoryItem | null | undefined): 
   if (cfg.isSealedByDefault) {
     // Only reclosable factory packages (flaps, clips, zip-locks, hinged lids, screw caps) can be re-closed
     return (
-      id === 'tetra_pack_1000' ||
+      id.startsWith('tetra_pack_') ||
       id === 'detergent_jug_1500' ||
       id === 'detergent_bottle_1000' ||
-      id === 'egg_carton_10' ||
-      id === 'egg_carton_quail_18' ||
-      id === 'takeout_box_wok' ||
+      id.startsWith('detergent_box') ||
+      id.startsWith('egg_carton_') ||
+      id.startsWith('takeout_box_') ||
       id === 'candy_pouch' ||
+      id.startsWith('pouch_sealed_snack') ||
       id.startsWith('pelmeni_pack')
     );
   }
