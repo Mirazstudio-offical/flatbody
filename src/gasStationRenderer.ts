@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { Camera, FuelType, GameWorld, GasPumpDispenser, Player, Vehicle } from './types';
 import { FUEL_GRADES, GAS_STATION_CONFIG, FUEL_HOSE_MAX_LENGTH, getPumpNozzleOrigin as pumpNozzleOrigin } from './gasStationSystem';
 import { getVehicleFuelCapPosition } from './vehicleHelpers';

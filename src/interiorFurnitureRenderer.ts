@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // High-detail realistic 90-degree orthographic top-down furniture renderer.
 // Dispatches all 53 interior furniture & appliance types to dedicated domestic
 // and commercial top-down vector renderers with full canvas state isolation.

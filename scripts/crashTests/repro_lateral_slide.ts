@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { makeVehicle, simulate, KMH_TO_PX_S, PX_S_TO_KMH, conv } from './harness';
 for (const mode of ['player', 'ai']) for (const kmh of [20, 50, 100]) {
   const car: any = makeVehicle('sedan', 0, 0, Math.PI / 2, 0);

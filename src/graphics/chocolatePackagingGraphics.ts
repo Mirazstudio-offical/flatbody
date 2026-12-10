@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // Procedural 2D Canvas Models for Artisan & Commercial Chocolate Packaging
 // Realistic crinkled foil pleats, cotton-paper wrapper sleeves with gold foil stamping,
 // crimped flow-pack bars, 3D triangular prisms, kraft tasting envelopes, and velvet gift boxes.

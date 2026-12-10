@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { Building, CarType, DriverArchetype, DriverProfile, GameWorld, Intersection, Pedestrian, PedestrianPath, RoadSegment, RoofLightbarId, Vector2D, Vehicle, VehicleLiveryId, StreetProp } from './types';
 import { CAR_CONFIGS, CAR_PALETTE, createDefaultVehicleDamage, createDefaultFuelSystem, createDefaultEngineState, getVehicleAxleGeometry, PX_S_TO_SPEED_KMH, SPEED_KMH_TO_PX_S } from './vehicleHelpers';
 import { applyPowertrain, buildPowertrainPick } from './powertrainVariants';

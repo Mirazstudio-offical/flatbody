@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 /**
  * Матрица краш-тестов: запуск  npx tsx scripts/crashTests/run_matrix.ts [outJson]
  * CRASH_SRC=<путь к src> — прогнать ту же матрицу на пропатченной копии.

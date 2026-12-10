@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 /**
  * Native mod runtime. Mods execute in the game JavaScript realm and receive live
  * references to the game through `game.core`, `game.host` and browser globals.

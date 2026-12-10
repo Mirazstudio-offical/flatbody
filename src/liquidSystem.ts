@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { InventoryItem, Player, GameWorld, Vehicle, ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes, FluidStainType, PackagingSize, PackagingShape, PackagingMaterialFinish, PackagingClosureType, PackagingLabelStyle } from './types';
 export type { ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes };
 import { sound } from './audio';
@@ -7175,6 +7176,51 @@ export function resolveContainerVisualAttributes(
   } else if (containerId.startsWith('jar_glass_')) {
     closureType = 'screw_cap';
     labelStyle = liquidId === 'honey' || liquidId === 'jam' ? 'botanical' : 'classic_crest';
+  }
+
+  // Stable base presets for empty unified containers. Filled legacy products can still
+  // override these through their substance attributes or explicit containerVisuals.
+  if (!liquidId && !attributes?.containerVisuals && !existingVisuals) {
+    if (containerId.startsWith('jar_glass_')) {
+      shape = containerId.endsWith('small') ? 'hexagonal' : containerId.endsWith('large') ? 'barrel' : 'classic';
+      materialRgb = [209, 230, 222]; materialNameRu = 'Прозрачное толстостенное стекло';
+      capRgb = [180, 83, 9]; labelRgb = [234, 179, 8]; labelAccentRgb = [120, 53, 15];
+      materialFinish = 'transparent'; closureType = 'screw_cap'; labelStyle = 'classic_crest';
+    } else if (containerId.startsWith('can_metal_')) {
+      shape = 'classic'; materialRgb = [148, 163, 184]; materialNameRu = 'Лакированная жесть';
+      capRgb = [203, 213, 225]; labelRgb = [185, 28, 28]; labelAccentRgb = [254, 243, 199];
+      materialFinish = 'foil'; closureType = 'peel_foil'; labelStyle = 'stripe_modern';
+    } else if (containerId.startsWith('bottle_plastic_')) {
+      materialRgb = [186, 230, 253]; materialNameRu = 'Прозрачный пищевой ПЭТ';
+      capRgb = [37, 99, 235]; labelRgb = [2, 132, 199]; labelAccentRgb = [255, 255, 255];
+      materialFinish = 'transparent'; closureType = 'screw_cap'; labelStyle = 'minimal_band';
+    } else if (containerId.startsWith('bottle_glass_') || containerId === 'glass_bottle_500') {
+      materialRgb = [187, 247, 208]; materialNameRu = 'Бутылочное стекло';
+      capRgb = [22, 101, 52]; labelRgb = [21, 128, 61]; labelAccentRgb = [254, 252, 232];
+      materialFinish = 'transparent'; closureType = 'screw_cap'; labelStyle = 'minimal_band';
+    } else if (containerId.startsWith('canister_')) {
+      const metal = containerId === 'canister_metal_20l';
+      shape = 'classic'; materialRgb = metal ? [100, 116, 139] : [34, 139, 74];
+      materialNameRu = metal ? 'Окрашенная штампованная сталь' : 'Ударопрочный HDPE';
+      capRgb = metal ? [30, 41, 59] : [22, 101, 52]; labelRgb = metal ? [185, 28, 28] : [234, 179, 8];
+      labelAccentRgb = [255, 255, 255]; materialFinish = metal ? 'matte' : 'matte';
+      closureType = 'screw_cap'; labelStyle = 'stripe_modern';
+    } else if (containerId === 'thermos') {
+      shape = 'classic'; materialRgb = [148, 163, 184]; materialNameRu = 'Шлифованная нержавеющая сталь';
+      capRgb = [51, 65, 85]; labelRgb = null; materialFinish = 'foil'; closureType = 'screw_cap'; labelStyle = 'minimal_band';
+    } else if (containerId === 'paper_cup') {
+      shape = 'classic'; materialRgb = [250, 245, 235]; materialNameRu = 'Ламинированный стаканный картон';
+      capRgb = [255, 255, 255]; labelRgb = [180, 83, 9]; labelAccentRgb = [255, 255, 255];
+      materialFinish = 'matte'; closureType = 'none'; labelStyle = 'stripe_modern';
+    } else if (containerId.startsWith('can_alu_')) {
+      shape = 'classic'; materialRgb = [203, 213, 225]; materialNameRu = 'Печатный алюминий';
+      capRgb = [148, 163, 184]; labelRgb = [220, 38, 38]; labelAccentRgb = [255, 255, 255];
+      materialFinish = 'foil'; closureType = 'peel_foil'; labelStyle = 'stripe_modern';
+    } else if (containerId === 'tetra_pack_1000') {
+      shape = 'square'; materialRgb = [248, 250, 252]; materialNameRu = 'Многослойный ламинированный картон';
+      capRgb = [37, 99, 235]; labelRgb = [2, 132, 199]; labelAccentRgb = [255, 255, 255];
+      materialFinish = 'matte'; closureType = 'screw_cap'; labelStyle = 'minimal_band';
+    }
   }
 
   const finalShape = existingVisuals?.shape || attributes?.containerVisuals?.shape || shape;

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // --- CRANE OUTRIGGERS: four legs, each with a beam and a vertical jack ---
 // The chassis is treated as a rigid plane resting on its four wheels and on every pad that has reached the ground.
 // Heights come from the real terrain relief, so the roll and pitch it produces are the ones the bubble level shows.

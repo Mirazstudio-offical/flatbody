@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { SimResult, Vehicle, conv, movingAvg, dmgModel, PX_S_TO_KMH, M_PER_PX } from './harness';
 
 export interface VehMetrics {

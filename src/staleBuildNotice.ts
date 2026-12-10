@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // После нового деплоя хешированные чанки старой версии пропадают с сервера.
 // Автоперезагрузка стёрла бы несохранённый прогресс, поэтому показываем плашку
 // и даём игроку перезагрузить страницу самому.

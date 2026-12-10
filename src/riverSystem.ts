@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // --- RIVER SYSTEM: CATMULL-ROM SPLINE, ASYMMETRIC THALWEG BATHYMETRY, FLUID DYNAMICS & OPTICAL HYDROLOGY ---
 // Defines the northern river "Быстрица", organic spline riverbeds, helicoidal bend bathymetry,
 // Beer-Lambert optical absorption, cellular sunlight caustics, dispersive capillary-gravity wave rings,

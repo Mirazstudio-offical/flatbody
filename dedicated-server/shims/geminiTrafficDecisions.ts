@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // Headless Gemini traffic decisions shim for Node.js dedicated server (built-in deterministic AI runs directly)
 export type GeminiTrafficManeuver =
   | 'accelerate'

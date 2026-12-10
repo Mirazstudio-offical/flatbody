@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 export type TimeOfDay = 'morning' | 'day' | 'sunset' | 'night';
 /** Surface name as returned by getSurfaceTypeAt (open string: the set of surfaces is defined in physics.ts). */
 export type SurfaceType = string;

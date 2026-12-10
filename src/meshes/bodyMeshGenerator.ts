@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { BeamLinkType, BeamNodeType, BeamTemplate, NodeTemplate, VehicleNodeBeamDefinition, Vehicle } from '../types';
 import { getVehicleBasePolygon } from '../vehicleArchetypes';
 

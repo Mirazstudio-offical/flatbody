@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // --- CONTINUOUS ECOLOGICAL BIOME SIMULATION & ECOTONE BLENDING SYSTEM ---
 // First-principles geographic simulation: moisture gradients, elevation,
 // organic ecotones (лесостепь, полупустыня), and continuous soil transitions.

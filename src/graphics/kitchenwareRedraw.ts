@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // High-Detail Attribute-Driven Procedural 2.5D Studio Canvas Models for Unified Kitchenware
 // Renders unified items (pot, saute_pan, frying_pan, kettle, plate, bowl, mug, cup, spoon, fork, kitchen_knife)
 // dynamically from their KitchenwareAttributes (material, capacity, shape, color, accentColor, pattern).

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // --- REALISTIC RAILWAY INFRASTRUCTURE & TEXTURES RENDERER ---
 // Renders ultra-realistic railway ballast prisms, concrete/wooden sleepers with tie-plates,
 // mirror-polished steel rails with rust web patina, authentic switch turnouts with point machines,
