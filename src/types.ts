@@ -1650,6 +1650,7 @@ export interface MapShopCatalogEntry {
   rollingPinAttributes?: Partial<RollingPinAttributes>;
   isOpen?: boolean;
   labelColor?: string;
+  labelColorNameRu?: string;
   labelAccentColor?: string;
   labelPaperColor?: string;
   labelStyle?: PackagingLabelStyle;
@@ -2601,6 +2602,14 @@ export type PackagingShape =
   | 'wicker_basket'    // Плетёное ивовое/берестяное лукошко
   | 'dropper_bottle'   // Аптечный флакон-капельница
   | 'square_bottle'    // Квадратный/прямоугольный флакон
+  | 'pet_bottle'       // Пластиковая бутылка ПЭТ
+  | 'glass_bottle'     // Стеклянная бутылка
+  | 'jerrycan'         // Канистра с ручкой
+  | 'thermos_flask'    // Вакуумный термос
+  | 'paper_cup'        // Бумажный стаканчик
+  | 'glass_jar'        // Стеклянная банка
+  | 'tin_can'          // Жестяная консервная банка
+  | 'cloth_sack'       // Тканевый / джутовый мешок
   | 'alu_can';         // Алюминиевая банка с ключом
 
 export type PackagingMaterialFinish =
@@ -2997,6 +3006,8 @@ export interface ContainerVisualAttributes {
   closureNameRu?: string;
   /** Цвет этикетки в формате RGB [R, G, B] (или null, если этикетки нет) */
   labelRgb: [number, number, number] | null;
+  /** Название цвета этикетки на русском языке */
+  labelColorNameRu?: string;
   /** Дополнительный акцентный цвет этикетки в формате RGB [R, G, B] */
   labelAccentRgb?: [number, number, number];
   /** Цвет бумаги/подложки этикетки в hex */
@@ -3028,6 +3039,8 @@ export interface UnifiedVisualAttributes {
   accentColor?: string;
   /** Цвет этикетки в hex/CSS */
   labelColor?: string;
+  /** Локализованный цвет этикетки */
+  labelColorNameRu?: string;
   /** Акцентный цвет этикетки в hex/CSS */
   labelAccentColor?: string;
   /** Цвет бумаги/фона этикетки в hex/CSS */
@@ -3040,6 +3053,8 @@ export interface UnifiedVisualAttributes {
   labelText?: string;
   /** Фактура материала упаковки */
   materialFinish?: PackagingMaterialFinish;
+  /** Локализованная фактура материала упаковки */
+  materialFinishNameRu?: string;
   /** Тип застёжки/крышки */
   closureType?: PackagingClosureType;
   /** Локализованный тип застёжки/крышки */
@@ -3110,6 +3125,7 @@ export interface UnifiedAttributes {
   packagingShape?: PackagingShape;
   packagingShapeNameRu?: string;
   materialFinish?: PackagingMaterialFinish;
+  materialFinishNameRu?: string;
   materialNameRu?: string;
   closureType?: PackagingClosureType;
   closureNameRu?: string;
@@ -3118,6 +3134,7 @@ export interface UnifiedAttributes {
   containerTintColor?: string;
   containerAccentColor?: string;
   labelColor?: string;
+  labelColorNameRu?: string;
   labelAccentColor?: string;
   labelPaperColor?: string;
   labelStyle?: PackagingLabelStyle;
@@ -3821,6 +3838,7 @@ export interface InventoryItem {
   tornItemId?: string;              // Item ID of torn leftover packaging (e.g. vacuum_pack_small_torn)
   isTransparentPackaging?: boolean; // Whether the inner contents are visible through transparent packaging
   labelColor?: string;              // Brand seal label / sticker color (hex or CSS color) for paper/plastic packaging
+  labelColorNameRu?: string;        // Russian display name of label color
   labelAccentColor?: string;        // Secondary label accent color (hex)
   labelPaperColor?: string;         // Label background/paper color (hex)
   labelStyle?: PackagingLabelStyle; // Graphic label layout style
@@ -3833,6 +3851,7 @@ export interface InventoryItem {
   packagingShape?: PackagingShape;  // Physical shape/silhouette of packaging
   packagingShapeNameRu?: string;    // Russian display name of packaging shape
   materialFinish?: PackagingMaterialFinish; // Surface finish (kraft, matte, glossy, foil, frosted, transparent, pulp, wicker)
+  materialFinishNameRu?: string;    // Russian display name of surface finish
   materialNameRu?: string;          // Russian display name of packaging material finish
   closureType?: PackagingClosureType; // Closure/lid/seal type (zip_lock, wire_twist, snap_lid, dropper_cap, heat_seal, etc.)
   closureNameRu?: string;           // Russian display name of closure/lid mechanism

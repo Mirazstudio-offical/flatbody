@@ -158,6 +158,7 @@ import {
   drainLiquidFromContainer,
   isFluidStorageDryForm,
   PACKAGING_SIZE_NAMES_RU,
+  PACKAGING_SHAPE_NAMES_RU,
   PACKAGING_MATERIAL_FINISH_NAMES_RU,
   PACKAGING_CLOSURE_NAMES_RU,
   PACKAGING_LABEL_STYLE_NAMES_RU,
@@ -303,7 +304,7 @@ export const CANDY_PACKAGING_SHAPE_NAMES_RU: Record<CandyPackagingShape, string>
 
 export function getCandyPackagingShapeNameRu(shape?: CandyPackagingShape): string {
   if (!shape) return 'Стандартная упаковка';
-  return CANDY_PACKAGING_SHAPE_NAMES_RU[shape] || 'Пластиковая упаковка';
+  return CANDY_PACKAGING_SHAPE_NAMES_RU[shape] || PACKAGING_SHAPE_NAMES_RU[shape] || 'Пластиковая упаковка';
 }
 
 export const GUMMY_SHAPE_NAMES_RU: Record<GummyCandyShape, string> = {
@@ -844,10 +845,14 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     maxContainedWeightKg: 6.0,
     packagingSize: 'small',
     packagingShape: 'tshirt_carrier',
+    packagingShapeNameRu: 'Пакет-майка с петлевыми ручками',
     materialFinish: 'frosted',
     closureType: 'open_handles',
     containerTintColor: '#f8fafc',
+    containerAccentColor: '#dbeafe',
     labelColor: '#2563eb',
+    labelAccentColor: '#60a5fa',
+    labelPaperColor: '#ffffff',
     labelStyle: 'minimal_band',
     labelText: 'МАРКЕТ'
   },
@@ -870,10 +875,14 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     maxContainedWeightKg: 12.0,
     packagingSize: 'medium',
     packagingShape: 'tshirt_carrier',
+    packagingShapeNameRu: 'Пакет-майка с петлевыми ручками',
     materialFinish: 'frosted',
     closureType: 'open_handles',
     containerTintColor: '#f8fafc',
-    labelColor: '#2563eb',
+    containerAccentColor: '#e2e8f0',
+    labelColor: '#0284c7',
+    labelAccentColor: '#facc15',
+    labelPaperColor: '#ffffff',
     labelStyle: 'stripe_modern',
     labelText: 'МАГАЗИН'
   },
@@ -896,10 +905,14 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     maxContainedWeightKg: 18.0,
     packagingSize: 'large',
     packagingShape: 'tshirt_carrier',
+    packagingShapeNameRu: 'Пакет-майка с петлевыми ручками',
     materialFinish: 'frosted',
     closureType: 'open_handles',
     containerTintColor: '#eff6ff',
+    containerAccentColor: '#bfdbfe',
     labelColor: '#1d4ed8',
+    labelAccentColor: '#f59e0b',
+    labelPaperColor: '#ffffff',
     labelStyle: 'stripe_modern',
     labelText: 'ОПТ-МАРКЕТ'
   },
@@ -1703,7 +1716,21 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     volume: 0.8,
     usable: true,
     leftoverId: 'sack_empty',
-    leftoverNameRu: 'Пустой мешок'},
+    leftoverNameRu: 'Пустой мешок',
+    packagingSize: 'small',
+    packagingShape: 'cloth_sack',
+    packagingShapeNameRu: 'Плотный мешок с завязкой',
+    materialFinish: 'kraft',
+    closureType: 'wire_twist',
+    capColor: '#fef08a',
+    containerTintColor: '#b45309',
+    containerAccentColor: '#d9a05b',
+    labelColor: '#78350f',
+    labelAccentColor: '#ca8a04',
+    labelPaperColor: '#fef3c7',
+    labelStyle: 'kraft_stamp',
+    labelText: 'ПЕСОК 1КГ'
+  },
   sack_empty: {
     itemId: 'sack_empty',
     name: 'Empty Burlap Sack (1L)',
@@ -1722,8 +1749,16 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     maxContainedItemVolumeL: 0.9,
     maxContainedWeightKg: 2.5,
     packagingSize: 'small',
+    packagingShape: 'cloth_sack',
+    packagingShapeNameRu: 'Джутовый мешок',
     materialFinish: 'kraft',
-    closureType: 'wire_twist'
+    closureType: 'wire_twist',
+    capColor: '#fef08a',
+    containerTintColor: '#b45309',
+    containerAccentColor: '#d9a05b',
+    labelColor: '#78350f',
+    labelStyle: 'kraft_stamp',
+    labelText: 'МЕШКОВИНА'
   },
   rag: {
     itemId: 'rag',
@@ -7482,9 +7517,9 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
   if (labelText && !item.labelText) item.labelText = labelText;
   if (containerAccentColor && !item.containerAccentColor) item.containerAccentColor = containerAccentColor;
 
-  if (materialFinish && !visuals.materialFinish) {
-    visuals.materialFinish = materialFinish;
-    if (!visuals.materialFinishNameRu) visuals.materialFinishNameRu = PACKAGING_MATERIAL_FINISH_NAMES_RU[materialFinish] || materialFinish;
+  if (materialFinish && !visuals.materialFinish) visuals.materialFinish = materialFinish;
+  if (materialFinish && !visuals.materialFinishNameRu) {
+    visuals.materialFinishNameRu = PACKAGING_MATERIAL_FINISH_NAMES_RU[materialFinish] || materialFinish;
   }
   if (closureType && !visuals.closureType) {
     visuals.closureType = closureType;
