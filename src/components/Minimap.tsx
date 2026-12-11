@@ -7,7 +7,7 @@ import { MAP_COLORS as C, MAP_FONT, GROUP_COLORS, formatDistance } from '../map/
 import { collectLandmarks } from '../map/landmarks';
 import { hasFlatbodyStatics } from '../worldBounds';
 import {
-  drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals,
+  drawTerrain, drawRoads, drawRails, drawBuildings, drawDriveways, drawParkings, drawSignals,
   drawRoute, drawDestination, drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, drawPin, type View
 } from '../map/mapDraw';
 import { onlineManager } from '../onlineSystem';
@@ -190,6 +190,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
           drawTerrain(sCtx, world, px, builtinPlaces);
           drawRoads(sCtx, world, cacheView, px, rng < 900);
           drawRails(sCtx, world, cacheView, px);
+          drawDriveways(sCtx, world, cacheView, px);
           drawParkings(sCtx, world, cacheView, px, false);
           drawBuildings(sCtx, world, cacheView, px);
           sCtx.restore();

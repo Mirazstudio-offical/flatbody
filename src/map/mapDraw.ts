@@ -217,6 +217,18 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, world: GameWorld, v
   }
 }
 
+/** Driveways and ramps joining parking lots and courtyards to the street. Drawn in the road palette so the join reads as one surface. */
+export function drawDriveways(ctx: CanvasRenderingContext2D, world: GameWorld, v: View, px: number) {
+  const list = world.driveways;
+  if (!list) return;
+  for (const d of list) {
+    if (d.x + d.width < v.minX || d.x > v.maxX || d.y + d.height < v.minY || d.y > v.maxY) continue;
+    ctx.fillStyle = d.type === 'dirt' ? C.roadDirt : d.type === 'gravel' ? C.roadGravel : C.roadAsphalt;
+    ctx.fillRect(d.x, d.y, d.width, d.height);
+  }
+  void px;
+}
+
 export function drawParkings(ctx: CanvasRenderingContext2D, world: GameWorld, v: View, px: number, label: boolean) {
   for (const p of world.parkings) {
     if (p.x + p.width < v.minX || p.x > v.maxX || p.y + p.height < v.minY || p.y > v.maxY) continue;
