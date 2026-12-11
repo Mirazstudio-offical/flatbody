@@ -13,7 +13,7 @@ import {
   MAP_COLORS as C, MAP_FONT, GROUP_COLORS, GROUP_LABELS, formatDistance, formatEta, type MapMarkerGroup
 } from '../map/mapTheme';
 import {
-  drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
+  drawTerrain, drawRoads, drawRails, drawBuildings, drawDriveways, drawParkings, drawSignals, drawRoute, drawDestination,
   drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, remotePlayerMapPos, drawPin, type View
 } from '../map/mapDraw';
 import { getWorldBounds } from '../worldBounds';
@@ -199,6 +199,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
 
       drawRoads(ctx, world, view_, px, z > 0.1);
       drawRails(ctx, world, view_, px);
+      drawDriveways(ctx, world, view_, px);
       drawParkings(ctx, world, view_, px, z > 0.3);
       drawBuildings(ctx, world, view_, px);
       if (z > 0.12) drawSignals(ctx, world, view_, px);

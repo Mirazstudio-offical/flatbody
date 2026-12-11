@@ -2148,6 +2148,76 @@ export class GameRenderer {
   }
 
   // --- ROADS, MARKINGS & CROSSWALKS ---
+  /**
+   * Arms of a roundabout: straight roads whose end sits on the ring. Each gets a filled approach under the ring and a
+   * pair of curb-return flares (fillet tangent to the road edge and to the ring), so the road widens smoothly into it.
+   */
+  private drawRoundaboutEntries(
+    ctx: CanvasRenderingContext2D,
+    rb: { x: number; y: number; radius: number; innerRadius: number },
+    roads: RoadSegment[],
+    surfWet: number,
+    isFrozenGround: boolean
+  ): Array<{ ang: number; half: number }> {
+    const R = rb.radius;
+    const mouths: Array<{ ang: number; half: number }> = [];
+    for (const road of roads) {
+      if (road.isRoundabout || road.direction === 'curved' || (road.curvePoints && road.curvePoints.length > 1)) continue;
+      if (road.direction !== 'horizontal' && road.direction !== 'vertical') continue;
+      const ends: Array<[number, number, number, number]> = [
+        [road.x1, road.y1, road.x2, road.y2],
+        [road.x2, road.y2, road.x1, road.y1]
+      ];
+      for (const [ex, ey, ox, oy] of ends) {
+        const dist = Math.hypot(ex - rb.x, ey - rb.y);
+        if (dist > R + 6 || dist < R - 30) continue;
+        // direction from ring centre towards the far end of the road
+        const ang = Math.atan2(oy - rb.y, ox - rb.x);
+        const hw = road.width / 2;
+        if (hw >= R - 8) continue;
+        const Rf = Math.max(14, Math.min(84, road.width * 0.42));
+        const fcx = Math.sqrt((R + Rf) * (R + Rf) - (hw + Rf) * (hw + Rf));
+        const fcy = hw + Rf;
+        const ex2 = Math.sqrt(R * R - hw * hw);
+        const k = R / (R + Rf);
+        const pattern = road.isDirt ? GameRenderer.getDirtPattern(ctx) : GameRenderer.getAsphaltPattern(ctx);
+        mouths.push({ ang, half: Math.asin(Math.min(1, hw / (R - 1))) });
+
+        ctx.save();
+        ctx.translate(rb.x, rb.y);
+        ctx.rotate(ang);
+        for (const side of [1, -1]) {
+          ctx.save();
+          if (side < 0) ctx.scale(1, -1);
+          const flare = new Path2D();
+          flare.moveTo(ex2 - 2, hw);
+          flare.lineTo(fcx, hw);
+          flare.arc(fcx, fcy, Rf, -Math.PI / 2, Math.atan2(-fcy, -fcx), true);
+          flare.arc(0, 0, R, Math.atan2(fcy, fcx), Math.atan2(hw, ex2), true);
+          flare.closePath();
+          ctx.fillStyle = pattern;
+          ctx.fill(flare);
+          if (surfWet > 0.10 && !isFrozenGround) {
+            ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
+            ctx.fill(flare);
+          }
+          // curb lip along the fillet only
+          ctx.strokeStyle = 'rgba(20, 22, 26, 0.45)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(fcx, fcy, Rf + 1, -Math.PI / 2, Math.atan2(-fcy, -fcx), true);
+          ctx.stroke();
+          ctx.restore();
+        }
+        // approach apron: fills the notch between the square road end and the circular ring
+        ctx.fillStyle = pattern;
+        ctx.fillRect(Math.sqrt(Math.max(0, rb.innerRadius * rb.innerRadius - 0)), -hw, fcx - rb.innerRadius + 3, hw * 2);
+        ctx.restore();
+      }
+    }
+    return mouths;
+  }
+
   private renderRoadsAndMarkings(
     ctx: CanvasRenderingContext2D,
     world: GameWorld,
@@ -3003,6 +3073,10 @@ export class GameRenderer {
         if (rb.x + pad < minX || rb.x - pad > maxX || rb.y + pad < minY || rb.y - pad > maxY) continue;
 
         ctx.save();
+        // 0. Entries: each arriving road is carried right up to the ring (closes the corner voids left by its
+        //    square end) and opens into the ring through curb-return flares instead of meeting it at a hard angle
+        const mouths = this.drawRoundaboutEntries(ctx, rb, roads, surfWet, isFrozenGround);
+
         // 1. Outer paved asphalt disc
         ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
         ctx.beginPath();
@@ -3019,9 +3093,25 @@ export class GameRenderer {
         // 2. Subtle dark curb lip + outer white edge marking
         ctx.strokeStyle = 'rgba(20, 22, 26, 0.45)';
         ctx.lineWidth = 3;
-        ctx.beginPath();
-        safeArc(ctx, rb.x, rb.y, rb.radius - 1, 0, Math.PI * 2);
-        ctx.stroke();
+        {
+          // the curb lip is interrupted where a road opens into the ring
+          const TAU = Math.PI * 2;
+          const norm = (a: number) => ((a % TAU) + TAU) % TAU;
+          const gaps = mouths.map(m => ({ a: norm(m.ang - m.half), b: norm(m.ang + m.half) })).sort((p, q) => p.a - q.a);
+          ctx.beginPath();
+          if (gaps.length === 0) {
+            safeArc(ctx, rb.x, rb.y, rb.radius - 1, 0, TAU);
+          } else {
+            for (let gi = 0; gi < gaps.length; gi++) {
+              const from = gaps[gi].b;
+              let to = gaps[(gi + 1) % gaps.length].a;
+              if (to <= from) to += TAU;
+              ctx.moveTo(rb.x + Math.cos(from) * (rb.radius - 1), rb.y + Math.sin(from) * (rb.radius - 1));
+              safeArc(ctx, rb.x, rb.y, rb.radius - 1, from, to);
+            }
+          }
+          ctx.stroke();
+        }
 
         // 3. Circulating tire wear & dashed white lane divider (for 2-lane roundabouts)
         const ringWidth = rb.radius - rb.innerRadius;
@@ -3689,22 +3779,47 @@ export class GameRenderer {
           const shoulderW = 10;
 
           ctx.fillStyle = '#4a443a'; // Natural dusty gravel/crushed stone shoulder
+          // The strip is interrupted wherever a junction box or another road crosses it, so side roads open
+          // straight onto the carriageway instead of being cut off by a ribbon of gravel
+          const boxes = world.intersections || [];
+          const cuts = (lo: number, hi: number, stripLo: number, stripHi: number) => {
+            let spans: Array<[number, number]> = [[lo, hi]];
+            const sub = (c0: number, c1: number) => {
+              const next: Array<[number, number]> = [];
+              for (const [u, v] of spans) {
+                if (c1 <= u || c0 >= v) { next.push([u, v]); continue; }
+                if (c0 > u) next.push([u, c0]);
+                if (c1 < v) next.push([c1, v]);
+              }
+              spans = next;
+            };
+            for (const it of boxes) {
+              const ihw = it.width / 2;
+              const ihh = it.height / 2;
+              if (isHoriz) {
+                if (it.y + ihh > stripLo && it.y - ihh < stripHi) sub(it.x - ihw - 4, it.x + ihw + 4);
+              } else if (it.x + ihw > stripLo && it.x - ihw < stripHi) {
+                sub(it.y - ihh - 4, it.y + ihh + 4);
+              }
+            }
+            return spans.filter(([u, v]) => v - u > 2);
+          };
           if (isHoriz) {
             const top = road.y1 - halfW;
             const bottom = road.y1 + halfW;
             if (!(road.x2 < minX || road.x1 > maxX || bottom + shoulderW < minY || top - shoulderW > maxY)) {
-              // Top shoulder strip
-              ctx.fillRect(road.x1, top - shoulderW, road.x2 - road.x1, shoulderW);
-              // Bottom shoulder strip
-              ctx.fillRect(road.x1, bottom, road.x2 - road.x1, shoulderW);
+              for (const [u, v] of cuts(road.x1, road.x2, top - shoulderW, top)) ctx.fillRect(u, top - shoulderW, v - u, shoulderW);
+              for (const [u, v] of cuts(road.x1, road.x2, bottom, bottom + shoulderW)) ctx.fillRect(u, bottom, v - u, shoulderW);
 
               // Coarse gravel stones along shoulder
               ctx.fillStyle = 'rgba(165, 155, 140, 0.45)';
+              const topSpans = cuts(road.x1, road.x2, top - shoulderW, top);
+              const botSpans = cuts(road.x1, road.x2, bottom, bottom + shoulderW);
               for (let sx = road.x1 + 12; sx < road.x2; sx += 48) {
                 const seed = ((Math.floor(sx * 98765) ^ Math.floor(top * 54321)) >>> 0) % 5;
                 if (seed < 3) {
-                  ctx.fillRect(sx, top - shoulderW + 2, 4, 3);
-                  ctx.fillRect(sx + 20, bottom + shoulderW - 5, 5, 3);
+                  if (topSpans.some(([u, v]) => sx >= u && sx + 4 <= v)) ctx.fillRect(sx, top - shoulderW + 2, 4, 3);
+                  if (botSpans.some(([u, v]) => sx + 20 >= u && sx + 25 <= v)) ctx.fillRect(sx + 20, bottom + shoulderW - 5, 5, 3);
                 }
               }
             }
@@ -3712,18 +3827,18 @@ export class GameRenderer {
             const left = road.x1 - halfW;
             const right = road.x1 + halfW;
             if (!(right + shoulderW < minX || left - shoulderW > maxX || road.y2 < minY || road.y1 > maxY)) {
-              // Left shoulder strip
-              ctx.fillRect(left - shoulderW, road.y1, shoulderW, road.y2 - road.y1);
-              // Right shoulder strip
-              ctx.fillRect(right, road.y1, shoulderW, road.y2 - road.y1);
+              for (const [u, v] of cuts(road.y1, road.y2, left - shoulderW, left)) ctx.fillRect(left - shoulderW, u, shoulderW, v - u);
+              for (const [u, v] of cuts(road.y1, road.y2, right, right + shoulderW)) ctx.fillRect(right, u, shoulderW, v - u);
 
               // Coarse gravel stones
               ctx.fillStyle = 'rgba(165, 155, 140, 0.45)';
+              const leftSpans = cuts(road.y1, road.y2, left - shoulderW, left);
+              const rightSpans = cuts(road.y1, road.y2, right, right + shoulderW);
               for (let sy = road.y1 + 12; sy < road.y2; sy += 48) {
                 const seed = ((Math.floor(sy * 98765) ^ Math.floor(left * 54321)) >>> 0) % 5;
                 if (seed < 3) {
-                  ctx.fillRect(left - shoulderW + 2, sy, 3, 4);
-                  ctx.fillRect(right + shoulderW - 5, sy + 20, 3, 5);
+                  if (leftSpans.some(([u, v]) => sy >= u && sy + 4 <= v)) ctx.fillRect(left - shoulderW + 2, sy, 3, 4);
+                  if (rightSpans.some(([u, v]) => sy + 20 >= u && sy + 25 <= v)) ctx.fillRect(right + shoulderW - 5, sy + 20, 3, 5);
                 }
               }
             }
@@ -5255,12 +5370,10 @@ export class GameRenderer {
     maxX: number,
     maxY: number
   ) {
-    if (!world.driveways) return;
     const pad = 64;
-    const visible = world.driveways.filter(dw =>
+    const visible = (world.driveways || []).filter(dw =>
       dw.x + dw.width >= minX - pad && dw.x <= maxX + pad && dw.y + dw.height >= minY - pad && dw.y <= maxY + pad
     );
-    if (visible.length === 0) return;
 
     // Group by surface so that touching driveways merge into one smooth shape
     const groups: Record<'dirt' | 'gravel', PaveRect[]> = { dirt: [], gravel: [] };
@@ -5310,25 +5423,52 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Asphalt driveways (ramps, connections) are drawn together with the parking lots they serve,
-    // see renderParkings, so that the joint between them is one smooth shape
+    // Asphalt driveways and the parking lots they serve are one merged shape, drawn BEFORE the roads
+    // so that the road surface and its markings always stay on top of any ramp overlap.
+    const paved: PaveRect[] = [];
+    for (const pk of world.parkings) {
+      if (pk.x + pk.width < minX - pad || pk.x > maxX + pad || pk.y + pk.height < minY - pad || pk.y > maxY + pad) continue;
+      if (this.parkingOverlapsRoad(pk, world)) continue;
+      paved.push({ x: pk.x, y: pk.y, w: pk.width, h: pk.height });
+    }
+    for (const dw of visible) {
+      if (dw.type === 'dirt' || dw.type === 'gravel') continue;
+      paved.push({ x: dw.x, y: dw.y, w: dw.width, h: dw.height });
+    }
+    if (paved.length > 0) {
+      drawPavedGroup(ctx, paved, { radius: 12, fillet: 14, fill: '#32343a', outline: '#475569', outlineWidth: 2 });
+    }
+  }
+
+  /** True when a parking lot sits (substantially) on a straight road, so it has to be painted after the roads. */
+  private parkingOverlapsRoad(pk: { x: number; y: number; width: number; height: number }, world: GameWorld): boolean {
+    for (const r of world.roads) {
+      if (r.curvePoints && r.curvePoints.length > 1) continue;
+      if (r.direction !== 'horizontal' && r.direction !== 'vertical') continue;
+      const hw = r.width / 2;
+      const rx = Math.min(r.x1, r.x2) - (r.direction === 'vertical' ? hw : 0);
+      const ry = Math.min(r.y1, r.y2) - (r.direction === 'horizontal' ? hw : 0);
+      const rw = Math.abs(r.x2 - r.x1) + (r.direction === 'vertical' ? r.width : 0);
+      const rh = Math.abs(r.y2 - r.y1) + (r.direction === 'horizontal' ? r.width : 0);
+      const ox = Math.min(pk.x + pk.width, rx + rw) - Math.max(pk.x, rx);
+      const oy = Math.min(pk.y + pk.height, ry + rh) - Math.max(pk.y, ry);
+      if (ox > 14 && oy > 14) return true;
+    }
+    return false;
   }
 
   // --- PARKING LOTS ---
   private renderParkings(ctx: CanvasRenderingContext2D, world: GameWorld, minX: number, minY: number, maxX: number, maxY: number) {
     // 1. Asphalt surface with curb trim, drawn as one merged shape so that adjoining lots do not
     //    leave hard right-angle notches (rounded outer corners, filleted inner corners)
+    // Lots sitting on a road are painted after the roads; all others were merged with their driveways in renderStaticDriveways
     const pad = 48;
-    const lots = world.parkings.filter(pk =>
-      pk.x + pk.width >= minX - pad && pk.x <= maxX + pad && pk.y + pk.height >= minY - pad && pk.y <= maxY + pad
-    );
-    const paved: PaveRect[] = lots.map(pk => ({ x: pk.x, y: pk.y, w: pk.width, h: pk.height }));
-    for (const dw of world.driveways || []) {
-      if (dw.type === 'dirt' || dw.type === 'gravel') continue;
-      if (dw.x + dw.width < minX - pad || dw.x > maxX + pad || dw.y + dw.height < minY - pad || dw.y > maxY + pad) continue;
-      paved.push({ x: dw.x, y: dw.y, w: dw.width, h: dw.height });
+    const onRoad: PaveRect[] = [];
+    for (const pk of world.parkings) {
+      if (pk.x + pk.width < minX - pad || pk.x > maxX + pad || pk.y + pk.height < minY - pad || pk.y > maxY + pad) continue;
+      if (this.parkingOverlapsRoad(pk, world)) onRoad.push({ x: pk.x, y: pk.y, w: pk.width, h: pk.height });
     }
-    drawPavedGroup(ctx, paved, { radius: 12, fillet: 14, fill: '#32343a', outline: '#475569', outlineWidth: 2 });
+    if (onRoad.length > 0) drawPavedGroup(ctx, onRoad, { radius: 12, fillet: 14, fill: '#32343a', outline: '#475569', outlineWidth: 2 });
 
     for (const pk of world.parkings) {
       if (pk.x + pk.width < minX || pk.x > maxX || pk.y + pk.height < minY || pk.y > maxY) continue;
