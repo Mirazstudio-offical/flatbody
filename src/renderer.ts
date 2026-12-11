@@ -6,6 +6,7 @@ import {
   Camera, 
   GameWorld, 
   GroundItem,
+  Intersection,
   Pedestrian, 
   Player, 
   Puddle,
@@ -162,6 +163,10 @@ import {
   renderDetailedPlayerHead,
 } from './humanRenderer';
 import { getOutsideTemperature } from './physics';
+import { addCurbReturn, addCurbReturnArc, addPavedUnionPath, addRoundedRect, drawPavedGroup, type PaveRect } from './pavedShapes';
+
+type SurfaceKind = 'asphalt' | 'dirt' | 'gravel';
+interface IntersectionArm { width: number; surface: SurfaceKind; }
 
 interface CloudShadowLobe {
   relX: number;
@@ -2037,6 +2042,111 @@ export class GameRenderer {
     TerrainRenderer.renderGround(ctx, world, minX, minY, maxX, maxY);
   }
 
+  // --- INTERSECTION HELPERS ---
+  /** Which sides of an intersection have a road attached, with its width and surface. */
+  private static detectIntersectionArms(
+    inter: Intersection,
+    roads: Road[]
+  ): { N?: IntersectionArm; S?: IntersectionArm; W?: IntersectionArm; E?: IntersectionArm } {
+    const halfW = inter.width / 2;
+    const halfH = inter.height / 2;
+    const arms: { N?: IntersectionArm; S?: IntersectionArm; W?: IntersectionArm; E?: IntersectionArm } = {};
+    const put = (side: 'N' | 'S' | 'W' | 'E', road: Road) => {
+      const surface: SurfaceKind = road.isDirt ? 'dirt' : (road.isGravel ? 'gravel' : 'asphalt');
+      const prev = arms[side];
+      // Several roads on one side: take the widest; asphalt wins, matching the surface auto-detection
+      arms[side] = prev
+        ? { width: Math.max(prev.width, road.width), surface: prev.surface === 'asphalt' || surface === 'asphalt' ? 'asphalt' : prev.surface }
+        : { width: road.width, surface };
+    };
+    for (const road of roads) {
+      if (road.isRoundabout) continue;
+      if (road.direction === 'horizontal') {
+        if (Math.abs(road.y1 - inter.y) <= halfH + 15) {
+          if (road.x1 <= inter.x - halfW + 15 && road.x2 >= inter.x - halfW - 25) put('W', road);
+          if (road.x2 >= inter.x + halfW - 15 && road.x1 <= inter.x + halfW + 25) put('E', road);
+        }
+      } else if (road.direction === 'vertical') {
+        if (Math.abs(road.x1 - inter.x) <= halfW + 15) {
+          if (road.y1 <= inter.y - halfH + 15 && road.y2 >= inter.y - halfH - 25) put('N', road);
+          if (road.y2 >= inter.y + halfH - 15 && road.y1 <= inter.y + halfH + 25) put('S', road);
+        }
+      } else if (road.curvePoints && road.curvePoints.length > 1) {
+        // A curved road that starts or ends at this junction: follow it out of the box and see
+        // which side it leaves through
+        const pts = road.curvePoints;
+        const reach = Math.max(halfW, halfH);
+        const probeEnd = (from: 'start' | 'end') => {
+          const first = from === 'start' ? pts[0] : pts[pts.length - 1];
+          if (Math.hypot(first.x - inter.x, first.y - inter.y) > reach + 60) return;
+          for (let k = 1; k < pts.length; k++) {
+            const pt = from === 'start' ? pts[k] : pts[pts.length - 1 - k];
+            const dx = pt.x - inter.x;
+            const dy = pt.y - inter.y;
+            if (Math.hypot(dx, dy) < reach + 8) continue;
+            if (Math.abs(dx) > Math.abs(dy)) put(dx < 0 ? 'W' : 'E', road);
+            else put(dy < 0 ? 'N' : 'S', road);
+            return;
+          }
+        };
+        probeEnd('start');
+        probeEnd('end');
+      }
+    }
+    return arms;
+  }
+
+  private featherScratch: HTMLCanvasElement | null = null;
+
+  /**
+   * Paints `surface` over a strip that starts at (edgeX, edgeY) and runs `length` px in direction
+   * (dirX, dirY), fading from maxAlpha to nothing. The texture is aligned to world coordinates,
+   * so the strip continues the neighbouring surface without a visible seam.
+   */
+  private drawSurfaceFeather(
+    ctx: CanvasRenderingContext2D,
+    surface: SurfaceKind,
+    muddy: boolean,
+    edgeX: number, edgeY: number,
+    dirX: number, dirY: number,
+    armWidth: number,
+    length: number,
+    maxAlpha: number
+  ) {
+    if (typeof document === 'undefined') return;
+    const rx = Math.floor(dirX === 0 ? edgeX - armWidth / 2 : Math.min(edgeX, edgeX + dirX * length));
+    const ry = Math.floor(dirY === 0 ? edgeY - armWidth / 2 : Math.min(edgeY, edgeY + dirY * length));
+    const iw = Math.ceil(dirX === 0 ? armWidth : length) + 1;
+    const ih = Math.ceil(dirY === 0 ? armWidth : length) + 1;
+    if (!this.featherScratch) this.featherScratch = document.createElement('canvas');
+    const sc = this.featherScratch;
+    if (sc.width < iw) sc.width = iw;
+    if (sc.height < ih) sc.height = ih;
+    const sctx = sc.getContext('2d');
+    if (!sctx) return;
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.clearRect(0, 0, sc.width, sc.height);
+    sctx.translate(-rx, -ry);
+    sctx.fillStyle = surface === 'dirt'
+      ? (muddy ? GameRenderer.getWetDirtPattern(sctx) : GameRenderer.getDirtPattern(sctx))
+      : (surface === 'gravel' ? GameRenderer.getGravelPattern(sctx) : GameRenderer.getAsphaltPattern(sctx));
+    sctx.fillRect(rx, ry, iw, ih);
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+
+    const gx0 = edgeX - rx;
+    const gy0 = edgeY - ry;
+    const grad = sctx.createLinearGradient(gx0, gy0, gx0 + dirX * length, gy0 + dirY * length);
+    grad.addColorStop(0, `rgba(0,0,0,${maxAlpha})`);
+    grad.addColorStop(0.5, `rgba(0,0,0,${(maxAlpha * 0.5).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    sctx.globalCompositeOperation = 'destination-in';
+    sctx.fillStyle = grad;
+    sctx.fillRect(0, 0, iw, ih);
+    sctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(sc, 0, 0, iw, ih, rx, ry, iw, ih);
+  }
+
   // --- ROADS, MARKINGS & CROSSWALKS ---
   private renderRoadsAndMarkings(
     ctx: CanvasRenderingContext2D,
@@ -2805,109 +2915,84 @@ export class GameRenderer {
         continue;
       }
 
-      // 2. Main intersection box
+      // 2. Cross-shaped paving with curb-return fillets between the real road edges
       const halfW = inter.width / 2;
       const halfH = inter.height / 2;
-      ctx.fillRect(inter.x - halfW, inter.y - halfH, inter.width, inter.height);
+      const arms = GameRenderer.detectIntersectionArms(inter, roads);
 
-      // Check which arms have connecting roads to only draw fillets between real adjacent arms
-      let hasNorth = false;
-      let hasSouth = false;
-      let hasWest = false;
-      let hasEast = false;
-
-      for (const road of roads) {
-        if (road.direction === 'horizontal') {
-          if (Math.abs(road.y1 - inter.y) <= halfH + 15) {
-            if (road.x1 <= inter.x - halfW + 15 && road.x2 >= inter.x - halfW - 25) hasWest = true;
-            if (road.x2 >= inter.x + halfW - 15 && road.x1 <= inter.x + halfW + 25) hasEast = true;
-          }
-        } else if (road.direction === 'vertical') {
-          if (Math.abs(road.x1 - inter.x) <= halfW + 15) {
-            if (road.y1 <= inter.y - halfH + 15 && road.y2 >= inter.y - halfH - 25) hasNorth = true;
-            if (road.y2 >= inter.y + halfH - 15 && road.y1 <= inter.y + halfH + 25) hasSouth = true;
-          }
-        } else if (road.curvePoints && road.curvePoints.length > 0) {
-          // Curved road touching intersection boundary
-          const firstPt = road.curvePoints[0];
-          const lastPt = road.curvePoints[road.curvePoints.length - 1];
-          const checkPt = (pt: { x: number; y: number }) => {
-            if (Math.hypot(pt.x - inter.x, pt.y - inter.y) < Math.max(halfW, halfH) + 60) {
-              if (pt.y < inter.y - 15) hasNorth = true;
-              if (pt.y > inter.y + 15) hasSouth = true;
-              if (pt.x < inter.x - 15) hasWest = true;
-              if (pt.x > inter.x + 15) hasEast = true;
-            }
-          };
-          checkPt(firstPt);
-          checkPt(lastPt);
-        }
-      }
-
+      // Explicit 3-way type flags override what was detected
+      const presence = {
+        N: !!arms.N, S: !!arms.S, W: !!arms.W, E: !!arms.E
+      };
+      if (inter.type === '3way_T_south') { presence.E = true; presence.W = true; presence.S = true; presence.N = false; }
+      if (inter.type === '3way_T_north') { presence.E = true; presence.W = true; presence.N = true; presence.S = false; }
+      if (inter.type === '3way_T_east') { presence.N = true; presence.S = true; presence.E = true; presence.W = false; }
+      if (inter.type === '3way_T_west') { presence.N = true; presence.S = true; presence.W = true; presence.E = false; }
       // Default to 4way in city grid if undetermined
-      if (!hasNorth && !hasSouth && !hasWest && !hasEast && inter.type === '4way') {
-        hasNorth = true; hasSouth = true; hasWest = true; hasEast = true;
+      if (!presence.N && !presence.S && !presence.W && !presence.E && inter.type === '4way') {
+        presence.N = presence.S = presence.W = presence.E = true;
       }
 
-      // Explicit 3-way type flags
-      if (inter.type === '3way_T_south') { hasEast = true; hasWest = true; hasSouth = true; hasNorth = false; }
-      if (inter.type === '3way_T_north') { hasEast = true; hasWest = true; hasNorth = true; hasSouth = false; }
-      if (inter.type === '3way_T_east') { hasNorth = true; hasSouth = true; hasEast = true; hasWest = false; }
-      if (inter.type === '3way_T_west') { hasNorth = true; hasSouth = true; hasWest = true; hasEast = false; }
+      const wN = arms.N?.width ?? inter.width;
+      const wS = arms.S?.width ?? inter.width;
+      const wW = arms.W?.width ?? inter.height;
+      const wE = arms.E?.width ?? inter.height;
+      const cx = inter.x;
+      const cy = inter.y;
 
-      // Realistic rounded intersection corner fillets (curb returns) - only between adjacent connected arms!
-      const R = 20;
-      const xTL = inter.x - halfW;
-      const yTL = inter.y - halfH;
-      const xTR = inter.x + halfW;
-      const yTR = inter.y - halfH;
-      const xBL = inter.x - halfW;
-      const yBL = inter.y + halfH;
-      const xBR = inter.x + halfW;
-      const yBR = inter.y + halfH;
+      if (!presence.N && !presence.S && !presence.W && !presence.E) {
+        // Nothing detected: keep the plain box
+        ctx.fillRect(cx - halfW, cy - halfH, inter.width, inter.height);
+      } else {
+        if (presence.N) ctx.fillRect(cx - wN / 2, cy - halfH, wN, halfH);
+        if (presence.S) ctx.fillRect(cx - wS / 2, cy, wS, halfH);
+        if (presence.W) ctx.fillRect(cx - halfW, cy - wW / 2, halfW, wW);
+        if (presence.E) ctx.fillRect(cx, cy - wE / 2, halfW, wE);
 
-      // Top-Left corner fillet (requires North + West)
-      if (hasNorth && hasWest) {
-        ctx.beginPath();
-        ctx.moveTo(xTL, yTL);
-        ctx.lineTo(xTL - R, yTL);
-        ctx.arc(xTL - R, yTL - R, R, Math.PI / 2, 0, true);
-        ctx.lineTo(xTL, yTL);
-        ctx.closePath();
-        ctx.fill();
-      }
+        // Curb returns: radius follows the narrower of the two roads, so a country lane does not
+        // get the huge sweep of an avenue
+        const corners: { a: boolean; b: boolean; px: number; py: number; sx: number; sy: number; w: number }[] = [
+          { a: presence.N, b: presence.W, px: cx - wN / 2, py: cy - wW / 2, sx: -1, sy: -1, w: Math.min(wN, wW) },
+          { a: presence.N, b: presence.E, px: cx + wN / 2, py: cy - wE / 2, sx: 1, sy: -1, w: Math.min(wN, wE) },
+          { a: presence.S, b: presence.W, px: cx - wS / 2, py: cy + wW / 2, sx: -1, sy: 1, w: Math.min(wS, wW) },
+          { a: presence.S, b: presence.E, px: cx + wS / 2, py: cy + wE / 2, sx: 1, sy: 1, w: Math.min(wS, wE) }
+        ];
+        const isPaved = !isDirt && !isGravel;
+        for (const c of corners) {
+          if (!c.a || !c.b) continue;
+          const R = Math.max(18, Math.min(44, c.w * 0.42));
+          ctx.beginPath();
+          addCurbReturn(ctx, c.px, c.py, c.sx, c.sy, R);
+          ctx.fill();
+          if (isPaved) {
+            // Soft curb lip along the new curve, same language as the roundabout curb
+            ctx.save();
+            ctx.strokeStyle = 'rgba(20, 22, 26, 0.38)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            addCurbReturnArc(ctx, c.px, c.py, c.sx, c.sy, R);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
 
-      // Top-Right corner fillet (requires North + East)
-      if (hasNorth && hasEast) {
-        ctx.beginPath();
-        ctx.moveTo(xTR, yTR);
-        ctx.lineTo(xTR, yTR - R);
-        ctx.arc(xTR + R, yTR - R, R, Math.PI, Math.PI / 2, true);
-        ctx.lineTo(xTR, yTR);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Bottom-Left corner fillet (requires South + West)
-      if (hasSouth && hasWest) {
-        ctx.beginPath();
-        ctx.moveTo(xBL, yBL);
-        ctx.lineTo(xBL, yBL + R);
-        ctx.arc(xBL - R, yBL + R, R, 0, -Math.PI / 2, true);
-        ctx.lineTo(xBL, yBL);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Bottom-Right corner fillet (requires South + East)
-      if (hasSouth && hasEast) {
-        ctx.beginPath();
-        ctx.moveTo(xBR, yBR);
-        ctx.lineTo(xBR + R, yBR);
-        ctx.arc(xBR + R, yBR + R, R, -Math.PI / 2, -Math.PI, true);
-        ctx.lineTo(xBR, yBR);
-        ctx.closePath();
-        ctx.fill();
+        // 3. Soft hand-over between different surfaces (asphalt <-> dirt <-> gravel)
+        const interSurface: SurfaceKind = isDirt ? 'dirt' : (isGravel ? 'gravel' : 'asphalt');
+        const sides: { key: 'N' | 'S' | 'W' | 'E'; dx: number; dy: number }[] = [
+          { key: 'N', dx: 0, dy: -1 }, { key: 'S', dx: 0, dy: 1 },
+          { key: 'W', dx: -1, dy: 0 }, { key: 'E', dx: 1, dy: 0 }
+        ];
+        for (const side of sides) {
+          const arm = arms[side.key];
+          if (!arm || !presence[side.key] || arm.surface === interSurface) continue;
+          const armW = side.dx === 0 ? (side.key === 'N' ? wN : wS) : (side.key === 'W' ? wW : wE);
+          const edgeX = cx + side.dx * halfW;
+          const edgeY = cy + side.dy * halfH;
+          // a) intersection surface feathers out over the incoming road
+          this.drawSurfaceFeather(ctx, interSurface, isMuddyDirt, edgeX, edgeY, side.dx, side.dy, armW, 46, 1);
+          // b) the incoming road's surface is dragged a little way onto the intersection
+          this.drawSurfaceFeather(ctx, arm.surface, isMuddyDirt, edgeX, edgeY, -side.dx, -side.dy, armW, 30, 0.55);
+        }
       }
     }
 
@@ -3024,6 +3109,33 @@ export class GameRenderer {
       const halfW = road.width / 2;
 
       ctx.save();
+
+      // No centre / lane / edge paint inside a junction (it only forms a grid of crossing lines).
+      // The through road of a T-junction keeps its markings, like real asphalt does.
+      if (road.direction === 'horizontal' || road.direction === 'vertical') {
+        let hasHole = false;
+        ctx.beginPath();
+        ctx.rect(minX - 8, minY - 8, maxX - minX + 16, maxY - minY + 16);
+        for (const inter of intersections) {
+          if (inter.type === 'turnaround' || inter.type === 'fork') continue;
+          const throughIsHorizontal = inter.type === '3way_T_south' || inter.type === '3way_T_north';
+          const throughIsVertical = inter.type === '3way_T_east' || inter.type === '3way_T_west';
+          if (isHoriz ? throughIsHorizontal : throughIsVertical) continue;
+          const ix0 = inter.x - inter.width / 2;
+          const iy0 = inter.y - inter.height / 2;
+          if (ix0 + inter.width < minX || ix0 > maxX || iy0 + inter.height < minY || iy0 > maxY) continue;
+          // Only junctions this road actually runs through
+          const rMinX = Math.min(road.x1, road.x2) - 2;
+          const rMaxX = Math.max(road.x1, road.x2) + 2;
+          const rMinY = Math.min(road.y1, road.y2) - 2;
+          const rMaxY = Math.max(road.y1, road.y2) + 2;
+          if (ix0 + inter.width < rMinX || ix0 > rMaxX || iy0 + inter.height < rMinY || iy0 > rMaxY) continue;
+          if (isHoriz ? Math.abs(road.y1 - inter.y) > inter.height / 2 + 4 : Math.abs(road.x1 - inter.x) > inter.width / 2 + 4) continue;
+          ctx.rect(ix0, iy0, inter.width, inter.height);
+          hasHole = true;
+        }
+        if (hasHole) ctx.clip('evenodd'); else ctx.beginPath();
+      }
 
       if (isHoriz) {
         // Double Yellow Center Line (for standard roads only, gravel gets single grey line)
@@ -5023,14 +5135,21 @@ export class GameRenderer {
               }
               ctx.stroke();
             } else {
-              // Rectangular plaza
+              // Rectangular plaza with softly rounded corners
+              const plRadius = Math.min(10, plW / 4, plH / 4);
               ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
-              ctx.fillRect(plX + 2, plY + 2, plW, plH);
+              ctx.beginPath();
+              addRoundedRect(ctx, plX + 2, plY + 2, plW, plH, plRadius);
+              ctx.fill();
 
               ctx.fillStyle = plazaPave;
-              ctx.fillRect(plX, plY, plW, plH);
+              ctx.beginPath();
+              addRoundedRect(ctx, plX, plY, plW, plH, plRadius);
+              ctx.fill();
 
               // Grid joint lines
+              ctx.save();
+              ctx.clip();
               ctx.strokeStyle = plazaJoint;
               ctx.lineWidth = 1;
               ctx.beginPath();
@@ -5044,68 +5163,84 @@ export class GameRenderer {
                 ctx.lineTo(plX + plW, py);
               }
               ctx.stroke();
+              ctx.restore();
 
               // Outer curb border
               ctx.strokeStyle = plazaBorder;
               ctx.lineWidth = 2;
-              ctx.strokeRect(plX, plY, plW, plH);
+              ctx.beginPath();
+              addRoundedRect(ctx, plX, plY, plW, plH, plRadius);
+              ctx.stroke();
             }
             ctx.restore();
           }
         }
 
         // 4b. Inner Paved Walkways / Paths (Тротуары во дворах и парках)
-        if (sw.walkways) {
+        // Same-surface paths are merged into one smooth shape: rounded outer corners,
+        // curved inside corners where two paths meet at an angle
+        if (sw.walkways && sw.walkways.length > 0) {
+          const byStyle = new Map<string, typeof sw.walkways>();
           for (const wk of sw.walkways) {
-            ctx.save();
+            const k = wk.style || 'concrete';
+            const list = byStyle.get(k);
+            if (list) list.push(wk); else byStyle.set(k, [wk]);
+          }
+          for (const [style, list] of byStyle) {
             let pathColor = '#64748b'; // standard urban path
             let pathBorder = '#94a3b8';
             let pathJoint = 'rgba(15, 23, 42, 0.20)';
 
-            if (wk.style === 'stone') {
+            if (style === 'stone') {
               pathColor = '#78716c';
               pathBorder = '#a8a29e';
               pathJoint = 'rgba(28, 25, 23, 0.25)';
-            } else if (wk.style === 'cobblestone') {
+            } else if (style === 'cobblestone') {
               pathColor = '#475569';
               pathBorder = '#64748b';
               pathJoint = 'rgba(15, 23, 42, 0.30)';
-            } else if (wk.style === 'asphalt') {
+            } else if (style === 'asphalt') {
               pathColor = '#334155';
               pathBorder = '#475569';
               pathJoint = 'transparent';
             }
 
-            // Pavement base
-            ctx.fillStyle = pathColor;
-            ctx.fillRect(wk.x, wk.y, wk.width, wk.height);
+            const rects: PaveRect[] = list.map(wk => ({ x: wk.x, y: wk.y, w: wk.width, h: wk.height }));
+            const minSide = rects.reduce((m, r) => Math.min(m, r.w, r.h), Infinity);
+            const pathStyle = {
+              radius: Math.max(2, Math.min(7, minSide / 2)),
+              fillet: Math.max(0, Math.min(12, minSide * 0.8)),
+              fill: pathColor,
+              outline: pathBorder,
+              outlineWidth: 1
+            };
+            ctx.save();
+            drawPavedGroup(ctx, rects, pathStyle);
 
-            // Sidewalk tile joint lines
+            // Sidewalk tile joint lines, clipped to the merged shape
             if (pathJoint !== 'transparent') {
+              ctx.beginPath();
+              addPavedUnionPath(ctx, rects, pathStyle);
+              ctx.clip();
               ctx.strokeStyle = pathJoint;
               ctx.lineWidth = 1;
               ctx.beginPath();
-              const wStep = Math.min(wk.width, wk.height) > 30 ? 24 : 18;
-              if (wk.width > wk.height) {
-                // Horizontal path: draw transverse joint lines
-                for (let px = wk.x; px <= wk.x + wk.width; px += wStep) {
-                  ctx.moveTo(px, wk.y);
-                  ctx.lineTo(px, wk.y + wk.height);
-                }
-              } else {
-                // Vertical path: draw transverse joint lines
-                for (let py = wk.y; py <= wk.y + wk.height; py += wStep) {
-                  ctx.moveTo(wk.x, py);
-                  ctx.lineTo(wk.x + wk.width, py);
+              for (const wk of list) {
+                const wStep = Math.min(wk.width, wk.height) > 30 ? 24 : 18;
+                if (wk.width > wk.height) {
+                  for (let px = wk.x; px <= wk.x + wk.width; px += wStep) {
+                    ctx.moveTo(px, wk.y);
+                    ctx.lineTo(px, wk.y + wk.height);
+                  }
+                } else {
+                  for (let py = wk.y; py <= wk.y + wk.height; py += wStep) {
+                    ctx.moveTo(wk.x, py);
+                    ctx.lineTo(wk.x + wk.width, py);
+                  }
                 }
               }
               ctx.stroke();
             }
-
-            // Curb border edges
-            ctx.strokeStyle = pathBorder;
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(wk.x, wk.y, wk.width, wk.height);
             ctx.restore();
           }
         }
@@ -5123,68 +5258,82 @@ export class GameRenderer {
     maxY: number
   ) {
     if (!world.driveways) return;
-    for (const dw of world.driveways) {
-      if (dw.x + dw.width < minX || dw.x > maxX || dw.y + dw.height < minY || dw.y > maxY) continue;
+    const pad = 64;
+    const visible = world.driveways.filter(dw =>
+      dw.x + dw.width >= minX - pad && dw.x <= maxX + pad && dw.y + dw.height >= minY - pad && dw.y <= maxY + pad
+    );
+    if (visible.length === 0) return;
 
-      if (dw.type === 'dirt') {
-        // Rustic earthy dirt driveway with wheel ruts
-        ctx.fillStyle = '#5c3d23';
-        ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
+    // Group by surface so that touching driveways merge into one smooth shape
+    const groups: Record<'dirt' | 'gravel', PaveRect[]> = { dirt: [], gravel: [] };
+    for (const dw of visible) {
+      if (dw.type === 'dirt') groups.dirt.push({ x: dw.x, y: dw.y, w: dw.width, h: dw.height });
+      else if (dw.type === 'gravel') groups.gravel.push({ x: dw.x, y: dw.y, w: dw.width, h: dw.height });
+    }
 
-        // Dark damp wheel tracks
-        ctx.fillStyle = '#3a2514';
-        if (dw.width > dw.height) {
-          ctx.fillRect(dw.x, dw.y + dw.height * 0.2, dw.width, Math.max(3, dw.height * 0.2));
-          ctx.fillRect(dw.x, dw.y + dw.height * 0.6, dw.width, Math.max(3, dw.height * 0.2));
+    if (groups.dirt.length > 0) {
+      // Rustic earthy dirt driveway with wheel ruts
+      const style = { radius: 10, fillet: 14, fill: '#5c3d23', outline: '#3a2514', outlineWidth: 1.2 };
+      drawPavedGroup(ctx, groups.dirt, style);
+      ctx.save();
+      ctx.beginPath();
+      addPavedUnionPath(ctx, groups.dirt, style);
+      ctx.clip();
+      ctx.fillStyle = '#3a2514';
+      for (const dw of groups.dirt) {
+        if (dw.w > dw.h) {
+          ctx.fillRect(dw.x, dw.y + dw.h * 0.2, dw.w, Math.max(3, dw.h * 0.2));
+          ctx.fillRect(dw.x, dw.y + dw.h * 0.6, dw.w, Math.max(3, dw.h * 0.2));
         } else {
-          ctx.fillRect(dw.x + dw.width * 0.2, dw.y, Math.max(3, dw.width * 0.2), dw.height);
-          ctx.fillRect(dw.x + dw.width * 0.6, dw.y, Math.max(3, dw.width * 0.2), dw.height);
+          ctx.fillRect(dw.x + dw.w * 0.2, dw.y, Math.max(3, dw.w * 0.2), dw.h);
+          ctx.fillRect(dw.x + dw.w * 0.6, dw.y, Math.max(3, dw.w * 0.2), dw.h);
         }
+      }
+      ctx.restore();
+    }
 
-        ctx.strokeStyle = '#3a2514';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
-      } else if (dw.type === 'gravel') {
-        // Natural crushed stone / gravel driveway
-        ctx.fillStyle = '#57534e';
-        ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
-
-        // Crushed stone flecks
-        ctx.fillStyle = '#78716c';
-        const step = 14;
-        for (let gx = dw.x + 4; gx < dw.x + dw.width - 4; gx += step) {
-          for (let gy = dw.y + 4; gy < dw.y + dw.height - 4; gy += step) {
+    if (groups.gravel.length > 0) {
+      // Natural crushed stone / gravel driveway
+      const style = { radius: 10, fillet: 14, fill: '#57534e', outline: '#44403c', outlineWidth: 1.2 };
+      drawPavedGroup(ctx, groups.gravel, style);
+      ctx.save();
+      ctx.beginPath();
+      addPavedUnionPath(ctx, groups.gravel, style);
+      ctx.clip();
+      ctx.fillStyle = '#78716c';
+      const step = 14;
+      for (const dw of groups.gravel) {
+        for (let gx = dw.x + 4; gx < dw.x + dw.w - 4; gx += step) {
+          for (let gy = dw.y + 4; gy < dw.y + dw.h - 4; gy += step) {
             ctx.fillRect(gx, gy, 2, 2);
           }
         }
-
-        ctx.strokeStyle = '#44403c';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
-      } else {
-        // Draw clean asphalt surface
-        ctx.fillStyle = '#32343a';
-        ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
-
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
       }
+      ctx.restore();
     }
+
+    // Asphalt driveways (ramps, connections) are drawn together with the parking lots they serve,
+    // see renderParkings, so that the joint between them is one smooth shape
   }
 
   // --- PARKING LOTS ---
   private renderParkings(ctx: CanvasRenderingContext2D, world: GameWorld, minX: number, minY: number, maxX: number, maxY: number) {
+    // 1. Asphalt surface with curb trim, drawn as one merged shape so that adjoining lots do not
+    //    leave hard right-angle notches (rounded outer corners, filleted inner corners)
+    const pad = 48;
+    const lots = world.parkings.filter(pk =>
+      pk.x + pk.width >= minX - pad && pk.x <= maxX + pad && pk.y + pk.height >= minY - pad && pk.y <= maxY + pad
+    );
+    const paved: PaveRect[] = lots.map(pk => ({ x: pk.x, y: pk.y, w: pk.width, h: pk.height }));
+    for (const dw of world.driveways || []) {
+      if (dw.type === 'dirt' || dw.type === 'gravel') continue;
+      if (dw.x + dw.width < minX - pad || dw.x > maxX + pad || dw.y + dw.height < minY - pad || dw.y > maxY + pad) continue;
+      paved.push({ x: dw.x, y: dw.y, w: dw.width, h: dw.height });
+    }
+    drawPavedGroup(ctx, paved, { radius: 12, fillet: 14, fill: '#32343a', outline: '#475569', outlineWidth: 2 });
+
     for (const pk of world.parkings) {
       if (pk.x + pk.width < minX || pk.x > maxX || pk.y + pk.height < minY || pk.y > maxY) continue;
-
-      // 1. Asphalt Surface with Durable Curb Trim
-      ctx.fillStyle = '#32343a'; // deep clean dark asphalt
-      ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
-
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(pk.x, pk.y, pk.width, pk.height);
 
       // 2. Individual Direction Arrows from map.json (Разметка 1.18)
       if (pk.arrows && pk.arrows.length > 0) {
