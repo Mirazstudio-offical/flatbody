@@ -20,6 +20,7 @@ import { drawChocolatePackagingItem } from './graphics/chocolatePackagingGraphic
 import { drawCulinaryDishItem } from './graphics/culinaryGraphics';
 import { drawDoughItem, drawRollingPinItem } from './graphics/doughGraphics';
 import { drawWeaponOrAmmoItem } from './graphics/weaponGraphics';
+import { drawPackagingVariantItem } from './graphics/packagingVariantsGraphics';
 import { drawShadow, drawItemWithDynamicState, hasActiveItemVisualState } from './graphics/itemGraphicShared';
 import { isJarCanOrBottleContainer, resolveContainerVisualAttributes } from './liquidSystem';
 import { ITEM_CATALOG, LEGACY_KITCHENWARE_PRESETS, getResolvedFluidContainerConfig, getResolvedPackagingConfig } from './items';
@@ -33,78 +34,6 @@ import {
 } from './produceData';
 
 let currentRenderDepth = 0;
-
-/** Material-aware studio render for catalog entries without a dedicated model. */
-function drawUncataloguedItem(ctx: CanvasRenderingContext2D, id: string, item?: any) {
-  const def = ITEM_CATALOG[id];
-  const category = String(def?.category || item?.category || '').toLowerCase();
-  const label = String(def?.nameRu || def?.name || id).replace(/[_-]+/g, ' ');
-  const seed = Array.from(id).reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
-  const hue = seed % 360;
-  const color = `hsl(${hue} 32% 44%)`;
-  const dark = `hsl(${hue} 36% 24%)`;
-  const light = `hsl(${hue} 28% 68%)`;
-  const isFood = /food|drink|produce|meat|fish/.test(category);
-  const isMedical = /med/.test(category) || /med|bandage|tablet|pill|ointment|spray/i.test(id);
-  const isTool = /auto|tool|weapon|ammo/.test(category) || /tool|wrench|part|bolt|screw|filter|fuse/i.test(id);
-  const isSoft = /cloth|gear|clothing/.test(category) || /cloth|shirt|sock|glove|bag|sack/i.test(id);
-  const isBottle = /bottle|can|jar|fluid|oil|fuel|water|drink|spray/i.test(id) || category === 'drink';
-  const r = 5.8;
-  drawShadow(ctx, 5.5, 6.6, 6.3, 0.3);
-  const body = ctx.createLinearGradient(-7, -7, 7, 7);
-  body.addColorStop(0, light);
-  body.addColorStop(0.38, color);
-  body.addColorStop(1, dark);
-  ctx.fillStyle = body;
-  ctx.strokeStyle = 'rgba(20,18,15,.72)';
-  ctx.lineWidth = 0.65;
-  ctx.beginPath();
-  if (isBottle) {
-    ctx.moveTo(-4.2, -5); ctx.lineTo(-2.4, -7); ctx.lineTo(-2.1, -9); ctx.lineTo(2.1, -9);
-    ctx.lineTo(2.4, -7); ctx.lineTo(4.2, -5); ctx.lineTo(4.5, 5.2); ctx.quadraticCurveTo(0, 7.5, -4.5, 5.2); ctx.closePath();
-  } else if (isSoft) {
-    ctx.moveTo(-4, -6); ctx.lineTo(-1.4, -7); ctx.lineTo(0, -5.4); ctx.lineTo(1.6, -7); ctx.lineTo(4.5, -5.8); ctx.lineTo(6, -1.5); ctx.lineTo(4.2, 0); ctx.lineTo(3.8, 5.8); ctx.quadraticCurveTo(0, 7, -4, 5.5); ctx.lineTo(-4.2, 0); ctx.lineTo(-6, -1.5); ctx.closePath();
-  } else if (isFood) {
-    ctx.ellipse(0, 0, 5.3, 5.8, -0.18, 0, Math.PI * 2);
-  } else if (isMedical) {
-    ctx.roundRect(-4.4, -6.2, 8.8, 12.4, 2.2);
-  } else if (isTool) {
-    ctx.moveTo(-5.4, -5.2); ctx.lineTo(1.8, -5.2); ctx.lineTo(5.4, -1.7); ctx.lineTo(5.4, 3); ctx.lineTo(1.2, 6); ctx.lineTo(-4.8, 4); ctx.closePath();
-  } else {
-    ctx.moveTo(-4.4, -6); ctx.lineTo(3.4, -6); ctx.lineTo(5.6, -3.8); ctx.lineTo(5.6, 4.8); ctx.lineTo(3.8, 6); ctx.lineTo(-4.5, 6); ctx.closePath();
-  }
-  ctx.fill(); ctx.stroke();
-  // Fine material grain, seams, and edge reflections make the silhouette read as a physical object.
-  ctx.save();
-  ctx.globalAlpha = 0.22;
-  ctx.strokeStyle = '#fff4dc'; ctx.lineWidth = 0.35;
-  for (let i = 0; i < 5; i++) {
-    const x = -3.5 + ((seed >>> (i * 3)) % 7);
-    ctx.beginPath(); ctx.moveTo(x, -4.5); ctx.lineTo(x + (((seed >>> (i + 9)) & 3) - 1), 4.2); ctx.stroke();
-  }
-  ctx.restore();
-  if (isBottle) {
-    ctx.fillStyle = '#d7d2c4'; ctx.fillRect(-2.2, -10, 4.4, 1.8);
-    ctx.strokeStyle = 'rgba(35,32,28,.65)'; ctx.lineWidth = .35;
-    for (let y = -9.7; y < -8.2; y += .55) { ctx.beginPath(); ctx.moveTo(-2.1,y); ctx.lineTo(2.1,y); ctx.stroke(); }
-    ctx.fillStyle = 'rgba(245,239,220,.68)'; ctx.fillRect(-3.8, -1.7, 7.6, 3.7);
-    ctx.fillStyle = dark; ctx.font = 'bold 2.1px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(label.slice(0, 13), 0, .7);
-  } else if (isMedical) {
-    ctx.fillStyle = 'rgba(247,244,231,.92)'; ctx.fillRect(-3.1, -2, 6.2, 4);
-    ctx.fillStyle = '#b52f31'; ctx.fillRect(-.6, -1.4, 1.2, 2.8); ctx.fillRect(-1.4, -.6, 2.8, 1.2);
-  } else if (isTool) {
-    ctx.strokeStyle = 'rgba(232,238,237,.72)'; ctx.lineWidth = .7; ctx.beginPath(); ctx.moveTo(-3.5, 3.7); ctx.lineTo(2.8, -3.8); ctx.stroke();
-  } else if (!isFood && !isSoft) {
-    ctx.strokeStyle = 'rgba(255,245,224,.65)'; ctx.lineWidth = .45; ctx.beginPath(); ctx.moveTo(-3.4,-4.5); ctx.lineTo(3.2,-4.5); ctx.stroke();
-    ctx.fillStyle = 'rgba(244,239,225,.82)'; ctx.fillRect(-3.2, -1.4, 6.4, 3.1);
-    ctx.fillStyle = 'rgba(40,35,29,.82)'; ctx.font = 'bold 1.8px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(label.slice(0, 12), 0, .6);
-  } else if (isFood) {
-    ctx.fillStyle = 'rgba(255,239,191,.55)'; ctx.beginPath(); ctx.ellipse(-1.5,-2.5,1.5,.7,-.5,0,Math.PI*2); ctx.fill();
-  }
-  // Tiny embossed edge gives the generated model a consistent studio-lit finish.
-  ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = .45;
-  ctx.beginPath(); ctx.moveTo(-3.8, -5.2); ctx.quadraticCurveTo(0, -6.3, 3.4, -5); ctx.stroke();
-}
 
 export function drawItemModel2D(
   ctx: CanvasRenderingContext2D,
@@ -292,6 +221,7 @@ export function drawItemModel2D(
         if (!drawn) {
           drawn =
             drawWeaponOrAmmoItem(targetCtx, effectiveId, effectiveItem) ||
+            drawPackagingVariantItem(targetCtx, effectiveId, effectiveItem) ||
             drawPaperPackagingItem(targetCtx, effectiveId, effectiveItem) ||
             drawCandyPackagingItem(targetCtx, effectiveId, effectiveItem) ||
             drawChocolatePackagingItem(targetCtx, effectiveId, effectiveItem) ||
@@ -311,10 +241,6 @@ export function drawItemModel2D(
             drawPantryAndDairyItem(targetCtx, effectiveId) ||
             drawLeftoverItem(targetCtx, effectiveId);
         }
-      }
-
-      if (!drawn) {
-        drawUncataloguedItem(targetCtx, effectiveId, effectiveItem);
       }
     };
 
