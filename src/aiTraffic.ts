@@ -5765,10 +5765,11 @@ export function updateAITraffic(
     if (pedObstacleDist >= 999) {
       for (const inter of world.intersections) {
         const distToInter = Math.hypot(inter.x - car.x, inter.y - car.y);
-        if (distToInter < inter.width / 2 + 75) {
+        // Zebras sit beyond the curb return, so look further out than the junction box
+        if (distToInter < Math.max(inter.width, inter.height) / 2 + 150) {
           for (const cw of inter.crosswalks || []) {
-            const distToCw = Math.hypot(cw.x - car.x, cw.y - car.y);
-            if (distToCw < 85) {
+            const distToCw = Math.hypot(cw.x + cw.width / 2 - car.x, cw.y + cw.height / 2 - car.y);
+            if (distToCw < 100) {
               const crossingPed = nearbyPedestrians.find(
                 (p) => (p.state === 'crossing'|| p.isCrossingRoad) && p.targetCrosswalkId === cw.id
               );
@@ -7823,40 +7824,16 @@ export function respawnStalledVehicles(world: GameWorld, playerPos?: Vector2D) {
 }
 
 // Helper to compute crosswalk curb endpoints
-function getCrosswalkEndpoints(
-  inter: Intersection,
-  cw: Intersection['crosswalks'][0]
-): { p1: Vector2D; p2: Vector2D } {
-  const halfW = inter.width / 2;
-  const halfH = inter.height / 2;
-  const cwWidth = 22;
-
-  if (cw.direction === 'north') {
-    const y = inter.y - halfH - cwWidth / 2;
-    return {
-      p1: { x: inter.x - halfW - 14, y }, // West curb
-      p2: { x: inter.x + halfW + 14, y }  // East curb
-    };
-  } else if (cw.direction === 'south') {
-    const y = inter.y + halfH + cwWidth / 2;
-    return {
-      p1: { x: inter.x - halfW - 14, y }, // West curb
-      p2: { x: inter.x + halfW + 14, y }  // East curb
-    };
-  } else if (cw.direction === 'west') {
-    const x = inter.x - halfW - cwWidth / 2;
-    return {
-      p1: { x, y: inter.y - halfH - 14 }, // North curb
-      p2: { x, y: inter.y + halfH + 14 }  // South curb
-    };
-  } else {
-    // East
-    const x = inter.x + halfW + cwWidth / 2;
-    return {
-      p1: { x, y: inter.y - halfH - 14 }, // North curb
-      p2: { x, y: inter.y + halfH + 14 }  // South curb
-    };
+function getCrosswalkEndpoints(inter: Intersection, cw: Intersection['crosswalks'][0]): { p1: Vector2D; p2: Vector2D } {
+  // Geometry comes straight from the map: the walking line runs along the middle of the zebra
+  // and ends 14 px beyond it, on the pavement. p1 is the west / north curb, p2 the east / south.
+  const curbReach = 14;
+  if (cw.width >= cw.height) {
+    const y = cw.y + cw.height / 2;
+    return { p1: { x: cw.x - curbReach, y }, p2: { x: cw.x + cw.width + curbReach, y } };
   }
+  const x = cw.x + cw.width / 2;
+  return { p1: { x, y: cw.y - curbReach }, p2: { x, y: cw.y + cw.height + curbReach } };
 }
 
 // Dynamically create a new weather-dressed, biopsychosocial pedestrian on a sidewalk path near the observer
