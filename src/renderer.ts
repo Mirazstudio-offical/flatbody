@@ -3436,16 +3436,14 @@ export class GameRenderer {
         for (const cw of inter.crosswalks || []) {
           ctx.fillStyle = '#f8fafc';
           const isHoriz = cw.width > cw.height;
-          if (isHoriz) {
-            const numStripes = Math.floor(cw.width / 14);
-            for (let s = 0; s < numStripes; s++) {
-              ctx.fillRect(cw.x + s * 14 + 3, cw.y + 2, 8, cw.height - 4);
-            }
-          } else {
-            const numStripes = Math.floor(cw.height / 14);
-            for (let s = 0; s < numStripes; s++) {
-              ctx.fillRect(cw.x + 2, cw.y + s * 14 + 3, cw.width - 4, 8);
-            }
+          // Stripes run along the traffic, 8 px stripe / 6 px gap, centred across the road
+          const span = isHoriz ? cw.width : cw.height;
+          const numStripes = Math.max(1, Math.floor((span + 6) / 14));
+          const start = (span - (numStripes * 14 - 6)) / 2;
+          for (let s = 0; s < numStripes; s++) {
+            const off = start + s * 14;
+            if (isHoriz) ctx.fillRect(cw.x + off, cw.y + 3, 8, cw.height - 6);
+            else ctx.fillRect(cw.x + 3, cw.y + off, cw.width - 6, 8);
           }
         }
 

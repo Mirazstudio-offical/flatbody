@@ -672,23 +672,15 @@ function getBaseWalkSpeed(ped: Pedestrian, timeHour: number, weather: WeatherTyp
 // ============================================================================
 
 function getCrosswalkEndpoints(inter: Intersection, cw: Intersection['crosswalks'][0]): { p1: Vector2D; p2: Vector2D } {
-  const halfW = inter.width / 2;
-  const halfH = inter.height / 2;
-  const cwWidth = 24;
-
-  if (cw.direction === 'north') {
-    const y = inter.y - halfH - cwWidth / 2;
-    return { p1: { x: inter.x - halfW - 14, y }, p2: { x: inter.x + halfW + 14, y } };
-  } else if (cw.direction === 'south') {
-    const y = inter.y + halfH + cwWidth / 2;
-    return { p1: { x: inter.x - halfW - 14, y }, p2: { x: inter.x + halfW + 14, y } };
-  } else if (cw.direction === 'west') {
-    const x = inter.x - halfW - cwWidth / 2;
-    return { p1: { x, y: inter.y - halfH - 14 }, p2: { x, y: inter.y + halfH + 14 } };
-  } else {
-    const x = inter.x + halfW + cwWidth / 2;
-    return { p1: { x, y: inter.y - halfH - 14 }, p2: { x, y: inter.y + halfH + 14 } };
+  // Geometry comes straight from the map: the walking line runs along the middle of the zebra
+  // and ends 14 px beyond it, on the pavement. p1 is the west / north curb, p2 the east / south.
+  const curbReach = 14;
+  if (cw.width >= cw.height) {
+    const y = cw.y + cw.height / 2;
+    return { p1: { x: cw.x - curbReach, y }, p2: { x: cw.x + cw.width + curbReach, y } };
   }
+  const x = cw.x + cw.width / 2;
+  return { p1: { x, y: cw.y - curbReach }, p2: { x, y: cw.y + cw.height + curbReach } };
 }
 
 export function spawnWeatherAwarePedestrianNear(targetPos: Vector2D, world: GameWorld): Pedestrian | null {
@@ -2146,7 +2138,7 @@ export function updatePedestriansSystem(
     if ((ped.state === 'walking' || ped.state === 'injured_limp') && !ped.isCrossingRoad && ped.crosswalkCooldownTimer <= 0) {
       for (let ii = 0; ii < world.intersections.length; ii++) {
         const inter = world.intersections[ii];
-        if ((ped.x - inter.x) ** 2 + (ped.y - inter.y) ** 2 > 180 * 180) continue;
+        if ((ped.x - inter.x) ** 2 + (ped.y - inter.y) ** 2 > 240 * 240) continue;
         const cws = inter.crosswalks;
         if (!cws) continue;
 
