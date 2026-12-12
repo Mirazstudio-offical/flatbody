@@ -11,8 +11,12 @@ import {
   drawMicroBarcode,
   drawPouchCrinkles,
   drawFilmWindow,
+  drawPackagingMaterialFinishOverlay,
+  drawPackagingClosureDetail,
+  drawAdaptivePackagingLabel,
+  resolvePackagingVisualSpec,
+  ResolvedPackagingVisualSpec,
   adjustHex,
-  hexToRgba,
   hash01
 } from './itemGraphicShared';
 import { drawItemModel2D } from '../itemGraphic';
@@ -90,8 +94,22 @@ export function drawCandyPackagingItem(
   const sizeTier = getCandyPackagingSize(itemId, item);
   const shape = getCandyPackagingShape(itemId, item);
   const isOpen = isCandyPackagingOpen(itemId, item);
-  const labelColor = getCandyLabelColor(itemId, item);
-  const filmColor = getCandyFilmColor(itemId, item, labelColor);
+  const defaultLabel = getCandyLabelColor(itemId, item);
+  const defaultFilm = getCandyFilmColor(itemId, item, defaultLabel);
+  const spec = resolvePackagingVisualSpec(item, {
+    tint: defaultFilm,
+    accent: adjustHex(defaultFilm, -0.25),
+    labelColor: defaultLabel,
+    labelAccent: adjustHex(defaultLabel, -0.15),
+    labelPaper: '#faf8f2',
+    labelStyle: 'botanical',
+    materialFinish: 'glossy',
+    closureType: shape === 'doypack' ? 'zip_lock' : 'heat_seal',
+    capColor: '#ffffff',
+    shape,
+    size: sizeTier,
+    isOpen
+  });
   const scale = SCALE_BY_SIZE[sizeTier] || 1.0;
 
   ctx.save();
@@ -99,20 +117,20 @@ export function drawCandyPackagingItem(
 
   switch (shape) {
     case 'flat_sachet':
-      drawFlatSachetCandyPouch(ctx, labelColor, filmColor, isOpen, item);
+      drawFlatSachetCandyPouch(ctx, spec, item);
       break;
     case 'pillow':
-      drawPillowFlowPackCandyPouch(ctx, labelColor, filmColor, isOpen, item);
+      drawPillowFlowPackCandyPouch(ctx, spec, item);
       break;
     case 'hanging_card':
-      drawHangingCardCandyPouch(ctx, labelColor, filmColor, isOpen, item);
+      drawHangingCardCandyPouch(ctx, spec, item);
       break;
     case 'gusset':
-      drawGussetBagCandyPouch(ctx, labelColor, filmColor, isOpen, item);
+      drawGussetBagCandyPouch(ctx, spec, item);
       break;
     case 'doypack':
     default:
-      drawDoypackCandyPouch(ctx, labelColor, filmColor, isOpen, item);
+      drawDoypackCandyPouch(ctx, spec, item);
       break;
   }
 
@@ -186,23 +204,36 @@ function drawEditorialCandyHeader(
   y: number,
   w: number,
   h: number,
-  accentHex: string
+  spec: ResolvedPackagingVisualSpec
 ) {
+  if (spec.labelStyle === 'none') return;
+  if (spec.labelStyle !== 'botanical') {
+    drawAdaptivePackagingLabel(ctx, cx - w / 2, y, w, h, spec, {
+      hasBarcode: false,
+      emblem: 'leaf'
+    });
+    return;
+  }
+
+  const accentHex = spec.labelColor;
+  const trimHex = spec.labelAccent;
+  const paperHex = spec.labelPaper;
+
   ctx.save();
-  // Cream cotton-finish label band with subtle bevel
+  // Cotton-finish label band with subtle bevel
   const bandGrad = ctx.createLinearGradient(cx - w / 2, y, cx + w / 2, y);
-  bandGrad.addColorStop(0.0, '#e7e2d4');
-  bandGrad.addColorStop(0.28, '#faf8f2');
-  bandGrad.addColorStop(0.72, '#f5f2e8');
-  bandGrad.addColorStop(1.0, '#d6d0c0');
+  bandGrad.addColorStop(0.0, adjustHex(paperHex, -0.08));
+  bandGrad.addColorStop(0.28, adjustHex(paperHex, 0.04));
+  bandGrad.addColorStop(0.72, paperHex);
+  bandGrad.addColorStop(1.0, adjustHex(paperHex, -0.14));
 
   ctx.fillStyle = bandGrad;
   ctx.beginPath();
   ctx.roundRect(cx - w / 2, y, w, h, 0.45);
   ctx.fill();
 
-  // Metallic gold/copper border rule
-  ctx.strokeStyle = adjustHex(accentHex, -0.15);
+  // Metallic accent border rule
+  ctx.strokeStyle = trimHex;
   ctx.lineWidth = 0.24;
   ctx.strokeRect(cx - w / 2 + 0.28, y + 0.28, w - 0.56, h - 0.56);
 
@@ -260,11 +291,13 @@ function drawMetallizedInteriorLip(
 
 function drawDoypackCandyPouch(
   ctx: CanvasRenderingContext2D,
-  labelColor: string,
-  filmColor: string,
-  isOpen: boolean,
+  spec: ResolvedPackagingVisualSpec,
   item?: any
 ) {
+  const filmColor = spec.tint;
+  const accentColor = spec.accent;
+  const labelColor = spec.labelColor;
+  const isOpen = spec.isOpen;
   const hwTop = 5.9;
   const hwBot = 6.7;
   const topY = -8.6;
@@ -275,7 +308,7 @@ function drawDoypackCandyPouch(
   drawShadow(ctx, 7.6, 2.2, 8.7, 0.28);
 
   // Stand-up bottom gusset base depth
-  ctx.fillStyle = adjustHex(filmColor, -0.52);
+  ctx.fillStyle = adjustHex(accentColor, -0.32);
   ctx.beginPath();
   ctx.ellipse(0, botY - 0.15, hwBot - 0.15, 1.35, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -286,12 +319,12 @@ function drawDoypackCandyPouch(
       ctx.moveTo(-hwTop, topY);
       ctx.lineTo(hwTop, topY);
       ctx.lineTo(hwTop, topY + 2.0);
-      ctx.lineTo(hwTop - 0.35, topY + 2.25); // laser tear notch right
+      ctx.lineTo(hwTop - 0.35, topY + 2.25);
       ctx.lineTo(hwTop, topY + 2.5);
       ctx.bezierCurveTo(hwBot + 0.15, 0.5, hwBot + 0.2, 5.2, hwBot, botY - 0.6);
       ctx.quadraticCurveTo(0, botY + 1.0, -hwBot, botY - 0.6);
       ctx.bezierCurveTo(-hwBot - 0.2, 5.2, -hwBot - 0.15, 0.5, -hwTop, topY + 2.5);
-      ctx.lineTo(-hwTop + 0.35, topY + 2.25); // laser tear notch left
+      ctx.lineTo(-hwTop + 0.35, topY + 2.25);
       ctx.lineTo(-hwTop, topY + 2.0);
       ctx.closePath();
     } else {
@@ -307,13 +340,13 @@ function drawDoypackCandyPouch(
     }
   };
 
-  // Matte-satin laminated pouch body gradient
+  // Laminated pouch body gradient
   const bodyGrad = ctx.createLinearGradient(-hwBot, topY, hwBot, botY);
-  bodyGrad.addColorStop(0.0, adjustHex(filmColor, -0.35));
+  bodyGrad.addColorStop(0.0, adjustHex(accentColor, -0.18));
   bodyGrad.addColorStop(0.24, adjustHex(filmColor, 0.18));
   bodyGrad.addColorStop(0.55, filmColor);
-  bodyGrad.addColorStop(0.88, adjustHex(filmColor, -0.36));
-  bodyGrad.addColorStop(1.0, adjustHex(filmColor, -0.5));
+  bodyGrad.addColorStop(0.88, adjustHex(accentColor, -0.22));
+  bodyGrad.addColorStop(1.0, adjustHex(accentColor, -0.38));
   ctx.fillStyle = bodyGrad;
   traceBody();
   ctx.fill();
@@ -322,24 +355,15 @@ function drawDoypackCandyPouch(
   traceBody();
   ctx.clip();
 
-  // Diagonal studio satin sheen & crinkles
-  const sheen = ctx.createLinearGradient(-hwBot, -6, hwBot, 4);
-  sheen.addColorStop(0.0, 'rgba(255, 255, 255, 0.02)');
-  sheen.addColorStop(0.28, 'rgba(255, 255, 255, 0.22)');
-  sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.03)');
-  sheen.addColorStop(1.0, 'rgba(15, 23, 42, 0.18)');
-  ctx.fillStyle = sheen;
-  ctx.fillRect(-hwBot - 1, topY - 1, hwBot * 2 + 2, botY - topY + 3);
-
   drawPouchCrinkles(ctx, -hwBot, -4, hwBot * 2, 12, 101, 0.18);
+  drawPackagingMaterialFinishOverlay(ctx, -hwBot, topY, hwBot * 2, botY - topY + 1.5, spec.materialFinish, 101);
 
   // Side heat-weld border seams
-  drawCrimpedSeal(ctx, -hwBot, topY, 0.9, botY - topY + 2, filmColor, false, 0.85);
-  drawCrimpedSeal(ctx, hwBot - 0.9, topY, 0.9, botY - topY + 2, filmColor, false, 0.85);
+  drawCrimpedSeal(ctx, -hwBot, topY, 0.9, botY - topY + 2, accentColor, false, 0.85);
+  drawCrimpedSeal(ctx, hwBot - 0.9, topY, 0.9, botY - topY + 2, accentColor, false, 0.85);
 
   if (!isOpen) {
-    drawCrimpedSeal(ctx, -hwTop, topY, hwTop * 2, sealH, filmColor, true, 0.72);
-    // Laser-scored tear track
+    drawCrimpedSeal(ctx, -hwTop, topY, hwTop * 2, sealH, accentColor, true, 0.72);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.setLineDash([0.7, 0.55]);
     ctx.lineWidth = 0.24;
@@ -350,15 +374,13 @@ function drawDoypackCandyPouch(
     ctx.setLineDash([]);
   }
 
-  // Double-rail zip-lock track
-  const zipY = -4.55;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
-  ctx.fillRect(-hwTop + 1.0, zipY, (hwTop - 1.0) * 2, 0.28);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-  ctx.fillRect(-hwTop + 1.0, zipY + 0.32, (hwTop - 1.0) * 2, 0.22);
+  // Closure track / clasp
+  if (!isOpen && spec.closureType && spec.closureType !== 'none' && spec.closureType !== 'heat_seal') {
+    drawPackagingClosureDetail(ctx, -hwTop + 0.8, -4.5, (hwTop - 0.8) * 2, spec.closureType, spec.capColor);
+  }
 
   // Editorial label header
-  drawEditorialCandyHeader(ctx, 0, -3.55, 9.8, 3.05, labelColor);
+  drawEditorialCandyHeader(ctx, 0, -3.55, 9.8, 3.05, spec);
 
   // Clear die-cut bottom-rounded oval window showing confectionery
   const traceWin = () => {
@@ -373,10 +395,12 @@ function drawDoypackCandyPouch(
     '#090d16'
   );
 
-  // Subtle bottom weight bar & micro barcode
-  drawMicroBarcode(ctx, 2.3, 6.55, 2.8, 1.05, 'rgba(15, 23, 42, 0.7)', 'rgba(255, 255, 255, 0.78)');
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-  ctx.fillRect(-4.6, 6.85, 3.8, 0.35);
+  // Subtle bottom weight bar & micro barcode when label enabled
+  if (spec.labelStyle !== 'none') {
+    drawMicroBarcode(ctx, 2.3, 6.55, 2.8, 1.05, 'rgba(15, 23, 42, 0.7)', spec.labelPaper);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.fillRect(-4.6, 6.85, 3.8, 0.35);
+  }
 
   ctx.restore();
 
@@ -384,7 +408,6 @@ function drawDoypackCandyPouch(
     drawMetallizedInteriorLip(ctx, -hwTop + 0.4, hwTop - 0.4, tearY, [0.3, -0.45, 0.2, -0.5, 0.15]);
   }
 
-  // Outer perimeter bevel
   ctx.strokeStyle = adjustHex(filmColor, -0.6);
   ctx.lineWidth = 0.38;
   traceBody();
@@ -397,11 +420,13 @@ function drawDoypackCandyPouch(
 
 function drawFlatSachetCandyPouch(
   ctx: CanvasRenderingContext2D,
-  labelColor: string,
-  filmColor: string,
-  isOpen: boolean,
+  spec: ResolvedPackagingVisualSpec,
   item?: any
 ) {
+  const filmColor = spec.tint;
+  const accentColor = spec.accent;
+  const labelColor = spec.labelColor;
+  const isOpen = spec.isOpen;
   const hw = 5.4;
   const topY = -7.2;
   const botY = 7.2;
@@ -427,10 +452,10 @@ function drawFlatSachetCandyPouch(
   };
 
   const fGrad = ctx.createLinearGradient(-hw, topY, hw, botY);
-  fGrad.addColorStop(0.0, adjustHex(filmColor, -0.28));
+  fGrad.addColorStop(0.0, adjustHex(accentColor, -0.12));
   fGrad.addColorStop(0.28, adjustHex(filmColor, 0.22));
   fGrad.addColorStop(0.65, filmColor);
-  fGrad.addColorStop(1.0, adjustHex(filmColor, -0.44));
+  fGrad.addColorStop(1.0, adjustHex(accentColor, -0.34));
   ctx.fillStyle = fGrad;
   traceBody();
   ctx.fill();
@@ -439,17 +464,22 @@ function drawFlatSachetCandyPouch(
   traceBody();
   ctx.clip();
 
-  // Four-side flat crimped perimeter seals
   const rim = 0.95;
-  drawCrimpedSeal(ctx, -hw, topY, rim, botY - topY, filmColor, false, 0.72);
-  drawCrimpedSeal(ctx, hw - rim, topY, rim, botY - topY, filmColor, false, 0.72);
-  drawCrimpedSeal(ctx, -hw, botY - rim, hw * 2, rim, filmColor, true, 0.72);
+  drawCrimpedSeal(ctx, -hw, topY, rim, botY - topY, accentColor, false, 0.72);
+  drawCrimpedSeal(ctx, hw - rim, topY, rim, botY - topY, accentColor, false, 0.72);
+  drawCrimpedSeal(ctx, -hw, botY - rim, hw * 2, rim, accentColor, true, 0.72);
   if (!isOpen) {
-    drawCrimpedSeal(ctx, -hw, topY, hw * 2, rim, filmColor, true, 0.72);
+    drawCrimpedSeal(ctx, -hw, topY, hw * 2, rim, accentColor, true, 0.72);
   }
 
   drawPouchCrinkles(ctx, -hw, topY, hw * 2, botY - topY, 44, 0.16);
-  drawEditorialCandyHeader(ctx, 0, -4.4, 8.2, 2.75, labelColor);
+  drawPackagingMaterialFinishOverlay(ctx, -hw, topY, hw * 2, botY - topY, spec.materialFinish, 44);
+
+  if (!isOpen && spec.closureType && spec.closureType !== 'none' && spec.closureType !== 'heat_seal') {
+    drawPackagingClosureDetail(ctx, -hw + 1.0, topY + 1.45, (hw - 1.0) * 2, spec.closureType, spec.capColor);
+  }
+
+  drawEditorialCandyHeader(ctx, 0, -4.4, 8.2, 2.75, spec);
 
   const traceWin = () => {
     ctx.beginPath();
@@ -463,7 +493,9 @@ function drawFlatSachetCandyPouch(
     '#090d16'
   );
 
-  drawMicroBarcode(ctx, 1.4, 4.95, 2.5, 0.95);
+  if (spec.labelStyle !== 'none') {
+    drawMicroBarcode(ctx, 1.4, 4.95, 2.5, 0.95, '#0f172a', spec.labelPaper);
+  }
   ctx.restore();
 
   if (isOpen) {
@@ -482,11 +514,13 @@ function drawFlatSachetCandyPouch(
 
 function drawPillowFlowPackCandyPouch(
   ctx: CanvasRenderingContext2D,
-  labelColor: string,
-  filmColor: string,
-  isOpen: boolean,
+  spec: ResolvedPackagingVisualSpec,
   item?: any
 ) {
+  const filmColor = spec.tint;
+  const accentColor = spec.accent;
+  const labelColor = spec.labelColor;
+  const isOpen = spec.isOpen;
   const hw = 6.2;
   const topY = -7.8;
   const botY = 7.8;
@@ -521,14 +555,13 @@ function drawPillowFlowPackCandyPouch(
     }
   };
 
-  // Pillowed cylindrical specular highlight across puffy pouch center
   const pGrad = ctx.createLinearGradient(-hw - 0.8, 0, hw + 0.8, 0);
-  pGrad.addColorStop(0.0, adjustHex(filmColor, -0.45));
+  pGrad.addColorStop(0.0, adjustHex(accentColor, -0.25));
   pGrad.addColorStop(0.18, adjustHex(filmColor, -0.1));
   pGrad.addColorStop(0.36, adjustHex(filmColor, 0.36));
   pGrad.addColorStop(0.55, filmColor);
-  pGrad.addColorStop(0.85, adjustHex(filmColor, -0.35));
-  pGrad.addColorStop(1.0, adjustHex(filmColor, -0.52));
+  pGrad.addColorStop(0.85, adjustHex(accentColor, -0.2));
+  pGrad.addColorStop(1.0, adjustHex(accentColor, -0.38));
   ctx.fillStyle = pGrad;
   traceBody();
   ctx.fill();
@@ -537,13 +570,19 @@ function drawPillowFlowPackCandyPouch(
   traceBody();
   ctx.clip();
 
-  drawCrimpedSeal(ctx, -hw, botY - finH, hw * 2, finH, filmColor, true, 0.68);
+  drawCrimpedSeal(ctx, -hw, botY - finH, hw * 2, finH, accentColor, true, 0.68);
   if (!isOpen) {
-    drawCrimpedSeal(ctx, -hw, topY, hw * 2, finH, filmColor, true, 0.68);
+    drawCrimpedSeal(ctx, -hw, topY, hw * 2, finH, accentColor, true, 0.68);
   }
 
   drawPouchCrinkles(ctx, -hw, -5, hw * 2, 10, 77, 0.22);
-  drawEditorialCandyHeader(ctx, 0, -4.3, 9.2, 2.8, labelColor);
+  drawPackagingMaterialFinishOverlay(ctx, -hw - 1, topY, (hw + 1) * 2, botY - topY, spec.materialFinish, 77);
+
+  if (!isOpen && spec.closureType && spec.closureType !== 'none' && spec.closureType !== 'heat_seal') {
+    drawPackagingClosureDetail(ctx, -hw + 1.2, topY + finH + 0.8, (hw - 1.2) * 2, spec.closureType, spec.capColor);
+  }
+
+  drawEditorialCandyHeader(ctx, 0, -4.3, 9.2, 2.8, spec);
 
   const traceWin = () => {
     ctx.beginPath();
@@ -575,11 +614,13 @@ function drawPillowFlowPackCandyPouch(
 
 function drawHangingCardCandyPouch(
   ctx: CanvasRenderingContext2D,
-  labelColor: string,
-  filmColor: string,
-  isOpen: boolean,
+  spec: ResolvedPackagingVisualSpec,
   item?: any
 ) {
+  const filmColor = spec.tint;
+  const accentColor = spec.accent;
+  const labelColor = spec.labelColor;
+  const isOpen = spec.isOpen;
   const hw = 5.6;
   const topY = -9.0;
   const headerBot = -5.4;
@@ -601,12 +642,11 @@ function drawHangingCardCandyPouch(
     ctx.closePath();
   };
 
-  // Glossy translucent polymer body below header
   const bagGrad = ctx.createLinearGradient(-hw, headerBot, hw, botY);
-  bagGrad.addColorStop(0.0, adjustHex(filmColor, -0.25));
+  bagGrad.addColorStop(0.0, adjustHex(accentColor, -0.1));
   bagGrad.addColorStop(0.28, adjustHex(filmColor, 0.22));
   bagGrad.addColorStop(0.7, filmColor);
-  bagGrad.addColorStop(1.0, adjustHex(filmColor, -0.45));
+  bagGrad.addColorStop(1.0, adjustHex(accentColor, -0.35));
   ctx.fillStyle = bagGrad;
   traceBody();
   ctx.fill();
@@ -615,25 +655,32 @@ function drawHangingCardCandyPouch(
   traceBody();
   ctx.clip();
 
-  // Folded cardstock retail hang-tab topper (matte ivory + color strip)
+  drawPouchCrinkles(ctx, -hw, headerBot, hw * 2, botY - headerBot, 92, 0.16);
+  drawPackagingMaterialFinishOverlay(ctx, -hw, headerBot, hw * 2, botY - headerBot, spec.materialFinish, 92);
+
+  // Folded cardstock retail hang-tab topper
   const cardGrad = ctx.createLinearGradient(-hw, topY, hw, headerBot);
-  cardGrad.addColorStop(0.0, '#f5f2e8');
-  cardGrad.addColorStop(0.5, '#ffffff');
-  cardGrad.addColorStop(1.0, '#e2ddd0');
+  cardGrad.addColorStop(0.0, adjustHex(spec.labelPaper, -0.06));
+  cardGrad.addColorStop(0.5, spec.labelPaper);
+  cardGrad.addColorStop(1.0, adjustHex(spec.labelPaper, -0.14));
   ctx.fillStyle = cardGrad;
   ctx.fillRect(-hw, topY, hw * 2, headerBot - topY);
 
-  ctx.fillStyle = labelColor;
-  ctx.fillRect(-hw, headerBot - 1.25, hw * 2, 1.25);
+  if (spec.labelStyle !== 'none') {
+    ctx.fillStyle = labelColor;
+    ctx.fillRect(-hw, headerBot - 1.25, hw * 2, 1.25);
+    ctx.fillStyle = spec.labelAccent;
+    ctx.fillRect(-hw, headerBot - 1.45, hw * 2, 0.25);
+  }
   ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
   ctx.fillRect(-hw, headerBot, hw * 2, 0.38);
 
-  // Stapled / riveted brass-like eyelet marks on card skirt
-  ctx.fillStyle = '#94a3b8';
+  // Stapled / riveted eyelet marks on card skirt
+  ctx.fillStyle = spec.capColor || '#94a3b8';
   ctx.fillRect(-3.6, headerBot - 0.72, 1.1, 0.26);
   ctx.fillRect(2.5, headerBot - 0.72, 1.1, 0.26);
 
-  // Die-cut euro-slot hanger cutout in cardstock topper
+  // Die-cut euro-slot hanger cutout
   ctx.fillStyle = '#0f172a';
   ctx.beginPath();
   ctx.roundRect(-1.7, topY + 0.75, 3.4, 0.72, 0.36);
@@ -641,8 +688,6 @@ function drawHangingCardCandyPouch(
   ctx.beginPath();
   ctx.arc(0, topY + 1.1, 0.56, 0, Math.PI * 2);
   ctx.fill();
-
-  drawPouchCrinkles(ctx, -hw, headerBot, hw * 2, botY - headerBot, 92, 0.16);
 
   // Viewing window across bag face
   const traceWin = () => {
@@ -658,11 +703,16 @@ function drawHangingCardCandyPouch(
   );
 
   // Bottom crimped skirt + micro barcode
-  drawCrimpedSeal(ctx, -hw, botY - 1.1, hw * 2, 1.1, filmColor, true, 0.7);
-  drawMicroBarcode(ctx, -1.6, 5.75, 3.2, 1.0);
+  drawCrimpedSeal(ctx, -hw, botY - 1.1, hw * 2, 1.1, accentColor, true, 0.7);
+  if (spec.labelStyle !== 'none') {
+    drawMicroBarcode(ctx, -1.6, 5.75, 3.2, 1.0, '#0f172a', spec.labelPaper);
+  }
+
+  if (!isOpen && spec.closureType && spec.closureType !== 'none' && spec.closureType !== 'heat_seal') {
+    drawPackagingClosureDetail(ctx, -hw + 1.2, headerBot + 0.5, (hw - 1.2) * 2, spec.closureType, spec.capColor);
+  }
 
   if (isOpen) {
-    // Torn film flap curled down under card header
     drawMetallizedInteriorLip(ctx, -hw + 0.3, hw - 0.3, tearY, [0.25, -0.5, 0.35, -0.45, 0.2]);
   }
   ctx.restore();
@@ -679,11 +729,13 @@ function drawHangingCardCandyPouch(
 
 function drawGussetBagCandyPouch(
   ctx: CanvasRenderingContext2D,
-  labelColor: string,
-  filmColor: string,
-  isOpen: boolean,
+  spec: ResolvedPackagingVisualSpec,
   item?: any
 ) {
+  const filmColor = spec.tint;
+  const accentColor = spec.accent;
+  const labelColor = spec.labelColor;
+  const isOpen = spec.isOpen;
   const hw = 6.2;
   const sideW = 1.65;
   const topY = -8.8;
@@ -693,7 +745,7 @@ function drawGussetBagCandyPouch(
   drawShadow(ctx, 7.6, 2.2, 8.6, 0.3);
 
   // Shaded 3D folded side gusset flanks
-  ctx.fillStyle = adjustHex(filmColor, -0.46);
+  ctx.fillStyle = adjustHex(accentColor, -0.26);
   ctx.beginPath();
   ctx.moveTo(-hw, topY + 0.8);
   ctx.lineTo(-hw - sideW * 0.7, topY + 1.8);
@@ -702,7 +754,7 @@ function drawGussetBagCandyPouch(
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = adjustHex(filmColor, -0.58);
+  ctx.fillStyle = adjustHex(accentColor, -0.38);
   ctx.beginPath();
   ctx.moveTo(hw, topY + 0.8);
   ctx.lineTo(hw + sideW * 0.7, topY + 1.8);
@@ -711,7 +763,6 @@ function drawGussetBagCandyPouch(
   ctx.closePath();
   ctx.fill();
 
-  // Side gusset fold V-creases
   ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
   ctx.lineWidth = 0.28;
   ctx.beginPath();
@@ -740,10 +791,10 @@ function drawGussetBagCandyPouch(
   };
 
   const frontGrad = ctx.createLinearGradient(-hw, topY, hw, botY);
-  frontGrad.addColorStop(0.0, adjustHex(filmColor, -0.22));
+  frontGrad.addColorStop(0.0, adjustHex(accentColor, -0.1));
   frontGrad.addColorStop(0.32, adjustHex(filmColor, 0.24));
   frontGrad.addColorStop(0.68, filmColor);
-  frontGrad.addColorStop(1.0, adjustHex(filmColor, -0.4));
+  frontGrad.addColorStop(1.0, adjustHex(accentColor, -0.32));
   ctx.fillStyle = frontGrad;
   traceFront();
   ctx.fill();
@@ -752,19 +803,24 @@ function drawGussetBagCandyPouch(
   traceFront();
   ctx.clip();
 
+  drawPouchCrinkles(ctx, -hw, -4, hw * 2, 12, 133, 0.16);
+  drawPackagingMaterialFinishOverlay(ctx, -hw, topY, hw * 2, botY - topY, spec.materialFinish, 133);
+
   if (!isOpen) {
-    // Folded top cuff flap with gold/foil adhesive seal strip
     ctx.fillStyle = adjustHex(filmColor, -0.25);
     ctx.fillRect(-hw, topY, hw * 2, 2.15);
-    drawCrimpedSeal(ctx, -hw, topY, hw * 2, 0.95, filmColor, true, 0.72);
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(-1.4, topY + 1.45, 2.8, 0.95);
-    ctx.fillStyle = '#fef3c7';
-    ctx.fillRect(-1.1, topY + 1.78, 2.2, 0.25);
+    drawCrimpedSeal(ctx, -hw, topY, hw * 2, 0.95, accentColor, true, 0.72);
+    if (spec.closureType && spec.closureType !== 'none' && spec.closureType !== 'heat_seal') {
+      drawPackagingClosureDetail(ctx, -hw + 1.0, topY + 2.15, (hw - 1.0) * 2, spec.closureType, spec.capColor);
+    } else {
+      ctx.fillStyle = spec.capColor || '#d97706';
+      ctx.fillRect(-1.4, topY + 1.45, 2.8, 0.95);
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(-1.1, topY + 1.78, 2.2, 0.25);
+    }
   }
 
-  drawPouchCrinkles(ctx, -hw, -4, hw * 2, 12, 133, 0.16);
-  drawEditorialCandyHeader(ctx, 0, -4.4, 10.2, 3.0, labelColor);
+  drawEditorialCandyHeader(ctx, 0, -4.4, 10.2, 3.0, spec);
 
   const traceWin = () => {
     ctx.beginPath();
@@ -781,9 +837,11 @@ function drawGussetBagCandyPouch(
   // Flat-bottom hem fold & barcode
   ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
   ctx.fillRect(-hw, botY - 1.55, hw * 2, 1.55);
-  drawMicroBarcode(ctx, 1.9, 6.25, 3.1, 1.0);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-  ctx.fillRect(-4.6, 6.6, 4.2, 0.36);
+  if (spec.labelStyle !== 'none') {
+    drawMicroBarcode(ctx, 1.9, 6.25, 3.1, 1.0, '#0f172a', spec.labelPaper);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.fillRect(-4.6, 6.6, 4.2, 0.36);
+  }
 
   ctx.restore();
 

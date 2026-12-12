@@ -2610,7 +2610,15 @@ export type PackagingShape =
   | 'glass_jar'        // Стеклянная банка
   | 'tin_can'          // Жестяная консервная банка
   | 'cloth_sack'       // Тканевый / джутовый мешок
-  | 'alu_can';         // Алюминиевая банка с ключом
+  | 'alu_can'          // Алюминиевая банка с ключом
+  | 'clay_pot'         // Керамический / глиняный горшок
+  | 'dairy_cup'        // Пластиковый стаканчик-ванночка с фольгой
+  | 'squeeze_tube'     // Металлический / пластиковый тюбик с колпачком
+  | 'glass_ampoule'    // Запаянная стеклянная ампула
+  | 'aerosol_can'      // Аэрозольный баллончик с распылителем
+  | 'squeeze_bottle'   // Мягкая бутылка-дозатор с носиком
+  | 'tetra_carton'     // Ламинированный картон Тетрапак
+  | 'canteen_flask';   // Армейская походная фляга
 
 export type PackagingMaterialFinish =
   | 'glossy'
@@ -2618,9 +2626,12 @@ export type PackagingMaterialFinish =
   | 'frosted'
   | 'kraft'
   | 'foil'
+  | 'metallic'
   | 'transparent'
   | 'pulp'
-  | 'wicker';
+  | 'wicker'
+  | 'ceramic'
+  | 'burlap';
 
 export type PackagingClosureType =
   | 'heat_seal'
@@ -2636,6 +2647,9 @@ export type PackagingClosureType =
   | 'envelope_fold'
   | 'open_handles'
   | 'peel_foil'
+  | 'spray_nozzle'
+  | 'cork_plug'
+  | 'crown_cap'
   | 'none';
 
 export type PackagingLabelStyle =
@@ -3037,6 +3051,8 @@ export interface UnifiedVisualAttributes {
   tintColor?: string;
   /** Дополнительный акцентный цвет корпуса упаковки в hex/CSS */
   accentColor?: string;
+  /** Дополнительный акцентный цвет шва/деталей корпуса упаковки в hex/CSS */
+  containerAccentColor?: string;
   /** Цвет этикетки в hex/CSS */
   labelColor?: string;
   /** Локализованный цвет этикетки */

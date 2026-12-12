@@ -4,7 +4,15 @@
 // dynamically from their KitchenwareAttributes (material, capacity, shape, color, accentColor, pattern).
 
 import type { KitchenwareAttributes, KitchenwareKind } from '../types';
-import { drawShadow, drawGlossBand } from './itemGraphicShared';
+import {
+  drawShadow,
+  drawGlossBand,
+  drawPackagingMaterialFinishOverlay,
+  drawPackagingClosureDetail,
+  drawAdaptivePackagingLabel,
+  resolvePackagingVisualSpec,
+  adjustHex
+} from './itemGraphicShared';
 
 // Color utility: shift hex luminance cleanly (-1..+1)
 function shadeHex(hex: string, amount: number): string {
@@ -1289,17 +1297,31 @@ export function drawKitchenwareRedrawItem(
     case 'pot_clay_large_open': {
       const isSm = itemId.includes('small');
       const isLg = itemId.includes('large');
-      const isOpen = Boolean(
+      const defaultIsOpen = Boolean(
         item?.isOpen || item?.fluidStorage?.attributes?.isOpened || itemId.endsWith('_open')
       );
-      const scale = isLg ? 1.14 : isSm ? 0.84 : 1.0;
+      const defaultSize = isLg ? 'large' : isSm ? 'small' : 'medium';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#c2410c',
+        accent: '#78350f',
+        labelColor: '#9a3412',
+        labelAccent: '#fde68a',
+        labelPaper: '#fffbeb',
+        labelStyle: 'none',
+        materialFinish: 'ceramic',
+        closureType: 'cork_plug',
+        capColor: '#fde68a',
+        size: defaultSize,
+        isOpen: defaultIsOpen
+      });
+      const sizeScale = spec.size === 'large' ? 1.14 : spec.size === 'small' ? 0.84 : spec.size === 'mini' ? 0.72 : 1.0;
 
       ctx.save();
-      ctx.scale(scale, scale);
+      ctx.scale(sizeScale, sizeScale);
       drawShadow(ctx, 6.8, 2.7, 7.8, 0.3);
 
       for (const side of [-1, 1]) {
-        ctx.strokeStyle = '#7c2d12';
+        ctx.strokeStyle = adjustHex(spec.tint, -0.22);
         ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.arc(side * 5.6, -1.0, 1.45, side < 0 ? Math.PI * 0.5 : -Math.PI * 0.5, side < 0 ? Math.PI * 1.5 : Math.PI * 0.5);
@@ -1316,10 +1338,10 @@ export function drawKitchenwareRedrawItem(
       };
 
       const clayGrad = ctx.createRadialGradient(-2.4, -0.5, 0.6, 0, 1.8, 8.4);
-      clayGrad.addColorStop(0.0, '#fb923c');
-      clayGrad.addColorStop(0.38, '#c2410c');
-      clayGrad.addColorStop(0.78, '#7c2d12');
-      clayGrad.addColorStop(1.0, '#431407');
+      clayGrad.addColorStop(0.0, adjustHex(spec.tint, 0.32));
+      clayGrad.addColorStop(0.38, spec.tint);
+      clayGrad.addColorStop(0.78, adjustHex(spec.tint, -0.28));
+      clayGrad.addColorStop(1.0, adjustHex(spec.tint, -0.48));
       ctx.fillStyle = clayGrad;
       drawPotBody();
       ctx.fill();
@@ -1329,9 +1351,9 @@ export function drawKitchenwareRedrawItem(
       ctx.clip();
 
       const glazeGrad = ctx.createLinearGradient(0, -4.0, 0, 0.8);
-      glazeGrad.addColorStop(0.0, '#78350f');
-      glazeGrad.addColorStop(0.6, '#451a03');
-      glazeGrad.addColorStop(1.0, '#9a3412');
+      glazeGrad.addColorStop(0.0, spec.accent);
+      glazeGrad.addColorStop(0.6, adjustHex(spec.accent, -0.28));
+      glazeGrad.addColorStop(1.0, adjustHex(spec.tint, -0.15));
       ctx.fillStyle = glazeGrad;
       ctx.beginPath();
       ctx.moveTo(-6.5, -4.2);
@@ -1352,13 +1374,23 @@ export function drawKitchenwareRedrawItem(
       }
       ctx.stroke();
 
+      drawPackagingMaterialFinishOverlay(ctx, -7.8, -4.2, 15.6, 12.4, spec.materialFinish, 1.8);
+
       ctx.fillStyle = 'rgba(255, 237, 213, 0.34)';
       ctx.beginPath();
       ctx.ellipse(-3.6, 1.2, 1.05, 3.2, 0.18, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      ctx.fillStyle = '#7c2d12';
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -3.1, 1.7, 6.2, 2.8, spec, {
+          cylindrical: true,
+          hasBarcode: false,
+          goldFoil: false
+        });
+      }
+
+      ctx.fillStyle = adjustHex(spec.tint, -0.25);
       ctx.beginPath();
       ctx.ellipse(0, -3.9, 5.4, 1.75, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1366,33 +1398,37 @@ export function drawKitchenwareRedrawItem(
       ctx.lineWidth = 0.38;
       ctx.stroke();
 
-      if (!isOpen) {
-        const clothGrad = ctx.createRadialGradient(-1.5, -5.8, 0.4, 0, -4.8, 5.6);
-        clothGrad.addColorStop(0.0, '#fffbeb');
-        clothGrad.addColorStop(0.55, '#fde68a');
-        clothGrad.addColorStop(1.0, '#d97706');
-        ctx.fillStyle = clothGrad;
-        ctx.beginPath();
-        ctx.moveTo(-4.8, -5.6);
-        ctx.quadraticCurveTo(0, -7.2, 4.8, -5.6);
-        ctx.lineTo(5.4, -3.1);
-        ctx.quadraticCurveTo(2.6, -2.3, 0, -3.1);
-        ctx.quadraticCurveTo(-2.6, -2.3, -5.4, -3.1);
-        ctx.closePath();
-        ctx.fill();
+      if (!spec.isOpen) {
+        if (spec.closureType === 'snap_lid' || spec.closureType === 'screw_cap') {
+          drawPackagingClosureDetail(ctx, -5.0, -4.4, 10.0, spec.closureType, spec.capColor);
+        } else {
+          const clothGrad = ctx.createRadialGradient(-1.5, -5.8, 0.4, 0, -4.8, 5.6);
+          clothGrad.addColorStop(0.0, adjustHex(spec.capColor, 0.35));
+          clothGrad.addColorStop(0.55, spec.capColor);
+          clothGrad.addColorStop(1.0, adjustHex(spec.capColor, -0.28));
+          ctx.fillStyle = clothGrad;
+          ctx.beginPath();
+          ctx.moveTo(-4.8, -5.6);
+          ctx.quadraticCurveTo(0, -7.2, 4.8, -5.6);
+          ctx.lineTo(5.4, -3.1);
+          ctx.quadraticCurveTo(2.6, -2.3, 0, -3.1);
+          ctx.quadraticCurveTo(-2.6, -2.3, -5.4, -3.1);
+          ctx.closePath();
+          ctx.fill();
 
-        ctx.strokeStyle = '#78350f';
-        ctx.lineWidth = 0.78;
-        ctx.beginPath();
-        ctx.moveTo(-5.0, -3.6);
-        ctx.quadraticCurveTo(0, -2.8, 5.0, -3.6);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(2.4, -3.3);
-        ctx.lineTo(3.8, -2.0);
-        ctx.moveTo(2.4, -3.3);
-        ctx.lineTo(2.8, -1.7);
-        ctx.stroke();
+          ctx.strokeStyle = adjustHex(spec.accent, -0.1);
+          ctx.lineWidth = 0.78;
+          ctx.beginPath();
+          ctx.moveTo(-5.0, -3.6);
+          ctx.quadraticCurveTo(0, -2.8, 5.0, -3.6);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(2.4, -3.3);
+          ctx.lineTo(3.8, -2.0);
+          ctx.moveTo(2.4, -3.3);
+          ctx.lineTo(2.8, -1.7);
+          ctx.stroke();
+        }
       } else {
         const hasFluid = item?.fluidStorage && item.fluidStorage.currentMl > 0;
         const innerC = hasFluid
