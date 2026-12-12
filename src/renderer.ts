@@ -166,7 +166,7 @@ import { getOutsideTemperature } from './physics';
 import { addCurbReturn, addCurbReturnArc, addPavedUnionPath, addRoundedRect, drawPavedGroup, type PaveRect } from './pavedShapes';
 
 type SurfaceKind = 'asphalt' | 'dirt' | 'gravel';
-interface IntersectionArm { width: number; surface: SurfaceKind; straight: boolean; covers: boolean; }
+interface IntersectionArm { width: number; surface: SurfaceKind; straight: boolean; covers: boolean; lanes: number; }
 
 interface CloudShadowLobe {
   relX: number;
@@ -2084,9 +2084,10 @@ export class GameRenderer {
             width: Math.max(prev.width, road.width),
             surface: prev.surface === 'asphalt' || surface === 'asphalt' ? 'asphalt' : prev.surface,
             straight: prev.straight || straight,
-            covers: road.width > prev.width ? covers : (road.width === prev.width ? prev.covers && covers : prev.covers)
+            covers: road.width > prev.width ? covers : (road.width === prev.width ? prev.covers && covers : prev.covers),
+            lanes: road.width > prev.width ? (road.lanes || 2) : prev.lanes
           }
-        : { width: road.width, surface, straight, covers };
+        : { width: road.width, surface, straight, covers, lanes: road.lanes || 2 };
     };
     for (const road of roads) {
       if (road.isRoundabout) continue;
@@ -3262,8 +3263,40 @@ export class GameRenderer {
             ctx.beginPath();
             addCurbReturnArc(ctx, c.px, c.py, c.sx, c.sy, R);
             ctx.stroke();
+            // The road's white edge line carries round the corner, as on real junctions
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            addCurbReturnArc(ctx, c.px, c.py, c.sx, c.sy, R);
+            ctx.stroke();
             ctx.restore();
           }
+        }
+
+        // Wheel ruts of the asphalt arms carry on into the junction up to its centre, so the box does not read as a
+        // flat patch next to a worn road. Arms that pave themselves (covers) already show their own ruts.
+        if (isPaved) {
+          const rutArm = (a: IntersectionArm | undefined, axis: 'v' | 'h', sign: number, w: number) => {
+            if (!a || a.covers || !a.straight || a.surface !== 'asphalt') return;
+            const lanes = Math.max(1, a.lanes);
+            const laneW = w / lanes;
+            const layers: [string, number][] = [['rgba(16, 18, 22, 0.10)', 10], ['rgba(14, 16, 20, 0.15)', 5]];
+            for (const [col, th] of layers) {
+              ctx.fillStyle = col;
+              for (let l = 0; l < lanes; l++) {
+                const lc = (l + 0.5) * laneW - w / 2;
+                for (const off of [-laneW * 0.22, laneW * 0.22]) {
+                  const c = lc + off - th / 2;
+                  if (axis === 'v') ctx.fillRect(cx + c, sign < 0 ? cy - halfH : cy, th, halfH);
+                  else ctx.fillRect(sign < 0 ? cx - halfW : cx, cy + c, halfW, th);
+                }
+              }
+            }
+          };
+          if (presence.N && !curvedOnly.N) rutArm(arms.N, 'v', -1, wN);
+          if (presence.S && !curvedOnly.S) rutArm(arms.S, 'v', 1, wS);
+          if (presence.W && !curvedOnly.W) rutArm(arms.W, 'h', -1, wW);
+          if (presence.E && !curvedOnly.E) rutArm(arms.E, 'h', 1, wE);
         }
 
         // 3. Soft hand-over between different surfaces (asphalt <-> dirt <-> gravel)
