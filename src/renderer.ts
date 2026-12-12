@@ -2132,6 +2132,39 @@ export class GameRenderer {
    * (dirX, dirY), fading from maxAlpha to nothing. The texture is aligned to world coordinates,
    * so the strip continues the neighbouring surface without a visible seam.
    */
+  private surfaceJoinCache = new WeakMap<Road[], { x: number; y: number; dx: number; dy: number; w: number; sa: SurfaceKind; sb: SurfaceKind }[]>();
+
+  /**
+   * Places where two straight roads of different surface meet end to end away from any junction
+   * (asphalt turning into gravel or dirt along the same road). dx/dy point from the joint into road A.
+   */
+  private getSurfaceJoins(roads: Road[], intersections: Intersection[]) {
+    const cached = this.surfaceJoinCache.get(roads);
+    if (cached) return cached;
+    const surf = (r: Road): SurfaceKind => (r.isDirt ? 'dirt' : (r.isGravel ? 'gravel' : 'asphalt'));
+    const straight = roads.filter(r => !r.isRoundabout && (r.direction === 'horizontal' || r.direction === 'vertical'));
+    const ends = (r: Road) => r.direction === 'horizontal'
+      ? [{ x: r.x1, y: r.y1, dx: 1, dy: 0 }, { x: r.x2, y: r.y2, dx: -1, dy: 0 }]
+      : [{ x: r.x1, y: r.y1, dx: 0, dy: 1 }, { x: r.x2, y: r.y2, dx: 0, dy: -1 }];
+    const out: { x: number; y: number; dx: number; dy: number; w: number; sa: SurfaceKind; sb: SurfaceKind }[] = [];
+    for (let i = 0; i < straight.length; i++) {
+      for (let j = i + 1; j < straight.length; j++) {
+        const a = straight[i];
+        const b = straight[j];
+        if (a.direction !== b.direction || surf(a) === surf(b)) continue;
+        for (const ea of ends(a)) {
+          for (const eb of ends(b)) {
+            if (Math.hypot(ea.x - eb.x, ea.y - eb.y) > 12 || ea.dx !== -eb.dx || ea.dy !== -eb.dy) continue;
+            if (intersections.some(it => Math.abs(ea.x - it.x) <= it.width / 2 + 20 && Math.abs(ea.y - it.y) <= it.height / 2 + 20)) continue;
+            out.push({ x: ea.x, y: ea.y, dx: ea.dx, dy: ea.dy, w: Math.min(a.width, b.width), sa: surf(a), sb: surf(b) });
+          }
+        }
+      }
+    }
+    this.surfaceJoinCache.set(roads, out);
+    return out;
+  }
+
   /** Round patch of surface that fades out towards its rim, so it blends into the roads around it instead of showing a disc. */
   private drawFeatheredHub(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, surface: SurfaceKind, muddy: boolean) {
     if (typeof document === 'undefined') return;
@@ -3175,6 +3208,13 @@ export class GameRenderer {
           this.drawSurfaceFeather(ctx, arm.surface, isMuddyDirt, edgeX, edgeY, -side.dx, -side.dy, armW, 30, 0.55);
         }
       }
+    }
+
+    // Surface changes along a road: each surface fades a little way onto the other so the end is not a hard cut
+    for (const sj of this.getSurfaceJoins(roads, intersections)) {
+      if (sj.x < minX - 60 || sj.x > maxX + 60 || sj.y < minY - 60 || sj.y > maxY + 60) continue;
+      this.drawSurfaceFeather(ctx, sj.sb, isMuddyDirt, sj.x, sj.y, sj.dx, sj.dy, sj.w, 44, 0.9);
+      this.drawSurfaceFeather(ctx, sj.sa, isMuddyDirt, sj.x, sj.y, -sj.dx, -sj.dy, sj.w, 44, 0.9);
     }
 
     // Dedicated Circular Roundabouts (Кольцевые развязки)
