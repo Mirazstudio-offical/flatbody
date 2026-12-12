@@ -3802,6 +3802,29 @@ export class GameRenderer {
                 sub(it.y - ihh - 4, it.y + ihh + 4);
               }
             }
+            // Any other road that crosses the strip is cut out as well, with a small margin
+            for (const o of roads) {
+              if (o === road || o.isRoundabout) continue;
+              const reach = o.width / 2 + 4;
+              const mid = (stripLo + stripHi) / 2;
+              if (o.curvePoints && o.curvePoints.length > 1) {
+                for (const pt of o.curvePoints) {
+                  const lat = isHoriz ? pt.y : pt.x;
+                  const ax = isHoriz ? pt.x : pt.y;
+                  const d = Math.abs(lat - mid);
+                  if (d <= reach + (stripHi - stripLo) / 2 && ax > lo - reach && ax < hi + reach) {
+                    const half = Math.sqrt(Math.max(0, reach * reach - Math.min(d, reach) * Math.min(d, reach))) + 6;
+                    sub(ax - half, ax + half);
+                  }
+                }
+              } else if (isHoriz ? o.direction === 'vertical' : o.direction === 'horizontal') {
+                // straight perpendicular road: does its body reach the strip band
+                const oLatLo = isHoriz ? Math.min(o.y1, o.y2) : Math.min(o.x1, o.x2);
+                const oLatHi = isHoriz ? Math.max(o.y1, o.y2) : Math.max(o.x1, o.x2);
+                const oAx = isHoriz ? o.x1 : o.y1;
+                if (oLatHi >= stripLo - 2 && oLatLo <= stripHi + 2) sub(oAx - reach, oAx + reach);
+              }
+            }
             return spans.filter(([u, v]) => v - u > 2);
           };
           if (isHoriz) {
