@@ -2895,19 +2895,24 @@ export class GameRenderer {
 
     // A 'junction' with only two roads (a straight road continuing into a curve) is a joint, not a crossing:
     // it gets no paving box and no paint gap, the two roads simply continue into each other
-    const jointCache = new Map<string, boolean>();
-    const isJoint = (inter: Intersection): boolean => {
+    const jointCache = new Map<string, number>();
+    // number of roads that really reach a plain 3/4-way junction, or -1 for other junction types
+    const armCountOf = (inter: Intersection): number => {
       let v = jointCache.get(inter.id);
       if (v === undefined) {
         if (inter.type !== '3way' && inter.type !== '4way') {
-          v = false;
+          v = -1;
         } else {
           const a = GameRenderer.detectIntersectionArms(inter, roads);
-          v = [a.N, a.S, a.W, a.E].filter(Boolean).length <= 2;
+          v = [a.N, a.S, a.W, a.E].filter(Boolean).length;
         }
         jointCache.set(inter.id, v);
       }
       return v;
+    };
+    const isJoint = (inter: Intersection): boolean => {
+      const n = armCountOf(inter);
+      return n >= 0 && n <= 2;
     };
 
     // Intersections Surfaces (Colored matching connecting roads or default asphalt with rounded corner fillets)
@@ -3003,9 +3008,14 @@ export class GameRenderer {
       }
 
       if (isJoint(inter)) {
-        ctx.beginPath();
-        safeArc(ctx, inter.x, inter.y, Math.min(inter.width, inter.height) / 2, 0, Math.PI * 2);
-        ctx.fill();
+        // two roads: a round hub closes the seam; none or a single road: nothing to pave
+        if (armCountOf(inter) === 2) {
+          const ja = GameRenderer.detectIntersectionArms(inter, roads);
+          if ([ja.N, ja.S, ja.W, ja.E].some(a => a && a.surface === 'asphalt')) ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
+          ctx.beginPath();
+          safeArc(ctx, inter.x, inter.y, Math.min(inter.width, inter.height) / 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
         continue;
       }
 
