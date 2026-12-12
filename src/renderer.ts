@@ -2132,6 +2132,50 @@ export class GameRenderer {
    * (dirX, dirY), fading from maxAlpha to nothing. The texture is aligned to world coordinates,
    * so the strip continues the neighbouring surface without a visible seam.
    */
+  /** Roads outside the dense city grid get the wide crushed-stone shoulder. */
+  private static isCountryRoad(road: Road): boolean {
+    return road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 ||
+      !!(road.curvePoints && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200));
+  }
+
+  private static shoulderWidthOf(road: Road): number {
+    return road.width >= 120 ? 38 : 28;
+  }
+
+  private shoulderJoinCache = new WeakMap<Road[], { x: number; y: number; dx: number; dy: number; hWide: number; hNarrow: number }[]>();
+
+  /**
+   * End-to-end joints of two straight country roads whose shoulders differ in total width. dx/dy point from the
+   * joint along the narrower road; hWide/hNarrow are the half widths of road plus shoulder.
+   */
+  private getShoulderJoins(roads: Road[]) {
+    const cached = this.shoulderJoinCache.get(roads);
+    if (cached) return cached;
+    const straight = roads.filter(r => !r.isRoundabout && (r.direction === 'horizontal' || r.direction === 'vertical') && GameRenderer.isCountryRoad(r));
+    const ends = (r: Road) => r.direction === 'horizontal'
+      ? [{ x: r.x1, y: r.y1, dx: 1, dy: 0 }, { x: r.x2, y: r.y2, dx: -1, dy: 0 }]
+      : [{ x: r.x1, y: r.y1, dx: 0, dy: 1 }, { x: r.x2, y: r.y2, dx: 0, dy: -1 }];
+    const half = (r: Road) => r.width / 2 + GameRenderer.shoulderWidthOf(r);
+    const out: { x: number; y: number; dx: number; dy: number; hWide: number; hNarrow: number }[] = [];
+    for (let i = 0; i < straight.length; i++) {
+      for (let j = i + 1; j < straight.length; j++) {
+        const a = straight[i];
+        const b = straight[j];
+        if (a.direction !== b.direction || Math.abs(half(a) - half(b)) < 3) continue;
+        for (const ea of ends(a)) {
+          for (const eb of ends(b)) {
+            if (Math.hypot(ea.x - eb.x, ea.y - eb.y) > 12 || ea.dx !== -eb.dx || ea.dy !== -eb.dy) continue;
+            // ends() vectors point from the end into its own road, so the narrow road's vector runs away from the joint
+            const nEnd = half(a) < half(b) ? ea : eb;
+            out.push({ x: ea.x, y: ea.y, dx: nEnd.dx, dy: nEnd.dy, hWide: Math.max(half(a), half(b)), hNarrow: Math.min(half(a), half(b)) });
+          }
+        }
+      }
+    }
+    this.shoulderJoinCache.set(roads, out);
+    return out;
+  }
+
   private surfaceJoinCache = new WeakMap<Road[], { x: number; y: number; dx: number; dy: number; w: number; sa: SurfaceKind; sb: SurfaceKind }[]>();
 
   /**
@@ -2341,11 +2385,9 @@ export class GameRenderer {
 
     for (const road of roads) {
       if (road.isRoundabout) continue;
-      const isCountry = road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 || (road.curvePoints && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200));
-      if (!isCountry) continue;
+      if (!GameRenderer.isCountryRoad(road)) continue;
 
-      const isHighway = road.width >= 120;
-      const shoulderW = isHighway ? 38 : 28; // Realistic wide shoulder ~2.5 - 3.5m in scale
+      const shoulderW = GameRenderer.shoulderWidthOf(road); // Realistic wide shoulder ~2.5 - 3.5m in scale
 
       ctx.fillStyle = shoulderPattern;
 
@@ -2458,6 +2500,40 @@ export class GameRenderer {
           ctx.fill();
           ctx.restore();
         }
+      }
+    }
+
+    // 1d. Where two country roads of different shoulder width meet end to end, the shoulder narrows along a wedge
+    // instead of stepping sharply at the joint
+    for (const sj of this.getShoulderJoins(roads)) {
+      if (sj.x < minX - 140 || sj.x > maxX + 140 || sj.y < minY - 140 || sj.y > maxY + 140) continue;
+      const L = 90;
+      // perpendicular axis (px, py) and the far end of the wedge along the narrow road
+      const px = sj.dy !== 0 ? 1 : 0;
+      const py = sj.dx !== 0 ? 1 : 0;
+      const ex = sj.x + sj.dx * L;
+      const ey = sj.y + sj.dy * L;
+      const wedge = () => {
+        ctx.beginPath();
+        ctx.moveTo(sj.x - px * sj.hWide, sj.y - py * sj.hWide);
+        ctx.lineTo(sj.x + px * sj.hWide, sj.y + py * sj.hWide);
+        ctx.lineTo(ex + px * sj.hNarrow, ey + py * sj.hNarrow);
+        ctx.lineTo(ex - px * sj.hNarrow, ey - py * sj.hNarrow);
+        ctx.closePath();
+      };
+      ctx.fillStyle = shoulderPattern;
+      wedge();
+      ctx.fill();
+      if (wetDarkAlpha > 0.03 && !isFrozenGround) {
+        ctx.fillStyle = `rgba(14, 12, 9, ${wetDarkAlpha.toFixed(3)})`;
+        wedge();
+        ctx.fill();
+      }
+      if (snowCover > 0.08) {
+        const sAlpha = Math.min(0.88, Math.pow(Math.min(1, (snowCover - 0.06) / 0.8), 0.9) * 0.88);
+        ctx.fillStyle = `rgba(232, 238, 245, ${sAlpha.toFixed(3)})`;
+        wedge();
+        ctx.fill();
       }
     }
 
