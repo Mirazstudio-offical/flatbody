@@ -1,10 +1,18 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { GameWorld, GuardrailSegment, Vehicle, Player, Particle } from './types';
-import { applyVehicleDamageAndDeformation } from './physics';
+import { applyVehicleDamageAndDeformation, getVehicleSubPrevPos, recordVehicleStaticContact } from './physics';
 import { registerSoftBodyImpactContext } from './softbodyDamage';
 import { isVehicleDisabledOrCrashed } from './aiTraffic';
 import { sound } from './audio';
 import { normalAndTangential } from './damageModel';
+
+export interface GuardrailCollisionOptions {
+  positionOnly?: boolean;
+  allowDamage?: boolean;
+  vehicles?: Vehicle[];
+  skipPlayer?: boolean;
+  hitOnceSet?: Set<string>;
+}
 
 export class GuardrailPhysics {
   /**
@@ -15,43 +23,57 @@ export class GuardrailPhysics {
   public static updateVehicleGuardrailCollisions(
     world: GameWorld,
     player: Player,
-    dt: number
-  ): void {
+    dt: number,
+    options?: GuardrailCollisionOptions
+  ): boolean {
     if (!world.guardrails || world.guardrails.length === 0) {
-      return;
+      return false;
     }
 
+    let anyCollided = false;
+
     // 1. Player on Foot Solid Collision (Guarantees player cannot walk through guardrails outdoors)
-    if (player && !player.isInVehicle && !player.isInsideBuilding && !player.insideBusId && !player.insideCarId) {
+    if (!options?.skipPlayer && !options?.positionOnly && player && !player.isInVehicle && !player.isInsideBuilding && !player.insideBusId && !player.insideCarId) {
       this.updatePlayerGuardrailCollisions(world, player);
     }
 
-    // 2. Vehicles Solid Collision (Only check moving vehicles or player vehicle)
-    if (world.vehicles && world.vehicles.length > 0) {
-      for (const veh of world.vehicles) {
-        const vehSpeed = Math.abs(veh.speed);
-        const isMoving = vehSpeed > 0.5 || Math.abs(veh.vx || 0) > 0.5 || Math.abs(veh.vy || 0) > 0.5;
-        if (!veh.isPlayerControlled && !isMoving) {
-          continue;
+    // 2. Vehicles Solid Collision (Check moving, player-controlled, or solver-provided vehicles)
+    const vehList = options?.vehicles ?? world.vehicles;
+    if (vehList && vehList.length > 0) {
+      for (const veh of vehList) {
+        if (!options?.vehicles) {
+          const vehSpeed = Math.abs(veh.speed);
+          const isMoving = vehSpeed > 0.5 || Math.abs(veh.vx || 0) > 0.5 || Math.abs(veh.vy || 0) > 0.5 || Boolean(veh.pushedTimer && veh.pushedTimer > 0);
+          if (!veh.isPlayerControlled && !isMoving) {
+            continue;
+          }
         }
 
-        const vehRadius = Math.max(veh.width || 20, veh.length || 38) * 0.55;
+        const vehRadius = Math.max(veh.width || 20, veh.length || 38) * 0.65;
+        const prevPos = getVehicleSubPrevPos(veh);
+        const minVehX = prevPos ? Math.min(veh.x, prevPos.x) : veh.x;
+        const maxVehX = prevPos ? Math.max(veh.x, prevPos.x) : veh.x;
+        const minVehY = prevPos ? Math.min(veh.y, prevPos.y) : veh.y;
+        const maxVehY = prevPos ? Math.max(veh.y, prevPos.y) : veh.y;
 
         for (const rail of world.guardrails) {
-          // Fast AABB bounding check
+          // Fast AABB bounding check expanded with pre-substep position
           const rMinX = Math.min(rail.x1, rail.x2) - vehRadius - 20;
           const rMaxX = Math.max(rail.x1, rail.x2) + vehRadius + 20;
           const rMinY = Math.min(rail.y1, rail.y2) - vehRadius - 20;
           const rMaxY = Math.max(rail.y1, rail.y2) + vehRadius + 20;
 
-          if (veh.x < rMinX || veh.x > rMaxX || veh.y < rMinY || veh.y > rMaxY) {
+          if (maxVehX < rMinX || minVehX > rMaxX || maxVehY < rMinY || minVehY > rMaxY) {
             continue;
           }
 
-          this.resolveSingleVehicleRailCollision(veh, rail, world, player, dt);
+          if (this.resolveSingleVehicleRailCollision(veh, rail, world, player, dt, options)) {
+            anyCollided = true;
+          }
         }
       }
     }
+    return anyCollided;
   }
 
   /**
@@ -128,12 +150,13 @@ export class GuardrailPhysics {
     rail: GuardrailSegment,
     world: GameWorld,
     player: Player,
-    dt: number
-  ): void {
+    dt: number,
+    options?: GuardrailCollisionOptions
+  ): boolean {
     const dx = rail.x2 - rail.x1;
     const dy = rail.y2 - rail.y1;
     const lenSq = dx * dx + dy * dy;
-    if (lenSq < 1) return;
+    if (lenSq < 1) return false;
     const length = Math.sqrt(lenSq);
 
     // Segment unit tangent and unit normal
@@ -159,42 +182,84 @@ export class GuardrailPhysics {
     const distVecY = veh.y - closestY;
     const dist = Math.hypot(distVecX, distVecY);
 
-    // Dynamic vehicle collision half-width
+    // Dynamic vehicle collision half-width (accurate along vehicle orientation)
     const vehAngle = veh.angle || 0;
     const railAngle = Math.atan2(dy, dx);
     const cosA = Math.abs(Math.cos(vehAngle - railAngle));
     const sinA = Math.abs(Math.sin(vehAngle - railAngle));
-    const effectiveHalfWidth = (veh.width / 2) * cosA + (veh.length / 2) * sinA * 0.45 + (rail.width / 2);
+    const effectiveHalfWidth = (veh.width / 2) * cosA + (veh.length / 2) * sinA * 0.88 + (rail.width / 2);
 
-    if (dist >= effectiveHalfWidth) {
-      return; // No collision
+    // Guard against thin-rail tunneling / centerline flip within this step
+    const prevPos = getVehicleSubPrevPos(veh);
+    const prevX = prevPos ? prevPos.x : (veh.x - (veh.vx || 0) * dt);
+    const prevY = prevPos ? prevPos.y : (veh.y - (veh.vy || 0) * dt);
+    const prevVx = prevX - rail.x1;
+    const prevVy = prevY - rail.y1;
+    const prevProj = prevVx * tx + prevVy * ty;
+    const prevDotN = prevVx * nx + prevVy * ny;
+    const curDotN = vx * nx + vy * ny;
+    const crossedCenterline =
+      prevProj >= -effectiveHalfWidth &&
+      prevProj <= length + effectiveHalfWidth &&
+      proj >= -effectiveHalfWidth &&
+      proj <= length + effectiveHalfWidth &&
+      prevDotN * curDotN < 0 &&
+      Math.abs(prevDotN) > 0.25;
+
+    if (!crossedCenterline && dist >= effectiveHalfWidth) {
+      return false; // No collision
     }
 
-    const overlap = effectiveHalfWidth - dist;
-    const rawSpeed = Math.hypot(veh.vx, veh.vy) || Math.abs(veh.speed);
+    let pushNx: number;
+    let pushNy: number;
+    let overlap: number;
+    if (crossedCenterline) {
+      const sideSign = prevDotN >= 0 ? 1 : -1;
+      pushNx = nx * sideSign;
+      pushNy = ny * sideSign;
+      overlap = effectiveHalfWidth + Math.abs(curDotN);
+    } else {
+      overlap = effectiveHalfWidth - dist;
+      if (dist > 0.001) {
+        pushNx = distVecX / dist;
+        pushNy = distVecY / dist;
+      } else {
+        const sideSign = prevDotN >= 0 ? 1 : -1;
+        pushNx = nx * sideSign;
+        pushNy = ny * sideSign;
+      }
+    }
 
-    // Determine normal sign (push away from rail centerline)
-    let pushNx = dist > 0.001 ? distVecX / dist : nx;
-    let pushNy = dist > 0.001 ? distVecY / dist : ny;
+    const rawSpeed = Math.hypot(veh.vx, veh.vy) || Math.abs(veh.speed);
 
     // Разложение скорости: нормальная (сближение с отбойником) — в урон/травму,
     // касательная — скольжение вдоль рейки (см. damageModel.ts)
     const approachParts = normalAndTangential(veh.vx, veh.vy, pushNx, pushNy);
 
+    const origVelDotN = (veh.vx || 0) * pushNx + (veh.vy || 0) * pushNy;
+    const origVelDotT = (veh.vx || 0) * tx + (veh.vy || 0) * ty;
+
     // -----------------------------------------------------------------------
-    // MANDATORY SOLID POSITION CORRECTION (Clamps vehicle outside rail / buffer)
-    // Guarantees zero clipping or passing through guardrails or sand barrels!
+    // MANDATORY SOLID POSITION CORRECTION (Full overlap resolution, zero clipping)
     // -----------------------------------------------------------------------
-    const pushDist = Math.min(4.5, overlap);
-    veh.x += pushNx * pushDist;
-    veh.y += pushNy * pushDist;
+    veh.x += pushNx * (overlap + 0.02);
+    veh.y += pushNy * (overlap + 0.02);
+    recordVehicleStaticContact(veh, pushNx, pushNy, closestX, closestY, 'отбойник', 12000);
 
     // Dissipate inward velocity into the barrier to prevent bouncing oscillations
-    const vIntoRail = (veh.vx || 0) * pushNx + (veh.vy || 0) * pushNy;
-    if (vIntoRail < 0) {
-      veh.vx = (veh.vx || 0) - pushNx * vIntoRail;
-      veh.vy = (veh.vy || 0) - pushNy * vIntoRail;
+    if (origVelDotN < 0) {
+      veh.vx = (veh.vx || 0) - pushNx * origVelDotN;
+      veh.vy = (veh.vy || 0) - pushNy * origVelDotN;
+      const cosV = Math.cos(veh.angle || 0);
+      const sinV = Math.sin(veh.angle || 0);
+      veh.speed = veh.vx * cosV + veh.vy * sinV;
     }
+
+    const hitKey = `${veh.id}_${rail.id || `${rail.x1}_${rail.y1}`}`;
+    if (options?.positionOnly || options?.allowDamage === false || (options?.hitOnceSet && options.hitOnceSet.has(hitKey))) {
+      return true;
+    }
+    options?.hitOnceSet?.add(hitKey);
 
     // Check if collision is near terminal ends (Yellow Sand Barrels / Attenuators)
     const isStartTerminal = proj <= (rail.startAttenuatorLength || 32);
@@ -295,15 +360,15 @@ export class GuardrailPhysics {
           type: 'dust'
         });
       }
-      return;
+      return true;
     }
 
     // -----------------------------------------------------------------------
     // CASE 2: SIDE CONTACT / GLANCING BLOW WITH W-BEAM GUARDRAIL (Скольжение по отбойнику)
     // Pure soft plastic redirection along the road corridor - NO RUBBER BOUNCE!
     // -----------------------------------------------------------------------
-    const velDotN = veh.vx * pushNx + veh.vy * pushNy;
-    const velDotT = veh.vx * tx + veh.vy * ty;
+    const velDotN = origVelDotN;
+    const velDotT = origVelDotT;
 
     if (velDotN < 0) {
       // ZERO RESTITUTION: Metal beam deforms and captures vehicle perpendicular momentum!
@@ -390,5 +455,6 @@ export class GuardrailPhysics {
         });
       }
     }
+    return true;
   }
 }

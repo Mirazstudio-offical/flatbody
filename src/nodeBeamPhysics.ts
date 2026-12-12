@@ -1548,7 +1548,17 @@ export function applyNodeBeamImpact(
 
   const spreadRadius = Math.max(4.0, effectiveContactWidth * 0.60);
 
-  if (!isContinuousCrush) system.contact = undefined;
+  const prevActiveContact = isContinuousCrush ? system.contact : undefined;
+  const isCrossSideDuringContinuous = Boolean(
+    isContinuousCrush &&
+    prevActiveContact &&
+    (prevActiveContact.dirX * localImpulseX + prevActiveContact.dirY * localImpulseY) < 0.35
+  );
+  const savedCrushLimit = isCrossSideDuringContinuous ? system.crushLimit : undefined;
+
+  if (!isContinuousCrush || isCrossSideDuringContinuous) {
+    system.contact = undefined;
+  }
   beginContact(system, car, localImpulseX, localImpulseY, localContactX, localContactY, effectiveContactWidth);
   const contact = system.contact!;
 
@@ -1557,7 +1567,7 @@ export function applyNodeBeamImpact(
     const curDepth = contact.depth0;
     // targetCrushPx накапливается между ударами в одной зоне: упор не должен быть мельче цели,
     // иначе энергия урона копится, а сетка ограничена только последним ударом.
-    const cumulativeTarget = car.activeCrumple?.targetCrushPx || 0;
+    const cumulativeTarget = isCrossSideDuringContinuous ? 0 : (car.activeCrumple?.targetCrushPx || 0);
     system.crushLimit = {
       dirX: localImpulseX,
       dirY: localImpulseY,
@@ -1570,8 +1580,8 @@ export function applyNodeBeamImpact(
     system.crushLimit = undefined;
   }
 
-  // Вне реального удара (диагностика, мгновенный удар) — короткий ход на расчётную глубину
-  if (!isContinuousCrush) {
+  // Вне реального удара (или при встречном/боковом зажиме во время активного контакта с другой стороны) — короткий ход на расчётную глубину
+  if (!isContinuousCrush || isCrossSideDuringContinuous) {
     let depth = crushLimitPx !== undefined && crushLimitPx > 0 ? crushLimitPx : 0;
     if (depth <= 0) {
       const zone = localContactX > halfL * 0.2 ? 'front' : (localContactX < -halfL * 0.25 ? 'rear' : 'side');
@@ -1594,6 +1604,10 @@ export function applyNodeBeamImpact(
     system.contact = undefined;
     for (let i = 0; i < 14; i++) {
       integrateStructure(system, car, 0.01, 0, 0, 0, 0);
+    }
+    if (isCrossSideDuringContinuous && prevActiveContact) {
+      system.contact = prevActiveContact;
+      system.crushLimit = savedCrushLimit;
     }
     system.isSleeping = false;
     system.activeTimer = Math.max(system.activeTimer || 0, 0.3);

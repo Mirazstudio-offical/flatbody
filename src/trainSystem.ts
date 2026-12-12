@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { GameWorld, RollingStockCar, RailwaySignal, TrainSchedule, Vehicle, Player, FluidStain } from './types';
 import { sound } from './audio';
-import { applyVehicleDamageAndDeformation, getAtmosphereState } from './physics';
+import { applyVehicleDamageAndDeformation, getAtmosphereState, recordVehicleStaticContact } from './physics';
 import { distributeImpactDamage } from './bodySystem';
 import { registerSoftBodyImpactContext } from './softbodyDamage';
 
@@ -941,7 +941,14 @@ export class TrainSystem {
   /**
    * Main simulation tick for all trains
    */
-  public static update(world: GameWorld, dt: number, playerX: number, playerY: number, playerObj?: Player): void {
+  public static update(
+    world: GameWorld,
+    dt: number,
+    playerX: number,
+    playerY: number,
+    playerObj?: Player,
+    options?: { skipVehicleCollisions?: boolean }
+  ): void {
     if (!this.initialized) {
       this.init(world);
     }
@@ -1363,21 +1370,31 @@ export class TrainSystem {
     }
 
     // 8. Train Collision Physics with Vehicles and Pedestrians
-    this.resolveTrainCollisions(world, dt, playerX, playerY, playerObj);
+    this.resolveTrainCollisions(world, dt, playerX, playerY, playerObj, {
+      skipVehicles: options?.skipVehicleCollisions
+    });
   }
 
   /**
-   * Ultra-realistic collision physics for trains colliding with vehicles, player, and pedestrians.
-   * Multi-kiloton momentum: continuous dragging along tracks, frontal plow wedge physics, and catastrophic deformation.
+   * Substep-safe vehicle collision resolver against all active rolling stock.
+   * Always resolves full overlap and records 250t static obstacle contact for wall-pinning/crushing;
+   * applies plow impulse, damage, sound, and sparks once per vehicle per substep.
    */
-  private static resolveTrainCollisions(world: GameWorld, dt: number, playerX: number, playerY: number, playerObj?: Player): void {
+  public static resolveVehicleTrainCollisionsForStep(
+    world: GameWorld,
+    vehicles: Vehicle[],
+    dt: number,
+    playerX: number,
+    playerY: number,
+    playerObj?: Player,
+    options?: { positionOnly?: boolean; allowDamage?: boolean; hitOnceSet?: Set<string> }
+  ): boolean {
     const rollingStock = world.rollingStock || [];
-    const vehicles = world.vehicles || [];
-    const player = playerObj || (world as any)._lastPlayer || (world as any).player;
-    if (!rollingStock.length) return;
-
-    const now = performance.now();
-    const processedVehiclesThisFrame = new Set<string>();
+    if (!rollingStock.length || !vehicles.length) return false;
+    const hitOnceSet = options?.hitOnceSet || new Set<string>();
+    const posOnly = Boolean(options?.positionOnly);
+    const allowDmg = options?.allowDamage !== false;
+    let anyCollided = false;
 
     for (const consist of this.consists) {
       for (const carId of consist.carIds) {
@@ -1387,13 +1404,10 @@ export class TrainSystem {
         const isLeadLoco = (trainCar.id === consist.headCarId);
         const halfTL = trainCar.length / 2;
         const halfTW = trainCar.width / 2;
-        // Back-to-back (flipped) cars have their angle turned by PI. The body box is symmetric, so flipping
-        // the orientation keeps the box and makes "forward" the direction of travel for collision math.
         const travelFlip = (trainCar.isSectionB || trainCar.isFlipped || trainCar.id.includes('_head_b') || trainCar.id.includes('_loco_b')) ? -1 : 1;
         const cosTA = Math.cos(trainCar.angle) * travelFlip;
         const sinTA = Math.sin(trainCar.angle) * travelFlip;
 
-        // Train car oriented bounding box corners
         const tCorners = [
           { x: trainCar.x + cosTA * halfTL - sinTA * halfTW, y: trainCar.y + sinTA * halfTL + cosTA * halfTW },
           { x: trainCar.x + cosTA * halfTL + sinTA * halfTW, y: trainCar.y + sinTA * halfTL - cosTA * halfTW },
@@ -1401,7 +1415,6 @@ export class TrainSystem {
           { x: trainCar.x - cosTA * halfTL - sinTA * halfTW, y: trainCar.y - sinTA * halfTL + cosTA * halfTW }
         ];
 
-        // Track and movement unit vectors (cosTA, sinTA already accurately orient along heading)
         const forwardX = cosTA;
         const forwardY = sinTA;
         const lateralX = -sinTA;
@@ -1409,135 +1422,179 @@ export class TrainSystem {
         const trainSpeed = Math.max(8, consist.speed);
         const trainVelX = forwardX * trainSpeed;
         const trainVelY = forwardY * trainSpeed;
+        const realTrainVx = forwardX * consist.speed;
+        const realTrainVy = forwardY * consist.speed;
 
-        // 1. Collisions with Vehicles
         for (const veh of vehicles) {
-          if ((veh as any).isGhost || processedVehiclesThisFrame.has(veh.id)) continue;
+          if ((veh as any).isGhost) continue;
           const dx = veh.x - trainCar.x;
           const dy = veh.y - trainCar.y;
-          const distSq = dx * dx + dy * dy;
-          if (distSq > 340 * 340) continue; // Broadphase bounding circle check
+          if (dx * dx + dy * dy > 340 * 340) continue;
 
           const col = this.checkCarTrainCollision(veh, tCorners, cosTA, sinTA);
-          if (col.collided) {
-            processedVehiclesThisFrame.add(veh.id);
+          if (!col.collided) continue;
 
-            // Positional separation: resolve overlap without instant destruction
-            if (col.depth > 0) {
-              veh.x += col.normalX * (col.depth + 0.5);
-              veh.y += col.normalY * (col.depth + 0.5);
+          anyCollided = true;
+          if (col.depth > 0) {
+            veh.x += col.normalX * (col.depth + 0.35);
+            veh.y += col.normalY * (col.depth + 0.35);
+          }
+
+          const carHalfLen = (veh.length || 60) * 0.5;
+          const carHalfWid = (veh.width || 34) * 0.5;
+          const cosV = Math.cos(veh.angle || 0);
+          const sinV = Math.sin(veh.angle || 0);
+          const toTrainX = -col.normalX;
+          const toTrainY = -col.normalY;
+          const locX = Math.max(-carHalfLen, Math.min(carHalfLen, (toTrainX * cosV + toTrainY * sinV) * carHalfLen * 1.4));
+          const locY = Math.max(-carHalfWid, Math.min(carHalfWid, (-toTrainX * sinV + toTrainY * cosV) * carHalfWid * 1.4));
+          const contactX = veh.x + locX * cosV - locY * sinV;
+          const contactY = veh.y + locX * sinV + locY * cosV;
+
+          recordVehicleStaticContact(veh, col.normalX, col.normalY, contactX, contactY, 'поезд на железнодорожном переезде', 250000);
+
+          const vehVx = veh.vx || (cosV * (veh.speed || 0));
+          const vehVy = veh.vy || (sinV * (veh.speed || 0));
+          const relVx = realTrainVx - vehVx;
+          const relVy = realTrainVy - vehVy;
+          const normalImpactSpeed = relVx * col.normalX + relVy * col.normalY;
+
+          if (normalImpactSpeed > 0 && normalImpactSpeed < 12) {
+            veh.vx = vehVx + col.normalX * normalImpactSpeed;
+            veh.vy = vehVy + col.normalY * normalImpactSpeed;
+            veh.speed = veh.vx * cosV + veh.vy * sinV;
+          }
+
+          if (posOnly || !allowDmg || hitOnceSet.has(veh.id)) {
+            continue;
+          }
+
+          if (normalImpactSpeed >= 12) {
+            hitOnceSet.add(veh.id);
+            const dLong = (veh.x - trainCar.x) * forwardX + (veh.y - trainCar.y) * forwardY;
+            const dLat = (veh.x - trainCar.x) * lateralX + (veh.y - trainCar.y) * lateralY;
+
+            consist.emergencyBrake = true;
+            consist.emergencyBrakeTimer = Math.max(consist.emergencyBrakeTimer || 0, 18.0);
+            consist.stationDwellTimer = -1;
+            consist.speed = Math.max(0, consist.speed - 0.04);
+
+            const isFrontalPlow = isLeadLoco && dLong > (halfTL * 0.35);
+            if (isFrontalPlow) {
+              const reqLong = halfTL + carHalfWid * 0.65;
+              if (dLong < reqLong) {
+                const penLong = reqLong - dLong;
+                veh.x += forwardX * penLong;
+                veh.y += forwardY * penLong;
+              }
+
+              veh.vx = trainVelX;
+              veh.vy = trainVelY;
+              veh.speed = Math.max(8, consist.speed);
+
+              const latSign = dLat >= 0 ? 1 : -1;
+              const wedgeSpeed = (16 + Math.min(55, Math.abs(dLat) * 1.6)) * dt;
+              veh.x += lateralX * latSign * wedgeSpeed;
+              veh.y += lateralY * latSign * wedgeSpeed;
+              veh.angularVelocity = (veh.angularVelocity || 0) * 0.90 + latSign * (1.8 + consist.speed * 0.02);
+              veh.lateralVelocity = latSign * 30;
+              veh.spinoutTimer = 4.0;
+            } else {
+              const outLat = dLat >= 0 ? 1 : -1;
+              const reqLat = halfTW + carHalfWid;
+              const penLat = reqLat - Math.abs(dLat);
+              if (penLat > 0) {
+                veh.x += lateralX * outLat * (penLat + 1.2);
+                veh.y += lateralY * outLat * (penLat + 1.2);
+              }
+
+              veh.vx = (veh.vx || 0) * 0.60 + trainVelX * 0.65;
+              veh.vy = (veh.vy || 0) * 0.60 + trainVelY * 0.65;
+              veh.angularVelocity = (veh.angularVelocity || 0) * 0.8 + outLat * (2.5 + consist.speed * 0.03);
+              veh.speed = Math.hypot(veh.vx, veh.vy);
             }
 
-            // Calculate relative velocity vector along collision normal (pointing from train to vehicle)
-            const trainVx = forwardX * consist.speed;
-            const trainVy = forwardY * consist.speed;
-            const vehVx = veh.vx || (Math.cos(veh.angle) * (veh.speed || 0));
-            const vehVy = veh.vy || (Math.sin(veh.angle) * (veh.speed || 0));
+            if (normalImpactSpeed >= 60) {
+              veh.aiState = 'wrecked' as any;
+              veh.turnSignal = 'hazard';
+              veh.brakeLightsOn = true;
+              (veh as any).isDerelict = true;
+            }
 
-            const relVx = trainVx - vehVx;
-            const relVy = trainVy - vehVy;
-            const normalImpactSpeed = relVx * col.normalX + relVy * col.normalY;
+            registerSoftBodyImpactContext(veh, 'поезд на железнодорожном переезде');
+            applyVehicleDamageAndDeformation(veh, contactX, contactY, normalImpactSpeed * 1.2, consist.speed, world, 250000, true);
 
-            // ONLY apply train impact mechanics & destruction if relative normal impact speed >= 12 px/s (~4 km/h)
-            if (normalImpactSpeed >= 12) {
-              // Longitudinal and Lateral displacement relative to train car center
-              const dLong = dx * forwardX + dy * forwardY;
-              const dLat = dx * lateralX + dy * lateralY;
+            sound.playCollision(Math.min(1.0, normalImpactSpeed / 80));
+            if ((trainCar.hornTimer || 0) <= 0 && normalImpactSpeed > 40) {
+              trainCar.hornTimer = 4.0;
+              sound.playTrainHorn(2.5, this.calcDistanceGain(trainCar.x, trainCar.y, playerX, playerY));
+            }
 
-              // Trigger Train Emergency Brake system on locomotive
-              consist.emergencyBrake = true;
-              consist.emergencyBrakeTimer = Math.max(consist.emergencyBrakeTimer || 0, 18.0);
-              consist.stationDwellTimer = -1; // Cancel platform boarding timer so it acts physically
-
-              // Multi-thousand ton kinetic momentum: train barely slows down immediately from a car impact
-              consist.speed = Math.max(0, consist.speed - 0.04);
-
-              const isFrontalPlow = isLeadLoco && dLong > (halfTL * 0.35);
-              const carHalfLen = (veh.length || 60) / 2;
-              const carHalfWid = (veh.width || 34) / 2;
-
-              if (isFrontalPlow) {
-                // --- FRONTAL PLOWING & DRAGGING ---
-                const reqLong = halfTL + carHalfWid * 0.65;
-                if (dLong < reqLong) {
-                  const penLong = reqLong - dLong;
-                  veh.x += forwardX * penLong;
-                  veh.y += forwardY * penLong;
-                }
-
-                veh.vx = trainVelX;
-                veh.vy = trainVelY;
-                veh.speed = Math.max(8, consist.speed);
-
-                const latSign = dLat >= 0 ? 1 : -1;
-                const wedgeSpeed = (16 + Math.min(55, Math.abs(dLat) * 1.6)) * dt;
-                veh.x += lateralX * latSign * wedgeSpeed;
-                veh.y += lateralY * latSign * wedgeSpeed;
-                veh.angularVelocity = (veh.angularVelocity || 0) * 0.90 + latSign * (1.8 + consist.speed * 0.02);
-                veh.lateralVelocity = latSign * 30;
-                veh.spinoutTimer = 4.0;
-              } else {
-                // --- FLANK / SIDE IMPACT & SCRAPING ---
-                const outLat = dLat >= 0 ? 1 : -1;
-                const reqLat = halfTW + carHalfWid;
-                const penLat = reqLat - Math.abs(dLat);
-                if (penLat > 0) {
-                  veh.x += lateralX * outLat * (penLat + 1.2);
-                  veh.y += lateralY * outLat * (penLat + 1.2);
-                }
-
-                veh.vx = (veh.vx || 0) * 0.60 + trainVelX * 0.65;
-                veh.vy = (veh.vy || 0) * 0.60 + trainVelY * 0.65;
-                veh.angularVelocity = (veh.angularVelocity || 0) * 0.8 + outLat * (2.5 + consist.speed * 0.03);
-                veh.speed = Math.hypot(veh.vx, veh.vy);
+            if (world.particles && Math.random() < 0.85 && normalImpactSpeed > 30) {
+              for (let p = 0; p < 12; p++) {
+                world.particles.push({
+                  x: contactX + (Math.random() * 16 - 8),
+                  y: contactY + (Math.random() * 16 - 8),
+                  vx: trainVelX * 0.5 + (Math.random() * 220 - 110),
+                  vy: trainVelY * 0.5 + (Math.random() * 220 - 110),
+                  radius: 2 + Math.random() * 3,
+                  color: Math.random() < 0.7 ? '#f59e0b' : '#fef08a',
+                  alpha: 1.0,
+                  life: 0,
+                  maxLife: 0.3 + Math.random() * 0.45,
+                  type: 'spark'
+                });
               }
-
-              // Apply severe wreck flags for AI traffic if normal impact speed >= 60 px/s (~20 km/h);
-              // mechanical failures (engine, radiator, oil, fuel tank) and occupant trauma are resolved
-              // directly from the Node-Beam soft-body crush caused by the 250,000 kg train impact below.
-              if (normalImpactSpeed >= 60) {
-                veh.aiState = 'wrecked' as any;
-                veh.turnSignal = 'hazard';
-                veh.brakeLightsOn = true;
-                (veh as any).isDerelict = true;
-              }
-
-              // Register obstacle context before soft-body impact so occupant trauma attributes the train strike
-              registerSoftBodyImpactContext(veh, 'поезд на железнодорожном переезде');
-
-              // Deformation proportional to relative impact speed
-              const contactX = veh.x - col.normalX * carHalfLen;
-              const contactY = veh.y - col.normalY * carHalfWid;
-              applyVehicleDamageAndDeformation(veh, contactX, contactY, normalImpactSpeed * 1.2, consist.speed, world, 250000, true);
-
-              // Audio & Sparks
-              sound.playCollision(Math.min(1.0, normalImpactSpeed / 80));
-              if ((trainCar.hornTimer || 0) <= 0 && normalImpactSpeed > 40) {
-                trainCar.hornTimer = 4.0;
-                sound.playTrainHorn(2.5, this.calcDistanceGain(trainCar.x, trainCar.y, playerX, playerY));
-              }
-
-              if (world.particles && Math.random() < 0.85 && normalImpactSpeed > 30) {
-                for (let p = 0; p < 12; p++) {
-                  world.particles.push({
-                    x: contactX + (Math.random() * 16 - 8),
-                    y: contactY + (Math.random() * 16 - 8),
-                    vx: trainVelX * 0.5 + (Math.random() * 220 - 110),
-                    vy: trainVelY * 0.5 + (Math.random() * 220 - 110),
-                    radius: 2 + Math.random() * 3,
-                    color: Math.random() < 0.7 ? '#f59e0b' : '#fef08a',
-                    alpha: 1.0,
-                    life: 0,
-                    maxLife: 0.3 + Math.random() * 0.45,
-                    type: 'spark'
-                  });
-                }
-              }
-
-              // Occupant trauma is computed directly from soft-body G-load & cabin intrusion during the impact above.
             }
           }
         }
+      }
+    }
+
+    return anyCollided;
+  }
+
+  /**
+   * Ultra-realistic collision physics for trains colliding with vehicles, player, and pedestrians.
+   * Multi-kiloton momentum: continuous dragging along tracks, frontal plow wedge physics, and catastrophic deformation.
+   */
+  private static resolveTrainCollisions(
+    world: GameWorld,
+    dt: number,
+    playerX: number,
+    playerY: number,
+    playerObj?: Player,
+    options?: { skipVehicles?: boolean }
+  ): void {
+    const rollingStock = world.rollingStock || [];
+    const vehicles = world.vehicles || [];
+    const player = playerObj || (world as any)._lastPlayer || (world as any).player;
+    if (!rollingStock.length) return;
+
+    if (!options?.skipVehicles) {
+      this.resolveVehicleTrainCollisionsForStep(world, vehicles, dt, playerX, playerY, player);
+    }
+
+    const now = performance.now();
+
+    for (const consist of this.consists) {
+      for (const carId of consist.carIds) {
+        const trainCar = rollingStock.find(c => c.id === carId);
+        if (!trainCar) continue;
+
+        const halfTL = trainCar.length / 2;
+        const halfTW = trainCar.width / 2;
+        // Back-to-back (flipped) cars have their angle turned by PI. The body box is symmetric, so flipping
+        // the orientation keeps the box and makes "forward" the direction of travel for collision math.
+        const travelFlip = (trainCar.isSectionB || trainCar.isFlipped || trainCar.id.includes('_head_b') || trainCar.id.includes('_loco_b')) ? -1 : 1;
+        const cosTA = Math.cos(trainCar.angle) * travelFlip;
+        const sinTA = Math.sin(trainCar.angle) * travelFlip;
+
+        // Track and movement unit vectors (cosTA, sinTA already accurately orient along heading)
+        const forwardX = cosTA;
+        const forwardY = sinTA;
+        const lateralX = -sinTA;
+        const lateralY = cosTA;
 
         // 2. Collisions with Pedestrian Player on Tracks (Safe for passengers inside carriages and on platforms)
         if (player && !player.isInVehicle && !player.insideCarId && !player.isInsideBuilding) {
