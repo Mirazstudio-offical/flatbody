@@ -431,6 +431,29 @@ function safeEllipse(
   }
 }
 
+/**
+ * Distance from a point to the centreline of a road, counting only the interior of the road: a point that is
+ * nearest to one of the road's two ends reports Infinity (that is a junction, not a merge into the body).
+ */
+function distToRoadBody(px: number, py: number, o: { direction?: string; x1: number; y1: number; x2: number; y2: number; curvePoints?: { x: number; y: number }[] }): number {
+  const pts = o.curvePoints && o.curvePoints.length > 1 ? o.curvePoints : [{ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }];
+  let best = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const vx = b.x - a.x;
+    const vy = b.y - a.y;
+    const len2 = vx * vx + vy * vy;
+    if (len2 < 1e-6) continue;
+    const t = ((px - a.x) * vx + (py - a.y) * vy) / len2;
+    if ((i === 0 && t <= 0) || (i === pts.length - 2 && t >= 1)) continue;
+    const c = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(px - (a.x + vx * c), py - (a.y + vy * c));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
 function safeArc(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -3335,9 +3358,25 @@ export class GameRenderer {
             const ends = oc ? [oc[0], oc[oc.length - 1]] : [{ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }];
             if (ends.some(e => Math.hypot(e.x - tip.x, e.y - tip.y) < 8)) radius = Math.max(radius, Math.max(road.width, o.width) * 1.7);
           }
+          // A tip that lands on the body of another road (a Y merge): no paint where the two asphalts blend
+          for (const o of roads) {
+            if (o === road || o.isRoundabout) continue;
+            if (distToRoadBody(tip.x, tip.y, o) <= o.width / 2 - 4) radius = Math.max(radius, road.width * 0.9);
+          }
           if (radius > 0) {
             ctx.moveTo(tip.x + radius, tip.y);
             safeArc(ctx, tip.x, tip.y, radius, 0, Math.PI * 2);
+            hasHole = true;
+          }
+        }
+        // ...and the through road gives up its edge paint where another road's tip merges into it
+        for (const o of roads) {
+          if (o === road || o.isRoundabout || !o.curvePoints || o.curvePoints.length < 2) continue;
+          for (const tip of [o.curvePoints[0], o.curvePoints[o.curvePoints.length - 1]]) {
+            if (distToRoadBody(tip.x, tip.y, road) > road.width / 2 - 4) continue;
+            const r = o.width * 0.9;
+            ctx.moveTo(tip.x + r, tip.y);
+            safeArc(ctx, tip.x, tip.y, r, 0, Math.PI * 2);
             hasHole = true;
           }
         }
