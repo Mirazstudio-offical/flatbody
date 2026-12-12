@@ -166,7 +166,7 @@ import { getOutsideTemperature } from './physics';
 import { addCurbReturn, addCurbReturnArc, addPavedUnionPath, addRoundedRect, drawPavedGroup, type PaveRect } from './pavedShapes';
 
 type SurfaceKind = 'asphalt' | 'dirt' | 'gravel';
-interface IntersectionArm { width: number; surface: SurfaceKind; straight: boolean; }
+interface IntersectionArm { width: number; surface: SurfaceKind; straight: boolean; covers: boolean; }
 
 interface CloudShadowLobe {
   relX: number;
@@ -2051,25 +2051,31 @@ export class GameRenderer {
     const halfW = inter.width / 2;
     const halfH = inter.height / 2;
     const arms: { N?: IntersectionArm; S?: IntersectionArm; W?: IntersectionArm; E?: IntersectionArm } = {};
-    const put = (side: 'N' | 'S' | 'W' | 'E', road: Road, straight = true) => {
+    // covers: the road itself runs on to the junction centre, so no extra paving is needed on that arm
+    const put = (side: 'N' | 'S' | 'W' | 'E', road: Road, straight = true, covers = false) => {
       const surface: SurfaceKind = road.isDirt ? 'dirt' : (road.isGravel ? 'gravel' : 'asphalt');
       const prev = arms[side];
       // Several roads on one side: take the widest; asphalt wins, matching the surface auto-detection
       arms[side] = prev
-        ? { width: Math.max(prev.width, road.width), surface: prev.surface === 'asphalt' || surface === 'asphalt' ? 'asphalt' : prev.surface, straight: prev.straight || straight }
-        : { width: road.width, surface, straight };
+        ? {
+            width: Math.max(prev.width, road.width),
+            surface: prev.surface === 'asphalt' || surface === 'asphalt' ? 'asphalt' : prev.surface,
+            straight: prev.straight || straight,
+            covers: road.width > prev.width ? covers : (road.width === prev.width ? prev.covers && covers : prev.covers)
+          }
+        : { width: road.width, surface, straight, covers };
     };
     for (const road of roads) {
       if (road.isRoundabout) continue;
       if (road.direction === 'horizontal') {
         if (Math.abs(road.y1 - inter.y) <= halfH + 15) {
-          if (road.x1 <= inter.x - halfW + 15 && road.x2 >= inter.x - halfW - 25) put('W', road);
-          if (road.x2 >= inter.x + halfW - 15 && road.x1 <= inter.x + halfW + 25) put('E', road);
+          if (road.x1 <= inter.x - halfW + 15 && road.x2 >= inter.x - halfW - 25) put('W', road, true, road.x2 >= inter.x - 6);
+          if (road.x2 >= inter.x + halfW - 15 && road.x1 <= inter.x + halfW + 25) put('E', road, true, road.x1 <= inter.x + 6);
         }
       } else if (road.direction === 'vertical') {
         if (Math.abs(road.x1 - inter.x) <= halfW + 15) {
-          if (road.y1 <= inter.y - halfH + 15 && road.y2 >= inter.y - halfH - 25) put('N', road);
-          if (road.y2 >= inter.y + halfH - 15 && road.y1 <= inter.y + halfH + 25) put('S', road);
+          if (road.y1 <= inter.y - halfH + 15 && road.y2 >= inter.y - halfH - 25) put('N', road, true, road.y2 >= inter.y - 6);
+          if (road.y2 >= inter.y + halfH - 15 && road.y1 <= inter.y + halfH + 25) put('S', road, true, road.y1 <= inter.y + 6);
         }
       } else if (road.curvePoints && road.curvePoints.length > 1) {
         // A curved road that starts or ends at this junction: follow it out of the box and see
@@ -2103,6 +2109,40 @@ export class GameRenderer {
    * (dirX, dirY), fading from maxAlpha to nothing. The texture is aligned to world coordinates,
    * so the strip continues the neighbouring surface without a visible seam.
    */
+  /** Round patch of surface that fades out towards its rim, so it blends into the roads around it instead of showing a disc. */
+  private drawFeatheredHub(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, surface: SurfaceKind, muddy: boolean) {
+    if (typeof document === 'undefined') return;
+    const size = Math.ceil(radius * 2) + 2;
+    if (!this.featherScratch) this.featherScratch = document.createElement('canvas');
+    const sc = this.featherScratch;
+    if (sc.width < size) sc.width = size;
+    if (sc.height < size) sc.height = size;
+    const sctx = sc.getContext('2d');
+    if (!sctx) return;
+    const rx = Math.floor(cx - radius) - 1;
+    const ry = Math.floor(cy - radius) - 1;
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.clearRect(0, 0, sc.width, sc.height);
+    sctx.translate(-rx, -ry);
+    sctx.fillStyle = surface === 'dirt'
+      ? (muddy ? GameRenderer.getWetDirtPattern(sctx) : GameRenderer.getDirtPattern(sctx))
+      : (surface === 'gravel' ? GameRenderer.getGravelPattern(sctx) : GameRenderer.getAsphaltPattern(sctx));
+    sctx.fillRect(rx, ry, size, size);
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    const gx = cx - rx;
+    const gy = cy - ry;
+    const grad = sctx.createRadialGradient(gx, gy, 0, gx, gy, radius);
+    grad.addColorStop(0, 'rgba(0,0,0,1)');
+    grad.addColorStop(0.55, 'rgba(0,0,0,0.9)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    sctx.globalCompositeOperation = 'destination-in';
+    sctx.fillStyle = grad;
+    sctx.fillRect(0, 0, size, size);
+    sctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(sc, 0, 0, size, size, rx, ry, size, size);
+  }
+
   private drawSurfaceFeather(
     ctx: CanvasRenderingContext2D,
     surface: SurfaceKind,
@@ -3053,17 +3093,18 @@ export class GameRenderer {
         // Nothing detected: keep the plain box
         ctx.fillRect(cx - halfW, cy - halfH, inter.width, inter.height);
       } else {
-        if (presence.N && !curvedOnly.N) ctx.fillRect(cx - wN / 2, cy - halfH, wN, halfH);
-        if (presence.S && !curvedOnly.S) ctx.fillRect(cx - wS / 2, cy, wS, halfH);
-        if (presence.W && !curvedOnly.W) ctx.fillRect(cx - halfW, cy - wW / 2, halfW, wW);
-        if (presence.E && !curvedOnly.E) ctx.fillRect(cx, cy - wE / 2, halfW, wE);
+        // On plain asphalt a road that already runs to the centre paves its own half: painting the box over it
+        // would hide its wear and make a flat rectangle with a hard seam
+        const ownPaving = (a?: IntersectionArm) => !isDirt && !isGravel && !!a && a.covers && a.surface === 'asphalt';
+        if (presence.N && !curvedOnly.N && !ownPaving(arms.N)) ctx.fillRect(cx - wN / 2, cy - halfH, wN, halfH);
+        if (presence.S && !curvedOnly.S && !ownPaving(arms.S)) ctx.fillRect(cx - wS / 2, cy, wS, halfH);
+        if (presence.W && !curvedOnly.W && !ownPaving(arms.W)) ctx.fillRect(cx - halfW, cy - wW / 2, halfW, wW);
+        if (presence.E && !curvedOnly.E && !ownPaving(arms.E)) ctx.fillRect(cx, cy - wE / 2, halfW, wE);
         const hasCurved = curvedOnly.N || curvedOnly.S || curvedOnly.W || curvedOnly.E;
         if (hasCurved) {
           // round hub so the curved road and the straight arms meet without a notch
           const hub = Math.max(curvedOnly.N ? wN : 0, curvedOnly.S ? wS : 0, curvedOnly.W ? wW : 0, curvedOnly.E ? wE : 0) / 2;
-          ctx.beginPath();
-          safeArc(ctx, cx, cy, hub, 0, Math.PI * 2);
-          ctx.fill();
+          this.drawFeatheredHub(ctx, cx, cy, hub * 1.2, isDirt ? 'dirt' : (isGravel ? 'gravel' : 'asphalt'), isMuddyDirt);
         }
 
         // Curb returns: radius follows the narrower of the two roads, so a country lane does not
@@ -3978,12 +4019,19 @@ export class GameRenderer {
               const pw = 18 + (patchSeed % 28);
               const ph = 12 + ((patchSeed >> 3) % 18);
 
-              ctx.fillStyle = 'rgba(22, 24, 28, 0.88)';
-              ctx.fillRect(px - pw / 2, py - ph / 2, pw, ph);
+              // A repair patch reads as slightly darker, softly edged asphalt, never as a black hole; none inside junctions
+              const inJunction = (world.intersections || []).some(it =>
+                Math.abs(px - it.x) < it.width / 2 + pw / 2 + 12 && Math.abs(py - it.y) < it.height / 2 + ph / 2 + 12);
+              if (!inJunction) {
+                ctx.fillStyle = 'rgba(22, 24, 28, 0.26)';
+                ctx.beginPath();
+                addRoundedRect(ctx, px - pw / 2, py - ph / 2, pw, ph, 4);
+                ctx.fill();
 
-              ctx.strokeStyle = 'rgba(12, 14, 18, 0.65)';
-              ctx.lineWidth = 1.2;
-              ctx.strokeRect(px - pw / 2, py - ph / 2, pw, ph);
+                ctx.strokeStyle = 'rgba(12, 14, 18, 0.18)';
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+              }
             } else if (patchType === 2) {
               // Snake bitumen crack line
               ctx.strokeStyle = 'rgba(16, 18, 22, 0.92)';
