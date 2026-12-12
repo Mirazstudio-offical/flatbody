@@ -166,7 +166,7 @@ import { getOutsideTemperature } from './physics';
 import { addCurbReturn, addCurbReturnArc, addPavedUnionPath, addRoundedRect, drawPavedGroup, type PaveRect } from './pavedShapes';
 
 type SurfaceKind = 'asphalt' | 'dirt' | 'gravel';
-interface IntersectionArm { width: number; surface: SurfaceKind; }
+interface IntersectionArm { width: number; surface: SurfaceKind; straight: boolean; }
 
 interface CloudShadowLobe {
   relX: number;
@@ -2051,13 +2051,13 @@ export class GameRenderer {
     const halfW = inter.width / 2;
     const halfH = inter.height / 2;
     const arms: { N?: IntersectionArm; S?: IntersectionArm; W?: IntersectionArm; E?: IntersectionArm } = {};
-    const put = (side: 'N' | 'S' | 'W' | 'E', road: Road) => {
+    const put = (side: 'N' | 'S' | 'W' | 'E', road: Road, straight = true) => {
       const surface: SurfaceKind = road.isDirt ? 'dirt' : (road.isGravel ? 'gravel' : 'asphalt');
       const prev = arms[side];
       // Several roads on one side: take the widest; asphalt wins, matching the surface auto-detection
       arms[side] = prev
-        ? { width: Math.max(prev.width, road.width), surface: prev.surface === 'asphalt' || surface === 'asphalt' ? 'asphalt' : prev.surface }
-        : { width: road.width, surface };
+        ? { width: Math.max(prev.width, road.width), surface: prev.surface === 'asphalt' || surface === 'asphalt' ? 'asphalt' : prev.surface, straight: prev.straight || straight }
+        : { width: road.width, surface, straight };
     };
     for (const road of roads) {
       if (road.isRoundabout) continue;
@@ -2084,8 +2084,8 @@ export class GameRenderer {
             const dx = pt.x - inter.x;
             const dy = pt.y - inter.y;
             if (Math.hypot(dx, dy) < reach + 8) continue;
-            if (Math.abs(dx) > Math.abs(dy)) put(dx < 0 ? 'W' : 'E', road);
-            else put(dy < 0 ? 'N' : 'S', road);
+            if (Math.abs(dx) > Math.abs(dy)) put(dx < 0 ? 'W' : 'E', road, false);
+            else put(dy < 0 ? 'N' : 'S', road, false);
             return;
           }
         };
@@ -2893,6 +2893,23 @@ export class GameRenderer {
       }
     }
 
+    // A 'junction' with only two roads (a straight road continuing into a curve) is a joint, not a crossing:
+    // it gets no paving box and no paint gap, the two roads simply continue into each other
+    const jointCache = new Map<string, boolean>();
+    const isJoint = (inter: Intersection): boolean => {
+      let v = jointCache.get(inter.id);
+      if (v === undefined) {
+        if (inter.type !== '3way' && inter.type !== '4way') {
+          v = false;
+        } else {
+          const a = GameRenderer.detectIntersectionArms(inter, roads);
+          v = [a.N, a.S, a.W, a.E].filter(Boolean).length <= 2;
+        }
+        jointCache.set(inter.id, v);
+      }
+      return v;
+    };
+
     // Intersections Surfaces (Colored matching connecting roads or default asphalt with rounded corner fillets)
     for (const inter of intersections) {
       if (inter.x + inter.width / 2 < minX || inter.x - inter.width / 2 > maxX ||
@@ -2985,6 +3002,13 @@ export class GameRenderer {
         continue;
       }
 
+      if (isJoint(inter)) {
+        ctx.beginPath();
+        safeArc(ctx, inter.x, inter.y, Math.min(inter.width, inter.height) / 2, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+
       // 2. Cross-shaped paving with curb-return fillets between the real road edges
       const halfW = inter.width / 2;
       const halfH = inter.height / 2;
@@ -2993,6 +3017,11 @@ export class GameRenderer {
       // Explicit 3-way type flags override what was detected
       const presence = {
         N: !!arms.N, S: !!arms.S, W: !!arms.W, E: !!arms.E
+      };
+      // Arms that are only a curved/diagonal road get no square stub: the road paints itself out of the junction
+      const curvedOnly = {
+        N: !!arms.N && !arms.N.straight, S: !!arms.S && !arms.S.straight,
+        W: !!arms.W && !arms.W.straight, E: !!arms.E && !arms.E.straight
       };
       if (inter.type === '3way_T_south') { presence.E = true; presence.W = true; presence.S = true; presence.N = false; }
       if (inter.type === '3way_T_north') { presence.E = true; presence.W = true; presence.N = true; presence.S = false; }
@@ -3014,18 +3043,26 @@ export class GameRenderer {
         // Nothing detected: keep the plain box
         ctx.fillRect(cx - halfW, cy - halfH, inter.width, inter.height);
       } else {
-        if (presence.N) ctx.fillRect(cx - wN / 2, cy - halfH, wN, halfH);
-        if (presence.S) ctx.fillRect(cx - wS / 2, cy, wS, halfH);
-        if (presence.W) ctx.fillRect(cx - halfW, cy - wW / 2, halfW, wW);
-        if (presence.E) ctx.fillRect(cx, cy - wE / 2, halfW, wE);
+        if (presence.N && !curvedOnly.N) ctx.fillRect(cx - wN / 2, cy - halfH, wN, halfH);
+        if (presence.S && !curvedOnly.S) ctx.fillRect(cx - wS / 2, cy, wS, halfH);
+        if (presence.W && !curvedOnly.W) ctx.fillRect(cx - halfW, cy - wW / 2, halfW, wW);
+        if (presence.E && !curvedOnly.E) ctx.fillRect(cx, cy - wE / 2, halfW, wE);
+        const hasCurved = curvedOnly.N || curvedOnly.S || curvedOnly.W || curvedOnly.E;
+        if (hasCurved) {
+          // round hub so the curved road and the straight arms meet without a notch
+          const hub = Math.max(curvedOnly.N ? wN : 0, curvedOnly.S ? wS : 0, curvedOnly.W ? wW : 0, curvedOnly.E ? wE : 0) / 2;
+          ctx.beginPath();
+          safeArc(ctx, cx, cy, hub, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         // Curb returns: radius follows the narrower of the two roads, so a country lane does not
         // get the huge sweep of an avenue
         const corners: { a: boolean; b: boolean; px: number; py: number; sx: number; sy: number; w: number }[] = [
-          { a: presence.N, b: presence.W, px: cx - wN / 2, py: cy - wW / 2, sx: -1, sy: -1, w: Math.min(wN, wW) },
-          { a: presence.N, b: presence.E, px: cx + wN / 2, py: cy - wE / 2, sx: 1, sy: -1, w: Math.min(wN, wE) },
-          { a: presence.S, b: presence.W, px: cx - wS / 2, py: cy + wW / 2, sx: -1, sy: 1, w: Math.min(wS, wW) },
-          { a: presence.S, b: presence.E, px: cx + wS / 2, py: cy + wE / 2, sx: 1, sy: 1, w: Math.min(wS, wE) }
+          { a: presence.N && !curvedOnly.N, b: presence.W && !curvedOnly.W, px: cx - wN / 2, py: cy - wW / 2, sx: -1, sy: -1, w: Math.min(wN, wW) },
+          { a: presence.N && !curvedOnly.N, b: presence.E && !curvedOnly.E, px: cx + wN / 2, py: cy - wE / 2, sx: 1, sy: -1, w: Math.min(wN, wE) },
+          { a: presence.S && !curvedOnly.S, b: presence.W && !curvedOnly.W, px: cx - wS / 2, py: cy + wW / 2, sx: -1, sy: 1, w: Math.min(wS, wW) },
+          { a: presence.S && !curvedOnly.S, b: presence.E && !curvedOnly.E, px: cx + wS / 2, py: cy + wE / 2, sx: 1, sy: 1, w: Math.min(wS, wE) }
         ];
         const isPaved = !isDirt && !isGravel;
         for (const c of corners) {
@@ -3054,7 +3091,7 @@ export class GameRenderer {
         ];
         for (const side of sides) {
           const arm = arms[side.key];
-          if (!arm || !presence[side.key] || arm.surface === interSurface) continue;
+          if (!arm || !presence[side.key] || curvedOnly[side.key] || arm.surface === interSurface) continue;
           const armW = side.dx === 0 ? (side.key === 'N' ? wN : wS) : (side.key === 'W' ? wW : wE);
           const edgeX = cx + side.dx * halfW;
           const edgeY = cy + side.dy * halfH;
@@ -3207,7 +3244,7 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.rect(minX - 8, minY - 8, maxX - minX + 16, maxY - minY + 16);
         for (const inter of intersections) {
-          if (inter.type === 'turnaround' || inter.type === 'fork') continue;
+          if (inter.type === 'turnaround' || inter.type === 'fork' || isJoint(inter)) continue;
           const throughIsHorizontal = inter.type === '3way_T_south' || inter.type === '3way_T_north';
           const throughIsVertical = inter.type === '3way_T_east' || inter.type === '3way_T_west';
           if (isHoriz ? throughIsHorizontal : throughIsVertical) continue;
@@ -3223,6 +3260,35 @@ export class GameRenderer {
           if (isHoriz ? Math.abs(road.y1 - inter.y) > inter.height / 2 + 4 : Math.abs(road.x1 - inter.x) > inter.width / 2 + 4) continue;
           ctx.rect(ix0, iy0, inter.width, inter.height);
           hasHole = true;
+        }
+        if (hasHole) ctx.clip('evenodd'); else ctx.beginPath();
+      } else if (road.curvePoints && road.curvePoints.length > 1) {
+        // A curved road gives up its paint where it runs into a junction or another road's end, so that
+        // converging roads do not show crossing centre and edge lines
+        const cp = road.curvePoints;
+        const tips = [cp[0], cp[cp.length - 1]];
+        let hasHole = false;
+        ctx.beginPath();
+        ctx.rect(minX - 8, minY - 8, maxX - minX + 16, maxY - minY + 16);
+        for (const tip of tips) {
+          let radius = 0;
+          for (const inter of intersections) {
+            if (inter.type === 'turnaround' || isJoint(inter)) continue;
+            const reach = Math.max(inter.width, inter.height) / 2;
+            if (Math.hypot(tip.x - inter.x, tip.y - inter.y) <= reach + 40) radius = Math.max(radius, reach + 10);
+          }
+          // Several roads ending on the same spot (a merge): leave the whole overlap without paint
+          for (const o of roads) {
+            if (o === road || o.isRoundabout) continue;
+            const oc = o.curvePoints && o.curvePoints.length > 1 ? o.curvePoints : null;
+            const ends = oc ? [oc[0], oc[oc.length - 1]] : [{ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }];
+            if (ends.some(e => Math.hypot(e.x - tip.x, e.y - tip.y) < 8)) radius = Math.max(radius, Math.max(road.width, o.width) * 1.7);
+          }
+          if (radius > 0) {
+            ctx.moveTo(tip.x + radius, tip.y);
+            safeArc(ctx, tip.x, tip.y, radius, 0, Math.PI * 2);
+            hasHole = true;
+          }
         }
         if (hasHole) ctx.clip('evenodd'); else ctx.beginPath();
       }
