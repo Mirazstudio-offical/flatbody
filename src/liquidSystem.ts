@@ -6636,7 +6636,15 @@ export const PACKAGING_SHAPE_NAMES_RU: Record<PackagingShape, string> = {
   glass_jar: 'Стеклянная банка твист-офф',
   tin_can: 'Жестяная консервная банка',
   cloth_sack: 'Плотный холщовый мешок',
-  alu_can: 'Алюминиевая банка с ключом-кольцом'
+  alu_can: 'Алюминиевая банка с ключом-кольцом',
+  clay_pot: 'Керамический / глиняный горшок',
+  dairy_cup: 'Пластиковый стаканчик с запайкой',
+  squeeze_tube: 'Тюбик с винтовым колпачком',
+  glass_ampoule: 'Запаянная стеклянная ампула',
+  aerosol_can: 'Аэрозольный баллончик',
+  squeeze_bottle: 'Мягкая бутылка-дозатор',
+  tetra_carton: 'Картонный пакет Тетрапак',
+  canteen_flask: 'Походная фляга в чехле'
 };
 
 export const PACKAGING_SIZE_NAMES_RU: Record<PackagingSize, string> = {
@@ -6654,9 +6662,12 @@ export const PACKAGING_MATERIAL_FINISH_NAMES_RU: Record<PackagingMaterialFinish,
   frosted: 'Морозно-матовый полиэтилен',
   kraft: 'Крафтовый картон / бумага',
   foil: 'Металлизированная фольга / алюминий',
+  metallic: 'Металл / жесть / алюминий',
   transparent: 'Прозрачная барьерная плёнка',
   pulp: 'Формованная целлюлоза',
-  wicker: 'Плетёная береста и лоза'
+  wicker: 'Плетёная береста и лоза',
+  ceramic: 'Обожжённая терракота / керамика',
+  burlap: 'Тканевая мешковина / брезент'
 };
 
 export const PACKAGING_CLOSURE_NAMES_RU: Record<PackagingClosureType, string> = {
@@ -6673,6 +6684,9 @@ export const PACKAGING_CLOSURE_NAMES_RU: Record<PackagingClosureType, string> = 
   envelope_fold: 'Сложенный конверт с этикеткой',
   open_handles: 'Петлевые ручки',
   peel_foil: 'Отрывная фольга / ключ-кольцо',
+  spray_nozzle: 'Кнопка-распылитель',
+  cork_plug: 'Притёртая / корковая пробка',
+  crown_cap: 'Кронен-пробка',
   none: 'Без крышки'
 };
 
@@ -6716,12 +6730,26 @@ export function describeHexColorRu(hex: string | undefined): string | undefined 
   return 'Малиново-розовый';
 }
 
+export interface ItemPackagingVisualOverrides {
+  containerTintColor?: string;
+  containerAccentColor?: string;
+  labelColor?: string | null;
+  labelAccentColor?: string;
+  labelPaperColor?: string;
+  labelStyle?: PackagingLabelStyle;
+  labelText?: string;
+  materialFinish?: PackagingMaterialFinish;
+  closureType?: PackagingClosureType;
+  capColor?: string;
+}
+
 export function resolveContainerVisualAttributes(
   containerId: string,
   liquidId?: LiquidId | string | null,
   attributes?: FluidSubstanceAttributes,
   originalCatalogId?: string,
-  existingVisuals?: Partial<ContainerVisualAttributes>
+  existingVisuals?: Partial<ContainerVisualAttributes>,
+  itemOverrides?: ItemPackagingVisualOverrides
 ): ContainerVisualAttributes {
   const safeId = typeof containerId === 'string' ? containerId : '';
   containerId = safeId;
@@ -7316,21 +7344,57 @@ export function resolveContainerVisualAttributes(
       closureType = containerId === 'tetra_pack_250' ? 'peel_foil' : 'screw_cap';
       labelStyle = 'minimal_band';
       labelText = containerId === 'tetra_pack_250' ? 'СОК 0.25' : 'НАПИТОК 1Л';
+    } else if (containerId === 'camp_flask') {
+      shape = 'flask'; materialRgb = [63, 98, 18]; materialNameRu = 'Шлифованная сталь в брезентовом чехле';
+      capRgb = [100, 116, 139]; labelRgb = [54, 83, 20]; labelAccentRgb = [217, 119, 6];
+      labelPaperColor = '#ecfccb'; materialFinish = 'burlap'; closureType = 'screw_cap';
+      labelStyle = 'kraft_stamp'; labelText = 'ФЛЯГА 0.8Л';
+    } else if (containerId.startsWith('pot_clay_')) {
+      shape = 'barrel'; materialRgb = [180, 83, 9]; materialNameRu = 'Обожжённая терракотовая глина';
+      capRgb = [245, 158, 11]; labelRgb = [120, 53, 15]; labelAccentRgb = [254, 243, 199];
+      labelPaperColor = '#fef3c7'; materialFinish = 'ceramic'; closureType = 'cork_plug';
+      labelStyle = 'kraft_stamp'; labelText = 'ГОРШОК';
+    } else if (containerId === 'tube_ointment_small') {
+      shape = 'classic'; materialRgb = [241, 245, 249]; materialNameRu = 'Ламинированный алюминиевый тубус';
+      capRgb = [255, 255, 255]; labelRgb = [2, 132, 199]; labelAccentRgb = [255, 255, 255];
+      labelPaperColor = '#ffffff'; materialFinish = 'foil'; closureType = 'screw_cap';
+      labelStyle = 'pharma_clinical'; labelText = 'МАЗЬ 50МЛ';
+    } else if (containerId === 'ampoule_glass_small') {
+      shape = 'sleek'; materialRgb = [207, 250, 254]; materialNameRu = 'Тонкостенное медицинское стекло';
+      capRgb = [220, 38, 38]; labelRgb = [2, 132, 199]; labelAccentRgb = [255, 255, 255];
+      labelPaperColor = '#ffffff'; materialFinish = 'transparent'; closureType = 'heat_seal';
+      labelStyle = 'pharma_clinical'; labelText = '10 МЛ';
+    } else if (containerId === 'aerosol_can_small') {
+      shape = 'sleek'; materialRgb = [226, 232, 240]; materialNameRu = 'Алюминиевый аэрозольный баллон';
+      capRgb = [234, 88, 12]; labelRgb = [234, 88, 12]; labelAccentRgb = [255, 255, 255];
+      labelPaperColor = '#ffffff'; materialFinish = 'glossy'; closureType = 'spray_nozzle';
+      labelStyle = 'pharma_clinical'; labelText = 'СПРЕЙ 150';
     }
   }
 
+  const ovTintRgb = itemOverrides?.containerTintColor ? hexToRgbTuple(itemOverrides.containerTintColor, materialRgb) : undefined;
+  const ovLabelRgb = itemOverrides?.labelColor === null
+    ? null
+    : itemOverrides?.labelColor
+      ? hexToRgbTuple(itemOverrides.labelColor, [2, 132, 199])
+      : undefined;
+  const ovLabelAccRgb = itemOverrides?.labelAccentColor ? hexToRgbTuple(itemOverrides.labelAccentColor, [254, 240, 138]) : undefined;
+  const ovCapRgb = itemOverrides?.capColor ? hexToRgbTuple(itemOverrides.capColor, [148, 163, 184]) : undefined;
+
   const finalShape = existingVisuals?.shape || attributes?.containerVisuals?.shape || shape;
-  const finalMaterialRgb = existingVisuals?.materialRgb || attributes?.containerVisuals?.materialRgb || materialRgb;
+  const finalMaterialRgb = existingVisuals?.materialRgb || ovTintRgb || attributes?.containerVisuals?.materialRgb || materialRgb;
   const finalLabelRgb =
     existingVisuals?.labelRgb !== undefined
       ? existingVisuals.labelRgb
-      : attributes?.containerVisuals?.labelRgb !== undefined
-        ? attributes.containerVisuals.labelRgb
-        : labelRgb;
-  const finalCapRgb = existingVisuals?.capRgb || attributes?.containerVisuals?.capRgb || capRgb;
-  const finalFinish = existingVisuals?.materialFinish || attributes?.containerVisuals?.materialFinish || materialFinish;
-  const finalClosure = existingVisuals?.closureType || attributes?.containerVisuals?.closureType || closureType;
-  const finalLabelStyle = existingVisuals?.labelStyle || attributes?.containerVisuals?.labelStyle || labelStyle;
+      : ovLabelRgb !== undefined
+        ? ovLabelRgb
+        : attributes?.containerVisuals?.labelRgb !== undefined
+          ? attributes.containerVisuals.labelRgb
+          : labelRgb;
+  const finalCapRgb = existingVisuals?.capRgb || ovCapRgb || attributes?.containerVisuals?.capRgb || capRgb;
+  const finalFinish = existingVisuals?.materialFinish || itemOverrides?.materialFinish || attributes?.containerVisuals?.materialFinish || materialFinish;
+  const finalClosure = existingVisuals?.closureType || itemOverrides?.closureType || attributes?.containerVisuals?.closureType || closureType;
+  const finalLabelStyle = existingVisuals?.labelStyle || itemOverrides?.labelStyle || attributes?.containerVisuals?.labelStyle || labelStyle;
   const finalCapHex = finalCapRgb ? rgbTupleToCss(finalCapRgb) : undefined;
   const finalLabelHex = finalLabelRgb ? rgbTupleToCss(finalLabelRgb) : undefined;
 
@@ -7344,10 +7408,10 @@ export function resolveContainerVisualAttributes(
     closureNameRu: existingVisuals?.closureNameRu || attributes?.containerVisuals?.closureNameRu || PACKAGING_CLOSURE_NAMES_RU[finalClosure],
     labelRgb: finalLabelRgb,
     labelColorNameRu: existingVisuals?.labelColorNameRu || attributes?.containerVisuals?.labelColorNameRu || describeHexColorRu(finalLabelHex),
-    labelAccentRgb: existingVisuals?.labelAccentRgb || attributes?.containerVisuals?.labelAccentRgb || labelAccentRgb,
-    labelPaperColor: existingVisuals?.labelPaperColor || attributes?.containerVisuals?.labelPaperColor || labelPaperColor || '#f8fafc',
+    labelAccentRgb: existingVisuals?.labelAccentRgb || ovLabelAccRgb || attributes?.containerVisuals?.labelAccentRgb || labelAccentRgb,
+    labelPaperColor: existingVisuals?.labelPaperColor || itemOverrides?.labelPaperColor || attributes?.containerVisuals?.labelPaperColor || labelPaperColor || '#f8fafc',
     labelStyle: finalLabelStyle,
-    labelText: existingVisuals?.labelText || attributes?.containerVisuals?.labelText || labelText,
+    labelText: existingVisuals?.labelText || itemOverrides?.labelText || attributes?.containerVisuals?.labelText || labelText,
     capRgb: finalCapRgb,
     capColorNameRu: existingVisuals?.capColorNameRu || attributes?.containerVisuals?.capColorNameRu || describeHexColorRu(finalCapHex)
   };
@@ -7382,13 +7446,25 @@ export function syncItemContainerProperties(item: InventoryItem): void {
 
   // Ensure visual attributes (shape, materialRgb, labelRgb) are resolved & persisted on the container
   // Visual attributes NEVER alter physical volume, weight, or capacity
-  if (isJarCanOrBottleContainer(item.itemId)) {
+  if (isJarCanOrBottleContainer(item.itemId) || item.itemId.startsWith('canister_') || item.itemId.startsWith('tetra_pack_') || item.itemId.startsWith('pot_clay_') || item.itemId.startsWith('cup_plastic_dairy') || item.itemId === 'camp_flask' || item.itemId === 'thermos' || item.itemId === 'paper_cup' || item.itemId === 'tube_ointment_small' || item.itemId === 'ampoule_glass_small' || item.itemId === 'aerosol_can_small') {
     const resolvedVis = resolveContainerVisualAttributes(
       item.itemId,
       storage.liquidId,
       storage.attributes,
       item.originalCatalogId,
-      item.containerVisuals || storage.containerVisuals
+      item.containerVisuals || storage.containerVisuals,
+      {
+        containerTintColor: item.containerTintColor,
+        containerAccentColor: item.containerAccentColor,
+        labelColor: item.labelColor,
+        labelAccentColor: item.labelAccentColor,
+        labelPaperColor: item.labelPaperColor,
+        labelStyle: item.labelStyle,
+        labelText: item.labelText,
+        materialFinish: item.materialFinish,
+        closureType: item.closureType,
+        capColor: item.capColor
+      }
     );
     item.containerVisuals = resolvedVis;
     storage.containerVisuals = resolvedVis;

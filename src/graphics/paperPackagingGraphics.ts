@@ -6,6 +6,11 @@
 import {
   drawShadow,
   drawMicroBarcode,
+  drawPackagingMaterialFinishOverlay,
+  drawPackagingClosureDetail,
+  drawAdaptivePackagingLabel,
+  resolvePackagingVisualSpec,
+  ResolvedPackagingVisualSpec,
   adjustHex,
   hexToRgba,
   hash01
@@ -53,12 +58,25 @@ export function drawPaperPackagingItem(
 
   const isOpen = isPackagingOpen(itemId, item);
   const sizeTier = getPackagingSize(itemId, item);
-  const labelColor = getPackagingLabelColor(itemId, item);
+  const defaultLabel = getPackagingLabelColor(itemId, item);
+  const spec = resolvePackagingVisualSpec(item, {
+    tint: '#f2ead4',
+    accent: '#d97706',
+    labelColor: defaultLabel,
+    labelAccent: '#d97706',
+    labelPaper: '#fefcf5',
+    labelStyle: 'classic_crest',
+    materialFinish: 'kraft',
+    closureType: 'tuck_flap',
+    capColor: '#d97706',
+    size: sizeTier,
+    isOpen
+  });
 
-  if (isOpen) {
-    drawOpenPaperPackaging(ctx, labelColor, sizeTier, item);
+  if (spec.isOpen) {
+    drawOpenPaperPackaging(ctx, spec, sizeTier, item);
   } else {
-    drawClosedPaperPackaging(ctx, labelColor, sizeTier);
+    drawClosedPaperPackaging(ctx, spec, sizeTier);
   }
 
   return true;
@@ -73,10 +91,12 @@ const SCALE_BY_SIZE: Record<PackagingSize, number> = {
 
 function drawClosedPaperPackaging(
   ctx: CanvasRenderingContext2D,
-  labelColor: string,
+  spec: ResolvedPackagingVisualSpec,
   sizeTier: PackagingSize
 ) {
   const scale = SCALE_BY_SIZE[sizeTier] || 1.0;
+  const labelColor = spec.labelColor;
+  const baseTint = spec.tint;
 
   ctx.save();
   ctx.scale(scale, scale);
@@ -92,9 +112,9 @@ function drawClosedPaperPackaging(
 
   // 1. Top lit greaseproof parchment plane
   const topGrad = ctx.createLinearGradient(leftX, topY + dY, rightX + dX, topY);
-  topGrad.addColorStop(0.0, '#fbf8ee');
-  topGrad.addColorStop(0.55, '#f2ead4');
-  topGrad.addColorStop(1.0, '#e3d7b9');
+  topGrad.addColorStop(0.0, adjustHex(baseTint, 0.08));
+  topGrad.addColorStop(0.55, baseTint);
+  topGrad.addColorStop(1.0, adjustHex(baseTint, -0.14));
   ctx.fillStyle = topGrad;
   ctx.beginPath();
   ctx.moveTo(leftX, topY);
@@ -105,57 +125,60 @@ function drawClosedPaperPackaging(
   ctx.fill();
 
   // Subtle top paper fold crease + faint butterfat permeation translucency
-  ctx.fillStyle = 'rgba(217, 119, 6, 0.08)';
+  ctx.fillStyle = hexToRgba(spec.accent, 0.1);
   ctx.beginPath();
   ctx.ellipse(-0.4, topY + dY * 0.48, 3.8, 1.0, -0.1, 0, Math.PI * 2);
   ctx.fill();
 
-  // 2. Printed editorial dairy band draped over top & front faces
   const bandStart = leftX + 3.2;
   const bandEnd = rightX - 3.0;
-  ctx.fillStyle = adjustHex(labelColor, 0.06);
-  ctx.beginPath();
-  ctx.moveTo(bandStart, topY);
-  ctx.lineTo(bandStart + dX, topY + dY);
-  ctx.lineTo(bandEnd + dX, topY + dY);
-  ctx.lineTo(bandEnd, topY);
-  ctx.closePath();
-  ctx.fill();
 
-  // Gold foil border lines along label wrap on top
-  ctx.strokeStyle = '#d97706';
-  ctx.lineWidth = 0.28;
-  ctx.beginPath();
-  ctx.moveTo(bandStart + 0.35, topY);
-  ctx.lineTo(bandStart + 0.35 + dX, topY + dY);
-  ctx.moveTo(bandEnd - 0.35, topY);
-  ctx.lineTo(bandEnd - 0.35 + dX, topY + dY);
-  ctx.stroke();
+  if (spec.labelStyle !== 'none') {
+    // 2. Printed editorial dairy band draped over top & front faces
+    ctx.fillStyle = adjustHex(labelColor, 0.06);
+    ctx.beginPath();
+    ctx.moveTo(bandStart, topY);
+    ctx.lineTo(bandStart + dX, topY + dY);
+    ctx.lineTo(bandEnd + dX, topY + dY);
+    ctx.lineTo(bandEnd, topY);
+    ctx.closePath();
+    ctx.fill();
 
-  // Cream engraved crest plaque centered on top label
-  const cxTop = (bandStart + bandEnd) * 0.5 + dX * 0.5;
-  const cyTop = topY + dY * 0.5;
-  ctx.save();
-  ctx.translate(cxTop, cyTop);
-  ctx.transform(1, 0, -0.95, 0.72, 0, 0);
-  ctx.fillStyle = '#fefcf5';
-  ctx.strokeStyle = '#d97706';
-  ctx.lineWidth = 0.28;
-  ctx.beginPath();
-  ctx.roundRect(-2.4, -1.5, 4.8, 3.0, 0.4);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = labelColor;
-  ctx.fillRect(-1.8, -0.7, 3.6, 0.48);
-  ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
-  ctx.fillRect(-1.4, 0.25, 2.8, 0.32);
-  ctx.restore();
+    // Accent foil border lines along label wrap on top
+    ctx.strokeStyle = spec.labelAccent;
+    ctx.lineWidth = 0.28;
+    ctx.beginPath();
+    ctx.moveTo(bandStart + 0.35, topY);
+    ctx.lineTo(bandStart + 0.35 + dX, topY + dY);
+    ctx.moveTo(bandEnd - 0.35, topY);
+    ctx.lineTo(bandEnd - 0.35 + dX, topY + dY);
+    ctx.stroke();
+
+    // Engraved crest plaque centered on top label
+    const cxTop = (bandStart + bandEnd) * 0.5 + dX * 0.5;
+    const cyTop = topY + dY * 0.5;
+    ctx.save();
+    ctx.translate(cxTop, cyTop);
+    ctx.transform(1, 0, -0.95, 0.72, 0, 0);
+    ctx.fillStyle = spec.labelPaper;
+    ctx.strokeStyle = spec.labelAccent;
+    ctx.lineWidth = 0.28;
+    ctx.beginPath();
+    ctx.roundRect(-2.4, -1.5, 4.8, 3.0, 0.4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = labelColor;
+    ctx.fillRect(-1.8, -0.7, 3.6, 0.48);
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
+    ctx.fillRect(-1.4, 0.25, 2.8, 0.32);
+    ctx.restore();
+  }
 
   // 3. Front lit face
   const frontGrad = ctx.createLinearGradient(leftX, topY, rightX, botY);
-  frontGrad.addColorStop(0.0, '#f3ecda');
-  frontGrad.addColorStop(0.55, '#e7dcc0');
-  frontGrad.addColorStop(1.0, '#d2c29d');
+  frontGrad.addColorStop(0.0, adjustHex(baseTint, 0.03));
+  frontGrad.addColorStop(0.55, adjustHex(baseTint, -0.09));
+  frontGrad.addColorStop(1.0, adjustHex(baseTint, -0.22));
   ctx.fillStyle = frontGrad;
   ctx.fillRect(leftX, topY, rightX - leftX, botY - topY);
 
@@ -167,30 +190,34 @@ function drawClosedPaperPackaging(
     ctx.fillRect(px, py, 0.28, 0.2);
   }
 
-  // Front extension of label band + weight graduation marks
-  ctx.fillStyle = adjustHex(labelColor, -0.08);
-  ctx.fillRect(bandStart, topY, bandEnd - bandStart, botY - topY);
-  ctx.fillStyle = '#d97706';
-  ctx.fillRect(bandStart + 0.3, topY, 0.28, botY - topY);
-  ctx.fillRect(bandEnd - 0.58, topY, 0.28, botY - topY);
+  if (spec.labelStyle !== 'none') {
+    ctx.fillStyle = adjustHex(labelColor, -0.08);
+    ctx.fillRect(bandStart, topY, bandEnd - bandStart, botY - topY);
+    ctx.fillStyle = spec.labelAccent;
+    ctx.fillRect(bandStart + 0.3, topY, 0.28, botY - topY);
+    ctx.fillRect(bandEnd - 0.58, topY, 0.28, botY - topY);
 
-  ctx.fillStyle = '#fefcf5';
-  ctx.fillRect(bandStart + 1.0, topY + 1.4, bandEnd - bandStart - 2.0, 3.4);
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(bandStart + 1.5, topY + 2.2, bandEnd - bandStart - 3.0, 0.5);
-  ctx.fillStyle = 'rgba(30, 41, 59, 0.5)';
-  ctx.fillRect(bandStart + 1.8, topY + 3.2, bandEnd - bandStart - 3.6, 0.35);
+    drawAdaptivePackagingLabel(
+      ctx,
+      bandStart + 0.85,
+      topY + 0.95,
+      bandEnd - bandStart - 1.7,
+      botY - topY - 1.85,
+      spec,
+      { hasBarcode: true, emblem: 'crest' }
+    );
+  }
 
   // Portion measuring ticks along lower parchment skirt
-  ctx.fillStyle = hexToRgba(labelColor, 0.55);
+  ctx.fillStyle = hexToRgba(spec.labelStyle !== 'none' ? labelColor : spec.accent, 0.55);
   for (let mx = leftX + 1.0; mx < bandStart - 0.5; mx += 1.05) {
     ctx.fillRect(mx, botY - 0.9, 0.24, 0.7);
   }
 
   // 4. Shaded Right Side with realistic folded triangular envelope tuck flaps
   const sideGrad = ctx.createLinearGradient(rightX, topY, rightX + dX, botY);
-  sideGrad.addColorStop(0.0, '#d7c8a6');
-  sideGrad.addColorStop(1.0, '#b5a078');
+  sideGrad.addColorStop(0.0, adjustHex(baseTint, -0.18));
+  sideGrad.addColorStop(1.0, adjustHex(baseTint, -0.34));
   ctx.fillStyle = sideGrad;
   ctx.beginPath();
   ctx.moveTo(rightX, topY);
@@ -200,11 +227,9 @@ function drawClosedPaperPackaging(
   ctx.closePath();
   ctx.fill();
 
-  // Folded overlapping parchment envelope pleats on right side
   const sideMidX = rightX + dX * 0.5;
   const sideMidY = (topY + botY + dY) * 0.5;
 
-  // Cast shadow beneath top downward-folded flap
   ctx.fillStyle = 'rgba(69, 46, 18, 0.28)';
   ctx.beginPath();
   ctx.moveTo(rightX, topY);
@@ -213,8 +238,7 @@ function drawClosedPaperPackaging(
   ctx.closePath();
   ctx.fill();
 
-  // Top downward-folded triangular flap
-  ctx.fillStyle = '#e7dcc1';
+  ctx.fillStyle = adjustHex(baseTint, -0.06);
   ctx.beginPath();
   ctx.moveTo(rightX, topY);
   ctx.lineTo(rightX + dX, topY + dY);
@@ -222,7 +246,6 @@ function drawClosedPaperPackaging(
   ctx.closePath();
   ctx.fill();
 
-  // Left & right inward-folded side triangles
   ctx.strokeStyle = 'rgba(101, 74, 34, 0.45)';
   ctx.lineWidth = 0.28;
   ctx.beginPath();
@@ -233,6 +256,43 @@ function drawClosedPaperPackaging(
   ctx.lineTo(sideMidX, sideMidY);
   ctx.lineTo(rightX + dX, botY + dY);
   ctx.stroke();
+
+  // Material finish overlay clipped across 3D brick
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(leftX, topY);
+  ctx.lineTo(leftX + dX, topY + dY);
+  ctx.lineTo(rightX + dX, topY + dY);
+  ctx.lineTo(rightX + dX, botY + dY);
+  ctx.lineTo(rightX, botY);
+  ctx.lineTo(leftX, botY);
+  ctx.closePath();
+  ctx.clip();
+  drawPackagingMaterialFinishOverlay(
+    ctx,
+    leftX,
+    topY + dY,
+    rightX + dX - leftX,
+    botY - (topY + dY),
+    spec.materialFinish,
+    19
+  );
+  ctx.restore();
+
+  if (spec.closureType && spec.closureType !== 'none' && spec.closureType !== 'heat_seal') {
+    if (spec.closureType === 'tuck_flap') {
+      drawPackagingClosureDetail(ctx, leftX + 0.6, topY - 0.1, rightX - leftX - 1.2, 'tuck_flap', spec.capColor);
+    } else {
+      drawPackagingClosureDetail(
+        ctx,
+        (leftX + rightX) * 0.5 + dX * 0.5 - 2.4,
+        topY + dY * 0.5,
+        4.8,
+        spec.closureType,
+        spec.capColor
+      );
+    }
+  }
 
   // Crisp 3D edge highlights & perimeter outline
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
@@ -245,7 +305,7 @@ function drawClosedPaperPackaging(
   ctx.lineTo(rightX, botY);
   ctx.stroke();
 
-  ctx.strokeStyle = '#8b6f47';
+  ctx.strokeStyle = adjustHex(baseTint, -0.45);
   ctx.lineWidth = 0.34;
   ctx.beginPath();
   ctx.moveTo(leftX, topY);
@@ -262,38 +322,50 @@ function drawClosedPaperPackaging(
 
 function drawOpenPaperPackaging(
   ctx: CanvasRenderingContext2D,
-  labelColor: string,
+  spec: ResolvedPackagingVisualSpec,
   sizeTier: PackagingSize,
   item?: any
 ) {
   const scale = SCALE_BY_SIZE[sizeTier] || 1.0;
+  const baseTint = spec.tint;
 
   ctx.save();
   ctx.scale(scale, scale);
 
   drawShadow(ctx, 9.2, 2.8, 6.2, 0.22);
 
+  const traceSheet = () => {
+    ctx.beginPath();
+    ctx.moveTo(-8.8, -1.6);
+    ctx.lineTo(-5.8, -5.6);
+    ctx.lineTo(0.2, -5.2);
+    ctx.lineTo(6.4, -5.8);
+    ctx.lineTo(9.2, -1.2);
+    ctx.lineTo(7.4, 3.8);
+    ctx.lineTo(4.6, 5.8);
+    ctx.lineTo(-4.8, 5.6);
+    ctx.lineTo(-7.8, 3.6);
+    ctx.closePath();
+  };
+
   // Unfolded splayed greaseproof parchment sheet with fanned corners
   const sheetGrad = ctx.createRadialGradient(0, 0, 1, 0, 0.5, 10.5);
-  sheetGrad.addColorStop(0.0, '#f3ebd4');
-  sheetGrad.addColorStop(0.55, '#fbf7ea');
-  sheetGrad.addColorStop(1.0, '#d8c9a7');
+  sheetGrad.addColorStop(0.0, adjustHex(baseTint, 0.02));
+  sheetGrad.addColorStop(0.55, adjustHex(baseTint, 0.1));
+  sheetGrad.addColorStop(1.0, adjustHex(baseTint, -0.18));
   ctx.fillStyle = sheetGrad;
-  ctx.beginPath();
-  ctx.moveTo(-8.8, -1.6);
-  ctx.lineTo(-5.8, -5.6);
-  ctx.lineTo(0.2, -5.2);
-  ctx.lineTo(6.4, -5.8);
-  ctx.lineTo(9.2, -1.2);
-  ctx.lineTo(7.4, 3.8);
-  ctx.lineTo(4.6, 5.8);
-  ctx.lineTo(-4.8, 5.6);
-  ctx.lineTo(-7.8, 3.6);
-  ctx.closePath();
+  traceSheet();
   ctx.fill();
 
-  ctx.strokeStyle = '#9c8055';
+  ctx.save();
+  traceSheet();
+  ctx.clip();
+  drawPackagingMaterialFinishOverlay(ctx, -9, -6, 18.4, 12, spec.materialFinish, 29);
+  ctx.restore();
+
+  ctx.strokeStyle = adjustHex(baseTint, -0.38);
   ctx.lineWidth = 0.35;
+  traceSheet();
   ctx.stroke();
 
   // Sharp radiating paper crease folds from center brick impression
@@ -324,16 +396,19 @@ function drawOpenPaperPackaging(
   ctx.fillStyle = greaseGrad;
   ctx.fillRect(bx1 + 0.3, by1 + 0.3, bx2 - bx1 - 0.6, by2 - by1 - 0.6);
 
-  // Outer curled paper sleeve band peek on lower flap + micro barcode
-  ctx.fillStyle = hexToRgba(labelColor, 0.85);
-  ctx.beginPath();
-  ctx.moveTo(-2.4, by2);
-  ctx.lineTo(2.4, by2);
-  ctx.lineTo(3.0, 5.6);
-  ctx.lineTo(-3.0, 5.6);
-  ctx.closePath();
-  ctx.fill();
-  drawMicroBarcode(ctx, -1.4, 3.6, 2.8, 1.0);
+  if (spec.labelStyle !== 'none') {
+    ctx.fillStyle = hexToRgba(spec.labelColor, 0.85);
+    ctx.beginPath();
+    ctx.moveTo(-2.4, by2);
+    ctx.lineTo(2.4, by2);
+    ctx.lineTo(3.0, 5.6);
+    ctx.lineTo(-3.0, 5.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = spec.labelAccent;
+    ctx.fillRect(-2.4, by2, 4.8, 0.25);
+    drawMicroBarcode(ctx, -1.4, 3.6, 2.8, 1.0, '#0f172a', spec.labelPaper);
+  }
 
   // Render contents inside open paper only when actual items exist
   const validContents = (Array.isArray(item?.contents) ? item.contents : []).filter(

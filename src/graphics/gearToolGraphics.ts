@@ -15,7 +15,11 @@ import {
   applyCylinderLightingOverlay,
   drawPackagingMaterialFinishOverlay,
   drawPackagingClosureDetail,
-  drawPackagingLabelBadge
+  drawAdaptivePackagingLabel,
+  resolvePackagingVisualSpec,
+  getRelativePackagingScale,
+  adjustHex,
+  hexToRgba
 } from './itemGraphicShared';
 import { drawItemModel2D } from '../itemGraphic';
 import {
@@ -944,28 +948,48 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'motor_oil':
     case 'oil_canister':
     case 'canister_oil': {
-      drawShadow(ctx, 8.5, 3.2, 8, 0.28);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#1e293b',
+        accent: '#0f172a',
+        labelColor: '#b45309',
+        labelAccent: '#dc2626',
+        labelPaper: '#0f172a',
+        labelStyle: 'stripe_modern',
+        labelText: 'SAE 5W40',
+        materialFinish: 'matte',
+        closureType: 'screw_cap',
+        capColor: '#d97706',
+        size: 'medium'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      drawShadow(ctx, 8.5 * scale, 3.2 * scale, 8 * scale, 0.28);
 
-      // Sculpted 4L dark titanium-graphite HDPE automotive oil jug
+      ctx.save();
+      ctx.scale(scale, scale);
+
+      // Sculpted 4L HDPE automotive oil jug
       const canGrad = ctx.createLinearGradient(-7, -4.5, 7, 7.5);
-      canGrad.addColorStop(0.0, '#475569');
-      canGrad.addColorStop(0.28, '#1e293b');
-      canGrad.addColorStop(0.75, '#0f172a');
-      canGrad.addColorStop(1.0, '#020617');
+      canGrad.addColorStop(0.0, adjustHex(spec.tint, 0.22));
+      canGrad.addColorStop(0.28, spec.tint);
+      canGrad.addColorStop(0.75, spec.accent);
+      canGrad.addColorStop(1.0, adjustHex(spec.accent, -0.35));
       ctx.fillStyle = canGrad;
       ctx.beginPath();
       ctx.roundRect(-7, -4.5, 14, 12, 2.2);
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -7, -4.5, 14, 12, spec.materialFinish, 2.2);
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
       ctx.lineWidth = 0.45;
+      ctx.beginPath();
+      ctx.roundRect(-7, -4.5, 14, 12, 2.2);
       ctx.stroke();
 
       // Ergonomic molded carrying handle with grip recess
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = spec.tint;
       ctx.beginPath();
       ctx.roundRect(-3.8, -8, 10.2, 3.8, 1.5);
       ctx.fill();
-      ctx.strokeStyle = '#334155';
+      ctx.strokeStyle = adjustHex(spec.tint, 0.15);
       ctx.lineWidth = 0.45;
       ctx.stroke();
       ctx.fillStyle = '#09090b';
@@ -973,20 +997,30 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.roundRect(-2.4, -6.5, 7.4, 2.1, 0.9);
       ctx.fill();
 
-      // Angled pouring neck & knurled amber screw cap with tamper ring
-      ctx.fillStyle = '#334155';
+      // Angled pouring neck & knurled screw cap or open throat
+      ctx.fillStyle = adjustHex(spec.tint, 0.12);
       ctx.fillRect(-6.4, -7.2, 2.6, 3.2);
-      drawScrewCap(ctx, -5.1, -8.7, 3.6, 2.3, '#d97706', true);
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(-5.1, -7.2, 1.1, 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (spec.closureType === 'screw_cap') {
+        drawScrewCap(ctx, -5.1, -8.7, 3.6, 2.3, spec.capColor, true);
+      } else {
+        drawPackagingClosureDetail(ctx, -6.9, -7.0, 3.6, spec.closureType, spec.capColor);
+      }
 
-      // Recessed clear sight-level gauge with golden synthetic oil meniscus
+      // Recessed clear sight-level gauge with oil meniscus
       ctx.fillStyle = '#09090b';
       ctx.beginPath();
       ctx.roundRect(4.6, -3.5, 1.7, 10.0, 0.5);
       ctx.fill();
+      const oilColor = item?.fluidStorage?.attributes?.customColor || '#d97706';
       const oilGrad = ctx.createLinearGradient(4.8, -3.2, 6.1, 6.2);
-      oilGrad.addColorStop(0.0, '#fbbf24');
-      oilGrad.addColorStop(0.5, '#d97706');
-      oilGrad.addColorStop(1.0, '#92400e');
+      oilGrad.addColorStop(0.0, adjustHex(oilColor, 0.25));
+      oilGrad.addColorStop(0.5, oilColor);
+      oilGrad.addColorStop(1.0, adjustHex(oilColor, -0.35));
       ctx.fillStyle = oilGrad;
       ctx.fillRect(4.85, -3.1, 1.2, 9.2);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
@@ -994,30 +1028,26 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fillRect(4.5, ty, 0.7, 0.32);
       }
 
-      // High-performance carbon & gold technical label with viscosity gauge + barcode
-      drawStudioLabelPanel(ctx, -5.6, -2.5, 9.2, 8.6, {
-        paperColor: '#0f172a',
-        bandColor: '#b45309',
-        accentColor: '#dc2626',
-        inkColor: '#e2e8f0',
-        goldFoil: true,
-        hasBarcode: true,
-        emblem: 'none',
-        cylindrical: false
-      });
-
-      // Technical viscosity spec bars + golden oil drop insignia
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(-4.4, 1.1, 5.2, 0.72);
-      ctx.fillStyle = '#fbbf24';
-      ctx.fillRect(-4.4, 2.15, 3.6, 0.42);
-      ctx.beginPath();
-      ctx.moveTo(2.1, 0.9);
-      ctx.bezierCurveTo(3.0, 2.1, 2.9, 3.1, 2.1, 3.1);
-      ctx.bezierCurveTo(1.3, 3.1, 1.2, 2.1, 2.1, 0.9);
-      ctx.fill();
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -5.6, -2.5, 9.2, 8.6, spec, {
+          inkColor: '#e2e8f0',
+          goldFoil: true,
+          hasBarcode: true,
+          emblem: 'none',
+          cylindrical: false
+        });
+        if (spec.labelStyle === 'classic_crest' || spec.labelStyle === 'stripe_modern') {
+          ctx.fillStyle = spec.labelAccent;
+          ctx.beginPath();
+          ctx.moveTo(2.1, 1.3);
+          ctx.bezierCurveTo(2.9, 2.3, 2.8, 3.1, 2.1, 3.1);
+          ctx.bezierCurveTo(1.4, 3.1, 1.3, 2.3, 2.1, 1.3);
+          ctx.fill();
+        }
+      }
 
       drawGlossBand(ctx, -6, -4, 1.6, 11, 0.25);
+      ctx.restore();
       return true;
     }
 
@@ -1849,36 +1879,58 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'antifreeze':
     case 'antifreeze_canister':
     case 'canister_coolant': {
-      drawShadow(ctx, 8.5, 3.2, 8, 0.28);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e2e8f0',
+        accent: '#94a3b8',
+        labelColor: '#be123c',
+        labelAccent: '#0284c7',
+        labelPaper: '#f8fafc',
+        labelStyle: 'stripe_modern',
+        labelText: 'G12+ -40',
+        materialFinish: 'frosted',
+        closureType: 'screw_cap',
+        capColor: '#be123c',
+        size: 'medium'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      drawShadow(ctx, 8.5 * scale, 3.2 * scale, 8 * scale, 0.28);
 
-      // Semi-translucent milky HDPE 5L coolant tank
+      ctx.save();
+      ctx.scale(scale, scale);
+      const isTranslucent = spec.materialFinish === 'frosted' || spec.materialFinish === 'transparent';
+
+      // Semi-translucent HDPE 5L coolant tank
       const canGrad = ctx.createLinearGradient(-7, -4.5, 7, 7.5);
-      canGrad.addColorStop(0.0, '#f8fafc');
-      canGrad.addColorStop(0.5, '#e2e8f0');
-      canGrad.addColorStop(1.0, '#94a3b8');
+      canGrad.addColorStop(0.0, adjustHex(spec.tint, 0.25));
+      canGrad.addColorStop(0.5, spec.tint);
+      canGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = canGrad;
       ctx.beginPath();
       ctx.roundRect(-7, -4.5, 14, 12, 2.2);
       ctx.fill();
 
-      // Vibrant ruby-crimson G12+ coolant refraction visible through HDPE wall
-      const coolantGrad = ctx.createLinearGradient(-6.2, -3.5, 6.2, 7);
-      coolantGrad.addColorStop(0.0, 'rgba(244, 63, 94, 0.72)');
-      coolantGrad.addColorStop(0.6, 'rgba(225, 29, 72, 0.84)');
-      coolantGrad.addColorStop(1.0, 'rgba(136, 19, 55, 0.92)');
-      ctx.fillStyle = coolantGrad;
-      ctx.beginPath();
-      ctx.roundRect(-6.2, -3.5, 12.4, 10.5, 1.5);
-      ctx.fill();
+      // Coolant refraction visible through HDPE wall when translucent
+      const coolCol = item?.fluidStorage?.attributes?.customColor || '#e11d48';
+      if (isTranslucent) {
+        const coolantGrad = ctx.createLinearGradient(-6.2, -3.5, 6.2, 7);
+        coolantGrad.addColorStop(0.0, hexToRgba(adjustHex(coolCol, 0.15), 0.72));
+        coolantGrad.addColorStop(0.6, hexToRgba(coolCol, 0.84));
+        coolantGrad.addColorStop(1.0, hexToRgba(adjustHex(coolCol, -0.35), 0.92));
+        ctx.fillStyle = coolantGrad;
+        ctx.beginPath();
+        ctx.roundRect(-6.2, -3.5, 12.4, 10.5, 1.5);
+        ctx.fill();
+      }
+      drawPackagingMaterialFinishOverlay(ctx, -7, -4.5, 14, 12, spec.materialFinish, 2.2);
 
-      ctx.strokeStyle = '#94a3b8';
+      ctx.strokeStyle = spec.accent;
       ctx.lineWidth = 0.55;
       ctx.beginPath();
       ctx.roundRect(-7, -4.5, 14, 12, 2.2);
       ctx.stroke();
 
       // Molded carry handle + safety screw cap
-      ctx.fillStyle = '#e2e8f0';
+      ctx.fillStyle = spec.tint;
       ctx.beginPath();
       ctx.roundRect(-4.2, -8, 10.6, 3.8, 1.5);
       ctx.fill();
@@ -1887,71 +1939,89 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.roundRect(-2.8, -6.5, 7.6, 2.1, 0.9);
       ctx.fill();
 
-      ctx.fillStyle = '#cbd5e1';
+      ctx.fillStyle = adjustHex(spec.tint, -0.1);
       ctx.fillRect(-6.4, -7.2, 2.6, 3.2);
-      drawScrewCap(ctx, -5.1, -8.7, 3.6, 2.3, '#be123c', true);
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(-5.1, -7.2, 1.1, 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (spec.closureType === 'screw_cap') {
+        drawScrewCap(ctx, -5.1, -8.7, 3.6, 2.3, spec.capColor, true);
+      } else {
+        drawPackagingClosureDetail(ctx, -6.9, -7.0, 3.6, spec.closureType, spec.capColor);
+      }
 
       // Clear volume sight gauge
       ctx.fillStyle = '#475569';
       ctx.fillRect(4.8, -3.5, 1.4, 10);
-      ctx.fillStyle = '#f43f5e';
+      ctx.fillStyle = coolCol;
       ctx.fillRect(5.0, -3.2, 1.0, 9.4);
       ctx.fillStyle = '#ffffff';
       for (let ty = -2; ty <= 4; ty += 2.2) {
         ctx.fillRect(4.6, ty, 0.7, 0.32);
       }
 
-      // Clinical coolant spec placard with frost crystal & radiator fin vector
-      drawStudioLabelPanel(ctx, -5.6, -2.5, 9.2, 8.6, {
-        paperColor: '#f8fafc',
-        bandColor: '#be123c',
-        accentColor: '#0284c7',
-        inkColor: '#0f172a',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'none',
-        cylindrical: false
-      });
-
-      // Radiator grille + snowflake micro-emblem
-      ctx.strokeStyle = '#0284c7';
-      ctx.lineWidth = 0.45;
-      ctx.strokeRect(-4.4, 1.1, 3.2, 1.8);
-      ctx.beginPath();
-      ctx.moveTo(-3.4, 1.1); ctx.lineTo(-3.4, 2.9);
-      ctx.moveTo(-2.2, 1.1); ctx.lineTo(-2.2, 2.9);
-      ctx.moveTo(1.2, 1.0); ctx.lineTo(1.2, 3.0);
-      ctx.moveTo(0.2, 2.0); ctx.lineTo(2.2, 2.0);
-      ctx.stroke();
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -5.6, -2.5, 9.2, 8.6, spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: true,
+          emblem: 'none',
+          cylindrical: false
+        });
+      }
 
       drawGlossBand(ctx, -6, -4, 1.8, 11, 0.35);
+      ctx.restore();
       return true;
     }
 
     case 'washer_fluid':
     case 'washer_fluid_can':
     case 'canister_washer_fluid': {
-      drawShadow(ctx, 8.5, 3.2, 8, 0.28);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e0f2fe',
+        accent: '#94a3b8',
+        labelColor: '#0284c7',
+        labelAccent: '#7dd3fc',
+        labelPaper: '#0c4a6e',
+        labelStyle: 'stripe_modern',
+        labelText: '-25C',
+        materialFinish: 'frosted',
+        closureType: 'screw_cap',
+        capColor: '#0284c7',
+        size: 'medium'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      drawShadow(ctx, 8.5 * scale, 3.2 * scale, 8 * scale, 0.28);
+
+      ctx.save();
+      ctx.scale(scale, scale);
+      const isTranslucent = spec.materialFinish === 'frosted' || spec.materialFinish === 'transparent';
 
       // Frosted translucent HDPE 5L winter washer canister
       const canGrad = ctx.createLinearGradient(-7, -4.5, 7, 7.5);
-      canGrad.addColorStop(0.0, 'rgba(240, 249, 255, 0.92)');
-      canGrad.addColorStop(0.5, 'rgba(224, 242, 254, 0.84)');
-      canGrad.addColorStop(1.0, 'rgba(148, 163, 184, 0.88)');
+      canGrad.addColorStop(0.0, hexToRgba(adjustHex(spec.tint, 0.2), isTranslucent ? 0.92 : 1));
+      canGrad.addColorStop(0.5, hexToRgba(spec.tint, isTranslucent ? 0.84 : 1));
+      canGrad.addColorStop(1.0, hexToRgba(spec.accent, isTranslucent ? 0.88 : 1));
       ctx.fillStyle = canGrad;
       ctx.beginPath();
       ctx.roundRect(-7, -4.5, 14, 12, 2.2);
       ctx.fill();
 
-      // Vibrant arctic-cyan washer fluid refraction
-      const fluidGrad = ctx.createLinearGradient(-6.2, -3.5, 6.2, 7);
-      fluidGrad.addColorStop(0.0, 'rgba(56, 189, 248, 0.78)');
-      fluidGrad.addColorStop(0.6, 'rgba(14, 165, 233, 0.88)');
-      fluidGrad.addColorStop(1.0, 'rgba(3, 105, 161, 0.94)');
-      ctx.fillStyle = fluidGrad;
-      ctx.beginPath();
-      ctx.roundRect(-6.2, -3.5, 12.4, 10.5, 1.5);
-      ctx.fill();
+      const washCol = item?.fluidStorage?.attributes?.customColor || '#0ea5e9';
+      if (isTranslucent) {
+        const fluidGrad = ctx.createLinearGradient(-6.2, -3.5, 6.2, 7);
+        fluidGrad.addColorStop(0.0, hexToRgba(adjustHex(washCol, 0.25), 0.78));
+        fluidGrad.addColorStop(0.6, hexToRgba(washCol, 0.88));
+        fluidGrad.addColorStop(1.0, hexToRgba(adjustHex(washCol, -0.32), 0.94));
+        ctx.fillStyle = fluidGrad;
+        ctx.beginPath();
+        ctx.roundRect(-6.2, -3.5, 12.4, 10.5, 1.5);
+        ctx.fill();
+      }
+      drawPackagingMaterialFinishOverlay(ctx, -7, -4.5, 14, 12, spec.materialFinish, 2.2);
 
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
       ctx.lineWidth = 0.5;
@@ -1959,8 +2029,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.roundRect(-7, -4.5, 14, 12, 2.2);
       ctx.stroke();
 
-      // Handle & arctic screw cap
-      ctx.fillStyle = '#e0f2fe';
+      // Handle & cap
+      ctx.fillStyle = spec.tint;
       ctx.beginPath();
       ctx.roundRect(-4.2, -8, 10.6, 3.8, 1.5);
       ctx.fill();
@@ -1969,93 +2039,104 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.roundRect(-2.8, -6.5, 7.6, 2.1, 0.9);
       ctx.fill();
 
-      ctx.fillStyle = '#bae6fd';
+      ctx.fillStyle = adjustHex(spec.tint, -0.1);
       ctx.fillRect(-6.4, -7.2, 2.6, 3.2);
-      drawScrewCap(ctx, -5.1, -8.7, 3.6, 2.3, '#0284c7', true);
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(-5.1, -7.2, 1.1, 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (spec.closureType === 'screw_cap') {
+        drawScrewCap(ctx, -5.1, -8.7, 3.6, 2.3, spec.capColor, true);
+      } else {
+        drawPackagingClosureDetail(ctx, -6.9, -7.0, 3.6, spec.closureType, spec.capColor);
+      }
 
       // Volume gauge
       ctx.fillStyle = '#7dd3fc';
       ctx.fillRect(4.8, -3.5, 1.4, 10);
-      ctx.fillStyle = '#0284c7';
+      ctx.fillStyle = washCol;
       ctx.fillRect(5.0, -3.2, 1.0, 9.4);
       ctx.fillStyle = '#ffffff';
       for (let ty = -2; ty <= 4; ty += 2.2) {
         ctx.fillRect(4.6, ty, 0.7, 0.32);
       }
 
-      // Arctic deep-navy & cyan label with snowflake & windshield sweep arc
-      drawStudioLabelPanel(ctx, -5.6, -2.5, 9.2, 8.6, {
-        paperColor: '#0c4a6e',
-        bandColor: '#0284c7',
-        accentColor: '#7dd3fc',
-        inkColor: '#e0f2fe',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'none',
-        cylindrical: false
-      });
-
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 0.45;
-      const sfx = -2.2, sfy = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(sfx - 1.3, sfy); ctx.lineTo(sfx + 1.3, sfy);
-      ctx.moveTo(sfx, sfy - 1.3); ctx.lineTo(sfx, sfy + 1.3);
-      ctx.moveTo(sfx - 0.9, sfy - 0.9); ctx.lineTo(sfx + 0.9, sfy + 0.9);
-      ctx.moveTo(sfx - 0.9, sfy + 0.9); ctx.lineTo(sfx + 0.9, sfy - 0.9);
-      ctx.stroke();
-      ctx.strokeStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(1.2, 3.3, 1.9, -Math.PI * 0.8, -Math.PI * 0.2);
-      ctx.stroke();
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -5.6, -2.5, 9.2, 8.6, spec, {
+          inkColor: '#e0f2fe',
+          goldFoil: false,
+          hasBarcode: true,
+          emblem: 'none',
+          cylindrical: false
+        });
+      }
 
       drawGlossBand(ctx, -6, -4, 1.8, 11, 0.38);
+      ctx.restore();
       return true;
     }
 
     case 'brake_fluid':
     case 'brake_fluid_can':
     case 'canister_brake_fluid': {
-      drawShadow(ctx, 6.5, 2.5, 7.8, 0.22);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#1e293b',
+        accent: '#020617',
+        labelColor: '#eab308',
+        labelAccent: '#dc2626',
+        labelPaper: '#09090b',
+        labelStyle: 'stripe_modern',
+        labelText: 'DOT-4',
+        materialFinish: 'matte',
+        closureType: 'screw_cap',
+        capColor: '#eab308',
+        size: 'small'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'small');
+      drawShadow(ctx, 6.5 * scale, 2.5 * scale, 7.8 * scale, 0.22);
 
-      // Cylindrical charcoal HDPE 500ml synthetic brake fluid bottle
+      ctx.save();
+      ctx.scale(scale, scale);
+
+      // Cylindrical HDPE 500ml synthetic brake fluid bottle
       const cylGrad = ctx.createLinearGradient(-4.8, 0, 4.8, 0);
-      cylGrad.addColorStop(0.0, '#0f172a');
-      cylGrad.addColorStop(0.3, '#475569');
-      cylGrad.addColorStop(0.65, '#1e293b');
-      cylGrad.addColorStop(1.0, '#020617');
+      cylGrad.addColorStop(0.0, spec.accent);
+      cylGrad.addColorStop(0.3, adjustHex(spec.tint, 0.25));
+      cylGrad.addColorStop(0.65, spec.tint);
+      cylGrad.addColorStop(1.0, adjustHex(spec.accent, -0.25));
       ctx.fillStyle = cylGrad;
       ctx.beginPath();
       ctx.roundRect(-4.8, -4.5, 9.6, 12, 1.7);
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -4.8, -4.5, 9.6, 12, spec.materialFinish, 1.7);
 
-      // Bottle neck & childproof amber-yellow cap
-      ctx.fillStyle = '#334155';
+      // Bottle neck & childproof cap
+      ctx.fillStyle = adjustHex(spec.tint, 0.14);
       ctx.fillRect(-1.6, -7.0, 3.2, 2.8);
-      drawScrewCap(ctx, 0, -8.8, 4.2, 2.3, '#eab308', true);
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(0, -7.0, 1.2, 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (spec.closureType === 'screw_cap') {
+        drawScrewCap(ctx, 0, -8.8, 4.2, 2.3, spec.capColor, true);
+      } else {
+        drawPackagingClosureDetail(ctx, -2.0, -7.0, 4.0, spec.closureType, spec.capColor);
+      }
 
-      // Sleek matte obsidian & gold racing spec label
-      drawStudioLabelPanel(ctx, -4.4, -2.5, 8.8, 8.2, {
-        paperColor: '#09090b',
-        bandColor: '#eab308',
-        accentColor: '#dc2626',
-        inkColor: '#e2e8f0',
-        goldFoil: true,
-        hasBarcode: true,
-        emblem: 'none',
-        cylindrical: true
-      });
-
-      // Perforated brake disc rotor vector emblem
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 0.52;
-      ctx.beginPath();
-      ctx.arc(-1.0, 2.2, 1.3, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(0.2, 1.3, 0.7, 1.8);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.4, -2.5, 8.8, 8.2, spec, {
+          inkColor: '#e2e8f0',
+          goldFoil: true,
+          hasBarcode: true,
+          emblem: 'none',
+          cylindrical: true
+        });
+      }
 
       drawGlossBand(ctx, -3.8, -4.0, 1.1, 10.8, 0.3);
+      ctx.restore();
       return true;
     }
 
@@ -2183,23 +2264,40 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       return true;
     }
 
-    // 10L Blue HDPE Plastic Utility Canister (Пластиковая канистра 10л)
+    // 10L HDPE Plastic Utility Canister (Пластиковая канистра 10л)
     case 'canister_plastic_10l': {
-      drawShadow(ctx, 8.5, 3.2, 7.8, 0.25);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#0284c7',
+        accent: '#0c4a6e',
+        labelColor: '#0369a1',
+        labelAccent: '#0284c7',
+        labelPaper: '#f8fafc',
+        labelStyle: 'stripe_modern',
+        labelText: '10 Л',
+        materialFinish: 'matte',
+        closureType: 'screw_cap',
+        capColor: '#dc2626',
+        size: 'large'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'large');
+      drawShadow(ctx, 8.5 * scale, 3.2 * scale, 7.8 * scale, 0.25);
 
-      // Blue HDPE ribbed utility tank
+      ctx.save();
+      ctx.scale(scale, scale);
+
       const bodyGrad = ctx.createLinearGradient(-6.5, -5, 6.5, 7);
-      bodyGrad.addColorStop(0.0, '#0ea5e9');
-      bodyGrad.addColorStop(0.35, '#0284c7');
-      bodyGrad.addColorStop(0.8, '#0369a1');
-      bodyGrad.addColorStop(1.0, '#0c4a6e');
+      bodyGrad.addColorStop(0.0, adjustHex(spec.tint, 0.22));
+      bodyGrad.addColorStop(0.35, spec.tint);
+      bodyGrad.addColorStop(0.8, spec.accent);
+      bodyGrad.addColorStop(1.0, adjustHex(spec.accent, -0.25));
       ctx.fillStyle = bodyGrad;
       ctx.beginPath();
       ctx.roundRect(-6.5, -4, 13, 11, 2.2);
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -6.5, -4, 13, 11, spec.materialFinish, 2.2);
 
       // Molded top carry handle & cap
-      ctx.fillStyle = '#0284c7';
+      ctx.fillStyle = spec.tint;
       ctx.beginPath();
       ctx.roundRect(-4.5, -7.5, 9, 3.5, 1.2);
       ctx.fill();
@@ -2222,12 +2320,21 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
         ctx.fillRect(4.3, 6.0 - fluidH, 1.3, 0.35);
       }
-      ctx.fillStyle = '#0369a1';
+      ctx.fillStyle = spec.accent;
       for (let y = -2.2; y <= 5.2; y += 1.9) {
         ctx.fillRect(3.9, y, 0.75, 0.35);
       }
 
-      drawScrewCap(ctx, -3.9, -8.8, 3.2, 2.2, '#dc2626', true);
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(-3.9, -7.2, 1.1, 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (spec.closureType === 'screw_cap') {
+        drawScrewCap(ctx, -3.9, -8.8, 3.2, 2.2, spec.capColor, true);
+      } else {
+        drawPackagingClosureDetail(ctx, -5.5, -7.0, 3.2, spec.closureType, spec.capColor);
+      }
 
       // Rear vent plug
       ctx.fillStyle = '#f8fafc';
@@ -2235,44 +2342,70 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.arc(3.5, -7.2, 1.0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Industrial HDPE spec sticker
-      drawStudioLabelPanel(ctx, -5.2, -2.0, 8.4, 7.2, {
-        paperColor: '#f8fafc',
-        bandColor: '#0369a1',
-        accentColor: '#0284c7',
-        inkColor: '#0f172a',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'diamond',
-        cylindrical: false
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -5.2, -2.0, 8.4, 7.2, spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: true,
+          emblem: 'diamond',
+          cylindrical: false
+        });
+      }
 
       drawGlossBand(ctx, -5.5, -4, 1.3, 10.5, 0.35);
+      ctx.restore();
       return true;
     }
 
-    // 5L Red Compact Fuel Canister with Pour Spout (Канистра 5л)
+    // 5L Compact Fuel Canister with Pour Spout (Канистра 5л)
     case 'canister_plastic_5l': {
-      drawShadow(ctx, 7.8, 2.8, 7.5, 0.25);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#dc2626',
+        accent: '#7f1d1d',
+        labelColor: '#991b1b',
+        labelAccent: '#eab308',
+        labelPaper: '#fef2f2',
+        labelStyle: 'stripe_modern',
+        labelText: '5 Л',
+        materialFinish: 'matte',
+        closureType: 'screw_cap',
+        capColor: '#facc15',
+        size: 'medium'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      drawShadow(ctx, 7.8 * scale, 2.8 * scale, 7.5 * scale, 0.25);
+
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const redGrad = ctx.createLinearGradient(-6, -4, 6, 6);
-      redGrad.addColorStop(0.0, '#f87171');
-      redGrad.addColorStop(0.35, '#dc2626');
-      redGrad.addColorStop(1.0, '#7f1d1d');
+      redGrad.addColorStop(0.0, adjustHex(spec.tint, 0.25));
+      redGrad.addColorStop(0.35, spec.tint);
+      redGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = redGrad;
       ctx.beginPath();
       ctx.roundRect(-6, -3, 12, 9.5, 2.0);
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -6, -3, 12, 9.5, spec.materialFinish, 2.0);
 
       // Molded top handle
-      ctx.fillStyle = '#dc2626';
+      ctx.fillStyle = spec.tint;
       ctx.beginPath();
       ctx.roundRect(-4.5, -6.5, 9, 3.2, 1.2);
       ctx.fill();
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
       ctx.fillRect(-3.2, -5.5, 6.4, 1.8);
 
-      drawScrewCap(ctx, 4.1, -7.7, 3.2, 2.1, '#facc15', true);
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(4.1, -6.2, 1.0, 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (spec.closureType === 'screw_cap') {
+        drawScrewCap(ctx, 4.1, -7.7, 3.2, 2.1, spec.capColor, true);
+      } else {
+        drawPackagingClosureDetail(ctx, 2.5, -6.0, 3.2, spec.closureType, spec.capColor);
+      }
 
       // Accordion flexible black pour nozzle clipped to side
       ctx.strokeStyle = '#0f172a';
@@ -2283,42 +2416,60 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.lineTo(-4.2, 5.5);
       ctx.stroke();
 
-      // Hazard spec placard with flame badge & micro-barcode
-      drawStudioLabelPanel(ctx, -3.6, -1.6, 7.8, 6.6, {
-        paperColor: '#fef2f2',
-        bandColor: '#991b1b',
-        accentColor: '#eab308',
-        inkColor: '#450a0a',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'diamond',
-        cylindrical: false
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -3.6, -1.6, 7.8, 6.6, spec, {
+          inkColor: '#450a0a',
+          goldFoil: false,
+          hasBarcode: true,
+          emblem: 'diamond',
+          cylindrical: false
+        });
+      }
 
       drawGlossBand(ctx, -4.5, -3, 1.2, 9.2, 0.35);
+      ctx.restore();
       return true;
     }
 
     // Heavy Steel Diesel Jerrycan (Канистра Дизель)
     case 'diesel':
     case 'canister_diesel': {
-      drawShadow(ctx, 8.5, 3.2, 7.8, 0.26);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#854d0e',
+        accent: '#422006',
+        labelColor: '#eab308',
+        labelAccent: '#0f172a',
+        labelPaper: '#854d0e',
+        labelStyle: 'stripe_modern',
+        labelText: 'ДИЗЕЛЬ',
+        materialFinish: 'matte',
+        closureType: 'snap_lid',
+        capColor: '#ca8a04',
+        size: 'large'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'large');
+      drawShadow(ctx, 8.5 * scale, 3.2 * scale, 7.8 * scale, 0.26);
+
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const dGrad = ctx.createLinearGradient(-7, -5, 7, 7);
-      dGrad.addColorStop(0.0, '#a16207');
-      dGrad.addColorStop(0.45, '#854d0e');
-      dGrad.addColorStop(1.0, '#422006');
+      dGrad.addColorStop(0.0, adjustHex(spec.tint, 0.18));
+      dGrad.addColorStop(0.45, spec.tint);
+      dGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = dGrad;
       ctx.beginPath();
       ctx.roundRect(-7, -5, 14, 12, 2.5);
       ctx.fill();
 
-      // Wide amber-gold diesel band
-      ctx.fillStyle = '#eab308';
-      ctx.fillRect(-7, -0.8, 14, 3.8);
+      // Wide diesel band or adaptive label
+      if (spec.labelStyle !== 'none') {
+        ctx.fillStyle = spec.labelColor;
+        ctx.fillRect(-7, -0.8, 14, 3.8);
+      }
 
       // Beveled stamped X-rib
-      ctx.strokeStyle = '#422006';
+      ctx.strokeStyle = spec.accent;
       ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.moveTo(-5, -3); ctx.lineTo(5, 5);
@@ -2330,9 +2481,10 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.moveTo(-4.6, -3); ctx.lineTo(4.6, 5);
       ctx.moveTo(4.6, -3); ctx.lineTo(-4.6, 5);
       ctx.stroke();
+      drawPackagingMaterialFinishOverlay(ctx, -7, -5, 14, 12, spec.materialFinish, 2.5);
 
       // Triple steel handle
-      ctx.fillStyle = '#713f12';
+      ctx.fillStyle = adjustHex(spec.tint, -0.15);
       ctx.beginPath();
       ctx.roundRect(-5.5, -8, 11, 3.5, 1.2);
       ctx.fill();
@@ -2340,41 +2492,68 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fillRect(-4.5, -7, 3.2, 1.8);
       ctx.fillRect(1.3, -7, 3.2, 1.8);
 
-      // Stencil fuel diamond & bar code stencil (no big cartoon text)
-      ctx.fillStyle = '#0f172a';
-      ctx.beginPath();
-      ctx.moveTo(0, -0.2);
-      ctx.lineTo(1.4, 1.1);
-      ctx.lineTo(0, 2.4);
-      ctx.lineTo(-1.4, 1.1);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillRect(-4.8, 0.7, 2.6, 0.8);
-      ctx.fillRect(2.2, 0.7, 2.6, 0.8);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -5.0, -0.6, 10.0, 3.5, spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: false,
+          emblem: 'diamond',
+          cylindrical: false
+        });
+      }
 
-      ctx.fillStyle = '#ca8a04';
-      ctx.fillRect(3.6, -9.2, 3.6, 1.4);
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(5.4, -7.8, 1.1, 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = spec.capColor;
+        ctx.fillRect(3.6, -9.2, 3.6, 1.4);
+      }
 
       drawGlossBand(ctx, -6, -5, 1.3, 12, 0.28);
+      ctx.restore();
       return true;
     }
 
-    // Food-grade White Potable Water Canister with Dispenser Tap (Канистра питьевой воды)
+    // Food-grade Potable Water Canister with Dispenser Tap (Канистра питьевой воды)
     case 'drinking_water_20l':
     case 'canister_water': {
-      drawShadow(ctx, 8.5, 3.2, 7.8, 0.22);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e2e8f0',
+        accent: '#94a3b8',
+        labelColor: '#0284c7',
+        labelAccent: '#38bdf8',
+        labelPaper: '#f0f9ff',
+        labelStyle: 'minimal_band',
+        labelText: 'ВОДА 20Л',
+        materialFinish: 'frosted',
+        closureType: 'screw_cap',
+        capColor: '#0284c7',
+        size: 'large'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'large');
+      drawShadow(ctx, 8.5 * scale, 3.2 * scale, 7.8 * scale, 0.22);
+
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const waterCanGrad = ctx.createLinearGradient(-6.5, -5, 6.5, 7);
-      waterCanGrad.addColorStop(0.0, '#ffffff');
-      waterCanGrad.addColorStop(0.45, '#e2e8f0');
-      waterCanGrad.addColorStop(1.0, '#94a3b8');
+      waterCanGrad.addColorStop(0.0, adjustHex(spec.tint, 0.3));
+      waterCanGrad.addColorStop(0.45, spec.tint);
+      waterCanGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = waterCanGrad;
       ctx.beginPath();
       ctx.roundRect(-6.5, -4, 13, 11, 2.2);
       ctx.fill();
 
       // Dynamic liquid level inside translucent HDPE wall
-      if (item?.fluidStorage && item.fluidStorage.currentMl > 0) {
+      if (
+        (spec.materialFinish === 'frosted' || spec.materialFinish === 'transparent') &&
+        item?.fluidStorage &&
+        item.fluidStorage.currentMl > 0
+      ) {
         const maxCap = item.fluidStorage.maxMl || item.fluidStorage.capacityMl || 20000;
         const fillFrac = Math.min(1, Math.max(0.05, item.fluidStorage.currentMl / maxCap));
         const liqDef = item.fluidStorage.liquidId
@@ -2396,38 +2575,47 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fillRect(-5.8, fluidTop, 11.6, 0.45);
         ctx.restore();
       }
+      drawPackagingMaterialFinishOverlay(ctx, -6.5, -4, 13, 11, spec.materialFinish, 2.2);
 
-      // Blue carry handle & screw cap
-      ctx.fillStyle = '#0284c7';
+      // Carry handle & screw cap
+      ctx.fillStyle = spec.capColor;
       ctx.beginPath();
       ctx.roundRect(-4.5, -7.5, 9, 3.5, 1.2);
       ctx.fill();
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
       ctx.fillRect(-3.2, -6.5, 6.4, 2);
 
-      drawScrewCap(ctx, -3.8, -8.8, 3.4, 2.2, '#0284c7', true);
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(-3.8, -7.2, 1.1, 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (spec.closureType === 'screw_cap') {
+        drawScrewCap(ctx, -3.8, -8.8, 3.4, 2.2, spec.capColor, true);
+      } else {
+        drawPackagingClosureDetail(ctx, -5.5, -7.0, 3.4, spec.closureType, spec.capColor);
+      }
 
       // Rotary spigot tap
-      ctx.fillStyle = '#0369a1';
+      ctx.fillStyle = adjustHex(spec.capColor, -0.2);
       ctx.beginPath();
       ctx.roundRect(5.5, 3, 2.6, 2.6, 0.6);
       ctx.fill();
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = adjustHex(spec.capColor, 0.35);
       ctx.fillRect(6.5, 4.5, 1.5, 1);
 
-      // Studio potable water spec badge with droplet icon & barcode
-      drawStudioLabelPanel(ctx, -5.0, -1.6, 8.8, 6.8, {
-        paperColor: '#f0f9ff',
-        bandColor: '#0284c7',
-        accentColor: '#38bdf8',
-        inkColor: '#0c4a6e',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'circle',
-        cylindrical: false
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -5.0, -1.6, 8.8, 6.8, spec, {
+          inkColor: '#0c4a6e',
+          goldFoil: false,
+          hasBarcode: true,
+          emblem: 'circle',
+          cylindrical: false
+        });
+      }
 
       drawGlossBand(ctx, -5.5, -4, 1.4, 10.5, 0.38);
+      ctx.restore();
       return true;
     }
 
@@ -2436,136 +2624,107 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'jerrycan_steel':
     case 'gasoline_95':
     case 'gasoline_92':
-    case 'fuel_canister': {
-      drawShadow(ctx, 8.5, 3.2, 7.8, 0.25);
+    case 'fuel_canister':
+    case 'canister_empty': {
+      const isEmptyModel = itemId === 'canister_empty';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#3f4f2c',
+        accent: '#222b18',
+        labelColor: '#b91c1c',
+        labelAccent: '#ffffff',
+        labelPaper: '#f8fafc',
+        labelStyle: 'stripe_modern',
+        labelText: isEmptyModel ? 'ПУСТАЯ' : 'ГСМ 20Л',
+        materialFinish: 'matte',
+        closureType: 'screw_cap',
+        capColor: '#ca8a04',
+        size: 'large',
+        isOpen: isEmptyModel
+      });
+      const scale = getRelativePackagingScale(spec.size, 'large');
+      drawShadow(ctx, 8.5 * scale, 3.2 * scale, 7.8 * scale, isEmptyModel ? 0.22 : 0.25);
+
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const jGrad = ctx.createLinearGradient(-7, -5, 7, 7);
-      jGrad.addColorStop(0.0, '#4d6036');
-      jGrad.addColorStop(0.45, '#3f4f2c');
-      jGrad.addColorStop(1.0, '#222b18');
+      jGrad.addColorStop(0.0, adjustHex(spec.tint, 0.16));
+      jGrad.addColorStop(0.45, spec.tint);
+      jGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = jGrad;
       ctx.beginPath();
       ctx.roundRect(-7, -5, 14, 12, 2.5);
       ctx.fill();
 
       // Pressed steel structural X-rib
-      ctx.strokeStyle = '#222b18';
+      ctx.strokeStyle = spec.accent;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(-5, -3); ctx.lineTo(5, 5);
       ctx.moveTo(5, -3); ctx.lineTo(-5, 5);
       ctx.stroke();
-      ctx.strokeStyle = '#5c7241';
+      ctx.strokeStyle = adjustHex(spec.tint, 0.24);
       ctx.lineWidth = 0.65;
       ctx.beginPath();
       ctx.moveTo(-4.5, -3); ctx.lineTo(4.5, 5);
       ctx.moveTo(4.5, -3); ctx.lineTo(-4.5, 5);
       ctx.stroke();
+      drawPackagingMaterialFinishOverlay(ctx, -7, -5, 14, 12, spec.materialFinish, 2.5);
 
       // Triple steel handle
-      ctx.fillStyle = '#2d381f';
+      ctx.fillStyle = adjustHex(spec.tint, -0.18);
       ctx.beginPath();
       ctx.roundRect(-5.5, -8, 11, 3.5, 1.2);
       ctx.fill();
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
       ctx.fillRect(-4.5, -7, 3.2, 1.8);
       ctx.fillRect(1.3, -7, 3.2, 1.8);
-      ctx.fillStyle = '#4d6036';
+      ctx.fillStyle = adjustHex(spec.tint, 0.1);
       ctx.fillRect(-5.2, -8, 1.4, 3.2);
       ctx.fillRect(-0.7, -8, 1.4, 3.2);
       ctx.fillRect(3.8, -8, 1.4, 3.2);
 
       // Brass cam-lock spout & chain
       ctx.fillStyle = '#1c1917';
-      ctx.fillRect(4, -8.5, 2.8, 2);
-      ctx.fillStyle = '#ca8a04';
-      ctx.fillRect(3.6, -9.2, 3.6, 1.2);
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 0.65;
-      ctx.beginPath();
-      ctx.moveTo(3.6, -8.6);
-      ctx.quadraticCurveTo(2.5, -7.5, 3.2, -6.5);
-      ctx.stroke();
+      ctx.fillRect(4, -8.5, 2.8, 2.2);
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(5.4, -8.5, 1.2, 0.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 0.65;
+        ctx.beginPath();
+        ctx.moveTo(4, -8);
+        ctx.quadraticCurveTo(2.5, -7, 2, -5.5);
+        ctx.stroke();
+        ctx.fillStyle = spec.capColor;
+        ctx.beginPath();
+        ctx.roundRect(1.2, -6, 1.8, 2.5, 0.6);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = spec.capColor;
+        ctx.fillRect(3.6, -9.2, 3.6, 1.2);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 0.65;
+        ctx.beginPath();
+        ctx.moveTo(3.6, -8.6);
+        ctx.quadraticCurveTo(2.5, -7.5, 3.2, -6.5);
+        ctx.stroke();
+      }
 
-      // Flammable hazard diamond & crisp stencil lines (no cartoonish font)
-      ctx.fillStyle = '#dc2626';
-      ctx.beginPath();
-      ctx.moveTo(-0.5, -1.8);
-      ctx.lineTo(1.2, -0.3);
-      ctx.lineTo(-0.5, 1.2);
-      ctx.lineTo(-2.2, -0.3);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.lineWidth = 0.35;
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
-      ctx.fillRect(-2.4, 2.2, 3.8, 0.55);
-      ctx.fillRect(-1.8, 3.2, 2.6, 0.45);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.6, -1.6, 9.2, 4.6, spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: false,
+          emblem: 'diamond',
+          cylindrical: false
+        });
+      }
 
       drawGlossBand(ctx, -6, -5, 1.4, 12, 0.28);
-      return true;
-    }
-
-    case 'canister_empty': {
-      drawShadow(ctx, 8.5, 3.2, 7.8, 0.22);
-
-      ctx.fillStyle = '#3f4f2c';
-      ctx.beginPath();
-      ctx.roundRect(-7, -5, 14, 12, 2.5);
-      ctx.fill();
-
-      ctx.strokeStyle = '#2d381f';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(-5, -3); ctx.lineTo(5, 5);
-      ctx.moveTo(5, -3); ctx.lineTo(-5, 5);
-      ctx.stroke();
-
-      ctx.fillStyle = '#2d381f';
-      ctx.beginPath();
-      ctx.roundRect(-5.5, -8, 11, 3.5, 1.2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.fillRect(-4.5, -7, 3.2, 1.8);
-      ctx.fillRect(1.3, -7, 3.2, 1.8);
-      ctx.fillStyle = '#4d6036';
-      ctx.fillRect(-5.2, -8, 1.4, 3.2);
-      ctx.fillRect(-0.7, -8, 1.4, 3.2);
-      ctx.fillRect(3.8, -8, 1.4, 3.2);
-
-      // Open spout neck
-      ctx.fillStyle = '#1c1917';
-      ctx.fillRect(4, -8.5, 2.8, 2.2);
-      ctx.fillStyle = '#0f172a';
-      ctx.beginPath();
-      ctx.ellipse(5.4, -8.5, 1.2, 0.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 0.65;
-      ctx.beginPath();
-      ctx.moveTo(4, -8);
-      ctx.quadraticCurveTo(2.5, -7, 2, -5.5);
-      ctx.stroke();
-      ctx.fillStyle = '#ca8a04';
-      ctx.beginPath();
-      ctx.roundRect(1.2, -6, 1.8, 2.5, 0.6);
-      ctx.fill();
-
-      // Dried fuel streak & scuffed metal rim
-      ctx.fillStyle = 'rgba(28, 25, 23, 0.35)';
-      ctx.beginPath();
-      ctx.moveTo(4.5, -5); ctx.lineTo(6, -5); ctx.lineTo(5.5, 0); ctx.lineTo(4.8, 2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(-6.5, 6, 2, 0.6);
-      ctx.fillRect(2, 6, 3, 0.6);
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
-      ctx.fillRect(-2.2, 2.2, 3.4, 0.5);
+      ctx.restore();
       return true;
     }
 
@@ -2614,25 +2773,42 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     }
 
     case 'plastic_bag': {
-      drawShadow(ctx, 8.5, 3.8, 8, 0.18);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#f1f5f9',
+        accent: '#cbd5e1',
+        labelColor: '#0284c7',
+        labelAccent: '#38bdf8',
+        labelPaper: '#f8fafc',
+        labelStyle: 'minimal_band',
+        labelText: 'ПАКЕТ',
+        materialFinish: 'frosted',
+        closureType: 'none',
+        capColor: '#cbd5e1',
+        size: 'medium'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      drawShadow(ctx, 8.5 * scale, 3.8 * scale, 8 * scale, 0.18);
+      ctx.save();
+      ctx.scale(scale, scale);
 
-      // Frosted semi-translucent LDPE T-shirt carrier bag with gusset handles
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
-      ctx.lineWidth = 0.45;
-      ctx.fillStyle = 'rgba(241, 245, 249, 0.82)';
+      // Semi-translucent LDPE T-shirt carrier bag with gusset handles
+      ctx.strokeStyle = hexToRgba(spec.accent, 0.78);
+      ctx.lineWidth = 0.5;
+      ctx.fillStyle = hexToRgba(spec.tint, spec.materialFinish === 'matte' ? 0.94 : 0.84);
 
+      const spread = spec.isOpen ? 0.7 : 0;
       ctx.beginPath();
-      ctx.moveTo(-6.4, -3.2);
-      ctx.lineTo(-5.8, -8.8);
-      ctx.lineTo(-3.8, -8.8);
+      ctx.moveTo(-6.4 - spread * 0.4, -3.2);
+      ctx.lineTo(-5.8 - spread, -8.8);
+      ctx.lineTo(-3.8 - spread * 0.5, -8.8);
       ctx.lineTo(-3.2, -3.0);
       ctx.lineTo(3.2, -3.0);
-      ctx.lineTo(3.8, -8.8);
-      ctx.lineTo(5.8, -8.8);
-      ctx.lineTo(6.4, -3.2);
+      ctx.lineTo(3.8 + spread * 0.5, -8.8);
+      ctx.lineTo(5.8 + spread, -8.8);
+      ctx.lineTo(6.4 + spread * 0.4, -3.2);
       ctx.quadraticCurveTo(7.4, 3.8, 6.6, 7.5);
       ctx.quadraticCurveTo(0, 8.4, -6.6, 7.5);
-      ctx.quadraticCurveTo(-7.4, 3.8, -6.4, -3.2);
+      ctx.quadraticCurveTo(-7.4, 3.8, -6.4 - spread * 0.4, -3.2);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -2669,34 +2845,56 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
             drawItemModel2D(ctx, inner.itemId, bx, by, bsz, inner, true);
           }
           ctx.globalAlpha = 1;
-          ctx.fillStyle = 'rgba(241, 245, 249, 0.34)';
+          ctx.fillStyle = hexToRgba(spec.tint, 0.34);
           ctx.fillRect(-8, -9, 16, 18);
           ctx.restore();
         }
       }
 
+      drawPackagingMaterialFinishOverlay(ctx, -6.4, -3.0, 12.8, 10.5, spec.materialFinish, 1.5);
       drawPouchCrinkles(ctx, -5.6, -2.5, 11.2, 9.2, 12, 0.25);
+      if (!spec.isOpen && spec.closureType !== 'none') {
+        drawPackagingClosureDetail(ctx, -3.4, -3.1, 6.8, spec.closureType, spec.capColor);
+      }
 
-      // Minimalist cobalt market monogram print
-      ctx.fillStyle = '#0284c7';
-      ctx.beginPath();
-      ctx.roundRect(-3.4, 0.5, 6.8, 3.0, 0.6);
-      ctx.fill();
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(-2.4, 1.3, 4.8, 0.52);
-      ctx.fillRect(-1.8, 2.2, 3.6, 0.35);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.0, 0.2, 8.0, 3.8, spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: false,
+          emblem: 'circle',
+          cylindrical: false
+        });
+      }
+      ctx.restore();
       return true;
     }
 
     case 'sandbag': {
-      drawShadow(ctx, 8.5, 4.5, 7.5, 0.25);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#b45309',
+        accent: '#5c2808',
+        labelColor: '#451a03',
+        labelAccent: '#fef08a',
+        labelPaper: '#f8f5ec',
+        labelStyle: 'kraft_stamp',
+        labelText: 'ПЕСОК',
+        materialFinish: 'burlap',
+        closureType: 'wire_twist',
+        capColor: '#fef08a',
+        size: 'large'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'large');
+      drawShadow(ctx, 8.5 * scale, 4.5 * scale, 7.5 * scale, 0.25);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       // Bulging heavy woven burlap sandbag
       const grad = ctx.createLinearGradient(-8, -7, 8, 8);
-      grad.addColorStop(0.0, '#d9a05b');
-      grad.addColorStop(0.35, '#b45309');
-      grad.addColorStop(0.75, '#92400e');
-      grad.addColorStop(1.0, '#5c2808');
+      grad.addColorStop(0.0, adjustHex(spec.tint, 0.24));
+      grad.addColorStop(0.35, spec.tint);
+      grad.addColorStop(0.75, adjustHex(spec.tint, -0.18));
+      grad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.moveTo(-3, -7.5);
@@ -2708,6 +2906,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.quadraticCurveTo(0, -8.2, -3, -7.5);
       ctx.closePath();
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -7.8, -7, 15.6, 14.5, spec.materialFinish, 2.5);
 
       // Fine linen cross-weave texture
       ctx.strokeStyle = 'rgba(69, 26, 3, 0.26)';
@@ -2723,31 +2922,32 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
       ctx.stroke();
 
-      // Ruffled burlap top flare & twisted hemp neck cord
-      ctx.fillStyle = '#d9a05b';
-      ctx.beginPath();
-      ctx.moveTo(-3, -7.5);
-      ctx.quadraticCurveTo(-4.5, -10.5, -3.5, -11.5);
-      ctx.quadraticCurveTo(0, -9.5, 3.5, -11.5);
-      ctx.quadraticCurveTo(4.5, -10.5, 3, -7.5);
-      ctx.closePath();
-      ctx.fill();
+      if (spec.isOpen) {
+        ctx.fillStyle = '#451a03';
+        ctx.beginPath();
+        ctx.ellipse(0, -7.5, 3.6, 1.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = adjustHex(spec.tint, 0.24);
+        ctx.beginPath();
+        ctx.moveTo(-3, -7.5);
+        ctx.quadraticCurveTo(-4.5, -10.5, -3.5, -11.5);
+        ctx.quadraticCurveTo(0, -9.5, 3.5, -11.5);
+        ctx.quadraticCurveTo(4.5, -10.5, 3, -7.5);
+        ctx.closePath();
+        ctx.fill();
+        drawPackagingClosureDetail(ctx, -3.2, -7.2, 6.4, spec.closureType, spec.capColor);
+      }
 
-      ctx.fillStyle = '#fef08a';
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 0.6;
-      ctx.beginPath();
-      ctx.roundRect(-3.4, -8, 6.8, 2.0, 0.8);
-      ctx.fill();
-      ctx.stroke();
-
-      // Clean burlap stencil crest + stitched shipping tag (no big raw text)
-      ctx.strokeStyle = 'rgba(69, 26, 3, 0.72)';
-      ctx.lineWidth = 0.55;
-      ctx.strokeRect(-4.0, -1.6, 8.0, 4.6);
-      ctx.fillStyle = 'rgba(69, 26, 3, 0.78)';
-      ctx.fillRect(-2.8, -0.4, 5.6, 0.75);
-      ctx.fillRect(-2.0, 1.0, 4.0, 0.55);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.4, -2.0, 8.8, 5.2, spec, {
+          inkColor: '#451a03',
+          goldFoil: false,
+          hasBarcode: false,
+          emblem: 'leaf',
+          cylindrical: false
+        });
+      }
 
       // Silica sand specks at lower seam
       ctx.fillStyle = '#fef08a';
@@ -2756,16 +2956,34 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.arc(5.8, 7.0, 0.45, 0, Math.PI * 2);
       ctx.arc(-5, 6.8, 0.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
       return true;
     }
 
     case 'sack_empty': {
-      drawShadow(ctx, 8, 3.5, 6, 0.18);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#b45309',
+        accent: '#78350f',
+        labelColor: '#78350f',
+        labelAccent: '#fef08a',
+        labelPaper: '#f8f5ec',
+        labelStyle: 'none',
+        labelText: 'МЕШОК',
+        materialFinish: 'burlap',
+        closureType: 'none',
+        capColor: '#fef08a',
+        size: 'medium',
+        isOpen: true
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      drawShadow(ctx, 8 * scale, 3.5 * scale, 6 * scale, 0.18);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const grad = ctx.createLinearGradient(-7, -5, 7, 6);
-      grad.addColorStop(0.0, '#d9a05b');
-      grad.addColorStop(0.5, '#b45309');
-      grad.addColorStop(1.0, '#78350f');
+      grad.addColorStop(0.0, adjustHex(spec.tint, 0.22));
+      grad.addColorStop(0.5, spec.tint);
+      grad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.moveTo(-6.5, -5);
@@ -2775,17 +2993,22 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.quadraticCurveTo(-7.5, 2, -6.5, -5);
       ctx.closePath();
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -6.5, -5, 13, 12, spec.materialFinish, 1.5);
 
-      ctx.fillStyle = '#451a03';
-      ctx.beginPath();
-      ctx.ellipse(0, -5, 5.5, 1.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#1c0a00';
-      ctx.beginPath();
-      ctx.ellipse(0, -5, 4.2, 1.2, 0, 0, Math.PI * 2);
-      ctx.fill();
+      if (spec.isOpen) {
+        ctx.fillStyle = '#451a03';
+        ctx.beginPath();
+        ctx.ellipse(0, -5, 5.5, 1.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1c0a00';
+        ctx.beginPath();
+        ctx.ellipse(0, -5, 4.2, 1.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        drawPackagingClosureDetail(ctx, -5.0, -5.0, 10.0, spec.closureType, spec.capColor);
+      }
 
-      ctx.strokeStyle = '#78350f';
+      ctx.strokeStyle = spec.accent;
       ctx.lineWidth = 0.55;
       ctx.beginPath();
       ctx.moveTo(-5, -3); ctx.lineTo(-2, 4);
@@ -2797,6 +3020,17 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.setLineDash([1.1, 1.1]);
       ctx.strokeRect(-5.8, -4, 11.6, 10);
       ctx.setLineDash([]);
+
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.4, -1.5, 8.8, 5.0, spec, {
+          inkColor: '#451a03',
+          goldFoil: false,
+          hasBarcode: false,
+          emblem: 'leaf',
+          cylindrical: false
+        });
+      }
+      ctx.restore();
       return true;
     }
 
@@ -3080,17 +3314,34 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'lukoshko':
     case 'basket_wicker':
     case 'berries_basket': {
-      drawShadow(ctx, 8, 3.5, 7.5, 0.26);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#b45309',
+        accent: '#78350f',
+        labelColor: '#15803d',
+        labelAccent: '#ca8a04',
+        labelPaper: '#f8f5ec',
+        labelStyle: 'none',
+        labelText: 'ЛУКОШКО',
+        materialFinish: 'wicker',
+        closureType: 'none',
+        capColor: '#92400e',
+        size: 'large',
+        isOpen: true
+      });
+      const scale = getRelativePackagingScale(spec.size, 'large');
+      drawShadow(ctx, 8 * scale, 3.5 * scale, 7.5 * scale, 0.26);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       // Wicker handle arch (behind items)
-      ctx.strokeStyle = '#92400e';
+      ctx.strokeStyle = adjustHex(spec.tint, -0.15);
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.arc(0, -1, 6.5, Math.PI, 0);
       ctx.stroke();
 
       // Dark woven interior cavity at top mouth
-      ctx.fillStyle = '#451a03';
+      ctx.fillStyle = adjustHex(spec.accent, -0.2);
       ctx.beginPath();
       ctx.ellipse(0, -3, 7.3, 2.1, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -3137,9 +3388,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
       // Woven Basket Body (front wall overlapping lower half of items)
       const wickerGrad = ctx.createLinearGradient(-7, -4, 7, 7);
-      wickerGrad.addColorStop(0, '#d97706');
-      wickerGrad.addColorStop(0.5, '#b45309');
-      wickerGrad.addColorStop(1, '#78350f');
+      wickerGrad.addColorStop(0, adjustHex(spec.tint, 0.22));
+      wickerGrad.addColorStop(0.5, spec.tint);
+      wickerGrad.addColorStop(1, spec.accent);
       ctx.fillStyle = wickerGrad;
       ctx.beginPath();
       ctx.moveTo(-7.5, -3);
@@ -3148,6 +3399,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.lineTo(-5.5, 7.5);
       ctx.closePath();
       ctx.fill();
+      if (spec.materialFinish !== 'wicker') {
+        drawPackagingMaterialFinishOverlay(ctx, -7, -3, 14, 10.5, spec.materialFinish, 1);
+      }
 
       // Wicker weave pattern texture
       ctx.strokeStyle = '#fef3c7';
@@ -3159,7 +3413,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
       ctx.stroke();
 
-      ctx.strokeStyle = '#78350f';
+      ctx.strokeStyle = spec.accent;
       ctx.lineWidth = 0.6;
       for (let x = -5; x <= 5; x += 2.5) {
         ctx.beginPath();
@@ -3169,33 +3423,64 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
 
       // Front rim lip arc
-      ctx.strokeStyle = '#d97706';
+      ctx.strokeStyle = adjustHex(spec.tint, 0.18);
       ctx.lineWidth = 0.95;
       ctx.beginPath();
       ctx.ellipse(0, -3, 7.45, 2.1, 0, 0.05, Math.PI - 0.05);
       ctx.stroke();
+
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -3.8, 0.6, 7.6, 4.4, spec, {
+          inkColor: '#451a03',
+          goldFoil: false,
+          hasBarcode: false,
+          emblem: 'leaf',
+          cylindrical: false
+        });
+      }
+      ctx.restore();
       return true;
     }
 
     // Plastic Package Bag (Фасовочный пакетик с сыпучим содержимым)
     case 'package_bag': {
-      drawShadow(ctx, 6.5, 3, 6.5, 0.18);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e2e8f0',
+        accent: '#94a3b8',
+        labelColor: '#0284c7',
+        labelAccent: '#ca8a04',
+        labelPaper: '#f8fafc',
+        labelStyle: 'none',
+        labelText: 'ФАСОВКА',
+        materialFinish: 'transparent',
+        closureType: 'wire_twist',
+        capColor: '#94a3b8',
+        size: 'small'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'small');
+      drawShadow(ctx, 6.5 * scale, 3 * scale, 6.5 * scale, 0.18);
+      ctx.save();
+      ctx.scale(scale, scale);
 
-      // Gathered twisted LDPE neck tuft
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.75)';
-      ctx.beginPath();
-      ctx.moveTo(-1.2, -6.2);
-      ctx.lineTo(-2.4, -8.2);
-      ctx.lineTo(0, -7.6);
-      ctx.lineTo(2.4, -8.2);
-      ctx.lineTo(1.2, -6.2);
-      ctx.closePath();
-      ctx.fill();
+      // Gathered twisted LDPE neck tuft (or open mouth)
+      if (!spec.isOpen) {
+        ctx.fillStyle = hexToRgba(spec.tint, 0.75);
+        ctx.beginPath();
+        ctx.moveTo(-1.2, -6.2);
+        ctx.lineTo(-2.4, -8.2);
+        ctx.lineTo(0, -7.6);
+        ctx.lineTo(2.4, -8.2);
+        ctx.lineTo(1.2, -6.2);
+        ctx.closePath();
+        ctx.fill();
+      }
 
       const bagGrad = ctx.createLinearGradient(-5.5, -6.2, 5.5, 7.2);
-      bagGrad.addColorStop(0.0, 'rgba(248, 250, 252, 0.62)');
-      bagGrad.addColorStop(0.5, 'rgba(226, 232, 240, 0.36)');
-      bagGrad.addColorStop(1.0, 'rgba(148, 163, 184, 0.52)');
+      const bagAlphaTop = spec.materialFinish === 'matte' ? 0.85 : 0.62;
+      const bagAlphaMid = spec.materialFinish === 'matte' ? 0.72 : 0.36;
+      bagGrad.addColorStop(0.0, hexToRgba(spec.tint, bagAlphaTop));
+      bagGrad.addColorStop(0.5, hexToRgba(spec.tint, bagAlphaMid));
+      bagGrad.addColorStop(1.0, hexToRgba(spec.accent, 0.56));
       ctx.fillStyle = bagGrad;
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
       ctx.lineWidth = 0.45;
@@ -3209,7 +3494,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       if (fs && fs.currentMl > 0) {
         const fillFrac = Math.min(1, Math.max(0.22, fs.currentMl / (fs.maxMl || 1500)));
         const liqDef = fs.liquidId ? LIQUID_REGISTRY[fs.liquidId as LiquidId] : undefined;
-        const fillCol = liqDef?.color || '#f8fafc';
+        const fillCol = fs.attributes?.customColor || liqDef?.color || '#f8fafc';
         const moundTopY = 6.8 - fillFrac * 10.0;
 
         ctx.save();
@@ -3238,19 +3523,6 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           }
         }
         ctx.restore();
-
-        if (fs.attributes?.customColor) {
-          drawStudioLabelPanel(ctx, -4.4, -2.5, 8.8, 3.6, {
-            paperColor: '#f8fafc',
-            bandColor: fs.attributes.customColor,
-            accentColor: '#ca8a04',
-            inkColor: '#0f172a',
-            goldFoil: false,
-            hasBarcode: true,
-            emblem: 'none',
-            cylindrical: false
-          });
-        }
       } else if (Array.isArray(item?.contents) && item.contents.length > 0) {
         const validBagContents = item.contents.filter(
           (inner: any) => inner && inner.itemId && inner.itemId !== 'package_bag'
@@ -3280,25 +3552,56 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         }
       }
 
-      // Wire twist collar + film crinkles
-      ctx.fillStyle = '#94a3b8';
-      ctx.beginPath();
-      ctx.roundRect(-1.8, -6.5, 3.6, 0.85, 0.35);
-      ctx.fill();
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.4, -2.5, 8.8, 4.4, spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: true,
+          emblem: 'none',
+          cylindrical: false
+        });
+      }
 
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(0, -6.0, 3.8, 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        drawPackagingClosureDetail(ctx, -2.8, -6.1, 5.6, spec.closureType, spec.capColor);
+      }
+
+      drawPackagingMaterialFinishOverlay(ctx, -5.5, -6.2, 11, 13.4, spec.materialFinish, 2.0);
       drawPouchCrinkles(ctx, -4.8, -5.4, 9.6, 11.8, 15, 0.25);
       drawGlossBand(ctx, -4.2, -5.2, 1.0, 11.0, 0.35);
+      ctx.restore();
       return true;
     }
 
     // Grocery Carrier Bag (Пакет-майка / shopping_bag)
     case 'shopping_bag': {
-      drawShadow(ctx, 8, 3.5, 7.5, 0.22);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#f1f5f9',
+        accent: '#cbd5e1',
+        labelColor: '#15803d',
+        labelAccent: '#ca8a04',
+        labelPaper: '#f8fafc',
+        labelStyle: 'botanical',
+        labelText: 'МАРКЕТ',
+        materialFinish: 'frosted',
+        closureType: 'none',
+        capColor: '#cbd5e1',
+        size: 'large'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'large');
+      drawShadow(ctx, 8 * scale, 3.5 * scale, 7.5 * scale, 0.22);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const sGrad = ctx.createLinearGradient(-6.5, -8, 6.5, 8);
-      sGrad.addColorStop(0.0, '#ffffff');
-      sGrad.addColorStop(0.6, '#f1f5f9');
-      sGrad.addColorStop(1.0, '#cbd5e1');
+      sGrad.addColorStop(0.0, adjustHex(spec.tint, 0.22));
+      sGrad.addColorStop(0.6, spec.tint);
+      sGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = sGrad;
       ctx.beginPath();
       ctx.moveTo(-6.5, -4);
@@ -3315,20 +3618,26 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.lineTo(-3.5, -4);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
+      ctx.strokeStyle = hexToRgba(spec.accent, 0.72);
       ctx.lineWidth = 0.45;
       ctx.stroke();
 
+      drawPackagingMaterialFinishOverlay(ctx, -6.5, -4, 13, 11.8, spec.materialFinish, 1);
       drawPouchCrinkles(ctx, -5.6, -2.5, 11.2, 9.2, 23, 0.22);
+      if (!spec.isOpen && spec.closureType !== 'none') {
+        drawPackagingClosureDetail(ctx, -4.0, -3.5, 8.0, spec.closureType, spec.capColor);
+      }
 
-      // Market botanical seal print
-      ctx.fillStyle = '#15803d';
-      ctx.beginPath();
-      ctx.arc(0, 1.8, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(-1.3, 1.35, 2.6, 0.55);
-      ctx.fillRect(-0.9, 2.15, 1.8, 0.32);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.2, -0.4, 8.4, 4.8, spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: false,
+          emblem: 'leaf',
+          cylindrical: false
+        });
+      }
+      ctx.restore();
       return true;
     }
 
@@ -3360,6 +3669,21 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         item?.containerVisuals || item?.fluidStorage?.containerVisuals
       );
       const { shape, materialRgb, labelRgb, labelAccentRgb, capRgb } = vis;
+      const defJarSize = is3L || isLg ? 'large' : isSm || isSpice ? 'small' : 'medium';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: rgbTupleToCss(materialRgb),
+        labelColor: labelRgb ? rgbTupleToCss(labelRgb) : '#f8f5ec',
+        labelAccent: labelAccentRgb ? rgbTupleToCss(labelAccentRgb) : '#ca8a04',
+        labelPaper: vis.labelPaperColor || '#f8f5ec',
+        labelStyle: labelRgb === null ? 'none' : (vis.labelStyle || 'classic_crest'),
+        labelText: vis.labelText || '',
+        materialFinish: vis.materialFinish || 'transparent',
+        closureType: vis.closureType || 'screw_cap',
+        capColor: rgbTupleToCss(capRgb || (isSpice ? [220, 38, 38] : [234, 179, 8])),
+        size: defJarSize,
+        isOpen
+      });
+      const scale = getRelativePackagingScale(spec.size, defJarSize);
 
       const w = is3L ? 14.5 : isLg ? 13 : isSpice ? 7.4 : isSm ? 9 : 11;
       const h = is3L ? 15.5 : isLg ? 14 : isSpice ? 8.0 : isSm ? 8.5 : 11.5;
@@ -3369,12 +3693,13 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       const bodyTop = topY + 2.0;
       const bodyH = h - 2.0;
 
-      drawShadow(ctx, hw + 1.2, 2.5, botY + 0.8, 0.24);
+      drawShadow(ctx, (hw + 1.2) * scale, 2.5 * scale, (botY + 0.8) * scale, 0.24);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const traceJarBodyPath = () => {
         ctx.beginPath();
         if (shape === 'hexagonal') {
-          // 6-sided faceted hexagonal jar silhouette
           const bev = 1.6;
           ctx.moveTo(-hw + bev, bodyTop);
           ctx.lineTo(hw - bev, bodyTop);
@@ -3386,7 +3711,6 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.lineTo(-hw, bodyTop + bev);
           ctx.closePath();
         } else if (shape === 'barrel') {
-          // Bulging barrel jar silhouette
           const bulge = hw + (isSpice || isSm ? 1.0 : 1.6);
           const midY = bodyTop + bodyH * 0.52;
           ctx.moveTo(-hw + 0.8, bodyTop);
@@ -3396,10 +3720,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.quadraticCurveTo(-bulge, midY, -hw + 0.8, bodyTop);
           ctx.closePath();
         } else if (shape === 'square') {
-          // Crisp straight-sided square jar silhouette
           ctx.roundRect(-hw, bodyTop, w, bodyH, 0.65);
         } else if (shape === 'amphora') {
-          // Curvy waisted amphora jar silhouette
           const waistY = bodyTop + bodyH * 0.34;
           const bellyY = bodyTop + bodyH * 0.74;
           ctx.moveTo(-hw + 0.6, bodyTop);
@@ -3409,17 +3731,19 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.bezierCurveTo(-hw - 1.5, bellyY, -hw + 1.5, waistY, -hw + 0.6, bodyTop);
           ctx.closePath();
         } else {
-          // Classic rounded cylindrical jar
           ctx.roundRect(-hw, bodyTop, w, bodyH, 1.8);
         }
       };
 
-      // Translucent glass jar body colored by materialRgb
+      const isOpaqueJar = spec.materialFinish === 'ceramic' || spec.materialFinish === 'matte' || spec.materialFinish === 'metallic';
+      const jarAlphaScale = isOpaqueJar ? 0.95 : spec.materialFinish === 'frosted' ? 0.82 : 0.68;
+
+      // Glass / ceramic jar body colored by materialRgb / spec.tint
       const glassGrad = ctx.createLinearGradient(-hw, topY, hw, botY);
-      glassGrad.addColorStop(0, rgbTupleToCss(shiftRgbTuple(materialRgb, 25), 0.82));
-      glassGrad.addColorStop(0.35, rgbTupleToCss(materialRgb, 0.54));
-      glassGrad.addColorStop(0.75, rgbTupleToCss(shiftRgbTuple(materialRgb, -28), 0.68));
-      glassGrad.addColorStop(1, rgbTupleToCss(shiftRgbTuple(materialRgb, -65), 0.80));
+      glassGrad.addColorStop(0, hexToRgba(adjustHex(spec.tint, 0.16), Math.min(1, jarAlphaScale + 0.14)));
+      glassGrad.addColorStop(0.35, hexToRgba(spec.tint, jarAlphaScale * 0.82));
+      glassGrad.addColorStop(0.75, hexToRgba(adjustHex(spec.tint, -0.18), Math.min(1, jarAlphaScale + 0.04)));
+      glassGrad.addColorStop(1, hexToRgba(adjustHex(spec.tint, -0.35), Math.min(1, jarAlphaScale + 0.16)));
 
       ctx.fillStyle = glassGrad;
       traceJarBodyPath();
@@ -3427,7 +3751,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
       // Fluid / preserve / spice filling clipped inside the exact jar shape
       const maxCap = item?.fluidStorage?.maxMl || item?.fluidStorage?.capacityMl || 500;
-      if (item?.fluidStorage && item.fluidStorage.currentMl > 0) {
+      if (item?.fluidStorage && item.fluidStorage.currentMl > 0 && !isOpaqueJar) {
         const fillFrac = Math.min(1, item.fluidStorage.currentMl / maxCap);
         const fluidH = (bodyH - 1.0) * fillFrac;
         const fluidTop = botY - fluidH - 0.4;
@@ -3435,7 +3759,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         const liqDef = item.fluidStorage.liquidId
           ? LIQUID_REGISTRY[item.fluidStorage.liquidId as LiquidId]
           : undefined;
-        let fluidColor = item.fluidStorage.attributes?.customColor || liqDef?.color || 'rgba(56, 189, 248, 0.85)';
+        const fluidColor = item.fluidStorage.attributes?.customColor || liqDef?.color || 'rgba(56, 189, 248, 0.85)';
 
         ctx.save();
         traceJarBodyPath();
@@ -3452,6 +3776,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.arc(hw * 0.3, fluidTop + fluidH * 0.65, Math.min(1.5, hw * 0.22), 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.restore();
+      }
+
+      if (spec.materialFinish !== 'transparent') {
+        ctx.save();
+        traceJarBodyPath();
+        ctx.clip();
+        drawPackagingMaterialFinishOverlay(ctx, -hw, bodyTop, w, bodyH, spec.materialFinish, 1);
         ctx.restore();
       }
 
@@ -3480,22 +3812,19 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.strokeRect(-hw + 1.1, bodyTop + 1.0, w - 2.2, bodyH - 2.0);
       }
 
-      // Heavy glass bottom punt tinted by materialRgb
-      ctx.fillStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, -55), 0.55);
+      // Heavy glass bottom punt tinted by spec.tint
+      ctx.fillStyle = hexToRgba(adjustHex(spec.tint, -0.32), 0.55);
       ctx.beginPath();
       ctx.ellipse(0, botY - 0.6, hw - 1.0, 1.1, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Studio paper/foil label colored dynamically by labelRgb
-      if (labelRgb) {
+      // Adaptive studio paper/foil label
+      if (spec.labelStyle !== 'none') {
         const lblW = w - 1.4;
         const lblH = Math.max(3.4, bodyH * 0.40);
         const lblY = bodyTop + (bodyH - lblH) * 0.52;
 
-        drawStudioLabelPanel(ctx, -lblW / 2, lblY, lblW, lblH, {
-          paperColor: '#f8f5ec',
-          bandColor: rgbTupleToCss(labelRgb),
-          accentColor: labelAccentRgb ? rgbTupleToCss(labelAccentRgb) : '#ca8a04',
+        drawAdaptivePackagingLabel(ctx, -lblW / 2, lblY, lblW, lblH, spec, {
           inkColor: '#1e293b',
           goldFoil: true,
           hasBarcode: lblW >= 6.8 && lblH >= 3.8,
@@ -3520,35 +3849,37 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
       // Threaded glass neck
       const neckW = is3L ? w * 0.62 : w - 1.6;
-      ctx.fillStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, 15), 0.9);
+      ctx.fillStyle = hexToRgba(adjustHex(spec.tint, 0.1), 0.9);
       ctx.fillRect(-neckW / 2, topY + 0.4, neckW, 1.8);
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.lineWidth = 0.4;
       ctx.strokeRect(-neckW / 2, topY + 0.4, neckW, 1.8);
 
-      if (!isOpen) {
-        const lidRgb: [number, number, number] = capRgb || (isSpice ? [220, 38, 38] : [234, 179, 8]);
-        const lidGrad = ctx.createLinearGradient(-neckW / 2 - 0.5, topY - 1.5, neckW / 2 + 0.5, topY + 1.2);
-        lidGrad.addColorStop(0.0, rgbTupleToCss(shiftRgbTuple(lidRgb, -35)));
-        lidGrad.addColorStop(0.28, rgbTupleToCss(shiftRgbTuple(lidRgb, 48)));
-        lidGrad.addColorStop(0.65, rgbTupleToCss(lidRgb));
-        lidGrad.addColorStop(1.0, rgbTupleToCss(shiftRgbTuple(lidRgb, -60)));
+      if (!spec.isOpen) {
+        if (spec.closureType === 'cork_plug' || spec.closureType === 'snap_lid') {
+          drawPackagingClosureDetail(ctx, -neckW / 2, topY + 0.3, neckW, spec.closureType, spec.capColor);
+        } else {
+          const lidGrad = ctx.createLinearGradient(-neckW / 2 - 0.5, topY - 1.5, neckW / 2 + 0.5, topY + 1.2);
+          lidGrad.addColorStop(0.0, adjustHex(spec.capColor, -0.22));
+          lidGrad.addColorStop(0.28, adjustHex(spec.capColor, 0.3));
+          lidGrad.addColorStop(0.65, spec.capColor);
+          lidGrad.addColorStop(1.0, adjustHex(spec.capColor, -0.35));
 
-        ctx.fillStyle = lidGrad;
-        ctx.beginPath();
-        ctx.roundRect(-neckW / 2 - 0.5, topY - 1.2, neckW + 1.0, 2.2, 0.65);
-        ctx.fill();
-
-        // Twist-off lug knurls & top rim highlight
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-        ctx.fillRect(-neckW / 2, topY - 1.05, neckW, 0.38);
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.24)';
-        ctx.lineWidth = 0.24;
-        for (let kx = -neckW / 2 + 0.6; kx < neckW / 2 - 0.3; kx += 0.9) {
+          ctx.fillStyle = lidGrad;
           ctx.beginPath();
-          ctx.moveTo(kx, topY - 0.65);
-          ctx.lineTo(kx, topY + 0.85);
-          ctx.stroke();
+          ctx.roundRect(-neckW / 2 - 0.5, topY - 1.2, neckW + 1.0, 2.2, 0.65);
+          ctx.fill();
+
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+          ctx.fillRect(-neckW / 2, topY - 1.05, neckW, 0.38);
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.24)';
+          ctx.lineWidth = 0.24;
+          for (let kx = -neckW / 2 + 0.6; kx < neckW / 2 - 0.3; kx += 0.9) {
+            ctx.beginPath();
+            ctx.moveTo(kx, topY - 0.65);
+            ctx.lineTo(kx, topY + 0.85);
+            ctx.stroke();
+          }
         }
       } else {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
@@ -3557,6 +3888,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fill();
       }
 
+      ctx.restore();
       return true;
     }
 
@@ -3594,22 +3926,38 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         item?.containerVisuals || item?.fluidStorage?.containerVisuals
       );
       const { shape, materialRgb, labelRgb, labelAccentRgb } = vis;
+      const defCanSize = isLg ? 'large' : isSm || isMini ? 'small' : 'medium';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: rgbTupleToCss(materialRgb),
+        labelColor: labelRgb ? rgbTupleToCss(labelRgb) : '#eab308',
+        labelAccent: labelAccentRgb ? rgbTupleToCss(labelAccentRgb) : '#ca8a04',
+        labelPaper: vis.labelPaperColor || '#f8f5ec',
+        labelStyle: labelRgb === null ? 'none' : (vis.labelStyle || 'classic_crest'),
+        labelText: vis.labelText || '',
+        materialFinish: vis.materialFinish || 'metallic',
+        closureType: vis.closureType || 'peel_foil',
+        capColor: vis.capRgb ? rgbTupleToCss(vis.capRgb) : '#cbd5e1',
+        size: defCanSize,
+        isOpen
+      });
+      const scale = getRelativePackagingScale(spec.size, defCanSize);
 
       if (isMini) {
-        drawShadow(ctx, 4.6, 2.2, 5.5, 0.26);
+        drawShadow(ctx, 4.6 * scale, 2.2 * scale, 5.5 * scale, 0.26);
+        ctx.save();
+        ctx.scale(scale, scale);
         const isMenthol = item?.fluidStorage?.liquidId === 'menthol';
-        const baseHex = rgbTupleToCss(materialRgb);
+        const baseHex = spec.tint;
         const rimGrad = ctx.createRadialGradient(-1.4, -0.4, 0.5, 0, 1.0, 4.6);
-        rimGrad.addColorStop(0.0, rgbTupleToCss(shiftRgbTuple(materialRgb, 55)));
+        rimGrad.addColorStop(0.0, adjustHex(baseHex, 0.3));
         rimGrad.addColorStop(0.6, baseHex);
-        rimGrad.addColorStop(1.0, rgbTupleToCss(shiftRgbTuple(materialRgb, -55)));
+        rimGrad.addColorStop(1.0, adjustHex(baseHex, -0.3));
         ctx.fillStyle = rimGrad;
         ctx.beginPath();
         ctx.arc(0, 1.0, 4.5, 0, Math.PI * 2);
         ctx.fill();
 
-        // Rolled metallic bezel ring
-        ctx.strokeStyle = labelRgb ? rgbTupleToCss(labelRgb) : '#eab308';
+        ctx.strokeStyle = spec.labelStyle === 'none' ? '#94a3b8' : spec.labelColor;
         ctx.lineWidth = 0.65;
         ctx.stroke();
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
@@ -3618,26 +3966,27 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.arc(0, 1.0, 3.85, 0, Math.PI * 2);
         ctx.stroke();
 
-        if (!isOpen) {
-          if (isMenthol) {
-            ctx.strokeStyle = '#ccfbf1';
-            ctx.lineWidth = 0.55;
-            ctx.beginPath();
-            ctx.moveTo(0, -1.4); ctx.lineTo(0, 3.4);
-            ctx.moveTo(-2.4, 1.0); ctx.lineTo(2.4, 1.0);
-            ctx.moveTo(-1.7, -0.7); ctx.lineTo(1.7, 2.7);
-            ctx.moveTo(-1.7, 2.7); ctx.lineTo(1.7, -0.7);
-            ctx.stroke();
-          } else {
-            ctx.fillStyle = labelRgb ? rgbTupleToCss(labelRgb) : '#fef08a';
-            ctx.beginPath();
-            ctx.arc(0, 1.0, 1.35, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-            ctx.lineWidth = 0.22;
-            ctx.stroke();
+        if (!spec.isOpen) {
+          if (spec.labelStyle !== 'none') {
+            if (isMenthol) {
+              ctx.strokeStyle = '#ccfbf1';
+              ctx.lineWidth = 0.55;
+              ctx.beginPath();
+              ctx.moveTo(0, -1.4); ctx.lineTo(0, 3.4);
+              ctx.moveTo(-2.4, 1.0); ctx.lineTo(2.4, 1.0);
+              ctx.moveTo(-1.7, -0.7); ctx.lineTo(1.7, 2.7);
+              ctx.moveTo(-1.7, 2.7); ctx.lineTo(1.7, -0.7);
+              ctx.stroke();
+            } else {
+              ctx.fillStyle = spec.labelColor;
+              ctx.beginPath();
+              ctx.arc(0, 1.0, 1.55, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = spec.labelAccent;
+              ctx.lineWidth = 0.28;
+              ctx.stroke();
+            }
           }
-          // Specular lid crest
           ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
           ctx.beginPath();
           ctx.ellipse(-1.4, -0.8, 1.8, 0.7, -0.5, 0, Math.PI * 2);
@@ -3664,6 +4013,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.arc(0, 1.0, 3.2, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.restore();
         return true;
       }
 
@@ -3679,27 +4029,26 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       const topY = 7.0 - h;
       const botY = 7.0;
 
-      drawShadow(ctx, hw + 1.0, 2.4, botY + 0.8, 0.25);
+      drawShadow(ctx, (hw + 1.0) * scale, 2.4 * scale, (botY + 0.8) * scale, 0.25);
+      ctx.save();
+      ctx.scale(scale, scale);
 
-      // Metallic brushed body gradient derived from materialRgb
       const metalGrad = ctx.createLinearGradient(-hw, topY, hw, topY);
-      metalGrad.addColorStop(0, rgbTupleToCss(shiftRgbTuple(materialRgb, -35)));
-      metalGrad.addColorStop(0.25, rgbTupleToCss(shiftRgbTuple(materialRgb, 42)));
-      metalGrad.addColorStop(0.5, rgbTupleToCss(materialRgb));
-      metalGrad.addColorStop(0.8, rgbTupleToCss(shiftRgbTuple(materialRgb, -45)));
-      metalGrad.addColorStop(1, rgbTupleToCss(shiftRgbTuple(materialRgb, -70)));
+      metalGrad.addColorStop(0, adjustHex(spec.tint, -0.2));
+      metalGrad.addColorStop(0.25, adjustHex(spec.tint, 0.25));
+      metalGrad.addColorStop(0.5, spec.tint);
+      metalGrad.addColorStop(0.8, adjustHex(spec.tint, -0.24));
+      metalGrad.addColorStop(1, adjustHex(spec.tint, -0.36));
 
       const traceCanBody = () => {
         ctx.beginPath();
         if (isRect) {
-          // Trapezoidal rectangular tin (meat / ham / sardine style)
           ctx.moveTo(-hw - 0.3, topY + 1.0);
           ctx.lineTo(hw + 0.3, topY + 1.0);
           ctx.lineTo(hw - 0.3, botY - 0.8);
           ctx.lineTo(-hw + 0.3, botY - 0.8);
           ctx.closePath();
         } else if (isDrum || shape === 'barrel') {
-          // Bulging drum / barrel can silhouette
           const midY = topY + h * 0.5;
           ctx.moveTo(-hw, topY + 1.0);
           ctx.lineTo(hw, topY + 1.0);
@@ -3708,7 +4057,6 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.quadraticCurveTo(-hw - 1.2, midY, -hw, topY + 1.0);
           ctx.closePath();
         } else if (isOct) {
-          // Octagonal chamfered tin silhouette
           ctx.roundRect(-hw, topY + 1.0, w, h - 2.0, 0.3);
         } else {
           ctx.roundRect(-hw, topY + 1.0, w, h - 2.0, isOval ? 2.2 : isAlu ? 1.6 : 0.7);
@@ -3718,38 +4066,40 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fillStyle = metalGrad;
       traceCanBody();
       ctx.fill();
+      if (spec.materialFinish !== 'metallic') {
+        ctx.save();
+        traceCanBody();
+        ctx.clip();
+        drawPackagingMaterialFinishOverlay(ctx, -hw, topY + 1.0, w, h - 2.0, spec.materialFinish, 1);
+        ctx.restore();
+      }
 
-      // Lithographed or editorial paper label band colored by labelRgb
-      if (labelRgb) {
+      // Lithographed or editorial paper label band
+      if (spec.labelStyle !== 'none') {
         ctx.save();
         traceCanBody();
         ctx.clip();
 
         const lblTop = isAlu ? topY + 1.8 : topY + h * 0.24;
         const lblH = isAlu ? h - 3.6 : Math.max(3.0, h * 0.50);
-        if (isAlu) {
-          ctx.fillStyle = rgbTupleToCss(labelRgb);
+        if (isAlu && spec.labelStyle === 'stripe_modern') {
+          ctx.fillStyle = spec.labelColor;
           ctx.fillRect(-hw - 1.5, lblTop, w + 3.0, lblH);
-          if (labelAccentRgb) {
-            ctx.fillStyle = rgbTupleToCss(labelAccentRgb);
-            ctx.beginPath();
-            ctx.moveTo(-hw - 1, lblTop + lblH * 0.65);
-            ctx.quadraticCurveTo(0, lblTop + lblH * 0.25, hw + 1, lblTop + lblH * 0.45);
-            ctx.lineTo(hw + 1, lblTop + lblH * 0.60);
-            ctx.quadraticCurveTo(0, lblTop + lblH * 0.40, -hw - 1, lblTop + lblH * 0.80);
-            ctx.closePath();
-            ctx.fill();
-          }
+          ctx.fillStyle = spec.labelAccent;
+          ctx.beginPath();
+          ctx.moveTo(-hw - 1, lblTop + lblH * 0.65);
+          ctx.quadraticCurveTo(0, lblTop + lblH * 0.25, hw + 1, lblTop + lblH * 0.45);
+          ctx.lineTo(hw + 1, lblTop + lblH * 0.60);
+          ctx.quadraticCurveTo(0, lblTop + lblH * 0.40, -hw - 1, lblTop + lblH * 0.80);
+          ctx.closePath();
+          ctx.fill();
           ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
           ctx.fillRect(-hw * 0.55, lblTop + lblH * 0.22, hw * 1.1, 0.52);
           drawMicroBarcode(ctx, hw * 0.15, lblTop + lblH * 0.72, hw * 0.55, 0.85);
         } else {
-          drawStudioLabelPanel(ctx, -hw - 0.4, lblTop, w + 0.8, lblH, {
-            paperColor: '#f8f5ec',
-            bandColor: rgbTupleToCss(labelRgb),
-            accentColor: labelAccentRgb ? rgbTupleToCss(labelAccentRgb) : '#ca8a04',
+          drawAdaptivePackagingLabel(ctx, -hw - 0.3, lblTop, w + 0.6, lblH, spec, {
             inkColor: '#1e293b',
-            goldFoil: true,
+            goldFoil: !isAlu,
             hasBarcode: lblH >= 3.6,
             emblem: item?.fluidStorage?.liquidId === 'coconut_milk' ? 'none' : 'crest',
             cylindrical: false
@@ -3806,7 +4156,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       drawGlossBand(ctx, -hw + 1.8, topY + 1.2, 1.5, h - 2.4, 0.38);
 
       // Crimped bottom seam rim
-      ctx.fillStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, -45));
+      ctx.fillStyle = adjustHex(spec.tint, -0.25);
       ctx.beginPath();
       if (isRect) {
         ctx.roundRect(-hw + 0.1, botY - 1.2, w - 0.2, 1.4, 0.5);
@@ -3816,10 +4166,10 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fill();
 
       // Top double-seamed lid
-      if (!isOpen && !isRect) {
+      if (!spec.isOpen && !isRect) {
         drawMetalCanLid(ctx, 0, topY + 1.0, hw + 0.35, 1.45, !isAlu);
       } else {
-        ctx.fillStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, -15));
+        ctx.fillStyle = adjustHex(spec.tint, -0.1);
         ctx.beginPath();
         if (isRect) {
           ctx.roundRect(-hw - 0.5, topY + 0.2, w + 1.0, 2.0, 0.6);
@@ -3828,12 +4178,12 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         }
         ctx.fill();
 
-        if (!isOpen) {
-          ctx.fillStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, 20));
+        if (!spec.isOpen) {
+          ctx.fillStyle = adjustHex(spec.tint, 0.12);
           ctx.beginPath();
           ctx.roundRect(-hw + 0.4, topY + 0.5, w - 0.8, 1.4, 0.4);
           ctx.fill();
-          ctx.fillStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, -55));
+          ctx.fillStyle = spec.capColor;
           ctx.beginPath();
           ctx.roundRect(-1.2, topY - 0.2, 2.4, 2.0, 0.4);
           ctx.fill();
@@ -3846,7 +4196,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
               : '#1e293b';
 
           if (isAlu) {
-            ctx.fillStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, 15));
+            ctx.fillStyle = adjustHex(spec.tint, 0.08);
             ctx.beginPath();
             ctx.ellipse(0, topY + 1.0, hw - 0.8, 1.1, 0, 0, Math.PI * 2);
             ctx.fill();
@@ -3864,8 +4214,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
             }
             ctx.fill();
 
-            ctx.fillStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, 15));
-            ctx.strokeStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, -55));
+            ctx.fillStyle = adjustHex(spec.tint, 0.1);
+            ctx.strokeStyle = adjustHex(spec.tint, -0.3);
             ctx.lineWidth = 0.6;
             ctx.beginPath();
             ctx.ellipse(hw - 1.2, topY - 1.6, 2.2, 2.6, 0.35, 0, Math.PI * 2);
@@ -3875,6 +4225,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         }
       }
 
+      ctx.restore();
       return true;
     }
 
@@ -3887,22 +4238,40 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       const isLg = itemId === 'sack_cloth_large';
       const isSm = itemId === 'sack_cloth_small';
       const isOpen = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened);
+      const defSize = isLg ? 'large' : isSm ? 'small' : 'medium';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#cbb48b',
+        accent: '#6b4f2c',
+        labelColor: '#78350f',
+        labelAccent: '#ca8a04',
+        labelPaper: '#f8f5ec',
+        labelStyle: 'kraft_stamp',
+        labelText: 'МЕШОК',
+        materialFinish: 'burlap',
+        closureType: 'wire_twist',
+        capColor: '#fef08a',
+        size: defSize,
+        isOpen
+      });
+      const scale = getRelativePackagingScale(spec.size, defSize);
 
       const hw = isLg ? 8.0 : (isSm ? 5.2 : 6.8);
       const topY = isLg ? -8.0 : (isSm ? -6.0 : -7.0);
       const botY = 7.5;
 
-      drawShadow(ctx, hw + 1.0, 3.5, botY + 0.5, 0.25);
+      drawShadow(ctx, (hw + 1.0) * scale, 3.5 * scale, (botY + 0.5) * scale, 0.25);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const sackGrad = ctx.createLinearGradient(-hw, topY, hw, botY);
-      sackGrad.addColorStop(0.0, '#e5d5b5');
-      sackGrad.addColorStop(0.35, '#cbb48b');
-      sackGrad.addColorStop(0.75, '#9a7b4f');
-      sackGrad.addColorStop(1.0, '#6b4f2c');
+      sackGrad.addColorStop(0.0, adjustHex(spec.tint, 0.16));
+      sackGrad.addColorStop(0.35, spec.tint);
+      sackGrad.addColorStop(0.75, adjustHex(spec.tint, -0.2));
+      sackGrad.addColorStop(1.0, spec.accent);
 
       ctx.fillStyle = sackGrad;
       ctx.beginPath();
-      if (isOpen) {
+      if (spec.isOpen) {
         ctx.moveTo(-hw * 0.72, topY + 0.8);
         ctx.quadraticCurveTo(-hw * 0.96, topY + 2.8, -hw, topY + 6.0);
         ctx.quadraticCurveTo(-hw * 1.05, botY - 1.5, -hw * 0.8, botY);
@@ -3921,6 +4290,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.closePath();
       }
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -hw, topY + 1.0, hw * 2, botY - topY - 1.0, spec.materialFinish, 1.5);
 
       // Burlap cross-weave lines
       ctx.strokeStyle = 'rgba(69, 26, 3, 0.22)';
@@ -3936,13 +4306,12 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
       ctx.stroke();
 
-      if (isOpen) {
-        // Rolled-down open burlap collar & dark interior cavity
-        ctx.fillStyle = '#dec79f';
+      if (spec.isOpen) {
+        ctx.fillStyle = adjustHex(spec.tint, 0.12);
         ctx.beginPath();
         ctx.ellipse(0, topY + 0.8, hw * 0.74, 1.8, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#9a7b4f';
+        ctx.strokeStyle = spec.accent;
         ctx.lineWidth = 0.4;
         ctx.stroke();
 
@@ -3951,7 +4320,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.ellipse(0, topY + 0.8, hw * 0.56, 1.15, 0, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        ctx.fillStyle = '#dec79f';
+        ctx.fillStyle = adjustHex(spec.tint, 0.14);
         ctx.beginPath();
         ctx.moveTo(-hw * 0.4, topY);
         ctx.quadraticCurveTo(-hw * 0.6, topY - 2.5, -hw * 0.4, topY - 3.5);
@@ -3960,27 +4329,20 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.closePath();
         ctx.fill();
 
-        ctx.fillStyle = '#fef08a';
-        ctx.strokeStyle = '#78350f';
-        ctx.lineWidth = 0.6;
-        ctx.beginPath();
-        ctx.roundRect(-hw * 0.45, topY - 0.6, hw * 0.9, 1.8, 0.6);
-        ctx.fill();
-        ctx.stroke();
+        drawPackagingClosureDetail(ctx, -hw * 0.45, topY + 0.2, hw * 0.9, spec.closureType, spec.capColor);
       }
 
-      // Stitched parchment farm tag + barcode (no big sans-serif text)
-      drawStudioLabelPanel(ctx, -hw * 0.56, topY + (botY - topY) * 0.36, hw * 1.12, 4.2, {
-        paperColor: '#f8f5ec',
-        bandColor: '#78350f',
-        accentColor: '#ca8a04',
-        inkColor: '#451a03',
-        goldFoil: false,
-        hasBarcode: hw >= 6.0,
-        emblem: 'leaf',
-        cylindrical: false
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -hw * 0.56, topY + (botY - topY) * 0.36, hw * 1.12, 4.4, spec, {
+          inkColor: '#451a03',
+          goldFoil: false,
+          hasBarcode: hw >= 6.0,
+          emblem: 'leaf',
+          cylindrical: false
+        });
+      }
 
+      ctx.restore();
       return true;
     }
 
@@ -3993,6 +4355,22 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       const isLg = itemId === 'box_cardboard_large';
       const isSm = itemId === 'box_cardboard_small';
       const isOpen = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened);
+      const defSize = isLg ? 'large' : isSm ? 'small' : 'medium';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#b6895b',
+        accent: '#855830',
+        labelColor: '#f8fafc',
+        labelAccent: '#ca8a04',
+        labelPaper: '#f8fafc',
+        labelStyle: 'deli_sticker',
+        labelText: 'КОРОБ',
+        materialFinish: 'kraft',
+        closureType: 'tuck_flap',
+        capColor: '#fef08a',
+        size: defSize,
+        isOpen
+      });
+      const scale = getRelativePackagingScale(spec.size, defSize);
 
       const w = isLg ? 16 : (isSm ? 10 : 13);
       const h = isLg ? 13 : (isSm ? 8.5 : 11);
@@ -4000,23 +4378,25 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       const topY = 7.0 - h;
       const botY = 7.0;
 
-      drawShadow(ctx, hw + 1.2, 3.2, botY + 0.8, 0.28);
+      drawShadow(ctx, (hw + 1.2) * scale, 3.2 * scale, (botY + 0.8) * scale, 0.28);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       // Kraft corrugated box body
       const frontGrad = ctx.createLinearGradient(-hw, topY + 2.5, hw, botY);
-      frontGrad.addColorStop(0.0, '#d6b084');
-      frontGrad.addColorStop(0.55, '#b6895b');
-      frontGrad.addColorStop(1.0, '#855830');
+      frontGrad.addColorStop(0.0, adjustHex(spec.tint, 0.16));
+      frontGrad.addColorStop(0.55, spec.tint);
+      frontGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = frontGrad;
       ctx.beginPath();
       ctx.roundRect(-hw, topY + 2.5, w, h - 2.5, 0.65);
       ctx.fill();
-      ctx.strokeStyle = '#6b4220';
+      ctx.strokeStyle = adjustHex(spec.accent, -0.2);
       ctx.lineWidth = 0.35;
       ctx.stroke();
+      drawPackagingMaterialFinishOverlay(ctx, -hw, topY + 2.5, w, h - 2.5, spec.materialFinish, 0.65);
 
-      if (isOpen) {
-        // Splayed open cardboard flaps and dark box interior
+      if (spec.isOpen) {
         ctx.fillStyle = '#291c12';
         ctx.beginPath();
         ctx.moveTo(-hw + 0.6, topY + 2.5);
@@ -4026,9 +4406,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.closePath();
         ctx.fill();
 
-        // Left & right folded open flaps
-        ctx.fillStyle = '#dfbd95';
-        ctx.strokeStyle = '#78350f';
+        ctx.fillStyle = adjustHex(spec.tint, 0.2);
+        ctx.strokeStyle = spec.accent;
         ctx.lineWidth = 0.3;
         ctx.beginPath();
         ctx.moveTo(-hw, topY + 2.5);
@@ -4048,10 +4427,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fill();
         ctx.stroke();
       } else {
-        // Top lid bevel with center flap seam + clear packing tape strip
         const topGrad = ctx.createLinearGradient(-hw, topY, hw, topY + 2.5);
-        topGrad.addColorStop(0.0, '#e5c59e');
-        topGrad.addColorStop(1.0, '#c6996b');
+        topGrad.addColorStop(0.0, adjustHex(spec.tint, 0.25));
+        topGrad.addColorStop(1.0, adjustHex(spec.tint, 0.08));
         ctx.fillStyle = topGrad;
         ctx.beginPath();
         ctx.moveTo(-hw, topY + 2.5);
@@ -4068,25 +4446,25 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.lineTo(hw - 1.0, topY + 1.25);
         ctx.stroke();
 
-        // Translucent acrylic packing tape wrapping down front seam
-        ctx.fillStyle = 'rgba(254, 240, 138, 0.36)';
+        // Acrylic packing tape colored by capColor
+        ctx.fillStyle = hexToRgba(spec.capColor, 0.42);
         ctx.fillRect(-1.4, topY, 2.8, 5.2);
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
         ctx.lineWidth = 0.22;
         ctx.strokeRect(-1.4, topY, 2.8, 5.2);
       }
 
-      if (item?.fluidStorage?.attributes?.customColor) {
-        ctx.fillStyle = item.fluidStorage.attributes.customColor;
-        ctx.fillRect(-hw + 1.2, topY + 4.0, w - 2.4, h * 0.25);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -hw + 1.2, topY + 3.6, w - 2.4, Math.max(3.2, h * 0.44), spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: true,
+          emblem: 'none',
+          cylindrical: false
+        });
       }
 
-      // White shipping label with micro-barcode + handling icon
-      drawMicroBarcode(ctx, hw - 4.8, botY - 2.8, 3.6, 1.5);
-      ctx.fillStyle = 'rgba(69, 26, 3, 0.72)';
-      ctx.fillRect(-hw + 1.2, botY - 2.6, 1.6, 0.35);
-      ctx.fillRect(-hw + 1.2, botY - 1.9, 1.2, 0.35);
-
+      ctx.restore();
       return true;
     }
 
@@ -4119,6 +4497,21 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         item?.containerVisuals || item?.fluidStorage?.containerVisuals
       );
       const { shape, materialRgb, labelRgb, labelAccentRgb, capRgb } = vis;
+      const defBtlSize = is1500 || is1000 ? 'large' : isSmall || is100 ? 'small' : 'medium';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: rgbTupleToCss(materialRgb),
+        labelColor: labelRgb ? rgbTupleToCss(labelRgb) : '#f8f5ec',
+        labelAccent: labelAccentRgb ? rgbTupleToCss(labelAccentRgb) : '#ca8a04',
+        labelPaper: vis.labelPaperColor || '#f8f5ec',
+        labelStyle: labelRgb === null ? 'none' : (vis.labelStyle || 'classic_crest'),
+        labelText: vis.labelText || '',
+        materialFinish: vis.materialFinish || (isSqueeze ? 'matte' : 'transparent'),
+        closureType: vis.closureType || 'screw_cap',
+        capColor: rgbTupleToCss(capRgb || (isPlastic ? [2, 132, 199] : [148, 163, 184])),
+        size: defBtlSize,
+        isOpen: Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened)
+      });
+      const scale = getRelativePackagingScale(spec.size, defBtlSize);
 
       const baseW = is1500 ? 11.0 : is1000 ? 10.4 : is750 ? 9.4 : isSmall ? 7.6 : is100 ? 7.0 : isSqueeze ? 8.4 : 9.0;
       const w = shape === 'flask' ? baseW + 1.4 : shape === 'bulbous' ? baseW + 1.2 : shape === 'sleek' ? baseW - 1.0 : baseW;
@@ -4136,7 +4529,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
             ? shoulderTopY + 4.8
             : shoulderTopY + 2.8;
 
-      drawShadow(ctx, hw + 1.4, 2.5, botY + 0.6, 0.23);
+      drawShadow(ctx, (hw + 1.4) * scale, 2.5 * scale, (botY + 0.6) * scale, 0.23);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const traceBottlePath = () => {
         ctx.beginPath();
@@ -4204,14 +4599,19 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         }
       };
 
-      const isOpaquePlastic = isSqueeze || (isPlastic && materialRgb[0] > 235 && materialRgb[1] > 235 && materialRgb[2] > 235);
-      const baseAlpha = isOpaquePlastic ? 0.96 : isPlastic ? 0.68 : 0.78;
+      const isOpaqueBottle =
+        isSqueeze ||
+        spec.materialFinish === 'matte' ||
+        spec.materialFinish === 'ceramic' ||
+        spec.materialFinish === 'metallic' ||
+        (isPlastic && materialRgb[0] > 235 && materialRgb[1] > 235 && materialRgb[2] > 235);
+      const baseAlpha = isOpaqueBottle ? 0.96 : spec.materialFinish === 'frosted' ? 0.84 : isPlastic ? 0.68 : 0.78;
 
       const matGrad = ctx.createLinearGradient(-hw, neckTopY, hw, botY);
-      matGrad.addColorStop(0, rgbTupleToCss(shiftRgbTuple(materialRgb, 28), Math.min(1, baseAlpha + 0.08)));
-      matGrad.addColorStop(0.35, rgbTupleToCss(materialRgb, baseAlpha * 0.78));
-      matGrad.addColorStop(0.75, rgbTupleToCss(shiftRgbTuple(materialRgb, -25), baseAlpha));
-      matGrad.addColorStop(1, rgbTupleToCss(shiftRgbTuple(materialRgb, -55), Math.min(1, baseAlpha + 0.12)));
+      matGrad.addColorStop(0, hexToRgba(adjustHex(spec.tint, 0.16), Math.min(1, baseAlpha + 0.08)));
+      matGrad.addColorStop(0.35, hexToRgba(spec.tint, baseAlpha * 0.78));
+      matGrad.addColorStop(0.75, hexToRgba(adjustHex(spec.tint, -0.15), baseAlpha));
+      matGrad.addColorStop(1, hexToRgba(adjustHex(spec.tint, -0.32), Math.min(1, baseAlpha + 0.12)));
 
       ctx.fillStyle = matGrad;
       traceBottlePath();
@@ -4219,7 +4619,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
       // Dynamic liquid level clipped inside the bottle contour
       const maxCap = item?.fluidStorage?.maxMl || item?.fluidStorage?.capacityMl || (is1500 ? 1500 : is1000 ? 1000 : is750 ? 750 : 500);
-      if (item?.fluidStorage && item.fluidStorage.currentMl > 0 && !isSqueeze) {
+      if (item?.fluidStorage && item.fluidStorage.currentMl > 0 && !isOpaqueBottle) {
         const fillFrac = Math.min(1, item.fluidStorage.currentMl / maxCap);
         const totalInternalH = botY - shoulderTopY - 0.8;
         const fluidH = totalInternalH * fillFrac;
@@ -4238,6 +4638,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fillRect(-hw - 3, fluidTop, w + 6, fluidH + 1.5);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
         ctx.fillRect(-hw - 3, fluidTop, w + 6, 0.42);
+        ctx.restore();
+      }
+
+      if (spec.materialFinish !== 'transparent') {
+        ctx.save();
+        traceBottlePath();
+        ctx.clip();
+        drawPackagingMaterialFinishOverlay(ctx, -hw, neckTopY, w, botY - neckTopY, spec.materialFinish, 1);
         ctx.restore();
       }
 
@@ -4266,13 +4674,13 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
 
       if (!isPlastic) {
-        ctx.fillStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, -55), 0.55);
+        ctx.fillStyle = hexToRgba(adjustHex(spec.tint, -0.32), 0.55);
         ctx.beginPath();
         ctx.ellipse(0, botY - 0.5, hw - 1.0, 1.0, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Studio paper/film label colored dynamically by labelRgb
+      // Studio paper/film label colored dynamically by spec
       const liqId = item?.fluidStorage?.liquidId;
       const isDropperBottle =
         is100 &&
@@ -4280,16 +4688,13 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           liqId &&
             (String(liqId).startsWith('dye_') || liqId === 'botanical_extract' || liqId === 'essential_oil')
         );
-      if (labelRgb) {
+      if (spec.labelStyle !== 'none') {
         const lblW = w - 1.2;
         const availH = botY - bodyTopY;
         const lblH = Math.max(3.4, availH * 0.48);
         const lblY = bodyTopY + (availH - lblH) * 0.48;
 
-        drawStudioLabelPanel(ctx, -lblW / 2, lblY, lblW, lblH, {
-          paperColor: '#f8f5ec',
-          bandColor: rgbTupleToCss(labelRgb),
-          accentColor: labelAccentRgb ? rgbTupleToCss(labelAccentRgb) : '#ca8a04',
+        drawAdaptivePackagingLabel(ctx, -lblW / 2, lblY, lblW, lblH, spec, {
           inkColor: '#1e293b',
           goldFoil: !isPlastic,
           hasBarcode: !isDropperBottle && lblW >= 6.6 && lblH >= 3.8,
@@ -4298,7 +4703,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         });
 
         if (isDropperBottle) {
-          ctx.fillStyle = rgbTupleToCss(labelRgb);
+          ctx.fillStyle = spec.labelColor;
           ctx.beginPath();
           ctx.moveTo(0, lblY + lblH * 0.42);
           ctx.bezierCurveTo(1.1, lblY + lblH * 0.72, 1.0, lblY + lblH * 0.88, 0, lblY + lblH * 0.88);
@@ -4307,51 +4712,40 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         }
       }
 
-      // Fresnel glass/PET specular reflections
       drawGlossBand(ctx, -hw + 1.2, bodyTopY, 1.1, botY - bodyTopY - 0.8, 0.42);
 
       // Cap or Open Rim / Squeeze Dispenser Nozzle
-      const isOpenBottle = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened);
-      const finalCapRgb: [number, number, number] = capRgb || (isPlastic ? [2, 132, 199] : [148, 163, 184]);
-      if (isOpenBottle) {
-        // Open uncapped bottle mouth + threaded neck rim
+      if (spec.isOpen) {
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();
         ctx.ellipse(0, neckTopY, hnw * 0.85, 0.72, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = rgbTupleToCss(shiftRgbTuple(materialRgb, 40), 0.9);
+        ctx.strokeStyle = hexToRgba(adjustHex(spec.tint, 0.25), 0.9);
         ctx.lineWidth = 0.55;
         ctx.beginPath();
         ctx.ellipse(0, neckTopY, hnw + 0.2, 0.85, 0, 0, Math.PI * 2);
         ctx.stroke();
         if (isSqueeze) {
-          // Squeeze open tip collar without protective overcap
-          ctx.fillStyle = rgbTupleToCss(finalCapRgb);
+          ctx.fillStyle = spec.capColor;
           ctx.fillRect(-hnw - 0.1, neckTopY - 0.2, neckW + 0.2, 1.0);
         }
       } else if (isSqueeze) {
-        ctx.fillStyle = rgbTupleToCss(finalCapRgb);
+        ctx.fillStyle = spec.capColor;
         ctx.beginPath();
         ctx.moveTo(-1.8, neckTopY + 2.8);
         ctx.lineTo(0, neckTopY - 1.5);
         ctx.lineTo(1.8, neckTopY + 2.8);
         ctx.closePath();
         ctx.fill();
-      } else if (isDropperBottle) {
-        ctx.fillStyle = rgbTupleToCss(finalCapRgb);
-        ctx.beginPath();
-        ctx.roundRect(-hnw - 0.3, neckTopY - 0.8, neckW + 0.6, 1.8, 0.4);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(-0.9, neckTopY - 0.8);
-        ctx.lineTo(0, neckTopY - 2.6);
-        ctx.lineTo(0.9, neckTopY - 0.8);
-        ctx.closePath();
-        ctx.fill();
+      } else if (isDropperBottle || spec.closureType === 'dropper_cap') {
+        drawPackagingClosureDetail(ctx, -hnw, neckTopY + 0.2, neckW, 'dropper_cap', spec.capColor);
+      } else if (spec.closureType === 'cork_plug' || spec.closureType === 'crown_cap' || spec.closureType === 'spray_nozzle') {
+        drawPackagingClosureDetail(ctx, -hnw, neckTopY + 0.2, neckW, spec.closureType, spec.capColor);
       } else {
-        drawScrewCap(ctx, 0, neckTopY - 1.2, neckW + 0.8, 2.3, rgbTupleToCss(finalCapRgb), true);
+        drawScrewCap(ctx, 0, neckTopY - 1.2, neckW + 0.8, 2.3, spec.capColor, true);
       }
 
+      ctx.restore();
       return true;
     }
 
@@ -4359,15 +4753,33 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'tube_ointment_small':
     case 'ampoule_glass_small':
     case 'aerosol_can_small': {
-      drawShadow(ctx, 4.2, 1.8, 7.6, 0.22);
       const customC = item?.fluidStorage?.attributes?.customColor;
       const isOpenMed = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened);
+      const defMedSize = itemId === 'aerosol_can_small' ? 'small' : 'mini';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: itemId === 'ampoule_glass_small' ? '#cffafe' : itemId === 'aerosol_can_small' ? '#e2e8f0' : '#f1f5f9',
+        accent: '#64748b',
+        labelColor: customC || (itemId === 'aerosol_can_small' ? '#ea580c' : '#16a34a'),
+        labelAccent: '#0284c7',
+        labelPaper: '#ffffff',
+        labelStyle: itemId === 'ampoule_glass_small' ? 'none' : 'pharma_clinical',
+        labelText: itemId === 'aerosol_can_small' ? 'СПРЕЙ' : 'МАЗЬ',
+        materialFinish: itemId === 'ampoule_glass_small' ? 'transparent' : itemId === 'aerosol_can_small' ? 'glossy' : 'foil',
+        closureType: itemId === 'ampoule_glass_small' ? 'heat_seal' : itemId === 'aerosol_can_small' ? 'spray_nozzle' : 'screw_cap',
+        capColor: itemId === 'aerosol_can_small' ? '#f8fafc' : '#e2e8f0',
+        size: defMedSize,
+        isOpen: isOpenMed
+      });
+      const scale = getRelativePackagingScale(spec.size, defMedSize);
+      drawShadow(ctx, 4.2 * scale, 1.8 * scale, 7.6 * scale, 0.22);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       if (itemId === 'tube_ointment_small') {
         const tGrad = ctx.createLinearGradient(-4.3, -4.5, 4.3, 6.5);
-        tGrad.addColorStop(0.0, '#ffffff');
-        tGrad.addColorStop(0.4, '#f1f5f9');
-        tGrad.addColorStop(1.0, '#cbd5e1');
+        tGrad.addColorStop(0.0, adjustHex(spec.tint, 0.25));
+        tGrad.addColorStop(0.4, spec.tint);
+        tGrad.addColorStop(1.0, spec.accent);
         ctx.fillStyle = tGrad;
         ctx.beginPath();
         ctx.moveTo(-4.3, 6.6);
@@ -4388,22 +4800,21 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.lineTo(4.3, 6.6);
         ctx.closePath();
         ctx.clip();
-        drawStudioLabelPanel(ctx, -3.7, -2.2, 7.4, 6.2, {
-          paperColor: '#ffffff',
-          bandColor: customC || '#16a34a',
-          accentColor: '#cbd5e1',
-          inkColor: '#0f172a',
-          goldFoil: false,
-          hasBarcode: true,
-          emblem: 'diamond',
-          cylindrical: true
-        });
+        if (spec.labelStyle !== 'none') {
+          drawAdaptivePackagingLabel(ctx, -3.7, -2.2, 7.4, 6.2, spec, {
+            inkColor: '#0f172a',
+            goldFoil: false,
+            hasBarcode: true,
+            emblem: 'diamond',
+            cylindrical: true
+          });
+        }
+        drawPackagingMaterialFinishOverlay(ctx, -4.3, -4.4, 8.6, 11.0, spec.materialFinish, 0.5);
         applyCylinderLightingOverlay(ctx, -4.3, -4.4, 8.6, 11.0, 0.26, 0.24);
         ctx.restore();
 
-        drawCrimpedSeal(ctx, -4.3, 5.4, 8.6, 1.35, '#94a3b8', true, 0.68);
-        if (isOpenMed) {
-          // Exposed open threaded metallic tube nozzle
+        drawCrimpedSeal(ctx, -4.3, 5.4, 8.6, 1.35, adjustHex(spec.tint, -0.2), true, 0.68);
+        if (spec.isOpen) {
           ctx.fillStyle = '#cbd5e1';
           ctx.fillRect(-1.1, -6.1, 2.2, 1.7);
           ctx.strokeStyle = '#64748b';
@@ -4414,22 +4825,22 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.ellipse(0, -6.1, 0.8, 0.35, 0, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          drawScrewCap(ctx, 0, -7.1, 3.2, 2.7, '#e2e8f0', false);
+          drawScrewCap(ctx, 0, -7.1, 3.2, 2.7, spec.capColor, false);
         }
+        ctx.restore();
         return true;
       }
 
       if (itemId === 'ampoule_glass_small') {
         const gGrad = ctx.createLinearGradient(-2.6, -7.5, 2.6, 6.5);
-        gGrad.addColorStop(0.0, 'rgba(224, 242, 254, 0.72)');
-        gGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.35)');
-        gGrad.addColorStop(1.0, 'rgba(148, 163, 184, 0.55)');
+        gGrad.addColorStop(0.0, hexToRgba(adjustHex(spec.tint, 0.2), 0.72));
+        gGrad.addColorStop(0.5, hexToRgba(spec.tint, 0.38));
+        gGrad.addColorStop(1.0, hexToRgba(spec.accent, 0.55));
         ctx.fillStyle = gGrad;
         ctx.beginPath();
         ctx.roundRect(-2.5, -1.6, 5.0, 8.2, 1.4);
         ctx.fill();
-        if (isOpenMed) {
-          // Snapped open ampoule neck (top spire broken off cleanly at ceramic break-ring)
+        if (spec.isOpen) {
           ctx.beginPath();
           ctx.moveTo(-1.3, -1.6);
           ctx.lineTo(-1.05, -2.9);
@@ -4467,11 +4878,20 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.fillRect(-1.9, 0.8, 3.8, 0.45);
         }
 
-        // Ceramic break-point neck ring
+        if (spec.labelStyle !== 'none') {
+          drawAdaptivePackagingLabel(ctx, -2.3, 0.6, 4.6, 4.4, spec, {
+            inkColor: '#0f172a',
+            goldFoil: false,
+            hasBarcode: false,
+            emblem: 'none',
+            cylindrical: true
+          });
+        }
+
         ctx.fillStyle = '#f8fafc';
         ctx.fillRect(-1.1, -2.5, 2.2, 0.55);
-        if (!isOpenMed) {
-          ctx.fillStyle = '#0284c7';
+        if (!spec.isOpen) {
+          ctx.fillStyle = spec.capColor;
           ctx.beginPath();
           ctx.arc(0, -3.4, 0.45, 0, Math.PI * 2);
           ctx.fill();
@@ -4482,51 +4902,46 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.beginPath();
         ctx.roundRect(-2.5, -1.6, 5.0, 8.2, 1.4);
         ctx.stroke();
+        drawPackagingMaterialFinishOverlay(ctx, -2.5, -1.6, 5.0, 8.2, spec.materialFinish, 1.2);
         drawGlossBand(ctx, -1.7, -1.0, 0.75, 6.8, 0.48);
+        ctx.restore();
         return true;
       }
 
       // Brushed Aluminum Medical Aerosol Canister
       const cGrad = ctx.createLinearGradient(-4.0, -3.8, 4.0, 7.0);
-      cGrad.addColorStop(0.0, '#94a3b8');
-      cGrad.addColorStop(0.28, '#ffffff');
-      cGrad.addColorStop(0.65, '#e2e8f0');
-      cGrad.addColorStop(1.0, '#64748b');
+      cGrad.addColorStop(0.0, adjustHex(spec.tint, -0.25));
+      cGrad.addColorStop(0.28, adjustHex(spec.tint, 0.3));
+      cGrad.addColorStop(0.65, spec.tint);
+      cGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = cGrad;
       ctx.beginPath();
       ctx.roundRect(-4.0, -3.8, 8.0, 10.8, 1.2);
       ctx.fill();
 
-      // Tapered aluminum dome shoulder
-      ctx.fillStyle = '#cbd5e1';
+      ctx.fillStyle = adjustHex(spec.tint, -0.08);
       ctx.beginPath();
       ctx.moveTo(-3.9, -3.4);
       ctx.quadraticCurveTo(0, -5.6, 3.9, -3.4);
       ctx.closePath();
       ctx.fill();
 
-      drawStudioLabelPanel(ctx, -3.9, -1.6, 7.8, 6.8, {
-        paperColor: '#ffffff',
-        bandColor: customC || '#ea580c',
-        accentColor: '#0284c7',
-        inkColor: '#0f172a',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'circle',
-        cylindrical: true
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -3.9, -1.6, 7.8, 6.8, spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: true,
+          emblem: 'circle',
+          cylindrical: true
+        });
+      }
+      drawPackagingMaterialFinishOverlay(ctx, -4.0, -3.8, 8.0, 10.8, spec.materialFinish, 1.2);
       applyCylinderLightingOverlay(ctx, -4.0, -3.8, 8.0, 10.8, 0.28, 0.3);
 
-      if (isOpenMed) {
-        // Exposed spray actuator button nozzle (overcap removed)
-        drawScrewCap(ctx, 0, -6.2, 2.8, 1.9, '#f8fafc', false);
-        ctx.fillStyle = '#1e293b';
-        ctx.beginPath();
-        ctx.arc(0.75, -5.5, 0.45, 0, Math.PI * 2);
-        ctx.fill();
+      if (spec.isOpen) {
+        drawPackagingClosureDetail(ctx, -2.1, -4.1, 4.2, 'spray_nozzle', spec.capColor);
       } else {
-        // Sealed protective translucent-white dome overcap covering the actuator
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+        ctx.fillStyle = hexToRgba(spec.capColor, 0.92);
         ctx.strokeStyle = '#94a3b8';
         ctx.lineWidth = 0.4;
         ctx.beginPath();
@@ -4534,6 +4949,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fill();
         ctx.stroke();
       }
+      ctx.restore();
       return true;
     }
 
@@ -4544,20 +4960,38 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'cup_plastic_dairy_medium_open': {
       const isMd = itemId.includes('medium');
       const isOpen = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened || itemId.endsWith('_open'));
+      const defCupSize = isMd ? 'medium' : 'small';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#ffffff',
+        accent: '#94a3b8',
+        labelColor: item?.fluidStorage?.attributes?.customColor || '#0284c7',
+        labelAccent: '#ca8a04',
+        labelPaper: '#f8fafc',
+        labelStyle: 'minimal_band',
+        labelText: 'ЙОГУРТ',
+        materialFinish: 'glossy',
+        closureType: 'peel_foil',
+        capColor: '#f8fafc',
+        size: defCupSize,
+        isOpen
+      });
+      const scale = getRelativePackagingScale(spec.size, defCupSize);
       const topW = isMd ? 11.2 : 9.2;
       const botW = isMd ? 8.4 : 6.8;
       const h = isMd ? 11.5 : 8.5;
       const topY = 7.0 - h;
       const botY = 7.0;
 
-      drawShadow(ctx, topW * 0.56, 2.4, botY + 0.6, 0.24);
+      drawShadow(ctx, topW * 0.56 * scale, 2.4 * scale, (botY + 0.6) * scale, 0.24);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       // Tapered polypropylene cup body with cylinder shading
       const cupGrad = ctx.createLinearGradient(-topW / 2, topY, topW / 2, botY);
-      cupGrad.addColorStop(0.0, '#cbd5e1');
-      cupGrad.addColorStop(0.28, '#ffffff');
-      cupGrad.addColorStop(0.75, '#f1f5f9');
-      cupGrad.addColorStop(1.0, '#94a3b8');
+      cupGrad.addColorStop(0.0, adjustHex(spec.tint, -0.14));
+      cupGrad.addColorStop(0.28, adjustHex(spec.tint, 0.25));
+      cupGrad.addColorStop(0.75, spec.tint);
+      cupGrad.addColorStop(1.0, spec.accent);
 
       const traceCup = () => {
         ctx.beginPath();
@@ -4572,33 +5006,32 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       traceCup();
       ctx.fill();
 
-      const stripeC = item?.fluidStorage?.attributes?.customColor || '#0284c7';
       ctx.save();
       traceCup();
       ctx.clip();
-      drawStudioLabelPanel(ctx, -topW * 0.46, topY + h * 0.30, topW * 0.92, h * 0.48, {
-        paperColor: '#f8fafc',
-        bandColor: stripeC,
-        accentColor: '#ca8a04',
-        inkColor: '#1e293b',
-        goldFoil: false,
-        hasBarcode: isMd,
-        emblem: 'leaf',
-        cylindrical: true
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -topW * 0.46, topY + h * 0.30, topW * 0.92, h * 0.48, spec, {
+          inkColor: '#1e293b',
+          goldFoil: false,
+          hasBarcode: isMd,
+          emblem: 'leaf',
+          cylindrical: true
+        });
+      }
+      drawPackagingMaterialFinishOverlay(ctx, -topW / 2, topY, topW, h, spec.materialFinish, 0.5);
       applyCylinderLightingOverlay(ctx, -topW / 2, topY, topW, h, 0.22, 0.26);
       ctx.restore();
 
       // Thermoformed lip flange
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = adjustHex(spec.tint, 0.2);
       ctx.beginPath();
       ctx.ellipse(0, topY + 1.2, topW / 2 + 0.45, 1.55, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#94a3b8';
+      ctx.strokeStyle = spec.accent;
       ctx.lineWidth = 0.45;
       ctx.stroke();
 
-      if (isOpen) {
+      if (spec.isOpen) {
         const hasDairyFluid = Boolean(item?.fluidStorage && item.fluidStorage.currentMl > 0);
         const liqDef = item?.fluidStorage?.liquidId
           ? LIQUID_REGISTRY[item.fluidStorage.liquidId as LiquidId]
@@ -4610,10 +5043,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.beginPath();
         ctx.ellipse(0, topY + 1.2, topW / 2 - 0.5, 1.15, 0, 0, Math.PI * 2);
         ctx.fill();
-        // Peeled back foil lid tab
         const foilTabGrad = ctx.createLinearGradient(0, topY - 1.5, topW * 0.6, topY + 0.5);
-        foilTabGrad.addColorStop(0, '#f8fafc');
-        foilTabGrad.addColorStop(1, '#94a3b8');
+        foilTabGrad.addColorStop(0, spec.capColor);
+        foilTabGrad.addColorStop(1, adjustHex(spec.capColor, -0.25));
         ctx.fillStyle = foilTabGrad;
         ctx.beginPath();
         ctx.ellipse(topW * 0.36, topY - 0.55, 2.3, 1.15, -0.45, 0, Math.PI * 2);
@@ -4623,38 +5055,53 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.stroke();
       } else {
         const lidGrad = ctx.createLinearGradient(-topW / 2, topY, topW / 2, topY + 2);
-        lidGrad.addColorStop(0.0, '#cbd5e1');
-        lidGrad.addColorStop(0.4, '#ffffff');
-        lidGrad.addColorStop(1.0, '#94a3b8');
+        lidGrad.addColorStop(0.0, adjustHex(spec.capColor, -0.15));
+        lidGrad.addColorStop(0.4, adjustHex(spec.capColor, 0.2));
+        lidGrad.addColorStop(1.0, adjustHex(spec.capColor, -0.25));
         ctx.fillStyle = lidGrad;
         ctx.beginPath();
         ctx.ellipse(0, topY + 1.15, topW / 2 + 0.1, 1.3, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = stripeC;
+        ctx.fillStyle = spec.labelColor;
         ctx.beginPath();
         ctx.ellipse(0, topY + 1.15, topW * 0.25, 0.55, 0, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
       return true;
     }
 
     // Small Tetra Pak (Тетрапак 0.25л)
     case 'tetra_pack_250':
     case 'tetra_pack_250_open': {
-      drawShadow(ctx, 4.8, 2.0, 7.6, 0.24);
       const isOpen = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened || itemId === 'tetra_pack_250_open');
-      const mainC = item?.fluidStorage?.attributes?.customColor || '#ea580c';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: item?.fluidStorage?.attributes?.customColor || '#ea580c',
+        accent: '#9a3412',
+        labelColor: item?.fluidStorage?.attributes?.customColor || '#ea580c',
+        labelAccent: '#ca8a04',
+        labelPaper: '#fffbeb',
+        labelStyle: 'classic_crest',
+        labelText: '0.25Л',
+        materialFinish: 'glossy',
+        closureType: 'peel_foil',
+        capColor: '#fef08a',
+        size: 'small',
+        isOpen
+      });
+      const scale = getRelativePackagingScale(spec.size, 'small');
+      drawShadow(ctx, 4.8 * scale, 2.0 * scale, 7.6 * scale, 0.24);
+      ctx.save();
+      ctx.scale(scale, scale);
 
-      // Front face
       const fGrad = ctx.createLinearGradient(-4.0, -4.8, 3.0, 7.0);
-      fGrad.addColorStop(0, mainC);
-      fGrad.addColorStop(1, '#9a3412');
+      fGrad.addColorStop(0, spec.tint);
+      fGrad.addColorStop(1, spec.accent);
       ctx.fillStyle = fGrad;
       ctx.beginPath();
       ctx.roundRect(-4.0, -4.6, 6.8, 11.6, 0.8);
       ctx.fill();
 
-      // Side bevel shadow face
       ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
       ctx.beginPath();
       ctx.moveTo(2.4, -4.6);
@@ -4663,58 +5110,76 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.lineTo(2.4, 7.0);
       ctx.closePath();
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -4.0, -4.6, 8.0, 11.6, spec.materialFinish, 0.8);
 
-      // Top foil heat crease
       ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
       ctx.fillRect(-3.8, -4.6, 6.4, 0.65);
 
-      drawStudioLabelPanel(ctx, -3.4, -2.4, 5.6, 7.6, {
-        paperColor: '#fffbeb',
-        bandColor: mainC,
-        accentColor: '#ca8a04',
-        inkColor: '#1e293b',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'circle',
-        cylindrical: false
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -3.4, -2.4, 5.6, 7.6, spec, {
+          inkColor: '#1e293b',
+          goldFoil: false,
+          hasBarcode: true,
+          emblem: 'circle',
+          cylindrical: false
+        });
+      }
 
-      if (isOpen) {
+      if (spec.isOpen) {
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();
         ctx.ellipse(1.4, -4.2, 1.0, 0.55, 0, 0, Math.PI * 2);
         ctx.fill();
+      } else if (spec.closureType === 'screw_cap') {
+        drawScrewCap(ctx, 0.8, -5.2, 2.2, 1.2, spec.capColor, true);
       } else {
-        // Folded foil straw pouch on side/top
-        ctx.fillStyle = '#fef08a';
+        ctx.fillStyle = spec.capColor;
         ctx.beginPath();
         ctx.arc(-0.6, 1.1, 1.1, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
       return true;
     }
 
     // Seasoning Sachet / Detergent Sachet (Пакетик-саше 100мл)
     case 'package_sachet':
     case 'package_sachet_open': {
-      drawShadow(ctx, 4.6, 2.2, 7.5, 0.2);
       const customC = item?.fluidStorage?.attributes?.customColor || '#dc2626';
       const secC = item?.fluidStorage?.attributes?.secondaryColor;
       const sLiqId = item?.fluidStorage?.liquidId;
-      const bandCol = sLiqId === 'detergent' ? (secC || '#0284c7') : customC;
       const isOpen = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened || itemId === 'package_sachet_open');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e2e8f0',
+        accent: '#94a3b8',
+        labelColor: sLiqId === 'detergent' ? (secC || '#0284c7') : customC,
+        labelAccent: sLiqId === 'detergent' ? '#38bdf8' : '#ca8a04',
+        labelPaper: '#f8fafc',
+        labelStyle: 'minimal_band',
+        labelText: 'САШЕ',
+        materialFinish: 'foil',
+        closureType: 'heat_seal',
+        capColor: '#cbd5e1',
+        size: 'mini',
+        isOpen
+      });
+      const scale = getRelativePackagingScale(spec.size, 'mini');
+      drawShadow(ctx, 4.6 * scale, 2.2 * scale, 7.5 * scale, 0.2);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const foilGrad = ctx.createLinearGradient(-4.3, -5.6, 4.3, 6.6);
-      foilGrad.addColorStop(0.0, '#ffffff');
-      foilGrad.addColorStop(0.45, '#e2e8f0');
-      foilGrad.addColorStop(1.0, '#94a3b8');
+      foilGrad.addColorStop(0.0, adjustHex(spec.tint, 0.25));
+      foilGrad.addColorStop(0.45, spec.tint);
+      foilGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = foilGrad;
       ctx.beginPath();
       ctx.roundRect(-4.3, -5.6, 8.6, 12.2, 0.8);
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -4.3, -5.6, 8.6, 12.2, spec.materialFinish, 0.8);
 
-      drawCrimpedSeal(ctx, -4.3, 5.1, 8.6, 1.5, '#cbd5e1', true, 0.65);
-      if (isOpen) {
+      drawCrimpedSeal(ctx, -4.3, 5.1, 8.6, 1.5, spec.capColor, true, 0.65);
+      if (spec.isOpen) {
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();
         ctx.ellipse(0, -4.9, 3.1, 0.9, 0, 0, Math.PI * 2);
@@ -4727,56 +5192,21 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.fill();
         }
       } else {
-        drawCrimpedSeal(ctx, -4.3, -5.6, 8.6, 1.4, '#cbd5e1', true, 0.65);
+        drawCrimpedSeal(ctx, -4.3, -5.6, 8.6, 1.4, spec.capColor, true, 0.65);
       }
 
-      drawStudioLabelPanel(ctx, -3.5, -2.8, 7.0, 6.6, {
-        paperColor: '#f8fafc',
-        bandColor: bandCol,
-        accentColor: sLiqId === 'detergent' ? '#38bdf8' : '#ca8a04',
-        inkColor: '#0f172a',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'none',
-        cylindrical: false
-      });
-
-      // Crystal / gel / spice / detergent emblem
-      ctx.fillStyle = bandCol;
-      if (sLiqId === 'detergent') {
-        // Stylized washing drum & soap bubble emblem
-        ctx.strokeStyle = bandCol;
-        ctx.lineWidth = 0.55;
-        ctx.beginPath();
-        ctx.arc(0, 1.0, 1.25, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = customC;
-        ctx.beginPath();
-        ctx.arc(0, 1.0, 0.72, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#38bdf8';
-        ctx.beginPath();
-        ctx.arc(1.15, -0.1, 0.35, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (sLiqId === 'citric_acid' || sLiqId === 'malic_acid' || sLiqId === 'tartaric_acid' || sLiqId === 'sodium_citrate') {
-        ctx.beginPath();
-        ctx.moveTo(0, -0.3);
-        ctx.lineTo(1.2, 1.0);
-        ctx.lineTo(0, 2.3);
-        ctx.lineTo(-1.2, 1.0);
-        ctx.closePath();
-        ctx.fill();
-      } else if (sLiqId === 'gelatin' || sLiqId === 'pectin' || sLiqId === 'agar_agar') {
-        ctx.beginPath();
-        ctx.moveTo(0, -0.3);
-        ctx.bezierCurveTo(1.2, 1.0, 1.1, 2.2, 0, 2.2);
-        ctx.bezierCurveTo(-1.1, 2.2, -1.2, 1.0, 0, -0.3);
-        ctx.fill();
-      } else {
-        ctx.fillRect(-1.8, 0.6, 3.6, 0.75);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -3.5, -2.8, 7.0, 6.6, spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: true,
+          emblem: 'none',
+          cylindrical: false
+        });
       }
 
       drawPouchCrinkles(ctx, -3.8, -4.0, 7.6, 8.5, 29, 0.24);
+      ctx.restore();
       return true;
     }
 
@@ -4790,17 +5220,32 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       const isSm = itemId.includes('small');
       const isLg = itemId.includes('large');
       const isOpen = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened || itemId.endsWith('_open'));
-      const scale = isLg ? 1.18 : isSm ? 0.82 : 1.0;
+      const defPotSize = isLg ? 'large' : isSm ? 'small' : 'medium';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#c2410c',
+        accent: '#431407',
+        labelColor: '#78350f',
+        labelAccent: '#fef3c7',
+        labelPaper: '#fef3c7',
+        labelStyle: 'none',
+        labelText: 'ГОРШОК',
+        materialFinish: 'ceramic',
+        closureType: 'cork_plug',
+        capColor: '#fde68a',
+        size: defPotSize,
+        isOpen
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
 
       ctx.save();
       ctx.scale(scale, scale);
       drawShadow(ctx, 6.5, 2.8, 7.8, 0.28);
 
       const clayGrad = ctx.createLinearGradient(-6.5, -4, 6.5, 7);
-      clayGrad.addColorStop(0.0, '#f97316');
-      clayGrad.addColorStop(0.32, '#c2410c');
-      clayGrad.addColorStop(0.75, '#9a3412');
-      clayGrad.addColorStop(1.0, '#431407');
+      clayGrad.addColorStop(0.0, adjustHex(spec.tint, 0.25));
+      clayGrad.addColorStop(0.32, spec.tint);
+      clayGrad.addColorStop(0.75, adjustHex(spec.tint, -0.2));
+      clayGrad.addColorStop(1.0, spec.accent);
 
       ctx.fillStyle = clayGrad;
       ctx.beginPath();
@@ -4810,8 +5255,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.quadraticCurveTo(7.6, 1.0, 4.5, -3.5);
       ctx.closePath();
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -6.5, -3.5, 13, 10.5, spec.materialFinish, 2.0);
 
-      // Ceramic shoulder turnings
       ctx.strokeStyle = 'rgba(67, 20, 7, 0.35)';
       ctx.lineWidth = 0.35;
       ctx.beginPath();
@@ -4819,8 +5264,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.quadraticCurveTo(0, 1.5, 5.8, 0.5);
       ctx.stroke();
 
-      // Wide flared glazed lip
-      ctx.fillStyle = '#7c2d12';
+      ctx.fillStyle = adjustHex(spec.tint, -0.25);
       ctx.beginPath();
       ctx.ellipse(0, -3.8, 5.6, 1.85, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -4828,12 +5272,21 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.lineWidth = 0.35;
       ctx.stroke();
 
-      if (!isOpen) {
-        // Tied waxed parchment cloth cover with twine
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.0, -1.0, 8.0, 4.8, spec, {
+          inkColor: '#451a03',
+          goldFoil: false,
+          hasBarcode: false,
+          emblem: 'leaf',
+          cylindrical: true
+        });
+      }
+
+      if (!spec.isOpen) {
         const clothGrad = ctx.createLinearGradient(-4.8, -6.0, 4.8, -3.2);
-        clothGrad.addColorStop(0.0, '#fef3c7');
-        clothGrad.addColorStop(0.6, '#fde68a');
-        clothGrad.addColorStop(1.0, '#d97706');
+        clothGrad.addColorStop(0.0, adjustHex(spec.capColor, 0.18));
+        clothGrad.addColorStop(0.6, spec.capColor);
+        clothGrad.addColorStop(1.0, adjustHex(spec.capColor, -0.22));
         ctx.fillStyle = clothGrad;
         ctx.beginPath();
         ctx.roundRect(-4.9, -5.8, 9.8, 2.5, 0.8);
@@ -4863,15 +5316,30 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     // Pill Blister Pack (Блистер для таблеток 10 ячеек: целый, начатый или пустой)
     case 'blister_pack_10':
     case 'blister_pack_empty': {
-      drawShadow(ctx, 7.0, 3.5, 7.6, 0.24);
       const hasContentsArray = Array.isArray(item?.contents);
       const isEmpty = itemId === 'blister_pack_empty' || (hasContentsArray && item!.contents!.length === 0);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#cbd5e1',
+        accent: '#94a3b8',
+        labelColor: '#0284c7',
+        labelAccent: '#38bdf8',
+        labelPaper: '#ffffff',
+        labelStyle: 'pharma_clinical',
+        labelText: 'ТАБЛ ×10',
+        materialFinish: 'foil',
+        closureType: 'peel_foil',
+        capColor: '#e2e8f0',
+        size: 'small'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'small');
+      drawShadow(ctx, 7.0 * scale, 3.5 * scale, 7.6 * scale, 0.24);
+      ctx.save();
+      ctx.scale(scale, scale);
 
-      // Brushed aluminum backing sheet
       const bGrad = ctx.createLinearGradient(-5.6, -7.6, 5.6, 7.6);
-      bGrad.addColorStop(0.0, '#f8fafc');
-      bGrad.addColorStop(0.4, item?.containerTintColor || '#cbd5e1');
-      bGrad.addColorStop(1.0, '#94a3b8');
+      bGrad.addColorStop(0.0, adjustHex(spec.tint, 0.28));
+      bGrad.addColorStop(0.4, spec.tint);
+      bGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = bGrad;
       ctx.strokeStyle = '#64748b';
       ctx.lineWidth = 0.5;
@@ -4879,8 +5347,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.roundRect(-5.6, -7.6, 11.2, 15.2, 1.1);
       ctx.fill();
       ctx.stroke();
+      drawPackagingMaterialFinishOverlay(ctx, -5.6, -7.6, 11.2, 15.2, spec.materialFinish, 1.1);
 
-      // Subtle cross-hatched foil score texture
       ctx.strokeStyle = 'rgba(100, 116, 139, 0.16)';
       ctx.lineWidth = 0.22;
       for (let y = -6.2; y <= 6.2; y += 1.6) {
@@ -4890,11 +5358,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.stroke();
       }
 
-      if (item?.labelColor) {
-        ctx.fillStyle = item.labelColor;
-        ctx.fillRect(-5.3, -7.3, 10.6, 1.25);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-        ctx.fillRect(-3.6, -6.9, 7.2, 0.38);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -5.3, -7.3, 10.6, 1.6, spec, {
+          inkColor: '#0f172a',
+          goldFoil: false,
+          hasBarcode: false,
+          emblem: 'none',
+          cylindrical: false
+        });
       }
 
       const validPills = hasContentsArray
@@ -4905,12 +5376,11 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       for (let r = 0; r < 5; r++) {
         for (let c = 0; c < 2; c++) {
           const px = c === 0 ? -2.4 : 2.4;
-          const py = -4.8 + r * 2.45;
+          const py = -4.6 + r * 2.4;
           if (idx < remCount) {
             const inner = validPills[idx];
             const innerId = inner?.itemId || '';
 
-            // Raised PVC blister pocket shadow
             ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
             ctx.beginPath();
             ctx.ellipse(px + 0.22, py + 0.28, 1.65, 1.08, 0, 0, Math.PI * 2);
@@ -4932,20 +5402,18 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
                 ? '#38bdf8'
                 : innerId.includes('painkiller')
                 ? '#ef4444'
-                : item?.labelColor || '#f8fafc';
+                : spec.labelColor;
               drawLitEllipse(ctx, px, py, 1.48, 0.95, 0, '#ffffff', slotColor, '#334155', undefined, 0.3);
             } else {
               drawItemModel2D(ctx, innerId, px, py, 3.4, inner, true);
             }
 
-            // Dome specular arc
             ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
             ctx.lineWidth = 0.32;
             ctx.beginPath();
             ctx.ellipse(px - 0.35, py - 0.28, 0.85, 0.42, -0.2, Math.PI, Math.PI * 2);
             ctx.stroke();
           } else {
-            // Punctured dark foil cavity with torn silver burr
             ctx.fillStyle = '#334155';
             ctx.beginPath();
             ctx.ellipse(px, py, 1.45, 0.92, 0, 0, Math.PI * 2);
@@ -4961,9 +5429,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           idx++;
         }
       }
-      const isBlisterOpen = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened || (!isEmpty && remCount < 10));
+      const isBlisterOpen = Boolean(spec.isOpen || (!isEmpty && remCount < 10));
       if (isBlisterOpen && itemId !== 'blister_pack_empty') {
-        // Folded peeled foil corner indicating unsealed blister
         ctx.fillStyle = '#e2e8f0';
         ctx.strokeStyle = '#64748b';
         ctx.lineWidth = 0.35;
@@ -4975,6 +5442,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fill();
         ctx.stroke();
       }
+      ctx.restore();
       return true;
     }
 
@@ -4982,14 +5450,32 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'egg_carton_10':
     case 'egg_carton_10_open':
     case 'egg_carton_quail_18': {
-      drawShadow(ctx, 9.6, 4.0, 7.6, 0.26);
       const isQuail = itemId === 'egg_carton_quail_18';
       const isOpen = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened || itemId === 'egg_carton_10_open');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: isQuail ? '#e2e8f0' : '#e7e5e4',
+        accent: isQuail ? '#94a3b8' : '#a8a29e',
+        labelColor: isQuail ? '#0284c7' : '#b45309',
+        labelAccent: '#ca8a04',
+        labelPaper: '#fffbeb',
+        labelStyle: 'classic_crest',
+        labelText: isQuail ? 'ПЕРЕПЕЛ ×18' : 'ЯЙЦА ×10',
+        materialFinish: isQuail ? 'transparent' : 'pulp',
+        closureType: 'snap_lid',
+        capColor: isQuail ? '#94a3b8' : '#a8a29e',
+        size: 'large',
+        isOpen
+      });
+      const scale = getRelativePackagingScale(spec.size, 'large');
+      drawShadow(ctx, 9.6 * scale, 4.0 * scale, 7.6 * scale, 0.26);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const pulpGrad = ctx.createLinearGradient(-8.6, -5.2, 8.6, 5.2);
-      pulpGrad.addColorStop(0.0, item?.containerTintColor || (isQuail ? 'rgba(241, 245, 249, 0.86)' : '#e7e5e4'));
-      pulpGrad.addColorStop(0.55, isQuail ? 'rgba(203, 213, 225, 0.78)' : '#d6d3d1');
-      pulpGrad.addColorStop(1.0, isQuail ? 'rgba(148, 163, 184, 0.78)' : '#a8a29e');
+      const pAlpha = isQuail && spec.materialFinish === 'transparent' ? 0.84 : 1;
+      pulpGrad.addColorStop(0.0, hexToRgba(adjustHex(spec.tint, 0.12), pAlpha));
+      pulpGrad.addColorStop(0.55, hexToRgba(spec.tint, pAlpha * 0.94));
+      pulpGrad.addColorStop(1.0, hexToRgba(spec.accent, pAlpha * 0.94));
       ctx.fillStyle = pulpGrad;
       ctx.strokeStyle = '#78716c';
       ctx.lineWidth = 0.55;
@@ -4997,10 +5483,10 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.roundRect(-8.6, -5.1, 17.2, 10.2, 1.4);
       ctx.fill();
       ctx.stroke();
+      drawPackagingMaterialFinishOverlay(ctx, -8.6, -5.1, 17.2, 10.2, spec.materialFinish, 1.4);
 
-      if (!isOpen) {
+      if (!spec.isOpen) {
         if (isQuail) {
-          // Subtle visible eggs beneath closed clear clamshell lid
           const validEggs = (Array.isArray(item?.contents) ? item.contents : []).filter(
             (inner: any) => inner && inner.itemId && !inner.itemId.startsWith('egg_carton')
           );
@@ -5015,21 +5501,19 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.restore();
           drawGlossBand(ctx, -7.2, -4.5, 2.4, 9.0, 0.32);
         }
-        // Molded carton clasp lugs along front edge
-        ctx.fillStyle = isQuail ? '#94a3b8' : '#a8a29e';
+        ctx.fillStyle = spec.capColor;
         ctx.fillRect(-5.0, 4.2, 2.2, 0.9);
         ctx.fillRect(2.8, 4.2, 2.2, 0.9);
 
-        drawStudioLabelPanel(ctx, -6.2, -3.2, 12.4, 6.4, {
-          paperColor: '#fffbeb',
-          bandColor: item?.labelColor || (isQuail ? '#0284c7' : '#b45309'),
-          accentColor: '#ca8a04',
-          inkColor: '#1c1917',
-          goldFoil: false,
-          hasBarcode: true,
-          emblem: 'circle',
-          cylindrical: false
-        });
+        if (spec.labelStyle !== 'none') {
+          drawAdaptivePackagingLabel(ctx, -6.2, -3.2, 12.4, 6.4, spec, {
+            inkColor: '#1c1917',
+            goldFoil: false,
+            hasBarcode: true,
+            emblem: 'circle',
+            cylindrical: false
+          });
+        }
       } else {
         const maxCells = isQuail ? 18 : 10;
         for (let i = 0; i < maxCells; i++) {
@@ -5067,19 +5551,34 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           drawGlossBand(ctx, -7.2, -4.5, 2.2, 9.0, 0.24);
         }
       }
+      ctx.restore();
       return true;
     }
 
     // Takeout Cardboard Box (Коробочка WOK / попкорн)
     case 'takeout_box_wok': {
-      drawShadow(ctx, 7.0, 3.5, 7.6, 0.26);
-      const isOpen = Boolean(item?.isOpen);
-      const baseHex = item?.containerTintColor || '#b91c1c';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#b91c1c',
+        accent: '#450a0a',
+        labelColor: '#b91c1c',
+        labelAccent: '#ca8a04',
+        labelPaper: '#fef3c7',
+        labelStyle: 'classic_crest',
+        labelText: 'WOK BOX',
+        materialFinish: 'kraft',
+        closureType: 'pagoda_lock',
+        capColor: '#fef3c7',
+        size: 'medium'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      drawShadow(ctx, 7.0 * scale, 3.5 * scale, 7.6 * scale, 0.26);
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const wGrad = ctx.createLinearGradient(-6.8, -5.5, 6.8, 6.8);
-      wGrad.addColorStop(0.0, baseHex);
-      wGrad.addColorStop(0.65, '#991b1b');
-      wGrad.addColorStop(1.0, '#450a0a');
+      wGrad.addColorStop(0.0, spec.tint);
+      wGrad.addColorStop(0.65, adjustHex(spec.tint, -0.2));
+      wGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = wGrad;
       ctx.beginPath();
       ctx.moveTo(-6.8, -5.2);
@@ -5088,8 +5587,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.lineTo(-5.4, 6.8);
       ctx.closePath();
       ctx.fill();
+      drawPackagingMaterialFinishOverlay(ctx, -6.5, -5.2, 13.0, 12.0, spec.materialFinish, 0.5);
 
-      // Origami side pleat crease lines
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
       ctx.lineWidth = 0.45;
       ctx.beginPath();
@@ -5099,18 +5598,17 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.lineTo(4.6, 6.8);
       ctx.stroke();
 
-      drawStudioLabelPanel(ctx, -4.4, -2.5, 8.8, 6.8, {
-        paperColor: item?.labelColor || '#fef3c7',
-        bandColor: baseHex,
-        accentColor: '#ca8a04',
-        inkColor: '#450a0a',
-        goldFoil: true,
-        hasBarcode: true,
-        emblem: 'circle',
-        cylindrical: false
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.4, -2.5, 8.8, 6.8, spec, {
+          inkColor: '#450a0a',
+          goldFoil: true,
+          hasBarcode: true,
+          emblem: 'circle',
+          cylindrical: false
+        });
+      }
 
-      if (isOpen) {
+      if (spec.isOpen) {
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();
         ctx.roundRect(-5.6, -5.2, 11.2, 2.2, 0.5);
@@ -5145,7 +5643,6 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.restore();
         }
       } else {
-        // Interlocking top pagoda flaps
         ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
         ctx.beginPath();
         ctx.moveTo(-6.8, -5.2);
@@ -5153,7 +5650,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.lineTo(6.8, -5.2);
         ctx.closePath();
         ctx.fill();
+        drawPackagingClosureDetail(ctx, -5.6, -5.6, 11.2, spec.closureType, spec.capColor);
       }
+      ctx.restore();
       return true;
     }
 
@@ -5168,14 +5667,31 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'vacuum_pack_small_torn':
     case 'vacuum_pack_medium_torn':
     case 'vacuum_pack_large_torn': {
-      const isLg = itemId.includes('large') || item?.packagingSize === 'large';
-      const isMd = itemId.includes('medium') || itemId === 'pouch_vacuum_sealed' || item?.packagingSize === 'medium';
-      const isMesh = itemId.startsWith('mesh_bag');
-      const w = isLg ? 10.6 : (isMd ? 8.8 : 7.4);
-      const h = isLg ? 14.8 : (isMd ? 12.4 : 10.4);
-      const isOpen = Boolean(item?.isOpen) || itemId.includes('_torn');
+      const defaultSize = itemId.includes('large') ? 'large' : (itemId.includes('medium') || itemId === 'pouch_vacuum_sealed') ? 'medium' : 'small';
+      const baseIsMesh = itemId.startsWith('mesh_bag');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: baseIsMesh ? '#ea580c' : '#e2e8f0',
+        accent: baseIsMesh ? '#c2410c' : '#94a3b8',
+        labelColor: '#991b1b',
+        labelAccent: '#ca8a04',
+        labelPaper: '#f8fafc',
+        labelStyle: baseIsMesh && !item?.labelStyle && !item?.labelColor ? 'none' : 'deli_sticker',
+        materialFinish: baseIsMesh ? 'burlap' : 'transparent',
+        closureType: baseIsMesh ? 'plastic_clip' : 'heat_seal',
+        capColor: '#f8fafc',
+        shape: baseIsMesh ? 'produce_gusset' : 'vacuum_flat',
+        size: defaultSize,
+        isOpen: itemId.includes('_torn')
+      });
+      const scale = getRelativePackagingScale(spec.size, defaultSize);
+      const isLg = defaultSize === 'large';
+      const isMd = defaultSize === 'medium';
+      const isMesh = baseIsMesh || spec.materialFinish === 'burlap' || spec.materialFinish === 'wicker' || spec.shape === 'produce_gusset';
+      const w = (isLg ? 10.6 : (isMd ? 8.8 : 7.4)) * scale;
+      const h = (isLg ? 14.8 : (isMd ? 12.4 : 10.4)) * scale;
+      const isOpen = spec.isOpen;
 
-      drawShadow(ctx, w, h * (isOpen ? 0.25 : 0.35), isOpen ? 5.6 : 8.0, isOpen ? 0.18 : 0.24);
+      drawShadow(ctx, w, h * (isOpen ? 0.25 : 0.35), isOpen ? 5.6 * scale : 8.0 * scale, isOpen ? 0.18 : 0.24);
 
       const validVacuum = (Array.isArray(item?.contents) ? item.contents : []).filter(
         (inner: any) =>
@@ -5192,18 +5708,18 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.roundRect(-w + 0.6, -h / 2 + (isOpen ? 2.2 : 0.8), w * 2 - 1.2, h - (isOpen ? 2.8 : 1.6), 1.0);
         ctx.clip();
         if (validVacuum.length === 1) {
-          drawItemModel2D(ctx, validVacuum[0].itemId, 0, 0.4, 15.5, validVacuum[0], true);
+          drawItemModel2D(ctx, validVacuum[0].itemId, 0, 0.4, 15.5 * scale, validVacuum[0], true);
         } else {
           const vacSlots: Array<[number, number, number]> =
             validVacuum.length === 2
-              ? [[-w * 0.28, -1.2, 10.2], [w * 0.28, 1.5, 10.2]]
+              ? [[-w * 0.28, -1.2 * scale, 10.2 * scale], [w * 0.28, 1.5 * scale, 10.2 * scale]]
               : [
-                  [-w * 0.34, -h * 0.2, 7.8],
-                  [w * 0.34, -h * 0.18, 7.8],
-                  [-w * 0.32, h * 0.16, 7.8],
-                  [w * 0.32, h * 0.18, 7.8],
-                  [0, -h * 0.02, 7.6],
-                  [0, h * 0.28, 7.4]
+                  [-w * 0.34, -h * 0.2, 7.8 * scale],
+                  [w * 0.34, -h * 0.18, 7.8 * scale],
+                  [-w * 0.32, h * 0.16, 7.8 * scale],
+                  [w * 0.32, h * 0.18, 7.8 * scale],
+                  [0, -h * 0.02, 7.6 * scale],
+                  [0, h * 0.28, 7.4 * scale]
                 ];
           const showVac = Math.min(vacSlots.length, validVacuum.length);
           for (let i = 0; i < showVac; i++) {
@@ -5236,10 +5752,10 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.clip();
 
       if (isMesh) {
-        ctx.fillStyle = 'rgba(234, 88, 12, 0.16)';
+        ctx.fillStyle = hexToRgba(spec.tint, 0.16);
         ctx.fillRect(-w, -h / 2, w * 2, h);
         // Diamond mesh weave
-        ctx.strokeStyle = 'rgba(234, 88, 12, 0.62)';
+        ctx.strokeStyle = hexToRgba(spec.tint, 0.62);
         ctx.lineWidth = 0.38;
         for (let d = -w - h; d <= w + h; d += 2.2) {
           ctx.beginPath();
@@ -5253,9 +5769,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         // High-barrier clear vacuum PA/PE film sheen
         const fGrad = ctx.createLinearGradient(-w, -h / 2, w, h / 2);
         fGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.36)');
-        fGrad.addColorStop(0.35, 'rgba(226, 232, 240, 0.14)');
+        fGrad.addColorStop(0.35, hexToRgba(spec.tint, 0.16));
         fGrad.addColorStop(0.65, 'rgba(255, 255, 255, 0.30)');
-        fGrad.addColorStop(1.0, 'rgba(148, 163, 184, 0.25)');
+        fGrad.addColorStop(1.0, hexToRgba(spec.accent, 0.28));
         ctx.fillStyle = fGrad;
         ctx.fillRect(-w, -h / 2, w * 2, h);
 
@@ -5265,21 +5781,21 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.strokeRect(-w + 0.55, -h / 2 + 0.55, w * 2 - 1.1, h - 1.1);
         drawPouchCrinkles(ctx, -w * 0.8, -h * 0.4, w * 1.6, h * 0.8, 37, 0.22);
       }
+      drawPackagingMaterialFinishOverlay(ctx, -w, -h / 2, w * 2, h, spec.materialFinish, isMesh ? 2.2 : 1.0);
       ctx.restore();
 
-      ctx.strokeStyle = isMesh ? 'rgba(234, 88, 12, 0.75)' : 'rgba(148, 163, 184, 0.72)';
+      ctx.strokeStyle = isMesh ? hexToRgba(spec.accent, 0.78) : hexToRgba(spec.accent, 0.72);
       ctx.lineWidth = 0.55;
       traceBag();
       ctx.stroke();
 
+      if (!isOpen && spec.closureType !== 'heat_seal' && spec.closureType !== 'none') {
+        drawPackagingClosureDetail(ctx, -w * 0.72, -h / 2 + 0.8, w * 1.44, spec.closureType, spec.capColor);
+      }
+
       // Deli butcher sticker + barcode
-      if (item?.labelColor || !isMesh) {
-        drawStudioLabelPanel(ctx, -w * 0.55, h * 0.08, w * 1.1, Math.max(3.6, h * 0.28), {
-          paperColor: '#f8fafc',
-          bandColor: item?.labelColor || '#991b1b',
-          accentColor: '#ca8a04',
-          inkColor: '#0f172a',
-          goldFoil: false,
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -w * 0.55, h * 0.08, w * 1.1, Math.max(3.6, h * 0.28), spec, {
           hasBarcode: true,
           emblem: 'none',
           cylindrical: false
@@ -5293,18 +5809,38 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'tray_sealed_food':
     case 'tray_plastic_empty':
     case 'tray_sealed_food_torn': {
-      const isOpen = Boolean(item?.isOpen) || itemId === 'tray_plastic_empty' || itemId === 'tray_sealed_food_torn';
-      drawShadow(ctx, 10.0, isOpen ? 4.5 : 5.0, isOpen ? 7.0 : 8.0, isOpen ? 0.24 : 0.3);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#18181b',
+        accent: '#09090b',
+        labelColor: '#991b1b',
+        labelAccent: '#ca8a04',
+        labelPaper: '#f8fafc',
+        labelStyle: 'deli_sticker',
+        materialFinish: 'glossy',
+        closureType: 'heat_seal',
+        capColor: '#cbd5e1',
+        shape: 'thermo_tray',
+        size: 'medium',
+        isOpen: itemId === 'tray_plastic_empty' || itemId === 'tray_sealed_food_torn'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      const isOpen = spec.isOpen;
+      drawShadow(ctx, 10.0 * scale, (isOpen ? 4.5 : 5.0) * scale, (isOpen ? 7.0 : 8.0) * scale, isOpen ? 0.24 : 0.3);
 
-      const trayHex = item?.containerTintColor || '#18181b';
+      ctx.save();
+      ctx.scale(scale, scale);
+
+      const trayHex = spec.tint;
       const trayGrad = ctx.createLinearGradient(-9.5, -6.5, 9.5, 6.5);
-      trayGrad.addColorStop(0.0, '#3f3f46');
+      trayGrad.addColorStop(0.0, adjustHex(trayHex, 0.2));
       trayGrad.addColorStop(0.5, trayHex);
-      trayGrad.addColorStop(1.0, '#09090b');
+      trayGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = trayGrad;
       ctx.beginPath();
       ctx.roundRect(-9.5, -6.5, 19.0, 13.0, 1.8);
       ctx.fill();
+
+      drawPackagingMaterialFinishOverlay(ctx, -9.5, -6.5, 19.0, 13.0, spec.materialFinish, 1.8);
 
       // Thermoformed rim highlight bevel
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
@@ -5313,7 +5849,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.roundRect(-9.1, -6.1, 18.2, 12.2, 1.5);
       ctx.stroke();
 
-      ctx.fillStyle = '#09090b';
+      ctx.fillStyle = adjustHex(trayHex, -0.42);
       ctx.beginPath();
       ctx.roundRect(-8.2, -5.2, 16.4, 10.4, 1.2);
       ctx.fill();
@@ -5376,6 +5912,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.beginPath();
         ctx.roundRect(-8.2, -5.2, 16.4, 10.4, 1.2);
         ctx.fill();
+        if (spec.closureType !== 'heat_seal' && spec.closureType !== 'none') {
+          drawPackagingClosureDetail(ctx, -7.8, -5.6, 15.6, spec.closureType, spec.capColor);
+        }
       } else {
         // Curled peeled-back cellophane corner
         ctx.fillStyle = 'rgba(241, 245, 249, 0.34)';
@@ -5392,16 +5931,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
 
       // Deli label sticker on tray corner
-      drawStudioLabelPanel(ctx, 2.0, 1.2, 5.8, 3.8, {
-        paperColor: '#f8fafc',
-        bandColor: item?.labelColor || '#991b1b',
-        accentColor: '#ca8a04',
-        inkColor: '#0f172a',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'none',
-        cylindrical: false
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, 2.0, 1.2, 5.8, 3.8, spec, {
+          hasBarcode: true,
+          emblem: 'none',
+          cylindrical: false
+        });
+      }
+      ctx.restore();
       return true;
     }
 
@@ -5409,16 +5946,34 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'pouch_sealed_snack':
     case 'pouch_torn_snack':
     case 'pouch_sealed_snack_torn': {
-      const isOpen = Boolean(item?.isOpen) || itemId === 'pouch_torn_snack' || itemId === 'pouch_sealed_snack_torn';
-      const baseTint = item?.containerTintColor || '#b45309';
-      const bandColor = item?.labelColor || '#1e293b';
-      drawShadow(ctx, isOpen ? 7.5 : 8.0, isOpen ? 3.0 : 3.5, isOpen ? 6.0 : 7.5, isOpen ? 0.2 : 0.25);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#b45309',
+        accent: '#475569',
+        labelColor: '#1e293b',
+        labelAccent: '#f59e0b',
+        labelPaper: '#f8fafc',
+        labelStyle: 'minimal_band',
+        materialFinish: 'matte',
+        closureType: 'zip_lock',
+        capColor: '#cbd5e1',
+        shape: 'doypack',
+        size: 'medium',
+        isOpen: itemId === 'pouch_torn_snack' || itemId === 'pouch_sealed_snack_torn'
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      const isOpen = spec.isOpen;
+      const baseTint = spec.tint;
+      const bandColor = spec.labelColor;
+      drawShadow(ctx, (isOpen ? 7.5 : 8.0) * scale, (isOpen ? 3.0 : 3.5) * scale, (isOpen ? 6.0 : 7.5) * scale, isOpen ? 0.2 : 0.25);
+
+      ctx.save();
+      ctx.scale(scale, scale);
 
       const pouchGrad = ctx.createLinearGradient(-6.2, -7.5, 6.2, 7.5);
-      pouchGrad.addColorStop(0.0, '#f8fafc');
-      pouchGrad.addColorStop(0.25, baseTint);
-      pouchGrad.addColorStop(0.85, baseTint);
-      pouchGrad.addColorStop(1.0, '#475569');
+      pouchGrad.addColorStop(0.0, adjustHex(baseTint, 0.42));
+      pouchGrad.addColorStop(0.28, baseTint);
+      pouchGrad.addColorStop(0.84, baseTint);
+      pouchGrad.addColorStop(1.0, spec.accent);
 
       if (!isOpen) {
         ctx.fillStyle = pouchGrad;
@@ -5426,20 +5981,15 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.roundRect(-6.0, -7.5, 12.0, 15.0, 1.2);
         ctx.fill();
 
+        drawPackagingMaterialFinishOverlay(ctx, -6.0, -7.5, 12.0, 15.0, spec.materialFinish, 1.2);
         drawCrimpedSeal(ctx, -6.0, -7.5, 12.0, 1.5, bandColor, true, 0.72);
-        // Tear notch & zip-lock track
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-        ctx.lineWidth = 0.3;
-        ctx.beginPath();
-        ctx.moveTo(-5.8, -5.5);
-        ctx.lineTo(5.8, -5.5);
-        ctx.stroke();
+        drawPackagingClosureDetail(ctx, -5.8, -5.5, 11.6, spec.closureType, spec.capColor);
 
         drawFilmWindow(
           ctx,
           () => {
             ctx.beginPath();
-            ctx.ellipse(0, 0.6, 4.1, 3.0, 0, 0, Math.PI * 2);
+            ctx.ellipse(0, 0.2, 4.1, 2.8, 0, 0, Math.PI * 2);
           },
           () => {
             const validSnack = (Array.isArray(item?.contents) ? item.contents : []).filter(
@@ -5451,17 +6001,17 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
                 !inner.itemId.startsWith('pouch_torn_snack')
             );
             if (validSnack.length === 1) {
-              drawItemModel2D(ctx, validSnack[0].itemId, 0, 0.6, 12.5, validSnack[0], true);
+              drawItemModel2D(ctx, validSnack[0].itemId, 0, 0.2, 12.0, validSnack[0], true);
             } else if (validSnack.length > 1) {
               const snackSlots: Array<[number, number, number]> =
                 validSnack.length === 2
-                  ? [[-1.6, 0.5, 8.2], [1.6, 0.7, 8.2]]
+                  ? [[-1.6, 0.1, 8.2], [1.6, 0.3, 8.2]]
                   : [
-                      [-1.8, -0.3, 6.8],
-                      [1.8, -0.2, 6.8],
-                      [-1.5, 1.7, 6.8],
-                      [1.6, 1.6, 6.8],
-                      [0, 0.6, 7.0]
+                      [-1.8, -0.7, 6.8],
+                      [1.8, -0.6, 6.8],
+                      [-1.5, 1.3, 6.8],
+                      [1.6, 1.2, 6.8],
+                      [0, 0.2, 7.0]
                     ];
               const showSnack = Math.min(snackSlots.length, validSnack.length);
               for (let i = 0; i < showSnack; i++) {
@@ -5476,7 +6026,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         );
 
         drawPouchCrinkles(ctx, -5.4, -5.0, 10.8, 11.5, 43, 0.2);
-        drawMicroBarcode(ctx, 1.8, 5.2, 3.4, 1.3);
+        if (spec.labelStyle !== 'none') {
+          drawAdaptivePackagingLabel(ctx, -5.3, 3.8, 10.6, 3.0, spec, {
+            hasBarcode: true,
+            emblem: 'none',
+            cylindrical: true
+          });
+        }
+        ctx.restore();
         return true;
       }
 
@@ -5493,6 +6050,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.closePath();
       ctx.fill();
 
+      drawPackagingMaterialFinishOverlay(ctx, -5.8, -5.0, 11.6, 12.2, spec.materialFinish, 0.8);
+
       // Inner aluminum barrier rim
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
@@ -5506,7 +6065,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx,
         () => {
           ctx.beginPath();
-          ctx.ellipse(0, 1.4, 3.8, 2.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, 1.0, 3.8, 2.4, 0, 0, Math.PI * 2);
         },
         () => {
           const validSnack = (Array.isArray(item?.contents) ? item.contents : []).filter(
@@ -5518,17 +6077,17 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
               !inner.itemId.startsWith('pouch_torn_snack')
           );
           if (validSnack.length === 1) {
-            drawItemModel2D(ctx, validSnack[0].itemId, 0, 1.4, 11, validSnack[0], true);
+            drawItemModel2D(ctx, validSnack[0].itemId, 0, 1.0, 11, validSnack[0], true);
           } else if (validSnack.length > 1) {
             const snackSlots: Array<[number, number, number]> =
               validSnack.length === 2
-                ? [[-1.5, 1.3, 7.4], [1.5, 1.5, 7.4]]
+                ? [[-1.5, 0.9, 7.4], [1.5, 1.1, 7.4]]
                 : [
-                    [-1.7, 0.6, 6.0],
-                    [1.7, 0.7, 6.0],
-                    [-1.4, 2.2, 6.0],
-                    [1.5, 2.1, 6.0],
-                    [0, 1.4, 6.2]
+                    [-1.7, 0.2, 6.0],
+                    [1.7, 0.3, 6.0],
+                    [-1.4, 1.8, 6.0],
+                    [1.5, 1.7, 6.0],
+                    [0, 1.0, 6.2]
                   ];
             const showSnack = Math.min(snackSlots.length, validSnack.length);
             for (let i = 0; i < showSnack; i++) {
@@ -5543,9 +6102,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       );
 
       drawPouchCrinkles(ctx, -5.2, -3.0, 10.4, 9.2, 47, 0.22);
-      ctx.fillStyle = bandColor;
-      ctx.fillRect(-5.8, 4.6, 11.6, 1.6);
-      drawMicroBarcode(ctx, 1.8, 4.8, 3.2, 1.15);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -5.2, 4.0, 10.4, 2.7, spec, {
+          hasBarcode: true,
+          emblem: 'none',
+          cylindrical: true
+        });
+      }
+      ctx.restore();
       return true;
     }
 
@@ -5554,12 +6118,32 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'pelmeni_pack':
     case 'pelmeni_pack_large':
     case 'pelmeni_pack_box': {
-      const isBox = itemId === 'pelmeni_pack_box' || item?.packagingShapeNameRu?.toLowerCase().includes('короб') || item?.packagingShapeNameRu?.toLowerCase().includes('пачка');
-      const sz = item?.packagingSize || (itemId.includes('small') ? 'small' : itemId.includes('large') ? 'large' : 'medium');
-      const scale = sz === 'mini' ? 0.8 : sz === 'small' ? 0.9 : sz === 'large' ? 1.12 : 1.0;
-      const isOpen = Boolean(item?.isOpen);
-      const labelColor = item?.labelColor || '#991b1b';
-      const bodyTint = item?.containerTintColor || (isBox ? '#fffbeb' : '#f8fafc');
+      const defaultSize = itemId.includes('small') ? 'small' : itemId.includes('large') ? 'large' : 'medium';
+      const baseIsBox = itemId === 'pelmeni_pack_box';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: baseIsBox ? '#fffbeb' : '#f8fafc',
+        accent: '#94a3b8',
+        labelColor: '#991b1b',
+        labelAccent: '#ca8a04',
+        labelPaper: '#fffbeb',
+        labelStyle: 'classic_crest',
+        materialFinish: baseIsBox ? 'kraft' : 'glossy',
+        closureType: baseIsBox ? 'tuck_flap' : 'plastic_clip',
+        capColor: '#991b1b',
+        shape: baseIsBox ? 'carton_box' : 'clip_sack',
+        size: defaultSize,
+        isOpen: false
+      });
+      const isBox =
+        spec.shape === 'carton_box' ||
+        (!item?.packagingShape &&
+          (baseIsBox ||
+            item?.packagingShapeNameRu?.toLowerCase().includes('короб') ||
+            item?.packagingShapeNameRu?.toLowerCase().includes('пачка')));
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      const isOpen = spec.isOpen;
+      const labelColor = spec.labelColor;
+      const bodyTint = spec.tint;
       const hasContents = Boolean(item?.contents && item.contents.length > 0);
 
       drawShadow(ctx, 7.8 * scale, 3.2 * scale, 7.8 * scale, 0.25);
@@ -5568,34 +6152,34 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
       if (isBox) {
         const bGrad = ctx.createLinearGradient(-6.4, -7.2, 6.4, 7.2);
-        bGrad.addColorStop(0.0, '#ffffff');
+        bGrad.addColorStop(0.0, adjustHex(bodyTint, 0.35));
         bGrad.addColorStop(0.6, bodyTint);
-        bGrad.addColorStop(1.0, '#e2e8f0');
+        bGrad.addColorStop(1.0, spec.accent);
         ctx.fillStyle = bGrad;
-        ctx.strokeStyle = '#94a3b8';
+        ctx.strokeStyle = adjustHex(spec.accent, -0.2);
         ctx.lineWidth = 0.55;
         ctx.beginPath();
         ctx.roundRect(-6.4, -7.2, 12.8, 14.4, 0.9);
         ctx.fill();
         ctx.stroke();
 
+        drawPackagingMaterialFinishOverlay(ctx, -6.4, -7.2, 12.8, 14.4, spec.materialFinish, 0.9);
+
         // Editorial header band with gold trim
-        drawStudioLabelPanel(ctx, -6.1, -6.9, 12.2, 4.4, {
-          paperColor: '#fffbeb',
-          bandColor: labelColor,
-          accentColor: '#ca8a04',
-          inkColor: '#1e293b',
-          goldFoil: true,
-          hasBarcode: false,
-          emblem: 'crest',
-          cylindrical: false
-        });
+        if (spec.labelStyle !== 'none') {
+          drawAdaptivePackagingLabel(ctx, -6.1, -6.9, 12.2, 4.4, spec, {
+            goldFoil: true,
+            hasBarcode: false,
+            emblem: 'crest',
+            cylindrical: false
+          });
+        }
 
         if (isOpen) {
           ctx.fillStyle = '#0f172a';
           ctx.fillRect(-5.4, -7.2, 10.8, 1.5);
           ctx.fillStyle = bodyTint;
-          ctx.strokeStyle = '#94a3b8';
+          ctx.strokeStyle = spec.accent;
           ctx.lineWidth = 0.45;
           ctx.beginPath();
           ctx.moveTo(-5.4, -7.2);
@@ -5605,6 +6189,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
+        } else if (spec.closureType !== 'none') {
+          drawPackagingClosureDetail(ctx, -5.6, -7.0, 11.2, spec.closureType, spec.capColor);
         }
 
         drawFilmWindow(
@@ -5632,9 +6218,11 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           '#0f172a'
         );
 
-        ctx.fillStyle = labelColor;
-        ctx.fillRect(-6.1, 5.2, 12.2, 1.7);
-        drawMicroBarcode(ctx, 2.0, 5.4, 3.6, 1.25);
+        if (spec.labelStyle !== 'none') {
+          ctx.fillStyle = labelColor;
+          ctx.fillRect(-6.1, 5.2, 12.2, 1.7);
+          drawMicroBarcode(ctx, 2.0, 5.4, 3.6, 1.25);
+        }
         ctx.restore();
         return true;
       }
@@ -5642,11 +6230,11 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       // Classic Gathered Clip-Top Polymer Pelmeni Bag
       if (!isOpen) {
         const topGrad = ctx.createLinearGradient(-3.4, -8.5, 3.4, -4.8);
-        topGrad.addColorStop(0.0, '#ffffff');
+        topGrad.addColorStop(0.0, adjustHex(bodyTint, 0.4));
         topGrad.addColorStop(0.5, bodyTint);
-        topGrad.addColorStop(1.0, '#94a3b8');
+        topGrad.addColorStop(1.0, spec.accent);
         ctx.fillStyle = topGrad;
-        ctx.strokeStyle = '#94a3b8';
+        ctx.strokeStyle = spec.accent;
         ctx.lineWidth = 0.45;
         ctx.beginPath();
         ctx.moveTo(-1.4, -4.8);
@@ -5671,12 +6259,12 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
       const bagTop = isOpen ? -5.8 : -4.8;
       const bagGrad = ctx.createLinearGradient(-6.8, bagTop, 6.8, 7.4);
-      bagGrad.addColorStop(0.0, '#ffffff');
+      bagGrad.addColorStop(0.0, adjustHex(bodyTint, 0.35));
       bagGrad.addColorStop(0.45, bodyTint);
-      bagGrad.addColorStop(1.0, '#94a3b8');
+      bagGrad.addColorStop(1.0, spec.accent);
 
       ctx.fillStyle = bagGrad;
-      ctx.strokeStyle = '#64748b';
+      ctx.strokeStyle = adjustHex(spec.accent, -0.2);
       ctx.lineWidth = 0.5;
       ctx.beginPath();
       if (!isOpen) {
@@ -5699,8 +6287,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fill();
       ctx.stroke();
 
+      drawPackagingMaterialFinishOverlay(ctx, -6.8, bagTop, 13.6, 7.4 - bagTop, spec.materialFinish, 2.0);
+
       if (!isOpen) {
-        drawCrimpedSeal(ctx, -2.3, -5.5, 4.6, 1.45, labelColor, true, 0.72);
+        if (spec.closureType === 'crimped_seam' || spec.closureType === 'heat_seal') {
+          drawCrimpedSeal(ctx, -2.3, -5.5, 4.6, 1.45, spec.capColor || labelColor, true, 0.72);
+        } else if (spec.closureType !== 'none') {
+          drawPackagingClosureDetail(ctx, -2.4, -4.8, 4.8, spec.closureType, spec.capColor || labelColor);
+        }
       } else {
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();
@@ -5708,16 +6302,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fill();
       }
 
-      drawStudioLabelPanel(ctx, -5.3, -3.5, 10.6, 3.2, {
-        paperColor: '#fffbeb',
-        bandColor: labelColor,
-        accentColor: '#ca8a04',
-        inkColor: '#1e293b',
-        goldFoil: true,
-        hasBarcode: false,
-        emblem: 'crest',
-        cylindrical: true
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -5.3, -3.5, 10.6, 3.2, spec, {
+          goldFoil: true,
+          hasBarcode: false,
+          emblem: 'crest',
+          cylindrical: true
+        });
+      }
 
       drawFilmWindow(
         ctx,
@@ -5745,7 +6337,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       );
 
       drawPouchCrinkles(ctx, -5.6, -1.5, 11.2, 8.2, 53, 0.22);
-      drawMicroBarcode(ctx, 1.6, 5.5, 3.4, 1.15);
+      if (spec.labelStyle !== 'none') {
+        drawMicroBarcode(ctx, 1.6, 5.5, 3.4, 1.15);
+      }
       ctx.restore();
       return true;
     }
@@ -5761,10 +6355,6 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.save();
       const basePkgId = itemId.replace(/_open$/, '');
       const fs = item?.fluidStorage;
-      const isOpen =
-        itemId.endsWith('_open') ||
-        Boolean(item?.isOpen) ||
-        Boolean(fs?.attributes?.isOpened);
       const hasFill = Boolean(fs && fs.liquidId && fs.currentMl > 0);
       const liqId = fs?.liquidId as LiquidId | undefined;
       const liqDef = liqId ? LIQUID_REGISTRY[liqId] : undefined;
@@ -5794,7 +6384,32 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         if (liqId === 'quinoa' || liqId === 'grain_oats' || liqId === 'grain_spelt') return '#15803d';
         return '#b45309';
       };
-      const bandColor = getRetailBandColor();
+
+      const defaultSize = basePkgId === 'grain_pack_pouch' ? 'large' : 'medium';
+      const baseIsBox = basePkgId === 'grain_pack_box';
+      const baseIsLong = basePkgId === 'pasta_pack_long';
+      const baseIsPastaBag = basePkgId === 'pasta_pack_bag';
+      const defaultBand = getRetailBandColor();
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: baseIsBox ? '#fef3c7' : baseIsPastaBag || baseIsLong ? '#fef9c3' : '#fef3c7',
+        accent: baseIsBox ? '#b09975' : baseIsPastaBag || baseIsLong ? '#94a3b8' : '#d6c3a5',
+        labelColor: defaultBand,
+        labelAccent: '#eab308',
+        labelPaper: '#fffbeb',
+        labelStyle: baseIsBox ? 'botanical' : baseIsPastaBag || baseIsLong ? 'classic_crest' : 'kraft_stamp',
+        materialFinish: baseIsBox ? 'matte' : 'transparent',
+        closureType: baseIsBox ? 'tuck_flap' : baseIsPastaBag || baseIsLong ? 'crimped_seam' : 'heat_seal',
+        capColor: defaultBand,
+        shape: baseIsBox ? 'carton_box' : baseIsLong ? 'flow_bar' : 'pillow',
+        size: defaultSize,
+        isOpen: itemId.endsWith('_open') || Boolean(fs?.attributes?.isOpened)
+      });
+      const scale = getRelativePackagingScale(spec.size, defaultSize);
+      const isOpen = spec.isOpen;
+      const bandColor = spec.labelColor;
+      const isBox = spec.shape === 'carton_box';
+      const isLong = !isBox && spec.shape === 'flow_bar';
+      ctx.scale(scale, scale);
 
       // Helper to render realistic pasta or granular grains inside any clipped window region
       const drawDryGoodsInsideWindow = (wx: number, wy: number, ww: number, wh: number) => {
@@ -6048,7 +6663,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         }
       };
 
-      if (basePkgId === 'pasta_pack_long') {
+      if (isLong) {
         // Tall slender clear grocery sleeve for spaghetti / soba
         drawShadow(ctx, 4.6, 2.0, 7.6, 0.22);
         const w = 7.2;
@@ -6058,11 +6673,11 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
         // Outer clear polypropylene sleeve
         const sleeveGrad = ctx.createLinearGradient(left, top, left + w, top);
-        sleeveGrad.addColorStop(0.0, 'rgba(241, 245, 249, 0.72)');
+        sleeveGrad.addColorStop(0.0, hexToRgba(spec.tint, 0.72));
         sleeveGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.38)');
-        sleeveGrad.addColorStop(1.0, 'rgba(148, 163, 184, 0.68)');
+        sleeveGrad.addColorStop(1.0, hexToRgba(spec.accent, 0.68));
         ctx.fillStyle = sleeveGrad;
-        ctx.strokeStyle = '#64748b';
+        ctx.strokeStyle = adjustHex(spec.accent, -0.2);
         ctx.lineWidth = 0.48;
         ctx.beginPath();
         ctx.roundRect(left, top + (isOpen ? 1.4 : 0.8), w, h - (isOpen ? 2.2 : 1.6), 0.7);
@@ -6081,30 +6696,34 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           '#1e293b'
         );
 
+        drawPackagingMaterialFinishOverlay(ctx, left, top + 1.0, w, h - 2.0, spec.materialFinish, 0.7);
+
         // Top & bottom seals (or torn top if opened)
         if (!isOpen) {
-          drawCrimpedSeal(ctx, left - 0.15, top, w + 0.3, 1.25, bandColor, true, 0.8);
+          if (spec.closureType === 'crimped_seam' || spec.closureType === 'heat_seal') {
+            drawCrimpedSeal(ctx, left - 0.15, top, w + 0.3, 1.25, spec.capColor || bandColor, true, 0.8);
+          } else if (spec.closureType !== 'none') {
+            drawPackagingClosureDetail(ctx, left, top + 0.6, w, spec.closureType, spec.capColor);
+          }
         } else {
           ctx.fillStyle = '#0f172a';
           ctx.beginPath();
           ctx.ellipse(0, top + 1.5, w * 0.42, 0.65, 0, 0, Math.PI * 2);
           ctx.fill();
         }
-        drawCrimpedSeal(ctx, left - 0.15, top + h - 1.15, w + 0.3, 1.15, bandColor, true, 0.8);
+        drawCrimpedSeal(ctx, left - 0.15, top + h - 1.15, w + 0.3, 1.15, spec.capColor || bandColor, true, 0.8);
 
         // Center branded wrap-around sleeve label
-        drawStudioLabelPanel(ctx, left - 0.05, -2.6, w + 0.1, 4.9, {
-          paperColor: '#fffbeb',
-          bandColor,
-          accentColor: '#eab308',
-          inkColor: '#0f172a',
-          goldFoil: true,
-          hasBarcode: false,
-          emblem: 'crest',
-          cylindrical: true
-        });
-        drawMicroBarcode(ctx, -1.6, 0.9, 3.2, 0.95);
-      } else if (basePkgId === 'grain_pack_box') {
+        if (spec.labelStyle !== 'none') {
+          drawAdaptivePackagingLabel(ctx, left - 0.05, -2.6, w + 0.1, 4.9, spec, {
+            goldFoil: true,
+            hasBarcode: false,
+            emblem: 'crest',
+            cylindrical: true
+          });
+          drawMicroBarcode(ctx, -1.6, 0.9, 3.2, 0.95);
+        }
+      } else if (isBox) {
         // Upright retail cardboard box with viewing window & pour flap
         drawShadow(ctx, 6.2, 2.4, 7.2, 0.24);
         const bw = 10.6;
@@ -6114,8 +6733,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
         // Top open flap or sealed box lid
         if (isOpen) {
-          ctx.fillStyle = '#e7d5b8';
-          ctx.strokeStyle = '#78350f';
+          ctx.fillStyle = adjustHex(spec.tint, -0.08);
+          ctx.strokeStyle = adjustHex(spec.accent, -0.3);
           ctx.lineWidth = 0.45;
           ctx.beginPath();
           ctx.moveTo(bx + 0.3, by);
@@ -6132,31 +6751,33 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
         // Main carton body
         const boxGrad = ctx.createLinearGradient(bx, by, bx + bw, by);
-        boxGrad.addColorStop(0.0, '#f5ebdc');
-        boxGrad.addColorStop(0.76, '#efe1c6');
-        boxGrad.addColorStop(0.78, '#cbb694');
-        boxGrad.addColorStop(1.0, '#b09975');
+        boxGrad.addColorStop(0.0, adjustHex(spec.tint, 0.24));
+        boxGrad.addColorStop(0.76, spec.tint);
+        boxGrad.addColorStop(0.78, spec.accent);
+        boxGrad.addColorStop(1.0, adjustHex(spec.accent, -0.22));
         ctx.fillStyle = boxGrad;
-        ctx.strokeStyle = '#78350f';
+        ctx.strokeStyle = adjustHex(spec.accent, -0.32);
         ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.roundRect(bx, by, bw, bh, 0.65);
         ctx.fill();
         ctx.stroke();
 
-        // Top branded header stripe
-        ctx.fillStyle = bandColor;
-        ctx.beginPath();
-        ctx.roundRect(bx + 0.25, by + 0.25, bw * 0.74, 3.4, [0.45, 0.1, 0, 0]);
-        ctx.fill();
+        drawPackagingMaterialFinishOverlay(ctx, bx, by, bw, bh, spec.materialFinish, 0.65);
 
-        // Gold foil hairline & wheat emblem on header
-        ctx.fillStyle = '#fde047';
-        ctx.fillRect(bx + 0.55, by + 3.1, bw * 0.68, 0.35);
-        ctx.fillStyle = '#fffbeb';
-        ctx.fillRect(bx + 1.1, by + 1.0, bw * 0.48, 0.65);
-        ctx.fillStyle = 'rgba(255,255,255,0.68)';
-        ctx.fillRect(bx + 1.1, by + 2.0, bw * 0.34, 0.45);
+        if (!isOpen && spec.closureType !== 'none') {
+          drawPackagingClosureDetail(ctx, bx + 0.4, by + 0.25, bw - 0.8, spec.closureType, spec.capColor);
+        }
+
+        // Top branded header label
+        if (spec.labelStyle !== 'none') {
+          drawAdaptivePackagingLabel(ctx, bx + 0.25, by + 0.25, bw * 0.74, 3.4, spec, {
+            goldFoil: true,
+            hasBarcode: false,
+            emblem: 'leaf',
+            cylindrical: false
+          });
+        }
 
         // Die-cut clear front viewing window showing grains/oats/quinoa/tagliatelle
         const winX = bx + 0.9;
@@ -6175,12 +6796,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         );
 
         // Side panel detail & micro barcode at bottom
-        ctx.fillStyle = 'rgba(120, 53, 15, 0.18)';
+        ctx.fillStyle = hexToRgba(bandColor, 0.18);
         ctx.fillRect(bx + bw * 0.79, by + 1.4, bw * 0.16, 4.5);
-        drawMicroBarcode(ctx, bx + 1.0, by + bh - 1.85, 3.5, 1.15);
+        if (spec.labelStyle !== 'none') {
+          drawMicroBarcode(ctx, bx + 1.0, by + bh - 1.85, 3.5, 1.15);
+        }
       } else {
         // Retail pillow pouch (`grain_pack_pouch`) or pasta retail bag (`pasta_pack_bag`)
-        const isPastaBag = basePkgId === 'pasta_pack_bag';
+        const isPastaBag = baseIsPastaBag || (!baseIsBox && !isLong && liqId === 'pasta');
         drawShadow(ctx, 6.4, 2.5, 7.2, 0.22);
         const pw = isPastaBag ? 11.4 : 10.8;
         const ph = 14.2;
@@ -6189,13 +6812,13 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
         const bodyGrad = ctx.createLinearGradient(px, py, px + pw, py);
         if (isPastaBag) {
-          bodyGrad.addColorStop(0.0, 'rgba(248, 250, 252, 0.82)');
+          bodyGrad.addColorStop(0.0, hexToRgba(spec.tint, 0.82));
           bodyGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.48)');
-          bodyGrad.addColorStop(1.0, 'rgba(148, 163, 184, 0.72)');
+          bodyGrad.addColorStop(1.0, hexToRgba(spec.accent, 0.72));
         } else {
-          bodyGrad.addColorStop(0.0, '#fffbeb');
-          bodyGrad.addColorStop(0.55, '#fef3c7');
-          bodyGrad.addColorStop(1.0, '#d6c3a5');
+          bodyGrad.addColorStop(0.0, adjustHex(spec.tint, 0.3));
+          bodyGrad.addColorStop(0.55, spec.tint);
+          bodyGrad.addColorStop(1.0, spec.accent);
         }
         ctx.fillStyle = bodyGrad;
         ctx.strokeStyle = isPastaBag ? '#64748b' : '#92400e';
@@ -6207,14 +6830,18 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
         // Top & bottom crimped seals (or jagged open top)
         if (!isOpen) {
-          drawCrimpedSeal(ctx, px + 0.1, py, pw - 0.2, 1.3, bandColor, true, 0.76);
+          if (spec.closureType === 'crimped_seam' || spec.closureType === 'heat_seal') {
+            drawCrimpedSeal(ctx, px + 0.1, py, pw - 0.2, 1.3, spec.capColor || bandColor, true, 0.76);
+          } else if (spec.closureType !== 'none') {
+            drawPackagingClosureDetail(ctx, px + 0.2, py + 0.7, pw - 0.4, spec.closureType, spec.capColor);
+          }
         } else {
           ctx.fillStyle = '#0f172a';
           ctx.beginPath();
           ctx.ellipse(0, py + 1.65, pw * 0.41, 0.8, 0, 0, Math.PI * 2);
           ctx.fill();
         }
-        drawCrimpedSeal(ctx, px + 0.1, py + ph - 1.25, pw - 0.2, 1.25, bandColor, true, 0.76);
+        drawCrimpedSeal(ctx, px + 0.1, py + ph - 1.25, pw - 0.2, 1.25, spec.capColor || bandColor, true, 0.76);
 
         // Large transparent window showing grains or shaped pasta
         const winX = px + 0.9;
@@ -6233,20 +6860,20 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           '#1e293b'
         );
 
+        drawPackagingMaterialFinishOverlay(ctx, px, py + 1.0, pw, ph - 2.0, spec.materialFinish, 1.35);
+
         // Branded retail label band (upper header for grains, bold middle/top banner for pasta)
-        drawStudioLabelPanel(ctx, px + 0.5, isPastaBag ? py + 1.7 : py + 1.5, pw - 1.0, 3.3, {
-          paperColor: '#fffbeb',
-          bandColor,
-          accentColor: '#eab308',
-          inkColor: '#0f172a',
-          goldFoil: true,
-          hasBarcode: false,
-          emblem: isPastaBag ? 'crest' : 'leaf',
-          cylindrical: true
-        });
+        if (spec.labelStyle !== 'none') {
+          drawAdaptivePackagingLabel(ctx, px + 0.5, isPastaBag ? py + 1.7 : py + 1.5, pw - 1.0, 3.3, spec, {
+            goldFoil: true,
+            hasBarcode: false,
+            emblem: isPastaBag ? 'crest' : 'leaf',
+            cylindrical: true
+          });
+          drawMicroBarcode(ctx, 1.1, py + ph - 2.65, 3.5, 1.1);
+        }
 
         drawPouchCrinkles(ctx, px + 0.4, py + 1.6, pw - 0.8, ph - 3.2, isPastaBag ? 41 : 29, 0.22);
-        drawMicroBarcode(ctx, 1.1, py + ph - 2.65, 3.5, 1.1);
       }
 
       ctx.restore();
@@ -6260,14 +6887,30 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'detergent_box_open': {
       ctx.save();
       const fs = item?.fluidStorage;
-      const isOpen = Boolean(itemId.endsWith('_open') || item?.isOpen || fs?.attributes?.isOpened);
       const hasFill = Boolean(fs && fs.liquidId && fs.currentMl > 0);
       const fillFrac = hasFill && fs ? Math.min(1, Math.max(0.14, fs.currentMl / (fs.maxMl || 900))) : 0;
       const primaryColor = fs?.attributes?.customColor || '#eff6ff';
-      const brandColor = fs?.attributes?.secondaryColor || '#0284c7';
-      const isEco = brandColor === '#65a30d';
+      const defaultBrand = fs?.attributes?.secondaryColor || '#0284c7';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: defaultBrand === '#65a30d' ? '#fefce8' : '#f0f9ff',
+        accent: '#38bdf8',
+        labelColor: defaultBrand,
+        labelAccent: '#f43f5e',
+        labelPaper: '#ffffff',
+        labelStyle: 'stripe_modern',
+        materialFinish: 'matte',
+        closureType: 'tuck_flap',
+        capColor: defaultBrand,
+        shape: 'carton_box',
+        size: 'medium',
+        isOpen: itemId.endsWith('_open') || Boolean(fs?.attributes?.isOpened)
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      const isOpen = spec.isOpen;
+      const brandColor = spec.labelColor;
 
-      drawShadow(ctx, 6.4, 2.4, 7.6, 0.24);
+      drawShadow(ctx, 6.4 * scale, 2.4 * scale, 7.6 * scale, 0.24);
+      ctx.scale(scale, scale);
       const bw = 11.4;
       const bh = 14.2;
       const bx = -bw / 2;
@@ -6275,7 +6918,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
       // Top open spout flap when opened
       if (isOpen) {
-        ctx.fillStyle = '#e2e8f0';
+        ctx.fillStyle = adjustHex(spec.tint, -0.08);
         ctx.strokeStyle = '#334155';
         ctx.lineWidth = 0.45;
         ctx.beginPath();
@@ -6289,8 +6932,8 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
       // Main carton body (front + side depth face)
       const frontGrad = ctx.createLinearGradient(bx, by, bx + bw * 0.76, by + bh);
-      frontGrad.addColorStop(0.0, isEco ? '#fefce8' : '#f8fafc');
-      frontGrad.addColorStop(1.0, isEco ? '#ecfccb' : '#e0f2fe');
+      frontGrad.addColorStop(0.0, adjustHex(spec.tint, 0.25));
+      frontGrad.addColorStop(1.0, spec.tint);
       ctx.fillStyle = frontGrad;
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 0.5;
@@ -6299,29 +6942,32 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fill();
       ctx.stroke();
 
+      drawPackagingMaterialFinishOverlay(ctx, bx, by, bw, bh, spec.materialFinish, 0.65);
+
       // Side bevel
-      ctx.fillStyle = brandColor;
-      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = spec.accent;
+      ctx.globalAlpha = 0.26;
       ctx.fillRect(bx + bw * 0.76, by + 0.2, bw * 0.23, bh - 0.4);
       ctx.globalAlpha = 1;
 
-      // Bold branded wave banner
-      ctx.fillStyle = brandColor;
-      ctx.beginPath();
-      ctx.roundRect(bx + 0.25, by + 0.25, bw * 0.74, 4.4, [0.45, 0, 0, 0]);
-      ctx.fill();
+      if (!isOpen && spec.closureType !== 'none') {
+        drawPackagingClosureDetail(ctx, bx + 0.4, by + 0.25, bw - 0.8, spec.closureType, spec.capColor);
+      }
+
+      // Bold branded header label
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, bx + 0.25, by + 0.25, bw * 0.74, 4.4, spec, {
+          hasBarcode: false,
+          emblem: 'none',
+          cylindrical: false
+        });
+      }
 
       // Die-cut top carry slot
       ctx.fillStyle = '#1e293b';
       ctx.beginPath();
       ctx.roundRect(-1.8, by + 0.85, 3.6, 0.9, 0.45);
       ctx.fill();
-
-      // Brand header stripe
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(bx + 1.0, by + 2.4, bw * 0.52, 0.85);
-      ctx.fillStyle = 'rgba(255,255,255,0.68)';
-      ctx.fillRect(bx + 1.0, by + 3.5, bw * 0.36, 0.55);
 
       // Center washing drum swirl emblem & active powder window
       const cx = bx + bw * 0.38;
@@ -6340,7 +6986,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         // Powder level & colored enzyme speckles inside emblem
         const dots: Array<[number, number, string]> = [
           [-0.7, 0.3, brandColor],
-          [0.6, 0.6, '#38bdf8'],
+          [0.6, 0.6, spec.labelAccent],
           [-0.1, -0.5, brandColor],
           [0.8, -0.3, '#f8fafc'],
         ];
@@ -6363,7 +7009,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fillRect(bx + bw * 0.82, by + 2.4 + (8.8 - fh), 1.1, 0.45);
       }
 
-      drawMicroBarcode(ctx, bx + 1.0, by + bh - 1.9, 3.8, 1.1);
+      if (spec.labelStyle !== 'none') {
+        drawMicroBarcode(ctx, bx + 1.0, by + bh - 1.9, 3.8, 1.1);
+      }
       ctx.restore();
       return true;
     }
@@ -6372,13 +7020,30 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'detergent_bag_3l_open': {
       ctx.save();
       const fs = item?.fluidStorage;
-      const isOpen = Boolean(itemId.endsWith('_open') || item?.isOpen || fs?.attributes?.isOpened);
       const hasFill = Boolean(fs && fs.liquidId && fs.currentMl > 0);
       const fillFrac = hasFill && fs ? Math.min(1, Math.max(0.16, fs.currentMl / (fs.maxMl || 3000))) : 0;
       const primaryColor = fs?.attributes?.customColor || '#fdf2f8';
-      const brandColor = fs?.attributes?.secondaryColor || '#ec4899';
+      const defaultBrand = fs?.attributes?.secondaryColor || '#1e40af';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#dbeafe',
+        accent: '#3b82f6',
+        labelColor: defaultBrand,
+        labelAccent: '#facc15',
+        labelPaper: '#ffffff',
+        labelStyle: 'stripe_modern',
+        materialFinish: 'glossy',
+        closureType: 'heat_seal',
+        capColor: defaultBrand,
+        shape: 'gusset',
+        size: 'large',
+        isOpen: itemId.endsWith('_open') || Boolean(fs?.attributes?.isOpened)
+      });
+      const scale = getRelativePackagingScale(spec.size, 'large');
+      const isOpen = spec.isOpen;
+      const brandColor = spec.labelColor;
 
-      drawShadow(ctx, 7.2, 2.6, 8.0, 0.26);
+      drawShadow(ctx, 7.2 * scale, 2.6 * scale, 8.0 * scale, 0.26);
+      ctx.scale(scale, scale);
       const pw = 12.6;
       const ph = 15.6;
       const px = -pw / 2;
@@ -6386,9 +7051,9 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
       // Gusseted polymer pouch body
       const bagGrad = ctx.createLinearGradient(px, py, px + pw, py + ph);
-      bagGrad.addColorStop(0.0, '#ffffff');
-      bagGrad.addColorStop(0.55, '#fce7f3');
-      bagGrad.addColorStop(1.0, '#cbd5e1');
+      bagGrad.addColorStop(0.0, adjustHex(spec.tint, 0.35));
+      bagGrad.addColorStop(0.55, spec.tint);
+      bagGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = bagGrad;
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 0.55;
@@ -6397,8 +7062,10 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fill();
       ctx.stroke();
 
+      drawPackagingMaterialFinishOverlay(ctx, px, py + (isOpen ? 1.1 : 0.4), pw, ph - (isOpen ? 1.4 : 0.7), spec.materialFinish, 1.2);
+
       // Top carry handle cutout zone
-      ctx.fillStyle = brandColor;
+      ctx.fillStyle = spec.capColor || brandColor;
       ctx.beginPath();
       ctx.roundRect(px + 0.3, py + (isOpen ? 1.3 : 0.6), pw - 0.6, 3.6, [0.9, 0.9, 0.2, 0.2]);
       ctx.fill();
@@ -6414,9 +7081,12 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.beginPath();
         ctx.roundRect(-2.4, py + 1.5, 4.8, 1.1, 0.55);
         ctx.fill();
+        if (spec.closureType !== 'heat_seal' && spec.closureType !== 'none') {
+          drawPackagingClosureDetail(ctx, px + 0.4, py + 0.8, pw - 0.8, spec.closureType, spec.capColor);
+        }
       }
 
-      // Colorful powder viewing window showing white powder + pink/emerald granules
+      // Colorful powder viewing window showing white powder + colored granules
       const wx = px + 1.2;
       const wy = py + 5.2;
       const ww = pw - 2.4;
@@ -6454,17 +7124,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       );
 
       // Center ribbon badge across window
-      drawStudioLabelPanel(ctx, px + 0.6, -1.6, pw - 1.2, 3.6, {
-        paperColor: '#ffffff',
-        bandColor: brandColor,
-        accentColor: '#10b981',
-        inkColor: '#0f172a',
-        goldFoil: false,
-        hasBarcode: false,
-        emblem: 'none',
-        cylindrical: true
-      });
-      drawMicroBarcode(ctx, px + 1.5, py + ph - 2.3, 4.0, 1.1);
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, px + 0.6, -1.6, pw - 1.2, 3.6, spec, {
+          hasBarcode: false,
+          emblem: 'none',
+          cylindrical: true
+        });
+        drawMicroBarcode(ctx, px + 1.5, py + ph - 2.3, 4.0, 1.1);
+      }
       drawPouchCrinkles(ctx, px + 0.4, py + 4.4, pw - 0.8, ph - 5.2, 37, 0.22);
       ctx.restore();
       return true;
@@ -6474,13 +7141,30 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'detergent_jug_1500_open': {
       ctx.save();
       const fs = item?.fluidStorage;
-      const isOpen = Boolean(itemId.endsWith('_open') || item?.isOpen || fs?.attributes?.isOpened);
       const hasFill = Boolean(fs && fs.liquidId && fs.currentMl > 0);
       const fillFrac = hasFill && fs ? Math.min(1, Math.max(0.14, fs.currentMl / (fs.maxMl || 1500))) : 0;
       const gelColor = fs?.attributes?.customColor || '#06b6d4';
-      const capColor = fs?.attributes?.secondaryColor || '#0284c7';
+      const defaultCap = fs?.attributes?.secondaryColor || '#f43f5e';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e0f2fe',
+        accent: '#38bdf8',
+        labelColor: '#0369a1',
+        labelAccent: '#fb7185',
+        labelPaper: '#ffffff',
+        labelStyle: 'stripe_modern',
+        materialFinish: 'glossy',
+        closureType: 'screw_cap',
+        capColor: defaultCap,
+        shape: 'jerrycan',
+        size: 'large',
+        isOpen: itemId.endsWith('_open') || Boolean(fs?.attributes?.isOpened)
+      });
+      const scale = getRelativePackagingScale(spec.size, 'large');
+      const isOpen = spec.isOpen;
+      const capColor = spec.capColor;
 
-      drawShadow(ctx, 6.8, 2.6, 8.2, 0.25);
+      drawShadow(ctx, 6.8 * scale, 2.6 * scale, 8.2 * scale, 0.25);
+      ctx.scale(scale, scale);
 
       // HDPE jug contour (-6.2..+6.2, -9..+8.2)
       const traceJug = () => {
@@ -6498,15 +7182,21 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       };
 
       const jugGrad = ctx.createLinearGradient(-5.8, -6.8, 5.8, 8.2);
-      jugGrad.addColorStop(0.0, '#f8fafc');
-      jugGrad.addColorStop(0.65, '#e2e8f0');
-      jugGrad.addColorStop(1.0, '#94a3b8');
+      jugGrad.addColorStop(0.0, adjustHex(spec.tint, 0.3));
+      jugGrad.addColorStop(0.65, spec.tint);
+      jugGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = jugGrad;
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 0.55;
       traceJug();
       ctx.fill();
       ctx.stroke();
+
+      ctx.save();
+      traceJug();
+      ctx.clip();
+      drawPackagingMaterialFinishOverlay(ctx, -5.8, -6.8, 11.6, 15.0, spec.materialFinish, 1.0);
+      ctx.restore();
 
       // Ergonomic handle cutout on right upper side
       ctx.fillStyle = '#0f172a';
@@ -6531,22 +7221,23 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
 
       // Branded waterproof front label
-      drawStudioLabelPanel(ctx, -2.9, -1.6, 4.7, 7.8, {
-        paperColor: '#ffffff',
-        bandColor: gelColor,
-        accentColor: capColor,
-        inkColor: '#0f172a',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'crest',
-        cylindrical: false
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -2.9, -1.6, 4.7, 7.8, spec, {
+          hasBarcode: true,
+          emblem: 'crest',
+          cylindrical: false
+        });
+      }
 
       // Spout & measuring cup cap
       ctx.fillStyle = '#cbd5e1';
       ctx.fillRect(-2.1, -8.3, 2.4, 1.6);
       if (!isOpen) {
-        drawScrewCap(ctx, -0.9, -9.2, 3.2, 2.4, capColor, true);
+        if (spec.closureType === 'screw_cap') {
+          drawScrewCap(ctx, -0.9, -9.2, 3.2, 2.4, capColor, true);
+        } else if (spec.closureType !== 'none') {
+          drawPackagingClosureDetail(ctx, -2.5, -7.8, 3.2, spec.closureType, capColor);
+        }
       } else {
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();
@@ -6562,13 +7253,30 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     case 'detergent_bottle_1000_open': {
       ctx.save();
       const fs = item?.fluidStorage;
-      const isOpen = Boolean(itemId.endsWith('_open') || item?.isOpen || fs?.attributes?.isOpened);
       const hasFill = Boolean(fs && fs.liquidId && fs.currentMl > 0);
       const fillFrac = hasFill && fs ? Math.min(1, Math.max(0.14, fs.currentMl / (fs.maxMl || 1000))) : 0;
       const gelColor = fs?.attributes?.customColor || '#c084fc';
-      const capColor = fs?.attributes?.secondaryColor || '#7e22ce';
+      const defaultCap = fs?.attributes?.secondaryColor || '#db2777';
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#fce7f3',
+        accent: '#f472b6',
+        labelColor: '#be185d',
+        labelAccent: '#fbcfe8',
+        labelPaper: '#ffffff',
+        labelStyle: 'minimal_band',
+        materialFinish: 'glossy',
+        closureType: 'screw_cap',
+        capColor: defaultCap,
+        shape: 'pet_bottle',
+        size: 'medium',
+        isOpen: itemId.endsWith('_open') || Boolean(fs?.attributes?.isOpened)
+      });
+      const scale = getRelativePackagingScale(spec.size, 'medium');
+      const isOpen = spec.isOpen;
+      const capColor = spec.capColor;
 
-      drawShadow(ctx, 5.2, 2.4, 8.0, 0.24);
+      drawShadow(ctx, 5.2 * scale, 2.4 * scale, 8.0 * scale, 0.24);
+      ctx.scale(scale, scale);
 
       const traceBottle = () => {
         ctx.beginPath();
@@ -6585,44 +7293,46 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       };
 
       const bodyGrad = ctx.createLinearGradient(-4.5, -7.2, 4.5, 8.0);
-      bodyGrad.addColorStop(0.0, '#faf5ff');
-      bodyGrad.addColorStop(0.55, '#f3e8ff');
-      bodyGrad.addColorStop(1.0, '#cbd5e1');
+      bodyGrad.addColorStop(0.0, adjustHex(spec.tint, 0.3));
+      bodyGrad.addColorStop(0.55, spec.tint);
+      bodyGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = bodyGrad;
-      ctx.strokeStyle = '#4c1d95';
+      ctx.strokeStyle = adjustHex(spec.accent, -0.35);
       ctx.lineWidth = 0.5;
       traceBottle();
       ctx.fill();
       ctx.stroke();
 
       // Dynamic gel level clipped inside lower translucent section
+      ctx.save();
+      traceBottle();
+      ctx.clip();
       if (hasFill) {
-        ctx.save();
-        traceBottle();
-        ctx.clip();
         const totalH = 13.5;
         const fh = totalH * fillFrac;
         ctx.fillStyle = gelColor;
         ctx.globalAlpha = 0.72;
         ctx.fillRect(-5.0, 8.0 - fh, 10.0, fh + 1.0);
         ctx.globalAlpha = 1;
-        ctx.restore();
       }
+      drawPackagingMaterialFinishOverlay(ctx, -4.5, -7.2, 9.0, 15.5, spec.materialFinish, 1.0);
+      ctx.restore();
 
-      drawStudioLabelPanel(ctx, -3.5, -2.5, 7.0, 7.4, {
-        paperColor: '#ffffff',
-        bandColor: gelColor,
-        accentColor: capColor,
-        inkColor: '#0f172a',
-        goldFoil: false,
-        hasBarcode: true,
-        emblem: 'leaf',
-        cylindrical: true
-      });
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -3.5, -2.5, 7.0, 7.4, spec, {
+          hasBarcode: true,
+          emblem: 'leaf',
+          cylindrical: true
+        });
+      }
 
       drawGlossBand(ctx, -3.2, -4.8, 1.0, 11.4, 0.42);
       if (!isOpen) {
-        drawScrewCap(ctx, 0, -9.2, 3.8, 2.4, capColor, true);
+        if (spec.closureType === 'screw_cap') {
+          drawScrewCap(ctx, 0, -9.2, 3.8, 2.4, capColor, true);
+        } else if (spec.closureType !== 'none') {
+          drawPackagingClosureDetail(ctx, -1.9, -7.4, 3.8, spec.closureType, capColor);
+        }
       } else {
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();

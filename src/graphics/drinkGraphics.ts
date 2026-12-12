@@ -10,9 +10,33 @@ import {
   drawScrewCap,
   drawCrownCap,
   drawMicroBarcode,
+  drawPackagingMaterialFinishOverlay,
+  drawPackagingClosureDetail,
+  drawAdaptivePackagingLabel,
+  resolvePackagingVisualSpec,
+  ResolvedPackagingVisualSpec,
   adjustHex,
   hexToRgba
 } from './itemGraphicShared';
+
+function resolveLiquidParams(item: any, defaultHex?: string, defaultBot?: string) {
+  const fs = item?.fluidStorage;
+  if (!fs) {
+    return {
+      hasLiquid: Boolean(defaultHex),
+      topHex: defaultHex,
+      botHex: defaultBot || (defaultHex ? adjustHex(defaultHex, -0.25) : undefined),
+      fillRatio: 0.7
+    };
+  }
+  const hasLiquid = fs.currentMl > 0;
+  const topHex = fs.attributes?.customColor || defaultHex || '#38bdf8';
+  const botHex = fs.attributes?.customColor
+    ? adjustHex(fs.attributes.customColor, -0.28)
+    : defaultBot || adjustHex(topHex, -0.28);
+  const fillRatio = fs.maxMl > 0 ? Math.max(0.08, Math.min(1, fs.currentMl / fs.maxMl)) : 0;
+  return { hasLiquid, topHex, botHex, fillRatio };
+}
 
 interface PetBottleSpec {
   w: number;
@@ -21,7 +45,7 @@ interface PetBottleSpec {
   plasticTint: string;
   liquidTop?: string;
   liquidBot?: string;
-  liquidLevelY?: number; // y where meniscus sits
+  liquidLevelY?: number;
   emptyCrinkled?: boolean;
   ribCount?: number;
   capColor: string;
@@ -29,25 +53,31 @@ interface PetBottleSpec {
   labelPaper: string;
   labelAccent: string;
   emblem: 'circle' | 'crest' | 'diamond' | 'leaf' | 'none';
+  visualSpec?: ResolvedPackagingVisualSpec;
 }
 
 function drawStudioPetBottle(ctx: CanvasRenderingContext2D, spec: PetBottleSpec) {
+  const v = spec.visualSpec;
   const {
     w,
     topY,
     botY,
-    plasticTint,
     liquidTop,
     liquidBot,
     liquidLevelY = topY + (botY - topY) * 0.32,
     emptyCrinkled = false,
     ribCount = 2,
-    capColor,
-    labelBand,
-    labelPaper,
-    labelAccent,
     emblem
   } = spec;
+  const plasticTint = v?.tint || spec.plasticTint;
+  const capColor = v?.capColor || spec.capColor;
+  const labelBand = v?.labelColor || spec.labelBand;
+  const labelPaper = v?.labelPaper || spec.labelPaper;
+  const labelAccent = v?.labelAccent || spec.labelAccent;
+  const finish = v?.materialFinish || 'glossy';
+  const closureType = v?.closureType || 'screw_cap';
+  const labelStyle = v?.labelStyle || 'classic_crest';
+  const isOpen = v?.isOpen ?? false;
 
   const hw = w * 0.5;
   const shY = topY + 2.8;
@@ -82,12 +112,12 @@ function drawStudioPetBottle(ctx: CanvasRenderingContext2D, spec: PetBottleSpec)
   traceBody();
   ctx.fill();
 
-  // Interior liquid column clipped inside PET walls
-  if (!emptyCrinkled && liquidTop && liquidBot) {
-    ctx.save();
-    traceBody();
-    ctx.clip();
+  // Interior liquid column + surface finish clipped inside PET walls
+  ctx.save();
+  traceBody();
+  ctx.clip();
 
+  if (!emptyCrinkled && liquidTop && liquidBot) {
     const liqGrad = ctx.createLinearGradient(0, liquidLevelY, 0, botY + 0.8);
     liqGrad.addColorStop(0.0, liquidTop);
     liqGrad.addColorStop(0.55, adjustHex(liquidTop, -0.14));
@@ -95,10 +125,8 @@ function drawStudioPetBottle(ctx: CanvasRenderingContext2D, spec: PetBottleSpec)
     ctx.fillStyle = liqGrad;
     ctx.fillRect(-hw - 0.5, liquidLevelY, w + 1, botY - liquidLevelY + 1.2);
 
-    // Cylindrical refraction shading through liquid
     applyCylinderLightingOverlay(ctx, -hw, liquidLevelY, w, botY - liquidLevelY + 1.2, 0.26, 0.34);
 
-    // Bright curved surface meniscus ellipse
     ctx.fillStyle = hexToRgba(adjustHex(liquidTop, 0.45), 0.72);
     ctx.beginPath();
     ctx.ellipse(0, liquidLevelY, hw * 0.92, 0.65, 0, 0, Math.PI * 2);
@@ -107,19 +135,13 @@ function drawStudioPetBottle(ctx: CanvasRenderingContext2D, spec: PetBottleSpec)
     ctx.lineWidth = 0.24;
     ctx.stroke();
 
-    // Thick molded petaloid PET base refraction
     ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
     for (const bx of [-hw * 0.48, 0, hw * 0.48]) {
       ctx.beginPath();
       ctx.ellipse(bx, botY - 0.2, hw * 0.26, 0.75, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.restore();
   } else if (emptyCrinkled) {
-    // Crinkled fold facets & dry condensate streaks inside empty bottle
-    ctx.save();
-    traceBody();
-    ctx.clip();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
     ctx.lineWidth = 0.35;
     ctx.beginPath();
@@ -130,10 +152,14 @@ function drawStudioPetBottle(ctx: CanvasRenderingContext2D, spec: PetBottleSpec)
     ctx.lineTo(-hw * 0.2, waistY + 1.2);
     ctx.lineTo(hw * 0.45, botY - 2.2);
     ctx.stroke();
-    ctx.restore();
   }
 
-  // Structural blow-molded annular ribs above/below label
+  if (finish !== 'transparent') {
+    drawPackagingMaterialFinishOverlay(ctx, -hw, topY, w, botY - topY + 1, finish, 17);
+  }
+  ctx.restore();
+
+  // Structural blow-molded annular ribs
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
   ctx.lineWidth = 0.28;
   for (let i = 0; i < ribCount; i++) {
@@ -148,21 +174,32 @@ function drawStudioPetBottle(ctx: CanvasRenderingContext2D, spec: PetBottleSpec)
   ctx.quadraticCurveTo(0, botY - 1.2, hw * 0.9, botY - 1.6);
   ctx.stroke();
 
-  // Wrap-around studio paper/BOPP label in recessed waist
-  const lblH = Math.min(4.6, (botY - shY) * 0.42);
-  const lblY = waistY - lblH * 0.45;
-  drawStudioLabelPanel(ctx, -hw * 0.94, lblY, w * 0.94, lblH, {
-    paperColor: labelPaper,
-    bandColor: labelBand,
-    accentColor: labelAccent,
-    inkColor: '#0f172a',
-    goldFoil: false,
-    hasBarcode: !emptyCrinkled,
-    emblem,
-    cylindrical: true
-  });
+  // Wrap-around label
+  if (labelStyle !== 'none') {
+    const lblH = Math.min(4.6, (botY - shY) * 0.42);
+    const lblY = waistY - lblH * 0.45;
+    if (v) {
+      drawAdaptivePackagingLabel(ctx, -hw * 0.94, lblY, w * 0.94, lblH, v, {
+        hasBarcode: !emptyCrinkled,
+        cylindrical: true,
+        emblem,
+        goldFoil: false
+      });
+    } else {
+      drawStudioLabelPanel(ctx, -hw * 0.94, lblY, w * 0.94, lblH, {
+        paperColor: labelPaper,
+        bandColor: labelBand,
+        accentColor: labelAccent,
+        inkColor: '#0f172a',
+        goldFoil: false,
+        hasBarcode: !emptyCrinkled,
+        emblem,
+        cylindrical: true
+      });
+    }
+  }
 
-  // Crisp PET studio softbox specular pillar + right rim highlight
+  // Softbox specular pillar + right rim
   const fGrad = ctx.createLinearGradient(-hw * 0.72, 0, -hw * 0.36, 0);
   fGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.05)');
   fGrad.addColorStop(0.42, 'rgba(255, 255, 255, 0.62)');
@@ -173,14 +210,25 @@ function drawStudioPetBottle(ctx: CanvasRenderingContext2D, spec: PetBottleSpec)
   ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
   ctx.fillRect(hw * 0.66, shY + 0.4, hw * 0.14, botY - shY - 1.2);
 
-  // Thin crisp PET rim outline
   ctx.strokeStyle = hexToRgba(adjustHex(plasticTint, -0.45), 0.55);
   ctx.lineWidth = 0.34;
   traceBody();
   ctx.stroke();
 
-  // Knurled screw cap with tamper ring
-  drawScrewCap(ctx, 0, topY - 1.65, neckW * 2.15, 2.05, capColor, true);
+  if (isOpen) {
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(0, topY, neckW * 0.85, 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (closureType !== 'none') {
+    if (closureType === 'crown_cap') {
+      drawCrownCap(ctx, 0, topY - 1.2, neckW * 2.15, 1.5, capColor);
+    } else if (closureType === 'screw_cap' || closureType === 'tuck_flap' || closureType === 'heat_seal') {
+      drawScrewCap(ctx, 0, topY - 1.65, neckW * 2.15, 2.05, capColor, true);
+    } else {
+      drawPackagingClosureDetail(ctx, -neckW * 1.05, topY + 0.1, neckW * 2.1, closureType, capColor);
+    }
+  }
 }
 
 interface GlassBottleSpec {
@@ -192,7 +240,7 @@ interface GlassBottleSpec {
   topY?: number;
   botY?: number;
   shoulderStyle?: 'bordeaux' | 'burgundy' | 'square' | 'tapered';
-  closure?: 'capsule' | 'crown' | 'screw' | 'pourer' | 'cork';
+  closure?: 'capsule' | 'crown' | 'screw' | 'pourer' | 'cork' | 'none';
   closureColor: string;
   foilCollarColor?: string;
   labelPaper?: string;
@@ -200,27 +248,49 @@ interface GlassBottleSpec {
   labelAccent?: string;
   labelStyle?: 'studio' | 'hex_soy' | 'crest';
   emblem?: 'circle' | 'crest' | 'diamond' | 'leaf' | 'none';
+  visualSpec?: ResolvedPackagingVisualSpec;
 }
 
 function drawStudioGlassBottle(ctx: CanvasRenderingContext2D, spec: GlassBottleSpec) {
-  const {
-    glassHex,
-    glassTintAlpha = 0.88,
-    liquidHex,
-    liquidTopY = -1.6,
-    w = 8.4,
-    topY = -8.4,
-    botY = 7.2,
-    shoulderStyle = 'bordeaux',
-    closure = 'screw',
-    closureColor,
-    foilCollarColor,
-    labelPaper = '#f8f5ec',
-    labelBand = '#1e293b',
-    labelAccent = '#b45309',
-    labelStyle = 'studio',
-    emblem = 'crest'
-  } = spec;
+  const v = spec.visualSpec;
+  const glassHex = v?.tint || spec.glassHex;
+  const glassTintAlpha = spec.glassTintAlpha ?? 0.88;
+  const liquidHex = spec.liquidHex;
+  const liquidTopY = spec.liquidTopY ?? -1.6;
+  const w = spec.w ?? 8.4;
+  const topY = spec.topY ?? -8.4;
+  const botY = spec.botY ?? 7.2;
+
+  let shoulderStyle: 'bordeaux' | 'burgundy' | 'square' | 'tapered' = spec.shoulderStyle ?? 'bordeaux';
+  const rawShape: string | undefined = v?.shape;
+  if (rawShape === 'square' || rawShape === 'flat_flask' || rawShape === 'rect_box') {
+    shoulderStyle = 'square';
+  } else if (rawShape === 'burgundy' || rawShape === 'bulbous' || rawShape === 'amphora') {
+    shoulderStyle = 'burgundy';
+  } else if (rawShape === 'tapered_jar' || rawShape === 'pinched') {
+    shoulderStyle = 'tapered';
+  } else if (rawShape === 'bordeaux' || rawShape === 'classic' || rawShape === 'sleek') {
+    shoulderStyle = 'bordeaux';
+  }
+
+  let closure: 'capsule' | 'crown' | 'screw' | 'pourer' | 'cork' | 'none' = spec.closure ?? 'screw';
+  if (v?.closureType === 'none') closure = 'none';
+  else if (v?.closureType === 'crown_cap') closure = 'crown';
+  else if (v?.closureType === 'cork_plug') closure = 'cork';
+  else if (v?.closureType === 'peel_foil' || v?.closureType === 'tuck_flap') closure = 'capsule';
+  else if (v?.closureType === 'snap_lid') closure = 'pourer';
+  else if (v?.closureType === 'screw_cap') closure = 'screw';
+
+  const closureColor = v?.capColor || spec.closureColor;
+  const foilCollarColor = spec.foilCollarColor || (v?.accent && v.accent !== adjustHex(v.tint, -0.18) ? v.accent : undefined);
+  const labelPaper = v?.labelPaper || spec.labelPaper || '#f8f5ec';
+  const labelBand = v?.labelColor || spec.labelBand || '#1e293b';
+  const labelAccent = v?.labelAccent || spec.labelAccent || '#b45309';
+  const labelStyle = v?.labelStyle;
+  const defaultCardStyle = spec.labelStyle ?? 'studio';
+  const emblem = spec.emblem ?? 'crest';
+  const finish = v?.materialFinish || 'transparent';
+  const isOpen = v?.isOpen ?? false;
 
   const hw = w * 0.5;
   const neckW = Math.min(1.75, hw * 0.38);
@@ -262,7 +332,6 @@ function drawStudioGlassBottle(ctx: CanvasRenderingContext2D, spec: GlassBottleS
     ctx.closePath();
   };
 
-  // Glass body cylindrical gradient
   const gGrad = ctx.createLinearGradient(-hw, 0, hw, 0);
   gGrad.addColorStop(0.0, hexToRgba(adjustHex(glassHex, -0.35), glassTintAlpha));
   gGrad.addColorStop(0.24, hexToRgba(adjustHex(glassHex, 0.32), glassTintAlpha * 0.86));
@@ -273,7 +342,6 @@ function drawStudioGlassBottle(ctx: CanvasRenderingContext2D, spec: GlassBottleS
   traceBottle();
   ctx.fill();
 
-  // Internal liquid fill + punt refraction
   ctx.save();
   traceBottle();
   ctx.clip();
@@ -287,14 +355,12 @@ function drawStudioGlassBottle(ctx: CanvasRenderingContext2D, spec: GlassBottleS
     ctx.fillStyle = lGrad;
     ctx.fillRect(-hw - 0.5, liquidTopY, w + 1, botY - liquidTopY + 1.2);
 
-    // Meniscus refraction line
     ctx.fillStyle = hexToRgba(adjustHex(liquidHex, 0.45), 0.55);
     ctx.beginPath();
     ctx.ellipse(0, liquidTopY, hw * 0.9, 0.55, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Thick glass bottom punt wedge & shadow
   const puntGrad = ctx.createLinearGradient(0, botY - 1.8, 0, botY + 0.6);
   puntGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.08)');
   puntGrad.addColorStop(0.45, 'rgba(226, 232, 240, 0.34)');
@@ -302,24 +368,23 @@ function drawStudioGlassBottle(ctx: CanvasRenderingContext2D, spec: GlassBottleS
   ctx.fillStyle = puntGrad;
   ctx.fillRect(-hw, botY - 1.5, w, 2.2);
 
-  // Curved glass punt dome arch inside base
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
   ctx.lineWidth = 0.35;
   ctx.beginPath();
   ctx.arc(0, botY + 0.6, hw * 0.48, Math.PI * 1.1, Math.PI * 1.9);
   ctx.stroke();
 
-  // Soft cylindrical shade across glass
+  if (finish !== 'transparent') {
+    drawPackagingMaterialFinishOverlay(ctx, -hw, topY, w, botY - topY + 1, finish, 23);
+  }
   applyCylinderLightingOverlay(ctx, -hw, topY, w, botY - topY + 1, 0.22, 0.34);
   ctx.restore();
 
-  // Glass shoulder collar & finish ring under closure
   ctx.fillStyle = hexToRgba(adjustHex(glassHex, 0.28), 0.72);
   ctx.beginPath();
   ctx.roundRect(-neckW - 0.28, topY + 0.9, (neckW + 0.28) * 2, 0.65, 0.25);
   ctx.fill();
 
-  // Optional neck foil band
   if (foilCollarColor) {
     const fGrad = ctx.createLinearGradient(-neckW - 0.1, 0, neckW + 0.1, 0);
     fGrad.addColorStop(0, adjustHex(foilCollarColor, -0.35));
@@ -331,43 +396,53 @@ function drawStudioGlassBottle(ctx: CanvasRenderingContext2D, spec: GlassBottleS
   }
 
   // Front label
-  if (labelStyle === 'hex_soy') {
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(0, 0.4);
-    ctx.lineTo(2.45, 1.5);
-    ctx.lineTo(2.45, 4.15);
-    ctx.lineTo(0, 5.25);
-    ctx.lineTo(-2.45, 4.15);
-    ctx.lineTo(-2.45, 1.5);
-    ctx.closePath();
-    ctx.fillStyle = labelPaper;
-    ctx.fill();
-    ctx.strokeStyle = labelAccent;
-    ctx.lineWidth = 0.32;
-    ctx.stroke();
-    ctx.fillStyle = labelBand;
-    ctx.fillRect(-1.45, 2.3, 2.9, 0.85);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-1.1, 3.55, 2.2, 0.35);
-    ctx.restore();
-  } else {
-    const lblH = shoulderStyle === 'tapered' ? 4.2 : 5.2;
-    const lblY = shoulderStyle === 'tapered' ? 1.2 : 0.2;
-    const lblW = w * (shoulderStyle === 'tapered' ? 0.68 : 0.86);
-    drawStudioLabelPanel(ctx, -lblW * 0.5, lblY, lblW, lblH, {
-      paperColor: labelPaper,
-      bandColor: labelBand,
-      accentColor: labelAccent,
-      inkColor: '#1e293b',
-      goldFoil: true,
-      hasBarcode: lblW >= 6.8,
-      emblem,
-      cylindrical: true
-    });
+  if (labelStyle !== 'none') {
+    if (defaultCardStyle === 'hex_soy' && (!labelStyle || labelStyle === 'classic_crest')) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(0, 0.4);
+      ctx.lineTo(2.45, 1.5);
+      ctx.lineTo(2.45, 4.15);
+      ctx.lineTo(0, 5.25);
+      ctx.lineTo(-2.45, 4.15);
+      ctx.lineTo(-2.45, 1.5);
+      ctx.closePath();
+      ctx.fillStyle = labelPaper;
+      ctx.fill();
+      ctx.strokeStyle = labelAccent;
+      ctx.lineWidth = 0.32;
+      ctx.stroke();
+      ctx.fillStyle = labelBand;
+      ctx.fillRect(-1.45, 2.3, 2.9, 0.85);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-1.1, 3.55, 2.2, 0.35);
+      ctx.restore();
+    } else {
+      const lblH = shoulderStyle === 'tapered' ? 4.2 : 5.2;
+      const lblY = shoulderStyle === 'tapered' ? 1.2 : 0.2;
+      const lblW = w * (shoulderStyle === 'tapered' ? 0.68 : 0.86);
+      if (v) {
+        drawAdaptivePackagingLabel(ctx, -lblW * 0.5, lblY, lblW, lblH, v, {
+          hasBarcode: lblW >= 6.8,
+          cylindrical: true,
+          emblem,
+          goldFoil: true
+        });
+      } else {
+        drawStudioLabelPanel(ctx, -lblW * 0.5, lblY, lblW, lblH, {
+          paperColor: labelPaper,
+          bandColor: labelBand,
+          accentColor: labelAccent,
+          inkColor: '#1e293b',
+          goldFoil: true,
+          hasBarcode: lblW >= 6.8,
+          emblem,
+          cylindrical: true
+        });
+      }
+    }
   }
 
-  // Studio Fresnel left reflection streak & neck catchlight
   const sGrad = ctx.createLinearGradient(-hw * 0.72, 0, -hw * 0.35, 0);
   sGrad.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
   sGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.58)');
@@ -379,14 +454,19 @@ function drawStudioGlassBottle(ctx: CanvasRenderingContext2D, spec: GlassBottleS
   ctx.fillRect(-neckW * 0.68, topY + 0.5, neckW * 0.35, 3.2);
   ctx.fillRect(hw * 0.68, shY + 0.8, hw * 0.14, botY - shY - 2.0);
 
-  // Outer crisp glass rim
   ctx.strokeStyle = hexToRgba(adjustHex(glassHex, -0.5), 0.52);
   ctx.lineWidth = 0.34;
   traceBottle();
   ctx.stroke();
 
-  // Closure hardware
-  if (closure === 'crown') {
+  if (isOpen) {
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(0, topY, neckW * 0.82, 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (v?.closureType && ['dropper_cap', 'spray_nozzle', 'wire_twist', 'plastic_clip'].includes(v.closureType)) {
+    drawPackagingClosureDetail(ctx, -neckW * 1.1, topY + 0.2, neckW * 2.2, v.closureType, closureColor);
+  } else if (closure === 'crown') {
     drawCrownCap(ctx, 0, topY - 1.35, neckW * 2.3, 1.55, closureColor);
   } else if (closure === 'capsule') {
     const capH = 3.1;
@@ -399,11 +479,9 @@ function drawStudioGlassBottle(ctx: CanvasRenderingContext2D, spec: GlassBottleS
     ctx.beginPath();
     ctx.roundRect(-neckW - 0.18, topY - 1.4, (neckW + 0.18) * 2, capH, 0.45);
     ctx.fill();
-    // Gold foil neck tear band
     ctx.fillStyle = labelAccent;
     ctx.fillRect(-neckW - 0.18, topY + 0.8, (neckW + 0.18) * 2, 0.32);
   } else if (closure === 'pourer') {
-    // Dual-ear dispenser pourer cap (soy sauce)
     drawScrewCap(ctx, 0, topY - 1.8, neckW * 2.2, 2.2, closureColor, false);
     ctx.fillStyle = closureColor;
     ctx.beginPath();
@@ -429,7 +507,7 @@ function drawStudioGlassBottle(ctx: CanvasRenderingContext2D, spec: GlassBottleS
     ctx.beginPath();
     ctx.roundRect(-neckW * 0.92, topY - 1.2, neckW * 1.84, 1.8, 0.35);
     ctx.fill();
-  } else {
+  } else if (closure !== 'none') {
     drawScrewCap(ctx, 0, topY - 1.7, neckW * 2.18, 2.1, closureColor, true);
   }
 }
@@ -439,15 +517,24 @@ function drawStudioAluminumCan(
   w: number,
   topY: number,
   botY: number,
-  bodyHex: string,
-  accentHex: string,
-  variant: 'cola' | 'cola_zero' | 'energy' | 'beer'
+  defaultBodyHex: string,
+  defaultAccentHex: string,
+  variant: 'cola' | 'cola_zero' | 'energy' | 'beer',
+  visualSpec?: ResolvedPackagingVisualSpec
 ) {
+  const bodyHex = visualSpec?.tint || defaultBodyHex;
+  const accentHex = visualSpec?.labelAccent || visualSpec?.accent || defaultAccentHex;
+  const labelBand = visualSpec?.labelColor || defaultAccentHex;
+  const labelPaper = visualSpec?.labelPaper || '#fdf8e8';
+  const labelStyle = visualSpec?.labelStyle || (variant === 'beer' ? 'classic_crest' : 'minimal_band');
+  const finish = visualSpec?.materialFinish || 'metallic';
+  const lidColor = visualSpec?.capColor || '#cbd5e1';
+  const isOpen = visualSpec?.isOpen ?? false;
+
   const hw = w * 0.5;
   const lidRx = hw * 0.91;
   const neckY = topY + 1.35;
 
-  // Rolled brushed aluminum bottom chime
   const botGrad = ctx.createLinearGradient(-lidRx, 0, lidRx, 0);
   botGrad.addColorStop(0, '#64748b');
   botGrad.addColorStop(0.3, '#f1f5f9');
@@ -471,7 +558,6 @@ function drawStudioAluminumCan(
     ctx.closePath();
   };
 
-  // Brushed satin anodized can base gradient
   const bGrad = ctx.createLinearGradient(-hw, 0, hw, 0);
   bGrad.addColorStop(0.0, adjustHex(bodyHex, -0.35));
   bGrad.addColorStop(0.22, adjustHex(bodyHex, 0.3));
@@ -487,101 +573,117 @@ function drawStudioAluminumCan(
   traceCanBody();
   ctx.clip();
 
-  // Upper bare-aluminum necked-in shoulder band
   const shGrad = ctx.createLinearGradient(-hw, 0, hw, 0);
-  shGrad.addColorStop(0, '#64748b');
-  shGrad.addColorStop(0.28, '#f8fafc');
-  shGrad.addColorStop(0.6, '#cbd5e1');
-  shGrad.addColorStop(1, '#475569');
+  shGrad.addColorStop(0, adjustHex(lidColor, -0.35));
+  shGrad.addColorStop(0.28, adjustHex(lidColor, 0.3));
+  shGrad.addColorStop(0.6, lidColor);
+  shGrad.addColorStop(1, adjustHex(lidColor, -0.4));
   ctx.fillStyle = shGrad;
   ctx.fillRect(-hw, topY, w, 1.45);
 
-  if (variant === 'cola' || variant === 'cola_zero') {
-    // Crisp dynamic brushed silver & crimson ribbon swoosh
-    ctx.strokeStyle = variant === 'cola_zero' ? accentHex : '#f8fafc';
-    ctx.lineWidth = 1.45;
-    ctx.beginPath();
-    ctx.moveTo(-hw - 0.5, 2.8);
-    ctx.bezierCurveTo(-1.8, 0.4, 1.5, 2.4, hw + 0.5, -0.8);
-    ctx.stroke();
+  if (labelStyle !== 'none') {
+    if (variant === 'beer') {
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(-hw, neckY + 0.4);
+      ctx.lineTo(hw, neckY + 0.4);
+      ctx.lineTo(hw, neckY + 1.8);
+      ctx.quadraticCurveTo(2.0, neckY + 2.6, 0, neckY + 1.7);
+      ctx.quadraticCurveTo(-2.2, neckY + 0.9, -hw, neckY + 2.0);
+      ctx.closePath();
+      ctx.fill();
 
-    ctx.strokeStyle = variant === 'cola_zero' ? '#e2e8f0' : 'rgba(254, 202, 202, 0.8)';
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    ctx.moveTo(-hw - 0.5, 3.8);
-    ctx.bezierCurveTo(-1.8, 1.5, 1.5, 3.4, hw + 0.5, 0.2);
-    ctx.stroke();
+      if (visualSpec) {
+        drawAdaptivePackagingLabel(ctx, -hw * 0.84, -1.6, w * 0.84, 5.8, visualSpec, {
+          hasBarcode: true,
+          goldFoil: true,
+          emblem: 'crest',
+          cylindrical: false
+        });
+      } else {
+        drawStudioLabelPanel(ctx, -hw * 0.84, -1.6, w * 0.84, 5.8, {
+          paperColor: labelPaper,
+          bandColor: labelBand,
+          accentColor: accentHex,
+          inkColor: '#14532d',
+          goldFoil: true,
+          hasBarcode: true,
+          emblem: 'crest',
+          cylindrical: false
+        });
+      }
+    } else if (visualSpec && visualSpec.labelStyle !== 'minimal_band' && visualSpec.labelStyle !== 'stripe_modern') {
+      drawAdaptivePackagingLabel(ctx, -hw * 0.86, -2.4, w * 0.86, 6.2, visualSpec, {
+        hasBarcode: true,
+        cylindrical: true
+      });
+    } else if (variant === 'cola' || variant === 'cola_zero') {
+      ctx.strokeStyle = variant === 'cola_zero' ? labelBand : labelPaper;
+      ctx.lineWidth = 1.45;
+      ctx.beginPath();
+      ctx.moveTo(-hw - 0.5, 2.8);
+      ctx.bezierCurveTo(-1.8, 0.4, 1.5, 2.4, hw + 0.5, -0.8);
+      ctx.stroke();
 
-    if (variant === 'cola_zero') {
-      // Matte red satin emblem band
-      ctx.fillStyle = accentHex;
-      ctx.fillRect(-hw, -2.5, w, 2.2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-2.6, -1.7, 5.2, 0.55);
+      ctx.strokeStyle = hexToRgba(accentHex, 0.8);
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(-hw - 0.5, 3.8);
+      ctx.bezierCurveTo(-1.8, 1.5, 1.5, 3.4, hw + 0.5, 0.2);
+      ctx.stroke();
+
+      if (variant === 'cola_zero') {
+        ctx.fillStyle = labelBand;
+        ctx.fillRect(-hw, -2.5, w, 2.2);
+        ctx.fillStyle = labelPaper;
+        ctx.fillRect(-2.6, -1.7, 5.2, 0.55);
+      }
+      drawMicroBarcode(ctx, hw - 2.6, 3.4, 2.0, 2.2, '#0f172a', labelPaper);
+    } else if (variant === 'energy') {
+      ctx.strokeStyle = labelBand;
+      ctx.lineWidth = 0.45;
+      ctx.beginPath();
+      ctx.moveTo(-hw, -4.4);
+      ctx.lineTo(hw, -2.6);
+      ctx.moveTo(-hw, 4.4);
+      ctx.lineTo(hw, 2.6);
+      ctx.stroke();
+
+      const boltGrad = ctx.createLinearGradient(-2, -4, 2, 4);
+      boltGrad.addColorStop(0, adjustHex(accentHex, 0.35));
+      boltGrad.addColorStop(0.5, accentHex);
+      boltGrad.addColorStop(1, adjustHex(accentHex, -0.25));
+      ctx.fillStyle = boltGrad;
+      ctx.beginPath();
+      ctx.moveTo(0.8, -4.4);
+      ctx.lineTo(-2.5, 0.2);
+      ctx.lineTo(-0.2, 0.2);
+      ctx.lineTo(-1.1, 4.4);
+      ctx.lineTo(2.6, -0.4);
+      ctx.lineTo(0.2, -0.4);
+      ctx.closePath();
+      ctx.fill();
+      drawMicroBarcode(ctx, -hw + 0.7, 3.4, 1.8, 2.2, '#0f172a', labelPaper);
     }
-    drawMicroBarcode(ctx, hw - 2.6, 3.4, 2.0, 2.2, '#0f172a', 'rgba(255, 255, 255, 0.78)');
-  } else if (variant === 'energy') {
-    // Precision faceted geometric chevron & cyan micro-grid lines
-    ctx.strokeStyle = '#06b6d4';
-    ctx.lineWidth = 0.45;
-    ctx.beginPath();
-    ctx.moveTo(-hw, -4.4);
-    ctx.lineTo(hw, -2.6);
-    ctx.moveTo(-hw, 4.4);
-    ctx.lineTo(hw, 2.6);
-    ctx.stroke();
-
-    const boltGrad = ctx.createLinearGradient(-2, -4, 2, 4);
-    boltGrad.addColorStop(0, '#fef08a');
-    boltGrad.addColorStop(0.5, accentHex);
-    boltGrad.addColorStop(1, '#ca8a04');
-    ctx.fillStyle = boltGrad;
-    ctx.beginPath();
-    ctx.moveTo(0.8, -4.4);
-    ctx.lineTo(-2.5, 0.2);
-    ctx.lineTo(-0.2, 0.2);
-    ctx.lineTo(-1.1, 4.4);
-    ctx.lineTo(2.6, -0.4);
-    ctx.lineTo(0.2, -0.4);
-    ctx.closePath();
-    ctx.fill();
-    drawMicroBarcode(ctx, -hw + 0.7, 3.4, 1.8, 2.2, '#0f172a', 'rgba(255, 255, 255, 0.75)');
-  } else if (variant === 'beer') {
-    // Cream frosted top collar wave + heraldic cream/gold pilsner crest
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
-    ctx.beginPath();
-    ctx.moveTo(-hw, neckY + 0.4);
-    ctx.lineTo(hw, neckY + 0.4);
-    ctx.lineTo(hw, neckY + 1.8);
-    ctx.quadraticCurveTo(2.0, neckY + 2.6, 0, neckY + 1.7);
-    ctx.quadraticCurveTo(-2.2, neckY + 0.9, -hw, neckY + 2.0);
-    ctx.closePath();
-    ctx.fill();
-
-    drawStudioLabelPanel(ctx, -hw * 0.84, -1.6, w * 0.84, 5.8, {
-      paperColor: '#fdf8e8',
-      bandColor: '#14532d',
-      accentColor: '#d97706',
-      inkColor: '#14532d',
-      goldFoil: true,
-      hasBarcode: true,
-      emblem: 'crest',
-      cylindrical: false
-    });
   }
 
-  // Anisotropic metallic reflection strips
+  drawPackagingMaterialFinishOverlay(ctx, -hw, topY, w, botY - topY, finish, 31);
   applyCylinderLightingOverlay(ctx, -hw, topY, w, botY - topY, 0.34, 0.34);
   ctx.restore();
 
-  // Sharp can edge
   ctx.strokeStyle = 'rgba(15, 23, 42, 0.34)';
   ctx.lineWidth = 0.32;
   traceCanBody();
   ctx.stroke();
 
-  // Detailed double-seamed stay-on tab aluminum top lid
-  drawMetalCanLid(ctx, 0, topY + 0.1, lidRx, 1.55, true, '#cbd5e1');
+  if (visualSpec?.closureType === 'none') {
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(0, topY + 0.15, lidRx * 0.88, 1.25, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    drawMetalCanLid(ctx, 0, topY + 0.1, lidRx, 1.55, !isOpen, lidColor);
+  }
 }
 
 export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, item?: any): boolean {
@@ -593,20 +695,33 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'mineral_water':
     case 'water_bottle': {
       drawShadow(ctx, 5.8, 2.3, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#7dd3fc', '#0284c7');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#bae6fd',
+        accent: '#0284c7',
+        capColor: '#0284c7',
+        labelColor: '#0284c7',
+        labelPaper: '#f8fafc',
+        labelAccent: '#38bdf8',
+        labelStyle: 'classic_crest',
+        materialFinish: 'glossy',
+        closureType: 'screw_cap'
+      });
       drawStudioPetBottle(ctx, {
         w: 8.6,
         topY: -7.8,
         botY: 7.2,
-        plasticTint: '#bae6fd',
-        liquidTop: '#7dd3fc',
-        liquidBot: '#0284c7',
-        liquidLevelY: -2.2,
+        plasticTint: spec.tint,
+        liquidTop: liq.hasLiquid ? liq.topHex : undefined,
+        liquidBot: liq.hasLiquid ? liq.botHex : undefined,
+        liquidLevelY: 6.2 - liq.fillRatio * 9.0,
         ribCount: 2,
-        capColor: '#0284c7',
-        labelBand: '#0284c7',
-        labelPaper: '#f8fafc',
-        labelAccent: '#38bdf8',
-        emblem: 'circle'
+        capColor: spec.capColor,
+        labelBand: spec.labelColor,
+        labelPaper: spec.labelPaper,
+        labelAccent: spec.labelAccent,
+        emblem: 'circle',
+        visualSpec: spec
       });
       return true;
     }
@@ -615,20 +730,33 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'drinking_water_1500':
     case 'bottle_plastic_1500': {
       drawShadow(ctx, 6.8, 2.6, 8.6, 0.26);
+      const liq = resolveLiquidParams(item, '#7dd3fc', '#0284c7');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#bae6fd',
+        accent: '#0369a1',
+        capColor: '#0284c7',
+        labelColor: '#0369a1',
+        labelPaper: '#ffffff',
+        labelAccent: '#38bdf8',
+        labelStyle: 'classic_crest',
+        materialFinish: 'glossy',
+        closureType: 'screw_cap'
+      });
       drawStudioPetBottle(ctx, {
         w: 10.2,
         topY: -10.4,
         botY: 8.2,
-        plasticTint: '#bae6fd',
-        liquidTop: '#7dd3fc',
-        liquidBot: '#0284c7',
-        liquidLevelY: -4.2,
+        plasticTint: spec.tint,
+        liquidTop: liq.hasLiquid ? liq.topHex : undefined,
+        liquidBot: liq.hasLiquid ? liq.botHex : undefined,
+        liquidLevelY: 7.0 - liq.fillRatio * 11.4,
         ribCount: 3,
-        capColor: '#0284c7',
-        labelBand: '#0369a1',
-        labelPaper: '#ffffff',
-        labelAccent: '#38bdf8',
-        emblem: 'crest'
+        capColor: spec.capColor,
+        labelBand: spec.labelColor,
+        labelPaper: spec.labelPaper,
+        labelAccent: spec.labelAccent,
+        emblem: 'crest',
+        visualSpec: spec
       });
       return true;
     }
@@ -637,40 +765,69 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'bottle_empty':
     case 'water_bottle_empty': {
       drawShadow(ctx, 5.6, 2.1, 7.6, 0.16);
+      const liq = resolveLiquidParams(item, undefined, undefined);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e0f2fe',
+        accent: '#94a3b8',
+        capColor: '#0284c7',
+        labelColor: '#94a3b8',
+        labelPaper: '#f8fafc',
+        labelAccent: '#cbd5e1',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioPetBottle(ctx, {
         w: 8.4,
         topY: -7.8,
         botY: 7.1,
-        plasticTint: '#e0f2fe',
-        emptyCrinkled: true,
+        plasticTint: spec.tint,
+        liquidTop: liq.hasLiquid ? liq.topHex : undefined,
+        liquidBot: liq.hasLiquid ? liq.botHex : undefined,
+        liquidLevelY: 6.0 - liq.fillRatio * 9.0,
+        emptyCrinkled: !liq.hasLiquid,
         ribCount: 2,
-        capColor: '#0284c7',
-        labelBand: '#94a3b8',
-        labelPaper: 'rgba(248, 250, 252, 0.72)',
-        labelAccent: '#cbd5e1',
-        emblem: 'none'
+        capColor: spec.capColor,
+        labelBand: spec.labelColor,
+        labelPaper: spec.labelPaper,
+        labelAccent: spec.labelAccent,
+        emblem: 'none',
+        visualSpec: spec
       });
       return true;
     }
 
-    // Glass Milk Bottle with Gold Foil Cap & Cream Collar
+    // Glass Milk Bottle with Foil Cap & Cream Collar
     case 'milk_bottle': {
       drawShadow(ctx, 6.2, 2.5, 7.8, 0.25);
+      const liq = resolveLiquidParams(item, '#f8fafc', '#cbd5e1');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e2e8f0',
+        accent: '#ca8a04',
+        capColor: '#ca8a04',
+        labelPaper: '#fffbeb',
+        labelColor: '#15803d',
+        labelAccent: '#eab308',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'peel_foil'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#e2e8f0',
+        glassHex: spec.tint,
         glassTintAlpha: 0.9,
-        liquidHex: '#f8fafc',
-        liquidTopY: -2.6,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 9.2,
         w: 8.8,
         topY: -8.2,
         botY: 7.2,
         shoulderStyle: 'burgundy',
         closure: 'capsule',
-        closureColor: '#ca8a04',
-        labelPaper: '#fffbeb',
-        labelBand: '#15803d',
-        labelAccent: '#eab308',
-        emblem: 'leaf'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'leaf',
+        visualSpec: spec
       });
       return true;
     }
@@ -679,20 +836,33 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'kvas':
     case 'kvas_bottle': {
       drawShadow(ctx, 6.4, 2.5, 7.8, 0.25);
+      const liq = resolveLiquidParams(item, '#b45309', '#451a03');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#78350f',
+        accent: '#451a03',
+        capColor: '#451a03',
+        labelColor: '#78350f',
+        labelPaper: '#fef3c7',
+        labelAccent: '#d97706',
+        labelStyle: 'classic_crest',
+        materialFinish: 'glossy',
+        closureType: 'screw_cap'
+      });
       drawStudioPetBottle(ctx, {
         w: 9.2,
         topY: -8.4,
         botY: 7.2,
-        plasticTint: '#78350f',
-        liquidTop: '#b45309',
-        liquidBot: '#451a03',
-        liquidLevelY: -2.4,
+        plasticTint: spec.tint,
+        liquidTop: liq.hasLiquid ? liq.topHex : undefined,
+        liquidBot: liq.hasLiquid ? liq.botHex : undefined,
+        liquidLevelY: 6.2 - liq.fillRatio * 9.4,
         ribCount: 2,
-        capColor: '#451a03',
-        labelBand: '#78350f',
-        labelPaper: '#fef3c7',
-        labelAccent: '#d97706',
-        emblem: 'crest'
+        capColor: spec.capColor,
+        labelBand: spec.labelColor,
+        labelPaper: spec.labelPaper,
+        labelAccent: spec.labelAccent,
+        emblem: 'crest',
+        visualSpec: spec
       });
       return true;
     }
@@ -702,30 +872,74 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'cola_can':
     case 'cola': {
       drawShadow(ctx, 6.2, 2.4, 7.8, 0.25);
-      drawStudioAluminumCan(ctx, 10.6, -6.2, 7.6, '#dc2626', '#ffffff', 'cola');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#dc2626',
+        accent: '#ffffff',
+        labelColor: '#ffffff',
+        labelAccent: '#fecaca',
+        labelPaper: '#f8fafc',
+        labelStyle: 'minimal_band',
+        materialFinish: 'metallic',
+        closureType: 'peel_foil',
+        capColor: '#cbd5e1'
+      });
+      drawStudioAluminumCan(ctx, 10.6, -6.2, 7.6, '#dc2626', '#ffffff', 'cola', spec);
       return true;
     }
 
     case 'energy_drink': {
       drawShadow(ctx, 5.8, 2.3, 7.8, 0.25);
-      drawStudioAluminumCan(ctx, 9.6, -7.4, 7.6, '#0f172a', '#facc15', 'energy');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#0f172a',
+        accent: '#facc15',
+        labelColor: '#06b6d4',
+        labelAccent: '#facc15',
+        labelPaper: '#f8fafc',
+        labelStyle: 'stripe_modern',
+        materialFinish: 'metallic',
+        closureType: 'peel_foil',
+        capColor: '#cbd5e1'
+      });
+      drawStudioAluminumCan(ctx, 9.6, -7.4, 7.6, '#0f172a', '#facc15', 'energy', spec);
       return true;
     }
 
     case 'cola_zero': {
       drawShadow(ctx, 6.2, 2.4, 7.8, 0.25);
-      drawStudioAluminumCan(ctx, 10.6, -6.2, 7.6, '#18181b', '#dc2626', 'cola_zero');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#18181b',
+        accent: '#dc2626',
+        labelColor: '#dc2626',
+        labelAccent: '#e2e8f0',
+        labelPaper: '#ffffff',
+        labelStyle: 'minimal_band',
+        materialFinish: 'matte',
+        closureType: 'peel_foil',
+        capColor: '#cbd5e1'
+      });
+      drawStudioAluminumCan(ctx, 10.6, -6.2, 7.6, '#18181b', '#dc2626', 'cola_zero', spec);
       return true;
     }
 
     case 'can_beer':
     case 'beer_can': {
       drawShadow(ctx, 6.2, 2.4, 7.8, 0.25);
-      drawStudioAluminumCan(ctx, 10.8, -6.4, 7.6, '#15803d', '#eab308', 'beer');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#15803d',
+        accent: '#eab308',
+        labelColor: '#14532d',
+        labelAccent: '#d97706',
+        labelPaper: '#fdf8e8',
+        labelStyle: 'classic_crest',
+        materialFinish: 'metallic',
+        closureType: 'peel_foil',
+        capColor: '#cbd5e1'
+      });
+      drawStudioAluminumCan(ctx, 10.8, -6.4, 7.6, '#15803d', '#eab308', 'beer', spec);
       return true;
     }
 
-    // Takeaway Espresso / Hot Coffee Paper Cup with Corrugated Kraft Sleeve
+    // Takeaway Espresso / Hot Coffee Paper Cup with Corrugated Sleeve
     case 'hot_coffee':
     case 'coffee':
     case 'paper_cup':
@@ -733,6 +947,17 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'plastic_cup':
     case 'coffee_cup_empty': {
       drawShadow(ctx, 6.0, 2.4, 7.8, 0.24);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#f1f5f9',
+        accent: '#92400e',
+        labelColor: '#451a03',
+        labelAccent: '#d97706',
+        labelPaper: '#fef3c7',
+        labelStyle: 'kraft_stamp',
+        materialFinish: 'matte',
+        closureType: 'snap_lid',
+        capColor: '#18181b'
+      });
 
       const traceCup = () => {
         ctx.beginPath();
@@ -743,94 +968,107 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
         ctx.closePath();
       };
 
-      // Satin off-white paperboard cup
       const cupGrad = ctx.createLinearGradient(-5, 0, 5, 0);
-      cupGrad.addColorStop(0.0, '#cbd5e1');
-      cupGrad.addColorStop(0.28, '#ffffff');
-      cupGrad.addColorStop(0.65, '#f1f5f9');
-      cupGrad.addColorStop(1.0, '#94a3b8');
+      cupGrad.addColorStop(0.0, adjustHex(spec.tint, -0.14));
+      cupGrad.addColorStop(0.28, adjustHex(spec.tint, 0.14));
+      cupGrad.addColorStop(0.65, spec.tint);
+      cupGrad.addColorStop(1.0, adjustHex(spec.tint, -0.26));
       ctx.fillStyle = cupGrad;
       traceCup();
       ctx.fill();
 
-      // Clipped corrugated kraft heat sleeve + botanical coffee roast seal
       ctx.save();
       traceCup();
       ctx.clip();
 
-      const slGrad = ctx.createLinearGradient(-4.8, 0, 4.8, 0);
-      slGrad.addColorStop(0.0, '#78350f');
-      slGrad.addColorStop(0.3, '#b45309');
-      slGrad.addColorStop(0.7, '#92400e');
-      slGrad.addColorStop(1.0, '#451a03');
-      ctx.fillStyle = slGrad;
-      ctx.fillRect(-5.2, -1.8, 10.4, 5.4);
+      if (spec.labelStyle !== 'none') {
+        const sleeveColor = item?.containerAccentColor || spec.labelColor || spec.accent;
+        const slGrad = ctx.createLinearGradient(-4.8, 0, 4.8, 0);
+        slGrad.addColorStop(0.0, adjustHex(sleeveColor, -0.2));
+        slGrad.addColorStop(0.3, adjustHex(sleeveColor, 0.15));
+        slGrad.addColorStop(0.7, sleeveColor);
+        slGrad.addColorStop(1.0, adjustHex(sleeveColor, -0.35));
+        ctx.fillStyle = slGrad;
+        ctx.fillRect(-5.2, -1.8, 10.4, 5.4);
 
-      // Corrugated vertical flutes
-      ctx.strokeStyle = 'rgba(28, 12, 3, 0.3)';
-      ctx.lineWidth = 0.28;
-      for (let rx = -4.2; rx <= 4.2; rx += 0.72) {
-        ctx.beginPath();
-        ctx.moveTo(rx, -1.8);
-        ctx.lineTo(rx * 0.9, 3.6);
-        ctx.stroke();
+        ctx.strokeStyle = 'rgba(28, 12, 3, 0.3)';
+        ctx.lineWidth = 0.28;
+        for (let rx = -4.2; rx <= 4.2; rx += 0.72) {
+          ctx.beginPath();
+          ctx.moveTo(rx, -1.8);
+          ctx.lineTo(rx * 0.9, 3.6);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = 'rgba(254, 243, 199, 0.16)';
+        ctx.lineWidth = 0.22;
+        for (let rx = -4.0; rx <= 4.0; rx += 0.72) {
+          ctx.beginPath();
+          ctx.moveTo(rx + 0.22, -1.8);
+          ctx.lineTo(rx * 0.9 + 0.2, 3.6);
+          ctx.stroke();
+        }
+
+        if (spec.labelStyle === 'kraft_stamp') {
+          ctx.fillStyle = spec.labelPaper;
+          ctx.beginPath();
+          ctx.arc(0, 0.9, 1.75, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = spec.labelColor;
+          ctx.beginPath();
+          ctx.ellipse(0, 0.9, 0.9, 1.2, 0.25, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = spec.labelPaper;
+          ctx.lineWidth = 0.34;
+          ctx.beginPath();
+          ctx.moveTo(-0.15, -0.1);
+          ctx.quadraticCurveTo(0.35, 0.9, -0.15, 1.9);
+          ctx.stroke();
+        } else {
+          drawAdaptivePackagingLabel(ctx, -3.6, -1.2, 7.2, 4.2, spec, {
+            hasBarcode: false,
+            cylindrical: true
+          });
+        }
       }
-      ctx.strokeStyle = 'rgba(254, 243, 199, 0.16)';
-      ctx.lineWidth = 0.22;
-      for (let rx = -4.0; rx <= 4.0; rx += 0.72) {
-        ctx.beginPath();
-        ctx.moveTo(rx + 0.22, -1.8);
-        ctx.lineTo(rx * 0.9 + 0.2, 3.6);
-        ctx.stroke();
-      }
 
-      // Roasted coffee bean emblem on circular parchment medallion
-      ctx.fillStyle = '#fef3c7';
-      ctx.beginPath();
-      ctx.arc(0, 0.9, 1.75, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#451a03';
-      ctx.beginPath();
-      ctx.ellipse(0, 0.9, 0.9, 1.2, 0.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fef3c7';
-      ctx.lineWidth = 0.34;
-      ctx.beginPath();
-      ctx.moveTo(-0.15, -0.1);
-      ctx.quadraticCurveTo(0.35, 0.9, -0.15, 1.9);
-      ctx.stroke();
+      drawPackagingMaterialFinishOverlay(ctx, -5.2, -5.2, 10.4, 13.0, spec.materialFinish, 41);
 
-      // Cast shadow directly under lid skirt
       ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
       ctx.fillRect(-5.2, -5.2, 10.4, 0.8);
       ctx.restore();
 
-      // Matte molded ABS travel lid with stepped rim & sip spout
-      const lidGrad = ctx.createLinearGradient(-5.6, 0, 5.6, 0);
-      lidGrad.addColorStop(0.0, '#18181b');
-      lidGrad.addColorStop(0.32, '#3f3f46');
-      lidGrad.addColorStop(0.75, '#18181b');
-      lidGrad.addColorStop(1.0, '#09090b');
-      ctx.fillStyle = lidGrad;
-      ctx.beginPath();
-      ctx.roundRect(-5.6, -6.5, 11.2, 1.75, 0.65);
-      ctx.fill();
+      if (!spec.isOpen && spec.closureType !== 'none') {
+        const lidHex = spec.capColor;
+        const lidGrad = ctx.createLinearGradient(-5.6, 0, 5.6, 0);
+        lidGrad.addColorStop(0.0, adjustHex(lidHex, -0.25));
+        lidGrad.addColorStop(0.32, adjustHex(lidHex, 0.22));
+        lidGrad.addColorStop(0.75, lidHex);
+        lidGrad.addColorStop(1.0, adjustHex(lidHex, -0.35));
+        ctx.fillStyle = lidGrad;
+        ctx.beginPath();
+        ctx.roundRect(-5.6, -6.5, 11.2, 1.75, 0.65);
+        ctx.fill();
 
-      ctx.fillStyle = '#27272a';
-      ctx.beginPath();
-      ctx.roundRect(-4.6, -7.8, 9.2, 1.65, 0.55);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-      ctx.fillRect(-4.0, -7.6, 8.0, 0.32);
+        ctx.fillStyle = adjustHex(lidHex, 0.12);
+        ctx.beginPath();
+        ctx.roundRect(-4.6, -7.8, 9.2, 1.65, 0.55);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.fillRect(-4.0, -7.6, 8.0, 0.32);
 
-      // Sip hole & vent pinhole
-      ctx.fillStyle = '#09090b';
-      ctx.beginPath();
-      ctx.ellipse(1.6, -7.25, 0.78, 0.32, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(-1.8, -7.2, 0.2, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.fillStyle = '#09090b';
+        ctx.beginPath();
+        ctx.ellipse(1.6, -7.25, 0.78, 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(-1.8, -7.2, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(0, -5.2, 4.7, 0.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       return true;
     }
 
@@ -842,19 +1080,29 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'juice':
     case 'juice_box': {
       drawShadow(ctx, 6.6, 2.5, 7.8, 0.24);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#ea580c',
+        accent: '#c2410c',
+        labelColor: '#15803d',
+        labelAccent: '#f97316',
+        labelPaper: '#fffbeb',
+        labelStyle: 'botanical',
+        materialFinish: 'matte',
+        closureType: 'screw_cap',
+        capColor: '#f8fafc',
+        isOpen: itemId === 'tetra_pack_1000_open'
+      });
 
-      // 3D perspective juice carton: front face (-5.2..2.8) + right shaded depth flank (2.8..5.4)
       const frontGrad = ctx.createLinearGradient(-5.2, -5.5, 2.8, 7.2);
-      frontGrad.addColorStop(0.0, '#fb923c');
-      frontGrad.addColorStop(0.55, '#ea580c');
-      frontGrad.addColorStop(1.0, '#c2410c');
+      frontGrad.addColorStop(0.0, adjustHex(spec.tint, 0.16));
+      frontGrad.addColorStop(0.55, spec.tint);
+      frontGrad.addColorStop(1.0, adjustHex(spec.accent, -0.05));
       ctx.fillStyle = frontGrad;
       ctx.beginPath();
       ctx.roundRect(-5.2, -5.6, 8.0, 12.8, [0.4, 0, 0.4, 0.6]);
       ctx.fill();
 
-      // Shaded side panel
-      ctx.fillStyle = '#9a3412';
+      ctx.fillStyle = adjustHex(spec.accent, -0.2);
       ctx.beginPath();
       ctx.moveTo(2.8, -5.6);
       ctx.lineTo(5.2, -4.6);
@@ -863,8 +1111,7 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.closePath();
       ctx.fill();
 
-      // Top slanted foil-laminated roof + folded gusset ear
-      ctx.fillStyle = '#fdba74';
+      ctx.fillStyle = adjustHex(spec.tint, 0.28);
       ctx.beginPath();
       ctx.moveTo(-5.2, -5.6);
       ctx.lineTo(-2.8, -7.3);
@@ -873,7 +1120,7 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#c2410c';
+      ctx.fillStyle = spec.accent;
       ctx.beginPath();
       ctx.moveTo(-5.2, -5.6);
       ctx.lineTo(-3.4, -7.0);
@@ -881,53 +1128,64 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.closePath();
       ctx.fill();
 
-      // Crisp cream editorial fruit card on front panel
-      ctx.fillStyle = '#fffbeb';
+      ctx.save();
       ctx.beginPath();
-      ctx.roundRect(-4.4, -3.6, 6.4, 8.8, 0.45);
-      ctx.fill();
-      ctx.fillStyle = '#15803d';
-      ctx.fillRect(-4.4, -3.6, 6.4, 1.45);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-3.2, -3.05, 4.0, 0.4);
+      ctx.roundRect(-5.2, -5.6, 10.4, 12.8, 0.4);
+      ctx.clip();
+      drawPackagingMaterialFinishOverlay(ctx, -5.2, -5.6, 10.4, 12.8, spec.materialFinish, 53);
+      ctx.restore();
 
-      // Detailed botanical citrus slice & green leaf inside cream panel
-      drawBotanicalLeaf(ctx, 0.3, -0.4, 2.2, 0.72, -0.55, '#4ade80', '#166534');
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(-1.2, 1.4, 2.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f97316';
-      ctx.beginPath();
-      ctx.arc(-1.2, 1.4, 1.88, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fef9c3';
-      ctx.lineWidth = 0.28;
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4;
-        ctx.beginPath();
-        ctx.moveTo(-1.2, 1.4);
-        ctx.lineTo(-1.2 + Math.cos(a) * 1.85, 1.4 + Math.sin(a) * 1.85);
-        ctx.stroke();
+      if (spec.labelStyle !== 'none') {
+        if (spec.labelStyle !== 'botanical') {
+          drawAdaptivePackagingLabel(ctx, -4.4, -3.6, 6.4, 8.8, spec, { hasBarcode: false, emblem: 'leaf' });
+        } else {
+          ctx.fillStyle = spec.labelPaper;
+          ctx.beginPath();
+          ctx.roundRect(-4.4, -3.6, 6.4, 8.8, 0.45);
+          ctx.fill();
+          ctx.fillStyle = spec.labelColor;
+          ctx.fillRect(-4.4, -3.6, 6.4, 1.45);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(-3.2, -3.05, 4.0, 0.4);
+
+          drawBotanicalLeaf(ctx, 0.3, -0.4, 2.2, 0.72, -0.55, '#4ade80', spec.labelColor);
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(-1.2, 1.4, 2.25, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = spec.labelAccent;
+          ctx.beginPath();
+          ctx.arc(-1.2, 1.4, 1.88, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fef9c3';
+          ctx.lineWidth = 0.28;
+          for (let i = 0; i < 8; i++) {
+            const a = (i * Math.PI) / 4;
+            ctx.beginPath();
+            ctx.moveTo(-1.2, 1.4);
+            ctx.lineTo(-1.2 + Math.cos(a) * 1.85, 1.4 + Math.sin(a) * 1.85);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(-1.2, 1.4, 0.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawMicroBarcode(ctx, 3.25, 1.8, 1.5, 2.8, '#0f172a', spec.labelPaper);
       }
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(-1.2, 1.4, 0.3, 0, Math.PI * 2);
-      ctx.fill();
 
-      // Barcode on shaded side panel
-      drawMicroBarcode(ctx, 3.25, 1.8, 1.5, 2.8, '#0f172a', 'rgba(255,255,255,0.8)');
-
-      // White threaded reclosable TetraCap spout (open/closed visual)
-      const isOpenTetra = Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened || itemId === 'tetra_pack_1000_open');
-      if (isOpenTetra) {
-        drawScrewCap(ctx, 0.6, -6.4, 2.1, 0.75, '#f8fafc', false);
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.ellipse(0.6, -6.4, 0.72, 0.34, 0, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        drawScrewCap(ctx, 0.6, -6.9, 2.1, 1.35, '#f8fafc', false);
+      if (spec.closureType !== 'none') {
+        if (spec.isOpen) {
+          drawScrewCap(ctx, 0.6, -6.4, 2.1, 0.75, spec.capColor, false);
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.ellipse(0.6, -6.4, 0.72, 0.34, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (spec.closureType === 'screw_cap' || spec.closureType === 'snap_lid') {
+          drawScrewCap(ctx, 0.6, -6.9, 2.1, 1.35, spec.capColor, false);
+        } else {
+          drawPackagingClosureDetail(ctx, -0.6, -6.0, 2.4, spec.closureType, spec.capColor);
+        }
       }
       return true;
     }
@@ -935,11 +1193,20 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     // Artisan Cappuccino with Microfoam Rosetta
     case 'cappuccino': {
       drawShadow(ctx, 6.0, 2.4, 7.8, 0.24);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#78350f',
+        accent: '#451a03',
+        labelPaper: '#fef3c7',
+        labelColor: '#78350f',
+        labelStyle: 'minimal_band',
+        materialFinish: 'ceramic',
+        closureType: 'none'
+      });
       const cupGrad = ctx.createLinearGradient(-5.2, 0, 5.2, 0);
-      cupGrad.addColorStop(0.0, '#451a03');
-      cupGrad.addColorStop(0.32, '#92400e');
-      cupGrad.addColorStop(0.75, '#78350f');
-      cupGrad.addColorStop(1.0, '#290f02');
+      cupGrad.addColorStop(0.0, adjustHex(spec.accent, -0.15));
+      cupGrad.addColorStop(0.32, adjustHex(spec.tint, 0.14));
+      cupGrad.addColorStop(0.75, spec.tint);
+      cupGrad.addColorStop(1.0, adjustHex(spec.accent, -0.3));
       ctx.fillStyle = cupGrad;
       ctx.beginPath();
       ctx.moveTo(-5.2, -3.8);
@@ -949,21 +1216,20 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.closePath();
       ctx.fill();
 
-      // Cream satin band with roast emblem
-      ctx.fillStyle = '#fef3c7';
-      ctx.fillRect(-4.7, 0.2, 9.4, 3.0);
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(-2.8, 1.15, 5.6, 0.45);
-      ctx.fillRect(-1.8, 2.0, 3.6, 0.35);
+      if (spec.labelStyle !== 'none') {
+        ctx.fillStyle = spec.labelPaper;
+        ctx.fillRect(-4.7, 0.2, 9.4, 3.0);
+        ctx.fillStyle = spec.labelColor;
+        ctx.fillRect(-2.8, 1.15, 5.6, 0.45);
+        ctx.fillRect(-1.8, 2.0, 3.6, 0.35);
+      }
 
-      // Rolled cup lip
       ctx.strokeStyle = '#f8fafc';
       ctx.lineWidth = 0.55;
       ctx.beginPath();
       ctx.ellipse(0, -3.8, 5.25, 2.15, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Espresso crema ring + velvety microfoam + latte rosetta
       ctx.fillStyle = '#b45309';
       ctx.beginPath();
       ctx.ellipse(0, -3.8, 4.95, 1.9, 0, 0, Math.PI * 2);
@@ -978,7 +1244,6 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.ellipse(0, -3.8, 4.35, 1.65, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Cocoa rosetta heart swirl
       ctx.fillStyle = '#78350f';
       ctx.beginPath();
       ctx.arc(-0.55, -3.9, 0.65, 0, Math.PI * 2);
@@ -997,7 +1262,6 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'tea': {
       drawShadow(ctx, 6.2, 2.5, 7.8, 0.22);
 
-      // Curved glass C-handle with bright catchlight
       ctx.strokeStyle = 'rgba(203, 213, 225, 0.85)';
       ctx.lineWidth = 1.45;
       ctx.beginPath();
@@ -1009,7 +1273,6 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.arc(5.2, 1.0, 2.95, -Math.PI * 0.36, Math.PI * 0.12);
       ctx.stroke();
 
-      // Glass outer wall
       const glGrad = ctx.createLinearGradient(-5.2, 0, 5.2, 0);
       glGrad.addColorStop(0.0, 'rgba(148, 163, 184, 0.42)');
       glGrad.addColorStop(0.28, 'rgba(255, 255, 255, 0.46)');
@@ -1020,7 +1283,6 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.roundRect(-5.2, -3.8, 10.4, 10.8, [0.8, 0.8, 3.2, 3.2]);
       ctx.fill();
 
-      // Steeped emerald-jade green tea infusion
       const teaGrad = ctx.createRadialGradient(-1, 1.5, 0.4, 0, 2.2, 5.8);
       teaGrad.addColorStop(0.0, '#6ee7b7');
       teaGrad.addColorStop(0.45, '#10b981');
@@ -1030,14 +1292,12 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.roundRect(-4.5, -2.0, 9.0, 8.2, [0.3, 0.3, 2.6, 2.6]);
       ctx.fill();
 
-      // Top hot tea meniscus + floating detailed mint leaf
       ctx.fillStyle = 'rgba(167, 243, 208, 0.72)';
       ctx.beginPath();
       ctx.ellipse(0, -2.0, 4.45, 0.85, 0, 0, Math.PI * 2);
       ctx.fill();
       drawBotanicalLeaf(ctx, -1.6, -1.9, 3.0, 0.82, 0.14, '#34d399', '#065f46');
 
-      // Glass softbox streak & thick glass bottom
       ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
       ctx.fillRect(-3.8, -3.2, 1.1, 8.8);
       ctx.fillStyle = 'rgba(226, 232, 240, 0.52)';
@@ -1045,7 +1305,6 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.roundRect(-4.5, 5.6, 9.0, 1.3, [0, 0, 2.6, 2.6]);
       ctx.fill();
 
-      // Draped cotton teabag string + cream tea tag
       ctx.strokeStyle = '#f8fafc';
       ctx.lineWidth = 0.55;
       ctx.beginPath();
@@ -1065,35 +1324,53 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     // Filled Stainless Steel Army Flask
     case 'camp_flask': {
       drawShadow(ctx, 7.2, 2.7, 7.8, 0.25);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#cbd5e1',
+        accent: '#64748b',
+        capColor: '#94a3b8',
+        labelStyle: 'none',
+        materialFinish: 'metallic',
+        closureType: 'screw_cap'
+      });
       const stGrad = ctx.createLinearGradient(-6.2, 0, 6.2, 0);
-      stGrad.addColorStop(0.0, '#64748b');
-      stGrad.addColorStop(0.24, '#f1f5f9');
-      stGrad.addColorStop(0.46, '#cbd5e1');
-      stGrad.addColorStop(0.82, '#64748b');
-      stGrad.addColorStop(1.0, '#94a3b8');
+      stGrad.addColorStop(0.0, adjustHex(spec.accent, -0.1));
+      stGrad.addColorStop(0.24, adjustHex(spec.tint, 0.22));
+      stGrad.addColorStop(0.46, spec.tint);
+      stGrad.addColorStop(0.82, adjustHex(spec.accent, -0.05));
+      stGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = stGrad;
       ctx.beginPath();
       ctx.roundRect(-6.2, -4.4, 12.4, 11.8, 2.4);
       ctx.fill();
 
-      // Top & bottom spun rim shadow
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(-6.2, -4.4, 12.4, 11.8, 2.4);
+      ctx.clip();
+      drawPackagingMaterialFinishOverlay(ctx, -6.2, -4.4, 12.4, 11.8, spec.materialFinish, 61);
+      ctx.restore();
+
       ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
       ctx.lineWidth = 0.35;
-      ctx.stroke();
-
-      // Stamped crisp recessed crest medallion
-      ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
-      ctx.lineWidth = 0.55;
       ctx.beginPath();
-      ctx.moveTo(0, -1.6);
-      ctx.lineTo(2.4, 1.4);
-      ctx.lineTo(0, 4.4);
-      ctx.lineTo(-2.4, 1.4);
-      ctx.closePath();
+      ctx.roundRect(-6.2, -4.4, 12.4, 11.8, 2.4);
       ctx.stroke();
 
-      // Captive hinge arm + knurled screw cap
-      ctx.strokeStyle = '#475569';
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.6, -1.6, 9.2, 5.8, spec, { hasBarcode: false, cylindrical: true });
+      } else {
+        ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+        ctx.lineWidth = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(0, -1.6);
+        ctx.lineTo(2.4, 1.4);
+        ctx.lineTo(0, 4.4);
+        ctx.lineTo(-2.4, 1.4);
+        ctx.closePath();
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = adjustHex(spec.capColor, -0.25);
       ctx.lineWidth = 0.85;
       ctx.beginPath();
       ctx.moveTo(-1.8, -5.6);
@@ -1101,30 +1378,56 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.lineTo(-2.2, -7.8);
       ctx.stroke();
 
-      ctx.fillStyle = '#cbd5e1';
+      ctx.fillStyle = spec.tint;
       ctx.fillRect(-1.4, -6.2, 2.8, 1.9);
-      drawScrewCap(ctx, 0, -8.3, 4.2, 2.2, '#94a3b8', false);
+      if (spec.isOpen) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(0, -6.2, 1.1, 0.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (spec.closureType !== 'none') {
+        drawScrewCap(ctx, 0, -8.3, 4.2, 2.2, spec.capColor, false);
+      }
       return true;
     }
 
     // Empty Army Flask with Open Hollow Neck & Dangling Cap
     case 'camp_flask_empty': {
       drawShadow(ctx, 7.0, 2.5, 7.6, 0.2);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#94a3b8',
+        accent: '#475569',
+        capColor: '#64748b',
+        labelStyle: 'none',
+        materialFinish: 'metallic',
+        closureType: 'screw_cap',
+        isOpen: true
+      });
       const stGrad = ctx.createLinearGradient(-6.2, 0, 6.2, 0);
-      stGrad.addColorStop(0.0, '#475569');
-      stGrad.addColorStop(0.24, '#cbd5e1');
-      stGrad.addColorStop(0.5, '#94a3b8');
-      stGrad.addColorStop(0.85, '#475569');
-      stGrad.addColorStop(1.0, '#64748b');
+      stGrad.addColorStop(0.0, adjustHex(spec.accent, -0.05));
+      stGrad.addColorStop(0.24, adjustHex(spec.tint, 0.2));
+      stGrad.addColorStop(0.5, spec.tint);
+      stGrad.addColorStop(0.85, spec.accent);
+      stGrad.addColorStop(1.0, adjustHex(spec.tint, -0.12));
       ctx.fillStyle = stGrad;
       ctx.beginPath();
       ctx.roundRect(-6.2, -4.4, 12.4, 11.8, 2.4);
       ctx.fill();
 
-      // Machined threaded neck & hollow dark bore
-      ctx.fillStyle = '#cbd5e1';
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(-6.2, -4.4, 12.4, 11.8, 2.4);
+      ctx.clip();
+      drawPackagingMaterialFinishOverlay(ctx, -6.2, -4.4, 12.4, 11.8, spec.materialFinish, 62);
+      ctx.restore();
+
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.6, -1.6, 9.2, 5.8, spec, { hasBarcode: false, cylindrical: true });
+      }
+
+      ctx.fillStyle = adjustHex(spec.tint, 0.14);
       ctx.fillRect(-1.4, -6.4, 2.8, 2.1);
-      ctx.strokeStyle = '#64748b';
+      ctx.strokeStyle = spec.accent;
       ctx.lineWidth = 0.28;
       ctx.beginPath();
       ctx.moveTo(-1.4, -5.8); ctx.lineTo(1.4, -5.4);
@@ -1135,38 +1438,55 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.ellipse(0, -6.4, 1.1, 0.45, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Dangling hinged cap
-      ctx.strokeStyle = '#475569';
+      ctx.strokeStyle = spec.accent;
       ctx.lineWidth = 0.85;
       ctx.beginPath();
       ctx.moveTo(-1.4, -5.3);
       ctx.quadraticCurveTo(-4.0, -5.8, -4.4, -2.8);
       ctx.stroke();
-      drawScrewCap(ctx, -4.4, -3.2, 3.2, 2.4, '#64748b', false);
+      if (spec.closureType !== 'none') {
+        drawScrewCap(ctx, -4.4, -3.2, 3.2, 2.4, spec.capColor, false);
+      }
       return true;
     }
 
     // Heavy Vacuum Stainless Thermos (1.0L)
     case 'thermos': {
       drawShadow(ctx, 7.2, 2.6, 8.4, 0.26);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#cbd5e1',
+        accent: '#0f172a',
+        capColor: '#1e293b',
+        labelAccent: '#dc2626',
+        labelStyle: 'none',
+        materialFinish: 'metallic',
+        closureType: 'screw_cap'
+      });
       const stGrad = ctx.createLinearGradient(-5, 0, 5, 0);
-      stGrad.addColorStop(0.0, '#64748b');
-      stGrad.addColorStop(0.24, '#f8fafc');
-      stGrad.addColorStop(0.48, '#cbd5e1');
-      stGrad.addColorStop(0.84, '#475569');
-      stGrad.addColorStop(1.0, '#94a3b8');
+      stGrad.addColorStop(0.0, adjustHex(spec.tint, -0.35));
+      stGrad.addColorStop(0.24, adjustHex(spec.tint, 0.28));
+      stGrad.addColorStop(0.48, spec.tint);
+      stGrad.addColorStop(0.84, adjustHex(spec.tint, -0.45));
+      stGrad.addColorStop(1.0, adjustHex(spec.tint, -0.18));
       ctx.fillStyle = stGrad;
       ctx.beginPath();
       ctx.roundRect(-5.0, -5.8, 10.0, 13.8, 1.6);
       ctx.fill();
 
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(-5.0, -5.8, 10.0, 13.8, 1.6);
+      ctx.clip();
+      drawPackagingMaterialFinishOverlay(ctx, -5.0, -5.8, 10.0, 13.8, spec.materialFinish, 67);
+      ctx.restore();
+
       // Molded anti-slip elastomer grip collars
       for (const gy of [-3.4, 3.6]) {
         const gGrad = ctx.createLinearGradient(-5.2, gy, 5.2, gy);
-        gGrad.addColorStop(0.0, '#09090b');
-        gGrad.addColorStop(0.32, '#334155');
-        gGrad.addColorStop(0.8, '#0f172a');
-        gGrad.addColorStop(1.0, '#1e293b');
+        gGrad.addColorStop(0.0, adjustHex(spec.accent, -0.2));
+        gGrad.addColorStop(0.32, adjustHex(spec.accent, 0.2));
+        gGrad.addColorStop(0.8, spec.accent);
+        gGrad.addColorStop(1.0, adjustHex(spec.accent, -0.15));
         ctx.fillStyle = gGrad;
         ctx.fillRect(-5.15, gy, 10.3, 1.75);
 
@@ -1180,29 +1500,31 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
         }
       }
 
-      // Red push-button inner valve peek
-      ctx.fillStyle = '#dc2626';
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.4, -1.2, 8.8, 4.4, spec, { hasBarcode: false, cylindrical: true });
+      }
+
+      ctx.fillStyle = spec.labelAccent || '#dc2626';
       ctx.beginPath();
       ctx.roundRect(-1.4, -6.5, 2.8, 1.0, 0.3);
       ctx.fill();
 
-      // Insulated matte slate & chrome drinking cup lid
-      const capGrad = ctx.createLinearGradient(-4.7, 0, 4.7, 0);
-      capGrad.addColorStop(0.0, '#0f172a');
-      capGrad.addColorStop(0.28, '#475569');
-      capGrad.addColorStop(0.75, '#1e293b');
-      capGrad.addColorStop(1.0, '#09090b');
-      ctx.fillStyle = capGrad;
-      ctx.beginPath();
-      ctx.roundRect(-4.65, -10.8, 9.3, 4.8, 1.0);
-      ctx.fill();
+      if (!spec.isOpen && spec.closureType !== 'none') {
+        const capGrad = ctx.createLinearGradient(-4.7, 0, 4.7, 0);
+        capGrad.addColorStop(0.0, adjustHex(spec.capColor, -0.25));
+        capGrad.addColorStop(0.28, adjustHex(spec.capColor, 0.24));
+        capGrad.addColorStop(0.75, spec.capColor);
+        capGrad.addColorStop(1.0, adjustHex(spec.capColor, -0.35));
+        ctx.fillStyle = capGrad;
+        ctx.beginPath();
+        ctx.roundRect(-4.65, -10.8, 9.3, 4.8, 1.0);
+        ctx.fill();
 
-      // Machined steel cup collar & top dome lip
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillRect(-4.65, -6.7, 9.3, 0.72);
-      ctx.fillRect(-4.1, -11.1, 8.2, 0.55);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(-4.65, -6.7, 9.3, 0.72);
+        ctx.fillRect(-4.1, -11.1, 8.2, 0.55);
+      }
 
-      // Shoulder strap webbing D-ring on left
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 0.85;
       ctx.beginPath();
@@ -1217,38 +1539,68 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'bottle_glass_medium':
     case 'glass_bottle_500': {
       drawShadow(ctx, 5.8, 2.3, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, undefined, undefined);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#cffafe',
+        accent: '#38bdf8',
+        capColor: '#94a3b8',
+        labelPaper: '#f8fafc',
+        labelColor: '#0284c7',
+        labelAccent: '#38bdf8',
+        labelStyle: 'minimal_band',
+        materialFinish: 'transparent',
+        closureType: 'crown_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#cffafe',
+        glassHex: spec.tint,
         glassTintAlpha: 0.78,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 9.0,
         w: 8.6,
         topY: -8.2,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'crown',
-        closureColor: '#94a3b8',
-        labelPaper: 'rgba(248, 250, 252, 0.65)',
-        labelBand: '#0284c7',
-        labelAccent: '#38bdf8',
-        emblem: 'circle'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'circle',
+        visualSpec: spec
       });
       return true;
     }
 
     case 'bottle_glass_large': {
       drawShadow(ctx, 6.6, 2.5, 7.8, 0.25);
+      const liq = resolveLiquidParams(item, undefined, undefined);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#bae6fd',
+        accent: '#7dd3fc',
+        capColor: '#0284c7',
+        labelPaper: '#f8fafc',
+        labelColor: '#0369a1',
+        labelAccent: '#7dd3fc',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#bae6fd',
+        glassHex: spec.tint,
         glassTintAlpha: 0.82,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 9.4,
         w: 9.8,
         topY: -9.4,
         botY: 7.4,
         shoulderStyle: 'bordeaux',
         closure: 'screw',
-        closureColor: '#0284c7',
-        labelPaper: 'rgba(248, 250, 252, 0.72)',
-        labelBand: '#0369a1',
-        labelAccent: '#7dd3fc',
-        emblem: 'crest'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'crest',
+        visualSpec: spec
       });
       return true;
     }
@@ -1257,22 +1609,35 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'bottle_beer':
     case 'beer_bottle': {
       drawShadow(ctx, 5.8, 2.3, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#78350f', '#451a03');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#92400e',
+        accent: '#eab308',
+        capColor: '#ca8a04',
+        labelPaper: '#fdf8e8',
+        labelColor: '#14532d',
+        labelAccent: '#ca8a04',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'crown_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#92400e',
+        glassHex: spec.tint,
         glassTintAlpha: 0.94,
-        liquidHex: '#78350f',
-        liquidTopY: -2.4,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 9.2,
         w: 8.6,
         topY: -8.4,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'crown',
-        closureColor: '#ca8a04',
-        foilCollarColor: '#eab308',
-        labelPaper: '#fdf8e8',
-        labelBand: '#14532d',
-        labelAccent: '#ca8a04',
-        emblem: 'crest'
+        closureColor: spec.capColor,
+        foilCollarColor: spec.accent,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'crest',
+        visualSpec: spec
       });
       return true;
     }
@@ -1281,22 +1646,35 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'bottle_vodka':
     case 'vodka_bottle': {
       drawShadow(ctx, 5.8, 2.3, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#f8fafc', '#cbd5e1');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e2e8f0',
+        accent: '#0284c7',
+        capColor: '#cbd5e1',
+        labelPaper: '#f8fafc',
+        labelColor: '#0f172a',
+        labelAccent: '#38bdf8',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#e2e8f0',
+        glassHex: spec.tint,
         glassTintAlpha: 0.86,
-        liquidHex: 'rgba(248, 250, 252, 0.55)',
-        liquidTopY: -2.5,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 9.2,
         w: 8.6,
         topY: -8.6,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'screw',
-        closureColor: '#cbd5e1',
-        foilCollarColor: '#0284c7',
-        labelPaper: '#f8fafc',
-        labelBand: '#0f172a',
-        labelAccent: '#38bdf8',
-        emblem: 'diamond'
+        closureColor: spec.capColor,
+        foilCollarColor: spec.accent,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'diamond',
+        visualSpec: spec
       });
       return true;
     }
@@ -1307,21 +1685,34 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'bottle_wine': {
       drawShadow(ctx, 5.8, 2.3, 7.8, 0.25);
       const isWhite = itemId === 'wine_white';
+      const liq = resolveLiquidParams(item, isWhite ? '#fde047' : '#4c0519');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: isWhite ? '#4d7c0f' : '#064e3b',
+        accent: '#d97706',
+        capColor: isWhite ? '#d97706' : '#881337',
+        labelPaper: '#fdf6e4',
+        labelColor: isWhite ? '#365314' : '#7f1d1d',
+        labelAccent: '#d97706',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'cork_plug'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: isWhite ? '#4d7c0f' : '#064e3b',
+        glassHex: spec.tint,
         glassTintAlpha: 0.94,
-        liquidHex: isWhite ? '#fde047' : '#4c0519',
-        liquidTopY: -2.2,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 9.0,
         w: 8.6,
         topY: -8.8,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'capsule',
-        closureColor: isWhite ? '#d97706' : '#881337',
-        labelPaper: '#fdf6e4',
-        labelBand: isWhite ? '#365314' : '#7f1d1d',
-        labelAccent: '#d97706',
-        emblem: 'crest'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'crest',
+        visualSpec: spec
       });
       return true;
     }
@@ -1330,20 +1721,33 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'oil_sunflower':
     case 'oil_sunflower_bottle': {
       drawShadow(ctx, 5.8, 2.4, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#fde047', '#ca8a04');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#fef9c3',
+        accent: '#ca8a04',
+        capColor: '#dc2626',
+        labelColor: '#ca8a04',
+        labelPaper: '#fffbeb',
+        labelAccent: '#f59e0b',
+        labelStyle: 'classic_crest',
+        materialFinish: 'glossy',
+        closureType: 'screw_cap'
+      });
       drawStudioPetBottle(ctx, {
         w: 8.6,
         topY: -8.0,
         botY: 7.2,
-        plasticTint: '#fef9c3',
-        liquidTop: '#fde047',
-        liquidBot: '#ca8a04',
-        liquidLevelY: -2.6,
+        plasticTint: spec.tint,
+        liquidTop: liq.hasLiquid ? liq.topHex : undefined,
+        liquidBot: liq.hasLiquid ? liq.botHex : undefined,
+        liquidLevelY: 6.2 - liq.fillRatio * 9.4,
         ribCount: 2,
-        capColor: '#dc2626',
-        labelBand: '#ca8a04',
-        labelPaper: '#fffbeb',
-        labelAccent: '#f59e0b',
-        emblem: 'circle'
+        capColor: spec.capColor,
+        labelBand: spec.labelColor,
+        labelPaper: spec.labelPaper,
+        labelAccent: spec.labelAccent,
+        emblem: 'circle',
+        visualSpec: spec
       });
       return true;
     }
@@ -1351,21 +1755,34 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'oil_olive':
     case 'oil_olive_extra_virgin': {
       drawShadow(ctx, 5.8, 2.4, 7.8, 0.25);
+      const liq = resolveLiquidParams(item, '#65a30d');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#15803d',
+        accent: '#ca8a04',
+        capColor: '#b45309',
+        labelPaper: '#fef3c7',
+        labelColor: '#14532d',
+        labelAccent: '#ca8a04',
+        labelStyle: 'botanical',
+        materialFinish: 'transparent',
+        closureType: 'cork_plug'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#15803d',
+        glassHex: spec.tint,
         glassTintAlpha: 0.94,
-        liquidHex: '#65a30d',
-        liquidTopY: -2.0,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 9.0,
         w: 8.4,
         topY: -8.2,
         botY: 7.2,
         shoulderStyle: 'square',
         closure: 'capsule',
-        closureColor: '#b45309',
-        labelPaper: '#fef3c7',
-        labelBand: '#14532d',
-        labelAccent: '#ca8a04',
-        emblem: 'leaf'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'leaf',
+        visualSpec: spec
       });
       return true;
     }
@@ -1373,21 +1790,34 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'oil_linseed':
     case 'oil_linseed_bottle': {
       drawShadow(ctx, 5.6, 2.3, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#d97706');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#92400e',
+        accent: '#d97706',
+        capColor: '#1e293b',
+        labelPaper: '#fffbeb',
+        labelColor: '#1d4ed8',
+        labelAccent: '#d97706',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#92400e',
+        glassHex: spec.tint,
         glassTintAlpha: 0.94,
-        liquidHex: '#d97706',
-        liquidTopY: -1.8,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.8,
         w: 8.0,
         topY: -8.0,
         botY: 7.2,
         shoulderStyle: 'burgundy',
         closure: 'screw',
-        closureColor: '#1e293b',
-        labelPaper: '#fffbeb',
-        labelBand: '#1d4ed8',
-        labelAccent: '#d97706',
-        emblem: 'circle'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'circle',
+        visualSpec: spec
       });
       return true;
     }
@@ -1395,21 +1825,34 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'oil_sesame':
     case 'oil_sesame_bottle': {
       drawShadow(ctx, 5.4, 2.2, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#92400e');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#78350f',
+        accent: '#d97706',
+        capColor: '#18181b',
+        labelPaper: '#fef3c7',
+        labelColor: '#b91c1c',
+        labelAccent: '#d97706',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#78350f',
+        glassHex: spec.tint,
         glassTintAlpha: 0.94,
-        liquidHex: '#92400e',
-        liquidTopY: -1.8,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.8,
         w: 7.6,
         topY: -7.8,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'screw',
-        closureColor: '#18181b',
-        labelPaper: '#fef3c7',
-        labelBand: '#b91c1c',
-        labelAccent: '#d97706',
-        emblem: 'diamond'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'diamond',
+        visualSpec: spec
       });
       return true;
     }
@@ -1418,21 +1861,34 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'vinegar_table':
     case 'vinegar_table_bottle': {
       drawShadow(ctx, 5.8, 2.3, 7.8, 0.22);
+      const liq = resolveLiquidParams(item, '#f1f5f9');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e2e8f0',
+        accent: '#94a3b8',
+        capColor: '#f8fafc',
+        labelPaper: '#ffffff',
+        labelColor: '#dc2626',
+        labelAccent: '#94a3b8',
+        labelStyle: 'minimal_band',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#e2e8f0',
+        glassHex: spec.tint,
         glassTintAlpha: 0.85,
-        liquidHex: '#f1f5f9',
-        liquidTopY: -2.0,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.8,
         w: 8.2,
         topY: -8.2,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'screw',
-        closureColor: '#f8fafc',
-        labelPaper: '#ffffff',
-        labelBand: '#dc2626',
-        labelAccent: '#94a3b8',
-        emblem: 'diamond'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'diamond',
+        visualSpec: spec
       });
       return true;
     }
@@ -1440,21 +1896,34 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'vinegar_apple':
     case 'vinegar_apple_cider': {
       drawShadow(ctx, 5.8, 2.4, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#d97706');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#fde68a',
+        accent: '#15803d',
+        capColor: '#15803d',
+        labelPaper: '#fef3c7',
+        labelColor: '#991b1b',
+        labelAccent: '#15803d',
+        labelStyle: 'botanical',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#fde68a',
+        glassHex: spec.tint,
         glassTintAlpha: 0.88,
-        liquidHex: '#d97706',
-        liquidTopY: -2.0,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.8,
         w: 8.6,
         topY: -8.2,
         botY: 7.2,
         shoulderStyle: 'burgundy',
         closure: 'screw',
-        closureColor: '#15803d',
-        labelPaper: '#fef3c7',
-        labelBand: '#991b1b',
-        labelAccent: '#15803d',
-        emblem: 'leaf'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'leaf',
+        visualSpec: spec
       });
       return true;
     }
@@ -1462,21 +1931,34 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'vinegar_balsamic':
     case 'vinegar_balsamic_premium': {
       drawShadow(ctx, 6.2, 2.5, 7.8, 0.25);
+      const liq = resolveLiquidParams(item, '#09090b');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#27272a',
+        accent: '#d97706',
+        capColor: '#d97706',
+        labelPaper: '#fdf6e4',
+        labelColor: '#18181b',
+        labelAccent: '#d97706',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'cork_plug'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#27272a',
+        glassHex: spec.tint,
         glassTintAlpha: 0.96,
-        liquidHex: '#09090b',
-        liquidTopY: -1.8,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.6,
         w: 9.4,
         topY: -7.8,
         botY: 7.2,
         shoulderStyle: 'square',
         closure: 'capsule',
-        closureColor: '#d97706',
-        labelPaper: '#fdf6e4',
-        labelBand: '#18181b',
-        labelAccent: '#d97706',
-        emblem: 'crest'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'crest',
+        visualSpec: spec
       });
       return true;
     }
@@ -1485,63 +1967,102 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'sauce_soy':
     case 'soy_sauce_classic': {
       drawShadow(ctx, 6.2, 2.5, 7.8, 0.25);
+      const liq = resolveLiquidParams(item, '#09090b');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#292524',
+        accent: '#b45309',
+        capColor: '#dc2626',
+        labelPaper: '#fef08a',
+        labelColor: '#dc2626',
+        labelAccent: '#b45309',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'snap_lid'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#292524',
+        glassHex: spec.tint,
         glassTintAlpha: 0.94,
-        liquidHex: '#09090b',
-        liquidTopY: -1.6,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.4,
         w: 8.8,
         topY: -5.8,
         botY: 7.2,
         shoulderStyle: 'tapered',
         closure: 'pourer',
-        closureColor: '#dc2626',
-        labelPaper: '#fef08a',
-        labelBand: '#dc2626',
-        labelAccent: '#b45309',
-        labelStyle: 'hex_soy'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        labelStyle: 'hex_soy',
+        visualSpec: spec
       });
       return true;
     }
 
     case 'sauce_fish_premium': {
       drawShadow(ctx, 5.6, 2.3, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#78350f');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#9a3412',
+        accent: '#fbbf24',
+        capColor: '#eab308',
+        labelPaper: '#eff6ff',
+        labelColor: '#1e3a8a',
+        labelAccent: '#fbbf24',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#9a3412',
+        glassHex: spec.tint,
         glassTintAlpha: 0.92,
-        liquidHex: '#78350f',
-        liquidTopY: -2.0,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.8,
         w: 7.8,
         topY: -8.2,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'screw',
-        closureColor: '#eab308',
-        labelPaper: '#eff6ff',
-        labelBand: '#1e3a8a',
-        labelAccent: '#fbbf24',
-        emblem: 'crest'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'crest',
+        visualSpec: spec
       });
       return true;
     }
 
     case 'sauce_worcestershire': {
       drawShadow(ctx, 5.6, 2.3, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#0c0a09');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#292524',
+        accent: '#1c1917',
+        capColor: '#991b1b',
+        labelPaper: '#fef3c7',
+        labelColor: '#ea580c',
+        labelAccent: '#1c1917',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#292524',
+        glassHex: spec.tint,
         glassTintAlpha: 0.95,
-        liquidHex: '#0c0a09',
-        liquidTopY: -2.0,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.8,
         w: 7.8,
         topY: -8.4,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'screw',
-        closureColor: '#991b1b',
-        labelPaper: '#fef3c7',
-        labelBand: '#ea580c',
-        labelAccent: '#1c1917',
-        emblem: 'crest'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'crest',
+        visualSpec: spec
       });
       return true;
     }
@@ -1549,21 +2070,34 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'sauce_teriyaki':
     case 'sauce_teriyaki_bottle': {
       drawShadow(ctx, 5.8, 2.3, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#09090b');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#27272a',
+        accent: '#fbbf24',
+        capColor: '#27272a',
+        labelPaper: '#f8fafc',
+        labelColor: '#dc2626',
+        labelAccent: '#fbbf24',
+        labelStyle: 'minimal_band',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#27272a',
+        glassHex: spec.tint,
         glassTintAlpha: 0.95,
-        liquidHex: '#09090b',
-        liquidTopY: -2.0,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.8,
         w: 8.2,
         topY: -8.2,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'screw',
-        closureColor: '#27272a',
-        labelPaper: '#f8fafc',
-        labelBand: '#dc2626',
-        labelAccent: '#fbbf24',
-        emblem: 'circle'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'circle',
+        visualSpec: spec
       });
       return true;
     }
@@ -1571,21 +2105,34 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'sauce_narsharab':
     case 'sauce_pomegranate_narsharab': {
       drawShadow(ctx, 6.2, 2.5, 7.8, 0.25);
+      const liq = resolveLiquidParams(item, '#4c0519');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e2e8f0',
+        accent: '#fbbf24',
+        capColor: '#d97706',
+        labelPaper: '#fff1f2',
+        labelColor: '#881337',
+        labelAccent: '#fbbf24',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#e2e8f0',
+        glassHex: spec.tint,
         glassTintAlpha: 0.78,
-        liquidHex: '#4c0519',
-        liquidTopY: -1.8,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.6,
         w: 9.0,
         topY: -6.4,
         botY: 7.2,
         shoulderStyle: 'tapered',
         closure: 'screw',
-        closureColor: '#d97706',
-        labelPaper: '#fff1f2',
-        labelBand: '#881337',
-        labelAccent: '#fbbf24',
-        emblem: 'circle'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'circle',
+        visualSpec: spec
       });
       return true;
     }
@@ -1593,42 +2140,68 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     // === COOKING WINES ===
     case 'wine_white_cooking': {
       drawShadow(ctx, 5.8, 2.4, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#fde047');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#4ade80',
+        accent: '#ca8a04',
+        capColor: '#16a34a',
+        labelPaper: '#fefce8',
+        labelColor: '#15803d',
+        labelAccent: '#ca8a04',
+        labelStyle: 'botanical',
+        materialFinish: 'transparent',
+        closureType: 'cork_plug'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#4ade80',
+        glassHex: spec.tint,
         glassTintAlpha: 0.68,
-        liquidHex: '#fde047',
-        liquidTopY: -2.0,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.8,
         w: 8.6,
         topY: -8.6,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'capsule',
-        closureColor: '#16a34a',
-        labelPaper: '#fefce8',
-        labelBand: '#15803d',
-        labelAccent: '#ca8a04',
-        emblem: 'leaf'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'leaf',
+        visualSpec: spec
       });
       return true;
     }
 
     case 'wine_red_cooking': {
       drawShadow(ctx, 5.8, 2.4, 7.8, 0.25);
+      const liq = resolveLiquidParams(item, '#4c0519');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#292524',
+        accent: '#d97706',
+        capColor: '#991b1b',
+        labelPaper: '#fef3c7',
+        labelColor: '#7f1d1d',
+        labelAccent: '#d97706',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'cork_plug'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#292524',
+        glassHex: spec.tint,
         glassTintAlpha: 0.94,
-        liquidHex: '#4c0519',
-        liquidTopY: -2.0,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 8.8,
         w: 8.6,
         topY: -8.6,
         botY: 7.2,
         shoulderStyle: 'bordeaux',
         closure: 'capsule',
-        closureColor: '#991b1b',
-        labelPaper: '#fef3c7',
-        labelBand: '#7f1d1d',
-        labelAccent: '#d97706',
-        emblem: 'crest'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'crest',
+        visualSpec: spec
       });
       return true;
     }
@@ -1636,7 +2209,18 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     // === FERMENTATION & DAIRY DRINKS ===
     case 'liquid_yeast_mixture': {
       drawShadow(ctx, 6.2, 2.5, 7.8, 0.24);
-      drawGlassJarShell(ctx, -4.6, -3.5, 9.2, 10.6, 1.8, '#b45309', '#78350f', () => {
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#e2e8f0',
+        accent: '#78350f',
+        capColor: '#78350f',
+        labelColor: '#b45309',
+        labelPaper: '#fffbeb',
+        labelAccent: '#d97706',
+        labelStyle: 'kraft_stamp',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
+      drawGlassJarShell(ctx, -4.6, -3.5, 9.2, 10.6, 1.8, spec.tint, spec.capColor, () => {
         const yGrad = ctx.createLinearGradient(0, -1.2, 0, 7.0);
         yGrad.addColorStop(0.0, '#fffbeb');
         yGrad.addColorStop(0.55, '#fde68a');
@@ -1644,14 +2228,12 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
         ctx.fillStyle = yGrad;
         ctx.fillRect(-4.2, -1.0, 8.4, 8.0);
 
-        // Frothy yeast krausen foam layer
         ctx.fillStyle = '#fffbeb';
         for (const [fx, fy, fr] of [[-2.0, -0.9, 1.0], [0, -1.2, 1.2], [2.0, -0.8, 1.0]]) {
           ctx.beginPath();
           ctx.arc(fx, fy, fr, 0, Math.PI * 2);
           ctx.fill();
         }
-        // CO2 fermentation micro-bubbles
         ctx.fillStyle = 'rgba(180, 83, 9, 0.65)';
         for (const [bx, by, br] of [[-1.5, 2.0, 0.35], [1.2, 3.5, 0.4], [-0.8, 5.0, 0.32], [1.8, 1.2, 0.28]]) {
           ctx.beginPath();
@@ -1660,7 +2242,10 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
         }
       });
 
-      // Milliliter graduation hash ticks etched on side
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -3.8, -0.6, 7.6, 4.4, spec, { hasBarcode: false, cylindrical: true });
+      }
+
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
       ctx.lineWidth = 0.32;
       ctx.beginPath();
@@ -1674,21 +2259,34 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'milk_raw':
     case 'milk_bottle_raw': {
       drawShadow(ctx, 6.0, 2.4, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#ffffff');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#f1f5f9',
+        accent: '#fef08a',
+        capColor: '#1d4ed8',
+        labelPaper: '#ffffff',
+        labelColor: '#1d4ed8',
+        labelAccent: '#fef08a',
+        labelStyle: 'classic_crest',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#f1f5f9',
+        glassHex: spec.tint,
         glassTintAlpha: 0.92,
-        liquidHex: '#ffffff',
-        liquidTopY: -2.4,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 9.0,
         w: 8.6,
         topY: -8.2,
         botY: 7.2,
         shoulderStyle: 'burgundy',
         closure: 'screw',
-        closureColor: '#1d4ed8',
-        labelPaper: '#ffffff',
-        labelBand: '#1d4ed8',
-        labelAccent: '#fef08a',
-        emblem: 'circle'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'circle',
+        visualSpec: spec
       });
       return true;
     }
@@ -1697,16 +2295,25 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'milk':
     case 'milk_pasteurized_carton': {
       drawShadow(ctx, 6.4, 2.6, 7.8, 0.25);
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#ffffff',
+        accent: '#cbd5e1',
+        labelColor: '#0284c7',
+        labelAccent: '#16a34a',
+        labelPaper: '#ffffff',
+        labelStyle: 'minimal_band',
+        materialFinish: 'matte',
+        closureType: 'screw_cap',
+        capColor: '#0284c7'
+      });
 
-      // 3D gable-top dairy carton
       const fGrad = ctx.createLinearGradient(-5.2, 0, 2.8, 0);
-      fGrad.addColorStop(0.0, '#ffffff');
-      fGrad.addColorStop(1.0, '#e2e8f0');
+      fGrad.addColorStop(0.0, adjustHex(spec.tint, 0.05));
+      fGrad.addColorStop(1.0, adjustHex(spec.tint, -0.1));
       ctx.fillStyle = fGrad;
       ctx.fillRect(-5.2, -3.6, 8.0, 10.8);
 
-      // Shaded right panel
-      ctx.fillStyle = '#cbd5e1';
+      ctx.fillStyle = adjustHex(spec.accent, -0.05);
       ctx.beginPath();
       ctx.moveTo(2.8, -3.6);
       ctx.lineTo(5.2, -2.6);
@@ -1715,8 +2322,7 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.closePath();
       ctx.fill();
 
-      // Gable roof slopes
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = adjustHex(spec.tint, -0.04);
       ctx.beginPath();
       ctx.moveTo(-5.2, -3.6);
       ctx.lineTo(-1.2, -7.2);
@@ -1724,7 +2330,7 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = adjustHex(spec.accent, -0.2);
       ctx.beginPath();
       ctx.moveTo(-1.2, -7.2);
       ctx.lineTo(1.2, -6.2);
@@ -1733,8 +2339,7 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.closePath();
       ctx.fill();
 
-      // Heat-sealed top fin
-      ctx.fillStyle = '#cbd5e1';
+      ctx.fillStyle = spec.accent;
       ctx.beginPath();
       ctx.moveTo(-1.2, -8.0);
       ctx.lineTo(1.2, -7.0);
@@ -1743,49 +2348,78 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
       ctx.closePath();
       ctx.fill();
 
-      // Editorial dairy blue & meadow band
-      ctx.fillStyle = '#0284c7';
-      ctx.fillRect(-5.2, -1.6, 8.0, 4.4);
-      ctx.fillStyle = '#0369a1';
-      ctx.beginPath();
-      ctx.moveTo(2.8, -1.6);
-      ctx.lineTo(5.2, -0.8);
-      ctx.lineTo(5.2, 3.3);
-      ctx.lineTo(2.8, 2.8);
-      ctx.closePath();
-      ctx.fill();
+      ctx.save();
+      ctx.fillRect(-5.2, -3.6, 10.4, 10.8);
+      ctx.restore();
 
-      ctx.fillStyle = '#16a34a';
-      ctx.fillRect(-5.2, 4.4, 8.0, 2.8);
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(-1.2, 0.5, 1.15, 0, Math.PI * 2);
-      ctx.fill();
-      drawMicroBarcode(ctx, 3.25, 3.5, 1.45, 2.2, '#0f172a', 'rgba(255,255,255,0.85)');
+      if (spec.labelStyle !== 'none') {
+        if (spec.labelStyle !== 'minimal_band') {
+          drawAdaptivePackagingLabel(ctx, -4.6, -2.2, 6.8, 8.2, spec, { hasBarcode: false });
+        } else {
+          ctx.fillStyle = spec.labelColor;
+          ctx.fillRect(-5.2, -1.6, 8.0, 4.4);
+          ctx.fillStyle = adjustHex(spec.labelColor, -0.2);
+          ctx.beginPath();
+          ctx.moveTo(2.8, -1.6);
+          ctx.lineTo(5.2, -0.8);
+          ctx.lineTo(5.2, 3.3);
+          ctx.lineTo(2.8, 2.8);
+          ctx.closePath();
+          ctx.fill();
 
-      // Plastic dairy cap on gable slope
-      drawScrewCap(ctx, 1.8, -5.8, 2.1, 1.35, '#0284c7', false);
+          ctx.fillStyle = spec.labelAccent;
+          ctx.fillRect(-5.2, 4.4, 8.0, 2.8);
+          ctx.fillStyle = spec.labelPaper;
+          ctx.beginPath();
+          ctx.arc(-1.2, 0.5, 1.15, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawMicroBarcode(ctx, 3.25, 3.5, 1.45, 2.2, '#0f172a', spec.labelPaper);
+      }
+
+      drawPackagingMaterialFinishOverlay(ctx, -5.2, -3.6, 10.4, 10.8, spec.materialFinish, 73);
+
+      if (spec.closureType !== 'none') {
+        if (spec.closureType === 'screw_cap') {
+          drawScrewCap(ctx, 1.8, -5.8, 2.1, 1.35, spec.capColor, false);
+        } else {
+          drawPackagingClosureDetail(ctx, 0.8, -5.8, 2.2, spec.closureType, spec.capColor);
+        }
+      }
       return true;
     }
 
     case 'kefir':
     case 'kefir_fermented_bottle': {
       drawShadow(ctx, 5.8, 2.4, 7.8, 0.24);
+      const liq = resolveLiquidParams(item, '#ffffff');
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#f1f5f9',
+        accent: '#4ade80',
+        capColor: '#15803d',
+        labelPaper: '#f8fafc',
+        labelColor: '#16a34a',
+        labelAccent: '#4ade80',
+        labelStyle: 'botanical',
+        materialFinish: 'transparent',
+        closureType: 'screw_cap'
+      });
       drawStudioGlassBottle(ctx, {
-        glassHex: '#f1f5f9',
+        glassHex: spec.tint,
         glassTintAlpha: 0.94,
-        liquidHex: '#ffffff',
-        liquidTopY: -2.4,
+        liquidHex: liq.hasLiquid ? liq.topHex : undefined,
+        liquidTopY: 6.2 - liq.fillRatio * 9.0,
         w: 8.6,
         topY: -8.2,
         botY: 7.2,
         shoulderStyle: 'burgundy',
         closure: 'screw',
-        closureColor: '#15803d',
-        labelPaper: '#f8fafc',
-        labelBand: '#16a34a',
-        labelAccent: '#4ade80',
-        emblem: 'leaf'
+        closureColor: spec.capColor,
+        labelPaper: spec.labelPaper,
+        labelBand: spec.labelColor,
+        labelAccent: spec.labelAccent,
+        emblem: 'leaf',
+        visualSpec: spec
       });
       return true;
     }
@@ -1793,36 +2427,61 @@ export function drawDrinkItem(ctx: CanvasRenderingContext2D, itemId: string, ite
     case 'buttermilk':
     case 'buttermilk_fermented_jar': {
       drawShadow(ctx, 6.8, 2.7, 7.8, 0.25);
-      // Glazed earthenware crock with parchment tie-cover
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#92400e',
+        accent: '#451a03',
+        capColor: '#fef9c3',
+        labelColor: '#78350f',
+        labelPaper: '#fef3c7',
+        labelAccent: '#d97706',
+        labelStyle: 'kraft_stamp',
+        materialFinish: 'ceramic',
+        closureType: 'wire_twist'
+      });
       const crockGrad = ctx.createLinearGradient(-5.2, 0, 5.2, 0);
-      crockGrad.addColorStop(0.0, '#78350f');
-      crockGrad.addColorStop(0.28, '#d97706');
-      crockGrad.addColorStop(0.65, '#92400e');
-      crockGrad.addColorStop(1.0, '#451a03');
+      crockGrad.addColorStop(0.0, adjustHex(spec.accent, 0.1));
+      crockGrad.addColorStop(0.28, adjustHex(spec.tint, 0.22));
+      crockGrad.addColorStop(0.65, spec.tint);
+      crockGrad.addColorStop(1.0, spec.accent);
       ctx.fillStyle = crockGrad;
       ctx.beginPath();
       ctx.roundRect(-5.0, -3.4, 10.0, 10.8, 2.4);
       ctx.fill();
 
-      // Glazed rim collar
-      ctx.fillStyle = '#5c2c0e';
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(-5.0, -3.4, 10.0, 10.8, 2.4);
+      ctx.clip();
+      drawPackagingMaterialFinishOverlay(ctx, -5.0, -3.4, 10.0, 10.8, spec.materialFinish, 81);
+      ctx.restore();
+
+      ctx.fillStyle = adjustHex(spec.tint, -0.25);
       ctx.beginPath();
       ctx.roundRect(-5.4, -4.1, 10.8, 1.8, 0.7);
       ctx.fill();
 
-      // Pleated breathable linen/parchment cover tied with hemp twine
-      ctx.fillStyle = '#fef9c3';
-      ctx.beginPath();
-      ctx.roundRect(-4.7, -6.2, 9.4, 2.6, 0.9);
-      ctx.fill();
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 0.55;
-      ctx.beginPath();
-      ctx.moveTo(-4.7, -4.1);
-      ctx.lineTo(4.7, -4.1);
-      ctx.stroke();
+      if (!spec.isOpen && spec.closureType !== 'none') {
+        ctx.fillStyle = spec.capColor;
+        ctx.beginPath();
+        ctx.roundRect(-4.7, -6.2, 9.4, 2.6, 0.9);
+        ctx.fill();
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(-4.7, -4.1);
+        ctx.lineTo(4.7, -4.1);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(0, -3.9, 4.1, 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      // Studio glaze specular highlight
+      if (spec.labelStyle !== 'none') {
+        drawAdaptivePackagingLabel(ctx, -4.0, -0.2, 8.0, 4.8, spec, { hasBarcode: false, cylindrical: true });
+      }
+
       ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
       ctx.fillRect(-3.6, -2.0, 1.1, 8.2);
       return true;

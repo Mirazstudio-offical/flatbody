@@ -37,6 +37,11 @@ import {
   ProduceSizeTier,
   MeatCutForm,
   PlantBranchKind,
+  PackagingShape,
+  PackagingSize,
+  PackagingMaterialFinish,
+  PackagingClosureType,
+  PackagingLabelStyle,
 } from '../types';
 import {
   KITCHENWARE_MATERIAL_NAMES_RU,
@@ -58,6 +63,12 @@ import {
 import {
   LIQUID_REGISTRY,
   LiquidId,
+  PACKAGING_SHAPE_NAMES_RU,
+  PACKAGING_SIZE_NAMES_RU,
+  PACKAGING_MATERIAL_FINISH_NAMES_RU,
+  PACKAGING_CLOSURE_NAMES_RU,
+  PACKAGING_LABEL_STYLE_NAMES_RU,
+  describeHexColorRu,
   isJarCanOrBottleContainer,
   resolveContainerVisualAttributes,
   syncItemContainerProperties,
@@ -385,7 +396,21 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
   const hasBranch = Boolean(item.branchAttributes);
   const hasClothing = Boolean(item.clothingStats);
   const hasPackaging = Boolean(
-    !hasFluid && (item.isContainer || item.labelColor || item.containerTintColor)
+    !hasFluid && (
+      item.isContainer ||
+      item.packagingShape ||
+      item.packagingSize ||
+      item.materialFinish ||
+      item.closureType ||
+      item.labelStyle ||
+      item.labelColor ||
+      item.labelAccentColor ||
+      item.labelPaperColor ||
+      item.labelText ||
+      item.capColor ||
+      item.containerTintColor ||
+      item.containerAccentColor
+    )
   );
 
   const primarySection = useMemo(() => {
@@ -474,6 +499,71 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
     });
   };
 
+  const patchPackagingFields = (patch: Partial<InventoryItem>) => {
+    commit(draft => {
+      Object.assign(draft, patch);
+      if (patch.packagingShape && !patch.packagingShapeNameRu) {
+        draft.packagingShapeNameRu = PACKAGING_SHAPE_NAMES_RU[patch.packagingShape] || patch.packagingShape;
+      }
+      if (patch.packagingSize && draft.fluidStorage) {
+        draft.fluidStorage.attributes = {
+          ...(draft.fluidStorage.attributes || {}),
+          size: patch.packagingSize,
+          sizeNameRu: PACKAGING_SIZE_NAMES_RU[patch.packagingSize] || patch.packagingSize,
+        };
+      }
+      const visTarget =
+        draft.containerVisuals ||
+        draft.fluidStorage?.containerVisuals ||
+        (draft.fluidStorage ? resolveItemContainerVisuals(draft) : undefined);
+      if (visTarget) {
+        const nextVis: ContainerVisualAttributes = { ...visTarget };
+        if (patch.containerTintColor) nextVis.materialRgb = hexToRgbTuple(patch.containerTintColor);
+        if (patch.capColor) {
+          nextVis.capRgb = hexToRgbTuple(patch.capColor);
+          nextVis.capColorNameRu = describeHexColorRu(patch.capColor);
+        }
+        if (patch.materialFinish) {
+          nextVis.materialFinish = patch.materialFinish;
+          nextVis.materialNameRu = PACKAGING_MATERIAL_FINISH_NAMES_RU[patch.materialFinish];
+        }
+        if (patch.closureType) {
+          nextVis.closureType = patch.closureType;
+          nextVis.closureNameRu = PACKAGING_CLOSURE_NAMES_RU[patch.closureType];
+        }
+        if (patch.labelStyle !== undefined) {
+          nextVis.labelStyle = patch.labelStyle;
+          if (patch.labelStyle === 'none') {
+            nextVis.labelRgb = null;
+          } else if (nextVis.labelRgb === null) {
+            nextVis.labelRgb = hexToRgbTuple(draft.labelColor || '#f4f1ea');
+          }
+        }
+        if (patch.labelColor) {
+          nextVis.labelRgb = hexToRgbTuple(patch.labelColor);
+          nextVis.labelColorNameRu = describeHexColorRu(patch.labelColor);
+          if (nextVis.labelStyle === 'none') nextVis.labelStyle = 'classic_crest';
+        }
+        if (patch.labelAccentColor) nextVis.labelAccentRgb = hexToRgbTuple(patch.labelAccentColor);
+        if (patch.labelPaperColor) nextVis.labelPaperColor = patch.labelPaperColor;
+        if (patch.labelText !== undefined) nextVis.labelText = patch.labelText;
+        draft.containerVisuals = nextVis;
+        if (draft.fluidStorage) {
+          draft.fluidStorage.containerVisuals = { ...nextVis };
+        }
+      }
+      if (patch.isOpen !== undefined && draft.fluidStorage) {
+        draft.fluidStorage.attributes = {
+          ...(draft.fluidStorage.attributes || {}),
+          isOpened: patch.isOpen,
+        };
+      }
+      if (draft.fluidStorage) {
+        syncItemContainerProperties(draft);
+      }
+    });
+  };
+
   // ---- Fluid / Jar visual snapshot ----
   const resolvedVis = hasFluid ? resolveItemContainerVisuals(item) : null;
   const fs = item.fluidStorage;
@@ -481,6 +571,163 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
   const activeLiquidColor = normalizeHex(
     fs?.attributes?.customColor || activeLiquidDef?.color || '#38bdf8',
     '#38bdf8'
+  );
+
+  const isBottleOrJar = isJarCanOrBottleContainer(item.itemId);
+  const effPkgSize = (item.packagingSize || 'medium') as PackagingSize;
+  const effPkgShape = (item.packagingShape || 'pet_bottle') as PackagingShape;
+  const effPkgFinish = (item.materialFinish || resolvedVis?.materialFinish || 'matte') as PackagingMaterialFinish;
+  const effPkgClosure = (item.closureType || resolvedVis?.closureType || 'screw_cap') as PackagingClosureType;
+  const effPkgTint = item.containerTintColor || (resolvedVis ? rgbTupleToHex(resolvedVis.materialRgb, '#e0f2fe') : '#64748b');
+  const effPkgAccent = item.containerAccentColor || '#94a3b8';
+  const effPkgCap = item.capColor || (resolvedVis ? rgbTupleToHex(resolvedVis.capRgb, '#94a3b8') : '#94a3b8');
+  const effPkgLabelStyle = ((resolvedVis?.labelRgb === null ? 'none' : undefined) ||
+    item.labelStyle ||
+    resolvedVis?.labelStyle ||
+    'classic_crest') as PackagingLabelStyle;
+  const effPkgLabelColor = item.labelColor || (resolvedVis?.labelRgb ? rgbTupleToHex(resolvedVis.labelRgb, '#f8f4e8') : '#f4f1ea');
+  const effPkgLabelAccent =
+    item.labelAccentColor ||
+    (resolvedVis?.labelAccentRgb ? rgbTupleToHex(resolvedVis.labelAccentRgb, '#f59e0b') : '#f59e0b');
+  const effPkgLabelPaper = item.labelPaperColor || resolvedVis?.labelPaperColor || '#f8fafc';
+  const effPkgLabelText = item.labelText ?? resolvedVis?.labelText ?? '';
+
+  const packagingVisualControls = (
+    <>
+      <div className="cat-ed-grid2">
+        <div className="cat-ed-field">
+          <span className="cat-ed-lbl">Размер упаковки</span>
+          <select
+            className="cat-ed-select"
+            value={effPkgSize}
+            onKeyDown={stopInputKeys}
+            onChange={e => patchPackagingFields({ packagingSize: e.target.value as PackagingSize })}
+          >
+            {(Object.keys(PACKAGING_SIZE_NAMES_RU) as PackagingSize[]).map(sz => (
+              <option key={sz} value={sz}>
+                {PACKAGING_SIZE_NAMES_RU[sz]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="cat-ed-field">
+          <span className="cat-ed-lbl">Материал / отделка</span>
+          <select
+            className="cat-ed-select"
+            value={effPkgFinish}
+            onKeyDown={stopInputKeys}
+            onChange={e => patchPackagingFields({ materialFinish: e.target.value as PackagingMaterialFinish })}
+          >
+            {(Object.keys(PACKAGING_MATERIAL_FINISH_NAMES_RU) as PackagingMaterialFinish[]).map(fin => (
+              <option key={fin} value={fin}>
+                {PACKAGING_MATERIAL_FINISH_NAMES_RU[fin]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="cat-ed-grid2">
+        <div className="cat-ed-field">
+          <span className="cat-ed-lbl">Форма упаковки</span>
+          <select
+            className="cat-ed-select"
+            value={effPkgShape}
+            onKeyDown={stopInputKeys}
+            onChange={e => {
+              const sh = e.target.value as PackagingShape;
+              patchPackagingFields({ packagingShape: sh, packagingShapeNameRu: PACKAGING_SHAPE_NAMES_RU[sh] });
+            }}
+          >
+            {(Object.keys(PACKAGING_SHAPE_NAMES_RU) as PackagingShape[]).map(sh => (
+              <option key={sh} value={sh}>
+                {PACKAGING_SHAPE_NAMES_RU[sh]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="cat-ed-field">
+          <span className="cat-ed-lbl">Замок / крышка</span>
+          <select
+            className="cat-ed-select"
+            value={effPkgClosure}
+            onKeyDown={stopInputKeys}
+            onChange={e => patchPackagingFields({ closureType: e.target.value as PackagingClosureType })}
+          >
+            {(Object.keys(PACKAGING_CLOSURE_NAMES_RU) as PackagingClosureType[]).map(cl => (
+              <option key={cl} value={cl}>
+                {PACKAGING_CLOSURE_NAMES_RU[cl]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <ColorControl
+        label={isBottleOrJar ? 'Цвет стекла / корпуса' : 'Цвет корпуса / упаковки'}
+        value={effPkgTint}
+        swatches={isBottleOrJar ? GLASS_SWATCHES.map(s => s.hex) : SWATCH_PALETTE}
+        onChange={hex => patchPackagingFields({ containerTintColor: hex })}
+      />
+      <ColorControl
+        label="Акцент корпуса / шва"
+        value={effPkgAccent}
+        onChange={hex => patchPackagingFields({ containerAccentColor: hex })}
+      />
+      <ColorControl
+        label="Цвет крышки / зажима"
+        value={effPkgCap}
+        onChange={hex => patchPackagingFields({ capColor: hex })}
+      />
+
+      <div className="cat-ed-field">
+        <span className="cat-ed-lbl">Стиль этикетки</span>
+        <select
+          className="cat-ed-select"
+          value={effPkgLabelStyle}
+          onKeyDown={stopInputKeys}
+          onChange={e => patchPackagingFields({ labelStyle: e.target.value as PackagingLabelStyle })}
+        >
+          {(Object.keys(PACKAGING_LABEL_STYLE_NAMES_RU) as PackagingLabelStyle[]).map(st => (
+            <option key={st} value={st}>
+              {PACKAGING_LABEL_STYLE_NAMES_RU[st]}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {effPkgLabelStyle !== 'none' && (
+        <>
+          <ColorControl
+            label="Цвет этикетки"
+            value={effPkgLabelColor}
+            onChange={hex => patchPackagingFields({ labelColor: hex })}
+          />
+          <ColorControl
+            label="Акцент этикетки"
+            value={effPkgLabelAccent}
+            onChange={hex => patchPackagingFields({ labelAccentColor: hex })}
+          />
+          <ColorControl
+            label="Фон бумаги этикетки"
+            value={effPkgLabelPaper}
+            onChange={hex => patchPackagingFields({ labelPaperColor: hex })}
+          />
+          <div className="cat-ed-field">
+            <span className="cat-ed-lbl">Текст маркировки</span>
+            <input
+              type="text"
+              className="cat-ed-input"
+              maxLength={18}
+              value={effPkgLabelText}
+              placeholder="Например: ГОСТ, 1Л"
+              onKeyDown={stopInputKeys}
+              onChange={e => patchPackagingFields({ labelText: e.target.value })}
+            />
+          </div>
+        </>
+      )}
+    </>
   );
 
   return (
@@ -647,11 +894,15 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
 
               <ToggleControl
                 label="Крышка открыта"
-                checked={Boolean(fs.isOpen)}
+                checked={Boolean(item.isOpen || fs.attributes?.isOpened)}
                 onChange={checked => {
                   commit(draft => {
+                    draft.isOpen = checked;
                     if (!draft.fluidStorage) return;
-                    draft.fluidStorage.isOpen = checked;
+                    draft.fluidStorage.attributes = {
+                      ...(draft.fluidStorage.attributes || {}),
+                      isOpened: checked,
+                    };
                     syncItemContainerProperties(draft);
                   });
                 }}
@@ -659,56 +910,25 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
             </>
           )}
 
-          {resolvedVis && isJarCanOrBottleContainer(item.itemId) && (
-            <>
-              <div className="cat-ed-field">
-                <span className="cat-ed-lbl">Форма тары</span>
-                <div className="cat-ed-chips">
-                  {CONTAINER_SHAPES.map(sh => (
-                    <button
-                      type="button"
-                      key={sh.id}
-                      className={'cat-ed-chip' + (resolvedVis.shape === sh.id ? ' on' : '')}
-                      onClick={() => updateContainerVisuals({ shape: sh.id, shapeNameRu: sh.label })}
-                    >
-                      {sh.label}
-                    </button>
-                  ))}
-                </div>
+          {resolvedVis && isBottleOrJar && (
+            <div className="cat-ed-field">
+              <span className="cat-ed-lbl">Силуэт сосуда</span>
+              <div className="cat-ed-chips">
+                {CONTAINER_SHAPES.map(sh => (
+                  <button
+                    type="button"
+                    key={sh.id}
+                    className={'cat-ed-chip' + (resolvedVis.shape === sh.id ? ' on' : '')}
+                    onClick={() => updateContainerVisuals({ shape: sh.id, shapeNameRu: sh.label })}
+                  >
+                    {sh.label}
+                  </button>
+                ))}
               </div>
-
-              <ColorControl
-                label="Цвет стекла / корпуса"
-                value={rgbTupleToHex(resolvedVis.materialRgb, '#e0f2fe')}
-                swatches={GLASS_SWATCHES.map(s => s.hex)}
-                onChange={hex => updateContainerVisuals({ materialRgb: hexToRgbTuple(hex) })}
-              />
-
-              <ColorControl
-                label="Цвет крышки"
-                value={rgbTupleToHex(resolvedVis.capRgb, '#94a3b8')}
-                onChange={hex => updateContainerVisuals({ capRgb: hexToRgbTuple(hex) })}
-              />
-
-              <ToggleControl
-                label="Этикетка на таре"
-                checked={resolvedVis.labelRgb !== null}
-                onChange={checked =>
-                  updateContainerVisuals({
-                    labelRgb: checked ? [248, 244, 232] : null,
-                  })
-                }
-              />
-
-              {resolvedVis.labelRgb !== null && (
-                <ColorControl
-                  label="Цвет этикетки"
-                  value={rgbTupleToHex(resolvedVis.labelRgb, '#f8f4e8')}
-                  onChange={hex => updateContainerVisuals({ labelRgb: hexToRgbTuple(hex) })}
-                />
-              )}
-            </>
+            </div>
           )}
+
+          {packagingVisualControls}
         </EditorSection>
       )}
 
@@ -1917,16 +2137,7 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
           open={Boolean(openMap.packaging)}
           onToggle={toggleSec}
         >
-          <ColorControl
-            label="Цвет корпуса / упаковки"
-            value={item.containerTintColor || '#64748b'}
-            onChange={hex => commit(draft => { draft.containerTintColor = hex; })}
-          />
-          <ColorControl
-            label="Цвет этикетки"
-            value={item.labelColor || '#f4f1ea'}
-            onChange={hex => commit(draft => { draft.labelColor = hex; })}
-          />
+          {packagingVisualControls}
           {item.containerCapacityL !== undefined && (
             <SliderControl
               label="Вместимость"
@@ -1941,7 +2152,7 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
           <ToggleControl
             label="Открыт"
             checked={Boolean(item.isOpen)}
-            onChange={checked => commit(draft => { draft.isOpen = checked; })}
+            onChange={checked => patchPackagingFields({ isOpen: checked })}
           />
         </EditorSection>
       )}
