@@ -365,8 +365,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
       if (selectedContact.id === 'contact_hospital') {
         responseText = 'Диспетчер Скорой: выезд по телефонному вызову недоступен. Бригада приезжает сама, когда состояние становится критическим. До тех пор используйте бинты и анальгетики из аптечки или добирайтесь до Городской больницы №1.';
       } else if (selectedContact.id === 'contact_pitstop') {
-        responseText = 'PIT-STOP Сервис: Эвакуатор и дежурный механик готовы к выезду. Мастерская открыта 24/7.';
-        if (player) addPlayerNotification(player, 'Автосервис PIT-STOP принял заявку на обслуживание.', 'info');
+        responseText = 'PIT-STOP Сервис: выезд эвакуатора и механика по телефону недоступен. Пригоните машину в мастерскую своим ходом, она открыта круглосуточно.';
       } else if (selectedContact.id === 'contact_taxi') {
         responseText = 'Такси «Вираж»: вызов машины по телефону недоступен. Заказы принимаются только водителями в приложении такси.';
       } else if (selectedContact.id === 'contact_mchs') {
