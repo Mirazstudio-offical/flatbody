@@ -1,24 +1,96 @@
-# flatbody
+# Flatbody
 
-**Демо (GitHub Pages):** [https://mirazstudio-offical.github.io/flatbody/](https://mirazstudio-offical.github.io/flatbody/)
+Симулятор вождения и жизни в открытом мире с видом сверху. Работает в браузере, на компьютере и на телефоне в горизонтальной ориентации.
 
-## Подключение Supabase
+**[Играть в браузере](https://mirazstudio-offical.github.io/flatbody/)**
+
+## Что есть в игре
+
+- **Машины:** физика кузова с деформацией, подвеска, шины, жидкости, температура и повреждения.
+- **Техника:** кран, экскаватор, трактор МТЗ с отвалом и щёткой.
+- **Мир:** ИИ-трафик, пешеходы, железная дорога, здания с интерьерами, погода, снег и календарь.
+- **Персонаж:** потребности, здоровье и осмотр тела, инвентарь с двумя руками и карманами.
+- **Онлайн:** комнаты P2P, друзья, облачные сохранения и выделенный сервер.
+- **Моды:** свои предметы, машины, карты и скрипты.
+
+## Управление
+
+Основные клавиши по умолчанию. Их можно переназначить в настройках.
+
+| Клавиша | Действие |
+| --- | --- |
+| `W` `A` `S` `D` | движение, газ и тормоз |
+| `Space` | ручной тормоз или прыжок |
+| `Left Shift` / `Left Alt` | передача вверх / вниз |
+| `Left Shift` пешком | бег |
+| `J` | завести или заглушить двигатель |
+| `L` | фары |
+| `Tab` | инвентарь |
+| `C` | осмотр тела |
+| `M` | карта |
+| `O` | онлайн |
+| `Enter` | чат |
+
+## Локальный запуск
+
+Нужен Node.js 22.
+
+```bash
+npm ci
+npm run dev
+```
+
+Игра откроется на `http://localhost:3000`.
+
+| Команда | Что делает |
+| --- | --- |
+| `npm run dev` | сервер разработки |
+| `npm run build` | сборка клиента в `dist/` |
+| `npm run build:server` | сборка выделенного сервера в `dist-server/` |
+| `npm run lint` | проверка типов |
+
+## Настройка
+
+Переменные окружения перечислены в [`.env.example`](./.env.example). Локальные значения кладите в `.env.local`.
+
+| Переменная | Зачем нужна |
+| --- | --- |
+| `VITE_SUPABASE_URL` | адрес проекта Supabase |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | публичный ключ Supabase |
+| `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` | TURN-сервер для игроков за строгим NAT (необязательно) |
+| `GEMINI_API_KEY` | экспериментальный ИИ трафика на `server.ts` (необязательно) |
+
+### Свой проект Supabase
 
 1. Создайте проект Supabase.
-2. Откройте **SQL Editor** и выполните миграцию [`supabase/migrations/20261205000100_initial_schema.sql`](./supabase/migrations/20261205000100_initial_schema.sql). Она создаёт таблицы, политики RLS и подписки Realtime.
-3. В **Project Settings → API** скопируйте Project URL и публичный `publishable` key (или legacy `anon` key). Добавьте их в корневой `.env.local`:
+2. В **SQL Editor** выполните по порядку все файлы из [`supabase/migrations`](./supabase/migrations).
+3. Скопируйте Project URL и `publishable` key в `.env.local`.
+4. В **Authentication → Providers** включите Email и Google.
+5. В **Authentication → URL Configuration** укажите Site URL и redirect URL, например `http://localhost:3000/**`.
 
-   ```dotenv
-   VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-   VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
-   ```
+Ключ `service_role` в клиент добавлять нельзя: данные защищают политики RLS.
 
-   `.env.local` игнорируется Git. Для этой клиентской интеграции не нужен `service_role` key; никогда не добавляйте его в браузерный код.
-4. В **Authentication → Providers** включите Email и Google. Для Google создайте OAuth credentials у Google, укажите их в настройках Google provider в Supabase и добавьте показанный там Supabase callback URL в список redirect URI Google OAuth-клиента.
-5. В **Authentication → URL Configuration** задайте Site URL и добавьте redirect URLs для локального запуска и опубликованного приложения, например:
-   - `http://localhost:3000/**`
-   - `https://mirazstudio-offical.github.io/flatbody/**`
+## Выделенный сервер
 
-Для разработки используйте `npm run dev` с локальным `.env.local`. GitHub Actions уже передаёт URL проекта и публичный `publishable` key из `.github/workflows/build.yml` в Vite при сборке, поэтому отдельные GitHub Actions Variables не нужны. Эти параметры в любом случае попадают в клиентский JavaScript; защищайте данные политиками RLS и никогда не добавляйте `service_role` key в клиент.
+Готовая сборка `flatbody-server.zip` лежит в [релизе `latest`](https://github.com/Mirazstudio-offical/flatbody/releases/tag/latest). Распакуйте архив и запустите:
 
-Данные и пользователи Firebase автоматически не импортируются: старые аккаунты должны зарегистрироваться/войти заново, а перенос профилей и сохранений требует отдельного экспорта из Firebase. Старый проект Firebase этой миграцией не удаляется.
+```bash
+node server.mjs --port 3001 --name "Мой сервер" --maxPlayers 16
+```
+
+## Моды
+
+Мод это ZIP-архив (`.zip` или `.fbmod`). Он устанавливается в главном меню: **Моды → Установить мод**. Формат описан в [`docs/MODS.md`](./docs/MODS.md), пример лежит в [`docs/mods/example`](./docs/mods/example).
+
+## Разработка
+
+- Карта мира хранится в `public/map/`, редактор карт находится в `public/editor.html`.
+- Каждый push в `main` собирает игру и публикует её на GitHub Pages.
+- На pull request проверяются типы и сборка.
+- Правила для ИИ-агентов описаны в [`AGENTS.md`](./AGENTS.md).
+
+## Лицензия
+
+[PolyForm Strict 1.0.0](./LICENSE): только некоммерческое использование, без распространения и изменений.
+
+Copyright (c) MinServices
