@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import React from 'react';
+import React, { useId, useMemo } from 'react';
 import { VehicleControlTheme } from './vehicleControlStyles';
+import { getControlTextures } from './controlTextures';
 
 interface ShiftKnobModelProps {
   theme: VehicleControlTheme;
@@ -14,301 +15,506 @@ interface ShiftKnobModelProps {
   tiltY: number;
 }
 
+/** Authentic engraved H-gate shift diagram for manual shift knob medallions (zero brand/arcade text). */
+const ShiftPatternEngraving: React.FC<{
+  is6Speed: boolean;
+  isTractor: boolean;
+  strokeColor: string;
+  textColor: string;
+  reverseAccent?: string;
+  scale?: number;
+}> = ({
+  is6Speed,
+  isTractor,
+  strokeColor,
+  textColor,
+  reverseAccent,
+  scale = 1,
+}) => {
+  const revFill = reverseAccent || textColor;
+
+  if (isTractor) {
+    return (
+      <g transform={`translate(60,60) scale(${scale})`}>
+        <line x1="-15" y1="-8" x2="-15" y2="8" stroke={strokeColor} strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="-5" y1="-8" x2="-5" y2="8" stroke={strokeColor} strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="5" y1="-8" x2="5" y2="8" stroke={strokeColor} strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="15" y1="-8" x2="15" y2="8" stroke={strokeColor} strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="-15" y1="0" x2="15" y2="0" stroke={strokeColor} strokeWidth="1.5" strokeLinecap="round" />
+        <text x="-15" y="-11" textAnchor="middle" fontSize="6" fontWeight="700" fill={textColor} fontFamily="sans-serif">I</text>
+        <text x="-5" y="-11" textAnchor="middle" fontSize="6" fontWeight="700" fill={textColor} fontFamily="sans-serif">1</text>
+        <text x="5" y="-11" textAnchor="middle" fontSize="6" fontWeight="700" fill={textColor} fontFamily="sans-serif">5</text>
+        <text x="15" y="-11" textAnchor="middle" fontSize="6" fontWeight="700" fill={textColor} fontFamily="sans-serif">9</text>
+        <text x="-15" y="16" textAnchor="middle" fontSize="6" fontWeight="700" fill={textColor} fontFamily="sans-serif">II</text>
+        <text x="-5" y="16" textAnchor="middle" fontSize="6" fontWeight="700" fill={textColor} fontFamily="sans-serif">4</text>
+        <text x="5" y="16" textAnchor="middle" fontSize="6" fontWeight="700" fill={textColor} fontFamily="sans-serif">2</text>
+        <text x="15" y="16" textAnchor="middle" fontSize="6" fontWeight="700" fill={revFill} fontFamily="sans-serif">R</text>
+      </g>
+    );
+  }
+
+  if (is6Speed) {
+    return (
+      <g transform={`translate(60,60) scale(${scale})`}>
+        <line x1="-15" y1="-8" x2="-15" y2="0" stroke={strokeColor} strokeWidth="1.6" strokeLinecap="round" />
+        <line x1="-5" y1="-8" x2="-5" y2="8" stroke={strokeColor} strokeWidth="1.6" strokeLinecap="round" />
+        <line x1="5" y1="-8" x2="5" y2="8" stroke={strokeColor} strokeWidth="1.6" strokeLinecap="round" />
+        <line x1="15" y1="-8" x2="15" y2="8" stroke={strokeColor} strokeWidth="1.6" strokeLinecap="round" />
+        <line x1="-15" y1="0" x2="15" y2="0" stroke={strokeColor} strokeWidth="1.6" strokeLinecap="round" />
+        <text x="-15" y="-11.5" textAnchor="middle" fontSize="6.8" fontWeight="700" fill={revFill} fontFamily="sans-serif">R</text>
+        <text x="-5" y="-11.5" textAnchor="middle" fontSize="6.8" fontWeight="700" fill={textColor} fontFamily="sans-serif">1</text>
+        <text x="5" y="-11.5" textAnchor="middle" fontSize="6.8" fontWeight="700" fill={textColor} fontFamily="sans-serif">3</text>
+        <text x="15" y="-11.5" textAnchor="middle" fontSize="6.8" fontWeight="700" fill={textColor} fontFamily="sans-serif">5</text>
+        <text x="-5" y="16.5" textAnchor="middle" fontSize="6.8" fontWeight="700" fill={textColor} fontFamily="sans-serif">2</text>
+        <text x="5" y="16.5" textAnchor="middle" fontSize="6.8" fontWeight="700" fill={textColor} fontFamily="sans-serif">4</text>
+        <text x="15" y="16.5" textAnchor="middle" fontSize="6.8" fontWeight="700" fill={textColor} fontFamily="sans-serif">6</text>
+      </g>
+    );
+  }
+
+  return (
+    <g transform={`translate(60,60) scale(${scale})`}>
+      <line x1="-11" y1="-8" x2="-11" y2="8" stroke={strokeColor} strokeWidth="1.7" strokeLinecap="round" />
+      <line x1="0" y1="-8" x2="0" y2="8" stroke={strokeColor} strokeWidth="1.7" strokeLinecap="round" />
+      <line x1="11" y1="-8" x2="11" y2="8" stroke={strokeColor} strokeWidth="1.7" strokeLinecap="round" />
+      <line x1="-11" y1="0" x2="11" y2="0" stroke={strokeColor} strokeWidth="1.7" strokeLinecap="round" />
+      <text x="-11" y="-11.5" textAnchor="middle" fontSize="7" fontWeight="700" fill={textColor} fontFamily="sans-serif">1</text>
+      <text x="0" y="-11.5" textAnchor="middle" fontSize="7" fontWeight="700" fill={textColor} fontFamily="sans-serif">3</text>
+      <text x="11" y="-11.5" textAnchor="middle" fontSize="7" fontWeight="700" fill={textColor} fontFamily="sans-serif">5</text>
+      <text x="-11" y="16.5" textAnchor="middle" fontSize="7" fontWeight="700" fill={textColor} fontFamily="sans-serif">2</text>
+      <text x="0" y="16.5" textAnchor="middle" fontSize="7" fontWeight="700" fill={textColor} fontFamily="sans-serif">4</text>
+      <text x="11" y="16.5" textAnchor="middle" fontSize="7" fontWeight="700" fill={revFill} fontFamily="sans-serif">R</text>
+    </g>
+  );
+};
+
 export const ShiftKnobModel: React.FC<ShiftKnobModelProps> = ({
   theme,
   isAuto,
-  isTractor,
   is6Speed,
-  isHydro2Range = false,
-  currentGearKey,
-  localRange = 1,
   tiltX,
   tiltY,
 }) => {
-  // Normalize current active gear label
-  const activeGear = isHydro2Range && theme !== 'machinery'
-    ? (currentGearKey === '2' ? 'Т' : currentGearKey === '1' ? 'Р' : currentGearKey === 'R' ? 'З' : 'Н')
-    : currentGearKey;
+  const rawId = useId();
+  const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const tex = useMemo(() => getControlTextures(), []);
+
+  const id = (name: string) => `sk_${uid}_${name}`;
 
   return (
     <div
-      className="relative flex items-center justify-center select-none"
+      className="relative w-14 h-14 flex items-center justify-center select-none"
       style={{
         transform: `perspective(300px) rotateX(${tiltY * 0.25}deg) rotateY(${tiltX * 0.25}deg)`,
         transition: 'transform 0.08s ease-out',
       }}
     >
-      {/* ========================================================================= */}
-      {/* 1. RETRO: THE LEGENDARY SOVIET EPOXY ROSE KNOB («РОЗОЧКА В ЭПОКСИДКЕ»)   */}
-      {/* ========================================================================= */}
-      {theme === 'retro' && (
-        <div
-          className="relative w-14 h-14 rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.6),inset_0_2px_4px_rgba(255,255,255,0.8)] flex items-center justify-center overflow-hidden border border-amber-300/40"
-          style={{
-            background: 'radial-gradient(circle at 35% 30%, rgba(254, 243, 199, 0.95) 0%, rgba(245, 158, 11, 0.85) 45%, rgba(180, 83, 9, 0.95) 85%, #451a03 100%)',
-          }}
-        >
-          {/* Faceted Crystal Edge Reflections */}
-          <div className="absolute inset-1 rounded-full border border-white/40 pointer-events-none" />
-          <div className="absolute top-1 left-2 w-5 h-2.5 bg-white/60 rounded-full blur-[1px] transform -rotate-25 pointer-events-none" />
-
-          {/* 3D Handcrafted Miniature Rose Flower Encased in Amber Resin */}
-          <svg viewBox="0 0 40 40" className="w-9 h-9 drop-shadow-md">
-            {/* Emerald Green Stem & Tiny Leaves */}
-            <path d="M 20 28 Q 18 34 20 37" stroke="#15803d" strokeWidth="2" fill="none" strokeLinecap="round" />
-            <path d="M 19 32 Q 13 30 14 27 Q 18 28 19 32" fill="#16a34a" />
-            <path d="M 21 30 Q 27 28 26 25 Q 22 26 21 30" fill="#15803d" />
-
-            {/* Crimson Rose Petals Spiral */}
-            {/* Outer Petals */}
-            <path d="M 12 21 C 11 15, 17 12, 20 12 C 23 12, 29 15, 28 21 C 27 26, 13 26, 12 21 Z" fill="#991b1b" />
-            <path d="M 14 18 C 13 13, 20 10, 24 13 C 27 15, 26 22, 22 24 C 17 24, 14 22, 14 18 Z" fill="#b91c1c" />
-            <path d="M 16 16 C 15 12, 22 11, 24 14 C 25 17, 23 21, 20 21 C 17 21, 16 18, 16 16 Z" fill="#dc2626" />
-            {/* Center Rose Bud Core */}
-            <path d="M 18 16 Q 20 14 22 16 Q 20 19 18 16" fill="#f87171" />
-
-            {/* Microscopic Suspended Air Bubbles in Amber */}
-            <circle cx="27" cy="12" r="0.8" fill="#ffffff" opacity="0.8" />
-            <circle cx="12" cy="27" r="0.6" fill="#ffffff" opacity="0.7" />
-            <circle cx="28" cy="25" r="0.7" fill="#ffffff" opacity="0.75" />
-          </svg>
-
-          {/* Active Gear Display floating in crystal */}
-          <div className="absolute bottom-1 bg-black/60 backdrop-blur-xs px-1.5 py-0.2 rounded text-[8px] font-black font-mono text-amber-200 border border-amber-400/40">
-            {activeGear}
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* 2a. MACHINERY: INDUSTRIAL HYDROSTATIC DRIVE JOYSTICK (ДЖОЙСТИК ХОДА ГСТ)  */}
-      {/* ========================================================================= */}
-      {theme === 'machinery' && (
-        <div
-          className="relative w-14 h-14 rounded-2xl shadow-[0_8px_20px_rgba(0,0,0,0.85),inset_0_2px_4px_rgba(255,255,255,0.2)] flex flex-col items-center justify-center border-2 border-amber-600/80"
-          style={{
-            background: 'linear-gradient(145deg, #292524 0%, #1c1917 50%, #0c0a09 100%)',
-          }}
-        >
-          {/* Construction safety warning chevron trim */}
-          <div className="absolute top-1 w-11 h-1.5 rounded-xs bg-amber-500 flex items-center justify-around overflow-hidden shadow-xs">
-            <div className="w-1.5 h-3 bg-black -skew-x-25" />
-            <div className="w-1.5 h-3 bg-black -skew-x-25" />
-            <div className="w-1.5 h-3 bg-black -skew-x-25" />
-          </div>
-
-          {/* Hydrostatic Gate Display */}
-          <div className="w-12 h-9 mt-1 rounded-xl bg-stone-950 border border-amber-500/50 flex flex-col items-center justify-center shadow-inner p-0.5">
-            <div className="text-[6.5px] font-black font-mono text-amber-400 tracking-wider mb-0.5">
-              ГСТ · ХОД
-            </div>
-            {isHydro2Range ? (
-              /* 4-position 2-range hydrostatic gate: Т (Transport 2), Р (Working 1), Н (Neutral), З (Reverse) */
-              <div className="flex items-center gap-0.5 text-[8px] font-black font-mono">
-                <span className={activeGear === '2' ? 'text-sky-300 bg-sky-950/95 px-0.5 rounded border border-sky-400 scale-110 shadow-xs' : 'text-stone-500'}>Т</span>
-                <span className={activeGear === '1' || activeGear === 'D' || activeGear === 'F' ? 'text-emerald-400 bg-emerald-950/95 px-0.5 rounded border border-emerald-500 scale-110 shadow-xs' : 'text-stone-500'}>Р</span>
-                <span className={activeGear === 'N' || activeGear === 'P' || activeGear === '0' ? 'text-amber-400 bg-amber-950/95 px-0.5 rounded border border-amber-500 scale-110 shadow-xs' : 'text-stone-500'}>Н</span>
-                <span className={activeGear === 'R' || activeGear === '-1' ? 'text-rose-400 bg-rose-950/95 px-0.5 rounded border border-rose-500 scale-110 shadow-xs' : 'text-stone-500'}>З</span>
-              </div>
-            ) : (
-              /* 3-position hydrostatic gate: F (Drive), N (Stop), R (Reverse) */
-              <div className="flex items-center gap-1 text-[8.5px] font-black font-mono">
-                <span className={activeGear === 'D' || activeGear === 'F' || activeGear === '1' ? 'text-emerald-400 bg-emerald-950/90 px-1 py-0.2 rounded border border-emerald-500 scale-110 shadow-xs' : 'text-stone-500'}>F</span>
-                <span className={activeGear === 'N' || activeGear === 'P' || activeGear === '0' ? 'text-amber-400 bg-amber-950/90 px-1 py-0.2 rounded border border-amber-500 scale-110 shadow-xs' : 'text-stone-500'}>N</span>
-                <span className={activeGear === 'R' || activeGear === '-1' ? 'text-rose-400 bg-rose-950/90 px-1 py-0.2 rounded border border-rose-500 scale-110 shadow-xs' : 'text-stone-500'}>R</span>
-              </div>
+      <svg
+        viewBox="0 0 120 120"
+        className="w-full h-full overflow-visible"
+        style={{
+          filter: 'drop-shadow(0 8px 12px rgba(0, 0, 0, 0.72))',
+        }}
+      >
+        <defs>
+          <pattern id={id('texLeather')} width="48" height="48" patternUnits="userSpaceOnUse">
+            <rect width="48" height="48" fill="#1a1c21" />
+            {tex.leatherPebble && (
+              <image href={tex.leatherPebble} width="48" height="48" preserveAspectRatio="none" />
             )}
-          </div>
-        </div>
-      )}
+          </pattern>
 
-      {/* ========================================================================= */}
-      {/* 2b. TRACTOR: SOVIET MTZ-80/82 EBONITE TEARDROP KNOB WITH BRASS COLLAR     */}
-      {/* ========================================================================= */}
-      {theme === 'tractor' && (
-        <div
-          className="relative w-14 h-14 rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.8),inset_0_2px_3px_rgba(255,255,255,0.2)] flex flex-col items-center justify-center border-2 border-stone-800"
-          style={{
-            background: 'radial-gradient(circle at 35% 30%, #44403c 0%, #1c1917 60%, #0c0a09 100%)',
-          }}
-        >
-          {/* Heavy Brass Threaded Base Ring */}
-          <div className="absolute -bottom-1 w-8 h-2 rounded-full bg-linear-to-r from-amber-700 via-amber-400 to-amber-800 border border-amber-900 shadow-sm" />
+          <pattern id={id('texCarbon')} width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(18)">
+            <rect width="24" height="24" fill="#141820" />
+            {tex.carbonTwill && (
+              <image href={tex.carbonTwill} width="24" height="24" preserveAspectRatio="none" />
+            )}
+          </pattern>
 
-          {/* Authentic MTZ Gear Scheme Cap */}
-          <div className="w-10 h-10 rounded-full bg-stone-900/90 border border-amber-600/60 flex flex-col items-center justify-center shadow-inner p-1">
-            <div className="text-[7.5px] font-black font-mono text-amber-400 leading-none mb-0.5">
-              МТЗ · {localRange === 1 ? 'I ДИАП' : 'II ДИАП'}
-            </div>
-            {/* 4-Track MTZ Layout Mini Grid */}
-            <div className="grid grid-cols-4 gap-0.5 text-[6.5px] font-black font-mono leading-none text-stone-300">
-              <span className={activeGear === 'R' ? 'text-amber-400 font-black scale-110' : 'opacity-60'}>R</span>
-              <span className={activeGear === '1' ? 'text-amber-400 font-black scale-110' : 'opacity-60'}>1</span>
-              <span className={activeGear === '3' ? 'text-amber-400 font-black scale-110' : 'opacity-60'}>3</span>
-              <span className={activeGear === '4' ? 'text-amber-400 font-black scale-110' : 'opacity-60'}>4</span>
-              <span className={activeGear === '9' ? 'text-amber-400 font-black scale-110' : 'opacity-60'}>9</span>
-              <span className={activeGear === '2' ? 'text-amber-400 font-black scale-110' : 'opacity-60'}>2</span>
-              <span className={activeGear === '5' ? 'text-amber-400 font-black scale-110' : 'opacity-60'}>5</span>
-              <span className={activeGear === '6' ? 'text-amber-400 font-black scale-110' : 'opacity-60'}>6</span>
-            </div>
-          </div>
-        </div>
-      )}
+          <pattern id={id('texBrushed')} width="56" height="56" patternUnits="userSpaceOnUse" patternTransform="rotate(-22)">
+            <rect width="56" height="56" fill="#cbd5e1" />
+            {tex.brushedMetal && (
+              <image href={tex.brushedMetal} width="56" height="56" preserveAspectRatio="none" />
+            )}
+          </pattern>
 
-      {/* ========================================================================= */}
-      {/* 3. TRUCK: COMMERCIAL TRUCK KNOB WITH SPLITTER TOGGLE SWITCH (ЗИЛ/КАМАЗ)   */}
-      {/* ========================================================================= */}
-      {theme === 'truck' && (
-        <div
-          className="relative w-14 h-14 rounded-2xl shadow-[0_8px_20px_rgba(0,0,0,0.8),inset_0_2px_4px_rgba(255,255,255,0.2)] flex items-center justify-center border-2 border-slate-700"
-          style={{
-            background: 'linear-gradient(145deg, #27272a 0%, #18181b 50%, #09090b 100%)',
-          }}
-        >
-          {/* HIGH-LOW RANGE SPLITTER FLIPPER SWITCH (ФЛАЖОК ДЕЛИЕТЛЯ) on the left */}
-          <div
-            className="absolute -left-2.5 top-2 w-3.5 h-7 rounded-r-md bg-linear-to-b from-sky-400 to-sky-700 border border-sky-300 shadow-md flex items-center justify-center"
-            title="Делитель передач"
-          >
-            <div className="w-1 h-3 bg-white/80 rounded-full" />
-          </div>
+          <pattern id={id('texDarkBrushed')} width="56" height="56" patternUnits="userSpaceOnUse" patternTransform="rotate(-22)">
+            <rect width="56" height="56" fill="#2c313b" />
+            {tex.darkBrushedMetal && (
+              <image href={tex.darkBrushedMetal} width="56" height="56" preserveAspectRatio="none" />
+            )}
+          </pattern>
 
-          {/* High-Contrast Commercial Truck Gear Cap */}
-          <div className="w-10 h-10 rounded-xl bg-slate-950 border border-sky-500/50 flex flex-col items-center justify-center shadow-inner">
-            <div className="text-[7px] font-black font-mono text-sky-400 tracking-wider mb-0.5">
-              {isAuto ? 'АКПП' : is6Speed ? '6-СТУП' : '5-СТУП'}
-            </div>
-            {/* Gear scheme or active gear badge */}
-            <div className="flex items-center gap-1">
-              <span className="text-xs font-black font-mono text-white bg-sky-950 px-1.5 py-0.5 rounded border border-sky-400">
-                {activeGear}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
+          <pattern id={id('texBakelite')} width="48" height="48" patternUnits="userSpaceOnUse">
+            <rect width="48" height="48" fill="#1a1816" />
+            {tex.bakeliteGrain && (
+              <image href={tex.bakeliteGrain} width="48" height="48" preserveAspectRatio="none" />
+            )}
+          </pattern>
 
-      {/* ========================================================================= */}
-      {/* 4. SPORT: FORGED CARBON & BILLET ALUMINUM RACING KNOB (RED ACCENTS)       */}
-      {/* ========================================================================= */}
-      {theme === 'sport' && (
-        <div
-          className="relative w-13 h-13 rounded-full shadow-[0_8px_24px_rgba(239,68,68,0.35),inset_0_2px_4px_rgba(255,255,255,0.4)] flex items-center justify-center border-2 border-red-600"
-          style={{
-            background: 'radial-gradient(circle at 35% 30%, #334155 0%, #0f172a 60%, #020617 100%)',
-          }}
-        >
-          {/* Anodized Crimson Red Accent Ring */}
-          <div className="absolute inset-0.5 rounded-full border-2 border-red-500 pointer-events-none" />
+          <pattern id={id('texRubber')} width="44" height="44" patternUnits="userSpaceOnUse">
+            <rect width="44" height="44" fill="#1a1c20" />
+            {tex.rubberTread && (
+              <image href={tex.rubberTread} width="44" height="44" preserveAspectRatio="none" />
+            )}
+          </pattern>
 
-          {/* Brushed Billet Aluminum Top Cap */}
-          <div
-            className="w-8.5 h-8.5 rounded-full border border-red-400/80 flex flex-col items-center justify-center shadow-inner"
-            style={{
-              background: 'radial-gradient(circle, #f8fafc 0%, #cbd5e1 50%, #64748b 100%)',
-            }}
-          >
-            <div className="text-[6.5px] font-black font-mono text-red-600 leading-none">SPORT</div>
-            <div className="text-sm font-black font-mono text-slate-950 leading-none mt-0.5">
-              {activeGear}
-            </div>
-          </div>
-        </div>
-      )}
+          <radialGradient id={id('sphereShade')} cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
+            <stop offset="38%" stopColor="#ffffff" stopOpacity="0.0" />
+            <stop offset="76%" stopColor="#000000" stopOpacity="0.38" />
+            <stop offset="100%" stopColor="#000000" stopOpacity="0.82" />
+          </radialGradient>
 
-      {/* ========================================================================= */}
-      {/* 5. LUXURY: FACETED CRYSTAL & PIANO-BLACK YACHT SELECTOR                   */}
-      {/* ========================================================================= */}
-      {theme === 'luxury' && (
-        <div
-          className="relative w-14 h-14 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.7),inset_0_2px_5px_rgba(255,255,255,0.7)] flex items-center justify-center border border-slate-400/60"
-          style={{
-            background: 'linear-gradient(135deg, #f8fafc 0%, #cbd5e1 25%, #1e293b 60%, #090d16 100%)',
-          }}
-        >
-          {/* Beveled Smoked Crystal Face with Ambient LED Backlight */}
-          <div className="w-10 h-10 rounded-xl bg-slate-950/90 border border-slate-600 flex flex-col items-center justify-center shadow-inner">
-            <div className="text-[7px] font-black font-sans text-slate-400 tracking-widest uppercase">
-              SELECT
-            </div>
-            <div className="text-base font-black font-mono text-sky-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.8)]">
-              {activeGear}
-            </div>
-          </div>
-        </div>
-      )}
+          <radialGradient id={id('glossSphereShade')} cx="33%" cy="28%" r="72%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.38" />
+            <stop offset="32%" stopColor="#ffffff" stopOpacity="0.06" />
+            <stop offset="74%" stopColor="#000000" stopOpacity="0.35" />
+            <stop offset="100%" stopColor="#000000" stopOpacity="0.78" />
+          </radialGradient>
 
-      {/* ========================================================================= */}
-      {/* 6. OFFROAD: 4x4 TIRE-TREAD NON-SLIP RUBBER KNOB                          */}
-      {/* ========================================================================= */}
-      {theme === 'offroad' && (
-        <div
-          className="relative w-13 h-13 rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.8),inset_0_2px_4px_rgba(255,255,255,0.2)] flex items-center justify-center border-2 border-emerald-600"
-          style={{
-            background: 'radial-gradient(circle at 35% 30%, #1e293b 0%, #0f172a 70%, #020617 100%)',
-          }}
-        >
-          {/* Tire-Tread Notches around outer edge */}
-          {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
-            <div
-              key={deg}
-              className="absolute w-1 h-2 bg-emerald-800 rounded-xs"
-              style={{
-                top: `${24 + 23 * Math.sin((deg * Math.PI) / 180)}px`,
-                left: `${24 + 23 * Math.cos((deg * Math.PI) / 180)}px`,
-              }}
+          <linearGradient id={id('chrome')} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="28%" stopColor="#cbd5e1" />
+            <stop offset="55%" stopColor="#475569" />
+            <stop offset="85%" stopColor="#cbd5e1" />
+            <stop offset="100%" stopColor="#1e293b" />
+          </linearGradient>
+
+          <linearGradient id={id('champagne')} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#f5f3ef" />
+            <stop offset="48%" stopColor="#c7c2b9" />
+            <stop offset="100%" stopColor="#57534e" />
+          </linearGradient>
+
+          <linearGradient id={id('brassCollar')} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#78350f" />
+            <stop offset="35%" stopColor="#fbbf24" />
+            <stop offset="60%" stopColor="#b45309" />
+            <stop offset="85%" stopColor="#fde68a" />
+            <stop offset="100%" stopColor="#451a03" />
+          </linearGradient>
+
+          <linearGradient id={id('anodizedRed')} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#ef4444" />
+            <stop offset="50%" stopColor="#b91c1c" />
+            <stop offset="100%" stopColor="#450a0a" />
+          </linearGradient>
+
+          <radialGradient id={id('amberResin')} cx="36%" cy="30%" r="70%">
+            <stop offset="0%" stopColor="#fef3c7" stopOpacity="0.95" />
+            <stop offset="28%" stopColor="#f59e0b" stopOpacity="0.92" />
+            <stop offset="68%" stopColor="#b45309" stopOpacity="0.96" />
+            <stop offset="92%" stopColor="#78350f" />
+            <stop offset="100%" stopColor="#451a03" />
+          </radialGradient>
+
+          <linearGradient id={id('crystalTop')} x1="15%" y1="10%" x2="85%" y2="90%">
+            <stop offset="0%" stopColor="#e2e8f0" stopOpacity="0.88" />
+            <stop offset="40%" stopColor="#64748b" stopOpacity="0.72" />
+            <stop offset="100%" stopColor="#0f172a" stopOpacity="0.95" />
+          </linearGradient>
+          <linearGradient id={id('crystalFacetA')} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#f8fafc" stopOpacity="0.8" />
+            <stop offset="100%" stopColor="#334155" stopOpacity="0.9" />
+          </linearGradient>
+          <linearGradient id={id('crystalFacetB')} x1="100%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.75" />
+            <stop offset="100%" stopColor="#090d16" stopOpacity="0.96" />
+          </linearGradient>
+        </defs>
+
+        {/* 1. RETRO: AMBER EPOXY RESIN KNOB WITH SUSPENDED 3D CRIMSON ROSE */}
+        {theme === 'retro' && (
+          <g>
+            <path d="M 42 96 L 78 96 L 74 109 L 46 109 Z" fill={`url(#${id('chrome')})`} stroke="#334155" strokeWidth="1" />
+            <circle cx="60" cy="58" r="46" fill={`url(#${id('amberResin')})`} stroke="#f59e0b" strokeWidth="1.2" strokeOpacity="0.45" />
+            <circle cx="60" cy="64" r="35" fill="#451a03" opacity="0.34" />
+
+            <g transform="translate(60, 60)">
+              <path d="M 0 18 Q -3 30 0 38" stroke="#14532d" strokeWidth="3.2" fill="none" strokeLinecap="round" />
+              <path d="M -1 26 Q -17 22 -14 14 Q -6 17 -1 26 Z" fill="#15803d" stroke="#052e16" strokeWidth="0.6" />
+              <path d="M 1 23 Q 17 19 14 11 Q 6 14 1 23 Z" fill="#166534" stroke="#052e16" strokeWidth="0.6" />
+              <path d="M -20 4 C -22 -14, -4 -22, 0 -22 C 6 -22, 22 -13, 20 4 C 18 17, -18 17, -20 4 Z" fill="#7f1d1d" />
+              <path d="M -16 1 C -17 -13, 2 -19, 12 -10 C 18 -3, 14 11, 2 13 C -9 14, -15 9, -16 1 Z" fill="#991b1b" />
+              <path d="M -12 -3 C -11 -13, 4 -14, 11 -7 C 14 -2, 10 8, 1 9 C -8 9, -12 4, -12 -3 Z" fill="#b91c1c" />
+              <path d="M -8 -4 C -7 -11, 3 -12, 8 -6 C 10 -2, 6 5, -1 5 C -6 5, -9 1, -8 -4 Z" fill="#dc2626" />
+              <path d="M -4 -4 C -3 -8, 3 -8, 5 -4 C 5 -1, 1 2, -2 1 Z" fill="#ef4444" />
+              <path d="M -13 -6 A 14 12 0 0 1 8 -13" fill="none" stroke="#fca5a5" strokeWidth="0.9" strokeLinecap="round" opacity="0.55" />
+              <path d="M -6 -6 A 7 6 0 0 1 5 -7" fill="none" stroke="#fecaca" strokeWidth="0.8" strokeLinecap="round" opacity="0.65" />
+            </g>
+
+            <circle cx="80" cy="36" r="1.5" fill="#fef3c7" opacity="0.72" />
+            <circle cx="38" cy="76" r="1.2" fill="#fef3c7" opacity="0.65" />
+            <circle cx="82" cy="74" r="1.4" fill="#fef3c7" opacity="0.68" />
+            <circle cx="44" cy="40" r="0.9" fill="#ffffff" opacity="0.8" />
+
+            <circle cx="60" cy="58" r="45.5" fill="none" stroke="#fde68a" strokeWidth="1" opacity="0.35" />
+            <circle cx="60" cy="58" r="46" fill={`url(#${id('glossSphereShade')})`} />
+            <ellipse cx="44" cy="32" rx="15" ry="7" fill="#ffffff" opacity="0.48" transform="rotate(-28 44 32)" />
+          </g>
+        )}
+
+        {/* 2. SPORT: CARBON FIBER & BRUSHED TITANIUM BILLET KNOB */}
+        {theme === 'sport' && (
+          <g>
+            <path d="M 41 94 L 79 94 L 75 108 L 45 108 Z" fill={`url(#${id('anodizedRed')})`} stroke="#450a0a" strokeWidth="1" />
+            <circle cx="60" cy="58" r="45" fill={`url(#${id('texCarbon')})`} stroke="#0f172a" strokeWidth="1.5" />
+            <circle cx="60" cy="58" r="45" fill={`url(#${id('glossSphereShade')})`} />
+            <circle cx="60" cy="58" r="28" fill="none" stroke={`url(#${id('anodizedRed')})`} strokeWidth="2.8" />
+            <circle cx="60" cy="58" r="25.5" fill={`url(#${id('texBrushed')})`} stroke="#334155" strokeWidth="1" />
+            <circle cx="60" cy="58" r="25.5" fill={`url(#${id('sphereShade')})`} opacity="0.45" />
+
+            {isAuto ? (
+              <g>
+                <circle cx="60" cy="58" r="14" fill="none" stroke="#475569" strokeWidth="1.2" />
+                <circle cx="60" cy="58" r="4" fill="#991b1b" stroke="#450a0a" strokeWidth="0.8" />
+              </g>
+            ) : (
+              <ShiftPatternEngraving
+                is6Speed={is6Speed}
+                isTractor={false}
+                strokeColor="#1e293b"
+                textColor="#0f172a"
+                reverseAccent="#b91c1c"
+                scale={0.96}
+              />
+            )}
+          </g>
+        )}
+
+        {/* 3. LUXURY: FACETED SMOKED CRYSTAL & SATIN CHAMPAGNE SELECTOR */}
+        {theme === 'luxury' && (
+          <g>
+            <path d="M 38 94 L 82 94 L 77 109 L 43 109 Z" fill={`url(#${id('champagne')})`} stroke="#3f3d38" strokeWidth="1" />
+            <rect x="20" y="20" width="80" height="80" rx="26" fill={`url(#${id('texLeather')})`} stroke="#52525b" strokeWidth="1.5" />
+            <rect x="20" y="20" width="80" height="80" rx="26" fill={`url(#${id('sphereShade')})`} opacity="0.7" />
+
+            <polygon points="60,16 92,32 100,62 84,92 36,92 20,62 28,32" fill="#090d16" stroke={`url(#${id('champagne')})`} strokeWidth="1.6" />
+            <polygon points="60,16 92,32 76,42 44,42 28,32" fill={`url(#${id('crystalFacetA')})`} />
+            <polygon points="92,32 100,62 80,62 76,42" fill={`url(#${id('crystalFacetB')})`} />
+            <polygon points="28,32 44,42 40,62 20,62" fill={`url(#${id('crystalFacetA')})`} opacity="0.7" />
+            <polygon points="100,62 84,92 72,78 80,62" fill={`url(#${id('crystalFacetB')})`} />
+            <polygon points="20,62 40,62 48,78 36,92" fill={`url(#${id('crystalFacetB')})`} />
+            <polygon points="36,92 48,78 72,78 84,92" fill="#0f172a" />
+
+            <polygon
+              points="44,42 76,42 80,62 72,78 48,78 40,62"
+              fill={`url(#${id('crystalTop')})`}
+              stroke="#e2e8f0"
+              strokeWidth="0.9"
+              strokeOpacity="0.6"
             />
-          ))}
+            <line x1="36" y1="36" x2="62" y2="26" stroke="#ffffff" strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
+            <line x1="46" y1="45" x2="73" y2="45" stroke="#ffffff" strokeWidth="0.9" strokeLinecap="round" opacity="0.45" />
+          </g>
+        )}
 
-          {/* Stamped 4x4 Cap */}
-          <div className="w-9 h-9 rounded-full bg-slate-900 border border-emerald-500/60 flex flex-col items-center justify-center shadow-inner">
-            <div className="text-[6.5px] font-black font-mono text-emerald-400">4WD</div>
-            <div className="text-sm font-black font-mono text-white leading-none">
-              {activeGear}
-            </div>
-          </div>
-        </div>
-      )}
+        {/* 4. STANDARD: STITCHED LEATHER & PIANO-BLACK H-GATE MEDALLION */}
+        {theme === 'standard' && (
+          <g>
+            <path d="M 43 96 L 77 96 L 74 108 L 46 108 Z" fill={`url(#${id('chrome')})`} stroke="#334155" strokeWidth="0.9" />
+            <circle cx="60" cy="58" r="45" fill={`url(#${id('texLeather')})`} stroke="#1e222a" strokeWidth="1.4" />
+            <path d="M 28 32 Q 36 58 29 86" fill="none" stroke="#525866" strokeWidth="1.1" strokeDasharray="2.5 2.5" />
+            <path d="M 92 32 Q 84 58 91 86" fill="none" stroke="#525866" strokeWidth="1.1" strokeDasharray="2.5 2.5" />
+            <circle cx="60" cy="58" r="45" fill={`url(#${id('sphereShade')})`} />
+            <circle cx="60" cy="58" r="27" fill={`url(#${id('chrome')})`} />
+            <circle cx="60" cy="58" r="24" fill="#090b10" stroke="#1e293b" strokeWidth="0.8" />
+            <ellipse cx="52" cy="42" rx="11" ry="4" fill="#ffffff" opacity="0.14" transform="rotate(-18 52 42)" />
 
-      {/* ========================================================================= */}
-      {/* 7. EMERGENCY: HIGH-VISIBILITY FLEET SERVICE KNOB                          */}
-      {theme === 'emergency' && (
-        <div
-          className="relative w-13 h-13 rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.8)] flex items-center justify-center border-2 border-sky-500"
-          style={{
-            background: 'radial-gradient(circle at 35% 30%, #1e293b 0%, #090d16 100%)',
-          }}
-        >
-          <div className="w-9 h-9 rounded-full bg-slate-950 border border-sky-400 flex flex-col items-center justify-center shadow-inner">
-            <div className="text-[6.5px] font-black font-mono text-sky-400">СЛУЖБА</div>
-            <div className="text-sm font-black font-mono text-sky-200 leading-none">
-              {activeGear}
-            </div>
-          </div>
-        </div>
-      )}
+            {isAuto ? (
+              <g>
+                <rect x="52" y="45" width="16" height="26" rx="4" fill="#11151c" stroke="#334155" strokeWidth="0.9" />
+                <line x1="60" y1="50" x2="60" y2="66" stroke="#64748b" strokeWidth="2" strokeLinecap="round" />
+              </g>
+            ) : (
+              <ShiftPatternEngraving
+                is6Speed={is6Speed}
+                isTractor={false}
+                strokeColor="#cbd5e1"
+                textColor="#f1f5f9"
+                reverseAccent="#f87171"
+                scale={0.94}
+              />
+            )}
+          </g>
+        )}
 
-      {/* ========================================================================= */}
-      {/* 8. STANDARD: MODERN ERGONOMIC TEARDROP CIVILIAN LEATHER/COMPOSITE KNOB   */}
-      {theme === 'standard' && (
-        <div
-          className="relative w-13 h-13 rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.7),inset_0_2px_4px_rgba(255,255,255,0.2)] flex items-center justify-center border-2 border-slate-500"
-          style={{
-            background: 'radial-gradient(circle at 35% 30%, #334155 0%, #1e293b 60%, #0f172a 100%)',
-          }}
-        >
-          {/* Chrome Trim Ring */}
-          <div className="absolute inset-1 rounded-full border border-slate-400/40 pointer-events-none" />
+        {/* 5. TRUCK: COMMERCIAL ERGONOMIC KNOB WITH RANGE SPLITTER VALVE */}
+        {theme === 'truck' && (
+          <g>
+            <g transform="translate(8, 36)">
+              <rect x="0" y="4" width="16" height="34" rx="4" fill="#181b21" stroke="#3f4652" strokeWidth="1" />
+              <rect x="2" y="8" width="11" height="17" rx="2.5" fill="#2563eb" stroke="#1e3a8a" strokeWidth="0.9" opacity="0.88" />
+              <line x1="4" y1="13" x2="11" y2="13" stroke="#93c5fd" strokeWidth="1" />
+              <line x1="4" y1="16" x2="11" y2="16" stroke="#93c5fd" strokeWidth="1" />
+              <line x1="4" y1="19" x2="11" y2="19" stroke="#93c5fd" strokeWidth="1" />
+              <circle cx="8" cy="30" r="2.2" fill="#94a3b8" stroke="#090a0d" strokeWidth="0.6" />
+            </g>
 
-          {/* Glossy Curved Lens Cap */}
-          <div className="w-8.5 h-8.5 rounded-full bg-slate-950 border border-slate-400 flex flex-col items-center justify-center shadow-inner">
-            <div className="text-[6.5px] font-bold font-mono text-slate-400">GEAR</div>
-            <div className="text-sm font-black font-mono text-white leading-none">
-              {activeGear}
-            </div>
-          </div>
-        </div>
-      )}
+            <rect x="22" y="14" width="78" height="88" rx="26" fill={`url(#${id('texRubber')})`} stroke="#090a0d" strokeWidth="1.5" />
+            <line x1="34" y1="88" x2="88" y2="88" stroke="#090a0d" strokeWidth="2" opacity="0.55" />
+            <line x1="38" y1="94" x2="84" y2="94" stroke="#090a0d" strokeWidth="2" opacity="0.45" />
+            <rect x="22" y="14" width="78" height="88" rx="26" fill={`url(#${id('sphereShade')})`} />
+
+            <circle cx="61" cy="54" r="26" fill="#090b0f" stroke="#3f4652" strokeWidth="1.4" />
+            <circle cx="61" cy="54" r="23" fill="#12151b" />
+            {isAuto ? (
+              <g transform="translate(1, -4)">
+                <rect x="52" y="45" width="16" height="26" rx="3" fill="#0d1015" stroke="#475569" strokeWidth="0.9" />
+                <line x1="60" y1="50" x2="60" y2="66" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" />
+              </g>
+            ) : (
+              <g transform="translate(1, -6)">
+                <ShiftPatternEngraving
+                  is6Speed={is6Speed}
+                  isTractor={false}
+                  strokeColor="#94a3b8"
+                  textColor="#e2e8f0"
+                  reverseAccent="#fca5a5"
+                  scale={0.94}
+                />
+              </g>
+            )}
+          </g>
+        )}
+
+        {/* 6. TRACTOR: MOLDED BAKELITE TEARDROP KNOB + BRASS LOCKNUT */}
+        {theme === 'tractor' && (
+          <g>
+            <rect x="42" y="95" width="36" height="12" rx="3" fill={`url(#${id('brassCollar')})`} stroke="#451a03" strokeWidth="1" />
+            {[46, 51, 56, 61, 66, 71].map((kx) => (
+              <line key={kx} x1={kx} y1="96" x2={kx} y2="106" stroke="#451a03" strokeWidth="0.8" opacity="0.55" />
+            ))}
+            <circle cx="60" cy="57" r="45" fill={`url(#${id('texBakelite')})`} stroke="#0c0a09" strokeWidth="1.5" />
+            <circle cx="60" cy="57" r="45" fill={`url(#${id('sphereShade')})`} />
+            <circle cx="60" cy="57" r="27" fill="#13110f" stroke="#44403c" strokeWidth="1.4" />
+            <g transform="translate(0, -3)">
+              <ShiftPatternEngraving
+                is6Speed={false}
+                isTractor={true}
+                strokeColor="#a8a29e"
+                textColor="#e7e5e4"
+                reverseAccent="#fbbf24"
+                scale={1.04}
+              />
+            </g>
+          </g>
+        )}
+
+        {/* 7. MACHINERY: INDUSTRIAL HYDROSTATIC CONTROL HANDLE */}
+        {theme === 'machinery' && (
+          <g>
+            <rect x="38" y="92" width="44" height="14" rx="4" fill="#ca8a04" stroke="#451a03" strokeWidth="1.1" />
+            <line x1="46" y1="93" x2="43" y2="105" stroke="#1c1917" strokeWidth="2.5" />
+            <line x1="58" y1="93" x2="55" y2="105" stroke="#1c1917" strokeWidth="2.5" />
+            <line x1="70" y1="93" x2="67" y2="105" stroke="#1c1917" strokeWidth="2.5" />
+
+            <rect x="16" y="18" width="88" height="78" rx="18" fill={`url(#${id('texRubber')})`} stroke="#0c0a09" strokeWidth="1.6" />
+            <rect x="16" y="34" width="6" height="46" rx="3" fill="#0e0f12" />
+            <rect x="98" y="34" width="6" height="46" rx="3" fill="#0e0f12" />
+            <rect x="16" y="18" width="88" height="78" rx="18" fill={`url(#${id('sphereShade')})`} />
+
+            <rect x="28" y="28" width="64" height="58" rx="10" fill="#141312" stroke="#44403c" strokeWidth="1.4" />
+            <circle cx="34" cy="34" r="1.8" fill="#a8a29e" />
+            <circle cx="86" cy="34" r="1.8" fill="#a8a29e" />
+            <circle cx="34" cy="80" r="1.8" fill="#a8a29e" />
+            <circle cx="86" cy="80" r="1.8" fill="#a8a29e" />
+
+            <polygon points="60,36 68,46 52,46" fill="#d97706" opacity="0.85" />
+            <circle cx="60" cy="57" r="4" fill="#57534e" stroke="#a8a29e" strokeWidth="0.8" />
+            <polygon points="60,78 68,68 52,68" fill="#78716c" opacity="0.85" />
+          </g>
+        )}
+
+        {/* 8. OFFROAD: KNURLED VULCANIZED RUBBER & BEAD-BLASTED ALLOY KNOB */}
+        {theme === 'offroad' && (
+          <g>
+            <path d="M 41 95 L 79 95 L 75 108 L 45 108 Z" fill={`url(#${id('texDarkBrushed')})`} stroke="#090a0d" strokeWidth="1" />
+            <circle cx="60" cy="58" r="45" fill={`url(#${id('texRubber')})`} stroke="#090b0f" strokeWidth="1.5" />
+            {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => {
+              const rad = (deg * Math.PI) / 180;
+              return (
+                <line
+                  key={deg}
+                  x1={60 + 34 * Math.cos(rad)}
+                  y1={58 + 34 * Math.sin(rad)}
+                  x2={60 + 44 * Math.cos(rad)}
+                  y2={58 + 44 * Math.sin(rad)}
+                  stroke="#05070a"
+                  strokeWidth="2.2"
+                  opacity="0.72"
+                />
+              );
+            })}
+            <circle cx="60" cy="58" r="45" fill={`url(#${id('sphereShade')})`} />
+
+            <circle cx="60" cy="58" r="30" fill={`url(#${id('texDarkBrushed')})`} stroke="#3b4440" strokeWidth="1.4" />
+            {[45, 135, 225, 315].map((deg) => {
+              const rad = (deg * Math.PI) / 180;
+              return (
+                <circle
+                  key={deg}
+                  cx={60 + 25.5 * Math.cos(rad)}
+                  cy={58 + 25.5 * Math.sin(rad)}
+                  r="1.7"
+                  fill="#94a3b8"
+                  stroke="#090a0d"
+                  strokeWidth="0.5"
+                />
+              );
+            })}
+
+            <circle cx="60" cy="58" r="22" fill="#101417" stroke="#2d3632" strokeWidth="1" />
+            {isAuto ? (
+              <g transform="translate(0, -2)">
+                <rect x="52" y="45" width="16" height="26" rx="3" fill="#161d1b" stroke="#475569" strokeWidth="0.9" />
+                <line x1="60" y1="50" x2="60" y2="66" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" />
+              </g>
+            ) : (
+              <g transform="translate(0, -2)">
+                <ShiftPatternEngraving
+                  is6Speed={is6Speed}
+                  isTractor={false}
+                  strokeColor="#94a3b8"
+                  textColor="#e2e8f0"
+                  reverseAccent="#34d399"
+                  scale={0.9}
+                />
+              </g>
+            )}
+          </g>
+        )}
+
+        {/* 9. EMERGENCY: HEAVY-DUTY FLEET SERVICE POLYURETHANE KNOB */}
+        {theme === 'emergency' && (
+          <g>
+            <path d="M 42 95 L 78 95 L 74 108 L 46 108 Z" fill={`url(#${id('texDarkBrushed')})`} stroke="#090a0d" strokeWidth="1" />
+            <circle cx="60" cy="58" r="45" fill={`url(#${id('texLeather')})`} stroke="#1e293b" strokeWidth="1.4" />
+            <circle cx="60" cy="58" r="45" fill={`url(#${id('sphereShade')})`} />
+
+            <circle cx="60" cy="58" r="27" fill={`url(#${id('texDarkBrushed')})`} stroke="#475569" strokeWidth="1.2" />
+            <circle cx="60" cy="58" r="23.5" fill="#0d1117" />
+            {isAuto ? (
+              <g transform="translate(0, -2)">
+                <rect x="52" y="45" width="16" height="26" rx="3" fill="#131922" stroke="#475569" strokeWidth="0.9" />
+                <line x1="60" y1="50" x2="60" y2="66" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" />
+              </g>
+            ) : (
+              <g transform="translate(0, -2)">
+                <ShiftPatternEngraving
+                  is6Speed={is6Speed}
+                  isTractor={false}
+                  strokeColor="#94a3b8"
+                  textColor="#e2e8f0"
+                  reverseAccent="#f87171"
+                  scale={0.92}
+                />
+              </g>
+            )}
+          </g>
+        )}
+      </svg>
     </div>
   );
 };
