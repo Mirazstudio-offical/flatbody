@@ -84,12 +84,14 @@ import {
 } from './weaponSystem';
 import { 
   getAllBuildingEntrances,
-  updateBreakablePropsAndLivingWorld,
+  getPropSpatialBounds,
+  getVehicleSpatialBounds,
+  stepWorldVehiclesAndCollisions,
+  updateLivingWorldEnvironment,
   updatePlayerNeedsAndVitals,
   updatePlayerPedestrianPhysics,
   syncPlayerWithMovingParent,
   updateSkidMarksAndParticles, 
-  updateVehiclePhysics,
   toggleTrailerHitch,
   hitchTrailerToVehicle,
   unhitchTrailerFromVehicle,
@@ -3881,12 +3883,12 @@ export default function App() {
   });
 
   const rendererRef = useRef<GameRenderer | null>(null);
-  const spatialGridBuildingsRef = useRef<SpatialGrid<Building>>(new SpatialGrid<Building>(250));
-  const spatialGridVehiclesRef = useRef<SpatialGrid<Vehicle>>(new SpatialGrid<Vehicle>(200));
+  const spatialGridBuildingsRef = useRef<SpatialGrid<Building>>(new SpatialGrid<Building>(250, { boundsMode: 'topLeft' }));
+  const spatialGridVehiclesRef = useRef<SpatialGrid<Vehicle>>(new SpatialGrid<Vehicle>(200, { getBounds: getVehicleSpatialBounds }));
   const spatialGridPedestriansRef = useRef<SpatialGrid<Pedestrian>>(new SpatialGrid<Pedestrian>(150));
   const spatialGridTreesRef = useRef<SpatialGrid<Tree>>(new SpatialGrid<Tree>(250));
-  const spatialGridPropsRef = useRef<SpatialGrid<StreetProp>>(new SpatialGrid<StreetProp>(200));
-  const spatialGridSidewalksRef = useRef<SpatialGrid<SidewalkBlock>>(new SpatialGrid<SidewalkBlock>(300));
+  const spatialGridPropsRef = useRef<SpatialGrid<StreetProp>>(new SpatialGrid<StreetProp>(200, { getBounds: getPropSpatialBounds }));
+  const spatialGridSidewalksRef = useRef<SpatialGrid<SidewalkBlock>>(new SpatialGrid<SidewalkBlock>(300, { boundsMode: 'topLeft' }));
 
   // Turn signal audio tick timer
   const turnTickTimerRef = useRef<number>(0);
@@ -5413,7 +5415,7 @@ export default function App() {
         const isNetworkGuest = (onlineManager.status === 'connected' || onlineManager.status === 'connecting') && !onlineManager.isHost;
         const tAiStart = performance.now();
         updateTrafficLights(world.intersections, dt);
-        TrainSystem.update(world, dt, player.x, player.y, player);
+        TrainSystem.update(world, dt, player.x, player.y, player, { skipVehicleCollisions: true });
         RailwaySignalingSystem.update(world, dt);
         if (aiTrafficOnRef.current && !isNetworkGuest) {
           updateAITraffic(world, dt, vehGrid, pedGrid, { x: player.x, y: player.y }, player, spatialGridPropsRef.current);
@@ -5919,177 +5921,111 @@ export default function App() {
           }
         }
 
-        // Update all vehicles (both AI and player car)
-        (world as any)._physicsFrameId = ((world as any)._physicsFrameId || 0) + 1;
+        // Update all vehicles & trailers via substepped iterative collision solver
         const sleepMargin = Math.hypot(window.innerWidth, window.innerHeight) / (2 * Math.max(0.4, camera.zoom)) + 350;
-        let playerCar: Vehicle | null = null;
-        const scratchVehNearbyBuildings: Building[] = [];
-        const scratchVehNearbyCars: Vehicle[] = [];
-        for (const veh of world.vehicles) {
-          if (veh.isPlayerControlled) {
-            playerCar = veh;
-            // Play authentic acoustic relay tick/tock for player vehicle
-            if (veh.turnSignal !== 'none') {
-              const turnState = getVehicleTurnSignalDynamicState(veh);
-              const isHyperflash = (veh.turnSignal === 'left' && (veh.damage?.leftHeadlightBroken || veh.damage?.leftTaillightBroken)) ||
-                                   (veh.turnSignal === 'right' && (veh.damage?.rightHeadlightBroken || veh.damage?.rightTaillightBroken));
+        let playerCar: Vehicle | null = stepWorldVehiclesAndCollisions(world, input, dt, player, {
+          vehGrid,
+          bldGrid,
+          propsGrid: spatialGridPropsRef.current,
+          isGuest: isNetworkGuest,
+          sleepMargin,
+          resolveTrains: (vehs, subDt, _iter, hitSet) =>
+            TrainSystem.resolveVehicleTrainCollisionsForStep(world, vehs, subDt, player.x, player.y, player, {
+              allowDamage: true,
+              positionOnly: false,
+              hitOnceSet: hitSet
+            })
+        });
 
-              if (turnState.isTick) {
-                sound.playTurnSignalTick(true, turnState.config.soundType, isHyperflash);
-              } else if (turnState.isTock) {
-                sound.playTurnSignalTick(false, turnState.config.soundType, isHyperflash);
-              }
+        if (playerCar) {
+          // Play authentic acoustic relay tick/tock for player vehicle
+          if (playerCar.turnSignal !== 'none') {
+            const turnState = getVehicleTurnSignalDynamicState(playerCar);
+            const isHyperflash = (playerCar.turnSignal === 'left' && (playerCar.damage?.leftHeadlightBroken || playerCar.damage?.leftTaillightBroken)) ||
+                                 (playerCar.turnSignal === 'right' && (playerCar.damage?.rightHeadlightBroken || playerCar.damage?.rightTaillightBroken));
+
+            if (turnState.isTick) {
+              sound.playTurnSignalTick(true, turnState.config.soundType, isHyperflash);
+            } else if (turnState.isTock) {
+              sound.playTurnSignalTick(false, turnState.config.soundType, isHyperflash);
             }
           }
 
-          const dxP = veh.x - player.x;
-          const dyP = veh.y - player.y;
-          const distToPlayerSq = dxP * dxP + dyP * dyP;
-          const isMoving = Math.abs(veh.speed) > 1 || Math.abs(veh.vx || 0) > 1 || Math.abs(veh.vy || 0) > 1;
+          if ((player.craneOperatorActive || playerCar.craneOperatorActive) && isVehicleCraneTruck(playerCar)) {
+            const cGeom = getVehicleCraneGeometry(playerCar);
+            // Position player model sitting inside the revolving crane operator cab ("скворечник")
+            const cosT = Math.cos(cGeom.turretAngle);
+            const sinT = Math.sin(cGeom.turretAngle);
+            const cabVehX = cGeom.turretLocalX + 1.1 * cosT - (-7.4) * sinT;
+            const cabVehY = 1.1 * sinT + (-7.4) * cosT;
+            const cosV = Math.cos(playerCar.angle);
+            const sinV = Math.sin(playerCar.angle);
+            player.x = playerCar.x + cabVehX * cosV - cabVehY * sinV;
+            player.y = playerCar.y + cabVehX * sinV + cabVehY * cosV;
+            player.angle = playerCar.angle + cGeom.turretAngle;
 
-          // Authoritative remote-player and host-synced traffic vehicles are interpolated by onlineManager.update();
-          // skipping full local physics & spatial queries avoids fighting network positions and cuts guest CPU cost.
-          if (!veh.isPlayerControlled && ((veh as any).isRemoteControlled || (isNetworkGuest && (veh as any).isSyncedTraffic))) {
-            continue;
-          }
+            // Camera smoothly anchored between turntable and hook work radius, free of driverPeek jitter
+            const camWorkDist = Math.max(16, cGeom.totalBoomReachPx * 0.45);
+            camera.targetX = cGeom.worldTurretX + Math.cos(cGeom.worldBoomAngle) * camWorkDist;
+            camera.targetY = cGeom.worldTurretY + Math.sin(cGeom.worldBoomAngle) * camWorkDist;
+            camera.targetAngle = playerCar.angle;
+            camera.targetZoom = 1.25 * userZoomFactorRef.current;
+          } else if (isExcavatorVehicle(playerCar) && playerCar.exOperatorMode) {
+            const exGeom = getExcavatorGeometry(playerCar);
+            player.x = playerCar.x;
+            player.y = playerCar.y;
+            camera.targetX = exGeom.worldTurretX + (exGeom.worldBucketX - exGeom.worldTurretX) * 0.34;
+            camera.targetY = exGeom.worldTurretY + (exGeom.worldBucketY - exGeom.worldTurretY) * 0.34;
+            camera.targetAngle = playerCar.angle;
+            camera.targetZoom = 1.22 * userZoomFactorRef.current;
+          } else {
+            player.x = playerCar.x;
+            player.y = playerCar.y;
 
-          // Put stationary/parked non-player vehicles far outside the camera viewport to sleep
-          if (!veh.isPlayerControlled && !isMoving && distToPlayerSq > sleepMargin * sleepMargin) {
-            continue;
-          }
+            const speedAbs = Math.abs(playerCar.speed);
+            const isReversingCar = playerCar.speed < -5;
+            const travelAngle = isReversingCar ? playerCar.angle + Math.PI : playerCar.angle;
 
-          const vehNearbyCars = vehGrid.queryRadius(
-            veh.x,
-            veh.y,
-            180,
-            scratchVehNearbyCars
-          );
+            // 1. Balanced Forward Bias: subtle forward lookahead that keeps player vehicle centered and visible
+            // Rest: 0px, 40 km/h (~150 px/s): ~22px, 80 km/h (~300 px/s): ~45px, 140+ km/h (~500 px/s): ~75px max
+            const forwardDist = Math.min(75, speedAbs * 0.15);
 
-          // Sleep completely dormant parked vehicles even inside viewport unless a moving vehicle is nearby
-          // (ticks once every 30 frames for slow cooling/state maintenance, wakes instantly on proximity/motion)
-          if (
-            !veh.isPlayerControlled &&
-            !isMoving &&
-            veh.isParked &&
-            !veh.engineState?.engineRunning &&
-            !veh.damage?.engineFire &&
-            !veh.damage?.fuelTankFire &&
-            !veh.damage?.cabinFire &&
-            !veh.damage?.engineSmoking &&
-            !veh.towedById &&
-            !veh.trailerId &&
-            veh.turnSignal === 'none' &&
-            !veh.craneControlMode &&
-            !veh.exOperatorMode &&
-            ((world as any)._physicsFrameId % 30 !== 0)
-          ) {
-            let hasMovingNeighbor = false;
-            for (let ni = 0; ni < vehNearbyCars.length; ni++) {
-              const nv = vehNearbyCars[ni];
-              if (nv !== veh && (nv.isPlayerControlled || Math.abs(nv.speed) > 1 || Math.abs(nv.vx || 0) > 1 || Math.abs(nv.vy || 0) > 1)) {
-                hasMovingNeighbor = true;
-                break;
-              }
+            // 2. Subtle Steering Apex Bias: slight hint into turning arc without shifting vehicle off-center
+            const steer = playerCar.steerAngle || 0;
+            const lateralDist = steer * Math.min(25, 10 + speedAbs * 0.04);
+
+            // 3. Optional Driver Free Look / Glance: gentle manual peek
+            let lookNormX = 0;
+            let lookNormY = 0;
+
+            if (input.lookOffsetX !== undefined && input.lookOffsetY !== undefined && (input.isTouchLookActive || Math.abs(input.lookOffsetX) > 0.001 || Math.abs(input.lookOffsetY) > 0.001)) {
+              lookNormX = Math.max(-1, Math.min(1, input.lookOffsetX));
+              lookNormY = Math.max(-1, Math.min(1, input.lookOffsetY));
+            } else if (!isPhotoModeRef.current && input.lastPointerType === 'mouse') {
+              const halfW = (window.innerWidth || 1920) * 0.5;
+              const halfH = (window.innerHeight || 1080) * 0.5;
+              lookNormX = Math.max(-1, Math.min(1, ((input.mouseX ?? halfW) - halfW) / (halfW || 1)));
+              lookNormY = Math.max(-1, Math.min(1, ((input.mouseY ?? halfH) - halfH) / (halfH || 1)));
             }
-            if (!hasMovingNeighbor) {
-              continue;
-            }
-          }
 
-          const vehNearbyBuildings = bldGrid.queryRadius(
-            veh.x,
-            veh.y,
-            250,
-            scratchVehNearbyBuildings
-          );
+            const driverPeekForward = -lookNormY * 35;
+            const driverPeekSide = lookNormX * 30;
 
-          updateVehiclePhysics(
-            veh,
-            veh.isPlayerControlled ? input : null,
-            world,
-            vehNearbyBuildings,
-            vehNearbyCars,
-            dt,
-            player
-          );
+            const totalForward = forwardDist + driverPeekForward;
+            const totalLateral = lateralDist + driverPeekSide;
 
-          if (veh.isPlayerControlled) {
-            if ((player.craneOperatorActive || veh.craneOperatorActive) && isVehicleCraneTruck(veh)) {
-              const cGeom = getVehicleCraneGeometry(veh);
-              // Position player model sitting inside the revolving crane operator cab ("скворечник")
-              const cosT = Math.cos(cGeom.turretAngle);
-              const sinT = Math.sin(cGeom.turretAngle);
-              const cabVehX = cGeom.turretLocalX + 1.1 * cosT - (-7.4) * sinT;
-              const cabVehY = 1.1 * sinT + (-7.4) * cosT;
-              const cosV = Math.cos(veh.angle);
-              const sinV = Math.sin(veh.angle);
-              player.x = veh.x + cabVehX * cosV - cabVehY * sinV;
-              player.y = veh.y + cabVehX * sinV + cabVehY * cosV;
-              player.angle = veh.angle + cGeom.turretAngle;
+            const cosA = Math.cos(travelAngle);
+            const sinA = Math.sin(travelAngle);
+            const latCos = -sinA;
+            const latSin = cosA;
 
-              // Camera smoothly anchored between turntable and hook work radius, free of driverPeek jitter
-              const camWorkDist = Math.max(16, cGeom.totalBoomReachPx * 0.45);
-              camera.targetX = cGeom.worldTurretX + Math.cos(cGeom.worldBoomAngle) * camWorkDist;
-              camera.targetY = cGeom.worldTurretY + Math.sin(cGeom.worldBoomAngle) * camWorkDist;
-              camera.targetAngle = veh.angle;
-              camera.targetZoom = 1.25 * userZoomFactorRef.current;
-            } else if (isExcavatorVehicle(veh) && veh.exOperatorMode) {
-              const exGeom = getExcavatorGeometry(veh);
-              player.x = veh.x;
-              player.y = veh.y;
-              camera.targetX = exGeom.worldTurretX + (exGeom.worldBucketX - exGeom.worldTurretX) * 0.34;
-              camera.targetY = exGeom.worldTurretY + (exGeom.worldBucketY - exGeom.worldTurretY) * 0.34;
-              camera.targetAngle = veh.angle;
-              camera.targetZoom = 1.22 * userZoomFactorRef.current;
-            } else {
-              player.x = veh.x;
-              player.y = veh.y;
+            camera.targetX = playerCar.x + cosA * totalForward + latCos * totalLateral;
+            camera.targetY = playerCar.y + sinA * totalForward + latSin * totalLateral;
+            camera.targetAngle = playerCar.angle;
 
-              const speedAbs = Math.abs(veh.speed);
-              const isReversingCar = veh.speed < -5;
-              const travelAngle = isReversingCar ? veh.angle + Math.PI : veh.angle;
-
-              // 1. Balanced Forward Bias: subtle forward lookahead that keeps player vehicle centered and visible
-              // Rest: 0px, 40 km/h (~150 px/s): ~22px, 80 km/h (~300 px/s): ~45px, 140+ km/h (~500 px/s): ~75px max
-              const forwardDist = Math.min(75, speedAbs * 0.15);
-
-              // 2. Subtle Steering Apex Bias: slight hint into turning arc without shifting vehicle off-center
-              const steer = veh.steerAngle || 0;
-              const lateralDist = steer * Math.min(25, 10 + speedAbs * 0.04);
-
-              // 3. Optional Driver Free Look / Glance: gentle manual peek
-              let lookNormX = 0;
-              let lookNormY = 0;
-
-              if (input.lookOffsetX !== undefined && input.lookOffsetY !== undefined && (input.isTouchLookActive || Math.abs(input.lookOffsetX) > 0.001 || Math.abs(input.lookOffsetY) > 0.001)) {
-                lookNormX = Math.max(-1, Math.min(1, input.lookOffsetX));
-                lookNormY = Math.max(-1, Math.min(1, input.lookOffsetY));
-              } else if (!isPhotoModeRef.current && input.lastPointerType === 'mouse') {
-                const halfW = (window.innerWidth || 1920) * 0.5;
-                const halfH = (window.innerHeight || 1080) * 0.5;
-                lookNormX = Math.max(-1, Math.min(1, ((input.mouseX ?? halfW) - halfW) / (halfW || 1)));
-                lookNormY = Math.max(-1, Math.min(1, ((input.mouseY ?? halfH) - halfH) / (halfH || 1)));
-              }
-
-              const driverPeekForward = -lookNormY * 35;
-              const driverPeekSide = lookNormX * 30;
-
-              const totalForward = forwardDist + driverPeekForward;
-              const totalLateral = lateralDist + driverPeekSide;
-
-              const cosA = Math.cos(travelAngle);
-              const sinA = Math.sin(travelAngle);
-              const latCos = -sinA;
-              const latSin = cosA;
-
-              camera.targetX = veh.x + cosA * totalForward + latCos * totalLateral;
-              camera.targetY = veh.y + sinA * totalForward + latSin * totalLateral;
-              camera.targetAngle = veh.angle;
-
-              // Dynamic camera zoom: smooth wide-angle transition at high speeds to open view naturally
-              const speedRatio = Math.min(1.0, speedAbs / 500);
-              camera.targetZoom = (1.15 - speedRatio * 0.30) * userZoomFactorRef.current;
-            }
+            // Dynamic camera zoom: smooth wide-angle transition at high speeds to open view naturally
+            const speedRatio = Math.min(1.0, speedAbs / 500);
+            camera.targetZoom = (1.15 - speedRatio * 0.30) * userZoomFactorRef.current;
           }
         }
 
@@ -6397,8 +6333,8 @@ export default function App() {
         }
 
         updateSurfaceHydrologyAndSnow(world, dt);
-        updateSkidMarksAndParticles(world, player, dt);
-        updateBreakablePropsAndLivingWorld(world, player, dt, vehGrid, spatialGridPropsRef.current);
+        updateSkidMarksAndParticles(world, player, dt, true);
+        updateLivingWorldEnvironment(world, player, dt, vehGrid, spatialGridPropsRef.current);
         updateCameraPoles(world, dt, player, onlineManager.getRemotePlayersArray(), timeHourRef.current);
 
         // Taxi Fleet Driver System Simulation (Order dispatch, passenger boarding, comfort rating, physical cash)
