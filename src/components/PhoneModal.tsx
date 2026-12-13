@@ -363,18 +363,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
       let responseText = 'Сообщение принято диспетчером службы.';
 
       if (selectedContact.id === 'contact_hospital') {
-        if (player && player.needs && player.needs.health < 60) {
-          responseText = 'Бригада скорой помощи выехала по вашим GPS координатам. Ожидайте на месте.';
-          if (player) addPlayerNotification(player, 'Скорая помощь приняла ваш экстренный вызов', 'heal');
-        } else {
-          responseText = 'Диспетчер Скорой: Если нет открытых переломов и артериального кровотечения, используйте бинты и анальгетики из аптечки.';
-        }
+        responseText = 'Диспетчер Скорой: выезд по телефонному вызову недоступен. Бригада приезжает сама, когда состояние становится критическим. До тех пор используйте бинты и анальгетики из аптечки или добирайтесь до Городской больницы №1.';
       } else if (selectedContact.id === 'contact_pitstop') {
         responseText = 'PIT-STOP Сервис: Эвакуатор и дежурный механик готовы к выезду. Мастерская открыта 24/7.';
         if (player) addPlayerNotification(player, 'Автосервис PIT-STOP принял заявку на обслуживание.', 'info');
       } else if (selectedContact.id === 'contact_taxi') {
-        responseText = 'Такси «Вираж»: Экипаж получил заказ. Ориентировочное время подачи 2-3 минуты.';
-        if (player) addPlayerNotification(player, 'Такси «Вираж»: заказ принят в обработку.', 'info');
+        responseText = 'Такси «Вираж»: вызов машины по телефону недоступен. Заказы принимаются только водителями в приложении такси.';
       } else if (selectedContact.id === 'contact_mchs') {
         const weatherDesc = world?.weather === 'storm'
           ? 'Штормовое предупреждение: сильный ветер и гроза.'
