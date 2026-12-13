@@ -989,7 +989,7 @@ function integrateStructure(
       // дальше своей исходной длины (restLength >= origLength * 0.98).
       // Если балка была предварительно смята при ударе (restLength < origLength), натяжение НЕ ДОЛЖНО
       // увеличивать restLength обратно, иначе смятый металл выправляется при повторных соударениях и вибрации!
-      if (delta > 0 && beam.type !== 'latch' && beam.type !== 'support') {
+      if (delta > 0 && beam.type !== 'latch' && beam.type !== 'support' && beam.restLength >= beam.origLength * 0.98) {
         const maxRest = beam.origLength * (1 + MAX_STRETCH_FRACTION);
         if (beam.restLength < maxRest) {
           const stretched = Math.max(0, beam.restLength - beam.origLength) / (beam.origLength * MAX_STRETCH_FRACTION);
@@ -1012,10 +1012,11 @@ function integrateStructure(
       const fTotal = fSpring - beam.damp * vRel;
 
       // --- РАЗРУШЕНИЕ ---
-      // 1) предельное растяжение; 2) перегрузка сжатием: балка уже сложена «в блок»
-      //    (restLength на пределе) и сила превысила упрочнённый предел — рвётся (сварка, кронштейн).
+      // 1) предельное растяжение; 2) перегрузка сжатием (только замки и опоры ДВС —
+      //    несущие балки кузова при достижении floorLen остаются жёстко смятыми «в блок»,
+      //    а не исчезают, чтобы соседние растянутые/опорные балки не выпрямили вмятину обратно).
       const overloadedInCompression =
-        beam.type !== 'support' &&
+        (beam.type === 'latch' || beam.partTag === 'engine_mount') &&
         beam.restLength <= floorLen * 1.02 &&
         fSpring < -beam.spring * beam.yieldDist * (1 + PLASTIC_HARDENING) * 1.8;
       if (delta > beam.breakDist || overloadedInCompression) {
@@ -1033,13 +1034,20 @@ function integrateStructure(
       // Unconstrained soft-body force transmission (anti-ballooning clamps removed):
 
       // Эффект Пуассона (сохранение площади/объема): при сильном продольном сжатии лонжеронов и капота
-      // листовой металл крыльев слегка выталкивается наружу в стороны, формируя реалистичное вспучивание
+      // неповреждённый листовой металл крыльев слегка выталкивается наружу, но уже вдавленные внутрь
+      // борта никогда не выталкиваются обратно при повторных ударах.
       if (delta < -0.20 && Math.abs(dirX) > 0.65) {
         const compMag = Math.min(22000, Math.abs(fSpring) * 0.12);
-        if (nA.origY > 0.4) fyA += compMag;
-        else if (nA.origY < -0.4) fyA -= compMag;
-        if (nB.origY > 0.4) fyB += compMag;
-        else if (nB.origY < -0.4) fyB -= compMag;
+        if (nA.origY > 0.4 && (nA.y - nA.origY) >= -0.35) {
+          fyA += compMag * Math.max(0.15, 1 - (nA.plasticStrain || 0) * 0.35);
+        } else if (nA.origY < -0.4 && (nA.y - nA.origY) <= 0.35) {
+          fyA -= compMag * Math.max(0.15, 1 - (nA.plasticStrain || 0) * 0.35);
+        }
+        if (nB.origY > 0.4 && (nB.y - nB.origY) >= -0.35) {
+          fyB += compMag * Math.max(0.15, 1 - (nB.plasticStrain || 0) * 0.35);
+        } else if (nB.origY < -0.4 && (nB.y - nB.origY) <= 0.35) {
+          fyB -= compMag * Math.max(0.15, 1 - (nB.plasticStrain || 0) * 0.35);
+        }
       }
 
       nA.fx += fxA;
@@ -1521,22 +1529,45 @@ export function applyNodeBeamImpact(
   const localContactX = dx * cosA + dy * sinA;
   const localContactY = -dx * sinA + dy * cosA;
 
-  // Направление удара внутрь кузова: если есть активный контакт activeCrumple,
-  // используем строго его нормаль, чтобы направление удара не сбивалось между кадрами
-  let localImpulseX: number;
-  let localImpulseY: number;
-  if (car.activeCrumple && Number.isFinite(car.activeCrumple.normalX) && Number.isFinite(car.activeCrumple.normalY)) {
-    localImpulseX = car.activeCrumple.normalX * cosA + car.activeCrumple.normalY * sinA;
-    localImpulseY = -car.activeCrumple.normalX * sinA + car.activeCrumple.normalY * cosA;
-  } else {
-    localImpulseX = -(normalX * cosA + normalY * sinA);
-    localImpulseY = -(-normalX * sinA + normalY * cosA);
+  // Направление удара внутрь кузова: activeCrumple переиспользуется ТОЛЬКО если этот контакт
+  // относится к той же зоне и направлен внутрь от (contactX, contactY) к центру кузова;
+  // иначе противоположный удар (сэндвич / стена сзади / другой борт) бьёт строго по своим (contact, normal).
+  const inWx = car.x - contactX;
+  const inWy = car.y - contactY;
+  const inDist = Math.hypot(inWx, inWy);
+  const callerInX = -normalX;
+  const callerInY = -normalY;
+
+  let worldInX = callerInX;
+  let worldInY = callerInY;
+  const ac = car.activeCrumple;
+  const maxContactMatchDist = Math.max(car.width, car.length) * 0.55;
+  const acMatchesContact = Boolean(
+    ac &&
+    ac.timer > 0 &&
+    Number.isFinite(ac.normalX) &&
+    Number.isFinite(ac.normalY) &&
+    Number.isFinite(ac.contactX) &&
+    Number.isFinite(ac.contactY) &&
+    (inDist < 1e-3 || (ac.normalX * inWx + ac.normalY * inWy) > 0.15 * inDist) &&
+    Math.hypot(ac.contactX - contactX, ac.contactY - contactY) <= maxContactMatchDist &&
+    (ac.normalX * callerInX + ac.normalY * callerInY) > 0.35
+  );
+  if (acMatchesContact && ac) {
+    worldInX = ac.normalX;
+    worldInY = ac.normalY;
+  } else if (inDist > 1e-3 && (worldInX * inWx + worldInY * inWy) <= 0.05 * inDist) {
+    worldInX = inWx / inDist;
+    worldInY = inWy / inDist;
   }
+
+  let localImpulseX = worldInX * cosA + worldInY * sinA;
+  let localImpulseY = -worldInX * sinA + worldInY * cosA;
   const impLen = Math.hypot(localImpulseX, localImpulseY) || 1;
   localImpulseX /= impLen;
   localImpulseY /= impLen;
 
-  const isContinuousCrush = !!car.activeCrumple && car.activeCrumple.timer > 0;
+  const isContinuousCrush = acMatchesContact;
   const normalSpeed = Math.max(12, impactSpeed);
 
   const carWidth = car.width;
@@ -1548,11 +1579,11 @@ export function applyNodeBeamImpact(
 
   const spreadRadius = Math.max(4.0, effectiveContactWidth * 0.60);
 
-  const prevActiveContact = isContinuousCrush ? system.contact : undefined;
+  const hasOtherContinuous = Boolean(ac && ac.timer > 0 && !acMatchesContact && system.contact);
+  const prevActiveContact = (isContinuousCrush || hasOtherContinuous) ? system.contact : undefined;
   const isCrossSideDuringContinuous = Boolean(
-    isContinuousCrush &&
     prevActiveContact &&
-    (prevActiveContact.dirX * localImpulseX + prevActiveContact.dirY * localImpulseY) < 0.35
+    (hasOtherContinuous || (prevActiveContact.dirX * localImpulseX + prevActiveContact.dirY * localImpulseY) < 0.35)
   );
   const savedCrushLimit = isCrossSideDuringContinuous ? system.crushLimit : undefined;
 

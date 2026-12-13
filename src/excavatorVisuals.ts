@@ -1269,8 +1269,8 @@ export function traceExcavatorOccluderMask(
   ctx.rotate(car.angle || 0);
 
   if (maxWDepth < 0.78) {
-    // Undercarriage box & dual 9.00-20 tire footprint
-    ctx.fillRect(-halfL - 1.5, -halfW - 1.0, halfL * 2 + 3.0, halfW * 2 + 2.0);
+    // Undercarriage box & dual 9.00-20 tire footprint (exact hull, zero outer bloat)
+    ctx.fillRect(-halfL, -halfW, halfL * 2, halfW * 2);
 
     // Front 2500mm bulldozer blade
     const bladeX = halfL + 1.0 - bladePos * 0.8;
@@ -1325,7 +1325,7 @@ export function traceExcavatorOccluderMask(
   const cabY = -10.8;
   const cabL = 14.4;
   const cabW = 9.4;
-  ctx.fillRect(cabX - 0.6, cabY - 0.6, cabL + 1.2, cabW + 1.2);
+  ctx.fillRect(cabX, cabY, cabL, cabW);
   ctx.fillRect(cabX + cabL - 2.6, cabY - 3.4, 3.2, 3.4);
   ctx.restore();
 

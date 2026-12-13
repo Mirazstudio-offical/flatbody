@@ -782,16 +782,24 @@ export function checkOBBBoxCollision(
     let orientedY = axis.y;
     const curProj = dirX * orientedX + dirY * orientedY;
     let orientSign = curProj;
+    let resolvedByPrev = false;
     if (hasPrev) {
       const prevProj = prevDirX * orientedX + prevDirY * orientedY;
       const moveAlong = Math.abs(stepDx * orientedX + stepDy * orientedY);
       if (prevProj * curProj <= 0 && moveAlong >= Math.abs(curProj) * 0.9 && Math.abs(prevProj) > 0.05) {
         orientSign = prevProj;
+        resolvedByPrev = true;
       }
     }
     if (orientSign < 0) {
       orientedX = -orientedX;
       orientedY = -orientedY;
+    }
+    if (!resolvedByPrev && Math.abs(curProj) < Math.min(3.5, overlap * 0.45) && (velX * velX + velY * velY) > 36) {
+      if ((velX * orientedX + velY * orientedY) > 6.0) {
+        orientedX = -orientedX;
+        orientedY = -orientedY;
+      }
     }
 
     if (overlap < minOverlap) {
@@ -1825,16 +1833,24 @@ export function checkVehicleVehicleCollision(
         let orientedY = axis.y;
         const curProj = obbDx * orientedX + obbDy * orientedY;
         let orientSign = curProj;
+        let resolvedByPrev = false;
         if (hasPrev) {
           const prevProj = prevObbDx * orientedX + prevObbDy * orientedY;
           const relMoveAlong = Math.abs(relStepDx * orientedX + relStepDy * orientedY);
           if (prevProj * curProj <= 0 && relMoveAlong >= Math.abs(curProj) * 0.9 && Math.abs(prevProj) > 0.05) {
             orientSign = prevProj;
+            resolvedByPrev = true;
           }
         }
         if (orientSign < 0) {
           orientedX = -orientedX;
           orientedY = -orientedY;
+        }
+        if (!resolvedByPrev && Math.abs(curProj) < Math.min(4.0, overlap * 0.45) && relSpeedSq > 100) {
+          if ((relVx * orientedX + relVy * orientedY) > 6.0) {
+            orientedX = -orientedX;
+            orientedY = -orientedY;
+          }
         }
 
         if (overlap < trueMinOverlap) {
@@ -2555,9 +2571,22 @@ export function checkPropVehicleCollision(
     testAxes.push(obb.axes[0], obb.axes[1]);
   }
 
+  const prevPos = getVehicleSubPrevPos(veh);
+  const pCdx = prevPos ? (prevPos.x - prop.x) : cdx;
+  const pCdy = prevPos ? (prevPos.y - prop.y) : cdy;
+  const stepDx = prevPos ? (veh.x - prevPos.x) : 0;
+  const stepDy = prevPos ? (veh.y - prevPos.y) : 0;
+  const relVx = (veh.vx || 0) - ((prop as any).breakVX || 0);
+  const relVy = (veh.vy || 0) - ((prop as any).breakVY || 0);
+  const speedSq = relVx * relVx + relVy * relVy;
+
   let minOverlap = Infinity;
-  let normalX = 0;
-  let normalY = 0;
+  let smallestAxisX = 0;
+  let smallestAxisY = 0;
+  let impactOverlap = Infinity;
+  let impactAxisX = 0;
+  let impactAxisY = 0;
+  let bestApproach = -Infinity;
 
   for (const axis of testAxes) {
     let minA = Infinity, maxA = -Infinity;
@@ -2579,29 +2608,56 @@ export function checkPropVehicleCollision(
       return { collided: false, pushX: 0, pushY: 0, contactX: prop.x, contactY: prop.y, overlap: 0 };
     }
 
+    let orientedX = axis.x;
+    let orientedY = axis.y;
+    const curProj = cdx * orientedX + cdy * orientedY;
+    let orientSign = curProj;
+    let resolvedByPrev = false;
+    if (prevPos) {
+      const prevProj = pCdx * orientedX + pCdy * orientedY;
+      const moveAlong = Math.abs(stepDx * orientedX + stepDy * orientedY);
+      if (prevProj * curProj <= 0 && moveAlong >= Math.abs(curProj) * 0.9 && Math.abs(prevProj) > 0.05) {
+        orientSign = prevProj;
+        resolvedByPrev = true;
+      }
+    }
+    if (orientSign < 0) {
+      orientedX = -orientedX;
+      orientedY = -orientedY;
+    }
+    if (!resolvedByPrev && Math.abs(curProj) < Math.min(3.0, overlap * 0.45) && speedSq > 36) {
+      if ((relVx * orientedX + relVy * orientedY) > 6.0) {
+        orientedX = -orientedX;
+        orientedY = -orientedY;
+      }
+    }
+
     if (overlap < minOverlap) {
       minOverlap = overlap;
-      normalX = axis.x;
-      normalY = axis.y;
+      smallestAxisX = orientedX;
+      smallestAxisY = orientedY;
+    }
+
+    const approach = -(relVx * orientedX + relVy * orientedY);
+    if (approach > bestApproach) {
+      bestApproach = approach;
+      impactAxisX = orientedX;
+      impactAxisY = orientedY;
+      impactOverlap = overlap;
     }
   }
 
-  // Ensure normal points from prop toward vehicle (use pre-step center if vehicle jumped past prop center)
-  const prevPos = getVehicleSubPrevPos(veh);
-  const pCdx = prevPos ? (prevPos.x - prop.x) : cdx;
-  const pCdy = prevPos ? (prevPos.y - prop.y) : cdy;
-  let dirDot = cdx * normalX + cdy * normalY;
-  if (prevPos) {
-    const prevDot = pCdx * normalX + pCdy * normalY;
-    const stepMoveAlong = Math.abs((veh.x - prevPos.x) * normalX + (veh.y - prevPos.y) * normalY);
-    if (prevDot * dirDot <= 0 && stepMoveAlong >= Math.abs(dirDot) * 0.9 && Math.abs(prevDot) > 0.05) {
-      dirDot = prevDot;
-    }
-  }
-  if (dirDot < 0) {
-    normalX = -normalX;
-    normalY = -normalY;
-  }
+  const impactAxisComparable = impactOverlap <= minOverlap * 2.4 + 2.0;
+  const useImpactAxis =
+    speedSq > 36 &&
+    bestApproach > 1.0 &&
+    impactOverlap > 0 &&
+    impactAxisComparable &&
+    Number.isFinite(impactOverlap);
+
+  const normalX = useImpactAxis ? impactAxisX : smallestAxisX;
+  const normalY = useImpactAxis ? impactAxisY : smallestAxisY;
+  minOverlap = useImpactAxis ? impactOverlap : minOverlap;
 
   // Compute accurate contact point on prop's face overlapping vehicle OBB
   let sumCx = 0;
@@ -3117,9 +3173,9 @@ export function applyVehicleDamageAndDeformation(
   let normX = Math.max(-1, Math.min(1, localX / halfL));
   const normY = Math.max(-1, Math.min(1, localY / halfW));
 
-  // Safeguard: only remap ambiguous bumper hits onto front when moving forward, never clobber lateral T-bones or stationary side hits
+  // Safeguard: only remap ambiguous hits genuinely inside the front zone onto front, never clobber mid-body or rear contacts
   const isForwardMotion = (car.speed || 0) > 8.0;
-  if (isForwardMotion && localX > -halfL * 0.15 && Math.abs(normY) < 0.72 && normX < 0.20) {
+  if (isForwardMotion && localX > halfL * 0.35 && Math.abs(normY) < 0.72 && normX < 0.20) {
     normX = Math.max(0.35, Math.abs(normX));
   }
 
