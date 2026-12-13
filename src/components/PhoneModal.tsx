@@ -363,18 +363,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
       let responseText = 'Сообщение принято диспетчером службы.';
 
       if (selectedContact.id === 'contact_hospital') {
-        if (player && player.needs && player.needs.health < 60) {
-          responseText = 'Бригада скорой помощи выехала по вашим GPS координатам. Ожидайте на месте.';
-          if (player) addPlayerNotification(player, 'Скорая помощь приняла ваш экстренный вызов', 'heal');
-        } else {
-          responseText = 'Диспетчер Скорой: Если нет открытых переломов и артериального кровотечения, используйте бинты и анальгетики из аптечки.';
-        }
+        responseText = 'Диспетчер Скорой: выезд по телефонному вызову недоступен. Бригада приезжает сама, когда состояние становится критическим. До тех пор используйте бинты и анальгетики из аптечки или добирайтесь до Городской больницы №1.';
       } else if (selectedContact.id === 'contact_pitstop') {
-        responseText = 'PIT-STOP Сервис: Эвакуатор и дежурный механик готовы к выезду. Мастерская открыта 24/7.';
-        if (player) addPlayerNotification(player, 'Автосервис PIT-STOP принял заявку на обслуживание.', 'info');
+        responseText = 'PIT-STOP Сервис: выезд эвакуатора и механика по телефону недоступен. Пригоните машину в мастерскую своим ходом, она открыта круглосуточно.';
       } else if (selectedContact.id === 'contact_taxi') {
-        responseText = 'Такси «Вираж»: Экипаж получил заказ. Ориентировочное время подачи 2-3 минуты.';
-        if (player) addPlayerNotification(player, 'Такси «Вираж»: заказ принят в обработку.', 'info');
+        responseText = 'Такси «Вираж»: вызов машины по телефону недоступен. Заказы принимаются только водителями в приложении такси.';
       } else if (selectedContact.id === 'contact_mchs') {
         const weatherDesc = world?.weather === 'storm'
           ? 'Штормовое предупреждение: сильный ветер и гроза.'
@@ -436,10 +429,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
   const getPOIDistances = () => {
     if (!player) return [];
     const pois = [
-      { name: 'Автосервис PIT-STOP', x: 2500, y: 3500, desc: 'Ремонт, шиномонтаж, запчасти', icon: Wrench },
+      { name: 'Автосервис PIT-STOP', x: 3363, y: 2160, desc: 'Ремонт, шиномонтаж, запчасти', icon: Wrench },
       { name: 'АЗС «Транзит-Степь»', x: 5160, y: 5160, desc: 'Бензин АИ-92/95/ДТ, магазин', icon: Zap },
       { name: 'Автосалон «Степь Моторс»', x: 252, y: 5916, desc: 'Продажа и тест-драйв автомобилей', icon: Car },
-      { name: 'Городская Больница №1', x: 1800, y: 2200, desc: 'Медицинская помощь и аптека', icon: Ambulance }
+      { name: 'Городская Больница №1', x: 3525, y: 1440, desc: 'Медицинская помощь и аптека', icon: Ambulance }
     ];
 
     return pois.map(poi => {

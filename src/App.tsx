@@ -8215,7 +8215,7 @@ export default function App() {
         const { bld, ent } = target.data;
         if (bld) {
           setFadeActive(true);
-          sound.playCarDoor();
+          sound.playBuildingDoor();
           setTimeout(() => {
             p.isInsideBuilding = true;
             p.insideBuildingId = bld.id;
@@ -8261,7 +8261,7 @@ export default function App() {
         const bld = (target.data && target.data.id) ? target.data : world.buildings.find(b => b.id === p.insideBuildingId);
         if (bld) {
           setFadeActive(true);
-          sound.playCarDoor();
+          sound.playBuildingDoor();
           setTimeout(() => {
             p.isInsideBuilding = false;
             p.insideBuildingId = null;
@@ -8270,7 +8270,19 @@ export default function App() {
             p.currentFloor = 0;
             
             const ents = getAllBuildingEntrances(bld);
-            const entNum = p.insideEntranceNumber || 1;
+            let entNum = p.insideEntranceNumber || 1;
+            // Leave through the door the player actually used: exit zone i pairs with entrance i + 1
+            // (the same pairing enter_building uses). Only trust it when the counts match.
+            const groundExits = getBuildingLayout(bld, 0).exits || [];
+            if (groundExits.length > 1 && groundExits.length === ents.length) {
+              let nearestIdx = 0;
+              let nearestDist = Infinity;
+              groundExits.forEach((z, zi) => {
+                const dist = Math.hypot(bld.x + z.x + z.width / 2 - p.x, bld.y + z.y + z.height / 2 - p.y);
+                if (dist < nearestDist) { nearestDist = dist; nearestIdx = zi; }
+              });
+              entNum = nearestIdx + 1;
+            }
             const exitEnt = ents.find(e => e.number === entNum) || ents[0] || { x: bld.x + bld.width / 2, y: bld.y + bld.height + 14, side: 'south'as const };
             p.insideEntranceNumber = null; // Clear entrance tracking on exit
             
