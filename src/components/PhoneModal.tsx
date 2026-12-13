@@ -436,10 +436,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
   const getPOIDistances = () => {
     if (!player) return [];
     const pois = [
-      { name: 'Автосервис PIT-STOP', x: 2500, y: 3500, desc: 'Ремонт, шиномонтаж, запчасти', icon: Wrench },
+      { name: 'Автосервис PIT-STOP', x: 3363, y: 2160, desc: 'Ремонт, шиномонтаж, запчасти', icon: Wrench },
       { name: 'АЗС «Транзит-Степь»', x: 5160, y: 5160, desc: 'Бензин АИ-92/95/ДТ, магазин', icon: Zap },
       { name: 'Автосалон «Степь Моторс»', x: 252, y: 5916, desc: 'Продажа и тест-драйв автомобилей', icon: Car },
-      { name: 'Городская Больница №1', x: 1800, y: 2200, desc: 'Медицинская помощь и аптека', icon: Ambulance }
+      { name: 'Городская Больница №1', x: 3525, y: 1440, desc: 'Медицинская помощь и аптека', icon: Ambulance }
     ];
 
     return pois.map(poi => {

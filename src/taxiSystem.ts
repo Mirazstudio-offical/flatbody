@@ -94,8 +94,8 @@ export const TAXI_CITY_LOCATIONS: TaxiLocationPoint[] = [
   {
     id: 'loc_railway_station',
     name: 'Ж/Д Вокзал «Станция Степная»',
-    x: 11120,
-    y: 5640,
+    x: 11180,
+    y: 8500,
     description: 'Главный привокзальный комплекс и платформы РЖД'
   },
   {
@@ -150,8 +150,8 @@ export const TAXI_CITY_LOCATIONS: TaxiLocationPoint[] = [
   {
     id: 'loc_hospital',
     name: 'Городская Больница №1',
-    x: 4000,
-    y: 2200,
+    x: 3525,
+    y: 1440,
     description: 'Приемный покой и травматологическое отделение'
   },
   {
