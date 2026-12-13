@@ -802,10 +802,9 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
             sound.playGearShift();
             onSelectGear?.(nextR === 1 ? 'RANGE_I' : 'RANGE_II');
           }}
-          className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-slate-950/90 border border-amber-500/50 text-[7.5px] font-mono font-black text-amber-400 whitespace-nowrap shadow-md cursor-pointer hover:bg-slate-900 active:scale-95 transition z-30 flex items-center gap-1"
-          title="Нажмите для переключения диапазона МТЗ (I / II)"
+          className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-950/90 border border-amber-500/50 text-[7.5px] font-mono font-black text-amber-400 whitespace-nowrap shadow-md cursor-pointer hover:bg-slate-900 active:scale-95 transition z-30 flex items-center gap-1"
+          title="Нажмите для переключения диапазона (I / II)"
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
           <span>Д-{localRange === 1 ? 'I (МЕДЛ)' : 'II (СКОР)'}</span>
         </button>
       )}
@@ -836,12 +835,15 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
           </div>
         </div>
       ) : isAuto ? (
-        /* AUTOMATIC VERTICAL GUIDE LINE & SUBTLE LED DOTS */
-        <div className="absolute inset-y-3 w-0.5 bg-slate-800/60 rounded-full flex flex-col justify-between items-center py-1.5 pointer-events-none">
-          <div className={`w-1.5 h-1.5 rounded-full transition-all ${currentGearKey === 'P' ? 'bg-red-500 shadow-[0_0_8px_#ef4444] scale-125' : 'bg-slate-700/60'}`} />
-          <div className={`w-1.5 h-1.5 rounded-full transition-all ${currentGearKey === 'R' ? 'bg-amber-400 shadow-[0_0_8px_#f59e0b] scale-125' : 'bg-slate-700/60'}`} />
-          <div className={`w-1.5 h-1.5 rounded-full transition-all ${currentGearKey === 'N' ? 'bg-slate-200 shadow-[0_0_8px_#ffffff] scale-125' : 'bg-slate-700/60'}`} />
-          <div className={`w-1.5 h-1.5 rounded-full transition-all ${currentGearKey === 'D' ? 'bg-sky-400 shadow-[0_0_8px_#38bdf8] scale-125' : 'bg-slate-700/60'}`} />
+        /* AUTOMATIC VERTICAL GUIDE LINE & P-R-N-D GATE MARKINGS */
+        <div className="absolute inset-y-2 w-full flex items-center justify-center pointer-events-none">
+          <div className="h-full w-1 bg-slate-900/80 border border-slate-700/60 rounded-full" />
+          <div className="absolute inset-y-0.5 right-0.5 flex flex-col justify-between items-center py-0.5">
+            <span className={`text-[7px] font-black font-mono px-1 rounded leading-tight transition-all ${currentGearKey === 'P' ? 'text-rose-300 bg-rose-950/90 border border-rose-400/70 scale-105' : 'text-slate-500'}`}>P</span>
+            <span className={`text-[7px] font-black font-mono px-1 rounded leading-tight transition-all ${currentGearKey === 'R' ? 'text-amber-300 bg-amber-950/90 border border-amber-400/70 scale-105' : 'text-slate-500'}`}>R</span>
+            <span className={`text-[7px] font-black font-mono px-1 rounded leading-tight transition-all ${currentGearKey === 'N' ? 'text-slate-100 bg-slate-800/90 border border-slate-400/70 scale-105' : 'text-slate-500'}`}>N</span>
+            <span className={`text-[7px] font-black font-mono px-1 rounded leading-tight transition-all ${currentGearKey === 'D' ? 'text-sky-300 bg-sky-950/90 border border-sky-400/70 scale-105' : 'text-slate-500'}`}>D</span>
+          </div>
         </div>
       ) : isTractor ? (
         /* SOVIET TRACTOR 4-TRACK CULISSE GUIDE PLATE */
@@ -924,60 +926,92 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       {/* VEHICLE-AUTHENTIC GAITER BOOT & METALLIC SHAFT */}
       <svg className="absolute inset-0 w-full h-full pointer-events-none z-10 overflow-visible">
         <defs>
-          <linearGradient id="chromeShaft_v2" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#cbd5e1" />
-            <stop offset="35%" stopColor="#ffffff" />
+          <linearGradient id="chromeShaft_v3" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#94a3b8" />
+            <stop offset="32%" stopColor="#ffffff" />
             <stop offset="65%" stopColor="#475569" />
             <stop offset="100%" stopColor="#0f172a" />
           </linearGradient>
 
-          <linearGradient id="blackShaft_v2" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#3f3f46" />
-            <stop offset="40%" stopColor="#18181b" />
+          <linearGradient id="blackShaft_v3" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#52525b" />
+            <stop offset="40%" stopColor="#1c1917" />
             <stop offset="100%" stopColor="#09090b" />
           </linearGradient>
 
-          <radialGradient id="gaiterShadow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#0f172a" stopOpacity="0.95" />
-            <stop offset="70%" stopColor="#020617" stopOpacity="0.8" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+          <radialGradient id="bootLeatherShade_v3" cx="38%" cy="34%" r="68%">
+            <stop offset="0%" stopColor="#272a33" />
+            <stop offset="65%" stopColor="#12141a" />
+            <stop offset="100%" stopColor="#06070a" />
+          </radialGradient>
+
+          <radialGradient id="rubberBellowFold_v3" cx="40%" cy="32%" r="68%">
+            <stop offset="0%" stopColor="#32343a" />
+            <stop offset="65%" stopColor="#16171b" />
+            <stop offset="100%" stopColor="#08090c" />
           </radialGradient>
         </defs>
 
         {/* Gaiter Base Collar themed */}
         {themeMeta.bootStyle === 'rubber_bellows' ? (
           <g>
-            {/* Rubber bellow accordion folds for tractor & truck */}
-            <ellipse cx={cx} cy={cy + 4} rx={22} ry={13} fill="#18181b" stroke="#3f3f46" strokeWidth="1.5" />
-            <ellipse cx={cx} cy={cy} rx={17} ry={10} fill="#09090b" stroke="#27272a" strokeWidth="1.2" />
-            <ellipse cx={cx} cy={cy - 3} rx={12} ry={7} fill="#18181b" stroke="#3f3f46" strokeWidth="1" />
+            {/* Multi-fold heavy vulcanized rubber bellows */}
+            <ellipse cx={cx} cy={cy + 3} rx={24} ry={16} fill="#07080a" />
+            <ellipse cx={cx} cy={cy + 2} rx={22.5} ry={14.5} fill="url(#rubberBellowFold_v3)" stroke="#3f424a" strokeWidth="1.1" />
+            <ellipse cx={cx} cy={cy} rx={18} ry={11.5} fill="#0b0c0f" stroke="#2d3038" strokeWidth="1" />
+            <ellipse cx={cx} cy={cy - 1} rx={14.5} ry={9} fill="url(#rubberBellowFold_v3)" stroke="#3f424a" strokeWidth="0.9" />
+            <ellipse cx={cx} cy={cy - 2} rx={10} ry={6.2} fill="#090a0d" stroke="#27272a" strokeWidth="0.8" />
           </g>
         ) : themeMeta.bootStyle === 'vintage_pleated' ? (
           <g>
-            {/* Soviet polished chrome bezel with pleated vinyl */}
-            <ellipse cx={cx} cy={cy} rx={21} ry={14} fill="url(#chromeShaft_v2)" stroke="#94a3b8" strokeWidth="1" />
-            <ellipse cx={cx} cy={cy} rx={17} ry={11} fill="#1c1917" stroke="#78716c" strokeWidth="1" />
-            <line x1={cx - 12} y1={cy - 5} x2={cx + 12} y2={cy + 5} stroke="#44403c" strokeWidth="0.8" />
-            <line x1={cx - 12} y1={cy + 5} x2={cx + 12} y2={cy - 5} stroke="#44403c" strokeWidth="0.8" />
+            {/* Polished chrome console bezel with pleated vinyl gaiter */}
+            <ellipse cx={cx} cy={cy + 1} rx={23} ry={16} fill="#090a0d" opacity="0.6" />
+            <ellipse cx={cx} cy={cy} rx={22} ry={15} fill="url(#chromeShaft_v3)" stroke="#64748b" strokeWidth="1.1" />
+            <ellipse cx={cx} cy={cy} rx={18} ry={11.8} fill="url(#bootLeatherShade_v3)" stroke="#44403c" strokeWidth="0.9" />
+            <line x1={cx - 14} y1={cy - 5} x2={cx - 4} y2={cy - 1} stroke="#3f3a36" strokeWidth="1" />
+            <line x1={cx + 14} y1={cy - 5} x2={cx + 4} y2={cy - 1} stroke="#3f3a36" strokeWidth="1" />
+            <line x1={cx - 14} y1={cy + 5} x2={cx - 4} y2={cy + 1} stroke="#3f3a36" strokeWidth="1" />
+            <line x1={cx + 14} y1={cy + 5} x2={cx + 4} y2={cy + 1} stroke="#3f3a36" strokeWidth="1" />
           </g>
         ) : themeMeta.bootStyle === 'sport_alcantara' ? (
           <g>
-            {/* Alcantara boot with red contrast stitching */}
-            <ellipse cx={cx} cy={cy} rx={20} ry={13} fill="#09090b" stroke="#ef4444" strokeWidth="1.2" />
-            <ellipse cx={cx} cy={cy} rx={15} ry={9} fill="#020617" stroke="#ef4444" strokeWidth="0.8" strokeDasharray="2 1.5" />
+            {/* Alcantara boot with red contrast French double-stitching */}
+            <ellipse cx={cx} cy={cy} rx={22} ry={15} fill="#0b0d12" stroke="#334155" strokeWidth="1.2" />
+            <ellipse cx={cx} cy={cy} rx={19} ry={12.5} fill="url(#bootLeatherShade_v3)" stroke="#dc2626" strokeWidth="0.9" strokeDasharray="2.2 1.8" />
+            <line x1={cx - 14} y1={cy + 7} x2={cx - 5} y2={cy + 2} stroke="#dc2626" strokeWidth="0.9" strokeDasharray="1.8 1.5" />
+            <line x1={cx + 14} y1={cy + 7} x2={cx + 5} y2={cy + 2} stroke="#dc2626" strokeWidth="0.9" strokeDasharray="1.8 1.5" />
+            <ellipse cx={cx} cy={cy} rx={11} ry={7} fill="#06070a" stroke="#1e293b" strokeWidth="0.8" />
           </g>
         ) : themeMeta.bootStyle === 'luxury_leather' ? (
           <g>
-            {/* Nappa leather with satin silver bezel */}
-            <ellipse cx={cx} cy={cy} rx={21} ry={14} fill="url(#chromeShaft_v2)" stroke="#e2e8f0" strokeWidth="1.2" />
-            <ellipse cx={cx} cy={cy} rx={17} ry={10} fill="#0f172a" stroke="#334155" strokeWidth="1" />
+            {/* Satin champagne silver bezel + gathered Nappa leather */}
+            <ellipse cx={cx} cy={cy + 1} rx={23} ry={16} fill="#090a0d" opacity="0.55" />
+            <ellipse cx={cx} cy={cy} rx={22} ry={15} fill="url(#chromeShaft_v3)" stroke="#94a3b8" strokeWidth="1.1" />
+            <ellipse cx={cx} cy={cy} rx={18.5} ry={12} fill="url(#bootLeatherShade_v3)" stroke="#334155" strokeWidth="0.9" />
+            <ellipse cx={cx} cy={cy} rx={12} ry={7.5} fill="#090b10" stroke="#272b36" strokeWidth="0.8" />
           </g>
         ) : (
           <g>
-            <ellipse cx={cx} cy={cy} rx={18} ry={12} fill="url(#gaiterShadow)" stroke="#334155" strokeWidth="1.2" />
-            <ellipse cx={cx} cy={cy} rx={12} ry={8} fill="#0f172a" stroke="#1e293b" strokeWidth="1" />
+            {/* Standard / Rugged leatherette boot with subtle pleats */}
+            <ellipse cx={cx} cy={cy} rx={21} ry={14.5} fill="#161920" stroke="#334155" strokeWidth="1.1" />
+            <ellipse cx={cx} cy={cy} rx={17.5} ry={11.5} fill="url(#bootLeatherShade_v3)" stroke="#272c38" strokeWidth="0.9" />
+            <line x1={cx - 12} y1={cy - 4} x2={cx - 4} y2={cy - 1} stroke="#2a2f3a" strokeWidth="0.9" />
+            <line x1={cx + 12} y1={cy + 4} x2={cx + 4} y2={cy + 1} stroke="#2a2f3a" strokeWidth="0.9" />
+            <ellipse cx={cx} cy={cy} rx={10.5} ry={6.8} fill="#07090d" stroke="#1e293b" strokeWidth="0.8" />
           </g>
         )}
+
+        {/* Cast Shaft Shadow on Boot */}
+        <line
+          x1={cx + 1.5}
+          y1={cy + 2}
+          x2={knobX + 1.5}
+          y2={knobY + 2}
+          stroke="#000000"
+          strokeOpacity="0.5"
+          strokeWidth={themeMeta.shaftStyle === 'chrome_slender' ? '6' : '8'}
+          strokeLinecap="round"
+        />
 
         {/* Rod from Pivot (cx, cy) to Knob Base (knobX, knobY) */}
         <line
@@ -985,20 +1019,20 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
           y1={cy}
           x2={knobX}
           y2={knobY}
-          stroke={themeMeta.shaftStyle === 'black_industrial' ? 'url(#blackShaft_v2)' : 'url(#chromeShaft_v2)'}
-          strokeWidth={themeMeta.shaftStyle === 'chrome_slender' ? '5' : themeMeta.shaftStyle === 'black_industrial' ? '8' : '7'}
+          stroke={themeMeta.shaftStyle === 'black_industrial' ? 'url(#blackShaft_v3)' : 'url(#chromeShaft_v3)'}
+          strokeWidth={themeMeta.shaftStyle === 'chrome_slender' ? '5' : themeMeta.shaftStyle === 'black_industrial' ? '7.5' : '6.5'}
           strokeLinecap="round"
         />
         {themeMeta.shaftStyle !== 'black_industrial' && (
           <line
-            x1={cx}
-            y1={cy}
-            x2={knobX}
-            y2={knobY}
+            x1={cx - 0.8}
+            y1={cy - 0.8}
+            x2={knobX - 0.8}
+            y2={knobY - 0.8}
             stroke="#ffffff"
-            strokeWidth="1.6"
+            strokeWidth="1.3"
             strokeLinecap="round"
-            opacity="0.9"
+            opacity="0.78"
           />
         )}
       </svg>
@@ -1050,6 +1084,7 @@ const VirtualSteeringWheel: React.FC<VirtualSteeringWheelProps> = ({
   const animFrameRef = useRef<number | null>(null);
   const lastHapticTickRef = useRef<number>(0);
   const hornActiveRef = useRef<boolean>(false);
+  const [isHornActive, setIsHornActive] = useState<boolean>(false);
 
   const theme = getVehicleControlTheme(carType);
   const themeMeta = CONTROL_THEME_META[theme];
@@ -1105,6 +1140,7 @@ const VirtualSteeringWheel: React.FC<VirtualSteeringWheelProps> = ({
     if (distSq < 17 * 17) {
       if (!hornActiveRef.current) {
         hornActiveRef.current = true;
+        setIsHornActive(true);
         inputRef.current.hornH = true;
         triggerHaptic(20);
         sound.playHorn();
@@ -1132,6 +1168,7 @@ const VirtualSteeringWheel: React.FC<VirtualSteeringWheelProps> = ({
     // Release horn if dragged outside center hub
     if (hornActiveRef.current && distSq >= 19 * 19) {
       hornActiveRef.current = false;
+      setIsHornActive(false);
       inputRef.current.hornH = false;
     }
 
@@ -1229,6 +1266,7 @@ const VirtualSteeringWheel: React.FC<VirtualSteeringWheelProps> = ({
 
     if (hornActiveRef.current) {
       hornActiveRef.current = false;
+      setIsHornActive(false);
       inputRef.current.hornH = false;
     }
 
@@ -1372,7 +1410,7 @@ const VirtualSteeringWheel: React.FC<VirtualSteeringWheelProps> = ({
       >
         <SteeringWheelModel
           theme={theme}
-          isHornActive={hornActiveRef.current}
+          isHornActive={isHornActive}
           carType={carType}
         />
       </div>
