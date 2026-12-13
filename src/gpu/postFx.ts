@@ -792,8 +792,8 @@ void sampleMaterial(
   vec4 mC = texture(uMat, uv);
   float rC = mC.r * 255.0;
 
-  // Strict Occluder Guard fast-path: skip 4 neighbor fetches on solid occluders (roofs, cars, trees, props, humans)
-  if (mC.a < 0.94 || rC < 16.0) {
+  // Strict Occluder Guard fast-path: skip 4 neighbor fetches only on pixels predominantly covered by occluders
+  if (mC.a < 0.45 || rC < 16.0) {
     matId = 0;
     return;
   }
@@ -808,13 +808,6 @@ void sampleMaterial(
   float rD = mD.r * 255.0;
   float rU = mU.r * 255.0;
 
-  // Border AA guard: any pixel touching an erased occluder edge immediately classifies as MAT_OCCLUDER (0).
-  float aMin = min(mL.a, min(mR.a, min(mD.a, mU.a)));
-  if (mC.a < 0.99 && aMin < 0.50) {
-    matId = 0;
-    return;
-  }
-
   paramG = mC.g;
   alphaB = mC.b;
 
@@ -825,10 +818,10 @@ void sampleMaterial(
   if ((rMax - rMin) > 10.0 && ((abs(rC - rMin) > 4.0 && abs(rC - rMax) > 4.0) || qDist > 6.0)) {
     vec4 best = mC;
     float bestDiff = 1e6;
-    if (mL.a >= 0.94 && mL.r * 255.0 >= 16.0) { float d = abs(rC - rL); if (d < bestDiff) { bestDiff = d; best = mL; } }
-    if (mR.a >= 0.94 && mR.r * 255.0 >= 16.0) { float d = abs(rC - rR); if (d < bestDiff) { bestDiff = d; best = mR; } }
-    if (mD.a >= 0.94 && mD.r * 255.0 >= 16.0) { float d = abs(rC - rD); if (d < bestDiff) { bestDiff = d; best = mD; } }
-    if (mU.a >= 0.94 && mU.r * 255.0 >= 16.0) { float d = abs(rC - rU); if (d < bestDiff) { bestDiff = d; best = mU; } }
+    if (mL.a >= 0.45 && mL.r * 255.0 >= 16.0) { float d = abs(rC - rL); if (d < bestDiff) { bestDiff = d; best = mL; } }
+    if (mR.a >= 0.45 && mR.r * 255.0 >= 16.0) { float d = abs(rC - rR); if (d < bestDiff) { bestDiff = d; best = mR; } }
+    if (mD.a >= 0.45 && mD.r * 255.0 >= 16.0) { float d = abs(rC - rD); if (d < bestDiff) { bestDiff = d; best = mD; } }
+    if (mU.a >= 0.45 && mU.r * 255.0 >= 16.0) { float d = abs(rC - rU); if (d < bestDiff) { bestDiff = d; best = mU; } }
     rC = best.r * 255.0;
     paramG = best.g;
     alphaB = best.b;
@@ -844,10 +837,10 @@ void sampleMaterial(
 
   // For liquid puddles & stains (matId >= 6), compute the outward 3D meniscus contact-rim normal
   if (matId >= 6) {
-    float hL = (mL.a >= 0.94 && classifyMatCode(rL) == matId) ? mL.g : 0.0;
-    float hR = (mR.a >= 0.94 && classifyMatCode(rR) == matId) ? mR.g : 0.0;
-    float hD = (mD.a >= 0.94 && classifyMatCode(rD) == matId) ? mD.g : 0.0;
-    float hU = (mU.a >= 0.94 && classifyMatCode(rU) == matId) ? mU.g : 0.0;
+    float hL = (mL.a >= 0.45 && classifyMatCode(rL) == matId) ? mL.g : 0.0;
+    float hR = (mR.a >= 0.45 && classifyMatCode(rR) == matId) ? mR.g : 0.0;
+    float hD = (mD.a >= 0.45 && classifyMatCode(rD) == matId) ? mD.g : 0.0;
+    float hU = (mU.a >= 0.45 && classifyMatCode(rU) == matId) ? mU.g : 0.0;
     meniscusN = vec2(hL - hR, hD - hU);
   }
 }
@@ -1000,7 +993,7 @@ void main() {
           + computeRaindropRipples(worldPos, uTime, uRain) * 0.65;
     vec2 refrUv = clamp(uv + waveN * texel * (0.7 + 2.6 * gWaterDepth01) * waterMask, vec2(0.001), vec2(0.999));
     vec4 mRefr = texture(uMat, refrUv);
-    if (mRefr.a > 0.94 && classifyMatCode(mRefr.r * 255.0) == 5) {
+    if (mRefr.a > 0.45 && classifyMatCode(mRefr.r * 255.0) == 5) {
       cRaw = mix(cRaw, fetchSrc(refrUv), waterMask * 0.85);
     }
   } else if (puddleBasinMask > 0.01) {
@@ -1009,7 +1002,7 @@ void main() {
           + meniscusN * 0.42;
     vec2 refrUv = clamp(uv + waveN * texel * 1.45 * puddleBasinMask, vec2(0.001), vec2(0.999));
     vec4 mRefr = texture(uMat, refrUv);
-    if (mRefr.a > 0.94 && classifyMatCode(mRefr.r * 255.0) == 6) {
+    if (mRefr.a > 0.45 && classifyMatCode(mRefr.r * 255.0) == 6) {
       cRaw = mix(cRaw, fetchSrc(refrUv), puddleBasinMask * 0.72);
     }
   } else if (isStainLiquid && (uFreezing < 0.5 || isNonFreezingLiquid)) {
@@ -1041,7 +1034,7 @@ void main() {
     waveN = capW + meniscusN * meniscusScale;
     vec2 refrUv = clamp(uv + waveN * texel * refrStrength * matAlpha, vec2(0.001), vec2(0.999));
     vec4 mRefr = texture(uMat, refrUv);
-    if (mRefr.a > 0.94 && classifyMatCode(mRefr.r * 255.0) == matId) {
+    if (mRefr.a > 0.45 && classifyMatCode(mRefr.r * 255.0) == matId) {
       cRaw = mix(cRaw, fetchSrc(refrUv), matAlpha * min(0.75, refrStrength * 0.52));
     }
   }
@@ -1132,10 +1125,10 @@ void main() {
       vec4 mRR = texture(uMat, clamp(uv + vec2( matTexel.x * 1.5, 0.0), vec2(0.001), vec2(0.999)));
       vec4 mRD = texture(uMat, clamp(uv + vec2(0.0, -matTexel.y * 1.5), vec2(0.001), vec2(0.999)));
       vec4 mRU = texture(uMat, clamp(uv + vec2(0.0,  matTexel.y * 1.5), vec2(0.001), vec2(0.999)));
-      float rL = (mRL.a >= 0.94 && mRL.b < 0.91 && classifyMatCode(mRL.r * 255.0) == matId) ? clamp((mRL.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
-      float rR = (mRR.a >= 0.94 && mRR.b < 0.91 && classifyMatCode(mRR.r * 255.0) == matId) ? clamp((mRR.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
-      float rD = (mRD.a >= 0.94 && mRD.b < 0.91 && classifyMatCode(mRD.r * 255.0) == matId) ? clamp((mRD.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
-      float rU = (mRU.a >= 0.94 && mRU.b < 0.91 && classifyMatCode(mRU.r * 255.0) == matId) ? clamp((mRU.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
+      float rL = (mRL.a >= 0.45 && mRL.b < 0.91 && classifyMatCode(mRL.r * 255.0) == matId) ? clamp((mRL.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
+      float rR = (mRR.a >= 0.45 && mRR.b < 0.91 && classifyMatCode(mRR.r * 255.0) == matId) ? clamp((mRR.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
+      float rD = (mRD.a >= 0.45 && mRD.b < 0.91 && classifyMatCode(mRD.r * 255.0) == matId) ? clamp((mRD.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
+      float rU = (mRU.a >= 0.45 && mRU.b < 0.91 && classifyMatCode(mRU.r * 255.0) == matId) ? clamp((mRU.b - 0.52) * 2.15, 0.0, 1.0) : offroadRutMask;
       cachedRutGrad = vec2(rR - rL, rU - rD);
       vec2 rutWallN = -cachedRutGrad * 0.18;
       matMicroN = mix(matMicroN, matMicroN * 0.45 + rutWallN, min(1.0, offroadRutMask * 1.35));

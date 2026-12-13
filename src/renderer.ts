@@ -6,7 +6,6 @@ import {
   Camera, 
   GameWorld, 
   GroundItem,
-  Intersection,
   Pedestrian, 
   Player, 
   Puddle,
@@ -163,10 +162,6 @@ import {
   renderDetailedPlayerHead,
 } from './humanRenderer';
 import { getOutsideTemperature } from './physics';
-import { addCurbReturn, addCurbReturnArc, addPavedUnionPath, addRoundedRect, drawPavedGroup, type PaveRect } from './pavedShapes';
-
-type SurfaceKind = 'asphalt' | 'dirt' | 'gravel';
-interface IntersectionArm { width: number; surface: SurfaceKind; straight: boolean; covers: boolean; lanes: number; }
 
 interface CloudShadowLobe {
   relX: number;
@@ -431,29 +426,6 @@ function safeEllipse(
   }
 }
 
-/**
- * Distance from a point to the centreline of a road, counting only the interior of the road: a point that is
- * nearest to one of the road's two ends reports Infinity (that is a junction, not a merge into the body).
- */
-function distToRoadBody(px: number, py: number, o: { direction?: string; x1: number; y1: number; x2: number; y2: number; curvePoints?: { x: number; y: number }[] }): number {
-  const pts = o.curvePoints && o.curvePoints.length > 1 ? o.curvePoints : [{ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }];
-  let best = Infinity;
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const vx = b.x - a.x;
-    const vy = b.y - a.y;
-    const len2 = vx * vx + vy * vy;
-    if (len2 < 1e-6) continue;
-    const t = ((px - a.x) * vx + (py - a.y) * vy) / len2;
-    if ((i === 0 && t <= 0) || (i === pts.length - 2 && t >= 1)) continue;
-    const c = Math.max(0, Math.min(1, t));
-    const d = Math.hypot(px - (a.x + vx * c), py - (a.y + vy * c));
-    if (d < best) best = d;
-  }
-  return best;
-}
-
 function safeArc(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -670,6 +642,81 @@ export class GameRenderer {
     ctx.globalAlpha = prevA * Math.min(1, alpha);
     ctx.drawImage(this.getRadialColorSprite(profile, rgb, outerRgb), x - radius, y - radius, radius * 2, radius * 2);
     ctx.globalAlpha = prevA;
+  }
+
+  /**
+   * Draws an oriented elliptical radial gradient whose alpha reaches exact 0.0 at the unit-circle rim,
+   * eliminating the hard capsule boundary caused by clipping a circular gradient inside ctx.ellipse.
+   */
+  private drawEllipticalRadialGlow(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    angle: number,
+    rx: number,
+    ry: number,
+    coreRgb: readonly [number, number, number],
+    outerRgb: readonly [number, number, number],
+    peakAlpha: number,
+    midAlpha: number = peakAlpha * 0.34,
+    midStop: number = 0.40
+  ) {
+    if (rx <= 0.5 || ry <= 0.5 || peakAlpha <= 0.002) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.scale(rx, ry);
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grad.addColorStop(0.0, `rgba(${coreRgb[0]}, ${coreRgb[1]}, ${coreRgb[2]}, ${peakAlpha.toFixed(3)})`);
+    grad.addColorStop(midStop, `rgba(${outerRgb[0]}, ${outerRgb[1]}, ${outerRgb[2]}, ${midAlpha.toFixed(3)})`);
+    grad.addColorStop(0.78, `rgba(${outerRgb[0]}, ${outerRgb[1]}, ${outerRgb[2]}, ${(peakAlpha * 0.06).toFixed(3)})`);
+    grad.addColorStop(1.0, `rgba(${outerRgb[0]}, ${outerRgb[1]}, ${outerRgb[2]}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private traceVehicleMaterialHull(ctx: CanvasRenderingContext2D, car: Vehicle): void {
+    const halfL = car.length / 2;
+    const halfW = car.width / 2;
+    const dmg = car.damage;
+    const hasSoftbody = !!(dmg?.deformedVertices && dmg.deformedVertices.length >= 16);
+    const fc = hasSoftbody ? 0 : Math.min(halfL * 0.68, dmg?.frontCrumple || 0);
+    const rc = hasSoftbody ? 0 : Math.min(halfL * 0.55, dmg?.rearCrumple || 0);
+    const ld = hasSoftbody ? 0 : Math.min(halfW * 0.65, dmg?.leftDent || 0);
+    const rd = hasSoftbody ? 0 : Math.min(halfW * 0.65, dmg?.rightDent || 0);
+    const fld = hasSoftbody ? 0 : Math.min(halfL * 0.50, dmg?.frontLeftDent || 0);
+    const frd = hasSoftbody ? 0 : Math.min(halfL * 0.50, dmg?.frontRightDent || 0);
+    const rld = hasSoftbody ? 0 : Math.min(halfL * 0.45, dmg?.rearLeftDent || 0);
+    const rrd = hasSoftbody ? 0 : Math.min(halfL * 0.45, dmg?.rearRightDent || 0);
+
+    const rawBasePoly = getVehicleBasePolygon(car, halfL, halfW, fc, rc, ld, rd, fld, frd, rld, rrd);
+    const perimCount = dmg?.nodeBeam?.perimeterCount ?? 0;
+    const basePoly = hasSoftbody
+      ? densifyBasePolyForSoftbody(rawBasePoly, dmg!.deformedVertices!, perimCount)
+      : rawBasePoly;
+    const polyDvs = hasSoftbody
+      ? mapPolyToDeformVerts(basePoly, dmg!.deformedVertices!, perimCount)
+      : undefined;
+
+    ctx.beginPath();
+    for (let i = 0; i < basePoly.length; i++) {
+      const bv = basePoly[i];
+      let px = bv.x;
+      let py = bv.y;
+      const dv = polyDvs?.[i];
+      if (dv) {
+        if (Number.isFinite(dv.offsetX)) px += dv.offsetX;
+        if (Number.isFinite(dv.offsetY)) py += dv.offsetY;
+        if (Number.isFinite(dv.elasticX)) px += Math.max(-10, Math.min(10, dv.elasticX));
+        if (Number.isFinite(dv.elasticY)) py += Math.max(-10, Math.min(10, dv.elasticY));
+      }
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
   }
 
   /** Canvas particles to draw this frame: keeps only the newest `renderParticleLimit` with zero heap allocation. */
@@ -2065,300 +2112,7 @@ export class GameRenderer {
     TerrainRenderer.renderGround(ctx, world, minX, minY, maxX, maxY);
   }
 
-  // --- INTERSECTION HELPERS ---
-  /** Which sides of an intersection have a road attached, with its width and surface. */
-  private static detectIntersectionArms(
-    inter: Intersection,
-    roads: Road[]
-  ): { N?: IntersectionArm; S?: IntersectionArm; W?: IntersectionArm; E?: IntersectionArm } {
-    const halfW = inter.width / 2;
-    const halfH = inter.height / 2;
-    const arms: { N?: IntersectionArm; S?: IntersectionArm; W?: IntersectionArm; E?: IntersectionArm } = {};
-    // covers: the road itself runs on to the junction centre, so no extra paving is needed on that arm
-    const put = (side: 'N' | 'S' | 'W' | 'E', road: Road, straight = true, covers = false) => {
-      const surface: SurfaceKind = road.isDirt ? 'dirt' : (road.isGravel ? 'gravel' : 'asphalt');
-      const prev = arms[side];
-      // Several roads on one side: take the widest; asphalt wins, matching the surface auto-detection
-      arms[side] = prev
-        ? {
-            width: Math.max(prev.width, road.width),
-            surface: prev.surface === 'asphalt' || surface === 'asphalt' ? 'asphalt' : prev.surface,
-            straight: prev.straight || straight,
-            covers: road.width > prev.width ? covers : (road.width === prev.width ? prev.covers && covers : prev.covers),
-            lanes: road.width > prev.width ? (road.lanes || 2) : prev.lanes
-          }
-        : { width: road.width, surface, straight, covers, lanes: road.lanes || 2 };
-    };
-    for (const road of roads) {
-      if (road.isRoundabout) continue;
-      if (road.direction === 'horizontal') {
-        if (Math.abs(road.y1 - inter.y) <= halfH + 15) {
-          if (road.x1 <= inter.x - halfW + 15 && road.x2 >= inter.x - halfW - 25) put('W', road, true, road.x2 >= inter.x - 6);
-          if (road.x2 >= inter.x + halfW - 15 && road.x1 <= inter.x + halfW + 25) put('E', road, true, road.x1 <= inter.x + 6);
-        }
-      } else if (road.direction === 'vertical') {
-        if (Math.abs(road.x1 - inter.x) <= halfW + 15) {
-          if (road.y1 <= inter.y - halfH + 15 && road.y2 >= inter.y - halfH - 25) put('N', road, true, road.y2 >= inter.y - 6);
-          if (road.y2 >= inter.y + halfH - 15 && road.y1 <= inter.y + halfH + 25) put('S', road, true, road.y1 <= inter.y + 6);
-        }
-      } else if (road.curvePoints && road.curvePoints.length > 1) {
-        // A curved road that starts or ends at this junction: follow it out of the box and see
-        // which side it leaves through
-        const pts = road.curvePoints;
-        const reach = Math.max(halfW, halfH);
-        const probeEnd = (from: 'start' | 'end') => {
-          const first = from === 'start' ? pts[0] : pts[pts.length - 1];
-          if (Math.hypot(first.x - inter.x, first.y - inter.y) > reach + 60) return;
-          for (let k = 1; k < pts.length; k++) {
-            const pt = from === 'start' ? pts[k] : pts[pts.length - 1 - k];
-            const dx = pt.x - inter.x;
-            const dy = pt.y - inter.y;
-            if (Math.hypot(dx, dy) < reach + 8) continue;
-            if (Math.abs(dx) > Math.abs(dy)) put(dx < 0 ? 'W' : 'E', road, false);
-            else put(dy < 0 ? 'N' : 'S', road, false);
-            return;
-          }
-        };
-        probeEnd('start');
-        probeEnd('end');
-      }
-    }
-    return arms;
-  }
-
-  private featherScratch: HTMLCanvasElement | null = null;
-
-  /**
-   * Paints `surface` over a strip that starts at (edgeX, edgeY) and runs `length` px in direction
-   * (dirX, dirY), fading from maxAlpha to nothing. The texture is aligned to world coordinates,
-   * so the strip continues the neighbouring surface without a visible seam.
-   */
-  /** Roads outside the dense city grid get the wide crushed-stone shoulder. */
-  private static isCountryRoad(road: Road): boolean {
-    return road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 ||
-      !!(road.curvePoints && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200));
-  }
-
-  private static shoulderWidthOf(road: Road): number {
-    return road.width >= 120 ? 38 : 28;
-  }
-
-  private shoulderJoinCache = new WeakMap<Road[], { x: number; y: number; dx: number; dy: number; hWide: number; hNarrow: number }[]>();
-
-  /**
-   * End-to-end joints of two straight country roads whose shoulders differ in total width. dx/dy point from the
-   * joint along the narrower road; hWide/hNarrow are the half widths of road plus shoulder.
-   */
-  private getShoulderJoins(roads: Road[]) {
-    const cached = this.shoulderJoinCache.get(roads);
-    if (cached) return cached;
-    const straight = roads.filter(r => !r.isRoundabout && (r.direction === 'horizontal' || r.direction === 'vertical') && GameRenderer.isCountryRoad(r));
-    const ends = (r: Road) => r.direction === 'horizontal'
-      ? [{ x: r.x1, y: r.y1, dx: 1, dy: 0 }, { x: r.x2, y: r.y2, dx: -1, dy: 0 }]
-      : [{ x: r.x1, y: r.y1, dx: 0, dy: 1 }, { x: r.x2, y: r.y2, dx: 0, dy: -1 }];
-    const half = (r: Road) => r.width / 2 + GameRenderer.shoulderWidthOf(r);
-    const out: { x: number; y: number; dx: number; dy: number; hWide: number; hNarrow: number }[] = [];
-    for (let i = 0; i < straight.length; i++) {
-      for (let j = i + 1; j < straight.length; j++) {
-        const a = straight[i];
-        const b = straight[j];
-        if (a.direction !== b.direction || Math.abs(half(a) - half(b)) < 3) continue;
-        for (const ea of ends(a)) {
-          for (const eb of ends(b)) {
-            if (Math.hypot(ea.x - eb.x, ea.y - eb.y) > 12 || ea.dx !== -eb.dx || ea.dy !== -eb.dy) continue;
-            // ends() vectors point from the end into its own road, so the narrow road's vector runs away from the joint
-            const nEnd = half(a) < half(b) ? ea : eb;
-            out.push({ x: ea.x, y: ea.y, dx: nEnd.dx, dy: nEnd.dy, hWide: Math.max(half(a), half(b)), hNarrow: Math.min(half(a), half(b)) });
-          }
-        }
-      }
-    }
-    this.shoulderJoinCache.set(roads, out);
-    return out;
-  }
-
-  private surfaceJoinCache = new WeakMap<Road[], { x: number; y: number; dx: number; dy: number; w: number; sa: SurfaceKind; sb: SurfaceKind }[]>();
-
-  /**
-   * Places where two straight roads of different surface meet end to end away from any junction
-   * (asphalt turning into gravel or dirt along the same road). dx/dy point from the joint into road A.
-   */
-  private getSurfaceJoins(roads: Road[], intersections: Intersection[]) {
-    const cached = this.surfaceJoinCache.get(roads);
-    if (cached) return cached;
-    const surf = (r: Road): SurfaceKind => (r.isDirt ? 'dirt' : (r.isGravel ? 'gravel' : 'asphalt'));
-    const straight = roads.filter(r => !r.isRoundabout && (r.direction === 'horizontal' || r.direction === 'vertical'));
-    const ends = (r: Road) => r.direction === 'horizontal'
-      ? [{ x: r.x1, y: r.y1, dx: 1, dy: 0 }, { x: r.x2, y: r.y2, dx: -1, dy: 0 }]
-      : [{ x: r.x1, y: r.y1, dx: 0, dy: 1 }, { x: r.x2, y: r.y2, dx: 0, dy: -1 }];
-    const out: { x: number; y: number; dx: number; dy: number; w: number; sa: SurfaceKind; sb: SurfaceKind }[] = [];
-    for (let i = 0; i < straight.length; i++) {
-      for (let j = i + 1; j < straight.length; j++) {
-        const a = straight[i];
-        const b = straight[j];
-        if (a.direction !== b.direction || surf(a) === surf(b)) continue;
-        for (const ea of ends(a)) {
-          for (const eb of ends(b)) {
-            if (Math.hypot(ea.x - eb.x, ea.y - eb.y) > 12 || ea.dx !== -eb.dx || ea.dy !== -eb.dy) continue;
-            if (intersections.some(it => Math.abs(ea.x - it.x) <= it.width / 2 + 20 && Math.abs(ea.y - it.y) <= it.height / 2 + 20)) continue;
-            out.push({ x: ea.x, y: ea.y, dx: ea.dx, dy: ea.dy, w: Math.min(a.width, b.width), sa: surf(a), sb: surf(b) });
-          }
-        }
-      }
-    }
-    this.surfaceJoinCache.set(roads, out);
-    return out;
-  }
-
-  /** Round patch of surface that fades out towards its rim, so it blends into the roads around it instead of showing a disc. */
-  private drawFeatheredHub(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, surface: SurfaceKind, muddy: boolean) {
-    if (typeof document === 'undefined') return;
-    const size = Math.ceil(radius * 2) + 2;
-    if (!this.featherScratch) this.featherScratch = document.createElement('canvas');
-    const sc = this.featherScratch;
-    if (sc.width < size) sc.width = size;
-    if (sc.height < size) sc.height = size;
-    const sctx = sc.getContext('2d');
-    if (!sctx) return;
-    const rx = Math.floor(cx - radius) - 1;
-    const ry = Math.floor(cy - radius) - 1;
-    sctx.setTransform(1, 0, 0, 1, 0, 0);
-    sctx.globalCompositeOperation = 'source-over';
-    sctx.clearRect(0, 0, sc.width, sc.height);
-    sctx.translate(-rx, -ry);
-    sctx.fillStyle = surface === 'dirt'
-      ? (muddy ? GameRenderer.getWetDirtPattern(sctx) : GameRenderer.getDirtPattern(sctx))
-      : (surface === 'gravel' ? GameRenderer.getGravelPattern(sctx) : GameRenderer.getAsphaltPattern(sctx));
-    sctx.fillRect(rx, ry, size, size);
-    sctx.setTransform(1, 0, 0, 1, 0, 0);
-    const gx = cx - rx;
-    const gy = cy - ry;
-    const grad = sctx.createRadialGradient(gx, gy, 0, gx, gy, radius);
-    grad.addColorStop(0, 'rgba(0,0,0,1)');
-    grad.addColorStop(0.55, 'rgba(0,0,0,0.9)');
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    sctx.globalCompositeOperation = 'destination-in';
-    sctx.fillStyle = grad;
-    sctx.fillRect(0, 0, size, size);
-    sctx.globalCompositeOperation = 'source-over';
-    ctx.drawImage(sc, 0, 0, size, size, rx, ry, size, size);
-  }
-
-  private drawSurfaceFeather(
-    ctx: CanvasRenderingContext2D,
-    surface: SurfaceKind,
-    muddy: boolean,
-    edgeX: number, edgeY: number,
-    dirX: number, dirY: number,
-    armWidth: number,
-    length: number,
-    maxAlpha: number
-  ) {
-    if (typeof document === 'undefined') return;
-    const rx = Math.floor(dirX === 0 ? edgeX - armWidth / 2 : Math.min(edgeX, edgeX + dirX * length));
-    const ry = Math.floor(dirY === 0 ? edgeY - armWidth / 2 : Math.min(edgeY, edgeY + dirY * length));
-    const iw = Math.ceil(dirX === 0 ? armWidth : length) + 1;
-    const ih = Math.ceil(dirY === 0 ? armWidth : length) + 1;
-    if (!this.featherScratch) this.featherScratch = document.createElement('canvas');
-    const sc = this.featherScratch;
-    if (sc.width < iw) sc.width = iw;
-    if (sc.height < ih) sc.height = ih;
-    const sctx = sc.getContext('2d');
-    if (!sctx) return;
-    sctx.setTransform(1, 0, 0, 1, 0, 0);
-    sctx.globalCompositeOperation = 'source-over';
-    sctx.clearRect(0, 0, sc.width, sc.height);
-    sctx.translate(-rx, -ry);
-    sctx.fillStyle = surface === 'dirt'
-      ? (muddy ? GameRenderer.getWetDirtPattern(sctx) : GameRenderer.getDirtPattern(sctx))
-      : (surface === 'gravel' ? GameRenderer.getGravelPattern(sctx) : GameRenderer.getAsphaltPattern(sctx));
-    sctx.fillRect(rx, ry, iw, ih);
-    sctx.setTransform(1, 0, 0, 1, 0, 0);
-
-    const gx0 = edgeX - rx;
-    const gy0 = edgeY - ry;
-    const grad = sctx.createLinearGradient(gx0, gy0, gx0 + dirX * length, gy0 + dirY * length);
-    grad.addColorStop(0, `rgba(0,0,0,${maxAlpha})`);
-    grad.addColorStop(0.5, `rgba(0,0,0,${(maxAlpha * 0.5).toFixed(3)})`);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    sctx.globalCompositeOperation = 'destination-in';
-    sctx.fillStyle = grad;
-    sctx.fillRect(0, 0, iw, ih);
-    sctx.globalCompositeOperation = 'source-over';
-    ctx.drawImage(sc, 0, 0, iw, ih, rx, ry, iw, ih);
-  }
-
   // --- ROADS, MARKINGS & CROSSWALKS ---
-  /**
-   * Arms of a roundabout: straight roads whose end sits on the ring. Each gets a filled approach under the ring and a
-   * pair of curb-return flares (fillet tangent to the road edge and to the ring), so the road widens smoothly into it.
-   */
-  private drawRoundaboutEntries(
-    ctx: CanvasRenderingContext2D,
-    rb: { x: number; y: number; radius: number; innerRadius: number },
-    roads: RoadSegment[],
-    surfWet: number,
-    isFrozenGround: boolean
-  ): Array<{ ang: number; half: number }> {
-    const R = rb.radius;
-    const mouths: Array<{ ang: number; half: number }> = [];
-    for (const road of roads) {
-      if (road.isRoundabout || road.direction === 'curved' || (road.curvePoints && road.curvePoints.length > 1)) continue;
-      if (road.direction !== 'horizontal' && road.direction !== 'vertical') continue;
-      const ends: Array<[number, number, number, number]> = [
-        [road.x1, road.y1, road.x2, road.y2],
-        [road.x2, road.y2, road.x1, road.y1]
-      ];
-      for (const [ex, ey, ox, oy] of ends) {
-        const dist = Math.hypot(ex - rb.x, ey - rb.y);
-        if (dist > R + 6 || dist < R - 30) continue;
-        // direction from ring centre towards the far end of the road
-        const ang = Math.atan2(oy - rb.y, ox - rb.x);
-        const hw = road.width / 2;
-        if (hw >= R - 8) continue;
-        const Rf = Math.max(14, Math.min(84, road.width * 0.42));
-        const fcx = Math.sqrt((R + Rf) * (R + Rf) - (hw + Rf) * (hw + Rf));
-        const fcy = hw + Rf;
-        const ex2 = Math.sqrt(R * R - hw * hw);
-        const k = R / (R + Rf);
-        const pattern = road.isDirt ? GameRenderer.getDirtPattern(ctx) : GameRenderer.getAsphaltPattern(ctx);
-        mouths.push({ ang, half: Math.asin(Math.min(1, hw / (R - 1))) });
-
-        ctx.save();
-        ctx.translate(rb.x, rb.y);
-        ctx.rotate(ang);
-        for (const side of [1, -1]) {
-          ctx.save();
-          if (side < 0) ctx.scale(1, -1);
-          const flare = new Path2D();
-          flare.moveTo(ex2 - 2, hw);
-          flare.lineTo(fcx, hw);
-          flare.arc(fcx, fcy, Rf, -Math.PI / 2, Math.atan2(-fcy, -fcx), true);
-          flare.arc(0, 0, R, Math.atan2(fcy, fcx), Math.atan2(hw, ex2), true);
-          flare.closePath();
-          ctx.fillStyle = pattern;
-          ctx.fill(flare);
-          if (surfWet > 0.10 && !isFrozenGround) {
-            ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
-            ctx.fill(flare);
-          }
-          // curb lip along the fillet only
-          ctx.strokeStyle = 'rgba(20, 22, 26, 0.45)';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(fcx, fcy, Rf + 1, -Math.PI / 2, Math.atan2(-fcy, -fcx), true);
-          ctx.stroke();
-          ctx.restore();
-        }
-        // approach apron: fills the notch between the square road end and the circular ring
-        ctx.fillStyle = pattern;
-        ctx.fillRect(Math.sqrt(Math.max(0, rb.innerRadius * rb.innerRadius - 0)), -hw, fcx - rb.innerRadius + 3, hw * 2);
-        ctx.restore();
-      }
-    }
-    return mouths;
-  }
-
   private renderRoadsAndMarkings(
     ctx: CanvasRenderingContext2D,
     world: GameWorld,
@@ -2386,9 +2140,11 @@ export class GameRenderer {
 
     for (const road of roads) {
       if (road.isRoundabout) continue;
-      if (!GameRenderer.isCountryRoad(road)) continue;
+      const isCountry = road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 || (road.curvePoints && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200));
+      if (!isCountry) continue;
 
-      const shoulderW = GameRenderer.shoulderWidthOf(road); // Realistic wide shoulder ~2.5 - 3.5m in scale
+      const isHighway = road.width >= 120;
+      const shoulderW = isHighway ? 38 : 28; // Realistic wide shoulder ~2.5 - 3.5m in scale
 
       ctx.fillStyle = shoulderPattern;
 
@@ -2501,40 +2257,6 @@ export class GameRenderer {
           ctx.fill();
           ctx.restore();
         }
-      }
-    }
-
-    // 1d. Where two country roads of different shoulder width meet end to end, the shoulder narrows along a wedge
-    // instead of stepping sharply at the joint
-    for (const sj of this.getShoulderJoins(roads)) {
-      if (sj.x < minX - 140 || sj.x > maxX + 140 || sj.y < minY - 140 || sj.y > maxY + 140) continue;
-      const L = 90;
-      // perpendicular axis (px, py) and the far end of the wedge along the narrow road
-      const px = sj.dy !== 0 ? 1 : 0;
-      const py = sj.dx !== 0 ? 1 : 0;
-      const ex = sj.x + sj.dx * L;
-      const ey = sj.y + sj.dy * L;
-      const wedge = () => {
-        ctx.beginPath();
-        ctx.moveTo(sj.x - px * sj.hWide, sj.y - py * sj.hWide);
-        ctx.lineTo(sj.x + px * sj.hWide, sj.y + py * sj.hWide);
-        ctx.lineTo(ex + px * sj.hNarrow, ey + py * sj.hNarrow);
-        ctx.lineTo(ex - px * sj.hNarrow, ey - py * sj.hNarrow);
-        ctx.closePath();
-      };
-      ctx.fillStyle = shoulderPattern;
-      wedge();
-      ctx.fill();
-      if (wetDarkAlpha > 0.03 && !isFrozenGround) {
-        ctx.fillStyle = `rgba(14, 12, 9, ${wetDarkAlpha.toFixed(3)})`;
-        wedge();
-        ctx.fill();
-      }
-      if (snowCover > 0.08) {
-        const sAlpha = Math.min(0.88, Math.pow(Math.min(1, (snowCover - 0.06) / 0.8), 0.9) * 0.88);
-        ctx.fillStyle = `rgba(232, 238, 245, ${sAlpha.toFixed(3)})`;
-        wedge();
-        ctx.fill();
       }
     }
 
@@ -3066,28 +2788,6 @@ export class GameRenderer {
       }
     }
 
-    // A 'junction' with only two roads (a straight road continuing into a curve) is a joint, not a crossing:
-    // it gets no paving box and no paint gap, the two roads simply continue into each other
-    const jointCache = new Map<string, number>();
-    // number of roads that really reach a plain 3/4-way junction, or -1 for other junction types
-    const armCountOf = (inter: Intersection): number => {
-      let v = jointCache.get(inter.id);
-      if (v === undefined) {
-        if (inter.type !== '3way' && inter.type !== '4way') {
-          v = -1;
-        } else {
-          const a = GameRenderer.detectIntersectionArms(inter, roads);
-          v = [a.N, a.S, a.W, a.E].filter(Boolean).length;
-        }
-        jointCache.set(inter.id, v);
-      }
-      return v;
-    };
-    const isJoint = (inter: Intersection): boolean => {
-      const n = armCountOf(inter);
-      return n >= 0 && n <= 2;
-    };
-
     // Intersections Surfaces (Colored matching connecting roads or default asphalt with rounded corner fillets)
     for (const inter of intersections) {
       if (inter.x + inter.width / 2 < minX || inter.x - inter.width / 2 > maxX ||
@@ -3180,150 +2880,110 @@ export class GameRenderer {
         continue;
       }
 
-      if (isJoint(inter)) {
-        // two roads: a round hub closes the seam; none or a single road: nothing to pave
-        if (armCountOf(inter) === 2) {
-          const ja = GameRenderer.detectIntersectionArms(inter, roads);
-          if ([ja.N, ja.S, ja.W, ja.E].some(a => a && a.surface === 'asphalt')) ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
-          ctx.beginPath();
-          safeArc(ctx, inter.x, inter.y, Math.min(inter.width, inter.height) / 2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        continue;
-      }
-
-      // 2. Cross-shaped paving with curb-return fillets between the real road edges
+      // 2. Main intersection box
       const halfW = inter.width / 2;
       const halfH = inter.height / 2;
-      const arms = GameRenderer.detectIntersectionArms(inter, roads);
+      ctx.fillRect(inter.x - halfW, inter.y - halfH, inter.width, inter.height);
 
-      // Explicit 3-way type flags override what was detected
-      const presence = {
-        N: !!arms.N, S: !!arms.S, W: !!arms.W, E: !!arms.E
-      };
-      // Arms that are only a curved/diagonal road get no square stub: the road paints itself out of the junction
-      const curvedOnly = {
-        N: !!arms.N && !arms.N.straight, S: !!arms.S && !arms.S.straight,
-        W: !!arms.W && !arms.W.straight, E: !!arms.E && !arms.E.straight
-      };
-      if (inter.type === '3way_T_south') { presence.E = true; presence.W = true; presence.S = true; presence.N = false; }
-      if (inter.type === '3way_T_north') { presence.E = true; presence.W = true; presence.N = true; presence.S = false; }
-      if (inter.type === '3way_T_east') { presence.N = true; presence.S = true; presence.E = true; presence.W = false; }
-      if (inter.type === '3way_T_west') { presence.N = true; presence.S = true; presence.W = true; presence.E = false; }
-      // Default to 4way in city grid if undetermined
-      if (!presence.N && !presence.S && !presence.W && !presence.E && inter.type === '4way') {
-        presence.N = presence.S = presence.W = presence.E = true;
-      }
+      // Check which arms have connecting roads to only draw fillets between real adjacent arms
+      let hasNorth = false;
+      let hasSouth = false;
+      let hasWest = false;
+      let hasEast = false;
 
-      const wN = arms.N?.width ?? inter.width;
-      const wS = arms.S?.width ?? inter.width;
-      const wW = arms.W?.width ?? inter.height;
-      const wE = arms.E?.width ?? inter.height;
-      const cx = inter.x;
-      const cy = inter.y;
-
-      if (!presence.N && !presence.S && !presence.W && !presence.E) {
-        // Nothing detected: keep the plain box
-        ctx.fillRect(cx - halfW, cy - halfH, inter.width, inter.height);
-      } else {
-        // On plain asphalt a road that already runs to the centre paves its own half: painting the box over it
-        // would hide its wear and make a flat rectangle with a hard seam
-        const ownPaving = (a?: IntersectionArm) => !isDirt && !isGravel && !!a && a.covers && a.surface === 'asphalt';
-        if (presence.N && !curvedOnly.N && !ownPaving(arms.N)) ctx.fillRect(cx - wN / 2, cy - halfH, wN, halfH);
-        if (presence.S && !curvedOnly.S && !ownPaving(arms.S)) ctx.fillRect(cx - wS / 2, cy, wS, halfH);
-        if (presence.W && !curvedOnly.W && !ownPaving(arms.W)) ctx.fillRect(cx - halfW, cy - wW / 2, halfW, wW);
-        if (presence.E && !curvedOnly.E && !ownPaving(arms.E)) ctx.fillRect(cx, cy - wE / 2, halfW, wE);
-        const hasCurved = curvedOnly.N || curvedOnly.S || curvedOnly.W || curvedOnly.E;
-        if (hasCurved) {
-          // round hub so the curved road and the straight arms meet without a notch
-          const hub = Math.max(curvedOnly.N ? wN : 0, curvedOnly.S ? wS : 0, curvedOnly.W ? wW : 0, curvedOnly.E ? wE : 0) / 2;
-          this.drawFeatheredHub(ctx, cx, cy, hub * 1.2, isDirt ? 'dirt' : (isGravel ? 'gravel' : 'asphalt'), isMuddyDirt);
-        }
-
-        // Curb returns: radius follows the narrower of the two roads, so a country lane does not
-        // get the huge sweep of an avenue
-        const corners: { a: boolean; b: boolean; px: number; py: number; sx: number; sy: number; w: number }[] = [
-          { a: presence.N && !curvedOnly.N, b: presence.W && !curvedOnly.W, px: cx - wN / 2, py: cy - wW / 2, sx: -1, sy: -1, w: Math.min(wN, wW) },
-          { a: presence.N && !curvedOnly.N, b: presence.E && !curvedOnly.E, px: cx + wN / 2, py: cy - wE / 2, sx: 1, sy: -1, w: Math.min(wN, wE) },
-          { a: presence.S && !curvedOnly.S, b: presence.W && !curvedOnly.W, px: cx - wS / 2, py: cy + wW / 2, sx: -1, sy: 1, w: Math.min(wS, wW) },
-          { a: presence.S && !curvedOnly.S, b: presence.E && !curvedOnly.E, px: cx + wS / 2, py: cy + wE / 2, sx: 1, sy: 1, w: Math.min(wS, wE) }
-        ];
-        const isPaved = !isDirt && !isGravel;
-        for (const c of corners) {
-          if (!c.a || !c.b) continue;
-          const R = Math.max(18, Math.min(44, c.w * 0.42));
-          ctx.beginPath();
-          addCurbReturn(ctx, c.px, c.py, c.sx, c.sy, R);
-          ctx.fill();
-          if (isPaved) {
-            // Soft curb lip along the new curve, same language as the roundabout curb
-            ctx.save();
-            ctx.strokeStyle = 'rgba(20, 22, 26, 0.38)';
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            addCurbReturnArc(ctx, c.px, c.py, c.sx, c.sy, R);
-            ctx.stroke();
-            // The road's white edge line carries round the corner, as on real junctions
-            ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
-            ctx.lineWidth = 1.3;
-            ctx.beginPath();
-            addCurbReturnArc(ctx, c.px, c.py, c.sx, c.sy, R);
-            ctx.stroke();
-            ctx.restore();
+      for (const road of roads) {
+        if (road.direction === 'horizontal') {
+          if (Math.abs(road.y1 - inter.y) <= halfH + 15) {
+            if (road.x1 <= inter.x - halfW + 15 && road.x2 >= inter.x - halfW - 25) hasWest = true;
+            if (road.x2 >= inter.x + halfW - 15 && road.x1 <= inter.x + halfW + 25) hasEast = true;
           }
-        }
-
-        // Wheel ruts of the asphalt arms carry on into the junction up to its centre, so the box does not read as a
-        // flat patch next to a worn road. Arms that pave themselves (covers) already show their own ruts.
-        if (isPaved) {
-          const rutArm = (a: IntersectionArm | undefined, axis: 'v' | 'h', sign: number, w: number) => {
-            if (!a || a.covers || !a.straight || a.surface !== 'asphalt') return;
-            const lanes = Math.max(1, a.lanes);
-            const laneW = w / lanes;
-            const layers: [string, number][] = [['rgba(16, 18, 22, 0.10)', 10], ['rgba(14, 16, 20, 0.15)', 5]];
-            for (const [col, th] of layers) {
-              ctx.fillStyle = col;
-              for (let l = 0; l < lanes; l++) {
-                const lc = (l + 0.5) * laneW - w / 2;
-                for (const off of [-laneW * 0.22, laneW * 0.22]) {
-                  const c = lc + off - th / 2;
-                  if (axis === 'v') ctx.fillRect(cx + c, sign < 0 ? cy - halfH : cy, th, halfH);
-                  else ctx.fillRect(sign < 0 ? cx - halfW : cx, cy + c, halfW, th);
-                }
-              }
+        } else if (road.direction === 'vertical') {
+          if (Math.abs(road.x1 - inter.x) <= halfW + 15) {
+            if (road.y1 <= inter.y - halfH + 15 && road.y2 >= inter.y - halfH - 25) hasNorth = true;
+            if (road.y2 >= inter.y + halfH - 15 && road.y1 <= inter.y + halfH + 25) hasSouth = true;
+          }
+        } else if (road.curvePoints && road.curvePoints.length > 0) {
+          // Curved road touching intersection boundary
+          const firstPt = road.curvePoints[0];
+          const lastPt = road.curvePoints[road.curvePoints.length - 1];
+          const checkPt = (pt: { x: number; y: number }) => {
+            if (Math.hypot(pt.x - inter.x, pt.y - inter.y) < Math.max(halfW, halfH) + 60) {
+              if (pt.y < inter.y - 15) hasNorth = true;
+              if (pt.y > inter.y + 15) hasSouth = true;
+              if (pt.x < inter.x - 15) hasWest = true;
+              if (pt.x > inter.x + 15) hasEast = true;
             }
           };
-          if (presence.N && !curvedOnly.N) rutArm(arms.N, 'v', -1, wN);
-          if (presence.S && !curvedOnly.S) rutArm(arms.S, 'v', 1, wS);
-          if (presence.W && !curvedOnly.W) rutArm(arms.W, 'h', -1, wW);
-          if (presence.E && !curvedOnly.E) rutArm(arms.E, 'h', 1, wE);
-        }
-
-        // 3. Soft hand-over between different surfaces (asphalt <-> dirt <-> gravel)
-        const interSurface: SurfaceKind = isDirt ? 'dirt' : (isGravel ? 'gravel' : 'asphalt');
-        const sides: { key: 'N' | 'S' | 'W' | 'E'; dx: number; dy: number }[] = [
-          { key: 'N', dx: 0, dy: -1 }, { key: 'S', dx: 0, dy: 1 },
-          { key: 'W', dx: -1, dy: 0 }, { key: 'E', dx: 1, dy: 0 }
-        ];
-        for (const side of sides) {
-          const arm = arms[side.key];
-          if (!arm || !presence[side.key] || curvedOnly[side.key] || arm.surface === interSurface) continue;
-          const armW = side.dx === 0 ? (side.key === 'N' ? wN : wS) : (side.key === 'W' ? wW : wE);
-          const edgeX = cx + side.dx * halfW;
-          const edgeY = cy + side.dy * halfH;
-          // a) intersection surface feathers out over the incoming road
-          this.drawSurfaceFeather(ctx, interSurface, isMuddyDirt, edgeX, edgeY, side.dx, side.dy, armW, 46, 1);
-          // b) the incoming road's surface is dragged a little way onto the intersection
-          this.drawSurfaceFeather(ctx, arm.surface, isMuddyDirt, edgeX, edgeY, -side.dx, -side.dy, armW, 30, 0.55);
+          checkPt(firstPt);
+          checkPt(lastPt);
         }
       }
-    }
 
-    // Surface changes along a road: each surface fades a little way onto the other so the end is not a hard cut
-    for (const sj of this.getSurfaceJoins(roads, intersections)) {
-      if (sj.x < minX - 60 || sj.x > maxX + 60 || sj.y < minY - 60 || sj.y > maxY + 60) continue;
-      this.drawSurfaceFeather(ctx, sj.sb, isMuddyDirt, sj.x, sj.y, sj.dx, sj.dy, sj.w, 44, 0.9);
-      this.drawSurfaceFeather(ctx, sj.sa, isMuddyDirt, sj.x, sj.y, -sj.dx, -sj.dy, sj.w, 44, 0.9);
+      // Default to 4way in city grid if undetermined
+      if (!hasNorth && !hasSouth && !hasWest && !hasEast && inter.type === '4way') {
+        hasNorth = true; hasSouth = true; hasWest = true; hasEast = true;
+      }
+
+      // Explicit 3-way type flags
+      if (inter.type === '3way_T_south') { hasEast = true; hasWest = true; hasSouth = true; hasNorth = false; }
+      if (inter.type === '3way_T_north') { hasEast = true; hasWest = true; hasNorth = true; hasSouth = false; }
+      if (inter.type === '3way_T_east') { hasNorth = true; hasSouth = true; hasEast = true; hasWest = false; }
+      if (inter.type === '3way_T_west') { hasNorth = true; hasSouth = true; hasWest = true; hasEast = false; }
+
+      // Realistic rounded intersection corner fillets (curb returns) - only between adjacent connected arms!
+      const R = 20;
+      const xTL = inter.x - halfW;
+      const yTL = inter.y - halfH;
+      const xTR = inter.x + halfW;
+      const yTR = inter.y - halfH;
+      const xBL = inter.x - halfW;
+      const yBL = inter.y + halfH;
+      const xBR = inter.x + halfW;
+      const yBR = inter.y + halfH;
+
+      // Top-Left corner fillet (requires North + West)
+      if (hasNorth && hasWest) {
+        ctx.beginPath();
+        ctx.moveTo(xTL, yTL);
+        ctx.lineTo(xTL - R, yTL);
+        ctx.arc(xTL - R, yTL - R, R, Math.PI / 2, 0, true);
+        ctx.lineTo(xTL, yTL);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Top-Right corner fillet (requires North + East)
+      if (hasNorth && hasEast) {
+        ctx.beginPath();
+        ctx.moveTo(xTR, yTR);
+        ctx.lineTo(xTR, yTR - R);
+        ctx.arc(xTR + R, yTR - R, R, Math.PI, Math.PI / 2, true);
+        ctx.lineTo(xTR, yTR);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Bottom-Left corner fillet (requires South + West)
+      if (hasSouth && hasWest) {
+        ctx.beginPath();
+        ctx.moveTo(xBL, yBL);
+        ctx.lineTo(xBL, yBL + R);
+        ctx.arc(xBL - R, yBL + R, R, 0, -Math.PI / 2, true);
+        ctx.lineTo(xBL, yBL);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Bottom-Right corner fillet (requires South + East)
+      if (hasSouth && hasEast) {
+        ctx.beginPath();
+        ctx.moveTo(xBR, yBR);
+        ctx.lineTo(xBR + R, yBR);
+        ctx.arc(xBR + R, yBR + R, R, -Math.PI / 2, -Math.PI, true);
+        ctx.lineTo(xBR, yBR);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
     // Dedicated Circular Roundabouts (Кольцевые развязки)
@@ -3333,10 +2993,6 @@ export class GameRenderer {
         if (rb.x + pad < minX || rb.x - pad > maxX || rb.y + pad < minY || rb.y - pad > maxY) continue;
 
         ctx.save();
-        // 0. Entries: each arriving road is carried right up to the ring (closes the corner voids left by its
-        //    square end) and opens into the ring through curb-return flares instead of meeting it at a hard angle
-        const mouths = this.drawRoundaboutEntries(ctx, rb, roads, surfWet, isFrozenGround);
-
         // 1. Outer paved asphalt disc
         ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
         ctx.beginPath();
@@ -3353,25 +3009,9 @@ export class GameRenderer {
         // 2. Subtle dark curb lip + outer white edge marking
         ctx.strokeStyle = 'rgba(20, 22, 26, 0.45)';
         ctx.lineWidth = 3;
-        {
-          // the curb lip is interrupted where a road opens into the ring
-          const TAU = Math.PI * 2;
-          const norm = (a: number) => ((a % TAU) + TAU) % TAU;
-          const gaps = mouths.map(m => ({ a: norm(m.ang - m.half), b: norm(m.ang + m.half) })).sort((p, q) => p.a - q.a);
-          ctx.beginPath();
-          if (gaps.length === 0) {
-            safeArc(ctx, rb.x, rb.y, rb.radius - 1, 0, TAU);
-          } else {
-            for (let gi = 0; gi < gaps.length; gi++) {
-              const from = gaps[gi].b;
-              let to = gaps[(gi + 1) % gaps.length].a;
-              if (to <= from) to += TAU;
-              ctx.moveTo(rb.x + Math.cos(from) * (rb.radius - 1), rb.y + Math.sin(from) * (rb.radius - 1));
-              safeArc(ctx, rb.x, rb.y, rb.radius - 1, from, to);
-            }
-          }
-          ctx.stroke();
-        }
+        ctx.beginPath();
+        safeArc(ctx, rb.x, rb.y, rb.radius - 1, 0, Math.PI * 2);
+        ctx.stroke();
 
         // 3. Circulating tire wear & dashed white lane divider (for 2-lane roundabouts)
         const ringWidth = rb.radius - rb.innerRadius;
@@ -3459,78 +3099,6 @@ export class GameRenderer {
       const halfW = road.width / 2;
 
       ctx.save();
-
-      // No centre / lane / edge paint inside a junction (it only forms a grid of crossing lines).
-      // The through road of a T-junction keeps its markings, like real asphalt does.
-      if (road.direction === 'horizontal' || road.direction === 'vertical') {
-        let hasHole = false;
-        ctx.beginPath();
-        ctx.rect(minX - 8, minY - 8, maxX - minX + 16, maxY - minY + 16);
-        for (const inter of intersections) {
-          if (inter.type === 'turnaround' || inter.type === 'fork' || isJoint(inter)) continue;
-          const throughIsHorizontal = inter.type === '3way_T_south' || inter.type === '3way_T_north';
-          const throughIsVertical = inter.type === '3way_T_east' || inter.type === '3way_T_west';
-          if (isHoriz ? throughIsHorizontal : throughIsVertical) continue;
-          const ix0 = inter.x - inter.width / 2;
-          const iy0 = inter.y - inter.height / 2;
-          if (ix0 + inter.width < minX || ix0 > maxX || iy0 + inter.height < minY || iy0 > maxY) continue;
-          // Only junctions this road actually runs through
-          const rMinX = Math.min(road.x1, road.x2) - 2;
-          const rMaxX = Math.max(road.x1, road.x2) + 2;
-          const rMinY = Math.min(road.y1, road.y2) - 2;
-          const rMaxY = Math.max(road.y1, road.y2) + 2;
-          if (ix0 + inter.width < rMinX || ix0 > rMaxX || iy0 + inter.height < rMinY || iy0 > rMaxY) continue;
-          if (isHoriz ? Math.abs(road.y1 - inter.y) > inter.height / 2 + 4 : Math.abs(road.x1 - inter.x) > inter.width / 2 + 4) continue;
-          ctx.rect(ix0, iy0, inter.width, inter.height);
-          hasHole = true;
-        }
-        if (hasHole) ctx.clip('evenodd'); else ctx.beginPath();
-      } else if (road.curvePoints && road.curvePoints.length > 1) {
-        // A curved road gives up its paint where it runs into a junction or another road's end, so that
-        // converging roads do not show crossing centre and edge lines
-        const cp = road.curvePoints;
-        const tips = [cp[0], cp[cp.length - 1]];
-        let hasHole = false;
-        ctx.beginPath();
-        ctx.rect(minX - 8, minY - 8, maxX - minX + 16, maxY - minY + 16);
-        for (const tip of tips) {
-          let radius = 0;
-          for (const inter of intersections) {
-            if (inter.type === 'turnaround' || isJoint(inter)) continue;
-            const reach = Math.max(inter.width, inter.height) / 2;
-            if (Math.hypot(tip.x - inter.x, tip.y - inter.y) <= reach + 40) radius = Math.max(radius, reach + 10);
-          }
-          // Several roads ending on the same spot (a merge): leave the whole overlap without paint
-          for (const o of roads) {
-            if (o === road || o.isRoundabout) continue;
-            const oc = o.curvePoints && o.curvePoints.length > 1 ? o.curvePoints : null;
-            const ends = oc ? [oc[0], oc[oc.length - 1]] : [{ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }];
-            if (ends.some(e => Math.hypot(e.x - tip.x, e.y - tip.y) < 8)) radius = Math.max(radius, Math.max(road.width, o.width) * 1.7);
-          }
-          // A tip that lands on the body of another road (a Y merge): no paint where the two asphalts blend
-          for (const o of roads) {
-            if (o === road || o.isRoundabout) continue;
-            if (distToRoadBody(tip.x, tip.y, o) <= o.width / 2 - 4) radius = Math.max(radius, road.width * 0.9);
-          }
-          if (radius > 0) {
-            ctx.moveTo(tip.x + radius, tip.y);
-            safeArc(ctx, tip.x, tip.y, radius, 0, Math.PI * 2);
-            hasHole = true;
-          }
-        }
-        // ...and the through road gives up its edge paint where another road's tip merges into it
-        for (const o of roads) {
-          if (o === road || o.isRoundabout || !o.curvePoints || o.curvePoints.length < 2) continue;
-          for (const tip of [o.curvePoints[0], o.curvePoints[o.curvePoints.length - 1]]) {
-            if (distToRoadBody(tip.x, tip.y, road) > road.width / 2 - 4) continue;
-            const r = o.width * 0.9;
-            ctx.moveTo(tip.x + r, tip.y);
-            safeArc(ctx, tip.x, tip.y, r, 0, Math.PI * 2);
-            hasHole = true;
-          }
-        }
-        if (hasHole) ctx.clip('evenodd'); else ctx.beginPath();
-      }
 
       if (isHoriz) {
         // Double Yellow Center Line (for standard roads only, gravel gets single grey line)
@@ -3831,14 +3399,16 @@ export class GameRenderer {
         for (const cw of inter.crosswalks || []) {
           ctx.fillStyle = '#f8fafc';
           const isHoriz = cw.width > cw.height;
-          // Stripes run along the traffic, 8 px stripe / 6 px gap, centred across the road
-          const span = isHoriz ? cw.width : cw.height;
-          const numStripes = Math.max(1, Math.floor((span + 6) / 14));
-          const start = (span - (numStripes * 14 - 6)) / 2;
-          for (let s = 0; s < numStripes; s++) {
-            const off = start + s * 14;
-            if (isHoriz) ctx.fillRect(cw.x + off, cw.y + 3, 8, cw.height - 6);
-            else ctx.fillRect(cw.x + 3, cw.y + off, cw.width - 6, 8);
+          if (isHoriz) {
+            const numStripes = Math.floor(cw.width / 14);
+            for (let s = 0; s < numStripes; s++) {
+              ctx.fillRect(cw.x + s * 14 + 3, cw.y + 2, 8, cw.height - 4);
+            }
+          } else {
+            const numStripes = Math.floor(cw.height / 14);
+            for (let s = 0; s < numStripes; s++) {
+              ctx.fillRect(cw.x + 2, cw.y + s * 14 + 3, cw.width - 4, 8);
+            }
           }
         }
 
@@ -4084,70 +3654,22 @@ export class GameRenderer {
           const shoulderW = 10;
 
           ctx.fillStyle = '#4a443a'; // Natural dusty gravel/crushed stone shoulder
-          // The strip is interrupted wherever a junction box or another road crosses it, so side roads open
-          // straight onto the carriageway instead of being cut off by a ribbon of gravel
-          const boxes = world.intersections || [];
-          const cuts = (lo: number, hi: number, stripLo: number, stripHi: number) => {
-            let spans: Array<[number, number]> = [[lo, hi]];
-            const sub = (c0: number, c1: number) => {
-              const next: Array<[number, number]> = [];
-              for (const [u, v] of spans) {
-                if (c1 <= u || c0 >= v) { next.push([u, v]); continue; }
-                if (c0 > u) next.push([u, c0]);
-                if (c1 < v) next.push([c1, v]);
-              }
-              spans = next;
-            };
-            for (const it of boxes) {
-              const ihw = it.width / 2;
-              const ihh = it.height / 2;
-              if (isHoriz) {
-                if (it.y + ihh > stripLo && it.y - ihh < stripHi) sub(it.x - ihw - 4, it.x + ihw + 4);
-              } else if (it.x + ihw > stripLo && it.x - ihw < stripHi) {
-                sub(it.y - ihh - 4, it.y + ihh + 4);
-              }
-            }
-            // Any other road that crosses the strip is cut out as well, with a small margin
-            for (const o of roads) {
-              if (o === road || o.isRoundabout) continue;
-              const reach = o.width / 2 + 4;
-              const mid = (stripLo + stripHi) / 2;
-              if (o.curvePoints && o.curvePoints.length > 1) {
-                for (const pt of o.curvePoints) {
-                  const lat = isHoriz ? pt.y : pt.x;
-                  const ax = isHoriz ? pt.x : pt.y;
-                  const d = Math.abs(lat - mid);
-                  if (d <= reach + (stripHi - stripLo) / 2 && ax > lo - reach && ax < hi + reach) {
-                    const half = Math.sqrt(Math.max(0, reach * reach - Math.min(d, reach) * Math.min(d, reach))) + 6;
-                    sub(ax - half, ax + half);
-                  }
-                }
-              } else if (isHoriz ? o.direction === 'vertical' : o.direction === 'horizontal') {
-                // straight perpendicular road: does its body reach the strip band
-                const oLatLo = isHoriz ? Math.min(o.y1, o.y2) : Math.min(o.x1, o.x2);
-                const oLatHi = isHoriz ? Math.max(o.y1, o.y2) : Math.max(o.x1, o.x2);
-                const oAx = isHoriz ? o.x1 : o.y1;
-                if (oLatHi >= stripLo - 2 && oLatLo <= stripHi + 2) sub(oAx - reach, oAx + reach);
-              }
-            }
-            return spans.filter(([u, v]) => v - u > 2);
-          };
           if (isHoriz) {
             const top = road.y1 - halfW;
             const bottom = road.y1 + halfW;
             if (!(road.x2 < minX || road.x1 > maxX || bottom + shoulderW < minY || top - shoulderW > maxY)) {
-              for (const [u, v] of cuts(road.x1, road.x2, top - shoulderW, top)) ctx.fillRect(u, top - shoulderW, v - u, shoulderW);
-              for (const [u, v] of cuts(road.x1, road.x2, bottom, bottom + shoulderW)) ctx.fillRect(u, bottom, v - u, shoulderW);
+              // Top shoulder strip
+              ctx.fillRect(road.x1, top - shoulderW, road.x2 - road.x1, shoulderW);
+              // Bottom shoulder strip
+              ctx.fillRect(road.x1, bottom, road.x2 - road.x1, shoulderW);
 
               // Coarse gravel stones along shoulder
               ctx.fillStyle = 'rgba(165, 155, 140, 0.45)';
-              const topSpans = cuts(road.x1, road.x2, top - shoulderW, top);
-              const botSpans = cuts(road.x1, road.x2, bottom, bottom + shoulderW);
               for (let sx = road.x1 + 12; sx < road.x2; sx += 48) {
                 const seed = ((Math.floor(sx * 98765) ^ Math.floor(top * 54321)) >>> 0) % 5;
                 if (seed < 3) {
-                  if (topSpans.some(([u, v]) => sx >= u && sx + 4 <= v)) ctx.fillRect(sx, top - shoulderW + 2, 4, 3);
-                  if (botSpans.some(([u, v]) => sx + 20 >= u && sx + 25 <= v)) ctx.fillRect(sx + 20, bottom + shoulderW - 5, 5, 3);
+                  ctx.fillRect(sx, top - shoulderW + 2, 4, 3);
+                  ctx.fillRect(sx + 20, bottom + shoulderW - 5, 5, 3);
                 }
               }
             }
@@ -4155,18 +3677,18 @@ export class GameRenderer {
             const left = road.x1 - halfW;
             const right = road.x1 + halfW;
             if (!(right + shoulderW < minX || left - shoulderW > maxX || road.y2 < minY || road.y1 > maxY)) {
-              for (const [u, v] of cuts(road.y1, road.y2, left - shoulderW, left)) ctx.fillRect(left - shoulderW, u, shoulderW, v - u);
-              for (const [u, v] of cuts(road.y1, road.y2, right, right + shoulderW)) ctx.fillRect(right, u, shoulderW, v - u);
+              // Left shoulder strip
+              ctx.fillRect(left - shoulderW, road.y1, shoulderW, road.y2 - road.y1);
+              // Right shoulder strip
+              ctx.fillRect(right, road.y1, shoulderW, road.y2 - road.y1);
 
               // Coarse gravel stones
               ctx.fillStyle = 'rgba(165, 155, 140, 0.45)';
-              const leftSpans = cuts(road.y1, road.y2, left - shoulderW, left);
-              const rightSpans = cuts(road.y1, road.y2, right, right + shoulderW);
               for (let sy = road.y1 + 12; sy < road.y2; sy += 48) {
                 const seed = ((Math.floor(sy * 98765) ^ Math.floor(left * 54321)) >>> 0) % 5;
                 if (seed < 3) {
-                  if (leftSpans.some(([u, v]) => sy >= u && sy + 4 <= v)) ctx.fillRect(left - shoulderW + 2, sy, 3, 4);
-                  if (rightSpans.some(([u, v]) => sy + 20 >= u && sy + 25 <= v)) ctx.fillRect(right + shoulderW - 5, sy + 20, 3, 5);
+                  ctx.fillRect(left - shoulderW + 2, sy, 3, 4);
+                  ctx.fillRect(right + shoulderW - 5, sy + 20, 3, 5);
                 }
               }
             }
@@ -4207,19 +3729,12 @@ export class GameRenderer {
               const pw = 18 + (patchSeed % 28);
               const ph = 12 + ((patchSeed >> 3) % 18);
 
-              // A repair patch reads as slightly darker, softly edged asphalt, never as a black hole; none inside junctions
-              const inJunction = (world.intersections || []).some(it =>
-                Math.abs(px - it.x) < it.width / 2 + pw / 2 + 12 && Math.abs(py - it.y) < it.height / 2 + ph / 2 + 12);
-              if (!inJunction) {
-                ctx.fillStyle = 'rgba(22, 24, 28, 0.26)';
-                ctx.beginPath();
-                addRoundedRect(ctx, px - pw / 2, py - ph / 2, pw, ph, 4);
-                ctx.fill();
+              ctx.fillStyle = 'rgba(22, 24, 28, 0.88)';
+              ctx.fillRect(px - pw / 2, py - ph / 2, pw, ph);
 
-                ctx.strokeStyle = 'rgba(12, 14, 18, 0.18)';
-                ctx.lineWidth = 1.2;
-                ctx.stroke();
-              }
+              ctx.strokeStyle = 'rgba(12, 14, 18, 0.65)';
+              ctx.lineWidth = 1.2;
+              ctx.strokeRect(px - pw / 2, py - ph / 2, pw, ph);
             } else if (patchType === 2) {
               // Snake bitumen crack line
               ctx.strokeStyle = 'rgba(16, 18, 22, 0.92)';
@@ -5583,21 +5098,14 @@ export class GameRenderer {
               }
               ctx.stroke();
             } else {
-              // Rectangular plaza with softly rounded corners
-              const plRadius = Math.min(10, plW / 4, plH / 4);
+              // Rectangular plaza
               ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
-              ctx.beginPath();
-              addRoundedRect(ctx, plX + 2, plY + 2, plW, plH, plRadius);
-              ctx.fill();
+              ctx.fillRect(plX + 2, plY + 2, plW, plH);
 
               ctx.fillStyle = plazaPave;
-              ctx.beginPath();
-              addRoundedRect(ctx, plX, plY, plW, plH, plRadius);
-              ctx.fill();
+              ctx.fillRect(plX, plY, plW, plH);
 
               // Grid joint lines
-              ctx.save();
-              ctx.clip();
               ctx.strokeStyle = plazaJoint;
               ctx.lineWidth = 1;
               ctx.beginPath();
@@ -5611,84 +5119,68 @@ export class GameRenderer {
                 ctx.lineTo(plX + plW, py);
               }
               ctx.stroke();
-              ctx.restore();
 
               // Outer curb border
               ctx.strokeStyle = plazaBorder;
               ctx.lineWidth = 2;
-              ctx.beginPath();
-              addRoundedRect(ctx, plX, plY, plW, plH, plRadius);
-              ctx.stroke();
+              ctx.strokeRect(plX, plY, plW, plH);
             }
             ctx.restore();
           }
         }
 
         // 4b. Inner Paved Walkways / Paths (Тротуары во дворах и парках)
-        // Same-surface paths are merged into one smooth shape: rounded outer corners,
-        // curved inside corners where two paths meet at an angle
-        if (sw.walkways && sw.walkways.length > 0) {
-          const byStyle = new Map<string, typeof sw.walkways>();
+        if (sw.walkways) {
           for (const wk of sw.walkways) {
-            const k = wk.style || 'concrete';
-            const list = byStyle.get(k);
-            if (list) list.push(wk); else byStyle.set(k, [wk]);
-          }
-          for (const [style, list] of byStyle) {
+            ctx.save();
             let pathColor = '#64748b'; // standard urban path
             let pathBorder = '#94a3b8';
             let pathJoint = 'rgba(15, 23, 42, 0.20)';
 
-            if (style === 'stone') {
+            if (wk.style === 'stone') {
               pathColor = '#78716c';
               pathBorder = '#a8a29e';
               pathJoint = 'rgba(28, 25, 23, 0.25)';
-            } else if (style === 'cobblestone') {
+            } else if (wk.style === 'cobblestone') {
               pathColor = '#475569';
               pathBorder = '#64748b';
               pathJoint = 'rgba(15, 23, 42, 0.30)';
-            } else if (style === 'asphalt') {
+            } else if (wk.style === 'asphalt') {
               pathColor = '#334155';
               pathBorder = '#475569';
               pathJoint = 'transparent';
             }
 
-            const rects: PaveRect[] = list.map(wk => ({ x: wk.x, y: wk.y, w: wk.width, h: wk.height }));
-            const minSide = rects.reduce((m, r) => Math.min(m, r.w, r.h), Infinity);
-            const pathStyle = {
-              radius: Math.max(2, Math.min(7, minSide / 2)),
-              fillet: Math.max(0, Math.min(12, minSide * 0.8)),
-              fill: pathColor,
-              outline: pathBorder,
-              outlineWidth: 1
-            };
-            ctx.save();
-            drawPavedGroup(ctx, rects, pathStyle);
+            // Pavement base
+            ctx.fillStyle = pathColor;
+            ctx.fillRect(wk.x, wk.y, wk.width, wk.height);
 
-            // Sidewalk tile joint lines, clipped to the merged shape
+            // Sidewalk tile joint lines
             if (pathJoint !== 'transparent') {
-              ctx.beginPath();
-              addPavedUnionPath(ctx, rects, pathStyle);
-              ctx.clip();
               ctx.strokeStyle = pathJoint;
               ctx.lineWidth = 1;
               ctx.beginPath();
-              for (const wk of list) {
-                const wStep = Math.min(wk.width, wk.height) > 30 ? 24 : 18;
-                if (wk.width > wk.height) {
-                  for (let px = wk.x; px <= wk.x + wk.width; px += wStep) {
-                    ctx.moveTo(px, wk.y);
-                    ctx.lineTo(px, wk.y + wk.height);
-                  }
-                } else {
-                  for (let py = wk.y; py <= wk.y + wk.height; py += wStep) {
-                    ctx.moveTo(wk.x, py);
-                    ctx.lineTo(wk.x + wk.width, py);
-                  }
+              const wStep = Math.min(wk.width, wk.height) > 30 ? 24 : 18;
+              if (wk.width > wk.height) {
+                // Horizontal path: draw transverse joint lines
+                for (let px = wk.x; px <= wk.x + wk.width; px += wStep) {
+                  ctx.moveTo(px, wk.y);
+                  ctx.lineTo(px, wk.y + wk.height);
+                }
+              } else {
+                // Vertical path: draw transverse joint lines
+                for (let py = wk.y; py <= wk.y + wk.height; py += wStep) {
+                  ctx.moveTo(wk.x, py);
+                  ctx.lineTo(wk.x + wk.width, py);
                 }
               }
               ctx.stroke();
             }
+
+            // Curb border edges
+            ctx.strokeStyle = pathBorder;
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(wk.x, wk.y, wk.width, wk.height);
             ctx.restore();
           }
         }
@@ -5705,108 +5197,69 @@ export class GameRenderer {
     maxX: number,
     maxY: number
   ) {
-    const pad = 64;
-    const visible = (world.driveways || []).filter(dw =>
-      dw.x + dw.width >= minX - pad && dw.x <= maxX + pad && dw.y + dw.height >= minY - pad && dw.y <= maxY + pad
-    );
+    if (!world.driveways) return;
+    for (const dw of world.driveways) {
+      if (dw.x + dw.width < minX || dw.x > maxX || dw.y + dw.height < minY || dw.y > maxY) continue;
 
-    // Group by surface so that touching driveways merge into one smooth shape
-    const groups: Record<'dirt' | 'gravel', PaveRect[]> = { dirt: [], gravel: [] };
-    for (const dw of visible) {
-      if (dw.type === 'dirt') groups.dirt.push({ x: dw.x, y: dw.y, w: dw.width, h: dw.height });
-      else if (dw.type === 'gravel') groups.gravel.push({ x: dw.x, y: dw.y, w: dw.width, h: dw.height });
-    }
+      if (dw.type === 'dirt') {
+        // Rustic earthy dirt driveway with wheel ruts
+        ctx.fillStyle = '#5c3d23';
+        ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
 
-    if (groups.dirt.length > 0) {
-      // Rustic earthy dirt driveway with wheel ruts
-      const style = { radius: 10, fillet: 14, fill: '#5c3d23', outline: '#3a2514', outlineWidth: 1.2 };
-      drawPavedGroup(ctx, groups.dirt, style);
-      ctx.save();
-      ctx.beginPath();
-      addPavedUnionPath(ctx, groups.dirt, style);
-      ctx.clip();
-      ctx.fillStyle = '#3a2514';
-      for (const dw of groups.dirt) {
-        if (dw.w > dw.h) {
-          ctx.fillRect(dw.x, dw.y + dw.h * 0.2, dw.w, Math.max(3, dw.h * 0.2));
-          ctx.fillRect(dw.x, dw.y + dw.h * 0.6, dw.w, Math.max(3, dw.h * 0.2));
+        // Dark damp wheel tracks
+        ctx.fillStyle = '#3a2514';
+        if (dw.width > dw.height) {
+          ctx.fillRect(dw.x, dw.y + dw.height * 0.2, dw.width, Math.max(3, dw.height * 0.2));
+          ctx.fillRect(dw.x, dw.y + dw.height * 0.6, dw.width, Math.max(3, dw.height * 0.2));
         } else {
-          ctx.fillRect(dw.x + dw.w * 0.2, dw.y, Math.max(3, dw.w * 0.2), dw.h);
-          ctx.fillRect(dw.x + dw.w * 0.6, dw.y, Math.max(3, dw.w * 0.2), dw.h);
+          ctx.fillRect(dw.x + dw.width * 0.2, dw.y, Math.max(3, dw.width * 0.2), dw.height);
+          ctx.fillRect(dw.x + dw.width * 0.6, dw.y, Math.max(3, dw.width * 0.2), dw.height);
         }
-      }
-      ctx.restore();
-    }
 
-    if (groups.gravel.length > 0) {
-      // Natural crushed stone / gravel driveway
-      const style = { radius: 10, fillet: 14, fill: '#57534e', outline: '#44403c', outlineWidth: 1.2 };
-      drawPavedGroup(ctx, groups.gravel, style);
-      ctx.save();
-      ctx.beginPath();
-      addPavedUnionPath(ctx, groups.gravel, style);
-      ctx.clip();
-      ctx.fillStyle = '#78716c';
-      const step = 14;
-      for (const dw of groups.gravel) {
-        for (let gx = dw.x + 4; gx < dw.x + dw.w - 4; gx += step) {
-          for (let gy = dw.y + 4; gy < dw.y + dw.h - 4; gy += step) {
+        ctx.strokeStyle = '#3a2514';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
+      } else if (dw.type === 'gravel') {
+        // Natural crushed stone / gravel driveway
+        ctx.fillStyle = '#57534e';
+        ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
+
+        // Crushed stone flecks
+        ctx.fillStyle = '#78716c';
+        const step = 14;
+        for (let gx = dw.x + 4; gx < dw.x + dw.width - 4; gx += step) {
+          for (let gy = dw.y + 4; gy < dw.y + dw.height - 4; gy += step) {
             ctx.fillRect(gx, gy, 2, 2);
           }
         }
+
+        ctx.strokeStyle = '#44403c';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
+      } else {
+        // Draw clean asphalt surface
+        ctx.fillStyle = '#32343a';
+        ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
+
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
       }
-      ctx.restore();
     }
-
-    // Asphalt driveways and the parking lots they serve are one merged shape, drawn BEFORE the roads
-    // so that the road surface and its markings always stay on top of any ramp overlap.
-    const paved: PaveRect[] = [];
-    for (const pk of world.parkings) {
-      if (pk.x + pk.width < minX - pad || pk.x > maxX + pad || pk.y + pk.height < minY - pad || pk.y > maxY + pad) continue;
-      if (this.parkingOverlapsRoad(pk, world)) continue;
-      paved.push({ x: pk.x, y: pk.y, w: pk.width, h: pk.height });
-    }
-    for (const dw of visible) {
-      if (dw.type === 'dirt' || dw.type === 'gravel') continue;
-      paved.push({ x: dw.x, y: dw.y, w: dw.width, h: dw.height });
-    }
-    if (paved.length > 0) {
-      drawPavedGroup(ctx, paved, { radius: 12, fillet: 14, fill: '#32343a', outline: '#475569', outlineWidth: 2 });
-    }
-  }
-
-  /** True when a parking lot sits (substantially) on a straight road, so it has to be painted after the roads. */
-  private parkingOverlapsRoad(pk: { x: number; y: number; width: number; height: number }, world: GameWorld): boolean {
-    for (const r of world.roads) {
-      if (r.curvePoints && r.curvePoints.length > 1) continue;
-      if (r.direction !== 'horizontal' && r.direction !== 'vertical') continue;
-      const hw = r.width / 2;
-      const rx = Math.min(r.x1, r.x2) - (r.direction === 'vertical' ? hw : 0);
-      const ry = Math.min(r.y1, r.y2) - (r.direction === 'horizontal' ? hw : 0);
-      const rw = Math.abs(r.x2 - r.x1) + (r.direction === 'vertical' ? r.width : 0);
-      const rh = Math.abs(r.y2 - r.y1) + (r.direction === 'horizontal' ? r.width : 0);
-      const ox = Math.min(pk.x + pk.width, rx + rw) - Math.max(pk.x, rx);
-      const oy = Math.min(pk.y + pk.height, ry + rh) - Math.max(pk.y, ry);
-      if (ox > 14 && oy > 14) return true;
-    }
-    return false;
   }
 
   // --- PARKING LOTS ---
   private renderParkings(ctx: CanvasRenderingContext2D, world: GameWorld, minX: number, minY: number, maxX: number, maxY: number) {
-    // 1. Asphalt surface with curb trim, drawn as one merged shape so that adjoining lots do not
-    //    leave hard right-angle notches (rounded outer corners, filleted inner corners)
-    // Lots sitting on a road are painted after the roads; all others were merged with their driveways in renderStaticDriveways
-    const pad = 48;
-    const onRoad: PaveRect[] = [];
-    for (const pk of world.parkings) {
-      if (pk.x + pk.width < minX - pad || pk.x > maxX + pad || pk.y + pk.height < minY - pad || pk.y > maxY + pad) continue;
-      if (this.parkingOverlapsRoad(pk, world)) onRoad.push({ x: pk.x, y: pk.y, w: pk.width, h: pk.height });
-    }
-    if (onRoad.length > 0) drawPavedGroup(ctx, onRoad, { radius: 12, fillet: 14, fill: '#32343a', outline: '#475569', outlineWidth: 2 });
-
     for (const pk of world.parkings) {
       if (pk.x + pk.width < minX || pk.x > maxX || pk.y + pk.height < minY || pk.y > maxY) continue;
+
+      // 1. Asphalt Surface with Durable Curb Trim
+      ctx.fillStyle = '#32343a'; // deep clean dark asphalt
+      ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
+
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(pk.x, pk.y, pk.width, pk.height);
 
       // 2. Individual Direction Arrows from map.json (Разметка 1.18)
       if (pk.arrows && pk.arrows.length > 0) {
@@ -10544,7 +9997,7 @@ export class GameRenderer {
         const outerR = bld.width * 0.5;
         // Stone fountain rim
         ctx.beginPath();
-        ctx.arc(cx, cy, outerR + 3, 0, Math.PI * 2);
+        ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
         ctx.fill();
         // Inner fountain water basin (MAT_WATER_BODY = 160)
         ctx.globalCompositeOperation = 'source-over';
@@ -10561,7 +10014,7 @@ export class GameRenderer {
         continue;
       }
 
-      ctx.fillRect(bld.x - 1, bld.y - 1, bld.width + 2, bld.height + 2);
+      ctx.fillRect(bld.x, bld.y, bld.width, bld.height);
 
       if (bld.balconies) {
         for (let bi = 0; bi < bld.balconies.length; bi++) {
@@ -10588,7 +10041,7 @@ export class GameRenderer {
             bw = bal.depth;
             bh = bal.length;
           }
-          ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+          ctx.fillRect(bx, by, bw, bh);
         }
       }
     }
@@ -10620,7 +10073,7 @@ export class GameRenderer {
         const rail = world.guardrails[i];
         if (Math.max(rail.x1, rail.x2) < minX - 20 || Math.min(rail.x1, rail.x2) > maxX + 20 ||
             Math.max(rail.y1, rail.y2) < minY - 20 || Math.min(rail.y1, rail.y2) > maxY + 20) continue;
-        const w = (rail.width || 6) + 3;
+        const w = rail.width || 6;
         if (w !== currentW) {
           if (pathOpen) ctx.stroke();
           currentW = w;
@@ -10635,7 +10088,7 @@ export class GameRenderer {
       ctx.lineCap = 'butt';
     }
 
-    // 11d & 11e. Street Props, Ground Items, Pedestrians & Players (batched circles + transform-free axis-aligned rects!)
+    // 11d & 11e. Street Props, Ground Items, Pedestrians & Players (exact physical footprints, zero dead shell)
     let hasBatchedCircles = false;
     ctx.beginPath();
     for (let i = 0; i < vpProps.length; i++) {
@@ -10674,7 +10127,7 @@ export class GameRenderer {
           ctx.fillRect(p.x - hw, p.y - hh, hw * 2, hh * 2);
         }
       } else {
-        const rad = (pt === 'silo_tank' || pt === 'yard_rotunda' || pt === 'haystack') ? 16 : 4.2;
+        const rad = (pt === 'silo_tank' || pt === 'yard_rotunda' || pt === 'haystack') ? 15.5 : 3.2;
         ctx.moveTo(p.x + rad, p.y);
         ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
         hasBatchedCircles = true;
@@ -10684,43 +10137,58 @@ export class GameRenderer {
       for (let i = 0; i < world.groundItems.length; i++) {
         const gi = world.groundItems[i];
         if (gi.x < minX - 20 || gi.x > maxX + 20 || gi.y < minY - 20 || gi.y > maxY + 30) continue;
-        ctx.moveTo(gi.x + 5.2, gi.y);
-        ctx.arc(gi.x, gi.y, 5.2, 0, Math.PI * 2);
+        ctx.moveTo(gi.x + 2.2, gi.y);
+        ctx.arc(gi.x, gi.y, 2.2, 0, Math.PI * 2);
         hasBatchedCircles = true;
-      }
-    }
-    for (let i = 0; i < visiblePedestrians.length; i++) {
-      const ped = visiblePedestrians[i];
-      if (((ped as any).waterDepth || 0) > 0.35) continue;
-      const rad = ((ped as any).radius || 4.6) + 1.2;
-      ctx.moveTo(ped.x + rad, ped.y);
-      ctx.arc(ped.x, ped.y, rad, 0, Math.PI * 2);
-      hasBatchedCircles = true;
-    }
-    if (!player.isInVehicle && !player.insideCarId && !player.insideBusId) {
-      const pDepth = player.waterDepth || 0;
-      if (pDepth < 0.55) {
-        const rad = ((player as any).radius || 4.8) + (pDepth > 0.12 ? -0.5 : 1.2);
-        ctx.moveTo(player.x + rad, player.y);
-        ctx.arc(player.x, player.y, rad, 0, Math.PI * 2);
-        hasBatchedCircles = true;
-      }
-    }
-    if (remotePlayers && remotePlayers.length > 0) {
-      for (let i = 0; i < remotePlayers.length; i++) {
-        const rp = remotePlayers[i];
-        if (!rp.isInVehicle && !(rp as any).insideCarId && !(rp as any).insideBusId) {
-          ctx.moveTo(rp.x + 5.6, rp.y);
-          ctx.arc(rp.x, rp.y, 5.6, 0, Math.PI * 2);
-          hasBatchedCircles = true;
-        }
       }
     }
     if (hasBatchedCircles) {
       ctx.fill();
     }
 
-    // 11f. Vehicles (Cars, Trucks, Trailers, Buses, Excavators & Slewing Crane Booms)
+    const traceHumanSilhouette = (hx: number, hy: number, hAngle: number, scale: number, lying: boolean) => {
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(hAngle);
+      ctx.beginPath();
+      if (lying) {
+        safeEllipse(ctx, 0, 0, 5.2 * scale, 3.2 * scale, 0, 0, Math.PI * 2);
+      } else {
+        safeEllipse(ctx, 0, 0, 3.0 * scale, 4.0 * scale, 0, 0, Math.PI * 2);
+        ctx.moveTo(4.15 * scale, 0);
+        ctx.arc(1.95 * scale, 0, 2.2 * scale, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.restore();
+    };
+
+    for (let i = 0; i < visiblePedestrians.length; i++) {
+      const ped = visiblePedestrians[i];
+      if (((ped as any).waterDepth || 0) > 0.14) continue;
+      const hScale = ((ped as any).bio?.heightScale ?? ((ped as any).isChild ? 0.72 : 1.0)) * 0.74;
+      const lying = Boolean((ped as any).isDead || (ped as any).isDowned || (ped as any).isSleeping);
+      traceHumanSilhouette(ped.x, ped.y, ped.angle || 0, hScale, lying);
+    }
+    if (!player.isInVehicle && !player.insideCarId && !player.insideBusId) {
+      const pDepth = player.waterDepth || 0;
+      const jumpM = (player as any).jumpHeight || 0;
+      if (pDepth <= 0.14 && jumpM < 0.22) {
+        const lying = Boolean(player.isSleeping || (player as any).isUnconscious);
+        traceHumanSilhouette(player.x, player.y, player.angle || 0, 0.74, lying);
+      }
+    }
+    if (remotePlayers && remotePlayers.length > 0) {
+      for (let i = 0; i < remotePlayers.length; i++) {
+        const rp = remotePlayers[i];
+        if (!rp.isInVehicle && !(rp as any).insideCarId && !(rp as any).insideBusId) {
+          if (((rp as any).waterDepth || 0) > 0.14) continue;
+          const lying = Boolean((rp as any).isSleeping || (rp as any).isUnconscious);
+          traceHumanSilhouette(rp.x, rp.y, rp.angle || 0, 0.74, lying);
+        }
+      }
+    }
+
+    // 11f. Vehicles (Exact body contour + softbody deform vertices, Cars, Trucks, Trailers, Buses, Excavators & Cranes)
     for (let i = 0; i < visibleVehicles.length; i++) {
       const car = visibleVehicles[i];
       if (isExcavatorVehicle(car)) {
@@ -10733,26 +10201,31 @@ export class GameRenderer {
         car.rearWaterDepth || 0,
         car.cabinWaterLevel || 0
       );
-      ctx.save();
-      ctx.translate(car.x, car.y);
-      ctx.rotate(car.angle);
-      if (maxWDepth < 0.16) {
-        ctx.fillRect(-car.length * 0.52 - 1, -car.width * 0.52 - 1, car.length * 1.04 + 2, car.width * 1.04 + 2);
-      } else if (maxWDepth < 0.78) {
-        ctx.fillRect(-car.length * 0.28, -car.width * 0.44, car.length * 0.52, car.width * 0.88);
-        if ((car.frontWaterDepth || 0) < 0.16) {
-          ctx.fillRect(car.length * 0.18, -car.width * 0.48, car.length * 0.34, car.width * 0.96);
+      if (maxWDepth < 0.78) {
+        ctx.save();
+        ctx.translate(car.x, car.y);
+        ctx.rotate(car.angle);
+        if (maxWDepth < 0.16) {
+          this.traceVehicleMaterialHull(ctx, car);
+          ctx.fill();
+        } else {
+          this.traceVehicleMaterialHull(ctx, car);
+          ctx.clip();
+          ctx.fillRect(-car.length * 0.28, -car.width * 0.5, car.length * 0.52, car.width);
+          if ((car.frontWaterDepth || 0) < 0.16) {
+            ctx.fillRect(car.length * 0.18, -car.width * 0.5, car.length * 0.34, car.width);
+          }
+          if ((car.rearWaterDepth || 0) < 0.16) {
+            ctx.fillRect(-car.length * 0.52, -car.width * 0.5, car.length * 0.34, car.width);
+          }
         }
-        if ((car.rearWaterDepth || 0) < 0.16) {
-          ctx.fillRect(-car.length * 0.52, -car.width * 0.48, car.length * 0.34, car.width * 0.96);
-        }
+        ctx.restore();
       }
-      ctx.restore();
 
       if (isVehicleCraneTruck(car)) {
         const cg = getVehicleCraneGeometry(car);
         ctx.lineCap = 'round';
-        ctx.lineWidth = 7;
+        ctx.lineWidth = 6;
         ctx.beginPath();
         ctx.moveTo(cg.worldTurretX, cg.worldTurretY);
         ctx.lineTo(cg.worldBoomTipX, cg.worldBoomTipY);
@@ -10772,7 +10245,7 @@ export class GameRenderer {
         ctx.save();
         ctx.translate(rs.x, rs.y);
         ctx.rotate(rs.angle);
-        ctx.fillRect(-rsLen * 0.5 - 3, -rsWid * 0.5 - 2, rsLen + 6, rsWid + 4);
+        ctx.fillRect(-rsLen * 0.5, -rsWid * 0.5, rsLen, rsWid);
         ctx.restore();
       }
     }
@@ -16849,12 +16322,15 @@ export class GameRenderer {
             drawCabRoofFlood(tAnchors.cabFrontFloodRight);
           }
 
-          // Smooth near-field bumper apron (fills ground directly in front of radiator grille)
-          const bumperX = car.x + cosA * (halfL - fc + 10);
-          const bumperY = car.y + sinA * (halfL - fc + 10);
-          const apronRad = Math.max(28, halfW * 1.4) * fogFactor;
-          this.drawRadialCutout(lCtx, bumperX, bumperY, apronRad, 0.92, 'soft');
-          this.drawRadialColorGlow(cCtx, bumperX, bumperY, apronRad, headCoreRgb, 0.52, 'std', headOuterRgb);
+          // Smooth near-field directional bumper spill (optical wide fan ahead of grille, no round circle bubble)
+          if (leftActive || rightActive) {
+            const spillOriginX = car.x + cosA * (halfL - fc - 4);
+            const spillOriginY = car.y + sinA * (halfL - fc - 4);
+            const spillReach = Math.max(36, halfW * 1.9) * fogFactor;
+            const spillHalfW = Math.max(28, halfW * 1.55) * fogFactor;
+            drawOpticalBeamCutout(lCtx, 'fog_lamp', spillOriginX, spillOriginY, car.angle, spillReach, spillHalfW, 0.42);
+            drawOpticalBeamColor(cCtx, 'fog_lamp', spillOriginX, spillOriginY, car.angle, spillReach, spillHalfW, 0.24, headCoreRgb, headOuterRgb);
+          }
         }
       } else if (isIgnitionOn && !isExcavatorVehicle(car)) {
         // Front position lights (габариты / ДХО) gentle soft clearance
@@ -17376,14 +16852,15 @@ export class GameRenderer {
           drawSmoothFlashlightCone(exAnchors.frontRightLamp.x, exAnchors.frontRightLamp.y, exAnchors.angle, exRange, exSpread, exRgb, exProfile, exOuterRgb);
         }
 
-        // Near-field soft apron directly ahead of cab roof lamps
+        // Near-field directional optical spill ahead of cab roof lamps (no round circle bubble)
         const cosArm = Math.cos(exAnchors.angle);
         const sinArm = Math.sin(exAnchors.angle);
-        const apronX = exAnchors.cabLampCenter.x + cosArm * 14;
-        const apronY = exAnchors.cabLampCenter.y + sinArm * 14;
-        const apronRad = (exWorkOn ? 58 : 46) * fogFactor;
-        this.drawRadialCutout(lCtx, apronX, apronY, apronRad, 0.84, 'soft');
-        this.drawRadialColorGlow(cCtx, apronX, apronY, apronRad, exRgb, 0.44, 'soft');
+        const spillX = exAnchors.cabLampCenter.x + cosArm * 2;
+        const spillY = exAnchors.cabLampCenter.y + sinArm * 2;
+        const spillReach = (exWorkOn ? 62 : 48) * fogFactor;
+        const spillHalfW = (exWorkOn ? 52 : 40) * fogFactor;
+        drawOpticalBeamCutout(lCtx, 'fog_lamp', spillX, spillY, exAnchors.angle, spillReach, spillHalfW, 0.42);
+        drawOpticalBeamColor(cCtx, 'fog_lamp', spillX, spillY, exAnchors.angle, spillReach, spillHalfW, 0.24, exRgb, exOuterRgb);
 
         if (exWorkOn) {
           drawSmoothFlashlightCone(exAnchors.boomLamp.x, exAnchors.boomLamp.y, exAnchors.angle, 155 * fogFactor, 0.44, [255, 244, 212], 'flashlight', exOuterRgb);
@@ -17788,147 +17265,99 @@ export class GameRenderer {
 
         ctx.restore();
 
-        // Physical Grazing-Angle Fresnel Road Micro-Facet Reflection:
-        // Headlamps strike the road at a shallow grazing angle (~83-87 deg from vertical).
-        // By Fresnel's equations + inverse-square flux (1/r^2), the near-field asphalt micro-aggregates
-        // right in front of the lens reflect a concentrated hotspot even in direct midday sun,
-        // while wet pavement stretches this reflection into a long specular streak.
+        // Physical Grazing-Angle Fresnel Road Reflection: rendered with a unit-circle scaled ellipse
+        // so the gradient decays cleanly to 0 at every boundary (zero sharp oval/capsule rim).
         {
-          const nearFresnelLen = (isHighBeam ? 54 : 38) * fogFactor;
-          const nearFresnelW = (isHighBeam ? 9.5 : 7.5) * fogFactor;
-          const nearFresnelA = (isHighBeam ? 0.14 : 0.105) * (0.78 + 0.22 * nightAlpha);
-          const nearSheen = ctx.createRadialGradient(
-            lx + cosFA * 3,
-            ly + sinFA * 3,
-            0.8,
-            lx + cosFA * (nearFresnelLen * 0.42),
-            ly + sinFA * (nearFresnelLen * 0.42),
-            nearFresnelLen
-          );
-          nearSheen.addColorStop(0.0, `rgba(${headCoreRgb[0]}, ${headCoreRgb[1]}, ${headCoreRgb[2]}, ${nearFresnelA.toFixed(3)})`);
-          nearSheen.addColorStop(0.36, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, ${(nearFresnelA * 0.42).toFixed(3)})`);
-          nearSheen.addColorStop(0.75, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, ${(nearFresnelA * 0.10).toFixed(3)})`);
-          nearSheen.addColorStop(1.0, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, 0)`);
-          ctx.fillStyle = nearSheen;
-          ctx.beginPath();
-          ctx.ellipse(
-            lx + cosFA * (nearFresnelLen * 0.46),
-            ly + sinFA * (nearFresnelLen * 0.46),
-            nearFresnelLen * 0.50,
-            nearFresnelW,
+          const nearFresnelLen = (isHighBeam ? 48 : 34) * fogFactor;
+          const nearFresnelW = (isHighBeam ? 10.5 : 8.2) * fogFactor;
+          const nearFresnelA = (isHighBeam ? 0.095 : 0.068) * (0.65 + 0.35 * nightAlpha);
+          this.drawEllipticalRadialGlow(
+            ctx,
+            lx + cosFA * (nearFresnelLen * 0.44),
+            ly + sinFA * (nearFresnelLen * 0.44),
             frontAngle,
-            0,
-            Math.PI * 2
+            nearFresnelLen * 0.52,
+            nearFresnelW,
+            headCoreRgb,
+            headOuterRgb,
+            nearFresnelA,
+            nearFresnelA * 0.30,
+            0.36
           );
-          ctx.fill();
         }
 
         // Wet Road Extended Specular Reflection (Glistening water-film sheen on rain / wet asphalt)
         const wetDarkScale = Math.max(nightAlpha, sunState.shadowOpacity * 0.45, weights.rain * 0.35);
         if (isRaining && wetDarkScale > 0.08) {
           const wetLen = (isHighBeam ? 210 : 140) * fogFactor;
-          const wetA = Math.min(0.14, 0.12 * wetDarkScale);
-          const wetSheen = ctx.createRadialGradient(
-            lx + cosFA * (wetLen * 0.35),
-            ly + sinFA * (wetLen * 0.35),
-            2,
-            lx + cosFA * (wetLen * 0.5),
-            ly + sinFA * (wetLen * 0.5),
-            wetLen * 0.65
-          );
-          wetSheen.addColorStop(0.0, `rgba(${headCoreRgb[0]}, ${headCoreRgb[1]}, ${headCoreRgb[2]}, ${wetA.toFixed(3)})`);
-          wetSheen.addColorStop(0.5, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, ${(wetA * 0.35).toFixed(3)})`);
-          wetSheen.addColorStop(1.0, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, 0)`);
-          ctx.fillStyle = wetSheen;
-          ctx.beginPath();
-          ctx.ellipse(
+          const wetA = Math.min(0.13, 0.11 * wetDarkScale);
+          this.drawEllipticalRadialGlow(
+            ctx,
             lx + cosFA * (wetLen * 0.45),
             ly + sinFA * (wetLen * 0.45),
-            wetLen * 0.45,
-            12 * fogFactor,
             frontAngle,
-            0,
-            Math.PI * 2
+            wetLen * 0.48,
+            13 * fogFactor,
+            headCoreRgb,
+            headOuterRgb,
+            wetA,
+            wetA * 0.34,
+            0.44
           );
-          ctx.fill();
         }
 
         // Atmospheric Volumetric Mist & Mie Scattering (Strictly gated to real atmospheric fog)
         if (isFog && weights.fog > 0.04) {
           if (isHighBeam) {
-            const mistAlpha = Math.min(0.36, (0.14 + 0.20 * weights.fog) * weatherTransition);
-            const hGlow = ctx.createRadialGradient(
-              lx + cosFA * (beamLen * 0.3), ly + sinFA * (beamLen * 0.3), 3,
-              lx + cosFA * (beamLen * 0.4), ly + sinFA * (beamLen * 0.4), beamLen * 0.65
-            );
-            hGlow.addColorStop(0.0, `rgba(${headCoreRgb[0]}, ${headCoreRgb[1]}, ${headCoreRgb[2]}, ${mistAlpha.toFixed(3)})`);
-            hGlow.addColorStop(0.4, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, ${(mistAlpha * 0.5).toFixed(3)})`);
-            hGlow.addColorStop(0.85, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, ${(mistAlpha * 0.08).toFixed(3)})`);
-            hGlow.addColorStop(1.0, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, 0)`);
-
-            ctx.fillStyle = hGlow;
-            ctx.beginPath();
-            ctx.ellipse(
+            const mistAlpha = Math.min(0.32, (0.12 + 0.18 * weights.fog) * weatherTransition);
+            this.drawEllipticalRadialGlow(
+              ctx,
               lx + cosFA * (beamLen * 0.45),
               ly + sinFA * (beamLen * 0.45),
+              frontAngle,
               beamLen * 0.55,
               beamSpread * 0.65,
-              frontAngle,
-              0,
-              Math.PI * 2
+              headCoreRgb,
+              headOuterRgb,
+              mistAlpha,
+              mistAlpha * 0.42,
+              0.40
             );
-            ctx.fill();
 
             if (weights.fog > 0.08) {
               const wallDist = 115 * (1.0 - 0.25 * weights.fog);
               const wallSpread = beamSpread * 1.15;
-              const wallPeakAlpha = (0.32 + 0.32 * weights.fog) * weatherTransition;
-              const wallGrad = ctx.createRadialGradient(
-                lx + cosFA * 20, ly + sinFA * 20, 3,
-                lx + cosFA * (wallDist * 0.5), ly + sinFA * (wallDist * 0.5), wallDist * 0.6
-              );
-              wallGrad.addColorStop(0.0, `rgba(255, 255, 255, ${wallPeakAlpha.toFixed(3)})`);
-              wallGrad.addColorStop(0.35, `rgba(245, 250, 255, ${(wallPeakAlpha * 0.70).toFixed(3)})`);
-              wallGrad.addColorStop(0.75, `rgba(224, 242, 254, ${(wallPeakAlpha * 0.20).toFixed(3)})`);
-              wallGrad.addColorStop(1.0, 'rgba(224, 242, 254, 0)');
-
-              ctx.fillStyle = wallGrad;
-              ctx.beginPath();
-              ctx.ellipse(
+              const wallPeakAlpha = (0.28 + 0.28 * weights.fog) * weatherTransition;
+              this.drawEllipticalRadialGlow(
+                ctx,
                 lx + cosFA * (wallDist * 0.5),
                 ly + sinFA * (wallDist * 0.5),
+                frontAngle,
                 wallDist * 0.55,
                 wallSpread * 0.65,
-                frontAngle,
-                0,
-                Math.PI * 2
+                [255, 255, 255],
+                [224, 242, 254],
+                wallPeakAlpha,
+                wallPeakAlpha * 0.50,
+                0.38
               );
-              ctx.fill();
             }
           } else {
-            const mistAlpha = (0.040 + 0.035 * weights.fog) * weatherTransition;
+            const mistAlpha = (0.036 + 0.032 * weights.fog) * weatherTransition;
             if (mistAlpha > 0.005) {
-              const hGlow = ctx.createRadialGradient(
-                lx + cosFA * (beamLen * 0.3), ly + sinFA * (beamLen * 0.3), 2,
-                lx + cosFA * (beamLen * 0.4), ly + sinFA * (beamLen * 0.4), beamLen * 0.55
-              );
-              hGlow.addColorStop(0.0, `rgba(${headCoreRgb[0]}, ${headCoreRgb[1]}, ${headCoreRgb[2]}, ${mistAlpha.toFixed(3)})`);
-              hGlow.addColorStop(0.4, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, ${(mistAlpha * 0.4).toFixed(3)})`);
-              hGlow.addColorStop(0.85, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, ${(mistAlpha * 0.06).toFixed(3)})`);
-              hGlow.addColorStop(1.0, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, 0)`);
-
-              ctx.fillStyle = hGlow;
-              ctx.beginPath();
-              ctx.ellipse(
+              this.drawEllipticalRadialGlow(
+                ctx,
                 lx + cosFA * (beamLen * 0.4),
                 ly + sinFA * (beamLen * 0.4),
+                frontAngle,
                 beamLen * 0.45,
                 beamSpread * 0.55,
-                frontAngle,
-                0,
-                Math.PI * 2
+                headCoreRgb,
+                headOuterRgb,
+                mistAlpha,
+                mistAlpha * 0.36,
+                0.40
               );
-              ctx.fill();
             }
           }
         }
@@ -18035,56 +17464,62 @@ export class GameRenderer {
           ctx.fill();
           ctx.restore();
 
-          // Near-field grazing Fresnel road reflection aligned to turret angle
-          const nearLen = ((exHigh || exWork) ? 50 : 36) * fogFactor;
-          const nearW = ((exHigh || exWork) ? 9.0 : 7.0) * fogFactor;
-          const nearA = ((exHigh || exWork) ? 0.13 : 0.095) * (0.78 + 0.22 * nightAlpha);
-          const nearSheen = ctx.createRadialGradient(
-            groundPt.x + cosArm * 3, groundPt.y + sinArm * 3, 0.8,
-            groundPt.x + cosArm * (nearLen * 0.42), groundPt.y + sinArm * (nearLen * 0.42), nearLen
+          // Near-field grazing Fresnel road reflection aligned to turret angle (seamless unit-scaled ellipse)
+          const nearLen = ((exHigh || exWork) ? 46 : 32) * fogFactor;
+          const nearW = ((exHigh || exWork) ? 10.0 : 7.8) * fogFactor;
+          const nearA = ((exHigh || exWork) ? 0.095 : 0.068) * (0.65 + 0.35 * nightAlpha);
+          this.drawEllipticalRadialGlow(
+            ctx,
+            groundPt.x + cosArm * (nearLen * 0.44),
+            groundPt.y + sinArm * (nearLen * 0.44),
+            exA.angle,
+            nearLen * 0.52,
+            nearW,
+            headCoreRgb,
+            headOuterRgb,
+            nearA,
+            nearA * 0.30,
+            0.36
           );
-          nearSheen.addColorStop(0.0, `rgba(${headCoreRgb[0]}, ${headCoreRgb[1]}, ${headCoreRgb[2]}, ${nearA.toFixed(3)})`);
-          nearSheen.addColorStop(0.36, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, ${(nearA * 0.42).toFixed(3)})`);
-          nearSheen.addColorStop(1.0, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, 0)`);
-          ctx.fillStyle = nearSheen;
-          ctx.beginPath();
-          ctx.ellipse(groundPt.x + cosArm * (nearLen * 0.46), groundPt.y + sinArm * (nearLen * 0.46), nearLen * 0.50, nearW, exA.angle, 0, Math.PI * 2);
-          ctx.fill();
 
           // Wet road specular reflection streak along turret heading
           const wetDarkScale = Math.max(nightAlpha, sunState.shadowOpacity * 0.45, weights.rain * 0.35);
           if (isRaining && wetDarkScale > 0.08) {
             const wetLen = ((exHigh || exWork) ? 165 : 120) * fogFactor;
-            const wetA = Math.min(0.13, 0.11 * wetDarkScale);
-            const wetSheen = ctx.createRadialGradient(
-              groundPt.x + cosArm * (wetLen * 0.35), groundPt.y + sinArm * (wetLen * 0.35), 2,
-              groundPt.x + cosArm * (wetLen * 0.5), groundPt.y + sinArm * (wetLen * 0.5), wetLen * 0.65
+            const wetA = Math.min(0.12, 0.10 * wetDarkScale);
+            this.drawEllipticalRadialGlow(
+              ctx,
+              groundPt.x + cosArm * (wetLen * 0.45),
+              groundPt.y + sinArm * (wetLen * 0.45),
+              exA.angle,
+              wetLen * 0.48,
+              12 * fogFactor,
+              headCoreRgb,
+              headOuterRgb,
+              wetA,
+              wetA * 0.34,
+              0.44
             );
-            wetSheen.addColorStop(0.0, `rgba(${headCoreRgb[0]}, ${headCoreRgb[1]}, ${headCoreRgb[2]}, ${wetA.toFixed(3)})`);
-            wetSheen.addColorStop(0.5, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, ${(wetA * 0.35).toFixed(3)})`);
-            wetSheen.addColorStop(1.0, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, 0)`);
-            ctx.fillStyle = wetSheen;
-            ctx.beginPath();
-            ctx.ellipse(groundPt.x + cosArm * (wetLen * 0.45), groundPt.y + sinArm * (wetLen * 0.45), wetLen * 0.45, 11 * fogFactor, exA.angle, 0, Math.PI * 2);
-            ctx.fill();
           }
 
           // Fog Mie scatter cone along turret heading
           if (isFog && weights.fog > 0.04) {
             const exBeamLen = (exHigh ? 240 : 185) * (1.0 - 0.35 * weights.fog);
             const exBeamSpread = 72 * (1.0 + 0.25 * weights.fog);
-            const mistAlpha = Math.min(0.28, (exHigh ? (0.12 + 0.16 * weights.fog) : (0.045 + 0.04 * weights.fog)) * weatherTransition);
-            const hGlow = ctx.createRadialGradient(
-              groundPt.x + cosArm * (exBeamLen * 0.3), groundPt.y + sinArm * (exBeamLen * 0.3), 2,
-              groundPt.x + cosArm * (exBeamLen * 0.4), groundPt.y + sinArm * (exBeamLen * 0.4), exBeamLen * 0.55
+            const mistAlpha = Math.min(0.26, (exHigh ? (0.11 + 0.15 * weights.fog) : (0.040 + 0.036 * weights.fog)) * weatherTransition);
+            this.drawEllipticalRadialGlow(
+              ctx,
+              groundPt.x + cosArm * (exBeamLen * 0.42),
+              groundPt.y + sinArm * (exBeamLen * 0.42),
+              exA.angle,
+              exBeamLen * 0.48,
+              exBeamSpread * 0.55,
+              headCoreRgb,
+              headOuterRgb,
+              mistAlpha,
+              mistAlpha * 0.38,
+              0.42
             );
-            hGlow.addColorStop(0.0, `rgba(${headCoreRgb[0]}, ${headCoreRgb[1]}, ${headCoreRgb[2]}, ${mistAlpha.toFixed(3)})`);
-            hGlow.addColorStop(0.45, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, ${(mistAlpha * 0.42).toFixed(3)})`);
-            hGlow.addColorStop(1.0, `rgba(${headOuterRgb[0]}, ${headOuterRgb[1]}, ${headOuterRgb[2]}, 0)`);
-            ctx.fillStyle = hGlow;
-            ctx.beginPath();
-            ctx.ellipse(groundPt.x + cosArm * (exBeamLen * 0.42), groundPt.y + sinArm * (exBeamLen * 0.42), exBeamLen * 0.48, exBeamSpread * 0.55, exA.angle, 0, Math.PI * 2);
-            ctx.fill();
           }
         };
 
@@ -19215,34 +18650,47 @@ export class GameRenderer {
         ctx.fill();
       }
 
-      // Headlight volumetric halos through fog
+      // Headlight volumetric directional scatter cones through fog (no 70px circles over bumper)
       for (const veh of visibleVehicles) {
         if (isExcavatorVehicle(veh)) {
           if (!veh.headlightsOn && !veh.exWorkLightOn) continue;
           const exA = getExcavatorLightAnchors(veh, camera.angle);
-          const forwardX = exA.cabLampCenter.x + Math.cos(exA.angle) * 35;
-          const forwardY = exA.cabLampCenter.y + Math.sin(exA.angle) * 35;
-          const haloGrad = ctx.createRadialGradient(forwardX, forwardY, 5, forwardX, forwardY, 70);
-          haloGrad.addColorStop(0, `rgba(254, 243, 199, ${(0.24 * weights.fog).toFixed(3)})`);
-          haloGrad.addColorStop(0.6, `rgba(253, 230, 138, ${(0.08 * weights.fog).toFixed(3)})`);
-          haloGrad.addColorStop(1, 'rgba(253, 230, 138, 0)');
-          ctx.fillStyle = haloGrad;
-          ctx.beginPath();
-          ctx.arc(forwardX, forwardY, 70, 0, Math.PI * 2);
-          ctx.fill();
+          const cosH = Math.cos(exA.angle);
+          const sinH = Math.sin(exA.angle);
+          const peakA = 0.20 * weights.fog;
+          this.drawEllipticalRadialGlow(
+            ctx,
+            exA.cabLampCenter.x + cosH * 65,
+            exA.cabLampCenter.y + sinH * 65,
+            exA.angle,
+            82,
+            34,
+            [254, 243, 199],
+            [253, 230, 138],
+            peakA,
+            peakA * 0.34,
+            0.42
+          );
           continue;
         }
         if (!veh.headlightsOn) continue;
-        const forwardX = veh.x + Math.cos(veh.angle) * 35;
-        const forwardY = veh.y + Math.sin(veh.angle) * 35;
-        const haloGrad = ctx.createRadialGradient(forwardX, forwardY, 5, forwardX, forwardY, 70);
-        haloGrad.addColorStop(0, `rgba(254, 243, 199, ${(0.24 * weights.fog).toFixed(3)})`);
-        haloGrad.addColorStop(0.6, `rgba(253, 230, 138, ${(0.08 * weights.fog).toFixed(3)})`);
-        haloGrad.addColorStop(1, 'rgba(253, 230, 138, 0)');
-        ctx.fillStyle = haloGrad;
-        ctx.beginPath();
-        ctx.arc(forwardX, forwardY, 70, 0, Math.PI * 2);
-        ctx.fill();
+        const cosH = Math.cos(veh.angle);
+        const sinH = Math.sin(veh.angle);
+        const fwdOffset = veh.length * 0.5 + 58;
+        const peakA = 0.20 * weights.fog;
+        this.drawEllipticalRadialGlow(
+          ctx,
+          veh.x + cosH * fwdOffset,
+          veh.y + sinH * fwdOffset,
+          veh.angle,
+          82,
+          36,
+          [254, 243, 199],
+          [253, 230, 138],
+          peakA,
+          peakA * 0.34,
+          0.42
+        );
       }
     }
 
