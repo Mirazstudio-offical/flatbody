@@ -1697,7 +1697,10 @@ export class GameRenderer {
             nightAlpha
           );
           this.renderUnderVehicleParticles(this.capParticles(world.particles), world.cleanMode);
-          this.renderVehicles(visibleVehicles, nightAlpha, camera.gridMode);
+          this.renderVehicles(visibleVehicles, nightAlpha, camera.gridMode, player);
+          // Second vehicle pass (cabins, hoods, dump/cargo bodies, roof attachments). Without it the
+          // window view shows trucks as a bare chassis frame while the street view shows them whole.
+          this.renderVehicleCabins(visibleVehicles, nightAlpha, camera.gridMode, player);
           this.renderTreesAndTallProps(vpTrees, vpProps, sMinX, sMinY, sMaxX, sMaxY, nightAlpha, world.calendar?.season, world);
           this.renderActiveWorldFires(
             world,
