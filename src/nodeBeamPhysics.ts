@@ -1718,6 +1718,42 @@ export function applyNodeBeamImpact(
 }
 
 
+let nodeBeamWarmedUp = false;
+
+/**
+ * Разовый прогрев физики смятия: один удар по временной машине, которая нигде не появляется.
+ * Первый удар за сессию иначе исполняется «холодным» кодом (JIT ещё не оптимизировал цикл
+ * подшагов) и подвисает заметно сильнее остальных. Вызывается за экраном загрузки карты.
+ */
+export function warmUpNodeBeamPhysics(): void {
+  if (nodeBeamWarmedUp) return;
+  nodeBeamWarmedUp = true;
+  try {
+    const dummy = {
+      id: '__warmup__',
+      type: 'sedan',
+      x: 0,
+      y: 0,
+      angle: 0,
+      speed: 0,
+      vx: 0,
+      vy: 0,
+      angularVelocity: 0,
+      width: 24,
+      length: 52,
+      mass: 1400,
+      damage: { scratches: [], deformedVertices: [] }
+    } as unknown as Vehicle;
+    const scratchWorld = { vehicles: [], props: [], buildings: [], particles: [], stains: [], groundItems: [] } as unknown as GameWorld;
+    ensureVehicleNodeBeam(dummy);
+    for (let i = 0; i < 3; i++) {
+      applyNodeBeamImpact(dummy, dummy.length / 2, 0, -1, 0, 400, 0, scratchWorld, 1400);
+    }
+  } catch (err) {
+    console.warn('[nodeBeam] warm-up skipped:', err);
+  }
+}
+
 const crushProfileCache = new WeakMap<object, CrushProfile>();
 
 /**
