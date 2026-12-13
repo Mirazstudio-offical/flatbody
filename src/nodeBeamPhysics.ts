@@ -117,8 +117,16 @@ const MAX_STRETCH_FRACTION = 0.55;
 const WALL_FRICTION = 0.6;
 /** Верхний предел числа подшагов интегратора за кадр. */
 const MAX_SUBSTEPS = 1500;
+/**
+ * Запас шага относительно оценки Гершгорина. Подобран по свипу всех типов ТС (396 ударов):
+ * при 0.25 глубина вмятины у легковых отличается от эталона p90 ~5%, прицепы и мотоциклы ~17%,
+ * при 0.35 прицепы уже ~24%, при 0.5 пластика прицепов до 160%.
+ */
+const STABLE_DT_SAFETY = 0.25;
 /** Внутреннее трение материала (множитель скорости за 1/60 с: критическое затухание, исключающее желейную болтанку). */
 const NODE_DRAG_PER_FRAME = 0.72;
+/** Скорость узла (px/s), ниже которой релаксация после удара считается завершённой. */
+const RELAX_SETTLED_SPEED = 0.5;
 /** Абсолютный предохранитель скорости узла, px/s. */
 const MAX_NODE_SPEED = 4500;
 /** Предел реакции оболочки, передаваемой на кузов (чтобы не «выстрелить» машину). */
@@ -549,7 +557,6 @@ export function applyEngineModifierToNodeBeam(car: Vehicle): void {
  */
 function computeStableDt(nodes: BeamNode[], beams: BeamLink[]): number {
   const kSum = new Float64Array(nodes.length);
-  const cSum = new Float64Array(nodes.length);
   for (const b of beams) {
     const nA = nodes[b.nodeA];
     const nB = nodes[b.nodeB];
@@ -559,16 +566,16 @@ function computeStableDt(nodes: BeamNode[], beams: BeamLink[]): number {
     const s = iA + iB;
     kSum[b.nodeA] += b.spring * s;
     kSum[b.nodeB] += b.spring * s;
-    cSum[b.nodeA] += b.damp * s;
-    cSum[b.nodeB] += b.damp * s;
   }
   let kMax = 1;
-  let cMax = 1;
   for (let i = 0; i < nodes.length; i++) {
     if (kSum[i] > kMax) kMax = kSum[i];
-    if (cSum[i] > cMax) cMax = cSum[i];
   }
-  return Math.min(1.1 / Math.sqrt(kMax), 0.6 / cMax);
+  // Демпфирование в шаг не входит: оно применяется неявно на уровне скоростей (см.
+  // integrateStructure, шаг 3б) и устойчиво при любом шаге. Раньше сюда входило условие
+  // 0.6/cMax (cMax выросло в BEAM_DAMP_SCALE раз): шаг сжимался до ~15-20 мкс, тогда как
+  // жёсткость допускает ~400 мкс, то есть каждый удар считался в ~25 раз дороже нужного.
+  return STABLE_DT_SAFETY * 1.1 / Math.sqrt(kMax);
 }
 
 /** Переводит сохранённую сетку со старой шкалой сил на новую, не теряя накопленной деформации. */
@@ -678,9 +685,9 @@ export function ensureVehicleNodeBeam(
     existing.perimeterCount = Math.min(def.perimeterCount, existing.nodes.length);
   }
   migrateForceScale(dmg.nodeBeam);
-  if (!dmg.nodeBeam.stableDt) {
-    dmg.nodeBeam.stableDt = computeStableDt(dmg.nodeBeam.nodes, dmg.nodeBeam.beams);
-  }
+  // Пересчёт, а не только «если нет»: у сохранённых и сетевых сеток здесь лежит шаг по старой формуле
+  // (с демпфированием, ~20 мкс), и они бы продолжали считаться в ~5 раз дороже.
+  dmg.nodeBeam.stableDt = computeStableDt(dmg.nodeBeam.nodes, dmg.nodeBeam.beams);
   sanitizeNodeBeamSystem(dmg.nodeBeam);
   (dmg.nodeBeam as any)._verified = true;
   return dmg.nodeBeam;
@@ -913,6 +920,11 @@ function integrateStructure(
   const alpha = Math.max(-250, Math.min(250, system.bodyAlpha || 0));
   const omega2 = omega * omega;
 
+  // Направления активных балок текущего подшага: нужны неявному демпферу (шаг 3б).
+  const beamDirX = new Float64Array(beams.length);
+  const beamDirY = new Float64Array(beams.length);
+  const beamActive = new Uint8Array(beams.length);
+
   const drag = Math.pow(NODE_DRAG_PER_FRAME, subDt * 60);
   const plasticRelax = 1 - Math.exp(-PLASTIC_RATE * subDt);
 
@@ -941,6 +953,7 @@ function integrateStructure(
     // 2. Балки: упругость, пластика (только сжатие), разрушение
     for (let bIdx = 0; bIdx < beams.length; bIdx++) {
       const beam = beams[bIdx];
+      beamActive[bIdx] = 0;
       if (beam.broken) continue;
 
       const nA = nodes[beam.nodeA];
@@ -949,7 +962,8 @@ function integrateStructure(
 
       const dx = nB.x - nA.x;
       const dy = nB.y - nA.y;
-      const curDist = Math.hypot(dx, dy) || 0.0001;
+      // sqrt вместо Math.hypot: hypot в V8 в разы медленнее, а здесь он вызывается на каждую балку каждого подшага.
+      const curDist = Math.sqrt(dx * dx + dy * dy) || 0.0001;
       const dirX = dx / curDist;
       const dirY = dy / curDist;
 
@@ -1005,11 +1019,8 @@ function integrateStructure(
         }
       }
 
-      const relVx = nB.vx - nA.vx;
-      const relVy = nB.vy - nA.vy;
-      const vRel = relVx * dirX + relVy * dirY;
       const fSpring = -beam.spring * delta;
-      const fTotal = fSpring - beam.damp * vRel;
+      const fTotal = fSpring;
 
       // --- РАЗРУШЕНИЕ ---
       // 1) предельное растяжение; 2) перегрузка сжатием (только замки и опоры ДВС —
@@ -1025,6 +1036,10 @@ function integrateStructure(
         breakBeamPart(car, beam);
         continue;
       }
+
+      beamDirX[bIdx] = dirX;
+      beamDirY[bIdx] = dirY;
+      beamActive[bIdx] = 1;
 
       let fxA = -fTotal * dirX;
       let fyA = -fTotal * dirY;
@@ -1071,7 +1086,59 @@ function integrateStructure(
       }
     }
 
-    // 3. Интегрирование узлов (semi-implicit Euler)
+    // 3а. Скорости узлов от сил (semi-implicit Euler)
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (node.isFixed) continue;
+      const invMass = 1.0 / Math.max(10, node.mass);
+      node.vx += node.fx * invMass * subDt;
+      node.vy += node.fy * invMass * subDt;
+    }
+
+    // 3б. Неявное демпфирование балок на уровне скоростей, последовательно (Гаусс-Зейдель).
+    // Каждая балка гасит относительную скорость её узлов на долю x/(1+x), x = c·dt·(1/mA+1/mB):
+    // при малом x это обычная сила c·vRel, при большом — полное гашение без перелёта. Явный
+    // вариант терял устойчивость уже при c·dt·Σ(1/m) > ~0.6, что и душило шаг интегратора.
+    for (let bIdx = 0; bIdx < beams.length; bIdx++) {
+      if (!beamActive[bIdx]) continue;
+      const beam = beams[bIdx];
+      const nA = nodes[beam.nodeA];
+      const nB = nodes[beam.nodeB];
+      const invA = nA.isFixed ? 0 : 1 / Math.max(10, nA.mass);
+      const invB = nB.isFixed ? 0 : 1 / Math.max(10, nB.mass);
+      const invPair = invA + invB;
+      if (invPair <= 0) continue;
+      const dirX = beamDirX[bIdx];
+      const dirY = beamDirY[bIdx];
+      const vRel = (nB.vx - nA.vx) * dirX + (nB.vy - nA.vy) * dirY;
+      const cdt = beam.damp * subDt;
+      const impulse = (cdt * vRel) / (1 + cdt * invPair);
+      if (invA > 0) {
+        nA.vx += dirX * impulse * invA;
+        nA.vy += dirY * impulse * invA;
+      }
+      if (invB > 0) {
+        nB.vx -= dirX * impulse * invB;
+        nB.vy -= dirY * impulse * invB;
+      }
+      // Демпфер на закреплённом узле — тоже нагрузка на жёсткое ядро (как и упругая сила).
+      if (nA.isFixed) {
+        const fx = (dirX * impulse) / subDt;
+        const fy = (dirY * impulse) / subDt;
+        reactionFx += fx;
+        reactionFy += fy;
+        reactionTorque += (nA.origX - comX) * fy - (nA.origY - comY) * fx;
+      }
+      if (nB.isFixed) {
+        const fx = (-dirX * impulse) / subDt;
+        const fy = (-dirY * impulse) / subDt;
+        reactionFx += fx;
+        reactionFy += fy;
+        reactionTorque += (nB.origX - comX) * fy - (nB.origY - comY) * fx;
+      }
+    }
+
+    // 3в. Внутреннее трение материала и перенос позиций
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       if (node.isFixed) {
@@ -1081,9 +1148,8 @@ function integrateStructure(
         node.vy = 0;
         continue;
       }
-      const invMass = 1.0 / Math.max(10, node.mass);
-      node.vx = (node.vx + node.fx * invMass * subDt) * drag;
-      node.vy = (node.vy + node.fy * invMass * subDt) * drag;
+      node.vx *= drag;
+      node.vy *= drag;
       node.x += node.vx * subDt;
       node.y += node.vy * subDt;
 
@@ -1633,8 +1699,11 @@ export function applyNodeBeamImpact(
       contact.pen = depth * i / strokeSteps;
     }
     system.contact = undefined;
+    // Фаза релаксации: останавливаемся, как только сетка успокоилась. Остальное доведёт покадровый
+    // stepNodeBeamSimulation (activeTimer взводится ниже), а гнать «пустые» подшаги синхронно нет смысла.
     for (let i = 0; i < 14; i++) {
-      integrateStructure(system, car, 0.01, 0, 0, 0, 0);
+      const settledSpeed = integrateStructure(system, car, 0.01, 0, 0, 0, 0);
+      if (settledSpeed < RELAX_SETTLED_SPEED) break;
     }
     if (isCrossSideDuringContinuous && prevActiveContact) {
       system.contact = prevActiveContact;
@@ -1648,6 +1717,42 @@ export function applyNodeBeamImpact(
   }
 }
 
+
+let nodeBeamWarmedUp = false;
+
+/**
+ * Разовый прогрев физики смятия: один удар по временной машине, которая нигде не появляется.
+ * Первый удар за сессию иначе исполняется «холодным» кодом (JIT ещё не оптимизировал цикл
+ * подшагов) и подвисает заметно сильнее остальных. Вызывается за экраном загрузки карты.
+ */
+export function warmUpNodeBeamPhysics(): void {
+  if (nodeBeamWarmedUp) return;
+  nodeBeamWarmedUp = true;
+  try {
+    const dummy = {
+      id: '__warmup__',
+      type: 'sedan',
+      x: 0,
+      y: 0,
+      angle: 0,
+      speed: 0,
+      vx: 0,
+      vy: 0,
+      angularVelocity: 0,
+      width: 24,
+      length: 52,
+      mass: 1400,
+      damage: { scratches: [], deformedVertices: [] }
+    } as unknown as Vehicle;
+    const scratchWorld = { vehicles: [], props: [], buildings: [], particles: [], stains: [], groundItems: [] } as unknown as GameWorld;
+    ensureVehicleNodeBeam(dummy);
+    for (let i = 0; i < 3; i++) {
+      applyNodeBeamImpact(dummy, dummy.length / 2, 0, -1, 0, 400, 0, scratchWorld, 1400);
+    }
+  } catch (err) {
+    console.warn('[nodeBeam] warm-up skipped:', err);
+  }
+}
 
 const crushProfileCache = new WeakMap<object, CrushProfile>();
 

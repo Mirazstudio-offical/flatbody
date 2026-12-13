@@ -163,6 +163,7 @@ import { AuthDialogHost } from './components/AuthModal';
 import { ModOverlay } from './components/ModOverlay';
 import { prepareMods, startMods, stopMods, frameMods, drawMods, hasRunningMods, getActiveModIds, refreshModCatalogs, type ModHost } from './mods/modSession';
 import { refreshModMaps } from './mods/modMaps';
+import { warmUpNodeBeamPhysics } from './nodeBeamPhysics';
 import { GameLoadingScreen, type LoadingScreenState } from './components/GameLoadingScreen';
 import { VehicleBoardMenu } from './components/VehicleBoardMenu';
 import { PerfBadge } from './components/PerfBadge';
@@ -1659,6 +1660,8 @@ export default function App() {
         // Leaving a world that came from a mod: fall back to the built-in map
         freshWorld = await loadMap(DEFAULT_MAP_ID);
       }
+      // Прогрев физики смятия за экраном загрузки: первый удар в игре не должен быть «холодным».
+      warmUpNodeBeamPhysics();
       worldRef.current = freshWorld;
       const bldGrid = spatialGridBuildingsRef.current;
       bldGrid.clear();
