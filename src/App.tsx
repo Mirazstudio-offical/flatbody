@@ -8215,7 +8215,7 @@ export default function App() {
         const { bld, ent } = target.data;
         if (bld) {
           setFadeActive(true);
-          sound.playCarDoor();
+          sound.playBuildingDoor();
           setTimeout(() => {
             p.isInsideBuilding = true;
             p.insideBuildingId = bld.id;
@@ -8261,7 +8261,7 @@ export default function App() {
         const bld = (target.data && target.data.id) ? target.data : world.buildings.find(b => b.id === p.insideBuildingId);
         if (bld) {
           setFadeActive(true);
-          sound.playCarDoor();
+          sound.playBuildingDoor();
           setTimeout(() => {
             p.isInsideBuilding = false;
             p.insideBuildingId = null;

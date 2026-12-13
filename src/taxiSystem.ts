@@ -143,8 +143,8 @@ export const TAXI_CITY_LOCATIONS: TaxiLocationPoint[] = [
   {
     id: 'loc_pitstop_service',
     name: 'Автотехцентр «PIT-STOP»',
-    x: 2400,
-    y: 3500,
+    x: 3363,
+    y: 2160,
     description: 'Круглосуточная СТО и магазин автозапчастей'
   },
   {
