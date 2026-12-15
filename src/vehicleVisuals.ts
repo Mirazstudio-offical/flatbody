@@ -1045,8 +1045,309 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     return;
   }
 
+  // --- FIRE ENGINE (ПОЖАРНАЯ АВТОЦИСТЕРНА АЦ-40 (130) 63Б / АЦ-5.0 КАМАЗ) ---
+  if (effectiveType === 'fire_engine') {
+    const cabBackX = cabinX - cabinL / 2;
+    if (!resolvedTruck) {
+      const bumpX = halfL - fc;
+      drawDeformedRect(bumpX - 1, -halfW - 0.5, 3.5, halfW * 2 + 1, '#cbd5e1');
+      drawDeformedRect(cabBackX, -halfW + 0.5, cabinL, halfW * 2 - 1, '#b91c1c');
+    }
+
+    // 1. Auxiliary Crew Cab Module ("Боевой расчёт" — 4-door extended crew compartment right behind front cab)
+    const crewL = 7.4;
+    const crewX1 = cabBackX - crewL - 0.5;
+    const crewX2 = cabBackX - 0.5;
+    const bodyW = halfW * 2 - 1.2;
+    drawDeformedRect(crewX1, -bodyW / 2, crewL, bodyW, '#dc2626');
+    drawDeformedRect(crewX1 + 0.5, -bodyW / 2 + 0.8, crewL - 1.0, bodyW - 1.6, '#b91c1c');
+
+    // Crew cab roof white GOST stripe & central roof stiffeners
+    drawDeformedRect(crewX1 + 0.4, -bodyW / 2 + 0.2, crewL - 0.8, 1.3, '#f8fafc');
+    drawDeformedRect(crewX1 + 0.4, bodyW / 2 - 1.5, crewL - 0.8, 1.3, '#f8fafc');
+    drawDeformedLine(crewX1 + 1.0, -bodyW * 0.2, crewX2 - 1.0, -bodyW * 0.2, 'rgba(0,0,0,0.28)', 0.8);
+    drawDeformedLine(crewX1 + 1.0, bodyW * 0.2, crewX2 - 1.0, bodyW * 0.2, 'rgba(0,0,0,0.28)', 0.8);
+    // Crew side windows & chrome grab handles
+    drawDeformedRect(crewX1 + 1.2, -bodyW / 2 + 0.2, crewL - 2.4, 0.9, 'rgba(56, 189, 248, 0.28)');
+    drawDeformedRect(crewX1 + 1.2, bodyW / 2 - 1.1, crewL - 2.4, 0.9, 'rgba(56, 189, 248, 0.28)');
+    drawDeformedRect(crewX1 + 0.4, -bodyW / 2 - 0.4, 1.6, 0.5, '#cbd5e1');
+    drawDeformedRect(crewX1 + 0.4, bodyW / 2 - 0.1, 1.6, 0.5, '#cbd5e1');
+
+    // 2. Main Fire Tanker & Equipment Superstructure Body (Кузов-цистерна АЦ-40)
+    const bodyX1 = -halfL + rc + 1.4;
+    const bodyX2 = crewX1 - 0.6;
+    const bodyLen = bodyX2 - bodyX1;
+    drawDeformedRect(bodyX1, -bodyW / 2, bodyLen, bodyW, '#dc2626');
+    drawDeformedLine(bodyX1, -bodyW / 2, bodyX2, -bodyW / 2, '#7f1d1d', 1.2);
+    drawDeformedLine(bodyX2, -bodyW / 2, bodyX2, bodyW / 2, '#7f1d1d', 1.2);
+    drawDeformedLine(bodyX2, bodyW / 2, bodyX1, bodyW / 2, '#7f1d1d', 1.2);
+    drawDeformedLine(bodyX1, bodyW / 2, bodyX1, -bodyW / 2, '#7f1d1d', 1.2);
+
+    // GOST R 50574 White Contrast Livery Bands along flanks
+    drawDeformedRect(bodyX1 + 0.6, -bodyW / 2 + 0.25, bodyLen - 1.2, 1.4, '#f8fafc');
+    drawDeformedRect(bodyX1 + 0.6, bodyW / 2 - 1.65, bodyLen - 1.2, 1.4, '#f8fafc');
+
+    // 3 Corrugated Anodized Aluminum Equipment Roller Shutters per side (Шторные двери отсеков ПТВ)
+    const shutterCount = 3;
+    const shutterSpan = (bodyLen - 3.0) / shutterCount;
+    for (let s = 0; s < shutterCount; s++) {
+      const sx = bodyX1 + 1.5 + s * shutterSpan;
+      const sw = shutterSpan - 1.4;
+      // Left & right recessed aluminum shutters
+      drawDeformedRect(sx, -bodyW / 2 + 1.65, sw, 2.2, '#cbd5e1');
+      drawDeformedRect(sx, bodyW / 2 - 3.85, sw, 2.2, '#cbd5e1');
+      // Fine slat corrugation lines
+      for (let lx = sx + 1.2; lx < sx + sw - 0.8; lx += 1.6) {
+        drawDeformedLine(lx, -bodyW / 2 + 1.8, lx, -bodyW / 2 + 3.7, '#64748b', 0.55);
+        drawDeformedLine(lx, bodyW / 2 - 3.7, lx, bodyW / 2 - 1.8, '#64748b', 0.55);
+      }
+      // Yellow bar lock handles
+      drawDeformedRect(sx + sw * 0.3, -bodyW / 2 + 1.5, sw * 0.4, 0.45, '#facc15');
+      drawDeformedRect(sx + sw * 0.3, bodyW / 2 - 1.95, sw * 0.4, 0.45, '#facc15');
+    }
+
+    // 3. Aluminum Checkerplate Roof Deck (Рифлёная алюминиевая палуба крыши)
+    const deckX1 = bodyX1 + 1.6;
+    const deckX2 = bodyX2 - 1.2;
+    const deckW = bodyW - 7.8;
+    drawDeformedRect(deckX1, -deckW / 2, deckX2 - deckX1, deckW, '#94a3b8');
+    drawDeformedRect(deckX1 + 0.5, -deckW / 2 + 0.5, deckX2 - deckX1 - 1.0, deckW - 1.0, '#cbd5e1');
+    for (let rx = deckX1 + 2.5; rx < deckX2 - 1.5; rx += 3.0) {
+      drawDeformedLine(rx, -deckW / 2 + 0.6, rx, deckW / 2 - 0.6, '#94a3b8', 0.6);
+    }
+
+    // Left Side Roof: Dual Cylindrical Suction Hose Canisters (Пеналы напорно-всасывающих рукавов)
+    drawDeformedRect(deckX1 + 0.6, -deckW / 2 + 0.4, deckX2 - deckX1 - 1.2, 1.5, '#475569');
+    drawDeformedRect(deckX1 + 0.6, -deckW / 2 + 2.1, deckX2 - deckX1 - 1.2, 1.5, '#475569');
+    drawDeformedCircle(deckX1 + 0.6, -deckW / 2 + 1.15, 0.75, '#dc2626');
+    drawDeformedCircle(deckX1 + 0.6, -deckW / 2 + 2.85, 0.75, '#dc2626');
+
+    // Center Roof: Water & Foam Cistern Manhole Hatches (Люки водяной цистерны и пенобака)
+    const mh1X = deckX1 + (deckX2 - deckX1) * 0.32;
+    const mh2X = deckX1 + (deckX2 - deckX1) * 0.64;
+    drawDeformedCircle(mh1X, -0.4, 2.1, '#1e293b');
+    drawDeformedCircle(mh1X, -0.4, 1.4, '#dc2626', '#f8fafc', 0.5);
+    drawDeformedCircle(mh2X, -0.4, 1.8, '#1e293b');
+    drawDeformedCircle(mh2X, -0.4, 1.15, '#eab308'); // Foam tank yellow hatch
+
+    // Right Side Roof: 3-Section Extension Fire Ladder ("Трёхколенная выдвижная лестница" + штурмовка)
+    const ladX1 = deckX1 + 0.8;
+    const ladL = (deckX2 - deckX1) + crewL * 0.65;
+    const ladY1 = deckW * 0.08;
+    const ladY2 = deckW / 2 - 0.6;
+    drawDeformedRect(ladX1, ladY1, ladL, 0.9, '#e2e8f0');
+    drawDeformedRect(ladX1, ladY2 - 0.9, ladL, 0.9, '#e2e8f0');
+    for (let lx = ladX1 + 1.8; lx < ladX1 + ladL - 1.2; lx += 2.6) {
+      drawDeformedLine(lx, ladY1 + 0.4, lx, ladY2 - 0.4, '#475569', 0.8);
+    }
+
+    // 4. High-Pressure Roof Water/Foam Monitor Cannon (Лафетный ствол ЛС-С40У над отсеком боевого расчёта)
+    const cannonX = (crewX1 + crewX2) * 0.5;
+    drawDeformedCircle(cannonX, 0, 2.6, '#1e293b', '#94a3b8', 0.6);
+    drawDeformedCircle(cannonX, 0, 1.5, '#dc2626');
+    drawDeformedRect(cannonX + 0.4, -0.75, 5.2, 1.5, '#cbd5e1'); // Monitor barrel pointing forward
+    drawDeformedRect(cannonX + 5.0, -1.05, 1.2, 2.1, '#ef4444'); // Foam/water diffuser nozzle head
+
+    // 5. Rear Pump Compartment (Задний насосный отсек ПН-40УВ), Folding Ladder & Blue Strobe Beacons
+    drawDeformedRect(bodyX1 - 0.8, -bodyW * 0.26, 0.9, bodyW * 0.52, '#1e293b');
+    drawDeformedCircle(bodyX1 - 0.5, 0, 1.1, '#d97706'); // Brass 77mm suction inlet coupling
+    drawDeformedCircle(bodyX1 + 0.8, -bodyW / 2 + 1.6, 0.95, '#2563eb'); // Rear left blue beacon
+    drawDeformedCircle(bodyX1 + 0.8, bodyW / 2 - 1.6, 0.95, '#2563eb');  // Rear right blue beacon
+  }
+
+  // --- FIRE LADDER (ПОЖАРНАЯ АВТОЛЕСТНИЦА АЛ-30 (131 / 4310 / 53212) ПМ-506) ---
+  else if (effectiveType === 'fire_ladder') {
+    const cabBackX = cabinX - cabinL / 2;
+    if (!resolvedTruck) {
+      const bumpX = halfL - fc;
+      drawDeformedRect(bumpX - 1, -halfW - 0.5, 3.5, halfW * 2 + 1, '#cbd5e1');
+      drawDeformedRect(cabBackX, -halfW + 0.5, cabinL, halfW * 2 - 1, '#b91c1c');
+    }
+
+    const bodyX1 = -halfL + rc + 1.4;
+    const bodyX2 = cabBackX - 0.8;
+    const bodyLen = bodyX2 - bodyX1;
+    const bodyW = halfW * 2 - 1.4;
+
+    // 1. Low-Profile Podium Deck with Red Side Skirts & Corrugated Aluminum Top Plate (Платформа-подиум АЛ-30)
+    drawDeformedRect(bodyX1, -bodyW / 2, bodyLen, bodyW, '#dc2626');
+    drawDeformedRect(bodyX1 + 1.2, -bodyW / 2 + 2.2, bodyLen - 2.4, bodyW - 4.4, '#94a3b8');
+    drawDeformedRect(bodyX1 + 1.8, -bodyW / 2 + 2.6, bodyLen - 3.6, bodyW - 5.2, '#cbd5e1');
+    for (let px = bodyX1 + 3.0; px < bodyX2 - 2.0; px += 3.2) {
+      drawDeformedLine(px, -bodyW / 2 + 2.6, px, bodyW / 2 - 2.6, '#94a3b8', 0.65);
+    }
+    // White GOST side stripes along podium edge
+    drawDeformedLine(bodyX1 + 1.0, -bodyW / 2 + 0.5, bodyX2 - 1.0, -bodyW / 2 + 0.5, '#f8fafc', 0.9);
+    drawDeformedLine(bodyX1 + 1.0, bodyW / 2 - 0.5, bodyX2 - 1.0, bodyW / 2 - 0.5, '#f8fafc', 0.9);
+
+    // 2. Four Heavy Hydraulic Outrigger Beams (4 гидравлические выносные опоры-аутригеры с черно-желтой разметкой)
+    const outriggerPositions = [bodyX1 + 4.8, bodyX2 - 6.2];
+    outriggerPositions.forEach(ox => {
+      // Left & right outrigger housing boxes protruding slightly from podium sides
+      drawDeformedRect(ox - 2.4, -bodyW / 2 - 1.6, 4.8, 2.2, '#facc15');
+      drawDeformedLine(ox - 1.6, -bodyW / 2 - 1.6, ox, -bodyW / 2 + 0.4, '#0f172a', 1.1);
+      drawDeformedLine(ox + 0.2, -bodyW / 2 - 1.6, ox + 1.8, -bodyW / 2 + 0.4, '#0f172a', 1.1);
+      drawDeformedCircle(ox, -bodyW / 2 - 0.8, 0.65, '#334155'); // Hydraulic jack cylinder head
+
+      drawDeformedRect(ox - 2.4, bodyW / 2 - 0.6, 4.8, 2.2, '#facc15');
+      drawDeformedLine(ox - 1.6, bodyW / 2 - 0.4, ox, bodyW / 2 + 1.6, '#0f172a', 1.1);
+      drawDeformedLine(ox + 0.2, bodyW / 2 - 0.4, ox + 1.8, bodyW / 2 + 1.6, '#0f172a', 1.1);
+      drawDeformedCircle(ox, bodyW / 2 + 0.8, 0.65, '#334155');
+    });
+
+    // Side Podium Equipment Lockers between outriggers
+    const lockX1 = bodyX1 + 8.0;
+    const lockX2 = bodyX2 - 9.4;
+    if (lockX2 > lockX1 + 4.0) {
+      const span = (lockX2 - lockX1) / 3;
+      for (let s = 0; s < 3; s++) {
+        const sx = lockX1 + s * span + 0.4;
+        drawDeformedRect(sx, -bodyW / 2 + 0.7, span - 0.8, 1.5, '#e2e8f0');
+        drawDeformedRect(sx, bodyW / 2 - 2.2, span - 0.8, 1.5, '#e2e8f0');
+      }
+    }
+
+    // 3. Front Boom Support Trestle A-Frame behind Cab ("Козлы" — передняя стойка опоры стрелы за кабиной)
+    const trestleX = bodyX2 - 3.2;
+    drawDeformedRect(trestleX - 1.4, -bodyW * 0.34, 2.8, bodyW * 0.68, '#1e293b');
+    drawDeformedRect(trestleX - 0.9, -4.8, 1.8, 9.6, '#dc2626');
+
+    // 4. Rear 360° Revolving Turntable Pedestal (Поворотное основание башни АЛ-30 с гидроцилиндрами подъёма и креслом оператора)
+    const turntableX = bodyX1 + Math.max(9.0, bodyLen * 0.26);
+    drawDeformedCircle(turntableX, 0, 7.6, '#1e293b', '#475569', 0.9);
+    drawDeformedCircle(turntableX, 0, 5.8, '#334155');
+    drawDeformedCircle(turntableX, 0, 3.2, '#dc2626');
+    // Operator control seat & console on left of turntable
+    drawDeformedRect(turntableX - 2.6, -7.2, 4.4, 2.8, '#0f172a');
+    drawDeformedRect(turntableX + 1.2, -6.8, 1.2, 2.0, '#38bdf8'); // Control instrument panel
+    // Twin hydraulic elevation cylinders (гидроцилиндры подъёма пакета колен)
+    drawDeformedRect(turntableX - 1.0, -4.2, 6.5, 1.2, '#cbd5e1');
+    drawDeformedRect(turntableX - 1.0, 3.0, 6.5, 1.2, '#cbd5e1');
+
+    // 5. 4-Section Telescopic Steel Lattice Aerial Ladder Boom (Пакет из 4 стальных ферменных колен стрелы 30 м)
+    const ladderX1 = turntableX - 4.8;
+    const ladderX2 = Math.min(halfL - fc + 0.6, cabinX + cabinL * 0.48);
+    const ladderL = ladderX2 - ladderX1;
+    const outerW = 7.8;
+    const innerW = 4.8;
+    // Subtle dark backing under lattice truss for depth over cab roof
+    drawDeformedRect(ladderX1, -outerW / 2, ladderL, outerW, 'rgba(15, 23, 42, 0.55)');
+    // Outer base boom rails (1st & 2nd sections)
+    drawDeformedRect(ladderX1, -outerW / 2, ladderL, 1.05, '#f1f5f9');
+    drawDeformedRect(ladderX1, outerW / 2 - 1.05, ladderL, 1.05, '#f1f5f9');
+    // Inner nested telescopic sections (3rd & 4th sections)
+    drawDeformedRect(ladderX1 + 3.0, -innerW / 2, ladderL - 4.0, 0.75, '#cbd5e1');
+    drawDeformedRect(ladderX1 + 3.0, innerW / 2 - 0.75, ladderL - 4.0, 0.75, '#cbd5e1');
+    // Transverse climbing rungs & diagonal Warren truss side bracing
+    for (let lx = ladderX1 + 2.2; lx < ladderX2 - 1.8; lx += 3.0) {
+      drawDeformedLine(lx, -outerW / 2 + 0.5, lx, outerW / 2 - 0.5, '#e2e8f0', 0.9);
+      drawDeformedLine(lx, -outerW / 2 + 0.5, lx + 2.8, -innerW / 2 + 0.4, '#94a3b8', 0.65);
+      drawDeformedLine(lx, outerW / 2 - 0.5, lx + 2.8, innerW / 2 - 0.4, '#94a3b8', 0.65);
+    }
+    // Red safety tip markers on boom head pulleys
+    drawDeformedRect(ladderX2 - 2.2, -outerW / 2 - 0.2, 2.2, 1.3, '#ef4444');
+    drawDeformedRect(ladderX2 - 2.2, outerW / 2 - 1.1, 2.2, 1.3, '#ef4444');
+
+    // Folded Rescue Cage / Cradle at Ladder Tip (Спасательная люлька на вершине стрелы)
+    const basketX = ladderX2 - 0.4;
+    const basketW = 8.4;
+    drawDeformedRect(basketX - 2.8, -basketW / 2, 3.6, basketW, '#1e293b');
+    drawDeformedLine(basketX - 2.8, -basketW / 2, basketX + 0.8, -basketW / 2, '#f8fafc', 1.0);
+    drawDeformedLine(basketX + 0.8, -basketW / 2, basketX + 0.8, basketW / 2, '#f8fafc', 1.0);
+    drawDeformedLine(basketX + 0.8, basketW / 2, basketX - 2.8, basketW / 2, '#f8fafc', 1.0);
+    drawDeformedCircle(basketX + 0.4, -basketW * 0.32, 0.85, '#fef08a'); // Floodlights
+    drawDeformedCircle(basketX + 0.4, basketW * 0.32, 0.85, '#fef08a');
+  }
+
+  // --- FIRE RESCUE (АВАРИЙНО-СПАСАТЕЛЬНЫЙ АВТОМОБИЛЬ АСА-20 МЧС С ТЕЛЕСКОПИЧЕСКОЙ СВЕТОВОЙ БАШНЕЙ) ---
+  else if (effectiveType === 'fire_rescue') {
+    const cabBackX = cabinX - cabinL / 2;
+    if (!resolvedTruck) {
+      const bumpX = halfL - fc;
+      drawDeformedRect(bumpX - 1, -halfW - 0.5, 3.5, halfW * 2 + 1, '#cbd5e1');
+      drawDeformedRect(cabBackX, -halfW + 0.5, cabinL, halfW * 2 - 1, '#b91c1c');
+    }
+
+    // Front Bumper Heavy Electric Winch (Передняя силовая лебёдка самовытаскивания АСА)
+    const bumpFrontX = halfL - fc + 0.3;
+    drawDeformedRect(bumpFrontX - 0.6, -2.8, 1.8, 5.6, '#0f172a');
+    drawDeformedRect(bumpFrontX - 0.2, -1.8, 1.0, 3.6, '#64748b'); // Steel wire rope drum
+    drawDeformedCircle(bumpFrontX + 1.1, 0, 0.65, '#facc15'); // Tow hook clevis
+
+    // 1. High-Cube Technical Rescue Box Body (Высокий кузов-фургон АСА-20 строго позади кабины)
+    const bodyX1 = -halfL + rc + 1.4;
+    const bodyX2 = cabBackX - 0.8;
+    const bodyLen = bodyX2 - bodyX1;
+    const bodyW = halfW * 2 - 1.2;
+    drawDeformedRect(bodyX1, -bodyW / 2, bodyLen, bodyW, '#dc2626');
+    drawDeformedLine(bodyX1, -bodyW / 2, bodyX2, -bodyW / 2, '#7f1d1d', 1.2);
+    drawDeformedLine(bodyX2, -bodyW / 2, bodyX2, bodyW / 2, '#7f1d1d', 1.2);
+    drawDeformedLine(bodyX2, bodyW / 2, bodyX1, bodyW / 2, '#7f1d1d', 1.2);
+    drawDeformedLine(bodyX1, bodyW / 2, bodyX1, -bodyW / 2, '#7f1d1d', 1.2);
+
+    // МЧС России Tri-Color Livery: White & Bright Orange-Yellow Reflective Stripes along flanks
+    drawDeformedRect(bodyX1 + 0.5, -bodyW / 2 + 0.25, bodyLen - 1.0, 1.2, '#f8fafc');
+    drawDeformedRect(bodyX1 + 0.5, -bodyW / 2 + 1.45, bodyLen - 1.0, 0.85, '#f97316');
+    drawDeformedRect(bodyX1 + 0.5, bodyW / 2 - 1.45, bodyLen - 1.0, 1.2, '#f8fafc');
+    drawDeformedRect(bodyX1 + 0.5, bodyW / 2 - 2.30, bodyLen - 1.0, 0.85, '#f97316');
+
+    // 4 Wide Anodized Aluminum Roller Shutters per side (8 просторных отсеков гидравлического аварийно-спасательного инструмента ГАСИ)
+    const shutterCount = 4;
+    const shutterSpan = (bodyLen - 2.8) / shutterCount;
+    for (let s = 0; s < shutterCount; s++) {
+      const sx = bodyX1 + 1.4 + s * shutterSpan;
+      const sw = shutterSpan - 1.1;
+      drawDeformedRect(sx, -bodyW / 2 + 2.3, sw, 2.1, '#cbd5e1');
+      drawDeformedRect(sx, bodyW / 2 - 4.4, sw, 2.1, '#cbd5e1');
+      for (let lx = sx + 1.0; lx < sx + sw - 0.6; lx += 1.5) {
+        drawDeformedLine(lx, -bodyW / 2 + 2.45, lx, -bodyW / 2 + 4.25, '#64748b', 0.55);
+        drawDeformedLine(lx, bodyW / 2 - 4.25, lx, bodyW / 2 - 2.45, '#64748b', 0.55);
+      }
+      // Upper LED scene floodlights above each compartment
+      drawDeformedRect(sx + sw * 0.25, -bodyW / 2 + 0.05, sw * 0.5, 0.4, '#e0f2fe');
+      drawDeformedRect(sx + sw * 0.25, bodyW / 2 - 0.45, sw * 0.5, 0.4, '#e0f2fe');
+    }
+
+    // 2. Non-Slip Aluminum Checkerplate Roof Deck & Equipment Storage Boxes
+    const roofX1 = bodyX1 + 1.8;
+    const roofX2 = bodyX2 - 1.6;
+    const roofLen = roofX2 - roofX1;
+    const roofW = bodyW - 8.8;
+    drawDeformedRect(roofX1, -roofW / 2, roofLen, roofW, '#94a3b8');
+    drawDeformedRect(roofX1 + 0.4, -roofW / 2 + 0.4, roofLen - 0.8, roofW - 0.8, '#cbd5e1');
+    for (let rx = roofX1 + 2.5; rx < roofX2 - 1.5; rx += 3.2) {
+      drawDeformedLine(rx, -roofW / 2 + 0.5, rx, roofW / 2 - 0.5, '#94a3b8', 0.6);
+    }
+
+    // Diesel 380V Power Generator Module (Дизель-генераторная установка с выхлопным патрубком)
+    const genL = Math.min(9.5, roofLen * 0.34);
+    drawDeformedRect(roofX1 + 1.2, -roofW / 2 + 0.7, genL, roofW * 0.44, '#f59e0b');
+    drawDeformedRect(roofX1 + 2.0, -roofW / 2 + 1.2, genL - 1.6, roofW * 0.22, '#1e293b'); // Cooling louver grille
+    drawDeformedCircle(roofX1 + genL - 0.4, -roofW * 0.16, 0.65, '#0f172a');
+
+    // Heavy Rescue Equipment Coffins, Folding Tripod & Orange Spineboard Stretcher
+    drawDeformedRect(roofX1 + 1.2, 0.6, genL, roofW * 0.42, '#334155');
+    drawDeformedRect(roofX1 + genL + 2.0, -roofW / 2 + 0.8, Math.max(5.0, roofLen * 0.28), 2.4, '#ea580c'); // Orange spineboard
+
+    // 3. Telescopic Pneumatic Floodlight Mast with Quad 1000W LED Projector Array (Световая башня АСА)
+    const mastX = roofX2 - Math.min(6.0, roofLen * 0.24);
+    drawDeformedCircle(mastX, 0, 3.6, '#0f172a', '#475569', 0.7);
+    drawDeformedCircle(mastX, 0, 2.1, '#cbd5e1');
+    // 4 directional halogen/LED floodlight projector heads
+    drawDeformedRect(mastX - 1.8, -4.0, 3.6, 1.5, '#f8fafc');
+    drawDeformedRect(mastX - 1.8, 2.5, 3.6, 1.5, '#f8fafc');
+    drawDeformedRect(mastX - 4.0, -1.8, 1.5, 3.6, '#f8fafc');
+    drawDeformedRect(mastX + 2.5, -1.8, 1.5, 3.6, '#f8fafc');
+    drawDeformedCircle(mastX, 0, 0.85, '#eab308');
+
+    // Rear Roof Access Ladder & Twin Blue Strobe Beacons
+    drawDeformedRect(bodyX1 - 0.8, -2.0, 0.9, 4.0, '#cbd5e1');
+    drawDeformedCircle(bodyX1 + 0.9, -bodyW / 2 + 1.4, 0.95, '#2563eb');
+    drawDeformedCircle(bodyX1 + 0.9, bodyW / 2 - 1.4, 0.95, '#2563eb');
+  }
+
   // --- STANDARD CITY BUS ---
-  if (car.type === 'bus') {
+  else if (car.type === 'bus') {
     if (car.isPlayerInsideSaloon) {
       // =======================================================================
       // --- REALISTIC BUS INTERIOR CUTAWAY (АНАТОМИЧЕСКИЙ СРЕЗ АВТОБУСА) ---

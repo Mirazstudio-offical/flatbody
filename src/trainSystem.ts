@@ -38,8 +38,17 @@ export interface TrainConsist {
 export class TrainSystem {
   private static consists: TrainConsist[] = [];
   private static initialized: boolean = false;
+  private static initializedWorld: GameWorld | null = null;
   private static crossingBellTimer: number = 0;
   private static gameElapsedTime: number = 0;
+
+  public static reset(): void {
+    this.consists = [];
+    this.initialized = false;
+    this.initializedWorld = null;
+    this.crossingBellTimer = 0;
+    this.gameElapsedTime = 0;
+  }
 
   public static isHeadCar(carId: string): boolean {
     return this.consists.some(c => c.headCarId === carId);
@@ -67,6 +76,7 @@ export class TrainSystem {
     if (!hasRails && !(world.trainSchedules && world.trainSchedules.length > 0)) {
       this.consists = [];
       this.initialized = true;
+      this.initializedWorld = world;
       return;
     }
 
@@ -74,6 +84,7 @@ export class TrainSystem {
     if (world.trainSchedules && world.trainSchedules.length > 0) {
       this.initFromSchedules(world);
       this.initialized = true;
+      this.initializedWorld = world;
       return;
     }
 
@@ -123,6 +134,7 @@ export class TrainSystem {
     ];
 
     this.initialized = true;
+    this.initializedWorld = world;
   }
 
   /**
@@ -949,7 +961,7 @@ export class TrainSystem {
     playerObj?: Player,
     options?: { skipVehicleCollisions?: boolean }
   ): void {
-    if (!this.initialized) {
+    if (!this.initialized || this.initializedWorld !== world) {
       this.init(world);
     }
 

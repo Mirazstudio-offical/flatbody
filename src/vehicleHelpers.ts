@@ -363,7 +363,7 @@ export function ensureVehicleFluidTank(car: Vehicle): FluidStorageTank | undefin
     }
     const bId = resolvedTruck?.body.id;
     const isWaterTruck = resolvedTruck
-      ? (bId === 'body_tanker_water' || bId === 'body_vacuum_ko503' || bId === 'body_vacuum_twin_ko505' || bId === 'body_vacuum_sludge_ko505' || bId === 'body_vacuum_kombi_ko560')
+      ? (bId === 'body_tanker_water' || bId === 'body_fire_pumper' || bId === 'body_vacuum_ko503' || bId === 'body_vacuum_twin_ko505' || bId === 'body_vacuum_sludge_ko505' || bId === 'body_vacuum_kombi_ko560')
       : (car.type === 'truck_water');
     if (isWaterTruck || car.type === 'trailer_barrel' || car.type === 'trailer_vacuum') {
       if (car.fluidTank.hasWaterHose === undefined) {
@@ -437,6 +437,16 @@ export function getVehicleWaterHoseAnchor(car: Vehicle): { x: number; y: number 
     // Rear ANM-53 brass receiving snout nozzle at rear bottom of the vacuum cistern / twin-tank collector
     const localX = -halfL - 1.1;
     const localY = 0;
+    return {
+      x: car.x + cosA * localX - sinA * localY,
+      y: car.y + sinA * localX + cosA * localY
+    };
+  }
+
+  if (bodyId === 'body_fire_pumper') {
+    // Rear pump compartment PN-40UV coupling (back right side of fire engine superstructure)
+    const localX = -halfL - 1.2;
+    const localY = halfW * 0.45;
     return {
       x: car.x + cosA * localX - sinA * localY,
       y: car.y + sinA * localX + cosA * localY

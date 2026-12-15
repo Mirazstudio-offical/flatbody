@@ -1538,7 +1538,9 @@ export const CarDealershipModal: React.FC<Props> = ({
           renderTruckFifthWheelCoupling(vCtx, resolvedTruck);
         }
         const cabRearX = cabinDim.cabinX - cabinDim.cabinL * 0.5 - 0.4;
-        const cabShellColor = dummyCar.color;
+        const bId = resolvedTruck.body.id;
+        const isFireBody = bId === 'body_fire_pumper' || bId === 'body_fire_ladder' || bId === 'body_fire_rescue';
+        const cabShellColor = isFireBody ? '#dc2626' : dummyCar.color;
 
         ctx.save();
         ctx.beginPath();

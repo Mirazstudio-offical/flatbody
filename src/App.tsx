@@ -1425,6 +1425,8 @@ export default function App() {
     resetFurnitureStorages();
     TaxiFleetSystem.getInstance().resetState();
     resetActiveWorldPhoneNotes();
+    TrainSystem.reset();
+    RailwaySignalingSystem.reset();
   };
 
   // Load saves list from IndexedDB (with automatic legacy localStorage migration) on mount
