@@ -148,6 +148,7 @@ import { getEffectiveWeatherWeights } from './weatherTransition';
 import { densifyBasePolyForSoftbody, mapPolyToDeformVerts } from './softbodyPolyMap';
 import { renderSoftbodyMeshOverlay } from './softbodyOverlay';
 import { getDisplaySettings } from './displaySettings';
+import { isUrbanRoad } from './roadShoulders';
 import {
   classifyTreeSpecies,
   computeSunShadowState,
@@ -1697,7 +1698,10 @@ export class GameRenderer {
             nightAlpha
           );
           this.renderUnderVehicleParticles(this.capParticles(world.particles), world.cleanMode);
-          this.renderVehicles(visibleVehicles, nightAlpha, camera.gridMode);
+          this.renderVehicles(visibleVehicles, nightAlpha, camera.gridMode, player);
+          // Second vehicle pass (cabins, hoods, dump/cargo bodies, roof attachments). Without it the
+          // window view shows trucks as a bare chassis frame while the street view shows them whole.
+          this.renderVehicleCabins(visibleVehicles, nightAlpha, camera.gridMode, player);
           this.renderTreesAndTallProps(vpTrees, vpProps, sMinX, sMinY, sMaxX, sMaxY, nightAlpha, world.calendar?.season, world);
           this.renderActiveWorldFires(
             world,
@@ -2141,7 +2145,7 @@ export class GameRenderer {
     for (const road of roads) {
       if (road.isRoundabout) continue;
       const isCountry = road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 || (road.curvePoints && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200));
-      if (!isCountry) continue;
+      if (!isCountry || isUrbanRoad(road, world.sidewalks)) continue;
 
       const isHighway = road.width >= 120;
       const shoulderW = isHighway ? 38 : 28; // Realistic wide shoulder ~2.5 - 3.5m in scale
@@ -3648,7 +3652,7 @@ export class GameRenderer {
       // 1. Gravel Shoulders along Country Highways
       if (!road.isDirt && !road.isGravel) {
         const isCountryRoad = road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5500 || road.x2 > 5500 || road.x1 < 2000;
-        if (isCountryRoad) {
+        if (isCountryRoad && !isUrbanRoad(road, world.sidewalks)) {
           const isHoriz = road.direction === 'horizontal';
           const halfW = road.width / 2;
           const shoulderW = 10;

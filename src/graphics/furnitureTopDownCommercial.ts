@@ -1302,6 +1302,175 @@ export function renderCommercialFurniture(
     }
 
     // =========================================================================
+    // 23a. AUTO SERVICE: FOUR-POST CAR LIFT (drive-on runways, corner posts, wheel stops)
+    // =========================================================================
+    case 'car_lift': {
+      // Hazard-striped bay outline painted on the concrete floor
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+      ctx.fillRect(-hw, -hh, w, h);
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([2.2, 1.6]);
+      ctx.strokeRect(-hw + 0.4, -hh + 0.4, w - 0.8, h - 0.8);
+      ctx.setLineDash([]);
+
+      // Two drive-on runways along the length of the bay
+      const rwH = h * 0.24;
+      const rwL = w * 0.84;
+      for (const ry of [-h * 0.27, h * 0.27]) {
+        drawRectContactShadow(ctx, -rwL / 2, ry - rwH / 2, rwL, rwH, 0.8, 1.2);
+        drawBrushedMetal(ctx, -rwL / 2, ry - rwH / 2, rwL, rwH, '#64748b', 0.5, false);
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+        ctx.lineWidth = 0.3;
+        for (let rx = -rwL / 2 + 1.6; rx < rwL / 2 - 1; rx += 2.4) {
+          ctx.beginPath();
+          ctx.moveTo(rx, ry - rwH / 2 + 0.4);
+          ctx.lineTo(rx, ry + rwH / 2 - 0.4);
+          ctx.stroke();
+        }
+        // Wheel stop at the front end (+x)
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(rwL / 2 - 2.4, ry - rwH / 2 + 0.3, 1.1, rwH - 0.6);
+        // Approach ramp at the rear end (-x)
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.35)';
+        ctx.fillRect(-rwL / 2, ry - rwH / 2, 2.2, rwH);
+      }
+
+      // Cross beam between the runways
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-w * 0.1, -h * 0.27, 1.6, h * 0.54);
+
+      // Four corner posts with yellow safety caps
+      for (const [px, py] of [
+        [-w * 0.34, -hh + 1.7],
+        [w * 0.30, -hh + 1.7],
+        [-w * 0.34, hh - 1.7],
+        [w * 0.30, hh - 1.7],
+      ]) {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(px - 1.7, py - 1.7, 3.4, 3.4);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(px - 1.2, py - 1.2, 2.4, 2.4);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 0.3;
+        ctx.strokeRect(px - 1.2, py - 1.2, 2.4, 2.4);
+      }
+
+      // Control column with a green status lamp
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-hw + 0.9, hh - 4.2, 3.2, 3.2);
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(-hw + 2.5, hh - 2.6, 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      return true;
+    }
+
+    // =========================================================================
+    // 23b. AUTO SERVICE: MECHANIC WORKBENCH (vise, pegboard of hand tools, red toolbox)
+    // =========================================================================
+    case 'tool_bench': {
+      drawRectContactShadow(ctx, -hw, -hh, w, h, 0.9, 1.2);
+      drawBrushedMetal(ctx, -hw, -hh, w, h, '#475569', 0.5, false);
+      // Pegboard strip along the back edge with hung tools
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-hw + 0.4, -hh + 0.4, w - 0.8, Math.max(1.4, h * 0.26));
+      const toolCols = ['#ef4444', '#facc15', '#38bdf8', '#e2e8f0', '#f97316'];
+      let ti = 0;
+      for (let tx = -hw + 1.4; tx < hw - 1.2; tx += 2.1) {
+        ctx.fillStyle = toolCols[ti++ % toolCols.length];
+        ctx.fillRect(tx, -hh + 0.8, 0.9, Math.max(0.8, h * 0.18));
+      }
+      // Bench vise at the left end
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-hw + 1.2, -hh + h * 0.4, 3.4, h * 0.38);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-hw + 4.6, -hh + h * 0.52, 1.6, 0.7);
+      // Red rolling toolbox at the right end
+      const bx = hw - 9.2;
+      ctx.fillStyle = '#b91c1c';
+      rr(ctx, bx, -hh + h * 0.4, 7.6, h * 0.46, 0.4);
+      ctx.fill();
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(bx + 0.5, -hh + h * 0.4 + h * 0.2, 6.6, 0.4);
+      // Loose wrench lying on the bench
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(-hw + w * 0.38, -hh + h * 0.66);
+      ctx.lineTo(-hw + w * 0.38 + 6, -hh + h * 0.55);
+      ctx.stroke();
+      return true;
+    }
+
+    // =========================================================================
+    // 23c. AUTO SERVICE: TIRE RACK (row of stacked tires on a steel frame)
+    // =========================================================================
+    case 'tire_rack': {
+      drawRectContactShadow(ctx, -hw, -hh, w, h, 0.9, 1.2);
+      drawBrushedMetal(ctx, -hw, -hh, w, h, '#334155', 0.5, false);
+      const tr = Math.max(2, Math.min(h / 2 - 0.5, 5.2));
+      const count = Math.max(1, Math.floor((w - 1) / (tr * 2)));
+      const gap = (w - count * tr * 2) / (count + 1);
+      for (let i = 0; i < count; i++) {
+        const cx = -hw + gap * (i + 1) + tr * (2 * i + 1);
+        drawEllipseContactShadow(ctx, cx + 0.3, 0.4, tr, tr, 1.1);
+        ctx.fillStyle = '#0b0f19';
+        ctx.beginPath();
+        ctx.arc(cx, 0, tr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#1f2937';
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.arc(cx, 0, tr * 0.82, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(cx, 0, tr * 0.46, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.arc(cx, 0, tr * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return true;
+    }
+
+    // =========================================================================
+    // 23d. AUTO SERVICE: OIL DRUMS (row of steel barrels with bung caps)
+    // =========================================================================
+    case 'oil_drum': {
+      const dr = Math.max(2, Math.min(minD / 2, 4.4));
+      const along = w >= h;
+      const n = Math.max(1, Math.floor((along ? w : h) / (dr * 2)));
+      const span = n * dr * 2;
+      for (let i = 0; i < n; i++) {
+        const off = -span / 2 + dr + i * dr * 2;
+        const cx = along ? off : 0;
+        const cy = along ? 0 : off;
+        drawEllipseContactShadow(ctx, cx + 0.3, cy + 0.4, dr, dr, 1.2);
+        const dg = ctx.createRadialGradient(cx - dr * 0.3, cy - dr * 0.3, dr * 0.1, cx, cy, dr);
+        dg.addColorStop(0, shade(f.color || '#1d4ed8', 0.3));
+        dg.addColorStop(1, shade(f.color || '#1d4ed8', -0.35));
+        ctx.fillStyle = dg;
+        ctx.beginPath();
+        ctx.arc(cx, cy, dr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.7)';
+        ctx.lineWidth = 0.35;
+        ctx.beginPath();
+        ctx.arc(cx, cy, dr * 0.78, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(cx + dr * 0.32, cy - dr * 0.1, dr * 0.17, 0, Math.PI * 2);
+        ctx.arc(cx - dr * 0.1, cy + dr * 0.38, dr * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return true;
+    }
+
+    // =========================================================================
     // 24. LUXURY SHOWROOM CAR PODIUM (Exact Top-Down Turntable & Sports Coupe)
     // =========================================================================
     case 'car_podium': {

@@ -514,6 +514,81 @@ class SoundEngine {
     } catch {}
   }
 
+  // --- BUILDING DOOR (LATCH CLACK + HINGE CREAK + SOFT WOODEN THUD) ---
+  // Deliberately distinct from playCarDoor(): no metallic panel ring, a short hinge creak
+  // and a duller, wood-and-frame thud with a little air noise.
+  public playBuildingDoor() {
+    if (!this.ctx || this.isMuted) return;
+    try {
+      const now = this.ctx.currentTime;
+
+      // Layer 1: lock latch click (short, mid-pitched, square-ish)
+      const latchOsc = this.ctx.createOscillator();
+      const latchGain = this.ctx.createGain();
+      latchOsc.type = 'square';
+      latchOsc.frequency.setValueAtTime(900, now);
+      latchOsc.frequency.exponentialRampToValueAtTime(520, now + 0.012);
+      latchGain.gain.setValueAtTime(0.07, now);
+      latchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.02);
+      latchOsc.connect(latchGain);
+      latchGain.connect(this.ctx.destination);
+      latchOsc.start(now);
+      latchOsc.stop(now + 0.025);
+
+      // Layer 2: hinge creak (band-passed sawtooth sweeping up)
+      const creakOsc = this.ctx.createOscillator();
+      const creakFilter = this.ctx.createBiquadFilter();
+      const creakGain = this.ctx.createGain();
+      creakOsc.type = 'sawtooth';
+      creakOsc.frequency.setValueAtTime(180, now + 0.02);
+      creakOsc.frequency.linearRampToValueAtTime(260, now + 0.16);
+      creakFilter.type = 'bandpass';
+      creakFilter.frequency.setValueAtTime(700, now);
+      creakFilter.Q.setValueAtTime(6, now);
+      creakGain.gain.setValueAtTime(0.0001, now + 0.02);
+      creakGain.gain.linearRampToValueAtTime(0.05, now + 0.07);
+      creakGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      creakOsc.connect(creakFilter);
+      creakFilter.connect(creakGain);
+      creakGain.connect(this.ctx.destination);
+      creakOsc.start(now + 0.02);
+      creakOsc.stop(now + 0.19);
+
+      // Layer 3: door meeting the frame (low wooden thud + filtered noise)
+      const thudOsc = this.ctx.createOscillator();
+      const thudGain = this.ctx.createGain();
+      thudOsc.type = 'sine';
+      thudOsc.frequency.setValueAtTime(110, now + 0.17);
+      thudOsc.frequency.exponentialRampToValueAtTime(48, now + 0.3);
+      thudGain.gain.setValueAtTime(0.0001, now + 0.17);
+      thudGain.gain.linearRampToValueAtTime(0.3, now + 0.175);
+      thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      thudOsc.connect(thudGain);
+      thudGain.connect(this.ctx.destination);
+      thudOsc.start(now + 0.17);
+      thudOsc.stop(now + 0.33);
+
+      const noiseLen = Math.floor(this.ctx.sampleRate * 0.12);
+      const noiseBuf = this.ctx.createBuffer(1, noiseLen, this.ctx.sampleRate);
+      const nd = noiseBuf.getChannelData(0);
+      for (let i = 0; i < noiseLen; i++) nd[i] = Math.random() * 2 - 1;
+      const noiseSrc = this.ctx.createBufferSource();
+      const noiseFilter = this.ctx.createBiquadFilter();
+      const noiseGain = this.ctx.createGain();
+      noiseSrc.buffer = noiseBuf;
+      noiseFilter.type = 'lowpass';
+      noiseFilter.frequency.setValueAtTime(500, now);
+      noiseGain.gain.setValueAtTime(0.0001, now + 0.17);
+      noiseGain.gain.linearRampToValueAtTime(0.14, now + 0.175);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
+      noiseSrc.connect(noiseFilter);
+      noiseFilter.connect(noiseGain);
+      noiseGain.connect(this.ctx.destination);
+      noiseSrc.start(now + 0.17);
+      noiseSrc.stop(now + 0.29);
+    } catch {}
+  }
+
   // --- CAR HOOD OPEN (LATCH POP + HINGE LIFT + PROP ROD SEAT) ---
   public playHoodOpen() {
     if (!this.ctx || this.isMuted) return;

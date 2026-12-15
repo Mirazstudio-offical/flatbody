@@ -117,8 +117,8 @@ export const SPAWN_LOCATIONS: SpawnLocation[] = [
     id: 'auto_service_pitstop',
     name: 'PIT-STOP Auto Repair Service',
     nameRu: 'Автотехцентр "PIT-STOP" & Тюнинг',
-    x: 2400,
-    y: 3500,
+    x: 3363,
+    y: 2160,
     description: 'СТО, ремонт двигателя, замена жидкостей, шин и покупка автозапчастей',
     icon: <Wrench className="w-7 h-7 text-amber-500" />,
     category: 'city'

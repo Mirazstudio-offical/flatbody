@@ -94,8 +94,8 @@ export const TAXI_CITY_LOCATIONS: TaxiLocationPoint[] = [
   {
     id: 'loc_railway_station',
     name: 'Ж/Д Вокзал «Станция Степная»',
-    x: 11120,
-    y: 5640,
+    x: 11180,
+    y: 8500,
     description: 'Главный привокзальный комплекс и платформы РЖД'
   },
   {
@@ -109,92 +109,85 @@ export const TAXI_CITY_LOCATIONS: TaxiLocationPoint[] = [
     id: 'loc_car_dealership',
     name: 'Автосалон «Премиум Авто»',
     x: 252,
-    y: 5600,
+    y: 5925,
     description: 'Официальный шоурум и выставочная парковка'
   },
   {
     id: 'loc_central_park',
     name: 'Центральный Парк (Сквер)',
-    x: 4400,
-    y: 2400,
-    description: 'Прогулочная аллея у фонтана и сквер'
+    x: 4415,
+    y: 2895,
+    description: 'Площадь с фонтаном и памятником'
   },
   {
     id: 'loc_downtown_plaza',
-    name: 'Деловой Центр «Плаза»',
-    x: 4000,
-    y: 2000,
-    description: 'Высотные офисы, банки и бизнес-центр'
+    name: 'Бизнес-центр на Деловой улице',
+    x: 5014,
+    y: 2830,
+    description: 'Офисные башни и банки'
   },
   {
     id: 'loc_residential_courtyard',
     name: 'Жилой Двор (Многоэтажки)',
-    x: 2750,
-    y: 2400,
-    description: 'Подъезды жилого массива и дворовая стоянка'
+    x: 2800,
+    y: 2780,
+    description: 'Двор панельных домов и дворовая стоянка'
   },
   {
     id: 'loc_industrial_hub',
     name: 'Промзона (Грузовой терминал)',
-    x: 6400,
-    y: 1030,
-    description: 'Логистические склады и ангары'
+    x: 6800,
+    y: 1025,
+    description: 'Логистические склады и терминал'
   },
   {
     id: 'loc_pitstop_service',
     name: 'Автотехцентр «PIT-STOP»',
-    x: 2400,
-    y: 3500,
-    description: 'Круглосуточная СТО и магазин автозапчастей'
+    x: 3363,
+    y: 2160,
+    description: 'Автосервис и магазин автозапчастей'
   },
   {
     id: 'loc_hospital',
-    name: 'Городская Больница №1',
-    x: 4000,
-    y: 2200,
+    name: 'Городская Клиническая Больница №1',
+    x: 3525,
+    y: 1440,
     description: 'Приемный покой и травматологическое отделение'
   },
   {
-    id: 'loc_supermarket_sputnik',
-    name: 'Супермаркет «Спутник 24/7»',
-    x: 3442,
-    y: 2685,
-    description: 'Торговый центр и продуктовый супермаркет'
+    id: 'loc_mall',
+    name: 'Торговый центр',
+    x: 3585,
+    y: 3095,
+    description: 'Крупный торговый комплекс с магазинами'
   },
   {
-    id: 'loc_furniture_comfort',
-    name: 'Мебельный Центр «Комфорт»',
-    x: 3650,
-    y: 2955,
-    description: 'Товары для дома и интерьерный молл'
+    id: 'loc_supermarket_pyaterochka',
+    name: 'Супермаркет «Пятёрочка 24/7»',
+    x: 7611,
+    y: 3590,
+    description: 'Круглосуточный продуктовый супермаркет'
   },
   {
-    id: 'loc_pizzeria',
-    name: 'Пиццерия «Пицца-Империя»',
-    x: 3728,
-    y: 2685,
-    description: 'Ресторан итальянской кухни и пиццы'
+    id: 'loc_cafe_cofix',
+    name: 'Кафе & Пекарня «Cofix & Bakery»',
+    x: 4415,
+    y: 3535,
+    description: 'Кофейня и свежая выпечка'
   },
   {
-    id: 'loc_gas_station_prime',
-    name: 'АЗС «ПраймНефть»',
-    x: 4300,
-    y: 3300,
-    description: 'Заправочный комплекс и круглосуточный минимаркет'
+    id: 'loc_gas_station_magistral',
+    name: 'АЗС «Нефть-Магистраль 24/7»',
+    x: 5350,
+    y: 5185,
+    description: 'Заправка и круглосуточный магазин'
   },
   {
-    id: 'loc_gas_station_transit',
-    name: 'АЗС «Транзит-Степь»',
-    x: 5160,
-    y: 5160,
-    description: 'Топливный терминал на выезде из города'
-  },
-  {
-    id: 'loc_pharmacy_pulse',
-    name: 'Аптека «Пульс 24»',
-    x: 3950,
-    y: 2150,
-    description: 'Дежурная круглосуточная аптека'
+    id: 'loc_pharmacy_366',
+    name: 'Аптека «36.6» (Западный филиал)',
+    x: 1200,
+    y: 3435,
+    description: 'Аптека и товары для здоровья'
   }
 ];
 
