@@ -3662,36 +3662,35 @@ export default function App() {
     }
   };
 
-  // What running mods may do to the game. Rebuilt every render; the proxy below always calls the latest one.
+  // Live objects behind `game.core`. Rebuilt every render so the handlers are current; refs are read and written through accessors.
+  const modNative: Record<string, unknown> = {
+    get world() { return worldRef.current; },
+    set world(v) { worldRef.current = v as typeof worldRef.current; },
+    get player() { return playerRef.current; },
+    set player(v) { playerRef.current = v as typeof playerRef.current; },
+    get camera() { return cameraRef.current; },
+    set camera(v) { cameraRef.current = v as typeof cameraRef.current; },
+    get input() { return inputRef.current; },
+    set input(v) { inputRef.current = v as typeof inputRef.current; },
+    get calendar() { return calendarRef.current; },
+    get weather() { return weatherRef.current; },
+    get timeHour() { return timeHourRef.current; },
+    get activeWorld() { return activeWorldRef.current; },
+    items: ITEM_CATALOG,
+    vehicles: CAR_CONFIGS,
+    setWeather,
+    setTimeHour,
+    setIsInVehicle,
+    setTrafficCount,
+    setPedCount,
+    handleSpawnVehicleDirectly,
+    addItemToPlayer,
+    createItem
+  };
+
+  // What running mods may do to the game. The proxy below always calls the latest one.
   const modHostImpl: ModHost = {
-    roots: () => ({
-      world: worldRef.current,
-      player: playerRef.current,
-      camera: cameraRef.current,
-      input: inputRef.current,
-      items: ITEM_CATALOG,
-      vehicles: CAR_CONFIGS
-    }),
-    native: () => ({
-      world: worldRef.current,
-      player: playerRef.current,
-      camera: cameraRef.current,
-      input: inputRef.current,
-      calendar: calendarRef.current,
-      weather: weatherRef.current,
-      timeHour: timeHourRef.current,
-      items: ITEM_CATALOG,
-      vehicles: CAR_CONFIGS,
-      activeWorld: activeWorldRef.current,
-      setWeather,
-      setTimeHour,
-      setIsInVehicle,
-      setTrafficCount,
-      setPedCount,
-      handleSpawnVehicleDirectly,
-      addItemToPlayer,
-      createItem
-    }),
+    native: () => modNative,
     state: () => {
       const p = playerRef.current;
       const w = worldRef.current;
