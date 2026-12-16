@@ -3110,6 +3110,31 @@ export class GameRenderer {
       }
     }
 
+    // Centre lines and lane dividers stop at the edge of every intersection box (real road paint is never
+    // drawn through a junction): returns the pieces of [a, b] along the road axis that stay outside the boxes.
+    const paintSpans = (isHorizRoad: boolean, a: number, b: number, lat: number): Array<[number, number]> => {
+      let spans: Array<[number, number]> = [[a, b]];
+      for (let i = 0; i < intersections.length; i++) {
+        const it = intersections[i];
+        const lo = isHorizRoad ? it.y - it.height / 2 : it.x - it.width / 2;
+        const hi = isHorizRoad ? it.y + it.height / 2 : it.x + it.width / 2;
+        if (lat < lo - 1 || lat > hi + 1) continue;
+        const cutA = isHorizRoad ? it.x - it.width / 2 : it.y - it.height / 2;
+        const cutB = isHorizRoad ? it.x + it.width / 2 : it.y + it.height / 2;
+        if (cutB <= a || cutA >= b) continue;
+        const next: Array<[number, number]> = [];
+        for (let k = 0; k < spans.length; k++) {
+          const [sa, sb] = spans[k];
+          if (cutB <= sa || cutA >= sb) { next.push(spans[k]); continue; }
+          if (cutA > sa) next.push([sa, cutA]);
+          if (cutB < sb) next.push([cutB, sb]);
+        }
+        spans = next;
+        if (spans.length === 0) break;
+      }
+      return spans;
+    };
+
     // Road Markings (Clean standard road paint: double yellow lines, dashed lane dividers, edge lines)
     for (const road of roads) {
       // Dirt roads and roundabouts do not use standard rectangular paint markings
@@ -3134,10 +3159,12 @@ export class GameRenderer {
             ctx.strokeStyle = '#eab308';
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(road.x1, road.y1 - 2);
-            ctx.lineTo(road.x2, road.y1 - 2);
-            ctx.moveTo(road.x1, road.y1 + 2);
-            ctx.lineTo(road.x2, road.y1 + 2);
+            for (const [sa, sb] of paintSpans(true, road.x1, road.x2, road.y1)) {
+              ctx.moveTo(sa, road.y1 - 2);
+              ctx.lineTo(sb, road.y1 - 2);
+              ctx.moveTo(sa, road.y1 + 2);
+              ctx.lineTo(sb, road.y1 + 2);
+            }
             ctx.stroke();
           }
         }
@@ -3150,10 +3177,12 @@ export class GameRenderer {
 
           const laneW = road.width / 4;
           ctx.beginPath();
-          ctx.moveTo(road.x1, road.y1 - laneW);
-          ctx.lineTo(road.x2, road.y1 - laneW);
-          ctx.moveTo(road.x1, road.y1 + laneW);
-          ctx.lineTo(road.x2, road.y1 + laneW);
+          for (const [sa, sb] of paintSpans(true, road.x1, road.x2, road.y1)) {
+            ctx.moveTo(sa, road.y1 - laneW);
+            ctx.lineTo(sb, road.y1 - laneW);
+            ctx.moveTo(sa, road.y1 + laneW);
+            ctx.lineTo(sb, road.y1 + laneW);
+          }
           ctx.stroke();
           ctx.setLineDash([]);
         }
@@ -3182,10 +3211,12 @@ export class GameRenderer {
             ctx.strokeStyle = '#eab308';
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(road.x1 - 2, road.y1);
-            ctx.lineTo(road.x1 - 2, road.y2);
-            ctx.moveTo(road.x1 + 2, road.y1);
-            ctx.lineTo(road.x1 + 2, road.y2);
+            for (const [sa, sb] of paintSpans(false, road.y1, road.y2, road.x1)) {
+              ctx.moveTo(road.x1 - 2, sa);
+              ctx.lineTo(road.x1 - 2, sb);
+              ctx.moveTo(road.x1 + 2, sa);
+              ctx.lineTo(road.x1 + 2, sb);
+            }
             ctx.stroke();
           }
         }
@@ -3197,10 +3228,12 @@ export class GameRenderer {
 
           const laneW = road.width / 4;
           ctx.beginPath();
-          ctx.moveTo(road.x1 - laneW, road.y1);
-          ctx.lineTo(road.x1 - laneW, road.y2);
-          ctx.moveTo(road.x1 + laneW, road.y1);
-          ctx.lineTo(road.x1 + laneW, road.y2);
+          for (const [sa, sb] of paintSpans(false, road.y1, road.y2, road.x1)) {
+            ctx.moveTo(road.x1 - laneW, sa);
+            ctx.lineTo(road.x1 - laneW, sb);
+            ctx.moveTo(road.x1 + laneW, sa);
+            ctx.lineTo(road.x1 + laneW, sb);
+          }
           ctx.stroke();
           ctx.setLineDash([]);
         }

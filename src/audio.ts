@@ -3675,8 +3675,13 @@ class SoundEngine {
       // --- PROCEDURAL WOODLAND BIO-ACOUSTICS ---
       const isDaytime = timeHour >= 5.0 && timeHour <= 20.5;
       const isDawnChorus = timeHour >= 5.0 && timeHour <= 9.5;
+      // A handful of street trees must not turn a city into a forest: wildlife calls need real woodland
+      // (wind and leaf rustle above still follow the lower density threshold).
+      const hasWoodland = clampedDensity >= 0.42;
 
-      if (isDaytime && !isWet) {
+      if (!hasWoodland) {
+        // no animal calls
+      } else if (isDaytime && !isWet) {
         // 1. Songbird melodic warbles (chaffinch, titmouse, thrush)
         this.forestBirdTimer -= safeDt * (isDawnChorus ? 1.5 : 1.0) * (0.6 + clampedDensity * 0.8);
         if (this.forestBirdTimer <= 0) {
