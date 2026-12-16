@@ -139,6 +139,7 @@ import { TerrainRenderer } from './terrainRenderer';
 import { RoofRenderer } from './roofRenderer';
 import {
   computeBuilding3DProjection,
+  type Building3DProjection,
   fillBuilding3DHull,
   sortBuildingsBackToFront,
   renderBuilding3DWalls,
@@ -7069,7 +7070,7 @@ export class GameRenderer {
       if (fadeAlpha >= 0.99) {
         drawGeneric(ctx);
       } else {
-        this.drawBuildingFaded(ctx, fadeAlpha, drawGeneric);
+        this.drawBuildingFaded(ctx, fadeAlpha, bld, proj, drawGeneric);
       }
     }
   }
@@ -7084,10 +7085,16 @@ export class GameRenderer {
     return next;
   }
 
-  /** Renders a whole building into a scratch layer and blends it back, so walls, roof and details fade together. */
+  /**
+   * Renders a building into a scratch layer and blends it back. Only the part leaning OUT over the ground
+   * becomes see-through; everything above the footprint stays opaque so the interior floors never show.
+   * Work is limited to the building's screen bounding box instead of the whole canvas.
+   */
   private drawBuildingFaded(
     ctx: CanvasRenderingContext2D,
     alpha: number,
+    bld: Building,
+    proj: Building3DProjection,
     draw: (c: CanvasRenderingContext2D) => void
   ) {
     const main = ctx.canvas;
@@ -7100,14 +7107,58 @@ export class GameRenderer {
     }
     const lc = layer.getContext('2d');
     if (!lc) { draw(ctx); return; }
+
+    const m = ctx.getTransform();
+    const pad = 12;
+    const xs = [proj.hx0 - pad, proj.hx1 + pad];
+    const ys = [proj.hy0 - pad, proj.hy1 + pad];
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (const wx of xs) {
+      for (const wy of ys) {
+        const px = m.a * wx + m.c * wy + m.e;
+        const py = m.b * wx + m.d * wy + m.f;
+        if (px < bx0) bx0 = px;
+        if (px > bx1) bx1 = px;
+        if (py < by0) by0 = py;
+        if (py > by1) by1 = py;
+      }
+    }
+    bx0 = Math.max(0, Math.floor(bx0));
+    by0 = Math.max(0, Math.floor(by0));
+    bx1 = Math.min(main.width, Math.ceil(bx1));
+    by1 = Math.min(main.height, Math.ceil(by1));
+    const bw = bx1 - bx0;
+    const bh = by1 - by0;
+    if (bw <= 0 || bh <= 0) return;
+
     lc.setTransform(1, 0, 0, 1, 0, 0);
-    lc.clearRect(0, 0, layer.width, layer.height);
-    lc.setTransform(ctx.getTransform());
+    lc.clearRect(bx0, by0, bw, bh);
+    lc.save();
+    lc.beginPath();
+    lc.rect(bx0, by0, bw, bh);
+    lc.clip();
+    lc.setTransform(m);
     draw(lc);
+    lc.restore();
+
+    // Opaque part: the building's own footprint (roof over the interior).
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(bld.x, bld.y, bld.width, bld.height);
+    ctx.clip();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(layer, bx0, by0, bw, bh, bx0, by0, bw, bh);
+    ctx.restore();
+
+    // See-through part: walls and roof overhanging the ground outside the footprint.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(proj.hx0 - pad, proj.hy0 - pad, proj.hx1 - proj.hx0 + pad * 2, proj.hy1 - proj.hy0 + pad * 2);
+    ctx.rect(bld.x, bld.y, bld.width, bld.height);
+    ctx.clip('evenodd');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = alpha;
-    ctx.drawImage(layer, 0, 0);
+    ctx.drawImage(layer, bx0, by0, bw, bh, bx0, by0, bw, bh);
     ctx.restore();
   }
 
