@@ -2742,6 +2742,9 @@ class OnlineManager {
           if (incomingNonce && prevSeqInfo.nonce && incomingNonce !== prevSeqInfo.nonce) {
             this.peerSyncSeq.set(incoming.peerId, { nonce: incomingNonce, seq: incomingSeq });
           } else if (incomingSeq <= prevSeqInfo.seq) {
+            // A reliable full-appearance packet that arrives after newer fast packets (jammed reliable channel)
+            // must not be lost: it is the only carrier of clothing, damage and vehicle cosmetics.
+            this.mergeLateFullPacket(incoming);
             return;
           } else {
             prevSeqInfo.seq = incomingSeq;
@@ -3677,6 +3680,38 @@ class OnlineManager {
       });
     }
     return out;
+  }
+
+  /** Merge the slow-changing parts of an out-of-order (older seq) packet into the newer stored state. */
+  private mergeLateFullPacket(incoming: RemotePlayerState) {
+    const cur = this.remotePlayers.get(incoming.peerId);
+    if (!cur || incoming.skinColor === undefined) return;
+    const next: RemotePlayerState = {
+      ...cur,
+      skinColor: incoming.skinColor,
+      shirtColor: incoming.shirtColor ?? cur.shirtColor,
+      pantsColor: incoming.pantsColor ?? cur.pantsColor,
+      hairColor: incoming.hairColor ?? cur.hairColor,
+      equippedClothing: incoming.equippedClothing ?? cur.equippedClothing,
+      leftHandItem: incoming.leftHandItem !== undefined ? incoming.leftHandItem : cur.leftHandItem,
+      rightHandItem: incoming.rightHandItem !== undefined ? incoming.rightHandItem : cur.rightHandItem,
+      activeHand: incoming.activeHand ?? cur.activeHand
+    };
+    const iv = incoming.vehicleState;
+    const cv = cur.vehicleState;
+    if (iv && cv && iv.id === cv.id) {
+      const mv: any = { ...cv };
+      for (const k of ['roofLightbarId', 'liveryId', 'frontAttachmentId', 'rearAttachmentId', 'hoodOpen', 'color', 'roofColor'] as const) {
+        if ((iv as any)[k] !== undefined) mv[k] = (iv as any)[k];
+      }
+      if (iv.damage) {
+        mv.damage = iv.damage;
+        (next as any)._damageSeq = ((cur as any)._damageSeq || 0) + 1;
+      }
+      next.vehicleState = mv;
+    }
+    this.remotePlayers.set(next.peerId, next);
+    this.remotePlayersDirty = true;
   }
 
   /**
