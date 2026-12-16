@@ -593,6 +593,8 @@ export default function App() {
   const [isCollisionTestOpen, setIsCollisionTestOpen] = useState<boolean>(false);
   const isPauseMenuOpenRef = useRef<boolean>(false);
   isPauseMenuOpenRef.current = isPauseMenuOpen;
+  /** True while the world is being torn down on exit: no save may run, it would write a half-reset world over the slot. */
+  const isExitingRef = useRef<boolean>(false);
   const [isPhotoMode, setIsPhotoMode] = useState<boolean>(false);
   const isPhotoModeRef = useRef<boolean>(false);
   isPhotoModeRef.current = isPhotoMode;
@@ -1454,6 +1456,7 @@ export default function App() {
     customName?: string,
     opts?: { isAutosave?: boolean }
   ) => {
+    if (isExitingRef.current) return;
     const world = worldRef.current;
     const player = playerRef.current;
     if (!world || !player) return;
@@ -3170,13 +3173,14 @@ export default function App() {
 
     // Periodic host DB autosave (every 60s) and guest profile upload to host (every 20s)
     const hostSaveTimer = window.setInterval(() => {
-      if (onlineManager.status === 'connected' && onlineManager.isHost && activeWorldRef.current.origin === 'server') {
+      if (!isExitingRef.current && onlineManager.status === 'connected' && onlineManager.isHost && activeWorldRef.current.origin === 'server') {
         void persistActiveHostedServer();
       }
     }, 60_000);
 
     const guestUploadTimer = window.setInterval(() => {
       if (
+        !isExitingRef.current &&
         onlineManager.status === 'connected' &&
         !onlineManager.isHost &&
         onlineManager.authState === 'authenticated' &&
@@ -3253,7 +3257,7 @@ export default function App() {
     return () => { unsub(); };
   }, []);
 
-  const handleExitToMainMenu = async () => {
+  const runExitToMainMenu = async () => {
     const p = playerRef.current;
     const w = worldRef.current;
     const curStreet = w && p ? findStreetNameAtPosition(w, p.x, p.y) : 'flatbody';
@@ -3345,6 +3349,22 @@ export default function App() {
     setIsMainMenuOpen(true);
     await waitMs(140);
     setLoadingScreen(prev => ({ ...prev, isOpen: false }));
+  };
+
+  const handleExitToMainMenu = async () => {
+    if (isExitingRef.current) return;
+    isExitingRef.current = true;
+    try {
+      await runExitToMainMenu();
+    } catch (err) {
+      // A failed teardown must not leave the player on a loading screen forever
+      console.error('Exit to main menu failed', err);
+      setMainMenuInitialScreen('main');
+      setIsMainMenuOpen(true);
+      setLoadingScreen(prev => ({ ...prev, isOpen: false }));
+    } finally {
+      isExitingRef.current = false;
+    }
   };
 
   const getMouseWorldPos = (sx: number, sy: number) => {
@@ -3806,7 +3826,7 @@ export default function App() {
   useEffect(() => {
     if (settings.autoSaveInterval <= 0) return;
     const interval = setInterval(() => {
-      if (worldRef.current && playerRef.current && !isMainMenuOpenRef.current && !isPauseMenuOpenRef.current) {
+      if (worldRef.current && playerRef.current && !isMainMenuOpenRef.current && !isPauseMenuOpenRef.current && !isLoadingRef.current && !isExitingRef.current) {
         handleCreateSaveRef.current('Автосохранение', { isAutosave: true });
       }
     }, settings.autoSaveInterval * 1000);
