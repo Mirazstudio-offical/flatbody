@@ -56,6 +56,7 @@ import {
 import { addPlayerNotification } from '../items';
 import { PhoneTaxiApp } from './PhoneTaxiApp';
 import { TaxiFleetSystem } from '../taxiSystem';
+import { dispatchFireEngine, isFireEngineDispatchedFor } from '../aiTraffic';
 import { useTopmostEscape } from './gameUi';
 import { ShadowHost } from './ShadowHost';
 import phoneMenuCss from './phoneMenu.css?inline';
@@ -369,14 +370,52 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
       } else if (selectedContact.id === 'contact_taxi') {
         responseText = 'Такси «Вираж»: вызов машины по телефону недоступен. Заказы принимаются только водителями в приложении такси.';
       } else if (selectedContact.id === 'contact_mchs') {
-        const weatherDesc = world?.weather === 'storm'
-          ? 'Штормовое предупреждение: сильный ветер и гроза.'
-          : world?.weather === 'rain'
-          ? 'Дождь на трассе, снижение сцепления шин с дорогой.'
-          : world?.weather === 'fog'
-          ? 'Опасность: плотный туман, видимость снижена.'
-          : 'Обстановка в районе штатная. Метеоусловия благоприятные.';
-        responseText = `МЧС 112: ${weatherDesc} При возникновении ЧС оставайтесь на связи.`;
+        let activeFirePos: { x: number; y: number } | null = null;
+        if (world && player) {
+          let bestDistSq = 2200 * 2200;
+          for (const v of world.vehicles) {
+            if (v.damage && !v.damage.isFullyBurnt) {
+              const onFire = v.damage.engineFire || v.damage.fuelTankFire || v.damage.cabinFire || v.damage.underHoodSmolder || (v.damage.fireIntensity || 0) > 0;
+              if (onFire) {
+                const d2 = (v.x - player.x) ** 2 + (v.y - player.y) ** 2;
+                if (d2 < bestDistSq) {
+                  bestDistSq = d2;
+                  activeFirePos = { x: v.x, y: v.y };
+                }
+              }
+            }
+          }
+          if (world.stains) {
+            for (const st of world.stains) {
+              if (st.onFire && (st.fireIntensity || 0) > 0) {
+                const d2 = (st.x - player.x) ** 2 + (st.y - player.y) ** 2;
+                if (d2 < bestDistSq) {
+                  bestDistSq = d2;
+                  activeFirePos = { x: st.x, y: st.y };
+                }
+              }
+            }
+          }
+        }
+
+        if (activeFirePos && world && player) {
+          if (isFireEngineDispatchedFor(world, activeFirePos.x, activeFirePos.y)) {
+            responseText = 'МЧС 112: Пожарный расчёт уже направлен к очагу возгорания. Освободите проезд для спецтехники.';
+          } else if (dispatchFireEngine(world, { x: player.x, y: player.y }, activeFirePos.x, activeFirePos.y, player)) {
+            responseText = 'МЧС 112: Вызов принят, пожарная машина выехала к месту возгорания. Держитесь на безопасной дистанции.';
+          } else {
+            responseText = 'МЧС 112: Все ближайшие экипажи заняты или участок пути перекрыт. При возможности используйте огнетушитель или песок.';
+          }
+        } else {
+          const weatherDesc = world?.weather === 'storm'
+            ? 'Штормовое предупреждение: сильный ветер и гроза.'
+            : world?.weather === 'rain'
+            ? 'Дождь на трассе, снижение сцепления шин с дорогой.'
+            : world?.weather === 'fog'
+            ? 'Опасность: плотный туман, видимость снижена.'
+            : 'Обстановка в районе штатная. Метеоусловия благоприятные.';
+          responseText = `МЧС 112: ${weatherDesc} При возникновении ЧС оставайтесь на связи.`;
+        }
       }
 
       setMessages(p => [

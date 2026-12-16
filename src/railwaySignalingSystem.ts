@@ -31,6 +31,13 @@ export class RailwaySignalingSystem {
   private static initialized = false;
   private static lastChimeTime = 0;
 
+  public static reset(): void {
+    this.globalTime = 0;
+    this.cachedSignals.clear();
+    this.initialized = false;
+    this.lastChimeTime = 0;
+  }
+
   /**
    * Initialize or synchronize signal map from world
    */

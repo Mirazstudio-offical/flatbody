@@ -1527,7 +1527,9 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const hoodX2 = halfL - fc - 0.5;
     const hoodW = halfW * 1.32;
     const fenderW = halfW * 2 - 1.0;
-    const cabColor = car.color || '#0284c7';
+    const bodyId = resolvedTruckForCab?.body.id;
+    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
+    const cabColor = isEmergency ? '#dc2626' : (car.color || '#0284c7');
 
     // Front Fender Wings (Скругленные крылья над передними колесами ГАЗ-53)
     drawDeformedRect(hoodX1 - 0.8, -fenderW / 2, hoodX2 - hoodX1 + 0.8, fenderW, cabColor);
@@ -1566,7 +1568,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const roofL = cabinL * 0.66;
     const roofW = cabinW * 0.88;
     const roofX = cabinX + cabinL * 0.02;
-    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, car.roofColor || cabColor);
+    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, isEmergency ? '#dc2626' : (car.roofColor || cabColor));
 
     // Roof stamping ribs & circular ventilation dome hatch
     drawDeformedLine(roofX - roofL / 2 + 1.4, -roofW * 0.26, roofX + roofL / 2 - 1.4, -roofW * 0.26, 'rgba(0,0,0,0.22)', 0.8);
@@ -1630,7 +1632,9 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const hoodX2 = halfL - fc - 0.5;
     const hoodW = halfW * 1.48;
     const fenderW = halfW * 2 - 1.0;
-    const cabColor = car.color || '#0284c7';
+    const bodyId = resolvedTruckForCab?.body.id;
+    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
+    const cabColor = isEmergency ? '#dc2626' : (car.color || '#0284c7');
 
     // Angular ZIL-4331 Front Fender Wings
     drawDeformedRect(hoodX1 - 0.8, -fenderW / 2, hoodX2 - hoodX1 + 0.8, fenderW, cabColor);
@@ -1664,7 +1668,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const roofL = cabinL * 0.66;
     const roofW = cabinW * 0.86;
     const roofX = cabinX + cabinL * 0.03;
-    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, car.roofColor || cabColor);
+    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, isEmergency ? '#dc2626' : (car.roofColor || cabColor));
 
     // Roof stiffener channels & roof hatch
     drawDeformedLine(roofX - roofL / 2 + 1, -roofW * 0.28, roofX + roofL / 2 - 1, -roofW * 0.28, 'rgba(0,0,0,0.22)', 0.8);
@@ -1727,8 +1731,10 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const hoodX2 = halfL - fc - 0.4;
     const hoodW = halfW * 1.34;
     const fenderW = halfW * 2 - 1.2;
-    const cabColor = car.color || '#0284c7';
-    const roofColor = car.roofColor || '#f8fafc';
+    const bodyId = resolvedTruckForCab?.body.id;
+    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
+    const cabColor = isEmergency ? '#dc2626' : (car.color || '#0284c7');
+    const roofColor = isEmergency ? '#dc2626' : (car.roofColor || '#f8fafc');
 
     // Front Fender Wings (Скругленные раздутые крылья ЗИЛ-130 над передними колесами)
     drawDeformedRect(hoodX1 - 0.8, -fenderW / 2, hoodX2 - hoodX1 + 0.8, fenderW, cabColor);
@@ -1863,7 +1869,8 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
   const isKamazCabOver = resolvedTruckForCab ? resolvedTruckForCab.platform === 'kamaz' : (type === 'truck_semi');
   if (isKamazCabOver) {
     const bodyId = resolvedTruckForCab?.body.id;
-    const cabColor = car.color || '#d94e16';
+    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
+    const cabColor = isEmergency ? '#dc2626' : (car.color || '#d94e16');
     const hasSleeper = resolvedTruckForCab
       ? (resolvedTruckForCab.frame.id === 'frm_kamaz_5410_semi' || bodyId === 'body_fifth_wheel')
       : (type === 'truck_semi');
@@ -1875,7 +1882,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     const roofL = cabinL * (hasSleeper ? 0.74 : 0.70);
     const roofW = cabinW * 0.90;
     const roofX = cabinX + cabinL * (hasSleeper ? 0.04 : 0.08);
-    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, car.roofColor || cabColor);
+    drawDeformedRect(roofX - roofL / 2, -roofW / 2, roofL, roofW, isEmergency ? '#dc2626' : (car.roofColor || cabColor));
 
     // Sleeper berth seam if sleeper cab is fitted
     if (hasSleeper) {
@@ -1925,7 +1932,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     // 9. Authentic Kamaz Front Nose, Radiator Grille & Corner Wind Deflectors
     const grilleX = fWsX2 - 0.2;
     const grilleW = cabinW * 0.64;
-    drawDeformedRect(grilleX - 1.1, -grilleW / 2, 1.3, grilleW, '#f1f5f9');
+    drawDeformedRect(grilleX - 1.1, -grilleW / 2, 1.3, grilleW, isEmergency ? '#f8fafc' : '#f1f5f9');
     drawDeformedLine(grilleX - 0.7, -grilleW * 0.42, grilleX - 0.7, grilleW * 0.42, '#0f172a', 0.8);
     drawDeformedLine(grilleX - 0.2, -grilleW * 0.38, grilleX - 0.2, grilleW * 0.38, '#0f172a', 0.8);
     drawDeformedRect(grilleX - 0.8, -1.8, 0.9, 3.6, '#0f172a');
@@ -1938,7 +1945,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
 
     // 10. Heavy stamped steel front bumper with headlights & towing shackles
     const bumperX = fWsX2 + 0.8;
-    drawDeformedRect(bumperX - 0.8, -halfW * 0.92, 1.9, halfW * 1.84, '#1e293b');
+    drawDeformedRect(bumperX - 0.8, -halfW * 0.92, 1.9, halfW * 1.84, isEmergency ? '#dc2626' : '#1e293b');
     drawDeformedRect(bumperX + 0.3, -halfW * 0.78, 0.8, 3.0, '#fef08a');
     drawDeformedRect(bumperX + 0.3, halfW * 0.78 - 3.0, 0.8, 3.0, '#fef08a');
     drawDeformedRect(bumperX + 0.3, -halfW * 0.90, 0.8, 1.6, '#f59e0b');
@@ -2113,7 +2120,9 @@ export function renderArchetypeHoodLayer(vCtx: VehicleRenderContext): void {
     const hoodX1 = cabinX + cabinL / 2;
     const hoodX2 = halfL - fc - 0.5;
     const hoodW = halfW * 1.32;
-    const cabColor = car.color || '#0284c7';
+    const bodyId = resolvedTruckForCab?.body.id;
+    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
+    const cabColor = isEmergency ? '#dc2626' : (car.color || '#0284c7');
 
     if (car.damage?.hoodDetached) {
       drawDetachedHoodHingeStubs(ctx, deform, hoodX1, hoodW * 0.5);
@@ -2145,7 +2154,9 @@ export function renderArchetypeHoodLayer(vCtx: VehicleRenderContext): void {
     const hoodX1 = cabinX + cabinL / 2;
     const hoodX2 = halfL - fc - 0.5;
     const hoodW = halfW * 1.48;
-    const cabColor = car.color || '#0284c7';
+    const bodyId = resolvedTruckForCab?.body.id;
+    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
+    const cabColor = isEmergency ? '#dc2626' : (car.color || '#0284c7');
 
     if (car.damage?.hoodDetached) {
       drawDetachedHoodHingeStubs(ctx, deform, hoodX1, hoodW * 0.5);
@@ -2172,7 +2183,9 @@ export function renderArchetypeHoodLayer(vCtx: VehicleRenderContext): void {
     const hoodX1 = cabinX + cabinL / 2;
     const hoodX2 = halfL - fc - 0.4;
     const hoodW = halfW * 1.34;
-    const cabColor = car.color || '#0284c7';
+    const bodyId = resolvedTruckForCab?.body.id;
+    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
+    const cabColor = isEmergency ? '#dc2626' : (car.color || '#0284c7');
 
     if (car.damage?.hoodDetached) {
       drawDetachedHoodHingeStubs(ctx, deform, hoodX1, hoodW * 0.5);
@@ -2203,7 +2216,9 @@ export function renderArchetypeHoodLayer(vCtx: VehicleRenderContext): void {
   if (isKamazCabOver) {
     if (!isVehicleHoodVisualOpenOrBuckled(car)) return;
     const bay = getEngineBayLayout(car, halfL, halfW, fc, rc, cabinX, cabinL, cabinW);
-    const cabColor = car.color || '#d94e16';
+    const bodyId = resolvedTruckForCab?.body.id;
+    const isEmergency = bodyId === 'body_fire_pumper' || bodyId === 'body_fire_ladder' || bodyId === 'body_fire_rescue';
+    const cabColor = isEmergency ? '#dc2626' : (car.color || '#d94e16');
     const hingeX = bay.hoodX2;
     const leadX = bay.hoodX1;
     const hw = bay.hoodHalfW;
@@ -2223,7 +2238,7 @@ export function renderArchetypeHoodLayer(vCtx: VehicleRenderContext): void {
       line(leadX + 1.0, ry, hingeX - 1.2, ry, 'rgba(0,0,0,0.28)', 0.9);
       line(leadX + 1.0, ry + 0.45, hingeX - 1.2, ry + 0.45, 'rgba(255,255,255,0.2)', 0.55);
     });
-    rect(hingeX - 1.4, -hw * 0.68, 1.3, hw * 1.36, '#f1f5f9');
+    rect(hingeX - 1.4, -hw * 0.68, 1.3, hw * 1.36, isEmergency ? '#f8fafc' : '#f1f5f9');
 
     drawNativeHoodOverEffects(ctx, car, hoodDeform, hingeX, leadX, hw, hw, cabColor, { isCabOver: true });
     return;

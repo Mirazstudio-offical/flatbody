@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { Building, CarType, DriverArchetype, DriverProfile, GameWorld, Intersection, Pedestrian, PedestrianPath, RoadSegment, RoofLightbarId, Vector2D, Vehicle, VehicleLiveryId, StreetProp } from './types';
-import { CAR_CONFIGS, CAR_PALETTE, createDefaultVehicleDamage, createDefaultFuelSystem, createDefaultEngineState, getVehicleAxleGeometry, PX_S_TO_SPEED_KMH, SPEED_KMH_TO_PX_S } from './vehicleHelpers';
+import { CAR_CONFIGS, CAR_PALETTE, createDefaultVehicleDamage, createDefaultFuelSystem, createDefaultEngineState, ensureVehicleFluidTank, getVehicleAxleGeometry, PX_S_TO_SPEED_KMH, SPEED_KMH_TO_PX_S } from './vehicleHelpers';
 import { applyPowertrain, buildPowertrainPick } from './powertrainVariants';
 import { sound } from './audio';
 import { getPropHitbox } from './physics';
@@ -1743,7 +1743,11 @@ export function ensureDriverProfile(car: Vehicle): DriverProfile {
     type === 'muscle' ||
     type === 'suv_luxury' ||
     type === 'sedan_luxury';
-  const isPatrolOrSecurity = car.liveryId === 'dps' || car.liveryId === 'incassation';
+  const isPatrolOrSecurity =
+    car.liveryId === 'dps' ||
+    car.liveryId === 'incassation' ||
+    Boolean((car as any).isFireDispatch) ||
+    (typeof car.bodyId === 'string' && car.bodyId.startsWith('body_fire_'));
   const isTaxiOrCourier =
     car.liveryId === 'taxi' ||
     type === 'delivery_truck' ||
@@ -1959,6 +1963,11 @@ export function getVehicleCruiseSpeedPx(car: Vehicle, road: RoadSegment | null):
   // Standard civilian passenger cars, crossovers, wagons, pickups, vintage cars
   else {
     vehicleCruiseKmh = Math.max(28, roadLimitKmh * profile.speedFactor);
+  }
+
+  // Dispatched fire engine
+  if ((car as any).isFireDispatch) {
+    vehicleCruiseKmh = Math.max(85, roadLimitKmh + 15);
   }
 
   const maxPhysicalPx = CAR_CONFIGS[type]?.maxSpeed || 480;
@@ -4221,8 +4230,8 @@ export function updateAITraffic(
     car.turnSignalTimer = (car.turnSignalTimer || 0) + dt;
     car.angle = ((car.angle + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
 
-    // Fire engines have been removed from the game
-    const isAnyFireVehicle = false;
+    // --- PASSING FIRE VEHICLE FIRE SPOTTING ---
+    const isAnyFireVehicle = car.bodyId === 'body_fire_pumper' || car.bodyId === 'body_fire_ladder' || car.bodyId === 'body_fire_rescue';
     if (hasAnyWorldFire && isAnyFireVehicle && !(car as any).isFireDispatch && !car.isParked && !car.isPlayerControlled && !(car as any).isRemoteControlled) {
       let nearestFirePos: Vector2D | null = null;
 
@@ -8108,9 +8117,163 @@ export function isFireEngineDispatchedFor(world: GameWorld, fireX: number, fireY
   return activeDispatchesCount >= maxNeeded || totalGlobalDispatches >= 4;
 }
 
-// Fire engines have been removed from the game
-export function dispatchFireEngine(_world: GameWorld, _targetPos: Vector2D, _fireX: number, _fireY: number, _player?: any): boolean {
-  return false;
+// Spawns and dispatches a fire engine to drive to the given fire location using directed lane-aware pathfinding
+export function dispatchFireEngine(world: GameWorld, targetPos: Vector2D, fireX: number, fireY: number, player?: any): boolean {
+  const firePoint = { x: fireX, y: fireY };
+  // Allow spawning upstream on the same highway/road segment as the fire
+  let candidates = getCandidateSpawnPoints(firePoint, world, 450, 1200, true);
+  if (candidates.length === 0) {
+    candidates = getCandidateSpawnPoints(targetPos, world, 300, 2500, true);
+  }
+  if (candidates.length === 0) return false;
+
+  const cType: CarType = 'truck_zil_dump';
+  const cfg = CAR_CONFIGS[cType] || CAR_CONFIGS.sedan;
+  const color = '#dc2626';
+  const roofColor = '#dc2626';
+
+  const clearPool = candidates.filter(c => isSpawnPositionClear(c.spawnX, c.spawnY, world, c.angle, c.lane.laneId));
+  const pool = clearPool.length > 0 ? clearPool : candidates;
+
+  const sampled: CandidateSpawn[] = [];
+  const usedLanes = new Set<string>();
+  const shuffled = [...pool].sort(() => Math.random() - 0.5);
+  for (const c of shuffled) {
+    if (sampled.length >= 12) break;
+    if (!usedLanes.has(c.lane.laneId) || shuffled.length <= 12) {
+      sampled.push(c);
+      usedLanes.add(c.lane.laneId);
+    }
+  }
+  for (const c of shuffled) {
+    if (sampled.length >= 12) break;
+    if (!sampled.includes(c)) sampled.push(c);
+  }
+
+  let bestChosen: CandidateSpawn | null = null;
+  let bestPath: Vector2D[] | null = null;
+  let bestScore = Infinity;
+
+  for (const cand of sampled) {
+    const startPoint = { x: cand.spawnX, y: cand.spawnY };
+    const gpsPath = calculateGpsRoute(world, startPoint, firePoint, true, {
+      startAngle: cand.angle,
+      startLaneId: cand.lane.laneId,
+    });
+    if (!gpsPath || gpsPath.length < 2) continue;
+
+    let pathLen = 0;
+    for (let i = 1; i < gpsPath.length; i++) {
+      pathLen += Math.hypot(gpsPath[i].x - gpsPath[i - 1].x, gpsPath[i].y - gpsPath[i - 1].y);
+    }
+    const endPt = gpsPath[gpsPath.length - 1];
+    const endDistToFire = Math.hypot(endPt.x - fireX, endPt.y - fireY);
+    const score = pathLen + endDistToFire * 3;
+    if (score < bestScore) {
+      bestScore = score;
+      bestChosen = cand;
+      bestPath = gpsPath;
+    }
+  }
+
+  if (!bestChosen || !bestPath) return false;
+
+  const chosen = bestChosen;
+  const smoothPath = buildSmoothArcLengthPolyline(bestPath, 12);
+  const id = `fire_dispatch_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  const speedVal = 56;
+  const defaultFuelSys = createDefaultFuelSystem(cType, false);
+
+  const spawnedFireEngine: Vehicle = {
+    id,
+    type: cType,
+    frameId: 'frm_zil130_std_3800',
+    bodyId: 'body_fire_pumper',
+    roofLightbarId: 'police_blue',
+    liveryId: 'none',
+    x: chosen.spawnX,
+    y: chosen.spawnY,
+    vx: Math.cos(chosen.angle) * speedVal,
+    vy: Math.sin(chosen.angle) * speedVal,
+    angle: chosen.angle,
+    steerAngle: 0,
+    targetSteerAngle: 0,
+    speed: speedVal,
+    lateralVelocity: 0,
+    angularVelocity: 0,
+    isDrifting: false,
+    driftFactor: 0,
+    mass: cfg.mass,
+    width: cfg.width,
+    length: cfg.length,
+    wheelBase: cfg.wheelBase,
+    color,
+    roofColor,
+    headlightsOn: true,
+    headlightMode: 'high',
+    brakeLightsOn: false,
+    isReversing: false,
+    turnSignal: 'hazard',
+    turnSignalTimer: 0,
+    isParked: false,
+    isPlayerControlled: false,
+    requiredFuel: defaultFuelSys.fuelType === 'diesel' ? 'diesel' : (defaultFuelSys.octaneNumber === 92 ? 'ai92' : 'ai95'),
+    engineState: createDefaultEngineState(cType, true, false),
+    fuelSystem: defaultFuelSys,
+    targetSpeed: speedVal,
+    currentLaneId: chosen.lane.laneId,
+    targetWaypointIndex: Math.min(smoothPath.length - 1, 1),
+    routeWaypoints: smoothPath,
+    currentConnection: null,
+    inIntersection: false,
+    plannedTurn: 'straight',
+    aiState: 'driving',
+    stuckTimer: 0,
+    reverseTimer: 0,
+    targetChaseVehicleId: null,
+    ghostingAlpha: 1.0,
+    honkTimer: 0,
+    isHonking: false,
+    hornEffectTimer: 0,
+    sirenOn: true,
+    sirenStrobe: 0,
+    damage: createDefaultVehicleDamage(cfg.length, cfg.width)
+  };
+  applyPowertrain(
+    spawnedFireEngine,
+    buildPowertrainPick(cType, {
+      frameId: 'frm_zil130_std_3800',
+      bodyId: 'body_fire_pumper',
+    })
+  );
+  ensureVehicleFluidTank(spawnedFireEngine);
+  spawnedFireEngine.damage = createDefaultVehicleDamage(spawnedFireEngine.length, spawnedFireEngine.width);
+
+  (spawnedFireEngine as any).isFireDispatch = true;
+  (spawnedFireEngine as any).targetFireX = fireX;
+  (spawnedFireEngine as any).targetFireY = fireY;
+  (spawnedFireEngine as any).firefighterSpawned = false;
+
+  world.vehicles.push(spawnedFireEngine);
+
+  try {
+    if (sound && typeof sound.startSiren === 'function') {
+      sound.startSiren();
+    }
+  } catch (e) {
+    console.error(e);
+  }
+
+  if (player) {
+    if (!player.notifications) player.notifications = [];
+    player.notifications.push({
+      id: 'fire_dispatch_' + Date.now(),
+      text: 'Очевидец сообщил о пожаре! Пожарная машина выехала.',
+      color: '#ef4444',
+      timer: 5.0
+    });
+  }
+  return true;
 }
 
 interface TrafficChassisPreset {
@@ -8210,6 +8373,7 @@ function rollTrafficVehicleModifiers(
       { weight: isHighway || isIndustrial ? 7 : 3, frameId: 'frm_zil133_tandem_6x4', bodyId: 'body_flatbed_wood', colors: ['#0284c7', '#0369a1', '#475569'] },
       { weight: isIndustrial ? 6 : 3, frameId: 'frm_zil133_tandem_6x4', bodyId: 'body_vacuum_twin_ko505', colors: ['#0284c7', '#ea580c', '#15803d'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
       { weight: isHighway ? 5 : 2, frameId: 'frm_zil130_tractor_3300', bodyId: 'body_fifth_wheel', colors: ['#0284c7', '#1d4ed8', '#475569'] },
+      { weight: isCity ? 3 : 2, frameId: 'frm_zil130_std_3800', bodyId: 'body_fire_pumper', colors: ['#dc2626'], roofLightbarId: 'police_blue', liveryId: 'none', beaconActiveChance: 0.25 },
     ];
     const pick = pickWeightedItem(presets);
     const roofLightbarId = pick.roofLightbarId || 'none';
@@ -8239,6 +8403,7 @@ function rollTrafficVehicleModifiers(
       { weight: isIndustrial ? 9 : 5, frameId: 'frm_zil133_tandem_6x4', bodyId: 'body_vacuum_twin_ko505', colors: ['#0284c7', '#ea580c', '#15803d'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
       { weight: isIndustrial ? 8 : 4, frameId: 'frm_zil133_tandem_6x4', bodyId: 'body_vacuum_sludge_ko505', colors: ['#ea580c', '#d97706', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
       { weight: isIndustrial ? 10 : 4, frameId: 'frm_zil130_dump_3300', bodyId: 'body_dump_zil_mmz', colors: ['#0284c7', '#ea580c', '#475569'] },
+      { weight: isCity ? 2 : 1, frameId: 'frm_zil4331_std_3800', bodyId: 'body_fire_rescue', colors: ['#dc2626'], roofLightbarId: 'police_blue', liveryId: 'none', beaconActiveChance: 0.25 },
     ];
     const pick = pickWeightedItem(presets);
     const roofLightbarId = pick.roofLightbarId || 'none';
@@ -8277,6 +8442,7 @@ function rollTrafficVehicleModifiers(
       { weight: isIndustrial || isCity ? 7 : 4, frameId: 'frm_kamaz_5320_std', bodyId: 'body_vacuum_twin_ko505', colors: ['#ea580c', '#0284c7', '#15803d'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
       { weight: isIndustrial ? 7 : 4, frameId: 'frm_kamaz_53212_long', bodyId: 'body_vacuum_sludge_ko505', colors: ['#ea580c', '#d97706', '#0284c7'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.45 },
       { weight: isCity ? 7 : 4, frameId: 'frm_kamaz_43253_4x2', bodyId: 'body_vacuum_kombi_ko560', colors: ['#ea580c', '#0284c7', '#eab308'], roofLightbarId: 'amber_beacon', beaconActiveChance: 0.5 },
+      { weight: isCity ? 2 : 1, frameId: 'frm_kamaz_53212_long', bodyId: 'body_fire_ladder', colors: ['#dc2626'], roofLightbarId: 'police_blue', liveryId: 'none', beaconActiveChance: 0.25 },
     ];
     const pick = pickWeightedItem(presets);
     const roofLightbarId = pick.roofLightbarId || 'none';
@@ -8479,7 +8645,7 @@ export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): bo
       const sirenOn = rolled.sirenOn;
 
       let roofColor = color;
-      if (cType === 'truck_zil_dump') roofColor = '#f8fafc';
+      if (cType === 'truck_zil_dump' && !(typeof bodyId === 'string' && bodyId.startsWith('body_fire_'))) roofColor = '#f8fafc';
       if (cType === 'suv_classic_box') roofColor = '#ffffff';
       if (cType === 'classic_compact') roofColor = '#f1f5f9';
       if (cType === 'wagon_allroad') roofColor = '#0f172a';
@@ -8551,6 +8717,9 @@ export function spawnNewCarNearPlayer(playerPos: Vector2D, world: GameWorld): bo
         damage: createDefaultVehicleDamage(cfg.length, cfg.width)
       };
       applyPowertrain(dynamicCar);
+      if (typeof bodyId === 'string' && bodyId.startsWith('body_fire_')) {
+        ensureVehicleFluidTank(dynamicCar);
+      }
       // Sync damage zone geometry with resolved modular chassis length
       dynamicCar.damage = createDefaultVehicleDamage(dynamicCar.length, dynamicCar.width);
       world.vehicles.push(dynamicCar);

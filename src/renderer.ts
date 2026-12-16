@@ -12293,7 +12293,9 @@ export class GameRenderer {
 
           // 3. Front cabin & hood painted shell ONLY (never fill behind cabRearX over the chassis frame)
           const cabRearX = cX - cL * 0.5 - 0.4;
-          const cabShellColor = car.color;
+          const bId = resolvedTruckBody.body.id;
+          const isFireBody = bId === 'body_fire_pumper' || bId === 'body_fire_ladder' || bId === 'body_fire_rescue';
+          const cabShellColor = isFireBody ? '#dc2626' : car.color;
 
           ctx.save();
           ctx.beginPath();
