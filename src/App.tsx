@@ -2707,19 +2707,37 @@ export default function App() {
         speed: 0,
         color: v.color,
         roofColor: v.roofColor,
+        roofLightbarId: v.roofLightbarId,
+        liveryId: v.liveryId,
+        frontAttachmentId: v.frontAttachmentId,
+        rearAttachmentId: v.rearAttachmentId,
+        tractorBladePos: v.tractorBladePos,
+        tractorBladeAngle: v.tractorBladeAngle,
+        tractorBladeFloat: v.tractorBladeFloat,
+        tractorBrushPos: v.tractorBrushPos,
+        tractorBrakeLatch: v.tractorBrakeLatch,
         hasGBO: v.hasGBO,
         hasRearviewCamera: v.hasRearviewCamera,
         hasHeavySuspension: (v as any).hasHeavySuspension,
         hasChiptuning: (v as any).hasChiptuning,
         fuelSystem: v.fuelSystem ? JSON.parse(JSON.stringify(v.fuelSystem)) : undefined,
         engineState: v.engineState ? JSON.parse(JSON.stringify(v.engineState)) : undefined,
+        // The node-beam soft body is large and rebuilt on load; everything else about the wreck is kept
+        damage: v.damage ? (({ nodeBeam: _nb, ...rest }) => JSON.parse(JSON.stringify(rest)))(v.damage as any) : undefined,
+        fluidTank: v.fluidTank ? JSON.parse(JSON.stringify(v.fluidTank)) : undefined,
         isParked: v.isParked,
         isDerelict: v.isDerelict,
+        isPtoActive: v.isPtoActive,
         windowOpen: v.windowOpen,
         headlightsOn: v.headlightsOn,
         headlightMode: v.headlightMode,
         trailerId: v.trailerId,
-        towedById: v.towedById
+        towedById: v.towedById,
+        trailerPlugConnected: v.trailerPlugConnected,
+        trailerBrakesConnected: v.trailerBrakesConnected,
+        trailerParkingBrakeEngaged: v.trailerParkingBrakeEngaged,
+        diffLock: v.diffLock ? { ...v.diffLock } : undefined,
+        transferCaseMode: v.transferCaseMode
       }));
 
     return {
