@@ -136,6 +136,16 @@ import { TowRopeRenderer } from './towRopeRenderer';
 import { GuardrailRenderer } from './guardrailRenderer';
 import { TerrainRenderer } from './terrainRenderer';
 import { RoofRenderer } from './roofRenderer';
+import {
+  computeBuilding3DProjection,
+  fillBuilding3DHull,
+  sortBuildingsBackToFront,
+  renderBuilding3DWalls,
+  renderBuilding3DBalconies,
+  renderBuilding3DFireEscapes,
+  renderBuilding3DEntranceCanopies,
+  renderBuildingNightWindowGlow
+} from './building3d';
 import { renderRiverSystem, renderWaterSurfaceOpticsAndWakes, renderRiverMaterialMask } from './riverSystem';
 import { isWorldFreezing } from './calendarSystem';
 import { GpuFireRenderer, FireEmitter, FireEmitterKind } from './gpu/fireShader';
@@ -498,6 +508,9 @@ export class GameRenderer {
   private activeParticleColliders: ParticleCollider[] = [];
   private particleShaderScratch: Particle[] = [];
   private currentParticleCamera: { x: number; y: number; zoom: number; angle: number } = { x: 0, y: 0, zoom: 1, angle: 0 };
+  private renderCameraX: number = 0;
+  private renderCameraY: number = 0;
+  private renderCameraAngle: number = -Math.PI / 2;
   private currentWorldWind: { vx: number; vy: number } = { vx: 14, vy: 4 };
   private currentNightAlpha: number = 0;
 
@@ -1770,6 +1783,9 @@ export class GameRenderer {
     }
     this.lastShakeX = shakeX;
     this.lastShakeY = shakeY;
+    this.renderCameraX = camera.x;
+    this.renderCameraY = camera.y;
+    this.renderCameraAngle = camera.angle;
 
     this.updateParticleShaderFrameContext(
       world,
@@ -6452,6 +6468,187 @@ export class GameRenderer {
           ctx.fillRect(ex + 4, ey - 6, 3.5, 3.5);
         }
       }
+
+      // 4. GROUND-LEVEL COMMERCIAL SIDEWALK FEATURES (Terraces, Plazas, Car Lifts, Cart Corrals, Tents)
+      const isCommercialSidewalk =
+        bld.shopBrand !== undefined ||
+        bld.type === 'commercial' ||
+        bld.type === 'shop' ||
+        bld.type === 'shopping_mall' ||
+        bld.type === 'car_dealership';
+      if (isCommercialSidewalk && entranceList.length > 0) {
+        const canopyDepth = 18;
+        const canopyWidth = 44;
+        for (let idx = 0; idx < entranceList.length; idx++) {
+          const ent = entranceList[idx];
+          const ratio = ent.offsetRatio ?? 0.5;
+          let ex = 0, ey = 0, ew = 0, eh = 0;
+          if (ent.side === 'north') {
+            ex = bld.x + bld.width * ratio - canopyWidth / 2;
+            ey = bld.y - canopyDepth;
+            ew = canopyWidth;
+            eh = canopyDepth;
+          } else if (ent.side === 'south') {
+            ex = bld.x + bld.width * ratio - canopyWidth / 2;
+            ey = bld.y + bld.height;
+            ew = canopyWidth;
+            eh = canopyDepth;
+          } else if (ent.side === 'west') {
+            ex = bld.x - canopyDepth;
+            ey = bld.y + bld.height * ratio - canopyWidth / 2;
+            ew = canopyDepth;
+            eh = canopyWidth;
+          } else {
+            ex = bld.x + bld.width;
+            ey = bld.y + bld.height * ratio - canopyWidth / 2;
+            ew = canopyDepth;
+            eh = canopyWidth;
+          }
+
+          if (bld.shopBrand === 'pharmacy_36_6') {
+            ctx.fillStyle = 'rgba(241, 245, 249, 0.6)';
+            ctx.fillRect(ex - 2, ey + eh, ew + 4, 6);
+          } else if (bld.shopBrand === 'cofix_bakery' || bld.shopBrand === 'bean_bistro') {
+            const deckW = 42;
+            const deckH = 26;
+            const deckX = ex - (deckW - ew) / 2;
+            const deckY = ent.side === 'south' ? ey + eh + 2 : ey - deckH - 2;
+
+            ctx.fillStyle = '#78350f';
+            ctx.fillRect(deckX, deckY, deckW, deckH);
+            ctx.strokeStyle = '#451a03';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(deckX, deckY, deckW, deckH);
+
+            ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+            for (let py = deckY + 4; py < deckY + deckH; py += 5) {
+              ctx.beginPath(); ctx.moveTo(deckX, py); ctx.lineTo(deckX + deckW, py); ctx.stroke();
+            }
+
+            for (let t = 0; t < 2; t++) {
+              const tx = deckX + 11 + t * 20;
+              const ty = deckY + deckH / 2;
+              ctx.fillStyle = '#1e293b';
+              ctx.fillRect(tx - 6, ty - 2, 3, 4);
+              ctx.fillRect(tx + 3, ty - 2, 3, 4);
+              ctx.fillStyle = '#f8fafc';
+              ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill();
+              ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1; ctx.stroke();
+              ctx.fillStyle = '#451a03';
+              ctx.beginPath(); ctx.arc(tx + 1, ty - 1, 1.5, 0, Math.PI * 2); ctx.fill();
+            }
+
+            const umbColor = bld.shopBrand === 'cofix_bakery' ? '#ea580c' : '#f59e0b';
+            const ux = deckX + deckW / 2;
+            const uy = deckY + deckH / 2;
+            ctx.fillStyle = umbColor;
+            ctx.beginPath(); ctx.arc(ux, uy, 10, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke();
+
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(deckX - 8, deckY + 4, 5, 8);
+            ctx.strokeStyle = '#78350f'; ctx.lineWidth = 1; ctx.strokeRect(deckX - 8, deckY + 4, 5, 8);
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(deckX - 7, deckY + 6, 3, 1);
+            ctx.fillRect(deckX - 7, deckY + 8, 2, 1);
+          } else if (bld.type === 'car_dealership') {
+            const plazaW = Math.min(90, bld.width * 0.4);
+            const plazaX = ex + (ew - plazaW) / 2;
+            const plazaY = ey + eh;
+
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(plazaX, plazaY, plazaW, 14);
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(plazaX, plazaY, plazaW, 14);
+
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(plazaX + 12, plazaY + 2, plazaW - 24, 10);
+            ctx.strokeStyle = '#eab308';
+            ctx.lineWidth = 0.8;
+            ctx.strokeRect(plazaX + 12, plazaY + 2, plazaW - 24, 10);
+
+            ctx.fillStyle = '#eab308';
+            ctx.font = 'bold 7px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('ПРЕМИУМ АВТО', plazaX + plazaW / 2, plazaY + 7);
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillRect(plazaX + 3, plazaY + 3, 2, 8);
+            ctx.fillRect(plazaX + plazaW - 5, plazaY + 3, 2, 8);
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(plazaX + 4, plazaY + 3, 1.5, 0, Math.PI * 2);
+            ctx.arc(plazaX + plazaW - 4, plazaY + 3, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (bld.shopBrand === 'pitstop_service') {
+            const garageW = bld.width * 0.7;
+            const garageX = bld.x + (bld.width - garageW) / 2;
+            const garageY = bld.y + bld.height;
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.5)';
+            ctx.beginPath();
+            ctx.ellipse(garageX + 20, garageY + 12, 12, 6, 0, 0, Math.PI * 2);
+            ctx.ellipse(garageX + garageW - 20, garageY + 16, 16, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#eab308';
+            ctx.fillRect(garageX, garageY - 2, garageW, 4);
+            ctx.fillStyle = '#0f172a';
+            for (let sz = garageX; sz < garageX + garageW; sz += 8) {
+              ctx.beginPath();
+              ctx.moveTo(sz, garageY - 2);
+              ctx.lineTo(sz + 4, garageY + 2);
+              ctx.lineTo(sz + 2, garageY + 2);
+              ctx.lineTo(sz - 2, garageY - 2);
+              ctx.fill();
+            }
+
+            const liftX = garageX + 15;
+            const liftY = garageY + 18;
+            ctx.fillStyle = '#0284c7';
+            ctx.fillRect(liftX - 12, liftY - 2, 4, 16);
+            ctx.fillRect(liftX + 8, liftY - 2, 4, 16);
+            ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(liftX - 8, liftY + 6); ctx.lineTo(liftX + 8, liftY + 6);
+            ctx.stroke();
+
+            for (let tr = 0; tr < 3; tr++) {
+              ctx.fillStyle = '#0f172a';
+              ctx.beginPath(); ctx.arc(garageX + garageW - 12 + (tr % 2) * 5, garageY + 10 + Math.floor(tr / 2) * 6, 4, 0, Math.PI * 2); ctx.fill();
+              ctx.fillStyle = '#475569';
+              ctx.beginPath(); ctx.arc(garageX + garageW - 12 + (tr % 2) * 5, garageY + 10 + Math.floor(tr / 2) * 6, 1.8, 0, Math.PI * 2); ctx.fill();
+            }
+
+            ctx.fillStyle = '#dc2626'; ctx.fillRect(garageX + garageW - 28, garageY + 18, 7, 5);
+            ctx.fillStyle = '#0369a1'; ctx.beginPath(); ctx.arc(garageX + garageW - 36, garageY + 20, 3.5, 0, Math.PI * 2); ctx.fill();
+          } else if (bld.shopBrand === 'dodo_pizza') {
+            const px = ex - 10;
+            const py = ey + eh + 4;
+            ctx.fillStyle = '#dc2626'; ctx.fillRect(px, py, 10, 4);
+            ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(px + 2, py + 2, 2, 0, Math.PI * 2); ctx.arc(px + 8, py + 2, 2, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#ea580c'; ctx.fillRect(px - 3, py - 1, 4, 4);
+          } else if (bld.shopBrand === 'pyaterochka' || bld.shopBrand === 'perekrestok') {
+            const cx = ex + ew + 6;
+            const cy = ey + 2;
+            ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.5;
+            ctx.strokeRect(cx, cy, 18, 10);
+            for (let cart = 0; cart < 3; cart++) {
+              ctx.fillStyle = '#cbd5e1';
+              ctx.fillRect(cx + 2 + cart * 5, cy + 2, 4, 6);
+              ctx.fillStyle = bld.shopBrand === 'pyaterochka' ? '#dc2626' : '#16a34a';
+              ctx.fillRect(cx + 2 + cart * 5, cy + 1, 4, 1.5);
+            }
+          } else if (bld.shopBrand === 'splav_gear') {
+            const tx = ex - 22;
+            const ty = ey + 2;
+            ctx.fillStyle = '#365314';
+            ctx.beginPath(); ctx.moveTo(tx, ty + 10); ctx.lineTo(tx + 8, ty); ctx.lineTo(tx + 16, ty + 10); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = '#78350f'; ctx.fillRect(tx + 18, ty + 4, 6, 6);
+          }
+        }
+      }
     }
   }
 
@@ -6741,53 +6938,34 @@ export class GameRenderer {
   ) {
     const ctx = this.ctx;
     const now = Date.now();
+    const sunState = getCurrentSunShadowState();
+    const sorted = sortBuildingsBackToFront(
+      buildings,
+      this.renderCameraX,
+      this.renderCameraY,
+      this.renderCameraAngle,
+      minX,
+      minY,
+      maxX,
+      maxY
+    );
 
-    for (const bld of buildings) {
-      if (bld.x + bld.width + 60 < minX || bld.x - 60 > maxX || bld.y + bld.height + 60 < minY || bld.y - 60 > maxY) {
-        continue;
-      }
+    for (let si = 0; si < sorted.length; si++) {
+      const { bld, proj } = sorted[si];
+
       if (bld.type === 'gas_station_canopy') {
-        GasStationRenderer.renderCanopyRoof(ctx, nightAlpha, player, world);
+        GasStationRenderer.renderCanopyRoof(ctx, nightAlpha, player, world, proj);
         continue;
       }
       if (bld.type === 'gas_station_island') {
-        // Ground island rendered with high fidelity by GasStationRenderer
         continue;
       }
       if (bld.type === 'park_monument') {
         this.renderParkFountainSpray(bld, nightAlpha);
         continue;
       }
-      if (
-        bld.type === 'garage_cooperative' ||
-        bld.type === 'garage_box' ||
-        bld.type === 'garage_workshop' ||
-        bld.type === 'garage_gatehouse' ||
-        bld.type === 'garage_substation' ||
-        bld.type === 'garage_ramp' ||
-        (bld.id && bld.id.startsWith('garage_gsk_'))
-      ) {
-        GarageCooperativeRenderer.renderGarageRoof(ctx, bld, nightAlpha, player, world);
-        continue;
-      }
 
-      if (
-        bld.type === 'railway_station' ||
-        bld.type === 'railway_warehouse' ||
-        bld.type === 'railway_crossing_post'
-      ) {
-        const isPlayerInside = player && (
-          (player.isInsideBuilding && player.insideBuildingId === bld.id) ||
-          (player.x >= bld.x - 4 && player.x <= bld.x + bld.width + 4 &&
-           player.y >= bld.y - 4 && player.y <= bld.y + bld.height + 4)
-        );
-        if (!isPlayerInside) {
-          RailwayRenderer.renderRailwayBuildingRoof(ctx, bld, nightAlpha);
-        }
-        continue;
-      }
-
-      // Skip rendering the roof if the player is inside this specific building, so they can see the interior
+      // Skip rendering exterior 3D walls & roof if the player is inside this specific building
       const isPlayerInside = player && (
         (player.isInsideBuilding && player.insideBuildingId === bld.id) ||
         (player.x >= bld.x - 4 && player.x <= bld.x + bld.width + 4 &&
@@ -6797,547 +6975,64 @@ export class GameRenderer {
         continue;
       }
 
-      // 1. FACADE DETAILS (BALCONIES & FIRE ESCAPES)
-      // A. BALCONIES (Only for Residential/Apartment buildings)
-      if (bld.balconies && performanceConfig.enableBalconyDetails) {
-        for (const bal of bld.balconies) {
-          let bx = 0, by = 0, bw = 0, bh = 0;
-          if (bal.side === 'north') {
-            bx = bld.x + bld.width * bal.offset - bal.length / 2;
-            by = bld.y - bal.depth;
-            bw = bal.length;
-            bh = bal.depth;
-          } else if (bal.side === 'south') {
-            bx = bld.x + bld.width * bal.offset - bal.length / 2;
-            by = bld.y + bld.height;
-            bw = bal.length;
-            bh = bal.depth;
-          } else if (bal.side === 'west') {
-            bx = bld.x - bal.depth;
-            by = bld.y + bld.height * bal.offset - bal.length / 2;
-            bw = bal.depth;
-            bh = bal.length;
-          } else if (bal.side === 'east') {
-            bx = bld.x + bld.width;
-            by = bld.y + bld.height * bal.offset - bal.length / 2;
-            bw = bal.depth;
-            bh = bal.length;
-          }
+      const isGarage =
+        bld.type === 'garage_cooperative' ||
+        bld.type === 'garage_box' ||
+        bld.type === 'garage_workshop' ||
+        bld.type === 'garage_gatehouse' ||
+        bld.type === 'garage_substation' ||
+        bld.type === 'garage_ramp' ||
+        (bld.id && bld.id.startsWith('garage_gsk_'));
 
-          // Balcony shadow is projected dynamically in 3D via unified shadow shroud
-
-          // Balcony Concrete Base Slab
-          ctx.fillStyle = '#cbd5e1';
-          ctx.fillRect(bx, by, bw, bh);
-
-          if (bal.isGlazed) {
-            // GLAZED BALCONY (Застекленный балкон с пластиковой рамой и отражением)
-            ctx.fillStyle = '#334155'; // Dark PVC frame
-            ctx.fillRect(bx, by, bw, bh);
-
-            // Tinted Glass Panes
-            ctx.fillStyle = 'rgba(56, 189, 248, 0.55)'; // Light cyan/blue glass
-            ctx.fillRect(bx + 1, by + 1, bw - 2, bh - 2);
-
-            // White PVC mullion grid
-            ctx.strokeStyle = '#f8fafc';
-            ctx.lineWidth = 0.8;
-            ctx.beginPath();
-            if (bal.side === 'north' || bal.side === 'south') {
-              const numPanes = Math.max(2, Math.floor(bw / 8));
-              for (let i = 1; i < numPanes; i++) {
-                const px = bx + (bw / numPanes) * i;
-                ctx.moveTo(px, by);
-                ctx.lineTo(px, by + bh);
-              }
-            } else {
-              const numPanes = Math.max(2, Math.floor(bh / 8));
-              for (let i = 1; i < numPanes; i++) {
-                const py = by + (bh / numPanes) * i;
-                ctx.moveTo(bx, py);
-                ctx.lineTo(bx + bw, py);
-              }
-            }
-            ctx.stroke();
-
-            // Diagonal Gloss Reflection Sheen
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(bx + 2, by + bh - 2);
-            ctx.lineTo(bx + bw - 2, by + 2);
-            ctx.stroke();
-          } else {
-            // OPEN BALCONY WITH METAL RAILINGS (Открытый балкон с металической решеткой)
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 1.2;
-            ctx.strokeRect(bx, by, bw, bh);
-
-            // Railing vertical bars
-            ctx.beginPath();
-            ctx.strokeStyle = 'rgba(15, 23, 42, 0.6)';
-            ctx.lineWidth = 0.8;
-            if (bal.side === 'north' || bal.side === 'south') {
-              for (let gx = bx + 3; gx < bx + bw; gx += 4) {
-                ctx.moveTo(gx, by);
-                ctx.lineTo(gx, by + bh);
-              }
-            } else {
-              for (let gy = by + 3; gy < by + bh; gy += 4) {
-                ctx.moveTo(bx, gy);
-                ctx.lineTo(bx + bw, gy);
-              }
-            }
-            ctx.stroke();
-
-            // Flower box / Laundry rack detail
-            ctx.fillStyle = '#b45309';
-            if (bal.side === 'north' || bal.side === 'south') {
-              ctx.fillRect(bx + 2, by + (bal.side === 'north' ? 0 : bh - 1.5), bw - 4, 1.5);
-            } else {
-              ctx.fillRect(bx + (bal.side === 'west' ? 0 : bw - 1.5), by + 2, 1.5, bh - 4);
-            }
-          }
+      if (isGarage) {
+        const isRamp = bld.type === 'garage_ramp' || bld.garageSubtype === 'ramp';
+        if (!isRamp) {
+          renderBuilding3DWalls(ctx, bld, proj, sunState, nightAlpha);
         }
+        ctx.save();
+        if (!isRamp) {
+          ctx.translate(proj.vx, proj.vy);
+          ctx.scale(proj.scale, proj.scale);
+          ctx.translate(-proj.vx, -proj.vy);
+        }
+        GarageCooperativeRenderer.renderGarageRoof(ctx, bld, nightAlpha, player, world);
+        ctx.restore();
+        continue;
       }
 
-      // B. METALLIC FIRE ESCAPES (Alleyway iron framework steps)
-      if (bld.fireEscapes) {
-        for (const fe of bld.fireEscapes) {
-          let fex = 0, fey = 0, few = 0, feh = 0;
-          if (fe.side === 'north') {
-            fex = bld.x + bld.width * fe.offset - fe.length / 2;
-            fey = bld.y - fe.depth;
-            few = fe.length;
-            feh = fe.depth;
-          } else if (fe.side === 'south') {
-            fex = bld.x + bld.width * fe.offset - fe.length / 2;
-            fey = bld.y + bld.height;
-            few = fe.length;
-            feh = fe.depth;
-          } else if (fe.side === 'west') {
-            fex = bld.x - fe.depth;
-            fey = bld.y + bld.height * fe.offset - fe.length / 2;
-            few = fe.depth;
-            feh = fe.length;
-          } else if (fe.side === 'east') {
-            fex = bld.x + bld.width;
-            fey = bld.y + bld.height * fe.offset - fe.length / 2;
-            few = fe.depth;
-            feh = fe.length;
-          }
-
-          // Fire escape shadow is projected dynamically in 3D via unified shadow shroud
-
-          // Iron Framework Grating
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(fex, fey, few, feh);
-
-          ctx.strokeStyle = '#475569';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(fex, fey, few, feh);
-
-          // Draw grating gridlines & diagonal steps ladder
-          ctx.beginPath();
-          ctx.strokeStyle = 'rgba(71, 85, 105, 0.6)';
-          if (fe.side === 'north' || fe.side === 'south') {
-            for (let step = fex + 1; step < fex + few; step += 3) {
-              ctx.moveTo(step, fey);
-              ctx.lineTo(step, fey + feh);
-            }
-            ctx.moveTo(fex, fey);
-            ctx.lineTo(fex + few, fey + feh);
-          } else {
-            for (let step = fey + 1; step < fey + feh; step += 3) {
-              ctx.moveTo(fex, step);
-              ctx.lineTo(fex + few, step);
-            }
-            ctx.moveTo(fex, fey);
-            ctx.lineTo(fex + few, fey + feh);
-          }
-          ctx.stroke();
-        }
+      if (
+        bld.type === 'railway_station' ||
+        bld.type === 'railway_warehouse' ||
+        bld.type === 'railway_crossing_post'
+      ) {
+        renderBuilding3DWalls(ctx, bld, proj, sunState, nightAlpha);
+        ctx.save();
+        ctx.translate(proj.vx, proj.vy);
+        ctx.scale(proj.scale, proj.scale);
+        ctx.translate(-proj.vx, -proj.vy);
+        RailwayRenderer.renderRailwayBuildingRoof(ctx, bld, nightAlpha);
+        ctx.restore();
+        continue;
       }
 
-      // C. ENTRANCE CANOPIES & COMMERCIAL MARQUEES
-      const isCommercial = bld.shopBrand !== undefined || bld.type === 'commercial' || bld.type === 'shop' || bld.type === 'shopping_mall';
-      const entranceList: { side: 'north' | 'south' | 'east' | 'west'; offsetRatio: number; number?: number }[] = [];
-      if (bld.entrances && bld.entrances.length > 0) {
-        entranceList.push(...bld.entrances);
-      } else if (bld.entranceSide) {
-        entranceList.push({ side: bld.entranceSide, offsetRatio: 0.5, number: 1 });
-      }
+      // 1. Far/hidden-wall protrusions peeking behind the building silhouette
+      renderBuilding3DEntranceCanopies(ctx, bld, proj, player, false);
+      renderBuilding3DBalconies(ctx, bld, proj, false);
+      renderBuilding3DFireEscapes(ctx, bld, proj, false);
 
-      for (let idx = 0; idx < entranceList.length; idx++) {
-        const ent = entranceList[idx];
-        let ex = 0, ey = 0, ew = 0, eh = 0;
-        
-        const canopyDepth = isCommercial ? 18 : 14;
-        const canopyWidth = isCommercial ? 44 : 28;
+      // 2. Upright 3D walls with floor-accurate windows, seams, night lighting, and sun shading
+      renderBuilding3DWalls(ctx, bld, proj, sunState, nightAlpha);
 
-        if (ent.side === 'north') {
-          ex = bld.x + bld.width * ent.offsetRatio - canopyWidth / 2;
-          ey = bld.y - canopyDepth;
-          ew = canopyWidth;
-          eh = canopyDepth;
-        } else if (ent.side === 'south') {
-          ex = bld.x + bld.width * ent.offsetRatio - canopyWidth / 2;
-          ey = bld.y + bld.height;
-          ew = canopyWidth;
-          eh = canopyDepth;
-        } else if (ent.side === 'west') {
-          ex = bld.x - canopyDepth;
-          ey = bld.y + bld.height * ent.offsetRatio - canopyWidth / 2;
-          ew = canopyDepth;
-          eh = canopyWidth;
-        } else if (ent.side === 'east') {
-          ex = bld.x + bld.width;
-          ey = bld.y + bld.height * ent.offsetRatio - canopyWidth / 2;
-          ew = canopyDepth;
-          eh = canopyWidth;
-        }
+      // 3. Visible-wall protruding attachments (fire escapes, stacked balconies, 1st-floor entrance canopies)
+      renderBuilding3DFireEscapes(ctx, bld, proj, true);
+      renderBuilding3DBalconies(ctx, bld, proj, true);
+      renderBuilding3DEntranceCanopies(ctx, bld, proj, player, true);
 
-        if (isCommercial) {
-          // --- REALISTIC COMMERCIAL ENTRANCE & GROUND-LEVEL FACADE DETAILS ---
-          let marqueeColor = bld.accentColor || '#f97316';
-          let marqueeBorder = '#ffffff';
-
-          if (bld.shopBrand === 'cofix_bakery') {
-            marqueeColor = '#ea580c';
-            marqueeBorder = '#fed7aa';
-          } else if (bld.shopBrand === 'bean_bistro') {
-            marqueeColor = '#d97706';
-            marqueeBorder = '#fef3c7';
-          } else if (bld.shopBrand === 'pharmacy_36_6') {
-            marqueeColor = '#059669';
-            marqueeBorder = '#a7f3d0';
-          } else if (bld.shopBrand === 'pyaterochka') {
-            marqueeColor = '#dc2626';
-            marqueeBorder = '#fef08a';
-          } else if (bld.shopBrand === 'perekrestok') {
-            marqueeColor = '#16a34a';
-            marqueeBorder = '#bbf7d0';
-          } else if (bld.shopBrand === 'dodo_pizza') {
-            marqueeColor = '#f97316';
-            marqueeBorder = '#ffedd5';
-          } else if (bld.shopBrand === 'vkusno_tochka') {
-            marqueeColor = '#991b1b';
-            marqueeBorder = '#fef08a';
-          } else if (bld.shopBrand === 'mvideo') {
-            marqueeColor = '#2563eb';
-            marqueeBorder = '#fca5a5';
-          } else if (bld.shopBrand === 'sportmaster') {
-            marqueeColor = '#0284c7';
-            marqueeBorder = '#bae6fd';
-          } else if (bld.shopBrand === 'pitstop_service') {
-            marqueeColor = '#0369a1';
-            marqueeBorder = '#38bdf8';
-          } else if (bld.shopBrand === 'splav_gear') {
-            marqueeColor = '#4d7c0f';
-            marqueeBorder = '#bef264';
-          } else if (bld.type === 'car_dealership') {
-            marqueeColor = '#0f172a';
-            marqueeBorder = '#38bdf8';
-          }
-
-          // Check if player stands under entrance canopy
-          const isPlayerUnderEntrance = player && (
-            player.x >= ex - 4 && player.x <= ex + ew + 4 &&
-            player.y >= ey - 4 && player.y <= ey + eh + 4
-          );
-
-          // Illuminated Canopy Glow onto sidewalk
-          ctx.fillStyle = marqueeColor;
-          ctx.globalAlpha = 0.25;
-          ctx.fillRect(ex - 4, ey - 4, ew + 8, eh + 8);
-          ctx.globalAlpha = isPlayerUnderEntrance ? 0.2 : 1.0;
-
-          // Awning canopy body
-          ctx.fillStyle = marqueeColor;
-          ctx.fillRect(ex, ey, ew, eh);
-
-          // Illuminated trim border
-          ctx.strokeStyle = marqueeBorder;
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(ex, ey, ew, eh);
-
-          // Corrugated awning ribs
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          if (ent.side === 'north' || ent.side === 'south') {
-            for (let sx = ex + 4; sx < ex + ew; sx += 6) {
-              ctx.moveTo(sx, ey); ctx.lineTo(sx, ey + eh);
-            }
-          } else {
-            for (let sy = ey + 4; sy < ey + eh; sy += 6) {
-              ctx.moveTo(ex, sy); ctx.lineTo(ex + ew, sy);
-            }
-          }
-          ctx.stroke();
-          ctx.globalAlpha = 1.0;
-
-          // --- PROCEDURAL ARCHITECTURAL & TERRAIN FEATURES PER SHOP TYPE ---
-          if (bld.shopBrand === 'pharmacy_36_6') {
-            // A. PHARMACY: MOUNTED GREEN LED CROSS SIGN (ЗЕЛЁНЫЙ АПТЕЧНЫЙ КРЕСТ)
-            const cx = ex + (ent.side === 'east' ? ew + 6 : (ent.side === 'west' ? -12 : ew + 4));
-            const cy = ey + (ent.side === 'north' ? -4 : (ent.side === 'south' ? eh + 4 : eh / 2 - 6));
-            
-            // Iron Bracket Mount
-            ctx.strokeStyle = '#334155';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(ex + ew / 2, ey + eh / 2);
-            ctx.lineTo(cx + 6, cy + 6);
-            ctx.stroke();
-
-            // Green Neon Pulse Glow
-            ctx.fillStyle = '#10b981';
-            ctx.globalAlpha = 0.4;
-            ctx.beginPath();
-            ctx.arc(cx + 6, cy + 6, 12, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.globalAlpha = 1.0;
-
-            // Green Medical Cross Shape
-            ctx.fillStyle = '#059669';
-            ctx.fillRect(cx + 4, cy + 1, 4, 10);
-            ctx.fillRect(cx + 1, cy + 4, 10, 4);
-            ctx.fillStyle = '#34d399';
-            ctx.fillRect(cx + 5, cy + 2, 2, 8);
-            ctx.fillRect(cx + 2, cy + 5, 8, 2);
-
-            // Clean white marble entrance path
-            ctx.fillStyle = 'rgba(241, 245, 249, 0.6)';
-            ctx.fillRect(ex - 2, ey + eh, ew + 4, 6);
-          } else if (bld.shopBrand === 'cofix_bakery' || bld.shopBrand === 'bean_bistro') {
-            // B. CAFE: OUTDOOR SUMMER TERRACE DECK (ЛЕТНЯЯ ВЕРАНДА С ЗОНТИКАМИ И СТОЛИКАМИ)
-            const deckW = 42;
-            const deckH = 26;
-            const deckX = ex - (deckW - ew) / 2;
-            const deckY = ent.side === 'south' ? ey + eh + 2 : ey - deckH - 2;
-
-            // Teak Wood Patio Deck Floor
-            ctx.fillStyle = '#78350f';
-            ctx.fillRect(deckX, deckY, deckW, deckH);
-            ctx.strokeStyle = '#451a03';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(deckX, deckY, deckW, deckH);
-
-            // Wood Planks Texture
-            ctx.strokeStyle = 'rgba(0,0,0,0.2)';
-            for (let py = deckY + 4; py < deckY + deckH; py += 5) {
-              ctx.beginPath(); ctx.moveTo(deckX, py); ctx.lineTo(deckX + deckW, py); ctx.stroke();
-            }
-
-            // Patio Cafe Tables (2 Round Tables)
-            for (let t = 0; t < 2; t++) {
-              const tx = deckX + 11 + t * 20;
-              const ty = deckY + deckH / 2;
-
-              // Woven Chairs around table
-              ctx.fillStyle = '#1e293b';
-              ctx.fillRect(tx - 6, ty - 2, 3, 4);
-              ctx.fillRect(tx + 3, ty - 2, 3, 4);
-
-              // White Tabletop
-              ctx.fillStyle = '#f8fafc';
-              ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill();
-              ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1; ctx.stroke();
-
-              // Coffee Cup on table
-              ctx.fillStyle = '#451a03';
-              ctx.beginPath(); ctx.arc(tx + 1, ty - 1, 1.5, 0, Math.PI * 2); ctx.fill();
-            }
-
-            // Big Colorful Cafe Umbrella / Parasol
-            const umbColor = bld.shopBrand === 'cofix_bakery' ? '#ea580c' : '#f59e0b';
-            const ux = deckX + deckW / 2;
-            const uy = deckY + deckH / 2;
-            ctx.fillStyle = umbColor;
-            ctx.beginPath(); ctx.arc(ux, uy, 10, 0, Math.PI * 2); ctx.fill();
-            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke();
-
-            // Chalkboard Menu Sign on Sidewalk (Меловой штендер)
-            ctx.fillStyle = '#1e293b';
-            ctx.fillRect(deckX - 8, deckY + 4, 5, 8);
-            ctx.strokeStyle = '#78350f'; ctx.lineWidth = 1; ctx.strokeRect(deckX - 8, deckY + 4, 5, 8);
-            ctx.fillStyle = '#ffffff'; ctx.fillRect(deckX - 7, deckY + 6, 3, 1);
-            ctx.fillRect(deckX - 7, deckY + 8, 2, 1);
-          } else if (bld.type === 'car_dealership') {
-            // C1. CAR DEALERSHIP SHOWROOM: GRAND POLISHED ENTRANCE PLAZA, GLASS DOORS & TOTEM
-            const plazaW = Math.min(90, bld.width * 0.4);
-            const plazaX = ex + (ew - plazaW) / 2;
-            const plazaY = ey + eh;
-
-            // Polished granite entry apron
-            ctx.fillStyle = '#1e293b';
-            ctx.fillRect(plazaX, plazaY, plazaW, 14);
-            ctx.strokeStyle = '#38bdf8';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(plazaX, plazaY, plazaW, 14);
-
-            // Welcome Floor Mat (Navy/Gold "PREMIUM AUTO")
-            ctx.fillStyle = '#0f172a';
-            ctx.fillRect(plazaX + 12, plazaY + 2, plazaW - 24, 10);
-            ctx.strokeStyle = '#eab308';
-            ctx.lineWidth = 0.8;
-            ctx.strokeRect(plazaX + 12, plazaY + 2, plazaW - 24, 10);
-
-            ctx.fillStyle = '#eab308';
-            ctx.font = 'bold 7px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText('ПРЕМИУМ АВТО', plazaX + plazaW / 2, plazaY + 7);
-
-            // Polished stainless steel stanchions / bollards on sides
-            ctx.fillStyle = '#94a3b8';
-            ctx.fillRect(plazaX + 3, plazaY + 3, 2, 8);
-            ctx.fillRect(plazaX + plazaW - 5, plazaY + 3, 2, 8);
-            ctx.fillStyle = '#38bdf8';
-            ctx.beginPath();
-            ctx.arc(plazaX + 4, plazaY + 3, 1.5, 0, Math.PI * 2);
-            ctx.arc(plazaX + plazaW - 4, plazaY + 3, 1.5, 0, Math.PI * 2);
-            ctx.fill();
-          } else if (bld.shopBrand === 'pitstop_service') {
-            // C. AUTO REPAIR "PIT-STOP": GARAGE ROLLER DOORS, CAR LIFT & TIRE STACKS
-            const garageW = bld.width * 0.7;
-            const garageX = bld.x + (bld.width - garageW) / 2;
-            const garageY = bld.y + bld.height;
-
-            // Pavement Oil Stains & Skid Marks
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.5)';
-            ctx.beginPath();
-            ctx.ellipse(garageX + 20, garageY + 12, 12, 6, 0, 0, Math.PI * 2);
-            ctx.ellipse(garageX + garageW - 20, garageY + 16, 16, 8, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Yellow/Black Hazard Warning Safety Stripes (Зебра безопасности)
-            ctx.fillStyle = '#eab308';
-            ctx.fillRect(garageX, garageY - 2, garageW, 4);
-            ctx.fillStyle = '#0f172a';
-            for (let sz = garageX; sz < garageX + garageW; sz += 8) {
-              ctx.beginPath();
-              ctx.moveTo(sz, garageY - 2);
-              ctx.lineTo(sz + 4, garageY + 2);
-              ctx.lineTo(sz + 2, garageY + 2);
-              ctx.lineTo(sz - 2, garageY - 2);
-              ctx.fill();
-            }
-
-            // Outdoor Hydraulic Two-Post Car Lift (Автоподъёмник)
-            const liftX = garageX + 15;
-            const liftY = garageY + 18;
-            ctx.fillStyle = '#0284c7';
-            ctx.fillRect(liftX - 12, liftY - 2, 4, 16); // Left post
-            ctx.fillRect(liftX + 8, liftY - 2, 4, 16);  // Right post
-            ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(liftX - 8, liftY + 6); ctx.lineTo(liftX + 8, liftY + 6); // Support arms
-            ctx.stroke();
-
-            // Stacks of Rubber Car Tires (Покрышки)
-            for (let tr = 0; tr < 3; tr++) {
-              ctx.fillStyle = '#0f172a';
-              ctx.beginPath(); ctx.arc(garageX + garageW - 12 + (tr % 2) * 5, garageY + 10 + Math.floor(tr / 2) * 6, 4, 0, Math.PI * 2); ctx.fill();
-              ctx.fillStyle = '#475569';
-              ctx.beginPath(); ctx.arc(garageX + garageW - 12 + (tr % 2) * 5, garageY + 10 + Math.floor(tr / 2) * 6, 1.8, 0, Math.PI * 2); ctx.fill();
-            }
-
-            // Red Mechanic Tool Cart & Blue Oil Barrel
-            ctx.fillStyle = '#dc2626'; ctx.fillRect(garageX + garageW - 28, garageY + 18, 7, 5); // Tool cart
-            ctx.fillStyle = '#0369a1'; ctx.beginPath(); ctx.arc(garageX + garageW - 36, garageY + 20, 3.5, 0, Math.PI * 2); ctx.fill(); // Barrel
-          } else if (bld.shopBrand === 'dodo_pizza') {
-            // D. DODO PIZZA: PATIO & DELIVERY SCOOTERS
-            const px = ex - 10;
-            const py = ey + eh + 4;
-            // Delivery Moped / Scooter
-            ctx.fillStyle = '#dc2626'; ctx.fillRect(px, py, 10, 4); // Scooter body
-            ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(px + 2, py + 2, 2, 0, Math.PI * 2); ctx.arc(px + 8, py + 2, 2, 0, Math.PI * 2); ctx.fill(); // Wheels
-            ctx.fillStyle = '#ea580c'; ctx.fillRect(px - 3, py - 1, 4, 4); // Dodo Delivery Trunk Box
-          } else if (bld.shopBrand === 'pyaterochka' || bld.shopBrand === 'perekrestok') {
-            // E. SUPERMARKET: SHOPPING CART CORRAL (ЗАГОН ДЛЯ ТЕЛЕЖЕК)
-            const cx = ex + ew + 6;
-            const cy = ey + 2;
-            ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.5;
-            ctx.strokeRect(cx, cy, 18, 10);
-            for (let cart = 0; cart < 3; cart++) {
-              ctx.fillStyle = '#cbd5e1';
-              ctx.fillRect(cx + 2 + cart * 5, cy + 2, 4, 6);
-              ctx.fillStyle = bld.shopBrand === 'pyaterochka' ? '#dc2626' : '#16a34a';
-              ctx.fillRect(cx + 2 + cart * 5, cy + 1, 4, 1.5); // Handlebar
-            }
-          } else if (bld.shopBrand === 'splav_gear') {
-            // F. SPLAV GEAR: OUTSIDE CAMO TENT & WOODEN CRATES
-            const tx = ex - 22;
-            const ty = ey + 2;
-            ctx.fillStyle = '#365314'; // Camo Tent
-            ctx.beginPath(); ctx.moveTo(tx, ty + 10); ctx.lineTo(tx + 8, ty); ctx.lineTo(tx + 16, ty + 10); ctx.closePath(); ctx.fill();
-            ctx.fillStyle = '#78350f'; ctx.fillRect(tx + 18, ty + 4, 6, 6); // Supply crate
-          }
-        } else {
-          // Standard Residential Canopy
-          const isPlayerUnderResCanopy = player && (
-            player.x >= ex - 4 && player.x <= ex + ew + 4 &&
-            player.y >= ey - 4 && player.y <= ey + eh + 4
-          );
-          if (isPlayerUnderResCanopy) {
-            ctx.globalAlpha = 0.2;
-          }
-
-          ctx.fillStyle = '#475569';
-          ctx.fillRect(ex, ey, ew, eh);
-
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 1.2;
-          ctx.strokeRect(ex, ey, ew, eh);
-
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          if (ent.side === 'north' || ent.side === 'south') {
-            for (let sx = ex + 4; sx < ex + ew; sx += 5) {
-              ctx.moveTo(sx, ey);
-              ctx.lineTo(sx, ey + eh);
-            }
-          } else {
-            for (let sy = ey + 4; sy < ey + eh; sy += 5) {
-              ctx.moveTo(ex, sy);
-              ctx.lineTo(ex + ew, sy);
-            }
-          }
-          ctx.stroke();
-
-          // Steel Support Brackets
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          if (ent.side === 'north') {
-            ctx.moveTo(ex + 2, ey + eh); ctx.lineTo(ex + 2, ey + 3);
-            ctx.moveTo(ex + ew - 2, ey + eh); ctx.lineTo(ex + ew - 2, ey + 3);
-          } else if (ent.side === 'south') {
-            ctx.moveTo(ex + 2, ey); ctx.lineTo(ex + 2, ey + eh - 3);
-            ctx.moveTo(ex + ew - 2, ey); ctx.lineTo(ex + ew - 2, ey + eh - 3);
-          } else if (ent.side === 'west') {
-            ctx.moveTo(ex + ew, ey + 2); ctx.lineTo(ex + 3, ey + 2);
-            ctx.moveTo(ex + ew, ey + eh - 2); ctx.lineTo(ex + 3, ey + eh - 2);
-          } else if (ent.side === 'east') {
-            ctx.moveTo(ex, ey + 2); ctx.lineTo(ex + ew - 3, ey + 2);
-            ctx.moveTo(ex, ey + eh - 2); ctx.lineTo(ex + ew - 3, ey + eh - 2);
-          }
-          ctx.stroke();
-
-          ctx.globalAlpha = 1.0;
-
-          // Small Entrance Plaque next to wall
-          ctx.fillStyle = '#0f172a';
-          if (ent.side === 'north' || ent.side === 'south') {
-            ctx.fillRect(ex + ew / 2 - 4, ent.side === 'north' ? bld.y - 1.5 : bld.y + bld.height, 8, 1.5);
-          }
-        }
-      }
-
-      // High-Fidelity First-Principles Roof Simulation (weather-aware puddles & early snow accumulation):
+      // 4. Perspective-projected roof (retains full rooftop weather, puddles, snow, signage, HVAC)
+      ctx.save();
+      ctx.translate(proj.vx, proj.vy);
+      ctx.scale(proj.scale, proj.scale);
+      ctx.translate(-proj.vx, -proj.vy);
       if (bld.type === 'suburban') {
         RoofRenderer.renderSuburbanGableRoof(ctx, bld, nightAlpha, now, world);
       } else if (bld.type === 'industrial') {
@@ -7345,6 +7040,7 @@ export class GameRenderer {
       } else {
         RoofRenderer.renderFlatBuildingRoof(ctx, bld, nightAlpha, now, world);
       }
+      ctx.restore();
     }
   }
 
@@ -9970,14 +9666,15 @@ export class GameRenderer {
       }
     }
 
-    // 11b. Buildings, Roofs, Balconies, Gas Station Canopy & Park Fountain
+    // 11b. Buildings, 3D Walls, Roofs, Balconies, Gas Station Canopy & Park Fountain
     for (let i = 0; i < visibleBuildings.length; i++) {
       const bld = visibleBuildings[i];
       if (bld.type === 'gas_station_island') continue; // Concrete island pad is ground; pumps are masked in 11c
 
       if (bld.type === 'gas_station_canopy') {
+        const canopyProj = computeBuilding3DProjection(bld, camera.x, camera.y, camera.angle);
         if (GasStationRenderer.getCanopyAlpha() >= 0.35) {
-          ctx.fillRect(bld.x, bld.y, bld.width, bld.height);
+          ctx.fillRect(canopyProj.rx, canopyProj.ry, canopyProj.rw, canopyProj.rh);
         } else {
           // Canopy faded see-through: mask only the 4 steel support columns so cars & fuel spills under canopy retain road/fluid shaders
           const cy = GAS_STATION_CONFIG.canopyY;
@@ -10018,7 +9715,13 @@ export class GameRenderer {
         continue;
       }
 
-      ctx.fillRect(bld.x, bld.y, bld.width, bld.height);
+      if (bld.type === 'garage_ramp' || bld.garageSubtype === 'ramp') {
+        ctx.fillRect(bld.x, bld.y, bld.width, bld.height);
+        continue;
+      }
+
+      const proj = computeBuilding3DProjection(bld, camera.x, camera.y, camera.angle);
+      fillBuilding3DHull(ctx, bld, proj);
 
       if (bld.balconies) {
         for (let bi = 0; bi < bld.balconies.length; bi++) {
@@ -10045,7 +9748,13 @@ export class GameRenderer {
             bw = bal.depth;
             bh = bal.length;
           }
-          ctx.fillRect(bx, by, bw, bh);
+          // Mask projected top balcony region and ground balcony edge
+          ctx.fillRect(
+            proj.vx + (bx - proj.vx) * proj.scale,
+            proj.vy + (by - proj.vy) * proj.scale,
+            bw * proj.scale,
+            bh * proj.scale
+          );
         }
       }
     }
@@ -15918,7 +15627,10 @@ export class GameRenderer {
         minX, minY, maxX, maxY,
         player,
         remotePlayers,
-        this.cloudShadows
+        this.cloudShadows,
+        this.renderCameraX,
+        this.renderCameraY,
+        this.renderCameraAngle
       );
       const shadowCompositeAlpha = Math.max(0.03, Math.min(0.92, sunState.shadowOpacity));
       ctx.save();
@@ -16002,7 +15714,10 @@ export class GameRenderer {
           minX, minY, maxX, maxY,
           player,
           remotePlayers,
-          this.cloudShadows
+          this.cloudShadows,
+          this.renderCameraX,
+          this.renderCameraY,
+          this.renderCameraAngle
         );
 
         lCtx.save();
@@ -18007,7 +17722,11 @@ export class GameRenderer {
 
     // F. Gas Station Additive Glow & Optics
     if (hasFlatbodyStatics(world) && maxX >= 4800 && minX <= 5520 && maxY >= 4800 && minY <= 5520) {
-      GasStationRenderer.renderAdditiveGlow(ctx, nightAlpha, fogFactor);
+      const canopyBld = visibleBuildings.find((b) => b.type === 'gas_station_canopy');
+      const canopyProj = canopyBld
+        ? computeBuilding3DProjection(canopyBld, this.renderCameraX, this.renderCameraY, this.renderCameraAngle)
+        : undefined;
+      GasStationRenderer.renderAdditiveGlow(ctx, nightAlpha, fogFactor, canopyProj);
     }
 
     // F2. Railway Signal Lens Flares & Garage Sconce Bulb Pinpoints
@@ -18084,8 +17803,21 @@ export class GameRenderer {
       }
     }
 
-    // G2. Rolling Stock Dynamic Light Optics (Projector, buffer, tail lens flares, and night window glow)
+    // G2. Rolling Stock Dynamic Light Optics & 3D Building Night Window Glow
     RollingStockRenderer.renderLightmapOptics(ctx, world, minX, minY, maxX, maxY, nightAlpha, fogFactor);
+    renderBuildingNightWindowGlow(
+      ctx,
+      visibleBuildings,
+      this.renderCameraX,
+      this.renderCameraY,
+      this.renderCameraAngle,
+      nightAlpha,
+      minX,
+      minY,
+      maxX,
+      maxY,
+      player
+    );
 
     // H. Active Fires Photometric Blackbody Radiance (Warm flickering firelight pool on asphalt, cars & walls)
     {
