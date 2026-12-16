@@ -8,6 +8,8 @@ import { RemotePlayerState } from './onlineSystem';
 import { computeHumanPose, Vec3 } from './humanAnimationSystem';
 import { BirdSystem } from './birdSystem';
 import { LitterSystem } from './litterSystem';
+import { getBuildingHeightPx, computeBuilding3DProjection, fillBuilding3DHull } from './building3d';
+export { getBuildingHeightPx };
 
 export type Point = Vector2D;
 
@@ -609,148 +611,7 @@ export function extrudeCylinderShadow(
  * Estimates realistic 3D building height in world pixels from building archetype, floorsCount, interiors, and footprint.
  * Scale reference: standing human (~1.8m) = 22px, city bus (~3.1m) = 34px, 1 residential floor (~3.0m) = 26-27px.
  */
-export function getBuildingHeightPx(bld: Building): number {
-  // 1. Specialized non-story structures & industrial/infrastructure archetypes
-  switch (bld.type) {
-    case 'railway_platform':
-    case 'gas_station_island':
-      return 10;
-    case 'garage_ramp':
-      return 16;
-    case 'garage_cooperative':
-    case 'garage_box':
-    case 'garage_workshop':
-    case 'garage_gatehouse':
-    case 'garage_substation':
-    case 'railway_crossing_post':
-      return 22;
-    case 'park_monument':
-      return 24;
-    case 'gas_station_canopy':
-      return 52;
-    case 'industrial':
-      return 76;
-    case 'sports_stadium':
-      return 92;
-    case 'suburban': {
-      const idLower = (bld.id || '').toLowerCase();
-      const nameLower = (bld.nameRu || '').toLowerCase();
-      const maxDim = Math.max(bld.width || 0, bld.height || 0);
-      // 1-story outbuildings: bathhouse (баня), suburban garage, shed, or ruined izba
-      if (
-        idLower.includes('banya') ||
-        idLower.includes('bathhouse') ||
-        idLower.includes('shed') ||
-        idLower.includes('garage') ||
-        idLower.includes('abandoned') ||
-        nameLower.includes('баня') ||
-        nameLower.includes('гараж') ||
-        nameLower.includes('сарай') ||
-        maxDim <= 74
-      ) {
-        return 18;
-      }
-      // 1-story rural log izbas, village stores (сельпо), club, barn
-      if (
-        idLower.includes('izba') ||
-        idLower.includes('village') ||
-        idLower.includes('barn') ||
-        idLower.includes('selpo') ||
-        idLower.includes('club') ||
-        maxDim <= 125
-      ) {
-        return 24;
-      }
-      // 2-story suburban brick/timber cottages (КП «Зелёный Рукав» plots)
-      return 38;
-    }
-  }
-
-  // 2. Determine true floor count from explicit floorsCount, interior floor keys, or building archetype
-  const interiorFloors = bld.interiors ? Object.keys(bld.interiors).length : 0;
-  let floors = typeof bld.floorsCount === 'number' && bld.floorsCount > 0 ? bld.floorsCount : interiorFloors;
-
-  if (floors <= 1) {
-    switch (bld.type) {
-      case 'business_center':
-        floors = 16;
-        break;
-      case 'modern_residential':
-        floors = 12;
-        break;
-      case 'panel_apartment':
-        floors = 9;
-        break;
-      case 'brick_residential':
-      case 'office':
-        floors = 5;
-        break;
-      case 'hospital':
-      case 'police_station':
-      case 'real_estate_agency':
-        floors = 3;
-        break;
-      case 'school_kindergarten':
-      case 'fire_station':
-      case 'shopping_mall':
-      case 'commercial':
-      case 'commercial_gallery':
-      case 'cultural_center':
-      case 'transit_hub':
-      case 'railway_station':
-        floors = 2;
-        break;
-      default:
-        floors = Math.max(1, floors);
-        break;
-    }
-  }
-
-  // 3. Multi-story buildings (2 to 16+ stories):
-  // - 5-story brick house (Stalinka / Khrushchevka): 5 * 26 = 130px
-  // - 9-story panel apartment (II-49): 9 * 26 = 234px
-  // - 12-story modern residential tower: 12 * 27 = 324px
-  // - 16-story business center skyscraper: 16 * 27 = 432px
-  if (floors >= 2) {
-    const pxPerFloor =
-      bld.type === 'business_center' || bld.type === 'modern_residential'
-        ? 27
-        : bld.type === 'shopping_mall' ||
-          bld.type === 'commercial' ||
-          bld.type === 'commercial_gallery' ||
-          bld.type === 'school_kindergarten' ||
-          bld.type === 'fire_station' ||
-          bld.type === 'transit_hub' ||
-          bld.type === 'cultural_center'
-        ? 33
-        : bld.type === 'hospital' || bld.type === 'police_station' || bld.type === 'real_estate_agency'
-        ? 29
-        : 26;
-    return floors * pxPerFloor;
-  }
-
-  // 4. Single-story urban commercial, retail, dining & service buildings
-  switch (bld.type) {
-    case 'gas_station_shop':
-    case 'bakery_cafe':
-    case 'coffee_bistro':
-    case 'pharmacy_store':
-    case 'tactical_store':
-    case 'car_wash_station':
-      return 36;
-    case 'railway_warehouse':
-    case 'auto_service_center':
-    case 'car_dealership':
-    case 'fast_food_restaurant':
-    case 'pizzeria_restaurant':
-    case 'supermarket_store':
-    case 'electronics_store':
-    case 'sports_store':
-    case 'shop':
-    default:
-      return 44;
-  }
-}
+// getBuildingHeightPx is defined and exported from ./building3d and re-exported above.
 
 function hashCoord(x: number, y: number): number {
   let h = ((Math.round(x) * 374761393) ^ (Math.round(y) * 668265263)) >>> 0;
@@ -2961,7 +2822,10 @@ export function renderUnifiedWorldShadows(
   maxY: number,
   player?: Player,
   remotePlayers?: RemotePlayerState[],
-  cloudShadows?: CloudShadowCluster[]
+  cloudShadows?: CloudShadowCluster[],
+  camX: number = 0,
+  camY: number = 0,
+  camAngle: number = -Math.PI / 2
 ) {
   const shadowScale = Math.max(0.5, Math.min(1.0, performanceConfig.shadowResolutionScale ?? 1.0));
   sCtx.save();
@@ -3184,15 +3048,27 @@ export function renderUnifiedWorldShadows(
         sCtx.strokeStyle = shadowColor;
       }
 
-      // Clear building's own sunlit roof footprint so its walls never darken its own roof
+      // Clear building's own 3D hull (roof + visible walls) so its ground shadow never darkens its own walls or roof
+      const proj = computeBuilding3DProjection(bld, camX, camY, camAngle, bldH);
       sCtx.globalCompositeOperation = 'destination-out';
-      sCtx.fillRect(bld.x, bld.y, bld.width, bld.height);
+      if (bld.type === 'gas_station_canopy') {
+        sCtx.fillRect(proj.rx, proj.ry, proj.rw, proj.rh);
+      } else if (bld.type === 'garage_ramp' || bld.garageSubtype === 'ramp') {
+        sCtx.fillRect(bld.x, bld.y, bld.width, bld.height);
+      } else {
+        fillBuilding3DHull(sCtx, bld, proj);
+      }
       sCtx.globalCompositeOperation = 'source-over';
 
       // 2. Rooftop Structures (parapets, elevator penthouses, HVAC, skylights, chimneys, smokestacks)
-      // Drawn AFTER clearing the roof so they cast crisp 3D shadows right across the building's roof!
+      // Drawn AFTER clearing the roof in projected roof coordinates so they align with the 3D roof!
       if (drawRooftops) {
+        sCtx.save();
+        sCtx.translate(proj.vx, proj.vy);
+        sCtx.scale(proj.scale, proj.scale);
+        sCtx.translate(-proj.vx, -proj.vy);
         renderBuildingRooftopShadows(sCtx, bld, sunState);
+        sCtx.restore();
       }
     }
   }

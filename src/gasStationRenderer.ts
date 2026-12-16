@@ -4,6 +4,7 @@ import { FUEL_GRADES, GAS_STATION_CONFIG, FUEL_HOSE_MAX_LENGTH, getPumpNozzleOri
 import { getVehicleFuelCapPosition } from './vehicleHelpers';
 import { getCurrentSunShadowState } from './shadowSystem';
 import { performanceConfig } from './performanceConfig';
+import type { Building3DProjection } from './building3d';
 
 export class GasStationRenderer {
   /**
@@ -1269,7 +1270,8 @@ export class GasStationRenderer {
     ctx: CanvasRenderingContext2D,
     nightAlpha: number = 0,
     player?: Player,
-    world?: GameWorld
+    world?: GameWorld,
+    proj?: Building3DProjection
   ) {
     const x = GAS_STATION_CONFIG.canopyX;
     const y = GAS_STATION_CONFIG.canopyY;
@@ -1337,11 +1339,48 @@ export class GasStationRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Steel truss vertical post
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(col.x - 4, col.y - 4, 8, 8);
-      ctx.fillStyle = '#16a34a'; // Green brand stripe on pillar
-      ctx.fillRect(col.x - 4, col.y - 1, 8, 2);
+      if (proj) {
+        // 3D extruded steel support column rising from concrete plinth to elevated canopy
+        const topX = proj.vx + (col.x - proj.vx) * proj.scale;
+        const topY = proj.vy + (col.y - proj.vy) * proj.scale;
+        ctx.lineCap = 'square';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 7.5;
+        ctx.beginPath();
+        ctx.moveTo(col.x, col.y);
+        ctx.lineTo(topX, topY);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(col.x, col.y);
+        ctx.lineTo(topX, topY);
+        ctx.stroke();
+
+        // Brand green steel collar near top
+        const gx = col.x + (topX - col.x) * 0.82;
+        const gy = col.y + (topY - col.y) * 0.82;
+        ctx.strokeStyle = '#16a34a';
+        ctx.lineWidth = 7.5;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy);
+        ctx.lineTo(topX, topY);
+        ctx.stroke();
+      } else {
+        // Steel truss vertical post
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(col.x - 4, col.y - 4, 8, 8);
+        ctx.fillStyle = '#16a34a'; // Green brand stripe on pillar
+        ctx.fillRect(col.x - 4, col.y - 1, 8, 2);
+      }
+    }
+
+    if (proj) {
+      ctx.save();
+      ctx.translate(proj.vx, proj.vy);
+      ctx.scale(proj.scale, proj.scale);
+      ctx.translate(-proj.vx, -proj.vy);
     }
 
     // 3. When player is underneath, draw subtle translucent glass/truss skeleton and neon trim
@@ -1456,6 +1495,10 @@ export class GasStationRenderer {
       ctx.fillText('НЕФТЬ • МАГИСТРАЛЬ  24/7', x + w / 2, y + 20);
       ctx.fillText('APEX PETROL • DRIVE-THRU', x + w / 2, y + h - 18);
       if (performanceConfig.enableSoftShadowBlur) ctx.shadowBlur = 0;
+    }
+
+    if (proj) {
+      ctx.restore();
     }
 
     ctx.restore();
@@ -1639,7 +1682,8 @@ export class GasStationRenderer {
   public static renderAdditiveGlow(
     ctx: CanvasRenderingContext2D,
     nightAlpha: number,
-    fogFactor: number = 1.0
+    fogFactor: number = 1.0,
+    proj?: Building3DProjection
   ) {
     if (nightAlpha < 0.05) return;
 
@@ -1647,6 +1691,13 @@ export class GasStationRenderer {
     const canopyY = GAS_STATION_CONFIG.canopyY;
     const canopyW = GAS_STATION_CONFIG.canopyW;
     const canopyH = GAS_STATION_CONFIG.canopyH;
+
+    if (proj) {
+      ctx.save();
+      ctx.translate(proj.vx, proj.vy);
+      ctx.scale(proj.scale, proj.scale);
+      ctx.translate(-proj.vx, -proj.vy);
+    }
 
     // 1. 8 Overhead Canopy LED Spotlight Fixture Pinpoints
     const lightCols = [canopyX + 60, canopyX + 135, canopyX + 210];
@@ -1685,6 +1736,10 @@ export class GasStationRenderer {
     ctx.fillText('НЕФТЬ • МАГИСТРАЛЬ  24/7', canopyX + canopyW / 2, canopyY + 20);
     ctx.fillText('APEX PETROL • DRIVE-THRU', canopyX + canopyW / 2, canopyY + canopyH - 18);
     if (performanceConfig.enableSoftShadowBlur) ctx.shadowBlur = 0;
+
+    if (proj) {
+      ctx.restore();
+    }
 
     // 3. Price Totem Digital LED Lens Glow
     const totemX = GAS_STATION_CONFIG.priceTotemX;
