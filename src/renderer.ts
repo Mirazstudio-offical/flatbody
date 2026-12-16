@@ -123,7 +123,8 @@ import {
   getStreetLampEmissionInfo,
   hasPoleCamera,
   isStreetLampProp,
-  isTallLampOrCameraProp
+  isTallLampOrCameraProp,
+  getPropEffectiveAngle
 } from './cameraPoleSystem';
 import { GasStationRenderer } from './gasStationRenderer';
 import { GAS_STATION_CONFIG } from './gasStationSystem';
@@ -144,7 +145,12 @@ import {
   renderBuilding3DBalconies,
   renderBuilding3DFireEscapes,
   renderBuilding3DEntranceCanopies,
-  renderBuildingNightWindowGlow
+  renderBuildingNightWindowGlow,
+  computeBuilding3DHull,
+  isPointInBuilding3DHull,
+  isPointInBuildingFootprint,
+  STREET_LAMP_HEIGHT_PX,
+  type Building3DHull
 } from './building3d';
 import { renderRiverSystem, renderWaterSurfaceOpticsAndWakes, renderRiverMaterialMask } from './riverSystem';
 import { isWorldFreezing } from './calendarSystem';
@@ -509,6 +515,8 @@ export class GameRenderer {
   private particleShaderScratch: Particle[] = [];
   private currentParticleCamera: { x: number; y: number; zoom: number; angle: number } = { x: 0, y: 0, zoom: 1, angle: 0 };
   private renderCameraX: number = 0;
+  /** Tall lamps / CCTV masts hidden behind a taller extruded building this frame (drawn before the buildings). */
+  private readonly lampsUnderBuildings = new Set<StreetProp>();
   private renderCameraY: number = 0;
   private renderCameraAngle: number = -Math.PI / 2;
   private currentWorldWind: { vx: number; vy: number } = { vx: 14, vy: 4 };
@@ -1925,8 +1933,20 @@ export class GameRenderer {
 
     const ambientTempC = getOutsideTemperature(world, timeHour);
 
+    // 2.5D occlusion: leaning walls/roofs of tall buildings must never swallow the player or their own vehicle,
+    // and must hide lamps that are physically lower than the building.
+    const occlusionHulls = this.collectBuildingOcclusionHulls(visibleBuildings, player);
+    const liftedVehicles = this.collectVehiclesLiftedAboveBuildings(visibleVehicles, player, occlusionHulls);
+    const roadVehicles = liftedVehicles.length > 0
+      ? visibleVehicles.filter((v) => liftedVehicles.indexOf(v) < 0)
+      : visibleVehicles;
+    const liftPlayerOnFoot =
+      !player.isInVehicle && !player.insideCarId && !player.insideBusId &&
+      this.isCircleUnderBuildingLean(occlusionHulls, player.x, player.y, 12);
+    this.collectLampsUnderBuildings(vpProps, occlusionHulls);
+
     // 13. Player on Foot (if not inside vehicle and not inside train carriage or bus saloon)
-    if (!player.isInVehicle && !player.insideCarId && !player.insideBusId) {
+    if (!player.isInVehicle && !player.insideCarId && !player.insideBusId && !liftPlayerOnFoot) {
       this.renderPlayerPedestrian(player, false, ambientTempC);
     }
 
@@ -1943,7 +1963,7 @@ export class GameRenderer {
     this.renderUnderVehicleParticles(frameParticles, world.cleanMode);
 
     // 14. Vehicles (Cars with dynamic wheels, lights & wipers)
-    this.renderVehicles(visibleVehicles, nightAlpha, camera.gridMode, player);
+    this.renderVehicles(roadVehicles, nightAlpha, camera.gridMode, player);
 
     // 14a-water. Surface Water Optics, Dispersive Wakes, Kelvin V-Wakes & Contour-Clipped Hull Submersion
     renderWaterSurfaceOpticsAndWakes(
@@ -2004,10 +2024,22 @@ export class GameRenderer {
     const effectiveAlpha = Math.max(nightAlpha, isRaining ? 0.35 * weatherTransition : 0, isFog ? 0.45 * weatherTransition : 0);
 
     // 15. Render Vehicle Cabins, Roofs, and Roof attachments
-    this.renderVehicleCabins(visibleVehicles, effectiveAlpha, camera.gridMode, player);
+    this.renderVehicleCabins(roadVehicles, effectiveAlpha, camera.gridMode, player);
+
+    // 15b. Street lamps / CCTV masts that stand behind a taller building's leaning wall (drawn UNDER the building)
+    this.renderTallLampProps(vpProps, minX, minY, maxX, maxY, nightAlpha, world.calendar?.season, world, 'under');
 
     // 16. Building Roofs, Canopies, Balconies & Fire Escapes (viewport-culled against minX..maxY)
     this.renderBuildingRoofsAndCanopies(visibleBuildings, nightAlpha, player, world, minX, minY, maxX, maxY);
+
+    // 16a. Player vehicle (+ trailer) and player on foot that would sit under a leaning wall stay readable on top
+    if (liftedVehicles.length > 0) {
+      this.renderVehicles(liftedVehicles, nightAlpha, camera.gridMode, player);
+      this.renderVehicleCabins(liftedVehicles, effectiveAlpha, camera.gridMode, player);
+    }
+    if (liftPlayerOnFoot) {
+      this.renderPlayerPedestrian(player, false, ambientTempC);
+    }
 
     // 16b. Tall Intact Props (Intact trees, and intact lampposts!)
     this.renderTreesAndTallProps(vpTrees, vpProps, minX, minY, maxX, maxY, nightAlpha, world.calendar?.season, world);
@@ -7442,6 +7474,121 @@ export class GameRenderer {
       this.renderSingleTreeGeometry(ctx, tree, tree.x + sway.swayX, tree.y + sway.swayY, r, species, seed, sunState, sunX, sunY, season, snowCover);
     }
 
+    this.renderTallLampProps(props, minX, minY, maxX, maxY, nightAlpha, season, world, 'rest');
+  }
+
+  private collectBuildingOcclusionHulls(buildings: Building[], player: Player): Building3DHull[] {
+    const hulls: Building3DHull[] = [];
+    for (let i = 0; i < buildings.length; i++) {
+      const bld = buildings[i];
+      if (
+        bld.type === 'gas_station_canopy' ||
+        bld.type === 'gas_station_island' ||
+        bld.type === 'park_monument' ||
+        bld.type === 'railway_platform' ||
+        bld.type === 'garage_ramp'
+      ) continue;
+      const insideThis =
+        (player.isInsideBuilding && player.insideBuildingId === bld.id) ||
+        isPointInBuildingFootprint(bld, player.x, player.y, 4);
+      if (insideThis) continue;
+      const proj = computeBuilding3DProjection(bld, this.renderCameraX, this.renderCameraY, this.renderCameraAngle);
+      if (proj.k <= 0.0001) continue;
+      hulls.push(computeBuilding3DHull(bld, proj));
+    }
+    return hulls;
+  }
+
+  /** True when a ground circle touches the leaning wall/roof area of some building without standing inside its footprint. */
+  private isCircleUnderBuildingLean(hulls: Building3DHull[], x: number, y: number, r: number): boolean {
+    for (let i = 0; i < hulls.length; i++) {
+      const h = hulls[i];
+      if (isPointInBuildingFootprint(h.bld, x, y, 0)) return false;
+    }
+    for (let i = 0; i < hulls.length; i++) {
+      const h = hulls[i];
+      if (
+        isPointInBuilding3DHull(h, x, y, -r) ||
+        isPointInBuilding3DHull(h, x + r, y) || isPointInBuilding3DHull(h, x - r, y) ||
+        isPointInBuilding3DHull(h, x, y + r) || isPointInBuilding3DHull(h, x, y - r)
+      ) return true;
+    }
+    return false;
+  }
+
+  private collectVehiclesLiftedAboveBuildings(
+    vehicles: Vehicle[],
+    player: Player,
+    hulls: Building3DHull[]
+  ): Vehicle[] {
+    const lifted: Vehicle[] = [];
+    if (hulls.length === 0 || !player.isInVehicle || !player.currentVehicleId) return lifted;
+    const own = vehicles.find((v) => v.id === player.currentVehicleId);
+    if (!own) return lifted;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (v !== own && v.id !== own.trailerId && v.id !== own.towedById) continue;
+      const cos = Math.cos(v.angle);
+      const sin = Math.sin(v.angle);
+      const hl = v.length / 2;
+      const hw = v.width / 2;
+      let hidden = false;
+      let insideFootprint = false;
+      for (let hi = 0; hi < hulls.length && !insideFootprint; hi++) {
+        if (isPointInBuildingFootprint(hulls[hi].bld, v.x, v.y, 0)) insideFootprint = true;
+      }
+      if (insideFootprint) continue;
+      for (let hi = 0; hi < hulls.length && !hidden; hi++) {
+        const h = hulls[hi];
+        if (isPointInBuilding3DHull(h, v.x, v.y)) { hidden = true; break; }
+        for (let c = 0; c < 4; c++) {
+          const lx = (c & 1) ? hl : -hl;
+          const ly = (c & 2) ? hw : -hw;
+          if (isPointInBuilding3DHull(h, v.x + cos * lx - sin * ly, v.y + sin * lx + cos * ly)) { hidden = true; break; }
+        }
+      }
+      if (hidden) lifted.push(v);
+    }
+    return lifted;
+  }
+
+  private collectLampsUnderBuildings(props: StreetProp[], hulls: Building3DHull[]) {
+    const set = this.lampsUnderBuildings;
+    set.clear();
+    let tall: Building3DHull[] | null = null;
+    for (let i = 0; i < hulls.length; i++) {
+      if (hulls[i].proj.heightPx > STREET_LAMP_HEIGHT_PX) (tall ??= []).push(hulls[i]);
+    }
+    if (!tall) return;
+    for (let i = 0; i < props.length; i++) {
+      const prop = props[i];
+      if (!isTallLampOrCameraProp(prop) || prop.isBroken) continue;
+      const reach = prop.armLength ?? 14;
+      const ang = getPropEffectiveAngle(prop);
+      const hx = prop.x + Math.cos(ang) * reach;
+      const hy = prop.y + Math.sin(ang) * reach;
+      for (let hi = 0; hi < tall.length; hi++) {
+        const h = tall[hi];
+        if (isPointInBuildingFootprint(h.bld, prop.x, prop.y, 0)) continue;
+        if (isPointInBuilding3DHull(h, prop.x, prop.y, 2) || isPointInBuilding3DHull(h, hx, hy, 2)) {
+          set.add(prop);
+          break;
+        }
+      }
+    }
+  }
+
+  private renderTallLampProps(
+    props: StreetProp[],
+    minX: number, minY: number, maxX: number, maxY: number,
+    nightAlpha: number,
+    season: Season | undefined,
+    world: GameWorld | undefined,
+    pass: 'under' | 'rest'
+  ) {
+    const ctx = this.ctx;
+    const under = this.lampsUnderBuildings;
+    if (pass === 'under' && under.size === 0) return;
     // Tall Intact Lampposts, Surveillance Camera Masts & Power Poles
     const lampNowMs = Date.now();
     const lampTimeHour = world?.timeHour ?? (nightAlpha > 0.25 ? 23 : 12);
@@ -7455,6 +7602,7 @@ export class GameRenderer {
 
     for (const prop of props) {
       if (!isTallLampOrCameraProp(prop) || prop.isBroken) continue;
+      if ((pass === 'under') !== under.has(prop)) continue;
       if (prop.x < minX - 42 || prop.x > maxX + 42 || prop.y < minY - 42 || prop.y > maxY + 42) continue;
 
       const emission = isStreetLampProp(prop)
