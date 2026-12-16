@@ -374,6 +374,11 @@ export interface SyncTrafficVehicle {
   brakeLightsOn?: boolean;
   turnSignal?: 'none' | 'left' | 'right' | 'hazard';
   isParked?: boolean;
+  /** Cosmetics (police/taxi/service lightbar, livery) ride along with type/color the first time a guest learns the car. */
+  roofLightbarId?: string;
+  liveryId?: string;
+  /** Sent only while the siren/beacon is active; absence means off. */
+  sirenOn?: boolean;
 }
 
 export interface SyncPedestrian {
@@ -566,6 +571,10 @@ class OnlineManager {
   private listeners: Set<() => void> = new Set();
   private syncTimer: number = 0;
   private worldSyncTimer: number = 0;
+  /** Per-vehicle signature of the last parked-vehicle state put on the wire (delta for world_state_sync). */
+  private parkedSigById = new Map<string, string>();
+  private parkedFullResendAt = 0;
+  private forceFullParkedNext = true;
   private pingTimer: number = 0;
   private lastHonkingVehicles: Set<string> = new Set();
 
@@ -1581,6 +1590,7 @@ class OnlineManager {
 
     this.worldSyncTimer = 99;
     this.syncTimer = 99;
+    this.forceFullParkedNext = true;
     this.addSystemMessage(
       authMode === 'register'
         ? `${displayName} зарегистрировал аккаунт и вошел в комнату.`
@@ -3445,13 +3455,13 @@ class OnlineManager {
       }
 
       // Cosmetics and hood flag change rarely: ride along with the full-appearance packets only
-      if (sendFullAppearance) {
-        vehBase.roofLightbarId = veh.roofLightbarId || 'none';
-        vehBase.liveryId = veh.liveryId || 'none';
-        vehBase.frontAttachmentId = veh.frontAttachmentId || 'none';
-        vehBase.rearAttachmentId = veh.rearAttachmentId || 'none';
-        vehBase.hoodOpen = !!veh.engineState?.hoodOpen;
-      }
+      // Cosmetics are a few short strings: they go with EVERY packet. Riding only on the periodic full
+      // packet let them be dropped as stale (seq older than a fast packet that overtook the reliable one).
+      vehBase.roofLightbarId = veh.roofLightbarId || 'none';
+      vehBase.liveryId = veh.liveryId || 'none';
+      vehBase.frontAttachmentId = veh.frontAttachmentId || 'none';
+      vehBase.rearAttachmentId = veh.rearAttachmentId || 'none';
+      vehBase.hoodOpen = !!veh.engineState?.hoodOpen;
 
       wireVehicleState = vehBase;
       fullVehicleState = {
@@ -3611,6 +3621,65 @@ class OnlineManager {
   }
 
   /**
+   * Parked / towed / touched vehicles for world_state_sync.
+   * The full `damage` object carries the whole node-beam soft body (hundreds of KB for a few cars), so it
+   * is never sent: only the light scalar flags, plus scratches / deformed vertices when they changed.
+   * Unchanged vehicles are skipped entirely (periodic full refresh heals lost packets).
+   */
+  private buildParkedVehicleDelta(world: GameWorld): unknown[] {
+    const nowMs = Date.now();
+    const full = this.forceFullParkedNext || nowMs - this.parkedFullResendAt > 15000;
+    if (full) {
+      this.forceFullParkedNext = false;
+      this.parkedFullResendAt = nowMs;
+      this.parkedSigById.clear();
+    }
+    const out: unknown[] = [];
+    const vehicles = world.vehicles || [];
+    for (let i = 0; i < vehicles.length && out.length < 256; i++) {
+      const v = vehicles[i];
+      if (!(v.isParked || v.isTrailer || (v as any).isPlayerTouched)) continue;
+      if (v.isPlayerControlled || (v as any).isRemoteControlled) continue;
+      const d = v.damage;
+      let deformSum = 0;
+      const dv = d?.deformedVertices;
+      if (dv) {
+        for (let k = 0; k < dv.length; k++) deformSum += dv[k].offsetX + dv[k].offsetY;
+      }
+      const sig =
+        `${Math.round(v.x)},${Math.round(v.y)},${Math.round(v.angle * 100)}|${v.color}|${v.roofColor || ''}|` +
+        `${v.roofLightbarId || ''}|${v.liveryId || ''}|${v.frontAttachmentId || ''}|${v.rearAttachmentId || ''}|` +
+        `${v.engineState?.hoodOpen ? 1 : 0}|${v.isParked ? 1 : 0}|${v.trailerId || ''}|${v.towedById || ''}|` +
+        `${v.tractorBladePos ?? ''}|${v.tractorBrushPos ?? ''}|` +
+        `${d?.scratches?.length || 0}|${dv?.length || 0}|${Math.round(deformSum * 10)}|` +
+        `${Math.round((d?.frontCrumple || 0) * 10)}|${Math.round((d?.rearCrumple || 0) * 10)}|` +
+        `${Math.round((d?.leftDent || 0) * 10)}|${Math.round((d?.rightDent || 0) * 10)}|` +
+        `${d?.windshieldCracked ? 1 : 0}${d?.engineFire ? 1 : 0}${d?.isFullyBurnt ? 1 : 0}${d?.hoodBuckled ? 1 : 0}`;
+      if (this.parkedSigById.get(v.id) === sig) continue;
+      this.parkedSigById.set(v.id, sig);
+
+      let damage: any;
+      if (d) {
+        const { nodeBeam: _nb, scratches, deformedVertices, ...light } = d as any;
+        damage = { ...light, scratches: scratches ? [...scratches] : [], deformedVertices: deformedVertices ? [...deformedVertices] : [] };
+      }
+      out.push({
+        id: v.id, type: v.type, x: v.x, y: v.y, angle: v.angle,
+        vx: v.vx, vy: v.vy, speed: v.speed, steerAngle: v.steerAngle,
+        color: v.color, roofColor: v.roofColor, isParked: v.isParked,
+        roofLightbarId: v.roofLightbarId, liveryId: v.liveryId, frontAttachmentId: v.frontAttachmentId,
+        rearAttachmentId: v.rearAttachmentId,
+        tractorBladePos: v.tractorBladePos, tractorBladeAngle: v.tractorBladeAngle, tractorBladeFloat: v.tractorBladeFloat,
+        tractorBrushPos: v.tractorBrushPos, isPtoActive: v.isPtoActive,
+        hoodOpen: !!v.engineState?.hoodOpen,
+        isTrailer: v.isTrailer, trailerId: v.trailerId, towedById: v.towedById,
+        damage
+      });
+    }
+    return out;
+  }
+
+  /**
    * Called on every game frame to update remote vehicles in world and prune dead peers.
    */
   public update(dt: number, world: GameWorld) {
@@ -3647,8 +3716,13 @@ class OnlineManager {
     // Host world atmosphere/time/mode broadcasting (~every 2.5s or immediately on peer join)
     if (this.isHost) {
       this.worldSyncTimer += dt;
-      if (this.worldSyncTimer >= 2.5) {
+      // Nobody to tell: do not even build the (large) snapshot. This is why a lone host runs smooth.
+      if (this.worldSyncTimer >= 2.5 && this.connections.size === 0 && this.remotePlayers.size === 0 && !this.ws) {
         this.worldSyncTimer = 0;
+        this.forceFullParkedNext = true;
+      } else if (this.worldSyncTimer >= 2.5) {
+        this.worldSyncTimer = 0;
+        const parkedSync = this.buildParkedVehicleDelta(world);
         this.broadcastPacket({
           type: 'world_state_sync',
           packetId: this.nextPacketId(),
@@ -3672,21 +3746,7 @@ class OnlineManager {
             detachedParts: (world.detachedParts || []).slice(0, 256),
             rollingStock: (world.rollingStock || []).slice(0, 128),
             props: (world.props || []).slice(0, 512),
-            parkedVehicles: (world.vehicles || [])
-              .filter((v) => v.isParked || v.isTrailer || (v as any).isPlayerTouched)
-              .slice(0, 256)
-              .map((v) => ({
-                id: v.id, type: v.type, x: v.x, y: v.y, angle: v.angle,
-                vx: v.vx, vy: v.vy, speed: v.speed, steerAngle: v.steerAngle,
-                color: v.color, roofColor: v.roofColor, isParked: v.isParked,
-                roofLightbarId: v.roofLightbarId, liveryId: v.liveryId, frontAttachmentId: v.frontAttachmentId,
-                rearAttachmentId: v.rearAttachmentId,
-                tractorBladePos: v.tractorBladePos, tractorBladeAngle: v.tractorBladeAngle, tractorBladeFloat: v.tractorBladeFloat,
-                tractorBrushPos: v.tractorBrushPos, isPtoActive: v.isPtoActive,
-                hoodOpen: !!v.engineState?.hoodOpen,
-                isTrailer: v.isTrailer, trailerId: v.trailerId, towedById: v.towedById,
-                damage: v.damage
-              }))
+            parkedVehicles: parkedSync,
           }
         });
       }
@@ -3807,10 +3867,13 @@ class OnlineManager {
                 turnSignal: v.turnSignal,
                 isParked: v.isParked
               };
+              if (v.sirenOn) item.sirenOn = true;
               if (!isKnown) {
                 item.type = v.type;
                 item.color = v.color;
                 item.roofColor = v.roofColor;
+                if (v.roofLightbarId && v.roofLightbarId !== 'none') item.roofLightbarId = v.roofLightbarId;
+                if (v.liveryId && v.liveryId !== 'none') item.liveryId = v.liveryId;
               }
               peerVehicles[i] = item;
             }
@@ -4006,7 +4069,10 @@ class OnlineManager {
                 isParked: Boolean(sv.isParked),
                 targetSpeed: sv.speed || 0,
                 currentLaneId: null,
-                targetWaypointIndex: 0
+                targetWaypointIndex: 0,
+                roofLightbarId: (sv.roofLightbarId || 'none') as Vehicle['roofLightbarId'],
+                liveryId: (sv.liveryId || 'none') as Vehicle['liveryId'],
+                sirenOn: Boolean(sv.sirenOn)
               } as Vehicle;
               (v as any).isSyncedTraffic = true;
               (v as any)._lastTrafficSyncSeq = syncSeq;
@@ -4024,6 +4090,9 @@ class OnlineManager {
               if (typeof sv.brakeLightsOn === 'boolean') v.brakeLightsOn = sv.brakeLightsOn;
               if (sv.turnSignal) v.turnSignal = sv.turnSignal;
               if (typeof sv.isParked === 'boolean') v.isParked = sv.isParked;
+              if (sv.roofLightbarId) v.roofLightbarId = sv.roofLightbarId as Vehicle['roofLightbarId'];
+              if (sv.liveryId) v.liveryId = sv.liveryId as Vehicle['liveryId'];
+              v.sirenOn = Boolean(sv.sirenOn);
               (v as any).isSyncedTraffic = true;
               (v as any)._lastTrafficSyncSeq = syncSeq;
               const nt = (v as any)._netSync;
@@ -4180,6 +4249,9 @@ class OnlineManager {
           }
           if (v.turnSignal !== 'none') {
             v.turnSignalTimer = (v.turnSignalTimer || 0) + dt;
+          }
+          if (v.sirenOn) {
+            v.sirenStrobe = ((v.sirenStrobe || 0) + dt * 16) % (Math.PI * 2);
           }
         }
 
