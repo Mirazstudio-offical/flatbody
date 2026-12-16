@@ -17,25 +17,31 @@ import {
   resolvePackagingVisualSpec,
   ResolvedPackagingVisualSpec,
   adjustHex,
-  hash01
+  hash01,
+  drawMicroLabelText,
+  isColorLight
 } from './itemGraphicShared';
 import { drawItemModel2D } from '../itemGraphic';
 
-export type CandyPackagingSize = 'mini' | 'small' | 'medium' | 'large';
+export type CandyPackagingSize = 'xs' | 'mini' | 'small' | 'medium' | 'large' | 'king';
 
 const SCALE_BY_SIZE: Record<CandyPackagingSize, number> = {
+  xs: 0.72,
   mini: 0.80,
   small: 0.92,
   medium: 1.0,
-  large: 1.12
+  large: 1.12,
+  king: 1.26
 };
 
 export function getCandyPackagingSize(itemId: string, item?: any): CandyPackagingSize {
-  if (item?.packagingSize && ['mini', 'small', 'medium', 'large'].includes(item.packagingSize)) {
+  if (item?.packagingSize && ['xs', 'mini', 'small', 'medium', 'large', 'king'].includes(item.packagingSize)) {
     return item.packagingSize;
   }
-  if (itemId.includes('_mini') || itemId.includes('_xs')) return 'mini';
+  if (itemId.includes('_xs')) return 'xs';
+  if (itemId.includes('_mini')) return 'mini';
   if (itemId.includes('_small') || itemId.includes('_euro')) return 'small';
+  if (itemId.includes('_king') || itemId.includes('_xxl')) return 'king';
   if (itemId.includes('_large') || itemId.includes('_xl')) return 'large';
   return 'medium';
 }
@@ -243,10 +249,15 @@ function drawEditorialCandyHeader(
 
   // Botanical sprig & serif typographic mark
   drawBotanicalLeaf(ctx, cx - w * 0.29, y + h * 0.62, w * 0.15, h * 0.18, -0.25, adjustHex(accentHex, 0.25), '#14532d');
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(cx - w * 0.1, y + h * 0.45, w * 0.44, Math.max(0.32, h * 0.12));
-  ctx.fillStyle = 'rgba(30, 41, 59, 0.45)';
-  ctx.fillRect(cx - w * 0.1, y + h * 0.68, w * 0.3, Math.max(0.22, h * 0.08));
+  if (spec.labelText && spec.labelText.trim()) {
+    const ink = isColorLight(paperHex) ? '#1e293b' : '#ffffff';
+    drawMicroLabelText(ctx, spec.labelText, cx + w * 0.14, y + h * 0.58, w * 0.6, Math.max(0.75, h * 0.3), ink);
+  } else {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(cx - w * 0.1, y + h * 0.45, w * 0.44, Math.max(0.32, h * 0.12));
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.45)';
+    ctx.fillRect(cx - w * 0.1, y + h * 0.68, w * 0.3, Math.max(0.22, h * 0.08));
+  }
   ctx.restore();
 }
 
@@ -667,10 +678,21 @@ function drawHangingCardCandyPouch(
   ctx.fillRect(-hw, topY, hw * 2, headerBot - topY);
 
   if (spec.labelStyle !== 'none') {
-    ctx.fillStyle = labelColor;
-    ctx.fillRect(-hw, headerBot - 1.25, hw * 2, 1.25);
-    ctx.fillStyle = spec.labelAccent;
-    ctx.fillRect(-hw, headerBot - 1.45, hw * 2, 0.25);
+    if (spec.labelStyle === 'botanical' || spec.labelStyle === 'stripe_modern') {
+      ctx.fillStyle = labelColor;
+      ctx.fillRect(-hw, headerBot - 1.35, hw * 2, 1.35);
+      ctx.fillStyle = spec.labelAccent;
+      ctx.fillRect(-hw, headerBot - 1.55, hw * 2, 0.25);
+      if (spec.labelText && spec.labelText.trim()) {
+        const ink = isColorLight(labelColor) ? '#0f172a' : '#ffffff';
+        drawMicroLabelText(ctx, spec.labelText, 0, headerBot - 0.68, hw * 1.4, 0.85, ink);
+      }
+    } else {
+      drawAdaptivePackagingLabel(ctx, -hw + 0.5, headerBot - 2.1, (hw - 0.5) * 2, 2.0, spec, {
+        hasBarcode: false,
+        goldFoil: false
+      });
+    }
   }
   ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
   ctx.fillRect(-hw, headerBot, hw * 2, 0.38);

@@ -17,6 +17,8 @@ import {
   drawAdaptivePackagingLabel,
   resolvePackagingVisualSpec,
   drawMedicalCross,
+  drawMicroLabelText,
+  isColorLight,
   adjustHex,
   hexToRgba,
   hash01
@@ -29,16 +31,18 @@ import {
   LiquidId
 } from '../liquidSystem';
 
-const SIZE_RATIO: Record<'mini' | 'small' | 'medium' | 'large', number> = {
+const SIZE_RATIO: Record<'xs' | 'mini' | 'small' | 'medium' | 'large' | 'king', number> = {
+  xs: 0.72,
   mini: 0.78,
   small: 0.9,
   medium: 1.0,
-  large: 1.18
+  large: 1.18,
+  king: 1.28
 };
 
 function getRelativeSizeScale(
   size: string | undefined,
-  defaultSize: 'mini' | 'small' | 'medium' | 'large'
+  defaultSize: 'xs' | 'mini' | 'small' | 'medium' | 'large' | 'king'
 ): number {
   const target = (size && size in SIZE_RATIO ? size : defaultSize) as keyof typeof SIZE_RATIO;
   return SIZE_RATIO[target] / SIZE_RATIO[defaultSize];
@@ -135,7 +139,19 @@ function drawPackageBagXs(ctx: CanvasRenderingContext2D, item?: any): boolean {
   ctx.scale(relScale, relScale);
   drawShadow(ctx, 4.6, 2.0, 6.2, 0.18);
 
-  if (!spec.isOpen && spec.closureType !== 'zip_lock') {
+  if (spec.shape === 'tshirt_carrier') {
+    ctx.strokeStyle = hexToRgba(spec.tint, isTranslucent ? 0.85 : 0.98);
+    ctx.lineWidth = 0.85;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-2.7, -4.8);
+    ctx.quadraticCurveTo(-2.8, -7.2, -1.6, -7.2);
+    ctx.quadraticCurveTo(-0.8, -7.2, -0.8, -4.8);
+    ctx.moveTo(0.8, -4.8);
+    ctx.quadraticCurveTo(0.8, -7.2, 1.6, -7.2);
+    ctx.quadraticCurveTo(2.8, -7.2, 2.7, -4.8);
+    ctx.stroke();
+  } else if (!spec.isOpen && spec.closureType !== 'zip_lock' && spec.shape !== 'carton_box') {
     // Pinched neck tuft above closure tie
     ctx.fillStyle = hexToRgba(spec.tint, isTranslucent ? 0.8 : 0.95);
     ctx.strokeStyle = hexToRgba(spec.accent, 0.75);
@@ -155,7 +171,9 @@ function drawPackageBagXs(ctx: CanvasRenderingContext2D, item?: any): boolean {
 
   const traceBody = () => {
     ctx.beginPath();
-    if (spec.isOpen) {
+    if (spec.shape === 'carton_box') {
+      ctx.roundRect(-3.8, -4.9, 7.6, 10.4, 0.45);
+    } else if (spec.isOpen || spec.shape === 'tshirt_carrier' || spec.shape === 'doypack') {
       ctx.moveTo(-3.7, -4.9);
       ctx.lineTo(3.7, -4.9);
       ctx.lineTo(4.1, 4.4);
@@ -274,7 +292,19 @@ function drawPackageBagMini(ctx: CanvasRenderingContext2D, item?: any): boolean 
   ctx.scale(relScale, relScale);
   drawShadow(ctx, 5.4, 2.3, 7.0, 0.19);
 
-  if (!spec.isOpen && spec.closureType !== 'zip_lock') {
+  if (spec.shape === 'tshirt_carrier') {
+    ctx.strokeStyle = hexToRgba(spec.tint, isTranslucent ? 0.86 : 0.98);
+    ctx.lineWidth = 0.95;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-3.2, -5.5);
+    ctx.quadraticCurveTo(-3.3, -8.2, -1.9, -8.2);
+    ctx.quadraticCurveTo(-1.0, -8.2, -1.0, -5.5);
+    ctx.moveTo(1.0, -5.5);
+    ctx.quadraticCurveTo(1.0, -8.2, 1.9, -8.2);
+    ctx.quadraticCurveTo(3.3, -8.2, 3.2, -5.5);
+    ctx.stroke();
+  } else if (!spec.isOpen && spec.closureType !== 'zip_lock' && spec.shape !== 'carton_box') {
     ctx.fillStyle = hexToRgba(spec.tint, isTranslucent ? 0.82 : 0.96);
     ctx.strokeStyle = hexToRgba(spec.accent, 0.8);
     ctx.lineWidth = 0.35;
@@ -293,7 +323,9 @@ function drawPackageBagMini(ctx: CanvasRenderingContext2D, item?: any): boolean 
 
   const traceBody = () => {
     ctx.beginPath();
-    if (spec.isOpen) {
+    if (spec.shape === 'carton_box') {
+      ctx.roundRect(-4.6, -5.6, 9.2, 12.1, 0.5);
+    } else if (spec.isOpen || spec.shape === 'tshirt_carrier' || spec.shape === 'doypack') {
       ctx.moveTo(-4.4, -5.6);
       ctx.lineTo(4.4, -5.6);
       ctx.lineTo(4.9, 5.2);
@@ -416,7 +448,19 @@ function drawPackageBagSmall(ctx: CanvasRenderingContext2D, item?: any): boolean
   ctx.scale(relScale, relScale);
   drawShadow(ctx, 6.0, 2.6, 7.6, 0.2);
 
-  if (!spec.isOpen && spec.closureType !== 'zip_lock') {
+  if (spec.shape === 'tshirt_carrier') {
+    ctx.strokeStyle = hexToRgba(spec.tint, isTranslucent ? 0.86 : 0.98);
+    ctx.lineWidth = 1.05;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-3.6, -6.1);
+    ctx.quadraticCurveTo(-3.7, -8.9, -2.2, -8.9);
+    ctx.quadraticCurveTo(-1.2, -8.9, -1.2, -6.1);
+    ctx.moveTo(1.2, -6.1);
+    ctx.quadraticCurveTo(1.2, -8.9, 2.2, -8.9);
+    ctx.quadraticCurveTo(3.7, -8.9, 3.6, -6.1);
+    ctx.stroke();
+  } else if (!spec.isOpen && spec.closureType !== 'zip_lock' && spec.shape !== 'carton_box') {
     ctx.fillStyle = hexToRgba(spec.tint, isTranslucent ? 0.82 : 0.96);
     ctx.strokeStyle = hexToRgba(spec.accent, 0.8);
     ctx.lineWidth = 0.35;
@@ -435,7 +479,9 @@ function drawPackageBagSmall(ctx: CanvasRenderingContext2D, item?: any): boolean
 
   const traceBody = () => {
     ctx.beginPath();
-    if (spec.isOpen) {
+    if (spec.shape === 'carton_box') {
+      ctx.roundRect(-5.0, -6.2, 10.0, 13.4, 0.55);
+    } else if (spec.isOpen || spec.shape === 'tshirt_carrier' || spec.shape === 'doypack') {
       ctx.moveTo(-4.8, -6.2);
       ctx.lineTo(4.8, -6.2);
       ctx.lineTo(5.4, 5.8);
@@ -555,7 +601,19 @@ function drawPackageBagLarge(ctx: CanvasRenderingContext2D, item?: any): boolean
   ctx.scale(relScale, relScale);
   drawShadow(ctx, 7.6, 3.2, 8.4, 0.22);
 
-  if (!spec.isOpen && spec.closureType !== 'zip_lock') {
+  if (spec.shape === 'tshirt_carrier') {
+    ctx.strokeStyle = hexToRgba(spec.tint, isTranslucent ? 0.86 : 0.98);
+    ctx.lineWidth = 1.25;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4.5, -6.4);
+    ctx.quadraticCurveTo(-4.6, -9.8, -2.8, -9.8);
+    ctx.quadraticCurveTo(-1.5, -9.8, -1.5, -6.4);
+    ctx.moveTo(1.5, -6.4);
+    ctx.quadraticCurveTo(1.5, -9.8, 2.8, -9.8);
+    ctx.quadraticCurveTo(4.6, -9.8, 4.5, -6.4);
+    ctx.stroke();
+  } else if (!spec.isOpen && spec.closureType !== 'zip_lock' && spec.shape !== 'carton_box') {
     ctx.fillStyle = hexToRgba(spec.tint, isTranslucent ? 0.78 : 0.95);
     ctx.strokeStyle = hexToRgba(spec.accent, 0.78);
     ctx.lineWidth = 0.38;
@@ -573,7 +631,9 @@ function drawPackageBagLarge(ctx: CanvasRenderingContext2D, item?: any): boolean
 
   const traceBody = () => {
     ctx.beginPath();
-    if (spec.isOpen) {
+    if (spec.shape === 'carton_box') {
+      ctx.roundRect(-6.4, -6.5, 12.8, 14.8, 0.65);
+    } else if (spec.isOpen || spec.shape === 'tshirt_carrier' || spec.shape === 'doypack') {
       ctx.moveTo(-5.8, -6.5);
       ctx.lineTo(5.8, -6.5);
       ctx.bezierCurveTo(7.2, -1.8, 7.2, 5.8, 4.2, 7.9);
@@ -692,18 +752,22 @@ function drawPlasticBagSmall(ctx: CanvasRenderingContext2D, item?: any): boolean
 
   const traceBag = () => {
     ctx.beginPath();
-    ctx.moveTo(-4.8, -2.6);
-    ctx.lineTo(-4.4, -7.2);
-    ctx.lineTo(-2.8, -7.2);
-    ctx.lineTo(-2.4, -2.4);
-    ctx.lineTo(2.4, -2.4);
-    ctx.lineTo(2.8, -7.2);
-    ctx.lineTo(4.4, -7.2);
-    ctx.lineTo(4.8, -2.6);
-    ctx.quadraticCurveTo(5.8, 2.6, 5.1, 6.4);
-    ctx.quadraticCurveTo(0, 7.2, -5.1, 6.4);
-    ctx.quadraticCurveTo(-5.8, 2.6, -4.8, -2.6);
-    ctx.closePath();
+    if (spec.shape === 'vacuum_flat' || spec.shape === 'flat_sachet' || spec.shape === 'doypack') {
+      ctx.roundRect(-4.9, -4.8, 9.8, 11.4, 1.0);
+    } else {
+      ctx.moveTo(-4.8, -2.6);
+      ctx.lineTo(-4.4, -7.2);
+      ctx.lineTo(-2.8, -7.2);
+      ctx.lineTo(-2.4, -2.4);
+      ctx.lineTo(2.4, -2.4);
+      ctx.lineTo(2.8, -7.2);
+      ctx.lineTo(4.4, -7.2);
+      ctx.lineTo(4.8, -2.6);
+      ctx.quadraticCurveTo(5.8, 2.6, 5.1, 6.4);
+      ctx.quadraticCurveTo(0, 7.2, -5.1, 6.4);
+      ctx.quadraticCurveTo(-5.8, 2.6, -4.8, -2.6);
+      ctx.closePath();
+    }
   };
 
   const bGrad = ctx.createLinearGradient(-5.5, -7.2, 5.5, 7.2);
@@ -797,18 +861,22 @@ function drawPlasticBagLarge(ctx: CanvasRenderingContext2D, item?: any): boolean
 
   const traceBag = () => {
     ctx.beginPath();
-    ctx.moveTo(-7.2, -3.6);
-    ctx.lineTo(-6.6, -9.4);
-    ctx.lineTo(-4.1, -9.4);
-    ctx.lineTo(-3.5, -3.2);
-    ctx.lineTo(3.5, -3.2);
-    ctx.lineTo(4.1, -9.4);
-    ctx.lineTo(6.6, -9.4);
-    ctx.lineTo(7.2, -3.6);
-    ctx.bezierCurveTo(8.6, 2.2, 8.4, 6.6, 7.2, 8.1);
-    ctx.quadraticCurveTo(0, 9.2, -7.2, 8.1);
-    ctx.bezierCurveTo(-8.4, 6.6, -8.6, 2.2, -7.2, -3.6);
-    ctx.closePath();
+    if (spec.shape === 'vacuum_flat' || spec.shape === 'flat_sachet' || spec.shape === 'doypack') {
+      ctx.roundRect(-7.2, -5.8, 14.4, 14.2, 1.3);
+    } else {
+      ctx.moveTo(-7.2, -3.6);
+      ctx.lineTo(-6.6, -9.4);
+      ctx.lineTo(-4.1, -9.4);
+      ctx.lineTo(-3.5, -3.2);
+      ctx.lineTo(3.5, -3.2);
+      ctx.lineTo(4.1, -9.4);
+      ctx.lineTo(6.6, -9.4);
+      ctx.lineTo(7.2, -3.6);
+      ctx.bezierCurveTo(8.6, 2.2, 8.4, 6.6, 7.2, 8.1);
+      ctx.quadraticCurveTo(0, 9.2, -7.2, 8.1);
+      ctx.bezierCurveTo(-8.4, 6.6, -8.6, 2.2, -7.2, -3.6);
+      ctx.closePath();
+    }
   };
 
   const bGrad = ctx.createLinearGradient(-8.0, -9.4, 8.0, 9.0);
@@ -972,16 +1040,39 @@ function drawCanAlu500(ctx: CanvasRenderingContext2D, item?: any): boolean {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = spec.labelPaper;
-      ctx.fillRect(-hw * 0.62, lblTop + lblH * 0.18, hw * 1.24, 0.72);
-      ctx.fillStyle = hexToRgba(spec.labelPaper, 0.78);
-      ctx.fillRect(-hw * 0.45, lblTop + lblH * 0.30, hw * 0.9, 0.45);
+      if (spec.labelText && spec.labelText.trim()) {
+        drawMicroLabelText(
+          ctx,
+          spec.labelText,
+          0,
+          lblTop + lblH * 0.24,
+          hw * 1.48,
+          1.35,
+          isColorLight(spec.labelColor) ? '#0f172a' : spec.labelPaper
+        );
+      } else {
+        ctx.fillStyle = spec.labelPaper;
+        ctx.fillRect(-hw * 0.62, lblTop + lblH * 0.18, hw * 1.24, 0.72);
+        ctx.fillStyle = hexToRgba(spec.labelPaper, 0.78);
+        ctx.fillRect(-hw * 0.45, lblTop + lblH * 0.30, hw * 0.9, 0.45);
+      }
       drawMicroBarcode(ctx, hw * 0.12, lblTop + lblH * 0.78, hw * 0.62, 1.05);
     } else {
       drawAdaptivePackagingLabel(ctx, -hw + 0.2, lblTop + 0.6, w - 0.4, lblH - 1.2, spec, {
         cylindrical: true,
         hasBarcode: true
       });
+    }
+  }
+
+  if (spec.shape === 'tin_can') {
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.26)';
+    ctx.lineWidth = 0.34;
+    for (let ry = shoulderY + 2.2; ry <= chimeY - 1.6; ry += 2.2) {
+      ctx.beginPath();
+      ctx.moveTo(-hw, ry);
+      ctx.quadraticCurveTo(0, ry + 0.5, hw, ry);
+      ctx.stroke();
     }
   }
 
@@ -1123,10 +1214,13 @@ function drawLukoshkoMini(ctx: CanvasRenderingContext2D, item?: any): boolean {
       ctx.strokeStyle = spec.labelColor;
       ctx.lineWidth = 0.25;
       ctx.beginPath();
-      ctx.roundRect(1.6, 0.6, 2.8, 2.3, 0.35);
+      ctx.roundRect(1.3, 0.5, 3.2, 2.45, 0.35);
       ctx.fill();
       ctx.stroke();
-      drawBotanicalLeaf(ctx, 2.35, 2.05, 1.25, 0.52, -0.5, spec.labelAccent, adjustHex(spec.labelAccent, -0.35));
+      drawBotanicalLeaf(ctx, 2.35, 1.75, 1.2, 0.48, -0.5, spec.labelAccent, adjustHex(spec.labelAccent, -0.35));
+      if (spec.labelText && spec.labelText.trim()) {
+        drawMicroLabelText(ctx, spec.labelText, 2.9, 2.52, 2.8, 0.72, spec.labelColor);
+      }
     } else {
       drawAdaptivePackagingLabel(ctx, -2.4, 0.6, 4.8, 2.6, spec, {
         hasBarcode: false,
@@ -1466,6 +1560,9 @@ function drawTraySealedFoodMini(ctx: CanvasRenderingContext2D, item?: any): bool
     ctx.beginPath();
     ctx.roundRect(-hw + 0.6, -hh + 0.6, (hw - 0.6) * 2, (hh - 0.6) * 2, 1.1);
     ctx.fill();
+    if (spec.closureType !== 'none') {
+      drawPackagingClosureDetail(ctx, -hw + 0.8, -hh + 0.8, (hw - 0.8) * 2, spec.closureType, spec.capColor);
+    }
   } else {
     drawPackagingClosureDetail(ctx, -hw + 0.8, -hh + 0.8, (hw - 0.8) * 2, spec.closureType, spec.capColor);
   }
@@ -1576,6 +1673,9 @@ function drawTraySealedFoodSmall(ctx: CanvasRenderingContext2D, item?: any): boo
     ctx.beginPath();
     ctx.roundRect(-hw + 0.7, -hh + 0.7, (hw - 0.7) * 2, (hh - 0.7) * 2, 1.1);
     ctx.fill();
+    if (spec.closureType !== 'none') {
+      drawPackagingClosureDetail(ctx, -hw + 0.9, -hh + 0.8, (hw - 0.9) * 2, spec.closureType, spec.capColor);
+    }
   } else {
     drawPackagingClosureDetail(ctx, -hw + 0.9, -hh + 0.8, (hw - 0.9) * 2, spec.closureType, spec.capColor);
   }
@@ -1687,6 +1787,9 @@ function drawTraySealedFoodLarge(ctx: CanvasRenderingContext2D, item?: any): boo
     ctx.beginPath();
     ctx.roundRect(-hw + 1.2, -hh + 1.2, (hw - 1.2) * 2, (hh - 1.2) * 2, 1.2);
     ctx.fill();
+    if (spec.closureType !== 'none') {
+      drawPackagingClosureDetail(ctx, -hw + 1.3, -hh + 1.3, (hw - 1.3) * 2, spec.closureType, spec.capColor);
+    }
   } else {
     drawPackagingClosureDetail(ctx, -hw + 1.3, -hh + 1.3, (hw - 1.3) * 2, spec.closureType, spec.capColor);
   }
@@ -1761,6 +1864,17 @@ function drawPouchSealedSnackMini(ctx: CanvasRenderingContext2D, item?: any): bo
     ctx.lineTo(-hw, -hh + 4.3);
     ctx.closePath();
     ctx.fill();
+    if (spec.labelStyle === 'stripe_modern' && spec.labelText && spec.labelText.trim()) {
+      drawMicroLabelText(
+        ctx,
+        spec.labelText,
+        0,
+        -hh + 2.6,
+        hw * 1.55,
+        1.1,
+        isColorLight(spec.labelColor) ? '#0f172a' : spec.labelPaper
+      );
+    }
   }
   drawPackagingMaterialFinishOverlay(ctx, -hw, -hh, hw * 2, hh * 2, spec.materialFinish, 1.0);
   ctx.restore();
@@ -1880,6 +1994,17 @@ function drawPouchSealedSnackSmall(ctx: CanvasRenderingContext2D, item?: any): b
     ctx.fillRect(-hw, -hh, hw * 2, 2.4);
     ctx.fillStyle = spec.labelAccent;
     ctx.fillRect(-hw, -hh + 2.35, hw * 2, 0.38);
+    if (spec.labelStyle === 'classic_crest' && spec.labelText && spec.labelText.trim()) {
+      drawMicroLabelText(
+        ctx,
+        spec.labelText,
+        0,
+        -hh + 1.68,
+        hw * 1.65,
+        0.95,
+        isColorLight(spec.labelColor) ? '#0f172a' : spec.labelPaper
+      );
+    }
   }
   ctx.restore();
 
@@ -1965,13 +2090,17 @@ function drawPouchSealedSnackLarge(ctx: CanvasRenderingContext2D, item?: any): b
   const traceBody = () => {
     ctx.beginPath();
     if (!isOpen) {
-      ctx.moveTo(-hw + 0.5, -hh);
-      ctx.lineTo(hw - 0.5, -hh);
-      ctx.lineTo(hw, hh - 1.5);
-      ctx.quadraticCurveTo(hw, hh, hw - 1.4, hh);
-      ctx.lineTo(-hw + 1.4, hh);
-      ctx.quadraticCurveTo(-hw, hh, -hw, hh - 1.5);
-      ctx.closePath();
+      if (spec.shape === 'vacuum_flat' || spec.shape === 'flat_sachet' || spec.shape === 'pillow_pouch') {
+        ctx.roundRect(-hw + 0.3, -hh, (hw - 0.3) * 2, hh * 2, 0.8);
+      } else {
+        ctx.moveTo(-hw + 0.5, -hh);
+        ctx.lineTo(hw - 0.5, -hh);
+        ctx.lineTo(hw, hh - 1.5);
+        ctx.quadraticCurveTo(hw, hh, hw - 1.4, hh);
+        ctx.lineTo(-hw + 1.4, hh);
+        ctx.quadraticCurveTo(-hw, hh, -hw, hh - 1.5);
+        ctx.closePath();
+      }
     } else {
       ctx.moveTo(-hw + 1.4, hh);
       ctx.lineTo(-hw, hh - 1.5);
@@ -2007,6 +2136,17 @@ function drawPouchSealedSnackLarge(ctx: CanvasRenderingContext2D, item?: any): b
     ctx.lineTo(-hw, -hh + 5.8);
     ctx.closePath();
     ctx.fill();
+    if (spec.labelStyle === 'stripe_modern' && spec.labelText && spec.labelText.trim()) {
+      drawMicroLabelText(
+        ctx,
+        spec.labelText,
+        0,
+        -hh + 3.5,
+        hw * 1.65,
+        1.45,
+        isColorLight(spec.labelColor) ? '#0f172a' : spec.labelPaper
+      );
+    }
     ctx.fillStyle = spec.labelAccent;
     ctx.fillRect(-hw, hh - 2.6, hw * 2, 0.75);
   }
@@ -2156,10 +2296,22 @@ function drawDetergentBoxSmall(ctx: CanvasRenderingContext2D, item?: any): boole
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = spec.labelPaper;
-      ctx.fillRect(bx + 0.8, by + 1.15, bw * 0.5, 0.72);
-      ctx.fillStyle = hexToRgba(spec.labelPaper, 0.7);
-      ctx.fillRect(bx + 0.8, by + 2.15, bw * 0.35, 0.45);
+      if (spec.labelText && spec.labelText.trim()) {
+        drawMicroLabelText(
+          ctx,
+          spec.labelText,
+          bx + bw * 0.38,
+          by + 1.85,
+          bw * 0.62,
+          1.3,
+          isColorLight(spec.labelColor) ? '#0f172a' : spec.labelPaper
+        );
+      } else {
+        ctx.fillStyle = spec.labelPaper;
+        ctx.fillRect(bx + 0.8, by + 1.15, bw * 0.5, 0.72);
+        ctx.fillStyle = hexToRgba(spec.labelPaper, 0.7);
+        ctx.fillRect(bx + 0.8, by + 2.15, bw * 0.35, 0.45);
+      }
     } else {
       drawAdaptivePackagingLabel(ctx, bx + 0.35, by + 0.35, bw * 0.72, 3.6, spec, {
         hasBarcode: false,
@@ -2267,8 +2419,20 @@ function drawBlisterPack6(ctx: CanvasRenderingContext2D, item?: any): boolean {
       ctx.roundRect(-hw + 0.3, -hh + 0.3, hw * 2 - 0.6, 1.45, [0.7, 0.7, 0, 0]);
       ctx.fill();
       drawMedicalCross(ctx, -hw + 1.35, -hh + 1.02, 0.95, spec.labelPaper);
-      ctx.fillStyle = hexToRgba(spec.labelPaper, 0.78);
-      ctx.fillRect(-2.6, -hh + 0.85, 5.8, 0.36);
+      if (spec.labelText && spec.labelText.trim()) {
+        drawMicroLabelText(
+          ctx,
+          spec.labelText,
+          0.75,
+          -hh + 1.03,
+          6.0,
+          0.95,
+          isColorLight(spec.labelColor) ? '#0f172a' : spec.labelPaper
+        );
+      } else {
+        ctx.fillStyle = hexToRgba(spec.labelPaper, 0.78);
+        ctx.fillRect(-2.6, -hh + 0.85, 5.8, 0.36);
+      }
     } else {
       drawAdaptivePackagingLabel(ctx, -hw + 0.3, -hh + 0.3, hw * 2 - 0.6, 1.6, spec, {
         hasBarcode: false,
@@ -2477,11 +2641,18 @@ function drawBottleGlass100(ctx: CanvasRenderingContext2D, item?: any): boolean 
   });
   const relScale = getRelativeSizeScale(spec.size, 'mini');
 
-  const hw = 4.2;
-  const hnw = 1.6;
-  const neckTopY = -6.7;
-  const shoulderTopY = -4.7;
-  const bodyTopY = -3.1;
+  const hw =
+    spec.shape === 'dropper_bottle'
+      ? 3.45
+      : spec.shape === 'canteen_flask'
+      ? 4.75
+      : spec.shape === 'glass_jar'
+      ? 4.55
+      : 4.2;
+  const hnw = spec.shape === 'glass_jar' ? 3.45 : spec.shape === 'dropper_bottle' ? 1.3 : 1.6;
+  const neckTopY = spec.shape === 'glass_jar' ? -5.8 : -6.7;
+  const shoulderTopY = spec.shape === 'glass_jar' ? -4.7 : -4.7;
+  const bodyTopY = spec.shape === 'glass_jar' ? -3.8 : -3.1;
   const botY = 6.6;
 
   ctx.save();
@@ -2490,17 +2661,41 @@ function drawBottleGlass100(ctx: CanvasRenderingContext2D, item?: any): boolean 
 
   const traceBottle = () => {
     ctx.beginPath();
-    ctx.moveTo(-hnw, neckTopY);
-    ctx.lineTo(hnw, neckTopY);
-    ctx.lineTo(hnw, shoulderTopY);
-    ctx.lineTo(hw, bodyTopY);
-    ctx.lineTo(hw, botY - 0.5);
-    ctx.quadraticCurveTo(hw, botY + 0.3, hw - 0.8, botY + 0.3);
-    ctx.lineTo(-hw + 0.8, botY + 0.3);
-    ctx.quadraticCurveTo(-hw, botY + 0.3, -hw, botY - 0.5);
-    ctx.lineTo(-hw, bodyTopY);
-    ctx.lineTo(-hnw, shoulderTopY);
-    ctx.closePath();
+    if (spec.shape === 'canteen_flask') {
+      ctx.moveTo(-hnw, neckTopY);
+      ctx.lineTo(hnw, neckTopY);
+      ctx.lineTo(hnw, shoulderTopY);
+      ctx.bezierCurveTo(hw * 0.65, -2.5, hw, 0.8, hw, botY - 0.6);
+      ctx.quadraticCurveTo(hw, botY + 0.3, hw - 0.9, botY + 0.3);
+      ctx.lineTo(-hw + 0.9, botY + 0.3);
+      ctx.quadraticCurveTo(-hw, botY + 0.3, -hw, botY - 0.6);
+      ctx.bezierCurveTo(-hw, 0.8, -hw * 0.65, -2.5, -hnw, shoulderTopY);
+      ctx.closePath();
+    } else if (spec.shape === 'dropper_bottle') {
+      ctx.moveTo(-hnw, neckTopY);
+      ctx.lineTo(hnw, neckTopY);
+      ctx.lineTo(hnw, shoulderTopY - 0.2);
+      ctx.quadraticCurveTo(hw, shoulderTopY + 0.5, hw, bodyTopY);
+      ctx.lineTo(hw, botY - 0.6);
+      ctx.quadraticCurveTo(hw, botY + 0.3, hw - 0.8, botY + 0.3);
+      ctx.lineTo(-hw + 0.8, botY + 0.3);
+      ctx.quadraticCurveTo(-hw, botY + 0.3, -hw, botY - 0.6);
+      ctx.lineTo(-hw, bodyTopY);
+      ctx.quadraticCurveTo(-hw, shoulderTopY + 0.5, -hnw, shoulderTopY - 0.2);
+      ctx.closePath();
+    } else {
+      ctx.moveTo(-hnw, neckTopY);
+      ctx.lineTo(hnw, neckTopY);
+      ctx.lineTo(hnw, shoulderTopY);
+      ctx.lineTo(hw, bodyTopY);
+      ctx.lineTo(hw, botY - 0.5);
+      ctx.quadraticCurveTo(hw, botY + 0.3, hw - 0.8, botY + 0.3);
+      ctx.lineTo(-hw + 0.8, botY + 0.3);
+      ctx.quadraticCurveTo(-hw, botY + 0.3, -hw, botY - 0.5);
+      ctx.lineTo(-hw, bodyTopY);
+      ctx.lineTo(-hnw, shoulderTopY);
+      ctx.closePath();
+    }
   };
 
   const glassGrad = ctx.createLinearGradient(-hw, neckTopY, hw, botY);
@@ -2620,7 +2815,12 @@ function drawBottlePlastic50(ctx: CanvasRenderingContext2D, item?: any): boolean
   });
   const relScale = getRelativeSizeScale(spec.size, 'mini');
 
-  const hw = 3.4;
+  const hw =
+    spec.shape === 'canteen_flask'
+      ? 4.05
+      : spec.shape === 'square_bottle'
+      ? 3.7
+      : 3.4;
   const hnw = 1.35;
   const neckTopY = -4.2;
   const bodyTopY = -2.2;
@@ -2632,16 +2832,39 @@ function drawBottlePlastic50(ctx: CanvasRenderingContext2D, item?: any): boolean
 
   const traceBody = () => {
     ctx.beginPath();
-    ctx.moveTo(-hnw, neckTopY);
-    ctx.lineTo(hnw, neckTopY);
-    ctx.quadraticCurveTo(hw, neckTopY + 1.0, hw, bodyTopY);
-    ctx.lineTo(hw, botY - 0.7);
-    ctx.quadraticCurveTo(hw, botY + 0.3, hw - 0.8, botY + 0.3);
-    ctx.lineTo(-hw + 0.8, botY + 0.3);
-    ctx.quadraticCurveTo(-hw, botY + 0.3, -hw, botY - 0.7);
-    ctx.lineTo(-hw, bodyTopY);
-    ctx.quadraticCurveTo(-hw, neckTopY + 1.0, -hnw, neckTopY);
-    ctx.closePath();
+    if (spec.shape === 'square_bottle') {
+      ctx.moveTo(-hnw, neckTopY);
+      ctx.lineTo(hnw, neckTopY);
+      ctx.lineTo(hnw, neckTopY + 0.9);
+      ctx.lineTo(hw, bodyTopY - 0.3);
+      ctx.lineTo(hw, botY - 0.3);
+      ctx.quadraticCurveTo(hw, botY + 0.3, hw - 0.5, botY + 0.3);
+      ctx.lineTo(-hw + 0.5, botY + 0.3);
+      ctx.quadraticCurveTo(-hw, botY + 0.3, -hw, botY - 0.3);
+      ctx.lineTo(-hw, bodyTopY - 0.3);
+      ctx.lineTo(-hnw, neckTopY + 0.9);
+      ctx.closePath();
+    } else if (spec.shape === 'canteen_flask') {
+      ctx.moveTo(-hnw, neckTopY);
+      ctx.lineTo(hnw, neckTopY);
+      ctx.bezierCurveTo(hw * 0.72, neckTopY + 1.4, hw, 0.4, hw, botY - 0.5);
+      ctx.quadraticCurveTo(hw, botY + 0.3, hw - 0.8, botY + 0.3);
+      ctx.lineTo(-hw + 0.8, botY + 0.3);
+      ctx.quadraticCurveTo(-hw, botY + 0.3, -hw, botY - 0.5);
+      ctx.bezierCurveTo(-hw, 0.4, -hw * 0.72, neckTopY + 1.4, -hnw, neckTopY);
+      ctx.closePath();
+    } else {
+      ctx.moveTo(-hnw, neckTopY);
+      ctx.lineTo(hnw, neckTopY);
+      ctx.quadraticCurveTo(hw, neckTopY + 1.0, hw, bodyTopY);
+      ctx.lineTo(hw, botY - 0.7);
+      ctx.quadraticCurveTo(hw, botY + 0.3, hw - 0.8, botY + 0.3);
+      ctx.lineTo(-hw + 0.8, botY + 0.3);
+      ctx.quadraticCurveTo(-hw, botY + 0.3, -hw, botY - 0.7);
+      ctx.lineTo(-hw, bodyTopY);
+      ctx.quadraticCurveTo(-hw, neckTopY + 1.0, -hnw, neckTopY);
+      ctx.closePath();
+    }
   };
 
   const bGrad = ctx.createLinearGradient(-hw, neckTopY, hw, botY);

@@ -604,7 +604,7 @@ export interface StudioLabelOptions {
   cylindrical?: boolean;
 }
 
-function isColorLight(hex: string): boolean {
+export function isColorLight(hex: string): boolean {
   const raw = (hex || '').trim().replace('#', '');
   const full = raw.length === 3 ? raw.split('').map(c => c + c).join('') : raw;
   if (!/^[a-f\d]{6}$/i.test(full)) return false;
@@ -2424,19 +2424,28 @@ export function drawPackagingClosureDetail(
   closureType?: PackagingClosureType,
   capColor?: string
 ): void {
-  if (!closureType) return;
+  if (!closureType || closureType === 'none') return;
   ctx.save();
   const cColor = capColor || '#ffffff';
+  const hasCustomCap = Boolean(capColor && capColor.toLowerCase() !== '#ffffff' && capColor.toLowerCase() !== '#f8fafc');
 
   switch (closureType) {
     case 'zip_lock': {
-      // Double zip rib track with press-fit teeth
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
-      ctx.fillRect(x, y - 0.6, w, 0.35);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-      ctx.fillRect(x, y - 0.1, w, 0.4);
+      // Double zip rib track with press-fit teeth & slider
+      ctx.fillStyle = hasCustomCap ? cColor : 'rgba(239, 68, 68, 0.78)';
+      ctx.fillRect(x, y - 0.65, w, 0.36);
+      ctx.fillStyle = hasCustomCap ? adjustHex(cColor, 0.35) : 'rgba(255, 255, 255, 0.68)';
+      ctx.fillRect(x, y - 0.12, w, 0.4);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.lineWidth = 0.18;
+      for (let tx = x + 0.5; tx < x + w - 0.5; tx += 0.7) {
+        ctx.beginPath();
+        ctx.moveTo(tx, y - 0.6);
+        ctx.lineTo(tx, y + 0.25);
+        ctx.stroke();
+      }
       // Tear notches
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.4)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
       ctx.beginPath();
       ctx.moveTo(x, y - 1.2);
       ctx.lineTo(x + 0.8, y - 0.4);
@@ -2504,6 +2513,36 @@ export function drawPackagingClosureDetail(
       ctx.fill();
       break;
     }
+    case 'screw_cap': {
+      // Knurled screw cap with vertical flutes, top bevel, and break-away security ring
+      const cx = x + w * 0.5;
+      const cw = Math.max(2.6, Math.min(w * 0.88, 4.4));
+      const ch = 1.9;
+      const capGrad = ctx.createLinearGradient(cx - cw * 0.5, y - ch, cx + cw * 0.5, y);
+      capGrad.addColorStop(0.0, adjustHex(cColor, 0.28));
+      capGrad.addColorStop(0.45, cColor);
+      capGrad.addColorStop(1.0, adjustHex(cColor, -0.36));
+      ctx.fillStyle = capGrad;
+      ctx.beginPath();
+      ctx.roundRect(cx - cw * 0.5, y - ch, cw, ch, 0.35);
+      ctx.fill();
+      ctx.strokeStyle = adjustHex(cColor, -0.42);
+      ctx.lineWidth = 0.28;
+      ctx.stroke();
+      // Vertical knurling flutes
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
+      ctx.lineWidth = 0.22;
+      for (let kx = cx - cw * 0.42; kx <= cx + cw * 0.42; kx += 0.52) {
+        ctx.beginPath();
+        ctx.moveTo(kx, y - ch + 0.25);
+        ctx.lineTo(kx, y - 0.35);
+        ctx.stroke();
+      }
+      // Security tamper-evident band
+      ctx.fillStyle = adjustHex(cColor, -0.18);
+      ctx.fillRect(cx - cw * 0.48, y - 0.35, cw * 0.96, 0.35);
+      break;
+    }
     case 'dropper_cap': {
       // Ribbed fluted medicine cap with nozzle
       const cx = x + w * 0.5;
@@ -2530,9 +2569,9 @@ export function drawPackagingClosureDetail(
       break;
     }
     case 'tuck_flap': {
-      // Perforated carton tear strip / flap score
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-      ctx.lineWidth = 0.3;
+      // Perforated carton tear strip / flap score with cColor push-tab accent
+      ctx.strokeStyle = hasCustomCap ? adjustHex(cColor, -0.25) : 'rgba(0, 0, 0, 0.38)';
+      ctx.lineWidth = 0.32;
       ctx.setLineDash([0.8, 0.5]);
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -2540,31 +2579,106 @@ export function drawPackagingClosureDetail(
       ctx.stroke();
       ctx.setLineDash([]);
       const cx = x + w * 0.5;
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+      ctx.fillStyle = hasCustomCap ? cColor : 'rgba(0, 0, 0, 0.28)';
       ctx.beginPath();
-      ctx.arc(cx, y + 0.6, 0.7, 0, Math.PI);
+      ctx.arc(cx, y + 0.55, 0.82, 0, Math.PI);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 0.2;
+      ctx.stroke();
       break;
     }
     case 'pagoda_lock': {
-      // Interlocking folded takeout flaps
+      // Interlocking folded takeout flaps shaded with capColor
       const cx = x + w * 0.5;
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.4)';
-      ctx.lineWidth = 0.35;
+      ctx.fillStyle = hexToRgba(cColor, 0.22);
+      ctx.beginPath();
+      ctx.moveTo(x + 0.4, y - 0.8);
+      ctx.lineTo(x + w - 0.4, y - 0.8);
+      ctx.lineTo(cx, y + 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = adjustHex(cColor, -0.42);
+      ctx.lineWidth = 0.36;
       ctx.beginPath();
       ctx.moveTo(x + 0.8, y - 0.8);
-      ctx.lineTo(cx, y + 0.4);
+      ctx.lineTo(cx, y + 0.45);
       ctx.lineTo(x + w - 0.8, y - 0.8);
-      ctx.moveTo(cx - 1.2, y);
-      ctx.lineTo(cx + 1.2, y);
+      ctx.moveTo(cx - 1.3, y);
+      ctx.lineTo(cx + 1.3, y);
+      ctx.stroke();
+      break;
+    }
+    case 'envelope_fold': {
+      // Triangular folded envelope flap creases + circular wax/adhesive seal in cColor
+      const cx = x + w * 0.5;
+      ctx.strokeStyle = 'rgba(69, 26, 3, 0.35)';
+      ctx.lineWidth = 0.32;
+      ctx.beginPath();
+      ctx.moveTo(x + 0.4, y - 0.8);
+      ctx.lineTo(cx, y + 1.2);
+      ctx.lineTo(x + w - 0.4, y - 0.8);
+      ctx.stroke();
+      ctx.fillStyle = cColor;
+      ctx.beginPath();
+      ctx.arc(cx, y + 0.9, 0.95, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = adjustHex(cColor, -0.38);
+      ctx.lineWidth = 0.26;
+      ctx.stroke();
+      break;
+    }
+    case 'open_handles': {
+      // Reinforced die-cut oval carrying handle punch
+      const cx = x + w * 0.5;
+      const hw = Math.min(w * 0.48, 3.2);
+      ctx.fillStyle = adjustHex(cColor, -0.2);
+      ctx.beginPath();
+      ctx.roundRect(cx - hw * 0.5 - 0.4, y - 0.65, hw + 0.8, 1.3, 0.65);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(cx - hw * 0.5, y - 0.38, hw, 0.76, 0.38);
+      ctx.fill();
+      break;
+    }
+    case 'crimped_seam': {
+      // Corrugated knurling teeth + dual heat welds + tear notch
+      drawCrimpedSeal(ctx, x, y - 0.65, w, 1.25, cColor, true, 0.76);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(x, y + 0.8);
+      ctx.lineTo(x + 0.65, y + 1.15);
+      ctx.lineTo(x, y + 1.5);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'heat_seal': {
+      // Ultrasonic diamond cross-hatch micro-mesh weld seam
+      ctx.fillStyle = hexToRgba(cColor, 0.42);
+      ctx.fillRect(x, y - 0.55, w, 1.1);
+      ctx.strokeStyle = adjustHex(cColor, -0.35);
+      ctx.lineWidth = 0.22;
+      ctx.beginPath();
+      for (let hx = x + 0.3; hx < x + w - 0.3; hx += 0.65) {
+        ctx.moveTo(hx, y - 0.55);
+        ctx.lineTo(hx + 0.55, y + 0.55);
+        ctx.moveTo(hx + 0.55, y - 0.55);
+        ctx.lineTo(hx, y + 0.55);
+      }
       ctx.stroke();
       break;
     }
     case 'peel_foil': {
-      // Foil peel pull tab with corner curl
+      // Foil peel pull tab with corner curl and specular sheen
       const rx = x + w - 1.8;
       const ry = y - 0.5;
-      ctx.fillStyle = '#e2e8f0';
+      const tabGrad = ctx.createLinearGradient(rx, ry - 0.8, rx + 1.8, ry + 1.2);
+      tabGrad.addColorStop(0.0, adjustHex(cColor, 0.32));
+      tabGrad.addColorStop(0.55, hasCustomCap ? cColor : '#e2e8f0');
+      tabGrad.addColorStop(1.0, adjustHex(cColor, -0.22));
+      ctx.fillStyle = tabGrad;
       ctx.beginPath();
       ctx.moveTo(rx, ry + 1.2);
       ctx.lineTo(rx + 1.8, ry + 1.2);
@@ -2572,7 +2686,7 @@ export function drawPackagingClosureDetail(
       ctx.quadraticCurveTo(rx + 0.8, ry - 0.2, rx, ry + 1.2);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#94a3b8';
+      ctx.strokeStyle = adjustHex(cColor, -0.35);
       ctx.lineWidth = 0.25;
       ctx.stroke();
       break;

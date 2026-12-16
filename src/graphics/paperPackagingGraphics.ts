@@ -13,11 +13,13 @@ import {
   ResolvedPackagingVisualSpec,
   adjustHex,
   hexToRgba,
-  hash01
+  hash01,
+  drawMicroLabelText,
+  isColorLight
 } from './itemGraphicShared';
 import { drawItemModel2D } from '../itemGraphic';
 
-export type PackagingSize = 'mini' | 'small' | 'medium' | 'large';
+export type PackagingSize = 'xs' | 'mini' | 'small' | 'medium' | 'large' | 'king';
 
 export function getPackagingLabelColor(itemId: string, item?: any): string {
   if (item?.labelColor && typeof item.labelColor === 'string') {
@@ -34,11 +36,13 @@ export function getPackagingLabelColor(itemId: string, item?: any): string {
 }
 
 export function getPackagingSize(itemId: string, item?: any): PackagingSize {
-  if (item?.packagingSize && ['mini', 'small', 'medium', 'large'].includes(item.packagingSize)) {
+  if (item?.packagingSize && ['xs', 'mini', 'small', 'medium', 'large', 'king'].includes(item.packagingSize)) {
     return item.packagingSize;
   }
-  if (itemId.includes('_mini') || itemId.includes('_xs')) return 'mini';
+  if (itemId.includes('_xs')) return 'xs';
+  if (itemId.includes('_mini')) return 'mini';
   if (itemId.includes('_small')) return 'small';
+  if (itemId.includes('_king') || itemId.includes('_xxl')) return 'king';
   if (itemId.includes('_large') || itemId.includes('_xl')) return 'large';
   return 'medium';
 }
@@ -83,10 +87,12 @@ export function drawPaperPackagingItem(
 }
 
 const SCALE_BY_SIZE: Record<PackagingSize, number> = {
+  xs: 0.66,
   mini: 0.74,
   small: 0.88,
   medium: 1.0,
-  large: 1.22
+  large: 1.22,
+  king: 1.32
 };
 
 function drawClosedPaperPackaging(
@@ -167,10 +173,15 @@ function drawClosedPaperPackaging(
     ctx.roundRect(-2.4, -1.5, 4.8, 3.0, 0.4);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = labelColor;
-    ctx.fillRect(-1.8, -0.7, 3.6, 0.48);
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
-    ctx.fillRect(-1.4, 0.25, 2.8, 0.32);
+    if (spec.labelText && spec.labelText.trim()) {
+      const ink = isColorLight(spec.labelPaper) ? '#1e293b' : '#ffffff';
+      drawMicroLabelText(ctx, spec.labelText, 0, -0.05, 4.0, 0.9, ink);
+    } else {
+      ctx.fillStyle = labelColor;
+      ctx.fillRect(-1.8, -0.7, 3.6, 0.48);
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
+      ctx.fillRect(-1.4, 0.25, 2.8, 0.32);
+    }
     ctx.restore();
   }
 
@@ -407,7 +418,13 @@ function drawOpenPaperPackaging(
     ctx.fill();
     ctx.fillStyle = spec.labelAccent;
     ctx.fillRect(-2.4, by2, 4.8, 0.25);
-    drawMicroBarcode(ctx, -1.4, 3.6, 2.8, 1.0, '#0f172a', spec.labelPaper);
+    if (spec.labelText && spec.labelText.trim()) {
+      const ink = isColorLight(spec.labelColor) ? '#0f172a' : '#ffffff';
+      drawMicroLabelText(ctx, spec.labelText, 0, 3.2, 4.2, 0.72, ink);
+      drawMicroBarcode(ctx, -1.4, 3.85, 2.8, 0.9, '#0f172a', spec.labelPaper);
+    } else {
+      drawMicroBarcode(ctx, -1.4, 3.6, 2.8, 1.0, '#0f172a', spec.labelPaper);
+    }
   }
 
   // Render contents inside open paper only when actual items exist
