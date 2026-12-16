@@ -137,6 +137,7 @@ import { TowRopeRenderer } from './towRopeRenderer';
 import { GuardrailRenderer } from './guardrailRenderer';
 import { TerrainRenderer } from './terrainRenderer';
 import { RoofRenderer } from './roofRenderer';
+import { getRoundaboutMouthGeometry, getRimArcsOutsideMouths } from './roundaboutGeometry';
 import {
   computeBuilding3DProjection,
   type Building3DProjection,
@@ -3049,12 +3050,34 @@ export class GameRenderer {
           ctx.fill();
         }
 
-        // 2. Subtle dark curb lip + outer white edge marking
+        // 1b. Asphalt that joins each straight road arm to the round disc (no grass wedges or seam at the mouth)
+        const mouths = getRoundaboutMouthGeometry(rb, world.roads);
+        if (mouths.fills.length > 0) {
+          const mouthPaint = (): void => {
+            for (const poly of mouths.fills) {
+              ctx.beginPath();
+              ctx.moveTo(poly[0], poly[1]);
+              for (let pi = 2; pi < poly.length; pi += 2) ctx.lineTo(poly[pi], poly[pi + 1]);
+              ctx.closePath();
+              ctx.fill();
+            }
+          };
+          ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
+          mouthPaint();
+          if (surfWet > 0.10 && !isFrozenGround) {
+            ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
+            mouthPaint();
+          }
+        }
+
+        // 2. Subtle dark curb lip, only between the arm mouths (it used to cut across every road entrance)
         ctx.strokeStyle = 'rgba(20, 22, 26, 0.45)';
         ctx.lineWidth = 3;
-        ctx.beginPath();
-        safeArc(ctx, rb.x, rb.y, rb.radius - 1, 0, Math.PI * 2);
-        ctx.stroke();
+        for (const [arcFrom, arcTo] of getRimArcsOutsideMouths(mouths.mouthRanges)) {
+          ctx.beginPath();
+          safeArc(ctx, rb.x, rb.y, rb.radius - 1, arcFrom, arcTo);
+          ctx.stroke();
+        }
 
         // 3. Circulating tire wear & dashed white lane divider (for 2-lane roundabouts)
         const ringWidth = rb.radius - rb.innerRadius;
@@ -3128,6 +3151,19 @@ export class GameRenderer {
           ctx.beginPath();
           safeArc(ctx, rb.x - 1, rb.y - 1, Math.max(4, islandTurfR * 0.14), 0, Math.PI * 2);
           ctx.fill();
+        }
+
+        // Road edge lines continue along the curb returns into the ring
+        if (mouths.edgeLines.length > 0) {
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 1.5;
+          ctx.lineJoin = 'round';
+          for (const line of mouths.edgeLines) {
+            ctx.beginPath();
+            ctx.moveTo(line[0], line[1]);
+            for (let li = 2; li < line.length; li += 2) ctx.lineTo(line[li], line[li + 1]);
+            ctx.stroke();
+          }
         }
         ctx.restore();
       }
@@ -9489,6 +9525,13 @@ export class GameRenderer {
         ctx.beginPath();
         safeArc(ctx, rb.x, rb.y, rb.radius, 0, Math.PI * 2);
         ctx.fill();
+        for (const poly of getRoundaboutMouthGeometry(rb, world.roads).fills) {
+          ctx.beginPath();
+          ctx.moveTo(poly[0], poly[1]);
+          for (let pi = 2; pi < poly.length; pi += 2) ctx.lineTo(poly[pi], poly[pi + 1]);
+          ctx.closePath();
+          ctx.fill();
+        }
 
         const midR = (rb.radius + rb.innerRadius) * 0.5;
         ctx.strokeStyle = 'rgb(128, 235, 128)';
