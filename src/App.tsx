@@ -5239,11 +5239,13 @@ export default function App() {
 
     const gameLoop = (now: number) => {
       if (isMainMenuOpenRef.current || isLoadingRef.current) {
+        sound.pruneVehicleSirens(new Set());
         animationFrameId = requestAnimationFrame(gameLoop);
         return;
       }
 
       if (isPauseMenuOpenRef.current) {
+        sound.pruneVehicleSirens(new Set());
         if (onlineManager.status === 'connected' && worldRef.current && playerRef.current) {
           const pauseDt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.1);
           lastTime = now;
@@ -6822,6 +6824,33 @@ export default function App() {
           world.weatherTransition = weatherTransitionRef.current;
         }
 
+        // Roof sirens: own car, other players' cars and AI emergency cars, with distance gain and stereo pan
+        {
+          const localVeh = player.isInVehicle && player.currentVehicleId
+            ? world.vehicles.find((v) => v.id === player.currentVehicleId)
+            : null;
+          const lx = localVeh ? localVeh.x : player.x;
+          const ly = localVeh ? localVeh.y : player.y;
+          const activeSirens = new Set<string>();
+          let sirenVoices = 0;
+          const SIREN_RANGE = 1500;
+          for (let i = 0; i < world.vehicles.length && sirenVoices < 4; i++) {
+            const sv = world.vehicles[i];
+            if (!sv.sirenOn || sv.id === 'evac_ambulance_special' || !doesRoofLightbarPlaySirenAudio(sv)) continue;
+            const isOwn = localVeh === sv;
+            const sdx = sv.x - lx;
+            const sdy = sv.y - ly;
+            const sd = Math.hypot(sdx, sdy);
+            if (!isOwn && sd > SIREN_RANGE) continue;
+            const vol = isOwn ? 0.6 : Math.pow(1 - sd / SIREN_RANGE, 1.6);
+            const kind = sv.roofLightbarId === 'blue_beacon' ? 'hilo' : sv.roofLightbarId === 'security_bar' ? 'wail' : 'police';
+            sound.updateVehicleSiren(sv.id, kind, vol, isOwn ? 0 : sdx / 600, dt);
+            activeSirens.add(sv.id);
+            sirenVoices++;
+          }
+          sound.pruneVehicleSirens(activeSirens);
+        }
+
         // Continuously modulate rain and wintry hush ambient volume with smooth weather weights
         const curWeatherWeights = getEffectiveWeatherWeights(world);
         sound.setRainVolume(curWeatherWeights.rain);
@@ -7216,12 +7245,8 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh || !hasVehicleRoofLightbar(veh)) return;
     veh.sirenOn = !veh.sirenOn;
-    if (doesRoofLightbarPlaySirenAudio(veh)) {
-      if (veh.sirenOn) sound.playHorn('police');
-      else sound.stopHorn();
-    } else {
-      sound.playButtonPress();
-    }
+    // Siren audio is driven per frame for every vehicle (own, remote players, AI): see updateRoofSirens
+    sound.playButtonPress();
     setVitalsRefreshTick(t => t + 1);
   };
 

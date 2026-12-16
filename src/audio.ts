@@ -898,6 +898,105 @@ class SoundEngine {
     } catch {}
   }
 
+  // --- PER-VEHICLE ROOF SIRENS (own car, other players, AI) ---
+  // One independent voice per vehicle id, so several sirens can overlap, each with distance gain and stereo pan.
+  private vehicleSirens = new Map<string, {
+    osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode; pan: StereoPannerNode | null;
+    t: number; kind: 'police' | 'wail' | 'hilo';
+  }>();
+
+  private sirenFrequency(kind: 'police' | 'wail' | 'hilo', t: number): number {
+    const smooth = (x: number) => x * x * (3 - 2 * x);
+    const wail = (tt: number) => {
+      const p = (tt % 4.4) / 4.4;
+      const tri = p < 0.58 ? p / 0.58 : 1 - (p - 0.58) / 0.42;
+      return 640 + 820 * smooth(tri);
+    };
+    if (kind === 'wail') return wail(t);
+    if (kind === 'hilo') return Math.floor(t / 0.62) % 2 === 0 ? 660 : 880;
+    // police: long wail, then a fast yelp burst, repeating
+    const cyc = t % 17;
+    if (cyc < 13) return wail(cyc);
+    const yp = ((cyc - 13) % 0.34) / 0.34;
+    return 700 + 780 * smooth(yp < 0.8 ? yp / 0.8 : 1 - (yp - 0.8) / 0.2);
+  }
+
+  /** volume 0..1 (already distance-attenuated), pan -1..1. */
+  public updateVehicleSiren(id: string, kind: 'police' | 'wail' | 'hilo', volume: number, pan: number, dt: number) {
+    if (!this.ctx || this.isMuted) return;
+    try {
+      let v = this.vehicleSirens.get(id);
+      if (!v) {
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc2.type = 'square';
+        const mix = ctx.createGain();
+        mix.gain.value = 1;
+        const g2 = ctx.createGain();
+        g2.gain.value = 0.35;
+        // Horn-speaker character: band-limited, slightly driven
+        const band = ctx.createBiquadFilter();
+        band.type = 'bandpass';
+        band.frequency.value = 1150;
+        band.Q.value = 0.55;
+        const drive = ctx.createWaveShaper();
+        const curve = new Float32Array(257);
+        for (let i = 0; i < 257; i++) {
+          const x = (i / 128) - 1;
+          curve[i] = Math.tanh(x * 2.2);
+        }
+        drive.curve = curve;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0, now);
+        osc.connect(mix);
+        osc2.connect(g2);
+        g2.connect(mix);
+        mix.connect(drive);
+        drive.connect(band);
+        band.connect(gain);
+        let panNode: StereoPannerNode | null = null;
+        if (typeof ctx.createStereoPanner === 'function') {
+          panNode = ctx.createStereoPanner();
+          gain.connect(panNode);
+          panNode.connect(this.getOutNode());
+        } else {
+          gain.connect(this.getOutNode());
+        }
+        osc.start(now);
+        osc2.start(now);
+        v = { osc, osc2, gain, pan: panNode, t: Math.random() * 3, kind };
+        this.vehicleSirens.set(id, v);
+      }
+      v.kind = kind;
+      v.t += dt;
+      const now = this.ctx.currentTime;
+      const f = this.sirenFrequency(kind, v.t);
+      v.osc.frequency.setTargetAtTime(f, now, kind === 'hilo' ? 0.012 : 0.03);
+      v.osc2.frequency.setTargetAtTime(f * 1.004, now, kind === 'hilo' ? 0.012 : 0.03);
+      v.gain.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)) * 0.2, now, 0.08);
+      if (v.pan) v.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.08);
+    } catch {}
+  }
+
+  /** Fade out and free every siren voice whose vehicle is not in `active` any more. */
+  public pruneVehicleSirens(active: Set<string>) {
+    if (this.vehicleSirens.size === 0) return;
+    const ctx = this.ctx;
+    this.vehicleSirens.forEach((v, id) => {
+      if (active.has(id)) return;
+      this.vehicleSirens.delete(id);
+      try {
+        if (ctx) v.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+      } catch {}
+      setTimeout(() => {
+        try { v.osc.stop(); v.osc2.stop(); v.osc.disconnect(); v.osc2.disconnect(); v.gain.disconnect(); v.pan?.disconnect(); } catch {}
+      }, 300);
+    });
+  }
+
   // --- EMERGENCY POLICE / AMBULANCE SIREN ---
   private sirenOsc: OscillatorNode | null = null;
   private sirenOsc2: OscillatorNode | null = null;
