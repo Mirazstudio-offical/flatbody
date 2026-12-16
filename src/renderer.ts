@@ -517,6 +517,11 @@ export class GameRenderer {
   private renderCameraX: number = 0;
   /** Tall lamps / CCTV masts hidden behind a taller extruded building this frame (drawn before the buildings). */
   private readonly lampsUnderBuildings = new Set<StreetProp>();
+  /** Buildings whose leaning wall/roof currently covers the player or their vehicle: fade to see-through. */
+  private readonly buildingsToReveal = new Set<string>();
+  private readonly buildingFadeAlpha = new Map<string, number>();
+  private buildingFadeLayer: HTMLCanvasElement | null = null;
+  private lastDrivenVehicleId: string | null = null;
   private renderCameraY: number = 0;
   private renderCameraAngle: number = -Math.PI / 2;
   private currentWorldWind: { vx: number; vy: number } = { vx: 14, vy: 4 };
@@ -1936,17 +1941,11 @@ export class GameRenderer {
     // 2.5D occlusion: leaning walls/roofs of tall buildings must never swallow the player or their own vehicle,
     // and must hide lamps that are physically lower than the building.
     const occlusionHulls = this.collectBuildingOcclusionHulls(visibleBuildings, player);
-    const liftedVehicles = this.collectVehiclesLiftedAboveBuildings(visibleVehicles, player, occlusionHulls);
-    const roadVehicles = liftedVehicles.length > 0
-      ? visibleVehicles.filter((v) => liftedVehicles.indexOf(v) < 0)
-      : visibleVehicles;
-    const liftPlayerOnFoot =
-      !player.isInVehicle && !player.insideCarId && !player.insideBusId &&
-      this.isCircleUnderBuildingLean(occlusionHulls, player.x, player.y, 12);
+    this.collectBuildingsToReveal(visibleVehicles, player, occlusionHulls);
     this.collectLampsUnderBuildings(vpProps, occlusionHulls);
 
     // 13. Player on Foot (if not inside vehicle and not inside train carriage or bus saloon)
-    if (!player.isInVehicle && !player.insideCarId && !player.insideBusId && !liftPlayerOnFoot) {
+    if (!player.isInVehicle && !player.insideCarId && !player.insideBusId) {
       this.renderPlayerPedestrian(player, false, ambientTempC);
     }
 
@@ -1963,7 +1962,7 @@ export class GameRenderer {
     this.renderUnderVehicleParticles(frameParticles, world.cleanMode);
 
     // 14. Vehicles (Cars with dynamic wheels, lights & wipers)
-    this.renderVehicles(roadVehicles, nightAlpha, camera.gridMode, player);
+    this.renderVehicles(visibleVehicles, nightAlpha, camera.gridMode, player);
 
     // 14a-water. Surface Water Optics, Dispersive Wakes, Kelvin V-Wakes & Contour-Clipped Hull Submersion
     renderWaterSurfaceOpticsAndWakes(
@@ -2024,22 +2023,13 @@ export class GameRenderer {
     const effectiveAlpha = Math.max(nightAlpha, isRaining ? 0.35 * weatherTransition : 0, isFog ? 0.45 * weatherTransition : 0);
 
     // 15. Render Vehicle Cabins, Roofs, and Roof attachments
-    this.renderVehicleCabins(roadVehicles, effectiveAlpha, camera.gridMode, player);
+    this.renderVehicleCabins(visibleVehicles, effectiveAlpha, camera.gridMode, player);
 
     // 15b. Street lamps / CCTV masts that stand behind a taller building's leaning wall (drawn UNDER the building)
     this.renderTallLampProps(vpProps, minX, minY, maxX, maxY, nightAlpha, world.calendar?.season, world, 'under');
 
     // 16. Building Roofs, Canopies, Balconies & Fire Escapes (viewport-culled against minX..maxY)
     this.renderBuildingRoofsAndCanopies(visibleBuildings, nightAlpha, player, world, minX, minY, maxX, maxY);
-
-    // 16a. Player vehicle (+ trailer) and player on foot that would sit under a leaning wall stay readable on top
-    if (liftedVehicles.length > 0) {
-      this.renderVehicles(liftedVehicles, nightAlpha, camera.gridMode, player);
-      this.renderVehicleCabins(liftedVehicles, effectiveAlpha, camera.gridMode, player);
-    }
-    if (liftPlayerOnFoot) {
-      this.renderPlayerPedestrian(player, false, ambientTempC);
-    }
 
     // 16b. Tall Intact Props (Intact trees, and intact lampposts!)
     this.renderTreesAndTallProps(vpTrees, vpProps, minX, minY, maxX, maxY, nightAlpha, world.calendar?.season, world);
@@ -7047,33 +7037,78 @@ export class GameRenderer {
         continue;
       }
 
-      // 1. Far/hidden-wall protrusions peeking behind the building silhouette
-      renderBuilding3DEntranceCanopies(ctx, bld, proj, player, false);
-      renderBuilding3DBalconies(ctx, bld, proj, false);
-      renderBuilding3DFireEscapes(ctx, bld, proj, false);
+      const fadeAlpha = this.stepBuildingFade(bld.id);
+      const drawGeneric = (c: CanvasRenderingContext2D) => {
+        // 1. Far/hidden-wall protrusions peeking behind the building silhouette
+        renderBuilding3DEntranceCanopies(c, bld, proj, player, false);
+        renderBuilding3DBalconies(c, bld, proj, false);
+        renderBuilding3DFireEscapes(c, bld, proj, false);
 
-      // 2. Upright 3D walls with floor-accurate windows, seams, night lighting, and sun shading
-      renderBuilding3DWalls(ctx, bld, proj, sunState, nightAlpha);
+        // 2. Upright 3D walls with floor-accurate windows, seams, night lighting, and sun shading
+        renderBuilding3DWalls(c, bld, proj, sunState, nightAlpha);
 
-      // 3. Visible-wall protruding attachments (fire escapes, stacked balconies, 1st-floor entrance canopies)
-      renderBuilding3DFireEscapes(ctx, bld, proj, true);
-      renderBuilding3DBalconies(ctx, bld, proj, true);
-      renderBuilding3DEntranceCanopies(ctx, bld, proj, player, true);
+        // 3. Visible-wall protruding attachments (fire escapes, stacked balconies, 1st-floor entrance canopies)
+        renderBuilding3DFireEscapes(c, bld, proj, true);
+        renderBuilding3DBalconies(c, bld, proj, true);
+        renderBuilding3DEntranceCanopies(c, bld, proj, player, true);
 
-      // 4. Perspective-projected roof (retains full rooftop weather, puddles, snow, signage, HVAC)
-      ctx.save();
-      ctx.translate(proj.vx, proj.vy);
-      ctx.scale(proj.scale, proj.scale);
-      ctx.translate(-proj.vx, -proj.vy);
-      if (bld.type === 'suburban') {
-        RoofRenderer.renderSuburbanGableRoof(ctx, bld, nightAlpha, now, world);
-      } else if (bld.type === 'industrial') {
-        RoofRenderer.renderIndustrialRoof(ctx, bld, nightAlpha, now, world);
+        // 4. Perspective-projected roof (retains full rooftop weather, puddles, snow, signage, HVAC)
+        c.save();
+        c.translate(proj.vx, proj.vy);
+        c.scale(proj.scale, proj.scale);
+        c.translate(-proj.vx, -proj.vy);
+        if (bld.type === 'suburban') {
+          RoofRenderer.renderSuburbanGableRoof(c, bld, nightAlpha, now, world);
+        } else if (bld.type === 'industrial') {
+          RoofRenderer.renderIndustrialRoof(c, bld, nightAlpha, now, world);
+        } else {
+          RoofRenderer.renderFlatBuildingRoof(c, bld, nightAlpha, now, world);
+        }
+        c.restore();
+      };
+      if (fadeAlpha >= 0.99) {
+        drawGeneric(ctx);
       } else {
-        RoofRenderer.renderFlatBuildingRoof(ctx, bld, nightAlpha, now, world);
+        this.drawBuildingFaded(ctx, fadeAlpha, drawGeneric);
       }
-      ctx.restore();
     }
+  }
+
+  private stepBuildingFade(id: string): number {
+    const target = this.buildingsToReveal.has(id) ? 0.5 : 1;
+    const cur = this.buildingFadeAlpha.get(id) ?? 1;
+    if (cur === target) return cur;
+    const next = cur + Math.sign(target - cur) * Math.min(Math.abs(target - cur), 0.09);
+    if (next >= 0.999) this.buildingFadeAlpha.delete(id);
+    else this.buildingFadeAlpha.set(id, next);
+    return next;
+  }
+
+  /** Renders a whole building into a scratch layer and blends it back, so walls, roof and details fade together. */
+  private drawBuildingFaded(
+    ctx: CanvasRenderingContext2D,
+    alpha: number,
+    draw: (c: CanvasRenderingContext2D) => void
+  ) {
+    const main = ctx.canvas;
+    if (typeof document === 'undefined') { draw(ctx); return; }
+    let layer = this.buildingFadeLayer;
+    if (!layer) layer = this.buildingFadeLayer = document.createElement('canvas');
+    if (layer.width !== main.width || layer.height !== main.height) {
+      layer.width = main.width;
+      layer.height = main.height;
+    }
+    const lc = layer.getContext('2d');
+    if (!lc) { draw(ctx); return; }
+    lc.setTransform(1, 0, 0, 1, 0, 0);
+    lc.clearRect(0, 0, layer.width, layer.height);
+    lc.setTransform(ctx.getTransform());
+    draw(lc);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(layer, 0, 0);
+    ctx.restore();
   }
 
   // --- UNIFIED STREET LITTER, BOTANICAL LEAVES & FLYING DEBRIS ---
@@ -7499,32 +7534,37 @@ export class GameRenderer {
     return hulls;
   }
 
-  /** True when a ground circle touches the leaning wall/roof area of some building without standing inside its footprint. */
-  private isCircleUnderBuildingLean(hulls: Building3DHull[], x: number, y: number, r: number): boolean {
-    for (let i = 0; i < hulls.length; i++) {
-      const h = hulls[i];
-      if (isPointInBuildingFootprint(h.bld, x, y, 0)) return false;
-    }
-    for (let i = 0; i < hulls.length; i++) {
-      const h = hulls[i];
-      if (
-        isPointInBuilding3DHull(h, x, y, -r) ||
-        isPointInBuilding3DHull(h, x + r, y) || isPointInBuilding3DHull(h, x - r, y) ||
-        isPointInBuilding3DHull(h, x, y + r) || isPointInBuilding3DHull(h, x, y - r)
-      ) return true;
-    }
-    return false;
-  }
+  /**
+   * Finds buildings whose leaning wall/roof covers the player on foot, the vehicle they drive or the one they
+   * just left (with its trailer). Those buildings fade to see-through instead of hiding the subject.
+   */
+  private collectBuildingsToReveal(vehicles: Vehicle[], player: Player, hulls: Building3DHull[]) {
+    const reveal = this.buildingsToReveal;
+    reveal.clear();
+    if (player.isInVehicle && player.currentVehicleId) this.lastDrivenVehicleId = player.currentVehicleId;
+    if (hulls.length === 0) return;
 
-  private collectVehiclesLiftedAboveBuildings(
-    vehicles: Vehicle[],
-    player: Player,
-    hulls: Building3DHull[]
-  ): Vehicle[] {
-    const lifted: Vehicle[] = [];
-    if (hulls.length === 0 || !player.isInVehicle || !player.currentVehicleId) return lifted;
-    const own = vehicles.find((v) => v.id === player.currentVehicleId);
-    if (!own) return lifted;
+    const test = (px: number[]) => {
+      // Subject whose centre stands inside a footprint is indoors: handled by the building itself.
+      for (let i = 0; i < hulls.length; i++) {
+        if (isPointInBuildingFootprint(hulls[i].bld, px[0], px[1], 0)) return;
+      }
+      for (let i = 0; i < hulls.length; i++) {
+        for (let j = 0; j < px.length; j += 2) {
+          if (isPointInBuilding3DHull(hulls[i], px[j], px[j + 1])) { reveal.add(hulls[i].bld.id); break; }
+        }
+      }
+    };
+
+    if (!player.isInVehicle && !player.insideCarId && !player.insideBusId) {
+      const r = 12;
+      test([player.x, player.y, player.x + r, player.y, player.x - r, player.y, player.x, player.y + r, player.x, player.y - r]);
+    }
+
+    const ownId = this.lastDrivenVehicleId;
+    if (!ownId) return;
+    const own = vehicles.find((v) => v.id === ownId);
+    if (!own) return;
     for (let i = 0; i < vehicles.length; i++) {
       const v = vehicles[i];
       if (v !== own && v.id !== own.trailerId && v.id !== own.towedById) continue;
@@ -7532,24 +7572,14 @@ export class GameRenderer {
       const sin = Math.sin(v.angle);
       const hl = v.length / 2;
       const hw = v.width / 2;
-      let hidden = false;
-      let insideFootprint = false;
-      for (let hi = 0; hi < hulls.length && !insideFootprint; hi++) {
-        if (isPointInBuildingFootprint(hulls[hi].bld, v.x, v.y, 0)) insideFootprint = true;
+      const pts = [v.x, v.y];
+      for (let c = 0; c < 4; c++) {
+        const lx = (c & 1) ? hl : -hl;
+        const ly = (c & 2) ? hw : -hw;
+        pts.push(v.x + cos * lx - sin * ly, v.y + sin * lx + cos * ly);
       }
-      if (insideFootprint) continue;
-      for (let hi = 0; hi < hulls.length && !hidden; hi++) {
-        const h = hulls[hi];
-        if (isPointInBuilding3DHull(h, v.x, v.y)) { hidden = true; break; }
-        for (let c = 0; c < 4; c++) {
-          const lx = (c & 1) ? hl : -hl;
-          const ly = (c & 2) ? hw : -hw;
-          if (isPointInBuilding3DHull(h, v.x + cos * lx - sin * ly, v.y + sin * lx + cos * ly)) { hidden = true; break; }
-        }
-      }
-      if (hidden) lifted.push(v);
+      test(pts);
     }
-    return lifted;
   }
 
   private collectLampsUnderBuildings(props: StreetProp[], hulls: Building3DHull[]) {
