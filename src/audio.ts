@@ -3675,12 +3675,17 @@ class SoundEngine {
       // --- PROCEDURAL WOODLAND BIO-ACOUSTICS ---
       const isDaytime = timeHour >= 5.0 && timeHour <= 20.5;
       const isDawnChorus = timeHour >= 5.0 && timeHour <= 9.5;
+      // A handful of street trees must not turn a city into a forest: wildlife calls need real woodland
+      // (wind and leaf rustle above still follow the lower density threshold).
+      const hasWoodland = clampedDensity >= 0.42;
 
-      if (isDaytime && !isWet) {
+      if (!hasWoodland) {
+        // no animal calls
+      } else if (isDaytime && !isWet) {
         // 1. Songbird melodic warbles (chaffinch, titmouse, thrush)
         this.forestBirdTimer -= safeDt * (isDawnChorus ? 1.5 : 1.0) * (0.6 + clampedDensity * 0.8);
         if (this.forestBirdTimer <= 0) {
-          this.forestBirdTimer = (season === 'winter' ? 5.5 : 2.2) + Math.random() * 3.8;
+          this.forestBirdTimer = (season === 'winter' ? 9.0 : 4.5) + Math.random() * 8.0;
           this.playForestBirdsongWarble(clampedDensity * (0.45 + Math.random() * 0.55));
         }
 
@@ -3732,34 +3737,124 @@ class SoundEngine {
     }
   }
 
+  /**
+   * One bird note: a gliding sine with a quiet 2nd harmonic (so it is not a pure beep), optional vibrato,
+   * a soft attack and a high-cut, placed at a fixed stereo position so the singer has a direction.
+   */
+  private birdNote(
+    t0: number, f0: number, f1: number, dur: number, vol: number, pan: number,
+    vibHz: number = 0, vibDepth: number = 0, harmonic: number = 0.22
+  ) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const out = this.getOutNode();
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const env = ctx.createGain();
+    const h = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    osc.type = 'sine';
+    osc2.type = 'sine';
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(200, f1), t0 + dur);
+    osc2.frequency.setValueAtTime(f0 * 2, t0);
+    osc2.frequency.exponentialRampToValueAtTime(Math.max(400, f1 * 2), t0 + dur);
+    h.gain.value = harmonic;
+    lp.type = 'lowpass';
+    lp.frequency.value = 7200;
+
+    const attack = Math.min(0.012, dur * 0.3);
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(vol, t0 + attack);
+    env.gain.setValueAtTime(vol, t0 + Math.max(attack, dur * 0.45));
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    let lfo: OscillatorNode | null = null;
+    if (vibHz > 0 && vibDepth > 0) {
+      lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      lfo.frequency.value = vibHz;
+      lfoGain.gain.value = vibDepth;
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+      lfo.start(t0);
+      lfo.stop(t0 + dur + 0.02);
+    }
+
+    osc.connect(env);
+    osc2.connect(h);
+    h.connect(env);
+    env.connect(lp);
+    if (typeof ctx.createStereoPanner === 'function') {
+      const sp = ctx.createStereoPanner();
+      sp.pan.value = pan;
+      lp.connect(sp);
+      sp.connect(out);
+    } else {
+      lp.connect(out);
+    }
+    osc.start(t0);
+    osc2.start(t0);
+    osc.stop(t0 + dur + 0.02);
+    osc2.stop(t0 + dur + 0.02);
+  }
+
+  /** A distinct woodland bird phrase: great tit, chaffinch, thrush or sparrow, chosen at random. */
   private playForestBirdsongWarble(intensity: number = 0.6) {
     if (!this.ctx || this.isMuted || intensity <= 0.05) return;
     try {
-      const now = this.ctx.currentTime;
-      const vol = Math.min(0.12, 0.08 * intensity * this.masterVolume);
-      const outNode = this.getOutNode();
-      const noteCount = 3 + Math.floor(Math.random() * 4);
-      const baseFreq = 2100 + Math.random() * 1100;
+      const now = this.ctx.currentTime + 0.02;
+      const vol = Math.min(0.1, 0.075 * intensity * this.masterVolume);
+      const pan = (Math.random() * 2 - 1) * 0.8;
+      const r = Math.random();
 
-      for (let i = 0; i < noteCount; i++) {
-        const t0 = now + i * (0.095 + Math.random() * 0.035);
-        const dur = 0.065 + Math.random() * 0.035;
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = 'sine';
-        const fStart = baseFreq * (0.92 + (i % 2) * 0.18 + Math.random() * 0.08);
-        const fEnd = fStart * (i === noteCount - 1 ? 0.84 : 1.14);
-        osc.frequency.setValueAtTime(fStart, t0);
-        osc.frequency.exponentialRampToValueAtTime(fEnd, t0 + dur);
-
-        gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.linearRampToValueAtTime(vol, t0 + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-
-        osc.connect(gain);
-        gain.connect(outNode);
-        osc.start(t0);
-        osc.stop(t0 + dur + 0.01);
+      if (r < 0.3) {
+        // Great tit: bright two-note "ци-ци-бе" repeated, the second note lower
+        const reps = 3 + Math.floor(Math.random() * 3);
+        const hi = 4300 + Math.random() * 500;
+        for (let k = 0; k < reps; k++) {
+          const t = now + k * (0.31 + Math.random() * 0.03);
+          this.birdNote(t, hi * 1.06, hi * 0.97, 0.085, vol, pan, 0, 0, 0.18);
+          this.birdNote(t + 0.115, hi * 0.78, hi * 0.74, 0.1, vol * 0.9, pan, 0, 0, 0.18);
+        }
+      } else if (r < 0.55) {
+        // Chaffinch: a falling rattle that slows down, closed with a rising flourish
+        const n = 9 + Math.floor(Math.random() * 4);
+        let t = now;
+        let f = 5200 + Math.random() * 400;
+        let gap = 0.07;
+        for (let k = 0; k < n; k++) {
+          this.birdNote(t, f, f * 0.93, 0.05, vol * (0.8 + 0.2 * (1 - k / n)), pan, 0, 0, 0.15);
+          t += gap;
+          gap *= 1.07;
+          f *= 0.965;
+        }
+        this.birdNote(t + 0.03, 3700, 5100, 0.13, vol, pan, 0, 0, 0.2);
+      } else if (r < 0.8) {
+        // Thrush: slow, fluty, legato phrases with vibrato
+        const n = 3 + Math.floor(Math.random() * 3);
+        let t = now;
+        let f = 1700 + Math.random() * 700;
+        for (let k = 0; k < n; k++) {
+          const dur = 0.18 + Math.random() * 0.16;
+          const nf = Math.max(1300, Math.min(3000, f * (0.78 + Math.random() * 0.5)));
+          this.birdNote(t, f, nf, dur, vol * 1.15, pan, 5 + Math.random() * 3, 18 + Math.random() * 14, 0.12);
+          t += dur + 0.05 + Math.random() * 0.1;
+          f = nf;
+        }
+      } else {
+        // Sparrow: a few quick uneven "чирик" bursts
+        const bursts = 2 + Math.floor(Math.random() * 3);
+        let t = now;
+        for (let b = 0; b < bursts; b++) {
+          const parts = 2 + Math.floor(Math.random() * 3);
+          for (let k = 0; k < parts; k++) {
+            const f = 2900 + Math.random() * 1500;
+            this.birdNote(t, f, f * (0.85 + Math.random() * 0.4), 0.032 + Math.random() * 0.02, vol * 0.9, pan, 0, 0, 0.3);
+            t += 0.045 + Math.random() * 0.02;
+          }
+          t += 0.14 + Math.random() * 0.25;
+        }
       }
     } catch {}
   }
