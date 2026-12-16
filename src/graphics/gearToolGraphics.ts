@@ -19,9 +19,12 @@ import {
   resolvePackagingVisualSpec,
   getRelativePackagingScale,
   adjustHex,
-  hexToRgba
+  hexToRgba,
+  drawMicroLabelText,
+  isColorLight
 } from './itemGraphicShared';
 import { drawItemModel2D } from '../itemGraphic';
+import { ContainerVisualShape } from '../types';
 import {
   resolveContainerVisualAttributes,
   rgbTupleToCss,
@@ -3668,7 +3671,16 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         item?.originalCatalogId,
         item?.containerVisuals || item?.fluidStorage?.containerVisuals
       );
-      const { shape, materialRgb, labelRgb, labelAccentRgb, capRgb } = vis;
+      const { shape: baseShape, materialRgb, labelRgb, labelAccentRgb, capRgb } = vis;
+      const pkgShape = (item?.packagingShape || item?.fluidStorage?.attributes?.packagingShape) as string | undefined;
+      const shape: ContainerVisualShape =
+        pkgShape === 'square_bottle' || pkgShape === 'carton_box' || pkgShape === 'folded_brick' ? 'square'
+        : pkgShape === 'dropper_bottle' || pkgShape === 'thermos_flask' ? 'sleek'
+        : pkgShape === 'pet_bottle' ? 'pinched'
+        : pkgShape === 'glass_bottle' ? 'bordeaux'
+        : pkgShape === 'glass_jar' || pkgShape === 'wicker_basket' ? 'barrel'
+        : pkgShape === 'jerrycan' ? 'flask'
+        : baseShape;
       const defJarSize = is3L || isLg ? 'large' : isSm || isSpice ? 'small' : 'medium';
       const spec = resolvePackagingVisualSpec(item, {
         tint: rgbTupleToCss(materialRgb),
@@ -3925,7 +3937,13 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         item?.originalCatalogId,
         item?.containerVisuals || item?.fluidStorage?.containerVisuals
       );
-      const { shape, materialRgb, labelRgb, labelAccentRgb } = vis;
+      const { shape: baseCanShape, materialRgb, labelRgb, labelAccentRgb } = vis;
+      const pkgCanShape = (item?.packagingShape || item?.fluidStorage?.attributes?.packagingShape) as string | undefined;
+      const shape: ContainerVisualShape =
+        pkgCanShape === 'square_bottle' || pkgCanShape === 'carton_box' || pkgCanShape === 'folded_brick' ? 'rectangular'
+        : pkgCanShape === 'dropper_bottle' || pkgCanShape === 'thermos_flask' ? 'sleek'
+        : pkgCanShape === 'glass_jar' || pkgCanShape === 'wicker_basket' ? 'barrel'
+        : baseCanShape;
       const defCanSize = isLg ? 'large' : isSm || isMini ? 'small' : 'medium';
       const spec = resolvePackagingVisualSpec(item, {
         tint: rgbTupleToCss(materialRgb),
@@ -3957,7 +3975,16 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.arc(0, 1.0, 4.5, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = spec.labelStyle === 'none' ? '#94a3b8' : spec.labelColor;
+        if (spec.materialFinish !== 'metallic') {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(0, 1.0, 4.5, 0, Math.PI * 2);
+          ctx.clip();
+          drawPackagingMaterialFinishOverlay(ctx, -4.5, -3.5, 9.0, 9.0, spec.materialFinish, 1.0);
+          ctx.restore();
+        }
+
+        ctx.strokeStyle = spec.capColor || (spec.labelStyle === 'none' ? '#94a3b8' : spec.labelColor);
         ctx.lineWidth = 0.65;
         ctx.stroke();
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
@@ -3968,24 +3995,29 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
 
         if (!spec.isOpen) {
           if (spec.labelStyle !== 'none') {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(0, 1.0, 3.3, 0, Math.PI * 2);
+            ctx.clip();
+            drawAdaptivePackagingLabel(ctx, -3.3, -2.3, 6.6, 6.6, spec, {
+              hasBarcode: false,
+              goldFoil: true,
+              emblem: isMenthol ? 'none' : 'crest'
+            });
             if (isMenthol) {
-              ctx.strokeStyle = '#ccfbf1';
-              ctx.lineWidth = 0.55;
+              ctx.strokeStyle = 'rgba(204, 251, 241, 0.72)';
+              ctx.lineWidth = 0.45;
               ctx.beginPath();
-              ctx.moveTo(0, -1.4); ctx.lineTo(0, 3.4);
-              ctx.moveTo(-2.4, 1.0); ctx.lineTo(2.4, 1.0);
-              ctx.moveTo(-1.7, -0.7); ctx.lineTo(1.7, 2.7);
-              ctx.moveTo(-1.7, 2.7); ctx.lineTo(1.7, -0.7);
-              ctx.stroke();
-            } else {
-              ctx.fillStyle = spec.labelColor;
-              ctx.beginPath();
-              ctx.arc(0, 1.0, 1.55, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.strokeStyle = spec.labelAccent;
-              ctx.lineWidth = 0.28;
+              ctx.moveTo(0, -1.0); ctx.lineTo(0, 3.0);
+              ctx.moveTo(-2.0, 1.0); ctx.lineTo(2.0, 1.0);
+              ctx.moveTo(-1.4, -0.4); ctx.lineTo(1.4, 2.4);
+              ctx.moveTo(-1.4, 2.4); ctx.lineTo(1.4, -0.4);
               ctx.stroke();
             }
+            ctx.restore();
+          }
+          if (spec.closureType && spec.closureType !== 'snap_lid' && spec.closureType !== 'none') {
+            drawPackagingClosureDetail(ctx, -1.8, -3.4, 3.6, spec.closureType, spec.capColor);
           }
           ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
           ctx.beginPath();
@@ -4093,8 +4125,13 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.quadraticCurveTo(0, lblTop + lblH * 0.40, -hw - 1, lblTop + lblH * 0.80);
           ctx.closePath();
           ctx.fill();
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-          ctx.fillRect(-hw * 0.55, lblTop + lblH * 0.22, hw * 1.1, 0.52);
+          if (spec.labelText && spec.labelText.trim()) {
+            const textInk = isColorLight(spec.labelColor) ? '#0f172a' : '#ffffff';
+            drawMicroLabelText(ctx, spec.labelText, 0, lblTop + lblH * 0.24, hw * 1.5, 1.0, textInk);
+          } else {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.fillRect(-hw * 0.55, lblTop + lblH * 0.22, hw * 1.1, 0.52);
+          }
           drawMicroBarcode(ctx, hw * 0.15, lblTop + lblH * 0.72, hw * 0.55, 0.85);
         } else {
           drawAdaptivePackagingLabel(ctx, -hw - 0.3, lblTop, w + 0.6, lblH, spec, {
@@ -4496,7 +4533,15 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         item?.originalCatalogId,
         item?.containerVisuals || item?.fluidStorage?.containerVisuals
       );
-      const { shape, materialRgb, labelRgb, labelAccentRgb, capRgb } = vis;
+      const { shape: baseBtlShape, materialRgb, labelRgb, labelAccentRgb, capRgb } = vis;
+      const pkgBtlShape = (item?.packagingShape || item?.fluidStorage?.attributes?.packagingShape) as string | undefined;
+      const shape: ContainerVisualShape =
+        pkgBtlShape === 'square_bottle' || pkgBtlShape === 'carton_box' || pkgBtlShape === 'folded_brick' ? 'square'
+        : pkgBtlShape === 'dropper_bottle' || pkgBtlShape === 'thermos_flask' ? 'sleek'
+        : pkgBtlShape === 'pet_bottle' ? 'pinched'
+        : pkgBtlShape === 'glass_bottle' ? 'bordeaux'
+        : pkgBtlShape === 'jerrycan' ? 'flask'
+        : baseBtlShape;
       const defBtlSize = is1500 || is1000 ? 'large' : isSmall || is100 ? 'small' : 'medium';
       const spec = resolvePackagingVisualSpec(item, {
         tint: rgbTupleToCss(materialRgb),

@@ -1314,7 +1314,13 @@ export function drawKitchenwareRedrawItem(
         size: defaultSize,
         isOpen: defaultIsOpen
       });
-      const sizeScale = spec.size === 'large' ? 1.14 : spec.size === 'small' ? 0.84 : spec.size === 'mini' ? 0.72 : 1.0;
+      const sizeScale =
+        spec.size === 'king' ? 1.26 :
+        spec.size === 'large' ? 1.14 :
+        spec.size === 'small' ? 0.84 :
+        spec.size === 'mini' ? 0.72 :
+        spec.size === 'xs' ? 0.64 :
+        1.0;
 
       ctx.save();
       ctx.scale(sizeScale, sizeScale);

@@ -17,24 +17,27 @@ import {
   ResolvedPackagingVisualSpec,
   adjustHex,
   hexToRgba,
-  hash01
+  hash01,
+  drawMicroLabelText,
+  isColorLight
 } from './itemGraphicShared';
 import { drawItemModel2D } from '../itemGraphic';
 
-export type ChocolatePackagingSize = 'mini' | 'small' | 'medium' | 'large' | 'king';
+export type ChocolatePackagingSize = 'xs' | 'mini' | 'small' | 'medium' | 'large' | 'king';
 
 const SCALE_BY_SIZE: Record<ChocolatePackagingSize, number> = {
+  xs: 0.72,
   mini: 0.78,
   small: 0.90,
   medium: 1.0,
   large: 1.12,
-  king: 1.22
+  king: 1.26
 };
 
 export function getChocolatePackagingSize(itemId: string, item?: any): ChocolatePackagingSize {
   if (
     item?.packagingSize &&
-    ['mini', 'small', 'medium', 'large', 'king'].includes(item.packagingSize)
+    ['xs', 'mini', 'small', 'medium', 'large', 'king'].includes(item.packagingSize)
   ) {
     return item.packagingSize;
   }
@@ -306,10 +309,15 @@ function drawGoldRuleLabel(
 
   // Fine typographic lines + botanical cacao pod medallion
   drawCacaoEmblem(ctx, mx + mw * 0.5, my + mh * 0.34, Math.min(mw, mh) * 0.18, Math.min(mw, mh) * 0.12, accentHex);
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(mx + mw * 0.18, my + mh * 0.56, mw * 0.64, Math.max(0.28, mh * 0.08));
-  ctx.fillStyle = adjustHex(labelColor, 0.05);
-  ctx.fillRect(mx + mw * 0.28, my + mh * 0.72, mw * 0.44, Math.max(0.22, mh * 0.06));
+  if (spec.labelText && spec.labelText.trim()) {
+    const ink = isColorLight(paperHex) ? '#1e293b' : '#ffffff';
+    drawMicroLabelText(ctx, spec.labelText, mx + mw * 0.5, my + mh * 0.68, mw * 0.82, Math.max(0.7, mh * 0.2), ink);
+  } else {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(mx + mw * 0.18, my + mh * 0.56, mw * 0.64, Math.max(0.28, mh * 0.08));
+    ctx.fillStyle = adjustHex(labelColor, 0.05);
+    ctx.fillRect(mx + mw * 0.28, my + mh * 0.72, mw * 0.44, Math.max(0.22, mh * 0.06));
+  }
   ctx.restore();
 }
 
@@ -455,10 +463,15 @@ function drawFlowBarPack(
       ctx.fillRect(startX + 0.8, 1.18, endX - startX - 1.6, 0.32);
 
       drawCacaoEmblem(ctx, isOpen ? 2.4 : -2.2, 0, 1.05, 0.7, spec.labelAccent);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(isOpen ? 3.8 : -0.4, -0.42, 3.6, 0.42);
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.5)';
-      ctx.fillRect(isOpen ? 3.8 : -0.4, 0.28, 2.5, 0.25);
+      if (spec.labelText && spec.labelText.trim()) {
+        const ink = isColorLight(spec.labelPaper) ? '#1e293b' : '#ffffff';
+        drawMicroLabelText(ctx, spec.labelText, isOpen ? 5.2 : 1.4, 0, 4.4, 0.9, ink);
+      } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(isOpen ? 3.8 : -0.4, -0.42, 3.6, 0.42);
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.5)';
+        ctx.fillRect(isOpen ? 3.8 : -0.4, 0.28, 2.5, 0.25);
+      }
     }
   }
 
@@ -628,10 +641,15 @@ function drawSquareFlowPack(
       ctx.stroke();
 
       drawCacaoEmblem(ctx, -2.8, 3.2, 1.5, 1.0, spec.labelAccent);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-0.5, 2.4, 5.2, 0.55);
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.5)';
-      ctx.fillRect(-0.5, 3.4, 3.8, 0.35);
+      if (spec.labelText && spec.labelText.trim()) {
+        const ink = isColorLight(spec.labelPaper) ? '#1e293b' : '#ffffff';
+        drawMicroLabelText(ctx, spec.labelText, 1.8, 2.9, 5.4, 1.15, ink);
+      } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-0.5, 2.4, 5.2, 0.55);
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.5)';
+        ctx.fillRect(-0.5, 3.4, 3.8, 0.35);
+      }
     }
   }
 
@@ -721,17 +739,29 @@ function drawTriangularPrismPack(
   ctx.clip();
   drawPackagingMaterialFinishOverlay(ctx, lX, -3.6, rX - lX, 7.2, spec.materialFinish, 615);
   if (spec.labelStyle !== 'none') {
-    ctx.fillStyle = labelColor;
-    ctx.fillRect(lX + 1.4, -1.2, rX - lX, 2.6);
-    ctx.fillStyle = spec.labelAccent;
-    ctx.fillRect(lX + 1.4, -1.35, rX - lX, 0.25);
-    ctx.fillRect(lX + 1.4, 1.25, rX - lX, 0.25);
-    ctx.fillStyle = spec.labelPaper;
-    ctx.fillRect((lX + rX) * 0.5 - 3.2, -0.3, 6.4, 0.65);
+    if (spec.labelStyle === 'classic_crest') {
+      ctx.fillStyle = labelColor;
+      ctx.fillRect(lX + 1.4, -1.3, rX - lX, 2.8);
+      ctx.fillStyle = spec.labelAccent;
+      ctx.fillRect(lX + 1.4, -1.45, rX - lX, 0.25);
+      ctx.fillRect(lX + 1.4, 1.35, rX - lX, 0.25);
+      if (spec.labelText && spec.labelText.trim()) {
+        const ink = isColorLight(labelColor) ? '#0f172a' : spec.labelPaper;
+        drawMicroLabelText(ctx, spec.labelText, (lX + rX) * 0.5 + 0.3, 0.1, rX - lX - 3.6, 1.15, ink);
+      } else {
+        ctx.fillStyle = spec.labelPaper;
+        ctx.fillRect((lX + rX) * 0.5 - 3.2, -0.3, 6.4, 0.65);
+      }
+    } else {
+      drawAdaptivePackagingLabel(ctx, lX + 2.0, -2.2, rX - lX - 3.2, 4.4, spec, {
+        hasBarcode: false,
+        goldFoil: true
+      });
+    }
   }
   ctx.restore();
 
-  // Left triangular end-cap
+  // Left triangular end-cap & closure detail
   if (!isOpen) {
     ctx.fillStyle = adjustHex(spec.capColor || labelColor, -0.1);
     ctx.beginPath();
@@ -740,6 +770,9 @@ function drawTriangularPrismPack(
     ctx.lineTo(lX + 3.2, 2.8);
     ctx.closePath();
     ctx.fill();
+    if (spec.closureType && spec.closureType !== 'none' && spec.closureType !== 'heat_seal') {
+      drawPackagingClosureDetail(ctx, rX - 2.6, -0.8, 2.4, spec.closureType, spec.capColor);
+    }
   } else {
     ctx.fillStyle = '#090d16';
     ctx.beginPath();
@@ -920,8 +953,29 @@ function drawGiftBoxPack(
     ctx.roundRect(-0.55, -0.65, 1.1, 1.1, 0.35);
     ctx.fill();
 
-    if (spec.labelStyle !== 'none' && spec.labelStyle !== 'classic_crest') {
-      drawAdaptivePackagingLabel(ctx, -hw + 1.4, hh - 3.6, 5.4, 2.4, spec, { hasBarcode: false });
+    if (spec.labelStyle !== 'none') {
+      if (spec.labelStyle !== 'classic_crest') {
+        drawAdaptivePackagingLabel(ctx, -hw + 1.4, hh - 3.6, 5.4, 2.4, spec, { hasBarcode: false });
+      } else {
+        // Luxury gold-foiled embossed corner cartouche
+        ctx.fillStyle = spec.labelPaper;
+        ctx.strokeStyle = spec.labelAccent || foilColor;
+        ctx.lineWidth = 0.32;
+        ctx.beginPath();
+        ctx.roundRect(-hw + 1.4, hh - 3.3, 5.2, 2.0, 0.35);
+        ctx.fill();
+        ctx.stroke();
+        if (spec.labelText && spec.labelText.trim()) {
+          const ink = isColorLight(spec.labelPaper) ? '#1e293b' : '#ffffff';
+          drawMicroLabelText(ctx, spec.labelText, -hw + 4.0, hh - 2.3, 4.4, 0.85, ink);
+        } else {
+          ctx.fillStyle = spec.labelColor;
+          ctx.fillRect(-hw + 2.0, hh - 2.45, 4.0, 0.35);
+        }
+      }
+    }
+    if (spec.closureType && spec.closureType !== 'none' && spec.closureType !== 'heat_seal') {
+      drawPackagingClosureDetail(ctx, hw - 3.4, hh - 1.15, 2.6, spec.closureType, spec.capColor || foilColor);
     }
   } else {
     ctx.fillStyle = '#291206';
