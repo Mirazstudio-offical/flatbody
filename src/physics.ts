@@ -10033,6 +10033,45 @@ function syncVehicleVelocityScalars(veh: Vehicle): void {
   veh.isDrifting = Math.abs(lat) > 10.0 || Math.abs(veh.angularVelocity || 0) > 0.8;
 }
 
+/**
+ * Мягкий бордюр центрального острова кольца: наезд возможен, но остров
+ * гасит скорость внутрь и выталкивает машину обратно на проезжую часть.
+ * Чем глубже заезд, тем жёстче отталкивание (упругий бордюр, без урона).
+ */
+function applyRoundaboutIslandCurb(vehicle: Vehicle, world: GameWorld, dt: number): boolean {
+  const rbs = world.roundabouts;
+  if (!rbs || rbs.length === 0 || dt <= 0) return false;
+  let touched = false;
+  for (let i = 0; i < rbs.length; i++) {
+    const rb = rbs[i];
+    if (!(rb.innerRadius > 0)) continue;
+    const dx = vehicle.x - rb.x;
+    const dy = vehicle.y - rb.y;
+    if (Math.abs(dx) > rb.radius || Math.abs(dy) > rb.radius) continue;
+    const r = Math.hypot(dx, dy);
+    // Колёса достают до бордюра раньше центра машины
+    const reach = rb.innerRadius + Math.min(vehicle.width, vehicle.length) * 0.3;
+    const depth = reach - r;
+    if (depth <= 0) continue;
+    const nx = r > 1e-3 ? dx / r : 1;
+    const ny = r > 1e-3 ? dy / r : 0;
+    const vn = vehicle.vx * nx + vehicle.vy * ny;
+    if (vn < 0) {
+      // Гасим скорость внутрь острова, сильнее при глубоком заезде
+      const k = Math.min(1, (5 + depth * 0.5) * dt);
+      vehicle.vx -= nx * vn * k;
+      vehicle.vy -= ny * vn * k;
+    }
+    // Упругое выталкивание наружу
+    const push = Math.min(depth, depth * Math.min(1, 6 * dt) + 0.2);
+    vehicle.x += nx * push;
+    vehicle.y += ny * push;
+    touched = true;
+  }
+  if (touched) syncVehicleVelocityScalars(vehicle);
+  return touched;
+}
+
 function resolveVehicleBuildingCollisions(
   vehicle: Vehicle,
   world: GameWorld,
@@ -10326,6 +10365,8 @@ function resolveVehicleBuildingCollisions(
       }
     }
   }
+
+  if (applyRoundaboutIslandCurb(vehicle, world, _dt)) anyCollided = true;
 
   // Clamp to world boundaries and register static wall contact if pressed against boundary
   const { minX: minVehX, maxX: maxVehX, minY: minVehY, maxY: maxVehY } = getWorldBounds(world, 15);
