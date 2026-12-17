@@ -205,7 +205,6 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
   const [entered, setEntered] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
-  const [confirmStop, setConfirmStop] = useState(false);
   const [qsDone, setQsDone] = useState(false);
   const [copied, setCopied] = useState(false);
   const [, setTick] = useState(0);
@@ -258,7 +257,6 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
 
   useTopmostEscape(() => {
     if (listeningAction) setListeningAction(null);
-    else if (confirmStop) setConfirmStop(false);
     else if (confirmExit) setConfirmExit(false);
     else leave();
   });
@@ -271,7 +269,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
   /* ---------- навигация стрелками по левому меню ---------- */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (listeningAction || confirmExit || confirmStop || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+      if (listeningAction || confirmExit || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
       const gm = gmRef.current;
       if (!gm) return;
       const items = Array.from(gm.querySelectorAll<HTMLButtonElement>('nav button'));
@@ -283,7 +281,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [confirmExit, confirmStop, listeningAction]);
+  }, [confirmExit, listeningAction]);
 
   /* ---------- сохранение ---------- */
   const quickSave = () => {
@@ -705,7 +703,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
                       <div style={{ fontWeight: 600 }}>Сервер запущен ({roomDisplay})</div>
                       <div className="mut" style={{ fontSize: 13 }}>Отдельный серверный мир. Остановка завершит сессию и вернёт в главное меню.</div>
                     </div>
-                    <button className="btn btn-s btn-sm" style={{ color: '#e08a70' }} onClick={() => setConfirmStop(true)}>Остановить сервер</button>
+                    <button className="btn btn-s btn-sm" style={{ color: '#e08a70' }} onClick={onExitToMainMenu}>Остановить сервер</button>
                   </div>
                 ) : (
                   <div className="set">
@@ -851,23 +849,6 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             <div style={{ display: 'flex', alignItems: 'center' }}><span className="key">↑↓</span>Навигация<span className="key">Enter</span>Выбрать<span className="key">Esc</span>В игру</div>
             <div>{hintRight}</div>
           </div>
-
-          {/* подтверждение остановки сервера */}
-          {confirmStop && (
-            <div id="mod">
-              <EscWhileMounted onEscape={() => setConfirmStop(false)} />
-              <div className="panel fade" role="dialog" aria-modal="true" aria-labelledby="mts" style={{ width: 540, padding: '30px 32px' }}>
-                <div className="cn" id="mts" style={{ fontSize: 30, fontWeight: 700 }}>Остановить сервер?</div>
-                <div className="mut" style={{ marginTop: 10, lineHeight: 1.5 }}>
-                  Все подключённые игроки будут отключены. Данные сервера сохранятся, вы вернётесь в главное меню.
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 26 }}>
-                  <button className="btn btn-s" onClick={() => { setConfirmStop(false); onExitToMainMenu(); }} style={{ color: '#e08a70' }}>Остановить сервер</button>
-                  <button className="btn btn-s" onClick={() => setConfirmStop(false)} autoFocus>Отмена</button>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* подтверждение выхода */}
           {confirmExit && (

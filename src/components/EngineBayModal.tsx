@@ -930,7 +930,7 @@ const EngineBayContent: React.FC<{
                     <span className="eb-hand-lbl">Правая рука:</span>
                     {rightHand ? (
                       <span className="eb-hand-val">
-                        <ItemIconCanvas itemId={rightHand.itemId} item={rightHand} size={20} />
+                        <ItemIconCanvas item={rightHand} size={20} />
                         <span>{rightHand.name}</span>
                       </span>
                     ) : (
@@ -942,7 +942,7 @@ const EngineBayContent: React.FC<{
                     <span className="eb-hand-lbl">Левая рука:</span>
                     {leftHand ? (
                       <span className="eb-hand-val">
-                        <ItemIconCanvas itemId={leftHand.itemId} item={leftHand} size={20} />
+                        <ItemIconCanvas item={leftHand} size={20} />
                         <span>{leftHand.name}</span>
                       </span>
                     ) : (

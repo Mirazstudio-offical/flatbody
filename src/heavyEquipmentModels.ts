@@ -2433,7 +2433,7 @@ export function renderHeavyEquipmentUpperLayer(vCtx: VehicleRenderContext): void
     const tankFront = halfL * 0.52;
     const tankRear = -halfL * 0.80;
     const midX = (tankFront + tankRear) * 0.5;
-    const fillFrac = Math.max(0, Math.min(1, car.fluidTank ? (car.fluidTank.currentVolume ?? car.fluidTank.currentAmount ?? 0) / Math.max(1, car.fluidTank.capacity) : 1));
+    const fillFrac = Math.max(0, Math.min(1, (car.tankWaterLevel ?? 100) / Math.max(1, car.tankMaxCapacity ?? 100)));
 
     // Bolted steel top filling manhole hatch with clamping wing-nuts
     drawBoxShadow(ctx, midX - 2.3, -2.3, midX + 2.3, 2.3, 2.0, -0.45, 0.45, 0.25, deform);

@@ -59,10 +59,10 @@ window.localStorage.setItem('mod-data', 'value');
 await fetch('https://example.com/api');
 ```
 
-- `game.core` — живые объекты игры. `world`, `player`, `camera`, `input` можно читать и подменять; `calendar`, `weather`, `timeHour`, `activeWorld` — только чтение (меняйте их через `setWeather`, `setTimeHour` и `game.setTime`); `items`, `vehicles` — каталоги; а также функции игры (`handleSpawnVehicleDirectly`, `addItemToPlayer`, `createItem`, `setIsInVehicle` и др.)
-- `game.host` — методы хоста сессии, в том числе `isPlaying()` и `worldChanged(keys)`
-- `window`, `document`, `fetch`, `localStorage`, `indexedDB` и остальные браузерные глобалы доступны напрямую, без обёрток
-- `game.mod` — манифест мода, `game.require(path)` — загрузка своего модуля
+- `game.core` — live-контекст мира: `world`, `player`, `camera`, `input`, `calendar`, `weather`, `items`, `vehicles`, `activeWorld`
+- `game.host` — методы и live-ссылки хоста сессии
+- `game.window`, `game.document`, `game.globalThis` — браузерный контекст
+- `game.fetch`, `game.XMLHttpRequest`, `game.WebSocket`, `game.localStorage`, `game.sessionStorage`, `game.indexedDB` — стандартные браузерные API
 
 ### События
 
@@ -72,26 +72,26 @@ await fetch('https://example.com/api');
 | `game.on('tick', fn)` | `dt` в секундах, `state` |
 | `game.on('key', fn)` | `code` (`KeyboardEvent.code`), `down` |
 | `game.on('button', fn)` | `buttonId`, `panelId` |
-| `game.on('stop', fn)` | без аргументов, выход из сессии |
 
 `state`: `player`, `vehicle` (или `null`), `timeHour`, `weather`, `mode`, `mapId`. Последнее значение всегда в `game.state`.
 
-### Доступ к состоянию игры
+### Доступ ко всему состоянию игры
 
-Мод работает с живыми объектами напрямую через `game.core`; отдельного API путей (`game.get`, `game.set`, `game.merge`, `game.find`, `game.push`, `game.splice`, `game.remove`, `game.keys`) больше нет.
+Разделы: `world`, `player`, `camera`, `input`, `items`, `vehicles` (последние два — каталоги, изменения откатываются при выходе из сессии). Путь пишется через точку, элемент массива по `id` — `#id`.
 
 ```js
-const { world, player } = game.core;
-player.needs.health = 100;
-const car = world.vehicles.find(v => v.id === game.state.vehicle.id);
-car.color = '#ff0000';
-world.groundItems.push(item);
-Object.assign(game.core.vehicles.sedan, { maxSpeed: 900 });
+await game.get('player.needs');
+await game.set('player.needs.health', 100);
+await game.set('world.vehicles.#' + game.state.vehicle.id + '.color', '#ff0000');
+await game.merge('vehicles.sedan', { maxSpeed: 900 });
+await game.find('world.vehicles', { near: game.state.player, radius: 500, limit: 5 });
+await game.push('world.groundItems', item);
+await game.splice('world.pedestrians', 0, 5);
+await game.remove('world.trees.0');
+await game.keys('world');
 ```
 
-- Каталоги `items` и `vehicles` откатываются к исходному состоянию при выходе из сессии независимо от того, как мод их менял.
-- Статические массивы мира (`buildings`, `trees`, `props`, `sidewalks`) индексируются сетками. После добавления или удаления элементов вызовите `game.host.worldChanged(new Set(['buildings']))`.
-- Очистка: событие `game.on('stop', fn)` вызывается при выходе из сессии. Снимайте свои слушатели, таймеры и сокеты там.
+`get(path, depth)` принимает глубину: на больших разделах запрашивайте только нужное. Изменения мира попадают в сохранения.
 
 ### Команды
 

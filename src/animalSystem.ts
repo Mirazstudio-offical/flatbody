@@ -1039,7 +1039,7 @@ export class AnimalSystem {
     a.lastVocalTime = nowSec;
     this.lastGlobalVocalSec = nowSec;
     const atten = clamp(1.0 - dist / maxHearDist, 0.05, 1.0);
-    sound.playAnimalVocalization(a.species, mood, atten);
+    sound.playAnimalVocalization(a.species, mood, atten, { x: a.x, y: a.y, vx: a.vx, vy: a.vy });
   }
 
   private static triggerHerdAlarmCascade(
@@ -1235,7 +1235,7 @@ export class AnimalSystem {
           this.triggerHerdAlarmCascade(world, a, car.x, car.y);
           this.emitVocalThrottled(a, 'alert', player.x, player.y, nowSec);
         }
-        sound.playAnimalImpact(a.massKg, 0.2);
+        sound.playAnimalImpact(a.massKg, 0.2, { x: a.x, y: a.y });
         continue;
       }
 
@@ -1285,7 +1285,7 @@ export class AnimalSystem {
       }
 
       // Audio & herd panic
-      sound.playAnimalImpact(a.massKg, clamp(effectiveKmh / 65, 0.25, 1.0));
+      sound.playAnimalImpact(a.massKg, clamp(effectiveKmh / 65, 0.25, 1.0), { x: a.x, y: a.y });
       this.emitVocalThrottled(a, 'hurt', player.x, player.y, nowSec);
       this.triggerHerdAlarmCascade(world, a, car.x, car.y);
 

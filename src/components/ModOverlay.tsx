@@ -9,7 +9,7 @@ const CORNERS: Record<ModPanel['corner'], React.CSSProperties> = {
   br: { right: 12, bottom: 96 }
 };
 
-/** Drawing layer and panels of running mods. Each panel is labelled with the mod name so players can tell its source (a label, not a security boundary). */
+/** Drawing layer and panels of running mods. Every panel carries the mod's name, so it cannot pose as the game. */
 export const ModOverlay: React.FC<{ canvasRef: React.Ref<HTMLCanvasElement>; visible: boolean }> = ({ canvasRef, visible }) => {
   useSyncExternalStore(subscribeModSession, getModSessionVersion);
   const panels = getModPanels();

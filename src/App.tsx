@@ -104,7 +104,7 @@ import { GameRenderer } from './renderer';
 import { getBuildingFloorsCount, getBuildingLayout, constrainPlayerToInterior, clearInteriorCanvasCache, getApartmentDoorSegment } from './buildingInteriors';
 import { sitPlayerOnSeat, standPlayerUp, setVehicleDoorOpen, VehicleDoorKey } from './busInteriorSystem';
 import { calculateGpsRoute } from './navigation';
-import { sound } from './audio';
+import { sound, type TrafficEmitterSample, type TrainEmitterSample } from './audio';
 import { TaxiFleetSystem } from './taxiSystem';
 import { 
   addItemToPlayer,
@@ -271,7 +271,7 @@ import {
   stowWaterHose, 
   updateWaterHosePhysics 
 } from './waterHoseSystem';
-import { getActivePostFxWaterWakes, getRiverWaterAt } from './riverSystem';
+import { getActivePostFxWaterWakes, getRiverAcousticSample, getRiverWaterAt } from './riverSystem';
 import { 
   Activity,
   AlertTriangle,
@@ -593,8 +593,6 @@ export default function App() {
   const [isCollisionTestOpen, setIsCollisionTestOpen] = useState<boolean>(false);
   const isPauseMenuOpenRef = useRef<boolean>(false);
   isPauseMenuOpenRef.current = isPauseMenuOpen;
-  /** True while the world is being torn down on exit: no save may run, it would write a half-reset world over the slot. */
-  const isExitingRef = useRef<boolean>(false);
   const [isPhotoMode, setIsPhotoMode] = useState<boolean>(false);
   const isPhotoModeRef = useRef<boolean>(false);
   isPhotoModeRef.current = isPhotoMode;
@@ -1456,7 +1454,6 @@ export default function App() {
     customName?: string,
     opts?: { isAutosave?: boolean }
   ) => {
-    if (isExitingRef.current) return;
     const world = worldRef.current;
     const player = playerRef.current;
     if (!world || !player) return;
@@ -2710,37 +2707,19 @@ export default function App() {
         speed: 0,
         color: v.color,
         roofColor: v.roofColor,
-        roofLightbarId: v.roofLightbarId,
-        liveryId: v.liveryId,
-        frontAttachmentId: v.frontAttachmentId,
-        rearAttachmentId: v.rearAttachmentId,
-        tractorBladePos: v.tractorBladePos,
-        tractorBladeAngle: v.tractorBladeAngle,
-        tractorBladeFloat: v.tractorBladeFloat,
-        tractorBrushPos: v.tractorBrushPos,
-        tractorBrakeLatch: v.tractorBrakeLatch,
         hasGBO: v.hasGBO,
         hasRearviewCamera: v.hasRearviewCamera,
         hasHeavySuspension: (v as any).hasHeavySuspension,
         hasChiptuning: (v as any).hasChiptuning,
         fuelSystem: v.fuelSystem ? JSON.parse(JSON.stringify(v.fuelSystem)) : undefined,
         engineState: v.engineState ? JSON.parse(JSON.stringify(v.engineState)) : undefined,
-        // The node-beam soft body is large and rebuilt on load; everything else about the wreck is kept
-        damage: v.damage ? (({ nodeBeam: _nb, ...rest }) => JSON.parse(JSON.stringify(rest)))(v.damage as any) : undefined,
-        fluidTank: v.fluidTank ? JSON.parse(JSON.stringify(v.fluidTank)) : undefined,
         isParked: v.isParked,
         isDerelict: v.isDerelict,
-        isPtoActive: v.isPtoActive,
         windowOpen: v.windowOpen,
         headlightsOn: v.headlightsOn,
         headlightMode: v.headlightMode,
         trailerId: v.trailerId,
-        towedById: v.towedById,
-        trailerPlugConnected: v.trailerPlugConnected,
-        trailerBrakesConnected: v.trailerBrakesConnected,
-        trailerParkingBrakeEngaged: v.trailerParkingBrakeEngaged,
-        diffLock: v.diffLock ? { ...v.diffLock } : undefined,
-        transferCaseMode: v.transferCaseMode
+        towedById: v.towedById
       }));
 
     return {
@@ -3173,14 +3152,13 @@ export default function App() {
 
     // Periodic host DB autosave (every 60s) and guest profile upload to host (every 20s)
     const hostSaveTimer = window.setInterval(() => {
-      if (!isExitingRef.current && onlineManager.status === 'connected' && onlineManager.isHost && activeWorldRef.current.origin === 'server') {
+      if (onlineManager.status === 'connected' && onlineManager.isHost && activeWorldRef.current.origin === 'server') {
         void persistActiveHostedServer();
       }
     }, 60_000);
 
     const guestUploadTimer = window.setInterval(() => {
       if (
-        !isExitingRef.current &&
         onlineManager.status === 'connected' &&
         !onlineManager.isHost &&
         onlineManager.authState === 'authenticated' &&
@@ -3257,7 +3235,7 @@ export default function App() {
     return () => { unsub(); };
   }, []);
 
-  const runExitToMainMenu = async () => {
+  const handleExitToMainMenu = async () => {
     const p = playerRef.current;
     const w = worldRef.current;
     const curStreet = w && p ? findStreetNameAtPosition(w, p.x, p.y) : 'flatbody';
@@ -3349,22 +3327,6 @@ export default function App() {
     setIsMainMenuOpen(true);
     await waitMs(140);
     setLoadingScreen(prev => ({ ...prev, isOpen: false }));
-  };
-
-  const handleExitToMainMenu = async () => {
-    if (isExitingRef.current) return;
-    isExitingRef.current = true;
-    try {
-      await runExitToMainMenu();
-    } catch (err) {
-      // A failed teardown must not leave the player on a loading screen forever
-      console.error('Exit to main menu failed', err);
-      setMainMenuInitialScreen('main');
-      setIsMainMenuOpen(true);
-      setLoadingScreen(prev => ({ ...prev, isOpen: false }));
-    } finally {
-      isExitingRef.current = false;
-    }
   };
 
   const getMouseWorldPos = (sx: number, sy: number) => {
@@ -3700,35 +3662,36 @@ export default function App() {
     }
   };
 
-  // Live objects behind `game.core`. Rebuilt every render so the handlers are current; refs are read and written through accessors.
-  const modNative: Record<string, unknown> = {
-    get world() { return worldRef.current; },
-    set world(v) { worldRef.current = v as typeof worldRef.current; },
-    get player() { return playerRef.current; },
-    set player(v) { playerRef.current = v as typeof playerRef.current; },
-    get camera() { return cameraRef.current; },
-    set camera(v) { cameraRef.current = v as typeof cameraRef.current; },
-    get input() { return inputRef.current; },
-    set input(v) { inputRef.current = v as typeof inputRef.current; },
-    get calendar() { return calendarRef.current; },
-    get weather() { return weatherRef.current; },
-    get timeHour() { return timeHourRef.current; },
-    get activeWorld() { return activeWorldRef.current; },
-    items: ITEM_CATALOG,
-    vehicles: CAR_CONFIGS,
-    setWeather,
-    setTimeHour,
-    setIsInVehicle,
-    setTrafficCount,
-    setPedCount,
-    handleSpawnVehicleDirectly,
-    addItemToPlayer,
-    createItem
-  };
-
-  // What running mods may do to the game. The proxy below always calls the latest one.
+  // What running mods may do to the game. Rebuilt every render; the proxy below always calls the latest one.
   const modHostImpl: ModHost = {
-    native: () => modNative,
+    roots: () => ({
+      world: worldRef.current,
+      player: playerRef.current,
+      camera: cameraRef.current,
+      input: inputRef.current,
+      items: ITEM_CATALOG,
+      vehicles: CAR_CONFIGS
+    }),
+    native: () => ({
+      world: worldRef.current,
+      player: playerRef.current,
+      camera: cameraRef.current,
+      input: inputRef.current,
+      calendar: calendarRef.current,
+      weather: weatherRef.current,
+      timeHour: timeHourRef.current,
+      items: ITEM_CATALOG,
+      vehicles: CAR_CONFIGS,
+      activeWorld: activeWorldRef.current,
+      setWeather,
+      setTimeHour,
+      setIsInVehicle,
+      setTrafficCount,
+      setPedCount,
+      handleSpawnVehicleDirectly,
+      addItemToPlayer,
+      createItem
+    }),
     state: () => {
       const p = playerRef.current;
       const w = worldRef.current;
@@ -3826,7 +3789,7 @@ export default function App() {
   useEffect(() => {
     if (settings.autoSaveInterval <= 0) return;
     const interval = setInterval(() => {
-      if (worldRef.current && playerRef.current && !isMainMenuOpenRef.current && !isPauseMenuOpenRef.current && !isLoadingRef.current && !isExitingRef.current) {
+      if (worldRef.current && playerRef.current && !isMainMenuOpenRef.current && !isPauseMenuOpenRef.current) {
         handleCreateSaveRef.current('Автосохранение', { isAutosave: true });
       }
     }, settings.autoSaveInterval * 1000);
@@ -3953,6 +3916,7 @@ export default function App() {
   const scratchVpTreesRef = useRef<Tree[]>([]);
   const scratchVpPropsRef = useRef<StreetProp[]>([]);
   const scratchVpSidewalksRef = useRef<SidewalkBlock[]>([]);
+  const scratchTrafficAudioRef = useRef<TrafficEmitterSample[]>([]);
 
   // Initialize Game World (Runs ONCE on mount, NEVER resets when toggling day/night)
   useEffect(() => {
@@ -4776,7 +4740,7 @@ export default function App() {
       ) {
         return true;
       }
-      if (playerRef.current?.isSleeping) return true;
+      if (playerRef.current?.sleepState?.isLyingDown) return true;
       return false;
     };
 
@@ -5277,13 +5241,11 @@ export default function App() {
 
     const gameLoop = (now: number) => {
       if (isMainMenuOpenRef.current || isLoadingRef.current) {
-        sound.pruneVehicleSirens(new Set());
         animationFrameId = requestAnimationFrame(gameLoop);
         return;
       }
 
       if (isPauseMenuOpenRef.current) {
-        sound.pruneVehicleSirens(new Set());
         if (onlineManager.status === 'connected' && worldRef.current && playerRef.current) {
           const pauseDt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.1);
           lastTime = now;
@@ -6499,13 +6461,17 @@ export default function App() {
 
             // Clear AI traffic along ambulance route
             world.vehicles = world.vehicles.filter(v => v.id === amb!.id || v.isParked || Math.hypot(v.x - hospX, v.y - hospY) > 600);
-            sound.startSiren();
+            sound.startSiren({ x: hospX, y: hospY, vx: 0, vy: 0 });
           }
 
           // --- PHASE: AMBULANCE DRIVES TO PLAYER WITH CAMERA TRACKING ---
           if (player.evacPhase === 'ambulance_to_player') {
-            sound.updateSiren(dt);
             const amb = world.vehicles.find(v => v.id === player.evacAmbulanceId);
+            if (amb) {
+              sound.updateSiren(dt, amb.x, amb.y, amb.vx, amb.vy);
+            } else {
+              sound.updateSiren(dt);
+            }
             if (amb) {
               const dx = player.evacStartPos.x - amb.x;
               const dy = player.evacStartPos.y - amb.y;
@@ -6549,7 +6515,7 @@ export default function App() {
 
           // --- PHASE: RETURN TO HOSPITAL IN PITCH BLACKNESS ---
           else if (player.evacPhase === 'return_dark') {
-            sound.updateSiren(dt);
+            sound.updateSiren(dt, player.x, player.y, 0, 0);
             if (player.hospitalEvacTimer >= 3.5) {
               // Complete transport -> Wake up at Hospital Bed
               player.x = hospX;
@@ -6862,37 +6828,97 @@ export default function App() {
           world.weatherTransition = weatherTransitionRef.current;
         }
 
-        // Roof sirens: own car, other players' cars and AI emergency cars, with distance gain and stereo pan
-        {
-          const localVeh = player.isInVehicle && player.currentVehicleId
-            ? world.vehicles.find((v) => v.id === player.currentVehicleId)
-            : null;
-          const lx = localVeh ? localVeh.x : player.x;
-          const ly = localVeh ? localVeh.y : player.y;
-          const activeSirens = new Set<string>();
-          let sirenVoices = 0;
-          const SIREN_RANGE = 1500;
-          for (let i = 0; i < world.vehicles.length && sirenVoices < 4; i++) {
-            const sv = world.vehicles[i];
-            if (!sv.sirenOn || sv.id === 'evac_ambulance_special' || !doesRoofLightbarPlaySirenAudio(sv)) continue;
-            const isOwn = localVeh === sv;
-            const sdx = sv.x - lx;
-            const sdy = sv.y - ly;
-            const sd = Math.hypot(sdx, sdy);
-            if (!isOwn && sd > SIREN_RANGE) continue;
-            const vol = isOwn ? 0.6 : Math.pow(1 - sd / SIREN_RANGE, 1.6);
-            const kind = sv.roofLightbarId === 'blue_beacon' ? 'hilo' : sv.roofLightbarId === 'security_bar' ? 'wail' : 'police';
-            sound.updateVehicleSiren(sv.id, kind, vol, isOwn ? 0 : sdx / 600, dt);
-            activeSirens.add(sv.id);
-            sirenVoices++;
-          }
-          sound.pruneVehicleSirens(activeSirens);
-        }
-
         // Continuously modulate rain and wintry hush ambient volume with smooth weather weights
         const curWeatherWeights = getEffectiveWeatherWeights(world);
         sound.setRainVolume(curWeatherWeights.rain);
         sound.setSnowAmbientVolume(curWeatherWeights.snow, curWeatherWeights.blizzard);
+
+        // Update real-time acoustic environment & dynamic world soundscape (traffic, trains, river)
+        const activePlayerVeh = player.isInVehicle && player.currentVehicleId
+          ? world.vehicles.find((v) => v.id === player.currentVehicleId)
+          : undefined;
+        let vehicleCabinEnclosure = 0;
+        if (activePlayerVeh) {
+          const vt = activePlayerVeh.type;
+          const isOpenCockpit =
+            vt.startsWith('moto_') || vt === 'moped_soviet' ||
+            Boolean((activePlayerVeh as any).isOpenCab);
+          if (isOpenCockpit) {
+            vehicleCabinEnclosure = 0.05;
+          } else if (activePlayerVeh.windowOpen || activePlayerVeh.damage?.windshieldCracked) {
+            vehicleCabinEnclosure = 0.38;
+          } else {
+            vehicleCabinEnclosure = 0.78;
+          }
+        } else if (player.insideCarId || player.insideBusId) {
+          vehicleCabinEnclosure = 0.85;
+        }
+        const listenerTempC = world.outsideTemp ?? getOutsideTemperature(world, displayTimeHourRef.current);
+        const listenerHumidity = world.humidity ?? (0.45 + curWeatherWeights.rain * 0.45);
+        sound.updateAcousticEnvironment({
+          x: player.x,
+          y: player.y,
+          vx: player.vx || 0,
+          vy: player.vy || 0,
+          cameraAngle: camera.angle || 0,
+          zoom: camera.zoom || 1,
+          tempC: listenerTempC,
+          humidity: listenerHumidity,
+          rainWeight: curWeatherWeights.rain,
+          snowWeight: curWeatherWeights.snow,
+          blizzardWeight: curWeatherWeights.blizzard,
+          isInsideBuilding: Boolean(player.isInsideBuilding || player.insideBuildingId || player.isInsideApartment),
+          insideBuildingId: player.insideBuildingId ?? null,
+          vehicleCabinEnclosure,
+          forestDensity: Math.min(1, vpTrees.length / 45),
+          urbanDensity: Math.min(1, vpBuildings.length / 18),
+          buildings: vpBuildings,
+        });
+
+        const trafficSamples = scratchTrafficAudioRef.current;
+        trafficSamples.length = 0;
+        for (let i = 0; i < vpVehicles.length; i++) {
+          const v = vpVehicles[i];
+          if (v.id === player.currentVehicleId || v.isParked) continue;
+          const spd = Math.hypot(v.vx || 0, v.vy || 0);
+          if (spd > 6) {
+            trafficSamples.push({
+              id: v.id,
+              x: v.x,
+              y: v.y,
+              vx: v.vx || 0,
+              vy: v.vy || 0,
+              speedPxS: spd,
+              carType: v.type,
+            });
+          }
+        }
+        let nearestTrainSample: TrainEmitterSample | null = null;
+        const rollingStock = world.rollingStock;
+        if (rollingStock && rollingStock.length > 0) {
+          let bestTrainDistSq = 2800 * 2800;
+          for (let i = 0; i < rollingStock.length; i++) {
+            const rc = rollingStock[i];
+            const rcSpeed = rc.speed || 0;
+            if (rcSpeed <= 4) continue;
+            const dx = rc.x - player.x;
+            const dy = rc.y - player.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < bestTrainDistSq) {
+              bestTrainDistSq = d2;
+              const dir = rc.direction || 1;
+              nearestTrainSample = {
+                x: rc.x,
+                y: rc.y,
+                vx: dir * rcSpeed,
+                vy: 0,
+                speedPxS: rcSpeed,
+              };
+            }
+          }
+        }
+        const riverSample = getRiverAcousticSample(player.x, player.y, (world.iceFreezeProgress ?? 0) >= 0.75);
+        sound.updateWorldSoundscape(dt, trafficSamples, nearestTrainSample, riverSample);
 
         // Calculate mouse world position for placement preview
         let currentMouseWorldPos = null;
@@ -7283,8 +7309,12 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh || !hasVehicleRoofLightbar(veh)) return;
     veh.sirenOn = !veh.sirenOn;
-    // Siren audio is driven per frame for every vehicle (own, remote players, AI): see updateRoofSirens
-    sound.playButtonPress();
+    if (doesRoofLightbarPlaySirenAudio(veh)) {
+      if (veh.sirenOn) sound.startSiren({ x: veh.x, y: veh.y, vx: veh.vx, vy: veh.vy });
+      else sound.stopSiren();
+    } else {
+      sound.playButtonPress();
+    }
     setVitalsRefreshTick(t => t + 1);
   };
 
@@ -7404,7 +7434,7 @@ export default function App() {
           eng.engineRunning = true;
           eng.engineStalled = false;
           eng.isStalled = false;
-          sound.startEngine();
+          sound.startEngine(true);
           if (!player.notifications) player.notifications = [];
           player.notifications.push({
             id: 'eng_bump_'+ Date.now(),
@@ -7472,7 +7502,7 @@ export default function App() {
         if (eng.engineRPM < 800) {
           eng.engineRPM = 850;
         }
-        sound.startEngine();
+        sound.startEngine(true);
         if (!player.notifications) player.notifications = [];
         player.notifications.push({ id: 'eng_on_'+ Date.now(), text: 'Двигатель запущен', color: '#34d399', timer: 2.5 });
       }
@@ -8514,7 +8544,7 @@ export default function App() {
 
       case 'water_hose_take': {
         const rawData = target.data as Vehicle | { veh: Vehicle; hoseMode?: 'vacuum' | 'jetter' };
-        const veh = (rawData && 'veh' in rawData ? rawData.veh : rawData) as Vehicle;
+        const veh = rawData && 'veh' in rawData ? rawData.veh : rawData;
         const requestedMode = rawData && 'hoseMode' in rawData ? rawData.hoseMode : undefined;
         if (requestedMode && veh?.fluidTank) {
           veh.fluidTank.activeHoseMode = requestedMode;
@@ -8942,7 +8972,7 @@ export default function App() {
           const apt = getApartmentById(effectiveAptId);
           if (apt && !apt.isOwned && !hasPlayerApartmentKey(p, apt)) {
             addPlayerNotification(p, 'Это чужая квартира. Вы не можете спать в чужой постели.', 'warning');
-            sound.playAlert();
+            sound.playDeny();
             break;
           }
         }
