@@ -9,7 +9,7 @@ function getAudioCtx() {
     }
     return _ctx;
   }
-  const AC = game.window.AudioContext || game.window.webkitAudioContext;
+  const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
   try {
     _ctx = new AC();

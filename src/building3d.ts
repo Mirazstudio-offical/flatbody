@@ -326,6 +326,63 @@ export function fillBuilding3DHull(
   }
 }
 
+/** Approximate height (px) of a street lamp / CCTV mast. Buildings taller than this hide lamps behind their leaning walls. */
+export const STREET_LAMP_HEIGHT_PX = 72;
+
+export interface Building3DHull {
+  bld: Building;
+  proj: Building3DProjection;
+  /** Convex outline of footprint + projected roof, CCW in screen space: [x0, y0, x1, y1, ...] */
+  poly: number[];
+}
+
+/** Convex hull (footprint U projected roof) of an extruded building: exactly the screen area its walls and roof cover. */
+export function computeBuilding3DHull(bld: Building, proj: Building3DProjection): Building3DHull {
+  const pts: number[][] = [
+    [bld.x, bld.y], [bld.x + bld.width, bld.y], [bld.x + bld.width, bld.y + bld.height], [bld.x, bld.y + bld.height],
+    [proj.rx, proj.ry], [proj.rx + proj.rw, proj.ry], [proj.rx + proj.rw, proj.ry + proj.rh], [proj.rx, proj.ry + proj.rh]
+  ];
+  pts.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+  const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: number[][] = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper: number[][] = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  const poly: number[] = [];
+  for (const p of lower.concat(upper)) poly.push(p[0], p[1]);
+  return { bld, proj, poly };
+}
+
+/** Point test against a convex CCW hull, with an outward tolerance margin (px). */
+export function isPointInBuilding3DHull(hull: Building3DHull, x: number, y: number, margin: number = 0): boolean {
+  const poly = hull.poly;
+  const n = poly.length / 2;
+  for (let i = 0; i < n; i++) {
+    const ax = poly[i * 2];
+    const ay = poly[i * 2 + 1];
+    const bx = poly[((i + 1) % n) * 2];
+    const by = poly[((i + 1) % n) * 2 + 1];
+    const ex = bx - ax;
+    const ey = by - ay;
+    const len = Math.hypot(ex, ey) || 1;
+    if ((ex * (y - ay) - ey * (x - ax)) / len < -margin) return false;
+  }
+  return true;
+}
+
+export function isPointInBuildingFootprint(bld: Building, x: number, y: number, margin: number = 0): boolean {
+  return x >= bld.x - margin && x <= bld.x + bld.width + margin && y >= bld.y - margin && y <= bld.y + bld.height + margin;
+}
+
 const sortedScratch: SortedBuilding3D[] = [];
 const resultScratch: SortedBuilding3D[] = [];
 const inDegScratch: number[] = [];

@@ -1,0 +1,485 @@
+/* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+/**
+ * Transmission test stand (roadmap stage 0, docs/ROADMAP_TRANSMISSION.md).
+ *
+ * Runs the real updateVehiclePhysics headlessly with scripted driver input and
+ * prints a table, so gearbox changes can be compared before/after without
+ * driving by hand.
+ *
+ * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
+ *   scenarios: accel, shiftgrind, stop, top, all (default)
+ *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
+ *
+ * The powertrain is pinned (same engine, tune, tires) so only the gearbox
+ * differs between rows. Results are deterministic: Math.random is seeded.
+ */
+
+Object.assign(globalThis, {
+  window: globalThis,
+  localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  document: {
+    createElement: () => ({ appendChild: () => {}, click: () => {} }),
+    body: { appendChild: () => {}, removeChild: () => {} },
+  },
+});
+
+// Deterministic randomness (physics uses Math.random for smoke, sparks, knock...)
+let rngState = 123456789;
+Math.random = () => {
+  rngState = (rngState * 1664525 + 1013904223) >>> 0;
+  return rngState / 4294967296;
+};
+
+import type { CarType, GameWorld, InputState, RoadSegment, Vehicle } from '../src/types';
+
+// The src modules import each other in a cycle (vehicleHelpers -> items ->
+// nodeBeamPhysics -> softbodyDamage -> vehicleHelpers), and softbodyDamage reads
+// a constant at load time. The bundler orders this correctly for the game; here
+// softbodyDamage must be loaded first. Dynamic imports also let the browser
+// polyfills above run before any src module touches localStorage.
+await import('../src/softbodyDamage');
+const { CAR_CONFIGS, createDefaultEngineState, createDefaultFuelSystem, PX_S_TO_SPEED_KMH } = await import('../src/vehicleHelpers');
+const { updateVehiclePhysics, getSurfaceTypeAt } = await import('../src/physics');
+const { applyPowertrain, getPowertrainPickByIds } = await import('../src/powertrainVariants');
+
+const DT = 1 / 60;
+const VEHICLE_TYPE: CarType = 'sedan';
+
+interface GearboxCase {
+  label: string;
+  transmissionId: string;
+}
+
+const GEARBOXES: GearboxCase[] = [
+  { label: 'MT5 (trn_mt5_city)', transmissionId: 'trn_mt5_city' },
+  { label: 'AT5 (trn_at5)', transmissionId: 'trn_at5' },
+  { label: 'AT8 (trn_at8)', transmissionId: 'trn_at8' },
+  { label: 'AMT5 (trn_amt5)', transmissionId: 'trn_amt5' },
+  { label: 'DSG6 (trn_dsg6)', transmissionId: 'trn_dsg6' },
+];
+
+function createMockWorld(): GameWorld {
+  return {
+    vehicles: [],
+    props: [],
+    buildings: [],
+    // A straight asphalt road under the car (x axis), cut into short segments so
+    // the surface index covers it end to end. Without it the car would drive on
+    // the default grass (extra drag, grip 0.72) and every number would be off.
+    roads: Array.from({ length: 30 }, (_, k) => ({
+      id: `stand_road_${k}`,
+      x1: -1000 + k * 2000,
+      y1: 0,
+      x2: 1000 + k * 2000,
+      y2: 0,
+      lanes: 2,
+      width: 600, // wide on purpose: the car drifts sideways slightly at speed (no steering input)
+      isAvenue: false,
+      direction: 'horizontal',
+      name: 'stand',
+      lanePaths: [],
+    })) as unknown as RoadSegment[],
+    intersections: [],
+    particles: [],
+    trafficLights: [],
+    time: 12,
+    weather: 'clear',
+    stains: [],
+    groundItems: [],
+    puddles: [],
+    birds: [],
+    critters: [],
+    pedestrians: [],
+    towingRopes: [],
+    guardrails: [],
+  } as unknown as GameWorld;
+}
+
+function emptyInput(): InputState {
+  return {
+    forward: false,
+    backward: false,
+    left: false,
+    right: false,
+    handbrake: false,
+    sprint: false,
+    actionE: false,
+    hornH: false,
+    headlightsL: false,
+    timeToggleT: false,
+    cameraZoomC: false,
+    minimapZoomM: false,
+    resetR: false,
+    turnLeftQ: false,
+    turnRightZ: false,
+    shiftUp: false,
+    shiftDown: false,
+    hazardX: false,
+    mouseX: 0,
+    mouseY: 0,
+    isMouseDown: false,
+  };
+}
+
+function spawn(world: GameWorld, transmissionId: string, speedKmh = 0): Vehicle {
+  const cfg = CAR_CONFIGS[VEHICLE_TYPE];
+  const speedPx = speedKmh / PX_S_TO_SPEED_KMH;
+  const veh = {
+    id: `stand_${transmissionId}`,
+    type: VEHICLE_TYPE,
+    nameRu: cfg.name,
+    x: 0,
+    y: 0,
+    angle: 0,
+    speed: speedPx,
+    vx: speedPx,
+    vy: 0,
+    angularVelocity: 0,
+    steerAngle: 0,
+    width: cfg.width,
+    length: cfg.length,
+    mass: cfg.mass,
+    color: '#0284c7',
+    isPlayer: false,
+    isPlayerControlled: true,
+    isDrivingTraffic: false,
+    isParked: false,
+    engineState: createDefaultEngineState(VEHICLE_TYPE),
+    fuelSystem: createDefaultFuelSystem(VEHICLE_TYPE),
+  } as unknown as Vehicle;
+
+  const pick = getPowertrainPickByIds({
+    engineId: 'eng_16_16v',
+    transmissionId,
+    tuneId: 'tune_stock',
+    tireSetId: 'tir_summer_city',
+    turboKitId: 'trb_none',
+  });
+  if (!pick) throw new Error(`powertrain pick failed for ${transmissionId}`);
+  applyPowertrain(veh, pick);
+
+  const eng = veh.engineState;
+  if (!eng) throw new Error('engineState missing');
+  const idle = eng.idleRPM ?? 850;
+  eng.engineRunning = true;
+  eng.ignition = true;
+  eng.isStalled = false;
+  eng.engineStalled = false;
+  eng.engineRPM = idle;
+  eng.temperature = 88;
+  eng.oilPressure = 100;
+  if (eng.transmissionType === 'AUTO') {
+    eng.autoGearMode = 'D';
+    eng.currentGear = 1;
+  } else {
+    eng.currentGear = speedKmh > 0 ? 3 : 0;
+  }
+  world.vehicles.push(veh);
+  return veh;
+}
+
+interface ShiftEvent {
+  t: number;
+  from: number;
+  to: number;
+  kmh: number;
+  rpm: number;
+}
+
+interface StepLog {
+  t: number;
+  kmh: number;
+  rpm: number;
+  gear: number;
+  health: number;
+  stalled: boolean;
+  clutch: number;
+}
+
+function step(world: GameWorld, veh: Vehicle, input: InputState): void {
+  updateVehiclePhysics(veh, input, world, [], [], DT);
+}
+
+function snapshot(veh: Vehicle, t: number): StepLog {
+  const eng = veh.engineState;
+  return {
+    t,
+    kmh: Math.abs(veh.speed) * PX_S_TO_SPEED_KMH,
+    rpm: eng?.engineRPM ?? 0,
+    gear: eng?.currentGear ?? 0,
+    health: eng?.transmissionHealth ?? 0,
+    stalled: !(eng?.engineRunning ?? false),
+    clutch: eng?.clutchPedal ?? 0,
+  };
+}
+
+function fmt(n: number | undefined, digits = 1): string {
+  return n === undefined ? '  -  ' : n.toFixed(digits);
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 1: full-throttle 0 -> 100 km/h. Manual gearbox is shifted by a bot
+// at 90% of the redline, like a competent driver.
+// ---------------------------------------------------------------------------
+function scenarioAccel(): void {
+  console.log('\n=== accel: 0-100 km/h, full throttle (manual shifted by bot at 90% redline) ===');
+  console.log('gearbox                | 0-60  | 0-100 | shifts | max rpm | health lost | stalled');
+  for (const gb of GEARBOXES) {
+    const world = createMockWorld();
+    const veh = spawn(world, gb.transmissionId, 0);
+    const eng = veh.engineState!;
+    const isManual = eng.transmissionType === 'MANUAL';
+    const redline = eng.redlineRPM ?? 6500;
+    let t0to60: number | undefined;
+    let t0to100: number | undefined;
+    let shifts = 0;
+    let maxRpm = 0;
+    let prevGear = eng.currentGear;
+    let holdGear: number | null = null;
+    let holdFrames = 0;
+    const healthStart = eng.transmissionHealth;
+    const maxT = 60;
+    let started = false;
+    for (let i = 0; i * DT < maxT; i++) {
+      const t = i * DT;
+      const input = emptyInput();
+      input.forward = true;
+      if (isManual) {
+        if (!started && eng.currentGear === 0 && eng.shiftCooldown! <= 0) {
+          input.shiftUp = true;
+        }
+        // Like a player holding the key: keep pressing until the gear changes (max 1.5 s)
+        if (holdGear === null && eng.currentGear >= 1 && eng.clutchPedal > 0.95 && eng.engineRPM > redline * 0.9 && eng.currentGear < eng.gearRatios.length - 2) {
+          holdGear = eng.currentGear;
+          holdFrames = 0;
+        }
+        if (holdGear !== null) {
+          input.shiftUp = true;
+          holdFrames++;
+          if (eng.currentGear !== holdGear || holdFrames > 90) holdGear = null;
+        }
+      }
+      step(world, veh, input);
+      const s = snapshot(veh, t);
+      if (s.gear >= 1) started = true;
+      if (s.gear !== prevGear) {
+        shifts++;
+        prevGear = s.gear;
+      }
+      maxRpm = Math.max(maxRpm, s.rpm);
+      if (t0to60 === undefined && s.kmh >= 60) t0to60 = t;
+      if (t0to100 === undefined && s.kmh >= 100) {
+        t0to100 = t;
+        break;
+      }
+      if (s.stalled) break;
+    }
+    const end = snapshot(veh, 0);
+    console.log(
+      `${gb.label.padEnd(22)} | ${fmt(t0to60).padStart(5)} | ${fmt(t0to100).padStart(5)} | ${String(shifts).padStart(6)} | ${fmt(maxRpm, 0).padStart(7)} | ${fmt(healthStart - end.health, 0).padStart(11)} | ${end.stalled ? 'YES' : 'no'}`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 2: manual upshifts while moving. The game has no player clutch
+// input, so this is exactly what a player does: press shiftUp at speed.
+// ---------------------------------------------------------------------------
+function scenarioShiftGrind(): void {
+  console.log('\n=== shiftgrind: MT5, full throttle, one shiftUp pressed at each speed (no clutch input exists) ===');
+  console.log('from -> to | km/h | rpm  | gear after 1st press | health change | outcome');
+  const world = createMockWorld();
+  const veh = spawn(world, 'trn_mt5_city', 0);
+  const eng = veh.engineState!;
+  const targets = [
+    { from: 1, kmh: 20 },
+    { from: 2, kmh: 35 },
+    { from: 3, kmh: 55 },
+    { from: 4, kmh: 75 },
+  ];
+  let t = 0;
+  const run = (input: InputState): void => {
+    step(world, veh, input);
+    t += DT;
+  };
+  // launch: neutral -> 1st at standstill (allowed, not counted)
+  while (eng.currentGear === 0 && t < 3) {
+    const i = emptyInput();
+    i.forward = true;
+    i.shiftUp = eng.shiftCooldown! <= 0;
+    run(i);
+  }
+  for (const target of targets) {
+    const deadline = t + 25;
+    while (eng.currentGear === target.from && snapshot(veh, t).kmh < target.kmh && t < deadline) {
+      const i = emptyInput();
+      i.forward = true;
+      run(i);
+    }
+    if (eng.currentGear !== target.from) {
+      console.log(`${target.from} -> ${target.from + 1}    | gear already ${eng.currentGear}, skipped`);
+      continue;
+    }
+    const before = snapshot(veh, t);
+    const press = emptyInput();
+    press.forward = true;
+    press.shiftUp = true;
+    run(press);
+    for (let k = 0; k < 90; k++) {
+      const i = emptyInput();
+      i.forward = true;
+      run(i);
+    }
+    const after = snapshot(veh, t);
+    const delta = after.health - before.health;
+    const ok = after.gear === target.from + 1 && delta === 0;
+    let outcome = ok ? 'clean shift' : after.gear === target.from ? 'REFUSED (gear not engaged)' : 'engaged but gearbox damaged';
+    let retryNote = '';
+    if (after.gear === target.from) {
+      // The player presses again (holds the key for up to 1.5 s)
+      for (let k = 0; k < 90 && eng.currentGear === target.from; k++) {
+        const i = emptyInput();
+        i.forward = true;
+        i.shiftUp = true;
+        run(i);
+      }
+      const retry = snapshot(veh, t);
+      retryNote = `; second press: gear ${retry.gear}, total health change ${fmt(retry.health - before.health, 0)}`;
+      outcome += retryNote;
+    }
+    console.log(
+      `${target.from} -> ${target.from + 1}    | ${fmt(before.kmh, 0).padStart(4)} | ${fmt(before.rpm, 0).padStart(4)} | ${String(after.gear).padStart(11)} | ${fmt(delta, 0).padStart(13)} | ${outcome}`
+    );
+  }
+  console.log(`final: transmissionHealth ${fmt(eng.transmissionHealth, 0)}, jammed ${eng.transmissionJammed ? 'YES' : 'no'}`);
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 3: roll at 50 km/h, brake to a stop while staying in gear.
+// ---------------------------------------------------------------------------
+function scenarioStop(): void {
+  console.log('\n=== stop: 50 km/h, brake to a stop staying in gear (no neutral, no clutch) ===');
+  console.log('gearbox                | stop time | decel g | final gear | engine after 2 s | health');
+  for (const gb of GEARBOXES) {
+    const world = createMockWorld();
+    const veh = spawn(world, gb.transmissionId, 50);
+    const eng = veh.engineState!;
+    if (eng.transmissionType === 'MANUAL') eng.currentGear = 3;
+    const v0 = snapshot(veh, 0).kmh;
+    let tStop: number | undefined;
+    for (let i = 0; i * DT < 30; i++) {
+      const t = i * DT;
+      const input = emptyInput();
+      input.backward = true; // brake pedal while moving forward
+      step(world, veh, input);
+      if (snapshot(veh, t).kmh < 0.5) {
+        tStop = t;
+        break;
+      }
+    }
+    for (let i = 0; i < 120; i++) step(world, veh, emptyInput());
+    const end = snapshot(veh, 0);
+    const decelG = tStop ? (v0 / 3.6) / tStop / 9.81 : 0;
+    console.log(
+      `${gb.label.padEnd(22)} | ${fmt(tStop).padStart(9)} | ${fmt(decelG, 2).padStart(7)} | ${String(end.gear).padStart(10)} | ${(end.stalled ? 'STALLED' : 'running').padStart(16)} | ${fmt(end.health, 0).padStart(6)}`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 4: full throttle for 90 s. Reports top speed and shift hunting
+// (a downshift within 2 s of an upshift, or an upshift right after a downshift).
+// Automatic gearboxes only: the manual bot is covered by accel.
+// ---------------------------------------------------------------------------
+function scenarioTop(): void {
+  console.log('\n=== top: 50 s full throttle on asphalt (automatic gearboxes; the world edge is at x=52000 px, so longer runs hit it) ===');
+  console.log('gearbox                | peak km/h | gear at peak | rpm at peak | shifts | hunting shifts');
+  for (const gb of GEARBOXES.filter((g) => !g.transmissionId.startsWith('trn_mt'))) {
+    const world = createMockWorld();
+    const veh = spawn(world, gb.transmissionId, 0);
+    const eng = veh.engineState!;
+    let prevGear = eng.currentGear;
+    let shifts = 0;
+    let hunting = 0;
+    let lastShiftT = -10;
+    let lastDir = 0;
+    let peak = snapshot(veh, 0);
+    for (let i = 0; i * DT < 50; i++) {
+      const t = i * DT;
+      const input = emptyInput();
+      input.forward = true;
+      step(world, veh, input);
+      const cur = snapshot(veh, t);
+      if (cur.kmh > peak.kmh) peak = cur;
+      const g = eng.currentGear;
+      if (g !== prevGear) {
+        shifts++;
+        const dir = Math.sign(g - prevGear);
+        if (lastDir !== 0 && dir !== lastDir && t - lastShiftT < 2) hunting++;
+        lastDir = dir;
+        lastShiftT = t;
+        prevGear = g;
+      }
+    }
+    console.log(
+      `${gb.label.padEnd(22)} | ${fmt(peak.kmh, 0).padStart(9)} | ${String(peak.gear).padStart(12)} | ${fmt(peak.rpm, 0).padStart(11)} | ${String(shifts).padStart(6)} | ${String(hunting).padStart(14)}`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// trace <transmissionId> [seconds] [startKmh]: per-0.5 s rows under full throttle,
+// manual boxes shifted by the same bot. Used to sanity-check the stand itself.
+// ---------------------------------------------------------------------------
+function scenarioTrace(transmissionId: string, seconds: number, startKmh: number, brake: boolean, everyFrames: number): void {
+  console.log(`\n=== trace: ${transmissionId}, full throttle, ${seconds} s, start ${startKmh} km/h ===`);
+  const world = createMockWorld();
+  const veh = spawn(world, transmissionId, startKmh);
+  const eng = veh.engineState!;
+  const isManual = eng.transmissionType === 'MANUAL';
+  const redline = eng.redlineRPM ?? 6500;
+  console.log(`redline ${redline}, idle ${eng.idleRPM}, maxSpeed(cfg) ${CAR_CONFIGS[VEHICLE_TYPE].maxSpeed}, ratios ${JSON.stringify(eng.gearRatios)}, finalDrive ${eng.finalDriveRatio}`);
+  console.log('  t   |  km/h |  rpm | gear | clutch | engine |    x    |   y');
+  for (let i = 0; i * DT <= seconds; i++) {
+    const t = i * DT;
+    const input = emptyInput();
+    if (brake) input.backward = true; else input.forward = true;
+    if (isManual && !brake) {
+      if (eng.currentGear === 0 && eng.shiftCooldown! <= 0) input.shiftUp = true;
+      if (eng.currentGear >= 1 && eng.clutchPedal > 0.95 && eng.engineRPM > redline * 0.9 && eng.currentGear < eng.gearRatios.length - 2) input.shiftUp = true;
+    }
+    step(world, veh, input);
+    if (i % everyFrames === 0) {
+      const s = snapshot(veh, t);
+      console.log(`${fmt(t, 2).padStart(5)} | ${fmt(s.kmh).padStart(5)} | ${fmt(s.rpm, 0).padStart(4)} | ${String(s.gear).padStart(4)} | ${fmt(s.clutch, 2).padStart(6)} | ${(s.stalled ? 'OFF' : 'on').padEnd(6)} | ${fmt(veh.x, 0).padStart(7)} | ${fmt(veh.y, 0).padStart(5)}`);
+    }
+  }
+}
+
+const SCENARIOS: Record<string, () => void> = {
+  accel: scenarioAccel,
+  shiftgrind: scenarioShiftGrind,
+  stop: scenarioStop,
+  top: scenarioTop,
+};
+
+const argv = process.argv.slice(2);
+if (argv[0] === 'trace') {
+  scenarioTrace(argv[1] ?? 'trn_mt5_city', Number(argv[2] ?? 20), Number(argv[3] ?? 0), argv[4] === 'brake', argv[4] === 'brake' ? 6 : 30);
+  process.exit(0);
+}
+
+const surface = getSurfaceTypeAt(createMockWorld(), 0, 0);
+console.log(`surface under the test vehicle: ${surface.type} (grip ${surface.grip}, extraDrag ${surface.extraDrag})`);
+
+const requested = argv;
+const toRun = requested.length === 0 || requested.includes('all') ? Object.keys(SCENARIOS) : requested;
+for (const name of toRun) {
+  const fn = SCENARIOS[name];
+  if (!fn) {
+    console.error(`unknown scenario: ${name} (available: ${Object.keys(SCENARIOS).join(', ')}, all)`);
+    process.exitCode = 1;
+    continue;
+  }
+  fn();
+}
