@@ -3,6 +3,8 @@ name: PR checks
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -16,6 +18,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Guard against mass or key-file deletions (PR only)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ALLOW: ${{ contains(github.event.pull_request.labels.*.name, 'allow-deletions') }}
+        run: |
+          # A stale snapshot committed on top of a fresh main shows up as a big batch of deletions (PR #113).
+          deleted=$(git diff --diff-filter=D --name-only "$BASE_SHA" HEAD)
+          count=$(printf '%s' "$deleted" | grep -c . || true)
+          echo "Files deleted by this PR: $count"
+          protected="AGENTS.md docs/ROADMAP_TRANSMISSION.md docs/TRANSMISSION_BASELINE.md scripts/transmission_stand.ts scripts/tsc-new-errors.sh public/map.json public/editor.html .github/tsc-baseline.txt .github/workflows/ci.yml"
+          bad=""
+          for f in $protected; do
+            if printf '%s\n' "$deleted" | grep -qxF "$f"; then bad="$bad $f"; fi
+          done
+          if [ -n "$bad" ] || [ "$count" -gt 10 ]; then
+            echo "$deleted" | head -40
+            if [ "$ALLOW" = "true" ]; then
+              echo "::warning::Deletion guard tripped but label allow-deletions is set (deleted: $count, key files:$bad)"
+            else
+              echo "::error::PR deletes $count files (key files:$bad). Looks like a stale snapshot. If intentional, add the label allow-deletions."
+              exit 1
+            fi
+          fi
 
       - uses: actions/setup-node@v4
         with:
