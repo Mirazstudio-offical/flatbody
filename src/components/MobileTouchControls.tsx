@@ -7,7 +7,6 @@ import { SteeringWheelModel } from './SteeringWheelModel';
 import { ShiftKnobModel } from './ShiftKnobModel';
 import { getFireModeLabelRu } from '../weaponData';
 import { TOUCH_UI_AUTO, useTouchUiScale } from '../touchUiScale';
-import { HandbrakeIcon, HeadlightHighIcon, HeadlightLowIcon, HeadlightOffIcon } from './VehicleControlIcons';
 import {
   cycleWeaponFireMode,
   getActiveHeldWeapon,
@@ -23,8 +22,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Crosshair,
+  Flame, 
+  Lightbulb, 
   MapPin, 
   Navigation, 
+  ShieldAlert, 
   Volume2, 
   ZoomIn, 
   ZoomOut,
@@ -38,10 +40,13 @@ import {
   ChevronUp,
   ChevronDown,
   Power,
+  CloudFog,
+  Sun,
   Hand,
   LogOut,
   Compass,
   Square,
+  Truck,
   Eye,
   Droplet
 } from 'lucide-react';
@@ -1699,44 +1704,44 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           style={{ transform: `scale(${scale})`, ...(hideDriveControls ? { display: 'none' } : {}) }}
         >
           {/* TURN SIGNAL / INDICATORS BAR ABOVE STEERING WHEEL */}
-          <div id="touch-turn-signals" className="flex items-center gap-2">
+          <div id="touch-turn-signals" className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => { triggerHaptic(12); onToggleTurnSignal?.('left'); }}
-              className={`w-10 h-10 border rounded-xl flex items-center justify-center shadow-md transition-all ${
+              className={`w-8 h-8 border rounded-lg flex items-center justify-center shadow-md transition-all ${
                 activeTurnSignal === 'left'
                   ? 'bg-[#c9922b]/45 text-white border-[#c9922b] font-bold scale-95'
                   : 'bg-[rgba(34,36,42,0.72)] text-slate-200 border-white/15 hover:border-white/30'
               }`}
               title="Левый поворотник"
             >
-              <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
+              <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
             </button>
             
             <button
               type="button"
               onClick={() => { triggerHaptic(15); onToggleTurnSignal?.('hazard'); }}
-              className={`w-10 h-10 border rounded-xl flex items-center justify-center shadow-md transition-all ${
+              className={`w-8 h-8 border rounded-lg flex items-center justify-center shadow-md transition-all ${
                 activeTurnSignal === 'hazard'
                   ? 'bg-rose-500/35 text-rose-100 border-rose-400 font-bold scale-95'
                   : 'bg-[rgba(34,36,42,0.72)] text-slate-200 border-white/15 hover:border-white/30'
               }`}
               title="Аварийка"
             >
-              <AlertTriangle className="w-5 h-5" />
+              <AlertTriangle className="w-3.5 h-3.5" />
             </button>
 
             <button
               type="button"
               onClick={() => { triggerHaptic(12); onToggleTurnSignal?.('right'); }}
-              className={`w-10 h-10 border rounded-xl flex items-center justify-center shadow-md transition-all ${
+              className={`w-8 h-8 border rounded-lg flex items-center justify-center shadow-md transition-all ${
                 activeTurnSignal === 'right'
                   ? 'bg-[#c9922b]/45 text-white border-[#c9922b] font-bold scale-95'
                   : 'bg-[rgba(34,36,42,0.72)] text-slate-200 border-white/15 hover:border-white/30'
               }`}
               title="Правый поворотник"
             >
-              <ChevronRight className="w-5 h-5 stroke-[2.5]" />
+              <ChevronRight className="w-4 h-4 stroke-[2.5]" />
             </button>
           </div>
 
@@ -1782,86 +1787,123 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         className="absolute bottom-2.5 right-2.5 sm:bottom-3 sm:right-3 pointer-events-auto flex flex-col items-end gap-1.5 z-40 touch-none origin-bottom-right"
         style={{ transform: `scale(${scale})`, ...(hideDriveControls ? { display: 'none' } : {}) }}
       >
-        {/* VEHICLE TOOLBAR: 44px targets. Fog / road-train lights live in the dashboard panel (Gauge button). */}
+        {/* COMPACT TOOLBAR FOR LIGHTS & AUXILIARY */}
         {isInVehicle && (
-          <div id="touch-vehicle-toolbar" className="flex items-center gap-2">
-            {/* ENGINE: kept apart from the horn so a blind tap on the move cannot kill the motor */}
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => {
-                triggerHaptic(20);
-                onToggleEngine?.();
-              }}
-              className={`w-11 h-11 rounded-xl flex items-center justify-center font-bold shadow border-2 transition-all active:scale-95 mr-3 ${
-                isEngineRunning
-                  ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                  : 'bg-rose-600/45 border-rose-400 text-rose-100'
+              onClick={() => { triggerHaptic(15); onToggleHeadlights?.(); }}
+              className={`w-7.5 h-7.5 rounded-lg flex items-center justify-center border transition-all active:scale-95 ${
+                headlightMode === 'high' 
+                  ? 'bg-sky-500/20 text-sky-300 border-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.3)]' 
+                  : headlightMode === 'low'
+                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400'
+                  : 'bg-[rgba(34,36,42,0.72)] text-slate-200 border-white/15'
               }`}
-              title="Запустить/заглушить двигатель"
-              aria-label={isEngineRunning ? 'Заглушить двигатель' : 'Запустить двигатель'}
+              title="Переключить фары (Выкл / Ближний / Дальний)"
             >
-              <Power className="w-5 h-5" />
+              {headlightMode === 'high' ? (
+                <Zap className="w-4 h-4 text-sky-300" />
+              ) : headlightMode === 'low' ? (
+                <Sun className="w-4 h-4 text-emerald-300" />
+              ) : (
+                <Lightbulb className="w-4 h-4 text-slate-400" />
+              )}
             </button>
 
-            {hasTransferCase && (
-              <TouchButton
-                inputKey="transferCaseToggle"
-                inputRef={inputRef}
-                hapticMs={20}
-                className={`w-11 h-11 border rounded-xl flex items-center justify-center shadow font-black transition-all ${
-                  transferCaseMode === 'LOW'
-                    ? 'bg-amber-500/20 text-amber-400 border-amber-500/50 shadow-[0_0_10px_rgba(245,158,11,0.2)]'
+            <button
+              type="button"
+              onClick={() => { triggerHaptic(15); onToggleFrontFog?.(); }}
+              className={`w-7.5 h-7.5 rounded-lg flex items-center justify-center border transition-all active:scale-95 ${
+                isFrontFogOn
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.3)]'
+                  : 'bg-[rgba(34,36,42,0.72)] text-slate-200 border-white/15'
+              }`}
+              title="Передние противотуманки (ПТФ)"
+            >
+              <CloudFog className={`w-4 h-4 ${isFrontFogOn ? 'text-amber-300' : 'text-slate-400'}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { triggerHaptic(15); onToggleRearFog?.(); }}
+              className={`w-7.5 h-7.5 rounded-lg flex items-center justify-center border transition-all active:scale-95 ${
+                isRearFogOn
+                  ? 'bg-rose-500/20 text-rose-300 border-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.3)]'
+                  : 'bg-[rgba(34,36,42,0.72)] text-slate-200 border-white/15'
+              }`}
+              title="Задние противотуманки (ПТФ ЗАД)"
+            >
+              <ShieldAlert className={`w-4 h-4 ${isRearFogOn ? 'text-rose-400' : 'text-slate-400'}`} />
+            </button>
+
+            {hasRoadTrainLights && (
+              <button
+                type="button"
+                onClick={() => { triggerHaptic(15); onToggleRoadTrainLights?.(); }}
+                className={`w-7.5 h-7.5 rounded-lg flex items-center justify-center border transition-all active:scale-95 ${
+                  isRoadTrainLightsOn
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.3)]'
                     : 'bg-[rgba(34,36,42,0.72)] text-slate-200 border-white/15'
                 }`}
-                activeClassName="scale-95 brightness-125"
-                title="Раздатка (повышенная / пониженная)"
+                title="Огни автопоезда (крыша)"
               >
-                <Compass className={`w-5 h-5 ${transferCaseMode === 'LOW' ? 'text-amber-400' : 'text-slate-400'}`} />
-              </TouchButton>
+                <Truck className={`w-4 h-4 ${isRoadTrainLightsOn ? 'text-amber-300' : 'text-slate-400'}`} />
+              </button>
             )}
 
             <button
               type="button"
               onClick={() => { triggerHaptic(15); onOpenRadialMenu?.(); }}
-              className="w-11 h-11 bg-[rgba(34,36,42,0.72)] border border-white/15 text-slate-300 active:bg-white/30 active:text-white rounded-xl flex items-center justify-center shadow font-bold transition-all"
-              title="Приборы: ПТФ, огни автопоезда, дифференциалы"
-              aria-label="Панель приборов"
+              className="w-7.5 h-7.5 bg-[rgba(34,36,42,0.72)] border border-white/15 text-slate-300 active:bg-white/30 active:text-white rounded-lg flex items-center justify-center shadow font-bold transition-all"
+              title="Приборы / Меню"
             >
-              <Gauge className="w-5 h-5 text-emerald-400" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => { triggerHaptic(15); onToggleHeadlights?.(); }}
-              className={`w-11 h-11 rounded-xl flex items-center justify-center border transition-all active:scale-95 ${
-                headlightMode === 'high'
-                  ? 'bg-sky-500/20 text-sky-300 border-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.3)]'
-                  : headlightMode === 'low'
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400'
-                  : 'bg-[rgba(34,36,42,0.72)] text-slate-400 border-white/15'
-              }`}
-              title="Фары: выкл / ближний / дальний"
-              aria-label={headlightMode === 'high' ? 'Дальний свет' : headlightMode === 'low' ? 'Ближний свет' : 'Фары выключены'}
-            >
-              {headlightMode === 'high' ? (
-                <HeadlightHighIcon className="w-6 h-6" />
-              ) : headlightMode === 'low' ? (
-                <HeadlightLowIcon className="w-6 h-6" />
-              ) : (
-                <HeadlightOffIcon className="w-6 h-6" />
-              )}
+              <Gauge className="w-4 h-4 text-emerald-400" />
             </button>
 
             <TouchButton
               inputKey="hornH"
               inputRef={inputRef}
               hapticMs={15}
-              className="w-11 h-11 bg-[rgba(34,36,42,0.72)] border border-white/15 text-slate-300 rounded-xl flex items-center justify-center shadow font-bold"
+              className="w-7.5 h-7.5 bg-[rgba(34,36,42,0.72)] border border-white/15 text-slate-300 rounded-lg flex items-center justify-center shadow font-bold"
               activeClassName="bg-white/30 text-white"
-              title="Сигнал"
             >
-              <Volume2 className="w-5 h-5 text-slate-300" />
+              <Volume2 className="w-4 h-4 text-slate-300" />
             </TouchButton>
+
+            {hasTransferCase && (
+              <TouchButton
+                inputKey="transferCaseToggle"
+                inputRef={inputRef}
+                hapticMs={20}
+                className={`w-7.5 h-7.5 border rounded-lg flex items-center justify-center shadow font-black transition-all ${
+                  transferCaseMode === 'LOW'
+                    ? 'bg-amber-500/20 text-amber-400 border-amber-500/50 shadow-[0_0_10px_rgba(245,158,11,0.2)]'
+                    : 'bg-[rgba(34,36,42,0.72)] text-slate-200 border-white/15'
+                }`}
+                activeClassName="scale-95 brightness-125"
+                title="Делитель (Повышенная/Пониженная)"
+              >
+                <Compass className={`w-4 h-4 ${transferCaseMode === 'LOW' ? 'text-amber-400' : 'text-slate-400'}`} />
+              </TouchButton>
+            )}
+
+            {/* ENGINE IGNITION (START / STOP / MOTOR) */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(20);
+                onToggleEngine?.();
+              }}
+              className={`w-7.5 h-7.5 rounded-lg flex items-center justify-center font-bold shadow border transition-all active:scale-95 ${
+                isEngineRunning
+                  ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                  : 'bg-rose-500/25 border-rose-400 text-rose-200 animate-pulse'
+              }`}
+              title="Запустить/заглушить двигатель"
+            >
+              <Power className="w-4 h-4" />
+            </button>
           </div>
         )}
 
@@ -1885,11 +1927,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
               inputKey="handbrake"
               inputRef={inputRef}
               hapticMs={20}
-              className="w-11 h-11 bg-[rgba(34,36,42,0.72)] border border-white/15 text-slate-300 rounded-xl flex items-center justify-center "
+              className="w-10 h-11 bg-[rgba(34,36,42,0.72)] border border-white/15 text-slate-300 rounded-xl flex items-center justify-center "
               activeClassName="bg-white/30 text-white border-white/45"
-              title="Ручной тормоз"
             >
-              <HandbrakeIcon className="w-6 h-6 text-slate-300" />
+              <Flame className="w-5 h-5 text-slate-300" />
             </TouchButton>
 
             {/* BRAKE PEDAL */}

@@ -813,7 +813,7 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
           save.inventory = inventory;
           save.updatedAt = Date.now();
           playerSavesDb[peer.normNick] = save;
-          schedulePersist('saves');
+          schedulePersist('player_saves');
           sendJson(peer.ws, {
             type: 'profile_sync',
             packetId: nextPacketId(),
@@ -843,7 +843,7 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
           save.inventory = inventory;
           save.updatedAt = Date.now();
           playerSavesDb[peer.normNick] = save;
-          schedulePersist('saves');
+          schedulePersist('player_saves');
           sendJson(peer.ws, {
             type: 'profile_sync',
             packetId: nextPacketId(),

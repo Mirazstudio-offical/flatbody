@@ -805,6 +805,58 @@ export function getRiverWaterAt(x: number, y: number): RiverWaterInfo {
 }
 
 /**
+ * Fast spatial proximity query for river flowing water acoustics.
+ */
+export function getRiverAcousticSample(
+  x: number,
+  y: number,
+  isFrozen: boolean = false
+): { nearDistPx: number; dirX: number; dirY: number; flowIntensity: number } | null {
+  if (isFrozen) return null;
+  if (x < RIVER_MIN_X - 1400 || x > RIVER_MAX_X + 1400 || y < RIVER_MIN_Y - 1400 || y > RIVER_MAX_Y + 1400) {
+    return null;
+  }
+  const n = RIVER_SPLINE_POINTS.length;
+  if (n < 2) return null;
+  let bestDistSq = Infinity;
+  let bestX = 0;
+  let bestY = 0;
+  let bestSpeed = 30;
+  let bestHw = 60;
+  let bestFord = false;
+
+  const stride = n > 240 ? 2 : 1;
+  for (let i = 0; i < n; i += stride) {
+    const p = RIVER_SPLINE_POINTS[i];
+    const dx = p.x - x;
+    const dy = p.y - y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < bestDistSq) {
+      bestDistSq = d2;
+      bestX = p.x;
+      bestY = p.y;
+      bestSpeed = p.currentSpeed;
+      bestHw = p.halfWidth;
+      bestFord = p.isFord;
+    }
+  }
+  const centerDist = Math.sqrt(bestDistSq);
+  const bankDist = Math.max(0, centerDist - bestHw);
+  if (bankDist > 1400) return null;
+
+  const dx = bestX - x;
+  const dy = bestY - y;
+  const inv = centerDist > 1e-3 ? 1 / centerDist : 0;
+  const flowIntensity = Math.min(1.0, Math.max(0.35, (bestSpeed / 55) * 0.7 + (bestFord ? 0.35 : 0.15)));
+  return {
+    nearDistPx: bankDist,
+    dirX: dx * inv,
+    dirY: dy * inv,
+    flowIntensity,
+  };
+}
+
+/**
  * Universal water depth query function across the entire world (River, Ponds, Roadside Puddles)
  */
 export function getUniversalWaterDepthAt(world: GameWorld | null | undefined, x: number, y: number): number {

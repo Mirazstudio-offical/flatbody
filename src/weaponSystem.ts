@@ -1515,7 +1515,10 @@ function attemptFireWeapon(
   // Audio & indoor acoustic trauma (tinnitus on loud unsuppressed firearms indoors)
   const isIndoors = !!player.insideBuildingId;
   const effectiveDb = spec.loudnessDb * ammo.noiseMult;
-  sound.playGunshot(spec.soundProfile, ammo.noiseMult * (0.75 + 0.25 * propellantVelMult), isIndoors);
+  sound.playGunshot(spec.soundProfile, ammo.noiseMult * (0.75 + 0.25 * propellantVelMult), isIndoors, {
+    x: muzzle.x,
+    y: muzzle.y,
+  });
 
   if (isIndoors && spec.weaponClass === 'firearm' && effectiveDb >= 148 && player.bodyState) {
     player.bodyState.tinnitusTimer = Math.max(player.bodyState.tinnitusTimer || 0, effectiveDb >= 160 ? 3.8 : 2.0);
@@ -2502,7 +2505,7 @@ export function updateWorldBallistics(
         } else if (bestHit.kind === 'building') {
           spawnImpactSparks(world, hitX, hitY, bestHit.nx, bestHit.ny, 'concrete');
           addImpactMark(world, hitX, hitY, p.angle, 'concrete', p.weaponClass === 'pneumatic' ? 1.1 : 2.1);
-          sound.playWeaponMechanical('wood_hit', 0.65);
+          sound.playWeaponMechanical('wood_hit', 0.65, { x: hitX, y: hitY });
           if (!tryRicochet(p, hitX, hitY, bestHit.nx, bestHit.ny)) {
             p.x = hitX;
             p.y = hitY;
@@ -2513,7 +2516,7 @@ export function updateWorldBallistics(
           const ny = (hitY - bestHit.y) / Math.max(0.1, Math.hypot(hitX - bestHit.x, hitY - bestHit.y));
           spawnImpactSparks(world, hitX, hitY, nx, ny, 'wood');
           addImpactMark(world, hitX, hitY, p.angle, 'wood', 1.7);
-          sound.playWeaponMechanical('wood_hit', 0.8);
+          sound.playWeaponMechanical('wood_hit', 0.8, { x: hitX, y: hitY });
           p.x = hitX;
           p.y = hitY;
           p.alive = false;
@@ -2522,7 +2525,7 @@ export function updateWorldBallistics(
           const ny = (hitY - bestHit.y) / Math.max(0.1, Math.hypot(hitX - bestHit.x, hitY - bestHit.y));
           spawnImpactSparks(world, hitX, hitY, nx, ny, bestHit.surface);
           addImpactMark(world, hitX, hitY, p.angle, bestHit.surface, 1.5);
-          sound.playWeaponMechanical(bestHit.surface === 'metal' ? 'metal_hit' : 'wood_hit', 0.78);
+          sound.playWeaponMechanical(bestHit.surface === 'metal' ? 'metal_hit' : 'wood_hit', 0.78, { x: hitX, y: hitY });
           if (bestHit.surface !== 'metal' || !tryRicochet(p, hitX, hitY, nx, ny)) {
             p.x = hitX;
             p.y = hitY;
@@ -2622,6 +2625,6 @@ function tryRicochet(
   p.x = hitX + nx * 1.4;
   p.y = hitY + ny * 1.4;
   p.ricochetCount++;
-  sound.playWeaponMechanical('ricochet', 0.85);
+  sound.playWeaponMechanical('ricochet', 0.85, { x: hitX, y: hitY });
   return true;
 }

@@ -1015,7 +1015,7 @@ export class TrainSystem {
           if (distToStop < 15 && consist.stationDwellTimer === 0 && consist.speed < 12) {
             consist.stationDwellTimer = 25; // Boarding time at Platform 1
             targetSpeed = 0;
-            sound.playTrainBrakeAir(this.calcDistanceGain(headCar.x, headCar.y, playerX, playerY));
+            sound.playTrainBrakeAir(1.0, { x: headCar.x, y: headCar.y, vx: consist.direction * consist.speed, vy: 0 });
           }
         }
 
@@ -1024,7 +1024,7 @@ export class TrainSystem {
           consist.stationDwellTimer -= dt;
           if (consist.stationDwellTimer <= 0) {
             consist.stationDwellTimer = -1; // Departed platform!
-            sound.playTrainHorn(2.0, this.calcDistanceGain(headCar.x, headCar.y, playerX, playerY));
+            sound.playTrainHorn(2.0, 1.0, { x: headCar.x, y: headCar.y, vx: consist.direction * consist.speed, vy: 0 });
           }
         }
 
@@ -1105,18 +1105,18 @@ export class TrainSystem {
               if (atStop && consist.speed < 12) {
                 targetSpeed = 0;
                 consist.stationDwellTimer = curStep.dwellSeconds || 25;
-                sound.playTrainBrakeAir(this.calcDistanceGain(headCar.x, headCar.y, playerX, playerY));
+                sound.playTrainBrakeAir(1.0, { x: headCar.x, y: headCar.y, vx: consist.direction * consist.speed, vy: 0 });
               }
             } else if (consist.stationDwellTimer > 0) {
               targetSpeed = 0;
               consist.stationDwellTimer -= dt;
               if (consist.stationDwellTimer <= 0) {
                 consist.stationDwellTimer = -1;
-                const distGain = this.calcDistanceGain(headCar.x, headCar.y, playerX, playerY);
+                const hcCoords = { x: headCar.x, y: headCar.y, vx: consist.direction * consist.speed, vy: 0 };
                 if (headCar.type.includes('chme3') || headCar.type.includes('shunter')) {
-                  sound.playTrainShuntWhistle(distGain);
+                  sound.playTrainShuntWhistle(1.0, hcCoords);
                 } else {
-                  sound.playTrainHorn(2.0, distGain);
+                  sound.playTrainHorn(2.0, 1.0, hcCoords);
                 }
               }
             } else {
@@ -1177,9 +1177,9 @@ export class TrainSystem {
         headCar.brakeState = brakeEmergency ? 'emergency' : 'service';
 
         if (brakeEmergency && Math.random() < 0.08 && consist.speed > 15) {
-          sound.playTrainBrakeAir(this.calcDistanceGain(headCar.x, headCar.y, playerX, playerY));
+          sound.playTrainBrakeAir(1.0, { x: headCar.x, y: headCar.y, vx: consist.direction * consist.speed, vy: 0 });
         } else if (prevSpd > 60 && consist.speed <= 60) {
-          sound.playTrainBrakeAir(this.calcDistanceGain(headCar.x, headCar.y, playerX, playerY));
+          sound.playTrainBrakeAir(1.0, { x: headCar.x, y: headCar.y, vx: consist.direction * consist.speed, vy: 0 });
         }
       } else {
         headCar.throttle = 0.3;
@@ -1265,7 +1265,7 @@ export class TrainSystem {
           consist.lastWheelClickTime = 0;
           const distGain = this.calcDistanceGain(headCar.x, headCar.y, playerX, playerY);
           if (distGain > 0.04) {
-            sound.playTrainWheelClick(distGain * (isOnTurnout ? 1.25 : 1.0));
+            sound.playTrainWheelClick(isOnTurnout ? 1.25 : 1.0, { x: headCar.x, y: headCar.y, vx: consist.direction * consist.speed, vy: 0 });
           }
         }
       }
@@ -1279,11 +1279,11 @@ export class TrainSystem {
           // Trigger when 400 to 750 px before the crossing heading towards it
           if (dist >= 400 && dist <= 750) {
             headCar.hornTimer = 22; // Cooldown between horns
-            const distGain = this.calcDistanceGain(headCar.x, headCar.y, playerX, playerY);
+            const hcCoords = { x: headCar.x, y: headCar.y, vx: consist.direction * consist.speed, vy: 0 };
             if (headCar.type.includes('chme3') || headCar.type.includes('shunter')) {
-              sound.playTrainShuntWhistle(distGain);
+              sound.playTrainShuntWhistle(1.0, hcCoords);
             } else {
-              sound.playTrainHorn(1.8, distGain);
+              sound.playTrainHorn(1.8, 1.0, hcCoords);
             }
             break;
           }
@@ -1372,9 +1372,10 @@ export class TrainSystem {
         this.crossingBellTimer = 0;
         const gainWest = isWestClosed ? this.calcDistanceGain(12600, 8700, playerX, playerY) : 0;
         const gainEast = isEastClosed ? this.calcDistanceGain(18321, 8680, playerX, playerY) : 0;
-        const maxGain = Math.max(gainWest, gainEast);
-        if (maxGain > 0.02) {
-          sound.playCrossingBell(maxGain);
+        if (gainWest > 0.02 || gainEast > 0.02) {
+          const cx = gainWest >= gainEast ? 12600 : 18321;
+          const cy = gainWest >= gainEast ? 8700 : 8680;
+          sound.playCrossingBell(1.0, { x: cx, y: cy });
         }
       }
     } else {
@@ -1536,10 +1537,10 @@ export class TrainSystem {
             registerSoftBodyImpactContext(veh, 'поезд на железнодорожном переезде');
             applyVehicleDamageAndDeformation(veh, contactX, contactY, normalImpactSpeed * 1.2, consist.speed, world, 250000, true);
 
-            sound.playCollision(Math.min(1.0, normalImpactSpeed / 80));
+            sound.playCollision(Math.min(1.0, normalImpactSpeed / 80), { x: contactX, y: contactY });
             if ((trainCar.hornTimer || 0) <= 0 && normalImpactSpeed > 40) {
               trainCar.hornTimer = 4.0;
-              sound.playTrainHorn(2.5, this.calcDistanceGain(trainCar.x, trainCar.y, playerX, playerY));
+              sound.playTrainHorn(2.5, 1.0, { x: trainCar.x, y: trainCar.y, vx: trainVelX, vy: trainVelY });
             }
 
             if (world.particles && Math.random() < 0.85 && normalImpactSpeed > 30) {

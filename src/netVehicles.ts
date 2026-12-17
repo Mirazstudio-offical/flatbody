@@ -68,7 +68,6 @@ export function applyParkedStates(
     if (src.isTrailer !== undefined) dst.isTrailer = src.isTrailer;
     if (src.trailerId !== undefined) dst.trailerId = src.trailerId;
     if (src.towedById !== undefined) dst.towedById = src.towedById;
-    // Merge: the wire damage is the light subset (no node-beam), so never wipe the local soft body
-    if (src.damage !== undefined) dst.damage = dst.damage ? Object.assign(dst.damage, src.damage) : src.damage;
+    if (src.damage !== undefined) dst.damage = src.damage;
   }
 }

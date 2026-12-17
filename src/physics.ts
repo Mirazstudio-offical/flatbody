@@ -4975,9 +4975,9 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
       dmg.underHoodSmolder = true;
 
       //  SOUND & CAMERA SHAKE
-      sound.playEngineExplosion();
-      sound.playCollision(1.5);
-      sound.playDetonation();
+      sound.playEngineExplosion({ x: car.x, y: car.y });
+      sound.playCollision(1.5, { x: car.x, y: car.y });
+      sound.playDetonation({ x: car.x, y: car.y });
       const wCamera = (world as any).camera;
       if (wCamera) {
         wCamera.shakeTimer = 1.4;
@@ -5668,7 +5668,7 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         maxLife: 0.15,
         type: 'spark'});
       if (car.isPlayerControlled) {
-        sound.playDetonation();
+        sound.playDetonation({ x: exhaustAnchor.x, y: exhaustAnchor.y });
       }
     }
   }
@@ -10033,45 +10033,6 @@ function syncVehicleVelocityScalars(veh: Vehicle): void {
   veh.isDrifting = Math.abs(lat) > 10.0 || Math.abs(veh.angularVelocity || 0) > 0.8;
 }
 
-/**
- * Мягкий бордюр центрального острова кольца: наезд возможен, но остров
- * гасит скорость внутрь и выталкивает машину обратно на проезжую часть.
- * Чем глубже заезд, тем жёстче отталкивание (упругий бордюр, без урона).
- */
-function applyRoundaboutIslandCurb(vehicle: Vehicle, world: GameWorld, dt: number): boolean {
-  const rbs = world.roundabouts;
-  if (!rbs || rbs.length === 0 || dt <= 0) return false;
-  let touched = false;
-  for (let i = 0; i < rbs.length; i++) {
-    const rb = rbs[i];
-    if (!(rb.innerRadius > 0)) continue;
-    const dx = vehicle.x - rb.x;
-    const dy = vehicle.y - rb.y;
-    if (Math.abs(dx) > rb.radius || Math.abs(dy) > rb.radius) continue;
-    const r = Math.hypot(dx, dy);
-    // Колёса достают до бордюра раньше центра машины
-    const reach = rb.innerRadius + Math.min(vehicle.width, vehicle.length) * 0.3;
-    const depth = reach - r;
-    if (depth <= 0) continue;
-    const nx = r > 1e-3 ? dx / r : 1;
-    const ny = r > 1e-3 ? dy / r : 0;
-    const vn = vehicle.vx * nx + vehicle.vy * ny;
-    if (vn < 0) {
-      // Гасим скорость внутрь острова, сильнее при глубоком заезде
-      const k = Math.min(1, (5 + depth * 0.5) * dt);
-      vehicle.vx -= nx * vn * k;
-      vehicle.vy -= ny * vn * k;
-    }
-    // Упругое выталкивание наружу
-    const push = Math.min(depth, depth * Math.min(1, 6 * dt) + 0.2);
-    vehicle.x += nx * push;
-    vehicle.y += ny * push;
-    touched = true;
-  }
-  if (touched) syncVehicleVelocityScalars(vehicle);
-  return touched;
-}
-
 function resolveVehicleBuildingCollisions(
   vehicle: Vehicle,
   world: GameWorld,
@@ -10365,8 +10326,6 @@ function resolveVehicleBuildingCollisions(
       }
     }
   }
-
-  if (applyRoundaboutIslandCurb(vehicle, world, _dt)) anyCollided = true;
 
   // Clamp to world boundaries and register static wall contact if pressed against boundary
   const { minX: minVehX, maxX: maxVehX, minY: minVehY, maxY: maxVehY } = getWorldBounds(world, 15);
@@ -13604,9 +13563,17 @@ export function updateVehiclePhysics(
     }
 
     if (eng && eng.engineRunning) {
-      const rpmRatio = (eng.engineRPM || 800) / 6000;
+      const redline = Math.max(2500, (vehicle as any).redlineRPM || 6000);
+      const rpmRatio = (eng.engineRPM || 800) / redline;
+      sound.setEngineProfile({
+        carType: vehicle.type,
+        fuelType: vehicle.requiredFuel,
+        isElectric: Boolean((vehicle as any).isElectric),
+        isTurbo: Boolean((vehicle as any).hasTurbo),
+        exhaustHealth: Math.max(0.2, ((eng.engineHealth ?? 100) - (vehicle.damage?.rearCrumple ?? 0) * 4) / 100),
+      });
       // The audio graph is torn down on tab hide / window blur; bring it back while the engine still runs
-      sound.startEngine();
+      sound.startEngine(false);
       sound.updateEngine(rpmRatio, input.forward);
     } else {
       sound.stopEngine();
@@ -16603,7 +16570,7 @@ export function stepWorldPropsAndGuardrails(
         prop.breakSpin = 0;
       }
 
-      sound.playPropBreak(prop.type);
+      sound.playPropBreak(prop.type, { x: prop.x, y: prop.y });
 
       const damageSpeed = Math.max(absorbedNormalDeltaV * 1.35, velIntoNormal * hitbox.resistance);
       applyVehicleDamageAndDeformation(
@@ -16617,7 +16584,7 @@ export function stepWorldPropsAndGuardrails(
       if (prop.type === 'hydrant') {
         prop.waterFountainTimer = 35;
         activeDynamicProps.add(prop);
-        sound.playWaterSpray();
+        sound.playWaterSpray({ x: prop.x, y: prop.y });
         const pipeX = prop.originX ?? prop.x;
         const pipeY = prop.originY ?? prop.y;
         world.puddles.push({
@@ -17152,7 +17119,8 @@ export function updateLivingWorldEnvironment(world: GameWorld, player: Player, d
         seed: Math.random() * 1000,
         intensity: 1.0
       };
-      sound.playThunder();
+      const thunderDistM = 140 + Math.random() * 440;
+      sound.playThunder({ x: strikeCenterX, y: strikeCenterY, distM: thunderDistM });
     }
   }
   if ((world.lightningFlashTimer ?? 0) > 0) {
@@ -17556,7 +17524,7 @@ export function updateTowingRopesPhysics(world: GameWorld, dt: number, player: P
                 towedEng.engineRunning = true;
                 towedEng.isStalled = false;
                 towedEng.engineRPM = Math.max(850, towedEng.engineRPM);
-                sound.startEngine();
+                sound.startEngine(true);
 
                 // Spawn exhaust smoke burst
                 const exCos = Math.cos(towedCar.angle);
