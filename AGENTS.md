@@ -108,6 +108,7 @@ When adding or modifying usable items in this codebase, you **must** implement t
      `git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH_B64" fetch origin main`
   4. Привяжите индекс к `origin/main` без затирания рабочих файлов:
      `git checkout -B <branch> && git reset --mixed origin/main`
+  5. **Обязательно** сравните рабочие файлы с `origin/main`: `git diff --stat origin/main | tail -5`. Если там сотни строк и удалённые файлы, которых вы не удаляли, рабочая копия устарела (так PR #113 снёс чужие правки). В таком случае не коммитьте: сохраните свои реальные изменения отдельно и сделайте `git checkout origin/main -- .` (или клонируйте заново), затем накатите свои правки поверх. Перед PR смотрите `git diff --stat origin/main`: в нём должны быть только ваши файлы.
 - **Безопасность токенов:** категорически запрещено сохранять GitHub PAT / токены в `AGENTS.md`, `.git/config`, `.env*` или любые файлы репозитория. Токен передаётся исключительно через переменную окружения (`GITHUB_TOKEN`) или одноразовый заголовок команды.
 
 ---
