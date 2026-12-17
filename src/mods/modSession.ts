@@ -11,15 +11,13 @@ import { CAR_CONFIGS } from '../vehicleHelpers';
 import { rebuildVehicleCatalog } from '../vehicleCatalog';
 import { sound } from '../audio';
 import type { MapOverlay } from '../loadMap';
-import { applyOp, importValue, parsePath, WRITE_OPS, type Roots } from './bridge';
 import { readJson } from './modPackage';
 import { listMods, loadModData, onModsChanged, storeModData, type InstalledMod } from './modStorage';
 import { buildMapOverlay } from './modMaps';
 import { NativeRuntime, type NativeHost } from './nativeRuntime';
 
 export interface ModHost {
-  roots: () => Roots;
-  /** Live JavaScript objects made available to native mods. */
+  /** Live JavaScript objects made available to native mods (`game.core`). */
   native: () => Record<string, unknown>;
   state: () => Record<string, unknown>;
   notify: (text: string) => void;
@@ -29,7 +27,7 @@ export interface ModHost {
   setTraffic: (on: boolean) => void;
   spawnVehicle: (type: string, opts: { x?: number; y?: number; angle?: number; color?: string }) => string | null;
   giveItem: (itemId: string, count: number) => boolean;
-  /** Static world arrays a mod has written to, so spatial indexes can be rebuilt. */
+  /** Rebuilds spatial indexes of static world arrays ('buildings', 'trees', 'props', 'sidewalks') after a mod changed them. Mods call it through game.host. */
   worldChanged: (keys: Set<string>) => void;
   /** False while any menu, window or text field is open: mods get no input and show nothing. */
   isPlaying: () => boolean;
@@ -50,7 +48,6 @@ interface Running {
 
 const WEATHERS = ['clear', 'overcast', 'rain', 'drizzle', 'storm', 'fog', 'snow', 'blizzard'];
 const CATALOGS: Record<string, Record<string, any>> = { items: ITEM_CATALOG as any, vehicles: CAR_CONFIGS as any };
-const STATIC_ARRAYS = new Set(['buildings', 'trees', 'props', 'sidewalks']);
 
 const num = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const text = (v: unknown, max: number) => String(v ?? '').slice(0, max);
@@ -90,38 +87,34 @@ let prepared: InstalledMod[] = [];
 let running: Running[] = [];
 let host: ModHost | null = null;
 let panels: ModPanel[] = [];
-const originals = new Map<string, { catalog: string; key: string; existed: boolean; value: unknown }>();
-const dirtyStatic = new Set<string>();
+/** Deep copy of both catalogs taken before mods touch them, whoever changes them later (data files or scripts). */
+let pristine: Record<string, Record<string, any>> | null = null;
 let generation = 0;
 
 export const getModPanels = () => panels;
 export const getActiveModIds = () => prepared.map(m => m.id);
 export const hasRunningMods = () => running.length > 0;
 
-/** Makes a private copy of a catalog entry before its first change, so stop() can put the original back. */
-function touchCatalog(catalog: string, key: string) {
-  const table = CATALOGS[catalog];
-  const mark = catalog + '/' + key;
-  if (originals.has(mark)) return;
-  const existed = Object.prototype.hasOwnProperty.call(table, key);
-  originals.set(mark, { catalog, key, existed, value: existed ? table[key] : undefined });
-  if (existed) table[key] = cloneEntry(table[key]);
+function snapshotCatalogs() {
+  if (pristine) return;
+  pristine = {};
+  for (const [name, table] of Object.entries(CATALOGS)) {
+    pristine[name] = Object.fromEntries(Object.entries(table).map(([k, v]) => [k, cloneEntry(v)]));
+  }
 }
 
 function applyDataFile(mod: InstalledMod, file: string, catalog: 'items' | 'vehicles') {
   const data = readJson(mod.files, file);
   if (data === undefined) return;
   const table = CATALOGS[catalog];
-  for (const [key, raw] of Object.entries(importValue(data) as Record<string, any>)) {
+  for (const [key, raw] of Object.entries(data as Record<string, any>)) {
     try {
-      parsePath([catalog, key]);
       const { base, ...patch } = raw || {};
       const source = Object.prototype.hasOwnProperty.call(table, key) ? table[key]
         : typeof base === 'string' && Object.prototype.hasOwnProperty.call(table, base) ? table[base] : null;
       if (!source) throw new Error(`для нового «${key}» укажите base — существующий образец`);
       const next = { ...cloneEntry(source), ...patch };
       if (catalog === 'items') next.itemId = key;
-      touchCatalog(catalog, key);
       table[key] = next;
     } catch (e: any) {
       log(mod.id, 'error', `${file}: ${e?.message || e}`);
@@ -130,19 +123,25 @@ function applyDataFile(mod: InstalledMod, file: string, catalog: 'items' | 'vehi
 }
 
 function restoreCatalogOriginals() {
-  for (const o of originals.values()) {
-    if (o.existed) CATALOGS[o.catalog][o.key] = o.value;
-    else delete CATALOGS[o.catalog][o.key];
+  if (pristine) {
+    for (const [name, table] of Object.entries(CATALOGS)) {
+      const saved = pristine[name];
+      for (const key of Object.keys(table)) if (!Object.prototype.hasOwnProperty.call(saved, key)) delete table[key];
+      for (const [key, value] of Object.entries(saved)) table[key] = cloneEntry(value);
+    }
+    pristine = null;
   }
-  originals.clear();
   rebuildVehicleCatalog();
 }
+
+const hasData = (mod: InstalledMod) => mod.files.has('data/items.json') || mod.files.has('data/vehicles.json');
 
 export async function refreshModCatalogs(): Promise<void> {
   if (host) return;
   restoreCatalogOriginals();
   const mods = (await listMods().catch(() => [])).filter(m => m.enabled);
   if (host) return;
+  if (mods.some(hasData)) snapshotCatalogs();
   for (const mod of mods) {
     try {
       applyDataFile(mod, 'data/items.json', 'items');
@@ -167,6 +166,7 @@ export async function prepareMods(): Promise<MapOverlay | undefined> {
   restoreCatalogOriginals();
   if (!mods.length) return undefined;
   prepared = mods;
+  snapshotCatalogs();
   for (const mod of mods) {
     modLogs.delete(mod.id);
     try {
@@ -188,7 +188,6 @@ export function stopMods(): void {
   prepared = [];
   host = null;
   panels = [];
-  dirtyStatic.clear();
   restoreCatalogOriginals();
   removeInputListeners();
   emit();
@@ -196,7 +195,7 @@ export function stopMods(): void {
 }
 
 function dispose(r: Running) {
-  r.native?.dispose();
+  r.native?.dispose(message => log(r.mod.id, 'error', message.slice(0, 600)));
   r.images.forEach(img => img?.close());
   panels = panels.filter(p => p.modId !== r.mod.id);
 }
@@ -263,26 +262,14 @@ async function invoke(r: Running, method: string, args: any[]): Promise<unknown>
   const h = host!;
   const [a, b] = args;
   switch (method) {
-    case 'op': {
-      const parts = parsePath(a?.path);
-      if (WRITE_OPS.has(a.op)) {
-        if (CATALOGS[parts[0]]) {
-          if (parts.length < 2) throw new Error('Укажите ключ каталога');
-          touchCatalog(parts[0], parts[1]);
-        }
-        if (parts[0] === 'world' && STATIC_ARRAYS.has(parts[1])) dirtyStatic.add(parts[1]);
-      }
-      return applyOp(h.roots(), { ...a, path: parts });
-    }
     case 'notify':
-      h.notify(`${r.mod.manifest.name}: ${text(a, 200)}`);
+      h.notify(`${r.mod.manifest.name}: ${String(a ?? '')}`);
       return true;
     case 'teleport':
-      if (!Number.isFinite(a) || !Number.isFinite(b)) throw new Error('teleport(x, y) ожидает числа');
       h.teleport(a, b);
       return true;
     case 'setTime':
-      h.setTime(((num(a) % 24) + 24) % 24);
+      h.setTime(((Number(a) % 24) + 24) % 24);
       return true;
     case 'setWeather':
       if (!WEATHERS.includes(a)) throw new Error('Погода: ' + WEATHERS.join(', '));
@@ -291,26 +278,20 @@ async function invoke(r: Running, method: string, args: any[]): Promise<unknown>
     case 'setTraffic':
       h.setTraffic(Boolean(a));
       return true;
-    case 'spawnVehicle': {
+    case 'spawnVehicle':
+      // Typo guard, not a security check: an unknown type would fail deep inside the spawner
       if (!Object.prototype.hasOwnProperty.call(CAR_CONFIGS, String(a))) throw new Error('Неизвестная машина: ' + a);
-      const o = b || {};
-      return h.spawnVehicle(String(a), {
-        x: Number.isFinite(o.x) ? o.x : undefined,
-        y: Number.isFinite(o.y) ? o.y : undefined,
-        angle: Number.isFinite(o.angle) ? o.angle : undefined,
-        color: typeof o.color === 'string' ? o.color.slice(0, 32) : undefined
-      });
-    }
+      return h.spawnVehicle(String(a), b || {});
     case 'giveItem':
       if (!Object.prototype.hasOwnProperty.call(ITEM_CATALOG, String(a))) throw new Error('Неизвестный предмет: ' + a);
-      return h.giveItem(String(a), Math.max(1, Math.min(999, Math.floor(num(b, 1)))));
+      return h.giveItem(String(a), Math.max(1, Math.floor(num(b, 1))));
     case 'beep': {
       const ctx = audio();
       if (!ctx) return false;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const length = Math.max(0.02, Math.min(3, num(b, 0.15)));
-      osc.frequency.value = Math.max(30, Math.min(8000, num(a, 660)));
+      const length = Math.max(0.02, num(b, 0.15));
+      osc.frequency.value = num(a, 660);
       gain.gain.setValueAtTime(0.18, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + length);
       osc.connect(gain).connect(sound.getOutNode());
@@ -329,7 +310,7 @@ async function invoke(r: Running, method: string, args: any[]): Promise<unknown>
       const src = ctx.createBufferSource();
       src.buffer = await buffer;
       const gain = ctx.createGain();
-      gain.gain.value = Math.max(0, Math.min(1, num(b?.volume, 1)));
+      gain.gain.value = num(b?.volume, 1);
       src.loop = Boolean(b?.loop);
       if (!running.includes(r)) return false;
       src.connect(gain).connect(sound.getOutNode());
@@ -339,10 +320,9 @@ async function invoke(r: Running, method: string, args: any[]): Promise<unknown>
       return true;
     }
     case 'draw': {
-      const layer = text(a, 40);
+      const layer = String(a);
       if (b == null) { r.layers.delete(layer); return true; }
-      if (!Array.isArray(b) || b.length > 2000) throw new Error('draw ожидает массив не длиннее 2000');
-      if (!r.layers.has(layer) && r.layers.size >= 16) throw new Error('Не больше 16 слоёв');
+      if (!Array.isArray(b)) throw new Error('draw ожидает массив операций');
       for (const o of b) {
         if (o?.type === 'image' && !r.images.has(String(o.src))) {
           const path = String(o.src);
@@ -357,17 +337,15 @@ async function invoke(r: Running, method: string, args: any[]): Promise<unknown>
       return true;
     }
     case 'panel': {
-      const id = text(a, 40);
-      const mine = panels.filter(p => p.modId === r.mod.id && p.id !== id);
-      if (mine.length >= 4) throw new Error('Не больше 4 панелей');
+      const id = String(a);
       const spec = b || {};
       const panel: ModPanel = {
         modId: r.mod.id,
         modName: r.mod.manifest.name,
         id,
-        title: text(spec.title, 40),
-        lines: (Array.isArray(spec.lines) ? spec.lines : []).slice(0, 10).map((l: unknown) => text(l, 80)),
-        buttons: (Array.isArray(spec.buttons) ? spec.buttons : []).slice(0, 6).map((x: any) => ({ id: text(x?.id, 40), label: text(x?.label, 24) })),
+        title: String(spec.title ?? ''),
+        lines: (Array.isArray(spec.lines) ? spec.lines : []).map((l: unknown) => String(l)),
+        buttons: (Array.isArray(spec.buttons) ? spec.buttons : []).map((x: any) => ({ id: String(x?.id), label: String(x?.label ?? '') })),
         corner: ['tl', 'tr', 'bl', 'br'].includes(spec.corner) ? spec.corner : 'tl'
       };
       const i = panels.findIndex(p => p.modId === r.mod.id && p.id === id);
@@ -385,8 +363,7 @@ async function invoke(r: Running, method: string, args: any[]): Promise<unknown>
       return Object.prototype.hasOwnProperty.call(r.data, String(a)) ? r.data[String(a)] : null;
     case 'storageSet': {
       r.data = r.data || (await loadModData(r.mod.id)) || {};
-      const next = { ...r.data, [text(a, 80)]: importValue(b) };
-      if (JSON.stringify(next).length > 256 * 1024) throw new Error('Хранилище мода ограничено 256 КБ');
+      const next = { ...r.data, [String(a)]: b };
       r.data = next;
       await storeModData(r.mod.id, next);
       return true;
@@ -446,10 +423,6 @@ function removeInputListeners() {
 export function frameMods(dt: number): void {
   if (!host || !running.length) return;
   stopOrphanLoops();
-  if (dirtyStatic.size) {
-    host.worldChanged(new Set(dirtyStatic));
-    dirtyStatic.clear();
-  }
   for (const r of [...running]) {
     if (!r.ready || !r.native) continue;
     void r.native.tick(dt, host.state()).catch(e => log(r.mod.id, 'error', String(e?.stack || e?.message || e).slice(0, 600)));

@@ -593,6 +593,8 @@ export default function App() {
   const [isCollisionTestOpen, setIsCollisionTestOpen] = useState<boolean>(false);
   const isPauseMenuOpenRef = useRef<boolean>(false);
   isPauseMenuOpenRef.current = isPauseMenuOpen;
+  /** True while the world is being torn down on exit: no save may run, it would write a half-reset world over the slot. */
+  const isExitingRef = useRef<boolean>(false);
   const [isPhotoMode, setIsPhotoMode] = useState<boolean>(false);
   const isPhotoModeRef = useRef<boolean>(false);
   isPhotoModeRef.current = isPhotoMode;
@@ -1454,6 +1456,7 @@ export default function App() {
     customName?: string,
     opts?: { isAutosave?: boolean }
   ) => {
+    if (isExitingRef.current) return;
     const world = worldRef.current;
     const player = playerRef.current;
     if (!world || !player) return;
@@ -2707,19 +2710,37 @@ export default function App() {
         speed: 0,
         color: v.color,
         roofColor: v.roofColor,
+        roofLightbarId: v.roofLightbarId,
+        liveryId: v.liveryId,
+        frontAttachmentId: v.frontAttachmentId,
+        rearAttachmentId: v.rearAttachmentId,
+        tractorBladePos: v.tractorBladePos,
+        tractorBladeAngle: v.tractorBladeAngle,
+        tractorBladeFloat: v.tractorBladeFloat,
+        tractorBrushPos: v.tractorBrushPos,
+        tractorBrakeLatch: v.tractorBrakeLatch,
         hasGBO: v.hasGBO,
         hasRearviewCamera: v.hasRearviewCamera,
         hasHeavySuspension: (v as any).hasHeavySuspension,
         hasChiptuning: (v as any).hasChiptuning,
         fuelSystem: v.fuelSystem ? JSON.parse(JSON.stringify(v.fuelSystem)) : undefined,
         engineState: v.engineState ? JSON.parse(JSON.stringify(v.engineState)) : undefined,
+        // The node-beam soft body is large and rebuilt on load; everything else about the wreck is kept
+        damage: v.damage ? (({ nodeBeam: _nb, ...rest }) => JSON.parse(JSON.stringify(rest)))(v.damage as any) : undefined,
+        fluidTank: v.fluidTank ? JSON.parse(JSON.stringify(v.fluidTank)) : undefined,
         isParked: v.isParked,
         isDerelict: v.isDerelict,
+        isPtoActive: v.isPtoActive,
         windowOpen: v.windowOpen,
         headlightsOn: v.headlightsOn,
         headlightMode: v.headlightMode,
         trailerId: v.trailerId,
-        towedById: v.towedById
+        towedById: v.towedById,
+        trailerPlugConnected: v.trailerPlugConnected,
+        trailerBrakesConnected: v.trailerBrakesConnected,
+        trailerParkingBrakeEngaged: v.trailerParkingBrakeEngaged,
+        diffLock: v.diffLock ? { ...v.diffLock } : undefined,
+        transferCaseMode: v.transferCaseMode
       }));
 
     return {
@@ -3152,13 +3173,14 @@ export default function App() {
 
     // Periodic host DB autosave (every 60s) and guest profile upload to host (every 20s)
     const hostSaveTimer = window.setInterval(() => {
-      if (onlineManager.status === 'connected' && onlineManager.isHost && activeWorldRef.current.origin === 'server') {
+      if (!isExitingRef.current && onlineManager.status === 'connected' && onlineManager.isHost && activeWorldRef.current.origin === 'server') {
         void persistActiveHostedServer();
       }
     }, 60_000);
 
     const guestUploadTimer = window.setInterval(() => {
       if (
+        !isExitingRef.current &&
         onlineManager.status === 'connected' &&
         !onlineManager.isHost &&
         onlineManager.authState === 'authenticated' &&
@@ -3235,7 +3257,7 @@ export default function App() {
     return () => { unsub(); };
   }, []);
 
-  const handleExitToMainMenu = async () => {
+  const runExitToMainMenu = async () => {
     const p = playerRef.current;
     const w = worldRef.current;
     const curStreet = w && p ? findStreetNameAtPosition(w, p.x, p.y) : 'flatbody';
@@ -3327,6 +3349,22 @@ export default function App() {
     setIsMainMenuOpen(true);
     await waitMs(140);
     setLoadingScreen(prev => ({ ...prev, isOpen: false }));
+  };
+
+  const handleExitToMainMenu = async () => {
+    if (isExitingRef.current) return;
+    isExitingRef.current = true;
+    try {
+      await runExitToMainMenu();
+    } catch (err) {
+      // A failed teardown must not leave the player on a loading screen forever
+      console.error('Exit to main menu failed', err);
+      setMainMenuInitialScreen('main');
+      setIsMainMenuOpen(true);
+      setLoadingScreen(prev => ({ ...prev, isOpen: false }));
+    } finally {
+      isExitingRef.current = false;
+    }
   };
 
   const getMouseWorldPos = (sx: number, sy: number) => {
@@ -3662,36 +3700,35 @@ export default function App() {
     }
   };
 
-  // What running mods may do to the game. Rebuilt every render; the proxy below always calls the latest one.
+  // Live objects behind `game.core`. Rebuilt every render so the handlers are current; refs are read and written through accessors.
+  const modNative: Record<string, unknown> = {
+    get world() { return worldRef.current; },
+    set world(v) { worldRef.current = v as typeof worldRef.current; },
+    get player() { return playerRef.current; },
+    set player(v) { playerRef.current = v as typeof playerRef.current; },
+    get camera() { return cameraRef.current; },
+    set camera(v) { cameraRef.current = v as typeof cameraRef.current; },
+    get input() { return inputRef.current; },
+    set input(v) { inputRef.current = v as typeof inputRef.current; },
+    get calendar() { return calendarRef.current; },
+    get weather() { return weatherRef.current; },
+    get timeHour() { return timeHourRef.current; },
+    get activeWorld() { return activeWorldRef.current; },
+    items: ITEM_CATALOG,
+    vehicles: CAR_CONFIGS,
+    setWeather,
+    setTimeHour,
+    setIsInVehicle,
+    setTrafficCount,
+    setPedCount,
+    handleSpawnVehicleDirectly,
+    addItemToPlayer,
+    createItem
+  };
+
+  // What running mods may do to the game. The proxy below always calls the latest one.
   const modHostImpl: ModHost = {
-    roots: () => ({
-      world: worldRef.current,
-      player: playerRef.current,
-      camera: cameraRef.current,
-      input: inputRef.current,
-      items: ITEM_CATALOG,
-      vehicles: CAR_CONFIGS
-    }),
-    native: () => ({
-      world: worldRef.current,
-      player: playerRef.current,
-      camera: cameraRef.current,
-      input: inputRef.current,
-      calendar: calendarRef.current,
-      weather: weatherRef.current,
-      timeHour: timeHourRef.current,
-      items: ITEM_CATALOG,
-      vehicles: CAR_CONFIGS,
-      activeWorld: activeWorldRef.current,
-      setWeather,
-      setTimeHour,
-      setIsInVehicle,
-      setTrafficCount,
-      setPedCount,
-      handleSpawnVehicleDirectly,
-      addItemToPlayer,
-      createItem
-    }),
+    native: () => modNative,
     state: () => {
       const p = playerRef.current;
       const w = worldRef.current;
@@ -3789,7 +3826,7 @@ export default function App() {
   useEffect(() => {
     if (settings.autoSaveInterval <= 0) return;
     const interval = setInterval(() => {
-      if (worldRef.current && playerRef.current && !isMainMenuOpenRef.current && !isPauseMenuOpenRef.current) {
+      if (worldRef.current && playerRef.current && !isMainMenuOpenRef.current && !isPauseMenuOpenRef.current && !isLoadingRef.current && !isExitingRef.current) {
         handleCreateSaveRef.current('Автосохранение', { isAutosave: true });
       }
     }, settings.autoSaveInterval * 1000);
@@ -4740,7 +4777,7 @@ export default function App() {
       ) {
         return true;
       }
-      if (playerRef.current?.sleepState?.isLyingDown) return true;
+      if (playerRef.current?.isSleeping) return true;
       return false;
     };
 
@@ -8544,7 +8581,7 @@ export default function App() {
 
       case 'water_hose_take': {
         const rawData = target.data as Vehicle | { veh: Vehicle; hoseMode?: 'vacuum' | 'jetter' };
-        const veh = rawData && 'veh' in rawData ? rawData.veh : rawData;
+        const veh = (rawData && 'veh' in rawData ? rawData.veh : rawData) as Vehicle;
         const requestedMode = rawData && 'hoseMode' in rawData ? rawData.hoseMode : undefined;
         if (requestedMode && veh?.fluidTank) {
           veh.fluidTank.activeHoseMode = requestedMode;

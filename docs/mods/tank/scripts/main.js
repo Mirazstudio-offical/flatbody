@@ -122,7 +122,7 @@ async function spawnTankNearPlayer() {
 }
 
 function attachDomListeners() {
-  const win = game.window;
+  const win = window;
   if (win._tankModListenersAttached) return;
   win._tankModListenersAttached = true;
 
