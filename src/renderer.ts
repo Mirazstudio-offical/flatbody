@@ -13548,9 +13548,11 @@ export class GameRenderer {
       // --- DYNAMIC REARVIEW CAMERA GUIDELINES ---
       const isModernCar = ['sports', 'sedan_luxury', 'suv_luxury', 'supercar', 'coupe_gt', 'wagon_modern', 'wagon_allroad'].includes(car.type);
       const hasCamera = !!(car.hasRearviewCamera || isModernCar);
-      if (hasCamera && isVehicleReverseGearActive(car)) {
+      // Camera guidelines belong to the driver's screen: draw only while the local player sits in this car
+      const isLocalDriverSeated = !!(player && player.isInVehicle && player.currentVehicleId === car.id);
+      if (hasCamera && isLocalDriverSeated && isVehicleReverseGearActive(car)) {
         ctx.save();
-        
+
         // Compact, realistic backup camera distance (~3.6m to 4.5m, ~1.2 car lengths)
         const maxDist = 48;
         const step = 3;
