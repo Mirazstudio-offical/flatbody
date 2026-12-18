@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-/** Anatomical quadruped kinematics, volumetric lighting, fur/feature primitives, and cast shadows. */
+/** Anatomical 3-joint quadruped kinematics, lateral/sternal posture mechanics, volumetric lighting, fur/feature primitives, and cast shadows. */
 import { Animal } from './types';
 import { SunShadowState } from './shadowSystem';
 import { performanceConfig } from './performanceConfig';
@@ -84,8 +84,34 @@ export function rgbaColor(hex: string, alpha: number): string {
 }
 
 // ============================================================================
-// RENDER CONTEXT & LOCAL SUN LIGHTING
+// RENDER CONTEXT & 3-JOINT KINEMATIC STATE
 // ============================================================================
+
+export interface LimbFootPose {
+  hipX: number;
+  hipY: number;
+  elbowX: number;
+  elbowY: number;
+  kneeX: number;
+  kneeY: number;
+  footX: number;
+  footY: number;
+  lift: number;
+  isFront: boolean;
+  side: -1 | 1;
+  isUnderBody: boolean;
+}
+
+export interface QuadrupedLegState {
+  fl: LimbFootPose;
+  fr: LimbFootPose;
+  bl: LimbFootPose;
+  br: LimbFootPose;
+  bodyStretch: number;
+  shoulderRoll: number;
+  pelvisRoll: number;
+  visible: boolean;
+}
 
 export interface AnimalRenderContext {
   a: Animal;
@@ -110,71 +136,56 @@ export interface AnimalRenderContext {
   spineBend: number;
   tailWag: number;
   headDrop: number;
+  neckExtend: number;
+  isDowned: boolean;
+  isDead: boolean;
+  isResting: boolean;
+  isSwimming: boolean;
+  collapseT: number;
+  restT: number;
+  deathSide: -1 | 1;
+  crushed: number;
+  struggle: number;
+  headCollapseYaw: number;
+  earTwitchL: number;
+  earTwitchR: number;
+  stalkCrouch: number;
+  sentinelSit: number;
   legs: QuadrupedLegState;
 }
 
-export interface LimbFootPose {
-  hipX: number;
-  hipY: number;
-  kneeX: number;
-  kneeY: number;
-  footX: number;
-  footY: number;
-  lift: number;
-  isFront: boolean;
-}
-
-export interface QuadrupedLegState {
-  fl: LimbFootPose;
-  fr: LimbFootPose;
-  bl: LimbFootPose;
-  br: LimbFootPose;
-  bodyStretch: number;
-  shoulderRoll: number;
-  pelvisRoll: number;
-  visible: boolean;
-}
-
 /**
- * Biologically accurate PARASAGITTAL mammal limb kinematics:
- * Mammalian legs swing longitudinally forward/backward directly beneath the shoulders and hips,
- * staying tucked close to the flanks (never splayed out sideways like a reptile!).
+ * Biologically accurate 3-joint PARASAGITTAL mammal limb kinematics across ALL states:
+ * - Standing / Walking / Trotting / Canid Direct-Register / Bear Ipsilateral Amble / Bounding / Gallop
+ * - Asymmetric injured limb guarding when a leg is fractured
+ * - Swimming paddle beneath water surface
+ * - Sternal recumbency (folded hocks and tucked elbows along ribcage, NEVER missing legs)
+ * - Lateral collapse (ground-side limbs tucked beneath ribcage, upper-side limbs draped naturally with struggle twitches)
  */
 export function computeQuadrupedLegs(
   a: Animal,
   halfLen: number,
-  halfWid: number
+  halfWid: number,
+  collapseT: number,
+  restT: number
 ): QuadrupedLegState {
   const p = a.gaitPhase;
   const g = a.gaitType;
-  const zeroFoot = (isFront: boolean): LimbFootPose => ({
-    hipX: 0, hipY: 0, kneeX: 0, kneeY: 0, footX: 0, footY: 0, lift: 0, isFront,
-  });
+  const sp = a.species;
+  const deathSide: -1 | 1 = (a.deathSide || 1) < 0 ? -1 : 1;
 
-  if (g === 'rest' || a.state === 'curled' || a.state === 'resting') {
-    return {
-      fl: zeroFoot(true),
-      fr: zeroFoot(true),
-      bl: zeroFoot(false),
-      br: zeroFoot(false),
-      bodyStretch: 0.94,
-      shoulderRoll: 0,
-      pelvisRoll: 0,
-      visible: false,
-    };
-  }
-
-  // Longitudinal shoulder & hip sockets
   const frontAnchor = halfLen * 0.44;
   const rearAnchor = -halfLen * 0.48;
-  // Parasagittal lateral placement: tucked right under body edge!
-  const hipLat = halfWid * 0.46;
+  const hipLat = halfWid * 0.44;
+  const isNarrowTracker = sp === 'fox' || sp === 'cat' || sp === 'roe_deer';
   const footLat =
-    a.species === 'bear'
-      ? halfWid * 0.80
-      : a.species === 'moose' || a.species === 'horse' || a.species === 'cow'
+    sp === 'bear'
+      ? halfWid * 0.82
+      : sp === 'moose' || sp === 'horse' || sp === 'cow'
         ? halfWid * 0.72
-        : halfWid * 0.68;
+        : isNarrowTracker
+          ? halfWid * 0.56
+          : halfWid * 0.68;
 
   const strideAmp = halfLen * 0.42;
 
@@ -182,82 +193,126 @@ export function computeQuadrupedLegs(
   let lFL = 0, lFR = 0, lBL = 0, lBR = 0;
   let bodyStretch = 1.0;
 
-  const alwaysShowStanding =
-    a.species === 'moose' ||
-    a.species === 'horse' ||
-    a.species === 'cow' ||
-    a.species === 'bear' ||
-    a.species === 'roe_deer';
+  // Standing animals show subtle ground contact hooves/paws unless small crouched rodent/cat resting
+  const showStandLimbs =
+    sp === 'moose' ||
+    sp === 'horse' ||
+    sp === 'cow' ||
+    sp === 'bear' ||
+    sp === 'roe_deer' ||
+    sp === 'wild_boar' ||
+    sp === 'wolf' ||
+    sp === 'dog' ||
+    sp === 'fox' ||
+    sp === 'cat' ||
+    sp === 'sheep';
 
-  if (g === 'stand') {
-    const makeStand = (ax: number, side: -1 | 1, fwdBias: number, isFront: boolean): LimbFootPose => ({
-      hipX: ax,
-      hipY: side * hipLat,
-      kneeX: ax + fwdBias * 0.55,
-      kneeY: side * lerp(hipLat, footLat, 0.55),
-      footX: ax + fwdBias,
-      footY: side * (footLat * 0.96),
-      lift: 0,
-      isFront,
-    });
-    return {
-      fl: makeStand(frontAnchor, -1, halfLen * 0.14, true),
-      fr: makeStand(frontAnchor, 1, halfLen * 0.04, true),
-      bl: makeStand(rearAnchor, -1, -halfLen * 0.12, false),
-      br: makeStand(rearAnchor, 1, -halfLen * 0.03, false),
-      bodyStretch: 1.0,
-      shoulderRoll: 0,
-      pelvisRoll: 0,
-      visible: alwaysShowStanding,
-    };
+  if (collapseT > 0.02 || restT > 0.02) {
+    // Use base standing pose before blending into sternal rest or lateral collapse below
+    sFL = halfLen * 0.08;
+    sFR = -halfLen * 0.04;
+    sBL = -halfLen * 0.08;
+    sBR = halfLen * 0.04;
+  } else if (g === 'stand') {
+    if (a.actionSubstate === 'sitting' && (sp === 'hare' || sp === 'squirrel')) {
+      sFL = -halfLen * 0.08;
+      sFR = -halfLen * 0.08;
+      sBL = halfLen * 0.18;
+      sBR = halfLen * 0.18;
+      bodyStretch = 0.82;
+    } else if (a.actionSubstate === 'stalking') {
+      sFL = halfLen * 0.16;
+      sFR = -halfLen * 0.1;
+      sBL = -halfLen * 0.12;
+      sBR = halfLen * 0.12;
+      bodyStretch = 1.08;
+    } else {
+      sFL = halfLen * 0.1;
+      sFR = -halfLen * 0.02;
+      sBL = -halfLen * 0.08;
+      sBR = halfLen * 0.03;
+    }
   } else if (g === 'walk') {
-    sBL = Math.sin(p) * strideAmp * 0.72;
-    lBL = Math.max(0, Math.cos(p));
-    sFL = Math.sin(p + Math.PI * 0.5) * strideAmp * 0.72;
-    lFL = Math.max(0, Math.cos(p + Math.PI * 0.5));
-    sBR = Math.sin(p + Math.PI) * strideAmp * 0.72;
-    lBR = Math.max(0, Math.cos(p + Math.PI));
-    sFR = Math.sin(p + Math.PI * 1.5) * strideAmp * 0.72;
-    lFR = Math.max(0, Math.cos(p + Math.PI * 1.5));
+    if (sp === 'bear') {
+      // Ursid ipsilateral ambling pace (same-side fore + hind advance nearly together)
+      sFL = Math.sin(p) * strideAmp * 0.72;
+      lFL = Math.max(0, Math.cos(p));
+      sBL = Math.sin(p - 0.35) * strideAmp * 0.72;
+      lBL = Math.max(0, Math.cos(p - 0.35));
+      sFR = Math.sin(p + Math.PI) * strideAmp * 0.72;
+      lFR = Math.max(0, Math.cos(p + Math.PI));
+      sBR = Math.sin(p + Math.PI - 0.35) * strideAmp * 0.72;
+      lBR = Math.max(0, Math.cos(p + Math.PI - 0.35));
+    } else {
+      // Standard quadruped 4-beat lateral sequence walk (BL -> FL -> BR -> FR)
+      sBL = Math.sin(p) * strideAmp * 0.74;
+      lBL = Math.max(0, Math.cos(p));
+      sFL = Math.sin(p + Math.PI * 0.5) * strideAmp * 0.74;
+      lFL = Math.max(0, Math.cos(p + Math.PI * 0.5));
+      sBR = Math.sin(p + Math.PI) * strideAmp * 0.74;
+      lBR = Math.max(0, Math.cos(p + Math.PI));
+      sFR = Math.sin(p + Math.PI * 1.5) * strideAmp * 0.74;
+      lFR = Math.max(0, Math.cos(p + Math.PI * 1.5));
+    }
   } else if (g === 'trot') {
-    sFL = Math.sin(p) * strideAmp * 0.95;
+    // Crisp 2-beat diagonal suspension trot
+    sFL = Math.sin(p) * strideAmp * 0.96;
     lFL = Math.max(0, Math.cos(p));
-    sBR = Math.sin(p) * strideAmp * 0.95;
+    sBR = Math.sin(p) * strideAmp * 0.96;
     lBR = Math.max(0, Math.cos(p));
-    sFR = Math.sin(p + Math.PI) * strideAmp * 0.95;
+    sFR = Math.sin(p + Math.PI) * strideAmp * 0.96;
     lFR = Math.max(0, Math.cos(p + Math.PI));
-    sBL = Math.sin(p + Math.PI) * strideAmp * 0.95;
+    sBL = Math.sin(p + Math.PI) * strideAmp * 0.96;
     lBL = Math.max(0, Math.cos(p + Math.PI));
-    bodyStretch = 1.0 + Math.abs(Math.sin(p)) * 0.04;
+    bodyStretch = 1.0 + Math.abs(Math.sin(p)) * 0.045;
   } else if (g === 'gallop' || g === 'bound') {
     const flex = Math.sin(p);
-    sFL = Math.sin(p) * strideAmp * 1.25;
-    lFL = Math.max(0, Math.cos(p));
-    sFR = Math.sin(p + 0.34) * strideAmp * 1.25;
-    lFR = Math.max(0, Math.cos(p + 0.34));
-    sBL = Math.sin(p + Math.PI) * strideAmp * 1.3;
-    lBL = Math.max(0, Math.cos(p + Math.PI));
-    sBR = Math.sin(p + Math.PI + 0.32) * strideAmp * 1.3;
-    lBR = Math.max(0, Math.cos(p + Math.PI + 0.32));
-    bodyStretch = 1.0 + flex * (g === 'bound' ? 0.16 : 0.11);
+    if (g === 'bound') {
+      // Paired hind & forelimbs over-striding synchronously (hare, squirrel, bounding roe deer)
+      sFL = Math.sin(p) * strideAmp * 1.24;
+      lFL = Math.max(0, Math.cos(p));
+      sFR = Math.sin(p + 0.16) * strideAmp * 1.24;
+      lFR = Math.max(0, Math.cos(p + 0.16));
+      sBL = Math.sin(p + Math.PI * 0.88) * strideAmp * 1.36;
+      lBL = Math.max(0, Math.cos(p + Math.PI * 0.88));
+      sBR = Math.sin(p + Math.PI * 0.94) * strideAmp * 1.36;
+      lBR = Math.max(0, Math.cos(p + Math.PI * 0.94));
+      bodyStretch = 1.0 + flex * 0.16;
+    } else {
+      // Authentic rotary/transverse gallop (BL -> BR -> FL -> FR)
+      sBL = Math.sin(p) * strideAmp * 1.26;
+      lBL = Math.max(0, Math.cos(p));
+      sBR = Math.sin(p + 0.42) * strideAmp * 1.26;
+      lBR = Math.max(0, Math.cos(p + 0.42));
+      sFL = Math.sin(p + Math.PI * 0.95) * strideAmp * 1.28;
+      lFL = Math.max(0, Math.cos(p + Math.PI * 0.95));
+      sFR = Math.sin(p + Math.PI * 1.28) * strideAmp * 1.28;
+      lFR = Math.max(0, Math.cos(p + Math.PI * 1.28));
+      bodyStretch = 1.0 + flex * 0.11;
+    }
   } else if (g === 'limp') {
-    sFL = Math.sin(p) * strideAmp * 0.25;
-    lFL = Math.max(0, Math.cos(p)) * 0.3;
-    sFR = Math.sin(p + Math.PI) * strideAmp * 0.82;
-    lFR = Math.max(0, Math.cos(p + Math.PI));
-    sBL = Math.sin(p + 0.7) * strideAmp * 0.65;
-    lBL = Math.max(0, Math.cos(p + 0.7));
-    sBR = Math.sin(p + Math.PI + 0.4) * strideAmp * 0.72;
-    lBR = Math.max(0, Math.cos(p + Math.PI + 0.4));
-  } else {
-    sFL = Math.sin(p) * strideAmp * 0.85;
-    lFL = 0.6;
-    sFR = Math.sin(p + Math.PI) * strideAmp * 0.85;
-    lFR = 0.6;
-    sBL = Math.sin(p + Math.PI * 0.7) * strideAmp * 0.85;
-    lBL = 0.6;
-    sBR = Math.sin(p + Math.PI * 1.7) * strideAmp * 0.85;
-    lBR = 0.6;
+    const broken = a.anatomy?.brokenLegs?.[0] ?? 0;
+    const gFL = broken === 0 ? 0.18 : 0.82;
+    const gFR = broken === 1 ? 0.18 : 0.82;
+    const gBL = broken === 2 ? 0.18 : 0.78;
+    const gBR = broken === 3 ? 0.18 : 0.78;
+    sFL = Math.sin(p) * strideAmp * gFL;
+    lFL = Math.max(0, Math.cos(p)) * (broken === 0 ? 0.25 : 0.9);
+    sFR = Math.sin(p + Math.PI) * strideAmp * gFR;
+    lFR = Math.max(0, Math.cos(p + Math.PI)) * (broken === 1 ? 0.25 : 0.9);
+    sBL = Math.sin(p + Math.PI * 0.85) * strideAmp * gBL;
+    lBL = Math.max(0, Math.cos(p + Math.PI * 0.85)) * (broken === 2 ? 0.25 : 0.9);
+    sBR = Math.sin(p + Math.PI * 1.85) * strideAmp * gBR;
+    lBR = Math.max(0, Math.cos(p + Math.PI * 1.85)) * (broken === 3 ? 0.25 : 0.9);
+  } else if (g === 'swim') {
+    sFL = Math.sin(p) * strideAmp * 0.9;
+    lFL = 0.75;
+    sFR = Math.sin(p + Math.PI) * strideAmp * 0.9;
+    lFR = 0.75;
+    sBL = Math.sin(p + Math.PI * 0.75) * strideAmp * 0.85;
+    lBL = 0.75;
+    sBR = Math.sin(p + Math.PI * 1.75) * strideAmp * 0.85;
+    lBR = 0.75;
   }
 
   const buildLimb = (
@@ -265,30 +320,128 @@ export function computeQuadrupedLegs(
     side: -1 | 1,
     stride: number,
     lift: number,
-    isFront: boolean
+    isFront: boolean,
+    limbIdx: number
   ): LimbFootPose => {
-    // Forelimbs reach forward (+X), hindlimbs push backward (-X) from beneath the torso!
-    const restBias = isFront ? halfLen * 0.16 : -halfLen * 0.18;
-    const fx = anchorX + restBias + stride;
-    // Slight outward stance only when extended forward/back so feet clear the ribcage naturally
+    const restBias = isFront ? halfLen * 0.16 : -halfLen * 0.17;
+    let fx = anchorX + restBias + stride;
     const reachMag = isFront ? Math.max(0, stride) : Math.max(0, -stride);
-    const fy = side * (footLat + reachMag * 0.08 + lift * halfWid * 0.06);
-    const hx = anchorX + stride * 0.14;
-    const hy = side * hipLat;
-    const kx = lerp(hx, fx, 0.52);
-    const ky = lerp(hy, fy, 0.56);
-    return { hipX: hx, hipY: hy, kneeX: kx, kneeY: ky, footX: fx, footY: fy, lift, isFront };
+    const stalkFlare = a.actionSubstate === 'stalking' ? halfWid * 0.16 : 0;
+    let fy = side * (footLat + stalkFlare + reachMag * 0.08 + lift * halfWid * 0.05);
+    let hx = anchorX + stride * 0.14;
+    let hy = side * hipLat;
+
+    // 3-joint parasagittal anatomy:
+    // Forelimb: shoulder -> elbow (sweeps slightly back-outward) -> carpus (wrist) -> hoof/paw
+    // Hindlimb: hip -> stifle (sweeps forward-outward) -> hock (points back) -> hoof/paw
+    let ex = isFront ? lerp(hx, fx, 0.36) - halfLen * 0.05 : lerp(hx, fx, 0.38) + halfLen * 0.05;
+    let ey = lerp(hy, fy, 0.42) + side * halfWid * 0.08;
+    let kx = isFront ? lerp(hx, fx, 0.68) + halfLen * 0.03 : lerp(hx, fx, 0.70) - halfLen * 0.07;
+    let ky = lerp(hy, fy, 0.76);
+    let isUnderBody = false;
+
+    // --- STERNAL RECUMBENCY (Natural tucked legs under chest & along flanks) ---
+    if (restT > 0.02 && collapseT <= 0.02) {
+      const curlShrink = a.state === 'curled' ? 0.52 : 1.0;
+      const tuckHx = anchorX * 0.92;
+      const tuckHy = side * halfWid * 0.48;
+      // Forelegs fold at elbow -> wrist tucked forward beneath/beside brisket
+      // Hindlegs fold thigh forward -> hock sticking slightly out behind thigh -> hoof forward
+      const foldEx = (isFront ? anchorX - halfLen * 0.06 : anchorX + halfLen * 0.18) * curlShrink;
+      const foldEy = side * halfWid * (isFront ? 0.78 : 0.88) * curlShrink;
+      const foldKx = (isFront ? anchorX + halfLen * 0.18 : anchorX - halfLen * 0.06) * curlShrink;
+      const foldKy = side * halfWid * (isFront ? 0.82 : 0.86) * curlShrink;
+      const foldFx = (isFront ? anchorX + halfLen * 0.28 : anchorX + halfLen * 0.12) * curlShrink;
+      const foldFy = side * halfWid * (isFront ? 0.54 : 0.72) * curlShrink;
+
+      hx = lerp(hx, tuckHx, restT);
+      hy = lerp(hy, tuckHy, restT);
+      ex = lerp(ex, foldEx, restT);
+      ey = lerp(ey, foldEy, restT);
+      kx = lerp(kx, foldKx, restT);
+      ky = lerp(ky, foldKy, restT);
+      fx = lerp(fx, foldFx, restT);
+      fy = lerp(fy, foldFy, restT);
+    }
+
+    // --- ANATOMICAL LATERAL COLLAPSE (Stunned / Dead side-lying pose) ---
+    if (collapseT > 0.02) {
+      const isGroundSide = side === deathSide;
+      const seedJitter = (seededRand(a.seed, limbIdx * 17 + 9) - 0.5) * 0.26;
+      // Alive knocked_down animals twitch/kick weakly with upper-side limbs
+      const kick =
+        a.state === 'knocked_down' && !isGroundSide
+          ? Math.sin((a.strugglePhase ?? 0) + limbIdx * 1.4) * halfLen * 0.12
+          : 0;
+
+      // Ground-side limbs tuck partially under the body; upper-side limbs drape out toward the ground side (deathSide)
+      // because gravity pulls all 4 legs downward onto the ground side when an animal collapses onto its flank!
+      const leanShift = deathSide * halfWid * 0.18;
+      const targetHx = anchorX + (isFront ? 0.02 : -0.02) * halfLen;
+      const targetHy = isGroundSide ? deathSide * halfWid * 0.36 : -deathSide * halfWid * 0.12 + leanShift;
+
+      let targetEx: number, targetEy: number, targetKx: number, targetKy: number, targetFx: number, targetFy: number;
+      if (isGroundSide) {
+        // Under-side limb: pinned & tucked snugly under the ground flank, feet emerging gently
+        isUnderBody = true;
+        targetEx = targetHx + (isFront ? 0.04 : -0.06) * halfLen + seedJitter * halfLen * 0.14;
+        targetEy = deathSide * halfWid * 0.92;
+        targetKx = targetEx + (isFront ? 0.14 : -0.14) * halfLen + seedJitter * halfLen * 0.18;
+        targetKy = deathSide * halfWid * 1.18;
+        targetFx = targetKx + (isFront ? 0.16 : 0.08) * halfLen + seedJitter * halfLen * 0.22;
+        targetFy = deathSide * halfWid * 1.38;
+      } else {
+        // Upper-side limb: emerges over the top ribcage/hip and drapes relaxed down toward ground side
+        const ext = 0.85 + seededRand(a.seed, limbIdx * 31 + 3) * 0.3;
+        targetEx = targetHx + (isFront ? -0.02 : 0.06) * halfLen + kick * 0.25;
+        targetEy = deathSide * halfWid * 0.45;
+        targetKx = targetEx + (isFront ? 0.18 : -0.12) * halfLen * ext + kick * 0.55;
+        targetKy = deathSide * halfWid * (0.98 + seedJitter * 0.22);
+        targetFx = targetKx + (isFront ? 0.18 : 0.12) * halfLen * ext + kick;
+        targetFy = deathSide * halfWid * (1.42 * ext + Math.abs(kick) * 0.08);
+      }
+
+      hx = lerp(hx, targetHx, collapseT);
+      hy = lerp(hy, targetHy, collapseT);
+      ex = lerp(ex, targetEx, collapseT);
+      ey = lerp(ey, targetEy, collapseT);
+      kx = lerp(kx, targetKx, collapseT);
+      ky = lerp(ky, targetKy, collapseT);
+      fx = lerp(fx, targetFx, collapseT);
+      fy = lerp(fy, targetFy, collapseT);
+    }
+
+    return {
+      hipX: hx,
+      hipY: hy,
+      elbowX: ex,
+      elbowY: ey,
+      kneeX: kx,
+      kneeY: ky,
+      footX: fx,
+      footY: fy,
+      lift,
+      isFront,
+      side,
+      isUnderBody,
+    };
   };
 
+  if (collapseT > 0.02) {
+    bodyStretch = lerp(bodyStretch, 1.04 + (a.crushedLevel || 0) * 0.12, collapseT);
+  } else if (restT > 0.02) {
+    bodyStretch = lerp(bodyStretch, a.state === 'curled' ? 0.72 : 0.88, restT);
+  }
+
   return {
-    fl: buildLimb(frontAnchor, -1, sFL, lFL, true),
-    fr: buildLimb(frontAnchor, 1, sFR, lFR, true),
-    bl: buildLimb(rearAnchor, -1, sBL, lBL, false),
-    br: buildLimb(rearAnchor, 1, sBR, lBR, false),
+    fl: buildLimb(frontAnchor, -1, sFL, lFL, true, 0),
+    fr: buildLimb(frontAnchor, 1, sFR, lFR, true, 1),
+    bl: buildLimb(rearAnchor, -1, sBL, lBL, false, 2),
+    br: buildLimb(rearAnchor, 1, sBR, lBR, false, 3),
     bodyStretch,
-    shoulderRoll: ((sFL - sFR) / Math.max(1, strideAmp)) * 0.05,
-    pelvisRoll: ((sBL - sBR) / Math.max(1, strideAmp)) * 0.05,
-    visible: true,
+    shoulderRoll: collapseT > 0.1 || restT > 0.1 ? 0 : ((sFL - sFR) / Math.max(1, strideAmp)) * 0.05,
+    pelvisRoll: collapseT > 0.1 || restT > 0.1 ? 0 : ((sBL - sBR) / Math.max(1, strideAmp)) * 0.05,
+    visible: showStandLimbs || g !== 'stand' || collapseT > 0.05 || restT > 0.05,
   };
 }
 
@@ -342,7 +495,7 @@ export function makeDomeGradient(
 }
 
 // ============================================================================
-// SCULPTED ORGANIC BODY CONTOUR BUILDER
+// SCULPTED ORGANIC BODY CONTOUR BUILDER (With Lateral Collapse Asymmetry)
 // ============================================================================
 
 export interface TorsoProfilePoint {
@@ -354,54 +507,185 @@ export function traceOrganicTorsoPath(
   ctx: CanvasRenderingContext2D,
   profile: TorsoProfilePoint[],
   spineBend: number,
-  halfLen: number
+  halfLen: number,
+  collapseT: number = 0,
+  deathSide: -1 | 1 = 1
 ): void {
   const n = profile.length;
   if (n < 3) return;
 
+  const leanBase = collapseT * deathSide * halfLen * 0.14;
   const bendY = (x: number) => {
     const t = x / Math.max(1, halfLen);
-    return spineBend * (t * t) * halfLen * 0.2;
+    // Natural passive C-curve of spine when collapsed laterally
+    const collapseCurve = collapseT * deathSide * (1 - t * t) * halfLen * 0.09;
+    return spineBend * (t * t) * halfLen * 0.2 + leanBase * 0.45 + collapseCurve;
+  };
+
+  // When collapsed onto deathSide, the ground-side belly swells slightly while the spinal top flattens subtly
+  const topWidthFactor = (s: number) => {
+    if (collapseT <= 0.01) return 1.0;
+    const isBellyEdge = s === deathSide;
+    return lerp(1.0, isBellyEdge ? 1.18 : 0.92, collapseT);
   };
 
   const p0 = profile[0];
   ctx.beginPath();
   ctx.moveTo(p0.x, bendY(p0.x));
 
+  const wTop = (w: number) => w * topWidthFactor(-1);
+  const wBot = (w: number) => w * topWidthFactor(1);
+
   for (let i = 0; i < n - 1; i++) {
     const a = profile[i];
     const b = profile[i + 1];
     const mx = (a.x + b.x) * 0.5;
-    const my = bendY(mx) - (a.w + b.w) * 0.5;
+    const my = bendY(mx) - wTop((a.w + b.w) * 0.5);
     if (i === 0) {
-      ctx.quadraticCurveTo(a.x, bendY(a.x) - b.w * 0.58, mx, my);
+      ctx.quadraticCurveTo(a.x, bendY(a.x) - wTop(b.w * 0.58), mx, my);
     } else {
-      ctx.quadraticCurveTo(a.x, bendY(a.x) - a.w, mx, my);
+      ctx.quadraticCurveTo(a.x, bendY(a.x) - wTop(a.w), mx, my);
     }
   }
   const last = profile[n - 1];
   const prev = profile[n - 2];
-  ctx.quadraticCurveTo(prev.x, bendY(prev.x) - prev.w, last.x, bendY(last.x));
+  ctx.quadraticCurveTo(prev.x, bendY(prev.x) - wTop(prev.w), last.x, bendY(last.x));
 
   ctx.quadraticCurveTo(
     prev.x,
-    bendY(prev.x) + prev.w,
+    bendY(prev.x) + wBot(prev.w),
     (prev.x + last.x) * 0.5,
-    bendY((prev.x + last.x) * 0.5) + (prev.w + last.w) * 0.5
+    bendY((prev.x + last.x) * 0.5) + wBot((prev.w + last.w) * 0.5)
   );
   for (let i = n - 2; i >= 1; i--) {
     const curr = profile[i];
     const next = profile[i - 1];
     const mx = (curr.x + next.x) * 0.5;
-    const my = bendY(mx) + (curr.w + next.w) * 0.5;
-    ctx.quadraticCurveTo(curr.x, bendY(curr.x) + curr.w, mx, my);
+    const my = bendY(mx) + wBot((curr.w + next.w) * 0.5);
+    ctx.quadraticCurveTo(curr.x, bendY(curr.x) + wBot(curr.w), mx, my);
   }
-  ctx.quadraticCurveTo(p0.x, bendY(p0.x) + profile[1].w * 0.58, p0.x, bendY(p0.x));
+  ctx.quadraticCurveTo(p0.x, bendY(p0.x) + wBot(profile[1].w * 0.58), p0.x, bendY(p0.x));
   ctx.closePath();
 }
 
 // ============================================================================
-// ARTICULATED TAPERED SEGMENT & PARASAGITTAL LIMBS
+// WATER WAKE RIPPLES, BLOOD POOLING & MUSCLE RELIEF
+// ============================================================================
+
+export function drawWaterWakeRipples(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
+  const depth = r.a.waterDepth ?? 0;
+  if (depth < 0.14 && !r.isSwimming) return;
+  const spd = Math.hypot(r.a.vx, r.a.vy);
+  const pulse = (r.nowSec * 1.4 + r.a.seed * 0.17) % 1;
+  const baseRx = r.halfLen * (r.isSwimming ? 1.08 : 0.72);
+  const baseRy = r.halfWid * (r.isSwimming ? 1.45 : 1.05);
+
+  ctx.save();
+  ctx.strokeStyle = `rgba(219, 234, 254, ${(0.32 * (1 - pulse * 0.6)).toFixed(2)})`;
+  ctx.lineWidth = 0.45;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, baseRx * (0.9 + pulse * 0.35), baseRy * (0.9 + pulse * 0.4), 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (spd > 12) {
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.28)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(r.halfLen * 0.55, 0);
+    ctx.lineTo(-r.halfLen * 1.15, -r.halfWid * 1.4);
+    ctx.moveTo(r.halfLen * 0.55, 0);
+    ctx.lineTo(-r.halfLen * 1.15, r.halfWid * 1.4);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawDownedBloodPool(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
+  const { a, halfLen, halfWid, deathSide, collapseT } = r;
+  const bloodLoss = a.anatomy?.bloodLoss ?? 0;
+  if (!r.isDead && a.injuryLevel <= 0.42 && bloodLoss <= 3) return;
+  const spread = clamp(0.45 + collapseT * 0.55 + Math.min(0.4, bloodLoss * 0.025), 0.35, 1.35);
+
+  const poolGrad = ctx.createRadialGradient(
+    -halfLen * 0.04,
+    deathSide * halfWid * 0.2,
+    halfWid * 0.08,
+    -halfLen * 0.04,
+    deathSide * halfWid * 0.2,
+    halfLen * 0.82 * spread
+  );
+  poolGrad.addColorStop(0, 'rgba(69, 10, 10, 0.78)');
+  poolGrad.addColorStop(0.55, 'rgba(127, 29, 29, 0.52)');
+  poolGrad.addColorStop(1, 'rgba(127, 29, 29, 0)');
+  ctx.fillStyle = poolGrad;
+  ctx.beginPath();
+  ctx.ellipse(
+    -halfLen * 0.04,
+    deathSide * halfWid * 0.22,
+    halfLen * 0.76 * spread,
+    halfWid * 0.96 * spread,
+    0.2 * deathSide,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+}
+
+export function drawAnatomicalMuscleRelief(
+  ctx: CanvasRenderingContext2D,
+  r: AnimalRenderContext,
+  scapulaScale: number = 1.0,
+  croupScale: number = 1.0
+): void {
+  const { halfLen, halfWid, stretch, highlightCol, deepShadow, sunLX, sunLY, collapseT, deathSide } = r;
+  const shRoll = r.legs.shoulderRoll;
+  const pelRoll = r.legs.pelvisRoll;
+
+  // Dynamic gliding shoulder blades (scapulae)
+  if (scapulaScale > 0) {
+    const sx = halfLen * 0.32 * stretch;
+    const syOff = halfWid * 0.34;
+    for (const s of [-1, 1]) {
+      const shiftX = s === -1 ? shRoll * halfLen * 0.35 : -shRoll * halfLen * 0.35;
+      const lit = (s * sunLY) >= 0 ? highlightCol : deepShadow;
+      const alp = (s * sunLY) >= 0 ? 0.22 : 0.16;
+      ctx.fillStyle = rgbaColor(lit, alp * scapulaScale);
+      ctx.beginPath();
+      ctx.ellipse(sx + shiftX, s * syOff, halfLen * 0.18, halfWid * 0.26, s * -0.18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Muscular pelvic croup & thigh domes
+  if (croupScale > 0) {
+    const px = -halfLen * 0.45 * stretch;
+    const pyOff = halfWid * 0.32;
+    for (const s of [-1, 1]) {
+      const shiftX = s === -1 ? pelRoll * halfLen * 0.35 : -pelRoll * halfLen * 0.35;
+      const lit = (s * sunLY + -sunLX * 0.2) >= 0 ? highlightCol : deepShadow;
+      const alp = (s * sunLY) >= 0 ? 0.24 : 0.18;
+      ctx.fillStyle = rgbaColor(lit, alp * croupScale);
+      ctx.beginPath();
+      ctx.ellipse(px + shiftX, s * pyOff, halfLen * 0.21, halfWid * 0.3, s * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Subtle ribcage arch & spinal ridge shadow when collapsed laterally
+  if (collapseT > 0.15) {
+    ctx.fillStyle = rgbaColor(highlightCol, 0.2 * collapseT);
+    ctx.beginPath();
+    ctx.ellipse(halfLen * 0.04, -deathSide * halfWid * 0.18, halfLen * 0.42, halfWid * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgbaColor(deepShadow, 0.26 * collapseT);
+    ctx.beginPath();
+    ctx.ellipse(0, deathSide * halfWid * 0.56, halfLen * 0.58, halfWid * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// ============================================================================
+// ARTICULATED 3-JOINT TAPERED LIMBS
 // ============================================================================
 
 export function drawTaperedLimbSegment(
@@ -456,6 +740,9 @@ export interface LimbDrawOptions {
   footRadius: number;
   terminalStyle: FootTerminalStyle;
   detailZoom: boolean;
+  collapseT?: number;
+  restT?: number;
+  deathSide?: -1 | 1;
 }
 
 export function drawArticulatedLimbs(
@@ -464,49 +751,81 @@ export function drawArticulatedLimbs(
   opts: LimbDrawOptions
 ): void {
   if (!legs.visible) return;
-  const list: LimbFootPose[] = [legs.bl, legs.br, legs.fl, legs.fr];
-  const upperShadow = shadeColor(opts.upperColor, 0.72);
-  const lowerShadow = shadeColor(opts.lowerColor, 0.76);
+  const collapseT = opts.collapseT ?? 0;
+  const restT = opts.restT ?? 0;
+  const deathSide = opts.deathSide ?? 1;
+
+  // Draw ground-side limbs first so upper-side limbs layer naturally over them when collapsed
+  const ordered: LimbFootPose[] = collapseT > 0.1
+    ? [legs.bl, legs.br, legs.fl, legs.fr].sort((a, b) => Number(b.isUnderBody) - Number(a.isUnderBody))
+    : [legs.bl, legs.br, legs.fl, legs.fr];
+
+  const upperShadow = shadeColor(opts.upperColor, 0.7);
+  const lowerShadow = shadeColor(opts.lowerColor, 0.75);
+  const elbowRadius = lerp(opts.upperRadius, opts.kneeRadius, 0.52);
 
   for (let i = 0; i < 4; i++) {
-    const f = list[i];
-    // Ground contact shadow beneath planted foot
-    const aoAlpha = clamp(0.28 - f.lift * 0.2, 0.04, 0.3);
+    const f = ordered[i];
+    const s = 1 + f.lift * 0.06;
+    const dimFactor = f.isUnderBody ? 0.82 : 1.0;
+
+    // Ground contact shadow beneath planted or resting foot
+    const aoAlpha = clamp((0.28 - f.lift * 0.2) * (1 - collapseT * 0.35), 0.04, 0.3);
     ctx.fillStyle = `rgba(6, 12, 10, ${aoAlpha.toFixed(2)})`;
     ctx.beginPath();
-    ctx.ellipse(f.footX + 0.15, f.footY, opts.footRadius * 1.45, opts.footRadius * 1.1, 0, 0, Math.PI * 2);
+    ctx.ellipse(f.footX + 0.15, f.footY, opts.footRadius * 1.4, opts.footRadius * 1.08, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const s = 1 + f.lift * 0.06;
-
-    // Upper limb emerging from under body flank
+    // Segment 1: Hip / Scapula -> Elbow / Stifle
     drawTaperedLimbSegment(
       ctx,
       f.hipX,
       f.hipY,
       opts.upperRadius * s,
-      f.kneeX,
-      f.kneeY,
-      opts.kneeRadius * s,
-      upperShadow
+      f.elbowX,
+      f.elbowY,
+      elbowRadius * s,
+      f.isUnderBody ? upperShadow : shadeColor(opts.upperColor, 0.78 * dimFactor)
     );
     drawTaperedLimbSegment(
       ctx,
       f.hipX,
       f.hipY,
       opts.upperRadius * 0.76 * s,
-      f.kneeX,
-      f.kneeY,
-      opts.kneeRadius * 0.76 * s,
-      opts.upperColor
+      f.elbowX,
+      f.elbowY,
+      elbowRadius * 0.76 * s,
+      f.isUnderBody ? upperShadow : opts.upperColor
     );
 
-    // Lower cannon/forearm segment
+    // Segment 2: Elbow / Stifle -> Carpus / Hock
+    drawTaperedLimbSegment(
+      ctx,
+      f.elbowX,
+      f.elbowY,
+      elbowRadius * 0.94 * s,
+      f.kneeX,
+      f.kneeY,
+      opts.kneeRadius * s,
+      lowerShadow
+    );
+    drawTaperedLimbSegment(
+      ctx,
+      f.elbowX,
+      f.elbowY,
+      elbowRadius * 0.7 * s,
+      f.kneeX,
+      f.kneeY,
+      opts.kneeRadius * 0.74 * s,
+      f.isUnderBody ? lowerShadow : mixColor(opts.upperColor, opts.lowerColor, 0.55)
+    );
+
+    // Segment 3: Carpus / Hock -> Foot (Cannon / Metatarsus)
     drawTaperedLimbSegment(
       ctx,
       f.kneeX,
       f.kneeY,
-      opts.kneeRadius * 0.9 * s,
+      opts.kneeRadius * 0.88 * s,
       f.footX,
       f.footY,
       opts.footRadius * 0.82 * s,
@@ -516,16 +835,19 @@ export function drawArticulatedLimbs(
       ctx,
       f.kneeX,
       f.kneeY,
-      opts.kneeRadius * 0.68 * s,
+      opts.kneeRadius * 0.66 * s,
       f.footX,
       f.footY,
       opts.footRadius * 0.64 * s,
-      opts.lowerColor
+      f.isUnderBody ? lowerShadow : opts.lowerColor
     );
 
-    // Foot terminal always faces generally FORWARD (+X) like real parasagittal hooves/paws!
+    // Foot terminal orientation: forward (+X) when standing/walking, relaxed toward limb vector when collapsed
     const fr = opts.footRadius * s;
-    const footYaw = clamp((f.footY - f.kneeY) * 0.06, -0.22, 0.22);
+    const standYaw = clamp((f.footY - f.kneeY) * 0.06, -0.22, 0.22);
+    const collapseYaw = Math.atan2(f.footY - f.kneeY, f.footX - f.kneeX) * 0.72 + deathSide * 0.22;
+    const restYaw = f.side * -0.18;
+    const footYaw = collapseT > 0.05 ? lerp(standYaw, collapseYaw, collapseT) : lerp(standYaw, restYaw, restT);
 
     ctx.save();
     ctx.translate(f.footX, f.footY);
@@ -597,7 +919,7 @@ export function drawArticulatedLimbs(
 }
 
 // ============================================================================
-// FINE DIRECTIONAL FUR & ANATOMICAL MUSCLE TEXTURE HELPERS
+// FINE DIRECTIONAL FUR & DORSAL SPINE HELPERS
 // ============================================================================
 
 export function drawFurTextureStrokes(
@@ -615,7 +937,6 @@ export function drawFurTextureStrokes(
   ctx.lineCap = 'round';
   ctx.lineWidth = strokeWidth;
 
-  // Soft under-fur grain
   ctx.strokeStyle = darkCol;
   ctx.beginPath();
   for (let i = 0; i < count; i++) {
@@ -624,7 +945,6 @@ export function drawFurTextureStrokes(
     const x = rx * halfLen;
     const bend = spineBend * (rx * rx) * halfLen * 0.2;
     const y = ry * halfWid + bend;
-    // Hair flows naturally backward & slightly outward down flanks
     const ang = Math.PI + ry * 0.26 + (seededRand(seed, i * 3 + 13) - 0.5) * 0.22;
     const len = strokeLen * (0.65 + seededRand(seed, i * 5 + 7) * 0.6);
     ctx.moveTo(x, y);
@@ -632,7 +952,6 @@ export function drawFurTextureStrokes(
   }
   ctx.stroke();
 
-  // Delicate sun-lit guard hairs along dorsal mantle
   ctx.strokeStyle = lightCol;
   ctx.lineWidth = strokeWidth * 0.85;
   ctx.beginPath();
@@ -675,14 +994,9 @@ export function drawDorsalSpineHighlight(
 }
 
 // ============================================================================
-// REALISTIC TOP-DOWN HEAD ANATOMY: BROW-TUCKED EYES, EARS, NOSES, ANTLERS
+// REALISTIC TOP-DOWN HEAD ANATOMY: EYES (ALIVE / STUNNED / DEAD), EARS, NOSES, ANTLERS
 // ============================================================================
 
-/**
- * Draws realistic top-down mammalian eyes: sleek lateral dark almond shapes tucked under
- * the supraorbital brow ridge (never oversized cartoon round eyes!), with a subtle wet corneal glint
- * and vivid nocturnal tapetum lucidum eye-shine when illuminated by headlights.
- */
 export function drawAnatomicalEyes(
   ctx: CanvasRenderingContext2D,
   eyeX: number,
@@ -691,33 +1005,44 @@ export function drawAnatomicalEyes(
   irisColor: string,
   eyeShineIntensity: number,
   eyeShineColor: string,
-  detailZoom: boolean
+  detailZoom: boolean,
+  isDead: boolean = false,
+  isStunned: boolean = false
 ): void {
   const rx = eyeSize * 0.92;
   const ry = eyeSize * 0.52;
 
   for (const s of [-1, 1]) {
     const ey = s * eyeYOffset;
-    // Subtle dark orbital socket / brow crease
+    if (isDead) {
+      // Closed lifeless eye slit (zero corneal glint, zero tapetum shine)
+      ctx.strokeStyle = '#0c0a09';
+      ctx.lineWidth = Math.max(0.28, eyeSize * 0.42);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(eyeX - rx * 0.72, ey);
+      ctx.quadraticCurveTo(eyeX, ey + s * ry * 0.25, eyeX + rx * 0.75, ey);
+      ctx.stroke();
+      continue;
+    }
+
     ctx.fillStyle = 'rgba(12, 10, 9, 0.55)';
     ctx.beginPath();
     ctx.ellipse(eyeX, ey, rx * 1.25, ry * 1.32, s * 0.28, 0, Math.PI * 2);
     ctx.fill();
 
-    // Glossy dark almond eye peeking from beneath brow
+    const lidScale = isStunned ? 0.55 : 1.0;
     ctx.fillStyle = '#0d0b0a';
     ctx.beginPath();
-    ctx.ellipse(eyeX + rx * 0.08, ey + s * ry * 0.14, rx, ry, s * 0.26, 0, Math.PI * 2);
+    ctx.ellipse(eyeX + rx * 0.08, ey + s * ry * 0.14, rx, ry * lidScale, s * 0.26, 0, Math.PI * 2);
     ctx.fill();
 
-    if (detailZoom && eyeSize >= 0.34) {
-      // Subtle muted iris tint at outer rim
+    if (detailZoom && eyeSize >= 0.34 && !isStunned) {
       ctx.fillStyle = rgbaColor(irisColor, 0.58);
       ctx.beginPath();
       ctx.ellipse(eyeX + rx * 0.14, ey + s * ry * 0.18, rx * 0.58, ry * 0.58, s * 0.26, 0, Math.PI * 2);
       ctx.fill();
 
-      // Tiny crisp wet corneal reflection pinpoint
       ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
       ctx.beginPath();
       ctx.arc(eyeX + rx * 0.32, ey + s * ry * 0.05, Math.max(0.11, eyeSize * 0.22), 0, Math.PI * 2);
@@ -725,8 +1050,7 @@ export function drawAnatomicalEyes(
     }
   }
 
-  // Nocturnal Tapetum Lucidum Eye-Shine in car headlights
-  if (eyeShineIntensity > 0.08) {
+  if (!isDead && !isStunned && eyeShineIntensity > 0.08) {
     ctx.save();
     const alpha = clamp(eyeShineIntensity, 0, 0.96);
     for (const s of [-1, 1]) {
@@ -752,9 +1076,10 @@ export function drawWetNose(
   rx: number,
   ry: number,
   color: string,
-  detailZoom: boolean
+  detailZoom: boolean,
+  isDead: boolean = false
 ): void {
-  ctx.fillStyle = color;
+  ctx.fillStyle = isDead ? mixColor(color, '#3f3f46', 0.35) : color;
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -766,16 +1091,17 @@ export function drawWetNose(
     ctx.ellipse(x + rx * 0.1, y + ry * 0.42, rx * 0.28, ry * 0.17, -0.25, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(x - rx * 0.15, y - ry * 0.12, rx * 0.3, ry * 0.18, -0.2, 0, Math.PI * 2);
-    ctx.fill();
+    if (!isDead) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(x - rx * 0.15, y - ry * 0.12, rx * 0.3, ry * 0.18, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
 /**
- * Draws anatomically angled top-down mammalian ears.
- * `sweepAngle`: 0 = pointing straight forward (+X), PI/2 = sideways, ~2.0..2.75 = swept naturally back-and-out!
+ * Draws anatomically angled top-down mammalian ears with independent L/R ear flicks and ground-drape when collapsed.
  */
 export function drawSculptedEars(
   ctx: CanvasRenderingContext2D,
@@ -787,14 +1113,20 @@ export function drawSculptedEars(
   outerColor: string,
   innerColor: string,
   tipColor: string | null,
-  detailZoom: boolean
+  detailZoom: boolean,
+  twitchL: number = 0,
+  twitchR: number = 0,
+  collapseT: number = 0,
+  deathSide: -1 | 1 = 1
 ): void {
-  for (const s of [-1, 1]) {
+  for (const s of [-1, 1] as const) {
+    const twitch = s === -1 ? twitchL : twitchR;
+    // Ground-side ear flattens subtly against dirt; upper ear drapes slightly outward
+    const drape = collapseT * (s === deathSide ? 0.35 : -0.22);
     ctx.save();
     ctx.translate(baseX, s * baseYOffset);
-    ctx.rotate(s * sweepAngle);
+    ctx.rotate(s * (sweepAngle + twitch + drape));
 
-    // Subtle grounding shadow beneath ear pinna
     ctx.fillStyle = 'rgba(10, 8, 6, 0.24)';
     ctx.beginPath();
     ctx.moveTo(-0.15, -s * width * 0.38);
@@ -803,7 +1135,6 @@ export function drawSculptedEars(
     ctx.closePath();
     ctx.fill();
 
-    // Outer furred pinna
     ctx.fillStyle = outerColor;
     ctx.beginPath();
     ctx.moveTo(0, -s * width * 0.4);
@@ -812,7 +1143,6 @@ export function drawSculptedEars(
     ctx.closePath();
     ctx.fill();
 
-    // Soft shaded inner concave ear groove
     if (detailZoom) {
       ctx.fillStyle = rgbaColor(innerColor, 0.72);
       ctx.beginPath();
@@ -871,7 +1201,6 @@ export function drawMooseAntlers(
   ctx.translate(x, y);
 
   for (const s of [-1, 1]) {
-    // Subtle drop shadow onto head/neck
     ctx.fillStyle = 'rgba(10, 8, 6, 0.22)';
     ctx.beginPath();
     ctx.moveTo(-0.35, s * 1.25);
@@ -943,7 +1272,6 @@ export function drawRoeAntlers(
   ctx.lineCap = 'round';
 
   for (const s of [-1, 1]) {
-    // Dark rough pearled main beam sweeping gracefully back-and-out
     ctx.strokeStyle = '#735e48';
     ctx.lineWidth = 0.82;
     ctx.beginPath();
@@ -951,7 +1279,6 @@ export function drawRoeAntlers(
     ctx.quadraticCurveTo(-span * 0.3, s * span * 0.34, -span * 0.72, s * span * 0.68);
     ctx.stroke();
 
-    // Forward brow tine + rear top point with polished bone tips
     ctx.strokeStyle = '#d4c6b0';
     ctx.lineWidth = 0.58;
     ctx.beginPath();
@@ -988,28 +1315,32 @@ export function drawAnatomicalGroundShadow(
   const halfWid = a.bodyWidth * 0.5;
   const isDowned = a.state === 'dead' || a.state === 'knocked_down';
   const isResting = a.state === 'resting' || a.state === 'curled';
+  const collapseT = isDowned ? clamp(a.collapseProgress ?? 1, 0, 1) : 0;
+  const restT = isResting ? clamp(a.postureProgress ?? 1, 0, 1) : 0;
+  const deathSide = (a.deathSide || 1) < 0 ? -1 : 1;
 
   let heightPx = halfWid * 1.05;
   if (a.species === 'moose' || a.species === 'horse') heightPx = halfLen * 0.42;
   else if (a.species === 'cow' || a.species === 'bear') heightPx = halfLen * 0.34;
   else if (a.species === 'roe_deer' || a.species === 'wolf') heightPx = halfLen * 0.32;
   else if (a.species === 'hedgehog' || a.species === 'squirrel') heightPx = halfWid * 0.65;
-  if (isDowned || isResting) heightPx *= 0.24;
+  heightPx *= lerp(1.0, 0.2, Math.max(collapseT, restT));
 
   const baseAlpha = clamp((0.36 - alt * 0.012) * (1.0 - nightAlpha * 0.82), 0.06, 0.38);
 
-  // 1. Soft ground-contact AO directly underneath the body
+  // 1. Soft ground-contact AO directly underneath the body (shifts slightly with lateral collapse)
   ctx.save();
   ctx.translate(a.x, a.y);
   ctx.rotate(a.angle);
-  const aoAlpha = clamp(baseAlpha * (isDowned ? 0.95 : 0.76) * (1 - alt * 0.04), 0.04, 0.34);
-  const aoGrad = ctx.createRadialGradient(0, 0, halfWid * 0.18, 0, 0, Math.max(halfLen, halfWid) * 1.06);
+  const aoShiftY = collapseT * deathSide * halfWid * 0.22;
+  const aoAlpha = clamp(baseAlpha * lerp(0.76, 1.0, collapseT) * (1 - alt * 0.04), 0.04, 0.36);
+  const aoGrad = ctx.createRadialGradient(0, aoShiftY, halfWid * 0.18, 0, aoShiftY, Math.max(halfLen, halfWid) * 1.12);
   aoGrad.addColorStop(0, `rgba(6, 12, 10, ${aoAlpha.toFixed(3)})`);
   aoGrad.addColorStop(0.68, `rgba(6, 12, 10, ${(aoAlpha * 0.46).toFixed(3)})`);
   aoGrad.addColorStop(1, 'rgba(6, 12, 10, 0)');
   ctx.fillStyle = aoGrad;
   ctx.beginPath();
-  ctx.ellipse(0, 0, halfLen * 1.02, halfWid * 1.1, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, aoShiftY, halfLen * 1.04, halfWid * (1.1 + collapseT * 0.32), 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
@@ -1028,11 +1359,11 @@ export function drawAnatomicalGroundShadow(
   if (a.state === 'curled') {
     ctx.arc(0, 0, halfWid * 1.06 * shrink, 0, Math.PI * 2);
   } else {
-    ctx.ellipse(0, 0, halfLen * 0.9 * shrink, halfWid * 0.92 * shrink, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, aoShiftY * 0.8, halfLen * 0.9 * shrink, halfWid * (0.92 + collapseT * 0.2) * shrink, 0, 0, Math.PI * 2);
   }
   ctx.fill();
 
-  if (!isDowned && !isResting && a.species !== 'hedgehog') {
+  if (collapseT < 0.5 && restT < 0.5 && a.species !== 'hedgehog') {
     ctx.beginPath();
     const headExtend =
       a.species === 'moose' || a.species === 'horse' || a.species === 'roe_deer'
@@ -1055,153 +1386,6 @@ export function drawAnatomicalGroundShadow(
       ctx.ellipse(headExtend * 0.94 * shrink, halfWid * 1.12, halfWid * 0.5, halfWid * 0.9, -0.25, 0, Math.PI * 2);
       ctx.fill();
     }
-  }
-  ctx.restore();
-}
-
-// ============================================================================
-// SPECIES-AWARE DOWNED / DEAD LATERAL ANATOMY
-// ============================================================================
-
-export function drawSpeciesDownedPosture(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
-  const { a, halfLen, halfWid, baseCol, secCol, bellyCol, accentCol, deepShadow, highlightCol, detailZoom, isWinter } = r;
-  const side = a.deathSide || 1;
-  const flat = 1.0 + (a.crushedLevel || 0) * 0.26;
-
-  if (a.state === 'dead' || a.injuryLevel > 0.52) {
-    const poolGrad = ctx.createRadialGradient(
-      -halfLen * 0.04,
-      side * halfWid * 0.15,
-      halfWid * 0.1,
-      -halfLen * 0.04,
-      side * halfWid * 0.15,
-      halfLen * 0.78
-    );
-    poolGrad.addColorStop(0, 'rgba(78, 8, 12, 0.72)');
-    poolGrad.addColorStop(0.55, 'rgba(112, 16, 20, 0.48)');
-    poolGrad.addColorStop(1, 'rgba(112, 16, 20, 0)');
-    ctx.fillStyle = poolGrad;
-    ctx.beginPath();
-    ctx.ellipse(-halfLen * 0.04, side * halfWid * 0.18, halfLen * 0.78, halfWid * 0.94, 0.22 * side, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const legCol = a.species === 'moose' ? '#b8a898' : a.species === 'fox' ? '#1c1917' : secCol;
-  const legR = Math.max(0.8, halfWid * 0.17);
-  const legPairs = [
-    { hx: halfLen * 0.36, kx: halfLen * 0.48, ky: side * halfWid * 0.95, fx: halfLen * 0.62, fy: side * halfWid * 1.46 },
-    { hx: halfLen * 0.24, kx: halfLen * 0.3, ky: side * halfWid * 0.85, fx: halfLen * 0.36, fy: side * halfWid * 1.32 },
-    { hx: -halfLen * 0.36, kx: -halfLen * 0.52, ky: side * halfWid * 0.96, fx: -halfLen * 0.62, fy: side * halfWid * 1.44 },
-    { hx: -halfLen * 0.46, kx: -halfLen * 0.62, ky: side * halfWid * 0.82, fx: -halfLen * 0.78, fy: side * halfWid * 1.22 },
-  ];
-  for (let i = 0; i < legPairs.length; i++) {
-    const lp = legPairs[i];
-    drawTaperedLimbSegment(ctx, lp.hx, side * halfWid * 0.28, legR * 1.15, lp.kx, lp.ky, legR * 0.85, shadeColor(legCol, 0.8));
-    drawTaperedLimbSegment(ctx, lp.kx, lp.ky, legR * 0.82, lp.fx, lp.fy, legR * 0.62, legCol);
-    ctx.fillStyle = '#14110f';
-    ctx.beginPath();
-    ctx.arc(lp.fx, lp.fy, legR * 0.68, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  if (a.species === 'fox' || a.species === 'wolf' || a.species === 'cat' || a.species === 'horse' || a.species === 'dog' || a.species === 'squirrel') {
-    const tLen = a.species === 'fox' || a.species === 'cat' || a.species === 'squirrel' ? halfLen * 0.75 : halfLen * 0.52;
-    const tRad = a.species === 'fox' || a.species === 'squirrel' ? halfWid * 0.44 : halfWid * 0.22;
-    drawTaperedLimbSegment(ctx, -halfLen * 0.72, 0, tRad * 0.7, -halfLen * 0.72 - tLen, -side * halfWid * 0.38, tRad * 0.48, a.species === 'horse' ? accentCol : baseCol);
-    if (a.species === 'fox') {
-      ctx.fillStyle = '#f8fafc';
-      ctx.beginPath();
-      ctx.ellipse(-halfLen * 0.72 - tLen * 0.9, -side * halfWid * 0.34, tRad * 0.72, tRad * 0.45, 0.3 * side, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  const torsoGrad = makeVolumetricGradient(ctx, 0, 0, halfWid * 1.15, r.sunLX, r.sunLY, highlightCol, baseCol, deepShadow);
-  ctx.fillStyle = torsoGrad;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, halfLen * 0.84 * flat, halfWid * 0.94 * flat, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.ellipse(0, 0, halfLen * 0.84 * flat, halfWid * 0.94 * flat, 0, 0, Math.PI * 2);
-  ctx.clip();
-
-  ctx.fillStyle = rgbaColor(bellyCol, 0.6);
-  ctx.beginPath();
-  ctx.ellipse(0, side * halfWid * 0.55, halfLen * 0.64 * flat, halfWid * 0.52 * flat, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (a.coat.pattern === 'piebald' || a.coat.pattern === 'spotted' || a.coat.pattern === 'calico') {
-    ctx.fillStyle = secCol;
-    for (let p = 0; p < 3; p++) {
-      const px = (seededRand(a.seed, p * 4 + 1) - 0.5) * halfLen * 1.1;
-      const py = (seededRand(a.seed, p * 4 + 2) - 0.5) * halfWid * 1.1;
-      ctx.beginPath();
-      ctx.ellipse(px, py, halfLen * 0.25, halfWid * 0.38, seededRand(a.seed, p + 9) * 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else {
-    ctx.fillStyle = rgbaColor(secCol, 0.48);
-    ctx.beginPath();
-    ctx.ellipse(-halfLen * 0.05, -side * halfWid * 0.32, halfLen * 0.62 * flat, halfWid * 0.45 * flat, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  if (detailZoom) {
-    drawFurTextureStrokes(
-      ctx,
-      a.seed,
-      halfLen * 0.8,
-      halfWid * 0.85,
-      rgbaColor(highlightCol, 0.24),
-      rgbaColor(deepShadow, 0.28),
-      16,
-      Math.max(1.0, halfLen * 0.12),
-      Math.max(0.28, halfWid * 0.055)
-    );
-  }
-  ctx.restore();
-
-  ctx.save();
-  ctx.translate(halfLen * 0.66 * flat, side * halfWid * 0.12);
-  ctx.rotate(side * 0.36);
-
-  const headRx = Math.max(2.0, halfLen * 0.25);
-  const headRy = Math.max(1.5, halfWid * 0.42);
-  ctx.fillStyle = makeDomeGradient(ctx, headRx * 0.6, 0, headRx * 1.1, r.sunLX, r.sunLY, highlightCol, baseCol, deepShadow);
-  ctx.beginPath();
-  ctx.ellipse(headRx * 0.65, 0, headRx, headRy, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = secCol;
-  ctx.beginPath();
-  ctx.ellipse(headRx * 0.1, -side * headRy * 0.85, headRx * 0.45, headRy * 0.35, -side * 0.4, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = '#0c0a09';
-  ctx.lineWidth = Math.max(0.32, headRy * 0.12);
-  ctx.beginPath();
-  ctx.moveTo(headRx * 0.65, -side * headRy * 0.32);
-  ctx.lineTo(headRx * 1.05, -side * headRy * 0.24);
-  ctx.stroke();
-
-  drawWetNose(ctx, headRx * 1.55, 0, Math.max(0.5, headRx * 0.2), Math.max(0.45, headRy * 0.34), accentCol, detailZoom);
-
-  if (a.hasAntlers && a.species === 'moose' && !isWinter) {
-    drawMooseAntlers(ctx, headRx * 0.15, 0, halfWid * 1.45, detailZoom);
-  } else if (a.hasAntlers && a.species === 'roe_deer' && !isWinter) {
-    drawRoeAntlers(ctx, headRx * 0.15, 0, halfWid * 0.95, detailZoom);
-  } else if (a.hasHorns && a.species === 'cow') {
-    ctx.strokeStyle = '#e7dec8';
-    ctx.lineWidth = 1.15;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(headRx * 0.1, -headRy * 0.75);
-    ctx.quadraticCurveTo(headRx * 0.4, -headRy * 1.55, headRx * 1.05, -headRy * 1.45);
-    ctx.moveTo(headRx * 0.1, headRy * 0.75);
-    ctx.quadraticCurveTo(headRx * 0.4, headRy * 1.55, headRx * 1.05, headRy * 1.45);
-    ctx.stroke();
   }
   ctx.restore();
 }

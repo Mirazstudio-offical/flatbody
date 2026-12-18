@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-/** Procedural high-detail top-down models for all 9 wild fauna species. */
+/** Procedural ultra-detailed top-down 2.5D anatomical models for all 9 wild fauna species. */
 import {
   AnimalRenderContext,
+  clamp,
   drawAnatomicalEyes,
+  drawAnatomicalMuscleRelief,
   drawArticulatedLimbs,
   drawDorsalSpineHighlight,
   drawFurTextureStrokes,
@@ -12,6 +14,7 @@ import {
   drawTaperedLimbSegment,
   drawWetNose,
   drawWhiskers,
+  lerp,
   makeDomeGradient,
   makeVolumetricGradient,
   mixColor,
@@ -26,23 +29,35 @@ import {
 // 1. MOOSE (ЛОСЬ) — Towering forest giant, humped withers, pale stockings, palmate antlers
 // ============================================================================
 export function drawMoose(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
-  const { a, halfLen, halfWid, baseCol, secCol, bellyCol, accentCol, deepShadow, highlightCol, rimCol, sunLX, sunLY, stretch, breath, spineBend, tailWag, headDrop, detailZoom, isWinter } = r;
+  const {
+    a, halfLen, halfWid, baseCol, secCol, bellyCol, accentCol, deepShadow, highlightCol, rimCol,
+    sunLX, sunLY, stretch, breath, spineBend, tailWag, headDrop, neckExtend,
+    isDowned, isDead, isSwimming, collapseT, restT, deathSide, headCollapseYaw,
+    earTwitchL, earTwitchR, detailZoom, isWinter,
+  } = r;
+  const isStunned = isDowned && !isDead;
+  const leanY = collapseT * deathSide * halfWid * 0.14;
 
-  drawArticulatedLimbs(ctx, r.legs, {
-    upperColor: shadeColor(baseCol, 0.84),
-    lowerColor: '#b5a692',
-    footColor: '#171412',
-    upperRadius: halfWid * 0.23,
-    kneeRadius: halfWid * 0.15,
-    footRadius: halfWid * 0.17,
-    terminalStyle: 'cloven_hoof',
-    detailZoom,
-  });
+  if (!isSwimming) {
+    drawArticulatedLimbs(ctx, r.legs, {
+      upperColor: shadeColor(baseCol, 0.84),
+      lowerColor: '#b5a692',
+      footColor: '#171412',
+      upperRadius: halfWid * 0.23,
+      kneeRadius: halfWid * 0.15,
+      footRadius: halfWid * 0.17,
+      terminalStyle: 'cloven_hoof',
+      detailZoom,
+      collapseT,
+      restT,
+      deathSide,
+    });
+  }
 
   // Short stubby dark tail
   ctx.save();
-  ctx.translate(-halfLen * 0.88 * stretch, spineBend * halfLen * 0.16);
-  ctx.rotate(tailWag * 0.3);
+  ctx.translate(-halfLen * 0.88 * stretch, spineBend * halfLen * 0.16 + leanY * 0.45);
+  ctx.rotate(tailWag * 0.3 + collapseT * deathSide * 0.35);
   ctx.fillStyle = deepShadow;
   ctx.beginPath();
   ctx.ellipse(-1.2, 0, 2.0, 0.95, 0, 0, Math.PI * 2);
@@ -59,26 +74,21 @@ export function drawMoose(ctx: CanvasRenderingContext2D, r: AnimalRenderContext)
     { x: halfLen * 0.70 * stretch, w: halfWid * 0.44 },
   ];
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
-  ctx.fillStyle = makeVolumetricGradient(ctx, 0, 0, halfWid * 1.1, sunLX, sunLY, highlightCol, baseCol, deepShadow);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
+  ctx.fillStyle = makeVolumetricGradient(ctx, 0, leanY, halfWid * 1.12, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.fill();
 
   ctx.save();
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.clip();
 
-  // Subtle muscular croup domes & scapular definition
-  ctx.fillStyle = rgbaColor(highlightCol, 0.22);
-  ctx.beginPath();
-  ctx.ellipse(-halfLen * 0.46 * stretch, -halfWid * 0.28, halfLen * 0.22, halfWid * 0.32, 0.15, 0, Math.PI * 2);
-  ctx.ellipse(-halfLen * 0.46 * stretch, halfWid * 0.28, halfLen * 0.22, halfWid * 0.32, -0.15, 0, Math.PI * 2);
-  ctx.fill();
+  drawAnatomicalMuscleRelief(ctx, r, 1.0, 1.0);
 
   // Iconic towering shoulder withers hump & thick dark mane
   ctx.fillStyle = makeDomeGradient(
     ctx,
     halfLen * 0.24 * stretch,
-    0,
+    leanY * 0.5,
     halfLen * 0.4,
     sunLX,
     sunLY,
@@ -87,7 +97,7 @@ export function drawMoose(ctx: CanvasRenderingContext2D, r: AnimalRenderContext)
     deepShadow
   );
   ctx.beginPath();
-  ctx.ellipse(halfLen * 0.24 * stretch, 0, halfLen * 0.38, halfWid * 0.62, 0, 0, Math.PI * 2);
+  ctx.ellipse(halfLen * 0.24 * stretch, leanY * 0.5, halfLen * 0.38, halfWid * 0.62, 0, 0, Math.PI * 2);
   ctx.fill();
 
   drawDorsalSpineHighlight(ctx, -halfLen * 0.72, halfLen * 0.56, halfWid * 0.18, rgbaColor(rimCol, 0.22), spineBend, halfLen);
@@ -108,17 +118,17 @@ export function drawMoose(ctx: CanvasRenderingContext2D, r: AnimalRenderContext)
   }
   ctx.restore();
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.strokeStyle = rgbaColor(deepShadow, 0.52);
   ctx.lineWidth = 0.48;
   ctx.stroke();
 
   // Articulated muscular neck & Roman-nosed head
   ctx.save();
-  ctx.translate(halfLen * 0.54 * stretch, spineBend * halfLen * 0.11);
-  ctx.rotate(a.headYaw);
+  ctx.translate(halfLen * 0.54 * stretch, spineBend * halfLen * 0.11 + leanY * 0.75);
+  ctx.rotate(a.headYaw * (1 - collapseT * 0.8) + headCollapseYaw);
 
-  const neckLen = halfLen * 0.36 + headDrop * 0.5;
+  const neckLen = halfLen * 0.36 * neckExtend + headDrop * 0.5;
   ctx.fillStyle = makeVolumetricGradient(ctx, neckLen * 0.4, 0, halfWid * 0.55, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.beginPath();
   ctx.moveTo(-1.2, -halfWid * 0.52);
@@ -138,7 +148,6 @@ export function drawMoose(ctx: CanvasRenderingContext2D, r: AnimalRenderContext)
 
   const hx = neckLen + 1.8 + headDrop * 0.55;
 
-  // Large cupped mobile moose ears sweeping back-and-outward behind antlers
   drawSculptedEars(
     ctx,
     hx - 3.3,
@@ -149,7 +158,11 @@ export function drawMoose(ctx: CanvasRenderingContext2D, r: AnimalRenderContext)
     secCol,
     mixColor(bellyCol, '#c7b5a1', 0.35),
     deepShadow,
-    detailZoom
+    detailZoom,
+    earTwitchL,
+    earTwitchR,
+    collapseT,
+    deathSide
   );
 
   // Elongated sculpted skull & overhanging Roman muzzle
@@ -168,16 +181,13 @@ export function drawMoose(ctx: CanvasRenderingContext2D, r: AnimalRenderContext)
   ctx.lineWidth = 0.38;
   ctx.stroke();
 
-  // Lighter nasal bridge & broad fleshy muzzle pad
   ctx.fillStyle = rgbaColor(bellyCol, 0.24);
   ctx.beginPath();
   ctx.ellipse(hx + 1.1, 0, 2.5, 0.88, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  drawWetNose(ctx, hx + 4.6, 0, 1.35, 1.65, mixColor(accentCol, '#3b2e26', 0.45), detailZoom);
-
-  // Lateral brow-tucked dark eyes
-  drawAnatomicalEyes(ctx, hx - 0.1, 1.82, 0.62, '#3b2414', a.eyeShineIntensity, '#fde68a', detailZoom);
+  drawWetNose(ctx, hx + 4.6, 0, 1.35, 1.65, mixColor(accentCol, '#3b2e26', 0.45), detailZoom, isDead);
+  drawAnatomicalEyes(ctx, hx - 0.1, 1.82, 0.62, '#3b2414', a.eyeShineIntensity, '#fde68a', detailZoom, isDead, isStunned);
 
   if (a.hasAntlers && !isWinter) {
     drawMooseAntlers(ctx, hx - 2.2, 0, halfWid * 1.72, detailZoom);
@@ -190,18 +200,30 @@ export function drawMoose(ctx: CanvasRenderingContext2D, r: AnimalRenderContext)
 // 2. ROE DEER (КОСУЛЯ) — Graceful woodland cervid, white heart rump mirror, slender limbs
 // ============================================================================
 export function drawRoeDeer(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
-  const { a, halfLen, halfWid, baseCol, secCol, bellyCol, deepShadow, highlightCol, rimCol, sunLX, sunLY, stretch, breath, spineBend, headDrop, detailZoom, isWinter } = r;
+  const {
+    a, halfLen, halfWid, baseCol, secCol, bellyCol, deepShadow, highlightCol, rimCol,
+    sunLX, sunLY, stretch, breath, spineBend, headDrop, neckExtend,
+    isDowned, isDead, isSwimming, collapseT, restT, deathSide, headCollapseYaw,
+    earTwitchL, earTwitchR, detailZoom, isWinter,
+  } = r;
+  const isStunned = isDowned && !isDead;
+  const leanY = collapseT * deathSide * halfWid * 0.14;
 
-  drawArticulatedLimbs(ctx, r.legs, {
-    upperColor: shadeColor(baseCol, 0.88),
-    lowerColor: shadeColor(secCol, 0.8),
-    footColor: '#141210',
-    upperRadius: halfWid * 0.22,
-    kneeRadius: halfWid * 0.13,
-    footRadius: halfWid * 0.14,
-    terminalStyle: 'cloven_hoof',
-    detailZoom,
-  });
+  if (!isSwimming) {
+    drawArticulatedLimbs(ctx, r.legs, {
+      upperColor: shadeColor(baseCol, 0.88),
+      lowerColor: shadeColor(secCol, 0.8),
+      footColor: '#141210',
+      upperRadius: halfWid * 0.22,
+      kneeRadius: halfWid * 0.13,
+      footRadius: halfWid * 0.14,
+      terminalStyle: 'cloven_hoof',
+      detailZoom,
+      collapseT,
+      restT,
+      deathSide,
+    });
+  }
 
   const profile: TorsoProfilePoint[] = [
     { x: -halfLen * 0.88 * stretch, w: halfWid * 0.26 },
@@ -213,29 +235,30 @@ export function drawRoeDeer(ctx: CanvasRenderingContext2D, r: AnimalRenderContex
     { x: halfLen * 0.76 * stretch, w: halfWid * 0.34 },
   ];
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
-  ctx.fillStyle = makeVolumetricGradient(ctx, 0, 0, halfWid * 1.05, sunLX, sunLY, highlightCol, baseCol, deepShadow);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
+  ctx.fillStyle = makeVolumetricGradient(ctx, 0, leanY, halfWid * 1.05, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.fill();
 
   ctx.save();
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.clip();
+
+  drawAnatomicalMuscleRelief(ctx, r, 0.85, 1.0);
 
   // Soft blended heart-shaped white rump mirror ("зеркало")
   const mirrorBoost = a.state === 'fleeing' || a.state === 'alert' ? 1.15 : 1.0;
-  const rumpGrad = ctx.createRadialGradient(-halfLen * 0.86 * stretch, 0, 0.4, -halfLen * 0.84 * stretch, 0, 2.8 * mirrorBoost);
+  const rumpGrad = ctx.createRadialGradient(-halfLen * 0.86 * stretch, leanY * 0.4, 0.4, -halfLen * 0.84 * stretch, leanY * 0.4, 2.8 * mirrorBoost);
   rumpGrad.addColorStop(0, '#f8f5ef');
   rumpGrad.addColorStop(0.72, '#ebe4d6');
   rumpGrad.addColorStop(1, rgbaColor(baseCol, 0));
   ctx.fillStyle = rumpGrad;
   ctx.beginPath();
-  ctx.ellipse(-halfLen * 0.84 * stretch, 0, 2.7 * mirrorBoost, halfWid * 0.66 * mirrorBoost, 0, 0, Math.PI * 2);
+  ctx.ellipse(-halfLen * 0.84 * stretch, leanY * 0.4, 2.7 * mirrorBoost, halfWid * 0.66 * mirrorBoost, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Warm rufous dorsal saddle
   ctx.fillStyle = rgbaColor(secCol, 0.38);
   ctx.beginPath();
-  ctx.ellipse(-halfLen * 0.04, 0, halfLen * 0.56 * stretch, halfWid * 0.46, 0, 0, Math.PI * 2);
+  ctx.ellipse(-halfLen * 0.04, leanY * 0.25, halfLen * 0.56 * stretch, halfWid * 0.46, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (a.age === 'juvenile' && !isWinter) {
@@ -243,7 +266,7 @@ export function drawRoeDeer(ctx: CanvasRenderingContext2D, r: AnimalRenderContex
     for (let i = 0; i < 10; i++) {
       const sx = (-0.52 + (i % 5) * 0.24) * halfLen * stretch;
       const row = i < 5 ? -1 : 1;
-      const sy = row * halfWid * (0.28 + seededRand(a.seed, i + 17) * 0.3);
+      const sy = row * halfWid * (0.28 + seededRand(a.seed, i + 17) * 0.3) + leanY * 0.35;
       ctx.beginPath();
       ctx.ellipse(sx, sy, 0.68, 0.46, seededRand(a.seed, i + 31) * 0.5, 0, Math.PI * 2);
       ctx.fill();
@@ -268,17 +291,17 @@ export function drawRoeDeer(ctx: CanvasRenderingContext2D, r: AnimalRenderContex
   }
   ctx.restore();
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.strokeStyle = rgbaColor(deepShadow, 0.46);
   ctx.lineWidth = 0.38;
   ctx.stroke();
 
   // Graceful neck & delicate alert cervid head
   ctx.save();
-  ctx.translate(halfLen * 0.56 * stretch, spineBend * halfLen * 0.11);
-  ctx.rotate(a.headYaw);
+  ctx.translate(halfLen * 0.56 * stretch, spineBend * halfLen * 0.11 + leanY * 0.75);
+  ctx.rotate(a.headYaw * (1 - collapseT * 0.8) + headCollapseYaw);
 
-  const neckLen = halfLen * 0.36 + headDrop * 0.65;
+  const neckLen = halfLen * 0.36 * neckExtend + headDrop * 0.65;
   drawTaperedLimbSegment(
     ctx,
     -0.8,
@@ -292,7 +315,6 @@ export function drawRoeDeer(ctx: CanvasRenderingContext2D, r: AnimalRenderContex
 
   const hx = neckLen + 1.2 + headDrop * 0.45;
 
-  // Large swiveling ears angled back-and-outward naturally
   drawSculptedEars(
     ctx,
     hx - 1.5,
@@ -303,10 +325,13 @@ export function drawRoeDeer(ctx: CanvasRenderingContext2D, r: AnimalRenderContex
     secCol,
     mixColor(bellyCol, '#e8d0c0', 0.4),
     '#1c1917',
-    detailZoom
+    detailZoom,
+    earTwitchL,
+    earTwitchR,
+    collapseT,
+    deathSide
   );
 
-  // Tapered delicate roe skull & muzzle
   ctx.fillStyle = makeDomeGradient(ctx, hx + 0.3, 0, 2.8, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.beginPath();
   ctx.moveTo(hx - 1.8, -1.2);
@@ -322,9 +347,8 @@ export function drawRoeDeer(ctx: CanvasRenderingContext2D, r: AnimalRenderContex
   ctx.beginPath();
   ctx.ellipse(hx + 2.05, 0, 0.72, 0.7, 0, 0, Math.PI * 2);
   ctx.fill();
-  drawWetNose(ctx, hx + 2.8, 0, 0.5, 0.56, '#141210', detailZoom);
-
-  drawAnatomicalEyes(ctx, hx + 0.35, 1.02, 0.44, '#291a10', a.eyeShineIntensity, '#bbf7d0', detailZoom);
+  drawWetNose(ctx, hx + 2.8, 0, 0.5, 0.56, '#141210', detailZoom, isDead);
+  drawAnatomicalEyes(ctx, hx + 0.35, 1.02, 0.44, '#291a10', a.eyeShineIntensity, '#bbf7d0', detailZoom, isDead, isStunned);
 
   if (a.hasAntlers && !isWinter) {
     drawRoeAntlers(ctx, hx - 0.9, 0, halfWid * 1.02, detailZoom);
@@ -337,23 +361,35 @@ export function drawRoeDeer(ctx: CanvasRenderingContext2D, r: AnimalRenderContex
 // 3. WILD BOAR (КАБАН) — Heavy muscular wedge body, bristled dorsal mane, rooting snout & tusks
 // ============================================================================
 export function drawWildBoar(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
-  const { a, halfLen, halfWid, baseCol, secCol, bellyCol, deepShadow, highlightCol, rimCol, sunLX, sunLY, stretch, breath, spineBend, tailWag, headDrop, detailZoom } = r;
+  const {
+    a, halfLen, halfWid, baseCol, secCol, bellyCol, deepShadow, highlightCol, rimCol,
+    sunLX, sunLY, stretch, breath, spineBend, tailWag, headDrop,
+    isDowned, isDead, isSwimming, collapseT, restT, deathSide, headCollapseYaw,
+    earTwitchL, earTwitchR, detailZoom,
+  } = r;
+  const isStunned = isDowned && !isDead;
+  const leanY = collapseT * deathSide * halfWid * 0.14;
 
-  drawArticulatedLimbs(ctx, r.legs, {
-    upperColor: shadeColor(baseCol, 0.78),
-    lowerColor: '#211b17',
-    footColor: '#0c0a09',
-    upperRadius: halfWid * 0.24,
-    kneeRadius: halfWid * 0.16,
-    footRadius: halfWid * 0.16,
-    terminalStyle: 'cloven_hoof',
-    detailZoom,
-  });
+  if (!isSwimming) {
+    drawArticulatedLimbs(ctx, r.legs, {
+      upperColor: shadeColor(baseCol, 0.78),
+      lowerColor: '#211b17',
+      footColor: '#0c0a09',
+      upperRadius: halfWid * 0.24,
+      kneeRadius: halfWid * 0.16,
+      footRadius: halfWid * 0.16,
+      terminalStyle: 'cloven_hoof',
+      detailZoom,
+      collapseT,
+      restT,
+      deathSide,
+    });
+  }
 
   // Tufted whisking boar tail with black brush tip
   ctx.save();
-  ctx.translate(-halfLen * 0.84 * stretch, spineBend * halfLen * 0.16);
-  const tSway = tailWag * 2.2;
+  ctx.translate(-halfLen * 0.84 * stretch, spineBend * halfLen * 0.16 + leanY * 0.5);
+  const tSway = tailWag * 2.2 + collapseT * deathSide * 1.6;
   ctx.strokeStyle = secCol;
   ctx.lineWidth = 0.95;
   ctx.lineCap = 'round';
@@ -376,13 +412,15 @@ export function drawWildBoar(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
     { x: halfLen * 0.78 * stretch, w: halfWid * 0.62 },
   ];
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
-  ctx.fillStyle = makeVolumetricGradient(ctx, 0, 0, halfWid * 1.12, sunLX, sunLY, highlightCol, baseCol, deepShadow);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
+  ctx.fillStyle = makeVolumetricGradient(ctx, 0, leanY, halfWid * 1.12, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.fill();
 
   ctx.save();
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.clip();
+
+  drawAnatomicalMuscleRelief(ctx, r, 1.1, 0.9);
 
   if (a.age !== 'juvenile') {
     ctx.fillStyle = rgbaColor(bellyCol, 0.2);
@@ -403,10 +441,10 @@ export function drawWildBoar(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
       ctx.stroke();
     }
   } else {
-    const maneGrad = makeVolumetricGradient(ctx, halfLen * 0.15, 0, halfWid * 0.42, sunLX, sunLY, shadeColor(secCol, 1.28), secCol, deepShadow);
+    const maneGrad = makeVolumetricGradient(ctx, halfLen * 0.15, leanY * 0.35, halfWid * 0.42, sunLX, sunLY, shadeColor(secCol, 1.28), secCol, deepShadow);
     ctx.fillStyle = maneGrad;
     ctx.beginPath();
-    ctx.ellipse(halfLen * 0.16, 0, halfLen * 0.62, halfWid * 0.32, 0, 0, Math.PI * 2);
+    ctx.ellipse(halfLen * 0.16, leanY * 0.35, halfLen * 0.62, halfWid * 0.32, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (detailZoom) {
@@ -415,7 +453,7 @@ export function drawWildBoar(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
       ctx.beginPath();
       for (let i = 0; i < 14; i++) {
         const bx = -halfLen * 0.36 + i * halfLen * 0.082;
-        const jit = (seededRand(a.seed, i + 41) - 0.5) * 0.6;
+        const jit = (seededRand(a.seed, i + 41) - 0.5) * 0.6 + leanY * 0.35;
         ctx.moveTo(bx, jit);
         ctx.lineTo(bx - 1.65, jit + (seededRand(a.seed, i + 61) - 0.5) * 0.55);
       }
@@ -439,15 +477,15 @@ export function drawWildBoar(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
   }
   ctx.restore();
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.strokeStyle = rgbaColor(deepShadow, 0.54);
   ctx.lineWidth = 0.44;
   ctx.stroke();
 
   // Thick conical boar head, bristled cheek ruffs, flat rooting snout disc & curved ivory tusks
   ctx.save();
-  ctx.translate(halfLen * 0.64 * stretch, spineBend * halfLen * 0.09);
-  ctx.rotate(a.headYaw * 0.55);
+  ctx.translate(halfLen * 0.64 * stretch, spineBend * halfLen * 0.09 + leanY * 0.7);
+  ctx.rotate(a.headYaw * 0.65 * (1 - collapseT * 0.7) + headCollapseYaw * 0.75);
 
   drawSculptedEars(
     ctx,
@@ -459,7 +497,11 @@ export function drawWildBoar(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
     secCol,
     '#4a3931',
     deepShadow,
-    detailZoom
+    detailZoom,
+    earTwitchL,
+    earTwitchR,
+    collapseT,
+    deathSide
   );
 
   const snLen = 5.0 + headDrop * 0.55;
@@ -482,9 +524,8 @@ export function drawWildBoar(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
   ctx.ellipse(1.5, 0, 2.2, 0.76, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  drawWetNose(ctx, snLen + 0.15, 0, 0.85, 1.28, '#543931', detailZoom);
+  drawWetNose(ctx, snLen + 0.15, 0, 0.85, 1.28, '#543931', detailZoom, isDead);
 
-  // Sleek realistic curved ivory lower tusks sweeping outward & slightly upward-back
   if (a.hasTusks) {
     for (const s of [-1, 1]) {
       ctx.strokeStyle = '#c4b79e';
@@ -504,7 +545,7 @@ export function drawWildBoar(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
     }
   }
 
-  drawAnatomicalEyes(ctx, 1.05, 1.55, 0.42, '#362316', a.eyeShineIntensity, '#fca5a5', detailZoom);
+  drawAnatomicalEyes(ctx, 1.05, 1.55, 0.42, '#362316', a.eyeShineIntensity, '#fca5a5', detailZoom, isDead, isStunned);
 
   ctx.restore();
 }
@@ -513,24 +554,35 @@ export function drawWildBoar(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
 // 4. BROWN BEAR (БУРЫЙ МЕДВЕДЬ) — Massive broad shoulders, shaggy coat, clawed paws, round ears
 // ============================================================================
 export function drawBear(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
-  const { a, halfLen, halfWid, baseCol, secCol, accentCol, deepShadow, highlightCol, rimCol, sunLX, sunLY, stretch, breath, spineBend, detailZoom } = r;
+  const {
+    a, halfLen, halfWid, baseCol, secCol, accentCol, deepShadow, highlightCol, rimCol,
+    sunLX, sunLY, stretch, breath, spineBend, isDowned, isDead, isSwimming,
+    collapseT, restT, deathSide, headCollapseYaw, earTwitchL, earTwitchR, detailZoom,
+  } = r;
+  const isStunned = isDowned && !isDead;
+  const leanY = collapseT * deathSide * halfWid * 0.14;
 
-  drawArticulatedLimbs(ctx, r.legs, {
-    upperColor: shadeColor(baseCol, 0.76),
-    lowerColor: secCol,
-    footColor: '#1a1411',
-    clawColor: '#9e907e',
-    upperRadius: halfWid * 0.27,
-    kneeRadius: halfWid * 0.21,
-    footRadius: halfWid * 0.22,
-    terminalStyle: 'bear_claw_paw',
-    detailZoom,
-  });
+  if (!isSwimming) {
+    drawArticulatedLimbs(ctx, r.legs, {
+      upperColor: shadeColor(baseCol, 0.76),
+      lowerColor: secCol,
+      footColor: '#1a1411',
+      clawColor: '#9e907e',
+      upperRadius: halfWid * 0.27,
+      kneeRadius: halfWid * 0.21,
+      footRadius: halfWid * 0.22,
+      terminalStyle: 'bear_claw_paw',
+      detailZoom,
+      collapseT,
+      restT,
+      deathSide,
+    });
+  }
 
   // Shaggy stubby bear tail
   ctx.fillStyle = secCol;
   ctx.beginPath();
-  ctx.ellipse(-halfLen * 0.86 * stretch, spineBend * halfLen * 0.14, 1.9, 1.45, 0, 0, Math.PI * 2);
+  ctx.ellipse(-halfLen * 0.86 * stretch, spineBend * halfLen * 0.14 + leanY * 0.4, 1.9, 1.45, 0, 0, Math.PI * 2);
   ctx.fill();
 
   const profile: TorsoProfilePoint[] = [
@@ -542,15 +594,16 @@ export function drawBear(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
     { x: halfLen * 0.74 * stretch, w: halfWid * 0.52 },
   ];
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
-  ctx.fillStyle = makeVolumetricGradient(ctx, 0, 0, halfWid * 1.15, sunLX, sunLY, highlightCol, baseCol, deepShadow);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
+  ctx.fillStyle = makeVolumetricGradient(ctx, 0, leanY, halfWid * 1.15, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.fill();
 
   ctx.save();
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.clip();
 
-  // Shaggy flank undercoat depth
+  drawAnatomicalMuscleRelief(ctx, r, 1.0, 1.0);
+
   ctx.fillStyle = rgbaColor(deepShadow, 0.32);
   ctx.beginPath();
   ctx.ellipse(-halfLen * 0.25, -halfWid * 0.65, halfLen * 0.55, halfWid * 0.42, 0.1, 0, Math.PI * 2);
@@ -561,7 +614,7 @@ export function drawBear(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
   ctx.fillStyle = makeDomeGradient(
     ctx,
     halfLen * 0.22 * stretch,
-    0,
+    leanY * 0.4,
     halfWid * 0.86,
     sunLX,
     sunLY,
@@ -570,7 +623,7 @@ export function drawBear(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
     secCol
   );
   ctx.beginPath();
-  ctx.ellipse(halfLen * 0.22 * stretch, 0, halfLen * 0.38, halfWid * 0.72, 0, 0, Math.PI * 2);
+  ctx.ellipse(halfLen * 0.22 * stretch, leanY * 0.4, halfLen * 0.38, halfWid * 0.72, 0, 0, Math.PI * 2);
   ctx.fill();
 
   drawDorsalSpineHighlight(ctx, -halfLen * 0.62, halfLen * 0.52, halfWid * 0.28, rgbaColor(rimCol, 0.2), spineBend, halfLen);
@@ -591,31 +644,32 @@ export function drawBear(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
   }
   ctx.restore();
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.strokeStyle = rgbaColor(deepShadow, 0.52);
   ctx.lineWidth = 0.5;
   ctx.stroke();
 
   // Broad heavy ursine skull, thick neck ruff, small fuzzy round ears & tan muzzle
   ctx.save();
-  ctx.translate(halfLen * 0.62 * stretch, spineBend * halfLen * 0.09);
-  ctx.rotate(a.headYaw * 0.72);
+  ctx.translate(halfLen * 0.62 * stretch, spineBend * halfLen * 0.09 + leanY * 0.75);
+  ctx.rotate(a.headYaw * 0.72 * (1 - collapseT * 0.7) + headCollapseYaw);
 
   ctx.fillStyle = makeDomeGradient(ctx, 0.2, 0, halfWid * 0.56, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.beginPath();
   ctx.ellipse(0.4, 0, 3.6, halfWid * 0.58, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Small fuzzy rounded ears set cleanly on rear crown
-  for (const s of [-1, 1]) {
+  for (const s of [-1, 1] as const) {
+    const tw = s === -1 ? earTwitchL : earTwitchR;
+    const flatten = collapseT * (s === deathSide ? 0.35 : -0.15);
     ctx.fillStyle = secCol;
     ctx.beginPath();
-    ctx.arc(-0.2, s * 3.25, 1.4, 0, Math.PI * 2);
+    ctx.arc(-0.2 + tw * 0.4, s * (3.25 + flatten), 1.4, 0, Math.PI * 2);
     ctx.fill();
     if (detailZoom) {
       ctx.fillStyle = mixColor(accentCol, '#3d281c', 0.55);
       ctx.beginPath();
-      ctx.arc(0.15, s * 3.12, 0.72, 0, Math.PI * 2);
+      ctx.arc(0.15 + tw * 0.4, s * (3.12 + flatten), 0.72, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -636,9 +690,8 @@ export function drawBear(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
   ctx.ellipse(5.35, 0, 2.35, 1.92, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  drawWetNose(ctx, 7.35, 0, 1.0, 1.28, '#0c0a09', detailZoom);
-
-  drawAnatomicalEyes(ctx, 3.45, 1.72, 0.48, '#3b2412', a.eyeShineIntensity, '#fdba74', detailZoom);
+  drawWetNose(ctx, 7.35, 0, 1.0, 1.28, '#0c0a09', detailZoom, isDead);
+  drawAnatomicalEyes(ctx, 3.45, 1.72, 0.48, '#3b2412', a.eyeShineIntensity, '#fdba74', detailZoom, isDead, isStunned);
 
   ctx.restore();
 }
@@ -647,23 +700,35 @@ export function drawBear(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
 // 5. WOLF (ВОЛК) — Lean timber predator, thick hackles/ruff, grizzled saddle, bushy tail
 // ============================================================================
 export function drawWolf(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
-  const { a, halfLen, halfWid, baseCol, secCol, bellyCol, deepShadow, highlightCol, sunLX, sunLY, stretch, breath, spineBend, tailWag, detailZoom } = r;
+  const {
+    a, halfLen, halfWid, baseCol, secCol, bellyCol, deepShadow, highlightCol,
+    sunLX, sunLY, stretch, breath, spineBend, tailWag, isDowned, isDead, isSwimming,
+    collapseT, restT, deathSide, headCollapseYaw, earTwitchL, earTwitchR, stalkCrouch, detailZoom,
+  } = r;
+  const isStunned = isDowned && !isDead;
+  const leanY = collapseT * deathSide * halfWid * 0.14;
 
-  drawArticulatedLimbs(ctx, r.legs, {
-    upperColor: mixColor(baseCol, bellyCol, 0.42),
-    lowerColor: bellyCol,
-    footColor: '#272320',
-    upperRadius: halfWid * 0.24,
-    kneeRadius: halfWid * 0.16,
-    footRadius: halfWid * 0.18,
-    terminalStyle: 'canid_paw',
-    detailZoom,
-  });
+  if (!isSwimming) {
+    drawArticulatedLimbs(ctx, r.legs, {
+      upperColor: mixColor(baseCol, bellyCol, 0.42),
+      lowerColor: bellyCol,
+      footColor: '#272320',
+      upperRadius: halfWid * 0.24,
+      kneeRadius: halfWid * 0.16,
+      footRadius: halfWid * 0.18,
+      terminalStyle: 'canid_paw',
+      detailZoom,
+      collapseT,
+      restT,
+      deathSide,
+    });
+  }
 
   // Bushy multi-layered wolf tail with dark dorsal scent-gland stripe & black tip
   ctx.save();
-  ctx.translate(-halfLen * 0.76 * stretch, spineBend * halfLen * 0.15);
-  ctx.rotate(tailWag * 0.42 + spineBend * 0.55);
+  ctx.translate(-halfLen * 0.76 * stretch, spineBend * halfLen * 0.15 + leanY * 0.5);
+  const restTailCurve = restT * 1.15 + collapseT * deathSide * 0.65;
+  ctx.rotate(tailWag * 0.42 * (1 - collapseT) + spineBend * 0.55 + restTailCurve);
 
   const tLen = halfLen * 0.76;
   ctx.fillStyle = makeVolumetricGradient(ctx, -tLen * 0.5, 0, 2.1, sunLX, sunLY, bellyCol, baseCol, deepShadow);
@@ -686,37 +751,38 @@ export function drawWolf(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
   ctx.fill();
   ctx.restore();
 
+  const crouchW = 1 - stalkCrouch * 0.08;
   const profile: TorsoProfilePoint[] = [
-    { x: -halfLen * 0.82 * stretch, w: halfWid * 0.24 },
-    { x: -halfLen * 0.56 * stretch, w: halfWid * 0.80 * breath },
-    { x: -halfLen * 0.18 * stretch, w: halfWid * 0.66 * breath },
-    { x: halfLen * 0.24 * stretch, w: halfWid * 1.02 * breath },
-    { x: halfLen * 0.54 * stretch, w: halfWid * 0.92 * breath },
-    { x: halfLen * 0.72 * stretch, w: halfWid * 0.48 },
+    { x: -halfLen * 0.82 * stretch, w: halfWid * 0.24 * crouchW },
+    { x: -halfLen * 0.56 * stretch, w: halfWid * 0.80 * breath * crouchW },
+    { x: -halfLen * 0.18 * stretch, w: halfWid * 0.66 * breath * crouchW },
+    { x: halfLen * 0.24 * stretch, w: halfWid * 1.02 * breath * crouchW },
+    { x: halfLen * 0.54 * stretch, w: halfWid * 0.92 * breath * crouchW },
+    { x: halfLen * 0.72 * stretch, w: halfWid * 0.48 * crouchW },
   ];
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
-  ctx.fillStyle = makeVolumetricGradient(ctx, 0, 0, halfWid * 1.08, sunLX, sunLY, highlightCol, baseCol, deepShadow);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
+  ctx.fillStyle = makeVolumetricGradient(ctx, 0, leanY, halfWid * 1.08, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.fill();
 
   ctx.save();
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.clip();
 
-  // Softly blended grizzled timber saddle
-  const saddleGrad = ctx.createRadialGradient(halfLen * 0.04, 0, halfWid * 0.12, halfLen * 0.04, 0, halfLen * 0.62);
+  drawAnatomicalMuscleRelief(ctx, r, 1.0, 0.95);
+
+  const saddleGrad = ctx.createRadialGradient(halfLen * 0.04, leanY * 0.35, halfWid * 0.12, halfLen * 0.04, leanY * 0.35, halfLen * 0.62);
   saddleGrad.addColorStop(0, rgbaColor(secCol, 0.88));
   saddleGrad.addColorStop(0.65, rgbaColor(secCol, 0.48));
   saddleGrad.addColorStop(1, rgbaColor(secCol, 0));
   ctx.fillStyle = saddleGrad;
   ctx.beginPath();
-  ctx.ellipse(halfLen * 0.04, 0, halfLen * 0.64, halfWid * 0.62, 0, 0, Math.PI * 2);
+  ctx.ellipse(halfLen * 0.04, leanY * 0.35, halfLen * 0.64, halfWid * 0.62, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Lighter shoulder hackle ruff
   ctx.fillStyle = rgbaColor(bellyCol, 0.28);
   ctx.beginPath();
-  ctx.ellipse(halfLen * 0.38 * stretch, 0, halfLen * 0.22, halfWid * 0.84, 0, 0, Math.PI * 2);
+  ctx.ellipse(halfLen * 0.38 * stretch, leanY * 0.4, halfLen * 0.22, halfWid * 0.84, 0, 0, Math.PI * 2);
   ctx.fill();
 
   drawDorsalSpineHighlight(ctx, -halfLen * 0.68, halfLen * 0.52, halfWid * 0.16, rgbaColor(deepShadow, 0.38), spineBend, halfLen);
@@ -737,15 +803,15 @@ export function drawWolf(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
   }
   ctx.restore();
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.strokeStyle = rgbaColor(deepShadow, 0.48);
   ctx.lineWidth = 0.4;
   ctx.stroke();
 
   // Wolf head: broad cheek ruffs, triangular ears, long powerful muzzle, brow-tucked amber eyes
   ctx.save();
-  ctx.translate(halfLen * 0.62 * stretch, spineBend * halfLen * 0.09);
-  ctx.rotate(a.headYaw);
+  ctx.translate(halfLen * 0.62 * stretch, spineBend * halfLen * 0.09 + leanY * 0.75);
+  ctx.rotate(a.headYaw * (1 - collapseT * 0.7) + headCollapseYaw);
 
   ctx.fillStyle = makeDomeGradient(ctx, 1.4, 0, 3.2, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.beginPath();
@@ -759,7 +825,6 @@ export function drawWolf(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
   ctx.closePath();
   ctx.fill();
 
-  // Pale cream cheek ruffs
   ctx.fillStyle = rgbaColor(bellyCol, 0.72);
   ctx.beginPath();
   ctx.ellipse(0.85, -1.68, 1.5, 0.82, 0.22, 0, Math.PI * 2);
@@ -771,7 +836,6 @@ export function drawWolf(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
   ctx.ellipse(1.5, 0, 2.0, 0.96, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Upright triangular wolf ears swept naturally slightly back-and-out
   drawSculptedEars(
     ctx,
     -0.05,
@@ -782,15 +846,19 @@ export function drawWolf(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
     secCol,
     bellyCol,
     '#18181b',
-    detailZoom
+    detailZoom,
+    earTwitchL,
+    earTwitchR,
+    collapseT,
+    deathSide
   );
 
-  drawWetNose(ctx, 5.7, 0, 0.58, 0.64, '#09090b', detailZoom);
+  drawWetNose(ctx, 5.7, 0, 0.58, 0.64, '#09090b', detailZoom, isDead);
   if (detailZoom) {
     drawWhiskers(ctx, 4.75, 0.72, 1.25, 'rgba(226, 232, 240, 0.36)');
   }
 
-  drawAnatomicalEyes(ctx, 2.45, 1.08, 0.44, '#d97706', a.eyeShineIntensity, '#fde047', detailZoom);
+  drawAnatomicalEyes(ctx, 2.45, 1.08, 0.44, '#d97706', a.eyeShineIntensity, '#fde047', detailZoom, isDead, isStunned);
 
   ctx.restore();
 }
@@ -799,23 +867,35 @@ export function drawWolf(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
 // 6. RED FOX (РЫЖАЯ ЛИСА) — Flame-orange coat, black socks & ear-backs, huge white-tipped brush
 // ============================================================================
 export function drawFox(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
-  const { a, halfLen, halfWid, baseCol, secCol, deepShadow, highlightCol, rimCol, sunLX, sunLY, stretch, breath, spineBend, tailWag, detailZoom } = r;
+  const {
+    a, halfLen, halfWid, baseCol, secCol, deepShadow, highlightCol, rimCol,
+    sunLX, sunLY, stretch, breath, spineBend, tailWag, isDowned, isDead, isSwimming,
+    collapseT, restT, deathSide, headCollapseYaw, earTwitchL, earTwitchR, stalkCrouch, detailZoom,
+  } = r;
+  const isStunned = isDowned && !isDead;
+  const leanY = collapseT * deathSide * halfWid * 0.14;
 
-  drawArticulatedLimbs(ctx, r.legs, {
-    upperColor: secCol,
-    lowerColor: '#1c1917',
-    footColor: '#09090b',
-    upperRadius: halfWid * 0.22,
-    kneeRadius: halfWid * 0.14,
-    footRadius: halfWid * 0.16,
-    terminalStyle: 'canid_paw',
-    detailZoom,
-  });
+  if (!isSwimming) {
+    drawArticulatedLimbs(ctx, r.legs, {
+      upperColor: secCol,
+      lowerColor: '#1c1917',
+      footColor: '#09090b',
+      upperRadius: halfWid * 0.22,
+      kneeRadius: halfWid * 0.14,
+      footRadius: halfWid * 0.16,
+      terminalStyle: 'canid_paw',
+      detailZoom,
+      collapseT,
+      restT,
+      deathSide,
+    });
+  }
 
   // Signature massive fluffy white-tipped fox brush tail
   ctx.save();
-  ctx.translate(-halfLen * 0.72 * stretch, spineBend * halfLen * 0.15);
-  ctx.rotate(tailWag * 0.55 + spineBend * 0.7);
+  ctx.translate(-halfLen * 0.72 * stretch, spineBend * halfLen * 0.15 + leanY * 0.5);
+  const tailCurled = restT * 1.38 + collapseT * deathSide * 0.75;
+  ctx.rotate(tailWag * 0.55 * (1 - collapseT) * (1 - restT * 0.85) + spineBend * 0.7 + tailCurled);
 
   const bLen = halfLen * 1.18;
   const bWid = halfWid * 0.86;
@@ -832,7 +912,6 @@ export function drawFox(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): 
   ctx.ellipse(-bLen * 0.42, 0, bLen * 0.34, bWid * 0.32, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Feathered snowy-white brush tip
   ctx.fillStyle = '#f5f5f4';
   ctx.beginPath();
   ctx.moveTo(-bLen * 0.72, -bWid * 0.58);
@@ -856,31 +935,34 @@ export function drawFox(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): 
   }
   ctx.restore();
 
+  const crouchW = 1 - stalkCrouch * 0.08;
   const profile: TorsoProfilePoint[] = [
-    { x: -halfLen * 0.82 * stretch, w: halfWid * 0.24 },
-    { x: -halfLen * 0.50 * stretch, w: halfWid * 0.80 * breath },
-    { x: -halfLen * 0.08 * stretch, w: halfWid * 0.72 * breath },
-    { x: halfLen * 0.32 * stretch, w: halfWid * 0.90 * breath },
-    { x: halfLen * 0.62 * stretch, w: halfWid * 0.72 * breath },
-    { x: halfLen * 0.76 * stretch, w: halfWid * 0.38 },
+    { x: -halfLen * 0.82 * stretch, w: halfWid * 0.24 * crouchW },
+    { x: -halfLen * 0.50 * stretch, w: halfWid * 0.80 * breath * crouchW },
+    { x: -halfLen * 0.08 * stretch, w: halfWid * 0.72 * breath * crouchW },
+    { x: halfLen * 0.32 * stretch, w: halfWid * 0.90 * breath * crouchW },
+    { x: halfLen * 0.62 * stretch, w: halfWid * 0.72 * breath * crouchW },
+    { x: halfLen * 0.76 * stretch, w: halfWid * 0.38 * crouchW },
   ];
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
-  ctx.fillStyle = makeVolumetricGradient(ctx, 0, 0, halfWid * 1.05, sunLX, sunLY, highlightCol, baseCol, deepShadow);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
+  ctx.fillStyle = makeVolumetricGradient(ctx, 0, leanY, halfWid * 1.05, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.fill();
 
   ctx.save();
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.clip();
+
+  drawAnatomicalMuscleRelief(ctx, r, 0.85, 0.95);
 
   ctx.fillStyle = rgbaColor(secCol, 0.48);
   ctx.beginPath();
-  ctx.ellipse(-halfLen * 0.04, 0, halfLen * 0.58, halfWid * 0.4, 0, 0, Math.PI * 2);
+  ctx.ellipse(-halfLen * 0.04, leanY * 0.35, halfLen * 0.58, halfWid * 0.4, 0, 0, Math.PI * 2);
   ctx.fill();
   if (a.coat.pattern === 'saddle') {
     ctx.fillStyle = rgbaColor(secCol, 0.65);
     ctx.beginPath();
-    ctx.ellipse(halfLen * 0.26, 0, halfLen * 0.14, halfWid * 0.88, 0, 0, Math.PI * 2);
+    ctx.ellipse(halfLen * 0.26, leanY * 0.35, halfLen * 0.14, halfWid * 0.88, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -900,15 +982,15 @@ export function drawFox(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): 
   }
   ctx.restore();
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.strokeStyle = rgbaColor(deepShadow, 0.42);
   ctx.lineWidth = 0.34;
   ctx.stroke();
 
   // Sharp triangular fox skull, white cheek tufts, jet-black ear backs & needle-pointed snout
   ctx.save();
-  ctx.translate(halfLen * 0.62 * stretch, spineBend * halfLen * 0.09);
-  ctx.rotate(a.headYaw);
+  ctx.translate(halfLen * 0.62 * stretch, spineBend * halfLen * 0.09 + leanY * 0.75);
+  ctx.rotate(a.headYaw * (1 - collapseT * 0.7) + headCollapseYaw);
 
   ctx.fillStyle = 'rgba(248, 246, 242, 0.88)';
   ctx.beginPath();
@@ -928,7 +1010,6 @@ export function drawFox(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): 
   ctx.closePath();
   ctx.fill();
 
-  // Large pointed jet-black-backed fox ears angled naturally back-and-out
   drawSculptedEars(
     ctx,
     -0.35,
@@ -939,14 +1020,18 @@ export function drawFox(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): 
     '#1c1917',
     '#ebe0d0',
     '#09090b',
-    detailZoom
+    detailZoom,
+    earTwitchL,
+    earTwitchR,
+    collapseT,
+    deathSide
   );
 
-  drawWetNose(ctx, 4.58, 0, 0.42, 0.44, '#09090b', detailZoom);
+  drawWetNose(ctx, 4.58, 0, 0.42, 0.44, '#09090b', detailZoom, isDead);
   if (detailZoom) {
     drawWhiskers(ctx, 3.7, 0.48, 1.15, 'rgba(248, 250, 252, 0.42)');
   }
-  drawAnatomicalEyes(ctx, 1.75, 0.82, 0.36, '#d97706', a.eyeShineIntensity, '#bef264', detailZoom);
+  drawAnatomicalEyes(ctx, 1.75, 0.82, 0.36, '#d97706', a.eyeShineIntensity, '#bef264', detailZoom, isDead, isStunned);
 
   ctx.restore();
 }
@@ -955,11 +1040,16 @@ export function drawFox(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): 
 // 7. SQUIRREL (БЕЛКА) — Agile red/grey tree-dweller, lush layered plumed tail, ear tufts
 // ============================================================================
 export function drawSquirrel(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
-  const { a, halfLen, halfWid, baseCol, secCol, bellyCol, accentCol, deepShadow, highlightCol, rimCol, sunLX, sunLY, stretch, nowSec, detailZoom, isWinter } = r;
+  const {
+    a, halfLen, halfWid, baseCol, secCol, bellyCol, accentCol, deepShadow, highlightCol, rimCol,
+    sunLX, sunLY, stretch, nowSec, isDowned, isDead, isSwimming, collapseT, restT, deathSide,
+    headCollapseYaw, earTwitchL, earTwitchR, sentinelSit, detailZoom, isWinter,
+  } = r;
+  const isStunned = isDowned && !isDead;
+  const leanY = collapseT * deathSide * halfWid * 0.14;
+  const tailCurl = isDead ? deathSide * 0.72 : Math.sin(nowSec * 7.2 + a.seed) * 0.22 + collapseT * deathSide * 0.6;
 
-  const tailCurl = Math.sin(nowSec * 7.2 + a.seed) * 0.22;
-
-  if (r.legs.visible) {
+  if (r.legs.visible && !isSwimming) {
     drawArticulatedLimbs(ctx, r.legs, {
       upperColor: baseCol,
       lowerColor: secCol,
@@ -969,30 +1059,34 @@ export function drawSquirrel(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
       footRadius: halfWid * 0.15,
       terminalStyle: 'rodent_paw',
       detailZoom,
+      collapseT,
+      restT,
+      deathSide,
     });
   }
 
+  const sitShrink = 1 - sentinelSit * 0.14;
   const profile: TorsoProfilePoint[] = [
-    { x: -halfLen * 0.64 * stretch, w: halfWid * 0.26 },
-    { x: -halfLen * 0.34 * stretch, w: halfWid * 0.88 },
-    { x: halfLen * 0.08 * stretch, w: halfWid * 0.78 },
-    { x: halfLen * 0.42 * stretch, w: halfWid * 0.74 },
-    { x: halfLen * 0.62 * stretch, w: halfWid * 0.42 },
+    { x: -halfLen * 0.64 * stretch * sitShrink, w: halfWid * 0.26 },
+    { x: -halfLen * 0.34 * stretch * sitShrink, w: halfWid * 0.88 },
+    { x: halfLen * 0.08 * stretch * sitShrink, w: halfWid * 0.78 },
+    { x: halfLen * 0.42 * stretch * sitShrink, w: halfWid * 0.74 },
+    { x: halfLen * 0.62 * stretch * sitShrink, w: halfWid * 0.42 },
   ];
 
-  traceOrganicTorsoPath(ctx, profile, r.spineBend, halfLen);
-  ctx.fillStyle = makeVolumetricGradient(ctx, 0, 0, halfWid * 0.95, sunLX, sunLY, highlightCol, baseCol, deepShadow);
+  traceOrganicTorsoPath(ctx, profile, r.spineBend, halfLen, collapseT, deathSide);
+  ctx.fillStyle = makeVolumetricGradient(ctx, 0, leanY, halfWid * 0.95, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.fill();
 
   ctx.fillStyle = rgbaColor(accentCol, 0.4);
   ctx.beginPath();
-  ctx.ellipse(halfLen * 0.04, 0, halfLen * 0.46, halfWid * 0.42, 0, 0, Math.PI * 2);
+  ctx.ellipse(halfLen * 0.04 * sitShrink, leanY * 0.4, halfLen * 0.46, halfWid * 0.42, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Compact nimble head with lateral bead eyes & tufted red-squirrel ears
   ctx.save();
-  ctx.translate(halfLen * 0.56 * stretch, 0);
-  ctx.rotate(a.headYaw * 0.7);
+  ctx.translate(halfLen * 0.56 * stretch * sitShrink, leanY * 0.65);
+  ctx.rotate(a.headYaw * 0.7 * (1 - collapseT * 0.7) + headCollapseYaw);
 
   ctx.fillStyle = makeDomeGradient(ctx, 0.6, 0, halfWid * 0.85, sunLX, sunLY, highlightCol, accentCol, secCol);
   ctx.beginPath();
@@ -1000,20 +1094,34 @@ export function drawSquirrel(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
   ctx.fill();
 
   const tuftLen = isWinter ? 1.5 : 1.05;
-  drawSculptedEars(ctx, -0.2, halfWid * 0.4, tuftLen, 0.5, 2.25, secCol, bellyCol, deepShadow, detailZoom);
+  drawSculptedEars(
+    ctx,
+    -0.2,
+    halfWid * 0.4,
+    tuftLen,
+    0.5,
+    2.25,
+    secCol,
+    bellyCol,
+    deepShadow,
+    detailZoom,
+    earTwitchL,
+    earTwitchR,
+    collapseT,
+    deathSide
+  );
 
-  drawAnatomicalEyes(ctx, 0.92, halfWid * 0.48, 0.28, '#0c0a09', a.eyeShineIntensity, '#fef08a', detailZoom);
-  drawWetNose(ctx, halfWid * 0.86 + 0.52, 0, 0.24, 0.26, '#1c1917', false);
+  drawAnatomicalEyes(ctx, 0.92, halfWid * 0.48, 0.28, '#0c0a09', a.eyeShineIntensity, '#fef08a', detailZoom, isDead, isStunned);
+  drawWetNose(ctx, halfWid * 0.86 + 0.52, 0, 0.24, 0.26, '#1c1917', false, isDead);
   ctx.restore();
 
-  // Lush layered feathery plumed tail curving back-and-over rump
+  // Lush layered feathery plumed tail curving back-and-over rump (or uncurled to ground when downed)
   ctx.save();
-  ctx.translate(-halfLen * 0.42 * stretch, 0);
+  ctx.translate(-halfLen * 0.42 * stretch * sitShrink, leanY * 0.45);
   ctx.rotate(tailCurl);
 
   const plumeLen = halfLen * 1.15;
   const plumeWid = halfWid * 0.98;
-  // Soft outer feathery ruff
   ctx.fillStyle = makeVolumetricGradient(ctx, -plumeLen * 0.48, 0, plumeWid, sunLX, sunLY, highlightCol, baseCol, secCol);
   ctx.beginPath();
   ctx.moveTo(0.3, -plumeWid * 0.28);
@@ -1022,13 +1130,11 @@ export function drawSquirrel(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
   ctx.closePath();
   ctx.fill();
 
-  // Darker central tail spine shading
   ctx.fillStyle = rgbaColor(secCol, 0.58);
   ctx.beginPath();
   ctx.ellipse(-plumeLen * 0.44, 0, plumeLen * 0.38, plumeWid * 0.34, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Fine feathery hair wisps sweeping smoothly back along plume curve
   if (detailZoom) {
     ctx.strokeStyle = rgbaColor(rimCol, 0.42);
     ctx.lineWidth = 0.22;
@@ -1051,23 +1157,38 @@ export function drawSquirrel(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
 // 8. HEDGEHOG (ЁЖ) — Densely packed fine tapered banded needles, bristly snout, defensive ball
 // ============================================================================
 export function drawHedgehog(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
-  const { a, halfLen, halfWid, baseCol, secCol, bellyCol, accentCol, deepShadow, highlightCol, sunLX, sunLY, detailZoom } = r;
-  const curled = a.state === 'curled' || a.state === 'resting';
-  const rx = curled ? halfWid * 1.06 : halfLen * 0.88;
-  const ry = curled ? halfWid * 1.06 : halfWid * 0.96;
+  const {
+    a, halfLen, halfWid, baseCol, secCol, bellyCol, accentCol, deepShadow, highlightCol,
+    sunLX, sunLY, isDowned, isDead, isSwimming, collapseT, restT, deathSide, detailZoom,
+  } = r;
+  const isStunned = isDowned && !isDead;
+  const curlBlend = Math.max(a.state === 'curled' || a.state === 'resting' ? restT : 0);
+  const rx = lerp(halfLen * 0.88, halfWid * 1.06, curlBlend) * (1 + collapseT * 0.08);
+  const ry = lerp(halfWid * 0.96, halfWid * 1.06, curlBlend) * (1 + collapseT * 0.12);
+  const leanY = collapseT * deathSide * halfWid * 0.16;
 
-  if (!curled) {
-    if (r.legs.visible) {
-      ctx.fillStyle = '#29221d';
-      ctx.beginPath();
-      ctx.arc(r.legs.fl.footX * 0.65, r.legs.fl.footY * 0.68, 0.44, 0, Math.PI * 2);
-      ctx.arc(r.legs.fr.footX * 0.65, r.legs.fr.footY * 0.68, 0.44, 0, Math.PI * 2);
-      ctx.arc(r.legs.bl.footX * 0.65, r.legs.bl.footY * 0.68, 0.44, 0, Math.PI * 2);
-      ctx.arc(r.legs.br.footX * 0.65, r.legs.br.footY * 0.68, 0.44, 0, Math.PI * 2);
-      ctx.fill();
+  if (curlBlend < 0.72) {
+    if (r.legs.visible && !isSwimming) {
+      drawArticulatedLimbs(ctx, r.legs, {
+        upperColor: '#29221d',
+        lowerColor: '#29221d',
+        footColor: '#14110f',
+        upperRadius: 0.45,
+        kneeRadius: 0.34,
+        footRadius: 0.34,
+        terminalStyle: 'rodent_paw',
+        detailZoom: false,
+        collapseT,
+        restT,
+        deathSide,
+      });
     }
 
-    // Soft bristly pointed snout & dark facial mask
+    // Soft bristly pointed snout & dark facial mask (pokes slightly out when collapsed/relaxed!)
+    ctx.save();
+    ctx.globalAlpha = clamp(1 - curlBlend * 1.25, 0, 1);
+    ctx.rotate(a.headYaw * 0.65 * (1 - collapseT * 0.7) + collapseT * deathSide * 0.32);
+
     ctx.fillStyle = makeDomeGradient(ctx, rx * 0.86, 0, ry * 0.72, sunLX, sunLY, shadeColor(bellyCol, 1.08), bellyCol, shadeColor(bellyCol, 0.66));
     ctx.beginPath();
     ctx.moveTo(rx * 0.38, -ry * 0.56);
@@ -1076,29 +1197,36 @@ export function drawHedgehog(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
     ctx.closePath();
     ctx.fill();
 
-    // Small rounded furry ears tucked at edge of quill crown
     ctx.fillStyle = secCol;
     ctx.beginPath();
     ctx.arc(rx * 0.56, -ry * 0.54, 0.44, 0, Math.PI * 2);
     ctx.arc(rx * 0.56, ry * 0.54, 0.44, 0, Math.PI * 2);
     ctx.fill();
 
-    drawAnatomicalEyes(ctx, rx * 0.92, ry * 0.26, 0.25, '#09090b', a.eyeShineIntensity, '#fde68a', detailZoom);
-    drawWetNose(ctx, rx * 1.44, 0, 0.32, 0.3, '#09090b', false);
+    drawAnatomicalEyes(ctx, rx * 0.92, ry * 0.26, 0.25, '#09090b', a.eyeShineIntensity, '#fde68a', detailZoom, isDead, isStunned);
+    drawWetNose(ctx, rx * 1.44, 0, 0.32, 0.3, '#09090b', false, isDead);
+    ctx.restore();
   }
 
-  // Shaded armored dorsal base mantle
-  const domeCx = curled ? 0 : -0.35;
-  ctx.fillStyle = makeDomeGradient(ctx, domeCx, 0, Math.max(rx, ry), sunLX, sunLY, highlightCol, baseCol, deepShadow);
+  // Shaded armored dorsal base mantle (partially reveals soft belly flank when knocked onto side!)
+  const domeCx = lerp(-0.35, 0, curlBlend);
+  if (collapseT > 0.15) {
+    ctx.fillStyle = rgbaColor(bellyCol, 0.65 * collapseT);
+    ctx.beginPath();
+    ctx.ellipse(domeCx + 0.15, deathSide * ry * 0.38, rx * 0.84, ry * 0.66, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = makeDomeGradient(ctx, domeCx, leanY * 0.5, Math.max(rx, ry), sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.beginPath();
-  ctx.ellipse(domeCx, 0, rx, ry, 0, 0, Math.PI * 2);
+  ctx.ellipse(domeCx, leanY * 0.5, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Structured dense overlapping salt-and-pepper banded quills
   ctx.lineCap = 'round';
   const quills: { sx: number; sy: number; dir: number; len: number }[] = [];
 
-  if (curled) {
+  if (curlBlend >= 0.5) {
     const rings = detailZoom ? [6, 13, 20, 24] : [6, 12, 16];
     for (let ri = 0; ri < rings.length; ri++) {
       const cnt = rings[ri];
@@ -1115,10 +1243,9 @@ export function drawHedgehog(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
       }
     }
   } else {
-    // Walking hedgehog: even overlapping shingle rows sweeping back from forehead crown to rump!
     const rows = detailZoom ? 7 : 5;
     for (let row = 0; row < rows; row++) {
-      const u = -0.78 + (row / (rows - 1)) * 1.42; // rear to front crown
+      const u = -0.78 + (row / (rows - 1)) * 1.42;
       const maxSpanY = Math.sqrt(Math.max(0.08, 1 - u * u * 0.82));
       const cols = Math.max(4, Math.round((detailZoom ? 9 : 6) * maxSpanY));
       for (let c = 0; c < cols; c++) {
@@ -1126,8 +1253,8 @@ export function drawHedgehog(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
         const jitX = (seededRand(a.seed, row * 23 + c * 3 + 1) - 0.5) * 0.22;
         const jitY = (seededRand(a.seed, row * 23 + c * 3 + 2) - 0.5) * 0.22;
         const sx = domeCx + u * rx + jitX;
-        const sy = v * ry + jitY;
-        const fan = v * 0.58 + (seededRand(a.seed, row * 23 + c * 3 + 3) - 0.5) * 0.28;
+        const sy = v * ry + jitY + leanY * 0.45;
+        const fan = v * 0.58 + (seededRand(a.seed, row * 23 + c * 3 + 3) - 0.5) * 0.28 + collapseT * (seededRand(a.seed, c + 120) - 0.5) * 0.5;
         quills.push({
           sx,
           sy,
@@ -1138,7 +1265,6 @@ export function drawHedgehog(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
     }
   }
 
-  // Pass 1: dark mahogany needle shafts
   ctx.strokeStyle = deepShadow;
   ctx.lineWidth = detailZoom ? 0.25 : 0.32;
   ctx.beginPath();
@@ -1149,7 +1275,6 @@ export function drawHedgehog(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
   }
   ctx.stroke();
 
-  // Pass 2: crisp buff/ivory banded tips
   ctx.strokeStyle = rgbaColor(accentCol, 0.84);
   ctx.lineWidth = detailZoom ? 0.17 : 0.22;
   ctx.beginPath();
@@ -1167,10 +1292,16 @@ export function drawHedgehog(ctx: CanvasRenderingContext2D, r: AnimalRenderConte
 // 9. HARE (ЗАЯЦ-РУСАК / БЕЛЯК) — Muscular folded haunches, long swept-back black-tipped ears, white scut
 // ============================================================================
 export function drawHare(ctx: CanvasRenderingContext2D, r: AnimalRenderContext): void {
-  const { a, halfLen, halfWid, baseCol, secCol, bellyCol, deepShadow, highlightCol, rimCol, sunLX, sunLY, stretch, breath, spineBend, detailZoom, isWinter } = r;
-  const bStretch = a.gaitType === 'bound' ? stretch : 1.0;
+  const {
+    a, halfLen, halfWid, baseCol, secCol, bellyCol, deepShadow, highlightCol, rimCol,
+    sunLX, sunLY, stretch, breath, spineBend, isDowned, isDead, isSwimming,
+    collapseT, restT, deathSide, headCollapseYaw, earTwitchL, earTwitchR, sentinelSit, detailZoom, isWinter,
+  } = r;
+  const isStunned = isDowned && !isDead;
+  const bStretch = a.gaitType === 'bound' || collapseT > 0.1 ? stretch : 1.0 - sentinelSit * 0.14;
+  const leanY = collapseT * deathSide * halfWid * 0.14;
 
-  if (a.gaitType === 'bound' || a.gaitType === 'gallop' || a.gaitType === 'trot') {
+  if (!isSwimming && (a.gaitType === 'bound' || a.gaitType === 'gallop' || a.gaitType === 'trot' || collapseT > 0.05 || restT > 0.05)) {
     drawArticulatedLimbs(ctx, r.legs, {
       upperColor: shadeColor(baseCol, 0.88),
       lowerColor: mixColor(baseCol, bellyCol, 0.32),
@@ -1180,18 +1311,21 @@ export function drawHare(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
       footRadius: halfWid * 0.18,
       terminalStyle: 'rodent_paw',
       detailZoom,
+      collapseT,
+      restT,
+      deathSide,
     });
   }
 
-  // Fluffy bobbed scut tail (snowy white underside, dark upper stripe on summer brown hare)
+  // Fluffy bobbed scut tail
   ctx.fillStyle = '#f5f5f4';
   ctx.beginPath();
-  ctx.ellipse(-halfLen * 0.88 * bStretch, spineBend * halfLen * 0.13, 1.45, 1.05, 0, 0, Math.PI * 2);
+  ctx.ellipse(-halfLen * 0.88 * bStretch, spineBend * halfLen * 0.13 + leanY * 0.4, 1.45, 1.05, 0, 0, Math.PI * 2);
   ctx.fill();
   if (!isWinter) {
     ctx.fillStyle = '#1c1917';
     ctx.beginPath();
-    ctx.ellipse(-halfLen * 0.84 * bStretch, spineBend * halfLen * 0.13, 0.88, 0.42, 0, 0, Math.PI * 2);
+    ctx.ellipse(-halfLen * 0.84 * bStretch, spineBend * halfLen * 0.13 + leanY * 0.4, 0.88, 0.42, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -1204,15 +1338,16 @@ export function drawHare(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
     { x: halfLen * 0.70 * bStretch, w: halfWid * 0.3 },
   ];
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
-  ctx.fillStyle = makeVolumetricGradient(ctx, 0, 0, halfWid * 1.05, sunLX, sunLY, highlightCol, baseCol, deepShadow);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
+  ctx.fillStyle = makeVolumetricGradient(ctx, 0, leanY, halfWid * 1.05, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.fill();
 
   ctx.save();
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.clip();
 
-  // Powerful folded muscular hind thighs flanking the rump
+  drawAnatomicalMuscleRelief(ctx, r, 0.7, 1.15);
+
   ctx.fillStyle = rgbaColor(highlightCol, 0.3);
   ctx.beginPath();
   ctx.ellipse(-halfLen * 0.36 * bStretch, -halfWid * 0.54, halfLen * 0.34, halfWid * 0.4, 0.2, 0, Math.PI * 2);
@@ -1221,7 +1356,7 @@ export function drawHare(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
 
   ctx.fillStyle = rgbaColor(secCol, 0.42);
   ctx.beginPath();
-  ctx.ellipse(-halfLen * 0.12 * bStretch, 0, halfLen * 0.52, halfWid * 0.48, 0, 0, Math.PI * 2);
+  ctx.ellipse(-halfLen * 0.12 * bStretch, leanY * 0.3, halfLen * 0.52, halfWid * 0.48, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (detailZoom) {
@@ -1240,31 +1375,29 @@ export function drawHare(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
   }
   ctx.restore();
 
-  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen);
+  traceOrganicTorsoPath(ctx, profile, spineBend, halfLen, collapseT, deathSide);
   ctx.strokeStyle = rgbaColor(deepShadow, 0.42);
   ctx.lineWidth = 0.32;
   ctx.stroke();
 
-  // Rounded lagomorph skull, lateral eyes & iconic long spoon-shaped black-tipped ears SWEPT BACK along neck!
+  // Rounded lagomorph skull, lateral eyes & long spoon-shaped black-tipped ears
   ctx.save();
-  ctx.translate(halfLen * 0.56 * bStretch, spineBend * halfLen * 0.09);
-  ctx.rotate(a.headYaw * 0.65);
+  ctx.translate(halfLen * 0.56 * bStretch, spineBend * halfLen * 0.09 + leanY * 0.7);
+  ctx.rotate(a.headYaw * 0.65 * (1 - collapseT * 0.7) + headCollapseYaw);
 
   ctx.fillStyle = makeDomeGradient(ctx, 0.95, 0, 2.2, sunLX, sunLY, highlightCol, baseCol, deepShadow);
   ctx.beginPath();
   ctx.ellipse(1.0, 0, 2.15, 1.42, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle muted nose & fine whiskers
-  drawWetNose(ctx, 3.05, 0, 0.3, 0.36, '#9c7872', false);
+  drawWetNose(ctx, 3.05, 0, 0.3, 0.36, '#9c7872', false, isDead);
   if (detailZoom) {
     drawWhiskers(ctx, 2.4, 0.48, 1.05, 'rgba(248, 250, 252, 0.42)');
   }
 
-  drawAnatomicalEyes(ctx, 1.2, 0.98, 0.34, '#6b3a1a', a.eyeShineIntensity, '#fef08a', detailZoom);
+  drawAnatomicalEyes(ctx, 1.2, 0.98, 0.34, '#6b3a1a', a.eyeShineIntensity, '#fef08a', detailZoom, isDead, isStunned);
 
-  // Iconic long hare ears swept naturally BACKWARD over shoulders (pinned flatter when fleeing!)
-  const earSweep = a.state === 'fleeing' ? 2.86 : 2.66 - a.earAlert * 0.26;
+  const earSweep = a.state === 'fleeing' ? 2.86 : 2.66 - a.earAlert * 0.26 - sentinelSit * 0.22;
   drawSculptedEars(
     ctx,
     0.05,
@@ -1275,7 +1408,11 @@ export function drawHare(ctx: CanvasRenderingContext2D, r: AnimalRenderContext):
     baseCol,
     mixColor(bellyCol, '#d6afa4', 0.32),
     '#141210',
-    detailZoom
+    detailZoom,
+    earTwitchL,
+    earTwitchR,
+    collapseT,
+    deathSide
   );
 
   ctx.restore();

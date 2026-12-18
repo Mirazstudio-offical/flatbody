@@ -2237,6 +2237,15 @@ export interface Animal {
   tailHeight: number;         // 0 (tucked in fear) .. 1 (raised/alert/friendly)
   breathPhase: number;
   eyeShineIntensity: number;  // 0..1 tapetum lucidum reflection in car headlights at night
+  // Smooth posture & biological micro-behavior state
+  postureProgress?: number;   // 0 (standing) .. 1 (fully tucked sternal/curled rest)
+  collapseProgress?: number;  // 0 (upright) .. 1 (fully collapsed laterally)
+  strugglePhase?: number;     // Continuous phase for stunned struggle & ragged breathing
+  actionSubstate?: 'none' | 'chewing' | 'sniffing' | 'stalking' | 'pouncing' | 'grooming' | 'shaking' | 'sentinel' | 'rooting' | 'sitting';
+  substateTimer?: number;
+  earTwitchTimer?: number;
+  earTwitchSide?: -1 | 1;
+  waterDepth?: number;
   // Detailed species-aware anatomical damage & vital physiology
   anatomy?: AnimalAnatomyState;
 }

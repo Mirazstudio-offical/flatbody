@@ -861,6 +861,14 @@ export class AnimalSystem {
       tailHeight: 0.5,
       breathPhase: Math.random() * Math.PI * 2,
       eyeShineIntensity: 0,
+      postureProgress: 0,
+      collapseProgress: 0,
+      strugglePhase: 0,
+      actionSubstate: 'none',
+      substateTimer: 1.5 + Math.random() * 2.5,
+      earTwitchTimer: 0,
+      earTwitchSide: 1,
+      waterDepth: 0,
     };
   }
 
@@ -1265,6 +1273,13 @@ export class AnimalSystem {
         a.vz = clamp(effectiveKmh * 0.28, 6, 22);
       }
 
+      const latNormal = -res.normalX * Math.sin(a.angle) + res.normalY * Math.cos(a.angle);
+      if (Math.abs(latNormal) > 0.15) {
+        a.deathSide = latNormal >= 0 ? 1 : -1;
+      }
+      a.collapseProgress = Math.max(a.collapseProgress || 0, 0.12);
+      a.actionSubstate = 'none';
+
       if (a.hp <= 0) {
         a.state = 'dead';
         a.deadTimer = 0;
@@ -1406,12 +1421,20 @@ export class AnimalSystem {
             a.deadTimer = 0;
             a.injuryLevel = 1.0;
             const outAng = Math.atan2(a.y - railCar.y, a.x - railCar.x);
-            a.vx = Math.cos(outAng) * clamp(trainSpd * 1.4, 90, 320);
-            a.vy = Math.sin(outAng) * clamp(trainSpd * 1.4, 90, 320);
+            const outNx = Math.cos(outAng);
+            const outNy = Math.sin(outAng);
+            const latNormal = -outNx * Math.sin(a.angle) + outNy * Math.cos(a.angle);
+            if (Math.abs(latNormal) > 0.15) {
+              a.deathSide = latNormal >= 0 ? 1 : -1;
+            }
+            a.collapseProgress = Math.max(a.collapseProgress || 0, 0.15);
+            a.actionSubstate = 'none';
+            a.vx = outNx * clamp(trainSpd * 1.4, 90, 320);
+            a.vy = outNy * clamp(trainSpd * 1.4, 90, 320);
             a.vz = 26;
             a.angularVelocity = (Math.random() - 0.5) * 16;
             addOrGrowFluidStain(world, a.x, a.y, 'blood');
-            this.spawnAnimalImpactParticles(world, a.x, a.y, Math.cos(outAng), Math.sin(outAng), a, 1.0, false);
+            this.spawnAnimalImpactParticles(world, a.x, a.y, outNx, outNy, a, 1.0, false);
             sound.playAnimalImpact(a.massKg, 1.0);
           }
         }
@@ -1610,16 +1633,31 @@ export class AnimalSystem {
         a.vx *= Math.max(0, 1 - drag * safeDt);
         a.vy *= Math.max(0, 1 - drag * safeDt);
         a.angularVelocity *= Math.max(0, 1 - 6.2 * safeDt);
+        a.collapseProgress = Math.min(1, (a.collapseProgress ?? 0) + safeDt * (a.state === 'dead' ? 3.2 : 2.6));
+        a.postureProgress = Math.max(0, (a.postureProgress ?? 0) - safeDt * 3.0);
+        a.actionSubstate = 'none';
+        a.gaitType = 'rest';
+        a.waterDepth = getUniversalWaterDepthAt(world, a.x, a.y);
+
         this.resolveStaticObstacles(a, world, bldGrid, propGrid);
         // Dead or downed bodies can still be run over / nudged by subsequent vehicles
         this.resolveVehicleAndTrainCollisions(a, world, player, vehGrid, nowSec);
 
         if (a.state === 'dead') {
           a.deadTimer += safeDt;
+          a.earTwitchTimer = 0;
         } else {
+          a.strugglePhase = (a.strugglePhase ?? 0) + safeDt * (3.8 + (a.seed % 5) * 0.35);
+          if ((a.earTwitchTimer ?? 0) > 0) {
+            a.earTwitchTimer = Math.max(0, (a.earTwitchTimer ?? 0) - safeDt);
+          } else if (Math.random() < safeDt * 0.45) {
+            a.earTwitchTimer = 0.22 + Math.random() * 0.18;
+            a.earTwitchSide = Math.random() < 0.5 ? -1 : 1;
+          }
           a.knockdownTimer -= safeDt;
           if (a.knockdownTimer <= 0 && Math.hypot(a.vx, a.vy) < 12) {
             // Injured survivor struggles back up and limps away!
+            a.collapseProgress = 0.6;
             a.state = 'fleeing';
             a.stateTimer = 6.0;
             a.fear = 1.0;
@@ -1642,6 +1680,24 @@ export class AnimalSystem {
         }
         continue;
       }
+
+      // --- POSTURE RECOVERY, EAR TWITCHES & WATER DEPTH SAMPLING ---
+      if ((a.collapseProgress ?? 0) > 0) {
+        a.collapseProgress = Math.max(0, (a.collapseProgress ?? 0) - safeDt * 4.0);
+      }
+      if (a.state === 'resting' || a.state === 'curled') {
+        a.postureProgress = Math.min(1, (a.postureProgress ?? 0) + safeDt * (a.state === 'curled' ? 3.8 : 1.4));
+      } else if ((a.postureProgress ?? 0) > 0) {
+        a.postureProgress = Math.max(0, (a.postureProgress ?? 0) - safeDt * 2.4);
+      }
+      if ((a.earTwitchTimer ?? 0) > 0) {
+        a.earTwitchTimer = Math.max(0, (a.earTwitchTimer ?? 0) - safeDt);
+      } else if (Math.random() < safeDt * (a.state === 'alert' ? 0.55 : 0.22)) {
+        a.earTwitchTimer = 0.2 + Math.random() * 0.18;
+        a.earTwitchSide = Math.random() < 0.5 ? -1 : 1;
+      }
+      const waterD = getUniversalWaterDepthAt(world, a.x, a.y);
+      a.waterDepth = waterD;
 
       // --- PHYSIOLOGICAL NEEDS PROGRESSION ---
       a.hunger = clamp(a.hunger + safeDt * 0.004, 0, 1);
@@ -1966,6 +2022,7 @@ export class AnimalSystem {
 
       if (a.state === 'curled') {
         a.stateTimer -= safeDt;
+        a.actionSubstate = 'none';
         a.vx *= Math.max(0, 1 - 10 * safeDt);
         a.vy *= Math.max(0, 1 - 10 * safeDt);
         a.gaitType = 'rest';
@@ -1975,8 +2032,9 @@ export class AnimalSystem {
         }
       } else if (a.state === 'fleeing') {
         a.stateTimer -= safeDt;
+        a.actionSubstate = 'none';
         if (cfg.climbsTrees) {
-          // Squirrels bolt directly to home tree trunk and vanish into canopy!
+          // Squirrels dart around tree trunk opposite the threat before climbing into canopy!
           const dx = a.homeX - a.x;
           const dy = a.homeY - a.y;
           const dHome = Math.hypot(dx, dy);
@@ -1988,8 +2046,19 @@ export class AnimalSystem {
             continue;
           }
           const runSpd = cfg.runSpeed * injurySpeedMult;
-          desiredVX = (dx / (dHome || 1)) * runSpd;
-          desiredVY = (dy / (dHome || 1)) * runSpd;
+          if (dHome < 18 && playerOnFoot && dPlayerNow < 42) {
+            const awayTreeAng = Math.atan2(a.homeY - player.y, a.homeX - player.x);
+            const targetEdgeX = a.homeX + Math.cos(awayTreeAng) * 6;
+            const targetEdgeY = a.homeY + Math.sin(awayTreeAng) * 6;
+            const ex = targetEdgeX - a.x;
+            const ey = targetEdgeY - a.y;
+            const ed = Math.hypot(ex, ey) || 1;
+            desiredVX = (ex / ed) * runSpd;
+            desiredVY = (ey / ed) * runSpd;
+          } else {
+            desiredVX = (dx / (dHome || 1)) * runSpd;
+            desiredVY = (dy / (dHome || 1)) * runSpd;
+          }
         } else {
           const awayX = a.x - (a.threatX ?? player.x);
           const awayY = a.y - (a.threatY ?? player.y);
@@ -2021,6 +2090,7 @@ export class AnimalSystem {
         }
       } else if (a.state === 'charging') {
         a.stateTimer -= safeDt;
+        a.actionSubstate = 'none';
         // Keep tracking live player position when attacking the player on foot
         if (playerOnFoot && dPlayerNow < cfg.alertDist * 1.45 && !threatIsVehicle) {
           a.threatX = player.x;
@@ -2076,12 +2146,27 @@ export class AnimalSystem {
         const prey = world.animals.find((o) => o.id === a.targetEntityId && o.state !== 'dead' && o.state !== 'in_tree');
         if (!prey) {
           a.state = 'patrolling';
+          a.actionSubstate = 'none';
           a.stateTimer = 2.5;
         } else {
           const dx = prey.x - a.x;
           const dy = prey.y - a.y;
           const dist = Math.hypot(dx, dy) || 1;
-          const stalkSpd = (dist > 75 ? cfg.trotSpeed : cfg.runSpeed * 0.94) * injurySpeedMult;
+          const isStalker = a.species === 'fox' || a.species === 'cat' || a.species === 'wolf';
+          let stalkSpd = (dist > 75 ? cfg.trotSpeed : cfg.runSpeed * 0.94) * injurySpeedMult;
+          if (isStalker && dist > 36 && dist < 155) {
+            a.actionSubstate = 'stalking';
+            stalkSpd = cfg.walkSpeed * 1.15 * injurySpeedMult;
+            targetHeadPitch = -0.22;
+          } else if ((a.species === 'fox' || a.species === 'cat') && dist <= 36) {
+            if (a.z <= 0.1 && a.actionSubstate !== 'pouncing') {
+              a.vz = 24;
+              a.actionSubstate = 'pouncing';
+            }
+            stalkSpd = cfg.runSpeed * 1.04 * injurySpeedMult;
+          } else {
+            a.actionSubstate = 'none';
+          }
           desiredVX = (dx / dist) * stalkSpd;
           desiredVY = (dy / dist) * stalkSpd;
           if (dist < a.radius + prey.radius + 4 && a.attackCooldown <= 0) {
@@ -2091,19 +2176,23 @@ export class AnimalSystem {
             if (prey.hp <= 0) {
               prey.state = 'dead';
               prey.deadTimer = 0;
+              prey.collapseProgress = Math.max(prey.collapseProgress || 0, 0.15);
               addOrGrowFluidStain(world, prey.x, prey.y, 'blood');
               a.hunger = Math.max(0, a.hunger - 0.55);
               a.state = 'foraging';
+              a.actionSubstate = 'none';
               a.stateTimer = 4.5;
             }
           }
           if (a.stateTimer <= 0 || dist > cfg.visionRange * 1.3) {
             a.state = 'patrolling';
+            a.actionSubstate = 'none';
             a.stateTimer = 3.0;
           }
         }
       } else if (a.state === 'curious') {
         a.stateTimer -= safeDt;
+        a.actionSubstate = 'none';
         const dx = (a.targetX ?? player.x) - a.x;
         const dy = (a.targetY ?? player.y) - a.y;
         const dist = Math.hypot(dx, dy) || 1;
@@ -2120,19 +2209,38 @@ export class AnimalSystem {
         }
       } else if (a.state === 'alert') {
         a.stateTimer -= safeDt;
+        a.actionSubstate = 'sentinel';
         const lookAng = Math.atan2((a.threatY ?? player.y) - a.y, (a.threatX ?? player.x) - a.x);
         a.targetHeadYaw = clamp(wrapAngleDiff(lookAng, a.angle), -0.95, 0.95);
         targetHeadPitch = 0.65;
         if (a.stateTimer <= 0 && closestThreatDist > cfg.alertDist * 0.92) {
           a.state = 'idle';
+          a.actionSubstate = 'none';
           a.stateTimer = 1.8;
         }
       } else if (a.state === 'resting') {
         a.stateTimer -= safeDt;
         a.gaitType = 'rest';
-        targetHeadPitch = -0.3;
+        a.substateTimer = (a.substateTimer ?? 0) - safeDt;
+        if (cfg.diet === 'herbivore') {
+          if (a.substateTimer <= 0) {
+            a.substateTimer = 2.2 + Math.random() * 2.8;
+            a.actionSubstate = a.actionSubstate === 'chewing' ? 'none' : 'chewing';
+          }
+          targetHeadPitch = a.actionSubstate === 'chewing' ? -0.22 : -0.35;
+          if (a.actionSubstate === 'chewing') {
+            a.targetHeadYaw = Math.sin(nowSec * 1.4 + a.seed) * 0.16;
+          }
+        } else {
+          if (a.substateTimer <= 0) {
+            a.substateTimer = 3.0 + Math.random() * 3.5;
+            a.actionSubstate = Math.random() < 0.25 ? 'grooming' : 'none';
+          }
+          targetHeadPitch = -0.3;
+        }
         if (a.stateTimer <= 0) {
           a.state = 'idle';
+          a.actionSubstate = 'none';
           a.stateTimer = 1.5 + Math.random() * 2.0;
         }
       } else {
@@ -2140,12 +2248,29 @@ export class AnimalSystem {
         a.stateTimer -= safeDt;
         if (a.stateTimer <= 0) {
           const activityMult = getCircadianActivityMultiplier(cfg.activity, timeHour);
-          const restChance = (1.0 - activityMult) * 0.65 + (a.fatigue > 0.65 ? 0.35 : 0) + (isRaining ? 0.25 : 0);
+          const baseRestChance = (1.0 - activityMult) * 0.65 + (a.fatigue > 0.65 ? 0.35 : 0) + (isRaining ? 0.25 : 0);
+          const speciesRestChance =
+            a.species === 'moose' || a.species === 'horse'
+              ? (a.fatigue > 0.55 || activityMult < 0.45 ? baseRestChance * 0.42 : 0)
+              : baseRestChance;
+          let herdHasResting = false;
+          let herdHasOtherSentry = false;
+          if (a.groupId) {
+            for (let g = 0; g < world.animals.length; g++) {
+              const mate = world.animals[g];
+              if (mate !== a && mate.groupId === a.groupId && mate.state !== 'dead' && mate.state !== 'knocked_down') {
+                if (mate.state === 'resting') herdHasResting = true;
+                else if (mate.state === 'idle' || mate.state === 'alert') herdHasOtherSentry = true;
+              }
+            }
+          }
+          const keepSentinelWatch = Boolean(a.groupId && ((a.isGroupLeader && herdHasResting) || (!herdHasOtherSentry && herdHasResting)));
           const roll = Math.random();
 
-          if (roll < restChance && a.species !== 'moose' && a.species !== 'horse') {
+          if (!keepSentinelWatch && roll < speciesRestChance) {
             a.state = 'resting';
             a.stateTimer = 5.5 + Math.random() * 8.0;
+            a.substateTimer = 1.8 + Math.random() * 2.0;
           } else if (a.thirst > 0.62 && world.puddles && world.puddles.length > 0) {
             // Seek nearest pond/puddle to drink
             let bestP = null;
@@ -2160,6 +2285,7 @@ export class AnimalSystem {
             }
             if (bestP) {
               a.state = 'drinking';
+              a.actionSubstate = 'none';
               a.targetX = bestP.x;
               a.targetY = bestP.y;
               a.stateTimer = 6.0;
@@ -2167,7 +2293,7 @@ export class AnimalSystem {
               a.state = 'grazing';
               a.stateTimer = 3.5 + Math.random() * 4.0;
             }
-          } else if (roll < 0.68) {
+          } else if (!keepSentinelWatch && roll < 0.68) {
             // Wander / forage / patrol near home territory (crepuscular wildlife sometimes crosses forest roads!)
             a.state = cfg.diet === 'herbivore' ? 'grazing' : 'foraging';
             const wanderR = a.species === 'squirrel' ? 32 : a.species === 'wolf' || a.species === 'moose' ? 210 : 120;
@@ -2179,6 +2305,7 @@ export class AnimalSystem {
           } else {
             a.state = 'idle';
             a.stateTimer = 2.0 + Math.random() * 3.8;
+            a.substateTimer = 0;
             // Occasional atmospheric ambient vocalization (cow moo, distant night wolf howl, sheep bleat)
             if (Math.random() < (a.species === 'wolf' && isNight ? 0.22 : 0.08)) {
               this.emitVocalThrottled(a, 'calm', player.x, player.y, nowSec);
@@ -2187,6 +2314,7 @@ export class AnimalSystem {
         }
 
         if (a.state === 'drinking' && a.targetX !== undefined && a.targetY !== undefined) {
+          a.actionSubstate = 'none';
           const dx = a.targetX - a.x;
           const dy = a.targetY - a.y;
           const dist = Math.hypot(dx, dy);
@@ -2206,14 +2334,75 @@ export class AnimalSystem {
             const spd = (a.state === 'patrolling' ? cfg.trotSpeed * 0.65 : cfg.walkSpeed) * injurySpeedMult;
             desiredVX = (dx / dist) * spd;
             desiredVY = (dy / dist) * spd;
-            targetHeadPitch = a.state === 'grazing' ? -0.45 : -0.2;
-          } else {
-            targetHeadPitch = a.state === 'grazing' ? -0.88 : -0.35;
-            a.hunger = Math.max(0, a.hunger - safeDt * 0.08);
-            // Wild boars root up small forest soil patches while foraging!
-            if (a.species === 'wild_boar' && Math.random() < safeDt * 0.18) {
-              addOrGrowFluidStain(world, a.x + Math.cos(a.angle) * 8, a.y + Math.sin(a.angle) * 8, 'soil');
+            if (a.species === 'wild_boar' && a.state === 'foraging') {
+              a.actionSubstate = 'rooting';
+              a.targetHeadYaw = Math.sin(nowSec * 3.2 + a.seed) * 0.36;
+              targetHeadPitch = -0.68;
+            } else if (a.species === 'hedgehog' && a.state === 'foraging') {
+              a.actionSubstate = 'sniffing';
+              a.targetHeadYaw = Math.sin(nowSec * 5.2 + a.seed) * 0.35;
+              targetHeadPitch = -0.38;
+            } else {
+              a.actionSubstate = 'none';
+              targetHeadPitch = a.state === 'grazing' ? -0.45 : -0.2;
             }
+          } else {
+            a.hunger = Math.max(0, a.hunger - safeDt * 0.08);
+            a.substateTimer = (a.substateTimer ?? 0) - safeDt;
+            if (a.species === 'wild_boar') {
+              a.actionSubstate = 'rooting';
+              a.targetHeadYaw = Math.sin(nowSec * 3.6 + a.seed) * 0.45;
+              targetHeadPitch = -0.85;
+              // Wild boars root up small forest soil patches while foraging!
+              if (Math.random() < safeDt * 0.18) {
+                addOrGrowFluidStain(world, a.x + Math.cos(a.angle) * 8, a.y + Math.sin(a.angle) * 8, 'soil');
+              }
+            } else if (a.species === 'hedgehog') {
+              a.actionSubstate = 'sniffing';
+              a.targetHeadYaw = Math.sin(nowSec * 5.6 + a.seed) * 0.42;
+              targetHeadPitch = -0.48;
+            } else if (cfg.diet === 'herbivore' && a.state === 'grazing') {
+              if (a.substateTimer <= 0) {
+                a.actionSubstate = a.actionSubstate === 'chewing' ? 'sentinel' : 'chewing';
+                a.substateTimer = a.actionSubstate === 'sentinel' ? 1.4 + Math.random() * 1.6 : 2.6 + Math.random() * 2.8;
+                if (a.actionSubstate === 'sentinel') {
+                  a.targetHeadYaw = (Math.random() - 0.5) * 0.9;
+                }
+              }
+              targetHeadPitch = a.actionSubstate === 'sentinel' ? 0.55 : -0.88;
+            } else {
+              a.actionSubstate = 'none';
+              targetHeadPitch = a.state === 'grazing' ? -0.88 : -0.35;
+            }
+          }
+        } else {
+          // Idle state micro-ethology (sitting squirrels/hares, vigilant herbivores, sniffing hedgehogs)
+          a.substateTimer = (a.substateTimer ?? 0) - safeDt;
+          if (a.species === 'hare' || a.species === 'squirrel') {
+            a.actionSubstate = 'sitting';
+            targetHeadPitch = 0.48;
+            if (a.substateTimer <= 0) {
+              a.substateTimer = 1.1 + Math.random() * 1.5;
+              a.targetHeadYaw = (Math.random() - 0.5) * 0.95;
+            }
+          } else if (cfg.diet === 'herbivore') {
+            if (a.substateTimer <= 0) {
+              a.actionSubstate = a.actionSubstate === 'sentinel' ? 'chewing' : 'sentinel';
+              a.substateTimer = 1.8 + Math.random() * 2.2;
+              a.targetHeadYaw = a.actionSubstate === 'sentinel' ? (Math.random() - 0.5) * 0.85 : 0;
+            }
+            targetHeadPitch = a.actionSubstate === 'sentinel' ? 0.45 : -0.25;
+          } else if (a.species === 'hedgehog') {
+            a.actionSubstate = 'sniffing';
+            a.targetHeadYaw = Math.sin(nowSec * 4.5 + a.seed) * 0.36;
+            targetHeadPitch = -0.32;
+          } else {
+            if (a.substateTimer <= 0) {
+              a.substateTimer = 2.0 + Math.random() * 2.5;
+              a.actionSubstate = (a.species === 'cat' || a.species === 'dog' || a.species === 'fox') && Math.random() < 0.35 ? 'grooming' : 'none';
+              a.targetHeadYaw = (Math.random() - 0.5) * 0.6;
+            }
+            targetHeadPitch = a.actionSubstate === 'grooming' ? -0.45 : 0.12;
           }
         }
       }
@@ -2293,8 +2482,14 @@ export class AnimalSystem {
 
       // Update gait kinematics & grass trampling / snow tracks
       const prevStrideTick = Math.floor(a.gaitPhase / Math.PI);
+      const swimDepthThresh =
+        a.species === 'moose' || a.species === 'horse' ? 0.45 : a.species === 'cow' || a.species === 'bear' ? 0.38 : 0.22;
       if (a.state === 'resting' || a.state === 'curled') {
         a.gaitType = 'rest';
+      } else if (waterD >= swimDepthThresh) {
+        a.gaitType = 'swim';
+        a.gaitPhase += safeDt * (5.2 + speed * 0.1);
+        targetHeadPitch = Math.max(targetHeadPitch, 0.55);
       } else if (speed < 3.5) {
         a.gaitType = 'stand';
       } else if (a.injuryLevel > 0.32) {
@@ -2376,7 +2571,15 @@ export class AnimalSystem {
       }
 
       // Head yaw/pitch & tail expressiveness
-      if (a.state !== 'alert' && a.state !== 'curious') {
+      const hasIndependentHeadScan =
+        a.state === 'alert' ||
+        a.state === 'curious' ||
+        a.actionSubstate === 'rooting' ||
+        a.actionSubstate === 'sniffing' ||
+        a.actionSubstate === 'sentinel' ||
+        a.actionSubstate === 'sitting' ||
+        (a.state === 'resting' && a.actionSubstate === 'chewing');
+      if (!hasIndependentHeadScan) {
         a.targetHeadYaw = clamp(a.spineBend * 0.85, -0.5, 0.5);
       }
       a.headYaw += (a.targetHeadYaw - a.headYaw) * Math.min(1, safeDt * 9);

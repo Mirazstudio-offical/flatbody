@@ -5,9 +5,12 @@ import { getCurrentSunShadowState, SunShadowState } from './shadowSystem';
 import { performanceConfig } from './performanceConfig';
 import {
   AnimalRenderContext,
+  clamp,
   computeQuadrupedLegs,
   drawAnatomicalGroundShadow,
-  drawSpeciesDownedPosture,
+  drawDownedBloodPool,
+  drawWaterWakeRipples,
+  lerp,
   mixColor,
   shadeColor,
 } from './animalRenderUtils';
@@ -40,7 +43,25 @@ function buildAnimalRenderContext(
 ): AnimalRenderContext {
   const halfLen = a.bodyLength * 0.5;
   const halfWid = a.bodyWidth * 0.5;
-  const legs = computeQuadrupedLegs(a, halfLen, halfWid);
+
+  const isDowned = a.state === 'dead' || a.state === 'knocked_down';
+  const isDead = a.state === 'dead';
+  const isResting = a.state === 'resting' || a.state === 'curled';
+  const isSwimming = a.gaitType === 'swim';
+  const deathSide: -1 | 1 = (a.deathSide || 1) < 0 ? -1 : 1;
+
+  const collapseT = isDowned ? clamp(a.collapseProgress ?? 1, 0, 1) : 0;
+  const restT = isResting ? clamp(a.postureProgress ?? 1, 0, 1) : 0;
+  const crushed = clamp(a.crushedLevel || 0, 0, 1);
+
+  // Subtle struggle twitch/head lift while alive and knocked down
+  const struggle =
+    a.state === 'knocked_down'
+      ? Math.sin((a.strugglePhase ?? nowSec * 4.5) + a.seed) * 0.5 +
+        Math.sin((a.strugglePhase ?? nowSec * 4.5) * 2.3) * 0.5
+      : 0;
+
+  const legs = computeQuadrupedLegs(a, halfLen, halfWid, collapseT, restT);
 
   // Transform world sun direction into animal-local coordinates (+X forward, +Y right)
   const cosA = Math.cos(a.angle);
@@ -76,6 +97,35 @@ function buildAnimalRenderContext(
   const highlightCol = mixColor(shadeColor(baseCol, 1.24), '#fff7ed', 0.14);
   const rimCol = mixColor(shadeColor(baseCol, 1.38), '#fef3c7', 0.28);
 
+  // Dead animals do not breathe; knocked_down animals breathe heavily and irregularly
+  const breath = isDead
+    ? 0.98
+    : a.state === 'knocked_down'
+      ? 1.0 + Math.sin(a.breathPhase * 1.9) * 0.042
+      : 1.0 + Math.sin(a.breathPhase) * 0.024;
+
+  // Grazing / drinking / rooting extends neck forward & lowers head; alert pulls neck up/back
+  const pitch = a.headPitch || 0;
+  const headDrop = pitch < -0.15 ? -pitch * halfLen * 0.18 : 0;
+  const neckExtend =
+    collapseT > 0.1
+      ? lerp(1.0, 1.08, collapseT)
+      : pitch < 0
+        ? 1.0 + clamp(-pitch, 0, 1) * 0.26
+        : 1.0 - clamp(pitch, 0, 1) * 0.22;
+
+  // Independent ear flick offset
+  const twitchAmt = a.earTwitchTimer && a.earTwitchTimer > 0 ? Math.sin(a.earTwitchTimer * 38) * 0.42 : 0;
+  const earTwitchL = a.earTwitchSide === -1 ? twitchAmt : 0;
+  const earTwitchR = a.earTwitchSide === 1 ? twitchAmt : 0;
+
+  // Lateral head yaw when collapsed onto ground side (head relaxes gently onto cheek)
+  const headCollapseYaw =
+    collapseT * (deathSide * 0.46 + (a.state === 'knocked_down' ? -deathSide * Math.max(0, struggle) * 0.18 : 0));
+
+  const stalkCrouch = a.actionSubstate === 'stalking' ? 1 : 0;
+  const sentinelSit = a.actionSubstate === 'sitting' || a.actionSubstate === 'sentinel' ? 1 : 0;
+
   return {
     a,
     halfLen,
@@ -95,16 +145,32 @@ function buildAnimalRenderContext(
     sunLX,
     sunLY,
     stretch: legs.bodyStretch,
-    breath: 1.0 + Math.sin(a.breathPhase) * 0.022,
+    breath,
     spineBend: a.spineBend || 0,
-    tailWag: Math.sin(a.tailPhase) * (0.35 + a.tailHeight * 0.45),
-    headDrop: a.headPitch < -0.2 ? -a.headPitch * halfLen * 0.16 : 0,
+    tailWag: isDead ? 0 : Math.sin(a.tailPhase) * (0.35 + a.tailHeight * 0.45),
+    headDrop,
+    neckExtend,
+    isDowned,
+    isDead,
+    isResting,
+    isSwimming,
+    collapseT,
+    restT,
+    deathSide,
+    crushed,
+    struggle,
+    headCollapseYaw,
+    earTwitchL,
+    earTwitchR,
+    stalkCrouch,
+    sentinelSit,
     legs,
   };
 }
 
 /**
  * Renders a single animal's articulated ultra-realistic model in local space (centered at 0,0, facing +X).
+ * Preserves full species anatomy across standing, moving, resting, swimming, stunned, and dead postures.
  */
 export function drawAnimalSpeciesBody(
   ctx: CanvasRenderingContext2D,
@@ -117,9 +183,10 @@ export function drawAnimalSpeciesBody(
 ): void {
   const r = buildAnimalRenderContext(a, sun, nowSec, isWinter, nightAlpha, detailZoom);
 
-  if (a.state === 'dead' || a.state === 'knocked_down') {
-    drawSpeciesDownedPosture(ctx, r);
-    return;
+  drawWaterWakeRipples(ctx, r);
+
+  if (r.isDowned) {
+    drawDownedBloodPool(ctx, r);
   }
 
   switch (a.species) {
@@ -207,7 +274,6 @@ export class AnimalRenderer {
       ctx.translate(a.x, visualY);
       ctx.rotate(a.angle);
 
-      // Subtle leaping scale elevation when bounding/launched
       if (a.z > 0.5) {
         const zScale = 1.0 + Math.min(0.24, a.z * 0.012);
         ctx.scale(zScale, zScale);
@@ -217,20 +283,23 @@ export class AnimalRenderer {
 
       if (a.anatomy && (a.anatomy.bloodLoss > 3 || a.anatomy.gunshotCount > 0)) {
         const halfL = (a.bodyLength || 14) * 0.5;
+        const lean = (a.state === 'dead' || a.state === 'knocked_down')
+          ? (a.collapseProgress ?? 1) * (a.deathSide || 1) * (a.bodyWidth * 0.14)
+          : 0;
         ctx.fillStyle = 'rgba(136, 19, 24, 0.72)';
         if (a.anatomy.zones.vitals.length > 0) {
           ctx.beginPath();
-          ctx.ellipse(halfL * 0.2, 0, Math.max(1.3, halfL * 0.22), Math.max(1.1, halfL * 0.16), 0, 0, Math.PI * 2);
+          ctx.ellipse(halfL * 0.2, lean, Math.max(1.3, halfL * 0.22), Math.max(1.1, halfL * 0.16), 0, 0, Math.PI * 2);
           ctx.fill();
         }
         if (a.anatomy.zones.head.length > 0) {
           ctx.beginPath();
-          ctx.arc(halfL * 0.72, 0, Math.max(1.0, halfL * 0.14), 0, Math.PI * 2);
+          ctx.arc(halfL * 0.72, lean * 1.1, Math.max(1.0, halfL * 0.14), 0, Math.PI * 2);
           ctx.fill();
         }
         if (a.anatomy.zones.abdomen.length > 0) {
           ctx.beginPath();
-          ctx.ellipse(-halfL * 0.25, 0, Math.max(1.2, halfL * 0.2), Math.max(1.0, halfL * 0.15), 0, 0, Math.PI * 2);
+          ctx.ellipse(-halfL * 0.25, lean, Math.max(1.2, halfL * 0.2), Math.max(1.0, halfL * 0.15), 0, 0, Math.PI * 2);
           ctx.fill();
         }
       }
