@@ -41,6 +41,9 @@ export interface SunDirLike {
 // ============================================================================
 
 export function getBuildingVisualFloors(bld: Building, precomputedHeightPx?: number): number {
+  if (bld.explicitFloors && typeof bld.floorsCount === 'number' && bld.floorsCount >= 1) {
+    return Math.round(bld.floorsCount);
+  }
   switch (bld.type) {
     case 'railway_platform':
     case 'gas_station_island':
@@ -105,6 +108,16 @@ export function getBuildingVisualFloors(bld: Building, precomputedHeightPx?: num
 }
 
 export function getBuildingHeightPx(bld: Building): number {
+  if (bld.explicitFloors && typeof bld.floorsCount === 'number' && bld.floorsCount >= 1) {
+    const f = Math.round(bld.floorsCount);
+    const pxPerFloor =
+      bld.type === 'business_center' || bld.type === 'modern_residential'
+        ? 27
+        : bld.type === 'industrial' || bld.type === 'shopping_mall' || bld.type === 'cultural_center'
+        ? 32
+        : 26;
+    return Math.max(22, f * pxPerFloor);
+  }
   switch (bld.type) {
     case 'railway_platform':
     case 'gas_station_island':
@@ -280,11 +293,69 @@ export function computeBuilding3DProjection(
   };
 }
 
+function getPolygonSignedArea(poly: { x: number; y: number }[]): number {
+  let a = 0;
+  for (let i = 0, n = poly.length; i < n; i++) {
+    const p0 = poly[i];
+    const p1 = poly[(i + 1) % n];
+    a += p0.x * p1.y - p1.x * p0.y;
+  }
+  return a * 0.5;
+}
+
+export function isPointInBuildingPolygon(poly: { x: number; y: number }[], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const intersect = (yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 export function fillBuilding3DHull(
   ctx: CanvasRenderingContext2D,
   bld: Building,
   proj: Building3DProjection
 ): void {
+  const poly = bld.polygon;
+  if (poly && poly.length >= 3) {
+    const n = poly.length;
+    const { vx, vy, scale } = proj;
+    const sign = getPolygonSignedArea(poly) >= 0 ? 1 : -1;
+    // Draw visible wall quads
+    for (let i = 0; i < n; i++) {
+      const p0 = poly[i];
+      const p1 = poly[(i + 1) % n];
+      const dx = p1.x - p0.x;
+      const dy = p1.y - p0.y;
+      const nx = sign * dy;
+      const ny = -sign * dx;
+      const mx = (p0.x + p1.x) * 0.5;
+      const my = (p0.y + p1.y) * 0.5;
+      if (nx * (vx - mx) + ny * (vy - my) <= 0) continue;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.lineTo(vx + (p1.x - vx) * scale, vy + (p1.y - vy) * scale);
+      ctx.lineTo(vx + (p0.x - vx) * scale, vy + (p0.y - vy) * scale);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Draw projected roof polygon
+    ctx.beginPath();
+    ctx.moveTo(vx + (poly[0].x - vx) * scale, vy + (poly[0].y - vy) * scale);
+    for (let i = 1; i < n; i++) {
+      ctx.lineTo(vx + (poly[i].x - vx) * scale, vy + (poly[i].y - vy) * scale);
+    }
+    ctx.closePath();
+    ctx.fill();
+    return;
+  }
+
   const { rx, ry, rw, rh } = proj;
   ctx.fillRect(rx, ry, rw, rh);
 
@@ -338,10 +409,19 @@ export interface Building3DHull {
 
 /** Convex hull (footprint U projected roof) of an extruded building: exactly the screen area its walls and roof cover. */
 export function computeBuilding3DHull(bld: Building, proj: Building3DProjection): Building3DHull {
-  const pts: number[][] = [
-    [bld.x, bld.y], [bld.x + bld.width, bld.y], [bld.x + bld.width, bld.y + bld.height], [bld.x, bld.y + bld.height],
-    [proj.rx, proj.ry], [proj.rx + proj.rw, proj.ry], [proj.rx + proj.rw, proj.ry + proj.rh], [proj.rx, proj.ry + proj.rh]
-  ];
+  const pts: number[][] = [];
+  if (bld.polygon && bld.polygon.length >= 3) {
+    const { vx, vy, scale } = proj;
+    for (let i = 0; i < bld.polygon.length; i++) {
+      const p = bld.polygon[i];
+      pts.push([p.x, p.y], [vx + (p.x - vx) * scale, vy + (p.y - vy) * scale]);
+    }
+  } else {
+    pts.push(
+      [bld.x, bld.y], [bld.x + bld.width, bld.y], [bld.x + bld.width, bld.y + bld.height], [bld.x, bld.y + bld.height],
+      [proj.rx, proj.ry], [proj.rx + proj.rw, proj.ry], [proj.rx + proj.rw, proj.ry + proj.rh], [proj.rx, proj.ry + proj.rh]
+    );
+  }
   pts.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
   const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const lower: number[][] = [];
@@ -380,7 +460,25 @@ export function isPointInBuilding3DHull(hull: Building3DHull, x: number, y: numb
 }
 
 export function isPointInBuildingFootprint(bld: Building, x: number, y: number, margin: number = 0): boolean {
-  return x >= bld.x - margin && x <= bld.x + bld.width + margin && y >= bld.y - margin && y <= bld.y + bld.height + margin;
+  if (x < bld.x - margin || x > bld.x + bld.width + margin || y < bld.y - margin || y > bld.y + bld.height + margin) {
+    return false;
+  }
+  if (bld.polygon && bld.polygon.length >= 3) {
+    if (isPointInBuildingPolygon(bld.polygon, x, y)) return true;
+    if (margin > 0) {
+      for (let i = 0, n = bld.polygon.length; i < n; i++) {
+        const a = bld.polygon[i];
+        const b = bld.polygon[(i + 1) % n];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const lSq = dx * dx + dy * dy;
+        const t = lSq > 1e-6 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / lSq)) : 0;
+        if (Math.hypot(x - (a.x + dx * t), y - (a.y + dy * t)) <= margin) return true;
+      }
+    }
+    return false;
+  }
+  return true;
 }
 
 const sortedScratch: SortedBuilding3D[] = [];
@@ -779,6 +877,295 @@ function isCommercialRetailType(bld: Building): boolean {
   );
 }
 
+function renderPolygonBuilding3DWalls(
+  ctx: CanvasRenderingContext2D,
+  bld: Building,
+  proj: Building3DProjection,
+  sunState: SunDirLike,
+  nightAlpha: number
+): void {
+  const poly = bld.polygon;
+  if (!poly || poly.length < 3) return;
+  const n = poly.length;
+  const { vx, vy, scale } = proj;
+  const sign = getPolygonSignedArea(poly) >= 0 ? 1 : -1;
+
+  interface PolyWall {
+    wallIdx: number;
+    b0x: number;
+    b0y: number;
+    b1x: number;
+    b1y: number;
+    r0x: number;
+    r0y: number;
+    r1x: number;
+    r1y: number;
+    length: number;
+    nx: number;
+    ny: number;
+    distSq: number;
+  }
+
+  const walls: PolyWall[] = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = poly[i];
+    const p1 = poly[(i + 1) % n];
+    const dx = p1.x - p0.x;
+    const dy = p1.y - p0.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1.5) continue;
+    const nx = (sign * dy) / len;
+    const ny = (-sign * dx) / len;
+    const mx = (p0.x + p1.x) * 0.5;
+    const my = (p0.y + p1.y) * 0.5;
+    if (nx * (vx - mx) + ny * (vy - my) <= 0.25) continue;
+    const ddx = mx - vx;
+    const ddy = my - vy;
+    walls.push({
+      wallIdx: i,
+      b0x: p0.x,
+      b0y: p0.y,
+      b1x: p1.x,
+      b1y: p1.y,
+      r0x: vx + (p0.x - vx) * scale,
+      r0y: vy + (p0.y - vy) * scale,
+      r1x: vx + (p1.x - vx) * scale,
+      r1y: vy + (p1.y - vy) * scale,
+      length: len,
+      nx,
+      ny,
+      distSq: ddx * ddx + ddy * ddy,
+    });
+  }
+  if (walls.length === 0) return;
+  walls.sort((a, b) => b.distSq - a.distSq);
+
+  const floors = Math.max(1, proj.floors);
+  const bldHash = fastStrHash(bld.id || 'osm');
+  const rawBaseColor = bld.color || '#cbd5e1';
+  const isGlass = bld.type === 'business_center' || bld.type === 'modern_residential';
+  const isBrick = bld.type === 'brick_residential';
+  const isIndustrial = bld.type === 'industrial' || bld.type === 'garage_box';
+  const isRetail =
+    bld.type === 'shop' ||
+    bld.type === 'shopping_mall' ||
+    bld.type === 'supermarket_store' ||
+    bld.type === 'commercial' ||
+    bld.type === 'pharmacy_store' ||
+    bld.type === 'coffee_bistro' ||
+    bld.type === 'bakery_cafe' ||
+    bld.type === 'fast_food_restaurant' ||
+    bld.type === 'pizzeria_restaurant';
+
+  const drawQuad = (w: PolyWall, u0: number, u1: number, t0: number, t1: number) => {
+    const b0x = w.b0x + (w.b1x - w.b0x) * u0;
+    const b0y = w.b0y + (w.b1y - w.b0y) * u0;
+    const b1x = w.b0x + (w.b1x - w.b0x) * u1;
+    const b1y = w.b0y + (w.b1y - w.b0y) * u1;
+    const r0x = w.r0x + (w.r1x - w.r0x) * u0;
+    const r0y = w.r0y + (w.r1y - w.r0y) * u0;
+    const r1x = w.r0x + (w.r1x - w.r0x) * u1;
+    const r1y = w.r0y + (w.r1y - w.r0y) * u1;
+    const q00x = b0x + (r0x - b0x) * t0;
+    const q00y = b0y + (r0y - b0y) * t0;
+    const q10x = b1x + (r1x - b1x) * t0;
+    const q10y = b1y + (r1y - b1y) * t0;
+    const q11x = b1x + (r1x - b1x) * t1;
+    const q11y = b1y + (r1y - b1y) * t1;
+    const q01x = b0x + (r0x - b0x) * t1;
+    const q01y = b0y + (r0y - b0y) * t1;
+    ctx.moveTo(q00x, q00y);
+    ctx.lineTo(q10x, q10y);
+    ctx.lineTo(q11x, q11y);
+    ctx.lineTo(q01x, q01y);
+    ctx.closePath();
+  };
+
+  for (let wi = 0; wi < walls.length; wi++) {
+    const w = walls[wi];
+    const sunDot = w.nx * sunState.sunDirX + w.ny * sunState.sunDirY;
+    const dayMult = 0.64 + (sunDot * 0.5 + 0.5) * 0.44;
+    const lightMult = dayMult * (1 - nightAlpha * 0.16) + 0.70 * (nightAlpha * 0.16);
+
+    ctx.fillStyle = shadeColor(rawBaseColor, lightMult);
+    ctx.beginPath();
+    ctx.moveTo(w.b0x, w.b0y);
+    ctx.lineTo(w.b1x, w.b1y);
+    ctx.lineTo(w.r1x, w.r1y);
+    ctx.lineTo(w.r0x, w.r0y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Ground plinth strip
+    ctx.fillStyle = shadeColor(rawBaseColor, lightMult * 0.62);
+    ctx.beginPath();
+    drawQuad(w, 0, 1, 0, Math.min(0.18, 0.45 / floors));
+    ctx.fill();
+
+    // Subtle floor bands for multi-story facades
+    if (floors >= 2) {
+      ctx.strokeStyle = isGlass
+        ? `rgba(15, 23, 42, ${0.42.toFixed(2)})`
+        : isBrick
+        ? `rgba(60, 32, 24, ${0.28.toFixed(2)})`
+        : `rgba(15, 23, 42, ${0.22.toFixed(2)})`;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      for (let f = 1; f < floors; f++) {
+        const t = f / floors;
+        ctx.moveTo(w.b0x + (w.r0x - w.b0x) * t, w.b0y + (w.r0y - w.b0y) * t);
+        ctx.lineTo(w.b1x + (w.r1x - w.b1x) * t, w.b1y + (w.r1y - w.b1y) * t);
+      }
+      ctx.stroke();
+    }
+
+    // Architectural windows matching floor count and facade length
+    if (!isIndustrial && w.length >= 20) {
+      const baySpacing = isGlass ? 14 : 20;
+      const numBays = Math.max(1, Math.min(28, Math.floor(w.length / baySpacing)));
+      const glassColor = isGlass ? 'rgba(30, 58, 95, 0.72)' : 'rgba(22, 34, 52, 0.62)';
+      ctx.fillStyle = glassColor;
+      ctx.beginPath();
+      for (let f = 0; f < floors; f++) {
+        if (f === 0 && isRetail) continue;
+        const t0 = (f + 0.24) / floors;
+        const t1 = (f + 0.76) / floors;
+        for (let b = 0; b < numBays; b++) {
+          const pad = isGlass ? 0.08 : 0.24;
+          const u0 = (b + pad) / numBays;
+          const u1 = (b + 1 - pad) / numBays;
+          drawQuad(w, u0, u1, t0, t1);
+        }
+      }
+      ctx.fill();
+
+      // Storefront glazing on ground floor of retail buildings
+      if (isRetail) {
+        ctx.fillStyle = nightAlpha > 0.25 ? `rgba(254, 240, 138, ${(0.28 + nightAlpha * 0.45).toFixed(2)})` : 'rgba(30, 58, 95, 0.68)';
+        ctx.beginPath();
+        drawQuad(w, 0.06, 0.94, 0.08, Math.min(0.82, 0.78 / floors));
+        ctx.fill();
+      }
+
+      // Warm lit windows at dusk/night
+      if (nightAlpha > 0.18) {
+        ctx.fillStyle = `rgba(253, 224, 140, ${(0.35 + nightAlpha * 0.50).toFixed(2)})`;
+        ctx.beginPath();
+        let anyLit = false;
+        for (let f = 0; f < floors; f++) {
+          if (f === 0 && isRetail) continue;
+          const t0 = (f + 0.26) / floors;
+          const t1 = (f + 0.74) / floors;
+          for (let b = 0; b < numBays; b++) {
+            const h = cellHash(bldHash, w.wallIdx, f, b) % 100;
+            if (h < 22) {
+              const pad = isGlass ? 0.10 : 0.25;
+              drawQuad(w, (b + pad) / numBays, (b + 1 - pad) / numBays, t0, t1);
+              anyLit = true;
+            }
+          }
+        }
+        if (anyLit) ctx.fill();
+      }
+    }
+
+    // Wall edge crease
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.34)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(w.b0x, w.b0y);
+    ctx.lineTo(w.r0x, w.r0y);
+    ctx.stroke();
+
+    // Subtle cornice / roof lip
+    ctx.strokeStyle = shadeColor(rawBaseColor, Math.min(1.2, lightMult * 1.12));
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(w.r0x, w.r0y);
+    ctx.lineTo(w.r1x, w.r1y);
+    ctx.stroke();
+  }
+}
+
+export function renderPolygonBuildingRoof(
+  ctx: CanvasRenderingContext2D,
+  bld: Building,
+  proj: Building3DProjection,
+  _nightAlpha: number
+): void {
+  const poly = bld.polygon;
+  if (!poly || poly.length < 3) return;
+  const { vx, vy, scale } = proj;
+  const n = poly.length;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(vx + (poly[0].x - vx) * scale, vy + (poly[0].y - vy) * scale);
+  for (let i = 1; i < n; i++) {
+    ctx.lineTo(vx + (poly[i].x - vx) * scale, vy + (poly[i].y - vy) * scale);
+  }
+  ctx.closePath();
+
+  const roofColor = bld.roofColor || '#334155';
+  ctx.fillStyle = roofColor;
+  ctx.fill();
+
+  // Inner parapet membrane
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = shadeColor(roofColor, 0.72);
+  ctx.lineWidth = 6 * scale;
+  ctx.stroke();
+
+  // Subtle roof ridge/panel detail for larger roofs
+  const cx = bld.x + bld.width * 0.5;
+  const cy = bld.y + bld.height * 0.5;
+  const pcx = vx + (cx - vx) * scale;
+  const pcy = vy + (cy - vy) * scale;
+  if (bld.roofDetails && bld.roofDetails.length > 0 && bld.width > 55 && bld.height > 55) {
+    for (let i = 0; i < bld.roofDetails.length; i++) {
+      const rd = bld.roofDetails[i];
+      const rx = vx + (bld.x + rd.rx * bld.width - vx) * scale;
+      const ry = vy + (bld.y + rd.ry * bld.height - vy) * scale;
+      const rw = rd.rw * scale;
+      const rh = rd.rh * scale;
+      if (rd.type === 'ac') {
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(rx - rw * 0.5, ry - rh * 0.5, rw, rh);
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(rx - rw * 0.5, ry - rh * 0.5, rw, rh);
+      } else if (rd.type === 'skylight') {
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.42)';
+        ctx.fillRect(rx - rw * 0.5, ry - rh * 0.5, rw, rh);
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(rx - rw * 0.5, ry - rh * 0.5, rw, rh);
+      } else if (rd.type === 'antenna') {
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(rx - 4, ry);
+        ctx.lineTo(rx + 4, ry);
+        ctx.moveTo(rx, ry - 4);
+        ctx.lineTo(rx, ry + 4);
+        ctx.stroke();
+      }
+    }
+  } else if (bld.type === 'suburban' && bld.width > 36 && bld.height > 36) {
+    // Soft highlight sheen on small pitched roof
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.fillRect(pcx - bld.width * 0.6 * scale, pcy - bld.height * 0.6 * scale, bld.width * 1.2 * scale, bld.height * 0.6 * scale);
+  }
+  ctx.restore();
+
+  // Crisp parapet rim
+  ctx.strokeStyle = shadeColor(roofColor, 1.25);
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function renderBuilding3DWalls(
   ctx: CanvasRenderingContext2D,
   bld: Building,
@@ -787,6 +1174,11 @@ export function renderBuilding3DWalls(
   nightAlpha: number
 ): void {
   if (bld.type === 'gas_station_canopy' || bld.type === 'gas_station_island' || bld.type === 'park_monument' || bld.type === 'garage_ramp' || bld.garageSubtype === 'ramp') {
+    return;
+  }
+
+  if (bld.polygon && bld.polygon.length >= 3) {
+    renderPolygonBuilding3DWalls(ctx, bld, proj, sunState, nightAlpha);
     return;
   }
 

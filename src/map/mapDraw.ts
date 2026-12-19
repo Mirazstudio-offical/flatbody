@@ -209,11 +209,33 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, world: GameWorld, v
       case 'railway_station': fill = 'rgba(48,84,96,0.92)'; edge = '#6ab0c0'; break;
       case 'industrial': fill = 'rgba(78,70,58,0.92)'; edge = '#8f8570'; break;
     }
-    ctx.fillStyle = fill;
-    ctx.fillRect(b.x, b.y, b.width, b.height);
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = Math.max(1 * px, 1.2);
-    ctx.strokeRect(b.x, b.y, b.width, b.height);
+    const poly = b.polygon;
+    if (poly && poly.length >= 3) {
+      if (shadow) {
+        const sOff = 3 * px;
+        ctx.fillStyle = C.buildingShadow;
+        ctx.beginPath();
+        ctx.moveTo(poly[0].x + sOff, poly[0].y + sOff);
+        for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x + sOff, poly[i].y + sOff);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.moveTo(poly[0].x, poly[0].y);
+      for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = Math.max(1 * px, 1.2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = fill;
+      ctx.fillRect(b.x, b.y, b.width, b.height);
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = Math.max(1 * px, 1.2);
+      ctx.strokeRect(b.x, b.y, b.width, b.height);
+    }
   }
 }
 

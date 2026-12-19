@@ -2973,7 +2973,11 @@ export function renderUnifiedWorldShadows(
       const bOff = getShadowOffset(bldH, sunState);
 
       // 1. Main Building 3D Wall Shadow
-      if (bld.type === 'gas_station_canopy') {
+      const hasPoly = Boolean(bld.polygon && bld.polygon.length >= 3);
+      if (hasPoly && bld.polygon) {
+        const tOff = getShadowOffset(bldH, sunState);
+        extrudePolygonShadow(sCtx, bld.polygon, 0, 0, tOff.dx, tOff.dy);
+      } else if (bld.type === 'gas_station_canopy') {
         extrudeRectShadow(sCtx, bld.x, bld.y, bld.width, bld.height, 44, bldH, sunState);
       } else if (bld.type === 'garage_ramp') {
         extrudeRectShadow(sCtx, bld.x, bld.y, bld.width, bld.height, 6, bldH, sunState);
@@ -2982,7 +2986,7 @@ export function renderUnifiedWorldShadows(
       }
 
       // Exterior balconies & fire escapes on residential/industrial facades
-      if (drawRooftops && bld.balconies && bld.balconies.length > 0) {
+      if (!hasPoly && drawRooftops && bld.balconies && bld.balconies.length > 0) {
         for (const bal of bld.balconies) {
           let bx = bld.x;
           let by = bld.y;
@@ -3008,7 +3012,7 @@ export function renderUnifiedWorldShadows(
           extrudeRectShadow(sCtx, bx, by, bw, bh, bldH * 0.25, bldH * 0.88, sunState);
         }
       }
-      if (drawRooftops && bld.fireEscapes && bld.fireEscapes.length > 0) {
+      if (!hasPoly && drawRooftops && bld.fireEscapes && bld.fireEscapes.length > 0) {
         for (const fe of bld.fireEscapes) {
           let fx = bld.x;
           let fy = bld.y;
@@ -3036,13 +3040,31 @@ export function renderUnifiedWorldShadows(
       }
       // 3. Soft Penumbra Outline along the projected building shadow boundary
       if (softness > 0 && sunState.penumbraFactor > 0.05) {
-        sCtx.strokeStyle = penumbraStrokeColor;
-        sCtx.lineWidth = Math.max(1.0, 3.2 * sunState.penumbraFactor);
-        sCtx.strokeRect(bld.x + bOff.dx, bld.y + bOff.dy, bld.width, bld.height);
-        if (softness >= 50) {
-          sCtx.strokeStyle = outerPenumbraStrokeColor;
-          sCtx.lineWidth = Math.max(2.0, 6.8 * sunState.penumbraFactor);
+        if (hasPoly && bld.polygon) {
+          const poly = bld.polygon;
+          sCtx.beginPath();
+          sCtx.moveTo(poly[0].x + bOff.dx, poly[0].y + bOff.dy);
+          for (let pi = 1; pi < poly.length; pi++) {
+            sCtx.lineTo(poly[pi].x + bOff.dx, poly[pi].y + bOff.dy);
+          }
+          sCtx.closePath();
+          sCtx.strokeStyle = penumbraStrokeColor;
+          sCtx.lineWidth = Math.max(1.0, 3.2 * sunState.penumbraFactor);
+          sCtx.stroke();
+          if (softness >= 50) {
+            sCtx.strokeStyle = outerPenumbraStrokeColor;
+            sCtx.lineWidth = Math.max(2.0, 6.8 * sunState.penumbraFactor);
+            sCtx.stroke();
+          }
+        } else {
+          sCtx.strokeStyle = penumbraStrokeColor;
+          sCtx.lineWidth = Math.max(1.0, 3.2 * sunState.penumbraFactor);
           sCtx.strokeRect(bld.x + bOff.dx, bld.y + bOff.dy, bld.width, bld.height);
+          if (softness >= 50) {
+            sCtx.strokeStyle = outerPenumbraStrokeColor;
+            sCtx.lineWidth = Math.max(2.0, 6.8 * sunState.penumbraFactor);
+            sCtx.strokeRect(bld.x + bOff.dx, bld.y + bOff.dy, bld.width, bld.height);
+          }
         }
         sCtx.fillStyle = shadowColor;
         sCtx.strokeStyle = shadowColor;
@@ -3062,7 +3084,7 @@ export function renderUnifiedWorldShadows(
 
       // 2. Rooftop Structures (parapets, elevator penthouses, HVAC, skylights, chimneys, smokestacks)
       // Drawn AFTER clearing the roof in projected roof coordinates so they align with the 3D roof!
-      if (drawRooftops) {
+      if (!hasPoly && drawRooftops) {
         sCtx.save();
         sCtx.translate(proj.vx, proj.vy);
         sCtx.scale(proj.scale, proj.scale);

@@ -110,7 +110,7 @@ export function getCachedOsmWorldTemplate(): GameWorld | null {
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v1',
+    'osm_v2',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
     Math.round(cfg.radiusM),
@@ -531,6 +531,7 @@ function createStandardPhases(offsetIdx: number): TrafficLightPhase[] {
 
 function classifyHighwaySpec(tags: Record<string, string>) {
   const hw = tags.highway || 'residential';
+  const serviceType = (tags.service || '').toLowerCase();
   const surface = (tags.surface || '').toLowerCase();
   const isDirt =
     hw === 'track' ||
@@ -551,6 +552,10 @@ function classifyHighwaySpec(tags: Record<string, string>) {
         ? 1
         : 0;
 
+  const isService =
+    hw === 'service' || hw === 'living_street' || hw === 'track' || serviceType === 'parking_aisle' || serviceType === 'driveway';
+  const isTinyAlley = serviceType === 'parking_aisle' || serviceType === 'driveway';
+
   const parsedLanes = parseInt(tags.lanes || '', 10);
   let lanes = Number.isFinite(parsedLanes) && parsedLanes >= 1 ? Math.min(6, parsedLanes) : 0;
   let speedLimit = parseInt(tags.maxspeed || '', 10);
@@ -562,7 +567,7 @@ function classifyHighwaySpec(tags: Record<string, string>) {
   switch (hw) {
     case 'motorway':
     case 'trunk':
-      if (!lanes) lanes = onewayDir !== 0 ? 2 : 4;
+      if (!lanes) lanes = onewayDir !== 0 ? 3 : 4;
       if (!speedLimit) speedLimit = hw === 'motorway' ? 100 : 80;
       priorityRank = 5;
       isAvenue = true;
@@ -580,7 +585,7 @@ function classifyHighwaySpec(tags: Record<string, string>) {
       isAvenue = lanes >= 4;
       break;
     case 'tertiary':
-      if (!lanes) lanes = 2;
+      if (!lanes) lanes = onewayDir !== 0 ? 2 : 2;
       if (!speedLimit) speedLimit = 50;
       priorityRank = 2;
       break;
@@ -603,12 +608,12 @@ function classifyHighwaySpec(tags: Record<string, string>) {
     case 'living_street':
     case 'service':
       if (!lanes) lanes = onewayDir !== 0 ? 1 : 2;
-      if (!speedLimit) speedLimit = 25;
+      if (!speedLimit) speedLimit = 20;
       priorityRank = 0;
       break;
     case 'track':
       lanes = 2;
-      speedLimit = 30;
+      speedLimit = 25;
       priorityRank = 0;
       break;
     default:
@@ -616,24 +621,119 @@ function classifyHighwaySpec(tags: Record<string, string>) {
       if (!speedLimit) speedLimit = 40;
   }
 
-  // Keep lane count sensible for 2D vehicle width (~20px) and clean visuals
+  // Keep lane counts realistic for 10px/m scale while matching OSM tags closely
   if (onewayDir === 0 && lanes === 1) lanes = 2;
-  if (onewayDir === 0 && lanes % 2 === 1) lanes = Math.min(4, lanes + 1);
-  if (onewayDir !== 0) lanes = Math.min(3, Math.max(1, lanes));
-  else lanes = Math.min(4, Math.max(2, lanes));
+  if (onewayDir === 0 && lanes % 2 === 1) lanes = Math.min(6, lanes + 1);
+  if (onewayDir !== 0) lanes = Math.min(5, Math.max(1, lanes));
+  else lanes = Math.min(6, Math.max(2, lanes));
 
-  // Road widths tuned for Flatbody's 10px/m vehicles (sedan ~20x46px)
-  const laneWidthPx =
-    hw === 'service' || hw === 'living_street' ? 34 : hw === 'track' ? 36 : hw === 'motorway' || hw === 'trunk' ? 44 : 44;
-  const width = Math.max(46, lanes * laneWidthPx);
+  // Accurate urban road widths (10 px/m scale: real lane ~2.8-3.4m, courtyard ~3.5-4.2m)
+  let width: number;
+  if (isTinyAlley) {
+    width = 32;
+  } else if (hw === 'service' || hw === 'living_street') {
+    width = onewayDir !== 0 ? 32 : 40;
+  } else if (hw === 'track') {
+    width = 38;
+  } else if (hw === 'residential' || hw === 'unclassified' || hw === 'road') {
+    width = onewayDir !== 0 ? Math.max(34, lanes * 30) : Math.max(54, lanes * 29);
+  } else if (hw === 'tertiary' || hw.endsWith('_link')) {
+    width = onewayDir !== 0 ? Math.max(36, lanes * 32) : Math.max(62, lanes * 31);
+  } else if (hw === 'secondary') {
+    width = onewayDir !== 0 ? Math.max(40, lanes * 32) : Math.max(68, lanes * 32);
+  } else {
+    // motorway, trunk, primary
+    width = Math.max(44, lanes * 34);
+  }
 
-  return { hw, lanes, width, speedLimit, isAvenue, isDirt, isGravel, onewayDir, priorityRank };
+  // Respect explicit OSM width tag if plausible (meters * 10 px/m, clamped to sane range)
+  const rawWidth = parseFloat(String(tags.width || '').replace(',', '.'));
+  if (Number.isFinite(rawWidth) && rawWidth >= 2.5 && rawWidth <= 36) {
+    width = Math.max(30, Math.min(200, Math.round(rawWidth * PX_PER_METER)));
+  }
+
+  return {
+    hw,
+    lanes,
+    width,
+    speedLimit,
+    isAvenue,
+    isOneWay: onewayDir !== 0,
+    isService,
+    isTinyAlley,
+    isDirt,
+    isGravel,
+    onewayDir,
+    priorityRank,
+  };
+}
+
+function normalizeOsmHexColor(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const s = raw.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(s)) return s;
+  if (/^#[0-9a-f]{3}$/.test(s)) {
+    return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+  }
+  const named: Record<string, string> = {
+    white: '#e2e8f0',
+    beige: '#dfd3be',
+    cream: '#e8dec8',
+    ivory: '#e5e1d5',
+    yellow: '#e3cc88',
+    ochre: '#c9a66b',
+    orange: '#c98856',
+    red: '#a95848',
+    brown: '#7e6350',
+    maroon: '#6d3935',
+    pink: '#d4a7a7',
+    grey: '#9ca3af',
+    gray: '#9ca3af',
+    lightgray: '#cbd5e1',
+    lightgrey: '#cbd5e1',
+    darkgray: '#64748b',
+    darkgrey: '#64748b',
+    black: '#334155',
+    green: '#6d8a6f',
+    blue: '#7090b0',
+    sand: '#d4c3a1',
+    terracotta: '#b66e50',
+    salmon: '#cb8d74',
+  };
+  return named[s] || null;
+}
+
+function parseOsmFloors(tags: Record<string, string>): { floors: number; explicit: boolean } {
+  const rawLevels = (tags['building:levels'] || tags['levels'] || '').trim();
+  if (rawLevels) {
+    const match = rawLevels.replace(',', '.').match(/\d+(\.\d+)?/);
+    if (match) {
+      const val = Math.round(parseFloat(match[0]));
+      if (Number.isFinite(val) && val >= 1) {
+        const roofLevels = parseInt(tags['roof:levels'] || '0', 10);
+        const total = val + (Number.isFinite(roofLevels) && roofLevels > 0 ? Math.min(2, roofLevels) : 0);
+        return { floors: Math.min(40, Math.max(1, total)), explicit: true };
+      }
+    }
+  }
+  const rawHeight = (tags.height || tags['building:height'] || '').trim().toLowerCase();
+  if (rawHeight) {
+    const match = rawHeight.replace(',', '.').match(/\d+(\.\d+)?/);
+    if (match) {
+      const val = parseFloat(match[0]);
+      if (Number.isFinite(val) && val >= 2.2) {
+        const meters = rawHeight.includes('ft') ? val * 0.3048 : val;
+        return { floors: Math.min(40, Math.max(1, Math.round(meters / 3.2))), explicit: true };
+      }
+    }
+  }
+  return { floors: 0, explicit: false };
 }
 
 function classifyBuildingStyle(
   tags: Record<string, string>,
-  w: number,
-  h: number,
+  areaPx: number,
+  isDenseUrban: boolean,
   rand: () => number
 ): {
   type: Building['type'];
@@ -641,12 +741,21 @@ function classifyBuildingStyle(
   roofColor: string;
   accentColor: string;
   floorsCount: number;
+  explicitFloors: boolean;
 } {
   const b = (tags.building || '').toLowerCase();
+  const use = (tags['building:use'] || '').toLowerCase();
+  const arch = (tags['building:architecture'] || '').toLowerCase();
+  const mat = (tags['building:material'] || '').toLowerCase();
   const amenity = (tags.amenity || '').toLowerCase();
   const shop = (tags.shop || '').toLowerCase();
-  const rawLevels = parseInt(tags['building:levels'] || '', 10);
-  let floors = Number.isFinite(rawLevels) && rawLevels >= 1 ? Math.min(16, rawLevels) : 0;
+  const tourism = (tags.tourism || '').toLowerCase();
+  const historic = (tags.historic || '').toLowerCase();
+  const areaM2 = areaPx / (PX_PER_METER * PX_PER_METER);
+
+  const parsed = parseOsmFloors(tags);
+  let floors = parsed.floors;
+  const hasExplicitFloors = parsed.explicit;
 
   let type: Building['type'] = 'residential';
   let color = '#cbd5e1';
@@ -658,133 +767,255 @@ function classifyBuildingStyle(
     color = '#e2e8f0';
     roofColor = '#475569';
     accentColor = '#ef4444';
-    floors = floors || 4;
-  } else if (amenity === 'police') {
+    floors = floors || (isDenseUrban ? 5 : 3);
+  } else if (amenity === 'police' || b === 'police') {
     type = 'police_station';
     color = '#cbd5e1';
     roofColor = '#334155';
     accentColor = '#3b82f6';
     floors = floors || 3;
-  } else if (amenity === 'fire_station') {
+  } else if (amenity === 'fire_station' || b === 'fire_station') {
     type = 'fire_station';
     color = '#e2e8f0';
     roofColor = '#7f1d1d';
     accentColor = '#dc2626';
     floors = floors || 2;
-  } else if (amenity === 'school' || amenity === 'kindergarten' || amenity === 'university' || b === 'school' || b === 'university') {
+  } else if (
+    amenity === 'school' ||
+    amenity === 'kindergarten' ||
+    amenity === 'university' ||
+    amenity === 'college' ||
+    b === 'school' ||
+    b === 'university' ||
+    b === 'college' ||
+    b === 'kindergarten'
+  ) {
     type = 'school_kindergarten';
-    color = '#fde68a';
+    color = '#e8d7a6';
     roofColor = '#475569';
-    accentColor = '#f59e0b';
+    accentColor = '#d97706';
+    floors = floors || (b === 'university' || amenity === 'university' ? 4 : 3);
+  } else if (
+    b === 'church' ||
+    b === 'cathedral' ||
+    b === 'chapel' ||
+    b === 'mosque' ||
+    b === 'synagogue' ||
+    b === 'temple' ||
+    b === 'museum' ||
+    b === 'theatre' ||
+    b === 'civic' ||
+    b === 'government' ||
+    b === 'public' ||
+    b === 'palace' ||
+    amenity === 'theatre' ||
+    amenity === 'cinema' ||
+    amenity === 'library' ||
+    amenity === 'townhall' ||
+    tourism === 'museum' ||
+    tourism === 'gallery'
+  ) {
+    type = 'cultural_center';
+    color = '#dfd5c3';
+    roofColor = b === 'church' || b === 'cathedral' ? '#4a5d4e' : '#4a5568';
+    accentColor = '#c9922b';
+    floors = floors || (isDenseUrban ? 4 : 2);
+  } else if (b === 'stadium' || b === 'sports_hall' || b === 'grandstand') {
+    type = 'sports_stadium';
+    color = '#cbd5e1';
+    roofColor = '#475569';
+    accentColor = '#0284c7';
     floors = floors || 3;
+  } else if (b === 'train_station' || b === 'transportation' || amenity === 'bus_station') {
+    type = 'transit_hub';
+    color = '#cbd5e1';
+    roofColor = '#334155';
+    accentColor = '#0ea5e9';
+    floors = floors || 2;
   } else if (amenity === 'pharmacy' || shop === 'chemist' || shop === 'pharmacy') {
     type = 'pharmacy_store';
-    color = '#f1f5f9';
+    color = '#e2e8f0';
     roofColor = '#0f766e';
     accentColor = '#10b981';
-    floors = floors || 2;
-  } else if (shop === 'supermarket' || shop === 'mall' || b === 'supermarket') {
+    floors = floors || (isDenseUrban ? 3 : 1);
+  } else if (shop === 'supermarket' || b === 'supermarket') {
     type = 'supermarket_store';
-    color = '#e2e8f0';
+    color = '#d9dee5';
     roofColor = '#334155';
     accentColor = '#22c55e';
-    floors = floors || 2;
-  } else if (shop === 'department_store' || b === 'retail' || b === 'commercial') {
-    type = w * h > 16000 ? 'shopping_mall' : 'commercial';
+    floors = floors || 1;
+  } else if (shop === 'mall' || shop === 'department_store' || b === 'mall' || (b === 'retail' && areaM2 > 600)) {
+    type = 'shopping_mall';
     color = '#cbd5e1';
     roofColor = '#1e293b';
-    accentColor = '#eab308';
-    floors = floors || (w * h > 20000 ? 3 : 2);
+    accentColor = '#d97706';
+    floors = floors || (areaM2 > 1400 ? 4 : 2);
+  } else if (b === 'retail' || b === 'commercial' || b === 'kiosk' || use === 'retail' || use === 'commercial') {
+    type = b === 'kiosk' ? 'shop' : 'commercial';
+    color = '#d4d9e0';
+    roofColor = '#273242';
+    accentColor = '#d97706';
+    floors = floors || (b === 'kiosk' ? 1 : isDenseUrban ? 4 : 2);
   } else if (amenity === 'cafe' || shop === 'bakery') {
     type = amenity === 'cafe' ? 'coffee_bistro' : 'bakery_cafe';
-    color = '#fed7aa';
-    roofColor = '#451a03';
+    color = '#e7cfbb';
+    roofColor = '#4a3022';
     accentColor = '#c2410c';
-    floors = floors || 1;
+    floors = floors || (isDenseUrban ? 2 : 1);
   } else if (amenity === 'fast_food' || amenity === 'restaurant') {
     type = amenity === 'fast_food' ? 'fast_food_restaurant' : 'pizzeria_restaurant';
-    color = '#fef3c7';
-    roofColor = '#7c2d12';
+    color = '#eadec8';
+    roofColor = '#5a3426';
     accentColor = '#ea580c';
-    floors = floors || 1;
-  } else if (b === 'industrial' || b === 'warehouse' || b === 'manufacture' || b === 'factory') {
+    floors = floors || (isDenseUrban ? 2 : 1);
+  } else if (
+    b === 'industrial' ||
+    b === 'warehouse' ||
+    b === 'manufacture' ||
+    b === 'factory' ||
+    b === 'hangar' ||
+    b === 'service' ||
+    b === 'transformer_tower' ||
+    b === 'substation'
+  ) {
     type = 'industrial';
-    color = '#94a3b8';
-    roofColor = '#334155';
-    accentColor = '#f59e0b';
-    floors = floors || 2;
-  } else if (b === 'garage' || b === 'garages') {
+    color = '#9aa3ad';
+    roofColor = '#3a424d';
+    accentColor = '#d97706';
+    floors = floors || (b === 'transformer_tower' ? 1 : 2);
+  } else if (b === 'garage' || b === 'garages' || b === 'shed' || b === 'carport') {
     type = 'garage_box';
     color = '#9ca3af';
     roofColor = '#4b5563';
     accentColor = '#6b7280';
-    floors = 1;
-  } else if (b === 'house' || b === 'detached' || b === 'semidetached_house' || b === 'bungalow' || b === 'cabin') {
+    floors = floors || 1;
+  } else if (
+    b === 'office' ||
+    b === 'hotel' ||
+    use === 'office' ||
+    tourism === 'hotel' ||
+    Boolean(tags.office)
+  ) {
+    const inferredFloors = floors || (isDenseUrban ? (areaM2 > 600 ? 7 : 5) : 3);
+    type = inferredFloors >= 9 ? 'business_center' : 'office';
+    color = type === 'business_center' ? '#94a3b8' : '#cbd5e1';
+    roofColor = '#1e293b';
+    accentColor = '#38bdf8';
+    floors = inferredFloors;
+  } else if (
+    b === 'house' ||
+    b === 'detached' ||
+    b === 'semidetached_house' ||
+    b === 'terrace' ||
+    b === 'bungalow' ||
+    b === 'cabin' ||
+    b === 'hut'
+  ) {
     type = 'suburban';
     const palettes = [
-      ['#e7e5e4', '#7c2d12', '#d97706'],
-      ['#fef3c7', '#44403c', '#b45309'],
-      ['#e2e8f0', '#3f6212', '#65a30d'],
+      ['#e2d8cb', '#6b3e2e', '#b45309'],
+      ['#dfd6c7', '#4a4540', '#92400e'],
+      ['#d8dfe5', '#3e4d3a', '#65a30d'],
     ];
     const p = palettes[Math.floor(rand() * palettes.length)];
     [color, roofColor, accentColor] = p;
-    floors = floors || (rand() > 0.5 ? 2 : 1);
-  } else if (b === 'office' || b === 'civic' || b === 'public' || b === 'hotel') {
-    type = floors >= 6 || w * h > 14000 ? 'business_center' : 'office';
-    color = rand() > 0.5 ? '#cbd5e1' : '#94a3b8';
-    roofColor = '#1e293b';
-    accentColor = '#38bdf8';
-    floors = floors || (w * h > 12000 ? 6 : 4);
-  } else if (b === 'apartments' || b === 'dormitory') {
-    const roll = rand();
-    if (roll < 0.35) {
+    floors = floors || (b === 'bungalow' || b === 'cabin' || b === 'hut' ? 1 : 2);
+  } else if (b === 'apartments' || b === 'dormitory' || b === 'residential' || use === 'apartments' || use === 'residential') {
+    const inferredFloors = floors || (isDenseUrban ? (areaM2 > 800 ? 7 : 5) : areaM2 > 450 ? 5 : 3);
+    if (mat.includes('brick') || arch.includes('stalin') || arch.includes('classic') || historic) {
+      type = 'brick_residential';
+      color = '#cfa992';
+      roofColor = '#4a3d38';
+      accentColor = '#b45309';
+    } else if (inferredFloors >= 11) {
+      type = 'modern_residential';
+      color = '#d5dde6';
+      roofColor = '#1e293b';
+      accentColor = '#0ea5e9';
+    } else if (inferredFloors >= 6) {
       type = 'panel_apartment';
-      color = '#cbd5e1';
+      color = '#c7cdd6';
       roofColor = '#334155';
       accentColor = '#94a3b8';
-    } else if (roll < 0.7) {
-      type = 'brick_residential';
-      color = '#d6b4a1';
-      roofColor = '#44403c';
-      accentColor = '#b45309';
     } else {
-      type = 'modern_residential';
-      color = '#e2e8f0';
-      roofColor = '#1e293b';
-      accentColor = '#0ea5e9';
+      type = rand() < 0.55 ? 'brick_residential' : 'residential';
+      color = type === 'brick_residential' ? '#d4b39f' : '#cfd5dc';
+      roofColor = '#3f4752';
+      accentColor = '#94a3b8';
     }
-    floors = floors || (4 + Math.floor(rand() * 5));
+    floors = inferredFloors;
   } else if (shop) {
     type = 'shop';
-    color = '#e2e8f0';
+    color = '#d8dee6';
     roofColor = '#334155';
-    accentColor = '#eab308';
-    floors = floors || 2;
+    accentColor = '#d97706';
+    floors = floors || (isDenseUrban ? 3 : 1);
   } else {
-    // Generic "yes" building: choose based on footprint area
-    const area = w * h;
-    if (area < 9000) {
-      type = 'suburban';
-      color = '#d6d3d1';
-      roofColor = '#57534e';
-      accentColor = '#a8a29e';
-      floors = floors || 2;
-    } else if (area < 28000) {
-      type = rand() > 0.45 ? 'brick_residential' : 'residential';
-      color = rand() > 0.5 ? '#cbd5e1' : '#d6c1b4';
-      roofColor = '#334155';
-      accentColor = '#64748b';
-      floors = floors || (3 + Math.floor(rand() * 3));
+    // Generic building=yes: use explicit floors & neighborhood urban density (never blindly turn city blocks into cottages!)
+    if (isDenseUrban) {
+      if (areaM2 < 45 && !hasExplicitFloors) {
+        type = 'garage_box';
+        color = '#9ca3af';
+        roofColor = '#4b5563';
+        accentColor = '#6b7280';
+        floors = 1;
+      } else {
+        const inferred = floors || (areaM2 > 900 ? 6 : areaM2 > 300 ? 5 : areaM2 > 120 ? 4 : 2);
+        if (inferred >= 10) {
+          type = 'modern_residential';
+          color = '#d5dde6';
+          roofColor = '#1e293b';
+          accentColor = '#0ea5e9';
+        } else if (inferred >= 6) {
+          type = 'panel_apartment';
+          color = '#c9d0d8';
+          roofColor = '#334155';
+          accentColor = '#94a3b8';
+        } else if (historic || mat.includes('brick') || mat.includes('plaster') || inferred >= 3) {
+          type = rand() > 0.35 ? 'brick_residential' : 'residential';
+          color = type === 'brick_residential' ? '#d5b9a2' : '#d2d6dc';
+          roofColor = '#3f464f';
+          accentColor = '#9ca3af';
+        } else {
+          type = 'commercial';
+          color = '#cfd4db';
+          roofColor = '#334155';
+          accentColor = '#64748b';
+        }
+        floors = inferred;
+      }
     } else {
-      type = rand() > 0.4 ? 'panel_apartment' : 'modern_residential';
-      color = '#cbd5e1';
-      roofColor = '#1e293b';
-      accentColor = '#0ea5e9';
-      floors = floors || (5 + Math.floor(rand() * 4));
+      if (areaM2 < 180 && (!floors || floors <= 2)) {
+        type = 'suburban';
+        color = '#d6d1c8';
+        roofColor = '#5a463c';
+        accentColor = '#9ca3af';
+        floors = floors || 2;
+      } else {
+        const inferred = floors || (areaM2 > 600 ? 5 : 3);
+        type = inferred >= 6 ? 'panel_apartment' : 'brick_residential';
+        color = type === 'panel_apartment' ? '#cbd5e1' : '#d2b6a2';
+        roofColor = '#334155';
+        accentColor = '#64748b';
+        floors = inferred;
+      }
     }
   }
 
-  return { type, color, roofColor, accentColor, floorsCount: floors };
+  // Respect explicit OSM facade/roof colors when tagged!
+  const osmWallColor = normalizeOsmHexColor(tags['building:colour'] || tags['building:color']);
+  const osmRoofColor = normalizeOsmHexColor(tags['roof:colour'] || tags['roof:color']);
+  if (osmWallColor) color = osmWallColor;
+  if (osmRoofColor) roofColor = osmRoofColor;
+
+  return {
+    type,
+    color,
+    roofColor,
+    accentColor,
+    floorsCount: Math.max(1, floors),
+    explicitFloors: true,
+  };
 }
 
 interface RawSplitRoad {
@@ -817,7 +1048,102 @@ function getCardinalFromAngle(angle: number): 'north' | 'south' | 'east' | 'west
   return sin > 0 ? 'north' : 'south'; // Coming southward -> approaching from north
 }
 
-function buildSpatialRoadSegments(roads: RoadSegment[], cellSize = 400) {
+function polygonSignedArea(poly: Vector2D[]): number {
+  let a = 0;
+  for (let i = 0, n = poly.length; i < n; i++) {
+    const p0 = poly[i];
+    const p1 = poly[(i + 1) % n];
+    a += p0.x * p1.y - p1.x * p0.y;
+  }
+  return a * 0.5;
+}
+
+function normalizePolygonCW(poly: Vector2D[]): Vector2D[] {
+  let pts = poly.slice();
+  // Drop duplicate closing vertex
+  while (pts.length >= 2 && pointDist(pts[0], pts[pts.length - 1]) < 1.5) {
+    pts.pop();
+  }
+  pts = dedupeConsecutive(pts, 2.0);
+  if (pts.length < 3) return [];
+  // Simplify lightly so corners stay sharp and true to OSM
+  pts = simplifyPolyline([...pts, pts[0]], 1.4);
+  if (pts.length >= 2 && pointDist(pts[0], pts[pts.length - 1]) < 1.5) pts.pop();
+  if (pts.length < 3) return [];
+  if (polygonSignedArea(pts) < 0) pts.reverse();
+  return pts.map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }));
+}
+
+function segmentsIntersect(a: Vector2D, b: Vector2D, c: Vector2D, d: Vector2D): boolean {
+  const cross = (o: Vector2D, p: Vector2D, q: Vector2D) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+function polygonCentroid(poly: Vector2D[]): Vector2D {
+  let cx = 0;
+  let cy = 0;
+  let aSum = 0;
+  for (let i = 0, n = poly.length; i < n; i++) {
+    const p0 = poly[i];
+    const p1 = poly[(i + 1) % n];
+    const cross = p0.x * p1.y - p1.x * p0.y;
+    aSum += cross;
+    cx += (p0.x + p1.x) * cross;
+    cy += (p0.y + p1.y) * cross;
+  }
+  if (Math.abs(aSum) < 1e-4) {
+    let sx = 0, sy = 0;
+    for (const p of poly) { sx += p.x; sy += p.y; }
+    return { x: sx / poly.length, y: sy / poly.length };
+  }
+  return { x: cx / (3 * aSum), y: cy / (3 * aSum) };
+}
+
+function polygonsInteriorOverlap(
+  a: Vector2D[],
+  b: Vector2D[],
+  boxA: { minX: number; maxX: number; minY: number; maxY: number },
+  boxB: { minX: number; maxX: number; minY: number; maxY: number }
+): boolean {
+  if (boxA.maxX <= boxB.minX + 2 || boxA.minX >= boxB.maxX - 2 || boxA.maxY <= boxB.minY + 2 || boxA.minY >= boxB.maxY - 2) {
+    return false;
+  }
+  const ca = polygonCentroid(a);
+  const cb = polygonCentroid(b);
+  if (pointInPolygon(ca.x, ca.y, b) || pointInPolygon(cb.x, cb.y, a)) return true;
+
+  // Check slightly inset vertices of smaller polygon inside larger (so shared party walls stay allowed)
+  const shrink = (poly: Vector2D[], c: Vector2D): Vector2D[] =>
+    poly.map((p) => {
+      const dx = p.x - c.x;
+      const dy = p.y - c.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const step = Math.min(len * 0.25, 3.0);
+      return { x: p.x - (dx / len) * step, y: p.y - (dy / len) * step };
+    });
+
+  const sa = shrink(a, ca);
+  let hitsA = 0;
+  for (let i = 0; i < sa.length; i++) {
+    if (pointInPolygon(sa[i].x, sa[i].y, b)) hitsA++;
+  }
+  if (hitsA >= Math.max(2, Math.ceil(sa.length * 0.35))) return true;
+
+  const sb = shrink(b, cb);
+  let hitsB = 0;
+  for (let i = 0; i < sb.length; i++) {
+    if (pointInPolygon(sb[i].x, sb[i].y, a)) hitsB++;
+  }
+  if (hitsB >= Math.max(2, Math.ceil(sb.length * 0.35))) return true;
+
+  return false;
+}
+
+function buildSpatialRoadIndex(roads: RoadSegment[], cellSize = 400) {
   interface SegEntry {
     x1: number;
     y1: number;
@@ -827,10 +1153,10 @@ function buildSpatialRoadSegments(roads: RoadSegment[], cellSize = 400) {
   }
   const grid = new Map<string, SegEntry[]>();
   const add = (entry: SegEntry) => {
-    const minCx = Math.floor((Math.min(entry.x1, entry.x2) - entry.halfW) / cellSize);
-    const maxCx = Math.floor((Math.max(entry.x1, entry.x2) + entry.halfW) / cellSize);
-    const minCy = Math.floor((Math.min(entry.y1, entry.y2) - entry.halfW) / cellSize);
-    const maxCy = Math.floor((Math.max(entry.y1, entry.y2) + entry.halfW) / cellSize);
+    const minCx = Math.floor((Math.min(entry.x1, entry.x2) - entry.halfW - 12) / cellSize);
+    const maxCx = Math.floor((Math.max(entry.x1, entry.x2) + entry.halfW + 12) / cellSize);
+    const minCy = Math.floor((Math.min(entry.y1, entry.y2) - entry.halfW - 12) / cellSize);
+    const maxCy = Math.floor((Math.max(entry.y1, entry.y2) + entry.halfW + 12) / cellSize);
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cy = minCy; cy <= maxCy; cy++) {
         const k = `${cx}_${cy}`;
@@ -846,13 +1172,13 @@ function buildSpatialRoadSegments(roads: RoadSegment[], cellSize = 400) {
 
   for (const r of roads) {
     const pts = r.curvePoints && r.curvePoints.length >= 2 ? r.curvePoints : [{ x: r.x1, y: r.y1 }, { x: r.x2, y: r.y2 }];
-    const halfW = (r.width || 60) * 0.5;
+    const halfW = (r.width || 56) * 0.5;
     for (let i = 1; i < pts.length; i++) {
       add({ x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y, halfW });
     }
   }
 
-  return (x: number, y: number, w: number, h: number, padding = 0): boolean => {
+  const overlapsRect = (x: number, y: number, w: number, h: number, padding = 0): boolean => {
     const minX = x - padding;
     const maxX = x + w + padding;
     const minY = y - padding;
@@ -861,12 +1187,17 @@ function buildSpatialRoadSegments(roads: RoadSegment[], cellSize = 400) {
     const maxCx = Math.floor(maxX / cellSize);
     const minCy = Math.floor(minY / cellSize);
     const maxCy = Math.floor(maxY / cellSize);
+    const rectPts: Vector2D[] = [
+      { x, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x, y: y + h },
+    ];
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cy = minCy; cy <= maxCy; cy++) {
         const list = grid.get(`${cx}_${cy}`);
         if (!list) continue;
         for (const s of list) {
-          // Fast bbox reject
           if (
             Math.max(s.x1, s.x2) + s.halfW < minX ||
             Math.min(s.x1, s.x2) - s.halfW > maxX ||
@@ -875,32 +1206,89 @@ function buildSpatialRoadSegments(roads: RoadSegment[], cellSize = 400) {
           ) {
             continue;
           }
-          // Check rect center & corners vs segment distance
-          const rcx = x + w * 0.5;
-          const rcy = y + h * 0.5;
           const clearance = s.halfW + padding;
-          if (pointToSegmentDist(rcx, rcy, s.x1, s.y1, s.x2, s.y2) < clearance + Math.min(w, h) * 0.42) {
-            return true;
-          }
-          if (
-            pointToSegmentDist(x, y, s.x1, s.y1, s.x2, s.y2) < clearance ||
-            pointToSegmentDist(x + w, y, s.x1, s.y1, s.x2, s.y2) < clearance ||
-            pointToSegmentDist(x, y + h, s.x1, s.y1, s.x2, s.y2) < clearance ||
-            pointToSegmentDist(x + w, y + h, s.x1, s.y1, s.x2, s.y2) < clearance
-          ) {
-            return true;
+          if (s.x1 >= minX && s.x1 <= maxX && s.y1 >= minY && s.y1 <= maxY) return true;
+          if (s.x2 >= minX && s.x2 <= maxX && s.y2 >= minY && s.y2 <= maxY) return true;
+          const a = { x: s.x1, y: s.y1 };
+          const b = { x: s.x2, y: s.y2 };
+          for (let i = 0; i < 4; i++) {
+            const p0 = rectPts[i];
+            const p1 = rectPts[(i + 1) % 4];
+            if (segmentsIntersect(a, b, p0, p1)) return true;
+            if (pointToSegmentDist(p0.x, p0.y, s.x1, s.y1, s.x2, s.y2) < clearance) return true;
           }
         }
       }
     }
     return false;
   };
+
+  const overlapsPoly = (poly: Vector2D[], minX: number, minY: number, maxX: number, maxY: number, padding = 0): boolean => {
+    const pMinX = minX - padding;
+    const pMaxX = maxX + padding;
+    const pMinY = minY - padding;
+    const pMaxY = maxY + padding;
+    const minCx = Math.floor(pMinX / cellSize);
+    const maxCx = Math.floor(pMaxX / cellSize);
+    const minCy = Math.floor(pMinY / cellSize);
+    const maxCy = Math.floor(pMaxY / cellSize);
+    const n = poly.length;
+
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const list = grid.get(`${cx}_${cy}`);
+        if (!list) continue;
+        for (const s of list) {
+          const clearance = s.halfW + padding;
+          if (
+            Math.max(s.x1, s.x2) + clearance < pMinX ||
+            Math.min(s.x1, s.x2) - clearance > pMaxX ||
+            Math.max(s.y1, s.y2) + clearance < pMinY ||
+            Math.min(s.y1, s.y2) - clearance > pMaxY
+          ) {
+            continue;
+          }
+          const a = { x: s.x1, y: s.y1 };
+          const b = { x: s.x2, y: s.y2 };
+          // 1. Road segment endpoint or midpoint inside building polygon
+          if (pointInPolygon(s.x1, s.y1, poly) || pointInPolygon(s.x2, s.y2, poly)) return true;
+          if (pointInPolygon((s.x1 + s.x2) * 0.5, (s.y1 + s.y2) * 0.5, poly)) return true;
+          // 2. Any polygon edge crosses road centerline OR vertex too close to road surface
+          for (let i = 0; i < n; i++) {
+            const p0 = poly[i];
+            const p1 = poly[(i + 1) % n];
+            if (segmentsIntersect(a, b, p0, p1)) return true;
+            if (pointToSegmentDist(p0.x, p0.y, s.x1, s.y1, s.x2, s.y2) < clearance) return true;
+            // Also check midpoint of long building walls against road width
+            if (pointDist(p0, p1) > 40) {
+              const mx = (p0.x + p1.x) * 0.5;
+              const my = (p0.y + p1.y) * 0.5;
+              if (pointToSegmentDist(mx, my, s.x1, s.y1, s.x2, s.y2) < clearance) return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  };
+
+  return { overlapsRect, overlapsPoly };
 }
 
-function buildSpatialPointOverlap(x: number, y: number, r: number, rects: { x: number; y: number; width: number; height: number }[]): boolean {
+function buildSpatialPointOverlap(x: number, y: number, r: number, rects: Building[]): boolean {
   for (let i = 0; i < rects.length; i++) {
     const b = rects[i];
-    if (x + r > b.x && x - r < b.x + b.width && y + r > b.y && y - r < b.y + b.height) return true;
+    if (x + r <= b.x || x - r >= b.x + b.width || y + r <= b.y || y - r >= b.y + b.height) continue;
+    if (b.polygon && b.polygon.length >= 3) {
+      if (pointInPolygon(x, y, b.polygon)) return true;
+      for (let pi = 0, n = b.polygon.length; pi < n; pi++) {
+        const p0 = b.polygon[pi];
+        const p1 = b.polygon[(pi + 1) % n];
+        if (pointToSegmentDist(x, y, p0.x, p0.y, p1.x, p1.y) < r) return true;
+      }
+      continue;
+    }
+    return true;
   }
   return false;
 }
@@ -930,16 +1318,32 @@ function convertOverpassToWorld(
   for (const el of elements) {
     const tags = el.tags || {};
     if (el.type === 'way' && Array.isArray(el.geometry) && el.geometry.length >= 2) {
+      const layerNum = parseFloat(tags.layer || '0');
+      const isUnderground =
+        tags.tunnel === 'yes' ||
+        tags.location === 'underground' ||
+        tags.indoor === 'yes' ||
+        (Number.isFinite(layerNum) && layerNum < 0 && tags.building !== 'yes');
+
       if (tags.highway) {
+        if (isUnderground || tags.area === 'yes') continue;
         if (DRIVEABLE_HIGHWAYS.has(tags.highway)) {
           roadWays.push(el);
         } else if (FOOTWAY_HIGHWAYS.has(tags.highway)) {
           footwayWays.push(el);
         }
       } else if (tags.building && tags.building !== 'no') {
+        if (
+          isUnderground ||
+          tags.building === 'roof' ||
+          tags.building === 'underground' ||
+          tags.building === 'bridge'
+        ) {
+          continue;
+        }
         buildingWays.push(el);
       } else if (tags.amenity === 'parking') {
-        parkingWays.push(el);
+        if (!isUnderground) parkingWays.push(el);
       } else if (
         tags.leisure === 'park' ||
         tags.leisure === 'garden' ||
@@ -1004,20 +1408,28 @@ function convertOverpassToWorld(
     }
   }
 
-  // 1. Project road ways & detect shared intersection nodes
+  // 1. Project road ways & detect shared intersection nodes via real OSM node IDs when available
   const projectedWays = roadWays.map((w) => {
     const tags = w.tags || {};
     const spec = classifyHighwaySpec(tags);
-    let pts = (w.geometry || []).map((g) => project(g.lat, g.lon));
-    if (spec.onewayDir === -1) pts = pts.reverse();
-    return { wayId: w.id, tags, spec, pts };
+    const geom = w.geometry || [];
+    let pts = geom.map((g) => project(g.lat, g.lon));
+    let keys =
+      Array.isArray(w.nodes) && w.nodes.length === geom.length
+        ? w.nodes.map((nid) => `n_${nid}`)
+        : pts.map((p) => pointKey(p));
+    if (spec.onewayDir === -1) {
+      pts = pts.reverse();
+      keys = keys.reverse();
+    }
+    return { wayId: w.id, tags, spec, pts, keys };
   });
 
   const nodeUsage = new Map<string, { count: number; pt: Vector2D; hasSignal: boolean }>();
   for (const pw of projectedWays) {
     const seenInWay = new Set<string>();
     for (let i = 0; i < pw.pts.length; i++) {
-      const k = pointKey(pw.pts[i]);
+      const k = pw.keys[i];
       if (seenInWay.has(k)) continue;
       seenInWay.add(k);
       const existing = nodeUsage.get(k);
@@ -1032,7 +1444,7 @@ function convertOverpassToWorld(
   // Tag junction nodes near OSM traffic_signals nodes
   for (const sp of trafficSignalPts) {
     let bestKey: string | null = null;
-    let bestD = 90;
+    let bestD = 95;
     nodeUsage.forEach((info, k) => {
       if (info.count < 2) return;
       const d = pointDist(sp, info.pt);
@@ -1049,12 +1461,12 @@ function convertOverpassToWorld(
 
   // 2. Split ways at shared nodes (junctions) so AI Traffic can turn at every intersection
   const rawSplits: RawSplitRoad[] = [];
-  const marginClip = WORLD_MARGIN_PX * 0.4;
+  const marginClip = WORLD_MARGIN_PX * 0.35;
 
   for (const pw of projectedWays) {
     const splitIndices: number[] = [0];
     for (let i = 1; i < pw.pts.length - 1; i++) {
-      const info = nodeUsage.get(pointKey(pw.pts[i]));
+      const info = nodeUsage.get(pw.keys[i]);
       if (info && info.count >= 2) {
         splitIndices.push(i);
       }
@@ -1065,6 +1477,8 @@ function convertOverpassToWorld(
       const i0 = splitIndices[s];
       const i1 = splitIndices[s + 1];
       let slice = pw.pts.slice(i0, i1 + 1);
+      const startKey = pw.keys[i0];
+      const endKey = pw.keys[i1];
       // Skip segments completely outside the playable box
       const inside = slice.some(
         (p) => p.x >= marginClip && p.x <= worldW - marginClip && p.y >= marginClip && p.y <= worldH - marginClip
@@ -1076,12 +1490,11 @@ function convertOverpassToWorld(
         x: Math.max(80, Math.min(worldW - 80, p.x)),
         y: Math.max(80, Math.min(worldH - 80, p.y)),
       }));
-      slice = dedupeConsecutive(simplifyPolyline(slice, 5), 6);
+      // Tight tolerance (2px) keeps real street curves and corners faithful to OSM
+      slice = dedupeConsecutive(simplifyPolyline(slice, 2.0), 3.5);
       if (slice.length < 2) continue;
-      if (polylineLength(slice) < 28) continue;
+      if (polylineLength(slice) < 22) continue;
 
-      const startKey = pointKey(slice[0]);
-      const endKey = pointKey(slice[slice.length - 1]);
       const roadId = `osm_r_${pw.wayId}_${s}`;
       const roadName = pw.tags['name:ru'] || pw.tags.name || pw.tags.ref || 'Улица';
 
@@ -1171,6 +1584,8 @@ function convertOverpassToWorld(
         width: pw.spec.width,
         speedLimit: pw.spec.speedLimit,
         isAvenue: pw.spec.isAvenue,
+        isOneWay: pw.spec.isOneWay,
+        isService: pw.spec.isService,
         isDirt: pw.spec.isDirt,
         isGravel: pw.spec.isGravel,
         direction: 'curved',
@@ -1266,39 +1681,117 @@ function convertOverpassToWorld(
     const degree = roadIdSet.size;
     if (degree < 2 && incoming.length === 0) return;
 
-    const maxW = Math.max(64, nodeRoadWidth.get(nodeKey) || 88);
+    const maxW = Math.max(48, nodeRoadWidth.get(nodeKey) || 64);
     const interId = `osm_int_${intersectionIdx++}`;
 
     // Determine traffic lights: explicit OSM signal node OR major 4-way urban junction
     const usage = nodeUsage.get(nodeKey);
     const maxPrio = incoming.reduce((m, r) => Math.max(m, r.priorityRank), 0);
-    const hasLights = degree >= 3 && (Boolean(usage?.hasSignal) || (degree >= 4 && maxPrio >= 3));
+    const hasLights = degree >= 3 && maxPrio >= 1 && (Boolean(usage?.hasSignal) || (degree >= 4 && maxPrio >= 3));
 
     const type: Intersection['type'] =
       degree >= 4 ? '4way' : degree === 3 ? '3way' : degree === 2 ? 'fork' : 'turnaround';
 
-    // Build stop lines and crosswalks on cardinal approaches for 3+/4+ way junctions
+    // Collect distinct road arms connected to this node with their REAL outward angle & exact road width
+    interface JunctionArm {
+      outAngle: number; // Direction pointing FROM junction center INTO the road
+      roadWidth: number;
+      cardinal: 'north' | 'south' | 'east' | 'west';
+      priorityRank: number;
+    }
+    const arms: JunctionArm[] = [];
+    for (const rs of rawSplits) {
+      let outAngle: number | null = null;
+      if (rs.startKey === nodeKey && rs.pts.length >= 2) {
+        outAngle = Math.atan2(rs.pts[1].y - rs.pts[0].y, rs.pts[1].x - rs.pts[0].x);
+      } else if (rs.endKey === nodeKey && rs.pts.length >= 2) {
+        const n = rs.pts.length;
+        outAngle = Math.atan2(rs.pts[n - 2].y - rs.pts[n - 1].y, rs.pts[n - 2].x - rs.pts[n - 1].x);
+      }
+      if (outAngle === null) continue;
+      const existing = arms.find((a) => Math.abs(normalizeAngleDiff(a.outAngle, outAngle!)) < 0.42);
+      if (existing) {
+        existing.roadWidth = Math.max(existing.roadWidth, rs.spec.width);
+        existing.priorityRank = Math.max(existing.priorityRank, rs.spec.priorityRank);
+      } else {
+        arms.push({
+          outAngle,
+          roadWidth: rs.spec.width,
+          cardinal: getCardinalFromAngle(outAngle + Math.PI),
+          priorityRank: rs.spec.priorityRank,
+        });
+      }
+    }
+
+    // Build rotated stop lines and zebra crosswalks aligned perpendicular to each REAL road arm
     const stopLines: Intersection['stopLines'] = [];
     const crosswalks: Intersection['crosswalks'] = [];
     const seenCard = new Set<'north' | 'south' | 'east' | 'west'>();
-    const half = maxW * 0.52;
 
-    if (degree >= 3) {
-      for (const inc of incoming) {
-        if (seenCard.has(inc.cardinal)) continue;
-        seenCard.add(inc.cardinal);
-        if (inc.cardinal === 'north') {
-          stopLines.push({ direction: 'north', x1: pt.x - half, y1: pt.y - half, x2: pt.x, y2: pt.y - half, lightState: hasLights ? 'red' : 'off' });
-          crosswalks.push({ id: `${interId}_cw_n`, direction: 'north', x: pt.x - half, y: pt.y - half - 14, width: maxW, height: 14, pedestrianSignal: 'wait' });
-        } else if (inc.cardinal === 'south') {
-          stopLines.push({ direction: 'south', x1: pt.x, y1: pt.y + half, x2: pt.x + half, y2: pt.y + half, lightState: hasLights ? 'red' : 'off' });
-          crosswalks.push({ id: `${interId}_cw_s`, direction: 'south', x: pt.x - half, y: pt.y + half, width: maxW, height: 14, pedestrianSignal: 'wait' });
-        } else if (inc.cardinal === 'west') {
-          stopLines.push({ direction: 'west', x1: pt.x - half, y1: pt.y, x2: pt.x - half, y2: pt.y + half, lightState: hasLights ? 'red' : 'off' });
-          crosswalks.push({ id: `${interId}_cw_w`, direction: 'west', x: pt.x - half - 14, y: pt.y - half, width: 14, height: maxW, pedestrianSignal: 'wait' });
-        } else {
-          stopLines.push({ direction: 'east', x1: pt.x + half, y1: pt.y - half, x2: pt.x + half, y2: pt.y, lightState: hasLights ? 'red' : 'off' });
-          crosswalks.push({ id: `${interId}_cw_e`, direction: 'east', x: pt.x + half, y: pt.y - half, width: 14, height: maxW, pedestrianSignal: 'wait' });
+    // Only place intersection hubs/crosswalks where real streets (not tiny courtyard alleys) meet
+    if (degree >= 3 && maxPrio >= 1) {
+      const hubR = maxW * 0.52;
+      for (let ai = 0; ai < arms.length; ai++) {
+        const arm = arms[ai];
+        if (arm.priorityRank === 0 && arms.length >= 3) continue; // skip crosswalks across tiny courtyard service lanes
+        const ux = Math.cos(arm.outAngle);
+        const uy = Math.sin(arm.outAngle);
+        // Right-hand perpendicular vector looking OUT from junction center: (-uy, ux)
+        const px = -uy;
+        const py = ux;
+        const cwDist = hubR + 8;
+        const cx = pt.x + ux * cwDist;
+        const cy = pt.y + uy * cwDist;
+        const cwDepth = 12;
+        const cwLen = Math.max(36, arm.roadWidth - 4);
+        // Rotation angle aligning local X across the road width
+        const cwAngle = arm.outAngle + Math.PI * 0.5;
+
+        if (!seenCard.has(arm.cardinal)) {
+          seenCard.add(arm.cardinal);
+        }
+        crosswalks.push({
+          id: `${interId}_cw_${ai}`,
+          direction: arm.cardinal,
+          x: cx - cwLen * 0.5,
+          y: cy - cwDepth * 0.5,
+          width: cwLen,
+          height: cwDepth,
+          pedestrianSignal: 'wait',
+          cx,
+          cy,
+          length: cwLen,
+          depth: cwDepth,
+          angle: cwAngle,
+        });
+
+        // Stop line sits just behind crosswalk on the incoming (right-hand looking INTO junction = left-hand looking OUT) side
+        const slDist = cwDist + cwDepth * 0.5 + 5;
+        const slx = pt.x + ux * slDist;
+        const sly = pt.y + uy * slDist;
+        const halfArm = arm.roadWidth * 0.5;
+        stopLines.push({
+          direction: arm.cardinal,
+          x1: slx,
+          y1: sly,
+          x2: slx - px * halfArm,
+          y2: sly - py * halfArm,
+          lightState: hasLights ? 'red' : 'off',
+        });
+
+        // Place traffic light right at the approaching curb corner
+        if (hasLights && cfg.includeProps) {
+          const lx = slx - px * (halfArm + 8);
+          const ly = sly - py * (halfArm + 8);
+          props.push({
+            id: `osm_tl_${interId}_${ai}`,
+            x: lx,
+            y: ly,
+            type: 'traffic_light',
+            angle: arm.outAngle + Math.PI,
+            intersectionId: interId,
+            direction: arm.cardinal,
+          });
         }
       }
 
@@ -1308,6 +1801,7 @@ function convertOverpassToWorld(
         y: pt.y,
         width: maxW,
         height: maxW,
+        shape: 'circle',
         type,
         hasLights,
         currentPhaseIndex: 0,
@@ -1316,28 +1810,6 @@ function convertOverpassToWorld(
         stopLines,
         crosswalks,
       });
-
-      if (hasLights && cfg.includeProps) {
-        const off = half + 10;
-        const corners: { dx: number; dy: number; dir: 'north' | 'south' | 'east' | 'west'; angle: number }[] = [
-          { dx: -off, dy: -off, dir: 'north', angle: -Math.PI / 2 },
-          { dx: off, dy: off, dir: 'south', angle: Math.PI / 2 },
-          { dx: off, dy: -off, dir: 'east', angle: 0 },
-          { dx: -off, dy: off, dir: 'west', angle: Math.PI },
-        ];
-        for (const c of corners) {
-          if (!seenCard.has(c.dir)) continue;
-          props.push({
-            id: `osm_tl_${interId}_${c.dir}`,
-            x: pt.x + c.dx,
-            y: pt.y + c.dy,
-            type: 'traffic_light',
-            angle: c.angle,
-            intersectionId: interId,
-            direction: c.dir,
-          });
-        }
-      }
     }
 
     // Wire incoming lanes -> outgoing lanes with smooth Bezier turns
@@ -1362,8 +1834,8 @@ function convertOverpassToWorld(
           targetLaneId: out.laneId,
           turnType,
           pathWaypoints,
-          intersectionId: degree >= 3 ? interId : undefined,
-          stopLineDirection: degree >= 3 ? inc.cardinal : undefined,
+          intersectionId: degree >= 3 && maxPrio >= 1 ? interId : undefined,
+          stopLineDirection: degree >= 3 && maxPrio >= 1 ? inc.cardinal : undefined,
           priority: maxPrio > inc.priorityRank ? 'yield' : 'main',
         });
       }
@@ -1371,7 +1843,8 @@ function convertOverpassToWorld(
   });
 
   const roads = rawSplits.map((rs) => rs.segment);
-  const overlapsRoad = buildSpatialRoadSegments(roads);
+  const roadIndex = buildSpatialRoadIndex(roads);
+  const overlapsRoad = roadIndex.overlapsRect;
 
   // 4. Pedestrian Paths (OSM footways/sidewalks + parallel sidewalks along urban streets)
   const pedestrianPaths: PedestrianPath[] = [];
@@ -1381,7 +1854,7 @@ function convertOverpassToWorld(
       const hw = tags.highway || 'footway';
       let pts = (fw.geometry || []).map((g) => project(g.lat, g.lon));
       pts = pts.filter((p) => p.x >= 80 && p.x <= worldW - 80 && p.y >= 80 && p.y <= worldH - 80);
-      pts = dedupeConsecutive(simplifyPolyline(pts, 5), 6);
+      pts = dedupeConsecutive(simplifyPolyline(pts, 2.5), 4);
       if (pts.length < 2) continue;
 
       const style: PedestrianPath['style'] =
@@ -1392,7 +1865,7 @@ function convertOverpassToWorld(
             : hw === 'path' || hw === 'bridleway'
               ? 'dirt'
               : 'concrete';
-      const width = hw === 'pedestrian' ? 32 : hw === 'cycleway' ? 22 : hw === 'steps' ? 18 : 16;
+      const width = hw === 'pedestrian' ? 28 : hw === 'cycleway' ? 18 : hw === 'steps' ? 14 : 13;
 
       pedestrianPaths.push({
         id: `osm_fw_${fw.id}`,
@@ -1404,19 +1877,18 @@ function convertOverpassToWorld(
       });
     }
 
-    // Add neat parallel sidewalks along main urban streets where no overlapping footway exists
+    // Add neat parallel sidewalks along main urban streets when few footways were mapped nearby
     for (const rs of rawSplits) {
-      if (rs.spec.isDirt || rs.spec.isGravel || rs.spec.hw === 'motorway' || rs.spec.hw === 'motorway_link') continue;
-      if (rs.spec.hw === 'service' || rs.spec.hw === 'track') continue;
+      if (rs.spec.isDirt || rs.spec.isGravel || rs.spec.isService || rs.spec.hw === 'motorway' || rs.spec.hw === 'motorway_link') continue;
       if (polylineLength(rs.pts) < 90) continue;
-      const offsetDist = rs.spec.width * 0.5 + 18;
+      const offsetDist = rs.spec.width * 0.5 + 11;
       for (const side of [-1, 1] as const) {
-        const swPts = dedupeConsecutive(offsetPolyline(rs.pts, side * offsetDist), 10);
+        const swPts = dedupeConsecutive(offsetPolyline(rs.pts, side * offsetDist), 8);
         if (swPts.length < 2) continue;
         pedestrianPaths.push({
           id: `osm_sw_${rs.id}_${side > 0 ? 'r' : 'l'}`,
           waypoints: swPts,
-          width: 20,
+          width: 14,
           style: 'concrete',
           visual: true,
         });
@@ -1424,83 +1896,137 @@ function convertOverpassToWorld(
     }
   }
 
-  // 5. Buildings (axis-aligned footprints with smart road clearance!)
+  // 5. Buildings (exact rotated/concave OSM polygons with strict road clearance & interior overlap dedupe!)
   const buildings: Building[] = [];
+  const isDenseUrban = buildingWays.length >= 60 || rawSplits.length >= 80;
+
   if (cfg.includeBuildings) {
+    interface CandidateBld {
+      bw: OverpassElement;
+      poly: Vector2D[];
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+      cx: number;
+      cy: number;
+      absArea: number;
+      tagScore: number;
+    }
+
+    const candidates: CandidateBld[] = [];
     for (const bw of buildingWays) {
-      if (buildings.length >= 650) break;
       const rawPts = (bw.geometry || []).map((g) => project(g.lat, g.lon));
       if (rawPts.length < 3) continue;
+      const poly = normalizePolygonCW(rawPts);
+      if (poly.length < 3) continue;
 
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      let sumX = 0, sumY = 0;
-      for (const p of rawPts) {
+      for (const p of poly) {
         if (p.x < minX) minX = p.x;
         if (p.x > maxX) maxX = p.x;
         if (p.y < minY) minY = p.y;
         if (p.y > maxY) maxY = p.y;
-        sumX += p.x;
-        sumY += p.y;
       }
 
       const rawW = maxX - minX;
       const rawH = maxY - minY;
-      if (rawW < 28 || rawH < 28 || rawW > 950 || rawH > 950) continue;
-      const cx = sumX / rawPts.length;
-      const cy = sumY / rawPts.length;
-      if (cx < marginClip || cx > worldW - marginClip || cy < marginClip || cy > worldH - marginClip) continue;
+      const absArea = Math.abs(polygonSignedArea(poly));
+      if (absArea < 160 || rawW < 14 || rawH < 14 || rawW > 1800 || rawH > 1800) continue;
+      const c = polygonCentroid(poly);
+      if (c.x < marginClip || c.x > worldW - marginClip || c.y < marginClip || c.y > worldH - marginClip) continue;
 
-      // Shrink slightly inward when polygon is rotated/diagonal so AABB won't swallow roads
-      let fitX = minX;
-      let fitY = minY;
-      let fitW = rawW;
-      let fitH = rawH;
-      let clear = !overlapsRoad(fitX, fitY, fitW, fitH, 2);
-      if (!clear) {
-        for (const scale of [0.8, 0.65, 0.52]) {
-          fitW = rawW * scale;
-          fitH = rawH * scale;
-          fitX = cx - fitW * 0.5;
-          fitY = cy - fitH * 0.5;
-          if (fitW >= 26 && fitH >= 26 && !overlapsRoad(fitX, fitY, fitW, fitH, 2)) {
-            clear = true;
-            break;
+      const tags = bw.tags || {};
+      const tagScore =
+        (tags['building:levels'] || tags.height ? 3 : 0) +
+        (tags.name || tags['name:ru'] ? 2 : 0) +
+        (tags.building && tags.building !== 'yes' ? 2 : 0) +
+        (tags.amenity || tags.shop || tags.office ? 1 : 0);
+
+      candidates.push({ bw, poly, minX, maxX, minY, maxY, cx: c.x, cy: c.y, absArea, tagScore });
+    }
+
+    // Prefer richly-tagged buildings first so building:part/named footprints win over duplicates
+    candidates.sort((a, b) => b.tagScore - a.tagScore || a.absArea - b.absArea);
+
+    const bldCellSize = 400;
+    const placedGrid = new Map<string, CandidateBld[]>();
+    const canPlaceBld = (cand: CandidateBld): boolean => {
+      const minCx = Math.floor(cand.minX / bldCellSize);
+      const maxCx = Math.floor(cand.maxX / bldCellSize);
+      const minCy = Math.floor(cand.minY / bldCellSize);
+      const maxCy = Math.floor(cand.maxY / bldCellSize);
+      const checked = new Set<CandidateBld>();
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        for (let cy = minCy; cy <= maxCy; cy++) {
+          const list = placedGrid.get(`${cx}_${cy}`);
+          if (!list) continue;
+          for (const other of list) {
+            if (checked.has(other)) continue;
+            checked.add(other);
+            if (polygonsInteriorOverlap(cand.poly, other.poly, cand, other)) return false;
           }
         }
       }
-      if (!clear) continue;
+      return true;
+    };
+    const registerPlacedBld = (cand: CandidateBld) => {
+      const minCx = Math.floor(cand.minX / bldCellSize);
+      const maxCx = Math.floor(cand.maxX / bldCellSize);
+      const minCy = Math.floor(cand.minY / bldCellSize);
+      const maxCy = Math.floor(cand.maxY / bldCellSize);
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        for (let cy = minCy; cy <= maxCy; cy++) {
+          const k = `${cx}_${cy}`;
+          let arr = placedGrid.get(k);
+          if (!arr) { arr = []; placedGrid.set(k, arr); }
+          arr.push(cand);
+        }
+      }
+    };
 
-      const tags = bw.tags || {};
-      const style = classifyBuildingStyle(tags, fitW, fitH, rand);
+    for (const cand of candidates) {
+      if (buildings.length >= 900) break;
+
+      // Exact polygon-vs-road clearance: NEVER place a building overlapping any road surface!
+      if (roadIndex.overlapsPoly(cand.poly, cand.minX, cand.minY, cand.maxX, cand.maxY, 1.5)) continue;
+
+      // Exact polygon-vs-building interior overlap check: adjacent row houses stay, duplicates skipped!
+      if (!canPlaceBld(cand)) continue;
+      registerPlacedBld(cand);
+
+      const tags = cand.bw.tags || {};
+      const fitW = cand.maxX - cand.minX;
+      const fitH = cand.maxY - cand.minY;
+      const style = classifyBuildingStyle(tags, cand.absArea, isDenseUrban, rand);
       const bldName = tags['name:ru'] || tags.name || undefined;
 
       const roofDetails: Building['roofDetails'] = [];
-      if (fitW > 70 && fitH > 70) {
-        roofDetails.push({ type: 'ac', rx: 0.25 + rand() * 0.2, ry: 0.25 + rand() * 0.2, rw: 18, rh: 14 });
+      if (cand.absArea > 4200 && fitW > 60 && fitH > 60) {
+        roofDetails.push({ type: 'ac', rx: 0.35 + rand() * 0.25, ry: 0.35 + rand() * 0.25, rw: 16, rh: 12 });
         if (style.floorsCount >= 4) {
-          roofDetails.push({ type: 'antenna', rx: 0.72, ry: 0.22, rw: 10, rh: 10 });
+          roofDetails.push({ type: 'antenna', rx: 0.65, ry: 0.30, rw: 10, rh: 10 });
         }
         if (style.type === 'industrial' || style.type === 'shopping_mall') {
-          roofDetails.push({ type: 'skylight', rx: 0.5, ry: 0.55, rw: Math.min(48, fitW * 0.35), rh: Math.min(28, fitH * 0.2) });
+          roofDetails.push({ type: 'skylight', rx: 0.5, ry: 0.5, rw: Math.min(44, fitW * 0.28), rh: Math.min(24, fitH * 0.22) });
         }
       }
 
       buildings.push({
-        id: `osm_bld_${bw.id}`,
+        id: `osm_bld_${cand.bw.id}`,
         name: bldName,
         nameRu: bldName,
-        x: Math.round(fitX),
-        y: Math.round(fitY),
+        x: Math.round(cand.minX),
+        y: Math.round(cand.minY),
         width: Math.round(fitW),
         height: Math.round(fitH),
+        polygon: cand.poly,
         type: style.type,
         color: style.color,
         roofColor: style.roofColor,
         accentColor: style.accentColor,
         floorsCount: style.floorsCount,
-        entrances: [
-          { side: fitW >= fitH ? 'south' : 'east', offsetRatio: 0.5, number: 1, hasCanopyLight: style.floorsCount >= 2 },
-        ],
+        explicitFloors: style.explicitFloors,
         roofDetails,
         windows: [],
       });
@@ -1515,10 +2041,10 @@ function convertOverpassToWorld(
         else if (style.type === 'pharmacy_store') iconKey = 'pharmacy';
         if (iconKey) {
           minimapMarkers.push({
-            id: `osm_bm_${bw.id}`,
+            id: `osm_bm_${cand.bw.id}`,
             nameRu: bldName,
-            x: cx,
-            y: cy,
+            x: cand.cx,
+            y: cand.cy,
             iconKey,
             category: iconKey === 'hospital' || iconKey === 'police' || iconKey === 'fire' ? 'services' : 'shops',
             badgeColor: style.accentColor,
