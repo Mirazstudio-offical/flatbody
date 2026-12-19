@@ -8,6 +8,7 @@ import type {
   ParkingArea,
   ParkingSpot,
   PedestrianPath,
+  RailwayTrackSegment,
   RoadSegment,
   StreetProp,
   TrafficLightPhase,
@@ -110,7 +111,7 @@ export function getCachedOsmWorldTemplate(): GameWorld | null {
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v2',
+    'osm_v3',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
     Math.round(cfg.radiusM),
@@ -245,6 +246,7 @@ async function fetchOverpassElements(lat: number, lon: number, radiusM: number):
 (
   way["highway"](${bbox});
   way["building"](${bbox});
+  way["railway"](${bbox});
   way["leisure"~"^(park|garden|playground)$"](${bbox});
   way["landuse"~"^(grass|forest|meadow|recreation_ground|park)$"](${bbox});
   way["amenity"="parking"](${bbox});
@@ -627,29 +629,30 @@ function classifyHighwaySpec(tags: Record<string, string>) {
   if (onewayDir !== 0) lanes = Math.min(5, Math.max(1, lanes));
   else lanes = Math.min(6, Math.max(2, lanes));
 
-  // Accurate urban road widths (10 px/m scale: real lane ~2.8-3.4m, courtyard ~3.5-4.2m)
+  // Match Flatbody native road scale (public/map/flatbody/roads.json uses ~48px/lane: 2-lane=96px, 4-lane=192px)
+  // so sedans (20px), vans (21.5px), and buses (29px) fit comfortably and pass smoothly.
   let width: number;
   if (isTinyAlley) {
-    width = 32;
+    width = 40;
   } else if (hw === 'service' || hw === 'living_street') {
-    width = onewayDir !== 0 ? 32 : 40;
+    width = onewayDir !== 0 ? 46 : 58;
   } else if (hw === 'track') {
-    width = 38;
+    width = 54;
   } else if (hw === 'residential' || hw === 'unclassified' || hw === 'road') {
-    width = onewayDir !== 0 ? Math.max(34, lanes * 30) : Math.max(54, lanes * 29);
+    width = onewayDir !== 0 ? Math.max(52, lanes * 46) : Math.max(88, lanes * 44);
   } else if (hw === 'tertiary' || hw.endsWith('_link')) {
-    width = onewayDir !== 0 ? Math.max(36, lanes * 32) : Math.max(62, lanes * 31);
+    width = onewayDir !== 0 ? Math.max(56, lanes * 46) : Math.max(96, lanes * 46);
   } else if (hw === 'secondary') {
-    width = onewayDir !== 0 ? Math.max(40, lanes * 32) : Math.max(68, lanes * 32);
+    width = onewayDir !== 0 ? Math.max(58, lanes * 48) : Math.max(100, lanes * 48);
   } else {
     // motorway, trunk, primary
-    width = Math.max(44, lanes * 34);
+    width = Math.max(64, lanes * 48);
   }
 
-  // Respect explicit OSM width tag if plausible (meters * 10 px/m, clamped to sane range)
+  // Respect explicit OSM width tag scaled to Flatbody lane proportions
   const rawWidth = parseFloat(String(tags.width || '').replace(',', '.'));
   if (Number.isFinite(rawWidth) && rawWidth >= 2.5 && rawWidth <= 36) {
-    width = Math.max(30, Math.min(200, Math.round(rawWidth * PX_PER_METER)));
+    width = Math.max(44, Math.min(240, Math.round(rawWidth * PX_PER_METER * 1.25)));
   }
 
   return {
@@ -1036,6 +1039,10 @@ interface LaneEndpointRef {
   dirAngle: number; // Heading vector direction at node (pointing INTO junction for incoming, OUT for outgoing)
   cardinal: 'north' | 'south' | 'east' | 'west';
   priorityRank: number;
+  isService: boolean;
+  isTinyAlley: boolean;
+  lanePosIdx: number; // 0 = leftmost/innermost travel lane, laneGroupCount - 1 = rightmost/outermost
+  laneGroupCount: number;
 }
 
 function getCardinalFromAngle(angle: number): 'north' | 'south' | 'east' | 'west' {
@@ -1306,6 +1313,7 @@ function convertOverpassToWorld(
 
   const roadWays: OverpassElement[] = [];
   const footwayWays: OverpassElement[] = [];
+  const railwayWays: OverpassElement[] = [];
   const buildingWays: OverpassElement[] = [];
   const greenWays: OverpassElement[] = [];
   const parkingWays: OverpassElement[] = [];
@@ -1342,6 +1350,20 @@ function convertOverpassToWorld(
           continue;
         }
         buildingWays.push(el);
+      } else if (tags.railway) {
+        const rt = tags.railway;
+        const isSurfaceRail =
+          rt === 'rail' ||
+          rt === 'light_rail' ||
+          rt === 'tram' ||
+          rt === 'narrow_gauge' ||
+          rt === 'preserved' ||
+          rt === 'spur' ||
+          rt === 'siding' ||
+          rt === 'yard';
+        if (!isUnderground && isSurfaceRail) {
+          railwayWays.push(el);
+        }
       } else if (tags.amenity === 'parking') {
         if (!isUnderground) parkingWays.push(el);
       } else if (
@@ -1425,7 +1447,7 @@ function convertOverpassToWorld(
     return { wayId: w.id, tags, spec, pts, keys };
   });
 
-  const nodeUsage = new Map<string, { count: number; pt: Vector2D; hasSignal: boolean }>();
+  const nodeUsage = new Map<string, { count: number; pt: Vector2D; hasSignal: boolean; maxW: number; maxPrio: number }>();
   for (const pw of projectedWays) {
     const seenInWay = new Set<string>();
     for (let i = 0; i < pw.pts.length; i++) {
@@ -1435,8 +1457,16 @@ function convertOverpassToWorld(
       const existing = nodeUsage.get(k);
       if (existing) {
         existing.count++;
+        existing.maxW = Math.max(existing.maxW, pw.spec.width);
+        existing.maxPrio = Math.max(existing.maxPrio, pw.spec.priorityRank);
       } else {
-        nodeUsage.set(k, { count: 1, pt: pw.pts[i], hasSignal: false });
+        nodeUsage.set(k, {
+          count: 1,
+          pt: pw.pts[i],
+          hasSignal: false,
+          maxW: pw.spec.width,
+          maxPrio: pw.spec.priorityRank,
+        });
       }
     }
   }
@@ -1493,7 +1523,10 @@ function convertOverpassToWorld(
       // Tight tolerance (2px) keeps real street curves and corners faithful to OSM
       slice = dedupeConsecutive(simplifyPolyline(slice, 2.0), 3.5);
       if (slice.length < 2) continue;
-      if (polylineLength(slice) < 22) continue;
+      const segLen = polylineLength(slice);
+      // Avoid tiny micro-stubs that permanently deadlock AI downstream spillback checks
+      const minSegLen = pw.spec.isService ? 40 : 30;
+      if (segLen < minSegLen) continue;
 
       const roadId = `osm_r_${pw.wayId}_${s}`;
       const roadName = pw.tags['name:ru'] || pw.tags.name || pw.tags.ref || 'Улица';
@@ -1508,41 +1541,68 @@ function convertOverpassToWorld(
 
       // Build lanes (right-hand traffic!)
       const lanePaths: RoadSegment['lanePaths'] = [];
-      const halfW = pw.spec.width / 2;
       const forwardCount = pw.spec.onewayDir !== 0 ? pw.spec.lanes : Math.max(1, Math.floor(pw.spec.lanes / 2));
       const reverseCount = pw.spec.onewayDir !== 0 ? 0 : Math.max(1, Math.floor(pw.spec.lanes / 2));
       const slotWidth = pw.spec.width / (forwardCount + reverseCount);
 
-      // Trim lane ends slightly back from junctions for cleaner turn curves
-      const trimmedLen = polylineLength(slice);
-      const trim = trimmedLen > 120 ? Math.min(28, halfW * 0.55) : trimmedLen * 0.14;
-      const trimStart = (pts: Vector2D[]): Vector2D[] => {
-        if (trim < 4) return pts;
-        let out = pts.map((p) => ({ ...p }));
-        const d0 = pointDist(out[0], out[1]);
-        if (d0 > trim + 4) {
-          const r = trim / d0;
-          out[0] = { x: out[0].x + (out[1].x - out[0].x) * r, y: out[0].y + (out[1].y - out[0].y) * r };
+      // Trim lane ends ONLY at real intersections (count >= 3 & maxPrio >= 1) so lanes stop cleanly at stop lines;
+      // keep 0 trim at degree-2 road joins so lanes connect seamlessly along curved/renamed streets.
+      const startInfo = nodeUsage.get(startKey);
+      const endInfo = nodeUsage.get(endKey);
+      const isRealStartJunction = Boolean(startInfo && startInfo.count >= 3 && startInfo.maxPrio >= 1);
+      const isRealEndJunction = Boolean(endInfo && endInfo.count >= 3 && endInfo.maxPrio >= 1);
+      const rawStartTrim = isRealStartJunction ? (startInfo!.maxW * 0.52 + 16) : 0;
+      const rawEndTrim = isRealEndJunction ? (endInfo!.maxW * 0.52 + 16) : 0;
+      const maxTrimPerSide = segLen * 0.32;
+      const trimStartDist = Math.min(rawStartTrim, maxTrimPerSide);
+      const trimEndDist = Math.min(rawEndTrim, maxTrimPerSide);
+
+      const trimBoth = (pts: Vector2D[], dStart: number, dEnd: number): Vector2D[] => {
+        const out = pts.map((p) => ({ ...p }));
+        if (dStart >= 4) {
+          let rem = dStart;
+          while (out.length > 2 && rem > 0) {
+            const d = pointDist(out[0], out[1]);
+            if (d <= rem) { rem -= d; out.shift(); } else break;
+          }
+          if (out.length >= 2 && rem > 0) {
+            const d = pointDist(out[0], out[1]);
+            if (d > rem + 4) {
+              const r = rem / d;
+              out[0] = { x: out[0].x + (out[1].x - out[0].x) * r, y: out[0].y + (out[1].y - out[0].y) * r };
+            }
+          }
         }
-        const n = out.length;
-        const d1 = pointDist(out[n - 1], out[n - 2]);
-        if (d1 > trim + 4) {
-          const r = trim / d1;
-          out[n - 1] = {
-            x: out[n - 1].x + (out[n - 2].x - out[n - 1].x) * r,
-            y: out[n - 1].y + (out[n - 2].y - out[n - 1].y) * r,
-          };
+        if (dEnd >= 4) {
+          let rem = dEnd;
+          while (out.length > 2 && rem > 0) {
+            const n = out.length;
+            const d = pointDist(out[n - 1], out[n - 2]);
+            if (d <= rem) { rem -= d; out.pop(); } else break;
+          }
+          const n = out.length;
+          if (n >= 2 && rem > 0) {
+            const d = pointDist(out[n - 1], out[n - 2]);
+            if (d > rem + 4) {
+              const r = rem / d;
+              out[n - 1] = {
+                x: out[n - 1].x + (out[n - 2].x - out[n - 1].x) * r,
+                y: out[n - 1].y + (out[n - 2].y - out[n - 1].y) * r,
+              };
+            }
+          }
         }
         return out;
       };
 
+      const trimmedForward = trimBoth(slice, trimStartDist, trimEndDist);
       for (let li = 0; li < forwardCount; li++) {
         // Right-hand side offsets: positive perpendicular offset for forward lanes
         const lateral =
           pw.spec.onewayDir !== 0
             ? (li - (forwardCount - 1) / 2) * slotWidth
             : slotWidth * (li + 0.5);
-        const rawWps = offsetPolyline(trimStart(slice), lateral);
+        const rawWps = offsetPolyline(trimmedForward, lateral);
         const wps = dedupeConsecutive(rawWps, 4);
         if (wps.length < 2) continue;
         const dir = Math.atan2(wps[1].y - wps[0].y, wps[1].x - wps[0].x);
@@ -1557,7 +1617,7 @@ function convertOverpassToWorld(
 
       if (reverseCount > 0) {
         const revSlice = [...slice].reverse();
-        const trimmedRev = trimStart(revSlice);
+        const trimmedRev = trimBoth(revSlice, trimEndDist, trimStartDist);
         for (let li = 0; li < reverseCount; li++) {
           const lateral = slotWidth * (li + 0.5);
           const rawWps = offsetPolyline(trimmedRev, lateral);
@@ -1635,6 +1695,8 @@ function convertOverpassToWorld(
     if (!eSet) { eSet = new Set(); nodeRoadSet.set(rs.endKey, eSet); }
     eSet.add(rs.id);
 
+    const fwdLanes = rs.segment.lanePaths.filter((l) => l.laneId.includes('_f'));
+    const revLanes = rs.segment.lanePaths.filter((l) => l.laneId.includes('_r'));
     for (const lane of rs.segment.lanePaths) {
       const wps = lane.waypoints;
       if (wps.length < 2) continue;
@@ -1642,6 +1704,9 @@ function convertOverpassToWorld(
       const laneEnd = wps[wps.length - 1];
 
       const isForward = lane.laneId.includes('_f');
+      const group = isForward ? fwdLanes : revLanes;
+      const lanePosIdx = Math.max(0, group.indexOf(lane));
+      const laneGroupCount = Math.max(1, group.length);
       const outKey = isForward ? rs.startKey : rs.endKey;
       const inKey = isForward ? rs.endKey : rs.startKey;
 
@@ -1656,6 +1721,10 @@ function convertOverpassToWorld(
         dirAngle: inAngle,
         cardinal: getCardinalFromAngle(inAngle),
         priorityRank: rs.spec.priorityRank,
+        isService: rs.spec.isService,
+        isTinyAlley: rs.spec.isTinyAlley,
+        lanePosIdx,
+        laneGroupCount,
       });
       pushRef(nodeOutgoing, outKey, {
         roadId: rs.id,
@@ -1665,6 +1734,10 @@ function convertOverpassToWorld(
         dirAngle: outAngle,
         cardinal: getCardinalFromAngle(outAngle),
         priorityRank: rs.spec.priorityRank,
+        isService: rs.spec.isService,
+        isTinyAlley: rs.spec.isTinyAlley,
+        lanePosIdx,
+        laneGroupCount,
       });
     }
   }
@@ -1812,35 +1885,112 @@ function convertOverpassToWorld(
       });
     }
 
-    // Wire incoming lanes -> outgoing lanes with smooth Bezier turns
+    // Wire incoming lanes -> outgoing lanes with lane-matched, smooth Bezier turns
+    const isJunctionNode = degree >= 3 && maxPrio >= 1;
+    const stopLineDirs = new Set(stopLines.map((sl) => sl.direction));
+
     for (const inc of incoming) {
       const conns = inc.lane.connections || (inc.lane.connections = []);
       const nonUTurnOuts = outgoing.filter((o) => o.roadId !== inc.roadId);
-      const targets = nonUTurnOuts.length > 0 ? nonUTurnOuts : outgoing.filter((o) => o.laneId !== inc.laneId);
+      // Avoid diverting main-road traffic into tiny courtyard/service alleys when real streets continue
+      const realStreetOuts =
+        inc.priorityRank >= 2 ? nonUTurnOuts.filter((o) => !o.isService && !o.isTinyAlley) : nonUTurnOuts;
+      const baseTargets =
+        realStreetOuts.length > 0
+          ? realStreetOuts
+          : nonUTurnOuts.length > 0
+            ? nonUTurnOuts
+            : outgoing.filter((o) => o.laneId !== inc.laneId);
 
-      for (const out of targets) {
+      // Compute available turn types from this approach so multi-lane roads match lanes cleanly
+      const validTargets = baseTargets.filter((out) => {
+        if (out.roadId === inc.roadId) return nonUTurnOuts.length === 0;
+        const diff = Math.abs(normalizeAngleDiff(inc.dirAngle, out.dirAngle));
+        return !(diff > 2.55 && baseTargets.length > 1);
+      });
+      const activeTargets = validTargets.length > 0 ? validTargets : baseTargets;
+
+      const yieldToLaneIds = isJunctionNode && inc.priorityRank < maxPrio
+        ? incoming.filter((m) => m.roadId !== inc.roadId && m.priorityRank >= maxPrio).map((m) => m.laneId)
+        : [];
+
+      const matchStopLineDir = stopLineDirs.has(inc.cardinal)
+        ? inc.cardinal
+        : stopLines[0]?.direction;
+
+      for (const out of activeTargets) {
         const diff = normalizeAngleDiff(inc.dirAngle, out.dirAngle);
         let turnType: 'straight' | 'left' | 'right' | 'turnaround' = 'straight';
         if (out.roadId === inc.roadId) turnType = 'turnaround';
-        else if (Math.abs(diff) < 0.55) turnType = 'straight';
+        else if (Math.abs(diff) < 0.58) turnType = 'straight';
         else if (diff > 0) turnType = 'right';
         else turnType = 'left';
 
-        // Skip sharp near-U-turns onto other roads if plenty of options exist
-        if (turnType !== 'turnaround' && Math.abs(diff) > 2.55 && nonUTurnOuts.length > 1) continue;
+        // On multi-lane approaches, steer each lane toward its natural target lane/turn (with fallback if sole target)
+        if (inc.laneGroupCount >= 2 && activeTargets.length >= 2) {
+          const isLeftmost = inc.lanePosIdx === 0;
+          const isRightmost = inc.lanePosIdx === inc.laneGroupCount - 1;
+          if (turnType === 'right' && !isRightmost) continue;
+          if (turnType === 'left' && !isLeftmost && !hasOnlyLeftTurn(activeTargets, inc.dirAngle)) continue;
+        }
+        // Match lane index when entering multi-lane road so cars don't cross paths unnecessarily
+        if (out.laneGroupCount >= 2) {
+          const sameRoadGroup = activeTargets.filter((t) => t.roadId === out.roadId);
+          if (sameRoadGroup.length >= 2) {
+            const desiredOutIdx = Math.min(out.laneGroupCount - 1, inc.lanePosIdx);
+            if (out.lanePosIdx !== desiredOutIdx && sameRoadGroup.some((t) => t.lanePosIdx === desiredOutIdx)) {
+              continue;
+            }
+          }
+        }
 
-        const pathWaypoints = quadBezierCurve(inc.endPt, pt, out.endPt, degree >= 3 ? 6 : 4);
+        const pathWaypoints = isJunctionNode
+          ? quadBezierCurve(inc.endPt, pt, out.endPt, 6)
+          : turnType === 'turnaround'
+            ? quadBezierCurve(inc.endPt, { x: pt.x + Math.cos(inc.dirAngle) * 28, y: pt.y + Math.sin(inc.dirAngle) * 28 }, out.endPt, 5)
+            : pointDist(inc.endPt, out.endPt) < 12
+              ? [inc.endPt, out.endPt]
+              : quadBezierCurve(inc.endPt, pt, out.endPt, 3);
+
         conns.push({
           targetLaneId: out.laneId,
           turnType,
           pathWaypoints,
-          intersectionId: degree >= 3 && maxPrio >= 1 ? interId : undefined,
-          stopLineDirection: degree >= 3 && maxPrio >= 1 ? inc.cardinal : undefined,
-          priority: maxPrio > inc.priorityRank ? 'yield' : 'main',
+          intersectionId: isJunctionNode ? interId : undefined,
+          stopLineDirection: isJunctionNode ? matchStopLineDir : undefined,
+          priority: isJunctionNode && maxPrio > inc.priorityRank ? 'yield' : 'main',
+          yieldToLaneIds: yieldToLaneIds.length > 0 ? yieldToLaneIds : undefined,
+        });
+      }
+
+      // Safety net: never leave an incoming lane stranded when valid outgoing lanes exist
+      if (conns.length === 0 && activeTargets.length > 0) {
+        const best = activeTargets[0];
+        const diff = normalizeAngleDiff(inc.dirAngle, best.dirAngle);
+        const turnType =
+          best.roadId === inc.roadId
+            ? 'turnaround'
+            : Math.abs(diff) < 0.58
+              ? 'straight'
+              : diff > 0
+                ? 'right'
+                : 'left';
+        conns.push({
+          targetLaneId: best.laneId,
+          turnType,
+          pathWaypoints: quadBezierCurve(inc.endPt, pt, best.endPt, isJunctionNode ? 6 : 3),
+          intersectionId: isJunctionNode ? interId : undefined,
+          stopLineDirection: isJunctionNode ? matchStopLineDir : undefined,
+          priority: isJunctionNode && maxPrio > inc.priorityRank ? 'yield' : 'main',
+          yieldToLaneIds: yieldToLaneIds.length > 0 ? yieldToLaneIds : undefined,
         });
       }
     }
   });
+
+  function hasOnlyLeftTurn(targets: LaneEndpointRef[], incAngle: number): boolean {
+    return targets.every((t) => normalizeAngleDiff(incAngle, t.dirAngle) < -0.58);
+  }
 
   const roads = rawSplits.map((rs) => rs.segment);
   const roadIndex = buildSpatialRoadIndex(roads);
@@ -2173,44 +2323,119 @@ function convertOverpassToWorld(
       });
     }
 
-    // Add sparse street lamps along major roads for crisp night driving
-    const lampLimit = 220;
-    let addedLamps = 0;
-    for (const rs of rawSplits) {
-      if (addedLamps >= lampLimit) break;
-      if (rs.spec.isDirt || rs.spec.priorityRank < 1) continue;
-      const len = polylineLength(rs.pts);
-      if (len < 160) continue;
-      const step = rs.spec.priorityRank >= 3 ? 280 : 380;
-      const off = rs.spec.width * 0.5 + 12;
-      let accum = step * 0.5;
-      for (let i = 1; i < rs.pts.length && addedLamps < lampLimit; i++) {
-        const a = rs.pts[i - 1];
-        const b = rs.pts[i];
-        const segLen = pointDist(a, b);
-        if (segLen < 1) continue;
-        while (accum <= segLen && addedLamps < lampLimit) {
-          const t = accum / segLen;
-          const dx = (b.x - a.x) / segLen;
-          const dy = (b.y - a.y) / segLen;
-          const side = addedLamps % 2 === 0 ? 1 : -1;
-          const lx = a.x + (b.x - a.x) * t - dy * off * side;
-          const ly = a.y + (b.y - a.y) * t + dx * off * side;
-          if (!buildSpatialPointOverlap(lx, ly, 8, buildings)) {
-            props.push({
-              id: `osm_lamp_${addedLamps}`,
-              x: Math.round(lx),
-              y: Math.round(ly),
-              type: rs.spec.priorityRank >= 4 ? 'lamp_highway' : 'street_lamp',
-              angle: Math.atan2(dy, dx),
-            });
-            addedLamps++;
-          }
-          accum += step;
+  }
+
+  // 7b. Auto-generated streetlamps along ALL paved roads with proper inward arm angle (runs regardless of extra props toggle)
+  const lampLimit = 650;
+  let addedLamps = 0;
+  const lampCell = 95;
+  const lampGrid = new Map<string, Vector2D[]>();
+  const canPlaceLamp = (lx: number, ly: number): boolean => {
+    const cx = Math.floor(lx / lampCell);
+    const cy = Math.floor(ly / lampCell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = lampGrid.get(`${cx + dx}_${cy + dy}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          if (Math.hypot(list[i].x - lx, list[i].y - ly) < 88) return false;
         }
-        accum -= segLen;
       }
     }
+    for (let i = 0; i < intersections.length; i++) {
+      const it = intersections[i];
+      if (Math.hypot(it.x - lx, it.y - ly) < it.width * 0.56 + 10) return false;
+    }
+    if (buildSpatialPointOverlap(lx, ly, 8, buildings)) return false;
+    if (overlapsRoad(lx - 3, ly - 3, 6, 6, 2)) return false;
+    return true;
+  };
+  const registerLamp = (lx: number, ly: number) => {
+    const k = `${Math.floor(lx / lampCell)}_${Math.floor(ly / lampCell)}`;
+    let arr = lampGrid.get(k);
+    if (!arr) { arr = []; lampGrid.set(k, arr); }
+    arr.push({ x: lx, y: ly });
+  };
+  for (const p of props) {
+    if (p.type === 'street_lamp' || p.type === 'lamp_highway' || p.type === 'lamp_concrete') {
+      registerLamp(p.x, p.y);
+    }
+  }
+
+  for (const rs of rawSplits) {
+    if (addedLamps >= lampLimit) break;
+    if (rs.spec.isDirt || rs.spec.isTinyAlley) continue;
+    const len = polylineLength(rs.pts);
+    const minLen = rs.spec.priorityRank >= 1 ? 95 : 120;
+    if (len < minLen) continue;
+    const step = rs.spec.priorityRank >= 3 ? 180 : rs.spec.priorityRank >= 1 ? 220 : 260;
+    const off = rs.spec.width * 0.5 + 10;
+    const lampType: StreetProp['type'] =
+      rs.spec.priorityRank >= 3 ? 'lamp_highway' : rs.spec.priorityRank >= 1 ? 'street_lamp' : 'lamp_concrete';
+    let accum = step * 0.45;
+    let placedOnRoad = 0;
+    for (let i = 1; i < rs.pts.length && addedLamps < lampLimit; i++) {
+      const a = rs.pts[i - 1];
+      const b = rs.pts[i];
+      const segLen = pointDist(a, b);
+      if (segLen < 1) continue;
+      while (accum <= segLen && addedLamps < lampLimit) {
+        const t = accum / segLen;
+        const dx = (b.x - a.x) / segLen;
+        const dy = (b.y - a.y) / segLen;
+        const sides: (1 | -1)[] = rs.spec.priorityRank >= 4 && rs.spec.lanes >= 4 ? [1, -1] : [placedOnRoad % 2 === 0 ? 1 : -1];
+        for (const side of sides) {
+          if (addedLamps >= lampLimit) break;
+          // side=+1 places lamp at right curb (-dy, dx); inward arm points back to road (+dy, -dx) -> atan2(-dx, dy)
+          // side=-1 places lamp at left curb (+dy, -dx); inward arm points back to road (-dy, +dx) -> atan2(dx, -dy)
+          const lx = a.x + (b.x - a.x) * t - dy * off * side;
+          const ly = a.y + (b.y - a.y) * t + dx * off * side;
+          if (!canPlaceLamp(lx, ly)) continue;
+          const armAngle = side === 1 ? Math.atan2(-dx, dy) : Math.atan2(dx, -dy);
+          props.push({
+            id: `osm_lamp_${addedLamps}`,
+            x: Math.round(lx),
+            y: Math.round(ly),
+            type: lampType,
+            angle: armAngle,
+            armType: rs.spec.priorityRank >= 4 && rs.spec.lanes >= 4 ? 'single' : undefined,
+          });
+          registerLamp(lx, ly);
+          addedLamps++;
+          placedOnRoad++;
+        }
+        accum += step;
+      }
+      accum -= segLen;
+    }
+  }
+
+  // 7c. Transfer surface OSM railways directly into native RailwayTrackSegment[]
+  const railwayTracks: RailwayTrackSegment[] = [];
+  for (const rw of railwayWays) {
+    if (railwayTracks.length >= 250) break;
+    const rt = rw.tags?.railway || 'rail';
+    let pts = (rw.geometry || []).map((g) => project(g.lat, g.lon));
+    pts = pts.filter((p) => p.x >= 60 && p.x <= worldW - 60 && p.y >= 60 && p.y <= worldH - 60);
+    pts = dedupeConsecutive(simplifyPolyline(pts, 2.5), 4);
+    if (pts.length < 2 || polylineLength(pts) < 28) continue;
+    const isLight = rt === 'tram' || rt === 'narrow_gauge';
+    const trackType: RailwayTrackSegment['trackType'] =
+      rt === 'siding' || rt === 'spur' || rt === 'yard' ? 'siding' : 'mainline';
+    railwayTracks.push({
+      id: `osm_rail_${rw.id}`,
+      name: rw.tags?.name || (isLight ? 'Трамвайные пути' : 'Ж/Д путь'),
+      x1: pts[0].x,
+      y1: pts[0].y,
+      x2: pts[pts.length - 1].x,
+      y2: pts[pts.length - 1].y,
+      curvePoints: pts,
+      trackType,
+      gauge: isLight ? 14 : 16,
+      ballastWidth: isLight ? 24 : 38,
+      sleepersType: 'concrete',
+      isElectrified: rw.tags?.electrified === 'contact_line' || rw.tags?.electrified === 'yes' || isLight,
+    });
   }
 
   // 8. Pick Spawn Points right on the nearest driveable road to center + 4 surrounding spots
@@ -2313,7 +2538,7 @@ function convertOverpassToWorld(
     guardrails: [],
     gasPumps: [],
     groundItems: [],
-    railwayTracks: [],
+    railwayTracks,
     railwayPlatforms: [],
     rollingStock: [],
     railwaySignals: [],
