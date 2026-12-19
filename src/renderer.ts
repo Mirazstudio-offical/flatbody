@@ -5707,6 +5707,20 @@ export class GameRenderer {
         this.renderParkFountainBase(bld, nightAlpha);
         continue;
       }
+      // Render building interior if player is inside this specific building
+      if (player && player.isInsideBuilding && player.insideBuildingId === bld.id) {
+        const floor = player.currentFloor ?? 0;
+        const layout = getBuildingLayout(bld, floor, player.insideApartmentId || undefined);
+        renderBuildingInterior(ctx, bld, layout, player, timeHour);
+        continue;
+      }
+
+      // Polygon buildings (e.g. OpenStreetMap) draw their exact rotated footprint in renderBuildingRoofsAndCanopies;
+      // skip legacy AABB rectangular base/pad & rectangular garage slabs so no square pads peek out around walls.
+      if (bld.polygon && bld.polygon.length >= 3) {
+        continue;
+      }
+
       if (
         bld.type === 'garage_cooperative' ||
         bld.type === 'garage_box' ||
@@ -5717,14 +5731,6 @@ export class GameRenderer {
         (bld.id && bld.id.startsWith('garage_gsk_'))
       ) {
         GarageCooperativeRenderer.renderGarageBase(ctx, bld, nightAlpha, player, timeHour);
-        continue;
-      }
-
-      // Render building interior if player is inside this specific building
-      if (player && player.isInsideBuilding && player.insideBuildingId === bld.id) {
-        const floor = player.currentFloor ?? 0;
-        const layout = getBuildingLayout(bld, floor, player.insideApartmentId || undefined);
-        renderBuildingInterior(ctx, bld, layout, player, timeHour);
         continue;
       }
 
@@ -7163,14 +7169,17 @@ export class GameRenderer {
         continue;
       }
 
+      const hasPoly = Boolean(bld.polygon && bld.polygon.length >= 3);
       const isGarage =
-        bld.type === 'garage_cooperative' ||
-        bld.type === 'garage_box' ||
-        bld.type === 'garage_workshop' ||
-        bld.type === 'garage_gatehouse' ||
-        bld.type === 'garage_substation' ||
-        bld.type === 'garage_ramp' ||
-        (bld.id && bld.id.startsWith('garage_gsk_'));
+        !hasPoly && (
+          bld.type === 'garage_cooperative' ||
+          bld.type === 'garage_box' ||
+          bld.type === 'garage_workshop' ||
+          bld.type === 'garage_gatehouse' ||
+          bld.type === 'garage_substation' ||
+          bld.type === 'garage_ramp' ||
+          (bld.id && bld.id.startsWith('garage_gsk_'))
+        );
 
       if (isGarage) {
         const isRamp = bld.type === 'garage_ramp' || bld.garageSubtype === 'ramp';
@@ -7189,9 +7198,11 @@ export class GameRenderer {
       }
 
       if (
-        bld.type === 'railway_station' ||
-        bld.type === 'railway_warehouse' ||
-        bld.type === 'railway_crossing_post'
+        !hasPoly && (
+          bld.type === 'railway_station' ||
+          bld.type === 'railway_warehouse' ||
+          bld.type === 'railway_crossing_post'
+        )
       ) {
         renderBuilding3DWalls(ctx, bld, proj, sunState, nightAlpha);
         ctx.save();
@@ -7204,7 +7215,6 @@ export class GameRenderer {
       }
 
       const fadeAlpha = this.stepBuildingFade(bld.id);
-      const hasPoly = Boolean(bld.polygon && bld.polygon.length >= 3);
       const drawGeneric = (c: CanvasRenderingContext2D) => {
         if (hasPoly) {
           renderBuilding3DWalls(c, bld, proj, sunState, nightAlpha);
