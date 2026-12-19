@@ -420,13 +420,29 @@ const OSM_USER_AGENT = 'FlatbodyGame/1.0 (experimental open maps generator)';
 const OVERPASS_MIRRORS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
 ];
 
 interface SimpleCacheEntry<T> {
   expiresAt: number;
   data: T;
 }
+
+interface OsmRawNode {
+  type: 'node';
+  id: number;
+  lat?: number;
+  lon?: number;
+  tags?: Record<string, string>;
+}
+
+interface OsmRawWay {
+  type: 'way';
+  id: number;
+  nodes?: number[];
+  tags?: Record<string, string>;
+}
+
+type OsmRawElement = OsmRawNode | OsmRawWay | { type: 'relation'; id: number; tags?: Record<string, string> };
 
 const osmSearchCache = new Map<string, SimpleCacheEntry<unknown>>();
 const osmDataCache = new Map<string, SimpleCacheEntry<unknown>>();
@@ -492,6 +508,152 @@ app.get('/api/osm/search', async (req: Request, res: Response) => {
   }
 });
 
+async function queryOverpassMirror(
+  mirror: string,
+  query: string,
+  timeoutMs: number
+): Promise<{ elements: unknown[] } | { retryable: boolean; error: string }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const upstream = await fetch(mirror, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        'User-Agent': OSM_USER_AGENT,
+        Accept: 'application/json',
+      },
+      body: `data=${encodeURIComponent(query)}`,
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    const text = await upstream.text();
+    if (!upstream.ok) {
+      const retryable = upstream.status === 429 || upstream.status === 502 || upstream.status === 503 || upstream.status === 504;
+      return { retryable, error: `Сервер Overpass вернул HTTP ${upstream.status}.` };
+    }
+
+    if (!text.trimStart().startsWith('{')) {
+      return { retryable: true, error: 'Сервер Overpass временно перегружен и вернул не-JSON ответ.' };
+    }
+
+    const json = JSON.parse(text) as { elements?: unknown[] };
+    if (!json || !Array.isArray(json.elements)) {
+      return { retryable: true, error: 'Сервер Overpass вернул пустой или повреждённый ответ.' };
+    }
+    return { elements: json.elements };
+  } catch (err: any) {
+    const isAbort = err?.name === 'AbortError';
+    return { retryable: true, error: isAbort ? 'Таймаут ответа Overpass API.' : String(err?.message || err) };
+  }
+}
+
+function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] {
+  const nodeCoords = new Map<number, { lat: number; lon: number }>();
+  for (const el of rawElements) {
+    if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
+      nodeCoords.set(el.id, { lat: el.lat, lon: el.lon });
+    }
+  }
+
+  const out: unknown[] = [];
+  for (const el of rawElements) {
+    const tags = el.tags;
+    if (!tags) continue;
+
+    if (el.type === 'way') {
+      const isInterestingWay =
+        Boolean(tags.highway) ||
+        Boolean(tags.building) ||
+        tags.leisure === 'park' ||
+        tags.leisure === 'garden' ||
+        tags.leisure === 'playground' ||
+        tags.landuse === 'grass' ||
+        tags.landuse === 'forest' ||
+        tags.landuse === 'meadow' ||
+        tags.landuse === 'recreation_ground' ||
+        tags.landuse === 'park' ||
+        tags.amenity === 'parking';
+      if (!isInterestingWay || !Array.isArray(el.nodes) || el.nodes.length < 2) continue;
+
+      const geometry: Array<{ lat: number; lon: number }> = [];
+      for (const nid of el.nodes) {
+        const pt = nodeCoords.get(nid);
+        if (pt) geometry.push(pt);
+      }
+      if (geometry.length < 2) continue;
+
+      out.push({
+        type: 'way',
+        id: el.id,
+        tags,
+        nodes: el.nodes,
+        geometry,
+      });
+    } else if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
+      const isInterestingNode =
+        tags.natural === 'tree' ||
+        tags.emergency === 'fire_hydrant' ||
+        tags.barrier === 'bollard' ||
+        Boolean(tags.highway) ||
+        Boolean(tags.amenity) ||
+        Boolean(tags.shop);
+      if (!isInterestingNode) continue;
+
+      out.push({
+        type: 'node',
+        id: el.id,
+        lat: el.lat,
+        lon: el.lon,
+        tags,
+      });
+    }
+  }
+
+  return out;
+}
+
+async function queryOsm06Map(
+  west: string,
+  south: string,
+  east: string,
+  north: string,
+  timeoutMs: number
+): Promise<{ elements: unknown[] } | { error: string }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const url = `https://api.openstreetmap.org/api/0.6/map.json?bbox=${west},${south},${east},${north}`;
+    const upstream = await fetch(url, {
+      headers: {
+        'User-Agent': OSM_USER_AGENT,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    const text = await upstream.text();
+    if (!upstream.ok) {
+      if (upstream.status === 400) {
+        return { error: 'Выбранная область слишком плотная для резервного API OSM. Попробуйте уменьшить радиус.' };
+      }
+      return { error: `Резервный API OpenStreetMap вернул HTTP ${upstream.status}.` };
+    }
+    if (!text.trimStart().startsWith('{')) {
+      return { error: 'Резервный API OpenStreetMap вернул не-JSON ответ.' };
+    }
+
+    const json = JSON.parse(text) as { elements?: OsmRawElement[] };
+    if (!json || !Array.isArray(json.elements)) {
+      return { error: 'Резервный API OpenStreetMap вернул пустой ответ.' };
+    }
+    return { elements: convertOsm06ToOverpass(json.elements) };
+  } catch (err: any) {
+    const isAbort = err?.name === 'AbortError';
+    return { error: isAbort ? 'Таймаут резервного API OpenStreetMap.' : String(err?.message || err) };
+  }
+}
+
 app.get('/api/osm/map', async (req: Request, res: Response) => {
   const lat = Number(req.query.lat);
   const lon = Number(req.query.lon);
@@ -518,7 +680,7 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
   const east = (lon + dLon).toFixed(6);
   const bbox = `${south},${west},${north},${east}`;
 
-  const query = `[out:json][timeout:25];
+  const fullQuery = `[out:json][timeout:12];
 (
   way["highway"](${bbox});
   way["building"](${bbox});
@@ -534,43 +696,30 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
 );
 out geom;`;
 
-  let lastError = 'Не удалось получить данные от серверов Overpass API.';
+  let lastError = 'Серверы OpenStreetMap временно перегружены.';
   for (const mirror of OVERPASS_MIRRORS) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 26000);
-      const upstream = await fetch(mirror, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-          'User-Agent': OSM_USER_AGENT,
-          Accept: 'application/json',
-        },
-        body: `data=${encodeURIComponent(query)}`,
-        signal: controller.signal,
-      }).finally(() => clearTimeout(timer));
-
-      if (!upstream.ok) {
-        lastError = `Сервер Overpass вернул HTTP ${upstream.status}.`;
-        continue;
-      }
-
-      const json = (await upstream.json()) as { elements?: unknown[] };
-      if (!json || !Array.isArray(json.elements)) {
-        lastError = 'Сервер Overpass вернул пустой или повреждённый ответ.';
-        continue;
-      }
-
-      setBoundedCache(osmDataCache, cacheKey, json, 15 * 60 * 1000, 24);
-      res.json(json);
+    const result = await queryOverpassMirror(mirror, fullQuery, 8000);
+    if ('elements' in result) {
+      const payload = { elements: result.elements };
+      setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+      res.json(payload);
       return;
-    } catch (err: any) {
-      lastError = err?.name === 'AbortError' ? 'Таймаут ответа Overpass API.' : String(err?.message || err);
     }
+    lastError = result.error;
   }
 
-  console.error('[OSM Overpass Proxy Error]', lastError);
-  res.status(502).json({ error: lastError });
+  // Fallback: official OpenStreetMap 0.6 map API (works reliably when Overpass mirrors are overloaded)
+  const osm06 = await queryOsm06Map(west, south, east, north, 15000);
+  if ('elements' in osm06) {
+    const payload = { elements: osm06.elements };
+    setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+    res.json(payload);
+    return;
+  }
+  lastError = osm06.error || lastError;
+
+  console.error('[OSM Map Proxy Error]', lastError);
+  res.status(502).json({ error: `${lastError} Попробуйте повторить через пару секунд или уменьшить радиус.` });
 });
 
 const isProd =

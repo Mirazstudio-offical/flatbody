@@ -236,8 +236,12 @@ async function fetchOverpassElements(lat: number, lon: number, radiusM: number):
   const dLat = radiusM / 111320;
   const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
   const dLon = radiusM / (111320 * cosLat);
-  const bbox = `${(lat - dLat).toFixed(6)},${(lon - dLon).toFixed(6)},${(lat + dLat).toFixed(6)},${(lon + dLon).toFixed(6)}`;
-  const query = `[out:json][timeout:25];
+  const south = (lat - dLat).toFixed(6);
+  const north = (lat + dLat).toFixed(6);
+  const west = (lon - dLon).toFixed(6);
+  const east = (lon + dLon).toFixed(6);
+  const bbox = `${south},${west},${north},${east}`;
+  const query = `[out:json][timeout:12];
 (
   way["highway"](${bbox});
   way["building"](${bbox});
@@ -256,20 +260,67 @@ out geom;`;
   let lastErr = 'Не удалось загрузить данные OpenStreetMap.';
   for (const mirror of DIRECT_OVERPASS_MIRRORS) {
     try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
       const res = await fetch(mirror, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', Accept: 'application/json' },
         body: `data=${encodeURIComponent(query)}`,
-      });
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timer));
+      const text = await res.text();
       if (!res.ok) {
         lastErr = `Overpass HTTP ${res.status}`;
         continue;
       }
-      const data = (await res.json()) as OverpassResponse;
+      if (!text.trimStart().startsWith('{')) {
+        lastErr = 'Сервер Overpass временно перегружен.';
+        continue;
+      }
+      const data = JSON.parse(text) as OverpassResponse;
       if (data && Array.isArray(data.elements)) return data.elements;
     } catch (e: any) {
-      lastErr = String(e?.message || e);
+      lastErr = e?.name === 'AbortError' ? 'Таймаут Overpass API.' : String(e?.message || e);
     }
+  }
+
+  // Fallback: official OpenStreetMap 0.6 map API
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    const res = await fetch(
+      `https://api.openstreetmap.org/api/0.6/map.json?bbox=${west},${south},${east},${north}`,
+      { headers: { Accept: 'application/json' }, signal: controller.signal }
+    ).finally(() => clearTimeout(timer));
+    const text = await res.text();
+    if (res.ok && text.trimStart().startsWith('{')) {
+      const raw = JSON.parse(text) as { elements?: OverpassElement[] };
+      if (raw && Array.isArray(raw.elements)) {
+        const nodeCoords = new Map<number, OverpassGeomPt>();
+        for (const el of raw.elements) {
+          if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
+            nodeCoords.set(el.id, { lat: el.lat, lon: el.lon });
+          }
+        }
+        const converted: OverpassElement[] = [];
+        for (const el of raw.elements) {
+          if (!el.tags) continue;
+          if (el.type === 'way' && Array.isArray(el.nodes) && el.nodes.length >= 2) {
+            const geometry: OverpassGeomPt[] = [];
+            for (const nid of el.nodes) {
+              const pt = nodeCoords.get(nid);
+              if (pt) geometry.push(pt);
+            }
+            if (geometry.length >= 2) converted.push({ ...el, geometry });
+          } else if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
+            converted.push(el);
+          }
+        }
+        return converted;
+      }
+    }
+  } catch (e: any) {
+    lastErr = e?.name === 'AbortError' ? 'Таймаут резервного API OpenStreetMap.' : String(e?.message || e);
   }
   throw new Error(lastErr);
 }
