@@ -84,6 +84,7 @@ interface OverpassElement {
   tags?: Record<string, string>;
   nodes?: number[];
   geometry?: OverpassGeomPt[];
+  members?: Array<{ type: string; ref: number; role?: string; geometry?: OverpassGeomPt[] }>;
 }
 
 interface OverpassResponse {
@@ -111,7 +112,7 @@ export function getCachedOsmWorldTemplate(): GameWorld | null {
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v3',
+    'osm_v4',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
     Math.round(cfg.radiusM),
@@ -242,13 +243,15 @@ async function fetchOverpassElements(lat: number, lon: number, radiusM: number):
   const west = (lon - dLon).toFixed(6);
   const east = (lon + dLon).toFixed(6);
   const bbox = `${south},${west},${north},${east}`;
-  const query = `[out:json][timeout:12];
+  const query = `[out:json][timeout:20];
 (
   way["highway"](${bbox});
   way["building"](${bbox});
   way["railway"](${bbox});
   way["leisure"~"^(park|garden|playground)$"](${bbox});
-  way["landuse"~"^(grass|forest|meadow|recreation_ground|park)$"](${bbox});
+  way["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments)$"](${bbox});
+  way["natural"~"^(wood|scrub|grassland|heath|tree_row)$"](${bbox});
+  relation["building"]["type"="multipolygon"](${bbox});
   way["amenity"="parking"](${bbox});
   node["natural"="tree"](${bbox});
   node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
@@ -263,7 +266,7 @@ out geom;`;
   for (const mirror of DIRECT_OVERPASS_MIRRORS) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
+      const timer = setTimeout(() => controller.abort(), 12000);
       const res = await fetch(mirror, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', Accept: 'application/json' },
@@ -357,6 +360,48 @@ const FOOTWAY_HIGHWAYS = new Set([
   'cycleway',
   'bridleway',
 ]);
+
+/** Joins outer-member way geometries of a multipolygon into closed rings (matching shared end points). */
+function stitchGeometryRings(segments: OverpassGeomPt[][]): OverpassGeomPt[][] {
+  const key = (p: OverpassGeomPt) => `${p.lat.toFixed(7)},${p.lon.toFixed(7)}`;
+  const pool = segments.filter((sg) => sg.length >= 2).map((sg) => sg.slice());
+  const rings: OverpassGeomPt[][] = [];
+  while (pool.length > 0) {
+    let cur = pool.shift()!;
+    let progress = true;
+    while (progress && key(cur[0]) !== key(cur[cur.length - 1])) {
+      progress = false;
+      for (let i = 0; i < pool.length; i++) {
+        const sg = pool[i];
+        const endK = key(cur[cur.length - 1]);
+        const startK = key(cur[0]);
+        if (key(sg[0]) === endK) { cur = cur.concat(sg.slice(1)); pool.splice(i, 1); progress = true; break; }
+        if (key(sg[sg.length - 1]) === endK) { cur = cur.concat(sg.slice(0, -1).reverse()); pool.splice(i, 1); progress = true; break; }
+        if (key(sg[sg.length - 1]) === startK) { cur = sg.concat(cur.slice(1)); pool.splice(i, 1); progress = true; break; }
+        if (key(sg[0]) === startK) { cur = sg.slice().reverse().concat(cur.slice(1)); pool.splice(i, 1); progress = true; break; }
+      }
+    }
+    if (cur.length >= 4 && key(cur[0]) === key(cur[cur.length - 1])) rings.push(cur);
+  }
+  return rings;
+}
+
+/** Turns building multipolygon relations (large blocks, malls, courtyard buildings) into plain building ways. */
+function expandBuildingRelations(elements: OverpassElement[]): OverpassElement[] {
+  const out: OverpassElement[] = [];
+  for (const el of elements) {
+    if (el.type !== 'relation') { out.push(el); continue; }
+    const tags = el.tags || {};
+    if (!tags.building || tags.building === 'no' || !Array.isArray(el.members)) continue;
+    const outer = el.members
+      .filter((m) => m.type === 'way' && (m.role === 'outer' || !m.role) && Array.isArray(m.geometry) && m.geometry.length >= 2)
+      .map((m) => m.geometry as OverpassGeomPt[]);
+    stitchGeometryRings(outer).forEach((ring, ri) => {
+      out.push({ type: 'way', id: el.id * 10 + ri, tags, geometry: ring });
+    });
+  }
+  return out;
+}
 
 function makeProjector(centerLat: number, centerLon: number, worldW: number, worldH: number) {
   const mPerDegLat = 111320;
@@ -508,6 +553,44 @@ function quadBezierCurve(p0: Vector2D, p1: Vector2D, p2: Vector2D, steps = 7): V
   return out;
 }
 
+/**
+ * Smooth lane-to-lane connection: quadratic Bezier whose control point is the intersection of the incoming and
+ * outgoing lane tangents, so the car leaves and enters the lanes exactly along their headings (no wide swings).
+ */
+function junctionTurnPath(
+  incEnd: Vector2D,
+  incAngle: number,
+  outStart: Vector2D,
+  outAngle: number,
+  center: Vector2D,
+  steps: number
+): Vector2D[] {
+  const dAx = Math.cos(incAngle);
+  const dAy = Math.sin(incAngle);
+  const dBx = Math.cos(outAngle);
+  const dBy = Math.sin(outAngle);
+  const dx = outStart.x - incEnd.x;
+  const dy = outStart.y - incEnd.y;
+  const chord = Math.hypot(dx, dy);
+  if (chord < 2) return [incEnd, outStart];
+  const den = dAx * dBy - dAy * dBx;
+  let ctrl: Vector2D | null = null;
+  if (Math.abs(den) > 0.12) {
+    const t = (dx * dBy - dy * dBx) / den;
+    const s = (dAx * dy - dAy * dx) / den;
+    if (t > 0 && s > 0 && t < chord * 1.6 && s < chord * 1.6) {
+      ctrl = { x: incEnd.x + dAx * t, y: incEnd.y + dAy * t };
+    }
+  }
+  if (!ctrl) {
+    const aligned = Math.abs(den) <= 0.12 && dAx * dBx + dAy * dBy > 0;
+    const mid = { x: (incEnd.x + outStart.x) / 2, y: (incEnd.y + outStart.y) / 2 };
+    if (aligned) return chord < 12 ? [incEnd, outStart] : quadBezierCurve(incEnd, mid, outStart, Math.max(2, Math.min(steps, 4)));
+    ctrl = { x: (mid.x + center.x) / 2, y: (mid.y + center.y) / 2 };
+  }
+  return quadBezierCurve(incEnd, ctrl, outStart, steps);
+}
+
 function seededRand(seed: number): () => number {
   let s = seed >>> 0 || 1;
   return () => {
@@ -557,6 +640,19 @@ function classifyHighwaySpec(tags: Record<string, string>) {
   const isService =
     hw === 'service' || hw === 'living_street' || hw === 'track' || serviceType === 'parking_aisle' || serviceType === 'driveway';
   const isTinyAlley = serviceType === 'parking_aisle' || serviceType === 'driveway';
+  const accessTag = (tags.motor_vehicle || tags.vehicle || tags.access || '').toLowerCase();
+  // Yards, parking aisles, driveways, tracks and private roads are drawn but never used by AI traffic
+  const aiRestricted =
+    hw === 'service' ||
+    hw === 'track' ||
+    isTinyAlley ||
+    serviceType === 'drive-through' ||
+    serviceType === 'emergency_access' ||
+    accessTag === 'private' ||
+    accessTag === 'no' ||
+    accessTag === 'customers' ||
+    accessTag === 'delivery' ||
+    accessTag === 'permit';
 
   const parsedLanes = parseInt(tags.lanes || '', 10);
   let lanes = Number.isFinite(parsedLanes) && parsedLanes >= 1 ? Math.min(6, parsedLanes) : 0;
@@ -664,6 +760,7 @@ function classifyHighwaySpec(tags: Record<string, string>) {
     isOneWay: onewayDir !== 0,
     isService,
     isTinyAlley,
+    aiRestricted,
     isDirt,
     isGravel,
     onewayDir,
@@ -1041,6 +1138,7 @@ interface LaneEndpointRef {
   priorityRank: number;
   isService: boolean;
   isTinyAlley: boolean;
+  aiRestricted: boolean;
   lanePosIdx: number; // 0 = leftmost/innermost travel lane, laneGroupCount - 1 = rightmost/outermost
   laneGroupCount: number;
 }
@@ -1305,6 +1403,7 @@ function convertOverpassToWorld(
   elements: OverpassElement[],
   cfg: OsmMapConfig
 ): { world: GameWorld; stats: OsmGenerationStats } {
+  elements = expandBuildingRelations(elements);
   const diameterPx = Math.round(cfg.radiusM * 2 * PX_PER_METER);
   const worldW = diameterPx + WORLD_MARGIN_PX * 2;
   const worldH = diameterPx + WORLD_MARGIN_PX * 2;
@@ -1316,6 +1415,7 @@ function convertOverpassToWorld(
   const railwayWays: OverpassElement[] = [];
   const buildingWays: OverpassElement[] = [];
   const greenWays: OverpassElement[] = [];
+  const treeRowWays: OverpassElement[] = [];
   const parkingWays: OverpassElement[] = [];
   const trafficSignalPts: Vector2D[] = [];
   const crossingPts: Vector2D[] = [];
@@ -1374,9 +1474,19 @@ function convertOverpassToWorld(
         tags.landuse === 'forest' ||
         tags.landuse === 'meadow' ||
         tags.landuse === 'recreation_ground' ||
-        tags.landuse === 'park'
+        tags.landuse === 'park' ||
+        tags.landuse === 'cemetery' ||
+        tags.landuse === 'orchard' ||
+        tags.landuse === 'village_green' ||
+        tags.landuse === 'allotments' ||
+        tags.natural === 'wood' ||
+        tags.natural === 'scrub' ||
+        tags.natural === 'grassland' ||
+        tags.natural === 'heath'
       ) {
         greenWays.push(el);
+      } else if (tags.natural === 'tree_row') {
+        treeRowWays.push(el);
       }
     } else if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
       const pt = project(el.lat, el.lon);
@@ -1489,6 +1599,78 @@ function convertOverpassToWorld(
     }
   }
 
+  // 1b. Merge one wide signalised crossing (dual carriageways, offset nodes) that OSM maps as several junction nodes
+  // into a SINGLE junction cluster: one hub, one stop-line set, one signal phase machine.
+  const clusterRepOf = new Map<string, string>();
+  const clusterInfo = new Map<string, { cx: number; cy: number; cr: number }>();
+  {
+    const preSegs: Array<{ a: string; b: string; len: number; prio: number; restricted: boolean }> = [];
+    const deg = new Map<string, number>();
+    for (const pw of projectedWays) {
+      const idxs: number[] = [0];
+      for (let i = 1; i < pw.pts.length - 1; i++) {
+        const info = nodeUsage.get(pw.keys[i]);
+        if (info && info.count >= 2) idxs.push(i);
+      }
+      idxs.push(pw.pts.length - 1);
+      for (let k = 0; k < idxs.length - 1; k++) {
+        const a = pw.keys[idxs[k]];
+        const b = pw.keys[idxs[k + 1]];
+        deg.set(a, (deg.get(a) || 0) + 1);
+        deg.set(b, (deg.get(b) || 0) + 1);
+        preSegs.push({
+          a,
+          b,
+          len: polylineLength(pw.pts.slice(idxs[k], idxs[k + 1] + 1)),
+          prio: pw.spec.priorityRank,
+          restricted: pw.spec.aiRestricted || pw.spec.isService,
+        });
+      }
+    }
+    const parent = new Map<string, string>();
+    const find = (x: string): string => {
+      let r = x;
+      while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+      parent.set(x, r);
+      return r;
+    };
+    for (const sg of preSegs) {
+      if (sg.a === sg.b || sg.len > 230 || sg.restricted || sg.prio < 1) continue;
+      if ((deg.get(sg.a) || 0) < 3 || (deg.get(sg.b) || 0) < 3) continue;
+      const ua = nodeUsage.get(sg.a);
+      const ub = nodeUsage.get(sg.b);
+      if (!ua || !ub || !(ua.hasSignal || ub.hasSignal)) continue;
+      const ra = find(sg.a);
+      const rb = find(sg.b);
+      if (ra !== rb) parent.set(ra, rb);
+    }
+    const groups = new Map<string, string[]>();
+    parent.forEach((_v, k) => {
+      const r = find(k);
+      let g = groups.get(r);
+      if (!g) { g = []; groups.set(r, g); }
+      if (!g.includes(k)) g.push(k);
+    });
+    groups.forEach((members) => {
+      if (members.length < 2) return;
+      let cx = 0, cy = 0, maxW = 0, maxPrio = 0;
+      for (const m of members) {
+        const u = nodeUsage.get(m)!;
+        cx += u.pt.x; cy += u.pt.y;
+        maxW = Math.max(maxW, u.maxW);
+        maxPrio = Math.max(maxPrio, u.maxPrio);
+      }
+      cx /= members.length; cy /= members.length;
+      let cr = 0;
+      for (const m of members) cr = Math.max(cr, pointDist(nodeUsage.get(m)!.pt, { x: cx, y: cy }));
+      if (cr > 170) return; // chained far-apart junctions are not one crossing
+      const rep = `cl_${members.slice().sort()[0]}`;
+      nodeUsage.set(rep, { count: 3, pt: { x: cx, y: cy }, hasSignal: true, maxW, maxPrio });
+      clusterInfo.set(rep, { cx, cy, cr });
+      for (const m of members) clusterRepOf.set(m, rep);
+    });
+  }
+
   // 2. Split ways at shared nodes (junctions) so AI Traffic can turn at every intersection
   const rawSplits: RawSplitRoad[] = [];
   const marginClip = WORLD_MARGIN_PX * 0.35;
@@ -1507,8 +1689,10 @@ function convertOverpassToWorld(
       const i0 = splitIndices[s];
       const i1 = splitIndices[s + 1];
       let slice = pw.pts.slice(i0, i1 + 1);
-      const startKey = pw.keys[i0];
-      const endKey = pw.keys[i1];
+      const startKey = clusterRepOf.get(pw.keys[i0]) ?? pw.keys[i0];
+      const endKey = clusterRepOf.get(pw.keys[i1]) ?? pw.keys[i1];
+      // Link road lying entirely inside a merged junction cluster: swallowed by the shared hub
+      if (startKey === endKey && clusterInfo.has(startKey)) continue;
       // Skip segments completely outside the playable box
       const inside = slice.some(
         (p) => p.x >= marginClip && p.x <= worldW - marginClip && p.y >= marginClip && p.y <= worldH - marginClip
@@ -1551,8 +1735,15 @@ function convertOverpassToWorld(
       const endInfo = nodeUsage.get(endKey);
       const isRealStartJunction = Boolean(startInfo && startInfo.count >= 3 && startInfo.maxPrio >= 1);
       const isRealEndJunction = Boolean(endInfo && endInfo.count >= 3 && endInfo.maxPrio >= 1);
-      const rawStartTrim = isRealStartJunction ? (startInfo!.maxW * 0.52 + 16) : 0;
-      const rawEndTrim = isRealEndJunction ? (endInfo!.maxW * 0.52 + 16) : 0;
+      // Merged junction clusters have a larger hub: trim lanes further so they stop at the cluster's stop lines
+      const clStart = clusterInfo.get(startKey);
+      const clEnd = clusterInfo.get(endKey);
+      const extraStart = clStart ? Math.max(0, clStart.cr - pointDist(slice[0], { x: clStart.cx, y: clStart.cy })) : 0;
+      const extraEnd = clEnd
+        ? Math.max(0, clEnd.cr - pointDist(slice[slice.length - 1], { x: clEnd.cx, y: clEnd.cy }))
+        : 0;
+      const rawStartTrim = isRealStartJunction ? (startInfo!.maxW * 0.52 + 16 + extraStart) : 0;
+      const rawEndTrim = isRealEndJunction ? (endInfo!.maxW * 0.52 + 16 + extraEnd) : 0;
       const maxTrimPerSide = segLen * 0.32;
       const trimStartDist = Math.min(rawStartTrim, maxTrimPerSide);
       const trimEndDist = Math.min(rawEndTrim, maxTrimPerSide);
@@ -1646,6 +1837,7 @@ function convertOverpassToWorld(
         isAvenue: pw.spec.isAvenue,
         isOneWay: pw.spec.isOneWay,
         isService: pw.spec.isService,
+        aiRestricted: pw.spec.aiRestricted,
         isDirt: pw.spec.isDirt,
         isGravel: pw.spec.isGravel,
         direction: 'curved',
@@ -1723,6 +1915,7 @@ function convertOverpassToWorld(
         priorityRank: rs.spec.priorityRank,
         isService: rs.spec.isService,
         isTinyAlley: rs.spec.isTinyAlley,
+        aiRestricted: rs.spec.aiRestricted,
         lanePosIdx,
         laneGroupCount,
       });
@@ -1736,11 +1929,15 @@ function convertOverpassToWorld(
         priorityRank: rs.spec.priorityRank,
         isService: rs.spec.isService,
         isTinyAlley: rs.spec.isTinyAlley,
+        aiRestricted: rs.spec.aiRestricted,
         lanePosIdx,
         laneGroupCount,
       });
     }
   }
+
+  // Merged junction clusters are positioned at their centroid, not at the end of whichever road was seen last
+  clusterInfo.forEach((ci, rep) => nodePos.set(rep, { x: ci.cx, y: ci.cy }));
 
   const intersections: Intersection[] = [];
   const props: StreetProp[] = [];
@@ -1754,6 +1951,7 @@ function convertOverpassToWorld(
     const degree = roadIdSet.size;
     if (degree < 2 && incoming.length === 0) return;
 
+    const clusterR = clusterInfo.get(nodeKey)?.cr ?? 0;
     const maxW = Math.max(48, nodeRoadWidth.get(nodeKey) || 64);
     const interId = `osm_int_${intersectionIdx++}`;
 
@@ -1796,6 +1994,23 @@ function convertOverpassToWorld(
       }
     }
 
+    // Rotated junctions: label approaches relative to the main road axis so opposite arms share a signal group
+    // and the cross street gets the other one (plain 4-bin by world axes splits them arbitrarily).
+    {
+      let mainArm: JunctionArm | null = null;
+      for (const arm of arms) {
+        if (!mainArm || arm.priorityRank > mainArm.priorityRank || (arm.priorityRank === mainArm.priorityRank && arm.roadWidth > mainArm.roadWidth)) {
+          mainArm = arm;
+        }
+      }
+      if (mainArm) {
+        const q = Math.PI / 2;
+        const axisDev = mainArm.outAngle - Math.round(mainArm.outAngle / q) * q;
+        for (const arm of arms) arm.cardinal = getCardinalFromAngle(arm.outAngle + Math.PI - axisDev);
+        for (const inc of incoming) inc.cardinal = getCardinalFromAngle(inc.dirAngle - axisDev);
+      }
+    }
+
     // Build rotated stop lines and zebra crosswalks aligned perpendicular to each REAL road arm
     const stopLines: Intersection['stopLines'] = [];
     const crosswalks: Intersection['crosswalks'] = [];
@@ -1803,7 +2018,7 @@ function convertOverpassToWorld(
 
     // Only place intersection hubs/crosswalks where real streets (not tiny courtyard alleys) meet
     if (degree >= 3 && maxPrio >= 1) {
-      const hubR = maxW * 0.52;
+      const hubR = maxW * 0.52 + clusterR;
       for (let ai = 0; ai < arms.length; ai++) {
         const arm = arms[ai];
         if (arm.priorityRank === 0 && arms.length >= 3) continue; // skip crosswalks across tiny courtyard service lanes
@@ -1861,7 +2076,8 @@ function convertOverpassToWorld(
             x: lx,
             y: ly,
             type: 'traffic_light',
-            angle: arm.outAngle + Math.PI,
+            // Lens faces the approaching traffic: from the junction outward along the arm (same as authored maps)
+            angle: arm.outAngle,
             intersectionId: interId,
             direction: arm.cardinal,
           });
@@ -1872,8 +2088,8 @@ function convertOverpassToWorld(
         id: interId,
         x: pt.x,
         y: pt.y,
-        width: maxW,
-        height: maxW,
+        width: maxW + clusterR * 2,
+        height: maxW + clusterR * 2,
         shape: 'circle',
         type,
         hasLights,
@@ -1892,21 +2108,22 @@ function convertOverpassToWorld(
     for (const inc of incoming) {
       const conns = inc.lane.connections || (inc.lane.connections = []);
       const nonUTurnOuts = outgoing.filter((o) => o.roadId !== inc.roadId);
-      // Avoid diverting main-road traffic into tiny courtyard/service alleys when real streets continue
-      const realStreetOuts =
-        inc.priorityRank >= 2 ? nonUTurnOuts.filter((o) => !o.isService && !o.isTinyAlley) : nonUTurnOuts;
+      // Public traffic never turns into yards, driveways or private roads. Only vehicles already on such a road may continue on it.
+      const realStreetOuts = inc.aiRestricted ? nonUTurnOuts : nonUTurnOuts.filter((o) => !o.aiRestricted);
       const baseTargets =
         realStreetOuts.length > 0
           ? realStreetOuts
-          : nonUTurnOuts.length > 0
-            ? nonUTurnOuts
-            : outgoing.filter((o) => o.laneId !== inc.laneId);
+          : inc.aiRestricted
+            ? nonUTurnOuts.length > 0
+              ? nonUTurnOuts
+              : outgoing.filter((o) => o.laneId !== inc.laneId)
+            : outgoing.filter((o) => o.laneId !== inc.laneId && !o.aiRestricted);
 
       // Compute available turn types from this approach so multi-lane roads match lanes cleanly
       const validTargets = baseTargets.filter((out) => {
         if (out.roadId === inc.roadId) return nonUTurnOuts.length === 0;
         const diff = Math.abs(normalizeAngleDiff(inc.dirAngle, out.dirAngle));
-        return !(diff > 2.55 && baseTargets.length > 1);
+        return !(diff > 2.1 && baseTargets.length > 1);
       });
       const activeTargets = validTargets.length > 0 ? validTargets : baseTargets;
 
@@ -1945,12 +2162,12 @@ function convertOverpassToWorld(
         }
 
         const pathWaypoints = isJunctionNode
-          ? quadBezierCurve(inc.endPt, pt, out.endPt, 6)
+          ? junctionTurnPath(inc.endPt, inc.dirAngle, out.endPt, out.dirAngle, pt, 6)
           : turnType === 'turnaround'
             ? quadBezierCurve(inc.endPt, { x: pt.x + Math.cos(inc.dirAngle) * 28, y: pt.y + Math.sin(inc.dirAngle) * 28 }, out.endPt, 5)
             : pointDist(inc.endPt, out.endPt) < 12
               ? [inc.endPt, out.endPt]
-              : quadBezierCurve(inc.endPt, pt, out.endPt, 3);
+              : junctionTurnPath(inc.endPt, inc.dirAngle, out.endPt, out.dirAngle, pt, 3);
 
         conns.push({
           targetLaneId: out.laneId,
@@ -1978,7 +2195,10 @@ function convertOverpassToWorld(
         conns.push({
           targetLaneId: best.laneId,
           turnType,
-          pathWaypoints: quadBezierCurve(inc.endPt, pt, best.endPt, isJunctionNode ? 6 : 3),
+          pathWaypoints:
+            best.roadId === inc.roadId
+              ? quadBezierCurve(inc.endPt, pt, best.endPt, isJunctionNode ? 6 : 3)
+              : junctionTurnPath(inc.endPt, inc.dirAngle, best.endPt, best.dirAngle, pt, isJunctionNode ? 6 : 3),
           intersectionId: isJunctionNode ? interId : undefined,
           stopLineDirection: isJunctionNode ? matchStopLineDir : undefined,
           priority: isJunctionNode && maxPrio > inc.priorityRank ? 'yield' : 'main',
@@ -2002,6 +2222,8 @@ function convertOverpassToWorld(
     for (const fw of footwayWays) {
       const tags = fw.tags || {};
       const hw = tags.highway || 'footway';
+      // Skip private, indoor and otherwise non-public ways: they must not appear as city walkways
+      if (tags.indoor || tags.access === 'private' || tags.access === 'no' || tags.foot === 'no' || tags.foot === 'private') continue;
       let pts = (fw.geometry || []).map((g) => project(g.lat, g.lon));
       pts = pts.filter((p) => p.x >= 80 && p.x <= worldW - 80 && p.y >= 80 && p.y <= worldH - 80);
       pts = dedupeConsecutive(simplifyPolyline(pts, 2.5), 4);
@@ -2027,12 +2249,23 @@ function convertOverpassToWorld(
       });
     }
 
-    // Add neat parallel sidewalks along main urban streets when few footways were mapped nearby
+    // Parallel sidewalks ONLY where OSM says the street has them (sidewalk=both|left|right|yes).
+    // Never invent walkways: streets without mapped sidewalks stay without them.
     for (const rs of rawSplits) {
       if (rs.spec.isDirt || rs.spec.isGravel || rs.spec.isService || rs.spec.hw === 'motorway' || rs.spec.hw === 'motorway_link') continue;
-      if (polylineLength(rs.pts) < 90) continue;
+      if (polylineLength(rs.pts) < 60) continue;
+      const t = rs.tags || {};
+      const sw = (t.sidewalk || '').toLowerCase();
+      const hasLeft = sw === 'both' || sw === 'left' || t['sidewalk:left'] === 'yes' || t['sidewalk:both'] === 'yes' || sw === 'yes';
+      const hasRight = sw === 'both' || sw === 'right' || t['sidewalk:right'] === 'yes' || t['sidewalk:both'] === 'yes' || sw === 'yes';
+      if (!hasLeft && !hasRight) continue;
       const offsetDist = rs.spec.width * 0.5 + 11;
-      for (const side of [-1, 1] as const) {
+      // OSM left/right is relative to the original way direction; points were reversed for oneway=-1
+      const flip = rs.spec.onewayDir === -1 ? -1 : 1;
+      const sides: (1 | -1)[] = [];
+      if (hasRight) sides.push((1 * flip) as 1 | -1);
+      if (hasLeft) sides.push((-1 * flip) as 1 | -1);
+      for (const side of sides) {
         const swPts = dedupeConsecutive(offsetPolyline(rs.pts, side * offsetDist), 8);
         if (swPts.length < 2) continue;
         pedestrianPaths.push({
@@ -2082,7 +2315,7 @@ function convertOverpassToWorld(
       const rawW = maxX - minX;
       const rawH = maxY - minY;
       const absArea = Math.abs(polygonSignedArea(poly));
-      if (absArea < 160 || rawW < 14 || rawH < 14 || rawW > 1800 || rawH > 1800) continue;
+      if (absArea < 160 || rawW < 14 || rawH < 14 || rawW > 3200 || rawH > 3200) continue;
       const c = polygonCentroid(poly);
       if (c.x < marginClip || c.x > worldW - marginClip || c.y < marginClip || c.y > worldH - marginClip) continue;
 
@@ -2136,10 +2369,10 @@ function convertOverpassToWorld(
     };
 
     for (const cand of candidates) {
-      if (buildings.length >= 900) break;
+      if (buildings.length >= 1200) break;
 
       // Exact polygon-vs-road clearance: NEVER place a building overlapping any road surface!
-      if (roadIndex.overlapsPoly(cand.poly, cand.minX, cand.minY, cand.maxX, cand.maxY, 1.5)) continue;
+      if (roadIndex.overlapsPoly(cand.poly, cand.minX, cand.minY, cand.maxX, cand.maxY, -8)) continue;
 
       // Exact polygon-vs-building interior overlap check: adjacent row houses stay, duplicates skipped!
       if (!canPlaceBld(cand)) continue;
@@ -2268,6 +2501,35 @@ function convertOverpassToWorld(
       });
     }
 
+    // Mapped tree rows (alleys, boulevards): evenly spaced trees along the line
+    for (const tr of treeRowWays) {
+      if (trees.length >= 1200) break;
+      const rowPts = (tr.geometry || []).map((g) => project(g.lat, g.lon));
+      for (let i = 1; i < rowPts.length && trees.length < 1200; i++) {
+        const a = rowPts[i - 1];
+        const b = rowPts[i];
+        const segLen = pointDist(a, b);
+        const n = Math.max(1, Math.floor(segLen / 65));
+        for (let k = 0; k <= n && trees.length < 1200; k++) {
+          const tt = n === 0 ? 0 : k / n;
+          const tx = a.x + (b.x - a.x) * tt;
+          const ty = a.y + (b.y - a.y) * tt;
+          if (tx < 100 || tx > worldW - 100 || ty < 100 || ty > worldH - 100) continue;
+          if (overlapsRoad(tx - 10, ty - 10, 20, 20, 4)) continue;
+          if (buildSpatialPointOverlap(tx, ty, 12, buildings)) continue;
+          trees.push({
+            id: `osm_row_tree_${trees.length}`,
+            x: Math.round(tx),
+            y: Math.round(ty),
+            radius: 18 + Math.round(rand() * 10),
+            color: treeColors[Math.floor(rand() * treeColors.length)],
+            shadowOffset: 8,
+            type: 'deciduous',
+          });
+        }
+      }
+    }
+
     // Scatter trees in OSM parks/meadows/forests where none were individually mapped
     for (const gw of greenWays) {
       if (trees.length >= 900) break;
@@ -2295,7 +2557,7 @@ function convertOverpassToWorld(
           radius: 20 + Math.round(rand() * 16),
           color: treeColors[Math.floor(rand() * treeColors.length)],
           shadowOffset: 9,
-          type: gw.tags?.landuse === 'forest' ? 'pine' : rand() < 0.3 ? 'birch' : 'deciduous',
+          type: gw.tags?.landuse === 'forest' || gw.tags?.natural === 'wood' ? 'pine' : rand() < 0.3 ? 'birch' : 'deciduous',
         });
       }
     }
