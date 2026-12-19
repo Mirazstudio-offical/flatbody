@@ -1502,7 +1502,13 @@ export interface Intersection {
     width: number;
     height: number;
     pedestrianSignal: 'walk' | 'wait';
+    cx?: number;
+    cy?: number;
+    length?: number;
+    depth?: number;
+    angle?: number;
   }[];
+  shape?: 'rect' | 'circle';
   isSignalLost?: boolean;
   isDirt?: boolean;
   isGravel?: boolean;
@@ -1532,6 +1538,8 @@ export interface RoadSegment {
   width: number;
   speedLimit?: number;    // Speed limit (used by GPS navigation to prefer faster roads)
   isAvenue: boolean;
+  isOneWay?: boolean;
+  isService?: boolean;
   isDirt?: boolean;
   isGravel?: boolean;
   isRoundabout?: boolean;
@@ -1786,6 +1794,8 @@ export interface Building {
     lit: boolean;
   }[];
   floorsCount?: number;
+  explicitFloors?: boolean;
+  polygon?: Vector2D[];
   interiors?: Record<number, any>;
 }
 

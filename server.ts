@@ -442,7 +442,14 @@ interface OsmRawWay {
   tags?: Record<string, string>;
 }
 
-type OsmRawElement = OsmRawNode | OsmRawWay | { type: 'relation'; id: number; tags?: Record<string, string> };
+interface OsmRawRelation {
+  type: 'relation';
+  id: number;
+  tags?: Record<string, string>;
+  members?: Array<{ type: string; ref: number; role: string }>;
+}
+
+type OsmRawElement = OsmRawNode | OsmRawWay | OsmRawRelation;
 
 const osmSearchCache = new Map<string, SimpleCacheEntry<unknown>>();
 const osmDataCache = new Map<string, SimpleCacheEntry<unknown>>();
@@ -548,11 +555,48 @@ async function queryOverpassMirror(
   }
 }
 
+function stitchOuterWays(wayRefs: number[], wayMap: Map<number, number[]>): number[][] {
+  const segs: number[][] = [];
+  for (const wid of wayRefs) {
+    const nodes = wayMap.get(wid);
+    if (nodes && nodes.length >= 2) segs.push([...nodes]);
+  }
+  const rings: number[][] = [];
+  while (segs.length > 0) {
+    const cur = segs.shift()!;
+    let extended = true;
+    while (extended && cur[0] !== cur[cur.length - 1]) {
+      extended = false;
+      const tail = cur[cur.length - 1];
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        if (s[0] === tail) {
+          cur.push(...s.slice(1));
+          segs.splice(i, 1);
+          extended = true;
+          break;
+        }
+        if (s[s.length - 1] === tail) {
+          cur.push(...[...s].reverse().slice(1));
+          segs.splice(i, 1);
+          extended = true;
+          break;
+        }
+      }
+    }
+    if (cur.length >= 4) rings.push(cur);
+  }
+  return rings;
+}
+
 function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] {
   const nodeCoords = new Map<number, { lat: number; lon: number }>();
+  const wayNodesMap = new Map<number, number[]>();
   for (const el of rawElements) {
     if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
       nodeCoords.set(el.id, { lat: el.lat, lon: el.lon });
+    } else if (el.type === 'way' && Array.isArray(el.nodes) && el.nodes.length >= 2) {
+      wayNodesMap.set(el.id, el.nodes);
     }
   }
 
@@ -589,6 +633,26 @@ function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] {
         tags,
         nodes: el.nodes,
         geometry,
+      });
+    } else if (el.type === 'relation' && tags.building && tags.type === 'multipolygon' && Array.isArray(el.members)) {
+      const outerWayIds = el.members
+        .filter((m) => m.type === 'way' && (m.role === 'outer' || m.role === ''))
+        .map((m) => m.ref);
+      const rings = stitchOuterWays(outerWayIds, wayNodesMap);
+      rings.forEach((ring, ri) => {
+        const geometry: Array<{ lat: number; lon: number }> = [];
+        for (const nid of ring) {
+          const pt = nodeCoords.get(nid);
+          if (pt) geometry.push(pt);
+        }
+        if (geometry.length < 3) return;
+        out.push({
+          type: 'way',
+          id: el.id * 10 + ri,
+          tags,
+          nodes: ring,
+          geometry,
+        });
       });
     } else if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
       const isInterestingNode =

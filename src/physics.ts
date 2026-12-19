@@ -861,7 +861,170 @@ export function checkCarBoxCollision(
   return bestResult;
 }
 
-// Check intersection between rotated car box and AABB building using SAT
+function polySignedArea(poly: { x: number; y: number }[]): number {
+  let a = 0;
+  for (let i = 0, n = poly.length; i < n; i++) {
+    const p0 = poly[i];
+    const p1 = poly[(i + 1) % n];
+    a += p0.x * p1.y - p1.x * p0.y;
+  }
+  return a * 0.5;
+}
+
+function pointInPoly(px: number, py: number, poly: { x: number; y: number }[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const intersect = (yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function checkCirclePolygonCollision(
+  px: number,
+  py: number,
+  radius: number,
+  poly: { x: number; y: number }[]
+): { collided: boolean; normalX: number; normalY: number; depth: number } {
+  const n = poly.length;
+  const inside = pointInPoly(px, py, poly);
+  const sign = polySignedArea(poly) >= 0 ? 1 : -1;
+
+  let bestDistSq = Infinity;
+  let bestNx = 0;
+  let bestNy = -1;
+
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const lenSq = ex * ex + ey * ey;
+    if (lenSq < 1e-6) continue;
+    const t = Math.max(0, Math.min(1, ((px - a.x) * ex + (py - a.y) * ey) / lenSq));
+    const cx = a.x + ex * t;
+    const cy = a.y + ey * t;
+    const dx = px - cx;
+    const dy = py - cy;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      if (inside || dSq < 1e-6) {
+        const len = Math.sqrt(lenSq);
+        bestNx = (sign * ey) / len;
+        bestNy = (-sign * ex) / len;
+      } else {
+        const d = Math.sqrt(dSq);
+        bestNx = dx / d;
+        bestNy = dy / d;
+      }
+    }
+  }
+
+  const dist = Math.sqrt(bestDistSq);
+  if (inside) {
+    return { collided: true, normalX: bestNx, normalY: bestNy, depth: dist + radius };
+  }
+  if (dist < radius) {
+    return { collided: true, normalX: bestNx, normalY: bestNy, depth: radius - dist };
+  }
+  return { collided: false, normalX: 0, normalY: 0, depth: 0 };
+}
+
+function checkCarPolygonCollision(car: Vehicle, building: Building): CollisionResult {
+  const poly = building.polygon!;
+  const halfL = car.length * 0.5;
+  const halfW = car.width * 0.5;
+  const boundR = Math.hypot(halfL, halfW);
+  if (
+    car.x + boundR < building.x ||
+    car.x - boundR > building.x + building.width ||
+    car.y + boundR < building.y ||
+    car.y - boundR > building.y + building.height
+  ) {
+    return { collided: false, normalX: 0, normalY: 0, depth: 0 };
+  }
+
+  const cos = Math.cos(car.angle);
+  const sin = Math.sin(car.angle);
+  const sign = polySignedArea(poly) >= 0 ? 1 : -1;
+  const n = poly.length;
+
+  // Test car perimeter points (corners + mid-edges + center) as circles against polygon edges
+  const probeR = 2.0;
+  const localProbes: [number, number][] = [
+    [halfL - probeR, -halfW + probeR],
+    [halfL - probeR, halfW - probeR],
+    [-halfL + probeR, -halfW + probeR],
+    [-halfL + probeR, halfW - probeR],
+    [halfL - probeR, 0],
+    [-halfL + probeR, 0],
+    [0, -halfW + probeR],
+    [0, halfW - probeR],
+    [0, 0],
+  ];
+
+  let bestDepth = 0;
+  let bestNx = 0;
+  let bestNy = 0;
+
+  for (let pi = 0; pi < localProbes.length; pi++) {
+    const [lx, ly] = localProbes[pi];
+    const wx = car.x + lx * cos - ly * sin;
+    const wy = car.y + lx * sin + ly * cos;
+    const r = pi === 8 ? Math.min(halfL, halfW) : probeR;
+    const hit = checkCirclePolygonCollision(wx, wy, r, poly);
+    if (hit.collided && hit.depth > bestDepth) {
+      bestDepth = hit.depth;
+      bestNx = hit.normalX;
+      bestNy = hit.normalY;
+    }
+  }
+
+  // Also test polygon vertices poking into the car's oriented box
+  for (let i = 0; i < n; i++) {
+    const vx = poly[i].x - car.x;
+    const vy = poly[i].y - car.y;
+    const lx = vx * cos + vy * sin;
+    const ly = -vx * sin + vy * cos;
+    if (Math.abs(lx) < halfL && Math.abs(ly) < halfW) {
+      const penX = halfL - Math.abs(lx);
+      const penY = halfW - Math.abs(ly);
+      if (Math.min(penX, penY) > bestDepth) {
+        if (penX < penY) {
+          const s = lx > 0 ? -1 : 1;
+          bestDepth = penX;
+          bestNx = s * cos;
+          bestNy = s * sin;
+        } else {
+          const s = ly > 0 ? -1 : 1;
+          bestDepth = penY;
+          bestNx = -s * sin;
+          bestNy = s * cos;
+        }
+      }
+    }
+  }
+
+  // Sanity guard: if car center is strictly inside, ensure outward edge normal
+  if (bestDepth > 0) {
+    if (bestNx * bestNx + bestNy * bestNy < 0.01) {
+      const a = poly[0];
+      const b = poly[1];
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      bestNx = (sign * (b.y - a.y)) / len;
+      bestNy = (-sign * (b.x - a.x)) / len;
+    }
+    return { collided: true, normalX: bestNx, normalY: bestNy, depth: bestDepth };
+  }
+  return { collided: false, normalX: 0, normalY: 0, depth: 0 };
+}
+
+// Check intersection between rotated car box and AABB / polygon building
 export function checkCarBuildingCollision(
   car: Vehicle,
   building: Building,
@@ -880,6 +1043,10 @@ export function checkCarBuildingCollision(
       }
     }
     return { collided: false, normalX: 0, normalY: 0, depth: 0 };
+  }
+
+  if (building.polygon && building.polygon.length >= 3) {
+    return checkCarPolygonCollision(car, building);
   }
 
   return checkCarBoxCollision(car, building, prevCenterX, prevCenterY);
@@ -974,6 +1141,26 @@ export function checkPedestrianBuildingCollision(
           collided: true
         };
       }
+    }
+    return { x: px, y: py, collided: false };
+  }
+
+  if (building.polygon && building.polygon.length >= 3) {
+    if (
+      px + radius < building.x ||
+      px - radius > building.x + building.width ||
+      py + radius < building.y ||
+      py - radius > building.y + building.height
+    ) {
+      return { x: px, y: py, collided: false };
+    }
+    const hit = checkCirclePolygonCollision(px, py, radius, building.polygon);
+    if (hit.collided) {
+      return {
+        x: px + hit.normalX * hit.depth,
+        y: py + hit.normalY * hit.depth,
+        collided: true,
+      };
     }
     return { x: px, y: py, collided: false };
   }

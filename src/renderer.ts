@@ -144,6 +144,7 @@ import {
   fillBuilding3DHull,
   sortBuildingsBackToFront,
   renderBuilding3DWalls,
+  renderPolygonBuildingRoof,
   renderBuilding3DBalconies,
   renderBuilding3DFireEscapes,
   renderBuilding3DEntranceCanopies,
@@ -2927,6 +2928,15 @@ export class GameRenderer {
         continue;
       }
 
+      // 1b. Circular hub intersection (exact seamless junction for angled/OSM road networks)
+      if (inter.shape === 'circle') {
+        const radius = Math.max(inter.width, inter.height) * 0.5;
+        ctx.beginPath();
+        safeArc(ctx, inter.x, inter.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+
       // 2. Main intersection box
       const halfW = inter.width / 2;
       const halfH = inter.height / 2;
@@ -3323,8 +3333,8 @@ export class GameRenderer {
         }
 
         if (maxPX + halfW >= minX && minPX - halfW <= maxX && maxPY + halfW >= minY && minPY - halfW <= maxY) {
-          // Double Yellow Center Line
-          if (road.lanes >= 2 && !road.isDirt) {
+          // Double Yellow Center Line (skip for one-way streets and narrow service/courtyard lanes)
+          if (road.lanes >= 2 && !road.isDirt && !road.isOneWay && !road.isService) {
             if (road.isGravel) {
               ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
               ctx.lineWidth = 1.5;
@@ -3372,13 +3382,17 @@ export class GameRenderer {
             }
           }
 
-          // White Dashed Lane Dividers for 4-lane curved boulevards
-          if (road.lanes === 4 && !road.isDirt && !road.isGravel) {
-            const laneW = road.width / 4;
-            ctx.strokeStyle = '#f8fafc';
+          // White Dashed Lane Dividers for multi-lane curved boulevards & one-way streets
+          if (!road.isDirt && !road.isGravel && !road.isService && (road.lanes >= 4 || (road.isOneWay && road.lanes >= 2))) {
+            const totalLanes = road.lanes;
+            const laneW = road.width / totalLanes;
+            ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
             ctx.lineWidth = 1.5;
             ctx.setLineDash([12, 16]);
-            for (const side of [-1, 1]) {
+            for (let div = 1; div < totalLanes; div++) {
+              // Skip center divider on two-way roads (already yellow double line)
+              if (!road.isOneWay && Math.abs(div - totalLanes * 0.5) < 0.01) continue;
+              const lat = (div - totalLanes * 0.5) * laneW;
               ctx.beginPath();
               for (let i = 0; i < n; i++) {
                 let dx = 0, dy = 0;
@@ -3388,8 +3402,8 @@ export class GameRenderer {
                 const len = Math.hypot(dx, dy) || 1;
                 const nx = -dy / len;
                 const ny = dx / len;
-                const px = pts[i].x + nx * laneW * side;
-                const py = pts[i].y + ny * laneW * side;
+                const px = pts[i].x + nx * lat;
+                const py = pts[i].y + ny * lat;
                 if (i === 0) ctx.moveTo(px, py);
                 else ctx.lineTo(px, py);
               }
@@ -3513,6 +3527,20 @@ export class GameRenderer {
         // Crosswalks (Zebras) on paved roads
         for (const cw of inter.crosswalks || []) {
           ctx.fillStyle = '#f8fafc';
+          if (cw.angle !== undefined && cw.cx !== undefined && cw.cy !== undefined && cw.length && cw.depth) {
+            ctx.save();
+            ctx.translate(cw.cx, cw.cy);
+            ctx.rotate(cw.angle);
+            const numStripes = Math.max(2, Math.floor(cw.length / 11));
+            const step = cw.length / numStripes;
+            const stripeW = Math.min(6, step * 0.52);
+            for (let s = 0; s < numStripes; s++) {
+              const sx = -cw.length * 0.5 + s * step + (step - stripeW) * 0.5;
+              ctx.fillRect(sx, -cw.depth * 0.5 + 1.5, stripeW, cw.depth - 3);
+            }
+            ctx.restore();
+            continue;
+          }
           const isHoriz = cw.width > cw.height;
           if (isHoriz) {
             const numStripes = Math.floor(cw.width / 14);
@@ -7129,8 +7157,7 @@ export class GameRenderer {
       // Skip rendering exterior 3D walls & roof if the player is inside this specific building
       const isPlayerInside = player && (
         (player.isInsideBuilding && player.insideBuildingId === bld.id) ||
-        (player.x >= bld.x - 4 && player.x <= bld.x + bld.width + 4 &&
-         player.y >= bld.y - 4 && player.y <= bld.y + bld.height + 4)
+        isPointInBuildingFootprint(bld, player.x, player.y, 4)
       );
       if (isPlayerInside) {
         continue;
@@ -7177,7 +7204,13 @@ export class GameRenderer {
       }
 
       const fadeAlpha = this.stepBuildingFade(bld.id);
+      const hasPoly = Boolean(bld.polygon && bld.polygon.length >= 3);
       const drawGeneric = (c: CanvasRenderingContext2D) => {
+        if (hasPoly) {
+          renderBuilding3DWalls(c, bld, proj, sunState, nightAlpha);
+          renderPolygonBuildingRoof(c, bld, proj, nightAlpha);
+          return;
+        }
         // 1. Far/hidden-wall protrusions peeking behind the building silhouette
         renderBuilding3DEntranceCanopies(c, bld, proj, player, false);
         renderBuilding3DBalconies(c, bld, proj, false);
@@ -10097,7 +10130,7 @@ export class GameRenderer {
       const proj = computeBuilding3DProjection(bld, camera.x, camera.y, camera.angle);
       fillBuilding3DHull(ctx, bld, proj);
 
-      if (bld.balconies) {
+      if (bld.balconies && !bld.polygon) {
         for (let bi = 0; bi < bld.balconies.length; bi++) {
           const bal = bld.balconies[bi];
           let bx = 0, by = 0, bw = 0, bh = 0;
