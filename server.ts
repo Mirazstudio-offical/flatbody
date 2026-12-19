@@ -609,6 +609,7 @@ function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] {
       const isInterestingWay =
         Boolean(tags.highway) ||
         Boolean(tags.building) ||
+        Boolean(tags.railway) ||
         tags.leisure === 'park' ||
         tags.leisure === 'garden' ||
         tags.leisure === 'playground' ||
@@ -748,6 +749,7 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
 (
   way["highway"](${bbox});
   way["building"](${bbox});
+  way["railway"](${bbox});
   way["leisure"~"^(park|garden|playground)$"](${bbox});
   way["landuse"~"^(grass|forest|meadow|recreation_ground|park)$"](${bbox});
   way["amenity"="parking"](${bbox});
