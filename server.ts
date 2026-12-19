@@ -618,6 +618,15 @@ function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] {
         tags.landuse === 'meadow' ||
         tags.landuse === 'recreation_ground' ||
         tags.landuse === 'park' ||
+        tags.landuse === 'cemetery' ||
+        tags.landuse === 'orchard' ||
+        tags.landuse === 'village_green' ||
+        tags.landuse === 'allotments' ||
+        tags.natural === 'wood' ||
+        tags.natural === 'scrub' ||
+        tags.natural === 'grassland' ||
+        tags.natural === 'heath' ||
+        tags.natural === 'tree_row' ||
         tags.amenity === 'parking';
       if (!isInterestingWay || !Array.isArray(el.nodes) || el.nodes.length < 2) continue;
 
@@ -745,13 +754,15 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
   const east = (lon + dLon).toFixed(6);
   const bbox = `${south},${west},${north},${east}`;
 
-  const fullQuery = `[out:json][timeout:12];
+  const fullQuery = `[out:json][timeout:20];
 (
   way["highway"](${bbox});
   way["building"](${bbox});
   way["railway"](${bbox});
   way["leisure"~"^(park|garden|playground)$"](${bbox});
-  way["landuse"~"^(grass|forest|meadow|recreation_ground|park)$"](${bbox});
+  way["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments)$"](${bbox});
+  way["natural"~"^(wood|scrub|grassland|heath|tree_row)$"](${bbox});
+  relation["building"]["type"="multipolygon"](${bbox});
   way["amenity"="parking"](${bbox});
   node["natural"="tree"](${bbox});
   node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
@@ -764,7 +775,7 @@ out geom;`;
 
   let lastError = 'Серверы OpenStreetMap временно перегружены.';
   for (const mirror of OVERPASS_MIRRORS) {
-    const result = await queryOverpassMirror(mirror, fullQuery, 8000);
+    const result = await queryOverpassMirror(mirror, fullQuery, 12000);
     if ('elements' in result) {
       const payload = { elements: result.elements };
       setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);

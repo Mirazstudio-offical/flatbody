@@ -7322,10 +7322,22 @@ export class GameRenderer {
     draw(lc);
     lc.restore();
 
+    // Real footprint: exact polygon for OSM/rotated/concave buildings, bounding rect otherwise.
+    const poly = bld.polygon && bld.polygon.length >= 3 ? bld.polygon : null;
+    const addFootprintPath = () => {
+      if (poly) {
+        ctx.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+        ctx.closePath();
+      } else {
+        ctx.rect(bld.x, bld.y, bld.width, bld.height);
+      }
+    };
+
     // Opaque part: the building's own footprint (roof over the interior).
     ctx.save();
     ctx.beginPath();
-    ctx.rect(bld.x, bld.y, bld.width, bld.height);
+    addFootprintPath();
     ctx.clip();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(layer, bx0, by0, bw, bh, bx0, by0, bw, bh);
@@ -7335,7 +7347,7 @@ export class GameRenderer {
     ctx.save();
     ctx.beginPath();
     ctx.rect(proj.hx0 - pad, proj.hy0 - pad, proj.hx1 - proj.hx0 + pad * 2, proj.hy1 - proj.hy0 + pad * 2);
-    ctx.rect(bld.x, bld.y, bld.width, bld.height);
+    addFootprintPath();
     ctx.clip('evenodd');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = alpha;

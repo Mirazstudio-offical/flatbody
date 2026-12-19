@@ -1540,6 +1540,8 @@ export interface RoadSegment {
   isAvenue: boolean;
   isOneWay?: boolean;
   isService?: boolean;
+  /** Private/yard/driveway road: drawn on the map but never used for AI traffic spawn or routing */
+  aiRestricted?: boolean;
   isDirt?: boolean;
   isGravel?: boolean;
   isRoundabout?: boolean;

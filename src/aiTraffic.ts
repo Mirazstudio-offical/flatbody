@@ -7736,7 +7736,7 @@ function reacquireClosestLane(car: Vehicle, world: GameWorld) {
   } | null = null;
 
   for (const road of world.roads) {
-    if (!road.lanePaths) continue;
+    if (!road.lanePaths || road.aiRestricted) continue;
     for (const lane of road.lanePaths) {
       if (!lane.waypoints || lane.waypoints.length < 2) continue;
 
@@ -7945,6 +7945,7 @@ function getCandidateSpawnPoints(
       road.id.startsWith('trail_') ||
       road.isDirt ||
       road.isGravel ||
+      road.aiRestricted ||
       !road.lanePaths
     ) continue;
     for (const lane of road.lanePaths) {
