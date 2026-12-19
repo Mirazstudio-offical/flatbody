@@ -7,13 +7,21 @@
   "defaultSpawnId": "central_park",
   "width": 52000,
   "height": 30000,
-  "features": { "flatbodyStatics": true, "biomes": "flatbody", "wildlife": true, "bounds": { "minX": -4000, "minY": -5000 } },
+  "features": {
+    "flatbodyStatics": true,
+    "biomes": "flatbody",
+    "wildlife": true,
+    "bounds": {
+      "minX": -4000,
+      "minY": -5000
+    }
+  },
   "weather": "clear",
   "thumb": "m1",
   "stats": {
     "roads": 211,
     "buildings": 433,
-    "trees": 38914,
+    "trees": 38863,
     "spawnPoints": 26,
     "railwayTracks": 16
   },
