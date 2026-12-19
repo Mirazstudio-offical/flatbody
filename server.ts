@@ -415,6 +415,313 @@ app.post('/api/traffic/decisions', async (req: Request, res: Response) => {
   }
 });
 
+// --- OpenStreetMap Experimental Map Proxy Routes (No API Key Required) ---
+const OSM_USER_AGENT = 'FlatbodyGame/1.0 (experimental open maps generator)';
+const OVERPASS_MIRRORS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+
+interface SimpleCacheEntry<T> {
+  expiresAt: number;
+  data: T;
+}
+
+interface OsmRawNode {
+  type: 'node';
+  id: number;
+  lat?: number;
+  lon?: number;
+  tags?: Record<string, string>;
+}
+
+interface OsmRawWay {
+  type: 'way';
+  id: number;
+  nodes?: number[];
+  tags?: Record<string, string>;
+}
+
+type OsmRawElement = OsmRawNode | OsmRawWay | { type: 'relation'; id: number; tags?: Record<string, string> };
+
+const osmSearchCache = new Map<string, SimpleCacheEntry<unknown>>();
+const osmDataCache = new Map<string, SimpleCacheEntry<unknown>>();
+
+function setBoundedCache<T>(map: Map<string, SimpleCacheEntry<T>>, key: string, data: T, ttlMs: number, maxSize: number) {
+  if (map.size >= maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, { expiresAt: Date.now() + ttlMs, data });
+}
+
+app.get('/api/osm/search', async (req: Request, res: Response) => {
+  const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (rawQuery.length < 2 || rawQuery.length > 120) {
+    res.status(400).json({ error: 'Запрос должен быть от 2 до 120 символов.' });
+    return;
+  }
+
+  const cacheKey = rawQuery.toLowerCase();
+  const cached = osmSearchCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.json({ results: cached.data, cached: true });
+    return;
+  }
+
+  try {
+    const url = new URL('https://nominatim.openstreetmap.org/search');
+    url.searchParams.set('format', 'jsonv2');
+    url.searchParams.set('q', rawQuery);
+    url.searchParams.set('limit', '6');
+    url.searchParams.set('accept-language', 'ru,en');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const upstream = await fetch(url.toString(), {
+      headers: {
+        'User-Agent': OSM_USER_AGENT,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    if (!upstream.ok) {
+      res.status(upstream.status).json({ error: `Ошибка поиска OpenStreetMap (HTTP ${upstream.status}).` });
+      return;
+    }
+
+    const raw = (await upstream.json()) as any[];
+    const results = (Array.isArray(raw) ? raw : []).slice(0, 6).map((item) => ({
+      lat: Number(item.lat),
+      lon: Number(item.lon),
+      displayName: String(item.display_name || ''),
+      name: String(item.name || item.display_name || '').split(',')[0].trim(),
+      type: String(item.type || ''),
+    })).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon));
+
+    setBoundedCache(osmSearchCache, cacheKey, results, 10 * 60 * 1000, 100);
+    res.json({ results });
+  } catch (err: any) {
+    console.error('[OSM Search Proxy Error]', err?.message || err);
+    res.status(502).json({ error: 'Не удалось выполнить поиск по открытым картам.' });
+  }
+});
+
+async function queryOverpassMirror(
+  mirror: string,
+  query: string,
+  timeoutMs: number
+): Promise<{ elements: unknown[] } | { retryable: boolean; error: string }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const upstream = await fetch(mirror, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        'User-Agent': OSM_USER_AGENT,
+        Accept: 'application/json',
+      },
+      body: `data=${encodeURIComponent(query)}`,
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    const text = await upstream.text();
+    if (!upstream.ok) {
+      const retryable = upstream.status === 429 || upstream.status === 502 || upstream.status === 503 || upstream.status === 504;
+      return { retryable, error: `Сервер Overpass вернул HTTP ${upstream.status}.` };
+    }
+
+    if (!text.trimStart().startsWith('{')) {
+      return { retryable: true, error: 'Сервер Overpass временно перегружен и вернул не-JSON ответ.' };
+    }
+
+    const json = JSON.parse(text) as { elements?: unknown[] };
+    if (!json || !Array.isArray(json.elements)) {
+      return { retryable: true, error: 'Сервер Overpass вернул пустой или повреждённый ответ.' };
+    }
+    return { elements: json.elements };
+  } catch (err: any) {
+    const isAbort = err?.name === 'AbortError';
+    return { retryable: true, error: isAbort ? 'Таймаут ответа Overpass API.' : String(err?.message || err) };
+  }
+}
+
+function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] {
+  const nodeCoords = new Map<number, { lat: number; lon: number }>();
+  for (const el of rawElements) {
+    if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
+      nodeCoords.set(el.id, { lat: el.lat, lon: el.lon });
+    }
+  }
+
+  const out: unknown[] = [];
+  for (const el of rawElements) {
+    const tags = el.tags;
+    if (!tags) continue;
+
+    if (el.type === 'way') {
+      const isInterestingWay =
+        Boolean(tags.highway) ||
+        Boolean(tags.building) ||
+        tags.leisure === 'park' ||
+        tags.leisure === 'garden' ||
+        tags.leisure === 'playground' ||
+        tags.landuse === 'grass' ||
+        tags.landuse === 'forest' ||
+        tags.landuse === 'meadow' ||
+        tags.landuse === 'recreation_ground' ||
+        tags.landuse === 'park' ||
+        tags.amenity === 'parking';
+      if (!isInterestingWay || !Array.isArray(el.nodes) || el.nodes.length < 2) continue;
+
+      const geometry: Array<{ lat: number; lon: number }> = [];
+      for (const nid of el.nodes) {
+        const pt = nodeCoords.get(nid);
+        if (pt) geometry.push(pt);
+      }
+      if (geometry.length < 2) continue;
+
+      out.push({
+        type: 'way',
+        id: el.id,
+        tags,
+        nodes: el.nodes,
+        geometry,
+      });
+    } else if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
+      const isInterestingNode =
+        tags.natural === 'tree' ||
+        tags.emergency === 'fire_hydrant' ||
+        tags.barrier === 'bollard' ||
+        Boolean(tags.highway) ||
+        Boolean(tags.amenity) ||
+        Boolean(tags.shop);
+      if (!isInterestingNode) continue;
+
+      out.push({
+        type: 'node',
+        id: el.id,
+        lat: el.lat,
+        lon: el.lon,
+        tags,
+      });
+    }
+  }
+
+  return out;
+}
+
+async function queryOsm06Map(
+  west: string,
+  south: string,
+  east: string,
+  north: string,
+  timeoutMs: number
+): Promise<{ elements: unknown[] } | { error: string }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const url = `https://api.openstreetmap.org/api/0.6/map.json?bbox=${west},${south},${east},${north}`;
+    const upstream = await fetch(url, {
+      headers: {
+        'User-Agent': OSM_USER_AGENT,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    const text = await upstream.text();
+    if (!upstream.ok) {
+      if (upstream.status === 400) {
+        return { error: 'Выбранная область слишком плотная для резервного API OSM. Попробуйте уменьшить радиус.' };
+      }
+      return { error: `Резервный API OpenStreetMap вернул HTTP ${upstream.status}.` };
+    }
+    if (!text.trimStart().startsWith('{')) {
+      return { error: 'Резервный API OpenStreetMap вернул не-JSON ответ.' };
+    }
+
+    const json = JSON.parse(text) as { elements?: OsmRawElement[] };
+    if (!json || !Array.isArray(json.elements)) {
+      return { error: 'Резервный API OpenStreetMap вернул пустой ответ.' };
+    }
+    return { elements: convertOsm06ToOverpass(json.elements) };
+  } catch (err: any) {
+    const isAbort = err?.name === 'AbortError';
+    return { error: isAbort ? 'Таймаут резервного API OpenStreetMap.' : String(err?.message || err) };
+  }
+}
+
+app.get('/api/osm/map', async (req: Request, res: Response) => {
+  const lat = Number(req.query.lat);
+  const lon = Number(req.query.lon);
+  const radiusM = Math.max(250, Math.min(1200, Math.round(Number(req.query.radius) || 600)));
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -85 || lat > 85 || lon < -180 || lon > 180) {
+    res.status(400).json({ error: 'Некорректные координаты точки спавна.' });
+    return;
+  }
+
+  const cacheKey = `${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}`;
+  const cached = osmDataCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.json(cached.data);
+    return;
+  }
+
+  const dLat = radiusM / 111320;
+  const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+  const dLon = radiusM / (111320 * cosLat);
+  const south = (lat - dLat).toFixed(6);
+  const north = (lat + dLat).toFixed(6);
+  const west = (lon - dLon).toFixed(6);
+  const east = (lon + dLon).toFixed(6);
+  const bbox = `${south},${west},${north},${east}`;
+
+  const fullQuery = `[out:json][timeout:12];
+(
+  way["highway"](${bbox});
+  way["building"](${bbox});
+  way["leisure"~"^(park|garden|playground)$"](${bbox});
+  way["landuse"~"^(grass|forest|meadow|recreation_ground|park)$"](${bbox});
+  way["amenity"="parking"](${bbox});
+  node["natural"="tree"](${bbox});
+  node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
+  node["amenity"~"^(bench|waste_basket|post_box|fountain|hospital|pharmacy|cafe|fast_food|restaurant|fuel|school|kindergarten|police|fire_station)$"](${bbox});
+  node["emergency"="fire_hydrant"](${bbox});
+  node["barrier"="bollard"](${bbox});
+  node["shop"~"^(supermarket|convenience|bakery|car_repair|electronics|sports)$"](${bbox});
+);
+out geom;`;
+
+  let lastError = 'Серверы OpenStreetMap временно перегружены.';
+  for (const mirror of OVERPASS_MIRRORS) {
+    const result = await queryOverpassMirror(mirror, fullQuery, 8000);
+    if ('elements' in result) {
+      const payload = { elements: result.elements };
+      setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+      res.json(payload);
+      return;
+    }
+    lastError = result.error;
+  }
+
+  // Fallback: official OpenStreetMap 0.6 map API (works reliably when Overpass mirrors are overloaded)
+  const osm06 = await queryOsm06Map(west, south, east, north, 15000);
+  if ('elements' in osm06) {
+    const payload = { elements: osm06.elements };
+    setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+    res.json(payload);
+    return;
+  }
+  lastError = osm06.error || lastError;
+
+  console.error('[OSM Map Proxy Error]', lastError);
+  res.status(502).json({ error: `${lastError} Попробуйте повторить через пару секунд или уменьшить радиус.` });
+});
+
 const isProd =
   process.env.NODE_ENV === 'production' ||
   (process.env.NODE_ENV !== 'development' && fs.existsSync(path.join(distDir, 'index.html')));

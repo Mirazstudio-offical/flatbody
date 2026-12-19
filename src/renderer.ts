@@ -1317,6 +1317,9 @@ export class GameRenderer {
     // 2b. Static Driveways from map.json
     this.renderStaticDriveways(chunkCtx, world, minX, minY, maxX, maxY);
 
+    // 2c. Visual pedestrian paths / sidewalks (used by OpenStreetMap experimental maps)
+    this.renderOsmPedestrianPaths(chunkCtx, world, minX, minY, maxX, maxY);
+
     // 3. Roads & Markings (Pre-cull to only roads in this chunk's envelope)
     const chunkRoads = (world.roads || []).filter(road => {
       const margin = (road.width || 60) / 2 + 55;
@@ -2184,7 +2187,7 @@ export class GameRenderer {
 
     for (const road of roads) {
       if (road.isRoundabout) continue;
-      const isCountry = road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 || (road.curvePoints && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200));
+      const isCountry = hasFlatbodyStatics(world) && (road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 || (road.curvePoints && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200)));
       if (!isCountry || isUrbanRoad(road, world.sidewalks)) continue;
 
       const isHighway = road.width >= 120;
@@ -2308,7 +2311,7 @@ export class GameRenderer {
     for (const road of roads) {
       if (road.isRoundabout) continue; // Roundabouts rendered with dedicated circular geometry
       const isHoriz = road.direction === 'horizontal';
-      const isCountry = road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 || (road.curvePoints && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200));
+      const isCountry = hasFlatbodyStatics(world) && (road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 || (road.curvePoints && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200)));
       
       if (road.isDirt) {
         ctx.fillStyle = isMuddyDirt
@@ -3759,7 +3762,7 @@ export class GameRenderer {
 
       // 1. Gravel Shoulders along Country Highways
       if (!road.isDirt && !road.isGravel) {
-        const isCountryRoad = road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5500 || road.x2 > 5500 || road.x1 < 2000;
+        const isCountryRoad = hasFlatbodyStatics(world) && (road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5500 || road.x2 > 5500 || road.x1 < 2000);
         if (isCountryRoad && !isUrbanRoad(road, world.sidewalks)) {
           const isHoriz = road.direction === 'horizontal';
           const halfW = road.width / 2;
@@ -5299,6 +5302,72 @@ export class GameRenderer {
       }
 
     }
+  }
+
+  private renderOsmPedestrianPaths(
+    ctx: CanvasRenderingContext2D,
+    world: GameWorld,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
+  ) {
+    const paths = world.pedestrianPaths;
+    if (!paths || paths.length === 0) return;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let i = 0; i < paths.length; i++) {
+      const p = paths[i];
+      if (!p.visual || !p.waypoints || p.waypoints.length < 2) continue;
+      const wps = p.waypoints;
+      const w = p.width || 18;
+      let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity, pMaxY = -Infinity;
+      for (let j = 0; j < wps.length; j++) {
+        const pt = wps[j];
+        if (pt.x < pMinX) pMinX = pt.x;
+        if (pt.x > pMaxX) pMaxX = pt.x;
+        if (pt.y < pMinY) pMinY = pt.y;
+        if (pt.y > pMaxY) pMaxY = pt.y;
+      }
+      if (pMaxX + w < minX || pMinX - w > maxX || pMaxY + w < minY || pMinY - w > maxY) continue;
+
+      let fill = '#6b7280';
+      let curb = '#94a3b8';
+      if (p.style === 'stone') {
+        fill = '#78716c';
+        curb = '#a8a29e';
+      } else if (p.style === 'dirt') {
+        fill = '#6b5540';
+        curb = '#4f3f30';
+      } else if (p.style === 'cycleway') {
+        fill = '#5f3b3b';
+        curb = '#94a3b8';
+      } else if (p.style === 'asphalt') {
+        fill = '#3f4754';
+        curb = '#64748b';
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(wps[0].x, wps[0].y);
+      for (let j = 1; j < wps.length; j++) {
+        ctx.lineTo(wps[j].x, wps[j].y);
+      }
+
+      // Subtle outer curb edge
+      ctx.strokeStyle = curb;
+      ctx.lineWidth = w + 3;
+      ctx.stroke();
+
+      // Main walkway surface
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = w;
+      ctx.stroke();
+    }
+
+    ctx.restore();
   }
 
   private renderStaticDriveways(

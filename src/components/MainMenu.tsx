@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Puzzle } from 'lucide-react';
 import menuCss from './mainMenu.css?inline';
+import osmPickerCss from './osmPicker.css?inline';
 import compactCss from './menuCompact.css?inline';
 import { stageMetrics, applyCompactState } from './ShadowHost';
 import { openAuthDialog } from '../authDialog';
@@ -10,10 +11,13 @@ import { SPAWN_LOCATIONS, resolveSpawnLocationsFromRaw, type SpawnLocation } fro
 import {
   BUILTIN_MAPS_FALLBACK,
   DEFAULT_MAP_ID,
+  OSM_MAP_ID,
   loadMapCatalog,
   loadMapSpawns,
   type MapCatalogEntry
 } from '../loadMap';
+import { OsmLocationPicker } from './OsmLocationPicker';
+import { type OsmMapConfig } from '../osmMapGenerator';
 import { performanceConfig, savePerformanceConfig, DEFAULT_CONFIG, detectGraphicsPreset, PerformanceConfig, GraphicsPresetId } from '../performanceConfig';
 import { GFX_GROUPS, GFX_PRESET_OPTIONS, GfxItem, applyGfxPatch, applyGfxPreset, autoTuneGraphics, getActiveGfxPreset, getGraphicsMode, type GfxPresetChoice } from '../graphicsSettings';
 import { sound } from '../audio';
@@ -85,6 +89,7 @@ export interface SaveSlotData {
   serverName?: string;
   isAutosave?: boolean;
   mapId?: string;
+  osmConfig?: OsmMapConfig;
   modIds?: string[];
 }
 
@@ -97,6 +102,7 @@ export interface MainMenuProps {
   onDeleteSave: (saveId: string) => void;
   onNewGame: (options: {
     mapId?: string;
+    osmConfig?: OsmMapConfig;
     spawnId: string;
     saveName: string;
     timeHour: number;
@@ -147,10 +153,10 @@ export interface MainMenuProps {
   currentUser?: AuthUser | null;
 }
 
-type ScreenType = 'main' | 'select_map' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create' | 'mods';
+type ScreenType = 'main' | 'select_map' | 'osm_picker' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create' | 'mods';
 
 // Parallax position of the scene behind each screen (see .p0 .. .p5 in the CSS)
-const POS: Record<ScreenType, number> = { main: 0, select_map: 1, new: 1, freeroam_map: 1, freeroam_car: 1, saves: 2, servers: 3, account: 4, settings: 5, create: 4, mods: 4 };
+const POS: Record<ScreenType, number> = { main: 0, select_map: 1, osm_picker: 1, new: 1, freeroam_map: 1, freeroam_car: 1, saves: 2, servers: 3, account: 4, settings: 5, create: 4, mods: 4 };
 
 /* ------------------------------------------------------------------ */
 /* helpers                                                             */
@@ -303,7 +309,7 @@ const ShadowHost: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         padding: 'env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'
       }}
     >
-      {root && createPortal(<><style>{menuCss}</style><style>{compactCss}</style>{children}</>, root)}
+      {root && createPortal(<><style>{menuCss}</style><style>{osmPickerCss}</style><style>{compactCss}</style>{children}</>, root)}
     </div>
   );
 };
@@ -394,7 +400,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       if (listeningAction) return;
       if (cur === 'main') return;
       if (cur === 'create') go('servers', true);
-      else if (cur === 'new' || cur === 'freeroam_map') go('select_map', true);
+      else if (cur === 'new' || cur === 'freeroam_map' || cur === 'osm_picker') go('select_map', true);
       else if (cur === 'select_map') go(selectMapReturnTo, true);
       else go('main', true);
     };
@@ -470,6 +476,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const [newName, setNewName] = useState<string>('Карьера: ' + SPAWN_LOCATIONS[0].nameRu.split('(')[0].trim());
   const [newTime, setNewTime] = useState<number>(12);
   const [newWeather, setNewWeather] = useState<WeatherType>('clear');
+  const [selectedOsmConfig, setSelectedOsmConfig] = useState<OsmMapConfig | null>(null);
 
   // Installed mods can add maps or replace spawn points
   const [modsRevision, setModsRevision] = useState(0);
@@ -489,6 +496,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const selectedMap = mapsCatalog.find(m => m.id === selectedMapId) || mapsCatalog[0] || BUILTIN_MAPS_FALLBACK[0];
 
   useEffect(() => {
+    if (selectedMap.id === OSM_MAP_ID) return;
     let alive = true;
     loadMapSpawns(selectedMap.id).then((raw) => {
       if (!alive) return;
@@ -1910,6 +1918,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <div className="scroll mc-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gridAutoRows: 280, gap: 20, alignContent: 'start', height: 650 }}>
                     {mapsCatalog.map((m, idx) => {
                       const isSel = m.id === selectedMap.id;
+                      const isOsm = m.id === OSM_MAP_ID;
                       const kmW = Math.round((m.width || 52000) / 1000);
                       const kmH = Math.round((m.height || 30000) / 1000);
                       const spCount = m.stats?.spawnPoints ?? mapSpawns.length;
@@ -1920,10 +1929,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           onClick={() => setSelectedMapId(m.id)}
                           onDoubleClick={() => {
                             setSelectedMapId(m.id);
-                            go(newGameMode === 'career' ? 'new' : 'freeroam_map');
+                            go(isOsm ? 'osm_picker' : (newGameMode === 'career' ? 'new' : 'freeroam_map'));
                           }}
                         >
                           <div className={'th mc-th ' + (m.thumb || thumbAt(idx))} style={{ height: 162, position: 'relative' }}>
+                            {isOsm && (
+                              <span className="osm-beta" style={{ position: 'absolute', top: 10, right: 10, zIndex: 2 }}>
+                                BETA · OSM
+                              </span>
+                            )}
                             <svg viewBox="0 0 320 160" width="100%" height="100%" style={{ position: 'absolute', inset: 0, opacity: 0.72 }}>
                               <path d="M0 112 Q80 96 150 108 T320 88" fill="none" stroke="rgba(96,165,250,0.45)" strokeWidth="6" />
                               <path d="M24 92 L92 92 L126 78 L210 78 L305 64" fill="none" stroke="rgba(224,171,69,0.8)" strokeWidth="2.5" />
@@ -1938,7 +1952,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                               {m.nameRu || m.name}
                             </div>
                             <div className="mut" style={{ fontSize: 13, marginTop: 6, fontVariantNumeric: 'tabular-nums', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {kmW} × {kmH} км · {spCount} точек старта
+                              {isOsm ? 'Вся планета · генерация по выбору' : `${kmW} × ${kmH} км · ${spCount} точек старта`}
                             </div>
                           </div>
                         </button>
@@ -1963,35 +1977,89 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <div className="stat-row" style={{ padding: '10px 0' }}>
                         <span className="mut" style={{ fontSize: 13 }}>Размер мира</span>
                         <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                          {Math.round((selectedMap.width || 52000) / 1000)} × {Math.round((selectedMap.height || 30000) / 1000)} км
+                          {selectedMap.id === OSM_MAP_ID
+                            ? '0.8 – 2.0 км (на выбор)'
+                            : `${Math.round((selectedMap.width || 52000) / 1000)} × ${Math.round((selectedMap.height || 30000) / 1000)} км`}
                         </span>
                       </div>
                       <div className="stat-row" style={{ padding: '10px 0' }}>
                         <span className="mut" style={{ fontSize: 13 }}>Точек спавна</span>
-                        <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{selectedMap.stats?.spawnPoints ?? mapSpawns.length}</span>
+                        <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                          {selectedMap.id === OSM_MAP_ID ? 'Любая точка' : (selectedMap.stats?.spawnPoints ?? mapSpawns.length)}
+                        </span>
                       </div>
                       <div className="stat-row" style={{ padding: '10px 0' }}>
                         <span className="mut" style={{ fontSize: 13 }}>Дорог / зданий</span>
                         <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                          {selectedMap.stats?.roads ?? '—'} / {selectedMap.stats?.buildings ?? '—'}
+                          {selectedMap.id === OSM_MAP_ID ? 'Из OpenStreetMap' : `${selectedMap.stats?.roads ?? '—'} / ${selectedMap.stats?.buildings ?? '—'}`}
                         </span>
                       </div>
                       <div className="stat-row" style={{ padding: '10px 0' }}>
-                        <span className="mut" style={{ fontSize: 13 }}>Ж/Д путей</span>
-                        <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{selectedMap.stats?.railwayTracks ?? '—'}</span>
+                        <span className="mut" style={{ fontSize: 13 }}>Трафик и тротуары</span>
+                        <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                          {selectedMap.id === OSM_MAP_ID ? 'Автогенерация' : (selectedMap.stats?.railwayTracks ?? '—')}
+                        </span>
                       </div>
                     </div>
                     <div style={{ flex: 1 }} />
                     <button
                       className="btn btn-p"
                       style={{ width: '100%', height: 50, fontSize: 17, marginBottom: 4 }}
-                      onClick={() => go(newGameMode === 'career' ? 'new' : 'freeroam_map')}
+                      onClick={() => go(selectedMap.id === OSM_MAP_ID ? 'osm_picker' : (newGameMode === 'career' ? 'new' : 'freeroam_map'))}
                     >
-                      <PlayIcon />Далее: Точка спавна
+                      <PlayIcon />{selectedMap.id === OSM_MAP_ID ? 'Далее: Выбрать место на карте' : 'Далее: Точка спавна'}
                     </button>
                   </div>
                 </div>
                 {Hint([['Esc', 'Назад']])}
+              </section>
+            )}
+
+            {/* ========================== STEP 2: OPENSTREETMAP PICKER ========================== */}
+            {cur === 'osm_picker' && (
+              <section className={scrCls}>
+                {Top('Открытые карты: Выбор области', () => go('select_map', true), (
+                  <div className="row2" style={{ alignItems: 'center', gap: 10 }}>
+                    <span className="mut mc-steps" style={{ fontSize: 13 }}>
+                      Шаг 2 из {newGameMode === 'career' ? '2' : '3'} · OpenStreetMap
+                    </span>
+                    <span className={'mode-badge ' + (newGameMode === 'career' ? 'mode-career' : 'mode-freeroam')} style={{ fontSize: 13, padding: '4px 10px' }}>
+                      {newGameMode === 'career' ? 'РЕЖИМ КАРЬЕРЫ' : 'FREEROAM'}
+                    </span>
+                    {AccountChip}
+                  </div>
+                ))}
+                <OsmLocationPicker
+                  mode={newGameMode}
+                  newTime={newTime}
+                  setNewTime={setNewTime}
+                  newWeather={newWeather}
+                  setNewWeather={setNewWeather}
+                  onGenerated={async ({ config, saveName: osmSaveName, spawnId }) => {
+                    setSelectedOsmConfig(config);
+                    setNewName(osmSaveName);
+                    if (newGameMode === 'career') {
+                      onNewGame({
+                        mapId: OSM_MAP_ID,
+                        osmConfig: config,
+                        spawnId,
+                        saveName: osmSaveName,
+                        timeHour: newTime,
+                        weather: newWeather,
+                        mode: 'career',
+                      });
+                    } else {
+                      const rawSpawns = await loadMapSpawns(OSM_MAP_ID).catch(() => []);
+                      const resolved = resolveSpawnLocationsFromRaw(rawSpawns, false);
+                      if (resolved.length > 0) {
+                        setMapSpawns(resolved);
+                        setSpawnIndex(0);
+                      }
+                      go('freeroam_car');
+                    }
+                  }}
+                />
+                {Hint([['Esc', 'Назад']], 'Данные: OpenStreetMap · Overpass API', 12)}
               </section>
             )}
 
@@ -2237,9 +2305,24 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       <VehicleSelect
         defaultSpawnId={spawn.id}
         spawnLocations={mapSpawns}
-        onBack={() => go('freeroam_map', true)}
+        onBack={() => go(selectedMap.id === OSM_MAP_ID ? 'osm_picker' : 'freeroam_map', true)}
         onStart={({ spawnId, saveName, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain }) => {
-          onNewGame({ mapId: selectedMap.id, spawnId, saveName, timeHour: newTime, weather: newWeather, mode: 'freeroam', vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain });
+          onNewGame({
+            mapId: selectedMap.id,
+            osmConfig: selectedMap.id === OSM_MAP_ID ? (selectedOsmConfig || undefined) : undefined,
+            spawnId,
+            saveName,
+            timeHour: newTime,
+            weather: newWeather,
+            mode: 'freeroam',
+            vehicleType,
+            vehicleColor,
+            roofLightbarId,
+            liveryId,
+            frontAttachmentId,
+            rearAttachmentId,
+            powertrain
+          });
         }}
       />
     )}

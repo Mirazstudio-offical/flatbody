@@ -35,6 +35,23 @@
         "spawnPoints": 6,
         "railwayTracks": 0
       }
+    },
+    {
+      "id": "osm_experimental",
+      "name": "OpenStreetMap (Beta)",
+      "nameRu": "Открытые карты (Эксперимент)",
+      "description": "Экспериментальная карта мира по данным OpenStreetMap: выберите любую точку на планете, и игра создаст дороги, дома, тротуары, пропы, деревья и трафик ИИ.",
+      "manifest": "osm_experimental/manifest.json",
+      "width": 16000,
+      "height": 16000,
+      "thumb": "m8",
+      "stats": {
+        "roads": 0,
+        "buildings": 0,
+        "trees": 0,
+        "spawnPoints": 0,
+        "railwayTracks": 0
+      }
     }
   ]
 }

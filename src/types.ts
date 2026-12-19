@@ -4591,6 +4591,9 @@ export interface PedestrianPath {
   waypoints: Vector2D[];
   isCrosswalk?: boolean;
   crosswalkRef?: string;
+  width?: number;
+  style?: 'concrete' | 'stone' | 'asphalt' | 'dirt' | 'cycleway';
+  visual?: boolean;
 }
 
 export interface DetachedVehiclePart {

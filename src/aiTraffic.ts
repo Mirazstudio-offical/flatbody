@@ -12,6 +12,7 @@ import { onlineManager } from './onlineSystem';
 import { spawnWeatherAwarePedestrianNear, updatePedestriansSystem } from './pedestrianSystem';
 import { geminiTrafficController, GeminiVehiclePerception } from './geminiTrafficDecisions';
 import { doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
+import { hasFlatbodyStatics } from './worldBounds';
 
 // Helper: angle difference normalized to [-PI, PI]
 export function angleDiff(a: number, b: number): number {
@@ -7956,7 +7957,7 @@ function getCandidateSpawnPoints(
         continue;
       }
 
-      const isForest = firstWp.x < 3800 && firstWp.y < 3800;
+      const isForest = hasFlatbodyStatics(world) && firstWp.x < 3800 && firstWp.y < 3800;
       if (isForest && Math.random() > 0.15) continue;
 
       const spawnPts = getSmoothedLaneWaypoints(lane);

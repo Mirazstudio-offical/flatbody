@@ -63,7 +63,8 @@ import {
 } from './vehicleHelpers';
 import { applyPowertrain, describePowertrain, buildPowertrainPick, pickPowertrain, getPowertrainPickByIds, makePowertrainRng } from './powertrainVariants';
 import { hasVehicleRoofLightbar, doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
-import { DEFAULT_MAP_ID, loadMap, loadMapSpawns, sanitizeWorldVehicles } from './loadMap';
+import { DEFAULT_MAP_ID, OSM_MAP_ID, loadMap, loadMapSpawns, sanitizeWorldVehicles } from './loadMap';
+import { setPendingOsmConfig, type OsmMapConfig } from './osmMapGenerator';
 import { SpatialGrid } from './spatialGrid';
 import { updateAITraffic, updatePedestrians, updateTrafficLights } from './aiTraffic';
 import { geminiTrafficController } from './geminiTrafficDecisions';
@@ -1353,6 +1354,7 @@ export default function App() {
     saveId?: string;
     worldName: string;
     mapId?: string;
+    osmConfig?: OsmMapConfig;
     origin: 'singleplayer' | 'server';
     serverRoomCode?: string;
     serverName?: string;
@@ -1597,6 +1599,7 @@ export default function App() {
       worldId: targetWorldId,
       origin: targetOrigin,
       mapId: activeMeta.mapId || DEFAULT_MAP_ID,
+      osmConfig: activeMeta.osmConfig,
       modIds: getActiveModIds(),
       serverRoomCode: targetOrigin === 'server' ? activeMeta.serverRoomCode : undefined,
       serverName: targetOrigin === 'server' ? activeMeta.serverName : undefined,
@@ -2083,6 +2086,9 @@ export default function App() {
     onlineManager.leaveRoom();
     await closeHostSession();
     const saveMapId = save.mapId || DEFAULT_MAP_ID;
+    if (saveMapId === OSM_MAP_ID && save.osmConfig) {
+      setPendingOsmConfig(save.osmConfig);
+    }
     if (!(await reloadFreshMap(saveMapId, true))) return abortSessionStart();
 
     setLoadingScreen(prev => ({
@@ -2109,6 +2115,7 @@ export default function App() {
       saveId: save.id,
       worldName: (save.name || 'flatbody').replace(/^Авто ·\s*/, ''),
       mapId: saveMapId,
+      osmConfig: save.osmConfig,
       origin: 'singleplayer'
     };
 
@@ -2130,6 +2137,7 @@ export default function App() {
 
   const handleNewGame = async (options?: {
     mapId?: string;
+    osmConfig?: OsmMapConfig;
     spawnId?: string;
     saveName?: string;
     timeHour?: number;
@@ -2145,6 +2153,9 @@ export default function App() {
   } | string) => {
     const opts = typeof options === 'string' ? { spawnId: options, mode: 'career' as const } : (options || {});
     const targetMapId = opts.mapId || DEFAULT_MAP_ID;
+    if (targetMapId === OSM_MAP_ID && opts.osmConfig) {
+      setPendingOsmConfig(opts.osmConfig);
+    }
     const mode = opts.mode || 'career';
     const rawMapSpawns = await loadMapSpawns(targetMapId).catch(() => []);
     const resolvedSpawns = resolveSpawnLocationsFromRaw(rawMapSpawns, targetMapId === DEFAULT_MAP_ID);
@@ -2205,11 +2216,17 @@ export default function App() {
       worldId: newWorldId,
       worldName: opts.saveName || previewSpawnLoc.nameRu.split('(')[0].trim(),
       mapId: targetMapId,
+      osmConfig: targetMapId === OSM_MAP_ID ? opts.osmConfig : undefined,
       origin: 'singleplayer'
     };
 
     world.gameMode = mode;
-    applyTrafficDefaultForMode(mode);
+    if (targetMapId === OSM_MAP_ID && opts.osmConfig && mode === 'career' && !opts.osmConfig.enableTraffic) {
+      aiTrafficOnRef.current = false;
+      setIsAiTrafficOn(false);
+    } else {
+      applyTrafficDefaultForMode(mode);
+    }
 
     inputRef.current.forward = false;
     inputRef.current.backward = false;
@@ -11057,8 +11074,8 @@ export default function App() {
           saves={saves}
           onLoadSave={(id) => handleLoadSave(id)}
           onDeleteSave={handleDeleteSave}
-          onNewGame={({ mapId, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain }) => {
-            handleNewGame({ mapId, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain });
+          onNewGame={({ mapId, osmConfig, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain }) => {
+            handleNewGame({ mapId, osmConfig, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain });
           }}
           onJoinServer={(opts) => handleJoinServerWorld(opts)}
           onCreateServer={(opts) => handleCreateServerWorld(opts)}
