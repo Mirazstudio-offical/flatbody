@@ -1,0 +1,83 @@
+/* OpenStreetMap experimental location picker inside MainMenu Shadow DOM */
+.osm-main{left:64px;top:106px;width:880px;height:730px;display:flex;flex-direction:column;gap:12px}
+.osm-side{left:976px;top:106px;width:400px;height:730px;padding:16px 18px;display:flex;flex-direction:column;gap:11px}
+
+.osm-search-wrap{position:relative;z-index:20;flex:none}
+.osm-search-bar{display:flex;align-items:center;gap:10px;height:46px;padding:0 12px 0 14px;border-radius:11px;background:rgba(20,20,22,.9);border:1px solid rgba(255,255,255,.12);transition:border-color .18s}
+.osm-search-bar:focus-within{border-color:#c9922b}
+.osm-search-inp{flex:1;min-width:0;height:100%;background:none;border:0;outline:0;font-size:15px;color:#e9e6df}
+.osm-search-inp::placeholder{color:#8f8b81}
+.osm-search-btn{height:32px;padding:0 14px;border-radius:8px;background:rgba(201,146,43,.2);border:1px solid rgba(201,146,43,.5);color:#f0c264;font-size:13px;font-weight:600;white-space:nowrap;flex:none;transition:background .15s}
+.osm-search-btn:hover{background:rgba(201,146,43,.32)}
+.osm-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:7px;color:#a29e93;flex:none;transition:background .15s,color .15s}
+.osm-icon-btn:hover{background:rgba(255,255,255,.08);color:#e9e6df}
+
+.osm-results{position:absolute;left:0;right:0;top:52px;max-height:260px;overflow-y:auto;border-radius:11px;background:rgba(16,16,18,.97);border:1px solid rgba(201,146,43,.45);box-shadow:0 18px 44px rgba(0,0,0,.6);padding:4px}
+.osm-res-item{display:flex;align-items:flex-start;gap:10px;width:100%;padding:9px 12px;border-radius:8px;transition:background .12s}
+.osm-res-item:hover{background:rgba(201,146,43,.16)}
+.osm-res-title{font-size:14px;font-weight:600;color:#e9e6df;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.osm-res-sub{font-size:12px;color:#a29e93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+
+.osm-presets{display:flex;align-items:center;gap:8px;flex:none;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.osm-presets::-webkit-scrollbar{display:none}
+.osm-preset{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:15px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:#cfcbc1;font-size:12.5px;white-space:nowrap;flex:none;transition:background .15s,border-color .15s,color .15s}
+.osm-preset:hover{background:rgba(255,255,255,.1);color:#fff}
+.osm-preset.on{background:rgba(201,146,43,.2);border-color:rgba(201,146,43,.6);color:#f0c264}
+
+.osm-map-box{position:relative;flex:1;min-height:0;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.12);background:#121316;cursor:grab}
+.osm-map-box.dragging{cursor:grabbing}
+.osm-canvas{display:block;width:100%;height:100%;touch-action:none}
+
+.osm-map-hud-tl{position:absolute;left:12px;top:12px;display:flex;align-items:center;gap:8px;padding:6px 11px;border-radius:9px;background:rgba(12,12,14,.84);border:1px solid rgba(255,255,255,.12);font-size:12.5px;color:#e9e6df;font-variant-numeric:tabular-nums;pointer-events:none;white-space:nowrap}
+.osm-map-controls{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px}
+.osm-zoom-btn{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9px;background:rgba(16,16,18,.88);border:1px solid rgba(255,255,255,.15);color:#e9e6df;transition:background .15s,border-color .15s}
+.osm-zoom-btn:hover{background:rgba(32,32,36,.95);border-color:rgba(201,146,43,.65)}
+
+.osm-attrib{position:absolute;right:10px;bottom:8px;padding:2px 8px;border-radius:6px;background:rgba(10,10,12,.72);color:#a29e93;font-size:11px;pointer-events:none;white-space:nowrap}
+.osm-map-tip{position:absolute;left:12px;bottom:8px;padding:3px 9px;border-radius:6px;background:rgba(10,10,12,.78);border:1px solid rgba(201,146,43,.28);color:#d7d2c6;font-size:11.5px;pointer-events:none;white-space:nowrap}
+
+.osm-loc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.osm-loc-name{font-size:22px;font-weight:700;line-height:1.12;color:#e9e6df;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.osm-coords{font-size:12px;color:#a29e93;font-variant-numeric:tabular-nums;margin-top:3px;white-space:nowrap}
+.osm-beta{display:inline-flex;align-items:center;padding:3px 8px;border-radius:6px;background:rgba(56,189,248,.14);border:1px solid rgba(56,189,248,.38);color:#7dd3fc;font-size:11px;font-weight:700;letter-spacing:.05em;white-space:nowrap;flex:none}
+
+.osm-toggles{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.osm-tgl-item{display:flex;align-items:center;justify-content:space-between;gap:8px;height:38px;padding:0 10px;border-radius:9px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);font-size:12.5px;color:#cfcbc1;transition:background .15s,border-color .15s;min-width:0}
+.osm-tgl-item:hover{background:rgba(255,255,255,.08)}
+.osm-tgl-item.on{background:rgba(201,146,43,.14);border-color:rgba(201,146,43,.45);color:#f3cf7c}
+.osm-tgl-lbl{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.osm-tgl-dot{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.22);flex:none}
+.osm-tgl-item.on .osm-tgl-dot{background:#e0ab45}
+
+.osm-stat-line{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-radius:8px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);font-size:12.5px;color:#a29e93;font-variant-numeric:tabular-nums}
+.osm-stat-line strong{color:#e9e6df;font-weight:600}
+
+.osm-status{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:9px;font-size:12.5px;line-height:1.35}
+.osm-status-info{background:rgba(201,146,43,.12);border:1px solid rgba(201,146,43,.35);color:#f0c264}
+.osm-status-err{background:rgba(220,38,38,.12);border:1px solid rgba(239,68,68,.38);color:#fca5a5}
+.osm-spin{animation:osmSpin 1s linear infinite}
+@keyframes osmSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+
+.osm-side .inp{height:40px;font-size:14.5px;padding:0 12px}
+.osm-side .seg>span{height:34px;padding:0 8px;font-size:12.5px;white-space:nowrap}
+.osm-side .lbl{font-size:11.5px;margin-bottom:5px}
+
+/* Compact / Landscape Phone Mode (ShadowHost [data-mob], logical height 560px) */
+.gm[data-mob] .osm-main{left:28px;top:62px;width:calc((100% - 70px) * .61);height:calc(var(--sh) - 62px - 34px);gap:7px}
+.gm[data-mob] .osm-side{left:calc(42px + (100% - 70px) * .61);top:62px;width:calc((100% - 70px) * .39);height:calc(var(--sh) - 62px - 34px);padding:10px 12px;gap:6px}
+.gm[data-mob] .osm-search-bar{height:38px;padding:0 8px 0 10px}
+.gm[data-mob] .osm-search-inp{font-size:13.5px}
+.gm[data-mob] .osm-search-btn{height:28px;padding:0 10px;font-size:12px}
+.gm[data-mob] .osm-preset{height:26px;padding:0 9px;font-size:11.5px}
+.gm[data-mob] .osm-loc-name{font-size:17px;-webkit-line-clamp:1}
+.gm[data-mob] .osm-coords{font-size:11px;margin-top:1px}
+.gm[data-mob] .osm-toggles{gap:5px}
+.gm[data-mob] .osm-tgl-item{height:32px;padding:0 8px;font-size:11.5px}
+.gm[data-mob] .osm-side .inp{height:34px;font-size:13px}
+.gm[data-mob] .osm-side .seg>span{height:30px;padding:0 5px;font-size:11.5px}
+.gm[data-mob] .osm-side .lbl{font-size:11px;margin-bottom:3px}
+.gm[data-mob] .osm-side .btn.btn-p{height:40px;font-size:14.5px;padding:0 14px}
+.gm[data-mob] .osm-stat-line{padding:5px 8px;font-size:11.5px}
+.gm[data-mob] .osm-status{padding:6px 8px;font-size:11.5px}
+.gm[data-mob] .osm-map-tip{display:none}
+.gm[data-mob] .osm-zoom-btn{width:32px;height:32px}

@@ -9,6 +9,7 @@ import { initializeCityApartmentsFromWorld } from './propertySystem';
 import { setWorldRoadsForElevation } from './terrainElevation';
 import { setUniformGround } from './biomeSystem';
 import { resolveMapFeatures } from './mapFeatures';
+import { generateOsmWorld, getCachedOsmWorldTemplate, getPendingOsmConfig } from './osmMapGenerator';
 
 export interface LoadedMapResult {
   world: GameWorld;
@@ -390,6 +391,7 @@ export function ensureTrailers(world: GameWorld): void {
 }
 
 export const DEFAULT_MAP_ID = 'flatbody';
+export const OSM_MAP_ID = 'osm_experimental';
 
 export interface MapCatalogEntry {
   id: string;
@@ -453,6 +455,24 @@ export const BUILTIN_MAPS_FALLBACK: MapCatalogEntry[] = [
       buildings: 0,
       trees: 0,
       spawnPoints: 6,
+      railwayTracks: 0,
+    },
+  },
+  {
+    id: OSM_MAP_ID,
+    name: 'OpenStreetMap (Beta)',
+    nameRu: 'Открытые карты (Эксперимент)',
+    description:
+      'Экспериментальная карта по данным OpenStreetMap: выберите любую точку на Земле, и игра создаст дороги, дома, тротуары, пропы, деревья и трафик ИИ.',
+    manifest: `${OSM_MAP_ID}/manifest.json`,
+    width: 16000,
+    height: 16000,
+    thumb: 'm8',
+    stats: {
+      roads: 0,
+      buildings: 0,
+      trees: 0,
+      spawnPoints: 0,
       railwayTracks: 0,
     },
   },
@@ -680,6 +700,10 @@ async function loadBaseMapCatalog(): Promise<MapCatalogEntry[]> {
  */
 export async function loadMapSpawns(mapId: string = DEFAULT_MAP_ID): Promise<any[]> {
   const cleanId = mapId || DEFAULT_MAP_ID;
+  if (cleanId === OSM_MAP_ID) {
+    const cached = getCachedOsmWorldTemplate();
+    return Array.isArray(cached?.spawnPoints) ? cached.spawnPoints : [];
+  }
   if (overlayTouches(modMaps, cleanId)) {
     try {
       return (await loadOverlayMap(cleanId, modMaps)).spawnPoints || [];
@@ -719,6 +743,21 @@ export async function loadMapSpawns(mapId: string = DEFAULT_MAP_ID): Promise<any
  */
 export async function loadMap(mapId: string = DEFAULT_MAP_ID, overlay?: MapOverlay): Promise<GameWorld> {
   const targetMapId = mapId || DEFAULT_MAP_ID;
+  if (targetMapId === OSM_MAP_ID) {
+    let template = getCachedOsmWorldTemplate();
+    if (!template) {
+      const pending = getPendingOsmConfig();
+      if (!pending) {
+        throw new Error('Точка на открытой карте не выбрана. Выберите локацию в меню создания игры.');
+      }
+      const generated = await generateOsmWorld(pending);
+      template = generated.world;
+    }
+    const world = normalizeWorld(cloneRawMapData(template));
+    world.aiTrafficEnabled = template.aiTrafficEnabled;
+    world.aiPedestriansEnabled = template.aiPedestriansEnabled;
+    return sanitizeWorldVehicles(world);
+  }
   if (overlay && overlayTouches(overlay, targetMapId)) return loadOverlayMap(targetMapId, overlay);
 
   // Check IndexedDB first if custom editor map is flagged (default map)

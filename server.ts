@@ -415,6 +415,164 @@ app.post('/api/traffic/decisions', async (req: Request, res: Response) => {
   }
 });
 
+// --- OpenStreetMap Experimental Map Proxy Routes (No API Key Required) ---
+const OSM_USER_AGENT = 'FlatbodyGame/1.0 (experimental open maps generator)';
+const OVERPASS_MIRRORS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+];
+
+interface SimpleCacheEntry<T> {
+  expiresAt: number;
+  data: T;
+}
+
+const osmSearchCache = new Map<string, SimpleCacheEntry<unknown>>();
+const osmDataCache = new Map<string, SimpleCacheEntry<unknown>>();
+
+function setBoundedCache<T>(map: Map<string, SimpleCacheEntry<T>>, key: string, data: T, ttlMs: number, maxSize: number) {
+  if (map.size >= maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, { expiresAt: Date.now() + ttlMs, data });
+}
+
+app.get('/api/osm/search', async (req: Request, res: Response) => {
+  const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (rawQuery.length < 2 || rawQuery.length > 120) {
+    res.status(400).json({ error: 'Запрос должен быть от 2 до 120 символов.' });
+    return;
+  }
+
+  const cacheKey = rawQuery.toLowerCase();
+  const cached = osmSearchCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.json({ results: cached.data, cached: true });
+    return;
+  }
+
+  try {
+    const url = new URL('https://nominatim.openstreetmap.org/search');
+    url.searchParams.set('format', 'jsonv2');
+    url.searchParams.set('q', rawQuery);
+    url.searchParams.set('limit', '6');
+    url.searchParams.set('accept-language', 'ru,en');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const upstream = await fetch(url.toString(), {
+      headers: {
+        'User-Agent': OSM_USER_AGENT,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    if (!upstream.ok) {
+      res.status(upstream.status).json({ error: `Ошибка поиска OpenStreetMap (HTTP ${upstream.status}).` });
+      return;
+    }
+
+    const raw = (await upstream.json()) as any[];
+    const results = (Array.isArray(raw) ? raw : []).slice(0, 6).map((item) => ({
+      lat: Number(item.lat),
+      lon: Number(item.lon),
+      displayName: String(item.display_name || ''),
+      name: String(item.name || item.display_name || '').split(',')[0].trim(),
+      type: String(item.type || ''),
+    })).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon));
+
+    setBoundedCache(osmSearchCache, cacheKey, results, 10 * 60 * 1000, 100);
+    res.json({ results });
+  } catch (err: any) {
+    console.error('[OSM Search Proxy Error]', err?.message || err);
+    res.status(502).json({ error: 'Не удалось выполнить поиск по открытым картам.' });
+  }
+});
+
+app.get('/api/osm/map', async (req: Request, res: Response) => {
+  const lat = Number(req.query.lat);
+  const lon = Number(req.query.lon);
+  const radiusM = Math.max(250, Math.min(1200, Math.round(Number(req.query.radius) || 600)));
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -85 || lat > 85 || lon < -180 || lon > 180) {
+    res.status(400).json({ error: 'Некорректные координаты точки спавна.' });
+    return;
+  }
+
+  const cacheKey = `${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}`;
+  const cached = osmDataCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.json(cached.data);
+    return;
+  }
+
+  const dLat = radiusM / 111320;
+  const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+  const dLon = radiusM / (111320 * cosLat);
+  const south = (lat - dLat).toFixed(6);
+  const north = (lat + dLat).toFixed(6);
+  const west = (lon - dLon).toFixed(6);
+  const east = (lon + dLon).toFixed(6);
+  const bbox = `${south},${west},${north},${east}`;
+
+  const query = `[out:json][timeout:25];
+(
+  way["highway"](${bbox});
+  way["building"](${bbox});
+  way["leisure"~"^(park|garden|playground)$"](${bbox});
+  way["landuse"~"^(grass|forest|meadow|recreation_ground|park)$"](${bbox});
+  way["amenity"="parking"](${bbox});
+  node["natural"="tree"](${bbox});
+  node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
+  node["amenity"~"^(bench|waste_basket|post_box|fountain|hospital|pharmacy|cafe|fast_food|restaurant|fuel|school|kindergarten|police|fire_station)$"](${bbox});
+  node["emergency"="fire_hydrant"](${bbox});
+  node["barrier"="bollard"](${bbox});
+  node["shop"~"^(supermarket|convenience|bakery|car_repair|electronics|sports)$"](${bbox});
+);
+out geom;`;
+
+  let lastError = 'Не удалось получить данные от серверов Overpass API.';
+  for (const mirror of OVERPASS_MIRRORS) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 26000);
+      const upstream = await fetch(mirror, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          'User-Agent': OSM_USER_AGENT,
+          Accept: 'application/json',
+        },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timer));
+
+      if (!upstream.ok) {
+        lastError = `Сервер Overpass вернул HTTP ${upstream.status}.`;
+        continue;
+      }
+
+      const json = (await upstream.json()) as { elements?: unknown[] };
+      if (!json || !Array.isArray(json.elements)) {
+        lastError = 'Сервер Overpass вернул пустой или повреждённый ответ.';
+        continue;
+      }
+
+      setBoundedCache(osmDataCache, cacheKey, json, 15 * 60 * 1000, 24);
+      res.json(json);
+      return;
+    } catch (err: any) {
+      lastError = err?.name === 'AbortError' ? 'Таймаут ответа Overpass API.' : String(err?.message || err);
+    }
+  }
+
+  console.error('[OSM Overpass Proxy Error]', lastError);
+  res.status(502).json({ error: lastError });
+});
+
 const isProd =
   process.env.NODE_ENV === 'production' ||
   (process.env.NODE_ENV !== 'development' && fs.existsSync(path.join(distDir, 'index.html')));
