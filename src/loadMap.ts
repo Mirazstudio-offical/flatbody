@@ -213,7 +213,9 @@ export function normalizeWorld(parsed: any): GameWorld {
         : undefined,
   };
 
-  if (!parsed.id || parsed.id === DEFAULT_MAP_ID) {
+  // Flatbody's hardcoded gas station, agency, trailers and M-12 barriers belong to Flatbody only: generated (OSM)
+  // worlds have neutral features and must not get them dropped at fixed coordinates in the middle of a real city.
+  if ((!parsed.id || parsed.id === DEFAULT_MAP_ID) && world.features?.flatbodyStatics !== false) {
     ensureWorldGasStation(world);
     ensureRealEstateAgencyBuilding(world);
     ensureTrailers(world);

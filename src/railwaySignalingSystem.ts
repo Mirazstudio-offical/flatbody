@@ -43,7 +43,8 @@ export class RailwaySignalingSystem {
    */
   public static ensureInitialized(world: GameWorld): void {
     // The default signals sit on Flatbody's tracks, so only maps that have a railway get them.
-    if ((!world.railwaySignals || world.railwaySignals.length === 0) && (world.railwayTracks?.length || 0) > 0) {
+    // (neutral/generated maps never get them: the defaults are placed at fixed Flatbody coordinates)
+    if ((!world.railwaySignals || world.railwaySignals.length === 0) && (world.railwayTracks?.length || 0) > 0 && world.features?.flatbodyStatics !== false) {
       this.populateDefaultSignals(world);
     }
 
