@@ -351,6 +351,7 @@ import {
 import { SPAWN_LOCATIONS, getAllSpawnLocations, resolveSpawnLocationsFromRaw, type SpawnLocation } from './spawnLocations';
 import { GpuPostFx } from './gpu/postFx';
 import { formatDistance } from './map/mapTheme';
+import { pxToMeters } from './worldScale';
 export { SPAWN_LOCATIONS, getAllSpawnLocations, type SpawnLocation };
 
 
@@ -9936,7 +9937,7 @@ export default function App() {
             <div className="flex flex-col min-w-0">
               <span className="text-[13px] font-semibold leading-tight truncate" title={gpsDestination.name || 'Точка на карте'}>{gpsDestination.name || 'Точка на карте'}</span>
               <span className="text-[11px] text-[#a29e93] tabular-nums leading-tight">
-                {formatDistance(Math.hypot(gpsDestination.x - playerRef.current.x, gpsDestination.y - playerRef.current.y))} до цели
+                {formatDistance(pxToMeters(Math.hypot(gpsDestination.x - playerRef.current.x, gpsDestination.y - playerRef.current.y), worldRef.current))} до цели
               </span>
             </div>
             <button

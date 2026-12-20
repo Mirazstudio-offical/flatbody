@@ -4627,6 +4627,8 @@ export interface DetachedVehiclePart {
 }
 
 export interface GameWorld {
+  /** Метров в одном пикселе карты. Не задано — определяется по миру (см. worldScale.ts). */
+  metersPerPx?: number;
   /** Per-map behaviour switches from the manifest (see mapFeatures.ts). */
   features?: import('./mapFeatures').MapFeatures;
   player?: Player;
