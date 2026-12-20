@@ -34,7 +34,7 @@ export interface OsmMapConfig {
   lat: number;
   lon: number;
   radiusM: number; // 400 | 600 | 800 | 1000 (for a polygon area: half of the longer side of its bounding box)
-  /** Free-form area drawn by the player: 3..40 vertices. When set, the world is cut to this outline instead of a square. */
+  /** Free-form area drawn by the player: 3..60 vertices. When set, the world is cut to this outline instead of a square. */
   polygon?: OsmLatLon[];
   label: string;
   source?: OsmMapSource;
@@ -135,9 +135,8 @@ export function getCachedOsmWorldTemplate(): GameWorld | null {
   return activeOsmWorldTemplate;
 }
 
-export const OSM_POLYGON_MAX_VERTICES = 40;
+export const OSM_POLYGON_MAX_VERTICES = 60;
 export const OSM_POLYGON_MIN_SIDE_M = 200;
-export const OSM_POLYGON_MAX_SIDE_M = 3000;
 
 export interface OsmAreaGeometry {
   centerLat: number;
@@ -224,9 +223,6 @@ export function validateOsmPolygon(poly: OsmLatLon[] | undefined): string | null
     }
   }
   const g = getOsmAreaGeometry({ lat: 0, lon: 0, radiusM: 0, polygon: poly });
-  if (Math.max(g.widthM, g.heightM) > OSM_POLYGON_MAX_SIDE_M) {
-    return `Область слишком большая: больше ${OSM_POLYGON_MAX_SIDE_M / 1000} км по длинной стороне. Сделайте контур меньше.`;
-  }
   const n = poly.length;
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
@@ -360,7 +356,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v6',
+    'osm_v7',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -459,20 +455,93 @@ const DIRECT_OVERPASS_MIRRORS = [
   'https://overpass.kumi.systems/api/interpreter',
 ];
 
-async function fetchOverpassElements(
-  area: OsmAreaGeometry,
-  source: OsmMapSource = 'hybrid'
+interface LatLonBbox {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+function rectIntersectsLatLonPolygon(
+  south: number,
+  west: number,
+  north: number,
+  east: number,
+  poly: OsmLatLon[]
+): boolean {
+  for (const v of poly) {
+    if (v.lat >= south && v.lat <= north && v.lon >= west && v.lon <= east) return true;
+  }
+  const corners: OsmLatLon[] = [
+    { lat: south, lon: west },
+    { lat: south, lon: east },
+    { lat: north, lon: east },
+    { lat: north, lon: west },
+  ];
+  for (const c of corners) {
+    if (pointInLatLonPoly(c.lat, c.lon, poly)) return true;
+  }
+  for (let i = 0, n = poly.length; i < n; i++) {
+    const p0 = poly[i];
+    const p1 = poly[(i + 1) % n];
+    for (let j = 0; j < 4; j++) {
+      if (latLonSegmentsCross(p0, p1, corners[j], corners[(j + 1) % 4])) return true;
+    }
+  }
+  return false;
+}
+
+function buildAreaChunks(area: OsmAreaGeometry, chunkSizeM = 1800, overlapM = 65): LatLonBbox[] {
+  if (Math.max(area.widthM, area.heightM) <= 2100) {
+    return [{ south: area.south, west: area.west, north: area.north, east: area.east }];
+  }
+  const cols = Math.max(1, Math.ceil(area.widthM / chunkSizeM));
+  const rows = Math.max(1, Math.ceil(area.heightM / chunkSizeM));
+  const dLatStep = (area.north - area.south) / rows;
+  const dLonStep = (area.east - area.west) / cols;
+  const padLat = rows > 1 ? (overlapM / Math.max(1, area.heightM)) * (area.north - area.south) : 0;
+  const padLon = cols > 1 ? (overlapM / Math.max(1, area.widthM)) * (area.east - area.west) : 0;
+
+  const chunks: LatLonBbox[] = [];
+  for (let r = 0; r < rows; r++) {
+    const s0 = area.south + r * dLatStep;
+    const n0 = r === rows - 1 ? area.north : area.south + (r + 1) * dLatStep;
+    for (let c = 0; c < cols; c++) {
+      const w0 = area.west + c * dLonStep;
+      const e0 = c === cols - 1 ? area.east : area.west + (c + 1) * dLonStep;
+      const south = Math.max(area.south, s0 - padLat);
+      const north = Math.min(area.north, n0 + padLat);
+      const west = Math.max(area.west, w0 - padLon);
+      const east = Math.min(area.east, e0 + padLon);
+      if (area.polygon && !rectIntersectsLatLonPolygon(south, west, north, east, area.polygon)) {
+        continue;
+      }
+      chunks.push({ south, west, north, east });
+    }
+  }
+  if (chunks.length === 0) {
+    return [{ south: area.south, west: area.west, north: area.north, east: area.east }];
+  }
+  return chunks;
+}
+
+async function fetchSingleBboxElements(
+  box: LatLonBbox,
+  source: OsmMapSource,
+  polyParam = '',
+  useExplicitBbox = false
 ): Promise<{ elements: OverpassElement[]; meta?: OverpassMapMeta }> {
-  const lat = area.centerLat;
-  const lon = area.centerLon;
-  const radiusM = area.radiusM;
-  const polyParam = area.polygon ? area.polygon.map((v) => `${v.lat.toFixed(6)},${v.lon.toFixed(6)}`).join(';') : '';
+  const lat = (box.south + box.north) / 2;
+  const lon = (box.west + box.east) / 2;
+  const mLon = 111320 * Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+  const radiusM = Math.ceil(Math.max((box.north - box.south) * 111320, (box.east - box.west) * mLon) / 2);
+
   // Primary: server-side caching proxy (handles OSM Overpass + Overture Maps PMTiles fusion & failover)
   try {
-    const res = await fetch(
-      `/api/osm/map?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&radius=${encodeURIComponent(radiusM)}&source=${encodeURIComponent(source)}${polyParam ? `&poly=${encodeURIComponent(polyParam)}` : ''}`,
-      { headers: { Accept: 'application/json' } }
-    );
+    const url = useExplicitBbox
+      ? `/api/osm/map?bbox=${encodeURIComponent(`${box.south.toFixed(6)},${box.west.toFixed(6)},${box.north.toFixed(6)},${box.east.toFixed(6)}`)}&source=${encodeURIComponent(source)}`
+      : `/api/osm/map?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&radius=${encodeURIComponent(radiusM)}&source=${encodeURIComponent(source)}${polyParam ? `&poly=${encodeURIComponent(polyParam)}` : ''}`;
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
     if (res.ok) {
       const data = (await res.json()) as OverpassResponse;
       if (data && Array.isArray(data.elements)) {
@@ -483,21 +552,21 @@ async function fetchOverpassElements(
       if (errBody?.error) {
         throw new Error(String(errBody.error));
       }
+      throw new Error(`HTTP ${res.status}`);
     }
   } catch (err: any) {
-    // Only fall back to direct fetch on network/404 issues
     if (err?.message && !String(err.message).includes('Failed to fetch')) {
       throw err;
     }
   }
 
   // Fallback: direct Overpass API query
-  const south = area.south.toFixed(6);
-  const north = area.north.toFixed(6);
-  const west = area.west.toFixed(6);
-  const east = area.east.toFixed(6);
+  const south = box.south.toFixed(6);
+  const north = box.north.toFixed(6);
+  const west = box.west.toFixed(6);
+  const east = box.east.toFixed(6);
   const bbox = `${south},${west},${north},${east}`;
-  const query = `[out:json][timeout:20];
+  const query = `[out:json][timeout:30];
 (
   way["highway"](${bbox});
   way["building"](${bbox});
@@ -520,7 +589,7 @@ out geom;`;
   for (const mirror of DIRECT_OVERPASS_MIRRORS) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
+      const timer = setTimeout(() => controller.abort(), 15000);
       const res = await fetch(mirror, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', Accept: 'application/json' },
@@ -584,6 +653,138 @@ out geom;`;
     lastErr = e?.name === 'AbortError' ? 'Таймаут резервного API OpenStreetMap.' : String(e?.message || e);
   }
   throw new Error(lastErr);
+}
+
+async function fetchBboxRecursive(
+  box: LatLonBbox,
+  source: OsmMapSource,
+  polyParam: string,
+  useExplicitBbox: boolean,
+  depth = 0
+): Promise<{ elements: OverpassElement[]; meta?: OverpassMapMeta }> {
+  try {
+    return await fetchSingleBboxElements(box, source, polyParam, useExplicitBbox);
+  } catch (err) {
+    const midLat = (box.south + box.north) / 2;
+    const widthM = (box.east - box.west) * 111320 * Math.max(0.15, Math.cos((midLat * Math.PI) / 180));
+    const heightM = (box.north - box.south) * 111320;
+    if (depth >= 2 || Math.max(widthM, heightM) < 420) throw err;
+
+    const cLat = (box.south + box.north) / 2;
+    const cLon = (box.west + box.east) / 2;
+    const subBoxes: LatLonBbox[] = [
+      { south: box.south, west: box.west, north: cLat, east: cLon },
+      { south: box.south, west: cLon, north: cLat, east: box.east },
+      { south: cLat, west: box.west, north: box.north, east: cLon },
+      { south: cLat, west: cLon, north: box.north, east: box.east },
+    ];
+    const subResults: Array<{ elements: OverpassElement[]; meta?: OverpassMapMeta }> = [];
+    for (const sb of subBoxes) {
+      subResults.push(await fetchBboxRecursive(sb, source, '', true, depth + 1));
+    }
+    return mergeChunkResults(subResults);
+  }
+}
+
+function mergeChunkResults(
+  chunks: Array<{ elements: OverpassElement[]; meta?: OverpassMapMeta }>
+): { elements: OverpassElement[]; meta?: OverpassMapMeta } {
+  const byKey = new Map<string, OverpassElement>();
+  const extraSplits: OverpassElement[] = [];
+  let synthSplitId = -900_000_000;
+  let overtureBuildingsAdded = 0;
+  let osmEnriched = 0;
+  let overturePlacesAdded = 0;
+  let release: string | undefined;
+  let anySource: OsmMapSource | undefined;
+
+  for (const ch of chunks) {
+    if (ch.meta) {
+      if (ch.meta.overtureBuildingsAdded) overtureBuildingsAdded += ch.meta.overtureBuildingsAdded;
+      if (ch.meta.osmEnriched) osmEnriched += ch.meta.osmEnriched;
+      if (ch.meta.overturePlacesAdded) overturePlacesAdded += ch.meta.overturePlacesAdded;
+      if (ch.meta.release && !release) release = ch.meta.release;
+      if (ch.meta.source && !anySource) anySource = ch.meta.source;
+    }
+    for (const el of ch.elements) {
+      const k = `${el.type}_${el.id}`;
+      const prev = byKey.get(k);
+      if (!prev) {
+        byKey.set(k, el);
+        continue;
+      }
+      if (el.type === 'way' && Array.isArray(el.geometry) && Array.isArray(prev.geometry)) {
+        // Overture tile-split halves across adjacent chunk tile grids can share segment ID; preserve non-identical halves
+        if (el.tags?.['overture:source'] === 'overture' && prev.tags?.['overture:source'] === 'overture') {
+          const a0 = el.geometry[0];
+          const b0 = prev.geometry[0];
+          const a1 = el.geometry[el.geometry.length - 1];
+          const b1 = prev.geometry[prev.geometry.length - 1];
+          if (Math.abs(a0.lat - b0.lat) + Math.abs(a0.lon - b0.lon) > 0.00025 ||
+              Math.abs(a1.lat - b1.lat) + Math.abs(a1.lon - b1.lon) > 0.00025) {
+            extraSplits.push({ ...el, id: synthSplitId-- });
+            continue;
+          }
+        }
+        if (el.geometry.length > prev.geometry.length) {
+          byKey.set(k, el);
+        }
+      }
+    }
+  }
+
+  return {
+    elements: [...byKey.values(), ...extraSplits],
+    meta: {
+      source: anySource,
+      release,
+      overtureBuildingsAdded,
+      osmEnriched,
+      overturePlacesAdded,
+    },
+  };
+}
+
+async function fetchOverpassElements(
+  area: OsmAreaGeometry,
+  source: OsmMapSource = 'hybrid',
+  onProgress?: (text: string, pct: number) => void
+): Promise<{ elements: OverpassElement[]; meta?: OverpassMapMeta }> {
+  const polyParam = area.polygon ? area.polygon.map((v) => `${v.lat.toFixed(6)},${v.lon.toFixed(6)}`).join(';') : '';
+  const chunks = buildAreaChunks(area);
+  if (chunks.length === 1) {
+    return fetchBboxRecursive(chunks[0], source, polyParam, false, 0);
+  }
+
+  const results: Array<{ elements: OverpassElement[]; meta?: OverpassMapMeta } | null> = new Array(chunks.length).fill(null);
+  let nextIdx = 0;
+  let completed = 0;
+  let firstError: Error | null = null;
+  const concurrency = Math.min(3, chunks.length);
+
+  onProgress?.(`Загрузка сектора 0 из ${chunks.length}...`, 18);
+
+  const worker = async () => {
+    while (nextIdx < chunks.length) {
+      const idx = nextIdx++;
+      try {
+        results[idx] = await fetchBboxRecursive(chunks[idx], source, '', true, 0);
+      } catch (err: any) {
+        if (!firstError) firstError = err instanceof Error ? err : new Error(String(err));
+      } finally {
+        completed++;
+        const pct = 18 + Math.round((completed / chunks.length) * 48);
+        onProgress?.(`Загрузка сектора ${completed} из ${chunks.length}...`, pct);
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  const validResults = results.filter((r): r is { elements: OverpassElement[]; meta?: OverpassMapMeta } => r !== null);
+  if (validResults.length === 0) {
+    throw firstError || new Error('Не удалось загрузить сектора карты.');
+  }
+  return mergeChunkResults(validResults);
 }
 
 // --- Geometry & Projection Helpers ---
@@ -1641,22 +1842,70 @@ function buildSpatialRoadIndex(roads: RoadSegment[], cellSize = 400) {
   return { overlapsRect, overlapsPoly };
 }
 
-function buildSpatialPointOverlap(x: number, y: number, r: number, rects: Building[]): boolean {
-  for (let i = 0; i < rects.length; i++) {
-    const b = rects[i];
-    if (x + r <= b.x || x - r >= b.x + b.width || y + r <= b.y || y - r >= b.y + b.height) continue;
-    if (b.polygon && b.polygon.length >= 3) {
-      if (pointInPolygon(x, y, b.polygon)) return true;
-      for (let pi = 0, n = b.polygon.length; pi < n; pi++) {
-        const p0 = b.polygon[pi];
-        const p1 = b.polygon[(pi + 1) % n];
-        if (pointToSegmentDist(x, y, p0.x, p0.y, p1.x, p1.y) < r) return true;
+function buildSpatialBuildingIndex(buildings: Building[], cellSize = 400) {
+  const grid = new Map<string, Building[]>();
+  for (const b of buildings) {
+    const minCx = Math.floor(b.x / cellSize);
+    const maxCx = Math.floor((b.x + b.width) / cellSize);
+    const minCy = Math.floor(b.y / cellSize);
+    const maxCy = Math.floor((b.y + b.height) / cellSize);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const k = `${cx}_${cy}`;
+        let arr = grid.get(k);
+        if (!arr) { arr = []; grid.set(k, arr); }
+        arr.push(b);
       }
-      continue;
     }
-    return true;
   }
-  return false;
+
+  const overlapsPoint = (x: number, y: number, r: number): boolean => {
+    const minCx = Math.floor((x - r) / cellSize);
+    const maxCx = Math.floor((x + r) / cellSize);
+    const minCy = Math.floor((y - r) / cellSize);
+    const maxCy = Math.floor((y + r) / cellSize);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const list = grid.get(`${cx}_${cy}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const b = list[i];
+          if (x + r <= b.x || x - r >= b.x + b.width || y + r <= b.y || y - r >= b.y + b.height) continue;
+          if (b.polygon && b.polygon.length >= 3) {
+            if (pointInPolygon(x, y, b.polygon)) return true;
+            for (let pi = 0, n = b.polygon.length; pi < n; pi++) {
+              const p0 = b.polygon[pi];
+              const p1 = b.polygon[(pi + 1) % n];
+              if (pointToSegmentDist(x, y, p0.x, p0.y, p1.x, p1.y) < r) return true;
+            }
+            continue;
+          }
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const overlapsRect = (x: number, y: number, w: number, h: number): boolean => {
+    const minCx = Math.floor(x / cellSize);
+    const maxCx = Math.floor((x + w) / cellSize);
+    const minCy = Math.floor(y / cellSize);
+    const maxCy = Math.floor((y + h) / cellSize);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const list = grid.get(`${cx}_${cy}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const b = list[i];
+          if (!(b.x + b.width < x || b.x > x + w || b.y + b.height < y || b.y > y + h)) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  return { overlapsPoint, overlapsRect };
 }
 
 /** Converts Overpass API elements into a complete, traffic-enabled GameWorld. */
@@ -1671,8 +1920,8 @@ function convertOverpassToWorld(
   const worldH = Math.round(area.heightM * PX_PER_METER) + WORLD_MARGIN_PX * 2;
   const project = makeProjector(area.centerLat, area.centerLon, worldW, worldH);
   const rand = seededRand(Math.floor(Math.abs(cfg.lat * 100000 + cfg.lon * 10000)));
-  // Larger areas than the classic 1.2 km square may hold proportionally more objects
-  const capScale = Math.max(1, Math.min(4, area.areaM2 / 1_440_000));
+  // Large polygons / multi-km worlds hold proportionally more roads, buildings, trees and lights
+  const capScale = Math.max(1, Math.min(35, area.areaM2 / 1_440_000));
   const areaPolyPx: Vector2D[] | null = area.polygon ? area.polygon.map((v) => project(v.lat, v.lon)) : null;
   const insideArea = (x: number, y: number) => !areaPolyPx || pointInPolygon(x, y, areaPolyPx);
 
@@ -1778,7 +2027,7 @@ function convertOverpassToWorld(
 
       // Collect named points of interest for minimap
       const poiName = tags['name:ru'] || tags.name;
-      if (poiName && minimapMarkers.length < 40) {
+      if (poiName && minimapMarkers.length < Math.min(200, Math.round(40 * Math.sqrt(capScale)))) {
         const amenity = tags.amenity || '';
         const shop = tags.shop || '';
         let iconKey: string | null = null;
@@ -1847,21 +2096,39 @@ function convertOverpassToWorld(
     }
   }
 
-  // Tag junction nodes near OSM traffic_signals nodes
-  for (const sp of trafficSignalPts) {
-    let bestKey: string | null = null;
-    let bestD = 95;
+  // Tag junction nodes near OSM traffic_signals nodes using spatial grid (O(signals) instead of O(signals*nodes))
+  if (trafficSignalPts.length > 0) {
+    const jCell = 100;
+    const jGrid = new Map<string, Array<{ k: string; pt: Vector2D }>>();
     nodeUsage.forEach((info, k) => {
       if (info.count < 2) return;
-      const d = pointDist(sp, info.pt);
-      if (d < bestD) {
-        bestD = d;
-        bestKey = k;
-      }
+      const gk = `${Math.floor(info.pt.x / jCell)}_${Math.floor(info.pt.y / jCell)}`;
+      let arr = jGrid.get(gk);
+      if (!arr) { arr = []; jGrid.set(gk, arr); }
+      arr.push({ k, pt: info.pt });
     });
-    if (bestKey) {
-      const entry = nodeUsage.get(bestKey);
-      if (entry) entry.hasSignal = true;
+    for (const sp of trafficSignalPts) {
+      let bestKey: string | null = null;
+      let bestD = 95;
+      const cx = Math.floor(sp.x / jCell);
+      const cy = Math.floor(sp.y / jCell);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const list = jGrid.get(`${cx + dx}_${cy + dy}`);
+          if (!list) continue;
+          for (const item of list) {
+            const d = pointDist(sp, item.pt);
+            if (d < bestD) {
+              bestD = d;
+              bestKey = item.k;
+            }
+          }
+        }
+      }
+      if (bestKey) {
+        const entry = nodeUsage.get(bestKey);
+        if (entry) entry.hasSignal = true;
+      }
     }
   }
 
@@ -2137,6 +2404,7 @@ function convertOverpassToWorld(
     arr.push(ref);
   };
 
+  const nodeRawSplits = new Map<string, RawSplitRoad[]>();
   for (const rs of rawSplits) {
     const startPt = rs.pts[0];
     const endPt = rs.pts[rs.pts.length - 1];
@@ -2148,10 +2416,18 @@ function convertOverpassToWorld(
     let sSet = nodeRoadSet.get(rs.startKey);
     if (!sSet) { sSet = new Set(); nodeRoadSet.set(rs.startKey, sSet); }
     sSet.add(rs.id);
+    let sList = nodeRawSplits.get(rs.startKey);
+    if (!sList) { sList = []; nodeRawSplits.set(rs.startKey, sList); }
+    sList.push(rs);
 
     let eSet = nodeRoadSet.get(rs.endKey);
     if (!eSet) { eSet = new Set(); nodeRoadSet.set(rs.endKey, eSet); }
     eSet.add(rs.id);
+    if (rs.endKey !== rs.startKey) {
+      let eList = nodeRawSplits.get(rs.endKey);
+      if (!eList) { eList = []; nodeRawSplits.set(rs.endKey, eList); }
+      eList.push(rs);
+    }
 
     const fwdLanes = rs.segment.lanePaths.filter((l) => l.laneId.includes('_f'));
     const revLanes = rs.segment.lanePaths.filter((l) => l.laneId.includes('_r'));
@@ -2237,7 +2513,7 @@ function convertOverpassToWorld(
       priorityRank: number;
     }
     const arms: JunctionArm[] = [];
-    for (const rs of rawSplits) {
+    for (const rs of (nodeRawSplits.get(nodeKey) || [])) {
       let outAngle: number | null = null;
       if (rs.startKey === nodeKey && rs.pts.length >= 2) {
         outAngle = Math.atan2(rs.pts[1].y - rs.pts[0].y, rs.pts[1].x - rs.pts[0].x);
@@ -2599,6 +2875,34 @@ function convertOverpassToWorld(
 
     // Prefer native surveyed OSM & richly-tagged footprints first; Overture ML fills gaps without replacing OSM polygons
     candidates.sort((a, b) => b.tagScore - a.tagScore || a.absArea - b.absArea);
+    const maxBuildings = Math.round(1200 * capScale);
+    let orderedCandidates = candidates;
+    if (candidates.length > maxBuildings) {
+      // Spatially distribute huge worlds across sectors so cap exhaustion never empties one corner of the map
+      const bBuckets = new Map<string, CandidateBld[]>();
+      const bTile = 3000;
+      for (const c of candidates) {
+        const bk = `${Math.floor(c.cx / bTile)}_${Math.floor(c.cy / bTile)}`;
+        let arr = bBuckets.get(bk);
+        if (!arr) { arr = []; bBuckets.set(bk, arr); }
+        arr.push(c);
+      }
+      const bucketArrs = [...bBuckets.values()];
+      const balanced: CandidateBld[] = [];
+      let round = 0;
+      while (balanced.length < candidates.length) {
+        let added = false;
+        for (const arr of bucketArrs) {
+          if (round < arr.length) {
+            balanced.push(arr[round]);
+            added = true;
+          }
+        }
+        if (!added) break;
+        round++;
+      }
+      orderedCandidates = balanced;
+    }
 
     const bldCellSize = 400;
     const placedGrid = new Map<string, CandidateBld[]>();
@@ -2636,8 +2940,8 @@ function convertOverpassToWorld(
       }
     };
 
-    for (const cand of candidates) {
-      if (buildings.length >= Math.round(1200 * capScale)) break;
+    for (const cand of orderedCandidates) {
+      if (buildings.length >= maxBuildings) break;
 
       // Exact polygon-vs-road clearance: NEVER place a building overlapping any road surface!
       if (roadIndex.overlapsPoly(cand.poly, cand.minX, cand.minY, cand.maxX, cand.maxY, -8)) continue;
@@ -2683,7 +2987,7 @@ function convertOverpassToWorld(
       });
 
       // Add minimap marker for named special buildings
-      if (bldName && minimapMarkers.length < 48) {
+      if (bldName && minimapMarkers.length < Math.min(200, Math.round(48 * Math.sqrt(capScale)))) {
         let iconKey: string | null = null;
         if (style.type === 'hospital') iconKey = 'hospital';
         else if (style.type === 'police_station') iconKey = 'police';
@@ -2705,10 +3009,12 @@ function convertOverpassToWorld(
     }
   }
 
+  const buildingIndex = buildSpatialBuildingIndex(buildings);
+
   // 6. Parking Areas from OSM
   const parkings: ParkingArea[] = [];
   for (const pw of parkingWays) {
-    if (parkings.length >= 25) break;
+    if (parkings.length >= Math.min(500, Math.round(25 * capScale))) break;
     const rawPts = (pw.geometry || []).map((g) => project(g.lat, g.lon));
     if (rawPts.length < 3) continue;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -2722,7 +3028,7 @@ function convertOverpassToWorld(
     const h = Math.min(260, maxY - minY);
     if (w < 80 || h < 60) continue;
     if (overlapsRoad(minX, minY, w, h, -4)) continue;
-    if (buildings.some((b) => !(b.x + b.width < minX || b.x > minX + w || b.y + b.height < minY || b.y > minY + h))) continue;
+    if (buildingIndex.overlapsRect(minX, minY, w, h)) continue;
 
     const spots: ParkingSpot[] = [];
     const cols = Math.floor((w - 20) / 36);
@@ -2757,7 +3063,7 @@ function convertOverpassToWorld(
     for (const tp of rawTreePts) {
       if (trees.length >= Math.round(900 * capScale)) break;
       if (overlapsRoad(tp.x - 10, tp.y - 10, 20, 20, 4)) continue;
-      if (buildSpatialPointOverlap(tp.x, tp.y, 12, buildings)) continue;
+      if (buildingIndex.overlapsPoint(tp.x, tp.y, 12)) continue;
       trees.push({
         id: `osm_tree_${trees.length}`,
         x: Math.round(tp.x),
@@ -2784,7 +3090,7 @@ function convertOverpassToWorld(
           const ty = a.y + (b.y - a.y) * tt;
           if (tx < 100 || tx > worldW - 100 || ty < 100 || ty > worldH - 100) continue;
           if (overlapsRoad(tx - 10, ty - 10, 20, 20, 4)) continue;
-          if (buildSpatialPointOverlap(tx, ty, 12, buildings)) continue;
+          if (buildingIndex.overlapsPoint(tx, ty, 12)) continue;
           trees.push({
             id: `osm_row_tree_${trees.length}`,
             x: Math.round(tx),
@@ -2818,7 +3124,7 @@ function convertOverpassToWorld(
         if (!pointInPolygon(tx, ty, poly)) continue;
         if (!insideArea(tx, ty)) continue;
         if (overlapsRoad(tx - 16, ty - 16, 32, 32, 8)) continue;
-        if (buildSpatialPointOverlap(tx, ty, 20, buildings)) continue;
+        if (buildingIndex.overlapsPoint(tx, ty, 20)) continue;
         trees.push({
           id: `osm_gtree_${trees.length}`,
           x: Math.round(tx),
@@ -2844,7 +3150,7 @@ function convertOverpassToWorld(
       else if (t.emergency === 'fire_hydrant') type = 'hydrant';
       else if (t.barrier === 'bollard') type = 'bollard';
       if (!type) continue;
-      if (buildSpatialPointOverlap(rp.pt.x, rp.pt.y, 4, buildings)) continue;
+      if (buildingIndex.overlapsPoint(rp.pt.x, rp.pt.y, 4)) continue;
       props.push({
         id: `osm_prop_${props.length}`,
         x: Math.round(rp.pt.x),
@@ -2861,6 +3167,14 @@ function convertOverpassToWorld(
   let addedLamps = 0;
   const lampCell = 95;
   const lampGrid = new Map<string, Vector2D[]>();
+  const interCell = 220;
+  const interGrid = new Map<string, Intersection[]>();
+  for (const it of intersections) {
+    const ik = `${Math.floor(it.x / interCell)}_${Math.floor(it.y / interCell)}`;
+    let arr = interGrid.get(ik);
+    if (!arr) { arr = []; interGrid.set(ik, arr); }
+    arr.push(it);
+  }
   const canPlaceLamp = (lx: number, ly: number): boolean => {
     const cx = Math.floor(lx / lampCell);
     const cy = Math.floor(ly / lampCell);
@@ -2873,11 +3187,19 @@ function convertOverpassToWorld(
         }
       }
     }
-    for (let i = 0; i < intersections.length; i++) {
-      const it = intersections[i];
-      if (Math.hypot(it.x - lx, it.y - ly) < it.width * 0.56 + 10) return false;
+    const ix = Math.floor(lx / interCell);
+    const iy = Math.floor(ly / interCell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = interGrid.get(`${ix + dx}_${iy + dy}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const it = list[i];
+          if (Math.hypot(it.x - lx, it.y - ly) < it.width * 0.56 + 10) return false;
+        }
+      }
     }
-    if (buildSpatialPointOverlap(lx, ly, 8, buildings)) return false;
+    if (buildingIndex.overlapsPoint(lx, ly, 8)) return false;
     if (overlapsRoad(lx - 3, ly - 3, 6, 6, 2)) return false;
     return true;
   };
@@ -3141,8 +3463,8 @@ export async function generateOsmWorld(
       : source === 'osm'
         ? 'OpenStreetMap'
         : 'OpenStreetMap + Overture Maps';
-  onProgress?.(`Загрузка дорог, домов и ландшафта из ${sourceProgressLabel}...`, 28);
-  const { elements, meta } = await fetchOverpassElements(getOsmAreaGeometry(cfg), source);
+  onProgress?.(`Загрузка дорог, домов и ландшафта из ${sourceProgressLabel}...`, 16);
+  const { elements, meta } = await fetchOverpassElements(getOsmAreaGeometry(cfg), source, onProgress);
   if (elements.length === 0) {
     throw new Error('Картографический сервис не вернул объектов для этой области. Выберите другой район.');
   }

@@ -117,7 +117,7 @@ function tilesForBbox(
   north: number,
   east: number,
   zoom: number,
-  maxTiles = 16
+  maxTiles = 64
 ): Array<{ tx: number; ty: number; z: number }> {
   const minT = latLonToTileXY(north, west, zoom);
   const maxT = latLonToTileXY(south, east, zoom);
@@ -578,8 +578,8 @@ export async function fetchOvertureBundle(params: {
   const timeoutMs = params.timeoutMs ?? 8000;
   const release = await getLatestOvertureRelease(3000);
 
-  const z14Tiles = tilesForBbox(south, west, north, east, 14, 16);
-  const z13Tiles = tilesForBbox(south, west, north, east, 13, 9);
+  const z14Tiles = tilesForBbox(south, west, north, east, 14, 64);
+  const z13Tiles = tilesForBbox(south, west, north, east, 13, 25);
 
   const padLat = Math.max(0.0008, (north - south) * 0.15);
   const padLon = Math.max(0.0012, (east - west) * 0.15);
@@ -768,7 +768,7 @@ export async function fetchOvertureBundle(params: {
     }
   }
   parsedPois.sort((a, b) => b.confidence - a.confidence);
-  for (const poi of parsedPois.slice(0, 120)) {
+  for (const poi of parsedPois.slice(0, 300)) {
     places.push({
       type: 'node',
       id: hashStringToId(`ovp_${poi.overtureId}`, true),
