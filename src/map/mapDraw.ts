@@ -529,6 +529,13 @@ function drawMapAreasOnMap(ctx: CanvasRenderingContext2D, world: GameWorld, px: 
         ctx.lineWidth = Math.max(1.2, 1.2 * px);
         ctx.stroke();
         break;
+      case 'water_works':
+        ctx.fillStyle = 'rgba(24,78,104,0.62)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56,189,248,0.72)';
+        ctx.lineWidth = Math.max(1.2, 1.4 * px);
+        ctx.stroke();
+        break;
     }
   }
 }
@@ -564,6 +571,49 @@ export function drawPowerLines(ctx: CanvasRenderingContext2D, world: GameWorld, 
       ctx.moveTo(pts[0].x, pts[0].y);
       for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y);
     }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+/** Draws water, hot-water & utility pipelines (solid surface/bridge, dashed underground) on minimap & fullscreen map. */
+export function drawWaterPipelines(ctx: CanvasRenderingContext2D, world: GameWorld, v: View, px: number) {
+  const pipes = world.waterPipelines;
+  if (!pipes || pipes.length === 0) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (let i = 0; i < pipes.length; i++) {
+    const wp = pipes[i];
+    const pts = wp.points;
+    if (!pts || pts.length < 2) continue;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let j = 0; j < pts.length; j++) {
+      const p = pts[j];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    if (maxX < v.minX || minX > v.maxX || maxY < v.minY || minY > v.maxY) continue;
+
+    const isHeat = wp.substance === 'hot_water' || wp.substance === 'steam';
+    const isSewage = wp.substance === 'sewage';
+    const isUnder = wp.kind === 'underground';
+
+    ctx.strokeStyle = isHeat
+      ? isUnder ? 'rgba(249, 115, 22, 0.45)' : 'rgba(249, 115, 22, 0.78)'
+      : isSewage
+        ? isUnder ? 'rgba(180, 128, 60, 0.42)' : 'rgba(180, 128, 60, 0.72)'
+        : isUnder ? 'rgba(56, 189, 248, 0.42)' : 'rgba(56, 189, 248, 0.80)';
+    ctx.lineWidth = wp.kind === 'overhead' ? Math.max(2.0, 1.5 * px) : Math.max(1.3, 1.0 * px);
+    ctx.setLineDash(isUnder ? [6 * Math.max(px, 1), 5 * Math.max(px, 1)] : []);
+
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y);
     ctx.stroke();
   }
   ctx.setLineDash([]);
@@ -632,6 +682,16 @@ export function drawGlyph(ctx: CanvasRenderingContext2D, key: LandmarkIconKey, s
       ctx.lineTo(-s * 0.18, s * 0.85);
       ctx.lineTo(s * 0.48, -s * 0.08);
       ctx.lineTo(-s * 0.05, -s * 0.08);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'water': {
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.85);
+      ctx.quadraticCurveTo(s * 0.72, s * 0.08, s * 0.48, s * 0.56);
+      ctx.arc(0, s * 0.34, s * 0.52, 0.25, Math.PI - 0.25, false);
+      ctx.quadraticCurveTo(-s * 0.72, s * 0.08, 0, -s * 0.85);
       ctx.closePath();
       ctx.fill();
       break;

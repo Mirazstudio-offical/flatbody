@@ -26,6 +26,7 @@ import type {
   TrainSchedule,
   Tree,
   Vehicle,
+  WaterPipeline,
   WeatherType,
 } from './types';
 import type { MapFeatures } from './mapFeatures';
@@ -51,6 +52,7 @@ export interface WorldMapSnapshot {
   pedestrianPaths: PedestrianPath[];
   mapAreas?: MapPolygonArea[];
   powerLines?: PowerLine[];
+  waterPipelines?: WaterPipeline[];
   guardrails?: GuardrailSegment[];
   gasPumps?: GasPumpDispenser[];
   railwayTracks?: RailwayTrackSegment[];
@@ -132,6 +134,7 @@ export function extractWorldMapSnapshot(world: GameWorld): WorldMapSnapshot {
     pedestrianPaths: Array.isArray(world.pedestrianPaths) ? world.pedestrianPaths : [],
     mapAreas: Array.isArray(world.mapAreas) ? world.mapAreas : [],
     powerLines: Array.isArray(world.powerLines) ? world.powerLines : [],
+    waterPipelines: Array.isArray(world.waterPipelines) ? world.waterPipelines : [],
     guardrails: Array.isArray(world.guardrails) ? world.guardrails : [],
     gasPumps: Array.isArray(world.gasPumps) ? world.gasPumps : [],
     railwayTracks: Array.isArray(world.railwayTracks) ? world.railwayTracks : [],

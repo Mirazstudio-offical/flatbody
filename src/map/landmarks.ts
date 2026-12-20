@@ -6,7 +6,7 @@ import type { MapMarkerGroup } from './mapTheme';
 
 export type LandmarkIconKey =
   | 'car' | 'hospital' | 'police' | 'fire' | 'mall' | 'garage' | 'fuel' | 'food'
-  | 'pharmacy' | 'nature' | 'mountain' | 'industrial' | 'agency' | 'train' | 'power' | 'spawn';
+  | 'pharmacy' | 'nature' | 'mountain' | 'industrial' | 'agency' | 'train' | 'power' | 'water' | 'spawn';
 
 export interface Landmark {
   id: string;
@@ -21,7 +21,7 @@ export interface Landmark {
 
 const KNOWN_ICONS: LandmarkIconKey[] = [
   'car', 'hospital', 'police', 'fire', 'mall', 'garage', 'fuel', 'food',
-  'pharmacy', 'nature', 'mountain', 'industrial', 'agency', 'train', 'power', 'spawn'
+  'pharmacy', 'nature', 'mountain', 'industrial', 'agency', 'train', 'power', 'water', 'spawn'
 ];
 const KNOWN_GROUPS: MapMarkerGroup[] = ['spawns', 'gas_stations', 'services', 'shops', 'nature', 'industrial'];
 

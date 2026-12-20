@@ -38,6 +38,8 @@ export function getPropRenderScale(type: string): { sx: number; sy: number } {
     case 'industrial_sign':
     case 'village_sign': return { sx: 0.80, sy: 0.80 };
     case 'woodpile': return { sx: 0.85, sy: 0.85 };
+    case 'water_standpipe': return { sx: 0.78, sy: 0.78 };
+    case 'pipeline_valve': return { sx: 0.88, sy: 0.88 };
     default: return { sx: 1.0, sy: 1.0 };
   }
 }
@@ -718,12 +720,14 @@ export function renderPropManhole(ctx: CanvasRenderingContext2D, _prop: StreetPr
   ctx.fillRect(-0.8, -4.6, 1.6, 0.9);
   ctx.fillRect(-0.8, 3.7, 1.6, 0.9);
 
-  // Center utility monogram letter ("К" for канализация)
-  ctx.fillStyle = '#cbd5e1';
+  // Center utility monogram letter ("К" канализация, "В" водопровод, "Т" теплосеть)
+  const mhSub = _prop.pipelineSubstance;
+  const mhGlyph = mhSub === 'hot_water' || mhSub === 'steam' ? 'Т' : mhSub === 'water' || mhSub === 'coolant' ? 'В' : 'К';
+  ctx.fillStyle = mhSub === 'water' || mhSub === 'coolant' ? '#7dd3fc' : mhSub === 'hot_water' || mhSub === 'steam' ? '#fdba74' : '#cbd5e1';
   ctx.font = 'bold 3.2px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('К', 0, 0.2);
+  ctx.fillText(mhGlyph, 0, 0.2);
 }
 
 // --- 9. DRAIN GRATE (ЛИВНЕВАЯ РЕШЁТКА) ---
@@ -1773,6 +1777,18 @@ export function renderStreetProp(ctx: CanvasRenderingContext2D, prop: StreetProp
       break;
     case 'industrial_pipe':
       renderPropIndustrialPipe(ctx, prop);
+      break;
+    case 'pipeline_support':
+      renderPropPipelineSupport(ctx, prop);
+      break;
+    case 'pipeline_valve':
+      renderPropPipelineValve(ctx, prop);
+      break;
+    case 'water_standpipe':
+      renderPropWaterStandpipe(ctx, prop);
+      break;
+    case 'water_tower':
+      renderPropWaterTowerBase(ctx, prop);
       break;
     case 'industrial_gate':
       renderPropIndustrialGate(ctx, prop);
@@ -3304,6 +3320,303 @@ export function renderPropIndustrialPipe(ctx: CanvasRenderingContext2D, _prop: S
   ctx.moveTo(hx + 11, -5.5);
   ctx.lineTo(hx + 12, -6.5);
   ctx.stroke();
+}
+
+export function renderPropPipelineSupport(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  const sub = prop.pipelineSubstance || 'water';
+  const bandCol =
+    sub === 'hot_water' || sub === 'steam'
+      ? '#ea580c'
+      : sub === 'coolant'
+        ? '#0d9488'
+        : sub === 'sewage'
+          ? '#854d0e'
+          : '#0284c7';
+  const isPortal = prop.variant === 1;
+
+  if (isPortal) {
+    const halfSpan = Math.max(11, Math.min(24, (prop.pipeSpanWidth ?? 22) * 0.5));
+    // Ground shadows for flanking gantry columns
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+    ctx.fillRect(-2.5, -halfSpan - 3.5, 8, 7.5);
+    ctx.fillRect(-2.5, halfSpan - 3.0, 8, 7.5);
+    ctx.fillRect(-1.5, -halfSpan, 6.5, halfSpan * 2);
+
+    // Concrete pier footings & steel baseplates
+    for (const side of [-1, 1]) {
+      const cy = side * halfSpan;
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(-4.2, cy - 3.8, 8.4, 7.6);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 0.7;
+      ctx.strokeRect(-4.2, cy - 3.8, 8.4, 7.6);
+      // Yellow/black safety column cap
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(-2.8, cy - 2.6, 5.6, 5.2);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-1.4, cy - 1.4, 2.8, 2.8);
+    }
+
+    // Steel truss tie-beam bridging across the corridor
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-2.2, -halfSpan + 2, 4.4, halfSpan * 2 - 4);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(-2.2, -halfSpan + 2, 4.4, halfSpan * 2 - 4);
+
+    // Central pipe saddle clamp + substance ring marker
+    ctx.fillStyle = bandCol;
+    ctx.fillRect(-2.8, -4.5, 5.6, 9);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-3.1, -5.0, 1.4, 10);
+    ctx.fillRect(1.7, -5.0, 1.4, 10);
+  } else {
+    // Ground precast concrete sleeper pedestal (железобетонная опора П-типа)
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fillRect(-3.5, -10.5, 9.5, 22.5);
+
+    // Concrete saddle base
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(-4.2, -10, 8.4, 20);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-3.4, -9.2, 3.0, 18.4);
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(-4.2, -10, 8.4, 20);
+
+    // Sliding steel saddle plate + dual U-bolts
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-2.2, -7.5, 4.4, 15);
+    ctx.fillStyle = bandCol;
+    ctx.fillRect(-1.5, -6.2, 3.0, 12.4);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(-2.8, -5.5, 1.0, 2.2);
+    ctx.fillRect(1.8, -5.5, 1.0, 2.2);
+    ctx.fillRect(-2.8, 3.3, 1.0, 2.2);
+    ctx.fillRect(1.8, 3.3, 1.0, 2.2);
+  }
+}
+
+export function renderPropPipelineValve(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  const sub = prop.pipelineSubstance || 'water';
+  const valveCol =
+    sub === 'hot_water' || sub === 'steam'
+      ? '#ea580c'
+      : sub === 'coolant'
+        ? '#0d9488'
+        : sub === 'sewage'
+          ? '#854d0e'
+          : '#0284c7';
+  const wheelCol = sub === 'water' || sub === 'coolant' ? '#dc2626' : '#facc15';
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+  ctx.fillRect(-10.5, -9.5, 23, 21);
+
+  // Concrete valve chamber curb (колодец задвижки)
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(-11, -10, 22, 20);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.0;
+  ctx.strokeRect(-11, -10, 22, 20);
+
+  // Recessed steel checker-plate pit interior
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-8.5, -7.5, 17, 15);
+
+  // Pipe stub through-line & heavy bolted flanges
+  ctx.fillStyle = valveCol;
+  ctx.fillRect(-10.5, -3.0, 21, 6.0);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.fillRect(-10.5, -2.4, 21, 1.4);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-6.8, -4.6, 2.2, 9.2);
+  ctx.fillRect(4.6, -4.6, 2.2, 9.2);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 0.6;
+  ctx.strokeRect(-6.8, -4.6, 2.2, 9.2);
+  ctx.strokeRect(4.6, -4.6, 2.2, 9.2);
+
+  // Gate valve bonnet housing
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.arc(0, 0, 4.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+
+  // Spoked handwheel (штурвал задвижки)
+  ctx.strokeStyle = wheelCol;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.8, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(-3.4, 0);
+  ctx.lineTo(3.4, 0);
+  ctx.moveTo(0, -3.4);
+  ctx.lineTo(0, 3.4);
+  ctx.stroke();
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.arc(0, 0, 1.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Brass pressure gauge dial
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(6.5, -5.2, 2.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ca8a04';
+  ctx.lineWidth = 0.75;
+  ctx.stroke();
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  ctx.moveTo(6.5, -5.2);
+  ctx.lineTo(7.4, -6.1);
+  ctx.stroke();
+}
+
+export function renderPropWaterStandpipe(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  if (prop.isBroken) {
+    // Active broken standpipe leaking puddle + sheared column
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(2, 1, 16, 13, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // Sheared base flange
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    // Foaming pressurized core fountain
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Toppled column body lying nearby
+    ctx.save();
+    ctx.translate(4, 2);
+    ctx.rotate(0.65);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+    ctx.fillRect(0, -1.5, 13, 4.8);
+    ctx.fillStyle = '#0369a1';
+    ctx.fillRect(0, -2.1, 12.5, 4.2);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(10.5, -1.2, 3.0, 2.4);
+    ctx.restore();
+    return;
+  }
+
+  // Concrete splash apron + recessed drain grille under spout
+  ctx.fillStyle = '#64748b';
+  ctx.beginPath();
+  ctx.ellipse(1.5, 0, 9.5, 8.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+
+  // Slotted metal drip grate directly beneath spout (+X)
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(3.2, -3.4, 5.2, 6.8);
+  ctx.fillStyle = '#475569';
+  for (let gy = -2.4; gy <= 2.4; gy += 1.6) {
+    ctx.fillRect(3.8, gy - 0.35, 4.0, 0.7);
+  }
+
+  // Shadow of standpipe column
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  ctx.beginPath();
+  ctx.ellipse(1.6, 2.0, 5.2, 5.0, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hexagonal bolted mounting flange
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.arc(0, 0, 4.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Classic Soviet / municipal painted column housing (#0369a1 / #0f766e)
+  ctx.fillStyle = '#0369a1';
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.arc(-0.9, -0.9, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Top dome cap & inspection bolts
+  ctx.fillStyle = '#0c4a6e';
+  ctx.beginPath();
+  ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Curved steel spout toward +X
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(2.0, -1.0, 5.0, 2.0);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(6.2, -1.2, 1.4, 2.4);
+
+  // Side counterweighted pump lever arm (-Y)
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-1.2, -6.4, 2.2, 4.4);
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.arc(-0.1, -6.6, 1.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+export function renderPropWaterTowerBase(ctx: CanvasRenderingContext2D, _prop: StreetProp) {
+  // Apron shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+  ctx.beginPath();
+  ctx.arc(4, 5, 19.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Concrete circular footing slab
+  ctx.fillStyle = '#64748b';
+  ctx.beginPath();
+  ctx.arc(0, 0, 18.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Brick/reinforced pedestal wall base
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.0;
+  ctx.stroke();
+
+  // Vertical insulated main riser + valve box beside footing
+  ctx.fillStyle = '#0284c7';
+  ctx.beginPath();
+  ctx.arc(10.5, 8.0, 3.0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+
+  // Steel maintenance doorway threshold
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(-4.5, 12.2, 9.0, 4.2);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 0.7;
+  ctx.strokeRect(-4.5, 12.2, 9.0, 4.2);
 }
 
 // --- VILLAGE & ATMOSPHERIC STEPPE PROPS ---
@@ -5845,6 +6158,73 @@ export function renderTallStreetProp(
     ctx.stroke();
 
     ctx.restore();
+  } else if (prop.type === 'water_tower') {
+    // WATER TOWER UPPER RESERVOIR TURRET & CONICAL ROOF (Водонапорная башня)
+    const tankR = 18.2;
+    const now = nowMs ?? Date.now();
+
+    // Steel balcony catwalk grating ring + safety railing
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, tankR + 2.4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, tankR + 3.1, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Cylindrical steel/timber-clad upper tank drum
+    ctx.fillStyle = '#64748b';
+    ctx.beginPath();
+    ctx.arc(0, 0, tankR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Faceted 12-panel conical sheet-metal roof shaded toward top-left
+    const panels = 12;
+    for (let pi = 0; pi < panels; pi++) {
+      const a0 = (pi / panels) * Math.PI * 2;
+      const a1 = ((pi + 1) / panels) * Math.PI * 2;
+      const midA = (a0 + a1) * 0.5;
+      const shade = (Math.cos(midA + Math.PI * 0.75) + 1) * 0.5;
+      ctx.fillStyle = shade > 0.55 ? '#94a3b8' : shade > 0.28 ? '#64748b' : '#475569';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a0) * tankR, Math.sin(a0) * tankR);
+      ctx.lineTo(Math.cos(a1) * tankR, Math.sin(a1) * tankR);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.42)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
+
+    // Blue municipal water ring stripe around eaves
+    ctx.strokeStyle = '#0284c7';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, tankR - 1.2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Roof vent cupola lantern
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // Aviation warning strobe on finial
+    const strobeOn = Math.sin(now * 0.004 + prop.x * 0.13) > 0.35;
+    ctx.fillStyle = strobeOn ? '#ef4444' : '#7f1d1d';
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 

@@ -1146,6 +1146,7 @@ function renderStreetPropShadows(
       prop.type === 'shipping_container' ||
       prop.type === 'industrial_tank' ||
       prop.type === 'silo_tank' ||
+      prop.type === 'water_tower' ||
       prop.type === 'industrial_floodlight' ||
       prop.type === 'railway_catenary_mast' ||
       prop.type === 'railway_signal';
@@ -1337,6 +1338,47 @@ function renderStreetPropShadows(
         const z = prop.type === 'silo_tank' ? 64 : 42;
         extrudeCylinderShadow(sCtx, prop.x, prop.y, r, 0, z, sunState);
         queueEraseCircle(prop.x, prop.y, r * 0.9);
+        break;
+      }
+      case 'water_tower': {
+        extrudeCylinderShadow(sCtx, prop.x, prop.y, 10.6, 0, 108, sunState);
+        extrudeCylinderShadow(sCtx, prop.x, prop.y, 18.4, 72, 126, sunState);
+        extrudeCylinderShadow(sCtx, prop.x, prop.y, 4.2, 126, 138, sunState);
+        queueEraseCircle(prop.x, prop.y, 10.2);
+        break;
+      }
+      case 'pipeline_support': {
+        if (prop.variant === 1) {
+          const sx = Math.sin(angle);
+          const cx = Math.cos(angle);
+          for (const side of [-10.5, 10.5]) {
+            extrudeRotatedRectShadow(
+              sCtx,
+              prop.x - sx * side,
+              prop.y + cx * side,
+              5.2,
+              3.6,
+              angle,
+              0,
+              48,
+              sunState
+            );
+          }
+        } else {
+          extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 7.2, 20, angle, 0, 10, sunState);
+          queueEraseRotRect(prop.x, prop.y, 7.2, 20, angle);
+        }
+        break;
+      }
+      case 'pipeline_valve': {
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 16, 16, angle, 0, 9, sunState);
+        extrudeCylinderShadow(sCtx, prop.x, prop.y, 3.6, 9, 13, sunState);
+        queueEraseRotRect(prop.x, prop.y, 16, 16, angle);
+        break;
+      }
+      case 'water_standpipe': {
+        extrudeCylinderShadow(sCtx, prop.x, prop.y, 2.5, 0, 15, sunState);
+        queueEraseCircle(prop.x, prop.y, 2.2);
         break;
       }
       case 'concrete_fence_po2':

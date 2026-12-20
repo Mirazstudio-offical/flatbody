@@ -509,15 +509,24 @@ export function updateWaterHosePhysics(player: Player, world: GameWorld, dt: num
           }
         }
 
-        // 4. Check if intake bell is placed over a sewer manhole, storm drain grate, or village well
+        // 4. Check if intake bell is placed over a sewer manhole, storm drain grate, village well, or street water standpipe
         if (!foundRealLiquidSource && world.props) {
           for (const prop of world.props) {
-            if (prop.type === 'manhole' || prop.type === 'drain_grate' || prop.type === 'village_well') {
+            if (
+              prop.type === 'manhole' ||
+              prop.type === 'drain_grate' ||
+              prop.type === 'village_well' ||
+              prop.type === 'water_standpipe'
+            ) {
               const dProp = Math.hypot(prop.x - intakeX, prop.y - intakeY);
               if (dProp <= suctionRadius + 16) {
                 foundRealLiquidSource = true;
                 suckedLiters += (11.0 + suctionPower * 9.5) * dt;
-                if (prop.type === 'village_well') {
+                const isCleanWater =
+                  prop.type === 'village_well' ||
+                  prop.type === 'water_standpipe' ||
+                  (prop.type === 'manhole' && (prop.pipelineSubstance === 'water' || prop.pipelineSubstance === 'hot_water'));
+                if (isCleanWater) {
                   suckedType = 'water';
                   suckedColor = '#0284c7';
                 } else {

@@ -2514,6 +2514,36 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
         anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
         massKg: 9500, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
       };
+    case 'pipeline_support':
+      return {
+        shape: 'box', halfWidth: 3.6, halfHeight: prop.variant === 1 ? 11.5 : 9.5, resistance: 10.0, isIndestructible: true,
+        displayNameRu: prop.variant === 1 ? 'опора эстакады трубопровода' : 'опора водопровода',
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 8500, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'pipeline_valve':
+      return {
+        shape: 'box', halfWidth: 7.5, halfHeight: 7.5, resistance: 10.0, isIndestructible: true,
+        displayNameRu: 'задвижка водопровода',
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 6500, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'water_tower':
+      return {
+        shape: 'circle', radius: 11.5, resistance: 10.0, isIndestructible: true,
+        displayNameRu: 'водонапорная башня',
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 48000, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'water_standpipe':
+      return {
+        shape: 'circle', radius: 2.6, resistance: 0.34, displayNameRu: 'водоразборная колонка',
+        anchorType: prop.isBroken ? 'movable_rigid' : 'ground_anchored',
+        postBreakMode: 'detach_body',
+        massKg: 115, frictionStatic: 0.65, frictionKinetic: 0.72,
+        yieldEnergy: 2.8e6, breakEnergy: 8.2e6,
+        isWalkableWhenBroken: false
+      };
     case 'fence_wood_vertical':
       return {
         shape: 'box', halfWidth: 18, halfHeight: 3.5, resistance: 0.30, displayNameRu: 'деревянный штакетник',
@@ -16842,8 +16872,8 @@ export function stepWorldPropsAndGuardrails(
         registerSoftBodyImpactContext(veh, hitbox.displayNameRu);
       }
 
-      if (prop.type === 'hydrant') {
-        prop.waterFountainTimer = 35;
+      if (prop.type === 'hydrant' || prop.type === 'water_standpipe') {
+        prop.waterFountainTimer = prop.type === 'hydrant' ? 35 : 22;
         activeDynamicProps.add(prop);
         sound.playWaterSpray({ x: prop.x, y: prop.y });
         const pipeX = prop.originX ?? prop.x;
@@ -16852,8 +16882,8 @@ export function stepWorldPropsAndGuardrails(
           id: `puddle_hydrant_${Date.now()}`,
           x: pipeX,
           y: pipeY,
-          radiusX: 25,
-          radiusY: 18,
+          radiusX: prop.type === 'hydrant' ? 25 : 18,
+          radiusY: prop.type === 'hydrant' ? 18 : 13,
           angle: 0,
           rippleTimer: 0
         });
@@ -16864,6 +16894,7 @@ export function stepWorldPropsAndGuardrails(
       let debrisSubtype: 'plastic_chunk' | 'metal_flake' | 'concrete_chip' | 'wood_splinter' = 'plastic_chunk';
 
       if (prop.type === 'hydrant') { debrisColor = '#ef4444'; debrisCount = 7; debrisSubtype = 'metal_flake'; }
+      else if (prop.type === 'water_standpipe') { debrisColor = '#0284c7'; debrisCount = 6; debrisSubtype = 'metal_flake'; }
       else if (prop.type === 'bench') { debrisColor = '#b45309'; debrisCount = 8; debrisSubtype = 'wood_splinter'; }
       else if (prop.type === 'bus_stop') { debrisColor = '#94a3b8'; debrisCount = 8; debrisSubtype = 'metal_flake'; }
       else if (prop.type === 'dumpster') {

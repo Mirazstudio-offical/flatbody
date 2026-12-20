@@ -94,6 +94,8 @@ export interface OvertureBundle {
   barriers: OverpassCompatElement[];
   powerLines: OverpassCompatElement[];
   powerAreas: OverpassCompatElement[];
+  waterPipelines: OverpassCompatElement[];
+  waterAreas: OverpassCompatElement[];
   infraNodes: OverpassCompatElement[];
 }
 
@@ -915,6 +917,8 @@ export async function fetchOvertureBundle(params: {
   const bestBarrierById = new Map<string, { lenApprox: number; coords: OvertureGeomPt[]; tags: Record<string, string>; osmWayIds: number[]; osmRelIds: number[] }>();
   const bestPowerLineById = new Map<string, { overtureId: string; lenApprox: number; coords: OvertureGeomPt[]; tags: Record<string, string>; osmWayIds: number[]; osmRelIds: number[] }>();
   const bestPowerAreaById = new Map<string, OvertureParsedGreen>();
+  const bestWaterPipeById = new Map<string, { overtureId: string; lenApprox: number; coords: OvertureGeomPt[]; tags: Record<string, string>; osmWayIds: number[]; osmRelIds: number[] }>();
+  const bestWaterAreaById = new Map<string, OvertureParsedGreen>();
   const parkingNodes: Array<{ el: OverpassCompatElement; osmRefs: { wayIds: number[]; relIds: number[] } }> = [];
   const infraNodes: OverpassCompatElement[] = [];
   const seenInfraIds = new Set<string>();
@@ -1154,17 +1158,27 @@ export async function fetchOvertureBundle(params: {
       }
     }
 
-    // 4c. Infrastructure polygons (parking lots, railway platforms, fountains, closed fences), barrier lines, and points
+    // 4c. Infrastructure polygons (parking lots, railway platforms, fountains, closed fences, power & water utilities), lines, and points
     const infra = tile.vt.layers.infrastructure;
     if (infra) {
+      const NON_WATER_SUBSTANCES = new Set([
+        'gas', 'natural_gas', 'oil', 'fuel', 'petroleum', 'lpg', 'lng', 'cng',
+        'hydrogen', 'nitrogen', 'oxygen', 'chemical', 'ammonia', 'chlorine',
+        'slurry', 'compressed_air', 'brine', 'heat_pump_brine',
+      ]);
       for (let i = 0; i < infra.length; i++) {
         const f = infra.feature(i);
         const props = f.properties;
-        if (props.is_underground === true) continue;
         const iid = String(props.id || `${tile.tx}_${tile.ty}_${i}`);
         const srcTags = safeParseJson<Record<string, string>>(props.source_tags);
         const subtype = String(props.subtype || '');
         const cls = String(props.class || '');
+        const isUndergroundPipe =
+          props.is_underground === true &&
+          subtype === 'utility' &&
+          (cls === 'pipeline' || srcTags?.man_made === 'pipeline');
+        const isManholeFeature = subtype === 'manhole' || srcTags?.man_made === 'manhole';
+        if (props.is_underground === true && !isUndergroundPipe && !isManholeFeature) continue;
         const name = extractName(props);
         const osmRefs = extractOsmRefsFromSources(props.sources);
         const geo = f.toGeoJSON(tile.tx, tile.ty, tile.z).geometry;
@@ -1297,6 +1311,58 @@ export async function fetchOvertureBundle(params: {
             }
           }
 
+          const rawManMade = srcTags?.man_made || '';
+          const rawSub = (srcTags?.substance || srcTags?.content || '').toLowerCase();
+          const isWaterFacilityPoly =
+            cls === 'water_works' ||
+            rawManMade === 'water_works' ||
+            cls === 'pumping_station' ||
+            rawManMade === 'pumping_station' ||
+            cls === 'reservoir_covered' ||
+            rawManMade === 'reservoir_covered' ||
+            cls === 'wastewater_plant' ||
+            rawManMade === 'wastewater_plant' ||
+            cls === 'water_tower' ||
+            rawManMade === 'water_tower' ||
+            ((cls === 'storage_tank' || rawManMade === 'storage_tank') &&
+              !NON_WATER_SUBSTANCES.has(rawSub));
+          if (isWaterFacilityPoly && srcTags?.location !== 'underground') {
+            const waTags: Record<string, string> = {
+              man_made:
+                rawManMade ||
+                (cls === 'water_works' ||
+                cls === 'pumping_station' ||
+                cls === 'reservoir_covered' ||
+                cls === 'wastewater_plant' ||
+                cls === 'water_tower' ||
+                cls === 'storage_tank'
+                  ? cls
+                  : 'water_works'),
+            };
+            if (srcTags?.substance) waTags.substance = srcTags.substance;
+            if (srcTags?.content) waTags.content = srcTags.content;
+            if (srcTags?.building) waTags.building = srcTags.building;
+            if (name) waTags.name = name;
+            for (let ri = 0; ri < rings.length; ri++) {
+              const ring = rings[ri];
+              if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
+              const areaApprox = ringAreaDegSq(ring);
+              const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+              const prev = bestWaterAreaById.get(key);
+              if (!prev || prev.areaApprox < areaApprox) {
+                bestWaterAreaById.set(key, {
+                  overtureId: key,
+                  areaApprox,
+                  ring,
+                  tags: waTags,
+                  osmWayIds: osmRefs.wayIds,
+                  osmRelIds: osmRefs.relIds,
+                });
+              }
+            }
+            continue;
+          }
+
           const barrierPolyType =
             srcTags?.barrier ||
             (cls === 'fence' || cls === 'wall' || cls === 'retaining_wall' || cls === 'guard_rail' ? cls : '');
@@ -1370,6 +1436,42 @@ export async function fetchOvertureBundle(params: {
               }
               continue;
             }
+          }
+
+          if ((subtype === 'utility' && cls === 'pipeline') || srcTags?.man_made === 'pipeline') {
+            const rawSub = (srcTags?.substance || srcTags?.content || '').toLowerCase();
+            if (rawSub && NON_WATER_SUBSTANCES.has(rawSub)) {
+              continue;
+            }
+            const pipeTags: Record<string, string> = { man_made: 'pipeline' };
+            if (srcTags?.substance) pipeTags.substance = srcTags.substance;
+            if (srcTags?.content) pipeTags.content = srcTags.content;
+            if (srcTags?.location) pipeTags.location = srcTags.location;
+            else if (props.is_underground === true) pipeTags.location = 'underground';
+            if (srcTags?.count) pipeTags.count = srcTags.count;
+            if (srcTags?.diameter) pipeTags.diameter = srcTags.diameter;
+            if (srcTags?.layer) pipeTags.layer = srcTags.layer;
+            if (srcTags?.usage) pipeTags.usage = srcTags.usage;
+            if (name) pipeTags.name = name;
+            const lines = featureLinesToLatLon(f, tile.tx, tile.ty, tile.z);
+            for (let li = 0; li < lines.length; li++) {
+              const coords = lines[li];
+              if (!coordsBboxOverlaps(coords, pSouth, pWest, pNorth, pEast)) continue;
+              const lenApprox = lineLengthDeg(coords);
+              const key = lines.length > 1 ? `${iid}_${li}` : iid;
+              const prev = bestWaterPipeById.get(key);
+              if (!prev || prev.lenApprox < lenApprox) {
+                bestWaterPipeById.set(key, {
+                  overtureId: key,
+                  lenApprox,
+                  coords,
+                  tags: pipeTags,
+                  osmWayIds: osmRefs.wayIds,
+                  osmRelIds: osmRefs.relIds,
+                });
+              }
+            }
+            continue;
           }
 
           const barrierType =
@@ -1455,8 +1557,39 @@ export async function fetchOvertureBundle(params: {
           if (srcTags?.['generator:source']) tags['generator:source'] = srcTags['generator:source'];
           if (srcTags?.['generator:method']) tags['generator:method'] = srcTags['generator:method'];
           if (name) tags.name = name;
-        }
-        else continue;
+        } else if (
+          isManholeFeature ||
+          cls === 'drain' ||
+          cls === 'sewer' ||
+          cls === 'manhole'
+        ) {
+          tags.man_made = 'manhole';
+          if (srcTags?.manhole) tags.manhole = srcTags.manhole;
+          else if (cls === 'drain' || cls === 'sewer') tags.manhole = cls;
+          if (srcTags?.substance) tags.substance = srcTags.substance;
+          if (srcTags?.utility) tags.utility = srcTags.utility;
+        } else if (cls === 'water_tower' || srcTags?.man_made === 'water_tower') {
+          tags.man_made = 'water_tower';
+          if (name) tags.name = name;
+        } else if (cls === 'pumping_station' || srcTags?.man_made === 'pumping_station') {
+          tags.man_made = 'pumping_station';
+          if (srcTags?.substance) tags.substance = srcTags.substance;
+          if (name) tags.name = name;
+        } else if (cls === 'water_works' || srcTags?.man_made === 'water_works') {
+          tags.man_made = 'water_works';
+          if (name) tags.name = name;
+        } else if (cls === 'drinking_water' || srcTags?.amenity === 'drinking_water' || srcTags?.amenity === 'water_point') {
+          tags.amenity = srcTags?.amenity === 'water_point' ? 'water_point' : 'drinking_water';
+        } else if (srcTags?.man_made === 'water_tap' || cls === 'water_tap') {
+          tags.man_made = 'water_tap';
+        } else if (srcTags?.man_made === 'water_well' || cls === 'water_well') {
+          tags.man_made = 'water_well';
+        } else if (srcTags?.pipeline === 'valve' || cls === 'valve') {
+          const rawSub = (srcTags?.substance || '').toLowerCase();
+          if (rawSub && NON_WATER_SUBSTANCES.has(rawSub)) continue;
+          tags.pipeline = 'valve';
+          if (srcTags?.substance) tags.substance = srcTags.substance;
+        } else continue;
 
         seenInfraIds.add(iid);
         infraNodes.push({
@@ -1564,6 +1697,23 @@ export async function fetchOvertureBundle(params: {
     powerAreas.push({ type: 'way', id, tags: pa.tags, geometry: pa.ring });
   }
 
+  const waterPipelines: OverpassCompatElement[] = [];
+  for (const wp of bestWaterPipeById.values()) {
+    const id = hashStringToId(`ovwp_${wp.overtureId}`, true);
+    if (wp.osmWayIds.length || wp.osmRelIds.length) {
+      elementOsmRefs.set(id, { wayIds: wp.osmWayIds, relIds: wp.osmRelIds });
+    }
+    waterPipelines.push({ type: 'way', id, tags: wp.tags, geometry: wp.coords });
+  }
+  const waterAreas: OverpassCompatElement[] = [];
+  for (const wa of bestWaterAreaById.values()) {
+    const id = hashStringToId(`ovwa_${wa.overtureId}`, true);
+    if (wa.osmWayIds?.length || wa.osmRelIds?.length) {
+      elementOsmRefs.set(id, { wayIds: wa.osmWayIds || [], relIds: wa.osmRelIds || [] });
+    }
+    waterAreas.push({ type: 'way', id, tags: wa.tags, geometry: wa.ring });
+  }
+
   return {
     release,
     osmBuildingEnrichments,
@@ -1586,27 +1736,31 @@ export async function fetchOvertureBundle(params: {
     barriers,
     powerLines,
     powerAreas,
+    waterPipelines,
+    waterAreas,
     infraNodes,
   };
 }
 
 export function buildStandaloneOvertureElements(bundle: OvertureBundle): OverpassCompatElement[] {
   return [
-    ...bundle.roadsAndRails,
-    ...bundle.waters,
-    ...bundle.landZones,
-    ...bundle.greens,
-    ...bundle.parkings,
-    ...bundle.platforms,
-    ...bundle.fountains,
-    ...bundle.powerAreas,
-    ...bundle.buildings,
-    ...bundle.buildingParts,
-    ...bundle.barriers,
-    ...bundle.powerLines,
-    ...bundle.treeRows,
-    ...bundle.infraNodes,
-    ...bundle.places,
+    ...(bundle.roadsAndRails || []),
+    ...(bundle.waters || []),
+    ...(bundle.landZones || []),
+    ...(bundle.greens || []),
+    ...(bundle.parkings || []),
+    ...(bundle.platforms || []),
+    ...(bundle.fountains || []),
+    ...(bundle.powerAreas || []),
+    ...(bundle.waterAreas || []),
+    ...(bundle.buildings || []),
+    ...(bundle.buildingParts || []),
+    ...(bundle.barriers || []),
+    ...(bundle.powerLines || []),
+    ...(bundle.waterPipelines || []),
+    ...(bundle.treeRows || []),
+    ...(bundle.infraNodes || []),
+    ...(bundle.places || []),
   ];
 }
 
@@ -1691,8 +1845,11 @@ export function enrichOsmElementsWithOverture(
   const osmTreeRowBoxes: LatLonBoxSummary[] = [];
   const osmPowerLineBoxes: LatLonBoxSummary[] = [];
   const osmPowerAreaBoxes: LatLonBoxSummary[] = [];
+  const osmWaterPipeBoxes: LatLonBoxSummary[] = [];
+  const osmWaterAreaBoxes: LatLonBoxSummary[] = [];
   const osmTreePts: Array<{ lat: number; lon: number }> = [];
   const osmPowerPts: Array<{ lat: number; lon: number }> = [];
+  const osmWaterInfraPts: Array<{ lat: number; lon: number }> = [];
 
   const applyMetaToBuildingTags = (tags: Record<string, string>, meta: OvertureBuildingMeta): { tags: Record<string, string>; changed: boolean } => {
     const nextTags = { ...tags };
@@ -1765,6 +1922,20 @@ export function enrichOsmElementsWithOverture(
       }
       if (tags.power) {
         osmPowerPts.push({ lat: el.lat, lon: el.lon });
+      }
+      if (
+        tags.man_made === 'manhole' ||
+        tags.man_made === 'water_tower' ||
+        tags.man_made === 'pumping_station' ||
+        tags.man_made === 'water_works' ||
+        tags.man_made === 'water_tap' ||
+        tags.man_made === 'water_well' ||
+        tags.pipeline === 'valve' ||
+        tags.emergency === 'fire_hydrant' ||
+        tags.amenity === 'water_point' ||
+        tags.amenity === 'drinking_water'
+      ) {
+        osmWaterInfraPts.push({ lat: el.lat, lon: el.lon });
       }
       if (tags.amenity === 'fountain') {
         osmFountainBoxes.push({ minLat: el.lat, maxLat: el.lat, minLon: el.lon, maxLon: el.lon, cLat: el.lat, cLon: el.lon });
@@ -1842,6 +2013,19 @@ export function enrichOsmElementsWithOverture(
       ) {
         const b = summarizeElementBox(el);
         if (b) osmPowerAreaBoxes.push(b);
+      } else if (tags.man_made === 'pipeline') {
+        const b = summarizeElementBox(el);
+        if (b) osmWaterPipeBoxes.push(b);
+      } else if (
+        tags.man_made === 'water_works' ||
+        tags.man_made === 'pumping_station' ||
+        tags.man_made === 'reservoir_covered' ||
+        tags.man_made === 'storage_tank' ||
+        tags.man_made === 'wastewater_plant' ||
+        tags.man_made === 'water_tower'
+      ) {
+        const b = summarizeElementBox(el);
+        if (b) osmWaterAreaBoxes.push(b);
       }
     }
 
@@ -1967,8 +2151,14 @@ export function enrichOsmElementsWithOverture(
   for (const pl of bundle.powerLines) {
     if (!isOvertureFeatureDup(pl, osmPowerLineBoxes, true)) out.push(pl);
   }
+  for (const wa of bundle.waterAreas) {
+    if (!isOvertureFeatureDup(wa, osmWaterAreaBoxes)) out.push(wa);
+  }
+  for (const wp of bundle.waterPipelines) {
+    if (!isOvertureFeatureDup(wp, osmWaterPipeBoxes, true)) out.push(wp);
+  }
 
-  // Fill missing individual trees and power nodes from Overture when OSM didn't map them
+  // Fill missing individual trees, power nodes, and water utility nodes from Overture when OSM didn't map them
   const treeCells = new Set<string>();
   for (const tp of osmTreePts) {
     treeCells.add(`${Math.round(tp.lat * 10000)}_${Math.round(tp.lon * 7000)}`);
@@ -1977,6 +2167,10 @@ export function enrichOsmElementsWithOverture(
   for (const pp of osmPowerPts) {
     powerCells.add(`${Math.round(pp.lat * 9000)}_${Math.round(pp.lon * 6000)}`);
   }
+  const waterNodeCells = new Set<string>();
+  for (const wp of osmWaterInfraPts) {
+    waterNodeCells.add(`${Math.round(wp.lat * 9000)}_${Math.round(wp.lon * 6000)}`);
+  }
   let addedOvertureTrees = 0;
   for (const node of bundle.infraNodes) {
     if (typeof node.lat !== 'number' || typeof node.lon !== 'number') continue;
@@ -1984,6 +2178,19 @@ export function enrichOsmElementsWithOverture(
       const pk = `${Math.round(node.lat * 9000)}_${Math.round(node.lon * 6000)}`;
       if (powerCells.has(pk)) continue;
       powerCells.add(pk);
+      out.push(node);
+      continue;
+    }
+    if (
+      node.tags?.man_made ||
+      node.tags?.pipeline ||
+      node.tags?.emergency === 'fire_hydrant' ||
+      node.tags?.amenity === 'water_point' ||
+      node.tags?.amenity === 'drinking_water'
+    ) {
+      const wk = `${Math.round(node.lat * 9000)}_${Math.round(node.lon * 6000)}`;
+      if (waterNodeCells.has(wk)) continue;
+      waterNodeCells.add(wk);
       out.push(node);
       continue;
     }
