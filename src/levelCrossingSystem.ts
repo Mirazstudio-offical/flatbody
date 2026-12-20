@@ -12,6 +12,7 @@ export interface LevelCrossingTrackIntersection {
   x: number;
   y: number;
   angle: number;
+  trackAngle?: number;
 }
 
 export interface LevelCrossingInfo {
@@ -80,6 +81,7 @@ export function getLevelCrossings(world: GameWorld): LevelCrossingInfo[] {
     road: RoadSegment;
     track: RailwayTrackSegment;
     angle: number;
+    trackAngle: number;
   }[] = [];
 
   for (const road of roads) {
@@ -98,21 +100,29 @@ export function getLevelCrossings(world: GameWorld): LevelCrossingInfo[] {
     }
 
     for (const seg of segments) {
+      const segAngle = Math.atan2(seg.y2 - seg.y1, seg.x2 - seg.x1);
       for (const track of tracks) {
-        const pt = lineLineIntersection(
-          seg.x1, seg.y1, seg.x2, seg.y2,
-          track.x1, track.y1, track.x2, track.y2
-        );
-
-        if (pt) {
-          const segAngle = Math.atan2(seg.y2 - seg.y1, seg.x2 - seg.x1);
-          foundPoints.push({
-            x: Math.round(pt.x),
-            y: Math.round(pt.y),
-            road,
-            track,
-            angle: segAngle
-          });
+        const trackPts = track.curvePoints && track.curvePoints.length > 1
+          ? track.curvePoints
+          : [{ x: track.x1, y: track.y1 }, { x: track.x2, y: track.y2 }];
+        for (let ti = 0; ti < trackPts.length - 1; ti++) {
+          const tp1 = trackPts[ti];
+          const tp2 = trackPts[ti + 1];
+          const pt = lineLineIntersection(
+            seg.x1, seg.y1, seg.x2, seg.y2,
+            tp1.x, tp1.y, tp2.x, tp2.y
+          );
+          if (pt) {
+            const trackAngle = Math.atan2(tp2.y - tp1.y, tp2.x - tp1.x);
+            foundPoints.push({
+              x: Math.round(pt.x),
+              y: Math.round(pt.y),
+              road,
+              track,
+              angle: segAngle,
+              trackAngle,
+            });
+          }
         }
       }
     }
@@ -188,14 +198,18 @@ export function getLevelCrossings(world: GameWorld): LevelCrossingInfo[] {
       clusters.push(cluster);
     }
 
-    if (!cluster.tracksY.includes(pt.y)) {
-      cluster.tracksY.push(pt.y);
+    const isDuplicateTrackPt = cluster.tracks.some(
+      (t) => Math.hypot(t.x - pt.x, t.y - pt.y) < 18
+    );
+    if (!isDuplicateTrackPt) {
+      if (!cluster.tracksY.includes(pt.y)) cluster.tracksY.push(pt.y);
       cluster.tracks.push({
         trackId: pt.track.id,
         trackName: pt.track.name,
         x: pt.x,
         y: pt.y,
-        angle: pt.angle
+        angle: pt.angle,
+        trackAngle: pt.trackAngle,
       });
     }
   }
