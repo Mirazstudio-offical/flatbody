@@ -946,9 +946,19 @@ export function predictDownstreamSpillback(
   }
 
   const exitStart = targetLane.waypoints[0];
-  const requiredClearance = Math.max(55, car.length + 20);
+  let laneLen = 0;
+  for (let i = 1; i < targetLane.waypoints.length; i++) {
+    laneLen += Math.hypot(
+      targetLane.waypoints[i].x - targetLane.waypoints[i - 1].x,
+      targetLane.waypoints[i].y - targetLane.waypoints[i - 1].y
+    );
+  }
+  const requiredClearance = laneLen < 120
+    ? Math.min(Math.max(46, car.length + 10), laneLen * 0.65)
+    : Math.max(50, car.length + 14);
+  const scanRadius = Math.min(130, Math.max(70, laneLen * 0.85));
 
-  // Find all downstream vehicles in target lane within lookahead zone (140px)
+  // Find downstream vehicles blocking the exit throat
   let minDistanceToTail = Infinity;
   let queueCount = 0;
 
@@ -956,10 +966,9 @@ export function predictDownstreamSpillback(
     if (other.id === car.id || other.isParked) continue;
     if (other.currentLaneId === targetLaneId) {
       const d = Math.hypot(other.x - exitStart.x, other.y - exitStart.y);
-      if (d < 150) {
+      if (d < scanRadius) {
         queueCount++;
-        // If other vehicle is stalled or moving very slowly, it forms a spillback blockage
-        if (other.speed < 5.5 || other.aiState === 'stopping_light' || other.aiState === 'yielding') {
+        if (other.speed < 4.5 && (other.aiState === 'stopping_light' || other.aiState === 'yielding' || (other.stuckTimer || 0) > 1.5)) {
           if (d < minDistanceToTail) {
             minDistanceToTail = d;
           }
@@ -1343,7 +1352,7 @@ export class IntersectionReservationManager {
       if (otherRes.vehicleId === car.id) continue;
       const otherCar = this.cachedVehicleById.get(otherRes.vehicleId);
       const isOtherHeavy = otherCar ? (otherCar.length > 52 || (otherCar.wheelBase || 28) > 34) : false;
-      const customMargin = (isCarHeavy || isOtherHeavy) ? 46 : 30;
+      const customMargin = (isCarHeavy || isOtherHeavy) ? 34 : 21;
 
       const conflict = predictSpatiotemporalConflict(
         car, conn.pathWaypoints, Math.max(24, car.speed),
@@ -1360,13 +1369,13 @@ export class IntersectionReservationManager {
     // 3b. Physical Junction Occupancy, Player Trajectory & Unprotected Left-Turn Oncoming Check
     const inter = this.cachedInterById.get(intersectionId) || world.intersections.find((i) => i.id === intersectionId);
     if (inter && conn.pathWaypoints && conn.pathWaypoints.length >= 2) {
-      const halfW = inter.width * 0.5 + 14;
-      const halfH = inter.height * 0.5 + 14;
+      const halfW = Math.min(inter.width * 0.5 + 10, 145);
+      const halfH = Math.min(inter.height * 0.5 + 10, 145);
       const entryHeading = Math.atan2(
         conn.pathWaypoints[1].y - conn.pathWaypoints[0].y,
         conn.pathWaypoints[1].x - conn.pathWaypoints[0].x
       );
-      const baseMaxScan = Math.max(inter.width, inter.height) * 0.5 + 280;
+      const baseMaxScan = Math.min(Math.max(inter.width, inter.height) * 0.5, 160) + 220;
 
       for (const other of world.vehicles) {
         if (other.id === car.id || other.isParked) continue;
@@ -1402,7 +1411,7 @@ export class IntersectionReservationManager {
         }
 
         const isOtherHeavy = other.length > 52 || (other.wheelBase || 28) > 34;
-        const margin = (isCarHeavy || isOtherHeavy) ? 40 : 26;
+        const margin = (isCarHeavy || isOtherHeavy) ? 32 : 21;
 
         // A. Vehicle already inside intersection box crossing our path (or physically sitting on our path)
         if (isPhysicallyInsideBox) {
@@ -1416,8 +1425,8 @@ export class IntersectionReservationManager {
           );
           if (isOtherSittingOnPath || doPathsIntersectOrConflict(conn.pathWaypoints, otherPath, margin)) {
             const relHeading = Math.abs(angleDiff(other.angle, car.angle));
-            // Ignore same-lane leader directly ahead if it is smoothly exiting
-            const isSameLaneAhead = relHeading < 0.45 && other.currentConnection?.targetLaneId === conn.targetLaneId && other.speed > 18;
+            // Ignore same-lane leader directly ahead if it is smoothly exiting or rolling forward
+            const isSameLaneAhead = relHeading < 0.5 && other.currentConnection?.targetLaneId === conn.targetLaneId && other.speed > 4;
             if (!isSameLaneAhead) {
               this.registerWaiting(car, intersectionId, conn, false);
               return { granted: false, reason: 'junction_physically_occupied' };
@@ -3535,7 +3544,9 @@ function buildSmoothArcLengthPolyline(
   }
 
   const uniformDense = resamplePolylineArcLength(dense, Math.max(4, stepPx * 0.45));
-  const relaxed = relaxInteriorCurve(uniformDense, 2);
+  // Preserve tight corner apexes (avoid Laplacian shrinkage that pulls turning cars onto curbs/poles)
+  const shouldRelax = pts.length > 8 && maxBend < 0.45;
+  const relaxed = shouldRelax ? relaxInteriorCurve(uniformDense, 1) : uniformDense;
   const out = resamplePolylineArcLength(relaxed, stepPx);
   smoothedPolylineSet.add(out);
   return out;
@@ -3976,7 +3987,7 @@ function scanUpcomingCurvature(
         if (distFromStart <= nearDist && kappa > nearCurvature) {
           nearCurvature = kappa;
         }
-        const vCurve = Math.max(36, Math.sqrt(aLatMax / kappa));
+        const vCurve = Math.max(24, Math.sqrt(aLatMax / kappa));
         if (distFromStart <= 26) {
           if (vCurve < immediateSpeedCap) immediateSpeedCap = vCurve;
         } else if (currentSpeed > vCurve) {
@@ -4977,10 +4988,10 @@ export function updateAITraffic(
         activeCornerBrakeDecel = curvScan.cornerBrakeDecel;
 
         // Continuous lookahead distance (never drops below wheelbase floor; zero boolean flips)
-        const curveTightness = Math.min(1, curvScan.nearCurvature / 0.017);
-        const baseLookahead = Math.max(wheelBase * 1.18, 28) + absSpeed * 0.28;
-        const cornerLookahead = Math.max(wheelBase * 0.94, 24) + absSpeed * 0.14;
-        const targetLookahead = Math.min(118, baseLookahead * (1 - curveTightness) + cornerLookahead * curveTightness);
+        const curveTightness = Math.min(1, curvScan.nearCurvature / 0.015);
+        const baseLookahead = Math.max(wheelBase * 1.12, 26) + absSpeed * 0.25;
+        const cornerLookahead = Math.max(wheelBase * 0.72, 20) + absSpeed * 0.10;
+        const targetLookahead = Math.min(112, baseLookahead * (1 - curveTightness) + cornerLookahead * curveTightness);
         const prevLookahead: number =
           typeof (car as any)._smoothedLookahead === 'number' ? (car as any)._smoothedLookahead : targetLookahead;
         const lookaheadDist = prevLookahead + (targetLookahead - prevLookahead) * Math.min(1, 10.0 * dt);
@@ -5054,33 +5065,34 @@ export function updateAITraffic(
         const distToTarget = Math.hypot(ldx, ldy);
         const rawAlpha = angleDiff(Math.atan2(ldy, ldx), car.angle);
         const latErr = track.signedLatOffset - currentTotalOffset;
-        const cteGain = 0.16 * (1 - 0.65 * curveTightness);
-        const cteCorrection = -Math.atan2(latErr * cteGain, Math.max(24, lookaheadDist));
-        const alpha = Math.max(-Math.PI * 0.65, Math.min(Math.PI * 0.65, rawAlpha + cteCorrection));
+        const cteGain = 0.22 * (1 - 0.30 * curveTightness);
+        const cteCorrection = -Math.atan2(latErr * cteGain, Math.max(20, lookaheadDist));
+        const alpha = Math.max(-Math.PI * 0.72, Math.min(Math.PI * 0.72, rawAlpha + cteCorrection));
 
-        const ppChord = Math.max(wheelBase * 0.88, Math.min(distToTarget, lookaheadDist * 1.25));
+        const ppChord = Math.max(wheelBase * 0.76, Math.min(distToTarget, lookaheadDist * 1.2));
         const curvature = (2 * Math.sin(alpha)) / ppChord;
 
-        // Physically plausible wheel lock; permits tight geometry only on low-speed turnarounds/fire dispatch
+        // Physically plausible wheel lock; allow full lock for ALL vehicles during tight low-speed intersection turns
         const cfgMaxSteer = CAR_CONFIGS[car.type]?.maxSteerAngle || 0.65;
-        let maxSteerLimit = Math.min(0.72, Math.max(0.56, cfgMaxSteer));
+        let maxSteerLimit = Math.min(0.74, Math.max(0.58, cfgMaxSteer));
         if (isHeavyVehicle) {
-          maxSteerLimit = Math.min(0.66, maxSteerLimit);
+          maxSteerLimit = Math.min(0.68, maxSteerLimit);
         }
         const isTightManeuver = (car.avoidancePhase === 'swerving' || car.avoidancePhase === 'emergency_evading') && absSpeed < 55;
+        const isTightJunctionTurn = Boolean(car.currentConnection && Math.abs(curvature * wheelBase) > 0.62 && absSpeed < 58);
         if ((car.currentConnection?.turnType === 'turnaround' || (car as any).isFireDispatch || isTightManeuver) && absSpeed < 55) {
-          maxSteerLimit = Math.max(maxSteerLimit, isHeavyVehicle ? 0.78 : 0.80);
-        } else if (isHeavyVehicle && car.currentConnection && Math.abs(curvature * wheelBase) > 0.78 && absSpeed < 45) {
-          // Allow heavy long-wheelbase frames enough wheel angle to clear tightest inner-city corners cleanly
+          maxSteerLimit = Math.max(maxSteerLimit, isHeavyVehicle ? 0.80 : 0.82);
+        } else if (isTightJunctionTurn) {
+          // Turn calmly at full steering lock instead of swinging wide into oncoming traffic or curbs
           maxSteerLimit = Math.min(0.82, Math.max(maxSteerLimit, Math.atan(Math.abs(curvature * wheelBase))));
         }
 
         const desiredSteer = Math.max(-maxSteerLimit, Math.min(maxSteerLimit, Math.atan(curvature * wheelBase)));
 
-        // Smooth rate-limited + damped front wheel steering actuator (eliminates stepped/jerky wheel snaps)
+        // Smooth rate-limited + damped front wheel steering actuator (fast full-lock response on tight turns)
         const isEvadingNow = car.avoidancePhase === 'emergency_evading' || car.aiState === 'evading' || isTightManeuver;
-        const steerGain = isEvadingNow ? 10.5 : (isHeavyVehicle ? 5.2 : 6.8);
-        const maxSteerRate = isEvadingNow ? 3.2 : (isHeavyVehicle ? 1.6 : 2.15);
+        const steerGain = isEvadingNow ? 10.5 : isTightJunctionTurn ? 9.2 : (isHeavyVehicle ? 5.6 : 7.2);
+        const maxSteerRate = isEvadingNow ? 3.2 : isTightJunctionTurn ? 3.2 : (isHeavyVehicle ? 1.8 : 2.35);
         const rawSteerDelta = (desiredSteer - car.steerAngle) * Math.min(1.0, steerGain * dt);
         const maxSteerStep = maxSteerRate * dt;
         car.steerAngle += Math.max(-maxSteerStep, Math.min(maxSteerStep, rawSteerDelta));
@@ -5905,9 +5917,9 @@ export function updateAITraffic(
                   } else {
                     // B. Evaluate Map-Based Priority / Yield Rules FIRST (BEFORE requesting a reservation!)
                     // so a yielding car NEVER holds an intersection reservation while waiting!
-                    const isYieldTimedOut = (car.stoppedYieldTimer || 0) >= 6.0;
+                    const isYieldTimedOut = (car.stoppedYieldTimer || 0) >= 3.5;
                     let mustYieldToMainRoad = false;
-                    const nearbyInterCars = vehGrid ? vehGrid.queryRadius(inter.x, inter.y, inter.width / 2 + 450) : world.vehicles;
+                    const nearbyInterCars = vehGrid ? vehGrid.queryRadius(inter.x, inter.y, Math.min(inter.width / 2, 160) + 320) : world.vehicles;
 
                     const isApproachingMainCar = (mCar: Vehicle, maxDist: number, refX: number, refY: number): boolean => {
                       if (mCar.isParked || mCar.id === car.id) return false;
@@ -5917,14 +5929,14 @@ export function updateAITraffic(
                       // Never yield to a vehicle that has already passed the intersection and is driving away from it
                       if (!mCar.inIntersection) {
                         const dotToInter = (inter.x - mCar.x) * Math.cos(mCar.angle) + (inter.y - mCar.y) * Math.sin(mCar.angle);
-                        if (dotToInter < -25) return false;
+                        if (dotToInter < -20) return false;
                       }
                       // Never yield forever to a stationary/crawling car outside the intersection
-                      if (Math.abs(mCar.speed) < 4.5 && !mCar.inIntersection) return false;
+                      if (Math.abs(mCar.speed) < 6.0 && !mCar.inIntersection) return false;
                       // After yield timeout, ignore slow/far vehicles, but ALWAYS respect safe TTC for fast oncoming traffic!
                       if (isYieldTimedOut) {
-                        const safeTtcDist = Math.max(95, Math.abs(mCar.speed) * 1.15);
-                        return dRef < safeTtcDist && (mCar.inIntersection || Math.abs(mCar.speed) > 8);
+                        const safeTtcDist = Math.max(85, Math.abs(mCar.speed) * 1.05);
+                        return dRef < safeTtcDist && (mCar.inIntersection || Math.abs(mCar.speed) > 10);
                       }
                       return true;
                     };
@@ -5933,7 +5945,7 @@ export function updateAITraffic(
                     if (candidateConn.yieldToLaneId) {
                       for (const mCar of nearbyInterCars) {
                         if (mCar.currentLaneId === candidateConn.yieldToLaneId || mCar.currentConnection?.targetLaneId === candidateConn.yieldToLaneId) {
-                          const yieldScanDist = Math.max(220, 80 + Math.max(0, mCar.speed) * 2.0);
+                          const yieldScanDist = Math.max(155, 65 + Math.max(0, mCar.speed) * 1.45);
                           if (isApproachingMainCar(mCar, yieldScanDist, car.x, car.y)) {
                             mustYieldToMainRoad = true;
                             break;
@@ -5946,7 +5958,7 @@ export function updateAITraffic(
                       for (const targetYieldId of candidateConn.yieldToLaneIds) {
                         for (const mCar of nearbyInterCars) {
                           if (mCar.currentLaneId === targetYieldId || mCar.currentConnection?.targetLaneId === targetYieldId) {
-                            const yieldScanDist = Math.max(220, 80 + Math.max(0, mCar.speed) * 2.0);
+                            const yieldScanDist = Math.max(155, 65 + Math.max(0, mCar.speed) * 1.45);
                             if (isApproachingMainCar(mCar, yieldScanDist, car.x, car.y)) {
                               mustYieldToMainRoad = true;
                               break;

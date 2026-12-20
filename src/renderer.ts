@@ -1340,6 +1340,9 @@ export class GameRenderer {
       this.renderRoadSurfaceTextureAndDefects(chunkCtx, world, minX, minY, maxX, maxY, chunkRoads);
     }
 
+    // 3a. Standalone crosswalk zebras (drawn above asphalt so footway crossings are always visible)
+    this.renderOsmCrosswalks(chunkCtx, world, minX, minY, maxX, maxY);
+
     // 3b. Railway Superstructure (Ballast, sleepers, steel rails, switches, buffer stops)
     RailwayRenderer.renderTrackSuperstructure(chunkCtx, world, minX, minY, maxX, maxY);
 
@@ -5349,7 +5352,7 @@ export class GameRenderer {
 
     for (let i = 0; i < paths.length; i++) {
       const p = paths[i];
-      if (!p.visual || !p.waypoints || p.waypoints.length < 2) continue;
+      if (!p.visual || p.isCrosswalk || !p.waypoints || p.waypoints.length < 2) continue;
       const wps = p.waypoints;
       const w = p.width || 18;
       let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity, pMaxY = -Infinity;
@@ -5395,6 +5398,61 @@ export class GameRenderer {
       ctx.stroke();
     }
 
+    ctx.restore();
+  }
+
+  private renderOsmCrosswalks(
+    ctx: CanvasRenderingContext2D,
+    world: GameWorld,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
+  ) {
+    const paths = world.pedestrianPaths;
+    if (!paths || paths.length === 0) return;
+
+    ctx.save();
+    ctx.fillStyle = '#f8fafc';
+    for (let i = 0; i < paths.length; i++) {
+      const p = paths[i];
+      if (!p.visual || !p.isCrosswalk || !p.waypoints || p.waypoints.length < 2) continue;
+      const wps = p.waypoints;
+      const depth = p.width || 16;
+      let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity, pMaxY = -Infinity;
+      for (let j = 0; j < wps.length; j++) {
+        const pt = wps[j];
+        if (pt.x < pMinX) pMinX = pt.x;
+        if (pt.x > pMaxX) pMaxX = pt.x;
+        if (pt.y < pMinY) pMinY = pt.y;
+        if (pt.y > pMaxY) pMaxY = pt.y;
+      }
+      if (pMaxX + depth < minX || pMinX - depth > maxX || pMaxY + depth < minY || pMinY - depth > maxY) continue;
+
+      for (let j = 1; j < wps.length; j++) {
+        const a = wps[j - 1];
+        const b = wps[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 12) continue;
+        const cx = (a.x + b.x) * 0.5;
+        const cy = (a.y + b.y) * 0.5;
+        const angle = Math.atan2(dy, dx);
+        const numStripes = Math.max(2, Math.floor(len / 11));
+        const step = len / numStripes;
+        const stripeW = Math.min(6, step * 0.52);
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        for (let s = 0; s < numStripes; s++) {
+          const sx = -len * 0.5 + s * step + (step - stripeW) * 0.5;
+          ctx.fillRect(sx, -depth * 0.5 + 1.5, stripeW, depth - 3);
+        }
+        ctx.restore();
+      }
+    }
     ctx.restore();
   }
 

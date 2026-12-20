@@ -554,7 +554,10 @@ export class RailwayRenderer {
       const rW = cross.roadWidth;
       const halfRW = rW / 2;
       const roadAngle = cross.roadAngle || Math.PI / 2;
-      const isDiagonal = Math.abs(Math.sin(roadAngle)) < 0.95;
+      const primaryTrackAngle = cross.tracks[0]?.trackAngle ?? 0;
+      const relCrossAngle = roadAngle - primaryTrackAngle;
+      const isRotatedTrack = cross.tracks.some((t) => Math.abs(Math.sin(t.trackAngle ?? 0)) > 0.08);
+      const isDiagonal = isRotatedTrack || Math.abs(Math.sin(relCrossAngle)) < 0.95;
 
       // Viewport culling
       if (cross.maxX + 40 < minX || cross.minX - 40 > maxX || cross.yMax < minY || cross.yMin > maxY) {
@@ -562,8 +565,8 @@ export class RailwayRenderer {
       }
 
       // 1. Base Road Surface:
-      // For orthogonal straight roads, draw asphalt base.
-      // For diagonal / curved roads, the asphalt ribbon is already rendered smoothly by the road renderer.
+      // For orthogonal straight roads crossing horizontal tracks, draw asphalt base.
+      // For diagonal / curved roads or angled OSM tracks, the asphalt ribbon is already rendered smoothly by the road renderer.
       if (!isDiagonal) {
         ctx.fillStyle = '#27272a';
         ctx.fillRect(cX - halfRW, cross.yMin, rW, cross.yMax - cross.yMin);
@@ -574,39 +577,47 @@ export class RailwayRenderer {
         ctx.fillRect(cX + halfRW, cross.yMin, 3, cross.yMax - cross.yMin);
       }
 
-      // 2. Heavy-duty rubberized crossing deck panels (Резинокордовый настил) at each rail intersection
+      // 2. Heavy-duty rubberized crossing deck panels (Резинокордовый настил) rotated to each rail's REAL angle
       for (const track of cross.tracks) {
         const tX = track.x;
         const trackY = track.y;
+        const tAngle = track.trackAngle ?? 0;
+        const rAngle = track.angle ?? roadAngle;
         const gauge = 17;
         const halfGauge = gauge / 2;
-        
-        // Horizontal span across the track based on road crossing angle
-        const sinA = Math.abs(Math.sin(roadAngle)) || 1.0;
-        const spanL = Math.max(rW + 6, (rW / sinA) + 6);
-        const panelLeft = tX - spanL / 2;
+
+        // Span along the rail based on relative angle between road and rail
+        const relSin = Math.max(0.32, Math.abs(Math.sin(rAngle - tAngle)));
+        const spanL = Math.max(rW + 6, Math.min(rW * 2.8, (rW / relSin) + 6));
+        const panelLeft = -spanL / 2;
+
+        ctx.save();
+        ctx.translate(tX, trackY);
+        if (Math.abs(tAngle) > 1e-4) {
+          ctx.rotate(tAngle);
+        }
 
         // Outer approach rubber panels (внешние аппарели)
         ctx.fillStyle = '#18181b';
-        ctx.fillRect(panelLeft, trackY - halfGauge - 6, spanL, 5);
-        ctx.fillRect(panelLeft, trackY + halfGauge + 1, spanL, 5);
+        ctx.fillRect(panelLeft, -halfGauge - 6, spanL, 5);
+        ctx.fillRect(panelLeft, halfGauge + 1, spanL, 5);
 
         // Inner between-rails rubber panel (межрельсовый резиновый настил)
         ctx.fillStyle = '#18181b';
-        ctx.fillRect(panelLeft, trackY - halfGauge + 2, spanL, gauge - 4);
+        ctx.fillRect(panelLeft, -halfGauge + 2, spanL, gauge - 4);
 
         // Flangeway wheel gap channel (темные желоба для гребней колес)
         ctx.fillStyle = '#09090b';
-        ctx.fillRect(panelLeft, trackY - halfGauge + 0.3, spanL, 1.8);
-        ctx.fillRect(panelLeft, trackY + halfGauge - 2.1, spanL, 1.8);
+        ctx.fillRect(panelLeft, -halfGauge + 0.3, spanL, 1.8);
+        ctx.fillRect(panelLeft, halfGauge - 2.1, spanL, 1.8);
 
         // Anti-slip ribbed texture lines along rubber surface
         ctx.strokeStyle = '#27272a';
         ctx.lineWidth = 0.7;
         for (let rx = panelLeft + 4; rx < panelLeft + spanL; rx += 5) {
           ctx.beginPath();
-          ctx.moveTo(rx, trackY - halfGauge + 2.5);
-          ctx.lineTo(rx, trackY + halfGauge - 2.5);
+          ctx.moveTo(rx, -halfGauge + 2.5);
+          ctx.lineTo(rx, halfGauge - 2.5);
           ctx.stroke();
         }
 
@@ -614,8 +625,8 @@ export class RailwayRenderer {
         ctx.fillStyle = '#71717a';
         for (let bx = panelLeft + 5; bx < panelLeft + spanL; bx += 10) {
           ctx.beginPath();
-          ctx.arc(bx, trackY - halfGauge + 3.5, 0.7, 0, Math.PI * 2);
-          ctx.arc(bx, trackY + halfGauge - 3.5, 0.7, 0, Math.PI * 2);
+          ctx.arc(bx, -halfGauge + 3.5, 0.7, 0, Math.PI * 2);
+          ctx.arc(bx, halfGauge - 3.5, 0.7, 0, Math.PI * 2);
           ctx.fill();
         }
 
@@ -623,11 +634,13 @@ export class RailwayRenderer {
         const stripeW = 3;
         for (let s = 0; s < spanL; s += stripeW) {
           ctx.fillStyle = Math.floor(s / stripeW) % 2 === 0 ? '#eab308' : '#09090b';
-          // North edge
-          ctx.fillRect(panelLeft + s, trackY - halfGauge - 6.8, stripeW, 1.0);
-          // South edge
-          ctx.fillRect(panelLeft + s, trackY + halfGauge + 5.8, stripeW, 1.0);
+          // North/left edge in rail-local frame
+          ctx.fillRect(panelLeft + s, -halfGauge - 6.8, stripeW, 1.0);
+          // South/right edge in rail-local frame
+          ctx.fillRect(panelLeft + s, halfGauge + 5.8, stripeW, 1.0);
         }
+
+        ctx.restore();
       }
 
       // 3. Crisp Road Markings (Разметка 1.12 «СТОП», стоп-линии и сплошная осевая)

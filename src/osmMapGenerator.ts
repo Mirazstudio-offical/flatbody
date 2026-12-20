@@ -1030,20 +1030,34 @@ function junctionTurnPath(
   const dy = outStart.y - incEnd.y;
   const chord = Math.hypot(dx, dy);
   if (chord < 2) return [incEnd, outStart];
+
+  const turnAbs = Math.abs(normalizeAngleDiff(incAngle, outAngle));
+  // Nearly straight alignment: smooth S-curve along midpoint without wild tangent spikes
+  if (turnAbs < 0.24) {
+    const mid = { x: (incEnd.x + outStart.x) * 0.5, y: (incEnd.y + outStart.y) * 0.5 };
+    return chord < 12 ? [incEnd, outStart] : quadBezierCurve(incEnd, mid, outStart, Math.max(2, Math.min(steps, 4)));
+  }
+
   const den = dAx * dBy - dAy * dBx;
   let ctrl: Vector2D | null = null;
-  if (Math.abs(den) > 0.12) {
+  if (Math.abs(den) > 0.18) {
     const t = (dx * dBy - dy * dBx) / den;
     const s = (dAx * dy - dAy * dx) / den;
-    if (t > 0 && s > 0 && t < chord * 1.6 && s < chord * 1.6) {
+    const maxHandle = chord * 1.15;
+    if (t > 4 && s > 4 && t < maxHandle && s < maxHandle) {
       ctrl = { x: incEnd.x + dAx * t, y: incEnd.y + dAy * t };
+    } else if (t > 0 && s > 0 && t < chord * 2.2 && s < chord * 2.2) {
+      // Clamp runaway oblique tangent intersections so turns stay inside the junction box
+      const clampedT = Math.min(t, maxHandle * 0.85);
+      const clampedS = Math.min(s, maxHandle * 0.85);
+      const p1 = { x: incEnd.x + dAx * clampedT, y: incEnd.y + dAy * clampedT };
+      const p2 = { x: outStart.x - dBx * clampedS, y: outStart.y - dBy * clampedS };
+      ctrl = { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 };
     }
   }
   if (!ctrl) {
-    const aligned = Math.abs(den) <= 0.12 && dAx * dBx + dAy * dBy > 0;
-    const mid = { x: (incEnd.x + outStart.x) / 2, y: (incEnd.y + outStart.y) / 2 };
-    if (aligned) return chord < 12 ? [incEnd, outStart] : quadBezierCurve(incEnd, mid, outStart, Math.max(2, Math.min(steps, 4)));
-    ctrl = { x: (mid.x + center.x) / 2, y: (mid.y + center.y) / 2 };
+    const mid = { x: (incEnd.x + outStart.x) * 0.5, y: (incEnd.y + outStart.y) * 0.5 };
+    ctrl = { x: (mid.x + center.x) * 0.5, y: (mid.y + center.y) * 0.5 };
   }
   return quadBezierCurve(incEnd, ctrl, outStart, steps);
 }
@@ -1717,6 +1731,11 @@ function buildSpatialRoadIndex(roads: RoadSegment[], cellSize = 400) {
     x2: number;
     y2: number;
     halfW: number;
+    width: number;
+    angle: number;
+    paved: boolean;
+    roadId: string;
+    isService: boolean;
   }
   const grid = new Map<string, SegEntry[]>();
   const add = (entry: SegEntry) => {
@@ -1739,9 +1758,27 @@ function buildSpatialRoadIndex(roads: RoadSegment[], cellSize = 400) {
 
   for (const r of roads) {
     const pts = r.curvePoints && r.curvePoints.length >= 2 ? r.curvePoints : [{ x: r.x1, y: r.y1 }, { x: r.x2, y: r.y2 }];
-    const halfW = (r.width || 56) * 0.5;
+    const width = r.width || 56;
+    const halfW = width * 0.5;
+    const paved = !r.isDirt && !r.isGravel;
+    const isService = Boolean(r.isService);
     for (let i = 1; i < pts.length; i++) {
-      add({ x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y, halfW });
+      const x1 = pts[i - 1].x;
+      const y1 = pts[i - 1].y;
+      const x2 = pts[i].x;
+      const y2 = pts[i].y;
+      add({
+        x1,
+        y1,
+        x2,
+        y2,
+        halfW,
+        width,
+        angle: Math.atan2(y2 - y1, x2 - x1),
+        paved,
+        roadId: r.id,
+        isService,
+      });
     }
   }
 
@@ -1839,7 +1876,99 @@ function buildSpatialRoadIndex(roads: RoadSegment[], cellSize = 400) {
     return false;
   };
 
-  return { overlapsRect, overlapsPoly };
+  const findNearestSegment = (
+    px: number,
+    py: number,
+    maxDist: number,
+    pavedOnly = true
+  ): { x: number; y: number; dist: number; angle: number; width: number; halfW: number; roadId: string; isService: boolean } | null => {
+    const minCx = Math.floor((px - maxDist) / cellSize);
+    const maxCx = Math.floor((px + maxDist) / cellSize);
+    const minCy = Math.floor((py - maxDist) / cellSize);
+    const maxCy = Math.floor((py + maxDist) / cellSize);
+    let best: { x: number; y: number; dist: number; angle: number; width: number; halfW: number; roadId: string; isService: boolean } | null = null;
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const list = grid.get(`${cx}_${cy}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          if (pavedOnly && !s.paved) continue;
+          const dx = s.x2 - s.x1;
+          const dy = s.y2 - s.y1;
+          const lenSq = dx * dx + dy * dy;
+          if (lenSq < 1e-6) continue;
+          const t = Math.max(0, Math.min(1, ((px - s.x1) * dx + (py - s.y1) * dy) / lenSq));
+          const qx = s.x1 + dx * t;
+          const qy = s.y1 + dy * t;
+          const d = Math.hypot(px - qx, py - qy);
+          if (d <= maxDist && (!best || d < best.dist)) {
+            best = { x: qx, y: qy, dist: d, angle: s.angle, width: s.width, halfW: s.halfW, roadId: s.roadId, isService: s.isService };
+          }
+        }
+      }
+    }
+    return best;
+  };
+
+  const findSegmentIntersections = (
+    a: Vector2D,
+    b: Vector2D,
+    pavedOnly = true
+  ): Array<{ x: number; y: number; angle: number; width: number; halfW: number; roadId: string; isService: boolean }> => {
+    const minX = Math.min(a.x, b.x);
+    const maxX = Math.max(a.x, b.x);
+    const minY = Math.min(a.y, b.y);
+    const maxY = Math.max(a.y, b.y);
+    const minCx = Math.floor(minX / cellSize);
+    const maxCx = Math.floor(maxX / cellSize);
+    const minCy = Math.floor(minY / cellSize);
+    const maxCy = Math.floor(maxY / cellSize);
+    const hits: Array<{ x: number; y: number; angle: number; width: number; halfW: number; roadId: string; isService: boolean }> = [];
+    const seen = new Set<SegEntry>();
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const list = grid.get(`${cx}_${cy}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          if (seen.has(s)) continue;
+          seen.add(s);
+          if (pavedOnly && !s.paved) continue;
+          if (
+            Math.max(s.x1, s.x2) < minX ||
+            Math.min(s.x1, s.x2) > maxX ||
+            Math.max(s.y1, s.y2) < minY ||
+            Math.min(s.y1, s.y2) > maxY
+          ) {
+            continue;
+          }
+          const dAx = b.x - a.x;
+          const dAy = b.y - a.y;
+          const dBx = s.x2 - s.x1;
+          const dBy = s.y2 - s.y1;
+          const denom = dAx * dBy - dAy * dBx;
+          if (Math.abs(denom) < 1e-5) continue;
+          const t = ((s.x1 - a.x) * dBy - (s.y1 - a.y) * dBx) / denom;
+          const u = ((s.x1 - a.x) * dAy - (s.y1 - a.y) * dAx) / denom;
+          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+            hits.push({
+              x: a.x + dAx * t,
+              y: a.y + dAy * t,
+              angle: s.angle,
+              width: s.width,
+              halfW: s.halfW,
+              roadId: s.roadId,
+              isService: s.isService,
+            });
+          }
+        }
+      }
+    }
+    return hits;
+  };
+
+  return { overlapsRect, overlapsPoly, findNearestSegment, findSegmentIntersections };
 }
 
 function buildSpatialBuildingIndex(buildings: Building[], cellSize = 400) {
@@ -2275,9 +2404,9 @@ function convertOverpassToWorld(
       const extraEnd = clEnd
         ? Math.max(0, clEnd.cr - pointDist(slice[slice.length - 1], { x: clEnd.cx, y: clEnd.cy }))
         : 0;
-      const rawStartTrim = isRealStartJunction ? (startInfo!.maxW * 0.52 + 16 + extraStart) : 0;
-      const rawEndTrim = isRealEndJunction ? (endInfo!.maxW * 0.52 + 16 + extraEnd) : 0;
-      const maxTrimPerSide = segLen * 0.32;
+      const rawStartTrim = isRealStartJunction ? (startInfo!.maxW * 0.56 + 22 + extraStart) : 0;
+      const rawEndTrim = isRealEndJunction ? (endInfo!.maxW * 0.56 + 22 + extraEnd) : 0;
+      const maxTrimPerSide = segLen * 0.30;
       const trimStartDist = Math.min(rawStartTrim, maxTrimPerSide);
       const trimEndDist = Math.min(rawEndTrim, maxTrimPerSide);
 
@@ -2560,7 +2689,7 @@ function convertOverpassToWorld(
 
     // Only place intersection hubs/crosswalks where real streets (not tiny courtyard alleys) meet
     if (degree >= 3 && maxPrio >= 1) {
-      const hubR = maxW * 0.52 + clusterR;
+      const hubR = maxW * 0.56 + clusterR;
       for (let ai = 0; ai < arms.length; ai++) {
         const arm = arms[ai];
         if (arm.priorityRank === 0 && arms.length >= 3) continue; // skip crosswalks across tiny courtyard service lanes
@@ -2572,7 +2701,7 @@ function convertOverpassToWorld(
         const cwDist = hubR + 8;
         const cx = pt.x + ux * cwDist;
         const cy = pt.y + uy * cwDist;
-        const cwDepth = 12;
+        const cwDepth = 16;
         const cwLen = Math.max(36, arm.roadWidth - 4);
         // Rotation angle aligning local X across the road width
         const cwAngle = arm.outAngle + Math.PI * 0.5;
@@ -2596,7 +2725,7 @@ function convertOverpassToWorld(
         });
 
         // Stop line sits just behind crosswalk on the incoming (right-hand looking INTO junction = left-hand looking OUT) side
-        const slDist = cwDist + cwDepth * 0.5 + 5;
+        const slDist = cwDist + cwDepth * 0.5 + 4;
         const slx = pt.x + ux * slDist;
         const sly = pt.y + uy * slDist;
         const halfArm = arm.roadWidth * 0.5;
@@ -2758,8 +2887,66 @@ function convertOverpassToWorld(
   const roadIndex = buildSpatialRoadIndex(roads);
   const overlapsRoad = roadIndex.overlapsRect;
 
-  // 4. Pedestrian Paths (OSM footways/sidewalks + parallel sidewalks along urban streets)
+  // 4. Pedestrian Paths (OSM footways/sidewalks + parallel sidewalks + crosswalks where sidewalks meet roads)
   const pedestrianPaths: PedestrianPath[] = [];
+  const crosswalkCenters: Vector2D[] = [];
+  const cwCellSize = 90;
+  const cwGrid = new Map<string, Vector2D[]>();
+  const registerCrosswalkPos = (px: number, py: number) => {
+    crosswalkCenters.push({ x: px, y: py });
+    const k = `${Math.floor(px / cwCellSize)}_${Math.floor(py / cwCellSize)}`;
+    let arr = cwGrid.get(k);
+    if (!arr) { arr = []; cwGrid.set(k, arr); }
+    arr.push({ x: px, y: py });
+  };
+  const hasNearbyCrosswalk = (px: number, py: number, minDist = 56): boolean => {
+    const cx = Math.floor(px / cwCellSize);
+    const cy = Math.floor(py / cwCellSize);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = cwGrid.get(`${cx + dx}_${cy + dy}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          if (Math.hypot(list[i].x - px, list[i].y - py) < minDist) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  for (const inter of intersections) {
+    for (const cw of inter.crosswalks || []) {
+      const cx = cw.cx ?? cw.x + cw.width * 0.5;
+      const cy = cw.cy ?? cw.y + cw.height * 0.5;
+      registerCrosswalkPos(cx, cy);
+    }
+  }
+
+  const addRoadCrosswalkAt = (
+    cx: number,
+    cy: number,
+    roadAngle: number,
+    roadWidth: number,
+    idPrefix: string
+  ) => {
+    if (hasNearbyCrosswalk(cx, cy, 56)) return;
+    const halfSpan = Math.max(18, (roadWidth - 4) * 0.5);
+    const nx = -Math.sin(roadAngle);
+    const ny = Math.cos(roadAngle);
+    pedestrianPaths.push({
+      id: `${idPrefix}_${crosswalkCenters.length}`,
+      waypoints: [
+        { x: Math.round((cx - nx * halfSpan) * 10) / 10, y: Math.round((cy - ny * halfSpan) * 10) / 10 },
+        { x: Math.round((cx + nx * halfSpan) * 10) / 10, y: Math.round((cy + ny * halfSpan) * 10) / 10 },
+      ],
+      width: 16,
+      style: 'concrete',
+      visual: true,
+      isCrosswalk: true,
+    });
+    registerCrosswalkPos(cx, cy);
+  };
+
   if (cfg.includeFootways) {
     for (const fw of footwayWays) {
       const tags = fw.tags || {};
@@ -2771,6 +2958,7 @@ function convertOverpassToWorld(
       pts = dedupeConsecutive(simplifyPolyline(pts, 2.5), 4);
       if (pts.length < 2) continue;
 
+      const isExplicitCrossing = tags.footway === 'crossing' || tags.crossing === 'zebra' || tags.crossing === 'marked' || tags.crossing === 'traffic_signals';
       const style: PedestrianPath['style'] =
         hw === 'cycleway'
           ? 'cycleway'
@@ -2779,7 +2967,27 @@ function convertOverpassToWorld(
             : hw === 'path' || hw === 'bridleway'
               ? 'dirt'
               : 'concrete';
-      const width = hw === 'pedestrian' ? 28 : hw === 'cycleway' ? 18 : hw === 'steps' ? 14 : 13;
+      // Match Flatbody real sidewalk proportions (public/map/flatbody uses ~26-32px sidewalks)
+      const width = isExplicitCrossing
+        ? 16
+        : hw === 'pedestrian'
+          ? 42
+          : hw === 'cycleway'
+            ? 22
+            : hw === 'steps'
+              ? 18
+              : hw === 'path' || hw === 'bridleway'
+                ? 18
+                : 26;
+
+      if (isExplicitCrossing) {
+        const mid = pts[Math.floor(pts.length / 2)];
+        const hitRoad = roadIndex.findNearestSegment(mid.x, mid.y, 85, true);
+        if (hitRoad && !hitRoad.isService) {
+          addRoadCrosswalkAt(hitRoad.x, hitRoad.y, hitRoad.angle, hitRoad.width, 'osm_cw_fw');
+          continue;
+        }
+      }
 
       pedestrianPaths.push({
         id: `osm_fw_${fw.id}`,
@@ -2787,8 +2995,20 @@ function convertOverpassToWorld(
         width,
         style,
         visual: true,
-        isCrosswalk: tags.footway === 'crossing',
+        isCrosswalk: isExplicitCrossing,
       });
+
+      // Automatically place perpendicular zebra crosswalks wherever a footway/sidewalk crosses a paved road
+      if (!isExplicitCrossing && hw !== 'steps') {
+        for (let i = 1; i < pts.length; i++) {
+          const hits = roadIndex.findSegmentIntersections(pts[i - 1], pts[i], true);
+          for (let h = 0; h < hits.length; h++) {
+            const hit = hits[h];
+            if (hit.isService) continue;
+            addRoadCrosswalkAt(hit.x, hit.y, hit.angle, hit.width, 'osm_cw_auto');
+          }
+        }
+      }
     }
 
     // Parallel sidewalks ONLY where OSM says the street has them (sidewalk=both|left|right|yes).
@@ -2801,7 +3021,8 @@ function convertOverpassToWorld(
       const hasLeft = sw === 'both' || sw === 'left' || t['sidewalk:left'] === 'yes' || t['sidewalk:both'] === 'yes' || sw === 'yes';
       const hasRight = sw === 'both' || sw === 'right' || t['sidewalk:right'] === 'yes' || t['sidewalk:both'] === 'yes' || sw === 'yes';
       if (!hasLeft && !hasRight) continue;
-      const offsetDist = rs.spec.width * 0.5 + 11;
+      const swWidth = rs.spec.priorityRank >= 3 ? 30 : rs.spec.priorityRank >= 1 ? 26 : 22;
+      const offsetDist = rs.spec.width * 0.5 + swWidth * 0.5 + 1;
       // OSM left/right is relative to the original way direction; points were reversed for oneway=-1
       const flip = rs.spec.onewayDir === -1 ? -1 : 1;
       const sides: (1 | -1)[] = [];
@@ -2813,11 +3034,19 @@ function convertOverpassToWorld(
         pedestrianPaths.push({
           id: `osm_sw_${rs.id}_${side > 0 ? 'r' : 'l'}`,
           waypoints: swPts,
-          width: 14,
+          width: swWidth,
           style: 'concrete',
           visual: true,
         });
       }
+    }
+
+    // Also emit crosswalks for explicit OSM highway=crossing nodes snapped to the nearest paved road
+    for (let i = 0; i < crossingPts.length; i++) {
+      const cp = crossingPts[i];
+      const hitRoad = roadIndex.findNearestSegment(cp.x, cp.y, 70, true);
+      if (!hitRoad || hitRoad.isService) continue;
+      addRoadCrosswalkAt(hitRoad.x, hitRoad.y, hitRoad.angle, hitRoad.width, 'osm_cw_node');
     }
   }
 
@@ -3137,7 +3366,7 @@ function convertOverpassToWorld(
       }
     }
 
-    // Real OSM street props
+    // Real OSM street props oriented accurately toward/along nearest road
     for (const rp of rawProps) {
       if (props.length >= Math.round(700 * capScale)) break;
       const t = rp.tags;
@@ -3150,13 +3379,51 @@ function convertOverpassToWorld(
       else if (t.emergency === 'fire_hydrant') type = 'hydrant';
       else if (t.barrier === 'bollard') type = 'bollard';
       if (!type) continue;
-      if (buildingIndex.overlapsPoint(rp.pt.x, rp.pt.y, 4)) continue;
+
+      let px = rp.pt.x;
+      let py = rp.pt.y;
+      let angle = 0;
+      const nearestRoad = roadIndex.findNearestSegment(px, py, 160, true) || roadIndex.findNearestSegment(px, py, 160, false);
+      if (nearestRoad) {
+        let toRoadX = nearestRoad.x - px;
+        let toRoadY = nearestRoad.y - py;
+        const dToCenter = Math.hypot(toRoadX, toRoadY);
+        if (dToCenter < 1e-3) {
+          toRoadX = -Math.sin(nearestRoad.angle);
+          toRoadY = Math.cos(nearestRoad.angle);
+        } else {
+          toRoadX /= dToCenter;
+          toRoadY /= dToCenter;
+        }
+        const toRoadAngle = Math.atan2(toRoadY, toRoadX);
+        if (type === 'street_lamp') {
+          // Lamp arm extends along local +X toward the road centerline
+          angle = toRoadAngle;
+        } else if (type === 'bus_stop') {
+          // Shelter yellow tactile boarding edge sits at local +Y facing the road
+          angle = toRoadAngle - Math.PI * 0.5;
+          const minCurbDist = nearestRoad.halfW + 14;
+          if (dToCenter < minCurbDist) {
+            px = nearestRoad.x - toRoadX * (minCurbDist + 2);
+            py = nearestRoad.y - toRoadY * (minCurbDist + 2);
+          }
+        } else if (type === 'bench' || type === 'mailbox' || type === 'hydrant') {
+          // Align bench slats / mailbox front parallel to the curb facing the road
+          angle = toRoadAngle - Math.PI * 0.5;
+        } else {
+          angle = toRoadAngle;
+        }
+      } else {
+        angle = 0;
+      }
+
+      if (buildingIndex.overlapsPoint(px, py, 4)) continue;
       props.push({
         id: `osm_prop_${props.length}`,
-        x: Math.round(rp.pt.x),
-        y: Math.round(rp.pt.y),
+        x: Math.round(px),
+        y: Math.round(py),
         type,
-        angle: rand() * Math.PI * 2,
+        angle,
       });
     }
 
@@ -3195,12 +3462,12 @@ function convertOverpassToWorld(
         if (!list) continue;
         for (let i = 0; i < list.length; i++) {
           const it = list[i];
-          if (Math.hypot(it.x - lx, it.y - ly) < it.width * 0.56 + 10) return false;
+          if (Math.hypot(it.x - lx, it.y - ly) < it.width * 0.58 + 26) return false;
         }
       }
     }
     if (buildingIndex.overlapsPoint(lx, ly, 8)) return false;
-    if (overlapsRoad(lx - 3, ly - 3, 6, 6, 2)) return false;
+    if (overlapsRoad(lx - 4, ly - 4, 8, 8, 5)) return false;
     return true;
   };
   const registerLamp = (lx: number, ly: number) => {
@@ -3222,7 +3489,7 @@ function convertOverpassToWorld(
     const minLen = rs.spec.priorityRank >= 1 ? 95 : 120;
     if (len < minLen) continue;
     const step = rs.spec.priorityRank >= 3 ? 180 : rs.spec.priorityRank >= 1 ? 220 : 260;
-    const off = rs.spec.width * 0.5 + 10;
+    const off = rs.spec.width * 0.5 + 16;
     const lampType: StreetProp['type'] =
       rs.spec.priorityRank >= 3 ? 'lamp_highway' : rs.spec.priorityRank >= 1 ? 'street_lamp' : 'lamp_concrete';
     let accum = step * 0.45;
@@ -3357,8 +3624,7 @@ function convertOverpassToWorld(
     }
   }
 
-  // Silence unused crossingPts lint while keeping query ready
-  void crossingPts;
+  // crossingPts are consumed above during crosswalk generation
 
   const world: GameWorld = {
     features: {
