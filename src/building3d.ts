@@ -945,7 +945,8 @@ function renderPolygonBuilding3DWalls(
   const rawBaseColor = bld.color || '#cbd5e1';
   const isGlass = bld.type === 'business_center' || bld.type === 'modern_residential';
   const isBrick = bld.type === 'brick_residential';
-  const isIndustrial = bld.type === 'industrial' || bld.type === 'garage_box';
+  const isSubstation = bld.type === 'garage_substation';
+  const isIndustrial = bld.type === 'industrial' || bld.type === 'garage_box' || isSubstation;
   const isRetail =
     bld.type === 'shop' ||
     bld.type === 'shopping_mall' ||
@@ -1066,6 +1067,20 @@ function renderPolygonBuilding3DWalls(
           }
         }
         if (anyLit) ctx.fill();
+      }
+    }
+
+    // Industrial / Substation exterior detail (louvered vents & HV hazard sign)
+    if (isSubstation && w.length >= 16) {
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.72)';
+      ctx.beginPath();
+      drawQuad(w, 0.18, 0.42, 0.35, 0.72);
+      ctx.fill();
+      if (w.length >= 26) {
+        ctx.fillStyle = '#eab308';
+        ctx.beginPath();
+        drawQuad(w, 0.62, 0.74, 0.34, 0.66);
+        ctx.fill();
       }
     }
 
@@ -1203,6 +1218,16 @@ export function renderPolygonBuildingRoof(
     } else if (rs === 'skillion' || rs === 'shed') {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
       ctx.fillRect(pcx - bld.width * 0.6 * scale, pcy - bld.height * 0.6 * scale, bld.width * 1.2 * scale, bld.height * 0.55 * scale);
+    }
+  } else if (bld.type === 'garage_substation' && bld.width > 18 && bld.height > 18) {
+    // Substation roof equipment: cooling radiator fins, oil tank & 3 HV porcelain bushings
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(pcx - bld.width * 0.24 * scale, pcy - bld.height * 0.18 * scale, bld.width * 0.48 * scale, bld.height * 0.36 * scale);
+    for (const dx of [-0.14, 0, 0.14]) {
+      ctx.fillStyle = '#78350f';
+      ctx.beginPath();
+      ctx.arc(pcx + bld.width * dx * scale, pcy, Math.max(1.8, 2.4 * scale), 0, Math.PI * 2);
+      ctx.fill();
     }
   } else if (bld.type === 'suburban' && bld.width > 36 && bld.height > 36) {
     // Soft highlight sheen on small pitched roof

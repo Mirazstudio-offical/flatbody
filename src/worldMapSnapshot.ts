@@ -13,6 +13,7 @@ import type {
   MinimapMarker,
   ParkingArea,
   PedestrianPath,
+  PowerLine,
   RailwayPlatform,
   RailwaySignal,
   RailwayTrackSegment,
@@ -49,6 +50,7 @@ export interface WorldMapSnapshot {
   props: StreetProp[];
   pedestrianPaths: PedestrianPath[];
   mapAreas?: MapPolygonArea[];
+  powerLines?: PowerLine[];
   guardrails?: GuardrailSegment[];
   gasPumps?: GasPumpDispenser[];
   railwayTracks?: RailwayTrackSegment[];
@@ -129,6 +131,7 @@ export function extractWorldMapSnapshot(world: GameWorld): WorldMapSnapshot {
     props: Array.isArray(world.props) ? world.props : [],
     pedestrianPaths: Array.isArray(world.pedestrianPaths) ? world.pedestrianPaths : [],
     mapAreas: Array.isArray(world.mapAreas) ? world.mapAreas : [],
+    powerLines: Array.isArray(world.powerLines) ? world.powerLines : [],
     guardrails: Array.isArray(world.guardrails) ? world.guardrails : [],
     gasPumps: Array.isArray(world.gasPumps) ? world.gasPumps : [],
     railwayTracks: Array.isArray(world.railwayTracks) ? world.railwayTracks : [],

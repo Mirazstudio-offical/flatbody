@@ -1720,6 +1720,21 @@ export function renderStreetProp(ctx: CanvasRenderingContext2D, prop: StreetProp
     case 'power_pole':
       renderPropPowerPoleBase(ctx, prop);
       break;
+    case 'power_pylon_hv':
+      renderPropPowerPylonHvBase(ctx, prop);
+      break;
+    case 'power_pole_concrete':
+      renderPropPowerPoleConcreteBase(ctx, prop);
+      break;
+    case 'transformer_kiosk':
+      renderPropTransformerKiosk(ctx, prop);
+      break;
+    case 'wind_turbine':
+      renderPropWindTurbineBase(ctx, prop);
+      break;
+    case 'solar_panel_array':
+      renderPropSolarPanelArray(ctx, prop);
+      break;
     case 'shipping_container':
       renderPropShippingContainer(ctx, prop);
       break;
@@ -3929,6 +3944,231 @@ export function renderPropPowerPoleBase(ctx: CanvasRenderingContext2D, prop: Str
   ctx.stroke();
 }
 
+export function renderPropPowerPylonHvBase(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  ctx.save();
+  ctx.rotate(prop.angle || 0);
+
+  // Crushed gravel service apron under lattice tower
+  ctx.fillStyle = 'rgba(82, 82, 91, 0.42)';
+  ctx.fillRect(-12.5, -12.5, 25, 25);
+
+  // 4 concrete anchor piers + galvanized steel leg shoes
+  const legOff = 8.5;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const lx = sx * legOff;
+      const ly = sy * legOff;
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(lx - 2.2, ly - 2.2, 4.4, 4.4);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(lx - 2.2, ly - 2.2, 4.4, 4.4);
+    }
+  }
+
+  // Lower lattice perimeter frame
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(-legOff, -legOff, legOff * 2, legOff * 2);
+
+  // Lower internal X-brace ties converging inward
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(-legOff, -legOff);
+  ctx.lineTo(legOff, legOff);
+  ctx.moveTo(legOff, -legOff);
+  ctx.lineTo(-legOff, legOff);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+export function renderPropPowerPoleConcreteBase(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  ctx.save();
+  ctx.rotate(prop.angle || 0);
+
+  // Ground dirt / concrete collar
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(1.5, 1.5, 5.4, 4.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#64748b';
+  ctx.beginPath();
+  ctx.arc(0, 0, 4.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Prestressed reinforced concrete column stump
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(-2.8, -2.8, 5.6, 5.6);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 0.9;
+  ctx.strokeRect(-2.8, -2.8, 5.6, 5.6);
+
+  ctx.restore();
+}
+
+export function renderPropTransformerKiosk(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  ctx.save();
+  ctx.rotate(prop.angle || 0);
+
+  // Concrete plinth foundation pad
+  ctx.fillStyle = '#57534e';
+  ctx.fillRect(-14, -11, 28, 22);
+  ctx.strokeStyle = '#292524';
+  ctx.lineWidth = 1.0;
+  ctx.strokeRect(-14, -11, 28, 22);
+
+  // Radiator cooling fins along top & bottom flanks
+  ctx.fillStyle = '#334155';
+  for (let fx = -9; fx <= 9; fx += 3) {
+    ctx.fillRect(fx - 0.8, -10.2, 1.6, 20.4);
+  }
+
+  // Main KTP steel housing
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(-11.5, -8.2, 23, 16.4);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(-11.5, -8.2, 23, 16.4);
+
+  // Louvered roof hatch / overhang seam
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(-10, -6.6, 20, 13.2);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 0.7;
+  ctx.strokeRect(-10, -6.6, 20, 13.2);
+
+  // Oil conservator cylinder & copper busbar strip
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(-8.5, -4.8, 7.5, 3.0);
+  ctx.strokeStyle = '#b45309';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(2, -3.5);
+  ctx.lineTo(2, 3.5);
+  ctx.stroke();
+
+  // 3 Brown porcelain HV bushing insulators
+  for (const by of [-4.2, 0, 4.2]) {
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath();
+    ctx.arc(5.5, by, 1.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(5.5, by, 0.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Yellow high-voltage hazard triangle placard (pure vector, zero emoji)
+  ctx.fillStyle = '#eab308';
+  ctx.beginPath();
+  ctx.moveTo(-4.8, 0.4);
+  ctx.lineTo(-1.8, 5.2);
+  ctx.lineTo(-7.8, 5.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-5.2, 2.2, 0.8, 1.9);
+
+  ctx.restore();
+}
+
+export function renderPropWindTurbineBase(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  ctx.save();
+  ctx.rotate(prop.angle || 0);
+
+  // Concrete & crushed stone octagonal pad
+  ctx.fillStyle = '#52525b';
+  ctx.beginPath();
+  ctx.arc(0, 0, 12.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#27272a';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Anchor bolt ring
+  ctx.fillStyle = '#94a3b8';
+  ctx.beginPath();
+  ctx.arc(0, 0, 8.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.0;
+  ctx.stroke();
+
+  // Steel tower base skirt & service step
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(4.5, -2.5, 3.0, 5.0);
+
+  ctx.restore();
+}
+
+export function renderPropSolarPanelArray(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  if (prop.isBroken) {
+    ctx.save();
+    ctx.rotate(prop.angle || 0);
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.6)';
+    ctx.fillRect(-10, -6, 20, 12);
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-8, -4);
+    ctx.lineTo(8, 4);
+    ctx.moveTo(-6, 5);
+    ctx.lineTo(7, -5);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  ctx.save();
+  ctx.rotate(prop.angle || 0);
+
+  // Subtle ground shadow under tilted frame
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.fillRect(-10.5, -5.5, 22, 13.5);
+
+  // Aluminum outer frame
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(-11, -7, 22, 14);
+
+  // Photovoltaic deep-blue silicon surface
+  const pvGrad = ctx.createLinearGradient(-10, -6, 10, 6);
+  pvGrad.addColorStop(0, '#1e3a8a');
+  pvGrad.addColorStop(0.55, '#1d4ed8');
+  pvGrad.addColorStop(1, '#172554');
+  ctx.fillStyle = pvGrad;
+  ctx.fillRect(-9.8, -5.8, 19.6, 11.6);
+
+  // Crisp silver cell busbar grid (5 cols x 3 rows)
+  ctx.strokeStyle = 'rgba(191, 219, 254, 0.45)';
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  for (let cx = -6; cx <= 6; cx += 4) {
+    ctx.moveTo(cx, -5.8);
+    ctx.lineTo(cx, 5.8);
+  }
+  for (const cy of [-2, 2]) {
+    ctx.moveTo(-9.8, cy);
+    ctx.lineTo(9.8, cy);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(-11, -7, 22, 14);
+
+  ctx.restore();
+}
+
 // --- HELPER: REALISTIC POLE ACCESSORIES (JUNCTION BOX, STRIPES, SIGNAGE, SPEAKER) ---
 function renderPoleAccessories(
   ctx: CanvasRenderingContext2D,
@@ -5409,6 +5649,202 @@ export function renderTallStreetProp(
     ctx.strokeStyle = '#0f0a06';
     ctx.lineWidth = 1.2;
     ctx.stroke();
+  } else if (prop.type === 'power_pole_concrete') {
+    // CENTRIFUGED REINFORCED CONCRETE UTILITY POLE (СВ-95 / СВ-110)
+    const angle = prop.angle || 0;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const perpX = -sinA;
+    const perpY = cosA;
+
+    // Galvanized steel traverse beam perpendicular to wire direction
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 3.0;
+    ctx.lineCap = 'square';
+    ctx.beginPath();
+    ctx.moveTo(-perpX * 11, -perpY * 11);
+    ctx.lineTo(perpX * 11, perpY * 11);
+    ctx.stroke();
+
+    // Diagonal steel struts
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(-perpX * 6, -perpY * 6);
+    ctx.lineTo(cosA * 1.5, sinA * 1.5);
+    ctx.lineTo(perpX * 6, perpY * 6);
+    ctx.stroke();
+
+    // 3 Glass/polymer suspension insulators (-8, 0, +8 along crossarm)
+    for (const offset of [-8, 0, 8]) {
+      const ix = perpX * offset;
+      const iy = perpY * offset;
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath();
+      ctx.arc(ix, iy, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(ix, iy, 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Top concrete cap
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+  } else if (prop.type === 'power_pylon_hv') {
+    // HIGH-VOLTAGE STEEL LATTICE PYLON (Опора ЛЭП 35-500 кВ)
+    const angle = prop.angle || 0;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const perpX = -sinA;
+    const perpY = cosA;
+
+    // 4 tapered lattice corners from base (+/-8.5) to waist (+/-4.2) to peak (0,0)
+    const legs: [number, number][] = [
+      [-8.5, -8.5],
+      [8.5, -8.5],
+      [8.5, 8.5],
+      [-8.5, 8.5],
+    ];
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let li = 0; li < 4; li++) {
+      const [bx, by] = legs[li];
+      const wx = bx * cosA - by * sinA;
+      const wy = bx * sinA + by * cosA;
+      ctx.moveTo(wx, wy);
+      ctx.lineTo(wx * 0.42, wy * 0.42);
+    }
+    ctx.stroke();
+
+    // Upper waist lattice frame
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let li = 0; li < 4; li++) {
+      const [ax, ay] = legs[li];
+      const [bx, by] = legs[(li + 1) % 4];
+      const w0x = (ax * cosA - ay * sinA) * 0.42;
+      const w0y = (ax * sinA + ay * cosA) * 0.42;
+      const w1x = (bx * cosA - by * sinA) * 0.42;
+      const w1y = (bx * sinA + by * cosA) * 0.42;
+      if (li === 0) ctx.moveTo(w0x, w0y);
+      ctx.lineTo(w1x, w1y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    // Upper earth-wire crossarm (shorter)
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-perpX * 9 + cosA * 1.5, -perpY * 9 + sinA * 1.5);
+    ctx.lineTo(perpX * 9 + cosA * 1.5, perpY * 9 + sinA * 1.5);
+    ctx.stroke();
+
+    // Main HV crossarm perpendicular to wire direction
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-perpX * 16.5, -perpY * 16.5);
+    ctx.lineTo(perpX * 16.5, perpY * 16.5);
+    ctx.stroke();
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+
+    // 3 Tempered-glass HV suspension insulator assemblies at -14, 0, +14
+    for (const offset of [-14, 0, 14]) {
+      const ix = perpX * offset;
+      const iy = perpY * offset;
+      ctx.fillStyle = '#0ea5e9';
+      ctx.beginPath();
+      ctx.arc(ix, iy, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(ix, iy, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Tower spire cap (aviation red/white tip on HV >= 110 kV)
+    const isHighKv = (prop.voltageKv ?? 110) >= 110;
+    ctx.fillStyle = isHighKv ? '#ef4444' : '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+
+  } else if (prop.type === 'wind_turbine') {
+    // UTILITY WIND TURBINE (Ветрогенератор с вращающимися лопастями)
+    const angle = prop.angle || 0;
+    const now = nowMs ?? Date.now();
+    const spin = now * 0.0014 + (prop.x * 0.017 + prop.y * 0.023);
+
+    ctx.save();
+    ctx.rotate(angle);
+
+    // Aerodynamic nacelle body
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-5, -3.2, 13, 6.4);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(-5, -3.2, 13, 6.4);
+
+    // Aviation warning strobe on rear nacelle
+    const strobeOn = Math.sin(now * 0.004 + prop.x) > 0.45;
+    ctx.fillStyle = strobeOn ? '#ef4444' : '#7f1d1d';
+    ctx.beginPath();
+    ctx.arc(-3.5, 0, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotor hub at nose (7, 0) & 3 rotating blades seen at foreshortened top-down sweep
+    ctx.translate(7.2, 0);
+    for (let bi = 0; bi < 3; bi++) {
+      const ba = spin + (bi * Math.PI * 2) / 3;
+      const tipY = Math.sin(ba) * 32;
+      const depth = Math.cos(ba);
+      const bladeW = 1.8 + depth * 0.5;
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = Math.max(1.2, bladeW);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(depth * 4.5, tipY);
+      ctx.stroke();
+
+      // Red aviation warning stripe at blade tip
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = Math.max(1.1, bladeW * 0.85);
+      ctx.beginPath();
+      ctx.moveTo(depth * 3.8, tipY * 0.84);
+      ctx.lineTo(depth * 4.5, tipY);
+      ctx.stroke();
+    }
+
+    // Nose cone spinner
+    ctx.fillStyle = '#f1f5f9';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.restore();
   }
 }
 

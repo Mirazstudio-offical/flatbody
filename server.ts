@@ -617,6 +617,7 @@ function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] {
         Boolean(tags.highway) ||
         Boolean(tags.building) ||
         Boolean(tags.railway) ||
+        Boolean(tags.power) ||
         tags.leisure === 'park' ||
         tags.leisure === 'garden' ||
         tags.leisure === 'playground' ||
@@ -678,7 +679,8 @@ function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] {
         tags.barrier === 'bollard' ||
         Boolean(tags.highway) ||
         Boolean(tags.amenity) ||
-        Boolean(tags.shop);
+        Boolean(tags.shop) ||
+        Boolean(tags.power);
       if (!isInterestingNode) continue;
 
       out.push({
@@ -860,8 +862,10 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
   way["natural"~"^(wood|scrub|grassland|heath|tree_row|water|sand|beach)$"](${bbox});
   way["waterway"~"^(river|riverbank|canal|stream)$"](${bbox});
   way["barrier"~"^(guard_rail|wall|retaining_wall|fence)$"](${bbox});
+  way["power"~"^(line|minor_line|substation|transformer|plant|generator)$"](${bbox});
   relation["building"]["type"="multipolygon"](${bbox});
   relation["natural"="water"]["type"="multipolygon"](${bbox});
+  relation["power"~"^(substation|plant|generator)$"]["type"="multipolygon"](${bbox});
   relation["amenity"~"^(parking|fountain)$"]["type"="multipolygon"](${bbox});
   relation["leisure"~"^(park|garden|playground|pitch|stadium|sports_centre)$"]["type"="multipolygon"](${bbox});
   relation["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments|industrial|commercial|retail|residential|construction|basin|reservoir)$"]["type"="multipolygon"](${bbox});
@@ -871,6 +875,7 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
   node["natural"="tree"](${bbox});
   node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
   node["railway"="level_crossing"](${bbox});
+  node["power"~"^(tower|pole|portal|transformer|substation|generator)$"](${bbox});
   node["amenity"~"^(bench|waste_basket|post_box|fountain|hospital|pharmacy|cafe|fast_food|restaurant|fuel|school|kindergarten|police|fire_station)$"](${bbox});
   node["emergency"="fire_hydrant"](${bbox});
   node["barrier"="bollard"](${bbox});

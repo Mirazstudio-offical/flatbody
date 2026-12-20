@@ -14,7 +14,7 @@ import {
 } from '../map/mapTheme';
 import { metersPerPx } from '../worldScale';
 import {
-  drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
+  drawTerrain, drawRoads, drawRails, drawPowerLines, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
   drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, remotePlayerMapPos, drawPin, type View
 } from '../map/mapDraw';
 import { getWorldBounds } from '../worldBounds';
@@ -42,7 +42,7 @@ type Filter = MapMarkerGroup | 'all';
 
 const ICONS: Record<LandmarkIconKey, React.ComponentType<{ className?: string }>> = {
   car: Car, hospital: HeartPulse, police: Shield, fire: Flame, mall: ShoppingBag, garage: Wrench, fuel: Fuel, food: Utensils,
-  pharmacy: Pill, nature: TreePine, mountain: Mountain, industrial: Truck, agency: Building2, train: TrainTrack, spawn: MapPin
+  pharmacy: Pill, nature: TreePine, mountain: Mountain, industrial: Truck, agency: Building2, train: TrainTrack, power: Zap, spawn: MapPin
 };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -202,6 +202,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
       drawRails(ctx, world, view_, px);
       drawParkings(ctx, world, view_, px, z > 0.3);
       drawBuildings(ctx, world, view_, px);
+      drawPowerLines(ctx, world, view_, px);
       if (z > 0.12) drawSignals(ctx, world, view_, px);
       drawRoute(ctx, world, px, time);
       drawDestination(ctx, world, px, time);

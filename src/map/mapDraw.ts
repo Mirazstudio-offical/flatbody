@@ -207,6 +207,7 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, world: GameWorld, v
       case 'shopping_mall':
       case 'shop': fill = 'rgba(78,64,104,0.92)'; edge = '#b99be0'; break;
       case 'railway_station': fill = 'rgba(48,84,96,0.92)'; edge = '#6ab0c0'; break;
+      case 'garage_substation': fill = 'rgba(130,108,42,0.92)'; edge = '#eab308'; break;
       case 'industrial': fill = 'rgba(78,70,58,0.92)'; edge = '#8f8570'; break;
     }
     const poly = b.polygon;
@@ -514,8 +515,59 @@ function drawMapAreasOnMap(ctx: CanvasRenderingContext2D, world: GameWorld, px: 
         ctx.fillStyle = 'rgba(62,82,58,0.48)';
         ctx.fill();
         break;
+      case 'substation':
+        ctx.fillStyle = 'rgba(92,98,108,0.68)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(234,179,8,0.75)';
+        ctx.lineWidth = Math.max(1.2, 1.4 * px);
+        ctx.stroke();
+        break;
+      case 'solar_farm':
+        ctx.fillStyle = 'rgba(30,58,138,0.52)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(96,165,250,0.6)';
+        ctx.lineWidth = Math.max(1.2, 1.2 * px);
+        ctx.stroke();
+        break;
     }
   }
+}
+
+/** Draws high-voltage and minor overhead power lines on minimap & fullscreen map. */
+export function drawPowerLines(ctx: CanvasRenderingContext2D, world: GameWorld, v: View, px: number) {
+  const lines = world.powerLines;
+  if (!lines || lines.length === 0) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (let pass = 0; pass < 2; pass++) {
+    const wantTrans = pass === 0;
+    ctx.strokeStyle = wantTrans ? 'rgba(234, 179, 8, 0.58)' : 'rgba(234, 179, 8, 0.32)';
+    ctx.lineWidth = wantTrans ? Math.max(1.6, 1.3 * px) : Math.max(1.0, 0.85 * px);
+    ctx.setLineDash(wantTrans ? [10 * Math.max(px, 1), 6 * Math.max(px, 1)] : [5 * Math.max(px, 1), 5 * Math.max(px, 1)]);
+    ctx.beginPath();
+    for (let i = 0; i < lines.length; i++) {
+      const pl = lines[i];
+      if ((pl.kind === 'transmission') !== wantTrans) continue;
+      const pts = pl.points;
+      if (!pts || pts.length < 2) continue;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (let j = 0; j < pts.length; j++) {
+        const p = pts[j];
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      if (maxX < v.minX || minX > v.maxX || maxY < v.minY || minY > v.maxY) continue;
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y);
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
 }
 
 /** Vector glyph for a landmark, centred at (0,0), `s` = half-size in screen px. Never uses emoji. */
@@ -571,6 +623,18 @@ export function drawGlyph(ctx: CanvasRenderingContext2D, key: LandmarkIconKey, s
       ctx.beginPath(); ctx.moveTo(-s * 0.45, -s * 0.7); ctx.lineTo(-s * 0.45, s * 0.7); ctx.moveTo(s * 0.45, -s * 0.7); ctx.lineTo(s * 0.45, s * 0.7);
       for (const y of [-0.35, 0, 0.35]) { ctx.moveTo(-s * 0.7, s * y); ctx.lineTo(s * 0.7, s * y); }
       ctx.stroke(); break;
+    }
+    case 'power': {
+      ctx.beginPath();
+      ctx.moveTo(s * 0.15, -s * 0.85);
+      ctx.lineTo(-s * 0.48, s * 0.08);
+      ctx.lineTo(s * 0.05, s * 0.08);
+      ctx.lineTo(-s * 0.18, s * 0.85);
+      ctx.lineTo(s * 0.48, -s * 0.08);
+      ctx.lineTo(-s * 0.05, -s * 0.08);
+      ctx.closePath();
+      ctx.fill();
+      break;
     }
     default: {
       ctx.beginPath(); ctx.arc(0, 0, s * 0.38, 0, Math.PI * 2); ctx.fill();

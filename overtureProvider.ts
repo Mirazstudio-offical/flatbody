@@ -92,6 +92,8 @@ export interface OvertureBundle {
   fountains: OverpassCompatElement[];
   treeRows: OverpassCompatElement[];
   barriers: OverpassCompatElement[];
+  powerLines: OverpassCompatElement[];
+  powerAreas: OverpassCompatElement[];
   infraNodes: OverpassCompatElement[];
 }
 
@@ -911,6 +913,8 @@ export async function fetchOvertureBundle(params: {
   const bestFountainById = new Map<string, OvertureParsedGreen>();
   const bestTreeRowById = new Map<string, { overtureId: string; lenApprox: number; coords: OvertureGeomPt[]; tags: Record<string, string>; osmWayIds: number[]; osmRelIds: number[] }>();
   const bestBarrierById = new Map<string, { lenApprox: number; coords: OvertureGeomPt[]; tags: Record<string, string>; osmWayIds: number[]; osmRelIds: number[] }>();
+  const bestPowerLineById = new Map<string, { overtureId: string; lenApprox: number; coords: OvertureGeomPt[]; tags: Record<string, string>; osmWayIds: number[]; osmRelIds: number[] }>();
+  const bestPowerAreaById = new Map<string, OvertureParsedGreen>();
   const parkingNodes: Array<{ el: OverpassCompatElement; osmRefs: { wayIds: number[]; relIds: number[] } }> = [];
   const infraNodes: OverpassCompatElement[] = [];
   const seenInfraIds = new Set<string>();
@@ -1245,6 +1249,54 @@ export async function fetchOvertureBundle(params: {
             continue;
           }
 
+          if (subtype === 'power') {
+            if (srcTags?.location === 'underground' || srcTags?.location === 'indoor') {
+              continue;
+            }
+            const rawPower = srcTags?.power || '';
+            const isSolarGen =
+              (cls === 'generator' || rawPower === 'generator') &&
+              (srcTags?.['generator:source'] === 'solar' || srcTags?.['plant:source'] === 'solar');
+            const isSubstationOrPlant =
+              cls === 'substation' ||
+              rawPower === 'substation' ||
+              cls === 'plant' ||
+              rawPower === 'plant' ||
+              isSolarGen;
+            if (isSubstationOrPlant) {
+              const paTags: Record<string, string> = {
+                power: isSolarGen
+                  ? 'generator'
+                  : cls === 'plant' || rawPower === 'plant'
+                    ? 'plant'
+                    : 'substation',
+              };
+              if (srcTags?.voltage) paTags.voltage = srcTags.voltage;
+              if (srcTags?.substation) paTags.substation = srcTags.substation;
+              if (srcTags?.['generator:source']) paTags['generator:source'] = srcTags['generator:source'];
+              if (srcTags?.['plant:source']) paTags['plant:source'] = srcTags['plant:source'];
+              if (name) paTags.name = name;
+              for (let ri = 0; ri < rings.length; ri++) {
+                const ring = rings[ri];
+                if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
+                const areaApprox = ringAreaDegSq(ring);
+                const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+                const prev = bestPowerAreaById.get(key);
+                if (!prev || prev.areaApprox < areaApprox) {
+                  bestPowerAreaById.set(key, {
+                    overtureId: key,
+                    areaApprox,
+                    ring,
+                    tags: paTags,
+                    osmWayIds: osmRefs.wayIds,
+                    osmRelIds: osmRefs.relIds,
+                  });
+                }
+              }
+              continue;
+            }
+          }
+
           const barrierPolyType =
             srcTags?.barrier ||
             (cls === 'fence' || cls === 'wall' || cls === 'retaining_wall' || cls === 'guard_rail' ? cls : '');
@@ -1275,6 +1327,51 @@ export async function fetchOvertureBundle(params: {
         }
 
         if (geo.type === 'LineString' || geo.type === 'MultiLineString') {
+          if (subtype === 'power') {
+            const rawPower = srcTags?.power || '';
+            if (
+              cls === 'cable' ||
+              rawPower === 'cable' ||
+              srcTags?.location === 'underground' ||
+              srcTags?.location === 'underwater'
+            ) {
+              continue;
+            }
+            if (
+              cls === 'power_line' ||
+              cls === 'minor_line' ||
+              rawPower === 'line' ||
+              rawPower === 'minor_line'
+            ) {
+              const powerKind = cls === 'minor_line' || rawPower === 'minor_line' ? 'minor_line' : 'line';
+              const plTags: Record<string, string> = { power: powerKind };
+              if (srcTags?.voltage) plTags.voltage = srcTags.voltage;
+              if (srcTags?.cables) plTags.cables = srcTags.cables;
+              if (srcTags?.wires) plTags.wires = srcTags.wires;
+              if (srcTags?.circuits) plTags.circuits = srcTags.circuits;
+              if (name) plTags.name = name;
+              const lines = featureLinesToLatLon(f, tile.tx, tile.ty, tile.z);
+              for (let li = 0; li < lines.length; li++) {
+                const coords = lines[li];
+                if (!coordsBboxOverlaps(coords, pSouth, pWest, pNorth, pEast)) continue;
+                const lenApprox = lineLengthDeg(coords);
+                const key = lines.length > 1 ? `${iid}_${li}` : iid;
+                const prev = bestPowerLineById.get(key);
+                if (!prev || prev.lenApprox < lenApprox) {
+                  bestPowerLineById.set(key, {
+                    overtureId: key,
+                    lenApprox,
+                    coords,
+                    tags: plTags,
+                    osmWayIds: osmRefs.wayIds,
+                    osmRelIds: osmRefs.relIds,
+                  });
+                }
+              }
+              continue;
+            }
+          }
+
           const barrierType =
             srcTags?.barrier || (cls === 'fence' || cls === 'wall' || cls === 'retaining_wall' || cls === 'guard_rail' ? cls : '');
           if (
@@ -1341,6 +1438,24 @@ export async function fetchOvertureBundle(params: {
         else if (srcTags?.barrier === 'bollard' || cls === 'bollard') tags.barrier = 'bollard';
         else if (srcTags?.railway === 'level_crossing' || cls === 'level_crossing') tags.railway = 'level_crossing';
         else if (srcTags?.natural === 'tree' || cls === 'tree') tags.natural = 'tree';
+        else if (subtype === 'power') {
+          if (srcTags?.location === 'underground' || srcTags?.location === 'indoor') continue;
+          const rawPower = srcTags?.power || '';
+          if (cls === 'power_tower' || rawPower === 'tower') tags.power = 'tower';
+          else if (cls === 'power_pole' || rawPower === 'pole') tags.power = 'pole';
+          else if (cls === 'portal' || rawPower === 'portal') tags.power = 'portal';
+          else if (cls === 'transformer' || rawPower === 'transformer') tags.power = 'transformer';
+          else if (cls === 'substation' || rawPower === 'substation') tags.power = 'substation';
+          else if (cls === 'generator' || rawPower === 'generator') tags.power = 'generator';
+          else continue;
+          if (srcTags?.voltage) tags.voltage = srcTags.voltage;
+          if (srcTags?.structure) tags.structure = srcTags.structure;
+          if (srcTags?.material) tags.material = srcTags.material;
+          if (srcTags?.substation) tags.substation = srcTags.substation;
+          if (srcTags?.['generator:source']) tags['generator:source'] = srcTags['generator:source'];
+          if (srcTags?.['generator:method']) tags['generator:method'] = srcTags['generator:method'];
+          if (name) tags.name = name;
+        }
         else continue;
 
         seenInfraIds.add(iid);
@@ -1432,6 +1547,22 @@ export async function fetchOvertureBundle(params: {
     }
     barriers.push({ type: 'way', id, tags: b.tags, geometry: b.coords });
   }
+  const powerLines: OverpassCompatElement[] = [];
+  for (const pl of bestPowerLineById.values()) {
+    const id = hashStringToId(`ovpwl_${pl.overtureId}`, true);
+    if (pl.osmWayIds.length || pl.osmRelIds.length) {
+      elementOsmRefs.set(id, { wayIds: pl.osmWayIds, relIds: pl.osmRelIds });
+    }
+    powerLines.push({ type: 'way', id, tags: pl.tags, geometry: pl.coords });
+  }
+  const powerAreas: OverpassCompatElement[] = [];
+  for (const pa of bestPowerAreaById.values()) {
+    const id = hashStringToId(`ovpwa_${pa.overtureId}`, true);
+    if (pa.osmWayIds?.length || pa.osmRelIds?.length) {
+      elementOsmRefs.set(id, { wayIds: pa.osmWayIds || [], relIds: pa.osmRelIds || [] });
+    }
+    powerAreas.push({ type: 'way', id, tags: pa.tags, geometry: pa.ring });
+  }
 
   return {
     release,
@@ -1453,6 +1584,8 @@ export async function fetchOvertureBundle(params: {
     fountains,
     treeRows,
     barriers,
+    powerLines,
+    powerAreas,
     infraNodes,
   };
 }
@@ -1466,9 +1599,11 @@ export function buildStandaloneOvertureElements(bundle: OvertureBundle): Overpas
     ...bundle.parkings,
     ...bundle.platforms,
     ...bundle.fountains,
+    ...bundle.powerAreas,
     ...bundle.buildings,
     ...bundle.buildingParts,
     ...bundle.barriers,
+    ...bundle.powerLines,
     ...bundle.treeRows,
     ...bundle.infraNodes,
     ...bundle.places,
@@ -1554,7 +1689,10 @@ export function enrichOsmElementsWithOverture(
   const osmFountainBoxes: LatLonBoxSummary[] = [];
   const osmBarrierBoxes: LatLonBoxSummary[] = [];
   const osmTreeRowBoxes: LatLonBoxSummary[] = [];
+  const osmPowerLineBoxes: LatLonBoxSummary[] = [];
+  const osmPowerAreaBoxes: LatLonBoxSummary[] = [];
   const osmTreePts: Array<{ lat: number; lon: number }> = [];
+  const osmPowerPts: Array<{ lat: number; lon: number }> = [];
 
   const applyMetaToBuildingTags = (tags: Record<string, string>, meta: OvertureBuildingMeta): { tags: Record<string, string>; changed: boolean } => {
     const nextTags = { ...tags };
@@ -1625,6 +1763,9 @@ export function enrichOsmElementsWithOverture(
       if (tags.natural === 'tree') {
         osmTreePts.push({ lat: el.lat, lon: el.lon });
       }
+      if (tags.power) {
+        osmPowerPts.push({ lat: el.lat, lon: el.lon });
+      }
       if (tags.amenity === 'fountain') {
         osmFountainBoxes.push({ minLat: el.lat, maxLat: el.lat, minLon: el.lon, maxLon: el.lon, cLat: el.lat, cLon: el.lon });
       }
@@ -1689,6 +1830,18 @@ export function enrichOsmElementsWithOverture(
       } else if (tags.natural === 'tree_row') {
         const b = summarizeElementBox(el);
         if (b) osmTreeRowBoxes.push(b);
+      } else if (tags.power === 'line' || tags.power === 'minor_line') {
+        const b = summarizeElementBox(el);
+        if (b) osmPowerLineBoxes.push(b);
+      } else if (
+        (tags.power === 'substation' ||
+          tags.power === 'plant' ||
+          tags.power === 'generator' ||
+          tags.power === 'transformer') &&
+        !tags.building
+      ) {
+        const b = summarizeElementBox(el);
+        if (b) osmPowerAreaBoxes.push(b);
       }
     }
 
@@ -1808,21 +1961,39 @@ export function enrichOsmElementsWithOverture(
   for (const br of bundle.barriers) {
     if (!isOvertureFeatureDup(br, osmBarrierBoxes, true)) out.push(br);
   }
+  for (const pa of bundle.powerAreas) {
+    if (!isOvertureFeatureDup(pa, osmPowerAreaBoxes)) out.push(pa);
+  }
+  for (const pl of bundle.powerLines) {
+    if (!isOvertureFeatureDup(pl, osmPowerLineBoxes, true)) out.push(pl);
+  }
 
-  // Fill missing individual trees from Overture when OSM didn't map them (~10m cell dedupe)
+  // Fill missing individual trees and power nodes from Overture when OSM didn't map them
   const treeCells = new Set<string>();
   for (const tp of osmTreePts) {
     treeCells.add(`${Math.round(tp.lat * 10000)}_${Math.round(tp.lon * 7000)}`);
   }
+  const powerCells = new Set<string>();
+  for (const pp of osmPowerPts) {
+    powerCells.add(`${Math.round(pp.lat * 9000)}_${Math.round(pp.lon * 6000)}`);
+  }
   let addedOvertureTrees = 0;
   for (const node of bundle.infraNodes) {
-    if (node.tags?.natural !== 'tree' || typeof node.lat !== 'number' || typeof node.lon !== 'number') continue;
+    if (typeof node.lat !== 'number' || typeof node.lon !== 'number') continue;
+    if (node.tags?.power) {
+      const pk = `${Math.round(node.lat * 9000)}_${Math.round(node.lon * 6000)}`;
+      if (powerCells.has(pk)) continue;
+      powerCells.add(pk);
+      out.push(node);
+      continue;
+    }
+    if (node.tags?.natural !== 'tree') continue;
+    if (addedOvertureTrees >= 600) continue;
     const ck = `${Math.round(node.lat * 10000)}_${Math.round(node.lon * 7000)}`;
     if (treeCells.has(ck)) continue;
     treeCells.add(ck);
     out.push(node);
     addedOvertureTrees++;
-    if (addedOvertureTrees >= 600) break;
   }
 
   return {

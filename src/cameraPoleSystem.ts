@@ -46,7 +46,10 @@ export function isTallLampOrCameraProp(prop: StreetProp): boolean {
     prop.type === 'lamp_concrete' ||
     prop.type === 'street_lamp' ||
     prop.type === 'cctv_pole' ||
-    prop.type === 'power_pole'
+    prop.type === 'power_pole' ||
+    prop.type === 'power_pylon_hv' ||
+    prop.type === 'power_pole_concrete' ||
+    prop.type === 'wind_turbine'
   );
 }
 

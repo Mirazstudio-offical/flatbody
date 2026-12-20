@@ -10,6 +10,7 @@ import type {
   ParkingArea,
   ParkingSpot,
   PedestrianPath,
+  PowerLine,
   RailwayPlatform,
   RailwayTrackSegment,
   RoadSegment,
@@ -307,6 +308,8 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
         tags.railway ||
         tags.natural === 'tree_row' ||
         tags.barrier ||
+        tags.power === 'line' ||
+        tags.power === 'minor_line' ||
         (tags.waterway && tags.waterway !== 'riverbank')
       ) && tags.area !== 'yes';
     if (isLine) {
@@ -367,7 +370,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v10',
+    'osm_v11',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -588,8 +591,10 @@ async function fetchSingleBboxElements(
   way["natural"~"^(wood|scrub|grassland|heath|tree_row|water|sand|beach)$"](${bbox});
   way["waterway"~"^(river|riverbank|canal|stream)$"](${bbox});
   way["barrier"~"^(guard_rail|wall|retaining_wall|fence)$"](${bbox});
+  way["power"~"^(line|minor_line|substation|transformer|plant|generator)$"](${bbox});
   relation["building"]["type"="multipolygon"](${bbox});
   relation["natural"="water"]["type"="multipolygon"](${bbox});
+  relation["power"~"^(substation|plant|generator)$"]["type"="multipolygon"](${bbox});
   relation["amenity"~"^(parking|fountain)$"]["type"="multipolygon"](${bbox});
   relation["leisure"~"^(park|garden|playground|pitch|stadium|sports_centre)$"]["type"="multipolygon"](${bbox});
   relation["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments|industrial|commercial|retail|residential|construction|basin|reservoir)$"]["type"="multipolygon"](${bbox});
@@ -599,6 +604,7 @@ async function fetchSingleBboxElements(
   node["natural"="tree"](${bbox});
   node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
   node["railway"="level_crossing"](${bbox});
+  node["power"~"^(tower|pole|portal|transformer|substation|generator)$"](${bbox});
   node["amenity"~"^(bench|waste_basket|post_box|fountain|hospital|pharmacy|cafe|fast_food|restaurant|fuel|school|kindergarten|police|fire_station)$"](${bbox});
   node["emergency"="fire_hydrant"](${bbox});
   node["barrier"="bollard"](${bbox});
@@ -1609,20 +1615,29 @@ function classifyBuildingStyle(
     accentColor = '#ea580c';
     floors = floors || (isDenseUrban ? 2 : 1);
   } else if (
+    b === 'transformer_tower' ||
+    b === 'substation' ||
+    tags.power === 'substation' ||
+    tags.power === 'transformer'
+  ) {
+    type = 'garage_substation';
+    color = '#a3abb5';
+    roofColor = '#3f4752';
+    accentColor = '#eab308';
+    floors = floors || 1;
+  } else if (
     b === 'industrial' ||
     b === 'warehouse' ||
     b === 'manufacture' ||
     b === 'factory' ||
     b === 'hangar' ||
-    b === 'service' ||
-    b === 'transformer_tower' ||
-    b === 'substation'
+    b === 'service'
   ) {
     type = 'industrial';
     color = '#9aa3ad';
     roofColor = '#3a424d';
     accentColor = '#d97706';
-    floors = floors || (b === 'transformer_tower' ? 1 : 2);
+    floors = floors || 2;
   } else if (b === 'garage' || b === 'garages' || b === 'shed' || b === 'carport') {
     type = 'garage_box';
     color = '#9ca3af';
@@ -2219,7 +2234,7 @@ function buildSpatialBuildingIndex(buildings: Building[], cellSize = 400) {
 }
 
 /** Converts Overpass API elements into a complete, traffic-enabled GameWorld. */
-function convertOverpassToWorld(
+export function convertOverpassToWorld(
   elements: OverpassElement[],
   cfg: OsmMapConfig
 ): { world: GameWorld; stats: OsmGenerationStats } {
@@ -2251,6 +2266,9 @@ function convertOverpassToWorld(
   const treeRowWays: OverpassElement[] = [];
   const parkingWays: OverpassElement[] = [];
   const parkingPts: Array<{ id: number; pt: Vector2D; tags: Record<string, string> }> = [];
+  const powerLineWays: OverpassElement[] = [];
+  const powerAreaWays: OverpassElement[] = [];
+  const powerNodes: Array<{ id: number; pt: Vector2D; tags: Record<string, string> }> = [];
   const trafficSignalPts: Vector2D[] = [];
   const crossingPts: Vector2D[] = [];
   const rawProps: { pt: Vector2D; tags: Record<string, string> }[] = [];
@@ -2311,6 +2329,18 @@ function convertOverpassToWorld(
         if (!isUnderground) fountainWays.push(el);
       } else if (tags.barrier && (tags.barrier === 'guard_rail' || tags.barrier === 'wall' || tags.barrier === 'retaining_wall' || tags.barrier === 'fence')) {
         if (!isUnderground) barrierWays.push(el);
+      } else if (tags.power === 'line' || tags.power === 'minor_line') {
+        if (!isUnderground && tags.location !== 'underground' && tags.location !== 'underwater') {
+          powerLineWays.push(el);
+        }
+      } else if (
+        tags.power === 'substation' ||
+        tags.power === 'plant' ||
+        tags.power === 'transformer' ||
+        (tags.power === 'generator' &&
+          (tags['generator:source'] === 'solar' || tags['plant:source'] === 'solar'))
+      ) {
+        if (!isUnderground) powerAreaWays.push(el);
       } else if (
         tags.natural === 'water' ||
         tags.waterway === 'riverbank' ||
@@ -2376,6 +2406,17 @@ function convertOverpassToWorld(
           parkingPts.push({ id: el.id, pt, tags });
         }
       } else if (
+        (tags.power === 'tower' ||
+          tags.power === 'pole' ||
+          tags.power === 'portal' ||
+          tags.power === 'transformer' ||
+          tags.power === 'substation' ||
+          tags.power === 'generator') &&
+        tags.location !== 'underground' &&
+        tags.location !== 'indoor'
+      ) {
+        powerNodes.push({ id: el.id, pt, tags });
+      } else if (
         tags.highway === 'street_lamp' ||
         tags.highway === 'bus_stop' ||
         tags.amenity === 'bench' ||
@@ -2402,6 +2443,7 @@ function convertOverpassToWorld(
         else if (amenity === 'pharmacy') { iconKey = 'pharmacy'; category = 'shops'; badgeColor = '#10b981'; }
         else if (amenity === 'cafe' || amenity === 'restaurant' || amenity === 'fast_food') { iconKey = 'food'; category = 'shops'; badgeColor = '#f59e0b'; }
         else if (shop === 'supermarket' || shop === 'convenience') { iconKey = 'mall'; category = 'shops'; badgeColor = '#a855f7'; }
+        else if (tags.power === 'substation' || tags.power === 'plant') { iconKey = 'power'; category = 'services'; badgeColor = '#eab308'; }
         if (iconKey) {
           minimapMarkers.push({
             id: `osm_poi_${el.id}`,
@@ -3796,6 +3838,7 @@ function convertOverpassToWorld(
         else if (style.type === 'fire_station') iconKey = 'fire';
         else if (style.type === 'shopping_mall' || style.type === 'supermarket_store') iconKey = 'mall';
         else if (style.type === 'pharmacy_store') iconKey = 'pharmacy';
+        else if (style.type === 'garage_substation') iconKey = 'power';
         if (iconKey) {
           minimapMarkers.push({
             id: `osm_bm_${cand.bw.id}`,
@@ -3803,7 +3846,10 @@ function convertOverpassToWorld(
             x: cand.cx,
             y: cand.cy,
             iconKey,
-            category: iconKey === 'hospital' || iconKey === 'police' || iconKey === 'fire' ? 'services' : 'shops',
+            category:
+              iconKey === 'hospital' || iconKey === 'police' || iconKey === 'fire' || iconKey === 'power'
+                ? 'services'
+                : 'shops',
             badgeColor: style.accentColor,
           });
         }
@@ -3911,6 +3957,8 @@ function convertOverpassToWorld(
     industrial: 2,
     retail: 3,
     construction: 4,
+    substation: 4,
+    solar_farm: 4,
     cemetery: 5,
     grass: 6,
     forest: 7,
@@ -3990,6 +4038,80 @@ function convertOverpassToWorld(
     const leftSide = offsetPolyline(rawPts, -hw);
     const rightSide = offsetPolyline(rawPts, hw).reverse();
     pushMapArea(`osm_wln_${wl.id}`, 'water', [...leftSide, ...rightSide], t['name:ru'] || t.name);
+  }
+  const powerAreaPolys: Array<{
+    id: number;
+    kind: 'substation' | 'solar_farm';
+    poly: Vector2D[];
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+    cx: number;
+    cy: number;
+    name?: string;
+    voltageKv?: number;
+  }> = [];
+  for (const paw of powerAreaWays) {
+    if (mapAreas.length >= maxAreas) break;
+    const t = paw.tags || {};
+    const rawPts = (paw.geometry || []).map((g) => project(g.lat, g.lon));
+    if (rawPts.length < 3) continue;
+    const poly = normalizePolygonCW(rawPts);
+    if (poly.length < 3 || Math.abs(polygonSignedArea(poly)) < 160) continue;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, sx = 0, sy = 0;
+    for (const p of poly) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+      sx += p.x;
+      sy += p.y;
+    }
+    const cx = sx / poly.length;
+    const cy = sy / poly.length;
+    const isSolar =
+      t.power === 'generator' ||
+      t['generator:source'] === 'solar' ||
+      t['plant:source'] === 'solar';
+    const areaKind: 'substation' | 'solar_farm' = isSolar ? 'solar_farm' : 'substation';
+    const areaName = t['name:ru'] || t.name;
+    const voltageRaw = t.voltage ? parseFloat(String(t.voltage).split(/[;,\s]+/)[0]) : NaN;
+    const voltageKv =
+      Number.isFinite(voltageRaw) && voltageRaw > 0
+        ? voltageRaw >= 100
+          ? Math.round((voltageRaw / 1000) * 100) / 100
+          : voltageRaw
+        : undefined;
+    pushMapArea(`osm_pw_${paw.id}`, areaKind, poly, areaName);
+    powerAreaPolys.push({
+      id: paw.id,
+      kind: areaKind,
+      poly,
+      minX,
+      minY,
+      maxX,
+      maxY,
+      cx,
+      cy,
+      name: areaName,
+      voltageKv,
+    });
+    if (
+      areaKind === 'substation' &&
+      areaName &&
+      minimapMarkers.length < Math.min(200, Math.round(52 * Math.sqrt(capScale)))
+    ) {
+      minimapMarkers.push({
+        id: `osm_pws_${paw.id}`,
+        nameRu: areaName,
+        x: Math.round(cx),
+        y: Math.round(cy),
+        iconKey: 'power',
+        category: 'services',
+        badgeColor: '#eab308',
+      });
+    }
   }
   mapAreas.sort((a, b) => areaOrder[a.kind] - areaOrder[b.kind]);
 
@@ -4499,6 +4621,460 @@ function convertOverpassToWorld(
     });
   }
 
+  // 7e. Coherent Electrical Grid: Power lines, aligned towers/poles, intermediate support synthesis, substation yards, transformers & generators
+  const parsePowerVoltageKv = (raw?: string): number | undefined => {
+    if (!raw) return undefined;
+    const tok = String(raw).split(/[;,\s/]+/)[0]?.replace(/[^\d.]/g, '');
+    if (!tok) return undefined;
+    const val = parseFloat(tok);
+    if (!Number.isFinite(val) || val <= 0) return undefined;
+    return val >= 100 ? Math.round((val / 1000) * 100) / 100 : val;
+  };
+  const parsePowerCount = (raw?: string): number | undefined => {
+    if (!raw) return undefined;
+    const val = parseInt(String(raw).split(/[;,\s]+/)[0], 10);
+    if (!Number.isFinite(val) || val <= 0) return undefined;
+    return Math.min(12, val);
+  };
+
+  interface PowerSupport {
+    id: string;
+    x: number;
+    y: number;
+    rawPower: string;
+    material?: string;
+    voltageKv?: number;
+    isHv: boolean;
+    dirX: number;
+    dirY: number;
+    dirWeight: number;
+    isMapped: boolean;
+  }
+
+  const supports: PowerSupport[] = [];
+  const supportGridCell = 48;
+  const supportGrid = new Map<string, PowerSupport[]>();
+  const registerSupport = (sup: PowerSupport) => {
+    supports.push(sup);
+    const gx = Math.floor(sup.x / supportGridCell);
+    const gy = Math.floor(sup.y / supportGridCell);
+    const key = `${gx}_${gy}`;
+    let arr = supportGrid.get(key);
+    if (!arr) { arr = []; supportGrid.set(key, arr); }
+    arr.push(sup);
+  };
+  const findNearestSupport = (x: number, y: number, maxDist: number): PowerSupport | null => {
+    const gx = Math.floor(x / supportGridCell);
+    const gy = Math.floor(y / supportGridCell);
+    const radCells = Math.max(1, Math.ceil(maxDist / supportGridCell));
+    let best: PowerSupport | null = null;
+    let bestD = maxDist;
+    for (let dx = -radCells; dx <= radCells; dx++) {
+      for (let dy = -radCells; dy <= radCells; dy++) {
+        const arr = supportGrid.get(`${gx + dx}_${gy + dy}`);
+        if (!arr) continue;
+        for (const s of arr) {
+          const d = Math.hypot(s.x - x, s.y - y);
+          if (d < bestD) {
+            bestD = d;
+            best = s;
+          }
+        }
+      }
+    }
+    return best;
+  };
+  const addDirectionToSupport = (sup: PowerSupport, dx: number, dy: number) => {
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-4) return;
+    let ux = dx / len;
+    let uy = dy / len;
+    if (sup.dirWeight > 0 && ux * sup.dirX + uy * sup.dirY < 0) {
+      ux = -ux;
+      uy = -uy;
+    }
+    sup.dirX += ux;
+    sup.dirY += uy;
+    sup.dirWeight++;
+  };
+
+  for (const pn of powerNodes) {
+    const pTag = pn.tags.power || '';
+    if (pTag !== 'tower' && pTag !== 'pole' && pTag !== 'portal') continue;
+    const dup = findNearestSupport(pn.pt.x, pn.pt.y, 14);
+    if (dup) {
+      if (pTag === 'tower' && dup.rawPower === 'pole') {
+        dup.rawPower = 'tower';
+        dup.isHv = true;
+      }
+      continue;
+    }
+    const vKv = parsePowerVoltageKv(pn.tags.voltage);
+    const isHv = pTag === 'tower' || pTag === 'portal' || (vKv !== undefined && vKv >= 25);
+    registerSupport({
+      id: `osm_psup_${pn.id}`,
+      x: pn.pt.x,
+      y: pn.pt.y,
+      rawPower: pTag,
+      material: pn.tags.material,
+      voltageKv: vKv,
+      isHv,
+      dirX: 0,
+      dirY: 0,
+      dirWeight: 0,
+      isMapped: true,
+    });
+  }
+
+  const powerLines: PowerLine[] = [];
+  const maxPowerLines = Math.round(320 * capScale);
+  const maxPowerSupports = Math.round(700 * capScale);
+
+  const canPlaceSynthSupport = (sx: number, sy: number): boolean => {
+    if (supports.length >= maxPowerSupports) return false;
+    if (sx < 80 || sx > worldW - 80 || sy < 80 || sy > worldH - 80) return false;
+    if (!insideArea(sx, sy)) return false;
+    if (overlapsRoad(sx - 8, sy - 8, 16, 16, 4)) return false;
+    if (buildingIndex.overlapsPoint(sx, sy, 10)) return false;
+    if (findNearestSupport(sx, sy, 68)) return false;
+    return true;
+  };
+
+  for (const pw of powerLineWays) {
+    if (powerLines.length >= maxPowerLines) break;
+    const tags = pw.tags || {};
+    let pts = (pw.geometry || []).map((g) => project(g.lat, g.lon));
+    pts = pts.filter((p) => p.x >= 40 && p.x <= worldW - 40 && p.y >= 40 && p.y <= worldH - 40);
+    pts = dedupeConsecutive(pts, 10);
+    if (pts.length < 2 || polylineLength(pts) < 24) continue;
+
+    const voltageKv = parsePowerVoltageKv(tags.voltage);
+    const kind: PowerLine['kind'] =
+      tags.power === 'minor_line' || (voltageKv !== undefined && voltageKv < 25)
+        ? 'minor_line'
+        : 'transmission';
+    const cables = parsePowerCount(tags.cables);
+    const circuits = parsePowerCount(tags.circuits);
+
+    // 1. Snap existing line vertices onto mapped towers/poles so spans meet crossarms cleanly
+    const snappedSupports: (PowerSupport | null)[] = pts.map((pt) => {
+      const sup = findNearestSupport(pt.x, pt.y, kind === 'transmission' ? 42 : 28);
+      if (sup) {
+        pt.x = sup.x;
+        pt.y = sup.y;
+        if (voltageKv !== undefined && sup.voltageKv === undefined) sup.voltageKv = voltageKv;
+        if (kind === 'transmission') sup.isHv = true;
+      }
+      return sup;
+    });
+
+    // 2. Compute smooth wire direction & synthesize missing supports on bends or long bare spans
+    const targetSpan = kind === 'transmission' ? 540 : 230;
+    const maxBareSpan = kind === 'transmission' ? 660 : 290;
+
+    for (let i = 0; i < pts.length; i++) {
+      const prev = i > 0 ? pts[i - 1] : null;
+      const cur = pts[i];
+      const next = i < pts.length - 1 ? pts[i + 1] : null;
+      let tx = 0;
+      let ty = 0;
+      if (prev) {
+        const d = pointDist(prev, cur);
+        if (d > 1) { tx += (cur.x - prev.x) / d; ty += (cur.y - prev.y) / d; }
+      }
+      if (next) {
+        const d = pointDist(cur, next);
+        if (d > 1) { tx += (next.x - cur.x) / d; ty += (next.y - cur.y) / d; }
+      }
+      let sup = snappedSupports[i];
+      if (!sup && canPlaceSynthSupport(cur.x, cur.y)) {
+        const isCornerOrEnd = !prev || !next;
+        const turnDot =
+          prev && next
+            ? ((cur.x - prev.x) / Math.max(1, pointDist(prev, cur))) *
+                ((next.x - cur.x) / Math.max(1, pointDist(cur, next))) +
+              ((cur.y - prev.y) / Math.max(1, pointDist(prev, cur))) *
+                ((next.y - cur.y) / Math.max(1, pointDist(cur, next)))
+            : 0;
+        if (isCornerOrEnd || turnDot < 0.96) {
+          sup = {
+            id: `osm_psyn_${pw.id}_${i}`,
+            x: cur.x,
+            y: cur.y,
+            rawPower: kind === 'transmission' ? 'tower' : 'pole',
+            voltageKv,
+            isHv: kind === 'transmission',
+            dirX: 0,
+            dirY: 0,
+            dirWeight: 0,
+            isMapped: false,
+          };
+          registerSupport(sup);
+          snappedSupports[i] = sup;
+        }
+      }
+      if (sup) {
+        addDirectionToSupport(sup, tx, ty);
+      }
+
+      if (next) {
+        const segLen = pointDist(cur, next);
+        if (segLen > maxBareSpan) {
+          const count = Math.min(8, Math.max(1, Math.floor(segLen / targetSpan)));
+          const sdx = (next.x - cur.x) / segLen;
+          const sdy = (next.y - cur.y) / segLen;
+          for (let k = 1; k <= count; k++) {
+            const frac = k / (count + 1);
+            const sx = cur.x + (next.x - cur.x) * frac;
+            const sy = cur.y + (next.y - cur.y) * frac;
+            if (!canPlaceSynthSupport(sx, sy)) continue;
+            const midSup: PowerSupport = {
+              id: `osm_psyn_${pw.id}_${i}_${k}`,
+              x: sx,
+              y: sy,
+              rawPower: kind === 'transmission' ? 'tower' : 'pole',
+              voltageKv,
+              isHv: kind === 'transmission',
+              dirX: sdx,
+              dirY: sdy,
+              dirWeight: 1,
+              isMapped: false,
+            };
+            registerSupport(midSup);
+          }
+        }
+      }
+    }
+
+    powerLines.push({
+      id: `osm_pwl_${pw.id}`,
+      points: pts.map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })),
+      kind,
+      voltageKv,
+      cables,
+      circuits,
+      name: tags['name:ru'] || tags.name,
+    });
+  }
+
+  // Place final tower/pole props with coherent wire angles
+  for (const sup of supports) {
+    if (props.length >= Math.round(1450 * capScale)) break;
+    if (buildingIndex.overlapsPoint(sup.x, sup.y, sup.isMapped ? 5 : 8)) continue;
+    if (overlapsRoad(sup.x - 4, sup.y - 4, 8, 8, sup.isMapped ? -1 : 3)) continue;
+
+    let angle = 0;
+    if (sup.dirWeight > 0 && Math.hypot(sup.dirX, sup.dirY) > 1e-4) {
+      angle = Math.atan2(sup.dirY, sup.dirX);
+    } else {
+      const nr = roadIndex.findNearestSegment(sup.x, sup.y, 150, false);
+      if (nr) angle = nr.angle;
+    }
+
+    let propType: StreetProp['type'];
+    if (sup.rawPower === 'tower' || sup.rawPower === 'portal' || sup.isHv) {
+      propType = 'power_pylon_hv';
+    } else if (sup.material === 'wood') {
+      propType = 'power_pole';
+    } else {
+      propType = 'power_pole_concrete';
+    }
+
+    props.push({
+      id: sup.id,
+      x: Math.round(sup.x),
+      y: Math.round(sup.y),
+      type: propType,
+      angle,
+      voltageKv: sup.voltageKv,
+      hasWarningSign: true,
+    });
+  }
+
+  // Substation yards: perimeter fencing & electrical transformers / solar panel farms
+  const isInsidePowerArea = (px: number, py: number): boolean =>
+    powerAreaPolys.some(
+      (pa) =>
+        px >= pa.minX &&
+        px <= pa.maxX &&
+        py >= pa.minY &&
+        py <= pa.maxY &&
+        pointInPolygon(px, py, pa.poly)
+    );
+
+  for (const pa of powerAreaPolys) {
+    if (pa.kind === 'substation') {
+      // Perimeter fence with entrance gap facing nearest road
+      if (guardrails.length < Math.round(360 * capScale) && pa.poly.length >= 3) {
+        const nr = roadIndex.findNearestSegment(pa.cx, pa.cy, 260, false);
+        const roadDirX = nr ? nr.x - pa.cx : 0;
+        const roadDirY = nr ? nr.y - pa.cy : 1;
+        const roadDirLen = Math.hypot(roadDirX, roadDirY) || 1;
+        const rux = roadDirX / roadDirLen;
+        const ruy = roadDirY / roadDirLen;
+
+        let fenceRun: Vector2D[] = [];
+        const flushSubFence = () => {
+          if (fenceRun.length >= 2 && polylineLength(fenceRun) >= 24 && guardrails.length < Math.round(360 * capScale)) {
+            guardrails.push({
+              id: `osm_subf_${pa.id}_${guardrails.length}`,
+              x1: Math.round(fenceRun[0].x),
+              y1: Math.round(fenceRun[0].y),
+              x2: Math.round(fenceRun[fenceRun.length - 1].x),
+              y2: Math.round(fenceRun[fenceRun.length - 1].y),
+              curvePoints: fenceRun.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })),
+              width: 4,
+              type: 'cable_barrier',
+              hasStartAttenuator: false,
+              hasEndAttenuator: false,
+              startAttenuatorCompression: 0,
+              endAttenuatorCompression: 0,
+              deformations: [],
+              isSideBarrier: false,
+            });
+          }
+          fenceRun = [];
+        };
+
+        for (let vi = 0; vi < pa.poly.length; vi++) {
+          const a = pa.poly[vi];
+          const b = pa.poly[(vi + 1) % pa.poly.length];
+          const mx = (a.x + b.x) * 0.5;
+          const my = (a.y + b.y) * 0.5;
+          const md = Math.hypot(mx - pa.cx, my - pa.cy) || 1;
+          const facingRoad = ((mx - pa.cx) / md) * rux + ((my - pa.cy) / md) * ruy;
+          const hitsRoad =
+            roadIndex.findSegmentIntersections(a, b, true).length > 0 ||
+            overlapsRoad(mx - 4, my - 4, 8, 8, -1);
+          const hitsBld = buildingIndex.overlapsPoint(mx, my, 4);
+          // Leave small entrance on the side facing nearest road when it matches the gate edge
+          const isGateEdge = facingRoad > 0.72 && pointDist(a, b) < 120;
+          if (hitsRoad || hitsBld || isGateEdge) {
+            flushSubFence();
+          } else {
+            if (fenceRun.length === 0) fenceRun.push(a);
+            fenceRun.push(b);
+          }
+        }
+        flushSubFence();
+      }
+
+      // Equipment bays: neat rows of transformers inside fenced yard
+      const areaW = pa.maxX - pa.minX;
+      const areaH = pa.maxY - pa.minY;
+      if (areaW >= 32 && areaH >= 32) {
+        const horiz = areaW >= areaH;
+        const step = 46;
+        let placed = 0;
+        for (let gx = pa.minX + 24; gx <= pa.maxX - 24 && placed < 8; gx += step) {
+          for (let gy = pa.minY + 24; gy <= pa.maxY - 24 && placed < 8; gy += step) {
+            if (!pointInPolygon(gx, gy, pa.poly)) continue;
+            if (buildingIndex.overlapsPoint(gx, gy, 14)) continue;
+            if (overlapsRoad(gx - 12, gy - 12, 24, 24, 4)) continue;
+            props.push({
+              id: `osm_subeq_${pa.id}_${placed}`,
+              x: Math.round(gx),
+              y: Math.round(gy),
+              type: 'transformer_kiosk',
+              angle: horiz ? 0 : Math.PI * 0.5,
+              voltageKv: pa.voltageKv,
+              hasWarningSign: true,
+            });
+            placed++;
+          }
+        }
+      }
+    } else if (pa.kind === 'solar_farm') {
+      let placed = 0;
+      for (let gx = pa.minX + 20; gx <= pa.maxX - 20 && placed < 48; gx += 30) {
+        for (let gy = pa.minY + 18; gy <= pa.maxY - 18 && placed < 48; gy += 28) {
+          if (!pointInPolygon(gx, gy, pa.poly)) continue;
+          if (buildingIndex.overlapsPoint(gx, gy, 10)) continue;
+          if (overlapsRoad(gx - 10, gy - 10, 20, 20, 4)) continue;
+          props.push({
+            id: `osm_solar_${pa.id}_${placed}`,
+            x: Math.round(gx),
+            y: Math.round(gy),
+            type: 'solar_panel_array',
+            angle: 0,
+          });
+          placed++;
+        }
+      }
+    }
+  }
+
+  // Standalone transformer / substation / wind & solar generator nodes
+  const genGrid = new Map<string, Vector2D[]>();
+  const hasNearbyGen = (gx: number, gy: number, minD: number): boolean => {
+    const cx = Math.floor(gx / 60);
+    const cy = Math.floor(gy / 60);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const arr = genGrid.get(`${cx + dx}_${cy + dy}`);
+        if (!arr) continue;
+        if (arr.some((p) => Math.hypot(p.x - gx, p.y - gy) < minD)) return true;
+      }
+    }
+    return false;
+  };
+  const registerGen = (gx: number, gy: number) => {
+    const k = `${Math.floor(gx / 60)}_${Math.floor(gy / 60)}`;
+    let arr = genGrid.get(k);
+    if (!arr) { arr = []; genGrid.set(k, arr); }
+    arr.push({ x: gx, y: gy });
+  };
+
+  for (const pn of powerNodes) {
+    if (props.length >= Math.round(1550 * capScale)) break;
+    const pTag = pn.tags.power || '';
+    if (pTag !== 'transformer' && pTag !== 'substation' && pTag !== 'generator') continue;
+    const px = pn.pt.x;
+    const py = pn.pt.y;
+    if (buildingIndex.overlapsPoint(px, py, 8)) continue;
+    if (overlapsRoad(px - 10, py - 10, 20, 20, 3)) continue;
+
+    if (pTag === 'transformer' || pTag === 'substation') {
+      if (isInsidePowerArea(px, py)) continue;
+      if (hasNearbyGen(px, py, 22)) continue;
+      const nr = roadIndex.findNearestSegment(px, py, 160, false);
+      const angle = nr ? nr.angle : 0;
+      props.push({
+        id: `osm_ktp_${pn.id}`,
+        x: Math.round(px),
+        y: Math.round(py),
+        type: 'transformer_kiosk',
+        angle,
+        voltageKv: parsePowerVoltageKv(pn.tags.voltage),
+        hasWarningSign: true,
+      });
+      registerGen(px, py);
+    } else if (pTag === 'generator') {
+      const gSrc = pn.tags['generator:source'] || '';
+      if (gSrc === 'wind') {
+        if (hasNearbyGen(px, py, 48)) continue;
+        props.push({
+          id: `osm_wind_${pn.id}`,
+          x: Math.round(px),
+          y: Math.round(py),
+          type: 'wind_turbine',
+          angle: -Math.PI * 0.25,
+        });
+        registerGen(px, py);
+      } else if (gSrc === 'solar' && !isInsidePowerArea(px, py)) {
+        if (hasNearbyGen(px, py, 22)) continue;
+        props.push({
+          id: `osm_soln_${pn.id}`,
+          x: Math.round(px),
+          y: Math.round(py),
+          type: 'solar_panel_array',
+          angle: 0,
+        });
+        registerGen(px, py);
+      }
+    }
+  }
+
   // 8. Pick Spawn Points right on the nearest driveable road to center + 4 surrounding spots
   const center: Vector2D = { x: worldW / 2, y: worldH / 2 };
   let bestRoad = roads[0];
@@ -4597,6 +5173,7 @@ function convertOverpassToWorld(
     weather: 'clear',
     pedestrianPaths,
     mapAreas,
+    powerLines,
     guardrails,
     gasPumps: [],
     groundItems: [],
