@@ -81,3 +81,10 @@
 .gm[data-mob] .osm-status{padding:5px 8px;font-size:11px}
 .gm[data-mob] .osm-map-tip{display:none}
 .gm[data-mob] .osm-zoom-btn{width:32px;height:32px}
+.osm-poly-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.osm-poly-actions .osm-tgl-item{justify-content:center;cursor:pointer}
+.osm-poly-actions .osm-tgl-item:disabled{opacity:.45;cursor:default}
+.osm-poly-hint{margin-top:6px;font-size:11.5px;line-height:1.35;color:#a29e93}
+.osm-poly-hint.err{color:#fca5a5}
+.gm[data-mob] .osm-poly-actions .osm-tgl-item{height:28px;font-size:11px}
+.gm[data-mob] .osm-poly-hint{font-size:10.5px;margin-top:3px}
