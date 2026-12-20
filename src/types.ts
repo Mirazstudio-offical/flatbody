@@ -1900,6 +1900,11 @@ export interface StreetProp {
     | 'concrete_barrier'
     | 'concrete_fence_po2'
     | 'power_pole'
+    | 'power_pylon_hv'
+    | 'power_pole_concrete'
+    | 'transformer_kiosk'
+    | 'wind_turbine'
+    | 'solar_panel_array'
     | 'shipping_container'
     | 'pallet_stack'
     | 'industrial_tank'
@@ -1974,6 +1979,7 @@ export interface StreetProp {
   hasBannerBracket?: boolean;       // Side street sign / flag bracket on shaft
   hasSpeaker?: boolean;             // Public address horn speaker (ГОЧС) on pole
   hasWarningSign?: boolean;         // Yellow high-voltage warning triangle plaque
+  voltageKv?: number;               // Nominal line or equipment voltage in kV (e.g. 0.4, 10, 110, 220)
   wearLevel?: number;               // 0.0 (factory new) to 1.0 (weathered/rusted/chipped)
   lampFault?: 'none' | 'flicker' | 'dim' | 'dead';
 
@@ -4636,7 +4642,9 @@ export interface MapPolygonArea {
     | 'residential'
     | 'construction'
     | 'pitch'
-    | 'cemetery';
+    | 'cemetery'
+    | 'substation'
+    | 'solar_farm';
   polygon: Vector2D[];
   name?: string;
   color?: string;
@@ -4644,6 +4652,16 @@ export interface MapPolygonArea {
   minY: number;
   maxX: number;
   maxY: number;
+}
+
+export interface PowerLine {
+  id: string;
+  points: Vector2D[];
+  kind: 'transmission' | 'minor_line';
+  voltageKv?: number;
+  cables?: number;
+  circuits?: number;
+  name?: string;
 }
 
 export interface DetachedVehiclePart {
@@ -4695,6 +4713,7 @@ export interface GameWorld {
   trees: Tree[];
   props: StreetProp[];
   mapAreas?: MapPolygonArea[];
+  powerLines?: PowerLine[];
   guardrails?: GuardrailSegment[];
   vehicles: Vehicle[];
   pedestrians: Pedestrian[];

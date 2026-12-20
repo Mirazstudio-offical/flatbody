@@ -1137,6 +1137,9 @@ function renderStreetPropShadows(
       prop.type === 'street_lamp' ||
       prop.type === 'cctv_pole' ||
       prop.type === 'power_pole' ||
+      prop.type === 'power_pylon_hv' ||
+      prop.type === 'power_pole_concrete' ||
+      prop.type === 'wind_turbine' ||
       prop.type === 'traffic_light' ||
       prop.type === 'kiosk' ||
       prop.type === 'bus_stop' ||
@@ -1236,10 +1239,52 @@ function renderStreetPropShadows(
         break;
       }
       case 'power_pole':
+      case 'power_pole_concrete':
       case 'railway_catenary_mast': {
         // Wooden/concrete utility pole or catenary mast (z = 0..88px) + crossarm
-        extrudeCylinderShadow(sCtx, prop.x, prop.y, 2.2, 0, 88, sunState);
-        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 2.5, 16, angle, 78, 84, sunState);
+        extrudeCylinderShadow(sCtx, prop.x, prop.y, prop.type === 'power_pole_concrete' ? 2.6 : 2.2, 0, 88, sunState);
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 2.5, 20, angle, 78, 84, sunState);
+        break;
+      }
+      case 'power_pylon_hv': {
+        // 4 tapered steel lattice legs rising to z = 135px + dual crossarms
+        const legOff = 8.5;
+        const corners = [
+          [-legOff, -legOff],
+          [legOff, -legOff],
+          [legOff, legOff],
+          [-legOff, legOff],
+        ];
+        const peakOff = getShadowOffset(135, sunState);
+        sCtx.beginPath();
+        for (const [lx, ly] of corners) {
+          const wx = prop.x + lx * cos - ly * sin;
+          const wy = prop.y + lx * sin + ly * cos;
+          sCtx.moveTo(wx, wy);
+          sCtx.lineTo(prop.x + peakOff.dx, prop.y + peakOff.dy);
+        }
+        sCtx.lineWidth = 2.6;
+        sCtx.stroke();
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 3.6, 33, angle, 110, 116, sunState);
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 2.6, 18, angle, 126, 130, sunState);
+        queueEraseCircle(prop.x, prop.y, 7.5);
+        break;
+      }
+      case 'wind_turbine': {
+        // Tall tubular wind turbine mast (z = 0..195px) + nacelle housing
+        extrudeCylinderShadow(sCtx, prop.x, prop.y, 3.8, 0, 195, sunState);
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 13, 6.4, angle, 189, 197, sunState);
+        queueEraseCircle(prop.x, prop.y, 6.5);
+        break;
+      }
+      case 'transformer_kiosk': {
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 23, 16.4, angle, 0, 20, sunState);
+        queueEraseRotRect(prop.x, prop.y, 23, 16.4, angle);
+        break;
+      }
+      case 'solar_panel_array': {
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 22, 14, angle, 2, 10, sunState);
+        queueEraseRotRect(prop.x, prop.y, 22, 14, angle);
         break;
       }
       case 'traffic_light':

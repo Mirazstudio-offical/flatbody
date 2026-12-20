@@ -2050,8 +2050,9 @@ export class GameRenderer {
     // 16b. Tall Intact Props (Intact trees, and intact lampposts!)
     this.renderTreesAndTallProps(vpTrees, vpProps, minX, minY, maxX, maxY, nightAlpha, world.calendar?.season, world);
 
-    // 16b2. Overhead Sagging Electrical Wires (СИП between poles and garage roofs)
+    // 16b2. Overhead Sagging Electrical Wires (СИП between poles and garage roofs) & High-Voltage Power Lines (ЛЭП)
     GarageCooperativeRenderer.renderOverheadWires(this.ctx, world, minX, minY, maxX, maxY);
+    this.renderOverheadPowerLines(world, minX, minY, maxX, maxY, nightAlpha);
 
     // 16b3. Overhead Railway Electrification Catenary & Cantilevers
     RailwayRenderer.renderOverheadCatenary(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
@@ -5563,6 +5564,20 @@ export class GameRenderer {
           ctx.fillStyle = a.color || 'rgba(56, 76, 52, 0.46)';
           ctx.fill();
           break;
+        case 'substation':
+          ctx.fillStyle = a.color || 'rgba(71, 85, 105, 0.72)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(234, 179, 8, 0.55)';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          break;
+        case 'solar_farm':
+          ctx.fillStyle = a.color || 'rgba(42, 48, 56, 0.76)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(59, 130, 246, 0.4)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          break;
       }
     }
     ctx.restore();
@@ -8090,6 +8105,157 @@ export class GameRenderer {
     }
   }
 
+  private renderOverheadPowerLines(
+    world: GameWorld,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+    nightAlpha: number
+  ) {
+    const lines = world.powerLines;
+    if (!lines || lines.length === 0) return;
+    const ctx = this.ctx;
+    const sunState = getCurrentSunShadowState();
+    const pad = 160;
+    const vMinX = minX - pad;
+    const vMaxX = maxX + pad;
+    const vMinY = minY - pad;
+    const vMaxY = maxY + pad;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const shadowAlpha = sunState.isNight ? 0.12 : 0.22;
+
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      const pts = line.points;
+      if (!pts || pts.length < 2) continue;
+
+      let bMinX = Infinity, bMaxX = -Infinity, bMinY = Infinity, bMaxY = -Infinity;
+      for (let pi = 0; pi < pts.length; pi++) {
+        const p = pts[pi];
+        if (p.x < bMinX) bMinX = p.x;
+        if (p.x > bMaxX) bMaxX = p.x;
+        if (p.y < bMinY) bMinY = p.y;
+        if (p.y > bMaxY) bMaxY = p.y;
+      }
+      if (bMaxX < vMinX || bMinX > vMaxX || bMaxY < vMinY || bMinY > vMaxY) continue;
+
+      const isTransmission = line.kind === 'transmission';
+      const offsets = isTransmission ? [-14, 0, 14] : [-8, 0, 8];
+      const wireHeight = isTransmission ? 128 : 82;
+      const shDx = sunState.castX * wireHeight;
+      const shDy = sunState.castY * wireHeight;
+
+      // Pass 1: ground shadows cast by overhead conductors
+      ctx.strokeStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
+      ctx.lineWidth = isTransmission ? 1.1 : 0.85;
+      ctx.beginPath();
+      for (let pi = 1; pi < pts.length; pi++) {
+        const a = pts[pi - 1];
+        const b = pts[pi];
+        if (
+          Math.max(a.x, b.x) + Math.abs(shDx) < vMinX ||
+          Math.min(a.x, b.x) - Math.abs(shDx) > vMaxX ||
+          Math.max(a.y, b.y) + Math.abs(shDy) < vMinY ||
+          Math.min(a.y, b.y) - Math.abs(shDy) > vMaxY
+        ) {
+          continue;
+        }
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 2) continue;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const sag = isTransmission ? Math.min(18, len * 0.032) : Math.min(9, len * 0.025);
+
+        for (let oi = 0; oi < offsets.length; oi++) {
+          const off = offsets[oi];
+          const ax = a.x + nx * off + shDx;
+          const ay = a.y + ny * off + shDy;
+          const bx = b.x + nx * off + shDx;
+          const by = b.y + ny * off + shDy;
+          const mx = (ax + bx) * 0.5;
+          const my = (ay + by) * 0.5 + sag;
+          ctx.moveTo(ax, ay);
+          ctx.quadraticCurveTo(mx, my, bx, by);
+        }
+      }
+      ctx.stroke();
+
+      // Pass 2: elevated sagged multi-conductor wires
+      ctx.strokeStyle = isTransmission
+        ? `rgba(30, 41, 59, ${nightAlpha > 0.4 ? 0.68 : 0.58})`
+        : `rgba(15, 23, 42, ${nightAlpha > 0.4 ? 0.62 : 0.52})`;
+      ctx.lineWidth = isTransmission ? 1.25 : 0.9;
+      ctx.beginPath();
+      for (let pi = 1; pi < pts.length; pi++) {
+        const a = pts[pi - 1];
+        const b = pts[pi];
+        if (
+          Math.max(a.x, b.x) < vMinX ||
+          Math.min(a.x, b.x) > vMaxX ||
+          Math.max(a.y, b.y) < vMinY ||
+          Math.min(a.y, b.y) > vMaxY
+        ) {
+          continue;
+        }
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 2) continue;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const sag = isTransmission ? Math.min(18, len * 0.032) : Math.min(9, len * 0.025);
+
+        for (let oi = 0; oi < offsets.length; oi++) {
+          const off = offsets[oi];
+          const ax = a.x + nx * off;
+          const ay = a.y + ny * off;
+          const bx = b.x + nx * off;
+          const by = b.y + ny * off;
+          const mx = (ax + bx) * 0.5;
+          const my = (ay + by) * 0.5 + sag;
+          ctx.moveTo(ax, ay);
+          ctx.quadraticCurveTo(mx, my, bx, by);
+        }
+      }
+      ctx.stroke();
+
+      // Pass 3: high-visibility aviation marker balls on long HV transmission spans
+      if (isTransmission) {
+        for (let pi = 1; pi < pts.length; pi++) {
+          const a = pts[pi - 1];
+          const b = pts[pi];
+          const len = Math.hypot(b.x - a.x, b.y - a.y);
+          if (len < 260) continue;
+          const sag = Math.min(18, len * 0.032);
+          for (const t of [0.36, 0.64]) {
+            const mt = 1 - t;
+            const mx = (a.x + b.x) * 0.5;
+            const my = (a.y + b.y) * 0.5 + sag;
+            const wx = mt * mt * a.x + 2 * mt * t * mx + t * t * b.x;
+            const wy = mt * mt * a.y + 2 * mt * t * my + t * t * b.y;
+            if (wx < vMinX || wx > vMaxX || wy < vMinY || wy > vMaxY) continue;
+            ctx.fillStyle = '#ea580c';
+            ctx.beginPath();
+            ctx.arc(wx, wy, 2.7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 0.7;
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
   private renderTallLampProps(
     props: StreetProp[],
     minX: number, minY: number, maxX: number, maxY: number,
@@ -8115,7 +8281,8 @@ export class GameRenderer {
     for (const prop of props) {
       if (!isTallLampOrCameraProp(prop) || prop.isBroken) continue;
       if ((pass === 'under') !== under.has(prop)) continue;
-      if (prop.x < minX - 42 || prop.x > maxX + 42 || prop.y < minY - 42 || prop.y > maxY + 42) continue;
+      const cullPad = prop.type === 'wind_turbine' ? 120 : prop.type === 'power_pylon_hv' ? 64 : 42;
+      if (prop.x < minX - cullPad || prop.x > maxX + cullPad || prop.y < minY - cullPad || prop.y > maxY + cullPad) continue;
 
       const emission = isStreetLampProp(prop)
         ? getStreetLampEmissionInfo(prop, lampTimeHour, nightAlpha, lampSunrise, lampSunset, 1, lampNowMs)

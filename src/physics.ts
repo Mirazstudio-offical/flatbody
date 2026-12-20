@@ -2387,6 +2387,39 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
         anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
         massKg: 4500, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
       };
+    case 'power_pole_concrete':
+      return {
+        shape: 'circle', radius: 3.6, resistance: 10.0, isIndestructible: true, displayNameRu: 'железобетонная опора ЛЭП',
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 6500, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'power_pylon_hv':
+      return {
+        shape: 'box', halfWidth: 10, halfHeight: 10, resistance: 10.0, isIndestructible: true, displayNameRu: 'высоковольтная опора ЛЭП',
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 24000, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'transformer_kiosk':
+      return {
+        shape: 'box', halfWidth: 12, halfHeight: 9, resistance: 10.0, isIndestructible: true, displayNameRu: 'трансформаторная подстанция',
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 14000, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'wind_turbine':
+      return {
+        shape: 'circle', radius: 9.5, resistance: 10.0, isIndestructible: true, displayNameRu: 'ветрогенератор',
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 45000, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'solar_panel_array':
+      return {
+        shape: 'box', halfWidth: 11, halfHeight: 7, resistance: 0.28, displayNameRu: 'солнечная батарея',
+        anchorType: 'ground_anchored',
+        postBreakMode: 'remain_solid',
+        massKg: 280, frictionStatic: 0.85, frictionKinetic: 0.75,
+        yieldEnergy: 2.2e6, breakEnergy: 1.1e7,
+        isWalkableWhenBroken: false
+      };
     case 'shipping_container': {
       const is20ft = ((prop.variant ?? 0) % 2) === 1;
       return {
