@@ -39,7 +39,8 @@ interface OvertureBuildingMeta {
 interface OvertureParsedBuilding {
   overtureId: string;
   areaApprox: number;
-  osmWayId: number | null;
+  osmWayIds: number[];
+  osmRelIds: number[];
   sourceName: string;
   ring: OvertureGeomPt[];
   tags: Record<string, string>;
@@ -67,12 +68,17 @@ interface OvertureParsedGreen {
   areaApprox: number;
   ring: OvertureGeomPt[];
   tags: Record<string, string>;
+  osmWayIds?: number[];
+  osmRelIds?: number[];
 }
 
 export interface OvertureBundle {
   release: string;
   osmBuildingEnrichments: Map<number, OvertureBuildingMeta>;
-  buildingOsmWayIds: Map<number, number>;
+  osmRelationBuildingEnrichments: Map<number, OvertureBuildingMeta>;
+  buildingOsmWayIds: Map<number, number[]>;
+  buildingOsmRelIds: Map<number, number[]>;
+  elementOsmRefs: Map<number, { wayIds: number[]; relIds: number[] }>;
   buildings: OverpassCompatElement[];
   mlBuildings: OverpassCompatElement[];
   buildingParts: OverpassCompatElement[];
@@ -81,6 +87,10 @@ export interface OvertureBundle {
   greens: OverpassCompatElement[];
   waters: OverpassCompatElement[];
   landZones: OverpassCompatElement[];
+  parkings: OverpassCompatElement[];
+  platforms: OverpassCompatElement[];
+  fountains: OverpassCompatElement[];
+  treeRows: OverpassCompatElement[];
   barriers: OverpassCompatElement[];
   infraNodes: OverpassCompatElement[];
 }
@@ -132,8 +142,13 @@ function tilesForBbox(
   for (let ty = minT.ty; ty <= maxT.ty; ty++) {
     for (let tx = minT.tx; tx <= maxT.tx; tx++) {
       out.push({ tx, ty, z: zoom });
-      if (out.length >= maxTiles) return out;
     }
+  }
+  if (out.length > maxTiles) {
+    const cx = (minT.tx + maxT.tx) * 0.5;
+    const cy = (minT.ty + maxT.ty) * 0.5;
+    out.sort((a, b) => (a.tx - cx) ** 2 + (a.ty - cy) ** 2 - ((b.tx - cx) ** 2 + (b.ty - cy) ** 2));
+    return out.slice(0, maxTiles);
   }
   return out;
 }
@@ -218,19 +233,34 @@ function extractName(props: Record<string, string | number | boolean>): string |
   return undefined;
 }
 
-function extractOsmWayIdFromSources(rawSources: unknown): number | null {
+function extractOsmRefsFromSources(rawSources: unknown): {
+  wayIds: number[];
+  relIds: number[];
+  anyOsm: boolean;
+} {
   const arr = safeParseJson<Array<{ provider?: string; dataset?: string; record_id?: string }>>(rawSources);
-  if (!Array.isArray(arr)) return null;
+  const wayIds: number[] = [];
+  const relIds: number[] = [];
+  let anyOsm = false;
+  if (!Array.isArray(arr)) return { wayIds, relIds, anyOsm };
   for (const s of arr) {
     const isOsm = s.provider === 'osm' || s.dataset === 'OpenStreetMap';
-    if (!isOsm || typeof s.record_id !== 'string') continue;
-    const m = s.record_id.match(/^w(\d+)/);
-    if (m) {
-      const idNum = Number(m[1]);
-      if (Number.isFinite(idNum) && idNum > 0) return idNum;
+    if (!isOsm) continue;
+    anyOsm = true;
+    if (typeof s.record_id !== 'string') continue;
+    const wm = s.record_id.match(/^(?:w|way\/?)(\d+)/);
+    if (wm) {
+      const idNum = Number(wm[1]);
+      if (Number.isFinite(idNum) && idNum > 0 && !wayIds.includes(idNum)) wayIds.push(idNum);
+      continue;
+    }
+    const rm = s.record_id.match(/^(?:r|relation\/?)(\d+)/);
+    if (rm) {
+      const idNum = Number(rm[1]);
+      if (Number.isFinite(idNum) && idNum > 0 && !relIds.includes(idNum)) relIds.push(idNum);
     }
   }
-  return null;
+  return { wayIds, relIds, anyOsm };
 }
 
 function coordsBboxOverlaps(
@@ -587,8 +617,8 @@ export async function fetchOvertureBundle(params: {
   const timeoutMs = params.timeoutMs ?? 8000;
   const release = await getLatestOvertureRelease(3000);
 
-  const z14Tiles = tilesForBbox(south, west, north, east, 14, 128);
-  const z13Tiles = tilesForBbox(south, west, north, east, 13, 49);
+  const z14Tiles = tilesForBbox(south, west, north, east, 14, 196);
+  const z13Tiles = tilesForBbox(south, west, north, east, 13, 81);
 
   const padLat = Math.max(0.0008, (north - south) * 0.15);
   const padLon = Math.max(0.0012, (east - west) * 0.15);
@@ -612,9 +642,23 @@ export async function fetchOvertureBundle(params: {
       : Promise.resolve([]),
   ]);
 
-  // 1. Buildings + OSM enrichments
+  // 1. Buildings + OSM enrichments (both ways and multipolygon relations)
   const osmBuildingEnrichments = new Map<number, OvertureBuildingMeta>();
+  const osmRelationBuildingEnrichments = new Map<number, OvertureBuildingMeta>();
   const bestBuildingById = new Map<string, OvertureParsedBuilding>();
+  const mergeBuildingMeta = (prev: OvertureBuildingMeta | undefined, next: OvertureBuildingMeta): OvertureBuildingMeta => ({
+    height: next.height ?? prev?.height,
+    minHeight: next.minHeight ?? prev?.minHeight,
+    numFloors: next.numFloors ?? prev?.numFloors,
+    subtype: next.subtype ?? prev?.subtype,
+    bclass: next.bclass ?? prev?.bclass,
+    facadeColor: next.facadeColor ?? prev?.facadeColor,
+    roofColor: next.roofColor ?? prev?.roofColor,
+    roofShape: next.roofShape ?? prev?.roofShape,
+    roofHeight: next.roofHeight ?? prev?.roofHeight,
+    facadeMaterial: next.facadeMaterial ?? prev?.facadeMaterial,
+    name: next.name ?? prev?.name,
+  });
 
   for (const tile of bTiles) {
     const layer = tile.vt?.layers.building;
@@ -625,8 +669,9 @@ export async function fetchOvertureBundle(params: {
       if (props.is_underground === true) continue;
 
       const overtureId = String(props.id || `${tile.tx}_${tile.ty}_${i}`);
-      const osmWayId = extractOsmWayIdFromSources(props.sources);
-      const sourceName = String(props['@geometry_source'] || (osmWayId ? 'OpenStreetMap' : 'Overture ML'));
+      const osmRefs = extractOsmRefsFromSources(props.sources);
+      const hasOsmRef = osmRefs.wayIds.length > 0 || osmRefs.relIds.length > 0 || osmRefs.anyOsm;
+      const sourceName = String(props['@geometry_source'] || (hasOsmRef ? 'OpenStreetMap' : 'Overture ML'));
       const height = typeof props.height === 'number' && props.height > 1 ? props.height : undefined;
       const minHeight = typeof props.min_height === 'number' && props.min_height > 0 ? props.min_height : undefined;
       const numFloors = typeof props.num_floors === 'number' && props.num_floors >= 1 ? Math.round(props.num_floors) : undefined;
@@ -638,22 +683,25 @@ export async function fetchOvertureBundle(params: {
       const roofHeight = typeof props.roof_height === 'number' && props.roof_height > 0.3 ? props.roof_height : undefined;
       const facadeMaterial = typeof props.facade_material === 'string' ? props.facade_material : undefined;
       const name = extractName(props);
+      const meta: OvertureBuildingMeta = {
+        height,
+        minHeight,
+        numFloors,
+        subtype,
+        bclass,
+        facadeColor,
+        roofColor,
+        roofShape,
+        roofHeight,
+        facadeMaterial,
+        name,
+      };
 
-      if (osmWayId !== null) {
-        const prev = osmBuildingEnrichments.get(osmWayId);
-        osmBuildingEnrichments.set(osmWayId, {
-          height: height ?? prev?.height,
-          minHeight: minHeight ?? prev?.minHeight,
-          numFloors: numFloors ?? prev?.numFloors,
-          subtype: subtype ?? prev?.subtype,
-          bclass: bclass ?? prev?.bclass,
-          facadeColor: facadeColor ?? prev?.facadeColor,
-          roofColor: roofColor ?? prev?.roofColor,
-          roofShape: roofShape ?? prev?.roofShape,
-          roofHeight: roofHeight ?? prev?.roofHeight,
-          facadeMaterial: facadeMaterial ?? prev?.facadeMaterial,
-          name: name ?? prev?.name,
-        });
+      for (const wid of osmRefs.wayIds) {
+        osmBuildingEnrichments.set(wid, mergeBuildingMeta(osmBuildingEnrichments.get(wid), meta));
+      }
+      for (const rid of osmRefs.relIds) {
+        osmRelationBuildingEnrichments.set(rid, mergeBuildingMeta(osmRelationBuildingEnrichments.get(rid), meta));
       }
 
       const rings = featurePolygonsToLatLon(f, tile.tx, tile.ty, tile.z);
@@ -669,7 +717,7 @@ export async function fetchOvertureBundle(params: {
           building: mapOvertureBuildingToOsmTag(subtype, bclass),
           'overture:source': sourceName,
         };
-        if (!osmWayId || sourceName !== 'OpenStreetMap') {
+        if (!hasOsmRef || sourceName !== 'OpenStreetMap') {
           tags['overture:ml'] = 'yes';
         }
         if (height !== undefined) tags.height = String(Math.round(height * 10) / 10);
@@ -685,11 +733,12 @@ export async function fetchOvertureBundle(params: {
         bestBuildingById.set(key, {
           overtureId: key,
           areaApprox,
-          osmWayId,
+          osmWayIds: osmRefs.wayIds,
+          osmRelIds: osmRefs.relIds,
           sourceName,
           ring,
           tags,
-          meta: { height, minHeight, numFloors, subtype, bclass, facadeColor, roofColor, roofShape, roofHeight, facadeMaterial, name },
+          meta,
         });
       }
     }
@@ -747,7 +796,8 @@ export async function fetchOvertureBundle(params: {
 
   const buildings: OverpassCompatElement[] = [];
   const mlBuildings: OverpassCompatElement[] = [];
-  const buildingOsmWayIds = new Map<number, number>();
+  const buildingOsmWayIds = new Map<number, number[]>();
+  const buildingOsmRelIds = new Map<number, number[]>();
   for (const b of bestBuildingById.values()) {
     const id = hashStringToId(`ovb_${b.overtureId}`, true);
     const el: OverpassCompatElement = {
@@ -757,10 +807,13 @@ export async function fetchOvertureBundle(params: {
       geometry: b.ring,
     };
     buildings.push(el);
-    if (b.osmWayId !== null) {
-      buildingOsmWayIds.set(id, b.osmWayId);
+    if (b.osmWayIds.length > 0) {
+      buildingOsmWayIds.set(id, b.osmWayIds);
     }
-    if (b.osmWayId === null || b.sourceName !== 'OpenStreetMap') {
+    if (b.osmRelIds.length > 0) {
+      buildingOsmRelIds.set(id, b.osmRelIds);
+    }
+    if ((b.osmWayIds.length === 0 && b.osmRelIds.length === 0) || b.sourceName !== 'OpenStreetMap') {
       mlBuildings.push(el);
     }
   }
@@ -848,18 +901,25 @@ export async function fetchOvertureBundle(params: {
     });
   }
 
-  // 4. Base layer (water, parks/forests, landuse zones, plazas, sand, barriers, streetlamps/signals/props)
+  // 4. Base layer (water, parks/forests, landuse zones, parkings, platforms, fountains, barriers, trees, props)
   const bestGreenById = new Map<string, OvertureParsedGreen>();
   const bestWaterById = new Map<string, OvertureParsedGreen>();
+  const bestWaterLineById = new Map<string, { overtureId: string; lenApprox: number; coords: OvertureGeomPt[]; tags: Record<string, string>; osmWayIds: number[]; osmRelIds: number[] }>();
   const bestLandZoneById = new Map<string, OvertureParsedGreen>();
-  const bestBarrierById = new Map<string, { lenApprox: number; coords: OvertureGeomPt[]; tags: Record<string, string> }>();
+  const bestParkingById = new Map<string, OvertureParsedGreen>();
+  const bestPlatformById = new Map<string, OvertureParsedGreen>();
+  const bestFountainById = new Map<string, OvertureParsedGreen>();
+  const bestTreeRowById = new Map<string, { overtureId: string; lenApprox: number; coords: OvertureGeomPt[]; tags: Record<string, string>; osmWayIds: number[]; osmRelIds: number[] }>();
+  const bestBarrierById = new Map<string, { lenApprox: number; coords: OvertureGeomPt[]; tags: Record<string, string>; osmWayIds: number[]; osmRelIds: number[] }>();
+  const parkingNodes: Array<{ el: OverpassCompatElement; osmRefs: { wayIds: number[]; relIds: number[] } }> = [];
   const infraNodes: OverpassCompatElement[] = [];
   const seenInfraIds = new Set<string>();
+  const elementOsmRefs = new Map<number, { wayIds: number[]; relIds: number[] }>();
 
   for (const tile of baseTiles) {
     if (!tile.vt) continue;
 
-    // 4a. Water polygons (lakes, rivers, ponds, reservoirs, canals)
+    // 4a. Water polygons & linear waterways (lakes, rivers, ponds, reservoirs, canals, streams)
     const waterLayer = tile.vt.layers.water;
     if (waterLayer) {
       for (let i = 0; i < waterLayer.length; i++) {
@@ -870,23 +930,65 @@ export async function fetchOvertureBundle(params: {
         if (props.is_underground === true || cls === 'swimming_pool') continue;
         const wid = String(props.id || `w_${tile.tx}_${tile.ty}_${i}`);
         const waterName = extractName(props);
-        const wTags: Record<string, string> = { natural: 'water' };
-        if (cls || subtype) wTags.water = cls || subtype;
-        if (waterName) wTags.name = waterName;
+        const osmRefs = extractOsmRefsFromSources(props.sources);
+
         const rings = featurePolygonsToLatLon(f, tile.tx, tile.ty, tile.z);
-        for (let ri = 0; ri < rings.length; ri++) {
-          const ring = rings[ri];
-          if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
-          const areaApprox = ringAreaDegSq(ring);
-          const key = rings.length > 1 ? `${wid}_${ri}` : wid;
-          const prev = bestWaterById.get(key);
-          if (prev && prev.areaApprox >= areaApprox) continue;
-          bestWaterById.set(key, { overtureId: key, areaApprox, ring, tags: wTags });
+        if (rings.length > 0) {
+          const wTags: Record<string, string> = { natural: 'water' };
+          if (cls || subtype) wTags.water = cls || subtype;
+          if (waterName) wTags.name = waterName;
+          for (let ri = 0; ri < rings.length; ri++) {
+            const ring = rings[ri];
+            if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
+            const areaApprox = ringAreaDegSq(ring);
+            const key = rings.length > 1 ? `${wid}_${ri}` : wid;
+            const prev = bestWaterById.get(key);
+            if (prev && prev.areaApprox >= areaApprox) continue;
+            bestWaterById.set(key, {
+              overtureId: key,
+              areaApprox,
+              ring,
+              tags: wTags,
+              osmWayIds: osmRefs.wayIds,
+              osmRelIds: osmRefs.relIds,
+            });
+          }
+          continue;
+        }
+
+        const wwKind =
+          cls === 'river' || subtype === 'river'
+            ? 'river'
+            : cls === 'canal' || subtype === 'canal'
+              ? 'canal'
+              : cls === 'stream' || subtype === 'stream'
+                ? 'stream'
+                : null;
+        if (wwKind) {
+          const lines = featureLinesToLatLon(f, tile.tx, tile.ty, tile.z);
+          const wlTags: Record<string, string> = { waterway: wwKind };
+          if (waterName) wlTags.name = waterName;
+          for (let li = 0; li < lines.length; li++) {
+            const coords = lines[li];
+            if (!coordsBboxOverlaps(coords, pSouth, pWest, pNorth, pEast)) continue;
+            const lenApprox = lineLengthDeg(coords);
+            const key = lines.length > 1 ? `${wid}_${li}` : wid;
+            const prev = bestWaterLineById.get(key);
+            if (prev && prev.lenApprox >= lenApprox) continue;
+            bestWaterLineById.set(key, {
+              overtureId: key,
+              lenApprox,
+              coords,
+              tags: wlTags,
+              osmWayIds: osmRefs.wayIds,
+              osmRelIds: osmRefs.relIds,
+            });
+          }
         }
       }
     }
 
-    // 4b. Land use, land cover & land polygons
+    // 4b. Land use, land cover & land polygons / trees / tree_rows
     for (const layerName of ['land_use', 'land', 'land_cover'] as const) {
       const layer = tile.vt.layers[layerName];
       if (!layer) continue;
@@ -896,15 +998,67 @@ export async function fetchOvertureBundle(params: {
         const subtype = String(props.subtype || '');
         const cls = String(props.class || '');
         const name = extractName(props);
+        const lid = String(props.id || `${layerName}_${tile.tx}_${tile.ty}_${i}`);
+        const osmRefs = extractOsmRefsFromSources(props.sources);
+
+        if (subtype === 'tree' && cls === 'tree') {
+          if (seenInfraIds.has(`lt_${lid}`)) continue;
+          const geo = f.toGeoJSON(tile.tx, tile.ty, tile.z).geometry;
+          if (geo && geo.type === 'Point' && Array.isArray(geo.coordinates)) {
+            const [lon, lat] = geo.coordinates;
+            if (lat >= south && lat <= north && lon >= west && lon <= east) {
+              seenInfraIds.add(`lt_${lid}`);
+              infraNodes.push({
+                type: 'node',
+                id: hashStringToId(`ovlt_${lid}`, true),
+                lat,
+                lon,
+                tags: { natural: 'tree' },
+              });
+            }
+          }
+          continue;
+        }
+
+        if (subtype === 'tree' && cls === 'tree_row') {
+          const lines = featureLinesToLatLon(f, tile.tx, tile.ty, tile.z);
+          for (let li = 0; li < lines.length; li++) {
+            const coords = lines[li];
+            if (!coordsBboxOverlaps(coords, pSouth, pWest, pNorth, pEast)) continue;
+            const lenApprox = lineLengthDeg(coords);
+            const key = lines.length > 1 ? `${lid}_${li}` : lid;
+            const prev = bestTreeRowById.get(key);
+            if (!prev || prev.lenApprox < lenApprox) {
+              bestTreeRowById.set(key, {
+                overtureId: key,
+                lenApprox,
+                coords,
+                tags: { natural: 'tree_row' },
+                osmWayIds: osmRefs.wayIds,
+                osmRelIds: osmRefs.relIds,
+              });
+            }
+          }
+          continue;
+        }
+
         let greenTag: Record<string, string> | null = null;
         let zoneTag: Record<string, string> | null = null;
         let waterTag: Record<string, string> | null = null;
+        let parkingTag: Record<string, string> | null = null;
 
         if (subtype === 'water' || cls === 'water' || cls === 'basin' || cls === 'reservoir' || cls === 'pond') {
           waterTag = { natural: 'water', water: cls || subtype };
         } else if (subtype === 'forest' || cls === 'wood' || cls === 'forest') {
           greenTag = { landuse: 'forest' };
-        } else if (subtype === 'park' || cls === 'park' || cls === 'garden' || cls === 'recreation_ground') {
+        } else if (
+          subtype === 'park' ||
+          cls === 'park' ||
+          cls === 'garden' ||
+          cls === 'recreation_ground' ||
+          cls === 'village_green' ||
+          cls === 'dog_park'
+        ) {
           greenTag = { leisure: 'park' };
         } else if (subtype === 'grass' || cls === 'grass' || cls === 'grassland' || cls === 'meadow') {
           greenTag = { landuse: 'grass' };
@@ -926,51 +1080,209 @@ export async function fetchOvertureBundle(params: {
           zoneTag = { landuse: 'construction' };
         } else if (cls === 'plaza' || cls === 'pedestrian' || subtype === 'pedestrian') {
           zoneTag = { highway: 'pedestrian', area: 'yes' };
-        } else if (cls === 'parking') {
-          zoneTag = { amenity: 'parking' };
+        } else if (cls === 'parking' || cls === 'parking_lot') {
+          if (props.is_underground === true) continue;
+          parkingTag = { amenity: 'parking' };
         } else {
           continue;
         }
 
         const rings = featurePolygonsToLatLon(f, tile.tx, tile.ty, tile.z);
-        const gid = String(props.id || `${layerName}_${tile.tx}_${tile.ty}_${i}`);
         for (let ri = 0; ri < rings.length; ri++) {
           const ring = rings[ri];
           if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
           const areaApprox = ringAreaDegSq(ring);
-          const key = rings.length > 1 ? `${gid}_${ri}` : gid;
+          const key = rings.length > 1 ? `${lid}_${ri}` : lid;
           if (waterTag) {
             if (name) waterTag = { ...waterTag, name };
             const prev = bestWaterById.get(key);
-            if (!prev || prev.areaApprox < areaApprox) bestWaterById.set(key, { overtureId: key, areaApprox, ring, tags: waterTag });
+            if (!prev || prev.areaApprox < areaApprox) {
+              bestWaterById.set(key, {
+                overtureId: key,
+                areaApprox,
+                ring,
+                tags: waterTag,
+                osmWayIds: osmRefs.wayIds,
+                osmRelIds: osmRefs.relIds,
+              });
+            }
           } else if (greenTag) {
             if (name) greenTag = { ...greenTag, name };
             const prev = bestGreenById.get(key);
-            if (!prev || prev.areaApprox < areaApprox) bestGreenById.set(key, { overtureId: key, areaApprox, ring, tags: greenTag });
+            if (!prev || prev.areaApprox < areaApprox) {
+              bestGreenById.set(key, {
+                overtureId: key,
+                areaApprox,
+                ring,
+                tags: greenTag,
+                osmWayIds: osmRefs.wayIds,
+                osmRelIds: osmRefs.relIds,
+              });
+            }
+          } else if (parkingTag) {
+            if (name) parkingTag = { ...parkingTag, name };
+            const prev = bestParkingById.get(key);
+            if (!prev || prev.areaApprox < areaApprox) {
+              bestParkingById.set(key, {
+                overtureId: key,
+                areaApprox,
+                ring,
+                tags: parkingTag,
+                osmWayIds: osmRefs.wayIds,
+                osmRelIds: osmRefs.relIds,
+              });
+            }
           } else if (zoneTag) {
             if (name) zoneTag = { ...zoneTag, name };
             const prev = bestLandZoneById.get(key);
-            if (!prev || prev.areaApprox < areaApprox) bestLandZoneById.set(key, { overtureId: key, areaApprox, ring, tags: zoneTag });
+            if (!prev || prev.areaApprox < areaApprox) {
+              bestLandZoneById.set(key, {
+                overtureId: key,
+                areaApprox,
+                ring,
+                tags: zoneTag,
+                osmWayIds: osmRefs.wayIds,
+                osmRelIds: osmRefs.relIds,
+              });
+            }
           }
         }
       }
     }
 
-    // 4c. Infrastructure points AND barrier lines (fences, walls, guardrails)
+    // 4c. Infrastructure polygons (parking lots, railway platforms, fountains, closed fences), barrier lines, and points
     const infra = tile.vt.layers.infrastructure;
     if (infra) {
       for (let i = 0; i < infra.length; i++) {
         const f = infra.feature(i);
         const props = f.properties;
+        if (props.is_underground === true) continue;
         const iid = String(props.id || `${tile.tx}_${tile.ty}_${i}`);
         const srcTags = safeParseJson<Record<string, string>>(props.source_tags);
+        const subtype = String(props.subtype || '');
         const cls = String(props.class || '');
+        const name = extractName(props);
+        const osmRefs = extractOsmRefsFromSources(props.sources);
         const geo = f.toGeoJSON(tile.tx, tile.ty, tile.z).geometry;
         if (!geo) continue;
 
+        if (geo.type === 'Polygon' || geo.type === 'MultiPolygon') {
+          const rings = featurePolygonsToLatLon(f, tile.tx, tile.ty, tile.z);
+          if (rings.length === 0) continue;
+
+          if (cls === 'parking' || cls === 'parking_lot') {
+            if (srcTags?.parking === 'underground') continue;
+            const pTags: Record<string, string> = { amenity: 'parking' };
+            if (srcTags?.parking) pTags.parking = srcTags.parking;
+            if (srcTags?.surface) pTags.surface = srcTags.surface;
+            if (srcTags?.access) pTags.access = srcTags.access;
+            if (srcTags?.orientation) pTags.orientation = srcTags.orientation;
+            if (srcTags?.layer) pTags.layer = srcTags.layer;
+            if (name) pTags.name = name;
+            for (let ri = 0; ri < rings.length; ri++) {
+              const ring = rings[ri];
+              if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
+              const areaApprox = ringAreaDegSq(ring);
+              const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+              const prev = bestParkingById.get(key);
+              if (!prev || prev.areaApprox < areaApprox) {
+                bestParkingById.set(key, {
+                  overtureId: key,
+                  areaApprox,
+                  ring,
+                  tags: pTags,
+                  osmWayIds: osmRefs.wayIds,
+                  osmRelIds: osmRefs.relIds,
+                });
+              }
+            }
+            continue;
+          }
+
+          if (cls === 'platform' && subtype === 'transit') {
+            const plTags: Record<string, string> = { railway: 'platform' };
+            if (name) plTags.name = name;
+            for (let ri = 0; ri < rings.length; ri++) {
+              const ring = rings[ri];
+              if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
+              const areaApprox = ringAreaDegSq(ring);
+              const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+              const prev = bestPlatformById.get(key);
+              if (!prev || prev.areaApprox < areaApprox) {
+                bestPlatformById.set(key, {
+                  overtureId: key,
+                  areaApprox,
+                  ring,
+                  tags: plTags,
+                  osmWayIds: osmRefs.wayIds,
+                  osmRelIds: osmRefs.relIds,
+                });
+              }
+            }
+            continue;
+          }
+
+          if (cls === 'fountain') {
+            const fTags: Record<string, string> = { amenity: 'fountain' };
+            if (name) fTags.name = name;
+            for (let ri = 0; ri < rings.length; ri++) {
+              const ring = rings[ri];
+              if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
+              const areaApprox = ringAreaDegSq(ring);
+              const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+              const prev = bestFountainById.get(key);
+              if (!prev || prev.areaApprox < areaApprox) {
+                bestFountainById.set(key, {
+                  overtureId: key,
+                  areaApprox,
+                  ring,
+                  tags: fTags,
+                  osmWayIds: osmRefs.wayIds,
+                  osmRelIds: osmRefs.relIds,
+                });
+              }
+            }
+            continue;
+          }
+
+          const barrierPolyType =
+            srcTags?.barrier ||
+            (cls === 'fence' || cls === 'wall' || cls === 'retaining_wall' || cls === 'guard_rail' ? cls : '');
+          if (
+            barrierPolyType === 'fence' ||
+            barrierPolyType === 'wall' ||
+            barrierPolyType === 'retaining_wall' ||
+            barrierPolyType === 'guard_rail'
+          ) {
+            for (let ri = 0; ri < rings.length; ri++) {
+              const coords = rings[ri];
+              if (!coordsBboxOverlaps(coords, pSouth, pWest, pNorth, pEast)) continue;
+              const lenApprox = lineLengthDeg(coords);
+              const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+              const prev = bestBarrierById.get(key);
+              if (!prev || prev.lenApprox < lenApprox) {
+                bestBarrierById.set(key, {
+                  lenApprox,
+                  coords,
+                  tags: { barrier: barrierPolyType },
+                  osmWayIds: osmRefs.wayIds,
+                  osmRelIds: osmRefs.relIds,
+                });
+              }
+            }
+          }
+          continue;
+        }
+
         if (geo.type === 'LineString' || geo.type === 'MultiLineString') {
-          const barrierType = srcTags?.barrier || (cls === 'fence' || cls === 'wall' || cls === 'retaining_wall' || cls === 'guard_rail' ? cls : '');
-          if (!barrierType || (barrierType !== 'fence' && barrierType !== 'wall' && barrierType !== 'retaining_wall' && barrierType !== 'guard_rail')) continue;
+          const barrierType =
+            srcTags?.barrier || (cls === 'fence' || cls === 'wall' || cls === 'retaining_wall' || cls === 'guard_rail' ? cls : '');
+          if (
+            !barrierType ||
+            (barrierType !== 'fence' && barrierType !== 'wall' && barrierType !== 'retaining_wall' && barrierType !== 'guard_rail')
+          ) {
+            continue;
+          }
           const lines = featureLinesToLatLon(f, tile.tx, tile.ty, tile.z);
           for (let li = 0; li < lines.length; li++) {
             const coords = lines[li];
@@ -979,7 +1291,13 @@ export async function fetchOvertureBundle(params: {
             const key = lines.length > 1 ? `${iid}_${li}` : iid;
             const prev = bestBarrierById.get(key);
             if (!prev || prev.lenApprox < lenApprox) {
-              bestBarrierById.set(key, { lenApprox, coords, tags: { barrier: barrierType } });
+              bestBarrierById.set(key, {
+                lenApprox,
+                coords,
+                tags: { barrier: barrierType },
+                osmWayIds: osmRefs.wayIds,
+                osmRelIds: osmRefs.relIds,
+              });
             }
           }
           continue;
@@ -989,6 +1307,27 @@ export async function fetchOvertureBundle(params: {
         if (geo.type !== 'Point' || !Array.isArray(geo.coordinates)) continue;
         const [lon, lat] = geo.coordinates;
         if (lat < south || lat > north || lon < west || lon > east) continue;
+
+        if (cls === 'parking' && subtype === 'transit') {
+          if (srcTags?.parking === 'underground' || srcTags?.parking === 'street_side' || srcTags?.parking === 'lane') {
+            continue;
+          }
+          seenInfraIds.add(iid);
+          const pTags: Record<string, string> = { amenity: 'parking' };
+          if (srcTags?.parking) pTags.parking = srcTags.parking;
+          if (name) pTags.name = name;
+          parkingNodes.push({
+            el: {
+              type: 'node',
+              id: hashStringToId(`ovpkp_${iid}`, true),
+              lat,
+              lon,
+              tags: pTags,
+            },
+            osmRefs: { wayIds: osmRefs.wayIds, relIds: osmRefs.relIds },
+          });
+          continue;
+        }
 
         const tags: Record<string, string> = {};
         if (srcTags?.highway === 'traffic_signals' || cls === 'traffic_signals') tags.highway = 'traffic_signals';
@@ -1018,45 +1357,89 @@ export async function fetchOvertureBundle(params: {
 
   const greens: OverpassCompatElement[] = [];
   for (const g of bestGreenById.values()) {
-    greens.push({
-      type: 'way',
-      id: hashStringToId(`ovg_${g.overtureId}`, true),
-      tags: g.tags,
-      geometry: g.ring,
-    });
+    const id = hashStringToId(`ovg_${g.overtureId}`, true);
+    if (g.osmWayIds?.length || g.osmRelIds?.length) {
+      elementOsmRefs.set(id, { wayIds: g.osmWayIds || [], relIds: g.osmRelIds || [] });
+    }
+    greens.push({ type: 'way', id, tags: g.tags, geometry: g.ring });
   }
   const waters: OverpassCompatElement[] = [];
   for (const w of bestWaterById.values()) {
-    waters.push({
-      type: 'way',
-      id: hashStringToId(`ovw_${w.overtureId}`, true),
-      tags: w.tags,
-      geometry: w.ring,
-    });
+    const id = hashStringToId(`ovw_${w.overtureId}`, true);
+    if (w.osmWayIds?.length || w.osmRelIds?.length) {
+      elementOsmRefs.set(id, { wayIds: w.osmWayIds || [], relIds: w.osmRelIds || [] });
+    }
+    waters.push({ type: 'way', id, tags: w.tags, geometry: w.ring });
+  }
+  for (const wl of bestWaterLineById.values()) {
+    const id = hashStringToId(`ovwl_${wl.overtureId}`, true);
+    if (wl.osmWayIds.length || wl.osmRelIds.length) {
+      elementOsmRefs.set(id, { wayIds: wl.osmWayIds, relIds: wl.osmRelIds });
+    }
+    waters.push({ type: 'way', id, tags: wl.tags, geometry: wl.coords });
   }
   const landZones: OverpassCompatElement[] = [];
   for (const z of bestLandZoneById.values()) {
-    landZones.push({
-      type: 'way',
-      id: hashStringToId(`ovz_${z.overtureId}`, true),
-      tags: z.tags,
-      geometry: z.ring,
-    });
+    const id = hashStringToId(`ovz_${z.overtureId}`, true);
+    if (z.osmWayIds?.length || z.osmRelIds?.length) {
+      elementOsmRefs.set(id, { wayIds: z.osmWayIds || [], relIds: z.osmRelIds || [] });
+    }
+    landZones.push({ type: 'way', id, tags: z.tags, geometry: z.ring });
+  }
+  const parkings: OverpassCompatElement[] = [];
+  for (const p of bestParkingById.values()) {
+    const id = hashStringToId(`ovpk_${p.overtureId}`, true);
+    if (p.osmWayIds?.length || p.osmRelIds?.length) {
+      elementOsmRefs.set(id, { wayIds: p.osmWayIds || [], relIds: p.osmRelIds || [] });
+    }
+    parkings.push({ type: 'way', id, tags: p.tags, geometry: p.ring });
+  }
+  for (const pn of parkingNodes) {
+    if (pn.osmRefs.wayIds.length || pn.osmRefs.relIds.length) {
+      elementOsmRefs.set(pn.el.id, pn.osmRefs);
+    }
+    parkings.push(pn.el);
+  }
+  const platforms: OverpassCompatElement[] = [];
+  for (const pl of bestPlatformById.values()) {
+    const id = hashStringToId(`ovpl_${pl.overtureId}`, true);
+    if (pl.osmWayIds?.length || pl.osmRelIds?.length) {
+      elementOsmRefs.set(id, { wayIds: pl.osmWayIds || [], relIds: pl.osmRelIds || [] });
+    }
+    platforms.push({ type: 'way', id, tags: pl.tags, geometry: pl.ring });
+  }
+  const fountains: OverpassCompatElement[] = [];
+  for (const fn of bestFountainById.values()) {
+    const id = hashStringToId(`ovfn_${fn.overtureId}`, true);
+    if (fn.osmWayIds?.length || fn.osmRelIds?.length) {
+      elementOsmRefs.set(id, { wayIds: fn.osmWayIds || [], relIds: fn.osmRelIds || [] });
+    }
+    fountains.push({ type: 'way', id, tags: fn.tags, geometry: fn.ring });
+  }
+  const treeRows: OverpassCompatElement[] = [];
+  for (const tr of bestTreeRowById.values()) {
+    const id = hashStringToId(`ovtr_${tr.overtureId}`, true);
+    if (tr.osmWayIds.length || tr.osmRelIds.length) {
+      elementOsmRefs.set(id, { wayIds: tr.osmWayIds, relIds: tr.osmRelIds });
+    }
+    treeRows.push({ type: 'way', id, tags: tr.tags, geometry: tr.coords });
   }
   const barriers: OverpassCompatElement[] = [];
   for (const [key, b] of bestBarrierById.entries()) {
-    barriers.push({
-      type: 'way',
-      id: hashStringToId(`ovbr_${key}`, true),
-      tags: b.tags,
-      geometry: b.coords,
-    });
+    const id = hashStringToId(`ovbr_${key}`, true);
+    if (b.osmWayIds.length || b.osmRelIds.length) {
+      elementOsmRefs.set(id, { wayIds: b.osmWayIds, relIds: b.osmRelIds });
+    }
+    barriers.push({ type: 'way', id, tags: b.tags, geometry: b.coords });
   }
 
   return {
     release,
     osmBuildingEnrichments,
+    osmRelationBuildingEnrichments,
     buildingOsmWayIds,
+    buildingOsmRelIds,
+    elementOsmRefs,
     buildings,
     mlBuildings,
     buildingParts,
@@ -1065,6 +1448,10 @@ export async function fetchOvertureBundle(params: {
     greens,
     waters,
     landZones,
+    parkings,
+    platforms,
+    fountains,
+    treeRows,
     barriers,
     infraNodes,
   };
@@ -1076,12 +1463,72 @@ export function buildStandaloneOvertureElements(bundle: OvertureBundle): Overpas
     ...bundle.waters,
     ...bundle.landZones,
     ...bundle.greens,
+    ...bundle.parkings,
+    ...bundle.platforms,
+    ...bundle.fountains,
     ...bundle.buildings,
     ...bundle.buildingParts,
     ...bundle.barriers,
+    ...bundle.treeRows,
     ...bundle.infraNodes,
     ...bundle.places,
   ];
+}
+
+interface LatLonBoxSummary {
+  minLat: number;
+  maxLat: number;
+  minLon: number;
+  maxLon: number;
+  cLat: number;
+  cLon: number;
+}
+
+function summarizeElementBox(el: OverpassCompatElement): LatLonBoxSummary | null {
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let sumLat = 0;
+  let sumLon = 0;
+  let count = 0;
+  const addPts = (pts?: OvertureGeomPt[]) => {
+    if (!Array.isArray(pts)) return;
+    for (const p of pts) {
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+      sumLat += p.lat;
+      sumLon += p.lon;
+      count++;
+    }
+  };
+  if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
+    return { minLat: el.lat, maxLat: el.lat, minLon: el.lon, maxLon: el.lon, cLat: el.lat, cLon: el.lon };
+  }
+  addPts(el.geometry);
+  if (el.type === 'relation' && Array.isArray(el.members)) {
+    for (const m of el.members) addPts(m.geometry);
+  }
+  if (count === 0) return null;
+  return { minLat, maxLat, minLon, maxLon, cLat: sumLat / count, cLon: sumLon / count };
+}
+
+function boxesSubstantiallyOverlap(a: LatLonBoxSummary, b: LatLonBoxSummary): boolean {
+  const iMinLat = Math.max(a.minLat, b.minLat);
+  const iMaxLat = Math.min(a.maxLat, b.maxLat);
+  const iMinLon = Math.max(a.minLon, b.minLon);
+  const iMaxLon = Math.min(a.maxLon, b.maxLon);
+  if (iMaxLat <= iMinLat || iMaxLon <= iMinLon) return false;
+  const iArea = (iMaxLat - iMinLat) * (iMaxLon - iMinLon);
+  const aArea = Math.max(1e-12, (a.maxLat - a.minLat) * (a.maxLon - a.minLon));
+  const bArea = Math.max(1e-12, (b.maxLat - b.minLat) * (b.maxLon - b.minLon));
+  const ratio = iArea / Math.min(aArea, bArea);
+  if (ratio >= 0.48) return true;
+  const aCentInB = a.cLat >= b.minLat && a.cLat <= b.maxLat && a.cLon >= b.minLon && a.cLon <= b.maxLon;
+  const bCentInA = b.cLat >= a.minLat && b.cLat <= a.maxLat && b.cLon >= a.minLon && b.cLon <= a.maxLon;
+  return aCentInB && bCentInA && ratio >= 0.25;
 }
 
 export function enrichOsmElementsWithOverture(
@@ -1095,109 +1542,199 @@ export function enrichOsmElementsWithOverture(
 } {
   let osmEnriched = 0;
   const existingOsmPoiCoords: Array<{ lat: number; lon: number }> = [];
+  const existingOsmWayIds = new Set<number>();
+  const existingOsmRelIds = new Set<number>();
   const existingOsmBuildingWayIds = new Set<number>();
-  let hasOsmGreen = false;
-  let hasOsmWater = false;
-  let hasOsmLandZone = false;
-  let hasOsmBarrier = false;
+  const existingOsmBuildingRelIds = new Set<number>();
+  const osmGreenBoxes: LatLonBoxSummary[] = [];
+  const osmWaterBoxes: LatLonBoxSummary[] = [];
+  const osmZoneBoxes: LatLonBoxSummary[] = [];
+  const osmParkingBoxes: LatLonBoxSummary[] = [];
+  const osmPlatformBoxes: LatLonBoxSummary[] = [];
+  const osmFountainBoxes: LatLonBoxSummary[] = [];
+  const osmBarrierBoxes: LatLonBoxSummary[] = [];
+  const osmTreeRowBoxes: LatLonBoxSummary[] = [];
+  const osmTreePts: Array<{ lat: number; lon: number }> = [];
+
+  const applyMetaToBuildingTags = (tags: Record<string, string>, meta: OvertureBuildingMeta): { tags: Record<string, string>; changed: boolean } => {
+    const nextTags = { ...tags };
+    let changed = false;
+    if (!nextTags['building:levels'] && !nextTags.levels && meta.numFloors) {
+      nextTags['building:levels'] = String(meta.numFloors);
+      changed = true;
+    }
+    if (!nextTags.height && meta.height) {
+      nextTags.height = String(Math.round(meta.height * 10) / 10);
+      changed = true;
+    }
+    if (!nextTags.min_height && meta.minHeight) {
+      nextTags.min_height = String(Math.round(meta.minHeight * 10) / 10);
+      changed = true;
+    }
+    if ((!nextTags.building || nextTags.building === 'yes') && meta.bclass) {
+      const mapped = mapOvertureBuildingToOsmTag(meta.subtype, meta.bclass);
+      if (mapped !== 'yes') {
+        nextTags.building = mapped;
+        changed = true;
+      }
+    }
+    if (!nextTags['building:colour'] && meta.facadeColor) {
+      nextTags['building:colour'] = meta.facadeColor;
+      changed = true;
+    }
+    if (!nextTags['roof:colour'] && meta.roofColor) {
+      nextTags['roof:colour'] = meta.roofColor;
+      changed = true;
+    }
+    if (!nextTags['roof:shape'] && meta.roofShape) {
+      nextTags['roof:shape'] = meta.roofShape;
+      changed = true;
+    }
+    if (!nextTags['roof:height'] && meta.roofHeight) {
+      nextTags['roof:height'] = String(Math.round(meta.roofHeight * 10) / 10);
+      changed = true;
+    }
+    if (!nextTags['building:material'] && meta.facadeMaterial) {
+      nextTags['building:material'] = meta.facadeMaterial;
+      changed = true;
+    }
+    if (!nextTags.name && !nextTags['name:ru'] && meta.name) {
+      nextTags.name = meta.name;
+      changed = true;
+    }
+    return { tags: nextTags, changed };
+  };
 
   const out: OverpassCompatElement[] = osmElements.map((el) => {
     const tags = el.tags || {};
+    if (el.type === 'way') {
+      existingOsmWayIds.add(el.id);
+    } else if (el.type === 'relation') {
+      existingOsmRelIds.add(el.id);
+      if (Array.isArray(el.members)) {
+        for (const m of el.members) {
+          if (m.type === 'way' && typeof m.ref === 'number') existingOsmWayIds.add(m.ref);
+        }
+      }
+    }
+
     if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
       if (tags.amenity || tags.shop) {
         existingOsmPoiCoords.push({ lat: el.lat, lon: el.lon });
       }
+      if (tags.natural === 'tree') {
+        osmTreePts.push({ lat: el.lat, lon: el.lon });
+      }
+      if (tags.amenity === 'fountain') {
+        osmFountainBoxes.push({ minLat: el.lat, maxLat: el.lat, minLon: el.lon, maxLon: el.lon, cLat: el.lat, cLon: el.lon });
+      }
       return el;
     }
-    if (el.type === 'way' && (tags.leisure === 'park' || tags.leisure === 'garden' || tags.leisure === 'playground' || tags.landuse === 'grass' || tags.landuse === 'forest' || tags.natural === 'wood')) {
-      hasOsmGreen = true;
+
+    if (el.type === 'way' || el.type === 'relation') {
+      if (
+        tags.leisure === 'park' ||
+        tags.leisure === 'garden' ||
+        tags.leisure === 'playground' ||
+        tags.landuse === 'grass' ||
+        tags.landuse === 'forest' ||
+        tags.landuse === 'meadow' ||
+        tags.landuse === 'recreation_ground' ||
+        tags.landuse === 'park' ||
+        tags.landuse === 'cemetery' ||
+        tags.landuse === 'orchard' ||
+        tags.landuse === 'village_green' ||
+        tags.natural === 'wood'
+      ) {
+        const b = summarizeElementBox(el);
+        if (b) osmGreenBoxes.push(b);
+      } else if (
+        tags.natural === 'water' ||
+        tags.waterway === 'riverbank' ||
+        tags.waterway === 'river' ||
+        tags.waterway === 'canal' ||
+        tags.waterway === 'stream' ||
+        tags.landuse === 'reservoir' ||
+        tags.landuse === 'basin'
+      ) {
+        const b = summarizeElementBox(el);
+        if (b) osmWaterBoxes.push(b);
+      } else if (
+        tags.landuse === 'industrial' ||
+        tags.landuse === 'retail' ||
+        tags.landuse === 'commercial' ||
+        tags.landuse === 'residential' ||
+        tags.landuse === 'construction' ||
+        tags.leisure === 'pitch' ||
+        tags.leisure === 'stadium' ||
+        tags.leisure === 'sports_centre' ||
+        tags.natural === 'sand' ||
+        tags.natural === 'beach' ||
+        (tags.highway === 'pedestrian' && tags.area === 'yes')
+      ) {
+        const b = summarizeElementBox(el);
+        if (b) osmZoneBoxes.push(b);
+      } else if (tags.amenity === 'parking') {
+        const b = summarizeElementBox(el);
+        if (b) osmParkingBoxes.push(b);
+      } else if (tags.railway === 'platform') {
+        const b = summarizeElementBox(el);
+        if (b) osmPlatformBoxes.push(b);
+      } else if (tags.amenity === 'fountain') {
+        const b = summarizeElementBox(el);
+        if (b) osmFountainBoxes.push(b);
+      } else if (tags.barrier) {
+        const b = summarizeElementBox(el);
+        if (b) osmBarrierBoxes.push(b);
+      } else if (tags.natural === 'tree_row') {
+        const b = summarizeElementBox(el);
+        if (b) osmTreeRowBoxes.push(b);
+      }
     }
-    if ((el.type === 'way' || el.type === 'relation') && (tags.natural === 'water' || tags.waterway === 'riverbank' || tags.waterway === 'river' || tags.landuse === 'reservoir' || tags.landuse === 'basin')) {
-      hasOsmWater = true;
-    }
-    if (el.type === 'way' && (tags.landuse === 'industrial' || tags.landuse === 'retail' || tags.landuse === 'commercial' || tags.landuse === 'residential' || tags.landuse === 'construction' || tags.leisure === 'pitch' || tags.natural === 'sand' || (tags.highway === 'pedestrian' && tags.area === 'yes'))) {
-      hasOsmLandZone = true;
-    }
-    if (el.type === 'way' && tags.barrier) {
-      hasOsmBarrier = true;
-    }
+
     if ((el.type === 'way' || el.type === 'relation') && tags.building && tags.building !== 'no') {
       if (el.type === 'way') {
         existingOsmBuildingWayIds.add(el.id);
-      } else if (Array.isArray(el.members)) {
-        for (const m of el.members) {
-          if (m.type === 'way' && typeof m.ref === 'number') existingOsmBuildingWayIds.add(m.ref);
-        }
-      }
-      const meta = el.type === 'way' ? bundle.osmBuildingEnrichments.get(el.id) : undefined;
-      if (meta) {
-        const nextTags = { ...tags };
-        let changed = false;
-        if (!nextTags['building:levels'] && !nextTags.levels && meta.numFloors) {
-          nextTags['building:levels'] = String(meta.numFloors);
-          changed = true;
-        }
-        if (!nextTags.height && meta.height) {
-          nextTags.height = String(Math.round(meta.height * 10) / 10);
-          changed = true;
-        }
-        if (!nextTags.min_height && meta.minHeight) {
-          nextTags.min_height = String(Math.round(meta.minHeight * 10) / 10);
-          changed = true;
-        }
-        if ((!nextTags.building || nextTags.building === 'yes') && meta.bclass) {
-          const mapped = mapOvertureBuildingToOsmTag(meta.subtype, meta.bclass);
-          if (mapped !== 'yes') {
-            nextTags.building = mapped;
-            changed = true;
+      } else {
+        existingOsmBuildingRelIds.add(el.id);
+        if (Array.isArray(el.members)) {
+          for (const m of el.members) {
+            if (m.type === 'way' && typeof m.ref === 'number') existingOsmBuildingWayIds.add(m.ref);
           }
         }
-        if (!nextTags['building:colour'] && meta.facadeColor) {
-          nextTags['building:colour'] = meta.facadeColor;
-          changed = true;
-        }
-        if (!nextTags['roof:colour'] && meta.roofColor) {
-          nextTags['roof:colour'] = meta.roofColor;
-          changed = true;
-        }
-        if (!nextTags['roof:shape'] && meta.roofShape) {
-          nextTags['roof:shape'] = meta.roofShape;
-          changed = true;
-        }
-        if (!nextTags['roof:height'] && meta.roofHeight) {
-          nextTags['roof:height'] = String(Math.round(meta.roofHeight * 10) / 10);
-          changed = true;
-        }
-        if (!nextTags['building:material'] && meta.facadeMaterial) {
-          nextTags['building:material'] = meta.facadeMaterial;
-          changed = true;
-        }
-        if (!nextTags.name && !nextTags['name:ru'] && meta.name) {
-          nextTags.name = meta.name;
-          changed = true;
-        }
-        if (changed) {
-          nextTags['overture:enriched'] = 'yes';
+      }
+      const meta =
+        el.type === 'way'
+          ? bundle.osmBuildingEnrichments.get(el.id)
+          : bundle.osmRelationBuildingEnrichments.get(el.id);
+      if (meta) {
+        const applied = applyMetaToBuildingTags(tags, meta);
+        if (applied.changed) {
+          applied.tags['overture:enriched'] = 'yes';
           osmEnriched++;
-          return { ...el, tags: nextTags };
+          return { ...el, tags: applied.tags };
         }
       }
     }
     return el;
   });
 
-  // Include ALL Overture buildings whose OSM way ID was NOT returned by Overpass (fills ML gaps AND missing/stale OSM ways)
+  // Include ALL Overture buildings whose OSM way/relation ID was NOT returned by Overpass
   let overtureBuildingsAdded = 0;
   for (const b of bundle.buildings) {
-    const linkedOsmWayId = bundle.buildingOsmWayIds.get(b.id);
-    if (linkedOsmWayId !== undefined && existingOsmBuildingWayIds.has(linkedOsmWayId)) {
+    const linkedWayIds = bundle.buildingOsmWayIds.get(b.id);
+    if (linkedWayIds && linkedWayIds.some((wid) => existingOsmBuildingWayIds.has(wid))) {
+      continue;
+    }
+    const linkedRelIds = bundle.buildingOsmRelIds.get(b.id);
+    if (linkedRelIds && linkedRelIds.some((rid) => existingOsmBuildingRelIds.has(rid))) {
       continue;
     }
     out.push(b);
     overtureBuildingsAdded++;
   }
 
-  // Always bring in Overture building parts so multi-tier heights / roof shapes enrich buildings
+  // Always bring in Overture building parts so multi-tier heights / roof shapes enrich buildings or fill orphan parts
   if (bundle.buildingParts.length > 0) {
     out.push(...bundle.buildingParts);
   }
@@ -1215,18 +1752,77 @@ export function enrichOsmElementsWithOverture(
     overturePlacesAdded++;
   }
 
-  // Fill missing base layers when Overpass omitted them
-  if (!hasOsmGreen && bundle.greens.length > 0) {
-    out.push(...bundle.greens);
+  const isOvertureFeatureDup = (
+    el: OverpassCompatElement,
+    existingBoxes: LatLonBoxSummary[],
+    lineProximityOnly = false
+  ): boolean => {
+    const refs = bundle.elementOsmRefs.get(el.id);
+    if (refs) {
+      if (refs.wayIds.some((wid) => existingOsmWayIds.has(wid))) return true;
+      if (refs.relIds.some((rid) => existingOsmRelIds.has(rid))) return true;
+    }
+    const box = summarizeElementBox(el);
+    if (!box) return false;
+    if (el.type === 'node') {
+      return existingBoxes.some(
+        (ob) => Math.abs(ob.cLat - box.cLat) < 0.00022 && Math.abs(ob.cLon - box.cLon) < 0.00032
+      );
+    }
+    if (lineProximityOnly) {
+      return existingBoxes.some(
+        (ob) =>
+          ob.maxLat >= box.minLat - 0.00014 &&
+          ob.minLat <= box.maxLat + 0.00014 &&
+          ob.maxLon >= box.minLon - 0.00020 &&
+          ob.minLon <= box.maxLon + 0.00020 &&
+          Math.abs(ob.cLat - box.cLat) < 0.00018 &&
+          Math.abs(ob.cLon - box.cLon) < 0.00026
+      );
+    }
+    return existingBoxes.some((ob) => boxesSubstantiallyOverlap(box, ob));
+  };
+
+  for (const g of bundle.greens) {
+    if (!isOvertureFeatureDup(g, osmGreenBoxes)) out.push(g);
   }
-  if (!hasOsmWater && bundle.waters.length > 0) {
-    out.push(...bundle.waters);
+  for (const w of bundle.waters) {
+    const isLine = Boolean(w.tags?.waterway && w.tags.waterway !== 'riverbank');
+    if (!isOvertureFeatureDup(w, osmWaterBoxes, isLine)) out.push(w);
   }
-  if (!hasOsmLandZone && bundle.landZones.length > 0) {
-    out.push(...bundle.landZones);
+  for (const z of bundle.landZones) {
+    if (!isOvertureFeatureDup(z, osmZoneBoxes)) out.push(z);
   }
-  if (!hasOsmBarrier && bundle.barriers.length > 0) {
-    out.push(...bundle.barriers);
+  for (const pk of bundle.parkings) {
+    if (!isOvertureFeatureDup(pk, osmParkingBoxes)) out.push(pk);
+  }
+  for (const pl of bundle.platforms) {
+    if (!isOvertureFeatureDup(pl, osmPlatformBoxes)) out.push(pl);
+  }
+  for (const fn of bundle.fountains) {
+    if (!isOvertureFeatureDup(fn, osmFountainBoxes)) out.push(fn);
+  }
+  for (const tr of bundle.treeRows) {
+    if (!isOvertureFeatureDup(tr, osmTreeRowBoxes, true)) out.push(tr);
+  }
+  for (const br of bundle.barriers) {
+    if (!isOvertureFeatureDup(br, osmBarrierBoxes, true)) out.push(br);
+  }
+
+  // Fill missing individual trees from Overture when OSM didn't map them (~10m cell dedupe)
+  const treeCells = new Set<string>();
+  for (const tp of osmTreePts) {
+    treeCells.add(`${Math.round(tp.lat * 10000)}_${Math.round(tp.lon * 7000)}`);
+  }
+  let addedOvertureTrees = 0;
+  for (const node of bundle.infraNodes) {
+    if (node.tags?.natural !== 'tree' || typeof node.lat !== 'number' || typeof node.lon !== 'number') continue;
+    const ck = `${Math.round(node.lat * 10000)}_${Math.round(node.lon * 7000)}`;
+    if (treeCells.has(ck)) continue;
+    treeCells.add(ck);
+    out.push(node);
+    addedOvertureTrees++;
+    if (addedOvertureTrees >= 600) break;
   }
 
   return {

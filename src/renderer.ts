@@ -1324,6 +1324,9 @@ export class GameRenderer {
     // 2c. Visual pedestrian paths / sidewalks (used by OpenStreetMap experimental maps)
     this.renderOsmPedestrianPaths(chunkCtx, world, minX, minY, maxX, maxY);
 
+    // 2d. Polygon parking surfaces (OSM/Overture) drawn under roads/aisles so street lanes remain cleanly above
+    this.renderPolygonParkingSurfaces(chunkCtx, world, minX, minY, maxX, maxY);
+
     // 3. Roads & Markings (Pre-cull to only roads in this chunk's envelope)
     const chunkRoads = (world.roads || []).filter(road => {
       const margin = (road.width || 60) / 2 + 55;
@@ -5671,25 +5674,32 @@ export class GameRenderer {
     }
   }
 
+  // --- POLYGON PARKING BASE SURFACES (drawn under roads so internal parking_aisle roads sit on top) ---
+  private renderPolygonParkingSurfaces(ctx: CanvasRenderingContext2D, world: GameWorld, minX: number, minY: number, maxX: number, maxY: number) {
+    for (const pk of world.parkings) {
+      if (!pk.polygon || pk.polygon.length < 3) continue;
+      if (pk.x + pk.width < minX || pk.x > maxX || pk.y + pk.height < minY || pk.y > maxY) continue;
+      ctx.beginPath();
+      ctx.moveTo(pk.polygon[0].x, pk.polygon[0].y);
+      for (let pi = 1; pi < pk.polygon.length; pi++) {
+        ctx.lineTo(pk.polygon[pi].x, pk.polygon[pi].y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#32343a';
+      ctx.fill();
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+  }
+
   // --- PARKING LOTS ---
   private renderParkings(ctx: CanvasRenderingContext2D, world: GameWorld, minX: number, minY: number, maxX: number, maxY: number) {
     for (const pk of world.parkings) {
       if (pk.x + pk.width < minX || pk.x > maxX || pk.y + pk.height < minY || pk.y > maxY) continue;
 
-      // 1. Asphalt Surface with Durable Curb Trim (polygon shape when provided by OSM/Overture)
-      if (pk.polygon && pk.polygon.length >= 3) {
-        ctx.beginPath();
-        ctx.moveTo(pk.polygon[0].x, pk.polygon[0].y);
-        for (let pi = 1; pi < pk.polygon.length; pi++) {
-          ctx.lineTo(pk.polygon[pi].x, pk.polygon[pi].y);
-        }
-        ctx.closePath();
-        ctx.fillStyle = '#32343a';
-        ctx.fill();
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-      } else {
+      // 1. Rectangular parking asphalt surface (polygon parkings already rendered under roads in renderPolygonParkingSurfaces)
+      if (!pk.polygon || pk.polygon.length < 3) {
         ctx.fillStyle = '#32343a'; // deep clean dark asphalt
         ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
 
