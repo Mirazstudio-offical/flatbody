@@ -2,7 +2,9 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   X, Search, Plus, Minus, LocateFixed, Navigation, Zap, Droplets, Layers, List, Car, HeartPulse, Shield, Flame, ShoppingBag,
-  Wrench, Fuel, Utensils, Pill, TreePine, Mountain, Truck, Building2, TrainTrack, MapPin, Map as MapIcon, ChevronDown
+  Wrench, Fuel, Utensils, Pill, TreePine, Mountain, Truck, Building2, TrainTrack, MapPin, Map as MapIcon, ChevronDown,
+  Church, GraduationCap, Dumbbell, Palette, SquareParking, Coffee, Hotel, Landmark as LandmarkIcon, Mail, BookOpen, Film, Drama, Star,
+  Eye, Tent, Toilet, PawPrint, Smile, Bus, Plane, Briefcase, Store, Gamepad2, Castle, Info, Umbrella, Waves, ShoppingBasket
 } from 'lucide-react';
 import type { Camera, GameWorld, Player } from '../types';
 import type { SpawnLocation } from '../spawnLocations';
@@ -15,7 +17,7 @@ import {
 import { metersPerPx } from '../worldScale';
 import {
   drawTerrain, drawRoads, drawRails, drawPowerLines, drawWaterPipelines, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
-  drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, remotePlayerMapPos, drawPin, type View
+  drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, remotePlayerMapPos, drawPin, drawMapLabels, type View
 } from '../map/mapDraw';
 import { getWorldBounds } from '../worldBounds';
 import { onlineManager } from '../onlineSystem';
@@ -42,7 +44,11 @@ type Filter = MapMarkerGroup | 'all';
 
 const ICONS: Record<LandmarkIconKey, React.ComponentType<{ className?: string }>> = {
   car: Car, hospital: HeartPulse, police: Shield, fire: Flame, mall: ShoppingBag, garage: Wrench, fuel: Fuel, food: Utensils,
-  pharmacy: Pill, nature: TreePine, mountain: Mountain, industrial: Truck, agency: Building2, train: TrainTrack, power: Zap, water: Droplets, spawn: MapPin
+  pharmacy: Pill, nature: TreePine, mountain: Mountain, industrial: Truck, agency: Building2, train: TrainTrack, power: Zap, water: Droplets, spawn: MapPin,
+  worship: Church, education: GraduationCap, sport: Dumbbell, culture: Palette, parking: SquareParking, cafe: Coffee, hotel: Hotel,
+  bank: LandmarkIcon, post: Mail, library: BookOpen, cinema: Film, theatre: Drama, museum: Building2, attraction: Star, viewpoint: Eye,
+  camp: Tent, picnic: Utensils, toilets: Toilet, veterinary: PawPrint, dentist: Smile, bus: Bus, airport: Plane, office: Briefcase,
+  shop: Store, playground: Gamepad2, monument: Castle, information: Info, beach: Umbrella, swimming: Waves, market: ShoppingBasket
 };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -204,6 +210,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
       drawBuildings(ctx, world, view_, px);
       drawWaterPipelines(ctx, world, view_, px);
       drawPowerLines(ctx, world, view_, px);
+      drawMapLabels(ctx, world, view_, px, z);
       if (z > 0.12) drawSignals(ctx, world, view_, px);
       drawRoute(ctx, world, px, time);
       drawDestination(ctx, world, px, time);
@@ -451,7 +458,10 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
   const dDist = dest ? Math.hypot(dest.x - player.x, dest.y - player.y) : 0;
   const cats: { id: Filter; label: string }[] = [
     { id: 'all', label: 'Все' },
-    ...((['spawns', 'gas_stations', 'services', 'shops', 'nature', 'industrial'] as MapMarkerGroup[])
+    ...(([
+      'spawns', 'gas_stations', 'services', 'shops', 'nature', 'industrial',
+      'health', 'education', 'culture', 'transport', 'worship', 'sport', 'parking', 'tourism'
+    ] as MapMarkerGroup[])
       .filter(g => counts[g]).map(g => ({ id: g as Filter, label: GROUP_LABELS[g] })))
   ];
 

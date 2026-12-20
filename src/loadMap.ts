@@ -186,6 +186,7 @@ export function normalizeWorld(parsed: any): GameWorld {
     trees: Array.isArray(parsed.trees) ? parsed.trees : [],
     props: Array.isArray(parsed.props) ? parsed.props : [],
     mapAreas: Array.isArray(parsed.mapAreas) ? parsed.mapAreas : [],
+    mapLabels: Array.isArray(parsed.mapLabels) ? parsed.mapLabels : [],
     powerLines: Array.isArray(parsed.powerLines) ? parsed.powerLines : [],
     waterPipelines: Array.isArray(parsed.waterPipelines) ? parsed.waterPipelines : [],
     vehicles: Array.isArray(parsed.vehicles) ? parsed.vehicles : [],

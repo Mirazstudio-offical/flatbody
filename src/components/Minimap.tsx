@@ -9,7 +9,8 @@ import { hasFlatbodyStatics } from '../worldBounds';
 import { metersPerPx } from '../worldScale';
 import {
   drawTerrain, drawRoads, drawRails, drawPowerLines, drawWaterPipelines, drawBuildings, drawParkings, drawSignals,
-  drawRoute, drawDestination, drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, drawPin, type View
+  drawRoute, drawDestination, drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, drawPin,
+  drawMapLabels, type View
 } from '../map/mapDraw';
 import { onlineManager } from '../onlineSystem';
 import './minimap.css';
@@ -209,6 +210,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
         );
       }
 
+      if (rng < 900) drawMapLabels(ctx, world, v, px, scale, { maxLabels: 28 });
       drawSignals(ctx, world, v, px);
       drawRoute(ctx, world, px, time);
       drawDestination(ctx, world, px, time);

@@ -53,7 +53,21 @@ export const MAP_COLORS = {
   signalRed: '#d9745a',
 } as const;
 
-export type MapMarkerGroup = 'spawns' | 'gas_stations' | 'services' | 'shops' | 'nature' | 'industrial';
+export type MapMarkerGroup =
+  | 'spawns'
+  | 'gas_stations'
+  | 'services'
+  | 'shops'
+  | 'nature'
+  | 'industrial'
+  | 'health'
+  | 'education'
+  | 'culture'
+  | 'transport'
+  | 'worship'
+  | 'sport'
+  | 'parking'
+  | 'tourism';
 
 export const GROUP_COLORS: Record<MapMarkerGroup, string> = {
   spawns: '#e0ab45',
@@ -62,6 +76,14 @@ export const GROUP_COLORS: Record<MapMarkerGroup, string> = {
   shops: '#b99be0',
   nature: '#6fae6a',
   industrial: '#a29e93',
+  health: '#e07a7a',
+  education: '#e0b25a',
+  culture: '#c59be0',
+  transport: '#5eb8d6',
+  worship: '#d9b25f',
+  sport: '#5ec9b5',
+  parking: '#7fa8e0',
+  tourism: '#d39a5e',
 };
 
 export const GROUP_LABELS: Record<MapMarkerGroup, string> = {
@@ -71,6 +93,14 @@ export const GROUP_LABELS: Record<MapMarkerGroup, string> = {
   shops: 'Магазины',
   nature: 'Природа и трассы',
   industrial: 'Промзоны',
+  health: 'Медицина',
+  education: 'Образование',
+  culture: 'Культура',
+  transport: 'Транспорт',
+  worship: 'Храмы',
+  sport: 'Спорт',
+  parking: 'Парковки',
+  tourism: 'Туризм',
 };
 
 /** Fonts used inside canvas text (CSS fonts are loaded globally from index.html). */

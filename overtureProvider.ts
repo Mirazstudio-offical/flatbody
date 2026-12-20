@@ -19,6 +19,7 @@ export interface OverpassCompatElement {
   tags?: Record<string, string>;
   nodes?: number[];
   geometry?: OvertureGeomPt[];
+  holes?: OvertureGeomPt[][];
   members?: Array<{ type: string; ref: number; role?: string; geometry?: OvertureGeomPt[] }>;
 }
 
@@ -33,6 +34,7 @@ interface OvertureBuildingMeta {
   roofShape?: string;
   roofHeight?: number;
   facadeMaterial?: string;
+  roofMaterial?: string;
   name?: string;
 }
 
@@ -43,6 +45,7 @@ interface OvertureParsedBuilding {
   osmRelIds: number[];
   sourceName: string;
   ring: OvertureGeomPt[];
+  holes?: OvertureGeomPt[][];
   tags: Record<string, string>;
   meta: OvertureBuildingMeta;
 }
@@ -67,6 +70,7 @@ interface OvertureParsedGreen {
   overtureId: string;
   areaApprox: number;
   ring: OvertureGeomPt[];
+  holes?: OvertureGeomPt[][];
   tags: Record<string, string>;
   osmWayIds?: number[];
   osmRelIds?: number[];
@@ -224,6 +228,14 @@ function safeParseJson<T>(raw: unknown): T | null {
   }
 }
 
+function phraseLike(haystack: string, needle: string): boolean {
+  return haystack.toLowerCase().includes(needle.toLowerCase());
+}
+
+function substCheck(a: string, b: string, target: string): boolean {
+  return a === target || b === target;
+}
+
 function extractName(props: Record<string, string | number | boolean>): string | undefined {
   if (typeof props['@name'] === 'string' && props['@name'].trim()) {
     return props['@name'].trim();
@@ -366,24 +378,41 @@ function mapOvertureBuildingToOsmTag(subtype?: string, bclass?: string): string 
   return 'yes';
 }
 
-function featurePolygonsToLatLon(feature: VectorTileFeature, tx: number, ty: number, z: number): OvertureGeomPt[][] {
+interface OverturePolygonPart {
+  outer: OvertureGeomPt[];
+  holes: OvertureGeomPt[][];
+}
+
+function ringCoordsToLatLon(ring: number[][]): OvertureGeomPt[] {
+  const pts: OvertureGeomPt[] = [];
+  for (const pt of ring) {
+    if (Array.isArray(pt) && pt.length >= 2) pts.push({ lat: pt[1], lon: pt[0] });
+  }
+  return pts;
+}
+
+function featurePolygonParts(feature: VectorTileFeature, tx: number, ty: number, z: number): OverturePolygonPart[] {
   const geo = feature.toGeoJSON(tx, ty, z);
   const g = geo.geometry;
   if (!g) return [];
-  const rings: OvertureGeomPt[][] = [];
-  if (g.type === 'Polygon' && Array.isArray(g.coordinates) && g.coordinates.length > 0) {
-    const outer = g.coordinates[0];
-    if (Array.isArray(outer) && outer.length >= 4) {
-      rings.push(outer.map(([lon, lat]) => ({ lat, lon })));
+  const parts: OverturePolygonPart[] = [];
+  const pushPoly = (poly: number[][][]) => {
+    if (!Array.isArray(poly) || poly.length === 0) return;
+    const outer = ringCoordsToLatLon(poly[0]);
+    if (outer.length < 4) return;
+    const holes: OvertureGeomPt[][] = [];
+    for (let hi = 1; hi < poly.length; hi++) {
+      const h = ringCoordsToLatLon(poly[hi]);
+      if (h.length >= 4) holes.push(h);
     }
+    parts.push({ outer, holes });
+  };
+  if (g.type === 'Polygon' && Array.isArray(g.coordinates)) {
+    pushPoly(g.coordinates as number[][][]);
   } else if (g.type === 'MultiPolygon' && Array.isArray(g.coordinates)) {
-    for (const poly of g.coordinates) {
-      if (Array.isArray(poly) && poly.length > 0 && Array.isArray(poly[0]) && poly[0].length >= 4) {
-        rings.push(poly[0].map(([lon, lat]) => ({ lat, lon })));
-      }
-    }
+    for (const poly of g.coordinates as number[][][][]) pushPoly(poly);
   }
-  return rings;
+  return parts;
 }
 
 function featureLinesToLatLon(feature: VectorTileFeature, tx: number, ty: number, z: number): OvertureGeomPt[][] {
@@ -403,49 +432,225 @@ function featureLinesToLatLon(feature: VectorTileFeature, tx: number, ty: number
   return lines;
 }
 
+function extractOverturePlaceContacts(props: Record<string, string | number | boolean>): Record<string, string> {
+  const out: Record<string, string> = {};
+  const addresses = safeParseJson<Array<{ freeform?: string; locality?: string; postcode?: string; region?: string; country?: string }>>(props.addresses);
+  if (Array.isArray(addresses) && addresses[0]) {
+    const a = addresses[0];
+    if (a.freeform) out['addr:full'] = a.freeform;
+    if (a.locality) out['addr:city'] = a.locality;
+    if (a.postcode) out['addr:postcode'] = a.postcode;
+    if (a.region) out['addr:state'] = a.region;
+    if (a.country) out['addr:country'] = a.country;
+  }
+  const phones = safeParseJson<string[]>(props.phones);
+  if (Array.isArray(phones) && typeof phones[0] === 'string') out.phone = phones[0];
+  const websites = safeParseJson<string[]>(props.websites);
+  if (Array.isArray(websites) && typeof websites[0] === 'string') out.website = websites[0];
+  const emails = safeParseJson<string[]>(props.emails);
+  if (Array.isArray(emails) && typeof emails[0] === 'string') out.email = emails[0];
+  const socials = safeParseJson<Array<string | { url?: string }>>(props.socials);
+  if (!out.website && Array.isArray(socials) && socials[0]) {
+    const url = typeof socials[0] === 'string' ? socials[0] : socials[0].url;
+    if (typeof url === 'string' && url) out['contact:website'] = url;
+  }
+  if (typeof props.opening_hours === 'string' && props.opening_hours) out.opening_hours = props.opening_hours;
+  const brand = safeParseJson<{ names?: { primary?: string } }>(props.brand);
+  if (brand?.names?.primary) out.brand = brand.names.primary;
+  else if (typeof props.brand === 'string' && props.brand && !props.brand.startsWith('{')) out.brand = props.brand;
+  return out;
+}
+
 function mapOverturePlaceTags(
   basicCat: string | undefined,
   taxonomyPrimary: string | undefined,
   name: string | undefined
 ): Record<string, string> | null {
-  const cat = `${basicCat || ''} ${taxonomyPrimary || ''}`.toLowerCase();
+  const raw = `${basicCat || ''} ${taxonomyPrimary || ''}`.toLowerCase();
+  const toks = new Set(raw.split(/[^a-z0-9]+/).filter(Boolean));
+  const has = (...keys: string[]) => keys.some((k) => toks.has(k));
+  const phrase = (s: string) => raw.includes(s);
   const tags: Record<string, string> = {};
   if (name) tags.name = name;
 
-  if (cat.includes('hospital') || cat.includes('medical_center') || cat.includes('clinic')) {
-    tags.amenity = 'hospital';
-  } else if (cat.includes('pharmacy')) {
+  if (has('hospital') || phrase('medical_center') || phrase('medical_centre') || has('clinic') || has('medical') || has('health')) {
+    tags.amenity = has('clinic') ? 'clinic' : 'hospital';
+  } else if (has('dentist') || has('dental') || phrase('dental_clinic')) {
+    tags.amenity = 'dentist';
+  } else if (has('veterinary') || has('veterinarian') || phrase('animal_hospital')) {
+    tags.amenity = 'veterinary';
+  } else if (has('pharmacy') || has('drugstore') || has('chemist')) {
     tags.amenity = 'pharmacy';
-  } else if (cat.includes('cafe') || cat.includes('coffee')) {
-    tags.amenity = 'cafe';
-  } else if (cat.includes('fast_food') || cat.includes('burger') || cat.includes('pizza')) {
-    tags.amenity = 'fast_food';
-  } else if (cat.includes('restaurant') || cat.includes('bistro') || cat.includes('dining')) {
-    tags.amenity = 'restaurant';
-  } else if (cat.includes('gas_station') || cat.includes('fuel')) {
-    tags.amenity = 'fuel';
-  } else if (cat.includes('kindergarten') || cat.includes('preschool')) {
-    tags.amenity = 'kindergarten';
-  } else if (cat.includes('school') || cat.includes('college') || cat.includes('university')) {
-    tags.amenity = 'school';
-  } else if (cat.includes('police')) {
+  } else if (has('police')) {
     tags.amenity = 'police';
-  } else if (cat.includes('fire_station')) {
+  } else if (has('fire_station') || phrase('fire_station') || phrase('fire_department')) {
     tags.amenity = 'fire_station';
-  } else if (cat.includes('supermarket') || cat.includes('grocery')) {
+  } else if (has('post_office') || phrase('post_office') || has('postal')) {
+    tags.amenity = 'post_office';
+  } else if (has('atm')) {
+    tags.amenity = 'atm';
+  } else if (has('bank') || has('financial') || has('finance') || has('credit_union')) {
+    tags.amenity = 'bank';
+  } else if (has('library')) {
+    tags.amenity = 'library';
+  } else if (has('cinema') || phrase('movie_theater') || phrase('movie_theatre')) {
+    tags.amenity = 'cinema';
+  } else if (has('theatre') || has('theater') || phrase('performing_arts')) {
+    tags.amenity = 'theatre';
+  } else if (has('museum')) {
+    tags.tourism = 'museum';
+  } else if (phrase('art_gallery') || (has('gallery') && !has('grocery'))) {
+    tags.tourism = 'art_gallery';
+  } else if (has('community_center') || phrase('community_center') || phrase('community_centre') || has('civic') || has('cultural') || phrase('cultural_center')) {
+    tags.amenity = 'community_centre';
+  } else if (phrase('place_of_worship') || has('church') || has('cathedral') || has('chapel') || has('mosque') || has('synagogue') || has('temple') || has('religious') || has('religion')) {
+    tags.amenity = 'place_of_worship';
+  } else if (has('kindergarten') || has('preschool') || has('childcare') || has('daycare')) {
+    tags.amenity = 'kindergarten';
+  } else if (has('university') || has('college')) {
+    tags.amenity = has('university') ? 'university' : 'college';
+  } else if (has('school') || has('education') || has('academy') || phrase('high_school') || phrase('elementary_school') || phrase('primary_school')) {
+    tags.amenity = 'school';
+  } else if (has('fuel') || phrase('gas_station') || has('petrol') || phrase('filling_station')) {
+    tags.amenity = 'fuel';
+  } else if (phrase('ev_charging') || phrase('charging_station') || phrase('electric_vehicle_charging') || has('charging')) {
+    tags.amenity = 'charging_station';
+  } else if (has('parking') || phrase('parking_lot') || phrase('parking_garage')) {
+    tags.amenity = 'parking';
+  } else if (phrase('bus_station') || (has('bus') && has('station'))) {
+    tags.amenity = 'bus_station';
+  } else if (has('bus_stop') || phrase('bus_stop')) {
+    tags.highway = 'bus_stop';
+  } else if (phrase('train_station') || phrase('railway_station') || phrase('railroad_station') || has('railway')) {
+    tags.railway = 'station';
+  } else if (has('airport') || has('aerodrome') || has('helipad') || phrase('airport_terminal')) {
+    tags.aeroway = 'aerodrome';
+  } else if (has('hotel')) {
+    tags.tourism = 'hotel';
+  } else if (has('motel')) {
+    tags.tourism = 'motel';
+  } else if (has('hostel')) {
+    tags.tourism = 'hostel';
+  } else if (phrase('guest_house') || phrase('bed_and_breakfast') || has('guesthouse')) {
+    tags.tourism = 'guest_house';
+  } else if (has('accommodation') || has('lodging') || has('resort')) {
+    tags.tourism = 'hotel';
+  } else if (has('zoo')) {
+    tags.tourism = 'zoo';
+  } else if (has('aquarium')) {
+    tags.tourism = 'aquarium';
+  } else if (has('theme_park') || phrase('theme_park') || phrase('amusement_park')) {
+    tags.tourism = 'theme_park';
+  } else if (has('water_park') || phrase('water_park')) {
+    tags.tourism = 'attraction';
+  } else if (has('viewpoint') || phrase('scenic_lookout') || phrase('observation_deck')) {
+    tags.tourism = 'viewpoint';
+  } else if (has('camp_site') || phrase('camp_site') || has('campground') || has('camping')) {
+    tags.tourism = 'camp_site';
+  } else if (has('caravan_site') || phrase('caravan_site') || phrase('rv_park')) {
+    tags.tourism = 'caravan_site';
+  } else if (has('picnic') || phrase('picnic_site') || phrase('picnic_area')) {
+    tags.tourism = 'picnic_site';
+  } else if (has('information') || phrase('visitor_center') || phrase('visitor_centre') || phrase('tourist_information')) {
+    tags.tourism = 'information';
+  } else if (has('attraction') || has('landmark') || has('monument') || phrase('tourist_attraction') || has('castle') || has('ruins')) {
+    tags.tourism = 'attraction';
+  } else if (has('cafe') || has('coffee') || has('coffee_shop') || phrase('coffee_shop')) {
+    tags.amenity = 'cafe';
+  } else if (has('fast_food') || phrase('fast_food') || has('burger') || has('pizza') || phrase('quick_service')) {
+    tags.amenity = 'fast_food';
+  } else if (has('restaurant') || has('bistro') || has('dining') || has('eatery') || has('food') || has('bakery') && has('cafe')) {
+    tags.amenity = 'restaurant';
+  } else if (has('pub') || has('brewery') || has('brewpub')) {
+    tags.amenity = 'pub';
+  } else if (has('bar') || has('nightclub') || has('cocktail')) {
+    tags.amenity = 'bar';
+  } else if (has('ice_cream') || phrase('ice_cream')) {
+    tags.amenity = 'ice_cream';
+  } else if (has('supermarket') || has('grocery') || has('groceries') || phrase('grocery_store')) {
     tags.shop = 'supermarket';
-  } else if (cat.includes('convenience')) {
+  } else if (has('convenience') || phrase('convenience_store') || phrase('mini_mart') || phrase('corner_store')) {
     tags.shop = 'convenience';
-  } else if (cat.includes('bakery')) {
+  } else if (has('department_store') || phrase('department_store')) {
+    tags.shop = 'department_store';
+  } else if (has('mall') || phrase('shopping_mall') || phrase('shopping_center') || phrase('shopping_centre')) {
+    tags.shop = 'mall';
+  } else if (has('bakery')) {
     tags.shop = 'bakery';
-  } else if (cat.includes('auto_repair') || cat.includes('car_repair') || cat.includes('tire_shop')) {
+  } else if (phrase('auto_repair') || phrase('car_repair') || phrase('tire_shop') || has('automotive') || has('mechanic') || phrase('auto_shop')) {
     tags.shop = 'car_repair';
-  } else if (cat.includes('electronics')) {
+  } else if (phrase('car_wash') || phrase('carwash')) {
+    tags.amenity = 'car_wash';
+  } else if (phrase('car_dealer') || phrase('car_dealership') || phrase('new_car_dealer')) {
+    tags.shop = 'car';
+  } else if (phrase('car_rental') || phrase('rent_a_car')) {
+    tags.amenity = 'car_rental';
+  } else if (has('electronics') || phrase('electronics_store')) {
     tags.shop = 'electronics';
-  } else if (cat.includes('sport')) {
+  } else if (phrase('mobile_phone') || phrase('cell_phone') || phrase('phone_store')) {
+    tags.shop = 'mobile_phone';
+  } else if (has('sports') || (has('sport') && !phrase('transport')) || phrase('sporting_goods')) {
     tags.shop = 'sports';
-  } else if (name && cat.includes('retail')) {
+  } else if (has('bicycle') || has('bike') || phrase('bike_shop')) {
+    tags.shop = 'bicycle';
+  } else if (has('outdoor') || phrase('outdoor_gear')) {
+    tags.shop = 'outdoor';
+  } else if (has('clothing') || has('apparel') || has('fashion') || has('shoe') || has('shoes') || has('boutique')) {
+    tags.shop = 'clothes';
+  } else if (has('jewelry') || has('jewellery') || has('jeweler')) {
+    tags.shop = 'jewelry';
+  } else if (has('florist') || has('flower') || has('flowers')) {
+    tags.shop = 'florist';
+  } else if (has('bookstore') || has('books') || has('bookshop')) {
+    tags.shop = 'books';
+  } else if (has('hardware') || phrase('home_improvement') || phrase('hardware_store')) {
+    tags.shop = 'doityourself';
+  } else if (has('furniture') || phrase('home_goods') || phrase('home_furnishing')) {
+    tags.shop = 'furniture';
+  } else if (has('toy') || has('toys')) {
+    tags.shop = 'toys';
+  } else if (has('pet') || has('pets') || phrase('pet_store')) {
+    tags.shop = 'pet';
+  } else if (has('beauty') || has('cosmetics') || has('hairdresser') || has('barber') || has('salon') || has('spa') || has('nail')) {
+    tags.shop = 'beauty';
+  } else if (has('laundry') || phrase('dry_cleaning') || phrase('dry_cleaner')) {
+    tags.shop = 'laundry';
+  } else if (has('optical') || has('optician') || has('eyewear')) {
+    tags.shop = 'optician';
+  } else if (has('tobacco') || phrase('tobacco_shop')) {
+    tags.shop = 'tobacco';
+  } else if (has('alcohol') || has('liquor') || has('wine') || phrase('wine_shop') || phrase('liquor_store')) {
+    tags.shop = 'alcohol';
+  } else if (has('gift') || phrase('gift_shop')) {
+    tags.shop = 'gift';
+  } else if (has('stationery') || phrase('stationery_store')) {
+    tags.shop = 'stationery';
+  } else if (phrase('real_estate') || has('realtor')) {
+    tags.office = 'estate_agent';
+  } else if (phrase('travel_agency') || phrase('travel_agent')) {
+    tags.shop = 'travel_agency';
+  } else if (phrase('sports_centre') || phrase('sports_center') || has('gym') || has('fitness') || phrase('fitness_centre') || has('stadium') || has('arena')) {
+    tags.leisure = has('stadium') ? 'stadium' : has('gym') || has('fitness') ? 'fitness_centre' : 'sports_centre';
+  } else if (has('swimming') || phrase('swimming_pool') || phrase('pool')) {
+    tags.leisure = 'swimming_pool';
+  } else if (has('playground')) {
+    tags.leisure = 'playground';
+  } else if (has('golf') || phrase('golf_course')) {
+    tags.leisure = 'golf_course';
+  } else if (has('bowling') || phrase('bowling_alley')) {
+    tags.leisure = 'bowling_alley';
+  } else if (phrase('nature_reserve') || phrase('nature_preserve')) {
+    tags.leisure = 'nature_reserve';
+  } else if (has('garden') || phrase('botanical_garden')) {
+    tags.leisure = 'garden';
+  } else if (has('park')) {
+    tags.leisure = 'park';
+  } else if (has('office') || phrase('office') || has('company') || phrase('professional_services') || has('corporate') || phrase('coworking') || has('insurance') || has('lawyer') || has('accounting') || has('consulting')) {
+    tags.office = 'yes';
+  } else if (has('retail') || has('shop') || has('store')) {
     tags.shop = 'convenience';
+  } else if (has('restaurant') || has('meal')) {
+    tags.amenity = 'restaurant';
   } else {
     return null;
   }
@@ -505,17 +710,38 @@ function buildTransportSegmentTags(props: Record<string, string | number | boole
         for (const v of rf.values || []) flagSet.add(v);
       }
     }
-    if (cls === 'subway' || flagSet.has('is_tunnel') || flagSet.has('is_underground')) return null;
-    const tags: Record<string, string> = {};
-    if (cls === 'tram') tags.railway = 'tram';
-    else if (cls === 'light_rail') tags.railway = 'light_rail';
-    else if (cls === 'narrow_gauge') tags.railway = 'narrow_gauge';
+    if (props.is_underground === true || cls === 'subway' || subclass === 'subway' || flagSet.has('is_tunnel') || flagSet.has('is_underground')) return null;
+    const tags: Record<string, string> = { 'overture:source': 'overture' };
+    if (cls === 'tram' || subclass === 'tram') tags.railway = 'tram';
+    else if (cls === 'light_rail' || subclass === 'light_rail') tags.railway = 'light_rail';
+    else if (cls === 'narrow_gauge' || subclass === 'narrow_gauge') tags.railway = 'narrow_gauge';
+    else if (cls === 'funicular' || subclass === 'funicular') tags.railway = 'funicular';
+    else if (cls === 'monorail' || subclass === 'monorail') tags.railway = 'monorail';
     else tags.railway = 'rail';
     if (name) tags.name = name;
+    const serviceMap: Record<string, string> = {
+      spur: 'spur', siding: 'siding', yard: 'yard', crossover: 'crossover',
+      main: 'main', industrial: 'industrial', siding_yard: 'yard',
+    };
+    if (serviceMap[subclass]) tags.service = serviceMap[subclass];
+    else if (typeof props.service === 'string' && props.service) tags.service = props.service;
+    const usage = typeof props.rail_usage === 'string' ? props.rail_usage : typeof props.usage === 'string' ? props.usage : '';
+    if (usage) tags.usage = usage;
+    const gauge = typeof props.gauge === 'number' ? props.gauge : typeof props.rail_gauge === 'number' ? props.rail_gauge : undefined;
+    if (typeof gauge === 'number' && gauge > 0) tags.gauge = String(Math.round(gauge));
+    if (flagSet.has('is_electrified') || flagSet.has('electrified')) tags.electrified = 'yes';
+    if (flagSet.has('is_bridge') || flagSet.has('is_viaduct')) tags.bridge = 'yes';
+    const railSpeeds = safeParseJson<Array<{ max_speed?: { value?: number; unit?: string } }>>(props.speed_limits);
+    if (Array.isArray(railSpeeds) && typeof railSpeeds[0]?.max_speed?.value === 'number') {
+      const v = railSpeeds[0].max_speed.value;
+      const kmh = railSpeeds[0].max_speed.unit === 'mph' ? Math.round(v * 1.60934) : Math.round(v);
+      if (kmh >= 5) tags.maxspeed = String(kmh);
+    }
     return tags;
   }
 
   if (subtype !== 'road') return null;
+  if (props.is_underground === true) return null;
 
   const roadFlags = safeParseJson<Array<{ values?: string[] }>>(props.road_flags);
   const flagSet = new Set<string>();
@@ -568,7 +794,11 @@ function buildTransportSegmentTags(props: Record<string, string | number | boole
   if (Array.isArray(surfaces) && surfaces[0]?.value) {
     const sv = surfaces[0].value;
     if (sv === 'paved' || sv === 'asphalt') tags.surface = 'asphalt';
-    else if (sv === 'concrete' || sv === 'paving_stones' || sv === 'cobblestone' || sv === 'sett' || sv === 'compacted' || sv === 'unpaved' || sv === 'gravel' || sv === 'dirt') {
+    else if (
+      sv === 'concrete' || sv === 'paving_stones' || sv === 'cobblestone' || sv === 'sett' ||
+      sv === 'compacted' || sv === 'unpaved' || sv === 'gravel' || sv === 'dirt' || sv === 'ground' ||
+      sv === 'sand' || sv === 'grass' || sv === 'stone' || sv === 'bricks' || sv === 'wood' || sv === 'metal'
+    ) {
       tags.surface = sv;
     }
   }
@@ -599,8 +829,20 @@ function buildTransportSegmentTags(props: Record<string, string | number | boole
     }
   }
 
-  if (flagSet.has('is_bridge')) {
+  if (flagSet.has('is_bridge') || flagSet.has('is_viaduct')) {
     tags.bridge = 'yes';
+  }
+  if (flagSet.has('is_roundabout')) {
+    tags.junction = 'roundabout';
+  }
+  if (flagSet.has('is_private') || flagSet.has('is_restricted')) {
+    tags.access = 'private';
+  }
+  if (subclass === 'ramp') {
+    tags.highway = 'service';
+  }
+  if (typeof props.sidewalk === 'boolean' && props.sidewalk) {
+    tags.sidewalk = 'yes';
   }
 
   return tags;
@@ -661,6 +903,7 @@ export async function fetchOvertureBundle(params: {
     roofShape: next.roofShape ?? prev?.roofShape,
     roofHeight: next.roofHeight ?? prev?.roofHeight,
     facadeMaterial: next.facadeMaterial ?? prev?.facadeMaterial,
+    roofMaterial: next.roofMaterial ?? prev?.roofMaterial,
     name: next.name ?? prev?.name,
   });
 
@@ -686,6 +929,7 @@ export async function fetchOvertureBundle(params: {
       const roofShape = typeof props.roof_shape === 'string' ? props.roof_shape : undefined;
       const roofHeight = typeof props.roof_height === 'number' && props.roof_height > 0.3 ? props.roof_height : undefined;
       const facadeMaterial = typeof props.facade_material === 'string' ? props.facade_material : undefined;
+      const roofMaterial = typeof props.roof_material === 'string' ? props.roof_material : undefined;
       const name = extractName(props);
       const meta: OvertureBuildingMeta = {
         height,
@@ -698,6 +942,7 @@ export async function fetchOvertureBundle(params: {
         roofShape,
         roofHeight,
         facadeMaterial,
+        roofMaterial,
         name,
       };
 
@@ -708,12 +953,12 @@ export async function fetchOvertureBundle(params: {
         osmRelationBuildingEnrichments.set(rid, mergeBuildingMeta(osmRelationBuildingEnrichments.get(rid), meta));
       }
 
-      const rings = featurePolygonsToLatLon(f, tile.tx, tile.ty, tile.z);
-      for (let ri = 0; ri < rings.length; ri++) {
-        const ring = rings[ri];
+      const parts = featurePolygonParts(f, tile.tx, tile.ty, tile.z);
+      for (let ri = 0; ri < parts.length; ri++) {
+        const ring = parts[ri].outer;
         if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
         const areaApprox = ringAreaDegSq(ring);
-        const key = rings.length > 1 ? `${overtureId}_${ri}` : overtureId;
+        const key = parts.length > 1 ? `${overtureId}_${ri}` : overtureId;
         const existing = bestBuildingById.get(key);
         if (existing && existing.areaApprox >= areaApprox) continue;
 
@@ -732,6 +977,7 @@ export async function fetchOvertureBundle(params: {
         if (roofShape) tags['roof:shape'] = roofShape;
         if (roofHeight !== undefined) tags['roof:height'] = String(Math.round(roofHeight * 10) / 10);
         if (facadeMaterial) tags['building:material'] = facadeMaterial;
+        if (roofMaterial) tags['roof:material'] = roofMaterial;
         if (name) tags.name = name;
 
         bestBuildingById.set(key, {
@@ -741,6 +987,7 @@ export async function fetchOvertureBundle(params: {
           osmRelIds: osmRefs.relIds,
           sourceName,
           ring,
+          holes: parts[ri].holes.length > 0 ? parts[ri].holes : undefined,
           tags,
           meta,
         });
@@ -749,7 +996,7 @@ export async function fetchOvertureBundle(params: {
   }
 
   // 1b. Building parts (multi-tier heights, domes, spires, towers)
-  const bestPartById = new Map<string, { areaApprox: number; ring: OvertureGeomPt[]; tags: Record<string, string> }>();
+  const bestPartById = new Map<string, { areaApprox: number; ring: OvertureGeomPt[]; holes?: OvertureGeomPt[][]; tags: Record<string, string> }>();
   for (const tile of bTiles) {
     const partLayer = tile.vt?.layers.building_part;
     if (!partLayer) continue;
@@ -766,16 +1013,17 @@ export async function fetchOvertureBundle(params: {
       const roofShape = typeof props.roof_shape === 'string' ? props.roof_shape : undefined;
       const roofHeight = typeof props.roof_height === 'number' && props.roof_height > 0.3 ? props.roof_height : undefined;
       const facadeMaterial = typeof props.facade_material === 'string' ? props.facade_material : undefined;
-      if (!height && !numFloors && !roofShape && !facadeColor && !roofColor) continue;
-      const rings = featurePolygonsToLatLon(f, tile.tx, tile.ty, tile.z);
-      for (let ri = 0; ri < rings.length; ri++) {
-        const ring = rings[ri];
+      const roofMaterial = typeof props.roof_material === 'string' ? props.roof_material : undefined;
+      if (!height && !numFloors && !roofShape && !facadeColor && !roofColor && !facadeMaterial && !roofMaterial) continue;
+      const parts = featurePolygonParts(f, tile.tx, tile.ty, tile.z);
+      for (let ri = 0; ri < parts.length; ri++) {
+        const ring = parts[ri].outer;
         if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
         const areaApprox = ringAreaDegSq(ring);
-        const key = rings.length > 1 ? `${partId}_${ri}` : partId;
+        const key = parts.length > 1 ? `${partId}_${ri}` : partId;
         const existing = bestPartById.get(key);
         if (existing && existing.areaApprox >= areaApprox) continue;
-        const tags: Record<string, string> = { 'building:part': 'yes' };
+        const tags: Record<string, string> = { 'building:part': 'yes', 'overture:source': 'overture' };
         if (height !== undefined) tags.height = String(Math.round(height * 10) / 10);
         if (minHeight !== undefined) tags.min_height = String(Math.round(minHeight * 10) / 10);
         if (numFloors !== undefined) tags['building:levels'] = String(numFloors);
@@ -784,7 +1032,8 @@ export async function fetchOvertureBundle(params: {
         if (roofShape) tags['roof:shape'] = roofShape;
         if (roofHeight !== undefined) tags['roof:height'] = String(Math.round(roofHeight * 10) / 10);
         if (facadeMaterial) tags['building:material'] = facadeMaterial;
-        bestPartById.set(key, { areaApprox, ring, tags });
+        if (roofMaterial) tags['roof:material'] = roofMaterial;
+        bestPartById.set(key, { areaApprox, ring, holes: parts[ri].holes.length > 0 ? parts[ri].holes : undefined, tags });
       }
     }
   }
@@ -795,6 +1044,7 @@ export async function fetchOvertureBundle(params: {
       id: hashStringToId(`ovbp_${key}`, true),
       tags: bp.tags,
       geometry: bp.ring,
+      holes: bp.holes,
     });
   }
 
@@ -809,6 +1059,7 @@ export async function fetchOvertureBundle(params: {
       id,
       tags: b.tags,
       geometry: b.ring,
+      holes: b.holes,
     };
     buildings.push(el);
     if (b.osmWayIds.length > 0) {
@@ -875,14 +1126,14 @@ export async function fetchOvertureBundle(params: {
       const overtureId = String(props.id || `${tile.tx}_${tile.ty}_${i}`);
       if (seenPoiIds.has(overtureId)) continue;
       const confidence = typeof props.confidence === 'number' ? props.confidence : 0.5;
-      if (confidence < 0.45) continue;
+      if (confidence < 0.2) continue;
 
       const geo = f.toGeoJSON(tile.tx, tile.ty, tile.z).geometry;
       if (!geo || geo.type !== 'Point' || !Array.isArray(geo.coordinates)) continue;
       const [lon, lat] = geo.coordinates;
       if (lat < south || lat > north || lon < west || lon > east) continue;
 
-      const tax = safeParseJson<{ primary?: string }>(props.taxonomy);
+      const tax = safeParseJson<{ primary?: string; alternates?: string[] }>(props.taxonomy);
       const name = extractName(props);
       const tags = mapOverturePlaceTags(
         typeof props.basic_category === 'string' ? props.basic_category : undefined,
@@ -890,12 +1141,14 @@ export async function fetchOvertureBundle(params: {
         name
       );
       if (!tags) continue;
+      Object.assign(tags, extractOverturePlaceContacts(props));
+      if (!tags.name && tags.brand) tags.name = tags.brand;
       seenPoiIds.add(overtureId);
       parsedPois.push({ overtureId, lat, lon, tags, confidence });
     }
   }
   parsedPois.sort((a, b) => b.confidence - a.confidence);
-  for (const poi of parsedPois.slice(0, 800)) {
+  for (const poi of parsedPois.slice(0, 2400)) {
     places.push({
       type: 'node',
       id: hashStringToId(`ovp_${poi.overtureId}`, true),
@@ -935,27 +1188,31 @@ export async function fetchOvertureBundle(params: {
         const props = f.properties;
         const subtype = String(props.subtype || '');
         const cls = String(props.class || '');
-        if (props.is_underground === true || cls === 'swimming_pool') continue;
+        const srcTags = safeParseJson<Record<string, string>>(props.source_tags);
+        if (props.is_underground === true || props.is_indoor === true) continue;
+        const isPool = cls === 'swimming_pool' || subtype === 'swimming_pool' || srcTags?.leisure === 'swimming_pool';
+        if (isPool && (srcTags?.indoor === 'yes' || srcTags?.location === 'indoor' || srcTags?.location === 'underground')) continue;
         const wid = String(props.id || `w_${tile.tx}_${tile.ty}_${i}`);
         const waterName = extractName(props);
         const osmRefs = extractOsmRefsFromSources(props.sources);
 
-        const rings = featurePolygonsToLatLon(f, tile.tx, tile.ty, tile.z);
-        if (rings.length > 0) {
-          const wTags: Record<string, string> = { natural: 'water' };
-          if (cls || subtype) wTags.water = cls || subtype;
+        const parts = featurePolygonParts(f, tile.tx, tile.ty, tile.z);
+        if (parts.length > 0) {
+          const wTags: Record<string, string> = isPool ? { leisure: 'swimming_pool' } : { natural: 'water' };
+          if (!isPool && (cls || subtype)) wTags.water = cls || subtype;
           if (waterName) wTags.name = waterName;
-          for (let ri = 0; ri < rings.length; ri++) {
-            const ring = rings[ri];
+          for (let ri = 0; ri < parts.length; ri++) {
+            const ring = parts[ri].outer;
             if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
             const areaApprox = ringAreaDegSq(ring);
-            const key = rings.length > 1 ? `${wid}_${ri}` : wid;
+            const key = parts.length > 1 ? `${wid}_${ri}` : wid;
             const prev = bestWaterById.get(key);
             if (prev && prev.areaApprox >= areaApprox) continue;
             bestWaterById.set(key, {
               overtureId: key,
               areaApprox,
               ring,
+              holes: parts[ri].holes.length > 0 ? parts[ri].holes : undefined,
               tags: wTags,
               osmWayIds: osmRefs.wayIds,
               osmRelIds: osmRefs.relIds,
@@ -971,7 +1228,11 @@ export async function fetchOvertureBundle(params: {
               ? 'canal'
               : cls === 'stream' || subtype === 'stream'
                 ? 'stream'
-                : null;
+                : cls === 'drain' || subtype === 'drain'
+                  ? 'drain'
+                  : cls === 'ditch' || subtype === 'ditch'
+                    ? 'ditch'
+                    : null;
         if (wwKind) {
           const lines = featureLinesToLatLon(f, tile.tx, tile.ty, tile.z);
           const wlTags: Record<string, string> = { waterway: wwKind };
@@ -1054,39 +1315,84 @@ export async function fetchOvertureBundle(params: {
         let zoneTag: Record<string, string> | null = null;
         let waterTag: Record<string, string> | null = null;
         let parkingTag: Record<string, string> | null = null;
+        const subOrCls = subtype || cls;
+        const landKind = cls && subtype && cls !== subtype ? `${cls}:${subtype}` : subOrCls;
 
-        if (subtype === 'water' || cls === 'water' || cls === 'basin' || cls === 'reservoir' || cls === 'pond') {
+        if (props.is_underground === true || props.is_indoor === true) continue;
+        if (subtype === 'water' || cls === 'water' || cls === 'basin' || cls === 'reservoir' || cls === 'pond' || cls === 'lake') {
           waterTag = { natural: 'water', water: cls || subtype };
+        } else if (cls === 'swimming_pool' || subtype === 'swimming_pool') {
+          greenTag = { leisure: 'swimming_pool' };
         } else if (subtype === 'forest' || cls === 'wood' || cls === 'forest') {
           greenTag = { landuse: 'forest' };
-        } else if (
-          subtype === 'park' ||
-          cls === 'park' ||
-          cls === 'garden' ||
-          cls === 'recreation_ground' ||
-          cls === 'village_green' ||
-          cls === 'dog_park'
-        ) {
+        } else if (cls === 'garden' || subtype === 'garden') {
+          greenTag = { leisure: 'garden' };
+        } else if (cls === 'playground' || subtype === 'playground' || (cls === 'recreation' && subtype === 'playground')) {
+          greenTag = { leisure: 'playground' };
+        } else if (cls === 'dog_park' || subtype === 'dog_park') {
+          greenTag = { leisure: 'dog_park' };
+        } else if (cls === 'park' || subtype === 'park') {
           greenTag = { leisure: 'park' };
-        } else if (subtype === 'grass' || cls === 'grass' || cls === 'grassland' || cls === 'meadow') {
+        } else if (cls === 'nature_reserve' || cls === 'protected_area' || cls === 'national_park' || phraseLike(landKind, 'nature_reserve')) {
+          greenTag = { leisure: 'nature_reserve' };
+        } else if (cls === 'recreation_ground' || cls === 'village_green' || cls === 'common' || subtype === 'recreation_ground') {
+          greenTag = { landuse: cls === 'village_green' ? 'village_green' : 'recreation_ground' };
+        } else if (cls === 'orchard' || subtype === 'orchard') {
+          greenTag = { landuse: 'orchard' };
+        } else if (cls === 'allotments' || cls === 'allotment' || subtype === 'allotments') {
+          greenTag = { landuse: 'allotments' };
+        } else if (cls === 'farmland' || cls === 'farm' || cls === 'vineyard' || cls === 'plant_nursery' || subtype === 'farmland') {
+          greenTag = { landuse: 'farmland' };
+        } else if (cls === 'farmyard' || subtype === 'farmyard') {
+          greenTag = { landuse: 'farmyard' };
+        } else if (cls === 'meadow' || subtype === 'meadow') {
+          greenTag = { landuse: 'meadow' };
+        } else if (cls === 'grass' || cls === 'grassland' || cls === 'lawn' || subtype === 'grass' || subtype === 'grassland') {
           greenTag = { landuse: 'grass' };
-        } else if (subtype === 'recreation' && (cls === 'park' || cls === 'playground')) {
-          greenTag = { leisure: 'park' };
-        } else if (cls === 'cemetery') {
+        } else if (cls === 'scrub' || substCheck(cls, subtype, 'scrub')) {
+          greenTag = { natural: 'scrub' };
+        } else if (cls === 'heath' || substCheck(cls, subtype, 'heath')) {
+          greenTag = { natural: 'heath' };
+        } else if (cls === 'wetland' || cls === 'marsh' || cls === 'bog' || cls === 'fen' || substCheck(cls, subtype, 'wetland')) {
+          greenTag = { natural: 'wetland' };
+        } else if (cls === 'cemetery' || subtype === 'cemetery') {
           greenTag = { landuse: 'cemetery' };
-        } else if (cls === 'pitch' || cls === 'stadium' || cls === 'sports_centre' || subtype === 'sports') {
-          zoneTag = { leisure: 'pitch' };
-        } else if (subtype === 'sand' || cls === 'sand' || cls === 'beach') {
+        } else if (cls === 'pitch' || cls === 'stadium' || cls === 'sports_centre' || cls === 'sports' || cls === 'sports_field' || cls === 'golf_course' || subtype === 'sports' || subtype === 'pitch' || subtype === 'golf_course') {
+          if (cls === 'stadium') zoneTag = { leisure: 'stadium' };
+          else if (cls === 'sports_centre' || cls === 'sports') zoneTag = { leisure: 'sports_centre' };
+          else if (cls === 'golf_course' || subtype === 'golf_course') zoneTag = { leisure: 'golf_course' };
+          else zoneTag = { leisure: 'pitch' };
+        } else if (cls === 'beach' || subtype === 'beach') {
+          zoneTag = { natural: 'beach' };
+        } else if (cls === 'sand' || subtype === 'sand') {
           zoneTag = { natural: 'sand' };
-        } else if (subtype === 'industrial' || cls === 'industrial') {
+        } else if (cls === 'dune' || substCheck(cls, subtype, 'dune')) {
+          zoneTag = { natural: 'dune' };
+        } else if (cls === 'rock' || cls === 'bare_rock' || cls === 'scree' || cls === 'stone' || substCheck(cls, subtype, 'rock')) {
+          zoneTag = { natural: 'rock' };
+        } else if (cls === 'industrial' || subtype === 'industrial') {
           zoneTag = { landuse: 'industrial' };
-        } else if (subtype === 'commercial' || cls === 'commercial' || cls === 'retail') {
+        } else if (cls === 'commercial' || subtype === 'commercial') {
+          zoneTag = { landuse: 'commercial' };
+        } else if (cls === 'retail' || subtype === 'retail') {
           zoneTag = { landuse: 'retail' };
-        } else if (subtype === 'residential' || cls === 'residential') {
+        } else if (cls === 'residential' || subtype === 'residential') {
           zoneTag = { landuse: 'residential' };
-        } else if (cls === 'construction' || subtype === 'construction') {
-          zoneTag = { landuse: 'construction' };
-        } else if (cls === 'plaza' || cls === 'pedestrian' || subtype === 'pedestrian') {
+        } else if (cls === 'construction' || cls === 'brownfield' || cls === 'greenfield' || cls === 'landfill' || cls === 'quarry' || cls === 'railway' || cls === 'military' || cls === 'religious' || cls === 'education' || cls === 'hospital' || cls === 'hospital_grounds' || cls === 'aerodrome' || cls === 'airport' || cls === 'marina' || cls === 'parking' || cls === 'parking_lot' || subtype === 'construction') {
+          if (cls === 'parking' || cls === 'parking_lot') parkingTag = { amenity: 'parking' };
+          else if (cls === 'aerodrome' || cls === 'airport') zoneTag = { aeroway: 'aerodrome' };
+          else if (cls === 'marina') zoneTag = { leisure: 'marina' };
+          else if (cls === 'hospital' || cls === 'hospital_grounds') zoneTag = { landuse: 'hospital' };
+          else if (cls === 'education') zoneTag = { landuse: 'education' };
+          else if (cls === 'religious') zoneTag = { landuse: 'religious' };
+          else if (cls === 'military') zoneTag = { landuse: 'military' };
+          else if (cls === 'railway') zoneTag = { landuse: 'railway' };
+          else if (cls === 'quarry') zoneTag = { landuse: 'quarry' };
+          else if (cls === 'landfill') zoneTag = { landuse: 'landfill' };
+          else if (cls === 'brownfield') zoneTag = { landuse: 'brownfield' };
+          else if (cls === 'greenfield') zoneTag = { landuse: 'greenfield' };
+          else zoneTag = { landuse: 'construction' };
+        } else if (cls === 'plaza' || cls === 'pedestrian' || subtype === 'pedestrian' || cls === 'square') {
           zoneTag = { highway: 'pedestrian', area: 'yes' };
         } else if (cls === 'parking' || cls === 'parking_lot') {
           if (props.is_underground === true) continue;
@@ -1095,12 +1401,13 @@ export async function fetchOvertureBundle(params: {
           continue;
         }
 
-        const rings = featurePolygonsToLatLon(f, tile.tx, tile.ty, tile.z);
-        for (let ri = 0; ri < rings.length; ri++) {
-          const ring = rings[ri];
+        const parts = featurePolygonParts(f, tile.tx, tile.ty, tile.z);
+        for (let ri = 0; ri < parts.length; ri++) {
+          const ring = parts[ri].outer;
           if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
           const areaApprox = ringAreaDegSq(ring);
-          const key = rings.length > 1 ? `${lid}_${ri}` : lid;
+          const key = parts.length > 1 ? `${lid}_${ri}` : lid;
+          const holes = parts[ri].holes.length > 0 ? parts[ri].holes : undefined;
           if (waterTag) {
             if (name) waterTag = { ...waterTag, name };
             const prev = bestWaterById.get(key);
@@ -1109,6 +1416,7 @@ export async function fetchOvertureBundle(params: {
                 overtureId: key,
                 areaApprox,
                 ring,
+                holes,
                 tags: waterTag,
                 osmWayIds: osmRefs.wayIds,
                 osmRelIds: osmRefs.relIds,
@@ -1122,6 +1430,7 @@ export async function fetchOvertureBundle(params: {
                 overtureId: key,
                 areaApprox,
                 ring,
+                holes,
                 tags: greenTag,
                 osmWayIds: osmRefs.wayIds,
                 osmRelIds: osmRefs.relIds,
@@ -1135,6 +1444,7 @@ export async function fetchOvertureBundle(params: {
                 overtureId: key,
                 areaApprox,
                 ring,
+                holes,
                 tags: parkingTag,
                 osmWayIds: osmRefs.wayIds,
                 osmRelIds: osmRefs.relIds,
@@ -1148,6 +1458,7 @@ export async function fetchOvertureBundle(params: {
                 overtureId: key,
                 areaApprox,
                 ring,
+                holes,
                 tags: zoneTag,
                 osmWayIds: osmRefs.wayIds,
                 osmRelIds: osmRefs.relIds,
@@ -1185,8 +1496,8 @@ export async function fetchOvertureBundle(params: {
         if (!geo) continue;
 
         if (geo.type === 'Polygon' || geo.type === 'MultiPolygon') {
-          const rings = featurePolygonsToLatLon(f, tile.tx, tile.ty, tile.z);
-          if (rings.length === 0) continue;
+          const parts = featurePolygonParts(f, tile.tx, tile.ty, tile.z);
+          if (parts.length === 0) continue;
 
           if (cls === 'parking' || cls === 'parking_lot') {
             if (srcTags?.parking === 'underground') continue;
@@ -1197,17 +1508,18 @@ export async function fetchOvertureBundle(params: {
             if (srcTags?.orientation) pTags.orientation = srcTags.orientation;
             if (srcTags?.layer) pTags.layer = srcTags.layer;
             if (name) pTags.name = name;
-            for (let ri = 0; ri < rings.length; ri++) {
-              const ring = rings[ri];
+            for (let ri = 0; ri < parts.length; ri++) {
+              const ring = parts[ri].outer;
               if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
               const areaApprox = ringAreaDegSq(ring);
-              const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+              const key = parts.length > 1 ? `${iid}_${ri}` : iid;
               const prev = bestParkingById.get(key);
               if (!prev || prev.areaApprox < areaApprox) {
                 bestParkingById.set(key, {
                   overtureId: key,
                   areaApprox,
                   ring,
+                  holes: parts[ri].holes.length > 0 ? parts[ri].holes : undefined,
                   tags: pTags,
                   osmWayIds: osmRefs.wayIds,
                   osmRelIds: osmRefs.relIds,
@@ -1220,17 +1532,18 @@ export async function fetchOvertureBundle(params: {
           if (cls === 'platform' && subtype === 'transit') {
             const plTags: Record<string, string> = { railway: 'platform' };
             if (name) plTags.name = name;
-            for (let ri = 0; ri < rings.length; ri++) {
-              const ring = rings[ri];
+            for (let ri = 0; ri < parts.length; ri++) {
+              const ring = parts[ri].outer;
               if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
               const areaApprox = ringAreaDegSq(ring);
-              const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+              const key = parts.length > 1 ? `${iid}_${ri}` : iid;
               const prev = bestPlatformById.get(key);
               if (!prev || prev.areaApprox < areaApprox) {
                 bestPlatformById.set(key, {
                   overtureId: key,
                   areaApprox,
                   ring,
+                  holes: parts[ri].holes.length > 0 ? parts[ri].holes : undefined,
                   tags: plTags,
                   osmWayIds: osmRefs.wayIds,
                   osmRelIds: osmRefs.relIds,
@@ -1243,17 +1556,18 @@ export async function fetchOvertureBundle(params: {
           if (cls === 'fountain') {
             const fTags: Record<string, string> = { amenity: 'fountain' };
             if (name) fTags.name = name;
-            for (let ri = 0; ri < rings.length; ri++) {
-              const ring = rings[ri];
+            for (let ri = 0; ri < parts.length; ri++) {
+              const ring = parts[ri].outer;
               if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
               const areaApprox = ringAreaDegSq(ring);
-              const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+              const key = parts.length > 1 ? `${iid}_${ri}` : iid;
               const prev = bestFountainById.get(key);
               if (!prev || prev.areaApprox < areaApprox) {
                 bestFountainById.set(key, {
                   overtureId: key,
                   areaApprox,
                   ring,
+                  holes: parts[ri].holes.length > 0 ? parts[ri].holes : undefined,
                   tags: fTags,
                   osmWayIds: osmRefs.wayIds,
                   osmRelIds: osmRefs.relIds,
@@ -1290,17 +1604,18 @@ export async function fetchOvertureBundle(params: {
               if (srcTags?.['generator:source']) paTags['generator:source'] = srcTags['generator:source'];
               if (srcTags?.['plant:source']) paTags['plant:source'] = srcTags['plant:source'];
               if (name) paTags.name = name;
-              for (let ri = 0; ri < rings.length; ri++) {
-                const ring = rings[ri];
+              for (let ri = 0; ri < parts.length; ri++) {
+                const ring = parts[ri].outer;
                 if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
                 const areaApprox = ringAreaDegSq(ring);
-                const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+                const key = parts.length > 1 ? `${iid}_${ri}` : iid;
                 const prev = bestPowerAreaById.get(key);
                 if (!prev || prev.areaApprox < areaApprox) {
                   bestPowerAreaById.set(key, {
                     overtureId: key,
                     areaApprox,
                     ring,
+                    holes: parts[ri].holes.length > 0 ? parts[ri].holes : undefined,
                     tags: paTags,
                     osmWayIds: osmRefs.wayIds,
                     osmRelIds: osmRefs.relIds,
@@ -1343,17 +1658,18 @@ export async function fetchOvertureBundle(params: {
             if (srcTags?.content) waTags.content = srcTags.content;
             if (srcTags?.building) waTags.building = srcTags.building;
             if (name) waTags.name = name;
-            for (let ri = 0; ri < rings.length; ri++) {
-              const ring = rings[ri];
+            for (let ri = 0; ri < parts.length; ri++) {
+              const ring = parts[ri].outer;
               if (!coordsBboxOverlaps(ring, pSouth, pWest, pNorth, pEast)) continue;
               const areaApprox = ringAreaDegSq(ring);
-              const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+              const key = parts.length > 1 ? `${iid}_${ri}` : iid;
               const prev = bestWaterAreaById.get(key);
               if (!prev || prev.areaApprox < areaApprox) {
                 bestWaterAreaById.set(key, {
                   overtureId: key,
                   areaApprox,
                   ring,
+                  holes: parts[ri].holes.length > 0 ? parts[ri].holes : undefined,
                   tags: waTags,
                   osmWayIds: osmRefs.wayIds,
                   osmRelIds: osmRefs.relIds,
@@ -1365,18 +1681,22 @@ export async function fetchOvertureBundle(params: {
 
           const barrierPolyType =
             srcTags?.barrier ||
-            (cls === 'fence' || cls === 'wall' || cls === 'retaining_wall' || cls === 'guard_rail' ? cls : '');
+            (['fence', 'wall', 'retaining_wall', 'guard_rail', 'city_wall', 'hedge', 'jersey_barrier', 'kerb'].includes(cls) ? cls : '');
           if (
             barrierPolyType === 'fence' ||
             barrierPolyType === 'wall' ||
             barrierPolyType === 'retaining_wall' ||
-            barrierPolyType === 'guard_rail'
+            barrierPolyType === 'guard_rail' ||
+            barrierPolyType === 'city_wall' ||
+            barrierPolyType === 'hedge' ||
+            barrierPolyType === 'jersey_barrier' ||
+            barrierPolyType === 'kerb'
           ) {
-            for (let ri = 0; ri < rings.length; ri++) {
-              const coords = rings[ri];
+            for (let ri = 0; ri < parts.length; ri++) {
+              const coords = parts[ri].outer;
               if (!coordsBboxOverlaps(coords, pSouth, pWest, pNorth, pEast)) continue;
               const lenApprox = lineLengthDeg(coords);
-              const key = rings.length > 1 ? `${iid}_${ri}` : iid;
+              const key = parts.length > 1 ? `${iid}_${ri}` : iid;
               const prev = bestBarrierById.get(key);
               if (!prev || prev.lenApprox < lenApprox) {
                 bestBarrierById.set(key, {
@@ -1475,10 +1795,10 @@ export async function fetchOvertureBundle(params: {
           }
 
           const barrierType =
-            srcTags?.barrier || (cls === 'fence' || cls === 'wall' || cls === 'retaining_wall' || cls === 'guard_rail' ? cls : '');
+            srcTags?.barrier || (['fence', 'wall', 'retaining_wall', 'guard_rail', 'city_wall', 'hedge', 'jersey_barrier', 'kerb'].includes(cls) ? cls : '');
           if (
             !barrierType ||
-            (barrierType !== 'fence' && barrierType !== 'wall' && barrierType !== 'retaining_wall' && barrierType !== 'guard_rail')
+            !['fence', 'wall', 'retaining_wall', 'guard_rail', 'city_wall', 'hedge', 'jersey_barrier', 'kerb'].includes(barrierType)
           ) {
             continue;
           }
@@ -1507,13 +1827,16 @@ export async function fetchOvertureBundle(params: {
         const [lon, lat] = geo.coordinates;
         if (lat < south || lat > north || lon < west || lon > east) continue;
 
-        if (cls === 'parking' && subtype === 'transit') {
+        if (cls === 'parking' || cls === 'parking_lot') {
           if (srcTags?.parking === 'underground' || srcTags?.parking === 'street_side' || srcTags?.parking === 'lane') {
             continue;
           }
           seenInfraIds.add(iid);
           const pTags: Record<string, string> = { amenity: 'parking' };
           if (srcTags?.parking) pTags.parking = srcTags.parking;
+          if (srcTags?.surface) pTags.surface = srcTags.surface;
+          if (srcTags?.access) pTags.access = srcTags.access;
+          if (srcTags?.orientation) pTags.orientation = srcTags.orientation;
           if (name) pTags.name = name;
           parkingNodes.push({
             el: {
@@ -1536,10 +1859,22 @@ export async function fetchOvertureBundle(params: {
         else if (srcTags?.amenity === 'bench' || cls === 'bench') tags.amenity = 'bench';
         else if (srcTags?.amenity === 'fountain' || cls === 'fountain') tags.amenity = 'fountain';
         else if (srcTags?.amenity === 'waste_basket' || srcTags?.amenity === 'waste_disposal' || cls === 'waste_basket' || cls === 'waste_disposal') tags.amenity = 'waste_basket';
+        else if (srcTags?.amenity === 'post_box' || cls === 'post_box') tags.amenity = 'post_box';
+        else if (srcTags?.amenity === 'recycling' || cls === 'recycling' || cls === 'recycling_container') tags.amenity = 'recycling';
+        else if (srcTags?.amenity === 'atm' || cls === 'atm') tags.amenity = 'atm';
+        else if (srcTags?.amenity === 'vending_machine' || cls === 'vending_machine') tags.amenity = 'vending_machine';
+        else if (srcTags?.amenity === 'toilets' || cls === 'toilets') tags.amenity = 'toilets';
+        else if (srcTags?.amenity === 'bicycle_parking' || cls === 'bicycle_parking') tags.amenity = 'bicycle_parking';
+        else if (srcTags?.amenity === 'bicycle_rental' || cls === 'bicycle_rental' || cls === 'bike_share_station') tags.amenity = 'bicycle_rental';
+        else if (srcTags?.amenity === 'charging_station' || cls === 'charging_station' || cls === 'ev_charging_station') tags.amenity = 'charging_station';
+        else if (srcTags?.tourism === 'information' || cls === 'information' || cls === 'information_board') tags.tourism = 'information';
+        else if (srcTags?.barrier === 'gate' || cls === 'gate') tags.barrier = 'gate';
+        else if (srcTags?.barrier === 'kerb' || cls === 'kerb') tags.barrier = 'kerb';
         else if (srcTags?.emergency === 'fire_hydrant' || cls === 'fire_hydrant') tags.emergency = 'fire_hydrant';
         else if (srcTags?.barrier === 'bollard' || cls === 'bollard') tags.barrier = 'bollard';
         else if (srcTags?.railway === 'level_crossing' || cls === 'level_crossing') tags.railway = 'level_crossing';
         else if (srcTags?.natural === 'tree' || cls === 'tree') tags.natural = 'tree';
+        else if (srcTags?.amenity === 'drinking_water' || cls === 'drinking_water') tags.amenity = 'drinking_water';
         else if (subtype === 'power') {
           if (srcTags?.location === 'underground' || srcTags?.location === 'indoor') continue;
           const rawPower = srcTags?.power || '';
@@ -1609,7 +1944,7 @@ export async function fetchOvertureBundle(params: {
     if (g.osmWayIds?.length || g.osmRelIds?.length) {
       elementOsmRefs.set(id, { wayIds: g.osmWayIds || [], relIds: g.osmRelIds || [] });
     }
-    greens.push({ type: 'way', id, tags: g.tags, geometry: g.ring });
+    greens.push({ type: 'way', id, tags: g.tags, geometry: g.ring, holes: g.holes });
   }
   const waters: OverpassCompatElement[] = [];
   for (const w of bestWaterById.values()) {
@@ -1617,7 +1952,7 @@ export async function fetchOvertureBundle(params: {
     if (w.osmWayIds?.length || w.osmRelIds?.length) {
       elementOsmRefs.set(id, { wayIds: w.osmWayIds || [], relIds: w.osmRelIds || [] });
     }
-    waters.push({ type: 'way', id, tags: w.tags, geometry: w.ring });
+    waters.push({ type: 'way', id, tags: w.tags, geometry: w.ring, holes: w.holes });
   }
   for (const wl of bestWaterLineById.values()) {
     const id = hashStringToId(`ovwl_${wl.overtureId}`, true);
@@ -1632,7 +1967,7 @@ export async function fetchOvertureBundle(params: {
     if (z.osmWayIds?.length || z.osmRelIds?.length) {
       elementOsmRefs.set(id, { wayIds: z.osmWayIds || [], relIds: z.osmRelIds || [] });
     }
-    landZones.push({ type: 'way', id, tags: z.tags, geometry: z.ring });
+    landZones.push({ type: 'way', id, tags: z.tags, geometry: z.ring, holes: z.holes });
   }
   const parkings: OverpassCompatElement[] = [];
   for (const p of bestParkingById.values()) {
@@ -1640,7 +1975,7 @@ export async function fetchOvertureBundle(params: {
     if (p.osmWayIds?.length || p.osmRelIds?.length) {
       elementOsmRefs.set(id, { wayIds: p.osmWayIds || [], relIds: p.osmRelIds || [] });
     }
-    parkings.push({ type: 'way', id, tags: p.tags, geometry: p.ring });
+    parkings.push({ type: 'way', id, tags: p.tags, geometry: p.ring, holes: p.holes });
   }
   for (const pn of parkingNodes) {
     if (pn.osmRefs.wayIds.length || pn.osmRefs.relIds.length) {
@@ -1654,7 +1989,7 @@ export async function fetchOvertureBundle(params: {
     if (pl.osmWayIds?.length || pl.osmRelIds?.length) {
       elementOsmRefs.set(id, { wayIds: pl.osmWayIds || [], relIds: pl.osmRelIds || [] });
     }
-    platforms.push({ type: 'way', id, tags: pl.tags, geometry: pl.ring });
+    platforms.push({ type: 'way', id, tags: pl.tags, geometry: pl.ring, holes: pl.holes });
   }
   const fountains: OverpassCompatElement[] = [];
   for (const fn of bestFountainById.values()) {
@@ -1662,7 +1997,7 @@ export async function fetchOvertureBundle(params: {
     if (fn.osmWayIds?.length || fn.osmRelIds?.length) {
       elementOsmRefs.set(id, { wayIds: fn.osmWayIds || [], relIds: fn.osmRelIds || [] });
     }
-    fountains.push({ type: 'way', id, tags: fn.tags, geometry: fn.ring });
+    fountains.push({ type: 'way', id, tags: fn.tags, geometry: fn.ring, holes: fn.holes });
   }
   const treeRows: OverpassCompatElement[] = [];
   for (const tr of bestTreeRowById.values()) {
@@ -1694,7 +2029,7 @@ export async function fetchOvertureBundle(params: {
     if (pa.osmWayIds?.length || pa.osmRelIds?.length) {
       elementOsmRefs.set(id, { wayIds: pa.osmWayIds || [], relIds: pa.osmRelIds || [] });
     }
-    powerAreas.push({ type: 'way', id, tags: pa.tags, geometry: pa.ring });
+    powerAreas.push({ type: 'way', id, tags: pa.tags, geometry: pa.ring, holes: pa.holes });
   }
 
   const waterPipelines: OverpassCompatElement[] = [];
@@ -1711,7 +2046,7 @@ export async function fetchOvertureBundle(params: {
     if (wa.osmWayIds?.length || wa.osmRelIds?.length) {
       elementOsmRefs.set(id, { wayIds: wa.osmWayIds || [], relIds: wa.osmRelIds || [] });
     }
-    waterAreas.push({ type: 'way', id, tags: wa.tags, geometry: wa.ring });
+    waterAreas.push({ type: 'way', id, tags: wa.tags, geometry: wa.ring, holes: wa.holes });
   }
 
   return {
@@ -1893,6 +2228,10 @@ export function enrichOsmElementsWithOverture(
       nextTags['building:material'] = meta.facadeMaterial;
       changed = true;
     }
+    if (!nextTags['roof:material'] && meta.roofMaterial) {
+      nextTags['roof:material'] = meta.roofMaterial;
+      changed = true;
+    }
     if (!nextTags.name && !nextTags['name:ru'] && meta.name) {
       nextTags.name = meta.name;
       changed = true;
@@ -1914,7 +2253,11 @@ export function enrichOsmElementsWithOverture(
     }
 
     if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
-      if (tags.amenity || tags.shop) {
+      if (
+        tags.amenity || tags.shop || tags.tourism || tags.leisure || tags.historic ||
+        tags.office || tags.craft || tags.healthcare || tags.railway === 'station' ||
+        tags.railway === 'halt' || tags.public_transport || tags.place_of_worship || tags.aeroway
+      ) {
         existingOsmPoiCoords.push({ lat: el.lat, lon: el.lon });
       }
       if (tags.natural === 'tree') {
@@ -1948,15 +2291,25 @@ export function enrichOsmElementsWithOverture(
         tags.leisure === 'park' ||
         tags.leisure === 'garden' ||
         tags.leisure === 'playground' ||
+        tags.leisure === 'dog_park' ||
+        tags.leisure === 'nature_reserve' ||
+        tags.leisure === 'golf_course' ||
         tags.landuse === 'grass' ||
         tags.landuse === 'forest' ||
         tags.landuse === 'meadow' ||
+        tags.landuse === 'farmland' ||
+        tags.landuse === 'orchard' ||
+        tags.landuse === 'allotments' ||
+        tags.landuse === 'farmyard' ||
         tags.landuse === 'recreation_ground' ||
         tags.landuse === 'park' ||
         tags.landuse === 'cemetery' ||
-        tags.landuse === 'orchard' ||
         tags.landuse === 'village_green' ||
-        tags.natural === 'wood'
+        tags.natural === 'wood' ||
+        tags.natural === 'scrub' ||
+        tags.natural === 'grassland' ||
+        tags.natural === 'heath' ||
+        tags.natural === 'wetland'
       ) {
         const b = summarizeElementBox(el);
         if (b) osmGreenBoxes.push(b);
@@ -1966,8 +2319,11 @@ export function enrichOsmElementsWithOverture(
         tags.waterway === 'river' ||
         tags.waterway === 'canal' ||
         tags.waterway === 'stream' ||
+        tags.waterway === 'drain' ||
+        tags.waterway === 'ditch' ||
         tags.landuse === 'reservoir' ||
-        tags.landuse === 'basin'
+        tags.landuse === 'basin' ||
+        tags.leisure === 'swimming_pool'
       ) {
         const b = summarizeElementBox(el);
         if (b) osmWaterBoxes.push(b);
@@ -1977,11 +2333,23 @@ export function enrichOsmElementsWithOverture(
         tags.landuse === 'commercial' ||
         tags.landuse === 'residential' ||
         tags.landuse === 'construction' ||
+        tags.landuse === 'brownfield' ||
+        tags.landuse === 'greenfield' ||
+        tags.landuse === 'landfill' ||
+        tags.landuse === 'quarry' ||
+        tags.landuse === 'railway' ||
+        tags.landuse === 'military' ||
+        tags.landuse === 'religious' ||
+        tags.landuse === 'education' ||
+        tags.landuse === 'hospital' ||
         tags.leisure === 'pitch' ||
         tags.leisure === 'stadium' ||
         tags.leisure === 'sports_centre' ||
         tags.natural === 'sand' ||
         tags.natural === 'beach' ||
+        tags.natural === 'dune' ||
+        tags.natural === 'rock' ||
+        tags.aeroway ||
         (tags.highway === 'pedestrian' && tags.area === 'yes')
       ) {
         const b = summarizeElementBox(el);

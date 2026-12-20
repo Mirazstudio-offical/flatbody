@@ -12,6 +12,7 @@ import {
   type OvertureMapSourceMode,
   type OverpassCompatElement,
 } from './overtureProvider';
+import { buildBroadOverpassQuery, convertOsm06ToOverpass as convertRawOsm06ToOverpass, type OsmRawElement } from './src/osmFallback';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -425,6 +426,8 @@ app.post('/api/traffic/decisions', async (req: Request, res: Response) => {
 // --- OpenStreetMap Experimental Map Proxy Routes (No API Key Required) ---
 const OSM_USER_AGENT = 'FlatbodyGame/1.0 (experimental open maps generator)';
 const OVERPASS_MIRRORS = [
+  'https://overpass.openstreetmap.fr/api/interpreter',
+  'https://overpass.osm.ch/api/interpreter',
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
 ];
@@ -433,30 +436,6 @@ interface SimpleCacheEntry<T> {
   expiresAt: number;
   data: T;
 }
-
-interface OsmRawNode {
-  type: 'node';
-  id: number;
-  lat?: number;
-  lon?: number;
-  tags?: Record<string, string>;
-}
-
-interface OsmRawWay {
-  type: 'way';
-  id: number;
-  nodes?: number[];
-  tags?: Record<string, string>;
-}
-
-interface OsmRawRelation {
-  type: 'relation';
-  id: number;
-  tags?: Record<string, string>;
-  members?: Array<{ type: string; ref: number; role: string }>;
-}
-
-type OsmRawElement = OsmRawNode | OsmRawWay | OsmRawRelation;
 
 const osmSearchCache = new Map<string, SimpleCacheEntry<unknown>>();
 const osmDataCache = new Map<string, SimpleCacheEntry<unknown>>();
@@ -562,141 +541,8 @@ async function queryOverpassMirror(
   }
 }
 
-function stitchOuterWays(wayRefs: number[], wayMap: Map<number, number[]>): number[][] {
-  const segs: number[][] = [];
-  for (const wid of wayRefs) {
-    const nodes = wayMap.get(wid);
-    if (nodes && nodes.length >= 2) segs.push([...nodes]);
-  }
-  const rings: number[][] = [];
-  while (segs.length > 0) {
-    const cur = segs.shift()!;
-    let extended = true;
-    while (extended && cur[0] !== cur[cur.length - 1]) {
-      extended = false;
-      const tail = cur[cur.length - 1];
-      for (let i = 0; i < segs.length; i++) {
-        const s = segs[i];
-        if (s[0] === tail) {
-          cur.push(...s.slice(1));
-          segs.splice(i, 1);
-          extended = true;
-          break;
-        }
-        if (s[s.length - 1] === tail) {
-          cur.push(...[...s].reverse().slice(1));
-          segs.splice(i, 1);
-          extended = true;
-          break;
-        }
-      }
-    }
-    if (cur.length >= 4) rings.push(cur);
-  }
-  return rings;
-}
-
 function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] {
-  const nodeCoords = new Map<number, { lat: number; lon: number }>();
-  const wayNodesMap = new Map<number, number[]>();
-  for (const el of rawElements) {
-    if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
-      nodeCoords.set(el.id, { lat: el.lat, lon: el.lon });
-    } else if (el.type === 'way' && Array.isArray(el.nodes) && el.nodes.length >= 2) {
-      wayNodesMap.set(el.id, el.nodes);
-    }
-  }
-
-  const out: unknown[] = [];
-  for (const el of rawElements) {
-    const tags = el.tags;
-    if (!tags) continue;
-
-    if (el.type === 'way') {
-      const isInterestingWay =
-        Boolean(tags.highway) ||
-        Boolean(tags.building) ||
-        Boolean(tags.railway) ||
-        Boolean(tags.power) ||
-        Boolean(tags.man_made) ||
-        tags.leisure === 'park' ||
-        tags.leisure === 'garden' ||
-        tags.leisure === 'playground' ||
-        tags.landuse === 'grass' ||
-        tags.landuse === 'forest' ||
-        tags.landuse === 'meadow' ||
-        tags.landuse === 'recreation_ground' ||
-        tags.landuse === 'park' ||
-        tags.landuse === 'cemetery' ||
-        tags.landuse === 'orchard' ||
-        tags.landuse === 'village_green' ||
-        tags.landuse === 'allotments' ||
-        tags.natural === 'wood' ||
-        tags.natural === 'scrub' ||
-        tags.natural === 'grassland' ||
-        tags.natural === 'heath' ||
-        tags.natural === 'tree_row' ||
-        tags.amenity === 'parking';
-      if (!isInterestingWay || !Array.isArray(el.nodes) || el.nodes.length < 2) continue;
-
-      const geometry: Array<{ lat: number; lon: number }> = [];
-      for (const nid of el.nodes) {
-        const pt = nodeCoords.get(nid);
-        if (pt) geometry.push(pt);
-      }
-      if (geometry.length < 2) continue;
-
-      out.push({
-        type: 'way',
-        id: el.id,
-        tags,
-        nodes: el.nodes,
-        geometry,
-      });
-    } else if (el.type === 'relation' && tags.building && tags.type === 'multipolygon' && Array.isArray(el.members)) {
-      const outerWayIds = el.members
-        .filter((m) => m.type === 'way' && (m.role === 'outer' || m.role === ''))
-        .map((m) => m.ref);
-      const rings = stitchOuterWays(outerWayIds, wayNodesMap);
-      rings.forEach((ring, ri) => {
-        const geometry: Array<{ lat: number; lon: number }> = [];
-        for (const nid of ring) {
-          const pt = nodeCoords.get(nid);
-          if (pt) geometry.push(pt);
-        }
-        if (geometry.length < 3) return;
-        out.push({
-          type: 'way',
-          id: el.id * 10 + ri,
-          tags,
-          nodes: ring,
-          geometry,
-        });
-      });
-    } else if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
-      const isInterestingNode =
-        tags.natural === 'tree' ||
-        tags.emergency === 'fire_hydrant' ||
-        tags.barrier === 'bollard' ||
-        Boolean(tags.highway) ||
-        Boolean(tags.amenity) ||
-        Boolean(tags.shop) ||
-        Boolean(tags.power) ||
-        Boolean(tags.man_made) ||
-        Boolean(tags.pipeline);
-      if (!isInterestingNode) continue;
-
-      out.push({
-        type: 'node',
-        id: el.id,
-        lat: el.lat,
-        lon: el.lon,
-        tags,
-      });
-    }
-  }
-
-  return out;
+  return convertRawOsm06ToOverpass(rawElements);
 }
 
 async function queryOsm06Map(
@@ -854,41 +700,7 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
   const east = eastNum.toFixed(6);
   const bbox = `${south},${west},${north},${east}`;
 
-  const fullQuery = `[out:json][timeout:30];
-(
-  way["highway"](${bbox});
-  way["building"](${bbox});
-  way["building:part"](${bbox});
-  way["railway"](${bbox});
-  way["leisure"~"^(park|garden|playground|pitch|stadium|sports_centre)$"](${bbox});
-  way["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments|industrial|commercial|retail|residential|construction|basin|reservoir)$"](${bbox});
-  way["natural"~"^(wood|scrub|grassland|heath|tree_row|water|sand|beach)$"](${bbox});
-  way["waterway"~"^(river|riverbank|canal|stream)$"](${bbox});
-  way["barrier"~"^(guard_rail|wall|retaining_wall|fence)$"](${bbox});
-  way["power"~"^(line|minor_line|substation|transformer|plant|generator)$"](${bbox});
-  way["man_made"~"^(pipeline|water_works|pumping_station|storage_tank|reservoir_covered|water_tower|wastewater_plant)$"](${bbox});
-  relation["building"]["type"="multipolygon"](${bbox});
-  relation["natural"="water"]["type"="multipolygon"](${bbox});
-  relation["power"~"^(substation|plant|generator)$"]["type"="multipolygon"](${bbox});
-  relation["man_made"~"^(water_works|pumping_station|reservoir_covered|wastewater_plant)$"]["type"="multipolygon"](${bbox});
-  relation["amenity"~"^(parking|fountain)$"]["type"="multipolygon"](${bbox});
-  relation["leisure"~"^(park|garden|playground|pitch|stadium|sports_centre)$"]["type"="multipolygon"](${bbox});
-  relation["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments|industrial|commercial|retail|residential|construction|basin|reservoir)$"]["type"="multipolygon"](${bbox});
-  relation["highway"="pedestrian"]["area"="yes"]["type"="multipolygon"](${bbox});
-  way["amenity"~"^(parking|fountain)$"](${bbox});
-  node["amenity"="parking"](${bbox});
-  node["natural"="tree"](${bbox});
-  node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
-  node["railway"="level_crossing"](${bbox});
-  node["power"~"^(tower|pole|portal|transformer|substation|generator)$"](${bbox});
-  node["man_made"~"^(manhole|water_tower|water_tap|water_well|pumping_station|water_works)$"](${bbox});
-  node["pipeline"~"^(valve|substation)$"](${bbox});
-  node["amenity"~"^(bench|waste_basket|post_box|fountain|hospital|pharmacy|cafe|fast_food|restaurant|fuel|school|kindergarten|police|fire_station|water_point|drinking_water)$"](${bbox});
-  node["emergency"="fire_hydrant"](${bbox});
-  node["barrier"="bollard"](${bbox});
-  node["shop"~"^(supermarket|convenience|bakery|car_repair|electronics|sports)$"](${bbox});
-);
-out geom;`;
+  const fullQuery = buildBroadOverpassQuery(bbox);
 
   if (sourceMode === 'overture') {
     try {

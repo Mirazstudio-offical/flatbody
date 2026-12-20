@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import type { GameWorld, Player } from '../types';
+import type { GameWorld, MapLabel, MapPolygonArea, Player } from '../types';
 import type { RemotePlayerState } from '../onlineSystem';
 import { isVehicleInAccident } from '../navigation';
 import { RIVER_WAYPOINTS } from '../riverSystem';
@@ -11,8 +11,91 @@ export interface View { minX: number; maxX: number; minY: number; maxY: number }
 
 /** `px` below = size of one screen pixel in world units (1 / scale). */
 
-const roadColor = (r: { isDirt?: boolean; isGravel?: boolean }) =>
-  r.isDirt ? C.roadDirt : r.isGravel ? C.roadGravel : C.roadAsphalt;
+const surfaceIsUnpaved = (surface?: string) => {
+  const s = (surface || '').toLowerCase();
+  return (
+    s === 'dirt' || s === 'ground' || s === 'earth' || s === 'mud' || s === 'grass' || s === 'sand' ||
+    s === 'gravel' || s === 'fine_gravel' || s === 'compacted' || s === 'pebblestones' || s === 'unpaved'
+  );
+};
+
+const roadColor = (r: { isDirt?: boolean; isGravel?: boolean; surface?: string }) => {
+  if (r.isDirt) return C.roadDirt;
+  if (r.isGravel) return C.roadGravel;
+  const s = (r.surface || '').toLowerCase();
+  if (s === 'dirt' || s === 'ground' || s === 'earth' || s === 'mud' || s === 'grass') return C.roadDirt;
+  if (s === 'sand') return '#8f7f5c';
+  if (s === 'gravel' || s === 'fine_gravel' || s === 'compacted' || s === 'pebblestones' || s === 'unpaved') return C.roadGravel;
+  if (s === 'cobblestone' || s === 'sett' || s === 'paving_stones' || s === 'bricks' || s === 'stone') return '#4d4a47';
+  if (s === 'concrete' || s === 'wood' || s === 'metal') return '#57585c';
+  return C.roadAsphalt;
+};
+
+const MAP_AREA_STYLES: Record<MapPolygonArea['kind'], { fill: string; stroke?: string; lineWidth?: number }> = {
+  water: { fill: C.water, stroke: C.waterLine, lineWidth: 1.2 },
+  forest: { fill: C.forest },
+  park: { fill: C.park },
+  grass: { fill: 'rgba(74, 114, 58, 0.34)' },
+  sand: { fill: 'rgba(194, 172, 122, 0.55)' },
+  plaza: { fill: 'rgba(148, 140, 132, 0.52)' },
+  industrial: { fill: 'rgba(92, 88, 82, 0.42)' },
+  retail: { fill: 'rgba(110, 92, 84, 0.34)' },
+  residential: { fill: 'rgba(72, 78, 66, 0.22)' },
+  construction: { fill: 'rgba(138, 108, 68, 0.42)' },
+  pitch: { fill: 'rgba(52, 122, 68, 0.65)' },
+  cemetery: { fill: 'rgba(62, 82, 58, 0.48)' },
+  substation: { fill: 'rgba(92, 98, 108, 0.68)', stroke: 'rgba(234, 179, 8, 0.75)', lineWidth: 1.4 },
+  solar_farm: { fill: 'rgba(30, 58, 138, 0.52)', stroke: 'rgba(96, 165, 250, 0.6)', lineWidth: 1.2 },
+  water_works: { fill: 'rgba(24, 78, 104, 0.62)', stroke: 'rgba(56, 189, 248, 0.72)', lineWidth: 1.4 },
+  swimming_pool: { fill: 'rgba(56, 142, 176, 0.72)', stroke: 'rgba(125, 211, 252, 0.72)', lineWidth: 1.3 },
+  garden: { fill: 'rgba(64, 116, 62, 0.48)' },
+  playground: { fill: 'rgba(168, 128, 72, 0.45)' },
+  meadow: { fill: 'rgba(104, 132, 64, 0.32)' },
+  farmland: { fill: 'rgba(136, 124, 78, 0.32)' },
+  orchard: { fill: 'rgba(74, 112, 58, 0.4)' },
+  allotment: { fill: 'rgba(96, 120, 66, 0.36)' },
+  scrub: { fill: 'rgba(88, 112, 66, 0.34)' },
+  heath: { fill: 'rgba(128, 112, 74, 0.3)' },
+  wetland: { fill: 'rgba(54, 92, 86, 0.4)' },
+  beach: { fill: 'rgba(206, 184, 128, 0.6)' },
+  dune: { fill: 'rgba(194, 170, 116, 0.52)' },
+  rock: { fill: 'rgba(130, 128, 122, 0.42)' },
+  quarry: { fill: 'rgba(142, 128, 112, 0.46)' },
+  landfill: { fill: 'rgba(108, 104, 92, 0.44)' },
+  railway: { fill: 'rgba(86, 84, 80, 0.4)' },
+  military: { fill: 'rgba(120, 84, 84, 0.34)' },
+  religious: { fill: 'rgba(120, 104, 72, 0.3)' },
+  education: { fill: 'rgba(122, 108, 72, 0.28)' },
+  hospital_grounds: { fill: 'rgba(120, 86, 86, 0.26)' },
+  sports: { fill: 'rgba(54, 110, 90, 0.45)' },
+  commercial: { fill: 'rgba(104, 94, 98, 0.3)' },
+  farmyard: { fill: 'rgba(122, 106, 78, 0.36)' },
+  brownfield: { fill: 'rgba(124, 104, 82, 0.36)' },
+  greenfield: { fill: 'rgba(92, 124, 72, 0.26)' },
+  village_green: { fill: 'rgba(72, 118, 62, 0.4)' },
+  recreation: { fill: 'rgba(70, 114, 62, 0.36)' },
+  dog_park: { fill: 'rgba(116, 128, 72, 0.42)' },
+  nature_reserve: { fill: 'rgba(48, 96, 62, 0.42)' },
+  aerodrome: { fill: 'rgba(98, 100, 108, 0.42)' },
+  marina: { fill: 'rgba(44, 86, 102, 0.5)' },
+};
+
+function traceMapAreaPath(ctx: CanvasRenderingContext2D, area: MapPolygonArea) {
+  const poly = area.polygon;
+  ctx.beginPath();
+  ctx.moveTo(poly[0].x, poly[0].y);
+  for (let j = 1; j < poly.length; j++) ctx.lineTo(poly[j].x, poly[j].y);
+  ctx.closePath();
+  if (area.holes && area.holes.length > 0) {
+    for (let hi = 0; hi < area.holes.length; hi++) {
+      const h = area.holes[hi];
+      if (!h || h.length < 3) continue;
+      ctx.moveTo(h[0].x, h[0].y);
+      for (let j = 1; j < h.length; j++) ctx.lineTo(h[j].x, h[j].y);
+      ctx.closePath();
+    }
+  }
+}
 
 function strokePath(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[]) {
   ctx.beginPath();
@@ -90,7 +173,7 @@ export function drawRoads(ctx: CanvasRenderingContext2D, world: GameWorld, v: Vi
       const w = Math.max(r.width, minW);
       const pts = r.curvePoints && r.curvePoints.length > 1 ? r.curvePoints : null;
       if (pass === 0) {
-        if (r.isDirt || r.isGravel || w < 6 * px) continue;
+        if (r.isDirt || r.isGravel || surfaceIsUnpaved(r.surface) || w < 6 * px) continue;
         ctx.strokeStyle = C.roadAsphaltEdge;
         ctx.lineWidth = w + 3 * px;
         strokeSegmentOrCurve(ctx, r.x1, r.y1, r.x2, r.y2, pts);
@@ -118,7 +201,7 @@ export function drawRoads(ctx: CanvasRenderingContext2D, world: GameWorld, v: Vi
   ctx.beginPath();
   for (let i = 0; i < visibleRoadsScratch.length; i++) {
     const r = visibleRoadsScratch[i];
-    if (r.isDirt || r.isGravel || r.width < 40) continue;
+    if (r.isDirt || r.isGravel || surfaceIsUnpaved(r.surface) || r.width < 40) continue;
     const pts = r.curvePoints && r.curvePoints.length > 1 ? r.curvePoints : null;
     if (pts) {
       ctx.moveTo(pts[0].x, pts[0].y);
@@ -163,30 +246,36 @@ export function drawRails(ctx: CanvasRenderingContext2D, world: GameWorld, v: Vi
   }
   if (visibleRailsScratch.length === 0) return;
 
-  for (let pass = 0; pass < 2; pass++) {
-    if (pass === 0) {
-      ctx.strokeStyle = C.railBed;
-      ctx.lineWidth = Math.max(12, 3 * px);
-      ctx.setLineDash([]);
-    } else {
-      ctx.strokeStyle = C.rail;
-      ctx.lineWidth = Math.max(2.5, 1.2 * px);
-      ctx.setLineDash([Math.max(10, 5 * px), Math.max(10, 5 * px)]);
-    }
-    ctx.beginPath();
-    for (let i = 0; i < visibleRailsScratch.length; i++) {
-      const t = visibleRailsScratch[i];
-      const pts = t.curvePoints && t.curvePoints.length > 1 ? t.curvePoints : null;
-      if (pts) {
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y);
+  const drawTrackGroup = (tram: boolean) => {
+    const group = visibleRailsScratch.filter((t) => (t.isTram === true) === tram);
+    if (group.length === 0) return;
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass === 0) {
+        ctx.strokeStyle = tram ? 'rgba(70, 92, 84, 0.35)' : C.railBed;
+        ctx.lineWidth = tram ? Math.max(7, 2 * px) : Math.max(12, 3 * px);
+        ctx.setLineDash([]);
       } else {
-        ctx.moveTo(t.x1, t.y1);
-        ctx.lineTo(t.x2, t.y2);
+        ctx.strokeStyle = tram ? 'rgba(148, 196, 176, 0.85)' : C.rail;
+        ctx.lineWidth = tram ? Math.max(1.8, 0.85 * px) : Math.max(2.5, 1.2 * px);
+        ctx.setLineDash(tram ? [] : [Math.max(10, 5 * px), Math.max(10, 5 * px)]);
       }
+      ctx.beginPath();
+      for (let i = 0; i < group.length; i++) {
+        const t = group[i];
+        const pts = t.curvePoints && t.curvePoints.length > 1 ? t.curvePoints : null;
+        if (pts) {
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y);
+        } else {
+          ctx.moveTo(t.x1, t.y1);
+          ctx.lineTo(t.x2, t.y2);
+        }
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
-  }
+  };
+  drawTrackGroup(false);
+  drawTrackGroup(true);
   ctx.setLineDash([]);
 }
 
@@ -205,10 +294,40 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, world: GameWorld, v
       case 'car_dealership':
       case 'real_estate_agency': fill = 'rgba(120,92,36,0.92)'; edge = C.amberHi; break;
       case 'shopping_mall':
-      case 'shop': fill = 'rgba(78,64,104,0.92)'; edge = '#b99be0'; break;
-      case 'railway_station': fill = 'rgba(48,84,96,0.92)'; edge = '#6ab0c0'; break;
+      case 'shop':
+      case 'supermarket_store':
+      case 'bakery_cafe':
+      case 'coffee_bistro':
+      case 'fast_food_restaurant':
+      case 'pizzeria_restaurant':
+      case 'electronics_store':
+      case 'sports_store':
+      case 'commercial_gallery':
+      case 'gas_station_shop':
+      case 'tactical_store': fill = 'rgba(78,64,104,0.92)'; edge = '#b99be0'; break;
+      case 'railway_station':
+      case 'transit_hub': fill = 'rgba(48,84,96,0.92)'; edge = '#6ab0c0'; break;
+      case 'railway_platform': fill = 'rgba(60,88,98,0.92)'; edge = '#7fc0cf'; break;
       case 'garage_substation': fill = 'rgba(130,108,42,0.92)'; edge = '#eab308'; break;
+      case 'garage_cooperative':
+      case 'garage_box':
+      case 'garage_workshop':
+      case 'garage_gatehouse':
+      case 'garage_ramp': fill = 'rgba(96,88,68,0.92)'; edge = '#b4a780'; break;
+      case 'gas_station_canopy':
+      case 'gas_station_island': fill = 'rgba(112,88,42,0.9)'; edge = '#e0a94a'; break;
+      case 'railway_warehouse': fill = 'rgba(78,70,58,0.92)'; edge = '#8f8570'; break;
+      case 'railway_crossing_post': fill = 'rgba(128,94,40,0.92)'; edge = C.amberHi; break;
       case 'industrial': fill = 'rgba(78,70,58,0.92)'; edge = '#8f8570'; break;
+      case 'school_kindergarten': fill = 'rgba(118,96,46,0.92)'; edge = '#e0b25a'; break;
+      case 'sports_stadium': fill = 'rgba(38,92,88,0.92)'; edge = '#5ec9b5'; break;
+      case 'cultural_center': fill = 'rgba(96,66,112,0.92)'; edge = '#c59be0'; break;
+      case 'commercial':
+      case 'business_center':
+      case 'office': fill = 'rgba(64,78,98,0.92)'; edge = '#8fa6c6'; break;
+      case 'auto_service_center':
+      case 'car_wash_station': fill = 'rgba(104,84,52,0.92)'; edge = '#d0a460'; break;
+      case 'pharmacy_store': fill = 'rgba(48,96,78,0.92)'; edge = '#5ec99a'; break;
     }
     const poly = b.polygon;
     if (poly && poly.length >= 3) {
@@ -243,18 +362,25 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, world: GameWorld, v
 export function drawParkings(ctx: CanvasRenderingContext2D, world: GameWorld, v: View, px: number, label: boolean) {
   for (const p of world.parkings) {
     if (p.x + p.width < v.minX || p.x > v.maxX || p.y + p.height < v.minY || p.y > v.maxY) continue;
+    const surface = (p.surface || '').toLowerCase();
+    const fill =
+      surface === 'grass' || surface === 'ground' || surface === 'dirt' || surface === 'earth'
+        ? 'rgba(72,104,64,0.32)'
+        : surface === 'gravel' || surface === 'compacted' || surface === 'pebblestones'
+          ? 'rgba(112,106,94,0.34)'
+          : C.parking;
     if (p.polygon && p.polygon.length >= 3) {
       ctx.beginPath();
       ctx.moveTo(p.polygon[0].x, p.polygon[0].y);
       for (let i = 1; i < p.polygon.length; i++) ctx.lineTo(p.polygon[i].x, p.polygon[i].y);
       ctx.closePath();
-      ctx.fillStyle = C.parking;
+      ctx.fillStyle = fill;
       ctx.fill();
       ctx.strokeStyle = C.parkingEdge;
       ctx.lineWidth = Math.max(1 * px, 1.2);
       ctx.stroke();
     } else {
-      ctx.fillStyle = C.parking;
+      ctx.fillStyle = fill;
       ctx.fillRect(p.x, p.y, p.width, p.height);
       ctx.strokeStyle = C.parkingEdge;
       ctx.lineWidth = Math.max(1 * px, 1.2);
@@ -462,82 +588,90 @@ function drawMapAreasOnMap(ctx: CanvasRenderingContext2D, world: GameWorld, px: 
   for (let i = 0; i < areas.length; i++) {
     const a = areas[i];
     if (!a.polygon || a.polygon.length < 3) continue;
-    ctx.beginPath();
-    ctx.moveTo(a.polygon[0].x, a.polygon[0].y);
-    for (let j = 1; j < a.polygon.length; j++) ctx.lineTo(a.polygon[j].x, a.polygon[j].y);
-    ctx.closePath();
-    switch (a.kind) {
-      case 'water':
-        ctx.fillStyle = C.water;
-        ctx.fill();
-        ctx.strokeStyle = C.waterLine;
-        ctx.lineWidth = Math.max(1.2, 1.2 * px);
-        ctx.stroke();
-        break;
-      case 'forest':
-        ctx.fillStyle = C.forest;
-        ctx.fill();
-        break;
-      case 'park':
-      case 'grass':
-        ctx.fillStyle = C.park;
-        ctx.fill();
-        break;
-      case 'sand':
-        ctx.fillStyle = 'rgba(194,172,122,0.55)';
-        ctx.fill();
-        break;
-      case 'plaza':
-        ctx.fillStyle = 'rgba(148,140,132,0.52)';
-        ctx.fill();
-        break;
-      case 'pitch':
-        ctx.fillStyle = 'rgba(52,122,68,0.65)';
-        ctx.fill();
-        break;
-      case 'industrial':
-        ctx.fillStyle = 'rgba(84,80,74,0.42)';
-        ctx.fill();
-        break;
-      case 'retail':
-        ctx.fillStyle = 'rgba(110,92,84,0.34)';
-        ctx.fill();
-        break;
-      case 'residential':
-        ctx.fillStyle = 'rgba(72,78,66,0.22)';
-        ctx.fill();
-        break;
-      case 'construction':
-        ctx.fillStyle = 'rgba(138,108,68,0.42)';
-        ctx.fill();
-        break;
-      case 'cemetery':
-        ctx.fillStyle = 'rgba(62,82,58,0.48)';
-        ctx.fill();
-        break;
-      case 'substation':
-        ctx.fillStyle = 'rgba(92,98,108,0.68)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(234,179,8,0.75)';
-        ctx.lineWidth = Math.max(1.2, 1.4 * px);
-        ctx.stroke();
-        break;
-      case 'solar_farm':
-        ctx.fillStyle = 'rgba(30,58,138,0.52)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(96,165,250,0.6)';
-        ctx.lineWidth = Math.max(1.2, 1.2 * px);
-        ctx.stroke();
-        break;
-      case 'water_works':
-        ctx.fillStyle = 'rgba(24,78,104,0.62)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(56,189,248,0.72)';
-        ctx.lineWidth = Math.max(1.2, 1.4 * px);
-        ctx.stroke();
-        break;
+    const style = MAP_AREA_STYLES[a.kind] || MAP_AREA_STYLES.grass;
+    traceMapAreaPath(ctx, a);
+    ctx.fillStyle = a.color || style.fill;
+    ctx.fill('evenodd');
+    if (style.stroke) {
+      const lw = style.lineWidth ?? 1.2;
+      ctx.strokeStyle = style.stroke;
+      ctx.lineWidth = Math.max(lw, lw * px);
+      ctx.stroke();
     }
   }
+}
+
+const LABEL_STYLES: Record<MapLabel['kind'], { color: string; weight: number; alpha: number }> = {
+  place: { color: '#f0d9a8', weight: 700, alpha: 0.95 },
+  water: { color: '#8ec5da', weight: 600, alpha: 0.9 },
+  area: { color: '#a9c79a', weight: 600, alpha: 0.78 },
+  road: { color: '#c9c5ba', weight: 600, alpha: 0.78 },
+  rail: { color: '#b9b4a8', weight: 600, alpha: 0.72 },
+  building: { color: '#b5b1a6', weight: 600, alpha: 0.8 },
+};
+const LABEL_KIND_ORDER: Record<MapLabel['kind'], number> = {
+  place: 0, water: 1, area: 2, road: 3, rail: 4, building: 5,
+};
+
+/** Draws OSM/Overture place, road, water and building names in world space (kept at a readable screen size). */
+export function drawMapLabels(
+  ctx: CanvasRenderingContext2D,
+  world: GameWorld,
+  v: View,
+  px: number,
+  zoom: number,
+  opts?: { maxLabels?: number }
+) {
+  const labels = world.mapLabels;
+  if (!labels || labels.length === 0) return;
+  const maxLabels = opts?.maxLabels ?? 160;
+  if (maxLabels <= 0) return;
+  const candidates: MapLabel[] = [];
+  for (let i = 0; i < labels.length; i++) {
+    const l = labels[i];
+    if (!l || !l.text) continue;
+    if ((l.minZoom ?? 0.25) > zoom) continue;
+    if (l.x < v.minX || l.x > v.maxX || l.y < v.minY || l.y > v.maxY) continue;
+    candidates.push(l);
+  }
+  if (candidates.length === 0) return;
+  candidates.sort((a, b) => (LABEL_KIND_ORDER[a.kind] ?? 9) - (LABEL_KIND_ORDER[b.kind] ?? 9));
+  const placed: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  let drawn = 0;
+  for (const l of candidates) {
+    if (drawn >= maxLabels) break;
+    const style = LABEL_STYLES[l.kind] || LABEL_STYLES.area;
+    const screenSize = Math.max(8, Math.min(22, l.size ?? 11));
+    const worldFont = screenSize * px;
+    ctx.font = `${style.weight} ${worldFont}px ${MAP_FONT}`;
+    const angle = l.angle ?? 0;
+    const wWorld = ctx.measureText(l.text).width;
+    const hWorld = worldFont * 1.2;
+    const cos = Math.abs(Math.cos(angle));
+    const sin = Math.abs(Math.sin(angle));
+    const bw = (wWorld * cos + hWorld * sin) * 0.5;
+    const bh = (wWorld * sin + hWorld * cos) * 0.5;
+    const pad = worldFont * 0.3;
+    const box = { x0: l.x - bw - pad, y0: l.y - bh - pad, x1: l.x + bw + pad, y1: l.y + bh + pad };
+    if (placed.some((p) => box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0)) continue;
+    placed.push(box);
+    ctx.save();
+    ctx.translate(l.x, l.y);
+    if (angle) ctx.rotate(angle);
+    ctx.globalAlpha = style.alpha;
+    ctx.lineWidth = Math.max(1.4, worldFont * 0.22);
+    ctx.strokeStyle = 'rgba(11,12,14,0.82)';
+    ctx.strokeText(l.text, 0, 0);
+    ctx.fillStyle = style.color;
+    ctx.fillText(l.text, 0, 0);
+    ctx.restore();
+    drawn++;
+  }
+  ctx.restore();
 }
 
 /** Draws high-voltage and minor overhead power lines on minimap & fullscreen map. */
@@ -657,7 +791,7 @@ export function drawGlyph(ctx: CanvasRenderingContext2D, key: LandmarkIconKey, s
     case 'mountain': {
       ctx.beginPath(); ctx.moveTo(-s * 0.85, s * 0.6); ctx.lineTo(-s * 0.2, -s * 0.6); ctx.lineTo(s * 0.25, s * 0.15); ctx.lineTo(s * 0.5, -s * 0.2); ctx.lineTo(s * 0.9, s * 0.6); ctx.closePath(); ctx.fill(); break;
     }
-    case 'mall': case 'food': case 'pharmacy': {
+    case 'pharmacy': {
       ctx.strokeRect(-s * 0.6, -s * 0.15, s * 1.2, s * 0.85);
       ctx.beginPath(); ctx.arc(0, -s * 0.15, s * 0.32, Math.PI, 0); ctx.stroke(); break;
     }
@@ -694,6 +828,261 @@ export function drawGlyph(ctx: CanvasRenderingContext2D, key: LandmarkIconKey, s
       ctx.quadraticCurveTo(-s * 0.72, s * 0.08, 0, -s * 0.85);
       ctx.closePath();
       ctx.fill();
+      break;
+    }
+    case 'worship': {
+      ctx.fillRect(-s * 0.45, -s * 0.05, s * 0.9, s * 0.75);
+      ctx.beginPath(); ctx.moveTo(-s * 0.45, -s * 0.05); ctx.lineTo(0, -s * 0.55); ctx.lineTo(s * 0.45, -s * 0.05); ctx.closePath(); ctx.fill();
+      ctx.fillRect(-s * 0.1, -s * 0.88, s * 0.2, s * 0.36);
+      ctx.fillRect(-s * 0.28, -s * 0.75, s * 0.56, s * 0.15);
+      break;
+    }
+    case 'education': {
+      ctx.beginPath(); ctx.moveTo(0, -s * 0.72); ctx.lineTo(s * 0.85, -s * 0.28); ctx.lineTo(0, s * 0.14); ctx.lineTo(-s * 0.85, -s * 0.28); ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.38, s * 0.02); ctx.lineTo(-s * 0.38, s * 0.45);
+      ctx.quadraticCurveTo(0, s * 0.78, s * 0.38, s * 0.45); ctx.lineTo(s * 0.38, s * 0.02);
+      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(s * 0.72, -s * 0.2); ctx.lineTo(s * 0.72, s * 0.38); ctx.stroke();
+      break;
+    }
+    case 'sport': {
+      ctx.fillRect(-s * 0.5, -s * 0.12, s * 1.0, s * 0.24);
+      ctx.fillRect(-s * 0.78, -s * 0.45, s * 0.24, s * 0.9);
+      ctx.fillRect(s * 0.54, -s * 0.45, s * 0.24, s * 0.9);
+      break;
+    }
+    case 'culture':
+    case 'theatre': {
+      ctx.strokeRect(-s * 0.5, -s * 0.65, s, s * 1.3);
+      ctx.beginPath(); ctx.arc(0, s * 0.1, s * 0.3, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-s * 0.2, -s * 0.28, s * 0.09, 0, Math.PI * 2);
+      ctx.arc(s * 0.2, -s * 0.28, s * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'parking': {
+      ctx.lineWidth = Math.max(1.6, s * 0.24);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.32, -s * 0.55); ctx.lineTo(-s * 0.32, s * 0.55);
+      ctx.moveTo(-s * 0.32, -s * 0.55); ctx.lineTo(s * 0.08, -s * 0.55);
+      ctx.arc(s * 0.08, -s * 0.2, s * 0.35, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(-s * 0.32, s * 0.15);
+      ctx.stroke();
+      break;
+    }
+    case 'food': {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.45, -s * 0.8); ctx.lineTo(-s * 0.45, -s * 0.15);
+      ctx.moveTo(-s * 0.25, -s * 0.8); ctx.lineTo(-s * 0.25, -s * 0.15);
+      ctx.quadraticCurveTo(-s * 0.35, -s * 0.02, -s * 0.35, s * 0.12);
+      ctx.lineTo(-s * 0.35, s * 0.8);
+      ctx.moveTo(s * 0.35, -s * 0.8); ctx.lineTo(s * 0.35, s * 0.8);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(s * 0.35, -s * 0.8);
+      ctx.quadraticCurveTo(s * 0.68, -s * 0.55, s * 0.35, -s * 0.05);
+      ctx.closePath(); ctx.fill();
+      break;
+    }
+    case 'cafe': {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.55, -s * 0.3); ctx.lineTo(-s * 0.42, s * 0.45);
+      ctx.lineTo(s * 0.22, s * 0.45); ctx.lineTo(s * 0.35, -s * 0.3); ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(s * 0.4, 0.02, s * 0.26, -Math.PI * 0.45, Math.PI * 0.45); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-s * 0.72, s * 0.68); ctx.lineTo(s * 0.55, s * 0.68); ctx.stroke();
+      break;
+    }
+    case 'hotel': {
+      ctx.fillRect(-s * 0.8, -s * 0.05, s * 1.6, s * 0.5);
+      ctx.fillRect(-s * 0.8, -s * 0.5, s * 0.18, s * 0.6);
+      ctx.fillRect(-s * 0.45, -s * 0.35, s * 0.45, s * 0.3);
+      break;
+    }
+    case 'bank':
+    case 'museum': {
+      ctx.beginPath(); ctx.moveTo(-s * 0.78, -s * 0.38); ctx.lineTo(0, -s * 0.8); ctx.lineTo(s * 0.78, -s * 0.38); ctx.closePath(); ctx.fill();
+      for (const x of [-0.5, 0, 0.5]) ctx.fillRect(s * x - s * 0.08, -s * 0.28, s * 0.16, s * 0.6);
+      ctx.fillRect(-s * 0.78, s * 0.4, s * 1.56, s * 0.18);
+      break;
+    }
+    case 'post': {
+      ctx.strokeRect(-s * 0.75, -s * 0.5, s * 1.5, s * 1.0);
+      ctx.beginPath(); ctx.moveTo(-s * 0.75, -s * 0.5); ctx.lineTo(0, s * 0.08); ctx.lineTo(s * 0.75, -s * 0.5); ctx.stroke();
+      break;
+    }
+    case 'library': {
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.5);
+      ctx.quadraticCurveTo(-s * 0.45, -s * 0.72, -s * 0.8, -s * 0.45);
+      ctx.lineTo(-s * 0.8, s * 0.45);
+      ctx.quadraticCurveTo(-s * 0.45, s * 0.22, 0, s * 0.5);
+      ctx.quadraticCurveTo(s * 0.45, s * 0.22, s * 0.8, s * 0.45);
+      ctx.lineTo(s * 0.8, -s * 0.45);
+      ctx.quadraticCurveTo(s * 0.45, -s * 0.72, 0, -s * 0.5);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -s * 0.5); ctx.lineTo(0, s * 0.5); ctx.stroke();
+      break;
+    }
+    case 'cinema': {
+      ctx.strokeRect(-s * 0.75, -s * 0.55, s * 1.5, s * 1.1);
+      ctx.beginPath(); ctx.moveTo(-s * 0.2, -s * 0.25); ctx.lineTo(s * 0.35, 0); ctx.lineTo(-s * 0.2, s * 0.25); ctx.closePath(); ctx.fill();
+      break;
+    }
+    case 'attraction': {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? s * 0.85 : s * 0.38;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const px = Math.cos(a) * r, py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath(); ctx.fill();
+      break;
+    }
+    case 'viewpoint': {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.85, 0);
+      ctx.quadraticCurveTo(0, -s * 0.75, s * 0.85, 0);
+      ctx.quadraticCurveTo(0, s * 0.75, -s * 0.85, 0);
+      ctx.closePath(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.28, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
+    case 'camp': {
+      ctx.beginPath(); ctx.moveTo(0, -s * 0.72); ctx.lineTo(s * 0.85, s * 0.6); ctx.lineTo(-s * 0.85, s * 0.6); ctx.closePath(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -s * 0.05); ctx.lineTo(0, s * 0.6); ctx.stroke();
+      break;
+    }
+    case 'picnic': {
+      ctx.fillRect(-s * 0.8, -s * 0.25, s * 1.6, s * 0.18);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.55, -s * 0.1); ctx.lineTo(-s * 0.7, s * 0.55);
+      ctx.moveTo(s * 0.55, -s * 0.1); ctx.lineTo(s * 0.7, s * 0.55);
+      ctx.stroke();
+      break;
+    }
+    case 'toilets': {
+      ctx.font = `700 ${Math.round(s * 1.15)}px ${MAP_FONT}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('WC', 0, s * 0.05);
+      break;
+    }
+    case 'veterinary': {
+      ctx.beginPath(); ctx.ellipse(0, s * 0.28, s * 0.42, s * 0.34, 0, 0, Math.PI * 2); ctx.fill();
+      for (const [dx, dy] of [[-0.52, -0.18], [-0.2, -0.55], [0.2, -0.55], [0.52, -0.18]]) {
+        ctx.beginPath(); ctx.ellipse(s * dx, s * dy, s * 0.16, s * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+    }
+    case 'dentist': {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.55, -s * 0.55);
+      ctx.quadraticCurveTo(0, -s * 0.85, s * 0.55, -s * 0.55);
+      ctx.quadraticCurveTo(s * 0.65, -s * 0.05, s * 0.42, s * 0.6);
+      ctx.quadraticCurveTo(s * 0.15, s * 0.3, 0, s * 0.08);
+      ctx.quadraticCurveTo(-s * 0.15, s * 0.3, -s * 0.42, s * 0.6);
+      ctx.quadraticCurveTo(-s * 0.65, -s * 0.05, -s * 0.55, -s * 0.55);
+      ctx.closePath(); ctx.fill();
+      break;
+    }
+    case 'bus': {
+      ctx.strokeRect(-s * 0.55, -s * 0.75, s * 1.1, s * 1.5);
+      ctx.fillRect(-s * 0.38, -s * 0.5, s * 0.76, s * 0.45);
+      ctx.beginPath();
+      ctx.arc(-s * 0.32, s * 0.45, s * 0.13, 0, Math.PI * 2);
+      ctx.arc(s * 0.32, s * 0.45, s * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'airport': {
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.85);
+      ctx.lineTo(s * 0.2, -s * 0.15);
+      ctx.lineTo(s * 0.85, s * 0.2); ctx.lineTo(s * 0.85, s * 0.4);
+      ctx.lineTo(s * 0.18, s * 0.2); ctx.lineTo(s * 0.15, s * 0.65);
+      ctx.lineTo(s * 0.4, s * 0.85); ctx.lineTo(s * 0.4, s * 0.98);
+      ctx.lineTo(0, s * 0.85);
+      ctx.lineTo(-s * 0.4, s * 0.98); ctx.lineTo(-s * 0.4, s * 0.85);
+      ctx.lineTo(-s * 0.15, s * 0.65); ctx.lineTo(-s * 0.18, s * 0.2);
+      ctx.lineTo(-s * 0.85, s * 0.4); ctx.lineTo(-s * 0.85, s * 0.2);
+      ctx.lineTo(-s * 0.2, -s * 0.15);
+      ctx.closePath(); ctx.fill();
+      break;
+    }
+    case 'office': {
+      ctx.strokeRect(-s * 0.55, -s * 0.75, s * 1.1, s * 1.5);
+      for (const y of [-0.38, 0.02, 0.42]) {
+        ctx.beginPath(); ctx.moveTo(-s * 0.3, s * y); ctx.lineTo(s * 0.3, s * y); ctx.stroke();
+      }
+      break;
+    }
+    case 'shop':
+    case 'mall': {
+      ctx.strokeRect(-s * 0.75, -s * 0.2, s * 1.5, s * 0.9);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.88, -s * 0.2); ctx.lineTo(-s * 0.65, -s * 0.65);
+      ctx.lineTo(s * 0.65, -s * 0.65); ctx.lineTo(s * 0.88, -s * 0.2);
+      ctx.closePath(); ctx.fill();
+      break;
+    }
+    case 'playground': {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.55, -s * 0.7); ctx.lineTo(s * 0.55, -s * 0.7);
+      ctx.lineTo(s * 0.8, s * 0.6); ctx.moveTo(s * 0.55, -s * 0.7); ctx.lineTo(-s * 0.8, s * 0.6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.12, -s * 0.65); ctx.lineTo(-s * 0.12, s * 0.15);
+      ctx.moveTo(s * 0.12, -s * 0.65); ctx.lineTo(s * 0.12, s * 0.15);
+      ctx.stroke();
+      ctx.fillRect(-s * 0.32, s * 0.15, s * 0.64, s * 0.16);
+      break;
+    }
+    case 'monument': {
+      ctx.beginPath(); ctx.moveTo(0, -s * 0.85); ctx.lineTo(s * 0.2, s * 0.3); ctx.lineTo(-s * 0.2, s * 0.3); ctx.closePath(); ctx.fill();
+      ctx.fillRect(-s * 0.45, s * 0.3, s * 0.9, s * 0.25);
+      break;
+    }
+    case 'information': {
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.78, 0, Math.PI * 2); ctx.stroke();
+      ctx.font = `700 ${Math.round(s * 1.25)}px ${MAP_FONT}`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('i', 0, s * 0.06);
+      break;
+    }
+    case 'beach': {
+      ctx.beginPath(); ctx.arc(0, -s * 0.2, s * 0.75, Math.PI, 0); ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.2); ctx.lineTo(0, s * 0.65);
+      ctx.moveTo(0, s * 0.65); ctx.quadraticCurveTo(s * 0.25, s * 0.8, s * 0.35, s * 0.55);
+      ctx.stroke();
+      break;
+    }
+    case 'swimming': {
+      ctx.lineWidth = Math.max(1.6, s * 0.22);
+      for (const y of [-0.35, 0.05, 0.45]) {
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.8, s * y);
+        ctx.quadraticCurveTo(-s * 0.4, s * y - s * 0.25, 0, s * y);
+        ctx.quadraticCurveTo(s * 0.4, s * y + s * 0.25, s * 0.8, s * y);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'market': {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.8, -s * 0.42); ctx.lineTo(-s * 0.55, -s * 0.75);
+      ctx.lineTo(s * 0.55, -s * 0.75); ctx.lineTo(s * 0.8, -s * 0.42);
+      ctx.closePath(); ctx.fill();
+      ctx.fillRect(-s * 0.68, -s * 0.3, s * 1.36, s * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.62, -s * 0.14); ctx.lineTo(-s * 0.62, s * 0.5);
+      ctx.moveTo(s * 0.62, -s * 0.14); ctx.lineTo(s * 0.62, s * 0.5);
+      ctx.stroke();
+      ctx.fillRect(-s * 0.72, s * 0.5, s * 1.44, s * 0.16);
       break;
     }
     default: {

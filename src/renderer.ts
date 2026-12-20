@@ -6,6 +6,8 @@ import {
   Camera, 
   GameWorld, 
   GroundItem,
+  MapLabel,
+  MapPolygonArea,
   Pedestrian, 
   Player, 
   Puddle,
@@ -489,6 +491,55 @@ function safeRadialGradient(
     return dummy;
   }
 }
+
+const WORLD_AREA_STYLES: Record<MapPolygonArea['kind'], { fill: string; stroke?: string; lineWidth?: number }> = {
+  water: { fill: '#1f4e70' },
+  forest: { fill: 'rgba(34, 62, 30, 0.55)' },
+  park: { fill: 'rgba(54, 92, 42, 0.48)' },
+  grass: { fill: 'rgba(66, 102, 48, 0.34)' },
+  sand: { fill: 'rgba(194, 172, 122, 0.72)', stroke: 'rgba(161, 138, 92, 0.45)', lineWidth: 1.5 },
+  plaza: { fill: '#78716c', stroke: '#a8a29e', lineWidth: 2 },
+  industrial: { fill: 'rgba(84, 80, 74, 0.34)' },
+  retail: { fill: 'rgba(96, 86, 82, 0.26)' },
+  residential: { fill: 'rgba(72, 78, 66, 0.16)' },
+  construction: { fill: 'rgba(128, 102, 72, 0.44)', stroke: 'rgba(217, 119, 6, 0.45)', lineWidth: 1.5 },
+  pitch: { fill: '#2f6f3e', stroke: 'rgba(241, 245, 249, 0.55)', lineWidth: 1.8 },
+  cemetery: { fill: 'rgba(56, 76, 52, 0.46)' },
+  substation: { fill: 'rgba(71, 85, 105, 0.72)', stroke: 'rgba(234, 179, 8, 0.55)', lineWidth: 1.8 },
+  solar_farm: { fill: 'rgba(42, 48, 56, 0.76)', stroke: 'rgba(59, 130, 246, 0.4)', lineWidth: 1.5 },
+  water_works: { fill: 'rgba(56, 84, 96, 0.70)', stroke: 'rgba(14, 165, 233, 0.55)', lineWidth: 1.8 },
+  swimming_pool: { fill: '#2b7fa4', stroke: 'rgba(125, 211, 252, 0.62)', lineWidth: 1.6 },
+  garden: { fill: 'rgba(48, 98, 46, 0.48)' },
+  playground: { fill: 'rgba(154, 116, 62, 0.5)', stroke: 'rgba(206, 164, 96, 0.4)', lineWidth: 1.2 },
+  meadow: { fill: 'rgba(94, 124, 58, 0.32)' },
+  farmland: { fill: 'rgba(126, 114, 70, 0.32)' },
+  orchard: { fill: 'rgba(62, 100, 50, 0.42)' },
+  allotment: { fill: 'rgba(86, 112, 58, 0.38)' },
+  scrub: { fill: 'rgba(82, 108, 60, 0.36)' },
+  heath: { fill: 'rgba(122, 106, 68, 0.32)' },
+  wetland: { fill: 'rgba(48, 88, 82, 0.42)' },
+  beach: { fill: 'rgba(206, 184, 128, 0.68)' },
+  dune: { fill: 'rgba(194, 170, 118, 0.6)' },
+  rock: { fill: 'rgba(126, 124, 118, 0.46)' },
+  quarry: { fill: 'rgba(136, 122, 106, 0.5)' },
+  landfill: { fill: 'rgba(102, 98, 88, 0.48)' },
+  railway: { fill: 'rgba(76, 74, 70, 0.44)' },
+  military: { fill: 'rgba(114, 78, 78, 0.38)', stroke: 'rgba(160, 110, 110, 0.3)', lineWidth: 1.4 },
+  religious: { fill: 'rgba(116, 100, 68, 0.32)' },
+  education: { fill: 'rgba(118, 104, 68, 0.3)' },
+  hospital_grounds: { fill: 'rgba(116, 82, 82, 0.28)' },
+  sports: { fill: 'rgba(48, 104, 86, 0.48)' },
+  commercial: { fill: 'rgba(100, 90, 94, 0.32)' },
+  farmyard: { fill: 'rgba(118, 102, 74, 0.4)' },
+  brownfield: { fill: 'rgba(120, 100, 80, 0.4)' },
+  greenfield: { fill: 'rgba(86, 118, 68, 0.28)' },
+  village_green: { fill: 'rgba(64, 112, 56, 0.42)' },
+  recreation: { fill: 'rgba(62, 108, 56, 0.4)' },
+  dog_park: { fill: 'rgba(112, 124, 68, 0.44)' },
+  nature_reserve: { fill: 'rgba(42, 90, 58, 0.44)' },
+  aerodrome: { fill: 'rgba(92, 94, 102, 0.46)', stroke: 'rgba(180, 184, 196, 0.28)', lineWidth: 1.4 },
+  marina: { fill: 'rgba(38, 82, 98, 0.54)', stroke: 'rgba(96, 176, 204, 0.4)', lineWidth: 1.4 },
+};
 
 export class GameRenderer {
   private ctx: CanvasRenderingContext2D;
@@ -2087,6 +2138,9 @@ export class GameRenderer {
       vpTrees,
       remotePlayers
     );
+
+    // 16e-labels. Static OSM/Overture place, street and district names (upright, readable above the map layers)
+    this.renderWorldMapLabels(world, minX, minY, maxX, maxY, camera);
 
     // 16e-forest. Over-Canopy Forest Effects (High-altitude falling leaves, pine needles, birch catkins, snow rime, and night fireflies)
     if (canopyLitter.length > 0) {
@@ -5469,6 +5523,22 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  private traceMapAreaPath(ctx: CanvasRenderingContext2D, poly: { x: number; y: number }[], holes?: { x: number; y: number }[][]) {
+    ctx.beginPath();
+    ctx.moveTo(poly[0].x, poly[0].y);
+    for (let j = 1; j < poly.length; j++) ctx.lineTo(poly[j].x, poly[j].y);
+    ctx.closePath();
+    if (holes && holes.length > 0) {
+      for (let hi = 0; hi < holes.length; hi++) {
+        const h = holes[hi];
+        if (!h || h.length < 3) continue;
+        ctx.moveTo(h[0].x, h[0].y);
+        for (let j = 1; j < h.length; j++) ctx.lineTo(h[j].x, h[j].y);
+        ctx.closePath();
+      }
+    }
+  }
+
   private renderMapAreas(
     ctx: CanvasRenderingContext2D,
     world: GameWorld,
@@ -5486,111 +5556,103 @@ export class GameRenderer {
       if (!a.polygon || a.polygon.length < 3) continue;
       if (a.maxX < minX || a.minX > maxX || a.maxY < minY || a.minY > maxY) continue;
 
-      const poly = a.polygon;
-      ctx.beginPath();
-      ctx.moveTo(poly[0].x, poly[0].y);
-      for (let j = 1; j < poly.length; j++) {
-        ctx.lineTo(poly[j].x, poly[j].y);
-      }
-      ctx.closePath();
+      const style = WORLD_AREA_STYLES[a.kind] || WORLD_AREA_STYLES.grass;
+      this.traceMapAreaPath(ctx, a.polygon, a.holes);
 
-      switch (a.kind) {
-        case 'water': {
-          // Shoreline bank rim
-          ctx.strokeStyle = '#6b6552';
-          ctx.lineWidth = 6;
-          ctx.lineJoin = 'round';
+      if (a.kind === 'water') {
+        // Shoreline bank rim
+        ctx.strokeStyle = '#6b6552';
+        ctx.lineWidth = 6;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        // Water fill (islands/holes stay transparent)
+        ctx.fillStyle = a.color || style.fill;
+        ctx.fill('evenodd');
+        // Subtle inner shallow band
+        ctx.save();
+        ctx.clip('evenodd');
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.28)';
+        ctx.lineWidth = 10;
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.fillStyle = a.color || style.fill;
+        ctx.fill('evenodd');
+        if (style.stroke) {
+          ctx.strokeStyle = style.stroke;
+          ctx.lineWidth = style.lineWidth ?? 1.5;
           ctx.stroke();
-          // Water fill
-          ctx.fillStyle = a.color || '#1f4e70';
-          ctx.fill();
-          // Subtle inner shallow band
-          ctx.save();
-          ctx.clip();
-          ctx.strokeStyle = 'rgba(125, 211, 252, 0.28)';
-          ctx.lineWidth = 10;
-          ctx.stroke();
-          ctx.restore();
-          break;
         }
-        case 'forest':
-          ctx.fillStyle = a.color || 'rgba(34, 62, 30, 0.55)';
-          ctx.fill();
-          break;
-        case 'park':
-          ctx.fillStyle = a.color || 'rgba(54, 92, 42, 0.48)';
-          ctx.fill();
-          break;
-        case 'grass':
-          ctx.fillStyle = a.color || 'rgba(66, 102, 48, 0.34)';
-          ctx.fill();
-          break;
-        case 'sand':
-          ctx.fillStyle = a.color || 'rgba(194, 172, 122, 0.72)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(161, 138, 92, 0.45)';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          break;
-        case 'plaza':
-          ctx.fillStyle = a.color || '#78716c';
-          ctx.fill();
-          ctx.strokeStyle = '#a8a29e';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          break;
-        case 'pitch':
-          ctx.fillStyle = a.color || '#2f6f3e';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(241, 245, 249, 0.55)';
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-          break;
-        case 'industrial':
-          ctx.fillStyle = a.color || 'rgba(84, 80, 74, 0.34)';
-          ctx.fill();
-          break;
-        case 'retail':
-          ctx.fillStyle = a.color || 'rgba(96, 86, 82, 0.26)';
-          ctx.fill();
-          break;
-        case 'residential':
-          ctx.fillStyle = a.color || 'rgba(72, 78, 66, 0.16)';
-          ctx.fill();
-          break;
-        case 'construction':
-          ctx.fillStyle = a.color || 'rgba(128, 102, 72, 0.44)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          break;
-        case 'cemetery':
-          ctx.fillStyle = a.color || 'rgba(56, 76, 52, 0.46)';
-          ctx.fill();
-          break;
-        case 'substation':
-          ctx.fillStyle = a.color || 'rgba(71, 85, 105, 0.72)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(234, 179, 8, 0.55)';
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-          break;
-        case 'solar_farm':
-          ctx.fillStyle = a.color || 'rgba(42, 48, 56, 0.76)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(59, 130, 246, 0.4)';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          break;
-        case 'water_works':
-          ctx.fillStyle = a.color || 'rgba(56, 84, 96, 0.70)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(14, 165, 233, 0.55)';
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-          break;
       }
+    }
+    ctx.restore();
+  }
+
+  private renderWorldMapLabels(
+    world: GameWorld,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+    camera: Camera
+  ) {
+    const labels = world.mapLabels;
+    if (!labels || labels.length === 0) return;
+    const zoom = camera.zoom;
+    if (zoom < 0.16) return;
+    const ctx = this.ctx;
+    const screenAngle = camera.angle + Math.PI / 2;
+    const uiScale = 1 / Math.max(0.5, Math.min(2.5, zoom));
+    const order: Record<MapLabel['kind'], number> = { place: 0, water: 1, area: 2, road: 3, rail: 4, building: 5 };
+    const colors: Record<MapLabel['kind'], string> = {
+      place: '#f0d9a8', water: '#8ec5da', area: '#a9c79a', road: '#d2cec3', rail: '#b9b4a8', building: '#c2beb3',
+    };
+    const maxLabels = isMobileOrLowEndDevice() ? 36 : 90;
+    const candidates: MapLabel[] = [];
+    for (let i = 0; i < labels.length; i++) {
+      const l = labels[i];
+      if (!l || !l.text) continue;
+      if ((l.minZoom ?? 0.25) > zoom) continue;
+      if (l.x < minX - 120 || l.x > maxX + 120 || l.y < minY - 120 || l.y > maxY + 120) continue;
+      candidates.push(l);
+    }
+    if (candidates.length === 0) return;
+    candidates.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+    const placed: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    let drawn = 0;
+    for (const l of candidates) {
+      if (drawn >= maxLabels) break;
+      const fs = Math.max(8, Math.min(18, l.size ?? 11));
+      const angle = screenAngle + (l.angle ?? 0);
+      const lenWorld = l.text.length * fs * 0.55 * uiScale;
+      const hWorld = fs * 1.25 * uiScale;
+      const cos = Math.abs(Math.cos(angle));
+      const sin = Math.abs(Math.sin(angle));
+      const bw = (lenWorld * cos + hWorld * sin) * 0.5;
+      const bh = (lenWorld * sin + hWorld * cos) * 0.5;
+      const pad = hWorld * 0.3;
+      const box = { x0: l.x - bw - pad, y0: l.y - bh - pad, x1: l.x + bw + pad, y1: l.y + bh + pad };
+      const overlaps = placed.some((p) => box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0);
+      const isPlace = l.kind === 'place';
+      if (overlaps && !isPlace) continue;
+      placed.push(box);
+      ctx.save();
+      ctx.translate(l.x, l.y);
+      ctx.rotate(angle);
+      ctx.scale(uiScale, uiScale);
+      ctx.font = `${l.kind === 'place' ? 700 : 600} ${fs}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+      ctx.globalAlpha = l.kind === 'road' ? 0.78 : l.kind === 'building' ? 0.75 : 0.9;
+      ctx.lineWidth = Math.max(1.6, fs * 0.22);
+      ctx.strokeStyle = 'rgba(11, 12, 14, 0.8)';
+      ctx.strokeText(l.text, 0, 0);
+      ctx.fillStyle = colors[l.kind] || colors.area;
+      ctx.fillText(l.text, 0, 0);
+      ctx.restore();
+      drawn++;
     }
     ctx.restore();
   }

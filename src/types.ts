@@ -1551,6 +1551,13 @@ export interface RoadSegment {
   isGravel?: boolean;
   isBridge?: boolean;
   isRoundabout?: boolean;
+  surface?: string;
+  roadRef?: string;
+  maxspeedTag?: string;
+  destination?: string;
+  lit?: boolean;
+  sidewalk?: 'both' | 'left' | 'right' | 'no' | 'separate' | 'yes';
+  access?: string;
   direction: 'horizontal' | 'vertical' | 'diagonal' | 'curved';
   curvePoints?: Vector2D[]; // Continuous high-density Bezier curve points along road centerline
   _minX?: number;
@@ -1809,6 +1816,15 @@ export interface Building {
   roofHeight?: number;
   minHeight?: number;
   facadeMaterial?: string;
+  roofMaterial?: string;
+  address?: string;
+  phone?: string;
+  website?: string;
+  openingHours?: string;
+  brand?: string;
+  operator?: string;
+  description?: string;
+  nameEn?: string;
   polygon?: Vector2D[];
   interiors?: Record<number, any>;
 }
@@ -1835,6 +1851,9 @@ export interface ParkingArrow {
 
 export interface ParkingArea {
   id: string;
+  name?: string;
+  surface?: string;
+  access?: string;
   x: number;
   y: number;
   width: number;
@@ -4406,6 +4425,11 @@ export interface RailwayTrackSegment {
   isCrossing?: boolean;
   crossingRoadName?: string;
   isSwitch?: boolean;
+  isTram?: boolean;
+  service?: string;
+  usage?: string;
+  gaugeMm?: number;
+  maxSpeed?: number;
   switchData?: {
     branchDirection: 'left' | 'right';
     pointX: number;
@@ -4608,10 +4632,20 @@ export interface MinimapMarker {
   nameEn?: string;
   x: number;
   y: number;
-  iconKey: 'car' | 'hospital' | 'police' | 'fire' | 'mall' | 'garage' | 'fuel' | 'food' | 'pharmacy' | 'nature' | 'mountain' | 'industrial' | 'agency' | 'train' | 'spawn' | string;
-  category?: 'spawns' | 'gas_stations' | 'services' | 'shops' | 'nature' | 'industrial' | 'custom' | string;
+  iconKey: string;
+  category?: 'spawns' | 'gas_stations' | 'services' | 'shops' | 'nature' | 'industrial' | 'health' | 'education' | 'culture' | 'transport' | 'worship' | 'sport' | 'parking' | 'tourism' | 'custom' | string;
   badgeColor?: string;
   description?: string;
+}
+
+export interface MapLabel {
+  kind: 'road' | 'building' | 'area' | 'place' | 'water' | 'rail';
+  text: string;
+  x: number;
+  y: number;
+  minZoom?: number;
+  angle?: number;
+  size?: number;
 }
 
 export interface MapSpawnPoint {
@@ -4651,8 +4685,40 @@ export interface MapPolygonArea {
     | 'cemetery'
     | 'substation'
     | 'solar_farm'
-    | 'water_works';
+    | 'water_works'
+    | 'swimming_pool'
+    | 'garden'
+    | 'playground'
+    | 'meadow'
+    | 'farmland'
+    | 'orchard'
+    | 'allotment'
+    | 'scrub'
+    | 'heath'
+    | 'wetland'
+    | 'beach'
+    | 'dune'
+    | 'rock'
+    | 'quarry'
+    | 'landfill'
+    | 'railway'
+    | 'military'
+    | 'religious'
+    | 'education'
+    | 'hospital_grounds'
+    | 'sports'
+    | 'commercial'
+    | 'farmyard'
+    | 'brownfield'
+    | 'greenfield'
+    | 'village_green'
+    | 'recreation'
+    | 'dog_park'
+    | 'nature_reserve'
+    | 'aerodrome'
+    | 'marina';
   polygon: Vector2D[];
+  holes?: Vector2D[][];
   name?: string;
   color?: string;
   minX: number;
@@ -4730,6 +4796,7 @@ export interface GameWorld {
   trees: Tree[];
   props: StreetProp[];
   mapAreas?: MapPolygonArea[];
+  mapLabels?: MapLabel[];
   powerLines?: PowerLine[];
   waterPipelines?: WaterPipeline[];
   guardrails?: GuardrailSegment[];
