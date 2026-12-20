@@ -760,9 +760,41 @@ async function fetchOsmElementsWithFallback(
 }
 
 app.get('/api/osm/map', async (req: Request, res: Response) => {
-  const lat = Number(req.query.lat);
-  const lon = Number(req.query.lon);
-  const radiusM = Math.max(250, Math.min(1200, Math.round(Number(req.query.radius) || 600)));
+  let lat = Number(req.query.lat);
+  let lon = Number(req.query.lon);
+  let radiusM = Math.max(250, Math.min(1200, Math.round(Number(req.query.radius) || 600)));
+  // Optional free-form area: "lat,lon;lat,lon;..." (3..40 vertices). The client cuts the data to the outline itself,
+  // the server only needs the bounding box and a cache key.
+  let polyBox: { south: number; north: number; west: number; east: number; sig: string } | null = null;
+  if (typeof req.query.poly === 'string' && req.query.poly.length > 0) {
+    const verts = req.query.poly.split(';').slice(0, 41).map((p) => p.split(',').map(Number));
+    const valid =
+      verts.length >= 3 &&
+      verts.length <= 40 &&
+      verts.every((c) => c.length === 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[0]) <= 85 && Math.abs(c[1]) <= 180);
+    if (!valid) {
+      res.status(400).json({ error: 'Некорректный контур области: нужно от 3 до 40 точек.' });
+      return;
+    }
+    const south = Math.min(...verts.map((c) => c[0]));
+    const north = Math.max(...verts.map((c) => c[0]));
+    const west = Math.min(...verts.map((c) => c[1]));
+    const east = Math.max(...verts.map((c) => c[1]));
+    const midLat = (south + north) / 2;
+    const heightM = (north - south) * 111320;
+    const widthM = (east - west) * 111320 * Math.max(0.15, Math.cos((midLat * Math.PI) / 180));
+    if (Math.max(widthM, heightM) > 3100) {
+      res.status(400).json({ error: 'Область слишком большая: максимум 3 км по длинной стороне.' });
+      return;
+    }
+    let h = 2166136261;
+    for (const ch of req.query.poly) {
+      h ^= ch.charCodeAt(0);
+      h = Math.imul(h, 16777619);
+    }
+    polyBox = { south, north, west, east, sig: (h >>> 0).toString(36) + verts.length };
+    radiusM = Math.ceil(Math.max(widthM, heightM) / 2);
+  }
   const rawSource = typeof req.query.source === 'string' ? req.query.source.toLowerCase() : 'hybrid';
   const sourceMode: OvertureMapSourceMode =
     rawSource === 'overture' || rawSource === 'osm' ? rawSource : 'hybrid';
@@ -772,7 +804,11 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
     return;
   }
 
-  const cacheKey = `${sourceMode}_${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}`;
+  if (polyBox) {
+    lat = (polyBox.south + polyBox.north) / 2;
+    lon = (polyBox.west + polyBox.east) / 2;
+  }
+  const cacheKey = `${sourceMode}_${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}${polyBox ? `_p${polyBox.sig}` : ''}`;
   const cached = osmDataCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     res.json(cached.data);
@@ -782,10 +818,10 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
   const dLat = radiusM / 111320;
   const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
   const dLon = radiusM / (111320 * cosLat);
-  const southNum = lat - dLat;
-  const northNum = lat + dLat;
-  const westNum = lon - dLon;
-  const eastNum = lon + dLon;
+  const southNum = polyBox ? polyBox.south : lat - dLat;
+  const northNum = polyBox ? polyBox.north : lat + dLat;
+  const westNum = polyBox ? polyBox.west : lon - dLon;
+  const eastNum = polyBox ? polyBox.east : lon + dLon;
   const south = southNum.toFixed(6);
   const north = northNum.toFixed(6);
   const west = westNum.toFixed(6);

@@ -25,10 +25,17 @@ const OSM_CACHE_STORE = 'worlds';
 
 export type OsmMapSource = 'hybrid' | 'overture' | 'osm';
 
+export interface OsmLatLon {
+  lat: number;
+  lon: number;
+}
+
 export interface OsmMapConfig {
   lat: number;
   lon: number;
-  radiusM: number; // 400 | 600 | 800 | 1000
+  radiusM: number; // 400 | 600 | 800 | 1000 (for a polygon area: half of the longer side of its bounding box)
+  /** Free-form area drawn by the player: 3..40 vertices. When set, the world is cut to this outline instead of a square. */
+  polygon?: OsmLatLon[];
   label: string;
   source?: OsmMapSource;
   includeBuildings: boolean;
@@ -128,13 +135,237 @@ export function getCachedOsmWorldTemplate(): GameWorld | null {
   return activeOsmWorldTemplate;
 }
 
+export const OSM_POLYGON_MAX_VERTICES = 40;
+export const OSM_POLYGON_MIN_SIDE_M = 200;
+export const OSM_POLYGON_MAX_SIDE_M = 3000;
+
+export interface OsmAreaGeometry {
+  centerLat: number;
+  centerLon: number;
+  south: number;
+  north: number;
+  west: number;
+  east: number;
+  widthM: number;
+  heightM: number;
+  /** Half of the longer bounding-box side, metres */
+  radiusM: number;
+  areaM2: number;
+  polygon?: OsmLatLon[];
+}
+
+/** Bounding box, size and area of the generation area: the drawn polygon or the classic square around the point. */
+export function getOsmAreaGeometry(cfg: Pick<OsmMapConfig, 'lat' | 'lon' | 'radiusM' | 'polygon'>): OsmAreaGeometry {
+  const poly = cfg.polygon && cfg.polygon.length >= 3 ? cfg.polygon : undefined;
+  if (!poly) {
+    const dLat = cfg.radiusM / 111320;
+    const cosLat = Math.max(0.15, Math.cos((cfg.lat * Math.PI) / 180));
+    const dLon = cfg.radiusM / (111320 * cosLat);
+    return {
+      centerLat: cfg.lat,
+      centerLon: cfg.lon,
+      south: cfg.lat - dLat,
+      north: cfg.lat + dLat,
+      west: cfg.lon - dLon,
+      east: cfg.lon + dLon,
+      widthM: cfg.radiusM * 2,
+      heightM: cfg.radiusM * 2,
+      radiusM: cfg.radiusM,
+      areaM2: cfg.radiusM * 2 * cfg.radiusM * 2,
+    };
+  }
+  let south = Infinity, north = -Infinity, west = Infinity, east = -Infinity;
+  for (const v of poly) {
+    if (v.lat < south) south = v.lat;
+    if (v.lat > north) north = v.lat;
+    if (v.lon < west) west = v.lon;
+    if (v.lon > east) east = v.lon;
+  }
+  const centerLat = (south + north) / 2;
+  const centerLon = (west + east) / 2;
+  const mLat = 111320;
+  const mLon = 111320 * Math.max(0.15, Math.cos((centerLat * Math.PI) / 180));
+  const widthM = (east - west) * mLon;
+  const heightM = (north - south) * mLat;
+  let a2 = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    a2 += (p.lon - centerLon) * mLon * ((q.lat - centerLat) * mLat) - (q.lon - centerLon) * mLon * ((p.lat - centerLat) * mLat);
+  }
+  return {
+    centerLat,
+    centerLon,
+    south,
+    north,
+    west,
+    east,
+    widthM,
+    heightM,
+    radiusM: Math.ceil(Math.max(widthM, heightM) / 2),
+    areaM2: Math.abs(a2) / 2,
+    polygon: poly,
+  };
+}
+
+function latLonSegmentsCross(a: OsmLatLon, b: OsmLatLon, c: OsmLatLon, d: OsmLatLon): boolean {
+  const o = (p: OsmLatLon, q: OsmLatLon, r: OsmLatLon) => (q.lon - p.lon) * (r.lat - p.lat) - (q.lat - p.lat) * (r.lon - p.lon);
+  const d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+/** Returns a Russian error text if the drawn polygon cannot be used, otherwise null. */
+export function validateOsmPolygon(poly: OsmLatLon[] | undefined): string | null {
+  if (!poly || poly.length < 3) return 'Поставьте минимум 3 точки, чтобы получился многоугольник.';
+  if (poly.length > OSM_POLYGON_MAX_VERTICES) return `Слишком много точек: максимум ${OSM_POLYGON_MAX_VERTICES}.`;
+  for (const v of poly) {
+    if (!Number.isFinite(v.lat) || !Number.isFinite(v.lon) || Math.abs(v.lat) > 85 || Math.abs(v.lon) > 180) {
+      return 'Некорректные координаты точки.';
+    }
+  }
+  const g = getOsmAreaGeometry({ lat: 0, lon: 0, radiusM: 0, polygon: poly });
+  if (Math.max(g.widthM, g.heightM) > OSM_POLYGON_MAX_SIDE_M) {
+    return `Область слишком большая: больше ${OSM_POLYGON_MAX_SIDE_M / 1000} км по длинной стороне. Сделайте контур меньше.`;
+  }
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+      if (latLonSegmentsCross(poly[i], poly[(i + 1) % n], poly[j], poly[(j + 1) % n])) {
+        return 'Стороны контура пересекаются. Поправьте точки.';
+      }
+    }
+  }
+  if (Math.max(g.widthM, g.heightM) < OSM_POLYGON_MIN_SIDE_M || g.areaM2 < 20000) {
+    return 'Область слишком маленькая. Растяните контур.';
+  }
+  return null;
+}
+
+function polygonSignature(poly: OsmLatLon[]): string {
+  let h = 2166136261;
+  const str = poly.map((v) => `${v.lat.toFixed(5)},${v.lon.toFixed(5)}`).join(';');
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36) + poly.length;
+}
+
+function pointInLatLonPoly(lat: number, lon: number, poly: OsmLatLon[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.lat > lat !== b.lat > lat && lon < ((b.lon - a.lon) * (lat - a.lat)) / (b.lat - a.lat) + a.lon) inside = !inside;
+  }
+  return inside;
+}
+
+/** Parameters t in (0,1) where segment a->b crosses the polygon outline, sorted. */
+function polygonCrossings(a: OsmLatLon, b: OsmLatLon, poly: OsmLatLon[]): number[] {
+  const out: number[] = [];
+  const rx = b.lon - a.lon;
+  const ry = b.lat - a.lat;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const c = poly[j];
+    const d = poly[i];
+    const sx = d.lon - c.lon;
+    const sy = d.lat - c.lat;
+    const den = rx * sy - ry * sx;
+    if (Math.abs(den) < 1e-18) continue;
+    const t = ((c.lon - a.lon) * sy - (c.lat - a.lat) * sx) / den;
+    const u = ((c.lon - a.lon) * ry - (c.lat - a.lat) * rx) / den;
+    if (t > 1e-9 && t < 1 - 1e-9 && u >= 0 && u < 1) out.push(t);
+  }
+  return out.sort((x, y) => x - y);
+}
+
+/**
+ * Cuts OSM data to the drawn outline: lines (roads, rails, tree rows) are split at the border, buildings and parkings are
+ * kept when their centre is inside, parks/forests when they touch the area, and point features when they are inside.
+ */
+function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]): OverpassElement[] {
+  const out: OverpassElement[] = [];
+  let synthId = -1;
+  const inside = (g: OverpassGeomPt) => pointInLatLonPoly(g.lat, g.lon, poly);
+
+  for (const el of elements) {
+    if (el.type === 'node') {
+      if (typeof el.lat === 'number' && typeof el.lon === 'number' && pointInLatLonPoly(el.lat, el.lon, poly)) out.push(el);
+      continue;
+    }
+    const geom = el.geometry;
+    if (el.type !== 'way' || !Array.isArray(geom) || geom.length < 2) {
+      out.push(el);
+      continue;
+    }
+    const tags = el.tags || {};
+    const isLine = Boolean(tags.highway || tags.railway || tags.natural === 'tree_row') && tags.area !== 'yes';
+    if (isLine) {
+      const ids = Array.isArray(el.nodes) && el.nodes.length === geom.length ? el.nodes : null;
+      let run: OverpassGeomPt[] = [];
+      let runIds: number[] = [];
+      let part = 0;
+      const flush = () => {
+        if (run.length >= 2) {
+          out.push({ ...el, id: el.id * 100 + part, geometry: run, nodes: ids ? runIds : undefined });
+          part++;
+        }
+        run = [];
+        runIds = [];
+      };
+      let state = inside(geom[0]);
+      if (state) {
+        run.push(geom[0]);
+        if (ids) runIds.push(ids[0]);
+      }
+      for (let i = 1; i < geom.length; i++) {
+        const a = geom[i - 1];
+        const b = geom[i];
+        for (const t of polygonCrossings(a, b, poly)) {
+          const pt: OverpassGeomPt = { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+          if (state) {
+            run.push(pt);
+            if (ids) runIds.push(synthId--);
+            flush();
+          } else {
+            run = [pt];
+            runIds = ids ? [synthId--] : [];
+          }
+          state = !state;
+        }
+        if (state) {
+          run.push(b);
+          if (ids) runIds.push(ids[i]);
+        }
+      }
+      flush();
+      continue;
+    }
+    // Closed shapes
+    let cLat = 0, cLon = 0;
+    for (const g of geom) { cLat += g.lat; cLon += g.lon; }
+    cLat /= geom.length;
+    cLon /= geom.length;
+    const isGreen = Boolean(tags.leisure || tags.landuse || tags.natural);
+    if (!isGreen) {
+      if (pointInLatLonPoly(cLat, cLon, poly)) out.push(el);
+    } else if (geom.some(inside) || poly.some((v) => pointInLatLonPoly(v.lat, v.lon, geom))) {
+      out.push(el);
+    }
+  }
+  return out;
+}
+
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v5',
+    'osm_v6',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
     Math.round(cfg.radiusM),
+    cfg.polygon && cfg.polygon.length >= 3 ? `poly${polygonSignature(cfg.polygon)}` : 'sq',
     cfg.includeBuildings ? 'b1' : 'b0',
     cfg.includeFootways ? 'f1' : 'f0',
     cfg.includeProps ? 'p1' : 'p0',
@@ -229,15 +460,17 @@ const DIRECT_OVERPASS_MIRRORS = [
 ];
 
 async function fetchOverpassElements(
-  lat: number,
-  lon: number,
-  radiusM: number,
+  area: OsmAreaGeometry,
   source: OsmMapSource = 'hybrid'
 ): Promise<{ elements: OverpassElement[]; meta?: OverpassMapMeta }> {
+  const lat = area.centerLat;
+  const lon = area.centerLon;
+  const radiusM = area.radiusM;
+  const polyParam = area.polygon ? area.polygon.map((v) => `${v.lat.toFixed(6)},${v.lon.toFixed(6)}`).join(';') : '';
   // Primary: server-side caching proxy (handles OSM Overpass + Overture Maps PMTiles fusion & failover)
   try {
     const res = await fetch(
-      `/api/osm/map?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&radius=${encodeURIComponent(radiusM)}&source=${encodeURIComponent(source)}`,
+      `/api/osm/map?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&radius=${encodeURIComponent(radiusM)}&source=${encodeURIComponent(source)}${polyParam ? `&poly=${encodeURIComponent(polyParam)}` : ''}`,
       { headers: { Accept: 'application/json' } }
     );
     if (res.ok) {
@@ -259,13 +492,10 @@ async function fetchOverpassElements(
   }
 
   // Fallback: direct Overpass API query
-  const dLat = radiusM / 111320;
-  const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
-  const dLon = radiusM / (111320 * cosLat);
-  const south = (lat - dLat).toFixed(6);
-  const north = (lat + dLat).toFixed(6);
-  const west = (lon - dLon).toFixed(6);
-  const east = (lon + dLon).toFixed(6);
+  const south = area.south.toFixed(6);
+  const north = area.north.toFixed(6);
+  const west = area.west.toFixed(6);
+  const east = area.east.toFixed(6);
   const bbox = `${south},${west},${north},${east}`;
   const query = `[out:json][timeout:20];
 (
@@ -1435,11 +1665,16 @@ function convertOverpassToWorld(
   cfg: OsmMapConfig
 ): { world: GameWorld; stats: OsmGenerationStats } {
   elements = expandBuildingRelations(elements);
-  const diameterPx = Math.round(cfg.radiusM * 2 * PX_PER_METER);
-  const worldW = diameterPx + WORLD_MARGIN_PX * 2;
-  const worldH = diameterPx + WORLD_MARGIN_PX * 2;
-  const project = makeProjector(cfg.lat, cfg.lon, worldW, worldH);
+  const area = getOsmAreaGeometry(cfg);
+  if (area.polygon) elements = clipOsmElementsToPolygon(elements, area.polygon);
+  const worldW = Math.round(area.widthM * PX_PER_METER) + WORLD_MARGIN_PX * 2;
+  const worldH = Math.round(area.heightM * PX_PER_METER) + WORLD_MARGIN_PX * 2;
+  const project = makeProjector(area.centerLat, area.centerLon, worldW, worldH);
   const rand = seededRand(Math.floor(Math.abs(cfg.lat * 100000 + cfg.lon * 10000)));
+  // Larger areas than the classic 1.2 km square may hold proportionally more objects
+  const capScale = Math.max(1, Math.min(4, area.areaM2 / 1_440_000));
+  const areaPolyPx: Vector2D[] | null = area.polygon ? area.polygon.map((v) => project(v.lat, v.lon)) : null;
+  const insideArea = (x: number, y: number) => !areaPolyPx || pointInPolygon(x, y, areaPolyPx);
 
   const roadWays: OverpassElement[] = [];
   const footwayWays: OverpassElement[] = [];
@@ -2402,7 +2637,7 @@ function convertOverpassToWorld(
     };
 
     for (const cand of candidates) {
-      if (buildings.length >= 1200) break;
+      if (buildings.length >= Math.round(1200 * capScale)) break;
 
       // Exact polygon-vs-road clearance: NEVER place a building overlapping any road surface!
       if (roadIndex.overlapsPoly(cand.poly, cand.minX, cand.minY, cand.maxX, cand.maxY, -8)) continue;
@@ -2520,7 +2755,7 @@ function convertOverpassToWorld(
   if (cfg.includeProps) {
     const treeColors = ['#2d5a27', '#35682d', '#3f7332', '#264d21', '#4a7c38'];
     for (const tp of rawTreePts) {
-      if (trees.length >= 900) break;
+      if (trees.length >= Math.round(900 * capScale)) break;
       if (overlapsRoad(tp.x - 10, tp.y - 10, 20, 20, 4)) continue;
       if (buildSpatialPointOverlap(tp.x, tp.y, 12, buildings)) continue;
       trees.push({
@@ -2536,14 +2771,14 @@ function convertOverpassToWorld(
 
     // Mapped tree rows (alleys, boulevards): evenly spaced trees along the line
     for (const tr of treeRowWays) {
-      if (trees.length >= 1200) break;
+      if (trees.length >= Math.round(1200 * capScale)) break;
       const rowPts = (tr.geometry || []).map((g) => project(g.lat, g.lon));
-      for (let i = 1; i < rowPts.length && trees.length < 1200; i++) {
+      for (let i = 1; i < rowPts.length && trees.length < Math.round(1200 * capScale); i++) {
         const a = rowPts[i - 1];
         const b = rowPts[i];
         const segLen = pointDist(a, b);
         const n = Math.max(1, Math.floor(segLen / 65));
-        for (let k = 0; k <= n && trees.length < 1200; k++) {
+        for (let k = 0; k <= n && trees.length < Math.round(1200 * capScale); k++) {
           const tt = n === 0 ? 0 : k / n;
           const tx = a.x + (b.x - a.x) * tt;
           const ty = a.y + (b.y - a.y) * tt;
@@ -2565,7 +2800,7 @@ function convertOverpassToWorld(
 
     // Scatter trees in OSM parks/meadows/forests where none were individually mapped
     for (const gw of greenWays) {
-      if (trees.length >= 900) break;
+      if (trees.length >= Math.round(900 * capScale)) break;
       const poly = (gw.geometry || []).map((g) => project(g.lat, g.lon));
       if (poly.length < 3) continue;
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -2577,10 +2812,11 @@ function convertOverpassToWorld(
       }
       const area = (maxX - minX) * (maxY - minY);
       const count = Math.min(28, Math.max(3, Math.floor(area / 28000)));
-      for (let i = 0; i < count && trees.length < 900; i++) {
+      for (let i = 0; i < count && trees.length < Math.round(900 * capScale); i++) {
         const tx = minX + rand() * (maxX - minX);
         const ty = minY + rand() * (maxY - minY);
         if (!pointInPolygon(tx, ty, poly)) continue;
+        if (!insideArea(tx, ty)) continue;
         if (overlapsRoad(tx - 16, ty - 16, 32, 32, 8)) continue;
         if (buildSpatialPointOverlap(tx, ty, 20, buildings)) continue;
         trees.push({
@@ -2597,7 +2833,7 @@ function convertOverpassToWorld(
 
     // Real OSM street props
     for (const rp of rawProps) {
-      if (props.length >= 700) break;
+      if (props.length >= Math.round(700 * capScale)) break;
       const t = rp.tags;
       let type: StreetProp['type'] | null = null;
       if (t.highway === 'street_lamp') type = 'street_lamp';
@@ -2621,7 +2857,7 @@ function convertOverpassToWorld(
   }
 
   // 7b. Auto-generated streetlamps along ALL paved roads with proper inward arm angle (runs regardless of extra props toggle)
-  const lampLimit = 650;
+  const lampLimit = Math.round(650 * capScale);
   let addedLamps = 0;
   const lampCell = 95;
   const lampGrid = new Map<string, Vector2D[]>();
@@ -2708,7 +2944,7 @@ function convertOverpassToWorld(
   // 7c. Transfer surface OSM railways directly into native RailwayTrackSegment[]
   const railwayTracks: RailwayTrackSegment[] = [];
   for (const rw of railwayWays) {
-    if (railwayTracks.length >= 250) break;
+    if (railwayTracks.length >= Math.round(250 * capScale)) break;
     const rt = rw.tags?.railway || 'rail';
     let pts = (rw.geometry || []).map((g) => project(g.lat, g.lon));
     pts = pts.filter((p) => p.x >= 60 && p.x <= worldW - 60 && p.y >= 60 && p.y <= worldH - 60);
@@ -2765,10 +3001,10 @@ function convertOverpassToWorld(
 
   // Add up to 4 compass-quadrant spawns on major roads
   const offsets: [string, string, number, number][] = [
-    ['osm_north', 'Север сектора', 0, -cfg.radiusM * PX_PER_METER * 0.5],
-    ['osm_east', 'Восток сектора', cfg.radiusM * PX_PER_METER * 0.5, 0],
-    ['osm_south', 'Юг сектора', 0, cfg.radiusM * PX_PER_METER * 0.5],
-    ['osm_west', 'Запад сектора', -cfg.radiusM * PX_PER_METER * 0.5, 0],
+    ['osm_north', 'Север сектора', 0, -area.heightM * PX_PER_METER * 0.25],
+    ['osm_east', 'Восток сектора', area.widthM * PX_PER_METER * 0.25, 0],
+    ['osm_south', 'Юг сектора', 0, area.heightM * PX_PER_METER * 0.25],
+    ['osm_west', 'Запад сектора', -area.widthM * PX_PER_METER * 0.25, 0],
   ];
   for (const [id, nameRu, ox, oy] of offsets) {
     const target = { x: center.x + ox, y: center.y + oy };
@@ -2867,6 +3103,11 @@ export async function generateOsmWorld(
   cfg: OsmMapConfig,
   onProgress?: (text: string, pct: number) => void
 ): Promise<{ world: GameWorld; stats: OsmGenerationStats; fromCache: boolean }> {
+  if (cfg.polygon) {
+    const polyError = validateOsmPolygon(cfg.polygon);
+    if (polyError) throw new Error(polyError);
+    cfg = { ...cfg, radiusM: getOsmAreaGeometry(cfg).radiusM };
+  }
   const source = cfg.source || 'hybrid';
   const cacheKey = buildOsmCacheKey(cfg);
   onProgress?.('Проверка локального кэша карты...', 10);
@@ -2901,7 +3142,7 @@ export async function generateOsmWorld(
         ? 'OpenStreetMap'
         : 'OpenStreetMap + Overture Maps';
   onProgress?.(`Загрузка дорог, домов и ландшафта из ${sourceProgressLabel}...`, 28);
-  const { elements, meta } = await fetchOverpassElements(cfg.lat, cfg.lon, cfg.radiusM, source);
+  const { elements, meta } = await fetchOverpassElements(getOsmAreaGeometry(cfg), source);
   if (elements.length === 0) {
     throw new Error('Картографический сервис не вернул объектов для этой области. Выберите другой район.');
   }

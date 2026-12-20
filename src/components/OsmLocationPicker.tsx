@@ -1,24 +1,32 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   Building2,
   Car,
   Compass,
   Crosshair,
   Footprints,
+  Hexagon,
   Loader2,
   MapPin,
   Minus,
   Plus,
   Search,
+  Square,
+  Trash2,
   Trees,
+  Undo2,
   X,
 } from 'lucide-react';
 import {
+  OSM_POLYGON_MAX_VERTICES,
   OSM_PRESET_LOCATIONS,
   generateOsmWorld,
+  getOsmAreaGeometry,
   searchOsmPlaces,
+  validateOsmPolygon,
   type OsmGenerationStats,
+  type OsmLatLon,
   type OsmMapConfig,
   type OsmMapSource,
   type OsmSearchResult,
@@ -52,6 +60,26 @@ function worldYToLat(wy: number, zoom: number): number {
   const n = Math.PI - (2 * Math.PI * wy) / (TILE_SIZE * Math.pow(2, zoom));
   return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
 }
+
+/** Four corners of a square of the given half-size around a point: the starting shape of a custom outline. */
+function squareOutline(lat: number, lon: number, radiusM: number): OsmLatLon[] {
+  const dLat = radiusM / 111320;
+  const dLon = radiusM / (111320 * Math.max(0.15, Math.cos((lat * Math.PI) / 180)));
+  return [
+    { lat: lat + dLat, lon: lon - dLon },
+    { lat: lat + dLat, lon: lon + dLon },
+    { lat: lat - dLat, lon: lon + dLon },
+    { lat: lat - dLat, lon: lon - dLon },
+  ];
+}
+
+function distKm(aLat: number, aLon: number, bLat: number, bLon: number): number {
+  const dy = (aLat - bLat) * 111.32;
+  const dx = (aLon - bLon) * 111.32 * Math.max(0.15, Math.cos((aLat * Math.PI) / 180));
+  return Math.hypot(dx, dy);
+}
+
+const VERTEX_HIT_PX = 13;
 
 function fmtCoords(lat: number, lon: number): string {
   const ns = lat >= 0 ? 'N' : 'S';
@@ -111,6 +139,13 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
 
   const [mapSource, setMapSource] = useState<OsmMapSource>('hybrid');
   const [radiusM, setRadiusM] = useState<number>(600);
+  const [areaMode, setAreaMode] = useState<'square' | 'polygon'>('square');
+  const [polyPts, setPolyPts] = useState<OsmLatLon[]>([]);
+  const labelAnchorRef = useRef<{ label: string; lat: number; lon: number } | null>({
+    label: initialPreset.label,
+    lat: initialPreset.lat,
+    lon: initialPreset.lon,
+  });
   const [includeBuildings, setIncludeBuildings] = useState(true);
   const [includeFootways, setIncludeFootways] = useState(true);
   const [includeProps, setIncludeProps] = useState(true);
@@ -141,7 +176,14 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     startWorldX: number;
     startWorldY: number;
     moved: boolean;
+    vertexIndex: number;
   } | null>(null);
+
+  const polyGeo = useMemo(
+    () => (areaMode === 'polygon' && polyPts.length >= 3 ? getOsmAreaGeometry({ lat: 0, lon: 0, radiusM: 0, polygon: polyPts }) : null),
+    [areaMode, polyPts]
+  );
+  const polyError = areaMode === 'polygon' ? validateOsmPolygon(polyPts) : null;
 
   const stopKeyBubble = (e: React.KeyboardEvent) => {
     if (e.key !== 'Escape') {
@@ -245,6 +287,61 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
       Math.pow(2, zoom);
     const halfBoxPx = radiusM / metersPerPx;
 
+    if (areaMode === 'polygon') {
+      const sp = polyPts.map((v) => ({
+        x: lonToWorldX(v.lon, zoom) - topLeftWX,
+        y: latToWorldY(v.lat, zoom) - topLeftWY,
+      }));
+      if (sp.length >= 2) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(sp[0].x, sp[0].y);
+        for (let i = 1; i < sp.length; i++) ctx.lineTo(sp[i].x, sp[i].y);
+        if (sp.length >= 3) ctx.closePath();
+        if (sp.length >= 3) {
+          ctx.fillStyle = polyError ? 'rgba(220, 38, 38, 0.14)' : 'rgba(201, 146, 43, 0.16)';
+          ctx.fill();
+        }
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = polyError ? 'rgba(248, 113, 113, 0.95)' : 'rgba(224, 171, 69, 0.95)';
+        ctx.setLineDash(sp.length >= 3 ? [] : [7, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+      sp.forEach((pt, i) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, i === 0 ? 7 : 6, 0, Math.PI * 2);
+        ctx.fillStyle = i === 0 ? '#f0c264' : '#e0ab45';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#14110a';
+        ctx.stroke();
+        ctx.restore();
+      });
+      if (polyGeo && sp.length >= 3) {
+        const cx = sp.reduce((a, b) => a + b.x, 0) / sp.length;
+        const cy = sp.reduce((a, b) => a + b.y, 0) / sp.length;
+        const tag = `${(polyGeo.widthM / 1000).toFixed(2)} × ${(polyGeo.heightM / 1000).toFixed(2)} км · ${(polyGeo.areaM2 / 1e6).toFixed(2)} км²`;
+        ctx.save();
+        ctx.font = '600 11px Barlow, system-ui, sans-serif';
+        const tw = ctx.measureText(tag).width + 14;
+        ctx.fillStyle = 'rgba(14, 14, 16, 0.88)';
+        ctx.fillRect(cx - tw / 2, cy - 9, tw, 18);
+        ctx.strokeStyle = 'rgba(224, 171, 69, 0.7)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cx - tw / 2, cy - 9, tw, 18);
+        ctx.fillStyle = '#f0c264';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tag, cx, cy + 0.5);
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
+
     if (halfBoxPx >= 4) {
       ctx.save();
       ctx.fillStyle = 'rgba(201, 146, 43, 0.14)';
@@ -304,7 +401,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     ctx.restore();
 
     ctx.restore();
-  }, [viewLat, viewLon, zoom, pinLat, pinLon, radiusM]);
+  }, [viewLat, viewLon, zoom, pinLat, pinLon, radiusM, areaMode, polyPts, polyGeo, polyError]);
 
   redrawRef.current = drawMap;
 
@@ -335,6 +432,31 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     };
   };
 
+  const screenToLatLon = (x: number, y: number, w: number, h: number): OsmLatLon => {
+    const wx = lonToWorldX(viewLon, zoom) - w / 2 + x;
+    const wy = latToWorldY(viewLat, zoom) - h / 2 + y;
+    return {
+      lat: Math.max(-82, Math.min(82, worldYToLat(wy, zoom))),
+      lon: ((worldXToLon(wx, zoom) + 540) % 360) - 180,
+    };
+  };
+
+  /** Index of the outline vertex under the cursor, or -1. */
+  const hitVertex = (x: number, y: number, w: number, h: number): number => {
+    const left = lonToWorldX(viewLon, zoom) - w / 2;
+    const top = latToWorldY(viewLat, zoom) - h / 2;
+    let best = -1;
+    let bestD = VERTEX_HIT_PX;
+    polyPts.forEach((v, i) => {
+      const d = Math.hypot(lonToWorldX(v.lon, zoom) - left - x, latToWorldY(v.lat, zoom) - top - y);
+      if (d <= bestD) {
+        bestD = d;
+        best = i;
+      }
+    });
+    return best;
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const p = toLogicalPoint(e.clientX, e.clientY);
@@ -348,8 +470,18 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
       startWorldX: lonToWorldX(viewLon, zoom),
       startWorldY: latToWorldY(viewLat, zoom),
       moved: false,
+      vertexIndex: areaMode === 'polygon' ? hitVertex(p.x, p.y, p.w, p.h) : -1,
     };
-    setIsDragging(true);
+    setIsDragging(dragStateRef.current.vertexIndex < 0);
+  };
+
+  const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    if (areaMode !== 'polygon') return;
+    const p = toLogicalPoint(e.clientX, e.clientY);
+    if (!p) return;
+    const idx = hitVertex(p.x, p.y, p.w, p.h);
+    if (idx >= 0) setPolyPts((pts) => pts.filter((_, i) => i !== idx));
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -362,7 +494,11 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     if (!st.moved && Math.hypot(dx, dy) > 5) {
       st.moved = true;
     }
-    if (st.moved) {
+    if (st.moved && st.vertexIndex >= 0) {
+      const next = screenToLatLon(p.x, p.y, p.w, p.h);
+      setPolyPts((pts) => pts.map((v, i) => (i === st.vertexIndex ? next : v)));
+      setGenError(null);
+    } else if (st.moved) {
       const nextWX = st.startWorldX - dx;
       const nextWY = st.startWorldY - dy;
       const nextLon = ((worldXToLon(nextWX, zoom) + 540) % 360) - 180;
@@ -378,6 +514,19 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     dragStateRef.current = null;
     setIsDragging(false);
 
+    if (!st.moved && areaMode === 'polygon') {
+      if (st.vertexIndex >= 0) return; // a plain click on a vertex does nothing
+      const p = toLogicalPoint(e.clientX, e.clientY);
+      if (!p) return;
+      if (polyPts.length >= OSM_POLYGON_MAX_VERTICES) {
+        setGenError(`Максимум ${OSM_POLYGON_MAX_VERTICES} точек в контуре.`);
+        return;
+      }
+      setPolyPts((pts) => [...pts, screenToLatLon(p.x, p.y, p.w, p.h)]);
+      setGenError(null);
+      setShowResults(false);
+      return;
+    }
     if (!st.moved) {
       const p = toLogicalPoint(e.clientX, e.clientY);
       if (!p) return;
@@ -410,6 +559,8 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     setPinLon(preset.lon);
     setPinLabel(preset.label);
     setRadiusM(preset.radiusM);
+    if (areaMode === 'polygon') setPolyPts(squareOutline(preset.lat, preset.lon, preset.radiusM));
+    labelAnchorRef.current = { label: preset.label, lat: preset.lat, lon: preset.lon };
     setZoom(15);
     setSaveName(`OSM: ${preset.label}`);
     setShowResults(false);
@@ -443,11 +594,21 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     setPinLat(res.lat);
     setPinLon(res.lon);
     const label = res.name || res.displayName.split(',')[0] || 'Локация';
+    labelAnchorRef.current = { label, lat: res.lat, lon: res.lon };
     setPinLabel(label);
     setSaveName(`OSM: ${label}`);
     setZoom(15);
     setShowResults(false);
     setGenError(null);
+  };
+
+  const switchAreaMode = (mode2: 'square' | 'polygon') => {
+    if (mode2 === areaMode) return;
+    setGenError(null);
+    if (mode2 === 'polygon' && polyPts.length === 0) {
+      setPolyPts(squareOutline(pinLat, pinLon, radiusM));
+    }
+    setAreaMode(mode2);
   };
 
   const handleGenerate = async () => {
@@ -457,11 +618,35 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     setGenProgressText('Подготовка запроса...');
     setGenProgressPct(6);
 
+    let cfgLat = pinLat;
+    let cfgLon = pinLon;
+    let cfgRadius = radiusM;
+    let cfgLabel = pinLabel;
+    let cfgPolygon: OsmLatLon[] | undefined;
+    if (areaMode === 'polygon') {
+      const err = validateOsmPolygon(polyPts);
+      if (err || !polyGeo) {
+        setGenError(err || 'Нарисуйте область: минимум 3 точки.');
+        setGenerating(false);
+        return;
+      }
+      cfgLat = polyGeo.centerLat;
+      cfgLon = polyGeo.centerLon;
+      cfgRadius = polyGeo.radiusM;
+      cfgPolygon = polyPts.map((v) => ({ lat: Number(v.lat.toFixed(6)), lon: Number(v.lon.toFixed(6)) }));
+      const anchor = labelAnchorRef.current;
+      cfgLabel =
+        anchor && distKm(anchor.lat, anchor.lon, cfgLat, cfgLon) < 30
+          ? anchor.label
+          : `Область ${cfgLat.toFixed(3)}, ${cfgLon.toFixed(3)}`;
+    }
+
     const cfg: OsmMapConfig = {
-      lat: pinLat,
-      lon: pinLon,
-      radiusM,
-      label: pinLabel,
+      lat: cfgLat,
+      lon: cfgLon,
+      radiusM: cfgRadius,
+      polygon: cfgPolygon,
+      label: cfgLabel,
       source: mapSource,
       includeBuildings,
       includeFootways,
@@ -478,7 +663,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
       onGenerated({
         config: cfg,
         stats: result.stats,
-        saveName: saveName.trim() || `Карта: ${pinLabel}`,
+        saveName: saveName.trim() || `Карта: ${cfgLabel}`,
         spawnId,
       });
     } catch (err: any) {
@@ -488,7 +673,11 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     }
   };
 
-  const worldSizeKm = ((radiusM * 2) / 1000).toFixed(1);
+  const worldSizeText = polyGeo
+    ? `${(polyGeo.widthM / 1000).toFixed(2)} × ${(polyGeo.heightM / 1000).toFixed(2)} км`
+    : areaMode === 'polygon'
+      ? '—'
+      : `${((radiusM * 2) / 1000).toFixed(1)} × ${((radiusM * 2) / 1000).toFixed(1)} км`;
 
   return (
     <>
@@ -579,10 +768,11 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
             onWheel={handleWheel}
+            onContextMenu={handleContextMenu}
           />
           <div className="osm-map-hud-tl">
             <MapPin size={14} color="#e0ab45" />
-            <span>{fmtCoords(pinLat, pinLon)}</span>
+            <span>{polyGeo ? fmtCoords(polyGeo.centerLat, polyGeo.centerLon) : fmtCoords(pinLat, pinLon)}</span>
             <span className="mut">· Z{zoom}</span>
           </div>
           <div className="osm-map-controls">
@@ -607,15 +797,19 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
               className="osm-zoom-btn"
               aria-label="К выбранной точке"
               onClick={() => {
-                setViewLat(pinLat);
-                setViewLon(pinLon);
+                setViewLat(polyGeo ? polyGeo.centerLat : pinLat);
+                setViewLon(polyGeo ? polyGeo.centerLon : pinLon);
                 setZoom(15);
               }}
             >
               <Crosshair size={16} />
             </button>
           </div>
-          <div className="osm-map-tip">Клик — поставить точку спавна · перетаскивание — сдвиг карты</div>
+          <div className="osm-map-tip">
+            {areaMode === 'polygon'
+              ? 'Клик — добавить точку контура · тяните точку, чтобы сдвинуть · правый клик — удалить точку'
+              : 'Клик — поставить точку спавна · перетаскивание — сдвиг карты'}
+          </div>
           <div className="osm-attrib">© OpenStreetMap · Overture Maps</div>
         </div>
       </div>
@@ -633,7 +827,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
 
         <div className="osm-stat-line">
           <span>Размер сектора</span>
-          <strong>{worldSizeKm} × {worldSizeKm} км</strong>
+          <strong>{worldSizeText}</strong>
         </div>
 
         <div>
@@ -660,27 +854,91 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
         </div>
 
         <div>
-          <div className="lbl">Радиус генерации</div>
+          <div className="lbl">Форма области</div>
           <div className="seg">
-            {RADIUS_OPTIONS.map((o) => (
-              <span
-                key={o.v}
-                role="button"
-                tabIndex={0}
-                className={radiusM === o.v ? 'on' : ''}
-                onClick={() => setRadiusM(o.v)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setRadiusM(o.v);
-                  }
-                }}
-              >
-                {o.label}
-              </span>
-            ))}
+            <span
+              role="button"
+              tabIndex={0}
+              className={areaMode === 'square' ? 'on' : ''}
+              onClick={() => switchAreaMode('square')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  switchAreaMode('square');
+                }
+              }}
+            >
+              <Square size={12} style={{ marginRight: 5, verticalAlign: -1 }} />Квадрат
+            </span>
+            <span
+              role="button"
+              tabIndex={0}
+              className={areaMode === 'polygon' ? 'on' : ''}
+              onClick={() => switchAreaMode('polygon')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  switchAreaMode('polygon');
+                }
+              }}
+            >
+              <Hexagon size={12} style={{ marginRight: 5, verticalAlign: -1 }} />Свой контур
+            </span>
           </div>
         </div>
+
+        {areaMode === 'square' ? (
+          <div>
+            <div className="lbl">Радиус генерации</div>
+            <div className="seg">
+              {RADIUS_OPTIONS.map((o) => (
+                <span
+                  key={o.v}
+                  role="button"
+                  tabIndex={0}
+                  className={radiusM === o.v ? 'on' : ''}
+                  onClick={() => setRadiusM(o.v)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setRadiusM(o.v);
+                    }
+                  }}
+                >
+                  {o.label}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div>
+            <div className="lbl">Контур области</div>
+            <div className="osm-stat-line">
+              <span>Точек: {polyPts.length}</span>
+              <strong>{polyGeo ? `${(polyGeo.areaM2 / 1e6).toFixed(2)} км²` : '—'}</strong>
+            </div>
+            <div className="osm-poly-actions">
+              <button
+                type="button"
+                className="osm-tgl-item"
+                disabled={polyPts.length === 0}
+                onClick={() => setPolyPts((pts) => pts.slice(0, -1))}
+              >
+                <span className="osm-tgl-lbl"><Undo2 size={13} />Отменить точку</span>
+              </button>
+              <button
+                type="button"
+                className="osm-tgl-item"
+                disabled={polyPts.length === 0}
+                onClick={() => setPolyPts([])}
+              >
+                <span className="osm-tgl-lbl"><Trash2 size={13} />Очистить</span>
+              </button>
+            </div>
+            {polyError && polyPts.length > 0 && <div className="osm-poly-hint err">{polyError}</div>}
+            {polyPts.length === 0 && <div className="osm-poly-hint">Ставьте точки на карте по границе нужной области.</div>}
+          </div>
+        )}
 
         <div>
           <div className="lbl">Объекты из открытых карт</div>
@@ -799,7 +1057,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
           type="button"
           className="btn btn-p"
           style={{ width: '100%', height: 48, fontSize: 16 }}
-          disabled={generating}
+          disabled={generating || (areaMode === 'polygon' && Boolean(polyError))}
           onClick={handleGenerate}
         >
           {generating ? (
