@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import { SPEED_KMH_TO_PX_S } from '../vehicleHelpers';
 /**
  * Shared look of the in-game maps (mini-map + full-screen map).
  * Same palette as the main menu: graphite glass, amber accent, Barlow Condensed.
@@ -75,13 +76,15 @@ export const GROUP_LABELS: Record<MapMarkerGroup, string> = {
 /** Fonts used inside canvas text (CSS fonts are loaded globally from index.html). */
 export const MAP_FONT = "'Barlow Condensed','Arial Narrow',sans-serif";
 
+/** Принимает метры. Расстояние в пикселях сначала переведите через pxToMeters(px, world). */
 export function formatDistance(m: number): string {
   if (!isFinite(m)) return '—';
   return m >= 1000 ? (m / 1000).toFixed(1) + ' км' : Math.round(m) + ' м';
 }
 
-export function formatEta(m: number): string {
-  const sec = m / 13.8; // ~50 km/h
+/** ETA в игровом времени при езде ~50 км/ч. Принимает расстояние в пикселях мира, а не в метрах. */
+export function formatEta(px: number): string {
+  const sec = px / (50 * SPEED_KMH_TO_PX_S);
   if (!isFinite(sec)) return '—';
   if (sec < 60) return Math.max(1, Math.round(sec)) + ' сек';
   return '~' + Math.round(sec / 60) + ' мин';

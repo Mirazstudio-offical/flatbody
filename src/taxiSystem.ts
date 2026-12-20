@@ -3,6 +3,7 @@ import { GameWorld, Player, Vector2D, Pedestrian, Vehicle } from './types';
 import { generateWeatherAppropriateAppearance } from './pedestrianSystem';
 import { getOutsideTemperature } from './physics';
 import { calculateGpsRoute, getDistance } from './navigation';
+import { pxToMeters } from './worldScale';
 import { depositChangeToPlayer } from './items';
 import { sound } from './audio';
 
@@ -428,6 +429,9 @@ export class TaxiFleetSystem {
     const namePool = isFemale ? PASSENGER_NAMES_FEMALE : PASSENGER_NAMES_MALE;
     const passengerName = namePool[Math.floor(Math.random() * namePool.length)];
 
+    // Выше расстояние считалось в пикселях мира; для тарифа и экрана нужны метры.
+    estimatedDistance = Math.round(pxToMeters(estimatedDistance, world));
+
     const baseFare = 150; // Базовая подача
     const ratePerKm = 45; // 45 ₽ за км
     const kmDistance = Math.max(0.6, estimatedDistance / 1000);
@@ -684,7 +688,7 @@ export class TaxiFleetSystem {
       const frameDist = Math.hypot(player.x - order.lastVehicleX, player.y - order.lastVehicleY);
       // Filter out teleports or respawns
       if (frameDist > 0.05 && frameDist < 80) {
-        order.distanceDrivenMeters += frameDist;
+        order.distanceDrivenMeters += pxToMeters(frameDist, world);
       }
       order.lastVehicleX = player.x;
       order.lastVehicleY = player.y;

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { pxToMeters } from '../worldScale';
 import {
   X,
   Battery,
@@ -477,7 +478,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
     return pois.map(poi => {
       const dx = poi.x - player.x;
       const dy = poi.y - player.y;
-      const dist = Math.round(Math.sqrt(dx * dx + dy * dy));
+      const dist = Math.round(pxToMeters(Math.sqrt(dx * dx + dy * dy), world));
       return { ...poi, distance: dist };
     }).sort((a, b) => a.distance - b.distance);
   };

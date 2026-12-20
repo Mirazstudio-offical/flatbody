@@ -6,6 +6,7 @@ import { performanceConfig, isMobileOrLowEndDevice } from '../performanceConfig'
 import { MAP_COLORS as C, MAP_FONT, GROUP_COLORS, formatDistance } from '../map/mapTheme';
 import { collectLandmarks } from '../map/landmarks';
 import { hasFlatbodyStatics } from '../worldBounds';
+import { metersPerPx } from '../worldScale';
 import {
   drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals,
   drawRoute, drawDestination, drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, drawPin, type View
@@ -275,7 +276,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
         lastInfo = now;
         const wrap = routeWrapRef.current, txt = routeRef.current;
         if (wrap && txt) {
-          if (dest) { wrap.style.display = 'flex'; txt.textContent = formatDistance(Math.hypot(dest.x - player.x, dest.y - player.y)); }
+          if (dest) { wrap.style.display = 'flex'; txt.textContent = formatDistance(Math.hypot(dest.x - player.x, dest.y - player.y) * metersPerPx(world)); }
           else wrap.style.display = 'none';
         }
       }
@@ -309,7 +310,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
         <div className="mm-head">
           <span className="mm-dot" />
           <span className="mm-title">Карта</span>
-          <span className="mm-range">{range >= 1000 ? (range / 1000).toFixed(1) + ' км' : range + ' м'}</span>
+          <span className="mm-range">{formatDistance(range * metersPerPx(worldRef.current))}</span>
           <button type="button" className="mm-fold" title="Свернуть миникарту" aria-label="Свернуть миникарту" {...tap(() => setCollapsed(true))}>
             <ChevronUp className="w-3.5 h-3.5" />
           </button>

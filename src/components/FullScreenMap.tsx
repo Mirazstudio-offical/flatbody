@@ -12,6 +12,7 @@ import { collectLandmarks, type Landmark, type LandmarkIconKey } from '../map/la
 import {
   MAP_COLORS as C, MAP_FONT, GROUP_COLORS, GROUP_LABELS, formatDistance, formatEta, type MapMarkerGroup
 } from '../map/mapTheme';
+import { metersPerPx } from '../worldScale';
 import {
   drawTerrain, drawRoads, drawRails, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
   drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, remotePlayerMapPos, drawPin, type View
@@ -285,10 +286,11 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
       // scale bar + zoom readout (DOM, ~5 Hz)
       if (now - lastHud > 180) {
         lastHud = now;
-        const target2 = 110 * px;
+        const mpx = metersPerPx(world);
+        const target2 = 110 * px * mpx; // длина линейки в метрах
         const p10 = Math.pow(10, Math.floor(Math.log10(target2)));
         const nice = [1, 2, 5, 10].map(m => m * p10).find(s => s >= target2 * 0.7) || p10;
-        if (scaleBarRef.current) scaleBarRef.current.style.width = Math.round(nice * z) + 'px';
+        if (scaleBarRef.current) scaleBarRef.current.style.width = Math.round((nice / mpx) * z) + 'px';
         if (scaleRef.current) scaleRef.current.textContent = nice >= 1000 ? nice / 1000 + ' км' : nice + ' м';
       }
     };
@@ -423,6 +425,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
   const selX = selected ? (selected.kind === 'poi' ? selected.lm.x : selected.x) : 0;
   const selY = selected ? (selected.kind === 'poi' ? selected.lm.y : selected.y) : 0;
   const selName = selected ? (selected.kind === 'poi' ? selected.lm.nameRu : 'Метка на карте') : '';
+  const mpp = metersPerPx(world);
   const selDist = selected ? Math.hypot(selX - player.x, selY - player.y) : 0;
 
   const route = () => {
@@ -504,7 +507,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
                     <button key={m.id} type="button" className="row" onClick={() => pick(m)}>
                       <span className="ic" style={{ background: GROUP_COLORS[m.group] }}>{React.createElement(ICONS[m.iconKey], { className: 'ic-i' })}</span>
                       <span className="tx"><div className="nm">{m.nameRu}</div><div className="ds">{m.description}</div></span>
-                      <span className="dist">{formatDistance(d)}</span>
+                      <span className="dist">{formatDistance(d * mpp)}</span>
                     </button>
                   ))}
             </div>
@@ -514,7 +517,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
           <div className="chip fm-gps">
             <Navigation size={18} color="#e0ab45" />
             <b>{dest.name || 'Маршрут'}</b>
-            <small>{formatDistance(dDist)} · {formatEta(dDist)}</small>
+            <small>{formatDistance(dDist * mpp)} · {formatEta(dDist)}</small>
             <button type="button" className="x" onClick={() => onSetGpsTarget(null)} aria-label="Сбросить маршрут" title="Сбросить маршрут"><X size={16} /></button>
           </div>
         )}
@@ -531,9 +534,9 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
             {selected.kind === 'poi'
               ? <p>{selected.lm.description}</p>
               : <p>X {selX} · Y {selY}</p>}
-            <div className="fm-meta">{formatDistance(selDist)} · {formatEta(selDist)}</div>
+            <div className="fm-meta">{formatDistance(selDist * mpp)} · {formatEta(selDist)}</div>
             <div className="fm-stats">
-              <div><div className="stat-n">{formatDistance(selDist)}</div><div className="stat-l">Расстояние</div></div>
+              <div><div className="stat-n">{formatDistance(selDist * mpp)}</div><div className="stat-l">Расстояние</div></div>
               <div><div className="stat-n">{formatEta(selDist)}</div><div className="stat-l">В пути</div></div>
             </div>
             <div className="fm-acts">
@@ -556,7 +559,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
             <button key={m.id} type="button" className={'row' + (selected?.kind === 'poi' && selected.lm.id === m.id ? ' row-on' : '')} onClick={() => pick(m)}>
               <span className="ic" style={{ background: GROUP_COLORS[m.group] }}>{React.createElement(ICONS[m.iconKey], { className: 'ic-i' })}</span>
               <span className="tx"><div className="nm">{m.nameRu}</div><div className="ds">{m.description}</div></span>
-              <span className="dist">{formatDistance(d)}</span>
+              <span className="dist">{formatDistance(d * mpp)}</span>
             </button>
           ))}
         </div>

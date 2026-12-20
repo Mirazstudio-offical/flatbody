@@ -16,9 +16,10 @@ import type {
   Vector2D,
 } from './types';
 import { NEUTRAL_FEATURES } from './mapFeatures';
+import { OSM_PX_PER_METER } from './worldScale';
 
 export const OSM_MAP_ID = 'osm_experimental';
-const PX_PER_METER = 10;
+const PX_PER_METER = OSM_PX_PER_METER;
 const WORLD_MARGIN_PX = 600;
 const OSM_CACHE_DB = 'FlatbodyOsmDB';
 const OSM_CACHE_STORE = 'worlds';
@@ -3627,6 +3628,7 @@ function convertOverpassToWorld(
   // crossingPts are consumed above during crosswalk generation
 
   const world: GameWorld = {
+    metersPerPx: 1 / PX_PER_METER,
     features: {
       ...NEUTRAL_FEATURES,
       bounds: { minX: 0, minY: 0 },
