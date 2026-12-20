@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
-  X, Search, Plus, Minus, LocateFixed, Navigation, Zap, Layers, List, Car, HeartPulse, Shield, Flame, ShoppingBag,
+  X, Search, Plus, Minus, LocateFixed, Navigation, Zap, Droplets, Layers, List, Car, HeartPulse, Shield, Flame, ShoppingBag,
   Wrench, Fuel, Utensils, Pill, TreePine, Mountain, Truck, Building2, TrainTrack, MapPin, Map as MapIcon, ChevronDown
 } from 'lucide-react';
 import type { Camera, GameWorld, Player } from '../types';
@@ -14,7 +14,7 @@ import {
 } from '../map/mapTheme';
 import { metersPerPx } from '../worldScale';
 import {
-  drawTerrain, drawRoads, drawRails, drawPowerLines, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
+  drawTerrain, drawRoads, drawRails, drawPowerLines, drawWaterPipelines, drawBuildings, drawParkings, drawSignals, drawRoute, drawDestination,
   drawTraffic, drawPedestrians, drawPlayer, playerMapAngle, drawRemotePlayers, remotePlayerMapPos, drawPin, type View
 } from '../map/mapDraw';
 import { getWorldBounds } from '../worldBounds';
@@ -42,7 +42,7 @@ type Filter = MapMarkerGroup | 'all';
 
 const ICONS: Record<LandmarkIconKey, React.ComponentType<{ className?: string }>> = {
   car: Car, hospital: HeartPulse, police: Shield, fire: Flame, mall: ShoppingBag, garage: Wrench, fuel: Fuel, food: Utensils,
-  pharmacy: Pill, nature: TreePine, mountain: Mountain, industrial: Truck, agency: Building2, train: TrainTrack, power: Zap, spawn: MapPin
+  pharmacy: Pill, nature: TreePine, mountain: Mountain, industrial: Truck, agency: Building2, train: TrainTrack, power: Zap, water: Droplets, spawn: MapPin
 };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -202,6 +202,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
       drawRails(ctx, world, view_, px);
       drawParkings(ctx, world, view_, px, z > 0.3);
       drawBuildings(ctx, world, view_, px);
+      drawWaterPipelines(ctx, world, view_, px);
       drawPowerLines(ctx, world, view_, px);
       if (z > 0.12) drawSignals(ctx, world, view_, px);
       drawRoute(ctx, world, px, time);

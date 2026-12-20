@@ -18,7 +18,8 @@ import {
   ParkingSpot,
   Particle,
   Season,
-  RoadSegment
+  RoadSegment,
+  WaterPipeline
 } from './types';
 
 import {
@@ -1925,6 +1926,9 @@ export class GameRenderer {
     // 8c. Dropped / Collectible Ground Items
     this.renderGroundItems(world.groundItems, player, minX, minY, maxX, maxY);
 
+    // 8d. Surface Water & Heat Supply Pipelines (underneath road vehicles & overhead spans)
+    this.renderWaterPipelines(world, minX, minY, maxX, maxY, nightAlpha, 'ground');
+
     // 9. Ground-level Props (Benches, Hydrants, Kiosks, Cones, Trash Cans, Mailboxes, and BROKEN lampposts!)
     this.renderGroundProps(vpProps, minX, minY, maxX, maxY);
 
@@ -2050,9 +2054,10 @@ export class GameRenderer {
     // 16b. Tall Intact Props (Intact trees, and intact lampposts!)
     this.renderTreesAndTallProps(vpTrees, vpProps, minX, minY, maxX, maxY, nightAlpha, world.calendar?.season, world);
 
-    // 16b2. Overhead Sagging Electrical Wires (СИП between poles and garage roofs) & High-Voltage Power Lines (ЛЭП)
+    // 16b2. Overhead Sagging Electrical Wires (СИП between poles and garage roofs), High-Voltage Power Lines (ЛЭП) & Overhead Water/Heat Pipe Bridges
     GarageCooperativeRenderer.renderOverheadWires(this.ctx, world, minX, minY, maxX, maxY);
     this.renderOverheadPowerLines(world, minX, minY, maxX, maxY, nightAlpha);
+    this.renderWaterPipelines(world, minX, minY, maxX, maxY, nightAlpha, 'overhead');
 
     // 16b3. Overhead Railway Electrification Catenary & Cantilevers
     RailwayRenderer.renderOverheadCatenary(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
@@ -5578,6 +5583,13 @@ export class GameRenderer {
           ctx.lineWidth = 1.5;
           ctx.stroke();
           break;
+        case 'water_works':
+          ctx.fillStyle = a.color || 'rgba(56, 84, 96, 0.70)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(14, 165, 233, 0.55)';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          break;
       }
     }
     ctx.restore();
@@ -8256,6 +8268,260 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  /**
+   * Renders multi-pipe municipal/industrial water & heat pipelines:
+   * - 'ground': overground concrete-sleeper surface runs + subtle buried-route concrete inspection strips
+   * - 'overhead': elevated road-crossing pipe bridges with long cast shadows, П-expansion loops, bolted flanges & ГОСТ color rings
+   */
+  private renderWaterPipelines(
+    world: GameWorld,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+    nightAlpha: number,
+    pass: 'ground' | 'overhead'
+  ) {
+    const pipes = world.waterPipelines;
+    if (!pipes || pipes.length === 0) return;
+    const ctx = this.ctx;
+    const pad = 90;
+    const vMinX = minX - pad;
+    const vMaxX = maxX + pad;
+    const vMinY = minY - pad;
+    const vMaxY = maxY + pad;
+
+    const sunState = getCurrentSunShadowState();
+    const shScale = pass === 'overhead' ? 16 : 5;
+    const shDx = sunState.sunDirX * shScale;
+    const shDy = sunState.sunDirY * shScale;
+    const isNight = nightAlpha > 0.35;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const getSubstanceColors = (sub: WaterPipeline['substance']) => {
+      switch (sub) {
+        case 'hot_water':
+        case 'steam':
+          return {
+            shell: isNight ? '#7c8591' : '#b8c2cc',
+            band: sub === 'steam' ? '#f97316' : '#ea580c',
+            sheen: 'rgba(255, 255, 255, 0.42)',
+            rim: 'rgba(30, 41, 59, 0.48)',
+          };
+        case 'coolant':
+          return {
+            shell: isNight ? '#64748b' : '#94a3b8',
+            band: '#0d9488',
+            sheen: 'rgba(255, 255, 255, 0.40)',
+            rim: 'rgba(15, 23, 42, 0.46)',
+          };
+        case 'sewage':
+          return {
+            shell: isNight ? '#3f3f46' : '#57534e',
+            band: '#854d0e',
+            sheen: 'rgba(214, 211, 209, 0.24)',
+            rim: 'rgba(12, 10, 9, 0.55)',
+          };
+        default:
+          return {
+            shell: isNight ? '#4b6584' : '#7a95b0',
+            band: '#0284c7',
+            sheen: 'rgba(224, 242, 254, 0.42)',
+            rim: 'rgba(15, 23, 42, 0.48)',
+          };
+      }
+    };
+
+    for (let i = 0; i < pipes.length; i++) {
+      const wp = pipes[i];
+      const isOverhead = wp.kind === 'overhead';
+      if (pass === 'overhead' ? !isOverhead : isOverhead) continue;
+
+      const pts = wp.points;
+      if (!pts || pts.length < 2) continue;
+
+      let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity, pMaxY = -Infinity;
+      for (let j = 0; j < pts.length; j++) {
+        const p = pts[j];
+        if (p.x < pMinX) pMinX = p.x;
+        if (p.x > pMaxX) pMaxX = p.x;
+        if (p.y < pMinY) pMinY = p.y;
+        if (p.y > pMaxY) pMaxY = p.y;
+      }
+      if (pMaxX < vMinX || pMinX > vMaxX || pMaxY < vMinY || pMinY > vMaxY) continue;
+
+      const cols = getSubstanceColors(wp.substance);
+      const count = Math.max(1, Math.min(3, wp.pipeCount ?? (wp.substance === 'hot_water' ? 2 : 1)));
+      const pipeD = Math.max(3.2, Math.min(8.5, wp.diameterPx ?? 4.8));
+      const spacing = pipeD + 2.4;
+      const totalSpread = (count - 1) * spacing;
+
+      if (wp.kind === 'underground') {
+        // Subtle buried pipeline inspection trace: faint utility marker dashes + valve stem dots
+        ctx.strokeStyle = isNight ? 'rgba(56, 189, 248, 0.14)' : 'rgba(14, 116, 144, 0.16)';
+        ctx.lineWidth = Math.max(2.0, pipeD * 0.55);
+        ctx.setLineDash([12, 18]);
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        continue;
+      }
+
+      const offsets: number[] = [];
+      for (let k = 0; k < count; k++) {
+        offsets.push(-totalSpread * 0.5 + k * spacing);
+      }
+
+      // Build per-segment geometry with optional П-shaped thermal expansion loop on straight long spans
+      const tracePipeRun = (offX: number, offY: number, lateralOff: number, drawExpansionLoops: boolean) => {
+        ctx.beginPath();
+        for (let j = 1; j < pts.length; j++) {
+          const a = pts[j - 1];
+          const b = pts[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const len = Math.hypot(dx, dy);
+          if (len < 1) continue;
+          const ux = dx / len;
+          const uy = dy / len;
+          const nx = -uy;
+          const ny = ux;
+          const ax = a.x + nx * lateralOff + offX;
+          const ay = a.y + ny * lateralOff + offY;
+          const bx = b.x + nx * lateralOff + offX;
+          const by = b.y + ny * lateralOff + offY;
+
+          if (j === 1) ctx.moveTo(ax, ay);
+          else ctx.lineTo(ax, ay);
+
+          if (drawExpansionLoops && len > 240 && !isOverhead && wp.substance === 'hot_water') {
+            const loopHalfW = 14;
+            const loopDepth = 15;
+            const mid = len * 0.5;
+            const p1x = ax + ux * (mid - loopHalfW);
+            const p1y = ay + uy * (mid - loopHalfW);
+            const p2x = p1x + nx * loopDepth;
+            const p2y = p1y + ny * loopDepth;
+            const p4x = ax + ux * (mid + loopHalfW);
+            const p4y = ay + uy * (mid + loopHalfW);
+            const p3x = p4x + nx * loopDepth;
+            const p3y = p4y + ny * loopDepth;
+            ctx.lineTo(p1x, p1y);
+            ctx.lineTo(p2x, p2y);
+            ctx.lineTo(p3x, p3y);
+            ctx.lineTo(p4x, p4y);
+          }
+          ctx.lineTo(bx, by);
+        }
+        ctx.stroke();
+      };
+
+      // 1. Overhead structural cross-ties every ~56px before pipe cylinders
+      if (isOverhead && count >= 1) {
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        for (let j = 1; j < pts.length; j++) {
+          const a = pts[j - 1];
+          const b = pts[j];
+          const len = Math.hypot(b.x - a.x, b.y - a.y);
+          if (len < 12) continue;
+          const nx = -(b.y - a.y) / len;
+          const ny = (b.x - a.x) / len;
+          const hw = totalSpread * 0.5 + pipeD * 0.9;
+          const steps = Math.max(1, Math.floor(len / 56));
+          for (let s = 1; s <= steps; s++) {
+            const t = s / (steps + 1);
+            const cx = a.x + (b.x - a.x) * t;
+            const cy = a.y + (b.y - a.y) * t;
+            ctx.moveTo(cx - nx * hw, cy - ny * hw);
+            ctx.lineTo(cx + nx * hw, cy + ny * hw);
+          }
+        }
+        ctx.stroke();
+      }
+
+      // 2. Ground cast sun shadows
+      ctx.strokeStyle = isOverhead ? 'rgba(0, 0, 0, 0.24)' : 'rgba(0, 0, 0, 0.28)';
+      ctx.lineWidth = pipeD + 1.2;
+      for (const off of offsets) tracePipeRun(shDx, shDy, off, true);
+
+      // 3. Outer dark rim (underside curvature)
+      ctx.strokeStyle = cols.rim;
+      ctx.lineWidth = pipeD + 1.6;
+      for (const off of offsets) tracePipeRun(0, 0, off, true);
+
+      // 4. Cylindrical metallic / insulated aluminum cladding shell
+      ctx.strokeStyle = cols.shell;
+      ctx.lineWidth = pipeD;
+      for (const off of offsets) tracePipeRun(0, 0, off, true);
+
+      // 5. Crisp upper-edge specular reflection along pipe curvature
+      ctx.strokeStyle = cols.sheen;
+      ctx.lineWidth = Math.max(1.0, pipeD * 0.28);
+      for (const off of offsets) tracePipeRun(-0.7, -0.7, off, true);
+
+      // 6. Bolted flanged collars & ГОСТ identification bands along straight segments
+      for (let j = 1; j < pts.length; j++) {
+        const a = pts[j - 1];
+        const b = pts[j];
+        if (Math.max(a.x, b.x) < vMinX || Math.min(a.x, b.x) > vMaxX || Math.max(a.y, b.y) < vMinY || Math.min(a.y, b.y) > vMaxY) {
+          continue;
+        }
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 16) continue;
+        const ang = Math.atan2(dy, dx);
+        const step = 48;
+        let idx = 0;
+        for (let d = 24; d < len - 10; d += step, idx++) {
+          const fx = a.x + (dx / len) * d;
+          const fy = a.y + (dy / len) * d;
+          ctx.save();
+          ctx.translate(fx, fy);
+          ctx.rotate(ang);
+          for (const off of offsets) {
+            // Bolted flange coupling
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(-1.3, off - pipeD * 0.65, 2.6, pipeD * 1.3);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(-0.5, off - pipeD * 0.52, 1.0, pipeD * 1.04);
+
+            // Periodic ГОСТ identification color band + flow arrow
+            if (idx % 2 === 0 && d + 12 < len) {
+              ctx.fillStyle = cols.band;
+              ctx.fillRect(6, off - pipeD * 0.5, 6.5, pipeD);
+            }
+          }
+          ctx.restore();
+        }
+      }
+
+      // 7. Elbow corner joint sleeves at interior vertices
+      if (pts.length > 2) {
+        ctx.fillStyle = cols.band;
+        for (let j = 1; j < pts.length - 1; j++) {
+          const p = pts[j];
+          if (p.x < vMinX || p.x > vMaxX || p.y < vMinY || p.y > vMaxY) continue;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, pipeD * 0.62, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
   private renderTallLampProps(
     props: StreetProp[],
     minX: number, minY: number, maxX: number, maxY: number,
@@ -8281,7 +8547,7 @@ export class GameRenderer {
     for (const prop of props) {
       if (!isTallLampOrCameraProp(prop) || prop.isBroken) continue;
       if ((pass === 'under') !== under.has(prop)) continue;
-      const cullPad = prop.type === 'wind_turbine' ? 120 : prop.type === 'power_pylon_hv' ? 64 : 42;
+      const cullPad = prop.type === 'wind_turbine' ? 120 : prop.type === 'water_tower' ? 70 : prop.type === 'power_pylon_hv' ? 64 : 42;
       if (prop.x < minX - cullPad || prop.x > maxX + cullPad || prop.y < minY - cullPad || prop.y > maxY + cullPad) continue;
 
       const emission = isStreetLampProp(prop)

@@ -1917,6 +1917,10 @@ export interface StreetProp {
     | 'industrial_sign'
     | 'industrial_pipe'
     | 'industrial_gate'
+    | 'water_tower'
+    | 'pipeline_support'
+    | 'pipeline_valve'
+    | 'water_standpipe'
     | 'fence_wood_vertical'
     | 'fence_metal_vertical'
     | 'wicket_gate'
@@ -1980,6 +1984,8 @@ export interface StreetProp {
   hasSpeaker?: boolean;             // Public address horn speaker (ГОЧС) on pole
   hasWarningSign?: boolean;         // Yellow high-voltage warning triangle plaque
   voltageKv?: number;               // Nominal line or equipment voltage in kV (e.g. 0.4, 10, 110, 220)
+  pipelineSubstance?: 'water' | 'hot_water' | 'sewage' | 'coolant' | 'steam';
+  pipeSpanWidth?: number;           // Half-span / width for overhead pipe portal supports (px)
   wearLevel?: number;               // 0.0 (factory new) to 1.0 (weathered/rusted/chipped)
   lampFault?: 'none' | 'flicker' | 'dim' | 'dead';
 
@@ -4644,7 +4650,8 @@ export interface MapPolygonArea {
     | 'pitch'
     | 'cemetery'
     | 'substation'
-    | 'solar_farm';
+    | 'solar_farm'
+    | 'water_works';
   polygon: Vector2D[];
   name?: string;
   color?: string;
@@ -4661,6 +4668,16 @@ export interface PowerLine {
   voltageKv?: number;
   cables?: number;
   circuits?: number;
+  name?: string;
+}
+
+export interface WaterPipeline {
+  id: string;
+  points: Vector2D[];
+  kind: 'overground' | 'overhead' | 'underground';
+  substance: 'water' | 'hot_water' | 'sewage' | 'coolant' | 'steam';
+  diameterPx?: number;
+  pipeCount?: number;
   name?: string;
 }
 
@@ -4714,6 +4731,7 @@ export interface GameWorld {
   props: StreetProp[];
   mapAreas?: MapPolygonArea[];
   powerLines?: PowerLine[];
+  waterPipelines?: WaterPipeline[];
   guardrails?: GuardrailSegment[];
   vehicles: Vehicle[];
   pedestrians: Pedestrian[];

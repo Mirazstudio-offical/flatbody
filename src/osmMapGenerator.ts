@@ -18,6 +18,7 @@ import type {
   TrafficLightPhase,
   Tree,
   Vector2D,
+  WaterPipeline,
 } from './types';
 import { NEUTRAL_FEATURES } from './mapFeatures';
 import { OSM_PX_PER_METER } from './worldScale';
@@ -370,7 +371,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v11',
+    'osm_v12',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -592,9 +593,11 @@ async function fetchSingleBboxElements(
   way["waterway"~"^(river|riverbank|canal|stream)$"](${bbox});
   way["barrier"~"^(guard_rail|wall|retaining_wall|fence)$"](${bbox});
   way["power"~"^(line|minor_line|substation|transformer|plant|generator)$"](${bbox});
+  way["man_made"~"^(pipeline|water_works|pumping_station|storage_tank|reservoir_covered|water_tower|wastewater_plant)$"](${bbox});
   relation["building"]["type"="multipolygon"](${bbox});
   relation["natural"="water"]["type"="multipolygon"](${bbox});
   relation["power"~"^(substation|plant|generator)$"]["type"="multipolygon"](${bbox});
+  relation["man_made"~"^(water_works|pumping_station|reservoir_covered|wastewater_plant)$"]["type"="multipolygon"](${bbox});
   relation["amenity"~"^(parking|fountain)$"]["type"="multipolygon"](${bbox});
   relation["leisure"~"^(park|garden|playground|pitch|stadium|sports_centre)$"]["type"="multipolygon"](${bbox});
   relation["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments|industrial|commercial|retail|residential|construction|basin|reservoir)$"]["type"="multipolygon"](${bbox});
@@ -605,7 +608,9 @@ async function fetchSingleBboxElements(
   node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
   node["railway"="level_crossing"](${bbox});
   node["power"~"^(tower|pole|portal|transformer|substation|generator)$"](${bbox});
-  node["amenity"~"^(bench|waste_basket|post_box|fountain|hospital|pharmacy|cafe|fast_food|restaurant|fuel|school|kindergarten|police|fire_station)$"](${bbox});
+  node["man_made"~"^(manhole|water_tower|water_tap|water_well|pumping_station|water_works)$"](${bbox});
+  node["pipeline"~"^(valve|substation)$"](${bbox});
+  node["amenity"~"^(bench|waste_basket|post_box|fountain|hospital|pharmacy|cafe|fast_food|restaurant|fuel|school|kindergarten|police|fire_station|water_point|drinking_water)$"](${bbox});
   node["emergency"="fire_hydrant"](${bbox});
   node["barrier"="bollard"](${bbox});
   node["shop"~"^(supermarket|convenience|bakery|car_repair|electronics|sports)$"](${bbox});
@@ -882,6 +887,12 @@ function expandBuildingRelations(elements: OverpassElement[]): OverpassElement[]
       tags.amenity === 'parking' ||
       tags.amenity === 'fountain' ||
       tags.railway === 'platform' ||
+      tags.man_made === 'water_works' ||
+      tags.man_made === 'pumping_station' ||
+      tags.man_made === 'reservoir_covered' ||
+      tags.man_made === 'wastewater_plant' ||
+      tags.power === 'substation' ||
+      tags.power === 'plant' ||
       (tags.highway === 'pedestrian' && tags.area === 'yes') ||
       Boolean(tags.leisure || tags.landuse || tags.natural);
     if ((!isBld && !isWater && !isAreaRelation) || !Array.isArray(el.members)) continue;
@@ -2269,6 +2280,9 @@ export function convertOverpassToWorld(
   const powerLineWays: OverpassElement[] = [];
   const powerAreaWays: OverpassElement[] = [];
   const powerNodes: Array<{ id: number; pt: Vector2D; tags: Record<string, string> }> = [];
+  const waterPipelineWays: OverpassElement[] = [];
+  const waterFacilityWays: OverpassElement[] = [];
+  const waterFacilityNodes: Array<{ id: number; pt: Vector2D; tags: Record<string, string> }> = [];
   const trafficSignalPts: Vector2D[] = [];
   const crossingPts: Vector2D[] = [];
   const rawProps: { pt: Vector2D; tags: Record<string, string> }[] = [];
@@ -2284,6 +2298,11 @@ export function convertOverpassToWorld(
         tags.location === 'underground' ||
         tags.indoor === 'yes' ||
         (Number.isFinite(layerNum) && layerNum < 0 && tags.building !== 'yes');
+
+      if (tags.man_made === 'pipeline') {
+        waterPipelineWays.push(el);
+        continue;
+      }
 
       if (tags.highway === 'pedestrian' && tags.area === 'yes') {
         if (!isUnderground) landZoneWays.push(el);
@@ -2341,6 +2360,15 @@ export function convertOverpassToWorld(
           (tags['generator:source'] === 'solar' || tags['plant:source'] === 'solar'))
       ) {
         if (!isUnderground) powerAreaWays.push(el);
+      } else if (
+        tags.man_made === 'water_works' ||
+        tags.man_made === 'pumping_station' ||
+        tags.man_made === 'reservoir_covered' ||
+        tags.man_made === 'storage_tank' ||
+        tags.man_made === 'wastewater_plant' ||
+        tags.man_made === 'water_tower'
+      ) {
+        if (!isUnderground) waterFacilityWays.push(el);
       } else if (
         tags.natural === 'water' ||
         tags.waterway === 'riverbank' ||
@@ -2417,6 +2445,18 @@ export function convertOverpassToWorld(
       ) {
         powerNodes.push({ id: el.id, pt, tags });
       } else if (
+        tags.man_made === 'manhole' ||
+        tags.man_made === 'water_tower' ||
+        tags.man_made === 'pumping_station' ||
+        tags.man_made === 'water_works' ||
+        tags.man_made === 'water_tap' ||
+        tags.man_made === 'water_well' ||
+        tags.pipeline === 'valve' ||
+        tags.amenity === 'water_point' ||
+        tags.amenity === 'drinking_water'
+      ) {
+        waterFacilityNodes.push({ id: el.id, pt, tags });
+      } else if (
         tags.highway === 'street_lamp' ||
         tags.highway === 'bus_stop' ||
         tags.amenity === 'bench' ||
@@ -2444,6 +2484,15 @@ export function convertOverpassToWorld(
         else if (amenity === 'cafe' || amenity === 'restaurant' || amenity === 'fast_food') { iconKey = 'food'; category = 'shops'; badgeColor = '#f59e0b'; }
         else if (shop === 'supermarket' || shop === 'convenience') { iconKey = 'mall'; category = 'shops'; badgeColor = '#a855f7'; }
         else if (tags.power === 'substation' || tags.power === 'plant') { iconKey = 'power'; category = 'services'; badgeColor = '#eab308'; }
+        else if (
+          tags.man_made === 'water_works' ||
+          tags.man_made === 'pumping_station' ||
+          tags.man_made === 'water_tower'
+        ) {
+          iconKey = 'water';
+          category = 'services';
+          badgeColor = '#0ea5e9';
+        }
         if (iconKey) {
           minimapMarkers.push({
             id: `osm_poi_${el.id}`,
@@ -3959,6 +4008,7 @@ export function convertOverpassToWorld(
     construction: 4,
     substation: 4,
     solar_farm: 4,
+    water_works: 4,
     cemetery: 5,
     grass: 6,
     forest: 7,
@@ -4110,6 +4160,80 @@ export function convertOverpassToWorld(
         iconKey: 'power',
         category: 'services',
         badgeColor: '#eab308',
+      });
+    }
+  }
+  const NON_WATER_PIPE_SUB = new Set([
+    'gas', 'natural_gas', 'oil', 'fuel', 'petroleum', 'lpg', 'lng', 'cng',
+    'hydrogen', 'nitrogen', 'oxygen', 'chemical', 'ammonia', 'chlorine',
+    'slurry', 'compressed_air', 'brine', 'heat_pump_brine',
+  ]);
+  const waterAreaPolys: Array<{
+    id: number;
+    manMade: string;
+    poly: Vector2D[];
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+    cx: number;
+    cy: number;
+    name?: string;
+  }> = [];
+  const waterWayTankSpots: Array<{ id: number; x: number; y: number; kind: 'water_tower' | 'silo_tank'; r: number; name?: string }> = [];
+  for (const wfw of waterFacilityWays) {
+    const t = wfw.tags || {};
+    const rawSub = (t.substance || t.content || '').toLowerCase();
+    if (rawSub && NON_WATER_PIPE_SUB.has(rawSub)) continue;
+    const rawPts = (wfw.geometry || []).map((g) => project(g.lat, g.lon));
+    if (rawPts.length < 3) continue;
+    const poly = normalizePolygonCW(rawPts);
+    if (poly.length < 3 || Math.abs(polygonSignedArea(poly)) < 80) continue;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, sx = 0, sy = 0;
+    for (const p of poly) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+      sx += p.x;
+      sy += p.y;
+    }
+    const cx = sx / poly.length;
+    const cy = sy / poly.length;
+    const span = Math.max(maxX - minX, maxY - minY);
+    const areaName = t['name:ru'] || t.name;
+    const mm = t.man_made || 'water_works';
+    if (mm === 'water_tower' && span < 90) {
+      waterWayTankSpots.push({ id: wfw.id, x: cx, y: cy, kind: 'water_tower', r: span * 0.5, name: areaName });
+      continue;
+    }
+    if ((mm === 'storage_tank' || mm === 'reservoir_covered') && span < 78) {
+      waterWayTankSpots.push({ id: wfw.id, x: cx, y: cy, kind: 'silo_tank', r: span * 0.5, name: areaName });
+      continue;
+    }
+    if (mapAreas.length >= maxAreas) continue;
+    pushMapArea(`osm_ww_${wfw.id}`, 'water_works', poly, areaName);
+    waterAreaPolys.push({
+      id: wfw.id,
+      manMade: mm,
+      poly,
+      minX,
+      minY,
+      maxX,
+      maxY,
+      cx,
+      cy,
+      name: areaName,
+    });
+    if (areaName && minimapMarkers.length < Math.min(220, Math.round(56 * Math.sqrt(capScale)))) {
+      minimapMarkers.push({
+        id: `osm_wwm_${wfw.id}`,
+        nameRu: areaName,
+        x: Math.round(cx),
+        y: Math.round(cy),
+        iconKey: 'water',
+        category: 'services',
+        badgeColor: '#0ea5e9',
       });
     }
   }
@@ -5075,6 +5199,455 @@ export function convertOverpassToWorld(
     }
   }
 
+  // 7f. Coherent Water Pipelines & Hydraulic Infrastructure (Overground/Overhead bridges, underground manholes, valves, water towers & standpipes)
+  const waterPipelines: WaterPipeline[] = [];
+  const maxWaterPipes = Math.round(280 * capScale);
+  const waterPropCap = Math.round(2150 * capScale);
+
+  const classifyPipeSubstance = (tags: Record<string, string>): WaterPipeline['substance'] | null => {
+    const raw = (tags.substance || tags.content || tags.utility || '').toLowerCase();
+    if (raw && NON_WATER_PIPE_SUB.has(raw)) return null;
+    if (raw === 'hot_water' || raw === 'heating' || raw === 'district_heating') return 'hot_water';
+    if (raw === 'steam') return 'steam';
+    if (raw === 'sewage' || raw === 'wastewater' || raw === 'drainage' || raw === 'rainwater') {
+      return raw === 'rainwater' ? 'water' : 'sewage';
+    }
+    if (raw === 'coolant') return 'coolant';
+    return 'water';
+  };
+
+  const parsePipeDiameterPx = (raw?: string): number | undefined => {
+    if (!raw) return undefined;
+    const tok = String(raw).split(/[;,\s]+/)[0]?.replace(/[^\d.]/g, '');
+    if (!tok) return undefined;
+    const val = parseFloat(tok);
+    if (!Number.isFinite(val) || val <= 0) return undefined;
+    const meters = val >= 25 ? val / 1000 : val;
+    return Math.round(Math.max(3.2, Math.min(9.5, meters * PX_PER_METER * 0.65)) * 10) / 10;
+  };
+
+  const placedPipePropsGrid = new Map<string, Vector2D[]>();
+  const hasNearWaterProp = (x: number, y: number, minD: number): boolean => {
+    const cell = 56;
+    const cx = Math.floor(x / cell);
+    const cy = Math.floor(y / cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const arr = placedPipePropsGrid.get(`${cx + dx}_${cy + dy}`);
+        if (!arr) continue;
+        if (arr.some((p) => Math.hypot(p.x - x, p.y - y) < minD)) return true;
+      }
+    }
+    return false;
+  };
+  const regWaterProp = (x: number, y: number) => {
+    const cell = 56;
+    const k = `${Math.floor(x / cell)}_${Math.floor(y / cell)}`;
+    let arr = placedPipePropsGrid.get(k);
+    if (!arr) { arr = []; placedPipePropsGrid.set(k, arr); }
+    arr.push({ x, y });
+  };
+  for (const p of props) {
+    if (p.type === 'manhole' || p.type === 'drain_grate' || p.type === 'hydrant') {
+      regWaterProp(p.x, p.y);
+    }
+  }
+
+  const pushPipeSupport = (id: string, x: number, y: number, angle: number, sub: WaterPipeline['substance'], isOverheadPortal: boolean) => {
+    if (props.length >= waterPropCap) return;
+    if (!insideArea(x, y)) return;
+    if (buildingIndex.overlapsPoint(x, y, 6)) return;
+    if (overlapsRoad(x - 4, y - 4, 8, 8, 3)) return;
+    if (hasNearWaterProp(x, y, isOverheadPortal ? 18 : 34)) return;
+    props.push({
+      id,
+      x: Math.round(x),
+      y: Math.round(y),
+      type: 'pipeline_support',
+      angle,
+      pipelineSubstance: sub,
+      variant: isOverheadPortal ? 1 : 0,
+    });
+    regWaterProp(x, y);
+  };
+
+  for (const wpw of waterPipelineWays) {
+    if (waterPipelines.length >= maxWaterPipes) break;
+    const tags = wpw.tags || {};
+    const substance = classifyPipeSubstance(tags);
+    if (!substance) continue;
+
+    let pts = (wpw.geometry || []).map((g) => project(g.lat, g.lon));
+    pts = pts.filter((p) => p.x >= 40 && p.x <= worldW - 40 && p.y >= 40 && p.y <= worldH - 40);
+    pts = dedupeConsecutive(simplifyPolyline(pts, 2.5), 10);
+    if (pts.length < 2 || polylineLength(pts) < 18) continue;
+
+    const layerNum = parseFloat(tags.layer || '0');
+    const loc = (tags.location || '').toLowerCase();
+    const rawKind: WaterPipeline['kind'] =
+      loc === 'underground' || tags.buried === 'yes' || (Number.isFinite(layerNum) && layerNum < 0)
+        ? 'underground'
+        : loc === 'overhead' || (Number.isFinite(layerNum) && layerNum > 0) || tags.bridge === 'yes'
+          ? 'overhead'
+          : 'overground';
+
+    const pipeCount = parsePowerCount(tags.count) ?? (substance === 'hot_water' ? 2 : 1);
+    const clampedCount = Math.max(1, Math.min(3, pipeCount));
+    const diameterPx = parsePipeDiameterPx(tags.diameter);
+    const pipeName = tags['name:ru'] || tags.name;
+
+    if (rawKind === 'underground') {
+      waterPipelines.push({
+        id: `osm_wp_${wpw.id}`,
+        points: pts.map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })),
+        kind: 'underground',
+        substance,
+        diameterPx,
+        pipeCount: clampedCount,
+        name: pipeName,
+      });
+      // Synthesize surface inspection manholes along mapped underground pipelines
+      let nextMhDist = 140;
+      for (let i = 1; i < pts.length && props.length < waterPropCap; i++) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        const segLen = pointDist(a, b);
+        if (segLen < 1) continue;
+        while (nextMhDist <= segLen && props.length < waterPropCap) {
+          const t = nextMhDist / segLen;
+          const mx = a.x + (b.x - a.x) * t;
+          const my = a.y + (b.y - a.y) * t;
+          if (insideArea(mx, my) && !buildingIndex.overlapsPoint(mx, my, 8) && !hasNearWaterProp(mx, my, 120)) {
+            props.push({
+              id: `osm_wpmh_${wpw.id}_${i}_${Math.round(nextMhDist)}`,
+              x: Math.round(mx),
+              y: Math.round(my),
+              type: 'manhole',
+              angle: Math.atan2(b.y - a.y, b.x - a.x),
+              pipelineSubstance: substance,
+            });
+            regWaterProp(mx, my);
+          }
+          nextMhDist += 280;
+        }
+        nextMhDist -= segLen;
+      }
+      continue;
+    }
+
+    // Surface ('overground') & Elevated ('overhead') pipelines:
+    // Automatically raise any road crossing to an 'overhead' pipe bridge flanked by portal supports so traffic passes freely!
+    let curRunKind: WaterPipeline['kind'] = rawKind;
+    let curRunPts: Vector2D[] = [];
+    let partSeq = 0;
+
+    const flushPipeRun = () => {
+      if (waterPipelines.length >= maxWaterPipes) {
+        curRunPts = [];
+        return;
+      }
+      const clean = dedupeConsecutive(curRunPts, 6);
+      if (clean.length >= 2 && polylineLength(clean) >= 12) {
+        waterPipelines.push({
+          id: `osm_wp_${wpw.id}_${partSeq++}`,
+          points: clean.map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })),
+          kind: curRunKind,
+          substance,
+          diameterPx,
+          pipeCount: clampedCount,
+          name: pipeName,
+        });
+        if (curRunKind === 'overground') {
+          let supDist = 65;
+          for (let si = 1; si < clean.length; si++) {
+            const p0 = clean[si - 1];
+            const p1 = clean[si];
+            const sLen = pointDist(p0, p1);
+            const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+            while (supDist <= sLen) {
+              const frac = supDist / sLen;
+              pushPipeSupport(
+                `osm_wps_${wpw.id}_${partSeq}_${si}_${Math.round(supDist)}`,
+                p0.x + (p1.x - p0.x) * frac,
+                p0.y + (p1.y - p0.y) * frac,
+                ang,
+                substance,
+                false
+              );
+              supDist += 110;
+            }
+            supDist -= sLen;
+          }
+        }
+      }
+      curRunPts = [];
+    };
+
+    const appendSubSpan = (k: WaterPipeline['kind'], p0: Vector2D, p1: Vector2D) => {
+      if (pointDist(p0, p1) < 6) return;
+      if (curRunPts.length > 0 && curRunKind !== k) {
+        flushPipeRun();
+      }
+      curRunKind = k;
+      if (curRunPts.length === 0) curRunPts.push(p0);
+      curRunPts.push(p1);
+    };
+
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const segLen = pointDist(a, b);
+      if (segLen < 2) continue;
+      const segAng = Math.atan2(b.y - a.y, b.x - a.x);
+
+      if (rawKind === 'overhead') {
+        appendSubSpan('overhead', a, b);
+        pushPipeSupport(`osm_wpo_${wpw.id}_${i}`, a.x, a.y, segAng, substance, true);
+        continue;
+      }
+
+      const hits = roadIndex.findSegmentIntersections(a, b, true);
+      if (hits.length === 0) {
+        const midX = (a.x + b.x) * 0.5;
+        const midY = (a.y + b.y) * 0.5;
+        const midOnRoad = overlapsRoad(midX - 3, midY - 3, 6, 6, 2);
+        appendSubSpan(midOnRoad ? 'overhead' : 'overground', a, b);
+        continue;
+      }
+
+      // Compute t-intervals [t0, t1] where the segment crosses paved road corridors (+18px curb shoulder pad)
+      const intervals: Array<[number, number]> = [];
+      for (const h of hits) {
+        const hitT = Math.max(0, Math.min(1, pointDist(a, { x: h.x, y: h.y }) / segLen));
+        const sinRel = Math.max(0.28, Math.abs(Math.sin(segAng - h.angle)));
+        const padT = Math.min(0.49, (h.halfW + 18) / (segLen * sinRel));
+        intervals.push([Math.max(0, hitT - padT), Math.min(1, hitT + padT)]);
+      }
+      intervals.sort((u, v) => u[0] - v[0]);
+      const merged: Array<[number, number]> = [];
+      for (const iv of intervals) {
+        const last = merged[merged.length - 1];
+        if (last && iv[0] <= last[1] + 0.02) {
+          last[1] = Math.max(last[1], iv[1]);
+        } else {
+          merged.push([iv[0], iv[1]]);
+        }
+      }
+
+      let cursorT = 0;
+      const ptAt = (t: number): Vector2D => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      for (const [t0, t1] of merged) {
+        if (t0 - cursorT > 0.02) {
+          appendSubSpan('overground', ptAt(cursorT), ptAt(t0));
+        }
+        const pEnter = ptAt(t0);
+        const pExit = ptAt(t1);
+        appendSubSpan('overhead', pEnter, pExit);
+        pushPipeSupport(`osm_wpb_a_${wpw.id}_${i}_${Math.round(t0 * 100)}`, pEnter.x, pEnter.y, segAng, substance, true);
+        pushPipeSupport(`osm_wpb_b_${wpw.id}_${i}_${Math.round(t1 * 100)}`, pExit.x, pExit.y, segAng, substance, true);
+        cursorT = t1;
+      }
+      if (1 - cursorT > 0.02) {
+        appendSubSpan('overground', ptAt(cursorT), b);
+      }
+    }
+    flushPipeRun();
+
+    // Synthesize terminal shutoff valve chamber at non-road endpoints
+    for (const epIdx of [0, pts.length - 1]) {
+      if (props.length >= waterPropCap) break;
+      const ep = pts[epIdx];
+      if (!insideArea(ep.x, ep.y)) continue;
+      if (buildingIndex.overlapsPoint(ep.x, ep.y, 6)) continue;
+      if (overlapsRoad(ep.x - 6, ep.y - 6, 12, 12, 4)) continue;
+      if (hasNearWaterProp(ep.x, ep.y, 44)) continue;
+      const nextPt = pts[epIdx === 0 ? 1 : pts.length - 2];
+      const ang = Math.atan2(nextPt.y - ep.y, nextPt.x - ep.x);
+      props.push({
+        id: `osm_wpv_${wpw.id}_${epIdx}`,
+        x: Math.round(ep.x),
+        y: Math.round(ep.y),
+        type: 'pipeline_valve',
+        angle: ang,
+        pipelineSubstance: substance,
+      });
+      regWaterProp(ep.x, ep.y);
+    }
+  }
+
+  // Water facility yards (water_works, pumping_station, wastewater_plant, covered reservoirs): fencing, tanks & valves
+  for (const wa of waterAreaPolys) {
+    if (guardrails.length < Math.round(420 * capScale) && wa.poly.length >= 3) {
+      const nr = roadIndex.findNearestSegment(wa.cx, wa.cy, 260, false);
+      const roadDirX = nr ? nr.x - wa.cx : 0;
+      const roadDirY = nr ? nr.y - wa.cy : 1;
+      const roadDirLen = Math.hypot(roadDirX, roadDirY) || 1;
+      const rux = roadDirX / roadDirLen;
+      const ruy = roadDirY / roadDirLen;
+      let fenceRun: Vector2D[] = [];
+      const flushWaterFence = () => {
+        if (fenceRun.length >= 2 && polylineLength(fenceRun) >= 24 && guardrails.length < Math.round(420 * capScale)) {
+          guardrails.push({
+            id: `osm_wwf_${wa.id}_${guardrails.length}`,
+            x1: Math.round(fenceRun[0].x),
+            y1: Math.round(fenceRun[0].y),
+            x2: Math.round(fenceRun[fenceRun.length - 1].x),
+            y2: Math.round(fenceRun[fenceRun.length - 1].y),
+            curvePoints: fenceRun.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })),
+            width: 4,
+            type: 'concrete_jersey',
+            hasStartAttenuator: false,
+            hasEndAttenuator: false,
+            startAttenuatorCompression: 0,
+            endAttenuatorCompression: 0,
+            deformations: [],
+            isSideBarrier: false,
+          });
+        }
+        fenceRun = [];
+      };
+      for (let vi = 0; vi < wa.poly.length; vi++) {
+        const a = wa.poly[vi];
+        const b = wa.poly[(vi + 1) % wa.poly.length];
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        const md = Math.hypot(mx - wa.cx, my - wa.cy) || 1;
+        const facingRoad = ((mx - wa.cx) / md) * rux + ((my - wa.cy) / md) * ruy;
+        const hitsRoad =
+          roadIndex.findSegmentIntersections(a, b, true).length > 0 ||
+          overlapsRoad(mx - 4, my - 4, 8, 8, -1);
+        const hitsBld = buildingIndex.overlapsPoint(mx, my, 4);
+        const isGateEdge = facingRoad > 0.72 && pointDist(a, b) < 120;
+        if (hitsRoad || hitsBld || isGateEdge) {
+          flushWaterFence();
+        } else {
+          if (fenceRun.length === 0) fenceRun.push(a);
+          fenceRun.push(b);
+        }
+      }
+      flushWaterFence();
+    }
+
+    const areaW = wa.maxX - wa.minX;
+    const areaH = wa.maxY - wa.minY;
+    if (areaW >= 42 && areaH >= 42 && props.length < waterPropCap) {
+      let placed = 0;
+      for (let gx = wa.minX + 28; gx <= wa.maxX - 28 && placed < 4 && props.length < waterPropCap; gx += 62) {
+        for (let gy = wa.minY + 28; gy <= wa.maxY - 28 && placed < 4 && props.length < waterPropCap; gy += 62) {
+          if (!pointInPolygon(gx, gy, wa.poly)) continue;
+          if (buildingIndex.overlapsPoint(gx, gy, 18)) continue;
+          if (overlapsRoad(gx - 16, gy - 16, 32, 32, 4)) continue;
+          if (hasNearWaterProp(gx, gy, 32)) continue;
+          props.push({
+            id: `osm_wwt_${wa.id}_${placed}`,
+            x: Math.round(gx),
+            y: Math.round(gy),
+            type: placed === 0 ? 'pipeline_valve' : 'silo_tank',
+            angle: 0,
+            pipelineSubstance: wa.manMade === 'wastewater_plant' ? 'sewage' : 'water',
+          });
+          regWaterProp(gx, gy);
+          placed++;
+        }
+      }
+    }
+  }
+
+  // Mapped water tower & compact cylindrical tank polygons
+  for (const wt of waterWayTankSpots) {
+    if (props.length >= waterPropCap) break;
+    if (!insideArea(wt.x, wt.y)) continue;
+    if (buildingIndex.overlapsPoint(wt.x, wt.y, 10)) continue;
+    if (overlapsRoad(wt.x - 10, wt.y - 10, 20, 20, 4)) continue;
+    if (hasNearWaterProp(wt.x, wt.y, 26)) continue;
+    props.push({
+      id: `osm_wtw_${wt.id}`,
+      x: Math.round(wt.x),
+      y: Math.round(wt.y),
+      type: wt.kind,
+      angle: 0,
+      pipelineSubstance: 'water',
+    });
+    regWaterProp(wt.x, wt.y);
+  }
+
+  // Mapped water utility nodes (manholes, drains, water towers, standpipes, pipeline valves)
+  for (const wn of waterFacilityNodes) {
+    if (props.length >= waterPropCap) break;
+    const t = wn.tags;
+    const px = wn.pt.x;
+    const py = wn.pt.y;
+    if (!insideArea(px, py)) continue;
+    if (buildingIndex.overlapsPoint(px, py, 6)) continue;
+
+    if (t.man_made === 'manhole') {
+      if (hasNearWaterProp(px, py, 24)) continue;
+      const isDrain = t.manhole === 'drain' || t.manhole === 'stormwater' || t.manhole === 'rainwater';
+      props.push({
+        id: `osm_mh_${wn.id}`,
+        x: Math.round(px),
+        y: Math.round(py),
+        type: isDrain ? 'drain_grate' : 'manhole',
+        angle: 0,
+        pipelineSubstance: t.manhole === 'sewer' ? 'sewage' : t.utility === 'heating' ? 'hot_water' : 'water',
+      });
+      regWaterProp(px, py);
+    } else if (t.man_made === 'water_tower') {
+      if (overlapsRoad(px - 10, py - 10, 20, 20, 4)) continue;
+      if (hasNearWaterProp(px, py, 28)) continue;
+      props.push({
+        id: `osm_wtn_${wn.id}`,
+        x: Math.round(px),
+        y: Math.round(py),
+        type: 'water_tower',
+        angle: 0,
+      });
+      regWaterProp(px, py);
+    } else if (t.pipeline === 'valve') {
+      const sub = classifyPipeSubstance(t);
+      if (!sub) continue;
+      if (overlapsRoad(px - 5, py - 5, 10, 10, 3)) continue;
+      if (hasNearWaterProp(px, py, 20)) continue;
+      const nr = roadIndex.findNearestSegment(px, py, 140, false);
+      props.push({
+        id: `osm_pvn_${wn.id}`,
+        x: Math.round(px),
+        y: Math.round(py),
+        type: 'pipeline_valve',
+        angle: nr ? nr.angle : 0,
+        pipelineSubstance: sub,
+      });
+      regWaterProp(px, py);
+    } else if (t.man_made === 'water_tap' || t.man_made === 'water_well' || t.amenity === 'water_point' || t.amenity === 'drinking_water') {
+      if (overlapsRoad(px - 5, py - 5, 10, 10, 3)) continue;
+      if (hasNearWaterProp(px, py, 18)) continue;
+      const nr = roadIndex.findNearestSegment(px, py, 140, false);
+      let ang = 0;
+      if (nr) ang = Math.atan2(nr.y - py, nr.x - px);
+      props.push({
+        id: `osm_wsp_${wn.id}`,
+        x: Math.round(px),
+        y: Math.round(py),
+        type: t.man_made === 'water_well' ? 'village_well' : 'water_standpipe',
+        angle: ang,
+      });
+      regWaterProp(px, py);
+    } else if (t.man_made === 'pumping_station' || t.man_made === 'water_works') {
+      if (overlapsRoad(px - 8, py - 8, 16, 16, 4)) continue;
+      if (hasNearWaterProp(px, py, 28)) continue;
+      const nr = roadIndex.findNearestSegment(px, py, 140, false);
+      props.push({
+        id: `osm_wpn_${wn.id}`,
+        x: Math.round(px),
+        y: Math.round(py),
+        type: 'pipeline_valve',
+        angle: nr ? nr.angle : 0,
+        pipelineSubstance: t.substance === 'sewage' ? 'sewage' : 'water',
+      });
+      regWaterProp(px, py);
+    }
+  }
+
   // 8. Pick Spawn Points right on the nearest driveable road to center + 4 surrounding spots
   const center: Vector2D = { x: worldW / 2, y: worldH / 2 };
   let bestRoad = roads[0];
@@ -5174,6 +5747,7 @@ export function convertOverpassToWorld(
     pedestrianPaths,
     mapAreas,
     powerLines,
+    waterPipelines,
     guardrails,
     gasPumps: [],
     groundItems: [],
