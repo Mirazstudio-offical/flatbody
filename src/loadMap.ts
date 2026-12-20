@@ -460,10 +460,10 @@ export const BUILTIN_MAPS_FALLBACK: MapCatalogEntry[] = [
   },
   {
     id: OSM_MAP_ID,
-    name: 'OpenStreetMap (Beta)',
+    name: 'OSM + Overture (Beta)',
     nameRu: 'Открытые карты (Эксперимент)',
     description:
-      'Экспериментальная карта по данным OpenStreetMap: выберите любую точку на Земле, и игра создаст дороги, дома, тротуары, пропы, деревья и трафик ИИ.',
+      'Экспериментальная карта по данным OpenStreetMap и Overture Maps: выберите любую точку на Земле, и игра создаст дороги, дома, высоты, тротуары, ж/д и трафик ИИ.',
     manifest: `${OSM_MAP_ID}/manifest.json`,
     width: 16000,
     height: 16000,

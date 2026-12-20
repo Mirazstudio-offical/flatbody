@@ -23,11 +23,14 @@ const WORLD_MARGIN_PX = 600;
 const OSM_CACHE_DB = 'FlatbodyOsmDB';
 const OSM_CACHE_STORE = 'worlds';
 
+export type OsmMapSource = 'hybrid' | 'overture' | 'osm';
+
 export interface OsmMapConfig {
   lat: number;
   lon: number;
   radiusM: number; // 400 | 600 | 800 | 1000
   label: string;
+  source?: OsmMapSource;
   includeBuildings: boolean;
   includeFootways: boolean;
   includeProps: boolean;
@@ -69,6 +72,11 @@ export interface OsmGenerationStats {
   props: number;
   trees: number;
   parkings: number;
+  source?: OsmMapSource;
+  overtureBuildings?: number;
+  osmEnriched?: number;
+  overturePlaces?: number;
+  overtureRelease?: string;
 }
 
 interface OverpassGeomPt {
@@ -87,8 +95,18 @@ interface OverpassElement {
   members?: Array<{ type: string; ref: number; role?: string; geometry?: OverpassGeomPt[] }>;
 }
 
+interface OverpassMapMeta {
+  source?: OsmMapSource;
+  release?: string;
+  overtureBuildingsAdded?: number;
+  osmEnriched?: number;
+  overturePlacesAdded?: number;
+  fallbackFromOsm?: boolean;
+}
+
 interface OverpassResponse {
   elements: OverpassElement[];
+  meta?: OverpassMapMeta;
 }
 
 let activeOsmConfig: OsmMapConfig | null = null;
@@ -112,7 +130,8 @@ export function getCachedOsmWorldTemplate(): GameWorld | null {
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v4',
+    'osm_v5',
+    cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
     Math.round(cfg.radiusM),
@@ -209,17 +228,22 @@ const DIRECT_OVERPASS_MIRRORS = [
   'https://overpass.kumi.systems/api/interpreter',
 ];
 
-async function fetchOverpassElements(lat: number, lon: number, radiusM: number): Promise<OverpassElement[]> {
-  // Primary: server-side caching proxy (handles CORS, User-Agent, and mirror failover)
+async function fetchOverpassElements(
+  lat: number,
+  lon: number,
+  radiusM: number,
+  source: OsmMapSource = 'hybrid'
+): Promise<{ elements: OverpassElement[]; meta?: OverpassMapMeta }> {
+  // Primary: server-side caching proxy (handles OSM Overpass + Overture Maps PMTiles fusion & failover)
   try {
     const res = await fetch(
-      `/api/osm/map?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&radius=${encodeURIComponent(radiusM)}`,
+      `/api/osm/map?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&radius=${encodeURIComponent(radiusM)}&source=${encodeURIComponent(source)}`,
       { headers: { Accept: 'application/json' } }
     );
     if (res.ok) {
       const data = (await res.json()) as OverpassResponse;
       if (data && Array.isArray(data.elements)) {
-        return data.elements;
+        return { elements: data.elements, meta: data.meta };
       }
     } else if (res.status !== 404) {
       const errBody = await res.json().catch(() => null);
@@ -283,7 +307,9 @@ out geom;`;
         continue;
       }
       const data = JSON.parse(text) as OverpassResponse;
-      if (data && Array.isArray(data.elements)) return data.elements;
+      if (data && Array.isArray(data.elements)) {
+        return { elements: data.elements, meta: { source: 'osm' } };
+      }
     } catch (e: any) {
       lastErr = e?.name === 'AbortError' ? 'Таймаут Overpass API.' : String(e?.message || e);
     }
@@ -321,7 +347,7 @@ out geom;`;
             converted.push(el);
           }
         }
-        return converted;
+        return { elements: converted, meta: { source: 'osm' } };
       }
     }
   } catch (e: any) {
@@ -1075,6 +1101,11 @@ function classifyBuildingStyle(
           type = rand() > 0.35 ? 'brick_residential' : 'residential';
           color = type === 'brick_residential' ? '#d5b9a2' : '#d2d6dc';
           roofColor = '#3f464f';
+          accentColor = '#9ca3af';
+        } else if (tags['overture:ml'] === 'yes') {
+          type = inferred >= 3 ? 'brick_residential' : 'residential';
+          color = '#d3cec6';
+          roofColor = '#47433e';
           accentColor = '#9ca3af';
         } else {
           type = 'commercial';
@@ -2320,7 +2351,9 @@ function convertOverpassToWorld(
       if (c.x < marginClip || c.x > worldW - marginClip || c.y < marginClip || c.y > worldH - marginClip) continue;
 
       const tags = bw.tags || {};
+      const isOvertureMl = tags['overture:ml'] === 'yes';
       const tagScore =
+        (isOvertureMl ? 0 : 4) +
         (tags['building:levels'] || tags.height ? 3 : 0) +
         (tags.name || tags['name:ru'] ? 2 : 0) +
         (tags.building && tags.building !== 'yes' ? 2 : 0) +
@@ -2329,7 +2362,7 @@ function convertOverpassToWorld(
       candidates.push({ bw, poly, minX, maxX, minY, maxY, cx: c.x, cy: c.y, absArea, tagScore });
     }
 
-    // Prefer richly-tagged buildings first so building:part/named footprints win over duplicates
+    // Prefer native surveyed OSM & richly-tagged footprints first; Overture ML fills gaps without replacing OSM polygons
     candidates.sort((a, b) => b.tagScore - a.tagScore || a.absArea - b.absArea);
 
     const bldCellSize = 400;
@@ -2834,6 +2867,7 @@ export async function generateOsmWorld(
   cfg: OsmMapConfig,
   onProgress?: (text: string, pct: number) => void
 ): Promise<{ world: GameWorld; stats: OsmGenerationStats; fromCache: boolean }> {
+  const source = cfg.source || 'hybrid';
   const cacheKey = buildOsmCacheKey(cfg);
   onProgress?.('Проверка локального кэша карты...', 10);
   const cached = await readOsmCache(cacheKey);
@@ -2854,19 +2888,40 @@ export async function generateOsmWorld(
         props: cached.props.length,
         trees: cached.trees.length,
         parkings: cached.parkings.length,
+        source,
       },
       fromCache: true,
     };
   }
 
-  onProgress?.('Загрузка дорог, домов и тротуаров из OpenStreetMap...', 28);
-  const elements = await fetchOverpassElements(cfg.lat, cfg.lon, cfg.radiusM);
+  const sourceProgressLabel =
+    source === 'overture'
+      ? 'Overture Maps'
+      : source === 'osm'
+        ? 'OpenStreetMap'
+        : 'OpenStreetMap + Overture Maps';
+  onProgress?.(`Загрузка дорог, домов и ландшафта из ${sourceProgressLabel}...`, 28);
+  const { elements, meta } = await fetchOverpassElements(cfg.lat, cfg.lon, cfg.radiusM, source);
   if (elements.length === 0) {
-    throw new Error('OpenStreetMap не вернул объектов для этой области. Выберите другой район.');
+    throw new Error('Картографический сервис не вернул объектов для этой области. Выберите другой район.');
   }
 
-  onProgress?.(`Построение мира (${elements.length} объектов OSM)...`, 68);
+  const actualSource = meta?.source || source;
+  const buildLabel =
+    actualSource === 'hybrid'
+      ? `Построение мира (${elements.length} объектов OSM + Overture)...`
+      : actualSource === 'overture'
+        ? `Построение мира (${elements.length} объектов Overture Maps)...`
+        : `Построение мира (${elements.length} объектов OSM)...`;
+  onProgress?.(buildLabel, 68);
   const { world, stats } = convertOverpassToWorld(elements, cfg);
+  stats.source = actualSource;
+  if (meta) {
+    stats.overtureBuildings = meta.overtureBuildingsAdded;
+    stats.osmEnriched = meta.osmEnriched;
+    stats.overturePlaces = meta.overturePlacesAdded;
+    stats.overtureRelease = meta.release;
+  }
 
   setCachedOsmWorldTemplate(world);
   setPendingOsmConfig(cfg);
