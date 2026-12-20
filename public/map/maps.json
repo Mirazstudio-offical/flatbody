@@ -38,9 +38,9 @@
     },
     {
       "id": "osm_experimental",
-      "name": "OpenStreetMap (Beta)",
+      "name": "OSM + Overture (Beta)",
       "nameRu": "Открытые карты (Эксперимент)",
-      "description": "Экспериментальная карта мира по данным OpenStreetMap: выберите любую точку на планете, и игра создаст дороги, дома, тротуары, пропы, деревья и трафик ИИ.",
+      "description": "Экспериментальная карта по данным OpenStreetMap и Overture Maps: выберите любую точку на планете, и игра создаст дороги, дома, высоты, тротуары, ж/д и трафик ИИ.",
       "manifest": "osm_experimental/manifest.json",
       "width": 16000,
       "height": 16000,

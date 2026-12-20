@@ -63,21 +63,21 @@
 .osm-side .lbl{font-size:11.5px;margin-bottom:5px}
 
 /* Compact / Landscape Phone Mode (ShadowHost [data-mob], logical height 560px) */
-.gm[data-mob] .osm-main{left:28px;top:62px;width:calc((100% - 70px) * .61);height:calc(var(--sh) - 62px - 34px);gap:7px}
-.gm[data-mob] .osm-side{left:calc(42px + (100% - 70px) * .61);top:62px;width:calc((100% - 70px) * .39);height:calc(var(--sh) - 62px - 34px);padding:10px 12px;gap:6px}
+.gm[data-mob] .osm-main{left:28px;top:62px;width:calc((100% - 70px) * .60);height:calc(var(--sh) - 62px - 34px);gap:6px}
+.gm[data-mob] .osm-side{left:calc(42px + (100% - 70px) * .60);top:62px;width:calc((100% - 70px) * .40);height:calc(var(--sh) - 62px - 34px);padding:8px 11px;gap:4px}
 .gm[data-mob] .osm-search-bar{height:38px;padding:0 8px 0 10px}
 .gm[data-mob] .osm-search-inp{font-size:13.5px}
 .gm[data-mob] .osm-search-btn{height:28px;padding:0 10px;font-size:12px}
 .gm[data-mob] .osm-preset{height:26px;padding:0 9px;font-size:11.5px}
-.gm[data-mob] .osm-loc-name{font-size:17px;-webkit-line-clamp:1}
-.gm[data-mob] .osm-coords{font-size:11px;margin-top:1px}
-.gm[data-mob] .osm-toggles{gap:5px}
-.gm[data-mob] .osm-tgl-item{height:32px;padding:0 8px;font-size:11.5px}
-.gm[data-mob] .osm-side .inp{height:34px;font-size:13px}
-.gm[data-mob] .osm-side .seg>span{height:30px;padding:0 5px;font-size:11.5px}
-.gm[data-mob] .osm-side .lbl{font-size:11px;margin-bottom:3px}
-.gm[data-mob] .osm-side .btn.btn-p{height:40px;font-size:14.5px;padding:0 14px}
-.gm[data-mob] .osm-stat-line{padding:5px 8px;font-size:11.5px}
-.gm[data-mob] .osm-status{padding:6px 8px;font-size:11.5px}
+.gm[data-mob] .osm-loc-name{font-size:16px;-webkit-line-clamp:1}
+.gm[data-mob] .osm-coords{font-size:10.5px;margin-top:1px}
+.gm[data-mob] .osm-toggles{gap:4px}
+.gm[data-mob] .osm-tgl-item{height:28px;padding:0 7px;font-size:11px}
+.gm[data-mob] .osm-side .inp{height:30px;font-size:12.5px}
+.gm[data-mob] .osm-side .seg>span{height:26px;padding:0 4px;font-size:11px}
+.gm[data-mob] .osm-side .lbl{font-size:10.5px;margin-bottom:2px}
+.gm[data-mob] .osm-side .btn.btn-p{height:36px;font-size:14px;padding:0 12px}
+.gm[data-mob] .osm-stat-line{padding:4px 8px;font-size:11px}
+.gm[data-mob] .osm-status{padding:5px 8px;font-size:11px}
 .gm[data-mob] .osm-map-tip{display:none}
 .gm[data-mob] .osm-zoom-btn{width:32px;height:32px}

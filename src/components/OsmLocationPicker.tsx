@@ -20,6 +20,7 @@ import {
   searchOsmPlaces,
   type OsmGenerationStats,
   type OsmMapConfig,
+  type OsmMapSource,
   type OsmSearchResult,
 } from '../osmMapGenerator';
 import type { WeatherType } from '../types';
@@ -85,6 +86,12 @@ const RADIUS_OPTIONS = [
   { v: 1000, label: '1 км' },
 ];
 
+const SOURCE_OPTIONS: { v: OsmMapSource; label: string }[] = [
+  { v: 'hybrid', label: 'OSM + Overture' },
+  { v: 'overture', label: 'Overture' },
+  { v: 'osm', label: 'OSM' },
+];
+
 export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
   mode,
   newTime,
@@ -102,12 +109,13 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
   const [pinLon, setPinLon] = useState(initialPreset.lon);
   const [pinLabel, setPinLabel] = useState(initialPreset.label);
 
+  const [mapSource, setMapSource] = useState<OsmMapSource>('hybrid');
   const [radiusM, setRadiusM] = useState<number>(600);
   const [includeBuildings, setIncludeBuildings] = useState(true);
   const [includeFootways, setIncludeFootways] = useState(true);
   const [includeProps, setIncludeProps] = useState(true);
   const [enableTraffic, setEnableTraffic] = useState(mode === 'career');
-  const [saveName, setSaveName] = useState(`OSM: ${initialPreset.label}`);
+  const [saveName, setSaveName] = useState(`Карта: ${initialPreset.label}`);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<OsmSearchResult[]>([]);
@@ -454,6 +462,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
       lon: pinLon,
       radiusM,
       label: pinLabel,
+      source: mapSource,
       includeBuildings,
       includeFootways,
       includeProps,
@@ -469,11 +478,11 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
       onGenerated({
         config: cfg,
         stats: result.stats,
-        saveName: saveName.trim() || `OSM: ${pinLabel}`,
+        saveName: saveName.trim() || `Карта: ${pinLabel}`,
         spawnId,
       });
     } catch (err: any) {
-      setGenError(err?.message || 'Ошибка генерации карты из OpenStreetMap.');
+      setGenError(err?.message || 'Ошибка генерации карты из открытых данных.');
     } finally {
       setGenerating(false);
     }
@@ -607,7 +616,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
             </button>
           </div>
           <div className="osm-map-tip">Клик — поставить точку спавна · перетаскивание — сдвиг карты</div>
-          <div className="osm-attrib">© OpenStreetMap contributors</div>
+          <div className="osm-attrib">© OpenStreetMap · Overture Maps</div>
         </div>
       </div>
 
@@ -625,6 +634,29 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
         <div className="osm-stat-line">
           <span>Размер сектора</span>
           <strong>{worldSizeKm} × {worldSizeKm} км</strong>
+        </div>
+
+        <div>
+          <div className="lbl">Источник данных</div>
+          <div className="seg">
+            {SOURCE_OPTIONS.map((o) => (
+              <span
+                key={o.v}
+                role="button"
+                tabIndex={0}
+                className={mapSource === o.v ? 'on' : ''}
+                onClick={() => setMapSource(o.v)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setMapSource(o.v);
+                  }
+                }}
+              >
+                {o.label}
+              </span>
+            ))}
+          </div>
         </div>
 
         <div>

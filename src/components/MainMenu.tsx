@@ -1991,7 +1991,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <div className="stat-row" style={{ padding: '10px 0' }}>
                         <span className="mut" style={{ fontSize: 13 }}>Дорог / зданий</span>
                         <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                          {selectedMap.id === OSM_MAP_ID ? 'Из OpenStreetMap' : `${selectedMap.stats?.roads ?? '—'} / ${selectedMap.stats?.buildings ?? '—'}`}
+                          {selectedMap.id === OSM_MAP_ID ? 'OSM + Overture' : `${selectedMap.stats?.roads ?? '—'} / ${selectedMap.stats?.buildings ?? '—'}`}
                         </span>
                       </div>
                       <div className="stat-row" style={{ padding: '10px 0' }}>
@@ -2021,7 +2021,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 {Top('Открытые карты: Выбор области', () => go('select_map', true), (
                   <div className="row2" style={{ alignItems: 'center', gap: 10 }}>
                     <span className="mut mc-steps" style={{ fontSize: 13 }}>
-                      Шаг 2 из {newGameMode === 'career' ? '2' : '3'} · OpenStreetMap
+                      Шаг 2 из {newGameMode === 'career' ? '2' : '3'} · OSM + Overture
                     </span>
                     <span className={'mode-badge ' + (newGameMode === 'career' ? 'mode-career' : 'mode-freeroam')} style={{ fontSize: 13, padding: '4px 10px' }}>
                       {newGameMode === 'career' ? 'РЕЖИМ КАРЬЕРЫ' : 'FREEROAM'}
@@ -2059,7 +2059,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     }
                   }}
                 />
-                {Hint([['Esc', 'Назад']], 'Данные: OpenStreetMap · Overpass API', 12)}
+                {Hint([['Esc', 'Назад']], 'Данные: OpenStreetMap · Overture Maps', 12)}
               </section>
             )}
 

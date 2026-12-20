@@ -5,6 +5,13 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
+import {
+  fetchOvertureBundle,
+  buildStandaloneOvertureElements,
+  enrichOsmElementsWithOverture,
+  type OvertureMapSourceMode,
+  type OverpassCompatElement,
+} from './overtureProvider';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -728,17 +735,44 @@ async function queryOsm06Map(
   }
 }
 
+async function fetchOsmElementsWithFallback(
+  fullQuery: string,
+  west: string,
+  south: string,
+  east: string,
+  north: string
+): Promise<{ elements: OverpassCompatElement[] } | { error: string }> {
+  let lastError = 'Серверы OpenStreetMap временно перегружены.';
+  for (const mirror of OVERPASS_MIRRORS) {
+    const result = await queryOverpassMirror(mirror, fullQuery, 12000);
+    if ('elements' in result) {
+      return { elements: result.elements as OverpassCompatElement[] };
+    }
+    lastError = result.error;
+  }
+
+  // Fallback: official OpenStreetMap 0.6 map API (works reliably when Overpass mirrors are overloaded)
+  const osm06 = await queryOsm06Map(west, south, east, north, 15000);
+  if ('elements' in osm06) {
+    return { elements: osm06.elements as OverpassCompatElement[] };
+  }
+  return { error: osm06.error || lastError };
+}
+
 app.get('/api/osm/map', async (req: Request, res: Response) => {
   const lat = Number(req.query.lat);
   const lon = Number(req.query.lon);
   const radiusM = Math.max(250, Math.min(1200, Math.round(Number(req.query.radius) || 600)));
+  const rawSource = typeof req.query.source === 'string' ? req.query.source.toLowerCase() : 'hybrid';
+  const sourceMode: OvertureMapSourceMode =
+    rawSource === 'overture' || rawSource === 'osm' ? rawSource : 'hybrid';
 
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -85 || lat > 85 || lon < -180 || lon > 180) {
     res.status(400).json({ error: 'Некорректные координаты точки спавна.' });
     return;
   }
 
-  const cacheKey = `${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}`;
+  const cacheKey = `${sourceMode}_${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}`;
   const cached = osmDataCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     res.json(cached.data);
@@ -748,10 +782,14 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
   const dLat = radiusM / 111320;
   const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
   const dLon = radiusM / (111320 * cosLat);
-  const south = (lat - dLat).toFixed(6);
-  const north = (lat + dLat).toFixed(6);
-  const west = (lon - dLon).toFixed(6);
-  const east = (lon + dLon).toFixed(6);
+  const southNum = lat - dLat;
+  const northNum = lat + dLat;
+  const westNum = lon - dLon;
+  const eastNum = lon + dLon;
+  const south = southNum.toFixed(6);
+  const north = northNum.toFixed(6);
+  const west = westNum.toFixed(6);
+  const east = eastNum.toFixed(6);
   const bbox = `${south},${west},${north},${east}`;
 
   const fullQuery = `[out:json][timeout:20];
@@ -773,30 +811,152 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
 );
 out geom;`;
 
-  let lastError = 'Серверы OpenStreetMap временно перегружены.';
-  for (const mirror of OVERPASS_MIRRORS) {
-    const result = await queryOverpassMirror(mirror, fullQuery, 12000);
-    if ('elements' in result) {
-      const payload = { elements: result.elements };
+  if (sourceMode === 'overture') {
+    try {
+      const bundle = await fetchOvertureBundle({
+        south: southNum,
+        west: westNum,
+        north: northNum,
+        east: eastNum,
+        includeTransport: true,
+        includeBuildings: true,
+        includeBase: true,
+        includePlaces: true,
+        timeoutMs: 10000,
+      });
+      const elements = buildStandaloneOvertureElements(bundle);
+      if (elements.length > 0) {
+        const payload = {
+          elements,
+          meta: {
+            source: 'overture' as const,
+            release: bundle.release,
+            overtureBuildingsAdded: bundle.buildings.length,
+            osmEnriched: 0,
+            overturePlacesAdded: bundle.places.length,
+          },
+        };
+        setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+        res.json(payload);
+        return;
+      }
+      res.status(502).json({ error: 'Overture Maps не вернул данных для этой области. Попробуйте режим OSM + Overture.' });
+      return;
+    } catch (err: any) {
+      console.error('[Overture Map Proxy Error]', err?.message || err);
+      res.status(502).json({ error: 'Не удалось загрузить тайлы Overture Maps. Попробуйте режим OSM + Overture.' });
+      return;
+    }
+  }
+
+  if (sourceMode === 'osm') {
+    const osmRes = await fetchOsmElementsWithFallback(fullQuery, west, south, east, north);
+    if ('elements' in osmRes) {
+      const payload = {
+        elements: osmRes.elements,
+        meta: {
+          source: 'osm' as const,
+          overtureBuildingsAdded: 0,
+          osmEnriched: 0,
+          overturePlacesAdded: 0,
+        },
+      };
       setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
       res.json(payload);
       return;
     }
-    lastError = result.error;
+    console.error('[OSM Map Proxy Error]', osmRes.error);
+    res.status(502).json({ error: `${osmRes.error} Попробуйте повторить через пару секунд или уменьшить радиус.` });
+    return;
   }
 
-  // Fallback: official OpenStreetMap 0.6 map API (works reliably when Overpass mirrors are overloaded)
-  const osm06 = await queryOsm06Map(west, south, east, north, 15000);
-  if ('elements' in osm06) {
-    const payload = { elements: osm06.elements };
+  // Hybrid mode: fetch OSM + Overture Maps (buildings, heights, ML houses, colors, Meta/Microsoft places) in parallel
+  const [osmRes, overtureBundle] = await Promise.all([
+    fetchOsmElementsWithFallback(fullQuery, west, south, east, north),
+    fetchOvertureBundle({
+      south: southNum,
+      west: westNum,
+      north: northNum,
+      east: eastNum,
+      includeTransport: false,
+      includeBuildings: true,
+      includeBase: true,
+      includePlaces: true,
+      timeoutMs: 9000,
+    }).catch((err) => {
+      console.warn('[Overture Enrichment Warning]', err?.message || err);
+      return null;
+    }),
+  ]);
+
+  if ('elements' in osmRes) {
+    if (overtureBundle) {
+      const merged = enrichOsmElementsWithOverture(osmRes.elements, overtureBundle);
+      const payload = {
+        elements: merged.elements,
+        meta: {
+          source: 'hybrid' as const,
+          release: overtureBundle.release,
+          overtureBuildingsAdded: merged.overtureBuildingsAdded,
+          osmEnriched: merged.osmEnriched,
+          overturePlacesAdded: merged.overturePlacesAdded,
+        },
+      };
+      setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+      res.json(payload);
+      return;
+    }
+
+    const payload = {
+      elements: osmRes.elements,
+      meta: {
+        source: 'osm' as const,
+        overtureBuildingsAdded: 0,
+        osmEnriched: 0,
+        overturePlacesAdded: 0,
+      },
+    };
     setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
     res.json(payload);
     return;
   }
-  lastError = osm06.error || lastError;
 
-  console.error('[OSM Map Proxy Error]', lastError);
-  res.status(502).json({ error: `${lastError} Попробуйте повторить через пару секунд или уменьшить радиус.` });
+  // Automatic fallback to standalone Overture Maps if Overpass and OSM 0.6 both failed
+  try {
+    const fallbackBundle = await fetchOvertureBundle({
+      south: southNum,
+      west: westNum,
+      north: northNum,
+      east: eastNum,
+      includeTransport: true,
+      includeBuildings: true,
+      includeBase: true,
+      includePlaces: true,
+      timeoutMs: 10000,
+    });
+    const standalone = buildStandaloneOvertureElements(fallbackBundle);
+    if (standalone.length > 0) {
+      const payload = {
+        elements: standalone,
+        meta: {
+          source: 'overture' as const,
+          release: fallbackBundle.release,
+          overtureBuildingsAdded: fallbackBundle.buildings.length,
+          osmEnriched: 0,
+          overturePlacesAdded: fallbackBundle.places.length,
+          fallbackFromOsm: true,
+        },
+      };
+      setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+      res.json(payload);
+      return;
+    }
+  } catch (err: any) {
+    console.warn('[Overture Fallback Warning]', err?.message || err);
+  }
+
+  console.error('[OSM+Overture Map Proxy Error]', osmRes.error);
+  res.status(502).json({ error: `${osmRes.error} Попробуйте повторить через пару секунд или уменьшить радиус.` });
 });
 
 const isProd =
