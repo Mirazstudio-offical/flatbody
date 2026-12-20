@@ -853,14 +853,19 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
 (
   way["highway"](${bbox});
   way["building"](${bbox});
+  way["building:part"](${bbox});
   way["railway"](${bbox});
-  way["leisure"~"^(park|garden|playground)$"](${bbox});
-  way["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments)$"](${bbox});
-  way["natural"~"^(wood|scrub|grassland|heath|tree_row)$"](${bbox});
+  way["leisure"~"^(park|garden|playground|pitch|stadium|sports_centre)$"](${bbox});
+  way["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments|industrial|commercial|retail|residential|construction|basin|reservoir)$"](${bbox});
+  way["natural"~"^(wood|scrub|grassland|heath|tree_row|water|sand|beach)$"](${bbox});
+  way["waterway"~"^(river|riverbank|canal|stream)$"](${bbox});
+  way["barrier"~"^(guard_rail|wall|retaining_wall|fence)$"](${bbox});
   relation["building"]["type"="multipolygon"](${bbox});
-  way["amenity"="parking"](${bbox});
+  relation["natural"="water"]["type"="multipolygon"](${bbox});
+  way["amenity"~"^(parking|fountain)$"](${bbox});
   node["natural"="tree"](${bbox});
   node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
+  node["railway"="level_crossing"](${bbox});
   node["amenity"~"^(bench|waste_basket|post_box|fountain|hospital|pharmacy|cafe|fast_food|restaurant|fuel|school|kindergarten|police|fire_station)$"](${bbox});
   node["emergency"="fire_hydrant"](${bbox});
   node["barrier"="bollard"](${bbox});

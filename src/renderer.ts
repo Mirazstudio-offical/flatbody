@@ -1307,6 +1307,9 @@ export class GameRenderer {
     // 1. Terrain Base
     this.renderGround(chunkCtx, world, minX, minY, maxX, maxY);
 
+    // 1b. Real-world polygon layers (landuse zones, parks, forests, sand, pitches, plazas, water)
+    this.renderMapAreas(chunkCtx, world, minX, minY, maxX, maxY);
+
     // 2. Sidewalks intersecting this chunk
     const chunkSidewalks = world.sidewalks.filter(sw => 
       sw.x + sw.width >= minX && sw.x <= maxX && sw.y + sw.height >= minY && sw.y <= maxY
@@ -1338,6 +1341,7 @@ export class GameRenderer {
     if (chunkRoads.length > 0 || hasIntersections) {
       this.renderRoadsAndMarkings(chunkCtx, world, minX, minY, maxX, maxY, chunkRoads);
       this.renderRoadSurfaceTextureAndDefects(chunkCtx, world, minX, minY, maxX, maxY, chunkRoads);
+      this.renderBridgeParapets(chunkCtx, chunkRoads, minX, minY, maxX, maxY);
     }
 
     // 3a. Standalone crosswalk zebras (drawn above asphalt so footway crossings are always visible)
@@ -5456,6 +5460,158 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  private renderMapAreas(
+    ctx: CanvasRenderingContext2D,
+    world: GameWorld,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
+  ) {
+    const areas = world.mapAreas;
+    if (!areas || areas.length === 0) return;
+
+    ctx.save();
+    for (let i = 0; i < areas.length; i++) {
+      const a = areas[i];
+      if (!a.polygon || a.polygon.length < 3) continue;
+      if (a.maxX < minX || a.minX > maxX || a.maxY < minY || a.minY > maxY) continue;
+
+      const poly = a.polygon;
+      ctx.beginPath();
+      ctx.moveTo(poly[0].x, poly[0].y);
+      for (let j = 1; j < poly.length; j++) {
+        ctx.lineTo(poly[j].x, poly[j].y);
+      }
+      ctx.closePath();
+
+      switch (a.kind) {
+        case 'water': {
+          // Shoreline bank rim
+          ctx.strokeStyle = '#6b6552';
+          ctx.lineWidth = 6;
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+          // Water fill
+          ctx.fillStyle = a.color || '#1f4e70';
+          ctx.fill();
+          // Subtle inner shallow band
+          ctx.save();
+          ctx.clip();
+          ctx.strokeStyle = 'rgba(125, 211, 252, 0.28)';
+          ctx.lineWidth = 10;
+          ctx.stroke();
+          ctx.restore();
+          break;
+        }
+        case 'forest':
+          ctx.fillStyle = a.color || 'rgba(34, 62, 30, 0.55)';
+          ctx.fill();
+          break;
+        case 'park':
+          ctx.fillStyle = a.color || 'rgba(54, 92, 42, 0.48)';
+          ctx.fill();
+          break;
+        case 'grass':
+          ctx.fillStyle = a.color || 'rgba(66, 102, 48, 0.34)';
+          ctx.fill();
+          break;
+        case 'sand':
+          ctx.fillStyle = a.color || 'rgba(194, 172, 122, 0.72)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(161, 138, 92, 0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          break;
+        case 'plaza':
+          ctx.fillStyle = a.color || '#78716c';
+          ctx.fill();
+          ctx.strokeStyle = '#a8a29e';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          break;
+        case 'pitch':
+          ctx.fillStyle = a.color || '#2f6f3e';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(241, 245, 249, 0.55)';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          break;
+        case 'industrial':
+          ctx.fillStyle = a.color || 'rgba(84, 80, 74, 0.34)';
+          ctx.fill();
+          break;
+        case 'retail':
+          ctx.fillStyle = a.color || 'rgba(96, 86, 82, 0.26)';
+          ctx.fill();
+          break;
+        case 'residential':
+          ctx.fillStyle = a.color || 'rgba(72, 78, 66, 0.16)';
+          ctx.fill();
+          break;
+        case 'construction':
+          ctx.fillStyle = a.color || 'rgba(128, 102, 72, 0.44)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          break;
+        case 'cemetery':
+          ctx.fillStyle = a.color || 'rgba(56, 76, 52, 0.46)';
+          ctx.fill();
+          break;
+      }
+    }
+    ctx.restore();
+  }
+
+  private renderBridgeParapets(
+    ctx: CanvasRenderingContext2D,
+    roads: Road[],
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
+  ) {
+    ctx.save();
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < roads.length; i++) {
+      const r = roads[i];
+      if (!r.isBridge) continue;
+      const pts = r.curvePoints && r.curvePoints.length >= 2 ? r.curvePoints : [{ x: r.x1, y: r.y1 }, { x: r.x2, y: r.y2 }];
+      const hw = (r.width || 60) * 0.5 + 3;
+      const rMinX = (r._minX ?? Math.min(r.x1, r.x2)) - hw - 10;
+      const rMaxX = (r._maxX ?? Math.max(r.x1, r.x2)) + hw + 10;
+      const rMinY = (r._minY ?? Math.min(r.y1, r.y2)) - hw - 10;
+      const rMaxY = (r._maxY ?? Math.max(r.y1, r.y2)) + hw + 10;
+      if (rMaxX < minX || rMinX > maxX || rMaxY < minY || rMinY > maxY) continue;
+
+      for (const side of [-1, 1] as const) {
+        ctx.beginPath();
+        for (let j = 1; j < pts.length; j++) {
+          const a = pts[j - 1];
+          const b = pts[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const len = Math.hypot(dx, dy);
+          if (len < 1) continue;
+          const nx = (-dy / len) * hw * side;
+          const ny = (dx / len) * hw * side;
+          if (j === 1) ctx.moveTo(a.x + nx, a.y + ny);
+          ctx.lineTo(b.x + nx, b.y + ny);
+        }
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   private renderStaticDriveways(
     ctx: CanvasRenderingContext2D,
     world: GameWorld,
@@ -5520,13 +5676,27 @@ export class GameRenderer {
     for (const pk of world.parkings) {
       if (pk.x + pk.width < minX || pk.x > maxX || pk.y + pk.height < minY || pk.y > maxY) continue;
 
-      // 1. Asphalt Surface with Durable Curb Trim
-      ctx.fillStyle = '#32343a'; // deep clean dark asphalt
-      ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
+      // 1. Asphalt Surface with Durable Curb Trim (polygon shape when provided by OSM/Overture)
+      if (pk.polygon && pk.polygon.length >= 3) {
+        ctx.beginPath();
+        ctx.moveTo(pk.polygon[0].x, pk.polygon[0].y);
+        for (let pi = 1; pi < pk.polygon.length; pi++) {
+          ctx.lineTo(pk.polygon[pi].x, pk.polygon[pi].y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#32343a';
+        ctx.fill();
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#32343a'; // deep clean dark asphalt
+        ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
 
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(pk.x, pk.y, pk.width, pk.height);
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(pk.x, pk.y, pk.width, pk.height);
+      }
 
       // 2. Individual Direction Arrows from map.json (Разметка 1.18)
       if (pk.arrows && pk.arrows.length > 0) {
