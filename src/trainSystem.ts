@@ -72,7 +72,9 @@ export class TrainSystem {
     this.gameElapsedTime = 0;
 
     // Maps without a railway (and no schedules) get no trains; the defaults below are Flatbody's.
-    const hasRails = (world.railwayTracks?.length || 0) > 0;
+    // Generated (OSM) worlds have neutral features: the defaults below sit at fixed Flatbody coordinates, so they
+    // would run trains over empty ground. Without explicit schedules such a map has no trains.
+    const hasRails = (world.railwayTracks?.length || 0) > 0 && world.features?.flatbodyStatics !== false;
     if (!hasRails && !(world.trainSchedules && world.trainSchedules.length > 0)) {
       this.consists = [];
       this.initialized = true;
