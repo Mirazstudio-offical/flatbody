@@ -17,6 +17,8 @@ import {
 import { CAR_CONFIGS, createDefaultEngineState, createDefaultFuelSystem, ensureVehicleDamage } from './vehicleHelpers';
 import { applyPowertrain } from './powertrainVariants';
 import { sound } from './audio';
+import { extractWorldMapSnapshot, type WorldMapSnapshot } from './worldMapSnapshot';
+import { decodeWorldMapChunks, encodeWorldMapSnapshot, type EncodedWorldMapPayload, type WorldMapEncoding } from './worldMapCodec';
 
 export interface RemoteVehicleState {
   id: string;
@@ -441,7 +443,10 @@ export type NetworkPacket =
   | { type: 'profile_sync'; packetId: string; peerId: string; profile: { cash?: number; inventory?: any[]; needs?: any; bodyState?: any; equippedClothing?: any; leftHandItem?: any; rightHandItem?: any; activeHand?: 'left' | 'right' }; targetPeerId?: string }
   | { type: 'world_action_request'; packetId: string; peerId: string; action: string; payload: unknown; nonce: string }
   | { type: 'world_action_result'; packetId: string; success: boolean; reason?: string; revision?: number; targetPeerId?: string }
-  | { type: 'world_delta'; packetId: string; revision: number; worldState: SyncWorldState };
+  | { type: 'world_delta'; packetId: string; revision: number; worldState: SyncWorldState }
+  | { type: 'world_map_meta'; packetId: string; mapSessionId: string; encoding: WorldMapEncoding; totalChunks: number; totalBytes: number; worldWidth: number; worldHeight: number; targetPeerId?: string }
+  | { type: 'world_map_chunk'; packetId: string; mapSessionId: string; index: number; data: string; targetPeerId?: string }
+  | { type: 'world_map_request'; packetId: string; peerId: string };
 
 export type OnlineStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
@@ -538,6 +543,29 @@ class OnlineManager {
   public onGuestProfileSync?: (peerId: string, profile: any) => void;
   /** Fired when two players ended up in the driver seat of the same vehicle and the local one must give it up. */
   public onLocalSeatConflict?: (vehicleId: string, otherName: string) => void;
+  /** Fired on guest once the full host map snapshot has been received and decoded. */
+  public onWorldMapReceived?: (snapshot: WorldMapSnapshot) => void | Promise<void>;
+
+  // Host world snapshot cache & per-peer async map streaming state
+  private hostWorldProvider: (() => GameWorld | null) | null = null;
+  private hostWorldMapVersion: number = 1;
+  private cachedHostMapPayload: (EncodedWorldMapPayload & { version: number }) | null = null;
+  private hostMapBuildPromise: Promise<(EncodedWorldMapPayload & { version: number }) | null> | null = null;
+  private mapTransferSeq: number = 0;
+  private activeMapTransfersToPeers: Set<string> = new Set();
+  private incomingMapTransfer: {
+    mapSessionId: string;
+    encoding: WorldMapEncoding;
+    totalChunks: number;
+    totalBytes: number;
+    chunks: (string | undefined)[];
+    receivedCount: number;
+  } | null = null;
+  private mapFallbackRequestTimer: number | null = null;
+  public isWaitingForHostMap: boolean = false;
+  public hasReceivedHostMap: boolean = false;
+  public mapTransferProgress: { received: number; total: number; totalBytes?: number } | null = null;
+  public mapTransferError: string | null = null;
 
   // Driver-seat arbitration & monotonic sync state
   private localDrivenVehicleId: string | null = null;
@@ -604,6 +632,16 @@ class OnlineManager {
   public subscribe(listener: () => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  public setHostWorldProvider(provider: (() => GameWorld | null) | null) {
+    this.hostWorldProvider = provider;
+  }
+
+  public invalidateHostWorldMapCache() {
+    this.hostWorldMapVersion++;
+    this.cachedHostMapPayload = null;
+    this.hostMapBuildPromise = null;
   }
 
   private notify() {
@@ -735,6 +773,11 @@ class OnlineManager {
     this.lastHostPingSentAt = 0;
     this.lastHostReconnectAt = 0;
     this.hostVisibleProbeDeadlineAt = 0;
+    this.isWaitingForHostMap = !asHost;
+    this.hasReceivedHostMap = asHost;
+    this.mapTransferProgress = null;
+    this.mapTransferError = null;
+    this.incomingMapTransfer = null;
     this.startBackgroundNetworkLoop();
     this.notify();
 
@@ -1591,6 +1634,7 @@ class OnlineManager {
     this.worldSyncTimer = 99;
     this.syncTimer = 99;
     this.forceFullParkedNext = true;
+    void this.sendWorldMapToPeer(peerId);
     this.addSystemMessage(
       authMode === 'register'
         ? `${displayName} зарегистрировал аккаунт и вошел в комнату.`
@@ -1600,6 +1644,103 @@ class OnlineManager {
       void this.onHostSaveRequested?.('account_register');
     }
     this.notify();
+  }
+
+  private async getOrBuildHostMapPayload(): Promise<(EncodedWorldMapPayload & { version: number }) | null> {
+    if (this.cachedHostMapPayload && this.cachedHostMapPayload.version === this.hostWorldMapVersion) {
+      return this.cachedHostMapPayload;
+    }
+    if (this.hostMapBuildPromise) {
+      return this.hostMapBuildPromise;
+    }
+    const startVersion = this.hostWorldMapVersion;
+    this.hostMapBuildPromise = (async () => {
+      let world = this.hostWorldProvider ? this.hostWorldProvider() : null;
+      if (!world) {
+        for (let attempt = 0; attempt < 25; attempt++) {
+          await new Promise((r) => setTimeout(r, 100));
+          if (!this.isHost || (this.status !== 'connected' && this.status !== 'connecting')) return null;
+          world = this.hostWorldProvider ? this.hostWorldProvider() : null;
+          if (world) break;
+        }
+      }
+      if (!world) return null;
+      const snapshot = extractWorldMapSnapshot(world);
+      const encoded = await encodeWorldMapSnapshot(snapshot);
+      const result = { ...encoded, version: startVersion };
+      if (startVersion === this.hostWorldMapVersion) {
+        this.cachedHostMapPayload = result;
+      }
+      return result;
+    })();
+    try {
+      return await this.hostMapBuildPromise;
+    } finally {
+      this.hostMapBuildPromise = null;
+    }
+  }
+
+  private async sendWorldMapToPeer(peerId: string): Promise<void> {
+    if (!this.isHost || !peerId) return;
+    if (this.activeMapTransfersToPeers.has(peerId)) return;
+    this.activeMapTransfersToPeers.add(peerId);
+    try {
+      const payload = await this.getOrBuildHostMapPayload();
+      if (!payload) return;
+
+      const isPeerReachable = () => {
+        if (!this.isHost || (this.status !== 'connected' && this.status !== 'connecting')) return false;
+        if (!this.authenticatedPeers.has(peerId)) return false;
+        const conn = this.connections.get(peerId);
+        if (conn && conn.open) return true;
+        return Boolean(this.broadcastChannel);
+      };
+
+      if (!isPeerReachable()) return;
+
+      const mapSessionId = `map_${this.shortPeerTag}_${payload.version}_${++this.mapTransferSeq}`;
+      this.sendDirectPacket(peerId, {
+        type: 'world_map_meta',
+        packetId: this.nextPacketId(),
+        mapSessionId,
+        encoding: payload.encoding,
+        totalChunks: payload.chunks.length,
+        totalBytes: payload.totalBytes,
+        worldWidth: payload.worldWidth,
+        worldHeight: payload.worldHeight,
+        targetPeerId: peerId
+      });
+
+      for (let i = 0; i < payload.chunks.length; i++) {
+        if (!isPeerReachable()) return;
+        const conn = this.connections.get(peerId);
+        if (conn && conn.open) {
+          let waitTries = 0;
+          while (conn.open && this.isConnCongested(conn, 262144) && waitTries < 240) {
+            waitTries++;
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          if (!isPeerReachable()) return;
+        }
+
+        this.sendDirectPacket(peerId, {
+          type: 'world_map_chunk',
+          packetId: this.nextPacketId(),
+          mapSessionId,
+          index: i,
+          data: payload.chunks[i],
+          targetPeerId: peerId
+        });
+
+        if (conn && conn.open && (i & 3) === 3) {
+          await new Promise((r) => setTimeout(r, 4));
+        }
+      }
+    } catch (err) {
+      console.warn('[OnlineManager] Failed to stream host map to peer:', peerId, err);
+    } finally {
+      this.activeMapTransfersToPeers.delete(peerId);
+    }
   }
 
   /**
@@ -2196,6 +2337,8 @@ class OnlineManager {
         packet.type === 'server_settings' ||
         packet.type === 'traffic_sync' ||
         packet.type === 'world_state_sync' ||
+        packet.type === 'world_map_meta' ||
+        packet.type === 'world_map_chunk' ||
         packet.type === 'pong' ||
         packet.type === 'kick' ||
         packet.type === 'player_save_restore';
@@ -2252,6 +2395,9 @@ class OnlineManager {
       packet.type !== 'teleport' &&
       packet.type !== 'player_save_upload' &&
       packet.type !== 'player_save_restore' &&
+      packet.type !== 'world_map_meta' &&
+      packet.type !== 'world_map_chunk' &&
+      packet.type !== 'world_map_request' &&
       packet.type !== 'ping' &&
       packet.type !== 'pong'
     ) {
@@ -2653,6 +2799,31 @@ class OnlineManager {
           } else if (packet.mode === 'login') {
             this.addSystemMessage('Вход подтверждён. Профиль сервера разблокирован.');
           }
+          if (!this.hasReceivedHostMap) {
+            this.isWaitingForHostMap = true;
+            if (typeof window !== 'undefined') {
+              if (this.mapFallbackRequestTimer !== null) {
+                window.clearTimeout(this.mapFallbackRequestTimer);
+              }
+              this.mapFallbackRequestTimer = window.setTimeout(() => {
+                this.mapFallbackRequestTimer = null;
+                if (
+                  !this.isHost &&
+                  (this.status === 'connected' || this.status === 'connecting') &&
+                  this.authState === 'authenticated' &&
+                  !this.hasReceivedHostMap &&
+                  !this.incomingMapTransfer
+                ) {
+                  const hostId = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
+                  this.sendDirectPacket(hostId, {
+                    type: 'world_map_request',
+                    packetId: this.nextPacketId(),
+                    peerId: this.localPeerId
+                  });
+                }
+              }, 2500);
+            }
+          }
           this.notify();
         } else if (packet.retryable && this.authChallenge) {
           this.authChallenge = {
@@ -2976,6 +3147,87 @@ class OnlineManager {
         }
         break;
       }
+
+      case 'world_map_request': {
+        if (!this.isHost) break;
+        const peerId = effectiveSenderId || packet.peerId;
+        if (!peerId) break;
+        if (this.serverSettings.passwordRequired && !this.authenticatedPeers.has(peerId)) break;
+        if (!this.authenticatedPeers.has(peerId)) break;
+        void this.sendWorldMapToPeer(peerId);
+        break;
+      }
+
+      case 'world_map_meta': {
+        if (this.isHost) break;
+        if (packet.targetPeerId && packet.targetPeerId !== this.localPeerId) break;
+        if (typeof window !== 'undefined' && this.mapFallbackRequestTimer !== null) {
+          window.clearTimeout(this.mapFallbackRequestTimer);
+          this.mapFallbackRequestTimer = null;
+        }
+        const totalChunks = Math.max(0, Math.floor(packet.totalChunks || 0));
+        if (!packet.mapSessionId || totalChunks <= 0) break;
+        this.incomingMapTransfer = {
+          mapSessionId: packet.mapSessionId,
+          encoding: packet.encoding,
+          totalChunks,
+          totalBytes: packet.totalBytes || 0,
+          chunks: new Array(totalChunks),
+          receivedCount: 0,
+        };
+        this.isWaitingForHostMap = true;
+        this.mapTransferError = null;
+        this.mapTransferProgress = {
+          received: 0,
+          total: totalChunks,
+          totalBytes: packet.totalBytes || 0,
+        };
+        this.notify();
+        break;
+      }
+
+      case 'world_map_chunk': {
+        if (this.isHost) break;
+        if (packet.targetPeerId && packet.targetPeerId !== this.localPeerId) break;
+        const transfer = this.incomingMapTransfer;
+        if (!transfer || packet.mapSessionId !== transfer.mapSessionId) break;
+        const idx = packet.index;
+        if (!Number.isInteger(idx) || idx < 0 || idx >= transfer.totalChunks) break;
+        if (transfer.chunks[idx] === undefined) {
+          transfer.chunks[idx] = packet.data;
+          transfer.receivedCount++;
+          this.mapTransferProgress = {
+            received: transfer.receivedCount,
+            total: transfer.totalChunks,
+            totalBytes: transfer.totalBytes,
+          };
+          this.notify();
+        }
+        if (transfer.receivedCount >= transfer.totalChunks) {
+          const completed = transfer;
+          this.incomingMapTransfer = null;
+          const expectedRoom = this.roomCode;
+          void decodeWorldMapChunks(completed.encoding, completed.chunks as string[])
+            .then(async (snapshot) => {
+              if (this.isHost || this.status === 'disconnected' || this.roomCode !== expectedRoom) return;
+              this.mapTransferProgress = null;
+              this.mapTransferError = null;
+              this.hasReceivedHostMap = true;
+              this.isWaitingForHostMap = false;
+              await this.onWorldMapReceived?.(snapshot);
+              this.notify();
+            })
+            .catch((err: any) => {
+              if (this.isHost || this.status === 'disconnected' || this.roomCode !== expectedRoom) return;
+              console.error('[OnlineManager] Failed to decode streamed host map:', err);
+              this.mapTransferProgress = null;
+              this.isWaitingForHostMap = false;
+              this.mapTransferError = err?.message || 'Ошибка распаковки карты сервера.';
+              this.notify();
+            });
+        }
+        break;
+      }
     }
   }
 
@@ -3156,6 +3408,18 @@ class OnlineManager {
     this.authenticatedPeers.clear();
     this.pendingAuthPeers.clear();
     this.activeNickByPeer.clear();
+    this.activeMapTransfersToPeers.clear();
+    this.cachedHostMapPayload = null;
+    this.hostMapBuildPromise = null;
+    this.incomingMapTransfer = null;
+    this.isWaitingForHostMap = false;
+    this.hasReceivedHostMap = false;
+    this.mapTransferProgress = null;
+    this.mapTransferError = null;
+    if (typeof window !== 'undefined' && this.mapFallbackRequestTimer !== null) {
+      window.clearTimeout(this.mapFallbackRequestTimer);
+      this.mapFallbackRequestTimer = null;
+    }
     this.authChallenge = null;
     this.authState = 'idle';
     this.status = 'disconnected';

@@ -63,8 +63,9 @@ import {
 } from './vehicleHelpers';
 import { applyPowertrain, describePowertrain, buildPowertrainPick, pickPowertrain, getPowertrainPickByIds, makePowertrainRng } from './powertrainVariants';
 import { hasVehicleRoofLightbar, doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
-import { DEFAULT_MAP_ID, OSM_MAP_ID, loadMap, loadMapSpawns, sanitizeWorldVehicles } from './loadMap';
+import { DEFAULT_MAP_ID, OSM_MAP_ID, loadMap, loadMapSpawns, normalizeWorld, sanitizeWorldVehicles } from './loadMap';
 import { setPendingOsmConfig, type OsmMapConfig } from './osmMapGenerator';
+import { HOST_STREAMED_MAP_ID, type WorldMapSnapshot } from './worldMapSnapshot';
 import { SpatialGrid } from './spatialGrid';
 import { updateAITraffic, updatePedestrians, updateTrafficLights } from './aiTraffic';
 import { geminiTrafficController } from './geminiTrafficDecisions';
@@ -577,6 +578,14 @@ export default function App() {
     serverWorldId: string;
     legacyWorldId: string;
   } | null>(null);
+  const pendingGuestMapRef = useRef<{
+    roomCode: string;
+    serverWorldId: string;
+    legacyWorldId: string;
+    resolvedMode: 'career' | 'freeroam';
+    serverName: string;
+  } | null>(null);
+  const pendingServerRestoreSaveRef = useRef<ServerPlayerSaveRecord | null>(null);
 
   useEffect(() => {
     const unsub = onlineManager.subscribe(() => {
@@ -584,6 +593,44 @@ export default function App() {
       setOnlinePlayerCount(
         onlineManager.getRemotePlayersArray().length + (onlineManager.status === 'connected'? 1 : 0)
       );
+
+      const pendingMap = pendingGuestMapRef.current;
+      if (pendingMap && !onlineManager.isHost) {
+        if (onlineManager.authState === 'pending_register' || onlineManager.authState === 'pending_login') {
+          setLoadingScreen((prev) => (prev.isOpen ? { ...prev, isOpen: false } : prev));
+        } else if (onlineManager.authState === 'kicked') {
+          pendingGuestMapRef.current = null;
+          pendingServerRestoreSaveRef.current = null;
+          pendingGuestServerSaveRef.current = null;
+          setLoadingScreen((prev) => (prev.isOpen ? { ...prev, isOpen: false } : prev));
+        } else if (onlineManager.mapTransferError) {
+          pendingGuestMapRef.current = null;
+          pendingServerRestoreSaveRef.current = null;
+          setLoadingScreen((prev) => ({
+            ...prev,
+            isOpen: true,
+            progress: 100,
+            stepText: onlineManager.mapTransferError || 'Ошибка загрузки карты от хоста'
+          }));
+        } else if (onlineManager.mapTransferProgress && onlineManager.mapTransferProgress.total > 0) {
+          const prog = onlineManager.mapTransferProgress;
+          const pct = Math.min(95, Math.max(32, Math.round(32 + (prog.received / prog.total) * 63)));
+          const sizeTag = prog.totalBytes ? ` · ${Math.max(1, Math.round(prog.totalBytes / 1024))} КБ` : '';
+          setLoadingScreen((prev) => ({
+            ...prev,
+            isOpen: true,
+            progress: pct,
+            stepText: `Загрузка карты от хоста (${prog.received} / ${prog.total}${sizeTag})...`
+          }));
+        } else if (onlineManager.authState === 'authenticated' && onlineManager.isWaitingForHostMap) {
+          setLoadingScreen((prev) => ({
+            ...prev,
+            isOpen: true,
+            progress: Math.max(prev.progress || 0, 30),
+            stepText: 'Авторизация пройдена. Ожидание карты от хоста...'
+          }));
+        }
+      }
     });
     return () => { unsub(); };
   }, []);
@@ -1471,6 +1518,7 @@ export default function App() {
       if (
         !isAutosave ||
         onlineManager.authState !== 'authenticated' ||
+        !onlineManager.hasReceivedHostMap ||
         onlineManager.serverSettings.savePlayerData === false
       ) {
         return;
@@ -1690,6 +1738,7 @@ export default function App() {
       seedInitialGroundItems(freshWorld);
       setTrafficCount(freshWorld.vehicles.length);
       setPedCount(freshWorld.pedestrians.length);
+      onlineManager.invalidateHostWorldMapCache();
       if (withMods) startMods(modHost);
       return true;
     } catch (err) {
@@ -2410,106 +2459,68 @@ export default function App() {
     );
     const resolvedMode: 'career' | 'freeroam' =
       previewSave?.mode || (opts.gameMode === 'free_roam' || opts.gameMode === 'drift' ? 'freeroam' : 'career');
+    const resolvedServerName = opts.serverName || `Сервер ${cleanCode}`;
 
     setLoadingScreen({
       isOpen: true,
       actionType: 'load_save',
-      title: opts.serverName || `Сервер ${cleanCode}`,
+      title: resolvedServerName,
       subtitle: 'Подключение к изолированному миру сервера',
-      stepText: 'Изоляция локальных данных и загрузка карты сервера...',
+      stepText: `Подключение к комнате ${cleanCode} и запрос карты у хоста...`,
       progress: 22,
       mode: resolvedMode,
-      locationName: 'Центр города',
+      locationName: 'Карта хоста',
       timeHour: 12,
       weather: 'clear'
     });
 
-    await waitMs(60);
+    await waitMs(40);
 
     pendingGuestServerSaveRef.current = null;
+    pendingServerRestoreSaveRef.current = null;
+    pendingGuestMapRef.current = {
+      roomCode: cleanCode,
+      serverWorldId,
+      legacyWorldId,
+      resolvedMode,
+      serverName: resolvedServerName
+    };
     onlineManager.leaveRoom();
     await closeHostSession();
-    await reloadFreshMap();
-
-    const world = worldRef.current;
-    const player = playerRef.current;
-    const camera = cameraRef.current;
-    if (!world || !player) {
-      setLoadingScreen(prev => ({ ...prev, isOpen: false }));
-      return;
-    }
+    stopMods();
 
     resetSessionStats();
     lastAppliedWorldSyncRef.current = 0;
 
     activeWorldRef.current = {
       worldId: serverWorldId,
-      worldName: opts.serverName || `Сервер ${cleanCode}`,
+      worldName: resolvedServerName,
+      mapId: HOST_STREAMED_MAP_ID,
       origin: 'server',
       serverRoomCode: cleanCode,
-      serverName: opts.serverName || `Сервер ${cleanCode}`
+      serverName: resolvedServerName
     };
 
-    // Always start in a clean neutral world state; local server profile is applied ONLY after authState === 'authenticated'
-    resetAllWorldSingletons(world);
-    const spawnLoc = SPAWN_LOCATIONS[0];
-    resetPlayerToFreshState(player, spawnLoc);
-    setIsInVehicle(false);
-    setActiveCarName('');
-    sound.stopEngine();
-
-    const initialCal = createInitialCalendarState(2026, 10, 8, 12.0);
-    calendarRef.current = initialCal;
-    setCalendar(initialCal);
-    setTimeHour(12.0);
-    timeHourRef.current = 12.0;
-    setWeather('clear');
-    weatherRef.current = 'clear';
-    world.calendar = initialCal;
-    world.season = initialCal.season;
-    world.timeHour = 12.0;
-    world.weather = 'clear';
-    world.previousWeather = 'clear';
-    world.weatherTransition = 1.0;
-    Object.assign(world, getInitialSurfaceHydrologyForCalendar(initialCal, 'clear'));
-    handleSetGpsTarget(null);
-
-    world.gameMode = resolvedMode;
-    applyTrafficDefaultForMode(resolvedMode);
-    // Network guest receives all dynamic AI vehicles & pedestrians authoritatively from Host
-    world.pedestrians = [];
-    world.vehicles = world.vehicles.filter(
-      (v) => v.isParked || v.isDerelict || (v as any).playerOwned || v.ownerId === 'player' || Boolean(v.keyId)
-    );
-    camera.x = spawnLoc.x;
-    camera.y = spawnLoc.y;
-    camera.targetX = spawnLoc.x;
-    camera.targetY = spawnLoc.y;
-    camera.targetZoom = 1.15;
-
-    pendingGuestServerSaveRef.current = {
-      roomCode: cleanCode,
-      serverWorldId,
-      legacyWorldId
-    };
-
-    setLoadingScreen(prev => ({
-      ...prev,
-      stepText: `Подключение к комнате ${cleanCode}...`,
-      progress: 80
-    }));
-
-    onlineManager.joinOrCreateRoom(cleanCode, nick, false, opts.serverName);
-    addPlayerNotification(
-      player,
-      `Подключение к серверу ${opts.serverName || cleanCode}...`,
-      'info'
-    );
+    const player = playerRef.current;
+    if (player) {
+      setIsInVehicle(false);
+      setActiveCarName('');
+      sound.stopEngine();
+      pendingGuestServerSaveRef.current = {
+        roomCode: cleanCode,
+        serverWorldId,
+        legacyWorldId
+      };
+      addPlayerNotification(
+        player,
+        `Подключение к серверу ${resolvedServerName}...`,
+        'info'
+      );
+    }
 
     setIsMainMenuOpen(false);
     setIsPauseMenuOpen(false);
-    await waitMs(160);
-    setLoadingScreen(prev => ({ ...prev, isOpen: false }));
+    onlineManager.joinOrCreateRoom(cleanCode, nick, false, opts.serverName);
   };
 
   /**
@@ -2553,10 +2564,17 @@ export default function App() {
 
     await waitMs(60);
 
+    const hostMapId = activeWorldRef.current.mapId && activeWorldRef.current.mapId !== HOST_STREAMED_MAP_ID
+      ? activeWorldRef.current.mapId
+      : DEFAULT_MAP_ID;
+    const hostOsmConfig = hostMapId === OSM_MAP_ID ? activeWorldRef.current.osmConfig : undefined;
+
     pendingGuestServerSaveRef.current = null;
+    pendingServerRestoreSaveRef.current = null;
+    pendingGuestMapRef.current = null;
     onlineManager.leaveRoom();
     await closeHostSession();
-    await reloadFreshMap();
+    await reloadFreshMap(hostMapId, true);
 
     const world = worldRef.current;
     const player = playerRef.current;
@@ -2572,6 +2590,8 @@ export default function App() {
     activeWorldRef.current = {
       worldId: serverWorldId,
       worldName: opts.serverName || `Сервер ${cleanCode}`,
+      mapId: hostMapId,
+      osmConfig: hostOsmConfig,
       origin: 'server',
       serverRoomCode: cleanCode,
       serverName: opts.serverName || `Сервер ${cleanCode}`
@@ -2581,7 +2601,8 @@ export default function App() {
       applySavedStateToWorld(existingServerSave, world, player, camera);
     } else {
       resetAllWorldSingletons(world);
-      const spawnLoc = SPAWN_LOCATIONS[0];
+      const hostSpawns = resolveSpawnLocationsFromRaw(world.spawnPoints, hostMapId === DEFAULT_MAP_ID);
+      const spawnLoc = hostSpawns[0] || { x: Math.round((world.width || 8000) / 2), y: Math.round((world.height || 8000) / 2) };
       resetPlayerToFreshState(player, spawnLoc);
       setIsInVehicle(false);
       setActiveCarName('');
@@ -2858,9 +2879,11 @@ export default function App() {
     await waitMs(60);
 
     pendingGuestServerSaveRef.current = null;
+    pendingServerRestoreSaveRef.current = null;
+    pendingGuestMapRef.current = null;
     onlineManager.leaveRoom();
     await closeHostSession();
-    await reloadFreshMap();
+    await reloadFreshMap(DEFAULT_MAP_ID, true);
 
     const world = worldRef.current;
     const player = playerRef.current;
@@ -2968,8 +2991,192 @@ export default function App() {
     setLoadingScreen(prev => ({ ...prev, isOpen: false }));
   };
 
-  // Wire OnlineManager callbacks for host /save, /tp, /tphere, and server-side guest save restoration
+  // Wire OnlineManager callbacks for host /save, /tp, /tphere, host map streaming, and server-side guest save restoration
   useEffect(() => {
+    const applyServerRestoreToPlayer = (srvSave: ServerPlayerSaveRecord, p: Player, cam: Camera | null) => {
+      pendingGuestServerSaveRef.current = null;
+      if (typeof srvSave.x === 'number' && typeof srvSave.y === 'number') {
+        p.x = srvSave.x;
+        p.y = srvSave.y;
+        p.angle = srvSave.angle || 0;
+        p.vx = 0;
+        p.vy = 0;
+        if (cam) {
+          cam.x = p.x;
+          cam.y = p.y;
+          cam.targetX = p.x;
+          cam.targetY = p.y;
+        }
+      }
+      if (typeof srvSave.cash === 'number') p.cash = srvSave.cash;
+      if (Array.isArray(srvSave.inventory)) p.inventory = JSON.parse(JSON.stringify(srvSave.inventory));
+      if (srvSave.equippedClothing) p.equippedClothing = JSON.parse(JSON.stringify(srvSave.equippedClothing));
+      if (srvSave.leftHandItem !== undefined) p.leftHandItem = srvSave.leftHandItem ? JSON.parse(JSON.stringify(srvSave.leftHandItem)) : null;
+      if (srvSave.rightHandItem !== undefined) p.rightHandItem = srvSave.rightHandItem ? JSON.parse(JSON.stringify(srvSave.rightHandItem)) : null;
+      if (srvSave.activeHand) p.activeHand = srvSave.activeHand;
+      if (srvSave.needs && p.needs) p.needs = { ...p.needs, ...srvSave.needs };
+      if (srvSave.bodyState && p.bodyState) p.bodyState = JSON.parse(JSON.stringify(srvSave.bodyState));
+      setVitalsRefreshTick((t) => t + 1);
+      addPlayerNotification(p, 'Профиль игрока восстановлен из базы данных сервера', 'info');
+    };
+
+    onlineManager.setHostWorldProvider(() => worldRef.current);
+
+    onlineManager.onWorldMapReceived = async (snapshot: WorldMapSnapshot) => {
+      if (onlineManager.isHost) return;
+      const pendingMeta = pendingGuestMapRef.current;
+      const player = playerRef.current;
+      const camera = cameraRef.current;
+      if (!player) return;
+
+      setLoadingScreen((prev) => ({
+        ...prev,
+        isOpen: true,
+        progress: 96,
+        stepText: 'Сборка мира и пространственной сетки...'
+      }));
+
+      const freshWorld = sanitizeWorldVehicles(normalizeWorld({ ...snapshot, id: HOST_STREAMED_MAP_ID }));
+      // Network guest receives all dynamic AI vehicles & pedestrians authoritatively from Host
+      freshWorld.pedestrians = [];
+      freshWorld.vehicles = (freshWorld.vehicles || []).filter(
+        (v) =>
+          v.isParked ||
+          v.isDerelict ||
+          v.isTrailer ||
+          Boolean(v.keyId) ||
+          (v as any).playerOwned ||
+          v.ownerId === 'player' ||
+          v.id === 'evac_ambulance_special'
+      );
+
+      warmUpNodeBeamPhysics();
+      worldRef.current = freshWorld;
+
+      const bldGrid = spatialGridBuildingsRef.current;
+      bldGrid.clear();
+      freshWorld.buildings.forEach((b) => bldGrid.insert(b));
+
+      const treeGrid = spatialGridTreesRef.current;
+      treeGrid.clear();
+      freshWorld.trees.forEach((t) => treeGrid.insert(t));
+
+      const propGrid = spatialGridPropsRef.current;
+      propGrid.clear();
+      freshWorld.props.forEach((p) => propGrid.insert(p));
+
+      const swGrid = spatialGridSidewalksRef.current;
+      swGrid.clear();
+      (freshWorld.sidewalks || []).forEach((sw) => swGrid.insert(sw));
+
+      resetAllWorldSingletons(freshWorld);
+
+      const resolvedMode: 'career' | 'freeroam' =
+        pendingMeta?.resolvedMode ||
+        (freshWorld.gameMode === 'freeroam' || freshWorld.gameMode === 'career' ? freshWorld.gameMode : 'career');
+
+      activeWorldRef.current = {
+        worldId: pendingMeta?.serverWorldId || `server_${onlineManager.roomCode}`,
+        worldName: pendingMeta?.serverName || onlineManager.serverDisplayName || `Сервер ${onlineManager.roomCode}`,
+        mapId: HOST_STREAMED_MAP_ID,
+        origin: 'server',
+        serverRoomCode: pendingMeta?.roomCode || onlineManager.roomCode,
+        serverName: pendingMeta?.serverName || onlineManager.serverDisplayName || `Сервер ${onlineManager.roomCode}`
+      };
+
+      const hostSpawns = resolveSpawnLocationsFromRaw(freshWorld.spawnPoints, false);
+      const spawnLoc = hostSpawns[0] || {
+        id: 'host_center',
+        name: 'Map Center',
+        nameRu: 'Стартовая точка',
+        x: Math.round((freshWorld.width || 8000) / 2),
+        y: Math.round((freshWorld.height || 8000) / 2),
+        description: 'Стартовая позиция карты хоста',
+        icon: null as any
+      };
+
+      resetPlayerToFreshState(player, spawnLoc);
+      setIsInVehicle(false);
+      setActiveCarName('');
+      sound.stopEngine();
+
+      const syncedWorld = onlineManager.lastWorldStateSync;
+      const initialCal = syncedWorld?.calendar
+        ? { ...syncedWorld.calendar }
+        : createInitialCalendarState(2026, 10, 8, typeof snapshot.timeHour === 'number' ? snapshot.timeHour : 12.0);
+      const initialWeather: WeatherType = syncedWorld?.weather || snapshot.weather || 'clear';
+      calendarRef.current = initialCal;
+      setCalendar(initialCal);
+      setTimeHour(initialCal.timeHour);
+      timeHourRef.current = initialCal.timeHour;
+      setWeather(initialWeather);
+      weatherRef.current = initialWeather;
+      freshWorld.calendar = initialCal;
+      freshWorld.season = initialCal.season;
+      freshWorld.timeHour = initialCal.timeHour;
+      freshWorld.weather = initialWeather;
+      freshWorld.previousWeather = initialWeather;
+      freshWorld.weatherTransition = 1.0;
+      Object.assign(freshWorld, getInitialSurfaceHydrologyForCalendar(initialCal, initialWeather));
+      handleSetGpsTarget(null);
+
+      freshWorld.gameMode = resolvedMode;
+      applyTrafficDefaultForMode(resolvedMode);
+
+      if (syncedWorld) {
+        onlineManager.onWorldDeltaApplied?.(syncedWorld);
+      }
+      lastAppliedWorldSyncRef.current = 0;
+
+      if (camera) {
+        camera.x = player.x;
+        camera.y = player.y;
+        camera.targetX = player.x;
+        camera.targetY = player.y;
+        camera.targetZoom = 1.15;
+      }
+
+      pendingGuestMapRef.current = null;
+
+      if (pendingServerRestoreSaveRef.current) {
+        const srvSave = pendingServerRestoreSaveRef.current;
+        pendingServerRestoreSaveRef.current = null;
+        applyServerRestoreToPlayer(srvSave, player, camera);
+      } else if (
+        pendingGuestServerSaveRef.current &&
+        onlineManager.authState === 'authenticated' &&
+        onlineManager.roomCode === pendingGuestServerSaveRef.current.roomCode
+      ) {
+        const pendingLocal = pendingGuestServerSaveRef.current;
+        pendingGuestServerSaveRef.current = null;
+        if (onlineManager.serverSettings.savePlayerData !== false && camera) {
+          let saved = savesRef.current.find(
+            (s) => s.worldId === pendingLocal.serverWorldId && s.origin === 'server'
+          );
+          if (!saved && !onlineManager.serverSettings.passwordRequired) {
+            saved = savesRef.current.find(
+              (s) => s.worldId === pendingLocal.legacyWorldId && s.origin === 'server'
+            );
+          }
+          if (saved) {
+            applySavedStateToWorld(saved, freshWorld, player, camera);
+            addPlayerNotification(player, `Загружен ваш профиль на сервере ${pendingLocal.roomCode}`, 'info');
+          }
+        }
+      }
+
+      setTrafficCount(freshWorld.vehicles.length);
+      setPedCount(0);
+      setLoadingScreen((prev) => ({
+        ...prev,
+        isOpen: true,
+        progress: 100,
+        stepText: 'Готово к входу на сервер'
+      }));
+      await waitMs(120);
+      setLoadingScreen((prev) => ({ ...prev, isOpen: false }));
+    };
+
     onlineManager.onHostSaveRequested = async () => {
       return await persistActiveHostedServer();
     };
@@ -3154,6 +3361,11 @@ export default function App() {
       const p = playerRef.current;
       const cam = cameraRef.current;
       if (!p || !srvSave) return;
+      if (pendingGuestMapRef.current || onlineManager.isWaitingForHostMap || !onlineManager.hasReceivedHostMap) {
+        pendingServerRestoreSaveRef.current = srvSave;
+        pendingGuestServerSaveRef.current = null;
+        return;
+      }
       pendingGuestServerSaveRef.current = null;
       if (typeof srvSave.x === 'number' && typeof srvSave.y === 'number') {
         p.x = srvSave.x;
@@ -3228,6 +3440,8 @@ export default function App() {
     }, 20_000);
 
     return () => {
+      onlineManager.setHostWorldProvider(null);
+      onlineManager.onWorldMapReceived = undefined;
       window.removeEventListener('beforeunload', handleBeforeUnloadServerBackup);
       window.removeEventListener('pagehide', handleBeforeUnloadServerBackup);
       window.clearInterval(hostSaveTimer);
@@ -3235,7 +3449,7 @@ export default function App() {
     };
   }, []);
 
-  // Apply the guest's local server save ONLY after the host confirms authentication
+  // Apply the guest's local server save ONLY after the host confirms authentication AND sends the map
   useEffect(() => {
     const unsub = onlineManager.subscribe(() => {
       const pending = pendingGuestServerSaveRef.current;
@@ -3248,7 +3462,12 @@ export default function App() {
         pendingGuestServerSaveRef.current = null;
         return;
       }
-      if (onlineManager.authState === 'authenticated' && onlineManager.roomCode === pending.roomCode) {
+      if (
+        onlineManager.authState === 'authenticated' &&
+        onlineManager.hasReceivedHostMap &&
+        !pendingGuestMapRef.current &&
+        onlineManager.roomCode === pending.roomCode
+      ) {
         pendingGuestServerSaveRef.current = null;
         if (onlineManager.serverSettings.savePlayerData === false) return;
         const world = worldRef.current;
@@ -3286,6 +3505,8 @@ export default function App() {
       onlineManager.authState === 'authenticated';
 
     pendingGuestServerSaveRef.current = null;
+    pendingServerRestoreSaveRef.current = null;
+    pendingGuestMapRef.current = null;
     onlineManager.clearAuthKick();
     exitPhotoMode();
     setIsPauseMenuOpen(false);
@@ -3345,18 +3566,19 @@ export default function App() {
     onlineManager.leaveRoom();
     await closeHostSession();
     resetSessionStats();
-    await reloadFreshMap();
+    activeWorldRef.current = {
+      worldId: `world_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      worldName: 'flatbody',
+      mapId: DEFAULT_MAP_ID,
+      origin: 'singleplayer'
+    };
+    await reloadFreshMap(DEFAULT_MAP_ID);
     if (worldRef.current) {
       resetAllWorldSingletons(worldRef.current);
     }
     if (playerRef.current) {
       resetPlayerToFreshState(playerRef.current, SPAWN_LOCATIONS[0]);
     }
-    activeWorldRef.current = {
-      worldId: `world_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      worldName: 'flatbody',
-      origin: 'singleplayer'
-    };
     setLoadingScreen(prev => ({
       ...prev,
       stepText: 'Открытие главного меню...',
@@ -3814,6 +4036,7 @@ export default function App() {
       rebuild('trees', spatialGridTreesRef.current, w.trees);
       rebuild('props', spatialGridPropsRef.current, w.props);
       rebuild('sidewalks', spatialGridSidewalksRef.current, w.sidewalks);
+      onlineManager.invalidateHostWorldMapCache();
     },
     isPlaying: () => {
       const m = modalStateRef.current;
