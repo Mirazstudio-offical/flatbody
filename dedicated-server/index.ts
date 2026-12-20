@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -32,6 +33,8 @@ import {
   updateSurfaceHydrologyAndSnow,
 } from '../src/weatherTransition';
 import { setDedicatedRemotePlayers } from './shims/onlineSystem';
+import { extractWorldMapSnapshot, WORLD_MAP_GZIP_CHUNK_CHARS } from '../src/worldMapSnapshot';
+import { splitStringIntoChunks } from '../src/worldMapCodec';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -344,6 +347,61 @@ console.log(
     `roads=${world.roads.length}, buildings=${world.buildings.length}, vehicles=${world.vehicles.length}`
 );
 
+interface CachedWsWorldMapPayload {
+  encoding: 'gzip-b64';
+  totalBytes: number;
+  chunks: string[];
+  worldWidth: number;
+  worldHeight: number;
+}
+
+let cachedWsWorldMapPayload: CachedWsWorldMapPayload | null = null;
+let wsMapTransferSeq = 0;
+
+function getOrBuildWsWorldMapPayload(): CachedWsWorldMapPayload {
+  if (cachedWsWorldMapPayload) return cachedWsWorldMapPayload;
+  const snapshot = extractWorldMapSnapshot(world);
+  const json = JSON.stringify(snapshot);
+  const gz = zlib.gzipSync(Buffer.from(json, 'utf8'));
+  const b64 = gz.toString('base64');
+  cachedWsWorldMapPayload = {
+    encoding: 'gzip-b64',
+    totalBytes: gz.byteLength,
+    chunks: splitStringIntoChunks(b64, WORLD_MAP_GZIP_CHUNK_CHARS),
+    worldWidth: snapshot.width,
+    worldHeight: snapshot.height,
+  };
+  return cachedWsWorldMapPayload;
+}
+
+function sendWorldMapToWsPeer(peer: ConnectedPeer): void {
+  if (!peer.authenticated || peer.ws.readyState !== WebSocket.OPEN) return;
+  const payload = getOrBuildWsWorldMapPayload();
+  const mapSessionId = `wsmap_${++wsMapTransferSeq}`;
+  sendJson(peer.ws, {
+    type: 'world_map_meta',
+    packetId: nextPacketId(),
+    mapSessionId,
+    encoding: payload.encoding,
+    totalChunks: payload.chunks.length,
+    totalBytes: payload.totalBytes,
+    worldWidth: payload.worldWidth,
+    worldHeight: payload.worldHeight,
+    targetPeerId: peer.peerId,
+  });
+  for (let i = 0; i < payload.chunks.length; i++) {
+    if (peer.ws.readyState !== WebSocket.OPEN) return;
+    sendJson(peer.ws, {
+      type: 'world_map_chunk',
+      packetId: nextPacketId(),
+      mapSessionId,
+      index: i,
+      data: payload.chunks[i],
+      targetPeerId: peer.peerId,
+    });
+  }
+}
+
 // --- Connected Players & Networking ---
 const peers = new Map<string, ConnectedPeer>();
 const recentPacketIds = new Set<string>();
@@ -482,6 +540,8 @@ function authorizePeer(peer: ConnectedPeer, authMode: 'register' | 'login' | 'no
     settings: { ...serverSettings },
     targetPeerId: peer.peerId,
   });
+
+  sendWorldMapToWsPeer(peer);
 
   sendJson(peer.ws, {
     type: 'world_state_sync',
@@ -771,6 +831,12 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
           }, 150);
         }
       }
+      break;
+    }
+
+    case 'world_map_request': {
+      if (!peer.authenticated) break;
+      sendWorldMapToWsPeer(peer);
       break;
     }
 
