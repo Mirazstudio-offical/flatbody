@@ -636,7 +636,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
       cfgPolygon = polyPts.map((v) => ({ lat: Number(v.lat.toFixed(6)), lon: Number(v.lon.toFixed(6)) }));
       const anchor = labelAnchorRef.current;
       cfgLabel =
-        anchor && distKm(anchor.lat, anchor.lon, cfgLat, cfgLon) < 30
+        anchor && distKm(anchor.lat, anchor.lon, cfgLat, cfgLon) < Math.max(30, (cfgRadius / 1000) * 1.5)
           ? anchor.label
           : `Область ${cfgLat.toFixed(3)}, ${cfgLon.toFixed(3)}`;
     }
@@ -914,7 +914,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
           <div>
             <div className="lbl">Контур области</div>
             <div className="osm-stat-line">
-              <span>Точек: {polyPts.length}</span>
+              <span>Точек: {polyPts.length}/{OSM_POLYGON_MAX_VERTICES}</span>
               <strong>{polyGeo ? `${(polyGeo.areaM2 / 1e6).toFixed(2)} км²` : '—'}</strong>
             </div>
             <div className="osm-poly-actions">

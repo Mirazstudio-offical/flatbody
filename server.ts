@@ -744,7 +744,7 @@ async function fetchOsmElementsWithFallback(
 ): Promise<{ elements: OverpassCompatElement[] } | { error: string }> {
   let lastError = 'Серверы OpenStreetMap временно перегружены.';
   for (const mirror of OVERPASS_MIRRORS) {
-    const result = await queryOverpassMirror(mirror, fullQuery, 12000);
+    const result = await queryOverpassMirror(mirror, fullQuery, 15000);
     if ('elements' in result) {
       return { elements: result.elements as OverpassCompatElement[] };
     }
@@ -762,18 +762,41 @@ async function fetchOsmElementsWithFallback(
 app.get('/api/osm/map', async (req: Request, res: Response) => {
   let lat = Number(req.query.lat);
   let lon = Number(req.query.lon);
-  let radiusM = Math.max(250, Math.min(1200, Math.round(Number(req.query.radius) || 600)));
-  // Optional free-form area: "lat,lon;lat,lon;..." (3..40 vertices). The client cuts the data to the outline itself,
-  // the server only needs the bounding box and a cache key.
+  let radiusM = Math.max(250, Math.min(2500, Math.round(Number(req.query.radius) || 600)));
+
+  // Explicit bbox="south,west,north,east" used by chunked sector loader for arbitrarily large worlds
+  let explicitBbox: { south: number; west: number; north: number; east: number } | null = null;
+  if (typeof req.query.bbox === 'string' && req.query.bbox.length > 0) {
+    const parts = req.query.bbox.split(',').map(Number);
+    if (
+      parts.length !== 4 ||
+      !parts.every((n) => Number.isFinite(n)) ||
+      parts[0] >= parts[2] ||
+      parts[1] >= parts[3] ||
+      Math.abs(parts[0]) > 85 ||
+      Math.abs(parts[2]) > 85 ||
+      Math.abs(parts[1]) > 180 ||
+      Math.abs(parts[3]) > 180
+    ) {
+      res.status(400).json({ error: 'Некорректные границы сектора bbox.' });
+      return;
+    }
+    explicitBbox = { south: parts[0], west: parts[1], north: parts[2], east: parts[3] };
+    if (!Number.isFinite(lat)) lat = (explicitBbox.south + explicitBbox.north) / 2;
+    if (!Number.isFinite(lon)) lon = (explicitBbox.west + explicitBbox.east) / 2;
+  }
+
+  // Optional free-form area: "lat,lon;lat,lon;..." (3..60 vertices). The client cuts the data to the outline itself,
+  // and handles chunked fetching if the area is huge.
   let polyBox: { south: number; north: number; west: number; east: number; sig: string } | null = null;
-  if (typeof req.query.poly === 'string' && req.query.poly.length > 0) {
-    const verts = req.query.poly.split(';').slice(0, 41).map((p) => p.split(',').map(Number));
+  if (!explicitBbox && typeof req.query.poly === 'string' && req.query.poly.length > 0) {
+    const verts = req.query.poly.split(';').slice(0, 61).map((p) => p.split(',').map(Number));
     const valid =
       verts.length >= 3 &&
-      verts.length <= 40 &&
+      verts.length <= 60 &&
       verts.every((c) => c.length === 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[0]) <= 85 && Math.abs(c[1]) <= 180);
     if (!valid) {
-      res.status(400).json({ error: 'Некорректный контур области: нужно от 3 до 40 точек.' });
+      res.status(400).json({ error: 'Некорректный контур области: нужно от 3 до 60 точек.' });
       return;
     }
     const south = Math.min(...verts.map((c) => c[0]));
@@ -783,10 +806,6 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
     const midLat = (south + north) / 2;
     const heightM = (north - south) * 111320;
     const widthM = (east - west) * 111320 * Math.max(0.15, Math.cos((midLat * Math.PI) / 180));
-    if (Math.max(widthM, heightM) > 3100) {
-      res.status(400).json({ error: 'Область слишком большая: максимум 3 км по длинной стороне.' });
-      return;
-    }
     let h = 2166136261;
     for (const ch of req.query.poly) {
       h ^= ch.charCodeAt(0);
@@ -808,7 +827,9 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
     lat = (polyBox.south + polyBox.north) / 2;
     lon = (polyBox.west + polyBox.east) / 2;
   }
-  const cacheKey = `${sourceMode}_${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}${polyBox ? `_p${polyBox.sig}` : ''}`;
+  const cacheKey = explicitBbox
+    ? `${sourceMode}_bbox_${explicitBbox.south.toFixed(5)}_${explicitBbox.west.toFixed(5)}_${explicitBbox.north.toFixed(5)}_${explicitBbox.east.toFixed(5)}`
+    : `${sourceMode}_${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}${polyBox ? `_p${polyBox.sig}` : ''}`;
   const cached = osmDataCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     res.json(cached.data);
@@ -818,17 +839,17 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
   const dLat = radiusM / 111320;
   const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
   const dLon = radiusM / (111320 * cosLat);
-  const southNum = polyBox ? polyBox.south : lat - dLat;
-  const northNum = polyBox ? polyBox.north : lat + dLat;
-  const westNum = polyBox ? polyBox.west : lon - dLon;
-  const eastNum = polyBox ? polyBox.east : lon + dLon;
+  const southNum = explicitBbox ? explicitBbox.south : polyBox ? polyBox.south : lat - dLat;
+  const northNum = explicitBbox ? explicitBbox.north : polyBox ? polyBox.north : lat + dLat;
+  const westNum = explicitBbox ? explicitBbox.west : polyBox ? polyBox.west : lon - dLon;
+  const eastNum = explicitBbox ? explicitBbox.east : polyBox ? polyBox.east : lon + dLon;
   const south = southNum.toFixed(6);
   const north = northNum.toFixed(6);
   const west = westNum.toFixed(6);
   const east = eastNum.toFixed(6);
   const bbox = `${south},${west},${north},${east}`;
 
-  const fullQuery = `[out:json][timeout:20];
+  const fullQuery = `[out:json][timeout:30];
 (
   way["highway"](${bbox});
   way["building"](${bbox});
@@ -872,7 +893,7 @@ out geom;`;
             overturePlacesAdded: bundle.places.length,
           },
         };
-        setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+        setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 64);
         res.json(payload);
         return;
       }
@@ -897,7 +918,7 @@ out geom;`;
           overturePlacesAdded: 0,
         },
       };
-      setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+      setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 64);
       res.json(payload);
       return;
     }
@@ -938,7 +959,7 @@ out geom;`;
           overturePlacesAdded: merged.overturePlacesAdded,
         },
       };
-      setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+      setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 64);
       res.json(payload);
       return;
     }
@@ -952,7 +973,7 @@ out geom;`;
         overturePlacesAdded: 0,
       },
     };
-    setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+    setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 64);
     res.json(payload);
     return;
   }
@@ -983,7 +1004,7 @@ out geom;`;
           fallbackFromOsm: true,
         },
       };
-      setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 24);
+      setBoundedCache(osmDataCache, cacheKey, payload, 15 * 60 * 1000, 64);
       res.json(payload);
       return;
     }

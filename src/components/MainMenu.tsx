@@ -1978,7 +1978,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         <span className="mut" style={{ fontSize: 13 }}>Размер мира</span>
                         <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                           {selectedMap.id === OSM_MAP_ID
-                            ? '0.8 – 2.0 км (на выбор)'
+                            ? 'Любой размер (свой контур)'
                             : `${Math.round((selectedMap.width || 52000) / 1000)} × ${Math.round((selectedMap.height || 30000) / 1000)} км`}
                         </span>
                       </div>
