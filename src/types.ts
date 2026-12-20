@@ -1053,6 +1053,7 @@ export interface Vehicle {
     pathWaypoints: Vector2D[];
     intersectionId?: string;
     stopLineDirection?: 'north' | 'south' | 'east' | 'west';
+    stopLineId?: string;
   } | null;
   stuckTimer: number;
   honkTimer: number;
@@ -1466,6 +1467,7 @@ export interface Pedestrian {
 export interface TrafficLightPhase {
   nsState: 'green' | 'green_flashing' | 'yellow' | 'red' | 'red_yellow';
   ewState: 'green' | 'green_flashing' | 'yellow' | 'red' | 'red_yellow';
+  armStates?: Record<string, 'green' | 'green_flashing' | 'yellow' | 'red' | 'red_yellow'>;
   duration: number; // seconds
 }
 
@@ -1486,6 +1488,8 @@ export interface Intersection {
   // Stop lines
   stopLines: {
     direction: 'north' | 'south' | 'east' | 'west';
+    armId?: string;
+    angle?: number;
     x1: number;
     y1: number;
     x2: number;
@@ -1497,6 +1501,7 @@ export interface Intersection {
   crosswalks: {
     id: string;
     direction: 'north' | 'south' | 'east' | 'west';
+    armId?: string;
     x: number;
     y: number;
     width: number;
@@ -1564,6 +1569,7 @@ export interface RoadSegment {
       pathWaypoints: Vector2D[];
       intersectionId?: string;
       stopLineDirection?: 'north' | 'south' | 'east' | 'west';
+      stopLineId?: string;
       priority?: 'main' | 'yield' | 'stop';
       yieldToLaneId?: string;      // Explicit target lane ID that vehicle MUST yield to before entering
       yieldToLaneIds?: string[];   // Array of lane IDs that vehicle MUST yield to before entering
@@ -1938,6 +1944,7 @@ export interface StreetProp {
   rotation?: number;
   intersectionId?: string;
   direction?: 'north' | 'south' | 'east' | 'west';
+  armId?: string;
 
   isMasterLight?: boolean;
   variant?: number;

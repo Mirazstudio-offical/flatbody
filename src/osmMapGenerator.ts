@@ -367,7 +367,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v8',
+    'osm_v9',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -1028,9 +1028,25 @@ function quadBezierCurve(p0: Vector2D, p1: Vector2D, p2: Vector2D, steps = 7): V
   return out;
 }
 
+function cubicBezierCurve(p0: Vector2D, p1: Vector2D, p2: Vector2D, p3: Vector2D, steps = 8): Vector2D[] {
+  const out: Vector2D[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const inv = 1 - t;
+    const inv2 = inv * inv;
+    const t2 = t * t;
+    out.push({
+      x: Math.round((inv2 * inv * p0.x + 3 * inv2 * t * p1.x + 3 * inv * t2 * p2.x + t2 * t * p3.x) * 10) / 10,
+      y: Math.round((inv2 * inv * p0.y + 3 * inv2 * t * p1.y + 3 * inv * t2 * p2.y + t2 * t * p3.y) * 10) / 10,
+    });
+  }
+  return out;
+}
+
 /**
- * Smooth lane-to-lane connection: quadratic Bezier whose control point is the intersection of the incoming and
- * outgoing lane tangents, so the car leaves and enters the lanes exactly along their headings (no wide swings).
+ * Smooth lane-to-lane connection: tangent-matched quadratic Bezier for clean corner intersections,
+ * falling back to a C1-continuous cubic Bezier on oblique, acute, or staggered junctions so cars
+ * always leave and enter lanes exactly along their headings without kinks or wide swings.
  */
 function junctionTurnPath(
   incEnd: Vector2D,
@@ -1050,34 +1066,79 @@ function junctionTurnPath(
   if (chord < 2) return [incEnd, outStart];
 
   const turnAbs = Math.abs(normalizeAngleDiff(incAngle, outAngle));
-  // Nearly straight alignment: smooth S-curve along midpoint without wild tangent spikes
+  // Nearly straight alignment (or gentle offset lane change): smooth C1 cubic S-curve
   if (turnAbs < 0.24) {
-    const mid = { x: (incEnd.x + outStart.x) * 0.5, y: (incEnd.y + outStart.y) * 0.5 };
-    return chord < 12 ? [incEnd, outStart] : quadBezierCurve(incEnd, mid, outStart, Math.max(2, Math.min(steps, 4)));
+    if (chord < 14) return [incEnd, outStart];
+    const h = chord * 0.42;
+    const p1 = { x: incEnd.x + dAx * h, y: incEnd.y + dAy * h };
+    const p2 = { x: outStart.x - dBx * h, y: outStart.y - dBy * h };
+    return cubicBezierCurve(incEnd, p1, p2, outStart, Math.max(3, Math.min(steps, 6)));
   }
 
   const den = dAx * dBy - dAy * dBx;
-  let ctrl: Vector2D | null = null;
-  if (Math.abs(den) > 0.18) {
+  if (Math.abs(den) > 0.22) {
     const t = (dx * dBy - dy * dBx) / den;
     const s = (dAx * dy - dAy * dx) / den;
-    const maxHandle = chord * 1.15;
-    if (t > 4 && s > 4 && t < maxHandle && s < maxHandle) {
-      ctrl = { x: incEnd.x + dAx * t, y: incEnd.y + dAy * t };
-    } else if (t > 0 && s > 0 && t < chord * 2.2 && s < chord * 2.2) {
-      // Clamp runaway oblique tangent intersections so turns stay inside the junction box
-      const clampedT = Math.min(t, maxHandle * 0.85);
-      const clampedS = Math.min(s, maxHandle * 0.85);
-      const p1 = { x: incEnd.x + dAx * clampedT, y: incEnd.y + dAy * clampedT };
-      const p2 = { x: outStart.x - dBx * clampedS, y: outStart.y - dBy * clampedS };
-      ctrl = { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 };
+    const maxHandle = chord * 1.1;
+    if (t > 6 && s > 6 && t < maxHandle && s < maxHandle) {
+      // Slightly soften right-angle quadratic into cubic Bezier (circular quarter-arc approximation)
+      const k = Math.abs(turnAbs - Math.PI * 0.5) < 0.35 ? 0.56 : 0.66;
+      const p1 = { x: incEnd.x + dAx * (t * k), y: incEnd.y + dAy * (t * k) };
+      const p2 = { x: outStart.x - dBx * (s * k), y: outStart.y - dBy * (s * k) };
+      return cubicBezierCurve(incEnd, p1, p2, outStart, Math.max(6, steps));
     }
   }
-  if (!ctrl) {
+
+  // Fallback for oblique, acute, or staggered legs: C1 cubic Bezier honoring both lane tangents
+  const hFactor = turnAbs > 1.8 ? 0.52 : Math.max(0.36, Math.min(0.48, 0.32 + turnAbs * 0.1));
+  const h = Math.max(10, chord * hFactor);
+  const p1 = { x: incEnd.x + dAx * h, y: incEnd.y + dAy * h };
+  const p2 = { x: outStart.x - dBx * h, y: outStart.y - dBy * h };
+  // Gently avoid inverting completely backward past junction center when endpoints are staggered
+  const midDist = Math.hypot((p1.x + p2.x) * 0.5 - center.x, (p1.y + p2.y) * 0.5 - center.y);
+  if (midDist > chord * 1.6) {
     const mid = { x: (incEnd.x + outStart.x) * 0.5, y: (incEnd.y + outStart.y) * 0.5 };
-    ctrl = { x: (mid.x + center.x) * 0.5, y: (mid.y + center.y) * 0.5 };
+    const ctrl = { x: (mid.x + center.x) * 0.5, y: (mid.y + center.y) * 0.5 };
+    return quadBezierCurve(incEnd, ctrl, outStart, Math.max(6, steps));
   }
-  return quadBezierCurve(incEnd, ctrl, outStart, steps);
+  return cubicBezierCurve(incEnd, p1, p2, outStart, Math.max(6, steps));
+}
+
+function segmentsIntersect2D(a: Vector2D, b: Vector2D, c: Vector2D, d: Vector2D): boolean {
+  const cross = (o: Vector2D, p: Vector2D, q: Vector2D) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+function doLanePathsConflict(pathA: Vector2D[], pathB: Vector2D[], minClearance = 24): boolean {
+  if (pathA.length < 2 || pathB.length < 2) return false;
+  const skipStart = 0;
+  for (let i = skipStart; i < pathA.length - 1; i++) {
+    const a0 = pathA[i];
+    const a1 = pathA[i + 1];
+    for (let j = 0; j < pathB.length - 1; j++) {
+      const b0 = pathB[j];
+      const b1 = pathB[j + 1];
+      if (segmentsIntersect2D(a0, a1, b0, b1)) return true;
+      if (pointToSegmentDist(a1.x, a1.y, b0.x, b0.y, b1.x, b1.y) < minClearance) return true;
+    }
+  }
+  return false;
+}
+
+function parseOsmTurnLaneTokens(tags: Record<string, string>, isForward: boolean, onewayDir: 0 | 1 | -1, count: number): string[] {
+  const raw =
+    (isForward ? tags['turn:lanes:forward'] : tags['turn:lanes:backward']) ||
+    (onewayDir !== 0 ? tags['turn:lanes'] : undefined) ||
+    '';
+  if (!raw) return [];
+  const parts = raw.split('|').map((s) => s.trim().toLowerCase());
+  // OSM lists turn:lanes from leftmost to rightmost in direction of travel, matching lanePosIdx 0..count-1
+  if (parts.length !== count) return [];
+  return parts;
 }
 
 function seededRand(seed: number): () => number {
@@ -1101,6 +1162,70 @@ function createStandardPhases(offsetIdx: number): TrafficLightPhase[] {
   ];
   const rot = offsetIdx % base.length;
   return base.slice(rot).concat(base.slice(0, rot));
+}
+
+function createArmGroupedPhases(
+  arms: Array<{ armId: string; outAngle: number; cardinal: 'north' | 'south' | 'east' | 'west' }>,
+  offsetIdx: number
+): TrafficLightPhase[] {
+  // Group opposite arms (within ~33 deg of the same undirected axis) into conflict-free signal groups
+  const groups: Array<{ axisAngle: number; armIds: string[]; isNS: boolean }> = [];
+  for (const arm of arms) {
+    let normAxis = ((arm.outAngle % Math.PI) + Math.PI) % Math.PI;
+    let matched = groups.find((g) => {
+      let d = Math.abs(g.axisAngle - normAxis);
+      if (d > Math.PI * 0.5) d = Math.PI - d;
+      return d < 0.58;
+    });
+    if (!matched) {
+      matched = { axisAngle: normAxis, armIds: [], isNS: arm.cardinal === 'north' || arm.cardinal === 'south' };
+      groups.push(matched);
+    }
+    matched.armIds.push(arm.armId);
+  }
+  if (groups.length <= 2) {
+    const base = createStandardPhases(offsetIdx);
+    return base.map((p) => {
+      const armStates: Record<string, 'green' | 'green_flashing' | 'yellow' | 'red' | 'red_yellow'> = {};
+      for (const arm of arms) {
+        armStates[arm.armId] = (arm.cardinal === 'north' || arm.cardinal === 'south') ? p.nsState : p.ewState;
+      }
+      return { ...p, armStates };
+    });
+  }
+  // Multi-phase cycle for 5/6-way, Y-fork, and skewed junctions (3+ distinct road axes)
+  const capGroups = groups.slice(0, 4);
+  const phases: TrafficLightPhase[] = [];
+  const allIds = arms.map((a) => a.armId);
+  const buildStates = (activeIdx: number, activeState: 'green' | 'green_flashing' | 'yellow', nextIdx?: number) => {
+    const st: Record<string, 'green' | 'green_flashing' | 'yellow' | 'red' | 'red_yellow'> = {};
+    for (const id of allIds) st[id] = 'red';
+    for (const id of capGroups[activeIdx].armIds) st[id] = activeState;
+    if (nextIdx !== undefined) {
+      for (const id of capGroups[nextIdx].armIds) st[id] = 'red_yellow';
+    }
+    // Also map groups beyond 4 to closest matching axis group
+    for (let gi = 4; gi < groups.length; gi++) {
+      const g = groups[gi];
+      for (const id of g.armIds) st[id] = st[capGroups[gi % capGroups.length].armIds[0]] || 'red';
+    }
+    return st;
+  };
+  for (let gi = 0; gi < capGroups.length; gi++) {
+    const nextGi = (gi + 1) % capGroups.length;
+    const nsG = gi === 0;
+    const greenStates = buildStates(gi, 'green');
+    const flashStates = buildStates(gi, 'green_flashing');
+    const yellowStates = buildStates(gi, 'yellow');
+    const redYellowStates = buildStates(gi, 'yellow', nextGi);
+    for (const id of capGroups[gi].armIds) redYellowStates[id] = 'red';
+    phases.push({ nsState: nsG ? 'green' : 'red', ewState: nsG ? 'red' : 'green', armStates: greenStates, duration: 7.5 });
+    phases.push({ nsState: nsG ? 'green_flashing' : 'red', ewState: nsG ? 'red' : 'green_flashing', armStates: flashStates, duration: 2.0 });
+    phases.push({ nsState: nsG ? 'yellow' : 'red', ewState: nsG ? 'red' : 'yellow', armStates: yellowStates, duration: 2.0 });
+    phases.push({ nsState: 'red', ewState: 'red', armStates: redYellowStates, duration: 1.4 });
+  }
+  const rot = offsetIdx % phases.length;
+  return phases.slice(rot).concat(phases.slice(0, rot));
 }
 
 function classifyHighwaySpec(tags: Record<string, string>) {
@@ -1251,6 +1376,8 @@ function classifyHighwaySpec(tags: Record<string, string>) {
     width = Math.max(44, Math.min(240, Math.round(rawWidth * PX_PER_METER * 1.25)));
   }
 
+  const isRoundaboutRing = tags.junction === 'roundabout';
+
   return {
     hw,
     lanes,
@@ -1264,6 +1391,7 @@ function classifyHighwaySpec(tags: Record<string, string>) {
     isDirt,
     isGravel,
     isBridge,
+    isRoundaboutRing,
     onewayDir,
     priorityRank,
   };
@@ -1647,6 +1775,9 @@ interface LaneEndpointRef {
   aiRestricted: boolean;
   lanePosIdx: number; // 0 = leftmost/innermost travel lane, laneGroupCount - 1 = rightmost/outermost
   laneGroupCount: number;
+  isRoundaboutRing: boolean;
+  isOneWay: boolean;
+  turnLaneHint?: string;
 }
 
 function getCardinalFromAngle(angle: number): 'north' | 'south' | 'east' | 'west' {
@@ -2278,18 +2409,28 @@ function convertOverpassToWorld(
     return { wayId: w.id, tags, spec, pts, keys };
   });
 
-  const nodeUsage = new Map<string, { count: number; pt: Vector2D; hasSignal: boolean; maxW: number; maxPrio: number }>();
+  const nodeUsage = new Map<string, { count: number; pt: Vector2D; hasSignal: boolean; maxW: number; maxPrio: number; hasRoundabout: boolean; isSplitMerge: boolean; wayStats: Array<{ oneway: boolean; isStart: boolean; isEnd: boolean; outAngle: number; restricted: boolean }> }>();
   for (const pw of projectedWays) {
     const seenInWay = new Set<string>();
     for (let i = 0; i < pw.pts.length; i++) {
       const k = pw.keys[i];
       if (seenInWay.has(k)) continue;
       seenInWay.add(k);
+      const isStart = i === 0;
+      const isEnd = i === pw.pts.length - 1;
+      const outAngle = isStart && pw.pts.length >= 2
+        ? Math.atan2(pw.pts[1].y - pw.pts[0].y, pw.pts[1].x - pw.pts[0].x)
+        : isEnd && pw.pts.length >= 2
+          ? Math.atan2(pw.pts[i - 1].y - pw.pts[i].y, pw.pts[i - 1].x - pw.pts[i].x)
+          : 0;
+      const ws = { oneway: pw.spec.isOneWay, isStart, isEnd, outAngle, restricted: pw.spec.aiRestricted };
       const existing = nodeUsage.get(k);
       if (existing) {
         existing.count++;
         existing.maxW = Math.max(existing.maxW, pw.spec.width);
         existing.maxPrio = Math.max(existing.maxPrio, pw.spec.priorityRank);
+        if (pw.spec.isRoundaboutRing) existing.hasRoundabout = true;
+        if (existing.wayStats.length < 6) existing.wayStats.push(ws);
       } else {
         nodeUsage.set(k, {
           count: 1,
@@ -2297,10 +2438,29 @@ function convertOverpassToWorld(
           hasSignal: false,
           maxW: pw.spec.width,
           maxPrio: pw.spec.priorityRank,
+          hasRoundabout: pw.spec.isRoundaboutRing,
+          isSplitMerge: false,
+          wayStats: [ws],
         });
       }
     }
   }
+  // Detect pure 2-way <-> dual-oneway split/merge transitions (1 two-way road + 1 outgoing oneway + 1 incoming oneway)
+  nodeUsage.forEach((info) => {
+    if (info.hasRoundabout || info.count !== 3 || info.wayStats.length !== 3) return;
+    const twoWays = info.wayStats.filter((w) => !w.oneway);
+    const outOneWays = info.wayStats.filter((w) => w.oneway && w.isStart && !w.isEnd);
+    const inOneWays = info.wayStats.filter((w) => w.oneway && w.isEnd && !w.isStart);
+    if (twoWays.length === 1 && outOneWays.length === 1 && inOneWays.length === 1) {
+      const pairDiff = Math.abs(normalizeAngleDiff(outOneWays[0].outAngle, inOneWays[0].outAngle));
+      const twoWayOpp = twoWays[0].outAngle + Math.PI;
+      const alignOut = Math.abs(normalizeAngleDiff(twoWayOpp, outOneWays[0].outAngle));
+      const alignIn = Math.abs(normalizeAngleDiff(twoWayOpp, inOneWays[0].outAngle));
+      if (pairDiff < 1.25 && alignOut < 1.15 && alignIn < 1.15) {
+        info.isSplitMerge = true;
+      }
+    }
+  });
 
   // Tag junction nodes near OSM traffic_signals nodes using spatial grid (O(signals) instead of O(signals*nodes))
   if (trafficSignalPts.length > 0) {
@@ -2404,7 +2564,7 @@ function convertOverpassToWorld(
       for (const m of members) cr = Math.max(cr, pointDist(nodeUsage.get(m)!.pt, { x: cx, y: cy }));
       if (cr > 320) return; // chained far-apart junctions are not one crossing
       const rep = `cl_${members.slice().sort()[0]}`;
-      nodeUsage.set(rep, { count: 3, pt: { x: cx, y: cy }, hasSignal: true, maxW, maxPrio });
+      nodeUsage.set(rep, { count: 3, pt: { x: cx, y: cy }, hasSignal: true, maxW, maxPrio, hasRoundabout: false, isSplitMerge: false, wayStats: [] });
       clusterInfo.set(rep, { cx, cy, cr });
       for (const m of members) clusterRepOf.set(m, rep);
     });
@@ -2472,8 +2632,8 @@ function convertOverpassToWorld(
       // keep 0 trim at degree-2 road joins so lanes connect seamlessly along curved/renamed streets.
       const startInfo = nodeUsage.get(startKey);
       const endInfo = nodeUsage.get(endKey);
-      const isRealStartJunction = Boolean(startInfo && startInfo.count >= 3 && startInfo.maxPrio >= 1);
-      const isRealEndJunction = Boolean(endInfo && endInfo.count >= 3 && endInfo.maxPrio >= 1);
+      const isRealStartJunction = Boolean(startInfo && startInfo.count >= 3 && startInfo.maxPrio >= 1 && !startInfo.isSplitMerge && !startInfo.hasRoundabout);
+      const isRealEndJunction = Boolean(endInfo && endInfo.count >= 3 && endInfo.maxPrio >= 1 && !endInfo.isSplitMerge && !endInfo.hasRoundabout);
       // Merged junction clusters have a larger hub: trim lanes further so they stop at the cluster's stop lines
       const clStart = clusterInfo.get(startKey);
       const clEnd = clusterInfo.get(endKey);
@@ -2481,9 +2641,11 @@ function convertOverpassToWorld(
       const extraEnd = clEnd
         ? Math.max(0, clEnd.cr - pointDist(slice[slice.length - 1], { x: clEnd.cx, y: clEnd.cy }))
         : 0;
-      const rawStartTrim = isRealStartJunction ? (startInfo!.maxW * 0.56 + 22 + extraStart) : 0;
-      const rawEndTrim = isRealEndJunction ? (endInfo!.maxW * 0.56 + 22 + extraEnd) : 0;
-      const maxTrimPerSide = segLen * 0.30;
+      const splitTrimStart = startInfo && (startInfo.isSplitMerge || startInfo.hasRoundabout) ? Math.min(20, startInfo.maxW * 0.24) : 0;
+      const splitTrimEnd = endInfo && (endInfo.isSplitMerge || endInfo.hasRoundabout) ? Math.min(20, endInfo.maxW * 0.24) : 0;
+      const rawStartTrim = isRealStartJunction ? (startInfo!.maxW * 0.56 + 22 + extraStart) : splitTrimStart;
+      const rawEndTrim = isRealEndJunction ? (endInfo!.maxW * 0.56 + 22 + extraEnd) : splitTrimEnd;
+      const maxTrimPerSide = segLen > 45 ? Math.max(segLen * 0.30, Math.min(segLen * 0.38, segLen * 0.5 - 12)) : segLen * 0.30;
       const trimStartDist = Math.min(rawStartTrim, maxTrimPerSide);
       const trimEndDist = Math.min(rawEndTrim, maxTrimPerSide);
 
@@ -2526,6 +2688,7 @@ function convertOverpassToWorld(
       };
 
       const trimmedForward = trimBoth(slice, trimStartDist, trimEndDist);
+      const laneTag = pw.spec.isRoundaboutRing ? '_ring_f' : '_f';
       for (let li = 0; li < forwardCount; li++) {
         // Right-hand side offsets: positive perpendicular offset for forward lanes
         const lateral =
@@ -2537,7 +2700,7 @@ function convertOverpassToWorld(
         if (wps.length < 2) continue;
         const dir = Math.atan2(wps[1].y - wps[0].y, wps[1].x - wps[0].x);
         lanePaths.push({
-          laneId: `${roadId}_f${li}`,
+          laneId: `${roadId}${laneTag}${li}`,
           laneIndex: li,
           direction: dir,
           waypoints: wps,
@@ -2636,20 +2799,23 @@ function convertOverpassToWorld(
       eList.push(rs);
     }
 
-    const fwdLanes = rs.segment.lanePaths.filter((l) => l.laneId.includes('_f'));
-    const revLanes = rs.segment.lanePaths.filter((l) => l.laneId.includes('_r'));
+    const fwdLanes = rs.segment.lanePaths.filter((l) => l.laneId.includes('_f') || l.laneId.includes('_ring_f'));
+    const revLanes = rs.segment.lanePaths.filter((l) => l.laneId.includes('_r') && !l.laneId.includes('_ring_f'));
+    const fwdTurnHints = parseOsmTurnLaneTokens(rs.tags, true, rs.spec.onewayDir, fwdLanes.length);
+    const revTurnHints = parseOsmTurnLaneTokens(rs.tags, false, rs.spec.onewayDir, revLanes.length);
     for (const lane of rs.segment.lanePaths) {
       const wps = lane.waypoints;
       if (wps.length < 2) continue;
       const laneStart = wps[0];
       const laneEnd = wps[wps.length - 1];
 
-      const isForward = lane.laneId.includes('_f');
+      const isForward = lane.laneId.includes('_f') || lane.laneId.includes('_ring_f');
       const group = isForward ? fwdLanes : revLanes;
       const lanePosIdx = Math.max(0, group.indexOf(lane));
       const laneGroupCount = Math.max(1, group.length);
       const outKey = isForward ? rs.startKey : rs.endKey;
       const inKey = isForward ? rs.endKey : rs.startKey;
+      const turnLaneHint = (isForward ? fwdTurnHints : revTurnHints)[lanePosIdx] || undefined;
 
       const inAngle = Math.atan2(laneEnd.y - wps[wps.length - 2].y, laneEnd.x - wps[wps.length - 2].x);
       const outAngle = Math.atan2(wps[1].y - laneStart.y, wps[1].x - laneStart.x);
@@ -2667,6 +2833,9 @@ function convertOverpassToWorld(
         aiRestricted: rs.spec.aiRestricted,
         lanePosIdx,
         laneGroupCount,
+        isRoundaboutRing: rs.spec.isRoundaboutRing,
+        isOneWay: rs.spec.isOneWay,
+        turnLaneHint,
       });
       pushRef(nodeOutgoing, outKey, {
         roadId: rs.id,
@@ -2681,6 +2850,8 @@ function convertOverpassToWorld(
         aiRestricted: rs.spec.aiRestricted,
         lanePosIdx,
         laneGroupCount,
+        isRoundaboutRing: rs.spec.isRoundaboutRing,
+        isOneWay: rs.spec.isOneWay,
       });
     }
   }
@@ -2705,15 +2876,28 @@ function convertOverpassToWorld(
     const interId = `osm_int_${intersectionIdx++}`;
 
     // Determine traffic lights: explicit OSM signal node OR major 4-way urban junction
+    // Never signalize pure 2-way <-> dual-oneway split/merge nodes or roundabout rings
     const usage = nodeUsage.get(nodeKey);
+    const isSplitMergeNode = Boolean(usage?.isSplitMerge);
+    const isRoundaboutNode = Boolean(usage?.hasRoundabout || incoming.some((r) => r.isRoundaboutRing) || outgoing.some((r) => r.isRoundaboutRing));
     const maxPrio = incoming.reduce((m, r) => Math.max(m, r.priorityRank), 0);
-    const hasLights = degree >= 3 && maxPrio >= 1 && (Boolean(usage?.hasSignal) || (degree >= 4 && maxPrio >= 3));
+    const hasLights = !isSplitMergeNode && !isRoundaboutNode && degree >= 3 && maxPrio >= 1 && (Boolean(usage?.hasSignal) || (degree >= 4 && maxPrio >= 3));
+    const isJunctionNode = !isSplitMergeNode && !isRoundaboutNode && degree >= 3 && maxPrio >= 1;
 
     const type: Intersection['type'] =
-      degree >= 4 ? '4way' : degree === 3 ? '3way' : degree === 2 ? 'fork' : 'turnaround';
+      isSplitMergeNode
+        ? 'fork'
+        : degree >= 4
+          ? '4way'
+          : degree === 3
+            ? '3way'
+            : degree === 2
+              ? 'fork'
+              : 'turnaround';
 
     // Collect distinct road arms connected to this node with their REAL outward angle & exact road width
     interface JunctionArm {
+      armId: string;
       outAngle: number; // Direction pointing FROM junction center INTO the road
       roadWidth: number;
       cardinal: 'north' | 'south' | 'east' | 'west';
@@ -2729,12 +2913,14 @@ function convertOverpassToWorld(
         outAngle = Math.atan2(rs.pts[n - 2].y - rs.pts[n - 1].y, rs.pts[n - 2].x - rs.pts[n - 1].x);
       }
       if (outAngle === null) continue;
-      const existing = arms.find((a) => Math.abs(normalizeAngleDiff(a.outAngle, outAngle!)) < 0.42);
+      // Only collapse virtually overlapping stub arms (< ~14 deg); keep acute real streets distinct!
+      const existing = arms.find((a) => Math.abs(normalizeAngleDiff(a.outAngle, outAngle!)) < 0.24);
       if (existing) {
         existing.roadWidth = Math.max(existing.roadWidth, rs.spec.width);
         existing.priorityRank = Math.max(existing.priorityRank, rs.spec.priorityRank);
       } else {
         arms.push({
+          armId: `${interId}_arm_${arms.length}`,
           outAngle,
           roadWidth: rs.spec.width,
           cardinal: getCardinalFromAngle(outAngle + Math.PI),
@@ -2743,8 +2929,7 @@ function convertOverpassToWorld(
       }
     }
 
-    // Rotated junctions: label approaches relative to the main road axis so opposite arms share a signal group
-    // and the cross street gets the other one (plain 4-bin by world axes splits them arbitrarily).
+    // Rotated junctions: label approaches relative to the main road axis for legacy cardinal fallback
     {
       let mainArm: JunctionArm | null = null;
       for (const arm of arms) {
@@ -2763,10 +2948,9 @@ function convertOverpassToWorld(
     // Build rotated stop lines and zebra crosswalks aligned perpendicular to each REAL road arm
     const stopLines: Intersection['stopLines'] = [];
     const crosswalks: Intersection['crosswalks'] = [];
-    const seenCard = new Set<'north' | 'south' | 'east' | 'west'>();
 
-    // Only place intersection hubs/crosswalks where real streets (not tiny courtyard alleys) meet
-    if (degree >= 3 && maxPrio >= 1) {
+    // Only place intersection hubs/crosswalks where real intersecting streets meet (never on pure split/merge or roundabouts)
+    if (isJunctionNode) {
       const hubR = maxW * 0.56 + clusterR;
       for (let ai = 0; ai < arms.length; ai++) {
         const arm = arms[ai];
@@ -2784,12 +2968,10 @@ function convertOverpassToWorld(
         // Rotation angle aligning local X across the road width
         const cwAngle = arm.outAngle + Math.PI * 0.5;
 
-        if (!seenCard.has(arm.cardinal)) {
-          seenCard.add(arm.cardinal);
-        }
         crosswalks.push({
           id: `${interId}_cw_${ai}`,
           direction: arm.cardinal,
+          armId: arm.armId,
           x: cx - cwLen * 0.5,
           y: cy - cwDepth * 0.5,
           width: cwLen,
@@ -2809,6 +2991,8 @@ function convertOverpassToWorld(
         const halfArm = arm.roadWidth * 0.5;
         stopLines.push({
           direction: arm.cardinal,
+          armId: arm.armId,
+          angle: arm.outAngle,
           x1: slx,
           y1: sly,
           x2: slx - px * halfArm,
@@ -2829,10 +3013,12 @@ function convertOverpassToWorld(
             angle: arm.outAngle,
             intersectionId: interId,
             direction: arm.cardinal,
+            armId: arm.armId,
           });
         }
       }
 
+      const phases = hasLights ? createArmGroupedPhases(arms, intersectionIdx) : createStandardPhases(intersectionIdx);
       intersections.push({
         id: interId,
         x: pt.x,
@@ -2844,16 +3030,49 @@ function convertOverpassToWorld(
         hasLights,
         currentPhaseIndex: 0,
         phaseTimer: rand() * 6,
-        phases: createStandardPhases(intersectionIdx),
+        phases,
         stopLines,
         crosswalks,
       });
     }
 
-    // Wire incoming lanes -> outgoing lanes with lane-matched, smooth Bezier turns
-    const isJunctionNode = degree >= 3 && maxPrio >= 1;
-    const stopLineDirs = new Set(stopLines.map((sl) => sl.direction));
+    // Helper: match each incoming lane to its ACTUAL arm stop line by angle (not 4-bin cardinal)
+    const armWithStopLine = arms.filter((a) => stopLines.some((sl) => sl.armId === a.armId));
+    const findArmForIncoming = (inc: LaneEndpointRef): JunctionArm | undefined => {
+      if (armWithStopLine.length === 0) return undefined;
+      const incomingOutAngle = inc.dirAngle + Math.PI;
+      let bestArm = armWithStopLine[0];
+      let bestDiff = Infinity;
+      for (const arm of armWithStopLine) {
+        const d = Math.abs(normalizeAngleDiff(incomingOutAngle, arm.outAngle));
+        if (d < bestDiff) {
+          bestDiff = d;
+          bestArm = arm;
+        }
+      }
+      return bestArm;
+    };
 
+    // Precompute candidate paths for higher-priority incoming lanes so yieldToLaneIds only includes REAL trajectory conflicts
+    const mainLanePathsById = new Map<string, Array<{ targetLaneId: string; path: Vector2D[] }>>();
+    if (isJunctionNode) {
+      for (const m of incoming) {
+        if (m.priorityRank < maxPrio) continue;
+        const mOuts = outgoing.filter((o) => o.roadId !== m.roadId && !o.aiRestricted);
+        const list: Array<{ targetLaneId: string; path: Vector2D[] }> = [];
+        for (const o of mOuts) {
+          const d = Math.abs(normalizeAngleDiff(m.dirAngle, o.dirAngle));
+          if (d > 2.1 && mOuts.length > 1) continue;
+          list.push({
+            targetLaneId: o.laneId,
+            path: junctionTurnPath(m.endPt, m.dirAngle, o.endPt, o.dirAngle, pt, 6),
+          });
+        }
+        mainLanePathsById.set(m.laneId, list);
+      }
+    }
+
+    // Wire incoming lanes -> outgoing lanes with lane-matched, smooth Bezier turns
     for (const inc of incoming) {
       const conns = inc.lane.connections || (inc.lane.connections = []);
       const nonUTurnOuts = outgoing.filter((o) => o.roadId !== inc.roadId);
@@ -2868,6 +3087,87 @@ function convertOverpassToWorld(
               : outgoing.filter((o) => o.laneId !== inc.laneId)
             : outgoing.filter((o) => o.laneId !== inc.laneId && !o.aiRestricted);
 
+      // SPECIAL CASE A: Pure 2-way <-> dual-oneway split/merge transition (NO stop lines, NO cross traffic!)
+      if (isSplitMergeNode) {
+        // Case A1: 2-way incoming diverging into outgoing 1-way carriageway (e.g. 1 lane -> 2 one-way lanes)
+        if (!inc.isOneWay && baseTargets.length > 0) {
+          const oneWayTargets = baseTargets.filter((o) => o.isOneWay && Math.abs(normalizeAngleDiff(inc.dirAngle, o.dirAngle)) < 1.5);
+          const divergeTargets = oneWayTargets.length > 0 ? oneWayTargets : baseTargets;
+          for (const out of divergeTargets) {
+            const pathWaypoints = junctionTurnPath(inc.endPt, inc.dirAngle, out.endPt, out.dirAngle, pt, 6);
+            conns.push({
+              targetLaneId: out.laneId,
+              turnType: 'straight',
+              pathWaypoints,
+              priority: 'main',
+            });
+          }
+          continue;
+        }
+        // Case A2: Multi-lane 1-way incoming merging into fewer 2-way outgoing lanes (e.g. 2 lanes -> 1 lane)
+        if (inc.isOneWay && baseTargets.length > 0) {
+          const twoWayTargets = baseTargets.filter((o) => !o.isOneWay && Math.abs(normalizeAngleDiff(inc.dirAngle, o.dirAngle)) < 1.5);
+          const mergeTargets = twoWayTargets.length > 0
+            ? twoWayTargets
+            : baseTargets.filter((o) => Math.abs(normalizeAngleDiff(inc.dirAngle, o.dirAngle)) < 1.5);
+          const finalMergeTargets = mergeTargets.length > 0 ? mergeTargets : baseTargets;
+          const sameGroupMergers = incoming.filter((m) => m.roadId === inc.roadId);
+          for (const out of finalMergeTargets) {
+            if (finalMergeTargets.length >= 2) {
+              const desiredOutIdx = Math.min(finalMergeTargets.length - 1, inc.lanePosIdx);
+              if (out.lanePosIdx !== desiredOutIdx && finalMergeTargets.some((t) => t.lanePosIdx === desiredOutIdx)) {
+                continue;
+              }
+            }
+            const pathWaypoints = junctionTurnPath(inc.endPt, inc.dirAngle, out.endPt, out.dirAngle, pt, 6);
+            const isInnerMergeLane = sameGroupMergers.length >= 2 && inc.lanePosIdx < sameGroupMergers.length - 1 && finalMergeTargets.length < sameGroupMergers.length;
+            const siblingMergers = isInnerMergeLane
+              ? sameGroupMergers.filter((m) => m.laneId !== inc.laneId).map((m) => m.laneId)
+              : [];
+            conns.push({
+              targetLaneId: out.laneId,
+              turnType: 'straight',
+              pathWaypoints,
+              priority: isInnerMergeLane ? 'yield' : 'main',
+              yieldRule: isInnerMergeLane ? 'zipper_merge' : undefined,
+              yieldToLaneIds: siblingMergers.length > 0 ? siblingMergers : undefined,
+            });
+          }
+          if (conns.length > 0) continue;
+        }
+      }
+
+      // SPECIAL CASE B: Roundabout ring entry / circulation / exit
+      if (isRoundaboutNode) {
+        const ringIncomingIds = incoming.filter((m) => m.isRoundaboutRing && m.roadId !== inc.roadId).map((m) => m.laneId);
+        const validRbTargets = baseTargets.filter((out) => {
+          const diff = Math.abs(normalizeAngleDiff(inc.dirAngle, out.dirAngle));
+          return !(diff > 1.9 && baseTargets.length > 1);
+        });
+        const rbTargets = validRbTargets.length > 0 ? validRbTargets : baseTargets;
+        for (const out of rbTargets) {
+          const diff = normalizeAngleDiff(inc.dirAngle, out.dirAngle);
+          const turnType: 'straight' | 'left' | 'right' =
+            inc.isRoundaboutRing && out.isRoundaboutRing
+              ? 'straight'
+              : Math.abs(diff) < 0.62
+                ? 'straight'
+                : diff > 0
+                  ? 'right'
+                  : 'left';
+          const mustYieldToRing = !inc.isRoundaboutRing && out.isRoundaboutRing && ringIncomingIds.length > 0;
+          conns.push({
+            targetLaneId: out.laneId,
+            turnType,
+            pathWaypoints: junctionTurnPath(inc.endPt, inc.dirAngle, out.endPt, out.dirAngle, pt, 6),
+            priority: mustYieldToRing ? 'yield' : 'main',
+            yieldRule: mustYieldToRing ? 'yield_to_main' : undefined,
+            yieldToLaneIds: mustYieldToRing ? ringIncomingIds : undefined,
+          });
+        }
+        if (conns.length > 0) continue;
+      }
+
       // Compute available turn types from this approach so multi-lane roads match lanes cleanly
       const validTargets = baseTargets.filter((out) => {
         if (out.roadId === inc.roadId) return nonUTurnOuts.length === 0;
@@ -2876,31 +3176,44 @@ function convertOverpassToWorld(
       });
       const activeTargets = validTargets.length > 0 ? validTargets : baseTargets;
 
-      const yieldToLaneIds = isJunctionNode && inc.priorityRank < maxPrio
-        ? incoming.filter((m) => m.roadId !== inc.roadId && m.priorityRank >= maxPrio).map((m) => m.laneId)
-        : [];
+      const matchedArm = findArmForIncoming(inc);
+      const matchStopLineId = matchedArm?.armId;
+      const matchStopLineDir = matchedArm?.cardinal ?? stopLines[0]?.direction;
 
-      const matchStopLineDir = stopLineDirs.has(inc.cardinal)
-        ? inc.cardinal
-        : stopLines[0]?.direction;
+      // Also support degree-2 road lane-count transitions (e.g. 2-lane widening to 3-lane or narrowing to 1-lane)
+      const isLaneTransition = !isJunctionNode && degree === 2 && inc.laneGroupCount !== (activeTargets[0]?.laneGroupCount || inc.laneGroupCount);
+      const sameRoadSiblings = isLaneTransition ? incoming.filter((m) => m.roadId === inc.roadId) : [];
 
       for (const out of activeTargets) {
         const diff = normalizeAngleDiff(inc.dirAngle, out.dirAngle);
         let turnType: 'straight' | 'left' | 'right' | 'turnaround' = 'straight';
         if (out.roadId === inc.roadId) turnType = 'turnaround';
-        else if (Math.abs(diff) < 0.58) turnType = 'straight';
+        else if (Math.abs(diff) < 0.62) turnType = 'straight';
         else if (diff > 0) turnType = 'right';
         else turnType = 'left';
 
-        // On multi-lane approaches, steer each lane toward its natural target lane/turn (with fallback if sole target)
-        if (inc.laneGroupCount >= 2 && activeTargets.length >= 2) {
+        // Respect explicit OSM turn:lanes tag when available on multi-lane junction approaches
+        if (isJunctionNode && inc.turnLaneHint && activeTargets.length >= 2) {
+          const hint = inc.turnLaneHint;
+          const allowLeft = hint.includes('left');
+          const allowRight = hint.includes('right');
+          const allowThrough = hint.includes('through') || hint.includes('none') || hint.includes('merge');
+          if (allowLeft || allowRight || allowThrough) {
+            if (turnType === 'left' && !allowLeft) continue;
+            if (turnType === 'right' && !allowRight) continue;
+            if (turnType === 'straight' && !allowThrough && (allowLeft || allowRight)) continue;
+          }
+        } else if (inc.laneGroupCount >= 2 && activeTargets.length >= 2 && isJunctionNode) {
+          // Only restrict non-outer lanes on real turns (>= ~41 deg), not gentle Y-branches
           const isLeftmost = inc.lanePosIdx === 0;
           const isRightmost = inc.lanePosIdx === inc.laneGroupCount - 1;
-          if (turnType === 'right' && !isRightmost) continue;
-          if (turnType === 'left' && !isLeftmost && !hasOnlyLeftTurn(activeTargets, inc.dirAngle)) continue;
+          if (turnType === 'right' && !isRightmost && Math.abs(diff) >= 0.72) continue;
+          if (turnType === 'left' && !isLeftmost && Math.abs(diff) >= 0.72 && !hasOnlyLeftTurn(activeTargets, inc.dirAngle)) continue;
         }
+
         // Match lane index when entering multi-lane road so cars don't cross paths unnecessarily
-        if (out.laneGroupCount >= 2) {
+        // (except on 1 -> N lane expansion where all target lanes should be reachable!)
+        if (out.laneGroupCount >= 2 && inc.laneGroupCount >= 2) {
           const sameRoadGroup = activeTargets.filter((t) => t.roadId === out.roadId);
           if (sameRoadGroup.length >= 2) {
             const desiredOutIdx = Math.min(out.laneGroupCount - 1, inc.lanePosIdx);
@@ -2911,12 +3224,33 @@ function convertOverpassToWorld(
         }
 
         const pathWaypoints = isJunctionNode
-          ? junctionTurnPath(inc.endPt, inc.dirAngle, out.endPt, out.dirAngle, pt, 6)
+          ? junctionTurnPath(inc.endPt, inc.dirAngle, out.endPt, out.dirAngle, pt, 8)
           : turnType === 'turnaround'
             ? quadBezierCurve(inc.endPt, { x: pt.x + Math.cos(inc.dirAngle) * 28, y: pt.y + Math.sin(inc.dirAngle) * 28 }, out.endPt, 5)
             : pointDist(inc.endPt, out.endPt) < 12
               ? [inc.endPt, out.endPt]
-              : junctionTurnPath(inc.endPt, inc.dirAngle, out.endPt, out.dirAngle, pt, 3);
+              : junctionTurnPath(inc.endPt, inc.dirAngle, out.endPt, out.dirAngle, pt, 4);
+
+        // Compute conflict-accurate yieldToLaneIds (only higher-priority lanes whose paths actually intersect or merge!)
+        let connYieldTo: string[] = [];
+        let connPriority: 'main' | 'yield' = 'main';
+        let connYieldRule: 'zipper_merge' | undefined;
+        if (isJunctionNode && inc.priorityRank < maxPrio) {
+          connPriority = 'yield';
+          for (const m of incoming) {
+            if (m.roadId === inc.roadId || m.priorityRank < maxPrio) continue;
+            const mPaths = mainLanePathsById.get(m.laneId);
+            if (!mPaths) continue;
+            const hasConflict = mPaths.some(
+              (mp) => mp.targetLaneId === out.laneId || doLanePathsConflict(pathWaypoints, mp.path, 26)
+            );
+            if (hasConflict) connYieldTo.push(m.laneId);
+          }
+        } else if (isLaneTransition && sameRoadSiblings.length >= 2 && out.laneGroupCount < inc.laneGroupCount && inc.lanePosIdx < inc.laneGroupCount - 1) {
+          connPriority = 'yield';
+          connYieldRule = 'zipper_merge';
+          connYieldTo = sameRoadSiblings.filter((m) => m.laneId !== inc.laneId).map((m) => m.laneId);
+        }
 
         conns.push({
           targetLaneId: out.laneId,
@@ -2924,41 +3258,59 @@ function convertOverpassToWorld(
           pathWaypoints,
           intersectionId: isJunctionNode ? interId : undefined,
           stopLineDirection: isJunctionNode ? matchStopLineDir : undefined,
-          priority: isJunctionNode && maxPrio > inc.priorityRank ? 'yield' : 'main',
-          yieldToLaneIds: yieldToLaneIds.length > 0 ? yieldToLaneIds : undefined,
+          stopLineId: isJunctionNode ? matchStopLineId : undefined,
+          priority: connPriority,
+          yieldRule: connYieldRule,
+          yieldToLaneIds: connYieldTo.length > 0 ? connYieldTo : undefined,
         });
       }
 
       // Safety net: never leave an incoming lane stranded when valid outgoing lanes exist
       if (conns.length === 0 && activeTargets.length > 0) {
-        const best = activeTargets[0];
+        const best = activeTargets.reduce((acc, cand) =>
+          Math.abs(normalizeAngleDiff(inc.dirAngle, cand.dirAngle)) < Math.abs(normalizeAngleDiff(inc.dirAngle, acc.dirAngle))
+            ? cand
+            : acc
+        );
         const diff = normalizeAngleDiff(inc.dirAngle, best.dirAngle);
         const turnType =
           best.roadId === inc.roadId
             ? 'turnaround'
-            : Math.abs(diff) < 0.58
+            : Math.abs(diff) < 0.62
               ? 'straight'
               : diff > 0
                 ? 'right'
                 : 'left';
+        const fallbackPath =
+          best.roadId === inc.roadId
+            ? quadBezierCurve(inc.endPt, pt, best.endPt, isJunctionNode ? 8 : 4)
+            : junctionTurnPath(inc.endPt, inc.dirAngle, best.endPt, best.dirAngle, pt, isJunctionNode ? 8 : 4);
+        const fbYieldTo: string[] = [];
+        if (isJunctionNode && inc.priorityRank < maxPrio) {
+          for (const m of incoming) {
+            if (m.roadId === inc.roadId || m.priorityRank < maxPrio) continue;
+            const mPaths = mainLanePathsById.get(m.laneId);
+            if (mPaths && mPaths.some((mp) => mp.targetLaneId === best.laneId || doLanePathsConflict(fallbackPath, mp.path, 26))) {
+              fbYieldTo.push(m.laneId);
+            }
+          }
+        }
         conns.push({
           targetLaneId: best.laneId,
           turnType,
-          pathWaypoints:
-            best.roadId === inc.roadId
-              ? quadBezierCurve(inc.endPt, pt, best.endPt, isJunctionNode ? 6 : 3)
-              : junctionTurnPath(inc.endPt, inc.dirAngle, best.endPt, best.dirAngle, pt, isJunctionNode ? 6 : 3),
+          pathWaypoints: fallbackPath,
           intersectionId: isJunctionNode ? interId : undefined,
           stopLineDirection: isJunctionNode ? matchStopLineDir : undefined,
+          stopLineId: isJunctionNode ? matchStopLineId : undefined,
           priority: isJunctionNode && maxPrio > inc.priorityRank ? 'yield' : 'main',
-          yieldToLaneIds: yieldToLaneIds.length > 0 ? yieldToLaneIds : undefined,
+          yieldToLaneIds: fbYieldTo.length > 0 ? fbYieldTo : undefined,
         });
       }
     }
   });
 
   function hasOnlyLeftTurn(targets: LaneEndpointRef[], incAngle: number): boolean {
-    return targets.every((t) => normalizeAngleDiff(incAngle, t.dirAngle) < -0.58);
+    return targets.every((t) => normalizeAngleDiff(incAngle, t.dirAngle) < -0.62);
   }
 
   const roads = rawSplits.map((rs) => rs.segment);

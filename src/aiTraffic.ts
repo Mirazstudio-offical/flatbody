@@ -1369,13 +1369,15 @@ export class IntersectionReservationManager {
     // 3b. Physical Junction Occupancy, Player Trajectory & Unprotected Left-Turn Oncoming Check
     const inter = this.cachedInterById.get(intersectionId) || world.intersections.find((i) => i.id === intersectionId);
     if (inter && conn.pathWaypoints && conn.pathWaypoints.length >= 2) {
-      const halfW = Math.min(inter.width * 0.5 + 10, 145);
-      const halfH = Math.min(inter.height * 0.5 + 10, 145);
+      const isCircularHub = inter.shape === 'circle';
+      const circleRadius = isCircularHub ? Math.min(Math.max(inter.width, inter.height) * 0.5 + 14, 360) : 0;
+      const halfW = isCircularHub ? circleRadius : Math.min(inter.width * 0.5 + 10, 220);
+      const halfH = isCircularHub ? circleRadius : Math.min(inter.height * 0.5 + 10, 220);
       const entryHeading = Math.atan2(
         conn.pathWaypoints[1].y - conn.pathWaypoints[0].y,
         conn.pathWaypoints[1].x - conn.pathWaypoints[0].x
       );
-      const baseMaxScan = Math.min(Math.max(inter.width, inter.height) * 0.5, 160) + 220;
+      const baseMaxScan = Math.min(Math.max(inter.width, inter.height) * 0.5, 340) + 220;
 
       for (const other of world.vehicles) {
         if (other.id === car.id || other.isParked) continue;
@@ -1388,8 +1390,11 @@ export class IntersectionReservationManager {
         const distToInter = Math.hypot(dxInter, dyInter);
         if (distToInter > maxScan) continue;
 
+        const withinHub = isCircularHub
+          ? distToInter <= circleRadius
+          : Math.abs(dxInter) <= halfW && Math.abs(dyInter) <= halfH;
         const isPhysicallyInsideBox =
-          Math.abs(dxInter) <= halfW && Math.abs(dyInter) <= halfH &&
+          withinHub &&
           (other.inIntersection || other.currentConnection || other.isPlayerControlled || Math.abs(other.speed) > 8);
 
         // Build synthetic forward trajectory (use REMAINING waypoints when inside intersection so exited cars don't block behind!)
@@ -1425,8 +1430,8 @@ export class IntersectionReservationManager {
           );
           if (isOtherSittingOnPath || doPathsIntersectOrConflict(conn.pathWaypoints, otherPath, margin)) {
             const relHeading = Math.abs(angleDiff(other.angle, car.angle));
-            // Ignore same-lane leader directly ahead if it is smoothly exiting or rolling forward
-            const isSameLaneAhead = relHeading < 0.5 && other.currentConnection?.targetLaneId === conn.targetLaneId && other.speed > 4;
+            // Ignore same-lane leader directly ahead if it is smoothly exiting or rolling forward (allow curved turns up to ~71 deg)
+            const isSameLaneAhead = relHeading < 1.25 && other.currentConnection?.targetLaneId === conn.targetLaneId && other.speed > 4;
             if (!isSameLaneAhead) {
               this.registerWaiting(car, intersectionId, conn, false);
               return { granted: false, reason: 'junction_physically_occupied' };
@@ -1995,26 +2000,26 @@ export function getTurnSpeedPx(car: Vehicle, isRightTurn: boolean, isTurnaround:
   const cFactor = profile.corneringFactor || 1.0;
 
   if (isTurnaround) {
-    return 17 * cFactor * SPEED_KMH_TO_PX_S;
+    return 13 * cFactor * SPEED_KMH_TO_PX_S;
   }
 
   if (isHeavy) {
-    const turnKmh = (isRightTurn ? 16 : 23) * Math.min(1.08, cFactor);
+    const turnKmh = (isRightTurn ? 12 : 17) * Math.min(1.06, cFactor);
     return turnKmh * SPEED_KMH_TO_PX_S;
   }
 
   if (isMoto) {
-    const turnKmh = (isRightTurn ? 23 : 30) * cFactor;
+    const turnKmh = (isRightTurn ? 17 : 23) * cFactor;
     return turnKmh * SPEED_KMH_TO_PX_S;
   }
 
   if (isSports) {
-    const turnKmh = (isRightTurn ? 26 : 34) * cFactor;
+    const turnKmh = (isRightTurn ? 19 : 25) * cFactor;
     return turnKmh * SPEED_KMH_TO_PX_S;
   }
 
-  // Standard passenger car
-  const turnKmh = (isRightTurn ? 22 : 29) * cFactor;
+  // Standard passenger car: calm controllable entry speed for square 90-deg and urban turns
+  const turnKmh = (isRightTurn ? 16 : 22) * cFactor;
   return turnKmh * SPEED_KMH_TO_PX_S;
 }
 
@@ -3139,6 +3144,21 @@ export function findBestEscapeCorridor(
   return null;
 }
 
+function findStopLineForConnection(
+  inter: Intersection,
+  conn: { stopLineId?: string; stopLineDirection?: 'north' | 'south' | 'east' | 'west' }
+): Intersection['stopLines'][number] | undefined {
+  if (!inter.stopLines || inter.stopLines.length === 0) return undefined;
+  if (conn.stopLineId) {
+    const byArm = inter.stopLines.find((sl) => sl.armId === conn.stopLineId);
+    if (byArm) return byArm;
+  }
+  if (conn.stopLineDirection) {
+    return inter.stopLines.find((sl) => sl.direction === conn.stopLineDirection);
+  }
+  return undefined;
+}
+
 // Update traffic lights and pedestrian signals with adaptive actuation & anti-gridlock modulation
 export function updateTrafficLights(intersections: Intersection[], dt: number, world?: GameWorld) {
   for (const inter of intersections) {
@@ -3174,11 +3194,12 @@ export function updateTrafficLights(intersections: Intersection[], dt: number, w
       continue;
     }
 
-    // ADAPTIVE PHASE TIMING & TRAFFIC PRESSURE MODULATION
+    // ADAPTIVE PHASE TIMING & TRAFFIC PRESSURE MODULATION (orthogonal 2-axis signal groups only)
     let effectiveDuration = currentPhase.duration;
+    const isMultiAxisPhase = Boolean(currentPhase.armStates && inter.phases.length > 8);
     const isMainGreen = currentPhase.nsState === 'green' || currentPhase.ewState === 'green';
 
-    if (world && isMainGreen && inter.phaseTimer > 3.5) {
+    if (world && !isMultiAxisPhase && isMainGreen && inter.phaseTimer > 3.5) {
       // Count approaching / waiting vehicles per direction
       let nsWaitingCount = 0;
       let ewWaitingCount = 0;
@@ -3237,9 +3258,12 @@ export function updateTrafficLights(intersections: Intersection[], dt: number, w
     const phase = inter.phases[inter.currentPhaseIndex] || currentPhase;
     if (!phase) continue;
 
-    // Vehicle stop lines
+    // Vehicle stop lines (prefer exact per-arm state for 5/6-way, Y-fork & skewed OSM intersections)
     for (const line of inter.stopLines || []) {
-      if (line.direction === 'north' || line.direction === 'south') {
+      const armState = line.armId && phase.armStates ? phase.armStates[line.armId] : undefined;
+      if (armState) {
+        line.lightState = armState;
+      } else if (line.direction === 'north' || line.direction === 'south') {
         line.lightState = phase.nsState;
       } else {
         line.lightState = phase.ewState;
@@ -3247,10 +3271,15 @@ export function updateTrafficLights(intersections: Intersection[], dt: number, w
     }
 
     // Pedestrian crosswalk signals:
-    // - North & South crosswalks cross the North-South road -> SAFE to cross ONLY when NS vehicles have RED (EW is green)
-    // - West & East crosswalks cross the East-West road -> SAFE to cross ONLY when EW vehicles have RED (NS is green)
+    // Crosswalk is safe to walk ONLY when vehicles approaching that arm have RED and another arm has GREEN
+    const anyArmGreen = phase.armStates
+      ? Object.values(phase.armStates).some((s) => s === 'green' || s === 'green_flashing')
+      : (phase.nsState === 'green' || phase.nsState === 'green_flashing' || phase.ewState === 'green' || phase.ewState === 'green_flashing');
     for (const cw of inter.crosswalks || []) {
-      if (cw.direction === 'north' || cw.direction === 'south') {
+      const armState = cw.armId && phase.armStates ? phase.armStates[cw.armId] : undefined;
+      if (armState) {
+        cw.pedestrianSignal = armState === 'red' && anyArmGreen ? 'walk' : 'wait';
+      } else if (cw.direction === 'north' || cw.direction === 'south') {
         cw.pedestrianSignal = phase.nsState === 'red' && (phase.ewState === 'green' || phase.ewState === 'green_flashing') ? 'walk' : 'wait';
       } else {
         cw.pedestrianSignal = phase.ewState === 'red' && (phase.nsState === 'green' || phase.nsState === 'green_flashing') ? 'walk' : 'wait';
@@ -3954,8 +3983,8 @@ function scanUpcomingCurvature(
     return { nearCurvature: 0, immediateSpeedCap: Infinity, cornerBrakeDecel: Infinity };
   }
 
-  // Build local stride-based curvature evaluation without heap allocations (<= 48 scalar samples on path)
-  const stride = 22; // ~22px chord window filters sub-pixel noise cleanly while preserving real curve radius
+  // Tighter chord window preserves sharp 90-deg intersection corner radii instead of averaging them flat
+  const stride = nearDist <= 95 ? 12 : 20;
   let accumDist = 0;
 
   // Start point at projection
@@ -3987,8 +4016,8 @@ function scanUpcomingCurvature(
         if (distFromStart <= nearDist && kappa > nearCurvature) {
           nearCurvature = kappa;
         }
-        const vCurve = Math.max(24, Math.sqrt(aLatMax / kappa));
-        if (distFromStart <= 26) {
+        const vCurve = Math.max(22, Math.sqrt(aLatMax / kappa));
+        if (distFromStart <= 40) {
           if (vCurve < immediateSpeedCap) immediateSpeedCap = vCurve;
         } else if (currentSpeed > vCurve) {
           const brakeDist = Math.max(12, distFromStart - 16);
@@ -4956,6 +4985,18 @@ export function updateAITraffic(
               curLane.connections.find((c) => c.turnType === car.plannedTurn) || curLane.connections[0];
             if (previewConn && previewConn.pathWaypoints && previewConn.pathWaypoints.length >= 2) {
               curvePreviewPath = getSmoothedConnectionWaypoints(world, previewConn, curLane);
+              // Preview into the upcoming turn curve when NOT holding at a red light or yield,
+              // so wheels start steering naturally on entry instead of overshooting straight into the intersection!
+              const lastCurWp = car.routeWaypoints[car.routeWaypoints.length - 1];
+              const dEndPreview = lastCurWp ? Math.hypot(lastCurWp.x - carX, lastCurWp.y - carY) : 999;
+              if (
+                dEndPreview < 68 &&
+                car.aiState !== 'stopping_light' &&
+                car.aiState !== 'yielding' &&
+                car.speed > 12
+              ) {
+                exitLookaheadPath = curvePreviewPath;
+              }
             }
           }
         }
@@ -4968,12 +5009,12 @@ export function updateAITraffic(
 
         // Lateral acceleration comfort limit tailored to vehicle mass, weather grip & driver personality
         const isWetWeather = world.weather === 'rain' || world.weather === 'storm';
-        const baseLatAccel = isHeavyVehicle ? 86 : isSports ? 142 : isMoto ? 128 : 114;
+        const baseLatAccel = isHeavyVehicle ? 70 : isSports ? 122 : isMoto ? 110 : 94;
         const aLatMax = baseLatAccel * (profile.corneringFactor || 1.0) * (isWetWeather ? 0.78 : 1.0);
 
         const prevIdx = Math.max(0, Math.min(car.routeWaypoints.length - 2, (car.targetWaypointIndex || 1) - 1));
-        const curvScanDist = Math.max(135, absSpeed * 1.55 + 55);
-        const nearCurvScanDist = Math.max(52, wheelBase * 1.8 + absSpeed * 0.22);
+        const curvScanDist = Math.max(145, absSpeed * 1.65 + 60);
+        const nearCurvScanDist = Math.max(58, wheelBase * 1.8 + absSpeed * 0.24);
         const curvScan = scanUpcomingCurvature(
           car.routeWaypoints,
           prevIdx,
@@ -4987,14 +5028,15 @@ export function updateAITraffic(
         activeCornerImmediateCap = curvScan.immediateSpeedCap;
         activeCornerBrakeDecel = curvScan.cornerBrakeDecel;
 
-        // Continuous lookahead distance (never drops below wheelbase floor; zero boolean flips)
-        const curveTightness = Math.min(1, curvScan.nearCurvature / 0.015);
-        const baseLookahead = Math.max(wheelBase * 1.12, 26) + absSpeed * 0.25;
-        const cornerLookahead = Math.max(wheelBase * 0.72, 20) + absSpeed * 0.10;
-        const targetLookahead = Math.min(112, baseLookahead * (1 - curveTightness) + cornerLookahead * curveTightness);
+        // Continuous lookahead distance (shrinks rapidly when entering tight corners so cars don't cut curbs or swing wide)
+        const curveTightness = Math.min(1, curvScan.nearCurvature / 0.013);
+        const baseLookahead = Math.max(wheelBase * 1.08, 24) + absSpeed * 0.23;
+        const cornerLookahead = Math.max(wheelBase * 0.58, 16) + absSpeed * 0.08;
+        const targetLookahead = Math.min(108, baseLookahead * (1 - curveTightness) + cornerLookahead * curveTightness);
         const prevLookahead: number =
           typeof (car as any)._smoothedLookahead === 'number' ? (car as any)._smoothedLookahead : targetLookahead;
-        const lookaheadDist = prevLookahead + (targetLookahead - prevLookahead) * Math.min(1, 10.0 * dt);
+        const lookSmoothRate = targetLookahead < prevLookahead ? 18.0 : 9.0;
+        const lookaheadDist = prevLookahead + (targetLookahead - prevLookahead) * Math.min(1, lookSmoothRate * dt);
         (car as any)._smoothedLookahead = lookaheadDist;
 
         const track = evaluateSmoothPathTracking(
@@ -5079,20 +5121,25 @@ export function updateAITraffic(
           maxSteerLimit = Math.min(0.68, maxSteerLimit);
         }
         const isTightManeuver = (car.avoidancePhase === 'swerving' || car.avoidancePhase === 'emergency_evading') && absSpeed < 55;
-        const isTightJunctionTurn = Boolean(car.currentConnection && Math.abs(curvature * wheelBase) > 0.62 && absSpeed < 58);
-        if ((car.currentConnection?.turnType === 'turnaround' || (car as any).isFireDispatch || isTightManeuver) && absSpeed < 55) {
-          maxSteerLimit = Math.max(maxSteerLimit, isHeavyVehicle ? 0.80 : 0.82);
+        const isTightJunctionTurn = Boolean(
+          (car.currentConnection || (exitLookaheadPath && curveTightness > 0.45)) &&
+          Math.abs(curvature * wheelBase) > 0.45 &&
+          absSpeed < 108
+        );
+        const tightLockMax = isHeavyVehicle && wheelBase > 40 ? 0.88 : 0.82;
+        if ((car.currentConnection?.turnType === 'turnaround' || (car as any).isFireDispatch || isTightManeuver) && absSpeed < 65) {
+          maxSteerLimit = Math.max(maxSteerLimit, tightLockMax);
         } else if (isTightJunctionTurn) {
           // Turn calmly at full steering lock instead of swinging wide into oncoming traffic or curbs
-          maxSteerLimit = Math.min(0.82, Math.max(maxSteerLimit, Math.atan(Math.abs(curvature * wheelBase))));
+          maxSteerLimit = Math.min(tightLockMax, Math.max(maxSteerLimit, Math.atan(Math.abs(curvature * wheelBase))));
         }
 
         const desiredSteer = Math.max(-maxSteerLimit, Math.min(maxSteerLimit, Math.atan(curvature * wheelBase)));
 
-        // Smooth rate-limited + damped front wheel steering actuator (fast full-lock response on tight turns)
+        // Responsive front-wheel steering actuator during junction turns so cars don't overshoot straight past the apex
         const isEvadingNow = car.avoidancePhase === 'emergency_evading' || car.aiState === 'evading' || isTightManeuver;
-        const steerGain = isEvadingNow ? 10.5 : isTightJunctionTurn ? 9.2 : (isHeavyVehicle ? 5.6 : 7.2);
-        const maxSteerRate = isEvadingNow ? 3.2 : isTightJunctionTurn ? 3.2 : (isHeavyVehicle ? 1.8 : 2.35);
+        const steerGain = isEvadingNow ? 10.5 : isTightJunctionTurn ? 10.8 : car.currentConnection ? 9.4 : (isHeavyVehicle ? 6.0 : 7.8);
+        const maxSteerRate = isEvadingNow ? 3.4 : isTightJunctionTurn ? (isHeavyVehicle ? 3.1 : 4.0) : car.currentConnection ? (isHeavyVehicle ? 2.6 : 3.4) : (isHeavyVehicle ? 1.9 : 2.5);
         const rawSteerDelta = (desiredSteer - car.steerAngle) * Math.min(1.0, steerGain * dt);
         const maxSteerStep = maxSteerRate * dt;
         car.steerAngle += Math.max(-maxSteerStep, Math.min(maxSteerStep, rawSteerDelta));
@@ -5856,10 +5903,10 @@ export function updateAITraffic(
       const currentLane = findLaneById(world, car.currentLaneId);
       if (currentLane && currentLane.connections && currentLane.connections.length > 0) {
         const candidateConn = currentLane.connections.find((c) => c.turnType === car.plannedTurn) || currentLane.connections[0];
-        if (candidateConn.intersectionId && candidateConn.stopLineDirection) {
+        if (candidateConn.intersectionId && (candidateConn.stopLineId || candidateConn.stopLineDirection)) {
           const inter = world.intersections.find((i) => i.id === candidateConn.intersectionId);
           if (inter) {
-            const stopLine = inter.stopLines?.find((sl) => sl.direction === candidateConn.stopLineDirection);
+            const stopLine = findStopLineForConnection(inter, candidateConn);
             if (stopLine) {
               const midX = (stopLine.x1 + stopLine.x2) / 2;
               const midY = (stopLine.y1 + stopLine.y2) / 2;
@@ -5867,22 +5914,24 @@ export function updateAITraffic(
               const dy = midY - car.y;
               const stopLineHalfSpan = Math.hypot(stopLine.x2 - stopLine.x1, stopLine.y2 - stopLine.y1) * 0.5;
 
-              // Use signed longitudinal projection & lateral segment bounds instead of atan2 angle cone
-              // (fixes wide 4-lane avenues where outer lanes fell outside angleDiff < 0.7 right at the stop line!)
-              const longitudinalDist = dx * carCos + dy * carSin;
-              const lateralDistToLine = Math.abs(-dx * carSin + dy * carCos);
+              // Project onto stop line's own arm normal when available (accurate on curved & skewed OSM approaches)
+              const hasArmAngle = typeof stopLine.angle === 'number';
+              const projCos = hasArmAngle ? -Math.cos(stopLine.angle!) : carCos;
+              const projSin = hasArmAngle ? -Math.sin(stopLine.angle!) : carSin;
+              const longitudinalDist = dx * projCos + dy * projSin;
+              const lateralDistToLine = Math.abs(-dx * projSin + dy * projCos);
               const stopLineLookahead = Math.max(220, Math.min(850, 75 + car.speed * 1.8 + (car.speed * car.speed) / 240));
               const distToLine = Math.max(0, longitudinalDist);
 
-              if (longitudinalDist >= -12 && longitudinalDist < stopLineLookahead && lateralDistToLine <= stopLineHalfSpan + 52) {
+              if (longitudinalDist >= -12 && longitudinalDist < stopLineLookahead && lateralDistToLine <= stopLineHalfSpan + 56) {
                   // A. Traffic Light Check (use spatial grid if available instead of scanning all props)
                   const nearbyLightProps = propGrid
                     ? propGrid.queryRadius(inter.x, inter.y, Math.max(inter.width, inter.height) + 60)
                     : world.props;
                   const isLightBroken = inter.isSignalLost || nearbyLightProps.some(
-                    (p) => p.type === 'traffic_light'&&
+                    (p) => p.type === 'traffic_light' &&
                            p.intersectionId === inter.id &&
-                           p.direction === candidateConn.stopLineDirection &&
+                           (stopLine.armId && p.armId ? p.armId === stopLine.armId : p.direction === candidateConn.stopLineDirection) &&
                            p.isBroken
                   );
 
@@ -5919,7 +5968,7 @@ export function updateAITraffic(
                     // so a yielding car NEVER holds an intersection reservation while waiting!
                     const isYieldTimedOut = (car.stoppedYieldTimer || 0) >= 3.5;
                     let mustYieldToMainRoad = false;
-                    const nearbyInterCars = vehGrid ? vehGrid.queryRadius(inter.x, inter.y, Math.min(inter.width / 2, 160) + 320) : world.vehicles;
+                    const nearbyInterCars = vehGrid ? vehGrid.queryRadius(inter.x, inter.y, Math.min(inter.width / 2, 340) + 320) : world.vehicles;
 
                     const isApproachingMainCar = (mCar: Vehicle, maxDist: number, refX: number, refY: number): boolean => {
                       if (mCar.isParked || mCar.id === car.id) return false;
@@ -6101,9 +6150,10 @@ export function updateAITraffic(
           const distToEntry = Math.hypot(dx, dy);
           const longitudinalDist = dx * carCos + dy * carSin;
           const yieldLookahead = Math.max(150, Math.min(360, 60 + car.speed * 1.4));
+          const isZipperMerge = candidateConn.yieldRule === 'zipper_merge';
           if (distToEntry < yieldLookahead && longitudinalDist >= -10) {
-            const isMergeTimedOut = (car.stoppedYieldTimer || 0) >= 6.0;
-            const nearbyCars = vehGrid ? vehGrid.queryRadius(mergeMidPt.x, mergeMidPt.y, 260) : world.vehicles;
+            const isMergeTimedOut = (car.stoppedYieldTimer || 0) >= (isZipperMerge ? 2.5 : 6.0);
+            const nearbyCars = vehGrid ? vehGrid.queryRadius(mergeMidPt.x, mergeMidPt.y, isZipperMerge ? 180 : 260) : world.vehicles;
             let conflict = false;
             for (const mCar of nearbyCars) {
               if (mCar.isParked || mCar.id === car.id) continue;
@@ -6117,7 +6167,7 @@ export function updateAITraffic(
               const minMergeDist = Math.min(dToEntry, dToMid, dToEnd);
               // Do not enter if any vehicle is physically stalled right inside the merge corridor
               if (!onYieldLane) {
-                if (Math.abs(mCar.speed) < 6 && Math.min(dToMid, dToEnd) < 64) {
+                if (Math.abs(mCar.speed) < 6 && Math.min(dToMid, dToEnd) < (isZipperMerge ? 48 : 64)) {
                   conflict = true;
                   break;
                 }
@@ -6129,11 +6179,17 @@ export function updateAITraffic(
               const appEnd = (mergeEndPt.x - mCar.x) * mCos + (mergeEndPt.y - mCar.y) * mSin;
               if (appEntry <= -30 && appEnd <= -20 && minMergeDist > 38) continue;
               if (isMergeTimedOut) {
-                const safeTtcDist = Math.max(85, Math.abs(mCar.speed) * 1.1);
-                if (minMergeDist < safeTtcDist && (Math.abs(mCar.speed) > 8 || minMergeDist < 54)) { conflict = true; break; }
+                const safeTtcDist = Math.max(isZipperMerge ? 55 : 85, Math.abs(mCar.speed) * (isZipperMerge ? 0.8 : 1.1));
+                if (minMergeDist < safeTtcDist && (Math.abs(mCar.speed) > 8 || minMergeDist < 48)) { conflict = true; break; }
                 continue;
               }
-              if (minMergeDist < 155) {
+              const mergeBlockGap = isZipperMerge ? 78 : 155;
+              if (minMergeDist < mergeBlockGap) {
+                if (isZipperMerge) {
+                  // On a zipper merge, yield only to a sibling vehicle ahead or side-by-side (never one behind us)
+                  const carToEnd = Math.hypot(mergeEndPt.x - car.x, mergeEndPt.y - car.y);
+                  if (dToEnd > carToEnd + 16) continue;
+                }
                 conflict = true;
                 break;
               }
@@ -6872,9 +6928,9 @@ function buildGeminiVehiclePerception(
         currentLane.connections.find((c) => c.turnType === car.plannedTurn) || currentLane.connections[0];
       if (candidateConn) {
         downstreamBlocked = predictDownstreamSpillback(car, candidateConn.targetLaneId, world).willSpillback;
-        if (candidateConn.intersectionId && candidateConn.stopLineDirection) {
+        if (candidateConn.intersectionId && (candidateConn.stopLineId || candidateConn.stopLineDirection)) {
           const inter = world.intersections.find((i) => i.id === candidateConn.intersectionId);
-          const stopLine = inter?.stopLines?.find((sl) => sl.direction === candidateConn.stopLineDirection);
+          const stopLine = inter ? findStopLineForConnection(inter, candidateConn) : undefined;
           if (inter && stopLine) {
             const midX = (stopLine.x1 + stopLine.x2) / 2;
             const midY = (stopLine.y1 + stopLine.y2) / 2;
@@ -6893,7 +6949,7 @@ function buildGeminiVehiclePerception(
                   (p) =>
                     p.type === 'traffic_light' &&
                     p.intersectionId === inter.id &&
-                    p.direction === candidateConn.stopLineDirection &&
+                    (stopLine.armId && p.armId ? p.armId === stopLine.armId : p.direction === candidateConn.stopLineDirection) &&
                     p.isBroken
                 );
               if (inter.hasLights && !isLightBroken && stopLine.lightState) {
@@ -7548,10 +7604,10 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
     }
 
     // Stop Line & Arbiter Verification before stepping onto intersection connection (built-in AI only)
-    if (!geminiTrafficController.isEnabled() && selectedConn.intersectionId && selectedConn.stopLineDirection) {
+    if (!geminiTrafficController.isEnabled() && selectedConn.intersectionId && (selectedConn.stopLineId || selectedConn.stopLineDirection)) {
       const inter = world.intersections.find((i) => i.id === selectedConn.intersectionId);
       if (inter) {
-        const stopLine = inter.stopLines?.find((sl) => sl.direction === selectedConn.stopLineDirection);
+        const stopLine = findStopLineForConnection(inter, selectedConn);
         let isPastLine = false;
         let distToStopLine = 0;
         if (stopLine) {
@@ -7559,7 +7615,10 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
           const midY = (stopLine.y1 + stopLine.y2) / 2;
           const dx = midX - car.x;
           const dy = midY - car.y;
-          const longDistToStopLine = dx * Math.cos(car.angle) + dy * Math.sin(car.angle);
+          const hasArmAngle = typeof stopLine.angle === 'number';
+          const projCos = hasArmAngle ? -Math.cos(stopLine.angle!) : Math.cos(car.angle);
+          const projSin = hasArmAngle ? -Math.sin(stopLine.angle!) : Math.sin(car.angle);
+          const longDistToStopLine = dx * projCos + dy * projSin;
           distToStopLine = Math.max(0, longDistToStopLine);
           // Match main loop stop-line past threshold (-12) so long buses/trucks aren't frozen mid-crosswalk
           if (longDistToStopLine < (car.speed > 10 ? -(car.length * 0.25) : -12)) {
@@ -7590,7 +7649,8 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
           if (lights) {
             for (let li = 0; li < lights.length; li++) {
               const p = lights[li];
-              if (p.direction === selectedConn.stopLineDirection && p.isBroken) {
+              const matchArm = stopLine?.armId && p.armId ? p.armId === stopLine.armId : p.direction === selectedConn.stopLineDirection;
+              if (matchArm && p.isBroken) {
                 isLightBroken = true;
                 break;
               }
@@ -7644,7 +7704,8 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
       const mergeEndPt = connPts && connPts.length > 0 ? connPts[connPts.length - 1] : entryPt;
       const mergeMidPt = connPts && connPts.length > 2 ? connPts[Math.floor(connPts.length / 2)] : mergeEndPt;
       const profile = ensureDriverProfile(car);
-      const isMergeTimedOut = (car.stoppedYieldTimer || 0) >= 6.0;
+      const isZipperMerge = selectedConn.yieldRule === 'zipper_merge';
+      const isMergeTimedOut = (car.stoppedYieldTimer || 0) >= (isZipperMerge ? 2.5 : 6.0);
       for (const mCar of world.vehicles) {
         if (mCar.isParked || mCar.id === car.id) continue;
         if (mCar.ghostingAlpha !== undefined && mCar.ghostingAlpha < 0.82) continue;
@@ -7656,7 +7717,7 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
         const dToEnd = Math.hypot(mCar.x - mergeEndPt.x, mCar.y - mergeEndPt.y);
         const minMergeDist = Math.min(dToEntry, dToMid, dToEnd);
         if (!onYieldLane) {
-          if (Math.abs(mCar.speed) < 6 && Math.min(dToMid, dToEnd) < 64) {
+          if (Math.abs(mCar.speed) < 6 && Math.min(dToMid, dToEnd) < (isZipperMerge ? 48 : 64)) {
             car.targetWaypointIndex = car.routeWaypoints.length - 1;
             car.targetSpeed = 0;
             car.aiState = 'yielding';
@@ -7670,8 +7731,14 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
         const appEntry = (entryPt.x - mCar.x) * mCos + (entryPt.y - mCar.y) * mSin;
         const appEnd = (mergeEndPt.x - mCar.x) * mCos + (mergeEndPt.y - mCar.y) * mSin;
         if (appEntry <= -30 && appEnd <= -20 && minMergeDist > 38) continue;
-        const blockDist = isMergeTimedOut ? Math.max(70, Math.abs(mCar.speed) * 1.1) : 145;
-        if (minMergeDist < blockDist && (Math.abs(mCar.speed) >= 4.5 || minMergeDist < 54)) {
+        if (isZipperMerge) {
+          const carToEnd = Math.hypot(mergeEndPt.x - car.x, mergeEndPt.y - car.y);
+          if (dToEnd > carToEnd + 16) continue;
+        }
+        const blockDist = isMergeTimedOut
+          ? Math.max(isZipperMerge ? 55 : 70, Math.abs(mCar.speed) * (isZipperMerge ? 0.8 : 1.1))
+          : (isZipperMerge ? 78 : 145);
+        if (minMergeDist < blockDist && (Math.abs(mCar.speed) >= 4.5 || minMergeDist < 48)) {
           car.targetWaypointIndex = car.routeWaypoints.length - 1;
           car.targetSpeed = 0;
           car.aiState = 'yielding';
