@@ -862,7 +862,12 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
   way["barrier"~"^(guard_rail|wall|retaining_wall|fence)$"](${bbox});
   relation["building"]["type"="multipolygon"](${bbox});
   relation["natural"="water"]["type"="multipolygon"](${bbox});
+  relation["amenity"~"^(parking|fountain)$"]["type"="multipolygon"](${bbox});
+  relation["leisure"~"^(park|garden|playground|pitch|stadium|sports_centre)$"]["type"="multipolygon"](${bbox});
+  relation["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments|industrial|commercial|retail|residential|construction|basin|reservoir)$"]["type"="multipolygon"](${bbox});
+  relation["highway"="pedestrian"]["area"="yes"]["type"="multipolygon"](${bbox});
   way["amenity"~"^(parking|fountain)$"](${bbox});
+  node["amenity"="parking"](${bbox});
   node["natural"="tree"](${bbox});
   node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
   node["railway"="level_crossing"](${bbox});
@@ -884,7 +889,7 @@ out geom;`;
         includeBuildings: true,
         includeBase: true,
         includePlaces: true,
-        timeoutMs: 10000,
+        timeoutMs: 12000,
       });
       const elements = buildStandaloneOvertureElements(bundle);
       if (elements.length > 0) {
@@ -944,7 +949,7 @@ out geom;`;
       includeBuildings: true,
       includeBase: true,
       includePlaces: true,
-      timeoutMs: 9000,
+      timeoutMs: 12000,
     }).catch((err) => {
       console.warn('[Overture Enrichment Warning]', err?.message || err);
       return null;

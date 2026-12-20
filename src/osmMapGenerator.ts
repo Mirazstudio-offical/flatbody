@@ -367,7 +367,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v9',
+    'osm_v10',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -590,7 +590,12 @@ async function fetchSingleBboxElements(
   way["barrier"~"^(guard_rail|wall|retaining_wall|fence)$"](${bbox});
   relation["building"]["type"="multipolygon"](${bbox});
   relation["natural"="water"]["type"="multipolygon"](${bbox});
+  relation["amenity"~"^(parking|fountain)$"]["type"="multipolygon"](${bbox});
+  relation["leisure"~"^(park|garden|playground|pitch|stadium|sports_centre)$"]["type"="multipolygon"](${bbox});
+  relation["landuse"~"^(grass|forest|meadow|recreation_ground|park|cemetery|orchard|village_green|allotments|industrial|commercial|retail|residential|construction|basin|reservoir)$"]["type"="multipolygon"](${bbox});
+  relation["highway"="pedestrian"]["area"="yes"]["type"="multipolygon"](${bbox});
   way["amenity"~"^(parking|fountain)$"](${bbox});
+  node["amenity"="parking"](${bbox});
   node["natural"="tree"](${bbox});
   node["highway"~"^(street_lamp|traffic_signals|bus_stop|crossing)$"](${bbox});
   node["railway"="level_crossing"](${bbox});
@@ -859,15 +864,21 @@ function stitchGeometryRings(segments: OverpassGeomPt[][]): OverpassGeomPt[][] {
   return rings;
 }
 
-/** Turns building and water multipolygon relations into plain closed ways. */
+/** Turns building, water, parking, park, and landuse multipolygon relations into plain closed ways. */
 function expandBuildingRelations(elements: OverpassElement[]): OverpassElement[] {
   const out: OverpassElement[] = [];
   for (const el of elements) {
     if (el.type !== 'relation') { out.push(el); continue; }
     const tags = el.tags || {};
     const isBld = Boolean(tags.building && tags.building !== 'no');
-    const isWater = tags.natural === 'water' || tags.waterway === 'riverbank';
-    if ((!isBld && !isWater) || !Array.isArray(el.members)) continue;
+    const isWater = tags.natural === 'water' || tags.waterway === 'riverbank' || tags.landuse === 'reservoir' || tags.landuse === 'basin';
+    const isAreaRelation =
+      tags.amenity === 'parking' ||
+      tags.amenity === 'fountain' ||
+      tags.railway === 'platform' ||
+      (tags.highway === 'pedestrian' && tags.area === 'yes') ||
+      Boolean(tags.leisure || tags.landuse || tags.natural);
+    if ((!isBld && !isWater && !isAreaRelation) || !Array.isArray(el.members)) continue;
     const outer = el.members
       .filter((m) => m.type === 'way' && (m.role === 'outer' || !m.role) && Array.isArray(m.geometry) && m.geometry.length >= 2)
       .map((m) => m.geometry as OverpassGeomPt[]);
@@ -1988,7 +1999,15 @@ function buildSpatialRoadIndex(roads: RoadSegment[], cellSize = 400) {
     return false;
   };
 
-  const overlapsPoly = (poly: Vector2D[], minX: number, minY: number, maxX: number, maxY: number, padding = 0): boolean => {
+  const overlapsPoly = (
+    poly: Vector2D[],
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+    padding = 0,
+    ignoreService = false
+  ): boolean => {
     const pMinX = minX - padding;
     const pMaxX = maxX + padding;
     const pMinY = minY - padding;
@@ -2004,7 +2023,8 @@ function buildSpatialRoadIndex(roads: RoadSegment[], cellSize = 400) {
         const list = grid.get(`${cx}_${cy}`);
         if (!list) continue;
         for (const s of list) {
-          const clearance = s.halfW + padding;
+          if (ignoreService && s.isService) continue;
+          const clearance = padding < 0 ? Math.max(8, s.halfW + padding) : s.halfW + padding;
           if (
             Math.max(s.x1, s.x2) + clearance < pMinX ||
             Math.min(s.x1, s.x2) - clearance > pMaxX ||
@@ -2230,6 +2250,7 @@ function convertOverpassToWorld(
   const fountainPts: Vector2D[] = [];
   const treeRowWays: OverpassElement[] = [];
   const parkingWays: OverpassElement[] = [];
+  const parkingPts: Array<{ id: number; pt: Vector2D; tags: Record<string, string> }> = [];
   const trafficSignalPts: Vector2D[] = [];
   const crossingPts: Vector2D[] = [];
   const rawProps: { pt: Vector2D; tags: Record<string, string> }[] = [];
@@ -2265,7 +2286,7 @@ function convertOverpassToWorld(
         }
         buildingWays.push(el);
       } else if (tags['building:part'] && tags['building:part'] !== 'no') {
-        if (!isUnderground) buildingPartWays.push(el);
+        if (!isUnderground && tags['building:part'] !== 'underground') buildingPartWays.push(el);
       } else if (tags.railway) {
         const rt = tags.railway;
         if (!isUnderground && rt === 'platform') {
@@ -2285,7 +2306,7 @@ function convertOverpassToWorld(
           railwayWays.push(el);
         }
       } else if (tags.amenity === 'parking') {
-        if (!isUnderground) parkingWays.push(el);
+        if (!isUnderground && tags.parking !== 'underground') parkingWays.push(el);
       } else if (tags.amenity === 'fountain') {
         if (!isUnderground) fountainWays.push(el);
       } else if (tags.barrier && (tags.barrier === 'guard_rail' || tags.barrier === 'wall' || tags.barrier === 'retaining_wall' || tags.barrier === 'fence')) {
@@ -2350,6 +2371,10 @@ function convertOverpassToWorld(
         rawTreePts.push(pt);
       } else if (tags.amenity === 'fountain') {
         fountainPts.push(pt);
+      } else if (tags.amenity === 'parking') {
+        if (tags.parking !== 'underground' && tags.parking !== 'street_side' && tags.parking !== 'lane') {
+          parkingPts.push({ id: el.id, pt, tags });
+        }
       } else if (
         tags.highway === 'street_lamp' ||
         tags.highway === 'bus_stop' ||
@@ -3486,6 +3511,13 @@ function convertOverpassToWorld(
 
   if (cfg.includeBuildings) {
     interface BuildingPartMeta {
+      bp: OverpassElement;
+      poly: Vector2D[];
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+      absArea: number;
       cx: number;
       cy: number;
       height?: number;
@@ -3499,16 +3531,34 @@ function convertOverpassToWorld(
     }
     const partCellSize = 250;
     const partGrid = new Map<string, BuildingPartMeta[]>();
+    const allParts: BuildingPartMeta[] = [];
     for (const bp of buildingPartWays) {
-      const bpts = (bp.geometry || []).map((g) => project(g.lat, g.lon));
-      if (bpts.length < 3) continue;
-      const c = polygonCentroid(bpts);
+      const rawPts = (bp.geometry || []).map((g) => project(g.lat, g.lon));
+      if (rawPts.length < 3) continue;
+      const poly = normalizePolygonCW(rawPts);
+      if (poly.length < 3) continue;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of poly) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const absArea = Math.abs(polygonSignedArea(poly));
+      const c = polygonCentroid(poly);
       const t = bp.tags || {};
       const hNum = parseFloat(t.height || '');
       const mhNum = parseFloat(t.min_height || '');
       const rhNum = parseFloat(t['roof:height'] || '');
       const lvNum = parseInt(t['building:levels'] || t.levels || '', 10);
       const meta: BuildingPartMeta = {
+        bp,
+        poly,
+        minX,
+        maxX,
+        minY,
+        maxY,
+        absArea,
         cx: c.x,
         cy: c.y,
         height: Number.isFinite(hNum) && hNum > 1 ? hNum : undefined,
@@ -3520,6 +3570,7 @@ function convertOverpassToWorld(
         roofColor: normalizeOsmHexColor(t['roof:colour'] || t['roof:color']) || undefined,
         facadeMaterial: t['building:material'] || undefined,
       };
+      allParts.push(meta);
       const k = `${Math.floor(c.x / partCellSize)}_${Math.floor(c.y / partCellSize)}`;
       let arr = partGrid.get(k);
       if (!arr) { arr = []; partGrid.set(k, arr); }
@@ -3558,7 +3609,7 @@ function convertOverpassToWorld(
       const rawW = maxX - minX;
       const rawH = maxY - minY;
       const absArea = Math.abs(polygonSignedArea(poly));
-      if (absArea < 120 || rawW < 11 || rawH < 11 || rawW > 3600 || rawH > 3600) continue;
+      if (absArea < 120 || rawW < 11 || rawH < 11 || rawW > 6000 || rawH > 6000) continue;
       const c = polygonCentroid(poly);
       if (c.x < marginClip || c.x > worldW - marginClip || c.y < marginClip || c.y > worldH - marginClip) continue;
 
@@ -3577,7 +3628,7 @@ function convertOverpassToWorld(
 
     // Prefer native surveyed OSM & richly-tagged footprints first; Overture ML/extra fills gaps without replacing OSM polygons
     candidates.sort((a, b) => b.tagScore - a.tagScore || a.absArea - b.absArea);
-    const maxBuildings = Math.round(2500 * capScale);
+    const maxBuildings = Math.round(4000 * capScale);
     let orderedCandidates = candidates;
     if (candidates.length > maxBuildings) {
       // Spatially distribute huge worlds across sectors so cap exhaustion never empties one corner of the map
@@ -3644,14 +3695,14 @@ function convertOverpassToWorld(
       }
     };
 
-    for (const cand of orderedCandidates) {
-      if (buildings.length >= maxBuildings) break;
+    const matchedParts = new Set<BuildingPartMeta>();
 
-      // Exact polygon-vs-road clearance: relaxed slightly for Flatbody-widened roads so curb-hugging buildings stay intact
-      if (!cand.isCanopy && roadIndex.overlapsPoly(cand.poly, cand.minX, cand.minY, cand.maxX, cand.maxY, -14)) continue;
+    const emitPlacedCandidate = (cand: CandidateBld, isPart = false) => {
+      // Road clearance ignores service driveways/arches so curb-hugging buildings stay intact
+      if (!cand.isCanopy && roadIndex.overlapsPoly(cand.poly, cand.minX, cand.minY, cand.maxX, cand.maxY, -20, true)) return;
 
       // Exact polygon-vs-building interior overlap check: adjacent row houses stay, duplicates skipped!
-      if (!canPlaceBld(cand)) continue;
+      if (!canPlaceBld(cand)) return;
       registerPlacedBld(cand);
 
       const tags = cand.bw.tags || {};
@@ -3672,7 +3723,7 @@ function convertOverpassToWorld(
       let floorsCount = cand.isCanopy ? 1 : style.floorsCount;
       let explicitFloors = cand.isCanopy ? true : style.explicitFloors;
 
-      if (!cand.isCanopy && partGrid.size > 0) {
+      if (!isPart && !cand.isCanopy && partGrid.size > 0) {
         const pMinX = Math.floor(cand.minX / partCellSize);
         const pMaxX = Math.floor(cand.maxX / partCellSize);
         const pMinY = Math.floor(cand.minY / partCellSize);
@@ -3685,6 +3736,7 @@ function convertOverpassToWorld(
               const part = list[pi];
               if (part.cx < cand.minX || part.cx > cand.maxX || part.cy < cand.minY || part.cy > cand.maxY) continue;
               if (!pointInPolygon(part.cx, part.cy, cand.poly)) continue;
+              matchedParts.add(part);
               const partFloors = part.floors ?? (part.height ? Math.max(1, Math.round(part.height / 3.1)) : undefined);
               if (partFloors && (!explicitFloors || partFloors > floorsCount)) {
                 floorsCount = Math.min(40, partFloors);
@@ -3713,7 +3765,7 @@ function convertOverpassToWorld(
       }
 
       buildings.push({
-        id: `osm_bld_${cand.bw.id}`,
+        id: isPart ? `osm_bp_${cand.bw.id}` : `osm_bld_${cand.bw.id}`,
         name: bldName,
         nameRu: bldName,
         x: Math.round(cand.minX),
@@ -3756,6 +3808,41 @@ function convertOverpassToWorld(
           });
         }
       }
+    };
+
+    for (const cand of orderedCandidates) {
+      if (buildings.length >= maxBuildings) break;
+      emitPlacedCandidate(cand, false);
+    }
+
+    // Standalone building:part fallback when parent building footprint is missing in OSM/Overture
+    const orphanPartCandidates: CandidateBld[] = [];
+    for (const part of allParts) {
+      if (matchedParts.has(part)) continue;
+      const rawW = part.maxX - part.minX;
+      const rawH = part.maxY - part.minY;
+      if (part.absArea < 120 || rawW < 11 || rawH < 11 || rawW > 6000 || rawH > 6000) continue;
+      if (part.cx < marginClip || part.cx > worldW - marginClip || part.cy < marginClip || part.cy > worldH - marginClip) continue;
+      const t = part.bp.tags || {};
+      const isCanopy = t['building:part'] === 'roof' || t['building:part'] === 'canopy';
+      orphanPartCandidates.push({
+        bw: part.bp,
+        poly: part.poly,
+        minX: part.minX,
+        maxX: part.maxX,
+        minY: part.minY,
+        maxY: part.maxY,
+        cx: part.cx,
+        cy: part.cy,
+        absArea: part.absArea,
+        tagScore: 1,
+        isCanopy,
+      });
+    }
+    orphanPartCandidates.sort((a, b) => b.absArea - a.absArea);
+    for (const pc of orphanPartCandidates) {
+      if (buildings.length >= maxBuildings) break;
+      emitPlacedCandidate(pc, true);
     }
   }
 
@@ -3906,10 +3993,21 @@ function convertOverpassToWorld(
   }
   mapAreas.sort((a, b) => areaOrder[a.kind] - areaOrder[b.kind]);
 
-  // 6. Parking Areas from OSM/Overture (preserving exact polygon shape!)
+  // 6. Parking Areas from OSM/Overture (preserving exact polygon shape, allowing internal aisles & large mall lots)
   const parkings: ParkingArea[] = [];
+  interface ParkingCandidate {
+    pw: OverpassElement;
+    poly: Vector2D[];
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    rawW: number;
+    rawH: number;
+    absArea: number;
+  }
+  const parkingCandidates: ParkingCandidate[] = [];
   for (const pw of parkingWays) {
-    if (parkings.length >= Math.min(500, Math.round(35 * capScale))) break;
     const rawPts = (pw.geometry || []).map((g) => project(g.lat, g.lon));
     if (rawPts.length < 3) continue;
     const poly = normalizePolygonCW(rawPts);
@@ -3923,31 +4021,76 @@ function convertOverpassToWorld(
     }
     const rawW = maxX - minX;
     const rawH = maxY - minY;
-    if (rawW < 55 || rawH < 45 || rawW > 900 || rawH > 900) continue;
-    if (roadIndex.overlapsPoly(poly, minX, minY, maxX, maxY, -10)) continue;
-    const w = Math.min(640, rawW);
-    const h = Math.min(480, rawH);
+    const absArea = Math.abs(polygonSignedArea(poly));
+    if (rawW < 28 || rawH < 24 || absArea < 700 || rawW > 6000 || rawH > 6000) continue;
+    if (maxX < 20 || minX > worldW - 20 || maxY < 20 || minY > worldH - 20) continue;
+    parkingCandidates.push({ pw, poly, minX, maxX, minY, maxY, rawW, rawH, absArea });
+  }
+  parkingCandidates.sort((a, b) => b.absArea - a.absArea);
+  const maxParkings = Math.min(1200, Math.round(180 * capScale));
 
+  for (const pc of parkingCandidates) {
+    if (parkings.length >= maxParkings) break;
+    const { pw, poly, minX, maxX, minY, maxY, rawW, rawH } = pc;
     const spots: ParkingSpot[] = [];
-    const cols = Math.floor((w - 20) / 36);
-    const rows = h >= 130 ? 2 : 1;
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < Math.min(cols, 12); c++) {
-        const sx = minX + 26 + c * 36;
-        const sy = r === 0 ? minY + 30 : minY + h - 30;
-        if (!pointInPolygon(sx, sy, poly)) continue;
-        if (buildingIndex.overlapsPoint(sx, sy, 16)) continue;
-        spots.push({
-          id: `osm_ps_${pw.id}_${r}_${c}`,
-          x: sx,
-          y: sy,
-          angle: r === 0 ? Math.PI / 2 : -Math.PI / 2,
-          width: 24,
-          length: 48,
-          occupied: false,
-        });
+
+    if (rawW >= 54 && rawH >= 46) {
+      const horiz = rawW >= rawH;
+      if (horiz) {
+        const stepY = rawH >= 135 ? 105 : 64;
+        const stepX = 34;
+        let rowIdx = 0;
+        for (let ry = minY + 30; ry <= maxY - 26 && spots.length < 90; ry += stepY) {
+          const offsets = rawH >= 135 && ry + 52 <= maxY - 26 ? [0, 52] : [0];
+          for (let oi = 0; oi < offsets.length && spots.length < 90; oi++) {
+            const sy = ry + offsets[oi];
+            const angle = (rowIdx + oi) % 2 === 0 ? Math.PI / 2 : -Math.PI / 2;
+            for (let sx = minX + 24; sx <= maxX - 24 && spots.length < 90; sx += stepX) {
+              if (!pointInPolygon(sx, sy, poly)) continue;
+              if (buildingIndex.overlapsPoint(sx, sy, 14)) continue;
+              if (roadIndex.overlapsRect(sx - 13, sy - 22, 26, 44, 2)) continue;
+              spots.push({
+                id: `osm_ps_${pw.id}_${spots.length}`,
+                x: Math.round(sx),
+                y: Math.round(sy),
+                angle,
+                width: 24,
+                length: 48,
+                occupied: false,
+              });
+            }
+          }
+          rowIdx++;
+        }
+      } else {
+        const stepX = rawW >= 135 ? 105 : 64;
+        const stepY = 34;
+        let colIdx = 0;
+        for (let rx = minX + 30; rx <= maxX - 26 && spots.length < 90; rx += stepX) {
+          const offsets = rawW >= 135 && rx + 52 <= maxX - 26 ? [0, 52] : [0];
+          for (let oi = 0; oi < offsets.length && spots.length < 90; oi++) {
+            const sx = rx + offsets[oi];
+            const angle = (colIdx + oi) % 2 === 0 ? 0 : Math.PI;
+            for (let sy = minY + 24; sy <= maxY - 24 && spots.length < 90; sy += stepY) {
+              if (!pointInPolygon(sx, sy, poly)) continue;
+              if (buildingIndex.overlapsPoint(sx, sy, 14)) continue;
+              if (roadIndex.overlapsRect(sx - 22, sy - 13, 44, 26, 2)) continue;
+              spots.push({
+                id: `osm_ps_${pw.id}_${spots.length}`,
+                x: Math.round(sx),
+                y: Math.round(sy),
+                angle,
+                width: 24,
+                length: 48,
+                occupied: false,
+              });
+            }
+          }
+          colIdx++;
+        }
       }
     }
+
     parkings.push({
       id: `osm_park_${pw.id}`,
       x: Math.round(minX),
@@ -3956,6 +4099,43 @@ function convertOverpassToWorld(
       height: Math.round(rawH),
       polygon: poly.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })),
       spots,
+    });
+  }
+
+  // Fallback compact parking pads for node["amenity"="parking"] not covered by an existing polygon parking
+  for (const pp of parkingPts) {
+    if (parkings.length >= maxParkings) break;
+    const { x: px, y: py } = pp.pt;
+    const alreadyCovered = parkings.some((pk) => {
+      if (px < pk.x - 32 || px > pk.x + pk.width + 32 || py < pk.y - 32 || py > pk.y + pk.height + 32) {
+        return false;
+      }
+      return pk.polygon && pk.polygon.length >= 3 ? pointInPolygon(px, py, pk.polygon) : true;
+    });
+    if (alreadyCovered) continue;
+    if (buildingIndex.overlapsPoint(px, py, 28)) continue;
+    if (roadIndex.overlapsRect(px - 26, py - 20, 52, 40, 2)) continue;
+
+    const w = 64;
+    const h = 48;
+    const x0 = Math.round(px - w * 0.5);
+    const y0 = Math.round(py - h * 0.5);
+    parkings.push({
+      id: `osm_park_n_${pp.id}`,
+      x: x0,
+      y: y0,
+      width: w,
+      height: h,
+      polygon: [
+        { x: x0, y: y0 },
+        { x: x0 + w, y: y0 },
+        { x: x0 + w, y: y0 + h },
+        { x: x0, y: y0 + h },
+      ],
+      spots: [
+        { id: `osm_psn_${pp.id}_0`, x: x0 + 18, y: y0 + 24, angle: Math.PI / 2, width: 22, length: 42, occupied: false },
+        { id: `osm_psn_${pp.id}_1`, x: x0 + 46, y: y0 + 24, angle: Math.PI / 2, width: 22, length: 42, occupied: false },
+      ],
     });
   }
 
