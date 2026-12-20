@@ -1544,6 +1544,7 @@ export interface RoadSegment {
   aiRestricted?: boolean;
   isDirt?: boolean;
   isGravel?: boolean;
+  isBridge?: boolean;
   isRoundabout?: boolean;
   direction: 'horizontal' | 'vertical' | 'diagonal' | 'curved';
   curvePoints?: Vector2D[]; // Continuous high-density Bezier curve points along road centerline
@@ -1797,6 +1798,11 @@ export interface Building {
   }[];
   floorsCount?: number;
   explicitFloors?: boolean;
+  isCanopy?: boolean;
+  roofShape?: string;
+  roofHeight?: number;
+  minHeight?: number;
+  facadeMaterial?: string;
   polygon?: Vector2D[];
   interiors?: Record<number, any>;
 }
@@ -1829,6 +1835,7 @@ export interface ParkingArea {
   height: number;
   spots: ParkingSpot[];
   arrows?: ParkingArrow[];
+  polygon?: Vector2D[];
 }
 
 export interface StaticDriveway {
@@ -4608,6 +4615,30 @@ export interface PedestrianPath {
   visual?: boolean;
 }
 
+export interface MapPolygonArea {
+  id: string;
+  kind:
+    | 'water'
+    | 'forest'
+    | 'park'
+    | 'grass'
+    | 'sand'
+    | 'plaza'
+    | 'industrial'
+    | 'retail'
+    | 'residential'
+    | 'construction'
+    | 'pitch'
+    | 'cemetery';
+  polygon: Vector2D[];
+  name?: string;
+  color?: string;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
 export interface DetachedVehiclePart {
   id: string;
   vehicleId: string;
@@ -4656,6 +4687,7 @@ export interface GameWorld {
   driveways?: StaticDriveway[];
   trees: Tree[];
   props: StreetProp[];
+  mapAreas?: MapPolygonArea[];
   guardrails?: GuardrailSegment[];
   vehicles: Vehicle[];
   pedestrians: Pedestrian[];

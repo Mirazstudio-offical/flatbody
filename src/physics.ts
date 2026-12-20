@@ -1031,7 +1031,7 @@ export function checkCarBuildingCollision(
   prevCenterX?: number,
   prevCenterY?: number
 ): CollisionResult {
-  if (building.type === 'garage_ramp' || (building as any).garageSubtype === 'ramp') {
+  if (building.type === 'garage_ramp' || (building as any).garageSubtype === 'ramp' || building.isCanopy) {
     return { collided: false, normalX: 0, normalY: 0, depth: 0 };
   }
 
@@ -1098,7 +1098,7 @@ export function checkPedestrianBuildingCollision(
   radius: number,
   building: Building
 ): { x: number; y: number; collided: boolean } {
-  if (building.type === 'garage_ramp' || (building as any).garageSubtype === 'ramp') {
+  if (building.type === 'garage_ramp' || (building as any).garageSubtype === 'ramp' || building.isCanopy) {
     return { x: px, y: py, collided: false };
   }
 

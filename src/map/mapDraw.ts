@@ -242,11 +242,23 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, world: GameWorld, v
 export function drawParkings(ctx: CanvasRenderingContext2D, world: GameWorld, v: View, px: number, label: boolean) {
   for (const p of world.parkings) {
     if (p.x + p.width < v.minX || p.x > v.maxX || p.y + p.height < v.minY || p.y > v.maxY) continue;
-    ctx.fillStyle = C.parking;
-    ctx.fillRect(p.x, p.y, p.width, p.height);
-    ctx.strokeStyle = C.parkingEdge;
-    ctx.lineWidth = Math.max(1 * px, 1.2);
-    ctx.strokeRect(p.x, p.y, p.width, p.height);
+    if (p.polygon && p.polygon.length >= 3) {
+      ctx.beginPath();
+      ctx.moveTo(p.polygon[0].x, p.polygon[0].y);
+      for (let i = 1; i < p.polygon.length; i++) ctx.lineTo(p.polygon[i].x, p.polygon[i].y);
+      ctx.closePath();
+      ctx.fillStyle = C.parking;
+      ctx.fill();
+      ctx.strokeStyle = C.parkingEdge;
+      ctx.lineWidth = Math.max(1 * px, 1.2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = C.parking;
+      ctx.fillRect(p.x, p.y, p.width, p.height);
+      ctx.strokeStyle = C.parkingEdge;
+      ctx.lineWidth = Math.max(1 * px, 1.2);
+      ctx.strokeRect(p.x, p.y, p.width, p.height);
+    }
     if (label) {
       ctx.fillStyle = C.parkingEdge;
       ctx.font = `700 ${Math.round(18 * px * 1.1)}px ${MAP_FONT}`;
@@ -407,9 +419,10 @@ export function drawRemotePlayers(
 /** Terrain + water + parks for the big map. */
 export function drawTerrain(ctx: CanvasRenderingContext2D, world: GameWorld, px: number, includeBuiltin = true) {
   if (!includeBuiltin) {
-    // Any map other than Flatbody: plain ground exactly the size of the world, with a visible border.
+    // Any map other than Flatbody: plain ground exactly the size of the world, with real polygon layers and a border.
     ctx.fillStyle = C.bg; ctx.fillRect(-2000, -2000, world.width + 4000, world.height + 4000);
     ctx.fillStyle = C.steppe; ctx.fillRect(0, 0, world.width, world.height);
+    drawMapAreasOnMap(ctx, world, px);
     ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = Math.max(2, 2 * px);
     ctx.strokeRect(0, 0, world.width, world.height);
     return;
@@ -437,8 +450,72 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, world: GameWorld, px:
     ctx.strokeStyle = C.waterLine; ctx.lineWidth = Math.max(10, 2 * px); strokePath(ctx, RIVER_WAYPOINTS);
   }
 
+  drawMapAreasOnMap(ctx, world, px);
   ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = Math.max(2, 2 * px);
   ctx.strokeRect(minX, minY, W, H);
+}
+
+function drawMapAreasOnMap(ctx: CanvasRenderingContext2D, world: GameWorld, px: number) {
+  const areas = world.mapAreas;
+  if (!areas || areas.length === 0) return;
+  for (let i = 0; i < areas.length; i++) {
+    const a = areas[i];
+    if (!a.polygon || a.polygon.length < 3) continue;
+    ctx.beginPath();
+    ctx.moveTo(a.polygon[0].x, a.polygon[0].y);
+    for (let j = 1; j < a.polygon.length; j++) ctx.lineTo(a.polygon[j].x, a.polygon[j].y);
+    ctx.closePath();
+    switch (a.kind) {
+      case 'water':
+        ctx.fillStyle = C.water;
+        ctx.fill();
+        ctx.strokeStyle = C.waterLine;
+        ctx.lineWidth = Math.max(1.2, 1.2 * px);
+        ctx.stroke();
+        break;
+      case 'forest':
+        ctx.fillStyle = C.forest;
+        ctx.fill();
+        break;
+      case 'park':
+      case 'grass':
+        ctx.fillStyle = C.park;
+        ctx.fill();
+        break;
+      case 'sand':
+        ctx.fillStyle = 'rgba(194,172,122,0.55)';
+        ctx.fill();
+        break;
+      case 'plaza':
+        ctx.fillStyle = 'rgba(148,140,132,0.52)';
+        ctx.fill();
+        break;
+      case 'pitch':
+        ctx.fillStyle = 'rgba(52,122,68,0.65)';
+        ctx.fill();
+        break;
+      case 'industrial':
+        ctx.fillStyle = 'rgba(84,80,74,0.42)';
+        ctx.fill();
+        break;
+      case 'retail':
+        ctx.fillStyle = 'rgba(110,92,84,0.34)';
+        ctx.fill();
+        break;
+      case 'residential':
+        ctx.fillStyle = 'rgba(72,78,66,0.22)';
+        ctx.fill();
+        break;
+      case 'construction':
+        ctx.fillStyle = 'rgba(138,108,68,0.42)';
+        ctx.fill();
+        break;
+      case 'cemetery':
+        ctx.fillStyle = 'rgba(62,82,58,0.48)';
+        ctx.fill();
+        break;
+    }
+  }
 }
 
 /** Vector glyph for a landmark, centred at (0,0), `s` = half-size in screen px. Never uses emoji. */

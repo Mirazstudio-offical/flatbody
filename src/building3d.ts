@@ -1152,6 +1152,58 @@ export function renderPolygonBuildingRoof(
         ctx.stroke();
       }
     }
+  } else if (bld.roofShape) {
+    const rs = bld.roofShape.toLowerCase();
+    const minDim = Math.min(bld.width, bld.height) * scale;
+    if (rs === 'gabled' || rs === 'hipped' || rs === 'half-hipped') {
+      const horiz = bld.width >= bld.height;
+      const dx = horiz ? (bld.width * 0.5) * scale : 0;
+      const dy = horiz ? 0 : (bld.height * 0.5) * scale;
+      const inset = rs === 'hipped' ? 0.62 : 1.0;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.beginPath();
+      if (horiz) {
+        ctx.moveTo(pcx - bld.width * 0.6 * scale, pcy);
+        ctx.lineTo(pcx + bld.width * 0.6 * scale, pcy);
+        ctx.lineTo(pcx + bld.width * 0.6 * scale, pcy + bld.height * 0.6 * scale);
+        ctx.lineTo(pcx - bld.width * 0.6 * scale, pcy + bld.height * 0.6 * scale);
+      } else {
+        ctx.moveTo(pcx, pcy - bld.height * 0.6 * scale);
+        ctx.lineTo(pcx + bld.width * 0.6 * scale, pcy - bld.height * 0.6 * scale);
+        ctx.lineTo(pcx + bld.width * 0.6 * scale, pcy + bld.height * 0.6 * scale);
+        ctx.lineTo(pcx, pcy + bld.height * 0.6 * scale);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = shadeColor(roofColor, 1.32);
+      ctx.lineWidth = Math.max(1.2, Math.min(2.6, minDim * 0.04));
+      ctx.beginPath();
+      ctx.moveTo(pcx - dx * inset, pcy - dy * inset);
+      ctx.lineTo(pcx + dx * inset, pcy + dy * inset);
+      ctx.stroke();
+    } else if (rs === 'pyramidal') {
+      ctx.strokeStyle = shadeColor(roofColor, 1.28);
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < n; i++) {
+        ctx.beginPath();
+        ctx.moveTo(pcx, pcy);
+        ctx.lineTo(vx + (poly[i].x - vx) * scale, vy + (poly[i].y - vy) * scale);
+        ctx.stroke();
+      }
+    } else if (rs === 'dome' || rs === 'round' || rs === 'onion') {
+      const r = Math.max(6, minDim * 0.45);
+      const grad = ctx.createRadialGradient(pcx - r * 0.25, pcy - r * 0.25, r * 0.08, pcx, pcy, r);
+      grad.addColorStop(0, shadeColor(roofColor, 1.38));
+      grad.addColorStop(0.65, roofColor);
+      grad.addColorStop(1, shadeColor(roofColor, 0.7));
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(pcx, pcy, r, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (rs === 'skillion' || rs === 'shed') {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+      ctx.fillRect(pcx - bld.width * 0.6 * scale, pcy - bld.height * 0.6 * scale, bld.width * 1.2 * scale, bld.height * 0.55 * scale);
+    }
   } else if (bld.type === 'suburban' && bld.width > 36 && bld.height > 36) {
     // Soft highlight sheen on small pitched roof
     ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
@@ -1159,9 +1211,9 @@ export function renderPolygonBuildingRoof(
   }
   ctx.restore();
 
-  // Crisp parapet rim
-  ctx.strokeStyle = shadeColor(roofColor, 1.25);
-  ctx.lineWidth = 1.4;
+  // Crisp parapet rim (canopies get a subtle fascia edge)
+  ctx.strokeStyle = bld.isCanopy ? shadeColor(roofColor, 1.45) : shadeColor(roofColor, 1.25);
+  ctx.lineWidth = bld.isCanopy ? 2.2 : 1.4;
   ctx.stroke();
   ctx.restore();
 }
@@ -1174,6 +1226,20 @@ export function renderBuilding3DWalls(
   nightAlpha: number
 ): void {
   if (bld.type === 'gas_station_canopy' || bld.type === 'gas_station_island' || bld.type === 'park_monument' || bld.type === 'garage_ramp' || bld.garageSubtype === 'ramp') {
+    return;
+  }
+
+  if (bld.isCanopy && bld.polygon && bld.polygon.length >= 3) {
+    // Open-air canopy: slim steel columns instead of solid walls
+    const poly = bld.polygon;
+    const step = Math.max(1, Math.floor(poly.length / 4));
+    ctx.save();
+    ctx.fillStyle = '#64748b';
+    for (let i = 0; i < poly.length; i += step) {
+      const p = poly[i];
+      ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
+    }
+    ctx.restore();
     return;
   }
 
