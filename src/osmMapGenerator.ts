@@ -1635,7 +1635,7 @@ function convertOverpassToWorld(
       return r;
     };
     for (const sg of preSegs) {
-      if (sg.a === sg.b || sg.len > 230 || sg.restricted || sg.prio < 1) continue;
+      if (sg.a === sg.b || sg.len > 520 || sg.restricted || sg.prio < 1) continue;
       if ((deg.get(sg.a) || 0) < 3 || (deg.get(sg.b) || 0) < 3) continue;
       const ua = nodeUsage.get(sg.a);
       const ub = nodeUsage.get(sg.b);
@@ -1663,7 +1663,7 @@ function convertOverpassToWorld(
       cx /= members.length; cy /= members.length;
       let cr = 0;
       for (const m of members) cr = Math.max(cr, pointDist(nodeUsage.get(m)!.pt, { x: cx, y: cy }));
-      if (cr > 170) return; // chained far-apart junctions are not one crossing
+      if (cr > 320) return; // chained far-apart junctions are not one crossing
       const rep = `cl_${members.slice().sort()[0]}`;
       nodeUsage.set(rep, { count: 3, pt: { x: cx, y: cy }, hasSignal: true, maxW, maxPrio });
       clusterInfo.set(rep, { cx, cy, cr });
