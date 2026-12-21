@@ -56,7 +56,7 @@ const normalizeAngle = (a: number) => ((a + Math.PI) % (Math.PI * 2) + Math.PI *
 
 export function isExcavatorVehicle(car: Vehicle | { type?: string } | null | undefined): boolean {
   if (!car?.type) return false;
-  return car.type === 'excavator_ek12' || car.type.startsWith('excavator_nv_');
+  return car.type === 'excavator_ek12';
 }
 
 export function ensureExcavatorState(v: Vehicle): void {

@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import type { DeformVertex } from '../types';
 import type { VehicleRenderContext } from '../vehicleArchetypes';
-import {
-  getNewVehicleEntry,
-} from './registryData';
+import { getNewVehicleEntry } from './registryData';
 import {
   isNewPassengerHoodOpen,
   renderNewPassengerChassis,
@@ -10,19 +9,6 @@ import {
   renderNewPassengerUpper,
   renderNewPassengerWheels,
 } from './passengerRenderer';
-import {
-  renderNewCommercialChassis,
-  renderNewCommercialHood,
-  renderNewCommercialUpper,
-  renderNewCommercialWheels,
-} from './commercialRenderer';
-import {
-  renderNewHeavyChassis,
-  renderNewHeavyHood,
-  renderNewHeavyUpper,
-  renderNewHeavyWheels,
-} from './trailersAndHeavyRenderer';
-import { renderNewMotoChassis, renderNewMotoUpper } from './motoRenderer';
 
 export {
   ALL_NEW_FICTIONAL_VEHICLES,
@@ -32,13 +18,6 @@ export {
   getNewVehicleEntry,
   isNewFictionalVehicle,
   isNewPassengerVehicle,
-  isNewCommercialVehicle,
-  isNewHeavyTrailerVehicle,
-  isNewMotoVehicle,
-  isNewTractorVehicle,
-  isNewTrailerVehicle,
-  isNewRoadMachineryVehicle,
-  isNewExcavatorVehicle,
   hasNewVehicleEngineBay,
   getNewVehicleEngineBayLayoutPure as getNewVehicleEngineBayLayout,
   computeNewVehicleOpticsMountsPure as computeNewVehicleOpticsMounts,
@@ -48,80 +27,32 @@ export type { NewVehicleEntry } from './types';
 
 export function renderNewVehicleWheels(vCtx: VehicleRenderContext): boolean {
   const entry = getNewVehicleEntry(vCtx.car.type);
-  if (!entry) return false;
-  if (entry.family === 'passenger') {
-    renderNewPassengerWheels(vCtx, entry);
-    return true;
-  }
-  if (entry.family === 'commercial') {
-    renderNewCommercialWheels(vCtx, entry);
-    return true;
-  }
-  if (entry.family === 'heavy_trailer') {
-    renderNewHeavyWheels(vCtx, entry);
-    return true;
-  }
+  if (!entry || entry.family !== 'passenger') return false;
+  renderNewPassengerWheels(vCtx, entry);
   return true;
 }
 
-export function renderNewVehicleChassis(vCtx: VehicleRenderContext): boolean {
+export function renderNewVehicleChassis(
+  vCtx: VehicleRenderContext,
+  bodyPoly?: { x: number; y: number }[],
+  polyDvs?: DeformVertex[]
+): boolean {
   const entry = getNewVehicleEntry(vCtx.car.type);
-  if (!entry) return false;
-  if (entry.family === 'passenger') {
-    renderNewPassengerChassis(vCtx, entry);
-    return true;
-  }
-  if (entry.family === 'commercial') {
-    renderNewCommercialChassis(vCtx, entry);
-    return true;
-  }
-  if (entry.family === 'heavy_trailer') {
-    renderNewHeavyChassis(vCtx, entry);
-    return true;
-  }
-  if (entry.family === 'moto') {
-    renderNewMotoChassis(vCtx, entry);
-    return true;
-  }
-  return false;
+  if (!entry || entry.family !== 'passenger') return false;
+  renderNewPassengerChassis(vCtx, entry, bodyPoly, polyDvs);
+  return true;
 }
 
 export function renderNewVehicleUpper(vCtx: VehicleRenderContext): boolean {
   const entry = getNewVehicleEntry(vCtx.car.type);
-  if (!entry) return false;
-  if (entry.family === 'passenger') {
-    renderNewPassengerUpper(vCtx, entry);
-    return true;
-  }
-  if (entry.family === 'commercial') {
-    renderNewCommercialUpper(vCtx, entry);
-    return true;
-  }
-  if (entry.family === 'heavy_trailer') {
-    renderNewHeavyUpper(vCtx, entry);
-    return true;
-  }
-  if (entry.family === 'moto') {
-    renderNewMotoUpper(vCtx, entry);
-    return true;
-  }
-  return false;
+  if (!entry || entry.family !== 'passenger') return false;
+  renderNewPassengerUpper(vCtx, entry);
+  return true;
 }
 
 export function renderNewVehicleHood(vCtx: VehicleRenderContext): boolean {
   const entry = getNewVehicleEntry(vCtx.car.type);
-  if (!entry) return false;
-  if (entry.family === 'passenger') {
-    renderNewPassengerHood(vCtx, entry);
-    return true;
-  }
-  if (entry.family === 'commercial') {
-    renderNewCommercialHood(vCtx, entry);
-    return true;
-  }
-  if (entry.family === 'heavy_trailer') {
-    renderNewHeavyHood(vCtx, entry);
-    return true;
-  }
+  if (!entry || entry.family !== 'passenger') return false;
+  renderNewPassengerHood(vCtx, entry);
   return true;
 }
