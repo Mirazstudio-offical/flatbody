@@ -13,11 +13,7 @@ import type {
   VehicleOpticsMounts,
 } from '../vehicleMasterRegistry';
 
-export type NewVehicleFamily =
-  | 'passenger'
-  | 'commercial'
-  | 'heavy_trailer'
-  | 'moto';
+export type NewVehicleFamily = 'passenger';
 
 export type NewBodyClass =
   | 'sedan'
@@ -196,158 +192,8 @@ export interface NewPassengerVisualSpec {
   taillightYFrac?: number;
   hasFogLights?: boolean;
   hasChmsl?: boolean;
-}
-
-export type NewCommercialKind =
-  | 'van_cargo_old'
-  | 'van_modern'
-  | 'camper'
-  | 'minibus'
-  | 'city_bus'
-  | 'delivery_truck'
-  | 'flatbed_truck'
-  | 'dump_truck'
-  | 'water_truck'
-  | 'semi_tractor';
-
-export type NewCabStyle =
-  | 'cabover_vintage'
-  | 'cabover_euro'
-  | 'cabover_modern'
-  | 'hooded_classic'
-  | 'hooded_american_sleeper'
-  | 'van_integral_flat'
-  | 'van_semi_bonnet'
-  | 'bus_highfloor'
-  | 'bus_lowfloor'
-  | 'bus_electric';
-
-export interface NewCommercialVisualSpec {
-  kind: NewCommercialKind;
-  cabStyle: NewCabStyle;
-  frontLamp: NewFrontLampStyle;
-  rearLamp: NewRearLampStyle;
-  grille: NewGrilleStyle;
-  bumper: NewBumperStyle;
-  /** Cab front-to-rear fraction of total length */
-  cabFrontFrac: number;
-  cabRearFrac: number;
-  cabWFrac: number;
-  /** Rear axles count: 1 (4x2), 2 (6x4/6x6), 3 (8x4) */
-  rearAxles: 1 | 2 | 3;
-  rearDual: boolean;
-  frontAxleFrac: number;
-  rearAxleFrac: number;
-  bodyDeck?: 'corrugated' | 'wood_planks' | 'steel_ribbed' | 'reefer_box' | 'curtain' | 'tank_round' | 'tank_oval' | 'fifth_wheel' | 'passenger_salon' | 'camper_coach';
-  hasSleeper?: boolean;
-  hasWindFairing?: boolean;
-  hasRoadTrainLights?: boolean;
-  hasExhaustStacks?: boolean;
-  hasSideDoor?: boolean;
-  hasTailLift?: boolean;
-  hasAcUnit?: boolean;
-  acCount?: number;
-  hasSkylights?: boolean;
-  hasSolarPanels?: boolean;
-  hasBikeRack?: boolean;
-  hasAwning?: boolean;
-  hasSprayBars?: boolean;
-  hasBeacon?: boolean;
-  accentHex?: string;
-  stripeHex?: string;
-  chromeTrim?: boolean;
-  isElectric?: boolean;
-  tireStyle: 'road' | 'heavy' | 'offroad';
-  bayZone: EngineBayBounds['zone'];
-  hingeSide: 'rear' | 'front';
-  isTruckHood: boolean;
-  isCabOver: boolean;
-  headlightInset?: number;
-  headlightYFrac?: number;
-  taillightInset?: number;
-  taillightYFrac?: number;
-  hasFogLights?: boolean;
-}
-
-export type NewHeavyTrailerKind =
-  | 'trailer_semi_flatbed'
-  | 'trailer_semi_curtain'
-  | 'trailer_semi_box'
-  | 'trailer_semi_reefer'
-  | 'trailer_semi_tanker'
-  | 'trailer_semi_container'
-  | 'trailer_semi_lowboy'
-  | 'trailer_farm_2axle'
-  | 'trailer_barrel'
-  | 'trailer_vacuum'
-  | 'tractor'
-  | 'paver'
-  | 'roller_tandem'
-  | 'roller_sidewalk'
-  | 'roller_pneumatic'
-  | 'excavator_wheeled'
-  | 'excavator_tracked';
-
-export interface NewHeavyTrailerVisualSpec {
-  kind: NewHeavyTrailerKind;
-  era: 'soviet' | 'modern_eu' | 'modern_us' | 'modern_jp';
-  accentHex: string;
-  secondaryHex: string;
-  axles: 1 | 2 | 3;
-  dualTires: boolean;
-  drawbarLength?: number;
-  couplerOffset?: number;
-  hitchOffset?: number;
-  frontLamp?: NewFrontLampStyle;
-  rearLamp?: NewRearLampStyle;
-  hasCabGlass?: boolean;
-  hasBeacon?: boolean;
-  hasRoadTrainLights?: boolean;
-  hasRamps?: boolean;
-  hasReeferUnit?: boolean;
-  containerColor?: string;
-  tankBands?: number;
-  drumCount?: 1 | 2;
-  /** Tractor specific */
-  supportsBladeAndBrush?: boolean;
-  isNarrowBonnet?: boolean;
-  hoodFrac?: number;
-  /** Excavator / paver / roller specifics */
-  boomColor?: string;
-  hopperWidthFrac?: number;
-  screedWidthFrac?: number;
-  hasCanopyOnly?: boolean;
-}
-
-export type NewMotoKind =
-  | 'classic'
-  | 'sidecar'
-  | 'sport'
-  | 'chopper'
-  | 'moped';
-
-export interface NewMotoVisualSpec {
-  kind: NewMotoKind;
-  era: 'vintage' | 'classic_90s' | 'modern';
-  accentHex: string;
-  chromeLevel: 'high' | 'medium' | 'blackout';
-  hasFairing?: boolean;
-  hasWinglets?: boolean;
-  hasWindshield?: boolean;
-  hasSaddlebags?: boolean;
-  hasPedals?: boolean;
-  hasLuggageRack?: boolean;
-  hasStepThrough?: boolean;
-  dualExhaust?: boolean;
-  dualDisc?: boolean;
-  sidecarSide?: 1;
-  sidecarDriven?: boolean;
-  handlebarStyle: 'standard' | 'clipon' | 'ape' | 'cruiser_wide' | 'moped_narrow';
-  tankStyle: 'teardrop' | 'sculpted_sport' | 'boxy_classic' | 'peanut' | 'underseat';
-  lampStyle: 'round_chrome' | 'dual_projector' | 'slit_led' | 'moped_rect';
-  tireStyle: 'road' | 'sport' | 'knobby' | 'thin';
-  rearWheelW: number;
-  frontWheelW: number;
+  runningBoards?: boolean;
+  hoodTopIndicators?: boolean;
 }
 
 export interface NewVehicleBaseMeta {
@@ -422,7 +268,4 @@ export interface NewVehicleEntry {
   family: NewVehicleFamily;
   meta: NewVehicleBaseMeta;
   passenger?: NewPassengerVisualSpec;
-  commercial?: NewCommercialVisualSpec;
-  heavy?: NewHeavyTrailerVisualSpec;
-  moto?: NewMotoVisualSpec;
 }

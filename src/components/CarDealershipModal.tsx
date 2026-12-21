@@ -1493,9 +1493,10 @@ export const CarDealershipModal: React.FC<Props> = ({
     const isRedrawnHeavy = !resolvedTruck && isRedrawnHeavyEquipment(dummyCar.type);
     const isRedrawnCar = isNewFictional || isRedrawnGazelleTruck || isRedrawnPassenger || isRedrawnVan || isRedrawnMoto || isRedrawnHeavy;
 
+    const basePoly = getVehicleBasePolygon(dummyCar, halfL, halfW, 0, 0, 0, 0, 0, 0, 0, 0);
     if (isNewFictional) {
       renderNewVehicleWheels(vCtx);
-      renderNewVehicleChassis(vCtx);
+      renderNewVehicleChassis(vCtx, basePoly);
     } else if (isRedrawnMoto) {
       renderMotorcycleChassisLayer(vCtx);
     } else if (isRedrawnHeavy) {
@@ -1540,7 +1541,6 @@ export const CarDealershipModal: React.FC<Props> = ({
       }
 
       // 3. Body Shell (Rendered ON TOP of wheels with smooth softbody spline)
-      const basePoly = getVehicleBasePolygon(dummyCar, halfL, halfW, 0, 0, 0, 0, 0, 0, 0, 0);
       if (isRedrawnGazelleTruck) {
         renderGazelleChassisLayer(vCtx);
       } else if (resolvedTruck) {

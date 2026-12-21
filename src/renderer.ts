@@ -107,7 +107,6 @@ import {
 } from './gazelleModels';
 import {
   isNewFictionalVehicle,
-  isNewMotoVehicle,
   hasNewVehicleEngineBay,
   renderNewVehicleWheels,
   renderNewVehicleChassis,
@@ -13300,7 +13299,7 @@ export class GameRenderer {
             renderTruckBodyCutawayFloorLayer(buildLowerVCtx(), resolvedTruckBody);
           }
         } else if (isNewFictional) {
-          renderNewVehicleChassis(buildLowerVCtx());
+          renderNewVehicleChassis(buildLowerVCtx(), bodyPoly, polyDvs);
         } else if (isRedrawnPassenger) {
           renderPassengerCarChassisLayer(buildLowerVCtx(), bodyPoly, polyDvs);
         } else if (isRedrawnVan) {
@@ -13379,11 +13378,7 @@ export class GameRenderer {
       }
 
       // Render redrawn motorcycles and road machinery on chassis layer; legacy specialized trailer/excavator attachments only for non-redrawn models (EK-12)
-      if (isNewFictional && isNewMotoVehicle(car.type)) {
-        renderNewVehicleChassis(buildLowerVCtx());
-      } else if (isNewFictional && isRoadMachinery(car.type)) {
-        renderNewVehicleChassis(buildLowerVCtx());
-      } else if (isRedrawnMoto) {
+      if (isRedrawnMoto) {
         renderMotorcycleChassisLayer(buildLowerVCtx());
       } else if (isRedrawnHeavy && isRoadMachinery(car.type)) {
         renderHeavyEquipmentChassisLayer(buildLowerVCtx());
@@ -14871,9 +14866,7 @@ export class GameRenderer {
       const isMachinery = isRoadMachinery(car.type);
 
       if (isTrailer || isMachinery) {
-        if (isNewFictionalVehicle(car.type)) {
-          renderNewVehicleUpper(vCtx);
-        } else if (isRedrawnHeavyEquipment(car.type)) {
+        if (isRedrawnHeavyEquipment(car.type)) {
           renderHeavyEquipmentUpperLayer(vCtx);
         } else {
           // Render specialized attachments and excavator superstructure (EK-12)

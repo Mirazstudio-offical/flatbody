@@ -346,9 +346,10 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
     const isRedrawnHeavy = !resolvedTruck && isRedrawnHeavyEquipment(dummyCar.type);
     const isRedrawnCar = isNewFictional || isRedrawnGazelleTruck || isRedrawnPassenger || isRedrawnVan || isRedrawnMoto || isRedrawnHeavy;
 
+    const basePoly = getVehicleBasePolygon(dummyCar, halfL, halfW, 0, 0, 0, 0, 0, 0, 0, 0);
     if (isNewFictional) {
       renderNewVehicleWheels(vCtx);
-      renderNewVehicleChassis(vCtx);
+      renderNewVehicleChassis(vCtx, basePoly);
     } else if (isRedrawnMoto) {
       renderMotorcycleChassisLayer(vCtx);
     } else if (isRedrawnHeavy) {
@@ -387,7 +388,6 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
       }
 
       // Body Shell
-      const basePoly = getVehicleBasePolygon(dummyCar, halfL, halfW, 0, 0, 0, 0, 0, 0, 0, 0);
       if (isRedrawnGazelleTruck) {
         renderGazelleChassisLayer(vCtx);
       } else if (resolvedTruck) {

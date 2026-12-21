@@ -193,8 +193,7 @@ export function isFrontAttachmentSupported(carType: string): boolean {
   return (
     carType === 'tractor_mtz82' ||
     carType === 'tractor_mtz80' ||
-    carType === 'tractor_mtz80_old' ||
-    carType.startsWith('tractor_nv_')
+    carType === 'tractor_mtz80_old'
   );
 }
 
@@ -211,8 +210,7 @@ export function isRearAttachmentSupported(carType: string): boolean {
   return (
     carType === 'tractor_mtz82' ||
     carType === 'tractor_mtz80' ||
-    carType === 'tractor_mtz80_old' ||
-    carType.startsWith('tractor_nv_')
+    carType === 'tractor_mtz80_old'
   );
 }
 
@@ -264,7 +262,7 @@ export function getRoofLightbarMount(
     return { supported: false, x: 0, barW: 0, isSingle: false };
   }
 
-  if (t.startsWith('moto_') || t.startsWith('moped_nv_') || t === 'ural_sidecar') {
+  if (t.startsWith('moto_') || t === 'ural_sidecar') {
     return {
       supported: true,
       x: t === 'ural_sidecar' ? -2.0 : -halfL + 5.5,
