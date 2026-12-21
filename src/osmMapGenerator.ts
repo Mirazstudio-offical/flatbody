@@ -382,7 +382,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v15',
+    'osm_v16',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -2471,6 +2471,14 @@ function buildSpatialBuildingIndex(buildings: Building[], cellSize = 400) {
   return { overlapsPoint, overlapsRect };
 }
 
+/**
+ * Signalised junctions are merged into one hub only when they really overlap (two carriageways of one crossing, ~16 m apart).
+ * Farther apart they stay separate junctions with their own stop lines, crosswalks and signals; merging them produced
+ * 50 m hubs, diagonal crosswalks across the middle and turn paths running through the whole cluster.
+ */
+const CLUSTER_MAX_SEGMENT_PX = 160;
+const CLUSTER_MAX_RADIUS_PX = 130;
+
 /** Converts Overpass API elements into a complete, traffic-enabled GameWorld. */
 export function convertOverpassToWorld(
   elements: OverpassElement[],
@@ -2521,8 +2529,10 @@ export function convertOverpassToWorld(
   const labelNameOf = (tags: Record<string, string>) => (tags['name:ru'] || tags.name || '').trim();
   const pushLabel = (label: MapLabel) => {
     if (!label.text || mapLabels.length >= Math.round(3200 * Math.sqrt(capScale))) return;
+    // Street names repeat on every carriageway and every split segment of the same street: keep one per ~38 m of street
+    const minGap = label.kind === 'road' ? 380 : 90;
     const near = mapLabels.some(
-      (l) => l.kind === label.kind && l.text === label.text && Math.hypot(l.x - label.x, l.y - label.y) < 90
+      (l) => l.kind === label.kind && l.text === label.text && Math.hypot(l.x - label.x, l.y - label.y) < minGap
     );
     if (!near) mapLabels.push(label);
   };
@@ -2945,7 +2955,7 @@ export function convertOverpassToWorld(
       return r;
     };
     for (const sg of preSegs) {
-      if (sg.a === sg.b || sg.len > 520 || sg.restricted || sg.prio < 1) continue;
+      if (sg.a === sg.b || sg.len > CLUSTER_MAX_SEGMENT_PX || sg.restricted || sg.prio < 1) continue;
       if ((deg.get(sg.a) || 0) < 3 || (deg.get(sg.b) || 0) < 3) continue;
       const ua = nodeUsage.get(sg.a);
       const ub = nodeUsage.get(sg.b);
@@ -2973,7 +2983,7 @@ export function convertOverpassToWorld(
       cx /= members.length; cy /= members.length;
       let cr = 0;
       for (const m of members) cr = Math.max(cr, pointDist(nodeUsage.get(m)!.pt, { x: cx, y: cy }));
-      if (cr > 320) return; // chained far-apart junctions are not one crossing
+      if (cr > CLUSTER_MAX_RADIUS_PX) return; // chained far-apart junctions are not one crossing
       const rep = `cl_${members.slice().sort()[0]}`;
       nodeUsage.set(rep, { count: 3, pt: { x: cx, y: cy }, hasSignal: true, maxW, maxPrio, hasRoundabout: false, isSplitMerge: false, wayStats: [] });
       clusterInfo.set(rep, { cx, cy, cr });
