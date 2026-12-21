@@ -1359,6 +1359,8 @@ function classifyHighwaySpec(tags: Record<string, string>) {
         ? Math.min(6, dirSumLanes)
         : 0;
   const isBridge = Boolean(tags.bridge && tags.bridge !== 'no');
+  const rawLayer = parseFloat(tags.layer || '');
+  const layer = Number.isFinite(rawLayer) ? rawLayer : isBridge ? 1 : 0;
   const maxspeedTag = (tags.maxspeed || '').trim();
   let speedLimit = parseOsmMaxspeed(maxspeedTag);
   if (!Number.isFinite(speedLimit) || speedLimit <= 0) speedLimit = 0;
@@ -1438,30 +1440,30 @@ function classifyHighwaySpec(tags: Record<string, string>) {
   if (onewayDir !== 0) lanes = Math.min(5, Math.max(1, lanes));
   else lanes = Math.min(6, Math.max(2, lanes));
 
-  // Match Flatbody native road scale (public/map/flatbody/roads.json uses ~48px/lane: 2-lane=96px, 4-lane=192px)
-  // so sedans (20px), vans (21.5px), and buses (29px) fit comfortably and pass smoothly.
+  // Realistic 10px/m lane widths (3.4-3.8m/lane) so streets match OSM proportions while still fitting
+  // sedans (20px), vans (21.5px), and buses (29px) comfortably with passing clearance.
   let width: number;
   if (isTinyAlley) {
-    width = 40;
+    width = 32;
   } else if (hw === 'service' || hw === 'living_street') {
-    width = onewayDir !== 0 ? 46 : 58;
+    width = onewayDir !== 0 ? 34 : 48;
   } else if (hw === 'track') {
-    width = 54;
+    width = 44;
   } else if (hw === 'residential' || hw === 'unclassified' || hw === 'road') {
-    width = onewayDir !== 0 ? Math.max(52, lanes * 46) : Math.max(88, lanes * 44);
+    width = onewayDir !== 0 ? Math.max(38, lanes * 36) : Math.max(68, lanes * 34);
   } else if (hw === 'tertiary' || hw.endsWith('_link')) {
-    width = onewayDir !== 0 ? Math.max(56, lanes * 46) : Math.max(96, lanes * 46);
+    width = onewayDir !== 0 ? Math.max(40, lanes * 36) : Math.max(72, lanes * 35);
   } else if (hw === 'secondary') {
-    width = onewayDir !== 0 ? Math.max(58, lanes * 48) : Math.max(100, lanes * 48);
+    width = onewayDir !== 0 ? Math.max(42, lanes * 38) : Math.max(76, lanes * 37);
   } else {
     // motorway, trunk, primary
-    width = Math.max(64, lanes * 48);
+    width = Math.max(44, lanes * 38);
   }
 
-  // Respect explicit OSM width tag scaled to Flatbody lane proportions
+  // Respect explicit OSM width tag at 1:1 metric scale
   const rawWidth = parseFloat(String(tags.width || '').replace(',', '.'));
   if (Number.isFinite(rawWidth) && rawWidth >= 2.5 && rawWidth <= 36) {
-    width = Math.max(44, Math.min(240, Math.round(rawWidth * PX_PER_METER * 1.25)));
+    width = Math.max(30, Math.min(220, Math.round(rawWidth * PX_PER_METER)));
   }
 
   const isRoundaboutRing = tags.junction === 'roundabout';
@@ -1479,6 +1481,7 @@ function classifyHighwaySpec(tags: Record<string, string>) {
     isDirt,
     isGravel,
     isBridge,
+    layer,
     isRoundaboutRing,
     onewayDir,
     priorityRank,
@@ -2914,7 +2917,7 @@ export function convertOverpassToWorld(
   const clusterRepOf = new Map<string, string>();
   const clusterInfo = new Map<string, { cx: number; cy: number; cr: number }>();
   {
-    const preSegs: Array<{ a: string; b: string; len: number; prio: number; restricted: boolean }> = [];
+    const preSegs: Array<{ a: string; b: string; len: number; prio: number; restricted: boolean; isBridge: boolean; layer: number }> = [];
     const deg = new Map<string, number>();
     for (const pw of projectedWays) {
       const idxs: number[] = [0];
@@ -2934,6 +2937,8 @@ export function convertOverpassToWorld(
           len: polylineLength(pw.pts.slice(idxs[k], idxs[k + 1] + 1)),
           prio: pw.spec.priorityRank,
           restricted: pw.spec.aiRestricted || pw.spec.isService,
+          isBridge: pw.spec.isBridge,
+          layer: pw.spec.layer,
         });
       }
     }
@@ -2945,7 +2950,7 @@ export function convertOverpassToWorld(
       return r;
     };
     for (const sg of preSegs) {
-      if (sg.a === sg.b || sg.len > 520 || sg.restricted || sg.prio < 1) continue;
+      if (sg.a === sg.b || sg.len > 260 || sg.restricted || sg.prio < 1 || sg.isBridge || sg.layer !== 0) continue;
       if ((deg.get(sg.a) || 0) < 3 || (deg.get(sg.b) || 0) < 3) continue;
       const ua = nodeUsage.get(sg.a);
       const ub = nodeUsage.get(sg.b);
@@ -2973,7 +2978,7 @@ export function convertOverpassToWorld(
       cx /= members.length; cy /= members.length;
       let cr = 0;
       for (const m of members) cr = Math.max(cr, pointDist(nodeUsage.get(m)!.pt, { x: cx, y: cy }));
-      if (cr > 320) return; // chained far-apart junctions are not one crossing
+      if (cr > 170) return; // keep separate city blocks from fusing into one crossing
       const rep = `cl_${members.slice().sort()[0]}`;
       nodeUsage.set(rep, { count: 3, pt: { x: cx, y: cy }, hasSignal: true, maxW, maxPrio, hasRoundabout: false, isSplitMerge: false, wayStats: [] });
       clusterInfo.set(rep, { cx, cy, cr });
@@ -3170,6 +3175,7 @@ export function convertOverpassToWorld(
         isDirt: pw.spec.isDirt,
         isGravel: pw.spec.isGravel,
         isBridge: pw.spec.isBridge,
+        layer: pw.spec.layer || undefined,
         surface: pw.spec.surface,
         roadRef: pw.spec.roadRef,
         maxspeedTag: pw.spec.maxspeedTag,
@@ -3385,7 +3391,7 @@ export function convertOverpassToWorld(
 
     // Only place intersection hubs/crosswalks where real intersecting streets meet (never on pure split/merge or roundabouts)
     if (isJunctionNode) {
-      const hubR = maxW * 0.56 + clusterR;
+      const hubR = maxW * 0.5 + clusterR;
       for (let ai = 0; ai < arms.length; ai++) {
         const arm = arms[ai];
         if (arm.priorityRank === 0 && arms.length >= 3) continue; // skip crosswalks across tiny courtyard service lanes
@@ -4182,8 +4188,8 @@ export function convertOverpassToWorld(
     const matchedParts = new Set<BuildingPartMeta>();
 
     const emitPlacedCandidate = (cand: CandidateBld, isPart = false) => {
-      // Road clearance ignores service driveways/arches so curb-hugging buildings stay intact
-      if (!cand.isCanopy && roadIndex.overlapsPoly(cand.poly, cand.minX, cand.minY, cand.maxX, cand.maxY, -20, true)) return;
+      // Keep buildings outside driving-lane asphalt; ignoreService preserves courtyard arches/driveways
+      if (!cand.isCanopy && roadIndex.overlapsPoly(cand.poly, cand.minX, cand.minY, cand.maxX, cand.maxY, 2, true)) return;
 
       // Exact polygon-vs-building interior overlap check: adjacent row houses stay, duplicates skipped!
       if (!canPlaceBld(cand)) return;
@@ -5022,7 +5028,7 @@ export function convertOverpassToWorld(
       }
       const hitsRoad =
         roadIndex.findSegmentIntersections(a, b, true).length > 0 ||
-        overlapsRoad(mx - 4, my - 4, 8, 8, -2);
+        overlapsRoad(mx - 4, my - 4, 8, 8, 2);
       const hitsBld = buildingIndex.overlapsPoint(mx, my, 4);
       if (hitsRoad || hitsBld) {
         flushBarrier();
@@ -5158,21 +5164,25 @@ export function convertOverpassToWorld(
         } else if (type === 'bus_stop') {
           // Shelter yellow tactile boarding edge sits at local +Y facing the road
           angle = toRoadAngle - Math.PI * 0.5;
-          const minCurbDist = nearestRoad.halfW + 14;
-          if (dToCenter < minCurbDist) {
-            px = nearestRoad.x - toRoadX * (minCurbDist + 2);
-            py = nearestRoad.y - toRoadY * (minCurbDist + 2);
-          }
         } else if (type === 'bench' || type === 'mailbox' || type === 'hydrant') {
           // Align bench slats / mailbox front parallel to the curb facing the road
           angle = toRoadAngle - Math.PI * 0.5;
         } else {
           angle = toRoadAngle;
         }
+
+        // Push mapped curb props outward if they land inside the road asphalt edge
+        const minCurbDist = nearestRoad.halfW + (type === 'bus_stop' ? 14 : type === 'kiosk' || type === 'dumpster' ? 12 : 8);
+        if (dToCenter < minCurbDist) {
+          px = nearestRoad.x - toRoadX * (minCurbDist + 2);
+          py = nearestRoad.y - toRoadY * (minCurbDist + 2);
+        }
       } else {
         angle = 0;
       }
 
+      const propPad = type === 'kiosk' || type === 'dumpster' || type === 'bus_stop' ? 6 : 3;
+      if (overlapsRoad(px - propPad, py - propPad, propPad * 2, propPad * 2, 2)) continue;
       if (buildingIndex.overlapsPoint(px, py, 4)) continue;
       props.push({
         id: `osm_prop_${props.length}`,
@@ -5596,7 +5606,7 @@ export function convertOverpassToWorld(
   for (const sup of supports) {
     if (props.length >= Math.round(1450 * capScale)) break;
     if (buildingIndex.overlapsPoint(sup.x, sup.y, sup.isMapped ? 5 : 8)) continue;
-    if (overlapsRoad(sup.x - 4, sup.y - 4, 8, 8, sup.isMapped ? -1 : 3)) continue;
+    if (overlapsRoad(sup.x - 4, sup.y - 4, 8, 8, 3)) continue;
 
     let angle = 0;
     if (sup.dirWeight > 0 && Math.hypot(sup.dirX, sup.dirY) > 1e-4) {
@@ -5680,7 +5690,7 @@ export function convertOverpassToWorld(
           const facingRoad = ((mx - pa.cx) / md) * rux + ((my - pa.cy) / md) * ruy;
           const hitsRoad =
             roadIndex.findSegmentIntersections(a, b, true).length > 0 ||
-            overlapsRoad(mx - 4, my - 4, 8, 8, -1);
+            overlapsRoad(mx - 4, my - 4, 8, 8, 2);
           const hitsBld = buildingIndex.overlapsPoint(mx, my, 4);
           // Leave small entrance on the side facing nearest road when it matches the gate edge
           const isGateEdge = facingRoad > 0.72 && pointDist(a, b) < 120;
@@ -6126,7 +6136,7 @@ export function convertOverpassToWorld(
         const facingRoad = ((mx - wa.cx) / md) * rux + ((my - wa.cy) / md) * ruy;
         const hitsRoad =
           roadIndex.findSegmentIntersections(a, b, true).length > 0 ||
-          overlapsRoad(mx - 4, my - 4, 8, 8, -1);
+          overlapsRoad(mx - 4, my - 4, 8, 8, 2);
         const hitsBld = buildingIndex.overlapsPoint(mx, my, 4);
         const isGateEdge = facingRoad > 0.72 && pointDist(a, b) < 120;
         if (hitsRoad || hitsBld || isGateEdge) {

@@ -166,53 +166,64 @@ export function drawRoads(ctx: CanvasRenderingContext2D, world: GameWorld, v: Vi
     visibleRoadsScratch.push(r);
   }
 
-  // pass 1: casing, pass 2: surface (keeps junctions clean)
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < visibleRoadsScratch.length; i++) {
-      const r = visibleRoadsScratch[i];
-      const w = Math.max(r.width, minW);
-      const pts = r.curvePoints && r.curvePoints.length > 1 ? r.curvePoints : null;
-      if (pass === 0) {
-        if (r.isDirt || r.isGravel || surfaceIsUnpaved(r.surface) || w < 6 * px) continue;
-        ctx.strokeStyle = C.roadAsphaltEdge;
-        ctx.lineWidth = w + 3 * px;
-        strokeSegmentOrCurve(ctx, r.x1, r.y1, r.x2, r.y2, pts);
-      } else {
-        ctx.strokeStyle = roadColor(r);
-        ctx.lineWidth = w;
-        strokeSegmentOrCurve(ctx, r.x1, r.y1, r.x2, r.y2, pts);
+  visibleRoadsScratch.sort((a, b) => (a.layer ?? (a.isBridge ? 1 : 0)) - (b.layer ?? (b.isBridge ? 1 : 0)));
+
+  // Draw each layer band (casing -> surface -> optional centre line) so overpasses cleanly cross above lower roads
+  let start = 0;
+  while (start < visibleRoadsScratch.length) {
+    const bandLayer = visibleRoadsScratch[start].layer ?? (visibleRoadsScratch[start].isBridge ? 1 : 0);
+    let end = start + 1;
+    while (end < visibleRoadsScratch.length && (visibleRoadsScratch[end].layer ?? (visibleRoadsScratch[end].isBridge ? 1 : 0)) === bandLayer) {
+      end++;
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = start; i < end; i++) {
+        const r = visibleRoadsScratch[i];
+        const w = Math.max(r.width, minW);
+        const pts = r.curvePoints && r.curvePoints.length > 1 ? r.curvePoints : null;
+        if (pass === 0) {
+          if (r.isDirt || r.isGravel || surfaceIsUnpaved(r.surface) || w < 6 * px) continue;
+          ctx.strokeStyle = bandLayer > 0 ? 'rgba(15, 23, 42, 0.55)' : C.roadAsphaltEdge;
+          ctx.lineWidth = w + (bandLayer > 0 ? 4.2 : 3) * px;
+          strokeSegmentOrCurve(ctx, r.x1, r.y1, r.x2, r.y2, pts);
+        } else {
+          ctx.strokeStyle = roadColor(r);
+          ctx.lineWidth = w;
+          strokeSegmentOrCurve(ctx, r.x1, r.y1, r.x2, r.y2, pts);
+        }
+      }
+      if (pass === 1 && bandLayer === 0 && world.roundabouts) {
+        for (const rb of world.roundabouts) {
+          if (rb.x + rb.radius < v.minX || rb.x - rb.radius > v.maxX || rb.y + rb.radius < v.minY || rb.y - rb.radius > v.maxY) continue;
+          ctx.fillStyle = C.roadAsphalt;
+          ctx.beginPath(); ctx.arc(rb.x, rb.y, rb.radius, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = C.bg;
+          ctx.beginPath(); ctx.arc(rb.x, rb.y, rb.innerRadius, 0, Math.PI * 2); ctx.fill();
+        }
       }
     }
-    if (pass === 1 && world.roundabouts) {
-      for (const rb of world.roundabouts) {
-        if (rb.x + rb.radius < v.minX || rb.x - rb.radius > v.maxX || rb.y + rb.radius < v.minY || rb.y - rb.radius > v.maxY) continue;
-        ctx.fillStyle = C.roadAsphalt;
-        ctx.beginPath(); ctx.arc(rb.x, rb.y, rb.radius, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = C.bg;
-        ctx.beginPath(); ctx.arc(rb.x, rb.y, rb.innerRadius, 0, Math.PI * 2); ctx.fill();
+    if (detail) {
+      ctx.strokeStyle = C.roadMark;
+      ctx.lineWidth = Math.max(1.4 * px, 2);
+      ctx.setLineDash([14 * Math.max(px, 1), 12 * Math.max(px, 1)]);
+      ctx.beginPath();
+      for (let i = start; i < end; i++) {
+        const r = visibleRoadsScratch[i];
+        if (r.isDirt || r.isGravel || surfaceIsUnpaved(r.surface) || r.width < 40) continue;
+        const pts = r.curvePoints && r.curvePoints.length > 1 ? r.curvePoints : null;
+        if (pts) {
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y);
+        } else {
+          ctx.moveTo(r.x1, r.y1);
+          ctx.lineTo(r.x2, r.y2);
+        }
       }
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
+    start = end;
   }
-  if (!detail) return;
-  // centre lines on wide asphalt roads
-  ctx.strokeStyle = C.roadMark;
-  ctx.lineWidth = Math.max(1.4 * px, 2);
-  ctx.setLineDash([14 * Math.max(px, 1), 12 * Math.max(px, 1)]);
-  ctx.beginPath();
-  for (let i = 0; i < visibleRoadsScratch.length; i++) {
-    const r = visibleRoadsScratch[i];
-    if (r.isDirt || r.isGravel || surfaceIsUnpaved(r.surface) || r.width < 40) continue;
-    const pts = r.curvePoints && r.curvePoints.length > 1 ? r.curvePoints : null;
-    if (pts) {
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y);
-    } else {
-      ctx.moveTo(r.x1, r.y1);
-      ctx.lineTo(r.x2, r.y2);
-    }
-  }
-  ctx.stroke();
-  ctx.setLineDash([]);
 }
 
 export function drawRails(ctx: CanvasRenderingContext2D, world: GameWorld, v: View, px: number) {

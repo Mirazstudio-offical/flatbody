@@ -1393,13 +1393,20 @@ export class GameRenderer {
       i => i.x + i.width / 2 >= minX && i.x - i.width / 2 <= maxX && i.y + i.height / 2 >= minY && i.y - i.height / 2 <= maxY
     );
 
-    if (chunkRoads.length > 0 || hasIntersections) {
-      this.renderRoadsAndMarkings(chunkCtx, world, minX, minY, maxX, maxY, chunkRoads);
-      this.renderRoadSurfaceTextureAndDefects(chunkCtx, world, minX, minY, maxX, maxY, chunkRoads);
-      this.renderBridgeParapets(chunkCtx, chunkRoads, minX, minY, maxX, maxY);
+    const groundRoads: Road[] = [];
+    const bridgeRoads: Road[] = [];
+    for (let i = 0; i < chunkRoads.length; i++) {
+      const r = chunkRoads[i];
+      if ((r.layer ?? (r.isBridge ? 1 : 0)) > 0) bridgeRoads.push(r);
+      else groundRoads.push(r);
     }
 
-    // 3a. Standalone crosswalk zebras (drawn above asphalt so footway crossings are always visible)
+    if (groundRoads.length > 0 || hasIntersections) {
+      this.renderRoadsAndMarkings(chunkCtx, world, minX, minY, maxX, maxY, groundRoads, false);
+      this.renderRoadSurfaceTextureAndDefects(chunkCtx, world, minX, minY, maxX, maxY, groundRoads);
+    }
+
+    // 3a. Standalone crosswalk zebras (drawn above ground asphalt so footway crossings are always visible)
     this.renderOsmCrosswalks(chunkCtx, world, minX, minY, maxX, maxY);
 
     // 3b. Railway Superstructure (Ballast, sleepers, steel rails, switches, buffer stops)
@@ -1410,6 +1417,23 @@ export class GameRenderer {
 
     // 4. Parking lots
     this.renderParkings(chunkCtx, world, minX, minY, maxX, maxY);
+
+    // 4b. Elevated bridges / overpasses drawn cleanly above lower roads, rails, crosswalks & parkings
+    if (bridgeRoads.length > 0) {
+      bridgeRoads.sort((a, b) => (a.layer ?? 1) - (b.layer ?? 1));
+      let bs = 0;
+      while (bs < bridgeRoads.length) {
+        const bLayer = bridgeRoads[bs].layer ?? 1;
+        let be = bs + 1;
+        while (be < bridgeRoads.length && (bridgeRoads[be].layer ?? 1) === bLayer) be++;
+        const layerSlice = bridgeRoads.slice(bs, be);
+        this.renderBridgeShadows(chunkCtx, layerSlice, minX, minY, maxX, maxY);
+        this.renderRoadsAndMarkings(chunkCtx, world, minX, minY, maxX, maxY, layerSlice, true);
+        this.renderRoadSurfaceTextureAndDefects(chunkCtx, world, minX, minY, maxX, maxY, layerSlice);
+        this.renderBridgeParapets(chunkCtx, layerSlice, minX, minY, maxX, maxY);
+        bs = be;
+      }
+    }
 
     chunkCtx.restore();
   }
@@ -2235,10 +2259,11 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     world: GameWorld,
     minX: number, minY: number, maxX: number, maxY: number,
-    candidateRoads?: Road[]
+    candidateRoads?: Road[],
+    skipIntersections = false
   ) {
     const roads = candidateRoads || world.roads;
-    const { intersections } = world;
+    const intersections = skipIntersections ? [] : world.intersections;
     const ww = getEffectiveWeatherWeights(world);
     const isAutumn = world.calendar?.season === 'autumn';
     const isSpring = world.calendar?.season === 'spring';
@@ -2257,7 +2282,7 @@ export class GameRenderer {
     const shoulderPattern = GameRenderer.getShoulderPattern(ctx);
 
     for (const road of roads) {
-      if (road.isRoundabout) continue;
+      if (road.isRoundabout || road.isBridge || (road.layer ?? 0) > 0) continue;
       const isCountry = hasFlatbodyStatics(world) && (road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 || (road.curvePoints && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200)));
       if (!isCountry || isUrbanRoad(road, world.sidewalks)) continue;
 
@@ -5677,6 +5702,41 @@ export class GameRenderer {
       ctx.fillText(l.text, 0, 0);
       ctx.restore();
       drawn++;
+    }
+    ctx.restore();
+  }
+
+  private renderBridgeShadows(
+    ctx: CanvasRenderingContext2D,
+    roads: Road[],
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
+  ) {
+    ctx.save();
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
+    for (let i = 0; i < roads.length; i++) {
+      const r = roads[i];
+      if (!r.isBridge && (r.layer ?? 0) <= 0) continue;
+      const pts = r.curvePoints && r.curvePoints.length >= 2 ? r.curvePoints : [{ x: r.x1, y: r.y1 }, { x: r.x2, y: r.y2 }];
+      const w = r.width || 60;
+      const pad = w * 0.5 + 18;
+      const rMinX = (r._minX ?? Math.min(r.x1, r.x2)) - pad;
+      const rMaxX = (r._maxX ?? Math.max(r.x1, r.x2)) + pad;
+      const rMinY = (r._minY ?? Math.min(r.y1, r.y2)) - pad;
+      const rMaxY = (r._maxY ?? Math.max(r.y1, r.y2)) + pad;
+      if (rMaxX < minX || rMinX > maxX || rMaxY < minY || rMinY > maxY) continue;
+      const elev = Math.max(1, r.layer ?? 1);
+      const ox = 5 * elev;
+      const oy = 7 * elev;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x + ox, pts[0].y + oy);
+      for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x + ox, pts[j].y + oy);
+      ctx.lineWidth = w + 10;
+      ctx.stroke();
     }
     ctx.restore();
   }

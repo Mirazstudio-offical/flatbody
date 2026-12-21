@@ -1550,6 +1550,7 @@ export interface RoadSegment {
   isDirt?: boolean;
   isGravel?: boolean;
   isBridge?: boolean;
+  layer?: number;
   isRoundabout?: boolean;
   surface?: string;
   roadRef?: string;
