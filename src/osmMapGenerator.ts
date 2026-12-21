@@ -1440,30 +1440,30 @@ function classifyHighwaySpec(tags: Record<string, string>) {
   if (onewayDir !== 0) lanes = Math.min(5, Math.max(1, lanes));
   else lanes = Math.min(6, Math.max(2, lanes));
 
-  // Realistic 10px/m lane widths (3.4-3.8m/lane) so streets match OSM proportions while still fitting
-  // sedans (20px), vans (21.5px), and buses (29px) comfortably with passing clearance.
+  // Scale real-world lane widths (3.5-3.85m/lane) to Flatbody's actual vehicle proportions
+  // (sedan 20px ~1.8m, bus 29px ~2.55m => ~11.2px/m) so lanes feel full-sized and buses pass comfortably.
   let width: number;
   if (isTinyAlley) {
-    width = 32;
+    width = 38;
   } else if (hw === 'service' || hw === 'living_street') {
-    width = onewayDir !== 0 ? 34 : 48;
+    width = onewayDir !== 0 ? 42 : 56;
   } else if (hw === 'track') {
-    width = 44;
+    width = 50;
   } else if (hw === 'residential' || hw === 'unclassified' || hw === 'road') {
-    width = onewayDir !== 0 ? Math.max(38, lanes * 36) : Math.max(68, lanes * 34);
+    width = onewayDir !== 0 ? Math.max(44, lanes * 40) : Math.max(80, lanes * 40);
   } else if (hw === 'tertiary' || hw.endsWith('_link')) {
-    width = onewayDir !== 0 ? Math.max(40, lanes * 36) : Math.max(72, lanes * 35);
+    width = onewayDir !== 0 ? Math.max(46, lanes * 41) : Math.max(84, lanes * 41);
   } else if (hw === 'secondary') {
-    width = onewayDir !== 0 ? Math.max(42, lanes * 38) : Math.max(76, lanes * 37);
+    width = onewayDir !== 0 ? Math.max(48, lanes * 42) : Math.max(88, lanes * 42);
   } else {
     // motorway, trunk, primary
-    width = Math.max(44, lanes * 38);
+    width = Math.max(52, lanes * 43);
   }
 
-  // Respect explicit OSM width tag at 1:1 metric scale
+  // Respect explicit OSM width tag scaled to Flatbody vehicle proportions (~11.2px/m)
   const rawWidth = parseFloat(String(tags.width || '').replace(',', '.'));
   if (Number.isFinite(rawWidth) && rawWidth >= 2.5 && rawWidth <= 36) {
-    width = Math.max(30, Math.min(220, Math.round(rawWidth * PX_PER_METER)));
+    width = Math.max(36, Math.min(240, Math.round(rawWidth * PX_PER_METER * 1.12)));
   }
 
   const isRoundaboutRing = tags.junction === 'roundabout';
