@@ -3,6 +3,7 @@
 // Computes realistic multi-scale topographic elevations, slope gradients,
 // hillshading illumination, and defined agricultural field parcels across the world.
 
+import type { WorldHeightfield } from './types';
 import { getRiverWaterAt } from './riverSystem';
 
 export interface TerrainSlope {
@@ -435,7 +436,31 @@ function getRoadbedEmbankmentOffset(x: number, y: number): number {
 }
 
 // Smooth macro-topographic elevation without roadbed micro-bumps (used for artifact-free hillshading)
+let activeHeightfield: WorldHeightfield | null = null;
+
+/** Включает реальный рельеф импортированной карты. null возвращает формульный рельеф встроенной карты. */
+export function setWorldHeightfield(hf: WorldHeightfield | null | undefined): void {
+  activeHeightfield = hf && hf.cols >= 2 && hf.rows >= 2 && hf.data.length === hf.cols * hf.rows ? hf : null;
+}
+
+function sampleHeightfield(hf: WorldHeightfield, x: number, y: number): number {
+  const fx = Math.max(0, Math.min(1, x / hf.width)) * (hf.cols - 1);
+  const fy = Math.max(0, Math.min(1, y / hf.height)) * (hf.rows - 1);
+  const c0 = Math.min(hf.cols - 2, Math.floor(fx));
+  const r0 = Math.min(hf.rows - 2, Math.floor(fy));
+  let tx = fx - c0;
+  let ty = fy - r0;
+  // Сглаживание долей ячейки: склоны без видимых граней по границам сетки ~70 м.
+  tx = tx * tx * (3 - 2 * tx);
+  ty = ty * ty * (3 - 2 * ty);
+  const i = r0 * hf.cols + c0;
+  const top = hf.data[i] * (1 - tx) + hf.data[i + 1] * tx;
+  const bot = hf.data[i + hf.cols] * (1 - tx) + hf.data[i + hf.cols + 1] * tx;
+  return top * (1 - ty) + bot * ty;
+}
+
 function getMacroTerrainElevation(x: number, y: number): number {
+  if (activeHeightfield) return sampleHeightfield(activeHeightfield, x, y);
   // 1. Broad regional baseline elevation with smooth C1 continuous transitions (no cliff steps at y=3800 or x=8000)
   const urbanZ = 4.0 + Math.sin(x * 0.0006) * Math.cos(y * 0.0006) * 1.2;
 

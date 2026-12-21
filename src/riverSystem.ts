@@ -12,6 +12,7 @@ import { traceSoftbodyPath } from './softbodyVisuals';
 import { RemotePlayerState } from './onlineSystem';
 import { LitterSystem } from './litterSystem';
 import { drawOpticalBeamColor } from './opticalBeamTextures';
+import { getImportedWaterAt } from './osmWater';
 
 export interface RiverWaypoint {
   x: number;
@@ -607,6 +608,9 @@ export interface RiverWaterInfo {
  * with continuous segment interpolation and asymmetric helicoidal bend bathymetry.
  */
 export function getRiverWaterAt(x: number, y: number): RiverWaterInfo {
+  // Вода импортированных карт (OSM): озёра, пруды, реки. Встроенная река ниже работает только в своих границах.
+  const importedWater = getImportedWaterAt(x, y);
+  if (importedWater) return importedWater;
   if (x < RIVER_MIN_X || x > RIVER_MAX_X || y < RIVER_MIN_Y || y > RIVER_MAX_Y) {
     return {
       inWater: false,

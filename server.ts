@@ -886,7 +886,8 @@ app.get('/api/osm/map', async (req: Request, res: Response) => {
   node["amenity"~"^(bench|waste_basket|post_box|fountain|hospital|pharmacy|cafe|fast_food|restaurant|fuel|school|kindergarten|police|fire_station|water_point|drinking_water)$"](${bbox});
   node["emergency"="fire_hydrant"](${bbox});
   node["barrier"="bollard"](${bbox});
-  node["shop"~"^(supermarket|convenience|bakery|car_repair|electronics|sports)$"](${bbox});
+  node["shop"~"^(supermarket|convenience|bakery|car_repair|electronics|sports|mobile_phone|computer|outdoor|bicycle|car|motorcycle|tyres|car_parts|clothes|shoes|hairdresser|beauty|florist|hardware|doityourself|butcher|greengrocer|kiosk|books|furniture|variety_store|chemist|mall|department_store)$"](${bbox});
+  node["amenity"~"^(bar|pub|bank|post_office|place_of_worship|theatre|arts_centre|community_centre|car_wash|car_repair|dentist|doctors|marketplace|library|cinema|townhall)$"](${bbox});
 );
 out geom;`;
 
