@@ -5556,6 +5556,27 @@ export class GameRenderer {
       if (!a.polygon || a.polygon.length < 3) continue;
       if (a.maxX < minX || a.minX > maxX || a.maxY < minY || a.minY > maxY) continue;
 
+      // Реки, каналы и ручьи рисуются как линия с радиусом: без самопересечений на изгибах.
+      if (a.kind === 'water' && a.centerline && a.centerline.length >= 2 && a.halfWidthPx) {
+        const line = a.centerline;
+        const hw = a.halfWidthPx;
+        ctx.beginPath();
+        ctx.moveTo(line[0].x, line[0].y);
+        for (let j = 1; j < line.length; j++) ctx.lineTo(line[j].x, line[j].y);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#6b6552';
+        ctx.lineWidth = hw * 2 + 8;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(56, 128, 168, 1)';
+        ctx.lineWidth = hw * 2;
+        ctx.stroke();
+        ctx.strokeStyle = a.color || '#1f4e70';
+        ctx.lineWidth = Math.max(2, hw * 2 * 0.62);
+        ctx.stroke();
+        continue;
+      }
+
       const style = WORLD_AREA_STYLES[a.kind] || WORLD_AREA_STYLES.grass;
       this.traceMapAreaPath(ctx, a.polygon, a.holes);
 
@@ -5568,11 +5589,14 @@ export class GameRenderer {
         // Water fill (islands/holes stay transparent)
         ctx.fillStyle = a.color || style.fill;
         ctx.fill('evenodd');
-        // Subtle inner shallow band
+        // Мелководье у берега: две полосы, чем ближе к кромке, тем светлее
         ctx.save();
         ctx.clip('evenodd');
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.16)';
+        ctx.lineWidth = 34;
+        ctx.stroke();
         ctx.strokeStyle = 'rgba(125, 211, 252, 0.28)';
-        ctx.lineWidth = 10;
+        ctx.lineWidth = 12;
         ctx.stroke();
         ctx.restore();
       } else {

@@ -6,8 +6,9 @@ import { ensureWorldGasStation } from './gasStationSystem';
 import { ensureWorldGuardrails } from './guardrails';
 import { createRealEstateAgencyLayout } from './buildingInteriors';
 import { initializeCityApartmentsFromWorld } from './propertySystem';
-import { setWorldRoadsForElevation } from './terrainElevation';
+import { setWorldRoadsForElevation, setWorldHeightfield } from './terrainElevation';
 import { setUniformGround } from './biomeSystem';
+import { setWorldWaterAreas } from './osmWater';
 import { resolveMapFeatures } from './mapFeatures';
 import { generateOsmWorld, getCachedOsmWorldTemplate, getPendingOsmConfig } from './osmMapGenerator';
 
@@ -187,6 +188,7 @@ export function normalizeWorld(parsed: any): GameWorld {
     props: Array.isArray(parsed.props) ? parsed.props : [],
     mapAreas: Array.isArray(parsed.mapAreas) ? parsed.mapAreas : [],
     mapLabels: Array.isArray(parsed.mapLabels) ? parsed.mapLabels : [],
+    heightfield: parsed.heightfield && Array.isArray(parsed.heightfield.data) ? parsed.heightfield : undefined,
     powerLines: Array.isArray(parsed.powerLines) ? parsed.powerLines : [],
     waterPipelines: Array.isArray(parsed.waterPipelines) ? parsed.waterPipelines : [],
     vehicles: Array.isArray(parsed.vehicles) ? parsed.vehicles : [],
@@ -227,6 +229,8 @@ export function normalizeWorld(parsed: any): GameWorld {
   }
   initializeCityApartmentsFromWorld(world);
   setWorldRoadsForElevation(world.roads);
+  setWorldWaterAreas(world.mapAreas);
+  setWorldHeightfield(world.heightfield);
   setUniformGround(world.features!.biomes === 'uniform');
   return world;
 }

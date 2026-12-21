@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import { fetchOsmHeightfield } from './osmElevation';
 import type {
   Building,
   GameWorld,
@@ -381,7 +382,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v13',
+    'osm_v15',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -834,6 +835,10 @@ function stitchGeometryRings(segments: OverpassGeomPt[][]): OverpassGeomPt[][] {
   return rings;
 }
 
+/** Магазины и заведения, чьи теги переносятся на здание, внутри которого стоит точка. */
+const BUILDING_POI_SHOPS = /^(supermarket|convenience|bakery|car_repair|electronics|sports|mobile_phone|computer|outdoor|bicycle|car|motorcycle|tyres|car_parts|clothes|shoes|hairdresser|beauty|florist|hardware|doityourself|butcher|greengrocer|kiosk|books|furniture|variety_store|chemist|mall|department_store)$/;
+const BUILDING_POI_AMENITIES = /^(cafe|fast_food|restaurant|bar|pub|pharmacy|bank|post_office|place_of_worship|theatre|arts_centre|community_centre|car_wash|dentist|doctors|marketplace|library|cinema|townhall)$/;
+
 /** Turns every 2D-visible area multipolygon relation into closed ways, preserving inner rings as holes. */
 function expandBuildingRelations(elements: OverpassElement[]): OverpassElement[] {
   const out: OverpassElement[] = [];
@@ -976,6 +981,46 @@ function offsetPolyline(pts: Vector2D[], offset: number): Vector2D[] {
   return out;
 }
 
+/** Обрезает отрезок по прямоугольнику (Лианга-Барски). Возвращает null, если отрезок целиком снаружи. */
+function clipSegmentToRect(
+  a: Vector2D,
+  b: Vector2D,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number
+): [Vector2D, Vector2D] | null {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  const edges: Array<[number, number]> = [
+    [-dx, a.x - minX],
+    [dx, maxX - a.x],
+    [-dy, a.y - minY],
+    [dy, maxY - a.y],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return null;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return null;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return null;
+      if (r < t1) t1 = r;
+    }
+  }
+  if (t1 - t0 < 1e-6) return null;
+  return [
+    { x: a.x + dx * t0, y: a.y + dy * t0 },
+    { x: a.x + dx * t1, y: a.y + dy * t1 },
+  ];
+}
+
 function polylineLength(pts: Vector2D[]): number {
   let total = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -983,6 +1028,43 @@ function polylineLength(pts: Vector2D[]): number {
   }
   return total;
 }
+
+/**
+ * Обрезает ломаную по прямоугольнику с отступом и возвращает самый длинный непрерывный кусок.
+ * Нельзя просто выбросить точки снаружи: оставшиеся соединились бы прямой хордой через всю карту.
+ */
+function clipPolylineToWorld(pts: Vector2D[], margin: number, worldW: number, worldH: number): Vector2D[] {
+  if (pts.length < 2) return pts;
+  const runs: Vector2D[][] = [];
+  let cur: Vector2D[] = [];
+  for (let i = 1; i < pts.length; i++) {
+    const c = clipSegmentToRect(pts[i - 1], pts[i], margin, margin, worldW - margin, worldH - margin);
+    if (!c) {
+      if (cur.length >= 2) runs.push(cur);
+      cur = [];
+      continue;
+    }
+    if (cur.length > 0 && pointDist(cur[cur.length - 1], c[0]) > 0.5) {
+      if (cur.length >= 2) runs.push(cur);
+      cur = [];
+    }
+    if (cur.length === 0) cur.push(c[0]);
+    cur.push(c[1]);
+  }
+  if (cur.length >= 2) runs.push(cur);
+  if (runs.length === 0) return [];
+  let best = runs[0];
+  let bestLen = polylineLength(best);
+  for (let i = 1; i < runs.length; i++) {
+    const l = polylineLength(runs[i]);
+    if (l > bestLen) {
+      best = runs[i];
+      bestLen = l;
+    }
+  }
+  return best;
+}
+
 
 function pointToSegmentDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax;
@@ -1629,6 +1711,71 @@ function classifyBuildingStyle(
     roofColor = '#5a3426';
     accentColor = '#ea580c';
     floors = floors || (isDenseUrban ? 2 : 1);
+  } else if (shop === 'electronics' || shop === 'mobile_phone' || shop === 'computer') {
+    type = 'electronics_store';
+    color = '#d4dae2';
+    roofColor = '#1e293b';
+    accentColor = '#2563eb';
+    floors = floors || (isDenseUrban ? 2 : 1);
+  } else if (shop === 'sports' || shop === 'outdoor' || shop === 'bicycle') {
+    type = 'sports_store';
+    color = '#d9dee5';
+    roofColor = '#334155';
+    accentColor = '#16a34a';
+    floors = floors || (isDenseUrban ? 2 : 1);
+  } else if (shop === 'car' || shop === 'motorcycle') {
+    type = 'car_dealership';
+    color = '#dfe4ea';
+    roofColor = '#334155';
+    accentColor = '#0ea5e9';
+    floors = floors || 1;
+  } else if (shop === 'car_repair' || shop === 'tyres' || shop === 'car_parts' || amenity === 'car_repair') {
+    type = 'auto_service_center';
+    color = '#aab2bc';
+    roofColor = '#3f4752';
+    accentColor = '#f59e0b';
+    floors = floors || 1;
+  } else if (amenity === 'car_wash') {
+    type = 'car_wash_station';
+    color = '#cbd5e1';
+    roofColor = '#334155';
+    accentColor = '#06b6d4';
+    floors = floors || 1;
+  } else if (
+    amenity === 'place_of_worship' ||
+    amenity === 'theatre' ||
+    amenity === 'arts_centre' ||
+    amenity === 'community_centre' ||
+    b === 'church' ||
+    b === 'cathedral' ||
+    b === 'chapel' ||
+    b === 'mosque' ||
+    b === 'synagogue' ||
+    b === 'temple'
+  ) {
+    type = 'cultural_center';
+    color = '#e5e0d6';
+    roofColor = '#4a5568';
+    accentColor = '#b45309';
+    floors = floors || 2;
+  } else if (amenity === 'bar' || amenity === 'pub' || amenity === 'biergarten' || amenity === 'ice_cream') {
+    type = 'pizzeria_restaurant';
+    color = '#eadec8';
+    roofColor = '#5a3426';
+    accentColor = '#ea580c';
+    floors = floors || (isDenseUrban ? 2 : 1);
+  } else if (
+    amenity === 'bank' ||
+    amenity === 'post_office' ||
+    amenity === 'dentist' ||
+    amenity === 'doctors' ||
+    amenity === 'marketplace'
+  ) {
+    type = 'commercial';
+    color = '#d4d9e0';
+    roofColor = '#273242';
+    accentColor = '#0ea5e9';
+    floors = floors || (isDenseUrban ? 3 : 1);
   } else if (
     b === 'transformer_tower' ||
     b === 'substation' ||
@@ -2352,6 +2499,8 @@ export function convertOverpassToWorld(
   const waterLineWays: OverpassElement[] = [];
   const landZoneWays: OverpassElement[] = [];
   const barrierWays: OverpassElement[] = [];
+  const buildingPoiNodes: Array<{ pt: Vector2D; tags: Record<string, string> }> = [];
+  const entranceNodes: Array<{ pt: Vector2D; tags: Record<string, string> }> = [];
   const fountainWays: OverpassElement[] = [];
   const fountainPts: Vector2D[] = [];
   const treeRowWays: OverpassElement[] = [];
@@ -2569,6 +2718,12 @@ export function convertOverpassToWorld(
     } else if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
       const pt = project(el.lat, el.lon);
       if (pt.x < 100 || pt.x > worldW - 100 || pt.y < 100 || pt.y > worldH - 100) continue;
+      if (BUILDING_POI_SHOPS.test(el.tags?.shop || '') || BUILDING_POI_AMENITIES.test(el.tags?.amenity || '') || el.tags?.office) {
+        buildingPoiNodes.push({ pt, tags: el.tags || {} });
+      }
+      if (el.tags?.entrance && !/^(emergency|exit|no)$/.test(el.tags.entrance)) {
+        entranceNodes.push({ pt, tags: el.tags });
+      }
 
       if (tags.highway === 'traffic_signals') {
         trafficSignalPts.push(pt);
@@ -3663,7 +3818,7 @@ export function convertOverpassToWorld(
       // Skip private, indoor and otherwise non-public ways: they must not appear as city walkways
       if (tags.indoor || tags.access === 'private' || tags.access === 'no' || tags.foot === 'no' || tags.foot === 'private') continue;
       let pts = (fw.geometry || []).map((g) => project(g.lat, g.lon));
-      pts = pts.filter((p) => p.x >= 80 && p.x <= worldW - 80 && p.y >= 80 && p.y <= worldH - 80);
+      pts = clipPolylineToWorld(pts, 80, worldW, worldH);
       pts = dedupeConsecutive(simplifyPolyline(pts, 2.5), 4);
       if (pts.length < 2) continue;
 
@@ -3878,6 +4033,28 @@ export function convertOverpassToWorld(
         (tags.amenity || tags.shop || tags.office ? 1 : 0);
 
       candidates.push({ bw, poly, minX, maxX, minY, maxY, cx: c.x, cy: c.y, absArea, tagScore, isCanopy });
+    }
+
+    // Магазины и заведения, нарисованные точкой внутри здания, переносят свои теги на здание (тип, название, часы работы).
+    // Жилые дома не перепрофилируются: у них перенимаются только название и часы.
+    const GENERIC_BUILDING = /^(yes|retail|commercial|kiosk|service|public|civic)?$/;
+    for (const poi of buildingPoiNodes) {
+      const hit = candidates.find(
+        (c) => poi.pt.x >= c.minX && poi.pt.x <= c.maxX && poi.pt.y >= c.minY && poi.pt.y <= c.maxY && pointInPolygon(poi.pt.x, poi.pt.y, c.poly)
+      );
+      if (!hit) continue;
+      const bt = hit.bw.tags || {};
+      const merged: Record<string, string> = { ...bt };
+      const canRetype = GENERIC_BUILDING.test(bt.building || '') && !bt.shop && !bt.amenity && !bt.office;
+      if (canRetype) {
+        if (poi.tags.shop) merged.shop = poi.tags.shop;
+        if (poi.tags.amenity) merged.amenity = poi.tags.amenity;
+        if (poi.tags.office) merged.office = poi.tags.office;
+      }
+      for (const k of ['name', 'name:ru', 'opening_hours']) {
+        if (!merged[k] && poi.tags[k]) merged[k] = poi.tags[k];
+      }
+      hit.bw = { ...hit.bw, tags: merged };
     }
 
     // Prefer native surveyed OSM & richly-tagged footprints first; Overture ML/extra fills gaps without replacing OSM polygons
@@ -4139,6 +4316,80 @@ export function convertOverpassToWorld(
 
   const buildingIndex = buildSpatialBuildingIndex(buildings);
 
+  // Входы из OSM (entrance=*): привязываем к ближайшей стене здания. Сторона определяется по внешней нормали стены,
+  // положение вдоль стены считается относительно габаритов здания, как ждёт building3d.
+  if (entranceNodes.length > 0) {
+    const perBuilding = new Map<string, Array<{ side: 'north' | 'south' | 'east' | 'west'; offsetRatio: number; main: boolean; key: number }>>();
+    for (const en of entranceNodes) {
+      let bestB: (typeof buildings)[number] | null = null;
+      let bestD = 60;
+      let bestNx = 0;
+      let bestNy = 0;
+      for (const b of buildings) {
+        if (!b.polygon || b.polygon.length < 3) continue;
+        if (en.pt.x < b.x - bestD || en.pt.x > b.x + b.width + bestD || en.pt.y < b.y - bestD || en.pt.y > b.y + b.height + bestD) continue;
+        const poly = b.polygon;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const a = poly[j];
+          const c = poly[i];
+          const dx = c.x - a.x;
+          const dy = c.y - a.y;
+          const l2 = dx * dx + dy * dy;
+          if (l2 < 1e-6) continue;
+          let t = ((en.pt.x - a.x) * dx + (en.pt.y - a.y) * dy) / l2;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const d = Math.hypot(en.pt.x - (a.x + dx * t), en.pt.y - (a.y + dy * t));
+          if (d >= bestD) continue;
+          const len = Math.sqrt(l2);
+          let nx = -dy / len;
+          let ny = dx / len;
+          // Нормаль должна смотреть наружу: проверяем точку чуть дальше середины стены.
+          const mx = (a.x + c.x) / 2;
+          const my = (a.y + c.y) / 2;
+          if (pointInPolygon(mx + nx * 3, my + ny * 3, poly)) {
+            nx = -nx;
+            ny = -ny;
+          }
+          bestD = d;
+          bestB = b;
+          bestNx = nx;
+          bestNy = ny;
+        }
+      }
+      if (!bestB) continue;
+      const side: 'north' | 'south' | 'east' | 'west' =
+        Math.abs(bestNx) > Math.abs(bestNy) ? (bestNx > 0 ? 'east' : 'west') : bestNy > 0 ? 'south' : 'north';
+      const along = side === 'north' || side === 'south' ? (en.pt.x - bestB.x) / Math.max(1, bestB.width) : (en.pt.y - bestB.y) / Math.max(1, bestB.height);
+      const list = perBuilding.get(bestB.id) || [];
+      if (list.length < 8) {
+        list.push({
+          side,
+          offsetRatio: Math.max(0.08, Math.min(0.92, along)),
+          main: en.tags.entrance === 'main',
+          key: en.pt.x * 7919 + en.pt.y,
+        });
+        perBuilding.set(bestB.id, list);
+      }
+    }
+    for (const b of buildings) {
+      const list = perBuilding.get(b.id);
+      if (!list || list.length === 0) continue;
+      // Одинаковые входы с одной стороны почти в одной точке схлопываем.
+      const uniq = list.filter((e, i) => list.findIndex((o) => o.side === e.side && Math.abs(o.offsetRatio - e.offsetRatio) < 0.04) === i);
+      uniq.sort((a, b2) => a.side.localeCompare(b2.side) || a.offsetRatio - b2.offsetRatio);
+      const isApartments =
+        b.type === 'residential' || b.type === 'panel_apartment' || b.type === 'brick_residential' || b.type === 'modern_residential';
+      b.entrances = uniq.map((e, i) => ({
+        side: e.side,
+        offsetRatio: Math.round(e.offsetRatio * 1000) / 1000,
+        ...(isApartments ? { number: i + 1 } : {}),
+        hasCanopyLight: true,
+      }));
+      const main = uniq.find((e) => e.main) || uniq[0];
+      b.entranceSide = main.side;
+    }
+  }
+
   // 5b. Fountains (amenity=fountain nodes & closed ways -> park_monument)
   for (let i = 0; i < fountainPts.length; i++) {
     const fp = fountainPts[i];
@@ -4219,7 +4470,8 @@ export function convertOverpassToWorld(
     rawPts: Vector2D[],
     name?: string,
     color?: string,
-    holes?: Vector2D[][]
+    holes?: Vector2D[][],
+    extra?: Partial<Pick<MapPolygonArea, 'depthM' | 'centerline' | 'halfWidthPx' | 'flowSpeed'>>
   ) => {
     if (rawPts.length < 3) return;
     const poly = normalizePolygonCW(rawPts);
@@ -4245,6 +4497,7 @@ export function convertOverpassToWorld(
       minY: Math.round(minY),
       maxX: Math.round(maxX),
       maxY: Math.round(maxY),
+      ...(extra || {}),
     });
     if (name) {
       const c = polygonCentroid(poly);
@@ -4311,6 +4564,40 @@ export function convertOverpassToWorld(
     return null;
   };
   const maxAreas = Math.round(2200 * capScale);
+  // Вода идёт первой: лимит на число областей не должен вытеснять озёра и реки.
+  const roundPt = (p: Vector2D): Vector2D => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
+  for (const wl of waterLineWays) {
+    if (mapAreas.length >= maxAreas) break;
+    const t = wl.tags || {};
+    const rawPts = dedupeConsecutive(simplifyPolyline((wl.geometry || []).map((g) => project(g.lat, g.lon)), 4), 6);
+    if (rawPts.length < 2) continue;
+    const widthM = parseFloat(String(t.width || '').replace(',', '.'));
+    const defaultHw = t.waterway === 'river' ? 45 : t.waterway === 'canal' ? 28 : 8;
+    const hw =
+      Number.isFinite(widthM) && widthM > 0
+        ? Math.max(6, Math.min(400, (widthM * PX_PER_METER) / 2))
+        : defaultHw;
+    // Русло рисуется и проверяется как осевая линия с радиусом, поэтому на крутых изгибах нет «галстуков» из самопересечений.
+    // Полигон-лента нужен только для габаритов и миникарты.
+    const leftSide = offsetPolyline(rawPts, -hw);
+    const rightSide = offsetPolyline(rawPts, hw).reverse();
+    pushMapArea(`osm_wln_${wl.id}`, 'water', [...leftSide, ...rightSide], t['name:ru'] || t.name, undefined, undefined, {
+      centerline: rawPts.map(roundPt),
+      halfWidthPx: hw,
+      depthM: t.waterway === 'river' ? 1.8 : t.waterway === 'canal' ? 2.2 : 0.4,
+      flowSpeed: t.waterway === 'river' ? 20 : t.waterway === 'canal' ? 6 : 14,
+    });
+  }
+  for (const ww of waterWays) {
+    if (mapAreas.length >= maxAreas) break;
+    const t = ww.tags || {};
+    const kind: MapPolygonArea['kind'] = t.leisure === 'swimming_pool' ? 'swimming_pool' : 'water';
+    const depthM =
+      t.water === 'pond' || t.landuse === 'basin' ? 1.6 : t.water === 'river' || t.waterway === 'riverbank' ? 2.2 : 3.6;
+    pushMapArea(`osm_wt_${ww.id}`, kind, (ww.geometry || []).map((g) => project(g.lat, g.lon)), t['name:ru'] || t.name, undefined, projectHoles(ww), {
+      depthM,
+    });
+  }
   for (const lw of landZoneWays) {
     if (mapAreas.length >= maxAreas) break;
     const t = lw.tags || {};
@@ -4323,23 +4610,6 @@ export function convertOverpassToWorld(
     const t = gw.tags || {};
     const kind = classifyAreaKind(t) || 'grass';
     pushMapArea(`osm_gr_${gw.id}`, kind, (gw.geometry || []).map((g) => project(g.lat, g.lon)), t['name:ru'] || t.name, undefined, projectHoles(gw));
-  }
-  for (const ww of waterWays) {
-    if (mapAreas.length >= maxAreas) break;
-    const t = ww.tags || {};
-    const kind: MapPolygonArea['kind'] = t.leisure === 'swimming_pool' ? 'swimming_pool' : 'water';
-    pushMapArea(`osm_wt_${ww.id}`, kind, (ww.geometry || []).map((g) => project(g.lat, g.lon)), t['name:ru'] || t.name, undefined, projectHoles(ww));
-  }
-  // Buffer linear waterways (rivers, canals, streams) into ribbon polygons
-  for (const wl of waterLineWays) {
-    if (mapAreas.length >= maxAreas) break;
-    const t = wl.tags || {};
-    const rawPts = dedupeConsecutive(simplifyPolyline((wl.geometry || []).map((g) => project(g.lat, g.lon)), 4), 6);
-    if (rawPts.length < 2) continue;
-    const hw = t.waterway === 'river' ? 28 : t.waterway === 'canal' ? 18 : 10;
-    const leftSide = offsetPolyline(rawPts, -hw);
-    const rightSide = offsetPolyline(rawPts, hw).reverse();
-    pushMapArea(`osm_wln_${wl.id}`, 'water', [...leftSide, ...rightSide], t['name:ru'] || t.name);
   }
   const powerAreaPolys: Array<{
     id: number;
@@ -4655,8 +4925,9 @@ export function convertOverpassToWorld(
         : bt === 'wall' || bt === 'retaining_wall'
           ? 'concrete_jersey'
           : 'cable_barrier';
+    // Не выбрасываем точки за границами мира: иначе оставшиеся точки соединяются прямой хордой
+    // через всю карту. Линию режем на отрезки, а крайние сегменты обрезаем по границе.
     let pts = (bw.geometry || []).map((g) => project(g.lat, g.lon));
-    pts = pts.filter((p) => p.x >= 80 && p.x <= worldW - 80 && p.y >= 80 && p.y <= worldH - 80);
     pts = dedupeConsecutive(simplifyPolyline(pts, 3.0), 8);
     if (pts.length < 2) continue;
 
@@ -4683,10 +4954,19 @@ export function convertOverpassToWorld(
       run = [];
     };
     for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1];
-      const b = pts[i];
+      const clipped = clipSegmentToRect(pts[i - 1], pts[i], 80, 80, worldW - 80, worldH - 80);
+      if (!clipped) {
+        flushBarrier();
+        continue;
+      }
+      const [a, b] = clipped;
       const mx = (a.x + b.x) * 0.5;
       const my = (a.y + b.y) * 0.5;
+      // Свободная форма области: отрезок целиком должен лежать внутри контура.
+      if (!insideArea(a.x, a.y) || !insideArea(b.x, b.y) || !insideArea(mx, my)) {
+        flushBarrier();
+        continue;
+      }
       const hitsRoad =
         roadIndex.findSegmentIntersections(a, b, true).length > 0 ||
         overlapsRoad(mx - 4, my - 4, 8, 8, -2);
@@ -4694,6 +4974,9 @@ export function convertOverpassToWorld(
       if (hitsRoad || hitsBld) {
         flushBarrier();
       } else {
+        // Обрезка могла сдвинуть начало сегмента: если он не продолжает текущую цепочку, начинаем новую.
+        const last = run.length > 0 ? run[run.length - 1] : null;
+        if (last && pointDist(last, a) > 1.5) flushBarrier();
         if (run.length === 0) run.push(a);
         run.push(b);
       }
@@ -4956,7 +5239,7 @@ export function convertOverpassToWorld(
     if (railwayTracks.length >= Math.round(250 * capScale)) break;
     const rt = rw.tags?.railway || 'rail';
     let pts = (rw.geometry || []).map((g) => project(g.lat, g.lon));
-    pts = pts.filter((p) => p.x >= 60 && p.x <= worldW - 60 && p.y >= 60 && p.y <= worldH - 60);
+    pts = clipPolylineToWorld(pts, 60, worldW, worldH);
     pts = dedupeConsecutive(simplifyPolyline(pts, 2.5), 4);
     if (pts.length < 2 || polylineLength(pts) < 28) continue;
     const isLight = rt === 'tram' || rt === 'narrow_gauge';
@@ -5143,7 +5426,7 @@ export function convertOverpassToWorld(
     if (powerLines.length >= maxPowerLines) break;
     const tags = pw.tags || {};
     let pts = (pw.geometry || []).map((g) => project(g.lat, g.lon));
-    pts = pts.filter((p) => p.x >= 40 && p.x <= worldW - 40 && p.y >= 40 && p.y <= worldH - 40);
+    pts = clipPolylineToWorld(pts, 40, worldW, worldH);
     pts = dedupeConsecutive(pts, 10);
     if (pts.length < 2 || polylineLength(pts) < 24) continue;
 
@@ -5553,7 +5836,7 @@ export function convertOverpassToWorld(
     if (!substance) continue;
 
     let pts = (wpw.geometry || []).map((g) => project(g.lat, g.lon));
-    pts = pts.filter((p) => p.x >= 40 && p.x <= worldW - 40 && p.y >= 40 && p.y <= worldH - 40);
+    pts = clipPolylineToWorld(pts, 40, worldW, worldH);
     pts = dedupeConsecutive(simplifyPolyline(pts, 2.5), 10);
     if (pts.length < 2 || polylineLength(pts) < 18) continue;
 
@@ -5991,6 +6274,39 @@ export function convertOverpassToWorld(
 
   // crossingPts are consumed above during crosswalk generation
 
+  // Мосты и дамбы: дороги, тропы и рельсы поверх воды. Под ними вода есть, но ехать и идти по ним можно.
+  {
+    const crossers: Array<{ points: Vector2D[]; halfWidth: number; minX: number; minY: number; maxX: number; maxY: number }> = [];
+    const addCrosser = (points: Vector2D[], width: number) => {
+      if (points.length < 2) return;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const p of points) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const halfWidth = Math.max(4, width / 2 + 2);
+      crossers.push({ points, halfWidth, minX: minX - halfWidth, minY: minY - halfWidth, maxX: maxX + halfWidth, maxY: maxY + halfWidth });
+    };
+    for (const r of roads) {
+      const pts = r.curvePoints && r.curvePoints.length >= 2 ? r.curvePoints : [{ x: r.x1, y: r.y1 }, { x: r.x2, y: r.y2 }];
+      addCrosser(pts, r.width || 40);
+    }
+    for (const pp of pedestrianPaths) addCrosser(pp.waypoints, pp.width || 12);
+    for (const rt of railwayTracks) {
+      const pts = rt.curvePoints && rt.curvePoints.length >= 2 ? rt.curvePoints : [{ x: rt.x1, y: rt.y1 }, { x: rt.x2, y: rt.y2 }];
+      addCrosser(pts, rt.ballastWidth || 38);
+    }
+    for (const area of mapAreas) {
+      if (area.kind !== 'water') continue;
+      const list = crossers
+        .filter((c) => c.maxX >= area.minX && c.minX <= area.maxX && c.maxY >= area.minY && c.minY <= area.maxY)
+        .map((c) => ({ points: c.points.map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })), halfWidth: c.halfWidth }));
+      if (list.length > 0) area.crossings = list;
+    }
+  }
+
   const world: GameWorld = {
     metersPerPx: 1 / PX_PER_METER,
     features: {
@@ -6114,6 +6430,9 @@ export async function generateOsmWorld(
         : `Построение мира (${elements.length} объектов OSM)...`;
   onProgress?.(buildLabel, 68);
   const { world, stats } = convertOverpassToWorld(elements, cfg);
+  onProgress?.('Загрузка реального рельефа...', 82);
+  const areaGeo = getOsmAreaGeometry(cfg);
+  world.heightfield = await fetchOsmHeightfield(areaGeo, world.width, world.height, PX_PER_METER);
   stats.source = actualSource;
   if (meta) {
     stats.overtureBuildings = meta.overtureBuildingsAdded;

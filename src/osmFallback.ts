@@ -128,6 +128,7 @@ export function buildBroadOverpassQuery(bbox: string): string {
   node["man_made"](${bbox});
   node["pipeline"](${bbox});
   node["addr:street"](${bbox});
+  node["entrance"](${bbox});
 );
 out geom;`;
 }
