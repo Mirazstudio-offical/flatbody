@@ -106,6 +106,14 @@ import {
   renderGazelleUpperLayer
 } from './gazelleModels';
 import {
+  isNewFictionalVehicle,
+  isNewMotoVehicle,
+  hasNewVehicleEngineBay,
+  renderNewVehicleWheels,
+  renderNewVehicleChassis,
+  renderNewVehicleUpper,
+} from './newVehicles';
+import {
   renderVehicleLiveryOverlay,
   renderVehicleRoofLightbar,
   getRoofLightbarGlowProfile
@@ -12611,7 +12619,28 @@ export class GameRenderer {
         ctx.fillRect(dwx - wheelL / 2 + 1.5, dwy - wheelW / 2 + 0.5, wheelL - 3.0, wheelW - 1.0);
       };
 
-      if (isRedrawnVanBus(car.type) || isRedrawnHeavyEquipment(car.type) || isRedrawnMotorcycle(car.type)) {
+      if (isNewFictionalVehicle(car.type)) {
+        const { cabinL: cL, cabinW: cW, cabinX: cX } = getVehicleCabinDimensions(car, halfL, halfW, ld, rd);
+        const wheelVCtx = {
+          ctx,
+          car,
+          halfL,
+          halfW,
+          fc: effFc,
+          rc: effRc,
+          cabinX: cX,
+          cabinL: cL,
+          cabinW: cW,
+          deform,
+          drawDeformedRect,
+          drawDeformedLine,
+          drawDeformedCircle,
+          nightAlpha,
+          renderLayer: 'chassis' as const,
+          cameraAngle: this.currentParticleCamera.angle,
+        };
+        renderNewVehicleWheels(wheelVCtx);
+      } else if (isRedrawnVanBus(car.type) || isRedrawnHeavyEquipment(car.type) || isRedrawnMotorcycle(car.type)) {
         if (isRedrawnVanBus(car.type) || isRedrawnHeavyEquipment(car.type)) {
           const { cabinL: cL, cabinW: cW, cabinX: cX } = getVehicleCabinDimensions(car, halfL, halfW, ld, rd);
           const wheelVCtx = {
@@ -13187,12 +13216,13 @@ export class GameRenderer {
 
       // Now draw body shell with high-fidelity softbody spline contour (skip for road machinery and motorcycles which have dedicated multi-component architecture)
       const resolvedTruckBody = resolveVehicleTruckFrameAndBody(car);
+      const isNewFictional = !resolvedTruckBody && isNewFictionalVehicle(car.type);
       const isRedrawnGazelleTruck = isRedrawnGazelle(car.type);
       const isRedrawnPassenger = !resolvedTruckBody && isRedrawnPassengerCar(car.type);
       const isRedrawnVan = !resolvedTruckBody && isRedrawnVanBus(car.type);
       const isRedrawnMoto = !resolvedTruckBody && isRedrawnMotorcycle(car.type);
       const isRedrawnHeavy = !resolvedTruckBody && isRedrawnHeavyEquipment(car.type);
-      const isRedrawnCar = isRedrawnGazelleTruck || isRedrawnPassenger || isRedrawnVan || isRedrawnMoto || isRedrawnHeavy;
+      const isRedrawnCar = isNewFictional || isRedrawnGazelleTruck || isRedrawnPassenger || isRedrawnVan || isRedrawnMoto || isRedrawnHeavy;
 
       const buildLowerVCtx = () => {
         const { cabinL: cL, cabinW: cW, cabinX: cX } = getVehicleCabinDimensions(car, halfL, halfW, ld, rd);
@@ -13269,6 +13299,8 @@ export class GameRenderer {
           if (car.isPlayerInsideSaloon) {
             renderTruckBodyCutawayFloorLayer(buildLowerVCtx(), resolvedTruckBody);
           }
+        } else if (isNewFictional) {
+          renderNewVehicleChassis(buildLowerVCtx());
         } else if (isRedrawnPassenger) {
           renderPassengerCarChassisLayer(buildLowerVCtx(), bodyPoly, polyDvs);
         } else if (isRedrawnVan) {
@@ -13347,11 +13379,15 @@ export class GameRenderer {
       }
 
       // Render redrawn motorcycles and road machinery on chassis layer; legacy specialized trailer/excavator attachments only for non-redrawn models (EK-12)
-      if (isRedrawnMoto) {
+      if (isNewFictional && isNewMotoVehicle(car.type)) {
+        renderNewVehicleChassis(buildLowerVCtx());
+      } else if (isNewFictional && isRoadMachinery(car.type)) {
+        renderNewVehicleChassis(buildLowerVCtx());
+      } else if (isRedrawnMoto) {
         renderMotorcycleChassisLayer(buildLowerVCtx());
       } else if (isRedrawnHeavy && isRoadMachinery(car.type)) {
         renderHeavyEquipmentChassisLayer(buildLowerVCtx());
-      } else if ((isTrailer || isRoadMachinery(car.type)) && !isRedrawnHeavy) {
+      } else if ((isTrailer || isRoadMachinery(car.type)) && !isRedrawnHeavy && !isNewFictional) {
         const { cabinL: cL, cabinW: cW, cabinX: cX } = getVehicleCabinDimensions(car, halfL, halfW, ld, rd);
         renderSpecializedVehicleAttachments({
           ctx,
@@ -13935,7 +13971,7 @@ export class GameRenderer {
         }
       }
 
-      if (effectiveTurnSignal !== 'none' && !isExcavatorVehicle(car) && !(isTractor && isRedrawnHeavyEquipment(car.type))) {
+      if (effectiveTurnSignal !== 'none' && !isNewFictionalVehicle(car.type) && !isExcavatorVehicle(car) && !(isTractor && isRedrawnHeavyEquipment(car.type))) {
         const turnVehicleProxy = isTrailer 
           ? ({ ...car, type: 'sedan_logan', turnSignal: effectiveTurnSignal, turnSignalTimer: effectiveTurnSignalTimer } as Vehicle)
           : car;
@@ -14835,7 +14871,9 @@ export class GameRenderer {
       const isMachinery = isRoadMachinery(car.type);
 
       if (isTrailer || isMachinery) {
-        if (isRedrawnHeavyEquipment(car.type)) {
+        if (isNewFictionalVehicle(car.type)) {
+          renderNewVehicleUpper(vCtx);
+        } else if (isRedrawnHeavyEquipment(car.type)) {
           renderHeavyEquipmentUpperLayer(vCtx);
         } else {
           // Render specialized attachments and excavator superstructure (EK-12)
@@ -14873,13 +14911,17 @@ export class GameRenderer {
       }
 
       // Accurate greenhouse (bespoke integrated upper layers for all redrawn models; legacy archetypes for unified configurable trucks)
+      const isNewUpper = isNewFictionalVehicle(car.type);
       const isRedrawnUpper =
+        isNewUpper ||
         isRedrawnGazelle(car.type) ||
         isRedrawnPassengerCar(car.type) ||
         isRedrawnVanBus(car.type) ||
         isRedrawnMotorcycle(car.type) ||
         isRedrawnHeavyEquipment(car.type);
-      if (isRedrawnGazelle(car.type)) {
+      if (isNewUpper) {
+        renderNewVehicleUpper(vCtx);
+      } else if (isRedrawnGazelle(car.type)) {
         renderGazelleUpperLayer(vCtx);
       } else if (isRedrawnPassengerCar(car.type)) {
         renderPassengerCarUpperLayer(vCtx);
@@ -14894,8 +14936,10 @@ export class GameRenderer {
       }
 
       // Hand-crafted under-hood engine bay (driven by real selected engine modifier & soft-body bindings) + vehicle's own native articulated hood
-      renderUnderHoodEngineBay(vCtx);
-      renderVehicleNativeHoodLayer(vCtx);
+      if (!isNewUpper || hasNewVehicleEngineBay(car.type)) {
+        renderUnderHoodEngineBay(vCtx);
+        renderVehicleNativeHoodLayer(vCtx);
+      }
 
       // Greenhouse & roof thermal charring + interior cabin furnace glow when burning or burnt out
       const cabFireProg = dmg.fireProgress || (dmg.isFullyBurnt ? 1.0 : (dmg.cabinFire ? 0.68 : ((dmg.engineFire || dmg.fuelTankFire) ? 0.24 : 0)));

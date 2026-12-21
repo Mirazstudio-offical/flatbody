@@ -46,6 +46,13 @@ import {
   renderGazelleUpperLayer
 } from '../gazelleModels';
 import {
+  isNewFictionalVehicle,
+  hasNewVehicleEngineBay,
+  renderNewVehicleWheels,
+  renderNewVehicleChassis,
+  renderNewVehicleUpper,
+} from '../newVehicles';
+import {
   renderVehicleLiveryOverlay,
   renderVehicleRoofLightbar
 } from '../vehicleAppearanceModifiers';
@@ -331,14 +338,18 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
       nightAlpha: 0.1
     };
 
+    const isNewFictional = !resolvedTruck && isNewFictionalVehicle(dummyCar.type);
     const isRedrawnGazelleTruck = isRedrawnGazelle(dummyCar.type);
     const isRedrawnPassenger = !resolvedTruck && isRedrawnPassengerCar(dummyCar.type);
     const isRedrawnVan = !resolvedTruck && isRedrawnVanBus(dummyCar.type);
     const isRedrawnMoto = !resolvedTruck && isRedrawnMotorcycle(dummyCar.type);
     const isRedrawnHeavy = !resolvedTruck && isRedrawnHeavyEquipment(dummyCar.type);
-    const isRedrawnCar = isRedrawnGazelleTruck || isRedrawnPassenger || isRedrawnVan || isRedrawnMoto || isRedrawnHeavy;
+    const isRedrawnCar = isNewFictional || isRedrawnGazelleTruck || isRedrawnPassenger || isRedrawnVan || isRedrawnMoto || isRedrawnHeavy;
 
-    if (isRedrawnMoto) {
+    if (isNewFictional) {
+      renderNewVehicleWheels(vCtx);
+      renderNewVehicleChassis(vCtx);
+    } else if (isRedrawnMoto) {
       renderMotorcycleChassisLayer(vCtx);
     } else if (isRedrawnHeavy) {
       renderHeavyEquipmentWheels(vCtx);
@@ -470,7 +481,13 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
     (vCtx as unknown as { bareFrameAlreadyDrawn?: boolean; fifthWheelAlreadyDrawn?: boolean }).bareFrameAlreadyDrawn = true;
     (vCtx as unknown as { bareFrameAlreadyDrawn?: boolean; fifthWheelAlreadyDrawn?: boolean }).fifthWheelAlreadyDrawn = true;
 
-    if (isRedrawnMoto) {
+    if (isNewFictional) {
+      renderNewVehicleUpper(vCtx);
+      if (hasNewVehicleEngineBay(dummyCar.type)) {
+        renderUnderHoodEngineBay(vCtx);
+        renderVehicleNativeHoodLayer(vCtx);
+      }
+    } else if (isRedrawnMoto) {
       renderMotorcycleUpperLayer(vCtx);
     } else if (isRedrawnHeavy) {
       renderHeavyEquipmentUpperLayer(vCtx);

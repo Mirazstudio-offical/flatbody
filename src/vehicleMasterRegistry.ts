@@ -26,6 +26,7 @@ import {
   VehicleTurnSignalConfig
 } from './types';
 import { resolveVehicleTruckFrameAndBody } from './truckChassisVariants';
+import { NEW_FICTIONAL_VEHICLE_CONFIGS } from './newVehicles/registryData';
 
 export type VehicleCategory = 
   | 'passenger' 
@@ -9860,8 +9861,9 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
         "type": "led_strip"
       }
     }
-  }
-};
+  },
+  ...(NEW_FICTIONAL_VEHICLE_CONFIGS as Partial<Record<CarType, MasterVehicleConfig>>)
+} as Record<CarType, MasterVehicleConfig>;
 
 export function getMasterVehicleConfig(type: CarType | string): MasterVehicleConfig {
   return MASTER_VEHICLE_CONFIGS[type as CarType] || MASTER_VEHICLE_CONFIGS['sedan'];
