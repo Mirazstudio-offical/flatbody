@@ -1707,6 +1707,10 @@ export interface Building {
   id: string;
   name?: string;
   nameRu?: string;
+  /** Адрес из OSM (addr:*): «улица, дом». */
+  address?: string;
+  /** Часы работы в формате OSM (opening_hours), как есть. */
+  openingHours?: string;
   shopBrand?: 
     | 'pyaterochka' 
     | 'perekrestok'
@@ -4634,6 +4638,17 @@ export interface PedestrianPath {
   visual?: boolean;
 }
 
+/** Сетка высот реального рельефа (импортированные карты). data идёт построчно сверху вниз, значения в единицах высоты игры. */
+export interface WorldHeightfield {
+  cols: number;
+  rows: number;
+  /** Размеры мира в px, на которые натянута сетка. */
+  width: number;
+  height: number;
+  data: number[];
+  source: 'open-meteo' | 'flat';
+}
+
 export interface MapPolygonArea {
   id: string;
   kind:
@@ -4659,6 +4674,18 @@ export interface MapPolygonArea {
   minY: number;
   maxX: number;
   maxY: number;
+  /** Внутренние кольца мультиполигона (острова в озере). Внутри них воды нет. */
+  holes?: Vector2D[][];
+  /** Для воды: наибольшая глубина в метрах (по умолчанию зависит от типа водоёма). */
+  depthM?: number;
+  /** Для воды-линий (река, канал, ручей): осевая линия по течению. Нужна для направления течения. */
+  centerline?: Vector2D[];
+  /** Для воды-линий: половина ширины русла в px. Русло это осевая линия с этим радиусом, а не полигон. */
+  halfWidthPx?: number;
+  /** Для воды-линий: скорость течения в px/s. */
+  flowSpeed?: number;
+  /** Для воды: дороги, пути и рельсы, проходящие поверх воды (мосты, дамбы). По ним можно ехать. */
+  crossings?: Array<{ points: Vector2D[]; halfWidth: number }>;
 }
 
 export interface PowerLine {
@@ -4730,6 +4757,8 @@ export interface GameWorld {
   trees: Tree[];
   props: StreetProp[];
   mapAreas?: MapPolygonArea[];
+  /** Реальный рельеф импортированной карты. Нет поля: действует формульный рельеф встроенной карты. */
+  heightfield?: WorldHeightfield;
   powerLines?: PowerLine[];
   waterPipelines?: WaterPipeline[];
   guardrails?: GuardrailSegment[];
