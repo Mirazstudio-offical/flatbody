@@ -3606,6 +3606,59 @@ export function convertOverpassToWorld(
     }
   });
 
+  // Sanity pass over generated turns. Merged signalised junctions and staggered crossings otherwise wire every approach
+  // to every exit of the whole cluster: 50 m right turns, S-bends on a straight road, paths cutting into the oncoming lane.
+  // A connection is dropped when it is far longer than a normal turn for this road, or when a right/straight path swings
+  // to the left of its own lane or of the target lane. An approach never loses its last connection: the shortest one stays.
+  {
+    const laneById = new Map<string, { waypoints: Vector2D[] }>();
+    for (const rs of rawSplits) for (const l of rs.segment.lanePaths) laneById.set(l.laneId, l);
+    const leftExcursion = (path: Vector2D[], o: Vector2D, hx: number, hy: number): number => {
+      const hl = Math.hypot(hx, hy) || 1;
+      let worst = 0;
+      for (const p of path) {
+        // Positive = right of heading in Y-down screen coordinates; we want the largest move to the LEFT.
+        const lateral = ((p.x - o.x) * -hy + (p.y - o.y) * hx) / hl;
+        if (-lateral > worst) worst = -lateral;
+      }
+      return worst;
+    };
+    for (const rs of rawSplits) {
+      for (const lane of rs.segment.lanePaths) {
+        const conns = lane.connections;
+        if (!conns || conns.length < 2) continue;
+        const wps = lane.waypoints;
+        const e1 = wps[wps.length - 1];
+        const e0 = wps[wps.length - 2];
+        const maxChord = 160 + rs.spec.width * 1.5;
+        const chordOf = (c: (typeof conns)[number]) => {
+          const pw = c.pathWaypoints;
+          return pw && pw.length >= 2 ? pointDist(pw[0], pw[pw.length - 1]) : 0;
+        };
+        const swingsWrong = (c: (typeof conns)[number]): boolean => {
+          const pw = c.pathWaypoints;
+          if (!pw || pw.length < 2 || (c.turnType !== 'right' && c.turnType !== 'straight')) return false;
+          const t = laneById.get(c.targetLaneId);
+          if (!t || t.waypoints.length < 2) return false;
+          const swingIn = leftExcursion(pw, e1, e1.x - e0.x, e1.y - e0.y);
+          const swingOut = leftExcursion(pw, t.waypoints[0], t.waypoints[1].x - t.waypoints[0].x, t.waypoints[1].y - t.waypoints[0].y);
+          return swingIn > 6 || swingOut > 6;
+        };
+        const isBad = (c: (typeof conns)[number]): boolean => chordOf(c) > maxChord || swingsWrong(c);
+        const good = conns.filter((c) => !isBad(c));
+        if (good.length === conns.length) continue;
+        if (good.length > 0) {
+          lane.connections = good;
+        } else {
+          // Nothing is clean: keep the least bad one. A path that swings across its own lane (a jog across the hub)
+          // is worse than a long but well-formed turn, so wrong-side paths rank last, then the shortest wins.
+          const score = (c: (typeof conns)[number]) => chordOf(c) + (swingsWrong(c) ? 100000 : 0);
+          lane.connections = [conns.reduce((a, b) => (score(b) < score(a) ? b : a))];
+        }
+      }
+    }
+  }
+
   function hasOnlyLeftTurn(targets: LaneEndpointRef[], incAngle: number): boolean {
     return targets.every((t) => normalizeAngleDiff(incAngle, t.dirAngle) < -0.62);
   }
