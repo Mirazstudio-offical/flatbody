@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { EngineState, Vehicle } from './types';
+import { getNewVehicleEngineBayLayoutPure, isNewFictionalVehicle } from './newVehicles/registryData';
 
 /**
  * Hand-authored mechanical & physical blueprint registry for every real engine
@@ -1481,6 +1482,9 @@ export function getEngineBayLayout(
   cabinW: number
 ): EngineBayBounds {
   const type = car.type;
+  if (isNewFictionalVehicle(type)) {
+    return getNewVehicleEngineBayLayoutPure(type, halfL, halfW, fc, rc);
+  }
   const isTrailer =
     car.isTrailer ||
     type.startsWith('trailer_') ||

@@ -31,6 +31,7 @@ import { isRedrawnPassengerCar } from './passengerCarModels';
 import { isRedrawnVanBus } from './vanBusModels';
 import { isRedrawnMotorcycle } from './motorcycleModels';
 import { isRedrawnHeavyEquipment } from './heavyEquipmentModels';
+import { isNewFictionalVehicle } from './newVehicles/registryData';
 import { renderExcavatorEK12 } from './excavatorVisuals';
 import {
   renderMotoIzhJupiter,
@@ -1037,7 +1038,8 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
   // include bumpers, grilles, optics, roof details & superstructures natively inside their dedicated model files.
   if (
     !resolvedTruck &&
-    (isRedrawnPassengerCar(effectiveType) ||
+    (isNewFictionalVehicle(effectiveType) ||
+      isRedrawnPassengerCar(effectiveType) ||
       isRedrawnVanBus(effectiveType) ||
       isRedrawnMotorcycle(effectiveType) ||
       isRedrawnHeavyEquipment(effectiveType))

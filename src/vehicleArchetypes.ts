@@ -24,6 +24,7 @@ import { isRedrawnVanBus, renderVanBusUpperLayer, renderVanBusHoodLayer } from '
 import { isRedrawnMotorcycle, renderMotorcycleUpperLayer } from './motorcycleModels';
 import { isRedrawnHeavyEquipment, renderHeavyEquipmentUpperLayer, renderHeavyEquipmentHoodLayer } from './heavyEquipmentModels';
 import { isRedrawnGazelle, renderGazelleUpperLayer, renderGazelleHoodLayer } from './gazelleModels';
+import { isNewFictionalVehicle, renderNewVehicleUpper, renderNewVehicleHood } from './newVehicles';
 
 export interface VehicleRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -876,6 +877,10 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
   const dmg = car.damage;
 
   // Redrawn vehicles use bespoke integrated upper-layer models
+  if (isNewFictionalVehicle(type)) {
+    renderNewVehicleUpper(vCtx);
+    return;
+  }
   if (isRedrawnPassengerCar(type)) {
     renderPassengerCarUpperLayer(vCtx);
     return;
@@ -2085,6 +2090,10 @@ function makeDeformedPrimitives(ctx: CanvasRenderingContext2D, deform: DeformFn)
  */
 export function renderVehicleNativeHoodLayer(vCtx: VehicleRenderContext): void {
   const { car } = vCtx;
+  if (isNewFictionalVehicle(car.type)) {
+    renderNewVehicleHood(vCtx);
+    return;
+  }
   if (isRedrawnMotorcycle(car.type)) return;
   if (isRedrawnGazelle(car.type)) {
     renderGazelleHoodLayer(vCtx);
@@ -2318,13 +2327,16 @@ export function isRoadMachinery(type?: string): boolean {
     type === 'roller_heavy_tandem' ||
     type === 'roller_compact_sidewalk' ||
     type === 'roller_pneumatic' ||
-    type === 'excavator_ek12'
+    type === 'excavator_ek12' ||
+    type.startsWith('paver_nv_') ||
+    type.startsWith('roller_nv_') ||
+    type.startsWith('excavator_nv_')
   );
 }
 
 export function isMotorcycle(type?: string): boolean {
   if (!type) return false;
-  return type.startsWith('moto_') || type === 'moped_soviet';
+  return type.startsWith('moto_') || type === 'moped_soviet' || type.startsWith('moped_nv_');
 }
 
 export function isTractorVehicle(type?: string): boolean {

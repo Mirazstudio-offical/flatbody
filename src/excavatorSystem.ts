@@ -55,7 +55,8 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const normalizeAngle = (a: number) => ((a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
 
 export function isExcavatorVehicle(car: Vehicle | { type?: string } | null | undefined): boolean {
-  return !!car && car.type === 'excavator_ek12';
+  if (!car?.type) return false;
+  return car.type === 'excavator_ek12' || car.type.startsWith('excavator_nv_');
 }
 
 export function ensureExcavatorState(v: Vehicle): void {
