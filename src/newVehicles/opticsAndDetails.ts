@@ -189,7 +189,7 @@ export function renderNewFrontFascia(
   oc: PassengerOpticsContext,
   deform: DeformFn
 ): void {
-  const noseW = halfW * Math.min(0.96, p.noseWFrac + 0.04);
+  const noseW = halfW * Math.min(0.95, p.noseWFrac + 0.02);
   const accent = p.accentHex || '#dc2626';
 
   if (p.bumper === 'chrome_blade') {
@@ -198,14 +198,14 @@ export function renderNewFrontFascia(
     fillPoly(
       ctx,
       [
-        [frontX - 2.3, -bw],
+        [frontX - 1.85, -bw],
         [frontX - 0.1, -bw * 0.88],
-        [frontX + 0.35, 0],
+        [frontX + 0.3, 0],
         [frontX - 0.1, bw * 0.88],
-        [frontX - 2.3, bw],
-        [frontX - 2.9, bw * 0.94],
+        [frontX - 1.85, bw],
+        [frontX - 2.15, bw * 0.94],
         [frontX - 1.15, 0],
-        [frontX - 2.9, -bw * 0.94],
+        [frontX - 2.15, -bw * 0.94],
       ],
       chromeGrad,
       deform,
@@ -213,36 +213,36 @@ export function renderNewFrontFascia(
       0.45
     );
     for (const side of [-1, 1] as const) {
-      drawRoundedRect(ctx, frontX - 1.15, halfW * 0.32 * side - 0.45, 1.35, 0.9, 0.2, '#0f172a', deform, '#475569', 0.25);
+      drawRoundedRect(ctx, frontX - 1.1, noseW * 0.36 * side - 0.42, 1.25, 0.84, 0.2, '#0f172a', deform, '#475569', 0.25);
     }
   } else if (p.bumper === 'retro_pods') {
     for (const side of [-1, 1] as const) {
-      drawRoundedRect(ctx, frontX - 1.3, halfW * 0.48 * side - 1.8, 1.35, 3.6, 0.45, '#e2e8f0', deform, '#475569', 0.4);
-      drawRoundedRect(ctx, frontX - 0.5, halfW * 0.42 * side - 0.42, 0.85, 0.84, 0.2, '#111827', deform);
+      drawRoundedRect(ctx, frontX - 1.2, noseW * 0.52 * side - 1.6, 1.25, 3.2, 0.45, '#e2e8f0', deform, '#475569', 0.4);
+      drawRoundedRect(ctx, frontX - 0.45, noseW * 0.46 * side - 0.4, 0.8, 0.8, 0.2, '#111827', deform);
     }
   } else if (p.bumper === 'steel_winch') {
     const bw = noseW * 0.98;
-    drawRoundedRect(ctx, frontX - 2.1, -bw, 2.25, bw * 2, 0.35, '#111827', deform, '#334155', 0.5);
-    drawRoundedRect(ctx, frontX - 2.35, -bw * 0.46, 0.95, bw * 0.92, 0.2, '#94a3b8', deform, '#334155', 0.3);
+    drawRoundedRect(ctx, frontX - 1.95, -bw, 2.05, bw * 2, 0.35, '#111827', deform, '#334155', 0.5);
+    drawRoundedRect(ctx, frontX - 2.1, -bw * 0.46, 0.9, bw * 0.92, 0.2, '#94a3b8', deform, '#334155', 0.3);
   } else if (p.bumper === 'chrome_step') {
     const bw = noseW * 0.98;
     const stepGrad = createCylindricalGradient(ctx, -bw, bw, '#d4dce6', 0.45);
-    drawRoundedRect(ctx, frontX - 2.0, -bw, 2.15, bw * 2, 0.35, stepGrad, deform, '#475569', 0.45);
-    drawRoundedRect(ctx, frontX - 1.9, -bw * 0.48, 1.1, bw * 0.96, 0.2, '#1e293b', deform);
+    drawRoundedRect(ctx, frontX - 1.9, -bw, 2.0, bw * 2, 0.35, stepGrad, deform, '#475569', 0.45);
+    drawRoundedRect(ctx, frontX - 1.8, -bw * 0.48, 1.0, bw * 0.96, 0.2, '#1e293b', deform);
   } else if (p.bumper === 'carbon_splitter' || p.bumper === 'aero_lip') {
     const bw = noseW * 0.96;
     const isSplitter = p.bumper === 'carbon_splitter';
     fillPoly(
       ctx,
       [
-        [frontX - 1.95, -bw],
+        [frontX - 1.75, -bw],
         [frontX - 0.05, -bw * 0.78],
-        [frontX + 0.4, 0],
+        [frontX + 0.35, 0],
         [frontX - 0.05, bw * 0.78],
-        [frontX - 1.95, bw],
-        [frontX - 2.7, bw * 0.9],
-        [frontX - 1.25, 0],
-        [frontX - 2.7, -bw * 0.9],
+        [frontX - 1.75, bw],
+        [frontX - 2.15, bw * 0.9],
+        [frontX - 1.15, 0],
+        [frontX - 2.15, -bw * 0.9],
       ],
       '#11161f',
       deform,
@@ -251,7 +251,7 @@ export function renderNewFrontFascia(
     );
     if (isSplitter) {
       for (const side of [-1, 1] as const) {
-        drawRoundedRect(ctx, frontX - 2.5, (bw * 0.88) * side - 0.4, 1.4, 0.8, 0.15, '#1e293b', deform);
+        drawRoundedRect(ctx, frontX - 2.05, (bw * 0.88) * side - 0.36, 1.15, 0.72, 0.15, '#1e293b', deform);
       }
     }
   } else if (p.bumper === 'cladding_offroad' || p.bumper === 'unpainted_90s') {
@@ -259,14 +259,14 @@ export function renderNewFrontFascia(
     fillPoly(
       ctx,
       [
-        [frontX - 1.9, -bw],
+        [frontX - 1.75, -bw],
         [frontX - 0.2, -bw * 0.84],
         [frontX + 0.1, 0],
         [frontX - 0.2, bw * 0.84],
-        [frontX - 1.9, bw],
-        [frontX - 2.5, bw * 0.9],
-        [frontX - 1.5, 0],
-        [frontX - 2.5, -bw * 0.9],
+        [frontX - 1.75, bw],
+        [frontX - 2.15, bw * 0.9],
+        [frontX - 1.35, 0],
+        [frontX - 2.15, -bw * 0.9],
       ],
       p.bumper === 'cladding_offroad' ? '#1c222b' : '#181e28',
       deform,
@@ -274,27 +274,27 @@ export function renderNewFrontFascia(
       0.4
     );
     if (p.bumper === 'cladding_offroad') {
-      drawRoundedRect(ctx, frontX - 1.6, -bw * 0.40, 0.85, bw * 0.80, 0.2, '#94a3b8', deform, '#334155', 0.25);
+      drawRoundedRect(ctx, frontX - 1.45, -bw * 0.40, 0.8, bw * 0.80, 0.2, '#94a3b8', deform, '#334155', 0.25);
     }
   } else {
     const bw = noseW * 0.92;
     strokePoly(
       ctx,
       [
-        [frontX - 2.2, -bw],
-        [frontX - 1.45, 0],
-        [frontX - 2.2, bw],
+        [frontX - 1.95, -bw],
+        [frontX - 1.35, 0],
+        [frontX - 1.95, bw],
       ],
       'rgba(2, 6, 23, 0.34)',
       0.65,
       deform
     );
-    drawRoundedRect(ctx, frontX - 1.45, -bw * 0.48, 0.82, bw * 0.96, 0.25, '#0b1018', deform, 'rgba(148,163,184,0.18)', 0.25);
+    drawRoundedRect(ctx, frontX - 1.35, -bw * 0.48, 0.78, bw * 0.96, 0.25, '#0b1018', deform, 'rgba(148,163,184,0.18)', 0.25);
   }
 
-  const gx = frontX - 2.45;
-  const gHalfW = Math.min(halfW * 0.44, noseW * 0.56);
-  const gXLen = p.bodyClass === 'supercar' ? 1.7 : 1.4;
+  const gx = frontX - 2.15;
+  const gHalfW = Math.min(halfW * 0.42, noseW * 0.54);
+  const gXLen = p.bodyClass === 'supercar' ? 1.45 : 1.2;
 
   switch (p.grille) {
     case 'chrome_bars':
@@ -382,14 +382,14 @@ export function renderNewFrontFascia(
     }
     case 'supercar_vents': {
       for (const side of [-1, 1] as const) {
-        drawMirroredQuad(ctx, gx - 0.2, 1.3, gx + 1.4, 1.5, gx + 1.0, noseW * 0.62, gx - 0.5, noseW * 0.54, side, '#0a0f17', deform, '#1e293b', 0.35);
-        strokePoly(ctx, [[gx + 0.3, 1.6 * side], [gx + 0.1, noseW * 0.54 * side]], accent, 0.32, deform);
+        drawMirroredQuad(ctx, gx - 0.15, 1.25, gx + 1.25, 1.45, gx + 0.9, noseW * 0.60, gx - 0.35, noseW * 0.52, side, '#0a0f17', deform, '#1e293b', 0.35);
+        strokePoly(ctx, [[gx + 0.3, 1.55 * side], [gx + 0.1, noseW * 0.52 * side]], accent, 0.32, deform);
       }
       break;
     }
   }
 
-  const emblemX = gx - 0.32;
+  const emblemX = gx - 0.28;
   drawDeformedDot(
     ctx,
     emblemX,
@@ -402,7 +402,7 @@ export function renderNewFrontFascia(
   );
 
   if (p.bodyClass !== 'supercar') {
-    drawRoundedRect(ctx, frontX - 1.1, -1.9, 0.65, 3.8, 0.12, '#f1f5f9', deform, '#0f172a', 0.22);
+    drawRoundedRect(ctx, frontX - 0.95, -1.7, 0.6, 3.4, 0.12, '#f1f5f9', deform, '#0f172a', 0.22);
   }
 
   if (entry.meta.type === 'nv_sedan_cl_volzhmash_2104' || entry.meta.type === 'nv_wagon_cl_volzhmash_2106') {
@@ -422,7 +422,7 @@ export function renderNewRearFascia(
   oc: PassengerOpticsContext,
   deform: DeformFn
 ): void {
-  const tailW = halfW * Math.min(0.95, p.tailWFrac + 0.04);
+  const tailW = halfW * Math.min(0.94, p.tailWFrac + 0.02);
   const accent = p.accentHex || '#dc2626';
 
   if (p.bumper === 'chrome_blade') {
@@ -430,14 +430,14 @@ export function renderNewRearFascia(
     fillPoly(
       ctx,
       [
-        [rearX + 1.85, -tailW * 0.96],
-        [rearX + 0.2, -tailW * 0.84],
+        [rearX + 1.65, -tailW * 0.96],
+        [rearX + 0.15, -tailW * 0.84],
         [rearX - 0.15, 0],
-        [rearX + 0.2, tailW * 0.84],
-        [rearX + 1.85, tailW * 0.96],
-        [rearX + 2.35, tailW * 0.9],
-        [rearX + 0.9, 0],
-        [rearX + 2.35, -tailW * 0.9],
+        [rearX + 0.15, tailW * 0.84],
+        [rearX + 1.65, tailW * 0.96],
+        [rearX + 2.05, tailW * 0.9],
+        [rearX + 0.85, 0],
+        [rearX + 2.05, -tailW * 0.9],
       ],
       chromeGrad,
       deform,
@@ -509,8 +509,9 @@ export function renderNewFrontOptics(
     const style = p.frontLamp;
 
     if (style === 'round_single' || style === 'round_twin' || style === 'bug_eye') {
-      const outerY = hlAnchorY * side;
-      const rad = style === 'round_twin' ? 1.15 : style === 'bug_eye' ? 1.45 : 1.4;
+      const outerYAbs = Math.min(noseW * 0.80, hlAnchorY);
+      const outerY = outerYAbs * side;
+      const rad = style === 'round_twin' ? 1.15 : style === 'bug_eye' ? 1.45 : 1.38;
       const lx = Math.min(frontX - 0.9, hlBaseX - 0.2);
 
       drawDeformedDot(ctx, lx, outerY, rad + 0.35, housingColor, deform, p.chromeTrim ? '#e2e8f0' : '#334155', 0.42);
@@ -520,27 +521,27 @@ export function renderNewFrontOptics(
       }
 
       if (style === 'round_twin') {
-        const innerY = Math.max(halfW * 0.30, hlAnchorY * 0.66) * side;
+        const innerY = Math.min(outerYAbs - 1.15, Math.max(noseW * 0.34, outerYAbs * 0.66)) * side;
         drawDeformedDot(ctx, lx - 0.08, innerY, 0.98, housingColor, deform, p.chromeTrim ? '#cbd5e1' : '#334155', 0.35);
         const innerLit = !broken && (lights.highBeam || lights.headlightsOn);
         drawDeformedDot(ctx, lx - 0.08, innerY, 0.72, innerLit ? palette.core : '#94a3b8', deform);
       }
 
-      const indX = lx - 0.85;
-      const indY = Math.min(noseW * 0.92, hlAnchorY + rad + 0.55) * side;
-      drawRoundedRect(ctx, indX - 0.6, indY - 0.45, 1.2, 0.9, 0.22, amberFill, deform, '#0f172a', 0.28);
+      const indX = lx - 0.95;
+      const indY = Math.min(noseW * 0.94, outerYAbs + rad + 0.25) * side;
+      drawRoundedRect(ctx, indX - 0.55, indY - 0.42, 1.1, 0.84, 0.22, amberFill, deform, '#0f172a', 0.28);
       if (sigInt > 0.35 && !broken) {
-        drawDeformedDot(ctx, indX, indY, 0.3, '#fef08a', deform);
+        drawDeformedDot(ctx, indX, indY, 0.28, '#fef08a', deform);
       }
     } else if (style === 'muscle_hidden' || style === 'muscle_halo') {
-      const inY = hlAnchorY * 0.64;
       const outY = Math.min(noseW * 0.94, hlAnchorY * 1.18);
-      const lx = frontX - 2.1;
+      const inY = Math.min(outY - 1.4, hlAnchorY * 0.64);
+      const lx = frontX - 2.0;
       drawMirroredQuad(
         ctx,
         lx, inY,
-        lx + 1.4, inY,
-        lx + 1.1, outY,
+        lx + 1.35, inY,
+        lx + 1.05, outY,
         lx - 0.4, outY,
         side,
         '#090d14',
@@ -551,32 +552,32 @@ export function renderNewFrontOptics(
       if (!broken) {
         for (const frac of [0.3, 0.7]) {
           const ly = (inY + (outY - inY) * frac) * side;
-          drawDeformedDot(ctx, lx + 0.55, ly, 0.72, mainActive ? palette.beam : '#64748b', deform);
+          drawDeformedDot(ctx, lx + 0.52, ly, 0.70, mainActive ? palette.beam : '#64748b', deform);
           if (style === 'muscle_halo' && (mainActive || drlActive)) {
-            const [hx, hy] = deform(lx + 0.55, ly);
+            const [hx, hy] = deform(lx + 0.52, ly);
             ctx.strokeStyle = palette.drl;
             ctx.lineWidth = 0.35;
             ctx.beginPath();
-            ctx.arc(hx, hy, 0.82, 0, Math.PI * 2);
+            ctx.arc(hx, hy, 0.80, 0, Math.PI * 2);
             ctx.stroke();
           }
-          if (mainActive) drawDeformedDot(ctx, lx + 0.6, ly, 0.35, palette.core, deform);
+          if (mainActive) drawDeformedDot(ctx, lx + 0.57, ly, 0.34, palette.core, deform);
         }
-        drawRoundedRect(ctx, lx - 0.4, outY * side - 0.45, 1.1, 0.9, 0.2, amberFill, deform);
+        drawRoundedRect(ctx, lx - 0.35, outY * side - 0.42, 1.05, 0.84, 0.2, amberFill, deform);
       }
     } else if (style === 'c_clamp') {
-      const inY = hlAnchorY * 0.74;
-      const outY = Math.min(halfW * 0.93, hlAnchorY * 1.14);
-      const lx = frontX - 2.3;
-      drawMirroredQuad(ctx, lx, inY, lx + 1.6, inY, lx + 1.3, outY, lx - 0.5, outY, side, housingColor, deform, '#475569', 0.35);
+      const outY = Math.min(noseW * 0.94, hlAnchorY * 1.14);
+      const inY = Math.min(outY - 1.2, hlAnchorY * 0.72);
+      const lx = frontX - 2.1;
+      drawMirroredQuad(ctx, lx, inY, lx + 1.45, inY, lx + 1.15, outY, lx - 0.45, outY, side, housingColor, deform, '#475569', 0.35);
       if (!broken) {
         const drlCol = sigInt > 0.2 ? amberFill : drlActive ? '#f8fafc' : '#94a3b8';
         strokePoly(
           ctx,
           [
-            [lx + 0.4, inY * side],
-            [lx + 1.35, inY * side],
-            [lx + 1.1, outY * side],
+            [lx + 0.35, inY * side],
+            [lx + 1.25, inY * side],
+            [lx + 1.0, outY * side],
             [lx + 0.1, outY * side],
           ],
           drlCol,
@@ -584,19 +585,19 @@ export function renderNewFrontOptics(
           deform
         );
         const cy = ((inY + outY) * 0.5) * side;
-        drawDeformedDot(ctx, lx + 0.85, cy, 0.58, mainActive ? palette.beam : '#64748b', deform);
-        if (mainActive) drawDeformedDot(ctx, lx + 0.95, cy, 0.28, palette.core, deform);
+        drawDeformedDot(ctx, lx + 0.78, cy, 0.56, mainActive ? palette.beam : '#64748b', deform);
+        if (mainActive) drawDeformedDot(ctx, lx + 0.88, cy, 0.27, palette.core, deform);
       }
     } else if (style === 'split_drl' || style === 'razor_blade' || style === 'slit_modern') {
-      const inY = hlAnchorY * 0.68;
-      const outY = Math.min(halfW * 0.92, hlAnchorY * 1.16);
-      const lx = frontX - 2.4;
+      const outY = Math.min(noseW * 0.94, hlAnchorY * 1.16);
+      const inY = Math.min(outY - 1.3, hlAnchorY * 0.68);
+      const lx = frontX - 2.1;
       drawMirroredQuad(
         ctx,
-        lx + 0.2, inY,
-        lx + 1.5, inY,
-        lx + 0.9, outY,
-        lx - 1.0, outY,
+        lx + 0.15, inY,
+        lx + 1.4, inY,
+        lx + 0.85, outY,
+        lx - 0.8, outY,
         side,
         housingColor,
         deform,
@@ -605,30 +606,30 @@ export function renderNewFrontOptics(
       );
       if (!broken) {
         if (sigInt > 0.05 && oc.turnType === 'dynamic_sequential_led') {
-          renderSequentialStrip(ctx, lx + 0.95, (inY + 0.2) * side, lx + 0.1, (outY - 0.1) * side, 4, oc.turnSweep, deform);
+          renderSequentialStrip(ctx, lx + 0.9, (inY + 0.2) * side, lx + 0.1, (outY - 0.1) * side, 4, oc.turnSweep, deform);
         } else {
           const browCol = sigInt > 0.1 ? amberFill : drlActive ? palette.drl : '#94a3b8';
-          strokePoly(ctx, [[lx + 1.0, (inY + 0.2) * side], [lx + 0.2, (outY - 0.15) * side]], browCol, 0.62, deform);
+          strokePoly(ctx, [[lx + 0.95, (inY + 0.2) * side], [lx + 0.2, (outY - 0.15) * side]], browCol, 0.62, deform);
         }
         const py = ((inY + outY) * 0.48) * side;
-        drawDeformedDot(ctx, lx + 0.45, py, 0.52, mainActive ? palette.beam : '#64748b', deform);
+        drawDeformedDot(ctx, lx + 0.42, py, 0.50, mainActive ? palette.beam : '#64748b', deform);
         if (mainActive) {
-          drawDeformedDot(ctx, lx + 0.5, py, 0.26, palette.core, deform);
-          drawDeformedDot(ctx, lx + 0.15, ((inY + outY) * 0.56) * side, 0.35, palette.core, deform);
+          drawDeformedDot(ctx, lx + 0.48, py, 0.25, palette.core, deform);
+          drawDeformedDot(ctx, lx + 0.15, ((inY + outY) * 0.56) * side, 0.34, palette.core, deform);
         }
       }
     } else {
       const isModern = style === 'swept_led' || style === 'matrix_lux';
-      const inY = hlAnchorY * 0.68;
-      const outY = Math.min(halfW * 0.93, hlAnchorY * 1.15);
-      const lx = frontX - 2.35;
-      const sweep = isModern ? 1.55 : 0.75;
+      const outY = Math.min(noseW * 0.94, hlAnchorY * 1.15);
+      const inY = Math.min(outY - 1.3, hlAnchorY * 0.68);
+      const lx = frontX - 2.1;
+      const sweep = isModern ? 1.35 : 0.7;
 
       drawMirroredQuad(
         ctx,
         lx, inY,
-        lx + 1.6, inY,
-        lx + 1.15, outY,
+        lx + 1.45, inY,
+        lx + 1.05, outY,
         lx - sweep, outY,
         side,
         housingColor,
@@ -643,8 +644,8 @@ export function renderNewFrontOptics(
         drawMirroredQuad(
           ctx,
           lx + 0.15, inY + 0.15,
-          lx + 1.4, inY + 0.15,
-          lx + 1.05, mainEnd,
+          lx + 1.28, inY + 0.15,
+          lx + 0.95, mainEnd,
           lx - sweep * 0.45, mainEnd,
           side,
           mainFill,
@@ -652,56 +653,59 @@ export function renderNewFrontOptics(
         );
         const p1Y = (inY + span * 0.24) * side;
         const p2Y = (inY + span * 0.52) * side;
-        drawDeformedDot(ctx, lx + 0.65, p1Y, 0.42, mainActive ? palette.core : '#475569', deform);
-        drawDeformedDot(ctx, lx + 0.55, p2Y, 0.48, mainActive ? palette.beam : '#64748b', deform);
-        if (mainActive) drawDeformedDot(ctx, lx + 0.58, p2Y, 0.24, palette.core, deform);
+        drawDeformedDot(ctx, lx + 0.60, p1Y, 0.40, mainActive ? palette.core : '#475569', deform);
+        drawDeformedDot(ctx, lx + 0.50, p2Y, 0.46, mainActive ? palette.beam : '#64748b', deform);
+        if (mainActive) drawDeformedDot(ctx, lx + 0.54, p2Y, 0.23, palette.core, deform);
 
         if (isModern && (drlActive || mainActive)) {
-          strokePoly(ctx, [[lx + 1.38, (inY + 0.25) * side], [lx + 0.9, (outY - 0.25) * side]], palette.drl, 0.45, deform);
+          strokePoly(ctx, [[lx + 1.26, (inY + 0.25) * side], [lx + 0.85, (outY - 0.25) * side]], palette.drl, 0.45, deform);
         }
 
         if (sigInt > 0.05 && oc.turnType === 'dynamic_sequential_led') {
-          renderSequentialStrip(ctx, lx + 0.7, mainEnd * side, lx - sweep * 0.6, (outY - 0.2) * side, 4, oc.turnSweep, deform);
+          renderSequentialStrip(ctx, lx + 0.65, mainEnd * side, lx - sweep * 0.6, (outY - 0.2) * side, 4, oc.turnSweep, deform);
         } else {
           drawMirroredQuad(
             ctx,
             lx - sweep * 0.45, mainEnd,
-            lx + 1.05, mainEnd,
-            lx + 0.9, outY - 0.12,
+            lx + 0.95, mainEnd,
+            lx + 0.82, outY - 0.12,
             lx - sweep * 0.85, outY - 0.12,
             side,
             amberFill,
             deform
           );
           if (sigInt > 0.35) {
-            drawDeformedDot(ctx, lx + 0.15, ((mainEnd + outY) * 0.5) * side, 0.3, '#fef08a', deform);
+            drawDeformedDot(ctx, lx + 0.15, ((mainEnd + outY) * 0.5) * side, 0.28, '#fef08a', deform);
           }
         }
       }
     }
 
     if (p.hasFogLights) {
-      const fx = frontX - 0.85;
-      const fy = (hlAnchorY * 0.85) * side;
+      const fx = frontX - 0.82;
+      const fy = Math.min(noseW * 0.84, hlAnchorY * 0.84) * side;
       const fogLit = !broken && lights.frontFogOn;
-      drawRoundedRect(ctx, fx - 0.42, fy - 0.6, 0.84, 1.2, 0.24, broken ? '#0f172a' : fogLit ? '#fef9c3' : '#263142', deform, '#090d14', 0.28);
+      drawRoundedRect(ctx, fx - 0.40, fy - 0.56, 0.80, 1.12, 0.24, broken ? '#0f172a' : fogLit ? '#fef9c3' : '#263142', deform, '#090d14', 0.28);
       if (fogLit) {
-        drawDeformedDot(ctx, fx, fy, 0.32, '#ffffff', deform);
+        drawDeformedDot(ctx, fx, fy, 0.30, '#ffffff', deform);
       }
     }
   }
 
   if (p.hoodTopIndicators) {
+    const hoodBackX = halfL * p.wsFrontFrac;
+    const indX = Math.min(frontX - 2.3, hoodBackX + (frontX - hoodBackX) * 0.68);
+    const indYAbs = Math.min(noseW * 0.90, halfW * 0.74);
     for (const side of [-1, 1] as const) {
       const isLeft = side < 0;
       const sigInt = isLeft ? oc.turnIntensityLeft : oc.turnIntensityRight;
       const col = sigInt > 0.1 ? '#f59e0b' : '#b45309';
-      drawRoundedRect(ctx, frontX - 4.4, halfW * 0.84 * side - 0.45, 1.15, 0.9, 0.2, col, deform, '#0f172a', 0.28);
+      drawRoundedRect(ctx, indX - 0.55, indYAbs * side - 0.42, 1.1, 0.84, 0.2, col, deform, '#0f172a', 0.28);
     }
   }
 
   if (entry.meta.type === 'nv_hatch_montclair_lio' && (lights.positionOn || lights.headlightsOn)) {
-    strokePoly(ctx, [[frontX - 1.5, -hlAnchorY * 0.45], [frontX - 1.5, hlAnchorY * 0.45]], '#e0f2fe', 0.38, deform);
+    strokePoly(ctx, [[frontX - 1.4, -Math.min(noseW * 0.45, hlAnchorY * 0.45)], [frontX - 1.4, Math.min(noseW * 0.45, hlAnchorY * 0.45)]], '#e0f2fe', 0.38, deform);
   }
 }
 
@@ -745,8 +749,8 @@ export function renderNewRearOptics(
     const style = p.rearLamp;
 
     if (style === 'quad_sport' || style === 'classic_round_pair') {
-      const outY = Math.min(tailW * 0.9, tlAnchorY * 1.12);
-      const inY = tlAnchorY * 0.68;
+      const outY = Math.min(tailW * 0.90, tlAnchorY * 1.12);
+      const inY = Math.min(outY - 1.2, tlAnchorY * 0.68);
       drawRoundedRect(ctx, rx - 0.15, Math.min(outY, inY) * side - 1.1, 1.4, Math.abs(outY - inY) + 2.2, 0.35, '#0c1018', deform);
       const ox = rx + 0.55;
       drawDeformedDot(ctx, ox, outY * side, 0.72, sigInt > 0.25 ? amberCol : rubyMain, deform, p.chromeTrim ? '#cbd5e1' : '#334155', 0.28);
@@ -758,8 +762,8 @@ export function renderNewRearOptics(
         drawDeformedDot(ctx, ox, inY * side, 0.3, lights.reversing ? '#e0f2fe' : rubyCore, deform);
       }
     } else if (style === 'muscle_triple') {
-      const inY = tlAnchorY * 0.52;
-      const outY = Math.min(tailW * 0.94, tlAnchorY * 1.18);
+      const outY = Math.min(tailW * 0.92, tlAnchorY * 1.18);
+      const inY = Math.min(outY - 1.5, tlAnchorY * 0.52);
       drawMirroredQuad(ctx, rx - 0.1, inY, rx + 1.15, inY, rx + 1.15, outY, rx - 0.1, outY, side, '#090d14', deform, '#cbd5e1', 0.35);
       if (!broken) {
         const span = outY - inY - 0.45;
@@ -774,7 +778,7 @@ export function renderNewRearOptics(
         }
       }
     } else if (style === 'truck_vert' || style === 'classic_vert' || style === 'micro_pod') {
-      const ly = Math.min(tailW * 0.9, tlAnchorY * 1.12) * side;
+      const ly = Math.min(tailW * 0.86, tlAnchorY * 1.10) * side;
       const lenX = style === 'micro_pod' ? 1.55 : 2.1;
       const wY = style === 'micro_pod' ? 1.35 : 1.55;
       drawRoundedRect(ctx, rx - 0.1, ly - wY * 0.5, lenX, wY, 0.35, '#111827', deform, '#334155', 0.28);
@@ -787,8 +791,8 @@ export function renderNewRearOptics(
       }
     } else {
       const isModern = style === 'modern_split_led' || style === 'full_lightbar' || style === 'boomerang_led';
-      const inY = tlAnchorY * (isModern ? 0.58 : 0.68);
-      const outY = Math.min(tailW * 0.94, tlAnchorY * 1.18);
+      const outY = Math.min(tailW * 0.92, tlAnchorY * 1.18);
+      const inY = Math.min(outY - 1.3, tlAnchorY * (isModern ? 0.58 : 0.68));
       const wrapX = style === 'boomerang_led' ? 1.8 : isModern ? 1.45 : 0.95;
 
       drawMirroredQuad(
@@ -1187,15 +1191,17 @@ export function renderNewSpoiler(
   if (p.spoiler === 'none') return;
   const rearX = -halfL + rc;
   const accent = p.accentHex || '#dc2626';
+  const deckHalfW = halfW * Math.min(0.76, p.tailWFrac * 0.96);
 
   if (p.spoiler === 'lip' || p.spoiler === 'ducktail') {
     const isDuck = p.spoiler === 'ducktail';
+    const sw = isDuck ? deckHalfW : deckHalfW * 0.94;
     drawRoundedRect(
       ctx,
       rearX + 1.05,
-      -halfW * (isDuck ? 0.76 : 0.72),
+      -sw,
       isDuck ? 1.45 : 1.05,
-      halfW * (isDuck ? 1.52 : 1.44),
+      sw * 2,
       0.3,
       isDuck ? shadePaint(basePaint, 0.06) : '#111827',
       deform,
@@ -1222,7 +1228,7 @@ export function renderNewSpoiler(
       drawRoundedRect(ctx, wx - 0.65, wingW * side - 0.42, 2.8, 0.84, 0.2, shadePaint(basePaint, 0.06), deform, '#090d14', 0.35);
     }
   } else if (p.spoiler === 'muscle_pedestal') {
-    drawRoundedRect(ctx, rearX + 1.4, -halfW * 0.78, 1.65, halfW * 1.56, 0.25, '#111827', deform, '#334155', 0.4);
+    drawRoundedRect(ctx, rearX + 1.4, -deckHalfW, 1.65, deckHalfW * 2, 0.25, '#111827', deform, '#334155', 0.4);
   }
 }
 
@@ -1270,21 +1276,23 @@ export function renderNewChassisHardware(
   }
 
   if (p.runningBoards || p.bodyClass === 'box4x4' || p.bodyClass === 'pickup' || (p.bodyClass === 'suv' && p.chromeTrim)) {
-    const rbFront = halfL * 0.34;
-    const rbRear = p.bodyClass === 'pickup' ? -halfL * 0.16 : -halfL * 0.38;
-    for (const side of [-1, 1] as const) {
-      drawRoundedRect(
-        ctx,
-        rbRear,
-        side < 0 ? -halfW - 0.8 : halfW - 0.2,
-        rbFront - rbRear,
-        1.0,
-        0.25,
-        '#1f2937',
-        deform,
-        p.chromeTrim ? '#cbd5e1' : '#0f172a',
-        0.35
-      );
+    const rbFront = Math.min(halfL * p.wsFrontFrac - 0.6, halfL * 0.34);
+    const rbRear = Math.max(-halfL * 0.40, p.bodyClass === 'pickup' ? halfL * p.rearGlassFrac : -halfL * 0.36);
+    if (rbFront - rbRear > 2.5) {
+      for (const side of [-1, 1] as const) {
+        drawRoundedRect(
+          ctx,
+          rbRear,
+          side < 0 ? -halfW - 0.8 : halfW - 0.2,
+          rbFront - rbRear,
+          1.0,
+          0.25,
+          '#1f2937',
+          deform,
+          p.chromeTrim ? '#cbd5e1' : '#0f172a',
+          0.35
+        );
+      }
     }
   }
 
@@ -1295,7 +1303,7 @@ export function renderNewChassisHardware(
   }
 
   if (p.bullbar) {
-    const barW = halfW * 0.64;
+    const barW = halfW * Math.min(0.64, p.noseWFrac * 0.72);
     drawRoundedRect(ctx, frontX - 0.2, -barW, 1.3, barW * 2, 0.3, '#111827', deform, '#334155', 0.4);
     for (const side of [-1, 1] as const) {
       drawRoundedRect(ctx, frontX - 0.55, barW * 0.68 * side - 0.5, 1.8, 1.0, 0.2, '#1f2937', deform, '#090d14', 0.32);
@@ -1319,10 +1327,10 @@ export function renderNewChassisHardware(
   }
 
   if (p.spareOnTailgate) {
-    const spareW = 3.05;
-    const spareD = 2.0;
+    const spareW = 2.65;
+    const spareD = 1.75;
     const isHardCover = p.roof === 'rails' || p.chromeTrim;
-    const spareX = rearX - spareD + 0.8;
+    const spareX = rearX - spareD + 0.75;
     drawRoundedRect(
       ctx,
       spareX,
@@ -1341,7 +1349,7 @@ export function renderNewChassisHardware(
       }
     } else {
       strokePoly(ctx, [[spareX + 0.45, -spareW + 0.6], [spareX + 0.45, spareW - 0.6]], 'rgba(226,232,240,0.68)', 0.55, deform);
-      drawRoundedRect(ctx, spareX + 0.62, -1.2, 0.72, 2.4, 0.2, '#334155', deform);
+      drawRoundedRect(ctx, spareX + 0.62, -1.05, 0.65, 2.1, 0.2, '#334155', deform);
     }
   }
 }

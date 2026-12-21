@@ -19,7 +19,275 @@ import type {
   VehicleOpticsMounts,
 } from '../vehicleMasterRegistry';
 import { NEW_PASSENGER_VEHICLES } from './passengerSpecs';
-import type { NewVehicleEntry } from './types';
+import type { NewPassengerVisualSpec, NewVehicleEntry } from './types';
+
+function clampVal(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+/**
+ * Shared 16-point silhouette builder used by softbody physics (`vehicleArchetypes.ts`)
+ * and top-down visual rendering (`passengerRenderer.ts`) so every bodyClass + era
+ * reads distinctly and matches Flatbody proportions.
+ */
+export function buildNewPassengerBodyPolygon(
+  p: NewPassengerVisualSpec,
+  halfL: number,
+  halfW: number,
+  fc: number,
+  rc: number,
+  ld = 0,
+  rd = 0,
+  fld = 0,
+  frd = 0,
+  rld = 0,
+  rrd = 0
+): { x: number; y: number }[] {
+  const bc = p.bodyClass;
+  const sideW = halfW;
+  const waistW = sideW * (1 - clampVal(p.waistPinch ?? 0, 0, 0.08));
+  const flare = p.fenderFlare ?? 0;
+
+  if (bc === 'micro' && p.rearEngine) {
+    // Rear-engine classic bubble (ZAZ-965 / Fiat 500 silhouette): narrow rounded nose, puffed rear engine haunches
+    const noseW = sideW * clampVal(p.noseWFrac, 0.70, 0.80);
+    const tailW = sideW * clampVal(p.tailWFrac, 0.62, 0.72);
+    return [
+      { x: halfL - fc + 0.25, y: 0 },
+      { x: halfL - fc - 1.15, y: noseW },
+      { x: halfL - frd - 2.3, y: sideW * 0.92 - frd * 0.35 },
+      { x: halfL * 0.38, y: sideW * 0.96 - rd * 0.35 },
+      { x: 0, y: sideW * 0.98 - rd * 0.35 },
+      { x: -halfL * 0.44, y: sideW * 1.02 - rd * 0.35 },
+      { x: -halfL + rrd + 1.25, y: sideW * 0.94 - rrd * 0.35 },
+      { x: -halfL + rc + 0.45, y: tailW },
+      { x: -halfL + rc, y: 0 },
+      { x: -halfL + rc + 0.45, y: -tailW },
+      { x: -halfL + rld + 1.25, y: -sideW * 0.94 + rld * 0.35 },
+      { x: -halfL * 0.44, y: -sideW * 1.02 + ld * 0.35 },
+      { x: 0, y: -sideW * 0.98 + ld * 0.35 },
+      { x: halfL * 0.38, y: -sideW * 0.96 + ld * 0.35 },
+      { x: halfL - fld - 2.3, y: -sideW * 0.92 + fld * 0.35 },
+      { x: halfL - fc - 1.15, y: -noseW },
+    ];
+  }
+
+  if (bc === 'micro') {
+    // Urban / Kei city microcar (Matiz / Oka / Fortwo): stubby upright nose, broad square cabin flanks
+    const noseW = sideW * clampVal(p.noseWFrac, 0.76, 0.86);
+    const tailW = sideW * clampVal(p.tailWFrac, 0.60, 0.72);
+    return [
+      { x: halfL - fc, y: 0 },
+      { x: halfL - fc - 0.7, y: noseW },
+      { x: halfL - frd - 1.7, y: sideW - frd * 0.35 },
+      { x: halfL * 0.42, y: sideW - rd * 0.35 },
+      { x: 0, y: sideW - rd * 0.35 },
+      { x: -halfL * 0.52, y: sideW - rd * 0.35 },
+      { x: -halfL + rrd + 0.8, y: sideW * 0.95 - rrd * 0.35 },
+      { x: -halfL + rc + 0.25, y: tailW },
+      { x: -halfL + rc, y: 0 },
+      { x: -halfL + rc + 0.25, y: -tailW },
+      { x: -halfL + rld + 0.8, y: -sideW * 0.95 + rld * 0.35 },
+      { x: -halfL * 0.52, y: -sideW + ld * 0.35 },
+      { x: 0, y: -sideW + ld * 0.35 },
+      { x: halfL * 0.42, y: -sideW + ld * 0.35 },
+      { x: halfL - fld - 1.7, y: -sideW + fld * 0.35 },
+      { x: halfL - fc - 0.7, y: -noseW },
+    ];
+  }
+
+  if (bc === 'supercar') {
+    // Low wedge nose, swept fenders, air-intake waist tuck, wide muscular rear haunches
+    const noseW = sideW * clampVal(p.noseWFrac, 0.70, 0.78);
+    const tailW = sideW * clampVal(p.tailWFrac, 0.58, 0.68);
+    return [
+      { x: halfL - fc + 0.5, y: 0 },
+      { x: halfL - fc - 1.8, y: noseW },
+      { x: halfL - frd - 3.2, y: sideW * 0.94 - frd * 0.35 },
+      { x: halfL * 0.30, y: Math.min(sideW * 0.96, waistW * 0.96) - rd * 0.35 },
+      { x: 0, y: Math.min(sideW * 0.96, waistW * 0.96) - rd * 0.35 },
+      { x: -halfL * 0.45, y: sideW * (1.04 + flare * 0.15) - rd * 0.35 },
+      { x: -halfL + rrd + 1.0, y: sideW * 0.98 - rrd * 0.35 },
+      { x: -halfL + rc + 0.3, y: tailW },
+      { x: -halfL + rc, y: 0 },
+      { x: -halfL + rc + 0.3, y: -tailW },
+      { x: -halfL + rld + 1.0, y: -sideW * 0.98 + rld * 0.35 },
+      { x: -halfL * 0.45, y: -sideW * (1.04 + flare * 0.15) + ld * 0.35 },
+      { x: 0, y: -Math.min(sideW * 0.96, waistW * 0.96) + ld * 0.35 },
+      { x: halfL * 0.30, y: -Math.min(sideW * 0.96, waistW * 0.96) + ld * 0.35 },
+      { x: halfL - fld - 3.2, y: -sideW * 0.94 + fld * 0.35 },
+      { x: halfL - fc - 1.8, y: -noseW },
+    ];
+  }
+
+  if (bc === 'muscle') {
+    // Broad square bluff nose, straight flanks, flared rear quarter haunches
+    const noseW = sideW * clampVal(p.noseWFrac, 0.86, 0.92);
+    const tailW = sideW * clampVal(p.tailWFrac, 0.56, 0.66);
+    return [
+      { x: halfL - fc, y: 0 },
+      { x: halfL - fc - 0.25, y: noseW },
+      { x: halfL - frd - 2.0, y: sideW - frd * 0.35 },
+      { x: halfL * 0.40, y: sideW - rd * 0.35 },
+      { x: 0, y: waistW - rd * 0.35 },
+      { x: -halfL * 0.45, y: sideW * (1.02 + flare * 0.15) - rd * 0.35 },
+      { x: -halfL + rrd + 0.8, y: sideW * 0.96 - rrd * 0.35 },
+      { x: -halfL + rc + 0.2, y: tailW },
+      { x: -halfL + rc, y: 0 },
+      { x: -halfL + rc + 0.2, y: -tailW },
+      { x: -halfL + rld + 0.8, y: -sideW * 0.96 + rld * 0.35 },
+      { x: -halfL * 0.45, y: -sideW * (1.02 + flare * 0.15) + ld * 0.35 },
+      { x: 0, y: -waistW + ld * 0.35 },
+      { x: halfL * 0.40, y: -sideW + ld * 0.35 },
+      { x: halfL - fld - 2.0, y: -sideW + fld * 0.35 },
+      { x: halfL - fc - 0.25, y: -noseW },
+    ];
+  }
+
+  if (bc === 'coupe') {
+    // GT coupe: sculpted tapered nose, sleek front shoulders, subtle waist tuck, muscular rear hips
+    const noseW = sideW * clampVal(p.noseWFrac, 0.74, 0.82);
+    const tailW = sideW * clampVal(p.tailWFrac, 0.58, 0.66);
+    return [
+      { x: halfL - fc + 0.2, y: 0 },
+      { x: halfL - fc - 1.15, y: noseW },
+      { x: halfL - frd - 2.6, y: sideW * 0.97 - frd * 0.35 },
+      { x: halfL * 0.38, y: waistW * 0.98 - rd * 0.35 },
+      { x: 0, y: waistW * 0.98 - rd * 0.35 },
+      { x: -halfL * 0.45, y: sideW * (1.01 + flare * 0.12) - rd * 0.35 },
+      { x: -halfL + rrd + 1.0, y: sideW * 0.93 - rrd * 0.35 },
+      { x: -halfL + rc + 0.35, y: tailW },
+      { x: -halfL + rc, y: 0 },
+      { x: -halfL + rc + 0.35, y: -tailW },
+      { x: -halfL + rld + 1.0, y: -sideW * 0.93 + rld * 0.35 },
+      { x: -halfL * 0.45, y: -sideW * (1.01 + flare * 0.12) + ld * 0.35 },
+      { x: 0, y: -waistW * 0.98 + ld * 0.35 },
+      { x: halfL * 0.38, y: -waistW * 0.98 + ld * 0.35 },
+      { x: halfL - fld - 2.6, y: -sideW * 0.97 + fld * 0.35 },
+      { x: halfL - fc - 1.15, y: -noseW },
+    ];
+  }
+
+  if (bc === 'box4x4') {
+    // Rugged boxy 4x4: strictly flat square front & flat square tail
+    const noseW = sideW * clampVal(p.noseWFrac, 0.90, 0.96);
+    const tailW = sideW * clampVal(p.tailWFrac, 0.54, 0.64);
+    return [
+      { x: halfL - fc, y: 0 },
+      { x: halfL - fc - 0.15, y: noseW },
+      { x: halfL - frd - 1.5, y: sideW - frd * 0.35 },
+      { x: halfL * 0.50, y: sideW - rd * 0.35 },
+      { x: 0, y: sideW - rd },
+      { x: -halfL * 0.50, y: sideW - rd * 0.35 },
+      { x: -halfL + rrd + 0.45, y: sideW * 0.98 - rrd * 0.35 },
+      { x: -halfL + rc + 0.15, y: tailW },
+      { x: -halfL + rc, y: 0 },
+      { x: -halfL + rc + 0.15, y: -tailW },
+      { x: -halfL + rld + 0.45, y: -sideW * 0.98 + rld * 0.35 },
+      { x: -halfL * 0.50, y: -sideW + ld * 0.35 },
+      { x: 0, y: -sideW + ld },
+      { x: halfL * 0.50, y: -sideW + ld * 0.35 },
+      { x: halfL - fld - 1.5, y: -sideW + fld * 0.35 },
+      { x: halfL - fc - 0.15, y: -noseW },
+    ];
+  }
+
+  if (bc === 'pickup') {
+    // Pickup truck: bluff truck nose, cab flanks, stepped/flared rear bed (dually hips when p.dually)
+    const bedFlareW = p.dually ? sideW + 2.0 : sideW + flare * 0.25;
+    const noseW = sideW * clampVal(p.noseWFrac, 0.84, 0.91);
+    const tailW = sideW * clampVal(p.tailWFrac, 0.66, 0.74);
+    return [
+      { x: halfL - fc, y: 0 },
+      { x: halfL - fc - 0.5, y: noseW },
+      { x: halfL - frd - 2.0, y: sideW - frd * 0.35 },
+      { x: halfL * 0.35, y: sideW - rd * 0.35 },
+      { x: 0, y: sideW - rd * 0.35 },
+      { x: -halfL * 0.55, y: bedFlareW - rd * 0.35 },
+      { x: -halfL + rrd + 0.6, y: bedFlareW * 0.96 - rrd * 0.35 },
+      { x: -halfL + rc + 0.1, y: tailW },
+      { x: -halfL + rc, y: 0 },
+      { x: -halfL + rc + 0.1, y: -tailW },
+      { x: -halfL + rld + 0.6, y: -bedFlareW * 0.96 + rld * 0.35 },
+      { x: -halfL * 0.55, y: -bedFlareW + ld * 0.35 },
+      { x: 0, y: -sideW + ld * 0.35 },
+      { x: halfL * 0.35, y: -sideW + ld * 0.35 },
+      { x: halfL - fld - 2.0, y: -sideW + fld * 0.35 },
+      { x: halfL - fc - 0.5, y: -noseW },
+    ];
+  }
+
+  if (bc === 'wagon' || bc === 'suv') {
+    // 2-Box Estate / Utility SUV: parallel straight flanks down to square cargo tailgate
+    const noseW = sideW * clampVal(p.noseWFrac, 0.78, 0.88);
+    const tailW = sideW * clampVal(p.tailWFrac, 0.64, 0.74);
+    return [
+      { x: halfL - fc, y: 0 },
+      { x: halfL - fc - 0.75, y: noseW },
+      { x: halfL - frd - 1.9, y: sideW - frd * 0.35 },
+      { x: halfL * 0.45, y: sideW - rd * 0.35 },
+      { x: 0, y: sideW - rd * 0.35 },
+      { x: -halfL * 0.50, y: sideW - rd * 0.35 },
+      { x: -halfL + rrd + 0.8, y: sideW * 0.97 - rrd * 0.35 },
+      { x: -halfL + rc + 0.2, y: tailW },
+      { x: -halfL + rc, y: 0 },
+      { x: -halfL + rc + 0.2, y: -tailW },
+      { x: -halfL + rld + 0.8, y: -sideW * 0.97 + rld * 0.35 },
+      { x: -halfL * 0.50, y: -sideW + ld * 0.35 },
+      { x: 0, y: -sideW + ld * 0.35 },
+      { x: halfL * 0.45, y: -sideW + ld * 0.35 },
+      { x: halfL - fld - 1.9, y: -sideW + fld * 0.35 },
+      { x: halfL - fc - 0.75, y: -noseW },
+    ];
+  }
+
+  if (bc === 'hatch' || bc === 'crossover') {
+    // Compact 2-box Hatch / Crossover: clean straight flanks, distinctly tapered rear corners
+    const noseW = sideW * clampVal(p.noseWFrac, 0.75, 0.84);
+    const tailW = sideW * clampVal(p.tailWFrac, 0.56, 0.66);
+    return [
+      { x: halfL - fc, y: 0 },
+      { x: halfL - fc - 0.8, y: noseW },
+      { x: halfL - frd - 2.0, y: sideW - frd * 0.35 },
+      { x: halfL * 0.45, y: sideW - rd * 0.35 },
+      { x: 0, y: sideW - rd * 0.35 },
+      { x: -halfL * 0.45, y: sideW - rd * 0.35 },
+      { x: -halfL + rrd + 1.2, y: sideW * 0.92 - rrd * 0.35 },
+      { x: -halfL + rc + 0.4, y: tailW },
+      { x: -halfL + rc, y: 0 },
+      { x: -halfL + rc + 0.4, y: -tailW },
+      { x: -halfL + rld + 1.2, y: -sideW * 0.92 + rld * 0.35 },
+      { x: -halfL * 0.45, y: -sideW + ld * 0.35 },
+      { x: 0, y: -sideW + ld * 0.35 },
+      { x: halfL * 0.45, y: -sideW + ld * 0.35 },
+      { x: halfL - fld - 2.0, y: -sideW + fld * 0.35 },
+      { x: halfL - fc - 0.8, y: -noseW },
+    ];
+  }
+
+  // Default: SEDAN & LIFTBACK (3-Box Notchback: tapered front corners, parallel doors, stepped rear deck)
+  const noseW = sideW * clampVal(p.noseWFrac, 0.76, 0.86);
+  const tailW = sideW * clampVal(p.tailWFrac, 0.58, 0.68);
+  const rearCornerW = bc === 'liftback' ? sideW * 0.91 : sideW * 0.95;
+  return [
+    { x: halfL - fc, y: 0 },
+    { x: halfL - fc - 0.8, y: noseW },
+    { x: halfL - frd - 2.0, y: sideW - frd * 0.35 },
+    { x: halfL * 0.45, y: sideW - rd * 0.35 },
+    { x: 0, y: sideW - rd * 0.35 },
+    { x: -halfL * 0.45, y: sideW - rd * 0.35 },
+    { x: -halfL + rrd + 1.2, y: rearCornerW - rrd * 0.35 },
+    { x: -halfL + rc + 0.4, y: tailW },
+    { x: -halfL + rc, y: 0 },
+    { x: -halfL + rc + 0.4, y: -tailW },
+    { x: -halfL + rld + 1.2, y: -rearCornerW + rld * 0.35 },
+    { x: -halfL * 0.45, y: -sideW + ld * 0.35 },
+    { x: 0, y: -sideW + ld * 0.35 },
+    { x: halfL * 0.45, y: -sideW + ld * 0.35 },
+    { x: halfL - fld - 2.0, y: -sideW + fld * 0.35 },
+    { x: halfL - fc - 0.8, y: -noseW },
+  ];
+}
 
 export const ALL_NEW_FICTIONAL_VEHICLES: NewVehicleEntry[] = [
   ...NEW_PASSENGER_VEHICLES,
@@ -83,17 +351,17 @@ export function getNewVehicleEngineBayLayoutPure(
   const rearGlassX = halfL * p.rearGlassFrac;
 
   if (zone === 'mid_rear') {
-    const bayRearX = Math.max(tailX + 2.5, rearGlassX - 10.5);
-    const bayFrontX = Math.min(rearGlassX - 0.5, bayRearX + 12.0);
-    const hw = halfW * 0.54;
+    const bayFrontX = rearGlassX - 0.2;
+    const bayRearX = Math.max(tailX + 2.6, Math.min(bayFrontX - 4.0, rearGlassX - 9.5));
+    const hw = halfW * 0.50;
     return {
       zone: 'mid_rear',
       bayX1: bayRearX,
       bayX2: bayFrontX,
       bayHalfW: hw,
-      hoodX1: bayRearX - 0.6,
-      hoodX2: bayFrontX + 0.6,
-      hoodHalfW: hw + 0.5,
+      hoodX1: bayRearX - 0.4,
+      hoodX2: bayFrontX + 0.2,
+      hoodHalfW: hw + 0.4,
       hingeSide: p.hingeSide ?? 'front',
       isTransparentCover: !!p.isTransparentCover,
       isNarrowTractorBonnet: false,
@@ -103,9 +371,9 @@ export function getNewVehicleEngineBayLayoutPure(
   }
 
   if (zone === 'rear') {
-    const x1 = tailX + 1.8;
-    const x2 = Math.min(rearGlassX - 0.6, x1 + 10.5);
-    const hw = halfW * 0.62;
+    const x1 = tailX + 1.9;
+    const x2 = Math.max(x1 + 3.2, rearGlassX - 0.4);
+    const hw = halfW * 0.60;
     return {
       zone: 'rear',
       bayX1: x1 + 0.4,
@@ -122,14 +390,18 @@ export function getNewVehicleEngineBayLayoutPure(
     };
   }
 
-  const hoodX1 = wsFrontX + 0.4;
-  const hoodX2 = Math.max(hoodX1 + 4.5, noseX - 1.6);
-  const hw = halfW * (p.noseWFrac * 0.80);
+  const frontMargin =
+    p.bumper === 'steel_winch' || p.bumper === 'chrome_blade' || p.bumper === 'chrome_step' ? 2.4 : 2.7;
+  const hoodFrontX = Math.max(wsFrontX + 2.2, noseX - frontMargin);
+  const cowlFrontX = wsFrontX + Math.min(1.4, Math.max(0.45, (hoodFrontX - wsFrontX) * 0.16));
+  const hoodX1 = Math.min(hoodFrontX - 1.8, cowlFrontX);
+  const hoodX2 = hoodFrontX;
+  const hw = Math.min(halfW * (p.bodyClass === 'box4x4' ? 0.72 : 0.76), halfW * (p.noseWFrac * 0.85));
   return {
     zone: 'front',
-    bayX1: hoodX1 + 0.5,
-    bayX2: hoodX2 - 0.5,
-    bayHalfW: Math.max(4.5, hw - 0.6),
+    bayX1: hoodX1 + 0.35,
+    bayX2: hoodX2 - 0.4,
+    bayHalfW: Math.max(3.6, hw - 0.6),
     hoodX1,
     hoodX2,
     hoodHalfW: hw,
