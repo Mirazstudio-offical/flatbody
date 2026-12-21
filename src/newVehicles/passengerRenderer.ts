@@ -36,60 +36,12 @@ import {
   renderNewSpoiler,
   renderNewWingMirrors,
 } from './opticsAndDetails';
+import { buildNewPassengerBodyPolygon } from './registryData';
 import type { NewPassengerVisualSpec, NewVehicleEntry } from './types';
 
 function resolveBasePaint(vCtx: VehicleRenderContext, entry: NewVehicleEntry): string {
   const fallback = entry.meta.availableColors[0]?.hex || '#64748b';
   return vCtx.car.color || fallback;
-}
-
-function buildFallbackBodyPoly(
-  halfL: number,
-  halfW: number,
-  fc: number,
-  rc: number,
-  p: NewPassengerVisualSpec
-): { x: number; y: number }[] {
-  const bc = p.bodyClass;
-  const noseW = halfW * Math.min(0.96, Math.max(0.70, p.noseWFrac));
-  const tailW = halfW * Math.min(0.96, Math.max(0.58, p.tailWFrac));
-  const waistW = halfW * (1 - (p.waistPinch ?? 0));
-  const rearHipW = bc === 'pickup' && p.dually
-    ? halfW + 2.0
-    : bc === 'supercar'
-      ? halfW * 1.04
-      : bc === 'muscle'
-        ? halfW * 1.02
-        : bc === 'coupe'
-          ? halfW * 0.99
-          : halfW + (p.fenderFlare ?? 0) * 0.45;
-  const frontShoulderW = Math.max(noseW, halfW * (bc === 'supercar' ? 0.95 : 0.98) + (p.fenderFlare ?? 0) * 0.3);
-  const tailCornerW = bc === 'box4x4' || bc === 'suv' || bc === 'wagon' || bc === 'pickup'
-    ? Math.max(tailW, rearHipW * 0.95)
-    : Math.max(tailW, rearHipW * 0.91);
-  const noseInset = bc === 'box4x4' ? 0.15 : bc === 'supercar' ? 1.8 : 0.85;
-  const tailInset = bc === 'box4x4' || bc === 'wagon' || bc === 'pickup' ? 0.25 : 0.55;
-  const cornerInset = bc === 'supercar' ? 3.2 : bc === 'box4x4' ? 1.5 : 2.1;
-  const rearHipX = bc === 'pickup' ? -halfL * 0.55 : bc === 'wagon' || bc === 'suv' ? -halfL * 0.50 : -halfL * 0.45;
-
-  return [
-    { x: halfL - fc + (bc === 'supercar' ? 0.45 : 0), y: 0 },
-    { x: halfL - fc - noseInset, y: noseW },
-    { x: halfL - cornerInset, y: frontShoulderW },
-    { x: halfL * 0.42, y: waistW },
-    { x: 0, y: waistW },
-    { x: rearHipX, y: rearHipW },
-    { x: -halfL + (bc === 'box4x4' ? 0.45 : 1.0), y: tailCornerW },
-    { x: -halfL + rc + tailInset, y: tailW * 0.72 },
-    { x: -halfL + rc, y: 0 },
-    { x: -halfL + rc + tailInset, y: -tailW * 0.72 },
-    { x: -halfL + (bc === 'box4x4' ? 0.45 : 1.0), y: -tailCornerW },
-    { x: rearHipX, y: -rearHipW },
-    { x: 0, y: -waistW },
-    { x: halfL * 0.42, y: -waistW },
-    { x: halfL - cornerInset, y: -frontShoulderW },
-    { x: halfL - fc - noseInset, y: -noseW },
-  ];
 }
 
 function drawWheelUnit(
@@ -152,29 +104,47 @@ function drawWheelUnit(
 }
 
 export function renderNewPassengerWheels(vCtx: VehicleRenderContext, entry: NewVehicleEntry): void {
-  const { ctx, car, halfL, halfW } = vCtx;
+  const { ctx, car, halfL, halfW, deform } = vCtx;
   const p = entry.passenger;
   if (!p) return;
 
-  const isOffroad = p.tireStyle === 'offroad' || p.tireStyle === 'heavy_dually';
-  const isClassic = p.tireStyle === 'classic_thin';
-  const wbRatio = Math.min(0.84, Math.max(0.45, (car.wheelBase || entry.meta.wheelBase) / Math.max(1, car.length || entry.meta.length)));
-  const frontAxleX = halfL * wbRatio;
-  const rearAxleX = -halfL * wbRatio;
-  const wheelL = p.bodyClass === 'micro' ? 9.5 : isOffroad ? 13.5 : 12.2;
-  const wheelW = p.bodyClass === 'micro' ? 3.8 : isClassic ? 4.2 : isOffroad ? 5.6 : p.bodyClass === 'supercar' ? 5.4 : 4.8;
+  const isDually = !!p.dually;
+  const isMicro = p.bodyClass === 'micro';
+  const isSport =
+    p.bodyClass === 'supercar' ||
+    p.bodyClass === 'coupe' ||
+    p.bodyClass === 'muscle' ||
+    entry.meta.category === 'sport';
+  const isOffroadOrTruck =
+    p.tireStyle === 'offroad' ||
+    p.tireStyle === 'heavy_dually' ||
+    p.bodyClass === 'box4x4' ||
+    p.bodyClass === 'suv' ||
+    p.bodyClass === 'crossover' ||
+    p.bodyClass === 'pickup';
+
+  const wheelL = isDually ? 10.0 : isOffroadOrTruck ? 8.6 : isSport ? 8.0 : isMicro ? 6.6 : 7.6;
+  const wheelW = isDually ? 3.8 : isOffroadOrTruck ? 3.5 : isSport ? 3.4 : isMicro ? 2.5 : 3.0;
+  const frontAxleX = isDually ? halfL * 0.72 : p.bodyClass === 'supercar' ? halfL * 0.68 : halfL * 0.65;
+  const rearAxleX = -halfL * 0.65;
   const tuckedTrackY = halfW - wheelW * 0.55;
   const steer = car.steerAngle || 0;
 
-  drawWheelUnit(ctx, rearAxleX, -tuckedTrackY, wheelL, wheelW, 0, p.tireStyle);
-  drawWheelUnit(ctx, rearAxleX, tuckedTrackY, wheelL, wheelW, 0, p.tireStyle);
-  if (p.dually) {
-    const outerY = halfW + 1.4 - wheelW * 0.45;
-    drawWheelUnit(ctx, rearAxleX, -outerY, wheelL, wheelW * 0.92, 0, 'heavy_dually');
-    drawWheelUnit(ctx, rearAxleX, outerY, wheelL, wheelW * 0.92, 0, 'heavy_dually');
+  const [rlx, rly] = deform(rearAxleX, -tuckedTrackY);
+  const [rrx, rry] = deform(rearAxleX, tuckedTrackY);
+  drawWheelUnit(ctx, rlx, rly, wheelL, wheelW, 0, p.tireStyle);
+  drawWheelUnit(ctx, rrx, rry, wheelL, wheelW, 0, p.tireStyle);
+  if (isDually) {
+    const outerY = halfW + 1.0 - wheelW * 0.45;
+    const [dlx, dly] = deform(rearAxleX, -outerY);
+    const [drx, dry] = deform(rearAxleX, outerY);
+    drawWheelUnit(ctx, dlx, dly, wheelL, wheelW * 0.92, 0, 'heavy_dually');
+    drawWheelUnit(ctx, drx, dry, wheelL, wheelW * 0.92, 0, 'heavy_dually');
   }
-  drawWheelUnit(ctx, frontAxleX, -tuckedTrackY, wheelL, wheelW, steer, p.tireStyle);
-  drawWheelUnit(ctx, frontAxleX, tuckedTrackY, wheelL, wheelW, steer, p.tireStyle);
+  const [flx, fly] = deform(frontAxleX, -tuckedTrackY);
+  const [frx, fry] = deform(frontAxleX, tuckedTrackY);
+  drawWheelUnit(ctx, flx, fly, wheelL, wheelW, steer, p.tireStyle);
+  drawWheelUnit(ctx, frx, fry, wheelL, wheelW, steer, p.tireStyle);
 }
 
 function renderPassengerSurfaceAccents(
@@ -259,14 +229,13 @@ export function renderNewPassengerChassis(
   if (!p) return;
 
   const oc: PassengerOpticsContext = buildPassengerOpticsContext(car, entry, nightAlpha);
-  const effectivePoly = bodyPoly && bodyPoly.length >= 3 ? bodyPoly : buildFallbackBodyPoly(halfL, halfW, fc, rc, p);
+  const effectivePoly = bodyPoly && bodyPoly.length >= 3 ? bodyPoly : buildNewPassengerBodyPolygon(p, halfL, halfW, fc, rc);
   const hoodBayOpen = p.bodyClass !== 'supercar' && !p.rearEngine && !p.midEngine && isVehicleHoodVisualOpenOrBuckled(car);
 
   const basePaint = resolveBasePaint(vCtx, entry);
   const darkPaint = shadePaint(basePaint, -0.34);
   const midDarkPaint = shadePaint(basePaint, -0.14);
   const brightPaint = shadePaint(basePaint, 0.24);
-  const specPaint = shadePaint(basePaint, 0.42);
   const panelSeam = colorLuminance(basePaint) > 0.45 ? 'rgba(15, 23, 42, 0.36)' : 'rgba(2, 6, 23, 0.56)';
   const edgeHighlight = 'rgba(255, 255, 255, 0.22)';
 
@@ -306,10 +275,10 @@ export function renderNewPassengerChassis(
 
   renderPassengerSurfaceAccents(ctx, entry, p, halfL, halfW, frontX, rearX, hoodBackX, rearDeckStartX, basePaint, deform);
 
-  const wbRatio = Math.min(0.84, Math.max(0.45, (car.wheelBase || entry.meta.wheelBase) / Math.max(1, car.length || entry.meta.length)));
-  const frontAxleX = halfL * wbRatio;
-  const rearAxleX = -halfL * wbRatio;
-  const archHalfL = p.bodyClass === 'micro' ? 5.6 : 7.6;
+  const isDually = !!p.dually;
+  const frontAxleX = isDually ? halfL * 0.72 : p.bodyClass === 'supercar' ? halfL * 0.68 : halfL * 0.65;
+  const rearAxleX = -halfL * 0.65;
+  const archHalfL = p.bodyClass === 'micro' ? 3.8 : Math.min(4.8, halfL * 0.22);
 
   for (const side of [-1, 1] as const) {
     for (const ax of [frontAxleX, rearAxleX]) {
@@ -378,12 +347,14 @@ export function renderNewPassengerChassis(
     }
 
     if (p.bodyClass === 'supercar') {
+      const intakeFrontX = Math.min(halfL * 0.08, rearDeckStartX + 4.4);
+      const intakeRearX = Math.max(rearAxleX + archHalfL + 0.4, intakeFrontX - 5.8);
       drawMirroredQuad(
         ctx,
-        halfL * 0.08, halfW * 0.78,
-        -halfL * 0.24, halfW * 0.68,
-        -halfL * 0.34, halfW * 0.96,
-        halfL * 0.05, halfW * 0.96,
+        intakeFrontX, halfW * 0.78,
+        intakeRearX, halfW * 0.70,
+        intakeRearX - 1.2, halfW * 0.96,
+        intakeFrontX - 0.5, halfW * 0.96,
         side,
         '#0c111a',
         deform,
@@ -401,21 +372,22 @@ export function renderNewPassengerChassis(
 
   const beltFrontX = hoodBackX - 0.6;
   const beltRearX = rearDeckStartX + 0.6;
-  const doorFrontX = halfL * Math.min(p.wsFrontFrac - 0.06, p.wsFrontFrac * 0.85);
+  const doorFrontX = Math.min(frontAxleX - archHalfL - 0.4, hoodBackX - 0.4);
   const doorMidX = halfL * ((p.wsRearFrac + p.roofRearFrac) * 0.5);
   const doorRearX = p.bodyClass === 'pickup'
     ? halfL * p.rearGlassFrac - 0.4
-    : Math.max(rearX + 4.0, halfL * Math.max(-0.56, p.roofRearFrac - 0.14));
+    : Math.max(rearAxleX + archHalfL + 0.6, Math.min(doorMidX - 3.6, rearDeckStartX + 1.0));
+  const coupeDoorRear = Math.max(doorFrontX - 8.2, Math.max(rearAxleX + archHalfL + 0.8, doorMidX - 2.6));
 
   for (const side of [-1, 1] as const) {
     const sy = halfW * 0.84 * side;
     const oy = halfW * 0.96 * side;
 
-    strokePoly(ctx, [[frontX - 4.0, sy * 0.94], [rearX + 3.0, sy * 0.96]], edgeHighlight, 0.52, deform);
+    strokePoly(ctx, [[frontX - 3.6, sy * 0.94], [rearX + 2.8, sy * 0.96]], edgeHighlight, 0.52, deform);
 
     if (p.chromeTrim || p.bumper === 'unpainted_90s') {
       const mCol = p.chromeTrim ? 'rgba(226, 232, 240, 0.65)' : '#1e242d';
-      strokePoly(ctx, [[beltFrontX - 1.2, oy * 0.96], [beltRearX + 1.5, oy * 0.96]], mCol, p.chromeTrim ? 0.55 : 0.75, deform);
+      strokePoly(ctx, [[beltFrontX - 1.0, oy * 0.96], [beltRearX + 1.2, oy * 0.96]], mCol, p.chromeTrim ? 0.55 : 0.75, deform);
     }
 
     strokePoly(ctx, [[doorFrontX, sy], [doorFrontX + 0.4, oy]], panelSeam, 0.55, deform);
@@ -423,7 +395,6 @@ export function renderNewPassengerChassis(
       strokePoly(ctx, [[doorMidX, sy], [doorMidX, oy]], panelSeam, 0.58, deform);
       strokePoly(ctx, [[doorRearX, sy], [doorRearX - 0.4, oy]], panelSeam, 0.55, deform);
     } else {
-      const coupeDoorRear = doorMidX - 3.6;
       strokePoly(ctx, [[coupeDoorRear, sy], [coupeDoorRear - 0.3, oy]], panelSeam, 0.58, deform);
     }
 
@@ -439,17 +410,17 @@ export function renderNewPassengerChassis(
     const handleLen = handleStyle === 'flush' ? 1.7 : 1.5;
     const handleY = halfW * 0.86 * side - 0.3;
 
-    const frontHandleX = p.doors === 4 ? doorMidX + 1.3 : doorMidX - 2.3;
+    const frontHandleX = p.doors === 4 ? doorMidX + 1.2 : coupeDoorRear + 1.2;
     drawRoundedRect(ctx, frontHandleX, handleY, handleLen, 0.6, 0.2, handleColor, deform, panelSeam, 0.3);
     if (p.doors === 4) {
-      drawRoundedRect(ctx, doorRearX + 1.2, handleY, handleLen, 0.6, 0.2, handleColor, deform, panelSeam, 0.3);
+      drawRoundedRect(ctx, doorRearX + 1.0, handleY, handleLen, 0.6, 0.2, handleColor, deform, panelSeam, 0.3);
     }
 
     if (oc.hasFenderRepeaters) {
       const isLeft = side < 0;
       const sigInt = isLeft ? oc.turnIntensityLeft : oc.turnIntensityRight;
       const rCol = sigInt > 0.06 ? `rgba(245, 158, 11, ${(0.55 + 0.45 * sigInt).toFixed(2)})` : '#b45309';
-      const repX = frontAxleX - archHalfL - 1.2;
+      const repX = frontAxleX - archHalfL - 1.0;
       const repY = halfW * 0.90 * side;
       if (oc.repeaterStyle === 'fender_round') {
         drawDeformedDot(ctx, repX, repY, 0.42, rCol, deform, '#0f172a', 0.2);
@@ -463,14 +434,20 @@ export function renderNewPassengerChassis(
   const capSide = entry.meta.fuelCapOffset.localRFrac >= 0 ? 1 : -1;
   drawRoundedRect(ctx, capX - 1.0, halfW * 0.80 * capSide - 0.65, 2.0, 1.3, 0.35, shadePaint(basePaint, -0.06), deform, panelSeam, 0.48);
 
+  const frontMargin =
+    p.bumper === 'steel_winch' || p.bumper === 'chrome_blade' || p.bumper === 'chrome_step' ? 2.4 : 2.7;
+  const hoodFrontX = Math.max(hoodBackX + 2.2, frontX - frontMargin);
+  const cowlLen = Math.min(1.4, Math.max(0.45, (hoodFrontX - hoodBackX) * 0.16));
+  const cowlHalfW = Math.min(halfW * (p.bodyClass === 'box4x4' ? 0.72 : 0.76), halfW * (p.noseWFrac * 0.85));
+
   if (hoodBackX < frontX - 2) {
     drawRoundedRect(
       ctx,
-      hoodBackX - 0.4,
-      -halfW * 0.72,
-      1.6,
-      halfW * 1.44,
-      0.35,
+      hoodBackX - 0.25,
+      -cowlHalfW,
+      cowlLen + 0.35,
+      cowlHalfW * 2,
+      0.3,
       '#141922',
       deform,
       panelSeam,
@@ -478,7 +455,12 @@ export function renderNewPassengerChassis(
     );
   }
   if (hoodBayOpen) {
-    drawRoundedRect(ctx, hoodBackX + 0.5, -halfW * 0.68, Math.max(3, frontX - hoodBackX - 2.0), halfW * 1.36, 0.6, '#0b0f17', deform);
+    const bayX1 = Math.min(hoodFrontX - 1.8, hoodBackX + cowlLen) + 0.35;
+    const bayX2 = hoodFrontX - 0.4;
+    const bayHalfW = Math.max(3.6, cowlHalfW - 0.6);
+    if (bayX2 > bayX1 + 0.5) {
+      drawRoundedRect(ctx, bayX1, -bayHalfW, bayX2 - bayX1, bayHalfW * 2, 0.5, '#0b0f17', deform);
+    }
   }
 
   if (p.bodyClass === 'pickup') {
@@ -530,22 +512,97 @@ export function renderNewPassengerChassis(
 
     drawRoundedRect(ctx, rearX + 1.2, -1.8, 0.7, 3.6, 0.15, '#1e293b', deform);
   } else if (p.bodyClass === 'supercar' || p.midEngine) {
-    const engineRearX = rearX + 2.8;
-    const engineFrontX = rearDeckStartX + 0.2;
+    const engineFrontX = rearDeckStartX - 0.2;
+    const engineRearX = Math.max(rearX + 2.6, Math.min(engineFrontX - 4.0, rearDeckStartX - 9.5));
+    const bayHalfW = halfW * 0.50;
     if (engineFrontX - engineRearX > 2.5) {
-      drawRoundedRect(ctx, engineRearX, -halfW * 0.46, engineFrontX - engineRearX, halfW * 0.92, 0.45, '#11161f', deform, panelSeam, 0.45);
+      fillPoly(
+        ctx,
+        [
+          [engineRearX, -bayHalfW],
+          [engineFrontX, -bayHalfW * 1.12],
+          [engineFrontX, bayHalfW * 1.12],
+          [engineRearX, bayHalfW],
+        ],
+        '#0b0f17',
+        deform,
+        'rgba(148,163,184,0.32)',
+        0.55
+      );
       for (const side of [-1, 1] as const) {
-        for (let lx = engineRearX + 1.4; lx < engineFrontX - 1.2; lx += 1.7) {
-          strokePoly(ctx, [[lx, halfW * 0.56 * side], [lx + 0.4, halfW * 0.78 * side]], '#0b0f17', 0.6, deform);
+        drawMirroredQuad(
+          ctx,
+          engineFrontX + 0.3, bayHalfW * 1.08,
+          engineRearX + 0.4, bayHalfW * 0.96,
+          engineRearX + 0.4, halfW * 0.78,
+          engineFrontX + 0.3, halfW * 0.80,
+          side,
+          shadePaint(basePaint, 0.12),
+          deform,
+          panelSeam,
+          0.42
+        );
+        for (let lx = engineRearX + 1.6; lx < engineFrontX - 1.2; lx += 1.5) {
+          strokePoly(ctx, [[lx, bayHalfW * 1.12 * side], [lx + 0.5, halfW * 0.72 * side]], '#0f172a', 0.45, deform);
         }
-        drawMirroredQuad(ctx, engineFrontX - 0.5, halfW * 0.52, engineRearX + 0.5, halfW * 0.58, engineRearX - 0.5, halfW * 0.76, engineFrontX - 0.2, halfW * 0.72, side, specPaint, deform, panelSeam, 0.35);
+      }
+    }
+  } else if (p.rearEngine) {
+    const deckFrontX = rearDeckStartX - 0.4;
+    const deckRearX = rearX + 1.9;
+    const dw = halfW * 0.60;
+    if (deckFrontX - deckRearX > 1.8) {
+      strokePoly(
+        ctx,
+        [
+          [deckFrontX, -dw],
+          [deckRearX, -dw * 0.84],
+          [deckRearX, dw * 0.84],
+          [deckFrontX, dw],
+        ],
+        panelSeam,
+        0.55,
+        deform
+      );
+      for (let lx = deckRearX + 0.9; lx < deckFrontX - 0.7; lx += 0.95) {
+        strokePoly(ctx, [[lx, -dw * 0.62], [lx, dw * 0.62]], 'rgba(15,23,42,0.58)', 0.45, deform);
       }
     }
   } else if ((p.bodyClass === 'sedan' || p.bodyClass === 'coupe' || p.bodyClass === 'muscle') && rearDeckStartX - rearX > 2.4) {
-    const trunkW = halfW * 0.74;
-    drawRoundedRect(ctx, rearX + 1.4, -trunkW, Math.max(2, rearDeckStartX - rearX - 1.7), trunkW * 2, 0.4, specPaint, deform, panelSeam, 0.5);
-    if (p.chromeTrim) {
-      strokePoly(ctx, [[rearX + 1.65, -trunkW * 0.52], [rearX + 1.65, trunkW * 0.52]], 'rgba(226, 232, 240, 0.76)', 0.58, deform);
+    const trunkFrontX = rearDeckStartX - 0.4;
+    const trunkRearX = rearX + 2.0;
+    if (trunkFrontX - trunkRearX > 1.2) {
+      const tw = halfW * 0.68;
+      strokePoly(
+        ctx,
+        [
+          [trunkFrontX, -tw],
+          [trunkRearX, -tw * 0.88],
+          [trunkRearX, tw * 0.88],
+          [trunkFrontX, tw],
+        ],
+        panelSeam,
+        0.55,
+        deform
+      );
+      strokePoly(
+        ctx,
+        [[trunkRearX + 0.45, -tw * 0.80], [trunkRearX + 0.45, tw * 0.80]],
+        p.chromeTrim ? 'rgba(241, 245, 249, 0.68)' : 'rgba(255, 255, 255, 0.22)',
+        p.chromeTrim ? 0.82 : 0.42,
+        deform
+      );
+      fillPoly(
+        ctx,
+        [
+          [trunkFrontX - 0.3, -tw * 0.80],
+          [trunkRearX + 0.55, -tw * 0.72],
+          [trunkRearX + 0.55, tw * 0.72],
+          [trunkFrontX - 0.3, tw * 0.80],
+        ],
+        'rgba(255, 255, 255, 0.05)',
+        deform
+      );
     }
   }
 

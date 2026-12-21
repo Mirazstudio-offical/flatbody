@@ -15,6 +15,7 @@ export {
   NEW_VEHICLE_MAP,
   NEW_FICTIONAL_VEHICLE_CONFIGS,
   NEW_FICTIONAL_CAR_TYPES,
+  buildNewPassengerBodyPolygon,
   getNewVehicleEntry,
   isNewFictionalVehicle,
   isNewPassengerVehicle,

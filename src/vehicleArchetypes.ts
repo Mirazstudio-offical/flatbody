@@ -24,7 +24,7 @@ import { isRedrawnVanBus, renderVanBusUpperLayer, renderVanBusHoodLayer } from '
 import { isRedrawnMotorcycle, renderMotorcycleUpperLayer } from './motorcycleModels';
 import { isRedrawnHeavyEquipment, renderHeavyEquipmentUpperLayer, renderHeavyEquipmentHoodLayer } from './heavyEquipmentModels';
 import { isRedrawnGazelle, renderGazelleUpperLayer, renderGazelleHoodLayer } from './gazelleModels';
-import { getNewVehicleEntry, isNewFictionalVehicle, renderNewVehicleUpper, renderNewVehicleHood } from './newVehicles';
+import { buildNewPassengerBodyPolygon, getNewVehicleEntry, isNewFictionalVehicle, renderNewVehicleUpper, renderNewVehicleHood } from './newVehicles';
 
 export interface VehicleRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -66,50 +66,22 @@ function getVehicleBasePolygonRaw(
 ): { x: number; y: number }[] {
   const type = car.type;
 
-  // 0. NEW FICTIONAL PASSENGER CARS (63 bespoke silhouettes driven by exact visual spec proportions)
+  // 0. NEW FICTIONAL PASSENGER CARS (63 bespoke silhouettes driven by exact Flatbody bodyClass proportions)
   const nvEntry = getNewVehicleEntry(type);
   if (nvEntry?.passenger) {
-    const p = nvEntry.passenger;
-    const bc = p.bodyClass;
-    const noseW = halfW * Math.min(0.96, Math.max(0.70, p.noseWFrac));
-    const tailW = halfW * Math.min(0.96, Math.max(0.58, p.tailWFrac));
-    const waistW = halfW * (1 - (p.waistPinch ?? 0));
-    const rearHipW = bc === 'pickup' && p.dually
-      ? halfW + 2.0
-      : bc === 'supercar'
-        ? halfW * 1.04
-        : bc === 'muscle'
-          ? halfW * 1.02
-          : bc === 'coupe'
-            ? halfW * 0.99
-            : halfW + (p.fenderFlare ?? 0) * 0.45;
-    const frontShoulderW = Math.max(noseW, halfW * (bc === 'supercar' ? 0.95 : 0.98) + (p.fenderFlare ?? 0) * 0.3);
-    const tailCornerW = bc === 'box4x4' || bc === 'suv' || bc === 'wagon' || bc === 'pickup'
-      ? Math.max(tailW, rearHipW * 0.95)
-      : Math.max(tailW, rearHipW * 0.91);
-    const noseInset = bc === 'box4x4' ? 0.15 : bc === 'supercar' ? 1.8 : 0.85;
-    const tailInset = bc === 'box4x4' || bc === 'wagon' || bc === 'pickup' ? 0.25 : 0.55;
-    const cornerInset = bc === 'supercar' ? 3.2 : bc === 'box4x4' ? 1.5 : 2.1;
-    const rearHipX = bc === 'pickup' ? -halfL * 0.55 : bc === 'wagon' || bc === 'suv' ? -halfL * 0.50 : -halfL * 0.45;
-
-    return [
-      { x: halfL - fc + (bc === 'supercar' ? 0.45 : 0), y: 0 },
-      { x: halfL - fc - noseInset, y: noseW },
-      { x: halfL - frd - cornerInset, y: frontShoulderW - frd * 0.35 },
-      { x: halfL * 0.42, y: waistW - rd * 0.35 },
-      { x: 0, y: waistW - rd * 0.35 },
-      { x: rearHipX, y: rearHipW - rd * 0.35 },
-      { x: -halfL + rrd + (bc === 'box4x4' ? 0.45 : 1.0), y: tailCornerW - rrd * 0.35 },
-      { x: -halfL + rc + tailInset, y: tailW * 0.72 },
-      { x: -halfL + rc, y: 0 },
-      { x: -halfL + rc + tailInset, y: -tailW * 0.72 },
-      { x: -halfL + rld + (bc === 'box4x4' ? 0.45 : 1.0), y: -tailCornerW + rld * 0.35 },
-      { x: rearHipX, y: -rearHipW + ld * 0.35 },
-      { x: 0, y: -waistW + ld * 0.35 },
-      { x: halfL * 0.42, y: -waistW + ld * 0.35 },
-      { x: halfL - fld - cornerInset, y: -frontShoulderW + fld * 0.35 },
-      { x: halfL - fc - noseInset, y: -noseW },
-    ];
+    return buildNewPassengerBodyPolygon(
+      nvEntry.passenger,
+      halfL,
+      halfW,
+      fc,
+      rc,
+      ld,
+      rd,
+      fld,
+      frd,
+      rld,
+      rrd
+    );
   }
 
   // 1. SEDANS (3-Box Notchback: Defined front hood/fenders, straight door flanks, distinct rectangular stepped trunk)
@@ -711,6 +683,18 @@ export function getVehicleCabinDimensions(
   rd: number
 ): { cabinL: number; cabinW: number; cabinX: number } {
   const type = car.type;
+  const nvEntry = getNewVehicleEntry(type);
+  if (nvEntry?.passenger) {
+    const p = nvEntry.passenger;
+    const wsFrontX = halfL * p.wsFrontFrac;
+    const rearGlassX = halfL * p.rearGlassFrac;
+    return {
+      cabinL: Math.max(4, wsFrontX - rearGlassX),
+      cabinW: Math.max(8, car.width * p.cabinWFrac - (ld + rd) * 0.3),
+      cabinX: (wsFrontX + rearGlassX) * 0.5,
+    };
+  }
+
   let cabinL = car.length * 0.52;
   let cabinW = Math.max(8, car.width * 0.80 - (ld + rd) * 0.3);
   let cabinX = -car.length * 0.05;
