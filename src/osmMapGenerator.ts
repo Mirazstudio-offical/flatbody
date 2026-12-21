@@ -374,7 +374,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v13',
+    'osm_v14',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -615,6 +615,7 @@ async function fetchSingleBboxElements(
   node["pipeline"~"^(valve|substation)$"](${bbox});
   node["amenity"~"^(bench|waste_basket|post_box|fountain|hospital|pharmacy|cafe|fast_food|restaurant|fuel|school|kindergarten|police|fire_station|water_point|drinking_water)$"](${bbox});
   node["emergency"="fire_hydrant"](${bbox});
+  node["entrance"](${bbox});
   node["barrier"="bollard"](${bbox});
   node["shop"~"^(supermarket|convenience|bakery|car_repair|electronics|sports|mobile_phone|computer|outdoor|bicycle|car|motorcycle|tyres|car_parts|clothes|shoes|hairdresser|beauty|florist|hardware|doityourself|butcher|greengrocer|kiosk|books|furniture|variety_store|chemist|mall|department_store)$"](${bbox});
   node["amenity"~"^(bar|pub|bank|post_office|place_of_worship|theatre|arts_centre|community_centre|car_wash|car_repair|dentist|doctors|marketplace|library|cinema|townhall)$"](${bbox});
@@ -2445,6 +2446,7 @@ export function convertOverpassToWorld(
   const landZoneWays: OverpassElement[] = [];
   const barrierWays: OverpassElement[] = [];
   const buildingPoiNodes: Array<{ pt: Vector2D; tags: Record<string, string> }> = [];
+  const entranceNodes: Array<{ pt: Vector2D; tags: Record<string, string> }> = [];
   const fountainWays: OverpassElement[] = [];
   const fountainPts: Vector2D[] = [];
   const treeRowWays: OverpassElement[] = [];
@@ -2595,6 +2597,9 @@ export function convertOverpassToWorld(
       if (pt.x < 100 || pt.x > worldW - 100 || pt.y < 100 || pt.y > worldH - 100) continue;
       if (BUILDING_POI_SHOPS.test(el.tags?.shop || '') || BUILDING_POI_AMENITIES.test(el.tags?.amenity || '') || el.tags?.office) {
         buildingPoiNodes.push({ pt, tags: el.tags || {} });
+      }
+      if (el.tags?.entrance && !/^(emergency|exit|no)$/.test(el.tags.entrance)) {
+        entranceNodes.push({ pt, tags: el.tags });
       }
 
       if (tags.highway === 'traffic_signals') {
@@ -4145,6 +4150,80 @@ export function convertOverpassToWorld(
   }
 
   const buildingIndex = buildSpatialBuildingIndex(buildings);
+
+  // Входы из OSM (entrance=*): привязываем к ближайшей стене здания. Сторона определяется по внешней нормали стены,
+  // положение вдоль стены считается относительно габаритов здания, как ждёт building3d.
+  if (entranceNodes.length > 0) {
+    const perBuilding = new Map<string, Array<{ side: 'north' | 'south' | 'east' | 'west'; offsetRatio: number; main: boolean; key: number }>>();
+    for (const en of entranceNodes) {
+      let bestB: (typeof buildings)[number] | null = null;
+      let bestD = 60;
+      let bestNx = 0;
+      let bestNy = 0;
+      for (const b of buildings) {
+        if (!b.polygon || b.polygon.length < 3) continue;
+        if (en.pt.x < b.x - bestD || en.pt.x > b.x + b.width + bestD || en.pt.y < b.y - bestD || en.pt.y > b.y + b.height + bestD) continue;
+        const poly = b.polygon;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const a = poly[j];
+          const c = poly[i];
+          const dx = c.x - a.x;
+          const dy = c.y - a.y;
+          const l2 = dx * dx + dy * dy;
+          if (l2 < 1e-6) continue;
+          let t = ((en.pt.x - a.x) * dx + (en.pt.y - a.y) * dy) / l2;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const d = Math.hypot(en.pt.x - (a.x + dx * t), en.pt.y - (a.y + dy * t));
+          if (d >= bestD) continue;
+          const len = Math.sqrt(l2);
+          let nx = -dy / len;
+          let ny = dx / len;
+          // Нормаль должна смотреть наружу: проверяем точку чуть дальше середины стены.
+          const mx = (a.x + c.x) / 2;
+          const my = (a.y + c.y) / 2;
+          if (pointInPolygon(mx + nx * 3, my + ny * 3, poly)) {
+            nx = -nx;
+            ny = -ny;
+          }
+          bestD = d;
+          bestB = b;
+          bestNx = nx;
+          bestNy = ny;
+        }
+      }
+      if (!bestB) continue;
+      const side: 'north' | 'south' | 'east' | 'west' =
+        Math.abs(bestNx) > Math.abs(bestNy) ? (bestNx > 0 ? 'east' : 'west') : bestNy > 0 ? 'south' : 'north';
+      const along = side === 'north' || side === 'south' ? (en.pt.x - bestB.x) / Math.max(1, bestB.width) : (en.pt.y - bestB.y) / Math.max(1, bestB.height);
+      const list = perBuilding.get(bestB.id) || [];
+      if (list.length < 8) {
+        list.push({
+          side,
+          offsetRatio: Math.max(0.08, Math.min(0.92, along)),
+          main: en.tags.entrance === 'main',
+          key: en.pt.x * 7919 + en.pt.y,
+        });
+        perBuilding.set(bestB.id, list);
+      }
+    }
+    for (const b of buildings) {
+      const list = perBuilding.get(b.id);
+      if (!list || list.length === 0) continue;
+      // Одинаковые входы с одной стороны почти в одной точке схлопываем.
+      const uniq = list.filter((e, i) => list.findIndex((o) => o.side === e.side && Math.abs(o.offsetRatio - e.offsetRatio) < 0.04) === i);
+      uniq.sort((a, b2) => a.side.localeCompare(b2.side) || a.offsetRatio - b2.offsetRatio);
+      const isApartments =
+        b.type === 'residential' || b.type === 'panel_apartment' || b.type === 'brick_residential' || b.type === 'modern_residential';
+      b.entrances = uniq.map((e, i) => ({
+        side: e.side,
+        offsetRatio: Math.round(e.offsetRatio * 1000) / 1000,
+        ...(isApartments ? { number: i + 1 } : {}),
+        hasCanopyLight: true,
+      }));
+      const main = uniq.find((e) => e.main) || uniq[0];
+      b.entranceSide = main.side;
+    }
+  }
 
   // 5b. Fountains (amenity=fountain nodes & closed ways -> park_monument)
   for (let i = 0; i < fountainPts.length; i++) {
