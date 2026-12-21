@@ -6,7 +6,11 @@ import type { MapMarkerGroup } from './mapTheme';
 
 export type LandmarkIconKey =
   | 'car' | 'hospital' | 'police' | 'fire' | 'mall' | 'garage' | 'fuel' | 'food'
-  | 'pharmacy' | 'nature' | 'mountain' | 'industrial' | 'agency' | 'train' | 'power' | 'water' | 'spawn';
+  | 'pharmacy' | 'nature' | 'mountain' | 'industrial' | 'agency' | 'train' | 'power' | 'water' | 'spawn'
+  | 'worship' | 'education' | 'sport' | 'culture' | 'parking' | 'cafe' | 'hotel' | 'bank' | 'post'
+  | 'library' | 'cinema' | 'theatre' | 'museum' | 'attraction' | 'viewpoint' | 'camp' | 'picnic'
+  | 'toilets' | 'veterinary' | 'dentist' | 'bus' | 'airport' | 'office' | 'shop' | 'playground'
+  | 'monument' | 'information' | 'beach' | 'swimming' | 'market';
 
 export interface Landmark {
   id: string;
@@ -21,14 +25,36 @@ export interface Landmark {
 
 const KNOWN_ICONS: LandmarkIconKey[] = [
   'car', 'hospital', 'police', 'fire', 'mall', 'garage', 'fuel', 'food',
-  'pharmacy', 'nature', 'mountain', 'industrial', 'agency', 'train', 'power', 'water', 'spawn'
+  'pharmacy', 'nature', 'mountain', 'industrial', 'agency', 'train', 'power', 'water', 'spawn',
+  'worship', 'education', 'sport', 'culture', 'parking', 'cafe', 'hotel', 'bank', 'post',
+  'library', 'cinema', 'theatre', 'museum', 'attraction', 'viewpoint', 'camp', 'picnic',
+  'toilets', 'veterinary', 'dentist', 'bus', 'airport', 'office', 'shop', 'playground',
+  'monument', 'information', 'beach', 'swimming', 'market'
 ];
-const KNOWN_GROUPS: MapMarkerGroup[] = ['spawns', 'gas_stations', 'services', 'shops', 'nature', 'industrial'];
+const KNOWN_GROUPS: MapMarkerGroup[] = [
+  'spawns', 'gas_stations', 'services', 'shops', 'nature', 'industrial',
+  'health', 'education', 'culture', 'transport', 'worship', 'sport', 'parking', 'tourism'
+];
+
+const GROUP_BY_ICON: Partial<Record<LandmarkIconKey, MapMarkerGroup>> = {
+  hospital: 'health', pharmacy: 'health', dentist: 'health', veterinary: 'health',
+  education: 'education',
+  library: 'culture', cinema: 'culture', theatre: 'culture', museum: 'culture', monument: 'culture', culture: 'culture',
+  bus: 'transport', train: 'transport', airport: 'transport', parking: 'parking',
+  worship: 'worship',
+  sport: 'sport', swimming: 'sport', playground: 'sport',
+  hotel: 'tourism', attraction: 'tourism', viewpoint: 'tourism', camp: 'tourism', picnic: 'tourism',
+  information: 'tourism', beach: 'tourism',
+  food: 'shops', cafe: 'shops', mall: 'shops', shop: 'shops', market: 'shops',
+};
 
 const asIcon = (k: string | undefined): LandmarkIconKey =>
   (KNOWN_ICONS as string[]).includes(k || '') ? (k as LandmarkIconKey) : 'spawn';
-const asGroup = (k: string | undefined): MapMarkerGroup =>
-  (KNOWN_GROUPS as string[]).includes(k || '') ? (k as MapMarkerGroup) : 'services';
+const asGroup = (k: string | undefined, icon?: LandmarkIconKey): MapMarkerGroup => {
+  if ((KNOWN_GROUPS as string[]).includes(k || '')) return k as MapMarkerGroup;
+  if (icon && GROUP_BY_ICON[icon]) return GROUP_BY_ICON[icon]!;
+  return 'services';
+};
 
 const spawnFor = (id: string, nameRu: string, x: number, y: number, description = ''): SpawnLocation =>
   ({ id, name: nameRu, nameRu, x, y, description, icon: null });
@@ -153,7 +179,8 @@ export function collectLandmarks(world: GameWorld | null, includeBuiltin = true)
       if (!m || !m.id || seen.has(m.id)) continue;
       seen.add(m.id);
       if (nearSameGroupOrName(m.x, m.y, 42, m.nameRu)) continue;
-      push({ id: m.id, nameRu: m.nameRu, group: asGroup(m.category), x: m.x, y: m.y, iconKey: asIcon(m.iconKey), description: m.description || '' });
+      const icon = asIcon(m.iconKey);
+      push({ id: m.id, nameRu: m.nameRu, group: asGroup(m.category, icon), x: m.x, y: m.y, iconKey: icon, description: m.description || '' });
     }
   }
 

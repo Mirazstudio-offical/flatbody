@@ -7,6 +7,7 @@ import type {
   GroundItem,
   GuardrailSegment,
   Intersection,
+  MapLabel,
   MapPolygonArea,
   MapShopCatalogEntry,
   MapSpawnPoint,
@@ -61,6 +62,7 @@ export interface WorldMapSnapshot {
   trainSchedules?: TrainSchedule[];
   rollingStock?: RollingStockCar[];
   minimapMarkers?: MinimapMarker[];
+  mapLabels?: MapLabel[];
   spawnPoints?: MapSpawnPoint[];
   shopCatalogPresets?: Record<string, MapShopCatalogEntry[]>;
   groundItems?: GroundItem[];
@@ -133,6 +135,7 @@ export function extractWorldMapSnapshot(world: GameWorld): WorldMapSnapshot {
     props: Array.isArray(world.props) ? world.props : [],
     pedestrianPaths: Array.isArray(world.pedestrianPaths) ? world.pedestrianPaths : [],
     mapAreas: Array.isArray(world.mapAreas) ? world.mapAreas : [],
+    mapLabels: Array.isArray(world.mapLabels) ? world.mapLabels : [],
     powerLines: Array.isArray(world.powerLines) ? world.powerLines : [],
     waterPipelines: Array.isArray(world.waterPipelines) ? world.waterPipelines : [],
     guardrails: Array.isArray(world.guardrails) ? world.guardrails : [],
