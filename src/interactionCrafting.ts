@@ -34,6 +34,12 @@ import {
   synthesizeDoughAttributes,
 } from './doughData';
 import { DoughFillingEntry, DoughIngredientEntry } from './types';
+import {
+  tryEvaluateCompositeDishAssembly,
+  tryEvaluateCompositeDishKnifeSlice,
+  tryEvaluateCulinaryMassSystem,
+  tryEvaluateGrainDrain,
+} from './universalCulinaryCrafting';
 
 function recalculateContainerWeight(container: InventoryItem): void {
   if (!container.isContainer) return;
@@ -4037,6 +4043,24 @@ export function evaluateInteractionGrid(
     };
   }
 
+  // 1.7. Universal Culinary Systems: slice composite dish, culinary mass (mince/puree/cream/emulsion/egg), grain drain, composite assembly
+  const universal4 =
+    tryEvaluateCompositeDishKnifeSlice(inputs, 4) ||
+    tryEvaluateGrainDrain(inputs, 4) ||
+    tryEvaluateCulinaryMassSystem(inputs, 4) ||
+    tryEvaluateCompositeDishAssembly(inputs, 4);
+  if (universal4) {
+    return {
+      ...universal4,
+      previewOutputs: [
+        universal4.previewOutputs[0] || null,
+        universal4.previewOutputs[1] || null,
+        universal4.previewOutputs[2] || null,
+        universal4.previewOutputs[3] || null,
+      ],
+    };
+  }
+
   // 2. Multi-source top-to-bottom pouring / mixing / discrete transfer with slot dosage
   const pairsToEvaluate = buildTransferPairsForGrid(inputs, 2, 2);
 
@@ -4271,6 +4295,16 @@ export function evaluateInteractionGrid4x4(
   const doughRes16 = tryEvaluateDoughSystem(inputs, 16, applyPourJitter);
   if (doughRes16) {
     return doughRes16;
+  }
+
+  // 1.7. Universal Culinary Systems across 4x4: slice composite dish, grain drain, culinary mass, composite assembly
+  const universal16 =
+    tryEvaluateCompositeDishKnifeSlice(inputs, 16) ||
+    tryEvaluateGrainDrain(inputs, 16) ||
+    tryEvaluateCulinaryMassSystem(inputs, 16) ||
+    tryEvaluateCompositeDishAssembly(inputs, 16);
+  if (universal16) {
+    return universal16;
   }
 
   // 2. Multi-source top-to-bottom pouring / mixing / discrete transfers across 4x4 with slot dosage

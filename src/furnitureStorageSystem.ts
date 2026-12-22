@@ -14,6 +14,7 @@ import {
   tickMicrowaveThermodynamics,
   CoolerThermalStateLike,
   tickCoolerThermodynamics,
+  updateItemThermodynamics,
   applyConsumptionThermodynamics,
 } from './itemThermalSystem';
 import {
@@ -710,6 +711,13 @@ export function tickActiveAppliancesInBackground(dt: number): void {
         Math.abs(st.coolerState.hotTempC - 21) > 0.4
       ) {
         if (tickCoolerThermodynamics(st, stepDt, nowSec)) {
+          anyChanged = true;
+        }
+      }
+    } else if (st.furnitureType === 'fridge' && st.items.length > 0) {
+      for (const item of st.items) {
+        if (!item) continue;
+        if (updateItemThermodynamics(item, 4.0, stepDt)) {
           anyChanged = true;
         }
       }

@@ -8,6 +8,9 @@ import { getBuildingLayout } from './buildingInteriors';
 import { applyConsumptionThermodynamics } from './itemThermalSystem';
 import { tickHomemadeLiquidTransformations } from './homemadeLiquids';
 import { syncDoughCookedState } from './doughData';
+import { syncCulinaryMassCookedState } from './culinaryMassData';
+import { tickContainerGrainHydration } from './grainHydrationData';
+import { tickContainerPhaseTransitions } from './phaseTransitionSystem';
 
 export type LiquidId =
   | 'water'
@@ -6045,6 +6048,9 @@ export function updateHybridContainerInteraction(
             if (child.doughAttributes) {
               syncDoughCookedState(child, 'fried', { isDeepOil: submersion >= 0.72 });
             }
+            if (child.culinaryMassAttributes) {
+              syncCulinaryMassCookedState(child, submersion >= 0.72 ? 'deep_fried' : 'fried', effTemp, dtSeconds);
+            }
             changed = true;
           }
 
@@ -6068,6 +6074,9 @@ export function updateHybridContainerInteraction(
               };
               if (child.doughAttributes) {
                 syncDoughCookedState(child, 'burnt');
+              }
+              if (child.culinaryMassAttributes) {
+                syncCulinaryMassCookedState(child, 'burnt', effTemp, dtSeconds);
               }
               changed = true;
             }
@@ -6136,8 +6145,35 @@ export function updateHybridContainerInteraction(
             if (child.doughAttributes) {
               syncDoughCookedState(child, 'boiled');
             }
+            if (child.culinaryMassAttributes) {
+              syncCulinaryMassCookedState(child, 'boiled', fluidTemp, dtSeconds);
+            }
             changed = true;
           }
+        } else if (
+          fluidTemp >= 95 &&
+          submersion < 0.35 &&
+          (child.cookProgress || 0) >= 0.55 &&
+          child.attributes?.state !== 'steamed' &&
+          child.attributes?.state !== 'boiled' &&
+          child.attributes?.state !== 'fried' &&
+          child.attributes?.state !== 'burnt'
+        ) {
+          // Real steaming physics: food suspended above boiling water (>= 95°C) cooks by latent steam heat
+          child.cookMethod = 'steamed';
+          child.attributes = {
+            ...(child.attributes || {}),
+            state: 'steamed',
+            stateNameRu: 'На пару',
+            preparationMethod: 'Приготовлено на пару над кипящей водой',
+          };
+          if (child.doughAttributes) {
+            syncDoughCookedState(child, 'steamed');
+          }
+          if (child.culinaryMassAttributes) {
+            syncCulinaryMassCookedState(child, 'steamed', fluidTemp, dtSeconds);
+          }
+          changed = true;
         }
       }
 
@@ -6251,6 +6287,16 @@ export function updateHybridContainerInteraction(
 
   // Advance homemade liquid cooking / steeping / pickling / fermentation transformations
   if (dtSeconds > 0 && tickHomemadeLiquidTransformations(container, dtSeconds)) {
+    changed = true;
+  }
+
+  // Advance physical grain/pasta/legume hydration & starch gelatinization
+  if (dtSeconds > 0 && tickContainerGrainHydration(container, dtSeconds)) {
+    changed = true;
+  }
+
+  // Advance universal phase transitions (gelation, freezing/ice cream, fermentation)
+  if (dtSeconds > 0 && tickContainerPhaseTransitions(container, dtSeconds)) {
     changed = true;
   }
 
