@@ -2705,3 +2705,195 @@ export function renderBuildingNightWindowGlow(
     }
   }
 }
+
+/**
+ * Renders ground-level porches, doors, night glow, and 1st-floor canopies
+ * directly on rotated/polygonal OSM building walls using exact (x, y) and outward normal (nx, ny).
+ */
+export function renderPolygonBuildingEntrances(
+  ctx: CanvasRenderingContext2D,
+  bld: Building,
+  proj: Building3DProjection,
+  player: Player | undefined,
+  nightAlpha: number,
+  visibleWallsOnly: boolean
+): void {
+  const ents = bld.entrances;
+  if (!ents || ents.length === 0) return;
+  if (bld.isCanopy) return;
+
+  const isCommercial =
+    bld.shopBrand !== undefined ||
+    bld.type === 'commercial' ||
+    bld.type === 'shop' ||
+    bld.type === 'shopping_mall' ||
+    bld.type === 'supermarket_store' ||
+    bld.type === 'pharmacy_store' ||
+    bld.type === 'coffee_bistro' ||
+    bld.type === 'bakery_cafe' ||
+    bld.type === 'fast_food_restaurant' ||
+    bld.type === 'pizzeria_restaurant' ||
+    bld.type === 'electronics_store' ||
+    bld.type === 'sports_store' ||
+    bld.type === 'car_dealership';
+
+  const isPublic =
+    bld.type === 'hospital' ||
+    bld.type === 'police_station' ||
+    bld.type === 'fire_station' ||
+    bld.type === 'school_kindergarten' ||
+    bld.type === 'cultural_center' ||
+    bld.type === 'railway_station' ||
+    bld.type === 'transit_hub' ||
+    bld.type === 'office' ||
+    bld.type === 'business_center';
+
+  const zCanopy = Math.min(proj.heightPx * 0.72, 23);
+  const tCanopy = proj.heightPx > 0 ? zCanopy / proj.heightPx : 0.72;
+  const sCanopy = 1 + proj.k * tCanopy;
+
+  const wallQuad = (
+    x: number,
+    y: number,
+    tx: number,
+    ty: number,
+    nx: number,
+    ny: number,
+    halfW: number,
+    d0: number,
+    d1: number
+  ) => {
+    ctx.beginPath();
+    ctx.moveTo(x - tx * halfW + nx * d0, y - ty * halfW + ny * d0);
+    ctx.lineTo(x + tx * halfW + nx * d0, y + ty * halfW + ny * d0);
+    ctx.lineTo(x + tx * halfW + nx * d1, y + ty * halfW + ny * d1);
+    ctx.lineTo(x - tx * halfW + nx * d1, y - ty * halfW + ny * d1);
+    ctx.closePath();
+  };
+
+  for (let i = 0; i < ents.length; i++) {
+    const ent = ents[i];
+    let x = typeof ent.x === 'number' && Number.isFinite(ent.x) ? ent.x : NaN;
+    let y = typeof ent.y === 'number' && Number.isFinite(ent.y) ? ent.y : NaN;
+    let nx = typeof ent.nx === 'number' && Number.isFinite(ent.nx) ? ent.nx : NaN;
+    let ny = typeof ent.ny === 'number' && Number.isFinite(ent.ny) ? ent.ny : NaN;
+
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      const ratio = Number.isFinite(ent.offsetRatio) ? ent.offsetRatio : 0.5;
+      if (ent.side === 'north') { x = bld.x + bld.width * ratio; y = bld.y; }
+      else if (ent.side === 'west') { x = bld.x; y = bld.y + bld.height * ratio; }
+      else if (ent.side === 'east') { x = bld.x + bld.width; y = bld.y + bld.height * ratio; }
+      else { x = bld.x + bld.width * ratio; y = bld.y + bld.height; }
+    }
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || Math.hypot(nx, ny) < 0.01) {
+      if (ent.side === 'north') { nx = 0; ny = -1; }
+      else if (ent.side === 'west') { nx = -1; ny = 0; }
+      else if (ent.side === 'east') { nx = 1; ny = 0; }
+      else { nx = 0; ny = 1; }
+    } else {
+      const len = Math.hypot(nx, ny);
+      nx /= len;
+      ny /= len;
+    }
+
+    const onVisibleWall = nx * (proj.vx - x) + ny * (proj.vy - y) > 0.25;
+    if (onVisibleWall !== visibleWallsOnly) continue;
+
+    const tx = -ny;
+    const ty = nx;
+    const isMain = ent.kind === 'main';
+    const isService = ent.kind === 'service';
+    const halfW = isCommercial && !isService ? 16 : isMain || isPublic ? 13 : isService ? 8 : 11;
+    const porchDepth = isCommercial && !isService ? 15 : isMain || isPublic ? 13 : isService ? 8 : 11;
+
+    // 1. Concrete porch slab & ground step
+    wallQuad(x, y, tx, ty, nx, ny, halfW + 1, 0, porchDepth);
+    ctx.fillStyle = isService ? '#94a3b8' : '#cbd5e1';
+    ctx.fill();
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // 2. Outer paved apron extending toward sidewalk
+    wallQuad(x, y, tx, ty, nx, ny, halfW - 1, porchDepth, porchDepth + 6);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+    ctx.fill();
+
+    // 3. Entrance night lamp glow
+    if (ent.hasCanopyLight !== false && nightAlpha > 0.12) {
+      const gx = x + nx * (porchDepth * 0.55);
+      const gy = y + ny * (porchDepth * 0.55);
+      const r = isMain || isCommercial ? 26 : 19;
+      const glow = ctx.createRadialGradient(gx, gy, 1, gx, gy, r);
+      const a = Math.min(0.55, 0.2 + nightAlpha * 0.38);
+      glow.addColorStop(0, `rgba(254, 240, 138, ${a.toFixed(2)})`);
+      glow.addColorStop(0.55, `rgba(254, 240, 138, ${(a * 0.32).toFixed(2)})`);
+      glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(gx, gy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. Metal door frame & glass panel flush against the wall
+    const doorHalfW = Math.max(5, halfW - 4);
+    wallQuad(x, y, tx, ty, nx, ny, doorHalfW, -1.5, 2.5);
+    ctx.fillStyle = '#1e293b';
+    ctx.fill();
+    wallQuad(x, y, tx, ty, nx, ny, Math.max(3, doorHalfW - 1.5), -0.5, 1.8);
+    ctx.fillStyle = isService ? '#475569' : '#38bdf8';
+    ctx.fill();
+
+    // Red intercom LED on residential entrances
+    if (!isCommercial && !isService) {
+      const lx = x + tx * (doorHalfW + 2) + nx * 1.6;
+      const ly = y + ty * (doorHalfW + 2) + ny * 1.6;
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 5. Elevated canopy awning above doorway (fades when player stands underneath)
+    const distPlayer = player ? Math.hypot(player.x - (x + nx * porchDepth * 0.5), player.y - (y + ny * porchDepth * 0.5)) : Infinity;
+    ctx.save();
+    ctx.translate(proj.vx, proj.vy);
+    ctx.scale(sCanopy, sCanopy);
+    ctx.translate(-proj.vx, -proj.vy);
+    ctx.globalAlpha = distPlayer < halfW + 10 ? 0.3 : 1;
+
+    const canopyDepth = isService ? 7 : isCommercial ? 14 : 11;
+    wallQuad(x, y, tx, ty, nx, ny, halfW, -0.5, canopyDepth);
+    const canopyColor = isCommercial
+      ? bld.accentColor || '#d97706'
+      : isMain
+        ? '#334155'
+        : isService
+          ? '#475569'
+          : '#3b4a5e';
+    ctx.fillStyle = canopyColor;
+    ctx.fill();
+    ctx.strokeStyle = isCommercial ? 'rgba(255,255,255,0.55)' : '#1e293b';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Optional entrance ref / stairwell number badge on canopy
+    const badge = ent.ref || (ent.number !== undefined ? String(ent.number) : '');
+    if (badge && badge.length <= 4 && !isService) {
+      const bx = x + nx * (canopyDepth * 0.52);
+      const by = y + ny * (canopyDepth * 0.52);
+      ctx.fillStyle = isMain ? '#e0ab45' : '#0f172a';
+      ctx.beginPath();
+      ctx.arc(bx, by, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = isMain ? '#1a1409' : '#e2e8f0';
+      ctx.font = 'bold 5.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge, bx, by + 0.3);
+    }
+
+    ctx.restore();
+  }
+}
+

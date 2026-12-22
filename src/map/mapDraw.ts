@@ -367,6 +367,28 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, world: GameWorld, v
       ctx.lineWidth = Math.max(1 * px, 1.2);
       ctx.strokeRect(b.x, b.y, b.width, b.height);
     }
+    if (px < 1.35 && b.entrances && b.entrances.length > 0 && !b.isCanopy) {
+      const er = Math.max(2.6, 2.2 * px);
+      for (let ei = 0; ei < b.entrances.length; ei++) {
+        const ent = b.entrances[ei];
+        let ex = typeof ent.x === 'number' && Number.isFinite(ent.x) ? ent.x : NaN;
+        let ey = typeof ent.y === 'number' && Number.isFinite(ent.y) ? ent.y : NaN;
+        if (!Number.isFinite(ex) || !Number.isFinite(ey)) {
+          const ratio = Number.isFinite(ent.offsetRatio) ? ent.offsetRatio : 0.5;
+          if (ent.side === 'north') { ex = b.x + b.width * ratio; ey = b.y; }
+          else if (ent.side === 'west') { ex = b.x; ey = b.y + b.height * ratio; }
+          else if (ent.side === 'east') { ex = b.x + b.width; ey = b.y + b.height * ratio; }
+          else { ex = b.x + b.width * ratio; ey = b.y + b.height; }
+        }
+        ctx.fillStyle = ent.kind === 'main' ? C.amberHi : '#f1f5f9';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = Math.max(0.8, 0.7 * px);
+        ctx.beginPath();
+        ctx.arc(ex, ey, ent.kind === 'main' ? er * 1.18 : er, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
   }
 }
 

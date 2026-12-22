@@ -88,7 +88,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
   const q = query.trim().toLowerCase();
   const filtered = useMemo(() => all.filter(m => {
     if (filter !== 'all' && m.group !== filter) return false;
-    if (q && !(m.nameRu.toLowerCase().includes(q) || m.description.toLowerCase().includes(q))) return false;
+    if (q && !(m.nameRu.toLowerCase().includes(q) || (m.nameEn && m.nameEn.toLowerCase().includes(q)) || m.description.toLowerCase().includes(q))) return false;
     return true;
   }), [all, filter, q]);
 
@@ -246,7 +246,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
         const sx = toX(m.x), sy = toY(m.y);
         if (sx < -30 || sy < -30 || sx > w + 30 || sy > h + 30) continue;
         const hot = m.id === selId || m.id === hov;
-        const r = hot ? 12 : z < 0.1 ? 6 : 9;
+        const r = hot ? 12 : z < 0.1 ? 4.5 : z < 0.18 ? 6.5 : 9;
         drawPin(ctx, sx, sy, r, GROUP_COLORS[m.group], m.iconKey, m.id === selId);
         if (hot || z > 0.45) labels.push({ x: sx, y: sy + r + 12, text: m.nameRu, hot, lm: m });
       }
@@ -325,7 +325,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
     const { w, h } = size();
     const v = view.current;
     const isCoarse = window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
-    const pinR = v.zoom < 0.1 ? 6 : 9;
+    const pinR = v.zoom < 0.1 ? 4.5 : v.zoom < 0.18 ? 6.5 : 9;
     const hr = (isCoarse ? 26 : 18) + pinR * 0.5;
     let best: Landmark | null = null, bd = hr * hr;
     const sel = selectedRef.current;
@@ -567,7 +567,7 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
         </div>
         <div className="fm-list">
           {sorted.length === 0 && <div className="fm-none">Нет мест в этой категории</div>}
-          {sorted.slice(0, 80).map(({ m, d }) => (
+          {sorted.slice(0, 200).map(({ m, d }) => (
             <button key={m.id} type="button" className={'row' + (selected?.kind === 'poi' && selected.lm.id === m.id ? ' row-on' : '')} onClick={() => pick(m)}>
               <span className="ic" style={{ background: GROUP_COLORS[m.group] }}>{React.createElement(ICONS[m.iconKey], { className: 'ic-i' })}</span>
               <span className="tx"><div className="nm">{m.nameRu}</div><div className="ds">{m.description}</div></span>
@@ -595,6 +595,8 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
           <div><s style={{ background: C.signalGreen }} />Светофор</div>
           <div><s className="sq" style={{ background: C.parkingEdge }} />Парковка</div>
           <div><s className="sq" style={{ background: C.route }} />Маршрут</div>
+          <div><s style={{ background: C.amberHi }} />Главный вход</div>
+          <div><s style={{ background: '#f1f5f9' }} />Вход в здание</div>
           {(Object.keys(GROUP_LABELS) as MapMarkerGroup[]).map(g => <div key={g}><s style={{ background: GROUP_COLORS[g] }} />{GROUP_LABELS[g]}</div>)}
         </div>
       )}

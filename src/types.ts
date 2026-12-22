@@ -1681,6 +1681,16 @@ export interface BuildingEntrance {
   offsetRatio: number; // relative position along wall (0 to 1)
   number?: number; // e.g. Подъезд №1, 2...
   hasCanopyLight?: boolean;
+  /** Exact snapped world position on polygon wall (OSM buildings). */
+  x?: number;
+  y?: number;
+  /** Outward unit wall normal at the entrance (OSM polygon buildings). */
+  nx?: number;
+  ny?: number;
+  /** OSM entrance=* tag value (main, staircase, shop, home, service, yes). */
+  kind?: string;
+  /** OSM entrance ref label if provided. */
+  ref?: string;
 }
 
 export interface BuildingBalcony {
