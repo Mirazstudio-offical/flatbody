@@ -382,7 +382,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v15',
+    'osm_v16',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -4378,12 +4378,14 @@ export function convertOverpassToWorld(
   // Входы из OSM (entrance=*): привязываем к ближайшей стене здания. Сторона определяется по внешней нормали стены,
   // положение вдоль стены считается относительно габаритов здания, как ждёт building3d.
   if (entranceNodes.length > 0) {
-    const perBuilding = new Map<string, Array<{ side: 'north' | 'south' | 'east' | 'west'; offsetRatio: number; main: boolean; key: number }>>();
+    const perBuilding = new Map<string, Array<{ side: 'north' | 'south' | 'east' | 'west'; offsetRatio: number; main: boolean; x: number; y: number }>>();
     for (const en of entranceNodes) {
       let bestB: (typeof buildings)[number] | null = null;
       let bestD = 60;
       let bestNx = 0;
       let bestNy = 0;
+      let bestX = 0;
+      let bestY = 0;
       for (const b of buildings) {
         if (!b.polygon || b.polygon.length < 3) continue;
         if (en.pt.x < b.x - bestD || en.pt.x > b.x + b.width + bestD || en.pt.y < b.y - bestD || en.pt.y > b.y + b.height + bestD) continue;
@@ -4413,6 +4415,8 @@ export function convertOverpassToWorld(
           bestB = b;
           bestNx = nx;
           bestNy = ny;
+          bestX = a.x + dx * t;
+          bestY = a.y + dy * t;
         }
       }
       if (!bestB) continue;
@@ -4425,7 +4429,8 @@ export function convertOverpassToWorld(
           side,
           offsetRatio: Math.max(0.08, Math.min(0.92, along)),
           main: en.tags.entrance === 'main',
-          key: en.pt.x * 7919 + en.pt.y,
+          x: bestX,
+          y: bestY,
         });
         perBuilding.set(bestB.id, list);
       }
@@ -4443,10 +4448,52 @@ export function convertOverpassToWorld(
         offsetRatio: Math.round(e.offsetRatio * 1000) / 1000,
         ...(isApartments ? { number: i + 1 } : {}),
         hasCanopyLight: true,
+        x: Math.round(e.x * 10) / 10,
+        y: Math.round(e.y * 10) / 10,
       }));
       const main = uniq.find((e) => e.main) || uniq[0];
       b.entranceSide = main.side;
     }
+  }
+
+  // В OSM тег entrance=* есть у редких зданий. Остальным назначаем вход на реальной стене, ближайшей к дороге.
+  for (const b of buildings) {
+    if (b.isCanopy || (b.entrances && b.entrances.length > 0) || !b.polygon || b.polygon.length < 3) continue;
+    const poly = b.polygon;
+    let best: { x: number; y: number; nx: number; ny: number; score: number } | null = null;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[j];
+      const c = poly[i];
+      const len = Math.hypot(c.x - a.x, c.y - a.y);
+      if (len < 1e-3) continue;
+      const mx = (a.x + c.x) / 2;
+      const my = (a.y + c.y) / 2;
+      let nx = -(c.y - a.y) / len;
+      let ny = (c.x - a.x) / len;
+      if (pointInPolygon(mx + nx * 3, my + ny * 3, poly)) {
+        nx = -nx;
+        ny = -ny;
+      }
+      // Перед дверью должно быть свободное место: не соседний дом и не соседнее крыло.
+      const px = mx + nx * 14;
+      const py = my + ny * 14;
+      if (buildingIndex.overlapsPoint(px, py, 6)) continue;
+      const road = roadIndex.findNearestSegment(px, py, 600, false);
+      // Короткие уступы стен получают штраф: дверь в них не помещается.
+      const score = (road ? road.dist : 600) + (len < 22 ? 2000 : 0) - Math.min(len, 200) * 0.1;
+      if (!best || score < best.score) best = { x: mx, y: my, nx, ny, score };
+    }
+    if (!best) continue;
+    const side: 'north' | 'south' | 'east' | 'west' =
+      Math.abs(best.nx) > Math.abs(best.ny) ? (best.nx > 0 ? 'east' : 'west') : best.ny > 0 ? 'south' : 'north';
+    const along = side === 'north' || side === 'south' ? (best.x - b.x) / Math.max(1, b.width) : (best.y - b.y) / Math.max(1, b.height);
+    b.entrances = [{
+      side,
+      offsetRatio: Math.round(Math.max(0, Math.min(1, along)) * 1000) / 1000,
+      x: Math.round(best.x * 10) / 10,
+      y: Math.round(best.y * 10) / 10,
+    }];
+    b.entranceSide = side;
   }
 
   // 5b. Fountains (amenity=fountain nodes & closed ways -> park_monument)

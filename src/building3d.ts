@@ -2572,6 +2572,113 @@ export function renderBuilding3DEntranceCanopies(
   ctx.restore();
 }
 
+/**
+ * Входы полигональных зданий (OSM): крыльцо на земле и дверь на той стене, где стоит точка входа.
+ * Крыльцо рисуется до стен, дверь и козырёк после них.
+ */
+export function renderPolygonBuildingEntrances(
+  ctx: CanvasRenderingContext2D,
+  bld: Building,
+  proj: Building3DProjection,
+  pass: 'porch' | 'door'
+): void {
+  const poly = bld.polygon;
+  if (!poly || poly.length < 3 || !bld.entrances || bld.isCanopy) return;
+  const sign = getPolygonSignedArea(poly) >= 0 ? 1 : -1;
+  const { vx, vy, scale } = proj;
+
+  for (const ent of bld.entrances) {
+    const ex = ent.x;
+    const ey = ent.y;
+    if (ex === undefined || ey === undefined) continue;
+
+    // Стена, на которой лежит точка входа
+    let wall = -1;
+    let wallDist = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const p0 = poly[i];
+      const p1 = poly[(i + 1) % poly.length];
+      const dx = p1.x - p0.x;
+      const dy = p1.y - p0.y;
+      const l2 = dx * dx + dy * dy;
+      if (l2 < 1e-6) continue;
+      const t = Math.max(0, Math.min(1, ((ex - p0.x) * dx + (ey - p0.y) * dy) / l2));
+      const d = Math.hypot(ex - (p0.x + dx * t), ey - (p0.y + dy * t));
+      if (d < wallDist) {
+        wallDist = d;
+        wall = i;
+      }
+    }
+    if (wall < 0) continue;
+
+    const p0 = poly[wall];
+    const p1 = poly[(wall + 1) % poly.length];
+    const len = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    const ux = (p1.x - p0.x) / len;
+    const uy = (p1.y - p0.y) / len;
+    const nx = sign * uy;
+    const ny = -sign * ux;
+    const half = Math.max(4, Math.min(11, len / 2));
+    const ax = ex - ux * half;
+    const ay = ey - uy * half;
+    const bx = ex + ux * half;
+    const by = ey + uy * half;
+
+    if (pass === 'porch') {
+      const depth = 10;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(bx + nx * depth, by + ny * depth);
+      ctx.lineTo(ax + nx * depth, ay + ny * depth);
+      ctx.closePath();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fill();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      continue;
+    }
+
+    // Дверь и козырёк видны только на стене, обращённой к камере
+    if (nx * (vx - ex) + ny * (vy - ey) <= 0) continue;
+    const doorT = proj.heightPx > 0 ? Math.min(0.7, 18 / proj.heightPx) : 0.7;
+    const k = 1 + (scale - 1) * doorT;
+    const lift = (x: number, y: number): [number, number] => [vx + (x - vx) * k, vy + (y - vy) * k];
+    const inset = half * 0.3;
+    const d0x = ax + ux * inset;
+    const d0y = ay + uy * inset;
+    const d1x = bx - ux * inset;
+    const d1y = by - uy * inset;
+    const [t0x, t0y] = lift(d0x, d0y);
+    const [t1x, t1y] = lift(d1x, d1y);
+    ctx.beginPath();
+    ctx.moveTo(d0x, d0y);
+    ctx.lineTo(d1x, d1y);
+    ctx.lineTo(t1x, t1y);
+    ctx.lineTo(t0x, t0y);
+    ctx.closePath();
+    ctx.fillStyle = '#1e293b';
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const [c0x, c0y] = lift(ax, ay);
+    const [c1x, c1y] = lift(bx, by);
+    ctx.beginPath();
+    ctx.moveTo(c0x, c0y);
+    ctx.lineTo(c1x, c1y);
+    ctx.lineTo(c1x + nx * 7, c1y + ny * 7);
+    ctx.lineTo(c0x + nx * 7, c0y + ny * 7);
+    ctx.closePath();
+    ctx.fillStyle = bld.accentColor || '#475569';
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.stroke();
+  }
+}
+
 // ============================================================================
 // NIGHTTIME ADDITIVE WINDOW ILLUMINATION PASS
 // ============================================================================

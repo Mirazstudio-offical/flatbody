@@ -1681,6 +1681,9 @@ export interface BuildingEntrance {
   offsetRatio: number; // relative position along wall (0 to 1)
   number?: number; // e.g. Подъезд №1, 2...
   hasCanopyLight?: boolean;
+  /** Точка на реальной стене полигонального здания (мировые px); без неё вход считается по габаритам. */
+  x?: number;
+  y?: number;
 }
 
 export interface BuildingBalcony {
