@@ -527,7 +527,6 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       if (detectedNotch !== activeGearRef.current) {
         activeGearRef.current = detectedNotch;
         triggerHaptic(25);
-        sound.playGearShift();
         onSelectGear?.(detectedNotch === '2' ? 2 : detectedNotch === '1' ? 1 : detectedNotch);
       }
     } else if (isMachinery) {
@@ -543,7 +542,6 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       if (detectedNotch !== activeGearRef.current) {
         activeGearRef.current = detectedNotch;
         triggerHaptic(25);
-        sound.playGearShift();
         onSelectGear?.(detectedNotch);
       }
     } else if (isAuto) {
@@ -560,7 +558,6 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       if (detectedNotch !== activeGearRef.current) {
         activeGearRef.current = detectedNotch;
         triggerHaptic(25);
-        sound.playGearShift();
         onSelectGear?.(detectedNotch);
       }
     } else if (isTractor) {
@@ -613,7 +610,6 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       if (detectedNotch !== activeGearRef.current) {
         activeGearRef.current = detectedNotch;
         triggerHaptic(22);
-        sound.playGearShift();
         if (onSelectGear) {
           if (detectedNotch === 'RANGE_I') onSelectGear('RANGE_I');
           else if (detectedNotch === 'RANGE_II') onSelectGear('RANGE_II');
@@ -655,7 +651,6 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       if (detectedNotch !== activeGearRef.current) {
         activeGearRef.current = detectedNotch;
         triggerHaptic(22);
-        sound.playGearShift();
         if (onSelectGear) {
           if (detectedNotch === 'R') onSelectGear('R');
           else if (detectedNotch === 'N') onSelectGear('N');
@@ -692,7 +687,6 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       if (detectedNotch !== activeGearRef.current) {
         activeGearRef.current = detectedNotch;
         triggerHaptic(22);
-        sound.playGearShift();
         if (onSelectGear) {
           if (detectedNotch === 'R') onSelectGear('R');
           else if (detectedNotch === 'N') onSelectGear('N');
@@ -794,7 +788,6 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
             const nextR = localRange === 1 ? 2 : 1;
             setLocalRange(nextR);
             triggerHaptic(20);
-            sound.playGearShift();
             onSelectGear?.(nextR === 1 ? 'RANGE_I' : 'RANGE_II');
           }}
           className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-950/90 border border-amber-500/50 text-[7.5px] font-mono font-black text-amber-400 whitespace-nowrap shadow-md cursor-pointer hover:bg-slate-900 active:scale-95 transition z-30 flex items-center gap-1"
@@ -1138,7 +1131,6 @@ const VirtualSteeringWheel: React.FC<VirtualSteeringWheelProps> = ({
         setIsHornActive(true);
         inputRef.current.hornH = true;
         triggerHaptic(20);
-        sound.playHorn();
       }
       lastTouchAngleRef.current = null;
       return;

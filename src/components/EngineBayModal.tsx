@@ -223,7 +223,7 @@ const EngineBayContent: React.FC<{
   const togglePosTerminal = () => {
     if (!batteryInstalled) return;
     const next = !batteryPosConnected;
-    sound.playUseItem();
+    sound.playApplianceAction('wrench_ratchet');
     addNotification(
       next ? 'Положительная клемма (+12V) подключена' : 'Положительная клемма (+12V) отключена',
       'info'
@@ -237,7 +237,7 @@ const EngineBayContent: React.FC<{
   const toggleNegTerminal = () => {
     if (!batteryInstalled) return;
     const next = !batteryNegConnected;
-    sound.playUseItem();
+    sound.playApplianceAction('wrench_ratchet');
     addNotification(
       next ? 'Отрицательная клемма (Масса) подключена' : 'Отрицательная клемма (Масса) отключена',
       'info'
@@ -315,7 +315,7 @@ const EngineBayContent: React.FC<{
   const toggleRadiatorCap = () => {
     if (!hasRadiator) return;
     const next = !radiatorCapOpen;
-    sound.playUseItem();
+    sound.playApplianceAction('cap_twist');
     addNotification(next ? 'Крышка радиатора откручена' : 'Крышка радиатора закручена', 'info');
     onUpdateVehicle({
       ...vehicle,
@@ -403,7 +403,7 @@ const EngineBayContent: React.FC<{
 
   const toggleOilCap = () => {
     const next = !oilCapOpen;
-    sound.playUseItem();
+    sound.playApplianceAction('cap_twist');
     addNotification(next ? 'Маслозаливная горловина открыта' : 'Маслозаливная горловина закрыта', 'info');
     onUpdateVehicle({
       ...vehicle,

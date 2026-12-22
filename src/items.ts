@@ -12410,7 +12410,7 @@ export function remoteCarFinder(
 
   targetVeh.turnSignal = 'hazard';
   targetVeh.isHonking = true;
-  sound.playHorn(targetVeh.type, 900);
+  sound.playHorn(targetVeh.type, 900, { x: targetVeh.x, y: targetVeh.y }, targetVeh.id);
   setTimeout(() => {
     if (targetVeh) {
       targetVeh.turnSignal = 'none';
@@ -12488,7 +12488,7 @@ export function handleMechanicalKeyUsage(
 
     veh.insertedKeyType = requiredType;
     veh.insertedKeyId = item.vehicleId || 'any';
-    sound.playUseItem();
+    sound.playKeyInsert(requiredType);
     addPlayerNotification(player, `Вы вставили ${requiredType === 'gold'? 'Золотой': 'Железный'} ключ в замок зажигания!`, 'pickup');
 
     if (fromHand) {
@@ -12517,8 +12517,7 @@ export function handleMechanicalKeyUsage(
   }
 
   targetVeh.isLocked = !targetVeh.isLocked;
-  if ((sound as any).playLockToggle) (sound as any).playLockToggle();
-  else sound.playUseItem();
+  sound.playLockToggle(targetVeh.isLocked, false, { x: targetVeh.x, y: targetVeh.y }, targetVeh.type, targetVeh.id);
 
   targetVeh.turnSignal = 'hazard';
   targetVeh.turnSignalTimer = 1.2;
