@@ -295,7 +295,7 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, world: GameWorld, v
   for (const b of world.buildings) {
     if (b.type === 'park_monument') continue;
     if (b.x + b.width < v.minX || b.x > v.maxX || b.y + b.height < v.minY || b.y > v.maxY) continue;
-    if (shadow) { ctx.fillStyle = C.buildingShadow; ctx.fillRect(b.x + 3 * px, b.y + 3 * px, b.width, b.height); }
+    if (shadow && !(b.polygon && b.polygon.length >= 3)) { ctx.fillStyle = C.buildingShadow; ctx.fillRect(b.x + 3 * px, b.y + 3 * px, b.width, b.height); }
     let fill: string = C.building;
     let edge: string = C.buildingEdge;
     switch (b.type) {
