@@ -166,6 +166,7 @@ import {
   STREET_LAMP_HEIGHT_PX,
   type Building3DHull
 } from './building3d';
+import { buildStreetSigns, type StreetSign } from './streetSigns';
 import { renderRiverSystem, renderWaterSurfaceOpticsAndWakes, renderRiverMaterialMask } from './riverSystem';
 import { isWorldFreezing } from './calendarSystem';
 import { GpuFireRenderer, FireEmitter, FireEmitterKind } from './gpu/fireShader';
@@ -596,6 +597,7 @@ export class GameRenderer {
   private groundBirdsScratch: Bird[] = [];
   private flyingBirdsScratch: Bird[] = [];
   private intersectionSignCache = new WeakMap<object, { hName: string; vName: string }>();
+  private streetSignCache = new WeakMap<object, StreetSign[]>();
   private treeCanvasPool: HTMLCanvasElement[] = [];
   private matPuddleGrad: CanvasGradient | null = null;
   private matStainGradCache = new Map<string, CanvasGradient>();
@@ -4083,10 +4085,56 @@ export class GameRenderer {
     }
   }
 
+  private drawStreetSign(signX: number, signY: number, first: string, second: string) {
+    const ctx = this.ctx;
+    ctx.font = 'bold 9px sans-serif';
+    const boardW = Math.max(64, Math.ceil(ctx.measureText(first).width) + 8, Math.ceil(ctx.measureText(second).width) + 8);
+
+    // Vertical metal pole (3D upright pillar; 3D shadow rendered via Unified Shadow System)
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(signX - 2, signY - 24, 4, 30);
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(signX - 1, signY - 24, 2, 30);
+
+    // Blue enamel sign board box (Elevated 3D sign)
+    ctx.fillStyle = '#1d4ed8'; // Post-Soviet blue enamel
+    ctx.fillRect(signX - boardW / 2, signY - 38, boardW, 20);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(signX - boardW / 2, signY - 38, boardW, 20);
+
+    // Inner white text line 1 (Horizontal street)
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(first, signX, signY - 31);
+
+    // Inner light blue text line 2 (Vertical street)
+    ctx.fillStyle = '#bfdbfe';
+    ctx.font = '8px sans-serif';
+    ctx.fillText(second, signX, signY - 21);
+  }
+
   // --- POST-SOVIET ATMOSPHERE & CYRILLIC SIGNAGE ---
   private renderPostSovietAtmosphereAndSignage(world: GameWorld, minX: number, minY: number, maxX: number, maxY: number) {
     const ctx = this.ctx;
     ctx.save();
+
+    // Сгенерированные карты (OSM): только настоящие названия, по одной табличке на пересечение улиц
+    if (world.features && !world.features.flatbodyStatics) {
+      let signs = this.streetSignCache.get(world.intersections);
+      if (!signs) {
+        signs = buildStreetSigns(world);
+        this.streetSignCache.set(world.intersections, signs);
+      }
+      for (const s of signs) {
+        if (s.x < minX - 80 || s.x > maxX + 80 || s.y < minY - 80 || s.y > maxY + 80) continue;
+        this.drawStreetSign(s.x, s.y, s.first, s.second);
+      }
+      ctx.restore();
+      return;
+    }
 
     // 1. Upright 3D Standing Street Signposts at Intersections (Only in City Bounds)
     for (const inter of world.intersections) {
@@ -4115,30 +4163,7 @@ export class GameRenderer {
       const signX = inter.x + inter.width / 2 + 16;
       const signY = inter.y - inter.height / 2 - 16;
 
-      // Vertical metal pole (3D upright pillar; 3D shadow rendered via Unified Shadow System)
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(signX - 2, signY - 24, 4, 30);
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(signX - 1, signY - 24, 2, 30);
-
-      // Blue enamel sign board box (Elevated 3D sign)
-      ctx.fillStyle = '#1d4ed8'; // Post-Soviet blue enamel
-      ctx.fillRect(signX - 32, signY - 38, 64, 20);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(signX - 32, signY - 38, 64, 20);
-
-      // Inner white text line 1 (Horizontal street)
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 9px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(hName.slice(0, 14), signX, signY - 31);
-
-      // Inner light blue text line 2 (Vertical street)
-      ctx.fillStyle = '#bfdbfe';
-      ctx.font = '8px sans-serif';
-      ctx.fillText(vName.slice(0, 14), signX, signY - 21);
+      this.drawStreetSign(signX, signY, hName.slice(0, 14), vName.slice(0, 14));
     }
 
     // 2. Highly Distinctive Shop Storefronts & Banners (Removed per user request)

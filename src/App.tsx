@@ -1703,6 +1703,9 @@ export default function App() {
     sessionStatsRef.current.lastSaveAt = Date.now();
   };
 
+  // Причина последней неудачной загрузки карты: показывается игроку вместо общей догадки про моды
+  const mapLoadErrorRef = useRef('');
+
   // Native mods are prepared for every session, including hosted and joined worlds.
   const reloadFreshMap = async (mapId?: string, withMods = true): Promise<boolean> => {
     try {
@@ -1744,6 +1747,7 @@ export default function App() {
       return true;
     } catch (err) {
       console.error('[App] Failed to reload map:', err);
+      mapLoadErrorRef.current = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
       return false;
     }
   };
@@ -1751,8 +1755,10 @@ export default function App() {
   // The world could not be built (usually the mod that owns the map is off): never apply a session onto another map
   const abortSessionStart = async () => {
     stopMods();
-    setLoadingScreen(prev => ({ ...prev, stepText: 'Карта недоступна. Проверьте, что нужный мод установлен и включён', progress: 100 }));
-    await waitMs(2600);
+    const reason = mapLoadErrorRef.current.slice(0, 160) || 'причина неизвестна';
+    setLoadingScreen(prev => ({ ...prev, stepText: `Карта не загрузилась. ${reason}`, progress: 100 }));
+    // Дольше обычного, чтобы текст успели прочитать или сфотографировать
+    await waitMs(12000);
     setLoadingScreen(prev => ({ ...prev, isOpen: false }));
   };
 
