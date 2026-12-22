@@ -17539,6 +17539,10 @@ export interface BuildingEntranceInfo {
   side: 'north'| 'south'| 'east'| 'west';
   offsetRatio: number;
   number: number;
+  nx?: number;
+  ny?: number;
+  kind?: string;
+  ref?: string;
 }
 
 export function getAllBuildingEntrances(bld: Building): BuildingEntranceInfo[] {
@@ -17549,16 +17553,16 @@ export function getAllBuildingEntrances(bld: Building): BuildingEntranceInfo[] {
       let ex = 0;
       let ey = 0;
 
-      const hasDirectPos = (ent as any).x !== undefined && (ent as any).y !== undefined &&
-                           Number.isFinite((ent as any).x) && Number.isFinite((ent as any).y);
+      const hasDirectPos = ent.x !== undefined && ent.y !== undefined &&
+                           Number.isFinite(ent.x) && Number.isFinite(ent.y);
 
       let ratio = ent.offsetRatio;
       if (ratio === undefined || !Number.isFinite(ratio)) {
         if (hasDirectPos) {
           if (ent.side === 'west'|| ent.side === 'east') {
-            ratio = Math.max(0, Math.min(1, ((ent as any).y - bld.y) / (bld.height || 1)));
+            ratio = Math.max(0, Math.min(1, (ent.y! - bld.y) / (bld.height || 1)));
           } else {
-            ratio = Math.max(0, Math.min(1, ((ent as any).x - bld.x) / (bld.width || 1)));
+            ratio = Math.max(0, Math.min(1, (ent.x! - bld.x) / (bld.width || 1)));
           }
         } else {
           ratio = 0.5;
@@ -17566,8 +17570,8 @@ export function getAllBuildingEntrances(bld: Building): BuildingEntranceInfo[] {
       }
 
       if (hasDirectPos) {
-        ex = (ent as any).x;
-        ey = (ent as any).y;
+        ex = ent.x!;
+        ey = ent.y!;
       } else {
         const side = ent.side || 'south';
         if (side === 'north') {
@@ -17596,7 +17600,12 @@ export function getAllBuildingEntrances(bld: Building): BuildingEntranceInfo[] {
         y: ey,
         side: ent.side || 'south',
         offsetRatio: ratio,
-        number: ent.number ?? (i + 1)
+        number: ent.number ?? (i + 1),
+        ...(typeof ent.nx === 'number' && Number.isFinite(ent.nx) && typeof ent.ny === 'number' && Number.isFinite(ent.ny)
+          ? { nx: ent.nx, ny: ent.ny }
+          : {}),
+        ...(ent.kind ? { kind: ent.kind } : {}),
+        ...(ent.ref ? { ref: ent.ref } : {}),
       });
     }
   } else if (bld.entranceSide) {

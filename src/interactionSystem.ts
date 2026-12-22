@@ -3343,14 +3343,15 @@ export function findPointedInteraction(
         }
         const ents = getAllBuildingEntrances(bld);
         for (const ent of ents) {
-          const isHorizontal = ent.side === 'north' || ent.side === 'south';
+          const hasNormal = typeof ent.nx === 'number' && typeof ent.ny === 'number';
+          const isHorizontal = !hasNormal && (ent.side === 'north' || ent.side === 'south');
           const entOutline: InteractionOutlineShape = {
             kind: 'rect',
             cx: ent.x,
             cy: ent.y,
-            width: isHorizontal ? 22 : 12,
-            height: isHorizontal ? 12 : 22,
-            angle: 0,
+            width: hasNormal ? 22 : isHorizontal ? 22 : 12,
+            height: hasNormal ? 12 : isHorizontal ? 12 : 22,
+            angle: hasNormal ? Math.atan2(ent.ny!, ent.nx!) - Math.PI / 2 : 0,
             radius: 2,
           };
 

@@ -15,10 +15,12 @@ export type LandmarkIconKey =
 export interface Landmark {
   id: string;
   nameRu: string;
+  nameEn?: string;
   group: MapMarkerGroup;
   x: number;
   y: number;
   iconKey: LandmarkIconKey;
+  badgeColor?: string;
   description: string;
   spawnLoc?: SpawnLocation;
 }
@@ -70,12 +72,39 @@ export function collectLandmarks(world: GameWorld | null, includeBuiltin = true)
   if (cache && cache.world === world && cache.builtin === includeBuiltin) return cache.marks;
   const marks: Landmark[] = [];
   const seen = new Set<string>();
+  const cellSize = 140;
+  const grid = new Map<string, Landmark[]>();
+  const norm = (s: string) => s.trim().toLowerCase();
   const near = (x: number, y: number, r: number) => marks.some(m => Math.hypot(m.x - x, m.y - y) < r);
   const nearSameGroupOrName = (x: number, y: number, r: number, nameRu: string) =>
     marks.some(m => Math.hypot(m.x - x, m.y - y) < r || (m.nameRu === nameRu && Math.hypot(m.x - x, m.y - y) < r * 2.2));
+  const nearDuplicatePoi = (x: number, y: number, iconKey: LandmarkIconKey, nameRu: string) => {
+    const cx = Math.floor(x / cellSize);
+    const cy = Math.floor(y / cellSize);
+    const n = norm(nameRu);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = grid.get(`${cx + dx}_${cy + dy}`);
+        if (!list) continue;
+        for (const m of list) {
+          const d = Math.hypot(m.x - x, m.y - y);
+          if (d < 10 && m.iconKey === iconKey) return true;
+          if (d < 110 && m.iconKey === iconKey && norm(m.nameRu) === n) return true;
+        }
+      }
+    }
+    return false;
+  };
   const push = (m: Landmark) => {
     marks.push(m);
     seen.add(m.id);
+    const key = `${Math.floor(m.x / cellSize)}_${Math.floor(m.y / cellSize)}`;
+    let list = grid.get(key);
+    if (!list) {
+      list = [];
+      grid.set(key, list);
+    }
+    list.push(m);
   };
 
   if (world) {
@@ -178,9 +207,19 @@ export function collectLandmarks(world: GameWorld | null, includeBuiltin = true)
     for (const m of world.minimapMarkers) {
       if (!m || !m.id || seen.has(m.id)) continue;
       seen.add(m.id);
-      if (nearSameGroupOrName(m.x, m.y, 42, m.nameRu)) continue;
       const icon = asIcon(m.iconKey);
-      push({ id: m.id, nameRu: m.nameRu, group: asGroup(m.category, icon), x: m.x, y: m.y, iconKey: icon, description: m.description || '' });
+      if (includeBuiltin ? nearSameGroupOrName(m.x, m.y, 42, m.nameRu) : nearDuplicatePoi(m.x, m.y, icon, m.nameRu)) continue;
+      push({
+        id: m.id,
+        nameRu: m.nameRu,
+        nameEn: m.nameEn,
+        group: asGroup(m.category, icon),
+        x: m.x,
+        y: m.y,
+        iconKey: icon,
+        badgeColor: m.badgeColor,
+        description: m.description || '',
+      });
     }
   }
 
@@ -188,9 +227,18 @@ export function collectLandmarks(world: GameWorld | null, includeBuiltin = true)
     for (const sp of world.spawnPoints) {
       if (!sp || !sp.id || seen.has(sp.id)) continue;
       seen.add(sp.id);
-      if (nearSameGroupOrName(sp.x, sp.y, 75, sp.nameRu)) continue;
-      push({ id: sp.id, nameRu: sp.nameRu, group: 'spawns', x: sp.x, y: sp.y, iconKey: asIcon(sp.iconKey), description: sp.description || 'Точка спавна',
-        spawnLoc: spawnFor(sp.id, sp.nameRu, sp.x, sp.y, sp.description || '') });
+      const icon = asIcon(sp.iconKey);
+      if (includeBuiltin ? nearSameGroupOrName(sp.x, sp.y, 75, sp.nameRu) : nearDuplicatePoi(sp.x, sp.y, icon, sp.nameRu)) continue;
+      push({
+        id: sp.id,
+        nameRu: sp.nameRu,
+        group: 'spawns',
+        x: sp.x,
+        y: sp.y,
+        iconKey: icon,
+        description: sp.description || 'Точка спавна',
+        spawnLoc: spawnFor(sp.id, sp.nameRu, sp.x, sp.y, sp.description || ''),
+      });
     }
   }
 

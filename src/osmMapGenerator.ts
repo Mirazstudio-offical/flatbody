@@ -2539,61 +2539,121 @@ export function convertOverpassToWorld(
     );
     if (!near) mapLabels.push(label);
   };
+  const maxMinimapMarkers = Math.min(6000, Math.round(1800 * Math.sqrt(capScale)));
+  const markerGrid = new Map<string, MinimapMarker[]>();
+  const markerCellSize = 140;
+  const pushMinimapMarker = (m: MinimapMarker): boolean => {
+    if (!m.nameRu || minimapMarkers.length >= maxMinimapMarkers) return false;
+    const norm = m.nameRu.trim().toLowerCase();
+    const cx = Math.floor(m.x / markerCellSize);
+    const cy = Math.floor(m.y / markerCellSize);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = markerGrid.get(`${cx + dx}_${cy + dy}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const ex = list[i];
+          const d = Math.hypot(ex.x - m.x, ex.y - m.y);
+          if (d < 10 && ex.iconKey === m.iconKey) return false;
+          if (d < 110 && ex.nameRu.trim().toLowerCase() === norm && ex.iconKey === m.iconKey) return false;
+        }
+      }
+    }
+    const rounded: MinimapMarker = { ...m, x: Math.round(m.x), y: Math.round(m.y) };
+    minimapMarkers.push(rounded);
+    const key = `${cx}_${cy}`;
+    let bucket = markerGrid.get(key);
+    if (!bucket) { bucket = []; markerGrid.set(key, bucket); }
+    bucket.push(rounded);
+    return true;
+  };
   const classifyOsmPoi = (tags: Record<string, string>): { iconKey: string; category: string; badgeColor: string } | null => {
-    const amenity = tags.amenity || '';
-    const shop = tags.shop || '';
-    const tourism = tags.tourism || '';
-    const leisure = tags.leisure || '';
-    const historic = tags.historic || '';
-    const healthcare = tags.healthcare || '';
-    const railway = tags.railway || '';
-    const pt = tags.public_transport || '';
+    const amenity = (tags.amenity || '').toLowerCase();
+    const shop = (tags.shop || '').toLowerCase();
+    const tourism = (tags.tourism || '').toLowerCase();
+    const leisure = (tags.leisure || '').toLowerCase();
+    const historic = (tags.historic || '').toLowerCase();
+    const healthcare = (tags.healthcare || '').toLowerCase();
+    const railway = (tags.railway || '').toLowerCase();
+    const pt = (tags.public_transport || '').toLowerCase();
+    const highway = (tags.highway || '').toLowerCase();
+    const natural = (tags.natural || '').toLowerCase();
     if (amenity === 'hospital' || healthcare === 'hospital' || amenity === 'clinic' || healthcare === 'clinic' || amenity === 'doctors' || healthcare === 'doctor') {
       return { iconKey: 'hospital', category: 'health', badgeColor: '#ef4444' };
     }
     if (amenity === 'dentist' || healthcare === 'dentist') return { iconKey: 'dentist', category: 'health', badgeColor: '#f87171' };
     if (amenity === 'veterinary' || healthcare === 'veterinary') return { iconKey: 'veterinary', category: 'health', badgeColor: '#fb7185' };
-    if (amenity === 'pharmacy' || healthcare === 'pharmacy') return { iconKey: 'pharmacy', category: 'health', badgeColor: '#10b981' };
+    if (amenity === 'pharmacy' || healthcare === 'pharmacy' || shop === 'pharmacy' || shop === 'chemist') return { iconKey: 'pharmacy', category: 'health', badgeColor: '#10b981' };
     if (amenity === 'police') return { iconKey: 'police', category: 'services', badgeColor: '#3b82f6' };
     if (amenity === 'fire_station') return { iconKey: 'fire', category: 'services', badgeColor: '#f97316' };
-    if (amenity === 'fuel') return { iconKey: 'fuel', category: 'gas_stations', badgeColor: '#38bdf8' };
+    if (amenity === 'fuel' || amenity === 'charging_station') return { iconKey: 'fuel', category: 'gas_stations', badgeColor: '#38bdf8' };
+    if (amenity === 'car_wash' || amenity === 'car_repair' || amenity === 'car_rental' || shop === 'car_repair' || shop === 'tyres' || shop === 'car_parts') {
+      return { iconKey: 'garage', category: 'services', badgeColor: '#d97706' };
+    }
+    if (shop === 'car' || shop === 'motorcycle') return { iconKey: 'car', category: 'services', badgeColor: '#e0ab45' };
     if (amenity === 'bank' || amenity === 'atm') return { iconKey: 'bank', category: 'services', badgeColor: '#eab308' };
     if (amenity === 'post_office' || amenity === 'post_box') return { iconKey: 'post', category: 'services', badgeColor: '#facc15' };
     if (amenity === 'library') return { iconKey: 'library', category: 'culture', badgeColor: '#a78bfa' };
     if (amenity === 'cinema') return { iconKey: 'cinema', category: 'culture', badgeColor: '#c084fc' };
-    if (amenity === 'theatre' || amenity === 'arts_centre') return { iconKey: 'theatre', category: 'culture', badgeColor: '#d946ef' };
-    if (amenity === 'cafe' || amenity === 'restaurant' || amenity === 'fast_food' || amenity === 'bar' || amenity === 'pub') {
+    if (amenity === 'theatre' || amenity === 'arts_centre' || amenity === 'community_centre' || tourism === 'gallery' || tourism === 'art_gallery') {
+      return { iconKey: 'theatre', category: 'culture', badgeColor: '#d946ef' };
+    }
+    if (amenity === 'cafe' || shop === 'bakery' || shop === 'coffee' || shop === 'pastry' || amenity === 'ice_cream') {
+      return { iconKey: 'cafe', category: 'shops', badgeColor: '#f59e0b' };
+    }
+    if (amenity === 'restaurant' || amenity === 'fast_food' || amenity === 'bar' || amenity === 'pub' || amenity === 'biergarten' || amenity === 'nightclub' || amenity === 'food_court') {
       return { iconKey: 'food', category: 'shops', badgeColor: '#f59e0b' };
     }
     if (amenity === 'school' || amenity === 'kindergarten' || amenity === 'college' || amenity === 'university') {
       return { iconKey: 'education', category: 'education', badgeColor: '#f59e0b' };
     }
     if (amenity === 'place_of_worship' || tags.place_of_worship) return { iconKey: 'worship', category: 'worship', badgeColor: '#e0ab45' };
-    if (amenity === 'bus_station' || pt === 'station' || railway === 'station' || railway === 'halt' || railway === 'tram_stop') {
+    if (railway === 'station' || railway === 'halt') return { iconKey: 'train', category: 'transport', badgeColor: '#0ea5e9' };
+    if (
+      amenity === 'bus_station' ||
+      highway === 'bus_stop' ||
+      pt === 'station' ||
+      pt === 'platform' ||
+      pt === 'stop_position' ||
+      railway === 'tram_stop'
+    ) {
       return { iconKey: 'bus', category: 'transport', badgeColor: '#0ea5e9' };
     }
-    if (amenity === 'parking') return { iconKey: 'parking', category: 'parking', badgeColor: '#60a5fa' };
+    if (amenity === 'parking' || amenity === 'bicycle_parking') return { iconKey: 'parking', category: 'parking', badgeColor: '#60a5fa' };
     if (amenity === 'toilets') return { iconKey: 'toilets', category: 'services', badgeColor: '#94a3b8' };
     if (amenity === 'marketplace') return { iconKey: 'market', category: 'shops', badgeColor: '#f59e0b' };
-    if (tourism === 'hotel' || tourism === 'hostel' || tourism === 'guest_house' || tourism === 'motel') {
+    if (amenity === 'townhall' || amenity === 'courthouse' || amenity === 'embassy' || amenity === 'public_building') {
+      return { iconKey: 'office', category: 'services', badgeColor: '#94a3b8' };
+    }
+    if (amenity === 'fountain') return { iconKey: 'water', category: 'tourism', badgeColor: '#38bdf8' };
+    if (tourism === 'hotel' || tourism === 'hostel' || tourism === 'guest_house' || tourism === 'motel' || tourism === 'apartment') {
       return { iconKey: 'hotel', category: 'tourism', badgeColor: '#c9922b' };
     }
     if (tourism === 'museum') return { iconKey: 'museum', category: 'culture', badgeColor: '#a78bfa' };
-    if (tourism === 'attraction' || tourism === 'zoo' || tourism === 'theme_park') return { iconKey: 'attraction', category: 'tourism', badgeColor: '#f59e0b' };
+    if (tourism === 'attraction' || tourism === 'zoo' || tourism === 'theme_park' || tourism === 'aquarium') {
+      return { iconKey: 'attraction', category: 'tourism', badgeColor: '#f59e0b' };
+    }
+    if (tourism === 'artwork') return { iconKey: 'monument', category: 'culture', badgeColor: '#c9922b' };
     if (tourism === 'viewpoint') return { iconKey: 'viewpoint', category: 'tourism', badgeColor: '#38bdf8' };
     if (tourism === 'camp_site' || tourism === 'caravan_site') return { iconKey: 'camp', category: 'tourism', badgeColor: '#65a30d' };
     if (tourism === 'picnic_site' || leisure === 'picnic_table') return { iconKey: 'picnic', category: 'tourism', badgeColor: '#65a30d' };
     if (tourism === 'information' || tags.information) return { iconKey: 'information', category: 'tourism', badgeColor: '#0ea5e9' };
-    if (tourism === 'aquarium') return { iconKey: 'attraction', category: 'tourism', badgeColor: '#0ea5e9' };
-    if (leisure === 'sports_centre' || leisure === 'fitness_centre' || leisure === 'stadium' || leisure === 'swimming_pool' || leisure === 'pitch') {
-      return { iconKey: leisure === 'swimming_pool' ? 'swimming' : 'sport', category: 'sport', badgeColor: '#0284c7' };
+    if (leisure === 'sports_centre' || leisure === 'fitness_centre' || leisure === 'fitness_station' || leisure === 'stadium' || leisure === 'swimming_pool' || leisure === 'water_park' || leisure === 'ice_rink' || leisure === 'bowling_alley' || leisure === 'pitch' || leisure === 'sauna') {
+      return { iconKey: leisure === 'swimming_pool' || leisure === 'water_park' ? 'swimming' : 'sport', category: 'sport', badgeColor: '#0284c7' };
     }
     if (leisure === 'playground') return { iconKey: 'playground', category: 'sport', badgeColor: '#22c55e' };
-    if (leisure === 'park' || leisure === 'garden' || leisure === 'nature_reserve') return { iconKey: 'nature', category: 'nature', badgeColor: '#16a34a' };
-    if (historic === 'monument' || historic === 'memorial' || historic === 'castle' || historic === 'ruins') {
+    if (leisure === 'beach_resort' || natural === 'beach') return { iconKey: 'beach', category: 'tourism', badgeColor: '#eab308' };
+    if (leisure === 'marina') return { iconKey: 'water', category: 'tourism', badgeColor: '#0ea5e9' };
+    if (leisure === 'park' || leisure === 'garden' || leisure === 'nature_reserve' || leisure === 'dog_park') {
+      return { iconKey: 'nature', category: 'nature', badgeColor: '#16a34a' };
+    }
+    if (natural === 'peak' || natural === 'volcano') return { iconKey: 'mountain', category: 'nature', badgeColor: '#6fae6a' };
+    if (natural === 'spring') return { iconKey: 'water', category: 'nature', badgeColor: '#38bdf8' };
+    if (historic === 'monument' || historic === 'memorial' || historic === 'castle' || historic === 'ruins' || historic === 'archaeological_site' || historic === 'city_gate' || historic === 'cannon' || historic === 'aircraft') {
       return { iconKey: 'monument', category: 'culture', badgeColor: '#c9922b' };
     }
-    if (shop === 'supermarket' || shop === 'convenience' || shop === 'mall' || shop === 'department_store' || shop === 'bakery') {
+    if (historic) return { iconKey: 'monument', category: 'culture', badgeColor: '#c9922b' };
+    if (shop === 'supermarket' || shop === 'convenience' || shop === 'mall' || shop === 'department_store') {
       return { iconKey: 'mall', category: 'shops', badgeColor: '#a855f7' };
     }
     if (shop) return { iconKey: 'shop', category: 'shops', badgeColor: '#a855f7' };
@@ -2606,6 +2666,47 @@ export function convertOverpassToWorld(
     if (tags.aeroway === 'aerodrome' || tags.aeroway === 'terminal' || tags.aeroway === 'helipad') {
       return { iconKey: 'airport', category: 'transport', badgeColor: '#0ea5e9' };
     }
+    return null;
+  };
+  /** Russian fallback label for key unnamed OSM POIs so they still appear on the in-game map. */
+  const fallbackOsmPoiName = (tags: Record<string, string>): string | null => {
+    const amenity = (tags.amenity || '').toLowerCase();
+    const tourism = (tags.tourism || '').toLowerCase();
+    const leisure = (tags.leisure || '').toLowerCase();
+    const historic = (tags.historic || '').toLowerCase();
+    const railway = (tags.railway || '').toLowerCase();
+    const highway = (tags.highway || '').toLowerCase();
+    if (highway === 'bus_stop' || tags.public_transport === 'platform' || tags.public_transport === 'stop_position') return 'Остановка';
+    if (railway === 'tram_stop') return 'Трамвайная остановка';
+    if (railway === 'station' || railway === 'halt') return 'Станция';
+    if (amenity === 'parking') return 'Парковка';
+    if (amenity === 'fuel') return 'АЗС';
+    if (amenity === 'charging_station') return 'Зарядка ЭМ';
+    if (amenity === 'atm') return 'Банкомат';
+    if (amenity === 'bank') return 'Банк';
+    if (amenity === 'post_office') return 'Почта';
+    if (amenity === 'post_box') return 'Почтовый ящик';
+    if (amenity === 'toilets') return 'Туалет';
+    if (amenity === 'pharmacy') return 'Аптека';
+    if (amenity === 'hospital' || amenity === 'clinic') return 'Больница';
+    if (amenity === 'police') return 'Полиция';
+    if (amenity === 'fire_station') return 'Пожарная часть';
+    if (amenity === 'school') return 'Школа';
+    if (amenity === 'kindergarten') return 'Детский сад';
+    if (amenity === 'university') return 'Университет';
+    if (amenity === 'college') return 'Колледж';
+    if (amenity === 'place_of_worship') return 'Храм';
+    if (amenity === 'car_wash') return 'Автомойка';
+    if (amenity === 'car_repair') return 'Автосервис';
+    if (amenity === 'fountain') return 'Фонтан';
+    if (amenity === 'marketplace') return 'Рынок';
+    if (tourism === 'viewpoint') return 'Смотровая площадка';
+    if (tourism === 'camp_site') return 'Кемпинг';
+    if (tourism === 'picnic_site') return 'Зона отдыха';
+    if (tourism === 'information') return 'Инфопункт';
+    if (leisure === 'playground') return 'Детская площадка';
+    if (leisure === 'swimming_pool') return 'Бассейн';
+    if (historic === 'monument' || historic === 'memorial') return 'Памятник';
     return null;
   };
 
@@ -2791,26 +2892,26 @@ export function convertOverpassToWorld(
       }
 
       const labelName = labelNameOf(tags);
-      if (labelName) {
-        if (tags.place) {
-          pushLabel({ kind: 'place', text: labelName, x: pt.x, y: pt.y, minZoom: 0.15, size: 14 });
-        } else if (tags.natural === 'peak' || tags.natural === 'volcano' || tags.natural === 'water' || tags.waterway) {
-          pushLabel({ kind: 'water', text: labelName, x: pt.x, y: pt.y, minZoom: 0.35 });
-        } else {
-          const poiType = classifyOsmPoi(tags);
-          if (poiType && minimapMarkers.length < Math.min(600, Math.round(80 * Math.sqrt(capScale)))) {
-            minimapMarkers.push({
-              id: `osm_poi_${el.id}`,
-              nameRu: labelName,
-              nameEn: tags.name || undefined,
-              x: pt.x,
-              y: pt.y,
-              iconKey: poiType.iconKey,
-              category: poiType.category,
-              badgeColor: poiType.badgeColor,
-              description: tags.opening_hours || tags.phone || tags.website || undefined,
-            });
-          }
+      if (tags.place && labelName) {
+        pushLabel({ kind: 'place', text: labelName, x: pt.x, y: pt.y, minZoom: 0.15, size: 14 });
+      } else if ((tags.natural === 'peak' || tags.natural === 'volcano' || tags.natural === 'water' || tags.waterway) && labelName) {
+        pushLabel({ kind: 'water', text: labelName, x: pt.x, y: pt.y, minZoom: 0.35 });
+      }
+      const poiType = classifyOsmPoi(tags);
+      if (poiType) {
+        const markerName = labelName || fallbackOsmPoiName(tags);
+        if (markerName) {
+          pushMinimapMarker({
+            id: `osm_poi_${el.id}`,
+            nameRu: markerName,
+            nameEn: tags.name || undefined,
+            x: pt.x,
+            y: pt.y,
+            iconKey: poiType.iconKey,
+            category: poiType.category,
+            badgeColor: poiType.badgeColor,
+            description: [tags['addr:street'], tags['addr:housenumber']].filter(Boolean).join(', ') || tags.opening_hours || tags.phone || tags.website || undefined,
+          });
         }
       }
     }
@@ -4312,37 +4413,40 @@ export function convertOverpassToWorld(
         windows: [],
       });
 
-      // Add minimap marker for every named POI building
-      if (bldName && minimapMarkers.length < Math.min(600, Math.round(80 * Math.sqrt(capScale)))) {
+      // Add minimap marker for every named or strongly-typed POI building
+      {
         const osmPoi = classifyOsmPoi(tags);
-        let iconKey: string | null = osmPoi?.iconKey || null;
-        let category: string = osmPoi?.category || 'shops';
-        let badgeColor: string = osmPoi?.badgeColor || style.accentColor;
-        if (!iconKey) {
-          if (style.type === 'hospital') { iconKey = 'hospital'; category = 'health'; badgeColor = '#ef4444'; }
-          else if (style.type === 'police_station') { iconKey = 'police'; category = 'services'; badgeColor = '#3b82f6'; }
-          else if (style.type === 'fire_station') { iconKey = 'fire'; category = 'services'; badgeColor = '#f97316'; }
-          else if (style.type === 'shopping_mall' || style.type === 'supermarket_store') { iconKey = 'mall'; category = 'shops'; badgeColor = '#a855f7'; }
-          else if (style.type === 'pharmacy_store') { iconKey = 'pharmacy'; category = 'health'; badgeColor = '#10b981'; }
-          else if (style.type === 'garage_substation') { iconKey = 'power'; category = 'services'; badgeColor = '#eab308'; }
-          else if (style.type === 'school_kindergarten') { iconKey = 'education'; category = 'education'; badgeColor = '#f59e0b'; }
-          else if (style.type === 'cultural_center' || style.type === 'sports_stadium') { iconKey = 'culture'; category = 'culture'; badgeColor = '#c9922b'; }
-          else if (style.type === 'transit_hub') { iconKey = 'bus'; category = 'transport'; badgeColor = '#0ea5e9'; }
-          else if (style.type === 'office' || style.type === 'business_center' || style.type === 'commercial') { iconKey = 'office'; category = 'services'; badgeColor = '#94a3b8'; }
-          else if (style.type === 'shop' || style.type === 'commercial_gallery') { iconKey = 'shop'; category = 'shops'; badgeColor = '#a855f7'; }
-        }
-        if (iconKey) {
-          minimapMarkers.push({
-            id: `osm_bm_${cand.bw.id}`,
-            nameRu: bldName,
-            nameEn: tags.name && tags.name !== bldName ? tags.name : undefined,
-            x: cand.cx,
-            y: cand.cy,
-            iconKey,
-            category,
-            badgeColor,
-            description: address || tags.opening_hours || tags.phone || undefined,
-          });
+        const markerName = bldName || (osmPoi ? fallbackOsmPoiName(tags) : null);
+        if (markerName) {
+          let iconKey: string | null = osmPoi?.iconKey || null;
+          let category: string = osmPoi?.category || 'shops';
+          let badgeColor: string = osmPoi?.badgeColor || style.accentColor;
+          if (!iconKey && bldName) {
+            if (style.type === 'hospital') { iconKey = 'hospital'; category = 'health'; badgeColor = '#ef4444'; }
+            else if (style.type === 'police_station') { iconKey = 'police'; category = 'services'; badgeColor = '#3b82f6'; }
+            else if (style.type === 'fire_station') { iconKey = 'fire'; category = 'services'; badgeColor = '#f97316'; }
+            else if (style.type === 'shopping_mall' || style.type === 'supermarket_store') { iconKey = 'mall'; category = 'shops'; badgeColor = '#a855f7'; }
+            else if (style.type === 'pharmacy_store') { iconKey = 'pharmacy'; category = 'health'; badgeColor = '#10b981'; }
+            else if (style.type === 'garage_substation') { iconKey = 'power'; category = 'services'; badgeColor = '#eab308'; }
+            else if (style.type === 'school_kindergarten') { iconKey = 'education'; category = 'education'; badgeColor = '#f59e0b'; }
+            else if (style.type === 'cultural_center' || style.type === 'sports_stadium') { iconKey = 'culture'; category = 'culture'; badgeColor = '#c9922b'; }
+            else if (style.type === 'transit_hub') { iconKey = 'bus'; category = 'transport'; badgeColor = '#0ea5e9'; }
+            else if (style.type === 'office' || style.type === 'business_center' || style.type === 'commercial') { iconKey = 'office'; category = 'services'; badgeColor = '#94a3b8'; }
+            else if (style.type === 'shop' || style.type === 'commercial_gallery') { iconKey = 'shop'; category = 'shops'; badgeColor = '#a855f7'; }
+          }
+          if (iconKey) {
+            pushMinimapMarker({
+              id: `osm_bm_${cand.bw.id}`,
+              nameRu: markerName,
+              nameEn: tags.name && tags.name !== markerName ? tags.name : undefined,
+              x: cand.cx,
+              y: cand.cy,
+              iconKey,
+              category,
+              badgeColor,
+              description: address || tags.opening_hours || tags.phone || undefined,
+            });
+          }
         }
       }
     };
@@ -4385,19 +4489,36 @@ export function convertOverpassToWorld(
 
   const buildingIndex = buildSpatialBuildingIndex(buildings);
 
-  // Входы из OSM (entrance=*): привязываем к ближайшей стене здания. Сторона определяется по внешней нормали стены,
-  // положение вдоль стены считается относительно габаритов здания, как ждёт building3d.
+  // Входы из OSM (entrance=*): привязываем к ближайшей стене здания.
+  // Сохраняем точные координаты (x, y) на стене и внешнюю нормаль (nx, ny), чтобы
+  // повёрнутые/непрямоугольные здания OSM отрисовывали и открывали двери ровно на стене.
   if (entranceNodes.length > 0) {
-    const perBuilding = new Map<string, Array<{ side: 'north' | 'south' | 'east' | 'west'; offsetRatio: number; main: boolean; key: number }>>();
+    type SnappedEnt = {
+      x: number;
+      y: number;
+      nx: number;
+      ny: number;
+      side: 'north' | 'south' | 'east' | 'west';
+      offsetRatio: number;
+      main: boolean;
+      kind: string;
+      ref?: string;
+    };
+    const perBuilding = new Map<string, SnappedEnt[]>();
     for (const en of entranceNodes) {
       let bestB: (typeof buildings)[number] | null = null;
-      let bestD = 60;
+      let bestD = 72;
+      let bestInside = false;
+      let bestX = en.pt.x;
+      let bestY = en.pt.y;
       let bestNx = 0;
       let bestNy = 0;
       for (const b of buildings) {
+        if (b.isCanopy || b.type === 'park_monument') continue;
         if (!b.polygon || b.polygon.length < 3) continue;
         if (en.pt.x < b.x - bestD || en.pt.x > b.x + b.width + bestD || en.pt.y < b.y - bestD || en.pt.y > b.y + b.height + bestD) continue;
         const poly = b.polygon;
+        const isIn = pointInPolygon(en.pt.x, en.pt.y, poly);
         for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
           const a = poly[j];
           const c = poly[i];
@@ -4407,8 +4528,11 @@ export function convertOverpassToWorld(
           if (l2 < 1e-6) continue;
           let t = ((en.pt.x - a.x) * dx + (en.pt.y - a.y) * dy) / l2;
           t = t < 0 ? 0 : t > 1 ? 1 : t;
-          const d = Math.hypot(en.pt.x - (a.x + dx * t), en.pt.y - (a.y + dy * t));
-          if (d >= bestD) continue;
+          const sx = a.x + dx * t;
+          const sy = a.y + dy * t;
+          const d = Math.hypot(en.pt.x - sx, en.pt.y - sy);
+          const better = isIn === bestInside ? d < bestD : isIn && d < 40;
+          if (!better) continue;
           const len = Math.sqrt(l2);
           let nx = -dy / len;
           let ny = dx / len;
@@ -4420,7 +4544,10 @@ export function convertOverpassToWorld(
             ny = -ny;
           }
           bestD = d;
+          bestInside = isIn;
           bestB = b;
+          bestX = sx;
+          bestY = sy;
           bestNx = nx;
           bestNy = ny;
         }
@@ -4428,32 +4555,51 @@ export function convertOverpassToWorld(
       if (!bestB) continue;
       const side: 'north' | 'south' | 'east' | 'west' =
         Math.abs(bestNx) > Math.abs(bestNy) ? (bestNx > 0 ? 'east' : 'west') : bestNy > 0 ? 'south' : 'north';
-      const along = side === 'north' || side === 'south' ? (en.pt.x - bestB.x) / Math.max(1, bestB.width) : (en.pt.y - bestB.y) / Math.max(1, bestB.height);
+      const along = side === 'north' || side === 'south' ? (bestX - bestB.x) / Math.max(1, bestB.width) : (bestY - bestB.y) / Math.max(1, bestB.height);
       const list = perBuilding.get(bestB.id) || [];
-      if (list.length < 8) {
-        list.push({
-          side,
-          offsetRatio: Math.max(0.08, Math.min(0.92, along)),
-          main: en.tags.entrance === 'main',
-          key: en.pt.x * 7919 + en.pt.y,
-        });
-        perBuilding.set(bestB.id, list);
-      }
+      const refRaw = (en.tags.ref || '').trim();
+      list.push({
+        x: Math.round(bestX * 10) / 10,
+        y: Math.round(bestY * 10) / 10,
+        nx: Math.round(bestNx * 1000) / 1000,
+        ny: Math.round(bestNy * 1000) / 1000,
+        side,
+        offsetRatio: Math.max(0.05, Math.min(0.95, along)),
+        main: en.tags.entrance === 'main',
+        kind: en.tags.entrance || 'yes',
+        ref: refRaw || undefined,
+      });
+      perBuilding.set(bestB.id, list);
     }
     for (const b of buildings) {
       const list = perBuilding.get(b.id);
       if (!list || list.length === 0) continue;
-      // Одинаковые входы с одной стороны почти в одной точке схлопываем.
-      const uniq = list.filter((e, i) => list.findIndex((o) => o.side === e.side && Math.abs(o.offsetRatio - e.offsetRatio) < 0.04) === i);
+      // Предпочитаем главные входы и входы с номером при схлопывании близких дублей (< 18px).
+      list.sort((a, b2) => Number(b2.main) - Number(a.main) || Number(Boolean(b2.ref)) - Number(Boolean(a.ref)));
+      const uniq: SnappedEnt[] = [];
+      for (const e of list) {
+        if (uniq.some((o) => Math.hypot(o.x - e.x, o.y - e.y) < 18)) continue;
+        uniq.push(e);
+        if (uniq.length >= 24) break;
+      }
       uniq.sort((a, b2) => a.side.localeCompare(b2.side) || a.offsetRatio - b2.offsetRatio);
       const isApartments =
         b.type === 'residential' || b.type === 'panel_apartment' || b.type === 'brick_residential' || b.type === 'modern_residential';
-      b.entrances = uniq.map((e, i) => ({
-        side: e.side,
-        offsetRatio: Math.round(e.offsetRatio * 1000) / 1000,
-        ...(isApartments ? { number: i + 1 } : {}),
-        hasCanopyLight: true,
-      }));
+      b.entrances = uniq.map((e, i) => {
+        const refNum = e.ref && /^\d+$/.test(e.ref) ? parseInt(e.ref, 10) : undefined;
+        return {
+          side: e.side,
+          offsetRatio: Math.round(e.offsetRatio * 1000) / 1000,
+          x: e.x,
+          y: e.y,
+          nx: e.nx,
+          ny: e.ny,
+          kind: e.kind,
+          ...(e.ref ? { ref: e.ref } : {}),
+          ...(refNum !== undefined ? { number: refNum } : isApartments ? { number: i + 1 } : {}),
+          hasCanopyLight: true,
+        };
+      });
       const main = uniq.find((e) => e.main) || uniq[0];
       b.entranceSide = main.side;
     }
@@ -4512,6 +4658,15 @@ export function convertOverpassToWorld(
       explicitFloors: true,
       roofDetails: [],
       windows: [],
+    });
+    pushMinimapMarker({
+      id: `osm_fnt_w_${fw.id}`,
+      nameRu: fw.tags?.['name:ru'] || fw.tags?.name || 'Фонтан',
+      x: cx,
+      y: cy,
+      iconKey: 'water',
+      category: 'tourism',
+      badgeColor: '#38bdf8',
     });
   }
 
@@ -4672,13 +4827,48 @@ export function convertOverpassToWorld(
     const t = lw.tags || {};
     const kind = classifyAreaKind(t);
     if (!kind) continue;
-    pushMapArea(`osm_lz_${lw.id}`, kind, (lw.geometry || []).map((g) => project(g.lat, g.lon)), t['name:ru'] || t.name, undefined, projectHoles(lw));
+    const areaPts = (lw.geometry || []).map((g) => project(g.lat, g.lon));
+    const areaName = t['name:ru'] || t.name;
+    pushMapArea(`osm_lz_${lw.id}`, kind, areaPts, areaName, undefined, projectHoles(lw));
+    const poi = classifyOsmPoi(t);
+    const mName = areaName || (poi ? fallbackOsmPoiName(t) : null);
+    if (poi && mName && areaPts.length >= 3) {
+      const c = polygonCentroid(normalizePolygonCW(areaPts));
+      pushMinimapMarker({
+        id: `osm_lzm_${lw.id}`,
+        nameRu: mName,
+        nameEn: t.name && t.name !== mName ? t.name : undefined,
+        x: c.x,
+        y: c.y,
+        iconKey: poi.iconKey,
+        category: poi.category,
+        badgeColor: poi.badgeColor,
+        description: t.opening_hours || t.phone || undefined,
+      });
+    }
   }
   for (const gw of greenWays) {
     if (mapAreas.length >= maxAreas) break;
     const t = gw.tags || {};
     const kind = classifyAreaKind(t) || 'grass';
-    pushMapArea(`osm_gr_${gw.id}`, kind, (gw.geometry || []).map((g) => project(g.lat, g.lon)), t['name:ru'] || t.name, undefined, projectHoles(gw));
+    const areaPts = (gw.geometry || []).map((g) => project(g.lat, g.lon));
+    const areaName = t['name:ru'] || t.name;
+    pushMapArea(`osm_gr_${gw.id}`, kind, areaPts, areaName, undefined, projectHoles(gw));
+    const poi = classifyOsmPoi(t);
+    const mName = areaName || (t.leisure === 'playground' ? 'Детская площадка' : null);
+    if (poi && mName && areaPts.length >= 3 && (areaName || t.leisure === 'playground')) {
+      const c = polygonCentroid(normalizePolygonCW(areaPts));
+      pushMinimapMarker({
+        id: `osm_grm_${gw.id}`,
+        nameRu: mName,
+        nameEn: t.name && t.name !== mName ? t.name : undefined,
+        x: c.x,
+        y: c.y,
+        iconKey: poi.iconKey,
+        category: poi.category,
+        badgeColor: poi.badgeColor,
+      });
+    }
   }
   const powerAreaPolys: Array<{
     id: number;
@@ -4738,12 +4928,8 @@ export function convertOverpassToWorld(
       name: areaName,
       voltageKv,
     });
-    if (
-      areaKind === 'substation' &&
-      areaName &&
-      minimapMarkers.length < Math.min(200, Math.round(52 * Math.sqrt(capScale)))
-    ) {
-      minimapMarkers.push({
+    if (areaKind === 'substation' && areaName) {
+      pushMinimapMarker({
         id: `osm_pws_${paw.id}`,
         nameRu: areaName,
         x: Math.round(cx),
@@ -4816,8 +5002,8 @@ export function convertOverpassToWorld(
       cy,
       name: areaName,
     });
-    if (areaName && minimapMarkers.length < Math.min(220, Math.round(56 * Math.sqrt(capScale)))) {
-      minimapMarkers.push({
+    if (areaName) {
+      pushMinimapMarker({
         id: `osm_wwm_${wfw.id}`,
         nameRu: areaName,
         x: Math.round(cx),
@@ -4939,6 +5125,16 @@ export function convertOverpassToWorld(
       height: Math.round(rawH),
       polygon: poly.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })),
       spots,
+    });
+    const pkCenter = polygonCentroid(poly);
+    pushMinimapMarker({
+      id: `osm_pkm_${pw.id}`,
+      nameRu: pw.tags?.['name:ru'] || pw.tags?.name || 'Парковка',
+      x: pkCenter.x,
+      y: pkCenter.y,
+      iconKey: 'parking',
+      category: 'parking',
+      badgeColor: '#60a5fa',
     });
   }
 
@@ -5364,9 +5560,10 @@ export function convertOverpassToWorld(
     const h = Math.max(18, maxY - minY);
     if (w < 30 && h < 30) continue;
     if (w > 1200 || h > 1200) continue;
+    const platName = pw.tags?.['name:ru'] || pw.tags?.name || `Платформа ${railwayPlatforms.length + 1}`;
     railwayPlatforms.push({
       id: `osm_plat_${pw.id}`,
-      name: pw.tags?.['name:ru'] || pw.tags?.name || `Платформа ${railwayPlatforms.length + 1}`,
+      name: platName,
       x: Math.round(minX),
       y: Math.round(minY),
       width: Math.round(w),
@@ -5374,6 +5571,20 @@ export function convertOverpassToWorld(
       platformNumber: railwayPlatforms.length + 1,
       trackSide: 'island',
     });
+    if (pw.tags?.['name:ru'] || pw.tags?.name) {
+      const isBusPlat = pw.tags?.highway === 'platform' || pw.tags?.bus === 'yes';
+      pushMinimapMarker({
+        id: `osm_plat_m_${pw.id}`,
+        nameRu: platName,
+        nameEn: pw.tags?.['name:en'] || pw.tags?.name,
+        x: Math.round((minX + maxX) * 0.5),
+        y: Math.round((minY + maxY) * 0.5),
+        iconKey: isBusPlat ? 'bus' : 'train',
+        category: 'transport',
+        badgeColor: '#0ea5e9',
+        description: isBusPlat ? 'Остановочная платформа' : 'Железнодорожная платформа',
+      });
+    }
   }
 
   // 7e. Coherent Electrical Grid: Power lines, aligned towers/poles, intermediate support synthesis, substation yards, transformers & generators
