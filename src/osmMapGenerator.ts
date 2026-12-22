@@ -382,7 +382,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v16',
+    'osm_v17',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -4603,6 +4603,50 @@ export function convertOverpassToWorld(
       const main = uniq.find((e) => e.main) || uniq[0];
       b.entranceSide = main.side;
     }
+  }
+
+  // В OSM тег entrance=* есть у редких зданий. Остальным назначаем вход на реальной стене, ближайшей к дороге.
+  for (const b of buildings) {
+    if (b.isCanopy || b.type === 'park_monument' || (b.entrances && b.entrances.length > 0) || !b.polygon || b.polygon.length < 3) continue;
+    const poly = b.polygon;
+    let best: { x: number; y: number; nx: number; ny: number; score: number } | null = null;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[j];
+      const c = poly[i];
+      const len = Math.hypot(c.x - a.x, c.y - a.y);
+      if (len < 1e-3) continue;
+      const mx = (a.x + c.x) / 2;
+      const my = (a.y + c.y) / 2;
+      let nx = -(c.y - a.y) / len;
+      let ny = (c.x - a.x) / len;
+      if (pointInPolygon(mx + nx * 3, my + ny * 3, poly)) {
+        nx = -nx;
+        ny = -ny;
+      }
+      // Перед дверью должно быть свободное место: не соседний дом и не соседнее крыло.
+      const px = mx + nx * 14;
+      const py = my + ny * 14;
+      if (buildingIndex.overlapsPoint(px, py, 6)) continue;
+      const road = roadIndex.findNearestSegment(px, py, 600, false);
+      // Короткие уступы стен получают штраф: дверь в них не помещается.
+      const score = (road ? road.dist : 600) + (len < 22 ? 2000 : 0) - Math.min(len, 200) * 0.1;
+      if (!best || score < best.score) best = { x: mx, y: my, nx, ny, score };
+    }
+    if (!best) continue;
+    const side: 'north' | 'south' | 'east' | 'west' =
+      Math.abs(best.nx) > Math.abs(best.ny) ? (best.nx > 0 ? 'east' : 'west') : best.ny > 0 ? 'south' : 'north';
+    const along = side === 'north' || side === 'south' ? (best.x - b.x) / Math.max(1, b.width) : (best.y - b.y) / Math.max(1, b.height);
+    b.entrances = [{
+      side,
+      offsetRatio: Math.round(Math.max(0, Math.min(1, along)) * 1000) / 1000,
+      x: Math.round(best.x * 10) / 10,
+      y: Math.round(best.y * 10) / 10,
+      nx: Math.round(best.nx * 1000) / 1000,
+      ny: Math.round(best.ny * 1000) / 1000,
+      kind: 'main',
+      hasCanopyLight: true,
+    }];
+    b.entranceSide = side;
   }
 
   // 5b. Fountains (amenity=fountain nodes & closed ways -> park_monument)
