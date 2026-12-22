@@ -8701,7 +8701,10 @@ export default function App() {
             
             let exitX = exitEnt.x;
             let exitY = exitEnt.y + 14;
-            if (exitEnt.side === 'north') {
+            if ('nx' in exitEnt && typeof exitEnt.nx === 'number' && typeof exitEnt.ny === 'number') {
+              exitX = exitEnt.x + exitEnt.nx * 14;
+              exitY = exitEnt.y + exitEnt.ny * 14;
+            } else if (exitEnt.side === 'north') {
               exitY = exitEnt.y - 14;
             } else if (exitEnt.side === 'south') {
               exitY = exitEnt.y + 14;

@@ -155,10 +155,10 @@ import {
   sortBuildingsBackToFront,
   renderBuilding3DWalls,
   renderPolygonBuildingRoof,
-  renderPolygonBuildingEntrances,
   renderBuilding3DBalconies,
   renderBuilding3DFireEscapes,
   renderBuilding3DEntranceCanopies,
+  renderPolygonBuildingEntrances,
   renderBuildingNightWindowGlow,
   computeBuilding3DHull,
   isPointInBuilding3DHull,
@@ -7661,9 +7661,9 @@ export class GameRenderer {
       const fadeAlpha = this.stepBuildingFade(bld.id);
       const drawGeneric = (c: CanvasRenderingContext2D) => {
         if (hasPoly) {
-          renderPolygonBuildingEntrances(c, bld, proj, 'porch');
+          renderPolygonBuildingEntrances(c, bld, proj, player, nightAlpha, false);
           renderBuilding3DWalls(c, bld, proj, sunState, nightAlpha);
-          renderPolygonBuildingEntrances(c, bld, proj, 'door');
+          renderPolygonBuildingEntrances(c, bld, proj, player, nightAlpha, true);
           renderPolygonBuildingRoof(c, bld, proj, nightAlpha);
           return;
         }

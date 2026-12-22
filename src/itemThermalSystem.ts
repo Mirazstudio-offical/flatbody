@@ -18,6 +18,8 @@ import {
   blendPanCheeseAndAromatics,
 } from './liquidSystem';
 import { syncDoughCookedState } from './doughData';
+import { syncCulinaryMassCookedState } from './culinaryMassData';
+import { tickSolidItemPhaseTransitions } from './phaseTransitionSystem';
 
 export interface ItemThermalConfig {
   temperature?: number;        // Default core temperature in °C
@@ -515,6 +517,8 @@ export function updateItemThermodynamics(
   // Run hybrid liquid-solid soaking, infusion, boiling, and homemade liquid synthesis (even for liquid-only mixes like milk+sugar, tea, sourdough, etc.)
   if (item.fluidStorage) {
     updateHybridContainerInteraction(item, dt);
+  } else if (item.category === 'food') {
+    tickSolidItemPhaseTransitions(item, ambientTemp, dt);
   }
 
   return true;
@@ -1090,6 +1094,9 @@ function applyDryCookingIfHot(item: InventoryItem, mode: 'burner' | 'oven', dt: 
     if (item.doughAttributes) {
       syncDoughCookedState(item, isOven ? 'baked' : 'fried');
     }
+    if (item.culinaryMassAttributes) {
+      syncCulinaryMassCookedState(item, isOven ? 'baked' : 'fried', temp, dt);
+    }
     changed = true;
   }
 
@@ -1112,6 +1119,9 @@ function applyDryCookingIfHot(item: InventoryItem, mode: 'burner' | 'oven', dt: 
       };
       if (item.doughAttributes) {
         syncDoughCookedState(item, 'burnt');
+      }
+      if (item.culinaryMassAttributes) {
+        syncCulinaryMassCookedState(item, 'burnt', temp, dt);
       }
       changed = true;
     }
@@ -1757,6 +1767,9 @@ export function tickMicrowaveThermodynamics(
           };
           if (targetItem.doughAttributes) {
             syncDoughCookedState(targetItem, 'steamed');
+          }
+          if (targetItem.culinaryMassAttributes) {
+            syncCulinaryMassCookedState(targetItem, 'steamed', t, step);
           }
         }
         // Extended high-power (900W) dry microwaving gently browns & dries edges

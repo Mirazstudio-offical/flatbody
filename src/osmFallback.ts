@@ -52,7 +52,7 @@ const BROAD_KEYS = [
   'amenity', 'shop', 'tourism', 'historic', 'office', 'craft', 'healthcare', 'leisure',
   'landuse', 'natural', 'waterway', 'barrier', 'emergency', 'public_transport', 'railway',
   'place', 'place_of_worship', 'military', 'aeroway', 'golf', 'power', 'man_made', 'pipeline',
-  'building', 'building:part', 'highway', 'boundary', 'denomination', 'religion',
+  'building', 'building:part', 'highway', 'boundary', 'denomination', 'religion', 'entrance',
 ];
 
 function hasBroadTag(tags: Record<string, string>): boolean {

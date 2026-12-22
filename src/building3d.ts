@@ -2572,113 +2572,6 @@ export function renderBuilding3DEntranceCanopies(
   ctx.restore();
 }
 
-/**
- * Входы полигональных зданий (OSM): крыльцо на земле и дверь на той стене, где стоит точка входа.
- * Крыльцо рисуется до стен, дверь и козырёк после них.
- */
-export function renderPolygonBuildingEntrances(
-  ctx: CanvasRenderingContext2D,
-  bld: Building,
-  proj: Building3DProjection,
-  pass: 'porch' | 'door'
-): void {
-  const poly = bld.polygon;
-  if (!poly || poly.length < 3 || !bld.entrances || bld.isCanopy) return;
-  const sign = getPolygonSignedArea(poly) >= 0 ? 1 : -1;
-  const { vx, vy, scale } = proj;
-
-  for (const ent of bld.entrances) {
-    const ex = ent.x;
-    const ey = ent.y;
-    if (ex === undefined || ey === undefined) continue;
-
-    // Стена, на которой лежит точка входа
-    let wall = -1;
-    let wallDist = Infinity;
-    for (let i = 0; i < poly.length; i++) {
-      const p0 = poly[i];
-      const p1 = poly[(i + 1) % poly.length];
-      const dx = p1.x - p0.x;
-      const dy = p1.y - p0.y;
-      const l2 = dx * dx + dy * dy;
-      if (l2 < 1e-6) continue;
-      const t = Math.max(0, Math.min(1, ((ex - p0.x) * dx + (ey - p0.y) * dy) / l2));
-      const d = Math.hypot(ex - (p0.x + dx * t), ey - (p0.y + dy * t));
-      if (d < wallDist) {
-        wallDist = d;
-        wall = i;
-      }
-    }
-    if (wall < 0) continue;
-
-    const p0 = poly[wall];
-    const p1 = poly[(wall + 1) % poly.length];
-    const len = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-    const ux = (p1.x - p0.x) / len;
-    const uy = (p1.y - p0.y) / len;
-    const nx = sign * uy;
-    const ny = -sign * ux;
-    const half = Math.max(4, Math.min(11, len / 2));
-    const ax = ex - ux * half;
-    const ay = ey - uy * half;
-    const bx = ex + ux * half;
-    const by = ey + uy * half;
-
-    if (pass === 'porch') {
-      const depth = 10;
-      ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
-      ctx.lineTo(bx + nx * depth, by + ny * depth);
-      ctx.lineTo(ax + nx * depth, ay + ny * depth);
-      ctx.closePath();
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fill();
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      continue;
-    }
-
-    // Дверь и козырёк видны только на стене, обращённой к камере
-    if (nx * (vx - ex) + ny * (vy - ey) <= 0) continue;
-    const doorT = proj.heightPx > 0 ? Math.min(0.7, 18 / proj.heightPx) : 0.7;
-    const k = 1 + (scale - 1) * doorT;
-    const lift = (x: number, y: number): [number, number] => [vx + (x - vx) * k, vy + (y - vy) * k];
-    const inset = half * 0.3;
-    const d0x = ax + ux * inset;
-    const d0y = ay + uy * inset;
-    const d1x = bx - ux * inset;
-    const d1y = by - uy * inset;
-    const [t0x, t0y] = lift(d0x, d0y);
-    const [t1x, t1y] = lift(d1x, d1y);
-    ctx.beginPath();
-    ctx.moveTo(d0x, d0y);
-    ctx.lineTo(d1x, d1y);
-    ctx.lineTo(t1x, t1y);
-    ctx.lineTo(t0x, t0y);
-    ctx.closePath();
-    ctx.fillStyle = '#1e293b';
-    ctx.fill();
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    const [c0x, c0y] = lift(ax, ay);
-    const [c1x, c1y] = lift(bx, by);
-    ctx.beginPath();
-    ctx.moveTo(c0x, c0y);
-    ctx.lineTo(c1x, c1y);
-    ctx.lineTo(c1x + nx * 7, c1y + ny * 7);
-    ctx.lineTo(c0x + nx * 7, c0y + ny * 7);
-    ctx.closePath();
-    ctx.fillStyle = bld.accentColor || '#475569';
-    ctx.fill();
-    ctx.strokeStyle = '#0f172a';
-    ctx.stroke();
-  }
-}
-
 // ============================================================================
 // NIGHTTIME ADDITIVE WINDOW ILLUMINATION PASS
 // ============================================================================
@@ -2812,3 +2705,195 @@ export function renderBuildingNightWindowGlow(
     }
   }
 }
+
+/**
+ * Renders ground-level porches, doors, night glow, and 1st-floor canopies
+ * directly on rotated/polygonal OSM building walls using exact (x, y) and outward normal (nx, ny).
+ */
+export function renderPolygonBuildingEntrances(
+  ctx: CanvasRenderingContext2D,
+  bld: Building,
+  proj: Building3DProjection,
+  player: Player | undefined,
+  nightAlpha: number,
+  visibleWallsOnly: boolean
+): void {
+  const ents = bld.entrances;
+  if (!ents || ents.length === 0) return;
+  if (bld.isCanopy) return;
+
+  const isCommercial =
+    bld.shopBrand !== undefined ||
+    bld.type === 'commercial' ||
+    bld.type === 'shop' ||
+    bld.type === 'shopping_mall' ||
+    bld.type === 'supermarket_store' ||
+    bld.type === 'pharmacy_store' ||
+    bld.type === 'coffee_bistro' ||
+    bld.type === 'bakery_cafe' ||
+    bld.type === 'fast_food_restaurant' ||
+    bld.type === 'pizzeria_restaurant' ||
+    bld.type === 'electronics_store' ||
+    bld.type === 'sports_store' ||
+    bld.type === 'car_dealership';
+
+  const isPublic =
+    bld.type === 'hospital' ||
+    bld.type === 'police_station' ||
+    bld.type === 'fire_station' ||
+    bld.type === 'school_kindergarten' ||
+    bld.type === 'cultural_center' ||
+    bld.type === 'railway_station' ||
+    bld.type === 'transit_hub' ||
+    bld.type === 'office' ||
+    bld.type === 'business_center';
+
+  const zCanopy = Math.min(proj.heightPx * 0.72, 23);
+  const tCanopy = proj.heightPx > 0 ? zCanopy / proj.heightPx : 0.72;
+  const sCanopy = 1 + proj.k * tCanopy;
+
+  const wallQuad = (
+    x: number,
+    y: number,
+    tx: number,
+    ty: number,
+    nx: number,
+    ny: number,
+    halfW: number,
+    d0: number,
+    d1: number
+  ) => {
+    ctx.beginPath();
+    ctx.moveTo(x - tx * halfW + nx * d0, y - ty * halfW + ny * d0);
+    ctx.lineTo(x + tx * halfW + nx * d0, y + ty * halfW + ny * d0);
+    ctx.lineTo(x + tx * halfW + nx * d1, y + ty * halfW + ny * d1);
+    ctx.lineTo(x - tx * halfW + nx * d1, y - ty * halfW + ny * d1);
+    ctx.closePath();
+  };
+
+  for (let i = 0; i < ents.length; i++) {
+    const ent = ents[i];
+    let x = typeof ent.x === 'number' && Number.isFinite(ent.x) ? ent.x : NaN;
+    let y = typeof ent.y === 'number' && Number.isFinite(ent.y) ? ent.y : NaN;
+    let nx = typeof ent.nx === 'number' && Number.isFinite(ent.nx) ? ent.nx : NaN;
+    let ny = typeof ent.ny === 'number' && Number.isFinite(ent.ny) ? ent.ny : NaN;
+
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      const ratio = Number.isFinite(ent.offsetRatio) ? ent.offsetRatio : 0.5;
+      if (ent.side === 'north') { x = bld.x + bld.width * ratio; y = bld.y; }
+      else if (ent.side === 'west') { x = bld.x; y = bld.y + bld.height * ratio; }
+      else if (ent.side === 'east') { x = bld.x + bld.width; y = bld.y + bld.height * ratio; }
+      else { x = bld.x + bld.width * ratio; y = bld.y + bld.height; }
+    }
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || Math.hypot(nx, ny) < 0.01) {
+      if (ent.side === 'north') { nx = 0; ny = -1; }
+      else if (ent.side === 'west') { nx = -1; ny = 0; }
+      else if (ent.side === 'east') { nx = 1; ny = 0; }
+      else { nx = 0; ny = 1; }
+    } else {
+      const len = Math.hypot(nx, ny);
+      nx /= len;
+      ny /= len;
+    }
+
+    const onVisibleWall = nx * (proj.vx - x) + ny * (proj.vy - y) > 0.25;
+    if (onVisibleWall !== visibleWallsOnly) continue;
+
+    const tx = -ny;
+    const ty = nx;
+    const isMain = ent.kind === 'main';
+    const isService = ent.kind === 'service';
+    const halfW = isCommercial && !isService ? 16 : isMain || isPublic ? 13 : isService ? 8 : 11;
+    const porchDepth = isCommercial && !isService ? 15 : isMain || isPublic ? 13 : isService ? 8 : 11;
+
+    // 1. Concrete porch slab & ground step
+    wallQuad(x, y, tx, ty, nx, ny, halfW + 1, 0, porchDepth);
+    ctx.fillStyle = isService ? '#94a3b8' : '#cbd5e1';
+    ctx.fill();
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // 2. Outer paved apron extending toward sidewalk
+    wallQuad(x, y, tx, ty, nx, ny, halfW - 1, porchDepth, porchDepth + 6);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+    ctx.fill();
+
+    // 3. Entrance night lamp glow
+    if (ent.hasCanopyLight !== false && nightAlpha > 0.12) {
+      const gx = x + nx * (porchDepth * 0.55);
+      const gy = y + ny * (porchDepth * 0.55);
+      const r = isMain || isCommercial ? 26 : 19;
+      const glow = ctx.createRadialGradient(gx, gy, 1, gx, gy, r);
+      const a = Math.min(0.55, 0.2 + nightAlpha * 0.38);
+      glow.addColorStop(0, `rgba(254, 240, 138, ${a.toFixed(2)})`);
+      glow.addColorStop(0.55, `rgba(254, 240, 138, ${(a * 0.32).toFixed(2)})`);
+      glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(gx, gy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. Metal door frame & glass panel flush against the wall
+    const doorHalfW = Math.max(5, halfW - 4);
+    wallQuad(x, y, tx, ty, nx, ny, doorHalfW, -1.5, 2.5);
+    ctx.fillStyle = '#1e293b';
+    ctx.fill();
+    wallQuad(x, y, tx, ty, nx, ny, Math.max(3, doorHalfW - 1.5), -0.5, 1.8);
+    ctx.fillStyle = isService ? '#475569' : '#38bdf8';
+    ctx.fill();
+
+    // Red intercom LED on residential entrances
+    if (!isCommercial && !isService) {
+      const lx = x + tx * (doorHalfW + 2) + nx * 1.6;
+      const ly = y + ty * (doorHalfW + 2) + ny * 1.6;
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 5. Elevated canopy awning above doorway (fades when player stands underneath)
+    const distPlayer = player ? Math.hypot(player.x - (x + nx * porchDepth * 0.5), player.y - (y + ny * porchDepth * 0.5)) : Infinity;
+    ctx.save();
+    ctx.translate(proj.vx, proj.vy);
+    ctx.scale(sCanopy, sCanopy);
+    ctx.translate(-proj.vx, -proj.vy);
+    ctx.globalAlpha = distPlayer < halfW + 10 ? 0.3 : 1;
+
+    const canopyDepth = isService ? 7 : isCommercial ? 14 : 11;
+    wallQuad(x, y, tx, ty, nx, ny, halfW, -0.5, canopyDepth);
+    const canopyColor = isCommercial
+      ? bld.accentColor || '#d97706'
+      : isMain
+        ? '#334155'
+        : isService
+          ? '#475569'
+          : '#3b4a5e';
+    ctx.fillStyle = canopyColor;
+    ctx.fill();
+    ctx.strokeStyle = isCommercial ? 'rgba(255,255,255,0.55)' : '#1e293b';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Optional entrance ref / stairwell number badge on canopy
+    const badge = ent.ref || (ent.number !== undefined ? String(ent.number) : '');
+    if (badge && badge.length <= 4 && !isService) {
+      const bx = x + nx * (canopyDepth * 0.52);
+      const by = y + ny * (canopyDepth * 0.52);
+      ctx.fillStyle = isMain ? '#e0ab45' : '#0f172a';
+      ctx.beginPath();
+      ctx.arc(bx, by, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = isMain ? '#1a1409' : '#e2e8f0';
+      ctx.font = 'bold 5.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge, bx, by + 0.3);
+    }
+
+    ctx.restore();
+  }
+}
+

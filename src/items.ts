@@ -35,6 +35,10 @@ import {
   PlantBranchAttributes,
   MeatAttributes,
   DoughAttributes,
+  CulinaryMassAttributes,
+  HydratedGrainAttributes,
+  CompositeDishAttributes,
+  PhaseStateAttributes,
   RollingPinAttributes,
   UnifiedAttributes,
   UnifiedVisualAttributes,
@@ -80,6 +84,18 @@ import {
   buildRollingPinAttributes,
   applyRollingPinAttributesToItem,
 } from './doughData';
+import {
+  buildDefaultCulinaryMassAttributes,
+  buildCulinaryMassDisplayNameRu,
+  buildCulinaryMassDescriptionRu,
+} from './culinaryMassData';
+import {
+  buildHydratedGrainDisplayNameRu,
+  buildHydratedGrainDescriptionRu,
+} from './grainHydrationData';
+import {
+  buildCompositeDishDescriptionRu,
+} from './compositeDishData';
 import { COOKING_INGREDIENTS_CATALOG } from './cookingIngredients';
 import {
   administerMedication,
@@ -274,6 +290,10 @@ export interface ItemDefinition {
   branchAttributes?: PlantBranchAttributes;
   meatAttributes?: MeatAttributes;
   doughAttributes?: DoughAttributes;
+  culinaryMassAttributes?: CulinaryMassAttributes;
+  hydratedGrainAttributes?: HydratedGrainAttributes;
+  compositeDishAttributes?: CompositeDishAttributes;
+  phaseStateAttributes?: PhaseStateAttributes;
   rollingPinAttributes?: RollingPinAttributes;
   containerCapacityL?: number;
   maxContainedItemVolumeL?: number;
@@ -5219,6 +5239,58 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     maxPortions: 4,
     fullnessPerBite: 5,
     doughAttributes: buildDefaultDoughAttributes(),
+  },
+  culinary_mass: {
+    itemId: 'culinary_mass',
+    name: 'Culinary Mass',
+    nameRu: 'Универсальная кулинарная масса',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Dynamic culinary mass (mince, puree, paste, egg mix, emulsion, cream, foam) with real composition, moisture, fat, aeration, binding, and cooking state.',
+    descriptionRu: 'Пластичная или измельчённая масса (фарш, пюре, паста, яичная смесь, эмульсия, крем, пена) с реальным составом, влажностью, жирностью, связкой и термообработкой.',
+    effects: { hunger: 18 },
+    weight: 0.25,
+    volume: 0.25,
+    usable: true,
+    portions: 3,
+    maxPortions: 3,
+    fullnessPerBite: 6,
+    culinaryMassAttributes: buildDefaultCulinaryMassAttributes(),
+  },
+  cooked_grain: {
+    itemId: 'cooked_grain',
+    name: 'Hydrated Grain / Pasta',
+    nameRu: 'Приготовленная крупа / паста',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Physically hydrated grain, pasta, or legume with real absorbed liquid, starch gelatinization, stickiness, and texture stage.',
+    descriptionRu: 'Крупа, паста или бобовые с реальной гидратацией, впитанной жидкостью, желатинизацией крахмала и степенью готовности.',
+    effects: { hunger: 22 },
+    weight: 0.3,
+    volume: 0.32,
+    usable: true,
+    portions: 3,
+    maxPortions: 3,
+    fullnessPerBite: 7,
+  },
+  composite_dish: {
+    itemId: 'composite_dish',
+    name: 'Composite Dish',
+    nameRu: 'Сборное домашнее блюдо',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Unified multi-component dish (salad, soup, bowl, burger, sandwich, roll, layered cake) with exact mass, macros, temperature, and flavor balance.',
+    descriptionRu: 'Сборное многокомпонентное блюдо (салат, суп, боул, бургер, сэндвич, ролл, слоёный торт/запеканка) с точным весом, КБЖУ, температурой и балансом вкуса.',
+    effects: { hunger: 28 },
+    weight: 0.35,
+    volume: 0.38,
+    usable: true,
+    portions: 2,
+    maxPortions: 2,
+    fullnessPerBite: 14,
   },
 
   // === UNIFIED STORAGE BOXES (УНИФИЦИРОВАННЫЕ КОРОБКИ) ===
@@ -14076,6 +14148,54 @@ export function useItemOnPlayer(
           ? `Мягкое нежное отварное тесто${fillTxt}.`
           : `Хрустящая золотистая корочка с пышным мякишем${fillTxt}.`;
       }
+    } else if (item.culinaryMassAttributes) {
+      const ma = item.culinaryMassAttributes;
+      if (remaining > 0) {
+        item.nameRu = buildCulinaryMassDisplayNameRu(ma);
+        item.descriptionRu = buildCulinaryMassDescriptionRu(ma);
+      }
+      if (ma.cookState === 'raw' && ma.hasRawAnimal) {
+        player.needs.nausea = Math.min(100, (player.needs.nausea || 0) + 12);
+        taste = 'Сырая животная масса — тяжело и опасно для желудка. Лучше приготовить.';
+      } else if (ma.cookState === 'split') {
+        taste = 'Расслоившаяся масса с выделившимся маслом — текстура нарушена, но съедобно.';
+      } else if (ma.cookState === 'burnt') {
+        taste = 'Подгорелая горьковатая корочка.';
+      } else {
+        taste = ma.aerationPct >= 45
+          ? 'Воздушная нежная взбитая текстура.'
+          : ma.massClass === 'mince'
+          ? 'Сочное плотное мясное изделие с насыщенным вкусом.'
+          : 'Однородная приятная текстура с выраженным вкусом.';
+      }
+    } else if (item.hydratedGrainAttributes) {
+      const ga = item.hydratedGrainAttributes;
+      if (remaining > 0) {
+        item.nameRu = buildHydratedGrainDisplayNameRu(ga);
+        item.descriptionRu = buildHydratedGrainDescriptionRu(ga);
+      }
+      if (ga.textureStage === 'raw' || ga.textureStage === 'soaking') {
+        player.needs.nausea = Math.min(100, (player.needs.nausea || 0) + 4);
+        taste = 'Жёсткие недоваренные зёрна неприятно хрустят на зубах.';
+      } else if (ga.textureStage === 'scorched') {
+        taste = 'Чувствуется запах пригара, но есть можно.';
+      } else {
+        taste = `Приятная текстура (${ga.textureStageRu.toLowerCase()}), пропитанная вкусом (${ga.absorbedLiquidRu}).`;
+      }
+    } else if (item.compositeDishAttributes) {
+      const ca = item.compositeDishAttributes;
+      if (remaining > 0) {
+        item.nameRu = ca.titleRu;
+        item.descriptionRu = buildCompositeDishDescriptionRu(ca);
+      }
+      if (ca.hasRawAnimal) {
+        player.needs.nausea = Math.min(100, (player.needs.nausea || 0) + 10);
+      }
+      taste = ca.hasBurntComponent
+        ? 'Сочетание ингредиентов неплохое, но горчит подгорелый компонент.'
+        : ca.harmonyScore >= 75
+        ? 'Отлично сбалансированное блюдо: вкусы и текстуры дополняют друг друга.'
+        : 'Сытное сборное блюдо из выбранных продуктов.';
     } else if (item.chocolateAttributes) {
       const ch = item.chocolateAttributes;
       taste = ch.hasFilling
@@ -15467,6 +15587,54 @@ export function useHandItemOnPlayer(
           ? `Мягкое нежное отварное тесто${fillTxt}.`
           : `Хрустящая золотистая корочка с пышным мякишем${fillTxt}.`;
       }
+    } else if (item.culinaryMassAttributes) {
+      const ma = item.culinaryMassAttributes;
+      if (remaining > 0) {
+        item.nameRu = buildCulinaryMassDisplayNameRu(ma);
+        item.descriptionRu = buildCulinaryMassDescriptionRu(ma);
+      }
+      if (ma.cookState === 'raw' && ma.hasRawAnimal) {
+        player.needs.nausea = Math.min(100, (player.needs.nausea || 0) + 12);
+        taste = 'Сырая животная масса — тяжело и опасно для желудка. Лучше приготовить.';
+      } else if (ma.cookState === 'split') {
+        taste = 'Расслоившаяся масса с выделившимся маслом — текстура нарушена, но съедобно.';
+      } else if (ma.cookState === 'burnt') {
+        taste = 'Подгорелая горьковатая корочка.';
+      } else {
+        taste = ma.aerationPct >= 45
+          ? 'Воздушная нежная взбитая текстура.'
+          : ma.massClass === 'mince'
+          ? 'Сочное плотное мясное изделие с насыщенным вкусом.'
+          : 'Однородная приятная текстура с выраженным вкусом.';
+      }
+    } else if (item.hydratedGrainAttributes) {
+      const ga = item.hydratedGrainAttributes;
+      if (remaining > 0) {
+        item.nameRu = buildHydratedGrainDisplayNameRu(ga);
+        item.descriptionRu = buildHydratedGrainDescriptionRu(ga);
+      }
+      if (ga.textureStage === 'raw' || ga.textureStage === 'soaking') {
+        player.needs.nausea = Math.min(100, (player.needs.nausea || 0) + 4);
+        taste = 'Жёсткие недоваренные зёрна неприятно хрустят на зубах.';
+      } else if (ga.textureStage === 'scorched') {
+        taste = 'Чувствуется запах пригара, но есть можно.';
+      } else {
+        taste = `Приятная текстура (${ga.textureStageRu.toLowerCase()}), пропитанная вкусом (${ga.absorbedLiquidRu}).`;
+      }
+    } else if (item.compositeDishAttributes) {
+      const ca = item.compositeDishAttributes;
+      if (remaining > 0) {
+        item.nameRu = ca.titleRu;
+        item.descriptionRu = buildCompositeDishDescriptionRu(ca);
+      }
+      if (ca.hasRawAnimal) {
+        player.needs.nausea = Math.min(100, (player.needs.nausea || 0) + 10);
+      }
+      taste = ca.hasBurntComponent
+        ? 'Сочетание ингредиентов неплохое, но горчит подгорелый компонент.'
+        : ca.harmonyScore >= 75
+        ? 'Отлично сбалансированное блюдо: вкусы и текстуры дополняют друг друга.'
+        : 'Сытное сборное блюдо из выбранных продуктов.';
     } else if (item.chocolateAttributes) {
       const ch = item.chocolateAttributes;
       taste = ch.hasFilling
