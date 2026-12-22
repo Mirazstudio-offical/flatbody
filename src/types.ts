@@ -1681,6 +1681,16 @@ export interface BuildingEntrance {
   offsetRatio: number; // relative position along wall (0 to 1)
   number?: number; // e.g. Подъезд №1, 2...
   hasCanopyLight?: boolean;
+  /** Exact snapped world position on polygon wall (OSM buildings). */
+  x?: number;
+  y?: number;
+  /** Outward unit wall normal at the entrance (OSM polygon buildings). */
+  nx?: number;
+  ny?: number;
+  /** OSM entrance=* tag value (main, staircase, shop, home, service, yes). */
+  kind?: string;
+  /** OSM entrance ref label if provided. */
+  ref?: string;
 }
 
 export interface BuildingBalcony {
@@ -3770,6 +3780,238 @@ export interface DoughAttributes {
   flavorNotesRu?: string[];
 }
 
+export type CulinaryMassClass =
+  | 'mince'
+  | 'puree'
+  | 'paste'
+  | 'egg_mix'
+  | 'emulsion'
+  | 'cream'
+  | 'foam';
+
+export type CulinaryMassGrind = 'coarse' | 'medium' | 'fine' | 'silky';
+
+export type CulinaryMassShape =
+  | 'lump'
+  | 'patty'
+  | 'meatball'
+  | 'sausage_link'
+  | 'quenelle'
+  | 'layer_spread'
+  | 'sheet_omelette'
+  | 'scramble';
+
+export type CulinaryMassCookState =
+  | 'raw'
+  | 'steamed'
+  | 'boiled'
+  | 'fried'
+  | 'deep_fried'
+  | 'baked'
+  | 'grilled'
+  | 'smoked'
+  | 'dried'
+  | 'set'
+  | 'split'
+  | 'burnt';
+
+export interface CulinaryMassIngredientEntry {
+  itemId: string;
+  nameRu: string;
+  grams: number;
+  colorHex: string;
+  isRawAnimal?: boolean;
+  flavorTags?: string[];
+}
+
+export interface CulinaryMassAttributes {
+  massClass: CulinaryMassClass;
+  massClassRu: string;
+  grind: CulinaryMassGrind;
+  grindRu: string;
+  shape: CulinaryMassShape;
+  shapeNameRu: string;
+  color: string;
+  colorNameRu: string;
+  fleckColor?: string;
+  weightGrams: number;
+  baseWeightGrams: number;
+  moisturePct: number;        // 0..100
+  proteinPct: number;         // 0..100
+  fatPct: number;             // 0..100
+  starchPct: number;          // 0..100
+  sugarPct: number;           // 0..100
+  saltPct: number;            // 0..100
+  acidPct: number;            // 0..100
+  aerationPct: number;        // 0..100 (whipped air: cream, meringue, mousse)
+  emulsionStability: number;  // 0..100 (drops if boiled without starch stabilizer)
+  bindingScore: number;       // 0..100 (ability to hold patty/sausage shape)
+  coagulationProgress: number;// 0..1 (egg/meat protein setting 62-72C)
+  cookState: CulinaryMassCookState;
+  cookStateRu: string;
+  hasRawAnimal: boolean;
+  isSplit?: boolean;          // broken emulsion (oil separated)
+  isCrumbled?: boolean;       // patty fell apart from low bindingScore
+  ingredients: CulinaryMassIngredientEntry[];
+  flavorTags: string[];
+  notesRu?: string[];
+}
+
+export type HydratedGrainKind =
+  | 'rice'
+  | 'buckwheat'
+  | 'oats'
+  | 'barley'
+  | 'bulgur'
+  | 'couscous'
+  | 'corn_grits'
+  | 'quinoa'
+  | 'semolina'
+  | 'millet'
+  | 'wheat'
+  | 'rye'
+  | 'pasta'
+  | 'peas'
+  | 'beans'
+  | 'lentils'
+  | 'chickpeas'
+  | 'mung_beans';
+
+export type GrainTextureStage =
+  | 'raw'
+  | 'soaking'
+  | 'al_dente'
+  | 'cooked'
+  | 'soft_porridge'
+  | 'scorched';
+
+export interface HydratedGrainAttributes {
+  grainKind: HydratedGrainKind;
+  grainNameRu: string;
+  dryGrams: number;
+  absorbedLiquidMl: number;
+  absorbedLiquidId: string;
+  absorbedLiquidRu: string;
+  totalWeightGrams: number;
+  hydrationPct: number;        // 0..100 (relative to target absorption)
+  starchGelatinization: number;// 0..100 (heat-driven softening)
+  stickiness: number;          // 0..100 (arborio/short rice/overcooked high, basmati/buckwheat low)
+  textureStage: GrainTextureStage;
+  textureStageRu: string;
+  color: string;
+  colorNameRu: string;
+  fatPct: number;
+  saltPct: number;
+  sugarPct: number;
+  seasoningNotesRu: string[];
+}
+
+export interface GrainHydrationContainerState {
+  grainKind: HydratedGrainKind;
+  grainNameRu: string;
+  dryGrams: number;
+  targetAbsorptionRatio: number; // ml liquid per g dry grain
+  absorbedLiquidMl: number;
+  absorbedLiquidId: string;
+  absorbedLiquidRu: string;
+  hydrationPct: number;          // 0..100
+  starchGelatinization: number;  // 0..100
+  scorchedLevel: number;         // 0..1
+  color: string;
+  seasoningNotesRu: string[];
+  fatPct: number;
+  saltPct: number;
+  sugarPct: number;
+  lastLiquidColor?: string;
+}
+
+export type CompositeDishMode =
+  | 'salad'
+  | 'soup'
+  | 'bowl_ragout'
+  | 'sandwich_burger'
+  | 'roll'
+  | 'layered_bake_cake';
+
+export interface CompositeDishComponentEntry {
+  itemId: string;
+  nameRu: string;
+  grams: number;
+  colorHex: string;
+  isLiquid?: boolean;
+  isRawAnimal?: boolean;
+  isBurnt?: boolean;
+  role: 'base' | 'protein' | 'vegetable' | 'fat_cheese' | 'sauce_dressing' | 'broth' | 'sweet_cream' | 'seasoning' | 'wrap_bread';
+  layerIndex?: number;
+  temperatureC?: number;
+}
+
+export interface CompositeDishAttributes {
+  mode: CompositeDishMode;
+  modeRu: string;
+  titleRu: string;
+  color: string;
+  colorNameRu: string;
+  totalWeightGrams: number;
+  liquidGrams: number;
+  solidGrams: number;
+  layerCount: number;
+  servedInContainerId?: string;
+  servedInNameRu?: string;
+  harmonyScore: number;       // 0..100 flavor & macro balance
+  moisturePct: number;        // 0..100
+  fatPct: number;
+  proteinPct: number;
+  carbPct: number;
+  sugarPct: number;
+  saltPct: number;
+  acidPct: number;
+  hasRawAnimal: boolean;
+  hasBurntComponent: boolean;
+  isChilled: boolean;
+  isHeated: boolean;
+  cookState: 'fresh' | 'heated' | 'baked' | 'chilled' | 'burnt';
+  cookStateRu: string;
+  components: CompositeDishComponentEntry[];
+  flavorTags: string[];
+  notesRu?: string[];
+}
+
+export type PhasePhysicalKind =
+  | 'liquid'
+  | 'gel_soft'
+  | 'gel_firm'
+  | 'frozen_ice'
+  | 'frozen_dessert'
+  | 'melted'
+  | 'tempered_solid'
+  | 'coagulated_soft'
+  | 'coagulated_firm'
+  | 'dehydrated'
+  | 'caramel_glass';
+
+export type GelAgentKind = 'none' | 'gelatin' | 'collagen' | 'agar' | 'pectin' | 'starch';
+
+export interface PhaseStateAttributes {
+  kind: PhasePhysicalKind;
+  kindRu: string;
+  gelAgent: GelAgentKind;
+  gelActivation: number;      // 0..1 (requires heating to activate)
+  gelSetLevel: number;        // 0..1 (requires cooling below setting temp)
+  gelFirmness: number;        // 0..100
+  frozenLevel: number;        // 0..1
+  freezingPointC: number;     // depressed by sugar/salt/alcohol
+  coagulationLevel: number;   // 0..1 (egg/milk proteins)
+  dehydrationLevel: number;   // 0..1 (drying/jerky/dried fruit)
+  fermentProgress: number;    // 0..1 (lacto/yeast/acid fermentation)
+  cureProgress: number;       // 0..1 (salt/acid curing)
+  culturesAlive: boolean;     // killed above ~50C
+  smokeExposure: number;      // 0..1 (ready for smoker/campfire hooks)
+  grillMarks: number;         // 0..1 (ready for open-fire grill hooks)
+  color?: string;
+  flavorSummaryRu?: string;
+}
+
 export interface CulinaryItemData {
   isPreparedDish?: boolean;
   isWorkpiece?: boolean;
@@ -3890,7 +4132,7 @@ export interface InventoryItem {
   cookProgress?: number;         // 0.0..1.0 continuous thermal cooking progression (boil/fry/bake/microwave)
   brownLevel?: number;           // 0.0..1.0 Maillard browning / caramelization / roasted crust progression
   charLevel?: number;            // 0.0..1.0 scorching / pyrolysis / charring progression
-  cookMethod?: 'boiled' | 'fried' | 'baked' | 'microwaved' | 'steamed';
+  cookMethod?: 'boiled' | 'fried' | 'baked' | 'microwaved' | 'steamed' | 'grilled' | 'smoked' | 'dried';
   meltLevel?: number;            // 0.0..1.0 melting progression (cheese, butter, chocolate)
   cheeseGlazed?: boolean;        // Coated in melted cheese during pan/oven cooking
   cheeseGlazeColor?: string;     // Color hex of melted cheese glaze coating
@@ -3940,6 +4182,10 @@ export interface InventoryItem {
     homemadeRecipeId?: string;
     /** Minimum retained volume (ml) for thick solids-rich preserves/stews/purees that cannot boil away to vapor */
     nonVolatileFloorMl?: number;
+    /** Active physical hydration/cooking state for grains, pasta, and legumes inside this liquid container */
+    grainHydration?: GrainHydrationContainerState;
+    /** Active phase transitions (gelation, freezing, coagulation, fermentation) for the fluid phase */
+    phaseState?: PhaseStateAttributes;
   };
   culinaryData?: CulinaryItemData;
   /** Атрибуты мармеладки (цвет, форма, состав, посыпка) */
@@ -3958,6 +4204,14 @@ export interface InventoryItem {
   meatAttributes?: MeatAttributes;
   /** Атрибуты теста (тип, пропорции, цвет, форма, толщина, вес, узор, начинка и состояние готовки) */
   doughAttributes?: DoughAttributes;
+  /** Атрибуты универсальной пластичной/измельчённой массы (фарш, пюре, паштет, омлет, крем, эмульсия, пена) */
+  culinaryMassAttributes?: CulinaryMassAttributes;
+  /** Атрибуты варёной/запаренной крупы, пасты или бобовых с реальной гидратацией и клейкостью */
+  hydratedGrainAttributes?: HydratedGrainAttributes;
+  /** Атрибуты сборного/многослойного блюда (салат, суп, боул, бургер, сэндвич, ролл, лазанья, торт) */
+  compositeDishAttributes?: CompositeDishAttributes;
+  /** Атрибуты физического фазового состояния (желирование, заморозка/мороженое, коагуляция, вяление, ферментация) */
+  phaseStateAttributes?: PhaseStateAttributes;
   /** Атрибуты скалки (модель, форма, материал, цвет, узор, габариты, ручки) */
   rollingPinAttributes?: RollingPinAttributes;
   /** Атрибуты патрона / пули / шарика (калибр, материалы, содержимое, форма, цвет, баллистика) */
