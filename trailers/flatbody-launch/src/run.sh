@@ -16,8 +16,8 @@ python3 "$SRC/hook.py" "$WORK/app/src/App.tsx"
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 60); do curl -sf "http://localhost:$PORT" >/dev/null && break; sleep 1; done
-for group in poly city life; do node "$SRC/shoot.js" "$group"; done
-node "$SRC/compose.js"
+for group in poly city life; do node "$SRC/shoot.cjs" "$group"; done
+node "$SRC/compose.cjs"
 python3 "$SRC/audio.py"
 for v in music sfx; do
   name=flatbody-trailer-music; [ "$v" = sfx ] && name=flatbody-trailer-no-music

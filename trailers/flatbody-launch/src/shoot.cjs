@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0
-const L = require('./lib');
+const L = require('./lib.cjs');
 const OUT = `${process.env.WORK}/frames`;
 const only = process.argv.slice(3);
 const group = process.argv[2];
