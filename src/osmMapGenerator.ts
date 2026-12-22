@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import { clipPolylineToRect, clipRingToRect } from './osmClip';
 import { fetchOsmHeightfield } from './osmElevation';
 import type {
   Building,
@@ -382,7 +383,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v17',
+    'osm_v18',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -4732,6 +4733,8 @@ export function convertOverpassToWorld(
     (el.holes || [])
       .map((h) => normalizePolygonCW(h.map((g) => project(g.lat, g.lon))))
       .filter((h) => h.length >= 3);
+  // Всё, что выходит за карту дальше этого запаса, отрезается
+  const clipRect = { minX: -400, minY: -400, maxX: worldW + 400, maxY: worldH + 400 };
   const pushMapArea = (
     id: string,
     kind: MapPolygonArea['kind'],
@@ -4742,7 +4745,7 @@ export function convertOverpassToWorld(
     extra?: Partial<Pick<MapPolygonArea, 'depthM' | 'centerline' | 'halfWidthPx' | 'flowSpeed'>>
   ) => {
     if (rawPts.length < 3) return;
-    const poly = normalizePolygonCW(rawPts);
+    const poly = normalizePolygonCW(clipRingToRect(rawPts, clipRect));
     if (poly.length < 3) return;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const p of poly) {
@@ -4753,7 +4756,9 @@ export function convertOverpassToWorld(
     }
     if (maxX < 0 || minX > worldW || maxY < 0 || minY > worldH) return;
     if (Math.abs(polygonSignedArea(poly)) < 80) return;
-    const cleanHoles = (holes && holes.length > 0 ? holes : []).map((h) => normalizePolygonCW(h)).filter((h) => h.length >= 3);
+    const cleanHoles = (holes && holes.length > 0 ? holes : [])
+      .map((h) => normalizePolygonCW(clipRingToRect(h, clipRect)))
+      .filter((h) => h.length >= 3);
     mapAreas.push({
       id,
       kind,
@@ -4837,24 +4842,28 @@ export function convertOverpassToWorld(
   for (const wl of waterLineWays) {
     if (mapAreas.length >= maxAreas) break;
     const t = wl.tags || {};
-    const rawPts = dedupeConsecutive(simplifyPolyline((wl.geometry || []).map((g) => project(g.lat, g.lon)), 4), 6);
-    if (rawPts.length < 2) continue;
+    const fullLine = dedupeConsecutive(simplifyPolyline((wl.geometry || []).map((g) => project(g.lat, g.lon)), 4), 6);
+    if (fullLine.length < 2) continue;
     const widthM = parseFloat(String(t.width || '').replace(',', '.'));
     const defaultHw = t.waterway === 'river' ? 45 : t.waterway === 'canal' ? 28 : 8;
     const hw =
       Number.isFinite(widthM) && widthM > 0
         ? Math.max(6, Math.min(400, (widthM * PX_PER_METER) / 2))
         : defaultHw;
-    // Русло рисуется и проверяется как осевая линия с радиусом, поэтому на крутых изгибах нет «галстуков» из самопересечений.
-    // Полигон-лента нужен только для габаритов и миникарты.
-    const leftSide = offsetPolyline(rawPts, -hw);
-    const rightSide = offsetPolyline(rawPts, hw).reverse();
-    pushMapArea(`osm_wln_${wl.id}`, 'water', [...leftSide, ...rightSide], t['name:ru'] || t.name, undefined, undefined, {
-      centerline: rawPts.map(roundPt),
-      halfWidthPx: hw,
-      depthM: t.waterway === 'river' ? 1.8 : t.waterway === 'canal' ? 2.2 : 0.4,
-      flowSpeed: t.waterway === 'river' ? 20 : t.waterway === 'canal' ? 6 : 14,
-    });
+    const runs = clipPolylineToRect(fullLine, clipRect);
+    for (let part = 0; part < runs.length; part++) {
+      const rawPts = runs[part];
+      // Русло рисуется и проверяется как осевая линия с радиусом, поэтому на крутых изгибах нет «галстуков» из самопересечений.
+      // Полигон-лента нужен только для габаритов и миникарты.
+      const leftSide = offsetPolyline(rawPts, -hw);
+      const rightSide = offsetPolyline(rawPts, hw).reverse();
+      pushMapArea(part === 0 ? `osm_wln_${wl.id}` : `osm_wln_${wl.id}_${part}`, 'water', [...leftSide, ...rightSide], t['name:ru'] || t.name, undefined, undefined, {
+        centerline: rawPts.map(roundPt),
+        halfWidthPx: hw,
+        depthM: t.waterway === 'river' ? 1.8 : t.waterway === 'canal' ? 2.2 : 0.4,
+        flowSpeed: t.waterway === 'river' ? 20 : t.waterway === 'canal' ? 6 : 14,
+      });
+    }
   }
   for (const ww of waterWays) {
     if (mapAreas.length >= maxAreas) break;
@@ -4871,7 +4880,7 @@ export function convertOverpassToWorld(
     const t = lw.tags || {};
     const kind = classifyAreaKind(t);
     if (!kind) continue;
-    const areaPts = (lw.geometry || []).map((g) => project(g.lat, g.lon));
+    const areaPts = clipRingToRect((lw.geometry || []).map((g) => project(g.lat, g.lon)), clipRect);
     const areaName = t['name:ru'] || t.name;
     pushMapArea(`osm_lz_${lw.id}`, kind, areaPts, areaName, undefined, projectHoles(lw));
     const poi = classifyOsmPoi(t);
@@ -4895,7 +4904,7 @@ export function convertOverpassToWorld(
     if (mapAreas.length >= maxAreas) break;
     const t = gw.tags || {};
     const kind = classifyAreaKind(t) || 'grass';
-    const areaPts = (gw.geometry || []).map((g) => project(g.lat, g.lon));
+    const areaPts = clipRingToRect((gw.geometry || []).map((g) => project(g.lat, g.lon)), clipRect);
     const areaName = t['name:ru'] || t.name;
     pushMapArea(`osm_gr_${gw.id}`, kind, areaPts, areaName, undefined, projectHoles(gw));
     const poi = classifyOsmPoi(t);
