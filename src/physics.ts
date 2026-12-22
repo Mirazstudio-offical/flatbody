@@ -11093,6 +11093,8 @@ function finalizeVehicleSubstepPosture(
   if (hitEdge) vehicle.speed = vehicle.vx * Math.cos(vehicle.angle) + vehicle.vy * Math.sin(vehicle.angle);
 }
 
+const _handbrakeAudioState = new WeakMap<object, boolean>();
+
 export function updateVehiclePhysics(
   vehicle: Vehicle,
   input: InputState | null,
@@ -11487,7 +11489,14 @@ export function updateVehiclePhysics(
         if (eng.hasTransferCase) {
           if (eng.clutchPedal > 0.8 || eng.currentGear === 0 || (eng.transmissionType === 'AUTO'&& eng.autoGearMode === 'N')) {
             eng.transferCaseMode = eng.transferCaseMode === 'LOW'? 'HIGH': 'LOW';
-            sound.playGearShift();
+            sound.playGearShift({
+              transmissionKind: eng.transmissionKind || 'RANGE',
+              transmissionId: eng.transmissionId,
+              carType: vehicle.type,
+              vehicleId: vehicle.id,
+              isRangeToggle: true,
+              toGear: eng.transferCaseMode === 'LOW' ? 1 : 2,
+            });
             if (player && player.vehicleId === vehicle.id) {
               addPlayerNotification(player, `Делитель: ${eng.transferCaseMode === 'LOW'? 'Пониженная [LO]': 'Повышенная [HI]'}`, 'info');
             }
@@ -11551,7 +11560,14 @@ export function updateVehiclePhysics(
                 eng.currentGear++;
               }
               eng.shiftCooldown = 0.25;
-              sound.playGearShift();
+              sound.playGearShift({
+                transmissionKind: 'HYDRO',
+                transmissionId: eng.transmissionId,
+                carType: vehicle.type,
+                vehicleId: vehicle.id,
+                mode: eng.autoGearMode,
+                toGear: eng.currentGear,
+              });
               input.shiftUp = false;
             } else if (input.shiftDown) {
               if (eng.autoGearMode === 'D' && eng.currentGear > 1) {
@@ -11564,7 +11580,14 @@ export function updateVehiclePhysics(
                 eng.currentGear = -1;
               }
               eng.shiftCooldown = 0.25;
-              sound.playGearShift();
+              sound.playGearShift({
+                transmissionKind: 'HYDRO',
+                transmissionId: eng.transmissionId,
+                carType: vehicle.type,
+                vehicleId: vehicle.id,
+                mode: eng.autoGearMode,
+                toGear: eng.currentGear,
+              });
               input.shiftDown = false;
             }
           }
@@ -11589,7 +11612,14 @@ export function updateVehiclePhysics(
               else if (eng.autoGearMode === 'R') eng.autoGearMode = 'N';
               else if (eng.autoGearMode === 'N') eng.autoGearMode = 'D';
               eng.shiftCooldown = 0.25;
-              sound.playButtonPress();
+              sound.playGearShift({
+                transmissionKind: eng.transmissionKind || 'AT',
+                transmissionId: eng.transmissionId,
+                carType: vehicle.type,
+                vehicleId: vehicle.id,
+                mode: eng.autoGearMode,
+                toGear: eng.currentGear,
+              });
               input.shiftUp = false;
             } else if (input.shiftDown) {
               // Shift selector ladder: D -> N -> R -> P
@@ -11598,13 +11628,20 @@ export function updateVehiclePhysics(
               else if (eng.autoGearMode === 'N') eng.autoGearMode = 'R';
               else if (eng.autoGearMode === 'R') eng.autoGearMode = 'P';
               eng.shiftCooldown = 0.25;
-              sound.playButtonPress();
+              sound.playGearShift({
+                transmissionKind: eng.transmissionKind || 'AT',
+                transmissionId: eng.transmissionId,
+                carType: vehicle.type,
+                vehicleId: vehicle.id,
+                mode: eng.autoGearMode,
+                toGear: eng.currentGear,
+              });
               input.shiftDown = false;
 
               // Destructive shift into Park 'P'or Reverse 'R'at speed
               if (eng.autoGearMode === 'P'&& Math.abs(vehicle.speed) > 10) {
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 45);
-                sound.playCollision(0.9);
+                sound.playParkingPawlRatchet(Math.min(1, Math.abs(vehicle.speed) / 60));
                 vehicle.speed *= 0.15; // violent jerk / parking pawl snap
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
                 if (player && player.vehicleId === vehicle.id) {
@@ -11612,7 +11649,7 @@ export function updateVehiclePhysics(
                 }
               } else if (oldMode === 'N'&& eng.autoGearMode === 'R'&& Math.abs(vehicle.speed) > 12) {
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 35);
-                sound.playCollision(0.8);
+                sound.playGearGrind(0.9, 0.42);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
                 if (player && player.vehicleId === vehicle.id) {
                   addPlayerNotification(player, 'УДАР ПО АКПП! Включение задней передачи "R"на ходу!', 'warning');
@@ -11654,17 +11691,35 @@ export function updateVehiclePhysics(
               const downshiftRPM = idleRPM + (redlineRPM - idleRPM) * downshiftRatio;
 
               if (eng.engineRPM > upshiftRPM && eng.currentGear < maxForwardGear) {
+                const fromGear = eng.currentGear;
                 eng.currentGear++;
                 // DSG dual-clutch: nearly instant; AMT robot: slow and jerky; classic AT: torque-converter pace
                 eng.shiftCooldown = eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35;
-                sound.playGearShift();
+                sound.playGearShift({
+                  transmissionKind: eng.transmissionKind || 'AT',
+                  transmissionId: eng.transmissionId,
+                  carType: vehicle.type,
+                  vehicleId: vehicle.id,
+                  fromGear,
+                  toGear: eng.currentGear,
+                  rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
+                });
                 if (eng.transmissionKind === 'AMT') {
                   vehicle.speed *= 0.86; // characteristic robotized "clunk" jolt on engagement
                 }
               } else if (eng.engineRPM < downshiftRPM && eng.currentGear > 1) {
+                const fromGear = eng.currentGear;
                 eng.currentGear--;
                 eng.shiftCooldown = eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35;
-                sound.playGearShift();
+                sound.playGearShift({
+                  transmissionKind: eng.transmissionKind || 'AT',
+                  transmissionId: eng.transmissionId,
+                  carType: vehicle.type,
+                  vehicleId: vehicle.id,
+                  fromGear,
+                  toGear: eng.currentGear,
+                  rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
+                });
                 if (eng.transmissionKind === 'AMT') {
                   vehicle.speed *= 0.88;
                 }
@@ -11721,7 +11776,7 @@ export function updateVehiclePhysics(
 
         if (eng.transmissionJammed) {
           if (input.shiftUp || input.shiftDown) {
-            sound.playCollision(0.3);
+            sound.playGearJammed();
             input.shiftUp = false;
             input.shiftDown = false;
             if (player && player.vehicleId === vehicle.id) {
@@ -11739,7 +11794,7 @@ export function updateVehiclePhysics(
             if (eng.currentGear < maxForwardGear) {
               // Shifting without clutch on moving vehicle causes violent gear grinding and synchro destruction!
               if (!isClutchDepressed && isVehicleMovingOrRevving && eng.currentGear !== 0) {
-                sound.playCollision(0.75);
+                sound.playGearGrind(0.75, 0.36);
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 8);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
                 if (eng.gearGrindTimer <= 0 && player && player.vehicleId === vehicle.id) {
@@ -11758,8 +11813,17 @@ export function updateVehiclePhysics(
                 });
                 eng.shiftCooldown = 0.60;
               } else {
+                const fromGear = eng.currentGear;
                 eng.currentGear++;
-                sound.playGearShift();
+                sound.playGearShift({
+                  transmissionKind: eng.transmissionKind || 'MT',
+                  transmissionId: eng.transmissionId,
+                  carType: vehicle.type,
+                  vehicleId: vehicle.id,
+                  fromGear,
+                  toGear: eng.currentGear,
+                  rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
+                });
                 eng.shiftCooldown = isMachinery ? 0.25 : 0.45;
               }
             }
@@ -11769,7 +11833,7 @@ export function updateVehiclePhysics(
           if (input.shiftDown && eng.shiftCooldown <= 0) {
             if (eng.currentGear > -1) {
               if (!isClutchDepressed && isVehicleMovingOrRevving && eng.currentGear !== 0 && eng.currentGear !== 1) {
-                sound.playCollision(0.75);
+                sound.playGearGrind(0.75, 0.36);
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 8);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
                 if (eng.gearGrindTimer <= 0 && player && player.vehicleId === vehicle.id) {
@@ -11778,15 +11842,24 @@ export function updateVehiclePhysics(
                 }
                 eng.shiftCooldown = 0.60;
               } else {
+                const fromGear = eng.currentGear;
                 eng.currentGear--;
-                sound.playGearShift();
+                sound.playGearShift({
+                  transmissionKind: eng.transmissionKind || 'MT',
+                  transmissionId: eng.transmissionId,
+                  carType: vehicle.type,
+                  vehicleId: vehicle.id,
+                  fromGear,
+                  toGear: eng.currentGear,
+                  rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
+                });
                 eng.shiftCooldown = isMachinery ? 0.25 : 0.45;
 
                 // Catastrophic downshift into reverse while moving forward at speed
                 if (!isMachinery && eng.currentGear === -1 && Math.abs(vehicle.speed) > 12) {
                   const damage = Math.min(65, 20 + Math.abs(vehicle.speed) * 0.8);
                   eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - damage);
-                  sound.playCollision(0.85);
+                  sound.playGearGrind(0.95, 0.44);
                   vehicle.speed *= 0.3; // sudden violent deceleration
                   if (eng.transmissionHealth <= 20) {
                     eng.transmissionJammed = true;
@@ -11822,15 +11895,33 @@ export function updateVehiclePhysics(
           if (autoT > 0) {
             (eng as any)._autoShiftTimer = autoT;
           } else if (eng.shiftCooldown <= 0 && eng.engineRPM > autoUpRPM && eng.currentGear >= 1 && eng.currentGear < maxFwdGear) {
+            const fromGear = eng.currentGear;
             eng.currentGear++;
             eng.shiftCooldown = 0.24;
             (eng as any)._autoShiftTimer = 0.40;
-            sound.playGearShift();
+            sound.playGearShift({
+              transmissionKind: eng.transmissionKind || 'MT',
+              transmissionId: eng.transmissionId,
+              carType: vehicle.type,
+              vehicleId: vehicle.id,
+              fromGear,
+              toGear: eng.currentGear,
+              rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
+            });
           } else if (eng.shiftCooldown <= 0 && eng.engineRPM < autoDownRPM && eng.currentGear > 1) {
+            const fromGear = eng.currentGear;
             eng.currentGear--;
             eng.shiftCooldown = 0.24;
             (eng as any)._autoShiftTimer = 0.40;
-            sound.playGearShift();
+            sound.playGearShift({
+              transmissionKind: eng.transmissionKind || 'MT',
+              transmissionId: eng.transmissionId,
+              carType: vehicle.type,
+              vehicleId: vehicle.id,
+              fromGear,
+              toGear: eng.currentGear,
+              rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
+            });
           }
         }
 
@@ -11939,7 +12030,6 @@ export function updateVehiclePhysics(
               vehicle.vy = Math.sin(vehicle.angle) * vehicle.speed;
             }
             sound.playEngineStall();
-            sound.playCollision(0.30);
             if (player && player.vehicleId === vehicle.id) {
               addPlayerNotification(player, stallReason, 'warning');
             }
@@ -12383,7 +12473,7 @@ export function updateVehiclePhysics(
                 eng.engineRPM = 0;
               }
               if (Math.random() < 0.2 * dt) {
-                sound.playCollision(0.8);
+                sound.playGearGrind(1.0, 0.45);
                 if (player && player.vehicleId === vehicle.id) {
                   addPlayerNotification(player, 'МЕХАНИЧЕСКИЙ ПЕРЕКРУТ (MONEY SHIFT)! Опасный сброс передачи на высокой скорости!', 'warning');
                 }
@@ -12736,17 +12826,24 @@ export function updateVehiclePhysics(
       vehicle.brakeLightsOn = true;
     }
 
+    const prevHandbrakeAudio = _handbrakeAudioState.get(vehicle) ?? false;
+    if (Boolean(isHandbraking) !== prevHandbrakeAudio) {
+      _handbrakeAudioState.set(vehicle, Boolean(isHandbraking));
+      if (isHandbraking) sound.playHandbrakePull(vehicle.type, vehicle.id);
+      else sound.playHandbrakeRelease(vehicle.type, vehicle.id);
+    }
+
     // Horn
     if (input.hornH) {
       if (!vehicle.isHonking) {
         vehicle.isHonking = true;
-        sound.playHorn();
+        sound.playHorn(vehicle.type, undefined, undefined, vehicle.id);
       }
       vehicle.hornEffectTimer = 0.2;
     } else {
       if (vehicle.isHonking) {
         vehicle.isHonking = false;
-        sound.stopHorn();
+        sound.stopHorn(false, vehicle.id);
       }
     }
 
@@ -13423,6 +13520,9 @@ export function updateVehiclePhysics(
       sound.startTireScreech(screechIntensity);
     } else {
       sound.stopTireScreech();
+      if (onHardRoad && !isSnowySurface && !isIcySurface && vehicle.brakeLightsOn && !isHandbrakePulled && vSpeedKmh > 4.0 && vSpeedKmh < 34.0) {
+        sound.playBrakeSqueak(Math.min(0.85, 0.25 + (1 - vSpeedKmh / 36) * 0.5));
+      }
     }
 
     // Geometry anchors for wheel particle effects
@@ -13857,10 +13957,15 @@ export function updateVehiclePhysics(
       const redline = Math.max(2500, (vehicle as any).redlineRPM || 6000);
       const rpmRatio = (eng.engineRPM || 800) / redline;
       sound.setEngineProfile({
+        vehicleId: vehicle.id,
+        engineId: eng.engineId,
+        transmissionKind: eng.transmissionKind,
+        transmissionId: eng.transmissionId,
         carType: vehicle.type,
         fuelType: vehicle.requiredFuel,
         isElectric: Boolean((vehicle as any).isElectric),
         isTurbo: Boolean((vehicle as any).hasTurbo),
+        redlineRpm: redline,
         exhaustHealth: Math.max(0.2, ((eng.engineHealth ?? 100) - (vehicle.damage?.rearCrumple ?? 0) * 4) / 100),
       });
       // The audio graph is torn down on tab hide / window blur; bring it back while the engine still runs

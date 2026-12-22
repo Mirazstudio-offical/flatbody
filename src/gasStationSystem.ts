@@ -391,7 +391,7 @@ export function takePumpNozzle(
     hoseOrigin: { x: pump.x, y: pump.y }
   };
 
-  sound.playUseItem();
+  sound.playFuelNozzle('pickup');
   return true;
 }
 
@@ -516,7 +516,7 @@ export function insertNozzleIntoVehicle(
   };
 
   player.heldFuelNozzle = null;
-  sound.playUseItem();
+  sound.playFuelNozzle('insert');
   return true;
 }
 
@@ -584,7 +584,7 @@ export function removeNozzleFromVehicle(
     hoseOrigin: { x: pump.x, y: pump.y }
   };
 
-  sound.playUseItem();
+  sound.playFuelNozzle('pickup');
   return true;
 }
 
@@ -606,7 +606,7 @@ export function returnNozzleToPump(
   pump.isPumping = false;
   pump.status = 'idle';
 
-  sound.playUseItem();
+  sound.playFuelNozzle('hang_up');
   return true;
 }
 

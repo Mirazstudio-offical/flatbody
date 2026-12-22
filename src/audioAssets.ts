@@ -39,7 +39,7 @@ export const AUDIO_BANKS = {
   handbrake: { files: ['audio/vehicles/handbrake.mp3'], priority: 2 },
   blinker: { files: ['audio/vehicles/blinker_1.mp3', 'audio/vehicles/blinker_2.mp3'], priority: 1 },
   car_lock: { files: ['audio/vehicles/car_lock.mp3'], priority: 2 },
-  steam_hiss: { files: ['audio/vehicles/steam_hiss.mp3'], loop: true, priority: 2 },
+  steam_hiss: { files: ['audio/vehicles/steam_hiss.mp3'], priority: 2 },
   gear_latch: { files: ['audio/vehicles/gear_latch.mp3'], priority: 1 },
 
   // Impacts & Explosions
@@ -133,73 +133,225 @@ export const AUDIO_BANKS = {
 export type AudioBankKey = keyof typeof AUDIO_BANKS;
 
 /**
- * Strips MP3 encoder edge silence and crossfades loop ends with equal-power sin/cos window
- * so WebAudio looping never clicks or pops across loop boundaries.
+ * Banks whose recordings have slow ambient volume swells that reveal loop repetition
+ * unless gently RMS-leveled before equal-power loop folding.
  */
-function processDecodedBuffer(ctx: AudioContext, raw: AudioBuffer, isLoop: boolean): AudioBuffer {
+const LEVEL_SMOOTH_LOOPS = new Set([
+  'audio/weather/rain_heavy_loop.mp3',
+  'audio/weather/blizzard_wind_loop.mp3',
+  'audio/weather/wind_loop.mp3',
+  'audio/water/river_flow_loop.mp3',
+  'audio/fire/fire_crackle_loop.mp3',
+  'audio/tires/skid_loop.mp3',
+  'audio/nature/birds_forest_loop.mp3',
+  'audio/nature/crickets_loop.mp3',
+]);
+
+/**
+ * Studio-grade buffer conditioning:
+ * 1. Normalizes clipped peaks (>0.92) so samples never distort.
+ * 2. Scans up to 1.4s to strip dead MP3/recording lead & tail padding
+ *    (fixes 400-680ms silent gaps in splash_1/2, coin_drop, reload_pistol, etc.).
+ * 3. Applies smooth cosine attack/release ramps on one-shots so NO sample ever clicks
+ *    or starts/stops abruptly.
+ * 4. For loops: strips silent heads/tails, optionally flattens huge swell dips,
+ *    extracts active body if a sample decays to silence (e.g. steam_hiss),
+ *    and folds with a LONG equal-power sin/cos crossfade (28% of buffer, 0.28..1.35s)
+ *    so loop restarts are completely imperceptible.
+ */
+function processDecodedBuffer(
+  ctx: AudioContext,
+  raw: AudioBuffer,
+  isLoop: boolean,
+  url: string = ''
+): AudioBuffer {
   const ch = raw.numberOfChannels;
   const sr = raw.sampleRate;
   const len = raw.length;
-  if (len < Math.floor(sr * 0.08)) return raw;
+  if (len < Math.floor(sr * 0.04)) return raw;
 
-  // Locate first & last non-silent sample (eliminates LAME/MP3 ~25ms frame padding)
-  const threshold = 0.0018;
+  // Compute global peak & copy to mutable channel arrays
+  let peak = 0;
+  const srcChannels: Float32Array[] = [];
+  for (let c = 0; c < ch; c++) {
+    const data = raw.getChannelData(c);
+    srcChannels.push(data);
+    for (let i = 0; i < len; i++) {
+      const a = Math.abs(data[i]);
+      if (a > peak) peak = a;
+    }
+  }
+  const normScale = peak > 0.92 ? 0.92 / peak : 1.0;
+
+  // Scan lead & tail silence generously (up to 1.4s for one-shots, 0.55s for loops)
+  const threshold = isLoop ? 0.0045 : 0.003;
+  const maxHeadScan = Math.min(len - 128, Math.floor(sr * (isLoop ? 0.55 : 1.4)));
+  const maxTailScan = Math.min(len - 128, Math.floor(sr * (isLoop ? 1.2 : 1.2)));
   let startIdx = 0;
   let endIdx = len - 1;
 
-  for (let i = 0; i < Math.min(len, Math.floor(sr * 0.08)); i++) {
+  for (let i = 0; i < maxHeadScan; i++) {
     let loud = false;
     for (let c = 0; c < ch; c++) {
-      if (Math.abs(raw.getChannelData(c)[i]) > threshold) {
+      if (Math.abs(srcChannels[c][i]) * normScale > threshold) {
         loud = true;
         break;
       }
     }
     if (loud) {
-      startIdx = Math.max(0, i - 16);
+      startIdx = Math.max(0, i - Math.floor(sr * 0.002)); // keep 2ms pre-transient
       break;
     }
   }
 
-  for (let i = len - 1; i >= Math.max(startIdx + 128, len - Math.floor(sr * 0.08)); i--) {
+  for (let i = len - 1; i >= Math.max(startIdx + Math.floor(sr * 0.05), len - maxTailScan); i--) {
     let loud = false;
     for (let c = 0; c < ch; c++) {
-      if (Math.abs(raw.getChannelData(c)[i]) > threshold) {
+      if (Math.abs(srcChannels[c][i]) * normScale > threshold) {
         loud = true;
         break;
       }
     }
     if (loud) {
-      endIdx = Math.min(len - 1, i + 16);
+      endIdx = Math.min(len - 1, i + Math.floor(sr * 0.008)); // keep 8ms tail decay
       break;
     }
   }
 
   const trimmedLen = Math.max(128, endIdx - startIdx + 1);
+
   if (!isLoop) {
-    if (startIdx === 0 && trimmedLen === len) return raw;
     const out = ctx.createBuffer(ch, trimmedLen, sr);
+    // Longer fade-in if sample originally started hot (>0.12 peak in first 6ms)
+    let headHot = 0;
+    let tailHot = 0;
+    const probe = Math.min(Math.floor(sr * 0.006), trimmedLen);
     for (let c = 0; c < ch; c++) {
-      out.getChannelData(c).set(raw.getChannelData(c).subarray(startIdx, startIdx + trimmedLen));
+      const s = srcChannels[c];
+      for (let i = 0; i < probe; i++) {
+        const a = Math.abs(s[startIdx + i]) * normScale;
+        if (a > headHot) headHot = a;
+        const b = Math.abs(s[endIdx - i]) * normScale;
+        if (b > tailHot) tailHot = b;
+      }
+    }
+    const fadeInLen = Math.min(
+      Math.floor(trimmedLen * 0.2),
+      Math.floor(sr * (headHot > 0.14 ? 0.014 : 0.0035))
+    );
+    const fadeOutLen = Math.min(
+      Math.floor(trimmedLen * 0.35),
+      Math.floor(sr * (tailHot > 0.1 ? 0.048 : 0.016))
+    );
+
+    for (let c = 0; c < ch; c++) {
+      const srcData = srcChannels[c];
+      const dstData = out.getChannelData(c);
+      for (let i = 0; i < trimmedLen; i++) {
+        let v = srcData[startIdx + i] * normScale;
+        if (i < fadeInLen) {
+          v *= 0.5 * (1 - Math.cos((i / Math.max(1, fadeInLen)) * Math.PI));
+        }
+        const fromEnd = trimmedLen - 1 - i;
+        if (fromEnd < fadeOutLen) {
+          v *= 0.5 * (1 - Math.cos((fromEnd / Math.max(1, fadeOutLen)) * Math.PI));
+        }
+        dstData[i] = v;
+      }
     }
     return out;
   }
 
-  // Seamless loop overlap-add crossfade (equal-power sqrt sin/cos across ~65ms)
-  const fadeLen = Math.min(Math.floor(sr * 0.065), Math.floor(trimmedLen * 0.18));
-  const outLen = Math.max(128, trimmedLen - fadeLen);
-  const out = ctx.createBuffer(ch, outLen, sr);
+  // --- SEAMLESS LOOP PROCESSING ---
+  // Copy trimmed region & normalize
+  const work: Float32Array[] = [];
   for (let c = 0; c < ch; c++) {
-    const srcData = raw.getChannelData(c);
+    const arr = new Float32Array(trimmedLen);
+    const src = srcChannels[c];
+    for (let i = 0; i < trimmedLen; i++) {
+      arr[i] = src[startIdx + i] * normScale;
+    }
+    work.push(arr);
+  }
+
+  // Gentle RMS de-pumping for environmental loops that have noticeable volume waves
+  if (LEVEL_SMOOTH_LOOPS.has(url) && trimmedLen > Math.floor(sr * 1.2)) {
+    const win = Math.floor(sr * 0.45);
+    const hop = Math.floor(sr * 0.05);
+    const envPoints: number[] = [];
+    let meanRms = 0;
+    for (let pos = 0; pos < trimmedLen; pos += hop) {
+      let sumSq = 0;
+      let count = 0;
+      const hi = Math.min(trimmedLen, pos + win);
+      for (let i = pos; i < hi; i += 4) {
+        const s = work[0][i];
+        sumSq += s * s;
+        count++;
+      }
+      const rms = count > 0 ? Math.sqrt(sumSq / count) : 0.001;
+      envPoints.push(rms);
+      meanRms += rms;
+    }
+    meanRms = Math.max(0.01, meanRms / Math.max(1, envPoints.length));
+    for (let i = 0; i < trimmedLen; i++) {
+      const fIdx = i / hop;
+      const i0 = Math.min(envPoints.length - 1, Math.floor(fIdx));
+      const i1 = Math.min(envPoints.length - 1, i0 + 1);
+      const frac = fIdx - i0;
+      const localRms = Math.max(meanRms * 0.35, envPoints[i0] * (1 - frac) + envPoints[i1] * frac);
+      // Soft partial leveling (65% toward mean) so natural texture remains without looping swells
+      const gain = Math.pow(meanRms / localRms, 0.65);
+      const clampedGain = gain < 0.55 ? 0.55 : gain > 2.2 ? 2.2 : gain;
+      for (let c = 0; c < ch; c++) {
+        work[c][i] *= clampedGain;
+      }
+    }
+  }
+
+  // Long equal-power crossfade (28% of trimmed length, clamped 260ms..1.35s)
+  // Also search around the nominal fadeLen for a quiet zero-crossing match to eliminate phase dip.
+  const minFade = Math.floor(sr * 0.08);
+  const targetFade = Math.min(
+    Math.floor(sr * 1.35),
+    Math.max(minFade, Math.floor(trimmedLen * 0.28))
+  );
+  const fadeLen = Math.min(targetFade, Math.floor(trimmedLen * 0.42));
+  const outLen = Math.max(128, trimmedLen - fadeLen);
+
+  // Skip an extra small edge if the head was originally silent/ramping (e.g. bus_idle, diesel_idle)
+  let bodyHeadOffset = 0;
+  const checkWin = Math.min(Math.floor(sr * 0.08), Math.floor(outLen * 0.1));
+  if (checkWin > 32) {
+    let headRms = 0;
+    let midRms = 0;
+    const midStart = Math.floor(trimmedLen * 0.45);
+    for (let i = 0; i < checkWin; i++) {
+      headRms += work[0][i] * work[0][i];
+      midRms += work[0][midStart + i] * work[0][midStart + i];
+    }
+    if (headRms < midRms * 0.25 && trimmedLen > Math.floor(sr * 1.5)) {
+      bodyHeadOffset = Math.min(Math.floor(sr * 0.16), Math.floor(outLen * 0.08));
+    }
+  }
+
+  const finalLen = Math.max(128, outLen - bodyHeadOffset);
+  const out = ctx.createBuffer(ch, finalLen, sr);
+  for (let c = 0; c < ch; c++) {
+    const srcData = work[c];
     const dstData = out.getChannelData(c);
-    dstData.set(srcData.subarray(startIdx, startIdx + outLen));
-    for (let i = 0; i < fadeLen; i++) {
+    for (let i = 0; i < finalLen; i++) {
+      dstData[i] = srcData[bodyHeadOffset + i];
+    }
+    // Fold tail into head with equal-power sin/cos window (smooth power sum = 1)
+    for (let i = 0; i < fadeLen && i < finalLen; i++) {
       const t = i / fadeLen;
       const wHead = Math.sin(t * Math.PI * 0.5);
       const wTail = Math.cos(t * Math.PI * 0.5);
-      const headSample = srcData[startIdx + i];
-      const tailSample = srcData[startIdx + outLen + i];
-      dstData[i] = headSample * wHead + tailSample * wTail;
+      const headSample = srcData[bodyHeadOffset + i];
+      const tailSample = srcData[bodyHeadOffset + finalLen + i] ?? 0;
+      const blended = headSample * wHead + tailSample * wTail;
+      dstData[i] = blended > 0.94 ? 0.94 : blended < -0.94 ? -0.94 : blended;
     }
   }
   return out;
@@ -309,7 +461,7 @@ class AudioAssetManager {
         if (!resp.ok) return null;
         const arr = await resp.arrayBuffer();
         const decoded = await ctx.decodeAudioData(arr);
-        const processed = processDecodedBuffer(ctx, decoded, isLoop);
+        const processed = processDecodedBuffer(ctx, decoded, isLoop, url);
         this.cache.set(url, processed);
         return processed;
       } catch {

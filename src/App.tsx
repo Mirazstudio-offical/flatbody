@@ -904,7 +904,7 @@ export default function App() {
       veh.roofLightbarId = cfg.roofLightbarId;
       if (cfg.roofLightbarId === 'none') {
         veh.sirenOn = false;
-        sound.stopHorn();
+        sound.stopAllHorns();
       }
     }
     if (cfg.liveryId !== undefined) {
@@ -3529,7 +3529,7 @@ export default function App() {
     });
     sound.stopEngine();
     sound.stopTireScreech();
-    sound.stopHorn();
+    sound.stopAllHorns();
 
     // If guest is leaving an online server, push one final profile snapshot to the host
     if (isAuthenticatedGuest && p && onlineManager.serverSettings.savePlayerData !== false) {
@@ -3929,12 +3929,12 @@ export default function App() {
       player.angle = newVehicle.angle;
       setIsInVehicle(true);
       setActiveCarName(config.name);
-      sound.playCarDoor();
+      sound.playCarDoor(false, { x: newVehicle.x, y: newVehicle.y }, newVehicle.type, newVehicle.id);
       onlineManager.broadcastLocalState(player, world, true);
       addPlayerNotification(player, `Вы сели за руль ${config.name}! Ключ в замке зажигания.`, 'pickup');
       addPlayerNotification(player, newVehicle.powertrainLabel || describePowertrain(newVehicle), 'info');
     } else {
-      sound.playHorn(undefined, 500);
+      sound.playLockToggle(false, true, { x: newVehicle.x, y: newVehicle.y }, newVehicle.type, newVehicle.id);
       addPlayerNotification(player, `Транспорт ${config.name} заспавнен рядом! Ключ в инвентаре.`, 'pickup');
       addPlayerNotification(player, newVehicle.powertrainLabel || describePowertrain(newVehicle), 'info');
     }
@@ -4347,7 +4347,7 @@ export default function App() {
         // Stop car engines & screeching to save Web Audio thread CPU while user types elsewhere
         sound.stopEngine();
         sound.stopTireScreech();
-        sound.stopHorn();
+        sound.stopAllHorns();
         clearAllHeldInputs();
         photoDragRef.current.active = false;
         photoTouchRef.current.panActive = false;
@@ -4664,7 +4664,7 @@ export default function App() {
         if (!e.repeat && matchesKeybind('specialMode', code) && curVeh && isExcavatorVehicle(curVeh)) {
           clearAllHeldInputs();
           curVeh.exOperatorMode = false;
-          sound.playButtonPress();
+          sound.playDashSwitch('generic', false);
           addPlayerNotification(p, 'ТВЭКС ЕК-12: транспортный режим (ход)', 'info');
           setVitalsRefreshTick((t) => t + 1);
           e.preventDefault();
@@ -4809,7 +4809,7 @@ export default function App() {
           if (matchesKeybind('gboToggle', code) && curVeh?.hasGBO && curVeh.fuelSystem) {
             const nextActive = curVeh.fuelSystem.gboActive === false;
             curVeh.fuelSystem.gboActive = nextActive;
-            sound.playButtonPress();
+            sound.playDashSwitch('gbo', nextActive);
             const isWarm = (curVeh.engineState?.temperature ?? 0) >= 40;
             let msg = nextActive
               ? 'ГБО ВКЛ: Переключено на пропан-бутан!'
@@ -4824,7 +4824,7 @@ export default function App() {
           if (matchesKeybind('tractorBrakeLatch', code) && curVeh && curVeh.type.startsWith('tractor_')) {
             const nextLatch = curVeh.tractorBrakeLatch === false;
             curVeh.tractorBrakeLatch = nextLatch;
-            sound.playButtonPress();
+            sound.playDashSwitch('latch', nextLatch);
             const lKey = getKeybindLabel('tractorBrakeLeft');
             const rKey = getKeybindLabel('tractorBrakeRight');
             const msg = nextLatch
@@ -4837,7 +4837,7 @@ export default function App() {
           if (matchesKeybind('specialMode', code)) {
             if (curVeh?.type === 'truck_water') {
               curVeh.isWashingNozzlesActive = !curVeh.isWashingNozzlesActive;
-              sound.playButtonPress();
+              sound.playDashSwitch('water_nozzle', curVeh.isWashingNozzlesActive);
               const isPto = isPtoOn(curVeh);
               const isEng = !!curVeh.engineState?.engineRunning;
               const ptoKey = getKeybindLabel('ptoToggle');
@@ -4852,7 +4852,7 @@ export default function App() {
             if (curVeh && isExcavatorVehicle(curVeh)) {
               clearAllHeldInputs();
               curVeh.exOperatorMode = true;
-              sound.playButtonPress();
+              sound.playDashSwitch('generic', true);
               const qK = getKeybindLabel('craneBoomRetract');
               const eK = getKeybindLabel('craneBoomExtend');
               const rK = getKeybindLabel('craneHookUp');
@@ -4895,21 +4895,21 @@ export default function App() {
       if (!e.repeat && p && !isPhotoModeRef.current) {
         if (matchesKeybind('handLeft', code)) {
           p.activeHand = 'left';
-          sound.playUseItem();
+          sound.playItemSwap();
           setVitalsRefreshTick((t) => t + 1);
           e.preventDefault();
           return;
         }
         if (matchesKeybind('handRight', code)) {
           p.activeHand = 'right';
-          sound.playUseItem();
+          sound.playItemSwap();
           setVitalsRefreshTick((t) => t + 1);
           e.preventDefault();
           return;
         }
         if (matchesKeybind('swapHand', code)) {
           p.activeHand = p.activeHand === 'left' ? 'right' : 'left';
-          sound.playUseItem();
+          sound.playItemSwap();
           setVitalsRefreshTick((t) => t + 1);
           e.preventDefault();
           return;
@@ -6543,7 +6543,7 @@ export default function App() {
               world.gpsDestination = null;
               world.gpsPath = null;
               setGpsDestination(null);
-              sound.playHorn('sedan', 600);
+              sound.playNotificationPing();
             } else if (!world.gpsPath || Math.random() < 0.05) {
               const activeVeh = player.currentVehicleId
                 ? world.vehicles.find(v => v.id === player.currentVehicleId)
@@ -7508,6 +7508,7 @@ export default function App() {
       veh.headlightMode === 'off'? 'low': veh.headlightMode === 'low'? 'high': 'off';
     veh.headlightMode = nextMode;
     veh.headlightsOn = nextMode !== 'off';
+    sound.playHeadlightSwitch(nextMode, veh.type);
     setPlayerHeadlightMode(nextMode);
   };
 
@@ -7518,7 +7519,7 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh) return;
     veh.frontFogLightsOn = !veh.frontFogLightsOn;
-    sound.playButtonPress();
+    sound.playDashSwitch('fog', veh.frontFogLightsOn);
     addPlayerNotification(player, `Передние противотуманки (ПТФ): ${veh.frontFogLightsOn ? 'ВКЛ': 'ВЫКЛ'}`, veh.frontFogLightsOn ? 'info': 'warning');
     setVitalsRefreshTick((t) => t + 1);
   };
@@ -7530,7 +7531,7 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh) return;
     veh.rearFogLightsOn = !veh.rearFogLightsOn;
-    sound.playButtonPress();
+    sound.playDashSwitch('fog', veh.rearFogLightsOn);
     addPlayerNotification(player, `Задние противотуманные фонари: ${veh.rearFogLightsOn ? 'ВКЛ': 'ВЫКЛ'}`, veh.rearFogLightsOn ? 'info': 'warning');
     setVitalsRefreshTick((t) => t + 1);
   };
@@ -7542,7 +7543,7 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh) return;
     veh.roadTrainLightsOn = veh.roadTrainLightsOn === false ? true : false;
-    sound.playButtonPress();
+    sound.playDashSwitch('fog', veh.roadTrainLightsOn);
     addPlayerNotification(
       player,
       `Огни автопоезда (крыша): ${veh.roadTrainLightsOn ? 'ВКЛ' : 'ВЫКЛ'}`,
@@ -7576,7 +7577,7 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh) return;
     veh.wipersOn = !veh.wipersOn;
-    sound.playUseItem();
+    sound.playWiperSwitch(veh.wipersOn);
     setVitalsRefreshTick(t => t + 1);
   };
 
@@ -7591,7 +7592,7 @@ export default function App() {
       if (veh.sirenOn) sound.startSiren({ x: veh.x, y: veh.y, vx: veh.vx, vy: veh.vy });
       else sound.stopSiren();
     } else {
-      sound.playButtonPress();
+      sound.playDashSwitch('hazard', veh.sirenOn);
     }
     setVitalsRefreshTick(t => t + 1);
   };
@@ -7603,7 +7604,7 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh) return;
     veh.heaterMode = mode;
-    sound.playUseItem();
+    sound.playHeaterFanClick(mode);
     setVitalsRefreshTick(t => t + 1);
   };
 
@@ -7614,7 +7615,7 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh) return;
     veh.acOn = !veh.acOn;
-    sound.playUseItem();
+    sound.playDashSwitch('ac', veh.acOn);
     setVitalsRefreshTick(t => t + 1);
   };
 
@@ -7625,7 +7626,7 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh) return;
     veh.recircOn = !veh.recircOn;
-    sound.playUseItem();
+    sound.playDashSwitch('recirc', veh.recircOn);
     setVitalsRefreshTick(t => t + 1);
   };
 
@@ -7640,14 +7641,14 @@ export default function App() {
     if (eng.engineRunning) {
       eng.engineRunning = false;
       eng.engineStalled = false;
-      sound.stopEngine();
+      sound.playVehicleEngineOff(veh.type, veh.id);
       if (!player.notifications) player.notifications = [];
       player.notifications.push({ id: 'eng_off_'+ Date.now(), text: 'Двигатель заглушен', color: '#fbbf24', timer: 2.5 });
     } else {
       // Check mechanical key requirement
       const requiredKey = getVehicleRequiredKeyType(veh);
       if (requiredKey && !veh.insertedKeyType) {
-        sound.playButtonPress();
+        sound.playIgnitionClick('no_key');
         if (!player.notifications) player.notifications = [];
         const keyName = requiredKey === 'gold'? 'Золотой ключ зажигания': 'Железный ключ зажигания';
         player.notifications.push({
@@ -7660,7 +7661,7 @@ export default function App() {
       }
 
       if (eng.hydrolocked) {
-        sound.playCollision(0.25);
+        sound.playIgnitionClick('hydrolock');
         if (!player.notifications) player.notifications = [];
         player.notifications.push({
           id: 'eng_hydro_' + Date.now(),
@@ -7669,29 +7670,32 @@ export default function App() {
           timer: 4.5
         });
       } else if (eng.isSeized) {
-        sound.playCollision(0.15);
+        sound.playIgnitionClick('seized');
         if (!player.notifications) player.notifications = [];
         player.notifications.push({ id: 'eng_seized_'+ Date.now(), text: 'Двигатель заклинил при аварии! Запуск невозможен.', color: '#ef4444', timer: 3.5 });
       } else if ((eng.engineHealth ?? 100) <= 12) {
-        sound.playCollision(0.15);
+        sound.playIgnitionClick('seized');
         if (!player.notifications) player.notifications = [];
         player.notifications.push({ id: 'eng_dead_'+ Date.now(), text: 'Блок двигателя разрушен! Требуется ремонт.', color: '#ef4444', timer: 3.5 });
       } else if (!eng.starterWorking) {
-        sound.playCollision(0.1);
+        sound.playIgnitionClick('starter_click');
         if (!player.notifications) player.notifications = [];
         player.notifications.push({ id: 'eng_starter_'+ Date.now(), text: 'Стартер разбит или поврежден!', color: '#ef4444', timer: 3.0 });
       } else if (eng.batteryInstalled === false) {
+        sound.playIgnitionClick('acc');
         if (!player.notifications) player.notifications = [];
         player.notifications.push({ id: 'eng_nobat_'+ Date.now(), text: 'В машине отсутствует аккумулятор!', color: '#ef4444', timer: 3.0 });
       } else if (eng.batteryPosConnected === false || eng.batteryNegConnected === false) {
+        sound.playIgnitionClick('acc');
         if (!player.notifications) player.notifications = [];
         player.notifications.push({ id: 'eng_term_'+ Date.now(), text: 'Клеммы аккумулятора отсоединены!', color: '#ef4444', timer: 3.0 });
       } else if (eng.batteryCharge <= 5) {
+        sound.playIgnitionClick('dead_battery');
         if (!player.notifications) player.notifications = [];
         player.notifications.push({ id: 'eng_batt_'+ Date.now(), text: 'Аккумулятор разряжен в 0%!', color: '#ef4444', timer: 3.0 });
       } else if (eng.transmissionType === 'AUTO'&& eng.autoGearMode !== 'P'&& eng.autoGearMode !== 'N') {
         const isHydro = eng.transmissionKind === 'HYDRO' || isRoadMachinery(veh.type);
-        sound.playButtonPress();
+        sound.playIgnitionClick('starter_click');
         if (!player.notifications) player.notifications = [];
         player.notifications.push({
           id: 'eng_inhibitor_'+ Date.now(),
@@ -7727,7 +7731,7 @@ export default function App() {
         // Heavy drain on battery when cranking drivetrain on gear
         eng.batteryCharge = Math.max(0, (eng.batteryCharge ?? 100) - 12);
         if (eng.batteryCharge <= 5) {
-          sound.playCollision(0.1);
+          sound.playIgnitionClick('dead_battery');
           if (!player.notifications) player.notifications = [];
           player.notifications.push({
             id: 'eng_lowbat_lurch_'+ Date.now(),
@@ -7742,7 +7746,7 @@ export default function App() {
         eng.starterOverloadCount = (eng.starterOverloadCount || 0) + 1;
         if (eng.starterOverloadCount >= 4) {
           eng.starterWorking = false;
-          sound.playCollision(0.75);
+          sound.playIgnitionClick('starter_burn');
           if (!player.notifications) player.notifications = [];
           player.notifications.push({
             id: 'eng_starter_burn_'+ Date.now(),
@@ -7763,7 +7767,7 @@ export default function App() {
         eng.isStalled = true;
         eng.engineStalled = true;
         eng.engineRPM = 0;
-        sound.playCollision(0.35);
+        sound.playIgnitionClick('hydrolock');
         sound.playEngineStall();
         if (!player.notifications) player.notifications = [];
         player.notifications.push({
@@ -7795,7 +7799,8 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh) return;
     veh.windowOpen = !veh.windowOpen;
-    sound.playUseItem();
+    const isManualCrank = veh.type.includes('classic') || veh.type.startsWith('tractor_') || veh.type === 'micro_car' || veh.type === 'retro_bubble';
+    sound.playWindowMove(veh.windowOpen, !isManualCrank);
     const msg = veh.windowOpen ? 'Окно приоткрыто (сквозняк выравнивает влажность)': 'Окно закрыто';
     if (!player.notifications) player.notifications = [];
     player.notifications.push({
@@ -7830,7 +7835,7 @@ export default function App() {
     const eng = veh.engineState;
 
     if (eng.transmissionJammed) {
-      sound.playCollision(0.18);
+      sound.playGearJammed();
       if (!player.notifications) player.notifications = [];
       player.notifications.push({
         id: 'trans_jam_'+ Date.now(),
@@ -7848,7 +7853,14 @@ export default function App() {
       eng.currentGear = 0; // Neutral while range is engaged
       eng.shiftCooldown = 0.55;
       setGear('N');
-      sound.playGearShift();
+      sound.playGearShift({
+        transmissionKind: eng.transmissionKind || 'RANGE',
+        transmissionId: eng.transmissionId,
+        carType: veh.type,
+        vehicleId: veh.id,
+        isRangeToggle: true,
+        toGear: r,
+      });
       if (!player.notifications) player.notifications = [];
       player.notifications.push({
         id: 'range_'+ Date.now(),
@@ -7906,7 +7918,14 @@ export default function App() {
       eng.currentGear = targetGear;
       eng.shiftCooldown = 0.25;
       setGear(uiGear);
-      sound.playGearShift();
+      sound.playGearShift({
+        transmissionKind: 'HYDRO',
+        transmissionId: eng.transmissionId,
+        carType: veh.type,
+        vehicleId: veh.id,
+        mode: targetMode,
+        toGear: targetGear,
+      });
       if (!player.notifications) player.notifications = [];
       player.notifications.push({
         id: 'gear_' + Date.now(),
@@ -7935,7 +7954,14 @@ export default function App() {
       } else if (mode === 'D') {
         eng.currentGear = Math.max(1, eng.currentGear || 1);
       }
-      sound.playGearShift();
+      sound.playGearShift({
+        transmissionKind: eng.transmissionKind || 'AT',
+        transmissionId: eng.transmissionId,
+        carType: veh.type,
+        vehicleId: veh.id,
+        mode,
+        toGear: eng.currentGear,
+      });
       if (!player.notifications) player.notifications = [];
       player.notifications.push({
         id: 'gear_'+ Date.now(),
@@ -7944,6 +7970,7 @@ export default function App() {
         timer: 1.5,
       });
     } else if (typeof newGear === 'number'|| newGear === 'R'|| newGear === 'N') {
+      const fromGear = eng.currentGear;
       const g = newGear === 'R'? -1 : newGear === 'N'? 0 : Number(newGear);
       eng.currentGear = g;
       eng.shiftCooldown = 0.55; // Smooth clutch engagement window so the player doesn't instantly stall
@@ -7952,7 +7979,15 @@ export default function App() {
         else if ([3, 6, 7, 8].includes(g)) eng.tractorRange = 2;
       }
       setGear(g === -1 ? 'R': g === 0 ? 'N': String(g));
-      sound.playGearShift();
+      sound.playGearShift({
+        transmissionKind: eng.transmissionKind || 'MT',
+        transmissionId: eng.transmissionId,
+        carType: veh.type,
+        vehicleId: veh.id,
+        fromGear,
+        toGear: g,
+        rpmRatio: Math.min(1, (eng.engineRPM || 800) / Math.max(2500, (veh as any).redlineRPM || 6000)),
+      });
       if (!player.notifications) player.notifications = [];
       const rangeText = (veh.type.startsWith('tractor_') && eng.tractorRange && g > 0 && g < 9)
         ? `(${eng.tractorRange === 1 ? 'I диапазон': 'II диапазон'})`: '';
@@ -8046,7 +8081,7 @@ export default function App() {
         
         // Note: engine running state and current gear are preserved on the vehicle object
         sound.stopEngine();
-        sound.playCarDoor();
+        sound.playCarDoor(true, { x: veh.x, y: veh.y }, veh.type, veh.id);
         onlineManager.broadcastLocalState(player, world, true);
       } else {
         player.vx = 0;
@@ -8106,7 +8141,7 @@ export default function App() {
         if (closestVeh.isLocked) {
           if (canUnlock) {
             closestVeh.isLocked = false;
-            sound.playCarDoor();
+            sound.playLockToggle(false, false, { x: closestVeh.x, y: closestVeh.y }, closestVeh.type, closestVeh.id);
             const cfg = CAR_CONFIGS[closestVeh.type] || CAR_CONFIGS.sedan;
             addPlayerNotification(player, `Двери (${cfg.name}) отперты ключом.`, 'pickup');
           } else {
@@ -8192,7 +8227,7 @@ export default function App() {
         setIsInVehicle(true);
         const cfg = CAR_CONFIGS[closestVeh.type] || CAR_CONFIGS.sedan;
         setActiveCarName(cfg?.name || 'Автомобиль');
-        sound.playCarDoor();
+        sound.playCarDoor(false, { x: closestVeh.x, y: closestVeh.y }, closestVeh.type, closestVeh.id);
         onlineManager.broadcastLocalState(player, world, true);
       } else if (targetVehicle) {
         sound.playAlert();

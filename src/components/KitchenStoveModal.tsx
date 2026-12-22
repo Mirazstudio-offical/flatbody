@@ -244,7 +244,8 @@ const KitchenStoveModalContent: React.FC<{
   // ---- Burner Actions ----
   const handleToggleBurnerGas = (burnerIdx: number) => {
     toggleStoveBurnerGas(storage, burnerIdx);
-    sound.playUseItem();
+    const burnerOn = Boolean(stove.burners[burnerIdx]?.gasOn);
+    sound.playApplianceAction(burnerOn ? 'stove_ignite' : 'stove_knob');
     notifyChanged();
   };
 
@@ -358,7 +359,7 @@ const KitchenStoveModalContent: React.FC<{
   // ---- Oven Actions ----
   const handleToggleOvenGas = () => {
     toggleStoveOvenGas(storage);
-    sound.playUseItem();
+    sound.playApplianceAction('stove_ignite');
     notifyChanged();
   };
 

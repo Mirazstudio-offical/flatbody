@@ -82,7 +82,7 @@ export function startLyingOnBed(
   player.vy = 0;
   player.speed = 0;
 
-  sound.playUseItem();
+  sound.playApplianceAction('bed_rustle');
 
   const isSofa = furnitureType === 'sofa';
   addPlayerNotification(
@@ -114,7 +114,7 @@ export function startLyingOnBed(
 export function triggerFallingAsleep(bedState: BedSleepState, player: Player): BedSleepState {
   if (bedState.phase !== 'lying_down' && bedState.phase !== 'night_awakening') return bedState;
 
-  sound.playUseItem();
+  sound.playApplianceAction('bed_rustle');
   return {
     ...bedState,
     phase: 'falling_asleep',
@@ -137,7 +137,7 @@ export function standUpFromBed(
   player.isSleeping = false;
   player.sleepTimer = 0;
 
-  sound.playUseItem();
+  sound.playApplianceAction('bed_rustle');
   addPlayerNotification(player, 'Вы встали с кровати.', 'info');
 
   if (bedState.totalSleptHours > 0) {

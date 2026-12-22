@@ -4786,13 +4786,13 @@ class OnlineManager {
           veh.isHonking = true;
           veh.hornEffectTimer = 0.25;
           if (!this.lastHonkingVehicles.has(vs.id)) {
-            sound.playHorn(vs.type);
+            sound.playHorn(vs.type, undefined, { x: veh.x, y: veh.y, vx: veh.vx, vy: veh.vy }, vs.id);
             this.lastHonkingVehicles.add(vs.id);
           }
         } else {
           veh.isHonking = false;
           if (this.lastHonkingVehicles.has(vs.id)) {
-            sound.stopHorn();
+            sound.stopHorn(false, vs.id);
             this.lastHonkingVehicles.delete(vs.id);
           }
         }
@@ -4920,7 +4920,7 @@ class OnlineManager {
           v.turnSignal = 'none';
         }
         if (this.lastHonkingVehicles.has(id)) {
-          sound.stopHorn();
+          sound.stopHorn(false, id);
           this.lastHonkingVehicles.delete(id);
         }
       });

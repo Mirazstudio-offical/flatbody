@@ -168,25 +168,25 @@ const MicrowaveModalContent: React.FC<{
   // ---- Microwave Actions ----
   const handlePower = (watts: 300 | 600 | 900) => {
     setMicrowavePower(storage, watts);
-    sound.playUseItem();
+    sound.playApplianceAction('microwave_btn');
     notifyChanged();
   };
 
   const handleAddTime = (sec: number) => {
     addMicrowaveTimer(storage, sec);
-    sound.playUseItem();
+    sound.playApplianceAction('microwave_btn');
     notifyChanged();
   };
 
   const handleResetTimer = () => {
     resetMicrowaveTimer(storage);
-    sound.playUseItem();
+    sound.playApplianceAction('microwave_btn');
     notifyChanged();
   };
 
   const handleStartStop = () => {
     const res = startStopMicrowave(storage);
-    sound.playUseItem();
+    sound.playApplianceAction('microwave_btn');
     showToast(res.message);
     notifyChanged();
   };
