@@ -469,11 +469,13 @@ export function drawDestination(ctx: CanvasRenderingContext2D, world: GameWorld,
   ctx.restore();
 }
 
+/** Vehicles at their real footprint; `size` is the minimum on-screen length (px), so they stay visible when zoomed out. */
 export function drawTraffic(ctx: CanvasRenderingContext2D, world: GameWorld, v: View, px: number, time: number, size: number) {
-  const L = size * px, Wd = size * 0.5 * px;
+  const minL = size * px, minW = size * 0.5 * px;
   for (const veh of world.vehicles) {
     if (veh.isPlayerControlled) continue;
     if (veh.x < v.minX || veh.x > v.maxX || veh.y < v.minY || veh.y > v.maxY) continue;
+    const L = Math.max(minL, veh.length || 0), Wd = Math.max(minW, veh.width || 0);
     const crash = isVehicleInAccident(veh);
     const jam = !crash && !veh.isParked && (Math.abs(veh.speed) < 15 || veh.aiState === 'stopping_obstacle');
     ctx.save();
@@ -482,7 +484,7 @@ export function drawTraffic(ctx: CanvasRenderingContext2D, world: GameWorld, v: 
       const p = (time % 1000) / 1000;
       ctx.strokeStyle = `rgba(224,88,60,${0.9 - p * 0.8})`;
       ctx.lineWidth = 1.6 * px;
-      ctx.beginPath(); ctx.arc(0, 0, (8 + p * 12) * px, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, Math.max(8 * px, L * 0.6) + p * 12 * px, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.rotate(veh.angle);
     ctx.fillStyle = crash ? C.accident : jam ? C.trafficJam : veh.isParked ? C.trafficParked : C.traffic;
