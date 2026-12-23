@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: PolyForm-Strict-1.0.0
-# Rebuilds both trailer versions from the committed code (HEAD). See ../../README.md.
+# Rebuilds the 16:9 and 9:16 trailers from the committed code (HEAD). See ../../README.md.
 set -euo pipefail
 SRC=$(cd "$(dirname "$0")" && pwd)
 export REPO=$(git -C "$SRC" rev-parse --show-toplevel)
@@ -16,12 +16,15 @@ python3 "$SRC/hook.py" "$WORK/app/src/App.tsx"
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 60); do curl -sf "http://localhost:$PORT" >/dev/null && break; sleep 1; done
-for group in poly city life; do node "$SRC/shoot.cjs" "$group"; done
-node "$SRC/compose.cjs"
+for f in h v; do
+  for group in poly city life; do FMT=$f node "$SRC/shoot.cjs" "$group"; done
+  FMT=$f node "$SRC/work.cjs"
+done
+for f in h v; do FMT=$f node "$SRC/compose.cjs"; done
 python3 "$SRC/audio.py"
-for v in music sfx; do
-  name=flatbody-trailer-music; [ "$v" = sfx ] && name=flatbody-trailer-no-music
-  ffmpeg -v error -y -framerate 30 -i "$WORK/out/%04d.jpg" -i "$WORK/mix_$v.wav" -c:v libx264 -preset slow -crf 20 \
+for f in h v; do
+  name=flatbody-trailer-16x9; [ "$f" = v ] && name=flatbody-trailer-shorts-9x16
+  ffmpeg -v error -y -framerate 30 -i "$WORK/out_$f/%04d.jpg" -i "$WORK/mix.wav" -c:v libx264 -preset slow -crf 20 \
     -pix_fmt yuv420p -af loudnorm=I=-14:TP=-1.5 -ar 48000 -ac 2 -c:a aac -b:a 192k -movflags +faststart -shortest "$WORK/final/$name.mp4"
 done
 echo "Done: $WORK/final"
