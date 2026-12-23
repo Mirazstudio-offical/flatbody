@@ -307,7 +307,7 @@ export class GuardrailPhysics {
       // Vehicle crumple & damage with HIGH trauma mitigation for occupants.
       // Масса 12000 — «объект жёстко стоит на грунте»: вся мягкость буфера
       // задаётся явным множителем скорости (×0.35), а не фиктивной массой.
-      applyVehicleDamageAndDeformation(veh, closestX, closestY, approachParts.normalApproach * 0.35, Math.abs(approachParts.tangential), world, 12000, true, undefined, false, { x: pushNx, y: pushNy });
+      applyVehicleDamageAndDeformation(veh, closestX, closestY, approachParts.normalApproach * 0.35, Math.abs(approachParts.tangential), world, 12000, true);
 
       // Play plastic barrel & sand impact sound
       if (rawSpeed > 8) {
@@ -421,7 +421,7 @@ export class GuardrailPhysics {
 
       // Mild vehicle body scrape (косательная скорость — скольжение по рейке).
       // Рейка стоит на грунте (масса 12000), мягкость — явный множитель ×0.2.
-      applyVehicleDamageAndDeformation(veh, closestX, closestY, Math.abs(velDotN) * 0.2, Math.abs(velDotT), world, 12000, false, undefined, false, { x: pushNx, y: pushNy });
+      applyVehicleDamageAndDeformation(veh, closestX, closestY, Math.abs(velDotN) * 0.2, Math.abs(velDotT), world, 12000, false);
 
       // Play soft metal contact sound
       if (rawSpeed > 10) {

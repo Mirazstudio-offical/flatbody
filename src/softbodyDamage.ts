@@ -98,9 +98,6 @@ function createInitialOccupantState(car: Vehicle): SoftBodyOccupantState {
 // (Immune to rigid-body translation/twist of the shell)
 // ============================================================================
 
-/** Минимальное изменение длины балки капота, с которого он может выгнуться, px (~13 см). */
-const HOOD_MIN_CRUSH_PX = 1.25;
-
 /**
  * Relative compressive collapse of a beam (0 = intact, 1 = fully crushed or broken).
  * Uses plastic shortening (restLength vs origLength) plus live instantaneous compression
@@ -644,9 +641,6 @@ export function evaluateSoftBodyComponentDamage(
     let brokenHoodHinge = 0;
     for (const b of beams) {
       if (b.partTag === 'hood' || b.partTag === 'hood_hinge') {
-        // Петли капота короткие: смятие на считанные сантиметры даёт у них большую долю длины,
-        // хотя сам капот при этом не выгибается.
-        if (!b.broken && Math.abs(b.restLength - b.origLength) < HOOD_MIN_CRUSH_PX) continue;
         hoodCrush = Math.max(hoodCrush, beamDeformation(b, nodes) * (b.partTag === 'hood_hinge' ? 1.35 : 1.25));
         if (b.broken) {
           if (b.partTag === 'hood') brokenHoodLatch++;
@@ -948,17 +942,11 @@ export function evaluateSoftBodyComponentDamage(
       const n = nodes[i];
       if (n.group === 'wheel' || n.isFixed) continue;
       const d0 = Math.hypot(n.origX - bayEngNode.origX, n.origY - bayEngNode.origY);
-      // A side dent only reaches the block if the displaced panel actually arrives at it.
-      // Without this a door hit counts as engine damage just for moving closer.
-      const sideways = Math.abs(finite(n.offsetY)) > Math.abs(finite(n.offsetX));
-      const d1 = Math.hypot(n.x - bayEngNode.x, n.y - bayEngNode.y);
-      if (sideways && d1 > Math.max(blkLen, blkW) * 0.5 + 1.5) continue;
       if (d0 > 0.8 && d0 <= engReach) {
         const col = pairClearanceCollapse(n, bayEngNode);
         if (col > 0.14) {
           const pGate = clamp(Math.max(finite(n.plasticStrain), finite(bayEngNode.plasticStrain)) / 0.16, 0, 1);
-          // Sideways the block sits behind the rails and gives way on its mounts, so it counts half.
-          maxEncroach = Math.max(maxEncroach, (col - 0.14) * 1.25 * pGate * (sideways ? 0.5 : 1));
+          maxEncroach = Math.max(maxEncroach, (col - 0.14) * 1.25 * pGate);
         }
       }
     }
@@ -1822,7 +1810,7 @@ function flushOccupantPulse(
 
 /**
  * Steps the soft-body occupant telemetry sensor for the player inside a vehicle.
- * Measures actual chassis core deceleration (Δv + frameAx/frameAy)
+ * Measures actual chassis core deceleration (Δv + frameAx/frameAy + shell core reaction)
  * and live soft-body cabin intrusion deltas across the crash episode, then applies
  * biomechanically accurate trauma once the crash pulse completes.
  */
@@ -1888,6 +1876,11 @@ export function updateSoftBodyOccupantTrauma(
   const frameA = Math.hypot(finite(system.lastFrameAx), finite(system.lastFrameAy));
   const frameG = (frameA * PX_S_TO_MS) / GRAVITY_MS2;
 
+  // Soft-body shell reaction load into the rigid core
+  const coreMass = Math.max(250, finite(system.totalNodeMass, car.mass || 1400));
+  const reactA = Math.hypot(finite(system.reactionFx), finite(system.reactionFy)) / coreMass;
+  const reactG = clamp((reactA * PX_S_TO_MS) / GRAVITY_MS2, 0, 45);
+
   // 2. Measure live soft-body cabin intrusion deltas
   const cabin = measureSoftBodyCabinState(system, car);
   const dFront = Math.max(0, cabin.frontIntrusion - st.baseFrontIntrusion);
@@ -1911,7 +1904,7 @@ export function updateSoftBodyOccupantTrauma(
   // peakG using an 80ms crush window so it doesn't spike 5x above reality, while still preserving
   // true frameG from advanceCrashStroke (which already integrates over the real stroke time!).
   const dvCappedG = (dvMagPx * PX_S_TO_MS) / 0.085 / GRAVITY_MS2;
-  const stepPeakG = Math.max(frameG, dvCappedG);
+  const stepPeakG = Math.max(frameG, dvCappedG, reactG * 0.45);
 
   const isCrashLoad =
     hasNewIntrusion ||
