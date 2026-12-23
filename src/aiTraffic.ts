@@ -4200,27 +4200,13 @@ export function updateAITraffic(
   const playerSpeedKmh = playerCar ? Math.abs(playerCar.speed) * PX_S_TO_SPEED_KMH : 0;
   const isPlayerReckless = !!playerCar && (playerSpeedKmh > 115 || (playerCar.damage && (playerCar.damage.frontCrumple > 8 || playerCar.damage.leftDent > 6)));
 
-  let nearestSirenCar: Vehicle | null = null;
-  let nearestSirenDistSq = Infinity;
   for (const car of world.vehicles) {
     if (car.sirenOn) {
       if (doesRoofLightbarPlaySirenAudio(car)) {
         activeSirenCount++;
-        const d2 = (car.x - targetPos.x) * (car.x - targetPos.x) + (car.y - targetPos.y) * (car.y - targetPos.y);
-        if (d2 < nearestSirenDistSq) {
-          nearestSirenDistSq = d2;
-          nearestSirenCar = car;
-        }
       }
       car.sirenStrobe = ((car.sirenStrobe || 0) + dt * 12) % (Math.PI * 2);
     }
-  }
-
-  if (activeSirenCount > 0 && nearestSirenCar) {
-    sound.startSiren({ x: nearestSirenCar.x, y: nearestSirenCar.y, vx: nearestSirenCar.vx, vy: nearestSirenCar.vy });
-    sound.updateSiren(dt, nearestSirenCar.x, nearestSirenCar.y, nearestSirenCar.vx, nearestSirenCar.vy);
-  } else {
-    sound.stopSiren();
   }
 
   const vehiclesToDespawn: string[] = [];
