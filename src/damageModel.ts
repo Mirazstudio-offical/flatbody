@@ -84,19 +84,29 @@ const MEAN_FORCE: Record<ImpactZone, number> = {
  * проектируется под вес автомобиля: тяжелый пикап или внедорожник имеет гораздо
  * более массивную раму, чем легкий хэтчбек.
  */
-export function calculateStructureStiffness(car: {
-  mass?: number;
-  type?: string;
-  hasHeavySuspension?: boolean;
-}): number {
+export function calculateStructureStiffness(
+  car: {
+    mass?: number;
+    type?: string;
+    hasHeavySuspension?: boolean;
+  },
+  zone?: ImpactZone
+): number {
   const type = car.type || 'sedan';
   const isMachinery = type.startsWith('roller_') || type.startsWith('grader_') || type.startsWith('excavator_') || type.startsWith('asphalt_') || type.startsWith('bulldozer_') || type.startsWith('loader_');
-  if (isMachinery) return 6.0;
+  if (isMachinery) return zone === 'side' ? 3.5 : 6.0;
 
   const isHeavyRigidTrailer = type.startsWith('trailer_semi');
-  if (isHeavyRigidTrailer) return 3.5;
+  if (isHeavyRigidTrailer) {
+    // Semi-trailer floor/I-beam rails are rigid end-to-end, while box walls and side skirts dent far more readily.
+    return zone === 'side' ? 1.15 : 1.95;
+  }
 
-  const isCommercialHeavy = type.startsWith('truck_') || type === 'bus' || type === 'bus_minibus';
+  const isCommercialHeavy =
+    type.startsWith('truck_') ||
+    type === 'bus' ||
+    type === 'bus_minibus' ||
+    type === 'delivery_truck';
 
   const mass = Math.max(350, car.mass ?? BASE_REFERENCE_MASS);
 
@@ -104,14 +114,21 @@ export function calculateStructureStiffness(car: {
   // Малолитражка (990 кг) -> ~0.75 (тоньше лонжероны, легче мнется до нормативных 45-50 см)
   // Седан (1400 кг) -> 1.00
   // Пикап (2521 кг) -> ~1.62 (мощная рама, не сминается в салон)
-  // Скорая помощь (3107 кг) -> ~1.92
   let massFactor = Math.pow(mass / BASE_REFERENCE_MASS, 0.82);
 
   if (isCommercialHeavy) {
-    massFactor = Math.max(massFactor, 1.8);
+    if (zone === 'side') {
+      // Бортовая обшивка и двери автобусов/грузовиков не толще в 4-5 раз, чем у легковой.
+      massFactor = Math.min(1.55, Math.max(1.05, Math.pow(mass / BASE_REFERENCE_MASS, 0.25)));
+    } else {
+      // Тяжёлая рама держит мелкие тычки, но плоская облицовка/кабина не крепче седана в 5 раз.
+      massFactor = Math.min(2.90, Math.max(1.45, Math.pow(mass / BASE_REFERENCE_MASS, 0.55)));
+    }
+  } else if (zone === 'side') {
+    massFactor = Math.min(2.0, massFactor);
   }
   if (car.hasHeavySuspension) {
-    massFactor *= 1.25;
+    massFactor *= (zone === 'side' ? 1.05 : 1.15);
   }
 
   return Math.max(0.60, Math.min(8.0, massFactor));
@@ -370,7 +387,9 @@ export function crashEnergy(mu: number, normalSpeedPxS: number): number {
  */
 export function strikeEnergy(carMass: number, strikerMass: number, normalSpeedPxS: number): number {
   if (!(carMass > 0)) return 0;
-  const share = strikerMass > 0 ? strikerMass / (carMass + strikerMass) : 1;
+  const share = (Number.isFinite(strikerMass) && strikerMass > 0)
+    ? strikerMass / (carMass + strikerMass)
+    : 1;
   const effectiveSpeed = normalSpeedPxS * share;
   return 0.5 * carMass * effectiveSpeed * effectiveSpeed;
 }
