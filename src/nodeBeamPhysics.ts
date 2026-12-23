@@ -23,9 +23,7 @@ import {
   CrushProfile,
   advanceCrushStroke,
   createCrushProfile,
-  crashEnergy,
   crushFromEnergy,
-  reducedMass,
   strikeEnergy
 } from './damageModel';
 import {
@@ -48,89 +46,35 @@ import {
 
 /**
  * ============================================================================
- * BEAMNG.DRIVE 2D NODE-BEAM DEFORMATION ENGINE
+ * 2D NODE-BEAM: ПЛАСТИЧЕСКАЯ ДЕФОРМАЦИЯ КУЗОВА ПО ПЯТНУ КОНТАКТА
  * ============================================================================
  *
- * Implements a physically authentic 2D Node-Beam structural simulation
- * equivalent to BeamNG.drive's core physics with individual vehicle mesh configs:
+ * Узлы и балки описывают конструкцию кузова (панели, каркас, двигатель, замки).
+ * Форму вмятины задаёт не пружинный решатель, а препятствие: по направлению
+ * удара движется поверхность шириной с пятно контакта, и всё, что оказалось перед
+ * ней, остаётся смятым. Глубину считает энергетическая модель (damageModel.ts).
  *
- * 1. NODES:
- *    - Point masses with position (x, y), velocity (vx, vy), and force accumulators.
- *    - Modular node layout defined per vehicle archetype or custom configuration
- *      (motorcycle 14 nodes, tractor 24 nodes, compact 26 nodes, sedan 30 nodes,
- *      cabover truck 34 nodes).
+ * Отсюда гарантии, которые проверяет scripts/softbody/impact_locality.ts:
+ *   - мнётся только то место, куда пришёлся удар (плюс сходящие на нет края);
+ *   - левый и правый удары зеркальны;
+ *   - деформация не зависит от частоты кадров и не «пружинит» назад.
  *
- * 2. BEAMS:
- *    - Viscoelastic, elastoplastic structural links between pairs of nodes.
- *    - Spring-damper forces: F = -k * (L - L0) - c * v_rel.
- *    - Elastoplastic yielding: when stress exceeds yield limit, L0 permanently shifts
- *      (permanent plastic crumpling and accordion folds that remain when unloaded).
- *    - Breaking threshold: when strain exceeds failure limit, beams SNAP! Snapped beams
- *      cease force transmission and trigger body panel detachment (bumpers, hood, doors).
- *    - Cross-beams: diagonal shear bracing inside quads to preserve realistic structural
- *      rigidity without floppy parallelogram collapse.
- *    - Support beams: one-way compression springs preventing hollow cavities, engine,
- *      and floor sills from inverting or collapsing completely into each other.
- *    - Detachable latches: bumper brackets, hood latch/hinges, door latches, trunk deck.
- *
- * 3. IMPULSE INJECTION:
- *    - Physical kinetic momentum transfer (J = mu * v_normal) distributed across contact
- *      nodes based on contact geometry (pole/tree narrow punch vs wall wide distribution).
- *    - Solved via multi-substep integration for numerical stability and crisp deformation.
+ * Балки после деформации получают новую длину: по ней softbodyDamage.ts считает
+ * повреждения агрегатов, а перегруженные замки и опоры рвутся.
  */
 
-/**
- * Масштаб прочности балок. Условные жёсткости в мешах (k ≈ 2800 для обшивки) задавали силы
- * на 2-3 порядка меньше реальной силы смятия лонжеронов (damageModel.MEAN_FORCE ≈ 6e6), поэтому
- * сетка не могла ни остановить машину, ни передать нагрузку вглубь кузова: вмятину рисовал
- * кинематический «толчок» узлов. С этим масштабом пластическая сила пакета балок поперёк
- * кузова (k·yieldDist·число балок ≈ 6e5·10) соответствует кривой «сила–смятие».
- */
-export const BEAM_FORCE_SCALE = 400;
-/**
- * Упругий диапазон балки (yieldDist) в мешах был ~0.5 px на балку длиной ~5 px — это 10% деформации,
- * тогда как реальная сталь течёт при долях процента. Из-за этого вмятина почти целиком «пружинила»
- * назад при снятии нагрузки (до 45% на 50 км/ч). Сокращаем упругий диапазон, сохраняя силу текучести
- * k·yield (жёсткость растёт во столько же раз): металл сминается, а не отскакивает.
- */
-const YIELD_RANGE_SCALE = 0.25;
-/** Демпфирование балок растёт как sqrt(k): сохраняет коэффициент демпфирования ζ (повышено для отсечения желейного звона металла). */
-const BEAM_DAMP_SCALE = Math.sqrt(BEAM_FORCE_SCALE / YIELD_RANGE_SCALE) * 7.5;
-/** Версия шкалы сил (для миграции старых сохранённых сеток). */
-const FORCE_SCALE_VERSION = 3;
-/** Скорость пластического течения (1/с): возврат к пределу текучести за ~1/RATE секунд. */
-const PLASTIC_RATE = 700;
-/** Упрочнение смятого металла: предел текучести ×(1+HARDENING) при полном складывании балки. */
-const PLASTIC_HARDENING = 3.0;
-/** Минимальная доля исходной длины, до которой балка может быть смята пластически (дальше — «блок»). */
+/** Какую долю исходной длины может занимать полностью смятая балка. */
 const MIN_REST_FRACTION = 0.14;
-/**
- * Текучесть на растяжение: порог выше, чем на сжатие (листовой металл вытягивается тяжелее, чем
- * складывается), с упрочнением и потолком удлинения. Без неё при ударе половиной кузова балка
- * поперёк бампера тащила дальний угол назад упругой силой, и «неударенная» сторона мялась так же
- * глубоко, как ударенная.
- */
-const TENSION_YIELD_MULT = 1.15;
-const TENSION_HARDENING = 2.5;
+/** Потолок пластического удлинения балки (доля исходной длины). */
 const MAX_STRETCH_FRACTION = 0.55;
-/** Трение металла о стену: узлы в контакте не скользят вдоль неё, пока хватает нормального импульса. */
-const WALL_FRICTION = 0.6;
-/** Верхний предел числа подшагов интегратора за кадр. */
-const MAX_SUBSTEPS = 1500;
-/**
- * Запас шага относительно оценки Гершгорина. Подобран по свипу всех типов ТС (396 ударов):
- * при 0.25 глубина вмятины у легковых отличается от эталона p90 ~5%, прицепы и мотоциклы ~17%,
- * при 0.35 прицепы уже ~24%, при 0.5 пластика прицепов до 160%.
- */
-const STABLE_DT_SAFETY = 0.25;
-/** Внутреннее трение материала (множитель скорости за 1/60 с: критическое затухание, исключающее желейную болтанку). */
-const NODE_DRAG_PER_FRAME = 0.72;
-/** Скорость узла (px/s), ниже которой релаксация после удара считается завершённой. */
-const RELAX_SETTLED_SPEED = 0.5;
-/** Абсолютный предохранитель скорости узла, px/s. */
-const MAX_NODE_SPEED = 4500;
-/** Предел реакции оболочки, передаваемой на кузов (чтобы не «выстрелить» машину). */
-const MAX_SHELL_REACTION = 1_200_000;
+/** Замок (бампер, капот, дверь) срывается, когда его длина изменилась на эту долю. */
+const LATCH_BREAK_STRAIN = 0.45;
+/** Опора двигателя срезается только при глубоком смятии. */
+const ENGINE_MOUNT_BREAK_STRAIN = 0.6;
+/** Минимальная ширина сходящего на нет края вмятины, px. */
+const DENT_EDGE_MIN_PX = 3;
+/** Ширина края вмятины относительно её глубины. */
+const DENT_EDGE_PER_DEPTH = 0.8;
 
 export interface NodeBeamConfig {
   springScale: number;
@@ -356,9 +300,9 @@ export function createVehicleNodeBeamSystem(
     const engMountBreakMult = isEngMount && resolvedPowertrain ? resolvedPowertrain.effectiveMountBreak : 1.0;
     const engMountDampMult = isEngMount && resolvedPowertrain ? Math.sqrt(resolvedPowertrain.effectiveMountStiffness) : 1.0;
 
-    const springK = (bt.spring !== undefined ? bt.spring : baseK) * springScale * engMountKMult * BEAM_FORCE_SCALE / YIELD_RANGE_SCALE;
-    const dampC = (bt.damp !== undefined ? bt.damp : baseC) * dampScale * engMountDampMult * BEAM_DAMP_SCALE;
-    const yieldDistance = (bt.yieldDist !== undefined ? bt.yieldDist : baseYield) * yieldScale * (isEngMount ? Math.min(1.3, 0.9 + engMountBreakMult * 0.25) : 1.0) * YIELD_RANGE_SCALE;
+    const springK = (bt.spring !== undefined ? bt.spring : baseK) * springScale * engMountKMult;
+    const dampC = (bt.damp !== undefined ? bt.damp : baseC) * dampScale * engMountDampMult;
+    const yieldDistance = (bt.yieldDist !== undefined ? bt.yieldDist : baseYield) * yieldScale * (isEngMount ? Math.min(1.3, 0.9 + engMountBreakMult * 0.25) : 1.0);
     const breakDistance = (bt.breakDist !== undefined ? bt.breakDist : baseBreak) * breakScale * engMountBreakMult;
 
     return {
@@ -401,9 +345,9 @@ export function createVehicleNodeBeamSystem(
         nodeB: anchor.idx,
         origLength: dist,
         restLength: dist,
-        spring: DEFAULT_K_STRUCTURAL * 1.4 * springScale * BEAM_FORCE_SCALE / YIELD_RANGE_SCALE,
-        damp: DEFAULT_C_STRUCTURAL * 1.4 * dampScale * BEAM_DAMP_SCALE,
-        yieldDist: 0.45 * yieldScale * YIELD_RANGE_SCALE,
+        spring: DEFAULT_K_STRUCTURAL * 1.4 * springScale,
+        damp: DEFAULT_C_STRUCTURAL * 1.4 * dampScale,
+        yieldDist: 0.45 * yieldScale,
         breakDist: 22 * breakScale,
         broken: false,
         type: 'structural',
@@ -434,8 +378,6 @@ export function createVehicleNodeBeamSystem(
     engineMountCount,
     engineMountBrokenCount: 0,
     engineMountHealth: 1.0,
-    forceScaleVersion: FORCE_SCALE_VERSION,
-    stableDt: computeStableDt(nodes, beams),
     coreMass,
     totalNodeMass,
     nodeInertia,
@@ -529,9 +471,9 @@ export function applyEngineModifierToNodeBeam(car: Vehicle): void {
     const baseYield = bt?.yieldDist !== undefined ? bt.yieldDist : (b.type === 'chassis_rail' ? 0.70 : 0.50);
     const baseBreak = bt?.breakDist !== undefined ? bt.breakDist : (b.type === 'chassis_rail' ? 26.0 : 18.0);
 
-    b.spring = baseK * springScale * resolved.effectiveMountStiffness * BEAM_FORCE_SCALE / YIELD_RANGE_SCALE;
-    b.damp = baseC * dampScale * Math.sqrt(resolved.effectiveMountStiffness) * BEAM_DAMP_SCALE;
-    b.yieldDist = baseYield * yieldScale * Math.min(1.3, 0.9 + resolved.effectiveMountBreak * 0.25) * YIELD_RANGE_SCALE;
+    b.spring = baseK * springScale * resolved.effectiveMountStiffness;
+    b.damp = baseC * dampScale * Math.sqrt(resolved.effectiveMountStiffness);
+    b.yieldDist = baseYield * yieldScale * Math.min(1.3, 0.9 + resolved.effectiveMountBreak * 0.25);
     b.breakDist = baseBreak * breakScale * resolved.effectiveMountBreak;
   }
 
@@ -546,58 +488,7 @@ export function applyEngineModifierToNodeBeam(car: Vehicle): void {
   nb.comX = comX;
   nb.comY = comY;
   nb.nodeInertia = nodeInertia;
-  nb.stableDt = computeStableDt(nb.nodes, nb.beams);
   nb.needsSync = true;
-}
-
-/**
- * Максимальный устойчивый подшаг явного интегратора. Оценка Гершгорина для обобщённой матрицы
- * жёсткости: λmax ≤ max_i Σ_j k_ij·(1/m_i + 1/m_j); для демпфирования — аналогично с c.
- * Раньше шаг был фиксирован (3 подшага), что при реальных жёсткостях неустойчиво.
- */
-function computeStableDt(nodes: BeamNode[], beams: BeamLink[]): number {
-  const kSum = new Float64Array(nodes.length);
-  for (const b of beams) {
-    const nA = nodes[b.nodeA];
-    const nB = nodes[b.nodeB];
-    if (!nA || !nB) continue;
-    const iA = nA.isFixed ? 0 : 1 / Math.max(10, nA.mass);
-    const iB = nB.isFixed ? 0 : 1 / Math.max(10, nB.mass);
-    const s = iA + iB;
-    kSum[b.nodeA] += b.spring * s;
-    kSum[b.nodeB] += b.spring * s;
-  }
-  let kMax = 1;
-  for (let i = 0; i < nodes.length; i++) {
-    if (kSum[i] > kMax) kMax = kSum[i];
-  }
-  // Демпфирование в шаг не входит: оно применяется неявно на уровне скоростей (см.
-  // integrateStructure, шаг 3б) и устойчиво при любом шаге. Раньше сюда входило условие
-  // 0.6/cMax (cMax выросло в BEAM_DAMP_SCALE раз): шаг сжимался до ~15-20 мкс, тогда как
-  // жёсткость допускает ~400 мкс, то есть каждый удар считался в ~25 раз дороже нужного.
-  return STABLE_DT_SAFETY * 1.1 / Math.sqrt(kMax);
-}
-
-/** Переводит сохранённую сетку со старой шкалой сил на новую, не теряя накопленной деформации. */
-function migrateForceScale(system: NodeBeamStructure): void {
-  if ((system.forceScaleVersion ?? 1) >= FORCE_SCALE_VERSION) return;
-  // v1 → текущая шкала. (v2 существовала только в разработке: у неё жёсткость/текучесть
-  // отличались от v1 только на множитель YIELD_RANGE_SCALE.)
-  const ver = system.forceScaleVersion ?? 1;
-  for (const b of system.beams) {
-    if (ver < 2) {
-      b.spring *= BEAM_FORCE_SCALE / YIELD_RANGE_SCALE;
-      b.damp *= BEAM_DAMP_SCALE;
-      b.yieldDist *= YIELD_RANGE_SCALE;
-    } else {
-      b.spring /= YIELD_RANGE_SCALE;
-      b.damp *= Math.sqrt(1 / YIELD_RANGE_SCALE);
-      b.yieldDist *= YIELD_RANGE_SCALE;
-    }
-  }
-  system.forceScaleVersion = FORCE_SCALE_VERSION;
-  system.stableDt = computeStableDt(system.nodes, system.beams);
-  system.needsSync = true;
 }
 
 /**
@@ -632,12 +523,6 @@ function sanitizeNodeBeamSystem(system: NodeBeamStructure): void {
     if (!Number.isFinite(b.yieldDist) || b.yieldDist <= 0) b.yieldDist = 0.01;
     if (!Number.isFinite(b.breakDist) || b.breakDist <= 0) b.breakDist = 1;
   }
-  if (!Number.isFinite(system.stableDt as number) || (system.stableDt as number) <= 0) {
-    system.stableDt = computeStableDt(nodes, system.beams);
-  }
-  if (!Number.isFinite(system.stableDt as number) || (system.stableDt as number) <= 0) {
-    system.stableDt = 0.001;
-  }
 }
 
 /**
@@ -658,13 +543,7 @@ export function ensureVehicleNodeBeam(
   }
   const dmg = veh.damage;
   const existing = dmg.nodeBeam;
-  if (
-    existing &&
-    (existing as any)._verified &&
-    existing.forceScaleVersion === FORCE_SCALE_VERSION &&
-    existing.stableDt &&
-    existing. stableDt > 0
-  ) {
+  if (existing && (existing as any)._verified) {
     return existing;
   }
   const meshOutdated = !!existing && (
@@ -684,554 +563,169 @@ export function ensureVehicleNodeBeam(
     const def = getVehicleNodeBeamDefinition(veh.type || 'sedan', veh.customMeshConfig);
     existing.perimeterCount = Math.min(def.perimeterCount, existing.nodes.length);
   }
-  migrateForceScale(dmg.nodeBeam);
-  // Пересчёт, а не только «если нет»: у сохранённых и сетевых сеток здесь лежит шаг по старой формуле
-  // (с демпфированием, ~20 мкс), и они бы продолжали считаться в ~5 раз дороже.
-  dmg.nodeBeam.stableDt = computeStableDt(dmg.nodeBeam.nodes, dmg.nodeBeam.beams);
   sanitizeNodeBeamSystem(dmg.nodeBeam);
   (dmg.nodeBeam as any)._verified = true;
   return dmg.nodeBeam;
 }
 
+// ============================================================================
+// ДЕФОРМАЦИЯ ПО КОНТАКТУ
+// ============================================================================
+
+type Contact = NonNullable<NodeBeamStructure['contact']>;
+
 /**
- * Упор глубины вмятины: узлы зоны контакта не могут уйти вглубь кузова дальше, чем разрешает
- * энергетическая модель (damageModel.crushFromEnergy). Без него импульс + многокадровое сжатие
- * продавливали узлы в 2-4 раза глубже расчётной вмятины.
+ * Геометрия касания в локальных координатах кузова.
+ * dir — единичное направление «внутрь кузова», поперечная координата l = -x*dirY + y*dirX,
+ * глубина h = x*dirX + y*dirY. plane0 — где препятствие впервые касается текущего контура.
  */
-function enforceCrushLimit(system: NodeBeamStructure): void {
-  const lim = system.crushLimit;
-  if (!lim) return;
+function createContact(
+  system: NodeBeamStructure,
+  car: { length: number; width: number },
+  dirX: number,
+  dirY: number,
+  localX: number,
+  localY: number,
+  widthPx: number,
+  depth: number
+): Contact {
   const nodes = system.nodes;
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    if (n.isFixed) continue;
-    if (Math.hypot(n.origX - lim.cx, n.origY - lim.cy) > lim.radius) continue;
-    const depth = (n.x - n.origX) * lim.dirX + (n.y - n.origY) * lim.dirY;
-    // CRITICAL: We only limit excessive penetration during the CURRENT impact stroke.
-    // If a node was ALREADY deformed beyond lim.depth before this impact,
-    // NEVER push the node back outward! A crash into another vehicle cannot pop out existing dents!
-    const priorDepth = typeof (n as any)._preImpactDepth === 'number' ? (n as any)._preImpactDepth : 0;
-    const effectiveLimit = Math.max(lim.depth, priorDepth);
-    if (depth > effectiveLimit) {
-      const excess = depth - effectiveLimit;
-      n.x -= lim.dirX * excess;
-      n.y -= lim.dirY * excess;
-      const vIn = n.vx * lim.dirX + n.vy * lim.dirY;
-      if (vIn > 0) {
-        n.vx -= vIn * lim.dirX;
-        n.vy -= vIn * lim.dirY;
+  const perim = Math.min(system.perimeterCount || nodes.length, nodes.length);
+  const half = Math.max(1.5, widthPx * 0.5);
+  const lat0 = -localX * dirY + localY * dirX;
+
+  // Касание ищем по отрезкам контура: узкий столб может попасть между узлами.
+  let plane0 = Infinity;
+  let nearestLat = Infinity;
+  let nearestH = 0;
+  for (let i = 0; i < perim; i++) {
+    const a = nodes[i];
+    const b = nodes[(i + 1) % perim];
+    for (let k = 0; k < 4; k++) {
+      const x = a.x + (b.x - a.x) * (k / 4);
+      const y = a.y + (b.y - a.y) * (k / 4);
+      const h = x * dirX + y * dirY;
+      const off = Math.abs(-x * dirY + y * dirX - lat0);
+      if (off <= half && h < plane0) plane0 = h;
+      if (off < nearestLat - 1e-6 || (off < nearestLat + 1e-6 && h < nearestH)) {
+        nearestLat = off;
+        nearestH = h;
       }
     }
   }
+  if (!Number.isFinite(plane0)) plane0 = nearestH;
+
+  // Предел хода: вмятина не уходит за ось кузова сбоку и за середину спереди/сзади.
+  const cap = Math.abs(dirY) > Math.abs(dirX) ? car.width * 0.48 : car.length * 0.45;
+  return { dirX, dirY, plane0, lat0, half, cap, depth, pen: 0 };
 }
 
-
-// ============================================================================
-// КОНТАКТ С ПРЕПЯТСТВИЕМ
-// ============================================================================
-
 /**
- * Начинает контакт: фиксирует геометрию препятствия в системе координат кузова.
- * Повторный вызов в течение того же удара (та же нормаль и пятно) геометрию не сбрасывает —
- * иначе ход смятия «обнулялся» бы посреди удара.
+ * Вдавливает в кузов препятствие на ход pen от точки касания.
+ * Операция монотонна и идемпотентна: узел только догоняет поверхность препятствия,
+ * поэтому повторный вызов с тем же pen ничего не меняет.
  */
-function beginContact(
-  system: NodeBeamStructure,
+function pressContact(system: NodeBeamStructure, car: Vehicle, ct: Contact, pen: number): boolean {
+  if (!(pen > 0)) return false;
+  const { dirX, dirY, plane0, lat0, half, cap } = ct;
+  // Ход самой поверхности тоже ограничен: у тяжёлых машин энергии хватает «проехать» весь кузов.
+  pen = Math.min(pen, cap);
+  const edge = Math.max(DENT_EDGE_MIN_PX, pen * DENT_EDGE_PER_DEPTH);
+  let moved = false;
+
+  for (const n of system.nodes) {
+    if (n.isFixed) continue;
+    const dl = Math.abs(-n.x * dirY + n.y * dirX - lat0) - half;
+    if (dl >= edge) continue;
+    const t = Math.max(0, dl / edge);
+    const surface = plane0 + pen * (1 - t * t * (3 - 2 * t));
+    const h = n.x * dirX + n.y * dirY;
+    const done = (n.x - n.origX) * dirX + (n.y - n.origY) * dirY;
+    const push = Math.min(surface - h, cap - done);
+    if (!(push > 1e-4)) continue;
+    n.x += dirX * push;
+    n.y += dirY * push;
+    n.plasticStrain = Math.min(4, (n.plasticStrain || 0) + push / 2.5);
+    moved = true;
+  }
+
+  if (moved) {
+    settleBeams(system, car);
+    storeNodeOffsets(system);
+    system.needsSync = true;
+  }
+  return moved;
+}
+
+/** Балки принимают смятую длину как новую; перегруженные замки и опоры рвутся. */
+function settleBeams(system: NodeBeamStructure, car: Vehicle): void {
+  let maxStress = 0;
+  let total = 0;
+  for (const beam of system.beams) {
+    if (beam.broken) continue;
+    const a = system.nodes[beam.nodeA];
+    const b = system.nodes[beam.nodeB];
+    if (!a || !b) continue;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const orig = beam.origLength;
+    const change = Math.abs(len - orig);
+    const strain = change / orig;
+    const rest = Math.max(orig * MIN_REST_FRACTION, Math.min(orig * (1 + MAX_STRETCH_FRACTION), len));
+    beam.restLength = rest;
+    beam.plasticDeform = rest - orig;
+    beam.currentStress = strain;
+    total += Math.abs(rest - orig);
+    if (strain > maxStress) maxStress = strain;
+
+    const isMount = beam.partTag === 'engine_mount';
+    const tears =
+      change > beam.breakDist ||
+      (beam.type === 'latch' && strain > LATCH_BREAK_STRAIN) ||
+      (isMount && strain > ENGINE_MOUNT_BREAK_STRAIN);
+    if (tears) {
+      beam.broken = true;
+      system.brokenBeamCount++;
+      breakBeamPart(car, beam);
+    }
+  }
+  system.maxStress = maxStress;
+  system.totalPlasticDeform = total;
+}
+
+/** Смещения узлов для рендера и сохранений: вся деформация пластическая. */
+function storeNodeOffsets(system: NodeBeamStructure): void {
+  for (const n of system.nodes) {
+    n.vx = 0;
+    n.vy = 0;
+    n.offsetX = n.x - n.origX;
+    n.offsetY = n.y - n.origY;
+    n.localX = n.x;
+    n.localY = n.y;
+    n.elasticX = 0;
+    n.elasticY = 0;
+  }
+}
+
+/** Уже имеющаяся глубина вмятины в пятне контакта (для повторного удара в то же место), px. */
+export function measureLocalDentDepth(
   car: Vehicle,
   dirX: number,
   dirY: number,
-  localContactX: number,
-  localContactY: number,
-  widthPxOrNarrow: number | boolean,
-  contactWidthPx?: number
-): void {
-  const widthPx = typeof widthPxOrNarrow === 'number'
-    ? widthPxOrNarrow
-    : (typeof contactWidthPx === 'number' ? contactWidthPx : (widthPxOrNarrow ? 6.5 : car.width));
-
-  const lat0 = -localContactX * dirY + localContactY * dirX;
-  const prev = system.contact;
-  if (
-    prev &&
-    car.activeCrumple && car.activeCrumple.timer > 0 &&
-    prev.dirX * dirX + prev.dirY * dirY > 0.95 &&
-    Math.abs(prev.lat0 - lat0) < 3.0 &&
-    Math.abs(prev.half * 2 - widthPx) < 2.0
-  ) {
-    return;
-  }
-
-  const half = Math.max(1.5, widthPx * 0.5);
-  const reach = Math.max(half * 2.0, car.width * 0.55);
-  const nodes = system.nodes;
-
-  // Record pre-impact depth for all nodes to prevent subsequent crashes from popping out old dents
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    const curDep = (n.x - n.origX) * dirX + (n.y - n.origY) * dirY;
-    (n as any)._preImpactDepth = Math.max(0, curDep);
-  }
-
-  let plane0 = Infinity;
-  let depth0 = 0;
-  for (let pass = 0; pass < 2 && !isFinite(plane0); pass++) {
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i];
-      if (n.isFixed) continue;
-      const l = -n.x * dirY + n.y * dirX;
-      if (pass === 0 && Math.abs(l - lat0) > reach) continue;
-      const h = n.x * dirX + n.y * dirY;
-      if (h < plane0) plane0 = h;
-      const dep = (n.x - n.origX) * dirX + (n.y - n.origY) * dirY;
-      if (dep > depth0) depth0 = dep;
-    }
-  }
-  if (!isFinite(plane0)) plane0 = 0;
-
-  system.contact = { dirX, dirY, plane0, lat0, half, narrow: widthPx < car.width * 0.38, depth0, pen: 0 };
-  system.isSleeping = false;
-  system.activeTimer = Math.max(system.activeTimer || 0, 0.5);
-}
-
-/**
- * Односторонняя связь «препятствие»: универсальный физический профиль контакта.
- * Препятствие описывается непрерывным геометрическим контуром контактной грани шириной 2*half
- * со скруглением кромок R = min(half, 5.0).
- * - Узкий столб/дерево (half = 1.5..3.5 px): flatHalf = 0, R = half — чистый цилиндр/окружность.
- * - Широкая стена или бампер (half = 12..50 px): центральная часть плоская, кромки плавно скруглены.
- * Единая физическая модель, не зависящая от типа или названия объекта.
- */
-function enforceContact(system: NodeBeamStructure, pen: number, penRate: number, subDt: number): number {
-  const ct = system.contact;
-  if (!ct) return 0;
-  const nodes = system.nodes;
-  const { dirX, dirY, plane0, lat0, half } = ct;
-  let reaction = 0;
-
-  const planeH = plane0 + pen;
-  const R = Math.max(1.2, Math.min(half, 5.0));
-  const flatHalf = Math.max(0, half - R);
-
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    if (n.isFixed) continue;
-    const h = n.x * dirX + n.y * dirY;
-    const l = -n.x * dirY + n.y * dirX;
-
-    const lCore = Math.max(lat0 - flatHalf, Math.min(lat0 + flatHalf, l));
-    const dl = l - lCore;
-    const absDl = Math.abs(dl);
-
-    if (absDl >= R * 1.5) continue;
-
-    let hSurf = planeH;
-    let nh = 1.0;
-    let nl = 0.0;
-
-    if (absDl > 1e-4) {
-      if (absDl < R) {
-        const radTerm = Math.sqrt(Math.max(0, R * R - dl * dl));
-        hSurf = planeH - (R - radTerm);
-        nh = radTerm / R;
-        nl = dl / R;
-      } else {
-        const radTerm = Math.max(0.1, R * 0.3);
-        hSurf = planeH - (R - radTerm);
-        nh = 0.3;
-        nl = Math.sign(dl);
-      }
-    }
-
-    if (h >= hSurf) continue;
-
-    const corr = hSurf - h;
-    const nNormX = dirX * nh - dirY * nl;
-    const nNormY = dirY * nh + dirX * nl;
-
-    n.x += nNormX * corr;
-    n.y += nNormY * corr;
-
-    const vn = n.vx * nNormX + n.vy * nNormY;
-    const targetVn = penRate * nh;
-    let dvN = Math.max(0, corr / subDt) * 0.5;
-
-    if (vn < targetVn) {
-      const dv = targetVn - vn;
-      n.vx += nNormX * dv;
-      n.vy += nNormY * dv;
-      reaction += (n.mass * dv) / subDt;
-      dvN = Math.max(dvN, dv);
-    }
-
-    // Трение Кулона вдоль поверхности контакта
-    const nTanX = -nNormY;
-    const nTanY = nNormX;
-    const vt = n.vx * nTanX + n.vy * nTanY;
-    const maxDvT = WALL_FRICTION * dvN;
-    const dvT = Math.min(Math.abs(vt), maxDvT);
-    if (dvT > 0) {
-      const sgn = vt > 0 ? -1 : 1;
-      n.vx += nTanX * sgn * dvT;
-      n.vy += nTanY * sgn * dvT;
-    }
-  }
-
-  return reaction;
-}
-
-// ============================================================================
-// ИНТЕГРАТОР
-// ============================================================================
-
-/**
- * Ядро солвера: подшаги упругопластических балок, контакт и инерционная нагрузка узлов.
- * Возвращает максимальную скорость узла (для засыпания).
- */
-function integrateStructure(
-  system: NodeBeamStructure,
-  car: Vehicle,
-  dt: number,
-  pen0: number,
-  pen1: number,
-  accelX: number,
-  accelY: number
+  localX: number,
+  localY: number,
+  widthPx: number
 ): number {
-  const nodes = system.nodes;
-  const beams = system.beams;
-
-  const clampedDt = Math.max(0.0005, Math.min(0.05, dt));
-  const stable = Math.max(1e-6, system.stableDt || 0.002);
-  // Явный интегратор нельзя гнать быстрее устойчивого шага. Раньше здесь стоял
-  // жёсткий кап 64 подшага, а реальной сетке седана нужно 128 уже на 60 FPS и
-  // 384 на 20 FPS — интегратор работал за пределом устойчивости, отсюда «желе»
-  // и выбросы энергии. Теперь подшагов столько, сколько требует физика; если
-  // кап всё-таки достигнут, сетка честно симулирует меньше времени за кадр
-  // (лёгкое замедление деформации), но не взрывается.
-  const neededSubSteps = Math.max(1, Math.ceil(clampedDt / stable));
-  const subSteps = Math.min(MAX_SUBSTEPS, neededSubSteps);
-  const subDt = Math.min(stable, clampedDt / subSteps);
-  const simulatedDt = Math.max(1e-6, subDt * subSteps);
-  const penRate = (pen1 - pen0) / simulatedDt;
-  const halfL = car.length / 2;
-  const halfW = car.width / 2;
-  const maxDisplacement = Math.max(halfL * 0.85, halfW * 0.85);
-
-  const omega = Math.max(-20, Math.min(20, system.bodyOmega || 0));
-  const alpha = Math.max(-250, Math.min(250, system.bodyAlpha || 0));
-  const omega2 = omega * omega;
-
-  // Направления активных балок текущего подшага: нужны неявному демпферу (шаг 3б).
-  const beamDirX = new Float64Array(beams.length);
-  const beamDirY = new Float64Array(beams.length);
-  const beamActive = new Uint8Array(beams.length);
-
-  const drag = Math.pow(NODE_DRAG_PER_FRAME, subDt * 60);
-  const plasticRelax = 1 - Math.exp(-PLASTIC_RATE * subDt);
-
-  let maxStress = 0;
-  let plasticShiftTotal = 0;
-  let contactForce = 0;
-  let reactionFx = 0;
-  let reactionFy = 0;
-  let reactionTorque = 0;
-  const comX = Number.isFinite(system.comX as number) ? (system.comX as number) : 0;
-  const comY = Number.isFinite(system.comY as number) ? (system.comY as number) : 0;
-
-  for (let step = 0; step < subSteps; step++) {
-    // 1. Силы: инерция системы отсчёта кузова при линейном торможении удара.
-    // Автомобильный кузов — пространственный жёсткий монокок, центробежные и кориолисовы
-    // силы от обычного поворота или заноса НЕ деформируют металл наружу (иначе кузов
-    // колыхался и раздувался как желе при любом вращении).
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i];
-      const ax = -accelX;
-      const ay = -accelY;
-      n.fx = n.mass * ax;
-      n.fy = n.mass * ay;
-    }
-
-    // 2. Балки: упругость, пластика (только сжатие), разрушение
-    for (let bIdx = 0; bIdx < beams.length; bIdx++) {
-      const beam = beams[bIdx];
-      beamActive[bIdx] = 0;
-      if (beam.broken) continue;
-
-      const nA = nodes[beam.nodeA];
-      const nB = nodes[beam.nodeB];
-      if (!nA || !nB) continue;
-
-      const dx = nB.x - nA.x;
-      const dy = nB.y - nA.y;
-      // sqrt вместо Math.hypot: hypot в V8 в разы медленнее, а здесь он вызывается на каждую балку каждого подшага.
-      const curDist = Math.sqrt(dx * dx + dy * dy) || 0.0001;
-      const dirX = dx / curDist;
-      const dirY = dy / curDist;
-
-      let delta = curDist - beam.restLength;
-      const stressRatio = Math.abs(delta) / beam.origLength;
-      beam.currentStress = stressRatio;
-      if (stressRatio > maxStress) maxStress = stressRatio;
-
-      // Опорная балка: работает только на сжатие
-      if (beam.type === 'support' && delta >= 0) continue;
-
-      // --- ПЛАСТИЧЕСКОЕ ТЕЧЕНИЕ при сжатии (идеальная пластика с упрочнением) ---
-      // Сила ограничена пределом текучести k·yield: именно это и есть «сила смятия» конструкции.
-      // Металл складывается (упрочняется) по мере смятия, поэтому сопротивление растёт с ходом.
-      // Растяжение — только упругое: предельное растяжение рвёт балку.
-      const floorLen = beam.origLength * MIN_REST_FRACTION;
-      if (delta < 0 && beam.restLength > floorLen) {
-        const crushed = Math.max(0, beam.origLength - beam.restLength);
-        const hard = 1 + PLASTIC_HARDENING * Math.min(1, crushed / (beam.origLength - floorLen));
-        const yEff = beam.yieldDist * hard;
-        if (-delta > yEff) {
-          let shift = (delta + yEff) * plasticRelax; // < 0
-          if (beam.restLength + shift < floorLen) shift = floorLen - beam.restLength;
-          beam.restLength += shift;
-          beam.plasticDeform = (beam.plasticDeform || 0) + shift;
-          plasticShiftTotal += Math.abs(shift);
-          const strainAdd = (Math.abs(shift) / beam.origLength) * 1.8;
-          nA.plasticStrain = Math.min(4.0, (nA.plasticStrain || 0) + strainAdd);
-          nB.plasticStrain = Math.min(4.0, (nB.plasticStrain || 0) + strainAdd);
-          delta = curDist - beam.restLength;
-        }
-      }
-
-      // Растяжение: пластическое вытягивание сверх повышенного порога (только настоящая конструкция,
-      // не опорные балки и не замки — те просто рвутся).
-      // КРИТИЧЕСКИ ВАЖНО: Текучесть на растяжение может удлинять балку ТОЛЬКО если балка реально растянута
-      // дальше своей исходной длины (restLength >= origLength * 0.98).
-      // Если балка была предварительно смята при ударе (restLength < origLength), натяжение НЕ ДОЛЖНО
-      // увеличивать restLength обратно, иначе смятый металл выправляется при повторных соударениях и вибрации!
-      if (delta > 0 && beam.type !== 'latch' && beam.type !== 'support' && beam.restLength >= beam.origLength * 0.98) {
-        const maxRest = beam.origLength * (1 + MAX_STRETCH_FRACTION);
-        if (beam.restLength < maxRest) {
-          const stretched = Math.max(0, beam.restLength - beam.origLength) / (beam.origLength * MAX_STRETCH_FRACTION);
-          const yT = beam.yieldDist * TENSION_YIELD_MULT * (1 + TENSION_HARDENING * Math.min(1, stretched));
-          if (delta > yT) {
-            let shift = (delta - yT) * plasticRelax;
-            if (beam.restLength + shift > maxRest) shift = maxRest - beam.restLength;
-            beam.restLength += shift;
-            beam.plasticDeform = (beam.plasticDeform || 0) + shift;
-            plasticShiftTotal += shift;
-            delta = curDist - beam.restLength;
-          }
-        }
-      }
-
-      const fSpring = -beam.spring * delta;
-      const fTotal = fSpring;
-
-      // --- РАЗРУШЕНИЕ ---
-      // 1) предельное растяжение; 2) перегрузка сжатием (только замки и опоры ДВС —
-      //    несущие балки кузова при достижении floorLen остаются жёстко смятыми «в блок»,
-      //    а не исчезают, чтобы соседние растянутые/опорные балки не выпрямили вмятину обратно).
-      const overloadedInCompression =
-        (beam.type === 'latch' || beam.partTag === 'engine_mount') &&
-        beam.restLength <= floorLen * 1.02 &&
-        fSpring < -beam.spring * beam.yieldDist * (1 + PLASTIC_HARDENING) * 1.8;
-      if (delta > beam.breakDist || overloadedInCompression) {
-        beam.broken = true;
-        system.brokenBeamCount++;
-        breakBeamPart(car, beam);
-        continue;
-      }
-
-      beamDirX[bIdx] = dirX;
-      beamDirY[bIdx] = dirY;
-      beamActive[bIdx] = 1;
-
-      let fxA = -fTotal * dirX;
-      let fyA = -fTotal * dirY;
-      let fxB = fTotal * dirX;
-      let fyB = fTotal * dirY;
-
-      // Unconstrained soft-body force transmission (anti-ballooning clamps removed):
-
-      // Эффект Пуассона (сохранение площади/объема): при сильном продольном сжатии лонжеронов и капота
-      // неповреждённый листовой металл крыльев слегка выталкивается наружу, но уже вдавленные внутрь
-      // борта никогда не выталкиваются обратно при повторных ударах.
-      if (delta < -0.20 && Math.abs(dirX) > 0.65) {
-        const compMag = Math.min(22000, Math.abs(fSpring) * 0.12);
-        if (nA.origY > 0.4 && (nA.y - nA.origY) >= -0.35) {
-          fyA += compMag * Math.max(0.15, 1 - (nA.plasticStrain || 0) * 0.35);
-        } else if (nA.origY < -0.4 && (nA.y - nA.origY) <= 0.35) {
-          fyA -= compMag * Math.max(0.15, 1 - (nA.plasticStrain || 0) * 0.35);
-        }
-        if (nB.origY > 0.4 && (nB.y - nB.origY) >= -0.35) {
-          fyB += compMag * Math.max(0.15, 1 - (nB.plasticStrain || 0) * 0.35);
-        } else if (nB.origY < -0.4 && (nB.y - nB.origY) <= 0.35) {
-          fyB -= compMag * Math.max(0.15, 1 - (nB.plasticStrain || 0) * 0.35);
-        }
-      }
-
-      nA.fx += fxA;
-      nA.fy += fyA;
-      nB.fx += fxB;
-      nB.fy += fyB;
-
-      // Реакция оболочки на жёсткое ядро: раньше силы на закреплённые узлы
-      // просто выбрасывались, и кузов «не чувствовал» смятую панель. Теперь
-      // суммарная сила и момент передаются в rigid-body кузова (двусторонняя
-      // связь), но с ограничением, чтобы удар не телепортировал машину.
-      if (nA.isFixed) {
-        reactionFx += fxA;
-        reactionFy += fyA;
-        reactionTorque += (nA.origX - comX) * fyA - (nA.origY - comY) * fxA;
-      }
-      if (nB.isFixed) {
-        reactionFx += fxB;
-        reactionFy += fyB;
-        reactionTorque += (nB.origX - comX) * fyB - (nB.origY - comY) * fxB;
-      }
-    }
-
-    // 3а. Скорости узлов от сил (semi-implicit Euler)
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i];
-      if (node.isFixed) continue;
-      const invMass = 1.0 / Math.max(10, node.mass);
-      node.vx += node.fx * invMass * subDt;
-      node.vy += node.fy * invMass * subDt;
-    }
-
-    // 3б. Неявное демпфирование балок на уровне скоростей, последовательно (Гаусс-Зейдель).
-    // Каждая балка гасит относительную скорость её узлов на долю x/(1+x), x = c·dt·(1/mA+1/mB):
-    // при малом x это обычная сила c·vRel, при большом — полное гашение без перелёта. Явный
-    // вариант терял устойчивость уже при c·dt·Σ(1/m) > ~0.6, что и душило шаг интегратора.
-    for (let bIdx = 0; bIdx < beams.length; bIdx++) {
-      if (!beamActive[bIdx]) continue;
-      const beam = beams[bIdx];
-      const nA = nodes[beam.nodeA];
-      const nB = nodes[beam.nodeB];
-      const invA = nA.isFixed ? 0 : 1 / Math.max(10, nA.mass);
-      const invB = nB.isFixed ? 0 : 1 / Math.max(10, nB.mass);
-      const invPair = invA + invB;
-      if (invPair <= 0) continue;
-      const dirX = beamDirX[bIdx];
-      const dirY = beamDirY[bIdx];
-      const vRel = (nB.vx - nA.vx) * dirX + (nB.vy - nA.vy) * dirY;
-      const cdt = beam.damp * subDt;
-      const impulse = (cdt * vRel) / (1 + cdt * invPair);
-      if (invA > 0) {
-        nA.vx += dirX * impulse * invA;
-        nA.vy += dirY * impulse * invA;
-      }
-      if (invB > 0) {
-        nB.vx -= dirX * impulse * invB;
-        nB.vy -= dirY * impulse * invB;
-      }
-      // Демпфер на закреплённом узле — тоже нагрузка на жёсткое ядро (как и упругая сила).
-      if (nA.isFixed) {
-        const fx = (dirX * impulse) / subDt;
-        const fy = (dirY * impulse) / subDt;
-        reactionFx += fx;
-        reactionFy += fy;
-        reactionTorque += (nA.origX - comX) * fy - (nA.origY - comY) * fx;
-      }
-      if (nB.isFixed) {
-        const fx = (-dirX * impulse) / subDt;
-        const fy = (-dirY * impulse) / subDt;
-        reactionFx += fx;
-        reactionFy += fy;
-        reactionTorque += (nB.origX - comX) * fy - (nB.origY - comY) * fx;
-      }
-    }
-
-    // 3в. Внутреннее трение материала и перенос позиций
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i];
-      if (node.isFixed) {
-        node.x = node.origX;
-        node.y = node.origY;
-        node.vx = 0;
-        node.vy = 0;
-        continue;
-      }
-      node.vx *= drag;
-      node.vy *= drag;
-      node.x += node.vx * subDt;
-      node.y += node.vy * subDt;
-
-      // Unconstrained soft-body node integration (artificial kinematic and speed/displacement clamps removed):
-      if (!Number.isFinite(node.x) || !Number.isFinite(node.y) ||
-          !Number.isFinite(node.vx) || !Number.isFinite(node.vy)) {
-        node.x = node.origX;
-        node.y = node.origY;
-        node.vx = 0;
-        node.vy = 0;
-        continue;
-      }
-    }
-
-    // 4. Препятствие и упор глубины
-    if (system.contact) {
-      const pen = pen0 + (pen1 - pen0) * ((step + 1) / subSteps);
-      contactForce += enforceContact(system, pen, penRate, subDt);
-    }
-    enforceCrushLimit(system);
+  const system = ensureVehicleNodeBeam(car);
+  const half = Math.max(1.5, widthPx * 0.5);
+  const lat0 = -localX * dirY + localY * dirX;
+  let depth = 0;
+  for (const n of system.nodes) {
+    if (n.isFixed) continue;
+    if (Math.abs(-n.origX * dirY + n.origY * dirX - lat0) > half + DENT_EDGE_MIN_PX) continue;
+    const d = (n.x - n.origX) * dirX + (n.y - n.origY) * dirY;
+    if (d > depth) depth = d;
   }
-
-  system.maxStress = maxStress;
-  system.totalPlasticDeform += plasticShiftTotal;
-  system.lastContactForce = contactForce / subSteps;
-
-  // Убираем остаточные «жёсткие» моды оболочки: средний сдвиг и поворот всех
-  // свободных узлов относительно ядра. Локальные вмятины сохраняются, но кузов
-  // больше не может целиком уехать/повернуться относительно колёс.
-  projectShellRigidModes(system);
-
-  // Реакция усредняется по подшагам и ограничивается: это сила, а не импульс.
-  system.reactionFx = clampFinite(reactionFx / subSteps, -MAX_SHELL_REACTION, MAX_SHELL_REACTION);
-  system.reactionFy = clampFinite(reactionFy / subSteps, -MAX_SHELL_REACTION, MAX_SHELL_REACTION);
-  system.reactionTorque = clampFinite(reactionTorque / subSteps, -MAX_SHELL_REACTION * car.length, MAX_SHELL_REACTION * car.length);
-
-  // Смещения узлов для рендера: пластическая часть (localX/Y) и упругое «дрожание»
-  let maxSpeedSq = 0;
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    let totalOffsetX = node.x - node.origX;
-    let totalOffsetY = node.y - node.origY;
-    if (!Number.isFinite(totalOffsetX) || !Number.isFinite(totalOffsetY)) {
-      node.x = node.origX;
-      node.y = node.origY;
-      node.vx = 0;
-      node.vy = 0;
-      totalOffsetX = 0;
-      totalOffsetY = 0;
-    }
-    const plasticWeight = Math.min(1.0, (node.plasticStrain || 0) * 0.4);
-
-    // Unconstrained rendering offsets (anti-ballooning sanitization removed):
-
-    node.localX = node.origX + totalOffsetX * plasticWeight;
-    node.localY = node.origY + totalOffsetY * plasticWeight;
-    node.offsetX = totalOffsetX;
-    node.offsetY = totalOffsetY;
-    node.elasticX = node.x - node.localX;
-    node.elasticY = node.y - node.localY;
-    const sp = node.vx * node.vx + node.vy * node.vy;
-    if (Number.isFinite(sp) && sp > maxSpeedSq) maxSpeedSq = sp;
-  }
-  return Math.sqrt(maxSpeedSq);
-}
-
-function clampFinite(v: number, min: number, max: number): number {
-  if (!Number.isFinite(v)) return 0;
-  return v < min ? min : v > max ? max : v;
-}
-
-/**
- * Проекция деформируемой оболочки на пространство без жёстких мод.
- *
- * Свободные узлы могут накопить общий сдвиг и поворот относительно ядра
- * (именно это давало «краба»: кузов доворачивался, колёса оставались).
- * Вычитаем средневзвешенное смещение и угловую составляющую, оставляя только
- * локальные вмятины. То же делаем со скоростями, чтобы не внести ложный
- * угловой момент.
- */
-function projectShellRigidModes(system: NodeBeamStructure): void {
-  // Unconstrained physics: rigid mode projection removed for pure unconstrained dynamics.
+  return depth;
 }
 
 /** Последствия разрыва балки для навесных деталей (бампер, капот, опоры двигателя, двери, багажник). */
@@ -1311,8 +805,8 @@ function breakBeamPart(car: Vehicle, beam: BeamLink): void {
 }
 
 /**
- * Шаг упругопластической физики узлов и балок. Спящая (неподвижная и не под нагрузкой)
- * сетка не интегрируется — при адаптивных подшагах это важно для сотен припаркованных машин.
+ * Покадровое обслуживание сетки: отпускает законченный контакт, синхронизирует урон
+ * и передаёт перегрузку кузова датчику травм водителя.
  */
 export function stepNodeBeamSimulation(
   system: NodeBeamStructure,
@@ -1320,88 +814,23 @@ export function stepNodeBeamSimulation(
   car: Vehicle,
   world?: GameWorld
 ): void {
-  const nodes = system.nodes;
-  const beams = system.beams;
-  if (!nodes || nodes.length < 8 || !beams || beams.length < 6) return;
+  if (!system.nodes || system.nodes.length < 8 || !system.beams || system.beams.length < 6) return;
 
-  // Удар закончился: препятствие отпускает кузов, сетка свободно релаксирует
   if (system.contact && !(car.activeCrumple && car.activeCrumple.timer > 0)) {
     system.contact = undefined;
-    system.activeTimer = Math.max(system.activeTimer || 0, 0.3);
-    system.isSleeping = false;
   }
+  system.lastFrameAx = system.frameAx || 0;
+  system.lastFrameAy = system.frameAy || 0;
+  system.frameAx = 0;
+  system.frameAy = 0;
+  system.activeTimer = system.contact ? 0.25 : Math.max(0, (system.activeTimer || 0) - dt);
+  system.isSleeping = !system.contact && system.activeTimer <= 0;
 
-  const hasContact = !!system.contact;
-  if (system.isSleeping && !hasContact && !system.needsSync) {
-    system.lastFrameAx = 0;
-    system.lastFrameAy = 0;
-    updateSoftBodyOccupantTrauma(system, car, dt, world);
-    return;
+  if (system.needsSync) {
+    syncNodeBeamToVehicle(system, car, world);
+    system.needsSync = false;
   }
-
-  system.bodyOmega = Number.isFinite(car.angularVelocity) ? car.angularVelocity : 0;
-
-  if (!system.isSleeping || hasContact) {
-    const heldPen = system.contact ? system.contact.pen : 0;
-    const pen0 = system.contactPen0 ?? heldPen;
-    const pen1 = system.contactPen1 ?? heldPen;
-    const curFrameAx = system.frameAx || 0;
-    const curFrameAy = system.frameAy || 0;
-    system.lastFrameAx = curFrameAx;
-    system.lastFrameAy = curFrameAy;
-    const maxSpeed = integrateStructure(
-      system, car, dt, pen0, pen1, curFrameAx, curFrameAy
-    );
-    system.contactPen0 = undefined;
-    system.contactPen1 = undefined;
-    system.frameAx = 0;
-    system.frameAy = 0;
-    system.bodyAlpha = 0;
-    system.needsSync = true;
-
-    // Двусторонняя связь: оболочка через балки тянет/тормозит жёсткое ядро.
-    // Коэффициенты намеренно мягкие: основную энергию удара по-прежнему
-    // поглощает damageModel, а здесь важна асимметрия (подруливание/рывок
-    // вбок от смятого крыла), а не повторное торможение машины.
-    const rx = Number.isFinite(system.reactionFx) ? system.reactionFx! : 0;
-    const ry = Number.isFinite(system.reactionFy) ? system.reactionFy! : 0;
-    const tq = Number.isFinite(system.reactionTorque) ? system.reactionTorque! : 0;
-    if ((rx !== 0 || ry !== 0 || tq !== 0) && dt > 0) {
-      const mass = Math.max(300, car.mass || 1400);
-      const inertia = Math.max(
-        system.nodeInertia || 0,
-        mass * (car.length * car.length + car.width * car.width) / 12
-      );
-      const cosA = Math.cos(car.angle);
-      const sinA = Math.sin(car.angle);
-      const invMass = 1 / mass;
-      car.vx += (rx * cosA - ry * sinA) * invMass * dt * 0.08;
-      car.vy += (rx * sinA + ry * cosA) * invMass * dt * 0.08;
-      car.angularVelocity += (tq / Math.max(1, inertia)) * dt * 0.18;
-      if (!Number.isFinite(car.vx)) car.vx = 0;
-      if (!Number.isFinite(car.vy)) car.vy = 0;
-      if (!Number.isFinite(car.angularVelocity)) car.angularVelocity = 0;
-    }
-
-    if (maxSpeed > 0.5 || hasContact) {
-      system.activeTimer = Math.max(system.activeTimer || 0, 0.25);
-    }
-    system.activeTimer = (system.activeTimer || 0) - dt;
-    if (system.activeTimer <= 0 && !hasContact) {
-      system.isSleeping = true;
-      for (let i = 0; i < nodes.length; i++) {
-        nodes[i].vx = 0;
-        nodes[i].vy = 0;
-      }
-    }
-  } else {
-    system.lastFrameAx = 0;
-    system.lastFrameAy = 0;
-  }
-
-  syncNodeBeamToVehicle(system, car, world);
   updateSoftBodyOccupantTrauma(system, car, dt, world);
-  system.needsSync = !system.isSleeping;
 }
 
 /**
@@ -1469,21 +898,8 @@ export function syncNodeBeamToVehicle(system: NodeBeamStructure, car: Vehicle, w
     const dv = dmg.deformedVertices[i];
     if (!n || !dv) continue;
 
-    let ox = finiteOrZero(n.offsetX);
-    let oy = finiteOrZero(n.offsetY);
-
-    // Realistic structural bounds: prevent unphysical explosion while allowing deep crush & lateral twist
-    const halfL = car.length / 2;
-    const halfW = car.width / 2;
-    const isOverhang = Math.abs(n.origX) > halfL * 0.15;
-    const maxLatSlack = isOverhang ? halfW * 0.75 : halfW * 0.35;
-    if (n.origY > 0 && oy > maxLatSlack) oy = maxLatSlack;
-    if (n.origY < 0 && oy < -maxLatSlack) oy = -maxLatSlack;
-
-    // Longitudinal bounds: allow deep crumple inward; allow slight outward pivot on opposite side during offset crash
-    const maxFwdSlack = isOverhang ? halfL * 0.15 : 1.2;
-    if (n.origX > 0 && ox > maxFwdSlack) ox = maxFwdSlack;
-    if (n.origX < 0 && ox < -maxFwdSlack) ox = -maxFwdSlack;
+    const ox = finiteOrZero(n.offsetX);
+    const oy = finiteOrZero(n.offsetY);
 
     dv.offsetX = ox;
     dv.offsetY = oy;
@@ -1559,10 +975,9 @@ export function syncNodeBeamToVehicle(system: NodeBeamStructure, car: Vehicle, w
 }
 
 /**
- * Удар по узловой сетке. Строит геометрию препятствия (плоскость стены либо окружность столба)
- * в системе координат кузова. Во время реального удара (activeCrumple) вмятину ведёт
- * continuous-солвер по ходу смятия; вне его (диагностика, одиночный удар) прогоняется
- * короткий ход на глубину, рассчитанную энергетической моделью.
+ * Удар по узловой сетке. (normalX, normalY) — мировая нормаль контакта ОТ кузова к препятствию.
+ * Во время реального удара (activeCrumple с тем же направлением) здесь только фиксируется
+ * касание, а ход смятия ведёт stepNodeBeamContinuousContact; иначе вмятина делается сразу.
  */
 export function applyNodeBeamImpact(
   car: Vehicle,
@@ -1576,147 +991,70 @@ export function applyNodeBeamImpact(
   strikerMass: number = 1400,
   widthPxOrNarrow?: number | boolean,
   contactWidthPx?: number,
-  /** Расчётная глубина вмятины от энергетической модели, px. Если задана — ограничивает проседание узлов. */
+  /** Глубина вмятины от энергетической модели, px. */
   crushLimitPx?: number
 ): void {
   const system = ensureVehicleNodeBeam(car);
-  const nodes = system.nodes;
-  if (!nodes || nodes.length < 8) return;
+  if (!system.nodes || system.nodes.length < 8) return;
 
-  const halfL = car.length / 2;
-  const halfW = car.width / 2;
-
-  // Контакт и нормаль в системе координат кузова
-  const dx = contactX - car.x;
-  const dy = contactY - car.y;
   const cosA = Math.cos(car.angle);
   const sinA = Math.sin(car.angle);
+  const dx = contactX - car.x;
+  const dy = contactY - car.y;
+  const localX = dx * cosA + dy * sinA;
+  const localY = -dx * sinA + dy * cosA;
 
-  const localContactX = dx * cosA + dy * sinA;
-  const localContactY = -dx * sinA + dy * cosA;
+  let dirX = -(normalX * cosA + normalY * sinA);
+  let dirY = -(-normalX * sinA + normalY * cosA);
+  const len = Math.hypot(dirX, dirY);
+  if (!(len > 1e-6) || !Number.isFinite(localX) || !Number.isFinite(localY)) return;
+  dirX /= len;
+  dirY /= len;
 
-  // Направление удара внутрь кузова: activeCrumple переиспользуется ТОЛЬКО если этот контакт
-  // относится к той же зоне и направлен внутрь от (contactX, contactY) к центру кузова;
-  // иначе противоположный удар (сэндвич / стена сзади / другой борт) бьёт строго по своим (contact, normal).
-  const inWx = car.x - contactX;
-  const inWy = car.y - contactY;
-  const inDist = Math.hypot(inWx, inWy);
-  const callerInX = -normalX;
-  const callerInY = -normalY;
-
-  let worldInX = callerInX;
-  let worldInY = callerInY;
-  const ac = car.activeCrumple;
-  const maxContactMatchDist = Math.max(car.width, car.length) * 0.55;
-  const acMatchesContact = Boolean(
-    ac &&
-    ac.timer > 0 &&
-    Number.isFinite(ac.normalX) &&
-    Number.isFinite(ac.normalY) &&
-    Number.isFinite(ac.contactX) &&
-    Number.isFinite(ac.contactY) &&
-    (inDist < 1e-3 || (ac.normalX * inWx + ac.normalY * inWy) > 0.15 * inDist) &&
-    Math.hypot(ac.contactX - contactX, ac.contactY - contactY) <= maxContactMatchDist &&
-    (ac.normalX * callerInX + ac.normalY * callerInY) > 0.35
-  );
-  if (acMatchesContact && ac) {
-    worldInX = ac.normalX;
-    worldInY = ac.normalY;
-  } else if (inDist > 1e-3 && (worldInX * inWx + worldInY * inWy) <= 0.05 * inDist) {
-    worldInX = inWx / inDist;
-    worldInY = inWy / inDist;
-  }
-
-  let localImpulseX = worldInX * cosA + worldInY * sinA;
-  let localImpulseY = -worldInX * sinA + worldInY * cosA;
-  const impLen = Math.hypot(localImpulseX, localImpulseY) || 1;
-  localImpulseX /= impLen;
-  localImpulseY /= impLen;
-
-  const isContinuousCrush = acMatchesContact;
-  const normalSpeed = Math.max(12, impactSpeed);
-
-  const carWidth = car.width;
-  const effectiveContactWidth: number = typeof widthPxOrNarrow === 'number'
-    ? Math.max(1.5, Math.min(carWidth, widthPxOrNarrow))
+  const extent = Math.abs(dirX) * car.width + Math.abs(dirY) * car.length;
+  const width: number = typeof widthPxOrNarrow === 'number'
+    ? Math.max(1.5, Math.min(extent, widthPxOrNarrow))
     : (typeof contactWidthPx === 'number'
-        ? Math.max(1.5, Math.min(carWidth, contactWidthPx))
-        : (widthPxOrNarrow ? 5.5 : carWidth));
+        ? Math.max(1.5, Math.min(extent, contactWidthPx))
+        : (widthPxOrNarrow ? 5.5 : extent));
 
-  const spreadRadius = Math.max(4.0, effectiveContactWidth * 0.60);
+  let depth = crushLimitPx !== undefined && crushLimitPx > 0 ? crushLimitPx : 0;
+  if (depth <= 0) {
+    depth = crushFromEnergy({
+      energy: strikeEnergy(car.mass || 1400, strikerMass, Math.max(12, impactSpeed)),
+      zone: Math.abs(dirY) > Math.abs(dirX) ? 'side' : (dirX < 0 ? 'front' : 'rear'),
+      length: car.length,
+      width: car.width,
+      contactWidthPx: width,
+      existingDepthPx: measureLocalDentDepth(car, dirX, dirY, localX, localY, width)
+    }).depthPx;
+  }
 
-  const hasOtherContinuous = Boolean(ac && ac.timer > 0 && !acMatchesContact && system.contact);
-  const prevActiveContact = (isContinuousCrush || hasOtherContinuous) ? system.contact : undefined;
-  const isCrossSideDuringContinuous = Boolean(
-    prevActiveContact &&
-    (hasOtherContinuous || (prevActiveContact.dirX * localImpulseX + prevActiveContact.dirY * localImpulseY) < 0.35)
+  const ct = createContact(system, car, dirX, dirY, localX, localY, width, depth);
+  system.isSleeping = false;
+  system.activeTimer = Math.max(system.activeTimer || 0, 0.3);
+
+  const ac = car.activeCrumple;
+  const continuous = Boolean(
+    ac && ac.timer > 0 &&
+    ac.normalX * -normalX + ac.normalY * -normalY > 0.9 &&
+    Math.hypot(ac.contactX - contactX, ac.contactY - contactY) <= Math.max(car.width, car.length) * 0.55
   );
-  const savedCrushLimit = isCrossSideDuringContinuous ? system.crushLimit : undefined;
 
-  if (!isContinuousCrush || isCrossSideDuringContinuous) {
-    system.contact = undefined;
-  }
-  beginContact(system, car, localImpulseX, localImpulseY, localContactX, localContactY, effectiveContactWidth);
-  const contact = system.contact!;
-
-  // Упор глубины: уже имеющаяся вмятина в зоне контакта + расчётная глубина этого удара
-  if (crushLimitPx !== undefined && crushLimitPx > 0) {
-    const curDepth = contact.depth0;
-    // targetCrushPx накапливается между ударами в одной зоне: упор не должен быть мельче цели,
-    // иначе энергия урона копится, а сетка ограничена только последним ударом.
-    const cumulativeTarget = isCrossSideDuringContinuous ? 0 : (car.activeCrumple?.targetCrushPx || 0);
-    system.crushLimit = {
-      dirX: localImpulseX,
-      dirY: localImpulseY,
-      depth: Math.max(curDepth + crushLimitPx * 1.15, cumulativeTarget * 1.05) + 0.6,
-      cx: localContactX,
-      cy: localContactY,
-      radius: spreadRadius * 2.2
-    };
-  } else {
-    system.crushLimit = undefined;
+  if (continuous) {
+    const prev = system.contact;
+    if (prev && prev.dirX * dirX + prev.dirY * dirY > 0.9 && Math.abs(prev.lat0 - ct.lat0) <= 3) {
+      prev.depth = Math.max(prev.depth, prev.pen + depth);
+    } else {
+      system.contact = ct;
+    }
+    return;
   }
 
-  // Вне реального удара (или при встречном/боковом зажиме во время активного контакта с другой стороны) — короткий ход на расчётную глубину
-  if (!isContinuousCrush || isCrossSideDuringContinuous) {
-    let depth = crushLimitPx !== undefined && crushLimitPx > 0 ? crushLimitPx : 0;
-    if (depth <= 0) {
-      const zone = localContactX > halfL * 0.2 ? 'front' : (localContactX < -halfL * 0.25 ? 'rear' : 'side');
-      depth = crushFromEnergy({
-        energy: strikeEnergy(car.mass || 1400, strikerMass, normalSpeed),
-        zone,
-        length: car.length,
-        width: car.width,
-        contactWidthPx: effectiveContactWidth,
-        existingDepthPx: contact.depth0
-      }).depthPx;
-    }
-
-    const strokeSteps = 8;
-    const strokeDt = 0.004;
-    for (let i = 1; i <= strokeSteps; i++) {
-      integrateStructure(system, car, strokeDt, depth * (i - 1) / strokeSteps, depth * i / strokeSteps, 0, 0);
-      contact.pen = depth * i / strokeSteps;
-    }
-    system.contact = undefined;
-    // Фаза релаксации: останавливаемся, как только сетка успокоилась. Остальное доведёт покадровый
-    // stepNodeBeamSimulation (activeTimer взводится ниже), а гнать «пустые» подшаги синхронно нет смысла.
-    for (let i = 0; i < 14; i++) {
-      const settledSpeed = integrateStructure(system, car, 0.01, 0, 0, 0, 0);
-      if (settledSpeed < RELAX_SETTLED_SPEED) break;
-    }
-    if (isCrossSideDuringContinuous && prevActiveContact) {
-      system.contact = prevActiveContact;
-      system.crushLimit = savedCrushLimit;
-    }
-    system.isSleeping = false;
-    system.activeTimer = Math.max(system.activeTimer || 0, 0.3);
-    syncNodeBeamToVehicle(system, car, world);
-    updateSoftBodyOccupantTrauma(system, car, 0.085, world, true);
-    system.needsSync = true;
-  }
+  pressContact(system, car, ct, depth);
+  syncNodeBeamToVehicle(system, car, world);
+  updateSoftBodyOccupantTrauma(system, car, 0.085, world, true);
 }
-
 
 let nodeBeamWarmedUp = false;
 
@@ -1747,7 +1085,7 @@ export function warmUpNodeBeamPhysics(): void {
     const scratchWorld = { vehicles: [], props: [], buildings: [], particles: [], stains: [], groundItems: [] } as unknown as GameWorld;
     ensureVehicleNodeBeam(dummy);
     for (let i = 0; i < 3; i++) {
-      applyNodeBeamImpact(dummy, dummy.length / 2, 0, -1, 0, 400, 0, scratchWorld, 1400);
+      applyNodeBeamImpact(dummy, dummy.length / 2, 0, 1, 0, 400, 0, scratchWorld, 1400);
     }
   } catch (err) {
     console.warn('[nodeBeam] warm-up skipped:', err);
@@ -1837,13 +1175,9 @@ export function advanceCrashStroke(car: Vehicle, dt: number): number | undefined
 }
 
 /**
- * Continuous Dynamic Contact Solver for multi-frame crumple zone collapse.
- *
- * Препятствие — односторонняя связь (плоскость/окружность), которая движется вглубь кузова
- * на величину хода смятия. Узлы, зашедшие за неё, проецируются обратно; остальную деформацию
- * создают сами балки: сжатие, пластическое складывание, упрочнение, разрыв и инерция тяжёлых
- * узлов (двигатель). Ход берётся из advanceCrashStroke (силовая модель) либо, если её нет
- * (удары между машинами, где скорость решает импульсный контакт), из целевой глубины.
+ * Ход смятия за кадр. Геометрия касания фиксируется в координатах кузова один раз на удар:
+ * скольжение машины вдоль препятствия не начинает вмятину заново. Ход берётся из
+ * advanceCrashStroke (силовая модель), а без неё (удары машин) — из расчётной глубины.
  */
 export function stepNodeBeamContinuousContact(
   car: Vehicle,
@@ -1851,67 +1185,50 @@ export function stepNodeBeamContinuousContact(
   world?: GameWorld
 ): void {
   const c = car.activeCrumple;
-  if (!c || c.timer <= 0) return;
+  if (!c || c.timer <= 0 || !car.damage) return;
   if (!Number.isFinite(c.normalX) || !Number.isFinite(c.normalY) ||
       !Number.isFinite(c.contactX) || !Number.isFinite(c.contactY)) return;
 
-  const dmg = car.damage;
-  if (!dmg) return;
   const system = ensureVehicleNodeBeam(car);
-  const nodes = system.nodes;
-  if (!nodes || nodes.length < 8) return;
+  if (!system.nodes || system.nodes.length < 8) return;
 
-  const halfL = car.length / 2;
   const cosA = Math.cos(car.angle);
   const sinA = Math.sin(car.angle);
+  let dirX = c.normalX * cosA + c.normalY * sinA;
+  let dirY = -c.normalX * sinA + c.normalY * cosA;
+  const len = Math.hypot(dirX, dirY) || 1;
+  dirX /= len;
+  dirY /= len;
 
-  // activeCrumple.normal направлена ОТ препятствия К машине; в локальных координатах это и есть
-  // направление «внутрь кузова».
-  let locImpulseX = c.normalX * cosA + c.normalY * sinA;
-  let locImpulseY = -c.normalX * sinA + c.normalY * cosA;
-  const impLen = Math.hypot(locImpulseX, locImpulseY) || 1;
-  locImpulseX /= impLen;
-  locImpulseY /= impLen;
-
-  const isNarrow = c.isNarrowImpact ?? false;
-  const widthPx = c.contactWidthPx !== undefined
-    ? Math.max(2.0, Math.min(car.width, c.contactWidthPx))
-    : (isNarrow ? 14 : car.width);
-
-  const dxw = c.contactX - car.x;
-  const dyw = c.contactY - car.y;
-  const localContactX = dxw * cosA + dyw * sinA;
-  const localContactY = -dxw * sinA + dyw * cosA;
-  beginContact(system, car, locImpulseX, locImpulseY, localContactX, localContactY, isNarrow, widthPx);
-  const ct = system.contact!;
-
-  let pen1: number;
-  if (c.crushModel && !c.preserveVelocity && c.crushDepthPx !== undefined) {
-    const depth = Number.isFinite(c.crushDepthPx) ? c.crushDepthPx : ct.pen;
-    const start = Number.isFinite(c.crushStartPx as number) ? (c.crushStartPx as number) : 0;
-    pen1 = Math.max(ct.pen, depth - start);
-  } else {
-    // Кинематический ход к целевой глубине (удары между машинами и препятствия без силовой модели)
-    const progress = c.totalDuration > 0
-      ? Math.max(0, Math.min(1.0, 1.0 - c.timer / c.totalDuration))
-      : 1.0;
-    const target = Number.isFinite(c.targetCrushPx) && (c.targetCrushPx as number) > 0
-      ? (c.targetCrushPx as number)
-      : (Number.isFinite(c.crushDepthPx) && (c.crushDepthPx as number) > 0 ? (c.crushDepthPx as number) : 0);
-    const rel = Math.max(0, target - ct.depth0);
-    const t = Math.min(1, progress / 0.74);
-    pen1 = Math.max(ct.pen, rel * t * t * (3 - 2 * t));
+  let ct = system.contact;
+  if (!ct || ct.dirX * dirX + ct.dirY * dirY <= 0.9) {
+    const dxw = c.contactX - car.x;
+    const dyw = c.contactY - car.y;
+    const width = c.contactWidthPx !== undefined ? Math.max(2, c.contactWidthPx) : (c.isNarrowImpact ? 14 : car.width);
+    ct = createContact(
+      system, car, dirX, dirY,
+      dxw * cosA + dyw * sinA,
+      -dxw * sinA + dyw * cosA,
+      width,
+      Math.max(0, c.targetCrushPx || 0)
+    );
+    system.contact = ct;
   }
-  if (!Number.isFinite(pen1)) pen1 = ct.pen;
-  if (!Number.isFinite(pen1)) pen1 = 0;
 
-  system.contactPen0 = Number.isFinite(ct.pen) ? ct.pen : 0;
-  system.contactPen1 = pen1;
-  ct.pen = pen1;
+  let pen: number;
+  if (c.crushModel && !c.preserveVelocity && c.crushDepthPx !== undefined) {
+    pen = c.crushDepthPx - (c.crushStartPx || 0);
+  } else {
+    const progress = c.totalDuration > 0 ? Math.max(0, Math.min(1, 1 - c.timer / c.totalDuration)) : 1;
+    const t = Math.min(1, progress / 0.74);
+    pen = ct.depth * t * t * (3 - 2 * t);
+  }
+  if (Number.isFinite(pen) && pen > ct.pen) ct.pen = pen;
+
+  pressContact(system, car, ct, ct.pen);
   system.isSleeping = false;
-
   stepNodeBeamSimulation(system, dt, car, world);
-  // Сообщаем updateVehicleSystems, что за этот кадр шаг уже сделан (иначе dt обрабатывался дважды)
+  // Сообщаем updateVehicleSystems, что за этот кадр шаг уже сделан
   system.steppedThisTick = true;
 }
 
