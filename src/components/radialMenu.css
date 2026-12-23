@@ -134,9 +134,13 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;paddin
 button:disabled{opacity:.45;pointer-events:none}
 .sld-t:focus-visible .sld-k{box-shadow:0 0 0 3px rgba(224,171,69,.45)}
 .nh .cn{white-space:nowrap}
-.nh .v{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.opt>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.opt>span+span{flex:none;white-space:nowrap}
+/* long values and option titles wrap instead of being cut off */
+.nh .cn,.nh svg{flex:none}
+.nh{height:auto;min-height:40px;padding-top:4px;padding-bottom:4px;flex-wrap:wrap;row-gap:2px}
+.nd .nd .nh{height:auto;min-height:36px}
+.nh .v{flex:1 1 150px;min-width:0;white-space:normal;text-align:right;line-height:1.25;overflow-wrap:anywhere}
+.opt{flex-direction:column;align-items:flex-start;gap:2px}
+.opt>span{max-width:100%;overflow-wrap:anywhere;line-height:1.25}
 .cth canvas{max-width:100%;height:auto}
 .pb>.sl:first-child{margin-top:12px}
 .tile.row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
