@@ -2484,6 +2484,7 @@ export function convertOverpassToWorld(
   const barrierWays: OverpassElement[] = [];
   const buildingPoiNodes: Array<{ pt: Vector2D; tags: Record<string, string> }> = [];
   const entranceNodes: Array<{ pt: Vector2D; tags: Record<string, string> }> = [];
+  const gateNodes: Array<{ id: number; pt: Vector2D; tags: Record<string, string> }> = [];
   const fountainWays: OverpassElement[] = [];
   const fountainPts: Vector2D[] = [];
   const treeRowWays: OverpassElement[] = [];
@@ -2809,6 +2810,11 @@ export function convertOverpassToWorld(
       }
       if (el.tags?.entrance && !/^(emergency|exit|no)$/.test(el.tags.entrance)) {
         entranceNodes.push({ pt, tags: el.tags });
+      } else if (tags.door === 'yes' || tags.barrier === 'entrance') {
+        entranceNodes.push({ pt, tags: { ...tags, entrance: tags.entrance || 'yes' } });
+      }
+      if (tags.barrier === 'gate' || tags.barrier === 'swing_gate' || tags.barrier === 'sliding_gate' || tags.barrier === 'rolling_gate') {
+        gateNodes.push({ id: el.id, pt, tags });
       }
 
       if (tags.highway === 'traffic_signals') {
@@ -5206,8 +5212,31 @@ export function convertOverpassToWorld(
   const guardrails: GuardrailSegment[] = [];
   const maxBarriers = Math.round(350 * capScale);
   for (const bw of barrierWays) {
-    if (guardrails.length >= maxBarriers) break;
     const bt = bw.tags?.barrier || 'fence';
+    // Ворота в заборах (короткие barrier=gate линии) — интерактивный пропс, а не кусок отбойника
+    const isGateWay = bt === 'gate' || bt === 'swing_gate' || bt === 'sliding_gate' || bt === 'rolling_gate';
+    if (isGateWay && cfg.includeProps && props.length < Math.round(700 * capScale)) {
+      const gpts = (bw.geometry || []).map((g) => project(g.lat, g.lon));
+      if (gpts.length >= 2) {
+        const ga = gpts[0];
+        const gb = gpts[gpts.length - 1];
+        const gmx = (ga.x + gb.x) * 0.5;
+        const gmy = (ga.y + gb.y) * 0.5;
+        if (pointDist(ga, gb) <= 600 && gmx >= 80 && gmx <= worldW - 80 && gmy >= 80 && gmy <= worldH - 80 && insideArea(gmx, gmy)) {
+          const nearHouse = buildingIndex.overlapsPoint(gmx, gmy, 90);
+          props.push({
+            id: `osm_gate_w_${bw.id}`,
+            x: Math.round(gmx),
+            y: Math.round(gmy),
+            type: nearHouse ? 'cottage_gate' : 'industrial_gate',
+            angle: Math.atan2(gb.y - ga.y, gb.x - ga.x),
+            isOpen: bw.tags?.access === 'yes' || undefined,
+          });
+          continue;
+        }
+      }
+    }
+    if (guardrails.length >= maxBarriers) break;
     const gType: GuardrailSegment['type'] =
       bt === 'guard_rail'
         ? 'w_beam'
@@ -5421,6 +5450,44 @@ export function convertOverpassToWorld(
         type,
         angle,
       });
+    }
+
+    // Real OSM/Overture gates (barrier=gate nodes): oriented along the nearest fence line
+    if (gateNodes.length > 0) {
+      const fenceSegs: Array<{ ax: number; ay: number; bx: number; by: number }> = [];
+      for (const bw of barrierWays) {
+        const gp = bw.geometry || [];
+        for (let i = 1; i < gp.length; i++) {
+          const a = project(gp[i - 1].lat, gp[i - 1].lon);
+          const b = project(gp[i].lat, gp[i].lon);
+          fenceSegs.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y });
+        }
+      }
+      for (const gn of gateNodes) {
+        if (props.length >= Math.round(700 * capScale)) break;
+        if (!insideArea(gn.pt.x, gn.pt.y)) continue;
+        let angle: number | null = null;
+        let bestD = 150;
+        for (const s of fenceSegs) {
+          if (gn.pt.x < Math.min(s.ax, s.bx) - bestD || gn.pt.x > Math.max(s.ax, s.bx) + bestD) continue;
+          if (gn.pt.y < Math.min(s.ay, s.by) - bestD || gn.pt.y > Math.max(s.ay, s.by) + bestD) continue;
+          const d = pointToSegmentDist(gn.pt.x, gn.pt.y, s.ax, s.ay, s.bx, s.by);
+          if (d < bestD) { bestD = d; angle = Math.atan2(s.by - s.ay, s.bx - s.ax); }
+        }
+        if (angle === null) {
+          const nr = roadIndex.findNearestSegment(gn.pt.x, gn.pt.y, 160, true) || roadIndex.findNearestSegment(gn.pt.x, gn.pt.y, 160, false);
+          angle = nr ? nr.angle + Math.PI / 2 : 0;
+        }
+        const nearHouse = buildingIndex.overlapsPoint(gn.pt.x, gn.pt.y, 90);
+        props.push({
+          id: `osm_gate_${gn.id}`,
+          x: Math.round(gn.pt.x),
+          y: Math.round(gn.pt.y),
+          type: nearHouse ? 'cottage_gate' : 'industrial_gate',
+          angle,
+          isOpen: gn.tags.access === 'yes' || undefined,
+        });
+      }
     }
 
   }
