@@ -321,6 +321,11 @@ export function getPropSpatialBounds(prop: StreetProp): { minX: number; maxX: nu
  * Lives at module scope because the fixed-timestep sim reads it every frame.
  */
 let playerAutoShiftPref: 'auto' | 'manual' = 'manual';
+
+// Clutch assist: there is no player clutch input yet, so the clutch is depressed automatically
+// for every shift. Turn off together with the analog pedal (roadmap P2-4).
+const CLUTCH_ASSIST: boolean = true;
+const CLUTCH_ASSIST_SHIFT_SEC = 0.3;
 export function setManualAutoShiftPref(mode: 'auto' | 'manual'): void {
   playerAutoShiftPref = mode;
 }
@@ -11786,7 +11791,9 @@ export function updateVehiclePhysics(
         } else {
           // --- REALISTIC CLUTCHLESS SHIFTING & GEAR GRINDING (Скрежет шестерен при переключении без сцепления) ---
           const isMachinery = isRoadMachinery(vehicle.type);
-          const isClutchDepressed = isMachinery || eng.clutchPedal < 0.40; // Clutch pedal pressed down or hydrostatic drive
+          // Clutch pedal pressed down, clutch assist or hydrostatic drive
+          const isClutchDepressed = isMachinery || CLUTCH_ASSIST || eng.clutchPedal < 0.40;
+          const shiftPauseSec = isMachinery ? 0.25 : CLUTCH_ASSIST ? CLUTCH_ASSIST_SHIFT_SEC : 0.45;
           const isVehicleMovingOrRevving = !isMachinery && (Math.abs(vehicle.speed) > 2.0 || eng.engineRPM > 1200);
 
           if (input.shiftUp && eng.shiftCooldown <= 0) {
@@ -11824,7 +11831,7 @@ export function updateVehiclePhysics(
                   toGear: eng.currentGear,
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
-                eng.shiftCooldown = isMachinery ? 0.25 : 0.45;
+                eng.shiftCooldown = shiftPauseSec;
               }
             }
             input.shiftUp = false;
@@ -11853,7 +11860,7 @@ export function updateVehiclePhysics(
                   toGear: eng.currentGear,
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
-                eng.shiftCooldown = isMachinery ? 0.25 : 0.45;
+                eng.shiftCooldown = shiftPauseSec;
 
                 // Catastrophic downshift into reverse while moving forward at speed
                 if (!isMachinery && eng.currentGear === -1 && Math.abs(vehicle.speed) > 12) {
@@ -11868,7 +11875,7 @@ export function updateVehiclePhysics(
                     addPlayerNotification(player, 'ТЯЖЕЛЫЙ СКРЕЖЕТ В КПП! Задняя передача включена во время движения!', 'warning');
                   }
                 }
-                eng.shiftCooldown = 0.45;
+                if (eng.currentGear === -1) eng.shiftCooldown = 0.45;
               }
             }
             input.shiftDown = false;
