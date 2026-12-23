@@ -326,6 +326,12 @@ let playerAutoShiftPref: 'auto' | 'manual' = 'manual';
 // for every shift. Turn off together with the analog pedal (roadmap P2-4).
 const CLUTCH_ASSIST: boolean = true;
 const CLUTCH_ASSIST_SHIFT_SEC = 0.3;
+
+// Gearbox speed thresholds in km/h (vehicle.speed is in px/s, convert with PX_S_TO_SPEED_KMH)
+const PARK_PAWL_DAMAGE_KMH = 2.25;
+const REVERSE_DAMAGE_KMH = 2.7;
+const GRIND_MIN_KMH = 0.45;
+const RANGE_SHIFT_STANDSTILL_KMH = 2;
 export function setManualAutoShiftPref(mode: 'auto' | 'manual'): void {
   playerAutoShiftPref = mode;
 }
@@ -11492,7 +11498,9 @@ export function updateVehiclePhysics(
       // Transfer Case Toggle Logic
       if (input.transferCaseToggle) {
         if (eng.hasTransferCase) {
-          if (eng.clutchPedal > 0.8 || eng.currentGear === 0 || (eng.transmissionType === 'AUTO'&& eng.autoGearMode === 'N')) {
+          // Neutral, a depressed clutch or a standstill. currentGear is 0 in P and N too.
+          const rangeShiftAllowed = eng.currentGear === 0 || eng.clutchPedal < 0.40 || Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < RANGE_SHIFT_STANDSTILL_KMH;
+          if (rangeShiftAllowed) {
             eng.transferCaseMode = eng.transferCaseMode === 'LOW'? 'HIGH': 'LOW';
             sound.playGearShift({
               transmissionKind: eng.transmissionKind || 'RANGE',
@@ -11507,7 +11515,7 @@ export function updateVehiclePhysics(
             }
           } else {
             if (player && player.vehicleId === vehicle.id) {
-              addPlayerNotification(player, 'Выжмите сцепление (Space) или включите нейтраль (N) для переключения делителя!', 'warning');
+              addPlayerNotification(player, 'Делитель переключается на месте или в нейтрали', 'warning');
             }
           }
         }
@@ -11644,7 +11652,7 @@ export function updateVehiclePhysics(
               input.shiftDown = false;
 
               // Destructive shift into Park 'P'or Reverse 'R'at speed
-              if (eng.autoGearMode === 'P'&& Math.abs(vehicle.speed) > 10) {
+              if (eng.autoGearMode === 'P'&& Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > PARK_PAWL_DAMAGE_KMH) {
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 45);
                 sound.playParkingPawlRatchet(Math.min(1, Math.abs(vehicle.speed) / 60));
                 vehicle.speed *= 0.15; // violent jerk / parking pawl snap
@@ -11652,7 +11660,7 @@ export function updateVehiclePhysics(
                 if (player && player.vehicleId === vehicle.id) {
                   addPlayerNotification(player, 'СРЕЗАН ФИКСАТОР ПАРКИНГА (PARKING PAWL)! Переключение в "P"на ходу!', 'warning');
                 }
-              } else if (oldMode === 'N'&& eng.autoGearMode === 'R'&& Math.abs(vehicle.speed) > 12) {
+              } else if (oldMode === 'N'&& eng.autoGearMode === 'R'&& Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > REVERSE_DAMAGE_KMH) {
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 35);
                 sound.playGearGrind(0.9, 0.42);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
@@ -11794,7 +11802,7 @@ export function updateVehiclePhysics(
           // Clutch pedal pressed down, clutch assist or hydrostatic drive
           const isClutchDepressed = isMachinery || CLUTCH_ASSIST || eng.clutchPedal < 0.40;
           const shiftPauseSec = isMachinery ? 0.25 : CLUTCH_ASSIST ? CLUTCH_ASSIST_SHIFT_SEC : 0.45;
-          const isVehicleMovingOrRevving = !isMachinery && (Math.abs(vehicle.speed) > 2.0 || eng.engineRPM > 1200);
+          const isVehicleMovingOrRevving = !isMachinery && (Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > GRIND_MIN_KMH || eng.engineRPM > 1200);
 
           if (input.shiftUp && eng.shiftCooldown <= 0) {
             const maxForwardGear = (eng.gearRatios?.length || 7) - 2;
@@ -11863,7 +11871,7 @@ export function updateVehiclePhysics(
                 eng.shiftCooldown = shiftPauseSec;
 
                 // Catastrophic downshift into reverse while moving forward at speed
-                if (!isMachinery && eng.currentGear === -1 && Math.abs(vehicle.speed) > 12) {
+                if (!isMachinery && eng.currentGear === -1 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > REVERSE_DAMAGE_KMH) {
                   const damage = Math.min(65, 20 + Math.abs(vehicle.speed) * 0.8);
                   eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - damage);
                   sound.playGearGrind(0.95, 0.44);
