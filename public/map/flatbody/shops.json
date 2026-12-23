@@ -235,8 +235,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "foil",
-        "closureType": "zip_lock",
-        "labelStyle": "stripe_modern"
+        "closureType": "zip_lock"
       },
       {
         "id": "gas_gummy_mini",
@@ -1059,8 +1058,7 @@
         "effectText": "450 г · Сухой порошок",
         "packagingSize": "small",
         "materialFinish": "matte",
-        "closureType": "tuck_flap",
-        "labelStyle": "minimal_band"
+        "closureType": "tuck_flap"
       }
     ],
     "supermarket": [
@@ -1492,8 +1490,7 @@
         ],
         "packagingSize": "small",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_beef_steak",
@@ -1518,8 +1515,7 @@
         ],
         "packagingSize": "medium",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_pork_ribs",
@@ -1539,8 +1535,7 @@
         ],
         "packagingSize": "large",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_salmon_steak",
@@ -1594,8 +1589,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_potato",
@@ -1669,8 +1663,7 @@
         ],
         "packagingSize": "small",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_tomato_sundried",
@@ -1722,8 +1715,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_bell_pepper",
@@ -1752,8 +1744,7 @@
         ],
         "packagingSize": "small",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_cabbage",
@@ -1887,8 +1878,7 @@
         ],
         "packagingSize": "small",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_apple_puree",
@@ -1910,6 +1900,366 @@
             "reasonAndOrigin": "Яблочный пектин создаёт нежную обволакивающую текстуру и легко усваивается желудком",
             "customColor": "#fde047",
             "culinaryEquivalentId": "apple_puree"
+          }
+        }
+      },
+      {
+        "id": "sup_baby_puree_apple",
+        "itemId": "pouch_baby_puree",
+        "nameRu": "Детское пюре «Яблоко» (пауч 90г)",
+        "price": 49,
+        "description": "Фруктовое детское пюре из спелых яблок без добавления сахара в мягкой упаковке с крышкой.",
+        "category": "food",
+        "effectText": "+12% Сытость, фрукты",
+        "originalCatalogId": "baby_puree_apple",
+        "isOpen": false,
+        "packagingSize": "xs",
+        "packagingShape": "doypack",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "containerTintColor": "#86efac",
+        "capColor": "#16a34a",
+        "capColorNameRu": "Зелёный",
+        "labelColor": "#15803d",
+        "labelColorNameRu": "Тёмно-зелёный",
+        "labelAccentColor": "#fde047",
+        "labelPaperColor": "#fefce8",
+        "labelText": "ЯБЛОКО",
+        "fluidStorage": {
+          "liquidId": "puree",
+          "currentMl": 90,
+          "maxMl": 90,
+          "attributes": {
+            "varietyRu": "Детское пюре яблочное гомогенизированное",
+            "ingredients": "Пюре из спелых зелёных и сладких садовых яблок, без сахара и крахмала",
+            "preparationMethod": "Протирание и гомогенизация пропаренных яблок с асептическим розливом в пауч",
+            "purpose": "Лёгкий фруктовый перекус на прогулке и в дороге, детское питание",
+            "reasonAndOrigin": "Мягкий дой-пак с широкой защитной крышкой сохраняет аромат яблок и удобен без ложки",
+            "customColor": "#fde047"
+          }
+        }
+      },
+      {
+        "id": "sup_baby_puree_pear",
+        "itemId": "pouch_baby_puree",
+        "nameRu": "Детское пюре «Груша» (пауч 90г)",
+        "price": 52,
+        "description": "Нежное грушевое детское пюре в мягкой упаковке с завинчивающейся крышкой.",
+        "category": "food",
+        "effectText": "+12% Сытость, сладость",
+        "originalCatalogId": "baby_puree_pear",
+        "isOpen": false,
+        "packagingSize": "xs",
+        "packagingShape": "doypack",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "containerTintColor": "#fef08a",
+        "capColor": "#65a30d",
+        "capColorNameRu": "Салатовый",
+        "labelColor": "#ca8a04",
+        "labelColorNameRu": "Золотисто-жёлтый",
+        "labelAccentColor": "#84cc16",
+        "labelPaperColor": "#fefce8",
+        "labelText": "ГРУША",
+        "fluidStorage": {
+          "liquidId": "puree",
+          "currentMl": 90,
+          "maxMl": 90,
+          "attributes": {
+            "varietyRu": "Детское пюре грушевое нежное",
+            "ingredients": "Пюре из спелых сладких груш без добавления сахара и консервантов",
+            "preparationMethod": "Щадящая термическая обработка мякоти груш и тонкая гомогенизация в пауч",
+            "purpose": "Фруктовый перекус и мягкое питание для детей",
+            "reasonAndOrigin": "Груша придаёт пюре природную медовую сладость и бархатистую консистенцию",
+            "customColor": "#fde68a"
+          }
+        }
+      },
+      {
+        "id": "sup_baby_puree_apple_banana",
+        "itemId": "pouch_baby_puree",
+        "nameRu": "Детское пюре «Яблоко–банан» (пауч 90г)",
+        "price": 55,
+        "description": "Сладкое фруктовое пюре из яблока и банана в удобном пауче с крышкой.",
+        "category": "food",
+        "effectText": "+15% Сытость, энергия",
+        "originalCatalogId": "baby_puree_apple_banana",
+        "isOpen": false,
+        "packagingSize": "xs",
+        "packagingShape": "doypack",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "containerTintColor": "#fef9c3",
+        "capColor": "#eab308",
+        "capColorNameRu": "Жёлтый",
+        "labelColor": "#0284c7",
+        "labelColorNameRu": "Голубой",
+        "labelAccentColor": "#facc15",
+        "labelPaperColor": "#ffffff",
+        "labelText": "ЯБЛ-БАН",
+        "fluidStorage": {
+          "liquidId": "puree",
+          "currentMl": 90,
+          "maxMl": 90,
+          "attributes": {
+            "varietyRu": "Детское пюре яблочно-банановое",
+            "ingredients": "Яблочное пюре, банановое пюре, лимонный сок концентрированный (капля)",
+            "preparationMethod": "Смешивание гомогенизированных фруктовых пюре и асептический розлив",
+            "purpose": "Питательный перекус в дороге, на прогулке и для детского питания",
+            "reasonAndOrigin": "Сочетание кислинки яблока и плотности банана делает вкус сбалансированным и сытным",
+            "customColor": "#fef08a"
+          }
+        }
+      },
+      {
+        "id": "sup_baby_puree_peach",
+        "itemId": "pouch_baby_puree",
+        "nameRu": "Детское пюре «Персик–абрикос» (пауч 90г)",
+        "price": 58,
+        "description": "Ароматное летнее пюре из персика и абрикоса в мягком пауче с крышкой.",
+        "category": "food",
+        "effectText": "+13% Сытость, витамины",
+        "originalCatalogId": "baby_puree_peach",
+        "isOpen": false,
+        "packagingSize": "xs",
+        "packagingShape": "doypack",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "containerTintColor": "#fed7aa",
+        "capColor": "#ea580c",
+        "capColorNameRu": "Оранжевый",
+        "labelColor": "#f97316",
+        "labelColorNameRu": "Оранжево-персиковый",
+        "labelAccentColor": "#fde047",
+        "labelPaperColor": "#fff7ed",
+        "labelText": "ПЕРСИК",
+        "fluidStorage": {
+          "liquidId": "puree",
+          "currentMl": 90,
+          "maxMl": 90,
+          "attributes": {
+            "varietyRu": "Детское пюре персиково-абрикосовое",
+            "ingredients": "Пюре из спелых персиков, пюре из абрикосов, без добавления сахара",
+            "preparationMethod": "Бланширование косточковых плодов, снятие кожицы и тонкое протирание",
+            "purpose": "Фруктовый десерт и перекус для детей и взрослых",
+            "reasonAndOrigin": "Персик и абрикос богаты бета-каротином и дают яркий тёплый аромат",
+            "customColor": "#fb923c"
+          }
+        }
+      },
+      {
+        "id": "sup_baby_puree_berries",
+        "itemId": "pouch_baby_puree",
+        "nameRu": "Детское пюре «Лесные ягоды» (пауч 90г)",
+        "price": 62,
+        "description": "Фруктово-ягодное пюре из яблока, черники и малины в пауче с фиолетовой крышкой.",
+        "category": "food",
+        "effectText": "+13% Сытость, ягоды",
+        "originalCatalogId": "baby_puree_berries",
+        "isOpen": false,
+        "packagingSize": "xs",
+        "packagingShape": "doypack",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "containerTintColor": "#e9d5ff",
+        "capColor": "#7e22ce",
+        "capColorNameRu": "Фиолетовый",
+        "labelColor": "#be123c",
+        "labelColorNameRu": "Малиновый",
+        "labelAccentColor": "#a855f7",
+        "labelPaperColor": "#fdf4ff",
+        "labelText": "ЯГОДЫ",
+        "fluidStorage": {
+          "liquidId": "puree",
+          "currentMl": 90,
+          "maxMl": 90,
+          "attributes": {
+            "varietyRu": "Детское пюре яблочно-чернично-малиновое",
+            "ingredients": "Пюре из яблок, пюре из черники, пюре из малины, без сахара",
+            "preparationMethod": "Протирание ягод через мелкое сито от косточек и купажирование с яблочной основой",
+            "purpose": "Ягодный перекус, добавка к кашам и творогу",
+            "reasonAndOrigin": "Черника и малина окрашивают пюре в насыщенный фиолетово-рубиновый оттенок",
+            "customColor": "#9333ea"
+          }
+        }
+      },
+      {
+        "id": "sup_baby_puree_pumpkin",
+        "itemId": "pouch_baby_puree",
+        "nameRu": "Детское пюре «Тыква» (пауч 90г)",
+        "price": 48,
+        "description": "Овощное детское пюре из сладкой тыквы без соли и специй в мягком пауче.",
+        "category": "food",
+        "effectText": "+11% Сытость, овощи",
+        "originalCatalogId": "baby_puree_pumpkin",
+        "isOpen": false,
+        "packagingSize": "xs",
+        "packagingShape": "doypack",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "containerTintColor": "#ffedd5",
+        "capColor": "#c2410c",
+        "capColorNameRu": "Тёмно-оранжевый",
+        "labelColor": "#ea580c",
+        "labelColorNameRu": "Тыквенно-оранжевый",
+        "labelAccentColor": "#facc15",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ТЫКВА",
+        "fluidStorage": {
+          "liquidId": "puree",
+          "currentMl": 90,
+          "maxMl": 90,
+          "attributes": {
+            "varietyRu": "Детское пюре из тыквы однокомпонентное",
+            "ingredients": "Пюре из мускатной тыквы, вода питьевая, без соли и сахара",
+            "preparationMethod": "Приготовление мякоти тыквы на пару и гомогенизация в нежное овощное пюре",
+            "purpose": "Овощной прикорм и лёгкий диетический перекус",
+            "reasonAndOrigin": "Мускатная тыква естественно сладкая и богата каротином",
+            "customColor": "#ea580c"
+          }
+        }
+      },
+      {
+        "id": "sup_baby_puree_carrot",
+        "itemId": "pouch_baby_puree",
+        "nameRu": "Детское пюре «Морковь» (пауч 90г)",
+        "price": 45,
+        "description": "Нежное овощное пюре из сладкой моркови в удобной мягкой упаковке с крышкой.",
+        "category": "food",
+        "effectText": "+10% Сытость, овощи",
+        "originalCatalogId": "baby_puree_carrot",
+        "isOpen": false,
+        "packagingSize": "xs",
+        "packagingShape": "doypack",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "containerTintColor": "#fed7aa",
+        "capColor": "#d97706",
+        "capColorNameRu": "Янтарно-оранжевый",
+        "labelColor": "#c2410c",
+        "labelColorNameRu": "Морковный",
+        "labelAccentColor": "#22c55e",
+        "labelPaperColor": "#fff7ed",
+        "labelText": "МОРКОВЬ",
+        "fluidStorage": {
+          "liquidId": "puree",
+          "currentMl": 90,
+          "maxMl": 90,
+          "attributes": {
+            "varietyRu": "Детское пюре морковное",
+            "ingredients": "Пюре из молодой сладкой моркови, вода питьевая, без соли",
+            "preparationMethod": "Отваривание очищенной моркови на пару и тонкое пюрирование",
+            "purpose": "Первый овощной прикорм и лёгкий перекус",
+            "reasonAndOrigin": "Морковь даёт мягкую сладость и яркий оранжевый цвет без добавок",
+            "customColor": "#f97316"
+          }
+        }
+      },
+      {
+        "id": "sup_baby_puree_broccoli",
+        "itemId": "pouch_baby_puree",
+        "nameRu": "Детское пюре «Брокколи» (пауч 90г)",
+        "price": 52,
+        "description": "Однокомпонентное овощное пюре из соцветий брокколи без соли в мягком пауче.",
+        "category": "food",
+        "effectText": "+9% Сытость, овощи",
+        "originalCatalogId": "baby_puree_broccoli",
+        "isOpen": false,
+        "packagingSize": "xs",
+        "packagingShape": "doypack",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "containerTintColor": "#bbf7d0",
+        "capColor": "#166534",
+        "capColorNameRu": "Тёмно-зелёный",
+        "labelColor": "#15803d",
+        "labelColorNameRu": "Зелёный",
+        "labelAccentColor": "#86efac",
+        "labelPaperColor": "#f0fdf4",
+        "labelText": "БРОККОЛИ",
+        "fluidStorage": {
+          "liquidId": "puree",
+          "currentMl": 90,
+          "maxMl": 90,
+          "attributes": {
+            "varietyRu": "Детское пюре из брокколи",
+            "ingredients": "Пюре из свежих соцветий брокколи, вода питьевая, без соли и крахмала",
+            "preparationMethod": "Варка соцветий на пару для сохранения цвета и витаминов с последующей гомогенизацией",
+            "purpose": "Гипоаллергенный овощной прикорм и здоровый перекус",
+            "reasonAndOrigin": "Брокколи хорошо усваивается и не нагружает пищеварение",
+            "customColor": "#4d7c0f"
+          }
+        }
+      },
+      {
+        "id": "sup_baby_puree_zucchini",
+        "itemId": "pouch_baby_puree",
+        "nameRu": "Детское пюре «Кабачок» (пауч 90г)",
+        "price": 46,
+        "description": "Лёгкое овощное пюре из молодых кабачков в мягком пауче с завинчивающейся крышкой.",
+        "category": "food",
+        "effectText": "+8% Сытость, +6% Гидратация",
+        "originalCatalogId": "baby_puree_zucchini",
+        "isOpen": false,
+        "packagingSize": "xs",
+        "packagingShape": "doypack",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "containerTintColor": "#ecfccb",
+        "capColor": "#4d7c0f",
+        "capColorNameRu": "Оливково-зелёный",
+        "labelColor": "#65a30d",
+        "labelColorNameRu": "Салатовый",
+        "labelAccentColor": "#fef08a",
+        "labelPaperColor": "#f7fee7",
+        "labelText": "КАБАЧОК",
+        "fluidStorage": {
+          "liquidId": "puree",
+          "currentMl": 90,
+          "maxMl": 90,
+          "attributes": {
+            "varietyRu": "Детское пюре из кабачков однокомпонентное",
+            "ingredients": "Пюре из молодых очищенных кабачков, вода питьевая, без соли",
+            "preparationMethod": "Пропаривание мякоти кабачка и гомогенизация в нежную светло-зелёную массу",
+            "purpose": "Деликатный овощной прикорм и лёгкий диетический перекус",
+            "reasonAndOrigin": "Кабачок имеет нейтральный мягкий вкус и высокое содержание влаги",
+            "customColor": "#bef264"
+          }
+        }
+      },
+      {
+        "id": "sup_baby_puree_cauliflower",
+        "itemId": "pouch_baby_puree",
+        "nameRu": "Детское пюре «Цветная капуста» (пауч 90г)",
+        "price": 50,
+        "description": "Нежное овощное пюре из соцветий цветной капусты в мягкой упаковке с голубой крышкой.",
+        "category": "food",
+        "effectText": "+9% Сытость, овощи",
+        "originalCatalogId": "baby_puree_cauliflower",
+        "isOpen": false,
+        "packagingSize": "xs",
+        "packagingShape": "doypack",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "containerTintColor": "#f0f9ff",
+        "capColor": "#0284c7",
+        "capColorNameRu": "Голубой",
+        "labelColor": "#0369a1",
+        "labelColorNameRu": "Сине-голубой",
+        "labelAccentColor": "#86efac",
+        "labelPaperColor": "#ffffff",
+        "labelText": "ЦВ.КАП",
+        "fluidStorage": {
+          "liquidId": "puree",
+          "currentMl": 90,
+          "maxMl": 90,
+          "attributes": {
+            "varietyRu": "Детское пюре из цветной капусты",
+            "ingredients": "Пюре из соцветий цветной капусты, вода питьевая, без соли и добавок",
+            "preparationMethod": "Деликатная паровая обработка белых соцветий и протирание до кремовой текстуры",
+            "purpose": "Овощной прикорм, мягкая основа для супов-пюре и перекус",
+            "reasonAndOrigin": "Цветная капуста обладает нежной консистенцией и светло-кремовым оттенком",
+            "customColor": "#fefce8"
           }
         }
       },
@@ -1940,8 +2290,7 @@
         ],
         "packagingSize": "small",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_plum",
@@ -2002,8 +2351,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_lemon",
@@ -2164,8 +2512,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_grapes_green",
@@ -2194,8 +2541,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_berries_tray",
@@ -2215,8 +2561,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_berries_frozen",
@@ -2236,8 +2581,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "frosted",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_greens_chopped",
@@ -2257,8 +2601,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_dill_jar",
@@ -2401,8 +2744,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_yuzu",
@@ -2503,8 +2845,7 @@
         ],
         "packagingSize": "large",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_minced_pork",
@@ -2524,8 +2865,7 @@
         ],
         "packagingSize": "large",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_minced_mixed",
@@ -2545,8 +2885,7 @@
         ],
         "packagingSize": "large",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_minced_chicken",
@@ -2566,8 +2905,7 @@
         ],
         "packagingSize": "large",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_minced_turkey",
@@ -2587,8 +2925,7 @@
         ],
         "packagingSize": "large",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_milk_carton",
@@ -2723,8 +3060,7 @@
         ],
         "packagingSize": "small",
         "materialFinish": "kraft",
-        "closureType": "tuck_flap",
-        "labelStyle": "classic_crest"
+        "closureType": "tuck_flap"
       },
       {
         "id": "sup_cheese_mozzarella",
@@ -2745,8 +3081,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "minimal_band"
+        "closureType": "peel_foil"
       },
       {
         "id": "sup_cheese_suluguni",
@@ -2767,8 +3102,7 @@
         ],
         "packagingSize": "small",
         "materialFinish": "kraft",
-        "closureType": "tuck_flap",
-        "labelStyle": "classic_crest"
+        "closureType": "tuck_flap"
       },
       {
         "id": "sup_cheese_feta",
@@ -2789,8 +3123,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "matte",
-        "closureType": "tuck_flap",
-        "labelStyle": "minimal_band"
+        "closureType": "tuck_flap"
       },
       {
         "id": "sup_cottage_cheese",
@@ -2917,8 +3250,7 @@
         },
         "packagingSize": "small",
         "materialFinish": "kraft",
-        "closureType": "wire_twist",
-        "labelStyle": "minimal_band"
+        "closureType": "wire_twist"
       },
       {
         "id": "sup_flour",
@@ -2991,8 +3323,7 @@
         },
         "packagingSize": "mini",
         "materialFinish": "kraft",
-        "closureType": "wire_twist",
-        "labelStyle": "minimal_band"
+        "closureType": "wire_twist"
       },
       {
         "id": "sup_flour_rice",
@@ -3019,8 +3350,7 @@
         },
         "packagingSize": "mini",
         "materialFinish": "kraft",
-        "closureType": "wire_twist",
-        "labelStyle": "minimal_band"
+        "closureType": "wire_twist"
       },
       {
         "id": "sup_salt",
@@ -4474,8 +4804,7 @@
         },
         "packagingSize": "mini",
         "materialFinish": "kraft",
-        "closureType": "wire_twist",
-        "labelStyle": "minimal_band"
+        "closureType": "wire_twist"
       },
       {
         "id": "sup_topinambur_syrup",
@@ -4605,8 +4934,7 @@
         "packagingSize": "mini",
         "materialFinish": "transparent",
         "closureType": "dropper_cap",
-        "capColor": "#451a03",
-        "labelStyle": "classic_crest"
+        "capColor": "#451a03"
       },
       {
         "id": "sup_pelmeni_siberian",
@@ -6889,7 +7217,6 @@
         "packagingSize": "medium",
         "materialFinish": "kraft",
         "closureType": "tuck_flap",
-        "labelStyle": "minimal_band",
         "packagingShape": "triangular_prism"
       },
       {
@@ -7082,8 +7409,7 @@
         ],
         "packagingSize": "small",
         "materialFinish": "kraft",
-        "closureType": "zip_lock",
-        "labelStyle": "kraft_stamp"
+        "closureType": "zip_lock"
       },
       {
         "id": "sup_chips",
@@ -7104,8 +7430,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "foil",
-        "closureType": "zip_lock",
-        "labelStyle": "stripe_modern"
+        "closureType": "zip_lock"
       },
       {
         "id": "sup_plastic_bag",
@@ -7262,8 +7587,7 @@
         "effectText": "450 г · Сухой порошок",
         "packagingSize": "small",
         "materialFinish": "matte",
-        "closureType": "tuck_flap",
-        "labelStyle": "minimal_band"
+        "closureType": "tuck_flap"
       },
       {
         "id": "sup_detergent_eco_900",
@@ -7436,8 +7760,7 @@
         ],
         "packagingSize": "small",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "ff_colazero",
@@ -7938,8 +8261,7 @@
         ],
         "packagingSize": "small",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "piz_jalapeno",
@@ -7986,8 +8308,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "piz_gummy_tropical",
@@ -8448,8 +8769,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "deli_sticker"
+        "closureType": "peel_foil"
       },
       {
         "id": "sush_gummy_citrus",
@@ -8696,8 +9016,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "matte",
-        "closureType": "pagoda_lock",
-        "labelStyle": "minimal_band"
+        "closureType": "pagoda_lock"
       },
       {
         "id": "cin_nachos",
@@ -8718,8 +9037,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "foil",
-        "closureType": "zip_lock",
-        "labelStyle": "stripe_modern"
+        "closureType": "zip_lock"
       },
       {
         "id": "cin_watermelon_cup",
@@ -8797,8 +9115,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "cin_pomegranate_cup",
@@ -10358,8 +10675,7 @@
         "packagingSize": "mini",
         "materialFinish": "frosted",
         "closureType": "dropper_cap",
-        "capColor": "#ffffff",
-        "labelStyle": "pharma_clinical"
+        "capColor": "#ffffff"
       },
       {
         "id": "pha_iodine",
@@ -10390,8 +10706,7 @@
         "packagingSize": "mini",
         "materialFinish": "frosted",
         "closureType": "dropper_cap",
-        "capColor": "#ffffff",
-        "labelStyle": "pharma_clinical"
+        "capColor": "#ffffff"
       },
       {
         "id": "pha_diclofenac",
@@ -10475,8 +10790,7 @@
         "packagingSize": "mini",
         "materialFinish": "frosted",
         "closureType": "dropper_cap",
-        "capColor": "#ffffff",
-        "labelStyle": "pharma_clinical"
+        "capColor": "#ffffff"
       },
       {
         "id": "pha_balm_star",
@@ -10553,8 +10867,7 @@
         "packagingSize": "mini",
         "materialFinish": "frosted",
         "closureType": "dropper_cap",
-        "capColor": "#ffffff",
-        "labelStyle": "pharma_clinical"
+        "capColor": "#ffffff"
       },
       {
         "id": "pha_bandage",
@@ -10584,8 +10897,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "foil",
-        "closureType": "peel_foil",
-        "labelStyle": "pharma_clinical"
+        "closureType": "peel_foil"
       },
       {
         "id": "pha_medkit",
@@ -10659,8 +10971,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "foil",
-        "closureType": "peel_foil",
-        "labelStyle": "pharma_clinical"
+        "closureType": "peel_foil"
       },
       {
         "id": "pha_patch",
@@ -10681,8 +10992,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "foil",
-        "closureType": "peel_foil",
-        "labelStyle": "pharma_clinical"
+        "closureType": "peel_foil"
       },
       {
         "id": "pha_drops",
@@ -10714,8 +11024,7 @@
         "packagingSize": "mini",
         "materialFinish": "frosted",
         "closureType": "dropper_cap",
-        "capColor": "#ffffff",
-        "labelStyle": "pharma_clinical"
+        "capColor": "#ffffff"
       },
       {
         "id": "pha_menthol_tin",
@@ -10773,8 +11082,7 @@
         "packagingSize": "mini",
         "materialFinish": "transparent",
         "closureType": "dropper_cap",
-        "capColor": "#1e3a1e",
-        "labelStyle": "pharma_clinical"
+        "capColor": "#1e3a1e"
       },
       {
         "id": "pha_peppermint_oil",
@@ -10802,8 +11110,7 @@
         "packagingSize": "mini",
         "materialFinish": "frosted",
         "closureType": "dropper_cap",
-        "capColor": "#ffffff",
-        "labelStyle": "pharma_clinical"
+        "capColor": "#ffffff"
       }
     ],
     "auto_shop": [
@@ -11059,8 +11366,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "caf_kiwi_slice",
@@ -11080,8 +11386,7 @@
         ],
         "packagingSize": "mini",
         "materialFinish": "transparent",
-        "closureType": "peel_foil",
-        "labelStyle": "botanical"
+        "closureType": "peel_foil"
       },
       {
         "id": "caf_gummy_mini",
@@ -11639,7 +11944,6 @@
         "packagingSize": "medium",
         "materialFinish": "kraft",
         "closureType": "tuck_flap",
-        "labelStyle": "minimal_band",
         "packagingShape": "triangular_prism"
       },
       {

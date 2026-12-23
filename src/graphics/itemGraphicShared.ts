@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 // Shared procedural 2D canvas drawing helpers for realistic item models
-import type { PackagingMaterialFinish, PackagingClosureType, PackagingLabelStyle, PackagingShape, PackagingSize } from '../types';
+import type { PackagingMaterialFinish, PackagingClosureType, PackagingShape, PackagingSize } from '../types';
 
 let suppressShadow = false;
 
@@ -2737,196 +2737,13 @@ export function drawPackagingClosureDetail(
   ctx.restore();
 }
 
-export function drawPackagingLabelBadge(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  labelStyle?: PackagingLabelStyle,
-  opts: {
-    paperColor?: string;
-    bandColor?: string;
-    accentColor?: string;
-    labelText?: string;
-    hasBarcode?: boolean;
-    cylindrical?: boolean;
-  } = {}
-): void {
-  if (!labelStyle || labelStyle === 'none') return;
-  const paper = opts.paperColor || '#f8fafc';
-  const band = opts.bandColor || '#1e293b';
-  const accent = opts.accentColor || '#ca8a04';
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 0.8);
-  ctx.clip();
-
-  switch (labelStyle) {
-    case 'classic_crest': {
-      ctx.fillStyle = paper;
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 0.35;
-      ctx.strokeRect(x + 0.4, y + 0.4, w - 0.8, h - 0.8);
-      ctx.strokeStyle = hexToRgba(band, 0.4);
-      ctx.lineWidth = 0.2;
-      ctx.strokeRect(x + 0.8, y + 0.8, w - 1.6, h - 1.6);
-      ctx.fillStyle = band;
-      ctx.fillRect(x + 0.8, y + 0.8, w - 1.6, h * 0.28);
-      const cx = x + w * 0.5;
-      const cy = y + h * 0.55;
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.moveTo(cx - 1.4, cy - 1.0);
-      ctx.lineTo(cx + 1.4, cy - 1.0);
-      ctx.lineTo(cx + 1.1, cy + 0.6);
-      ctx.lineTo(cx, cy + 1.4);
-      ctx.lineTo(cx - 1.1, cy + 0.6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = hexToRgba(band, 0.6);
-      ctx.fillRect(x + w * 0.2, y + h * 0.82, w * 0.6, 0.28);
-      break;
-    }
-    case 'minimal_band': {
-      ctx.fillStyle = paper;
-      ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = band;
-      ctx.fillRect(x, y + h * 0.2, w, h * 0.42);
-      ctx.fillStyle = accent;
-      ctx.fillRect(x, y + h * 0.62, w, 0.35);
-      const bandInk = isColorLight(band) ? '#0f172a' : '#ffffff';
-      if (opts.labelText && opts.labelText.trim() && w >= 2.8) {
-        drawMicroLabelText(ctx, opts.labelText, x + w * 0.5, y + h * 0.41, w * 0.84, Math.max(0.65, h * 0.28), bandInk);
-      } else {
-        ctx.fillStyle = bandInk;
-        ctx.fillRect(x + w * 0.15, y + h * 0.36, w * 0.7, 0.32);
-      }
-      if (opts.hasBarcode && w >= 5.5 && h >= 3.0) {
-        drawMicroBarcode(ctx, x + w * 0.55, y + h * 0.68, w * 0.36, h * 0.24, '#0f172a', paper);
-      }
-      break;
-    }
-    case 'kraft_stamp': {
-      ctx.fillStyle = paper || '#fef3c7';
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = band;
-      ctx.lineWidth = 0.45;
-      ctx.beginPath();
-      ctx.roundRect(x + 0.45, y + 0.45, w - 0.9, h - 0.9, 1.0);
-      ctx.stroke();
-      const cx = x + w * 0.5;
-      const cy = y + h * 0.5;
-      ctx.strokeStyle = hexToRgba(band, 0.72);
-      ctx.lineWidth = 0.32;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, w * 0.34, h * 0.3, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      if (opts.labelText && opts.labelText.trim() && w >= 3.2) {
-        drawMicroLabelText(ctx, opts.labelText, cx, cy, w * 0.74, Math.max(0.65, h * 0.26), band);
-      } else {
-        ctx.fillStyle = accent;
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.min(w, h) * 0.13, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      break;
-    }
-    case 'deli_sticker': {
-      ctx.fillStyle = paper;
-      ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = band;
-      ctx.fillRect(x, y, w, h * 0.28);
-      const bandInk = isColorLight(band) ? '#0f172a' : '#ffffff';
-      if (opts.labelText && opts.labelText.trim() && w >= 2.6) {
-        drawMicroLabelText(ctx, opts.labelText, x + w * 0.5, y + h * 0.15, w * 0.86, Math.max(0.55, h * 0.2), bandInk);
-      }
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(x + 0.6, y + h * 0.37, w * 0.55, 0.28);
-      ctx.fillStyle = accent;
-      ctx.fillRect(x + 0.6, y + h * 0.5, w * 0.38, 0.24);
-      drawMicroBarcode(ctx, x + w * 0.46, y + h * 0.58, w * 0.48, h * 0.34, '#0f172a', paper);
-      break;
-    }
-    case 'pharma_clinical': {
-      ctx.fillStyle = paper;
-      ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = band;
-      ctx.fillRect(x, y, w, h * 0.3);
-      drawMedicalCross(ctx, x + Math.min(1.4, w * 0.2), y + h * 0.15, Math.min(1.5, h * 0.22), '#ffffff');
-      const bandInk = isColorLight(band) ? '#0f172a' : '#ffffff';
-      if (opts.labelText && opts.labelText.trim() && w >= 3.6) {
-        drawMicroLabelText(ctx, opts.labelText, x + w * 0.58, y + h * 0.16, w * 0.6, Math.max(0.55, h * 0.2), bandInk);
-      }
-      ctx.fillStyle = accent;
-      ctx.fillRect(x + 0.6, y + h * 0.44, w * 0.75, 0.35);
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(x + 0.6, y + h * 0.6, w * 0.5, 0.25);
-      ctx.fillRect(x + 0.6, y + h * 0.74, w * 0.6, 0.25);
-      break;
-    }
-    case 'botanical': {
-      ctx.fillStyle = paper;
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = band;
-      ctx.lineWidth = 0.32;
-      ctx.strokeRect(x + 0.35, y + 0.35, w - 0.7, h - 0.7);
-      const cx = x + w * 0.5;
-      const cy = y + h * 0.38;
-      drawBotanicalLeaf(ctx, cx, cy, Math.min(w * 0.24, 2.0), Math.min(h * 0.15, 0.85), -0.42, '#22c55e', accent);
-      if (opts.labelText && opts.labelText.trim() && w >= 2.8) {
-        drawMicroLabelText(ctx, opts.labelText, cx, y + h * 0.77, w * 0.8, Math.max(0.55, h * 0.2), band);
-      } else {
-        ctx.fillStyle = band;
-        ctx.fillRect(x + w * 0.18, y + h * 0.76, w * 0.64, Math.max(0.28, h * 0.1));
-      }
-      break;
-    }
-    case 'stripe_modern': {
-      ctx.fillStyle = paper;
-      ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = band;
-      ctx.beginPath();
-      ctx.moveTo(x + w * 0.14, y);
-      ctx.lineTo(x + w * 0.5, y);
-      ctx.lineTo(x + w * 0.3, y + h);
-      ctx.lineTo(x, y + h);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.moveTo(x + w * 0.55, y);
-      ctx.lineTo(x + w * 0.72, y);
-      ctx.lineTo(x + w * 0.52, y + h);
-      ctx.lineTo(x + w * 0.35, y + h);
-      ctx.closePath();
-      ctx.fill();
-      if (opts.labelText && opts.labelText.trim() && w >= 3.2) {
-        const txtCol = isColorLight(paper) ? '#0f172a' : '#ffffff';
-        drawMicroLabelText(ctx, opts.labelText, x + w * 0.65, y + h * 0.32, w * 0.6, Math.max(0.6, h * 0.22), txtCol);
-      }
-      if (opts.hasBarcode && w >= 5.5 && h >= 3.2) {
-        drawMicroBarcode(ctx, x + w * 0.58, y + h * 0.6, w * 0.35, h * 0.28, '#0f172a', paper);
-      }
-      break;
-    }
-  }
-
-  if (opts.cylindrical) {
-    applyCylinderLightingOverlay(ctx, x, y, w, h, 0.22, 0.26);
-  }
-  ctx.restore();
-}
-
 export interface ResolvedPackagingVisualSpec {
   tint: string;
   accent: string;
   labelColor: string;
   labelAccent: string;
   labelPaper: string;
-  labelStyle: PackagingLabelStyle;
+  hasLabel: boolean;
   labelText: string;
   materialFinish: PackagingMaterialFinish;
   closureType: PackagingClosureType;
@@ -2973,7 +2790,7 @@ export function resolvePackagingVisualSpec(
   const visLabelAcc = rgbTupleArrToHex(vis?.labelAccentRgb);
   const visCap = rgbTupleArrToHex(vis?.capRgb);
 
-  const labelHidden = vis?.labelRgb === null || item?.labelStyle === 'none' || vis?.labelStyle === 'none' || uvis?.labelStyle === 'none';
+  const labelHidden = vis?.labelRgb === null;
 
   const resolvedTint =
     visTint ||
@@ -2985,8 +2802,6 @@ export function resolvePackagingVisualSpec(
   return {
     tint: resolvedTint,
     accent:
-      item?.containerAccentColor ||
-      uvis?.containerAccentColor ||
       defaults.accent ||
       adjustHex(resolvedTint, -0.18),
     labelColor:
@@ -3009,13 +2824,7 @@ export function resolvePackagingVisualSpec(
       uvis?.labelPaperColor ||
       defaults.labelPaper ||
       '#f8fafc',
-    labelStyle: labelHidden
-      ? 'none'
-      : item?.labelStyle ||
-        vis?.labelStyle ||
-        uvis?.labelStyle ||
-        defaults.labelStyle ||
-        'classic_crest',
+    hasLabel: labelHidden ? false : (defaults.hasLabel ?? true),
     labelText:
       item?.labelText ??
       vis?.labelText ??
@@ -3061,27 +2870,16 @@ export function drawAdaptivePackagingLabel(
     goldFoil?: boolean;
   } = {}
 ): void {
-  if (!spec.labelStyle || spec.labelStyle === 'none') return;
-  if (spec.labelStyle === 'classic_crest') {
-    drawStudioLabelPanel(ctx, x, y, w, h, {
-      paperColor: spec.labelPaper,
-      bandColor: spec.labelColor,
-      accentColor: spec.labelAccent,
-      inkColor: opts.inkColor || '#1e293b',
-      labelText: spec.labelText,
-      goldFoil: opts.goldFoil ?? true,
-      hasBarcode: opts.hasBarcode ?? true,
-      emblem: opts.emblem || 'crest',
-      cylindrical: opts.cylindrical ?? false
-    });
-    return;
-  }
-  drawPackagingLabelBadge(ctx, x, y, w, h, spec.labelStyle, {
+  if (!spec.hasLabel) return;
+  drawStudioLabelPanel(ctx, x, y, w, h, {
     paperColor: spec.labelPaper,
     bandColor: spec.labelColor,
     accentColor: spec.labelAccent,
+    inkColor: opts.inkColor || '#1e293b',
     labelText: spec.labelText,
+    goldFoil: opts.goldFoil ?? true,
     hasBarcode: opts.hasBarcode ?? true,
+    emblem: opts.emblem || 'crest',
     cylindrical: opts.cylindrical ?? false
   });
 }

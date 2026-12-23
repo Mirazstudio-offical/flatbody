@@ -957,7 +957,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#b45309',
         labelAccent: '#dc2626',
         labelPaper: '#0f172a',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         labelText: 'SAE 5W40',
         materialFinish: 'matte',
         closureType: 'screw_cap',
@@ -1031,7 +1031,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fillRect(4.5, ty, 0.7, 0.32);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -5.6, -2.5, 9.2, 8.6, spec, {
           inkColor: '#e2e8f0',
           goldFoil: true,
@@ -1039,7 +1039,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           emblem: 'none',
           cylindrical: false
         });
-        if (spec.labelStyle === 'classic_crest' || spec.labelStyle === 'stripe_modern') {
+        if (spec.hasLabel) {
           ctx.fillStyle = spec.labelAccent;
           ctx.beginPath();
           ctx.moveTo(2.1, 1.3);
@@ -1888,7 +1888,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#be123c',
         labelAccent: '#0284c7',
         labelPaper: '#f8fafc',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         labelText: 'G12+ -40',
         materialFinish: 'frosted',
         closureType: 'screw_cap',
@@ -1965,7 +1965,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fillRect(4.6, ty, 0.7, 0.32);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -5.6, -2.5, 9.2, 8.6, spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -1989,7 +1989,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#0284c7',
         labelAccent: '#7dd3fc',
         labelPaper: '#0c4a6e',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         labelText: '-25C',
         materialFinish: 'frosted',
         closureType: 'screw_cap',
@@ -2065,7 +2065,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fillRect(4.6, ty, 0.7, 0.32);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -5.6, -2.5, 9.2, 8.6, spec, {
           inkColor: '#e0f2fe',
           goldFoil: false,
@@ -2089,7 +2089,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#eab308',
         labelAccent: '#dc2626',
         labelPaper: '#09090b',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         labelText: 'DOT-4',
         materialFinish: 'matte',
         closureType: 'screw_cap',
@@ -2128,7 +2128,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         drawPackagingClosureDetail(ctx, -2.0, -7.0, 4.0, spec.closureType, spec.capColor);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -4.4, -2.5, 8.8, 8.2, spec, {
           inkColor: '#e2e8f0',
           goldFoil: true,
@@ -2275,7 +2275,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#0369a1',
         labelAccent: '#0284c7',
         labelPaper: '#f8fafc',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         labelText: '10 Л',
         materialFinish: 'matte',
         closureType: 'screw_cap',
@@ -2345,7 +2345,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.arc(3.5, -7.2, 1.0, 0, Math.PI * 2);
       ctx.fill();
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -5.2, -2.0, 8.4, 7.2, spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -2368,7 +2368,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#991b1b',
         labelAccent: '#eab308',
         labelPaper: '#fef2f2',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         labelText: '5 Л',
         materialFinish: 'matte',
         closureType: 'screw_cap',
@@ -2419,7 +2419,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.lineTo(-4.2, 5.5);
       ctx.stroke();
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -3.6, -1.6, 7.8, 6.6, spec, {
           inkColor: '#450a0a',
           goldFoil: false,
@@ -2443,7 +2443,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#eab308',
         labelAccent: '#0f172a',
         labelPaper: '#854d0e',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         labelText: 'ДИЗЕЛЬ',
         materialFinish: 'matte',
         closureType: 'snap_lid',
@@ -2466,7 +2466,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fill();
 
       // Wide diesel band or adaptive label
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         ctx.fillStyle = spec.labelColor;
         ctx.fillRect(-7, -0.8, 14, 3.8);
       }
@@ -2495,7 +2495,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fillRect(-4.5, -7, 3.2, 1.8);
       ctx.fillRect(1.3, -7, 3.2, 1.8);
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -5.0, -0.6, 10.0, 3.5, spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -2529,7 +2529,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#0284c7',
         labelAccent: '#38bdf8',
         labelPaper: '#f0f9ff',
-        labelStyle: 'minimal_band',
+        hasLabel: true,
         labelText: 'ВОДА 20Л',
         materialFinish: 'frosted',
         closureType: 'screw_cap',
@@ -2607,7 +2607,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fillStyle = adjustHex(spec.capColor, 0.35);
       ctx.fillRect(6.5, 4.5, 1.5, 1);
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -5.0, -1.6, 8.8, 6.8, spec, {
           inkColor: '#0c4a6e',
           goldFoil: false,
@@ -2636,7 +2636,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#b91c1c',
         labelAccent: '#ffffff',
         labelPaper: '#f8fafc',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         labelText: isEmptyModel ? 'ПУСТАЯ' : 'ГСМ 20Л',
         materialFinish: 'matte',
         closureType: 'screw_cap',
@@ -2716,7 +2716,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.stroke();
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -4.6, -1.6, 9.2, 4.6, spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -2782,7 +2782,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#0284c7',
         labelAccent: '#38bdf8',
         labelPaper: '#f8fafc',
-        labelStyle: 'minimal_band',
+        hasLabel: true,
         labelText: 'ПАКЕТ',
         materialFinish: 'frosted',
         closureType: 'none',
@@ -2860,7 +2860,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         drawPackagingClosureDetail(ctx, -3.4, -3.1, 6.8, spec.closureType, spec.capColor);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -4.0, 0.2, 8.0, 3.8, spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -2880,7 +2880,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#451a03',
         labelAccent: '#fef08a',
         labelPaper: '#f8f5ec',
-        labelStyle: 'kraft_stamp',
+        hasLabel: true,
         labelText: 'ПЕСОК',
         materialFinish: 'burlap',
         closureType: 'wire_twist',
@@ -2942,7 +2942,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         drawPackagingClosureDetail(ctx, -3.2, -7.2, 6.4, spec.closureType, spec.capColor);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -4.4, -2.0, 8.8, 5.2, spec, {
           inkColor: '#451a03',
           goldFoil: false,
@@ -2970,7 +2970,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#78350f',
         labelAccent: '#fef08a',
         labelPaper: '#f8f5ec',
-        labelStyle: 'none',
+        hasLabel: false,
         labelText: 'МЕШОК',
         materialFinish: 'burlap',
         closureType: 'none',
@@ -3024,7 +3024,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.strokeRect(-5.8, -4, 11.6, 10);
       ctx.setLineDash([]);
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -4.4, -1.5, 8.8, 5.0, spec, {
           inkColor: '#451a03',
           goldFoil: false,
@@ -3323,7 +3323,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#15803d',
         labelAccent: '#ca8a04',
         labelPaper: '#f8f5ec',
-        labelStyle: 'none',
+        hasLabel: false,
         labelText: 'ЛУКОШКО',
         materialFinish: 'wicker',
         closureType: 'none',
@@ -3432,7 +3432,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.ellipse(0, -3, 7.45, 2.1, 0, 0.05, Math.PI - 0.05);
       ctx.stroke();
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -3.8, 0.6, 7.6, 4.4, spec, {
           inkColor: '#451a03',
           goldFoil: false,
@@ -3453,7 +3453,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#0284c7',
         labelAccent: '#ca8a04',
         labelPaper: '#f8fafc',
-        labelStyle: 'none',
+        hasLabel: false,
         labelText: 'ФАСОВКА',
         materialFinish: 'transparent',
         closureType: 'wire_twist',
@@ -3555,7 +3555,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         }
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -4.4, -2.5, 8.8, 4.4, spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -3589,7 +3589,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#15803d',
         labelAccent: '#ca8a04',
         labelPaper: '#f8fafc',
-        labelStyle: 'botanical',
+        hasLabel: true,
         labelText: 'МАРКЕТ',
         materialFinish: 'frosted',
         closureType: 'none',
@@ -3631,7 +3631,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         drawPackagingClosureDetail(ctx, -4.0, -3.5, 8.0, spec.closureType, spec.capColor);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -4.2, -0.4, 8.4, 4.8, spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -3687,7 +3687,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: labelRgb ? rgbTupleToCss(labelRgb) : '#f8f5ec',
         labelAccent: labelAccentRgb ? rgbTupleToCss(labelAccentRgb) : '#ca8a04',
         labelPaper: vis.labelPaperColor || '#f8f5ec',
-        labelStyle: labelRgb === null ? 'none' : (vis.labelStyle || 'classic_crest'),
+        hasLabel: labelRgb !== null,
         labelText: vis.labelText || '',
         materialFinish: vis.materialFinish || 'transparent',
         closureType: vis.closureType || 'screw_cap',
@@ -3831,7 +3831,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fill();
 
       // Adaptive studio paper/foil label
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         const lblW = w - 1.4;
         const lblH = Math.max(3.4, bodyH * 0.40);
         const lblY = bodyTop + (bodyH - lblH) * 0.52;
@@ -3950,7 +3950,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: labelRgb ? rgbTupleToCss(labelRgb) : '#eab308',
         labelAccent: labelAccentRgb ? rgbTupleToCss(labelAccentRgb) : '#ca8a04',
         labelPaper: vis.labelPaperColor || '#f8f5ec',
-        labelStyle: labelRgb === null ? 'none' : (vis.labelStyle || 'classic_crest'),
+        hasLabel: labelRgb !== null,
         labelText: vis.labelText || '',
         materialFinish: vis.materialFinish || 'metallic',
         closureType: vis.closureType || 'peel_foil',
@@ -3984,7 +3984,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.restore();
         }
 
-        ctx.strokeStyle = spec.capColor || (spec.labelStyle === 'none' ? '#94a3b8' : spec.labelColor);
+        ctx.strokeStyle = spec.capColor || (!spec.hasLabel ? '#94a3b8' : spec.labelColor);
         ctx.lineWidth = 0.65;
         ctx.stroke();
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
@@ -3994,7 +3994,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.stroke();
 
         if (!spec.isOpen) {
-          if (spec.labelStyle !== 'none') {
+          if (spec.hasLabel) {
             ctx.save();
             ctx.beginPath();
             ctx.arc(0, 1.0, 3.3, 0, Math.PI * 2);
@@ -4107,14 +4107,14 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
 
       // Lithographed or editorial paper label band
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         ctx.save();
         traceCanBody();
         ctx.clip();
 
         const lblTop = isAlu ? topY + 1.8 : topY + h * 0.24;
         const lblH = isAlu ? h - 3.6 : Math.max(3.0, h * 0.50);
-        if (isAlu && spec.labelStyle === 'stripe_modern') {
+        if (isAlu && spec.hasLabel) {
           ctx.fillStyle = spec.labelColor;
           ctx.fillRect(-hw - 1.5, lblTop, w + 3.0, lblH);
           ctx.fillStyle = spec.labelAccent;
@@ -4282,7 +4282,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#78350f',
         labelAccent: '#ca8a04',
         labelPaper: '#f8f5ec',
-        labelStyle: 'kraft_stamp',
+        hasLabel: true,
         labelText: 'МЕШОК',
         materialFinish: 'burlap',
         closureType: 'wire_twist',
@@ -4369,7 +4369,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         drawPackagingClosureDetail(ctx, -hw * 0.45, topY + 0.2, hw * 0.9, spec.closureType, spec.capColor);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -hw * 0.56, topY + (botY - topY) * 0.36, hw * 1.12, 4.4, spec, {
           inkColor: '#451a03',
           goldFoil: false,
@@ -4399,7 +4399,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#f8fafc',
         labelAccent: '#ca8a04',
         labelPaper: '#f8fafc',
-        labelStyle: 'deli_sticker',
+        hasLabel: true,
         labelText: 'КОРОБ',
         materialFinish: 'kraft',
         closureType: 'tuck_flap',
@@ -4491,7 +4491,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.strokeRect(-1.4, topY, 2.8, 5.2);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -hw + 1.2, topY + 3.6, w - 2.4, Math.max(3.2, h * 0.44), spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -4500,6 +4500,146 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           cylindrical: false
         });
       }
+
+      ctx.restore();
+      return true;
+    }
+
+    // ==============================================================
+    // === BABY PUREE SPOUT POUCH (Пауч детского пюре, 90 мл) ===
+    // ==============================================================
+    case 'pouch_baby_puree': {
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#86efac',
+        accent: '#22c55e',
+        labelColor: '#15803d',
+        labelAccent: '#fde047',
+        labelPaper: '#fefce8',
+        hasLabel: true,
+        labelText: 'ПЮРЕ',
+        materialFinish: 'glossy',
+        closureType: 'screw_cap',
+        capColor: '#16a34a',
+        size: 'xs',
+        isOpen: Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened),
+      });
+      const isOpen = spec.isOpen;
+
+      drawShadow(ctx, 6.2, 2.2, 8.2, 0.24);
+      ctx.save();
+
+      const tracePouchBody = () => {
+        ctx.beginPath();
+        ctx.moveTo(-2.4, -4.6);
+        ctx.quadraticCurveTo(-5.8, -3.5, -6.2, 0.2);
+        ctx.lineTo(-5.8, 6.6);
+        ctx.quadraticCurveTo(-5.6, 8.0, -4.1, 8.0);
+        ctx.lineTo(4.1, 8.0);
+        ctx.quadraticCurveTo(5.6, 8.0, 5.8, 6.6);
+        ctx.lineTo(6.2, 0.2);
+        ctx.quadraticCurveTo(5.8, -3.5, 2.4, -4.6);
+        ctx.closePath();
+      };
+
+      tracePouchBody();
+      const bodyGrad = ctx.createLinearGradient(-6.2, 0, 6.2, 0);
+      bodyGrad.addColorStop(0, adjustHex(spec.tint, -0.18));
+      bodyGrad.addColorStop(0.26, adjustHex(spec.tint, 0.14));
+      bodyGrad.addColorStop(0.55, spec.tint);
+      bodyGrad.addColorStop(0.84, adjustHex(spec.tint, -0.06));
+      bodyGrad.addColorStop(1, adjustHex(spec.tint, -0.24));
+      ctx.fillStyle = bodyGrad;
+      ctx.fill();
+
+      ctx.save();
+      tracePouchBody();
+      ctx.clip();
+      ctx.fillStyle = spec.accent;
+      ctx.globalAlpha = 0.28;
+      ctx.fillRect(-6.4, -4.8, 1.35, 13.0);
+      ctx.fillRect(5.05, -4.8, 1.35, 13.0);
+      ctx.fillRect(-6.4, 6.45, 12.8, 1.8);
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(-2.5, 0.2, 1.15, 5.8, -0.08, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = 1;
+      drawAdaptivePackagingLabel(ctx, -4.85, -2.05, 9.7, 7.35, spec);
+      ctx.restore();
+
+      tracePouchBody();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.moveTo(-4.8, -2.8);
+      ctx.lineTo(-4.8, 6.2);
+      ctx.moveTo(4.8, -2.8);
+      ctx.lineTo(4.8, 6.2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(-4.2, 6.6);
+      ctx.quadraticCurveTo(0, 7.45, 4.2, 6.6);
+      ctx.stroke();
+
+      // Spout flange & threaded neck
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.lineWidth = 0.45;
+      ctx.beginPath();
+      ctx.roundRect(-2.6, -5.25, 5.2, 1.15, 0.4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-1.35, -7.25, 2.7, 2.15);
+      ctx.strokeRect(-1.35, -7.25, 2.7, 2.15);
+
+      // Wide ribbed child-safe screw cap (capColor)
+      ctx.save();
+      if (isOpen) {
+        ctx.translate(4.1, -6.2);
+        ctx.rotate(0.55);
+      } else {
+        ctx.translate(0, -8.3);
+      }
+      const capGrad = ctx.createLinearGradient(-2.8, 0, 2.8, 0);
+      capGrad.addColorStop(0, adjustHex(spec.capColor, -0.22));
+      capGrad.addColorStop(0.32, adjustHex(spec.capColor, 0.16));
+      capGrad.addColorStop(0.68, spec.capColor);
+      capGrad.addColorStop(1, adjustHex(spec.capColor, -0.28));
+      ctx.fillStyle = capGrad;
+      ctx.beginPath();
+      ctx.roundRect(-2.75, -1.75, 5.5, 3.05, 0.9);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
+      ctx.lineWidth = 0.45;
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+      ctx.lineWidth = 0.4;
+      for (const rx of [-1.8, -0.9, 0, 0.9, 1.8]) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -1.45);
+        ctx.lineTo(rx, 0.95);
+        ctx.stroke();
+      }
+      ctx.fillStyle = adjustHex(spec.capColor, -0.1);
+      ctx.beginPath();
+      ctx.roundRect(-3.05, 0.85, 6.1, 0.72, 0.32);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.4)';
+      ctx.lineWidth = 0.35;
+      ctx.stroke();
+      ctx.restore();
 
       ctx.restore();
       return true;
@@ -4548,7 +4688,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: labelRgb ? rgbTupleToCss(labelRgb) : '#f8f5ec',
         labelAccent: labelAccentRgb ? rgbTupleToCss(labelAccentRgb) : '#ca8a04',
         labelPaper: vis.labelPaperColor || '#f8f5ec',
-        labelStyle: labelRgb === null ? 'none' : (vis.labelStyle || 'classic_crest'),
+        hasLabel: labelRgb !== null,
         labelText: vis.labelText || '',
         materialFinish: vis.materialFinish || (isSqueeze ? 'matte' : 'transparent'),
         closureType: vis.closureType || 'screw_cap',
@@ -4733,7 +4873,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           liqId &&
             (String(liqId).startsWith('dye_') || liqId === 'botanical_extract' || liqId === 'essential_oil')
         );
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         const lblW = w - 1.2;
         const availH = botY - bodyTopY;
         const lblH = Math.max(3.4, availH * 0.48);
@@ -4807,7 +4947,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: customC || (itemId === 'aerosol_can_small' ? '#ea580c' : '#16a34a'),
         labelAccent: '#0284c7',
         labelPaper: '#ffffff',
-        labelStyle: itemId === 'ampoule_glass_small' ? 'none' : 'pharma_clinical',
+        hasLabel: itemId !== 'ampoule_glass_small',
         labelText: itemId === 'aerosol_can_small' ? 'СПРЕЙ' : 'МАЗЬ',
         materialFinish: itemId === 'ampoule_glass_small' ? 'transparent' : itemId === 'aerosol_can_small' ? 'glossy' : 'foil',
         closureType: itemId === 'ampoule_glass_small' ? 'heat_seal' : itemId === 'aerosol_can_small' ? 'spray_nozzle' : 'screw_cap',
@@ -4845,7 +4985,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.lineTo(4.3, 6.6);
         ctx.closePath();
         ctx.clip();
-        if (spec.labelStyle !== 'none') {
+        if (spec.hasLabel) {
           drawAdaptivePackagingLabel(ctx, -3.7, -2.2, 7.4, 6.2, spec, {
             inkColor: '#0f172a',
             goldFoil: false,
@@ -4923,7 +5063,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           ctx.fillRect(-1.9, 0.8, 3.8, 0.45);
         }
 
-        if (spec.labelStyle !== 'none') {
+        if (spec.hasLabel) {
           drawAdaptivePackagingLabel(ctx, -2.3, 0.6, 4.6, 4.4, spec, {
             inkColor: '#0f172a',
             goldFoil: false,
@@ -4971,7 +5111,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.closePath();
       ctx.fill();
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -3.9, -1.6, 7.8, 6.8, spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -5012,7 +5152,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: item?.fluidStorage?.attributes?.customColor || '#0284c7',
         labelAccent: '#ca8a04',
         labelPaper: '#f8fafc',
-        labelStyle: 'minimal_band',
+        hasLabel: true,
         labelText: 'ЙОГУРТ',
         materialFinish: 'glossy',
         closureType: 'peel_foil',
@@ -5054,7 +5194,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.save();
       traceCup();
       ctx.clip();
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -topW * 0.46, topY + h * 0.30, topW * 0.92, h * 0.48, spec, {
           inkColor: '#1e293b',
           goldFoil: false,
@@ -5126,7 +5266,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: item?.fluidStorage?.attributes?.customColor || '#ea580c',
         labelAccent: '#ca8a04',
         labelPaper: '#fffbeb',
-        labelStyle: 'classic_crest',
+        hasLabel: true,
         labelText: '0.25Л',
         materialFinish: 'glossy',
         closureType: 'peel_foil',
@@ -5160,7 +5300,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
       ctx.fillRect(-3.8, -4.6, 6.4, 0.65);
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -3.4, -2.4, 5.6, 7.6, spec, {
           inkColor: '#1e293b',
           goldFoil: false,
@@ -5200,7 +5340,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: sLiqId === 'detergent' ? (secC || '#0284c7') : customC,
         labelAccent: sLiqId === 'detergent' ? '#38bdf8' : '#ca8a04',
         labelPaper: '#f8fafc',
-        labelStyle: 'minimal_band',
+        hasLabel: true,
         labelText: 'САШЕ',
         materialFinish: 'foil',
         closureType: 'heat_seal',
@@ -5240,7 +5380,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         drawCrimpedSeal(ctx, -4.3, -5.6, 8.6, 1.4, spec.capColor, true, 0.65);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -3.5, -2.8, 7.0, 6.6, spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -5272,7 +5412,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#78350f',
         labelAccent: '#fef3c7',
         labelPaper: '#fef3c7',
-        labelStyle: 'none',
+        hasLabel: false,
         labelText: 'ГОРШОК',
         materialFinish: 'ceramic',
         closureType: 'cork_plug',
@@ -5317,7 +5457,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.lineWidth = 0.35;
       ctx.stroke();
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -4.0, -1.0, 8.0, 4.8, spec, {
           inkColor: '#451a03',
           goldFoil: false,
@@ -5369,7 +5509,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#0284c7',
         labelAccent: '#38bdf8',
         labelPaper: '#ffffff',
-        labelStyle: 'pharma_clinical',
+        hasLabel: true,
         labelText: 'ТАБЛ ×10',
         materialFinish: 'foil',
         closureType: 'peel_foil',
@@ -5403,7 +5543,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.stroke();
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -5.3, -7.3, 10.6, 1.6, spec, {
           inkColor: '#0f172a',
           goldFoil: false,
@@ -5503,7 +5643,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: isQuail ? '#0284c7' : '#b45309',
         labelAccent: '#ca8a04',
         labelPaper: '#fffbeb',
-        labelStyle: 'classic_crest',
+        hasLabel: true,
         labelText: isQuail ? 'ПЕРЕПЕЛ ×18' : 'ЯЙЦА ×10',
         materialFinish: isQuail ? 'transparent' : 'pulp',
         closureType: 'snap_lid',
@@ -5550,7 +5690,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fillRect(-5.0, 4.2, 2.2, 0.9);
         ctx.fillRect(2.8, 4.2, 2.2, 0.9);
 
-        if (spec.labelStyle !== 'none') {
+        if (spec.hasLabel) {
           drawAdaptivePackagingLabel(ctx, -6.2, -3.2, 12.4, 6.4, spec, {
             inkColor: '#1c1917',
             goldFoil: false,
@@ -5608,7 +5748,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#b91c1c',
         labelAccent: '#ca8a04',
         labelPaper: '#fef3c7',
-        labelStyle: 'classic_crest',
+        hasLabel: true,
         labelText: 'WOK BOX',
         materialFinish: 'kraft',
         closureType: 'pagoda_lock',
@@ -5643,7 +5783,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       ctx.lineTo(4.6, 6.8);
       ctx.stroke();
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -4.4, -2.5, 8.8, 6.8, spec, {
           inkColor: '#450a0a',
           goldFoil: true,
@@ -5720,7 +5860,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#991b1b',
         labelAccent: '#ca8a04',
         labelPaper: '#f8fafc',
-        labelStyle: baseIsMesh && !item?.labelStyle && !item?.labelColor ? 'none' : 'deli_sticker',
+        hasLabel: baseIsMesh && !item?.labelColor ? false : true,
         materialFinish: baseIsMesh ? 'burlap' : 'transparent',
         closureType: baseIsMesh ? 'plastic_clip' : 'heat_seal',
         capColor: '#f8fafc',
@@ -5839,7 +5979,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
 
       // Deli butcher sticker + barcode
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -w * 0.55, h * 0.08, w * 1.1, Math.max(3.6, h * 0.28), spec, {
           hasBarcode: true,
           emblem: 'none',
@@ -5860,7 +6000,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#991b1b',
         labelAccent: '#ca8a04',
         labelPaper: '#f8fafc',
-        labelStyle: 'deli_sticker',
+        hasLabel: true,
         materialFinish: 'glossy',
         closureType: 'heat_seal',
         capColor: '#cbd5e1',
@@ -5976,7 +6116,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
 
       // Deli label sticker on tray corner
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, 2.0, 1.2, 5.8, 3.8, spec, {
           hasBarcode: true,
           emblem: 'none',
@@ -5997,7 +6137,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#1e293b',
         labelAccent: '#f59e0b',
         labelPaper: '#f8fafc',
-        labelStyle: 'minimal_band',
+        hasLabel: true,
         materialFinish: 'matte',
         closureType: 'zip_lock',
         capColor: '#cbd5e1',
@@ -6071,7 +6211,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         );
 
         drawPouchCrinkles(ctx, -5.4, -5.0, 10.8, 11.5, 43, 0.2);
-        if (spec.labelStyle !== 'none') {
+        if (spec.hasLabel) {
           drawAdaptivePackagingLabel(ctx, -5.3, 3.8, 10.6, 3.0, spec, {
             hasBarcode: true,
             emblem: 'none',
@@ -6147,7 +6287,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       );
 
       drawPouchCrinkles(ctx, -5.2, -3.0, 10.4, 9.2, 47, 0.22);
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -5.2, 4.0, 10.4, 2.7, spec, {
           hasBarcode: true,
           emblem: 'none',
@@ -6171,7 +6311,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#991b1b',
         labelAccent: '#ca8a04',
         labelPaper: '#fffbeb',
-        labelStyle: 'classic_crest',
+        hasLabel: true,
         materialFinish: baseIsBox ? 'kraft' : 'glossy',
         closureType: baseIsBox ? 'tuck_flap' : 'plastic_clip',
         capColor: '#991b1b',
@@ -6211,7 +6351,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         drawPackagingMaterialFinishOverlay(ctx, -6.4, -7.2, 12.8, 14.4, spec.materialFinish, 0.9);
 
         // Editorial header band with gold trim
-        if (spec.labelStyle !== 'none') {
+        if (spec.hasLabel) {
           drawAdaptivePackagingLabel(ctx, -6.1, -6.9, 12.2, 4.4, spec, {
             goldFoil: true,
             hasBarcode: false,
@@ -6263,7 +6403,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
           '#0f172a'
         );
 
-        if (spec.labelStyle !== 'none') {
+        if (spec.hasLabel) {
           ctx.fillStyle = labelColor;
           ctx.fillRect(-6.1, 5.2, 12.2, 1.7);
           drawMicroBarcode(ctx, 2.0, 5.4, 3.6, 1.25);
@@ -6347,7 +6487,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fill();
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -5.3, -3.5, 10.6, 3.2, spec, {
           goldFoil: true,
           hasBarcode: false,
@@ -6382,7 +6522,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       );
 
       drawPouchCrinkles(ctx, -5.6, -1.5, 11.2, 8.2, 53, 0.22);
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawMicroBarcode(ctx, 1.6, 5.5, 3.4, 1.15);
       }
       ctx.restore();
@@ -6441,7 +6581,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: defaultBand,
         labelAccent: '#eab308',
         labelPaper: '#fffbeb',
-        labelStyle: baseIsBox ? 'botanical' : baseIsPastaBag || baseIsLong ? 'classic_crest' : 'kraft_stamp',
+        hasLabel: true,
         materialFinish: baseIsBox ? 'matte' : 'transparent',
         closureType: baseIsBox ? 'tuck_flap' : baseIsPastaBag || baseIsLong ? 'crimped_seam' : 'heat_seal',
         capColor: defaultBand,
@@ -6759,7 +6899,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         drawCrimpedSeal(ctx, left - 0.15, top + h - 1.15, w + 0.3, 1.15, spec.capColor || bandColor, true, 0.8);
 
         // Center branded wrap-around sleeve label
-        if (spec.labelStyle !== 'none') {
+        if (spec.hasLabel) {
           drawAdaptivePackagingLabel(ctx, left - 0.05, -2.6, w + 0.1, 4.9, spec, {
             goldFoil: true,
             hasBarcode: false,
@@ -6815,7 +6955,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         }
 
         // Top branded header label
-        if (spec.labelStyle !== 'none') {
+        if (spec.hasLabel) {
           drawAdaptivePackagingLabel(ctx, bx + 0.25, by + 0.25, bw * 0.74, 3.4, spec, {
             goldFoil: true,
             hasBarcode: false,
@@ -6843,7 +6983,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         // Side panel detail & micro barcode at bottom
         ctx.fillStyle = hexToRgba(bandColor, 0.18);
         ctx.fillRect(bx + bw * 0.79, by + 1.4, bw * 0.16, 4.5);
-        if (spec.labelStyle !== 'none') {
+        if (spec.hasLabel) {
           drawMicroBarcode(ctx, bx + 1.0, by + bh - 1.85, 3.5, 1.15);
         }
       } else {
@@ -6908,7 +7048,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         drawPackagingMaterialFinishOverlay(ctx, px, py + 1.0, pw, ph - 2.0, spec.materialFinish, 1.35);
 
         // Branded retail label band (upper header for grains, bold middle/top banner for pasta)
-        if (spec.labelStyle !== 'none') {
+        if (spec.hasLabel) {
           drawAdaptivePackagingLabel(ctx, px + 0.5, isPastaBag ? py + 1.7 : py + 1.5, pw - 1.0, 3.3, spec, {
             goldFoil: true,
             hasBarcode: false,
@@ -6942,7 +7082,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: defaultBrand,
         labelAccent: '#f43f5e',
         labelPaper: '#ffffff',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         materialFinish: 'matte',
         closureType: 'tuck_flap',
         capColor: defaultBrand,
@@ -7000,7 +7140,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
 
       // Bold branded header label
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, bx + 0.25, by + 0.25, bw * 0.74, 4.4, spec, {
           hasBarcode: false,
           emblem: 'none',
@@ -7054,7 +7194,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         ctx.fillRect(bx + bw * 0.82, by + 2.4 + (8.8 - fh), 1.1, 0.45);
       }
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawMicroBarcode(ctx, bx + 1.0, by + bh - 1.9, 3.8, 1.1);
       }
       ctx.restore();
@@ -7075,7 +7215,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: defaultBrand,
         labelAccent: '#facc15',
         labelPaper: '#ffffff',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         materialFinish: 'glossy',
         closureType: 'heat_seal',
         capColor: defaultBrand,
@@ -7169,7 +7309,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       );
 
       // Center ribbon badge across window
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, px + 0.6, -1.6, pw - 1.2, 3.6, spec, {
           hasBarcode: false,
           emblem: 'none',
@@ -7196,7 +7336,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#0369a1',
         labelAccent: '#fb7185',
         labelPaper: '#ffffff',
-        labelStyle: 'stripe_modern',
+        hasLabel: true,
         materialFinish: 'glossy',
         closureType: 'screw_cap',
         capColor: defaultCap,
@@ -7266,7 +7406,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       }
 
       // Branded waterproof front label
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -2.9, -1.6, 4.7, 7.8, spec, {
           hasBarcode: true,
           emblem: 'crest',
@@ -7308,7 +7448,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
         labelColor: '#be185d',
         labelAccent: '#fbcfe8',
         labelPaper: '#ffffff',
-        labelStyle: 'minimal_band',
+        hasLabel: true,
         materialFinish: 'glossy',
         closureType: 'screw_cap',
         capColor: defaultCap,
@@ -7363,7 +7503,7 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
       drawPackagingMaterialFinishOverlay(ctx, -4.5, -7.2, 9.0, 15.5, spec.materialFinish, 1.0);
       ctx.restore();
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -3.5, -2.5, 7.0, 7.4, spec, {
           hasBarcode: true,
           emblem: 'leaf',
