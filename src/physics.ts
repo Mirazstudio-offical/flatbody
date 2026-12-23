@@ -213,7 +213,7 @@ function getOrCreateVehicleCollisionRuntime(veh: Vehicle): VehicleCollisionRunti
       crushWallY: veh.y,
       crushNormalX: 1,
       crushNormalY: 0,
-      crushStrikerMass: 12000,
+      crushStrikerMass: 0,
       crushLabel: 'препятствие',
       framePrevAngularVelocity: veh.angularVelocity || 0,
       zoneLastDamageSec: { front: 0, rear: 0, left: 0, right: 0 },
@@ -250,7 +250,7 @@ export function recordVehicleStaticContact(
   pointX: number,
   pointY: number,
   obstacleLabel: string = 'препятствие',
-  wallMass: number = 12000
+  wallMass: number = Infinity
 ): void {
   const len = Math.hypot(nx, ny);
   if (!Number.isFinite(len) || len < 1e-6) return;
@@ -3552,9 +3552,13 @@ export function applyVehicleDamageAndDeformation(
   const impactKmh = impactSpeed * PX_S_TO_SPEED_KMH;
   const scrapeKmh = scrapeSpeed * PX_S_TO_SPEED_KMH;
 
-  const isExtremeStriker = strikerMass >= 40000;
+  const isExtremeStriker = Number.isFinite(strikerMass) && strikerMass >= 40000;
   const isHeavyRigidTrailer = car.type.startsWith('trailer_semi');
-  const isCommercialHeavy = car.type.startsWith('truck_') || car.type === 'bus' || car.type === 'bus_minibus';
+  const isCommercialHeavy =
+    car.type.startsWith('truck_') ||
+    car.type === 'bus' ||
+    car.type === 'bus_minibus' ||
+    car.type === 'delivery_truck';
   const isMachinery = isRoadMachinery(car.type);
 
   if ((isHeavyRigidTrailer || isMachinery || isCommercialHeavy) && impactKmh < 10 && scrapeKmh < 10) {
@@ -3583,8 +3587,8 @@ export function applyVehicleDamageAndDeformation(
     ? (locInX <= 0 ? 'front' : 'rear')
     : 'side';
 
-  // Жёсткость структуры: адаптируется под массу кузова и назначение ТС (грузовики/техника/пикапы жестче, малолитражки податливее).
-  const structureStiffness = calculateStructureStiffness(car);
+  // Жёсткость структуры: учитывает тип ТС, массу и зону удара (рама спереди/сзади жёстче тонкой обшивки бортов).
+  const structureStiffness = calculateStructureStiffness(car, impactZone);
 
   // Уже накопленная глубина в зоне удара: повторный удар продолжает ход по кривой силы
   // (смятый металл не работает заново), см. crushFromEnergy.existingDepthPx.
@@ -3602,7 +3606,7 @@ export function applyVehicleDamageAndDeformation(
     contactWidthPx: effContactWidth,
     structureStiffness,
     intrusionZoneFraction: isExtremeStriker ? 1.0 : 0.70,
-    maxZoneLengthPx: (isMachinery || isHeavyRigidTrailer) ? 3.5 : undefined
+    maxZoneLengthPx: isMachinery ? 3.5 : (isHeavyRigidTrailer ? 9.0 : undefined)
   };
 
   // Глубина деформации по кривой «сила–смятие» (зона → кабина → упор), см. crushFromEnergy.
@@ -10305,6 +10309,7 @@ function accumulateVehicleCrush(
   const elapsed = rt.crushLastUpdateMs > 0 ? Math.max(0, (nowMs - rt.crushLastUpdateMs) * 0.001) : 0;
   if (elapsed > 0.35) {
     rt.crushAccum = 0;
+    rt.crushStrikerMass = 0;
   } else if (elapsed > 0) {
     rt.crushAccum = Math.max(0, rt.crushAccum - elapsed * 8.0);
   }
@@ -10344,6 +10349,7 @@ function accumulateVehicleCrush(
       sound.playCollision(Math.min(0.45, effSpeed / 120), sound.vehicleSoundCoords(veh.x, veh.y, veh));
     }
     rt.crushAccum = 0;
+    rt.crushStrikerMass = 0;
   }
 }
 
@@ -10419,7 +10425,7 @@ function resolveVehicleBuildingCollisions(
     const patch = computeBoxContactPatch(vehicle, bld, col.normalX, col.normalY);
     const contactX = patch.x;
     const contactY = patch.y;
-    recordVehicleStaticContact(vehicle, col.normalX, col.normalY, contactX, contactY, 'здание', 12000);
+    recordVehicleStaticContact(vehicle, col.normalX, col.normalY, contactX, contactY, 'здание', Infinity);
 
     const velDotN = vehicle.vx * col.normalX + vehicle.vy * col.normalY;
     const tx = -col.normalY;
@@ -10514,7 +10520,7 @@ function resolveVehicleBuildingCollisions(
         };
       }
 
-      applyVehicleDamageAndDeformation(vehicle, contactX, contactY, normalImpactSpeed, tangentialSpeed, world, 12000, patch.widthPx < vehicle.width * 0.35, patch.widthPx, false, col.normalX, col.normalY);
+      applyVehicleDamageAndDeformation(vehicle, contactX, contactY, normalImpactSpeed, tangentialSpeed, world, Infinity, patch.widthPx < vehicle.width * 0.35, patch.widthPx, false, col.normalX, col.normalY);
 
       const recheck = checkCarBuildingCollision(vehicle, bld, prevSub?.x, prevSub?.y);
       if (recheck.collided) {
@@ -10593,7 +10599,7 @@ function resolveVehicleBuildingCollisions(
         (!options?.crushDone || !options.crushDone.has(bldKey))
       ) {
         options?.crushDone?.add(bldKey);
-        accumulateVehicleCrush(vehicle, contactX, contactY, contactX, contactY, normalImpactSpeed * 0.65, 12000, 'здание', world, player, patch.widthPx, col.normalX, col.normalY);
+        accumulateVehicleCrush(vehicle, contactX, contactY, contactX, contactY, normalImpactSpeed * 0.65, Infinity, 'здание', world, player, patch.widthPx, col.normalX, col.normalY);
       }
     }
   }
@@ -10609,7 +10615,7 @@ function resolveVehicleBuildingCollisions(
       const patch = computeBoxContactPatch(vehicle, sub, col.normalX, col.normalY);
       const contactX = patch.x;
       const contactY = patch.y;
-      recordVehicleStaticContact(vehicle, col.normalX, col.normalY, contactX, contactY, 'конструкция АЗС', 12000);
+      recordVehicleStaticContact(vehicle, col.normalX, col.normalY, contactX, contactY, 'конструкция АЗС', Infinity);
 
       const stationParts = normalAndTangential(vehicle.vx, vehicle.vy, col.normalX, col.normalY);
       const stationNormalSpeed = stationParts.normalApproach;
@@ -10666,7 +10672,7 @@ function resolveVehicleBuildingCollisions(
         vehicle.x += col.normalX * col.depth;
         vehicle.y += col.normalY * col.depth;
 
-        applyVehicleDamageAndDeformation(vehicle, contactX, contactY, stationNormalSpeed, stationTangentialSpeed, world, 12000, patch.widthPx < 18, patch.widthPx, false, col.normalX, col.normalY);
+        applyVehicleDamageAndDeformation(vehicle, contactX, contactY, stationNormalSpeed, stationTangentialSpeed, world, Infinity, patch.widthPx < 18, patch.widthPx, false, col.normalX, col.normalY);
       } else {
         vehicle.x += col.normalX * (col.depth + 0.03);
         vehicle.y += col.normalY * (col.depth + 0.03);
@@ -10684,7 +10690,7 @@ function resolveVehicleBuildingCollisions(
           (!options?.crushDone || !options.crushDone.has(stKey))
         ) {
           options?.crushDone?.add(stKey);
-          accumulateVehicleCrush(vehicle, contactX, contactY, contactX, contactY, stationNormalSpeed * 0.65, 12000, 'конструкция АЗС', world, player, patch.widthPx, col.normalX, col.normalY);
+          accumulateVehicleCrush(vehicle, contactX, contactY, contactX, contactY, stationNormalSpeed * 0.65, Infinity, 'конструкция АЗС', world, player, patch.widthPx, col.normalX, col.normalY);
         }
       }
     }
@@ -10697,26 +10703,26 @@ function resolveVehicleBuildingCollisions(
   if (vehicle.x < minVehX) {
     vehicle.x = minVehX;
     if (vehicle.vx < 0) vehicle.vx = 0;
-    recordVehicleStaticContact(vehicle, 1, 0, minVehX, vehicle.y, 'граница карты', 12000);
+    recordVehicleStaticContact(vehicle, 1, 0, minVehX, vehicle.y, 'граница карты', Infinity);
     syncVehicleVelocityScalars(vehicle);
     anyCollided = true;
   } else if (vehicle.x > maxVehX) {
     vehicle.x = maxVehX;
     if (vehicle.vx > 0) vehicle.vx = 0;
-    recordVehicleStaticContact(vehicle, -1, 0, maxVehX, vehicle.y, 'граница карты', 12000);
+    recordVehicleStaticContact(vehicle, -1, 0, maxVehX, vehicle.y, 'граница карты', Infinity);
     syncVehicleVelocityScalars(vehicle);
     anyCollided = true;
   }
   if (vehicle.y < minVehY) {
     vehicle.y = minVehY;
     if (vehicle.vy < 0) vehicle.vy = 0;
-    recordVehicleStaticContact(vehicle, 0, 1, vehicle.x, minVehY, 'граница карты', 12000);
+    recordVehicleStaticContact(vehicle, 0, 1, vehicle.x, minVehY, 'граница карты', Infinity);
     syncVehicleVelocityScalars(vehicle);
     anyCollided = true;
   } else if (vehicle.y > maxVehY) {
     vehicle.y = maxVehY;
     if (vehicle.vy > 0) vehicle.vy = 0;
-    recordVehicleStaticContact(vehicle, 0, -1, vehicle.x, maxVehY, 'граница карты', 12000);
+    recordVehicleStaticContact(vehicle, 0, -1, vehicle.x, maxVehY, 'граница карты', Infinity);
     syncVehicleVelocityScalars(vehicle);
     anyCollided = true;
   }
@@ -16993,7 +16999,7 @@ export function stepWorldPropsAndGuardrails(
         };
 
         applyVehicleDamageAndDeformation(
-          veh, contactX, contactY, velIntoNormal * Math.max(0.45, hitbox.resistance), tangentialVel, world, 12000, true, cWidth, false, normX, normY
+          veh, contactX, contactY, velIntoNormal * Math.max(0.45, hitbox.resistance), tangentialVel, world, Infinity, true, cWidth, false, normX, normY
         );
 
         const recheck = checkPropVehicleCollision(prop, veh);
@@ -17062,7 +17068,7 @@ export function stepWorldPropsAndGuardrails(
 
       const damageSpeed = Math.max(absorbedNormalDeltaV * 1.35, velIntoNormal * hitbox.resistance);
       applyVehicleDamageAndDeformation(
-        veh, contactX, contactY, damageSpeed, tangentialVel, world, 12000, true, cWidth, false, normX, normY
+        veh, contactX, contactY, damageSpeed, tangentialVel, world, Infinity, true, cWidth, false, normX, normY
       );
 
       if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {

@@ -626,14 +626,16 @@ export function generateBodyMesh(input: BodyFamilySpec): { def: VehicleNodeBeamD
   const rearCenterId = argExtreme(rearBumperIds, i => xOf(i) + 0.1 * Math.abs(yOf(i)), false);
   const rearRightId = argExtreme(rearBumperIds, i => yOf(i) - 0.01 * xOf(i), true);
   const rearLeftId = argExtreme(rearBumperIds, i => yOf(i) + 0.01 * xOf(i), false);
-  const sideIds = (s: 1 | -1, xs: number[]) => Array.from(new Set(xs.map(x => {
-    const hw = outlineHalfWidthAt(poly, x, s);
-    return findNearest(g, (n, i) => i < S && Math.sign(n.y) === s && n.group !== 'bumper', { x, y: s * hw });
-  }).filter(id => id >= 0)));
-  const L = spec.length;
-  const sideSamples = [spec.xFrontAxle * L, spec.xA * L, spec.xB * L, spec.xC * L, spec.xRearAxle * L];
-  const leftIds = sideIds(-1, sideSamples);
-  const rightIds = sideIds(1, sideSamples);
+  const sideIds = (s: 1 | -1) => {
+    const ids: number[] = [];
+    for (let i = 0; i < S; i++) {
+      const n = g.nodes[i];
+      if (Math.sign(n.y) === s && n.group !== 'bumper') ids.push(i);
+    }
+    return ids;
+  };
+  const leftIds = sideIds(-1);
+  const rightIds = sideIds(1);
 
   const def: VehicleNodeBeamDefinition = {
     presetId: spec.presetId,
