@@ -30,6 +30,7 @@ import {
   buildBroadOverpassQuery,
   convertOsm06ToOverpass,
   isUndergroundOrIndoor,
+  queryOverpassMirrors,
   type OsmGeomPt,
   type OsmRawElement,
 } from './osmFallback';
@@ -383,7 +384,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v18',
+    'osm_v19',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -476,13 +477,6 @@ export async function searchOsmPlaces(query: string): Promise<OsmSearchResult[]>
     type: String(item.type || ''),
   })).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon));
 }
-
-const DIRECT_OVERPASS_MIRRORS = [
-  'https://overpass.openstreetmap.fr/api/interpreter',
-  'https://overpass.osm.ch/api/interpreter',
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-];
 
 interface LatLonBbox {
   south: number;
@@ -597,34 +591,11 @@ async function fetchSingleBboxElements(
   const bbox = `${south},${west},${north},${east}`;
   const query = buildBroadOverpassQuery(bbox);
 
-  let lastErr = 'Не удалось загрузить данные OpenStreetMap.';
-  for (const mirror of DIRECT_OVERPASS_MIRRORS) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15000);
-      const res = await fetch(mirror, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', Accept: 'application/json' },
-        body: `data=${encodeURIComponent(query)}`,
-        signal: controller.signal,
-      }).finally(() => clearTimeout(timer));
-      const text = await res.text();
-      if (!res.ok) {
-        lastErr = `Overpass HTTP ${res.status}`;
-        continue;
-      }
-      if (!text.trimStart().startsWith('{')) {
-        lastErr = 'Сервер Overpass временно перегружен.';
-        continue;
-      }
-      const data = JSON.parse(text) as OverpassResponse;
-      if (data && Array.isArray(data.elements)) {
-        return { elements: data.elements, meta: { source: 'osm' } };
-      }
-    } catch (e: any) {
-      lastErr = e?.name === 'AbortError' ? 'Таймаут Overpass API.' : String(e?.message || e);
-    }
+  const overpass = await queryOverpassMirrors(query, 15000);
+  if ('elements' in overpass) {
+    return { elements: overpass.elements as OverpassElement[], meta: { source: 'osm' } };
   }
+  let lastErr = overpass.error;
 
   // Fallback: official OpenStreetMap 0.6 map API
   try {

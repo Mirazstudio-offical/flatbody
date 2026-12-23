@@ -12,7 +12,7 @@ import {
   type OvertureMapSourceMode,
   type OverpassCompatElement,
 } from './overtureProvider';
-import { buildBroadOverpassQuery, convertOsm06ToOverpass as convertRawOsm06ToOverpass, type OsmRawElement } from './src/osmFallback';
+import { buildBroadOverpassQuery, convertOsm06ToOverpass as convertRawOsm06ToOverpass, queryOverpassMirrors, type OsmRawElement } from './src/osmFallback';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -425,12 +425,6 @@ app.post('/api/traffic/decisions', async (req: Request, res: Response) => {
 
 // --- OpenStreetMap Experimental Map Proxy Routes (No API Key Required) ---
 const OSM_USER_AGENT = 'FlatbodyGame/1.0 (experimental open maps generator)';
-const OVERPASS_MIRRORS = [
-  'https://overpass.openstreetmap.fr/api/interpreter',
-  'https://overpass.osm.ch/api/interpreter',
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-];
 
 interface SimpleCacheEntry<T> {
   expiresAt: number;
@@ -501,46 +495,6 @@ app.get('/api/osm/search', async (req: Request, res: Response) => {
   }
 });
 
-async function queryOverpassMirror(
-  mirror: string,
-  query: string,
-  timeoutMs: number
-): Promise<{ elements: unknown[] } | { retryable: boolean; error: string }> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const upstream = await fetch(mirror, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-        'User-Agent': OSM_USER_AGENT,
-        Accept: 'application/json',
-      },
-      body: `data=${encodeURIComponent(query)}`,
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timer));
-
-    const text = await upstream.text();
-    if (!upstream.ok) {
-      const retryable = upstream.status === 429 || upstream.status === 502 || upstream.status === 503 || upstream.status === 504;
-      return { retryable, error: `Сервер Overpass вернул HTTP ${upstream.status}.` };
-    }
-
-    if (!text.trimStart().startsWith('{')) {
-      return { retryable: true, error: 'Сервер Overpass временно перегружен и вернул не-JSON ответ.' };
-    }
-
-    const json = JSON.parse(text) as { elements?: unknown[] };
-    if (!json || !Array.isArray(json.elements)) {
-      return { retryable: true, error: 'Сервер Overpass вернул пустой или повреждённый ответ.' };
-    }
-    return { elements: json.elements };
-  } catch (err: any) {
-    const isAbort = err?.name === 'AbortError';
-    return { retryable: true, error: isAbort ? 'Таймаут ответа Overpass API.' : String(err?.message || err) };
-  }
-}
-
 function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] {
   return convertRawOsm06ToOverpass(rawElements);
 }
@@ -593,13 +547,9 @@ async function fetchOsmElementsWithFallback(
   east: string,
   north: string
 ): Promise<{ elements: OverpassCompatElement[] } | { error: string }> {
-  let lastError = 'Серверы OpenStreetMap временно перегружены.';
-  for (const mirror of OVERPASS_MIRRORS) {
-    const result = await queryOverpassMirror(mirror, fullQuery, 15000);
-    if ('elements' in result) {
-      return { elements: result.elements as OverpassCompatElement[] };
-    }
-    lastError = result.error;
+  const overpass = await queryOverpassMirrors(fullQuery, 15000, { 'User-Agent': OSM_USER_AGENT });
+  if ('elements' in overpass) {
+    return { elements: overpass.elements as OverpassCompatElement[] };
   }
 
   // Fallback: official OpenStreetMap 0.6 map API (works reliably when Overpass mirrors are overloaded)
@@ -607,7 +557,7 @@ async function fetchOsmElementsWithFallback(
   if ('elements' in osm06) {
     return { elements: osm06.elements as OverpassCompatElement[] };
   }
-  return { error: osm06.error || lastError };
+  return { error: osm06.error || overpass.error };
 }
 
 app.get('/api/osm/map', async (req: Request, res: Response) => {

@@ -133,6 +133,81 @@ export function buildBroadOverpassQuery(bbox: string): string {
 out geom;`;
 }
 
+/**
+ * Только зеркала с данными по всей планете. Региональные (например overpass.osm.ch, там одна Швейцария)
+ * добавлять нельзя: на любую другую область они отвечают HTTP 200 с пустым списком.
+ */
+export const OVERPASS_MIRRORS = [
+  'https://overpass.openstreetmap.fr/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+
+/** Сколько зеркал должны независимо ответить «пусто», чтобы считать область действительно пустой. */
+const EMPTY_CONFIRMATIONS = 2;
+
+/** Разбирает тело ответа Overpass. Ошибка выполнения запроса приходит с HTTP 200 и полем remark. */
+export function parseOverpassBody(text: string): { elements: unknown[] } | { error: string } {
+  if (!text.trimStart().startsWith('{')) {
+    return { error: 'Сервер Overpass временно перегружен и вернул не-JSON ответ.' };
+  }
+  let json: { elements?: unknown[]; remark?: unknown } | null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { error: 'Сервер Overpass вернул повреждённый ответ.' };
+  }
+  if (!json || !Array.isArray(json.elements)) {
+    return { error: 'Сервер Overpass вернул пустой или повреждённый ответ.' };
+  }
+  if (typeof json.remark === 'string' && /runtime error/i.test(json.remark)) {
+    return { error: 'Сервер Overpass не успел обработать запрос и вернул неполные данные.' };
+  }
+  return { elements: json.elements };
+}
+
+/** Опрашивает зеркала по очереди. Пустой ответ одного зеркала не принимается без подтверждения вторым. */
+export async function queryOverpassMirrors(
+  query: string,
+  timeoutMs: number,
+  extraHeaders: Record<string, string> = {}
+): Promise<{ elements: unknown[] } | { error: string }> {
+  let error = 'Серверы OpenStreetMap временно перегружены.';
+  let emptyAnswers = 0;
+  for (const mirror of OVERPASS_MIRRORS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(mirror, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          Accept: 'application/json',
+          ...extraHeaders,
+        },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        error = `Сервер Overpass вернул HTTP ${res.status}.`;
+        continue;
+      }
+      const parsed = parseOverpassBody(await res.text());
+      if ('error' in parsed) {
+        error = parsed.error;
+        continue;
+      }
+      if (parsed.elements.length > 0 || ++emptyAnswers >= EMPTY_CONFIRMATIONS) return parsed;
+    } catch (err) {
+      const e = err as { name?: string; message?: string } | null;
+      error = e?.name === 'AbortError' ? 'Таймаут ответа Overpass API.' : String(e?.message || err);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { error };
+}
+
 function stitchRings(wayRefs: number[], wayNodesMap: Map<number, number[]>): number[][] {
   const segs: number[][] = [];
   for (const wid of wayRefs) {
