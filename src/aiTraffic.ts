@@ -4383,7 +4383,11 @@ export function updateAITraffic(
 
       // If we are extremely close to the fire or near the end of our path, OR if we are blocked/stopped near the fire
       const isNearEnd = car.routeWaypoints && (car.targetWaypointIndex >= car.routeWaypoints.length - 1);
+      // Blocked short of the fire (queue, wreck, dead end): the crew goes the rest of the way on foot
+      car.fireIdleSec = Math.abs(car.speed) < 3 ? (car.fireIdleSec || 0) + dt : 0;
+
       const arrivedAtFire = distToFire < 160 || 
+                           car.fireIdleSec > 12 || 
                            (isNearEnd && distToFire < 450) || 
                            (distToFire < 450 && Math.abs(car.speed) < 3);
 
