@@ -13,9 +13,15 @@ async function car(page, o) {
     const c = window.__cap, w = c.world, p = c.player;
     let v;
     if (o.type) {
-      const before = new Set(w.vehicles.map(v => v.id));
-      c.host.spawnVehicle(o.type, { color: o.color || '#c0392b', x: o.x, y: o.y, angle: o.angle || 0 });
-      v = w.vehicles.find(v => !before.has(v.id));
+      // the game rolls a random gearbox; an automatic spawns in P and stops dead, so roll until it is a manual
+      for (let tries = 0; tries < 60; tries++) {
+        const before = new Set(w.vehicles.map(v => v.id));
+        c.host.spawnVehicle(o.type, { color: o.color || '#c0392b', x: o.x, y: o.y, angle: o.angle || 0 });
+        v = w.vehicles.find(v => !before.has(v.id));
+        if (v.engineState?.transmissionType === 'MANUAL') break;
+        if (tries < 59) w.vehicles.splice(w.vehicles.indexOf(v), 1);
+      }
+      if (v.engineState?.transmissionType !== 'MANUAL') console.warn('no manual gearbox for ' + o.type);
     } else v = w.vehicles.find(v => v.id === p.currentVehicleId) || w.vehicles.find(v => v.isPlayerControlled);
     const old = w.vehicles.find(x => x.id === p.currentVehicleId);
     if (old && old !== v) { old.isPlayerControlled = false; old.isParked = true; old.x = -5000; }
@@ -112,7 +118,11 @@ const want = n => !only.length || only.includes(n);
     // the self-inspection screen is shot in landscape only; the vertical cut crops it
     if (!V) {
       await page.evaluate(() => { document.querySelectorAll('style').forEach(s => { if (s.textContent.includes('#game-container >')) s.remove(); }); });
-      await page.keyboard.press('KeyC'); await run(page, 30);
+      await page.keyboard.press('KeyC');
+      // the screen mounts in real time, the game clock is virtual: wait for it before recording
+      for (let i = 0; i < 100 && !(await page.getByText('ЧТО Я ЧУВСТВУЮ').first().isVisible()); i++) { await L.step(page); await L.sleep(100); }
+      await page.getByText('ЧТО Я ЧУВСТВУЮ').first().waitFor({ timeout: 10000 });
+      await run(page, 30); await L.sleep(1500); await run(page, 10);
       await rec(page, 'body', 60);
     }
     await browser.close();
