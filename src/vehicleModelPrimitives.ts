@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { Vehicle } from './types';
-import { getVehicleTurnSignalDynamicState } from './vehicleHelpers';
+import { getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 
 export type Pt = [number, number];
 export type DeformFn = (x: number, y: number) => [number, number];
@@ -87,16 +87,6 @@ export function colorLuminance(color: string | undefined): number {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 }
 
-export function isReverseActive(car: Vehicle): boolean {
-  if (car.engineState) {
-    if (car.engineState.transmissionType === 'AUTO') {
-      return car.engineState.autoGearMode === 'R';
-    }
-    return car.engineState.currentGear === -1;
-  }
-  return !!car.isReversing;
-}
-
 export interface LiveOpticsState {
   headlightsOn: boolean;
   highBeam: boolean;
@@ -130,7 +120,7 @@ export function getLiveOpticsState(car: Vehicle): LiveOpticsState {
     ? !!(plugConnected && (car.positionLightsOn || car.headlightsOn))
     : !!(car.positionLightsOn || headlightsOn);
   const braking = isTrailer ? !!(plugConnected && car.brakeLightsOn) : !!car.brakeLightsOn;
-  const reversing = isTrailer ? !!(plugConnected && isReverseActive(car)) : isReverseActive(car);
+  const reversing = isTrailer ? !!(plugConnected && isVehicleReverseGearActive(car)) : isVehicleReverseGearActive(car);
   const rearFogOn = isTrailer ? !!(plugConnected && car.rearFogLightsOn) : !!car.rearFogLightsOn;
 
   let leftTurn = 0;

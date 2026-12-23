@@ -1430,4 +1430,13 @@ export function getVehicleHeadlightDynamicState(car: Vehicle, dt: number = 0.016
   };
 }
 
-
+/**
+ * Single source of truth for reverse-gear effects (rear lamps, camera guidelines, trailers).
+ * The lever stays in R or -1 after the driver leaves, so the effects also need a live engine.
+ */
+export function isVehicleReverseGearActive(car: Vehicle): boolean {
+  const eng = car.engineState;
+  if (!eng) return !!car.isReversing;
+  if (!eng.engineRunning || eng.ignition === false) return false;
+  return eng.transmissionType === 'AUTO' ? eng.autoGearMode === 'R' : eng.currentGear === -1;
+}

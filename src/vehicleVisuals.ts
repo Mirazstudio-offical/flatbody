@@ -2,7 +2,7 @@
 import { getLegs, BEAM_REACH_PX } from './craneOutriggers';
 import { isPtoOn } from './ptoSystem';
 import { Vehicle } from './types';
-import { getVehicleOpticsMounts } from './vehicleHelpers';
+import { isVehicleReverseGearActive, getVehicleOpticsMounts } from './vehicleHelpers';
 import {
   resolveVehicleTruckFrameAndBody,
   getTruckFrameAxlePositions,
@@ -804,7 +804,7 @@ export function renderTruckBareFrame(
   // Realistic Platform-Specific Rear Tail Lights & Underrun Bars:
   const isTailOn = car.headlightsOn || car.positionLightsOn;
   const isBraking = car.brakeLightsOn;
-  const isReversing = (car as any).isReversing || (car.speed < -0.1 && (car.engineState?.currentGear ?? 1) === -1);
+  const isReversing = isVehicleReverseGearActive(car);
   const redLight = isBraking ? '#ef4444' : isTailOn ? '#dc2626' : '#7f1d1d';
   const amberLight = '#f59e0b';
   const reverseLight = isReversing ? '#f8fafc' : '#475569';

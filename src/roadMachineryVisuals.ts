@@ -1,17 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { VehicleRenderContext } from './vehicleArchetypes';
 import type { Vehicle } from './types';
-import { getVehicleTurnSignalDynamicState } from './vehicleHelpers';
-
-function isVehicleReverseGearActive(car: Vehicle): boolean {
-  if (car.engineState) {
-    if (car.engineState.transmissionType === 'AUTO') {
-      return car.engineState.autoGearMode === 'R';
-    }
-    return car.engineState.currentGear === -1;
-  }
-  return !!car.isReversing;
-}
+import { getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 
 /**
  * Procedural asphalt aggregate texture (hot bituminous mix with mineral stones)
