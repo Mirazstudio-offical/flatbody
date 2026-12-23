@@ -558,7 +558,7 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
 
           <div className="top">
             <span />
-            <div className="chip"><CarFront width={18} height={18} style={{ color: '#c9922b' }} /><span className="mut" style={{ fontSize: 14 }}>{carLabel}</span></div>
+            {!panel && <div className="chip"><CarFront width={18} height={18} style={{ color: '#c9922b' }} /><span className="mut" style={{ fontSize: 14 }}>{carLabel}</span></div>}
           </div>
 
           {/* ================= WHEEL ================= */}

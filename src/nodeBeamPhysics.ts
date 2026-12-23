@@ -754,7 +754,7 @@ function beginContact(
   if (
     prev &&
     car.activeCrumple && car.activeCrumple.timer > 0 &&
-    prev.dirX * dirX + prev.dirY * dirY > 0.95 &&
+    prev.dirX * dirX + prev.dirY * dirY > 0.90 &&
     Math.abs(prev.lat0 - lat0) < 3.0 &&
     Math.abs(prev.half * 2 - widthPx) < 2.0
   ) {
@@ -762,7 +762,7 @@ function beginContact(
   }
 
   const half = Math.max(1.5, widthPx * 0.5);
-  const reach = Math.max(half * 2.0, car.width * 0.55);
+  const reach = half + Math.max(2.0, Math.min(4.0, half * 0.45));
   const nodes = system.nodes;
 
   // Record pre-impact depth for all nodes to prevent subsequent crashes from popping out old dents
@@ -773,20 +773,32 @@ function beginContact(
   }
 
   let plane0 = Infinity;
-  let depth0 = 0;
-  for (let pass = 0; pass < 2 && !isFinite(plane0); pass++) {
+  for (let pass = 0; pass < 3 && !isFinite(plane0); pass++) {
+    const passReach = pass === 0 ? reach : (pass === 1 ? reach * 1.75 : Infinity);
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       if (n.isFixed) continue;
       const l = -n.x * dirY + n.y * dirX;
-      if (pass === 0 && Math.abs(l - lat0) > reach) continue;
+      if (Math.abs(l - lat0) > passReach) continue;
       const h = n.x * dirX + n.y * dirY;
       if (h < plane0) plane0 = h;
-      const dep = (n.x - n.origX) * dirX + (n.y - n.origY) * dirY;
-      if (dep > depth0) depth0 = dep;
     }
   }
   if (!isFinite(plane0)) plane0 = 0;
+
+  let depth0 = 0;
+  const depthLatReach = half + 2.5;
+  const depthBackReach = plane0 + half + 6.0;
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.isFixed) continue;
+    const l = -n.x * dirY + n.y * dirX;
+    if (Math.abs(l - lat0) > depthLatReach) continue;
+    const h = n.x * dirX + n.y * dirY;
+    if (h > depthBackReach) continue;
+    const dep = (n.x - n.origX) * dirX + (n.y - n.origY) * dirY;
+    if (dep > depth0) depth0 = dep;
+  }
 
   system.contact = { dirX, dirY, plane0, lat0, half, narrow: widthPx < car.width * 0.38, depth0, pen: 0 };
   system.isSleeping = false;
@@ -796,12 +808,19 @@ function beginContact(
 /**
  * Односторонняя связь «препятствие»: универсальный физический профиль контакта.
  * Препятствие описывается непрерывным геометрическим контуром контактной грани шириной 2*half
- * со скруглением кромок R = min(half, 5.0).
+ * со скруглением кромок R = min(half, 4.5).
  * - Узкий столб/дерево (half = 1.5..3.5 px): flatHalf = 0, R = half — чистый цилиндр/окружность.
- * - Широкая стена или бампер (half = 12..50 px): центральная часть плоская, кромки плавно скруглены.
+ * - Широкая стена или бампер (half = 10..25 px): центральная часть плоская, кромки плавно скруглены.
  * Единая физическая модель, не зависящая от типа или названия объекта.
  */
-function enforceContact(system: NodeBeamStructure, pen: number, penRate: number, subDt: number): number {
+function enforceContact(
+  system: NodeBeamStructure,
+  pen: number,
+  penRate: number,
+  subDt: number,
+  halfL: number,
+  halfW: number
+): number {
   const ct = system.contact;
   if (!ct) return 0;
   const nodes = system.nodes;
@@ -809,12 +828,16 @@ function enforceContact(system: NodeBeamStructure, pen: number, penRate: number,
   let reaction = 0;
 
   const planeH = plane0 + pen;
-  const R = Math.max(1.2, Math.min(half, 5.0));
+  const R = Math.max(1.0, Math.min(half, 4.5));
   const flatHalf = Math.max(0, half - R);
+  const maxRestSpan = (Math.abs(dirX) * halfL + Math.abs(dirY) * halfW) * 1.15;
 
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     if (n.isFixed) continue;
+    const restAhead = (n.origX * dirX + n.origY * dirY) - plane0;
+    if (restAhead > maxRestSpan) continue;
+
     const h = n.x * dirX + n.y * dirY;
     const l = -n.x * dirY + n.y * dirX;
 
@@ -822,24 +845,17 @@ function enforceContact(system: NodeBeamStructure, pen: number, penRate: number,
     const dl = l - lCore;
     const absDl = Math.abs(dl);
 
-    if (absDl >= R * 1.5) continue;
+    if (absDl >= R) continue;
 
     let hSurf = planeH;
     let nh = 1.0;
     let nl = 0.0;
 
     if (absDl > 1e-4) {
-      if (absDl < R) {
-        const radTerm = Math.sqrt(Math.max(0, R * R - dl * dl));
-        hSurf = planeH - (R - radTerm);
-        nh = radTerm / R;
-        nl = dl / R;
-      } else {
-        const radTerm = Math.max(0.1, R * 0.3);
-        hSurf = planeH - (R - radTerm);
-        nh = 0.3;
-        nl = Math.sign(dl);
-      }
+      const radTerm = Math.sqrt(Math.max(0, R * R - dl * dl));
+      hSurf = planeH - (R - radTerm);
+      nh = radTerm / R;
+      nl = dl / R;
     }
 
     if (h >= hSurf) continue;
@@ -908,7 +924,10 @@ function integrateStructure(
   // кап всё-таки достигнут, сетка честно симулирует меньше времени за кадр
   // (лёгкое замедление деформации), но не взрывается.
   const neededSubSteps = Math.max(1, Math.ceil(clampedDt / stable));
-  const subSteps = Math.min(MAX_SUBSTEPS, neededSubSteps);
+  let subSteps = Math.min(MAX_SUBSTEPS, neededSubSteps);
+  if (subSteps >= 2 && (subSteps & 1) === 1 && subSteps < MAX_SUBSTEPS) {
+    subSteps++;
+  }
   const subDt = Math.min(stable, clampedDt / subSteps);
   const simulatedDt = Math.max(1e-6, subDt * subSteps);
   const penRate = (pen1 - pen0) / simulatedDt;
@@ -924,6 +943,9 @@ function integrateStructure(
   const beamDirX = new Float64Array(beams.length);
   const beamDirY = new Float64Array(beams.length);
   const beamActive = new Uint8Array(beams.length);
+  const nodeCdtSum = new Float64Array(nodes.length);
+  const nodeDvx = new Float64Array(nodes.length);
+  const nodeDvy = new Float64Array(nodes.length);
 
   const drag = Math.pow(NODE_DRAG_PER_FRAME, subDt * 60);
   const plasticRelax = 1 - Math.exp(-PLASTIC_RATE * subDt);
@@ -938,16 +960,21 @@ function integrateStructure(
   const comY = Number.isFinite(system.comY as number) ? (system.comY as number) : 0;
 
   for (let step = 0; step < subSteps; step++) {
-    // 1. Силы: инерция системы отсчёта кузова при линейном торможении удара.
-    // Автомобильный кузов — пространственный жёсткий монокок, центробежные и кориолисовы
-    // силы от обычного поворота или заноса НЕ деформируют металл наружу (иначе кузов
-    // колыхался и раздувался как желе при любом вращении).
+    // 1. Силы: только плавающий массивный агрегат (двигатель) испытывает инерционное
+    // смещение внутри подрамника при сильном ударе. Внешний листовой металл и двери
+    // приварены к монококу и НЕ должны бросаться в обратную сторону через весь кузов
+    // (иначе при ударе сзади мнется передний капот и наоборот).
+    const engAx = clampFinite(-accelX * 0.35, -3500, 3500);
+    const engAy = clampFinite(-accelY * 0.35, -3500, 3500);
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
-      const ax = -accelX;
-      const ay = -accelY;
-      n.fx = n.mass * ax;
-      n.fy = n.mass * ay;
+      if (n.group === 'engine') {
+        n.fx = n.mass * engAx;
+        n.fy = n.mass * engAy;
+      } else {
+        n.fx = 0;
+        n.fy = 0;
+      }
     }
 
     // 2. Балки: упругость, пластика (только сжатие), разрушение
@@ -990,9 +1017,14 @@ function integrateStructure(
           beam.restLength += shift;
           beam.plasticDeform = (beam.plasticDeform || 0) + shift;
           plasticShiftTotal += Math.abs(shift);
+          const dispA = Math.hypot(nA.x - nA.origX, nA.y - nA.origY);
+          const dispB = Math.hypot(nB.x - nB.origX, nB.y - nB.origY);
+          const dispSum = dispA + dispB;
+          const wA = nA.isFixed ? 0 : (nB.isFixed ? 1 : (dispSum > 0.05 ? Math.max(0.15, Math.min(0.85, dispA / dispSum)) : 0.5));
+          const wB = nB.isFixed ? 0 : (nA.isFixed ? 1 : 1 - wA);
           const strainAdd = (Math.abs(shift) / beam.origLength) * 1.8;
-          nA.plasticStrain = Math.min(4.0, (nA.plasticStrain || 0) + strainAdd);
-          nB.plasticStrain = Math.min(4.0, (nB.plasticStrain || 0) + strainAdd);
+          if (!nA.isFixed) nA.plasticStrain = Math.min(4.0, (nA.plasticStrain || 0) + strainAdd * 2 * wA);
+          if (!nB.isFixed) nB.plasticStrain = Math.min(4.0, (nB.plasticStrain || 0) + strainAdd * 2 * wB);
           delta = curDist - beam.restLength;
         }
       }
@@ -1046,25 +1078,6 @@ function integrateStructure(
       let fxB = fTotal * dirX;
       let fyB = fTotal * dirY;
 
-      // Unconstrained soft-body force transmission (anti-ballooning clamps removed):
-
-      // Эффект Пуассона (сохранение площади/объема): при сильном продольном сжатии лонжеронов и капота
-      // неповреждённый листовой металл крыльев слегка выталкивается наружу, но уже вдавленные внутрь
-      // борта никогда не выталкиваются обратно при повторных ударах.
-      if (delta < -0.20 && Math.abs(dirX) > 0.65) {
-        const compMag = Math.min(22000, Math.abs(fSpring) * 0.12);
-        if (nA.origY > 0.4 && (nA.y - nA.origY) >= -0.35) {
-          fyA += compMag * Math.max(0.15, 1 - (nA.plasticStrain || 0) * 0.35);
-        } else if (nA.origY < -0.4 && (nA.y - nA.origY) <= 0.35) {
-          fyA -= compMag * Math.max(0.15, 1 - (nA.plasticStrain || 0) * 0.35);
-        }
-        if (nB.origY > 0.4 && (nB.y - nB.origY) >= -0.35) {
-          fyB += compMag * Math.max(0.15, 1 - (nB.plasticStrain || 0) * 0.35);
-        } else if (nB.origY < -0.4 && (nB.y - nB.origY) <= 0.35) {
-          fyB -= compMag * Math.max(0.15, 1 - (nB.plasticStrain || 0) * 0.35);
-        }
-      }
-
       nA.fx += fxA;
       nA.fy += fyA;
       nB.fx += fxB;
@@ -1095,10 +1108,19 @@ function integrateStructure(
       node.vy += node.fy * invMass * subDt;
     }
 
-    // 3б. Неявное демпфирование балок на уровне скоростей, последовательно (Гаусс-Зейдель).
-    // Каждая балка гасит относительную скорость её узлов на долю x/(1+x), x = c·dt·(1/mA+1/mB):
-    // при малом x это обычная сила c·vRel, при большом — полное гашение без перелёта. Явный
-    // вариант терял устойчивость уже при c·dt·Σ(1/m) > ~0.6, что и душило шаг интегратора.
+    // 3б. Симметричное (порядко-независимое) неявное демпфирование Якоби на уровне скоростей.
+    // Гасит относительную скорость по всем балкам одновременно, нормируя на суммарную жёсткость
+    // демпферов в каждом узле — поэтому устойчиво при любых c·dt/m и не вносит перекос Л/П.
+    nodeCdtSum.fill(0);
+    nodeDvx.fill(0);
+    nodeDvy.fill(0);
+    for (let bIdx = 0; bIdx < beams.length; bIdx++) {
+      if (!beamActive[bIdx]) continue;
+      const beam = beams[bIdx];
+      const cdt = beam.damp * subDt;
+      nodeCdtSum[beam.nodeA] += cdt;
+      nodeCdtSum[beam.nodeB] += cdt;
+    }
     for (let bIdx = 0; bIdx < beams.length; bIdx++) {
       if (!beamActive[bIdx]) continue;
       const beam = beams[bIdx];
@@ -1106,20 +1128,20 @@ function integrateStructure(
       const nB = nodes[beam.nodeB];
       const invA = nA.isFixed ? 0 : 1 / Math.max(10, nA.mass);
       const invB = nB.isFixed ? 0 : 1 / Math.max(10, nB.mass);
-      const invPair = invA + invB;
-      if (invPair <= 0) continue;
+      if (invA + invB <= 0) continue;
       const dirX = beamDirX[bIdx];
       const dirY = beamDirY[bIdx];
       const vRel = (nB.vx - nA.vx) * dirX + (nB.vy - nA.vy) * dirY;
       const cdt = beam.damp * subDt;
-      const impulse = (cdt * vRel) / (1 + cdt * invPair);
+      const jacobiStiff = nodeCdtSum[beam.nodeA] * invA + nodeCdtSum[beam.nodeB] * invB;
+      const impulse = (cdt * vRel) / (1 + jacobiStiff);
       if (invA > 0) {
-        nA.vx += dirX * impulse * invA;
-        nA.vy += dirY * impulse * invA;
+        nodeDvx[beam.nodeA] += dirX * impulse * invA;
+        nodeDvy[beam.nodeA] += dirY * impulse * invA;
       }
       if (invB > 0) {
-        nB.vx -= dirX * impulse * invB;
-        nB.vy -= dirY * impulse * invB;
+        nodeDvx[beam.nodeB] -= dirX * impulse * invB;
+        nodeDvy[beam.nodeB] -= dirY * impulse * invB;
       }
       // Демпфер на закреплённом узле — тоже нагрузка на жёсткое ядро (как и упругая сила).
       if (nA.isFixed) {
@@ -1136,6 +1158,11 @@ function integrateStructure(
         reactionFy += fy;
         reactionTorque += (nB.origX - comX) * fy - (nB.origY - comY) * fx;
       }
+    }
+    for (let i = 0; i < nodes.length; i++) {
+      if (nodes[i].isFixed) continue;
+      nodes[i].vx += nodeDvx[i];
+      nodes[i].vy += nodeDvy[i];
     }
 
     // 3в. Внутреннее трение материала и перенос позиций
@@ -1167,7 +1194,7 @@ function integrateStructure(
     // 4. Препятствие и упор глубины
     if (system.contact) {
       const pen = pen0 + (pen1 - pen0) * ((step + 1) / subSteps);
-      contactForce += enforceContact(system, pen, penRate, subDt);
+      contactForce += enforceContact(system, pen, penRate, subDt, halfL, halfW);
     }
     enforceCrushLimit(system);
   }
@@ -1508,48 +1535,69 @@ export function syncNodeBeamToVehicle(system: NodeBeamStructure, car: Vehicle, w
   // structure has absorbed; the node mesh is its live shape. Do not let a
   // damped elastic rebound erase damage already recorded by damageModel.ts.
   // Otherwise collisions, component damage and rendering diverge.
+  const cornerInwardDent = (n: BeamNode | undefined, expectSignX: 1 | -1): number => {
+    if (!n) return 0;
+    const ox = finiteOrZero(n.offsetX);
+    const oy = finiteOrZero(n.offsetY);
+    const inwardX = Math.max(0, expectSignX * ox);
+    const inwardY = n.origY < 0 ? Math.max(0, oy) : (n.origY > 0 ? Math.max(0, -oy) : 0);
+    const hasPlastic = (n.plasticStrain || 0) > 0.06;
+    if (!hasPlastic && inwardX <= 0.35 && inwardY <= 0.35) return 0;
+    return Math.hypot(inwardX, inwardY);
+  };
+  const axialCrush = (n: BeamNode | undefined, signX: 1 | -1): number => {
+    if (!n) return 0;
+    const val = Math.max(0, signX * finiteOrZero(n.offsetX));
+    return val > 0.25 || (n.plasticStrain || 0) > 0.04 ? val : 0;
+  };
+  const lateralCrush = (n: BeamNode | undefined, signY: 1 | -1): number => {
+    if (!n) return 0;
+    const val = Math.max(0, signY * finiteOrZero(n.offsetY));
+    return val > 0.25 || (n.plasticStrain || 0) > 0.04 ? val : 0;
+  };
+
   if (tracking?.frontNodeIds && tracking.frontNodeIds.length > 0) {
-    const frontOffsets = tracking.frontNodeIds.map(id => nodes[id] ? -finiteOrZero(nodes[id].offsetX) : 0);
+    const frontOffsets = tracking.frontNodeIds.map(id => axialCrush(nodes[id], -1));
     dmg.frontCrumple = Math.max(finiteOrZero(dmg.frontCrumple), 0, ...frontOffsets);
     const leftCornerNode = nodes[tracking.frontNodeIds[tracking.frontNodeIds.length - 1]];
     const rightCornerNode = nodes[tracking.frontNodeIds[1] ?? tracking.frontNodeIds[0]];
-    dmg.frontLeftDent = Math.max(finiteOrZero(dmg.frontLeftDent), leftCornerNode ? Math.hypot(finiteOrZero(leftCornerNode.offsetX), finiteOrZero(leftCornerNode.offsetY)) : 0);
-    dmg.frontRightDent = Math.max(finiteOrZero(dmg.frontRightDent), rightCornerNode ? Math.hypot(finiteOrZero(rightCornerNode.offsetX), finiteOrZero(rightCornerNode.offsetY)) : 0);
+    dmg.frontLeftDent = Math.max(finiteOrZero(dmg.frontLeftDent), cornerInwardDent(leftCornerNode, -1));
+    dmg.frontRightDent = Math.max(finiteOrZero(dmg.frontRightDent), cornerInwardDent(rightCornerNode, -1));
   } else {
     const frontNode = nodes.reduce((prev, curr) => (curr.origX > prev.origX ? curr : prev), nodes[0]);
-    dmg.frontCrumple = Math.max(finiteOrZero(dmg.frontCrumple), 0, -finiteOrZero(frontNode.offsetX));
-    dmg.frontLeftDent = Math.max(finiteOrZero(dmg.frontLeftDent), Math.hypot(finiteOrZero(frontNode.offsetX), finiteOrZero(frontNode.offsetY)));
+    dmg.frontCrumple = Math.max(finiteOrZero(dmg.frontCrumple), 0, axialCrush(frontNode, -1));
+    dmg.frontLeftDent = Math.max(finiteOrZero(dmg.frontLeftDent), cornerInwardDent(frontNode, -1));
     dmg.frontRightDent = Math.max(finiteOrZero(dmg.frontRightDent), dmg.frontLeftDent);
   }
 
   // Rear crumple:
   if (tracking?.rearNodeIds && tracking.rearNodeIds.length > 0) {
-    const rearOffsets = tracking.rearNodeIds.map(id => nodes[id] ? finiteOrZero(nodes[id].offsetX) : 0);
+    const rearOffsets = tracking.rearNodeIds.map(id => axialCrush(nodes[id], 1));
     dmg.rearCrumple = Math.max(finiteOrZero(dmg.rearCrumple), 0, ...rearOffsets);
     const rearRightNode = nodes[tracking.rearNodeIds[0]];
     const rearLeftNode = nodes[tracking.rearNodeIds[tracking.rearNodeIds.length - 1]];
-    dmg.rearRightDent = Math.max(finiteOrZero(dmg.rearRightDent), rearRightNode ? Math.hypot(finiteOrZero(rearRightNode.offsetX), finiteOrZero(rearRightNode.offsetY)) : 0);
-    dmg.rearLeftDent = Math.max(finiteOrZero(dmg.rearLeftDent), rearLeftNode ? Math.hypot(finiteOrZero(rearLeftNode.offsetX), finiteOrZero(rearLeftNode.offsetY)) : 0);
+    dmg.rearRightDent = Math.max(finiteOrZero(dmg.rearRightDent), cornerInwardDent(rearRightNode, 1));
+    dmg.rearLeftDent = Math.max(finiteOrZero(dmg.rearLeftDent), cornerInwardDent(rearLeftNode, 1));
   } else {
     const rearNode = nodes.reduce((prev, curr) => (curr.origX < prev.origX ? curr : prev), nodes[0]);
-    dmg.rearCrumple = Math.max(finiteOrZero(dmg.rearCrumple), 0, finiteOrZero(rearNode.offsetX));
-    dmg.rearLeftDent = Math.max(finiteOrZero(dmg.rearLeftDent), Math.hypot(finiteOrZero(rearNode.offsetX), finiteOrZero(rearNode.offsetY)));
+    dmg.rearCrumple = Math.max(finiteOrZero(dmg.rearCrumple), 0, axialCrush(rearNode, 1));
+    dmg.rearLeftDent = Math.max(finiteOrZero(dmg.rearLeftDent), cornerInwardDent(rearNode, 1));
     dmg.rearRightDent = Math.max(finiteOrZero(dmg.rearRightDent), dmg.rearLeftDent);
   }
 
   // Side flanks:
   if (tracking?.leftNodeIds && tracking.leftNodeIds.length > 0) {
-    dmg.leftDent = Math.max(finiteOrZero(dmg.leftDent), 0, ...tracking.leftNodeIds.map(id => nodes[id] ? finiteOrZero(nodes[id].offsetY) : 0));
+    dmg.leftDent = Math.max(finiteOrZero(dmg.leftDent), 0, ...tracking.leftNodeIds.map(id => lateralCrush(nodes[id], 1)));
   } else {
     const leftNode = nodes.reduce((prev, curr) => (curr.origY < prev.origY ? curr : prev), nodes[0]);
-    dmg.leftDent = Math.max(finiteOrZero(dmg.leftDent), 0, finiteOrZero(leftNode.offsetY));
+    dmg.leftDent = Math.max(finiteOrZero(dmg.leftDent), 0, lateralCrush(leftNode, 1));
   }
 
   if (tracking?.rightNodeIds && tracking.rightNodeIds.length > 0) {
-    dmg.rightDent = Math.max(finiteOrZero(dmg.rightDent), 0, ...tracking.rightNodeIds.map(id => nodes[id] ? -finiteOrZero(nodes[id].offsetY) : 0));
+    dmg.rightDent = Math.max(finiteOrZero(dmg.rightDent), 0, ...tracking.rightNodeIds.map(id => lateralCrush(nodes[id], -1)));
   } else {
     const rightNode = nodes.reduce((prev, curr) => (curr.origY > prev.origY ? curr : prev), nodes[0]);
-    dmg.rightDent = Math.max(finiteOrZero(dmg.rightDent), 0, -finiteOrZero(rightNode.offsetY));
+    dmg.rightDent = Math.max(finiteOrZero(dmg.rightDent), 0, lateralCrush(rightNode, -1));
   }
 
   // Derive ALL mechanical & structural component damage (engine, transmission, radiator,
@@ -1607,7 +1655,7 @@ export function applyNodeBeamImpact(
   let worldInX = callerInX;
   let worldInY = callerInY;
   const ac = car.activeCrumple;
-  const maxContactMatchDist = Math.max(car.width, car.length) * 0.55;
+  const maxContactMatchDist = Math.min(8.0, Math.max(3.5, Math.min(car.width, car.length) * 0.25));
   const acMatchesContact = Boolean(
     ac &&
     ac.timer > 0 &&
@@ -1615,14 +1663,14 @@ export function applyNodeBeamImpact(
     Number.isFinite(ac.normalY) &&
     Number.isFinite(ac.contactX) &&
     Number.isFinite(ac.contactY) &&
-    (inDist < 1e-3 || (ac.normalX * inWx + ac.normalY * inWy) > 0.15 * inDist) &&
+    (inDist < 1e-3 || (ac.normalX * inWx + ac.normalY * inWy) > 0.10 * inDist) &&
     Math.hypot(ac.contactX - contactX, ac.contactY - contactY) <= maxContactMatchDist &&
-    (ac.normalX * callerInX + ac.normalY * callerInY) > 0.35
+    (ac.normalX * callerInX + ac.normalY * callerInY) > 0.85
   );
   if (acMatchesContact && ac) {
     worldInX = ac.normalX;
     worldInY = ac.normalY;
-  } else if (inDist > 1e-3 && (worldInX * inWx + worldInY * inWy) <= 0.05 * inDist) {
+  } else if (inDist > 1e-3 && (worldInX * inWx + worldInY * inWy) <= -0.25 * inDist) {
     worldInX = inWx / inDist;
     worldInY = inWy / inDist;
   }
@@ -1643,7 +1691,7 @@ export function applyNodeBeamImpact(
         ? Math.max(1.5, Math.min(carWidth, contactWidthPx))
         : (widthPxOrNarrow ? 5.5 : carWidth));
 
-  const spreadRadius = Math.max(4.0, effectiveContactWidth * 0.60);
+  const spreadRadius = Math.max(4.0, effectiveContactWidth * 0.55);
 
   const hasOtherContinuous = Boolean(ac && ac.timer > 0 && !acMatchesContact && system.contact);
   const prevActiveContact = (isContinuousCrush || hasOtherContinuous) ? system.contact : undefined;
@@ -1671,7 +1719,7 @@ export function applyNodeBeamImpact(
       depth: Math.max(curDepth + crushLimitPx * 1.15, cumulativeTarget * 1.05) + 0.6,
       cx: localContactX,
       cy: localContactY,
-      radius: spreadRadius * 2.2
+      radius: spreadRadius * 1.55
     };
   } else {
     system.crushLimit = undefined;
@@ -1681,7 +1729,9 @@ export function applyNodeBeamImpact(
   if (!isContinuousCrush || isCrossSideDuringContinuous) {
     let depth = crushLimitPx !== undefined && crushLimitPx > 0 ? crushLimitPx : 0;
     if (depth <= 0) {
-      const zone = localContactX > halfL * 0.2 ? 'front' : (localContactX < -halfL * 0.25 ? 'rear' : 'side');
+      const zone = Math.abs(localImpulseX) >= Math.abs(localImpulseY) * 0.85
+        ? (localImpulseX < 0 ? 'front' : 'rear')
+        : 'side';
       depth = crushFromEnergy({
         energy: strikeEnergy(car.mass || 1400, strikerMass, normalSpeed),
         zone,
@@ -1747,7 +1797,7 @@ export function warmUpNodeBeamPhysics(): void {
     const scratchWorld = { vehicles: [], props: [], buildings: [], particles: [], stains: [], groundItems: [] } as unknown as GameWorld;
     ensureVehicleNodeBeam(dummy);
     for (let i = 0; i < 3; i++) {
-      applyNodeBeamImpact(dummy, dummy.length / 2, 0, -1, 0, 400, 0, scratchWorld, 1400);
+      applyNodeBeamImpact(dummy, dummy.length / 2, 0, 1, 0, 400, 0, scratchWorld, 1400);
     }
   } catch (err) {
     console.warn('[nodeBeam] warm-up skipped:', err);
@@ -1899,8 +1949,9 @@ export function stepNodeBeamContinuousContact(
       ? (c.targetCrushPx as number)
       : (Number.isFinite(c.crushDepthPx) && (c.crushDepthPx as number) > 0 ? (c.crushDepthPx as number) : 0);
     const rel = Math.max(0, target - ct.depth0);
-    const t = Math.min(1, progress / 0.74);
-    pen1 = Math.max(ct.pen, rel * t * t * (3 - 2 * t));
+    const t = Math.min(1, progress / 0.55);
+    const ease = 1 - (1 - t) * (1 - t);
+    pen1 = Math.max(ct.pen, rel * ease);
   }
   if (!Number.isFinite(pen1)) pen1 = ct.pen;
   if (!Number.isFinite(pen1)) pen1 = 0;

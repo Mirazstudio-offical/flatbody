@@ -187,6 +187,8 @@ interface VehicleCollisionRuntime {
   crushTargetY: number;
   crushWallX: number;
   crushWallY: number;
+  crushNormalX: number;
+  crushNormalY: number;
   crushStrikerMass: number;
   crushLabel: string;
   framePrevAngularVelocity: number;
@@ -209,6 +211,8 @@ function getOrCreateVehicleCollisionRuntime(veh: Vehicle): VehicleCollisionRunti
       crushTargetY: veh.y,
       crushWallX: veh.x,
       crushWallY: veh.y,
+      crushNormalX: 1,
+      crushNormalY: 0,
       crushStrikerMass: 12000,
       crushLabel: 'препятствие',
       framePrevAngularVelocity: veh.angularVelocity || 0,
@@ -2074,7 +2078,7 @@ export function checkVehicleVehicleCollision(
           relSpeedSq > 36 &&
           bestClosing > 1.0 &&
           impactOverlap < 999999 &&
-          impactOverlap <= trueMinOverlap * 2.1 + 1.5;
+          impactOverlap <= trueMinOverlap * 1.18 + 0.35;
 
         const chosenOverlap = useImpactAxis ? impactOverlap : trueMinOverlap;
         const chosenAxisX = useImpactAxis ? impactAxisX : trueMinAxisX;
@@ -2782,18 +2786,21 @@ export function checkPropVehicleCollision(
   if (hitbox.shape === 'circle') {
     const res = checkPedestrianVehicleCollision(prop.x, prop.y, hitbox.radius!, veh);
     if (res.collided) {
-      // Вектор от пропа к машине: машина выталкивается из препятствия, а нормаль удара
-      // (normalAndTangential) указывает на препятствие. Раньше знак был обратным, и
-      // круглые пропы (столбы, фонари) не деформировали машину — она проезжала их насквозь.
+      // Точка контакта должна лежать строго на внешней обшивке машины (res - outN * radius = res + pushDir * radius),
+      // даже если при высокой скорости центр круга оказался глубоко внутри кузова.
       const pushX = prop.x - res.x;
       const pushY = prop.y - res.y;
       const overlap = Math.hypot(pushX, pushY);
+      const radius = hitbox.radius!;
+      const pLen = overlap > 1e-4 ? overlap : 1;
+      const pnx = pushX / pLen;
+      const pny = pushY / pLen;
       return {
         collided: true,
         pushX,
         pushY,
-        contactX: (prop.x + res.x) / 2,
-        contactY: (prop.y + res.y) / 2,
+        contactX: res.x + pnx * radius,
+        contactY: res.y + pny * radius,
         overlap
       };
     }
@@ -2910,7 +2917,7 @@ export function checkPropVehicleCollision(
     }
   }
 
-  const impactAxisComparable = impactOverlap <= minOverlap * 2.4 + 2.0;
+  const impactAxisComparable = impactOverlap <= minOverlap * 1.18 + 0.35;
   const useImpactAxis =
     speedSq > 36 &&
     bestApproach > 1.0 &&
@@ -2922,7 +2929,8 @@ export function checkPropVehicleCollision(
   const normalY = useImpactAxis ? impactAxisY : smallestAxisY;
   minOverlap = useImpactAxis ? impactOverlap : minOverlap;
 
-  // Compute accurate contact point on prop's face overlapping vehicle OBB
+  // Compute accurate contact point from BOTH vehicle corners inside prop AND prop corners inside vehicle OBB,
+  // so small/narrow props hitting mid-door or mid-bumper never get snapped onto an uninvolved vehicle corner.
   let sumCx = 0;
   let sumCy = 0;
   let contactPts = 0;
@@ -2932,11 +2940,27 @@ export function checkPropVehicleCollision(
     const ry = vc.y - prop.y;
     const lx = rx * cosP + ry * sinP;
     const ly = -rx * sinP + ry * cosP;
-    if (Math.abs(lx) <= halfHW + 2.0 && Math.abs(ly) <= halfHH + 2.0) {
+    if (Math.abs(lx) <= halfHW + 1.5 && Math.abs(ly) <= halfHH + 1.5) {
       const clampedLx = Math.max(-halfHW, Math.min(halfHW, lx));
       const clampedLy = Math.max(-halfHH, Math.min(halfHH, ly));
       sumCx += prop.x + cosP * clampedLx - sinP * clampedLy;
       sumCy += prop.y + sinP * clampedLx + cosP * clampedLy;
+      contactPts++;
+    }
+  }
+  const vCos = Math.cos(veh.angle || 0);
+  const vSin = Math.sin(veh.angle || 0);
+  const vHalfL = veh.length * 0.5 + 1.5;
+  const vHalfW = veh.width * 0.5 + 1.5;
+  for (let i = 0; i < propCorners.length; i++) {
+    const pc = propCorners[i];
+    const rx = pc.x - veh.x;
+    const ry = pc.y - veh.y;
+    const vxLoc = rx * vCos + ry * vSin;
+    const vyLoc = -rx * vSin + ry * vCos;
+    if (Math.abs(vxLoc) <= vHalfL && Math.abs(vyLoc) <= vHalfW) {
+      sumCx += pc.x;
+      sumCy += pc.y;
       contactPts++;
     }
   }
@@ -3340,6 +3364,36 @@ function subdivideNodes(car: Vehicle) {
   }
 }
 
+function inferVehicleObstacleOutNormal(
+  car: Vehicle,
+  localX: number,
+  localY: number
+): { x: number; y: number } {
+  const halfL = Math.max(1, car.length * 0.5);
+  const halfW = Math.max(1, car.width * 0.5);
+  const nxRatio = Math.abs(localX) / halfL;
+  const nyRatio = Math.abs(localY) / halfW;
+  let locInX = 0;
+  let locInY = 0;
+  if (nxRatio > 0.78 && nyRatio > 0.78) {
+    locInX = -(Math.sign(localX) || 1);
+    locInY = -(Math.sign(localY) || 1);
+  } else if (nxRatio >= nyRatio) {
+    locInX = -(Math.sign(localX) || 1);
+  } else {
+    locInY = -(Math.sign(localY) || 1);
+  }
+  const len = Math.hypot(locInX, locInY) || 1;
+  locInX /= len;
+  locInY /= len;
+  const cosA = Math.cos(car.angle || 0);
+  const sinA = Math.sin(car.angle || 0);
+  return {
+    x: locInX * cosA - locInY * sinA,
+    y: locInX * sinA + locInY * cosA
+  };
+}
+
 // --- DYNAMIC DAMAGE & DEFORMATION APPLICATION ---
 export function applyVehicleDamageAndDeformation(
   car: Vehicle,
@@ -3354,7 +3408,10 @@ export function applyVehicleDamageAndDeformation(
   /** Физическая ширина пятна контакта (px), если 8-й аргумент был boolean */
   contactWidthPx?: number,
   /** При длительном сдавливании (зажатие у стены/между авто) порог мягкого бампера 18 px/s снижается */
-  allowSustainedCrush: boolean = false
+  allowSustainedCrush: boolean = false,
+  /** Мировая нормаль от препятствия ВНУТРЬ кузова (как col.normal / activeCrumple.normal). */
+  impactNormalX?: number,
+  impactNormalY?: number
 ) {
   const effContactWidth: number = typeof contactWidthOrNarrow === 'number'
     ? Math.max(1.5, Math.min(car.width, contactWidthOrNarrow))
@@ -3379,6 +3436,31 @@ export function applyVehicleDamageAndDeformation(
   }
   ensureVehicleFluidTank(car);
 
+  const cosA = Math.cos(car.angle);
+  const sinA = Math.sin(car.angle);
+  const dx = contactX - car.x;
+  const dy = contactY - car.y;
+  const localX = dx * cosA + dy * sinA;  // +halfL = front, -halfL = rear
+  const localY = -dx * sinA + dy * cosA; // -halfW = left, +halfW = right
+
+  const rawNormSq = typeof impactNormalX === 'number' && typeof impactNormalY === 'number' &&
+    Number.isFinite(impactNormalX) && Number.isFinite(impactNormalY)
+    ? (impactNormalX * impactNormalX + impactNormalY * impactNormalY)
+    : 0;
+  let obsOutNx: number;
+  let obsOutNy: number;
+  if (rawNormSq > 1e-6) {
+    const invLen = 1 / Math.sqrt(rawNormSq);
+    obsOutNx = (impactNormalX as number) * invLen;
+    obsOutNy = (impactNormalY as number) * invLen;
+  } else {
+    const inferred = inferVehicleObstacleOutNormal(car, localX, localY);
+    obsOutNx = inferred.x;
+    obsOutNy = inferred.y;
+  }
+  const surfOutNx = -obsOutNx;
+  const surfOutNy = -obsOutNy;
+
   const now = performance.now() / 1000;
 
   // Real-world automobile safety threshold: Modern polyurethane/foam bumpers absorb very gentle nudges
@@ -3386,12 +3468,6 @@ export function applyVehicleDamageAndDeformation(
   const minImpactGate = allowSustainedCrush ? 10 : 18;
   if (impactSpeed < minImpactGate && scrapeSpeed < 18) {
     if (scrapeSpeed > 12 && car.damage.scratches.length < 10) {
-      const dx = contactX - car.x;
-      const dy = contactY - car.y;
-      const cosA = Math.cos(car.angle);
-      const sinA = Math.sin(car.angle);
-      const localX = dx * cosA + dy * sinA;
-      const localY = -dx * sinA + dy * cosA;
       const halfL = car.length / 2;
       const halfW = car.width / 2;
       car.damage.scratches.push({
@@ -3403,12 +3479,11 @@ export function applyVehicleDamageAndDeformation(
       });
     }
     if (scrapeSpeed > 14 && world.particles) {
-      const normDist = Math.hypot(contactX - car.x, contactY - car.y) || 1;
       emitBeamNGCrashParticles(world, {
         contactX,
         contactY,
-        normalX: (contactX - car.x) / normDist,
-        normalY: (contactY - car.y) / normDist,
+        normalX: surfOutNx,
+        normalY: surfOutNy,
         impactSpeed: 0,
         scrapeSpeed,
         vehicleA: car,
@@ -3424,28 +3499,12 @@ export function applyVehicleDamageAndDeformation(
   const halfL = car.length / 2;
   const halfW = car.width / 2;
 
-  // Local coordinates relative to car center & heading
-  const dx = contactX - car.x;
-  const dy = contactY - car.y;
-  const cosA = Math.cos(car.angle);
-  const sinA = Math.sin(car.angle);
-
-  const localX = dx * cosA + dy * sinA;  // +halfL = front, -halfL = rear
-  const localY = -dx * sinA + dy * cosA; // -halfW = left, +halfW = right
-
-  let normX = Math.max(-1, Math.min(1, localX / halfL));
-  const normY = Math.max(-1, Math.min(1, localY / halfW));
-
-  // Safeguard: only remap ambiguous hits genuinely inside the front zone onto front, never clobber mid-body or rear contacts
-  const isForwardMotion = (car.speed || 0) > 8.0;
-  if (isForwardMotion && localX > halfL * 0.35 && Math.abs(normY) < 0.72 && normX < 0.20) {
-    normX = Math.max(0.35, Math.abs(normX));
-  }
-
+  const locInX = obsOutNx * cosA + obsOutNy * sinA;
+  const locInY = -obsOutNx * sinA + obsOutNy * cosA;
   const cooldownZone: 'front' | 'rear' | 'left' | 'right' =
-    Math.abs(normY) > Math.abs(normX) * 1.15 && Math.abs(localX) < halfL * 0.65
-      ? (normY < 0 ? 'left' : 'right')
-      : (normX >= 0 ? 'front' : 'rear');
+    Math.abs(locInY) > Math.abs(locInX) * 1.1
+      ? (locInY < 0 ? 'right' : 'left')
+      : (locInX <= 0 ? 'front' : 'rear');
 
   // Per-zone Damage Cooldown Protection: prevent duplicate micro-scrapes on the same zone,
   // while NEVER dropping genuine opposite-side impacts (wall pinning / two-car sandwich) or sustained crushing!
@@ -3460,12 +3519,11 @@ export function applyVehicleDamageAndDeformation(
   ) {
     // Continuous scraping during cooldown still emits directional sparks
     if (world.particles && scrapeSpeed > 14) {
-      const normDist = Math.hypot(contactX - car.x, contactY - car.y) || 1;
       emitBeamNGCrashParticles(world, {
         contactX,
         contactY,
-        normalX: (contactX - car.x) / normDist,
-        normalY: (contactY - car.y) / normDist,
+        normalX: surfOutNx,
+        normalY: surfOutNy,
         impactSpeed: 0,
         scrapeSpeed,
         vehicleA: car,
@@ -3521,9 +3579,9 @@ export function applyVehicleDamageAndDeformation(
     severity *= 0.15;
   }
 
-  // Направление удара по точке контакта — тот же геометрический тест,
-  // что и в блоках FRONT/REAR/SIDE ниже.
-  const impactZone: ImpactZone = normX > 0.20 ? 'front' : (normX < -0.25 ? 'rear' : 'side');
+  const impactZone: ImpactZone = Math.abs(locInX) >= Math.abs(locInY) * 0.85
+    ? (locInX <= 0 ? 'front' : 'rear')
+    : 'side';
 
   // Жёсткость структуры: адаптируется под массу кузова и назначение ТС (грузовики/техника/пикапы жестче, малолитражки податливее).
   const structureStiffness = calculateStructureStiffness(car);
@@ -3534,7 +3592,7 @@ export function applyVehicleDamageAndDeformation(
     ? dmg.frontCrumple
     : impactZone === 'rear'
       ? dmg.rearCrumple
-      : (normY < 0 ? dmg.leftDent : dmg.rightDent);
+      : (locInY > 0 ? dmg.leftDent : dmg.rightDent);
   const existingZoneDepth = Number.isFinite(existingZoneDepthRaw) ? existingZoneDepthRaw : 0;
 
   const crushZoneParams = {
@@ -3586,13 +3644,12 @@ export function applyVehicleDamageAndDeformation(
 
   // 1. BEAMNG.DRIVE 2D NODE-BEAM PHYSICAL DEFORMATION ENGINE
   if (dmg.deformedVertices && (impactKmh > 5.0 || allowSustainedCrush || isExtremeStriker || scrapeKmh > 10.0)) {
-    const contactDist = Math.hypot(contactX - car.x, contactY - car.y) || 1;
     applyNodeBeamImpact(
       car,
       contactX,
       contactY,
-      (contactX - car.x) / contactDist,
-      (contactY - car.y) / contactDist,
+      surfOutNx,
+      surfOutNy,
       impactSpeed,
       scrapeSpeed,
       world,
@@ -3661,10 +3718,6 @@ export function applyVehicleDamageAndDeformation(
   if (!world.detachedParts) world.detachedParts = [];
 
   // Emit comprehensive BeamNG-grade crash particles (directional sparks, safety glass nuggets, lens fragments, paint flakes, plastic clips, road dust)
-  const normDist = Math.hypot(contactX - car.x, contactY - car.y) || 1;
-  const colNormX = (contactX - car.x) / normDist;
-  const colNormY = (contactY - car.y) / normDist;
-
   const hasWindshieldCrack = !!dmg.windshieldCracked;
   const hasHeadlightBreak = !!(dmg.leftHeadlightBroken || dmg.rightHeadlightBroken);
   const hasTaillightBreak = !!(dmg.leftTaillightBroken || dmg.rightTaillightBroken);
@@ -3673,8 +3726,8 @@ export function applyVehicleDamageAndDeformation(
   emitBeamNGCrashParticles(world, {
     contactX,
     contactY,
-    normalX: colNormX,
-    normalY: colNormY,
+    normalX: surfOutNx,
+    normalY: surfOutNy,
     impactSpeed,
     scrapeSpeed,
     vehicleA: car,
@@ -10242,7 +10295,9 @@ function accumulateVehicleCrush(
   obstacleLabel: string,
   world: GameWorld,
   player?: Player,
-  contactWidthPx?: number
+  contactWidthPx?: number,
+  normalX?: number,
+  normalY?: number
 ): void {
   if (!Number.isFinite(deltaV) || deltaV <= 0.15) return;
   const rt = getOrCreateVehicleCollisionRuntime(veh);
@@ -10259,6 +10314,10 @@ function accumulateVehicleCrush(
   rt.crushTargetY = contactY;
   rt.crushWallX = wallX;
   rt.crushWallY = wallY;
+  if (typeof normalX === 'number' && typeof normalY === 'number' && Number.isFinite(normalX) && Number.isFinite(normalY)) {
+    rt.crushNormalX = normalX;
+    rt.crushNormalY = normalY;
+  }
   rt.crushStrikerMass = Math.max(rt.crushStrikerMass, strikerMass);
   rt.crushLabel = obstacleLabel;
 
@@ -10274,7 +10333,9 @@ function accumulateVehicleCrush(
       rt.crushStrikerMass,
       false,
       contactWidthPx ?? veh.width * 0.85,
-      true
+      true,
+      rt.crushNormalX,
+      rt.crushNormalY
     );
     if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
       registerSoftBodyImpactContext(veh, rt.crushLabel);
@@ -10453,7 +10514,7 @@ function resolveVehicleBuildingCollisions(
         };
       }
 
-      applyVehicleDamageAndDeformation(vehicle, contactX, contactY, normalImpactSpeed, tangentialSpeed, world, 12000, patch.widthPx < vehicle.width * 0.35, patch.widthPx);
+      applyVehicleDamageAndDeformation(vehicle, contactX, contactY, normalImpactSpeed, tangentialSpeed, world, 12000, patch.widthPx < vehicle.width * 0.35, patch.widthPx, false, col.normalX, col.normalY);
 
       const recheck = checkCarBuildingCollision(vehicle, bld, prevSub?.x, prevSub?.y);
       if (recheck.collided) {
@@ -10532,7 +10593,7 @@ function resolveVehicleBuildingCollisions(
         (!options?.crushDone || !options.crushDone.has(bldKey))
       ) {
         options?.crushDone?.add(bldKey);
-        accumulateVehicleCrush(vehicle, contactX, contactY, contactX, contactY, normalImpactSpeed * 0.65, 12000, 'здание', world, player, patch.widthPx);
+        accumulateVehicleCrush(vehicle, contactX, contactY, contactX, contactY, normalImpactSpeed * 0.65, 12000, 'здание', world, player, patch.widthPx, col.normalX, col.normalY);
       }
     }
   }
@@ -10605,7 +10666,7 @@ function resolveVehicleBuildingCollisions(
         vehicle.x += col.normalX * col.depth;
         vehicle.y += col.normalY * col.depth;
 
-        applyVehicleDamageAndDeformation(vehicle, contactX, contactY, stationNormalSpeed, stationTangentialSpeed, world, 12000, patch.widthPx < 18, patch.widthPx);
+        applyVehicleDamageAndDeformation(vehicle, contactX, contactY, stationNormalSpeed, stationTangentialSpeed, world, 12000, patch.widthPx < 18, patch.widthPx, false, col.normalX, col.normalY);
       } else {
         vehicle.x += col.normalX * (col.depth + 0.03);
         vehicle.y += col.normalY * (col.depth + 0.03);
@@ -10623,7 +10684,7 @@ function resolveVehicleBuildingCollisions(
           (!options?.crushDone || !options.crushDone.has(stKey))
         ) {
           options?.crushDone?.add(stKey);
-          accumulateVehicleCrush(vehicle, contactX, contactY, contactX, contactY, stationNormalSpeed * 0.65, 12000, 'конструкция АЗС', world, player, patch.widthPx);
+          accumulateVehicleCrush(vehicle, contactX, contactY, contactX, contactY, stationNormalSpeed * 0.65, 12000, 'конструкция АЗС', world, player, patch.widthPx, col.normalX, col.normalY);
         }
       }
     }
@@ -10855,8 +10916,8 @@ function resolveVehicleVehiclePair(
 
       const scrapeSpeed = vTanSpeed;
       if (impactSpeed > 16) {
-        const crumpleDuration = 0.12 + Math.min(0.20, impactSpeed / 600);
-        if (!vehicle.activeCrumple) {
+        const crumpleDuration = 0.06 + Math.min(0.06, impactSpeed / 900);
+        if (!vehicle.activeCrumple || vehicle.activeCrumple.timer <= 0) {
           vehicle.activeCrumple = {
             timer: crumpleDuration,
             totalDuration: crumpleDuration,
@@ -10871,15 +10932,18 @@ function resolveVehicleVehiclePair(
             contactWidthPx: contactW
           };
         } else {
-          vehicle.activeCrumple.timer = Math.max(vehicle.activeCrumple.timer, crumpleDuration * 0.8);
-          vehicle.activeCrumple.normalX = -col.normalX;
-          vehicle.activeCrumple.normalY = -col.normalY;
-          vehicle.activeCrumple.contactX = col.contactX;
-          vehicle.activeCrumple.contactY = col.contactY;
-          vehicle.activeCrumple.contactWidthPx = contactW;
-          vehicle.activeCrumple.isNarrowImpact = isNarrow;
+          const acDotSelf = vehicle.activeCrumple.normalX * (-col.normalX) + vehicle.activeCrumple.normalY * (-col.normalY);
+          if (acDotSelf > 0.75 && Math.hypot(vehicle.activeCrumple.contactX - col.contactX, vehicle.activeCrumple.contactY - col.contactY) < 10) {
+            vehicle.activeCrumple.timer = Math.max(vehicle.activeCrumple.timer, crumpleDuration * 0.8);
+            vehicle.activeCrumple.normalX = -col.normalX;
+            vehicle.activeCrumple.normalY = -col.normalY;
+            vehicle.activeCrumple.contactX = col.contactX;
+            vehicle.activeCrumple.contactY = col.contactY;
+            vehicle.activeCrumple.contactWidthPx = contactW;
+            vehicle.activeCrumple.isNarrowImpact = isNarrow;
+          }
         }
-        if (!other.activeCrumple) {
+        if (!other.activeCrumple || other.activeCrumple.timer <= 0) {
           other.activeCrumple = {
             timer: crumpleDuration,
             totalDuration: crumpleDuration,
@@ -10894,30 +10958,33 @@ function resolveVehicleVehiclePair(
             contactWidthPx: contactW
           };
         } else {
-          other.activeCrumple.timer = Math.max(other.activeCrumple.timer, crumpleDuration * 0.8);
-          other.activeCrumple.normalX = col.normalX;
-          other.activeCrumple.normalY = col.normalY;
-          other.activeCrumple.contactX = col.contactX;
-          other.activeCrumple.contactY = col.contactY;
-          other.activeCrumple.contactWidthPx = contactW;
-          other.activeCrumple.isNarrowImpact = isNarrow;
+          const acDotOther = other.activeCrumple.normalX * col.normalX + other.activeCrumple.normalY * col.normalY;
+          if (acDotOther > 0.75 && Math.hypot(other.activeCrumple.contactX - col.contactX, other.activeCrumple.contactY - col.contactY) < 10) {
+            other.activeCrumple.timer = Math.max(other.activeCrumple.timer, crumpleDuration * 0.8);
+            other.activeCrumple.normalX = col.normalX;
+            other.activeCrumple.normalY = col.normalY;
+            other.activeCrumple.contactX = col.contactX;
+            other.activeCrumple.contactY = col.contactY;
+            other.activeCrumple.contactWidthPx = contactW;
+            other.activeCrumple.isNarrowImpact = isNarrow;
+          }
         }
       }
 
       const m2ForSelf = bBlock > 0.35 && bWall ? Math.max(m2, bWall.wallMass) : m2;
       const m1ForOther = aBlock > 0.35 && aWall ? Math.max(m1, aWall.wallMass) : m1;
 
-      applyVehicleDamageAndDeformation(vehicle, col.contactX, col.contactY, impactSpeed, scrapeSpeed, world, m2ForSelf, isNarrow, contactW, isPinned);
-      applyVehicleDamageAndDeformation(other, col.contactX, col.contactY, impactSpeed, scrapeSpeed, world, m1ForOther, isNarrow, contactW, isPinned);
+      applyVehicleDamageAndDeformation(vehicle, col.contactX, col.contactY, impactSpeed, scrapeSpeed, world, m2ForSelf, isNarrow, contactW, isPinned, -col.normalX, -col.normalY);
+      applyVehicleDamageAndDeformation(other, col.contactX, col.contactY, impactSpeed, scrapeSpeed, world, m1ForOther, isNarrow, contactW, isPinned, col.normalX, col.normalY);
 
       if (bBlock > 0.35 && bWall && impactSpeed >= 10) {
-        applyVehicleDamageAndDeformation(other, bWall.pointX, bWall.pointY, impactSpeed * bBlock, scrapeSpeed * 0.25, world, bWall.wallMass, false, contactW, true);
+        applyVehicleDamageAndDeformation(other, bWall.pointX, bWall.pointY, impactSpeed * bBlock, scrapeSpeed * 0.25, world, bWall.wallMass, false, contactW, true, bWall.nx, bWall.ny);
         if (player && (other.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === other.id))) {
           registerSoftBodyImpactContext(other, bWall.obstacleLabel);
         }
       }
       if (aBlock > 0.35 && aWall && impactSpeed >= 10) {
-        applyVehicleDamageAndDeformation(vehicle, aWall.pointX, aWall.pointY, impactSpeed * aBlock, scrapeSpeed * 0.25, world, aWall.wallMass, false, contactW, true);
+        applyVehicleDamageAndDeformation(vehicle, aWall.pointX, aWall.pointY, impactSpeed * aBlock, scrapeSpeed * 0.25, world, aWall.wallMass, false, contactW, true, aWall.nx, aWall.ny);
         if (player && (vehicle.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === vehicle.id))) {
           registerSoftBodyImpactContext(vehicle, aWall.obstacleLabel);
         }
@@ -10942,14 +11009,14 @@ function resolveVehicleVehiclePair(
       options?.crushDone?.add(pairKey);
       const dvCrush = Math.max(0, impactSpeed);
       if (bBlock > 0.35 && bWall) {
-        accumulateVehicleCrush(vehicle, col.contactX, col.contactY, bWall.pointX, bWall.pointY, dvCrush * 1.15, Math.max(m2, bWall.wallMass), bWall.obstacleLabel, world, player, contactW);
-        accumulateVehicleCrush(other, col.contactX, col.contactY, bWall.pointX, bWall.pointY, dvCrush * 1.15, m1, 'автомобиль', world, player, contactW);
-        accumulateVehicleCrush(other, bWall.pointX, bWall.pointY, bWall.pointX, bWall.pointY, dvCrush * bBlock * 1.25, bWall.wallMass, bWall.obstacleLabel, world, player, contactW);
+        accumulateVehicleCrush(vehicle, col.contactX, col.contactY, bWall.pointX, bWall.pointY, dvCrush * 1.15, Math.max(m2, bWall.wallMass), bWall.obstacleLabel, world, player, contactW, -col.normalX, -col.normalY);
+        accumulateVehicleCrush(other, col.contactX, col.contactY, bWall.pointX, bWall.pointY, dvCrush * 1.15, m1, 'автомобиль', world, player, contactW, col.normalX, col.normalY);
+        accumulateVehicleCrush(other, bWall.pointX, bWall.pointY, bWall.pointX, bWall.pointY, dvCrush * bBlock * 1.25, bWall.wallMass, bWall.obstacleLabel, world, player, contactW, bWall.nx, bWall.ny);
       }
       if (aBlock > 0.35 && aWall) {
-        accumulateVehicleCrush(other, col.contactX, col.contactY, aWall.pointX, aWall.pointY, dvCrush * 1.15, Math.max(m1, aWall.wallMass), aWall.obstacleLabel, world, player, contactW);
-        accumulateVehicleCrush(vehicle, col.contactX, col.contactY, aWall.pointX, aWall.pointY, dvCrush * 1.15, m2, 'автомобиль', world, player, contactW);
-        accumulateVehicleCrush(vehicle, aWall.pointX, aWall.pointY, aWall.pointX, aWall.pointY, dvCrush * aBlock * 1.25, aWall.wallMass, aWall.obstacleLabel, world, player, contactW);
+        accumulateVehicleCrush(other, col.contactX, col.contactY, aWall.pointX, aWall.pointY, dvCrush * 1.15, Math.max(m1, aWall.wallMass), aWall.obstacleLabel, world, player, contactW, col.normalX, col.normalY);
+        accumulateVehicleCrush(vehicle, col.contactX, col.contactY, aWall.pointX, aWall.pointY, dvCrush * 1.15, m2, 'автомобиль', world, player, contactW, -col.normalX, -col.normalY);
+        accumulateVehicleCrush(vehicle, aWall.pointX, aWall.pointY, aWall.pointX, aWall.pointY, dvCrush * aBlock * 1.25, aWall.wallMass, aWall.obstacleLabel, world, player, contactW, aWall.nx, aWall.ny);
       }
     }
   } else {
@@ -10972,14 +11039,14 @@ function resolveVehicleVehiclePair(
       if (isPinned && options?.allowDamage !== false && (!options?.crushDone || !options.crushDone.has(pairKey))) {
         options?.crushDone?.add(pairKey);
         if (bBlock > 0.35 && bWall) {
-          accumulateVehicleCrush(vehicle, col.contactX, col.contactY, bWall.pointX, bWall.pointY, pushDiff * 1.15, Math.max(m2, bWall.wallMass), bWall.obstacleLabel, world, player, contactW);
-          accumulateVehicleCrush(other, col.contactX, col.contactY, bWall.pointX, bWall.pointY, pushDiff * 1.15, m1, 'автомобиль', world, player, contactW);
-          accumulateVehicleCrush(other, bWall.pointX, bWall.pointY, bWall.pointX, bWall.pointY, pushDiff * bBlock * 1.25, bWall.wallMass, bWall.obstacleLabel, world, player, contactW);
+          accumulateVehicleCrush(vehicle, col.contactX, col.contactY, bWall.pointX, bWall.pointY, pushDiff * 1.15, Math.max(m2, bWall.wallMass), bWall.obstacleLabel, world, player, contactW, -col.normalX, -col.normalY);
+          accumulateVehicleCrush(other, col.contactX, col.contactY, bWall.pointX, bWall.pointY, pushDiff * 1.15, m1, 'автомобиль', world, player, contactW, col.normalX, col.normalY);
+          accumulateVehicleCrush(other, bWall.pointX, bWall.pointY, bWall.pointX, bWall.pointY, pushDiff * bBlock * 1.25, bWall.wallMass, bWall.obstacleLabel, world, player, contactW, bWall.nx, bWall.ny);
         }
         if (aBlock > 0.35 && aWall) {
-          accumulateVehicleCrush(other, col.contactX, col.contactY, aWall.pointX, aWall.pointY, pushDiff * 1.15, Math.max(m1, aWall.wallMass), aWall.obstacleLabel, world, player, contactW);
-          accumulateVehicleCrush(vehicle, col.contactX, col.contactY, aWall.pointX, aWall.pointY, pushDiff * 1.15, m2, 'автомобиль', world, player, contactW);
-          accumulateVehicleCrush(vehicle, aWall.pointX, aWall.pointY, aWall.pointX, aWall.pointY, pushDiff * aBlock * 1.25, aWall.wallMass, aWall.obstacleLabel, world, player, contactW);
+          accumulateVehicleCrush(other, col.contactX, col.contactY, aWall.pointX, aWall.pointY, pushDiff * 1.15, Math.max(m1, aWall.wallMass), aWall.obstacleLabel, world, player, contactW, col.normalX, col.normalY);
+          accumulateVehicleCrush(vehicle, col.contactX, col.contactY, aWall.pointX, aWall.pointY, pushDiff * 1.15, m2, 'автомобиль', world, player, contactW, -col.normalX, -col.normalY);
+          accumulateVehicleCrush(vehicle, aWall.pointX, aWall.pointY, aWall.pointX, aWall.pointY, pushDiff * aBlock * 1.25, aWall.wallMass, aWall.obstacleLabel, world, player, contactW, aWall.nx, aWall.ny);
         }
       }
     }
@@ -16611,7 +16678,7 @@ export function stepWorldPropsAndGuardrails(
           };
 
           applyVehicleDamageAndDeformation(
-            veh, contactX, contactY, poleNormalSpeed, poleTangentialSpeed, world, 14000, true, cWidth
+            veh, contactX, contactY, poleNormalSpeed, poleTangentialSpeed, world, 14000, true, cWidth, false, normX, normY
           );
 
           const recheck = checkPropVehicleCollision(prop, veh);
@@ -16647,7 +16714,7 @@ export function stepWorldPropsAndGuardrails(
           if (poleNormalSpeed > 6.5 && options?.allowDamage !== false && !alreadyDamagedProp) {
             options?.propDamageDone?.add(propHitKey);
             const cWidth = propContactWidthPx(hitbox, prop.angle || 0, normX, normY);
-            accumulateVehicleCrush(veh, contactX, contactY, contactX, contactY, poleNormalSpeed * 0.65, 14000, hitbox.displayNameRu, world, player, cWidth);
+            accumulateVehicleCrush(veh, contactX, contactY, contactX, contactY, poleNormalSpeed * 0.65, 14000, hitbox.displayNameRu, world, player, cWidth, normX, normY);
           }
         }
 
@@ -16736,7 +16803,7 @@ export function stepWorldPropsAndGuardrails(
           if (velIntoNormal > 24 && options?.allowDamage !== false) {
             const effDamageSpeed = velIntoNormal * hitbox.resistance;
             applyVehicleDamageAndDeformation(
-              veh, contactX, contactY, effDamageSpeed, tangentialVel, world, propMass * 3, true, cWidth
+              veh, contactX, contactY, effDamageSpeed, tangentialVel, world, propMass * 3, true, cWidth, false, normX, normY
             );
             sound.playCollision(Math.min(0.85, velIntoNormal / 110), sound.vehicleSoundCoords(prop.x, prop.y, veh));
             if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
@@ -16803,7 +16870,7 @@ export function stepWorldPropsAndGuardrails(
           const effectiveImpactSpeed = Math.max(dvVeh, velIntoNormal * (propMass / (vehMass + propMass)) * 1.35);
           if (effectiveImpactSpeed > 16 && prop.type !== 'cone') {
             applyVehicleDamageAndDeformation(
-              veh, contactX, contactY, effectiveImpactSpeed, tangentialVel, world, propMass * 2.2, true, cWidth
+              veh, contactX, contactY, effectiveImpactSpeed, tangentialVel, world, propMass * 2.2, true, cWidth, false, normX, normY
             );
             sound.playCollision(Math.min(1.0, effectiveImpactSpeed / 95), sound.vehicleSoundCoords(prop.x, prop.y, veh));
             if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
@@ -16926,7 +16993,7 @@ export function stepWorldPropsAndGuardrails(
         };
 
         applyVehicleDamageAndDeformation(
-          veh, contactX, contactY, velIntoNormal * Math.max(0.45, hitbox.resistance), tangentialVel, world, 12000, true, cWidth
+          veh, contactX, contactY, velIntoNormal * Math.max(0.45, hitbox.resistance), tangentialVel, world, 12000, true, cWidth, false, normX, normY
         );
 
         const recheck = checkPropVehicleCollision(prop, veh);
@@ -16995,7 +17062,7 @@ export function stepWorldPropsAndGuardrails(
 
       const damageSpeed = Math.max(absorbedNormalDeltaV * 1.35, velIntoNormal * hitbox.resistance);
       applyVehicleDamageAndDeformation(
-        veh, contactX, contactY, damageSpeed, tangentialVel, world, 12000, true, cWidth
+        veh, contactX, contactY, damageSpeed, tangentialVel, world, 12000, true, cWidth, false, normX, normY
       );
 
       if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {

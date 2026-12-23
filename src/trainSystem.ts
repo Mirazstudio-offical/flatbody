@@ -1537,7 +1537,7 @@ export class TrainSystem {
             }
 
             registerSoftBodyImpactContext(veh, 'поезд на железнодорожном переезде');
-            applyVehicleDamageAndDeformation(veh, contactX, contactY, normalImpactSpeed * 1.2, consist.speed, world, 250000, true);
+            applyVehicleDamageAndDeformation(veh, contactX, contactY, normalImpactSpeed * 1.2, consist.speed, world, 250000, true, undefined, false, col.normalX, col.normalY);
 
             sound.playCollision(Math.min(1.0, normalImpactSpeed / 80), { x: contactX, y: contactY });
             if ((trainCar.hornTimer || 0) <= 0 && normalImpactSpeed > 40) {
