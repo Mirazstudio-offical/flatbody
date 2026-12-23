@@ -260,10 +260,10 @@ export class BirdSystem {
     return SPECIES_PROFILES[species] || SPECIES_PROFILES.sparrow;
   }
 
-  private static playFlapThrottled(nowSec: number) {
-    if (nowSec - this.lastFlapSoundSec > 0.14) {
+  /** Birds take off all over the map, so the flap must be positional; an inaudible one must not use up the throttle. */
+  private static playFlapThrottled(bird: Bird, nowSec: number) {
+    if (nowSec - this.lastFlapSoundSec > 0.14 && sound.playBirdFlap({ x: bird.x, y: bird.y })) {
       this.lastFlapSoundSec = nowSec;
-      sound.playBirdFlap();
     }
   }
 
@@ -486,7 +486,7 @@ export class BirdSystem {
     bird.perchTreeId = undefined;
 
     if (playAudio) {
-      this.playFlapThrottled(nowSec);
+      this.playFlapThrottled(bird, nowSec);
     }
 
     // Social alarm cascade: nearby flockmates react with a biological 40..220ms visual/acoustic reflex delay

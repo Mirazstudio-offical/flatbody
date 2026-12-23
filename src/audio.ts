@@ -3092,14 +3092,15 @@ class SoundEngine {
   }
 
   // --- BIRDS & ANIMALS ---
-  public playBirdFlap(coords?: SpatialCoords) {
-    if (!this.ctx || this.isMuted) return;
+  /** Returns false when nothing was played (muted or out of earshot). */
+  public playBirdFlap(coords: SpatialCoords): boolean {
+    if (!this.ctx || this.isMuted) return false;
     const sp = this.buildSpatialChain(coords, this.ctx.currentTime, 'world', {
       refDistM: 6,
       maxDistM: 45,
       enableDelay: false,
     });
-    if (!sp) return;
+    if (!sp) return false;
     const now = this.ctx.currentTime;
     for (let i = 0; i < 3; i++) {
       const t = now + i * (0.08 + Math.random() * 0.015);
@@ -3107,6 +3108,7 @@ class SoundEngine {
         attack: 0.025,
       });
     }
+    return true;
   }
 
   public playAnimalVocalization(
