@@ -69,7 +69,7 @@ export function drawPaperPackagingItem(
     labelColor: defaultLabel,
     labelAccent: '#d97706',
     labelPaper: '#fefcf5',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'kraft',
     closureType: 'tuck_flap',
     capColor: '#d97706',
@@ -139,7 +139,7 @@ function drawClosedPaperPackaging(
   const bandStart = leftX + 3.2;
   const bandEnd = rightX - 3.0;
 
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     // 2. Printed editorial dairy band draped over top & front faces
     ctx.fillStyle = adjustHex(labelColor, 0.06);
     ctx.beginPath();
@@ -201,7 +201,7 @@ function drawClosedPaperPackaging(
     ctx.fillRect(px, py, 0.28, 0.2);
   }
 
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     ctx.fillStyle = adjustHex(labelColor, -0.08);
     ctx.fillRect(bandStart, topY, bandEnd - bandStart, botY - topY);
     ctx.fillStyle = spec.labelAccent;
@@ -220,7 +220,7 @@ function drawClosedPaperPackaging(
   }
 
   // Portion measuring ticks along lower parchment skirt
-  ctx.fillStyle = hexToRgba(spec.labelStyle !== 'none' ? labelColor : spec.accent, 0.55);
+  ctx.fillStyle = hexToRgba(spec.hasLabel ? labelColor : spec.accent, 0.55);
   for (let mx = leftX + 1.0; mx < bandStart - 0.5; mx += 1.05) {
     ctx.fillRect(mx, botY - 0.9, 0.24, 0.7);
   }
@@ -407,7 +407,7 @@ function drawOpenPaperPackaging(
   ctx.fillStyle = greaseGrad;
   ctx.fillRect(bx1 + 0.3, by1 + 0.3, bx2 - bx1 - 0.6, by2 - by1 - 0.6);
 
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     ctx.fillStyle = hexToRgba(spec.labelColor, 0.85);
     ctx.beginPath();
     ctx.moveTo(-2.4, by2);

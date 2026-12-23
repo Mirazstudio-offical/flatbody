@@ -1307,7 +1307,7 @@ export function drawKitchenwareRedrawItem(
         labelColor: '#9a3412',
         labelAccent: '#fde68a',
         labelPaper: '#fffbeb',
-        labelStyle: 'none',
+        hasLabel: false,
         materialFinish: 'ceramic',
         closureType: 'cork_plug',
         capColor: '#fde68a',
@@ -1388,7 +1388,7 @@ export function drawKitchenwareRedrawItem(
       ctx.fill();
       ctx.restore();
 
-      if (spec.labelStyle !== 'none') {
+      if (spec.hasLabel) {
         drawAdaptivePackagingLabel(ctx, -3.1, 1.7, 6.2, 2.8, spec, {
           cylindrical: true,
           hasBarcode: false,

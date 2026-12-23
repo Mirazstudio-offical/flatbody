@@ -1755,11 +1755,8 @@ export interface MapShopCatalogEntry {
   labelColorNameRu?: string;
   labelAccentColor?: string;
   labelPaperColor?: string;
-  labelStyle?: PackagingLabelStyle;
-  labelStyleNameRu?: string;
   labelText?: string;
   containerTintColor?: string;
-  containerAccentColor?: string;
   packagingSize?: PackagingSize;
   packagingSizeNameRu?: string;
   packagingShape?: PackagingShape;
@@ -2796,16 +2793,6 @@ export type PackagingClosureType =
   | 'crown_cap'
   | 'none';
 
-export type PackagingLabelStyle =
-  | 'classic_crest'
-  | 'minimal_band'
-  | 'kraft_stamp'
-  | 'deli_sticker'
-  | 'pharma_clinical'
-  | 'botanical'
-  | 'stripe_modern'
-  | 'none';
-
 export type ChocolateShape =
   | 'classic_bar'     // Классическая дольчатая плитка
   | 'chunky_bar'      // Объёмный батончик с округлыми сегментами
@@ -3170,8 +3157,6 @@ export interface ContainerVisualAttributes {
   labelAccentRgb?: [number, number, number];
   /** Цвет бумаги/подложки этикетки в hex */
   labelPaperColor?: string;
-  /** Стиль оформления этикетки */
-  labelStyle?: PackagingLabelStyle;
   /** Текст/лейбл на этикетке */
   labelText?: string;
   /** Цвет крышки / пробки в формате RGB [R, G, B] */
@@ -3195,8 +3180,6 @@ export interface UnifiedVisualAttributes {
   tintColor?: string;
   /** Дополнительный акцентный цвет корпуса упаковки в hex/CSS */
   accentColor?: string;
-  /** Дополнительный акцентный цвет шва/деталей корпуса упаковки в hex/CSS */
-  containerAccentColor?: string;
   /** Цвет этикетки в hex/CSS */
   labelColor?: string;
   /** Локализованный цвет этикетки */
@@ -3205,10 +3188,6 @@ export interface UnifiedVisualAttributes {
   labelAccentColor?: string;
   /** Цвет бумаги/фона этикетки в hex/CSS */
   labelPaperColor?: string;
-  /** Стиль этикетки */
-  labelStyle?: PackagingLabelStyle;
-  /** Локализованный стиль этикетки */
-  labelStyleNameRu?: string;
   /** Краткий текст / марка на этикетке */
   labelText?: string;
   /** Фактура материала упаковки */
@@ -3292,13 +3271,10 @@ export interface UnifiedAttributes {
   capColor?: string;
   capColorNameRu?: string;
   containerTintColor?: string;
-  containerAccentColor?: string;
   labelColor?: string;
   labelColorNameRu?: string;
   labelAccentColor?: string;
   labelPaperColor?: string;
-  labelStyle?: PackagingLabelStyle;
-  labelStyleNameRu?: string;
   labelText?: string;
   /** Визуальные атрибуты тары в формате RGB */
   containerVisuals?: ContainerVisualAttributes;
@@ -4245,11 +4221,8 @@ export interface InventoryItem {
   labelColorNameRu?: string;        // Russian display name of label color
   labelAccentColor?: string;        // Secondary label accent color (hex)
   labelPaperColor?: string;         // Label background/paper color (hex)
-  labelStyle?: PackagingLabelStyle; // Graphic label layout style
-  labelStyleNameRu?: string;        // Russian display name of label style
   labelText?: string;               // Printed brand / label mark text
   containerTintColor?: string;      // Package body tint color (hex or CSS color)
-  containerAccentColor?: string;    // Package trim / gusset / seam accent color (hex)
   packagingSize?: PackagingSize;    // Physical form factor size of packaging
   packagingSizeNameRu?: string;     // Russian display name of packaging size tier
   packagingShape?: PackagingShape;  // Physical shape/silhouette of packaging

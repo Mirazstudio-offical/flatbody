@@ -7,8 +7,7 @@ import {
   PackagingSize,
   PackagingShape,
   PackagingMaterialFinish,
-  PackagingClosureType,
-  PackagingLabelStyle
+  PackagingClosureType
 } from './types';
 
 export interface UnifiedFluidMappingEntry {
@@ -25,10 +24,8 @@ export interface UnifiedPackagingMappingEntry {
   labelColor?: string;
   labelAccentColor?: string;
   labelPaperColor?: string;
-  labelStyle?: PackagingLabelStyle;
   labelText?: string;
   containerTintColor?: string;
-  containerAccentColor?: string;
   packagingSize?: PackagingSize;
   packagingShape?: PackagingShape;
   materialFinish?: PackagingMaterialFinish;
@@ -1223,7 +1220,6 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
         closureType: 'crimped_seam',
         labelColor: '#b45309',
         labelAccentColor: '#fbbf24',
-        labelStyle: 'minimal_band',
         labelText: 'ДРОЖЖИ'
       }
     )
@@ -1245,7 +1241,6 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
         materialFinish: 'kraft',
         closureType: 'wire_twist',
         labelColor: '#92400e',
-        labelStyle: 'kraft_stamp',
         labelText: 'МУКА В/С'
       }
     )
@@ -1296,7 +1291,6 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
         closureType: 'heat_seal',
         labelColor: '#ca8a04',
         labelAccentColor: '#fef08a',
-        labelStyle: 'minimal_band',
         labelText: 'КУКУРУЗНАЯ'
       }
     )
@@ -1319,7 +1313,6 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
         closureType: 'heat_seal',
         labelColor: '#0284c7',
         labelAccentColor: '#e0f2fe',
-        labelStyle: 'minimal_band',
         labelText: 'РИСОВАЯ'
       }
     )
@@ -2335,7 +2328,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Приправление фарша, супов, котлет и вторых блюд',
       'Мелкий помол равномерно распределяет остроту по всему объёму блюда',
       '#3f3f46',
-      { culinaryEquivalentId: 'black_pepper_ground', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#27272a', labelStyle: 'botanical', labelText: 'ПЕРЕЦ' }
+      { culinaryEquivalentId: 'black_pepper_ground', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#27272a', labelText: 'ПЕРЕЦ' }
     )
   },
   chili_powder: {
@@ -2349,7 +2342,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Острые супы харчо и том ям, маринады для крылышек, гуляш и соусы',
       'Капсаицин вызывает выброс эндорфинов, разгоняет кровообращение и мгновенно согревает на морозе',
       '#dc2626',
-      { culinaryEquivalentId: 'chili_powder', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#dc2626', labelStyle: 'botanical', labelText: 'ЧИЛИ' }
+      { culinaryEquivalentId: 'chili_powder', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#dc2626', labelText: 'ЧИЛИ' }
     )
   },
   paprika_sweet: {
@@ -2363,7 +2356,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Венгерский гуляш, запечённый картофель, курица гриль, плов и колбасы',
       'Окрашивает бульоны и корочку мяса в аппетитный багряно-золотой цвет и дарит сладковатый аромат костра',
       '#ea580c',
-      { culinaryEquivalentId: 'paprika_sweet', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#ea580c', labelStyle: 'botanical', labelText: 'ПАПРИКА' }
+      { culinaryEquivalentId: 'paprika_sweet', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#ea580c', labelText: 'ПАПРИКА' }
     )
   },
   bay_leaves_dried: {
@@ -2377,7 +2370,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Супы, борщи, пельменный бульон, холодец, тушёнка и все виды маринадов',
       'При нагревании в бульоне лист отдаёт благородный смолисто-камфорный аромат, убирающий посторонние запахи мяса и рыбы',
       '#4d7c0f',
-      { culinaryEquivalentId: 'bay_leaves_dried', packagingSize: 'mini', materialFinish: 'kraft', closureType: 'crimped_seam', labelColor: '#3f6212', labelStyle: 'botanical', labelText: 'ЛАВР' }
+      { culinaryEquivalentId: 'bay_leaves_dried', packagingSize: 'mini', materialFinish: 'kraft', closureType: 'crimped_seam', labelColor: '#3f6212', labelText: 'ЛАВР' }
     )
   },
   cinnamon_powder: {
@@ -2391,7 +2384,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Булочки с корицей, яблочный штрудель, глинтвейн, кофе, каши и восточные мясные блюда',
       'Коричный альдегид создаёт тёплый уютный аромат домашней выпечки и снижает тягу к сладкому',
       '#92400e',
-      { culinaryEquivalentId: 'cinnamon_powder', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#92400e', labelStyle: 'botanical', labelText: 'КОРИЦА' }
+      { culinaryEquivalentId: 'cinnamon_powder', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#92400e', labelText: 'КОРИЦА' }
     )
   },
   cloves_buds_dried: {
@@ -2405,7 +2398,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Маринады для грибов и сельди, глинтвейн, пряники и тушёная баранина',
       'Шляпка бутона содержит до 20% эфирного масла эвгенола, обладающего жгучим пряным ароматом и природным антисептическим действием',
       '#451a03',
-      { culinaryEquivalentId: 'cloves_buds_dried', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#78350f', labelStyle: 'botanical', labelText: 'ГВОЗДИКА' }
+      { culinaryEquivalentId: 'cloves_buds_dried', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#78350f', labelText: 'ГВОЗДИКА' }
     )
   },
   turmeric_powder: {
@@ -2419,7 +2412,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Плов, куриный бульон, карри, рис и соусы',
       'Природный пигмент куркумин окрашивает рис и плов в сияющий золотой цвет и обладает противовоспалительными свойствами',
       '#eab308',
-      { culinaryEquivalentId: 'turmeric_powder', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#ca8a04', labelStyle: 'botanical', labelText: 'КУРКУМА' }
+      { culinaryEquivalentId: 'turmeric_powder', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#ca8a04', labelText: 'КУРКУМА' }
     )
   },
   cardamom_pods_dried: {
@@ -2433,7 +2426,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Кофе по-восточному, пряный чай масала, куличи, пасха и пряники',
       'Коробочка герметично хранит камфорно-цитрусовый аромат семян вплоть до момента раздавливания в ступке',
       '#65a30d',
-      { culinaryEquivalentId: 'cardamom_pods_dried', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#4d7c0f', labelStyle: 'botanical', labelText: 'КАРДАМОН' }
+      { culinaryEquivalentId: 'cardamom_pods_dried', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#4d7c0f', labelText: 'КАРДАМОН' }
     )
   },
   coriander_seeds: {
@@ -2447,7 +2440,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Выпечка бородинского хлеба, маринование шашлыка, моркови по-корейски и посол сала',
       'При созревании семян травяной запах клопов кинзы исчезает, уступая место тёплому древесно-лимонному аромату линалоола',
       '#a16207',
-      { culinaryEquivalentId: 'coriander_seeds', packagingSize: 'mini', materialFinish: 'kraft', closureType: 'crimped_seam', labelColor: '#a16207', labelStyle: 'botanical', labelText: 'КОРИАНДР' }
+      { culinaryEquivalentId: 'coriander_seeds', packagingSize: 'mini', materialFinish: 'kraft', closureType: 'crimped_seam', labelColor: '#a16207', labelText: 'КОРИАНДР' }
     )
   },
   allspice_berries: {
@@ -2461,7 +2454,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Холодец, уха, рассолы для огурцов и грибов, тушёнка и маринады',
       'Сочетает в одной горошине сразу четыре аромата: чёрного перца, гвоздики, мускатного ореха и корицы',
       '#57534e',
-      { culinaryEquivalentId: 'allspice_berries', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#57534e', labelStyle: 'botanical', labelText: 'ДУШИСТЫЙ' }
+      { culinaryEquivalentId: 'allspice_berries', packagingSize: 'mini', materialFinish: 'foil', closureType: 'crimped_seam', labelColor: '#57534e', labelText: 'ДУШИСТЫЙ' }
     )
   },
   shiitake_dried: {
@@ -2475,7 +2468,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Наваристые грибные бульоны, рамен, гречка с грибами и вок (после замачивания)',
       'При сушке в шиитаке образуется гуанилат — вещество, многократно усиливающее грибной аромат и вкус умами при варке',
       '#78350f',
-      { culinaryEquivalentId: 'shiitake_dried', packagingSize: 'xs', materialFinish: 'transparent', closureType: 'zip_lock', labelColor: '#78350f', labelStyle: 'botanical', labelText: 'ШИИТАКЕ' }
+      { culinaryEquivalentId: 'shiitake_dried', packagingSize: 'xs', materialFinish: 'transparent', closureType: 'zip_lock', labelColor: '#78350f', labelText: 'ШИИТАКЕ' }
     )
   },
   wood_ear_mushroom_dried: {
@@ -2489,7 +2482,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Азиатские супы, горячие блюда вок и хрустящие салаты',
       'В тёплой воде сухие пластинки увеличиваются в объёме в 6–8 раз и обретают упругую хрящеватую текстуру',
       '#27272a',
-      { culinaryEquivalentId: 'wood_ear_mushroom_dried', packagingSize: 'xs', materialFinish: 'transparent', closureType: 'zip_lock', labelColor: '#27272a', labelStyle: 'botanical', labelText: 'МУЭР' }
+      { culinaryEquivalentId: 'wood_ear_mushroom_dried', packagingSize: 'xs', materialFinish: 'transparent', closureType: 'zip_lock', labelColor: '#27272a', labelText: 'МУЭР' }
     )
   },
 
@@ -2505,7 +2498,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Безболезненное промывание и обеззараживание открытых ран, ссадин, ожогов и кровотечений',
       'Разрушает клеточные мембраны бактерий, не обжигая живые ткани раны в отличие от спирта',
       '#e0f2fe',
-      { medicalEffectId: 'antiseptic', customEffects: { health: 8 }, packagingSize: 'small', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#0284c7', labelColor: '#0284c7', labelStyle: 'pharma_clinical', labelText: '0.05%' }
+      { medicalEffectId: 'antiseptic', customEffects: { health: 8 }, packagingSize: 'small', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#0284c7', labelColor: '#0284c7', labelText: '0.05%' }
     )
   },
   zelenka: {
@@ -2519,7 +2512,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Прижигание и антисептическая обработка ссадин, порезов и краёв ран',
       'Подсушивает раневую поверхность и уничтожает грамположительные бактерии, оставляя стойкий изумрудный след',
       '#059669',
-      { medicalEffectId: 'zelenka', customEffects: { health: 7 }, packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#047857', labelColor: '#059669', labelStyle: 'pharma_clinical', labelText: '1% БЗ' }
+      { medicalEffectId: 'zelenka', customEffects: { health: 7 }, packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#047857', labelColor: '#059669', labelText: '1% БЗ' }
     )
   },
   iodine: {
@@ -2533,7 +2526,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Обработка краёв ссадин, нанесение разогревающей йодной сетки при ушибах и растяжениях',
       'Молекулярный йод коагулирует белки патогенных микробов и вызывает приток крови к месту ушиба',
       '#78350f',
-      { medicalEffectId: 'iodine', customEffects: { health: 7 }, packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#78350f', labelColor: '#b45309', labelStyle: 'pharma_clinical', labelText: 'ЙОД 5%' }
+      { medicalEffectId: 'iodine', customEffects: { health: 7 }, packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#78350f', labelColor: '#b45309', labelText: 'ЙОД 5%' }
     )
   },
   hydrogen_peroxide: {
@@ -2547,7 +2540,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Первичная механическая очистка загрязнённых ран и остановка капиллярного кровотечения',
       'При контакте с ферментом каталазой крови бурно выделяет атомарный кислород, вспенивая и вымывая грязь и сгустки из раны',
       '#f8fafc',
-      { medicalEffectId: 'hydrogen_peroxide', customEffects: { health: 8 }, packagingSize: 'small', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#2563eb', labelColor: '#2563eb', labelStyle: 'pharma_clinical', labelText: 'H2O2 3%' }
+      { medicalEffectId: 'hydrogen_peroxide', customEffects: { health: 8 }, packagingSize: 'small', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#2563eb', labelColor: '#2563eb', labelText: 'H2O2 3%' }
     )
   },
   valerian_drops: {
@@ -2561,7 +2554,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Снятие паники, нервного тремора, тахикардии и бессонницы после аварий и стресса',
       'Сложные эфиры борнеола и изовалериановой кислоты мягко тормозят возбуждение центральной нервной системы',
       '#92400e',
-      { medicalEffectId: 'valerian_drops', customEffects: { health: 5, sleepiness: 10 }, packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#92400e', labelColor: '#65a30d', labelStyle: 'botanical', labelText: 'ВАЛЕРИАНА' }
+      { medicalEffectId: 'valerian_drops', customEffects: { health: 5, sleepiness: 10 }, packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#92400e', labelColor: '#65a30d', labelText: 'ВАЛЕРИАНА' }
     )
   },
   ammonia_spirit: {
@@ -2575,7 +2568,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Экстренное выведение из обморока, ступора, шока и сильного головокружения',
       'Резкие пары аммиака раздражают рецепторы тройничного нерва в носоглотке, рефлекторно запуская дыхательный и сосудодвигательный центры мозга',
       '#e2e8f0',
-      { medicalEffectId: 'ammonia_spirit', customEffects: { energy: 25, health: 4 }, packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#dc2626', labelColor: '#dc2626', labelStyle: 'pharma_clinical', labelText: 'NH3 10%' }
+      { medicalEffectId: 'ammonia_spirit', customEffects: { energy: 25, health: 4 }, packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#dc2626', labelColor: '#dc2626', labelText: 'NH3 10%' }
     )
   },
   eye_drops: {
@@ -2589,7 +2582,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Снятие рези в глазах от дыма, пыли и усталости',
       'Восстанавливает слёзную плёнку роговицы и ускоряет регенерацию слизистой',
       '#e0f2fe',
-      { medicalEffectId: 'eye_drops', customEffects: { health: 4, energy: 4 }, packagingSize: 'mini', materialFinish: 'glossy', closureType: 'dropper_cap', capColor: '#0ea5e9', labelColor: '#0284c7', labelStyle: 'pharma_clinical', labelText: 'КАПЛИ' }
+      { medicalEffectId: 'eye_drops', customEffects: { health: 4, energy: 4 }, packagingSize: 'mini', materialFinish: 'glossy', closureType: 'dropper_cap', capColor: '#0ea5e9', labelColor: '#0284c7', labelText: 'КАПЛИ' }
     )
   },
   spasatel_ointment: {
@@ -2719,7 +2712,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Приготовление плотного упругого мармелада, бутылочек колы и жевательных червячков',
       'Высокий индекс Bloom обеспечивает эластичность без мутности',
       '#d97706',
-      { culinaryEquivalentId: 'gelatin_beef', customEffects: { hunger: 6 }, packagingSize: 'mini', materialFinish: 'matte', closureType: 'heat_seal', labelColor: '#b45309', labelStyle: 'stripe_modern', labelText: 'ЖЕЛАТИН' }
+      { culinaryEquivalentId: 'gelatin_beef', customEffects: { hunger: 6 }, packagingSize: 'mini', materialFinish: 'matte', closureType: 'heat_seal', labelColor: '#b45309', labelText: 'ЖЕЛАТИН' }
     )
   },
   pectin_apple: {
@@ -2775,7 +2768,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Создание плотной упругой структуры кислых червячков, колечек и лент',
       'Удерживает влагу и не даёт мармеладу высыхать при хранении',
       '#cbd5e1',
-      { culinaryEquivalentId: 'starch_modified', packagingSize: 'mini', materialFinish: 'matte', closureType: 'heat_seal', labelColor: '#475569', labelStyle: 'minimal_band', labelText: 'E1420' }
+      { culinaryEquivalentId: 'starch_modified', packagingSize: 'mini', materialFinish: 'matte', closureType: 'heat_seal', labelColor: '#475569', labelText: 'E1420' }
     )
   },
   starch_corn: {
@@ -2789,7 +2782,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Посыпка форм, отливка мармелада, загущение ягодных пюре и кремов',
       'Нейтральный вкус и шёлковая сухая текстура',
       '#fef08a',
-      { culinaryEquivalentId: 'starch_corn', packagingSize: 'mini', materialFinish: 'matte', closureType: 'heat_seal', labelColor: '#eab308', labelStyle: 'minimal_band', labelText: 'КРАХМАЛ' }
+      { culinaryEquivalentId: 'starch_corn', packagingSize: 'mini', materialFinish: 'matte', closureType: 'heat_seal', labelColor: '#eab308', labelText: 'КРАХМАЛ' }
     )
   },
   glucose_syrup: {
@@ -3083,7 +3076,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Настоящий вкус бутылочек шипучей колы и классической газировки',
       'Содержит природный кофеин и богатый пряно-ореховый букет',
       '#451a03',
-      { culinaryEquivalentId: 'extract_kola_nut', customEffects: { energy: 10 }, packagingSize: 'small', materialFinish: 'glossy', closureType: 'screw_cap', capColor: '#451a03', labelColor: '#78350f', labelStyle: 'classic_crest', labelText: 'КОЛА' }
+      { culinaryEquivalentId: 'extract_kola_nut', customEffects: { energy: 10 }, packagingSize: 'small', materialFinish: 'glossy', closureType: 'screw_cap', capColor: '#451a03', labelColor: '#78350f', labelText: 'КОЛА' }
     )
   },
   extract_vanilla: {
@@ -3097,7 +3090,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Крем-сода, нежные желейные сердечки, зефир и сливочная выпечка',
       'Живой глубокий аромат настоящего ванилина без синтетической резкости',
       '#92400e',
-      { culinaryEquivalentId: 'extract_vanilla', packagingSize: 'mini', materialFinish: 'glossy', closureType: 'dropper_cap', capColor: '#1c1917', labelColor: '#92400e', labelAccentColor: '#fef3c7', labelStyle: 'botanical', labelText: 'ВАНИЛЬ' }
+      { culinaryEquivalentId: 'extract_vanilla', packagingSize: 'mini', materialFinish: 'glossy', closureType: 'dropper_cap', capColor: '#1c1917', labelColor: '#92400e', labelAccentColor: '#fef3c7', labelText: 'ВАНИЛЬ' }
     )
   },
   extract_hibiscus: {
@@ -3111,7 +3104,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Красно-вишнёвый цвет и ягодная кислинка фруктового мармелада',
       'Даёт чистый яркий рубиновый оттенок в паре с концентратом моркови',
       '#9f1239',
-      { culinaryEquivalentId: 'extract_hibiscus', packagingSize: 'small', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#9f1239', labelColor: '#be123c', labelStyle: 'botanical', labelText: 'ГИБИСКУС' }
+      { culinaryEquivalentId: 'extract_hibiscus', packagingSize: 'small', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#9f1239', labelColor: '#be123c', labelText: 'ГИБИСКУС' }
     )
   },
   extract_safflower: {
@@ -3125,7 +3118,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Лимонно-солнечное окрашивание жёлтых мишек, звёздочек и ананасных кубиков',
       'Смешивается со спирулиной для получения насыщенного лаймово-зелёного тона',
       '#eab308',
-      { culinaryEquivalentId: 'extract_safflower', packagingSize: 'small', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#ca8a04', labelColor: '#eab308', labelStyle: 'botanical', labelText: 'САФЛОР' }
+      { culinaryEquivalentId: 'extract_safflower', packagingSize: 'small', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#ca8a04', labelColor: '#eab308', labelText: 'САФЛОР' }
     )
   },
   extract_paprika: {
@@ -3139,7 +3132,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Апельсиново-мандариновый и персиковый цвет фруктового мармелада',
       'Совершенно не острый — только чистый тёплый оранжево-красный оттенок',
       '#ea580c',
-      { culinaryEquivalentId: 'extract_paprika', packagingSize: 'small', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#ea580c', labelColor: '#c2410c', labelStyle: 'botanical', labelText: 'E160c' }
+      { culinaryEquivalentId: 'extract_paprika', packagingSize: 'small', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#ea580c', labelColor: '#c2410c', labelText: 'E160c' }
     )
   },
   concentrate_black_carrot: {
@@ -3153,7 +3146,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Ключевой природный краситель ягодного, ежевичного и цитрусового мармелада',
       'Богат стабильными антоцианами: даёт цвет от мадженты до тёмной вишни',
       '#6b21a8',
-      { culinaryEquivalentId: 'concentrate_black_carrot', packagingSize: 'small', materialFinish: 'glossy', closureType: 'screw_cap', capColor: '#581c87', labelColor: '#6b21a8', labelStyle: 'botanical', labelText: 'МОРКОВЬ' }
+      { culinaryEquivalentId: 'concentrate_black_carrot', packagingSize: 'small', materialFinish: 'glossy', closureType: 'screw_cap', capColor: '#581c87', labelColor: '#6b21a8', labelText: 'МОРКОВЬ' }
     )
   },
   extract_tarragon: {
@@ -3167,7 +3160,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Изумрудные лимонадные бутылочки «Тархун» и пряные десертные сиропы',
       'Тот самый легендарный освежающий вкус газировки тархун',
       '#16a34a',
-      { culinaryEquivalentId: 'extract_tarragon', customEffects: { energy: 4 }, packagingSize: 'small', materialFinish: 'glossy', closureType: 'screw_cap', capColor: '#15803d', labelColor: '#16a34a', labelStyle: 'botanical', labelText: 'ТАРХУН' }
+      { culinaryEquivalentId: 'extract_tarragon', customEffects: { energy: 4 }, packagingSize: 'small', materialFinish: 'glossy', closureType: 'screw_cap', capColor: '#15803d', labelColor: '#16a34a', labelText: 'ТАРХУН' }
     )
   },
   extract_eucalyptus: {
@@ -3181,7 +3174,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Мармеладные сердечки «Мята и Эвкалипт», леденцы для горла и ингаляции',
       'Очищает дыхательные пути и придаёт прохладный хвойный оттенок',
       '#047857',
-      { culinaryEquivalentId: 'extract_eucalyptus', customEffects: { health: 4, energy: 4 }, packagingSize: 'mini', materialFinish: 'glossy', closureType: 'dropper_cap', capColor: '#065f46', labelColor: '#047857', labelStyle: 'pharma_clinical', labelText: 'ЭВКАЛИПТ' }
+      { culinaryEquivalentId: 'extract_eucalyptus', customEffects: { health: 4, energy: 4 }, packagingSize: 'mini', materialFinish: 'glossy', closureType: 'dropper_cap', capColor: '#065f46', labelColor: '#047857', labelText: 'ЭВКАЛИПТ' }
     )
   },
   oil_peppermint: {
@@ -3195,7 +3188,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Ароматизация мятно-эвкалиптового мармелада, шоколада и напитков',
       'Буквально 1–2 капли дают ледяной освежающий мятный удар',
       '#10b981',
-      { culinaryEquivalentId: 'oil_peppermint', packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#047857', labelColor: '#10b981', labelStyle: 'botanical', labelText: 'МЯТА' }
+      { culinaryEquivalentId: 'oil_peppermint', packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#047857', labelColor: '#10b981', labelText: 'МЯТА' }
     )
   },
   oil_spearmint: {
@@ -3209,7 +3202,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Мягкий сладковатый мятный профиль для жвачки и зелёных мармеладных сердец',
       'В отличие от перечной мяты не обжигает — даёт нежную сладкую свежесть',
       '#34d399',
-      { culinaryEquivalentId: 'oil_spearmint', packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#059669', labelColor: '#10b981', labelStyle: 'botanical', labelText: 'КУДРЯВАЯ' }
+      { culinaryEquivalentId: 'oil_spearmint', packagingSize: 'mini', materialFinish: 'matte', closureType: 'dropper_cap', capColor: '#059669', labelColor: '#10b981', labelText: 'КУДРЯВАЯ' }
     )
   },
   hibiscus_dried: {
@@ -3223,7 +3216,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Заваривание рубинового каркаде, окрашивание отваров и фруктового мармелада',
       'Даёт насыщенный кисло-ягодный вкус и глубокий вишнёво-алый настой',
       '#be123c',
-      { culinaryEquivalentId: 'hibiscus_dried', customEffects: { hunger: 2, health: 3 }, packagingSize: 'small', materialFinish: 'kraft', closureType: 'crimped_seam', labelColor: '#be123c', labelStyle: 'botanical', labelText: 'КАРКАДЕ' }
+      { culinaryEquivalentId: 'hibiscus_dried', customEffects: { hunger: 2, health: 3 }, packagingSize: 'small', materialFinish: 'kraft', closureType: 'crimped_seam', labelColor: '#be123c', labelText: 'КАРКАДЕ' }
     )
   },
   safflower_dried: {
@@ -3237,7 +3230,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Натуральное жёлтое окрашивание отваров, плова, напитков и мармелада',
       'Мягкий медово-цветочный аромат и яркий золотой настой без горечи',
       '#f59e0b',
-      { culinaryEquivalentId: 'safflower_dried', customEffects: { hunger: 2, health: 2 }, packagingSize: 'small', materialFinish: 'kraft', closureType: 'crimped_seam', labelColor: '#d97706', labelStyle: 'botanical', labelText: 'САФЛОР' }
+      { culinaryEquivalentId: 'safflower_dried', customEffects: { hunger: 2, health: 2 }, packagingSize: 'small', materialFinish: 'kraft', closureType: 'crimped_seam', labelColor: '#d97706', labelText: 'САФЛОР' }
     )
   },
   // === CLEAN CANONICAL SUBSTANCE IDS (WITHOUT CONTAINER SUFFIXES) & NEW SUBSTANCES ===
@@ -3252,7 +3245,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
       'Глазирование жевательного мармелада, драже и конфет для зеркального блеска и защиты от слипания',
       'Самый тугоплавкий природный пищевой воск (температура плавления 82–86 °C) — не тает в руках',
       '#fde047',
-      { culinaryEquivalentId: 'carnauba_wax', packagingSize: 'xs', materialFinish: 'frosted', closureType: 'zip_lock', labelColor: '#ca8a04', labelStyle: 'minimal_band', labelText: 'ВОСК E903' }
+      { culinaryEquivalentId: 'carnauba_wax', packagingSize: 'xs', materialFinish: 'frosted', closureType: 'zip_lock', labelColor: '#ca8a04', labelText: 'ВОСК E903' }
     )
   },
   olives_green: {
@@ -3516,7 +3509,6 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
         closureType: 'crimped_seam',
         containerTintColor: '#e0f2fe',
         labelColor: '#0284c7',
-        labelStyle: 'stripe_modern',
         labelText: '2-В-1',
         visuals: {
           color: '#f8fafc',
@@ -3546,9 +3538,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
         materialFinish: 'matte',
         closureType: 'tuck_flap',
         containerTintColor: '#eff6ff',
-        containerAccentColor: '#38bdf8',
         labelColor: '#0284c7',
-        labelStyle: 'stripe_modern',
         labelText: 'МОРОЗНЫЙ БРИЗ',
         visuals: {
           color: '#eff6ff',
@@ -3578,9 +3568,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
         materialFinish: 'kraft',
         closureType: 'tuck_flap',
         containerTintColor: '#fef3c7',
-        containerAccentColor: '#84cc16',
         labelColor: '#4d7c0f',
-        labelStyle: 'botanical',
         labelText: 'ЭКО ОРЕХ',
         visuals: {
           color: '#fef3c7',
@@ -3610,9 +3598,7 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
         materialFinish: 'glossy',
         closureType: 'heat_seal',
         containerTintColor: '#fdf2f8',
-        containerAccentColor: '#f472b6',
         labelColor: '#db2777',
-        labelStyle: 'stripe_modern',
         labelText: 'КОЛОР 3КГ',
         visuals: {
           color: '#fdf2f8',
@@ -3644,7 +3630,6 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
         capColor: '#0284c7',
         containerTintColor: '#cffafe',
         labelColor: '#0891b2',
-        labelStyle: 'stripe_modern',
         labelText: 'АКВА ГЕЛЬ',
         visuals: {
           color: '#06b6d4',
@@ -3676,7 +3661,6 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
         capColor: '#7e22ce',
         containerTintColor: '#f3e8ff',
         labelColor: '#9333ea',
-        labelStyle: 'botanical',
         labelText: 'ЛАВАНДА',
         visuals: {
           color: '#c084fc',
@@ -3690,48 +3674,48 @@ export const EXTENDED_LEGACY_CONTAINER_MAP: Record<string, UnifiedFluidMappingEn
 
 export const EXTENDED_ITEM_PACKAGING_MAP: Record<string, UnifiedPackagingMappingEntry> = {
   // === 1. FOREST BERRIES & MUSHROOMS IN UNIFIED WICKER BASKET (ЛУКОШКО) ===
-  berries: { containerId: 'lukoshko_mini', countInside: 16, innerItemId: 'berry_forest_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#be123c', labelStyle: 'kraft_stamp', labelText: 'ЛЕСНЫЕ' },
-  forest_berries: { containerId: 'lukoshko_mini', countInside: 16, innerItemId: 'berry_forest_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#be123c', labelStyle: 'kraft_stamp', labelText: 'ЛЕСНЫЕ' },
-  berries_blueberry: { containerId: 'lukoshko_mini', countInside: 27, innerItemId: 'berry_blueberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#4338ca', labelStyle: 'botanical', labelText: 'ЧЕРНИКА' },
-  berries_lingonberry: { containerId: 'lukoshko_mini', countInside: 27, innerItemId: 'berry_lingonberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#dc2626', labelStyle: 'botanical', labelText: 'БРУСНИКА' },
-  berries_cranberry: { containerId: 'lukoshko_mini', countInside: 21, innerItemId: 'berry_cranberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#991b1b', labelStyle: 'botanical', labelText: 'КЛЮКВА' },
-  berries_raspberry: { containerId: 'lukoshko_mini', countInside: 16, innerItemId: 'berry_raspberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#e11d48', labelStyle: 'botanical', labelText: 'МАЛИНА' },
-  berries_strawberry: { containerId: 'lukoshko_small', countInside: 12, innerItemId: 'berry_strawberry_single', packagingSize: 'small', materialFinish: 'wicker', labelColor: '#dc2626', labelStyle: 'botanical', labelText: 'ЗЕМЛЯНИКА' },
-  berries_blackcurrant: { containerId: 'lukoshko_mini', countInside: 27, innerItemId: 'berry_blackcurrant_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#312e81', labelStyle: 'botanical', labelText: 'СМОРОДИНА' },
-  berries_redcurrant: { containerId: 'lukoshko_mini', countInside: 42, innerItemId: 'berry_redcurrant_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#b91c1c', labelStyle: 'botanical', labelText: 'СМОРОДИНА' },
-  berries_cherry: { containerId: 'lukoshko_mini', countInside: 11, innerItemId: 'berry_cherry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#881337', labelStyle: 'botanical', labelText: 'ВИШНЯ' },
-  berries_blackberry: { containerId: 'lukoshko_mini', countInside: 14, innerItemId: 'berry_blackberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#1e1b4b', labelStyle: 'botanical', labelText: 'ЕЖЕВИКА' },
-  berries_sea_buckthorn: { containerId: 'lukoshko_mini', countInside: 40, innerItemId: 'berry_sea_buckthorn_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#ea580c', labelStyle: 'botanical', labelText: 'ОБЛЕПИХА' },
-  berries_elderberry: { containerId: 'lukoshko_mini', countInside: 40, innerItemId: 'berry_elderberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#4c1d95', labelStyle: 'botanical', labelText: 'БУЗИНА' },
-  mushrooms_chanterelle: { containerId: 'lukoshko_small', countInside: 8, innerItemId: 'mushroom_chanterelle_single', packagingSize: 'small', materialFinish: 'wicker', labelColor: '#d97706', labelStyle: 'kraft_stamp', labelText: 'ЛИСИЧКИ' },
-  mushrooms_honey_agaric: { containerId: 'lukoshko_small', countInside: 11, innerItemId: 'mushroom_honey_agaric_single', packagingSize: 'small', materialFinish: 'wicker', labelColor: '#92400e', labelStyle: 'kraft_stamp', labelText: 'ОПЯТА' },
+  berries: { containerId: 'lukoshko_mini', countInside: 16, innerItemId: 'berry_forest_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#be123c', labelText: 'ЛЕСНЫЕ' },
+  forest_berries: { containerId: 'lukoshko_mini', countInside: 16, innerItemId: 'berry_forest_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#be123c', labelText: 'ЛЕСНЫЕ' },
+  berries_blueberry: { containerId: 'lukoshko_mini', countInside: 27, innerItemId: 'berry_blueberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#4338ca', labelText: 'ЧЕРНИКА' },
+  berries_lingonberry: { containerId: 'lukoshko_mini', countInside: 27, innerItemId: 'berry_lingonberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#dc2626', labelText: 'БРУСНИКА' },
+  berries_cranberry: { containerId: 'lukoshko_mini', countInside: 21, innerItemId: 'berry_cranberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#991b1b', labelText: 'КЛЮКВА' },
+  berries_raspberry: { containerId: 'lukoshko_mini', countInside: 16, innerItemId: 'berry_raspberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#e11d48', labelText: 'МАЛИНА' },
+  berries_strawberry: { containerId: 'lukoshko_small', countInside: 12, innerItemId: 'berry_strawberry_single', packagingSize: 'small', materialFinish: 'wicker', labelColor: '#dc2626', labelText: 'ЗЕМЛЯНИКА' },
+  berries_blackcurrant: { containerId: 'lukoshko_mini', countInside: 27, innerItemId: 'berry_blackcurrant_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#312e81', labelText: 'СМОРОДИНА' },
+  berries_redcurrant: { containerId: 'lukoshko_mini', countInside: 42, innerItemId: 'berry_redcurrant_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#b91c1c', labelText: 'СМОРОДИНА' },
+  berries_cherry: { containerId: 'lukoshko_mini', countInside: 11, innerItemId: 'berry_cherry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#881337', labelText: 'ВИШНЯ' },
+  berries_blackberry: { containerId: 'lukoshko_mini', countInside: 14, innerItemId: 'berry_blackberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#1e1b4b', labelText: 'ЕЖЕВИКА' },
+  berries_sea_buckthorn: { containerId: 'lukoshko_mini', countInside: 40, innerItemId: 'berry_sea_buckthorn_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#ea580c', labelText: 'ОБЛЕПИХА' },
+  berries_elderberry: { containerId: 'lukoshko_mini', countInside: 40, innerItemId: 'berry_elderberry_single', packagingSize: 'mini', materialFinish: 'wicker', labelColor: '#4c1d95', labelText: 'БУЗИНА' },
+  mushrooms_chanterelle: { containerId: 'lukoshko_small', countInside: 8, innerItemId: 'mushroom_chanterelle_single', packagingSize: 'small', materialFinish: 'wicker', labelColor: '#d97706', labelText: 'ЛИСИЧКИ' },
+  mushrooms_honey_agaric: { containerId: 'lukoshko_small', countInside: 11, innerItemId: 'mushroom_honey_agaric_single', packagingSize: 'small', materialFinish: 'wicker', labelColor: '#92400e', labelText: 'ОПЯТА' },
 
   // === 2. BERRIES & FRUITS IN FOOD TRAYS -> STANDALONE SINGLE ITEMS ===
-  berries_fresh: { containerId: 'tray_sealed_food_mini', countInside: 10, innerItemId: 'berry_strawberry_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#e11d48', labelStyle: 'deli_sticker', labelText: 'ЯГОДЫ' },
-  strawberry_fresh: { containerId: 'tray_sealed_food_mini', countInside: 10, innerItemId: 'berry_strawberry_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#dc2626', labelStyle: 'deli_sticker', labelText: 'КЛУБНИКА' },
-  raspberry_fresh: { containerId: 'tray_sealed_food_mini', countInside: 35, innerItemId: 'berry_raspberry_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#e11d48', labelStyle: 'deli_sticker', labelText: 'МАЛИНА' },
-  blueberry_fresh: { containerId: 'tray_sealed_food_mini', countInside: 58, innerItemId: 'berry_blueberry_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#4338ca', labelStyle: 'deli_sticker', labelText: 'ГОЛУБИКА' },
-  cherry_fresh: { containerId: 'tray_sealed_food_mini', countInside: 22, innerItemId: 'berry_cherry_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#9f1239', labelStyle: 'deli_sticker', labelText: 'ЧЕРЕШНЯ' },
-  tomato_cherry_bunch: { containerId: 'tray_sealed_food_mini', countInside: 1, innerItemId: 'tomato_cherry_vine', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#dc2626', labelStyle: 'deli_sticker', labelText: 'ЧЕРРИ' },
-  lychee_fruit: { containerId: 'tray_sealed_food_mini', countInside: 8, innerItemId: 'lychee_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#be185d', labelStyle: 'deli_sticker', labelText: 'ЛИЧИ' },
+  berries_fresh: { containerId: 'tray_sealed_food_mini', countInside: 10, innerItemId: 'berry_strawberry_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#e11d48', labelText: 'ЯГОДЫ' },
+  strawberry_fresh: { containerId: 'tray_sealed_food_mini', countInside: 10, innerItemId: 'berry_strawberry_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#dc2626', labelText: 'КЛУБНИКА' },
+  raspberry_fresh: { containerId: 'tray_sealed_food_mini', countInside: 35, innerItemId: 'berry_raspberry_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#e11d48', labelText: 'МАЛИНА' },
+  blueberry_fresh: { containerId: 'tray_sealed_food_mini', countInside: 58, innerItemId: 'berry_blueberry_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#4338ca', labelText: 'ГОЛУБИКА' },
+  cherry_fresh: { containerId: 'tray_sealed_food_mini', countInside: 22, innerItemId: 'berry_cherry_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#9f1239', labelText: 'ЧЕРЕШНЯ' },
+  tomato_cherry_bunch: { containerId: 'tray_sealed_food_mini', countInside: 1, innerItemId: 'tomato_cherry_vine', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#dc2626', labelText: 'ЧЕРРИ' },
+  lychee_fruit: { containerId: 'tray_sealed_food_mini', countInside: 8, innerItemId: 'lychee_single', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'heat_seal', labelColor: '#be185d', labelText: 'ЛИЧИ' },
 
   // === 3. EGG CARTONS -> STANDALONE SINGLE EGGS ===
-  eggs_chicken: { containerId: 'egg_carton_10', countInside: 10, innerItemId: 'egg_chicken_single', packagingSize: 'medium', materialFinish: 'pulp', closureType: 'snap_lid', labelColor: '#d97706', labelStyle: 'kraft_stamp', labelText: 'С0 10 ШТ' },
-  eggs_quail: { containerId: 'egg_carton_quail_18', countInside: 18, innerItemId: 'egg_quail_single', packagingSize: 'small', materialFinish: 'transparent', closureType: 'snap_lid', labelColor: '#65a30d', labelStyle: 'botanical', labelText: '18 ШТ' },
+  eggs_chicken: { containerId: 'egg_carton_10', countInside: 10, innerItemId: 'egg_chicken_single', packagingSize: 'medium', materialFinish: 'pulp', closureType: 'snap_lid', labelColor: '#d97706', labelText: 'С0 10 ШТ' },
+  eggs_quail: { containerId: 'egg_carton_quail_18', countInside: 18, innerItemId: 'egg_quail_single', packagingSize: 'small', materialFinish: 'transparent', closureType: 'snap_lid', labelColor: '#65a30d', labelText: '18 ШТ' },
 
   // === 4. SNACK POUCHES & FAST-FOOD BOXES -> STANDALONE SINGLE PIECES ===
-  chips: { containerId: 'pouch_sealed_snack_mini', countInside: 11, innerItemId: 'chip_potato_single', labelColor: '#eab308', labelAccentColor: '#dc2626', containerTintColor: '#fef08a', packagingSize: 'mini', materialFinish: 'foil', closureType: 'heat_seal', labelStyle: 'stripe_modern', labelText: 'ЧИПСЫ' },
-  cookies: { containerId: 'pouch_sealed_snack_small', countInside: 7, innerItemId: 'cookie_choco_single', labelColor: '#78350f', labelAccentColor: '#fbbf24', containerTintColor: '#fef3c7', packagingSize: 'small', materialFinish: 'matte', closureType: 'zip_lock', labelStyle: 'classic_crest', labelText: 'ПЕЧЕНЬЕ' },
-  nachos: { containerId: 'pouch_sealed_snack_mini', countInside: 9, innerItemId: 'nacho_chip_single', labelColor: '#ea580c', labelAccentColor: '#facc15', containerTintColor: '#ffedd5', packagingSize: 'mini', materialFinish: 'foil', closureType: 'heat_seal', labelStyle: 'stripe_modern', labelText: 'НАЧОС' },
-  popcorn_salted: { containerId: 'takeout_box_mini', countInside: 7, innerItemId: 'popcorn_handful', labelColor: '#dc2626', containerTintColor: '#fef2f2', packagingSize: 'mini', materialFinish: 'matte', closureType: 'pagoda_lock', labelStyle: 'stripe_modern', labelText: 'ПОПКОРН' },
-  popcorn_caramel: { containerId: 'takeout_box_mini', countInside: 7, innerItemId: 'popcorn_handful', labelColor: '#d97706', containerTintColor: '#fffbeb', packagingSize: 'mini', materialFinish: 'matte', closureType: 'pagoda_lock', labelStyle: 'classic_crest', labelText: 'КАРАМЕЛЬ' },
+  chips: { containerId: 'pouch_sealed_snack_mini', countInside: 11, innerItemId: 'chip_potato_single', labelColor: '#eab308', labelAccentColor: '#dc2626', containerTintColor: '#fef08a', packagingSize: 'mini', materialFinish: 'foil', closureType: 'heat_seal', labelText: 'ЧИПСЫ' },
+  cookies: { containerId: 'pouch_sealed_snack_small', countInside: 7, innerItemId: 'cookie_choco_single', labelColor: '#78350f', labelAccentColor: '#fbbf24', containerTintColor: '#fef3c7', packagingSize: 'small', materialFinish: 'matte', closureType: 'zip_lock', labelText: 'ПЕЧЕНЬЕ' },
+  nachos: { containerId: 'pouch_sealed_snack_mini', countInside: 9, innerItemId: 'nacho_chip_single', labelColor: '#ea580c', labelAccentColor: '#facc15', containerTintColor: '#ffedd5', packagingSize: 'mini', materialFinish: 'foil', closureType: 'heat_seal', labelText: 'НАЧОС' },
+  popcorn_salted: { containerId: 'takeout_box_mini', countInside: 7, innerItemId: 'popcorn_handful', labelColor: '#dc2626', containerTintColor: '#fef2f2', packagingSize: 'mini', materialFinish: 'matte', closureType: 'pagoda_lock', labelText: 'ПОПКОРН' },
+  popcorn_caramel: { containerId: 'takeout_box_mini', countInside: 7, innerItemId: 'popcorn_handful', labelColor: '#d97706', containerTintColor: '#fffbeb', packagingSize: 'mini', materialFinish: 'matte', closureType: 'pagoda_lock', labelText: 'КАРАМЕЛЬ' },
 
   // === 5. MEDICAL BLISTERS -> STANDALONE SINGLE PILLS & PATCHES ===
-  painkillers: { containerId: 'blister_pack_6', countInside: 6, innerItemId: 'pill_painkiller_single', labelColor: '#ef4444', packagingSize: 'mini', materialFinish: 'foil', closureType: 'peel_foil', labelStyle: 'pharma_clinical', labelText: 'АНАЛЬГЕТИК' },
-  antipyretic: { containerId: 'blister_pack_6', countInside: 6, innerItemId: 'pill_antipyretic_single', labelColor: '#3b82f6', packagingSize: 'mini', materialFinish: 'foil', closureType: 'peel_foil', labelStyle: 'pharma_clinical', labelText: 'ЖАРОПОНИЖ.' },
-  activated_charcoal: { containerId: 'blister_pack_10', countInside: 10, innerItemId: 'pill_charcoal_single', labelColor: '#18181b', packagingSize: 'small', materialFinish: 'foil', closureType: 'peel_foil', labelStyle: 'pharma_clinical', labelText: 'УГОЛЬ 10' },
-  vitamins: { containerId: 'blister_pack_10', countInside: 10, innerItemId: 'pill_vitamin_single', labelColor: '#eab308', packagingSize: 'small', materialFinish: 'foil', closureType: 'peel_foil', labelStyle: 'pharma_clinical', labelText: 'ВИТАМИНЫ' },
-  medical_patch: { containerId: 'blister_pack_6', countInside: 6, innerItemId: 'patch_bactericidal_single', labelColor: '#10b981', packagingSize: 'mini', materialFinish: 'foil', closureType: 'peel_foil', labelStyle: 'pharma_clinical', labelText: 'ПЛАСТЫРЬ' },
+  painkillers: { containerId: 'blister_pack_6', countInside: 6, innerItemId: 'pill_painkiller_single', labelColor: '#ef4444', packagingSize: 'mini', materialFinish: 'foil', closureType: 'peel_foil', labelText: 'АНАЛЬГЕТИК' },
+  antipyretic: { containerId: 'blister_pack_6', countInside: 6, innerItemId: 'pill_antipyretic_single', labelColor: '#3b82f6', packagingSize: 'mini', materialFinish: 'foil', closureType: 'peel_foil', labelText: 'ЖАРОПОНИЖ.' },
+  activated_charcoal: { containerId: 'blister_pack_10', countInside: 10, innerItemId: 'pill_charcoal_single', labelColor: '#18181b', packagingSize: 'small', materialFinish: 'foil', closureType: 'peel_foil', labelText: 'УГОЛЬ 10' },
+  vitamins: { containerId: 'blister_pack_10', countInside: 10, innerItemId: 'pill_vitamin_single', labelColor: '#eab308', packagingSize: 'small', materialFinish: 'foil', closureType: 'peel_foil', labelText: 'ВИТАМИНЫ' },
+  medical_patch: { containerId: 'blister_pack_6', countInside: 6, innerItemId: 'patch_bactericidal_single', labelColor: '#10b981', packagingSize: 'mini', materialFinish: 'foil', closureType: 'peel_foil', labelText: 'ПЛАСТЫРЬ' },
 
   // === 6. GUMMY & CANDY POUCHES (РАЗНООБРАЗНЫЕ УПАКОВКИ МАРМЕЛАДА — 14 РЕАЛИСТИЧНЫХ НАБОРОВ) ===
   gummy_pack_mini_bears: {
@@ -3743,7 +3727,6 @@ export const EXTENDED_ITEM_PACKAGING_MAP: Record<string, UnifiedPackagingMapping
     packagingSize: 'mini',
     materialFinish: 'glossy',
     closureType: 'heat_seal',
-    labelStyle: 'stripe_modern',
     labelText: 'МИШКИ',
     customNameRu: 'Саше-пакетик мармелад «Фруктовые мишки» (14 шт., 35 г)',
     customDescriptionRu: 'Компактный четырёхшовный мини-саше с прозрачным окошком и четырнадцатью классическими мармеладными мишками.',
@@ -4816,7 +4799,6 @@ export const EXTENDED_ITEM_PACKAGING_MAP: Record<string, UnifiedPackagingMapping
     packagingSize: 'small',
     materialFinish: 'foil',
     closureType: 'heat_seal',
-    labelStyle: 'stripe_modern',
     labelText: 'ХРУСТ 4×',
     customNameRu: 'Вафельные палочки в шоколаде «Хрустящий квартет» (флоу-пак, 48г)',
     customDescriptionRu: 'Узкий флоу-пак с четырьмя хрустящими вафельными палочками, покрытыми молочным шоколадом, со слоями сливочно-орехового пралине.',
@@ -5097,7 +5079,6 @@ export const EXTENDED_ITEM_PACKAGING_MAP: Record<string, UnifiedPackagingMapping
     packagingSize: 'king',
     materialFinish: 'kraft',
     closureType: 'envelope_fold',
-    labelStyle: 'botanical',
     labelText: 'МАТЧА ЮЗУ',
     customNameRu: 'Ремесленная плитка XXL «Матча Удзи и Юзу» (крафт, 300г)',
     customDescriptionRu: 'Крупный крафт-конверт XXL: ремесленная волнистая плитка белого шоколада с японским зелёным чаем Матча и цитрусовой начинкой юзу.',

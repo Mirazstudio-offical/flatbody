@@ -126,7 +126,7 @@ function drawPackageBagXs(ctx: CanvasRenderingContext2D, item?: any): boolean {
     labelColor: '#eab308',
     labelAccent: '#ca8a04',
     labelPaper: '#ffffff',
-    labelStyle: 'deli_sticker',
+    hasLabel: true,
     materialFinish: 'transparent',
     closureType: 'wire_twist',
     capColor: '#eab308',
@@ -279,7 +279,7 @@ function drawPackageBagMini(ctx: CanvasRenderingContext2D, item?: any): boolean 
     labelColor: '#0284c7',
     labelAccent: '#38bdf8',
     labelPaper: '#f8fafc',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'transparent',
     closureType: 'wire_twist',
     capColor: '#38bdf8',
@@ -435,7 +435,7 @@ function drawPackageBagSmall(ctx: CanvasRenderingContext2D, item?: any): boolean
     labelColor: '#16a34a',
     labelAccent: '#22c55e',
     labelPaper: '#f8fafc',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'transparent',
     closureType: 'wire_twist',
     capColor: '#22c55e',
@@ -588,7 +588,7 @@ function drawPackageBagLarge(ctx: CanvasRenderingContext2D, item?: any): boolean
     labelColor: '#d97706',
     labelAccent: '#f59e0b',
     labelPaper: '#fffbeb',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'transparent',
     closureType: 'wire_twist',
     capColor: '#f59e0b',
@@ -738,7 +738,7 @@ function drawPlasticBagSmall(ctx: CanvasRenderingContext2D, item?: any): boolean
     labelColor: '#2563eb',
     labelAccent: '#60a5fa',
     labelPaper: '#ffffff',
-    labelStyle: 'minimal_band',
+    hasLabel: true,
     materialFinish: 'frosted',
     closureType: 'none',
     capColor: '#cbd5e1',
@@ -847,7 +847,7 @@ function drawPlasticBagLarge(ctx: CanvasRenderingContext2D, item?: any): boolean
     labelColor: '#1d4ed8',
     labelAccent: '#f59e0b',
     labelPaper: '#ffffff',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'frosted',
     closureType: 'none',
     capColor: '#cbd5e1',
@@ -973,7 +973,7 @@ function drawCanAlu500(ctx: CanvasRenderingContext2D, item?: any): boolean {
     labelColor: vis.labelRgb ? rgbTupleToCss(vis.labelRgb) : '#15803d',
     labelAccent: vis.labelAccentRgb ? rgbTupleToCss(vis.labelAccentRgb) : '#facc15',
     labelPaper: '#ffffff',
-    labelStyle: vis.labelRgb === null ? 'none' : 'stripe_modern',
+    hasLabel: vis.labelRgb !== null,
     materialFinish: 'glossy',
     closureType: 'peel_foil',
     capColor: vis.capRgb ? rgbTupleToCss(vis.capRgb) : '#e2e8f0',
@@ -1026,8 +1026,8 @@ function drawCanAlu500(ctx: CanvasRenderingContext2D, item?: any): boolean {
   traceBody();
   ctx.clip();
 
-  if (spec.labelStyle !== 'none') {
-    if (spec.labelStyle === 'stripe_modern') {
+  if (spec.hasLabel) {
+    if (spec.hasLabel) {
       ctx.fillStyle = spec.labelColor;
       ctx.fillRect(-hw - 1, lblTop, w + 2, lblH);
 
@@ -1116,7 +1116,7 @@ function drawLukoshkoMini(ctx: CanvasRenderingContext2D, item?: any): boolean {
     labelColor: '#78350f',
     labelAccent: '#22c55e',
     labelPaper: '#fde68a',
-    labelStyle: 'botanical',
+    hasLabel: true,
     materialFinish: 'wicker',
     closureType: 'none',
     capColor: '#92400e',
@@ -1208,8 +1208,8 @@ function drawLukoshkoMini(ctx: CanvasRenderingContext2D, item?: any): boolean {
   ctx.ellipse(0, -1.8, 5.3, 1.55, 0, 0.05, Math.PI - 0.05);
   ctx.stroke();
 
-  if (spec.labelStyle !== 'none') {
-    if (spec.labelStyle === 'botanical') {
+  if (spec.hasLabel) {
+    if (spec.hasLabel) {
       ctx.fillStyle = spec.labelPaper;
       ctx.strokeStyle = spec.labelColor;
       ctx.lineWidth = 0.25;
@@ -1240,7 +1240,7 @@ function drawLukoshkoSmall(ctx: CanvasRenderingContext2D, item?: any): boolean {
     labelColor: '#78350f',
     labelAccent: '#b45309',
     labelPaper: '#fef3c7',
-    labelStyle: 'kraft_stamp',
+    hasLabel: true,
     materialFinish: 'wicker',
     closureType: 'none',
     capColor: '#78350f',
@@ -1359,7 +1359,7 @@ function drawVacuumPackMini(ctx: CanvasRenderingContext2D, item?: any): boolean 
     labelColor: '#0f766e',
     labelAccent: '#ca8a04',
     labelPaper: '#f8fafc',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'transparent',
     closureType: 'heat_seal',
     capColor: '#cbd5e1',
@@ -1483,7 +1483,7 @@ function drawTraySealedFoodMini(ctx: CanvasRenderingContext2D, item?: any): bool
     labelColor: '#0284c7',
     labelAccent: '#ca8a04',
     labelPaper: '#f8fafc',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'frosted',
     closureType: 'peel_foil',
     capColor: '#f8fafc',
@@ -1591,7 +1591,7 @@ function drawTraySealedFoodSmall(ctx: CanvasRenderingContext2D, item?: any): boo
     labelColor: '#15803d',
     labelAccent: '#ca8a04',
     labelPaper: '#f8fafc',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'frosted',
     closureType: 'peel_foil',
     capColor: '#f8fafc',
@@ -1698,7 +1698,7 @@ function drawTraySealedFoodLarge(ctx: CanvasRenderingContext2D, item?: any): boo
     labelColor: '#991b1b',
     labelAccent: '#ca8a04',
     labelPaper: '#f8fafc',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'matte',
     closureType: 'peel_foil',
     capColor: '#f8fafc',
@@ -1812,7 +1812,7 @@ function drawPouchSealedSnackMini(ctx: CanvasRenderingContext2D, item?: any): bo
     labelColor: '#0f172a',
     labelAccent: '#f59e0b',
     labelPaper: '#f8fafc',
-    labelStyle: 'stripe_modern',
+    hasLabel: true,
     materialFinish: 'foil',
     closureType: 'heat_seal',
     capColor: '#0f172a',
@@ -1855,7 +1855,7 @@ function drawPouchSealedSnackMini(ctx: CanvasRenderingContext2D, item?: any): bo
   ctx.save();
   traceBody();
   ctx.clip();
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     ctx.fillStyle = spec.labelColor;
     ctx.beginPath();
     ctx.moveTo(-hw, -hh + 2.2);
@@ -1864,7 +1864,7 @@ function drawPouchSealedSnackMini(ctx: CanvasRenderingContext2D, item?: any): bo
     ctx.lineTo(-hw, -hh + 4.3);
     ctx.closePath();
     ctx.fill();
-    if (spec.labelStyle === 'stripe_modern' && spec.labelText && spec.labelText.trim()) {
+    if (spec.labelText && spec.labelText.trim()) {
       drawMicroLabelText(
         ctx,
         spec.labelText,
@@ -1924,13 +1924,8 @@ function drawPouchSealedSnackMini(ctx: CanvasRenderingContext2D, item?: any): bo
     '#0f172a'
   );
 
-  if (spec.labelStyle !== 'none' && spec.labelStyle !== 'stripe_modern') {
-    drawAdaptivePackagingLabel(ctx, -hw + 0.7, -hh + 1.3, hw * 2 - 1.4, 2.8, spec, {
-      hasBarcode: false,
-      goldFoil: false
-    });
-  }
-  if (spec.labelStyle !== 'none') {
+  
+  if (spec.hasLabel) {
     drawMicroBarcode(ctx, 1.1, hh - 2.4, 2.8, 1.0);
   }
   ctx.restore();
@@ -1945,7 +1940,7 @@ function drawPouchSealedSnackSmall(ctx: CanvasRenderingContext2D, item?: any): b
     labelColor: '#1e293b',
     labelAccent: '#ca8a04',
     labelPaper: '#f8fafc',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'matte',
     closureType: 'zip_lock',
     capColor: '#1e293b',
@@ -1989,12 +1984,12 @@ function drawPouchSealedSnackSmall(ctx: CanvasRenderingContext2D, item?: any): b
   traceBody();
   ctx.clip();
   drawPackagingMaterialFinishOverlay(ctx, -hw, -hh, hw * 2, hh * 2, spec.materialFinish, 1.1);
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     ctx.fillStyle = spec.labelColor;
     ctx.fillRect(-hw, -hh, hw * 2, 2.4);
     ctx.fillStyle = spec.labelAccent;
     ctx.fillRect(-hw, -hh + 2.35, hw * 2, 0.38);
-    if (spec.labelStyle === 'classic_crest' && spec.labelText && spec.labelText.trim()) {
+    if (spec.labelText && spec.labelText.trim()) {
       drawMicroLabelText(
         ctx,
         spec.labelText,
@@ -2051,13 +2046,8 @@ function drawPouchSealedSnackSmall(ctx: CanvasRenderingContext2D, item?: any): b
     '#0f172a'
   );
 
-  if (spec.labelStyle !== 'none' && spec.labelStyle !== 'classic_crest') {
-    drawAdaptivePackagingLabel(ctx, -hw + 0.8, -hh + 0.9, hw * 2 - 1.6, 2.5, spec, {
-      hasBarcode: false,
-      goldFoil: false
-    });
-  }
-  if (spec.labelStyle !== 'none') {
+  
+  if (spec.hasLabel) {
     drawMicroBarcode(ctx, 1.5, hh - 2.1, 3.1, 1.15);
   }
   ctx.restore();
@@ -2072,7 +2062,7 @@ function drawPouchSealedSnackLarge(ctx: CanvasRenderingContext2D, item?: any): b
     labelColor: '#0f172a',
     labelAccent: '#facc15',
     labelPaper: '#f8fafc',
-    labelStyle: 'stripe_modern',
+    hasLabel: true,
     materialFinish: 'glossy',
     closureType: 'zip_lock',
     capColor: '#0f172a',
@@ -2127,7 +2117,7 @@ function drawPouchSealedSnackLarge(ctx: CanvasRenderingContext2D, item?: any): b
   ctx.save();
   traceBody();
   ctx.clip();
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     ctx.fillStyle = spec.labelColor;
     ctx.beginPath();
     ctx.moveTo(-hw, -hh + 2.6);
@@ -2136,7 +2126,7 @@ function drawPouchSealedSnackLarge(ctx: CanvasRenderingContext2D, item?: any): b
     ctx.lineTo(-hw, -hh + 5.8);
     ctx.closePath();
     ctx.fill();
-    if (spec.labelStyle === 'stripe_modern' && spec.labelText && spec.labelText.trim()) {
+    if (spec.labelText && spec.labelText.trim()) {
       drawMicroLabelText(
         ctx,
         spec.labelText,
@@ -2200,12 +2190,7 @@ function drawPouchSealedSnackLarge(ctx: CanvasRenderingContext2D, item?: any): b
     '#0f172a'
   );
 
-  if (spec.labelStyle !== 'none' && spec.labelStyle !== 'stripe_modern') {
-    drawAdaptivePackagingLabel(ctx, -hw + 1.0, -hh + 1.8, hw * 2 - 2.0, 3.4, spec, {
-      hasBarcode: false,
-      goldFoil: false
-    });
-  }
+  
 
   ctx.strokeStyle = 'rgba(15, 23, 42, 0.32)';
   ctx.lineWidth = 0.4;
@@ -2215,7 +2200,7 @@ function drawPouchSealedSnackLarge(ctx: CanvasRenderingContext2D, item?: any): b
   ctx.stroke();
 
   drawGlossBand(ctx, -hw + 1.1, -hh + 2.2, 1.1, hh * 2 - 4.0, 0.34);
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     drawMicroBarcode(ctx, 2.2, hh - 2.2, 3.6, 1.3);
   }
   ctx.restore();
@@ -2237,7 +2222,7 @@ function drawDetergentBoxSmall(ctx: CanvasRenderingContext2D, item?: any): boole
     labelColor: brandDefault,
     labelAccent: '#38bdf8',
     labelPaper: '#ffffff',
-    labelStyle: 'stripe_modern',
+    hasLabel: true,
     materialFinish: 'matte',
     closureType: 'tuck_flap',
     capColor: '#e2e8f0',
@@ -2285,8 +2270,8 @@ function drawDetergentBoxSmall(ctx: CanvasRenderingContext2D, item?: any): boole
   ctx.fillRect(bx + bw * 0.75, by + 0.2, bw * 0.24, bh - 0.4);
   ctx.globalAlpha = 1;
 
-  if (spec.labelStyle !== 'none') {
-    if (spec.labelStyle === 'stripe_modern') {
+  if (spec.hasLabel) {
+    if (spec.hasLabel) {
       ctx.fillStyle = spec.labelColor;
       ctx.beginPath();
       ctx.moveTo(bx + 0.2, by + 0.2);
@@ -2353,7 +2338,7 @@ function drawDetergentBoxSmall(ctx: CanvasRenderingContext2D, item?: any): boole
   }
 
   drawPackagingClosureDetail(ctx, bx + bw * 0.76, by + 1.2, bw * 0.22, spec.closureType, spec.capColor);
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     drawMicroBarcode(ctx, bx + 0.8, by + bh - 1.85, 3.2, 1.1);
   }
   ctx.restore();
@@ -2368,7 +2353,7 @@ function drawBlisterPack6(ctx: CanvasRenderingContext2D, item?: any): boolean {
     labelColor: '#0284c7',
     labelAccent: '#38bdf8',
     labelPaper: '#ffffff',
-    labelStyle: 'pharma_clinical',
+    hasLabel: true,
     materialFinish: 'foil',
     closureType: 'peel_foil',
     capColor: '#e2e8f0',
@@ -2412,8 +2397,8 @@ function drawBlisterPack6(ctx: CanvasRenderingContext2D, item?: any): boolean {
   }
   ctx.restore();
 
-  if (spec.labelStyle !== 'none') {
-    if (spec.labelStyle === 'pharma_clinical') {
+  if (spec.hasLabel) {
+    if (spec.hasLabel) {
       ctx.fillStyle = spec.labelColor;
       ctx.beginPath();
       ctx.roundRect(-hw + 0.3, -hh + 0.3, hw * 2 - 0.6, 1.45, [0.7, 0.7, 0, 0]);
@@ -2527,7 +2512,7 @@ function drawTakeoutBoxMini(ctx: CanvasRenderingContext2D, item?: any): boolean 
     labelColor: '#dc2626',
     labelAccent: '#f59e0b',
     labelPaper: '#fffbeb',
-    labelStyle: 'classic_crest',
+    hasLabel: true,
     materialFinish: 'kraft',
     closureType: 'pagoda_lock',
     capColor: '#e7cda4',
@@ -2632,7 +2617,7 @@ function drawBottleGlass100(ctx: CanvasRenderingContext2D, item?: any): boolean 
     labelColor: vis.labelAccentRgb ? rgbTupleToCss(vis.labelAccentRgb) : '#16a34a',
     labelAccent: '#ca8a04',
     labelPaper: vis.labelRgb ? rgbTupleToCss(vis.labelRgb) : '#fef3c7',
-    labelStyle: vis.labelRgb === null ? 'none' : 'classic_crest',
+    hasLabel: vis.labelRgb !== null,
     materialFinish: 'transparent',
     closureType: 'screw_cap',
     capColor: vis.capRgb ? rgbTupleToCss(vis.capRgb) : '#18181b',
@@ -2806,7 +2791,7 @@ function drawBottlePlastic50(ctx: CanvasRenderingContext2D, item?: any): boolean
     labelColor: defaultBand,
     labelAccent: '#0284c7',
     labelPaper: '#ffffff',
-    labelStyle: vis.labelRgb === null ? 'none' : 'pharma_clinical',
+    hasLabel: vis.labelRgb !== null,
     materialFinish: 'frosted',
     closureType: 'dropper_cap',
     capColor: vis.capRgb ? rgbTupleToCss(vis.capRgb) : '#f8fafc',
@@ -2898,14 +2883,14 @@ function drawBottlePlastic50(ctx: CanvasRenderingContext2D, item?: any): boolean
   drawPackagingMaterialFinishOverlay(ctx, -hw, neckTopY, hw * 2, botY - neckTopY + 1, spec.materialFinish, 0.8);
   ctx.restore();
 
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     drawAdaptivePackagingLabel(ctx, -hw + 0.45, -1.0, hw * 2 - 0.9, 5.2, spec, {
       cylindrical: true,
       hasBarcode: false,
       goldFoil: false,
       emblem: 'none'
     });
-    if (spec.labelStyle === 'pharma_clinical') {
+    if (spec.hasLabel) {
       ctx.fillStyle = spec.labelColor;
       ctx.beginPath();
       ctx.moveTo(0, 1.4);
@@ -2958,7 +2943,7 @@ function drawPackageSachetMini(ctx: CanvasRenderingContext2D, item?: any): boole
     labelColor: fs?.attributes?.secondaryColor || customC,
     labelAccent: '#15803d',
     labelPaper: '#fffbeb',
-    labelStyle: 'botanical',
+    hasLabel: true,
     materialFinish: 'kraft',
     closureType: 'heat_seal',
     capColor: '#d6c19e',
@@ -3035,7 +3020,7 @@ function drawPackageSachetMini(ctx: CanvasRenderingContext2D, item?: any): boole
     goldFoil: false
   });
 
-  if (spec.labelStyle === 'botanical') {
+  if (spec.hasLabel) {
     ctx.fillStyle = spec.labelColor;
     ctx.beginPath();
     ctx.arc(0, 0.55, 1.05, 0, Math.PI * 2);

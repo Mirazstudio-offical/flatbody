@@ -108,7 +108,7 @@ export function drawCandyPackagingItem(
     labelColor: defaultLabel,
     labelAccent: adjustHex(defaultLabel, -0.15),
     labelPaper: '#faf8f2',
-    labelStyle: 'botanical',
+    hasLabel: true,
     materialFinish: 'glossy',
     closureType: shape === 'doypack' ? 'zip_lock' : 'heat_seal',
     capColor: '#ffffff',
@@ -212,14 +212,7 @@ function drawEditorialCandyHeader(
   h: number,
   spec: ResolvedPackagingVisualSpec
 ) {
-  if (spec.labelStyle === 'none') return;
-  if (spec.labelStyle !== 'botanical') {
-    drawAdaptivePackagingLabel(ctx, cx - w / 2, y, w, h, spec, {
-      hasBarcode: false,
-      emblem: 'leaf'
-    });
-    return;
-  }
+  if (!spec.hasLabel) return;
 
   const accentHex = spec.labelColor;
   const trimHex = spec.labelAccent;
@@ -407,7 +400,7 @@ function drawDoypackCandyPouch(
   );
 
   // Subtle bottom weight bar & micro barcode when label enabled
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     drawMicroBarcode(ctx, 2.3, 6.55, 2.8, 1.05, 'rgba(15, 23, 42, 0.7)', spec.labelPaper);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
     ctx.fillRect(-4.6, 6.85, 3.8, 0.35);
@@ -504,7 +497,7 @@ function drawFlatSachetCandyPouch(
     '#090d16'
   );
 
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     drawMicroBarcode(ctx, 1.4, 4.95, 2.5, 0.95, '#0f172a', spec.labelPaper);
   }
   ctx.restore();
@@ -677,21 +670,14 @@ function drawHangingCardCandyPouch(
   ctx.fillStyle = cardGrad;
   ctx.fillRect(-hw, topY, hw * 2, headerBot - topY);
 
-  if (spec.labelStyle !== 'none') {
-    if (spec.labelStyle === 'botanical' || spec.labelStyle === 'stripe_modern') {
-      ctx.fillStyle = labelColor;
-      ctx.fillRect(-hw, headerBot - 1.35, hw * 2, 1.35);
-      ctx.fillStyle = spec.labelAccent;
-      ctx.fillRect(-hw, headerBot - 1.55, hw * 2, 0.25);
-      if (spec.labelText && spec.labelText.trim()) {
-        const ink = isColorLight(labelColor) ? '#0f172a' : '#ffffff';
-        drawMicroLabelText(ctx, spec.labelText, 0, headerBot - 0.68, hw * 1.4, 0.85, ink);
-      }
-    } else {
-      drawAdaptivePackagingLabel(ctx, -hw + 0.5, headerBot - 2.1, (hw - 0.5) * 2, 2.0, spec, {
-        hasBarcode: false,
-        goldFoil: false
-      });
+  if (spec.hasLabel) {
+    ctx.fillStyle = labelColor;
+    ctx.fillRect(-hw, headerBot - 1.35, hw * 2, 1.35);
+    ctx.fillStyle = spec.labelAccent;
+    ctx.fillRect(-hw, headerBot - 1.55, hw * 2, 0.25);
+    if (spec.labelText && spec.labelText.trim()) {
+      const ink = isColorLight(labelColor) ? '#0f172a' : '#ffffff';
+      drawMicroLabelText(ctx, spec.labelText, 0, headerBot - 0.68, hw * 1.4, 0.85, ink);
     }
   }
   ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
@@ -726,7 +712,7 @@ function drawHangingCardCandyPouch(
 
   // Bottom crimped skirt + micro barcode
   drawCrimpedSeal(ctx, -hw, botY - 1.1, hw * 2, 1.1, accentColor, true, 0.7);
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     drawMicroBarcode(ctx, -1.6, 5.75, 3.2, 1.0, '#0f172a', spec.labelPaper);
   }
 
@@ -859,7 +845,7 @@ function drawGussetBagCandyPouch(
   // Flat-bottom hem fold & barcode
   ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
   ctx.fillRect(-hw, botY - 1.55, hw * 2, 1.55);
-  if (spec.labelStyle !== 'none') {
+  if (spec.hasLabel) {
     drawMicroBarcode(ctx, 1.9, 6.25, 3.1, 1.0, '#0f172a', spec.labelPaper);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
     ctx.fillRect(-4.6, 6.6, 4.2, 0.36);

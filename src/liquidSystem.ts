@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import { InventoryItem, Player, GameWorld, Vehicle, ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes, FluidStainType, PackagingSize, PackagingShape, PackagingMaterialFinish, PackagingClosureType, PackagingLabelStyle } from './types';
+import { InventoryItem, Player, GameWorld, Vehicle, ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes, FluidStainType, PackagingSize, PackagingShape, PackagingMaterialFinish, PackagingClosureType } from './types';
 export type { ContainerVisualShape, ContainerVisualAttributes, UnifiedAttributes };
 import { sound } from './audio';
 import { addPlayerNotification } from './items';
@@ -6750,17 +6750,6 @@ export const PACKAGING_CLOSURE_NAMES_RU: Record<PackagingClosureType, string> = 
   none: 'Без крышки'
 };
 
-export const PACKAGING_LABEL_STYLE_NAMES_RU: Record<PackagingLabelStyle, string> = {
-  classic_crest: 'Классическая с эмблемой',
-  minimal_band: 'Минималистичная полоса',
-  kraft_stamp: 'Крафтовый штамп',
-  deli_sticker: 'Гастрономическая наклейка',
-  pharma_clinical: 'Медицинская маркировка',
-  botanical: 'Ботанический узор',
-  stripe_modern: 'Контрастная лента',
-  none: 'Без этикетки'
-};
-
 export function describeHexColorRu(hex: string | undefined): string | undefined {
   if (!hex || typeof hex !== 'string') return undefined;
   const rgb = hexToRgbTuple(hex, [148, 163, 184]);
@@ -6792,11 +6781,9 @@ export function describeHexColorRu(hex: string | undefined): string | undefined 
 
 export interface ItemPackagingVisualOverrides {
   containerTintColor?: string;
-  containerAccentColor?: string;
   labelColor?: string | null;
   labelAccentColor?: string;
   labelPaperColor?: string;
-  labelStyle?: PackagingLabelStyle;
   labelText?: string;
   materialFinish?: PackagingMaterialFinish;
   closureType?: PackagingClosureType;
@@ -6829,7 +6816,6 @@ export function resolveContainerVisualAttributes(
   let capRgb: [number, number, number] | undefined;
   let materialFinish: PackagingMaterialFinish = 'transparent';
   let closureType: PackagingClosureType = 'screw_cap';
-  let labelStyle: PackagingLabelStyle = 'classic_crest';
   let labelPaperColor: string | undefined;
   let labelText: string | undefined;
 
@@ -7101,7 +7087,6 @@ export function resolveContainerVisualAttributes(
         labelRgb = [2, 132, 199];
         labelAccentRgb = [255, 255, 255];
         capRgb = [2, 132, 199];
-        labelStyle = 'minimal_band';
       } else if (
         (containerId === 'bottle_plastic_100' || containerId === 'bottle_plastic_50') &&
         liquidId &&
@@ -7117,7 +7102,6 @@ export function resolveContainerVisualAttributes(
             : 'Прозрачный флакон-капельница ПЭТ';
         materialFinish = liquidId === 'medical_solution' ? 'matte' : 'transparent';
         closureType = 'dropper_cap';
-        labelStyle = liquidId === 'medical_solution' ? 'pharma_clinical' : 'botanical';
         labelPaperColor = '#f8fafc';
         if (!labelRgb) labelRgb = liquidId === 'medical_solution' ? [16, 185, 129] : [2, 132, 199];
         labelAccentRgb = labelAccentRgb || [248, 250, 252];
@@ -7231,7 +7215,6 @@ export function resolveContainerVisualAttributes(
     materialNameRu = 'Многослойный фольгированный тетрапак';
     materialFinish = 'matte';
     closureType = containerId === 'tetra_pak_200' ? 'peel_foil' : 'screw_cap';
-    labelStyle = liquidId === 'milk' || liquidId === 'dairy_fermented' ? 'minimal_band' : 'botanical';
     labelPaperColor = '#ffffff';
     if (!labelRgb) {
       labelRgb =
@@ -7249,7 +7232,6 @@ export function resolveContainerVisualAttributes(
     materialNameRu = 'Трёхшовный фольгированный саше-пакет';
     materialFinish = 'matte';
     closureType = 'heat_seal';
-    labelStyle = 'botanical';
     labelPaperColor = '#fef3c7';
     if (!labelRgb) labelRgb = [180, 83, 9];
     capRgb = labelRgb;
@@ -7259,7 +7241,6 @@ export function resolveContainerVisualAttributes(
     materialNameRu = 'Плотная крафт-упаковка с боковым сгибом';
     materialFinish = 'kraft';
     closureType = 'crimped_seam';
-    labelStyle = 'kraft_stamp';
     labelPaperColor = '#fefce8';
     if (!labelRgb) labelRgb = [180, 83, 9];
     capRgb = labelRgb;
@@ -7269,7 +7250,6 @@ export function resolveContainerVisualAttributes(
     materialNameRu = 'Влагостойкая картонная коробка';
     materialFinish = 'matte';
     closureType = 'tuck_flap';
-    labelStyle = 'stripe_modern';
     labelPaperColor = '#ffffff';
     if (!labelRgb) labelRgb = [14, 165, 233];
     labelAccentRgb = labelAccentRgb || [250, 204, 21];
@@ -7280,7 +7260,6 @@ export function resolveContainerVisualAttributes(
     materialNameRu = 'Пищевой полипропиленовый стакан';
     materialFinish = 'glossy';
     closureType = 'peel_foil';
-    labelStyle = 'minimal_band';
     labelPaperColor = '#f8fafc';
     if (!labelRgb) labelRgb = [2, 132, 199];
     capRgb = labelRgb;
@@ -7289,43 +7268,32 @@ export function resolveContainerVisualAttributes(
   if (containerId.startsWith('can_alu_')) {
     materialFinish = 'foil';
     closureType = 'peel_foil';
-    labelStyle = 'stripe_modern';
   } else if (containerId.startsWith('can_metal_') || containerId.startsWith('tin_round_')) {
     materialFinish = 'foil';
     closureType = containerId.startsWith('tin_round_') ? 'snap_lid' : 'peel_foil';
-    labelStyle = 'classic_crest';
   } else if (containerId.startsWith('bottle_plastic_')) {
     if (closureType !== 'dropper_cap') closureType = 'screw_cap';
     if (liquidId === 'milk' || liquidId === 'dairy_fermented' || containerId === 'detergent_jug_1500' || containerId === 'detergent_bottle_1000') {
       materialFinish = 'matte';
     }
     if (containerId === 'detergent_jug_1500' || containerId === 'detergent_bottle_1000' || liquidId === 'detergent') {
-      labelStyle = 'stripe_modern';
     } else if (liquidId === 'brake_fluid' || liquidId === 'motor_oil' || liquidId === 'antifreeze') {
-      labelStyle = 'stripe_modern';
     } else if (liquidId === 'botanical_extract' || liquidId === 'essential_oil') {
-      labelStyle = 'botanical';
     } else if (liquidId === 'medical_solution') {
-      labelStyle = 'pharma_clinical';
     }
   } else if (containerId === 'bottle_med_glass_brown') {
     closureType = 'dropper_cap';
-    labelStyle = 'pharma_clinical';
     labelPaperColor = '#f8fafc';
   } else if (containerId.startsWith('bottle_glass_')) {
     closureType = 'screw_cap';
     materialFinish = 'transparent';
     if (liquidId === 'botanical_extract' || liquidId === 'essential_oil') {
-      labelStyle = 'botanical';
     } else if (liquidId === 'medical_solution') {
-      labelStyle = 'pharma_clinical';
     }
   } else if (containerId.startsWith('jar_spice_')) {
     closureType = 'snap_lid';
-    labelStyle = 'minimal_band';
   } else if (containerId.startsWith('jar_glass_')) {
     closureType = 'screw_cap';
-    labelStyle = liquidId === 'honey' || liquidId === 'jam' ? 'botanical' : 'classic_crest';
   }
 
   // Stable base presets for empty unified containers. Filled legacy products can still
@@ -7339,7 +7307,6 @@ export function resolveContainerVisualAttributes(
       labelAccentRgb = [120, 53, 15]; labelPaperColor = '#fffbeb';
       materialFinish = 'transparent';
       closureType = containerId === 'jar_spice_small' ? 'snap_lid' : 'screw_cap';
-      labelStyle = containerId === 'jar_spice_small' ? 'minimal_band' : 'classic_crest';
       labelText = containerId === 'jar_spice_small' ? 'СПЕЦИИ' : 'БАКАЛЕЯ';
     } else if (containerId.startsWith('can_metal_') || containerId.startsWith('tin_round_')) {
       shape = containerId.includes('oval') ? 'oval' : 'classic';
@@ -7348,36 +7315,35 @@ export function resolveContainerVisualAttributes(
       labelPaperColor = '#fffbeb';
       materialFinish = 'foil';
       closureType = containerId.startsWith('tin_round_') ? 'snap_lid' : 'peel_foil';
-      labelStyle = 'classic_crest';
       labelText = containerId.startsWith('tin_round_') ? 'БАЛЬЗАМ' : 'КОНСЕРВЫ';
     } else if (containerId === 'bottle_plastic_50' || containerId === 'bottle_plastic_100') {
       shape = containerId === 'bottle_plastic_100' ? 'sleek' : 'classic';
       materialRgb = [241, 245, 249]; materialNameRu = 'Матовый аптечный полиэтилен HDPE';
       capRgb = [255, 255, 255]; labelRgb = [16, 185, 129]; labelAccentRgb = [2, 132, 199];
       labelPaperColor = '#ffffff'; materialFinish = 'matte'; closureType = 'dropper_cap';
-      labelStyle = 'pharma_clinical'; labelText = 'АПТЕКА';
+      labelText = 'АПТЕКА';
     } else if (containerId.startsWith('bottle_plastic_')) {
       shape = containerId.endsWith('1500') ? 'pinched' : 'classic';
       materialRgb = [186, 230, 253]; materialNameRu = 'Прозрачный пищевой ПЭТ';
       capRgb = [37, 99, 235]; labelRgb = [2, 132, 199]; labelAccentRgb = [255, 255, 255];
       labelPaperColor = '#f8fafc'; materialFinish = 'transparent'; closureType = 'screw_cap';
-      labelStyle = 'minimal_band'; labelText = 'ВОДА';
+      labelText = 'ВОДА';
     } else if (containerId === 'bottle_glass_100') {
       shape = 'square'; materialRgb = [120, 53, 15]; materialNameRu = 'Тёмно-янтарное аптечное стекло';
       capRgb = [24, 24, 27]; labelRgb = [22, 163, 74]; labelAccentRgb = [202, 138, 4];
       labelPaperColor = '#fef3c7'; materialFinish = 'transparent'; closureType = 'screw_cap';
-      labelStyle = 'botanical'; labelText = 'ЭКСТРАКТ';
+      labelText = 'ЭКСТРАКТ';
     } else if (containerId === 'glass_bottle_500') {
       shape = 'bordeaux'; materialRgb = [207, 250, 254]; materialNameRu = 'Прозрачное бутылочное стекло';
       capRgb = [185, 28, 28]; labelRgb = [185, 28, 28]; labelAccentRgb = [254, 243, 199];
       labelPaperColor = '#fdf8e8'; materialFinish = 'transparent'; closureType = 'screw_cap';
-      labelStyle = 'classic_crest'; labelText = 'НАПИТОК';
+      labelText = 'НАПИТОК';
     } else if (containerId.startsWith('bottle_glass_')) {
       shape = containerId.endsWith('large') ? 'bordeaux' : 'classic';
       materialRgb = [187, 247, 208]; materialNameRu = 'Бутылочное стекло';
       capRgb = [22, 101, 52]; labelRgb = [21, 128, 61]; labelAccentRgb = [254, 252, 232];
       labelPaperColor = '#fefce8'; materialFinish = 'transparent'; closureType = 'screw_cap';
-      labelStyle = 'minimal_band'; labelText = 'СТЕКЛО';
+      labelText = 'СТЕКЛО';
     } else if (containerId.startsWith('canister_')) {
       const metal = containerId === 'canister_metal_20l';
       shape = 'classic'; materialRgb = metal ? [100, 116, 139] : containerId === 'canister_plastic_10l' ? [220, 38, 38] : [34, 139, 74];
@@ -7385,25 +7351,25 @@ export function resolveContainerVisualAttributes(
       capRgb = metal ? [30, 41, 59] : [22, 101, 52];
       labelRgb = metal ? [185, 28, 28] : [234, 179, 8];
       labelAccentRgb = [255, 255, 255]; labelPaperColor = '#f8fafc';
-      materialFinish = 'matte'; closureType = 'screw_cap'; labelStyle = 'stripe_modern';
+      materialFinish = 'matte'; closureType = 'screw_cap';
       labelText = metal ? 'ГСМ 20Л' : 'КАНИСТРА';
     } else if (containerId === 'thermos') {
       shape = 'classic'; materialRgb = [148, 163, 184]; materialNameRu = 'Шлифованная нержавеющая сталь';
       capRgb = [51, 65, 85]; labelRgb = [51, 65, 85]; labelAccentRgb = [226, 232, 240];
       labelPaperColor = '#f8fafc'; materialFinish = 'foil'; closureType = 'screw_cap';
-      labelStyle = 'minimal_band'; labelText = 'ТЕРМОС';
+      labelText = 'ТЕРМОС';
     } else if (containerId === 'paper_cup') {
       shape = 'classic'; materialRgb = [250, 245, 235]; materialNameRu = 'Ламинированный стаканный картон';
       capRgb = [24, 24, 27]; labelRgb = [180, 83, 9]; labelAccentRgb = [254, 243, 199];
       labelPaperColor = '#fef3c7'; materialFinish = 'kraft'; closureType = 'snap_lid';
-      labelStyle = 'kraft_stamp'; labelText = 'КОФЕ';
+      labelText = 'КОФЕ';
     } else if (containerId.startsWith('can_alu_')) {
       shape = containerId === 'can_alu_500' ? 'sleek' : 'classic';
       materialRgb = [203, 213, 225]; materialNameRu = 'Печатный алюминий';
       capRgb = [148, 163, 184]; labelRgb = containerId === 'can_alu_500' ? [21, 128, 61] : [220, 38, 38];
       labelAccentRgb = containerId === 'can_alu_500' ? [250, 204, 21] : [255, 255, 255];
       labelPaperColor = '#f8fafc'; materialFinish = 'foil'; closureType = 'peel_foil';
-      labelStyle = 'stripe_modern'; labelText = containerId === 'can_alu_500' ? '0.50 Л' : '0.33 Л';
+      labelText = containerId === 'can_alu_500' ? '0.50 Л' : '0.33 Л';
     } else if (containerId === 'tetra_pack_1000' || containerId === 'tetra_pack_250') {
       shape = 'square'; materialRgb = [248, 250, 252]; materialNameRu = 'Многослойный ламинированный картон';
       capRgb = containerId === 'tetra_pack_250' ? [234, 88, 12] : [37, 99, 235];
@@ -7411,33 +7377,32 @@ export function resolveContainerVisualAttributes(
       labelAccentRgb = [255, 255, 255]; labelPaperColor = '#fffbeb';
       materialFinish = 'matte';
       closureType = containerId === 'tetra_pack_250' ? 'peel_foil' : 'screw_cap';
-      labelStyle = 'minimal_band';
       labelText = containerId === 'tetra_pack_250' ? 'СОК 0.25' : 'НАПИТОК 1Л';
     } else if (containerId === 'camp_flask') {
       shape = 'flask'; materialRgb = [63, 98, 18]; materialNameRu = 'Шлифованная сталь в брезентовом чехле';
       capRgb = [100, 116, 139]; labelRgb = [54, 83, 20]; labelAccentRgb = [217, 119, 6];
       labelPaperColor = '#ecfccb'; materialFinish = 'burlap'; closureType = 'screw_cap';
-      labelStyle = 'kraft_stamp'; labelText = 'ФЛЯГА 0.8Л';
+      labelText = 'ФЛЯГА 0.8Л';
     } else if (containerId.startsWith('pot_clay_')) {
       shape = 'barrel'; materialRgb = [180, 83, 9]; materialNameRu = 'Обожжённая терракотовая глина';
       capRgb = [245, 158, 11]; labelRgb = [120, 53, 15]; labelAccentRgb = [254, 243, 199];
       labelPaperColor = '#fef3c7'; materialFinish = 'ceramic'; closureType = 'cork_plug';
-      labelStyle = 'kraft_stamp'; labelText = 'ГОРШОК';
+      labelText = 'ГОРШОК';
     } else if (containerId === 'tube_ointment_small') {
       shape = 'classic'; materialRgb = [241, 245, 249]; materialNameRu = 'Ламинированный алюминиевый тубус';
       capRgb = [255, 255, 255]; labelRgb = [2, 132, 199]; labelAccentRgb = [255, 255, 255];
       labelPaperColor = '#ffffff'; materialFinish = 'foil'; closureType = 'screw_cap';
-      labelStyle = 'pharma_clinical'; labelText = 'МАЗЬ 50МЛ';
+      labelText = 'МАЗЬ 50МЛ';
     } else if (containerId === 'ampoule_glass_small') {
       shape = 'sleek'; materialRgb = [207, 250, 254]; materialNameRu = 'Тонкостенное медицинское стекло';
       capRgb = [220, 38, 38]; labelRgb = [2, 132, 199]; labelAccentRgb = [255, 255, 255];
       labelPaperColor = '#ffffff'; materialFinish = 'transparent'; closureType = 'heat_seal';
-      labelStyle = 'pharma_clinical'; labelText = '10 МЛ';
+      labelText = '10 МЛ';
     } else if (containerId === 'aerosol_can_small') {
       shape = 'sleek'; materialRgb = [226, 232, 240]; materialNameRu = 'Алюминиевый аэрозольный баллон';
       capRgb = [234, 88, 12]; labelRgb = [234, 88, 12]; labelAccentRgb = [255, 255, 255];
       labelPaperColor = '#ffffff'; materialFinish = 'glossy'; closureType = 'spray_nozzle';
-      labelStyle = 'pharma_clinical'; labelText = 'СПРЕЙ 150';
+      labelText = 'СПРЕЙ 150';
     }
   }
 
@@ -7463,7 +7428,6 @@ export function resolveContainerVisualAttributes(
   const finalCapRgb = existingVisuals?.capRgb || ovCapRgb || attributes?.containerVisuals?.capRgb || capRgb;
   const finalFinish = existingVisuals?.materialFinish || itemOverrides?.materialFinish || attributes?.containerVisuals?.materialFinish || materialFinish;
   const finalClosure = existingVisuals?.closureType || itemOverrides?.closureType || attributes?.containerVisuals?.closureType || closureType;
-  const finalLabelStyle = existingVisuals?.labelStyle || itemOverrides?.labelStyle || attributes?.containerVisuals?.labelStyle || labelStyle;
   const finalCapHex = finalCapRgb ? rgbTupleToCss(finalCapRgb) : undefined;
   const finalLabelHex = finalLabelRgb ? rgbTupleToCss(finalLabelRgb) : undefined;
 
@@ -7479,7 +7443,6 @@ export function resolveContainerVisualAttributes(
     labelColorNameRu: existingVisuals?.labelColorNameRu || attributes?.containerVisuals?.labelColorNameRu || describeHexColorRu(finalLabelHex),
     labelAccentRgb: existingVisuals?.labelAccentRgb || ovLabelAccRgb || attributes?.containerVisuals?.labelAccentRgb || labelAccentRgb,
     labelPaperColor: existingVisuals?.labelPaperColor || itemOverrides?.labelPaperColor || attributes?.containerVisuals?.labelPaperColor || labelPaperColor || '#f8fafc',
-    labelStyle: finalLabelStyle,
     labelText: existingVisuals?.labelText || itemOverrides?.labelText || attributes?.containerVisuals?.labelText || labelText,
     capRgb: finalCapRgb,
     capColorNameRu: existingVisuals?.capColorNameRu || attributes?.containerVisuals?.capColorNameRu || describeHexColorRu(finalCapHex)
@@ -7524,11 +7487,9 @@ export function syncItemContainerProperties(item: InventoryItem): void {
       item.containerVisuals || storage.containerVisuals,
       {
         containerTintColor: item.containerTintColor,
-        containerAccentColor: item.containerAccentColor,
         labelColor: item.labelColor,
         labelAccentColor: item.labelAccentColor,
         labelPaperColor: item.labelPaperColor,
-        labelStyle: item.labelStyle,
         labelText: item.labelText,
         materialFinish: item.materialFinish,
         closureType: item.closureType,

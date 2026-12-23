@@ -12,7 +12,6 @@ import {
   PackagingShape,
   PackagingMaterialFinish,
   PackagingClosureType,
-  PackagingLabelStyle,
   CandyPackagingShape,
   ChocolatePackagingShape,
   ChocolateShape,
@@ -177,7 +176,6 @@ import {
   PACKAGING_SHAPE_NAMES_RU,
   PACKAGING_MATERIAL_FINISH_NAMES_RU,
   PACKAGING_CLOSURE_NAMES_RU,
-  PACKAGING_LABEL_STYLE_NAMES_RU,
   describeHexColorRu
 } from './liquidSystem';
 import { EXTENDED_LEGACY_CONTAINER_MAP, EXTENDED_ITEM_PACKAGING_MAP, LEGACY_SUBSTANCE_ID_ALIASES } from './unifiedSubstanceCatalog';
@@ -190,10 +188,8 @@ export interface ItemPackagingConfig {
   labelColor?: string;
   labelAccentColor?: string;
   labelPaperColor?: string;
-  labelStyle?: PackagingLabelStyle;
   labelText?: string;
   containerTintColor?: string;
-  containerAccentColor?: string;
   packagingSize?: PackagingSize;
   packagingShape?: PackagingShape;
   materialFinish?: PackagingMaterialFinish;
@@ -266,13 +262,10 @@ export interface ItemDefinition {
   labelColor?: string;              // Custom brand seal label / sticker color
   labelAccentColor?: string;
   labelPaperColor?: string;
-  labelStyle?: PackagingLabelStyle;
-  labelStyleNameRu?: string;
   labelColorNameRu?: string;
   labelText?: string;
   containerVisuals?: ContainerVisualAttributes; // Visual shape, RGB material color, and RGB label color
   containerTintColor?: string;
-  containerAccentColor?: string;
   packagingSize?: PackagingSize;
   packagingShape?: PackagingShape;
   packagingShapeNameRu?: string;
@@ -872,11 +865,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'open_handles',
     capColor: '#2563eb',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#dbeafe',
     labelColor: '#2563eb',
     labelAccentColor: '#60a5fa',
     labelPaperColor: '#ffffff',
-    labelStyle: 'minimal_band',
     labelText: 'МАРКЕТ'
   },
   plastic_bag: {
@@ -903,11 +894,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'open_handles',
     capColor: '#0284c7',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#e2e8f0',
     labelColor: '#0284c7',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: 'МАГАЗИН'
   },
   plastic_bag_large: {
@@ -934,11 +923,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'open_handles',
     capColor: '#1d4ed8',
     containerTintColor: '#eff6ff',
-    containerAccentColor: '#bfdbfe',
     labelColor: '#1d4ed8',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: 'ОПТ-МАРКЕТ'
   },
   cash: {
@@ -1749,11 +1736,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'wire_twist',
     capColor: '#fef08a',
     containerTintColor: '#b45309',
-    containerAccentColor: '#d9a05b',
     labelColor: '#78350f',
     labelAccentColor: '#ca8a04',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: 'ПЕСОК 1КГ'
   },
   sack_empty: {
@@ -1780,11 +1765,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'wire_twist',
     capColor: '#fef08a',
     containerTintColor: '#b45309',
-    containerAccentColor: '#d9a05b',
     labelColor: '#78350f',
     labelAccentColor: '#d97706',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: 'МЕШКОВИНА'
   },
   rag: {
@@ -1826,11 +1809,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#475569',
     containerTintColor: '#94a3b8',
-    containerAccentColor: '#e2e8f0',
     labelColor: '#3f6212',
     labelAccentColor: '#bef264',
     labelPaperColor: '#ecfccb',
-    labelStyle: 'kraft_stamp',
     labelText: 'ПОХОД 0.75Л'
   },
   compass: {
@@ -2094,13 +2075,11 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#2563eb',
     containerTintColor: '#bae6fd',
-    containerAccentColor: '#e0f2fe',
     labelColor: '#0284c7',
     labelAccentColor: '#ffffff',
     labelPaperColor: '#f0f9ff',
-    labelStyle: 'minimal_band',
     labelText: 'ВОДА',
-    attributes: { state: 'sealed', visuals: { size: 'small', shape: 'classic', materialFinish: 'transparent', tintColor: '#bae6fd', labelColor: '#0284c7', labelAccentColor: '#ffffff', labelPaperColor: '#f0f9ff', labelStyle: 'minimal_band', capColor: '#2563eb', closureType: 'screw_cap', labelText: 'ВОДА' } }
+    attributes: { state: 'sealed', visuals: { size: 'small', shape: 'classic', materialFinish: 'transparent', tintColor: '#bae6fd', labelColor: '#0284c7', labelAccentColor: '#ffffff', labelPaperColor: '#f0f9ff', capColor: '#2563eb', closureType: 'screw_cap', labelText: 'ВОДА' } }
   },
   bottle_plastic_1500: {
     itemId: 'bottle_plastic_1500',
@@ -2122,13 +2101,11 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#2563eb',
     containerTintColor: '#bae6fd',
-    containerAccentColor: '#e0f2fe',
     labelColor: '#0284c7',
     labelAccentColor: '#ffffff',
     labelPaperColor: '#f0f9ff',
-    labelStyle: 'minimal_band',
     labelText: 'ВОДА',
-    attributes: { state: 'sealed', visuals: { size: 'large', shape: 'classic', materialFinish: 'transparent', tintColor: '#bae6fd', labelColor: '#0284c7', labelAccentColor: '#ffffff', labelPaperColor: '#f0f9ff', labelStyle: 'minimal_band', capColor: '#2563eb', closureType: 'screw_cap', labelText: 'ВОДА' } }
+    attributes: { state: 'sealed', visuals: { size: 'large', shape: 'classic', materialFinish: 'transparent', tintColor: '#bae6fd', labelColor: '#0284c7', labelAccentColor: '#ffffff', labelPaperColor: '#f0f9ff', capColor: '#2563eb', closureType: 'screw_cap', labelText: 'ВОДА' } }
   },
   glass_bottle_500: {
     itemId: 'glass_bottle_500',
@@ -2150,13 +2127,11 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#b91c1c',
     containerTintColor: '#78350f',
-    containerAccentColor: '#d97706',
     labelColor: '#b91c1c',
     labelAccentColor: '#fef3c7',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'classic_crest',
     labelText: 'НАПИТОК',
-    attributes: { state: 'sealed', visuals: { size: 'medium', shape: 'bordeaux', materialFinish: 'transparent', tintColor: '#78350f', labelColor: '#b91c1c', labelAccentColor: '#fef3c7', labelPaperColor: '#fffbeb', labelStyle: 'classic_crest', capColor: '#b91c1c', closureType: 'screw_cap', labelText: 'НАПИТОК' } }
+    attributes: { state: 'sealed', visuals: { size: 'medium', shape: 'bordeaux', materialFinish: 'transparent', tintColor: '#78350f', labelColor: '#b91c1c', labelAccentColor: '#fef3c7', labelPaperColor: '#fffbeb', capColor: '#b91c1c', closureType: 'screw_cap', labelText: 'НАПИТОК' } }
   },
   bottle_glass_medium: {
     itemId: 'bottle_glass_medium',
@@ -2178,13 +2153,11 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#166534',
     containerTintColor: '#bbf7d0',
-    containerAccentColor: '#dcfce7',
     labelColor: '#15803d',
     labelAccentColor: '#fefce8',
     labelPaperColor: '#ffffff',
-    labelStyle: 'minimal_band',
     labelText: 'СТЕКЛО',
-    attributes: { state: 'sealed', visuals: { size: 'medium', shape: 'classic', materialFinish: 'transparent', tintColor: '#bbf7d0', labelColor: '#15803d', labelAccentColor: '#fefce8', labelPaperColor: '#ffffff', labelStyle: 'minimal_band', capColor: '#166534', closureType: 'screw_cap', labelText: 'СТЕКЛО' } }
+    attributes: { state: 'sealed', visuals: { size: 'medium', shape: 'classic', materialFinish: 'transparent', tintColor: '#bbf7d0', labelColor: '#15803d', labelAccentColor: '#fefce8', labelPaperColor: '#ffffff', capColor: '#166534', closureType: 'screw_cap', labelText: 'СТЕКЛО' } }
   },
   bottle_glass_large: {
     itemId: 'bottle_glass_large',
@@ -2206,13 +2179,11 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#166534',
     containerTintColor: '#bbf7d0',
-    containerAccentColor: '#dcfce7',
     labelColor: '#15803d',
     labelAccentColor: '#fefce8',
     labelPaperColor: '#ffffff',
-    labelStyle: 'minimal_band',
     labelText: 'СТЕКЛО',
-    attributes: { state: 'sealed', visuals: { size: 'large', shape: 'bordeaux', materialFinish: 'transparent', tintColor: '#bbf7d0', labelColor: '#15803d', labelAccentColor: '#fefce8', labelPaperColor: '#ffffff', labelStyle: 'minimal_band', capColor: '#166534', closureType: 'screw_cap', labelText: 'СТЕКЛО' } }
+    attributes: { state: 'sealed', visuals: { size: 'large', shape: 'bordeaux', materialFinish: 'transparent', tintColor: '#bbf7d0', labelColor: '#15803d', labelAccentColor: '#fefce8', labelPaperColor: '#ffffff', capColor: '#166534', closureType: 'screw_cap', labelText: 'СТЕКЛО' } }
   },
   canister_metal_20l: {
     itemId: 'canister_metal_20l',
@@ -2234,11 +2205,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'snap_lid',
     capColor: '#374151',
     containerTintColor: '#991b1b',
-    containerAccentColor: '#dc2626',
     labelColor: '#ef4444',
     labelAccentColor: '#facc15',
     labelPaperColor: '#fef2f2',
-    labelStyle: 'stripe_modern',
     labelText: '20L'
   },
   canister_plastic_10l: {
@@ -2261,11 +2230,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#1e293b',
     containerTintColor: '#0284c7',
-    containerAccentColor: '#38bdf8',
     labelColor: '#e0f2fe',
     labelAccentColor: '#0369a1',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: '10L'
   },
   canister_plastic_5l: {
@@ -2288,11 +2255,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#dc2626',
     containerTintColor: '#facc15',
-    containerAccentColor: '#fef08a',
     labelColor: '#1e293b',
     labelAccentColor: '#ef4444',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: '5L'
   },
   thermos: {
@@ -2315,11 +2280,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#dc2626',
     containerTintColor: '#94a3b8',
-    containerAccentColor: '#e2e8f0',
     labelColor: '#b91c1c',
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#f8fafc',
-    labelStyle: 'minimal_band',
     labelText: 'ТЕРМОС 1Л'
   },
   paper_cup: {
@@ -2342,11 +2305,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'snap_lid',
     capColor: '#ffffff',
     containerTintColor: '#fef3c7',
-    containerAccentColor: '#d97706',
     labelColor: '#78350f',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'kraft_stamp',
     labelText: 'КОФЕ'
   },
   can_alu_330: {
@@ -2369,11 +2330,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#cbd5e1',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     labelColor: '#e11d48',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: '0.33L'
   },
   can_alu_500: {
@@ -2396,11 +2355,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#cbd5e1',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     labelColor: '#2563eb',
     labelAccentColor: '#38bdf8',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: '0.50L'
   },
   tetra_pack_1000: {
@@ -2423,11 +2380,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#ffffff',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#e2e8f0',
     labelColor: '#0284c7',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'minimal_band',
     labelText: '1.0Л'
   },
   jar_glass_large: {
@@ -2450,11 +2405,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#ca8a04',
     containerTintColor: '#e0f2fe',
-    containerAccentColor: '#f0f9ff',
     labelColor: '#15803d',
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fefce8',
-    labelStyle: 'classic_crest',
     labelText: '1.0Л'
   },
   jar_glass_medium: {
@@ -2477,11 +2430,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#b91c1c',
     containerTintColor: '#e0f2fe',
-    containerAccentColor: '#f0f9ff',
     labelColor: '#b91c1c',
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'classic_crest',
     labelText: '0.5Л'
   },
   jar_glass_small: {
@@ -2504,11 +2455,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#1e293b',
     containerTintColor: '#e0f2fe',
-    containerAccentColor: '#f0f9ff',
     labelColor: '#0284c7',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: '0.2Л'
   },
   can_metal_large: {
@@ -2531,11 +2480,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#cbd5e1',
     containerTintColor: '#94a3b8',
-    containerAccentColor: '#e2e8f0',
     labelColor: '#991b1b',
     labelAccentColor: '#facc15',
     labelPaperColor: '#fefce8',
-    labelStyle: 'classic_crest',
     labelText: 'КОНСЕРВЫ'
   },
   can_metal_medium: {
@@ -2558,11 +2505,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#cbd5e1',
     containerTintColor: '#94a3b8',
-    containerAccentColor: '#e2e8f0',
     labelColor: '#b91c1c',
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'classic_crest',
     labelText: 'ТУШЁНКА'
   },
   can_metal_small: {
@@ -2585,11 +2530,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#cbd5e1',
     containerTintColor: '#94a3b8',
-    containerAccentColor: '#e2e8f0',
     labelColor: '#0f766e',
     labelAccentColor: '#fef08a',
     labelPaperColor: '#f0fdfa',
-    labelStyle: 'minimal_band',
     labelText: '0.25Л'
   },
   sack_cloth_large: {
@@ -2616,11 +2559,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'wire_twist',
     capColor: '#ca8a04',
     containerTintColor: '#a16207',
-    containerAccentColor: '#d97706',
     labelColor: '#78350f',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: '10Л'
   },
   sack_cloth_medium: {
@@ -2647,11 +2588,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'wire_twist',
     capColor: '#d97706',
     containerTintColor: '#b45309',
-    containerAccentColor: '#eab308',
     labelColor: '#78350f',
     labelAccentColor: '#d97706',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: '5Л'
   },
   sack_cloth_small: {
@@ -2678,11 +2617,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'wire_twist',
     capColor: '#eab308',
     containerTintColor: '#d6b48c',
-    containerAccentColor: '#a16207',
     labelColor: '#78350f',
     labelAccentColor: '#b45309',
     labelPaperColor: '#fefce8',
-    labelStyle: 'kraft_stamp',
     labelText: '1Л'
   },
   lukoshko_mini: {
@@ -2709,11 +2646,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'none',
     capColor: '#92400e',
     containerTintColor: '#d97706',
-    containerAccentColor: '#f59e0b',
     labelColor: '#15803d',
     labelAccentColor: '#86efac',
     labelPaperColor: '#fefce8',
-    labelStyle: 'botanical',
     labelText: 'ЯГОДЫ'
   },
   lukoshko_small: {
@@ -2740,11 +2675,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'none',
     capColor: '#78350f',
     containerTintColor: '#b45309',
-    containerAccentColor: '#fbbf24',
     labelColor: '#92400e',
     labelAccentColor: '#d97706',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: 'ДАРЫ ЛЕСА'
   },
   lukoshko: {
@@ -2771,11 +2704,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'none',
     capColor: '#78350f',
     containerTintColor: '#b45309',
-    containerAccentColor: '#d97706',
     labelColor: '#78350f',
     labelAccentColor: '#ca8a04',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: 'ЛУКОШКО'
   },
   package_bag_xs: {
@@ -2803,11 +2734,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'wire_twist',
     capColor: '#eab308',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#e2e8f0',
     labelColor: '#eab308',
     labelAccentColor: '#854d0e',
     labelPaperColor: '#fefce8',
-    labelStyle: 'deli_sticker',
     labelText: '0.28Л'
   },
   package_bag_mini: {
@@ -2835,11 +2764,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'wire_twist',
     capColor: '#38bdf8',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#e0f2fe',
     labelColor: '#0284c7',
     labelAccentColor: '#38bdf8',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: '0.65Л'
   },
   package_bag_small: {
@@ -2867,11 +2794,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'wire_twist',
     capColor: '#22c55e',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#dcfce7',
     labelColor: '#16a34a',
     labelAccentColor: '#22c55e',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: '1.25Л'
   },
   package_bag: {
@@ -2899,11 +2824,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'wire_twist',
     capColor: '#2563eb',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#dbeafe',
     labelColor: '#2563eb',
     labelAccentColor: '#60a5fa',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: '2.5Л'
   },
   package_bag_large: {
@@ -2931,11 +2854,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'wire_twist',
     capColor: '#f59e0b',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#fef3c7',
     labelColor: '#d97706',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: '4.0Л'
   },
 
@@ -2966,11 +2887,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#cbd5e1',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     labelColor: '#0f172a',
     labelAccentColor: '#38bdf8',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: 'ВАКУУМ 0.12L'
   },
   vacuum_pack_small: {
@@ -2999,11 +2918,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#cbd5e1',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     labelColor: '#1e293b',
     labelAccentColor: '#22c55e',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: 'ВАКУУМ 0.52L'
   },
   vacuum_pack_medium: {
@@ -3032,11 +2949,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#cbd5e1',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     labelColor: '#0284c7',
     labelAccentColor: '#0f172a',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: 'ВАКУУМ 1.15L'
   },
   vacuum_pack_large: {
@@ -3065,11 +2980,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#cbd5e1',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     labelColor: '#b91c1c',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: 'ВАКУУМ 1.6L'
   },
   tray_sealed_food_mini: {
@@ -3098,11 +3011,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#cbd5e1',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     labelColor: '#1e293b',
     labelAccentColor: '#22c55e',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: '0.25Л'
   },
   tray_sealed_food_small: {
@@ -3131,11 +3042,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#cbd5e1',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     labelColor: '#0f766e',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: '0.375Л'
   },
   tray_sealed_food: {
@@ -3164,11 +3073,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#334155',
     containerTintColor: '#1e293b',
-    containerAccentColor: '#475569',
     labelColor: '#dc2626',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: 'ФЕРМА'
   },
   tray_sealed_food_large: {
@@ -3197,11 +3104,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#334155',
     containerTintColor: '#1e293b',
-    containerAccentColor: '#475569',
     labelColor: '#b91c1c',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: '1.08Л'
   },
   pouch_sealed_snack_mini: {
@@ -3230,11 +3135,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#d97706',
     containerTintColor: '#f59e0b',
-    containerAccentColor: '#fef3c7',
     labelColor: '#b45309',
     labelAccentColor: '#facc15',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'stripe_modern',
     labelText: 'СНЕКИ'
   },
   pouch_sealed_snack_small: {
@@ -3263,11 +3166,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'zip_lock',
     capColor: '#ea580c',
     containerTintColor: '#c2410c',
-    containerAccentColor: '#fed7aa',
     labelColor: '#9a3412',
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'classic_crest',
     labelText: '0.34Л'
   },
   pouch_sealed_snack: {
@@ -3296,11 +3197,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'zip_lock',
     capColor: '#b45309',
     containerTintColor: '#d97706',
-    containerAccentColor: '#fef3c7',
     labelColor: '#78350f',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fefce8',
-    labelStyle: 'classic_crest',
     labelText: 'ОРЕХИ 0.5Л'
   },
   pouch_sealed_snack_large: {
@@ -3329,11 +3228,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'zip_lock',
     capColor: '#15803d',
     containerTintColor: '#16a34a',
-    containerAccentColor: '#dcfce7',
     labelColor: '#14532d',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: 'XXL 0.8Л'
   },
 
@@ -3358,11 +3255,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#b45309',
     containerTintColor: '#fef3c7',
-    containerAccentColor: '#d97706',
     labelColor: '#92400e',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'kraft_stamp',
     labelText: 'КРУПА 1Л'
   },
   grain_pack_box: {
@@ -3385,11 +3280,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'tuck_flap',
     capColor: '#d97706',
     containerTintColor: '#fef3c7',
-    containerAccentColor: '#fde68a',
     labelColor: '#78350f',
     labelAccentColor: '#ca8a04',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'botanical',
     labelText: 'ЗЛАКИ'
   },
   pasta_pack_bag: {
@@ -3412,11 +3305,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'crimped_seam',
     capColor: '#dc2626',
     containerTintColor: '#fef9c3',
-    containerAccentColor: '#fde047',
     labelColor: '#b91c1c',
     labelAccentColor: '#facc15',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'classic_crest',
     labelText: 'ПАСТА'
   },
   pasta_pack_long: {
@@ -3439,11 +3330,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'crimped_seam',
     capColor: '#b91c1c',
     containerTintColor: '#fef9c3',
-    containerAccentColor: '#facc15',
     labelColor: '#991b1b',
     labelAccentColor: '#fde047',
     labelPaperColor: '#fefce8',
-    labelStyle: 'classic_crest',
     labelText: 'СПАГЕТТИ'
   },
   detergent_box_small: {
@@ -3466,11 +3355,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'tuck_flap',
     capColor: '#1d4ed8',
     containerTintColor: '#eff6ff',
-    containerAccentColor: '#60a5fa',
     labelColor: '#1d4ed8',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: 'СТИРКА 450Г'
   },
   detergent_box: {
@@ -3493,11 +3380,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'tuck_flap',
     capColor: '#0284c7',
     containerTintColor: '#f0f9ff',
-    containerAccentColor: '#38bdf8',
     labelColor: '#0284c7',
     labelAccentColor: '#f43f5e',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: 'АВТОМАТ'
   },
   detergent_bag_3l: {
@@ -3520,11 +3405,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#1e40af',
     containerTintColor: '#dbeafe',
-    containerAccentColor: '#3b82f6',
     labelColor: '#1e40af',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: '3 КГ'
   },
   detergent_jug_1500: {
@@ -3547,11 +3430,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#f43f5e',
     containerTintColor: '#e0f2fe',
-    containerAccentColor: '#38bdf8',
     labelColor: '#0369a1',
     labelAccentColor: '#fb7185',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: 'ГЕЛЬ 1.5Л'
   },
   detergent_bottle_1000: {
@@ -3574,11 +3455,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#db2777',
     containerTintColor: '#fce7f3',
-    containerAccentColor: '#f472b6',
     labelColor: '#be185d',
     labelAccentColor: '#fbcfe8',
     labelPaperColor: '#ffffff',
-    labelStyle: 'minimal_band',
     labelText: 'БАЛЬЗАМ 1Л'
   },
 
@@ -3605,14 +3484,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fffbeb',
     containerTintColor: '#f5e6c8',
-    containerAccentColor: '#d9b382',
     capColor: '#be123c',
     packagingSize: 'mini',
     packagingShape: 'folded_brick',
     packagingShapeNameRu: 'Сложенный пергаментный брикет мини',
     materialFinish: 'kraft',
     closureType: 'envelope_fold',
-    labelStyle: 'classic_crest',
     labelText: '0.22L',
     temperature: 20.0,
     heatRetention: 0.75,
@@ -3640,14 +3517,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fffbeb',
     containerTintColor: '#f5e6c8',
-    containerAccentColor: '#d9b382',
     capColor: '#be123c',
     packagingSize: 'small',
     packagingShape: 'folded_brick',
     packagingShapeNameRu: 'Пергаментная обёртка брикета',
     materialFinish: 'kraft',
     closureType: 'envelope_fold',
-    labelStyle: 'classic_crest',
     labelText: '0.30L',
     temperature: 20.0,
     heatRetention: 0.75,
@@ -3675,14 +3550,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fffbeb',
     containerTintColor: '#f5e6c8',
-    containerAccentColor: '#d9b382',
     capColor: '#be123c',
     packagingSize: 'medium',
     packagingShape: 'folded_brick',
     packagingShapeNameRu: 'Пергаментная обёртка брикета 0.45L',
     materialFinish: 'kraft',
     closureType: 'envelope_fold',
-    labelStyle: 'classic_crest',
     labelText: 'МАСЛО/СЫР',
     temperature: 20.0,
     heatRetention: 0.75,
@@ -3710,14 +3583,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fffbeb',
     containerTintColor: '#ead4a8',
-    containerAccentColor: '#c49a6c',
     capColor: '#be123c',
     packagingSize: 'large',
     packagingShape: 'folded_brick',
     packagingShapeNameRu: 'Крупный пергаментный брус 1.45L',
     materialFinish: 'kraft',
     closureType: 'envelope_fold',
-    labelStyle: 'classic_crest',
     labelText: '1.45L',
     temperature: 20.0,
     heatRetention: 0.80,
@@ -3748,14 +3619,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fde047',
     labelPaperColor: '#ffffff',
     containerTintColor: '#f472b6',
-    containerAccentColor: '#fbcfe8',
     capColor: '#be185d',
     packagingSize: 'mini',
     packagingShape: 'flat_sachet',
     packagingShapeNameRu: 'Плоский саше-пакет (4-шовный)',
     materialFinish: 'glossy',
     closureType: 'heat_seal',
-    labelStyle: 'stripe_modern',
     labelText: 'МИНИ'
   },
   candy_pouch_small: {
@@ -3781,14 +3650,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fef08a',
     labelPaperColor: '#ffffff',
     containerTintColor: '#fb923c',
-    containerAccentColor: '#ffedd5',
     capColor: '#c2410c',
     packagingSize: 'small',
     packagingShape: 'pillow',
     packagingShapeNameRu: 'Пакет-подушечка (Флоу-пак)',
     materialFinish: 'glossy',
     closureType: 'crimped_seam',
-    labelStyle: 'stripe_modern',
     labelText: 'ФЛОУ'
   },
   candy_pouch_euro: {
@@ -3814,14 +3681,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fde047',
     labelPaperColor: '#ffffff',
     containerTintColor: '#a78bfa',
-    containerAccentColor: '#ede9fe',
     capColor: '#6d28d9',
     packagingSize: 'small',
     packagingShape: 'hanging_card',
     packagingShapeNameRu: 'Евро-пакет с хедером-подвесом',
     materialFinish: 'glossy',
     closureType: 'heat_seal',
-    labelStyle: 'classic_crest',
     labelText: 'МАРМЕЛАД'
   },
   candy_pouch: {
@@ -3847,14 +3712,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
     containerTintColor: '#f43f5e',
-    containerAccentColor: '#ffe4e6',
     capColor: '#be123c',
     packagingSize: 'medium',
     packagingShape: 'doypack',
     packagingShapeNameRu: 'Стоячий Дой-пак с зип-локом',
     materialFinish: 'glossy',
     closureType: 'zip_lock',
-    labelStyle: 'classic_crest',
     labelText: 'МИШКИ'
   },
   candy_pouch_large: {
@@ -3880,14 +3743,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fef08a',
     labelPaperColor: '#ffffff',
     containerTintColor: '#34d399',
-    containerAccentColor: '#d1fae5',
     capColor: '#059669',
     packagingSize: 'large',
     packagingShape: 'gusset',
     packagingShapeNameRu: 'Объёмный пакет с боковыми фальцами',
     materialFinish: 'glossy',
     closureType: 'plastic_clip',
-    labelStyle: 'stripe_modern',
     labelText: 'СЕМЕЙНЫЙ'
   },
 
@@ -3914,14 +3775,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fffbeb',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#f8fafc',
     capColor: '#fbbf24',
     packagingSize: 'mini',
     packagingShape: 'mini_foil_wrap',
     packagingShapeNameRu: 'Мини-обёртка из фольги с манжетой',
     materialFinish: 'foil',
     closureType: 'envelope_fold',
-    labelStyle: 'classic_crest',
     labelText: 'CHOCO'
   },
   chocolate_pack_bar: {
@@ -3946,14 +3805,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#cbd5e1',
     capColor: '#d97706',
     packagingSize: 'small',
     packagingShape: 'flow_bar',
     packagingShapeNameRu: 'Узкий флоу-пак для батончика',
     materialFinish: 'glossy',
     closureType: 'crimped_seam',
-    labelStyle: 'stripe_modern',
     labelText: 'BAR'
   },
   chocolate_pack_foil: {
@@ -3978,14 +3835,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#facc15',
     labelPaperColor: '#fffbeb',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#cbd5e1',
     capColor: '#e2e8f0',
     packagingSize: 'medium',
     packagingShape: 'foil_paper_sleeve',
     packagingShapeNameRu: 'Классическая фольга + бумажная обёртка',
     materialFinish: 'foil',
     closureType: 'envelope_fold',
-    labelStyle: 'classic_crest',
     labelText: 'ШОКОЛАД'
   },
   chocolate_pack_square: {
@@ -4010,14 +3865,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fde047',
     labelPaperColor: '#ffffff',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     capColor: '#0d9488',
     packagingSize: 'medium',
     packagingShape: 'square_flow',
     packagingShapeNameRu: 'Квадратный пакет-конверт (кник-пак)',
     materialFinish: 'matte',
     closureType: 'heat_seal',
-    labelStyle: 'minimal_band',
     labelText: '100Г'
   },
   chocolate_pack_prism: {
@@ -4042,14 +3895,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#991b1b',
     labelPaperColor: '#fffbeb',
     containerTintColor: '#fbbf24',
-    containerAccentColor: '#d97706',
     capColor: '#b45309',
     packagingSize: 'medium',
     packagingShape: 'triangular_prism',
     packagingShapeNameRu: 'Треугольная картонная призма-туба',
     materialFinish: 'matte',
     closureType: 'tuck_flap',
-    labelStyle: 'classic_crest',
     labelText: 'ПРИЗМА'
   },
   chocolate_pack_king: {
@@ -4074,14 +3925,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fef3c7',
     containerTintColor: '#fbbf24',
-    containerAccentColor: '#b45309',
     capColor: '#d97706',
     packagingSize: 'king',
     packagingShape: 'craft_envelope_xl',
     packagingShapeNameRu: 'Большой крафт-конверт XXL с фольгой',
     materialFinish: 'kraft',
     closureType: 'peel_foil',
-    labelStyle: 'kraft_stamp',
     labelText: 'XXL'
   },
   chocolate_pack_box: {
@@ -4107,14 +3956,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fffbeb',
     containerTintColor: '#fbbf24',
-    containerAccentColor: '#be123c',
     capColor: '#f59e0b',
     packagingSize: 'large',
     packagingShape: 'gift_box',
     packagingShapeNameRu: 'Подарочная коробка ассорти с коррексом',
     materialFinish: 'matte',
     closureType: 'snap_lid',
-    labelStyle: 'classic_crest',
     labelText: 'АССОРТИ'
   },
 
@@ -5320,11 +5167,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'tuck_flap',
     capColor: '#b45309',
     containerTintColor: '#d9b382',
-    containerAccentColor: '#b08968',
     labelColor: '#78350f',
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: '15Л'
   },
   box_cardboard_medium: {
@@ -5351,11 +5196,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'tuck_flap',
     capColor: '#b45309',
     containerTintColor: '#deb887',
-    containerAccentColor: '#b08968',
     labelColor: '#78350f',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: '5Л'
   },
   box_cardboard_small: {
@@ -5382,11 +5225,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'tuck_flap',
     capColor: '#d97706',
     containerTintColor: '#e5c9a3',
-    containerAccentColor: '#c49a6c',
     labelColor: '#92400e',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'kraft_stamp',
     labelText: '1Л'
   },
 
@@ -5411,11 +5252,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'cork_plug',
     capColor: '#7c2d12',
     containerTintColor: '#c2410c',
-    containerAccentColor: '#f97316',
     labelColor: '#9a3412',
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: '0.25Л'
   },
   pot_clay_medium: {
@@ -5438,11 +5277,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'cork_plug',
     capColor: '#7c2d12',
     containerTintColor: '#c2410c',
-    containerAccentColor: '#fb923c',
     labelColor: '#78350f',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: '0.5Л'
   },
   pot_clay_large: {
@@ -5465,11 +5302,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'cork_plug',
     capColor: '#7c2d12',
     containerTintColor: '#9a3412',
-    containerAccentColor: '#ea580c',
     labelColor: '#78350f',
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'kraft_stamp',
     labelText: '1.0Л'
   },
   jar_spice_small: {
@@ -5492,11 +5327,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#1e293b',
     containerTintColor: '#e0f2fe',
-    containerAccentColor: '#cbd5e1',
     labelColor: '#15803d',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'botanical',
     labelText: 'СПЕЦИИ'
   },
   jar_glass_3l: {
@@ -5519,11 +5352,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#d97706',
     containerTintColor: '#dcfce7',
-    containerAccentColor: '#bbf7d0',
     labelColor: '#166534',
     labelAccentColor: '#facc15',
     labelPaperColor: '#fefce8',
-    labelStyle: 'classic_crest',
     labelText: '3.0Л'
   },
   can_metal_flat: {
@@ -5546,11 +5377,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#cbd5e1',
     containerTintColor: '#94a3b8',
-    containerAccentColor: '#e2e8f0',
     labelColor: '#0284c7',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'classic_crest',
     labelText: '0.18Л'
   },
   can_metal_oval: {
@@ -5573,11 +5402,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#fbbf24',
     containerTintColor: '#d97706',
-    containerAccentColor: '#fde047',
     labelColor: '#1e3a8a',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fefce8',
-    labelStyle: 'classic_crest',
     labelText: 'РЫБА'
   },
   tin_round_mini: {
@@ -5600,11 +5427,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'snap_lid',
     capColor: '#dc2626',
     containerTintColor: '#b91c1c',
-    containerAccentColor: '#facc15',
     labelColor: '#991b1b',
     labelAccentColor: '#fde047',
     labelPaperColor: '#fef2f2',
-    labelStyle: 'classic_crest',
     labelText: '30МЛ'
   },
   cup_plastic_dairy_small: {
@@ -5627,11 +5452,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#e2e8f0',
     containerTintColor: '#ffffff',
-    containerAccentColor: '#bfdbfe',
     labelColor: '#2563eb',
     labelAccentColor: '#38bdf8',
     labelPaperColor: '#ffffff',
-    labelStyle: 'minimal_band',
     labelText: '0.2Л'
   },
   cup_plastic_dairy_medium: {
@@ -5654,11 +5477,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'snap_lid',
     capColor: '#f8fafc',
     containerTintColor: '#ffffff',
-    containerAccentColor: '#dcfce7',
     labelColor: '#16a34a',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'minimal_band',
     labelText: '0.4Л'
   },
   bottle_sauce_squeeze: {
@@ -5681,11 +5502,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'dropper_cap',
     capColor: '#dc2626',
     containerTintColor: '#ef4444',
-    containerAccentColor: '#fecaca',
     labelColor: '#991b1b',
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
-    labelStyle: 'stripe_modern',
     labelText: 'СОУС 0.4Л'
   },
   pouch_baby_puree: {
@@ -5709,12 +5528,10 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     capColor: '#16a34a',
     capColorNameRu: 'Зелёный',
     containerTintColor: '#86efac',
-    containerAccentColor: '#22c55e',
     labelColor: '#15803d',
     labelColorNameRu: 'Тёмно-зелёный',
     labelAccentColor: '#fde047',
     labelPaperColor: '#fefce8',
-    labelStyle: 'botanical',
     labelText: 'ПЮРЕ'
   },
   tube_ointment_small: {
@@ -5737,11 +5554,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#ffffff',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#3b82f6',
     labelColor: '#1d4ed8',
     labelAccentColor: '#22c55e',
     labelPaperColor: '#ffffff',
-    labelStyle: 'pharma_clinical',
     labelText: '50МЛ'
   },
   ampoule_glass_small: {
@@ -5764,11 +5579,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#ef4444',
     containerTintColor: '#e0f2fe',
-    containerAccentColor: '#bae6fd',
     labelColor: '#0284c7',
     labelAccentColor: '#ef4444',
     labelPaperColor: '#ffffff',
-    labelStyle: 'pharma_clinical',
     labelText: '10ML'
   },
   aerosol_can_small: {
@@ -5791,11 +5604,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'spray_nozzle',
     capColor: '#ffffff',
     containerTintColor: '#f1f5f9',
-    containerAccentColor: '#cbd5e1',
     labelColor: '#dc2626',
     labelAccentColor: '#0284c7',
     labelPaperColor: '#ffffff',
-    labelStyle: 'pharma_clinical',
     labelText: '150МЛ'
   },
   blister_pack_6: {
@@ -5824,11 +5635,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#cbd5e1',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     labelColor: '#2563eb',
     labelAccentColor: '#ef4444',
     labelPaperColor: '#ffffff',
-    labelStyle: 'pharma_clinical',
     labelText: '6 ТАБ.'
   },
   blister_pack_10: {
@@ -5857,11 +5666,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#cbd5e1',
     containerTintColor: '#e2e8f0',
-    containerAccentColor: '#94a3b8',
     labelColor: '#1d4ed8',
     labelAccentColor: '#16a34a',
     labelPaperColor: '#ffffff',
-    labelStyle: 'pharma_clinical',
     labelText: '10 ТАБ.'
   },
   egg_carton_10: {
@@ -5889,11 +5696,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'snap_lid',
     capColor: '#b59f84',
     containerTintColor: '#d6c3a5',
-    containerAccentColor: '#b59f84',
     labelColor: '#15803d',
     labelAccentColor: '#f59e0b',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'deli_sticker',
     labelText: '10 ЯИЦ С1'
   },
   egg_carton_quail_18: {
@@ -5922,11 +5727,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'snap_lid',
     capColor: '#cbd5e1',
     containerTintColor: '#e0f2fe',
-    containerAccentColor: '#bae6fd',
     labelColor: '#ca8a04',
     labelAccentColor: '#16a34a',
     labelPaperColor: '#ffffff',
-    labelStyle: 'deli_sticker',
     labelText: '18 ШТ.'
   },
   takeout_box_mini: {
@@ -5954,11 +5757,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'pagoda_lock',
     capColor: '#d97706',
     containerTintColor: '#f5e6c8',
-    containerAccentColor: '#c49a6c',
     labelColor: '#dc2626',
     labelAccentColor: '#facc15',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'stripe_modern',
     labelText: 'СНЕК 0.25Л'
   },
   takeout_box_wok: {
@@ -5986,11 +5787,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'pagoda_lock',
     capColor: '#b45309',
     containerTintColor: '#f5e6c8',
-    containerAccentColor: '#d9b382',
     labelColor: '#b91c1c',
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'stripe_modern',
     labelText: 'WOK 0.6Л'
   },
 
@@ -6372,14 +6171,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#facc15',
     labelPaperColor: '#ffffff',
     containerTintColor: '#f0f9ff',
-    containerAccentColor: '#bae6fd',
     capColor: '#0369a1',
     packagingSize: 'small',
     packagingShape: 'clip_sack',
     packagingShapeNameRu: 'Пакет со скрепкой-клипсой',
     materialFinish: 'frosted',
     closureType: 'plastic_clip',
-    labelStyle: 'stripe_modern',
     labelText: 'ПЕЛЬМЕНИ 0.55L',
     temperature: -16.0,
     heatRetention: 0.45
@@ -6407,14 +6204,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#facc15',
     labelPaperColor: '#fffbeb',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#e2e8f0',
     capColor: '#991b1b',
     packagingSize: 'medium',
     packagingShape: 'clip_sack',
     packagingShapeNameRu: 'Пакет со скрепкой-клипсой',
     materialFinish: 'frosted',
     closureType: 'plastic_clip',
-    labelStyle: 'classic_crest',
     labelText: 'ПЕЛЬМЕНИ',
     temperature: -16.0,
     heatRetention: 0.45
@@ -6442,14 +6237,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fde047',
     labelPaperColor: '#f0fdf4',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#dcfce7',
     capColor: '#166534',
     packagingSize: 'large',
     packagingShape: 'clip_sack',
     packagingShapeNameRu: 'Семейный мешок с клипсой',
     materialFinish: 'frosted',
     closureType: 'plastic_clip',
-    labelStyle: 'classic_crest',
     labelText: 'СЕМЕЙНЫЕ 1.4L',
     temperature: -16.0,
     heatRetention: 0.5
@@ -6477,14 +6270,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelAccentColor: '#fbbf24',
     labelPaperColor: '#fffbeb',
     containerTintColor: '#fffbeb',
-    containerAccentColor: '#fde68a',
     capColor: '#dc2626',
     packagingSize: 'medium',
     packagingShape: 'carton_box',
     packagingShapeNameRu: 'Картонная пачка с окошком',
     materialFinish: 'matte',
     closureType: 'tuck_flap',
-    labelStyle: 'classic_crest',
     labelText: 'ДОМАШНИЕ',
     temperature: -16.0,
     heatRetention: 0.55
@@ -6541,11 +6332,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'cork_plug',
     capColor: '#7f1d1d',
     containerTintColor: '#166534',
-    containerAccentColor: '#15803d',
     labelColor: '#fef3c7',
     labelAccentColor: '#991b1b',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'classic_crest',
     labelText: '0.75Л',
     containerVisuals: {
       shape: 'bordeaux',
@@ -6575,11 +6364,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#18181b',
     containerTintColor: '#78350f',
-    containerAccentColor: '#b45309',
     labelColor: '#fef3c7',
     labelAccentColor: '#b45309',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'classic_crest',
     labelText: '0.25Л',
     containerVisuals: {
       shape: 'square',
@@ -6609,11 +6396,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'screw_cap',
     capColor: '#18181b',
     containerTintColor: '#78350f',
-    containerAccentColor: '#92400e',
     labelColor: '#fef3c7',
     labelAccentColor: '#16a34a',
     labelPaperColor: '#fef3c7',
-    labelStyle: 'botanical',
     labelText: '120МЛ',
     containerVisuals: {
       shape: 'square',
@@ -6643,11 +6428,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'dropper_cap',
     capColor: '#ffffff',
     containerTintColor: '#f1f5f9',
-    containerAccentColor: '#cbd5e1',
     labelColor: '#ffffff',
     labelAccentColor: '#10b981',
     labelPaperColor: '#ffffff',
-    labelStyle: 'pharma_clinical',
     labelText: '60МЛ',
     containerVisuals: {
       shape: 'classic',
@@ -6677,11 +6460,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'dropper_cap',
     capColor: '#ffffff',
     containerTintColor: '#f1f5f9',
-    containerAccentColor: '#e2e8f0',
     labelColor: '#ffffff',
     labelAccentColor: '#10b981',
     labelPaperColor: '#ffffff',
-    labelStyle: 'pharma_clinical',
     labelText: '100МЛ',
     containerVisuals: {
       shape: 'sleek',
@@ -6711,11 +6492,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'peel_foil',
     capColor: '#facc15',
     containerTintColor: '#f8fafc',
-    containerAccentColor: '#fef3c7',
     labelColor: '#ea580c',
     labelAccentColor: '#16a34a',
     labelPaperColor: '#ffffff',
-    labelStyle: 'botanical',
     labelText: '0.25Л'
   },
   package_sachet_mini: {
@@ -6738,11 +6517,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#92400e',
     containerTintColor: '#f5e6c8',
-    containerAccentColor: '#d9b382',
     labelColor: '#dc2626',
     labelAccentColor: '#16a34a',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'botanical',
     labelText: 'СПЕЦИИ'
   },
   package_sachet: {
@@ -6765,11 +6542,9 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     closureType: 'heat_seal',
     capColor: '#b45309',
     containerTintColor: '#f5e6c8',
-    containerAccentColor: '#d9b382',
     labelColor: '#b91c1c',
     labelAccentColor: '#ca8a04',
     labelPaperColor: '#fffbeb',
-    labelStyle: 'botanical',
     labelText: 'ПРИПРАВА'
   },
   pill_painkiller_single: {
@@ -8238,11 +8013,9 @@ export function createItem(rawItemId: string, count: number = 1, initialPortions
     materialFinish: originalDef?.materialFinish || def.materialFinish,
     closureType: originalDef?.closureType || def.closureType,
     capColor: originalDef?.capColor || def.capColor,
-    labelStyle: originalDef?.labelStyle || def.labelStyle,
     labelAccentColor: originalDef?.labelAccentColor || def.labelAccentColor,
     labelPaperColor: originalDef?.labelPaperColor || def.labelPaperColor,
     labelText: originalDef?.labelText || def.labelText,
-    containerAccentColor: originalDef?.containerAccentColor || def.containerAccentColor,
     packagingSize: originalDef?.packagingSize || def.packagingSize,
     packagingShape: originalDef?.packagingShape || def.packagingShape,
     packagingShapeNameRu:
@@ -8608,23 +8381,19 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
   let materialFinish = item.materialFinish || prevAttrs.materialFinish || defAttrs.materialFinish || catalogDef?.materialFinish;
   let closureType = item.closureType || prevAttrs.closureType || defAttrs.closureType || catalogDef?.closureType;
   let capColor = item.capColor || prevAttrs.capColor || defAttrs.capColor || catalogDef?.capColor;
-  let labelStyle = item.labelStyle || prevAttrs.labelStyle || defAttrs.labelStyle || catalogDef?.labelStyle;
   let labelAccentColor = item.labelAccentColor || prevAttrs.labelAccentColor || defAttrs.labelAccentColor || catalogDef?.labelAccentColor;
   let labelPaperColor = item.labelPaperColor || prevAttrs.labelPaperColor || defAttrs.labelPaperColor || catalogDef?.labelPaperColor;
   let labelText =
     item.labelText !== undefined
       ? item.labelText
       : (prevAttrs.labelText ?? defAttrs.labelText ?? catalogDef?.labelText);
-  let containerAccentColor = item.containerAccentColor || prevAttrs.containerAccentColor || defAttrs.containerAccentColor || catalogDef?.containerAccentColor;
 
   if (materialFinish && !item.materialFinish) item.materialFinish = materialFinish;
   if (closureType && !item.closureType) item.closureType = closureType;
   if (capColor && !item.capColor) item.capColor = capColor;
-  if (labelStyle && !item.labelStyle) item.labelStyle = labelStyle;
   if (labelAccentColor && !item.labelAccentColor) item.labelAccentColor = labelAccentColor;
   if (labelPaperColor && !item.labelPaperColor) item.labelPaperColor = labelPaperColor;
   if (labelText !== undefined && item.labelText === undefined) item.labelText = labelText;
-  if (containerAccentColor && !item.containerAccentColor) item.containerAccentColor = containerAccentColor;
 
   if (materialFinish) {
     visuals.materialFinish = materialFinish;
@@ -8639,14 +8408,9 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
     visuals.capColor = capColor;
     visuals.capColorNameRu = describeHexColorRu(capColor);
   }
-  if (labelStyle) {
-    visuals.labelStyle = labelStyle;
-    visuals.labelStyleNameRu = PACKAGING_LABEL_STYLE_NAMES_RU[labelStyle] || labelStyle;
-  }
   if (labelAccentColor) visuals.labelAccentColor = labelAccentColor;
   if (labelPaperColor) visuals.labelPaperColor = labelPaperColor;
   if (labelText !== undefined) visuals.labelText = labelText;
-  if (containerAccentColor) visuals.containerAccentColor = containerAccentColor;
   if (item.containerTintColor) visuals.tintColor = item.containerTintColor;
   if (item.labelColor) visuals.labelColor = item.labelColor;
   const hasOrganicItemShape = Boolean(
@@ -8811,9 +8575,6 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
       }
       if (item.containerVisuals.closureType) {
         visuals.closureType = item.containerVisuals.closureType;
-      }
-      if (item.containerVisuals.labelStyle) {
-        visuals.labelStyle = item.containerVisuals.labelStyle;
       }
       if (item.containerVisuals.labelPaperColor) {
         visuals.labelPaperColor = item.containerVisuals.labelPaperColor;
@@ -9219,11 +8980,9 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
     ...(materialFinish ? { materialFinish, materialFinishNameRu: visuals.materialFinishNameRu } : {}),
     ...(closureType ? { closureType, closureNameRu: visuals.closureNameRu } : {}),
     ...(capColor ? { capColor, capColorNameRu: visuals.capColorNameRu } : {}),
-    ...(labelStyle ? { labelStyle, labelStyleNameRu: visuals.labelStyleNameRu } : {}),
     ...(labelAccentColor ? { labelAccentColor } : {}),
     ...(labelPaperColor ? { labelPaperColor } : {}),
     ...(labelText !== undefined ? { labelText } : {}),
-    ...(containerAccentColor ? { containerAccentColor } : {}),
     ...(Object.keys(visuals).length > 0 ? { visuals } : {})
   };
   delete unified.sourceIngredients;
@@ -9466,18 +9225,18 @@ export function createChocolatePackaging(options?: {
 
 export const ITEM_PACKAGING_MAP: Record<string, ItemPackagingConfig> = {
   // 1. Peeled & Cut Vegetables in Vacuum / Sealed Trays
-  carrot_peeled: { containerId: 'vacuum_pack_small', countInside: 4, innerItemId: 'carrot_peeled', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  garlic_peeled: { containerId: 'vacuum_pack_mini', countInside: 14, innerItemId: 'garlic_clove', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  carrot_peeled: { containerId: 'vacuum_pack_small', countInside: 4, innerItemId: 'carrot_peeled', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  garlic_peeled: { containerId: 'vacuum_pack_mini', countInside: 14, innerItemId: 'garlic_clove', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
   cabbage_cut: { containerId: 'vacuum_pack_medium', countInside: 1, innerItemId: 'cabbage_half', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil' },
   pumpkin_cut: { containerId: 'vacuum_pack_medium', countInside: 1, innerItemId: 'pumpkin_cut', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil' },
   zucchini_cut: { containerId: 'vacuum_pack_small', countInside: 5, innerItemId: 'zucchini_sliced', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
-  cucumber_sliced: { containerId: 'tray_sealed_food_mini', countInside: 6, innerItemId: 'cucumber_sliced', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  tomato_sliced: { containerId: 'tray_sealed_food_mini', countInside: 5, innerItemId: 'tomato_sliced', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  bell_pepper_sliced: { containerId: 'tray_sealed_food_small', countInside: 6, innerItemId: 'bell_pepper_sliced', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  cucumber_sliced: { containerId: 'tray_sealed_food_mini', countInside: 6, innerItemId: 'cucumber_sliced', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  tomato_sliced: { containerId: 'tray_sealed_food_mini', countInside: 5, innerItemId: 'tomato_sliced', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  bell_pepper_sliced: { containerId: 'tray_sealed_food_small', countInside: 6, innerItemId: 'bell_pepper_sliced', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
   cabbage_shredded: { containerId: 'tray_sealed_food_small', countInside: 1, innerItemId: 'cabbage_shredded', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
-  greens_chopped_mix: { containerId: 'tray_sealed_food_mini', countInside: 5, innerItemId: 'greens_chopped_mix', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  greens_chopped_mix: { containerId: 'tray_sealed_food_mini', countInside: 5, innerItemId: 'greens_chopped_mix', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
   vegetable_mix_frozen: { containerId: 'vacuum_pack_medium', countInside: 6, innerItemId: 'broccoli_florets', packagingSize: 'medium', materialFinish: 'frosted', closureType: 'peel_foil' },
-  berries_mixed_frozen: { containerId: 'vacuum_pack_mini', countInside: 28, innerItemId: 'berry_blueberry_single', packagingSize: 'mini', materialFinish: 'frosted', closureType: 'peel_foil', labelStyle: 'botanical' },
+  berries_mixed_frozen: { containerId: 'vacuum_pack_mini', countInside: 28, innerItemId: 'berry_blueberry_single', packagingSize: 'mini', materialFinish: 'frosted', closureType: 'peel_foil' },
 
   // 2. Cultivated & Forest Mushrooms in Unified Food Trays
   champignon_white_whole: { containerId: 'tray_sealed_food_mini', countInside: 6, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
@@ -9494,14 +9253,14 @@ export const ITEM_PACKAGING_MAP: Record<string, ItemPackagingConfig> = {
   portobello_mushroom: { containerId: 'tray_sealed_food_small', countInside: 2, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
 
   // 3. Fresh Fruit Slices and Cups in Trays
-  apple_slices: { containerId: 'tray_sealed_food_small', innerItemId: 'apple_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
-  apple_sliced: { containerId: 'tray_sealed_food_small', innerItemId: 'apple_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
-  pear_slices: { containerId: 'tray_sealed_food_small', innerItemId: 'pear_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
-  pear_sliced: { containerId: 'tray_sealed_food_small', innerItemId: 'pear_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
-  orange_slices: { containerId: 'tray_sealed_food_mini', innerItemId: 'orange_segments', countInside: 6, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
-  orange_segments: { containerId: 'tray_sealed_food_mini', innerItemId: 'orange_segments', countInside: 6, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
-  lemon_slices: { containerId: 'tray_sealed_food_mini', innerItemId: 'lemon_slice', countInside: 12, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
-  kiwi_sliced: { containerId: 'tray_sealed_food_mini', innerItemId: 'kiwi_sliced', countInside: 12, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  apple_slices: { containerId: 'tray_sealed_food_small', innerItemId: 'apple_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  apple_sliced: { containerId: 'tray_sealed_food_small', innerItemId: 'apple_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  pear_slices: { containerId: 'tray_sealed_food_small', innerItemId: 'pear_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  pear_sliced: { containerId: 'tray_sealed_food_small', innerItemId: 'pear_sliced', countInside: 6, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  orange_slices: { containerId: 'tray_sealed_food_mini', innerItemId: 'orange_segments', countInside: 6, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  orange_segments: { containerId: 'tray_sealed_food_mini', innerItemId: 'orange_segments', countInside: 6, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  lemon_slices: { containerId: 'tray_sealed_food_mini', innerItemId: 'lemon_slice', countInside: 12, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  kiwi_sliced: { containerId: 'tray_sealed_food_mini', innerItemId: 'kiwi_sliced', countInside: 12, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
   watermelon_cubes: {
     containerId: 'tray_sealed_food_small',
     innerItemId: 'watermelon_whole',
@@ -9547,63 +9306,63 @@ export const ITEM_PACKAGING_MAP: Record<string, ItemPackagingConfig> = {
     closureType: 'peel_foil',
     innerProduceOverrides: { cutForm: 'part', cutFormRu: 'Зёрна', part: 'seeds', partNameRu: 'Рубиновые зёрна граната', isPeeled: true, weightGrams: 80, remainingFraction: 0.21 }
   },
-  grapes_berries: { containerId: 'tray_sealed_food_mini', innerItemId: 'grape_single', countInside: 22, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'botanical' },
+  grapes_berries: { containerId: 'tray_sealed_food_mini', innerItemId: 'grape_single', countInside: 22, packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
 
   // 4. Fresh Raw Meats & Poultry in Trays / Vacuum
-  beef_steak: { containerId: 'tray_sealed_food', innerItemId: 'beef_rump_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { cutForm: 'steak', cutFormRu: 'Стейк', weightGrams: 440 } },
-  beef_rump_large: { containerId: 'vacuum_pack_medium', innerItemId: 'beef_rump_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { cutForm: 'cut', cutFormRu: 'Отруб порционный', weightGrams: 950 } },
-  pork_chops: { containerId: 'tray_sealed_food', innerItemId: 'pork_rump_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { cutForm: 'chop', cutFormRu: 'Отбивная на кости', weightGrams: 450 } },
-  pork_belly: { containerId: 'vacuum_pack_medium', innerItemId: 'pork_brisket_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { cutForm: 'slab', cutFormRu: 'Пласт грудинки', weightGrams: 920 } },
-  pork_ribs_medium: { containerId: 'vacuum_pack_large', innerItemId: 'pork_ribs_medium', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  chicken_breast: { containerId: 'tray_sealed_food', innerItemId: 'chicken_breast_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  chicken_breast_large: { containerId: 'tray_sealed_food', innerItemId: 'chicken_breast_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  chicken_thighs: { containerId: 'tray_sealed_food_small', innerItemId: 'chicken_thighs_medium', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  chicken_thighs_medium: { containerId: 'tray_sealed_food_small', innerItemId: 'chicken_thighs_medium', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  chicken_wings: { containerId: 'tray_sealed_food_small', innerItemId: 'chicken_wings_small', countInside: 2, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  chicken_whole_raw: { containerId: 'vacuum_pack_large', innerItemId: 'chicken_carcass_dressed', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  turkey_fillet: { containerId: 'vacuum_pack_large', innerItemId: 'turkey_breast_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  beef_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  pork_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  mutton_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  venison_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  goat_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  chicken_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  duck_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  goose_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  turkey_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  pheasant_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  quail_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  salmon_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  tuna_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  cod_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  perch_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  herring_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  pike_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  eel_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  catfish_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  minced_meat_mixed: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
+  beef_steak: { containerId: 'tray_sealed_food', innerItemId: 'beef_rump_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', innerMeatOverrides: { cutForm: 'steak', cutFormRu: 'Стейк', weightGrams: 440 } },
+  beef_rump_large: { containerId: 'vacuum_pack_medium', innerItemId: 'beef_rump_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', innerMeatOverrides: { cutForm: 'cut', cutFormRu: 'Отруб порционный', weightGrams: 950 } },
+  pork_chops: { containerId: 'tray_sealed_food', innerItemId: 'pork_rump_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', innerMeatOverrides: { cutForm: 'chop', cutFormRu: 'Отбивная на кости', weightGrams: 450 } },
+  pork_belly: { containerId: 'vacuum_pack_medium', innerItemId: 'pork_brisket_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', innerMeatOverrides: { cutForm: 'slab', cutFormRu: 'Пласт грудинки', weightGrams: 920 } },
+  pork_ribs_medium: { containerId: 'vacuum_pack_large', innerItemId: 'pork_ribs_medium', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  chicken_breast: { containerId: 'tray_sealed_food', innerItemId: 'chicken_breast_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil' },
+  chicken_breast_large: { containerId: 'tray_sealed_food', innerItemId: 'chicken_breast_large', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil' },
+  chicken_thighs: { containerId: 'tray_sealed_food_small', innerItemId: 'chicken_thighs_medium', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  chicken_thighs_medium: { containerId: 'tray_sealed_food_small', innerItemId: 'chicken_thighs_medium', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  chicken_wings: { containerId: 'tray_sealed_food_small', innerItemId: 'chicken_wings_small', countInside: 2, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  chicken_whole_raw: { containerId: 'vacuum_pack_large', innerItemId: 'chicken_carcass_dressed', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  turkey_fillet: { containerId: 'vacuum_pack_large', innerItemId: 'turkey_breast_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  beef_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  pork_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  mutton_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  venison_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  goat_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  chicken_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  duck_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  goose_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  turkey_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  pheasant_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  quail_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  salmon_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  tuna_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  cod_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  perch_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  herring_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  pike_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  eel_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  catfish_minced: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
+  minced_meat_mixed: { containerId: 'tray_sealed_food_large', packagingSize: 'large', materialFinish: 'transparent', closureType: 'peel_foil' },
 
   // 5. Fish & Seafood in Vacuum / Trays
-  salmon_steak: { containerId: 'tray_sealed_food', innerItemId: 'salmon_steak', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  salmon_fillet: { containerId: 'vacuum_pack_medium', innerItemId: 'salmon_fillet', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  cod_fillet: { containerId: 'vacuum_pack_medium', innerItemId: 'cod_fillet', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  tuna_steak: { containerId: 'vacuum_pack_small', innerItemId: 'tuna_steak', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { cutForm: 'steak', cutFormRu: 'Стейк из тунца', weightGrams: 420 } },
-  shrimps_raw: { containerId: 'vacuum_pack_medium', innerItemId: 'shrimp_king', countInside: 12, packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { weightGrams: 80 } },
-  squid_tubes: { containerId: 'vacuum_pack_small', innerItemId: 'squid_tubes', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker' },
-  mussels_meat: { containerId: 'vacuum_pack_small', innerItemId: 'mussels_half_shell', countInside: 8, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'deli_sticker', innerMeatOverrides: { weightGrams: 50 } },
+  salmon_steak: { containerId: 'tray_sealed_food', innerItemId: 'salmon_steak', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil' },
+  salmon_fillet: { containerId: 'vacuum_pack_medium', innerItemId: 'salmon_fillet', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil' },
+  cod_fillet: { containerId: 'vacuum_pack_medium', innerItemId: 'cod_fillet', packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil' },
+  tuna_steak: { containerId: 'vacuum_pack_small', innerItemId: 'tuna_steak', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', innerMeatOverrides: { cutForm: 'steak', cutFormRu: 'Стейк из тунца', weightGrams: 420 } },
+  shrimps_raw: { containerId: 'vacuum_pack_medium', innerItemId: 'shrimp_king', countInside: 12, packagingSize: 'medium', materialFinish: 'transparent', closureType: 'peel_foil', innerMeatOverrides: { weightGrams: 80 } },
+  squid_tubes: { containerId: 'vacuum_pack_small', innerItemId: 'squid_tubes', packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil' },
+  mussels_meat: { containerId: 'vacuum_pack_small', innerItemId: 'mussels_half_shell', countInside: 8, packagingSize: 'small', materialFinish: 'transparent', closureType: 'peel_foil', innerMeatOverrides: { weightGrams: 50 } },
 
   // 6. Nuts & Seeds Snack Pouches
-  walnuts: { containerId: 'pouch_sealed_snack_mini', innerItemId: 'nutmeg_whole_seeds', countInside: 7, labelColor: '#92400e', packagingSize: 'mini', materialFinish: 'kraft', closureType: 'zip_lock', labelStyle: 'kraft_stamp' },
-  sunflower_seeds: { containerId: 'pouch_sealed_snack_small', innerItemId: 'nutmeg_whole_seeds', countInside: 10, labelColor: '#18181b', packagingSize: 'small', materialFinish: 'foil', closureType: 'zip_lock', labelStyle: 'stripe_modern' },
+  walnuts: { containerId: 'pouch_sealed_snack_mini', innerItemId: 'nutmeg_whole_seeds', countInside: 7, labelColor: '#92400e', packagingSize: 'mini', materialFinish: 'kraft', closureType: 'zip_lock' },
+  sunflower_seeds: { containerId: 'pouch_sealed_snack_small', innerItemId: 'nutmeg_whole_seeds', countInside: 10, labelColor: '#18181b', packagingSize: 'small', materialFinish: 'foil', closureType: 'zip_lock' },
 
   // 7. Butter & Cheeses in Premium Paper Packaging with Dedicated Label Colors
-  butter_brick_salted: { containerId: 'paper_packaging_small', labelColor: '#facc15', packagingSize: 'small', materialFinish: 'foil', closureType: 'tuck_flap', labelStyle: 'classic_crest' },
-  cheese_cheddar_block: { containerId: 'paper_packaging', labelColor: '#f59e0b', packagingSize: 'medium', materialFinish: 'kraft', closureType: 'tuck_flap', labelStyle: 'classic_crest' },
-  cheese_gouda_wheel: { containerId: 'paper_packaging_large', labelColor: '#eab308', packagingSize: 'large', materialFinish: 'kraft', closureType: 'tuck_flap', labelStyle: 'classic_crest' },
-  cheese_parmesan_wedge: { containerId: 'paper_packaging_small', labelColor: '#d97706', packagingSize: 'small', materialFinish: 'kraft', closureType: 'tuck_flap', labelStyle: 'classic_crest' },
-  cheese_mozzarella_ball: { containerId: 'paper_packaging_mini', labelColor: '#0284c7', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil', labelStyle: 'minimal_band' },
-  cheese_suluguni_braid: { containerId: 'paper_packaging_small', labelColor: '#b45309', packagingSize: 'small', materialFinish: 'kraft', closureType: 'tuck_flap', labelStyle: 'classic_crest' },
-  cheese_feta_block: { containerId: 'paper_packaging_mini', labelColor: '#059669', packagingSize: 'mini', materialFinish: 'matte', closureType: 'tuck_flap', labelStyle: 'minimal_band' },
+  butter_brick_salted: { containerId: 'paper_packaging_small', labelColor: '#facc15', packagingSize: 'small', materialFinish: 'foil', closureType: 'tuck_flap' },
+  cheese_cheddar_block: { containerId: 'paper_packaging', labelColor: '#f59e0b', packagingSize: 'medium', materialFinish: 'kraft', closureType: 'tuck_flap' },
+  cheese_gouda_wheel: { containerId: 'paper_packaging_large', labelColor: '#eab308', packagingSize: 'large', materialFinish: 'kraft', closureType: 'tuck_flap' },
+  cheese_parmesan_wedge: { containerId: 'paper_packaging_small', labelColor: '#d97706', packagingSize: 'small', materialFinish: 'kraft', closureType: 'tuck_flap' },
+  cheese_mozzarella_ball: { containerId: 'paper_packaging_mini', labelColor: '#0284c7', packagingSize: 'mini', materialFinish: 'transparent', closureType: 'peel_foil' },
+  cheese_suluguni_braid: { containerId: 'paper_packaging_small', labelColor: '#b45309', packagingSize: 'small', materialFinish: 'kraft', closureType: 'tuck_flap' },
+  cheese_feta_block: { containerId: 'paper_packaging_mini', labelColor: '#059669', packagingSize: 'mini', materialFinish: 'matte', closureType: 'tuck_flap' },
 
   // 8. Extended Discrete Packaging (Lukoshko Baskets, Egg Cartons, Blister Packs, Takeout Boxes)
   ...EXTENDED_ITEM_PACKAGING_MAP
@@ -9672,10 +9431,8 @@ export interface PackageAttributesSpec {
   labelColor?: string;
   labelAccentColor?: string;
   labelPaperColor?: string;
-  labelStyle?: PackagingLabelStyle;
   labelText?: string;
   containerTintColor?: string;
-  containerAccentColor?: string;
   packagingSize?: PackagingSize;
   packagingShape?: PackagingShape;
   materialFinish?: PackagingMaterialFinish;
@@ -9920,17 +9677,11 @@ export function createFilledPackage(
   if (attrs?.labelPaperColor) {
     container.labelPaperColor = attrs.labelPaperColor;
   }
-  if (attrs?.labelStyle) {
-    container.labelStyle = attrs.labelStyle;
-  }
   if (attrs?.labelText) {
     container.labelText = attrs.labelText;
   }
   if (attrs?.containerTintColor) {
     container.containerTintColor = attrs.containerTintColor;
-  }
-  if (attrs?.containerAccentColor) {
-    container.containerAccentColor = attrs.containerAccentColor;
   }
   if (attrs?.packagingSize) {
     container.packagingSize = attrs.packagingSize;
@@ -10000,10 +9751,8 @@ export function createPackagedItem(rawItemId: string, count: number = 1): Invent
       labelColor: packInfo.labelColor,
       labelAccentColor: packInfo.labelAccentColor,
       labelPaperColor: packInfo.labelPaperColor,
-      labelStyle: packInfo.labelStyle,
       labelText: packInfo.labelText,
       containerTintColor: packInfo.containerTintColor,
-      containerAccentColor: packInfo.containerAccentColor,
       packagingSize: packInfo.packagingSize,
       packagingShape: packInfo.packagingShape,
       materialFinish: packInfo.materialFinish,
@@ -10080,10 +9829,8 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
       labelColor: entry.labelColor,
       labelAccentColor: entry.labelAccentColor,
       labelPaperColor: entry.labelPaperColor,
-      labelStyle: entry.labelStyle,
       labelText: entry.labelText,
       containerTintColor: entry.containerTintColor,
-      containerAccentColor: entry.containerAccentColor,
       packagingSize: entry.packagingSize,
       packagingShape: entry.packagingShape,
       materialFinish: entry.materialFinish,
@@ -10128,17 +9875,11 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
     if (entry.labelPaperColor) {
       container.labelPaperColor = entry.labelPaperColor;
     }
-    if (entry.labelStyle) {
-      container.labelStyle = entry.labelStyle;
-    }
     if (entry.labelText) {
       container.labelText = entry.labelText;
     }
     if (entry.containerTintColor) {
       container.containerTintColor = entry.containerTintColor;
-    }
-    if (entry.containerAccentColor) {
-      container.containerAccentColor = entry.containerAccentColor;
     }
     if (entry.packagingSize) {
       container.packagingSize = entry.packagingSize;
@@ -10238,10 +9979,8 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
     if (entry.labelColor) raw.labelColor = entry.labelColor;
     if (entry.labelAccentColor) raw.labelAccentColor = entry.labelAccentColor;
     if (entry.labelPaperColor) raw.labelPaperColor = entry.labelPaperColor;
-    if (entry.labelStyle) raw.labelStyle = entry.labelStyle;
     if (entry.labelText) raw.labelText = entry.labelText;
     if (entry.containerTintColor) raw.containerTintColor = entry.containerTintColor;
-    if (entry.containerAccentColor) raw.containerAccentColor = entry.containerAccentColor;
     if (entry.packagingSize) raw.packagingSize = entry.packagingSize;
     if (entry.packagingShape) raw.packagingShape = entry.packagingShape;
     if (entry.materialFinish) raw.materialFinish = entry.materialFinish;
@@ -10334,7 +10073,6 @@ export function packagePurchasedShopItems(entries: MapShopCatalogEntry[]): Packa
     const bag = createItem(bagId, 1, undefined, true);
     bag.materialFinish = 'transparent';
     bag.closureType = 'wire_twist';
-    bag.labelStyle = 'deli_sticker';
     bag.labelPaperColor = '#ffffff';
     return normalizeItemAttributes(bag);
   }

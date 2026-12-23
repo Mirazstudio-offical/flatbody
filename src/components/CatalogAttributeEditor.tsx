@@ -41,7 +41,6 @@ import {
   PackagingSize,
   PackagingMaterialFinish,
   PackagingClosureType,
-  PackagingLabelStyle,
 } from '../types';
 import {
   KITCHENWARE_MATERIAL_NAMES_RU,
@@ -67,7 +66,6 @@ import {
   PACKAGING_SIZE_NAMES_RU,
   PACKAGING_MATERIAL_FINISH_NAMES_RU,
   PACKAGING_CLOSURE_NAMES_RU,
-  PACKAGING_LABEL_STYLE_NAMES_RU,
   describeHexColorRu,
   isJarCanOrBottleContainer,
   resolveContainerVisualAttributes,
@@ -402,14 +400,12 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
       item.packagingSize ||
       item.materialFinish ||
       item.closureType ||
-      item.labelStyle ||
       item.labelColor ||
       item.labelAccentColor ||
       item.labelPaperColor ||
       item.labelText ||
       item.capColor ||
-      item.containerTintColor ||
-      item.containerAccentColor
+      item.containerTintColor
     )
   );
 
@@ -531,18 +527,9 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
           nextVis.closureType = patch.closureType;
           nextVis.closureNameRu = PACKAGING_CLOSURE_NAMES_RU[patch.closureType];
         }
-        if (patch.labelStyle !== undefined) {
-          nextVis.labelStyle = patch.labelStyle;
-          if (patch.labelStyle === 'none') {
-            nextVis.labelRgb = null;
-          } else if (nextVis.labelRgb === null) {
-            nextVis.labelRgb = hexToRgbTuple(draft.labelColor || '#f4f1ea');
-          }
-        }
         if (patch.labelColor) {
           nextVis.labelRgb = hexToRgbTuple(patch.labelColor);
           nextVis.labelColorNameRu = describeHexColorRu(patch.labelColor);
-          if (nextVis.labelStyle === 'none') nextVis.labelStyle = 'classic_crest';
         }
         if (patch.labelAccentColor) nextVis.labelAccentRgb = hexToRgbTuple(patch.labelAccentColor);
         if (patch.labelPaperColor) nextVis.labelPaperColor = patch.labelPaperColor;
@@ -579,12 +566,8 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
   const effPkgFinish = (item.materialFinish || resolvedVis?.materialFinish || 'matte') as PackagingMaterialFinish;
   const effPkgClosure = (item.closureType || resolvedVis?.closureType || 'screw_cap') as PackagingClosureType;
   const effPkgTint = item.containerTintColor || (resolvedVis ? rgbTupleToHex(resolvedVis.materialRgb, '#e0f2fe') : '#64748b');
-  const effPkgAccent = item.containerAccentColor || '#94a3b8';
   const effPkgCap = item.capColor || (resolvedVis ? rgbTupleToHex(resolvedVis.capRgb, '#94a3b8') : '#94a3b8');
-  const effPkgLabelStyle = ((resolvedVis?.labelRgb === null ? 'none' : undefined) ||
-    item.labelStyle ||
-    resolvedVis?.labelStyle ||
-    'classic_crest') as PackagingLabelStyle;
+  const effHasLabel = resolvedVis ? resolvedVis.labelRgb !== null : true;
   const effPkgLabelColor = item.labelColor || (resolvedVis?.labelRgb ? rgbTupleToHex(resolvedVis.labelRgb, '#f8f4e8') : '#f4f1ea');
   const effPkgLabelAccent =
     item.labelAccentColor ||
@@ -670,33 +653,12 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
         onChange={hex => patchPackagingFields({ containerTintColor: hex })}
       />
       <ColorControl
-        label="Акцент корпуса / шва"
-        value={effPkgAccent}
-        onChange={hex => patchPackagingFields({ containerAccentColor: hex })}
-      />
-      <ColorControl
         label="Цвет крышки / зажима"
         value={effPkgCap}
         onChange={hex => patchPackagingFields({ capColor: hex })}
       />
 
-      <div className="cat-ed-field">
-        <span className="cat-ed-lbl">Стиль этикетки</span>
-        <select
-          className="cat-ed-select"
-          value={effPkgLabelStyle}
-          onKeyDown={stopInputKeys}
-          onChange={e => patchPackagingFields({ labelStyle: e.target.value as PackagingLabelStyle })}
-        >
-          {(Object.keys(PACKAGING_LABEL_STYLE_NAMES_RU) as PackagingLabelStyle[]).map(st => (
-            <option key={st} value={st}>
-              {PACKAGING_LABEL_STYLE_NAMES_RU[st]}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {effPkgLabelStyle !== 'none' && (
+      {effHasLabel && (
         <>
           <ColorControl
             label="Цвет этикетки"
