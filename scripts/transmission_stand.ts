@@ -7,7 +7,7 @@
  * driving by hand.
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
- *   scenarios: accel, shiftgrind, stop, top, all (default)
+ *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, all (default)
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
  *
  * The powertrain is pinned (same engine, tune, tires) so only the gearbox
@@ -56,6 +56,8 @@ const GEARBOXES: GearboxCase[] = [
   { label: 'AT8 (trn_at8)', transmissionId: 'trn_at8' },
   { label: 'AMT5 (trn_amt5)', transmissionId: 'trn_amt5' },
   { label: 'DSG6 (trn_dsg6)', transmissionId: 'trn_dsg6' },
+  { label: 'CVT (trn_cvt_econ)', transmissionId: 'trn_cvt_econ' },
+  { label: 'CVT (trn_cvt_sport)', transmissionId: 'trn_cvt_sport' },
 ];
 
 function createMockWorld(): GameWorld {
@@ -121,12 +123,12 @@ function emptyInput(): InputState {
   };
 }
 
-function spawn(world: GameWorld, transmissionId: string, speedKmh = 0): Vehicle {
-  const cfg = CAR_CONFIGS[VEHICLE_TYPE];
+function spawn(world: GameWorld, transmissionId: string, speedKmh = 0, vehicleType: CarType = VEHICLE_TYPE): Vehicle {
+  const cfg = CAR_CONFIGS[vehicleType];
   const speedPx = speedKmh / PX_S_TO_SPEED_KMH;
   const veh = {
     id: `stand_${transmissionId}`,
-    type: VEHICLE_TYPE,
+    type: vehicleType,
     nameRu: cfg.name,
     x: 0,
     y: 0,
@@ -144,8 +146,8 @@ function spawn(world: GameWorld, transmissionId: string, speedKmh = 0): Vehicle 
     isPlayerControlled: true,
     isDrivingTraffic: false,
     isParked: false,
-    engineState: createDefaultEngineState(VEHICLE_TYPE),
-    fuelSystem: createDefaultFuelSystem(VEHICLE_TYPE),
+    engineState: createDefaultEngineState(vehicleType),
+    fuelSystem: createDefaultFuelSystem(vehicleType),
   } as unknown as Vehicle;
 
   const pick = getPowertrainPickByIds({
@@ -456,7 +458,99 @@ function scenarioTrace(transmissionId: string, seconds: number, startKmh: number
   }
 }
 
+// ---------------------------------------------------------------------------
+// Scenario 5: the same single-press upshifts on the other manual-type boxes
+// (truck and tractor RANGE, motorcycle). Full throttle; shiftUp is pressed once
+// when revs pass 75% of the band, or after 8 s in the gear.
+// ---------------------------------------------------------------------------
+function scenarioHeavy(): void {
+  console.log('\n=== heavy: RANGE and moto boxes, one shiftUp press per gear, 4 upshifts ===');
+  console.log('vehicle / gearbox                  | clean | refused | health lost | final gear | km/h');
+  const cases: Array<[CarType, string]> = [
+    ['truck_flatbed', 'trn_range_cam6'],
+    ['truck_semi', 'trn_range_9_semi'],
+    ['tractor_mtz82', 'trn_range_tr'],
+    ['moto_sport', 'trn_moto6'],
+  ];
+  for (const [type, id] of cases) {
+    const world = createMockWorld();
+    const veh = spawn(world, id, 0, type);
+    const eng = veh.engineState!;
+    const idle = eng.idleRPM ?? 850;
+    const redline = eng.redlineRPM ?? 6500;
+    const healthStart = eng.transmissionHealth ?? 100;
+    let clean = 0;
+    let refused = 0;
+    let inGear = 0;
+    let t = 0;
+    const run = (shiftUp: boolean): void => {
+      const i = emptyInput();
+      i.forward = true;
+      i.shiftUp = shiftUp;
+      step(world, veh, i);
+      t += DT;
+    };
+    while (eng.currentGear === 0 && t < 3) run(eng.shiftCooldown! <= 0);
+    while (clean + refused < 4 && t < 60) {
+      inGear += DT;
+      const ready = eng.shiftCooldown! <= 0 && (eng.engineRPM > idle + (redline - idle) * 0.75 || inGear > 8);
+      if (!ready) {
+        run(false);
+        continue;
+      }
+      const from = eng.currentGear;
+      run(true);
+      if (eng.currentGear === from + 1) clean++;
+      else refused++;
+      for (let k = 0; k < 60; k++) run(false);
+      inGear = 0;
+    }
+    const end = snapshot(veh, t);
+    console.log(
+      `${`${type} / ${id}`.padEnd(34)} | ${String(clean).padStart(5)} | ${String(refused).padStart(7)} | ${fmt(healthStart - end.health, 0).padStart(11)} | ${String(end.gear).padStart(10)} | ${fmt(end.kmh, 0)}`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 6: pause after an automatic upshift per variant, and the speed an
+// AMT loses while it has no thrust.
+// ---------------------------------------------------------------------------
+function scenarioShiftPause(): void {
+  console.log('\n=== shiftpause: longest pause after a shift and worst speed loss within 0.5 s of it, full throttle 25 s ===');
+  console.log('gearbox         | pause s | worst loss km/h | shifts');
+  for (const id of ['trn_at3_retro', 'trn_at5', 'trn_at8', 'trn_at10', 'trn_dsg6', 'trn_dsg8_sport', 'trn_amt5', 'trn_amt6']) {
+    const world = createMockWorld();
+    const veh = spawn(world, id, 0);
+    const eng = veh.engineState!;
+    let prevGear = eng.currentGear;
+    let pause = 0;
+    let loss = 0;
+    let shifts = 0;
+    let shiftKmh = 0;
+    let shiftT = -10;
+    for (let i = 0; i * DT < 25; i++) {
+      const t = i * DT;
+      const input = emptyInput();
+      input.forward = true;
+      const before = snapshot(veh, t).kmh;
+      step(world, veh, input);
+      if (eng.currentGear !== prevGear) {
+        prevGear = eng.currentGear;
+        shifts++;
+        shiftKmh = before;
+        shiftT = t;
+        pause = Math.max(pause, eng.shiftCooldown ?? 0);
+      }
+      if (t - shiftT <= 0.5) loss = Math.max(loss, shiftKmh - snapshot(veh, t).kmh);
+    }
+    console.log(`${id.padEnd(15)} | ${fmt(pause, 2).padStart(7)} | ${fmt(loss, 1).padStart(15)} | ${String(shifts).padStart(6)}`);
+  }
+}
+
 const SCENARIOS: Record<string, () => void> = {
+  shiftpause: scenarioShiftPause,
+  heavy: scenarioHeavy,
   accel: scenarioAccel,
   shiftgrind: scenarioShiftGrind,
   stop: scenarioStop,

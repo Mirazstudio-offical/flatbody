@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
-import { getVehicleTurnSignalDynamicState } from './vehicleHelpers';
+import { getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 import { traceSoftbodyPath } from './softbodyVisuals';
 import { getEngineBayLayout } from './engineBlueprint';
 import {
@@ -149,16 +149,6 @@ function shadePaint(color: string | undefined, amount: number): string {
 function colorLuminance(color: string | undefined): number {
   const { r, g, b } = parseColor(color);
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-}
-
-function isReverseActive(car: Vehicle): boolean {
-  if (car.engineState) {
-    if (car.engineState.transmissionType === 'AUTO') {
-      return car.engineState.autoGearMode === 'R';
-    }
-    return car.engineState.currentGear === -1;
-  }
-  return !!car.isReversing;
 }
 
 // ============================================================================
@@ -329,7 +319,7 @@ function computeCarLightState(car: Vehicle, nightAlpha: number): CarLightState {
   const frontFogOn = !!car.frontFogLightsOn;
   const rearFogOn = !!car.rearFogLightsOn;
   const braking = !!car.brakeLightsOn;
-  const reversing = isReverseActive(car);
+  const reversing = isVehicleReverseGearActive(car);
 
   const turnDyn = getVehicleTurnSignalDynamicState(car);
   const leftSignal = car.turnSignal === 'left' || car.turnSignal === 'hazard';

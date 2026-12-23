@@ -31,7 +31,7 @@ import {
 
 type Road = RoadSegment;
 import { hasFlatbodyStatics } from './worldBounds';
-import { 
+import { isVehicleReverseGearActive, 
   CAR_CONFIGS, 
   canVehicleHaveHitch, 
   PX_S_TO_SPEED_KMH, 
@@ -394,16 +394,6 @@ const hashString = (str: string): number => {
     hashStringCache.set(str, res);
   }
   return res;
-};
-
-export const isVehicleReverseGearActive = (car: Vehicle): boolean => {
-  if (car.engineState) {
-    if (car.engineState.transmissionType === 'AUTO') {
-      return car.engineState.autoGearMode === 'R';
-    }
-    return car.engineState.currentGear === -1;
-  }
-  return !!car.isReversing;
 };
 
 // --- SAFE CANVAS PRIMITIVES TO PREVENT IndexSizeError DOMExceptions ---

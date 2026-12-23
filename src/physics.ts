@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import { CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock,   getVehicleHeadlightDynamicState } from './vehicleHelpers';
+import { isVehicleReverseGearActive, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock,   getVehicleHeadlightDynamicState } from './vehicleHelpers';
 import { getWorldBounds } from './worldBounds';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection } from './types';
@@ -321,6 +321,19 @@ export function getPropSpatialBounds(prop: StreetProp): { minX: number; maxX: nu
  * Lives at module scope because the fixed-timestep sim reads it every frame.
  */
 let playerAutoShiftPref: 'auto' | 'manual' = 'manual';
+
+// Clutch assist: there is no player clutch input yet, so the clutch is depressed automatically
+// for every shift. Turn off together with the analog pedal (roadmap P2-4).
+const CLUTCH_ASSIST: boolean = true;
+const CLUTCH_ASSIST_SHIFT_SEC = 0.3;
+
+// Gearbox speed thresholds in km/h (vehicle.speed is in px/s, convert with PX_S_TO_SPEED_KMH)
+const PARK_PAWL_DAMAGE_KMH = 2.25;
+const REVERSE_DAMAGE_KMH = 2.7;
+const GRIND_MIN_KMH = 0.45;
+const RANGE_SHIFT_STANDSTILL_KMH = 2;
+// A single-clutch robot (AMT) delivers no thrust while it swaps gears
+const AMT_TORQUE_CUT_SEC = 0.4;
 export function setManualAutoShiftPref(mode: 'auto' | 'manual'): void {
   playerAutoShiftPref = mode;
 }
@@ -11487,7 +11500,9 @@ export function updateVehiclePhysics(
       // Transfer Case Toggle Logic
       if (input.transferCaseToggle) {
         if (eng.hasTransferCase) {
-          if (eng.clutchPedal > 0.8 || eng.currentGear === 0 || (eng.transmissionType === 'AUTO'&& eng.autoGearMode === 'N')) {
+          // Neutral, a depressed clutch or a standstill. currentGear is 0 in P and N too.
+          const rangeShiftAllowed = eng.currentGear === 0 || eng.clutchPedal < 0.40 || Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < RANGE_SHIFT_STANDSTILL_KMH;
+          if (rangeShiftAllowed) {
             eng.transferCaseMode = eng.transferCaseMode === 'LOW'? 'HIGH': 'LOW';
             sound.playGearShift({
               transmissionKind: eng.transmissionKind || 'RANGE',
@@ -11502,7 +11517,7 @@ export function updateVehiclePhysics(
             }
           } else {
             if (player && player.vehicleId === vehicle.id) {
-              addPlayerNotification(player, 'Выжмите сцепление (Space) или включите нейтраль (N) для переключения делителя!', 'warning');
+              addPlayerNotification(player, 'Делитель переключается на месте или в нейтрали', 'warning');
             }
           }
         }
@@ -11605,6 +11620,7 @@ export function updateVehiclePhysics(
           if (!eng.autoGearMode) eng.autoGearMode = 'D';
 
           eng.shiftCooldown = Math.max(0, (eng.shiftCooldown || 0) - dt);
+          eng.torqueCutSec = Math.max(0, (eng.torqueCutSec || 0) - dt);
           if (eng.shiftCooldown <= 0) {
             if (input.shiftUp) {
               // Shift selector ladder: P -> R -> N -> D
@@ -11639,7 +11655,7 @@ export function updateVehiclePhysics(
               input.shiftDown = false;
 
               // Destructive shift into Park 'P'or Reverse 'R'at speed
-              if (eng.autoGearMode === 'P'&& Math.abs(vehicle.speed) > 10) {
+              if (eng.autoGearMode === 'P'&& Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > PARK_PAWL_DAMAGE_KMH) {
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 45);
                 sound.playParkingPawlRatchet(Math.min(1, Math.abs(vehicle.speed) / 60));
                 vehicle.speed *= 0.15; // violent jerk / parking pawl snap
@@ -11647,7 +11663,7 @@ export function updateVehiclePhysics(
                 if (player && player.vehicleId === vehicle.id) {
                   addPlayerNotification(player, 'СРЕЗАН ФИКСАТОР ПАРКИНГА (PARKING PAWL)! Переключение в "P"на ходу!', 'warning');
                 }
-              } else if (oldMode === 'N'&& eng.autoGearMode === 'R'&& Math.abs(vehicle.speed) > 12) {
+              } else if (oldMode === 'N'&& eng.autoGearMode === 'R'&& Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > REVERSE_DAMAGE_KMH) {
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 35);
                 sound.playGearGrind(0.9, 0.42);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
@@ -11694,7 +11710,7 @@ export function updateVehiclePhysics(
                 const fromGear = eng.currentGear;
                 eng.currentGear++;
                 // DSG dual-clutch: nearly instant; AMT robot: slow and jerky; classic AT: torque-converter pace
-                eng.shiftCooldown = eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35;
+                eng.shiftCooldown = eng.shiftDelaySec ?? (eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35);
                 sound.playGearShift({
                   transmissionKind: eng.transmissionKind || 'AT',
                   transmissionId: eng.transmissionId,
@@ -11704,13 +11720,13 @@ export function updateVehiclePhysics(
                   toGear: eng.currentGear,
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
-                if (eng.transmissionKind === 'AMT') {
-                  vehicle.speed *= 0.86; // characteristic robotized "clunk" jolt on engagement
-                }
-              } else if (eng.engineRPM < downshiftRPM && eng.currentGear > 1) {
+                if (eng.transmissionKind === 'AMT') eng.torqueCutSec = AMT_TORQUE_CUT_SEC;
+              } else if (eng.engineRPM < downshiftRPM && eng.currentGear > 1 && !(eng.transmissionKind === 'AMT' &&
+                  // AMT hysteresis: the torque cut would otherwise bounce it straight back down
+                  (eng.engineRPM - idleRPM) * Math.abs(eng.gearRatios[eng.currentGear] / eng.gearRatios[eng.currentGear + 1]) > (upshiftRPM - idleRPM) * 0.9)) {
                 const fromGear = eng.currentGear;
                 eng.currentGear--;
-                eng.shiftCooldown = eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35;
+                eng.shiftCooldown = eng.shiftDelaySec ?? (eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35);
                 sound.playGearShift({
                   transmissionKind: eng.transmissionKind || 'AT',
                   transmissionId: eng.transmissionId,
@@ -11720,9 +11736,7 @@ export function updateVehiclePhysics(
                   toGear: eng.currentGear,
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
-                if (eng.transmissionKind === 'AMT') {
-                  vehicle.speed *= 0.88;
-                }
+                if (eng.transmissionKind === 'AMT') eng.torqueCutSec = AMT_TORQUE_CUT_SEC;
               }
             }
           }
@@ -11786,8 +11800,10 @@ export function updateVehiclePhysics(
         } else {
           // --- REALISTIC CLUTCHLESS SHIFTING & GEAR GRINDING (Скрежет шестерен при переключении без сцепления) ---
           const isMachinery = isRoadMachinery(vehicle.type);
-          const isClutchDepressed = isMachinery || eng.clutchPedal < 0.40; // Clutch pedal pressed down or hydrostatic drive
-          const isVehicleMovingOrRevving = !isMachinery && (Math.abs(vehicle.speed) > 2.0 || eng.engineRPM > 1200);
+          // Clutch pedal pressed down, clutch assist or hydrostatic drive
+          const isClutchDepressed = isMachinery || CLUTCH_ASSIST || eng.clutchPedal < 0.40;
+          const shiftPauseSec = isMachinery ? 0.25 : CLUTCH_ASSIST ? CLUTCH_ASSIST_SHIFT_SEC : 0.45;
+          const isVehicleMovingOrRevving = !isMachinery && (Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > GRIND_MIN_KMH || eng.engineRPM > 1200);
 
           if (input.shiftUp && eng.shiftCooldown <= 0) {
             const maxForwardGear = (eng.gearRatios?.length || 7) - 2;
@@ -11824,7 +11840,7 @@ export function updateVehiclePhysics(
                   toGear: eng.currentGear,
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
-                eng.shiftCooldown = isMachinery ? 0.25 : 0.45;
+                eng.shiftCooldown = shiftPauseSec;
               }
             }
             input.shiftUp = false;
@@ -11853,10 +11869,10 @@ export function updateVehiclePhysics(
                   toGear: eng.currentGear,
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
-                eng.shiftCooldown = isMachinery ? 0.25 : 0.45;
+                eng.shiftCooldown = shiftPauseSec;
 
                 // Catastrophic downshift into reverse while moving forward at speed
-                if (!isMachinery && eng.currentGear === -1 && Math.abs(vehicle.speed) > 12) {
+                if (!isMachinery && eng.currentGear === -1 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > REVERSE_DAMAGE_KMH) {
                   const damage = Math.min(65, 20 + Math.abs(vehicle.speed) * 0.8);
                   eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - damage);
                   sound.playGearGrind(0.95, 0.44);
@@ -11868,7 +11884,7 @@ export function updateVehiclePhysics(
                     addPlayerNotification(player, 'ТЯЖЕЛЫЙ СКРЕЖЕТ В КПП! Задняя передача включена во время движения!', 'warning');
                   }
                 }
-                eng.shiftCooldown = 0.45;
+                if (eng.currentGear === -1) eng.shiftCooldown = 0.45;
               }
             }
             input.shiftDown = false;
@@ -12055,6 +12071,17 @@ export function updateVehiclePhysics(
         const fdSpeed = Math.max(0.84, Math.min(1.16, refFd / fd));
 
         let currentGearRatio = eng.gearRatios[eng.currentGear + 1] !== undefined ? eng.gearRatios[eng.currentGear + 1] : 0;
+
+        // Belt CVT: one forward "gear" whose ratio varies continuously between the first and top
+        // ratios, so the engine holds its target RPM while the vehicle keeps gaining speed
+        const isCvt = eng.transmissionKind === 'CVT' && eng.transmissionType === 'AUTO' && !isRoadMachinery(vehicle.type);
+        if (isCvt && eng.currentGear > 0) {
+          const cvtThrottle = eng.isDieselRunaway ? 1.0 : throttle;
+          const cvtRpmShare = 0.16 + cvtThrottle * 0.52;
+          const cvtTopSpeedPx = (cfg.maxSpeed || 150) * (eng.tireTopSpeedMult ?? 1) * Math.pow(Math.max(0.5, eng.powerMult ?? 1), 0.35) * SPEED_KMH_TO_PX_S * fdSpeed;
+          const wantedRatio = topGearRatio * cvtTopSpeedPx * cvtRpmShare / Math.max(1, Math.abs(vehicle.speed));
+          currentGearRatio = Math.max(topGearRatio, Math.min(firstGearRatio, wantedRatio));
+        }
         
         // Apply Transfer Case LOW multiplier
         if (eng.hasTransferCase && eng.transferCaseMode === 'LOW') {
@@ -12155,11 +12182,9 @@ export function updateVehiclePhysics(
             const governedRPM = idleRPM + (1600 - idleRPM) * Math.min(1.0, Math.max(0.15, effectiveThrottle * 1.05));
             coupledRPM = governedRPM;
           } else if (eng.transmissionKind === 'CVT' && eng.transmissionType === 'AUTO') {
-            // Belt CVT: engine stays pinned in its power band while the pulley ratio
-            // varies continuously with speed. No stepped gears, no shift shock.
-            const cvtThrottle = eng.isDieselRunaway ? 1.0 : effectiveThrottle;
-            const cvtTargetRPM = idleRPM + (redlineRPM - idleRPM) * (0.16 + cvtThrottle * 0.52);
-            coupledRPM = Math.max(Math.min(wheelDrivenRPM, cvtTargetRPM), idleRPM + 120);
+            // Belt CVT: the variable ratio above already keeps wheelDrivenRPM in the power band;
+            // past the ratio limits the engine simply follows the wheels
+            coupledRPM = Math.max(wheelDrivenRPM, idleRPM + 120);
           } else if (eng.transmissionType === 'AUTO') {
             const launchRPM = idleRPM + effectiveThrottle * (maxThrottleRPM - idleRPM) * 0.32;
             coupledRPM = Math.max(launchRPM, wheelDrivenRPM);
@@ -12365,10 +12390,10 @@ export function updateVehiclePhysics(
         } else if (eng.currentGear === -1) {
           // Reverse gear: High torque reduction for climbing/pulling out of mud
           gearAccelMult = 1.45;
-        } else if (eng.currentGear === 1) {
+        } else if (eng.currentGear === 1 && !isCvt) {
           // 1st gear: Maximum low-end launch & climbing torque
           gearAccelMult = 1.65;
-        } else if (eng.currentGear > 1 && firstGearRatio > 0) {
+        } else if ((eng.currentGear > 1 || isCvt) && firstGearRatio > 0) {
           const ratioFraction = Math.min(1.0, Math.max(0.12, gearRatio / firstGearRatio));
           // Smooth mechanical ratio scaling without abrupt 1st->2nd torque cliff
           gearAccelMult = 0.52 + 0.98 * Math.pow(ratioFraction, 0.78);
@@ -12539,6 +12564,7 @@ export function updateVehiclePhysics(
 
             const speedScaleFactor = SPEED_KMH_TO_PX_S / 2.7778; // 1.6
             driveAccel = (cfg.acceleration || 30) * speedScaleFactor * gearAccelMult * T_factor * fuelFactor * effectiveThrottle * clutchGrip * speedCapFactor * (eng.transmissionEfficiency ?? 0.97) * chassisMassFactor;
+            if ((eng.torqueCutSec || 0) > 0) driveAccel = 0;
           }
         }
         
@@ -12574,9 +12600,8 @@ export function updateVehiclePhysics(
         }
       }
 
-      // Update isReversing strictly based on transmission selector engagement (regardless of vehicle speed)
-      const isReverseEngaged = eng.currentGear === -1 || (eng.transmissionType === 'AUTO' && eng.autoGearMode === 'R');
-      vehicle.isReversing = isReverseEngaged && !(eng.transmissionType === 'AUTO' && eng.autoGearMode === 'P');
+      // Reverse effects follow the selector, but only with a live engine
+      vehicle.isReversing = isVehicleReverseGearActive(vehicle);
     }
     
     // Braking & Rolling Resistance logic
