@@ -311,7 +311,7 @@ export class GuardrailPhysics {
 
       // Play plastic barrel & sand impact sound
       if (rawSpeed > 8) {
-        sound.playCollision(Math.min(0.8, rawSpeed / 50));
+        sound.playCollision(Math.min(0.8, rawSpeed / 50), sound.vehicleSoundCoords(closestX, closestY, veh));
       }
 
       // Spawn yellow plastic shards and silica sand grains
@@ -425,7 +425,7 @@ export class GuardrailPhysics {
 
       // Play soft metal contact sound
       if (rawSpeed > 10) {
-        sound.playCollision(Math.min(0.5, rawSpeed / 90));
+        sound.playCollision(Math.min(0.5, rawSpeed / 90), sound.vehicleSoundCoords(closestX, closestY, veh));
       }
 
       // 8. Spawn incandescent friction sparks flying backwards along the rail

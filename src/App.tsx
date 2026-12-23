@@ -7139,9 +7139,11 @@ export default function App() {
         }
         const listenerTempC = world.outsideTemp ?? getOutsideTemperature(world, displayTimeHourRef.current);
         const listenerHumidity = world.humidity ?? (0.45 + curWeatherWeights.rain * 0.45);
+        // The rescue cutscene follows the ambulance, so the listener rides with the camera there
+        const listenerPos = player.evacPhase === 'ambulance_to_player' ? camera : player;
         sound.updateAcousticEnvironment({
-          x: player.x,
-          y: player.y,
+          x: listenerPos.x,
+          y: listenerPos.y,
           vx: player.vx || 0,
           vy: player.vy || 0,
           cameraAngle: camera.angle || 0,
@@ -7153,6 +7155,7 @@ export default function App() {
           blizzardWeight: curWeatherWeights.blizzard,
           isInsideBuilding: Boolean(player.isInsideBuilding || player.insideBuildingId || player.isInsideApartment),
           insideBuildingId: player.insideBuildingId ?? null,
+          vehicleId: (player.isInVehicle ? player.currentVehicleId : player.insideBusId || player.insideCarId) || null,
           vehicleCabinEnclosure,
           forestDensity: Math.min(1, vpTrees.length / 45),
           urbanDensity: Math.min(1, vpBuildings.length / 18),

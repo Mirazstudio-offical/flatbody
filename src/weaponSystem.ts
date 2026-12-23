@@ -2216,7 +2216,7 @@ function applyProjectileDamageToVehicle(
 
   // Weak steel BB / low-energy airgun only leaves tiny paint ding or glass chip
   if (energyJ < 25) {
-    sound.playWeaponMechanical('metal_hit', 0.45);
+    sound.playWeaponMechanical('metal_hit', 0.45, { x: hitX, y: hitY });
     return 'metal';
   }
 
@@ -2229,10 +2229,10 @@ function applyProjectileDamageToVehicle(
     if (dmg && energyJ > 45) {
       dmg.windshieldCracked = true;
     }
-    sound.playWeaponMechanical('glass_hit', 0.95);
+    sound.playWeaponMechanical('glass_hit', 0.95, { x: hitX, y: hitY });
   } else if (relX >= 0.46) {
     // Engine bay / headlights / radiator
-    sound.playWeaponMechanical('metal_hit', 0.95);
+    sound.playWeaponMechanical('metal_hit', 0.95, { x: hitX, y: hitY });
     if (dmg) {
       if (relX > 0.82 && relY < -0.25 && energyJ > 40) dmg.leftHeadlightBroken = true;
       if (relX > 0.82 && relY > 0.25 && energyJ > 40) dmg.rightHeadlightBroken = true;
@@ -2254,7 +2254,7 @@ function applyProjectileDamageToVehicle(
     }
   } else if (relX <= -0.5) {
     // Rear trunk / taillights / fuel tank
-    sound.playWeaponMechanical('metal_hit', 0.95);
+    sound.playWeaponMechanical('metal_hit', 0.95, { x: hitX, y: hitY });
     if (dmg) {
       if (relX < -0.82 && relY < -0.25 && energyJ > 40) dmg.leftTaillightBroken = true;
       if (relX < -0.82 && relY > 0.25 && energyJ > 40) dmg.rightTaillightBroken = true;
@@ -2273,7 +2273,7 @@ function applyProjectileDamageToVehicle(
     }
   } else {
     // Doors / cabin body
-    sound.playWeaponMechanical('metal_hit', 0.9);
+    sound.playWeaponMechanical('metal_hit', 0.9, { x: hitX, y: hitY });
   }
 
   // Wheel corner hits -> suspension damage
@@ -2446,7 +2446,7 @@ export function updateWorldBallistics(
           const result = applyBallisticTraumaToPedestrian(bestHit.ped, p, hitX, hitY, world, shooterX, shooterY, nowSec);
           if (!p.hitEntityIds) p.hitEntityIds = [];
           p.hitEntityIds.push(bestHit.ped.id);
-          sound.playWeaponMechanical('flesh_hit', result.penetrated ? 1.0 : 0.45);
+          sound.playWeaponMechanical('flesh_hit', result.penetrated ? 1.0 : 0.45, { x: hitX, y: hitY });
           if (result.penetrated) {
             spawnBloodImpactEffects(world, hitX, hitY, p.angle, result.energyJ > 900 ? 1.4 : 0.9);
             addImpactMark(world, hitX, hitY, p.angle, 'blood', 2.4);
@@ -2468,7 +2468,7 @@ export function updateWorldBallistics(
           const result = applyBallisticTraumaToAnimal(bestHit.animal, p, hitX, hitY, world, shooterX, shooterY, nowSec);
           if (!p.hitEntityIds) p.hitEntityIds = [];
           p.hitEntityIds.push(bestHit.animal.id);
-          sound.playWeaponMechanical('flesh_hit', result.penetrated ? 0.95 : 0.45);
+          sound.playWeaponMechanical('flesh_hit', result.penetrated ? 0.95 : 0.45, { x: hitX, y: hitY });
           if (result.penetrated) {
             spawnBloodImpactEffects(world, hitX, hitY, p.angle, result.energyJ > 900 ? 1.35 : 0.85);
             addImpactMark(world, hitX, hitY, p.angle, 'blood', 2.1);
@@ -2570,7 +2570,7 @@ export function updateWorldBallistics(
             c.angularVel *= 0.55;
             c.bounces++;
             if (c.bounces === 1) {
-              sound.playWeaponMechanical('casing_clink', 0.65);
+              sound.playWeaponMechanical('casing_clink', 0.65, { x: c.x, y: c.y });
             }
           } else {
             c.vz = 0;
