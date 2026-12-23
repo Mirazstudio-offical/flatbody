@@ -3284,6 +3284,19 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     descriptionEn: 'Squeeze plastic dispenser bottle for sauces and condiments (0.35L).',
     requiresOpening: true
   },
+  pouch_baby_puree: {
+    itemId: 'pouch_baby_puree',
+    name: 'Baby Puree Pouch (90ml)',
+    nameRu: 'Упаковка детского пюре (пауч 90г)',
+    maxMl: 90,
+    emptyWeightKg: 0.01,
+    emptyVolumeL: 0.1,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Мягкий фольгированный дой-пак (пауч) с широкой защитной крышечкой для фруктовых и овощных пюре (90 мл).',
+    descriptionEn: 'Soft spouted foil pouch with wide child-safe screw cap for fruit and vegetable purees (90 ml).',
+    requiresOpening: true
+  },
   canister_metal_20l: {
     itemId: 'canister_metal_20l',
     name: 'Metal Canister (20L)',
@@ -6642,6 +6655,7 @@ export function isJarCanOrBottleContainer(containerId: string): boolean {
     containerId === 'detergent_bottle_1000' ||
     containerId === 'glass_bottle_500' ||
     containerId === 'bottle_sauce_squeeze' ||
+    containerId === 'pouch_baby_puree' ||
     containerId === 'bottle_med_glass_brown'
   );
 }
@@ -7016,14 +7030,23 @@ export function resolveContainerVisualAttributes(
     containerId === 'detergent_bottle_1000' ||
     containerId === 'glass_bottle_500' ||
     containerId === 'bottle_sauce_squeeze' ||
+    containerId === 'pouch_baby_puree' ||
     containerId === 'bottle_med_glass_brown'
   ) {
     const isPlastic =
       containerId.startsWith('bottle_plastic_') ||
       containerId === 'bottle_sauce_squeeze' ||
+      containerId === 'pouch_baby_puree' ||
       containerId === 'detergent_jug_1500' ||
       containerId === 'detergent_bottle_1000';
-    if (containerId === 'detergent_jug_1500' || containerId === 'detergent_bottle_1000' || liquidId === 'detergent') {
+    if (containerId === 'pouch_baby_puree') {
+      shape = 'pinched';
+      materialRgb = [134, 239, 172];
+      materialNameRu = 'Мягкий фольгированный пауч-дой-пак';
+      if (!labelRgb) labelRgb = [21, 128, 61];
+      labelAccentRgb = labelAccentRgb || [253, 224, 71];
+      capRgb = capRgb || [22, 163, 74];
+    } else if (containerId === 'detergent_jug_1500' || containerId === 'detergent_bottle_1000' || liquidId === 'detergent') {
       shape = containerId === 'detergent_jug_1500' ? 'flask' : 'pinched';
       materialRgb = [241, 245, 249];
       materialNameRu = 'Плотный матовый полиэтилен HDPE';

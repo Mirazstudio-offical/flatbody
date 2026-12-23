@@ -4506,6 +4506,146 @@ export function drawGearToolItem(ctx: CanvasRenderingContext2D, itemId: string, 
     }
 
     // ==============================================================
+    // === BABY PUREE SPOUT POUCH (Пауч детского пюре, 90 мл) ===
+    // ==============================================================
+    case 'pouch_baby_puree': {
+      const spec = resolvePackagingVisualSpec(item, {
+        tint: '#86efac',
+        accent: '#22c55e',
+        labelColor: '#15803d',
+        labelAccent: '#fde047',
+        labelPaper: '#fefce8',
+        labelStyle: 'botanical',
+        labelText: 'ПЮРЕ',
+        materialFinish: 'glossy',
+        closureType: 'screw_cap',
+        capColor: '#16a34a',
+        size: 'xs',
+        isOpen: Boolean(item?.isOpen || item?.fluidStorage?.attributes?.isOpened),
+      });
+      const isOpen = spec.isOpen;
+
+      drawShadow(ctx, 6.2, 2.2, 8.2, 0.24);
+      ctx.save();
+
+      const tracePouchBody = () => {
+        ctx.beginPath();
+        ctx.moveTo(-2.4, -4.6);
+        ctx.quadraticCurveTo(-5.8, -3.5, -6.2, 0.2);
+        ctx.lineTo(-5.8, 6.6);
+        ctx.quadraticCurveTo(-5.6, 8.0, -4.1, 8.0);
+        ctx.lineTo(4.1, 8.0);
+        ctx.quadraticCurveTo(5.6, 8.0, 5.8, 6.6);
+        ctx.lineTo(6.2, 0.2);
+        ctx.quadraticCurveTo(5.8, -3.5, 2.4, -4.6);
+        ctx.closePath();
+      };
+
+      tracePouchBody();
+      const bodyGrad = ctx.createLinearGradient(-6.2, 0, 6.2, 0);
+      bodyGrad.addColorStop(0, adjustHex(spec.tint, -0.18));
+      bodyGrad.addColorStop(0.26, adjustHex(spec.tint, 0.14));
+      bodyGrad.addColorStop(0.55, spec.tint);
+      bodyGrad.addColorStop(0.84, adjustHex(spec.tint, -0.06));
+      bodyGrad.addColorStop(1, adjustHex(spec.tint, -0.24));
+      ctx.fillStyle = bodyGrad;
+      ctx.fill();
+
+      ctx.save();
+      tracePouchBody();
+      ctx.clip();
+      ctx.fillStyle = spec.accent;
+      ctx.globalAlpha = 0.28;
+      ctx.fillRect(-6.4, -4.8, 1.35, 13.0);
+      ctx.fillRect(5.05, -4.8, 1.35, 13.0);
+      ctx.fillRect(-6.4, 6.45, 12.8, 1.8);
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(-2.5, 0.2, 1.15, 5.8, -0.08, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = 1;
+      drawAdaptivePackagingLabel(ctx, -4.85, -2.05, 9.7, 7.35, spec);
+      ctx.restore();
+
+      tracePouchBody();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.moveTo(-4.8, -2.8);
+      ctx.lineTo(-4.8, 6.2);
+      ctx.moveTo(4.8, -2.8);
+      ctx.lineTo(4.8, 6.2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(-4.2, 6.6);
+      ctx.quadraticCurveTo(0, 7.45, 4.2, 6.6);
+      ctx.stroke();
+
+      // Spout flange & threaded neck
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.lineWidth = 0.45;
+      ctx.beginPath();
+      ctx.roundRect(-2.6, -5.25, 5.2, 1.15, 0.4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-1.35, -7.25, 2.7, 2.15);
+      ctx.strokeRect(-1.35, -7.25, 2.7, 2.15);
+
+      // Wide ribbed child-safe screw cap (capColor)
+      ctx.save();
+      if (isOpen) {
+        ctx.translate(4.1, -6.2);
+        ctx.rotate(0.55);
+      } else {
+        ctx.translate(0, -8.3);
+      }
+      const capGrad = ctx.createLinearGradient(-2.8, 0, 2.8, 0);
+      capGrad.addColorStop(0, adjustHex(spec.capColor, -0.22));
+      capGrad.addColorStop(0.32, adjustHex(spec.capColor, 0.16));
+      capGrad.addColorStop(0.68, spec.capColor);
+      capGrad.addColorStop(1, adjustHex(spec.capColor, -0.28));
+      ctx.fillStyle = capGrad;
+      ctx.beginPath();
+      ctx.roundRect(-2.75, -1.75, 5.5, 3.05, 0.9);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
+      ctx.lineWidth = 0.45;
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+      ctx.lineWidth = 0.4;
+      for (const rx of [-1.8, -0.9, 0, 0.9, 1.8]) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -1.45);
+        ctx.lineTo(rx, 0.95);
+        ctx.stroke();
+      }
+      ctx.fillStyle = adjustHex(spec.capColor, -0.1);
+      ctx.beginPath();
+      ctx.roundRect(-3.05, 0.85, 6.1, 0.72, 0.32);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.4)';
+      ctx.lineWidth = 0.35;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
+      return true;
+    }
+
+    // ==============================================================
     // === UNIFIED PLASTIC & GLASS BOTTLES (Бутылки и флаконы) ===
     // ==============================================================
     case 'bottle_plastic_500':
