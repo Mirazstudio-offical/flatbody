@@ -332,6 +332,8 @@ const PARK_PAWL_DAMAGE_KMH = 2.25;
 const REVERSE_DAMAGE_KMH = 2.7;
 const GRIND_MIN_KMH = 0.45;
 const RANGE_SHIFT_STANDSTILL_KMH = 2;
+// A single-clutch robot (AMT) delivers no thrust while it swaps gears
+const AMT_TORQUE_CUT_SEC = 0.4;
 export function setManualAutoShiftPref(mode: 'auto' | 'manual'): void {
   playerAutoShiftPref = mode;
 }
@@ -11618,6 +11620,7 @@ export function updateVehiclePhysics(
           if (!eng.autoGearMode) eng.autoGearMode = 'D';
 
           eng.shiftCooldown = Math.max(0, (eng.shiftCooldown || 0) - dt);
+          eng.torqueCutSec = Math.max(0, (eng.torqueCutSec || 0) - dt);
           if (eng.shiftCooldown <= 0) {
             if (input.shiftUp) {
               // Shift selector ladder: P -> R -> N -> D
@@ -11707,7 +11710,7 @@ export function updateVehiclePhysics(
                 const fromGear = eng.currentGear;
                 eng.currentGear++;
                 // DSG dual-clutch: nearly instant; AMT robot: slow and jerky; classic AT: torque-converter pace
-                eng.shiftCooldown = eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35;
+                eng.shiftCooldown = eng.shiftDelaySec ?? (eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35);
                 sound.playGearShift({
                   transmissionKind: eng.transmissionKind || 'AT',
                   transmissionId: eng.transmissionId,
@@ -11717,13 +11720,13 @@ export function updateVehiclePhysics(
                   toGear: eng.currentGear,
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
-                if (eng.transmissionKind === 'AMT') {
-                  vehicle.speed *= 0.86; // characteristic robotized "clunk" jolt on engagement
-                }
-              } else if (eng.engineRPM < downshiftRPM && eng.currentGear > 1) {
+                if (eng.transmissionKind === 'AMT') eng.torqueCutSec = AMT_TORQUE_CUT_SEC;
+              } else if (eng.engineRPM < downshiftRPM && eng.currentGear > 1 && !(eng.transmissionKind === 'AMT' &&
+                  // AMT hysteresis: the torque cut would otherwise bounce it straight back down
+                  (eng.engineRPM - idleRPM) * Math.abs(eng.gearRatios[eng.currentGear] / eng.gearRatios[eng.currentGear + 1]) > (upshiftRPM - idleRPM) * 0.9)) {
                 const fromGear = eng.currentGear;
                 eng.currentGear--;
-                eng.shiftCooldown = eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35;
+                eng.shiftCooldown = eng.shiftDelaySec ?? (eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35);
                 sound.playGearShift({
                   transmissionKind: eng.transmissionKind || 'AT',
                   transmissionId: eng.transmissionId,
@@ -11733,9 +11736,7 @@ export function updateVehiclePhysics(
                   toGear: eng.currentGear,
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
-                if (eng.transmissionKind === 'AMT') {
-                  vehicle.speed *= 0.88;
-                }
+                if (eng.transmissionKind === 'AMT') eng.torqueCutSec = AMT_TORQUE_CUT_SEC;
               }
             }
           }
@@ -12563,6 +12564,7 @@ export function updateVehiclePhysics(
 
             const speedScaleFactor = SPEED_KMH_TO_PX_S / 2.7778; // 1.6
             driveAccel = (cfg.acceleration || 30) * speedScaleFactor * gearAccelMult * T_factor * fuelFactor * effectiveThrottle * clutchGrip * speedCapFactor * (eng.transmissionEfficiency ?? 0.97) * chassisMassFactor;
+            if ((eng.torqueCutSec || 0) > 0) driveAccel = 0;
           }
         }
         

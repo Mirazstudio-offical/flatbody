@@ -655,6 +655,7 @@ export function applyPowertrain(veh: Vehicle, forcedPick?: PowertrainPick): void
   eng.turboKitId = turboKit ? turboKit.id : 'trb_none';
   eng.transmissionKind = transmission.kind;   // MT / AT / DSG / AMT / CVT / HYDRO / RANGE
   eng.transmissionEfficiency = transmission.efficiency;
+  eng.shiftDelaySec = transmission.shiftCooldown;
 
   // --- Transmission type (compatibility with existing engine model) ---
   eng.transmissionType = (transmission.kind === 'MT' || transmission.kind === 'RANGE') ? 'MANUAL' : 'AUTO';

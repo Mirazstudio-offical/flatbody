@@ -7,7 +7,7 @@
  * driving by hand.
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
- *   scenarios: accel, shiftgrind, stop, top, heavy, all (default)
+ *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, all (default)
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
  *
  * The powertrain is pinned (same engine, tune, tires) so only the gearbox
@@ -512,7 +512,44 @@ function scenarioHeavy(): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Scenario 6: pause after an automatic upshift per variant, and the speed an
+// AMT loses while it has no thrust.
+// ---------------------------------------------------------------------------
+function scenarioShiftPause(): void {
+  console.log('\n=== shiftpause: longest pause after a shift and worst speed loss within 0.5 s of it, full throttle 25 s ===');
+  console.log('gearbox         | pause s | worst loss km/h | shifts');
+  for (const id of ['trn_at3_retro', 'trn_at5', 'trn_at8', 'trn_at10', 'trn_dsg6', 'trn_dsg8_sport', 'trn_amt5', 'trn_amt6']) {
+    const world = createMockWorld();
+    const veh = spawn(world, id, 0);
+    const eng = veh.engineState!;
+    let prevGear = eng.currentGear;
+    let pause = 0;
+    let loss = 0;
+    let shifts = 0;
+    let shiftKmh = 0;
+    let shiftT = -10;
+    for (let i = 0; i * DT < 25; i++) {
+      const t = i * DT;
+      const input = emptyInput();
+      input.forward = true;
+      const before = snapshot(veh, t).kmh;
+      step(world, veh, input);
+      if (eng.currentGear !== prevGear) {
+        prevGear = eng.currentGear;
+        shifts++;
+        shiftKmh = before;
+        shiftT = t;
+        pause = Math.max(pause, eng.shiftCooldown ?? 0);
+      }
+      if (t - shiftT <= 0.5) loss = Math.max(loss, shiftKmh - snapshot(veh, t).kmh);
+    }
+    console.log(`${id.padEnd(15)} | ${fmt(pause, 2).padStart(7)} | ${fmt(loss, 1).padStart(15)} | ${String(shifts).padStart(6)}`);
+  }
+}
+
 const SCENARIOS: Record<string, () => void> = {
+  shiftpause: scenarioShiftPause,
   heavy: scenarioHeavy,
   accel: scenarioAccel,
   shiftgrind: scenarioShiftGrind,

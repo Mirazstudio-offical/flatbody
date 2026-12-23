@@ -571,6 +571,8 @@ export interface EngineState {
   tractorRange?: 1 | 2;
   isStalled: boolean;
   shiftCooldown?: number;
+  shiftDelaySec?: number;            // gearbox variant's pause between automatic shifts
+  torqueCutSec?: number;             // remaining no-thrust time of a robotized shift
   revLimiterTimer?: number;
   starterOverloadCount?: number;
 
