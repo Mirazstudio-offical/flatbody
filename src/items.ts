@@ -200,6 +200,7 @@ export interface ItemPackagingConfig {
   closureType?: PackagingClosureType;
   capColor?: string;
   capColorNameRu?: string;
+  labelColorNameRu?: string;
   customNameRu?: string;
   customDescriptionRu?: string;
   innerGummyPresets?: Partial<GummyCandyAttributes>[];
@@ -267,6 +268,7 @@ export interface ItemDefinition {
   labelPaperColor?: string;
   labelStyle?: PackagingLabelStyle;
   labelStyleNameRu?: string;
+  labelColorNameRu?: string;
   labelText?: string;
   containerVisuals?: ContainerVisualAttributes; // Visual shape, RGB material color, and RGB label color
   containerTintColor?: string;
@@ -5686,6 +5688,35 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelStyle: 'stripe_modern',
     labelText: 'СОУС 0.4Л'
   },
+  pouch_baby_puree: {
+    itemId: 'pouch_baby_puree',
+    name: 'Baby Puree Pouch (90ml)',
+    nameRu: 'Упаковка детского пюре (90г)',
+    category: 'food',
+    maxStack: 8,
+    icon: '',
+    description: 'Soft stand-up spout pouch with wide ribbed child-safe screw cap (90 ml) for fruit and vegetable purees.',
+    descriptionRu: 'Мягкая упаковка-пауч типа «Агуша» с крупной ребристой винтовой крышечкой (90 мл) для фруктовых и овощных пюре. Поддерживает настройку цвета упаковки, крышки и этикетки.',
+    effects: { hunger: 12, thirst: 8 },
+    weight: 0.01,
+    volume: 0.1,
+    usable: true,
+    packagingSize: 'xs',
+    packagingShape: 'doypack',
+    packagingShapeNameRu: 'Мягкий пауч-дой-пак с крышечкой 90 мл',
+    materialFinish: 'glossy',
+    closureType: 'screw_cap',
+    capColor: '#16a34a',
+    capColorNameRu: 'Зелёный',
+    containerTintColor: '#86efac',
+    containerAccentColor: '#22c55e',
+    labelColor: '#15803d',
+    labelColorNameRu: 'Тёмно-зелёный',
+    labelAccentColor: '#fde047',
+    labelPaperColor: '#fefce8',
+    labelStyle: 'botanical',
+    labelText: 'ПЮРЕ'
+  },
   tube_ointment_small: {
     itemId: 'tube_ointment_small',
     name: 'Aluminum Ointment Tube (50ml)',
@@ -7102,6 +7133,8 @@ export const LEGACY_CONTAINER_MAP: Record<string, ItemFluidContainerConfig> = {
   cup_plastic_dairy_medium: { containerId: 'cup_plastic_dairy_medium', liquidId: null, amountMl: 0 },
   cup_plastic_dairy_medium_open: { containerId: 'cup_plastic_dairy_medium', liquidId: null, amountMl: 0, isOpen: true },
   bottle_sauce_squeeze: { containerId: 'bottle_sauce_squeeze', liquidId: null, amountMl: 0 },
+  pouch_baby_puree: { containerId: 'pouch_baby_puree', liquidId: null, amountMl: 0 },
+  pouch_baby_puree_open: { containerId: 'pouch_baby_puree', liquidId: null, amountMl: 0, isOpen: true },
 
   // Bowls & Broths (mapped to unified 'bowl')
   soup_bowl: { containerId: 'bowl', liquidId: null, amountMl: 0 },
@@ -10121,6 +10154,12 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
     }
     if (entry.capColor) {
       container.capColor = entry.capColor;
+    }
+    if (entry.capColorNameRu) {
+      container.capColorNameRu = entry.capColorNameRu;
+    }
+    if (entry.labelColorNameRu) {
+      container.labelColorNameRu = entry.labelColorNameRu;
     }
     container.maxStack = 1;
     container.usable = true;
