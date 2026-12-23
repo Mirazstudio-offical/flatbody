@@ -73,6 +73,7 @@ export interface VehiclePreviewCanvasProps {
   width?: number;
   height?: number;
   className?: string;
+  fill?: boolean;
   showPedestal?: boolean;
   angle?: number;
 }
@@ -93,6 +94,7 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
   width = 220,
   height = 140,
   className = '',
+  fill = false,
   showPedestal = true,
   angle = 0
 }) => {
@@ -134,8 +136,9 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
     const refLength = Math.max(isExcavator ? effLength * 1.65 : effLength + extraLen, 44);
     const refWidth = Math.max(effWidth, 20);
     const scaleX = (canvas.width * 0.78) / (refLength + 10);
-    const scaleY = (canvas.height * 0.74) / (refWidth * 2 + 10);
-    const scale = Math.min(scaleX, scaleY, 2.9);
+    // without the pedestal and with `fill` the car may take the whole height
+    const scaleY = (canvas.height * (fill ? 0.82 : 0.74)) / (fill ? refWidth + 8 : refWidth * 2 + 10);
+    const scale = Math.min(scaleX, scaleY, fill ? 5 : 2.9);
 
     ctx.translate(canvas.width / 2, canvas.height / 2);
     if (angle !== 0) {
@@ -517,7 +520,7 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
     }
 
     ctx.restore();
-  }, [carType, color, roofColor, frameId, bodyId, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, engineId, turboKitId, hoodOpen, width, height, showPedestal, angle]);
+  }, [carType, color, roofColor, frameId, bodyId, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, engineId, turboKitId, hoodOpen, width, height, fill, showPedestal, angle]);
 
   return (
     <canvas

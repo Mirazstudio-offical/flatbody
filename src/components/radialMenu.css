@@ -144,7 +144,29 @@ button:disabled{opacity:.45;pointer-events:none}
 .nh.chg .cn{color:#f0c264}
 .nh.chg .v{color:#e0ab45}
 .cth canvas{max-width:100%;height:auto}
+.perf{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:rgba(255,255,255,.08);border-radius:8px;overflow:hidden;margin-top:6px;flex:none;text-align:center;font-variant-numeric:tabular-nums}
+.perf>div{background:rgba(20,20,22,.96);padding:5px 4px}
+.perf .lbl{margin:0;font-size:10px;text-transform:uppercase;letter-spacing:.06em}
+.perf b{display:block;font-size:17px;color:#e9e6df}
+.perf b.up{color:#e0ab45}.perf b.down{color:#d9534f}
+.perf span{display:block;font-size:11px}
+.gm[data-mob] .side .nh .cn{font-size:17px}
+.gm[data-mob] .side .nh .v,.gm[data-mob] .side .opt .mut{font-size:14.5px!important}
+.gm[data-mob] .side .opt{font-size:17px}
+.gm[data-mob] .side .perf .lbl,.gm[data-mob] .side .perf span{font-size:13px}
+.pv{width:100%;height:112px}
+.gm[data-mob] .pvbox{flex-direction:row!important;align-items:center}
+.gm[data-mob] .pvbox>div:last-child{flex:1;min-width:0}
+.gm[data-mob] .pv{width:128px;height:54px}
+.gm[data-mob] .side .hoodbtn{font-size:14px!important;padding:8px 10px!important}
+.gm[data-mob] .side .pvline{display:none}
 .pb>.sl:first-child{margin-top:12px}
 .tile.row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sub{font-size:13px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stack{display:flex;flex-direction:column;gap:8px}
+
+.top .chip{background:#161618}
+.gm[data-mob] .pvhead{flex-wrap:wrap}
+.gm[data-mob] .pvhead .hoodbtn{order:2}
+.gm[data-mob] .pvhead>*{flex-shrink:0;max-width:100%}
+.gm[data-mob] .pvhead>*:nth-child(2){flex:1 0 auto!important}
