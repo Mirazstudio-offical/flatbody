@@ -17975,9 +17975,10 @@ export class GameRenderer {
       ctx.globalAlpha = 1.0;
       ctx.drawImage(this.lightTintCanvas, 0, 0, lmWOut, lmHOut, 0, 0, this.width, this.height);
 
-      // 2. Colored radiance pass via screen: gently illuminates asphalt, grass, and shadow troughs without HDR whiteout
-      ctx.globalCompositeOperation = 'screen';
-      ctx.globalAlpha = 0.48;
+      // 2. Colored radiance pass via soft-light: brightens in proportion to the surface colour.
+      // Do not use screen/lighter here: they add light to black asphalt too and read as fog on a clear night.
+      ctx.globalCompositeOperation = 'soft-light';
+      ctx.globalAlpha = 1.0;
       ctx.drawImage(this.lightColorCanvas, 0, 0, lmWOut, lmHOut, 0, 0, this.width, this.height);
 
       ctx.globalCompositeOperation = 'source-over';

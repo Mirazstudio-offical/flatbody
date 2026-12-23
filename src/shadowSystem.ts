@@ -2427,6 +2427,77 @@ function getCloudLobeSprite(): HTMLCanvasElement | null {
   return c;
 }
 
+/**
+ * One cached sprite per size and sun angle. The tree's own crown is cut out of it,
+ * because shadows are composited over the already drawn trees.
+ */
+function renderSimpleTreeShadow(
+  sCtx: CanvasRenderingContext2D,
+  tree: Tree,
+  r: number,
+  sunState: SunShadowState,
+  season: string
+) {
+  const species = classifyTreeSpecies(tree);
+  const isBare = species === 'dead' || (season === 'winter' && species !== 'pine');
+  const qRad = Math.max(8, Math.round(r / 4) * 4);
+  const cxKey = Math.round(sunState.castX * 3);
+  const cyKey = Math.round(sunState.castY * 3);
+  const cacheKey = `lo_${isBare ? 1 : 0}_${qRad}_${cxKey}_${cyKey}`;
+
+  let cached = treeShadowSpriteCache.get(cacheKey);
+  if (!cached) {
+    const offX = sunState.castX * qRad * 2.25;
+    const offY = sunState.castY * qRad * 2.25;
+    const stretch = Math.min(2.1, 1.0 + Math.hypot(sunState.castX, sunState.castY) * 0.45);
+    const half = Math.ceil(Math.hypot(offX, offY) * 0.72 + qRad * 0.92 * stretch) + 2;
+    const canvas = document.createElement('canvas');
+    // Half resolution: the shadow buffer itself is not sharper than this on this path
+    canvas.width = half;
+    canvas.height = half;
+    const g = canvas.getContext('2d');
+    if (!g) return;
+    g.scale(0.5, 0.5);
+    g.translate(half, half);
+    g.fillStyle = 'rgb(4, 8, 22)';
+    g.strokeStyle = 'rgb(4, 8, 22)';
+    g.lineCap = 'round';
+    if (isBare) {
+      const tipX = offX * 0.9;
+      const tipY = offY * 0.9;
+      const sideX = -sunState.shadowDirY * qRad * 0.55;
+      const sideY = sunState.shadowDirX * qRad * 0.55;
+      g.lineWidth = Math.max(2, qRad * 0.17);
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(tipX, tipY);
+      for (const side of [-1, 1]) {
+        g.moveTo(tipX * 0.5, tipY * 0.5);
+        g.lineTo(tipX * 0.8 + sideX * side, tipY * 0.8 + sideY * side);
+      }
+      g.stroke();
+    } else {
+      g.beginPath();
+      g.ellipse(
+        offX * 0.72, offY * 0.72, qRad * 0.92 * stretch, qRad * 0.84,
+        Math.atan2(sunState.shadowDirY, sunState.shadowDirX), 0, Math.PI * 2
+      );
+      g.fill();
+      g.globalCompositeOperation = 'destination-out';
+      g.beginPath();
+      g.arc(-sunState.shadowDirX * qRad * 0.14, -sunState.shadowDirY * qRad * 0.14, qRad * 0.9, 0, Math.PI * 2);
+      g.fill();
+    }
+    if (treeShadowSpriteCache.size >= MAX_TREE_SHADOW_SPRITES) {
+      const oldestKey = treeShadowSpriteCache.keys().next().value;
+      if (oldestKey !== undefined) treeShadowSpriteCache.delete(oldestKey);
+    }
+    cached = { canvas, half };
+    treeShadowSpriteCache.set(cacheKey, cached);
+  }
+  sCtx.drawImage(cached.canvas, tree.x - cached.half, tree.y - cached.half, cached.half * 2, cached.half * 2);
+}
+
 function renderTreeShadow(
   sCtx: CanvasRenderingContext2D,
   tree: Tree,
@@ -2435,18 +2506,9 @@ function renderTreeShadow(
 ) {
   const r = Math.max(8, tree.radius || 16);
 
-  // Ultra-fast analytical tree shadow path on mobile / low-res shadow buffers
+  // Cheap tree shadow for mobile / low-res shadow buffers
   if (performanceConfig.lowQualityRendering || performanceConfig.shadowResolutionScale <= 0.5) {
-    const canopyH = r * 2.25;
-    const offX = sunState.castX * canopyH;
-    const offY = sunState.castY * canopyH;
-    const cx = tree.x + offX * 0.72;
-    const cy = tree.y + offY * 0.72;
-    const stretch = Math.min(2.1, 1.0 + Math.hypot(sunState.castX, sunState.castY) * 0.45);
-    const shAngle = Math.atan2(sunState.shadowDirY, sunState.shadowDirX);
-    sCtx.beginPath();
-    sCtx.ellipse(cx, cy, r * 0.92 * stretch, r * 0.84, shAngle, 0, Math.PI * 2);
-    sCtx.fill();
+    renderSimpleTreeShadow(sCtx, tree, r, sunState, season);
     return;
   }
 
