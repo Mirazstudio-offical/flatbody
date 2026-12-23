@@ -1349,7 +1349,11 @@ export class AnimalSystem {
             tangentialPxS,
             world,
             Math.round(a.massKg * 1.45),
-            contactWidthPx
+            contactWidthPx,
+            undefined,
+            false,
+            -res.normalX,
+            -res.normalY
           );
           if (isPlayerCar) {
             registerSoftBodyImpactContext(car, cfg.nameRu);

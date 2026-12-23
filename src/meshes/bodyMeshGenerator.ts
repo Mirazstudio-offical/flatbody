@@ -162,14 +162,14 @@ function skinGroup(spec: BodyFamilySpec, xf: number, yf: number): BeamNodeType {
 // --- Построение сетки ------------------------------------------------------------------
 
 const EDGE_PARAMS: Record<EdgeKind, { type: BeamLinkType; spring: number; damp: number; yieldDist: number; breakDist: number }> = {
-  ring:         { type: 'structural',  spring: 5600, damp: 85,  yieldDist: 0.25, breakDist: 9 },
-  frame:        { type: 'structural',  spring: 3080, damp: 85,  yieldDist: 0.48, breakDist: 18 },
-  roof:         { type: 'structural',  spring: 3080, damp: 85,  yieldDist: 0.48, breakDist: 18 },
-  rib:          { type: 'structural',  spring: 2800, damp: 85,  yieldDist: 0.45, breakDist: 16 },
-  rail:         { type: 'chassis_rail', spring: 5200, damp: 150, yieldDist: 0.70, breakDist: 26 },
-  frameChassis: { type: 'support',     spring: 3400, damp: 90,  yieldDist: 0.80, breakDist: 40 },
-  chassis:      { type: 'chassis_rail', spring: 4400, damp: 130, yieldDist: 0.60, breakDist: 22 },
-  latch:        { type: 'latch',       spring: 2200, damp: 75,  yieldDist: 0.40, breakDist: 6.5 }
+  ring:         { type: 'structural',   spring: 2200, damp: 75,  yieldDist: 0.20, breakDist: 9 },
+  frame:        { type: 'structural',   spring: 5600, damp: 120, yieldDist: 0.56, breakDist: 22 },
+  roof:         { type: 'structural',   spring: 5200, damp: 115, yieldDist: 0.54, breakDist: 22 },
+  rib:          { type: 'structural',   spring: 2600, damp: 80,  yieldDist: 0.36, breakDist: 16 },
+  rail:         { type: 'chassis_rail', spring: 6800, damp: 160, yieldDist: 0.78, breakDist: 28 },
+  frameChassis: { type: 'structural',   spring: 4600, damp: 110, yieldDist: 0.68, breakDist: 28 },
+  chassis:      { type: 'chassis_rail', spring: 5400, damp: 140, yieldDist: 0.68, breakDist: 24 },
+  latch:        { type: 'latch',        spring: 1900, damp: 70,  yieldDist: 0.35, breakDist: 6.5 }
 };
 
 const NODE_NEAR_EPS = 0.8;
@@ -236,7 +236,7 @@ function buildSkinNodes(spec: BodyFamilySpec, poly: V2[], g: BodyGraph): void {
   }
 }
 
-interface FrameIds { center: number; A: [number, number]; B: [number, number]; C: [number, number]; rearHeader: number; ring: number[] }
+interface FrameIds { center: number; roofCenter: number; A: [number, number]; B: [number, number]; C: [number, number]; rearHeader: number; ring: number[] }
 
 function buildFrame(spec: BodyFamilySpec, poly: V2[], g: BodyGraph): FrameIds {
   const fr = spec.frameRatio ?? 0.78;
@@ -254,7 +254,7 @@ function buildFrame(spec: BodyFamilySpec, poly: V2[], g: BodyGraph): FrameIds {
   const C = [add(xs.C, side(xs.C, 1).y, 'Frame C-pillar R', 'pillar', 1), add(xs.C, side(xs.C, -1).y, 'Frame C-pillar L', 'pillar', 1)] as [number, number];
   const rearHeader = add(xs.rh, 0, 'Frame rear header', 'trunk', 0.8);
   const ring = [center, A[0], B[0], C[0], rearHeader, C[1], B[1], A[1]];
-  return { center, A, B, C, rearHeader, ring };
+  return { center, roofCenter: -1, A, B, C, rearHeader, ring };
 }
 
 interface ChassisIds { FL: number; FR: number; RL: number; RR: number; eng: number; core: number; mL: number; mR: number }
@@ -262,9 +262,30 @@ interface ChassisIds { FL: number; FR: number; RL: number; RR: number; eng: numb
 function buildChassis(spec: BodyFamilySpec, poly: V2[], ring: V2[], g: BodyGraph): ChassisIds {
   const rr = spec.railRatio ?? 0.42;
   const { length: L } = spec;
-  // Лонжероны и подрамники под каркасом не должны выходить за его кольцо: иначе они
-  // пересекают стойки и крышу в проекции. Внутри кольца их ширина ограничена 0.7 ширины каркаса.
-  const hw = (x: number, s: 1 | -1) => {
+  const clearEps = NODE_NEAR_EPS + 0.25;
+  const minDistToRing = (x: number, y: number): number => {
+    const p = { x, y };
+    let best = Infinity;
+    for (let i = 0; i < ring.length; i++) {
+      best = Math.min(best, pointSegmentDistance(p, ring[i], ring[(i + 1) % ring.length]));
+    }
+    return best;
+  };
+  const safeHalfWidth = (x: number, s: 1 | -1): number | null => {
+    const outer = rr * outlineHalfWidthAt(poly, x, s);
+    const inner = outlineHalfWidthAt(ring, x, s);
+    if (inner <= 0) {
+      return outer >= 0.85 && minDistToRing(x, s * outer) >= clearEps ? s * outer : null;
+    }
+    const maxY = Math.min(outer, inner * 0.82);
+    for (let y = maxY; y >= 0.85; y -= 0.05) {
+      if (minDistToRing(x, s * y) >= clearEps) return s * y;
+    }
+    return null;
+  };
+  const hwOrCenter = (x: number, s: 1 | -1): number => {
+    const y = safeHalfWidth(x, s);
+    if (y !== null) return y;
     const outer = rr * outlineHalfWidthAt(poly, x, s);
     const inner = outlineHalfWidthAt(ring, x, s);
     return s * (inner > 0 ? Math.min(outer, 0.7 * inner) : outer);
@@ -273,15 +294,55 @@ function buildChassis(spec: BodyFamilySpec, poly: V2[], ring: V2[], g: BodyGraph
     g.nodes.push({ x, y, level: 2, group, weight, isFixed, name });
     return g.nodes.length - 1;
   };
-  const xFA = spec.xFrontAxle * L, xRA = spec.xRearAxle * L, xE = spec.xEngine * L, xC = spec.xCore * L;
-  const FL = add(xFA, hw(xFA, -1), 'Front subframe L', 'subframe', 0.05);
-  const FR = add(xFA, hw(xFA, 1), 'Front subframe R', 'subframe', 0.05);
-  const RL = add(xRA, hw(xRA, -1), 'Rear subframe L', 'subframe', 0.05);
-  const RR = add(xRA, hw(xRA, 1), 'Rear subframe R', 'subframe', 0.05);
+  const xCowl = spec.xCowl * L, xA = spec.xA * L, xC = spec.xC * L, xRH = spec.xRearHeader * L;
+  let xFA = spec.xFrontAxle * L;
+  if (safeHalfWidth(xFA, 1) === null || safeHalfWidth(xFA, -1) === null) {
+    xFA = Math.min(spec.xNose * L - 1.5, Math.max(xFA, xCowl + 1.35));
+  }
+  let xRA = spec.xRearAxle * L;
+  if (safeHalfWidth(xRA, 1) === null || safeHalfWidth(xRA, -1) === null) {
+    xRA = Math.max(spec.xTail * L + 1.5, Math.min(xRA, xRH - 1.35));
+  }
+  let xCore = spec.xCore * L;
+  const xRoofMid = 0.5 * (xA + spec.xB * L);
+  if (minDistToRing(xCore, 0) < clearEps) {
+    xCore = 0.5 * (xA + xC);
+  }
+  if (Math.abs(xCore - xRoofMid) < clearEps + 0.2) {
+    xCore = 0.5 * (spec.xB * L + xC);
+  }
+  let xMid = xCore;
+  if (safeHalfWidth(xMid, 1) === null || safeHalfWidth(xMid, -1) === null) {
+    const cabinMid = 0.5 * (xA + xC);
+    if (safeHalfWidth(cabinMid, 1) !== null && safeHalfWidth(cabinMid, -1) !== null) {
+      xMid = cabinMid;
+    } else {
+      const candidates = [0.65 * xA + 0.35 * xC, 0.35 * xA + 0.65 * xC, spec.xB * L];
+      for (const cx of candidates) {
+        if (safeHalfWidth(cx, 1) !== null && safeHalfWidth(cx, -1) !== null) {
+          xMid = cx;
+          break;
+        }
+      }
+    }
+  }
+  let xE = spec.xEngine * L;
+  if (minDistToRing(xE, 0) < clearEps + 0.15) {
+    if (xE >= 0) {
+      xE = Math.min(spec.xNose * L - 1.4, Math.max(xE, xCowl + 1.35));
+    } else {
+      xE = Math.max(spec.xTail * L + 1.4, Math.min(xE, xRH - 1.35));
+    }
+  }
+
+  const FL = add(xFA, hwOrCenter(xFA, -1), 'Front subframe L', 'subframe', 0.05);
+  const FR = add(xFA, hwOrCenter(xFA, 1), 'Front subframe R', 'subframe', 0.05);
+  const RL = add(xRA, hwOrCenter(xRA, -1), 'Rear subframe L', 'subframe', 0.05);
+  const RR = add(xRA, hwOrCenter(xRA, 1), 'Rear subframe R', 'subframe', 0.05);
   const eng = add(xE, 0, 'Engine block', 'engine', 0.18);
-  const core = add(xC, 0, 'Chassis core tunnel', 'chassis_core', 0.12, true);
-  const mL = add(xC, hw(xC, -1), 'Rail mid L', 'subframe', 0.02);
-  const mR = add(xC, hw(xC, 1), 'Rail mid R', 'subframe', 0.02);
+  const core = add(xCore, 0, 'Chassis core tunnel', 'chassis_core', 0.12, true);
+  const mL = add(xMid, hwOrCenter(xMid, -1), 'Rail mid L', 'subframe', 0.02);
+  const mR = add(xMid, hwOrCenter(xMid, 1), 'Rail mid R', 'subframe', 0.02);
   return { FL, FR, RL, RR, eng, core, mL, mR };
 }
 
@@ -292,6 +353,9 @@ function pairsSortedByLength(g: BodyGraph, levelsA: number[], levelsB: number[],
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       const A = g.nodes[i], B = g.nodes[j];
+      // Prevent optional diagonal ties from crossing the centerline between opposite Y sides,
+      // which breaks L/R symmetry when one diagonal blocks its mirror.
+      if (A.y * B.y < -0.25) continue;
       const okPair = sameLevel
         ? levelsA.includes(A.level) && A.level === B.level
         : (levelsA.includes(A.level) && levelsB.includes(B.level)) || (levelsA.includes(B.level) && levelsB.includes(A.level));
@@ -381,28 +445,29 @@ export function generateBodyMesh(input: BodyFamilySpec): { def: VehicleNodeBeamD
     ? hoodIds
     : skinIds.filter(i => g.nodes[i].group === 'fender' && xOf(i) >= spec.xCowl * spec.length - spec.length * 0.04);
   if (bonnetSideIds.length) {
-    // Primary front hood striker / latch
-    const hoodFront = argExtreme(bonnetSideIds, xOf, true);
-    if (hoodFront >= 0) {
-      if (!g.add(hoodFront, frame.center, 'latch', { partTag: 'hood', cap: spec.length * 0.6 })) {
-        g.add(hoodFront, yOf(hoodFront) >= 0 ? chassis.FR : chassis.FL, 'latch', { partTag: 'hood', cap: spec.length * 0.6 });
+    // Only attach a single center hood striker when a real center-line hood node exists;
+    // otherwise dual symmetric corner latches prevent asymmetric diagonal bracing.
+    const centerCandidates = bonnetSideIds.filter(i => Math.abs(yOf(i)) < spec.width * 0.18);
+    if (centerCandidates.length > 0) {
+      const hoodFront = argExtreme(centerCandidates, xOf, true);
+      if (hoodFront >= 0) {
+        if (!g.add(hoodFront, chassis.eng, 'latch', { partTag: 'hood', cap: spec.length * 0.6 })) {
+          g.add(hoodFront, frame.center, 'latch', { partTag: 'hood', cap: spec.length * 0.6 });
+        }
       }
     }
-    // Dual left/right hood cowl hinges (connecting rear-most hood/bonnet nodes to A-pillars / cowl)
+    // Symmetric left/right hood cowl hinges & front corner strikers
     for (const s of [1, -1] as const) {
       const sideHood = bonnetSideIds.filter(i => Math.sign(yOf(i)) === s);
       if (sideHood.length) {
         const rearCorner = argExtreme(sideHood, xOf, false);
+        const frontCorner = argExtreme(sideHood, xOf, true);
         const hingeAnchor = frame.A[s > 0 ? 0 : 1];
         if (!g.add(rearCorner, hingeAnchor, 'latch', { partTag: 'hood_hinge', cap: spec.length * 0.48 })) {
           g.add(rearCorner, frame.center, 'latch', { partTag: 'hood_hinge', cap: spec.length * 0.48 });
         }
-        // Front hood corner striker to subframe when perimeter lacks center-line hood nodes
-        if (hoodIds.length === 0) {
-          const frontCorner = argExtreme(sideHood, xOf, true);
-          if (frontCorner !== rearCorner) {
-            g.add(frontCorner, s > 0 ? chassis.FR : chassis.FL, 'latch', { partTag: 'hood', cap: spec.length * 0.48 });
-          }
+        if (centerCandidates.length === 0 || frontCorner !== rearCorner) {
+          g.add(frontCorner, s > 0 ? chassis.FR : chassis.FL, 'latch', { partTag: 'hood', cap: spec.length * 0.55 });
         }
       }
     }
@@ -418,25 +483,88 @@ export function generateBodyMesh(input: BodyFamilySpec): { def: VehicleNodeBeamD
   }
 
   const trunkIds = skinIds.filter(i => g.nodes[i].group === 'trunk');
-  if (trunkIds.length) g.add(argExtreme(trunkIds, xOf, false), frame.rearHeader, 'latch', { partTag: 'trunk', cap: spec.length * 0.6 });
+  if (trunkIds.length) {
+    const trunkCenter = trunkIds.filter(i => Math.abs(yOf(i)) < spec.width * 0.18);
+    if (trunkCenter.length > 0) {
+      g.add(argExtreme(trunkCenter, xOf, false), frame.rearHeader, 'latch', { partTag: 'trunk', cap: spec.length * 0.6 });
+    } else {
+      for (const s of [1, -1] as const) {
+        const sideTrunk = trunkIds.filter(i => Math.sign(yOf(i)) === s);
+        if (sideTrunk.length) {
+          g.add(argExtreme(sideTrunk, xOf, false), frame.C[s > 0 ? 0 : 1], 'latch', { partTag: 'trunk', cap: spec.length * 0.55 });
+        }
+      }
+    }
+  }
 
-  // --- 3. Шасси: лонжероны, опоры двигателя (engine_mount), затем связи шасси с каркасом ---
+  // --- 3. Шасси: сплошные продольные лонжероны, опоры двигателя (engine_mount), затем каркас ---
   const isRearOrMidEngine = spec.xEngine < 0;
   const railPairs: [number, number, BeamTemplate['partTag']?][] = [
     [chassis.FL, chassis.mL], [chassis.mL, chassis.RL],
     [chassis.FR, chassis.mR], [chassis.mR, chassis.RR],
-    [chassis.eng, chassis.core, 'engine_mount'],
     [chassis.core, chassis.mL], [chassis.core, chassis.mR],
-    [chassis.eng, chassis.FL, isRearOrMidEngine ? undefined : 'engine_mount'],
-    [chassis.eng, chassis.FR, isRearOrMidEngine ? undefined : 'engine_mount'],
-    [chassis.eng, chassis.RL, isRearOrMidEngine ? 'engine_mount' : undefined],
-    [chassis.eng, chassis.RR, isRearOrMidEngine ? 'engine_mount' : undefined],
+    [chassis.core, chassis.FL], [chassis.core, chassis.FR],
+    [chassis.core, chassis.RL], [chassis.core, chassis.RR],
+    [chassis.eng, chassis.mL, 'engine_mount'],
+    [chassis.eng, chassis.mR, 'engine_mount'],
+    ...(isRearOrMidEngine
+      ? ([
+          [chassis.eng, chassis.RL, 'engine_mount'],
+          [chassis.eng, chassis.RR, 'engine_mount']
+        ] as [number, number, BeamTemplate['partTag']?][])
+      : ([
+          [chassis.eng, chassis.FL, 'engine_mount'],
+          [chassis.eng, chassis.FR, 'engine_mount']
+        ] as [number, number, BeamTemplate['partTag']?][])),
     [chassis.FL, chassis.FR], [chassis.RL, chassis.RR]
   ];
-  // Лонжероны и поперечины не длиннее 30% кузова: длинная связь проходит «через весь кузов».
-  const chassisCap = spec.length * 0.3;
-  for (const [a, b, tag] of railPairs) g.add(a, b, 'rail', { cap: chassisCap, partTag: tag });
+  // Продольный шаг между осью и центром кузова (mL/core) может достигать ~0.42·L у седанов и ~0.48·L у автобусов.
+  const railCap = spec.length * 0.52;
+  for (const [a, b, tag] of railPairs) g.add(a, b, 'rail', { cap: railCap, partTag: tag });
+  // Симметричные поперечины и треугольная звезда каркаса крыши (предотвращают складывание салона в параллелограмм)
+  g.add(frame.A[0], frame.A[1], 'roof', { cap: spec.width * 0.95 });
+  g.add(frame.B[0], frame.B[1], 'roof', { cap: spec.width * 0.95 });
+  g.add(frame.C[0], frame.C[1], 'roof', { cap: spec.width * 0.95 });
+  {
+    const xRoofMid = 0.5 * (g.nodes[frame.A[0]].x + g.nodes[frame.B[0]].x);
+    const minClear = NODE_NEAR_EPS + 0.35;
+    let clearOfNodes = Math.abs(g.nodes[frame.A[0]].x - g.nodes[frame.B[0]].x) > minClear * 2;
+    if (clearOfNodes) {
+      const pRoof = { x: xRoofMid, y: 0 };
+      clearOfNodes = pointInPolygon(pRoof, poly);
+      for (const n of g.nodes) {
+        if (Math.hypot(n.x - pRoof.x, n.y - pRoof.y) < minClear) { clearOfNodes = false; break; }
+      }
+      if (clearOfNodes) {
+        for (const e of g.edges) {
+          if (pointSegmentDistance(pRoof, g.nodes[e.a], g.nodes[e.b]) < minClear) { clearOfNodes = false; break; }
+        }
+      }
+    }
+    if (clearOfNodes) {
+      const roofIdx = g.nodes.length;
+      g.nodes.push({ x: xRoofMid, y: 0, level: 1, group: 'pillar', weight: 0.7, name: 'Frame roof center' });
+      const roofCap = Math.max(spec.width, spec.length * 0.45);
+      const addedA0 = g.add(roofIdx, frame.A[0], 'roof', { cap: roofCap });
+      const addedA1 = g.add(roofIdx, frame.A[1], 'roof', { cap: roofCap });
+      const addedB0 = g.add(roofIdx, frame.B[0], 'roof', { cap: roofCap });
+      const addedB1 = g.add(roofIdx, frame.B[1], 'roof', { cap: roofCap });
+      const symA = addedA0 && addedA1;
+      const symB = addedB0 && addedB1;
+      if (symA || symB) {
+        frame.roofCenter = roofIdx;
+      } else {
+        while (g.edges.length > 0 && (g.edges[g.edges.length - 1].a === roofIdx || g.edges[g.edges.length - 1].b === roofIdx)) {
+          g.edges.pop();
+        }
+        g.nodes.pop();
+      }
+    }
+  }
+
+  const chassisCap = spec.length * 0.44;
   for (const [a, b] of pairsSortedByLength(g, [2], [1], false)) {
+    if (a === frame.roofCenter || b === frame.roofCenter) continue;
     const touchesEngine = a === chassis.eng || b === chassis.eng;
     g.add(a, b, 'frameChassis', { cap: chassisCap, partTag: touchesEngine ? 'engine_mount' : undefined });
   }
@@ -445,8 +573,16 @@ export function generateBodyMesh(input: BodyFamilySpec): { def: VehicleNodeBeamD
     g.add(a, b, 'chassis', { cap: chassisCap, partTag: touchesEngine ? 'engine_mount' : undefined });
   }
 
-  // --- 4. Кожа↔каркас: кольцо между панелью и каркасом заполняется последним ---
-  for (const [a, b] of pairsSortedByLength(g, [0], [1], false)) g.add(a, b, 'rib', { cap: spec.length * 0.5 });
+  // --- 4. Кожа↔каркас и кожа↔подрамники: сначала ближайшие к каркасу, затем свесы к подрамникам ---
+  const ribCapFrame = Math.max(spec.width * 0.85, spec.length * 0.36);
+  for (const [a, b] of pairsSortedByLength(g, [0], [1], false)) g.add(a, b, 'rib', { cap: ribCapFrame });
+  const ribCapSubframe = Math.max(spec.width * 0.85, spec.length * 0.34);
+  for (const [a, b] of pairsSortedByLength(g, [0], [2], false)) {
+    const na = g.nodes[a], nb = g.nodes[b];
+    const subNode = na.level === 2 ? na : nb;
+    if (subNode.group === 'chassis_core') continue;
+    g.add(a, b, 'rib', { cap: ribCapSubframe });
+  }
 
   // --- 5. Масса и выпуск в BeamTemplate ---
   const totalW = g.nodes.reduce((s, n) => s + n.weight, 0);
@@ -466,7 +602,7 @@ export function generateBodyMesh(input: BodyFamilySpec): { def: VehicleNodeBeamD
     let breakDist = p.breakDist;
     if (e.kind === 'ring') {
       const isBumper = g.nodes[e.a].group === 'bumper' || g.nodes[e.b].group === 'bumper';
-      yieldDist = isBumper ? 0.175 : 0.25;
+      yieldDist = isBumper ? 0.14 : 0.20;
     } else if (e.partTag === 'hood_hinge') {
       // Cowl hood hinges are stronger than the front striker latch so the hood pops & buckles before tearing off
       yieldDist = p.yieldDist * 1.25;
@@ -484,19 +620,20 @@ export function generateBodyMesh(input: BodyFamilySpec): { def: VehicleNodeBeamD
   // --- 6. Трекинг (узлы для зон деформации, подрамников, двигателя) ---
   const frontBumperIds = bumperFront;
   const rearBumperIds = bumperRear;
-  const frontCenterId = argExtreme(frontBumperIds, xOf, true);
-  const frontRightId = argExtreme(frontBumperIds, yOf, true);
-  const frontLeftId = argExtreme(frontBumperIds, yOf, false);
-  const rearCenterId = argExtreme(rearBumperIds, xOf, false);
-  const rearRightId = argExtreme(rearBumperIds, yOf, true);
-  const rearLeftId = argExtreme(rearBumperIds, yOf, false);
-  const sideIds = (s: 1 | -1, xs: number[]) => xs.map(x => {
+  const frontCenterId = argExtreme(frontBumperIds, i => xOf(i) - 0.1 * Math.abs(yOf(i)), true);
+  const frontRightId = argExtreme(frontBumperIds, i => yOf(i) + 0.01 * xOf(i), true);
+  const frontLeftId = argExtreme(frontBumperIds, i => yOf(i) - 0.01 * xOf(i), false);
+  const rearCenterId = argExtreme(rearBumperIds, i => xOf(i) + 0.1 * Math.abs(yOf(i)), false);
+  const rearRightId = argExtreme(rearBumperIds, i => yOf(i) - 0.01 * xOf(i), true);
+  const rearLeftId = argExtreme(rearBumperIds, i => yOf(i) + 0.01 * xOf(i), false);
+  const sideIds = (s: 1 | -1, xs: number[]) => Array.from(new Set(xs.map(x => {
     const hw = outlineHalfWidthAt(poly, x, s);
-    return findNearest(g, (n, i) => i < S && Math.sign(n.y) === s, { x, y: s * hw });
-  });
+    return findNearest(g, (n, i) => i < S && Math.sign(n.y) === s && n.group !== 'bumper', { x, y: s * hw });
+  }).filter(id => id >= 0)));
   const L = spec.length;
-  const leftIds = sideIds(-1, [spec.xB * L, (spec.xA + spec.xB) / 2 * L, (spec.xB + spec.xC) / 2 * L]);
-  const rightIds = sideIds(1, [spec.xB * L, (spec.xA + spec.xB) / 2 * L, (spec.xB + spec.xC) / 2 * L]);
+  const sideSamples = [spec.xFrontAxle * L, spec.xA * L, spec.xB * L, spec.xC * L, spec.xRearAxle * L];
+  const leftIds = sideIds(-1, sideSamples);
+  const rightIds = sideIds(1, sideSamples);
 
   const def: VehicleNodeBeamDefinition = {
     presetId: spec.presetId,
