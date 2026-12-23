@@ -43,7 +43,7 @@ import {
 } from 'lucide-react';
 import { sound } from '../audio';
 import { toggleTrailerHitch } from '../physics';
-import { getLiquidNameRu, hasRoadTrainLights, getVehicleDiffCapabilities, cycleVehicleDiffLock } from '../vehicleHelpers';
+import { getLiquidNameRu, hasRoadTrainLights, getVehicleDiffCapabilities, cycleVehicleDiffLock, CAR_CONFIGS } from '../vehicleHelpers';
 import { respawnStalledVehicles } from '../aiTraffic';
 import { formatGameTime } from '../calendarSystem';
 import { performanceConfig, savePerformanceConfig } from '../performanceConfig';
@@ -60,7 +60,8 @@ import {
   getDefaultFrameForTruck,
   getCompatibleBodiesForFrame,
   resolveVehicleTruckFrameAndBody,
-  MOUNT_TYPE_LABELS_RU
+  MOUNT_TYPE_LABELS_RU,
+  type TransmissionDef
 } from '../powertrainVariants';
 import {
   isVehicleWalkable,
@@ -86,6 +87,7 @@ import {
   getRearAttachmentSpec
 } from '../vehicleAppearanceModifiers';
 import { VehiclePreviewCanvas } from './VehiclePreviewCanvas';
+import { PerfCompare } from './PerfCompare';
 import { ShadowHost, attachStageFit } from './ShadowHost';
 import radialCss from './radialMenu.css?inline';
 
@@ -283,14 +285,44 @@ const chev = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><path d="M9 5l7 7-7 7" /></svg>
 );
 
-const Node: React.FC<{ id: string; n: string; v: React.ReactNode; openIds: Record<string, boolean>; toggle: (id: string) => void; children: React.ReactNode }> = ({ id, n, v, openIds, toggle, children }) => (
-  <div className={'nd' + (openIds[id] ? ' on' : '')}>
-    <button type="button" className="nh" aria-expanded={!!openIds[id]} onClick={() => toggle(id)}>
-      {chev}<span className="cn">{n}</span><span className="v">{v}</span>
-    </button>
-    <div className="nb"><div className="ni"><div className="nc">{children}</div></div></div>
-  </div>
-);
+const Node: React.FC<{ id: string; n: string; v: React.ReactNode; changed?: boolean; openIds: Record<string, boolean>; toggle: (id: string) => void; children: React.ReactNode }> = ({ id, n, v, changed, openIds, toggle, children }) => {
+  const open = !!openIds[id];
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    /* wait for the expand transition, then bring the current option into view */
+    const t = window.setTimeout(() => {
+      const list = listRef.current;
+      const sel = list?.querySelector<HTMLElement>(':scope > .opt.on');
+      const tree = list?.closest<HTMLElement>('.tree');
+      if (!sel || !tree) return;
+      const tr = tree.getBoundingClientRect();
+      const sr = sel.getBoundingClientRect();
+      if (sr.top >= tr.top && sr.bottom <= tr.bottom) return;
+      const k = tr.height / tree.clientHeight || 1; // the stage is CSS-scaled
+      tree.scrollTo({ top: tree.scrollTop + (sr.top - tr.top) / k - 40, behavior: 'smooth' });
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [open]);
+  return (
+    <div className={'nd' + (open ? ' on' : '')}>
+      <button type="button" className={'nh' + (changed ? ' chg' : '')} aria-expanded={open} onClick={() => toggle(id)}>
+        {chev}<span className="cn">{n}</span><span className="v">{v}</span>
+      </button>
+      <div className="nb"><div className="ni"><div className="nc" ref={listRef}>{children}</div></div></div>
+    </div>
+  );
+};
+
+const gearboxSummary = (t: TransmissionDef) => {
+  if (t.kind === 'CVT') return 'Вариатор · без ступеней, ровная тяга';
+  if (t.kind === 'HYDRO') return 'Гидростатика · 2 диапазона, для спецтехники';
+  if (t.kind === 'RANGE') return 'Механика с делителем · переключаете сами';
+  if (t.kind === 'MT') return 'Механика · переключаете сами';
+  if (t.kind === 'AMT') return 'Робот · заметные паузы при переключении';
+  if (t.kind === 'DSG') return 'Двойное сцепление · переключает почти без пауз';
+  return 'Автомат · переключает плавно';
+};
 
 const Opt: React.FC<{ on: boolean; onClick: () => void; title: string; sub?: string }> = ({ on, onClick, title, sub }) => (
   <button type="button" className={'opt' + (on ? ' on' : '')} onClick={onClick}>
@@ -505,7 +537,9 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
   const sfx = (v: boolean) => (v ? 'ВКЛ' : 'ВЫКЛ');
   const click = (fn: () => void) => () => { sound.playButtonPress(); fn(); setTick((t) => t + 1); };
 
-  const carLabel = veh ? (veh.nameRu || veh.type) : 'Пешком';
+  const carLabel = veh
+    ? (VEHICLE_CATALOG.find((c) => c.type === veh.type)?.nameRu || veh.nameRu || CAR_CONFIGS[veh.type]?.name || veh.type)
+    : 'Пешком';
   const setTraffic = (key: 'nearbyVehiclesTarget' | 'maxActivePedestrians', v: number) => {
     performanceConfig[key] = v;
     if (key === 'nearbyVehiclesTarget') {
@@ -523,10 +557,7 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
           <div className="a" style={{ inset: 0, background: 'radial-gradient(900px 520px at 70% 82%,rgba(201,146,43,.22),transparent 62%)' }} />
 
           <div className="top">
-            <div className="row2" style={{ alignItems: 'center', gap: 14 }}>
-              <Compass width={30} height={30} style={{ color: '#c9922b' }} />
-              <span className="cn ttl">Быстрое меню</span>
-            </div>
+            <span />
             <div className="chip"><CarFront width={18} height={18} style={{ color: '#c9922b' }} /><span className="mut" style={{ fontSize: 14 }}>{carLabel}</span></div>
           </div>
 
@@ -760,7 +791,7 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
             />
           )}
           {panel === 'config' && !veh && (
-            <Panel key="config0" title="Авто · Конфигуратор" sub="Нет автомобиля" HeaderIcon={Palette} onClose={() => setPanel(null)} noScroll>
+            <Panel key="config0" title="Конфигуратор" sub="Нет автомобиля" HeaderIcon={Palette} onClose={() => setPanel(null)} noScroll>
               <div className="note" style={{ marginTop: 24 }}>Сядьте в автомобиль, чтобы изменить его конфигурацию</div>
             </Panel>
           )}
@@ -847,6 +878,13 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
 const TOP_GROUPS = ['chassis', 'paint', 'livery', 'lightbar', 'pt'] as const;
 const CHASSIS_SUBS = ['frame', 'body'] as const;
 const PT_SUBS = ['eng', 'trn', 'turbo', 'tune', 'tir'] as const;
+
+/* picks that were not applied yet, so closing the panel does not throw them away */
+const configDrafts = new Map<string, {
+  colorIdx: number; customHex: string | null; engId: string; trnId: string; tuneId: string; tirId: string; tboId: string;
+  frameId: string; bodyId: string; roofLightbarId: RoofLightbarId; liveryId: VehicleLiveryId;
+  frontAttachmentId: FrontAttachmentId; rearAttachmentId: import('../types').RearAttachmentId;
+}>();
 
 const Configurator: React.FC<{
   veh: Vehicle;
@@ -983,6 +1021,7 @@ const Configurator: React.FC<{
   };
 
   const apply = () => {
+    configDrafts.delete(veh.id);
     onApply({
       color: selColor ?? undefined,
       roofLightbarId: activeLightbarId,
@@ -1001,24 +1040,66 @@ const Configurator: React.FC<{
     });
   };
 
+  /* what differs from the car as it stands now */
+  const was = initial.current;
+  const diff = {
+    paint: !!customHex || colorIdx !== was.colorIdx,
+    engine: engId !== was.engId,
+    trn: trnId !== was.trnId,
+    tune: tuneId !== was.tuneId,
+    tires: tirId !== was.tirId,
+    turbo: tboId !== was.tboId,
+    frame: frameId !== was.frameId,
+    body: bodyId !== was.bodyId,
+    lightbar: roofLightbarId !== was.roofLightbarId,
+    livery: liveryId !== was.liveryId,
+    front: frontAttachmentId !== was.frontAttachmentId,
+    rear: rearAttachmentId !== was.rearAttachmentId
+  };
+  const changes = Object.values(diff).filter(Boolean).length;
+  useEffect(() => {
+    const d = configDrafts.get(veh.id);
+    if (!d) return;
+    setColorIdx(d.colorIdx); setCustomHex(d.customHex); setEngId(d.engId); setTrnId(d.trnId); setTuneId(d.tuneId);
+    setTirId(d.tirId); setTboId(d.tboId); setFrameId(d.frameId); setBodyId(d.bodyId); setRoofLightbarId(d.roofLightbarId);
+    setLiveryId(d.liveryId); setFrontAttachmentId(d.frontAttachmentId); setRearAttachmentId(d.rearAttachmentId);
+  }, [veh.id]);
+  useEffect(() => {
+    if (!changes) configDrafts.delete(veh.id);
+    else configDrafts.set(veh.id, { colorIdx, customHex, engId, trnId, tuneId, tirId, tboId, frameId, bodyId, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId });
+  });
+
+  /* one selection for both the test drive and "Применить" */
+  const selection = (ids: { engId: string; trnId: string; tuneId: string; tirId: string; tboId: string; frameId: string; bodyId: string }) => ({
+    engineId: ids.engId || undefined,
+    transmissionId: ids.trnId || undefined,
+    tuneId: ids.tuneId || undefined,
+    tireSetId: ids.tirId || undefined,
+    turboKitId: ids.tboId || 'trb_none',
+    frameId: ids.frameId || undefined,
+    bodyId: ids.bodyId || undefined
+  });
+  /* machinery and motorcycles without a catalog entry have nothing meaningful to compare */
+  const canCompare = !!(es?.engineId && es?.transmissionId);
+
   const isTrailerLike = (veh.type as string).startsWith('trailer_');
   const name = entry ? entry.nameRu : (veh.nameRu || veh.type);
 
   const foot = isTrailerLike ? null : (
     <div className="row2">
-      <button type="button" className="btn btn-s" style={{ height: 40, padding: '0 14px', fontSize: 14 }} onClick={reset}><RotateCcw width={15} height={15} />Сброс</button>
-      <button type="button" className="btn btn-p" style={{ flex: 1, height: 40, fontSize: 15 }} onClick={apply}><Check width={16} height={16} strokeWidth={3} />Применить</button>
+      <button type="button" className="btn btn-s" style={{ height: 40, padding: '0 14px', fontSize: 14 }} disabled={changes === 0} onClick={reset}><RotateCcw width={15} height={15} />Сброс</button>
+      <button type="button" className="btn btn-p" style={{ flex: 1, height: 40, fontSize: 15 }} disabled={changes === 0} onClick={apply}><Check width={16} height={16} strokeWidth={3} />{changes ? `Применить (${changes})` : 'Нет изменений'}</button>
     </div>
   );
 
   return (
-    <Panel title="Авто · Конфигуратор" sub={name} HeaderIcon={Palette} onClose={onClose} fl foot={foot}>
+    <Panel title="Конфигуратор" sub={name} HeaderIcon={Palette} onClose={onClose} fl foot={foot}>
       {isTrailerLike ? (
         <div className="note" style={{ marginTop: 24 }}>Прицеп не имеет силовой части</div>
       ) : (
         <>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, padding: 6, borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', flex: 'none' }}>
-            <div className="cth" style={{ width: 124, height: 58, borderRadius: 7, flex: 'none', position: 'relative' }}>
+          <div className="pvbox" style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6, padding: 6, borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', flex: 'none' }}>
+            <div className="cth pv" style={{ borderRadius: 7, flex: 'none', position: 'relative' }}>
               <VehiclePreviewCanvas
                 carType={veh.type}
                 color={previewColor}
@@ -1032,13 +1113,14 @@ const Configurator: React.FC<{
                 engineId={pickedEng?.id || es?.engineId}
                 turboKitId={factoryTurbo ? factoryTurbo.id : tboId}
                 hoodOpen={previewHoodOpen}
-                width={124}
-                height={58}
+                width={360}
+                height={112}
+                fill
                 showPedestal={false}
               />
             </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ minWidth: 0 }}>
+              <div className="pvhead" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ width: 10, height: 10, borderRadius: '50%', background: previewColor, border: '1px solid rgba(255,255,255,0.35)', flex: 'none' }} />
                 <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }}>
                   {selColor ? selColor.name : 'Текущая окраска'}
@@ -1047,6 +1129,7 @@ const Configurator: React.FC<{
                   <button
                     type="button"
                     onClick={() => setPreviewHoodOpen((v) => !v)}
+                    className="hoodbtn"
                     style={{
                       flex: 'none',
                       padding: '2px 7px',
@@ -1064,27 +1147,32 @@ const Configurator: React.FC<{
                   </button>
                 )}
               </div>
-              <div className="mut" style={{ fontSize: 12, marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {entry ? `${entry.powerHp} л.с.` : ''}
-                {pickedFrame ? ` · ${pickedFrame.wheelFormula}` : ''}
-                {pickedBody ? ` · ${pickedBody.id === 'body_none' ? 'Голая рама' : pickedBody.nameRu}` : ''}
-              </div>
-              <div className="mut" style={{ fontSize: 11.5, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {(pickedFrame || pickedBody) && (
+                <div className="mut" style={{ fontSize: 12, marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {[pickedFrame?.wheelFormula, pickedBody && (pickedBody.id === 'body_none' ? 'Голая рама' : pickedBody.nameRu)].filter(Boolean).join(' · ')}
+                </div>
+              )}
+              <div className="mut pvline" style={{ fontSize: 11.5, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {pickedEng ? pickedEng.nameRu : 'Штатный ДВС'} · {pickedTrn ? pickedTrn.nameRu : 'Штатная КПП'}
               </div>
             </div>
           </div>
 
+          {canCompare && (
+            <PerfCompare type={veh.type} current={selection(was)} next={selection({ engId, trnId, tuneId, tirId, tboId, frameId, bodyId })} />
+          )}
+
           <div className="tree">
             {isTruck && pickedFrame && (
               <Node
                 id="chassis"
+                changed={diff.frame || diff.body}
                 n="Рама и кузов"
                 v={`${pickedFrame.wheelFormula} · ${pickedBody?.id === 'body_none' ? 'Голая рама' : (pickedBody?.nameRu || 'Голая рама')}`}
                 openIds={openIds}
                 toggle={toggle}
               >
-                <Node id="frame" n="Рама шасси" v={`${pickedFrame.modelCode} (${pickedFrame.wheelFormula})`} openIds={openIds} toggle={toggle}>
+                <Node id="frame" n="Рама шасси" changed={diff.frame} v={`${pickedFrame.modelCode} (${pickedFrame.wheelFormula})`} openIds={openIds} toggle={toggle}>
                   {framePool.map((f) => (
                     <Opt
                       key={f.id}
@@ -1095,7 +1183,7 @@ const Configurator: React.FC<{
                     />
                   ))}
                 </Node>
-                <Node id="body" n="Кузов (модификатор рамы)" v={pickedBody ? (pickedBody.id === 'body_none' ? 'Голая рама' : pickedBody.nameRu) : 'Голая рама'} openIds={openIds} toggle={toggle}>
+                <Node id="body" n="Кузов (модификатор рамы)" changed={diff.body} v={pickedBody ? (pickedBody.id === 'body_none' ? 'Голая рама' : pickedBody.nameRu) : 'Голая рама'} openIds={openIds} toggle={toggle}>
                   {bodyPool.map((b) => (
                     <Opt
                       key={b.id}
@@ -1108,7 +1196,7 @@ const Configurator: React.FC<{
                 </Node>
               </Node>
             )}
-            <Node id="paint" n="Окраска" v={selColor ? selColor.name : 'Текущая'} openIds={openIds} toggle={toggle}>
+            <Node id="paint" n="Окраска" changed={diff.paint} v={selColor ? selColor.name : 'Текущая'} openIds={openIds} toggle={toggle}>
               <div className="lf">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span className="lbl" style={{ margin: 0 }}>Палитра ({colorList.length} цв.)</span>
@@ -1140,7 +1228,7 @@ const Configurator: React.FC<{
               </div>
             </Node>
             {canApplyLivery && (
-              <Node id="livery" n="Наклейки кузова" v={activeLiverySpec.shortRu} openIds={openIds} toggle={toggle}>
+              <Node id="livery" n="Наклейки кузова" changed={diff.livery} v={activeLiverySpec.shortRu} openIds={openIds} toggle={toggle}>
                 {VEHICLE_LIVERY_OPTIONS.map((opt) => (
                   <Opt
                     key={opt.id}
@@ -1153,7 +1241,7 @@ const Configurator: React.FC<{
               </Node>
             )}
             {canMountFrontAttachment && (
-              <Node id="frontAttach" n="Передняя навеска" v={activeFrontAttachmentSpec.shortNameRu} openIds={openIds} toggle={toggle}>
+              <Node id="frontAttach" n="Передняя навеска" changed={diff.front} v={activeFrontAttachmentSpec.shortNameRu} openIds={openIds} toggle={toggle}>
                 {FRONT_ATTACHMENT_OPTIONS.map((opt) => (
                   <Opt
                     key={opt.id}
@@ -1166,7 +1254,7 @@ const Configurator: React.FC<{
               </Node>
             )}
             {canMountRearAttachment && (
-              <Node id="rearAttach" n="Задняя навеска" v={activeRearAttachmentSpec.shortNameRu} openIds={openIds} toggle={toggle}>
+              <Node id="rearAttach" n="Задняя навеска" changed={diff.rear} v={activeRearAttachmentSpec.shortNameRu} openIds={openIds} toggle={toggle}>
                 {REAR_ATTACHMENT_OPTIONS.map((opt) => (
                   <Opt
                     key={opt.id}
@@ -1179,7 +1267,7 @@ const Configurator: React.FC<{
               </Node>
             )}
             {canMountLightbar && (
-              <Node id="lightbar" n="Люстра / мигалка" v={activeLightbarSpec.shortRu} openIds={openIds} toggle={toggle}>
+              <Node id="lightbar" n="Люстра / мигалка" changed={diff.lightbar} v={activeLightbarSpec.shortRu} openIds={openIds} toggle={toggle}>
                 {ROOF_LIGHTBAR_OPTIONS.map((opt) => (
                   <Opt
                     key={opt.id}
@@ -1191,18 +1279,18 @@ const Configurator: React.FC<{
                 ))}
               </Node>
             )}
-            <Node id="pt" n="Силовая часть" v={`${pickedEng ? pickedEng.nameRu : 'Заводской'} · ${pickedTrn ? pickedTrn.nameRu : 'заводская КПП'}`} openIds={openIds} toggle={toggle}>
-              <Node id="eng" n="Двигатель" v={pickedEng ? pickedEng.nameRu : 'Текущий'} openIds={openIds} toggle={toggle}>
+            <Node id="pt" n="Силовая часть" changed={diff.engine || diff.trn || diff.tune || diff.tires || diff.turbo} v={`${pickedEng ? pickedEng.nameRu : 'Заводской'} · ${pickedTrn ? pickedTrn.nameRu : 'заводская КПП'}`} openIds={openIds} toggle={toggle}>
+              <Node id="eng" n="Двигатель" changed={diff.engine} v={pickedEng ? pickedEng.nameRu : 'Текущий'} openIds={openIds} toggle={toggle}>
                 {engPool.map((e) => (
                   <Opt key={e.id} on={e.id === engId} onClick={() => setEngId(e.id)} title={e.nameRu} sub={`${FUEL_LABEL[e.fuel] || e.fuel}${e.turbo ? ' · наддув' : ''}`} />
                 ))}
               </Node>
-              <Node id="trn" n="Коробка передач" v={pickedTrn ? pickedTrn.nameRu : 'Текущая'} openIds={openIds} toggle={toggle}>
+              <Node id="trn" n="Коробка передач" changed={diff.trn} v={pickedTrn ? pickedTrn.nameRu : 'Текущая'} openIds={openIds} toggle={toggle}>
                 {trnPool.map((t) => (
-                  <Opt key={t.id} on={t.id === trnId} onClick={() => setTrnId(t.id)} title={t.nameRu} sub={`${t.isManualYesNo ? 'МКПП' : 'АВТО'} · ${t.massKg} кг`} />
+                  <Opt key={t.id} on={t.id === trnId} onClick={() => setTrnId(t.id)} title={t.nameRu} sub={gearboxSummary(t)} />
                 ))}
               </Node>
-              <Node id="turbo" n="Наддув" v={factoryTurbo ? factoryTurbo.nameRu + ' (штатный)' : (pickedTbo && pickedTbo.id !== 'trb_none' ? pickedTbo.nameRu : 'Без наддува')} openIds={openIds} toggle={toggle}>
+              <Node id="turbo" changed={diff.turbo} n="Наддув" v={factoryTurbo ? factoryTurbo.nameRu + ' (штатный)' : (pickedTbo && pickedTbo.id !== 'trb_none' ? pickedTbo.nameRu : 'Без наддува')} openIds={openIds} toggle={toggle}>
                 {factoryTurbo ? (
                   <div className="lf mut" style={{ fontSize: 13 }}>Штатный наддув двигателя, замена недоступна</div>
                 ) : (
@@ -1211,12 +1299,12 @@ const Configurator: React.FC<{
                   ))
                 )}
               </Node>
-              <Node id="tune" n="Прошивка ЭБУ" v={pickedTune ? pickedTune.nameRu : 'Текущая'} openIds={openIds} toggle={toggle}>
+              <Node id="tune" changed={diff.tune} n="Прошивка ЭБУ" v={pickedTune ? pickedTune.nameRu : 'Текущая'} openIds={openIds} toggle={toggle}>
                 {tunePool.map((t) => (
                   <Opt key={t.id} on={t.id === tuneId} onClick={() => setTuneId(t.id)} title={t.nameRu} sub={t.chipLevel > 0 ? `Чип ${t.chipLevel}` : undefined} />
                 ))}
               </Node>
-              <Node id="tir" n="Шины" v={pickedTir ? pickedTir.nameRu : 'Текущие'} openIds={openIds} toggle={toggle}>
+              <Node id="tir" changed={diff.tires} n="Шины" v={pickedTir ? pickedTir.nameRu : 'Текущие'} openIds={openIds} toggle={toggle}>
                 {tirPool.map((t) => (
                   <Opt key={t.id} on={t.id === tirId} onClick={() => setTirId(t.id)} title={t.nameRu} sub={t.isStudded ? 'Шипы' : t.isOffroad ? 'Внедорожные' : t.isSemiSlick ? 'Полуслик' : undefined} />
                 ))}
