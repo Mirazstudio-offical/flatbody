@@ -5134,6 +5134,7 @@ export interface GameWorld {
   previousWeather?: WeatherType;
   weatherTransition?: number;
   timeHour?: number;
+  timeFrozen?: boolean;
   calendar?: GameCalendarState;
   season?: Season;
   cleanMode?: boolean;

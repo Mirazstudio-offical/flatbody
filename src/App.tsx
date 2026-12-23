@@ -442,7 +442,6 @@ export default function App() {
   const toggleSlowMotion = () => setTimeScale((prev) => (prev < 1.0 ? 1.0 : lastSlowScaleRef.current));
   const [calendar, setCalendar] = useState<GameCalendarState>(() => createInitialCalendarState(2026, 10, 8, 10.0));
   const [timeHour, setTimeHour] = useState<number>(10.0); // 0 to 24 hours
-  const [isTimeAutoCycling, setIsTimeAutoCycling] = useState<boolean>(true);
   const [weather, setWeather] = useState<WeatherType>('clear');
   const [weatherTransition, setWeatherTransition] = useState<number>(1.0);
   const [isDateTimePickerOpen, setIsDateTimePickerOpen] = useState<boolean>(false);
@@ -694,6 +693,7 @@ export default function App() {
   }, [isMainMenuOpen]);
   const resetSessionStats = () => {
     sessionStatsRef.current = { playMs: 0, distPx: 0, maxKmh: 0, lastX: null, lastY: null, lastSaveAt: null };
+    setHostTimeFlow(null);
   };
 
   const [settings, setSettings] = useState(() => {
@@ -715,6 +715,23 @@ export default function App() {
     } catch {}
     return base;
   });
+  // Ход времени суток: настройка «Смена дня и ночи». У гостя на сервере его задаёт хост.
+  const [hostTimeFlow, setHostTimeFlow] = useState<boolean | null>(null);
+  const isTimeAutoCycling = hostTimeFlow ?? settings.timeAutoCycle !== false;
+  const toggleTimeFlow = () => {
+    const pl = playerRef.current;
+    if (hostTimeFlow !== null) {
+      if (pl) addPlayerNotification(pl, 'Ход времени задаёт хост', 'info');
+      return;
+    }
+    const next = { ...settings, timeAutoCycle: !isTimeAutoCycling };
+    setSettings(next);
+    try {
+      localStorage.setItem('city_sim_game_settings', JSON.stringify(next));
+    } catch {}
+    if (pl) addPlayerNotification(pl, next.timeAutoCycle ? 'Ход времени: ВКЛ' : 'Ход времени: ПАУЗА', 'info');
+  };
+
   // Read by the game loop every frame (the loop is created once inside an effect)
   const fpsLimitRef = useRef<number>(settings.fpsLimit);
   fpsLimitRef.current = settings.fpsLimit;
@@ -782,6 +799,13 @@ export default function App() {
       );
       setTrafficCount(w.vehicles.length);
     }
+    // Выход из мира сам ничего не сохраняет, поэтому выбор пишется в слот сразу
+    const { saveId, origin } = activeWorldRef.current;
+    if (w && saveId && origin !== 'server') {
+      syncSavesToStorage(savesRef.current.map((s) =>
+        s.id === saveId && s.mode === w.gameMode ? { ...s, trafficEnabled: on } : s
+      ));
+    }
     if (onlineManager.status === 'connected' && onlineManager.isHost) {
       onlineManager.broadcastTrafficSettingsUpdate(
         on,
@@ -846,8 +870,6 @@ export default function App() {
     applyTrafficDefaultForMode(nextMode);
 
     if (nextMode === 'freeroam') {
-      setIsTimeAutoCycling(false);
-      isTimeAutoCyclingRef.current = false;
       world.pedestrians = [];
       world.vehicles = world.vehicles.filter((v) =>
         v.isPlayerControlled || (v as any).isRemoteControlled || v.isParked || v.isDerelict ||
@@ -857,8 +879,6 @@ export default function App() {
       setTrafficCount(world.vehicles.length);
       setPedCount(0);
     } else {
-      setIsTimeAutoCycling(true);
-      isTimeAutoCyclingRef.current = true;
       if (player && !isInvincibleRef.current && !isCreativeModeRef.current && !isCleanModeRef.current) {
         player.isInvincible = false;
       }
@@ -1064,8 +1084,8 @@ export default function App() {
   const [creativeVehicleColor, setCreativeVehicleColor] = useState<string>('#38bdf8');
 
   // Engine Refs (persistent across renders)
+  // Источник правды по времени; не присваивать из state при рендере, иначе часы откатываются назад
   const calendarRef = useRef<GameCalendarState>(calendar);
-  calendarRef.current = calendar;
 
   const timeHourRef = useRef<number>(timeHour);
   const displayTimeHourRef = useRef<number>(timeHour);
@@ -1656,6 +1676,7 @@ export default function App() {
       name: existingSave?.name || saveName,
       date: `${dateString} в ${timeString}`,
       mode: world.gameMode || 'career',
+      trafficEnabled: aiTrafficOnRef.current,
       playerX: player.x,
       playerY: player.y,
       playerAngle: player.angle,
@@ -2097,14 +2118,14 @@ export default function App() {
 
     world.gameMode = saveMode;
     applyTrafficDefaultForMode(world.gameMode);
+    // Только Freeroam переключает трафик вручную; на сервере его задаёт хост
+    if (world.gameMode === 'freeroam' && save.origin !== 'server' && typeof save.trafficEnabled === 'boolean') {
+      aiTrafficOnRef.current = save.trafficEnabled;
+      setIsAiTrafficOn(save.trafficEnabled);
+    }
     if (world.gameMode === 'freeroam') {
-      setIsTimeAutoCycling(false);
-      isTimeAutoCyclingRef.current = false;
       world.pedestrians = [];
       world.vehicles = world.vehicles.filter(v => v.isParked || v.isDerelict || (v as any).playerOwned || v.ownerId === 'player' || Boolean(v.keyId));
-    } else {
-      setIsTimeAutoCycling(true);
-      isTimeAutoCyclingRef.current = true;
     }
   };
 
@@ -2318,8 +2339,6 @@ export default function App() {
     handleSetGpsTarget(null);
 
     if (mode === 'freeroam') {
-      setIsTimeAutoCycling(false);
-      isTimeAutoCyclingRef.current = false;
       world.pedestrians = [];
       // Clear dynamic AI traffic, keep only static/derelict or player-owned
       world.vehicles = world.vehicles.filter(v => v.isParked || v.isDerelict || (v as any).playerOwned || v.ownerId === 'player');
@@ -2412,9 +2431,6 @@ export default function App() {
         sound.startEngine();
         addPlayerNotification(player, newVehicle.powertrainLabel || describePowertrain(newVehicle), 'info');
       }
-    } else {
-      setIsTimeAutoCycling(true);
-      isTimeAutoCyclingRef.current = true;
     }
 
     camera.x = spawnLoc.x;
@@ -4084,6 +4100,7 @@ export default function App() {
   useEffect(() => {
     if (onlineStatus === 'disconnected') {
       onlineManager.clearRemoteVehiclesFromWorld(worldRef.current);
+      setHostTimeFlow(null);
     }
   }, [onlineStatus]);
 
@@ -5623,6 +5640,10 @@ export default function App() {
               setCalendar({ ...ws.calendar });
             }
           }
+          if (typeof ws.timeFlowing === 'boolean') {
+            isTimeAutoCyclingRef.current = ws.timeFlowing;
+            setHostTimeFlow(ws.timeFlowing);
+          }
           if (typeof ws.timeHour === 'number') {
             const largeJump = Math.abs(ws.timeHour - timeHourRef.current) > 0.25;
             timeHourRef.current = ws.timeHour;
@@ -6574,6 +6595,7 @@ export default function App() {
             if (curMinute !== lastTimeMinuteRef.current) {
               lastTimeMinuteRef.current = curMinute;
               setTimeHour(timeHourRef.current);
+              setCalendar({ ...calendarRef.current });
             }
           }
           if (weatherTransitionRef.current < 1.0) {
@@ -6590,6 +6612,7 @@ export default function App() {
         world.weather = weatherRef.current;
         world.weatherTransition = weatherTransitionRef.current;
         world.timeHour = timeHourRef.current;
+        world.timeFrozen = !isTimeAutoCyclingRef.current;
         world.calendar = calendarRef.current;
         world.season = calendarRef.current.season;
 
@@ -7082,7 +7105,7 @@ export default function App() {
 
         // Advance simulation time (Realistic 24-minute full day cycle: 1 in-game hour = 60 real seconds, 1 in-game min = 1 real sec)
         const GAME_HOURS_PER_REAL_SECOND = 1 / 60;
-        if (isTimeAutoCyclingRef.current && world.gameMode !== 'freeroam') {
+        if (isTimeAutoCyclingRef.current) {
           const deltaHours = dt * GAME_HOURS_PER_REAL_SECOND;
           const { calendar: nextCal, wrappedDays } = advanceCalendar(calendarRef.current, deltaHours);
           calendarRef.current = nextCal;
@@ -10667,13 +10690,7 @@ export default function App() {
         }
         onSetTime={setTimeOfDay}
         onSetWeather={setWeatherType}
-        onToggleTimeAuto={() => {
-          setIsTimeAutoCycling((prev) => !prev);
-          const pl = playerRef.current;
-          if (pl) {
-            addPlayerNotification(pl, !isTimeAutoCycling ? 'Ход времени: ВКЛ' : 'Ход времени: ПАУЗА', 'info');
-          }
-        }}
+        onToggleTimeAuto={toggleTimeFlow}
         onSetTrafficEnabled={handleSetAiTraffic}
         onUpdateTrafficCounts={handleUpdateTrafficCounts}
         onApplyVehicleConfig={handleApplyVehicleConfig}
@@ -11808,13 +11825,7 @@ export default function App() {
           currentWeather={weather}
           isTimeAutoCycling={isTimeAutoCycling}
           onApply={handleApplyDateAndTimeAndWeather}
-          onToggleTimeAutoCycling={() => {
-            setIsTimeAutoCycling((prev) => !prev);
-            const p = playerRef.current;
-            if (p) {
-              addPlayerNotification(p, !isTimeAutoCycling ? 'Ход времени: ВКЛ' : 'Ход времени: ПАУЗА', 'info');
-            }
-          }}
+          onToggleTimeAutoCycling={toggleTimeFlow}
           onClose={() => setIsDateTimePickerOpen(false)}
         />
       )}

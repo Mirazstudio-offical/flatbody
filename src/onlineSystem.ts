@@ -400,6 +400,7 @@ export interface SyncPedestrian {
 
 export interface SyncWorldState {
   timeHour: number;
+  timeFlowing?: boolean;
   calendar?: GameCalendarState;
   weather: WeatherType;
   gameMode: 'career' | 'freeroam';
@@ -4033,6 +4034,7 @@ class OnlineManager {
           packetId: this.nextPacketId(),
           worldState: {
             timeHour: typeof world.timeHour === 'number' ? world.timeHour : 12,
+            timeFlowing: !world.timeFrozen,
             calendar: world.calendar ? { ...world.calendar } : undefined,
             weather: world.weather || 'clear',
             gameMode: world.gameMode || 'career',
