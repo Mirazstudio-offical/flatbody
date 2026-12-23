@@ -18,6 +18,7 @@ export interface AcousticListenerState {
   blizzardWeight: number; // 0..1
   isInsideBuilding: boolean;
   insideBuildingId?: string | number | null;
+  vehicleId?: string | null; // Vehicle the listener rides in, null on foot
   vehicleCabinEnclosure: number; // 0 = foot/bike/convertible, 0.4 = open window/missing glass, 0.8 = closed cabin
   forestDensity: number;  // 0..1
   urbanDensity: number;   // 0..1
@@ -139,6 +140,7 @@ export class AcousticPhysicsEngine {
     blizzardWeight: 0,
     isInsideBuilding: false,
     insideBuildingId: null,
+    vehicleId: null,
     vehicleCabinEnclosure: 0,
     forestDensity: 0,
     urbanDensity: 0,

@@ -1354,7 +1354,7 @@ export class AnimalSystem {
           if (isPlayerCar) {
             registerSoftBodyImpactContext(car, cfg.nameRu);
           }
-          sound.playCollision(clamp((effectiveKmh * massSoftFactor) / 95, 0.2, 0.95));
+          sound.playCollision(clamp((effectiveKmh * massSoftFactor) / 95, 0.2, 0.95), sound.vehicleSoundCoords(contactX, contactY, car));
         }
       }
 
@@ -1435,7 +1435,7 @@ export class AnimalSystem {
             a.angularVelocity = (Math.random() - 0.5) * 16;
             addOrGrowFluidStain(world, a.x, a.y, 'blood');
             this.spawnAnimalImpactParticles(world, a.x, a.y, outNx, outNy, a, 1.0, false);
-            sound.playAnimalImpact(a.massKg, 1.0);
+            sound.playAnimalImpact(a.massKg, 1.0, { x: a.x, y: a.y });
           }
         }
       }

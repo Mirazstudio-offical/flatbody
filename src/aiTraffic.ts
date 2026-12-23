@@ -8346,7 +8346,7 @@ export function dispatchFireEngine(world: GameWorld, targetPos: Vector2D, fireX:
 
   try {
     if (sound && typeof sound.startSiren === 'function') {
-      sound.startSiren();
+      sound.startSiren({ x: spawnedFireEngine.x, y: spawnedFireEngine.y });
     }
   } catch (e) {
     console.error(e);

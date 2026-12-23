@@ -702,7 +702,7 @@ export function updateTractorBlade(
         }
         if ((vehicle._waterSpraySoundTimer ?? 0) <= 0) {
           vehicle._waterSpraySoundTimer = 0.28;
-          sound.playWaterSpray();
+          sound.playWaterSpray(sound.vehicleSoundCoords(vehicle.x, vehicle.y, vehicle));
         }
         if (p.radiusX < 2.2 || p.radiusY < 2.2) {
           world.puddles.splice(i, 1);

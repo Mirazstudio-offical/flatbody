@@ -711,6 +711,15 @@ class SoundEngine {
     if (this.snowActive) this.applySnowWindMix(now);
   }
 
+  /**
+   * Coordinates for a sound made by vehicles at (x, y), or undefined when the listener rides in one of them:
+   * their own car must stay on the unmuffled cabin bus, every other car must fade with distance.
+   */
+  public vehicleSoundCoords(x: number, y: number, ...vehicles: { id: string }[]): SpatialCoords | undefined {
+    const ownId = this.physics.listener.vehicleId;
+    return ownId && vehicles.some((v) => v.id === ownId) ? undefined : { x, y };
+  }
+
   public updateWorldSoundscape(
     dt: number,
     traffic: readonly TrafficEmitterSample[],
@@ -2261,7 +2270,7 @@ class SoundEngine {
     }
 
     if (!ok) {
-      this.playThumpFallback(0.45 * clamped, 75, 0.25);
+      this.playThumpFallback(0.45 * clamped, 75, 0.25, coords, 210);
     }
   }
 
@@ -2307,7 +2316,7 @@ class SoundEngine {
       if (rev) {
         const send = this.ctx.createGain();
         send.gain.setValueAtTime(0.32, now);
-        this.sirenPanner.connect(send);
+        this.sirenGain.connect(send); // post-gain, otherwise the echo ignores distance
         send.connect(rev);
       }
 
@@ -3033,7 +3042,7 @@ class SoundEngine {
     ) {
       return;
     }
-    this.playThumpFallback(0.18 * imp, 220, 0.15);
+    this.playThumpFallback(0.18 * imp, 220, 0.15, coords, 75);
   }
 
   public playWadingStep(volume: number = 0.35) {
@@ -3077,7 +3086,7 @@ class SoundEngine {
     ) {
       return;
     }
-    this.playThumpFallback(0.28, 130, 0.14);
+    this.playThumpFallback(0.28, 130, 0.14, coords, 110);
   }
 
   public playManholeClank(coords?: SpatialCoords) {
@@ -3385,7 +3394,7 @@ class SoundEngine {
       this.spawnToneBurst(now, 0.12, f0, 34, clampVal(0.28 * scale * (ac ? ac.gain : 1), 0.01, 0.45), 'sine', this.getWorldDryNode(), 0.003);
     }
 
-    if (!ok) this.playThumpFallback(0.5 * scale, 140, 0.22);
+    if (!ok) this.playThumpFallback(0.5 * scale, 140, 0.22, coords, maxDistM);
   }
 
   private playAirgunShot(profile: string, scale: number, coords?: SpatialCoords) {
@@ -3499,7 +3508,7 @@ class SoundEngine {
         releaseSec: 0.14,
       })
     ) {
-      this.playThumpFallback(0.55, 55, 0.45);
+      this.playThumpFallback(0.55, 55, 0.45, coords, 340);
     }
   }
 
@@ -3516,7 +3525,7 @@ class SoundEngine {
         releaseSec: 0.2,
       })
     ) {
-      this.playThumpFallback(0.7, 45, 0.6);
+      this.playThumpFallback(0.7, 45, 0.6, coords, 420);
     }
   }
 
@@ -3694,9 +3703,9 @@ class SoundEngine {
     this.spawnNoiseBurst(now, 0.035, 780, 3.2, 0.16, dest, { attack: 0.002 });
   }
 
-  public playEngineStall() {
-    if (!this.playSpatialSample('engine_stall', 0.32, { bus: 'cabin', rateJitter: 0.05, attackSec: 0.01, releaseSec: 0.09 })) {
-      this.playThumpFallback(0.22, 65, 0.25);
+  public playEngineStall(coords?: SpatialCoords) {
+    if (!this.playSpatialSample('engine_stall', 0.32, { ...coords, maxDistM: 70, bus: coords ? 'world' : 'cabin', rateJitter: 0.05, attackSec: 0.01, releaseSec: 0.09 })) {
+      this.playThumpFallback(0.22, 65, 0.25, coords, 70);
     }
   }
 
@@ -3711,12 +3720,14 @@ class SoundEngine {
     void dt;
   }
 
-  public playEngineKnock(engineRPM: number = 1000) {
+  public playEngineKnock(engineRPM: number = 1000, coords?: SpatialCoords) {
     if (!this.ctx || this.isMuted) return;
     const rate = clampVal(0.85 + (engineRPM / 4500) * 0.45, 0.75, 1.45);
     if (
       !this.playSpatialSample('engine_knock', 0.2 * this.engineVolume, {
-        bus: 'cabin',
+        ...coords,
+        maxDistM: 70,
+        bus: coords ? 'world' : 'cabin',
         maxDur: 0.14,
         offset: Math.random() * 1.2,
         attackSec: 0.006,
@@ -3724,7 +3735,7 @@ class SoundEngine {
         rate,
       })
     ) {
-      this.playThumpFallback(0.14, 180, 0.05);
+      this.playThumpFallback(0.14, 180, 0.05, coords, 70);
     }
   }
 
@@ -3934,12 +3945,14 @@ class SoundEngine {
     this.playHorn('truck', 450, undefined, 'crane_local');
   }
 
-  public playRopeTension() {
-    this.playSpatialSample('wood_hit', 0.16, { bus: 'foley', rate: 0.65, lowpassHz: 1100 });
+  public playRopeTension(coords?: SpatialCoords) {
+    this.playSpatialSample('wood_hit', 0.16, { ...coords, maxDistM: 45, bus: coords ? 'world' : 'foley', rate: 0.65, lowpassHz: 1100 });
   }
 
-  public playRopeJerk(intensity: number = 1.0) {
+  public playRopeJerk(intensity: number = 1.0, coords?: SpatialCoords) {
     this.playSpatialSample('crash_light', clampVal(0.28 * intensity, 0.1, 0.5), {
+      ...coords,
+      maxDistM: 90,
       bus: 'world',
       maxDur: 0.35,
       releaseSec: 0.07,
@@ -3948,8 +3961,8 @@ class SoundEngine {
     });
   }
 
-  public playRopeSnap() {
-    this.playSpatialSample('crash_metal', 0.45, { bus: 'world', maxDur: 0.45, releaseSec: 0.08, rate: 1.35 });
+  public playRopeSnap(coords?: SpatialCoords) {
+    this.playSpatialSample('crash_metal', 0.45, { ...coords, maxDistM: 120, bus: 'world', maxDur: 0.45, releaseSec: 0.08, rate: 1.35 });
   }
 
   // --- TRAINS & RAILWAY ---
@@ -4180,16 +4193,18 @@ class SoundEngine {
   }
 
   // --- CLEAN CLICK-FREE SYNTHESIS FALLBACK HELPERS ---
-  private playThumpFallback(vol: number, startHz: number, dur: number) {
+  private playThumpFallback(vol: number, startHz: number, dur: number, coords?: SpatialCoords, maxDistM: number = 120) {
     if (!this.ctx || this.isMuted) return;
+    const sp = this.buildSpatialChain(coords, this.ctx.currentTime, 'world', { maxDistM });
+    if (!sp) return;
     this.spawnToneBurst(
-      this.ctx.currentTime,
+      this.ctx.currentTime + sp.delaySec,
       Math.max(0.04, dur),
       startHz,
       Math.max(24, startHz * 0.35),
       clampVal(vol, 0.01, 0.55),
       'sine',
-      this.getWorldDryNode(),
+      sp.dest,
       0.006
     );
   }

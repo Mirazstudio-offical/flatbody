@@ -5209,7 +5209,7 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
 
     // Periodic loud engine knocking sound as runaway progresses
     if (Math.random() < 0.12) {
-      sound.playEngineKnock(eng.engineRPM || 4500);
+      sound.playEngineKnock(eng.engineRPM || 4500, sound.vehicleSoundCoords(car.x, car.y, car));
     }
 
     // CATASTROPHIC EXPLOSION ("КУЛАК ДРУЖБЫ")
@@ -5747,7 +5747,7 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         const soundInterval = Math.max(0.08, 0.15 - rpmRatio * 0.05);
         if (car._waterSpraySoundTimer >= soundInterval) {
           car._waterSpraySoundTimer = 0;
-          sound.playWaterSpray();
+          sound.playWaterSpray(sound.vehicleSoundCoords(car.x, car.y, car));
         }
 
         // Hydrodynamic sweep & washing physics (Runs frequently for smooth, responsive interaction)
@@ -10267,7 +10267,7 @@ function accumulateVehicleCrush(
       registerSoftBodyImpactContext(veh, rt.crushLabel);
     }
     if (effSpeed > 18) {
-      sound.playCollision(Math.min(0.45, effSpeed / 120));
+      sound.playCollision(Math.min(0.45, effSpeed / 120), sound.vehicleSoundCoords(veh.x, veh.y, veh));
     }
     rt.crushAccum = 0;
   }
@@ -10912,7 +10912,7 @@ function resolveVehicleVehiclePair(
 
       const impactIntensity = Math.min(1.0, impactSpeed / 140);
       if (impactIntensity > 0.08) {
-        sound.playCollision(impactIntensity);
+        sound.playCollision(impactIntensity, sound.vehicleSoundCoords((vehicle.x + other.x) * 0.5, (vehicle.y + other.y) * 0.5, vehicle, other));
       }
 
       if (player) {
@@ -12421,7 +12421,7 @@ export function updateVehiclePhysics(
               eng.temperature += 4 + octaneDeficit;
               eng.engineKnocking = true;
               vehicle.speed *= 0.965;
-              sound.playHurt();
+              sound.playEngineKnock(eng.engineRPM);
             }
           }
           // 3. Low Quality
@@ -14459,7 +14459,7 @@ export function updateVehiclePhysics(
         eng.engineHealth = Math.max(0, (eng.engineHealth ?? 100) - 50);
         eng.overheatingSteam = true;
 
-        sound.playCollision(0.85);
+        sound.playCollision(0.85, sound.vehicleSoundCoords(vehicle.x, vehicle.y, vehicle));
 
         // Burst of bubbling steam particles under hood
         if (world && world.particles) {
@@ -16491,7 +16491,7 @@ export function stepWorldPropsAndGuardrails(
           const dx = veh.x - prop.x;
           const dy = veh.y - prop.y;
           if (dx * dx + dy * dy < 144 && Math.abs(veh.speed) > 18) {
-            sound.playManholeClank();
+            sound.playManholeClank(sound.vehicleSoundCoords(prop.x, prop.y, veh));
           }
         }
       }
@@ -16527,7 +16527,7 @@ export function stepWorldPropsAndGuardrails(
             veh.speed *= 1 - rubbleDrag;
             if (vehSpeed > 32 && (!prop.lastImpactTime || Date.now() - prop.lastImpactTime > 380)) {
               prop.lastImpactTime = Date.now();
-              sound.playManholeClank();
+              sound.playManholeClank(sound.vehicleSoundCoords(prop.x, prop.y, veh));
             }
           }
         }
@@ -16595,7 +16595,7 @@ export function stepWorldPropsAndGuardrails(
             veh.y += recheck.pushY;
           }
 
-          sound.playCollision(Math.min(1.0, poleNormalSpeed / 80));
+          sound.playCollision(Math.min(1.0, poleNormalSpeed / 80), sound.vehicleSoundCoords(prop.x, prop.y, veh));
 
           if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
             registerSoftBodyImpactContext(veh, hitbox.displayNameRu);
@@ -16713,7 +16713,7 @@ export function stepWorldPropsAndGuardrails(
             applyVehicleDamageAndDeformation(
               veh, contactX, contactY, effDamageSpeed, tangentialVel, world, propMass * 3, true, cWidth
             );
-            sound.playCollision(Math.min(0.85, velIntoNormal / 110));
+            sound.playCollision(Math.min(0.85, velIntoNormal / 110), sound.vehicleSoundCoords(prop.x, prop.y, veh));
             if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
               registerSoftBodyImpactContext(veh, hitbox.displayNameRu);
             }
@@ -16780,13 +16780,13 @@ export function stepWorldPropsAndGuardrails(
             applyVehicleDamageAndDeformation(
               veh, contactX, contactY, effectiveImpactSpeed, tangentialVel, world, propMass * 2.2, true, cWidth
             );
-            sound.playCollision(Math.min(1.0, effectiveImpactSpeed / 95));
+            sound.playCollision(Math.min(1.0, effectiveImpactSpeed / 95), sound.vehicleSoundCoords(prop.x, prop.y, veh));
             if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
               registerSoftBodyImpactContext(veh, hitbox.displayNameRu);
             }
           } else if (velIntoNormal > 14 && (!prop.lastImpactTime || Date.now() - prop.lastImpactTime > 220)) {
             prop.lastImpactTime = Date.now();
-            sound.playCollision(Math.min(0.45, velIntoNormal / 120));
+            sound.playCollision(Math.min(0.45, velIntoNormal / 120), sound.vehicleSoundCoords(prop.x, prop.y, veh));
           }
         }
         continue;
@@ -16835,7 +16835,7 @@ export function stepWorldPropsAndGuardrails(
           prop.damageLevel = Math.min(0.25, (prop.damageLevel ?? 0) + 0.05);
           if (velIntoNormal > 15 && (!prop.lastImpactTime || Date.now() - prop.lastImpactTime > 250)) {
             prop.lastImpactTime = Date.now();
-            sound.playCollision(Math.min(0.35, velIntoNormal / 100));
+            sound.playCollision(Math.min(0.35, velIntoNormal / 100), sound.vehicleSoundCoords(prop.x, prop.y, veh));
           }
         }
         continue;
@@ -16916,7 +16916,7 @@ export function stepWorldPropsAndGuardrails(
           veh.speed = Math.hypot(veh.vx, veh.vy) * Math.sign(veh.speed || 1);
         }
 
-        sound.playCollision(Math.min(1.0, velIntoNormal / 85));
+        sound.playCollision(Math.min(1.0, velIntoNormal / 85), sound.vehicleSoundCoords(prop.x, prop.y, veh));
         if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
           registerSoftBodyImpactContext(veh, hitbox.displayNameRu);
         } else if (!veh.isPlayerControlled) {
@@ -17783,7 +17783,7 @@ export function updateTowingRopesPhysics(world: GameWorld, dt: number, player: P
 
         if (prevDist <= rope.maxLength + 1.0 && excess > 1.5 && relSpeed > 6.0 && rope.jerkCooldown <= 0) {
           const jerkPower = Math.min(2.5, (excess * 0.15) + (relSpeed / 12.0));
-          sound.playRopeJerk(jerkPower);
+          sound.playRopeJerk(jerkPower, sound.vehicleSoundCoords((ax + bx) * 0.5, (ay + by) * 0.5, vehA, vehB));
           rope.jerkCooldown = 0.45;
 
           // Shock load affects towing vehicle engine
@@ -17793,7 +17793,7 @@ export function updateTowingRopesPhysics(world: GameWorld, dt: number, player: P
             if (eng.transmissionType === 'MANUAL' && eng.currentGear > 2 && eng.engineRPM < 450) {
               eng.engineRunning = false;
               eng.isStalled = true;
-              sound.playEngineStall();
+              sound.playEngineStall(sound.vehicleSoundCoords(towingCar.x, towingCar.y, towingCar));
               if (player && player.vehicleId === towingCar.id) {
                 addPlayerNotification(player, 'Двигатель заглох от резкого рывка троса! Начинайте буксировку плавно с 1-й передачи.', 'warning');
               }
@@ -17802,14 +17802,14 @@ export function updateTowingRopesPhysics(world: GameWorld, dt: number, player: P
 
           // Extreme shock load snapping check (> 45 px/s relative speed with heavy total mass)
           if (relSpeed > 45 && totalMass > 3600 && Math.random() < 0.4) {
-            sound.playRopeSnap();
+            sound.playRopeSnap(sound.vehicleSoundCoords((ax + bx) * 0.5, (ay + by) * 0.5, vehA, vehB));
             if (player && (player.vehicleId === vehA.id || player.vehicleId === vehB.id || Math.hypot(player.x - ax, player.y - ay) < 400)) {
               addPlayerNotification(player, 'Буксировочный трос лопнул от критического динамического рывка!', 'warning');
             }
             continue; // Break rope
           }
         } else if (tensionVal > 0.6 && rope.groanCooldown <= 0) {
-          sound.playRopeTension();
+          sound.playRopeTension(sound.vehicleSoundCoords((ax + bx) * 0.5, (ay + by) * 0.5, vehA, vehB));
           rope.groanCooldown = 0.75;
         }
 
