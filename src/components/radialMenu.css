@@ -141,6 +141,8 @@ button:disabled{opacity:.45;pointer-events:none}
 .nh .v{flex:1 1 150px;min-width:0;white-space:normal;text-align:right;line-height:1.25;overflow-wrap:anywhere}
 .opt{flex-direction:column;align-items:flex-start;gap:2px}
 .opt>span{max-width:100%;overflow-wrap:anywhere;line-height:1.25}
+.nh.chg .cn{color:#f0c264}
+.nh.chg .v{color:#e0ab45}
 .cth canvas{max-width:100%;height:auto}
 .pb>.sl:first-child{margin-top:12px}
 .tile.row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
