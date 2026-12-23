@@ -7162,6 +7162,28 @@ export default function App() {
           buildings: vpBuildings,
         });
 
+        // The siren wail is synthesized frame by frame, so it is driven here and not from updateAITraffic,
+        // which does not run for network guests or with traffic switched off. The rescue cutscene drives its own.
+        if (!player.needsHospitalEvacuation) {
+          let nearestSirenCar: Vehicle | null = null;
+          let nearestSirenDistSq = Infinity;
+          for (const v of world.vehicles) {
+            if (!v.sirenOn || !doesRoofLightbarPlaySirenAudio(v)) continue;
+            const d2 = (v.x - listenerPos.x) ** 2 + (v.y - listenerPos.y) ** 2;
+            if (d2 < nearestSirenDistSq) {
+              nearestSirenDistSq = d2;
+              nearestSirenCar = v;
+            }
+          }
+          if (nearestSirenCar) {
+            const { x, y, vx, vy } = nearestSirenCar;
+            sound.startSiren({ x, y, vx, vy });
+            sound.updateSiren(dt, x, y, vx, vy);
+          } else {
+            sound.stopSiren();
+          }
+        }
+
         const trafficSamples = scratchTrafficAudioRef.current;
         trafficSamples.length = 0;
         for (let i = 0; i < vpVehicles.length; i++) {
