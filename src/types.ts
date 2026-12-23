@@ -1094,6 +1094,8 @@ export interface Vehicle {
     stopLineId?: string;
   } | null;
   stuckTimer: number;
+  /** Dispatched fire engine: seconds spent standing still on the way. */
+  fireIdleSec?: number;
   honkTimer: number;
   hasHeadOnConflict?: boolean;
   idmAcceleration?: number;
