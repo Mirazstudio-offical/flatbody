@@ -12055,6 +12055,17 @@ export function updateVehiclePhysics(
         const fdSpeed = Math.max(0.84, Math.min(1.16, refFd / fd));
 
         let currentGearRatio = eng.gearRatios[eng.currentGear + 1] !== undefined ? eng.gearRatios[eng.currentGear + 1] : 0;
+
+        // Belt CVT: one forward "gear" whose ratio varies continuously between the first and top
+        // ratios, so the engine holds its target RPM while the vehicle keeps gaining speed
+        const isCvt = eng.transmissionKind === 'CVT' && eng.transmissionType === 'AUTO' && !isRoadMachinery(vehicle.type);
+        if (isCvt && eng.currentGear > 0) {
+          const cvtThrottle = eng.isDieselRunaway ? 1.0 : throttle;
+          const cvtRpmShare = 0.16 + cvtThrottle * 0.52;
+          const cvtTopSpeedPx = (cfg.maxSpeed || 150) * (eng.tireTopSpeedMult ?? 1) * Math.pow(Math.max(0.5, eng.powerMult ?? 1), 0.35) * SPEED_KMH_TO_PX_S * fdSpeed;
+          const wantedRatio = topGearRatio * cvtTopSpeedPx * cvtRpmShare / Math.max(1, Math.abs(vehicle.speed));
+          currentGearRatio = Math.max(topGearRatio, Math.min(firstGearRatio, wantedRatio));
+        }
         
         // Apply Transfer Case LOW multiplier
         if (eng.hasTransferCase && eng.transferCaseMode === 'LOW') {
@@ -12155,11 +12166,9 @@ export function updateVehiclePhysics(
             const governedRPM = idleRPM + (1600 - idleRPM) * Math.min(1.0, Math.max(0.15, effectiveThrottle * 1.05));
             coupledRPM = governedRPM;
           } else if (eng.transmissionKind === 'CVT' && eng.transmissionType === 'AUTO') {
-            // Belt CVT: engine stays pinned in its power band while the pulley ratio
-            // varies continuously with speed. No stepped gears, no shift shock.
-            const cvtThrottle = eng.isDieselRunaway ? 1.0 : effectiveThrottle;
-            const cvtTargetRPM = idleRPM + (redlineRPM - idleRPM) * (0.16 + cvtThrottle * 0.52);
-            coupledRPM = Math.max(Math.min(wheelDrivenRPM, cvtTargetRPM), idleRPM + 120);
+            // Belt CVT: the variable ratio above already keeps wheelDrivenRPM in the power band;
+            // past the ratio limits the engine simply follows the wheels
+            coupledRPM = Math.max(wheelDrivenRPM, idleRPM + 120);
           } else if (eng.transmissionType === 'AUTO') {
             const launchRPM = idleRPM + effectiveThrottle * (maxThrottleRPM - idleRPM) * 0.32;
             coupledRPM = Math.max(launchRPM, wheelDrivenRPM);
@@ -12365,10 +12374,10 @@ export function updateVehiclePhysics(
         } else if (eng.currentGear === -1) {
           // Reverse gear: High torque reduction for climbing/pulling out of mud
           gearAccelMult = 1.45;
-        } else if (eng.currentGear === 1) {
+        } else if (eng.currentGear === 1 && !isCvt) {
           // 1st gear: Maximum low-end launch & climbing torque
           gearAccelMult = 1.65;
-        } else if (eng.currentGear > 1 && firstGearRatio > 0) {
+        } else if ((eng.currentGear > 1 || isCvt) && firstGearRatio > 0) {
           const ratioFraction = Math.min(1.0, Math.max(0.12, gearRatio / firstGearRatio));
           // Smooth mechanical ratio scaling without abrupt 1st->2nd torque cliff
           gearAccelMult = 0.52 + 0.98 * Math.pow(ratioFraction, 0.78);

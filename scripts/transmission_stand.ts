@@ -56,6 +56,8 @@ const GEARBOXES: GearboxCase[] = [
   { label: 'AT8 (trn_at8)', transmissionId: 'trn_at8' },
   { label: 'AMT5 (trn_amt5)', transmissionId: 'trn_amt5' },
   { label: 'DSG6 (trn_dsg6)', transmissionId: 'trn_dsg6' },
+  { label: 'CVT (trn_cvt_econ)', transmissionId: 'trn_cvt_econ' },
+  { label: 'CVT (trn_cvt_sport)', transmissionId: 'trn_cvt_sport' },
 ];
 
 function createMockWorld(): GameWorld {
