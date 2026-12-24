@@ -7,7 +7,7 @@
  * driving by hand.
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
- *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, all (default)
+ *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, all (default)
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
  *
  * The powertrain is pinned (same engine, tune, tires) so only the gearbox
@@ -580,6 +580,115 @@ function scenarioOverRev(): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Scenario: clutch slip. Standing starts, and full throttle with the car held still.
+// ---------------------------------------------------------------------------
+function scenarioClutch(): void {
+  console.log('\n=== clutch: MT5, standing starts and a car held still at full throttle (1st gear unless noted) ===');
+  console.log('case                      | rpm 0.2/0.5/1.0 s | km/h 1/2/3 s      | max temp C | wear %');
+  const cases = [
+    { name: 'start, full throttle', throttle: true, hold: false, seconds: 3 },
+    { name: 'held still 5 s', throttle: true, hold: true, seconds: 5 },
+    { name: 'held still 20 s', throttle: true, hold: true, seconds: 20 },
+    { name: 'held still 45 s', throttle: true, hold: true, seconds: 45 },
+    { name: 'start in reverse', throttle: true, hold: false, seconds: 3, gear: -1 },
+    { name: 'start in 5th', throttle: true, hold: false, seconds: 10, gear: 5 },
+    { name: 'start in 3rd', throttle: true, hold: false, seconds: 3, gear: 3 },
+    { name: '1st, no throttle', throttle: false, hold: false, seconds: 3, gear: 1 },
+    { name: 'select 1st, wait 3 s, go', throttle: true, hold: false, seconds: 6, gear: 0, selectFirst: true },
+  ];
+  for (const c of cases) {
+    const world = createMockWorld();
+    const veh = spawn(world, 'trn_mt5_city', 0);
+    const eng = veh.engineState!;
+    eng.currentGear = 'gear' in c ? c.gear : 1;
+    const rpm: string[] = [];
+    const kmh: string[] = [];
+    let maxTemp = 0;
+    for (let f = 1; f <= c.seconds * 60; f++) {
+      const i = emptyInput();
+      i.forward = c.throttle;
+      if ('selectFirst' in c) {
+        i.forward = f > 180;
+        i.shiftUp = f === 1;
+      }
+      step(world, veh, i);
+      if (c.hold) {
+        veh.speed = 0;
+        veh.vx = 0;
+        veh.vy = 0;
+        veh.x = 0;
+      }
+      if (f === 12 || f === 30 || f === 60) rpm.push(fmt(eng.engineRPM, 0));
+      if (f === 60 || f === 120 || f === 180) kmh.push(fmt(snapshot(veh, 0).kmh));
+      maxTemp = Math.max(maxTemp, eng.clutchTemperature ?? 0);
+    }
+    const state = eng.engineRunning ? 'running' : 'STALLED';
+    console.log(
+      `${c.name.padEnd(25)} ${state.padEnd(7)} | ${rpm.join('/').padStart(17)} | ${(c.hold ? '-' : kmh.join('/')).padStart(17)} | ${fmt(maxTemp, 0).padStart(10)} | ${fmt(eng.clutchWear ?? 0, 0).padStart(6)}`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: automatic in D from a standstill, without pedals (creep) and at full throttle.
+// ---------------------------------------------------------------------------
+function scenarioCreep(): void {
+  console.log('\n=== creep: automatics in D from a standstill ===');
+  console.log('gearbox        | no pedals km/h 2/6 s | brake held: moved px | full throttle rpm 0.5 s | km/h 1/2/3 s');
+  for (const id of ['trn_at3_retro', 'trn_at5', 'trn_at8', 'trn_dsg6']) {
+    const run = (forward: boolean, brake: boolean): { kmh: number[]; rpm: number; moved: number } => {
+      const world = createMockWorld();
+      const veh = spawn(world, id, 0);
+      const kmh: number[] = [];
+      let rpm = 0;
+      for (let f = 1; f <= 360; f++) {
+        const i = emptyInput();
+        i.forward = forward;
+        i.backward = brake;
+        step(world, veh, i);
+        if (f % 60 === 0) kmh.push(snapshot(veh, 0).kmh);
+        if (f === 30) rpm = veh.engineState!.engineRPM;
+      }
+      return { kmh, rpm, moved: veh.x };
+    };
+    const idle = run(false, false);
+    const held = run(false, true);
+    const full = run(true, false);
+    console.log(
+      `${id.padEnd(14)} | ${(fmt(idle.kmh[1]) + '/' + fmt(idle.kmh[5])).padStart(20)} | ${fmt(held.moved).padStart(20)} | ${fmt(full.rpm, 0).padStart(23)} | ${full.kmh.slice(0, 3).map((v) => fmt(v)).join('/')}`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: shift lock in P, and a blip of the throttle in neutral.
+// ---------------------------------------------------------------------------
+function scenarioSelector(): void {
+  console.log('\n=== selector: leaving P, and revving in neutral ===');
+  const press = (brake: boolean): string => {
+    const world = createMockWorld();
+    const veh = spawn(world, 'trn_at5', 0);
+    veh.engineState!.autoGearMode = 'P';
+    const i = emptyInput();
+    i.shiftUp = true;
+    i.backward = brake;
+    step(world, veh, i);
+    return veh.engineState!.autoGearMode!;
+  };
+  console.log(`P + up without brake -> ${press(false)}, with brake -> ${press(true)}`);
+  const world = createMockWorld();
+  const veh = spawn(world, 'trn_mt5_city', 0);
+  const marks: string[] = [];
+  for (let f = 1; f <= 240; f++) {
+    const i = emptyInput();
+    i.forward = f <= 90;
+    step(world, veh, i);
+    if ([30, 90, 120, 150, 240].includes(f)) marks.push(`${fmt(f / 60)} s ${fmt(veh.engineState!.engineRPM, 0)}`);
+  }
+  console.log(`MT5 neutral, throttle for 1.5 s: ${marks.join(', ')}`);
+}
+
 const SCENARIOS: Record<string, () => void> = {
   shiftpause: scenarioShiftPause,
   heavy: scenarioHeavy,
@@ -588,6 +697,9 @@ const SCENARIOS: Record<string, () => void> = {
   stop: scenarioStop,
   top: scenarioTop,
   overrev: scenarioOverRev,
+  clutch: scenarioClutch,
+  creep: scenarioCreep,
+  selector: scenarioSelector,
 };
 
 const argv = process.argv.slice(2);

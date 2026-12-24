@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { isVehicleReverseGearActive, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock } from './vehicleHelpers';
 import { getWorldBounds } from './worldBounds';
+import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch, stepConverter, stepFreeEngine, STALL_RPM_SHARE } from './clutchModel';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection, EngineState } from './types';
 import type { SpatialGrid } from './spatialGrid';
@@ -366,6 +367,24 @@ function getManualGearMaxSpeedPx(vehicle: Vehicle, eng: EngineState, gear: numbe
   const ratio = Math.abs(eng.gearRatios[gear + 1] || 0) * lowMult;
   if (ratio <= 0) return Infinity;
   return getVariantTopSpeedPx(vehicle, eng) * (topRatio / Math.max(0.2, ratio)) * getFinalDriveFactors(vehicle, eng).speed * 1.08;
+}
+
+/** Engine speed the wheels impose through the gear: zero at standstill, the redline at the gear's redline speed. */
+function getShaftRPM(vehicle: Vehicle, eng: EngineState, redlineRPM: number): number {
+  const cfg = CAR_CONFIGS[vehicle.type] || CAR_CONFIGS.sedan;
+  const speedAtRedline = eng.currentGear === -1
+    ? (cfg.reverseMaxSpeed || 35) * SPEED_KMH_TO_PX_S
+    : getManualGearMaxSpeedPx(vehicle, eng, eng.currentGear) / 1.08;
+  return (Math.abs(vehicle.speed) / Math.max(1, speedAtRedline)) * redlineRPM;
+}
+
+/** Highest gear a standing start is possible in, heavy boxes have more low gears and a trailer takes some away. */
+function getHighestLaunchGear(vehicle: Vehicle): number {
+  const isTractor = vehicle.type.startsWith('tractor_');
+  const isHeavy = isTractor || vehicle.type.startsWith('truck_') || vehicle.type === 'bus' || vehicle.type === 'bus_minibus'
+    || vehicle.type === 'pickup_heavy' || vehicle.type === 'delivery_truck' || vehicle.type === 'van_camper';
+  if (vehicle.trailerId) return isTractor ? 2 : (isHeavy ? 3 : 2);
+  return isHeavy ? 5 : 2;
 }
 
 export function setManualAutoShiftPref(mode: 'auto' | 'manual'): void {
@@ -11165,6 +11184,9 @@ function finalizeVehicleSubstepPosture(
   {
     const isEngineActiveForHold = vehicle.engineState ? (vehicle.engineState.engineRunning || vehicle.engineState.isDieselRunaway) : false;
     const playerWantsMotion = !!input && isEngineActiveForHold && (input.forward || input.backward);
+    const holdEng = vehicle.engineState;
+    const converterCreeps = !!holdEng?.hasTorqueConverter && isEngineActiveForHold && !!vehicle.isPlayerControlled
+      && (holdEng.autoGearMode === 'D' || holdEng.autoGearMode === 'R') && !input?.backward && !input?.handbrake;
     const aiWantsMotion = !vehicle.isPlayerControlled && (
       (vehicle.targetSpeed || 0) > 0.3 ||
       (vehicle.idmAcceleration || 0) > 1.0
@@ -11177,7 +11199,7 @@ function finalizeVehicleSubstepPosture(
     const lowSpeed = Math.abs(vehicle.speed) < 0.6 &&
       Math.hypot(vehicle.vx || 0, vehicle.vy || 0) < 0.6 &&
       Math.abs(vehicle.angularVelocity || 0) < 0.08;
-    if (!playerWantsMotion && !aiWantsMotion && !busy && lowSpeed) {
+    if (!playerWantsMotion && !converterCreeps && !aiWantsMotion && !busy && lowSpeed) {
       vehicle.speed = 0;
       vehicle.vx = 0;
       vehicle.vy = 0;
@@ -11545,6 +11567,9 @@ export function updateVehiclePhysics(
     let handbrakeAccelDemand = 0;
     let gearAccelMult = 1.0;
     let T_factor = 1.0;
+    // Torque through a modelled clutch, null for the simple coupling
+    let clutchTorque: number | null = null;
+    let modelsClutch = false;
     const eng = vehicle.engineState;
     const fuel = vehicle.fuelSystem;
     
@@ -11724,7 +11749,13 @@ export function updateVehiclePhysics(
           if (eng.shiftCooldown <= 0) {
             if (input.shiftUp) {
               // Shift selector ladder: P -> R -> N -> D
-              if (eng.autoGearMode === 'P') eng.autoGearMode = 'R';
+              // Shift lock: the selector leaves P only with a brake applied (roadmap P1-4)
+              const shiftLocked = eng.autoGearMode === 'P' && !input.backward && !input.handbrake;
+              if (shiftLocked) {
+                if (player && player.vehicleId === vehicle.id) {
+                  addPlayerNotification(player, 'Чтобы выйти из P, удерживайте тормоз', 'info');
+                }
+              } else if (eng.autoGearMode === 'P') eng.autoGearMode = 'R';
               else if (eng.autoGearMode === 'R') eng.autoGearMode = 'N';
               else if (eng.autoGearMode === 'N') eng.autoGearMode = 'D';
               eng.shiftCooldown = 0.25;
@@ -11794,6 +11825,10 @@ export function updateVehiclePhysics(
               // keep virtual first gear; ratio behavior handled in RPM coupling below
             } else if (eng.engineRunning && eng.shiftCooldown <= 0) {
               const maxForwardGear = (eng.gearRatios?.length || 7) - 2;
+              // A converter lets the engine slip far above road speed, so its shift points follow the output shaft
+              const shiftRPM = eng.hasTorqueConverter
+                ? idleRPM + getShaftRPM(vehicle, eng, redlineRPM) * ((redlineRPM - idleRPM) / redlineRPM)
+                : eng.engineRPM;
               
               // Adaptive Shift Logic (Smart Automatic Transmission)
               // If in kickdown mode (holding W for >0.6s or pressing Shift) or in diesel runaway, hold gears until redline
@@ -11806,7 +11841,7 @@ export function updateVehiclePhysics(
               
               const downshiftRPM = idleRPM + (redlineRPM - idleRPM) * downshiftRatio;
 
-              if (eng.engineRPM > upshiftRPM && eng.currentGear < maxForwardGear) {
+              if (shiftRPM > upshiftRPM && eng.currentGear < maxForwardGear) {
                 const fromGear = eng.currentGear;
                 eng.currentGear++;
                 // DSG dual-clutch: nearly instant; AMT robot: slow and jerky; classic AT: torque-converter pace
@@ -11821,9 +11856,9 @@ export function updateVehiclePhysics(
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
                 if (eng.transmissionKind === 'AMT') eng.torqueCutSec = AMT_TORQUE_CUT_SEC;
-              } else if (eng.engineRPM < downshiftRPM && eng.currentGear > 1 && !(eng.transmissionKind === 'AMT' &&
-                  // AMT hysteresis: the torque cut would otherwise bounce it straight back down
-                  (eng.engineRPM - idleRPM) * Math.abs(eng.gearRatios[eng.currentGear] / eng.gearRatios[eng.currentGear + 1]) > (upshiftRPM - idleRPM) * 0.9)) {
+              } else if (shiftRPM < downshiftRPM && eng.currentGear > 1 && !((eng.transmissionKind === 'AMT' || eng.hasTorqueConverter) &&
+                  // Hysteresis for AMT and converter automatics: do not drop into a gear that would upshift right away
+                  (shiftRPM - idleRPM) * Math.abs(eng.gearRatios[eng.currentGear] / eng.gearRatios[eng.currentGear + 1]) > (upshiftRPM - idleRPM) * 0.9)) {
                 const fromGear = eng.currentGear;
                 eng.currentGear--;
                 eng.shiftCooldown = eng.shiftDelaySec ?? (eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35);
@@ -11960,6 +11995,7 @@ export function updateVehiclePhysics(
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
                 eng.shiftCooldown = shiftPauseSec;
+                eng.clutchAssistHolding = CLUTCH_ASSIST && Math.abs(vehicle.speed) < 3.5;
               }
             }
             input.shiftUp = false;
@@ -12009,11 +12045,16 @@ export function updateVehiclePhysics(
                   }
                 }
                 if (eng.currentGear === -1) eng.shiftCooldown = 0.45;
+                eng.clutchAssistHolding = CLUTCH_ASSIST && Math.abs(vehicle.speed) < 3.5;
               }
             }
             input.shiftDown = false;
           }
         }
+
+        // Full clutch model only for a car the player drives; AI and parked cars keep the simple coupling (P1-7)
+        modelsClutch = !isRoadMachinery(vehicle.type) && eng.engineRunning && !eng.isDieselRunaway
+          && !!(vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.vehicleId === vehicle.id)));
 
         // Clutch engagement for manual
         if (eng.currentGear === 0) {
@@ -12021,7 +12062,28 @@ export function updateVehiclePhysics(
         } else if (eng.shiftCooldown > 0) {
           eng.clutchPedal += (0.0 - eng.clutchPedal) * Math.min(1.0, 12 * dt);
         } else {
-          eng.clutchPedal += (1.0 - eng.clutchPedal) * Math.min(1.0, 10 * dt);
+          // Clutch assist lets the clutch in by engine speed while the shaft is still slower than a launching engine
+          let target = 1.0;
+          if (throttle >= 0.12 || Math.abs(vehicle.speed) >= 3.5) eng.clutchAssistHolding = false;
+          if (modelsClutch && eng.clutchAssistHolding) {
+            target = 0;
+          } else if (modelsClutch) {
+            const shaftRPM = getShaftRPM(vehicle, eng, redlineRPM);
+            if (throttle >= 0.12) {
+              // The assist only launches from the gears meant for it, in a higher one the clutch just comes in
+              if (eng.currentGear <= getHighestLaunchGear(vehicle) && shaftRPM < eng.engineRPM - 150 && shaftRPM < idleRPM + 1500) {
+                target = getLaunchEngagement(eng.engineRPM, idleRPM);
+              }
+            } else if (playerAutoShiftPref === 'auto' && shaftRPM < idleRPM) {
+              // "КПП: Авто" also works the clutch at a stop
+              target = 0;
+            }
+          }
+          if (target < eng.clutchPedal && Math.abs(vehicle.speed) < 3.5) {
+            eng.clutchPedal = target;
+          } else {
+            eng.clutchPedal += (target - eng.clutchPedal) * Math.min(1.0, 10 * dt);
+          }
         }
 
         // Game setting "КПП: Авто" — manual gearbox shifts by itself for the player,
@@ -12067,19 +12129,16 @@ export function updateVehiclePhysics(
 
         // --- CLUTCH THERMODYNAMICS, SLIPPING & BURNOUT (Перегрев, дым и выгорание сцепления) ---
         if (eng.engineRunning && eng.currentGear !== 0) {
+          // Modelled clutches heat from the real slip below; the estimate here is for the simple coupling
           // Slipping occurs when clutch pedal is partially engaged under throttle or when clutch is worn/overheated
           const isPartialPedal = eng.clutchPedal > 0.12 && eng.clutchPedal < 0.88;
           const isHeavyLoadLaunch = Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 12 && throttle > 0.25;
 
-          if ((isPartialPedal || isHeavyLoadLaunch) && eng.engineRPM > 1300) {
+          if (!modelsClutch && (isPartialPedal || isHeavyLoadLaunch) && eng.engineRPM > 1300) {
             const slipEnergy = (eng.engineRPM / redlineRPM) * throttle * (1 - Math.abs(eng.clutchPedal - 0.5) * 1.8);
             const heatInput = slipEnergy * 38.0 * dt; // Rapid temperature rise under slip
             eng.clutchTemperature = (eng.clutchTemperature || ambientTemp) + heatInput;
           }
-
-          // Cool down towards ambient
-          const clutchCooling = ((eng.clutchTemperature || ambientTemp) - ambientTemp) * 0.08 * dt;
-          eng.clutchTemperature = Math.max(ambientTemp, (eng.clutchTemperature || ambientTemp) - clutchCooling);
 
           // Overheating effects (> 220°C): acrid white smoke & permanent lining wear (> 330°C)
           if ((eng.clutchTemperature || ambientTemp) > 220) {
@@ -12117,9 +12176,14 @@ export function updateVehiclePhysics(
           }
         }
 
+        // Clutch disc cools towards ambient in any gear, in neutral and with the engine off
+        const clutchCooling = ((eng.clutchTemperature || ambientTemp) - ambientTemp) * 0.08 * dt;
+        eng.clutchTemperature = Math.max(ambientTemp, (eng.clutchTemperature || ambientTemp) - clutchCooling);
+
         // Manual stalling (only if engine is running and not in runaway)
         const isMachinery = isRoadMachinery(vehicle.type);
-        if (eng.engineRunning && !eng.isDieselRunaway && !isMachinery) {
+        // Scripted stalls of the simple coupling, a modelled clutch stalls the engine by its own rpm
+        if (eng.engineRunning && !eng.isDieselRunaway && !isMachinery && !modelsClutch) {
           let hasStalled = false;
           let stallImpulse = 0;
           let stallReason = '';
@@ -12292,7 +12356,55 @@ export function updateVehiclePhysics(
           }
         }
 
-        if (eng.currentGear !== 0 && (!eng.autoGearMode || eng.autoGearMode !== 'P')) {
+        if (modelsClutch && eng.currentGear !== 0) {
+          // Clutch assist lifts the throttle while the pedal is down for a shift, so the engine does not flare
+          const shifting = (eng.shiftCooldown || 0) > 0;
+          const step = stepClutch({
+            engineRPM: eng.engineRPM,
+            shaftRPM: getShaftRPM(vehicle, eng, redlineRPM),
+            idleRPM,
+            freeRevLimitRPM: maxThrottleRPM,
+            throttle: shifting ? 0 : effectiveThrottle,
+            engagement: eng.clutchPedal,
+            capacity: getClutchCapacity(eng.clutchTemperature || ambientTemp, eng.clutchWear || 0),
+            responseRate: rpmRiseRate,
+            dt,
+          });
+          eng.engineRPM = step.engineRPM;
+          clutchTorque = step.torque;
+          eng.clutchTemperature = (eng.clutchTemperature || ambientTemp) + getSlipHeat(step.torque, step.slipRPM, redlineRPM, dt);
+          if (eng.engineRPM < idleRPM * STALL_RPM_SHARE && eng.clutchPedal > 0.3 && !shifting) {
+            const lugging = eng.currentGear > getHighestLaunchGear(vehicle);
+            eng.isStalled = true;
+            eng.engineStalled = true;
+            eng.engineRunning = false;
+            eng.engineRPM = 0;
+            vehicle.speed += (eng.currentGear === -1 ? -1 : 1) * (lugging ? 2.4 : 3.8);
+            vehicle.vx = Math.cos(vehicle.angle) * vehicle.speed;
+            vehicle.vy = Math.sin(vehicle.angle) * vehicle.speed;
+            sound.playEngineStall();
+            if (player && player.vehicleId === vehicle.id) {
+              addPlayerNotification(player, lugging
+                ? 'Двигатель заглох от перегрузки на высокой передаче. Трогайтесь с низкой'
+                : 'Двигатель заглох на передаче. Перед остановкой включайте нейтраль [N]', 'warning');
+            }
+          }
+        } else if (eng.currentGear !== 0 && eng.hasTorqueConverter && eng.transmissionType === 'AUTO' && !isMachineryVeh && !eng.isDieselRunaway
+            && !!(vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.vehicleId === vehicle.id)))) {
+          const step = stepConverter({
+            engineRPM: eng.engineRPM,
+            shaftRPM: getShaftRPM(vehicle, eng, redlineRPM),
+            idleRPM,
+            freeRevLimitRPM: maxThrottleRPM,
+            throttle: effectiveThrottle,
+            // Lock-up in the upper gears once rolling
+            lockedUp: eng.currentGear >= 3 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > 50,
+            responseRate: rpmRiseRate,
+            dt,
+          });
+          eng.engineRPM = step.engineRPM;
+          clutchTorque = step.torque;
+        } else if (eng.currentGear !== 0 && (!eng.autoGearMode || eng.autoGearMode !== 'P')) {
           let coupledRPM = wheelDrivenRPM;
           if (isMachineryVeh) {
             // Industrial hydrostatic diesel governor: RPM is governed smoothly around 1400-1650 RPM under load
@@ -12322,6 +12434,9 @@ export function updateVehiclePhysics(
           const targetRPM = freeRevRPM * (1 - eng.clutchPedal) + coupledRPM * eng.clutchPedal;
           const lerpRate = targetRPM > eng.engineRPM ? rpmRiseRate : rpmDecayRate;
           eng.engineRPM += (targetRPM - eng.engineRPM) * Math.min(1.0, lerpRate * dt);
+        } else if (modelsClutch) {
+          // Neutral: the engine speed comes from its own torque against friction (roadmap P1-5)
+          eng.engineRPM = stepFreeEngine(eng.engineRPM, idleRPM, maxThrottleRPM, effectiveThrottle, rpmRiseRate, dt);
         } else {
           // Neutral or Park: free revving with flywheel inertia
           const lerpRate = (effectiveThrottle > 0.05 || eng.isDieselRunaway) ? rpmRiseRate : rpmDecayRate;
@@ -12511,7 +12626,9 @@ export function updateVehiclePhysics(
           // 1st gear: Maximum low-end launch & climbing torque
           gearAccelMult = 1.65;
         } else if ((eng.currentGear > 1 || isCvt) && firstGearRatio > 0) {
-          const ratioFraction = Math.min(1.0, Math.max(0.12, gearRatio / firstGearRatio));
+          // A very short 1st (8 and 10 speed automatics) must not make every other gear count as weak
+          const thrustBaseRatio = eng.hasTorqueConverter ? Math.min(firstGearRatio, 3.2) : firstGearRatio;
+          const ratioFraction = Math.min(1.0, Math.max(0.12, gearRatio / thrustBaseRatio));
           // Smooth mechanical ratio scaling without abrupt 1st->2nd torque cliff
           gearAccelMult = 0.52 + 0.98 * Math.pow(ratioFraction, 0.78);
         }
@@ -12525,7 +12642,8 @@ export function updateVehiclePhysics(
         }
 
         // Final drive torque scaling (short pair = more wheel thrust, long pair = less)
-        gearAccelMult *= fdAccel;
+        // A converter automatic pairs its long final drive with short gears, so the penalty is capped there
+        gearAccelMult *= eng.hasTorqueConverter ? Math.max(0.95, fdAccel) : fdAccel;
 
         // Fuel System Consequences
         let fuelFactor = eng.fuelInjectorPumpDamaged ? 0.72 : 1.0;
@@ -12637,7 +12755,8 @@ export function updateVehiclePhysics(
             effectiveThrottle = 1.0;
           }
 
-          if (effectiveThrottle > 0) {
+          // A modelled converter also pulls with the throttle closed (creep)
+          if (effectiveThrottle > 0 || (clutchTorque ?? 0) > 0) {
             // Engine power drops off smoothly as vehicle approaches top speed for current gear
             // (fade only in the final ~5% of the gear's speed range, so usable speed stays close to redline)
             const headroom = Math.max(6, gearMaxSpeedPx * 0.045);
@@ -12645,7 +12764,12 @@ export function updateVehiclePhysics(
             
             // Clutch Grip factor: pedal engagement + thermal fade + permanent lining wear
             let clutchGrip = Math.max(0.4, eng.clutchPedal);
-            if (eng.transmissionType === 'MANUAL') {
+            if (clutchTorque !== null) {
+              // The modelled torque already includes throttle, pedal, fade and wear; only fluid fade is left
+              clutchGrip = eng.transmissionType === 'AUTO' && (eng.transmissionTemp || 20) > 130
+                ? Math.max(0.2, 1.0 - ((eng.transmissionTemp || 20) - 130) / 50)
+                : 1.0;
+            } else if (eng.transmissionType === 'MANUAL') {
               const clutchTemp = eng.clutchTemperature || 20;
               const clutchFade = clutchTemp > 220 ? Math.max(0.15, 1.0 - (clutchTemp - 220) / 180) : 1.0;
               const wearFactor = Math.max(0.0, 1.0 - (eng.clutchWear || 0) / 100);
@@ -12680,7 +12804,8 @@ export function updateVehiclePhysics(
             const chassisMassFactor = Math.max(0.60, Math.min(1.38, refOwnMass / curOwnMass));
 
             const speedScaleFactor = SPEED_KMH_TO_PX_S / 2.7778; // 1.6
-            driveAccel = (cfg.acceleration || 30) * speedScaleFactor * gearAccelMult * T_factor * fuelFactor * effectiveThrottle * clutchGrip * speedCapFactor * (eng.transmissionEfficiency ?? 0.97) * chassisMassFactor;
+            const driveTorque = clutchTorque !== null ? Math.max(0, clutchTorque) * clutchGrip : effectiveThrottle * clutchGrip;
+            driveAccel = (cfg.acceleration || 30) * speedScaleFactor * gearAccelMult * T_factor * fuelFactor * driveTorque * speedCapFactor * (eng.transmissionEfficiency ?? 0.97) * chassisMassFactor;
             if ((eng.torqueCutSec || 0) > 0) driveAccel = 0;
           }
         }
@@ -13005,7 +13130,9 @@ export function updateVehiclePhysics(
     const isEngineActiveForStop = eng ? (eng.engineRunning || eng.isDieselRunaway) : false;
     const activeForward = isEngineActiveForStop && input.forward;
     const activeBackward = isEngineActiveForStop && input.backward;
-    if (Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 0.7 && !activeForward && !activeBackward) {
+    // A converter in D or R creeps off the standstill, unless a brake holds the car
+    const isCreeping = eng?.transmissionType === 'AUTO' && (clutchTorque ?? 0) > 0 && !input.backward && !isHandbraking;
+    if (Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 0.7 && !activeForward && !activeBackward && !isCreeping) {
       vehicle.speed = 0;
     }
 
@@ -13593,7 +13720,7 @@ export function updateVehiclePhysics(
 
     // Robust low-speed static friction / stiction lock (prevents drifting, creeping, and rotation on the spot)
     const groundSpeed = Math.hypot(curVx, curVy);
-    if ((groundSpeed < 2.8 && activeThrottleEuler === 0 && !isHandbrakePulled) || (vehSpeedKmh < 2.0 && activeThrottleEuler === 0)) {
+    if (!isCreeping && ((groundSpeed < 2.8 && activeThrottleEuler === 0 && !isHandbrakePulled) || (vehSpeedKmh < 2.0 && activeThrottleEuler === 0))) {
       curVx *= Math.pow(0.05, subDt * 12);
       curVy *= Math.pow(0.05, subDt * 12);
       curYaw *= Math.pow(0.05, subDt * 12);
