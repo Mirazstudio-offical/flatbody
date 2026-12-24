@@ -11317,10 +11317,10 @@ export class GameRenderer {
     const nowSec = performance.now() * 0.001;
     const pose = computeHumanPose(player as Player, true, nowSec);
 
-    // Ground Directional Indicator Ring (hidden in deep wading / swimming so water optics remain pure)
-    if (waterDepth < 0.30) {
-      const ringAlpha = Math.max(0.14, (isRemote ? 0.45 : 0.4) * (1 - jumpMeters * 0.7));
-      ctx.strokeStyle = isRemote ? `rgba(34, 197, 94, ${ringAlpha.toFixed(3)})` : `rgba(56, 189, 248, ${ringAlpha.toFixed(3)})`;
+    // Кольцо только у чужих игроков и только когда ники выключены (в воде скрыто)
+    if (isRemote && !performanceConfig.enableNameTags && waterDepth < 0.30) {
+      const ringAlpha = Math.max(0.14, 0.45 * (1 - jumpMeters * 0.7));
+      ctx.strokeStyle = `rgba(34, 197, 94, ${ringAlpha.toFixed(3)})`;
       ctx.lineWidth = 1.0;
       ctx.beginPath();
       ctx.arc(0, 0, 7.6, 0, Math.PI * 2);
@@ -11342,9 +11342,9 @@ export class GameRenderer {
 
     // Directional facing dot on ground
     if (waterDepth < 0.30) {
-      ctx.fillStyle = isRemote ? '#22c55e' : '#38bdf8';
+      ctx.fillStyle = isRemote ? 'rgba(34, 197, 94, 0.55)' : 'rgba(226, 232, 240, 0.45)';
       ctx.beginPath();
-      ctx.arc(9.4, 0, 1.5, 0, Math.PI * 2);
+      ctx.arc(8.2, 0, 1.0, 0, Math.PI * 2);
       ctx.fill();
     }
 

@@ -195,6 +195,9 @@ export function getStreetLampEmitters(prop: StreetProp): StreetLampEmitterPoint[
   return [{ x: prop.x + leanX, y: prop.y + leanY }];
 }
 
+// 0.03 игрового часа это около 2 секунд реального времени
+const LAMP_WARMUP_HOURS = 0.03;
+
 export function getStreetLampEmissionInfo(
   prop: StreetProp,
   timeHour: number,
@@ -216,22 +219,25 @@ export function getStreetLampEmissionInfo(
   let on = timeHour >= sunsetHour || timeHour < sunriseHour || effectiveAlpha > 0.38;
   if (!on) return null;
 
-  const isTransitioning = Math.abs(timeHour - sunsetHour) < 0.04 || Math.abs(timeHour - sunriseHour) < 0.04;
-  if (isTransitioning && Math.sin(nowMs * 0.04 + randVal * 20) > 0.25) {
-    return null;
+  // Разогрев после включения и угасание перед выключением вместо строба.
+  // Если фонарь уже горит из-за темноты или непогоды, яркость не трогаем.
+  let intensity = 1.0;
+  if (effectiveAlpha <= 0.38) {
+    const sinceOn = timeHour >= sunsetHour ? timeHour - sunsetHour : Infinity;
+    const untilOff = timeHour < sunriseHour ? sunriseHour - timeHour : Infinity;
+    intensity = Math.max(0.15, Math.min(1, sinceOn / LAMP_WARMUP_HOURS, untilOff / LAMP_WARMUP_HOURS));
   }
 
-  let intensity = 1.0;
   if (prop.lampFault === 'dim') {
-    intensity = 0.58;
+    intensity *= 0.58;
   } else if (prop.lampFault === 'flicker') {
-    const wave =
-      Math.sin(nowMs * 0.017 + randVal * 40) *
-      Math.sin(nowMs * 0.053 + randVal * 13);
-    if (wave > 0.52) {
-      intensity = 0.14;
-    } else if (wave > 0.22) {
-      intensity = 0.62;
+    // Неисправный фонарь: раз в 8-15 секунд короткий двойной провал яркости
+    const periodMs = 8000 + randVal * 7000;
+    const phaseMs = (nowMs + randVal * periodMs) % periodMs;
+    if (phaseMs < 90) {
+      intensity *= 0.35;
+    } else if (phaseMs >= 220 && phaseMs < 300) {
+      intensity *= 0.6;
     }
   }
 
