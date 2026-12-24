@@ -11637,11 +11637,11 @@ export function updateVehiclePhysics(
               isRangeToggle: true,
               toGear: eng.transferCaseMode === 'LOW' ? 1 : 2,
             });
-            if (player && player.vehicleId === vehicle.id) {
+            if (player && player.currentVehicleId === vehicle.id) {
               addPlayerNotification(player, `Раздатка: ${eng.transferCaseMode === 'LOW'? 'Пониженная [LO]': 'Повышенная [HI]'}`, 'info');
             }
           } else {
-            if (player && player.vehicleId === vehicle.id) {
+            if (player && player.currentVehicleId === vehicle.id) {
               addPlayerNotification(player, 'Раздатка переключается на месте или в нейтрали', 'warning');
             }
           }
@@ -11663,11 +11663,11 @@ export function updateVehiclePhysics(
           } else {
             sound.playDiffLockWarning();
           }
-          if (player && (player.currentVehicleId === vehicle.id || player.vehicleId === vehicle.id)) {
+          if (player && (player.currentVehicleId === vehicle.id || player.currentVehicleId === vehicle.id)) {
             addPlayerNotification(player, res.message, res.isEngaged ? 'info' : (res.changed ? 'info' : 'warning'));
           }
         } else {
-          if (player && (player.currentVehicleId === vehicle.id || player.vehicleId === vehicle.id)) {
+          if (player && (player.currentVehicleId === vehicle.id || player.currentVehicleId === vehicle.id)) {
             addPlayerNotification(player, 'На данном автомобиле установлен свободный дифференциал без принудительной блокировки.', 'warning');
           }
           sound.playDiffLockWarning();
@@ -11752,7 +11752,7 @@ export function updateVehiclePhysics(
               // Shift lock: the selector leaves P only with a brake applied (roadmap P1-4)
               const shiftLocked = eng.autoGearMode === 'P' && !input.backward && !input.handbrake;
               if (shiftLocked) {
-                if (player && player.vehicleId === vehicle.id) {
+                if (player && player.currentVehicleId === vehicle.id) {
                   addPlayerNotification(player, 'Чтобы выйти из P, удерживайте тормоз', 'info');
                 }
               } else if (eng.autoGearMode === 'P') eng.autoGearMode = 'R';
@@ -11791,14 +11791,14 @@ export function updateVehiclePhysics(
                 sound.playParkingPawlRatchet(Math.min(1, Math.abs(vehicle.speed) / 60));
                 vehicle.speed *= 0.15; // violent jerk / parking pawl snap
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
-                if (player && player.vehicleId === vehicle.id) {
+                if (player && player.currentVehicleId === vehicle.id) {
                   addPlayerNotification(player, 'СРЕЗАН ФИКСАТОР ПАРКИНГА (PARKING PAWL)! Переключение в "P"на ходу!', 'warning');
                 }
               } else if (oldMode === 'N'&& eng.autoGearMode === 'R'&& Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > REVERSE_DAMAGE_KMH) {
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 35);
                 sound.playGearGrind(0.9, 0.42);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
-                if (player && player.vehicleId === vehicle.id) {
+                if (player && player.currentVehicleId === vehicle.id) {
                   addPlayerNotification(player, 'УДАР ПО АКПП! Включение задней передачи "R"на ходу!', 'warning');
                 }
               }
@@ -11909,7 +11909,7 @@ export function updateVehiclePhysics(
           if (eng.transmissionHealth <= 20) {
             eng.transmissionJammed = true;
           }
-          if (Math.random() < 0.08 * dt && player && player.vehicleId === vehicle.id) {
+          if (Math.random() < 0.08 * dt && player && player.currentVehicleId === vehicle.id) {
             addPlayerNotification(player, `ПЕРЕГРЕВ АКПП (ATF ${Math.round(eng.transmissionTemp)}°C)! Закипание гидравлического масла, пробуксовка гидротрансформатора!`, 'warning');
           }
         }
@@ -11928,7 +11928,7 @@ export function updateVehiclePhysics(
             sound.playGearJammed();
             input.shiftUp = false;
             input.shiftDown = false;
-            if (player && player.vehicleId === vehicle.id) {
+            if (player && player.currentVehicleId === vehicle.id) {
               addPlayerNotification(player, 'КОРОБКА ПЕРЕДАЧ ЗАБЛОКИРОВАНА! Требуется ремонт в PIT-STOP.', 'warning');
             }
           }
@@ -11946,7 +11946,7 @@ export function updateVehiclePhysics(
           const overRevs = (gear: number): boolean =>
             assistGuards && gear > 0 && forwardPx > getManualGearMaxSpeedPx(vehicle, eng, gear);
           const refuseShift = (text: string): void => {
-            if (eng.gearGrindTimer <= 0 && player && player.vehicleId === vehicle.id) {
+            if (eng.gearGrindTimer <= 0 && player && player.currentVehicleId === vehicle.id) {
               addPlayerNotification(player, text, 'info');
               eng.gearGrindTimer = 2.0;
             }
@@ -11967,7 +11967,7 @@ export function updateVehiclePhysics(
                 sound.playGearGrind(0.75, 0.36);
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 8);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
-                if (eng.gearGrindTimer <= 0 && player && player.vehicleId === vehicle.id) {
+                if (eng.gearGrindTimer <= 0 && player && player.currentVehicleId === vehicle.id) {
                   addPlayerNotification(player, 'ГРУБЫЙ СКРЕЖЕТ ШЕСТЕРЕН КПП! Попытка переключения передачи без выжима сцепления!', 'warning');
                   eng.gearGrindTimer = 2.0;
                 }
@@ -12012,7 +12012,7 @@ export function updateVehiclePhysics(
                 sound.playGearGrind(0.75, 0.36);
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 8);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
-                if (eng.gearGrindTimer <= 0 && player && player.vehicleId === vehicle.id) {
+                if (eng.gearGrindTimer <= 0 && player && player.currentVehicleId === vehicle.id) {
                   addPlayerNotification(player, 'ГРУБЫЙ СКРЕЖЕТ ШЕСТЕРЕН КПП! Сброс передачи без выжима сцепления!', 'warning');
                   eng.gearGrindTimer = 2.0;
                 }
@@ -12040,7 +12040,7 @@ export function updateVehiclePhysics(
                   if (eng.transmissionHealth <= 20) {
                     eng.transmissionJammed = true;
                   }
-                  if (player && player.vehicleId === vehicle.id) {
+                  if (player && player.currentVehicleId === vehicle.id) {
                     addPlayerNotification(player, 'ТЯЖЕЛЫЙ СКРЕЖЕТ В КПП! Задняя передача включена во время движения!', 'warning');
                   }
                 }
@@ -12054,7 +12054,7 @@ export function updateVehiclePhysics(
 
         // Full clutch model only for a car the player drives; AI and parked cars keep the simple coupling (P1-7)
         modelsClutch = !isRoadMachinery(vehicle.type) && eng.engineRunning && !eng.isDieselRunaway
-          && !!(vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.vehicleId === vehicle.id)));
+          && !!(vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.currentVehicleId === vehicle.id)));
 
         // Clutch engagement for manual
         if (eng.currentGear === 0) {
@@ -12089,7 +12089,7 @@ export function updateVehiclePhysics(
         // Game setting "КПП: Авто" — manual gearbox shifts by itself for the player,
         // exactly like a proper automatic: early up, low-rpm down, with a cooldown
         if (playerAutoShiftPref === 'auto' && eng.engineRunning && eng.currentGear !== -1
-            && (vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.vehicleId === vehicle.id)))) {
+            && (vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.currentVehicleId === vehicle.id)))) {
           const maxFwdGear = (eng.gearRatios?.length || 7) - 2;
           const autoUpRPM = idleRPM + (redlineRPM - idleRPM) * 0.92;
           const autoDownRPM = idleRPM + (redlineRPM - idleRPM) * 0.25;
@@ -12164,7 +12164,7 @@ export function updateVehiclePhysics(
               });
             }
 
-            if (eng.clutchSmokeTimer <= 0 && player && player.vehicleId === vehicle.id) {
+            if (eng.clutchSmokeTimer <= 0 && player && player.currentVehicleId === vehicle.id) {
               addPlayerNotification(player, `ГОРИТ СЦЕПЛЕНИЕ (${Math.round(eng.clutchTemperature)}°C)! Запах гари и белый дым из-под днища! Сбросьте газ!`, 'warning');
               eng.clutchSmokeTimer = 3.5;
             }
@@ -12234,7 +12234,7 @@ export function updateVehiclePhysics(
               vehicle.vy = Math.sin(vehicle.angle) * vehicle.speed;
             }
             sound.playEngineStall();
-            if (player && player.vehicleId === vehicle.id) {
+            if (player && player.currentVehicleId === vehicle.id) {
               addPlayerNotification(player, stallReason, 'warning');
             }
           }
@@ -12341,7 +12341,7 @@ export function updateVehiclePhysics(
         // Stalling runaway engine by heavy braking in gear
         if (eng.isDieselRunaway && eng.currentGear !== 0 && brake > 0.70 && Math.abs(vehicle.speed) < 3.0) {
           if (eng.transmissionType === 'AUTO') {
-            if (player && player.vehicleId === vehicle.id && Math.random() < 0.05) {
+            if (player && player.currentVehicleId === vehicle.id && Math.random() < 0.5 * dt) {
               addPlayerNotification(player, 'На АКПП тормоз не глушит разнос! Перекройте воздух ветошью под капотом!', 'warning');
             }
           } else {
@@ -12350,7 +12350,7 @@ export function updateVehiclePhysics(
             eng.engineRPM = 0;
             eng.isStalled = true;
             sound.playEngineStall();
-            if (player && player.vehicleId === vehicle.id) {
+            if (player && player.currentVehicleId === vehicle.id) {
               addPlayerNotification(player, 'Дизельный разнос успешно остановлен торможением на передаче!', 'heal');
             }
           }
@@ -12383,14 +12383,14 @@ export function updateVehiclePhysics(
             vehicle.vx = Math.cos(vehicle.angle) * vehicle.speed;
             vehicle.vy = Math.sin(vehicle.angle) * vehicle.speed;
             sound.playEngineStall();
-            if (player && player.vehicleId === vehicle.id) {
+            if (player && player.currentVehicleId === vehicle.id) {
               addPlayerNotification(player, lugging
                 ? 'Двигатель заглох от перегрузки на высокой передаче. Трогайтесь с низкой'
                 : 'Двигатель заглох на передаче. Перед остановкой включайте нейтраль [N]', 'warning');
             }
           }
         } else if (eng.currentGear !== 0 && eng.hasTorqueConverter && eng.transmissionType === 'AUTO' && !isMachineryVeh && !eng.isDieselRunaway
-            && !!(vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.vehicleId === vehicle.id)))) {
+            && !!(vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.currentVehicleId === vehicle.id)))) {
           const step = stepConverter({
             engineRPM: eng.engineRPM,
             shaftRPM: getShaftRPM(vehicle, eng, redlineRPM),
@@ -12529,7 +12529,7 @@ export function updateVehiclePhysics(
             if (eng.revLimiterTimer > 5.0 && !isRoadMachinery(vehicle.type)) {
               eng.engineHealth = Math.max(0, (eng.engineHealth ?? 100) - 5 * dt);
               eng.temperature = Math.min(125, (eng.temperature ?? 85) + 4 * dt);
-              if (prevTimer <= 5.0 && player && player.vehicleId === vehicle.id) {
+              if (prevTimer <= 5.0 && player && player.currentVehicleId === vehicle.id) {
                 addPlayerNotification(player, 'Длительная работа дизеля на предельных оборотах перегревает мотор!', 'warning');
               }
             }
@@ -12563,7 +12563,7 @@ export function updateVehiclePhysics(
             if (eng.revLimiterTimer > 5.0) {
               eng.engineHealth = Math.max(0, (eng.engineHealth ?? 100) - 5 * dt);
               eng.temperature = Math.min(125, (eng.temperature ?? 85) + 4 * dt);
-              if (prevTimer <= 5.0 && player && player.vehicleId === vehicle.id) {
+              if (prevTimer <= 5.0 && player && player.currentVehicleId === vehicle.id) {
                 addPlayerNotification(player, 'Длительное удержание в отсечке разрушает двигатель и вызывает перегрев!', 'warning');
               }
               if (Math.random() < 0.3) {
@@ -12734,7 +12734,7 @@ export function updateVehiclePhysics(
               }
               if (Math.random() < 0.2 * dt) {
                 sound.playGearGrind(1.0, 0.45);
-                if (player && player.vehicleId === vehicle.id) {
+                if (player && player.currentVehicleId === vehicle.id) {
                   addPlayerNotification(player, 'МЕХАНИЧЕСКИЙ ПЕРЕКРУТ (MONEY SHIFT)! Опасный сброс передачи на высокой скорости!', 'warning');
                 }
               }
