@@ -707,7 +707,7 @@ export function renderMotorcycleUpperLayer(vCtx: VehicleRenderContext): void {
         '#090d16',
         0.32
       );
-      if (!broken && (opt.positionOn || opt.ignitionOn || opt.headlightsOn)) {
+      if (!broken && opt.drlOn) {
         strokePoly(
           ctx,
           [[fX - 1.0, cy - side * 0.35], [fX - 1.85, cy + side * 0.62]],

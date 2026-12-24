@@ -792,7 +792,7 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
         'round_classic',
         opt.headlightsOn,
         opt.highBeam,
-        opt.positionOn,
+        opt.drlOn,
         0,
         broken,
         deform
@@ -1142,7 +1142,7 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
         'rect_commercial',
         opt.headlightsOn,
         opt.highBeam,
-        opt.positionOn,
+        opt.drlOn,
         side < 0 ? opt.leftTurn : opt.rightTurn,
         broken,
         deform
@@ -1311,7 +1311,7 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
         'rect_commercial',
         opt.headlightsOn,
         opt.highBeam,
-        opt.positionOn,
+        opt.drlOn,
         side < 0 ? opt.leftTurn : opt.rightTurn,
         broken,
         frontDeform
@@ -1475,7 +1475,7 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
         'rect_commercial',
         opt.headlightsOn,
         opt.highBeam,
-        opt.positionOn,
+        opt.drlOn,
         side < 0 ? opt.leftTurn : opt.rightTurn,
         side < 0 ? opt.leftHeadBroken : opt.rightHeadBroken,
         frontDeform
@@ -1625,7 +1625,7 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
         'rect_commercial',
         opt.headlightsOn,
         opt.highBeam,
-        opt.positionOn,
+        opt.drlOn,
         side < 0 ? opt.leftTurn : opt.rightTurn,
         side < 0 ? opt.leftHeadBroken : opt.rightHeadBroken,
         deform

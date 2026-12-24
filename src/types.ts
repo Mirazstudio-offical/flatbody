@@ -924,7 +924,7 @@ export interface VehicleLampState {
   right: number;
 }
 
-export type AuxLampChannel = 'brake' | 'reverse' | 'tail' | 'rearFog' | 'frontFog' | 'marker';
+export type AuxLampChannel = 'brake' | 'reverse' | 'tail' | 'rearFog' | 'frontFog' | 'marker' | 'drl';
 
 /** Runtime (not saved) state of one auxiliary lamp circuit: output 0..1. */
 export interface AuxLampState {
@@ -989,6 +989,10 @@ export interface Vehicle {
   headlightsOn: boolean;
   headlightMode: 'off' | 'low' | 'high';
   lampState?: VehicleLampState;
+  /** Runtime: tracks engine starts so the starter can pull the lamps down. */
+  powerState?: { running: boolean; crankMs: number; updatedMs: number };
+  /** Runtime: voltage a connected towing vehicle feeds into a trailer. */
+  lampSupplyVolts?: number;
   auxLamps?: Partial<Record<AuxLampChannel, AuxLampState>>;
   positionLightsOn?: boolean;
   frontFogLightsOn?: boolean;

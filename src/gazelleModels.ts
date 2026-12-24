@@ -975,7 +975,7 @@ function renderGazelleCabLower(
         );
 
         // Swept DRL / position light eyebrow along front edge of headlight
-        const browColor = optics.headlightsOn || optics.positionOn || optics.ignitionOn
+        const browColor = optics.drlOn
           ? '#e0f2fe'
           : 'rgba(148,163,184,0.45)';
         strokePoly(

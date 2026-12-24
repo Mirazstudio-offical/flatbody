@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { Vehicle } from './types';
-import { isVehicleLampLit, isAuxLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { isVehicleLampLit, isAuxLampLit, isDrlLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 
 export type Pt = [number, number];
 export type DeformFn = (x: number, y: number) => [number, number];
@@ -102,6 +102,7 @@ export interface LiveOpticsState {
   leftTailBroken: boolean;
   rightTailBroken: boolean;
   ignitionOn: boolean;
+  drlOn: boolean;
   sirenOn: boolean;
   sirenStrobe: number;
   roadTrainOn: boolean;
@@ -150,6 +151,7 @@ export function getLiveOpticsState(car: Vehicle): LiveOpticsState {
     leftTailBroken: !!dmg?.leftTaillightBroken,
     rightTailBroken: !!dmg?.rightTaillightBroken,
     ignitionOn,
+    drlOn: isDrlLit(car),
     sirenOn: !!car.sirenOn,
     sirenStrobe: car.sirenStrobe || 0,
     roadTrainOn: car.roadTrainLightsOn !== false && (ignitionOn || positionOn),
