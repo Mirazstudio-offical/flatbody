@@ -11583,11 +11583,11 @@ export function updateVehiclePhysics(
               toGear: eng.transferCaseMode === 'LOW' ? 1 : 2,
             });
             if (player && player.vehicleId === vehicle.id) {
-              addPlayerNotification(player, `Делитель: ${eng.transferCaseMode === 'LOW'? 'Пониженная [LO]': 'Повышенная [HI]'}`, 'info');
+              addPlayerNotification(player, `Раздатка: ${eng.transferCaseMode === 'LOW'? 'Пониженная [LO]': 'Повышенная [HI]'}`, 'info');
             }
           } else {
             if (player && player.vehicleId === vehicle.id) {
-              addPlayerNotification(player, 'Делитель переключается на месте или в нейтрали', 'warning');
+              addPlayerNotification(player, 'Раздатка переключается на месте или в нейтрали', 'warning');
             }
           }
         }

@@ -110,7 +110,7 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
   { id: 'horn', label: 'Клаксон / гудок крана', group: 'vehicle', context: 'vehicle', defaultCode: 'KeyH' },
   { id: 'vehicleBoard', label: 'Бортовое меню авто', group: 'vehicle', context: 'vehicle', defaultCode: 'KeyB' },
   { id: 'toggleWindow', label: 'Окно автомобиля', group: 'vehicle', context: 'vehicle', defaultCode: 'BracketLeft' },
-  { id: 'transferCase', label: 'Раздатка (2WD / 4WD / 4L)', group: 'vehicle', context: 'vehicle', defaultCode: 'KeyX' },
+  { id: 'transferCase', label: 'Раздатка (повышенная / пониженная)', group: 'vehicle', context: 'vehicle', defaultCode: 'KeyX' },
   { id: 'diffLock', label: 'Блокировка дифференциала', group: 'vehicle', context: 'vehicle', defaultCode: 'KeyV' },
   { id: 'gboToggle', label: 'ГБО (газ / бензин)', group: 'vehicle', context: 'vehicle', defaultCode: 'KeyK' },
 
