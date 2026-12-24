@@ -163,13 +163,116 @@ function lateralClearanceCollapse(a: BeamNode | undefined, b: BeamNode | undefin
   return Math.max(0, (dy0 - dy1) / dy0);
 }
 
+interface MeshAnatomy {
+  nodeCount: number;
+  perim: number;
+  defRef: NodeBeamStructure['definition'];
+  engId: number;
+  coreId: number;
+  engNode: BeamNode | undefined;
+  coreNode: BeamNode | undefined;
+  wheelFL: BeamNode | undefined;
+  wheelFR: BeamNode | undefined;
+  wheelRL: BeamNode | undefined;
+  wheelRR: BeamNode | undefined;
+  subFL: BeamNode | undefined;
+  subFR: BeamNode | undefined;
+  subRL: BeamNode | undefined;
+  subRR: BeamNode | undefined;
+  wsNode: BeamNode | undefined;
+  rearHeaderNode: BeamNode | undefined;
+  aPillarL: BeamNode | undefined;
+  aPillarR: BeamNode | undefined;
+  bPillarL: BeamNode | undefined;
+  bPillarR: BeamNode | undefined;
+  cPillarL: BeamNode | undefined;
+  cPillarR: BeamNode | undefined;
+  hoodNodeIds: number[];
+  noseNodeIds: number[];
+  engineBeamIds: number[];
+  coreBeamIds: number[];
+  wsBeamIds: number[];
+  rearHeaderBeamIds: number[];
+  cageBeamIds: number[];
+  railMidNodes: BeamNode[];
+}
+
+const anatomyCache = new WeakMap<NodeBeamStructure, MeshAnatomy>();
+
+let sdNodeCap = 0;
+let sdBeamCap = 0;
+let sdNodeStamp = new Int32Array(0);
+let sdStampCounter = 1;
+let sdBeamComp = new Float64Array(0);
+let sdBeamDeform = new Float64Array(0);
+
+function ensureDamageScratch(nodeCount: number, beamCount: number): void {
+  if (nodeCount > sdNodeCap) {
+    sdNodeCap = Math.max(64, nodeCount * 2);
+    sdNodeStamp = new Int32Array(sdNodeCap);
+    sdStampCounter = 1;
+  }
+  if (beamCount > sdBeamCap) {
+    sdBeamCap = Math.max(128, beamCount * 2);
+    sdBeamComp = new Float64Array(sdBeamCap);
+    sdBeamDeform = new Float64Array(sdBeamCap);
+  }
+}
+
+function nextStamp(): number {
+  sdStampCounter++;
+  if (sdStampCounter >= 0x70000000) {
+    sdNodeStamp.fill(0);
+    sdStampCounter = 1;
+  }
+  return sdStampCounter;
+}
+
+function precomputeBeamDeformations(nodes: BeamNode[], beams: BeamLink[]): void {
+  for (let i = 0; i < beams.length; i++) {
+    const b = beams[i];
+    if (b.broken) {
+      sdBeamComp[i] = 0.65;
+      sdBeamDeform[i] = 1.0;
+      continue;
+    }
+    const origL = b.origLength;
+    if (!(origL > 0.01)) {
+      sdBeamComp[i] = 0;
+      sdBeamDeform[i] = 0;
+      continue;
+    }
+    const nA = nodes[b.nodeA];
+    const nB = nodes[b.nodeB];
+    if (!nA || !nB) {
+      sdBeamComp[i] = 0;
+      sdBeamDeform[i] = 0;
+      continue;
+    }
+    const dx = nB.x - nA.x;
+    const dy = nB.y - nA.y;
+    const curL = Math.sqrt(dx * dx + dy * dy);
+    const comp = curL < origL ? (origL - curL) / origL : 0;
+    const restDef = b.restLength < origL ? (origL - b.restLength) / origL : 0;
+    const absDelta = curL < origL ? origL - curL : curL - origL;
+    sdBeamComp[i] = comp > restDef ? comp : restDef;
+    sdBeamDeform[i] = absDelta / origL;
+  }
+}
+
 /**
- * Finds the engine node, chassis core node, and key structural nodes directly from the mesh.
+ * Finds and caches the engine node, chassis core node, key structural nodes,
+ * and pre-indexed beam lists directly from the mesh topology.
  */
-function resolveMeshAnatomy(system: NodeBeamStructure) {
+function resolveMeshAnatomy(system: NodeBeamStructure): MeshAnatomy {
   const nodes = system.nodes;
-  const tracking = system.definition?.tracking;
+  const beams = system.beams;
   const perim = Math.min(system.perimeterCount || 16, nodes.length);
+  const cached = anatomyCache.get(system);
+  if (cached && cached.nodeCount === nodes.length && cached.perim === perim && cached.defRef === system.definition) {
+    return cached;
+  }
+  const tracking = system.definition?.tracking;
 
   // Prefer internal structural nodes (id >= perim) before perimeter skin nodes (important for motorcycles)
   const findGroupNodeIdx = (group: BeamNode['group']): number => {
@@ -209,8 +312,43 @@ function resolveMeshAnatomy(system: NodeBeamStructure) {
   const cPillarL = nodes.find(n => n.name === 'Frame C-pillar L');
   const cPillarR = nodes.find(n => n.name === 'Frame C-pillar R');
 
-  return {
+  let maxOrigX = 0;
+  for (let i = 0; i < perim; i++) {
+    if (nodes[i] && nodes[i].origX > maxOrigX) maxOrigX = nodes[i].origX;
+  }
+  const hoodNodeIds: number[] = [];
+  const noseNodeIds: number[] = [];
+  const railMidNodes: BeamNode[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (!n) continue;
+    if (n.group === 'hood') hoodNodeIds.push(i);
+    if (i < perim && n.origX >= maxOrigX * 0.78) noseNodeIds.push(i);
+    if (n.name === 'Rail mid L' || n.name === 'Rail mid R') railMidNodes.push(n);
+  }
+
+  const engineBeamIds: number[] = [];
+  const coreBeamIds: number[] = [];
+  const wsBeamIds: number[] = [];
+  const rearHeaderBeamIds: number[] = [];
+  const cageBeamIds: number[] = [];
+  const wsId = wsNode?.id ?? -1;
+  const rhId = rearHeaderNode?.id ?? -1;
+  const isCageNode = (n: BeamNode | undefined): boolean =>
+    !!n && (n.group === 'pillar' || n.group === 'windshield' || n.group === 'roof');
+  for (let i = 0; i < beams.length; i++) {
+    const b = beams[i];
+    if (engId >= 0 && (b.nodeA === engId || b.nodeB === engId)) engineBeamIds.push(i);
+    if (coreId >= 0 && (b.nodeA === coreId || b.nodeB === coreId)) coreBeamIds.push(i);
+    if (wsId >= 0 && (b.nodeA === wsId || b.nodeB === wsId)) wsBeamIds.push(i);
+    if (rhId >= 0 && (b.nodeA === rhId || b.nodeB === rhId)) rearHeaderBeamIds.push(i);
+    if (isCageNode(nodes[b.nodeA]) && isCageNode(nodes[b.nodeB])) cageBeamIds.push(i);
+  }
+
+  const anatomy: MeshAnatomy = {
+    nodeCount: nodes.length,
     perim,
+    defRef: system.definition,
     engId,
     coreId,
     engNode,
@@ -230,8 +368,18 @@ function resolveMeshAnatomy(system: NodeBeamStructure) {
     bPillarL,
     bPillarR,
     cPillarL,
-    cPillarR
+    cPillarR,
+    hoodNodeIds,
+    noseNodeIds,
+    engineBeamIds,
+    coreBeamIds,
+    wsBeamIds,
+    rearHeaderBeamIds,
+    cageBeamIds,
+    railMidNodes
   };
+  anatomyCache.set(system, anatomy);
+  return anatomy;
 }
 
 /**
@@ -269,6 +417,7 @@ function getFuelTankLocalPoints(car: Vehicle): { x: number; y: number }[] {
 
 /**
  * Measures soft-body structural crush inside a local circular region (cx, cy, radius).
+ * Zero-allocation version using stamped scratch arrays and precomputed beam compressions.
  */
 function measureLocalZoneCrush(
   nodes: BeamNode[],
@@ -282,16 +431,20 @@ function measureLocalZoneCrush(
   let maxStrain = 0;
   let maxCollapse = 0;
 
-  const inZone = new Set<number>();
+  const stamp = nextStamp();
+  const radSq = radius * radius;
+  const midRadSq = radius * 0.9 * (radius * 0.9);
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     if (n.group === 'wheel') continue;
-    const d = Math.hypot(n.origX - cx, n.origY - cy);
-    if (d <= radius) {
-      inZone.add(i);
-      const strainNorm = finite(n.plasticStrain) / 2.2;
+    const dx = n.origX - cx;
+    const dy = n.origY - cy;
+    if (dx * dx + dy * dy <= radSq) {
+      sdNodeStamp[i] = stamp;
+      const ps = finite(n.plasticStrain);
+      const strainNorm = ps / 2.2;
       if (strainNorm > maxStrain) maxStrain = strainNorm;
-      if (anchorNode && n.id !== anchorNode.id) {
+      if (anchorNode && n.id !== anchorNode.id && ps > 0.04) {
         const col = pairClearanceCollapse(n, anchorNode);
         if (col > maxCollapse) maxCollapse = col;
       }
@@ -304,11 +457,16 @@ function measureLocalZoneCrush(
     const nB = nodes[b.nodeB];
     if (!nA || !nB) continue;
     if (nA.group === 'wheel' || nB.group === 'wheel') continue;
-    const mx = (nA.origX + nB.origX) * 0.5;
-    const my = (nA.origY + nB.origY) * 0.5;
-    if (inZone.has(b.nodeA) || inZone.has(b.nodeB) || Math.hypot(mx - cx, my - cy) <= radius * 0.9) {
-      const c = beamCompression(b, nodes);
+    if (sdNodeStamp[b.nodeA] === stamp || sdNodeStamp[b.nodeB] === stamp) {
+      const c = sdBeamComp[i];
       if (c > maxBeam) maxBeam = c;
+    } else {
+      const mx = (nA.origX + nB.origX) * 0.5 - cx;
+      const my = (nA.origY + nB.origY) * 0.5 - cy;
+      if (mx * mx + my * my <= midRadSq) {
+        const c = sdBeamComp[i];
+        if (c > maxBeam) maxBeam = c;
+      }
     }
   }
 
@@ -317,15 +475,12 @@ function measureLocalZoneCrush(
 
 /**
  * Measures soft-body structural crush & inward perimeter/frame encroachment at an
- * exact engine-bay module coordinate `(mx, my)`.
- * If `engMounted` is true, the target module rides with the rigid engine block's
- * current displacement `(engNode.offsetX, engNode.offsetY)` so external bay intrusion
- * colliding into that flank of the shifted block is detected accurately.
+ * exact engine-bay module coordinate `(mx, my)` without heap allocations.
  */
 function measureModuleFootprintCrush(
   nodes: BeamNode[],
   beams: BeamLink[],
-  perim: number,
+  _perim: number,
   mx: number,
   my: number,
   radius: number,
@@ -342,46 +497,70 @@ function measureModuleFootprintCrush(
   let maxStrain = 0;
   let maxCollapse = 0;
   let maxEncroach = 0;
-  let closestDist = Infinity;
+  let closestDistSq = Infinity;
   let closestPlastic = 0;
   let closestEncroach = 0;
+  let inZoneCount = 0;
 
-  const inZone = new Set<number>();
+  const stamp = nextStamp();
   const engId = engNode?.id ?? -1;
+  const engPsScaled = engMounted && engNode ? finite(engNode.plasticStrain) * 0.85 : 0;
+  const radSq = radius * radius;
   const reachOuter = Math.max(radius * 2.1, 6.0);
+  const reachOuterSq = reachOuter * reachOuter;
+  const beamRadSq = radius * 1.05 * (radius * 1.05);
 
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     if (!n || n.group === 'wheel') continue;
     if (engMounted && i === engId) continue;
 
-    const d0 = Math.hypot(n.origX - mx, n.origY - my);
-    const d1 = Math.hypot(n.x - curMx, n.y - curMy);
-    const pRaw = Math.max(
-      finite(n.plasticStrain),
-      engMounted ? finite(engNode?.plasticStrain) * 0.85 : 0
-    );
-    const pGate = clamp(pRaw / 0.16, 0, 1);
+    const ox = n.origX - mx;
+    const oy = n.origY - my;
+    const d0Sq = ox * ox + oy * oy;
+    const ps = finite(n.plasticStrain);
+    const pRaw = ps > engPsScaled ? ps : engPsScaled;
+    const pGate = pRaw >= 0.16 ? 1 : (pRaw <= 0 ? 0 : pRaw / 0.16);
 
-    if (d0 <= radius) {
-      inZone.add(i);
-      const strainNorm = finite(n.plasticStrain) / 2.1;
+    if (d0Sq <= radSq) {
+      sdNodeStamp[i] = stamp;
+      inZoneCount++;
+      const strainNorm = ps / 2.1;
       if (strainNorm > maxStrain) maxStrain = strainNorm;
-      if (anchorNode && n.id !== anchorNode.id) {
+      if (anchorNode && n.id !== anchorNode.id && pGate > 0) {
         const col = pairClearanceCollapse(n, anchorNode) * pGate;
         if (col > maxCollapse) maxCollapse = col;
       }
     }
 
-    if (d0 >= 0.9 && d0 <= reachOuter && d1 < d0) {
-      const encroach = ((d0 - d1) / Math.max(2.4, d0)) * 1.28 * pGate;
-      if (encroach > maxEncroach) maxEncroach = encroach;
+    if (d0Sq >= 0.81 && d0Sq <= reachOuterSq && pGate > 0) {
+      const cx = n.x - curMx;
+      const cy = n.y - curMy;
+      const d1Sq = cx * cx + cy * cy;
+      if (d1Sq < d0Sq) {
+        const d0 = Math.sqrt(d0Sq);
+        const d1 = Math.sqrt(d1Sq);
+        const encroach = ((d0 - d1) / (d0 > 2.4 ? d0 : 2.4)) * 1.28 * pGate;
+        if (encroach > maxEncroach) maxEncroach = encroach;
+      }
     }
 
-    if (d0 < closestDist) {
-      closestDist = d0;
-      closestPlastic = finite(n.plasticStrain) / 2.25;
-      closestEncroach = d0 >= 0.8 && d1 < d0 ? ((d0 - d1) / Math.max(2.5, d0)) * 1.15 * pGate : 0;
+    if (d0Sq < closestDistSq) {
+      closestDistSq = d0Sq;
+      closestPlastic = ps / 2.25;
+      if (d0Sq >= 0.64 && pGate > 0) {
+        const cx = n.x - curMx;
+        const cy = n.y - curMy;
+        const d1Sq = cx * cx + cy * cy;
+        if (d1Sq < d0Sq) {
+          const d0 = Math.sqrt(d0Sq);
+          closestEncroach = ((d0 - Math.sqrt(d1Sq)) / (d0 > 2.5 ? d0 : 2.5)) * 1.15 * pGate;
+        } else {
+          closestEncroach = 0;
+        }
+      } else {
+        closestEncroach = 0;
+      }
     }
   }
 
@@ -391,21 +570,20 @@ function measureModuleFootprintCrush(
     const nB = nodes[b.nodeB];
     if (!nA || !nB) continue;
     if (nA.group === 'wheel' || nB.group === 'wheel') continue;
-    const bmx = (nA.origX + nB.origX) * 0.5;
-    const bmy = (nA.origY + nB.origY) * 0.5;
-    if (
-      inZone.has(b.nodeA) ||
-      inZone.has(b.nodeB) ||
-      Math.hypot(bmx - mx, bmy - my) <= radius * 1.05
-    ) {
-      const c = beamCompression(b, nodes);
-      const w = b.type === 'latch' ? 0.55 : 1.0;
-      if (c * w > maxBeam) maxBeam = c * w;
+    let hit = sdNodeStamp[b.nodeA] === stamp || sdNodeStamp[b.nodeB] === stamp;
+    if (!hit) {
+      const bmx = (nA.origX + nB.origX) * 0.5 - mx;
+      const bmy = (nA.origY + nB.origY) * 0.5 - my;
+      hit = bmx * bmx + bmy * bmy <= beamRadSq;
+    }
+    if (hit) {
+      const c = sdBeamComp[i] * (b.type === 'latch' ? 0.55 : 1.0);
+      if (c > maxBeam) maxBeam = c;
     }
   }
 
-  // Fallback weighting if module sits slightly between sparse mesh nodes
-  if (inZone.size === 0 && Number.isFinite(closestDist)) {
+  if (inZoneCount === 0 && Number.isFinite(closestDistSq)) {
+    const closestDist = Math.sqrt(closestDistSq);
     const falloff = clamp(1 - Math.max(0, closestDist - radius) / Math.max(4.5, radius * 1.6), 0.25, 1);
     maxStrain = Math.max(maxStrain, closestPlastic * falloff);
     maxEncroach = Math.max(maxEncroach, closestEncroach * falloff);
@@ -428,6 +606,9 @@ function measureWheelCornerCrush(
   if (!wheelNode && !subframeNode) return { suspensionCrush: 0, rubAmount: 0 };
   const ref = wheelNode || subframeNode!;
   const archRadius = Math.max(car.width * 0.45, car.length * 0.22);
+  const archRadSq = archRadius * archRadius;
+  const wheelId = wheelNode?.id ?? -1;
+  const subId = subframeNode?.id ?? -1;
 
   let maxBeam = 0;
   let maxArchCollapse = 0;
@@ -435,10 +616,10 @@ function measureWheelCornerCrush(
 
   for (let i = 0; i < beams.length; i++) {
     const b = beams[i];
-    const touchesWheel = wheelNode && (b.nodeA === wheelNode.id || b.nodeB === wheelNode.id);
-    const touchesSub = subframeNode && (b.nodeA === subframeNode.id || b.nodeB === subframeNode.id);
+    const touchesWheel = wheelId >= 0 && (b.nodeA === wheelId || b.nodeB === wheelId);
+    const touchesSub = subId >= 0 && (b.nodeA === subId || b.nodeB === subId);
     if (touchesWheel || touchesSub) {
-      const c = beamCompression(b, nodes);
+      const c = sdBeamComp[i];
       if (c > maxBeam) maxBeam = c;
     }
   }
@@ -446,14 +627,23 @@ function measureWheelCornerCrush(
   for (let i = 0; i < perim; i++) {
     const sn = nodes[i];
     if (!sn) continue;
-    const d0 = Math.hypot(sn.origX - ref.origX, sn.origY - ref.origY);
-    if (d0 <= archRadius && d0 > 0.5) {
-      const d1 = Math.hypot(sn.x - ref.x, sn.y - ref.y);
-      const collapse = Math.max(0, (d0 - d1) / d0);
-      if (collapse > maxArchCollapse) maxArchCollapse = collapse;
-      const inwardPx = Math.max(0, d0 - d1);
-      if (inwardPx > 1.4) {
-        rubAmount += (inwardPx - 1.4) * 3.8;
+    const ox = sn.origX - ref.origX;
+    const oy = sn.origY - ref.origY;
+    const d0Sq = ox * ox + oy * oy;
+    if (d0Sq <= archRadSq && d0Sq > 0.25) {
+      const cx = sn.x - ref.x;
+      const cy = sn.y - ref.y;
+      const d1Sq = cx * cx + cy * cy;
+      if (d1Sq >= d0Sq) continue;
+      const d0 = Math.sqrt(d0Sq);
+      const d1 = Math.sqrt(d1Sq);
+      const inwardPx = d0 - d1;
+      if (inwardPx > 0.25) {
+        const collapse = inwardPx / d0;
+        if (collapse > maxArchCollapse) maxArchCollapse = collapse;
+        if (inwardPx > 1.4) {
+          rubAmount += (inwardPx - 1.4) * 3.8;
+        }
       }
     }
   }
@@ -477,29 +667,34 @@ function measureCornerLampCrush(
 ): number {
   const halfL = (car.length || 42) * 0.5;
   const halfW = (car.width || 20) * 0.5;
-  const cornerIds: number[] = [];
+  const stamp = nextStamp();
+  let count = 0;
+  let maxVal = 0;
 
   for (let i = 0; i < perim; i++) {
     const n = nodes[i];
     if (!n) continue;
     const xOk = isFront ? n.origX >= halfL * 0.58 : n.origX <= -halfL * 0.58;
     const yOk = isLeft ? n.origY <= -halfW * 0.18 : n.origY >= halfW * 0.18;
-    if (xOk && yOk) cornerIds.push(i);
+    if (xOk && yOk) {
+      sdNodeStamp[i] = stamp;
+      count++;
+      const ps = finite(n.plasticStrain);
+      const strainNorm = ps / 1.6;
+      if (strainNorm > maxVal) maxVal = strainNorm;
+      if (ps > 0.04) {
+        const col = pairClearanceCollapse(n, anchorNode) * 1.25;
+        if (col > maxVal) maxVal = col;
+      }
+    }
   }
-  if (cornerIds.length === 0) return 0;
+  if (count === 0) return 0;
 
-  let maxVal = 0;
-  const idSet = new Set(cornerIds);
-  for (const id of cornerIds) {
-    const n = nodes[id];
-    const strainNorm = finite(n.plasticStrain) / 1.6;
-    const col = pairClearanceCollapse(n, anchorNode);
-    maxVal = Math.max(maxVal, strainNorm, col * 1.25);
-  }
   for (let i = 0; i < beams.length; i++) {
     const b = beams[i];
-    if (idSet.has(b.nodeA) || idSet.has(b.nodeB)) {
-      maxVal = Math.max(maxVal, beamCompression(b, nodes) * 1.25);
+    if (sdNodeStamp[b.nodeA] === stamp || sdNodeStamp[b.nodeB] === stamp) {
+      const c = sdBeamComp[i] * 1.25;
+      if (c > maxVal) maxVal = c;
     }
   }
   return maxVal;
@@ -538,6 +733,8 @@ export function evaluateSoftBodyComponentDamage(
     system.componentBaselines = createEmptyBaselines();
   }
   const base = system.componentBaselines;
+  ensureDamageScratch(nodes.length, beams.length);
+  precomputeBeamDeformations(nodes, beams);
   const anatomy = resolveMeshAnatomy(system);
   const {
     perim,
@@ -560,7 +757,14 @@ export function evaluateSoftBodyComponentDamage(
     bPillarL,
     bPillarR,
     cPillarL,
-    cPillarR
+    cPillarR,
+    hoodNodeIds,
+    noseNodeIds,
+    engineBeamIds,
+    coreBeamIds,
+    wsBeamIds,
+    rearHeaderBeamIds,
+    railMidNodes
   } = anatomy;
 
   // --- A. WHEEL CORNERS, SUSPENSION, STEERING DRIFT & WHEEL RUB ---
@@ -630,18 +834,34 @@ export function evaluateSoftBodyComponentDamage(
   // --- C. HOOD, WINDSHIELD, REAR GLASS (from actual frame/glass/hood nodes & beams) ---
   let hoodCrush = 0;
   if (!isTrailer && !isBike) {
-    const hoodNodes = nodes.filter(n => n.group === 'hood');
-    for (const hn of hoodNodes) {
+    for (let k = 0; k < hoodNodeIds.length; k++) {
+      const hn = nodes[hoodNodeIds[k]];
+      if (!hn) continue;
       hoodCrush = Math.max(hoodCrush, finite(hn.plasticStrain) / 1.8);
       if (wsNode) {
         hoodCrush = Math.max(hoodCrush, pairClearanceCollapse(hn, wsNode) * 1.15);
       }
     }
+    // Real-life hood buckling: the hood spans from front core support / nose back to the
+    // windshield cowl hinges; collapsing that span bows the sheet metal upward into a V-fold.
+    if (wsNode && noseNodeIds.length > 0) {
+      let maxHoodSpanCollapse = 0;
+      for (let k = 0; k < noseNodeIds.length; k++) {
+        const nn = nodes[noseNodeIds[k]];
+        if (!nn || finite(nn.plasticStrain) < 0.08) continue;
+        const c = longitudinalClearanceCollapse(nn, wsNode);
+        if (c > maxHoodSpanCollapse) maxHoodSpanCollapse = c;
+      }
+      if (maxHoodSpanCollapse > 0.11) {
+        hoodCrush = Math.max(hoodCrush, (maxHoodSpanCollapse - 0.11) * 2.6);
+      }
+    }
     let brokenHoodLatch = 0;
     let brokenHoodHinge = 0;
-    for (const b of beams) {
+    for (let i = 0; i < beams.length; i++) {
+      const b = beams[i];
       if (b.partTag === 'hood' || b.partTag === 'hood_hinge') {
-        hoodCrush = Math.max(hoodCrush, beamDeformation(b, nodes) * (b.partTag === 'hood_hinge' ? 1.35 : 1.25));
+        hoodCrush = Math.max(hoodCrush, sdBeamDeform[i] * (b.partTag === 'hood_hinge' ? 1.35 : 1.25));
         if (b.broken) {
           if (b.partTag === 'hood') brokenHoodLatch++;
           else brokenHoodHinge++;
@@ -671,10 +891,9 @@ export function evaluateSoftBodyComponentDamage(
     );
     if (aPillarL) windshieldCrush = Math.max(windshieldCrush, pairClearanceCollapse(wsNode, aPillarL) * 1.25);
     if (aPillarR) windshieldCrush = Math.max(windshieldCrush, pairClearanceCollapse(wsNode, aPillarR) * 1.25);
-    for (const b of beams) {
-      if (b.nodeA === wsNode.id || b.nodeB === wsNode.id) {
-        windshieldCrush = Math.max(windshieldCrush, beamDeformation(b, nodes) * 1.25);
-      }
+    for (let k = 0; k < wsBeamIds.length; k++) {
+      const d = sdBeamDeform[wsBeamIds[k]] * 1.25;
+      if (d > windshieldCrush) windshieldCrush = d;
     }
   }
   if (aPillarL && aPillarR) {
@@ -697,10 +916,9 @@ export function evaluateSoftBodyComponentDamage(
     );
     if (cPillarL) rearGlassCrush = Math.max(rearGlassCrush, pairClearanceCollapse(rearHeaderNode, cPillarL) * 1.25);
     if (cPillarR) rearGlassCrush = Math.max(rearGlassCrush, pairClearanceCollapse(rearHeaderNode, cPillarR) * 1.25);
-    for (const b of beams) {
-      if (b.nodeA === rearHeaderNode.id || b.nodeB === rearHeaderNode.id) {
-        rearGlassCrush = Math.max(rearGlassCrush, beamDeformation(b, nodes) * 1.25);
-      }
+    for (let k = 0; k < rearHeaderBeamIds.length; k++) {
+      const d = sdBeamDeform[rearHeaderBeamIds[k]] * 1.25;
+      if (d > rearGlassCrush) rearGlassCrush = d;
     }
   }
   if (cPillarL && cPillarR) {
@@ -826,43 +1044,44 @@ export function evaluateSoftBodyComponentDamage(
       ? engNode
       : coreNode;
 
-  const radSkinIds: number[] = [];
+  const radSkinStamp = nextStamp();
   const radSkinYMax = hasBay ? Math.max(radW * 0.56, bay.bayHalfW * 0.92) : halfW * 0.58;
   const radSkinXCut = hasBay
     ? (radIsRear ? Math.min(-halfL * 0.52, bay.bayX1 + bayLen * 0.22) : Math.max(halfL * 0.52, bay.bayX2 - bayLen * 0.22))
     : (radIsRear ? -halfL * 0.68 : halfL * 0.68);
+  const bumperClearanceFrac = 0.09;
   for (let i = 0; i < perim; i++) {
     const n = nodes[i];
     if (!n) continue;
     const xHit = radIsRear ? n.origX <= radSkinXCut : n.origX >= radSkinXCut;
     const yHit = Math.abs(n.origY) <= radSkinYMax;
-    if (xHit && yHit) radSkinIds.push(i);
-  }
-  const radSkinSet = new Set(radSkinIds);
-  for (const id of radSkinIds) {
-    const sn = nodes[id];
-    const colAnchor = pairClearanceCollapse(sn, radAnchor);
-    const colCore = pairClearanceCollapse(sn, coreNode);
-    const strainNorm = finite(sn.plasticStrain) / 2.2;
+    if (!xHit || !yHit) continue;
+    sdNodeStamp[i] = radSkinStamp;
+    const colAnchor = pairClearanceCollapse(n, radAnchor);
+    const colCore = pairClearanceCollapse(n, coreNode);
+    const strainNorm = finite(n.plasticStrain) / 2.2;
     const plasticGate = clamp(
-      Math.max(finite(sn.plasticStrain), finite(radAnchor?.plasticStrain)) / 0.16,
+      Math.max(finite(n.plasticStrain), finite(radAnchor?.plasticStrain)) / 0.16,
       0,
       1
     );
+    const netAnchor = colAnchor > bumperClearanceFrac ? (colAnchor - bumperClearanceFrac) * 1.25 * plasticGate : 0;
+    const netCore = colCore > bumperClearanceFrac ? (colCore - bumperClearanceFrac) * 1.15 * plasticGate : 0;
     radiatorCrush = Math.max(
       radiatorCrush,
-      colAnchor * 1.15 * plasticGate,
-      colCore * 1.05 * plasticGate,
-      strainNorm * 0.75
+      netAnchor,
+      netCore,
+      strainNorm > 0.14 ? (strainNorm - 0.10) * 0.85 : 0
     );
   }
   for (let i = 0; i < beams.length; i++) {
     const b = beams[i];
-    if (radSkinSet.has(b.nodeA) || radSkinSet.has(b.nodeB)) {
-      const nA = nodes[b.nodeA];
-      const nB = nodes[b.nodeB];
-      if (nA && nB && (b.nodeA >= perim || b.nodeB >= perim || b.partTag === 'front_bumper')) {
-        radiatorCrush = Math.max(radiatorCrush, beamCompression(b, nodes) * 1.05);
+    if (sdNodeStamp[b.nodeA] === radSkinStamp || sdNodeStamp[b.nodeB] === radSkinStamp) {
+      if (b.nodeA >= perim || b.nodeB >= perim || b.partTag === 'front_bumper') {
+        const c = sdBeamComp[i];
+        if (c > 0.08) {
+          radiatorCrush = Math.max(radiatorCrush, (c - 0.08) * 1.18);
+        }
       }
     }
   }
@@ -873,9 +1092,9 @@ export function evaluateSoftBodyComponentDamage(
     const rcL = measureModuleFootprintCrush(nodes, beams, perim, radX, -radW * 0.30, radZoneR * 0.9, radAnchor, bayEngNode, false);
     const rcR = measureModuleFootprintCrush(nodes, beams, perim, radX, radW * 0.30, radZoneR * 0.9, radAnchor, bayEngNode, false);
     const spatialRadCrush = Math.max(rcC, rcL * 0.9, rcR * 0.9);
-    // Narrow tractor bonnets have an inset grille core so wide corner grazes miss the radiator
     const radMask = bay.isNarrowTractorBonnet ? 0.85 : 1.0;
-    radiatorCrush = Math.max(radiatorCrush * radMask, spatialRadCrush * 0.96);
+    const setbackSpatial = spatialRadCrush > 0.14 ? (spatialRadCrush - 0.14) * 1.15 : 0;
+    radiatorCrush = Math.max(radiatorCrush * radMask, setbackSpatial);
 
     // Cooling fan shroud sits directly behind radiator core (`fanX`)
     const fanX = radX - dir * (radThick * 0.95);
@@ -902,20 +1121,19 @@ export function evaluateSoftBodyComponentDamage(
     let mountCount = 0;
     let mountBroken = 0;
     let mountStrainSum = 0;
-    for (let i = 0; i < beams.length; i++) {
+    for (let k = 0; k < engineBeamIds.length; k++) {
+      const i = engineBeamIds[k];
       const b = beams[i];
-      if (b.nodeA === bayEngId || b.nodeB === bayEngId) {
-        const c = beamCompression(b, nodes);
-        const weight = b.type === 'latch' ? 0.45 : (b.partTag === 'engine_mount' ? 1.08 : 1.0);
-        const wc = c * weight;
-        if (wc > maxEngBeamComp) maxEngBeamComp = wc;
-        avgEngBeamComp += wc;
-        engBeamCount++;
-        if (b.partTag === 'engine_mount') {
-          mountCount++;
-          if (b.broken) mountBroken++;
-          mountStrainSum += clamp(b.yieldDist > 0 ? (b.plasticDeform || 0) / b.yieldDist : 0, 0, 1);
-        }
+      const c = sdBeamComp[i];
+      const weight = b.type === 'latch' ? 0.45 : (b.partTag === 'engine_mount' ? 1.08 : 1.0);
+      const wc = c * weight;
+      if (wc > maxEngBeamComp) maxEngBeamComp = wc;
+      avgEngBeamComp += wc;
+      engBeamCount++;
+      if (b.partTag === 'engine_mount') {
+        mountCount++;
+        if (b.broken) mountBroken++;
+        mountStrainSum += clamp(b.yieldDist > 0 ? Math.abs(b.plasticDeform || 0) / b.yieldDist : 0, 0, 1);
       }
     }
     if (engBeamCount > 0) avgEngBeamComp /= engBeamCount;
@@ -1030,17 +1248,16 @@ export function evaluateSoftBodyComponentDamage(
     let avgCoreRailComp = 0;
     let coreRailCount = 0;
     if (!isRearBay || bayEngNode) {
-      for (let i = 0; i < beams.length; i++) {
+      for (let k = 0; k < coreBeamIds.length; k++) {
+        const i = coreBeamIds[k];
         const b = beams[i];
-        if (b.nodeA === coreId || b.nodeB === coreId) {
-          const otherId = b.nodeA === coreId ? b.nodeB : b.nodeA;
-          const otherNode = nodes[otherId];
-          if (isRearBay && otherNode && otherNode.origX > 0) continue;
-          const c = beamCompression(b, nodes);
-          if (c > maxCoreRailComp) maxCoreRailComp = c;
-          avgCoreRailComp += c;
-          coreRailCount++;
-        }
+        const otherId = b.nodeA === coreId ? b.nodeB : b.nodeA;
+        const otherNode = nodes[otherId];
+        if (isRearBay && otherNode && otherNode.origX > 0) continue;
+        const c = sdBeamComp[i];
+        if (c > maxCoreRailComp) maxCoreRailComp = c;
+        avgCoreRailComp += c;
+        coreRailCount++;
       }
       if (coreRailCount > 0) avgCoreRailComp /= coreRailCount;
     }
@@ -1055,15 +1272,14 @@ export function evaluateSoftBodyComponentDamage(
 
     let tunnelRailCrush = 0;
     if (!isRearBay) {
-      for (const n of nodes) {
-        if (n.name === 'Rail mid L' || n.name === 'Rail mid R') {
-          const pGate = clamp(Math.max(finite(n.plasticStrain), finite(coreNode.plasticStrain)) / 0.16, 0, 1);
-          tunnelRailCrush = Math.max(
-            tunnelRailCrush,
-            pairClearanceCollapse(n, coreNode) * 1.15 * pGate,
-            finite(n.plasticStrain) / 2.4
-          );
-        }
+      for (let k = 0; k < railMidNodes.length; k++) {
+        const n = railMidNodes[k];
+        const pGate = clamp(Math.max(finite(n.plasticStrain), finite(coreNode.plasticStrain)) / 0.16, 0, 1);
+        tunnelRailCrush = Math.max(
+          tunnelRailCrush,
+          pairClearanceCollapse(n, coreNode) * 1.15 * pGate,
+          finite(n.plasticStrain) / 2.4
+        );
       }
     }
 
@@ -1600,7 +1816,8 @@ export function measureSoftBodyCabinState(
     bPillarL,
     bPillarR,
     cPillarL,
-    cPillarR
+    cPillarR,
+    cageBeamIds
   } = resolveMeshAnatomy(system);
 
   // Driver seat local position from vehicle's own cabin geometry
@@ -1690,21 +1907,13 @@ export function measureSoftBodyCabinState(
   const rearIntrusion = clamp(Math.max(0, rearRaw - 0.18) * 1.25, 0, 1.5);
 
   // 5. CABIN SAFETY CAGE INTEGRITY (1 = intact, 0 = collapsed)
+  ensureDamageScratch(nodes.length, beams.length);
+  precomputeBeamDeformations(nodes, beams);
   let cageLossSum = 0;
-  let cageBeamCount = 0;
-  for (let i = 0; i < beams.length; i++) {
-    const b = beams[i];
-    const nA = nodes[b.nodeA];
-    const nB = nodes[b.nodeB];
-    if (!nA || !nB) continue;
-    const isCageNode = (n: BeamNode) =>
-      n.group === 'pillar' || n.group === 'windshield' || n.group === 'roof';
-    if (isCageNode(nA) && isCageNode(nB)) {
-      cageLossSum += beamDeformation(b, nodes);
-      cageBeamCount++;
-    }
+  for (let k = 0; k < cageBeamIds.length; k++) {
+    cageLossSum += sdBeamDeform[cageBeamIds[k]];
   }
-  const avgCageLoss = cageBeamCount > 0 ? cageLossSum / cageBeamCount : 0;
+  const avgCageLoss = cageBeamIds.length > 0 ? cageLossSum / cageBeamIds.length : 0;
   const cageIntegrity = isOpenCockpit ? 0.35 : clamp(1.0 - avgCageLoss * 1.65, 0.20, 1.0);
 
   // 6. REMAINING CRUMPLE BUFFER (how much front/rear overhang is still uncrushed)
