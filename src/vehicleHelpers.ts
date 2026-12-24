@@ -1,4 +1,4 @@
-import type { VehicleLampState } from './types';
+import type { AuxLampChannel, VehicleLampState } from './types';
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { 
   CarConfig,
@@ -1475,6 +1475,47 @@ export function isVehicleLampLit(car: Vehicle, fallbackRequest: boolean): boolea
   const now = performance.now();
   const st = car.lampState && now - car.lampState.updatedMs < 500 ? car.lampState : updateVehicleLamps(car, fallbackRequest, now);
   return Math.max(st.left, st.right) >= 0.5;
+}
+
+/**
+ * Advances a tail, brake, reverse, fog or marker circuit. These follow a pedal or a switch,
+ * so only the contact play differs between cars, plus the speed of the bulb itself.
+ */
+export function updateAuxLamp(car: Vehicle, channel: AuxLampChannel, requested: boolean, nowMs: number = performance.now()): number {
+  const lamps = car.auxLamps || (car.auxLamps = {});
+  let st = lamps[channel];
+  if (!st || nowMs - st.updatedMs > 1000) {
+    const p = requested ? 1 : 0;
+    lamps[channel] = { on: requested, requested, requestedMs: nowMs, updatedMs: nowMs, progress: p, level: p };
+    return p;
+  }
+
+  if (requested !== st.requested) {
+    st.requested = requested;
+    st.requestedMs = nowMs;
+  }
+  const trait = vehicleTrait(car, `contact-${channel}`);
+  // Brake pedal switch closes almost at once, gear and dashboard switches have a bit more play
+  const delayMs = channel === 'brake' ? trait * 50 : 20 + trait * 100;
+  if (st.on !== st.requested && nowMs - st.requestedMs >= delayMs) st.on = st.requested;
+
+  const dt = Math.max(0, (nowMs - st.updatedMs) / 1000);
+  st.updatedMs = nowMs;
+
+  const isLed = getVehicleHeadlightConfig(car.type).bulbType === 'led_matrix';
+  const wear = 0.75 + vehicleTrait(car, `wear-${channel}`) * 0.6;
+  const time = (isLed ? (st.on ? 0.015 : 0.03) : (st.on ? 0.2 : 0.25)) * wear;
+  st.progress = st.on ? Math.min(1, st.progress + dt / time) : Math.max(0, st.progress - dt / time);
+  st.level = isLed ? st.progress : st.progress * st.progress * (3 - 2 * st.progress);
+  return st.level;
+}
+
+/** Lens paint counterpart of isVehicleLampLit for the auxiliary circuits. */
+export function isAuxLampLit(car: Vehicle, channel: AuxLampChannel, fallbackRequest: boolean): boolean {
+  const now = performance.now();
+  const st = car.auxLamps?.[channel];
+  const level = st && now - st.updatedMs < 500 ? st.level : updateAuxLamp(car, channel, fallbackRequest, now);
+  return level >= 0.5;
 }
 
 /**

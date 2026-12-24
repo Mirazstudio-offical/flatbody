@@ -1,4 +1,4 @@
-import { isVehicleLampLit } from './vehicleHelpers';
+import { isVehicleLampLit, isAuxLampLit } from './vehicleHelpers';
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
@@ -167,8 +167,8 @@ export function renderMotoIzhJupiter(vCtx: VehicleRenderContext): void {
   // Rectangular Tail Light (Фонарь ФП-246)
   const lightX = rearFenderX - 2.0;
   drawDeformedRect(lightX - 1.2, -2.0, 1.6, 4.0, '#0f172a');
-  drawDeformedRect(lightX - 0.8, -1.6, 1.2, 3.2, car.brakeLightsOn ? '#ef4444' : '#dc2626');
-  if (car.brakeLightsOn) {
+  drawDeformedRect(lightX - 0.8, -1.6, 1.2, 3.2, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#dc2626');
+  if (isAuxLampLit(car, 'brake', !!car.brakeLightsOn)) {
     drawDeformedCircle(lightX, 0, 1.8, '#fef08a');
   }
 
@@ -344,7 +344,7 @@ export function renderMotoUralSidecar(vCtx: VehicleRenderContext): void {
   // Rear Heavy Steel Mudguard with FP-246 Taillight (Глубокое заднее крыло и фонарь)
   drawDeformedRect(-halfL + rc + 0.5, bikeY - 2.6, 5.0, 5.2, baseColor);
   drawDeformedRect(-halfL + rc - 1.5, bikeY - 1.4, 1.6, 2.8, '#0f172a');
-  drawDeformedRect(-halfL + rc - 1.2, bikeY - 1.1, 1.2, 2.2, car.brakeLightsOn ? '#ef4444' : '#dc2626');
+  drawDeformedRect(-halfL + rc - 1.2, bikeY - 1.1, 1.2, 2.2, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#dc2626');
 
   // 5. Front Fork, Handlebars & Big Round Chrome Headlight (Передняя вилка, руль, фара Урала)
   const forkX = halfL * 0.50;
@@ -440,7 +440,7 @@ export function renderMotoUralSidecar(vCtx: VehicleRenderContext): void {
 
   // Sidecar fender combination lamp (Передний белый/оранжевый габарит + задний красный стоп-сигнал)
   drawDeformedRect(scFenderX + scFenderL * 0.38, sidecarY + scW / 2 + 0.4, 1.8, 1.4, '#f59e0b');
-  drawDeformedRect(scFenderX - scFenderL * 0.45, sidecarY + scW / 2 + 0.4, 1.8, 1.4, car.brakeLightsOn ? '#ef4444' : '#dc2626');
+  drawDeformedRect(scFenderX - scFenderL * 0.45, sidecarY + scW / 2 + 0.4, 1.8, 1.4, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#dc2626');
 
   // 4. Rear Trunk Compartment & Full-Size Spare Wheel (Запасное колесо на багажнике коляски)
   const trunkX = scRearX + scL * 0.25;
@@ -568,8 +568,8 @@ export function renderMotoJawa350(vCtx: VehicleRenderContext): void {
   // Integrated Square Tail Light on Ducktail
   const lightX = tailX - tailL / 2 - 0.8;
   drawDeformedRect(lightX - 1.2, -2.0, 1.4, 4.0, '#0f172a');
-  drawDeformedRect(lightX - 0.8, -1.6, 1.0, 3.2, car.brakeLightsOn ? '#ef4444' : '#dc2626');
-  if (car.brakeLightsOn) {
+  drawDeformedRect(lightX - 0.8, -1.6, 1.0, 3.2, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#dc2626');
+  if (isAuxLampLit(car, 'brake', !!car.brakeLightsOn)) {
     drawDeformedCircle(lightX, 0, 1.6, '#fef08a');
   }
 
@@ -693,8 +693,8 @@ export function renderMotoSport(vCtx: VehicleRenderContext): void {
   // Ultra-Slim Vertical LED Taillight Strip (Узкая вертикальная полоска LED стоп-сигнала)
   const lightX = tailX - tailL * 0.35 - 0.5;
   drawDeformedRect(lightX - 1.0, -1.8, 1.2, 3.6, '#0f172a');
-  drawDeformedRect(lightX - 0.6, -1.4, 0.8, 2.8, car.brakeLightsOn ? '#ef4444' : '#dc2626');
-  if (car.brakeLightsOn) {
+  drawDeformedRect(lightX - 0.6, -1.4, 0.8, 2.8, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#dc2626');
+  if (isAuxLampLit(car, 'brake', !!car.brakeLightsOn)) {
     drawDeformedCircle(lightX, 0, 1.8, '#fef08a');
   }
 
@@ -847,8 +847,8 @@ export function renderMotoChopper(vCtx: VehicleRenderContext): void {
   drawDeformedLine(sissyX - 2.5, 0, sissyX, halfW * 0.32, '#f8fafc', 1.8);
 
   // Minimalist LED Stop Light
-  drawDeformedCircle(sissyX - 2.0, 0, 1.2, car.brakeLightsOn ? '#ef4444' : '#dc2626');
-  if (car.brakeLightsOn) {
+  drawDeformedCircle(sissyX - 2.0, 0, 1.2, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#dc2626');
+  if (isAuxLampLit(car, 'brake', !!car.brakeLightsOn)) {
     drawDeformedCircle(sissyX - 2.0, 0, 0.6, '#fef08a');
   }
 
@@ -963,7 +963,7 @@ export function renderMopedSoviet(vCtx: VehicleRenderContext): void {
   // Rear Small Mudguard Fender & Red Round Taillight (Фонарик ФП-226)
   const rearFenderX = -halfL + rc + 0.8;
   drawDeformedRect(rearFenderX - 2.0, -halfW * 0.22, 3.5, halfW * 0.44, mopedColor);
-  drawDeformedCircle(rearFenderX - 1.2, 0, 1.0, car.brakeLightsOn ? '#ef4444' : '#dc2626');
+  drawDeformedCircle(rearFenderX - 1.2, 0, 1.0, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#dc2626');
 
   // 6. High Tubular Handlebars with Crossbar, Speedometer & Chrome Headlight (Руль с перемычкой и фара)
   const forkX = halfL * 0.45;

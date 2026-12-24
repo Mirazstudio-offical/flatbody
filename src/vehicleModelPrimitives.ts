@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { Vehicle } from './types';
-import { isVehicleLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { isVehicleLampLit, isAuxLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 
 export type Pt = [number, number];
 export type DeformFn = (x: number, y: number) => [number, number];
@@ -119,9 +119,9 @@ export function getLiveOpticsState(car: Vehicle): LiveOpticsState {
   const positionOn = isTrailer
     ? !!(plugConnected && (car.positionLightsOn || car.headlightsOn))
     : !!(car.positionLightsOn || headlightsOn);
-  const braking = isTrailer ? !!(plugConnected && car.brakeLightsOn) : !!car.brakeLightsOn;
-  const reversing = isTrailer ? !!(plugConnected && isVehicleReverseGearActive(car)) : isVehicleReverseGearActive(car);
-  const rearFogOn = isTrailer ? !!(plugConnected && car.rearFogLightsOn) : !!car.rearFogLightsOn;
+  const braking = isAuxLampLit(car, 'brake', isTrailer ? !!(plugConnected && car.brakeLightsOn) : !!car.brakeLightsOn);
+  const reversing = isAuxLampLit(car, 'reverse', isTrailer ? !!(plugConnected && isVehicleReverseGearActive(car)) : isVehicleReverseGearActive(car));
+  const rearFogOn = isAuxLampLit(car, 'rearFog', isTrailer ? !!(plugConnected && car.rearFogLightsOn) : !!car.rearFogLightsOn);
 
   let leftTurn = 0;
   let rightTurn = 0;
@@ -139,7 +139,7 @@ export function getLiveOpticsState(car: Vehicle): LiveOpticsState {
     headlightsOn,
     highBeam,
     positionOn,
-    frontFogOn: !!car.frontFogLightsOn,
+    frontFogOn: isAuxLampLit(car, 'frontFog', !!car.frontFogLightsOn),
     rearFogOn,
     braking,
     reversing,

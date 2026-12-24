@@ -2,7 +2,7 @@
 import type { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
 import { ensureExcavatorState, getExcavatorGeometry, EK12_EXHAUST_LOCAL } from './excavatorSystem';
-import { isVehicleLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { isVehicleLampLit, isAuxLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 import { getCurrentSunShadowState } from './shadowSystem';
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -121,11 +121,11 @@ export function renderExcavatorEK12(vCtx: VehicleRenderContext): void {
   const isEngineRunning = !!car.engineState?.engineRunning;
   const hasHeadlightsOn = isVehicleLampLit(car, !!car.headlightsOn);
   const isIgnitionOn = !!(isEngineRunning || car.engineState?.ignition || car.positionLightsOn || hasHeadlightsOn);
-  const isBraking = !!car.brakeLightsOn;
-  const isReversing = isVehicleReverseGearActive(car);
+  const isBraking = isAuxLampLit(car, 'brake', !!car.brakeLightsOn);
+  const isReversing = isAuxLampLit(car, 'reverse', isVehicleReverseGearActive(car));
   const isTailOn = !!(hasHeadlightsOn || car.positionLightsOn);
   const isRearFogOn = !!(car.rearFogLightsOn && (hasHeadlightsOn || isTailOn));
-  const isFrontFogOn = !!car.frontFogLightsOn;
+  const isFrontFogOn = isAuxLampLit(car, 'frontFog', !!car.frontFogLightsOn);
   const turnDyn = getVehicleTurnSignalDynamicState(car);
   const leftTurnLit = turnDyn.intensity > 0.1 && (car.turnSignal === 'left' || car.turnSignal === 'hazard');
   const rightTurnLit = turnDyn.intensity > 0.1 && (car.turnSignal === 'right' || car.turnSignal === 'hazard');

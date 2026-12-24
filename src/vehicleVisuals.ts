@@ -2,7 +2,7 @@
 import { getLegs, BEAM_REACH_PX } from './craneOutriggers';
 import { isPtoOn } from './ptoSystem';
 import { Vehicle } from './types';
-import { isVehicleReverseGearActive, getVehicleOpticsMounts } from './vehicleHelpers';
+import { isAuxLampLit, isVehicleReverseGearActive, getVehicleOpticsMounts } from './vehicleHelpers';
 import {
   resolveVehicleTruckFrameAndBody,
   getTruckFrameAxlePositions,
@@ -803,8 +803,8 @@ export function renderTruckBareFrame(
 
   // Realistic Platform-Specific Rear Tail Lights & Underrun Bars:
   const isTailOn = car.headlightsOn || car.positionLightsOn;
-  const isBraking = car.brakeLightsOn;
-  const isReversing = isVehicleReverseGearActive(car);
+  const isBraking = isAuxLampLit(car, 'brake', !!car.brakeLightsOn);
+  const isReversing = isAuxLampLit(car, 'reverse', isVehicleReverseGearActive(car));
   const redLight = isBraking ? '#ef4444' : isTailOn ? '#dc2626' : '#7f1d1d';
   const amberLight = '#f59e0b';
   const reverseLight = isReversing ? '#f8fafc' : '#475569';
@@ -4415,7 +4415,7 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     drawDeformedRect(cabinX - cabinL * 0.44, -cabinW * 0.38, cabinL * 0.42, cabinW * 0.76, 'rgba(15, 23, 42, 0.75)');
 
     // Rear connected OLED taillight lightbar
-    drawDeformedLine(-halfL + rc + 0.5, -halfW * 0.75, -halfL + rc + 0.5, halfW * 0.75, car.brakeLightsOn ? '#ef4444' : '#991b1b', 1.8);
+    drawDeformedLine(-halfL + rc + 0.5, -halfW * 0.75, -halfL + rc + 0.5, halfW * 0.75, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#991b1b', 1.8);
 
     // Quad rectangular chrome exhaust tips
     drawDeformedRect(-halfL + rc - 1.4, -halfW * 0.70, 1.8, 3.8, '#cbd5e1');
@@ -4845,8 +4845,8 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
 
     // 5. Rear Cargo Step Bumper & Dual Vertical Taillight Columns
     drawDeformedRect(-halfL + rc - 1.8, -halfW * 0.55, 1.8, halfW * 1.10, '#1e293b'); // Step tread
-    drawDeformedRect(-halfL + rc + 0.2, -halfW * 0.82, 1.6, 6.0, car.brakeLightsOn ? '#ef4444' : '#991b1b');
-    drawDeformedRect(-halfL + rc + 0.2, halfW * 0.82 - 6.0, 1.6, 6.0, car.brakeLightsOn ? '#ef4444' : '#991b1b');
+    drawDeformedRect(-halfL + rc + 0.2, -halfW * 0.82, 1.6, 6.0, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#991b1b');
+    drawDeformedRect(-halfL + rc + 0.2, halfW * 0.82 - 6.0, 1.6, 6.0, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#991b1b');
   } else if (car.type === 'van_camper') {
     // Adventure Campervan / Expedition Motorhome (RV)
     // 1. Front Cab Styling & Aerodynamic Mirrors
@@ -4893,8 +4893,8 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
 
     // 5. Camper Rear Step Bumper & Tow Hitch
     drawDeformedRect(-halfL + rc - 1.5, -halfW * 0.85, 1.6, halfW * 1.70, '#1e293b');
-    drawDeformedRect(-halfL + rc + 0.2, -halfW * 0.82, 1.6, 5.0, car.brakeLightsOn ? '#ef4444' : '#991b1b');
-    drawDeformedRect(-halfL + rc + 0.2, halfW * 0.82 - 5.0, 1.6, 5.0, car.brakeLightsOn ? '#ef4444' : '#991b1b');
+    drawDeformedRect(-halfL + rc + 0.2, -halfW * 0.82, 1.6, 5.0, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#991b1b');
+    drawDeformedRect(-halfL + rc + 0.2, halfW * 0.82 - 5.0, 1.6, 5.0, isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#991b1b');
     drawDeformedRect(-halfL + rc - 3.0, -1.2, 1.8, 2.4, '#0f172a'); // Trailer hitch
     drawDeformedCircle(-halfL + rc - 3.0, 0, 1.0, '#cbd5e1');
 
@@ -5834,7 +5834,7 @@ export function renderSpecializedVehicleAttachments(vCtx: VehicleRenderContext):
     const tblX = car.length * tbl.xFrac + rc * 0.7;
     const tblY = car.width * tbl.yFrac;
     const halfWidth = tbl.width / 2;
-    const col = car.brakeLightsOn ? '#ef4444' : '#7f1d1d';
+    const col = isAuxLampLit(car, 'brake', !!car.brakeLightsOn) ? '#ef4444' : '#7f1d1d';
     drawDeformedLine(tblX, tblY - halfWidth, tblX, tblY + halfWidth, col, tbl.height);
   }
 }

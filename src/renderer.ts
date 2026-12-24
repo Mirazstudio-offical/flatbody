@@ -31,7 +31,7 @@ import {
 
 type Road = RoadSegment;
 import { hasFlatbodyStatics } from './worldBounds';
-import { getDriverNightThreshold, isVehicleLampLit, updateVehicleLamps, isVehicleReverseGearActive, 
+import { updateAuxLamp, isAuxLampLit, getDriverNightThreshold, isVehicleLampLit, updateVehicleLamps, isVehicleReverseGearActive, 
   CAR_CONFIGS, 
   canVehicleHaveHitch, 
   PX_S_TO_SPEED_KMH, 
@@ -730,6 +730,15 @@ export class GameRenderer {
    * Draws an oriented elliptical radial gradient whose alpha reaches exact 0.0 at the unit-circle rim,
    * eliminating the hard capsule boundary caused by clipping a circular gradient inside ctx.ellipse.
    */
+  /** Runs lamp drawing dimmed to the current optical output of its circuit. */
+  private withLampLevel(level: number, contexts: CanvasRenderingContext2D[], draw: () => void): void {
+    if (level <= 0.01) return;
+    const previous = contexts.map(c => c.globalAlpha);
+    contexts.forEach(c => { c.globalAlpha *= level; });
+    draw();
+    contexts.forEach((c, i) => { c.globalAlpha = previous[i]; });
+  }
+
   private drawEllipticalRadialGlow(
     ctx: CanvasRenderingContext2D,
     cx: number,
@@ -13783,7 +13792,7 @@ export class GameRenderer {
       }
 
       // 7b. Front Fog Lights (ПТФ передние - в нижних нишах переднего бампера)
-      if (car.frontFogLightsOn && !isTrailer && !isRoadMachinery(car.type)) {
+      if (isAuxLampLit(car, 'frontFog', !!car.frontFogLightsOn) && !isTrailer && !isRoadMachinery(car.type)) {
         const fogW = 2.4;
         const fogD = 1.2;
         const drawFrontFogLamp = (baseFx: number, baseFy: number, broken: boolean) => {
@@ -13819,8 +13828,8 @@ export class GameRenderer {
       }
 
       // 8. Authentic Automotive Rear Light Clusters (Габариты, Стоп-сигналы, Задний ход, Задние ПТФ)
-      const isReversing = isVehicleReverseGearActive(car);
-      const isBraking = !!car.brakeLightsOn;
+      const isReversing = isAuxLampLit(car, 'reverse', isVehicleReverseGearActive(car));
+      const isBraking = isAuxLampLit(car, 'brake', !!car.brakeLightsOn);
       let hasTaillightsActive = false;
       if (isTrailer) {
         const towedVeh = vehicles.find(v => v.id === car.towedById || v.trailerId === car.id);
@@ -13832,8 +13841,8 @@ export class GameRenderer {
       } else {
         hasTaillightsActive = !!(car.positionLightsOn || hasHeadlightsOn) && !car.isParked;
       }
-      const isNightRunning = hasTaillightsActive;
-      const isRearFogActive = !!car.rearFogLightsOn && (hasHeadlightsOn || isNightRunning);
+      const isNightRunning = isAuxLampLit(car, 'tail', hasTaillightsActive);
+      const isRearFogActive = isAuxLampLit(car, 'rearFog', !!car.rearFogLightsOn) && (hasHeadlightsOn || isNightRunning);
 
       let [rearLeftX, rearLeftY] = deform(car.length * optics.taillightLeft.xFrac, car.width * optics.taillightLeft.yFrac);
       let [rearRightX, rearRightY] = deform(car.length * optics.taillightRight.xFrac, car.width * optics.taillightRight.yFrac);
@@ -16842,6 +16851,13 @@ export class GameRenderer {
       return (timeHour >= sunsetHour || timeHour < sunriseHour);
     };
 
+    const getAuxLampLevels = (car: Vehicle, reversing: boolean, tail: boolean) => ({
+      brake: updateAuxLamp(car, 'brake', !!car.brakeLightsOn, lampClockMs),
+      reverse: updateAuxLamp(car, 'reverse', reversing, lampClockMs),
+      tail: updateAuxLamp(car, 'tail', tail, lampClockMs),
+      rearFog: updateAuxLamp(car, 'rearFog', !!car.rearFogLightsOn, lampClockMs),
+      frontFog: updateAuxLamp(car, 'frontFog', !!car.frontFogLightsOn, lampClockMs)
+    });
     const getVehicleLamps = (car: Vehicle) => updateVehicleLamps(car, !!wantsVehicleHeadlights(car), lampClockMs);
     const getVehicleHeadlightOn = (car: Vehicle) => {
       if (car.type.startsWith('trailer_') || car.isTrailer) return false;
@@ -17153,7 +17169,8 @@ export class GameRenderer {
           car.turnSignal = 'none';
         }
 
-        const trailerLightsActive = car.headlightsOn || car.positionLightsOn || car.brakeLightsOn || car.isReversing || (car.turnSignal && car.turnSignal !== 'none');
+        const aux = getAuxLampLevels(car, !!car.isReversing, !!((car.positionLightsOn || car.headlightsOn) && car.type !== 'trailer_barrel'));
+        const trailerLightsActive = car.headlightsOn || car.positionLightsOn || car.brakeLightsOn || car.isReversing || (car.turnSignal && car.turnSignal !== 'none') || Math.max(aux.brake, aux.reverse, aux.tail) > 0.01;
         if (!trailerLightsActive) continue;
 
         const cutTrailerLight = (
@@ -17209,15 +17226,18 @@ export class GameRenderer {
         const hasTrailerRunningLights = (car.positionLightsOn || car.headlightsOn) && (car.type !== 'trailer_barrel');
 
         // Reversing lights cutout & white wash
-        if (car.isReversing && hasRev) {
-          cutTrailerLight(rLeftLX, rLeftLY, 28, 0.82, [236, 246, 255], 0.56);
-          cutTrailerLight(rRightLX, rRightLY, 28, 0.82, [236, 246, 255], 0.56);
-        }
-        if (car.brakeLightsOn) {
+        this.withLampLevel(aux.reverse, [lCtx, cCtx], () => {
+          if (hasRev) {
+            cutTrailerLight(rLeftLX, rLeftLY, 28, 0.82, [236, 246, 255], 0.56);
+            cutTrailerLight(rRightLX, rRightLY, 28, 0.82, [236, 246, 255], 0.56);
+          }
+        });
+        this.withLampLevel(aux.brake, [lCtx, cCtx], () => {
           // Brake lights cutout & crimson wash
           cutTrailerLight(rLeftLX, rLeftLY, 30, 0.85, [255, 36, 32], 0.62);
           cutTrailerLight(rRightLX, rRightLY, 30, 0.85, [255, 36, 32], 0.62);
-        } else if (!car.isReversing && hasTrailerRunningLights) {
+        });
+        this.withLampLevel(aux.tail * (1 - aux.brake) * (1 - aux.reverse), [lCtx, cCtx], () => {
           // Running tail lights
           cutTrailerLight(rLeftLX, rLeftLY, 12, 0.50, [228, 28, 28], 0.45);
           cutTrailerLight(rRightLX, rRightLY, 12, 0.50, [228, 28, 28], 0.45);
@@ -17226,7 +17246,7 @@ export class GameRenderer {
             cutTrailerLight(smx, -halfW - 1.2, 7, 0.35, [255, 168, 24], 0.48);
             cutTrailerLight(smx, halfW + 1.2, 7, 0.35, [255, 168, 24], 0.48);
           }
-        }
+        });
 
         // Turn signal cutouts & amber wash
         if (car.turnSignal && car.turnSignal !== 'none') {
@@ -17291,6 +17311,8 @@ export class GameRenderer {
       const lampsGlow = Math.max(lamps.left, lamps.right) > 0.01;
       const hasPositionLightsOn = !!(car.positionLightsOn || hasHeadlightsOn);
       const isIgnitionOn = !!(car.engineState?.engineRunning || car.engineState?.ignition || car.positionLightsOn || hasHeadlightsOn);
+
+      const aux = getAuxLampLevels(car, isVehicleReverseGearActive(car), hasPositionLightsOn);
 
       // Independent Dual-Beam Optical System with Physical 2D IES Angular Falloff (Hotspot + Corona + Wide Spill)
       // EK-12 has no chassis headlamps: its road/work lights sit on the revolving cab roof (see the
@@ -17381,31 +17403,33 @@ export class GameRenderer {
       }
 
       // Front Fog Lights (ПТФ передние - selective yellow contrast)
-      if (car.frontFogLightsOn && !isExcavatorVehicle(car)) {
-        const fogLeftLX = car.length * (optics.fogLightLeft?.xFrac ?? 0.48) - fc;
-        const fogLeftLY = car.width * (optics.fogLightLeft?.yFrac ?? -0.31);
-        const fogRightLX = car.length * (optics.fogLightRight?.xFrac ?? 0.48) - fc;
-        const fogRightLY = car.width * (optics.fogLightRight?.yFrac ?? 0.31);
-
-        const cutFogBeam = (lxOffset: number, lyOffset: number, broken: boolean) => {
-          if (broken) return;
-          const lx = car.x + cosA * lxOffset - sinA * lyOffset;
-          const ly = car.y + sinA * lxOffset + cosA * lyOffset;
-          const fogSpreadMult = 1.0 + 0.20 * weights.fog;
-          const fogBeamLen = 165 * (1.0 - 0.25 * weights.fog);
-          const fogHalfW = 148 * fogSpreadMult;
-
-          drawOpticalBeamCutout(lCtx, 'fog_lamp', lx, ly, car.angle, fogBeamLen, fogHalfW, 0.84);
-          drawOpticalBeamColor(cCtx, 'fog_lamp', lx, ly, car.angle, fogBeamLen, fogHalfW, 0.52, [255, 224, 118], [255, 196, 58]);
-        };
-
-        if (isSoloMoto) {
-          cutFogBeam(fogLeftLX, 0, dmg.leftHeadlightBroken);
-        } else {
-          cutFogBeam(fogLeftLX, fogLeftLY, dmg.leftHeadlightBroken);
-          cutFogBeam(fogRightLX, fogRightLY, dmg.rightHeadlightBroken);
+      this.withLampLevel(aux.frontFog, [lCtx, cCtx], () => {
+        if (!isExcavatorVehicle(car)) {
+          const fogLeftLX = car.length * (optics.fogLightLeft?.xFrac ?? 0.48) - fc;
+          const fogLeftLY = car.width * (optics.fogLightLeft?.yFrac ?? -0.31);
+          const fogRightLX = car.length * (optics.fogLightRight?.xFrac ?? 0.48) - fc;
+          const fogRightLY = car.width * (optics.fogLightRight?.yFrac ?? 0.31);
+  
+          const cutFogBeam = (lxOffset: number, lyOffset: number, broken: boolean) => {
+            if (broken) return;
+            const lx = car.x + cosA * lxOffset - sinA * lyOffset;
+            const ly = car.y + sinA * lxOffset + cosA * lyOffset;
+            const fogSpreadMult = 1.0 + 0.20 * weights.fog;
+            const fogBeamLen = 165 * (1.0 - 0.25 * weights.fog);
+            const fogHalfW = 148 * fogSpreadMult;
+  
+            drawOpticalBeamCutout(lCtx, 'fog_lamp', lx, ly, car.angle, fogBeamLen, fogHalfW, 0.84);
+            drawOpticalBeamColor(cCtx, 'fog_lamp', lx, ly, car.angle, fogBeamLen, fogHalfW, 0.52, [255, 224, 118], [255, 196, 58]);
+          };
+  
+          if (isSoloMoto) {
+            cutFogBeam(fogLeftLX, 0, dmg.leftHeadlightBroken);
+          } else {
+            cutFogBeam(fogLeftLX, fogLeftLY, dmg.leftHeadlightBroken);
+            cutFogBeam(fogRightLX, fogRightLY, dmg.rightHeadlightBroken);
+          }
         }
-      }
+      });
 
       // Rear Vehicle Lighting Cutouts & True Spectral Radiance
       const rc = Math.min(12, dmg.rearCrumple || 0);
@@ -17510,7 +17534,7 @@ export class GameRenderer {
         }
 
         // Front turret-mounted fog lamps (directed along rotating upper platform)
-        if (car.frontFogLightsOn) {
+        this.withLampLevel(aux.frontFog, [lCtx, cCtx], () => {
           const fogBeamLen = 135 * (1.0 - 0.25 * weights.fog);
           const fogSpread = 84 * (1.0 + 0.20 * weights.fog);
           if (!dmg.leftHeadlightBroken) {
@@ -17519,24 +17543,25 @@ export class GameRenderer {
           if (!dmg.rightHeadlightBroken) {
             cutExCone(exA.frontRightTurn.x, exA.frontRightTurn.y, exA.angle, fogBeamLen, fogSpread, 0.80, [255, 214, 96], 0.52);
           }
-        }
+        });
 
         // Rear counterweight fog, reverse, brake & tail lights
-        if (car.rearFogLightsOn) {
+        this.withLampLevel(aux.rearFog, [lCtx, cCtx], () => {
           cutExRadial(exA.rearLeftLamp.x, exA.rearLeftLamp.y, 22, 0.85, [255, 28, 28], 0.65);
           cutExRadial(exA.rearRightLamp.x, exA.rearRightLamp.y, 22, 0.85, [255, 28, 28], 0.65);
-        }
-        if (isReversing) {
+        });
+        this.withLampLevel(aux.reverse, [lCtx, cCtx], () => {
           cutExCone(exA.rearLeftLamp.x, exA.rearLeftLamp.y, exA.rearAngle, 52, 36, 0.75, [236, 246, 255], 0.55);
           cutExCone(exA.rearRightLamp.x, exA.rearRightLamp.y, exA.rearAngle, 52, 36, 0.75, [236, 246, 255], 0.55);
-        }
-        if (isBraking) {
+        });
+        this.withLampLevel(aux.brake, [lCtx, cCtx], () => {
           cutExCone(exA.rearLeftLamp.x, exA.rearLeftLamp.y, exA.rearAngle, 44, 32, 0.80, [255, 34, 30], 0.66);
           cutExCone(exA.rearRightLamp.x, exA.rearRightLamp.y, exA.rearAngle, 44, 32, 0.80, [255, 34, 30], 0.66);
-        } else if (!isReversing && hasPositionLightsOn) {
+        });
+        this.withLampLevel(aux.tail * (1 - aux.brake) * (1 - aux.reverse), [lCtx, cCtx], () => {
           cutExRadial(exA.rearLeftLamp.x, exA.rearLeftLamp.y, 10, 0.45, [228, 28, 28], 0.48);
           cutExRadial(exA.rearRightLamp.x, exA.rearRightLamp.y, 10, 0.45, [228, 28, 28], 0.48);
-        }
+        });
 
         // Turret-mounted front & counterweight turn signal amber glow
         if (car.turnSignal !== 'none') {
@@ -17556,12 +17581,12 @@ export class GameRenderer {
         }
       } else {
         // Rear Fog Lights (ECE R38 crimson warning lamp)
-        if (car.rearFogLightsOn) {
+        this.withLampLevel(aux.rearFog, [lCtx, cCtx], () => {
           cutSmoothRearLight(rearLeftLX, rearLeftLY, 22, 0.85, [255, 28, 28], 0.65);
           if (!isSoloMoto) cutSmoothRearLight(rearRightLX, rearRightLY, 22, 0.85, [255, 28, 28], 0.65);
-        }
+        });
 
-        if (isReversing) {
+        this.withLampLevel(aux.reverse, [lCtx, cCtx], () => {
           cutRearBeamCone(rearLeftLX, rearLeftLY, 52, 36, 0.75, [236, 246, 255], 0.55);
           cutRearBeamCone(rearRightLX, rearRightLY, 52, 36, 0.75, [236, 246, 255], 0.55);
           if (tAnchors) {
@@ -17570,8 +17595,8 @@ export class GameRenderer {
               cutRearBeamCone(tAnchors.cabRearFloodRight.x, tAnchors.cabRearFloodRight.y, 58, 42, 0.75, [255, 238, 175], 0.56);
             }
           }
-        }
-        if (isBraking) {
+        });
+        this.withLampLevel(aux.brake, [lCtx, cCtx], () => {
           cutRearBeamCone(rearLeftLX, rearLeftLY, 44, 32, 0.80, [255, 34, 30], 0.66);
           if (!isSoloMoto) cutRearBeamCone(rearRightLX, rearRightLY, 44, 32, 0.80, [255, 34, 30], 0.66);
           if (optics.thirdBrakeLight?.enabled) {
@@ -17579,10 +17604,11 @@ export class GameRenderer {
             const tblLY = car.width * optics.thirdBrakeLight.yFrac;
             cutSmoothRearLight(tblLX, tblLY, 16, 0.65, [255, 34, 30], 0.58);
           }
-        } else if (!isReversing && hasPositionLightsOn) {
+        });
+        this.withLampLevel(aux.tail * (1 - aux.brake) * (1 - aux.reverse), [lCtx, cCtx], () => {
           cutSmoothRearLight(rearLeftLX, rearLeftLY, 10, 0.45, [228, 28, 28], 0.48);
           cutSmoothRearLight(rearRightLX, rearRightLY, 10, 0.45, [228, 28, 28], 0.48);
-        }
+        });
 
         // Turn signal cutouts & amber glow
         if (car.turnSignal !== 'none') {
@@ -17605,22 +17631,25 @@ export class GameRenderer {
       }
 
       // Road Train Marker Lights Lightmap Cutout & Amber Roof Tint
-      if (hasRoadTrainLights(car) && car.roadTrainLightsOn !== false && isIgnitionOn) {
-        let mRoofX = halfL * 0.35;
-        if (tAnchors) {
-          mRoofX = tAnchors.roadTrainX;
-        } else if (car.type === 'truck_semi') {
-          mRoofX = halfL * 0.52 + (halfL * 0.48 * 0.70) / 2 - 1.2;
-        } else if (car.type.startsWith('truck_')) {
-          mRoofX = halfL * 0.08 + (halfL * 0.42 * 0.65) / 2 - 1.2;
-        } else if (car.type === 'bus' || car.type === 'bus_minibus' || car.type === 'delivery_truck') {
-          mRoofX = halfL * 0.05 + (halfL * 0.85 * 0.82) / 2 - 1.2;
-        }
-        const mWorldX = car.x + cosA * mRoofX;
-        const mWorldY = car.y + sinA * mRoofX;
-        const trainCutRadius = 24 * fogFactor;
-        this.drawRadialCutout(lCtx, mWorldX, mWorldY, trainCutRadius, 0.65, 'std');
-        this.drawRadialColorGlow(cCtx, mWorldX, mWorldY, trainCutRadius, [255, 174, 42], 0.38, 'soft', [255, 152, 18]);
+      if (hasRoadTrainLights(car)) {
+        const marker = updateAuxLamp(car, 'marker', car.roadTrainLightsOn !== false && isIgnitionOn, lampClockMs);
+        this.withLampLevel(marker, [lCtx, cCtx], () => {
+          let mRoofX = halfL * 0.35;
+          if (tAnchors) {
+            mRoofX = tAnchors.roadTrainX;
+          } else if (car.type === 'truck_semi') {
+            mRoofX = halfL * 0.52 + (halfL * 0.48 * 0.70) / 2 - 1.2;
+          } else if (car.type.startsWith('truck_')) {
+            mRoofX = halfL * 0.08 + (halfL * 0.42 * 0.65) / 2 - 1.2;
+          } else if (car.type === 'bus' || car.type === 'bus_minibus' || car.type === 'delivery_truck') {
+            mRoofX = halfL * 0.05 + (halfL * 0.85 * 0.82) / 2 - 1.2;
+          }
+          const mWorldX = car.x + cosA * mRoofX;
+          const mWorldY = car.y + sinA * mRoofX;
+          const trainCutRadius = 24 * fogFactor;
+          this.drawRadialCutout(lCtx, mWorldX, mWorldY, trainCutRadius, 0.65, 'std');
+          this.drawRadialColorGlow(cCtx, mWorldX, mWorldY, trainCutRadius, [255, 174, 42], 0.38, 'soft', [255, 152, 18]);
+        });
       }
     }
 
@@ -18092,7 +18121,8 @@ export class GameRenderer {
       const isTrailer = car.type.startsWith('trailer_') || car.isTrailer || car.type === 'trailer_barrel' || car.type === 'trailer_flatbed_2axle';
 
       if (isTrailer) {
-        const trailerLightsActive = car.headlightsOn || car.positionLightsOn || car.brakeLightsOn || car.isReversing || (car.turnSignal && car.turnSignal !== 'none');
+        const aux = getAuxLampLevels(car, !!car.isReversing, !!((car.positionLightsOn || car.headlightsOn) && car.type !== 'trailer_barrel'));
+        const trailerLightsActive = car.headlightsOn || car.positionLightsOn || car.brakeLightsOn || car.isReversing || (car.turnSignal && car.turnSignal !== 'none') || Math.max(aux.brake, aux.reverse, aux.tail) > 0.01;
         if (!trailerLightsActive && nightAlpha <= 0.05) continue;
 
         const drawTrailerRearEmitter = (lxOffset: number, lyOffset: number, lensRadius: number, color: string) => {
@@ -18156,21 +18186,24 @@ export class GameRenderer {
 
         const hasTrailerRunningLights = (car.positionLightsOn || car.headlightsOn) && (car.type !== 'trailer_barrel');
 
-        if (car.isReversing && hasRev) {
-          drawTrailerRearEmitter(rLeftLX, rLeftLY, 3.2, 'rgba(240, 248, 255, 0.70)');
-          drawTrailerRearEmitter(rRightLX, rRightLY, 3.2, 'rgba(240, 248, 255, 0.70)');
-        }
-        if (car.brakeLightsOn) {
+        this.withLampLevel(aux.reverse, [ctx], () => {
+          if (hasRev) {
+            drawTrailerRearEmitter(rLeftLX, rLeftLY, 3.2, 'rgba(240, 248, 255, 0.70)');
+            drawTrailerRearEmitter(rRightLX, rRightLY, 3.2, 'rgba(240, 248, 255, 0.70)');
+          }
+        });
+        this.withLampLevel(aux.brake, [ctx], () => {
           drawTrailerRearEmitter(rLeftLX, rLeftLY, 3.8, 'rgba(255, 36, 32, 0.80)');
           drawTrailerRearEmitter(rRightLX, rRightLY, 3.8, 'rgba(255, 36, 32, 0.80)');
-        } else if (!car.isReversing && hasTrailerRunningLights) {
+        });
+        this.withLampLevel(aux.tail * (1 - aux.brake) * (1 - aux.reverse), [ctx], () => {
           drawTrailerRearEmitter(rLeftLX, rLeftLY, 2.6, 'rgba(225, 25, 25, 0.50)');
           drawTrailerRearEmitter(rRightLX, rRightLY, 2.6, 'rgba(225, 25, 25, 0.50)');
           for (const smx of sideMarkerXs) {
             drawTrailerSideMarker(smx, -halfW - 0.2);
             drawTrailerSideMarker(smx, halfW + 0.2);
           }
-        }
+        });
 
         if (car.turnSignal && car.turnSignal !== 'none') {
           const signalState = getVehicleTurnSignalDynamicState(car);
@@ -18626,6 +18659,7 @@ export class GameRenderer {
 
       const isReversing = isVehicleReverseGearActive(car);
       const isBraking = !!car.brakeLightsOn;
+      const aux = getAuxLampLevels(car, isReversing, hasPositionLightsOn);
 
       if (isExcavatorVehicle(car)) {
         // EK-12 additive lens emitters strictly on rotating upper platform & counterweight
@@ -18713,7 +18747,7 @@ export class GameRenderer {
           ctx.restore();
         };
 
-        if (car.frontFogLightsOn) {
+        this.withLampLevel(aux.frontFog, [ctx], () => {
           const drawExFogAdd = (pt: { x: number; y: number }, broken: boolean) => {
             if (broken) return;
             const lensPip = ctx.createRadialGradient(pt.x, pt.y, 0.2, pt.x, pt.y, 2.6);
@@ -18741,23 +18775,24 @@ export class GameRenderer {
           };
           drawExFogAdd(exA.frontLeftTurn, dmg.leftHeadlightBroken);
           drawExFogAdd(exA.frontRightTurn, dmg.rightHeadlightBroken);
-        }
+        });
 
-        if (car.rearFogLightsOn) {
+        this.withLampLevel(aux.rearFog, [ctx], () => {
           drawExRearAdd(exA.rearLeftLamp, 4.0, 255, 20, 20, 0.90, true);
           drawExRearAdd(exA.rearRightLamp, 4.0, 255, 20, 20, 0.90, true);
-        }
-        if (isReversing) {
+        });
+        this.withLampLevel(aux.reverse, [ctx], () => {
           drawExRearAdd(exA.rearLeftLamp, 3.2, 240, 248, 255, 0.72);
           drawExRearAdd(exA.rearRightLamp, 3.2, 240, 248, 255, 0.72);
-        }
-        if (isBraking) {
+        });
+        this.withLampLevel(aux.brake, [ctx], () => {
           drawExRearAdd(exA.rearLeftLamp, 3.8, 255, 34, 30, 0.82);
           drawExRearAdd(exA.rearRightLamp, 3.8, 255, 34, 30, 0.82);
-        } else if (!isReversing && hasPositionLightsOn) {
+        });
+        this.withLampLevel(aux.tail * (1 - aux.brake) * (1 - aux.reverse), [ctx], () => {
           drawExRearAdd(exA.rearLeftLamp, 2.8, 220, 20, 20, 0.45);
           drawExRearAdd(exA.rearRightLamp, 2.8, 220, 20, 20, 0.45);
-        }
+        });
 
         if (car.turnSignal !== 'none') {
           const signalState = getVehicleTurnSignalDynamicState(car);
@@ -18776,7 +18811,7 @@ export class GameRenderer {
         }
       } else {
         // Front Fog Lights (ПТФ передние) Fog Scattering Only
-        if (car.frontFogLightsOn) {
+        this.withLampLevel(aux.frontFog, [ctx], () => {
           const fogLeftLX = car.length * (optics.fogLightLeft?.xFrac ?? 0.48) - fc;
           const fogLeftLY = car.width * (optics.fogLightLeft?.yFrac ?? -0.31);
           const fogRightLX = car.length * (optics.fogLightRight?.xFrac ?? 0.48) - fc;
@@ -18830,7 +18865,7 @@ export class GameRenderer {
             drawFogAdd(fogLeftLX, fogLeftLY, dmg.leftHeadlightBroken);
             drawFogAdd(fogRightLX, fogRightLY, dmg.rightHeadlightBroken);
           }
-        }
+        });
 
         const rc = Math.min(12, dmg.rearCrumple || 0);
         const rld = Math.min(8, dmg.rearLeftDent || 0);
@@ -18841,10 +18876,10 @@ export class GameRenderer {
         const rearRightLX = car.length * optics.taillightRight.xFrac + rc * 0.85 + rrd * 0.4;
         const rearRightLY = car.width * optics.taillightRight.yFrac - rd * 0.15;
 
-        if (car.rearFogLightsOn) {
+        this.withLampLevel(aux.rearFog, [ctx], () => {
           drawRearLightAdditive(rearLeftLX, rearLeftLY, 4.0, 'rgba(255, 20, 20, 0.90)', true);
           if (!isSoloMoto) drawRearLightAdditive(rearRightLX, rearRightLY, 4.0, 'rgba(255, 20, 20, 0.90)', true);
-        }
+        });
 
         const tAnchors2 = isTractor ? getTractorLightAnchors(car) : null;
 
@@ -18863,7 +18898,7 @@ export class GameRenderer {
           }
         }
 
-        if (isReversing) {
+        this.withLampLevel(aux.reverse, [ctx], () => {
           drawRearLightAdditive(rearLeftLX, rearLeftLY, 3.2, 'rgba(240, 248, 255, 0.72)');
           drawRearLightAdditive(rearRightLX, rearRightLY, 3.2, 'rgba(240, 248, 255, 0.72)');
           if (tAnchors2) {
@@ -18872,9 +18907,9 @@ export class GameRenderer {
               drawRearLightAdditive(tAnchors2.cabRearFloodRight.x, tAnchors2.cabRearFloodRight.y, 4.0, 'rgba(255, 244, 205, 0.75)');
             }
           }
-        }
+        });
 
-        if (isBraking) {
+        this.withLampLevel(aux.brake, [ctx], () => {
           drawRearLightAdditive(rearLeftLX, rearLeftLY, 3.8, 'rgba(255, 34, 30, 0.82)');
           drawRearLightAdditive(rearRightLX, rearRightLY, 3.8, 'rgba(255, 34, 30, 0.82)');
           if (optics.thirdBrakeLight?.enabled) {
@@ -18882,10 +18917,11 @@ export class GameRenderer {
             const tblLY = car.width * optics.thirdBrakeLight.yFrac;
             drawRearLightAdditive(tblLX, tblLY, 3.6, 'rgba(255, 36, 36, 0.78)');
           }
-        } else if (!isReversing && hasPositionLightsOn) {
+        });
+        this.withLampLevel(aux.tail * (1 - aux.brake) * (1 - aux.reverse), [ctx], () => {
           drawRearLightAdditive(rearLeftLX, rearLeftLY, 2.8, 'rgba(220, 20, 20, 0.45)');
           drawRearLightAdditive(rearRightLX, rearRightLY, 2.8, 'rgba(220, 20, 20, 0.45)');
-        }
+        });
 
         if (car.turnSignal !== 'none') {
           const signalState = getVehicleTurnSignalDynamicState(car);

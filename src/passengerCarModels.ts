@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
-import { getDriverNightThreshold, isVehicleLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { getDriverNightThreshold, isVehicleLampLit, isAuxLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 import { traceSoftbodyPath } from './softbodyVisuals';
 import { getEngineBayLayout } from './engineBlueprint';
 import {
@@ -316,10 +316,10 @@ function computeCarLightState(car: Vehicle, nightAlpha: number): CarLightState {
   const isHighBeam = headlightsOn && car.headlightMode === 'high';
   const positionOn = !!(car.positionLightsOn || headlightsOn);
   const drlOn = !!(car.engineState?.engineRunning || car.engineState?.ignition || positionOn);
-  const frontFogOn = !!car.frontFogLightsOn;
-  const rearFogOn = !!car.rearFogLightsOn;
-  const braking = !!car.brakeLightsOn;
-  const reversing = isVehicleReverseGearActive(car);
+  const frontFogOn = isAuxLampLit(car, 'frontFog', !!car.frontFogLightsOn);
+  const rearFogOn = isAuxLampLit(car, 'rearFog', !!car.rearFogLightsOn);
+  const braking = isAuxLampLit(car, 'brake', !!car.brakeLightsOn);
+  const reversing = isAuxLampLit(car, 'reverse', isVehicleReverseGearActive(car));
 
   const turnDyn = getVehicleTurnSignalDynamicState(car);
   const leftSignal = car.turnSignal === 'left' || car.turnSignal === 'hazard';
