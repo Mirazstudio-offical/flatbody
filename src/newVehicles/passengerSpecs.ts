@@ -1809,7 +1809,7 @@ export const NEW_PASSENGER_VEHICLES: NewVehicleEntry[] = [
       tankCapacity: 120, lpgCapacity: 0, fuelCapOffset: { localFFrac: -0.18, localRFrac: -0.47, isTrailer: false },
       diffCapabilities: DIFF_AWD_DUAL, bulbType: 'halogen_standard', colorTemp: '#fef3c7',
       turnType: 'incandescent_classic', turnSound: 'heavy_truck_relay', hasFenderRepeaters: false,
-      hasRoadTrainLights: true, keyTier: 'classic', availableColors: PALETTE_OFFROAD,
+      hasRoadTrainLights: false, keyTier: 'classic', availableColors: PALETTE_OFFROAD,
     },
     passenger: {
       bodyClass: 'pickup', doors: 4, frontLamp: 'rect_classic', rearLamp: 'truck_vert',
@@ -1839,7 +1839,7 @@ export const NEW_PASSENGER_VEHICLES: NewVehicleEntry[] = [
       tankCapacity: 136, lpgCapacity: 0, fuelCapOffset: { localFFrac: -0.18, localRFrac: -0.47, isTrailer: false },
       diffCapabilities: DIFF_AWD_TRIPLE, bulbType: 'hid_xenon', colorTemp: '#f0f9ff',
       turnType: 'led_crisp', turnSound: 'heavy_truck_relay', hasMirrorRepeaters: true, repeaterStyle: 'mirror_led',
-      hasRoadTrainLights: true, keyTier: 'flip', availableColors: PALETTE_OFFROAD,
+      hasRoadTrainLights: false, keyTier: 'flip', availableColors: PALETTE_OFFROAD,
     },
     passenger: {
       bodyClass: 'pickup', doors: 4, frontLamp: 'c_clamp', rearLamp: 'truck_vert',
@@ -1869,7 +1869,7 @@ export const NEW_PASSENGER_VEHICLES: NewVehicleEntry[] = [
       tankCapacity: 150, lpgCapacity: 0, fuelCapOffset: { localFFrac: -0.18, localRFrac: -0.47, isTrailer: false },
       diffCapabilities: DIFF_AWD_TRIPLE, bulbType: 'led_matrix', colorTemp: '#ffffff',
       turnType: 'dynamic_sequential_led', turnSound: 'heavy_truck_relay', hasMirrorRepeaters: true, repeaterStyle: 'mirror_led',
-      hasRoadTrainLights: true, keyTier: 'display', availableColors: PALETTE_EURO_MODERN,
+      hasRoadTrainLights: false, keyTier: 'display', availableColors: PALETTE_EURO_MODERN,
     },
     passenger: {
       bodyClass: 'pickup', doors: 4, frontLamp: 'split_drl', rearLamp: 'truck_vert',

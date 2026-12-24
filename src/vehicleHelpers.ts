@@ -1029,13 +1029,15 @@ export function hasRoadTrainLights(car: Vehicle | CarType | string | null | unde
   const typeStr = typeof car === 'string' ? car : (car.type || '');
   if (typeStr.startsWith('trailer_')) return false;
 
-  const cfg = MASTER_VEHICLE_CONFIGS[typeStr as CarType];
-  if (cfg?.hasRoadTrainLights) return true;
-
   if (typeof car === 'object' && car !== null) {
-    if (car.trailerId || car.roadTrainLightsOn) return true;
+    const resolvedTruck = resolveVehicleTruckFrameAndBody(car);
+    if (resolvedTruck) {
+      return resolvedTruck.platform === 'zil130' || resolvedTruck.platform === 'zil4331' || resolvedTruck.platform === 'kamaz';
+    }
   }
-  return false;
+
+  const cfg = MASTER_VEHICLE_CONFIGS[typeStr as CarType];
+  return Boolean(cfg?.hasRoadTrainLights);
 }
 
 /**

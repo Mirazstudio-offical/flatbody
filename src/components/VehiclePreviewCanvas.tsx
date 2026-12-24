@@ -516,7 +516,9 @@ export const VehiclePreviewCanvas: React.FC<VehiclePreviewCanvasProps> = ({
     }
     if (!(String(dummyCar.type).startsWith('trailer_'))) {
       renderVehicleLiveryOverlay(vCtx);
-      renderVehicleRoofLightbar(vCtx);
+      if (dummyCar.type !== 'excavator_ek12') {
+        renderVehicleRoofLightbar(vCtx);
+      }
     }
 
     ctx.restore();

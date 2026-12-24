@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { Vehicle, RoofLightbarId, VehicleLiveryId, FrontAttachmentId, RearAttachmentId } from './types';
 import { isGazelleIntegralBody, isConfigurableTruckType, resolveVehicleTruckFrameAndBody } from './truckChassisVariants';
+import { EK12_CAB_LIGHTBAR_LOCAL } from './excavatorSystem';
 import type { VehicleRenderContext } from './vehicleVisuals';
 
 export type { RoofLightbarId, VehicleLiveryId, FrontAttachmentId, RearAttachmentId };
@@ -249,6 +250,17 @@ export interface RoofLightbarMount {
   isSingle: boolean;
 }
 
+/**
+ * Exact lateral distance from centerline to each wing lens center on a dual roof lightbar.
+ * Shared between the drawn lens geometry and the roof/world glow emitters.
+ */
+export function getLightbarWingOffset(barW: number): number {
+  const halfBar = barW * 0.5;
+  const centerBoxW = Math.min(2.6, barW * 0.22);
+  const wingW = Math.max(1.8, (barW - centerBoxW - 0.8) * 0.5);
+  return Math.max(0, halfBar - 0.35 - wingW * 0.5);
+}
+
 export function getRoofLightbarMount(
   car: Pick<Vehicle, 'type' | 'bodyId' | 'frameId' | 'length' | 'width'>,
   halfL: number,
@@ -265,7 +277,7 @@ export function getRoofLightbarMount(
   if (t.startsWith('moto_') || t === 'ural_sidecar') {
     return {
       supported: true,
-      x: t === 'ural_sidecar' ? -2.0 : -halfL + 5.5,
+      x: t === 'moto_ural_sidecar' || t === 'ural_sidecar' ? -2.0 : -halfL + 5.5,
       barW: 4.8,
       isSingle: true,
     };
@@ -293,10 +305,28 @@ export function getRoofLightbarMount(
   }
 
   if (isConfigurableTruckType(t)) {
-    const isKamaz = t === 'truck_semi';
+    const resolvedTruck = resolveVehicleTruckFrameAndBody(car);
+    let roofX = cabinX + cabinL * 0.03;
+    if (resolvedTruck) {
+      if (resolvedTruck.platform === 'kamaz') {
+        const hasSleeper =
+          resolvedTruck.frame.id === 'frm_kamaz_5410_semi' ||
+          resolvedTruck.body.id === 'body_fifth_wheel';
+        roofX = cabinX + cabinL * (hasSleeper ? 0.04 : 0.08);
+      } else if (resolvedTruck.platform === 'gaz53') {
+        roofX = cabinX + cabinL * 0.02;
+      } else {
+        // zil130 / zil4331
+        roofX = cabinX + cabinL * 0.03;
+      }
+    } else if (t === 'truck_semi') {
+      roofX = cabinX + cabinL * 0.04;
+    } else if (t === 'truck_flatbed') {
+      roofX = cabinX + cabinL * 0.02;
+    }
     return {
       supported: true,
-      x: isKamaz ? cabinX + cabinL * 0.08 : cabinX - 0.6,
+      x: roofX,
       barW: Math.min(cabinW * 0.74, 13.4),
       isSingle: false,
     };
@@ -312,16 +342,78 @@ export function getRoofLightbarMount(
   }
 
   if (t === 'bus_minibus' || t === 'van' || t === 'van_camper' || t === 'delivery_truck') {
+    // Place on front solid roof behind each model's actual windshield rear edge (wsRear in vanBusModels.ts)
+    const wsRear =
+      t === 'van'
+        ? halfL * 0.36
+        : t === 'van_camper'
+          ? halfL * 0.44
+          : t === 'delivery_truck'
+            ? halfL * 0.52
+            : halfL * 0.46; // bus_minibus
     return {
       supported: true,
-      x: halfL - 14.5,
+      x: wsRear - 3.5,
       barW: Math.min(halfW * 1.24, 13.2),
       isSingle: false,
     };
   }
 
+  if (t === 'paver_asphalt_wheeled') {
+    return {
+      supported: true,
+      x: -halfL * 0.42,
+      barW: Math.min(halfW * 1.24, 11.5),
+      isSingle: false,
+    };
+  }
+
+  if (t === 'roller_heavy_tandem') {
+    return {
+      supported: true,
+      x: -halfL * 0.09,
+      barW: Math.min(halfW * 1.04, 10.5),
+      isSingle: false,
+    };
+  }
+
+  if (t === 'roller_compact_sidewalk') {
+    return {
+      supported: true,
+      x: -halfL * 0.56,
+      barW: 4.8,
+      isSingle: true,
+    };
+  }
+
+  if (t === 'roller_pneumatic') {
+    return {
+      supported: true,
+      x: -halfL * 0.28,
+      barW: Math.min(halfW * 0.96, 10.0),
+      isSingle: false,
+    };
+  }
+
+  if (t.startsWith('tractor_')) {
+    return {
+      supported: true,
+      x: t === 'tractor_mtz80_old' ? -halfL * 0.25 : -halfL * 0.26,
+      barW: Math.min(cabinW * 0.72, 10.5),
+      isSingle: false,
+    };
+  }
+
+  if (t === 'excavator_ek12') {
+    return {
+      supported: true,
+      x: EK12_CAB_LIGHTBAR_LOCAL.x,
+      barW: 6.0,
+      isSingle: false,
+    };
+  }
+
   if (
-    t.startsWith('tractor_') ||
     t === 'excavator' ||
     t === 'bulldozer' ||
     t === 'grader' ||
@@ -372,7 +464,8 @@ export function getRoofLightbarGlowProfile(
   const mount = getRoofLightbarMount(car, halfL, halfW, cabinX, cabinL, cabinW);
   if (!mount.supported) return null;
 
-  const halfBarW = Math.max(2.2, mount.barW * 0.36);
+  const halfBarW = mount.isSingle ? 0 : getLightbarWingOffset(mount.barW);
+  const dualMode: 'dual_alt' | 'single_pulse' = mount.isSingle ? 'single_pulse' : 'dual_alt';
 
   if (id === 'taxi_sign') {
     const lit = Boolean(car.sirenOn || car.headlightsOn || car.positionLightsOn);
@@ -397,7 +490,7 @@ export function getRoofLightbarGlowProfile(
         x: mount.x,
         halfBarW,
         isActive: active,
-        mode: 'dual_alt',
+        mode: dualMode,
         leftColor: '#3b82f6',
         rightColor: '#ef4444',
         leftGlowRgba: 'rgba(59, 130, 246, 0.85)',
@@ -409,7 +502,7 @@ export function getRoofLightbarGlowProfile(
         x: mount.x,
         halfBarW,
         isActive: active,
-        mode: 'dual_alt',
+        mode: dualMode,
         leftColor: '#2563eb',
         rightColor: '#38bdf8',
         leftGlowRgba: 'rgba(37, 99, 235, 0.85)',
@@ -421,7 +514,7 @@ export function getRoofLightbarGlowProfile(
         x: mount.x,
         halfBarW,
         isActive: active,
-        mode: 'dual_alt',
+        mode: dualMode,
         leftColor: '#f59e0b',
         rightColor: '#fbbf24',
         leftGlowRgba: 'rgba(245, 158, 11, 0.78)',
@@ -457,7 +550,7 @@ export function getRoofLightbarGlowProfile(
         x: mount.x,
         halfBarW,
         isActive: active,
-        mode: 'dual_alt',
+        mode: dualMode,
         leftColor: '#e2e8f0',
         rightColor: '#38bdf8',
         leftGlowRgba: 'rgba(226, 232, 240, 0.76)',
@@ -931,8 +1024,9 @@ export function renderVehicleRoofLightbar(vCtx: VehicleRenderContext): void {
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
     const glowR = 15 + nightAlpha * 14;
+    const wingOffset = getLightbarWingOffset(barW);
     if (flashA) {
-      const [gx, gy] = deform(x, -halfBar * 0.58);
+      const [gx, gy] = deform(x, -wingOffset);
       const lg = ctx.createRadialGradient(gx, gy, 1.0, gx, gy, glowR);
       lg.addColorStop(0, leftGlow);
       lg.addColorStop(1, 'rgba(0,0,0,0)');
@@ -942,7 +1036,7 @@ export function renderVehicleRoofLightbar(vCtx: VehicleRenderContext): void {
       ctx.fill();
     }
     if (flashB) {
-      const [gx, gy] = deform(x, halfBar * 0.58);
+      const [gx, gy] = deform(x, wingOffset);
       const rg = ctx.createRadialGradient(gx, gy, 1.0, gx, gy, glowR);
       rg.addColorStop(0, rightGlow);
       rg.addColorStop(1, 'rgba(0,0,0,0)');

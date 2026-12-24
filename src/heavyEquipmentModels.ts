@@ -2115,7 +2115,7 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
     }
 
     // Rear wide-load flashing amber warning beacon & ECE lamps (xFrac -0.48, yFrac ±0.39)
-    drawAmberBeacon(ctx, bogieRear + 2.2, 0, 1.35, opt.positionOn || opt.roadTrainOn, deform, nowSec);
+    drawAmberBeacon(ctx, bogieRear + 2.2, 0, 1.35, opt.positionOn, deform, nowSec);
     drawSemiSideDetails(ctx, halfL, halfW, opt, !!car.towedById, deform, true);
     drawTrailerRearEceBumper(ctx, rX, halfW, (halfW * 2) * 0.39, opt, deform, {
       bumperHalfW: deckW * 0.96,
@@ -2134,8 +2134,6 @@ export function renderHeavyEquipmentUpperLayer(vCtx: VehicleRenderContext): void
   const { ctx, car, halfL, halfW, deform } = vCtx;
   const type = car.type;
   const opt = getLiveOpticsState(car);
-  const nowSec = typeof performance !== 'undefined' ? performance.now() * 0.001 : 0;
-  const litMach = opt.ignitionOn || opt.positionOn || opt.headlightsOn;
 
   // ==========================================================================
   // A. TRACTORS UPPER (MTZ-82.1/80 Wide UK Panoramic Cab vs MTZ-80 Veteran MK Cab)
@@ -2253,19 +2251,12 @@ export function renderHeavyEquipmentUpperLayer(vCtx: VehicleRenderContext): void
       }
     }
 
-    // 5. Three Amber Road-Train Roof Marker Pips (Огни автопоезда — synced 1:1)
-    const trainLit = car.roadTrainLightsOn !== false && litMach;
-    for (const ry of anchors.roadTrainOffsetsY) {
-      drawDeformedDot(ctx, anchors.roadTrainX, ry, 0.42, trainLit ? '#fbbf24' : '#78350f', deform, '#090d16', 0.2);
-    }
-
-    // 6. Long-arm West-Coast Exterior Mirrors
+    // 5. Long-arm West-Coast Exterior Mirrors
     for (const side of [-1, 1] as const) {
       drawSideMirrorArm(ctx, cabX2 + 0.1, side * cabW, side, isOld ? 1.6 : 2.1, 1.85, 0.88, '#1e293b', deform);
     }
 
-    // 7. Roof Amber Strobe Beacon (exact sync with getTractorLightAnchors)
-    drawAmberBeacon(ctx, anchors.beaconX, anchors.beaconY, 1.15, litMach, deform, nowSec);
+    // Roof beacons/lightbars are rendered exclusively via renderVehicleRoofLightbar()
     return;
   }
 
@@ -2307,8 +2298,7 @@ export function renderHeavyEquipmentUpperLayer(vCtx: VehicleRenderContext): void
       drawRoundedBox(ctx, cX1 - 0.75, side * cW * 0.58 - 0.7, cX1 + 0.2, side * cW * 0.58 + 0.7, 0.2, opt.headlightsOn || opt.reversing ? '#fef3c7' : '#94a3b8', deform, '#090d16', 0.25);
     }
 
-    // Flashing amber beacon synced with renderer.ts (bX = -halfL * 0.42)
-    drawAmberBeacon(ctx, -halfL * 0.42, 0, 1.45, litMach, deform, nowSec);
+    // Roof beacons/lightbars are rendered exclusively via renderVehicleRoofLightbar()
     return;
   }
 
@@ -2348,8 +2338,7 @@ export function renderHeavyEquipmentUpperLayer(vCtx: VehicleRenderContext): void
       }
     }
 
-    // Flashing amber beacon synced with renderer.ts (bX = -halfL * 0.09)
-    drawAmberBeacon(ctx, -halfL * 0.09, 0, 1.35, litMach, deform, nowSec);
+    // Roof beacons/lightbars are rendered exclusively via renderVehicleRoofLightbar()
     return;
   }
 
@@ -2373,8 +2362,7 @@ export function renderHeavyEquipmentUpperLayer(vCtx: VehicleRenderContext): void
     drawBoxShadow(ctx, archX - 0.65, -halfW * 0.82, archX + 0.65, halfW * 0.82, 0.35, -0.5, 0.45, 0.28, deform);
     drawRoundedBox(ctx, archX - 0.62, -halfW * 0.82, archX + 0.62, halfW * 0.82, 0.32, '#111827', deform, '#475569', 0.36);
 
-    // Amber flashing beacon mounted atop ROPS arch (synced with renderer.ts bX = -halfL * 0.58)
-    drawAmberBeacon(ctx, -halfL * 0.58, 0, 1.08, litMach, deform, nowSec);
+    // Roof beacons/lightbars are rendered exclusively via renderVehicleRoofLightbar()
     return;
   }
 
@@ -2421,8 +2409,7 @@ export function renderHeavyEquipmentUpperLayer(vCtx: VehicleRenderContext): void
       drawSideMirrorArm(ctx, cX2 - 0.6, side * cW, side, 1.8, 1.8, 0.9, '#1e293b', deform);
     }
 
-    // Flashing amber beacon synced with renderer.ts (bX = -halfL * 0.28)
-    drawAmberBeacon(ctx, -halfL * 0.28, 0, 1.35, litMach, deform, nowSec);
+    // Roof beacons/lightbars are rendered exclusively via renderVehicleRoofLightbar()
     return;
   }
 

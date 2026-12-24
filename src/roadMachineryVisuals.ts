@@ -164,35 +164,6 @@ function drawDiamondPlate(
   ctx.restore();
 }
 
-/**
- * Amber rotating/pulsing safety strobe beacon
- */
-function drawAmberBeacon(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  radius: number = 2.2
-): void {
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.arc(x, y, radius + 0.8, 0, Math.PI * 2);
-  ctx.fill();
-
-  const grad = ctx.createRadialGradient(x, y, 0.2, x, y, radius);
-  grad.addColorStop(0, '#fef08a');
-  grad.addColorStop(0.5, '#f59e0b');
-  grad.addColorStop(1, '#b45309');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fill();
-
-  const pulse = 0.5 + Math.sin(Date.now() * 0.008) * 0.5;
-  ctx.fillStyle = `rgba(245, 158, 11, ${0.35 * pulse})`;
-  ctx.beginPath();
-  ctx.arc(x, y, radius * 2.2, 0, Math.PI * 2);
-  ctx.fill();
-}
 
 /**
  * High-output LED work floodlight
@@ -555,9 +526,7 @@ export function renderWheeledAsphaltPaver(vCtx: VehicleRenderContext): void {
   ctx.fillStyle = '#0f172a';
   ctx.fillRect(roofX2 - 2, -roofW / 2, 2, roofW);
 
-  // Beacons & floodlights on canopy
-  drawAmberBeacon(ctx, (roofX1 + roofX2) / 2, -roofW * 0.40, 2.0);
-  drawAmberBeacon(ctx, (roofX1 + roofX2) / 2, roofW * 0.40, 2.0);
+  // Floodlights on canopy (roof beacons are rendered via renderVehicleRoofLightbar)
 
   drawWorkFloodlight(ctx, roofX2 - 1, -roofW / 2 + 1.5, 2.8, 1.8, isLightsOn, 0.2);
   drawWorkFloodlight(ctx, roofX2 - 1, roofW / 2 - 1.5, 2.8, 1.8, isLightsOn, -0.2);
@@ -1057,7 +1026,6 @@ export function renderHeavyTandemRoller(vCtx: VehicleRenderContext): void {
   ctx.lineWidth = 1.0;
   ctx.strokeRect(roofX1, -roofW / 2, roofX2 - roofX1, roofW);
 
-  drawAmberBeacon(ctx, (roofX1 + roofX2) / 2, 0, 2.2);
 
   drawWorkFloodlight(ctx, roofX2 - 0.5, -roofW / 2 + 1.2, 2.6, 1.8, isLightsOn, 0.2);
   drawWorkFloodlight(ctx, roofX2 - 0.5, roofW / 2 - 1.2, 2.6, 1.8, isLightsOn, -0.2);
@@ -1306,7 +1274,6 @@ export function renderCompactSidewalkRoller(vCtx: VehicleRenderContext): void {
   ctx.fillStyle = '#ca8a04';
   ctx.fillRect(ropsX - 0.6, -opW / 2 - 0.4, 1.2, opW + 0.8);
 
-  drawAmberBeacon(ctx, ropsX, 0, 1.8);
   drawWorkFloodlight(ctx, ropsX - 0.5, opW * 0.32, 2.4, 1.6, isLightsOn && !rLampsBroken, Math.PI);
 
   // Rear module scratches
@@ -1575,10 +1542,9 @@ export function renderPneumaticRoller(vCtx: VehicleRenderContext): void {
   drawPneumaticStation(-cabW * 0.28);
   drawPneumaticStation(cabW * 0.28);
 
-  // Roof cap with amber beacon
+  // Roof cap (roof beacons are rendered via renderVehicleRoofLightbar)
   ctx.fillStyle = bodyColor;
   ctx.fillRect(cabX1 + 1.5, -cabW / 2 + 1.5, cabX2 - cabX1 - 3.0, cabW - 3.0);
-  drawAmberBeacon(ctx, seatX, 0, 2.0);
 
   drawWorkFloodlight(ctx, cabX2 - 0.5, -cabW / 2 + 1.2, 2.6, 1.8, isLightsOn, 0.2);
   drawWorkFloodlight(ctx, cabX2 - 0.5, cabW / 2 - 1.2, 2.6, 1.8, isLightsOn, -0.2);

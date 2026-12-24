@@ -1857,7 +1857,7 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
     drawCorrugatedDeck(ctx, rX + 2.4, -roofW + 0.6, wsRear - 1.0, roofW - 0.6, 4.4, 'transverse', deform, 0.22, 0.26);
 
     // 3 amber front DOT roof clearance markers + 2 outer corner markers
-    drawRoadTrainMarkers(ctx, wsRear - 0.85, [-roofW * 0.62, -1.7, 0, 1.7, roofW * 0.62], opt.positionOn || opt.roadTrainOn, deform);
+    drawRoadTrainMarkers(ctx, wsRear - 0.85, [-roofW * 0.62, -1.7, 0, 1.7, roofW * 0.62], opt.positionOn, deform);
 
     // Exterior rear overhead roll-up aluminum shutter door (no side-hinged sticks)
     const stepPose = getVanDoorVisualPose(car, null, rX + 0.45);
@@ -1996,8 +1996,6 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
       'rgba(15,23,42,0.45)',
       0.58
     );
-    // 3 amber shuttle clearance markers above windshield
-    drawRoadTrainMarkers(ctx, wsRear - 0.9, [-2.2, 0, 2.2], opt.positionOn || opt.roadTrainOn, deform);
 
     // Mid-roof slim passenger HVAC condenser unit with twin cooling grilles
     drawBoxShadow(ctx, -halfL * 0.14, -roofW * 0.56, halfL * 0.22, roofW * 0.56, 1.0, -0.7, 0.6, 0.28, deform);
