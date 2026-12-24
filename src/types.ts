@@ -912,6 +912,18 @@ export interface WheelState {
   y: number; // world position Y
 }
 
+/** Runtime (not saved) headlamp state: switch, per-lamp warm-up progress and optical output 0..1. */
+export interface VehicleLampState {
+  switchOn: boolean;
+  requested: boolean;
+  requestedMs: number;
+  updatedMs: number;
+  progressLeft: number;
+  progressRight: number;
+  left: number;
+  right: number;
+}
+
 export interface Vehicle {
   id: string;
   type: CarType;
@@ -964,7 +976,7 @@ export interface Vehicle {
   dumpColor?: string;
   headlightsOn: boolean;
   headlightMode: 'off' | 'low' | 'high';
-  headlightIntensity?: number;
+  lampState?: VehicleLampState;
   positionLightsOn?: boolean;
   frontFogLightsOn?: boolean;
   rearFogLightsOn?: boolean;
