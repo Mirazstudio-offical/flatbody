@@ -630,6 +630,37 @@ function scenarioClutch(): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Scenario: automatic in D from a standstill, without pedals (creep) and at full throttle.
+// ---------------------------------------------------------------------------
+function scenarioCreep(): void {
+  console.log('\n=== creep: automatics in D from a standstill ===');
+  console.log('gearbox        | no pedals km/h 2/6 s | brake held: moved px | full throttle rpm 0.5 s | km/h 1/2/3 s');
+  for (const id of ['trn_at3_retro', 'trn_at5', 'trn_at8', 'trn_dsg6']) {
+    const run = (forward: boolean, brake: boolean): { kmh: number[]; rpm: number; moved: number } => {
+      const world = createMockWorld();
+      const veh = spawn(world, id, 0);
+      const kmh: number[] = [];
+      let rpm = 0;
+      for (let f = 1; f <= 360; f++) {
+        const i = emptyInput();
+        i.forward = forward;
+        i.backward = brake;
+        step(world, veh, i);
+        if (f % 60 === 0) kmh.push(snapshot(veh, 0).kmh);
+        if (f === 30) rpm = veh.engineState!.engineRPM;
+      }
+      return { kmh, rpm, moved: veh.x };
+    };
+    const idle = run(false, false);
+    const held = run(false, true);
+    const full = run(true, false);
+    console.log(
+      `${id.padEnd(14)} | ${(fmt(idle.kmh[1]) + '/' + fmt(idle.kmh[5])).padStart(20)} | ${fmt(held.moved).padStart(20)} | ${fmt(full.rpm, 0).padStart(23)} | ${full.kmh.slice(0, 3).map((v) => fmt(v)).join('/')}`
+    );
+  }
+}
+
 const SCENARIOS: Record<string, () => void> = {
   shiftpause: scenarioShiftPause,
   heavy: scenarioHeavy,
@@ -639,6 +670,7 @@ const SCENARIOS: Record<string, () => void> = {
   top: scenarioTop,
   overrev: scenarioOverRev,
   clutch: scenarioClutch,
+  creep: scenarioCreep,
 };
 
 const argv = process.argv.slice(2);

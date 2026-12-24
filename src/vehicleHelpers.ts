@@ -221,6 +221,7 @@ export function ensureVehicleEngineState(veh: Vehicle): EngineState {
     if (eng.transmissionKind === undefined) {
       eng.transmissionKind = storedPick!.transmission.kind;
       eng.transmissionEfficiency = storedPick!.transmission.efficiency;
+      eng.hasTorqueConverter = !!storedPick!.transmission.hasTorqueConverter;
     }
   }
 

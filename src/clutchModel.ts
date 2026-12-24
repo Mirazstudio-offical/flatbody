@@ -75,3 +75,50 @@ export function stepClutch(s: ClutchStepInput): ClutchStepResult {
 export function getSlipHeat(torque: number, slipRPM: number, redlineRPM: number, dt: number): number {
   return Math.abs(torque) * (slipRPM / Math.max(1, redlineRPM)) * SLIP_HEAT * dt;
 }
+
+// ---------------------------------------------------------------------------
+// Torque converter of a classic automatic (roadmap P1-3)
+// ---------------------------------------------------------------------------
+
+/** Stall speed as a multiple of idle: about 2000 rpm on a petrol car. */
+const STALL_SPEED_IDLES = 2.4;
+/** Torque multiplication with the turbine held, fading to 1 at the coupling point. */
+const STALL_TORQUE_RATIO = 1.9;
+const COUPLING_SPEED_RATIO = 0.85;
+/** Share of the idle drag that reaches the wheels with the throttle closed. */
+const CREEP_SHARE = 1.0;
+const SUBSTEPS = 4;
+
+export interface ConverterStepInput {
+  engineRPM: number;
+  /** Turbine speed: what the wheels impose through the gear */
+  shaftRPM: number;
+  idleRPM: number;
+  freeRevLimitRPM: number;
+  throttle: number;
+  lockedUp: boolean;
+  responseRate: number;
+  dt: number;
+}
+
+export function stepConverter(s: ConverterStepInput): { engineRPM: number; torque: number } {
+  if (s.lockedUp) {
+    const rpm = s.engineRPM + (Math.max(s.idleRPM, s.shaftRPM) - s.engineRPM) * Math.min(1, 10 * s.dt);
+    return { engineRPM: rpm, torque: s.throttle };
+  }
+  const stallRPM = s.idleRPM * STALL_SPEED_IDLES;
+  const flywheel = s.responseRate * FLYWHEEL_RPM_PER_RATE * (s.dt / SUBSTEPS);
+  let rpm = s.engineRPM;
+  let load = 0;
+  let speedRatio = 0;
+  for (let i = 0; i < SUBSTEPS; i++) {
+    speedRatio = s.shaftRPM / Math.max(1, rpm);
+    load = Math.max(-1, Math.min(2, Math.pow(rpm / stallRPM, 3) * (1 - Math.pow(speedRatio, 4))));
+    rpm += (s.throttle - load) * flywheel;
+    // The idle governor keeps the engine alive, a converter cannot stall it
+    rpm = Math.max(s.idleRPM, Math.min(rpm, Math.max(s.freeRevLimitRPM, s.shaftRPM)));
+  }
+  const multiplication = STALL_TORQUE_RATIO - (STALL_TORQUE_RATIO - 1) * Math.min(1, speedRatio / COUPLING_SPEED_RATIO);
+  const torque = load * multiplication * (s.throttle > 0 ? 1 : CREEP_SHARE);
+  return { engineRPM: rpm, torque };
+}

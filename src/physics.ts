@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { isVehicleReverseGearActive, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock } from './vehicleHelpers';
 import { getWorldBounds } from './worldBounds';
-import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch, STALL_RPM_SHARE } from './clutchModel';
+import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch, stepConverter, STALL_RPM_SHARE } from './clutchModel';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection, EngineState } from './types';
 import type { SpatialGrid } from './spatialGrid';
@@ -11184,6 +11184,9 @@ function finalizeVehicleSubstepPosture(
   {
     const isEngineActiveForHold = vehicle.engineState ? (vehicle.engineState.engineRunning || vehicle.engineState.isDieselRunaway) : false;
     const playerWantsMotion = !!input && isEngineActiveForHold && (input.forward || input.backward);
+    const holdEng = vehicle.engineState;
+    const converterCreeps = !!holdEng?.hasTorqueConverter && isEngineActiveForHold && !!vehicle.isPlayerControlled
+      && (holdEng.autoGearMode === 'D' || holdEng.autoGearMode === 'R') && !input?.backward && !input?.handbrake;
     const aiWantsMotion = !vehicle.isPlayerControlled && (
       (vehicle.targetSpeed || 0) > 0.3 ||
       (vehicle.idmAcceleration || 0) > 1.0
@@ -11196,7 +11199,7 @@ function finalizeVehicleSubstepPosture(
     const lowSpeed = Math.abs(vehicle.speed) < 0.6 &&
       Math.hypot(vehicle.vx || 0, vehicle.vy || 0) < 0.6 &&
       Math.abs(vehicle.angularVelocity || 0) < 0.08;
-    if (!playerWantsMotion && !aiWantsMotion && !busy && lowSpeed) {
+    if (!playerWantsMotion && !converterCreeps && !aiWantsMotion && !busy && lowSpeed) {
       vehicle.speed = 0;
       vehicle.vx = 0;
       vehicle.vy = 0;
@@ -11816,6 +11819,10 @@ export function updateVehiclePhysics(
               // keep virtual first gear; ratio behavior handled in RPM coupling below
             } else if (eng.engineRunning && eng.shiftCooldown <= 0) {
               const maxForwardGear = (eng.gearRatios?.length || 7) - 2;
+              // A converter lets the engine slip far above road speed, so its shift points follow the output shaft
+              const shiftRPM = eng.hasTorqueConverter
+                ? idleRPM + getShaftRPM(vehicle, eng, redlineRPM) * ((redlineRPM - idleRPM) / redlineRPM)
+                : eng.engineRPM;
               
               // Adaptive Shift Logic (Smart Automatic Transmission)
               // If in kickdown mode (holding W for >0.6s or pressing Shift) or in diesel runaway, hold gears until redline
@@ -11828,7 +11835,7 @@ export function updateVehiclePhysics(
               
               const downshiftRPM = idleRPM + (redlineRPM - idleRPM) * downshiftRatio;
 
-              if (eng.engineRPM > upshiftRPM && eng.currentGear < maxForwardGear) {
+              if (shiftRPM > upshiftRPM && eng.currentGear < maxForwardGear) {
                 const fromGear = eng.currentGear;
                 eng.currentGear++;
                 // DSG dual-clutch: nearly instant; AMT robot: slow and jerky; classic AT: torque-converter pace
@@ -11843,9 +11850,9 @@ export function updateVehiclePhysics(
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
                 if (eng.transmissionKind === 'AMT') eng.torqueCutSec = AMT_TORQUE_CUT_SEC;
-              } else if (eng.engineRPM < downshiftRPM && eng.currentGear > 1 && !(eng.transmissionKind === 'AMT' &&
-                  // AMT hysteresis: the torque cut would otherwise bounce it straight back down
-                  (eng.engineRPM - idleRPM) * Math.abs(eng.gearRatios[eng.currentGear] / eng.gearRatios[eng.currentGear + 1]) > (upshiftRPM - idleRPM) * 0.9)) {
+              } else if (shiftRPM < downshiftRPM && eng.currentGear > 1 && !((eng.transmissionKind === 'AMT' || eng.hasTorqueConverter) &&
+                  // Hysteresis for AMT and converter automatics: do not drop into a gear that would upshift right away
+                  (shiftRPM - idleRPM) * Math.abs(eng.gearRatios[eng.currentGear] / eng.gearRatios[eng.currentGear + 1]) > (upshiftRPM - idleRPM) * 0.9)) {
                 const fromGear = eng.currentGear;
                 eng.currentGear--;
                 eng.shiftCooldown = eng.shiftDelaySec ?? (eng.transmissionKind === 'DSG' ? 0.11 : eng.transmissionKind === 'AMT' ? 0.8 : 0.35);
@@ -12376,6 +12383,21 @@ export function updateVehiclePhysics(
                 : 'Двигатель заглох на передаче. Перед остановкой включайте нейтраль [N]', 'warning');
             }
           }
+        } else if (eng.currentGear !== 0 && eng.hasTorqueConverter && eng.transmissionType === 'AUTO' && !isMachineryVeh && !eng.isDieselRunaway
+            && !!(vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.vehicleId === vehicle.id)))) {
+          const step = stepConverter({
+            engineRPM: eng.engineRPM,
+            shaftRPM: getShaftRPM(vehicle, eng, redlineRPM),
+            idleRPM,
+            freeRevLimitRPM: maxThrottleRPM,
+            throttle: effectiveThrottle,
+            // Lock-up in the upper gears once rolling
+            lockedUp: eng.currentGear >= 3 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > 50,
+            responseRate: rpmRiseRate,
+            dt,
+          });
+          eng.engineRPM = step.engineRPM;
+          clutchTorque = step.torque;
         } else if (eng.currentGear !== 0 && (!eng.autoGearMode || eng.autoGearMode !== 'P')) {
           let coupledRPM = wheelDrivenRPM;
           if (isMachineryVeh) {
@@ -12721,7 +12743,8 @@ export function updateVehiclePhysics(
             effectiveThrottle = 1.0;
           }
 
-          if (effectiveThrottle > 0) {
+          // A modelled converter also pulls with the throttle closed (creep)
+          if (effectiveThrottle > 0 || (clutchTorque ?? 0) > 0) {
             // Engine power drops off smoothly as vehicle approaches top speed for current gear
             // (fade only in the final ~5% of the gear's speed range, so usable speed stays close to redline)
             const headroom = Math.max(6, gearMaxSpeedPx * 0.045);
@@ -12730,8 +12753,10 @@ export function updateVehiclePhysics(
             // Clutch Grip factor: pedal engagement + thermal fade + permanent lining wear
             let clutchGrip = Math.max(0.4, eng.clutchPedal);
             if (clutchTorque !== null) {
-              // The clutch torque already includes pedal, fade, wear and the throttle
-              clutchGrip = Math.max(0, clutchTorque) / Math.max(0.01, effectiveThrottle);
+              // The modelled torque already includes throttle, pedal, fade and wear; only fluid fade is left
+              clutchGrip = eng.transmissionType === 'AUTO' && (eng.transmissionTemp || 20) > 130
+                ? Math.max(0.2, 1.0 - ((eng.transmissionTemp || 20) - 130) / 50)
+                : 1.0;
             } else if (eng.transmissionType === 'MANUAL') {
               const clutchTemp = eng.clutchTemperature || 20;
               const clutchFade = clutchTemp > 220 ? Math.max(0.15, 1.0 - (clutchTemp - 220) / 180) : 1.0;
@@ -12767,7 +12792,8 @@ export function updateVehiclePhysics(
             const chassisMassFactor = Math.max(0.60, Math.min(1.38, refOwnMass / curOwnMass));
 
             const speedScaleFactor = SPEED_KMH_TO_PX_S / 2.7778; // 1.6
-            driveAccel = (cfg.acceleration || 30) * speedScaleFactor * gearAccelMult * T_factor * fuelFactor * effectiveThrottle * clutchGrip * speedCapFactor * (eng.transmissionEfficiency ?? 0.97) * chassisMassFactor;
+            const driveTorque = clutchTorque !== null ? Math.max(0, clutchTorque) * clutchGrip : effectiveThrottle * clutchGrip;
+            driveAccel = (cfg.acceleration || 30) * speedScaleFactor * gearAccelMult * T_factor * fuelFactor * driveTorque * speedCapFactor * (eng.transmissionEfficiency ?? 0.97) * chassisMassFactor;
             if ((eng.torqueCutSec || 0) > 0) driveAccel = 0;
           }
         }
@@ -13092,7 +13118,9 @@ export function updateVehiclePhysics(
     const isEngineActiveForStop = eng ? (eng.engineRunning || eng.isDieselRunaway) : false;
     const activeForward = isEngineActiveForStop && input.forward;
     const activeBackward = isEngineActiveForStop && input.backward;
-    if (Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 0.7 && !activeForward && !activeBackward) {
+    // A converter in D or R creeps off the standstill, unless a brake holds the car
+    const isCreeping = eng?.transmissionType === 'AUTO' && (clutchTorque ?? 0) > 0 && !input.backward && !isHandbraking;
+    if (Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 0.7 && !activeForward && !activeBackward && !isCreeping) {
       vehicle.speed = 0;
     }
 
@@ -13680,7 +13708,7 @@ export function updateVehiclePhysics(
 
     // Robust low-speed static friction / stiction lock (prevents drifting, creeping, and rotation on the spot)
     const groundSpeed = Math.hypot(curVx, curVy);
-    if ((groundSpeed < 2.8 && activeThrottleEuler === 0 && !isHandbrakePulled) || (vehSpeedKmh < 2.0 && activeThrottleEuler === 0)) {
+    if (!isCreeping && ((groundSpeed < 2.8 && activeThrottleEuler === 0 && !isHandbrakePulled) || (vehSpeedKmh < 2.0 && activeThrottleEuler === 0))) {
       curVx *= Math.pow(0.05, subDt * 12);
       curVy *= Math.pow(0.05, subDt * 12);
       curYaw *= Math.pow(0.05, subDt * 12);
