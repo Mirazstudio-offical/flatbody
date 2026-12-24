@@ -3437,7 +3437,7 @@ export function findPointedInteraction(
             kind: 'rect',
             cx: prop.x,
             cy: prop.y,
-            width: isGate ? 34 : isBarrier ? 28 : 16,
+            width: isGate ? (prop.gateWidth ?? 34) : isBarrier ? 28 : 16,
             height: 10,
             angle: prop.angle || 0,
             radius: 2,
