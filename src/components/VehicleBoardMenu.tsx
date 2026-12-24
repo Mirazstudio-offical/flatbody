@@ -122,7 +122,7 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
   const hasSiren = hasVehicleRoofLightbar(veh);
   const isTaxiSign = veh.roofLightbarId === 'taxi_sign';
   const playsSirenAudio = doesRoofLightbarPlaySirenAudio(veh);
-  const roadTrainOn = veh.roadTrainLightsOn !== false;
+  const roadTrainOn = Boolean(veh.roadTrainLightsOn);
   const gboOn = veh.fuelSystem?.gboActive !== false;
   const tank = veh.fluidTank;
   const covered = family === 'guard';

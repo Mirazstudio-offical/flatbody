@@ -1031,7 +1031,7 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
       "repeaterStyle": "fender_rect",
       "soundType": "bcm_relay"
     },
-    "hasRoadTrainLights": true,
+    "hasRoadTrainLights": false,
     "bodyPanels": {
       "hasHood": false,
       "hasFrontBumper": true,
@@ -4439,7 +4439,7 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
       "repeaterStyle": "fender_rect",
       "soundType": "bcm_relay"
     },
-    "hasRoadTrainLights": true,
+    "hasRoadTrainLights": false,
     "bodyPanels": {
       "hasHood": true,
       "hasFrontBumper": true,
@@ -6713,7 +6713,7 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
       "repeaterStyle": "fender_rect",
       "soundType": "bcm_relay"
     },
-    "hasRoadTrainLights": true,
+    "hasRoadTrainLights": false,
     "bodyPanels": {
       "hasHood": true,
       "hasFrontBumper": true,
@@ -6871,7 +6871,7 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
       "repeaterStyle": "fender_rect",
       "soundType": "bimetal_relay"
     },
-    "hasRoadTrainLights": true,
+    "hasRoadTrainLights": false,
     "bodyPanels": {
       "hasHood": true,
       "hasFrontBumper": true,
@@ -7033,7 +7033,7 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
       "repeaterStyle": "mirror_led_static",
       "soundType": "bcm_relay"
     },
-    "hasRoadTrainLights": true,
+    "hasRoadTrainLights": false,
     "bodyPanels": {
       "hasHood": true,
       "hasFrontBumper": true,
@@ -7199,7 +7199,7 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
       "repeaterStyle": "fender_rect",
       "soundType": "bimetal_relay"
     },
-    "hasRoadTrainLights": true,
+    "hasRoadTrainLights": false,
     "bodyPanels": {
       "hasHood": true,
       "hasFrontBumper": false,
@@ -7342,7 +7342,7 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
       "repeaterStyle": "fender_rect",
       "soundType": "bimetal_relay"
     },
-    "hasRoadTrainLights": true,
+    "hasRoadTrainLights": false,
     "bodyPanels": {
       "hasHood": true,
       "hasFrontBumper": false,
@@ -7481,7 +7481,7 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
       "repeaterStyle": "fender_rect",
       "soundType": "bimetal_relay"
     },
-    "hasRoadTrainLights": true,
+    "hasRoadTrainLights": false,
     "bodyPanels": {
       "hasHood": true,
       "hasFrontBumper": false,
@@ -9631,7 +9631,7 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
       "repeaterStyle": "fender_rect",
       "soundType": "bcm_relay"
     },
-    "hasRoadTrainLights": true,
+    "hasRoadTrainLights": false,
     "bodyPanels": {
       "hasHood": false,
       "hasFrontBumper": true,

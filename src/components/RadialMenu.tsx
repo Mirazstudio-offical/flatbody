@@ -733,7 +733,7 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
               {hasRoadTrainLights(veh) && (
                 <>
                   <Sl k="N">Автопоезд</Sl>
-                  <Tile Icon={Truck} cls="row" label="Огни автопоезда" st={sfx(veh.roadTrainLightsOn !== false)} on={veh.roadTrainLightsOn !== false} onClick={click(() => { if (onToggleRoadTrainLights) onToggleRoadTrainLights(); else veh.roadTrainLightsOn = !veh.roadTrainLightsOn; })} />
+                  <Tile Icon={Truck} cls="row" label="Огни автопоезда" st={sfx(Boolean(veh.roadTrainLightsOn))} on={Boolean(veh.roadTrainLightsOn)} onClick={click(() => { if (onToggleRoadTrainLights) onToggleRoadTrainLights(); else veh.roadTrainLightsOn = !veh.roadTrainLightsOn; })} />
                 </>
               )}
 

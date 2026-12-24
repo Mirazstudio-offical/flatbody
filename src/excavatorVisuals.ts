@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
-import { ensureExcavatorState, getExcavatorGeometry, EK12_EXHAUST_LOCAL } from './excavatorSystem';
+import { ensureExcavatorState, getExcavatorGeometry, EK12_EXHAUST_LOCAL, EK12_CAB_LIGHTBAR_LOCAL } from './excavatorSystem';
 import { isVehicleLampLit, isAuxLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { renderVehicleRoofLightbar } from './vehicleAppearanceModifiers';
 import { getCurrentSunShadowState } from './shadowSystem';
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -16,34 +17,6 @@ function shadeHex(hex: string, factor: number): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-// Beacon lens is ~0.2-0.25 m across on the real machine (1 m = 10 px), so radius stays ~1 px.
-function drawAmberBeacon(ctx: CanvasRenderingContext2D, x: number, y: number, active: boolean, radius = 0.95): void {
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.arc(x, y, radius + 0.35, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (active) {
-    const grad = ctx.createRadialGradient(x, y, 0.2, x, y, radius);
-    grad.addColorStop(0, '#fef08a');
-    grad.addColorStop(0.55, '#f59e0b');
-    grad.addColorStop(1, '#b45309');
-    ctx.fillStyle = grad;
-  } else {
-    ctx.fillStyle = '#92400e';
-  }
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (active) {
-    const pulse = 0.45 + Math.sin(Date.now() * 0.012) * 0.55;
-    ctx.fillStyle = `rgba(245, 158, 11, ${(0.24 * pulse).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.arc(x, y, radius * 1.7, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
 
 function drawDualTireAssembly(
   ctx: CanvasRenderingContext2D,
@@ -758,8 +731,39 @@ export function renderExcavatorEK12(vCtx: VehicleRenderContext): void {
       ctx.fill();
     }
 
-    // Rotating Amber Beacon on cab rear-left roof corner
-    drawAmberBeacon(ctx, cabX + 2.0, cabY + 2.0, isIgnitionOn, 0.95);
+    // Roof beacons/lightbars rotate and lift 1:1 with the cab roof
+    if (car.roofLightbarId && car.roofLightbarId !== 'none') {
+      ctx.save();
+      ctx.translate(0, EK12_CAB_LIGHTBAR_LOCAL.y);
+      renderVehicleRoofLightbar({
+        ...vCtx,
+        deform: (px: number, py: number): [number, number] => [px, py],
+        drawDeformedRect: (rx: number, ry: number, rw: number, rh: number, fill: string) => {
+          ctx.fillStyle = fill;
+          ctx.fillRect(rx, ry, rw, rh);
+        },
+        drawDeformedCircle: (cx: number, cy: number, r: number, fill: string, stroke?: string, lw?: number) => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          if (stroke) {
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = lw ?? 0.5;
+            ctx.stroke();
+          }
+        },
+        drawDeformedLine: (x1: number, y1: number, x2: number, y2: number, stroke: string, lw: number) => {
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+        },
+      });
+      ctx.restore();
+    }
     ctx.restore(); // end cabRoofLift
 
     // Accumulated snow & wet sheen on rotating counterweight & warm engine hood

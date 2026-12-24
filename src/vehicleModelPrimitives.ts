@@ -154,7 +154,7 @@ export function getLiveOpticsState(car: Vehicle): LiveOpticsState {
     drlOn: isDrlLit(car),
     sirenOn: !!car.sirenOn,
     sirenStrobe: car.sirenStrobe || 0,
-    roadTrainOn: car.roadTrainLightsOn !== false && (ignitionOn || positionOn),
+    roadTrainOn: Boolean(car.roadTrainLightsOn) && (ignitionOn || positionOn),
   };
 }
 
