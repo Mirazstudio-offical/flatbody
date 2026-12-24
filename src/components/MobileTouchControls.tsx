@@ -40,7 +40,6 @@ import {
   Power,
   Hand,
   LogOut,
-  Compass,
   Square,
   Eye,
   Droplet
@@ -1823,7 +1822,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 activeClassName="scale-95 brightness-125"
                 title="Раздатка (повышенная / пониженная)"
               >
-                <Compass className={`w-5 h-5 ${transferCaseMode === 'LOW' ? 'text-amber-400' : 'text-slate-400'}`} />
+                <span className="flex flex-col items-center leading-none font-mono">
+                  <span className="text-[12px] font-black">{transferCaseMode === 'LOW' ? 'LO' : 'HI'}</span>
+                  <span className="mt-0.5 text-[7px] font-bold text-slate-400">РАЗД</span>
+                </span>
               </TouchButton>
             )}
 
