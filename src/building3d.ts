@@ -736,6 +736,165 @@ function addWallLine(
 }
 
 // ============================================================================
+// LIT WINDOW GEOMETRY (single source for facade paint and night glow)
+// ============================================================================
+
+interface LitWall {
+  side?: 'north' | 'south' | 'west' | 'east';
+  wallIdx: number;
+  b0x: number; b0y: number;
+  b1x: number; b1y: number;
+  r0x: number; r0y: number;
+  r1x: number; r1y: number;
+  length: number;
+}
+
+type LitKind = 'warm' | 'cool' | 'stair' | 'storefront';
+
+function isPolygonRetailType(bld: Building): boolean {
+  return (
+    bld.type === 'shop' ||
+    bld.type === 'shopping_mall' ||
+    bld.type === 'supermarket_store' ||
+    bld.type === 'commercial' ||
+    bld.type === 'pharmacy_store' ||
+    bld.type === 'coffee_bistro' ||
+    bld.type === 'bakery_cafe' ||
+    bld.type === 'fast_food_restaurant' ||
+    bld.type === 'pizzeria_restaurant'
+  );
+}
+
+/** Appends the lit window quads of one wall to the current path. Returns false if nothing was added. */
+function traceLitWindows(
+  ctx: CanvasRenderingContext2D,
+  bld: Building,
+  w: LitWall,
+  floors: number,
+  bldHash: number,
+  kind: LitKind
+): boolean {
+  let any = false;
+  const quad = (u0: number, u1: number, t0: number, t1: number) => {
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, t0, t1);
+    any = true;
+  };
+  const wallLen = Math.max(1, w.length);
+  const hash = (f: number, b: number) => cellHash(bldHash, w.wallIdx, f, b) % 100;
+  const grid = (
+    numBays: number,
+    lo: number,
+    hi: number,
+    startFloor: number,
+    lit: (h: number, f: number) => boolean,
+    span: (b: number) => [number, number]
+  ) => {
+    for (let f = startFloor; f < floors; f++) {
+      const t0 = (f + lo) / floors;
+      const t1 = (f + hi) / floors;
+      for (let b = 0; b < numBays; b++) {
+        if (!lit(hash(f, b), f)) continue;
+        const [u0, u1] = span(b);
+        if (u1 > u0) quad(u0, u1, t0, t1);
+      }
+    }
+  };
+  const stairs = (maxHalf: number, px: number, lo: number, hi: number) => {
+    if (!bld.entrances) return;
+    for (const ent of bld.entrances) {
+      if (ent.side !== w.side) continue;
+      const uc = Math.max(0.06, Math.min(0.94, ent.offsetRatio ?? 0.5));
+      const hw = Math.min(maxHalf, px / wallLen);
+      for (let f = 0; f < floors - 1; f++) quad(uc - hw, uc + hw, (f + lo) / floors, (f + hi) / floors);
+    }
+  };
+
+  // Real footprint buildings (OSM, rotated, concave)
+  if (bld.polygon && bld.polygon.length >= 3) {
+    const isIndustrial = bld.type === 'industrial' || bld.type === 'garage_box' || bld.type === 'garage_substation';
+    if (isIndustrial || w.length < 20) return false;
+    const isGlass = bld.type === 'business_center' || bld.type === 'modern_residential';
+    const isRetail = isPolygonRetailType(bld);
+    if (kind === 'storefront') {
+      if (isRetail) quad(0.06, 0.94, 0.08, Math.min(0.82, 0.78 / floors));
+    } else if (kind === 'warm') {
+      const numBays = Math.max(1, Math.min(28, Math.floor(w.length / (isGlass ? 14 : 20))));
+      const pad = isGlass ? 0.10 : 0.25;
+      grid(numBays, 0.26, 0.74, isRetail ? 1 : 0, (h) => h < 22, (b) => [(b + pad) / numBays, (b + 1 - pad) / numBays]);
+    }
+    return any;
+  }
+
+  if (isGarageType(bld) || bld.type === 'industrial' || bld.type === 'railway_warehouse' || bld.type === 'railway_crossing_post') {
+    return false;
+  }
+  const centered = (numBays: number, hw: number) => (b: number): [number, number] => {
+    const uc = (b + 0.5) / numBays;
+    return [uc - hw, uc + hw];
+  };
+
+  if (bld.type === 'suburban') {
+    if (kind !== 'warm') return false;
+    const numWins = Math.max(1, Math.min(6, Math.floor(wallLen / 22)));
+    const hw = Math.min(0.05, 2.7 / wallLen);
+    for (let f = 0; f < floors; f++) {
+      for (let i = 1; i <= numWins; i++) {
+        if (hash(f, i) < 42) {
+          const uc = i / (numWins + 1);
+          quad(uc - hw, uc + hw, (f + 0.33) / floors, (f + 0.65) / floors);
+        }
+      }
+    }
+  } else if (bld.type === 'railway_station') {
+    if (kind !== 'warm') return false;
+    const numBays = Math.max(3, Math.floor(wallLen / 18));
+    grid(numBays, 0.22, 0.78, 0, () => true, centered(numBays, Math.min(0.028, 3.0 / wallLen)));
+  } else if (bld.type === 'business_center') {
+    if (kind !== 'warm' && kind !== 'cool') return false;
+    const numBays = Math.max(3, Math.floor(wallLen / 13));
+    grid(numBays, 0.24, 0.84, 0, (h) => (kind === 'warm' ? h < 28 : h >= 28 && h < 44), (b) => [
+      0.02 + (b / numBays) * 0.96 + 0.004,
+      0.02 + ((b + 1) / numBays) * 0.96 - 0.004,
+    ]);
+  } else if (bld.type === 'modern_residential') {
+    if (kind !== 'warm' && kind !== 'cool') return false;
+    const numBays = Math.max(2, Math.floor(wallLen / 16));
+    const hw = Math.min(0.028, 3.1 / wallLen);
+    grid(numBays, 0.26, 0.76, 0, (h) => (kind === 'warm' ? h < 32 : h >= 32 && h < 41), (b) => {
+      const uc = 0.13 + ((b + 0.5) / numBays) * 0.74;
+      return [uc - hw, uc + hw];
+    });
+  } else if (bld.type === 'panel_apartment') {
+    const numBays = Math.max(2, Math.floor(wallLen / 18));
+    if (kind === 'warm') grid(numBays, 0.30, 0.74, 0, (h) => h < 30, centered(numBays, Math.min(0.032, 3.5 / wallLen)));
+    else if (kind === 'stair') stairs(0.018, 1.9, 0.76, 1.10);
+  } else if (isCommercialRetailType(bld)) {
+    if (kind !== 'warm') return false;
+    if (floors === 1) {
+      const panes = Math.max(2, Math.floor((wallLen * 0.88) / 22));
+      for (let p = 0; p < panes; p++) {
+        const u0 = 0.06 + (p / panes) * 0.88 + 0.01;
+        const u1 = 0.06 + ((p + 1) / panes) * 0.88 - 0.01;
+        if (u1 > u0) quad(u0, u1, 0.09, 0.49);
+      }
+    } else {
+      const numBays = Math.max(3, Math.floor(wallLen / 20));
+      grid(numBays, 0.19, 0.75, 0, (h, f) => f === 0 || h < 62, (b) => [
+        0.04 + (b / numBays) * 0.92 + 0.014,
+        0.04 + ((b + 1) / numBays) * 0.92 - 0.014,
+      ]);
+    }
+  } else {
+    if (kind !== 'warm') return false;
+    const numBays = Math.max(2, Math.floor(wallLen / 17));
+    const isOffice = bld.type === 'office' || bld.type === 'hospital' || bld.type === 'police_station' || bld.type === 'real_estate_agency';
+    const startFloor = bld.type === 'fire_station' && w.side === (bld.entranceSide || 'south') ? 1 : 0;
+    grid(numBays, 0.26, 0.74, startFloor, (h) => h < (isOffice ? 38 : 32), centered(numBays, Math.min(0.032, 3.3 / wallLen)));
+  }
+  return any;
+}
+
+// ============================================================================
 // WALL SPECIFICATION & FACADE RENDERER
 // ============================================================================
 
@@ -877,34 +1036,17 @@ function isCommercialRetailType(bld: Building): boolean {
   );
 }
 
-function renderPolygonBuilding3DWalls(
-  ctx: CanvasRenderingContext2D,
-  bld: Building,
-  proj: Building3DProjection,
-  sunState: SunDirLike,
-  nightAlpha: number
-): void {
-  const poly = bld.polygon;
-  if (!poly || poly.length < 3) return;
+interface PolyWall extends LitWall {
+  nx: number;
+  ny: number;
+  distSq: number;
+}
+
+/** Camera-facing walls of a footprint polygon, sorted far to near. */
+function collectPolygonWalls(poly: { x: number; y: number }[], proj: Building3DProjection): PolyWall[] {
   const n = poly.length;
   const { vx, vy, scale } = proj;
   const sign = getPolygonSignedArea(poly) >= 0 ? 1 : -1;
-
-  interface PolyWall {
-    wallIdx: number;
-    b0x: number;
-    b0y: number;
-    b1x: number;
-    b1y: number;
-    r0x: number;
-    r0y: number;
-    r1x: number;
-    r1y: number;
-    length: number;
-    nx: number;
-    ny: number;
-    distSq: number;
-  }
 
   const walls: PolyWall[] = [];
   for (let i = 0; i < n; i++) {
@@ -937,8 +1079,21 @@ function renderPolygonBuilding3DWalls(
       distSq: ddx * ddx + ddy * ddy,
     });
   }
-  if (walls.length === 0) return;
   walls.sort((a, b) => b.distSq - a.distSq);
+  return walls;
+}
+
+function renderPolygonBuilding3DWalls(
+  ctx: CanvasRenderingContext2D,
+  bld: Building,
+  proj: Building3DProjection,
+  sunState: SunDirLike,
+  nightAlpha: number
+): void {
+  const poly = bld.polygon;
+  if (!poly || poly.length < 3) return;
+  const walls = collectPolygonWalls(poly, proj);
+  if (walls.length === 0) return;
 
   const floors = Math.max(1, proj.floors);
   const bldHash = fastStrHash(bld.id || 'osm');
@@ -947,16 +1102,7 @@ function renderPolygonBuilding3DWalls(
   const isBrick = bld.type === 'brick_residential';
   const isSubstation = bld.type === 'garage_substation';
   const isIndustrial = bld.type === 'industrial' || bld.type === 'garage_box' || isSubstation;
-  const isRetail =
-    bld.type === 'shop' ||
-    bld.type === 'shopping_mall' ||
-    bld.type === 'supermarket_store' ||
-    bld.type === 'commercial' ||
-    bld.type === 'pharmacy_store' ||
-    bld.type === 'coffee_bistro' ||
-    bld.type === 'bakery_cafe' ||
-    bld.type === 'fast_food_restaurant' ||
-    bld.type === 'pizzeria_restaurant';
+  const isRetail = isPolygonRetailType(bld);
 
   const drawQuad = (w: PolyWall, u0: number, u1: number, t0: number, t1: number) => {
     const b0x = w.b0x + (w.b1x - w.b0x) * u0;
@@ -1044,7 +1190,7 @@ function renderPolygonBuilding3DWalls(
       if (isRetail) {
         ctx.fillStyle = nightAlpha > 0.25 ? `rgba(254, 240, 138, ${(0.28 + nightAlpha * 0.45).toFixed(2)})` : 'rgba(30, 58, 95, 0.68)';
         ctx.beginPath();
-        drawQuad(w, 0.06, 0.94, 0.08, Math.min(0.82, 0.78 / floors));
+        traceLitWindows(ctx, bld, w, floors, bldHash, 'storefront');
         ctx.fill();
       }
 
@@ -1052,21 +1198,7 @@ function renderPolygonBuilding3DWalls(
       if (nightAlpha > 0.18) {
         ctx.fillStyle = `rgba(253, 224, 140, ${(0.35 + nightAlpha * 0.50).toFixed(2)})`;
         ctx.beginPath();
-        let anyLit = false;
-        for (let f = 0; f < floors; f++) {
-          if (f === 0 && isRetail) continue;
-          const t0 = (f + 0.26) / floors;
-          const t1 = (f + 0.74) / floors;
-          for (let b = 0; b < numBays; b++) {
-            const h = cellHash(bldHash, w.wallIdx, f, b) % 100;
-            if (h < 22) {
-              const pad = isGlass ? 0.10 : 0.25;
-              drawQuad(w, (b + pad) / numBays, (b + 1 - pad) / numBays, t0, t1);
-              anyLit = true;
-            }
-          }
-        }
-        if (anyLit) ctx.fill();
+        if (traceLitWindows(ctx, bld, w, floors, bldHash, 'warm')) ctx.fill();
       }
     }
 
@@ -1542,20 +1674,7 @@ function thisRenderSuburbanWall(
     ctx.fillStyle = glassLit;
     ctx.globalAlpha = Math.min(1, nightAlpha * 1.1);
     ctx.beginPath();
-    let anyLit = false;
-    for (let f = 0; f < floors; f++) {
-      const t0 = (f + 0.33) / floors;
-      const t1 = (f + 0.65) / floors;
-      for (let i = 1; i <= numWins; i++) {
-        if ((cellHash(bldHash, w.wallIdx, f, i) % 100) < 42) {
-          const uc = i / (numWins + 1);
-          const hw = Math.min(0.05, 2.7 / wallLen);
-          addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-          anyLit = true;
-        }
-      }
-    }
-    if (anyLit) ctx.fill();
+    if (traceLitWindows(ctx, bld, w, floors, bldHash, 'warm')) ctx.fill();
     ctx.globalAlpha = 1;
   }
 }
@@ -1681,15 +1800,7 @@ function thisRenderRailwayStationWall(
   ctx.fillStyle = nightAlpha > 0.2 ? '#fde68a' : '#38bdf8';
   ctx.globalAlpha = nightAlpha > 0.2 ? Math.min(0.95, 0.45 + nightAlpha * 0.6) : 0.48;
   ctx.beginPath();
-  for (let f = 0; f < floors; f++) {
-    const t0 = (f + 0.22) / floors;
-    const t1 = (f + 0.78) / floors;
-    for (let b = 0; b < numBays; b++) {
-      const uc = (b + 0.5) / numBays;
-      const hw = Math.min(0.028, 3.0 / wallLen);
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-    }
-  }
+  traceLitWindows(ctx, _bld, w, floors, 0, 'warm');
   ctx.fill();
   ctx.globalAlpha = 1;
 }
@@ -1719,42 +1830,14 @@ function thisRenderBusinessCenterWall(
   if (nightAlpha > 0.08) {
     ctx.fillStyle = '#fde68a';
     ctx.beginPath();
-    let hasWarm = false;
-    for (let f = 0; f < floors; f++) {
-      const t0 = (f + 0.24) / floors;
-      const t1 = (f + 0.84) / floors;
-      for (let b = 0; b < numBays; b++) {
-        const h = cellHash(bldHash, w.wallIdx, f, b) % 100;
-        if (h < 28) {
-          const u0 = 0.02 + (b / numBays) * 0.96 + 0.004;
-          const u1 = 0.02 + ((b + 1) / numBays) * 0.96 - 0.004;
-          addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, t0, t1);
-          hasWarm = true;
-        }
-      }
-    }
-    if (hasWarm) {
+    if (traceLitWindows(ctx, bld, w, floors, bldHash, 'warm')) {
       ctx.globalAlpha = Math.min(0.95, nightAlpha * 1.05);
       ctx.fill();
     }
 
     ctx.fillStyle = '#bae6fd';
     ctx.beginPath();
-    let hasCool = false;
-    for (let f = 0; f < floors; f++) {
-      const t0 = (f + 0.24) / floors;
-      const t1 = (f + 0.84) / floors;
-      for (let b = 0; b < numBays; b++) {
-        const h = cellHash(bldHash, w.wallIdx, f, b) % 100;
-        if (h >= 28 && h < 44) {
-          const u0 = 0.02 + (b / numBays) * 0.96 + 0.004;
-          const u1 = 0.02 + ((b + 1) / numBays) * 0.96 - 0.004;
-          addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, t0, t1);
-          hasCool = true;
-        }
-      }
-    }
-    if (hasCool) {
+    if (traceLitWindows(ctx, bld, w, floors, bldHash, 'cool')) {
       ctx.globalAlpha = Math.min(0.85, nightAlpha * 0.95);
       ctx.fill();
     }
@@ -1840,42 +1923,14 @@ function thisRenderModernResidentialWall(
   if (nightAlpha > 0.1) {
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
-    let anyWarm = false;
-    for (let f = 0; f < floors; f++) {
-      const t0 = (f + 0.26) / floors;
-      const t1 = (f + 0.76) / floors;
-      for (let b = 0; b < numBays; b++) {
-        const h = cellHash(bldHash, w.wallIdx, f, b) % 100;
-        if (h < 32) {
-          const uc = 0.13 + ((b + 0.5) / numBays) * 0.74;
-          const hw = Math.min(0.028, 3.1 / wallLen);
-          addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-          anyWarm = true;
-        }
-      }
-    }
-    if (anyWarm) {
+    if (traceLitWindows(ctx, bld, w, floors, bldHash, 'warm')) {
       ctx.globalAlpha = Math.min(0.95, nightAlpha * 1.1);
       ctx.fill();
     }
 
     ctx.fillStyle = '#93c5fd';
     ctx.beginPath();
-    let anyCool = false;
-    for (let f = 0; f < floors; f++) {
-      const t0 = (f + 0.26) / floors;
-      const t1 = (f + 0.76) / floors;
-      for (let b = 0; b < numBays; b++) {
-        const h = cellHash(bldHash, w.wallIdx, f, b) % 100;
-        if (h >= 32 && h < 41) {
-          const uc = 0.13 + ((b + 0.5) / numBays) * 0.74;
-          const hw = Math.min(0.028, 3.1 / wallLen);
-          addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-          anyCool = true;
-        }
-      }
-    }
-    if (anyCool) {
+    if (traceLitWindows(ctx, bld, w, floors, bldHash, 'cool')) {
       ctx.globalAlpha = Math.min(0.85, nightAlpha * 0.9);
       ctx.fill();
     }
@@ -1953,45 +2008,17 @@ function thisRenderPanelApartmentWall(
     // Warm lit apartment windows
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
-    let anyWarm = false;
-    for (let f = 0; f < floors; f++) {
-      const t0 = (f + 0.30) / floors;
-      const t1 = (f + 0.74) / floors;
-      for (let b = 0; b < numBays; b++) {
-        const h = cellHash(bldHash, w.wallIdx, f, b) % 100;
-        if (h < 30) {
-          const uc = (b + 0.5) / numBays;
-          const hw = Math.min(0.032, 3.5 / wallLen);
-          addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-          anyWarm = true;
-        }
-      }
-    }
-    if (anyWarm) {
+    if (traceLitWindows(ctx, bld, w, floors, bldHash, 'warm')) {
       ctx.globalAlpha = Math.min(0.95, nightAlpha * 1.1);
       ctx.fill();
     }
 
     // Dim stairwell night lamps
-    if (bld.entrances) {
-      ctx.fillStyle = '#fed7aa';
-      ctx.beginPath();
-      let anyStair = false;
-      for (const ent of bld.entrances) {
-        if (ent.side !== w.side) continue;
-        const uc = Math.max(0.06, Math.min(0.94, ent.offsetRatio ?? 0.5));
-        const hw = Math.min(0.018, 1.9 / wallLen);
-        for (let f = 0; f < floors - 1; f++) {
-          const t0 = (f + 0.76) / floors;
-          const t1 = (f + 1.10) / floors;
-          addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-          anyStair = true;
-        }
-      }
-      if (anyStair) {
-        ctx.globalAlpha = Math.min(0.55, nightAlpha * 0.65);
-        ctx.fill();
-      }
+    ctx.fillStyle = '#fed7aa';
+    ctx.beginPath();
+    if (traceLitWindows(ctx, bld, w, floors, bldHash, 'stair')) {
+      ctx.globalAlpha = Math.min(0.55, nightAlpha * 0.65);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
   }
@@ -2097,24 +2124,9 @@ function thisRenderInstitutionalOrBrickWall(
   ctx.stroke();
 
   if (nightAlpha > 0.1) {
-    const isOffice = bld.type === 'office' || bld.type === 'hospital' || bld.type === 'police_station' || bld.type === 'real_estate_agency';
-    const litChance = isOffice ? 38 : 32;
     ctx.fillStyle = bld.type === 'real_estate_agency' ? '#fef08a' : '#fde047';
     ctx.beginPath();
-    let anyLit = false;
-    for (let f = startFloor; f < floors; f++) {
-      const t0 = (f + 0.26) / floors;
-      const t1 = (f + 0.74) / floors;
-      for (let b = 0; b < numBays; b++) {
-        if ((cellHash(bldHash, w.wallIdx, f, b) % 100) < litChance) {
-          const uc = (b + 0.5) / numBays;
-          const hw = Math.min(0.032, 3.3 / wallLen);
-          addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-          anyLit = true;
-        }
-      }
-    }
-    if (anyLit) {
+    if (traceLitWindows(ctx, bld, w, floors, bldHash, 'warm')) {
       ctx.globalAlpha = Math.min(0.95, nightAlpha * 1.1);
       ctx.fill();
     }
@@ -2146,14 +2158,7 @@ function thisRenderSingleFloorRetailWall(
   ctx.fillStyle = nightAlpha > 0.2 ? theme.litTint : theme.glassColor;
   ctx.globalAlpha = nightAlpha > 0.2 ? Math.min(0.85, 0.35 + nightAlpha * 0.55) : 1.0;
   ctx.beginPath();
-  const panes = Math.max(2, Math.floor((wallLen * 0.88) / 22));
-  for (let p = 0; p < panes; p++) {
-    const u0 = 0.06 + (p / panes) * 0.88 + 0.01;
-    const u1 = 0.06 + ((p + 1) / panes) * 0.88 - 0.01;
-    if (u1 > u0) {
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, 0.09, 0.49);
-    }
-  }
+  traceLitWindows(ctx, bld, w, 1, 0, 'warm');
   ctx.fill();
   ctx.globalAlpha = 1;
 
@@ -2213,16 +2218,16 @@ function thisRenderMultiFloorCommercialWall(
   // Lit storefront + mall upper glass
   ctx.fillStyle = nightAlpha > 0.18 ? theme.litTint : theme.glassColor;
   ctx.beginPath();
-  for (let f = 0; f < floors; f++) {
-    const t0 = (f + 0.19) / floors;
-    const t1 = (f + 0.75) / floors;
-    for (let b = 0; b < numBays; b++) {
-      if (f === 0 || nightAlpha <= 0.18 || (cellHash(bldHash, w.wallIdx, f, b) % 100) < 62) {
+  if (nightAlpha > 0.18) {
+    traceLitWindows(ctx, bld, w, floors, bldHash, 'warm');
+  } else {
+    for (let f = 0; f < floors; f++) {
+      const t0 = (f + 0.19) / floors;
+      const t1 = (f + 0.75) / floors;
+      for (let b = 0; b < numBays; b++) {
         const u0 = 0.04 + (b / numBays) * 0.92 + 0.014;
         const u1 = 0.04 + ((b + 1) / numBays) * 0.92 - 0.014;
-        if (u1 > u0) {
-          addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, t0, t1);
-        }
+        if (u1 > u0) addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, t0, t1);
       }
     }
   }
@@ -2576,6 +2581,8 @@ export function renderBuilding3DEntranceCanopies(
 // NIGHTTIME ADDITIVE WINDOW ILLUMINATION PASS
 // ============================================================================
 
+let windowGlowLayer: HTMLCanvasElement | null = null;
+
 export function renderBuildingNightWindowGlow(
   ctx: CanvasRenderingContext2D,
   buildings: Building[],
@@ -2587,12 +2594,35 @@ export function renderBuildingNightWindowGlow(
   minY: number,
   maxX: number,
   maxY: number,
-  player?: Player | null
+  player?: Player | null,
+  fadeAlphas?: ReadonlyMap<string, number>
 ): void {
-  if (nightAlpha < 0.14) return;
+  if (nightAlpha < 0.14 || typeof document === 'undefined') return;
   const sorted = sortBuildingsBackToFront(buildings, camX, camY, camAngle, minX, minY, maxX, maxY);
+  if (sorted.length === 0) return;
+
+  // Windows go into their own layer so that nearer buildings can erase the glow of the ones behind them
+  const main = ctx.canvas;
+  let layer = windowGlowLayer;
+  if (!layer) layer = windowGlowLayer = document.createElement('canvas');
+  if (layer.width !== main.width || layer.height !== main.height) {
+    layer.width = main.width;
+    layer.height = main.height;
+  }
+  const lc = layer.getContext('2d');
+  if (!lc) return;
+  lc.setTransform(1, 0, 0, 1, 0, 0);
+  lc.clearRect(0, 0, layer.width, layer.height);
+  lc.setTransform(ctx.getTransform());
+
   const warmAlpha = Math.min(0.38, nightAlpha * 0.36);
   const coolAlpha = Math.min(0.28, nightAlpha * 0.28);
+  const layers: { kind: LitKind; fill: string }[] = [
+    { kind: 'warm', fill: `rgba(253, 224, 71, ${warmAlpha.toFixed(3)})` },
+    { kind: 'storefront', fill: `rgba(253, 224, 71, ${warmAlpha.toFixed(3)})` },
+    { kind: 'stair', fill: `rgba(254, 215, 170, ${(warmAlpha * 0.6).toFixed(3)})` },
+    { kind: 'cool', fill: `rgba(147, 197, 253, ${coolAlpha.toFixed(3)})` },
+  ];
 
   for (let si = 0; si < sorted.length; si++) {
     const { bld, proj } = sorted[si];
@@ -2600,110 +2630,50 @@ export function renderBuildingNightWindowGlow(
       bld.type === 'gas_station_canopy' ||
       bld.type === 'gas_station_island' ||
       bld.type === 'park_monument' ||
-      isGarageType(bld)
+      bld.type === 'garage_ramp' ||
+      bld.garageSubtype === 'ramp' ||
+      bld.isCanopy
     ) {
       continue;
     }
-    if (player && player.isInsideBuilding && player.insideBuildingId === bld.id) continue;
+    // The building the player stands in is not drawn, so it neither glows nor hides anything
+    if (player && (
+      (player.isInsideBuilding && player.insideBuildingId === bld.id) ||
+      isPointInBuildingFootprint(bld, player.x, player.y, 4)
+    )) {
+      continue;
+    }
 
-    const walls = collectVisibleWalls(bld, proj);
+    const fade = fadeAlphas?.get(bld.id) ?? 1;
+    lc.globalAlpha = fade;
+    lc.globalCompositeOperation = 'destination-out';
+    lc.fillStyle = '#000000';
+    fillBuilding3DHull(lc, bld, proj);
+    lc.globalCompositeOperation = 'source-over';
+
+    const poly = bld.polygon && bld.polygon.length >= 3 ? bld.polygon : null;
+    const walls: LitWall[] = poly ? collectPolygonWalls(poly, proj) : collectVisibleWalls(bld, proj);
     if (walls.length === 0) continue;
 
-    const floors = proj.floors;
-    const bldHash = fastStrHash(bld.id || 'bld');
-    const isBusiness = bld.type === 'business_center';
-    const isModern = bld.type === 'modern_residential';
-    const isPanel = bld.type === 'panel_apartment';
+    const floors = Math.max(1, proj.floors);
+    const bldHash = fastStrHash(bld.id || (poly ? 'osm' : 'bld'));
 
-    if (floors < 2 && !isCommercialRetailType(bld) && bld.type !== 'suburban') continue;
-
-    ctx.fillStyle = `rgba(253, 224, 71, ${warmAlpha.toFixed(3)})`;
-    ctx.beginPath();
-    let anyWarm = false;
-
-    for (let wi = 0; wi < walls.length; wi++) {
-      const w = walls[wi];
-      const wallLen = Math.max(1, w.length);
-      if (isBusiness) {
-        const numBays = Math.max(3, Math.floor(wallLen / 13));
-        for (let f = 0; f < floors; f++) {
-          const t0 = (f + 0.24) / floors;
-          const t1 = (f + 0.84) / floors;
-          for (let b = 0; b < numBays; b++) {
-            if ((cellHash(bldHash, w.wallIdx, f, b) % 100) < 28) {
-              const u0 = 0.02 + (b / numBays) * 0.96 + 0.004;
-              const u1 = 0.02 + ((b + 1) / numBays) * 0.96 - 0.004;
-              addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, t0, t1);
-              anyWarm = true;
-            }
-          }
-        }
-      } else if (isModern) {
-        const numBays = Math.max(2, Math.floor(wallLen / 16));
-        for (let f = 0; f < floors; f++) {
-          const t0 = (f + 0.26) / floors;
-          const t1 = (f + 0.76) / floors;
-          for (let b = 0; b < numBays; b++) {
-            if ((cellHash(bldHash, w.wallIdx, f, b) % 100) < 32) {
-              const uc = 0.13 + ((b + 0.5) / numBays) * 0.74;
-              const hw = Math.min(0.028, 3.1 / wallLen);
-              addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-              anyWarm = true;
-            }
-          }
-        }
-      } else if (isPanel || floors >= 2) {
-        const numBays = Math.max(2, Math.floor(wallLen / (isPanel ? 18 : 17)));
-        for (let f = 0; f < floors; f++) {
-          const t0 = (f + 0.28) / floors;
-          const t1 = (f + 0.74) / floors;
-          for (let b = 0; b < numBays; b++) {
-            if ((cellHash(bldHash, w.wallIdx, f, b) % 100) < 30) {
-              const uc = (b + 0.5) / numBays;
-              const hw = Math.min(0.032, 3.4 / wallLen);
-              addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-              anyWarm = true;
-            }
-          }
-        }
-      } else if (isCommercialRetailType(bld)) {
-        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.08, 0.92, 0.09, 0.49);
-        anyWarm = true;
-      }
-    }
-    if (anyWarm) ctx.fill();
-
-    if (isBusiness || isModern) {
-      ctx.fillStyle = `rgba(147, 197, 253, ${coolAlpha.toFixed(3)})`;
-      ctx.beginPath();
-      let anyCool = false;
+    for (let li = 0; li < layers.length; li++) {
+      lc.fillStyle = layers[li].fill;
+      lc.beginPath();
+      let any = false;
       for (let wi = 0; wi < walls.length; wi++) {
-        const w = walls[wi];
-        const wallLen = Math.max(1, w.length);
-        const numBays = Math.max(2, Math.floor(wallLen / (isBusiness ? 13 : 16)));
-        for (let f = 0; f < floors; f++) {
-          const t0 = (f + 0.25) / floors;
-          const t1 = (f + 0.80) / floors;
-          for (let b = 0; b < numBays; b++) {
-            const h = cellHash(bldHash, w.wallIdx, f, b) % 100;
-            if (isBusiness ? (h >= 28 && h < 44) : (h >= 32 && h < 41)) {
-              if (isBusiness) {
-                const u0 = 0.02 + (b / numBays) * 0.96 + 0.004;
-                const u1 = 0.02 + ((b + 1) / numBays) * 0.96 - 0.004;
-                addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, t0, t1);
-              } else {
-                const uc = 0.13 + ((b + 0.5) / numBays) * 0.74;
-                const hw = Math.min(0.028, 3.1 / wallLen);
-                addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-              }
-              anyCool = true;
-            }
-          }
-        }
+        if (traceLitWindows(lc, bld, walls[wi], floors, bldHash, layers[li].kind)) any = true;
       }
-      if (anyCool) ctx.fill();
+      if (any) lc.fill();
     }
   }
+
+  lc.globalAlpha = 1;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(layer, 0, 0);
+  ctx.restore();
 }
 
 /**
