@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { VehicleRenderContext } from './vehicleArchetypes';
 import type { Vehicle } from './types';
-import { getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { getDriverNightThreshold, isVehicleLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 
 /**
  * Procedural asphalt aggregate texture (hot bituminous mix with mineral stones)
@@ -283,7 +283,7 @@ export function renderWheeledAsphaltPaver(vCtx: VehicleRenderContext): void {
   const { ctx, car, halfL, halfW, nightAlpha } = vCtx;
   const bodyColor = car.color || '#eab308'; // Vögele Yellow / Cat Equipment Yellow
   const gamma = car.steerAngle || 0;
-  const isLightsOn = car.headlightsOn || (nightAlpha > 0.05 && !car.isParked);
+  const isLightsOn = isVehicleLampLit(car, !!(car.headlightsOn || (nightAlpha > getDriverNightThreshold(car) && !car.isParked)));
   const isReversing = isVehicleReverseGearActive(car);
   const isBraking = !!car.brakeLightsOn;
 
@@ -690,7 +690,7 @@ export function renderHeavyTandemRoller(vCtx: VehicleRenderContext): void {
   const { ctx, car, halfL, halfW, nightAlpha, fc, rc } = vCtx;
   const bodyColor = car.color || '#eab308'; // Hamm Orange / Bomag Yellow / Cat Yellow
   const gamma = car.steerAngle || 0;
-  const isLightsOn = car.headlightsOn || (nightAlpha > 0.05 && !car.isParked);
+  const isLightsOn = isVehicleLampLit(car, !!(car.headlightsOn || (nightAlpha > getDriverNightThreshold(car) && !car.isParked)));
   const isReversing = isVehicleReverseGearActive(car);
   const isBraking = !!car.brakeLightsOn;
   const dmg = car.damage || {
@@ -1104,7 +1104,7 @@ export function renderCompactSidewalkRoller(vCtx: VehicleRenderContext): void {
   const { ctx, car, halfL, halfW, nightAlpha, fc, rc } = vCtx;
   const bodyColor = car.color || '#f97316'; // Hamm Orange / Ammann Yellow
   const gamma = car.steerAngle || 0;
-  const isLightsOn = car.headlightsOn || (nightAlpha > 0.05 && !car.isParked);
+  const isLightsOn = isVehicleLampLit(car, !!(car.headlightsOn || (nightAlpha > getDriverNightThreshold(car) && !car.isParked)));
   const isReversing = isVehicleReverseGearActive(car);
   const isBraking = !!car.brakeLightsOn;
   const dmg = car.damage;
@@ -1334,7 +1334,7 @@ export function renderPneumaticRoller(vCtx: VehicleRenderContext): void {
   const { ctx, car, halfL, halfW, nightAlpha, fc, rc } = vCtx;
   const bodyColor = car.color || '#ea580c'; // Bomag Orange / Dynapac Yellow
   const gamma = car.steerAngle || 0;
-  const isLightsOn = car.headlightsOn || (nightAlpha > 0.05 && !car.isParked);
+  const isLightsOn = isVehicleLampLit(car, !!(car.headlightsOn || (nightAlpha > getDriverNightThreshold(car) && !car.isParked)));
   const isReversing = isVehicleReverseGearActive(car);
   const isBraking = !!car.brakeLightsOn;
   const dmg = car.damage;
