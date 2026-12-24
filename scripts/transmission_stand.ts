@@ -7,7 +7,7 @@
  * driving by hand.
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
- *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, all (default)
+ *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, all (default)
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
  *
  * The powertrain is pinned (same engine, tune, tires) so only the gearbox
@@ -548,6 +548,38 @@ function scenarioShiftPause(): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Scenario: presses that would over-rev the engine at speed (downshift spam, neutral -> gear).
+// ---------------------------------------------------------------------------
+function scenarioOverRev(): void {
+  console.log('\n=== overrev: MT5, presses at speed that would over-rev the engine ===');
+  console.log('case                          | gear before -> after | km/h | max rpm | gearbox % | engine %');
+  const cases = [
+    { name: '100 km/h, 5th, 4x down', kmh: 100, gear: 5, key: 'shiftDown', presses: 4 },
+    { name: '100 km/h, neutral, 1x up', kmh: 100, gear: 0, key: 'shiftUp', presses: 1 },
+    { name: '60 km/h, neutral, 1x down (R)', kmh: 60, gear: 0, key: 'shiftDown', presses: 1 },
+    { name: '40 km/h, 4th, 2x down (legal)', kmh: 40, gear: 4, key: 'shiftDown', presses: 2 },
+  ] as const;
+  for (const c of cases) {
+    const world = createMockWorld();
+    const veh = spawn(world, 'trn_mt5_city', c.kmh);
+    const eng = veh.engineState!;
+    eng.currentGear = c.gear;
+    let maxRpm = 0;
+    for (let p = 0; p < c.presses; p++) {
+      for (let k = 0; k < 30; k++) {
+        const i = emptyInput();
+        if (k === 0) i[c.key] = true;
+        step(world, veh, i);
+        maxRpm = Math.max(maxRpm, eng.engineRPM);
+      }
+    }
+    console.log(
+      `${c.name.padEnd(29)} | ${String(c.gear).padStart(8)} -> ${String(eng.currentGear).padStart(8)} | ${fmt(snapshot(veh, 0).kmh, 0).padStart(4)} | ${fmt(maxRpm, 0).padStart(7)} | ${fmt(eng.transmissionHealth, 0).padStart(9)} | ${fmt(eng.engineHealth, 0).padStart(8)}`
+    );
+  }
+}
+
 const SCENARIOS: Record<string, () => void> = {
   shiftpause: scenarioShiftPause,
   heavy: scenarioHeavy,
@@ -555,6 +587,7 @@ const SCENARIOS: Record<string, () => void> = {
   shiftgrind: scenarioShiftGrind,
   stop: scenarioStop,
   top: scenarioTop,
+  overrev: scenarioOverRev,
 };
 
 const argv = process.argv.slice(2);

@@ -2,7 +2,7 @@
 import { isVehicleReverseGearActive, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock } from './vehicleHelpers';
 import { getWorldBounds } from './worldBounds';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
-import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection } from './types';
+import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection, EngineState } from './types';
 import type { SpatialGrid } from './spatialGrid';
 import { getBuildingLayout, constrainPlayerToInterior } from './buildingInteriors';
 import { constrainPlayerToBusInterior, getTruckBodyInteriorLayout } from './busInteriorSystem';
@@ -338,6 +338,36 @@ const GRIND_MIN_KMH = 0.45;
 const RANGE_SHIFT_STANDSTILL_KMH = 2;
 // A single-clutch robot (AMT) delivers no thrust while it swaps gears
 const AMT_TORQUE_CUT_SEC = 0.4;
+/** Main gear ratio factor that scales top speed, relative to the nominal final drive of the vehicle class. */
+function getFinalDriveFactors(vehicle: Vehicle, eng: EngineState): { accel: number; speed: number } {
+  const pwCat = getVehiclePowertrainCategory(vehicle.type);
+  // Anchored per class so heavy truck/bus/tractor gearboxes (4.8–5.4) are not penalized against passenger 3.9
+  const refFd = (pwCat === 'truck' || pwCat === 'heavy' || pwCat === 'bus')
+    ? 4.65
+    : (pwCat === 'tractor' ? 5.4 : (pwCat === 'moto' || pwCat === 'moped') ? 4.4 : 3.9);
+  const fd = eng.transmissionKind === undefined ? refFd : Math.max(2.0, eng.finalDriveRatio || refFd);
+  return {
+    accel: Math.max(0.85, Math.min(1.22, fd / refFd)),
+    speed: Math.max(0.84, Math.min(1.16, refFd / fd)),
+  };
+}
+
+/** Catalog top speed in px/s with the tire rating and power reserve of the fitted variant. */
+function getVariantTopSpeedPx(vehicle: Vehicle, eng: EngineState): number {
+  const cfg = CAR_CONFIGS[vehicle.type] || CAR_CONFIGS.sedan;
+  const mult = (eng.tireTopSpeedMult ?? 1) * Math.pow(Math.max(0.5, eng.powerMult ?? 1), 0.35);
+  return (cfg.maxSpeed || 150) * mult * SPEED_KMH_TO_PX_S;
+}
+
+/** Speed at which the wheels would spin the engine to the rev limit margin in a forward gear of a stepped box. */
+function getManualGearMaxSpeedPx(vehicle: Vehicle, eng: EngineState, gear: number): number {
+  const topRatio = Math.abs(eng.gearRatios[eng.gearRatios.length - 1] || 0.78);
+  const lowMult = eng.hasTransferCase && eng.transferCaseMode === 'LOW' ? 3.0 : 1.0;
+  const ratio = Math.abs(eng.gearRatios[gear + 1] || 0) * lowMult;
+  if (ratio <= 0) return Infinity;
+  return getVariantTopSpeedPx(vehicle, eng) * (topRatio / Math.max(0.2, ratio)) * getFinalDriveFactors(vehicle, eng).speed * 1.08;
+}
+
 export function setManualAutoShiftPref(mode: 'auto' | 'manual'): void {
   playerAutoShiftPref = mode;
 }
@@ -11875,9 +11905,28 @@ export function updateVehiclePhysics(
           const shiftPauseSec = isMachinery ? 0.25 : CLUTCH_ASSIST ? CLUTCH_ASSIST_SHIFT_SEC : 0.45;
           const isVehicleMovingOrRevving = !isMachinery && (Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > GRIND_MIN_KMH || eng.engineRPM > 1200);
 
+          // Clutch assist refuses a gear the wheels would spin past the rev limit (and reverse while rolling forward)
+          const assistGuards = CLUTCH_ASSIST && !isMachinery;
+          const forwardPx = vehicle.speed;
+          const overRevs = (gear: number): boolean =>
+            assistGuards && gear > 0 && forwardPx > getManualGearMaxSpeedPx(vehicle, eng, gear);
+          const refuseShift = (text: string): void => {
+            if (eng.gearGrindTimer <= 0 && player && player.vehicleId === vehicle.id) {
+              addPlayerNotification(player, text, 'info');
+              eng.gearGrindTimer = 2.0;
+            }
+          };
+
           if (input.shiftUp && eng.shiftCooldown <= 0) {
             const maxForwardGear = (eng.gearRatios?.length || 7) - 2;
-            if (eng.currentGear < maxForwardGear) {
+            // From neutral at speed take the lowest gear that fits, otherwise the driver is stuck behind 1st
+            let nextGear = eng.currentGear + 1;
+            if (eng.currentGear === 0) {
+              while (nextGear < maxForwardGear && overRevs(nextGear)) nextGear++;
+            }
+            if (eng.currentGear < maxForwardGear && overRevs(nextGear)) {
+              refuseShift(`Слишком быстро для ${nextGear} передачи`);
+            } else if (eng.currentGear < maxForwardGear) {
               // Shifting without clutch on moving vehicle causes violent gear grinding and synchro destruction!
               if (!isClutchDepressed && isVehicleMovingOrRevving && eng.currentGear !== 0) {
                 sound.playGearGrind(0.75, 0.36);
@@ -11900,7 +11949,7 @@ export function updateVehiclePhysics(
                 eng.shiftCooldown = 0.60;
               } else {
                 const fromGear = eng.currentGear;
-                eng.currentGear++;
+                eng.currentGear = nextGear;
                 sound.playGearShift({
                   transmissionKind: eng.transmissionKind || 'MT',
                   transmissionId: eng.transmissionId,
@@ -11917,7 +11966,12 @@ export function updateVehiclePhysics(
           }
 
           if (input.shiftDown && eng.shiftCooldown <= 0) {
-            if (eng.currentGear > -1) {
+            const lowerGear = eng.currentGear - 1;
+            if (assistGuards && lowerGear === -1 && forwardPx * PX_S_TO_SPEED_KMH > REVERSE_DAMAGE_KMH) {
+              refuseShift('Задняя передача включается только после остановки');
+            } else if (overRevs(lowerGear)) {
+              refuseShift(`Слишком быстро для ${lowerGear} передачи`);
+            } else if (eng.currentGear > -1) {
               if (!isClutchDepressed && isVehicleMovingOrRevving && eng.currentGear !== 0 && eng.currentGear !== 1) {
                 sound.playGearGrind(0.75, 0.36);
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 8);
@@ -12129,16 +12183,9 @@ export function updateVehiclePhysics(
         const topGearRatio = Math.abs(eng.gearRatios[topGearIdx] || 0.78);
         const firstGearRatio = Math.abs(eng.gearRatios[2] || 3.5);
 
-        // Final drive (главная пара) anchored to each vehicle class's nominal final drive so
-        // heavy truck/bus/tractor gearboxes (4.8–5.4) are not penalized against passenger 3.9
+        // Final drive (главная пара) anchored to each vehicle class's nominal final drive
+        const { accel: fdAccel, speed: fdSpeed } = getFinalDriveFactors(vehicle, eng);
         const pwCat = getVehiclePowertrainCategory(vehicle.type);
-        const refFd = (pwCat === 'truck' || pwCat === 'heavy' || pwCat === 'bus')
-          ? 4.65
-          : (pwCat === 'tractor' ? 5.4 : (pwCat === 'moto' || pwCat === 'moped') ? 4.4 : 3.9);
-        const isLegacyPowertrain = eng.transmissionKind === undefined;
-        const fd = isLegacyPowertrain ? refFd : Math.max(2.0, eng.finalDriveRatio || refFd);
-        const fdAccel = Math.max(0.85, Math.min(1.22, fd / refFd));
-        const fdSpeed = Math.max(0.84, Math.min(1.16, refFd / fd));
 
         let currentGearRatio = eng.gearRatios[eng.currentGear + 1] !== undefined ? eng.gearRatios[eng.currentGear + 1] : 0;
 
@@ -12162,8 +12209,7 @@ export function updateVehiclePhysics(
         const v_speed = Math.abs(vehicle.speed);
         
         // Variant top-speed factors: tire speed rating + power reserve (powerPw)
-        const pwTopSpeedMult = (eng.tireTopSpeedMult ?? 1) * Math.pow(Math.max(0.5, eng.powerMult ?? 1), 0.35);
-        const maxSpeedPx = (cfg.maxSpeed || 150) * pwTopSpeedMult * SPEED_KMH_TO_PX_S;
+        const maxSpeedPx = getVariantTopSpeedPx(vehicle, eng);
         const reverseMaxSpeedPx = (cfg.reverseMaxSpeed || 35) * SPEED_KMH_TO_PX_S;
 
         // Speed corresponding to redline in current gear
@@ -12185,6 +12231,7 @@ export function updateVehiclePhysics(
         }
 
         // Mechanical top speed allowable in current gear with over-rev margin before rev limiter cutoff
+        // (the manual clutch assist uses the same margin through getManualGearMaxSpeedPx)
         const gearMaxSpeedPx = speedAtRedline * (isHydroDrive ? 1.02 : 1.08);
 
         const wheelDrivenRPM = idleRPM + (v_speed / Math.max(1, speedAtRedline)) * (redlineRPM - idleRPM);
