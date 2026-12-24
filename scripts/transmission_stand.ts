@@ -661,6 +661,34 @@ function scenarioCreep(): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Scenario: shift lock in P, and a blip of the throttle in neutral.
+// ---------------------------------------------------------------------------
+function scenarioSelector(): void {
+  console.log('\n=== selector: leaving P, and revving in neutral ===');
+  const press = (brake: boolean): string => {
+    const world = createMockWorld();
+    const veh = spawn(world, 'trn_at5', 0);
+    veh.engineState!.autoGearMode = 'P';
+    const i = emptyInput();
+    i.shiftUp = true;
+    i.backward = brake;
+    step(world, veh, i);
+    return veh.engineState!.autoGearMode!;
+  };
+  console.log(`P + up without brake -> ${press(false)}, with brake -> ${press(true)}`);
+  const world = createMockWorld();
+  const veh = spawn(world, 'trn_mt5_city', 0);
+  const marks: string[] = [];
+  for (let f = 1; f <= 240; f++) {
+    const i = emptyInput();
+    i.forward = f <= 90;
+    step(world, veh, i);
+    if ([30, 90, 120, 150, 240].includes(f)) marks.push(`${fmt(f / 60)} s ${fmt(veh.engineState!.engineRPM, 0)}`);
+  }
+  console.log(`MT5 neutral, throttle for 1.5 s: ${marks.join(', ')}`);
+}
+
 const SCENARIOS: Record<string, () => void> = {
   shiftpause: scenarioShiftPause,
   heavy: scenarioHeavy,
@@ -671,6 +699,7 @@ const SCENARIOS: Record<string, () => void> = {
   overrev: scenarioOverRev,
   clutch: scenarioClutch,
   creep: scenarioCreep,
+  selector: scenarioSelector,
 };
 
 const argv = process.argv.slice(2);

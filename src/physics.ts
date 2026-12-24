@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { isVehicleReverseGearActive, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock } from './vehicleHelpers';
 import { getWorldBounds } from './worldBounds';
-import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch, stepConverter, STALL_RPM_SHARE } from './clutchModel';
+import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch, stepConverter, stepFreeEngine, STALL_RPM_SHARE } from './clutchModel';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection, EngineState } from './types';
 import type { SpatialGrid } from './spatialGrid';
@@ -11749,7 +11749,13 @@ export function updateVehiclePhysics(
           if (eng.shiftCooldown <= 0) {
             if (input.shiftUp) {
               // Shift selector ladder: P -> R -> N -> D
-              if (eng.autoGearMode === 'P') eng.autoGearMode = 'R';
+              // Shift lock: the selector leaves P only with a brake applied (roadmap P1-4)
+              const shiftLocked = eng.autoGearMode === 'P' && !input.backward && !input.handbrake;
+              if (shiftLocked) {
+                if (player && player.vehicleId === vehicle.id) {
+                  addPlayerNotification(player, 'Чтобы выйти из P, удерживайте тормоз', 'info');
+                }
+              } else if (eng.autoGearMode === 'P') eng.autoGearMode = 'R';
               else if (eng.autoGearMode === 'R') eng.autoGearMode = 'N';
               else if (eng.autoGearMode === 'N') eng.autoGearMode = 'D';
               eng.shiftCooldown = 0.25;
@@ -12428,6 +12434,9 @@ export function updateVehiclePhysics(
           const targetRPM = freeRevRPM * (1 - eng.clutchPedal) + coupledRPM * eng.clutchPedal;
           const lerpRate = targetRPM > eng.engineRPM ? rpmRiseRate : rpmDecayRate;
           eng.engineRPM += (targetRPM - eng.engineRPM) * Math.min(1.0, lerpRate * dt);
+        } else if (modelsClutch) {
+          // Neutral: the engine speed comes from its own torque against friction (roadmap P1-5)
+          eng.engineRPM = stepFreeEngine(eng.engineRPM, idleRPM, maxThrottleRPM, effectiveThrottle, rpmRiseRate, dt);
         } else {
           // Neutral or Park: free revving with flywheel inertia
           const lerpRate = (effectiveThrottle > 0.05 || eng.isDieselRunaway) ? rpmRiseRate : rpmDecayRate;

@@ -72,6 +72,17 @@ export function stepClutch(s: ClutchStepInput): ClutchStepResult {
   return { engineRPM, torque, slipRPM: Math.abs(engineRPM - shaftRPM) };
 }
 
+/** Engine with nothing on the crankshaft: throttle spins the flywheel up, friction slows it down to idle. */
+export function stepFreeEngine(
+  engineRPM: number, idleRPM: number, freeRevLimitRPM: number, throttle: number, responseRate: number, dt: number,
+): number {
+  const flywheel = responseRate * FLYWHEEL_RPM_PER_RATE * dt;
+  if (throttle > 0.05) return Math.min(freeRevLimitRPM, engineRPM + throttle * flywheel);
+  // Friction grows with engine speed
+  const friction = ENGINE_DRAG * (0.5 + engineRPM / Math.max(1, freeRevLimitRPM));
+  return Math.max(idleRPM, engineRPM - friction * flywheel);
+}
+
 export function getSlipHeat(torque: number, slipRPM: number, redlineRPM: number, dt: number): number {
   return Math.abs(torque) * (slipRPM / Math.max(1, redlineRPM)) * SLIP_HEAT * dt;
 }
