@@ -143,6 +143,7 @@ import {
   saveSavesToStorage,
   setActiveWorldPhoneNotes
 } from './saveStorage';
+import { captureThumbnail, getSaveTitle, rotateBackup, swapWithBackup } from './saveSlots';
 import { Minimap } from './components/Minimap';
 import { LandscapeGuard } from './components/LandscapeGuard';
 import { MobileTouchControls } from './components/MobileTouchControls';
@@ -1663,7 +1664,16 @@ export default function App() {
         s => (s.worldId || `world_${s.id}`) === targetWorldId && (s.origin || 'singleplayer') === targetOrigin
       );
 
+    // Во время экрана загрузки на холсте ещё старый кадр, миниатюру берём только из идущей игры
+    const thumbnail = (!isLoadingRef.current && targetOrigin === 'singleplayer'
+      ? captureThumbnail(canvasRef.current)
+      : undefined) || existingSave?.thumbnail;
+
     const newSave = {
+      ...(targetOrigin === 'singleplayer' ? rotateBackup(existingSave) : {}),
+      savedAt: Date.now(),
+      thumbnail,
+      renamed: existingSave?.renamed,
       id: existingSave?.id || Date.now().toString() + '_' + Math.random().toString(36).slice(2, 6),
       worldId: targetWorldId,
       origin: targetOrigin,
@@ -2143,7 +2153,7 @@ export default function App() {
     setLoadingScreen({
       isOpen: true,
       actionType: 'load_save',
-      title: save.name || 'Загрузка сессии',
+      title: getSaveTitle(save),
       subtitle: saveMode === 'freeroam' ? 'Загрузка сохранения · Freeroam' : 'Загрузка сохранения · Карьера',
       stepText: 'Чтение карты города и изоляция мира...',
       progress: 18,
@@ -2155,7 +2165,7 @@ export default function App() {
       vehicleName: savedVehCfg?.name || (save.isInVehicle ? 'Автомобиль' : 'Пешком'),
       vehicleColor: playerSavedVeh?.color,
       vehicleRoofColor: playerSavedVeh?.roofColor,
-      saveName: save.name
+      saveName: getSaveTitle(save)
     });
 
     await waitMs(60);
@@ -2210,6 +2220,14 @@ export default function App() {
   const handleDeleteSave = (saveId: string) => {
     const updated = savesRef.current.filter(s => s.id !== saveId);
     syncSavesToStorage(updated);
+  };
+
+  const handleRenameSave = (saveId: string, name: string) => {
+    syncSavesToStorage(savesRef.current.map(s => s.id === saveId ? { ...s, name, renamed: true } : s));
+  };
+
+  const handleRestoreBackup = (saveId: string) => {
+    syncSavesToStorage(savesRef.current.map(s => s.id === saveId ? swapWithBackup(s) : s));
   };
 
   const handleNewGame = async (options?: {
@@ -11351,7 +11369,7 @@ export default function App() {
           onSave={() => {
             handleCreateSave();
             const p = playerRef.current;
-            if (p) addPlayerNotification(p, 'Игра успешно сохранена!', 'info');
+            if (p) addPlayerNotification(p, 'Игра сохранена', 'info');
           }}
 
           onExitToMainMenu={handleExitToMainMenu}
@@ -11384,6 +11402,8 @@ export default function App() {
           saves={saves}
           onLoadSave={(id) => handleLoadSave(id)}
           onDeleteSave={handleDeleteSave}
+          onRenameSave={handleRenameSave}
+          onRestoreBackup={handleRestoreBackup}
           onNewGame={({ mapId, osmConfig, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain }) => {
             handleNewGame({ mapId, osmConfig, spawnId, saveName, timeHour: newTime, weather: newWeather, mode, vehicleType, vehicleColor, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain });
           }}
