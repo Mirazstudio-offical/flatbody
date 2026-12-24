@@ -41,6 +41,8 @@ export const EK12_SPECS = {
 export const EK12_EXHAUST_LOCAL = { x: -8.4, y: 2.8 } as const;
 // Turret slewing ring centre in vehicle-local px (must match getExcavatorGeometry).
 export const EK12_TURRET_LOCAL_X = -1.8;
+// Cab roof lightbar/beacon center in turret-local px (solid rear-center roof behind skylight, lifted 4.6px).
+export const EK12_CAB_LIGHTBAR_LOCAL = { x: -3.3, y: -6.0, lift: 4.6 } as const;
 
 const TERRAIN_K = 2.5;
 const ATTITUDE_RATE = 4.0;
@@ -296,6 +298,8 @@ export interface ExcavatorLightAnchors {
   boomLamp: { x: number; y: number };
   // Rotating amber strobe beacon on cab rear-left roof corner (lifted 4.6px)
   beacon: { x: number; y: number };
+  // Roof lightbar/beacon modifier center on the revolving cab roof (lifted 4.6px)
+  lightbarCenter: { x: number; y: number };
 }
 
 // Computes exact world-space positions for every EK-12 light strictly on the rotating upper platform & boom.
@@ -336,6 +340,12 @@ export function getExcavatorLightAnchors(v: Vehicle, cameraAngle?: number): Exca
 
   // Rotating amber beacon at cab rear-left roof corner (-5.2, -8.8) lifted 4.6px
   const beacon = turretToWorld(-5.2, -8.8, 4.6);
+  // Roof lightbar/beacon modifier center on solid rear-center cab roof
+  const lightbarCenter = turretToWorld(
+    EK12_CAB_LIGHTBAR_LOCAL.x,
+    EK12_CAB_LIGHTBAR_LOCAL.y,
+    EK12_CAB_LIGHTBAR_LOCAL.lift
+  );
 
   return {
     angle,
@@ -352,6 +362,7 @@ export function getExcavatorLightAnchors(v: Vehicle, cameraAngle?: number): Exca
     rearCenter,
     boomLamp,
     beacon,
+    lightbarCenter,
   };
 }
 

@@ -67,6 +67,7 @@ import {
   renderTruckFifthWheelCoupling,
   renderTruckBodyCutawayFloorLayer
 } from './vehicleVisuals';
+import { getRoadTrainLightAnchors } from './vehicleArchetypes';
 import { resolveVehicleTruckFrameAndBody, isVehicleCraneTruck, getVehicleCraneGeometry } from './truckChassisVariants';
 import { isExcavatorVehicle, getExcavatorGeometry, getExcavatorLightAnchors } from './excavatorSystem';
 import { traceExcavatorOccluderMask } from './excavatorVisuals';
@@ -15114,7 +15115,9 @@ export class GameRenderer {
       // Independent body decal livery & roof lightbar/beacon modifiers (works on any vehicle)
       if (!car.type.startsWith('trailer_') && !car.isTrailer) {
         renderVehicleLiveryOverlay(vCtx);
-        renderVehicleRoofLightbar(vCtx);
+        if (!isExcavatorVehicle(car)) {
+          renderVehicleRoofLightbar(vCtx);
+        }
       }
 
       // Deep Water Greenhouse & Roof Submersion (when water rises past beltline > 0.72m)
@@ -15272,10 +15275,10 @@ export class GameRenderer {
    * Returns exact local longitudinal offset, lateral emitter half-spacing, and color profile
    * for a vehicle's roof lightbar/beacon modifier, or null if none is fitted or active.
    */
-  private static getSirenLightbarMount(car: Vehicle) {
+  private static getSirenLightbarMount(car: Vehicle, ld = 0, rd = 0) {
     const halfL = car.length * 0.5;
     const halfW = car.width * 0.5;
-    const { cabinL, cabinW, cabinX } = getVehicleCabinDimensions(car, halfL, halfW, 0, 0);
+    const { cabinL, cabinW, cabinX } = getVehicleCabinDimensions(car, halfL, halfW, ld, rd);
     return getRoofLightbarGlowProfile(car, halfL, halfW, cabinX, cabinL, cabinW);
   }
 
@@ -17646,23 +17649,18 @@ export class GameRenderer {
       // Road Train Marker Lights Lightmap Cutout & Amber Roof Tint
       if (hasRoadTrainLights(car)) {
         const marker = updateAuxLamp(car, 'marker', Boolean(car.roadTrainLightsOn) && (isIgnitionOn || hasPositionLightsOn), lampClockMs);
-        this.withLampLevel(marker, [lCtx, cCtx], () => {
-          let mRoofX = halfL * 0.35;
-          if (tAnchors) {
-            mRoofX = tAnchors.roadTrainX;
-          } else if (car.type === 'truck_semi') {
-            mRoofX = halfL * 0.52 + (halfL * 0.48 * 0.70) / 2 - 1.2;
-          } else if (car.type.startsWith('truck_')) {
-            mRoofX = halfL * 0.08 + (halfL * 0.42 * 0.65) / 2 - 1.2;
-          } else if (car.type === 'bus' || car.type === 'bus_minibus' || car.type === 'delivery_truck') {
-            mRoofX = halfL * 0.05 + (halfL * 0.85 * 0.82) / 2 - 1.2;
-          }
-          const mWorldX = car.x + cosA * mRoofX;
-          const mWorldY = car.y + sinA * mRoofX;
-          const trainCutRadius = 24 * fogFactor;
-          this.drawRadialCutout(lCtx, mWorldX, mWorldY, trainCutRadius, 0.65, 'std');
-          this.drawRadialColorGlow(cCtx, mWorldX, mWorldY, trainCutRadius, [255, 174, 42], 0.38, 'soft', [255, 152, 18]);
-        });
+        const rtCabin = getVehicleCabinDimensions(car, halfL, halfW, ld, rd);
+        const rtAnchors = getRoadTrainLightAnchors(car, rtCabin.cabinX, rtCabin.cabinL);
+        const mRoofX = rtAnchors ? rtAnchors.x : (tAnchors ? tAnchors.roadTrainX : null);
+        if (mRoofX !== null) {
+          this.withLampLevel(marker, [lCtx, cCtx], () => {
+            const mWorldX = car.x + cosA * mRoofX;
+            const mWorldY = car.y + sinA * mRoofX;
+            const trainCutRadius = 24 * fogFactor;
+            this.drawRadialCutout(lCtx, mWorldX, mWorldY, trainCutRadius, 0.65, 'std');
+            this.drawRadialColorGlow(cCtx, mWorldX, mWorldY, trainCutRadius, [255, 174, 42], 0.38, 'soft', [255, 152, 18]);
+          });
+        }
       }
     }
 
@@ -17864,14 +17862,21 @@ export class GameRenderer {
       }
 
       // Roof Lightbar / Beacon Dynamic Lighting (supports any roofLightbarId on any vehicle)
-      const lightbar = GameRenderer.getSirenLightbarMount(car);
+      const lbLd = Math.min(7, dmg?.leftDent || 0);
+      const lbRd = Math.min(7, dmg?.rightDent || 0);
+      const lightbar = GameRenderer.getSirenLightbarMount(car, lbLd, lbRd);
       if (lightbar && lightbar.isActive) {
         const barOffsetX = lightbar.x;
         const barLat = lightbar.halfBarW;
         const leftRgb = GameRenderer.parseRgbColor(lightbar.leftColor);
         const rightRgb = GameRenderer.parseRgbColor(lightbar.rightColor);
-        const centerX = car.x + cosA * barOffsetX;
-        const centerY = car.y + sinA * barOffsetX;
+        const isExBar = isExcavatorVehicle(car);
+        const exBarAnchors = isExBar ? getExcavatorLightAnchors(car, this.currentParticleCamera.angle) : null;
+        const baseAngle = exBarAnchors ? exBarAnchors.angle : car.angle;
+        const cosE = exBarAnchors ? Math.cos(exBarAnchors.angle) : cosA;
+        const sinE = exBarAnchors ? Math.sin(exBarAnchors.angle) : sinA;
+        const centerX = exBarAnchors ? exBarAnchors.lightbarCenter.x : car.x + cosA * barOffsetX;
+        const centerY = exBarAnchors ? exBarAnchors.lightbarCenter.y : car.y + sinA * barOffsetX;
 
         if (lightbar.mode === 'steady_warm') {
           const taxiRad = 44 * fogFactor;
@@ -17885,8 +17890,8 @@ export class GameRenderer {
           this.drawRadialColorGlow(cCtx, centerX, centerY, rad, leftRgb, 0.55 * pulse, 'soft');
         } else {
           const strobe = (car.sirenStrobe || 0);
-          const leftAngle = car.angle + Math.sin(strobe) * 1.25;
-          const rightAngle = car.angle - Math.sin(strobe) * 1.25;
+          const leftAngle = baseAngle + Math.sin(strobe) * 1.25;
+          const rightAngle = baseAngle - Math.sin(strobe) * 1.25;
           const sirenReach = 122 * fogFactor;
 
           const drawSirenLobe = (originX: number, originY: number, lobeAngle: number, rgb: readonly [number, number, number]) => {
@@ -17896,10 +17901,10 @@ export class GameRenderer {
             drawOpticalBeamColor(cCtx, 'siren_lobe', originX, originY, lobeAngle, optReach, optHalfW, 0.62, rgb);
           };
 
-          const barLX = car.x + cosA * barOffsetX - sinA * -barLat;
-          const barLY = car.y + sinA * barOffsetX + cosA * -barLat;
-          const barRX = car.x + cosA * barOffsetX - sinA * barLat;
-          const barRY = car.y + sinA * barOffsetX + cosA * barLat;
+          const barLX = centerX - sinE * -barLat;
+          const barLY = centerY + cosE * -barLat;
+          const barRX = centerX - sinE * barLat;
+          const barRY = centerY + cosE * barLat;
           drawSirenLobe(barLX, barLY, leftAngle, leftRgb);
           drawSirenLobe(barRX, barRY, rightAngle, rightRgb);
 
@@ -18884,33 +18889,24 @@ export class GameRenderer {
       // Road Train Marker Lights (Огни автопоезда - 3 мягких оптических янтарных огонька на крыше кабины)
       if (hasRoadTrainLights(car) && Boolean(car.roadTrainLightsOn) && (isIgnitionOn || hasPositionLightsOn)) {
         const tAnchorsRT = isTractor ? getTractorLightAnchors(car) : null;
-        let mRoofX = halfL * 0.35;
-        let mOffsetsY = [-2.8, 0, 2.8];
-        if (tAnchorsRT) {
-          mRoofX = tAnchorsRT.roadTrainX;
-          mOffsetsY = tAnchorsRT.roadTrainOffsetsY;
-        } else if (car.type === 'truck_semi') {
-          mRoofX = halfL * 0.52 + (halfL * 0.48 * 0.70) / 2 - 1.2;
-          mOffsetsY = [-3.0, 0, 3.0];
-        } else if (car.type.startsWith('truck_')) {
-          mRoofX = halfL * 0.08 + (halfL * 0.42 * 0.65) / 2 - 1.2;
-          mOffsetsY = [-2.8, 0, 2.8];
-        } else if (car.type === 'bus' || car.type === 'bus_minibus' || car.type === 'delivery_truck') {
-          mRoofX = halfL * 0.05 + (halfL * 0.85 * 0.82) / 2 - 1.2;
-          mOffsetsY = [-2.8, 0, 2.8];
-        }
+        const rtCabin = getVehicleCabinDimensions(car, halfL, halfW, ld, rd);
+        const rtAnchors = getRoadTrainLightAnchors(car, rtCabin.cabinX, rtCabin.cabinL);
+        const mRoofX = rtAnchors ? rtAnchors.x : (tAnchorsRT ? tAnchorsRT.roadTrainX : null);
+        const mOffsetsY = rtAnchors ? rtAnchors.offsetsY : (tAnchorsRT ? tAnchorsRT.roadTrainOffsetsY : null);
 
-        for (const my of mOffsetsY) {
-          const mx = car.x + cosA * mRoofX - sinA * my;
-          const myPos = car.y + sinA * mRoofX + cosA * my;
-          const flare = ctx.createRadialGradient(mx, myPos, 0.2, mx, myPos, 3.0);
-          flare.addColorStop(0, 'rgba(255, 245, 170, 0.85)');
-          flare.addColorStop(0.4, 'rgba(245, 158, 11, 0.35)');
-          flare.addColorStop(1, 'rgba(245, 158, 11, 0)');
-          ctx.fillStyle = flare;
-          ctx.beginPath();
-          ctx.arc(mx, myPos, 3.0, 0, Math.PI * 2);
-          ctx.fill();
+        if (mRoofX !== null && mOffsetsY) {
+          for (const my of mOffsetsY) {
+            const mx = car.x + cosA * mRoofX - sinA * my;
+            const myPos = car.y + sinA * mRoofX + cosA * my;
+            const flare = ctx.createRadialGradient(mx, myPos, 0.2, mx, myPos, 3.0);
+            flare.addColorStop(0, 'rgba(255, 245, 170, 0.85)');
+            flare.addColorStop(0.4, 'rgba(245, 158, 11, 0.35)');
+            flare.addColorStop(1, 'rgba(245, 158, 11, 0)');
+            ctx.fillStyle = flare;
+            ctx.beginPath();
+            ctx.arc(mx, myPos, 3.0, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
     }
@@ -18940,47 +18936,51 @@ export class GameRenderer {
 
     // D. Roof Lightbar & Beacon Pinpoints & Weather Halo (works for any roofLightbarId)
     for (const car of nearbyVehicles) {
-      const lightbar = GameRenderer.getSirenLightbarMount(car);
+      const lbLd = Math.min(7, car.damage?.leftDent || 0);
+      const lbRd = Math.min(7, car.damage?.rightDent || 0);
+      const lightbar = GameRenderer.getSirenLightbarMount(car, lbLd, lbRd);
       if (!lightbar || !lightbar.isActive) continue;
       const cosA = Math.cos(car.angle);
       const sinA = Math.sin(car.angle);
+      const isExBar = isExcavatorVehicle(car);
+      const exBarAnchors = isExBar ? getExcavatorLightAnchors(car, this.currentParticleCamera.angle) : null;
+      const cosE = exBarAnchors ? Math.cos(exBarAnchors.angle) : cosA;
+      const sinE = exBarAnchors ? Math.sin(exBarAnchors.angle) : sinA;
       const strobe = (car.sirenStrobe || 0);
       const barOffsetX = lightbar.x;
       const barLat = lightbar.halfBarW;
+      const centerX = exBarAnchors ? exBarAnchors.lightbarCenter.x : car.x + cosA * barOffsetX;
+      const centerY = exBarAnchors ? exBarAnchors.lightbarCenter.y : car.y + sinA * barOffsetX;
       const [lr, lg, lb] = GameRenderer.parseRgbColor(lightbar.leftColor);
       const [rr, rg, rb] = GameRenderer.parseRgbColor(lightbar.rightColor);
 
       if (lightbar.mode === 'steady_warm') {
-        const cx = car.x + cosA * barOffsetX;
-        const cy = car.y + sinA * barOffsetX;
-        const tPin = ctx.createRadialGradient(cx, cy, 0.6, cx, cy, 9.0);
+        const tPin = ctx.createRadialGradient(centerX, centerY, 0.6, centerX, centerY, 9.0);
         tPin.addColorStop(0.0, 'rgba(254, 249, 195, 0.72)');
         tPin.addColorStop(0.45, `rgba(${lr}, ${lg}, ${lb}, 0.38)`);
         tPin.addColorStop(1.0, `rgba(${lr}, ${lg}, ${lb}, 0)`);
         ctx.fillStyle = tPin;
-        ctx.beginPath(); ctx.arc(cx, cy, 9.0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(centerX, centerY, 9.0, 0, Math.PI * 2); ctx.fill();
         continue;
       }
 
       if (lightbar.mode === 'single_pulse') {
         const pulse = Math.max(0.28, 0.5 + 0.5 * Math.sin(strobe));
-        const cx = car.x + cosA * barOffsetX;
-        const cy = car.y + sinA * barOffsetX;
-        const sPin = ctx.createRadialGradient(cx, cy, 0.4, cx, cy, 8.2);
+        const sPin = ctx.createRadialGradient(centerX, centerY, 0.4, centerX, centerY, 8.2);
         sPin.addColorStop(0.0, `rgba(255, 245, 220, ${(0.90 * pulse).toFixed(3)})`);
         sPin.addColorStop(0.35, `rgba(${lr}, ${lg}, ${lb}, ${(0.62 * pulse).toFixed(3)})`);
         sPin.addColorStop(1.0, `rgba(${lr}, ${lg}, ${lb}, 0)`);
         ctx.fillStyle = sPin;
-        ctx.beginPath(); ctx.arc(cx, cy, 8.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(centerX, centerY, 8.2, 0, Math.PI * 2); ctx.fill();
         continue;
       }
 
       const pulseLeft = Math.max(0.25, 0.5 + 0.5 * Math.sin(strobe));
       const pulseRight = Math.max(0.25, 0.5 - 0.5 * Math.sin(strobe));
-      const barLX = car.x + cosA * barOffsetX - sinA * -barLat;
-      const barLY = car.y + sinA * barOffsetX + cosA * -barLat;
-      const barRX = car.x + cosA * barOffsetX - sinA * barLat;
-      const barRY = car.y + sinA * barOffsetX + cosA * barLat;
+      const barLX = centerX - sinE * -barLat;
+      const barLY = centerY + cosE * -barLat;
+      const barRX = centerX - sinE * barLat;
+      const barRY = centerY + cosE * barLat;
 
       const lPin = ctx.createRadialGradient(barLX, barLY, 0.4, barLX, barLY, 7.5);
       lPin.addColorStop(0.0, `rgba(235, 245, 255, ${(0.90 * pulseLeft).toFixed(3)})`);

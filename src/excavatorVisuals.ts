@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
-import { ensureExcavatorState, getExcavatorGeometry, EK12_EXHAUST_LOCAL } from './excavatorSystem';
+import { ensureExcavatorState, getExcavatorGeometry, EK12_EXHAUST_LOCAL, EK12_CAB_LIGHTBAR_LOCAL } from './excavatorSystem';
 import { isVehicleLampLit, isAuxLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { renderVehicleRoofLightbar } from './vehicleAppearanceModifiers';
 import { getCurrentSunShadowState } from './shadowSystem';
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -730,7 +731,39 @@ export function renderExcavatorEK12(vCtx: VehicleRenderContext): void {
       ctx.fill();
     }
 
-    // Roof beacons/lightbars are rendered exclusively via renderVehicleRoofLightbar()
+    // Roof beacons/lightbars rotate and lift 1:1 with the cab roof
+    if (car.roofLightbarId && car.roofLightbarId !== 'none') {
+      ctx.save();
+      ctx.translate(0, EK12_CAB_LIGHTBAR_LOCAL.y);
+      renderVehicleRoofLightbar({
+        ...vCtx,
+        deform: (px: number, py: number): [number, number] => [px, py],
+        drawDeformedRect: (rx: number, ry: number, rw: number, rh: number, fill: string) => {
+          ctx.fillStyle = fill;
+          ctx.fillRect(rx, ry, rw, rh);
+        },
+        drawDeformedCircle: (cx: number, cy: number, r: number, fill: string, stroke?: string, lw?: number) => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          if (stroke) {
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = lw ?? 0.5;
+            ctx.stroke();
+          }
+        },
+        drawDeformedLine: (x1: number, y1: number, x2: number, y2: number, stroke: string, lw: number) => {
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+        },
+      });
+      ctx.restore();
+    }
     ctx.restore(); // end cabRoofLift
 
     // Accumulated snow & wet sheen on rotating counterweight & warm engine hood

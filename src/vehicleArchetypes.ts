@@ -891,6 +891,52 @@ export function getVehicleCabinDimensions(
   return { cabinL, cabinW, cabinX };
 }
 
+export interface RoadTrainLightAnchors {
+  x: number;
+  offsetsY: [number, number, number];
+}
+
+/**
+ * Single source of truth for the 3 orange "road train" roof marker lights (огни автопоезда).
+ * Shared between vehicle cab rendering and lightmap/additive glow emitters.
+ */
+export function getRoadTrainLightAnchors(
+  car: Vehicle,
+  cabinX: number,
+  cabinL: number
+): RoadTrainLightAnchors | null {
+  const type = car.type || '';
+  if (type.startsWith('trailer_') || car.isTrailer) return null;
+
+  const resolvedTruck = resolveVehicleTruckFrameAndBody(car);
+
+  const isZil4331 = resolvedTruck ? resolvedTruck.platform === 'zil4331' : type === 'truck_water';
+  if (isZil4331) {
+    const roofL = cabinL * 0.66;
+    const roofX = cabinX + cabinL * 0.03;
+    return { x: roofX + roofL / 2 - 1.1, offsetsY: [-2.8, 0, 2.8] };
+  }
+
+  const isZil130 = resolvedTruck ? resolvedTruck.platform === 'zil130' : type === 'truck_zil_dump';
+  if (isZil130) {
+    const roofL = cabinL * 0.66;
+    const roofX = cabinX + cabinL * 0.03;
+    return { x: roofX + roofL / 2 - 1.0, offsetsY: [-2.6, 0, 2.6] };
+  }
+
+  const isKamaz = resolvedTruck ? resolvedTruck.platform === 'kamaz' : type === 'truck_semi';
+  if (isKamaz) {
+    const hasSleeper = resolvedTruck
+      ? (resolvedTruck.frame.id === 'frm_kamaz_5410_semi' || resolvedTruck.body.id === 'body_fifth_wheel')
+      : type === 'truck_semi';
+    const roofL = cabinL * (hasSleeper ? 0.74 : 0.70);
+    const roofX = cabinX + cabinL * (hasSleeper ? 0.04 : 0.08);
+    return { x: roofX + roofL / 2 - 1.1, offsetsY: [-3.0, 0, 3.0] };
+  }
+
+  return null;
+}
+
 /**
  * Renders the high-fidelity greenhouse (windshield, roof, side glass, pillars),
  * hood shutlines, trunk deck for sedans, full estate roof for wagons, open bed for pickups,
@@ -1583,19 +1629,6 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     drawDeformedLine(roofX - roofL / 2 + 1.4, roofW * 0.26, roofX + roofL / 2 - 1.4, roofW * 0.26, 'rgba(0,0,0,0.22)', 0.8);
     drawDeformedCircle(roofX - 0.8, 0, 1.4, 'rgba(0,0,0,0.18)', 'rgba(255,255,255,0.25)', 0.6);
 
-    // 3 Amber "Road Train" Marker Lights (3 фонаря автопоезда)
-    const markerX = roofX + roofL / 2 - 1.0;
-    const isTrainOn = Boolean(car.roadTrainLightsOn) && Boolean(car.engineState?.ignition || car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
-    const mLens = isTrainOn ? '#f59e0b' : '#78350f';
-    const mCore = isTrainOn ? '#fef08a' : '#451a03';
-    [-2.6, 0, 2.6].forEach(my => {
-      drawDeformedRect(markerX - 0.6, my - 0.45, 1.2, 0.9, '#0f172a');
-      drawDeformedRect(markerX - 0.4, my - 0.3, 0.8, 0.6, mLens);
-      if (isTrainOn) {
-        drawDeformedCircle(markerX, my, 0.3, mCore);
-      }
-    });
-
     // Roof lightbars & beacons are now rendered via independent roofLightbarId modifier
 
     // Curved Panoramic Front Windshield with Wipers
@@ -1684,18 +1717,21 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     drawDeformedRect(roofX - 2.2, -2.2, 3.2, 4.4, 'rgba(0,0,0,0.12)');
 
     // Road Train Marker Lights (3 оранжевых фонарика «автопоезд») on cab roof front
-    const markerX = roofX + roofL / 2 - 1.1;
-    const isTrainOn = Boolean(car.roadTrainLightsOn) && Boolean(car.engineState?.ignition || car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
-    const mBody = '#1c1917';
-    const mLens = isTrainOn ? '#f59e0b' : '#78350f';
-    const mCore = isTrainOn ? '#fef08a' : '#451a03';
-    [-2.8, 0, 2.8].forEach(my => {
-      drawDeformedRect(markerX - 0.7, my - 0.5, 1.4, 1.0, mBody);
-      drawDeformedRect(markerX - 0.5, my - 0.35, 1.0, 0.7, mLens);
-      if (isTrainOn) {
-        drawDeformedCircle(markerX, my, 0.3, mCore);
-      }
-    });
+    const rtZil4331 = getRoadTrainLightAnchors(car, cabinX, cabinL);
+    if (rtZil4331) {
+      const markerX = rtZil4331.x;
+      const isTrainOn = Boolean(car.roadTrainLightsOn) && Boolean(car.engineState?.ignition || car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
+      const mBody = '#1c1917';
+      const mLens = isTrainOn ? '#f59e0b' : '#78350f';
+      const mCore = isTrainOn ? '#fef08a' : '#451a03';
+      rtZil4331.offsetsY.forEach(my => {
+        drawDeformedRect(markerX - 0.7, my - 0.5, 1.4, 1.0, mBody);
+        drawDeformedRect(markerX - 0.5, my - 0.35, 1.0, 0.7, mLens);
+        if (isTrainOn) {
+          drawDeformedCircle(markerX, my, 0.3, mCore);
+        }
+      });
+    }
 
     // Roof lightbars & beacons are now rendered via independent roofLightbarId modifier
 
@@ -1808,6 +1844,22 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     drawDeformedLine(hatchX - 1.8, 2.4, hatchX + 1.8, 2.4, 'rgba(0,0,0,0.25)', 0.8);
     drawDeformedLine(hatchX + 1.8, -2.4, hatchX + 1.8, 2.4, 'rgba(0,0,0,0.25)', 0.8);
 
+
+    // Road Train Marker Lights (3 оранжевых фонарика «автопоезд» на крыше ЗИЛ-130)
+    const rtZil130 = getRoadTrainLightAnchors(car, cabinX, cabinL);
+    if (rtZil130) {
+      const markerX = rtZil130.x;
+      const isTrainOn = Boolean(car.roadTrainLightsOn) && Boolean(car.engineState?.ignition || car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
+      const mLens = isTrainOn ? '#f59e0b' : '#78350f';
+      const mCore = isTrainOn ? '#fef08a' : '#451a03';
+      rtZil130.offsetsY.forEach(my => {
+        drawDeformedRect(markerX - 0.6, my - 0.45, 1.2, 0.9, '#0f172a');
+        drawDeformedRect(markerX - 0.4, my - 0.3, 0.8, 0.6, mLens);
+        if (isTrainOn) {
+          drawDeformedCircle(markerX, my, 0.3, mCore);
+        }
+      });
+    }
 
     // Roof lightbars & beacons are now rendered via independent roofLightbarId modifier
 
@@ -1949,18 +2001,21 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     drawDeformedRect(bumperX + 0.4, 2.3, 0.9, 1.5, '#cbd5e1');
 
     // 11. Road Train Marker Lights (3 оранжевых фонарика «автопоезд» на крыше)
-    const markerX = roofX + roofL / 2 - 1.1;
-    const isTrainOn = Boolean(car.roadTrainLightsOn) && Boolean(car.engineState?.ignition || car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
-    const mBody = '#1c1917';
-    const mLens = isTrainOn ? '#f59e0b' : '#78350f';
-    const mCore = isTrainOn ? '#fef08a' : '#451a03';
-    [-3.0, 0, 3.0].forEach(my => {
-      drawDeformedRect(markerX - 0.7, my - 0.5, 1.4, 1.0, mBody);
-      drawDeformedRect(markerX - 0.5, my - 0.35, 1.0, 0.7, mLens);
-      if (isTrainOn) {
-        drawDeformedCircle(markerX, my, 0.3, mCore);
-      }
-    });
+    const rtKamaz = getRoadTrainLightAnchors(car, cabinX, cabinL);
+    if (rtKamaz) {
+      const markerX = rtKamaz.x;
+      const isTrainOn = Boolean(car.roadTrainLightsOn) && Boolean(car.engineState?.ignition || car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
+      const mBody = '#1c1917';
+      const mLens = isTrainOn ? '#f59e0b' : '#78350f';
+      const mCore = isTrainOn ? '#fef08a' : '#451a03';
+      rtKamaz.offsetsY.forEach(my => {
+        drawDeformedRect(markerX - 0.7, my - 0.5, 1.4, 1.0, mBody);
+        drawDeformedRect(markerX - 0.5, my - 0.35, 1.0, 0.7, mLens);
+        if (isTrainOn) {
+          drawDeformedCircle(markerX, my, 0.3, mCore);
+        }
+      });
+    }
 
     // 12. Right-side behind-cab air intake snorkel stack (воздухозаборник КАМАЗ за кабиной)
     const snorkelX = cabinX - cabinL / 2 - 1.0;
