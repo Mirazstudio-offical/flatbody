@@ -924,6 +924,18 @@ export interface VehicleLampState {
   right: number;
 }
 
+export type AuxLampChannel = 'brake' | 'reverse' | 'tail' | 'rearFog' | 'frontFog' | 'marker';
+
+/** Runtime (not saved) state of one auxiliary lamp circuit: output 0..1. */
+export interface AuxLampState {
+  on: boolean;
+  requested: boolean;
+  requestedMs: number;
+  updatedMs: number;
+  progress: number;
+  level: number;
+}
+
 export interface Vehicle {
   id: string;
   type: CarType;
@@ -977,6 +989,7 @@ export interface Vehicle {
   headlightsOn: boolean;
   headlightMode: 'off' | 'low' | 'high';
   lampState?: VehicleLampState;
+  auxLamps?: Partial<Record<AuxLampChannel, AuxLampState>>;
   positionLightsOn?: boolean;
   frontFogLightsOn?: boolean;
   rearFogLightsOn?: boolean;
