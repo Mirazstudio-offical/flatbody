@@ -16,34 +16,6 @@ function shadeHex(hex: string, factor: number): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-// Beacon lens is ~0.2-0.25 m across on the real machine (1 m = 10 px), so radius stays ~1 px.
-function drawAmberBeacon(ctx: CanvasRenderingContext2D, x: number, y: number, active: boolean, radius = 0.95): void {
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.arc(x, y, radius + 0.35, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (active) {
-    const grad = ctx.createRadialGradient(x, y, 0.2, x, y, radius);
-    grad.addColorStop(0, '#fef08a');
-    grad.addColorStop(0.55, '#f59e0b');
-    grad.addColorStop(1, '#b45309');
-    ctx.fillStyle = grad;
-  } else {
-    ctx.fillStyle = '#92400e';
-  }
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (active) {
-    const pulse = 0.45 + Math.sin(Date.now() * 0.012) * 0.55;
-    ctx.fillStyle = `rgba(245, 158, 11, ${(0.24 * pulse).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.arc(x, y, radius * 1.7, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
 
 function drawDualTireAssembly(
   ctx: CanvasRenderingContext2D,
@@ -758,8 +730,7 @@ export function renderExcavatorEK12(vCtx: VehicleRenderContext): void {
       ctx.fill();
     }
 
-    // Rotating Amber Beacon on cab rear-left roof corner
-    drawAmberBeacon(ctx, cabX + 2.0, cabY + 2.0, isIgnitionOn, 0.95);
+    // Roof beacons/lightbars are rendered exclusively via renderVehicleRoofLightbar()
     ctx.restore(); // end cabRoofLift
 
     // Accumulated snow & wet sheen on rotating counterweight & warm engine hood

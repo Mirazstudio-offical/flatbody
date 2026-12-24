@@ -7614,7 +7614,7 @@ export default function App() {
     if (!world || !player.isInVehicle || !player.currentVehicleId) return;
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh) return;
-    veh.roadTrainLightsOn = veh.roadTrainLightsOn === false ? true : false;
+    veh.roadTrainLightsOn = !veh.roadTrainLightsOn;
     sound.playDashSwitch('fog', veh.roadTrainLightsOn);
     addPlayerNotification(
       player,
@@ -10027,7 +10027,7 @@ export default function App() {
             isRearFogOn={!!playerCar?.rearFogLightsOn}
             onToggleRearFog={handleToggleRearFogLights}
             hasRoadTrainLights={hasRoadTrainLights(playerCar)}
-            isRoadTrainLightsOn={playerCar?.roadTrainLightsOn !== false}
+            isRoadTrainLightsOn={Boolean(playerCar?.roadTrainLightsOn)}
             onToggleRoadTrainLights={handleToggleRoadTrainLights}
             tractorBrakeLatch={playerCar?.tractorBrakeLatch !== false}
             uiScale={touchUiScale}

@@ -1303,19 +1303,6 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
       drawDeformedRect(roofX - hatchL / 2 + 0.5, -hatchW / 2 + 0.5, hatchL - 1.0, hatchW - 1.0, '#f1f5f9');
     }
 
-    // Road Train Marker Lights (3 оранжевых фонарика «автопоезд») on tractor roof front
-    const markerX = roofX + roofL / 2 - 1.0;
-    const isTrainOn = car.roadTrainLightsOn !== false;
-    const mBody = '#1c1917';
-    const mLens = isTrainOn ? '#f59e0b' : '#78350f';
-    const mCore = isTrainOn ? '#fef08a' : '#451a03';
-    [-2.5, 0, 2.5].forEach(my => {
-      drawDeformedRect(markerX - 0.6, my - 0.5, 1.2, 1.0, mBody);
-      drawDeformedRect(markerX - 0.4, my - 0.35, 0.8, 0.7, mLens);
-      if (isTrainOn) {
-        drawDeformedCircle(markerX, my, 0.25, mCore);
-      }
-    });
 
     // --- 5. PANORAMIC CABIN GLASS & PILLARS ---
     // Front Windshield
@@ -1395,20 +1382,6 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
       drawDeformedLine(roofX - roofL / 2 + 2, ry - 0.5, roofX + roofL / 2 - 2, ry - 0.5, 'rgba(255,255,255,0.15)', 0.6);
     }
 
-    if (isDelivery || type === 'bus_minibus') {
-      const markerX = roofX + roofL / 2 - 1.2;
-      const isTrainOn = car.roadTrainLightsOn !== false;
-      const mBody = '#1c1917';
-      const mLens = isTrainOn ? '#f59e0b' : '#78350f';
-      const mCore = isTrainOn ? '#fef08a' : '#451a03';
-      [-2.8, 0, 2.8].forEach(my => {
-        drawDeformedRect(markerX - 0.6, my - 0.5, 1.2, 1.0, mBody);
-        drawDeformedRect(markerX - 0.4, my - 0.35, 0.8, 0.7, mLens);
-        if (isTrainOn) {
-          drawDeformedCircle(markerX, my, 0.25, mCore);
-        }
-      });
-    }
 
     // 3. Front Cab Windshield
     const fWsX1 = roofX + roofL / 2;
@@ -1612,7 +1585,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
 
     // 3 Amber "Road Train" Marker Lights (3 фонаря автопоезда)
     const markerX = roofX + roofL / 2 - 1.0;
-    const isTrainOn = car.roadTrainLightsOn !== false;
+    const isTrainOn = Boolean(car.roadTrainLightsOn) && Boolean(car.engineState?.ignition || car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
     const mLens = isTrainOn ? '#f59e0b' : '#78350f';
     const mCore = isTrainOn ? '#fef08a' : '#451a03';
     [-2.6, 0, 2.6].forEach(my => {
@@ -1712,7 +1685,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
 
     // Road Train Marker Lights (3 оранжевых фонарика «автопоезд») on cab roof front
     const markerX = roofX + roofL / 2 - 1.1;
-    const isTrainOn = car.roadTrainLightsOn !== false;
+    const isTrainOn = Boolean(car.roadTrainLightsOn) && Boolean(car.engineState?.ignition || car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
     const mBody = '#1c1917';
     const mLens = isTrainOn ? '#f59e0b' : '#78350f';
     const mCore = isTrainOn ? '#fef08a' : '#451a03';
@@ -1835,19 +1808,6 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
     drawDeformedLine(hatchX - 1.8, 2.4, hatchX + 1.8, 2.4, 'rgba(0,0,0,0.25)', 0.8);
     drawDeformedLine(hatchX + 1.8, -2.4, hatchX + 1.8, 2.4, 'rgba(0,0,0,0.25)', 0.8);
 
-    // 3 Amber "Road Train" Roof Marker Lights
-    const markerX = roofX + roofL / 2 - 0.9;
-    const isTrainOn = car.roadTrainLightsOn !== false;
-    const mLens = isTrainOn ? '#f59e0b' : '#78350f';
-    const mCore = isTrainOn ? '#fef08a' : '#451a03';
-    [-2.6, 0, 2.6].forEach(my => {
-      drawDeformedCircle(markerX, my, 0.9, '#0f172a');
-      drawDeformedCircle(markerX, my, 0.7, '#cbd5e1');
-      drawDeformedCircle(markerX, my, 0.55, mLens);
-      if (isTrainOn) {
-        drawDeformedCircle(markerX, my, 0.25, mCore);
-      }
-    });
 
     // Roof lightbars & beacons are now rendered via independent roofLightbarId modifier
 
@@ -1990,7 +1950,7 @@ export function renderVehicleGreenhouseAndBodyPanels(vCtx: VehicleRenderContext)
 
     // 11. Road Train Marker Lights (3 оранжевых фонарика «автопоезд» на крыше)
     const markerX = roofX + roofL / 2 - 1.1;
-    const isTrainOn = car.roadTrainLightsOn !== false;
+    const isTrainOn = Boolean(car.roadTrainLightsOn) && Boolean(car.engineState?.ignition || car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
     const mBody = '#1c1917';
     const mLens = isTrainOn ? '#f59e0b' : '#78350f';
     const mCore = isTrainOn ? '#fef08a' : '#451a03';

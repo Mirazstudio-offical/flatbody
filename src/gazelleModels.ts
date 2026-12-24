@@ -49,7 +49,6 @@ import {
   drawTreadplateSurface,
   drawChromePipe,
   drawTreadedTire,
-  drawRoadTrainMarkers,
   drawArticulatedDoorLeaf,
 } from './vehicleModelPrimitives';
 
@@ -1578,14 +1577,6 @@ function renderGazelleCabUpper(
       drawRoundedBox(ctx, roofX1 + 2.7, -2.0, roofX1 + 5.5, 2.0, 0.35, '#1e293b', deform);
     }
 
-    // Front roof clearance / road-train markers
-    drawRoadTrainMarkers(
-      ctx,
-      roofX2 - 0.72,
-      [-roofHW * 0.58, 0, roofHW * 0.58],
-      optics.roadTrainOn,
-      deform
-    );
 
     // Whip radio antenna on left A-pillar/roof corner
     strokePoly(ctx, [[roofX2 - 1.2, -roofHW + 0.9], [roofX2 - 5.2, -roofHW - 0.2]], '#1e293b', 0.35, deform);
@@ -2538,7 +2529,6 @@ function renderGazelleIntegralUpper(
     // Thin front header brow above windshield
     drawRoundedBox(ctx, wsX1 - 2.3, -roofHW, wsX1 + 0.35, roofHW, 0.5, roofColor, deform, '#1e293b', 0.45);
     if (kind === 'passenger') {
-      drawRoadTrainMarkers(ctx, wsX1 - 0.7, [-2.2, 0, 2.2], optics.roadTrainOn, deform);
       // Semi-transparent dual overhead grab rails & LED ceiling dome strip
       if (g.layout) {
         ctx.save();
@@ -2802,7 +2792,6 @@ function renderGazelleIntegralUpper(
       0.65,
       deform
     );
-    drawRoadTrainMarkers(ctx, roofX2 - 0.72, [-2.2, 0, 2.2], optics.roadTrainOn, deform);
 
     // Slim passenger HVAC pod
     drawBoxShadow(ctx, roofMidX - 2.2, -roofHW * 0.52, roofMidX + 4.4, roofHW * 0.52, 0.8, -0.55, 0.5, 0.24, deform);
@@ -2831,7 +2820,6 @@ function renderGazelleIntegralUpper(
     // Compact spun-aluminum cargo bay roof vent mushroom
     drawDeformedDot(ctx, roofX1 + 5.4, 0, 1.45, '#cbd5e1', deform, '#334155', 0.38);
     drawDeformedDot(ctx, roofX1 + 5.4, 0, 0.65, '#64748b', deform);
-    drawRoadTrainMarkers(ctx, roofX2 - 0.72, [-2.2, 0, 2.2], optics.roadTrainOn, deform);
     return;
   }
 
@@ -2877,7 +2865,6 @@ function renderGazelleIntegralUpper(
 
     // GLONASS / satellite armored tracking dome ahead of hatch
     drawDeformedDot(ctx, roofX2 - 5.2, 0, 1.15, '#e2e8f0', deform, '#1e293b', 0.42);
-    drawRoadTrainMarkers(ctx, roofX2 - 0.72, [-2.2, 0, 2.2], optics.roadTrainOn, deform);
   }
 }
 

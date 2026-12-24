@@ -17645,7 +17645,7 @@ export class GameRenderer {
 
       // Road Train Marker Lights Lightmap Cutout & Amber Roof Tint
       if (hasRoadTrainLights(car)) {
-        const marker = updateAuxLamp(car, 'marker', car.roadTrainLightsOn !== false && isIgnitionOn, lampClockMs);
+        const marker = updateAuxLamp(car, 'marker', Boolean(car.roadTrainLightsOn) && (isIgnitionOn || hasPositionLightsOn), lampClockMs);
         this.withLampLevel(marker, [lCtx, cCtx], () => {
           let mRoofX = halfL * 0.35;
           if (tAnchors) {
@@ -17944,40 +17944,6 @@ export class GameRenderer {
         }
       }
 
-      // Heavy Machinery & Utility Amber Strobe Beacons (Environment-masked ground bounce)
-      const isArticulated = car.type === 'roller_heavy_tandem' || car.type === 'roller_compact_sidewalk' || car.type === 'roller_pneumatic';
-      const isTractorMach = car.type.startsWith('tractor_');
-      const isVehicleLit = !!(car.engineState?.engineRunning || car.engineState?.ignition || car.positionLightsOn || getVehicleHeadlightOn(car));
-      const hasUtilityBeaconBody = car.bodyId === 'body_dump_kamaz_5511' || car.bodyId === 'body_garbage_compactor' || car.bodyId === 'body_tow_platform' || car.bodyId === 'body_crane_ks35715' || car.bodyId === 'body_vacuum_ko503' || car.bodyId === 'body_vacuum_twin_ko505' || car.bodyId === 'body_vacuum_sludge_ko505' || car.bodyId === 'body_vacuum_kombi_ko560';
-      if (isVehicleLit && (isArticulated || car.type === 'paver_asphalt_wheeled' || car.type === 'excavator_ek12' || isTractorMach || hasUtilityBeaconBody)) {
-        const beaconPeriod = 0.35;
-        const beaconPulse = Math.sin(nowFireSec / beaconPeriod * Math.PI * 2);
-        if (beaconPulse > 0.1) {
-          let wx = car.x + cosA * (halfL * 0.25);
-          let wy = car.y + sinA * (halfL * 0.25);
-          if (car.type === 'excavator_ek12') {
-            const exBeacon = getExcavatorLightAnchors(car, this.currentParticleCamera.angle).beacon;
-            wx = exBeacon.x;
-            wy = exBeacon.y;
-          } else if (isTractorMach) {
-            const tBeacon = getTractorLightAnchors(car);
-            wx = car.x + cosA * tBeacon.beaconX - sinA * tBeacon.beaconY;
-            wy = car.y + sinA * tBeacon.beaconX + cosA * tBeacon.beaconY;
-          } else {
-            let bX = halfL * 0.25;
-            if (car.type === 'roller_heavy_tandem') bX = -halfL * 0.09;
-            else if (car.type === 'roller_compact_sidewalk') bX = -halfL * 0.58;
-            else if (car.type === 'roller_pneumatic') bX = -halfL * 0.28;
-            else if (car.type === 'paver_asphalt_wheeled') bX = -halfL * 0.42;
-            wx = car.x + cosA * bX;
-            wy = car.y + sinA * bX;
-          }
-          // EK-12 beacon lens is small (~0.25 m): keep its light spill compact
-          const bRadius = (18 + beaconPulse * 14) * fogFactor * (car.type === 'excavator_ek12' ? 0.4 : 1);
-          this.drawRadialCutout(lCtx, wx, wy, bRadius, 0.75 * beaconPulse, 'soft');
-          this.drawRadialColorGlow(cCtx, wx, wy, bRadius, [255, 184, 38], 0.60 * beaconPulse, 'soft', [245, 152, 16]);
-        }
-      }
     }
 
     // L. Pedestrians' Glowing Smartphone Screens (subtle cool OLED glow in shadows & night)
@@ -18626,49 +18592,6 @@ export class GameRenderer {
         }
       }
 
-      // Amber Strobe Beacons on Roof / ROPS Bar (Compact dome flare; ground amber spill is masked in Pass 1 cCtx)
-      const hasUtilityBeaconBody2 = car.bodyId === 'body_dump_kamaz_5511' || car.bodyId === 'body_garbage_compactor' || car.bodyId === 'body_tow_platform' || car.bodyId === 'body_crane_ks35715' || car.bodyId === 'body_vacuum_ko503' || car.bodyId === 'body_vacuum_twin_ko505' || car.bodyId === 'body_vacuum_sludge_ko505' || car.bodyId === 'body_vacuum_kombi_ko560';
-      if (isIgnitionOn && (isArticulated || car.type === 'paver_asphalt_wheeled' || car.type === 'excavator_ek12' || isTractor || hasUtilityBeaconBody2)) {
-        const beaconPeriod = 0.35;
-        const beaconPulse = Math.sin((Date.now() / 1000) / beaconPeriod * Math.PI * 2);
-        if (beaconPulse > 0.1) {
-          let wx = car.x + cosA * (halfL * 0.25);
-          let wy = car.y + sinA * (halfL * 0.25);
-          if (car.type === 'excavator_ek12') {
-            const exBeacon = getExcavatorLightAnchors(car, this.currentParticleCamera.angle).beacon;
-            wx = exBeacon.x;
-            wy = exBeacon.y;
-          } else if (isTractor) {
-            const tBeacon = getTractorLightAnchors(car);
-            wx = car.x + cosA * tBeacon.beaconX - sinA * tBeacon.beaconY;
-            wy = car.y + sinA * tBeacon.beaconX + cosA * tBeacon.beaconY;
-          } else {
-            let bX = halfL * 0.25;
-            if (car.type === 'roller_heavy_tandem') bX = -halfL * 0.09;
-            else if (car.type === 'roller_compact_sidewalk') bX = -halfL * 0.58;
-            else if (car.type === 'roller_pneumatic') bX = -halfL * 0.28;
-            else if (car.type === 'paver_asphalt_wheeled') bX = -halfL * 0.42;
-            wx = car.x + cosA * bX;
-            wy = car.y + sinA * bX;
-          }
-          const domeRadius = (5.5 + beaconPulse * 2.5) * (car.type === 'excavator_ek12' ? 0.4 : 1);
-          const bGrad = ctx.createRadialGradient(wx, wy, 0.4, wx, wy, domeRadius);
-          bGrad.addColorStop(0, `rgba(255, 230, 130, ${(0.90 * beaconPulse).toFixed(3)})`);
-          bGrad.addColorStop(0.45, `rgba(245, 158, 11, ${(0.45 * beaconPulse).toFixed(3)})`);
-          bGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
-          ctx.fillStyle = bGrad;
-          ctx.beginPath(); ctx.arc(wx, wy, domeRadius, 0, Math.PI * 2); ctx.fill();
-
-          if (isFog && weights.fog > 0.08) {
-            const haloRad = (16 + beaconPulse * 12) * fogFactor * (car.type === 'excavator_ek12' ? 0.45 : 1);
-            const haloGrad = ctx.createRadialGradient(wx, wy, 1, wx, wy, haloRad);
-            haloGrad.addColorStop(0, `rgba(255, 195, 70, ${(0.18 * weights.fog * beaconPulse).toFixed(3)})`);
-            haloGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
-            ctx.fillStyle = haloGrad;
-            ctx.beginPath(); ctx.arc(wx, wy, haloRad, 0, Math.PI * 2); ctx.fill();
-          }
-        }
-      }
 
       const isReversing = isVehicleReverseGearActive(car);
       const isBraking = !!car.brakeLightsOn;
@@ -18959,7 +18882,7 @@ export class GameRenderer {
       }
 
       // Road Train Marker Lights (Огни автопоезда - 3 мягких оптических янтарных огонька на крыше кабины)
-      if (hasRoadTrainLights(car) && car.roadTrainLightsOn !== false && isIgnitionOn) {
+      if (hasRoadTrainLights(car) && Boolean(car.roadTrainLightsOn) && (isIgnitionOn || hasPositionLightsOn)) {
         const tAnchorsRT = isTractor ? getTractorLightAnchors(car) : null;
         let mRoofX = halfL * 0.35;
         let mOffsetsY = [-2.8, 0, 2.8];

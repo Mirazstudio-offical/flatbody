@@ -320,8 +320,53 @@ export function getRoofLightbarMount(
     };
   }
 
+  if (t === 'paver_asphalt_wheeled') {
+    return {
+      supported: true,
+      x: -halfL * 0.42,
+      barW: Math.min(halfW * 1.24, 11.5),
+      isSingle: false,
+    };
+  }
+
+  if (t === 'roller_heavy_tandem') {
+    return {
+      supported: true,
+      x: -halfL * 0.09,
+      barW: Math.min(halfW * 1.04, 10.5),
+      isSingle: false,
+    };
+  }
+
+  if (t === 'roller_compact_sidewalk') {
+    return {
+      supported: true,
+      x: -halfL * 0.56,
+      barW: 4.8,
+      isSingle: true,
+    };
+  }
+
+  if (t === 'roller_pneumatic') {
+    return {
+      supported: true,
+      x: -halfL * 0.28,
+      barW: Math.min(halfW * 0.96, 10.0),
+      isSingle: false,
+    };
+  }
+
+  if (t.startsWith('tractor_')) {
+    return {
+      supported: true,
+      x: t === 'tractor_mtz80_old' ? -halfL * 0.25 : -halfL * 0.26,
+      barW: Math.min(cabinW * 0.72, 10.5),
+      isSingle: false,
+    };
+  }
+
   if (
-    t.startsWith('tractor_') ||
+    t === 'excavator_ek12' ||
     t === 'excavator' ||
     t === 'bulldozer' ||
     t === 'grader' ||
