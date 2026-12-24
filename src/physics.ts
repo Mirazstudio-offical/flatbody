@@ -12626,7 +12626,9 @@ export function updateVehiclePhysics(
           // 1st gear: Maximum low-end launch & climbing torque
           gearAccelMult = 1.65;
         } else if ((eng.currentGear > 1 || isCvt) && firstGearRatio > 0) {
-          const ratioFraction = Math.min(1.0, Math.max(0.12, gearRatio / firstGearRatio));
+          // A very short 1st (8 and 10 speed automatics) must not make every other gear count as weak
+          const thrustBaseRatio = eng.hasTorqueConverter ? Math.min(firstGearRatio, 3.2) : firstGearRatio;
+          const ratioFraction = Math.min(1.0, Math.max(0.12, gearRatio / thrustBaseRatio));
           // Smooth mechanical ratio scaling without abrupt 1st->2nd torque cliff
           gearAccelMult = 0.52 + 0.98 * Math.pow(ratioFraction, 0.78);
         }
@@ -12640,7 +12642,8 @@ export function updateVehiclePhysics(
         }
 
         // Final drive torque scaling (short pair = more wheel thrust, long pair = less)
-        gearAccelMult *= fdAccel;
+        // A converter automatic pairs its long final drive with short gears, so the penalty is capped there
+        gearAccelMult *= eng.hasTorqueConverter ? Math.max(0.95, fdAccel) : fdAccel;
 
         // Fuel System Consequences
         let fuelFactor = eng.fuelInjectorPumpDamaged ? 0.72 : 1.0;
