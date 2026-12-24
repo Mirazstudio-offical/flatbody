@@ -8,7 +8,7 @@
     "dev": "NODE_ENV=development tsx server.ts",
     "build": "vite build",
     "build:server": "node scripts/build-dedicated-server.mjs",
-    "start": "node server.ts",
+    "start": "tsx server.ts",
     "start:server": "node scripts/build-dedicated-server.mjs && node dist-server/server.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-server",
