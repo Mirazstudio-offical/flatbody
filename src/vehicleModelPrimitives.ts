@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { Vehicle } from './types';
-import { getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { isVehicleLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 
 export type Pt = [number, number];
 export type DeformFn = (x: number, y: number) => [number, number];
@@ -114,7 +114,7 @@ export function getLiveOpticsState(car: Vehicle): LiveOpticsState {
   const plugConnected = car.type !== 'trailer_barrel' && car.trailerPlugConnected !== false;
 
   const ignitionOn = !!(eng?.ignition || eng?.engineRunning);
-  const headlightsOn = !!(car.headlightsOn && (car.headlightMode === 'low' || car.headlightMode === 'high' || !car.headlightMode));
+  const headlightsOn = !!(isVehicleLampLit(car, !!car.headlightsOn) && (car.headlightMode === 'low' || car.headlightMode === 'high' || !car.headlightMode));
   const highBeam = !!(headlightsOn && car.headlightMode === 'high');
   const positionOn = isTrailer
     ? !!(plugConnected && (car.positionLightsOn || car.headlightsOn))

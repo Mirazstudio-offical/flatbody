@@ -2,7 +2,7 @@
 import type { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
 import { ensureExcavatorState, getExcavatorGeometry, EK12_EXHAUST_LOCAL } from './excavatorSystem';
-import { getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { isVehicleLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 import { getCurrentSunShadowState } from './shadowSystem';
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -119,7 +119,7 @@ export function renderExcavatorEK12(vCtx: VehicleRenderContext): void {
   const bodyPaint = car.color || '#d99b1e';
   const roofPaint = car.roofColor || '#f1f5f9';
   const isEngineRunning = !!car.engineState?.engineRunning;
-  const hasHeadlightsOn = !!car.headlightsOn;
+  const hasHeadlightsOn = isVehicleLampLit(car, !!car.headlightsOn);
   const isIgnitionOn = !!(isEngineRunning || car.engineState?.ignition || car.positionLightsOn || hasHeadlightsOn);
   const isBraking = !!car.brakeLightsOn;
   const isReversing = isVehicleReverseGearActive(car);

@@ -81,6 +81,7 @@ export interface SaveSlotData {
   vehicles?: any[];
   season?: string;
   mode?: 'career' | 'freeroam';
+  trafficEnabled?: boolean;
   vehicleType?: string;
   vehicleName?: string;
   worldId?: string;

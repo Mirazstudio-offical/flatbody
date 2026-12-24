@@ -1,3 +1,4 @@
+import type { VehicleLampState } from './types';
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { 
   CarConfig,
@@ -1380,12 +1381,6 @@ export function getVehicleTurnSignalDynamicState(
 
 
 
-export interface VehicleHeadlightDynamicState {
-  intensity: number;      // 0.0 to 1.0 optical brightness with thermal inertia
-  isOn: boolean;
-  config: VehicleHeadlightConfig;
-}
-
 export function getVehicleHeadlightConfig(type?: CarType): VehicleHeadlightConfig {
   const t = type || 'sedan';
   const cfg = MASTER_VEHICLE_CONFIGS[t];
@@ -1398,36 +1393,88 @@ export function getVehicleHeadlightConfig(type?: CarType): VehicleHeadlightConfi
   };
 }
 
-export function getVehicleHeadlightDynamicState(car: Vehicle, dt: number = 0.016): VehicleHeadlightDynamicState {
+/** Stable 0..1 value per vehicle and trait, so every car keeps its own habits and lamp wear. */
+function vehicleTrait(car: Vehicle, salt: string): number {
+  const key = `${car.id || 'car'}:${salt}`;
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619);
+  return (hash >>> 0) / 4294967296;
+}
+
+/** Darkness level (nightAlpha) at which this particular driver reaches for the light switch. */
+export function getDriverNightThreshold(car: Vehicle): number {
+  return 0.03 + vehicleTrait(car, 'dusk') * 0.2;
+}
+
+/** Optical output 0..1 for a given warm-up progress: each bulb family lights up its own way. */
+function headlightCurve(bulbType: HeadlightBulbType, p: number): number {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  if (bulbType === 'hid_xenon') {
+    // Ignition flash, dip while the arc settles, then slow warm-up
+    if (p < 0.08) return 0.75;
+    return 0.3 + 0.7 * Math.pow((p - 0.08) / 0.92, 1.5);
+  }
+  if (bulbType === 'led_matrix') return p;
+  // Filament: slow to start glowing, then soft approach to full output
+  return p * p * (3 - 2 * p);
+}
+
+/**
+ * Advances the lamps of one vehicle towards the requested switch state.
+ * A player's switch acts almost at once (relay); other drivers react after their own delay.
+ */
+export function updateVehicleLamps(car: Vehicle, requested: boolean, nowMs: number = performance.now()): VehicleLampState {
+  let st = car.lampState;
+  // First sighting or long unseen (culled, paused): take the settled state, no replayed switch-on
+  if (!st || nowMs - st.updatedMs > 1000) {
+    const p = requested ? 1 : 0;
+    st = car.lampState = { switchOn: requested, requested, requestedMs: nowMs, updatedMs: nowMs, progressLeft: p, progressRight: p, left: p, right: p };
+    return st;
+  }
+
+  if (requested !== st.requested) {
+    st.requested = requested;
+    st.requestedMs = nowMs;
+  }
+  const reaction = car.isPlayerControlled
+    ? 0.03 + vehicleTrait(car, 'relay') * 0.06
+    : 0.3 + vehicleTrait(car, 'reaction') * 6.0;
+  if (st.switchOn !== st.requested && (nowMs - st.requestedMs) / 1000 >= reaction) {
+    st.switchOn = st.requested;
+  }
+
+  const dt = Math.max(0, (nowMs - st.updatedMs) / 1000);
+  st.updatedMs = nowMs;
+
   const config = getVehicleHeadlightConfig(car.type);
-  const targetOn = !!car.headlightsOn;
-
-  if (car.headlightIntensity === undefined) {
-    car.headlightIntensity = targetOn ? 1.0 : 0.0;
-  }
-
-  let intensity = car.headlightIntensity;
-
-  if (targetOn) {
-    const rate = 1.0 / Math.max(0.01, config.riseTime);
-    intensity = Math.min(1.0, intensity + rate * dt);
-
-    if (config.hasIgnitionFlicker && intensity > 0.12 && intensity < 0.82) {
-      const flicker = Math.sin(Date.now() * 0.04) * 0.14;
-      intensity = Math.max(0.05, Math.min(1.0, intensity + flicker));
+  const isXenon = config.bulbType === 'hid_xenon';
+  const step = (progress: number, side: 'left' | 'right'): number => {
+    const wear = 0.75 + vehicleTrait(car, `wear-${side}`) * 0.6;
+    if (st!.switchOn) {
+      // Xenon ballasts strike independently and need far longer to reach full output
+      const strikeMs = isXenon ? vehicleTrait(car, `strike-${side}`) * 250 : 0;
+      if (nowMs - st!.requestedMs < reaction * 1000 + strikeMs) return progress;
+      const rise = config.riseTime * (isXenon ? 4 : 1) * wear;
+      return Math.min(1, progress + dt / Math.max(0.01, rise));
     }
-  } else {
-    const rate = 1.0 / Math.max(0.01, config.decayTime);
-    intensity = Math.max(0.0, intensity - rate * dt);
-  }
-
-  car.headlightIntensity = intensity;
-
-  return {
-    intensity,
-    isOn: targetOn,
-    config
+    return Math.max(0, progress - dt / Math.max(0.01, config.decayTime * wear));
   };
+  st.progressLeft = step(st.progressLeft, 'left');
+  st.progressRight = step(st.progressRight, 'right');
+  st.left = headlightCurve(config.bulbType, st.progressLeft);
+  st.right = headlightCurve(config.bulbType, st.progressRight);
+  return st;
+}
+
+/**
+ * Whether the headlamp lenses should be painted as lit. The world renderer drives the state
+ * every frame; `fallbackRequest` only applies to vehicles it does not drive (previews, etc).
+ */
+export function isVehicleLampLit(car: Vehicle, fallbackRequest: boolean): boolean {
+  const now = performance.now();
+  const st = car.lampState && now - car.lampState.updatedMs < 500 ? car.lampState : updateVehicleLamps(car, fallbackRequest, now);
+  return Math.max(st.left, st.right) >= 0.5;
 }
 
 /**

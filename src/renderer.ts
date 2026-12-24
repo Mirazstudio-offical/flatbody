@@ -31,7 +31,7 @@ import {
 
 type Road = RoadSegment;
 import { hasFlatbodyStatics } from './worldBounds';
-import { isVehicleReverseGearActive, 
+import { getDriverNightThreshold, isVehicleLampLit, updateVehicleLamps, isVehicleReverseGearActive, 
   CAR_CONFIGS, 
   canVehicleHaveHitch, 
   PX_S_TO_SPEED_KMH, 
@@ -13484,8 +13484,8 @@ export class GameRenderer {
       if (!isRedrawnCar) {
       const isPlayer = car.isPlayerControlled;
       const hasHeadlightsOn = isPlayer 
-        ? car.headlightsOn 
-        : (car.headlightsOn || (nightAlpha > 0.05 && !car.isParked));
+        ? isVehicleLampLit(car, car.headlightsOn)
+        : isVehicleLampLit(car, !!(car.headlightsOn || (nightAlpha > getDriverNightThreshold(car) && !car.isParked)));
       const isHighBeam = car.headlightMode === 'high';
       const isLowBeam = car.headlightMode === 'low' || (hasHeadlightsOn && !isHighBeam);
       const isIgnitionActive = !!(car.engineState?.engineRunning || car.engineState?.ignition || car.positionLightsOn || hasHeadlightsOn);
@@ -13826,7 +13826,7 @@ export class GameRenderer {
         const towedVeh = vehicles.find(v => v.id === car.towedById || v.trailerId === car.id);
         const isPlugConnected = car.type !== 'trailer_barrel' && (car.trailerPlugConnected !== false);
         if (towedVeh && isPlugConnected) {
-          const tHeadlights = towedVeh.isPlayerControlled ? towedVeh.headlightsOn : (towedVeh.headlightsOn || (nightAlpha > 0.05 && !towedVeh.isParked));
+          const tHeadlights = towedVeh.isPlayerControlled ? towedVeh.headlightsOn : (towedVeh.headlightsOn || (nightAlpha > getDriverNightThreshold(towedVeh) && !towedVeh.isParked));
           hasTaillightsActive = !!(towedVeh.positionLightsOn || tHeadlights);
         }
       } else {
@@ -16811,15 +16811,16 @@ export class GameRenderer {
       (calSeason === 'winter' ? 16.2 : calSeason === 'summer' ? 21.1 : calSeason === 'autumn' ? 18.2 : 19.0);
 
     const nowMsForLamps = Date.now();
+    const lampClockMs = performance.now();
     const getStreetLampEmission = (prop: StreetProp) =>
       getStreetLampEmissionInfo(prop, timeHour, effectiveAlpha, calSunrise, calSunset, fogFactor, nowMsForLamps);
 
-    const getVehicleHeadlightOn = (car: Vehicle) => {
+    const wantsVehicleHeadlights = (car: Vehicle) => {
       if (car.type.startsWith('trailer_') || car.isTrailer || car.type === 'trailer_barrel' || car.type === 'trailer_flatbed_2axle') return false;
       if (car.isPlayerControlled) return car.headlightsOn;
       if (car.headlightsOn) return true;
       if (car.isParked) return false;
-      if (isRaining || isFog || isSnowing || weights.overcast > 0.45 || nightAlpha > 0.08) return true;
+      if (isRaining || isFog || isSnowing || weights.overcast > 0.45 || nightAlpha > getDriverNightThreshold(car)) return true;
 
       // Dynamic seasonal sunset/sunrise headlights (cache per-vehicle random hash)
       let randVal = (car as any)._headlightRand as number | undefined;
@@ -16839,6 +16840,12 @@ export class GameRenderer {
       const sunriseHour = (calSunrise - 0.15) + randVal * 0.85;
 
       return (timeHour >= sunsetHour || timeHour < sunriseHour);
+    };
+
+    const getVehicleLamps = (car: Vehicle) => updateVehicleLamps(car, !!wantsVehicleHeadlights(car), lampClockMs);
+    const getVehicleHeadlightOn = (car: Vehicle) => {
+      if (car.type.startsWith('trailer_') || car.isTrailer) return false;
+      return getVehicleLamps(car).switchOn;
     };
 
     const getVehicleHeadlightColors = (car: Vehicle): { core: readonly [number, number, number]; outer: readonly [number, number, number] } => {
@@ -17280,13 +17287,15 @@ export class GameRenderer {
         : car.width * optics.headlightRight.yFrac - rd * 0.15;
 
       const hasHeadlightsOn = getVehicleHeadlightOn(car);
+      const lamps = getVehicleLamps(car);
+      const lampsGlow = Math.max(lamps.left, lamps.right) > 0.01;
       const hasPositionLightsOn = !!(car.positionLightsOn || hasHeadlightsOn);
       const isIgnitionOn = !!(car.engineState?.engineRunning || car.engineState?.ignition || car.positionLightsOn || hasHeadlightsOn);
 
       // Independent Dual-Beam Optical System with Physical 2D IES Angular Falloff (Hotspot + Corona + Wide Spill)
       // EK-12 has no chassis headlamps: its road/work lights sit on the revolving cab roof (see the
       // turret-mounted cones further below), so the chassis-aligned beam is skipped for it.
-      if (hasHeadlightsOn && !isExcavatorVehicle(car)) {
+      if (lampsGlow && !isExcavatorVehicle(car)) {
         const leftActive = !dmg.leftHeadlightBroken;
         const rightActive = !isSoloMoto && !dmg.rightHeadlightBroken;
 
@@ -17305,7 +17314,9 @@ export class GameRenderer {
           const cosH = Math.cos(headAngle);
           const sinH = Math.sin(headAngle);
 
-          const renderHeadlampBeam = (lampLX: number, lampLY: number, _isLeftHeadlamp: boolean) => {
+          const renderHeadlampBeam = (lampLX: number, lampLY: number, isLeftHeadlamp: boolean) => {
+            const output = isLeftHeadlamp ? lamps.left : lamps.right;
+            if (output <= 0.01) return;
             const lx = car.x + cosH * lampLX - sinH * lampLY;
             const ly = car.y + sinH * lampLX + cosH * lampLY;
 
@@ -17320,12 +17331,12 @@ export class GameRenderer {
             const cutAlpha = isHighBeam ? (isHighQuality ? 1.0 : 0.94) : (isHighQuality ? 0.98 : 0.90);
             const colAlpha = isHighBeam ? (isHighQuality ? 0.84 : 0.72) : (isHighQuality ? 0.78 : 0.66);
 
-            drawOpticalBeamCutout(lCtx, beamProfile, lx, ly, headAngle, optReach, optHalfW, cutAlpha);
-            drawOpticalBeamColor(cCtx, beamProfile, lx, ly, headAngle, optReach, optHalfW, colAlpha, headCoreRgb, headOuterRgb);
+            drawOpticalBeamCutout(lCtx, beamProfile, lx, ly, headAngle, optReach, optHalfW, cutAlpha * output);
+            drawOpticalBeamColor(cCtx, beamProfile, lx, ly, headAngle, optReach, optHalfW, colAlpha * output, headCoreRgb, headOuterRgb);
 
             // Crisp physical bulb emission cut & tint on the glass
-            this.drawRadialCutout(lCtx, lx, ly, 4.5, 1.0, 'tight');
-            this.drawRadialColorGlow(cCtx, lx, ly, 5.5, headCoreRgb, 0.55, 'tight');
+            this.drawRadialCutout(lCtx, lx, ly, 4.5, output, 'tight');
+            this.drawRadialColorGlow(cCtx, lx, ly, 5.5, headCoreRgb, 0.55 * output, 'tight');
           };
 
           if (leftActive) renderHeadlampBeam(leftLampLX, leftLampLY, true);
@@ -17975,9 +17986,10 @@ export class GameRenderer {
       ctx.globalAlpha = 1.0;
       ctx.drawImage(this.lightTintCanvas, 0, 0, lmWOut, lmHOut, 0, 0, this.width, this.height);
 
-      // 2. Colored radiance pass via screen: gently illuminates asphalt, grass, and shadow troughs without HDR whiteout
-      ctx.globalCompositeOperation = 'screen';
-      ctx.globalAlpha = 0.48;
+      // 2. Colored radiance pass via soft-light: brightens in proportion to the surface colour.
+      // Do not use screen/lighter here: they add light to black asphalt too and read as fog on a clear night.
+      ctx.globalCompositeOperation = 'soft-light';
+      ctx.globalAlpha = 1.0;
       ctx.drawImage(this.lightColorCanvas, 0, 0, lmWOut, lmHOut, 0, 0, this.width, this.height);
 
       ctx.globalCompositeOperation = 'source-over';
@@ -18204,6 +18216,8 @@ export class GameRenderer {
       const rightLampLY = car.width * optics.headlightRight.yFrac - rd * 0.15;
 
       const hasHeadlightsOn = getVehicleHeadlightOn(car);
+      const lamps = getVehicleLamps(car);
+      const lampsGlow = Math.max(lamps.left, lamps.right) > 0.01;
       const hasPositionLightsOn = !!(car.positionLightsOn || hasHeadlightsOn);
       const isIgnitionOn = !!(car.engineState?.engineRunning || car.engineState?.ignition || car.positionLightsOn || hasHeadlightsOn);
 
@@ -18267,8 +18281,11 @@ export class GameRenderer {
         }
       };
 
-      const drawHeadlightAdd = (lxOffset: number, lyOffset: number, broken: boolean, _isLeftHeadlamp: boolean) => {
-        if (broken) return;
+      const drawHeadlightAdd = (lxOffset: number, lyOffset: number, broken: boolean, isLeftHeadlamp: boolean) => {
+        const output = isLeftHeadlamp ? lamps.left : lamps.right;
+        if (broken || output <= 0.01) return;
+        const baseAlpha = ctx.globalAlpha;
+        ctx.globalAlpha = baseAlpha * output;
         const lx = car.x + cosFA * lxOffset - sinFA * lyOffset;
         const ly = car.y + sinFA * lxOffset + cosFA * lyOffset;
 
@@ -18385,9 +18402,10 @@ export class GameRenderer {
             }
           }
         }
+        ctx.globalAlpha = baseAlpha;
       };
 
-      if (hasHeadlightsOn && !isExcavatorVehicle(car)) {
+      if (lampsGlow && !isExcavatorVehicle(car)) {
         const leftActive = !dmg.leftHeadlightBroken;
         const rightActive = !isSoloMoto && !dmg.rightHeadlightBroken;
 

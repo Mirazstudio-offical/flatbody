@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
-import { getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { getDriverNightThreshold, isVehicleLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 import { traceSoftbodyPath } from './softbodyVisuals';
 import { getEngineBayLayout } from './engineBlueprint';
 import {
@@ -310,9 +310,9 @@ interface CarLightState {
 function computeCarLightState(car: Vehicle, nightAlpha: number): CarLightState {
   const dmg = car.damage;
   const isPlayer = car.isPlayerControlled;
-  const headlightsOn = isPlayer
+  const headlightsOn = isVehicleLampLit(car, isPlayer
     ? !!car.headlightsOn
-    : !!(car.headlightsOn || (nightAlpha > 0.05 && !car.isParked));
+    : !!(car.headlightsOn || (nightAlpha > getDriverNightThreshold(car) && !car.isParked)));
   const isHighBeam = headlightsOn && car.headlightMode === 'high';
   const positionOn = !!(car.positionLightsOn || headlightsOn);
   const drlOn = !!(car.engineState?.engineRunning || car.engineState?.ignition || positionOn);

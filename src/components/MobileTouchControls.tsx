@@ -1469,13 +1469,28 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   const fireStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lastTouchBtnMsRef = useRef<number>(0);
 
-  // The joystick unmounts in a vehicle and may never receive touchend
+  // Driving and walking share the same input flags. Controls unmount on enter / exit without a
+  // touchend, and a parked steering wheel stays turned, so the character would walk by itself.
+  const wasInVehicleRef = useRef(isInVehicle);
   useEffect(() => {
-    if (!isInVehicle) return;
+    if (wasInVehicleRef.current === isInVehicle) return;
+    wasInVehicleRef.current = isInVehicle;
     joystickTouchId.current = null;
     setJoystickActive(false);
-    inputRef.current.moveAxisX = undefined;
-    inputRef.current.moveAxisY = undefined;
+    const input = inputRef.current;
+    input.forward = false;
+    input.backward = false;
+    input.left = false;
+    input.right = false;
+    input.handbrake = false;
+    input.sprint = false;
+    input.jump = false;
+    input.hornH = false;
+    input.brakeLeft = false;
+    input.brakeRight = false;
+    input.steeringAxis = undefined;
+    input.moveAxisX = undefined;
+    input.moveAxisY = undefined;
   }, [isInVehicle, inputRef]);
 
   // Reset mobile firing / ADS states cleanly when holstering weapon or entering a vehicle

@@ -1,3 +1,4 @@
+import { isVehicleLampLit } from './vehicleHelpers';
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
@@ -219,9 +220,9 @@ export function renderMotoIzhJupiter(vCtx: VehicleRenderContext): void {
   const lampW = halfW * 0.70;
   drawDeformedRect(headX - 1.2, -halfW * 0.38, 2.8, halfW * 0.76, '#0f172a'); // Housing bucket
   drawDeformedRect(headX - 0.8, -halfW * 0.35, 2.4, lampW, '#cbd5e1');        // Chrome bezel
-  drawDeformedRect(headX - 0.4, -halfW * 0.30, 1.6, halfW * 0.60, car.headlightsOn ? '#fffbeb' : '#64748b');
-  drawDeformedRect(headX + 0.8, -halfW * 0.30, 0.6, halfW * 0.60, car.headlightsOn ? '#ffffff' : '#cbd5e1'); // Forward glass face
-  if (car.headlightsOn) {
+  drawDeformedRect(headX - 0.4, -halfW * 0.30, 1.6, halfW * 0.60, isVehicleLampLit(car, !!car.headlightsOn) ? '#fffbeb' : '#64748b');
+  drawDeformedRect(headX + 0.8, -halfW * 0.30, 0.6, halfW * 0.60, isVehicleLampLit(car, !!car.headlightsOn) ? '#ffffff' : '#cbd5e1'); // Forward glass face
+  if (isVehicleLampLit(car, !!car.headlightsOn)) {
     drawDeformedRect(headX + 0.2, -0.4, 0.7, 0.8, '#ffffff'); // Crisp filament focal core
   }
 
@@ -376,9 +377,9 @@ export function renderMotoUralSidecar(vCtx: VehicleRenderContext): void {
   drawDeformedRect(headX - bucketDepth, bikeY - bucketW * 0.5, bucketDepth, bucketW, '#0f172a');
   drawDeformedRect(headX - bucketDepth * 0.6, bikeY - bucketW * 0.45, bucketDepth * 0.6, bucketW * 0.9, '#cbd5e1'); // Chrome ring
   // Forward-facing glass lens & parabolic reflector (strictly fixed size, no ballooning!)
-  drawDeformedRect(headX - 0.6, bikeY - bucketW * 0.38, 1.4, bucketW * 0.76, car.headlightsOn ? '#fffbeb' : '#475569');
-  drawDeformedRect(headX + 0.4, bikeY - bucketW * 0.38, 0.6, bucketW * 0.76, car.headlightsOn ? '#ffffff' : '#e2e8f0'); // Glass face (+X)
-  if (car.headlightsOn) {
+  drawDeformedRect(headX - 0.6, bikeY - bucketW * 0.38, 1.4, bucketW * 0.76, isVehicleLampLit(car, !!car.headlightsOn) ? '#fffbeb' : '#475569');
+  drawDeformedRect(headX + 0.4, bikeY - bucketW * 0.38, 0.6, bucketW * 0.76, isVehicleLampLit(car, !!car.headlightsOn) ? '#ffffff' : '#e2e8f0'); // Glass face (+X)
+  if (isVehicleLampLit(car, !!car.headlightsOn)) {
     drawDeformedRect(headX - 0.2, bikeY - 0.4, 0.6, 0.8, '#ffffff'); // Internal bulb core
   }
   // Top Ignition Key & Charge Telltale on top of headlight casing
@@ -608,9 +609,9 @@ export function renderMotoJawa350(vCtx: VehicleRenderContext): void {
   // Rectangular Headlight with Black Visor Cowl (Фара Ява с черным козырьком)
   const headX = forkX + 3.2;
   drawDeformedRect(headX - 1.0, -halfW * 0.36, 2.6, halfW * 0.72, '#0f172a'); // Black visor cowl
-  drawDeformedRect(headX - 0.4, -halfW * 0.30, 1.8, halfW * 0.60, car.headlightsOn ? '#fffbeb' : '#475569');
-  drawDeformedRect(headX + 0.8, -halfW * 0.30, 0.6, halfW * 0.60, car.headlightsOn ? '#ffffff' : '#cbd5e1'); // Forward glass
-  if (car.headlightsOn) {
+  drawDeformedRect(headX - 0.4, -halfW * 0.30, 1.8, halfW * 0.60, isVehicleLampLit(car, !!car.headlightsOn) ? '#fffbeb' : '#475569');
+  drawDeformedRect(headX + 0.8, -halfW * 0.30, 0.6, halfW * 0.60, isVehicleLampLit(car, !!car.headlightsOn) ? '#ffffff' : '#cbd5e1'); // Forward glass
+  if (isVehicleLampLit(car, !!car.headlightsOn)) {
     drawDeformedRect(headX + 0.2, -0.4, 0.6, 0.8, '#ffffff');
   }
 }
@@ -723,10 +724,10 @@ export function renderMotoSport(vCtx: VehicleRenderContext): void {
 
   // Predatory Slanted Dual LED Projector Headlights (Хищные раскосые светодиодные фары)
   const lampX = fX + 2.5;
-  const ledColor = car.headlightsOn ? '#ffffff' : '#cbd5e1';
+  const ledColor = isVehicleLampLit(car, !!car.headlightsOn) ? '#ffffff' : '#cbd5e1';
   drawDeformedLine(lampX, -fW * 0.32, lampX + 2.0, -fW * 0.12, ledColor, 1.8);
   drawDeformedLine(lampX, fW * 0.32, lampX + 2.0, fW * 0.12, ledColor, 1.8);
-  if (car.headlightsOn) {
+  if (isVehicleLampLit(car, !!car.headlightsOn)) {
     // Sharp LED projector slits inside the headlight cutouts (no circular ballooning!)
     drawDeformedLine(lampX + 0.6, -fW * 0.25, lampX + 1.6, -fW * 0.14, '#e0f2fe', 1.0);
     drawDeformedLine(lampX + 0.6, fW * 0.25, lampX + 1.6, fW * 0.14, '#e0f2fe', 1.0);
@@ -883,9 +884,9 @@ export function renderMotoChopper(vCtx: VehicleRenderContext): void {
   // Chrome bullet casing tapering backward (-X)
   drawDeformedRect(headX - bulletD, -bulletW * 0.5, bulletD, bulletW, '#0f172a');
   drawDeformedRect(headX - bulletD * 0.7, -bulletW * 0.45, bulletD * 0.7, bulletW * 0.9, '#cbd5e1'); // Chrome rim
-  drawDeformedRect(headX - 0.4, -bulletW * 0.38, 1.0, bulletW * 0.76, car.headlightsOn ? '#fffbeb' : '#64748b');
-  drawDeformedRect(headX + 0.4, -bulletW * 0.38, 0.5, bulletW * 0.76, car.headlightsOn ? '#ffffff' : '#e2e8f0'); // Convex lens (+X)
-  if (car.headlightsOn) {
+  drawDeformedRect(headX - 0.4, -bulletW * 0.38, 1.0, bulletW * 0.76, isVehicleLampLit(car, !!car.headlightsOn) ? '#fffbeb' : '#64748b');
+  drawDeformedRect(headX + 0.4, -bulletW * 0.38, 0.5, bulletW * 0.76, isVehicleLampLit(car, !!car.headlightsOn) ? '#ffffff' : '#e2e8f0'); // Convex lens (+X)
+  if (isVehicleLampLit(car, !!car.headlightsOn)) {
     drawDeformedRect(headX - 0.1, -0.3, 0.5, 0.6, '#ffffff'); // Bulb focal point
   }
 }
@@ -992,9 +993,9 @@ export function renderMopedSoviet(vCtx: VehicleRenderContext): void {
   const lampSizeD = 1.8;
   drawDeformedRect(headX - lampSizeD, -lampSizeW * 0.5, lampSizeD, lampSizeW, '#0f172a'); // Black housing
   drawDeformedRect(headX - lampSizeD * 0.6, -lampSizeW * 0.45, lampSizeD * 0.6, lampSizeW * 0.9, '#cbd5e1'); // Chrome bezel
-  drawDeformedRect(headX - 0.3, -lampSizeW * 0.36, 0.8, lampSizeW * 0.72, car.headlightsOn ? '#fffbeb' : '#64748b');
-  drawDeformedRect(headX + 0.3, -lampSizeW * 0.36, 0.4, lampSizeW * 0.72, car.headlightsOn ? '#ffffff' : '#f8fafc'); // Glass face
-  if (car.headlightsOn) {
+  drawDeformedRect(headX - 0.3, -lampSizeW * 0.36, 0.8, lampSizeW * 0.72, isVehicleLampLit(car, !!car.headlightsOn) ? '#fffbeb' : '#64748b');
+  drawDeformedRect(headX + 0.3, -lampSizeW * 0.36, 0.4, lampSizeW * 0.72, isVehicleLampLit(car, !!car.headlightsOn) ? '#ffffff' : '#f8fafc'); // Glass face
+  if (isVehicleLampLit(car, !!car.headlightsOn)) {
     drawDeformedRect(headX, -0.25, 0.4, 0.5, '#ffffff');
   }
 
