@@ -1387,8 +1387,9 @@ function renderStreetPropShadows(
       case 'industrial_gate':
       case 'cottage_gate':
       case 'wicket_gate': {
-        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 28, 3.8, angle, 0, 20, sunState);
-        queueEraseRotRect(prop.x, prop.y, 28, 3.8, angle);
+        const len = prop.gateWidth ?? 28;
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, len, 3.8, angle, 0, 20, sunState);
+        queueEraseRotRect(prop.x, prop.y, len, 3.8, angle);
         break;
       }
       case 'concrete_barrier':

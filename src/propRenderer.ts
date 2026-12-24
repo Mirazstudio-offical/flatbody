@@ -6777,8 +6777,8 @@ export function renderPropWicketGate(ctx: CanvasRenderingContext2D, prop: Street
 
 // --- 4. COTTAGE VEHICLE GATE (ШИРОКИЕ ВЪЕЗДНЫЕ ВОРОТА ВО ДВОР / В ГАРАЖ) ---
 export function renderPropCottageGate(ctx: CanvasRenderingContext2D, prop: StreetProp) {
-  const w = 72;
-  const halfW = 36;
+  const w = prop.gateWidth ?? 72;
+  const halfW = w / 2;
   const hash = getPlotHashKey(prop);
 
   if (prop.isBroken) {

@@ -2588,7 +2588,7 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
         };
       }
       return {
-        shape: 'box', halfWidth: 36, halfHeight: 4.5, resistance: 0.55, displayNameRu: 'въездные ворота',
+        shape: 'box', halfWidth: (prop.gateWidth ?? 72) / 2, halfHeight: 4.5, resistance: 0.55, displayNameRu: 'въездные ворота',
         anchorType: 'ground_anchored',
         postBreakMode: 'collapse_breach',
         massKg: 360, frictionStatic: 0.92, frictionKinetic: 0.88,

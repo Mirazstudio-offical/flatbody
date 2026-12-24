@@ -25,6 +25,7 @@ import type {
 } from './types';
 import { NEUTRAL_FEATURES } from './mapFeatures';
 import { OSM_PX_PER_METER } from './worldScale';
+import { cutGateGaps, GATE_SNAP_PX, type GateGap } from './osmGates';
 import {
   attachInnerRingsToOuters,
   buildBroadOverpassQuery,
@@ -2484,6 +2485,7 @@ export function convertOverpassToWorld(
   const barrierWays: OverpassElement[] = [];
   const buildingPoiNodes: Array<{ pt: Vector2D; tags: Record<string, string> }> = [];
   const entranceNodes: Array<{ pt: Vector2D; tags: Record<string, string> }> = [];
+  const gateNodes: Array<{ id: number; pt: Vector2D; tags: Record<string, string> }> = [];
   const fountainWays: OverpassElement[] = [];
   const fountainPts: Vector2D[] = [];
   const treeRowWays: OverpassElement[] = [];
@@ -2809,6 +2811,11 @@ export function convertOverpassToWorld(
       }
       if (el.tags?.entrance && !/^(emergency|exit|no)$/.test(el.tags.entrance)) {
         entranceNodes.push({ pt, tags: el.tags });
+      } else if (tags.door === 'yes' || tags.barrier === 'entrance') {
+        entranceNodes.push({ pt, tags: { ...tags, entrance: tags.entrance || 'yes' } });
+      }
+      if (tags.barrier === 'gate' || tags.barrier === 'swing_gate' || tags.barrier === 'sliding_gate' || tags.barrier === 'rolling_gate') {
+        gateNodes.push({ id: el.id, pt, tags });
       }
 
       if (tags.highway === 'traffic_signals') {
@@ -5203,11 +5210,74 @@ export function convertOverpassToWorld(
   }
 
   // 6b. Barriers (guard_rail, wall, retaining_wall, fence -> GuardrailSegment[], skipping road crossings)
+  // Ворота: сначала собираем их все, чтобы затем оставить в заборах проёмы
+  const isGateType = (v?: string) => v === 'gate' || v === 'swing_gate' || v === 'sliding_gate' || v === 'rolling_gate';
+  const gateGaps: GateGap[] = [];
+  const clampGateWidth = (px: number) => Math.max(40, Math.min(120, Math.round(px)));
+  const addGate = (id: string, x: number, y: number, angle: number, width: number, access?: string) => {
+    if (x < 80 || x > worldW - 80 || y < 80 || y > worldH - 80 || !insideArea(x, y)) return;
+    if (gateGaps.some((g) => Math.hypot(g.x - x, g.y - y) < (g.width + width) / 2)) return;
+    gateGaps.push({ x, y, width });
+    if (!cfg.includeProps || props.length >= Math.round(700 * capScale)) return;
+    // Ворота поперёк проезжей улицы стоят открытыми, иначе в них врезается трафик
+    const road = roadIndex.findNearestSegment(x, y, 120, true);
+    const onStreet = Boolean(road && !road.isService && road.dist <= road.halfW);
+    props.push({
+      id,
+      x: Math.round(x),
+      y: Math.round(y),
+      type: 'cottage_gate',
+      angle,
+      gateWidth: width,
+      isOpen: onStreet || access === 'yes' || undefined,
+    });
+  };
+
+  const fenceSegs: Array<{ ax: number; ay: number; bx: number; by: number }> = [];
+  for (const bw of barrierWays) {
+    const gp = (bw.geometry || []).map((g) => project(g.lat, g.lon));
+    if (isGateType(bw.tags?.barrier)) {
+      if (gp.length < 2) continue;
+      const a = gp[0];
+      const b = gp[gp.length - 1];
+      addGate(`osm_gate_w_${bw.id}`, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5,
+        Math.atan2(b.y - a.y, b.x - a.x), clampGateWidth(pointDist(a, b)), bw.tags?.access);
+    } else {
+      for (let i = 1; i < gp.length; i++) fenceSegs.push({ ax: gp[i - 1].x, ay: gp[i - 1].y, bx: gp[i].x, by: gp[i].y });
+    }
+  }
+
+  for (const gn of gateNodes) {
+    let { x, y } = gn.pt;
+    let angle: number | null = null;
+    let bestD = GATE_SNAP_PX;
+    for (const s of fenceSegs) {
+      const dx = s.bx - s.ax;
+      const dy = s.by - s.ay;
+      const t = Math.max(0, Math.min(1, ((gn.pt.x - s.ax) * dx + (gn.pt.y - s.ay) * dy) / (dx * dx + dy * dy || 1)));
+      const d = Math.hypot(gn.pt.x - s.ax - dx * t, gn.pt.y - s.ay - dy * t);
+      if (d < bestD) {
+        bestD = d;
+        x = s.ax + dx * t;
+        y = s.ay + dy * t;
+        angle = Math.atan2(dy, dx);
+      }
+    }
+    if (angle === null) {
+      const nr = roadIndex.findNearestSegment(x, y, 160, true) || roadIndex.findNearestSegment(x, y, 160, false);
+      angle = nr ? nr.angle + Math.PI / 2 : 0;
+    }
+    const taggedWidth = parseFloat(gn.tags.width || gn.tags.maxwidth || '');
+    addGate(`osm_gate_${gn.id}`, x, y, angle,
+      clampGateWidth(taggedWidth > 0 ? taggedWidth * PX_PER_METER : 60), gn.tags.access);
+  }
+
   const guardrails: GuardrailSegment[] = [];
   const maxBarriers = Math.round(350 * capScale);
   for (const bw of barrierWays) {
     if (guardrails.length >= maxBarriers) break;
     const bt = bw.tags?.barrier || 'fence';
+    if (isGateType(bt)) continue;
     const gType: GuardrailSegment['type'] =
       bt === 'guard_rail'
         ? 'w_beam'
@@ -5242,35 +5312,37 @@ export function convertOverpassToWorld(
       }
       run = [];
     };
-    for (let i = 1; i < pts.length; i++) {
-      const clipped = clipSegmentToRect(pts[i - 1], pts[i], 80, 80, worldW - 80, worldH - 80);
-      if (!clipped) {
-        flushBarrier();
-        continue;
+    for (const piece of cutGateGaps(pts, gateGaps)) {
+      for (let i = 1; i < piece.length; i++) {
+        const clipped = clipSegmentToRect(piece[i - 1], piece[i], 80, 80, worldW - 80, worldH - 80);
+        if (!clipped) {
+          flushBarrier();
+          continue;
+        }
+        const [a, b] = clipped;
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        // Свободная форма области: отрезок целиком должен лежать внутри контура.
+        if (!insideArea(a.x, a.y) || !insideArea(b.x, b.y) || !insideArea(mx, my)) {
+          flushBarrier();
+          continue;
+        }
+        const hitsRoad =
+          roadIndex.findSegmentIntersections(a, b, true).length > 0 ||
+          overlapsRoad(mx - 4, my - 4, 8, 8, 2);
+        const hitsBld = buildingIndex.overlapsPoint(mx, my, 4);
+        if (hitsRoad || hitsBld) {
+          flushBarrier();
+        } else {
+          // Обрезка могла сдвинуть начало сегмента: если он не продолжает текущую цепочку, начинаем новую.
+          const last = run.length > 0 ? run[run.length - 1] : null;
+          if (last && pointDist(last, a) > 1.5) flushBarrier();
+          if (run.length === 0) run.push(a);
+          run.push(b);
+        }
       }
-      const [a, b] = clipped;
-      const mx = (a.x + b.x) * 0.5;
-      const my = (a.y + b.y) * 0.5;
-      // Свободная форма области: отрезок целиком должен лежать внутри контура.
-      if (!insideArea(a.x, a.y) || !insideArea(b.x, b.y) || !insideArea(mx, my)) {
-        flushBarrier();
-        continue;
-      }
-      const hitsRoad =
-        roadIndex.findSegmentIntersections(a, b, true).length > 0 ||
-        overlapsRoad(mx - 4, my - 4, 8, 8, 2);
-      const hitsBld = buildingIndex.overlapsPoint(mx, my, 4);
-      if (hitsRoad || hitsBld) {
-        flushBarrier();
-      } else {
-        // Обрезка могла сдвинуть начало сегмента: если он не продолжает текущую цепочку, начинаем новую.
-        const last = run.length > 0 ? run[run.length - 1] : null;
-        if (last && pointDist(last, a) > 1.5) flushBarrier();
-        if (run.length === 0) run.push(a);
-        run.push(b);
-      }
+      flushBarrier();
     }
-    flushBarrier();
   }
 
   // 7. Trees & Street Props (from OSM + tasteful spacing along main roads & parks)

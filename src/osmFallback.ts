@@ -129,6 +129,7 @@ export function buildBroadOverpassQuery(bbox: string): string {
   node["pipeline"](${bbox});
   node["addr:street"](${bbox});
   node["entrance"](${bbox});
+  node["door"="yes"](${bbox});
 );
 out geom;`;
 }
@@ -344,7 +345,7 @@ export function convertOsm06ToOverpass(rawElements: OsmRawElement[]): unknown[] 
       });
     } else if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
       // Include every tagged node with a visible 2D feature key, including addresses and POIs.
-      if (!hasBroadTag(tags) && !tags['addr:street']) continue;
+      if (!hasBroadTag(tags) && !tags['addr:street'] && !tags.entrance && tags.door !== 'yes') continue;
       if (tags.railway === 'subway' || tags.station === 'subway') continue;
       out.push({ type: 'node', id: el.id, lat: el.lat, lon: el.lon, tags });
     }

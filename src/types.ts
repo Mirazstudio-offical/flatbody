@@ -2081,6 +2081,8 @@ export interface StreetProp {
   isMasterLight?: boolean;
   variant?: number;
   // Gate & Wicket Properties
+  /** Ширина въездных ворот, px. Без неё используется стандартный размер. */
+  gateWidth?: number;
   isOpen?: boolean;
   isLocked?: boolean;
   plotId?: string;
