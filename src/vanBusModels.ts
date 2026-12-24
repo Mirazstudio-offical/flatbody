@@ -541,7 +541,7 @@ function drawModernVanFrontEnd(
       'modern_led',
       opt.headlightsOn,
       opt.highBeam,
-      opt.positionOn || opt.ignitionOn,
+      opt.drlOn,
       turnInt,
       broken,
       deform
@@ -1029,7 +1029,7 @@ export function renderVanBusChassisLayer(vCtx: VehicleRenderContext): void {
         'round_classic',
         opt.headlightsOn,
         opt.highBeam,
-        opt.positionOn,
+        opt.drlOn,
         turnInt,
         broken,
         deform
@@ -1170,7 +1170,7 @@ export function renderVanBusChassisLayer(vCtx: VehicleRenderContext): void {
         'rect_commercial',
         opt.headlightsOn,
         opt.highBeam,
-        opt.positionOn,
+        opt.drlOn,
         turnInt,
         broken,
         deform
@@ -1332,7 +1332,7 @@ export function renderVanBusChassisLayer(vCtx: VehicleRenderContext): void {
         'projector_dual',
         opt.headlightsOn,
         opt.highBeam,
-        opt.positionOn || opt.ignitionOn,
+        opt.drlOn,
         turnInt,
         broken,
         deform

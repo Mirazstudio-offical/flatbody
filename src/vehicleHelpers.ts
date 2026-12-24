@@ -1368,7 +1368,7 @@ export function getVehicleTurnSignalDynamicState(
   const isTock = !isPhaseOn && prevIsOn;
 
   return {
-    intensity,
+    intensity: intensity * getLampPowerFactor(car, config.type === 'led_crisp' || config.type === 'dynamic_sequential_led' ? 'led' : 'filament'),
     sweepProgress,
     isBlinkingActive: true,
     isPhaseOn,
@@ -1420,6 +1420,67 @@ function headlightCurve(bulbType: HeadlightBulbType, p: number): number {
   return p * p * (3 - 2 * p);
 }
 
+const NOMINAL_LAMP_VOLTS = 14.2;
+const CRANK_DIP_MS = 900;
+
+/** On-board voltage seen by the lamps, derived from engine, alternator, battery and starter. */
+export function getVehicleSupplyVoltage(car: Vehicle, nowMs: number = performance.now()): number {
+  if (car.type.startsWith('trailer_') || car.isTrailer) return car.lampSupplyVolts ?? NOMINAL_LAMP_VOLTS;
+  const eng = car.engineState;
+  if (!eng) return NOMINAL_LAMP_VOLTS;
+
+  const running = !!eng.engineRunning;
+  let power = car.powerState;
+  if (!power || nowMs - power.updatedMs > 1000) {
+    power = car.powerState = { running, crankMs: -Infinity, updatedMs: nowMs };
+  } else {
+    // A start from standstill goes through the starter; a bump start on the move does not
+    if (running && !power.running && Math.abs(car.speed || 0) < 5) power.crankMs = nowMs;
+    power.running = running;
+    power.updatedMs = nowMs;
+  }
+
+  const battery = eng.batteryInstalled !== false && eng.batteryPosConnected !== false && eng.batteryNegConnected !== false;
+  const charge = eng.batteryCharge ?? 100;
+  let volts: number;
+  if (running && eng.alternatorWorking !== false) {
+    volts = NOMINAL_LAMP_VOLTS;
+  } else if (!battery || charge <= 0) {
+    volts = 0;
+  } else {
+    // Lead-acid: a long flat stretch, then a steep fall near empty
+    volts = charge > 20 ? 11.8 + ((charge - 20) / 80) * 0.8 : 8.5 + (charge / 20) * 3.3;
+  }
+
+  const sinceCrank = nowMs - power.crankMs;
+  if (sinceCrank < CRANK_DIP_MS) {
+    const dip = 9.2 + (Math.min(100, charge) / 100) * 1.0;
+    const recovery = Math.max(0, (sinceCrank / CRANK_DIP_MS - 0.6) / 0.4);
+    volts = dip + (volts - dip) * recovery * recovery;
+  }
+  return volts;
+}
+
+/** Visible brightness 0..1 at the current voltage. Filaments sag, electronic drivers hold. */
+export function getLampPowerFactor(car: Vehicle, kind: 'filament' | 'hid' | 'led', nowMs: number = performance.now()): number {
+  const volts = getVehicleSupplyVoltage(car, nowMs);
+  if (kind === 'hid') return volts >= 9.5 ? 1 : 0;
+  if (kind === 'led') return Math.max(0, Math.min(1, (volts - 7) / 2));
+  if (volts < 6) return 0;
+  return Math.min(1, Math.pow(volts / NOMINAL_LAMP_VOLTS, 1.7));
+}
+
+function headlampKind(car: Vehicle): 'filament' | 'hid' | 'led' {
+  const bulb = getVehicleHeadlightConfig(car.type).bulbType;
+  return bulb === 'led_matrix' ? 'led' : bulb === 'hid_xenon' ? 'hid' : 'filament';
+}
+
+/** Daytime running lights: LEDs that come on with a running engine or with the side lights. */
+export function isDrlLit(car: Vehicle): boolean {
+  const requested = !!(car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
+  return isAuxLampLit(car, 'drl', requested);
+}
+
 /**
  * Advances the lamps of one vehicle towards the requested switch state.
  * A player's switch acts almost at once (relay); other drivers react after their own delay.
@@ -1430,6 +1491,7 @@ export function updateVehicleLamps(car: Vehicle, requested: boolean, nowMs: numb
   if (!st || nowMs - st.updatedMs > 1000) {
     const p = requested ? 1 : 0;
     st = car.lampState = { switchOn: requested, requested, requestedMs: nowMs, updatedMs: nowMs, progressLeft: p, progressRight: p, left: p, right: p };
+    st.left = st.right = p * getLampPowerFactor(car, headlampKind(car), nowMs);
     return st;
   }
 
@@ -1462,8 +1524,9 @@ export function updateVehicleLamps(car: Vehicle, requested: boolean, nowMs: numb
   };
   st.progressLeft = step(st.progressLeft, 'left');
   st.progressRight = step(st.progressRight, 'right');
-  st.left = headlightCurve(config.bulbType, st.progressLeft);
-  st.right = headlightCurve(config.bulbType, st.progressRight);
+  const power = getLampPowerFactor(car, headlampKind(car), nowMs);
+  st.left = headlightCurve(config.bulbType, st.progressLeft) * power;
+  st.right = headlightCurve(config.bulbType, st.progressRight) * power;
   return st;
 }
 
@@ -1474,7 +1537,7 @@ export function updateVehicleLamps(car: Vehicle, requested: boolean, nowMs: numb
 export function isVehicleLampLit(car: Vehicle, fallbackRequest: boolean): boolean {
   const now = performance.now();
   const st = car.lampState && now - car.lampState.updatedMs < 500 ? car.lampState : updateVehicleLamps(car, fallbackRequest, now);
-  return Math.max(st.left, st.right) >= 0.5;
+  return Math.max(st.progressLeft, st.progressRight) >= 0.5 && Math.max(st.left, st.right) > 0.05;
 }
 
 /**
@@ -1483,11 +1546,13 @@ export function isVehicleLampLit(car: Vehicle, fallbackRequest: boolean): boolea
  */
 export function updateAuxLamp(car: Vehicle, channel: AuxLampChannel, requested: boolean, nowMs: number = performance.now()): number {
   const lamps = car.auxLamps || (car.auxLamps = {});
+  const isLed = channel === 'drl' || getVehicleHeadlightConfig(car.type).bulbType === 'led_matrix';
+  const power = getLampPowerFactor(car, isLed ? 'led' : 'filament', nowMs);
   let st = lamps[channel];
   if (!st || nowMs - st.updatedMs > 1000) {
     const p = requested ? 1 : 0;
-    lamps[channel] = { on: requested, requested, requestedMs: nowMs, updatedMs: nowMs, progress: p, level: p };
-    return p;
+    lamps[channel] = { on: requested, requested, requestedMs: nowMs, updatedMs: nowMs, progress: p, level: p * power };
+    return p * power;
   }
 
   if (requested !== st.requested) {
@@ -1496,17 +1561,16 @@ export function updateAuxLamp(car: Vehicle, channel: AuxLampChannel, requested: 
   }
   const trait = vehicleTrait(car, `contact-${channel}`);
   // Brake pedal switch closes almost at once, gear and dashboard switches have a bit more play
-  const delayMs = channel === 'brake' ? trait * 50 : 20 + trait * 100;
+  const delayMs = channel === 'brake' ? trait * 50 : channel === 'drl' ? 200 + trait * 1000 : 20 + trait * 100;
   if (st.on !== st.requested && nowMs - st.requestedMs >= delayMs) st.on = st.requested;
 
   const dt = Math.max(0, (nowMs - st.updatedMs) / 1000);
   st.updatedMs = nowMs;
 
-  const isLed = getVehicleHeadlightConfig(car.type).bulbType === 'led_matrix';
   const wear = 0.75 + vehicleTrait(car, `wear-${channel}`) * 0.6;
   const time = (isLed ? (st.on ? 0.015 : 0.03) : (st.on ? 0.2 : 0.25)) * wear;
   st.progress = st.on ? Math.min(1, st.progress + dt / time) : Math.max(0, st.progress - dt / time);
-  st.level = isLed ? st.progress : st.progress * st.progress * (3 - 2 * st.progress);
+  st.level = (isLed ? st.progress : st.progress * st.progress * (3 - 2 * st.progress)) * power;
   return st.level;
 }
 
@@ -1514,8 +1578,9 @@ export function updateAuxLamp(car: Vehicle, channel: AuxLampChannel, requested: 
 export function isAuxLampLit(car: Vehicle, channel: AuxLampChannel, fallbackRequest: boolean): boolean {
   const now = performance.now();
   const st = car.auxLamps?.[channel];
-  const level = st && now - st.updatedMs < 500 ? st.level : updateAuxLamp(car, channel, fallbackRequest, now);
-  return level >= 0.5;
+  if (!st || now - st.updatedMs >= 500) updateAuxLamp(car, channel, fallbackRequest, now);
+  const current = car.auxLamps![channel]!;
+  return current.progress >= 0.5 && current.level > 0.05;
 }
 
 /**

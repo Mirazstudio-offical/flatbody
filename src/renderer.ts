@@ -31,7 +31,7 @@ import {
 
 type Road = RoadSegment;
 import { hasFlatbodyStatics } from './worldBounds';
-import { updateAuxLamp, isAuxLampLit, getDriverNightThreshold, isVehicleLampLit, updateVehicleLamps, isVehicleReverseGearActive, 
+import { getVehicleSupplyVoltage, updateAuxLamp, isAuxLampLit, getDriverNightThreshold, isVehicleLampLit, updateVehicleLamps, isVehicleReverseGearActive, 
   CAR_CONFIGS, 
   canVehicleHaveHitch, 
   PX_S_TO_SPEED_KMH, 
@@ -16861,10 +16861,12 @@ export class GameRenderer {
     const getVehicleLamps = (car: Vehicle) => updateVehicleLamps(car, !!wantsVehicleHeadlights(car), lampClockMs);
     const getVehicleHeadlightOn = (car: Vehicle) => {
       if (car.type.startsWith('trailer_') || car.isTrailer) return false;
-      return getVehicleLamps(car).switchOn;
+      const lamps = getVehicleLamps(car);
+      // Excavator cones and side markers follow this flag, so a dead supply must clear it
+      return lamps.switchOn && getVehicleSupplyVoltage(car, lampClockMs) > 6;
     };
 
-    const getVehicleHeadlightColors = (car: Vehicle): { core: readonly [number, number, number]; outer: readonly [number, number, number] } => {
+    const getRatedHeadlightColors = (car: Vehicle): { core: readonly [number, number, number]; outer: readonly [number, number, number] } => {
       const t = car.type;
       if (
         t === 'supercar' || t === 'coupe_gt' || t === 'sports' ||
@@ -16888,6 +16890,16 @@ export class GameRenderer {
         return { core: [255, 236, 178], outer: [255, 212, 132] };
       }
       return { core: [255, 244, 210], outer: [255, 226, 166] };
+    };
+    // An under-fed filament runs colder, so its light drifts from warm white towards orange
+    const getVehicleHeadlightColors = (car: Vehicle): { core: readonly [number, number, number]; outer: readonly [number, number, number] } => {
+      const rated = getRatedHeadlightColors(car);
+      const bulb = getVehicleHeadlightConfig(car.type).bulbType;
+      const sag = bulb === 'led_matrix' || bulb === 'hid_xenon' ? 0 : Math.max(0, Math.min(1, (12.8 - getVehicleSupplyVoltage(car, lampClockMs)) / 3.5));
+      if (sag === 0) return rated;
+      const warm = ([r, g, b]: readonly [number, number, number]): [number, number, number] =>
+        [r, Math.round(g - (g - g * 0.72) * sag), Math.round(b - (b - b * 0.4) * sag)];
+      return { core: warm(rated.core), outer: warm(rated.outer) };
     };
 
     const getTrafficLightRgb = (prop: StreetProp): readonly [number, number, number] | null => {
@@ -17156,6 +17168,7 @@ export class GameRenderer {
         if (towedVeh && isPlugConnected) {
           const tractorHeadlights = getVehicleHeadlightOn(towedVeh);
           car.headlightsOn = tractorHeadlights;
+          car.lampSupplyVolts = getVehicleSupplyVoltage(towedVeh, lampClockMs);
           car.positionLightsOn = !!(towedVeh.positionLightsOn || tractorHeadlights);
           car.brakeLightsOn = !!towedVeh.brakeLightsOn;
           car.isReversing = isVehicleReverseGearActive(towedVeh);
@@ -17309,7 +17322,7 @@ export class GameRenderer {
       const hasHeadlightsOn = getVehicleHeadlightOn(car);
       const lamps = getVehicleLamps(car);
       const lampsGlow = Math.max(lamps.left, lamps.right) > 0.01;
-      const hasPositionLightsOn = !!(car.positionLightsOn || hasHeadlightsOn);
+      const hasPositionLightsOn = !!(car.positionLightsOn || hasHeadlightsOn) && getVehicleSupplyVoltage(car, lampClockMs) > 6;
       const isIgnitionOn = !!(car.engineState?.engineRunning || car.engineState?.ignition || car.positionLightsOn || hasHeadlightsOn);
 
       const aux = getAuxLampLevels(car, isVehicleReverseGearActive(car), hasPositionLightsOn);
@@ -18251,7 +18264,7 @@ export class GameRenderer {
       const hasHeadlightsOn = getVehicleHeadlightOn(car);
       const lamps = getVehicleLamps(car);
       const lampsGlow = Math.max(lamps.left, lamps.right) > 0.01;
-      const hasPositionLightsOn = !!(car.positionLightsOn || hasHeadlightsOn);
+      const hasPositionLightsOn = !!(car.positionLightsOn || hasHeadlightsOn) && getVehicleSupplyVoltage(car, lampClockMs) > 6;
       const isIgnitionOn = !!(car.engineState?.engineRunning || car.engineState?.ignition || car.positionLightsOn || hasHeadlightsOn);
 
       const drawRearLightAdditive = (
@@ -18482,7 +18495,7 @@ export class GameRenderer {
               if (lookDiff < Math.PI * 0.52) {
                 const proximity = 1.0 - (distToPlayer / maxGlareDist);
                 const lookFactor = Math.cos(lookDiff);
-                const glareIntensity = Math.min(1.0, proximity * lookFactor * (isHighBeam ? 1.0 : 0.40));
+                const glareIntensity = Math.min(1.0, proximity * lookFactor * (isHighBeam ? 1.0 : 0.40)) * Math.max(lamps.left, lamps.right);
 
                 if (glareIntensity > 0.04) {
                   const glareRadius = (isHighBeam ? 32 : 18) * (0.8 + glareIntensity * 0.8);

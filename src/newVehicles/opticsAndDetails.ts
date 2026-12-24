@@ -497,7 +497,7 @@ export function renderNewFrontOptics(
     const broken = isLeft ? lights.leftHeadBroken : lights.rightHeadBroken;
     const sigInt = !broken ? (isLeft ? oc.turnIntensityLeft : oc.turnIntensityRight) : 0;
     const mainActive = !broken && lights.headlightsOn;
-    const drlActive = !broken && (lights.headlightsOn || lights.positionOn || lights.ignitionOn);
+    const drlActive = !broken && lights.drlOn;
     const housingColor = broken ? '#090d14' : '#111827';
     const mainFill = broken ? '#0f172a' : mainActive ? palette.beam : palette.offLens;
     const amberFill = broken
