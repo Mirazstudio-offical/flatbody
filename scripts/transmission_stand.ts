@@ -593,6 +593,9 @@ function scenarioClutch(): void {
     { name: 'held still 45 s', throttle: true, hold: true, seconds: 45 },
     { name: 'start in reverse', throttle: true, hold: false, seconds: 3, gear: -1 },
     { name: 'start in 5th', throttle: true, hold: false, seconds: 10, gear: 5 },
+    { name: 'start in 3rd', throttle: true, hold: false, seconds: 3, gear: 3 },
+    { name: '1st, no throttle', throttle: false, hold: false, seconds: 3, gear: 1 },
+    { name: 'select 1st, wait 3 s, go', throttle: true, hold: false, seconds: 6, gear: 0, selectFirst: true },
   ];
   for (const c of cases) {
     const world = createMockWorld();
@@ -605,6 +608,10 @@ function scenarioClutch(): void {
     for (let f = 1; f <= c.seconds * 60; f++) {
       const i = emptyInput();
       i.forward = c.throttle;
+      if ('selectFirst' in c) {
+        i.forward = f > 180;
+        i.shiftUp = f === 1;
+      }
       step(world, veh, i);
       if (c.hold) {
         veh.speed = 0;
@@ -616,8 +623,9 @@ function scenarioClutch(): void {
       if (f === 60 || f === 120 || f === 180) kmh.push(fmt(snapshot(veh, 0).kmh));
       maxTemp = Math.max(maxTemp, eng.clutchTemperature ?? 0);
     }
+    const state = eng.engineRunning ? 'running' : 'STALLED';
     console.log(
-      `${c.name.padEnd(25)} | ${rpm.join('/').padStart(17)} | ${(c.hold ? '-' : kmh.join('/')).padStart(17)} | ${fmt(maxTemp, 0).padStart(10)} | ${fmt(eng.clutchWear ?? 0, 0).padStart(6)}`
+      `${c.name.padEnd(25)} ${state.padEnd(7)} | ${rpm.join('/').padStart(17)} | ${(c.hold ? '-' : kmh.join('/')).padStart(17)} | ${fmt(maxTemp, 0).padStart(10)} | ${fmt(eng.clutchWear ?? 0, 0).padStart(6)}`
     );
   }
 }

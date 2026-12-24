@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { isVehicleReverseGearActive, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock } from './vehicleHelpers';
 import { getWorldBounds } from './worldBounds';
-import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch } from './clutchModel';
+import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch, STALL_RPM_SHARE } from './clutchModel';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection, EngineState } from './types';
 import type { SpatialGrid } from './spatialGrid';
@@ -376,6 +376,15 @@ function getShaftRPM(vehicle: Vehicle, eng: EngineState, redlineRPM: number): nu
     ? (cfg.reverseMaxSpeed || 35) * SPEED_KMH_TO_PX_S
     : getManualGearMaxSpeedPx(vehicle, eng, eng.currentGear) / 1.08;
   return (Math.abs(vehicle.speed) / Math.max(1, speedAtRedline)) * redlineRPM;
+}
+
+/** Highest gear a standing start is possible in, heavy boxes have more low gears and a trailer takes some away. */
+function getHighestLaunchGear(vehicle: Vehicle): number {
+  const isTractor = vehicle.type.startsWith('tractor_');
+  const isHeavy = isTractor || vehicle.type.startsWith('truck_') || vehicle.type === 'bus' || vehicle.type === 'bus_minibus'
+    || vehicle.type === 'pickup_heavy' || vehicle.type === 'delivery_truck' || vehicle.type === 'van_camper';
+  if (vehicle.trailerId) return isTractor ? 2 : (isHeavy ? 3 : 2);
+  return isHeavy ? 5 : 2;
 }
 
 export function setManualAutoShiftPref(mode: 'auto' | 'manual'): void {
@@ -11973,6 +11982,7 @@ export function updateVehiclePhysics(
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
                 eng.shiftCooldown = shiftPauseSec;
+                eng.clutchAssistHolding = CLUTCH_ASSIST && Math.abs(vehicle.speed) < 3.5;
               }
             }
             input.shiftUp = false;
@@ -12022,6 +12032,7 @@ export function updateVehiclePhysics(
                   }
                 }
                 if (eng.currentGear === -1) eng.shiftCooldown = 0.45;
+                eng.clutchAssistHolding = CLUTCH_ASSIST && Math.abs(vehicle.speed) < 3.5;
               }
             }
             input.shiftDown = false;
@@ -12040,10 +12051,20 @@ export function updateVehiclePhysics(
         } else {
           // Clutch assist lets the clutch in by engine speed while the shaft is still slower than a launching engine
           let target = 1.0;
-          if (modelsClutch && throttle >= 0.12) {
-            const biteRPM = getLaunchEngagement(eng.engineRPM, idleRPM);
+          if (throttle >= 0.12 || Math.abs(vehicle.speed) >= 3.5) eng.clutchAssistHolding = false;
+          if (modelsClutch && eng.clutchAssistHolding) {
+            target = 0;
+          } else if (modelsClutch) {
             const shaftRPM = getShaftRPM(vehicle, eng, redlineRPM);
-            if (shaftRPM < eng.engineRPM - 150 && shaftRPM < idleRPM + 1500) target = biteRPM;
+            if (throttle >= 0.12) {
+              // The assist only launches from the gears meant for it, in a higher one the clutch just comes in
+              if (eng.currentGear <= getHighestLaunchGear(vehicle) && shaftRPM < eng.engineRPM - 150 && shaftRPM < idleRPM + 1500) {
+                target = getLaunchEngagement(eng.engineRPM, idleRPM);
+              }
+            } else if (playerAutoShiftPref === 'auto' && shaftRPM < idleRPM) {
+              // "КПП: Авто" also works the clutch at a stop
+              target = 0;
+            }
           }
           if (target < eng.clutchPedal && Math.abs(vehicle.speed) < 3.5) {
             eng.clutchPedal = target;
@@ -12148,7 +12169,8 @@ export function updateVehiclePhysics(
 
         // Manual stalling (only if engine is running and not in runaway)
         const isMachinery = isRoadMachinery(vehicle.type);
-        if (eng.engineRunning && !eng.isDieselRunaway && !isMachinery) {
+        // Scripted stalls of the simple coupling, a modelled clutch stalls the engine by its own rpm
+        if (eng.engineRunning && !eng.isDieselRunaway && !isMachinery && !modelsClutch) {
           let hasStalled = false;
           let stallImpulse = 0;
           let stallReason = '';
@@ -12338,6 +12360,22 @@ export function updateVehiclePhysics(
           eng.engineRPM = step.engineRPM;
           clutchTorque = step.torque;
           eng.clutchTemperature = (eng.clutchTemperature || ambientTemp) + getSlipHeat(step.torque, step.slipRPM, redlineRPM, dt);
+          if (eng.engineRPM < idleRPM * STALL_RPM_SHARE && eng.clutchPedal > 0.3 && !shifting) {
+            const lugging = eng.currentGear > getHighestLaunchGear(vehicle);
+            eng.isStalled = true;
+            eng.engineStalled = true;
+            eng.engineRunning = false;
+            eng.engineRPM = 0;
+            vehicle.speed += (eng.currentGear === -1 ? -1 : 1) * (lugging ? 2.4 : 3.8);
+            vehicle.vx = Math.cos(vehicle.angle) * vehicle.speed;
+            vehicle.vy = Math.sin(vehicle.angle) * vehicle.speed;
+            sound.playEngineStall();
+            if (player && player.vehicleId === vehicle.id) {
+              addPlayerNotification(player, lugging
+                ? 'Двигатель заглох от перегрузки на высокой передаче. Трогайтесь с низкой'
+                : 'Двигатель заглох на передаче. Перед остановкой включайте нейтраль [N]', 'warning');
+            }
+          }
         } else if (eng.currentGear !== 0 && (!eng.autoGearMode || eng.autoGearMode !== 'P')) {
           let coupledRPM = wheelDrivenRPM;
           if (isMachineryVeh) {

@@ -587,6 +587,8 @@ export interface EngineState {
   // Powertrain & Transmission Thermodynamics & Wear
   clutchTemperature?: number;   // Clutch disc temperature in °C (normal ~20-90°C, burning >250°C)
   clutchWear?: number;          // 0 to 100 (%) clutch lining wear (100 = completely burnt out/destroyed)
+  /** Clutch assist keeps the pedal down: a gear was selected at a standstill and there was no throttle yet */
+  clutchAssistHolding?: boolean;
   clutchSmokeTimer?: number;    // Timer for acrid white smoke notification & particles
   transmissionTemp?: number;    // Gearbox / ATF fluid temperature in °C (normal ~70-90°C, overheat >130°C)
   gearGrindTimer?: number;      // Gear grind sound/warning cooldown

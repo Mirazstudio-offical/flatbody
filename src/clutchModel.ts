@@ -12,6 +12,8 @@ const FLYWHEEL_RPM_PER_RATE = 350;
 /** Clutch assist: rpm band above idle over which it lets the clutch in from a standstill. */
 const LAUNCH_BITE_RPM = 100;
 const LAUNCH_SPAN_RPM = 2600;
+/** Below this share of idle the engine stops firing and dies (roadmap P1-2). */
+export const STALL_RPM_SHARE = 0.4;
 /** Degrees per second at one unit of torque and a slip equal to the redline. */
 const SLIP_HEAT = 80;
 /** Friction of an engine running off throttle, slows the flywheel while it is not locked to the shaft. */
@@ -50,15 +52,13 @@ export interface ClutchStepResult {
 export function stepClutch(s: ClutchStepInput): ClutchStepResult {
   const limit = s.engagement * s.capacity;
   const flywheel = s.responseRate * FLYWHEEL_RPM_PER_RATE * s.dt;
-  // Until the engine can stall from physics (P1-2) a running engine is not dragged below this
-  const floorRPM = s.idleRPM * 0.7;
-  const shaftRPM = Math.max(floorRPM, s.shaftRPM);
+  const shaftRPM = s.shaftRPM;
   // Idle governor adds torque below idle
   const engineTorque = Math.max(s.throttle, Math.min(1, (s.idleRPM - s.engineRPM) / 300));
   const slip = s.engineRPM - shaftRPM;
 
   if (Math.abs(slip) <= flywheel * 2 && limit >= engineTorque) {
-    return { engineRPM: shaftRPM, torque: s.shaftRPM < floorRPM ? 0 : s.throttle, slipRPM: 0 };
+    return { engineRPM: shaftRPM, torque: s.throttle, slipRPM: 0 };
   }
 
   const torque = Math.sign(slip) * limit;
@@ -68,8 +68,7 @@ export function stepClutch(s: ClutchStepInput): ClutchStepResult {
   if ((slip > 0 && engineRPM < shaftRPM && limit >= engineTorque) || (slip < 0 && engineRPM > shaftRPM)) {
     engineRPM = shaftRPM;
   }
-  if (engineTorque <= 0 && slip <= 0) engineRPM = Math.max(floorRPM, engineRPM);
-  engineRPM = Math.min(engineRPM, Math.max(s.freeRevLimitRPM, shaftRPM));
+  engineRPM = Math.max(0, Math.min(engineRPM, Math.max(s.freeRevLimitRPM, shaftRPM)));
   return { engineRPM, torque, slipRPM: Math.abs(engineRPM - shaftRPM) };
 }
 
