@@ -19109,7 +19109,8 @@ export class GameRenderer {
       minY,
       maxX,
       maxY,
-      player
+      player,
+      this.buildingFadeAlpha
     );
 
     // H. Active Fires Photometric Blackbody Radiance (Warm flickering firelight pool on asphalt, cars & walls)
