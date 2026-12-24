@@ -64,9 +64,16 @@
 .gm[data-mob] .mc-side2{left:auto!important;right:28px;top:164px!important;width:380px!important;height:auto!important;bottom:12px;padding:10px 12px!important}
 .gm[data-mob] .mc-side2 .th{height:54px!important}
 .gm[data-mob] .row{height:58px}
-.gm[data-mob] .mc-saves{left:28px!important;top:118px!important;width:calc(100% - 56px)!important;height:calc(var(--sh) - 118px - 76px)!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-auto-rows:212px!important;gap:14px!important}
-.gm[data-mob] .mc-saves .th{height:100px!important}
-.gm[data-mob] .mc-saves .card{font-size:14px}
+.gm[data-mob] .mc-saves{left:28px!important;top:118px!important;width:calc(100% - 56px)!important;height:calc(var(--sh) - 118px - 76px)!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-rows:236px!important;gap:14px!important}
+.gm[data-mob] .mc-saves .th{height:112px!important}
+.gm[data-mob] .mc-saves .mc-sv-body{padding:8px 14px!important}
+.gm[data-mob] .mc-saves .mc-sv-title{font-size:25px!important}
+.gm[data-mob] .mc-saves .meta{font-size:18px;margin-top:5px;gap:10px;white-space:nowrap}
+.gm[data-mob] .mc-saves .meta span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gm[data-mob] .mc-saves .mode-badge{font-size:15px}
+.gm[data-mob] .mc-sv-sel{font-size:18px!important}
+.gm[data-mob] .mc-newrow{padding-bottom:4px!important}
+.gm[data-mob] .mc-newrow .btn.btn-sm{height:38px}
 .gm[data-mob] .mc-savebar{left:28px!important;right:28px!important;bottom:12px!important}
 
 /* ---- grid + side panel (maps, vehicles) ---- */

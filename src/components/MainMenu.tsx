@@ -24,6 +24,7 @@ import { sound } from '../audio';
 import { onlineManager } from '../onlineSystem';
 import { useServerPings, describeServerPing } from '../useServerPings';
 import { openHostSession } from '../hostSession';
+import { formatPlayedAgo, getSaveTitle, hasCustomName, stableIndex } from '../saveSlots';
 import { geminiTrafficController } from '../geminiTrafficDecisions';
 import {
   subscribeToP2PServers,
@@ -89,6 +90,10 @@ export interface SaveSlotData {
   serverRoomCode?: string;
   serverName?: string;
   isAutosave?: boolean;
+  renamed?: boolean;
+  savedAt?: number;
+  thumbnail?: string;
+  backup?: SaveSlotData;
   mapId?: string;
   osmConfig?: OsmMapConfig;
   modIds?: string[];
@@ -101,6 +106,8 @@ export interface MainMenuProps {
   saves: SaveSlotData[];
   onLoadSave: (saveId: string) => void;
   onDeleteSave: (saveId: string) => void;
+  onRenameSave: (saveId: string, name: string) => void;
+  onRestoreBackup: (saveId: string) => void;
   onNewGame: (options: {
     mapId?: string;
     osmConfig?: OsmMapConfig;
@@ -324,7 +331,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onResume,
   saves = [],
   onLoadSave,
-  onDeleteSave,
+  onDeleteSave, onRenameSave, onRestoreBackup,
   onNewGame,
   onJoinServer,
   onCreateServer,
@@ -465,6 +472,28 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
   const selectedSave = filteredSaves.find(s => s.id === selectedSaveId) || filteredSaves[0] || singleplayerSaves.find(s => s.id === selectedSaveId) || singleplayerSaves[0] || null;
   const lastSave = singleplayerSaves[0] || null;
+  /** Текст поля переименования; null, пока поле закрыто. */
+  const [renameDraft, setRenameDraft] = useState<string | null>(null);
+  useEffect(() => setRenameDraft(null), [selectedSave?.id, cur]);
+
+  const mapLabel = (s: SaveSlotData) => {
+    if (s.mapId === OSM_MAP_ID) return s.osmConfig?.label || 'OpenStreetMap';
+    const id = s.mapId || DEFAULT_MAP_ID;
+    return mapsCatalog.find(m => m.id === id)?.nameRu || id;
+  };
+  const playedLabel = (s: SaveSlotData) => (s.savedAt ? formatPlayedAgo(s.savedAt) : `в игре ${s.date}`);
+  const cashLabel = (s: SaveSlotData) => (s.cash !== undefined ? `${s.cash.toLocaleString('ru-RU')} ₽` : '');
+  const saveThumb = (s: SaveSlotData, className: string, style: React.CSSProperties, children?: React.ReactNode) => (
+    <div
+      className={className + ' ' + (s.thumbnail ? 'th-shot' : thumbAt(stableIndex(s.worldId || s.id)))}
+      style={{ ...style, ...(s.thumbnail ? { background: `url(${s.thumbnail}) center / cover` } : {}) }}
+    >{children}</div>
+  );
+  const commitRename = () => {
+    const name = renameDraft?.trim();
+    if (selectedSave && name) onRenameSave(selectedSave.id, name);
+    setRenameDraft(null);
+  };
 
   /* ---------- new session: Step 1 (Map) -> Step 2 (Spawn) ---------- */
   const [newGameMode, setNewGameMode] = useState<'career' | 'freeroam'>('career');
@@ -1025,7 +1054,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           {lastSave.mode === 'freeroam' ? 'Freeroam' : 'Карьера'}
                         </span>
                       </div>
-                      <span className="mut" style={{ font: "400 13px 'Barlow',sans-serif", textTransform: 'none', letterSpacing: 0 }}>«{lastSave.name}» — {lastSave.date}</span>
+                      <span className="mut" style={{ font: "400 13px 'Barlow',sans-serif", textTransform: 'none', letterSpacing: 0 }}>«{getSaveTitle(lastSave)}», {playedLabel(lastSave)}</span>
                     </button>
                   )}
                   <button className="menu-i cn sl d2" onClick={() => startNewGameFlow('career', 'main')}
@@ -1053,7 +1082,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
 
                 <div className="panel a st d3 mc-mpanel" style={{ left: 880, top: 156, width: 496, padding: 14 }}>
-                  <div className={'th ' + thumbAt(lastSave?.mode === 'freeroam' ? 5 : 0)} style={{ height: 230, borderRadius: 10 }} />
+                  {lastSave
+                    ? saveThumb(lastSave, 'th', { height: 230, borderRadius: 10 })
+                    : <div className={'th ' + thumbAt(0)} style={{ height: 230, borderRadius: 10 }} />}
                   <div style={{ padding: '16px 8px 6px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div className="cn mut" style={{ fontSize: 13 }}>{lastSave ? 'Последняя сессия' : 'Режимы симулятора'}</div>
@@ -1063,7 +1094,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="cn" style={{ fontSize: 28, fontWeight: 700, marginTop: 4 }}>{lastSave ? lastSave.name : 'flatbody'}</div>
+                    <div className="cn" style={{ fontSize: 28, fontWeight: 700, marginTop: 4 }}>{lastSave ? getSaveTitle(lastSave) : 'flatbody'}</div>
                     <div className="mut" style={{ display: 'flex', gap: 20, marginTop: 10, fontSize: 13 }}>
                       {lastSave ? (
                         <>
@@ -1835,58 +1866,88 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       Freeroam ({freeroamSavesCount})
                     </button>
                   </div>
-                  <div className="mut" style={{ paddingBottom: 12, fontSize: 13 }}>Показано: {filteredSaves.length}</div>
+                  <div className="row2 mc-newrow" style={{ gap: 10, paddingBottom: 8 }}>
+                    <button className="btn btn-s btn-sm" onClick={() => startNewGameFlow('freeroam', 'saves')}>Новый Freeroam</button>
+                    <button className="btn btn-s btn-sm" onClick={() => startNewGameFlow('career', 'saves')}>Новая карьера</button>
+                  </div>
                 </div>
                 <div className="a scroll mc-saves" style={{ left: 64, top: 182, width: 1312, height: 584, display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gridAutoRows: 280, gap: 20, alignContent: 'start' }}>
+                  {filteredSaves.length === 0 && <div className="mut" style={{ gridColumn: '1 / -1' }}>Сохранений пока нет</div>}
                   {filteredSaves.map((v, i) => (
                     <button key={v.id} className={'card st d' + Math.min(i + 1, 9) + (v.id === selectedSave?.id ? ' card-on' : '')} onClick={() => setSelectedSaveId(v.id)} onDoubleClick={() => onLoadSave(v.id)}>
-                      <div className={'th ' + thumbAt(v.mode === 'freeroam' ? 5 : i)} style={{ height: 166, position: 'relative' }}>
-                        <span className={'mode-badge ' + (v.mode === 'freeroam' ? 'mode-freeroam' : 'mode-career')} style={{ position: 'absolute', top: 10, right: 10 }}>
-                          {v.mode === 'freeroam' ? 'Freeroam' : 'Карьера'}
-                        </span>
-                        {v.isAutosave && (
-                          <span className="mode-badge" style={{ position: 'absolute', top: 10, left: 10, background: 'rgba(15,23,42,0.78)', color: '#cbd5e1', border: '1px solid rgba(255,255,255,0.14)' }}>
-                            Авто
+                      {saveThumb(v, 'th', { height: 166, position: 'relative' }, (
+                        <>
+                          <span className={'mode-badge ' + (v.mode === 'freeroam' ? 'mode-freeroam' : 'mode-career')} style={{ position: 'absolute', top: 10, right: 10, zIndex: 1 }}>
+                            {v.mode === 'freeroam' ? 'Freeroam' : 'Карьера'}
                           </span>
-                        )}
-                      </div>
-                      <div style={{ padding: '14px 16px' }}>
-                        <div className="cn" style={{ fontSize: 20, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.name}</div>
+                          {v.isAutosave && (
+                            <span className="mode-badge" style={{ position: 'absolute', top: 10, left: 10, zIndex: 1, background: 'rgba(15,23,42,0.78)', color: '#cbd5e1', border: '1px solid rgba(255,255,255,0.14)' }}>
+                              Автосохранение
+                            </span>
+                          )}
+                        </>
+                      ))}
+                      <div className="mc-sv-body" style={{ padding: '14px 16px' }}>
+                        <div className="cn mc-sv-title" style={{ fontSize: 20, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{getSaveTitle(v)}</div>
                         <div className="meta">
-                          <span>{v.streetName || 'flatbody'}</span>
-                          <span>{v.isInVehicle ? 'В авто' : 'Пешком'}</span>
+                          <span>{hasCustomName(v) && v.streetName ? `${mapLabel(v)} · ${v.streetName}` : mapLabel(v)}</span>
+                          <span>{v.isInVehicle ? 'В машине' : 'Пешком'}</span>
                         </div>
                         <div className="meta">
-                          <span>{v.date}</span>
-                          <span style={{ color: '#e0ab45' }}>{v.id === selectedSave?.id ? 'Выбрано' : v.cash !== undefined ? v.cash.toLocaleString('ru-RU') + ' ₽' : ''}</span>
+                          <span>{playedLabel(v)}</span>
+                          <span style={{ color: '#e0ab45' }}>{cashLabel(v)}</span>
                         </div>
                       </div>
                     </button>
                   ))}
-                  <div className="st d8" style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <button className="card-new" style={{ flex: 1 }} onClick={() => startNewGameFlow('freeroam', 'saves')}>
-                      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#e0ab45" strokeWidth="1.6"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" /></svg>
-                      <span className="cn" style={{ fontSize: 16, fontWeight: 600 }}>Новый Freeroam</span>
-                    </button>
-                    <button className="card-new" style={{ flex: 1, borderColor: 'rgba(52,211,153,0.45)', color: '#34d399', background: 'rgba(16,185,129,0.06)' }} onClick={() => startNewGameFlow('career', 'saves')}>
-                      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#34d399" strokeWidth="1.6"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
-                      <span className="cn" style={{ fontSize: 16, fontWeight: 600 }}>Новая Карьера</span>
-                    </button>
-                  </div>
                 </div>
-                <div className="a st d8 mc-savebar" style={{ left: 64, right: 64, bottom: 76, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div className="mut" style={{ fontSize: 14 }}>
-                    Выбрано: <span style={{ color: '#e9e6df', fontWeight: 600 }}>{selectedSave ? selectedSave.name : '—'}</span>
-                    {selectedSave && (
-                      <span className={'mode-badge ' + (selectedSave.mode === 'freeroam' ? 'mode-freeroam' : 'mode-career')} style={{ marginLeft: 12 }}>
-                        {selectedSave.mode === 'freeroam' ? 'Freeroam' : 'Карьера'}
-                      </span>
+                <div className="a st d8 mc-savebar" style={{ left: 64, right: 64, bottom: 76, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+                  {renameDraft !== null ? (
+                    <input
+                      className="inp" style={{ flex: 1, minWidth: 0 }} autoFocus maxLength={60} value={renameDraft}
+                      aria-label="Название мира"
+                      onChange={e => setRenameDraft(e.target.value)}
+                      onKeyDown={e => {
+                        e.stopPropagation();
+                        e.nativeEvent.stopPropagation();
+                        if (e.key === 'Enter') commitRename();
+                        if (e.key === 'Escape') setRenameDraft(null);
+                      }}
+                    />
+                  ) : (
+                    <div className="mut mc-sv-sel" style={{ fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {selectedSave && (
+                        <>
+                          <span style={{ color: '#e9e6df', fontWeight: 600 }}>{getSaveTitle(selectedSave)}</span>
+                          {` · в игре ${selectedSave.date}`}
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <div className="row2" style={{ flex: 'none' }}>
+                    {renameDraft !== null ? (
+                      <>
+                        <button className="btn btn-s" onClick={() => setRenameDraft(null)}>Отмена</button>
+                        <button className="btn btn-p" disabled={!renameDraft.trim()} onClick={commitRename}>Сохранить имя</button>
+                      </>
+                    ) : (
+                      <>
+                        {selectedSave?.backup && (
+                          <button className="btn btn-s"
+                            onClick={() => {
+                              const at = selectedSave.backup?.savedAt;
+                              const when = at ? formatPlayedAgo(at) : 'предыдущей версии';
+                              if (window.confirm(`Вернуть копию мира «${getSaveTitle(selectedSave)}» (${when})? Текущее состояние станет копией, откат можно отменить.`)) onRestoreBackup(selectedSave.id);
+                            }}>
+                            {selectedSave.backup.savedAt ? `Копия: ${formatPlayedAgo(selectedSave.backup.savedAt)}` : 'Прошлая копия'}
+                          </button>
+                        )}
+                        <button className="btn btn-s" disabled={!selectedSave} onClick={() => selectedSave && setRenameDraft(getSaveTitle(selectedSave))}>Переименовать</button>
+                        <button className="btn btn-s" style={{ color: '#e08a70' }} disabled={!selectedSave}
+                          onClick={() => { if (selectedSave && window.confirm(`Удалить сохранение «${getSaveTitle(selectedSave)}»?`)) onDeleteSave(selectedSave.id); }}>Удалить</button>
+                        <button className="btn btn-p" disabled={!selectedSave} onClick={() => selectedSave && onLoadSave(selectedSave.id)}><PlayIcon />Загрузить</button>
+                      </>
                     )}
-                  </div>
-                  <div className="row2">
-                    <button className="btn btn-s" style={{ color: '#e08a70' }} disabled={!selectedSave}
-                      onClick={() => { if (selectedSave && window.confirm(`Удалить сохранение «${selectedSave.name}»?`)) onDeleteSave(selectedSave.id); }}>Удалить</button>
-                    <button className="btn btn-p" disabled={!selectedSave} onClick={() => selectedSave && onLoadSave(selectedSave.id)}><PlayIcon />Загрузить</button>
                   </div>
                 </div>
                 {Hint([['Esc', 'Назад']], undefined, 30)}
