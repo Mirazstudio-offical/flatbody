@@ -7,7 +7,7 @@
  * driving by hand.
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
- *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, all (default)
+ *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, all (default)
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
  *
  * The powertrain is pinned (same engine, tune, tires) so only the gearbox
@@ -580,6 +580,48 @@ function scenarioOverRev(): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Scenario: clutch slip. Standing starts, and full throttle with the car held still.
+// ---------------------------------------------------------------------------
+function scenarioClutch(): void {
+  console.log('\n=== clutch: MT5, standing starts and a car held still at full throttle (1st gear unless noted) ===');
+  console.log('case                      | rpm 0.2/0.5/1.0 s | km/h 1/2/3 s      | max temp C | wear %');
+  const cases = [
+    { name: 'start, full throttle', throttle: true, hold: false, seconds: 3 },
+    { name: 'held still 5 s', throttle: true, hold: true, seconds: 5 },
+    { name: 'held still 20 s', throttle: true, hold: true, seconds: 20 },
+    { name: 'held still 45 s', throttle: true, hold: true, seconds: 45 },
+    { name: 'start in reverse', throttle: true, hold: false, seconds: 3, gear: -1 },
+    { name: 'start in 5th', throttle: true, hold: false, seconds: 10, gear: 5 },
+  ];
+  for (const c of cases) {
+    const world = createMockWorld();
+    const veh = spawn(world, 'trn_mt5_city', 0);
+    const eng = veh.engineState!;
+    eng.currentGear = 'gear' in c ? c.gear : 1;
+    const rpm: string[] = [];
+    const kmh: string[] = [];
+    let maxTemp = 0;
+    for (let f = 1; f <= c.seconds * 60; f++) {
+      const i = emptyInput();
+      i.forward = c.throttle;
+      step(world, veh, i);
+      if (c.hold) {
+        veh.speed = 0;
+        veh.vx = 0;
+        veh.vy = 0;
+        veh.x = 0;
+      }
+      if (f === 12 || f === 30 || f === 60) rpm.push(fmt(eng.engineRPM, 0));
+      if (f === 60 || f === 120 || f === 180) kmh.push(fmt(snapshot(veh, 0).kmh));
+      maxTemp = Math.max(maxTemp, eng.clutchTemperature ?? 0);
+    }
+    console.log(
+      `${c.name.padEnd(25)} | ${rpm.join('/').padStart(17)} | ${(c.hold ? '-' : kmh.join('/')).padStart(17)} | ${fmt(maxTemp, 0).padStart(10)} | ${fmt(eng.clutchWear ?? 0, 0).padStart(6)}`
+    );
+  }
+}
+
 const SCENARIOS: Record<string, () => void> = {
   shiftpause: scenarioShiftPause,
   heavy: scenarioHeavy,
@@ -588,6 +630,7 @@ const SCENARIOS: Record<string, () => void> = {
   stop: scenarioStop,
   top: scenarioTop,
   overrev: scenarioOverRev,
+  clutch: scenarioClutch,
 };
 
 const argv = process.argv.slice(2);

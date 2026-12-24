@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { isVehicleReverseGearActive, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock } from './vehicleHelpers';
 import { getWorldBounds } from './worldBounds';
+import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch } from './clutchModel';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection, EngineState } from './types';
 import type { SpatialGrid } from './spatialGrid';
@@ -366,6 +367,15 @@ function getManualGearMaxSpeedPx(vehicle: Vehicle, eng: EngineState, gear: numbe
   const ratio = Math.abs(eng.gearRatios[gear + 1] || 0) * lowMult;
   if (ratio <= 0) return Infinity;
   return getVariantTopSpeedPx(vehicle, eng) * (topRatio / Math.max(0.2, ratio)) * getFinalDriveFactors(vehicle, eng).speed * 1.08;
+}
+
+/** Engine speed the wheels impose through the gear: zero at standstill, the redline at the gear's redline speed. */
+function getShaftRPM(vehicle: Vehicle, eng: EngineState, redlineRPM: number): number {
+  const cfg = CAR_CONFIGS[vehicle.type] || CAR_CONFIGS.sedan;
+  const speedAtRedline = eng.currentGear === -1
+    ? (cfg.reverseMaxSpeed || 35) * SPEED_KMH_TO_PX_S
+    : getManualGearMaxSpeedPx(vehicle, eng, eng.currentGear) / 1.08;
+  return (Math.abs(vehicle.speed) / Math.max(1, speedAtRedline)) * redlineRPM;
 }
 
 export function setManualAutoShiftPref(mode: 'auto' | 'manual'): void {
@@ -11545,6 +11555,9 @@ export function updateVehiclePhysics(
     let handbrakeAccelDemand = 0;
     let gearAccelMult = 1.0;
     let T_factor = 1.0;
+    // Torque through a modelled clutch, null for the simple coupling
+    let clutchTorque: number | null = null;
+    let modelsClutch = false;
     const eng = vehicle.engineState;
     const fuel = vehicle.fuelSystem;
     
@@ -12015,13 +12028,28 @@ export function updateVehiclePhysics(
           }
         }
 
+        // Full clutch model only for a car the player drives; AI and parked cars keep the simple coupling (P1-7)
+        modelsClutch = !isRoadMachinery(vehicle.type) && eng.engineRunning && !eng.isDieselRunaway
+          && !!(vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.vehicleId === vehicle.id)));
+
         // Clutch engagement for manual
         if (eng.currentGear === 0) {
           eng.clutchPedal += (0.0 - eng.clutchPedal) * Math.min(1.0, 18 * dt);
         } else if (eng.shiftCooldown > 0) {
           eng.clutchPedal += (0.0 - eng.clutchPedal) * Math.min(1.0, 12 * dt);
         } else {
-          eng.clutchPedal += (1.0 - eng.clutchPedal) * Math.min(1.0, 10 * dt);
+          // Clutch assist lets the clutch in by engine speed while the shaft is still slower than a launching engine
+          let target = 1.0;
+          if (modelsClutch && throttle >= 0.12) {
+            const biteRPM = getLaunchEngagement(eng.engineRPM, idleRPM);
+            const shaftRPM = getShaftRPM(vehicle, eng, redlineRPM);
+            if (shaftRPM < eng.engineRPM - 150 && shaftRPM < idleRPM + 1500) target = biteRPM;
+          }
+          if (target < eng.clutchPedal && Math.abs(vehicle.speed) < 3.5) {
+            eng.clutchPedal = target;
+          } else {
+            eng.clutchPedal += (target - eng.clutchPedal) * Math.min(1.0, 10 * dt);
+          }
         }
 
         // Game setting "КПП: Авто" — manual gearbox shifts by itself for the player,
@@ -12067,19 +12095,16 @@ export function updateVehiclePhysics(
 
         // --- CLUTCH THERMODYNAMICS, SLIPPING & BURNOUT (Перегрев, дым и выгорание сцепления) ---
         if (eng.engineRunning && eng.currentGear !== 0) {
+          // Modelled clutches heat from the real slip below; the estimate here is for the simple coupling
           // Slipping occurs when clutch pedal is partially engaged under throttle or when clutch is worn/overheated
           const isPartialPedal = eng.clutchPedal > 0.12 && eng.clutchPedal < 0.88;
           const isHeavyLoadLaunch = Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 12 && throttle > 0.25;
 
-          if ((isPartialPedal || isHeavyLoadLaunch) && eng.engineRPM > 1300) {
+          if (!modelsClutch && (isPartialPedal || isHeavyLoadLaunch) && eng.engineRPM > 1300) {
             const slipEnergy = (eng.engineRPM / redlineRPM) * throttle * (1 - Math.abs(eng.clutchPedal - 0.5) * 1.8);
             const heatInput = slipEnergy * 38.0 * dt; // Rapid temperature rise under slip
             eng.clutchTemperature = (eng.clutchTemperature || ambientTemp) + heatInput;
           }
-
-          // Cool down towards ambient
-          const clutchCooling = ((eng.clutchTemperature || ambientTemp) - ambientTemp) * 0.08 * dt;
-          eng.clutchTemperature = Math.max(ambientTemp, (eng.clutchTemperature || ambientTemp) - clutchCooling);
 
           // Overheating effects (> 220°C): acrid white smoke & permanent lining wear (> 330°C)
           if ((eng.clutchTemperature || ambientTemp) > 220) {
@@ -12116,6 +12141,10 @@ export function updateVehiclePhysics(
             }
           }
         }
+
+        // Clutch disc cools towards ambient in any gear, in neutral and with the engine off
+        const clutchCooling = ((eng.clutchTemperature || ambientTemp) - ambientTemp) * 0.08 * dt;
+        eng.clutchTemperature = Math.max(ambientTemp, (eng.clutchTemperature || ambientTemp) - clutchCooling);
 
         // Manual stalling (only if engine is running and not in runaway)
         const isMachinery = isRoadMachinery(vehicle.type);
@@ -12292,7 +12321,24 @@ export function updateVehiclePhysics(
           }
         }
 
-        if (eng.currentGear !== 0 && (!eng.autoGearMode || eng.autoGearMode !== 'P')) {
+        if (modelsClutch && eng.currentGear !== 0) {
+          // Clutch assist lifts the throttle while the pedal is down for a shift, so the engine does not flare
+          const shifting = (eng.shiftCooldown || 0) > 0;
+          const step = stepClutch({
+            engineRPM: eng.engineRPM,
+            shaftRPM: getShaftRPM(vehicle, eng, redlineRPM),
+            idleRPM,
+            freeRevLimitRPM: maxThrottleRPM,
+            throttle: shifting ? 0 : effectiveThrottle,
+            engagement: eng.clutchPedal,
+            capacity: getClutchCapacity(eng.clutchTemperature || ambientTemp, eng.clutchWear || 0),
+            responseRate: rpmRiseRate,
+            dt,
+          });
+          eng.engineRPM = step.engineRPM;
+          clutchTorque = step.torque;
+          eng.clutchTemperature = (eng.clutchTemperature || ambientTemp) + getSlipHeat(step.torque, step.slipRPM, redlineRPM, dt);
+        } else if (eng.currentGear !== 0 && (!eng.autoGearMode || eng.autoGearMode !== 'P')) {
           let coupledRPM = wheelDrivenRPM;
           if (isMachineryVeh) {
             // Industrial hydrostatic diesel governor: RPM is governed smoothly around 1400-1650 RPM under load
@@ -12645,7 +12691,10 @@ export function updateVehiclePhysics(
             
             // Clutch Grip factor: pedal engagement + thermal fade + permanent lining wear
             let clutchGrip = Math.max(0.4, eng.clutchPedal);
-            if (eng.transmissionType === 'MANUAL') {
+            if (clutchTorque !== null) {
+              // The clutch torque already includes pedal, fade, wear and the throttle
+              clutchGrip = Math.max(0, clutchTorque) / Math.max(0.01, effectiveThrottle);
+            } else if (eng.transmissionType === 'MANUAL') {
               const clutchTemp = eng.clutchTemperature || 20;
               const clutchFade = clutchTemp > 220 ? Math.max(0.15, 1.0 - (clutchTemp - 220) / 180) : 1.0;
               const wearFactor = Math.max(0.0, 1.0 - (eng.clutchWear || 0) / 100);
