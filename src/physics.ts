@@ -7942,6 +7942,14 @@ export function updatePlayerNeedsAndVitals(
   if (!player.notifications) {
     player.notifications = [];
   }
+
+  // Таймеры уведомлений идут до любых ранних выходов: в свободной езде и во сне сообщения тоже должны гаснуть
+  for (let i = player.notifications.length - 1; i >= 0; i--) {
+    player.notifications[i].timer -= dt;
+    if (player.notifications[i].timer <= 0) {
+      player.notifications.splice(i, 1);
+    }
+  }
   if (player.maxInventorySlots === undefined) {
     player.maxInventorySlots = 18;
   }
@@ -8983,13 +8991,6 @@ export function updatePlayerNeedsAndVitals(
     sound.playGroan();
   }
 
-  // 6. Update Notification timers
-  for (let i = player.notifications.length - 1; i >= 0; i--) {
-    player.notifications[i].timer -= dt;
-    if (player.notifications[i].timer <= 0) {
-      player.notifications.splice(i, 1);
-    }
-  }
 }
 
 // Helper to compute if point is within road segment bounds
