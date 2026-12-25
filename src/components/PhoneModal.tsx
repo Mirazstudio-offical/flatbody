@@ -6,7 +6,6 @@ import {
   Battery,
   BatteryCharging,
   Wifi,
-  WifiOff,
   Plane,
   Phone as PhoneIcon,
   Camera,
@@ -21,7 +20,6 @@ import {
   Sun,
   Car,
   Image as ImageIcon,
-  Wind,
   Cloud,
   CloudDrizzle,
   Snowflake,
@@ -32,7 +30,6 @@ import {
   VolumeX,
   Grid,
   Zap,
-  Flashlight,
   MapPin
 } from 'lucide-react';
 import { InventoryItem, Player, PhoneSpecs, GameWorld } from '../types';
@@ -65,14 +62,13 @@ import {
 import { getNewYearHudHint } from '../newYearSystem';
 import {
   PHONE_WALLPAPERS,
-  PHONE_CONTACTS,
   PhoneContact,
   getPhoneSpecsForItemId
 } from '../phoneData';
 import { addPlayerNotification } from '../items';
 import { PhoneTaxiApp } from './PhoneTaxiApp';
 import { TaxiFleetSystem } from '../taxiSystem';
-import { dispatchFireEngine, isFireEngineDispatchedFor } from '../aiTraffic';
+import { getCityApartments } from '../propertySystem';
 import { useTopmostEscape } from './gameUi';
 import { ShadowHost } from './ShadowHost';
 import phoneMenuCss from './phoneMenu.css?inline';
@@ -86,6 +82,8 @@ import {
   PhoneMessagesApp,
   PhoneControlCenter,
   PhoneLockScreen,
+  buildWorldPhoneContacts,
+  buildWorldSmsReply,
   buildCallTranscript,
   findContactByNumber,
   type ActiveCallSession
@@ -160,8 +158,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
   });
   const [batteryLevel, setBatteryLevel] = useState<number>(() => specs.batteryLevelPct ?? 88);
 
-  // Persistent Phone Data
-  const [contacts] = useState<PhoneContact[]>(PHONE_CONTACTS);
+  // Persistent & World-Derived Phone Data
+  const contacts = buildWorldPhoneContacts(world, player);
   const [selectedContact, setSelectedContact] = useState<PhoneContact | null>(null);
   const [messages, setMessages] = useState<PhoneChatEntry[]>(() => getPhoneMessages());
   const [callLog, setCallLog] = useState<PhoneCallEntry[]>(() => getPhoneCallLog());
@@ -337,13 +335,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
         if (s <= 1) {
           setTimerRunning(false);
           if (uiSettings.soundFeedbackOn) sound.playNotificationPing();
+          if (player) addPlayerNotification(player, 'Таймер на телефоне сработал', 'info');
           return 0;
         }
         return s - 1;
       });
     }, 1000);
     return () => clearInterval(t);
-  }, [timerRunning, uiSettings.soundFeedbackOn]);
+  }, [timerRunning, uiSettings.soundFeedbackOn, player]);
 
   // Active call timer tick
   useEffect(() => {
@@ -354,9 +353,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
     return () => clearInterval(t);
   }, [activeCall?.id, activeCall?.status]);
 
-  // Real live camera viewfinder stream from game canvas with actual zoom crop
-  const drawZoomedCameraFrame = (targetCanvas: HTMLCanvasElement, zoom: number, portraitMode: boolean) => {
-    const gameCanvas = document.querySelector('canvas') as HTMLCanvasElement | null;
+  // Real live camera viewfinder stream from main game canvas with actual zoom crop & optional flash
+  const drawZoomedCameraFrame = (
+    targetCanvas: HTMLCanvasElement,
+    zoom: number,
+    portraitMode: boolean,
+    applyFlash: boolean = false
+  ) => {
+    const mainCanvas = document.getElementById('main-canvas') as HTMLCanvasElement | null;
+    const gameCanvas =
+      mainCanvas && mainCanvas.width > 0 && mainCanvas.height > 0
+        ? mainCanvas
+        : (Array.from(document.querySelectorAll('canvas')).find(
+            (c) => c !== targetCanvas && c.width >= 300 && c.height >= 200
+          ) as HTMLCanvasElement | undefined) || null;
     const ctx = targetCanvas.getContext('2d');
     if (!gameCanvas || !ctx) return false;
     const tw = targetCanvas.width;
@@ -365,7 +375,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
     const gh = gameCanvas.height;
     if (!gw || !gh || !tw || !th) return false;
 
-    const effectiveZoom = zoom < 1 ? 1 : zoom;
+    const effectiveZoom = zoom <= 0.5 ? 1.0 : zoom === 1 ? 1.28 : zoom;
     const targetAspect = tw / th;
     let cropW = gw / effectiveZoom;
     let cropH = cropW / targetAspect;
@@ -378,6 +388,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
 
     ctx.clearRect(0, 0, tw, th);
     ctx.drawImage(gameCanvas, sx, sy, cropW, cropH, 0, 0, tw, th);
+
+    if (applyFlash) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const flashGrad = ctx.createRadialGradient(tw / 2, th / 2, tw * 0.08, tw / 2, th / 2, tw * 0.85);
+      flashGrad.addColorStop(0, 'rgba(255, 250, 232, 0.34)');
+      flashGrad.addColorStop(1, 'rgba(255, 240, 210, 0.1)');
+      ctx.fillStyle = flashGrad;
+      ctx.fillRect(0, 0, tw, th);
+      ctx.restore();
+    }
 
     if (portraitMode) {
       const grad = ctx.createRadialGradient(tw / 2, th / 2, tw * 0.25, tw / 2, th / 2, tw * 0.72);
@@ -493,13 +514,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
     }
     if (uiSettings.soundFeedbackOn) sound.playPhoneKeypad(750);
 
+    const gameDateLabel = formatGameDate(calendar, 'short');
     const newMsg: PhoneChatEntry = {
       id: `msg_${Date.now()}`,
       contactId: contact.id,
       sender: 'player',
       text: sentText,
       timestamp: currentTimeStr,
-      dateLabel: 'Сегодня',
+      dateLabel: gameDateLabel,
       read: true
     };
     setMessages((prev) => {
@@ -510,61 +532,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
 
     setTimeout(() => {
       if (uiSettings.soundFeedbackOn) sound.playNotificationPing();
-      let responseText = 'Сообщение принято диспетчером службы.';
-      if (contact.id === 'contact_hospital') {
-        const hp = Math.round(player?.needs?.health ?? 100);
-        responseText = `Дежурный врач: Приёмное отделение Больницы №1 работает круглосуточно (текущее состояние: ${hp}%). При травме используйте аптечку или обратитесь в приёмный покой.`;
-      } else if (contact.id === 'contact_pitstop') {
-        responseText = 'PIT-STOP: Мастерская, мойка и шиномонтаж открыты 24/7. Подъёмник свободен, заезжайте на сервис своим ходом.';
-      } else if (contact.id === 'contact_taxi') {
-        responseText = 'Такси «Вираж»: Для приёма заказов откройте приложение «Такси» на телефоне, находясь за рулём автомобиля.';
-      } else if (contact.id === 'contact_mchs') {
-        let activeFirePos: { x: number; y: number } | null = null;
-        if (world && player) {
-          let bestDistSq = 2200 * 2200;
-          for (const v of world.vehicles) {
-            if (v.damage && !v.damage.isFullyBurnt) {
-              const onFire = v.damage.engineFire || v.damage.fuelTankFire || v.damage.cabinFire || v.damage.underHoodSmolder || (v.damage.fireIntensity || 0) > 0;
-              if (onFire) {
-                const d2 = (v.x - player.x) ** 2 + (v.y - player.y) ** 2;
-                if (d2 < bestDistSq) {
-                  bestDistSq = d2;
-                  activeFirePos = { x: v.x, y: v.y };
-                }
-              }
-            }
-          }
-          if (world.stains) {
-            for (const st of world.stains) {
-              if (st.onFire && (st.fireIntensity || 0) > 0) {
-                const d2 = (st.x - player.x) ** 2 + (st.y - player.y) ** 2;
-                if (d2 < bestDistSq) {
-                  bestDistSq = d2;
-                  activeFirePos = { x: st.x, y: st.y };
-                }
-              }
-            }
-          }
-        }
-        if (activeFirePos && world && player) {
-          if (isFireEngineDispatchedFor(world, activeFirePos.x, activeFirePos.y)) {
-            responseText = 'МЧС 112: Пожарный расчёт уже направлен к очагу возгорания. Освободите проезд для спецтехники.';
-          } else if (dispatchFireEngine(world, { x: player.x, y: player.y }, activeFirePos.x, activeFirePos.y, player)) {
-            responseText = 'МЧС 112: Вызов принят, пожарная машина выехала к месту возгорания.';
-          } else {
-            responseText = 'МЧС 112: Ближайшие экипажи заняты или дорога перекрыта. Используйте огнетушитель или песок.';
-          }
-        } else {
-          const weatherDesc = world?.weather === 'storm'
-            ? 'Штормовое предупреждение: сильный ветер и гроза.'
-            : world?.weather === 'rain'
-            ? 'Дождь на трассе, снижение сцепления шин с дорогой.'
-            : world?.weather === 'fog'
-            ? 'Опасность: плотный туман, видимость снижена.'
-            : 'Обстановка в районе штатная. Метеоусловия благоприятные.';
-          responseText = `МЧС 112: ${weatherDesc} При возникновении ЧС звоните 112.`;
-        }
-      }
+      const responseText = buildWorldSmsReply(contact, sentText, world, player, currentVehicle);
 
       setMessages((p) => {
         const next: PhoneChatEntry[] = [
@@ -574,8 +542,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
             contactId: contact.id,
             sender: 'contact',
             text: responseText,
-            timestamp: currentTimeStr,
-            dateLabel: 'Сегодня',
+            timestamp: formatGameTime(calendar.timeHour),
+            dateLabel: gameDateLabel,
             read: true
           }
         ];
@@ -644,10 +612,23 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
     setActiveCall(null);
   };
 
-  // Resolve nearest human-readable landmark name for photo location
+  // Resolve nearest human-readable world location label (interior -> owned apartment -> landmark)
   const getNearestLocationLabel = (): string => {
     if (!player) return 'Степной район';
-    if (!world) return 'Окрестности города';
+    if (!world) return 'Окрестности';
+    if (player.isInsideBuilding && player.insideBuildingId) {
+      const bld = world.buildings.find((b) => b.id === player.insideBuildingId);
+      if (bld) return bld.nameRu || bld.name || 'Помещение';
+    }
+    const ownedApt = getCityApartments().find(
+      (a) =>
+        a.isOwned &&
+        typeof a.entranceWorldX === 'number' &&
+        typeof a.entranceWorldY === 'number' &&
+        Math.hypot(a.entranceWorldX - player.x, a.entranceWorldY - player.y) < 220
+    );
+    if (ownedApt) return ownedApt.address;
+
     const marks = collectLandmarks(world, hasFlatbodyStatics(world));
     let best: Landmark | null = null;
     let bestDist = Infinity;
@@ -668,14 +649,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
   // Real Zoomed Camera Photo Capture
   const handleCapturePhoto = () => {
     if (uiSettings.soundFeedbackOn) sound.playCameraShutter();
+    const isNight = calendar.timeHour < 6.5 || calendar.timeHour > 20.5;
+    const shouldFlash = cameraFlashMode === 'on' || (cameraFlashMode === 'auto' && isNight);
     setCameraShutterEffect(true);
-    setTimeout(() => setCameraShutterEffect(false), 160);
+    setTimeout(() => setCameraShutterEffect(false), shouldFlash ? 220 : 140);
 
     try {
       const offscreen = document.createElement('canvas');
       offscreen.width = 540;
       offscreen.height = 720;
-      if (drawZoomedCameraFrame(offscreen, zoomLevel, cameraMode === 'portrait')) {
+      if (drawZoomedCameraFrame(offscreen, zoomLevel, cameraMode === 'portrait', shouldFlash)) {
         const photoData = offscreen.toDataURL('image/jpeg', 0.86);
         const newPhoto: PhonePhotoEntry = {
           id: `photo_${Date.now()}`,
@@ -711,8 +694,40 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
     });
   };
 
-  // Real landmarks for Navigator
-  const allLandmarks = world ? collectLandmarks(world, hasFlatbodyStatics(world)) : [];
+  // Real landmarks + player-owned apartments & vehicles for Navigator
+  const baseLandmarks = world ? collectLandmarks(world, hasFlatbodyStatics(world)) : [];
+  const ownedAssetLandmarks: Landmark[] = [];
+  if (world) {
+    for (const apt of getCityApartments()) {
+      if (apt.isOwned && typeof apt.entranceWorldX === 'number' && typeof apt.entranceWorldY === 'number') {
+        ownedAssetLandmarks.push({
+          id: `owned_apt_${apt.id}`,
+          nameRu: `Моя квартира · ${apt.address}`,
+          x: apt.entranceWorldX,
+          y: apt.entranceWorldY,
+          group: 'spawns',
+          iconKey: 'spawn',
+          description: apt.roomsLabel
+        });
+      }
+    }
+    for (const v of world.vehicles) {
+      const isOwnedVeh = v.ownerId === 'player' || (v as any).playerOwned || (v as any).isSpawnedByPlayer;
+      if (isOwnedVeh && v.id !== player?.currentVehicleId) {
+        ownedAssetLandmarks.push({
+          id: `owned_veh_${v.id}`,
+          nameRu: `Моё авто · ${v.nameRu || v.type}`,
+          x: v.x,
+          y: v.y,
+          group: 'transport',
+          iconKey: 'car',
+          description: `Топливо ${Math.round(v.fuelSystem?.tankLevel ?? 100)}%`
+        });
+      }
+    }
+  }
+  const allLandmarks = [...ownedAssetLandmarks, ...baseLandmarks];
+
   const filteredLandmarks = allLandmarks
     .map((m) => {
       const pxDist = player ? Math.hypot(m.x - player.x, m.y - player.y) : 0;
@@ -725,6 +740,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
         if (navCategory === 'services' && landmark.group !== 'services') return false;
         if (navCategory === 'health' && landmark.group !== 'health' && landmark.iconKey !== 'hospital' && landmark.iconKey !== 'pharmacy') return false;
         if (navCategory === 'shops' && landmark.group !== 'shops') return false;
+        if (navCategory === 'transport' && landmark.group !== 'transport') return false;
+        if (navCategory === 'nature' && landmark.group !== 'nature') return false;
+        if (navCategory === 'industrial' && landmark.group !== 'industrial') return false;
       }
       if (navSearch.trim()) {
         const q = navSearch.trim().toLowerCase();
@@ -739,7 +757,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
     const w = world?.weather || 'clear';
     const tempVal = Math.round(atmo.temperature);
     const tempStr = `${tempVal >= 0 ? '+' : ''}${tempVal}°`;
-    const windSpeedMs = Math.round((world?.wind ? world.wind.speed * (world.wind.gust ?? 1.0) * 0.1 : 2.4) * 10) / 10;
+    const windSpeedMs = world?.wind
+      ? Math.round(world.wind.speed * (world.wind.gust ?? 1.0) * 0.1 * 10) / 10
+      : 0;
     const windStr = `${windSpeedMs} м/с`;
     const desc = getRussianWeatherDescription(w, atmo.isFreezing);
     const nyHint = getNewYearHudHint(calendar);
@@ -771,9 +791,104 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
   const hasTaxiOffer = Boolean(taxiSys.pendingOffer);
   const unreadSmsCount = messages.filter((m) => !m.read && m.sender === 'contact').length;
 
-  // Dynamic signal bars based on distance from center & airplaneMode
-  const distFromTown = player ? Math.hypot(player.x - 4200, player.y - 3000) : 0;
-  const computedSignalBars = uiSettings.airplaneMode ? 0 : distFromTown > 12000 ? 2 : distFromTown > 7000 ? 3 : 4;
+  // Dynamic cellular signal based on distance to nearest building / town landmark + storm weather
+  let nearestCoveragePx = Infinity;
+  if (player && world) {
+    for (const b of world.buildings) {
+      const cx = b.x + b.width * 0.5;
+      const cy = b.y + b.height * 0.5;
+      const d = Math.hypot(cx - player.x, cy - player.y);
+      if (d < nearestCoveragePx) nearestCoveragePx = d;
+    }
+    for (const lm of baseLandmarks) {
+      if (lm.group === 'nature') continue;
+      const d = Math.hypot(lm.x - player.x, lm.y - player.y);
+      if (d < nearestCoveragePx) nearestCoveragePx = d;
+    }
+  }
+  const coverageMeters = player && world && Number.isFinite(nearestCoveragePx) ? pxToMeters(nearestCoveragePx, world) : 0;
+  const weatherSignalPenalty = world?.weather === 'storm' || world?.weather === 'blizzard' ? 1 : 0;
+  const rawSignalBars =
+    !player || !world
+      ? 3
+      : coverageMeters < 550
+      ? 4
+      : coverageMeters < 1400
+      ? 3
+      : coverageMeters < 2800
+      ? 2
+      : 1;
+  const computedSignalBars = uiSettings.airplaneMode ? 0 : Math.max(1, rawSignalBars - weatherSignalPenalty);
+
+  // Real Wi-Fi hotspot detection from player interior / owned apartment / nearby city buildings
+  const WIFI_PUBLIC_TYPES = new Set([
+    'shop',
+    'shopping_mall',
+    'business_center',
+    'office',
+    'hospital',
+    'police_station',
+    'fire_station',
+    'gas_station_shop',
+    'bakery_cafe',
+    'coffee_bistro',
+    'fast_food_restaurant',
+    'pizzeria_restaurant',
+    'electronics_store',
+    'supermarket_store',
+    'pharmacy_store',
+    'commercial_gallery',
+    'real_estate_agency',
+    'car_dealership',
+    'auto_service_center',
+    'railway_station',
+    'transit_hub',
+    'cultural_center',
+    'school_kindergarten',
+    'sports_stadium'
+  ]);
+  let wifiNetworkName: string | null = null;
+  if (player && world) {
+    if (player.isInsideBuilding && player.insideBuildingId) {
+      const insideBld = world.buildings.find((b) => b.id === player.insideBuildingId);
+      wifiNetworkName = insideBld?.nameRu || insideBld?.name || 'Wi-Fi помещения';
+    } else {
+      const nearApt = getCityApartments().find(
+        (a) =>
+          a.isOwned &&
+          typeof a.entranceWorldX === 'number' &&
+          typeof a.entranceWorldY === 'number' &&
+          Math.hypot(a.entranceWorldX - player.x, a.entranceWorldY - player.y) <= 280
+      );
+      if (nearApt) {
+        wifiNetworkName = 'Домашний Wi-Fi';
+      } else {
+        let bestBldDist = 260;
+        for (const b of world.buildings) {
+          if (!WIFI_PUBLIC_TYPES.has(b.type) && !b.shopBrand) continue;
+          const dx = Math.max(b.x - player.x, 0, player.x - (b.x + b.width));
+          const dy = Math.max(b.y - player.y, 0, player.y - (b.y + b.height));
+          const d = Math.hypot(dx, dy);
+          if (d <= bestBldDist) {
+            bestBldDist = d;
+            wifiNetworkName = b.nameRu || b.name || 'Гостевой Wi-Fi';
+          }
+        }
+      }
+    }
+  }
+
+  const weatherAlert =
+    world?.weather === 'storm'
+      ? 'Штормовое предупреждение: сильный ветер и гроза'
+      : world?.weather === 'blizzard'
+      ? 'Метель: ухудшение видимости на дорогах'
+      : world?.weather === 'fog'
+      ? 'Плотный туман на дорогах'
+      : (world?.iceFreezeProgress ?? 0) > 0.45
+      ? 'Гололедица на дорожном покрытии'
+      : null;
+
   const activeWallpaper = PHONE_WALLPAPERS.find((w) => w.id === uiSettings.wallpaperId) || PHONE_WALLPAPERS[0];
   const isFlatbodyWallpaper = activeWallpaper.id === 'wallpaper_flatbody';
 
@@ -793,7 +908,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
   const activeGpsDistPx = activeGps && player ? Math.hypot(activeGps.x - player.x, activeGps.y - player.y) : 0;
 
   return (
-    <ShadowHost css={phoneMenuCss} background="transparent" zIndex={55}>
+    <ShadowHost css={phoneMenuCss} background="#09090b" zIndex={70}>
       <div
         id="phone-modal-backdrop"
         ref={backdropRef}
@@ -860,6 +975,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
                 timeStr={currentTimeStr}
                 dateStr={formatGameDate(calendar, 'short')}
                 batteryLevel={batteryLevel}
+                signalBars={computedSignalBars}
                 flashlightOn={flashlightOn}
                 airplaneMode={uiSettings.airplaneMode}
                 contacts={contacts}
@@ -962,10 +1078,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
                               <i key={b} className={b <= computedSignalBars ? 'on' : ''} style={{ height: 3 + b * 2 }} />
                             ))}
                           </div>
-                          {uiSettings.wifiEnabled ? (
+                          {uiSettings.wifiEnabled && wifiNetworkName ? (
                             <Wifi width={12} height={12} color="#fff" />
                           ) : (
-                            <span className="ph-net-tag">{specs.networkType || '5G'}</span>
+                            <span className="ph-net-tag">{specs.networkType || 'LTE'}</span>
                           )}
                         </>
                       )}
@@ -1114,6 +1230,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
                         airplaneMode={uiSettings.airplaneMode}
                         onStartCall={startVoiceCall}
                         onOpenChat={openChatThread}
+                        onNavigateToContact={(c) => {
+                          if (!c.coords) return;
+                          playUiClick();
+                          setSelectedLandmarkId(null);
+                          setNavFocusPoint(c.coords);
+                          if (onSetGpsTarget) {
+                            onSetGpsTarget({ x: c.coords.x, y: c.coords.y, name: c.nameRu });
+                          }
+                          if (player) addPlayerNotification(player, `Маршрут: ${c.nameRu}`, 'info');
+                          handleAppOpen('gps');
+                        }}
                         onBack={handleBack}
                       />
                     )}
@@ -1130,6 +1257,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
                         }}
                         onSendMessage={handleSendMessage}
                         onStartCall={startVoiceCall}
+                        onNavigateToContact={(c) => {
+                          if (!c.coords) return;
+                          playUiClick();
+                          setSelectedLandmarkId(null);
+                          setNavFocusPoint(c.coords);
+                          if (onSetGpsTarget) {
+                            onSetGpsTarget({ x: c.coords.x, y: c.coords.y, name: c.nameRu });
+                          }
+                          if (player) addPlayerNotification(player, `Маршрут: ${c.nameRu}`, 'info');
+                          handleAppOpen('gps');
+                        }}
                         onBack={handleBack}
                       />
                     )}
@@ -1228,7 +1366,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
                               { id: 'gas_stations', label: GROUP_LABELS.gas_stations },
                               { id: 'services', label: GROUP_LABELS.services },
                               { id: 'health', label: GROUP_LABELS.health },
-                              { id: 'shops', label: GROUP_LABELS.shops }
+                              { id: 'shops', label: GROUP_LABELS.shops },
+                              { id: 'transport', label: GROUP_LABELS.transport },
+                              { id: 'nature', label: GROUP_LABELS.nature },
+                              { id: 'industrial', label: GROUP_LABELS.industrial }
                             ].map((cat) => (
                               <button
                                 key={cat.id}
@@ -1249,7 +1390,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
                             </div>
                           ) : (
                             <div className="ph-list">
-                              {filteredLandmarks.slice(0, 40).map(({ landmark, meters }) => (
+                              {filteredLandmarks.slice(0, 80).map(({ landmark, meters }) => (
                                 <div key={landmark.id} className="ph-row" style={{ padding: '9px 12px' }}>
                                   <button
                                     type="button"
@@ -1512,6 +1653,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
                     {activeApp === 'clock' && (
                       <PhoneClockApp
                         timeStr={currentTimeStr}
+                        areaLabel={getNearestLocationLabel()}
                         calendar={calendar}
                         swRunning={swRunning}
                         swElapsedMs={swElapsedMs}
@@ -1549,6 +1691,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
                         player={player}
                         batteryLevel={batteryLevel}
                         isCharging={isChargingInVehicle}
+                        wifiNetworkName={wifiNetworkName}
+                        signalBars={computedSignalBars}
                         photosCount={capturedPhotos.length}
                         notesCount={notesList.length}
                         settings={uiSettings}
@@ -1572,15 +1716,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
                   {controlCenterOpen && (
                     <PhoneControlCenter
                       settings={uiSettings}
+                      wifiNetworkName={wifiNetworkName}
                       flashlightOn={flashlightOn}
                       unreadSms={unreadSmsCount}
                       batteryLevel={batteryLevel}
                       hasTaxiOffer={hasTaxiOffer}
+                      activeGpsName={activeGps?.name || null}
+                      lowFuelPct={currentVehicle?.fuelSystem?.tankLevel ?? null}
+                      weatherAlert={weatherAlert}
                       onUpdateSettings={updateSettings}
                       onToggleFlashlight={toggleTorch}
                       onLockPhone={() => setIsLocked(true)}
                       onOpenMessages={() => handleAppOpen('messages')}
                       onOpenTaxi={() => handleAppOpen('taxi')}
+                      onOpenGps={() => handleAppOpen('gps')}
                       onClose={() => setControlCenterOpen(false)}
                     />
                   )}

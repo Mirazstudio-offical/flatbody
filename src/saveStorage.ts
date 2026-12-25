@@ -154,8 +154,7 @@ export async function saveSavesToStorage(saves: any[]): Promise<void> {
   }
 }
 
-export const DEFAULT_PHONE_NOTES =
-  'Мои заметки:\n· Проверить масло в двигателе\n· Купить канистру бензина АИ-95\n· Заехать в автосервис к Санычу\n· Проверить свечи зажигания';
+export const DEFAULT_PHONE_NOTES = '';
 
 export interface PhoneNoteEntry {
   id: string;
@@ -256,16 +255,17 @@ export function getPhoneNotesList(): PhoneNoteEntry[] {
       }
     }
   } catch {}
-  const legacyText = getActiveWorldPhoneNotes();
+  const legacyText = getActiveWorldPhoneNotes().trim();
+  if (!legacyText) return [];
   const lines = legacyText.split('\n');
-  const firstLine = (lines[0] || 'Мои заметки').replace(/:$/, '').trim() || 'Мои заметки';
+  const firstLine = (lines[0] || 'Заметка').replace(/:$/, '').trim() || 'Заметка';
   const body = lines.length > 1 ? lines.slice(1).join('\n').trim() : legacyText;
   return [
     {
       id: 'note_default',
       title: firstLine,
       body: body || legacyText,
-      updatedAt: 'Сегодня'
+      updatedAt: ''
     }
   ];
 }
@@ -316,26 +316,7 @@ export function savePhonePhotos(photos: PhonePhotoEntry[]): void {
 }
 
 export function getDefaultPhoneMessages(): PhoneChatEntry[] {
-  return [
-    {
-      id: 'msg_pitstop_init',
-      contactId: 'contact_pitstop',
-      sender: 'contact',
-      text: 'PIT-STOP: Напоминаем о плановой замене антифриза и масла в двигателе. Мастерская работает круглосуточно.',
-      timestamp: '12:15',
-      dateLabel: 'Вчера',
-      read: false
-    },
-    {
-      id: 'msg_mchs_init',
-      contactId: 'contact_mchs',
-      sender: 'contact',
-      text: 'МЧС 112: Соблюдайте скоростной режим и дистанцию на трассе. При задымлении заглушите двигатель.',
-      timestamp: '09:00',
-      dateLabel: 'Сегодня',
-      read: false
-    }
-  ];
+  return [];
 }
 
 export function getPhoneMessages(): PhoneChatEntry[] {
@@ -344,11 +325,11 @@ export function getPhoneMessages(): PhoneChatEntry[] {
       const raw = localStorage.getItem(PHONE_MESSAGES_LS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     }
   } catch {}
-  return getDefaultPhoneMessages();
+  return [];
 }
 
 export function savePhoneMessages(msgs: PhoneChatEntry[]): void {
@@ -369,17 +350,7 @@ export function getPhoneCallLog(): PhoneCallEntry[] {
       }
     }
   } catch {}
-  return [
-    {
-      id: 'call_init_1',
-      contactId: 'contact_pitstop',
-      name: 'Автосервис «PIT-STOP»',
-      number: '8 (800) 555-35-35',
-      direction: 'incoming',
-      timestamp: '12:10',
-      durationSec: 42
-    }
-  ];
+  return [];
 }
 
 export function savePhoneCallLog(calls: PhoneCallEntry[]): void {

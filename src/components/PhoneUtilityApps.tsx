@@ -30,6 +30,13 @@ import { sound } from '../audio';
 // =========================================================================
 // 1. WEATHER APP
 // =========================================================================
+const WIND_DIRS = ['В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ', 'С', 'СВ'] as const;
+const windDirLabel = (rad: number): string => {
+  const norm = ((rad % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  const idx = Math.round((norm / (Math.PI * 2)) * 8) % 8;
+  return WIND_DIRS[idx];
+};
+
 export const PhoneWeatherApp: React.FC<{
   world?: GameWorld | null;
   calendar: GameCalendarState;
@@ -40,7 +47,10 @@ export const PhoneWeatherApp: React.FC<{
   const w = world?.weather || 'clear';
   const tempVal = Math.round(atmo.temperature);
   const tempStr = `${tempVal >= 0 ? '+' : ''}${tempVal}°`;
-  const windMs = Math.round((world?.wind ? world.wind.speed * (world.wind.gust ?? 1.0) * 0.1 : 2.4) * 10) / 10;
+  const windMs = world?.wind
+    ? Math.round(world.wind.speed * (world.wind.gust ?? 1.0) * 0.1 * 10) / 10
+    : 0;
+  const windCompass = world?.wind ? windDirLabel(world.wind.angle) : '';
   const desc = getRussianWeatherDescription(w, atmo.isFreezing);
   const nyHint = getNewYearHudHint(calendar);
   const seasonLabel = nyHint ? `${getRussianSeasonName(calendar.season)} · ${nyHint}` : getRussianSeasonName(calendar.season);
@@ -86,7 +96,7 @@ export const PhoneWeatherApp: React.FC<{
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <div className="ph-panel">
             <div className="ph-mut" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 }}>
-              <Wind width={13} height={13} color="#60a5fa" /> Ветер
+              <Wind width={13} height={13} color="#60a5fa" /> Ветер {windCompass ? `(${windCompass})` : ''}
             </div>
             <div className="ph-num-clean" style={{ fontSize: 22, fontWeight: 700, color: '#fff', marginTop: 6 }}>
               {windMs} м/с
@@ -610,6 +620,7 @@ export const PhoneCalculatorApp: React.FC<{
 // =========================================================================
 export const PhoneClockApp: React.FC<{
   timeStr: string;
+  areaLabel: string;
   calendar: GameCalendarState;
   swRunning: boolean;
   swElapsedMs: number;
@@ -622,6 +633,7 @@ export const PhoneClockApp: React.FC<{
   onBack: () => void;
 }> = ({
   timeStr,
+  areaLabel,
   calendar,
   swRunning,
   swElapsedMs,
@@ -633,7 +645,7 @@ export const PhoneClockApp: React.FC<{
   onToggleTimer,
   onBack
 }) => {
-  const [tab, setTab] = useState<'clock' | 'stopwatch' | 'timer'>('stopwatch');
+  const [tab, setTab] = useState<'clock' | 'stopwatch' | 'timer'>('clock');
 
   const formatSw = (ms: number) => {
     const totalSec = Math.floor(ms / 1000);
@@ -671,7 +683,7 @@ export const PhoneClockApp: React.FC<{
           <div style={{ textAlign: 'center', padding: '24px 10px' }}>
             <div className="ph-num-clean" style={{ fontSize: 54, fontWeight: 600, color: '#fff' }}>{timeStr}</div>
             <div style={{ fontSize: 14, color: '#f0c264', marginTop: 8 }}>{formatGameDate(calendar, 'full')}</div>
-            <div className="ph-mut" style={{ fontSize: 12, marginTop: 6 }}>Местное время · Степь</div>
+            <div className="ph-mut" style={{ fontSize: 12, marginTop: 6 }}>{areaLabel}</div>
           </div>
         )}
 
@@ -738,6 +750,8 @@ export const PhoneSettingsApp: React.FC<{
   player: Player | null;
   batteryLevel: number;
   isCharging: boolean;
+  wifiNetworkName: string | null;
+  signalBars: number;
   photosCount: number;
   notesCount: number;
   settings: PhoneUiSettings;
@@ -748,6 +762,8 @@ export const PhoneSettingsApp: React.FC<{
   specs,
   batteryLevel,
   isCharging,
+  wifiNetworkName,
+  signalBars,
   photosCount,
   notesCount,
   settings,
@@ -758,7 +774,7 @@ export const PhoneSettingsApp: React.FC<{
   const [showHardware, setShowHardware] = useState(false);
 
   const selectedWp = PHONE_WALLPAPERS.find((w) => w.id === settings.wallpaperId) || PHONE_WALLPAPERS[0];
-  const refreshHz = specs.refreshRateHz || 120;
+  const refreshHz = specs.refreshRateHz || 60;
 
   // Dynamic storage calculation from OS base + user photos/notes
   const osBaseGb = specs.storageGb <= 1 ? 0.04 : Math.min(specs.storageGb * 0.25, 14.2);
@@ -860,7 +876,13 @@ export const PhoneSettingsApp: React.FC<{
               <div>
                 <div style={{ fontSize: 13, fontWeight: 600, color: '#fff' }}>Wi-Fi</div>
                 <div className="ph-mut" style={{ fontSize: 11 }}>
-                  {settings.airplaneMode ? 'Недоступно в авиарежиме' : settings.wifiEnabled ? 'Подключено' : 'Отключено'}
+                  {settings.airplaneMode
+                    ? 'Недоступно в авиарежиме'
+                    : !settings.wifiEnabled
+                    ? 'Отключено'
+                    : wifiNetworkName
+                    ? `Подключено: ${wifiNetworkName}`
+                    : 'Сети Wi-Fi поблизости не найдены'}
                 </div>
               </div>
               <button
@@ -871,6 +893,17 @@ export const PhoneSettingsApp: React.FC<{
                 onClick={() => onUpdateSettings({ wifiEnabled: !settings.wifiEnabled })}
                 className={'ph-tg' + (settings.wifiEnabled && !settings.airplaneMode ? ' on' : '')}
               />
+            </div>
+            <div className="ph-row">
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#fff' }}>Сотовая связь ({specs.networkType || 'LTE'})</div>
+                <div className="ph-mut" style={{ fontSize: 11 }}>
+                  {settings.airplaneMode ? 'Авиарежим' : `Уровень сигнала: ${signalBars} из 4`}
+                </div>
+              </div>
+              <span className="ph-num-clean" style={{ fontSize: 12.5, fontWeight: 700, color: settings.airplaneMode ? '#d9745a' : '#9ac985' }}>
+                {settings.airplaneMode ? 'OFF' : `${signalBars}/4`}
+              </span>
             </div>
           </div>
 

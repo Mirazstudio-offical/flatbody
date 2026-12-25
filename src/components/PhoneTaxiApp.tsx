@@ -18,7 +18,7 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { Player, GameWorld, Vehicle } from '../types';
-import { TaxiFleetSystem } from '../taxiSystem';
+import { TaxiFleetSystem, TAXI_TARIFF } from '../taxiSystem';
 import { sound } from '../audio';
 import { CAR_CONFIGS } from '../vehicleHelpers';
 import { PhoneMapCanvas, type PhoneMapPin } from './PhoneMapCanvas';
@@ -40,6 +40,7 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
 }) => {
   const taxi = TaxiFleetSystem.getInstance();
   const [activeTab, setActiveTab] = useState<TaxiTab>('shift');
+  const [shiftError, setShiftError] = useState<string | null>(null);
   const [, setTick] = useState<number>(0);
 
   // Re-render interval to update live taximeter / timers every 500ms
@@ -55,21 +56,24 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
     : null;
 
   const vehConfig = currentVeh ? CAR_CONFIGS[currentVeh.type] : null;
-  const carName = vehConfig ? vehConfig.name : (currentVeh ? 'Автомобиль' : null);
+  const carName = currentVeh ? (currentVeh.nameRu || vehConfig?.name || currentVeh.type) : null;
 
   const handleStartShift = () => {
     sound.click();
     const res = taxi.startShift(currentVeh);
     if (!res.success) {
       sound.playAlert();
+      setShiftError(res.reason || 'Не удалось выйти на линию');
     } else {
+      setShiftError(null);
       sound.playPhoneChime();
     }
   };
 
   const handleEndShift = () => {
     sound.click();
-    taxi.endShift();
+    setShiftError(null);
+    taxi.endShift(world, onSetGpsTarget);
   };
 
   const handleAcceptOffer = () => {
@@ -104,8 +108,8 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
   const profile = taxi.profile;
   const activeOrder = taxi.activeOrder;
   const pendingOffer = taxi.pendingOffer;
-  const baseFareVal = activeOrder?.baseFare ?? pendingOffer?.baseFare ?? 150;
-  const rateKmVal = activeOrder?.ratePerKm ?? pendingOffer?.ratePerKm ?? 45;
+  const baseFareVal = activeOrder?.baseFare ?? pendingOffer?.baseFare ?? TAXI_TARIFF.baseFare;
+  const rateKmVal = activeOrder?.ratePerKm ?? pendingOffer?.ratePerKm ?? TAXI_TARIFF.ratePerKm;
   const priorityLabel =
     profile.rating >= 4.8
       ? 'Высокий приоритет'
@@ -219,6 +223,34 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
                 </button>
               )}
             </div>
+
+            {shiftError && (
+              <div
+                className="ph-panel"
+                style={{
+                  borderColor: 'rgba(217, 116, 90, 0.55)',
+                  background: 'rgba(217, 116, 90, 0.14)',
+                  color: '#fca5a5',
+                  fontSize: 12,
+                  lineHeight: 1.4,
+                  padding: '8px 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8
+                }}
+              >
+                <span>{shiftError}</span>
+                <button
+                  type="button"
+                  onClick={() => setShiftError(null)}
+                  style={{ color: '#fca5a5', flex: 'none' }}
+                  aria-label="Скрыть предупреждение"
+                >
+                  <X width={14} height={14} />
+                </button>
+              </div>
+            )}
 
             {/* Live Map Preview */}
             <PhoneMapCanvas
@@ -429,6 +461,17 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
                     </button>
                   </div>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.click();
+                    taxi.cancelOrder('Отменён водителем', world, onSetGpsTarget);
+                  }}
+                  className="ph-btn ph-btn-d ph-btn-sm ph-btn-block"
+                >
+                  <X width={13} height={13} /> Отменить заказ
+                </button>
               </div>
             )}
 
@@ -449,11 +492,11 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
                 </div>
                 <div style={{ padding: '8px 6px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
                   <div className="ph-mut" style={{ fontSize: 10 }}>Ожидание</div>
-                  <div className="ph-num-clean" style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginTop: 2 }}>15 ₽/м</div>
+                  <div className="ph-num-clean" style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginTop: 2 }}>{TAXI_TARIFF.waitRatePerMin} ₽/м</div>
                 </div>
               </div>
               <div className="ph-mut" style={{ fontSize: 11, marginTop: 8, lineHeight: 1.45 }}>
-                Первые 2 минуты ожидания бесплатны. Расчёт наличными по завершении маршрута.
+                Первые {Math.round(TAXI_TARIFF.freeWaitSeconds / 60)} минуты ожидания бесплатны. Расчёт наличными по завершении маршрута.
               </div>
             </div>
           </>

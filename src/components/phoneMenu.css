@@ -5,8 +5,10 @@
   display: block;
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
-  z-index: 55;
+  z-index: 70;
   --ph-amber: #c9922b;
   --ph-amber-hi: #e0ab45;
   --ph-amber-soft: #f0c264;
@@ -31,7 +33,8 @@
 }
 
 .ph-backdrop {
-  position: relative;
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
   padding:
@@ -45,9 +48,7 @@
   overflow: hidden;
   background:
     radial-gradient(880px 520px at 50% 85%, rgba(201, 146, 43, 0.16), transparent 65%),
-    rgba(9, 9, 10, 0.82);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+    #09090b;
   font-family: 'Barlow', system-ui, -apple-system, sans-serif;
   color: var(--ph-ink);
   user-select: none;

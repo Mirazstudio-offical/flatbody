@@ -28,17 +28,31 @@ import {
   Wrench,
   Car,
   ShieldAlert,
+  Shield,
+  Building2,
+  Navigation,
   Bell
 } from 'lucide-react';
-import type { GameWorld, Player, PhoneSpecs } from '../types';
-import type { PhoneContact } from '../phoneData';
+import type { GameWorld, Player, PhoneSpecs, Vehicle } from '../types';
+import { PHONE_CONTACTS, type PhoneContact } from '../phoneData';
 import type { PhoneCallEntry, PhoneChatEntry, PhoneUiSettings } from '../saveStorage';
 import { sound } from '../audio';
 import { dispatchFireEngine, isFireEngineDispatchedFor } from '../aiTraffic';
-import { addPlayerNotification } from '../items';
 import { TaxiFleetSystem } from '../taxiSystem';
-import { formatGameDate } from '../calendarSystem';
+import {
+  formatGameDate,
+  calculateClimateAtmosphere,
+  createInitialCalendarState,
+  getRussianWeatherDescription
+} from '../calendarSystem';
 import type { GameCalendarState } from '../types';
+import { collectLandmarks, type Landmark } from '../map/landmarks';
+import { hasFlatbodyStatics } from '../worldBounds';
+import { pxToMeters } from '../worldScale';
+import { formatDistance } from '../map/mapTheme';
+import { getCityApartments } from '../propertySystem';
+import { DEALERSHIP_CARS } from './CarDealershipModal';
+import { CAR_CONFIGS, PX_S_TO_SPEED_KMH } from '../vehicleHelpers';
 
 export interface ActiveCallSession {
   id: string;
@@ -56,7 +70,9 @@ const CONTACT_ICON_MAP: Record<string, React.ComponentType<{ width?: number; hei
   Ambulance,
   Wrench,
   Car,
-  ShieldAlert
+  ShieldAlert,
+  Shield,
+  Building2
 };
 
 export function ContactAvatar({ contact, size = 38 }: { contact: PhoneContact; size?: number }) {
@@ -80,6 +96,126 @@ export function ContactAvatar({ contact, size = 38 }: { contact: PhoneContact; s
   );
 }
 
+/** Builds world-aware phone contacts linked to real buildings/services on the current map. */
+export function buildWorldPhoneContacts(world: GameWorld | null | undefined, player: Player | null): PhoneContact[] {
+  const landmarks = world ? collectLandmarks(world, hasFlatbodyStatics(world)) : [];
+  const nearestMark = (pred: (m: Landmark) => boolean): { mark: Landmark; distMeters: number } | null => {
+    if (landmarks.length === 0) return null;
+    let best: Landmark | null = null;
+    let bestPx = Infinity;
+    for (const m of landmarks) {
+      if (!pred(m)) continue;
+      const d = player ? Math.hypot(m.x - player.x, m.y - player.y) : 0;
+      if (d < bestPx) {
+        bestPx = d;
+        best = m;
+      }
+    }
+    if (!best) return null;
+    return { mark: best, distMeters: player ? pxToMeters(bestPx, world) : 0 };
+  };
+
+  const fire = nearestMark((m) => m.iconKey === 'fire' || m.nameRu.toLowerCase().includes('пожар'));
+  const hosp = nearestMark((m) => m.iconKey === 'hospital' || m.nameRu.toLowerCase().includes('больниц'));
+  const police = nearestMark((m) => m.iconKey === 'police' || m.nameRu.toLowerCase().includes('полиц') || m.nameRu.toLowerCase().includes('увд'));
+  const pitstop = nearestMark((m) => m.iconKey === 'garage' || m.nameRu.toLowerCase().includes('pit-stop') || m.nameRu.toLowerCase().includes('автосервис'));
+  const agency = nearestMark((m) => m.iconKey === 'agency' || m.nameRu.toLowerCase().includes('недвижимост'));
+  const dealer = nearestMark((m) => m.iconKey === 'car' || m.nameRu.toLowerCase().includes('автосалон'));
+
+  const out: PhoneContact[] = [
+    {
+      id: 'contact_mchs',
+      nameRu: fire ? fire.mark.nameRu : 'Служба спасения 112',
+      role: 'ЕДДС и Пожарная охрана',
+      number: '112',
+      avatarColor: '#f97316',
+      avatarIcon: 'ShieldAlert',
+      description: 'Единая дежурно-диспетчерская служба. Вызов пожарного расчёта к очагу возгорания.',
+      actionType: 'emergency',
+      coords: fire ? { x: fire.mark.x, y: fire.mark.y } : undefined,
+      distanceMeters: fire?.distMeters
+    },
+    {
+      id: 'contact_hospital',
+      nameRu: hosp ? hosp.mark.nameRu : 'Скорая помощь',
+      role: 'Приёмный покой',
+      number: '103',
+      avatarColor: '#ef4444',
+      avatarIcon: 'Ambulance',
+      description: 'Оценка состояния здоровья, травм и маршрут до приёмного покоя.',
+      actionType: 'hospital',
+      coords: hosp ? { x: hosp.mark.x, y: hosp.mark.y } : undefined,
+      distanceMeters: hosp?.distMeters
+    },
+    {
+      id: 'contact_police',
+      nameRu: police ? police.mark.nameRu : 'Полиция',
+      role: 'Дежурная часть',
+      number: '102',
+      avatarColor: '#3b82f6',
+      avatarIcon: 'Shield',
+      description: 'Городское управление внутренних дел и дорожная инспекция.',
+      actionType: 'police',
+      coords: police ? { x: police.mark.x, y: police.mark.y } : undefined,
+      distanceMeters: police?.distMeters
+    },
+    {
+      id: 'contact_pitstop',
+      nameRu: pitstop ? pitstop.mark.nameRu : 'Автотехцентр',
+      role: 'Сервис и диагностика',
+      number: '115',
+      avatarColor: '#0284c7',
+      avatarIcon: 'Wrench',
+      description: 'Диагностика текущего автомобиля, шиномонтаж и заправка.',
+      actionType: 'pitstop',
+      coords: pitstop ? { x: pitstop.mark.x, y: pitstop.mark.y } : undefined,
+      distanceMeters: pitstop?.distMeters
+    },
+    {
+      id: 'contact_taxi',
+      nameRu: 'Степь-Такси',
+      role: 'Диспетчерская смены',
+      number: '700',
+      avatarColor: '#eab308',
+      avatarIcon: 'Car',
+      description: 'Линия таксопарка и статус активной смены.',
+      actionType: 'taxi'
+    }
+  ];
+
+  if (agency) {
+    out.push({
+      id: 'contact_agency',
+      nameRu: agency.mark.nameRu,
+      role: 'Недвижимость и сделки',
+      number: '240',
+      avatarColor: '#10b981',
+      avatarIcon: 'Building2',
+      description: agency.mark.description || 'Оформление квартир и проверка объектов в городе.',
+      actionType: 'agency',
+      coords: { x: agency.mark.x, y: agency.mark.y },
+      distanceMeters: agency.distMeters
+    });
+  }
+
+  if (dealer) {
+    out.push({
+      id: 'contact_dealer',
+      nameRu: dealer.mark.nameRu,
+      role: 'Автосалон',
+      number: '250',
+      avatarColor: '#8b5cf6',
+      avatarIcon: 'Car',
+      description: dealer.mark.description || 'Продажа новых и подержанных автомобилей.',
+      actionType: 'dealership',
+      coords: { x: dealer.mark.x, y: dealer.mark.y },
+      distanceMeters: dealer.distMeters
+    });
+  }
+
+  return out.length > 0 ? out : PHONE_CONTACTS;
+}
+
 export function normalizeDigits(num: string): string {
   return num.replace(/\D/g, '');
 }
@@ -100,14 +236,29 @@ export function buildCallTranscript(
   player: Player | null
 ): { connected: boolean; transcript: string } {
   const digits = normalizeDigits(dialedNumber);
-  if (!contact && digits !== '112' && digits !== '03' && digits !== '103' && digits !== '101') {
+  if (!contact && !['112', '03', '103', '101', '102', '115', '700', '240', '250'].includes(digits)) {
     return {
       connected: false,
       transcript: 'Набранный номер не обслуживается или абонент вне зоны действия сети.'
     };
   }
 
-  const actionType = contact?.actionType || (digits === '03' || digits === '103' ? 'hospital' : 'emergency');
+  const actionType =
+    contact?.actionType ||
+    (digits === '03' || digits === '103'
+      ? 'hospital'
+      : digits === '102'
+      ? 'police'
+      : digits === '115'
+      ? 'pitstop'
+      : digits === '700'
+      ? 'taxi'
+      : 'emergency');
+
+  const distText =
+    typeof contact?.distanceMeters === 'number' && contact.distanceMeters > 0
+      ? ` Расстояние до объекта: ${formatDistance(contact.distanceMeters)}.`
+      : '';
 
   if (actionType === 'emergency') {
     let activeFirePos: { x: number; y: number } | null = null;
@@ -164,21 +315,31 @@ export function buildCallTranscript(
 
     return {
       connected: true,
-      transcript: 'Дежурный МЧС 112: Очагов возгорания вблизи не зафиксировано. При ЧС назовите характер происшествия.'
+      transcript: `Дежурный МЧС 112: Очагов возгорания вблизи вас не зафиксировано.${distText}`
     };
   }
 
   if (actionType === 'hospital') {
     const hp = Math.round(player?.needs?.health ?? 100);
-    if (hp < 45) {
+    const bloodLoss = Math.round(player?.bodyState?.bloodLoss ?? 0);
+    const allInjuries = player?.bodyState?.bodyParts ? Object.values(player.bodyState.bodyParts).flat() : [];
+    const activeWounds = allInjuries.filter((inj) => !inj?.treated).length;
+    if (hp < 50 || bloodLoss > 10 || activeWounds > 0) {
       return {
         connected: true,
-        transcript: `Дежурный врач (03): Показатели состояния низкие (${hp}%). Немедленно наложите бинт, примите обезболивающее и двигайтесь в Городскую больницу №1.`
+        transcript: `Дежурный врач (103): Зафиксированы показатели — здоровье ${hp}%, кровопотеря ${bloodLoss}%, активных травм ${activeWounds}. Наложите бинт и направляйтесь в приёмный покой.${distText}`
       };
     }
     return {
       connected: true,
-      transcript: 'Дежурный врач (03): Приёмное отделение работает круглосуточно. Выезд реанимобиля срабатывает автоматически при критических травмах.'
+      transcript: `Дежурный врач (103): Показатели в норме (${hp}%). Приёмное отделение открыто круглосуточно.${distText}`
+    };
+  }
+
+  if (actionType === 'police') {
+    return {
+      connected: true,
+      transcript: `Дежурная часть 102: Линия открыта, обстановка на дорогах под контролем.${distText}`
     };
   }
 
@@ -186,37 +347,270 @@ export function buildCallTranscript(
     const currentVeh = player?.isInVehicle && player.currentVehicleId && world
       ? world.vehicles.find((v) => v.id === player.currentVehicleId)
       : null;
-    const tankPct = currentVeh?.fuelSystem?.tankLevel;
-    if (currentVeh && typeof tankPct === 'number' && tankPct < 15) {
+    if (currentVeh) {
+      const issues: string[] = [];
+      const tankPct = currentVeh.fuelSystem?.tankLevel;
+      const es = currentVeh.engineState;
+      if (typeof tankPct === 'number' && tankPct < 15) issues.push(`низкий уровень топлива (${Math.round(tankPct)}%)`);
+      if (es && es.batteryCharge < 20) issues.push(`разряжена АКБ (${Math.round(es.batteryCharge)}%)`);
+      if (es && es.engineHealth < 55) issues.push(`износ/повреждение двигателя (${Math.round(es.engineHealth)}%)`);
+      if (es && es.radiatorPunctured) issues.push('пробит радиатор');
+      if (es && es.isSeized) issues.push('двигатель заклинил');
+      if (issues.length > 0) {
+        return {
+          connected: true,
+          transcript: `Мастер PIT-STOP: По вашему авто зафиксировано — ${issues.join(', ')}.${distText}`
+        };
+      }
       return {
         connected: true,
-        transcript: 'Мастер PIT-STOP: Видим низкий уровень топлива. Подъезжайте на АЗС или воспользуйтесь канистрой, ворота СТО открыты 24/7.'
+        transcript: `Приёмка PIT-STOP: Критических отказов по двигателю и топливу не обнаружено.${distText}`
       };
     }
     return {
       connected: true,
-      transcript: 'Приёмка PIT-STOP: Подъёмник и шиномонтаж работают круглосуточно. Заезжайте своим ходом на диагностику и ТО.'
+      transcript: `Приёмка PIT-STOP: Подъёмник и шиномонтаж работают круглосуточно.${distText}`
     };
   }
 
   if (actionType === 'taxi') {
     const taxi = TaxiFleetSystem.getInstance();
+    if (taxi.activeOrder) {
+      return {
+        connected: true,
+        transcript: `Диспетчер: Выполняется заказ («${taxi.activeOrder.passengerName}» -> ${taxi.activeOrder.dropoff.name}).`
+      };
+    }
     if (taxi.profile.isShiftActive) {
       return {
         connected: true,
-        transcript: 'Диспетчер «Вираж»: Ваша смена активна. Принимайте входящие заказы в приложении «Такси».'
+        transcript: `Диспетчер: Смена активна, рейтинг ${taxi.profile.rating.toFixed(2)}. Ожидайте входящих вызовов в приложении «Такси».`
       };
     }
     return {
       connected: true,
-      transcript: 'Диспетчер «Вираж»: Линия свободна. Сядьте в автомобиль и выйдите на смену в приложении «Такси».'
+      transcript: `Диспетчер: Линия свободна. Сядьте в автомобиль и начните смену в приложении «Такси».`
+    };
+  }
+
+  if (actionType === 'agency') {
+    return {
+      connected: true,
+      transcript: `Агентство «ГлавНедвижимость»: Приём заявок на покупку и оформление квартир в городе.${distText}`
+    };
+  }
+
+  if (actionType === 'dealership') {
+    return {
+      connected: true,
+      transcript: `Автосалон: В продаже легковые и коммерческие автомобили. Заезжайте на площадку.${distText}`
     };
   }
 
   return {
     connected: true,
-    transcript: 'Соединение установлено.'
+    transcript: `Соединение установлено.${distText}`
   };
+}
+
+/** Generates a world-connected, intent-aware SMS reply based on live game state and user text. */
+export function buildWorldSmsReply(
+  contact: PhoneContact,
+  sentText: string,
+  world: GameWorld | null | undefined,
+  player: Player | null,
+  currentVehicle: Vehicle | null
+): string {
+  const q = sentText.trim().toLowerCase();
+  const distTxt =
+    typeof contact.distanceMeters === 'number' && contact.distanceMeters > 0
+      ? ` Расстояние: ${formatDistance(contact.distanceMeters)}.`
+      : '';
+
+  if (contact.actionType === 'emergency') {
+    let fireCount = 0;
+    let nearestFire: { x: number; y: number; distPx: number; kind: string } | null = null;
+    if (world && player) {
+      for (const v of world.vehicles) {
+        if (v.damage && !v.damage.isFullyBurnt) {
+          const onFire =
+            v.damage.engineFire ||
+            v.damage.fuelTankFire ||
+            v.damage.cabinFire ||
+            v.damage.underHoodSmolder ||
+            (v.damage.fireIntensity || 0) > 0;
+          if (onFire) {
+            fireCount += 1;
+            const d = Math.hypot(v.x - player.x, v.y - player.y);
+            if (!nearestFire || d < nearestFire.distPx) {
+              nearestFire = { x: v.x, y: v.y, distPx: d, kind: v.nameRu || CAR_CONFIGS[v.type]?.name || 'транспорт' };
+            }
+          }
+        }
+      }
+      if (world.stains) {
+        for (const st of world.stains) {
+          if (st.onFire && (st.fireIntensity || 0) > 0) {
+            fireCount += 1;
+            const d = Math.hypot(st.x - player.x, st.y - player.y);
+            if (!nearestFire || d < nearestFire.distPx) {
+              nearestFire = { x: st.x, y: st.y, distPx: d, kind: 'очаг на грунте/асфальте' };
+            }
+          }
+        }
+      }
+    }
+
+    if (/(погод|ветер|шторм|метел|темп|прогноз|мороз|дожд|туман)/.test(q)) {
+      const cal = world?.calendar || createInitialCalendarState(2026, 10, 8, world?.timeHour ?? 12);
+      const w = world?.weather || 'clear';
+      const atmo = calculateClimateAtmosphere(cal, w);
+      const wMs = world?.wind ? Math.round(world.wind.speed * (world.wind.gust ?? 1) * 0.1 * 10) / 10 : 0;
+      const roadHazard =
+        (world?.iceFreezeProgress ?? 0) > 0.35
+          ? ' На дорогах гололёд.'
+          : (world?.roadSnowCover ?? 0) > 0.25
+          ? ' На дорогах снежный накат.'
+          : '';
+      return `ЕДДС 112: Сейчас ${getRussianWeatherDescription(w, atmo.isFreezing)}, ${Math.round(atmo.temperature)}°C, ветер ${wMs} м/с, влажность ${atmo.humidity}%.${roadHazard}`;
+    }
+
+    if (/(пожар|огон|горит|дым|возгор|чс|вызв|расч)/.test(q)) {
+      if (nearestFire && world && player) {
+        const distM = formatDistance(pxToMeters(nearestFire.distPx, world));
+        if (isFireEngineDispatchedFor(world, nearestFire.x, nearestFire.y)) {
+          return `МЧС 112: Расчёт уже выехал к очагу (${nearestFire.kind}, в ${distM} от вас). Освободите проезд.`;
+        }
+        if (dispatchFireEngine(world, { x: player.x, y: player.y }, nearestFire.x, nearestFire.y, player)) {
+          return `МЧС 112: Вызов принят, пожарный автомобиль направлен к очагу (${nearestFire.kind}, ${distM} от вас).`;
+        }
+        return `МЧС 112: Фиксируем очаг (${nearestFire.kind}, ${distM}), но свободные экипажи сейчас заняты. Используйте огнетушитель или песок.`;
+      }
+      return `МЧС 112: По мониторингу карты активных возгораний сейчас не обнаружено.${distTxt}`;
+    }
+
+    return fireCount > 0 && nearestFire && world
+      ? `МЧС 112: Зафиксировано возгораний на карте: ${fireCount} (ближайшее — ${nearestFire.kind}, ${formatDistance(pxToMeters(nearestFire.distPx, world))}). Для отправки расчёта напишите «Пожар».${distTxt}`
+      : `МЧС 112: Обстановка спокойная, активных пожаров нет.${distTxt}`;
+  }
+
+  if (contact.actionType === 'hospital') {
+    if (/(адрес|где|маршрут|доехат|найти|прием|покой)/.test(q)) {
+      return `${contact.nameRu}: ${contact.description}.${distTxt} Кнопкой «Курс» в шапке можно проложить маршрут на карте.`;
+    }
+    const hp = Math.round(player?.needs?.health ?? 100);
+    const temp = (player?.bodyState?.temperature ?? 36.6).toFixed(1);
+    const bloodLoss = Math.round(player?.bodyState?.bloodLoss ?? 0);
+    const pain = Math.round(player?.bodyState?.painLevel ?? 0);
+    const allInjuries = player?.bodyState?.bodyParts ? Object.values(player.bodyState.bodyParts).flat() : [];
+    const activeWounds = allInjuries.filter((inj) => !inj?.treated).length;
+    return `Скорая 103: Здоровье ${hp}%, температура ${temp}°C, кровопотеря ${bloodLoss}%, боль ${pain}%, необработанных травм: ${activeWounds}.${activeWounds > 0 || bloodLoss > 10 ? ' Рекомендуем наложить бинт или обратиться в приёмный покой.' : ' Показатели стабильные.'}${distTxt}`;
+  }
+
+  if (contact.actionType === 'police') {
+    if (/(адрес|где|участ|отдел|маршрут)/.test(q)) {
+      return `${contact.nameRu} (102): Дежурная часть работает круглосуточно.${distTxt}`;
+    }
+    const vehCount = world ? world.vehicles.length : 0;
+    const crashedCount = world
+      ? world.vehicles.filter((v) => v.damage && (v.damage.frontCrumple > 4 || v.damage.leftDent > 4 || v.damage.rightDent > 4 || v.damage.isFullyBurnt)).length
+      : 0;
+    const roadCond =
+      (world?.iceFreezeProgress ?? 0) > 0.35
+        ? 'гололёд, повышенная дистанция'
+        : (world?.roadSnowCover ?? 0) > 0.25
+        ? 'снежный накат'
+        : (world?.surfaceWetness ?? 0) > 0.3
+        ? 'мокрый асфальт'
+        : 'покрытие сухое';
+    const curKmh = currentVehicle ? Math.round(Math.abs(currentVehicle.speed) * PX_S_TO_SPEED_KMH) : null;
+    const speedNote = curKmh !== null ? ` Ваша текущая скорость: ${curKmh} км/ч.` : '';
+    return `Дежурная часть 102: Транспорта в мире: ${vehCount}, повреждённых/ДТП: ${crashedCount}. Дорожная обстановка: ${roadCond}.${speedNote}${distTxt}`;
+  }
+
+  if (contact.actionType === 'pitstop') {
+    if (/(адрес|где|график|режим|работа)/.test(q)) {
+      return `${contact.nameRu}: Работаем круглосуточно (ремонт, шиномонтаж, замена масла и заправка).${distTxt}`;
+    }
+    let targetVeh: Vehicle | null = currentVehicle;
+    let vehDistanceTxt = '';
+    if (!targetVeh && world && player) {
+      let bestD = Infinity;
+      for (const v of world.vehicles) {
+        const isOwned = v.ownerId === 'player' || (v as any).playerOwned || (v as any).isSpawnedByPlayer;
+        if (!isOwned) continue;
+        const d = Math.hypot(v.x - player.x, v.y - player.y);
+        if (d < bestD) {
+          bestD = d;
+          targetVeh = v;
+        }
+      }
+      if (targetVeh) {
+        vehDistanceTxt = ` (${formatDistance(pxToMeters(bestD, world))} от вас)`;
+      }
+    }
+    if (targetVeh) {
+      const model = targetVeh.nameRu || CAR_CONFIGS[targetVeh.type]?.name || targetVeh.type;
+      const es = targetVeh.engineState;
+      const tankPct = targetVeh.fuelSystem?.tankLevel;
+      const fuelStr = typeof tankPct === 'number' ? `, топливо ${Math.round(tankPct)}%` : '';
+      const engStr = es
+        ? `двигатель ${Math.round(es.engineHealth)}%, АКБ ${Math.round(es.batteryCharge)}%, масло ${Math.round(es.oilLevel ?? 100)}%${es.radiatorPunctured ? ', радиатор пробит' : ''}${es.isSeized ? ', двигатель заклинил' : ''}`
+        : 'данные ЭБУ недоступны';
+      return `${contact.nameRu}: Диагностика «${model}»${vehDistanceTxt} — ${engStr}${fuelStr}.${distTxt}`;
+    }
+    return `${contact.nameRu}: Сядьте в автомобиль или оставьте своё авто поблизости для удалённой диагностики.${distTxt}`;
+  }
+
+  if (contact.actionType === 'taxi') {
+    const taxi = TaxiFleetSystem.getInstance();
+    if (taxi.activeOrder) {
+      const meter = Math.round(
+        taxi.activeOrder.baseFare +
+          (taxi.activeOrder.distanceDrivenMeters / 1000) * taxi.activeOrder.ratePerKm +
+          taxi.activeOrder.paidWaitingFare
+      );
+      return `Степь-Такси: Активный заказ (${taxi.activeOrder.passengerName}), маршрут: ${taxi.activeOrder.pickup.name} -> ${taxi.activeOrder.dropoff.name}. По счётчику: ${meter} ₽.`;
+    }
+    if (taxi.pendingOffer) {
+      return `Степь-Такси: Входящий заказ от ${taxi.pendingOffer.passengerName} (${taxi.pendingOffer.pickup.name} -> ${taxi.pendingOffer.dropoff.name}, ~${taxi.pendingOffer.estimatedFare} ₽). Откройте приложение «Такси» для принятия.`;
+    }
+    return taxi.profile.isShiftActive
+      ? `Степь-Такси: Вы на линии. Рейтинг ${taxi.profile.rating.toFixed(2)}, выполнено поездок: ${taxi.profile.totalRidesCompleted}, выручка: ${taxi.profile.totalIncome} ₽.`
+      : `Степь-Такси: Смена закрыта. Рейтинг ${taxi.profile.rating.toFixed(2)}, выполнено поездок: ${taxi.profile.totalRidesCompleted}. Откройте «Такси» в автомобиле для выхода на линию.`;
+  }
+
+  if (contact.actionType === 'agency') {
+    const apts = getCityApartments();
+    const owned = apts.filter((a) => a.isOwned);
+    const available = apts.filter((a) => !a.isOwned);
+    if (/(каталог|квартир|дом|цен|куп)/.test(q)) {
+      if (available.length === 0) {
+        return `ГлавНедвижимость: Все ${apts.length} объектов уже находятся в вашей собственности.`;
+      }
+      const listTxt = available
+        .slice(0, 3)
+        .map((a) => `${a.roomsCount}-к (${a.areaSqM} м², ${a.address}) — ${a.priceRub.toLocaleString('ru-RU')} ₽`)
+        .join('; ');
+      return `ГлавНедвижимость: Свободные объекты: ${listTxt}.${distTxt}`;
+    }
+    return `ГлавНедвижимость: В собственности объектов: ${owned.length} из ${apts.length}. Офис открыт для сделок.${distTxt}`;
+  }
+
+  if (contact.actionType === 'dealership') {
+    const ownedCars = world
+      ? world.vehicles.filter((v) => v.ownerId === 'player' || (v as any).playerOwned || (v as any).isSpawnedByPlayer).length
+      : 0;
+    const sorted = [...DEALERSHIP_CARS].sort((a, b) => a.priceRub - b.priceRub);
+    if (/(наличи|модел|каталог|цен|авто|куп)/.test(q) && sorted.length > 0) {
+      const entry = sorted[0];
+      const top = sorted[sorted.length - 1];
+      return `${contact.nameRu}: В салоне ${sorted.length} моделей: от ${entry.nameRu} (${entry.priceRub.toLocaleString('ru-RU')} ₽) до ${top.nameRu} (${top.priceRub.toLocaleString('ru-RU')} ₽).${distTxt}`;
+    }
+    return `${contact.nameRu}: Автомобилей в вашем владении: ${ownedCars}. Площадка работает ежедневно.${distTxt}`;
+  }
+
+  return `${contact.nameRu}: Сообщение получено.${distTxt}`;
 }
 
 // =========================================================================
@@ -229,6 +623,7 @@ interface PhoneDialerAppProps {
   airplaneMode: boolean;
   onStartCall: (number: string, contact?: PhoneContact) => void;
   onOpenChat: (contact: PhoneContact) => void;
+  onNavigateToContact?: (contact: PhoneContact) => void;
   onBack: () => void;
 }
 
@@ -256,6 +651,7 @@ export const PhoneDialerApp: React.FC<PhoneDialerAppProps> = ({
   airplaneMode,
   onStartCall,
   onOpenChat,
+  onNavigateToContact,
   onBack
 }) => {
   const [tab, setTab] = useState<DialerTab>('keypad');
@@ -458,10 +854,24 @@ export const PhoneDialerApp: React.FC<PhoneDialerAppProps> = ({
                       <div style={{ fontSize: 13.5, fontWeight: 600, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {c.nameRu}
                       </div>
-                      <div className="ph-mut" style={{ fontSize: 11, marginTop: 1 }}>{c.number}</div>
+                      <div className="ph-mut ph-num-clean" style={{ fontSize: 11, marginTop: 1 }}>
+                        {c.number}
+                        {typeof c.distanceMeters === 'number' && c.distanceMeters > 0 ? ` · ${formatDistance(c.distanceMeters)}` : ''}
+                      </div>
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}>
+                    {c.coords && onNavigateToContact && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateToContact(c)}
+                        className="ph-icon-circle"
+                        title="Маршрут в GPS"
+                        aria-label={`Маршрут до ${c.nameRu}`}
+                      >
+                        <Navigation width={14} height={14} color="#e0ab45" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onOpenChat(c)}
@@ -629,6 +1039,7 @@ interface PhoneMessagesAppProps {
   onSelectContact: (c: PhoneContact | null) => void;
   onSendMessage: (contact: PhoneContact, text: string) => void;
   onStartCall: (number: string, contact: PhoneContact) => void;
+  onNavigateToContact?: (contact: PhoneContact) => void;
   onBack: () => void;
 }
 
@@ -639,6 +1050,7 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
   onSelectContact,
   onSendMessage,
   onStartCall,
+  onNavigateToContact,
   onBack
 }) => {
   const [replyInput, setReplyInput] = useState('');
@@ -650,11 +1062,29 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
   };
 
   const quickPresetsFor = (c: PhoneContact): string[] => {
-    if (c.actionType === 'emergency') return ['Сообщить о пожаре', 'Запрос погоды', 'Вызвать расчёт'];
-    if (c.actionType === 'hospital') return ['Режим работы', 'Куда обращаться при травме'];
-    if (c.actionType === 'pitstop') return ['График работы СТО', 'Где находится сервис'];
-    return ['Как начать смену', 'Статус заказа'];
+    if (c.actionType === 'emergency') return ['Пожар — нужен расчёт', 'Запрос погоды', 'Сводка ЧС'];
+    if (c.actionType === 'hospital') return ['Оценка состояния', 'Адрес больницы'];
+    if (c.actionType === 'pitstop') return ['Диагностика авто', 'Где сервис'];
+    if (c.actionType === 'police') return ['Обстановка на дорогах', 'Где участок'];
+    if (c.actionType === 'agency') return ['Каталог квартир', 'Мои объекты'];
+    if (c.actionType === 'dealership') return ['Авто в наличии', 'Где автосалон'];
+    return ['Статус смены', 'Где заказы'];
   };
+
+  const activeThreads = contacts
+    .map((c) => {
+      const thread = messages.filter((m) => m.contactId === c.id);
+      return {
+        contact: c,
+        lastMsg: thread[thread.length - 1] || null,
+        unreadCount: thread.filter((m) => !m.read && m.sender === 'contact').length
+      };
+    })
+    .filter((item) => item.lastMsg !== null);
+
+  const otherServices = contacts.filter(
+    (c) => !activeThreads.some((t) => t.contact.id === c.id)
+  );
 
   return (
     <div className="ph-view">
@@ -666,25 +1096,43 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
           {selectedContact ? (
             <div style={{ minWidth: 0 }}>
               <div className="ph-app-ttl">{selectedContact.nameRu}</div>
-              <div className="ph-app-sub">{selectedContact.number}</div>
+              <div className="ph-app-sub">
+                {selectedContact.number}
+                {typeof selectedContact.distanceMeters === 'number' && selectedContact.distanceMeters > 0
+                  ? ` · ${formatDistance(selectedContact.distanceMeters)}`
+                  : ''}
+              </div>
             </div>
           ) : (
             <div style={{ minWidth: 0 }}>
               <div className="ph-app-ttl">Сообщения</div>
-              <div className="ph-app-sub">SMS и уведомления служб</div>
+              <div className="ph-app-sub">Диалоги и службы города</div>
             </div>
           )}
         </div>
         {selectedContact && (
-          <button
-            type="button"
-            onClick={() => onStartCall(selectedContact.number.split('/')[0].trim(), selectedContact)}
-            className="ph-icon-circle green"
-            title="Позвонить"
-            aria-label="Позвонить"
-          >
-            <Phone width={15} height={15} color="#4ade80" />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}>
+            {selectedContact.coords && onNavigateToContact && (
+              <button
+                type="button"
+                onClick={() => onNavigateToContact(selectedContact)}
+                className="ph-icon-circle"
+                title="Маршрут в GPS"
+                aria-label="Маршрут в GPS"
+              >
+                <Navigation width={14} height={14} color="#e0ab45" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onStartCall(selectedContact.number.split('/')[0].trim(), selectedContact)}
+              className="ph-icon-circle green"
+              title="Позвонить"
+              aria-label="Позвонить"
+            >
+              <Phone width={15} height={15} color="#4ade80" />
+            </button>
+          </div>
         )}
       </div>
 
@@ -726,8 +1174,8 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
                 );
               })}
             {messages.filter((m) => m.contactId === selectedContact.id).length === 0 && (
-              <div className="ph-mut" style={{ textAlign: 'center', fontSize: 12, marginTop: 28 }}>
-                Сообщений пока нет
+              <div className="ph-mut" style={{ textAlign: 'center', fontSize: 12, marginTop: 28, padding: '0 16px' }}>
+                {selectedContact.description}
               </div>
             )}
           </div>
@@ -737,7 +1185,7 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
               <button
                 key={preset}
                 type="button"
-                onClick={() => setReplyInput(preset)}
+                onClick={() => onSendMessage(selectedContact, preset)}
                 style={{
                   padding: '5px 10px',
                   borderRadius: 12,
@@ -792,62 +1240,97 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
           </div>
         </div>
       ) : (
-        <div className="ph-scroll">
-          <div className="ph-list">
-            {contacts.map((c) => {
-              const thread = messages.filter((m) => m.contactId === c.id);
-              const lastMsg = thread[thread.length - 1];
-              const unreadCount = thread.filter((m) => !m.read && m.sender === 'contact').length;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => onSelectContact(c)}
-                  className="ph-row clickable"
-                  style={{ width: '100%', padding: '10px 12px' }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0, flex: 1 }}>
-                    <ContactAvatar contact={c} size={40} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
-                        <span style={{ fontSize: 13.5, fontWeight: unreadCount > 0 ? 700 : 600, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {c.nameRu}
-                        </span>
-                        <span className="ph-mut ph-num-clean" style={{ fontSize: 10.5, flex: 'none' }}>
-                          {lastMsg ? lastMsg.timestamp : ''}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 3 }}>
-                        <span style={{ fontSize: 11.5, color: unreadCount > 0 ? '#e9e6df' : '#a29e93', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {lastMsg ? lastMsg.text : c.description}
-                        </span>
-                        {unreadCount > 0 && (
-                          <span
-                            style={{
-                              minWidth: 18,
-                              height: 18,
-                              padding: '0 5px',
-                              borderRadius: 9,
-                              background: '#2563eb',
-                              color: '#fff',
-                              fontSize: 10.5,
-                              fontWeight: 700,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              flex: 'none'
-                            }}
-                          >
-                            {unreadCount}
+        <div className="ph-scroll" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {activeThreads.length > 0 && (
+            <>
+              <div className="ph-grp">Недавние диалоги</div>
+              <div className="ph-list">
+                {activeThreads.map(({ contact: c, lastMsg, unreadCount }) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => onSelectContact(c)}
+                    className="ph-row clickable"
+                    style={{ width: '100%', padding: '10px 12px' }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0, flex: 1 }}>
+                      <ContactAvatar contact={c} size={40} />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
+                          <span style={{ fontSize: 13.5, fontWeight: unreadCount > 0 ? 700 : 600, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {c.nameRu}
                           </span>
-                        )}
+                          <span className="ph-mut ph-num-clean" style={{ fontSize: 10.5, flex: 'none' }}>
+                            {lastMsg?.timestamp || ''}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 3 }}>
+                          <span style={{ fontSize: 11.5, color: unreadCount > 0 ? '#e9e6df' : '#a29e93', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {lastMsg ? `${lastMsg.sender === 'player' ? 'Вы: ' : ''}${lastMsg.text}` : ''}
+                          </span>
+                          {unreadCount > 0 && (
+                            <span
+                              style={{
+                                minWidth: 18,
+                                height: 18,
+                                padding: '0 5px',
+                                borderRadius: 9,
+                                background: '#2563eb',
+                                color: '#fff',
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flex: 'none'
+                              }}
+                            >
+                              {unreadCount}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {otherServices.length > 0 && (
+            <>
+              <div className="ph-grp">{activeThreads.length > 0 ? 'Начать чат со службой' : 'Службы города'}</div>
+              <div className="ph-list">
+                {otherServices.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => onSelectContact(c)}
+                    className="ph-row clickable"
+                    style={{ width: '100%', padding: '10px 12px' }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0, flex: 1 }}>
+                      <ContactAvatar contact={c} size={38} />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
+                          <span style={{ fontSize: 13.5, fontWeight: 600, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {c.nameRu}
+                          </span>
+                          <span className="ph-mut ph-num-clean" style={{ fontSize: 10.5, flex: 'none' }}>
+                            {c.number}
+                          </span>
+                        </div>
+                        <div className="ph-mut ph-num-clean" style={{ fontSize: 11.5, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {c.role}
+                          {typeof c.distanceMeters === 'number' && c.distanceMeters > 0 ? ` · ${formatDistance(c.distanceMeters)}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -859,29 +1342,47 @@ export const PhoneMessagesApp: React.FC<PhoneMessagesAppProps> = ({
 // =========================================================================
 export const PhoneControlCenter: React.FC<{
   settings: PhoneUiSettings;
+  wifiNetworkName: string | null;
   flashlightOn: boolean;
   unreadSms: number;
   batteryLevel: number;
   hasTaxiOffer: boolean;
+  activeGpsName?: string | null;
+  lowFuelPct?: number | null;
+  weatherAlert?: string | null;
   onUpdateSettings: (patch: Partial<PhoneUiSettings>) => void;
   onToggleFlashlight: () => void;
   onLockPhone: () => void;
   onOpenMessages: () => void;
   onOpenTaxi: () => void;
+  onOpenGps: () => void;
   onClose: () => void;
 }> = ({
   settings,
+  wifiNetworkName,
   flashlightOn,
   unreadSms,
   batteryLevel,
   hasTaxiOffer,
+  activeGpsName,
+  lowFuelPct,
+  weatherAlert,
   onUpdateSettings,
   onToggleFlashlight,
   onLockPhone,
   onOpenMessages,
   onOpenTaxi,
+  onOpenGps,
   onClose
 }) => {
+  const hasAnyAlert =
+    unreadSms > 0 ||
+    hasTaxiOffer ||
+    batteryLevel < 20 ||
+    Boolean(activeGpsName) ||
+    (typeof lowFuelPct === 'number' && lowFuelPct < 15) ||
+    Boolean(weatherAlert);
+
   return (
     <div
       className="ph-cc-overlay"
@@ -924,10 +1425,11 @@ export const PhoneControlCenter: React.FC<{
           <button
             type="button"
             onClick={() => onUpdateSettings({ wifiEnabled: !settings.wifiEnabled })}
-            className={'ph-cc-tile' + (settings.wifiEnabled && !settings.airplaneMode ? ' blue' : '')}
+            className={'ph-cc-tile' + (settings.wifiEnabled && !settings.airplaneMode && wifiNetworkName ? ' blue' : '')}
+            title={wifiNetworkName || 'Нет доступных сетей поблизости'}
           >
             {settings.wifiEnabled && !settings.airplaneMode ? <Wifi width={18} height={18} /> : <WifiOff width={18} height={18} />}
-            <span>Wi-Fi</span>
+            <span>{wifiNetworkName && settings.wifiEnabled && !settings.airplaneMode ? 'Wi-Fi' : settings.wifiEnabled ? 'Поиск' : 'Выкл'}</span>
           </button>
           <button
             type="button"
@@ -983,7 +1485,7 @@ export const PhoneControlCenter: React.FC<{
           </div>
         </div>
 
-        {/* Notifications */}
+        {/* Real World Notifications */}
         <div style={{ fontSize: 11, fontWeight: 600, color: '#a29e93', marginBottom: 6 }}>
           Уведомления
         </div>
@@ -1020,6 +1522,40 @@ export const PhoneControlCenter: React.FC<{
               </div>
             </button>
           )}
+          {activeGpsName && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenGps();
+              }}
+              className="ph-notif-card"
+            >
+              <Navigation width={15} height={15} color="#e0ab45" />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>Навигатор активен</div>
+                <div style={{ fontSize: 11, color: '#a29e93', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeGpsName}</div>
+              </div>
+            </button>
+          )}
+          {typeof lowFuelPct === 'number' && lowFuelPct < 15 && (
+            <div className="ph-notif-card">
+              <Wrench width={15} height={15} color="#f97316" />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: '#fdba74' }}>Мало топлива в авто ({Math.round(lowFuelPct)}%)</div>
+                <div style={{ fontSize: 11, color: '#a29e93' }}>Заправьтесь на АЗС поблизости</div>
+              </div>
+            </div>
+          )}
+          {weatherAlert && (
+            <div className="ph-notif-card">
+              <ShieldAlert width={15} height={15} color="#60a5fa" />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>Метеообстановка</div>
+                <div style={{ fontSize: 11, color: '#a29e93' }}>{weatherAlert}</div>
+              </div>
+            </div>
+          )}
           {batteryLevel < 20 && (
             <div className="ph-notif-card">
               <Bell width={15} height={15} color="#d9745a" />
@@ -1029,7 +1565,7 @@ export const PhoneControlCenter: React.FC<{
               </div>
             </div>
           )}
-          {unreadSms === 0 && !hasTaxiOffer && batteryLevel >= 20 && (
+          {!hasAnyAlert && (
             <div style={{ fontSize: 12, color: '#8f8b81', textAlign: 'center', padding: '10px 0' }}>
               Новых уведомлений нет
             </div>
