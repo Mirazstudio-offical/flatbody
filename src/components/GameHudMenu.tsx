@@ -32,6 +32,7 @@ import { WeatherType } from '../types';
 import { formatTouchUiScale } from '../touchUiScale';
 import { TimeScalePicker, DEFAULT_SLOW_SCALE } from './TimeScaleControl';
 import { GameCalendarState, formatGameDate, formatGameTime, getRussianSeasonName } from '../calendarSystem';
+import { getNewYearHudHint } from '../newYearSystem';
 
 export interface GameHudMenuProps {
   calendar: GameCalendarState;
@@ -168,7 +169,13 @@ export const GameHudMenu: React.FC<GameHudMenuProps> = (p) => {
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
-          <div className="hud-season">{getRussianSeasonName(p.calendar.season)}</div>
+          <div className="hud-season">
+            {getRussianSeasonName(p.calendar.season)}
+            {(() => {
+              const hint = getNewYearHudHint(p.calendar);
+              return hint ? ` · ${hint}` : '';
+            })()}
+          </div>
         </div>
       </div>
 

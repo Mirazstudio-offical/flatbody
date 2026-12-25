@@ -20,7 +20,8 @@ import {
   Sunrise,
   Sunset,
   Moon,
-  Leaf
+  Leaf,
+  Sparkles
 } from 'lucide-react';
 import { WeatherType } from '../types';
 import {
@@ -34,6 +35,7 @@ import {
   MONTH_NAMES_NOMINATIVE,
   isLeapYear
 } from '../calendarSystem';
+import { getNewYearDecorState } from '../newYearSystem';
 import { ModalShell, SkyScrubber, Toggle, Range } from './gameUi';
 
 interface DateTimePickerModalProps {
@@ -66,11 +68,12 @@ const TIME_PRESETS = [
   { label: 'Ночь', h: 0, Icon: Moon }
 ];
 
-const SCENARIOS: { name: string; info: string; y: number; m: number; d: number; h: number; w: WeatherType; Icon: React.ComponentType<{ width?: number; height?: number }> }[] = [
+const SCENARIOS: { name: string; info: string; y: number; m: number; d: number; h: number; min?: number; w: WeatherType; Icon: React.ComponentType<{ width?: number; height?: number }> }[] = [
   { name: 'Зима', info: '15 янв, 12:00, снег', y: 2026, m: 1, d: 15, h: 12, w: 'snow', Icon: Snowflake },
   { name: 'Весна', info: '25 апр, 10:00, ясно', y: 2026, m: 4, d: 25, h: 10, w: 'clear', Icon: Leaf },
   { name: 'Лето', info: '15 июл, 14:00, ясно', y: 2026, m: 7, d: 15, h: 14, w: 'clear', Icon: Sun },
-  { name: 'Осень', info: '8 окт, 10:00, дождь', y: 2026, m: 10, d: 8, h: 10, w: 'rain', Icon: CloudRain }
+  { name: 'Осень', info: '8 окт, 10:00, дождь', y: 2026, m: 10, d: 8, h: 10, w: 'rain', Icon: CloudRain },
+  { name: 'Новый год', info: '31 дек, 23:30, снег', y: 2026, m: 12, d: 31, h: 23, min: 30, w: 'snow', Icon: Sparkles }
 ];
 
 export const DateTimePickerModal: React.FC<DateTimePickerModalProps> = ({
@@ -97,6 +100,7 @@ export const DateTimePickerModal: React.FC<DateTimePickerModalProps> = ({
     [selectedYear, selectedMonth, validatedDay, timeDec]
   );
   const atmosphere = useMemo(() => calculateClimateAtmosphere(previewCalendar, selectedWeather), [previewCalendar, selectedWeather]);
+  const newYearPreview = useMemo(() => getNewYearDecorState(previewCalendar), [previewCalendar]);
   const firstDayOfWeek = useMemo(() => getDayOfWeekNumber(selectedYear, selectedMonth, 1), [selectedYear, selectedMonth]);
 
   const handleApply = () => {
@@ -110,12 +114,12 @@ export const DateTimePickerModal: React.FC<DateTimePickerModalProps> = ({
     setSelectedMinute(total % 60);
   };
 
-  const applyPreset = (year: number, month: number, day: number, hour: number, weather: WeatherType) => {
+  const applyPreset = (year: number, month: number, day: number, hour: number, weather: WeatherType, minute: number = 0) => {
     setSelectedYear(year);
     setSelectedMonth(month);
     setSelectedDay(day);
     setSelectedHour(hour);
-    setSelectedMinute(0);
+    setSelectedMinute(minute);
     setSelectedWeather(weather);
   };
 
@@ -158,6 +162,15 @@ export const DateTimePickerModal: React.FC<DateTimePickerModalProps> = ({
               </div>
               <div className="gu-row2 gu-wrap" style={{ gap: 10, marginTop: 8 }}>
                 <span className="gu-pill on" style={{ height: 28, fontSize: 13 }}>{getRussianSeasonName(previewCalendar.season)}</span>
+                {newYearPreview.phase !== 'none' && (
+                  <span className="gu-pill" style={{ height: 28, fontSize: 13, borderColor: 'rgba(224,171,69,.55)', color: '#f0c264' }}>
+                    <Sparkles width={13} height={13} />
+                    {newYearPreview.labelRu}
+                    {newYearPreview.phase !== 'new_year_night' && newYearPreview.phase !== 'new_year_holidays'
+                      ? ` · ${Math.round(newYearPreview.prepLevel * 100)}%`
+                      : ''}
+                  </span>
+                )}
                 <span className="gu-mut" style={{ fontSize: 14 }}>{getRussianWeatherDescription(selectedWeather, atmosphere.isFreezing)}</span>
               </div>
             </div>
@@ -184,9 +197,9 @@ export const DateTimePickerModal: React.FC<DateTimePickerModalProps> = ({
         {/* scenarios */}
         <div>
           <div className="gu-grp" style={{ marginBottom: 10 }}>Быстрые сценарии</div>
-          <div className="gu-grid gu-g4">
+          <div className="gu-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))' }}>
             {SCENARIOS.map(s => (
-              <button type="button" key={s.name} className="gu-card" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start' }} onClick={() => applyPreset(s.y, s.m, s.d, s.h, s.w)}>
+              <button type="button" key={s.name} className="gu-card" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start' }} onClick={() => applyPreset(s.y, s.m, s.d, s.h, s.w, s.min ?? 0)}>
                 <span className="gu-ico"><s.Icon width={20} height={20} /></span>
                 <div style={{ minWidth: 0 }}>
                   <div className="gu-card-t">{s.name}</div>
