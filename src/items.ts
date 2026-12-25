@@ -13064,7 +13064,6 @@ export function useItemOnPlayer(
     }
     sound.playPhoneChime();
     const phoneTitle = item.phoneAttributes ? `${item.phoneAttributes.brand} ${item.phoneAttributes.modelName}` : item.nameRu;
-    addPlayerNotification(player, `Открыт экран: ${phoneTitle}`, 'heal');
     return { success: true, message: `Открыт экран: ${phoneTitle}`};
   }
 
@@ -14477,7 +14476,6 @@ export function useHandItemOnPlayer(
     }
     sound.playPhoneChime();
     const phoneTitle = item.phoneAttributes ? `${item.phoneAttributes.brand} ${item.phoneAttributes.modelName}` : item.nameRu;
-    addPlayerNotification(player, `Открыт экран: ${phoneTitle}`, 'heal');
     return { success: true, message: `Открыт экран: ${phoneTitle}`};
   }
 
