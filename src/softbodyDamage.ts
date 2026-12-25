@@ -13,14 +13,12 @@ import {
 import {
   getVehicleCabinDimensions,
   isMotorcycle,
-  isRoadMachinery,
   isTractorVehicle,
   isTrailerVehicle
 } from './vehicleArchetypes';
 import { getEngineBayLayout, resolveEngineBlueprint } from './engineBlueprint';
 import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 import { applySoftBodyOccupantTrauma } from './bodySystem';
-import { addPlayerNotification } from './items';
 
 const GRAVITY_MS2 = 9.81;
 const PX_S_TO_MS = PX_S_TO_SPEED_KMH / 3.6;
@@ -1578,39 +1576,21 @@ export function evaluateSoftBodyComponentDamage(
   }
   if (dFan > 0 && coolingFanCrush >= 0.30 && !eng.coolingFanBroken) {
     eng.coolingFanBroken = true;
-    if (isPlayerInvolved && world && (world as any).player && !isRoadMachinery(carType)) {
-      addPlayerNotification((world as any).player, 'Заклинил вентилятор охлаждения радиатора', 'warning');
-    }
   }
 
   // 4. Intercooler & Turbocharger / Supercharger
   if (dIc > 0.003 && (hasFmic || hasTmic)) {
     const icLoss = dIc * 130;
     eng.intercoolerHealth = clamp(finite(eng.intercoolerHealth, 100) - icLoss, 0, 100);
-    if (eng.intercoolerHealth <= 45 && isPlayerInvolved && world && (world as any).player && dIc >= 0.08) {
-      addPlayerNotification((world as any).player, 'Пробит интеркулер / патрубки наддува — потеря давления турбины', 'warning');
-    }
   }
   if (dTurbo > 0.003 && resolvedPowertrain.turboKind !== 'none') {
     const turboLoss = dTurbo * 124;
     eng.turboHealth = clamp(finite(eng.turboHealth, 100) - turboLoss, 0, 100);
-    if (eng.turboHealth <= 35 && isPlayerInvolved && world && (world as any).player && dTurbo >= 0.08) {
-      addPlayerNotification(
-        (world as any).player,
-        resolvedPowertrain.turboKind === 'supercharger'
-          ? 'Повреждён приводной компрессор (Supercharger)'
-          : 'Повреждена турбина (улитка наддува)',
-        'warning'
-      );
-    }
   }
 
   // 5. Alternator & Serpentine Belt
   if (dAlt > 0 && alternatorCrush >= 0.32 && eng.alternatorWorking !== false) {
     eng.alternatorWorking = false;
-    if (isPlayerInvolved && world && (world as any).player) {
-      addPlayerNotification((world as any).player, 'Оборван приводной ремень / повреждён генератор', 'warning');
-    }
   }
 
   // 6. 12V Battery & Terminals
@@ -1620,9 +1600,6 @@ export function evaluateSoftBodyComponentDamage(
     }
     if (batteryCrush >= 0.28 && eng.batteryPosConnected !== false) {
       eng.batteryPosConnected = false;
-      if (isPlayerInvolved && world && (world as any).player) {
-        addPlayerNotification((world as any).player, 'От удара в отсек слетела плюсовая клемма (+) АКБ', 'warning');
-      }
     }
     if (batteryCrush >= 0.42 && eng.batteryNegConnected !== false) {
       eng.batteryNegConnected = false;
@@ -1639,18 +1616,12 @@ export function evaluateSoftBodyComponentDamage(
   // 7. Airbox / Cold-air intake & ECU
   if (dAir > 0 && airIntakeCrush >= 0.34 && !eng.airIntakeDamaged) {
     eng.airIntakeDamaged = true;
-    if (isPlayerInvolved && world && (world as any).player) {
-      addPlayerNotification((world as any).player, 'Смят корпус воздушного фильтра / тракт впуска', 'warning');
-    }
   }
   if (dEcu > 0 && ecuCrush >= 0.42 && !eng.ecuDamaged) {
     eng.ecuDamaged = true;
     if (ecuCrush >= 0.65) {
       eng.engineRunning = false;
       eng.engineRPM = 0;
-    }
-    if (isPlayerInvolved && world && (world as any).player) {
-      addPlayerNotification((world as any).player, 'Повреждён блок ЭБУ / проводка под капотом (аварийный режим)', 'warning');
     }
   }
 
@@ -1659,9 +1630,6 @@ export function evaluateSoftBodyComponentDamage(
     eng.gboReducerDamaged = true;
     if (fuel && fuel.gboActive !== false) {
       fuel.gboActive = false;
-    }
-    if (isPlayerInvolved && world && (world as any).player) {
-      addPlayerNotification((world as any).player, 'Повреждён газовый редуктор ГБО — питание переключено на бензин', 'warning');
     }
   }
 
@@ -1697,13 +1665,6 @@ export function evaluateSoftBodyComponentDamage(
       dmg.underHoodSteam = 'geyser';
       dmg.underHoodSmoke = 'oil_gray_wiring_black';
       dmg.engineSmoking = true;
-      if (isPlayerInvolved && world && (world as any).player) {
-        addPlayerNotification(
-          (world as any).player,
-          'Критическое смятие моторного отсека: разрыв топливной рампы и возгорание под капотом',
-          'warning'
-        );
-      }
     } else if (isPlayerInvolved && engineCrush >= 0.68 && Math.random() < 0.14) {
       dmg.fireOrigin = 'front';
       dmg.underHoodSmolder = true;
@@ -1712,13 +1673,6 @@ export function evaluateSoftBodyComponentDamage(
       dmg.fireProgress = 0;
       dmg.fireIntensity = 0;
       dmg.underHoodSmoke = 'oil_gray_wiring_black';
-      if (world && (world as any).player) {
-        addPlayerNotification(
-          (world as any).player,
-          'Из-под капота повалил едкий дым: повреждена топливная рампа, начинается тление',
-          'warning'
-        );
-      }
     }
   }
 
@@ -1760,13 +1714,6 @@ export function evaluateSoftBodyComponentDamage(
             onFire: true,
             fireIntensity: 0.85
           } as any);
-        }
-        if (isPlayerInvolved && world && (world as any).player) {
-          addPlayerNotification(
-            (world as any).player,
-            'Пробит и воспламенился топливный бак: огонь под днищем автомобиля',
-            'warning'
-          );
         }
       }
     }

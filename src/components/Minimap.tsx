@@ -41,7 +41,7 @@ const tap = (fn: () => void) => ({
 export const Minimap: React.FC<MinimapProps> = React.memo(({
   worldRef, playerRef, cameraRef, streetName, paused = false, onOpenMap, onCameraZoomIn, onCameraZoomOut, frameTimeRef
 }) => {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [range, setRange] = useState(RANGE_DEFAULT);
   const rangeRef = useRef(range);
   rangeRef.current = range;

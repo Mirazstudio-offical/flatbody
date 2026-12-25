@@ -4321,16 +4321,6 @@ export function updateAITraffic(
           car.routeWaypoints = buildSmoothArcLengthPolyline(rawDispatchRoute, 12);
           car.targetWaypointIndex = Math.min(car.routeWaypoints.length - 1, 1);
           car.aiState = 'driving';
-          
-          if (player) {
-            if (!player.notifications) player.notifications = [];
-            player.notifications.push({
-              id: 'passing_fire_spotted_'+ Date.now(),
-              text: 'Проезжающая мимо пожарная машина заметила огонь и поспешила на помощь!',
-              color: '#ef4444',
-              timer: 4.5
-            });
-          }
         }
       }
     }
@@ -4433,16 +4423,6 @@ export function updateAITraffic(
             (firefighter as any).targetFireY = targetFireY;
 
             world.pedestrians.push(firefighter);
-          }
-
-          if (player) {
-            if (!player.notifications) player.notifications = [];
-            player.notifications.push({
-              id: 'firefighters_arrived_'+ Date.now(),
-              text: 'Пожарный расчет прибыл на место пожара!',
-              color: '#10b981',
-              timer: 3.5
-            });
           }
         }
       }
@@ -8342,15 +8322,6 @@ export function dispatchFireEngine(world: GameWorld, targetPos: Vector2D, fireX:
     console.error(e);
   }
 
-  if (player) {
-    if (!player.notifications) player.notifications = [];
-    player.notifications.push({
-      id: 'fire_dispatch_' + Date.now(),
-      text: 'Очевидец сообщил о пожаре! Пожарная машина выехала.',
-      color: '#ef4444',
-      timer: 5.0
-    });
-  }
   return true;
 }
 

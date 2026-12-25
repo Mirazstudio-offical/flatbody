@@ -428,7 +428,6 @@ export function applyAmmoniaSpirit(player: Player): boolean {
   }
   player.needs.energy = Math.min(100, (player.needs.energy || 50) + 15);
   sound.playAlert();
-  addPlayerNotification(player, `Резкий вдох нашатырного спирта! Чувства мгновенно прояснились, обморок снят!`, 'heal');
   return true;
 }
 
@@ -445,7 +444,6 @@ export function applyBalmStar(player: Player): boolean {
     player.bodyState.panicLevel = Math.max(0, (player.bodyState.panicLevel || 0) - 25);
   }
   sound.playUseItem();
-  addPlayerNotification(player, `Бальзам "Звёздочка"нанесен на виски и грудь: эфирные масла снимают головную боль, тошноту и сонливость.`, 'heal');
   return true;
 }
 
@@ -456,7 +454,6 @@ export function applyActivatedCharcoal(player: Player): boolean {
   player.needs.nausea = 0;
   player.needs.health = Math.min(100, (player.needs.health || 0) + 10);
   sound.playEat();
-  addPlayerNotification(player, `Активированный уголь сорбирует токсины: тяжесть в животе и тошнота полностью прошли.`, 'heal');
   return true;
 }
 
@@ -469,7 +466,6 @@ export function applyValerianDrops(player: Player): boolean {
   player.bodyState.panicLevel = 0;
   player.bodyState.heartRate = Math.max(65, (player.bodyState.heartRate || 80) - 20);
   sound.playDrink();
-  addPlayerNotification(player, `Капли валерианы приняты: сердцебиение замедлилось, паническая атака и тревога отступили.`, 'heal');
   return true;
 }
 
@@ -587,7 +583,7 @@ export function applyMedkit(player: Player): boolean {
   player.bodyState.temperature = 36.6;
   player.bodyState.wetness = Math.max(0, player.bodyState.wetness - 30);
   sound.playUseItem();
-  addPlayerNotification(player, `Аптечка применена: раны перевязаны, внутреннее кровотечение стабилизировано гемостатиком, введён анальгетик.`, 'heal');
+  addPlayerNotification(player, 'Аптечка применена', 'heal');
   return true;
 }
 
@@ -608,7 +604,6 @@ export function updateMedicineSystem(player: Player, dt: number) {
       if (med.timer >= med.absorptionDuration) {
         med.phase = 'peak';
         med.timer = 0;
-        addPlayerNotification(player, `${med.nameRu}: наступает активная фаза действия. Боль отступает.`, 'heal');
       }
     } else if (med.phase === 'peak') {
       if (med.timer >= med.peakDuration) {
@@ -619,12 +614,10 @@ export function updateMedicineSystem(player: Player, dt: number) {
       if (med.timer >= med.actionDuration) {
         med.phase = 'decay';
         med.timer = 0;
-        addPlayerNotification(player, `Действие ${med.nameRu} начинает постепенно ослабевать...`, 'info');
       }
     } else if (med.phase === 'decay') {
       if (med.timer >= med.decayDuration) {
         meds.splice(i, 1);
-        addPlayerNotification(player, `Действие ${med.nameRu} полностью завершилось.`, 'warning');
         continue;
       }
     }

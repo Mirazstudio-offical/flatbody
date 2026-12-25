@@ -5255,10 +5255,6 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
   if (isDiesel && eng.engineRunning && !eng.isDieselRunaway && !eng.isSeized) {
     if (eng.oilLevel > 105 || (eng.engineHealth < 25 && eng.oilLevel > 20 && Math.random() < 0.2 * dt)) {
       eng.isDieselRunaway = true;
-      const wPlayer = (world as any).player;
-      if (wPlayer && (wPlayer.currentVehicleId === car.id || Math.hypot(car.x - wPlayer.x, car.y - wPlayer.y) < 250)) {
-        addPlayerNotification(wPlayer, 'ДИЗЕЛЬ ПОШЁЛ В РАЗНОС! Двигатель работает на моторном масле!', 'warning');
-      }
     }
   }
 
@@ -5455,11 +5451,10 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         }
       }
 
-      // Notification & Tinnitus Sound
+      // Tinnitus Sound
       const wPlayer = (world as any).player;
       if (wPlayer && (wPlayer.currentVehicleId === car.id || Math.hypot(car.x - wPlayer.x, car.y - wPlayer.y) < 320)) {
         sound.playTinnitus(2.5);
-        addPlayerNotification(wPlayer, 'КАТАСТРОФИЧЕСКИЙ ВЗРЫВ! Двигатель пошёл в разнос и разорвался! Шатуны и обломки блока разметало вокруг!', 'warning');
       }
     }
   }
@@ -6110,9 +6105,6 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
           dmg.fuelTankBurntThrough = true;
           fuel.tankPunctured = true;
           dmg.rearGlassCracked = true;
-          if (car.isPlayerControlled && (world as any).player) {
-            addPlayerNotification((world as any).player, 'БЕНЗОБАК ПОЛНОСТЬЮ ПРОГОРЕЛ! Горящий бензин заливает асфальт под машиной, лопнуло заднее стекло!', 'warning');
-          }
         }
         const p2 = (t - 20.0) / 40.0;
         dmg.fireProgress = 0.25 + p2 * 0.30; // 0.25 to 0.55
@@ -6124,9 +6116,6 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
 
         if (t > 42.0 && !dmg.cabinFire) {
           dmg.cabinFire = true;
-          if (car.isPlayerControlled && (world as any).player) {
-            addPlayerNotification((world as any).player, 'ОГОНЬ ПРОРВАЛСЯ В САЛОН ЧЕРЕЗ ЗАДНИЕ СИДЕНЬЯ! СРОЧНО ПОКИДАЙТЕ МАШИНУ!', 'warning');
-          }
         }
       } else if (t < 135.0) {
         // ЭТАП 3: Полномасштабный пожар всего кузова (60–135 сек)
@@ -6190,9 +6179,6 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         if (!dmg.engineFire) {
           dmg.engineFire = true;
           dmg.underHoodSmolder = false;
-          if (car.isPlayerControlled && (world as any).player) {
-            addPlayerNotification((world as any).player, 'В моторном отсеке разгорелось открытое пламя! Токсичный дым проникает в салон!', 'warning');
-          }
         }
         const p2 = (t - 15.0) / 33.0;
         dmg.fireProgress = 0.15 + p2 * 0.30; // 0.15 to 0.45
@@ -6215,18 +6201,12 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
           dmg.cabinFire = true;
           dmg.windshieldCracked = true;
           dmg.hoodBuckled = true;
-          if (car.isPlayerControlled && (world as any).player) {
-            addPlayerNotification((world as any).player, 'ОГОНЬ ПРОРВАЛ МОТОРНЫЙ ЩИТ И ВОРВАЛСЯ В САЛОН! ТОРПЕДА ПЛАВИТСЯ!', 'warning');
-          }
         }
         // На 65-й секунде огонь доходит по топливопроводу до бака, бак прогорает
         if (t > 65.0 && !dmg.fuelTankBurntThrough) {
           dmg.fuelTankBurntThrough = true;
           dmg.fuelTankFire = true;
           fuel.tankPunctured = true;
-          if (car.isPlayerControlled && (world as any).player) {
-            addPlayerNotification((world as any).player, 'ОГОНЬ ДОБРАЛСЯ ДО БЕНЗОБАКА! Горящее топливо разливается под днищем!', 'warning');
-          }
         }
         const p3 = (t - 48.0) / 47.0;
         dmg.fireProgress = 0.45 + p3 * 0.35; // 0.45 to 0.80
@@ -6311,9 +6291,6 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
         dmg.fireTimer = 0;
         dmg.engineSmoking = true;
         car.externalHeatTimer = 0;
-        if (car.isPlayerControlled && (world as any).player) {
-          addPlayerNotification((world as any).player, 'Машина задымилась и загорелась от длительного непрерывного жара соседнего факела огня!', 'warning');
-        }
       }
     } else if (car.externalHeatTimer && car.externalHeatTimer > 0) {
       car.externalHeatTimer = Math.max(0, car.externalHeatTimer - 0.5 * dt);
@@ -6920,7 +6897,6 @@ export function updatePlayerPedestrianPhysics(
           player.currentVehicleId = null;
         }
         sound.playGroan();
-        addPlayerNotification(player, `Вы потеряли сознание от невыносимого болевого шока сломанных ног! Вызывается Бригада Скорой Помощи...`, 'warning');
       }
     }
   }
@@ -7409,16 +7385,6 @@ export function updatePlayerPedestrianPhysics(
             if (!player.isInvincible && !player.isCleanMode) {
               distributeImpactDamage(player, impactForce, impactAngle, true);
               sound.playHurt();
-
-              if (impactSpeedKmh < 20) {
-                addPlayerNotification(player, `Легкий толчок бампером (${impactSpeedKmh} км/ч). Ссадины и легкие ушибы.`, 'info');
-              } else if (impactSpeedKmh < 40) {
-                addPlayerNotification(player, `Сбит автомобилем на скорости ${impactSpeedKmh} км/ч! Ушибы!`, 'warning');
-              } else if (impactSpeedKmh < 70) {
-                addPlayerNotification(player, `Тяжелое столкновение (${impactSpeedKmh} км/ч)! Перелом кости!`, 'warning');
-              } else {
-                addPlayerNotification(player, `Критический наезд на высокой скорости (${impactSpeedKmh} км/ч)!`, 'warning');
-              }
             }
           }
         }
@@ -8307,10 +8273,6 @@ export function updatePlayerNeedsAndVitals(
         }
       }
     }
-
-    if (bs.wetness >= 70 && Math.random() < 0.04 * dt) {
-      addPlayerNotification(player, 'Одежда промокла до нитки! Ледяная влажная ткань холодит кожу, начинается озноб.', 'warning');
-    }
   }
 
   // 1.5 Indoor heating radiators, convector stoves & radiant sources
@@ -8465,7 +8427,6 @@ export function updatePlayerNeedsAndVitals(
         player.isFainting = true;
         player.faintTimer = 16;
         sound.playGroan();
-        addPlayerNotification(player, `ВЫ ПОТЕРЯЛИ СОЗНАНИЕ ОТ ТЯЖЕЛОЙ ГИПОТЕРМИИ (${bs.temperature.toFixed(1)}°C)! Срочно требуется тепло!`, 'warning');
       }
     }
   } else if (!player.isInvincible && !player.isCleanMode && (ambientTemp >= 38.0 || (player.isInVehicle && (curVehicle?.cabinSmoke ?? 0) > 0))) {
@@ -8510,7 +8471,6 @@ export function updatePlayerNeedsAndVitals(
       player.isFainting = true;
       player.faintTimer = 18;
       sound.playGroan();
-      addPlayerNotification(player, `ВЫ ПОТЕРЯЛИ СОЗНАНИЕ! Острая гипоксия и отравление угарным газом (${Math.round(co)}% CO)!`, 'warning');
     }
 
     // 2. THERMAL BURNS & CABIN HEAT (3 Realistic Tiers)
@@ -8623,37 +8583,11 @@ export function updatePlayerNeedsAndVitals(
         player.currentVehicleId = null;
       }
       sound.playGroan();
-      addPlayerNotification(player, `ВЫ ПОТЕРЯЛИ СОЗНАНИЕ ОТ ОГНЯ И ОБЖИГАЮЩЕГО ЖАРА! Вызывается МЧС и Скорая Помощь...`, 'warning');
     }
 
     // Fire audio synthesis & groans
     const hasAudibleFire = isVehicleFireActive || ambientTemp > 65;
     sound.updateEngineFireSound(hasAudibleFire, Math.min(1.0, 0.3 + fireProgress * 0.7), 'cabin');
-
-    // Russian warnings
-    if (!player.notifications) player.notifications = [];
-    const now = Date.now();
-    const lastFireNotif = (player as any)._lastFireNotifTime || 0;
-    if (now - lastFireNotif > 3500) {
-      (player as any)._lastFireNotifTime = now;
-      if (player.isInVehicle) {
-        if (curVehicle?.damage?.cabinFire || ambientTemp > 180) {
-          addPlayerNotification(player, `СРОЧНО ВЫБИРАЙТЕСЬ! САЛОН В ОГНЕ (${Math.round(ambientTemp)}°C)! ОБЖИГАЮЩИЙ АД!`, 'warning');
-        } else if (curVehicle?.damage?.fuelTankFire) {
-          addPlayerNotification(player, `ГОРИТ БЕНЗОБАК И ДНИЩЕ СЗАДИ (${Math.round(ambientTemp)}°C)! Вытекающий бензин полыхает под машиной!`, 'warning');
-        } else if (curVehicle?.damage?.engineFire || ambientTemp > 75) {
-          addPlayerNotification(player, `ОГОНЬ ПОД КАПОТОМ (${Math.round(ambientTemp)}°C)! Токсичный угарный газ заполняет салон!`, 'warning');
-        } else if (curVehicle?.damage?.underHoodSmolder) {
-          addPlayerNotification(player, `Под капотом тлеет проводка! Запах гари и серый дым из дефлекторов!`, 'warning');
-        }
-      } else {
-        if (ambientTemp > 110) {
-          addPlayerNotification(player, `ВЫ ГОРИТЕ! ВЫ НАСТУПИЛИ В ГОРЯЩУЮ ЛУЖУ ИЛИ СТОИТЕ В ОГНЕ (${Math.round(ambientTemp)}°C)! СРОЧНО БЕГИТЕ!`, 'warning');
-        } else {
-          addPlayerNotification(player, `Рядом полыхает огонь (${Math.round(ambientTemp)}°C)! Жар от горящего бензина или масла обжигает лицо!`, 'warning');
-        }
-      }
-    }
   } else if (bs.temperature < 36.6) {
     // Rewarming condition: only if clothes are dry (wetness < 20%) OR we are near a heat source / radiator / fire / ambient > 28°C!
     if (bs.wetness < 20 || isNearRadiator || ambientTemp > 28.0) {
@@ -8703,18 +8637,6 @@ export function updatePlayerNeedsAndVitals(
     if (bs.shiverTimer <= 0) {
       sound.playShiver();
       bs.shiverTimer = 6 + Math.random() * 8;
-      if (curVehicle && (curVehicle.heaterTemp ?? outsideTemp) < 15) {
-        if (!player.notifications) player.notifications = [];
-        const hasColdNotif = player.notifications.some(n => n.id.startsWith('cold_car_'));
-        if (!hasColdNotif) {
-          player.notifications.push({
-            id: 'cold_car_'+ Date.now(),
-            text: `В салоне машины холодно (${Math.round(curVehicle.heaterTemp ?? outsideTemp)}°C)! Заведите мотор и включите печку.`,
-            type: 'warning',
-            timer: 3.5
-          });
-        }
-      }
     }
   }
 
@@ -8941,12 +8863,6 @@ export function updatePlayerNeedsAndVitals(
         player.needs.sleepiness = Math.max(65, player.needs.sleepiness - 25);
         player.needs.energy = Math.min(50, player.needs.energy + 25);
         player.consecutiveWakeHours = Math.max(14.0, player.consecutiveWakeHours - 10.0);
-
-        addPlayerNotification(
-          player,
-          'ВЫ ОТКЛЮЧИЛИСЬ ОТ КРИТИЧЕСКОГО НЕДОСЫПА! Организм взял паузу на микросон.',
-          'warning'
-        );
       }
     }
   }
@@ -9018,7 +8934,6 @@ export function updatePlayerNeedsAndVitals(
       player.currentVehicleId = null;
     }
     sound.playGroan();
-    addPlayerNotification(player, 'Критическое состояние! Вы теряете сознание...', 'warning');
   }
 
   // 6. Update Notification timers
@@ -11755,7 +11670,7 @@ export function updateVehiclePhysics(
               const shiftLocked = eng.autoGearMode === 'P' && !input.backward && !input.handbrake;
               if (shiftLocked) {
                 if (player && player.currentVehicleId === vehicle.id) {
-                  addPlayerNotification(player, 'Чтобы выйти из P, удерживайте тормоз', 'info');
+                  sound.playGearJammed();
                 }
               } else if (eng.autoGearMode === 'P') eng.autoGearMode = 'R';
               else if (eng.autoGearMode === 'R') eng.autoGearMode = 'N';
@@ -11793,16 +11708,10 @@ export function updateVehiclePhysics(
                 sound.playParkingPawlRatchet(Math.min(1, Math.abs(vehicle.speed) / 60));
                 vehicle.speed *= 0.15; // violent jerk / parking pawl snap
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
-                if (player && player.currentVehicleId === vehicle.id) {
-                  addPlayerNotification(player, 'СРЕЗАН ФИКСАТОР ПАРКИНГА (PARKING PAWL)! Переключение в "P"на ходу!', 'warning');
-                }
               } else if (oldMode === 'N'&& eng.autoGearMode === 'R'&& Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > REVERSE_DAMAGE_KMH) {
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 35);
                 sound.playGearGrind(0.9, 0.42);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
-                if (player && player.currentVehicleId === vehicle.id) {
-                  addPlayerNotification(player, 'УДАР ПО АКПП! Включение задней передачи "R"на ходу!', 'warning');
-                }
               }
             }
           }
@@ -11911,9 +11820,6 @@ export function updateVehiclePhysics(
           if (eng.transmissionHealth <= 20) {
             eng.transmissionJammed = true;
           }
-          if (Math.random() < 0.08 * dt && player && player.currentVehicleId === vehicle.id) {
-            addPlayerNotification(player, `ПЕРЕГРЕВ АКПП (ATF ${Math.round(eng.transmissionTemp)}°C)! Закипание гидравлического масла, пробуксовка гидротрансформатора!`, 'warning');
-          }
         }
       } else {
         // Cool down towards ambient when engine is off
@@ -11930,9 +11836,6 @@ export function updateVehiclePhysics(
             sound.playGearJammed();
             input.shiftUp = false;
             input.shiftDown = false;
-            if (player && player.currentVehicleId === vehicle.id) {
-              addPlayerNotification(player, 'КОРОБКА ПЕРЕДАЧ ЗАБЛОКИРОВАНА! Требуется ремонт в PIT-STOP.', 'warning');
-            }
           }
         } else {
           // --- REALISTIC CLUTCHLESS SHIFTING & GEAR GRINDING (Скрежет шестерен при переключении без сцепления) ---
@@ -11947,9 +11850,9 @@ export function updateVehiclePhysics(
           const forwardPx = vehicle.speed;
           const overRevs = (gear: number): boolean =>
             assistGuards && gear > 0 && forwardPx > getManualGearMaxSpeedPx(vehicle, eng, gear);
-          const refuseShift = (text: string): void => {
+          const refuseShift = (_text: string): void => {
             if (eng.gearGrindTimer <= 0 && player && player.currentVehicleId === vehicle.id) {
-              addPlayerNotification(player, text, 'info');
+              sound.playGearJammed();
               eng.gearGrindTimer = 2.0;
             }
           };
@@ -11969,10 +11872,7 @@ export function updateVehiclePhysics(
                 sound.playGearGrind(0.75, 0.36);
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 8);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
-                if (eng.gearGrindTimer <= 0 && player && player.currentVehicleId === vehicle.id) {
-                  addPlayerNotification(player, 'ГРУБЫЙ СКРЕЖЕТ ШЕСТЕРЕН КПП! Попытка переключения передачи без выжима сцепления!', 'warning');
-                  eng.gearGrindTimer = 2.0;
-                }
+                eng.gearGrindTimer = 2.0;
                 // Metal sparks from bellhousing / gearbox
                 const cosA = Math.cos(vehicle.angle);
                 const sinA = Math.sin(vehicle.angle);
@@ -12014,10 +11914,7 @@ export function updateVehiclePhysics(
                 sound.playGearGrind(0.75, 0.36);
                 eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 8);
                 if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
-                if (eng.gearGrindTimer <= 0 && player && player.currentVehicleId === vehicle.id) {
-                  addPlayerNotification(player, 'ГРУБЫЙ СКРЕЖЕТ ШЕСТЕРЕН КПП! Сброс передачи без выжима сцепления!', 'warning');
-                  eng.gearGrindTimer = 2.0;
-                }
+                eng.gearGrindTimer = 2.0;
                 eng.shiftCooldown = 0.60;
               } else {
                 const fromGear = eng.currentGear;
@@ -12041,9 +11938,6 @@ export function updateVehiclePhysics(
                   vehicle.speed *= 0.3; // sudden violent deceleration
                   if (eng.transmissionHealth <= 20) {
                     eng.transmissionJammed = true;
-                  }
-                  if (player && player.currentVehicleId === vehicle.id) {
-                    addPlayerNotification(player, 'ТЯЖЕЛЫЙ СКРЕЖЕТ В КПП! Задняя передача включена во время движения!', 'warning');
                   }
                 }
                 if (eng.currentGear === -1) eng.shiftCooldown = 0.45;
@@ -12166,8 +12060,7 @@ export function updateVehiclePhysics(
               });
             }
 
-            if (eng.clutchSmokeTimer <= 0 && player && player.currentVehicleId === vehicle.id) {
-              addPlayerNotification(player, `ГОРИТ СЦЕПЛЕНИЕ (${Math.round(eng.clutchTemperature)}°C)! Запах гари и белый дым из-под днища! Сбросьте газ!`, 'warning');
+            if (eng.clutchSmokeTimer <= 0) {
               eng.clutchSmokeTimer = 3.5;
             }
 
@@ -12188,7 +12081,6 @@ export function updateVehiclePhysics(
         if (eng.engineRunning && !eng.isDieselRunaway && !isMachinery && !modelsClutch) {
           let hasStalled = false;
           let stallImpulse = 0;
-          let stallReason = '';
           const isTractor = vehicle.type?.startsWith('tractor_');
           const isHeavyTruckOrBus = vehicle.type?.startsWith('truck_') || vehicle.type === 'bus'|| vehicle.type === 'bus_minibus';
           const isDieselEngine = fuel?.fuelType === 'diesel'|| isTractor || isHeavyTruckOrBus || vehicle.type === 'pickup_heavy'|| vehicle.type === 'delivery_truck'|| vehicle.type === 'van_camper';
@@ -12199,7 +12091,6 @@ export function updateVehiclePhysics(
           if (eng.currentGear !== 0 && eng.clutchPedal > 0.60 && Math.abs(vehicle.speed) < 3.5 && throttle < 0.12) {
             hasStalled = true;
             stallImpulse = 3.8;
-            stallReason = 'Двигатель заглох! На МКПП нельзя стоять на передаче без газа. Переключитесь на нейтраль [N]!';
           }
           // 2. High gear lugging at low speed or under heavy towing load
           const isTowingHeavy = !!vehicle.trailerId;
@@ -12212,16 +12103,12 @@ export function updateVehiclePhysics(
           if (eng.currentGear > maxAllowedGearForLowSpeed && eng.clutchPedal > 0.60 && Math.abs(vehicle.speed) < maxLuggingSpeed && (throttle < 0.20 || eng.engineRPM <= idleRPM * 0.85)) {
             hasStalled = true;
             stallImpulse = 2.4;
-            stallReason = isTowingHeavy 
-              ? 'Двигатель заглох от перегрузки! При буксировке тяжелого прицепа/цистерны трогайтесь только с 1-й или 2-й передачи!' 
-              : 'Двигатель заглох от перегрузки на высокой передаче при низкой скорости!';
           }
           // 3. Hard braking to dead stop in gear with clutch engaged
           else if (eng.currentGear !== 0 && eng.clutchPedal > 0.60 && Math.abs(vehicle.speed) < 4.5 && brake > 0 && throttle < 0.10) {
             hasStalled = true;
             vehicle.speed = 0;
             stallImpulse = 2.0;
-            stallReason = 'Двигатель заглох при торможении до остановки на передаче! Включайте нейтраль [N].';
           }
 
           if (hasStalled) {
@@ -12236,9 +12123,6 @@ export function updateVehiclePhysics(
               vehicle.vy = Math.sin(vehicle.angle) * vehicle.speed;
             }
             sound.playEngineStall();
-            if (player && player.currentVehicleId === vehicle.id) {
-              addPlayerNotification(player, stallReason, 'warning');
-            }
           }
         }
       }
@@ -12343,19 +12227,12 @@ export function updateVehiclePhysics(
 
         // Stalling runaway engine by heavy braking in gear
         if (eng.isDieselRunaway && eng.currentGear !== 0 && brake > 0.70 && Math.abs(vehicle.speed) < 3.0) {
-          if (eng.transmissionType === 'AUTO') {
-            if (player && player.currentVehicleId === vehicle.id && Math.random() < 0.5 * dt) {
-              addPlayerNotification(player, 'На АКПП тормоз не глушит разнос! Перекройте воздух ветошью под капотом!', 'warning');
-            }
-          } else {
+          if (eng.transmissionType !== 'AUTO') {
             eng.isDieselRunaway = false;
             eng.engineRunning = false;
             eng.engineRPM = 0;
             eng.isStalled = true;
             sound.playEngineStall();
-            if (player && player.currentVehicleId === vehicle.id) {
-              addPlayerNotification(player, 'Дизельный разнос успешно остановлен торможением на передаче!', 'heal');
-            }
           }
         }
 
@@ -12386,11 +12263,6 @@ export function updateVehiclePhysics(
             vehicle.vx = Math.cos(vehicle.angle) * vehicle.speed;
             vehicle.vy = Math.sin(vehicle.angle) * vehicle.speed;
             sound.playEngineStall();
-            if (player && player.currentVehicleId === vehicle.id) {
-              addPlayerNotification(player, lugging
-                ? 'Двигатель заглох от перегрузки на высокой передаче. Трогайтесь с низкой'
-                : 'Двигатель заглох на передаче. Перед остановкой включайте нейтраль [N]', 'warning');
-            }
           }
         } else if (eng.currentGear !== 0 && eng.hasTorqueConverter && eng.transmissionType === 'AUTO' && !isMachineryVeh && !eng.isDieselRunaway
             && !!(vehicle.isPlayerControlled || (player && (player.currentVehicleId === vehicle.id || player.currentVehicleId === vehicle.id)))) {
@@ -12557,9 +12429,6 @@ export function updateVehiclePhysics(
             // A healthy engine survives the limiter for minutes: slow wear, coolant damage comes from the thermal model
             if (eng.revLimiterTimer > LIMITER_WEAR_AFTER_SEC) {
               eng.engineHealth = Math.max(0, (eng.engineHealth ?? 100) - LIMITER_WEAR_PER_SEC * dt);
-              if (prevTimer <= LIMITER_WEAR_AFTER_SEC && player && player.currentVehicleId === vehicle.id) {
-                addPlayerNotification(player, 'Долгая работа в отсечке изнашивает двигатель', 'warning');
-              }
               if (Math.random() < 0.3) {
                 world.particles.push({
                   x: vehicle.x, y: vehicle.y,
@@ -12728,9 +12597,6 @@ export function updateVehiclePhysics(
               }
               if (Math.random() < 0.2 * dt) {
                 sound.playGearGrind(1.0, 0.45);
-                if (player && player.currentVehicleId === vehicle.id) {
-                  addPlayerNotification(player, 'МЕХАНИЧЕСКИЙ ПЕРЕКРУТ (MONEY SHIFT)! Опасный сброс передачи на высокой скорости!', 'warning');
-                }
               }
             }
           }
@@ -14696,18 +14562,6 @@ export function updateVehiclePhysics(
             type: 'water_spray'
           });
         }
-
-        if (player && (player.currentVehicleId === vehicle.id || (player as any).vehicleId === vehicle.id)) {
-          if (!player.notifications || !player.notifications.some(n => n.id.startsWith('water_choke'))) {
-            if (!player.notifications) player.notifications = [];
-            player.notifications.push({
-              id: 'water_choke_' + Date.now(),
-              text: 'Внимание! Вода захлестывает воздухозаборник — двигатель захлебывается и троит!',
-              color: '#f59e0b',
-              timer: 2.5
-            });
-          }
-        }
       }
 
       // 2. Definitive Hydrolock Phase (>= 95% water in cylinders)
@@ -14740,16 +14594,6 @@ export function updateVehiclePhysics(
               type: 'water_spray'
             });
           }
-        }
-
-        if (player && (player.currentVehicleId === vehicle.id || (player as any).vehicleId === vehicle.id)) {
-          if (!player.notifications) player.notifications = [];
-          player.notifications.push({
-            id: 'hydrolock_' + Date.now(),
-            text: 'ГИДРОУДАР! Вода заполнила цилиндры — поршни уперлись в несжимаемую жидкость, коленвал заклинило!',
-            color: '#ef4444',
-            timer: 5.0
-          });
         }
       }
     } else if (!eng.engineRunning && !eng.hydrolocked && frontWaterDepth > intakeHeight + 0.12) {
@@ -15550,9 +15394,6 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
                   car.damage.fireProgress = 0.2;
                   car.damage.fireIntensity = 0.7;
                   car.damage.groundPuddleIgnited = true;
-                  if (car.isPlayerControlled) {
-                    addPlayerNotification(player, `Горящая лужа топлива подожгла бак машины сзади!`, 'warning');
-                  }
                 }
               } else {
                 (car.damage as any).tankFireExposureTimer = Math.max(0, ((car.damage as any).tankFireExposureTimer || 0) - dt * 2.0);
@@ -18057,18 +17898,12 @@ export function updateTowingRopesPhysics(world: GameWorld, dt: number, player: P
               eng.engineRunning = false;
               eng.isStalled = true;
               sound.playEngineStall(sound.vehicleSoundCoords(towingCar.x, towingCar.y, towingCar));
-              if (player && player.vehicleId === towingCar.id) {
-                addPlayerNotification(player, 'Двигатель заглох от резкого рывка троса! Начинайте буксировку плавно с 1-й передачи.', 'warning');
-              }
             }
           }
 
           // Extreme shock load snapping check (> 45 px/s relative speed with heavy total mass)
           if (relSpeed > 45 && totalMass > 3600 && Math.random() < 0.4) {
             sound.playRopeSnap(sound.vehicleSoundCoords((ax + bx) * 0.5, (ay + by) * 0.5, vehA, vehB));
-            if (player && (player.vehicleId === vehA.id || player.vehicleId === vehB.id || Math.hypot(player.x - ax, player.y - ay) < 400)) {
-              addPlayerNotification(player, 'Буксировочный трос лопнул от критического динамического рывка!', 'warning');
-            }
             continue; // Break rope
           }
         } else if (tensionVal > 0.6 && rope.groanCooldown <= 0) {
@@ -18213,10 +18048,6 @@ export function updateTowingRopesPhysics(world: GameWorld, dt: number, player: P
                     maxLife: 0.65 + Math.random() * 0.4,
                     type: 'engine_smoke'
                   } as any);
-                }
-
-                if (player && (player.vehicleId === towedCar.id || player.vehicleId === towingCar.id)) {
-                  addPlayerNotification(player, 'Двигатель успешно запущен с буксира (с толкача)!', 'heal');
                 }
               }
             }

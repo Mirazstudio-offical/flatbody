@@ -434,8 +434,6 @@ export function insertNozzleIntoVehicle(
       player.lastNozzleForceId = undefined;
       
       if (isLpgNozzle) {
-        addPlayerNotification(player, "Вы насильно вставили пистолет LPG в обычную горловину! Сжиженный газ начал под давлением брызгать наружу!", "warning");
-        
         // Gloves cold protection check
         const hasGloves = player.equippedClothing?.hands?.outerwear?.itemId === 'gloves_winter'|| 
                           player.equippedClothing?.hands?.outerwear?.itemId === 'gloves_leather';
@@ -443,9 +441,8 @@ export function insertNozzleIntoVehicle(
           player.needs.health = Math.max(1, player.needs.health - 15);
           if (!player.bodyState) player.bodyState = { painLevel: 0 } as any;
           player.bodyState.painLevel = Math.min(100, (player.bodyState.painLevel || 0) + 30);
-          addPlayerNotification(player, "ОЙ! Ледяной жидкий пропан мгновенно обжег ваши руки (-15 HP, +30 боли)! Наденьте теплые перчатки перед работой с LPG.", "warning");
-        } else {
-          addPlayerNotification(player, "Благодаря теплым перчаткам вы уберегли руки от обморожения ледяным газом!", "heal");
+          sound.playHurt();
+          addPlayerNotification(player, 'Сжиженный газ обжёг незащищённые руки', 'warning');
         }
 
         // Create a massive gas/fuel leak stain on the ground
@@ -476,11 +473,10 @@ export function insertNozzleIntoVehicle(
           if (!vehicle.damage) vehicle.damage = {} as any;
           vehicle.damage.engineFire = true;
           vehicle.damage.fuelTankFire = true;
-          addPlayerNotification(player, "ВСПЫШКА! Вырывающийся газ мгновенно сдетонировал от искры работающего двигателя! Машина охвачена пламенем!", "warning");
         }
       } else {
         // Petrol/diesel into gas vehicle
-        addPlayerNotification(player, "Вы силой втиснули пистолет в ГБО. Жидкое топливо начало проливаться наружу!", "warning");
+        addPlayerNotification(player, 'Горловина не подходит, топливо проливается мимо', 'warning');
         if (world) {
           if (!world.stains) world.stains = [];
           world.stains.push({
@@ -544,9 +540,8 @@ export function removeNozzleFromVehicle(
       player.needs.health = Math.max(1, player.needs.health - 5);
       if (!player.bodyState) player.bodyState = { painLevel: 0 } as any;
       player.bodyState.painLevel = Math.min(100, (player.bodyState.painLevel || 0) + 10);
-      addPlayerNotification(player, "Ой! Остатки сжиженного газа при отключении обжгли холодом ваши голые руки (-5 HP, +10 боли)! Наденьте теплые перчатки.", "warning");
-    } else {
-      addPlayerNotification(player, "Вы безопасно отключили газовый пистолет благодаря теплым перчаткам.", "heal");
+      sound.playHurt();
+      addPlayerNotification(player, 'Остатки газа обожгли холодом голые руки', 'warning');
     }
 
     // Spawn minor white vapor cloud that quickly dissipates

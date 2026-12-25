@@ -12,7 +12,6 @@ import {
   Vehicle
 } from './types';
 import { sound } from './audio';
-import { addPlayerNotification } from './items';
 
 export const EXTERNAL_BODY_PART_KEYS: ExternalBodyPartKey[] = [
   'head',
@@ -342,7 +341,6 @@ export function distributeImpactDamage(
     bs.impactFlashTimer = 2.0;
     bs.tinnitusTimer = 3.5;
     sound.playTinnitus(3.5);
-    addPlayerNotification(player, `Вы потеряли сознание от сильного удара! (${Math.round(player.faintTimer)}s)`, 'warning');
   }
 
   // Multi-limb & internal organ trauma distribution
@@ -437,18 +435,14 @@ export function applySoftBodyOccupantTrauma(
   const {
     peakG,
     avgG,
-    deltaVKmh,
     dirLocalX,
     frontIntrusionDelta,
     driverSideIntrusionDelta,
     passengerSideIntrusionDelta,
     rearIntrusionDelta,
-    totalFrontIntrusion,
-    totalDriverSideIntrusion,
     cageIntegrity,
     windshieldJustCracked,
     isOpenCockpit,
-    obstacleLabel
   } = telemetry;
 
   // Effective G-load combines sustained crash-pulse deceleration (65%) with peak sharpness (35%).
@@ -513,11 +507,6 @@ export function applySoftBodyOccupantTrauma(
     bs.impactFlashTimer = 2.0;
     bs.tinnitusTimer = 3.5;
     sound.playTinnitus(3.5);
-    addPlayerNotification(
-      player,
-      `Потеря сознания от перегрузки (${Math.round(effectiveG)}G, ${Math.round(player.faintTimer)} с)`,
-      'warning'
-    );
   }
 
   // --- ANATOMICAL LIMB INJURY DISTRIBUTION FROM SOFT-BODY INTRUSION & G-VECTOR ---
@@ -627,55 +616,6 @@ export function applySoftBodyOccupantTrauma(
 
   sound.playHurt();
   sound.playGroan();
-
-  // Soft-body-accurate HUD diagnostics message
-  const gText = `${Math.round(effectiveG)}G`;
-  const dvText = `${Math.round(deltaVKmh)} км/ч`;
-  const obsSuffix = obstacleLabel ? ` (${obstacleLabel})` : '';
-
-  if (isOpenCockpit) {
-    addPlayerNotification(
-      player,
-      `Удар на открытой технике${obsSuffix}: перегрузка ${gText}, потеря скорости ${dvText}`,
-      'warning'
-    );
-  } else if (driverSideIntrusionDelta >= 0.14 || totalDriverSideIntrusion >= 0.35) {
-    addPlayerNotification(
-      player,
-      `Боковое смятие двери водителя${obsSuffix}: перегрузка ${gText}, травма левого бока`,
-      'warning'
-    );
-  } else if (frontIntrusionDelta >= 0.15 || totalFrontIntrusion >= 0.35) {
-    addPlayerNotification(
-      player,
-      `Смещение моторного щита и педального узла${obsSuffix}: перегрузка ${gText}, зажатие ног`,
-      'warning'
-    );
-  } else if (isRearEnd) {
-    addPlayerNotification(
-      player,
-      `Удар сзади${obsSuffix}: хлыстовая нагрузка ${gText} (Δv ${dvText})`,
-      'warning'
-    );
-  } else if (clampedCage < 0.75) {
-    addPlayerNotification(
-      player,
-      `Нарушение силового каркаса салона${obsSuffix}: перегрузка ${gText} (Δv ${dvText})`,
-      'warning'
-    );
-  } else if (totalForce < 16) {
-    addPlayerNotification(
-      player,
-      `Зона деформации и ремень погасили удар${obsSuffix} (${gText}, Δv ${dvText})`,
-      'warning'
-    );
-  } else {
-    addPlayerNotification(
-      player,
-      `Сильная перегрузка в салоне${obsSuffix}: ${gText} (Δv ${dvText})`,
-      'warning'
-    );
-  }
 }
 
 /**
@@ -951,7 +891,6 @@ export function updateBodySystem(
     player.vy = 0;
     if (player.faintTimer === 0) {
       player.isFainting = false;
-      addPlayerNotification(player, `Вы пришли в сознание... Голова раскалывается.`, 'warning');
     }
   } else {
     player.isFainting = false;
@@ -983,9 +922,6 @@ export function soothePanic(player: Player, amount: number) {
   const prevPanic = bs.panicLevel || 0;
   if (prevPanic > 0) {
     bs.panicLevel = Math.max(0, prevPanic - amount);
-    if (prevPanic > 20 && bs.panicLevel <= 20) {
-      addPlayerNotification(player, 'Вы смогли перевести дыхание и немного успокоиться...', 'info');
-    }
   }
 }
 

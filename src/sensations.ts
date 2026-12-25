@@ -583,7 +583,7 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
     };
   }
 
-  // Active symptoms list for HUD
+  // Active symptoms list for HUD (subjective bodily sensations only — no X-ray diagnoses or tutorials)
   const activeSymptoms: DetailedBodySensations['activeSymptoms'] = [];
 
   const allInjuriesFlat = Object.values(partsMap).flat();
@@ -592,8 +592,8 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
   if (allInjuriesFlat.some(i => i.type === 'internal_bleeding' && !i.treated)) {
     activeSymptoms.push({
       id: 'internal_bleeding',
-      label: 'Внутреннее кровоизлияние',
-      description: 'Глубокая распирающая боль внутри, бледность и слабость без наружной раны; нужна аптечка и покой',
+      label: 'Боль и тяжесть внутри',
+      description: 'Глубокая распирающая боль внутри, бледность и слабость без наружной раны',
       severity: 'danger',
       iconType: 'drop'
     });
@@ -603,8 +603,8 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
   if (allInjuriesFlat.some(i => i.type === 'fracture' && !i.treated)) {
     activeSymptoms.push({
       id: 'fracture_acute',
-      label: 'Закрытый перелом',
-      description: 'Резкая пронзительная боль при нагрузке и ощущение хруста внутри, требуется шина',
+      label: 'Резкая боль при движении',
+      description: 'Пронзительная боль при нагрузке и ощущение смещения внутри конечности',
       severity: 'danger',
       iconType: 'leg'
     });
@@ -614,8 +614,8 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
   if (allInjuriesFlat.some(i => i.type === 'bleeding' && !i.treated)) {
     activeSymptoms.push({
       id: 'active_bleeding',
-      label: 'Кровотечение',
-      description: 'Непрерывная потеря крови из раны, требуется тугая повязка бинтом',
+      label: 'Рана кровоточит',
+      description: 'Тёплая кровь сочится из раны, нарастает слабость',
       severity: 'danger',
       iconType: 'drop'
     });
@@ -627,11 +627,11 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
     const maxDegree = Math.max(...untreatedBurns.map(b => b.burnDegree || 1));
     activeSymptoms.push({
       id: 'active_burn',
-      label: `Ожог ${maxDegree}-й степени`,
+      label: maxDegree >= 3 ? 'Глубокий ожог' : maxDegree === 2 ? 'Волдыри от ожога' : 'Жжение на коже',
       description: maxDegree === 3
-        ? 'Глубокое термическое поражение кожи со струпом, нужен Пантенол или Спасатель'
+        ? 'Обугленная кожа и глубокое жжение'
         : maxDegree === 2
-        ? 'Ожоговые волдыри и резкое жжение, требуется охлаждающая мазь'
+        ? 'Пузыри на коже и острое жжение'
         : 'Покраснение кожи и саднящее жжение',
       severity: maxDegree >= 2 ? 'danger' : 'warning',
       iconType: 'cold'
@@ -640,50 +640,43 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
 
   // 2.2 Carbon Monoxide Intoxication
   const co = bodyState.coPoisoning || 0;
-  if (co > 10) {
+  if (co > 15) {
     activeSymptoms.push({
       id: 'co_poisoning',
-      label: `Отравление CO (${Math.round(co)}%)`,
+      label: 'Дурнота от дыма',
       description: co > 60
-        ? 'Острая интоксикация угарным газом: критическая гипоксия мозга'
-        : 'Вдыхание токсичного дыма, кровь хуже переносит кислород',
+        ? 'Тяжёлый угар, звон в висках и помутнение рассудка'
+        : 'Сладковатый привкус гари, тяжесть в голове и слабость',
       severity: co > 40 ? 'danger' : 'warning',
       iconType: 'cough'
     });
   }
 
-  // 2.3 Suffocation of varying degrees
+  // 2.3 Suffocation
   const suffLevel = Math.max(co, bodyState.suffocationLevel || 0);
-  if (suffLevel > 10) {
-    let suffDegree = 1;
-    let suffDesc = 'Першение в горле и раздражение дыхательных путей от дыма';
-    if (suffLevel > 80) {
-      suffDegree = 4;
-      suffDesc = 'Критическое удушье и гипоксическое помутнение сознания';
-    } else if (suffLevel > 55) {
-      suffDegree = 3;
-      suffDesc = 'Тяжёлое удушье, потемнение в глазах, судорожный кашель и спазмы в груди';
-    } else if (suffLevel > 28) {
-      suffDegree = 2;
-      suffDesc = 'Острая нехватка кислорода, частый кашель и одышка';
-    }
+  if (suffLevel > 15) {
+    const severe = suffLevel > 55;
     activeSymptoms.push({
       id: 'suffocation_symptom',
-      label: `Удушье ${suffDegree}-й степени`,
-      description: suffDesc,
-      severity: suffDegree >= 2 ? 'danger' : 'warning',
+      label: severe ? 'Тяжёлое удушье' : 'Нехватка воздуха',
+      description: suffLevel > 80
+        ? 'Судорожный кашель и темнота в глазах от нехватки воздуха'
+        : severe
+        ? 'Хриплый кашель, спазмы в груди и одышка'
+        : 'Першение в горле и стеснение в груди',
+      severity: suffLevel > 28 ? 'danger' : 'warning',
       iconType: 'cough'
     });
   }
 
   // 2.4 Dizziness
   const dizziness = Math.max(bodyState.dizziness || 0, co * 1.15);
-  if (dizziness > 10) {
+  if (dizziness > 18) {
     activeSymptoms.push({
       id: 'dizziness_symptom',
       label: 'Головокружение',
       description: dizziness > 65
-        ? 'Выраженное вертиго и расфокусировка зрения'
+        ? 'Всё плывёт перед глазами, трудно удержать равновесие'
         : 'Лёгкое пошатывание и раздвоение контуров',
       severity: dizziness > 50 ? 'danger' : 'warning',
       iconType: 'heart'
@@ -691,33 +684,33 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
   }
 
   // 3. Shock & Blood Loss
-  if (bloodLoss > 15 || (bodyState.shockLevel || 0) > 30) {
+  if (bloodLoss > 18 || (bodyState.shockLevel || 0) > 35) {
     activeSymptoms.push({
       id: 'trauma_shock',
-      label: 'Травматический шок',
-      description: 'Бледность, сужение поля зрения и упадок сил',
+      label: 'Предобморочная слабость',
+      description: 'Холодный пот, звон в ушах и сужение поля зрения',
       severity: 'danger',
       iconType: 'heart'
     });
   }
 
   // 4. Panic & Fear
-  if ((bodyState.panicLevel || 0) > 15) {
+  if ((bodyState.panicLevel || 0) > 35) {
     activeSymptoms.push({
       id: 'panic_attack',
-      label: 'Тревога и паника',
-      description: 'Учащённое дыхание, мелкая дрожь и потеря концентрации',
-      severity: (bodyState.panicLevel || 0) > 50 ? 'danger' : 'warning',
+      label: 'Дрожь и напряжение',
+      description: 'Учащённое сердцебиение, сбитое дыхание и дрожь в руках',
+      severity: (bodyState.panicLevel || 0) > 65 ? 'danger' : 'warning',
       iconType: 'heart'
     });
   }
 
   // 5. Pain
-  if (effectivePain > 20) {
+  if (effectivePain > 25) {
     activeSymptoms.push({
       id: 'pain_symptom',
-      label: 'Болевой синдром',
-      description: effectivePain > 60 ? 'Мучительная волнообразная боль в очагах травм' : 'Ноющая боль при движении',
+      label: effectivePain > 60 ? 'Сильная боль' : 'Ноющая боль',
+      description: effectivePain > 60 ? 'Волнообразная резкая боль в местах травм' : 'Ноющая боль при движении',
       severity: effectivePain > 60 ? 'danger' : 'warning',
       iconType: 'pain'
     });
@@ -728,8 +721,8 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
   if (currentEnergy < 35) {
     activeSymptoms.push({
       id: 'fatigue_symptom',
-      label: 'Физическая усталость',
-      description: currentEnergy < 15 ? 'Выраженный упадок сил и мышечное истощение' : 'Ощущение тяжести в мышцах',
+      label: 'Упадок сил',
+      description: currentEnergy < 15 ? 'Выраженное истощение и ватные ноги' : 'Ощущение тяжести в мышцах',
       severity: currentEnergy < 15 ? 'danger' : 'warning',
       iconType: 'energy'
     });
@@ -737,11 +730,11 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
 
   // 7. Drowsiness
   const currentSleepiness = needs?.sleepiness ?? 0;
-  if (currentSleepiness > 15) {
+  if (currentSleepiness > 45) {
     activeSymptoms.push({
       id: 'drowsiness_symptom',
       label: 'Сонливость',
-      description: currentSleepiness > 70 ? 'Тяжёлые веки и туман перед глазами' : currentSleepiness > 35 ? 'Вялость реакций' : 'Лёгкая усталость',
+      description: currentSleepiness > 70 ? 'Тяжёлые веки и туман перед глазами' : 'Вялость реакций, клонит в сон',
       severity: currentSleepiness > 70 ? 'danger' : 'warning',
       iconType: 'energy'
     });
@@ -749,11 +742,11 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
 
   // 8. Hunger
   const currentHunger = needs?.hunger ?? 100;
-  if (currentHunger < 75) {
+  if (currentHunger < 45) {
     activeSymptoms.push({
       id: 'hunger_symptom',
       label: 'Голод',
-      description: currentHunger < 15 ? 'Сильное истощение, сосущие спазмы желудка' : currentHunger < 40 ? 'Острый голод и урчание в животе' : 'Лёгкий голод',
+      description: currentHunger < 15 ? 'Сильное истощение, сосущие спазмы желудка' : 'Острый голод и урчание в животе',
       severity: currentHunger < 15 ? 'danger' : 'warning',
       iconType: 'cough'
     });
@@ -761,22 +754,22 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
 
   // 9. Thirst
   const currentThirst = needs?.thirst ?? 100;
-  if (currentThirst < 85 || hydr < 85) {
+  if (currentThirst < 45 || hydr < 45) {
     activeSymptoms.push({
       id: 'thirst_symptom',
       label: 'Жажда',
-      description: currentThirst < 15 ? 'Сильное обезвоживание, сухой язык' : currentThirst < 40 ? 'Сухость во рту и губах' : 'Лёгкая жажда',
+      description: currentThirst < 15 ? 'Сильная сухость во рту и трещины на губах' : 'Сухость во рту и жажда',
       severity: currentThirst < 15 ? 'danger' : 'warning',
       iconType: 'drop'
     });
   }
 
   // 10. Wetness
-  if (wetness > 35) {
+  if (wetness > 40) {
     activeSymptoms.push({
       id: 'wetness_symptom',
       label: 'Промокшая одежда',
-      description: wetness > 70 ? 'Одежда промокла насквозь, быстрая потеря тепла' : 'Одежда влажная от осадков',
+      description: wetness > 70 ? 'Одежда промокла насквозь, тянет холодом' : 'Одежда влажная от осадков',
       severity: wetness > 70 ? 'danger' : 'warning',
       iconType: 'wet'
     });
@@ -786,16 +779,16 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
   if (temp < 36.2) {
     activeSymptoms.push({
       id: 'cold_symptom',
-      label: temp < 35.2 ? 'Гипотермия' : 'Озноб и холод',
-      description: `Мышечная дрожь, падение температуры тела (${temp.toFixed(1)}°C)`,
+      label: temp < 35.2 ? 'Сильный озноб' : 'Знобит',
+      description: temp < 35.2 ? 'Неконтролируемая мышечная дрожь и окоченение пальцев' : 'Ощущение холода и лёгкая дрожь',
       severity: temp < 35.2 ? 'danger' : 'warning',
       iconType: 'cold'
     });
-  } else if (temp > 37.2) {
+  } else if (temp > 37.3) {
     activeSymptoms.push({
       id: 'fever_symptom',
-      label: 'Лихорадка и жар',
-      description: `Повышенная температура тела (${temp.toFixed(1)}°C), испарина`,
+      label: 'Жар и озноб',
+      description: 'Бросает в жар, ломит тело и выступает испарина',
       severity: temp > 38.5 ? 'danger' : 'warning',
       iconType: 'cold'
     });
@@ -803,18 +796,18 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
 
   // 12. Fullness & Nausea
   const currentFullness = needs?.fullness ?? 0;
-  if (currentFullness > 80) {
+  if (currentFullness > 85) {
     activeSymptoms.push({
       id: 'fullness_symptom',
-      label: 'Переедание',
-      description: 'Тяжесть в желудке после обильного приёма пищи',
+      label: 'Тяжесть в желудке',
+      description: 'Распирание и тяжесть после обильного приёма пищи',
       severity: 'warning',
       iconType: 'cough'
     });
   }
 
   const currentNausea = needs?.nausea ?? 0;
-  if (currentNausea > 25) {
+  if (currentNausea > 30) {
     activeSymptoms.push({
       id: 'nausea_symptom',
       label: 'Тошнота',
@@ -824,20 +817,9 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
     });
   }
 
-  // 13. Active Analgesic
-  if (bodyState.activeMedications && bodyState.activeMedications.some(m => m.type === 'analgesic' && m.currentEffectiveness > 0.1)) {
-    activeSymptoms.push({
-      id: 'analgesic_active',
-      label: 'Анальгетик активен',
-      description: 'Острая боль притуплена препаратом — при наложении повязки ориентируйтесь внимательнее',
-      severity: 'warning',
-      iconType: 'pill'
-    });
-  }
-
-  // 13.5 Exertion / Muscle Fatigue / Sweat / Glucose
+  // 13. Exertion / Muscle Fatigue / Sweat
   const oxygenDebt = bodyState.oxygenDebt ?? 0;
-  if (oxygenDebt > 40) {
+  if (oxygenDebt > 45) {
     activeSymptoms.push({
       id: 'oxygen_debt_symptom',
       label: oxygenDebt > 72 ? 'Тяжёлая одышка' : 'Одышка',
@@ -848,10 +830,10 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
   }
 
   const muscleFatigue = bodyState.muscleFatigue ?? 0;
-  if (muscleFatigue > 45) {
+  if (muscleFatigue > 50) {
     activeSymptoms.push({
       id: 'muscle_fatigue_symptom',
-      label: 'Утомление мышц',
+      label: 'Усталость ног',
       description: muscleFatigue > 75 ? 'Мышцы ног свинцовые и гудят' : 'Тяжесть в ногах после ходьбы',
       severity: muscleFatigue > 75 ? 'danger' : 'warning',
       iconType: 'leg'
@@ -859,24 +841,13 @@ export function getDetailedBodySensations(player?: Player): DetailedBodySensatio
   }
 
   const sweatRate = bodyState.sweatRate ?? 0;
-  if (sweatRate > 0.6) {
+  if (sweatRate > 0.75) {
     activeSymptoms.push({
       id: 'sweat_symptom',
-      label: 'Потоотделение',
+      label: 'Испарина',
       description: 'Кожа влажная от пота из-за жары или нагрузки',
       severity: sweatRate > 1.35 ? 'danger' : 'warning',
       iconType: 'wet'
-    });
-  }
-
-  const bloodGlucose = bodyState.bloodGlucose ?? 85;
-  if (bloodGlucose < 62) {
-    activeSymptoms.push({
-      id: 'hypoglycemia_symptom',
-      label: 'Упадок сил натощак',
-      description: 'Лёгкая слабость от нехватки глюкозы',
-      severity: bloodGlucose < 48 ? 'danger' : 'warning',
-      iconType: 'energy'
     });
   }
 

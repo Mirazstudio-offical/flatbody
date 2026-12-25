@@ -675,7 +675,7 @@ export function inspectOrPumpWeapon(player: Player): void {
     return;
   }
 
-  // Otherwise inspect chamber / pressure / fouling status
+  // Otherwise inspect chamber / pressure / fouling status qualitatively
   const counts = getWeaponCurrentAmmoCount(item);
   const nextAmmo = counts.nextAmmoId ? AMMO_SPECS[counts.nextAmmoId]?.shortLabelRu : 'пусто';
   const details: string[] = [
@@ -683,18 +683,20 @@ export function inspectOrPumpWeapon(player: Player): void {
     `Патронник: ${counts.chamber > 0 ? nextAmmo : 'пуст'}`,
   ];
   if (spec.feedType === 'detachable_mag' || spec.feedType === 'rotary_clip' || spec.feedType === 'linear_clip') {
-    details.push(state.insertedMag ? `Магазин: ${counts.mag}/${counts.maxMag}` : 'Магазин отсутствует');
+    details.push(state.insertedMag ? `Магазин: ~${counts.mag} из ${counts.maxMag}` : 'Магазин отсутствует');
   } else if (spec.feedType === 'cylinder' || spec.feedType === 'internal_tube' || spec.feedType === 'internal_mag') {
-    details.push(`Внутри: ${counts.mag}/${counts.maxMag}`);
+    details.push(`Внутри: ~${counts.mag} из ${counts.maxMag}`);
   }
   if (spec.propellant === 'co2_12g') {
-    details.push(`CO2: ${Math.round(getWeaponEffectiveCo2(state))}%`);
+    const co2 = getWeaponEffectiveCo2(state);
+    details.push(co2 <= 2 ? 'Баллон: пуст' : co2 < 25 ? 'Баллон: слабый напор' : 'Баллон: есть давление');
   } else if (spec.propellant === 'pcp_tank') {
-    details.push(`Резервуар: ${Math.round(state.pcpPressureBar ?? 0)}/${spec.pcpMaxBar || 250} бар`);
+    details.push(`Манометр: ${Math.round(state.pcpPressureBar ?? 0)} бар`);
   } else if (spec.weaponClass === 'firearm') {
-    details.push(`Нагар: ${Math.round(state.fouling)}%`);
+    const foul = state.fouling ?? 0;
+    details.push(foul > 60 ? 'Ствол: сильный нагар' : foul > 25 ? 'Ствол: лёгкий нагар' : 'Ствол: чистый');
   }
-  if (state.isJammed) details.push('КЛИН ЗАТВОРА');
+  if (state.isJammed) details.push('Клин затвора');
   sound.playWeaponMechanical('safety_click', 0.55);
   addPlayerNotification(player, details.join(' · '), state.isJammed ? 'warning' : 'info');
 }
@@ -1226,7 +1228,7 @@ function attemptFireWeapon(
     if (dryFireCooldown) {
       runtime.lastDryFireTime = nowSec;
       sound.playWeaponMechanical('safety_click', 0.9);
-      addPlayerNotification(player, `${spec.shortNameRu} на предохранителе (клавиша B)`, 'warning');
+      addPlayerNotification(player, `${spec.shortNameRu} на предохранителе`, 'warning');
     }
     return false;
   }
@@ -1236,7 +1238,7 @@ function attemptFireWeapon(
     if (dryFireCooldown) {
       runtime.lastDryFireTime = nowSec;
       sound.playWeaponMechanical('dry_fire', 0.9);
-      addPlayerNotification(player, 'Задержка при стрельбе — нажмите R для устранения', 'warning');
+      addPlayerNotification(player, 'Задержка при стрельбе', 'warning');
     }
     return false;
   }
@@ -1246,7 +1248,7 @@ function attemptFireWeapon(
     if (dryFireCooldown) {
       runtime.lastDryFireTime = nowSec;
       sound.playWeaponMechanical('dry_fire', 0.7);
-      addPlayerNotification(player, 'Пружина не взведена — нажмите R (взведение и зарядка)', 'info');
+      addPlayerNotification(player, 'Пружина не взведена', 'info');
     }
     return false;
   }
@@ -1256,7 +1258,7 @@ function attemptFireWeapon(
     if (dryFireCooldown) {
       runtime.lastDryFireTime = nowSec;
       sound.playWeaponMechanical('dry_fire', 0.75);
-      addPlayerNotification(player, 'Нет давления в накопителе — нажмите V для накачки', 'info');
+      addPlayerNotification(player, 'Нет давления в накопителе', 'info');
     }
     return false;
   }
@@ -1299,9 +1301,9 @@ function attemptFireWeapon(
       sound.playWeaponMechanical('dry_fire', 0.85);
       const counts = getWeaponCurrentAmmoCount(item);
       if (counts.mag > 0 && spec.weaponClass === 'firearm') {
-        addPlayerNotification(player, 'Патронник пуст — нажмите R чтобы дослать патрон', 'info');
+        addPlayerNotification(player, 'Патронник пуст', 'info');
       } else {
-        addPlayerNotification(player, `${spec.shortNameRu}: нет патронов (R — перезарядка)`, 'info');
+        addPlayerNotification(player, `${spec.shortNameRu}: нет патронов`, 'info');
       }
     }
     return false;
@@ -1317,7 +1319,7 @@ function attemptFireWeapon(
       if (dryFireCooldown) {
         runtime.lastDryFireTime = nowSec;
         sound.playWeaponMechanical('dry_fire', 0.7);
-        addPlayerNotification(player, 'Баллончик CO2 пуст — замените его (R или в инвентаре)', 'warning');
+        addPlayerNotification(player, 'Баллончик CO2 пуст', 'warning');
       }
       return false;
     }
@@ -1335,7 +1337,7 @@ function attemptFireWeapon(
       if (dryFireCooldown) {
         runtime.lastDryFireTime = nowSec;
         sound.playWeaponMechanical('dry_fire', 0.7);
-        addPlayerNotification(player, 'Резервуар PCP пуст — накачайте насосом ВД', 'warning');
+        addPlayerNotification(player, 'Резервуар PCP пуст', 'warning');
       }
       return false;
     }
@@ -1381,7 +1383,7 @@ function attemptFireWeapon(
 
   if (didJam) {
     state.isJammed = true;
-    addPlayerNotification(player, `${spec.shortNameRu}: клин затвора (утыкание/невыброс)! Нажмите R`, 'warning');
+    addPlayerNotification(player, `${spec.shortNameRu}: клин затвора`, 'warning');
   } else if (isManualBolt) {
     // Manual bolt-action / pump-action / side-lever PCP
     runtime.cycleBoltDuration = spec.boltCycleSec!;
@@ -1721,7 +1723,7 @@ function advanceReloadStage(
         setWeaponEffectiveCo2(state, 100);
         state.co2TempPenalty = 0;
         sound.playWeaponMechanical('co2_pierce', 1.0);
-        addPlayerNotification(player, `${spec.shortNameRu}: баллончик CO2 заменён (100%)`, 'info');
+        addPlayerNotification(player, `${spec.shortNameRu}: баллончик CO2 заменён`, 'info');
       }
       runtime.reloadState = null;
       break;

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import React from 'react';
-import { Player, InventoryItem, GameWorld } from '../types';
+import { Player, GameWorld } from '../types';
 import { stowItemFromHandToPockets, swapPlayerHands } from '../items';
 import { getDetailedBodySensations } from '../sensations';
 import { ItemIconCanvas } from './ItemIconCanvas';
@@ -16,7 +16,6 @@ import {
   Thermometer, 
   Zap, 
   BatteryLow, 
-  Volume2, 
   Hand,
   ArrowLeftRight,
   ArrowDownToLine,
@@ -24,15 +23,10 @@ import {
   Flame,
   Crosshair,
   RotateCw,
-  Shield,
-  Gauge,
-  AlertTriangle
+  Shield
 } from 'lucide-react';
 import {
-  AMMO_SPECS,
   getFireModeLabelRu,
-  getWeaponCurrentAmmoCount,
-  getWeaponEffectiveCo2,
 } from '../weaponData';
 import {
   cycleWeaponFireMode,
@@ -110,18 +104,13 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
   const detailed = getDetailedBodySensations(player);
 
   const isCritical = player.needs.health < 30 || (bs?.painLevel ?? 0) > 60;
-  const isConsuming = !!player.consumption?.isConsuming;
-  const tinnitusActive = (bs?.tinnitusTimer || 0) > 0;
+  const healthLabel = player.needs.health < 30 ? 'Критически' : player.needs.health < 60 ? 'Плохо' : player.needs.health < 85 ? 'Терпимо' : 'Норма';
+  const energyLabel = player.needs.energy < 20 ? 'Измотан' : player.needs.energy < 45 ? 'Устал' : player.needs.energy < 75 ? 'Норма' : 'Бодр';
+  const hungerLabel = player.needs.hunger < 20 ? 'Истощён' : player.needs.hunger < 45 ? 'Голоден' : player.needs.hunger < 75 ? 'Терпимо' : 'Сыт';
+  const thirstLabel = player.needs.thirst < 20 ? 'Жажда' : player.needs.thirst < 45 ? 'Сухо' : player.needs.thirst < 75 ? 'Терпимо' : 'Норма';
 
   return (
     <>
-      {/* 1. SENSORY ALERTS & TINNITUS */}
-      {tinnitusActive && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 pointer-events-none z-50 gu-hud-card px-4 py-1.5 flex items-center gap-2 text-xs font-bold text-[#f0c264]">
-          <Volume2 className="w-4 h-4 animate-spin text-[#e0ab45]" />
-          <span>Звон в ушах... (Контузия)</span>
-        </div>
-      )}
 
       {/* 2. BODY SENSATIONS & INSPECTION HUD PANEL (Main Menu Glass Style) */}
       <div 
@@ -180,7 +169,7 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
           >
             <Activity className={`w-3.5 h-3.5 ${isCritical ? 'text-[#efa690]' : 'text-[#e0ab45]'}`} />
             <span className="text-[11px] font-semibold">
-              Здоровье: {Math.round(player.needs.health)}%
+              {healthLabel} [C]
             </span>
           </button>
         ) : (
@@ -188,9 +177,9 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
           <div className="gu-hud-card p-3 flex flex-col gap-2 w-[280px]">
             <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
               <span className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-[#e0ab45] gu-cn whitespace-nowrap">
-                <Activity className="w-3.5 h-3.5" /> Состояние организма
+                <Activity className="w-3.5 h-3.5" /> Самочувствие
               </span>
-              <span className="text-[11px] font-mono text-[#a29e93]">{Math.round(player.needs.health)}% HP</span>
+              <span className="text-[11px] font-mono text-[#a29e93]">{healthLabel}</span>
             </div>
 
             <div className="grid grid-cols-2 gap-1.5">
@@ -200,8 +189,8 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
                   <span className="text-[#cfcbc1] flex items-center gap-1 min-w-0 truncate">
                     <Heart className="w-3 h-3 text-[#efa690]" /> Здоровье
                   </span>
-                  <span className="gu-mono font-semibold text-white shrink-0">
-                    {Math.round(player.needs.health)}%
+                  <span className="text-[10px] font-semibold text-white/80 shrink-0">
+                    {healthLabel}
                   </span>
                 </div>
                 <div className={`gu-bar ${player.needs.health < 30 ? 'bad' : 'good'}`}>
@@ -213,10 +202,10 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
               <div className="gu-card-sm !p-2 flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="text-[#cfcbc1] flex items-center gap-1 min-w-0 truncate">
-                    <Zap className="w-3 h-3 text-[#e0ab45]" /> Выносливость
+                    <Zap className="w-3 h-3 text-[#e0ab45]" /> Бодрость
                   </span>
-                  <span className="gu-mono font-semibold text-white shrink-0">
-                    {Math.round(player.needs.energy)}%
+                  <span className="text-[10px] font-semibold text-white/80 shrink-0">
+                    {energyLabel}
                   </span>
                 </div>
                 <div className="gu-bar">
@@ -230,8 +219,8 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
                   <span className="text-[#cfcbc1] flex items-center gap-1 min-w-0 truncate">
                     <Utensils className="w-3 h-3 text-[#e0ab45]" /> Сытость
                   </span>
-                  <span className="gu-mono font-semibold text-white shrink-0">
-                    {Math.round(player.needs.hunger)}%
+                  <span className="text-[10px] font-semibold text-white/80 shrink-0">
+                    {hungerLabel}
                   </span>
                 </div>
                 <div className={`gu-bar ${player.needs.hunger < 25 ? 'bad' : ''}`}>
@@ -245,8 +234,8 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
                   <span className="text-[#cfcbc1] flex items-center gap-1 min-w-0 truncate">
                     <Droplet className="w-3 h-3 text-[#7dd3fc]" /> Жажда
                   </span>
-                  <span className="gu-mono font-semibold text-white shrink-0">
-                    {Math.round(player.needs.thirst)}%
+                  <span className="text-[10px] font-semibold text-white/80 shrink-0">
+                    {thirstLabel}
                   </span>
                 </div>
                 <div className={`gu-bar ${player.needs.thirst < 25 ? 'bad' : 'cold'}`}>
@@ -274,29 +263,6 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
           </div>
         )}
       </div>
-
-      {/* 3. CONSUMPTION PROGRESS BAR */}
-      {isConsuming && player.consumption && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 pointer-events-none gu-hud-card px-4 py-2.5 flex flex-col items-center gap-1.5 min-w-[230px]">
-          <div className="flex items-center gap-2 text-xs font-semibold">
-            <Package className="w-3.5 h-3.5 text-[#e0ab45]" />
-            <span>{player.consumption.itemNameRu}</span>
-            {player.consumption.tasteMessage && (
-              <span className="text-white/60 italic">— {player.consumption.tasteMessage}</span>
-            )}
-          </div>
-          <div className="gu-bar w-full">
-            <span
-              style={{
-                width: `${((player.consumption.totalBites - player.consumption.bitesRemaining) / player.consumption.totalBites) * 100}%`
-              }}
-            />
-          </div>
-          <div className="text-[10px] font-mono uppercase tracking-widest text-white/55">
-            ПРОЦЕСС: {player.consumption.totalBites - player.consumption.bitesRemaining}/{player.consumption.totalBites}
-          </div>
-        </div>
-      )}
 
       {/* 4. BOTTOM DUAL HANDS & POCKETS HUD */}
       {!player.isInVehicle && (
@@ -392,7 +358,7 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
                     {leftItem.surfaceTemperature !== undefined && leftItem.surfaceTemperature >= 52 && (
                       <span 
                         className="absolute -top-1 left-7 text-amber-400 z-10" 
-                        title={`Горячо! ${leftItem.surfaceTemperature}°C`}
+                        title="Горячий предмет"
                       >
                         <Flame className="w-2.5 h-2.5 text-amber-400" />
                       </span>
@@ -464,7 +430,7 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
                     {rightItem.surfaceTemperature !== undefined && rightItem.surfaceTemperature >= 52 && (
                       <span 
                         className="absolute -top-1 left-7 text-amber-400 z-10" 
-                        title={`Горячо! ${rightItem.surfaceTemperature}°C`}
+                        title="Горячий предмет"
                       >
                         <Flame className="w-2.5 h-2.5 text-amber-400" />
                       </span>
@@ -515,49 +481,15 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
         </div>
       )}
 
-      {/* 4. ACTIVE WEAPON HUD CARD (Firearms & Pneumatics — Main Menu Obsidian/Amber Standard) */}
+      {/* 4. ACTIVE WEAPON HUD CARD (No X-ray ammo/pressure/jam telemetry — use [V] to inspect) */}
       {!player.isInVehicle && (() => {
         const activeWpn = getActiveHeldWeapon(player);
         const heldWpn = activeWpn || getReloadableHeldWeapon(player, player.weaponRuntime?.reloadState?.hand);
         if (!heldWpn) return null;
         const { item: wItem, spec: wSpec, state: ws } = heldWpn;
         const isFireReady = Boolean(activeWpn && activeWpn.item.id === wItem.id);
-        const counts = getWeaponCurrentAmmoCount(wItem);
         const rt = player.weaponRuntime;
-        const nextAmmo = counts.nextAmmoId ? AMMO_SPECS[counts.nextAmmoId] : null;
         const reload = rt?.reloadState;
-
-        let ammoDisplay = `${counts.mag}/${counts.maxMag}`;
-        if (wSpec.feedType === 'break_double') {
-          ammoDisplay = `${counts.total}/2`;
-        } else if (wSpec.feedType === 'break_single') {
-          ammoDisplay = `${counts.total}/1`;
-        } else if (wSpec.feedType === 'cylinder' || wSpec.weaponClass === 'pneumatic') {
-          ammoDisplay = `${counts.total}/${counts.maxMag}`;
-        } else if (counts.chamber > 0) {
-          ammoDisplay = `${counts.mag}+1/${counts.maxMag}`;
-        }
-
-        let propLabel: string | null = null;
-        let propPct: number | null = null;
-        if (wSpec.propellant === 'co2_12g') {
-          const co2 = Math.round(getWeaponEffectiveCo2(ws));
-          propLabel = `CO2 ${co2}%`;
-          propPct = co2;
-        } else if (wSpec.propellant === 'pcp_tank') {
-          const bar = Math.round(ws.pcpPressureBar ?? 0);
-          const maxBar = wSpec.pcpMaxBar || 250;
-          propLabel = `${bar}/${maxBar} бар`;
-          propPct = Math.round((bar / maxBar) * 100);
-        } else if (wSpec.propellant === 'multi_pump') {
-          const st = ws.pumpStrokes ?? 0;
-          const maxSt = wSpec.maxPumpStrokes || 10;
-          propLabel = `Накачка ${st}/${maxSt}`;
-          propPct = Math.round((st / maxSt) * 100);
-        } else if (wSpec.propellant === 'spring_piston') {
-          propLabel = ws.isCocked ? 'Пружина взведена' : 'Не взведена';
-          propPct = ws.isCocked ? 100 : 0;
-        }
 
         return (
           <div
@@ -580,15 +512,10 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
               </span>
             </div>
 
-            <div className="flex items-baseline justify-between gap-2">
-              <div className="flex items-baseline gap-1.5 tabular-nums">
-                <span className={`text-lg font-mono font-extrabold leading-none ${counts.total === 0 ? 'text-red-400' : 'text-white'}`}>
-                  {ammoDisplay}
-                </span>
-                <span className="text-[10px] font-mono text-white/60 truncate max-w-[125px]">
-                  {nextAmmo ? nextAmmo.shortLabelRu : 'Нет патронов'}
-                </span>
-              </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono text-white/55 truncate">
+                Осмотр [V]
+              </span>
               <button
                 type="button"
                 onClick={() => cycleWeaponFireMode(player)}
@@ -603,38 +530,10 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
               </button>
             </div>
 
-            {ws.isJammed && (
-              <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-red-300 bg-red-500/15 border border-red-500/40 rounded px-2 py-0.5">
-                <AlertTriangle className="w-3 h-3 shrink-0" />
-                <span>Клин затвора — нажмите R</span>
-              </div>
-            )}
-
-            {propLabel && propPct !== null && (
-              <div className="flex flex-col gap-0.5">
-                <div className="flex items-center justify-between text-[10px] font-mono text-white/75 tabular-nums">
-                  <span className="flex items-center gap-1">
-                    <Gauge className="w-3 h-3 text-[#38bdf8]" />
-                    {propLabel}
-                  </span>
-                  {wSpec.propellant === 'multi_pump' && (
-                    <span className="text-[#f0c264]">[V] качать</span>
-                  )}
-                </div>
-                <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#38bdf8] transition-all"
-                    style={{ width: `${Math.max(0, Math.min(100, propPct))}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
             {reload && (
               <div className="flex flex-col gap-0.5">
-                <div className="flex items-center justify-between text-[10px] font-mono text-[#f0c264] tabular-nums">
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#f0c264]">
                   <span>{reload.labelRu}</span>
-                  <span>{Math.round(Math.min(100, reload.progress * 100))}%</span>
                 </div>
                 <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden">
                   <div
