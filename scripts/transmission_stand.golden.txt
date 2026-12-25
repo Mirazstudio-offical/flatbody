@@ -134,3 +134,13 @@ seconds | ATF C | gearbox %
     120 |    31 |       100
     150 |    31 |       100
     180 |    31 |       100
+
+=== lever: positions picked on the touch lever ===
+MT5 1st, wait 1 s, go: running after wait yes, km/h after 3 s 41.1
+MT5 boarded in 1st, 2 s without pedals: running yes
+MT5 100 km/h N, pick 1st   -> refused  | gear  0 | mode - | gearbox % 100
+MT5 60 km/h N, pick R      -> refused  | gear  0 | mode - | gearbox % 100
+AT5 P, pick D, no brake    -> refused  | gear  0 | mode P | gearbox % 100
+AT5 P, pick D, brake       -> accepted | gear  1 | mode D | gearbox % 100
+AT5 60 km/h D, pick P      -> accepted | gear  0 | mode P | gearbox % 55
+AT5 60 km/h N, pick R      -> accepted | gear -1 | mode R | gearbox % 65

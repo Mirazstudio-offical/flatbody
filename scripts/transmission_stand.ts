@@ -8,7 +8,7 @@
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
  *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, creep,
- *     selector, hill, trailer, enginebrake, pulse, hydro, wall, atf, all (default)
+ *     selector, hill, trailer, enginebrake, pulse, hydro, wall, atf, lever, all (default)
  *   --check: run everything and exit with code 1 if the output differs from the golden file
  *   --update: rewrite the golden file after an intentional change
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
@@ -43,7 +43,7 @@ import type { Building, CarType, GameWorld, InputState, RoadSegment, Vehicle } f
 // polyfills above run before any src module touches localStorage.
 await import('../src/softbodyDamage');
 const { CAR_CONFIGS, createDefaultEngineState, createDefaultFuelSystem, PX_S_TO_SPEED_KMH } = await import('../src/vehicleHelpers');
-const { updateVehiclePhysics, updateVehicleSystems, getSurfaceTypeAt } = await import('../src/physics');
+const { selectLeverGear, updateVehiclePhysics, updateVehicleSystems, getSurfaceTypeAt } = await import('../src/physics');
 const { getTerrainSlope } = await import('../src/terrainElevation');
 const { applyPowertrain, getPowertrainPickByIds } = await import('../src/powertrainVariants');
 
@@ -924,6 +924,50 @@ function scenarioAtf(): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Scenario: the touch lever picks a position directly, it must obey the keyboard rules.
+// ---------------------------------------------------------------------------
+function scenarioLever(): void {
+  console.log('\n=== lever: positions picked on the touch lever ===');
+  const start = (id: string, kmh: number): { world: GameWorld; veh: Vehicle } => {
+    const world = createMockWorld();
+    const veh = spawn(world, id, kmh);
+    return { world, veh };
+  };
+
+  const launch = start('trn_mt5_city', 0);
+  const eng = launch.veh.engineState!;
+  selectLeverGear(launch.veh, 1, false);
+  for (let f = 0; f < 60; f++) step(launch.world, launch.veh, emptyInput());
+  const waited = eng.engineRunning;
+  for (let f = 0; f < 180; f++) step(launch.world, launch.veh, throttleInput(true));
+  console.log(`MT5 1st, wait 1 s, go: running after wait ${waited ? 'yes' : 'NO'}, km/h after 3 s ${fmt(snapshot(launch.veh, 0).kmh)}`);
+
+  // As the game hands a car over: running, in 1st, nobody has touched the gearbox yet
+  const boarded = start('trn_mt5_city', 0);
+  const handedOver = createDefaultEngineState('sedan', true); // the state the game creates on boarding
+  boarded.veh.engineState!.currentGear = handedOver.currentGear;
+  boarded.veh.engineState!.clutchAssistHolding = handedOver.clutchAssistHolding;
+  for (let f = 0; f < 120; f++) step(boarded.world, boarded.veh, emptyInput());
+  console.log(`MT5 boarded in 1st, 2 s without pedals: running ${boarded.veh.engineState!.engineRunning ? 'yes' : 'NO'}`);
+
+  for (const c of [
+    { name: 'MT5 100 km/h N, pick 1st', id: 'trn_mt5_city', kmh: 100, gear: 0, mode: '', target: 1, brake: false },
+    { name: 'MT5 60 km/h N, pick R', id: 'trn_mt5_city', kmh: 60, gear: 0, mode: '', target: 'R', brake: false },
+    { name: 'AT5 P, pick D, no brake', id: 'trn_at5', kmh: 0, gear: 0, mode: 'P', target: 'D', brake: false },
+    { name: 'AT5 P, pick D, brake', id: 'trn_at5', kmh: 0, gear: 0, mode: 'P', target: 'D', brake: true },
+    { name: 'AT5 60 km/h D, pick P', id: 'trn_at5', kmh: 60, gear: 3, mode: 'D', target: 'P', brake: false },
+    { name: 'AT5 60 km/h N, pick R', id: 'trn_at5', kmh: 60, gear: 0, mode: 'N', target: 'R', brake: false },
+  ] as const) {
+    const { veh } = start(c.id, c.kmh);
+    const e = veh.engineState!;
+    e.currentGear = c.gear;
+    if (c.mode) e.autoGearMode = c.mode;
+    const ok = selectLeverGear(veh, c.target, c.brake);
+    console.log(`${c.name.padEnd(26)} -> ${ok ? 'accepted' : 'refused '} | gear ${String(e.currentGear).padStart(2)} | mode ${c.mode ? e.autoGearMode : '-'} | gearbox % ${fmt(e.transmissionHealth, 0)}`);
+  }
+}
+
 const SCENARIOS: Record<string, () => void> = {
   shiftpause: scenarioShiftPause,
   heavy: scenarioHeavy,
@@ -942,6 +986,7 @@ const SCENARIOS: Record<string, () => void> = {
   hydro: scenarioHydro,
   wall: scenarioWall,
   atf: scenarioAtf,
+  lever: scenarioLever,
 };
 
 const argv = process.argv.slice(2);

@@ -101,7 +101,8 @@ import {
   getOutsideTemperature,
   updateWorldWind,
   getRoadsNearPoint,
-  setManualAutoShiftPref
+  setManualAutoShiftPref,
+  selectLeverGear
 } from './physics';
 import { GameRenderer } from './renderer';
 import { getBuildingFloorsCount, getBuildingLayout, constrainPlayerToInterior, clearInteriorCanvasCache, getApartmentDoorSegment } from './buildingInteriors';
@@ -7939,41 +7940,35 @@ export default function App() {
       return;
     }
 
-    if (typeof newGear === 'string'&& ['P', 'R', 'N', 'D'].includes(newGear.toUpperCase())) {
-      const mode = newGear.toUpperCase() as 'P'| 'R'| 'N'| 'D';
-      eng.autoGearMode = mode;
-      eng.shiftCooldown = 0.55;
-      setGear(mode);
-      if (mode === 'P') {
-        veh.speed = 0;
-        veh.vx = 0;
-        veh.vy = 0;
-        eng.currentGear = 0;
-      } else if (mode === 'R') {
-        eng.currentGear = -1;
-      } else if (mode === 'N') {
-        eng.currentGear = 0;
-      } else if (mode === 'D') {
-        eng.currentGear = Math.max(1, eng.currentGear || 1);
-      }
+    const raw = typeof newGear === 'string' ? newGear.toUpperCase() : newGear;
+    const fromGear = eng.currentGear;
+    // The lever sends R and N for manual boxes too, so the box type decides what they mean
+    const isAuto = eng.transmissionType === 'AUTO';
+    let target: 'P' | 'R' | 'N' | 'D' | number | null = null;
+    if (raw === 'P' || raw === 'D' || raw === 'R' || raw === 'N') target = raw;
+    else if (!isAuto && Number.isFinite(Number(raw))) target = Number(raw);
+    if (target === null) return;
+
+    const brakeApplied = inputRef.current.backward || inputRef.current.handbrake;
+    if (!selectLeverGear(veh, target, brakeApplied)) {
+      sound.playGearJammed();
+    } else if (isAuto) {
+      setGear(String(target));
       sound.playGearShift({
         transmissionKind: eng.transmissionKind || 'AT',
         transmissionId: eng.transmissionId,
         carType: veh.type,
         vehicleId: veh.id,
-        mode,
+        mode: target as 'P' | 'R' | 'N' | 'D',
         toGear: eng.currentGear,
       });
-    } else if (typeof newGear === 'number'|| newGear === 'R'|| newGear === 'N') {
-      const fromGear = eng.currentGear;
-      const g = newGear === 'R'? -1 : newGear === 'N'? 0 : Number(newGear);
-      eng.currentGear = g;
-      eng.shiftCooldown = 0.55; // Smooth clutch engagement window so the player doesn't instantly stall
+    } else {
+      const g = eng.currentGear;
       if (veh.type.startsWith('tractor_')) {
         if ([1, 2, 4, 5].includes(g)) eng.tractorRange = 1;
         else if ([3, 6, 7, 8].includes(g)) eng.tractorRange = 2;
       }
-      setGear(g === -1 ? 'R': g === 0 ? 'N': String(g));
+      setGear(g === -1 ? 'R' : g === 0 ? 'N' : String(g));
       sound.playGearShift({
         transmissionKind: eng.transmissionKind || 'MT',
         transmissionId: eng.transmissionId,
