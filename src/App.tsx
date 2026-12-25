@@ -313,7 +313,6 @@ import {
   Minimize2,
   Moon, 
   Mountain,
-  Navigation,
   Pill,
   RotateCcw,
   Settings,
@@ -353,8 +352,6 @@ import {
 
 import { SPAWN_LOCATIONS, getAllSpawnLocations, resolveSpawnLocationsFromRaw, type SpawnLocation } from './spawnLocations';
 import { GpuPostFx } from './gpu/postFx';
-import { formatDistance } from './map/mapTheme';
-import { pxToMeters } from './worldScale';
 export { SPAWN_LOCATIONS, getAllSpawnLocations, type SpawnLocation };
 
 
@@ -7642,7 +7639,6 @@ export default function App() {
     if (!veh) return;
     veh.frontFogLightsOn = !veh.frontFogLightsOn;
     sound.playDashSwitch('fog', veh.frontFogLightsOn);
-    addPlayerNotification(player, `Передние противотуманки (ПТФ): ${veh.frontFogLightsOn ? 'ВКЛ': 'ВЫКЛ'}`, veh.frontFogLightsOn ? 'info': 'warning');
     setVitalsRefreshTick((t) => t + 1);
   };
 
@@ -7654,7 +7650,6 @@ export default function App() {
     if (!veh) return;
     veh.rearFogLightsOn = !veh.rearFogLightsOn;
     sound.playDashSwitch('fog', veh.rearFogLightsOn);
-    addPlayerNotification(player, `Задние противотуманные фонари: ${veh.rearFogLightsOn ? 'ВКЛ': 'ВЫКЛ'}`, veh.rearFogLightsOn ? 'info': 'warning');
     setVitalsRefreshTick((t) => t + 1);
   };
 
@@ -7666,11 +7661,6 @@ export default function App() {
     if (!veh) return;
     veh.roadTrainLightsOn = !veh.roadTrainLightsOn;
     sound.playDashSwitch('fog', veh.roadTrainLightsOn);
-    addPlayerNotification(
-      player,
-      `Огни автопоезда (крыша): ${veh.roadTrainLightsOn ? 'ВКЛ' : 'ВЫКЛ'}`,
-      veh.roadTrainLightsOn ? 'info' : 'warning'
-    );
     setVitalsRefreshTick((t) => t + 1);
   };
 
@@ -7764,69 +7754,30 @@ export default function App() {
       eng.engineRunning = false;
       eng.engineStalled = false;
       sound.playVehicleEngineOff(veh.type, veh.id);
-      if (!player.notifications) player.notifications = [];
-      player.notifications.push({ id: 'eng_off_'+ Date.now(), text: 'Двигатель заглушен', color: '#fbbf24', timer: 2.5 });
     } else {
       // Check mechanical key requirement
       const requiredKey = getVehicleRequiredKeyType(veh);
       if (requiredKey && !veh.insertedKeyType) {
         sound.playIgnitionClick('no_key');
-        if (!player.notifications) player.notifications = [];
-        const keyName = requiredKey === 'gold'? 'Золотой ключ зажигания': 'Железный ключ зажигания';
-        player.notifications.push({
-          id: 'eng_no_key_'+ Date.now(),
-          text: `В замке зажигания пусто. Возьмите ${keyName} в активную руку и активируйте его (ПКМ / удержание) или используйте из инвентаря.`,
-          color: '#ef4444',
-          timer: 4.5
-        });
         return;
       }
 
       if (eng.hydrolocked) {
         sound.playIgnitionClick('hydrolock');
-        if (!player.notifications) player.notifications = [];
-        player.notifications.push({
-          id: 'eng_hydro_' + Date.now(),
-          text: 'ГИДРОУДАР! В цилиндрах вода — стартер не может провернуть коленвал! Требуется слить воду и отремонтировать мотор ремкомплектом.',
-          color: '#ef4444',
-          timer: 4.5
-        });
       } else if (eng.isSeized) {
         sound.playIgnitionClick('seized');
-        if (!player.notifications) player.notifications = [];
-        player.notifications.push({ id: 'eng_seized_'+ Date.now(), text: 'Двигатель заклинил при аварии! Запуск невозможен.', color: '#ef4444', timer: 3.5 });
       } else if ((eng.engineHealth ?? 100) <= 12) {
         sound.playIgnitionClick('seized');
-        if (!player.notifications) player.notifications = [];
-        player.notifications.push({ id: 'eng_dead_'+ Date.now(), text: 'Блок двигателя разрушен! Требуется ремонт.', color: '#ef4444', timer: 3.5 });
       } else if (!eng.starterWorking) {
         sound.playIgnitionClick('starter_click');
-        if (!player.notifications) player.notifications = [];
-        player.notifications.push({ id: 'eng_starter_'+ Date.now(), text: 'Стартер разбит или поврежден!', color: '#ef4444', timer: 3.0 });
       } else if (eng.batteryInstalled === false) {
         sound.playIgnitionClick('acc');
-        if (!player.notifications) player.notifications = [];
-        player.notifications.push({ id: 'eng_nobat_'+ Date.now(), text: 'В машине отсутствует аккумулятор!', color: '#ef4444', timer: 3.0 });
       } else if (eng.batteryPosConnected === false || eng.batteryNegConnected === false) {
         sound.playIgnitionClick('acc');
-        if (!player.notifications) player.notifications = [];
-        player.notifications.push({ id: 'eng_term_'+ Date.now(), text: 'Клеммы аккумулятора отсоединены!', color: '#ef4444', timer: 3.0 });
       } else if (eng.batteryCharge <= 5) {
         sound.playIgnitionClick('dead_battery');
-        if (!player.notifications) player.notifications = [];
-        player.notifications.push({ id: 'eng_batt_'+ Date.now(), text: 'Аккумулятор разряжен в 0%!', color: '#ef4444', timer: 3.0 });
       } else if (eng.transmissionType === 'AUTO'&& eng.autoGearMode !== 'P'&& eng.autoGearMode !== 'N') {
-        const isHydro = eng.transmissionKind === 'HYDRO' || isRoadMachinery(veh.type);
         sound.playIgnitionClick('starter_click');
-        if (!player.notifications) player.notifications = [];
-        player.notifications.push({
-          id: 'eng_inhibitor_'+ Date.now(),
-          text: isHydro
-            ? 'Блокиратор стартера (ГСТ)! Переведите рычаг хода в Нейтраль [Н].'
-            : 'Блокиратор стартера (АКПП)! Запуск разрешён только в режиме P (Паркинг) или N (Нейтраль).',
-          color: '#f59e0b',
-          timer: 3.5
-        });
       } else if (eng.transmissionType === 'MANUAL'&& eng.currentGear !== 0) {
         const jerkDir = eng.currentGear === -1 ? -1 : 1;
         const currentKmh = Math.abs(veh.speed) * PX_S_TO_SPEED_KMH;
@@ -7839,13 +7790,6 @@ export default function App() {
           eng.engineStalled = false;
           eng.isStalled = false;
           sound.startEngine(true);
-          if (!player.notifications) player.notifications = [];
-          player.notifications.push({
-            id: 'eng_bump_'+ Date.now(),
-            text: 'Запуск с толкача! Двигатель успешно запущен с хода на передаче.',
-            color: '#34d399',
-            timer: 2.5
-          });
           setVitalsRefreshTick(t => t + 1);
           return;
         }
@@ -7854,13 +7798,6 @@ export default function App() {
         eng.batteryCharge = Math.max(0, (eng.batteryCharge ?? 100) - 12);
         if (eng.batteryCharge <= 5) {
           sound.playIgnitionClick('dead_battery');
-          if (!player.notifications) player.notifications = [];
-          player.notifications.push({
-            id: 'eng_lowbat_lurch_'+ Date.now(),
-            text: 'Не хватает заряда разряженного аккумулятора прокрутить трансмиссию на передаче!',
-            color: '#ef4444',
-            timer: 3.5
-          });
           return;
         }
 
@@ -7869,13 +7806,6 @@ export default function App() {
         if (eng.starterOverloadCount >= 4) {
           eng.starterWorking = false;
           sound.playIgnitionClick('starter_burn');
-          if (!player.notifications) player.notifications = [];
-          player.notifications.push({
-            id: 'eng_starter_burn_'+ Date.now(),
-            text: 'СТАРТЕР СГОРЕЛ! Перегрузка электромотора при попытке ехать на стартере на передаче!',
-            color: '#ef4444',
-            timer: 4.5
-          });
           return;
         }
 
@@ -7891,13 +7821,6 @@ export default function App() {
         eng.engineRPM = 0;
         sound.playIgnitionClick('hydrolock');
         sound.playEngineStall();
-        if (!player.notifications) player.notifications = [];
-        player.notifications.push({
-          id: 'eng_lurch_'+ Date.now(),
-          text: `Рывок на передаче! (${eng.starterOverloadCount}/4) Запуск на передаче невозможен — машина дёрнулась от стартера и заглохла. Для запуска включите нейтраль [N]!`,
-          color: '#ef4444',
-          timer: 3.5
-        });
       } else {
         eng.starterOverloadCount = 0; // Reset overload count on clean start
         eng.engineRunning = true;
@@ -7907,8 +7830,6 @@ export default function App() {
           eng.engineRPM = 850;
         }
         sound.startEngine(true);
-        if (!player.notifications) player.notifications = [];
-        player.notifications.push({ id: 'eng_on_'+ Date.now(), text: 'Двигатель запущен', color: '#34d399', timer: 2.5 });
       }
     }
     setVitalsRefreshTick(t => t + 1);
@@ -7923,14 +7844,6 @@ export default function App() {
     veh.windowOpen = !veh.windowOpen;
     const isManualCrank = veh.type.includes('classic') || veh.type.startsWith('tractor_') || veh.type === 'micro_car' || veh.type === 'retro_bubble';
     sound.playWindowMove(veh.windowOpen, !isManualCrank);
-    const msg = veh.windowOpen ? 'Окно приоткрыто (сквозняк выравнивает влажность)': 'Окно закрыто';
-    if (!player.notifications) player.notifications = [];
-    player.notifications.push({
-      id: 'win_'+ Date.now(),
-      text: msg,
-      color: '#38bdf8',
-      timer: 2.5
-    });
     setVitalsRefreshTick(t => t + 1);
   };
 
@@ -7958,13 +7871,6 @@ export default function App() {
 
     if (eng.transmissionJammed) {
       sound.playGearJammed();
-      if (!player.notifications) player.notifications = [];
-      player.notifications.push({
-        id: 'trans_jam_'+ Date.now(),
-        text: 'Коробка передач заклинила в результате аварии!',
-        color: '#ef4444',
-        timer: 3.0,
-      });
       setVitalsRefreshTick(t => t + 1);
       return;
     }
@@ -7983,13 +7889,6 @@ export default function App() {
         isRangeToggle: true,
         toGear: r,
       });
-      if (!player.notifications) player.notifications = [];
-      player.notifications.push({
-        id: 'range_'+ Date.now(),
-        text: `МТЗ: Включен ${r === 1 ? 'I Диапазон (Медленный)': 'II Диапазон (Скоростной)'}`,
-        color: r === 1 ? '#f59e0b': '#38bdf8',
-        timer: 1.8,
-      });
       setVitalsRefreshTick(t => t + 1);
       return;
     }
@@ -8001,39 +7900,27 @@ export default function App() {
       let targetMode: 'R' | 'N' | 'D' = 'N';
       let targetGear = 0;
       let uiGear = 'N';
-      let label = 'ГСТ: Нейтраль [Н]';
-      let color = '#f59e0b';
 
       if (raw === 'R' || raw === 'З' || raw === -1) {
         targetMode = 'R';
         targetGear = -1;
         uiGear = 'R';
-        label = 'ГСТ: Задний ход [З]';
-        color = '#f43f5e';
       } else if (raw === 'N' || raw === 'P' || raw === 'Н' || raw === 0) {
         targetMode = 'N';
         targetGear = 0;
         uiGear = 'N';
-        label = 'ГСТ: Нейтраль [Н]';
-        color = '#f59e0b';
       } else if (raw === 2 || raw === '2' || raw === 'Т' || raw === 'ТР') {
         targetMode = 'D';
         targetGear = Math.min(maxHydroForward, 2);
         uiGear = String(targetGear);
-        label = targetGear >= 2 ? 'ГСТ: Транспортная [Т / 2]' : 'ГСТ: Рабочая [Р / 1]';
-        color = '#38bdf8';
       } else if (raw === 1 || raw === '1' || raw === 'Р' || raw === 'РАБ') {
         targetMode = 'D';
         targetGear = 1;
         uiGear = '1';
-        label = 'ГСТ: Рабочая [Р / 1]';
-        color = '#34d399';
       } else {
         targetMode = 'D';
         targetGear = Math.max(1, Math.min(maxHydroForward, eng.currentGear || 1));
         uiGear = String(targetGear);
-        label = targetGear >= 2 ? 'ГСТ: Транспортная [Т / 2]' : 'ГСТ: Рабочая [Р / 1]';
-        color = targetGear >= 2 ? '#38bdf8' : '#34d399';
       }
 
       eng.autoGearMode = targetMode;
@@ -8047,13 +7934,6 @@ export default function App() {
         vehicleId: veh.id,
         mode: targetMode,
         toGear: targetGear,
-      });
-      if (!player.notifications) player.notifications = [];
-      player.notifications.push({
-        id: 'gear_' + Date.now(),
-        text: label,
-        color,
-        timer: 1.5,
       });
       setVitalsRefreshTick(t => t + 1);
       return;
@@ -8084,13 +7964,6 @@ export default function App() {
         mode,
         toGear: eng.currentGear,
       });
-      if (!player.notifications) player.notifications = [];
-      player.notifications.push({
-        id: 'gear_'+ Date.now(),
-        text: `АКПП: Режим [${mode}]`,
-        color: mode === 'P'? '#ef4444': mode === 'R'? '#f59e0b': mode === 'N'? '#94a3b8': '#38bdf8',
-        timer: 1.5,
-      });
     } else if (typeof newGear === 'number'|| newGear === 'R'|| newGear === 'N') {
       const fromGear = eng.currentGear;
       const g = newGear === 'R'? -1 : newGear === 'N'? 0 : Number(newGear);
@@ -8109,15 +7982,6 @@ export default function App() {
         fromGear,
         toGear: g,
         rpmRatio: Math.min(1, (eng.engineRPM || 800) / Math.max(2500, (veh as any).redlineRPM || 6000)),
-      });
-      if (!player.notifications) player.notifications = [];
-      const rangeText = (veh.type.startsWith('tractor_') && eng.tractorRange && g > 0 && g < 9)
-        ? `(${eng.tractorRange === 1 ? 'I диапазон': 'II диапазон'})`: '';
-      player.notifications.push({
-        id: 'gear_'+ Date.now(),
-        text: `МКПП: Передача [${g === -1 ? 'R': g === 0 ? 'N': g}]${rangeText}`,
-        color: '#38bdf8',
-        timer: 1.5,
       });
     }
     setVitalsRefreshTick(t => t + 1);
@@ -8868,7 +8732,6 @@ export default function App() {
           v.engineState.hoodOpen = true;
           triggerPlayerActionAnim(p, 'open_hood', 0.82);
           sound.playHoodOpen();
-          addPlayerNotification(p, `Капот открыт (${CAR_CONFIGS[v.type]?.name || v.type})`, 'info');
           setVitalsRefreshTick(t => t + 1);
         }
         break;
@@ -8887,7 +8750,6 @@ export default function App() {
           v.engineState.hoodOpen = false;
           triggerPlayerActionAnim(p, 'close_hood', 0.68);
           sound.playHoodClose();
-          addPlayerNotification(p, `Капот закрыт (${CAR_CONFIGS[v.type]?.name || v.type})`, 'info');
           setVitalsRefreshTick(t => t + 1);
         }
         break;
@@ -10090,28 +9952,6 @@ export default function App() {
         );
       })()}
 
-      {/* FLOATING GPS NAVIGATION HUD BANNER */}
-      {!isPhotoMode && gpsDestination && (
-        <div id="gps-hud-banner" className="absolute left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
-          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', width: 'max-content', maxWidth: 'clamp(180px, calc(100vw - 560px), 360px)' }}>
-          <div className="gu-hud-card px-3 py-2 flex items-center gap-2.5 text-[#e9e6df]">
-            <Navigation className="w-4 h-4 shrink-0 text-[#e0ab45]" aria-hidden="true"/>
-            <div className="flex flex-col min-w-0">
-              <span className="text-[13px] font-semibold leading-tight truncate" title={gpsDestination.name || 'Точка на карте'}>{gpsDestination.name || 'Точка на карте'}</span>
-              <span className="text-[11px] text-[#a29e93] tabular-nums leading-tight">
-                {formatDistance(pxToMeters(Math.hypot(gpsDestination.x - playerRef.current.x, gpsDestination.y - playerRef.current.y), worldRef.current))} до цели
-              </span>
-            </div>
-            <button
-              id="btn-cancel-gps" type="button" onClick={() => handleSetGpsTarget(null)}
-              className="hud-btn hud-sq shrink-0" style={{ width: 28, minWidth: 28, height: 28, padding: 0 }}
-              title="Отменить маршрут" aria-label="Отменить маршрут">
-              <X className="w-4 h-4"/>
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* FULL-SCREEN INTERACTIVE MAP MODAL (M key) */}
       <LazyBoundary>
         {isFullMapOpen && (
@@ -10862,7 +10702,6 @@ export default function App() {
               liveV.engineState.hoodOpen = false;
               if (curP) {
                 triggerPlayerActionAnim(curP, 'close_hood', 0.68);
-                addPlayerNotification(curP, `Капот закрыт (${CAR_CONFIGS[liveV.type]?.name || liveV.type})`, 'info');
               }
               sound.playHoodClose();
               setVitalsRefreshTick((t) => t + 1);
@@ -10962,9 +10801,6 @@ export default function App() {
           </div>
           <div className="text-left min-w-0">
             <h3 className="text-[13px] font-semibold text-[#efa690] truncate">Потеря сознания</h3>
-            <p className="text-[12px] text-[#cfcbc1] tabular-nums">
-              Приход в себя через {Math.ceil(playerRef.current?.faintTimer || 0)} с
-            </p>
           </div>
         </div>
       )}

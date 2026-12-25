@@ -186,7 +186,6 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
   const isLpgRunning = !!(vehicle.hasGBO && fuel?.gboActive !== false && (fuel?.gboLevel ?? 0) > 0 && coolantTemp >= 40);
   const fuelLevel = Math.round(isLpgRunning ? (fuel?.gboLevel ?? 100) : (fuel?.tankLevel ?? 75));
   const isEngineRunning = !!eng?.engineRunning;
-  const isStalled = !!eng?.isStalled || !!eng?.engineStalled;
   const batteryCharge = Math.round(eng?.batteryCharge ?? 100);
 
   // Modern On-Board Computer (Trip Computer / БК) Calculations
@@ -232,36 +231,25 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
   // In-Game Ambient Temperature calculation based on unified getOutsideTemperature function
   const currentTempC = Math.round(getOutsideTemperature({ weather, calendar } as any, safeTimeHour));
   const ambientTempStr = `${currentTempC >= 0 ? '+' : ''}${currentTempC}°C`;
-  const isIcyRoad = currentTempC <= 0;
 
   // Instant fuel consumption logic (л/100км в движении, л/ч на холостом ходу, 0.0 при торможении двигателем ПХХ)
   let instantConsumptionText = '0.0 L/100';
-  let instantConsumptionShort = '0.0 L/100';
-  let ecoBarRatio = 0; // 0 to 1
 
   if (!isEngineRunning) {
     instantConsumptionText = '0.0 L/h';
-    instantConsumptionShort = '0.0 L/h';
-    ecoBarRatio = 0;
   } else if (speedKmh < 2) {
     const idleFlow = 0.8 + (currentRPM > 950 ? ((currentRPM - 950) / 1000) * 1.6 : 0);
     instantConsumptionText = `${idleFlow.toFixed(1)} L/h`;
-    instantConsumptionShort = `${idleFlow.toFixed(1)} L/h`;
-    ecoBarRatio = Math.min(1, idleFlow / 3.5);
   } else {
     // Check fuel cutoff (ПХХ) when coasting in gear with zero throttle
     const isDecelCutoff = speedKmh > 18 && (eng?.currentGear && eng.currentGear > 0) && currentRPM > 1300 && (!eng?.clutchPedal || eng.clutchPedal < 0.2);
     if (isDecelCutoff) {
       instantConsumptionText = '0.0 L/100';
-      instantConsumptionShort = '0.0 L/100 (CUT)';
-      ecoBarRatio = 0.05;
     } else {
       const loadRatio = Math.max(0.35, currentRPM / 2800);
       const calculatedL100 = baseAvgConsumption * loadRatio * (1 + Math.max(0, (speedKmh - 100) / 100) * 0.4);
       const clampedL100 = Math.min(39.9, Math.max(1.8, calculatedL100));
       instantConsumptionText = `${clampedL100.toFixed(1)} L/100`;
-      instantConsumptionShort = `${clampedL100.toFixed(1)} L/100`;
-      ecoBarRatio = Math.min(1, clampedL100 / 22);
     }
   }
 
@@ -355,37 +343,36 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
   );
   const isCheckEngine = !isEngineRunning || isSeized || isKnocking || isDtcFault;
   const isBattLit = !isEngineRunning || batteryCharge < 20 || eng?.batteryInstalled === false || eng?.batteryPosConnected === false || eng?.batteryNegConnected === false;
-  const isTransWarn = !!eng?.transmissionJammed || (eng?.transmissionHealth ?? 100) < 60;
+  const isTransWarn = !!eng?.transmissionJammed || (eng?.transmissionHealth ?? 100) < 60 || (eng?.transmissionTemp ?? 0) > 130;
   const isOilLit = !isEngineRunning || !!isLowOil;
   const isParkLit = isHandbraking || (eng?.transmissionType === 'AUTO' && eng?.autoGearMode === 'P');
   const leftOn = playerTurnSignal === 'left' || playerTurnSignal === 'hazard';
   const rightOn = playerTurnSignal === 'right' || playerTurnSignal === 'hazard';
 
-  // One status line: the most important message wins, otherwise clock and surroundings
+  // Status line: only real equipment readouts (taximeter), no arcadey warning popups over dash lamps
   const taxiOrder = TaxiFleetSystem.getInstance().activeOrder;
-  const alert: { text: string; color: string } | null =
-    isSeized ? { text: 'ДВИГАТЕЛЬ КЛИНИТ', color: RED }
-    : isOverheating ? { text: 'ПЕРЕГРЕВ ДВИГАТЕЛЯ', color: RED }
-    : isEngineRunning && isLowOil ? { text: 'НИЗКОЕ ДАВЛЕНИЕ МАСЛА', color: RED }
-    : isStalled && !isEngineRunning ? { text: 'ДВИГАТЕЛЬ ЗАГЛОХ', color: AMBER }
-    : taxiOrder ? {
+  const alert: { text: string; color: string } | null = taxiOrder
+    ? {
         text: `ТАКСИ ${Math.round(taxiOrder.baseFare + (taxiOrder.distanceDrivenMeters / 1000) * taxiOrder.ratePerKm + taxiOrder.paidWaitingFare)} ₽`,
         color: AMBER
       }
-    : isIcyRoad ? { text: `ГОЛОЛЁД ${ambientTempStr}`, color: BLUE }
     : null;
   const gradeStr = Math.abs(gradePercent) >= 2 ? ` ${gradePercent > 0 ? '+' : ''}${gradePercent}%` : '';
 
-  // Trip computer pages (a tap on the screen flips them; nothing in the vehicle is switched)
-  const pages: TripComputerMode[] = ['eco', 'range', 'trip', 'sys'];
+  // Modern trip computer only on luxury/sport/emergency vehicles; older/utilitarian vehicles show odometer
+  const hasTripComputer = (theme === 'luxury' || theme === 'sport' || theme === 'emergency') && !isMachinery && !carType.startsWith('tractor_');
+  const pages: TripComputerMode[] = hasTripComputer ? ['eco', 'range', 'trip', 'sys'] : ['trip'];
   if (vehicle.fluidTank && vehicle.fluidTank.capacity > 0) pages.push('tank');
   if (vehicle.hasGBO) pages.push('gbo');
-  const page = pages.includes(tripMode) ? tripMode : 'eco';
+  const page = pages.includes(tripMode) ? tripMode : pages[0];
   const tank = vehicle.fluidTank;
+  const battNote = !isEngineRunning
+    ? (batteryCharge < 20 ? 'АКБ разряжен' : 'зажигание')
+    : 'заряд от генератора';
   const screen: { label: string; value: string; note: string } =
-    page === 'range' ? { label: 'ЗАПАС ХОДА', value: `${estimatedRangeKm} км`, note: `${remainingFuelLiters} из ${tankCapacityLiters} л` }
-    : page === 'trip' ? { label: 'ПРОБЕГ A', value: `${tripOdoKm} км`, note: `средний ${baseAvgConsumption.toFixed(1)} л/100` }
-    : page === 'sys' ? { label: 'БОРТСЕТЬ', value: `${sysVoltageStr} В`, note: `АКБ ${batteryCharge}%` }
+    page === 'range' ? { label: 'ЗАПАС ХОДА', value: `${estimatedRangeKm} км`, note: `~${remainingFuelLiters} л` }
+    : page === 'trip' ? { label: hasTripComputer ? 'ПРОБЕГ A' : 'ОДОМЕТР', value: hasTripComputer ? `${tripOdoKm} км` : `${totalOdoStr} км`, note: hasTripComputer ? `средний ${baseAvgConsumption.toFixed(1)} л/100` : `суточный ${tripOdoKm} км` }
+    : page === 'sys' ? { label: 'БОРТСЕТЬ', value: `${sysVoltageStr} В`, note: battNote }
     : page === 'tank' && tank ? {
         label: 'ЦИСТЕРНА',
         value: `${Math.round(tank.currentVolume ?? tank.currentAmount ?? 0)} л`,
@@ -393,7 +380,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
       }
     : page === 'gbo' ? {
         label: 'ГАЗ',
-        value: `${Math.round(fuel?.gboLevel ?? 0)}%`,
+        value: (fuel?.gboLevel ?? 0) <= 0 ? 'ПУСТО' : fuel?.gboActive === false ? 'ВЫКЛ' : 'ВКЛ',
         note: fuel?.gboActive === false ? 'выключен, бензин' : coolantTemp < 40 ? 'прогрев' : isLpgRunning ? 'работает на газе' : 'газ пуст'
       }
     : {
@@ -415,7 +402,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
   if (vehicle.isWashingNozzlesActive) flags.push({ text: 'СОПЛА', color: BLUE });
 
   const bars = [
-    { Icon: Fuel, ratio: fuelRatio, text: `${fuelLevel}%`, color: isLowFuel ? AMBER : TEXT, name: 'Топливо' },
+    { Icon: Fuel, ratio: fuelRatio, text: isLowFuel ? 'LOW' : '', color: isLowFuel ? AMBER : TEXT, name: 'Топливо' },
     { Icon: Thermometer, ratio: tempRatio, text: `${coolantTemp}°`, color: isOverheating ? RED : TEXT, name: 'Температура двигателя' },
     { Icon: Droplet, ratio: oilRatio, text: `${oilPressure}`, color: isLowOil ? RED : TEXT, name: 'Масло' }
   ];
@@ -449,7 +436,7 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
           <ArrowLeft className="w-3.5 h-3.5" color={leftOn ? GREEN : DIM} />
           <span className="min-w-[3ch] text-right text-[22px] leading-none font-bold tabular-nums" title="Скорость, км/ч">{speedKmh}</span>
           <span className="min-w-[22px] px-1 h-[22px] rounded flex items-center justify-center text-[14px] font-bold bg-black/50 text-[#e0ab45]" title="Передача">{currentGearLabel}</span>
-          <span className="flex items-center gap-1" title={`Топливо: ${fuelLevel}%`}>
+          <span className="flex items-center gap-1" title="Уровень топлива">
             <Fuel className="w-3.5 h-3.5" color={isLowFuel ? AMBER : MUTED} />
             <span className="w-8 h-1 rounded-full bg-white/10 overflow-hidden">
               <span className="block h-full" style={{ width: `${fuelLevel}%`, background: isLowFuel ? AMBER : TEXT }} />
