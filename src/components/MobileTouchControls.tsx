@@ -557,7 +557,7 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       if (detectedNotch !== activeGearRef.current) {
         activeGearRef.current = detectedNotch;
         triggerHaptic(25);
-        onSelectGear?.(detectedNotch);
+        // Engaged on release: a finger crossing R on the way from D to P must not shift into it
       }
     } else if (isTractor) {
       // MTZ-80 SOVIET 4-TRACK DUAL-RANGE CULISSE
@@ -695,6 +695,12 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
     }
   };
 
+  const commitAutoSelector = () => {
+    if (isAuto && !isMachinery && !isHydro2Range && activeGearRef.current !== currentGearKey) {
+      onSelectGear?.(activeGearRef.current);
+    }
+  };
+
   const handleTouchStart = (e: React.TouchEvent) => {
     e.preventDefault();
     if (touchIdRef.current !== null) return;
@@ -724,6 +730,7 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
         touchIdRef.current = null;
         setIsDragging(false);
         triggerHaptic(10);
+        commitAutoSelector();
         break;
       }
     }
@@ -742,6 +749,7 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
     const handleMouseUp = () => {
       setIsDragging(false);
       triggerHaptic(10);
+      commitAutoSelector();
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
