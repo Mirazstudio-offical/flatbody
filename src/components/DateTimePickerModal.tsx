@@ -32,6 +32,8 @@ import {
   getRussianSeasonName,
   getRussianWeatherDescription,
   calculateClimateAtmosphere,
+  getInitialSurfaceHydrologyForCalendar,
+  describeRoadCondition,
   MONTH_NAMES_NOMINATIVE,
   isLeapYear
 } from '../calendarSystem';
@@ -100,6 +102,16 @@ export const DateTimePickerModal: React.FC<DateTimePickerModalProps> = ({
     [selectedYear, selectedMonth, validatedDay, timeDec]
   );
   const atmosphere = useMemo(() => calculateClimateAtmosphere(previewCalendar, selectedWeather), [previewCalendar, selectedWeather]);
+  const roadPreview = useMemo(() => {
+    const hydro = getInitialSurfaceHydrologyForCalendar(previewCalendar, selectedWeather);
+    return describeRoadCondition({
+      roadIceLevel: hydro.roadIceLevel,
+      roadSnowCover: hydro.roadSnowCover,
+      slushLevel: hydro.slushLevel,
+      surfaceWetness: hydro.surfaceWetness,
+      outsideTemp: atmosphere.temperature,
+    });
+  }, [previewCalendar, selectedWeather, atmosphere.temperature]);
   const newYearPreview = useMemo(() => getNewYearDecorState(previewCalendar), [previewCalendar]);
   const firstDayOfWeek = useMemo(() => getDayOfWeekNumber(selectedYear, selectedMonth, 1), [selectedYear, selectedMonth]);
 
@@ -171,7 +183,9 @@ export const DateTimePickerModal: React.FC<DateTimePickerModalProps> = ({
                       : ''}
                   </span>
                 )}
-                <span className="gu-mut" style={{ fontSize: 14 }}>{getRussianWeatherDescription(selectedWeather, atmosphere.isFreezing)}</span>
+                <span className="gu-mut" style={{ fontSize: 14 }}>
+                  {getRussianWeatherDescription(selectedWeather, atmosphere.isFreezing, atmosphere.temperature)} · {roadPreview.label}
+                </span>
               </div>
             </div>
           </div>

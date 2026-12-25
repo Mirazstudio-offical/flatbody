@@ -5175,14 +5175,17 @@ export interface GameWorld {
   cleanMode?: boolean;
   outsideTemp?: number;
   humidity?: number;
+  pressureHpa?: number;
+  pressureMmHg?: number;
   wind?: WorldWind;
   // Persistent ground hydrology & snowpack simulation (0..1 continuous physical state)
   surfaceWetness?: number;     // Asphalt / concrete moisture film (dries based on temp, sun, wind, humidity)
   soilMoisture?: number;       // Offroad dirt / grass / mud saturation (dries ~3.5x slower than asphalt)
   snowCover?: number;          // Ground / grass / roof snow depth (accumulates from snowfall, melts into water)
-  roadSnowCover?: number;      // Asphalt / pavement snow cover (melts/compacts faster than grass/roofs)
+  roadSnowCover?: number;      // Asphalt / pavement snow cover (melts/compacts/clears faster than grass/roofs)
   slushLevel?: number;         // Wet snow-water slush on roads near 0..+2°C
-  iceFreezeProgress?: number;  // 0 (liquid) -> 0.5 (brittle crust) -> 1 (solid ice) gradual freeze/thaw state
+  roadIceLevel?: number;       // Real black/glaze ice film on asphalt (0..1; separate from standing-water iceFreezeProgress)
+  iceFreezeProgress?: number;  // 0 (liquid) -> 0.5 (brittle crust) -> 1 (solid ice) gradual freeze/thaw for rivers & puddles
   gasPumps?: GasPumpDispenser[];
   lightningFlashTimer?: number;
   lightningStrike?: {

@@ -403,6 +403,16 @@ export interface SyncWorldState {
   timeFlowing?: boolean;
   calendar?: GameCalendarState;
   weather: WeatherType;
+  humidity?: number;
+  pressureHpa?: number;
+  pressureMmHg?: number;
+  surfaceWetness?: number;
+  soilMoisture?: number;
+  snowCover?: number;
+  roadSnowCover?: number;
+  slushLevel?: number;
+  roadIceLevel?: number;
+  iceFreezeProgress?: number;
   gameMode: 'career' | 'freeroam';
   savePlayerData: boolean;
   trafficEnabled?: boolean;
@@ -4037,6 +4047,16 @@ class OnlineManager {
             timeFlowing: !world.timeFrozen,
             calendar: world.calendar ? { ...world.calendar } : undefined,
             weather: world.weather || 'clear',
+            humidity: world.humidity,
+            pressureHpa: world.pressureHpa,
+            pressureMmHg: world.pressureMmHg,
+            surfaceWetness: world.surfaceWetness,
+            soilMoisture: world.soilMoisture,
+            snowCover: world.snowCover,
+            roadSnowCover: world.roadSnowCover,
+            slushLevel: world.slushLevel,
+            roadIceLevel: world.roadIceLevel,
+            iceFreezeProgress: world.iceFreezeProgress,
             gameMode: world.gameMode || 'career',
             savePlayerData: this.serverSettings.savePlayerData,
             trafficEnabled: this.serverSettings.trafficEnabled,

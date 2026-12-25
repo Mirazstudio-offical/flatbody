@@ -36,7 +36,7 @@ import {
   createInitialCalendarState, 
   formatGameDate, 
   formatGameTime, 
-  pickRandomSeasonalWeather, 
+  pickNextSeasonalWeather, 
   calculateClimateAtmosphere,
   getRussianSeasonName,
   getDaysInMonth,
@@ -1743,6 +1743,16 @@ export default function App() {
       calendar: { ...currentCal },
       season: currentCal.season,
       weather: weatherRef.current,
+      humidity: world.humidity,
+      pressureHpa: world.pressureHpa,
+      pressureMmHg: world.pressureMmHg,
+      surfaceWetness: world.surfaceWetness,
+      soilMoisture: world.soilMoisture,
+      snowCover: world.snowCover,
+      roadSnowCover: world.roadSnowCover,
+      slushLevel: world.slushLevel,
+      roadIceLevel: world.roadIceLevel,
+      iceFreezeProgress: world.iceFreezeProgress,
       streetName: currentStreet,
       gpsDestination: gpsDestination,
       needs: player.needs ? JSON.parse(JSON.stringify(player.needs)) : undefined,
@@ -1886,7 +1896,17 @@ export default function App() {
     world.wind = undefined;
     updateWorldWind(world, 0.016);
     world.outsideTemp = getOutsideTemperature(world, world.timeHour);
-    Object.assign(world, getInitialSurfaceHydrologyForCalendar(calendarRef.current, targetWeather));
+    const fallbackHydro = getInitialSurfaceHydrologyForCalendar(calendarRef.current, targetWeather);
+    world.surfaceWetness = typeof save.surfaceWetness === 'number' ? save.surfaceWetness : fallbackHydro.surfaceWetness;
+    world.soilMoisture = typeof save.soilMoisture === 'number' ? save.soilMoisture : fallbackHydro.soilMoisture;
+    world.snowCover = typeof save.snowCover === 'number' ? save.snowCover : fallbackHydro.snowCover;
+    world.roadSnowCover = typeof save.roadSnowCover === 'number' ? save.roadSnowCover : fallbackHydro.roadSnowCover;
+    world.slushLevel = typeof save.slushLevel === 'number' ? save.slushLevel : fallbackHydro.slushLevel;
+    world.roadIceLevel = typeof save.roadIceLevel === 'number' ? save.roadIceLevel : fallbackHydro.roadIceLevel;
+    world.iceFreezeProgress = typeof save.iceFreezeProgress === 'number' ? save.iceFreezeProgress : fallbackHydro.iceFreezeProgress;
+    if (typeof save.humidity === 'number') world.humidity = save.humidity;
+    if (typeof save.pressureHpa === 'number') world.pressureHpa = save.pressureHpa;
+    if (typeof save.pressureMmHg === 'number') world.pressureMmHg = save.pressureMmHg;
     handleSetGpsTarget(save.gpsDestination ?? null);
 
     // 3. Restore player status & survival needs
@@ -5718,10 +5738,25 @@ export default function App() {
             }
           }
           if (ws.weather && ws.weather !== weatherRef.current) {
+            previousWeatherRef.current = weatherRef.current;
             weatherRef.current = ws.weather;
+            world.previousWeather = previousWeatherRef.current;
             world.weather = ws.weather;
+            weatherTransitionRef.current = 0.0;
+            world.weatherTransition = 0.0;
             setWeather(ws.weather);
+            setWeatherTransition(0.0);
           }
+          if (typeof ws.humidity === 'number') world.humidity = ws.humidity;
+          if (typeof ws.pressureHpa === 'number') world.pressureHpa = ws.pressureHpa;
+          if (typeof ws.pressureMmHg === 'number') world.pressureMmHg = ws.pressureMmHg;
+          if (typeof ws.surfaceWetness === 'number') world.surfaceWetness = ws.surfaceWetness;
+          if (typeof ws.soilMoisture === 'number') world.soilMoisture = ws.soilMoisture;
+          if (typeof ws.snowCover === 'number') world.snowCover = ws.snowCover;
+          if (typeof ws.roadSnowCover === 'number') world.roadSnowCover = ws.roadSnowCover;
+          if (typeof ws.slushLevel === 'number') world.slushLevel = ws.slushLevel;
+          if (typeof ws.roadIceLevel === 'number') world.roadIceLevel = ws.roadIceLevel;
+          if (typeof ws.iceFreezeProgress === 'number') world.iceFreezeProgress = ws.iceFreezeProgress;
           if (ws.gameMode && ws.gameMode !== world.gameMode) {
             world.gameMode = ws.gameMode;
             if (ws.gameMode !== 'freeroam' && !isInvincibleRef.current && !isCreativeModeRef.current && !isCleanModeRef.current) {
@@ -6681,12 +6716,22 @@ export default function App() {
         world.calendar = calendarRef.current;
         world.season = calendarRef.current.season;
 
-        // Dynamic seasonal weather adaptation
+        // Dynamic seasonal atmosphere & synoptic Markov weather adaptation
+        const curAtmo = calculateClimateAtmosphere(
+          calendarRef.current,
+          weatherRef.current,
+          previousWeatherRef.current,
+          weatherTransitionRef.current
+        );
         const curOutsideTemp = getOutsideTemperature(world, timeHourRef.current);
         world.outsideTemp = curOutsideTemp;
+        world.humidity = curAtmo.humidity;
+        world.pressureHpa = curAtmo.pressureHpa;
+        world.pressureMmHg = curAtmo.pressureMmHg;
 
         if (world.gameMode !== 'freeroam') {
-          if (curOutsideTemp <= 0.0 && (weatherRef.current === 'rain' || weatherRef.current === 'drizzle')) {
+          // Allow realistic freezing rain/drizzle between -3.5..0°C; transition to snow only in deeper frost
+          if (curOutsideTemp <= -3.5 && (weatherRef.current === 'rain' || weatherRef.current === 'drizzle')) {
             previousWeatherRef.current = weatherRef.current;
             setWeather('snow');
             weatherRef.current = 'snow';
@@ -6695,8 +6740,17 @@ export default function App() {
             world.previousWeather = previousWeatherRef.current;
             world.weather = 'snow';
             world.weatherTransition = 0.0;
-          } else if (Math.random() < 0.0015 * dt) {
-            const nextSeasonalWeather = pickRandomSeasonalWeather(calendarRef.current, curOutsideTemp);
+          } else if (curOutsideTemp <= 2.0 && weatherRef.current === 'storm') {
+            previousWeatherRef.current = weatherRef.current;
+            setWeather('rain');
+            weatherRef.current = 'rain';
+            setWeatherTransition(0.0);
+            weatherTransitionRef.current = 0.0;
+            world.previousWeather = previousWeatherRef.current;
+            world.weather = 'rain';
+            world.weatherTransition = 0.0;
+          } else if (weatherTransitionRef.current >= 0.99 && Math.random() < 0.0012 * dt) {
+            const nextSeasonalWeather = pickNextSeasonalWeather(calendarRef.current, curOutsideTemp, weatherRef.current);
             if (nextSeasonalWeather !== weatherRef.current) {
               previousWeatherRef.current = weatherRef.current;
               setWeather(nextSeasonalWeather);
@@ -7194,8 +7248,8 @@ export default function App() {
         }
 
         if (weatherTransitionRef.current < 1.0) {
-          // Atmospheric gradual weather evolution: ~16 seconds smooth natural blending
-          const transitionSpeed = 1.0 / 16.0;
+          // Atmospheric gradual weather evolution: ~28 seconds smooth natural blending
+          const transitionSpeed = 1.0 / 28.0;
           weatherTransitionRef.current = Math.min(1.0, weatherTransitionRef.current + dt * transitionSpeed);
           world.weatherTransition = weatherTransitionRef.current;
         }
@@ -7226,7 +7280,9 @@ export default function App() {
           vehicleCabinEnclosure = 0.85;
         }
         const listenerTempC = world.outsideTemp ?? getOutsideTemperature(world, displayTimeHourRef.current);
-        const listenerHumidity = world.humidity ?? (0.45 + curWeatherWeights.rain * 0.45);
+        const listenerHumidity = typeof world.humidity === 'number' && Number.isFinite(world.humidity)
+          ? (world.humidity > 1.0 ? world.humidity / 100.0 : world.humidity)
+          : (0.45 + curWeatherWeights.rain * 0.45);
         // The rescue cutscene follows the ambulance, so the listener rides with the camera there
         const listenerPos = player.evacPhase === 'ambulance_to_player' ? camera : player;
         sound.updateAcousticEnvironment({
@@ -7382,6 +7438,7 @@ export default function App() {
                   snowCover: fxWorld.snowCover ?? 0,
                   roadSnowCover: fxWorld.roadSnowCover ?? 0,
                   slushLevel: fxWorld.slushLevel ?? 0,
+                  roadIceLevel: fxWorld.roadIceLevel ?? 0,
                   windVx: worldWind ? worldWind.vx * windGust : 14,
                   windVy: worldWind ? worldWind.vy * windGust : 4,
                   riverFlowVx: camRiver.currentVx,
