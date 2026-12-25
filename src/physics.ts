@@ -380,6 +380,50 @@ function getShaftRPM(vehicle: Vehicle, eng: EngineState, redlineRPM: number): nu
   return (Math.abs(vehicle.speed) / Math.max(1, speedAtRedline)) * redlineRPM;
 }
 
+/**
+ * A selector position picked directly (touch lever). Same rules as the keyboard path in
+ * updateVehiclePhysics: clutch assist guards, hill hold of the pedal, shift lock and damage.
+ * Returns false when the box refuses the position. Hydrostatic machinery is not handled here.
+ */
+export function selectLeverGear(vehicle: Vehicle, target: 'P' | 'R' | 'N' | 'D' | number, brakeApplied: boolean): boolean {
+  const eng = vehicle.engineState;
+  if (!eng || eng.transmissionJammed) return false;
+  const speedKmh = Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH;
+
+  if (eng.transmissionType === 'AUTO') {
+    if (typeof target !== 'string') return false;
+    const oldMode = eng.autoGearMode;
+    if (target === oldMode) return true;
+    if (oldMode === 'P' && !brakeApplied) return false;
+    if (target === 'P' && speedKmh > PARK_PAWL_DAMAGE_KMH) {
+      eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 45);
+      sound.playParkingPawlRatchet(Math.min(1, Math.abs(vehicle.speed) / 60));
+      vehicle.speed *= 0.15;
+    } else if (target === 'R' && speedKmh > REVERSE_DAMAGE_KMH) {
+      eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 35);
+      sound.playGearGrind(0.9, 0.42);
+    }
+    if ((eng.transmissionHealth ?? 100) <= 20) eng.transmissionJammed = true;
+    eng.autoGearMode = target;
+    eng.currentGear = target === 'R' ? -1 : target === 'D' ? Math.max(1, eng.currentGear || 1) : 0;
+    eng.shiftCooldown = 0.25;
+    return true;
+  }
+
+  if (target === 'P' || target === 'D') return false;
+  const gear = target === 'R' ? -1 : target === 'N' ? 0 : target;
+  if (gear === eng.currentGear) return true;
+  const isMachinery = isRoadMachinery(vehicle.type);
+  if (CLUTCH_ASSIST && !isMachinery) {
+    if (gear > 0 && vehicle.speed > getManualGearMaxSpeedPx(vehicle, eng, gear)) return false;
+    if (gear === -1 && vehicle.speed * PX_S_TO_SPEED_KMH > REVERSE_DAMAGE_KMH) return false;
+  }
+  eng.currentGear = gear;
+  eng.shiftCooldown = isMachinery ? 0.25 : CLUTCH_ASSIST ? CLUTCH_ASSIST_SHIFT_SEC : 0.45;
+  eng.clutchAssistHolding = CLUTCH_ASSIST && gear !== 0 && Math.abs(vehicle.speed) < 3.5;
+  return true;
+}
+
 /** Highest gear a standing start is possible in, heavy boxes have more low gears and a trailer takes some away. */
 function getHighestLaunchGear(vehicle: Vehicle): number {
   const isTractor = vehicle.type.startsWith('tractor_');
