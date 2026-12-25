@@ -7,6 +7,13 @@ import { pxToMeters } from './worldScale';
 import { depositChangeToPlayer } from './items';
 import { sound } from './audio';
 
+export const TAXI_TARIFF = {
+  baseFare: 150,
+  ratePerKm: 45,
+  waitRatePerMin: 15,
+  freeWaitSeconds: 120
+} as const;
+
 export interface TaxiReview {
   id: string;
   author: string;
@@ -432,8 +439,8 @@ export class TaxiFleetSystem {
     // Выше расстояние считалось в пикселях мира; для тарифа и экрана нужны метры.
     estimatedDistance = Math.round(pxToMeters(estimatedDistance, world));
 
-    const baseFare = 150; // Базовая подача
-    const ratePerKm = 45; // 45 ₽ за км
+    const baseFare = TAXI_TARIFF.baseFare;
+    const ratePerKm = TAXI_TARIFF.ratePerKm;
     const kmDistance = Math.max(0.6, estimatedDistance / 1000);
     const estimatedFare = Math.round((baseFare + kmDistance * ratePerKm) / 10) * 10;
 

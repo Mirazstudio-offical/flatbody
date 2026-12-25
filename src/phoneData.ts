@@ -1395,12 +1395,8 @@ export function derivePhoneSpecsFromAttributes(
     airplaneMode: existing?.airplaneMode ?? false,
     wifiConnected: existing?.wifiConnected ?? true,
     bluetoothConnected: existing?.bluetoothConnected ?? true,
-    notes: existing?.notes ?? [
-      'Купить свежее моторное масло 5W-40 в PIT-STOP',
-      'Проверить уровень тормозной жидкости и давление в шинах',
-      'Код от домофона в квартире: 384К'
-    ],
-    unreadSmsCount: existing?.unreadSmsCount ?? 2
+    notes: existing?.notes ?? [],
+    unreadSmsCount: existing?.unreadSmsCount ?? 0
   };
 }
 
@@ -1417,49 +1413,61 @@ export interface PhoneContact {
   avatarColor: string;
   avatarIcon: string;
   description: string;
-  actionType: 'hospital' | 'pitstop' | 'taxi' | 'emergency' | 'friend';
+  actionType: 'hospital' | 'pitstop' | 'taxi' | 'emergency' | 'police' | 'agency' | 'dealership' | 'friend';
+  coords?: { x: number; y: number };
+  distanceMeters?: number;
 }
 
 export const PHONE_CONTACTS: PhoneContact[] = [
   {
+    id: 'contact_mchs',
+    nameRu: 'Служба спасения 112',
+    role: 'ЕДДС и Пожарная охрана',
+    number: '112',
+    avatarColor: '#f97316',
+    avatarIcon: 'ShieldAlert',
+    description: 'Единая дежурно-диспетчерская служба. Вызов пожарного расчёта к очагу возгорания.',
+    actionType: 'emergency'
+  },
+  {
     id: 'contact_hospital',
-    nameRu: 'Городская Больница №1',
-    role: 'Служба спасения & Эвакуация',
-    number: '112 / 03',
+    nameRu: 'Скорая помощь',
+    role: 'Приёмный покой',
+    number: '103',
     avatarColor: '#ef4444',
     avatarIcon: 'Ambulance',
-    description: 'Дежурный врач скорой помощи. Вызов неотложной реанимации или консультация по травмам.',
+    description: 'Медицинская консультация по состоянию здоровья и маршрут до ближайшей больницы.',
     actionType: 'hospital'
   },
   {
+    id: 'contact_police',
+    nameRu: 'Полиция',
+    role: 'Дежурная часть',
+    number: '102',
+    avatarColor: '#3b82f6',
+    avatarIcon: 'Shield',
+    description: 'Городское управление внутренних дел и дорожная инспекция.',
+    actionType: 'police'
+  },
+  {
     id: 'contact_pitstop',
-    nameRu: 'Автосервис "PIT-STOP"',
-    role: 'Мобильный выезд & Эвакуатор',
-    number: '8 (800) 555-35-35',
+    nameRu: 'Автотехцентр «PIT-STOP»',
+    role: 'Сервис и диагностика',
+    number: '115',
     avatarColor: '#0284c7',
     avatarIcon: 'Wrench',
-    description: 'Круглосуточный диспетчер автосервиса. Диагностика, эвакуация неисправных машин и доставка запчастей.',
+    description: 'Диагностика состояния автомобиля, шиномонтаж и заправка.',
     actionType: 'pitstop'
   },
   {
     id: 'contact_taxi',
-    nameRu: 'Городское Такси "Вираж"',
-    role: 'Пассажирские перевозки',
-    number: '8 (495) 777-10-10',
+    nameRu: 'Таксопарк «Степь-Такси»',
+    role: 'Диспетчерская смены',
+    number: '700',
     avatarColor: '#eab308',
     avatarIcon: 'Car',
-    description: 'Быстрая подача комфортного автомобиля в любую точку города.',
+    description: 'Диспетчерская линия заказов такси по городу.',
     actionType: 'taxi'
-  },
-  {
-    id: 'contact_mchs',
-    nameRu: 'Экстренная Служба МЧС',
-    role: 'Спасательный отряд 112',
-    number: '112',
-    avatarColor: '#f97316',
-    avatarIcon: 'ShieldAlert',
-    description: 'Единая дежурно-диспетчерская служба. Ликвидация последствий аварий и пожаров.',
-    actionType: 'emergency'
   }
 ];
 
@@ -1473,26 +1481,7 @@ export interface PhoneSmsMessage {
   avatarColor: string;
 }
 
-export const INITIAL_PHONE_MESSAGES: PhoneSmsMessage[] = [
-  {
-    id: 'sms_pitstop_1',
-    senderName: 'PIT-STOP Сервис',
-    senderPhone: '8-800-PITSTOP',
-    text: 'Напоминание: сезонное ТО, проверка развала-схождения и уровня моторного масла доступны на подъемнике PIT-STOP 24/7.',
-    timestamp: 'Вчера',
-    isRead: false,
-    avatarColor: '#0284c7'
-  },
-  {
-    id: 'sms_mchs_1',
-    senderName: 'МЧС Предупреждение',
-    senderPhone: '112-INFO',
-    text: 'Погода в регионе: ожидается усиление ветра и возможные осадки. Соблюдайте дистанцию на трассе и скоростной режим.',
-    timestamp: '2 дня назад',
-    isRead: true,
-    avatarColor: '#f97316'
-  }
-];
+export const INITIAL_PHONE_MESSAGES: PhoneSmsMessage[] = [];
 
 export interface PhoneWallpaper {
   id: string;

@@ -18,7 +18,7 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { Player, GameWorld, Vehicle } from '../types';
-import { TaxiFleetSystem } from '../taxiSystem';
+import { TaxiFleetSystem, TAXI_TARIFF } from '../taxiSystem';
 import { sound } from '../audio';
 import { CAR_CONFIGS } from '../vehicleHelpers';
 import { PhoneMapCanvas, type PhoneMapPin } from './PhoneMapCanvas';
@@ -104,8 +104,8 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
   const profile = taxi.profile;
   const activeOrder = taxi.activeOrder;
   const pendingOffer = taxi.pendingOffer;
-  const baseFareVal = activeOrder?.baseFare ?? pendingOffer?.baseFare ?? 150;
-  const rateKmVal = activeOrder?.ratePerKm ?? pendingOffer?.ratePerKm ?? 45;
+  const baseFareVal = activeOrder?.baseFare ?? pendingOffer?.baseFare ?? TAXI_TARIFF.baseFare;
+  const rateKmVal = activeOrder?.ratePerKm ?? pendingOffer?.ratePerKm ?? TAXI_TARIFF.ratePerKm;
   const priorityLabel =
     profile.rating >= 4.8
       ? 'Высокий приоритет'
@@ -449,11 +449,11 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
                 </div>
                 <div style={{ padding: '8px 6px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
                   <div className="ph-mut" style={{ fontSize: 10 }}>Ожидание</div>
-                  <div className="ph-num-clean" style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginTop: 2 }}>15 ₽/м</div>
+                  <div className="ph-num-clean" style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginTop: 2 }}>{TAXI_TARIFF.waitRatePerMin} ₽/м</div>
                 </div>
               </div>
               <div className="ph-mut" style={{ fontSize: 11, marginTop: 8, lineHeight: 1.45 }}>
-                Первые 2 минуты ожидания бесплатны. Расчёт наличными по завершении маршрута.
+                Первые {Math.round(TAXI_TARIFF.freeWaitSeconds / 60)} минуты ожидания бесплатны. Расчёт наличными по завершении маршрута.
               </div>
             </div>
           </>

@@ -22,6 +22,7 @@ export const PhoneRetroView: React.FC<{
   timeStr: string;
   dateStr: string;
   batteryLevel: number;
+  signalBars: number;
   flashlightOn: boolean;
   airplaneMode: boolean;
   contacts: PhoneContact[];
@@ -35,6 +36,7 @@ export const PhoneRetroView: React.FC<{
   timeStr,
   dateStr,
   batteryLevel,
+  signalBars,
   flashlightOn,
   airplaneMode,
   contacts,
@@ -48,6 +50,7 @@ export const PhoneRetroView: React.FC<{
   const [menuIdx, setMenuIdx] = useState(0);
   const [contactIdx, setContactIdx] = useState(0);
   const [msgIdx, setMsgIdx] = useState(0);
+  const [noteIdx, setNoteIdx] = useState(0);
   const [dialed, setDialed] = useState('');
   const [callStatus, setCallStatus] = useState<{ title: string; number: string; text: string } | null>(null);
 
@@ -111,7 +114,7 @@ export const PhoneRetroView: React.FC<{
       }
     } else if (screen === 'contacts') {
       handleGreenCall();
-    } else if (screen === 'messages') {
+    } else if (screen === 'messages' && messages.length > 0) {
       setScreen('msg_view');
     } else if (screen === 'dial' && dialed) {
       handleGreenCall();
@@ -139,16 +142,17 @@ export const PhoneRetroView: React.FC<{
     sound.click();
     if (screen === 'menu') {
       setMenuIdx((i) => (i + dir + RETRO_MENU_ITEMS.length) % RETRO_MENU_ITEMS.length);
-    } else if (screen === 'contacts') {
+    } else if (screen === 'contacts' && contacts.length > 0) {
       setContactIdx((i) => (i + dir + contacts.length) % contacts.length);
-    } else if (screen === 'messages') {
-      const len = Math.max(1, messages.length);
-      setMsgIdx((i) => (i + dir + len) % len);
+    } else if (screen === 'messages' && messages.length > 0) {
+      setMsgIdx((i) => (i + dir + messages.length) % messages.length);
+    } else if (screen === 'notes' && notes.length > 0) {
+      setNoteIdx((i) => (i + dir + notes.length) % notes.length);
     }
   };
 
   const keys = [
-    { d: '1', sub: '.,!', f: 697 },
+    { d: '1', sub: '.,?', f: 697 },
     { d: '2', sub: 'АБВ', f: 697 },
     { d: '3', sub: 'ДЕЖ', f: 697 },
     { d: '4', sub: 'ИЙК', f: 770 },
@@ -163,6 +167,7 @@ export const PhoneRetroView: React.FC<{
   ];
 
   const activeMsg = messages[msgIdx];
+  const activeNote = notes[Math.min(noteIdx, Math.max(0, notes.length - 1))];
 
   return (
     <div className="ph-retro-body">
@@ -172,14 +177,14 @@ export const PhoneRetroView: React.FC<{
         <span />
         <span />
       </div>
-      <div className="ph-retro-brand">MATRIX 3310</div>
+      <div className="ph-retro-brand">{(specs.seriesName || 'MATRIX 3310').toUpperCase()}</div>
 
       {/* Monochrome Green STN LCD Display */}
       <div className="ph-retro-lcd">
         <div className="ph-retro-status">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
             <Signal width={11} height={11} />
-            <span>{airplaneMode ? 'OFF' : 'GSM'}</span>
+            <span>{airplaneMode ? 'OFF' : `GSM ${signalBars}/4`}</span>
           </span>
           <span>{timeStr}</span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
@@ -192,7 +197,9 @@ export const PhoneRetroView: React.FC<{
         <div className="ph-retro-lcd-main">
           {screen === 'idle' && (
             <div style={{ textAlign: 'center', padding: '16px 6px' }}>
-              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em' }}>STEPPE TELECOM</div>
+              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em' }}>
+                {airplaneMode ? 'АВИАРЕЖИМ' : signalBars > 0 ? 'СЕТЬ GSM' : 'ПОИСК СЕТИ'}
+              </div>
               <div style={{ fontSize: 34, fontWeight: 700, lineHeight: 1.1, margin: '8px 0 4px', fontVariantNumeric: 'tabular-nums' }}>
                 {timeStr}
               </div>
@@ -264,22 +271,26 @@ export const PhoneRetroView: React.FC<{
 
           {screen === 'messages' && (
             <div className="ph-retro-list">
-              {messages.slice().reverse().map((m, idx) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    setMsgIdx(messages.length - 1 - idx);
-                    setScreen('msg_view');
-                  }}
-                  className={'ph-retro-row' + (messages.length - 1 - idx === msgIdx ? ' on' : '')}
-                >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {m.text}
-                  </span>
-                  <span>{m.timestamp}</span>
-                </button>
-              ))}
+              {messages.length === 0 ? (
+                <div style={{ padding: '18px 8px', textAlign: 'center', fontSize: 11 }}>Сообщений нет</div>
+              ) : (
+                messages.slice().reverse().map((m, idx) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setMsgIdx(messages.length - 1 - idx);
+                      setScreen('msg_view');
+                    }}
+                    className={'ph-retro-row' + (messages.length - 1 - idx === msgIdx ? ' on' : '')}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {m.text}
+                    </span>
+                    <span>{m.timestamp}</span>
+                  </button>
+                ))
+              )}
             </div>
           )}
 
@@ -295,11 +306,20 @@ export const PhoneRetroView: React.FC<{
 
           {screen === 'notes' && (
             <div style={{ padding: '6px 8px', fontSize: 11.5, lineHeight: 1.35 }}>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                <FileText width={11} height={11} style={{ display: 'inline', marginRight: 4 }} />
-                {notes[0]?.title || 'Заметка'}
-              </div>
-              <div style={{ whiteSpace: 'pre-wrap' }}>{notes[0]?.body || 'Пусто'}</div>
+              {activeNote ? (
+                <>
+                  <div style={{ fontWeight: 700, marginBottom: 4, display: 'flex', justifyContent: 'space-between' }}>
+                    <span>
+                      <FileText width={11} height={11} style={{ display: 'inline', marginRight: 4 }} />
+                      {activeNote.title || 'Заметка'}
+                    </span>
+                    {notes.length > 1 && <span>{noteIdx + 1}/{notes.length}</span>}
+                  </div>
+                  <div style={{ whiteSpace: 'pre-wrap' }}>{activeNote.body || 'Пусто'}</div>
+                </>
+              ) : (
+                <div style={{ padding: '14px 4px', textAlign: 'center', fontSize: 11 }}>Заметок нет</div>
+              )}
             </div>
           )}
 
