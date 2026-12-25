@@ -21,6 +21,7 @@ import { Player, GameWorld, Vehicle } from '../types';
 import { TaxiFleetSystem } from '../taxiSystem';
 import { sound } from '../audio';
 import { CAR_CONFIGS } from '../vehicleHelpers';
+import { PhoneMapCanvas, type PhoneMapPin } from './PhoneMapCanvas';
 
 interface PhoneTaxiAppProps {
   player: Player | null;
@@ -103,6 +104,27 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
   const profile = taxi.profile;
   const activeOrder = taxi.activeOrder;
   const pendingOffer = taxi.pendingOffer;
+  const baseFareVal = activeOrder?.baseFare ?? pendingOffer?.baseFare ?? 150;
+  const rateKmVal = activeOrder?.ratePerKm ?? pendingOffer?.ratePerKm ?? 45;
+  const priorityLabel =
+    profile.rating >= 4.8
+      ? 'Высокий приоритет'
+      : profile.rating >= 4.3
+      ? 'Стандартный доступ'
+      : 'Базовый приоритет';
+  const priorityColor =
+    profile.rating >= 4.8 ? '#9ac985' : profile.rating >= 4.3 ? '#e0ab45' : '#d9745a';
+
+  const mapPins: PhoneMapPin[] = [];
+  if (pendingOffer && !activeOrder) {
+    mapPins.push({ x: pendingOffer.pickup.x, y: pendingOffer.pickup.y, color: '#22c55e', label: 'Подача' });
+    mapPins.push({ x: pendingOffer.dropoff.x, y: pendingOffer.dropoff.y, color: '#f59e0b', label: 'Финиш' });
+  } else if (activeOrder) {
+    if (activeOrder.stage === 'driving_to_pickup' || activeOrder.stage === 'waiting_for_passenger') {
+      mapPins.push({ x: activeOrder.pickup.x, y: activeOrder.pickup.y, color: '#22c55e', label: 'Подача' });
+    }
+    mapPins.push({ x: activeOrder.dropoff.x, y: activeOrder.dropoff.y, color: '#f59e0b', label: 'Куда' });
+  }
 
   return (
     <div className="ph-view">
@@ -197,6 +219,24 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
                 </button>
               )}
             </div>
+
+            {/* Live Map Preview */}
+            <PhoneMapCanvas
+              world={world}
+              player={player}
+              height={155}
+              interactive={false}
+              focusPoint={
+                activeOrder
+                  ? activeOrder.stage === 'in_transit'
+                    ? activeOrder.dropoff
+                    : activeOrder.pickup
+                  : pendingOffer
+                  ? pendingOffer.pickup
+                  : null
+              }
+              extraPins={mapPins}
+            />
 
             {/* Vehicle Status Row */}
             <div className="ph-list">
@@ -396,20 +436,20 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
             <div className="ph-panel">
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
                 <Shield width={14} height={14} color="#e0ab45" />
-                <span className="ph-cn" style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>Тариф «Эконом-Степь»</span>
+                <span style={{ fontSize: 13.5, fontWeight: 700, color: '#fff' }}>Тариф «Эконом-Степь»</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, textAlign: 'center' }}>
                 <div style={{ padding: '8px 6px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
                   <div className="ph-mut" style={{ fontSize: 10 }}>Посадка</div>
-                  <div className="ph-num" style={{ fontSize: 20, marginTop: 2 }}>150 ₽</div>
+                  <div className="ph-num-clean" style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginTop: 2 }}>{baseFareVal} ₽</div>
                 </div>
                 <div style={{ padding: '8px 6px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
                   <div className="ph-mut" style={{ fontSize: 10 }}>За 1 км</div>
-                  <div className="ph-num" style={{ fontSize: 20, marginTop: 2, color: '#9ac985' }}>45 ₽</div>
+                  <div className="ph-num-clean" style={{ fontSize: 18, fontWeight: 700, marginTop: 2, color: '#9ac985' }}>{rateKmVal} ₽</div>
                 </div>
                 <div style={{ padding: '8px 6px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
                   <div className="ph-mut" style={{ fontSize: 10 }}>Ожидание</div>
-                  <div className="ph-num" style={{ fontSize: 20, marginTop: 2 }}>15 ₽/м</div>
+                  <div className="ph-num-clean" style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginTop: 2 }}>15 ₽/м</div>
                 </div>
               </div>
               <div className="ph-mut" style={{ fontSize: 11, marginTop: 8, lineHeight: 1.45 }}>
@@ -424,18 +464,18 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
           <>
             <div className="ph-panel" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div>
-                <div className="ph-cn ph-mut" style={{ fontSize: 11 }}>Рейтинг водителя</div>
+                <div className="ph-mut" style={{ fontSize: 11 }}>Рейтинг водителя</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
                   <Star width={20} height={20} fill="#e0ab45" color="#e0ab45" />
-                  <span className="ph-num" style={{ fontSize: 32 }}>{profile.rating.toFixed(2)}</span>
+                  <span className="ph-num-clean" style={{ fontSize: 30, fontWeight: 700, color: '#fff' }}>{profile.rating.toFixed(2)}</span>
                 </div>
                 <div className="ph-mut" style={{ fontSize: 11, marginTop: 2 }}>
                   Выполнено заказов · {profile.totalRidesCompleted}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div className="ph-cn" style={{ fontSize: 14, fontWeight: 700, color: '#9ac985' }}>Высший приоритет</div>
-                <div className="ph-mut" style={{ fontSize: 11, marginTop: 2 }}>Все тарифы открыты</div>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: priorityColor }}>{priorityLabel}</div>
+                <div className="ph-mut" style={{ fontSize: 11, marginTop: 2 }}>Тариф «Эконом-Степь»</div>
               </div>
             </div>
 
@@ -515,13 +555,32 @@ export const PhoneTaxiApp: React.FC<PhoneTaxiAppProps> = ({
             <div className="ph-panel">
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
                 <TrendingUp width={14} height={14} color="#e0ab45" />
-                <span className="ph-cn" style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>Памятка водителя</span>
+                <span style={{ fontSize: 13.5, fontWeight: 700, color: '#fff' }}>История поездок</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, color: '#cfcbc1', lineHeight: 1.4 }}>
-                <div>· Плавное вождение без аварий гарантирует 5 звёзд и чаевые до 300 ₽.</div>
-                <div>· Ожидание свыше 2 минут тарифицируется по 15 ₽/мин.</div>
-                <div>· Следите за запасом топлива на АЗС и техническим состоянием в СТО PIT-STOP.</div>
-              </div>
+              {profile.reviews.length === 0 ? (
+                <div className="ph-mut" style={{ fontSize: 12 }}>
+                  Завершённых поездок пока нет. Выйдите на линию и выполните первый заказ.
+                </div>
+              ) : (
+                <div className="ph-list">
+                  {profile.reviews.slice(0, 12).map((rev) => (
+                    <div key={rev.id} className="ph-row" style={{ padding: '8px 10px', minHeight: 42 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 600, color: '#fff' }}>{rev.author}</div>
+                        <div className="ph-mut" style={{ fontSize: 10.5 }}>{rev.date}</div>
+                      </div>
+                      <div style={{ textAlign: 'right', flex: 'none' }}>
+                        <div className="ph-num-clean" style={{ fontSize: 13.5, fontWeight: 700, color: '#9ac985' }}>
+                          +{rev.farePaid + rev.tipPaid} ₽
+                        </div>
+                        {rev.tipPaid > 0 && (
+                          <div className="ph-mut" style={{ fontSize: 10 }}>чай +{rev.tipPaid} ₽</div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </>
         )}
