@@ -43,7 +43,8 @@ import {
   formatGameDate,
   calculateClimateAtmosphere,
   createInitialCalendarState,
-  getRussianWeatherDescription
+  getRussianWeatherDescription,
+  describeRoadCondition
 } from '../calendarSystem';
 import type { GameCalendarState } from '../types';
 import { collectLandmarks, type Landmark } from '../map/landmarks';
@@ -464,15 +465,26 @@ export function buildWorldSmsReply(
     if (/(погод|ветер|шторм|метел|темп|прогноз|мороз|дожд|туман)/.test(q)) {
       const cal = world?.calendar || createInitialCalendarState(2026, 10, 8, world?.timeHour ?? 12);
       const w = world?.weather || 'clear';
-      const atmo = calculateClimateAtmosphere(cal, w);
+      const atmo = calculateClimateAtmosphere(
+        cal,
+        w,
+        world?.previousWeather,
+        typeof world?.weatherTransition === 'number' ? world.weatherTransition : 1.0
+      );
+      const liveTemp = typeof world?.outsideTemp === 'number' && Number.isFinite(world.outsideTemp) ? world.outsideTemp : atmo.temperature;
+      const liveHum = typeof world?.humidity === 'number' && Number.isFinite(world.humidity)
+        ? (world.humidity <= 1 ? Math.round(world.humidity * 100) : Math.round(world.humidity))
+        : atmo.humidity;
       const wMs = world?.wind ? Math.round(world.wind.speed * (world.wind.gust ?? 1) * 0.1 * 10) / 10 : 0;
-      const roadHazard =
-        (world?.iceFreezeProgress ?? 0) > 0.35
-          ? ' На дорогах гололёд.'
-          : (world?.roadSnowCover ?? 0) > 0.25
-          ? ' На дорогах снежный накат.'
-          : '';
-      return `ЕДДС 112: Сейчас ${getRussianWeatherDescription(w, atmo.isFreezing)}, ${Math.round(atmo.temperature)}°C, ветер ${wMs} м/с, влажность ${atmo.humidity}%.${roadHazard}`;
+      const roadInfo = describeRoadCondition({
+        roadIceLevel: world?.roadIceLevel,
+        roadSnowCover: world?.roadSnowCover,
+        slushLevel: world?.slushLevel,
+        surfaceWetness: world?.surfaceWetness,
+        outsideTemp: liveTemp,
+      });
+      const roadHazard = roadInfo.code !== 'dry' ? ` Дорожная обстановка: ${roadInfo.label.toLowerCase()}.` : '';
+      return `ЕДДС 112: Сейчас ${getRussianWeatherDescription(w, liveTemp <= 0, liveTemp)}, ${Math.round(liveTemp)}°C, ветер ${wMs} м/с, влажность ${liveHum}%.${roadHazard}`;
     }
 
     if (/(пожар|огон|горит|дым|возгор|чс|вызв|расч)/.test(q)) {
@@ -515,14 +527,16 @@ export function buildWorldSmsReply(
     const crashedCount = world
       ? world.vehicles.filter((v) => v.damage && (v.damage.frontCrumple > 4 || v.damage.leftDent > 4 || v.damage.rightDent > 4 || v.damage.isFullyBurnt)).length
       : 0;
-    const roadCond =
-      (world?.iceFreezeProgress ?? 0) > 0.35
-        ? 'гололёд, повышенная дистанция'
-        : (world?.roadSnowCover ?? 0) > 0.25
-        ? 'снежный накат'
-        : (world?.surfaceWetness ?? 0) > 0.3
-        ? 'мокрый асфальт'
-        : 'покрытие сухое';
+    const roadInfo102 = describeRoadCondition({
+      roadIceLevel: world?.roadIceLevel,
+      roadSnowCover: world?.roadSnowCover,
+      slushLevel: world?.slushLevel,
+      surfaceWetness: world?.surfaceWetness,
+      outsideTemp: world?.outsideTemp,
+    });
+    const roadCond = roadInfo102.code === 'ice'
+      ? `${roadInfo102.label.toLowerCase()}, повышенная дистанция`
+      : roadInfo102.label.toLowerCase();
     const curKmh = currentVehicle ? Math.round(Math.abs(currentVehicle.speed) * PX_S_TO_SPEED_KMH) : null;
     const speedNote = curKmh !== null ? ` Ваша текущая скорость: ${curKmh} км/ч.` : '';
     return `Дежурная часть 102: Транспорта в мире: ${vehCount}, повреждённых/ДТП: ${crashedCount}. Дорожная обстановка: ${roadCond}.${speedNote}${distTxt}`;

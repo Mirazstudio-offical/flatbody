@@ -13,6 +13,7 @@ import { spawnWeatherAwarePedestrianNear, updatePedestriansSystem } from './pede
 import { geminiTrafficController, GeminiVehiclePerception } from './geminiTrafficDecisions';
 import { doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 import { hasFlatbodyStatics } from './worldBounds';
+import { getEffectiveWeatherWeights } from './weatherTransition';
 
 // Helper: angle difference normalized to [-PI, PI]
 export function angleDiff(a: number, b: number): number {
@@ -4977,10 +4978,11 @@ export function updateAITraffic(
         const rearX = carX - cosA * rearAxleDist;
         const rearY = carY - sinA * rearAxleDist;
 
-        // Lateral acceleration comfort limit tailored to vehicle mass, weather grip & driver personality
-        const isWetWeather = world.weather === 'rain' || world.weather === 'storm';
+        // Lateral acceleration comfort limit tailored to vehicle mass, actual road grip & driver personality
+        const wwAi = getEffectiveWeatherWeights(world);
+        const gripSpeedScale = Math.max(0.50, Math.min(1.0, Math.sqrt(Math.max(0.20, wwAi.effectiveGrip))));
         const baseLatAccel = isHeavyVehicle ? 70 : isSports ? 122 : isMoto ? 110 : 94;
-        const aLatMax = baseLatAccel * (profile.corneringFactor || 1.0) * (isWetWeather ? 0.78 : 1.0);
+        const aLatMax = baseLatAccel * (profile.corneringFactor || 1.0) * gripSpeedScale;
 
         const prevIdx = Math.max(0, Math.min(car.routeWaypoints.length - 2, (car.targetWaypointIndex || 1) - 1));
         const curvScanDist = Math.max(145, absSpeed * 1.65 + 60);

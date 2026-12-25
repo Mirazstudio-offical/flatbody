@@ -730,9 +730,17 @@ export class TerrainRenderer {
     const pY2 = Math.min(maxY, 2600);
     if (pX2 > pX1 && pY2 > pY1) {
       const season = world.calendar?.season;
-      const isWet = getEffectiveWeatherWeights(world).isWetSurface;
+      const wwPark = getEffectiveWeatherWeights(world);
+      const isWet = wwPark.isWetSurface;
       if (season === 'winter') {
-        ctx.fillStyle = '#e2e8f0';
+        const s = Math.max(0, Math.min(1, wwPark.snowCover / 0.55));
+        const baseR = isWet ? 82 : 107;
+        const baseG = isWet ? 76 : 101;
+        const baseB = isWet ? 58 : 78;
+        const r = Math.round(baseR + (226 - baseR) * s);
+        const g = Math.round(baseG + (232 - baseG) * s);
+        const b = Math.round(baseB + (240 - baseB) * s);
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
       } else if (season === 'autumn') {
         ctx.fillStyle = isWet ? '#543910' : '#78541a';
       } else if (season === 'spring') {
