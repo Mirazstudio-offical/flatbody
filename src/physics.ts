@@ -337,6 +337,8 @@ const PARK_PAWL_DAMAGE_KMH = 2.25;
 const REVERSE_DAMAGE_KMH = 2.7;
 const GRIND_MIN_KMH = 0.45;
 const RANGE_SHIFT_STANDSTILL_KMH = 2;
+const LIMITER_WEAR_AFTER_SEC = 10;
+const LIMITER_WEAR_PER_SEC = 0.15;
 // A single-clutch robot (AMT) delivers no thrust while it swaps gears
 const AMT_TORQUE_CUT_SEC = 0.4;
 /** Main gear ratio factor that scales top speed, relative to the nominal final drive of the vehicle class. */
@@ -12329,7 +12331,8 @@ export function updateVehiclePhysics(
 
         // Full throttle (100%) allows RPM to reach into redline zone (up to 45% between redline & maxRPM)
         const effectiveThrottle = eng.isDieselRunaway ? 1.0 : throttle;
-        const maxThrottleRPM = redlineRPM + (maxRPM - redlineRPM) * 0.45;
+        // A diesel governor cuts fuel at the rated speed, a petrol engine can be revved into the red zone
+        const maxThrottleRPM = isDieselEngine ? redlineRPM : redlineRPM + (maxRPM - redlineRPM) * 0.45;
         const isMachineryVeh = isRoadMachinery(vehicle.type);
         let freeRevRPM = isMachineryVeh
           ? idleRPM + effectiveThrottle * (1650 - idleRPM)
@@ -12525,15 +12528,6 @@ export function updateVehiclePhysics(
             const overRevRatio = Math.min(1.0, (eng.engineRPM - redlineRPM) / Math.max(1, maxRPM - redlineRPM));
             T_factor *= Math.max(0.15, 1.0 - overRevRatio * 0.85);
 
-            // Sustained redline operation (> 5.0 s) causes engine wear and heat buildup (exempt industrial road machinery with heavy-duty governors)
-            if (eng.revLimiterTimer > 5.0 && !isRoadMachinery(vehicle.type)) {
-              eng.engineHealth = Math.max(0, (eng.engineHealth ?? 100) - 5 * dt);
-              eng.temperature = Math.min(125, (eng.temperature ?? 85) + 4 * dt);
-              if (prevTimer <= 5.0 && player && player.currentVehicleId === vehicle.id) {
-                addPlayerNotification(player, 'Длительная работа дизеля на предельных оборотах перегревает мотор!', 'warning');
-              }
-            }
-
             // Authentic black diesel soot smoke puffs on diesel governor limit
             if (Math.random() < 0.22) {
               const isTr = vehicle.type.startsWith('tractor_') || (vehicle.type as string) === 'tractor' || vehicle.type === 'excavator_ek12';
@@ -12560,11 +12554,11 @@ export function updateVehiclePhysics(
             // --- GASOLINE ELECTRONIC REV LIMITER (ОТСЕЧКА С ИСКРАМИ) ---
             const cutCycle = (eng.revLimiterTimer * 18) % 1.0;
 
-            if (eng.revLimiterTimer > 5.0) {
-              eng.engineHealth = Math.max(0, (eng.engineHealth ?? 100) - 5 * dt);
-              eng.temperature = Math.min(125, (eng.temperature ?? 85) + 4 * dt);
-              if (prevTimer <= 5.0 && player && player.currentVehicleId === vehicle.id) {
-                addPlayerNotification(player, 'Длительное удержание в отсечке разрушает двигатель и вызывает перегрев!', 'warning');
+            // A healthy engine survives the limiter for minutes: slow wear, coolant damage comes from the thermal model
+            if (eng.revLimiterTimer > LIMITER_WEAR_AFTER_SEC) {
+              eng.engineHealth = Math.max(0, (eng.engineHealth ?? 100) - LIMITER_WEAR_PER_SEC * dt);
+              if (prevTimer <= LIMITER_WEAR_AFTER_SEC && player && player.currentVehicleId === vehicle.id) {
+                addPlayerNotification(player, 'Долгая работа в отсечке изнашивает двигатель', 'warning');
               }
               if (Math.random() < 0.3) {
                 world.particles.push({

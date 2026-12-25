@@ -179,6 +179,7 @@ import { getVehicleCatalogItem } from './vehicleCatalog';
 import { PlayerNeedsHUD } from './components/PlayerNeedsHUD';
 import { RadialMenu } from './components/RadialMenu';
 import { SpeedometerHUD } from './components/SpeedometerHUD';
+import { GameNotifications } from './components/GameNotifications';
 import { performanceConfig, capNearest, isMobileOrLowEndDevice } from './performanceConfig';
 import { crashLogger, CrashReport } from './crashLogger';
 import { CrashAlertToast } from './components/CrashAlertToast';
@@ -9835,6 +9836,8 @@ export default function App() {
 
       {/* Slow-motion cue: small readout + soft vignette */}
       {!isPhotoMode && timeScale < 1.0 && !isMainMenuOpen && !isPauseMenuOpen && <SlowMotionIndicator value={timeScale} />}
+
+      {!isPhotoMode && !isMainMenuOpen && !isPauseMenuOpen && <GameNotifications playerRef={playerRef} />}
 
       {/* TOP-RIGHT: MINI-MAP (BeamNG menu style) */}
       {!isPhotoMode && (
