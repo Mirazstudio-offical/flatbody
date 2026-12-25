@@ -219,23 +219,51 @@
       {
         "id": "gas_chips",
         "itemId": "pouch_sealed_snack_mini",
-        "nameRu": "Картофельные чипсы (мини дой-пак 10 шт.)",
+        "nameRu": "Картофельные чипсы с паприкой (дой-пак 15 шт., 30г)",
         "price": 40,
-        "description": "Герметичный пакет хрустящих чипсов с паприкой (8 шт.).",
+        "description": "Герметичный фольгированный дой-пак с тонкими жареными ломтиками картофеля, пропитанными паприкой и солью.",
         "category": "food",
-        "effectText": "+32% Сытость",
+        "effectText": "30г · +15% Сытость",
         "isOpen": false,
-        "originalCatalogId": "chips",
         "labelColor": "#eab308",
+        "labelAccentColor": "#dc2626",
+        "containerTintColor": "#fef08a",
+        "labelText": "ЧИПСЫ",
         "contents": [
           {
-            "itemId": "chip_potato_single",
-            "count": 10
+            "itemId": "potato_whole",
+            "count": 15,
+            "produceAttributes": {
+              "cutForm": "slice",
+              "cutFormRu": "Тонкий ломтик",
+              "part": "piece",
+              "isPeeled": true,
+              "isDried": true,
+              "juiciness": 2,
+              "weightGrams": 2,
+              "remainingFraction": 0.02,
+              "dimensionCm": 4.5,
+              "color": "#ca8a04",
+              "fleshColor": "#f59e0b",
+              "modelKey": "potato_sliced"
+            },
+            "cookMethod": "fried",
+            "cookProgress": 1,
+            "brownLevel": 0.55,
+            "wetness": 18,
+            "soakedLiquidId": "spice_dry",
+            "soakedLiquidNameRu": "Специи (паприка и соль)",
+            "soakedColor": "#dc2626",
+            "infusionProgress": 0.7,
+            "sauteSeasonings": [
+              "паприка",
+              "соль"
+            ]
           }
         ],
         "packagingSize": "mini",
         "materialFinish": "foil",
-        "closureType": "zip_lock"
+        "closureType": "heat_seal"
       },
       {
         "id": "gas_gummy_mini",
@@ -7414,23 +7442,50 @@
       {
         "id": "sup_chips",
         "itemId": "pouch_sealed_snack_mini",
-        "nameRu": "Картофельные чипсы (мини дой-пак 10 шт.)",
+        "nameRu": "Картофельные чипсы с морской солью (дой-пак 20 шт., 40г)",
         "price": 55,
-        "description": "Герметичный дой-пак хрустящих ломтиков картофеля с морской солью.",
+        "description": "Герметичный фольгированный дой-пак с тонкими жареными ломтиками картофеля и морской солью.",
         "category": "food",
-        "effectText": "+20% Сытость",
+        "effectText": "40г · +20% Сытость",
         "isOpen": false,
-        "originalCatalogId": "chips",
         "labelColor": "#eab308",
+        "labelAccentColor": "#dc2626",
+        "containerTintColor": "#fef08a",
+        "labelText": "ЧИПСЫ",
         "contents": [
           {
-            "itemId": "chip_potato_single",
-            "count": 10
+            "itemId": "potato_whole",
+            "count": 20,
+            "produceAttributes": {
+              "cutForm": "slice",
+              "cutFormRu": "Тонкий ломтик",
+              "part": "piece",
+              "isPeeled": true,
+              "isDried": true,
+              "juiciness": 2,
+              "weightGrams": 2,
+              "remainingFraction": 0.02,
+              "dimensionCm": 4.5,
+              "color": "#ca8a04",
+              "fleshColor": "#f59e0b",
+              "modelKey": "potato_sliced"
+            },
+            "cookMethod": "fried",
+            "cookProgress": 1,
+            "brownLevel": 0.55,
+            "wetness": 18,
+            "soakedLiquidId": "spice_dry",
+            "soakedLiquidNameRu": "Морская соль и специи",
+            "soakedColor": "#e2e8f0",
+            "infusionProgress": 0.7,
+            "sauteSeasonings": [
+              "морская соль"
+            ]
           }
         ],
         "packagingSize": "mini",
         "materialFinish": "foil",
-        "closureType": "zip_lock"
+        "closureType": "heat_seal"
       },
       {
         "id": "sup_plastic_bag",

@@ -6050,22 +6050,6 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     biteCount: 1,
     fullnessPerBite: 1
   },
-  chip_potato_single: {
-    itemId: 'chip_potato_single',
-    name: 'Crispy Potato Chip',
-    nameRu: 'Хрустящий картофельный чипс',
-    category: 'food',
-    maxStack: 20,
-    icon: '',
-    description: 'Single golden wavy salted potato chip.',
-    descriptionRu: 'Тонкий золотистый ломтик хрустящего картофельного чипса с солью и паприкой.',
-    effects: { hunger: 4, thirst: -2, energy: 1 },
-    weight: 0.01,
-    volume: 0.015,
-    usable: true,
-    biteCount: 1,
-    fullnessPerBite: 1
-  },
   cookie_choco_single: {
     itemId: 'cookie_choco_single',
     name: 'Chocolate Chip Cookie',
@@ -7010,7 +6994,6 @@ const LEGACY_DISCRETE_CONTAINER_ALIASES: Record<string, { baseId: string; isOpen
   pouch_sealed_snack_small_torn: { baseId: 'pouch_sealed_snack_small', isOpen: true },
   pouch_sealed_snack_torn: { baseId: 'pouch_sealed_snack', isOpen: true },
   pouch_sealed_snack_large_torn: { baseId: 'pouch_sealed_snack_large', isOpen: true },
-  chips_bag: { baseId: 'pouch_sealed_snack_mini', isOpen: true },
   popcorn_bucket: { baseId: 'takeout_box_wok', isOpen: true },
   nachos_tray_empty: { baseId: 'tray_sealed_food_mini', isOpen: true },
   blister_pack_6_open: { baseId: 'blister_pack_6', isOpen: true },
@@ -9820,6 +9803,16 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
             inner.attributes = { ...(inner.attributes || {}), ...spec.attributes };
             normalizeItemAttributes(inner);
           }
+          if (spec.cookMethod !== undefined) inner.cookMethod = spec.cookMethod;
+          if (spec.cookProgress !== undefined) inner.cookProgress = spec.cookProgress;
+          if (spec.brownLevel !== undefined) inner.brownLevel = spec.brownLevel;
+          if (spec.charLevel !== undefined) inner.charLevel = spec.charLevel;
+          if (spec.wetness !== undefined) inner.wetness = spec.wetness;
+          if (spec.soakedLiquidId !== undefined) inner.soakedLiquidId = spec.soakedLiquidId;
+          if (spec.soakedLiquidNameRu !== undefined) inner.soakedLiquidNameRu = spec.soakedLiquidNameRu;
+          if (spec.soakedColor !== undefined) inner.soakedColor = spec.soakedColor;
+          if (spec.infusionProgress !== undefined) inner.infusionProgress = spec.infusionProgress;
+          if (spec.sauteSeasonings !== undefined) inner.sauteSeasonings = [...spec.sauteSeasonings];
         }
         innerItems.push(inner);
       }

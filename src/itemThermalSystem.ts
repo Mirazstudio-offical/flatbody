@@ -16,6 +16,8 @@ import {
   isMeltableCheeseItem,
   applyCheeseMeltingStep,
   blendPanCheeseAndAromatics,
+  LIQUID_REGISTRY,
+  LiquidId,
 } from './liquidSystem';
 import { syncDoughCookedState } from './doughData';
 import { syncCulinaryMassCookedState } from './culinaryMassData';
@@ -437,7 +439,11 @@ export function updateItemThermodynamics(
         return true;
       }
     }
-    if (item.wetness !== undefined && item.wetness > 0) {
+    if (
+      item.wetness !== undefined &&
+      item.wetness > 0 &&
+      !(item.soakedLiquidId && LIQUID_REGISTRY[item.soakedLiquidId as LiquidId]?.isGranular)
+    ) {
       // Allow wet items to continue drying even at ambient temperature
       const dryRate = ambientTemp > 22.0 ? 0.025 + (ambientTemp - 22.0) * 0.035 : (ambientTemp < 10.0 ? 0.01 : 0.025);
       item.wetness = Math.round(Math.max(0, item.wetness - dryRate * dt) * 10) / 10;
@@ -477,7 +483,11 @@ export function updateItemThermodynamics(
   item.isThermalStable = Math.abs(newCore - ambientTemp) < 0.2;
 
   // Wetness drying & moisture dissipation on garments, fabrics, and extracted soaked items
-  if (item.wetness !== undefined && item.wetness > 0) {
+  if (
+    item.wetness !== undefined &&
+    item.wetness > 0 &&
+    !(item.soakedLiquidId && LIQUID_REGISTRY[item.soakedLiquidId as LiquidId]?.isGranular)
+  ) {
     // Base evaporation in ambient air (slow, physically realistic)
     let dryRate = 0.025; // ~0.025% per sec at 20°C (approx 40-50 min to fully dry)
     if (ambientTemp > 22.0) {

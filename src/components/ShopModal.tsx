@@ -478,7 +478,52 @@ export const SHOP_CATALOGS: Record<string, ShopItem[]> = {
     { id: 'gas_banana', itemId: 'banana_single', nameRu: 'Бананы спелые (связка)', price: 50, description: 'Сытный быстрый перекус для водителя.', category: 'food', effectText: '+30% Сытость, +20% Энергия' },
     { id: 'gas_water', itemId: 'drinking_water', nameRu: 'Минеральная вода (0.5L)', price: 30, description: 'Чистая питьевая вода в пластиковой бутылке 0.5л.', category: 'food', effectText: '+40% Гидратация' },
     { id: 'gas_water_15', itemId: 'drinking_water_1500', nameRu: 'Питьевая вода (1.5L)', price: 55, description: 'Большая ПЭТ бутылка 1.5л чистой питьевой воды.', category: 'food', effectText: '+80% Гидратация' },
-    { id: 'gas_chips', itemId: 'chips', nameRu: 'Картофельные чипсы (дой-пак)', price: 40, description: 'Герметичный пакет хрустящих чипсов с паприкой (8 шт.).', category: 'food', effectText: '+32% Сытость' },
+    {
+      id: 'gas_chips',
+      itemId: 'pouch_sealed_snack_mini',
+      nameRu: 'Картофельные чипсы с паприкой (дой-пак 15 шт., 30г)',
+      price: 40,
+      description: 'Герметичный фольгированный дой-пак с тонкими жареными ломтиками картофеля, пропитанными паприкой и солью.',
+      category: 'food',
+      effectText: '30г · +15% Сытость',
+      isOpen: false,
+      labelColor: '#eab308',
+      labelAccentColor: '#dc2626',
+      containerTintColor: '#fef08a',
+      labelText: 'ЧИПСЫ',
+      packagingSize: 'mini',
+      materialFinish: 'foil',
+      closureType: 'heat_seal',
+      contents: [
+        {
+          itemId: 'potato_whole',
+          count: 15,
+          produceAttributes: {
+            cutForm: 'slice',
+            cutFormRu: 'Тонкий ломтик',
+            part: 'piece',
+            isPeeled: true,
+            isDried: true,
+            juiciness: 2,
+            weightGrams: 2,
+            remainingFraction: 0.02,
+            dimensionCm: 4.5,
+            color: '#ca8a04',
+            fleshColor: '#f59e0b',
+            modelKey: 'potato_sliced'
+          },
+          cookMethod: 'fried',
+          cookProgress: 1,
+          brownLevel: 0.55,
+          wetness: 18,
+          soakedLiquidId: 'spice_dry',
+          soakedLiquidNameRu: 'Специи (паприка и соль)',
+          soakedColor: '#dc2626',
+          infusionProgress: 0.7,
+          sauteSeasonings: ['паприка', 'соль']
+        }
+      ]
+    },
     { id: 'gas_gummy_mini', itemId: 'gummy_pack_mini_bears', nameRu: 'Мармелад «Фруктовые мишки» (саше 12 шт., 30г)', price: 45, description: 'Компактный плоский саше-пакет с 12 жевательными мишками (клубника, лимон, яблоко, апельсин).', category: 'food', effectText: '30г · +12% Сытость, +14% Энергия' },
     { id: 'gas_gummy_mint', itemId: 'gummy_pack_mini_mint_hearts', nameRu: 'Мармелад «Мята и Эвкалипт» (саше 10 шт., 40г)', price: 55, description: 'Освежающие дорожные мармеладные сердечки с мятой, лаймом и эвкалиптом.', category: 'food', effectText: '40г · +16% Сытость, свежесть' },
     { id: 'gas_gummy_cola', itemId: 'gummy_pack_flow_cola', nameRu: 'Мармелад «Шипучая Кола» (флоу-пак 16 шт., 80г)', price: 75, description: 'Пакет-подушечка с 16 кислыми мармеладными бутылочками колы в шипучей обсыпке.', category: 'food', effectText: '80г · +32% Сытость, +40% Энергия' },
@@ -734,7 +779,52 @@ export const SHOP_CATALOGS: Record<string, ShopItem[]> = {
     { id: 'sup_choc_king_matcha', itemId: 'choc_king_matcha_yuzu', nameRu: 'Шоколад XXL «Матча Удзи и Юзу» (крафт, 180г)', price: 290, description: 'Крупный крафт-конверт: волнистая плитка с чаем Матча снаружи и цитрусовым ганашем юзу внутри.', category: 'food', effectText: '180г · Матча + Юзу' },
     { id: 'sup_choc_gift_box', itemId: 'choc_gift_box_assorted', nameRu: 'Коробка конфет «Ассорти Гранд Пралине» (16 шт., 192г)', price: 460, description: 'Подарочная коробка с окном и золотым коррексом: 16 фигурных конфет (ракушки, ромбы, медальоны, сердечки, трюфели).', category: 'food', effectText: '192г · 16 конфет пралине' },
     { id: 'sup_cookies', itemId: 'cookies', nameRu: 'Печенье с шоколадными каплями (дой-пак)', price: 50, description: 'Герметичный дой-пак рассыпчатого песочного печенья (6 шт.).', category: 'food', effectText: '+25% Сытость' },
-    { id: 'sup_chips', itemId: 'chips', nameRu: 'Картофельные чипсы (дой-пак 8 шт.)', price: 55, description: 'Герметичный дой-пак хрустящих ломтиков картофеля с морской солью.', category: 'food', effectText: '+20% Сытость' },
+    {
+      id: 'sup_chips',
+      itemId: 'pouch_sealed_snack_mini',
+      nameRu: 'Картофельные чипсы с морской солью (дой-пак 20 шт., 40г)',
+      price: 55,
+      description: 'Герметичный фольгированный дой-пак с тонкими жареными ломтиками картофеля и морской солью.',
+      category: 'food',
+      effectText: '40г · +20% Сытость',
+      isOpen: false,
+      labelColor: '#eab308',
+      labelAccentColor: '#dc2626',
+      containerTintColor: '#fef08a',
+      labelText: 'ЧИПСЫ',
+      packagingSize: 'mini',
+      materialFinish: 'foil',
+      closureType: 'heat_seal',
+      contents: [
+        {
+          itemId: 'potato_whole',
+          count: 20,
+          produceAttributes: {
+            cutForm: 'slice',
+            cutFormRu: 'Тонкий ломтик',
+            part: 'piece',
+            isPeeled: true,
+            isDried: true,
+            juiciness: 2,
+            weightGrams: 2,
+            remainingFraction: 0.02,
+            dimensionCm: 4.5,
+            color: '#ca8a04',
+            fleshColor: '#f59e0b',
+            modelKey: 'potato_sliced'
+          },
+          cookMethod: 'fried',
+          cookProgress: 1,
+          brownLevel: 0.55,
+          wetness: 18,
+          soakedLiquidId: 'spice_dry',
+          soakedLiquidNameRu: 'Морская соль и специи',
+          soakedColor: '#e2e8f0',
+          infusionProgress: 0.7,
+          sauteSeasonings: ['морская соль']
+        }
+      ]
+    },
     { id: 'sup_plastic_bag', itemId: 'plastic_bag', nameRu: 'Пакет-майка с ручками', price: 5, description: 'Вместительный прочный полиэтиленовый пакет 12.0L.', category: 'auto', effectText: 'Пакет 12.0L' },
     { id: 'sup_package_bag', itemId: 'package_bag', nameRu: 'Фасовочные пакеты (2.5L)', price: 3, description: 'Тонкий прозрачный полиэтиленовый пакетик.', category: 'auto', effectText: 'Пакет 2.5L' },
     { id: 'sup_grain_pack_pouch', itemId: 'grain_pack_pouch', nameRu: 'Пачка-пакет для круп пустая (1.0L)', price: 6, description: 'Пустая пачка-пакет с прозрачным окном для пересыпания и хранения круп и бобовых.', category: 'auto', effectText: 'Тара сыпучих 1.0L' },
@@ -2584,7 +2674,7 @@ export const ShopModal: React.FC<ShopModalProps> = (props) => {
       ) {
         return { id: 'grains', label: 'Крупы и культуры' };
       }
-      if ((eff.includes('сытость') || id.includes('bread') || id.includes('meat') || id.includes('minced') || id.includes('beef') || id.includes('pork') || id.includes('chicken') || id.includes('turkey') || id.includes('sausage') || id.includes('cheese') || id.includes('chips') || id.includes('choc') || id.includes('gummy') || id.includes('canned') || id.includes('burger') || id.includes('shawarma') || id.includes('pie') || id.includes('noodle') || id.includes('pelmen') || id.includes('hotdog')) && (hasFill || (!rawContainerId.startsWith('chocolate_pack') && !rawContainerId.startsWith('pelmeni_pack')))) {
+      if ((eff.includes('сытость') || id.includes('bread') || id.includes('meat') || id.includes('minced') || id.includes('beef') || id.includes('pork') || id.includes('chicken') || id.includes('turkey') || id.includes('sausage') || id.includes('cheese') || id.includes('potato') || id.includes('choc') || id.includes('gummy') || id.includes('canned') || id.includes('burger') || id.includes('shawarma') || id.includes('pie') || id.includes('noodle') || id.includes('pelmen') || id.includes('hotdog')) && (hasFill || (!rawContainerId.startsWith('chocolate_pack') && !rawContainerId.startsWith('pelmeni_pack')))) {
         return { id: 'food', label: 'Продукты и перекус' };
       }
       if (eff.includes('жажд') || eff.includes('бодрость') || id.includes('water') || id.includes('cola') || id.includes('soda') || id.includes('juice') || id.includes('energy') || id.includes('milk') || id.includes('tea') || id.includes('coffee') || id.includes('kvass') || id.includes('beer')) {

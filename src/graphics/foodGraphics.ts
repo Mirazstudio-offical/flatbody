@@ -104,98 +104,6 @@ export function drawFoodItem(ctx: CanvasRenderingContext2D, itemId: string, item
       return true;
     }
 
-    case 'chips': {
-      drawShadow(ctx, 7.2, 2.7, 7.8, 0.25);
-
-      // Puffed BOPP metallic snack pillow bag
-      const traceBag = () => {
-        ctx.beginPath();
-        ctx.moveTo(-6.5, -7.2);
-        ctx.lineTo(6.5, -7.2);
-        ctx.bezierCurveTo(7.4, -2.2, 7.4, 2.4, 6.4, 6.8);
-        ctx.lineTo(-6.4, 6.8);
-        ctx.bezierCurveTo(-7.4, 2.4, -7.4, -2.2, -6.5, -7.2);
-        ctx.closePath();
-      };
-
-      const bagGrad = ctx.createLinearGradient(-7.2, -7.5, 7.2, 7.5);
-      bagGrad.addColorStop(0.0, '#eab308');
-      bagGrad.addColorStop(0.24, '#fef08a');
-      bagGrad.addColorStop(0.55, '#ca8a04');
-      bagGrad.addColorStop(0.86, '#a16207');
-      bagGrad.addColorStop(1.0, '#713f12');
-      ctx.fillStyle = bagGrad;
-      traceBag();
-      ctx.fill();
-
-      ctx.save();
-      traceBag();
-      ctx.clip();
-
-      // Angled deep crimson foil ribbon banner
-      const banGrad = ctx.createLinearGradient(-7.4, -4.5, 7.4, 2.2);
-      banGrad.addColorStop(0.0, '#7f1d1d');
-      banGrad.addColorStop(0.32, '#dc2626');
-      banGrad.addColorStop(0.68, '#b91c1c');
-      banGrad.addColorStop(1.0, '#450a0a');
-      ctx.fillStyle = banGrad;
-      ctx.beginPath();
-      ctx.moveTo(-7.5, -3.2);
-      ctx.lineTo(7.5, -5.0);
-      ctx.lineTo(7.5, -0.2);
-      ctx.lineTo(-7.5, 1.6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 0.3;
-      ctx.stroke();
-
-      // Editorial white brand rules on crimson banner
-      ctx.fillStyle = 'rgba(255, 251, 235, 0.9)';
-      ctx.fillRect(-3.6, -2.5, 7.2, 0.52);
-      ctx.fillStyle = 'rgba(254, 240, 138, 0.72)';
-      ctx.fillRect(-2.4, -1.5, 4.8, 0.3);
-
-      // Realistic saddle-curved ruffled potato chip render
-      ctx.save();
-      ctx.translate(0.2, 1.7);
-      ctx.rotate(-0.14);
-      drawLitEllipse(ctx, 0, 0, 3.8, 2.25, 0, '#fef9c3', '#facc15', '#b45309', '#92400e', 0.35);
-      ctx.strokeStyle = 'rgba(146, 64, 14, 0.42)';
-      ctx.lineWidth = 0.3;
-      for (let rx = -2.4; rx <= 2.4; rx += 0.95) {
-        ctx.beginPath();
-        ctx.moveTo(rx, -1.65);
-        ctx.quadraticCurveTo(rx + 0.15, 0, rx, 1.65);
-        ctx.stroke();
-      }
-      // Sea salt crystal flecks & browned blister edge
-      ctx.fillStyle = 'rgba(120, 53, 15, 0.45)';
-      ctx.beginPath();
-      ctx.arc(2.4, -0.6, 0.42, 0, Math.PI * 2);
-      ctx.arc(-2.5, 0.7, 0.38, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // Fine corner micro-barcode + spec mark
-      drawMicroBarcode(ctx, 2.2, 4.5, 3.4, 1.15, 'rgba(69, 26, 3, 0.85)', 'rgba(254, 249, 195, 0.85)');
-
-      // Crinkled puffed foil specular streaks + softbox fold highlight
-      drawPouchCrinkles(ctx, -6.5, -6.5, 13, 12.5, 19, 0.24);
-      applyCylinderLightingOverlay(ctx, -7.2, -7.2, 14.4, 14.0, 0.32, 0.28);
-      ctx.restore();
-
-      // Heat-crimped top & bottom metallic seals
-      drawCrimpedSeal(ctx, -6.6, -8.1, 13.2, 1.35, '#ca8a04', true, 0.85);
-      drawCrimpedSeal(ctx, -6.5, 6.4, 13.0, 1.35, '#a16207', true, 0.85);
-
-      ctx.strokeStyle = 'rgba(69, 26, 3, 0.42)';
-      ctx.lineWidth = 0.28;
-      traceBag();
-      ctx.stroke();
-      return true;
-    }
-
     case 'canned_meat': {
       drawShadow(ctx, 7.2, 2.8, 7.8, 0.26);
 
@@ -999,44 +907,30 @@ export function drawFoodItem(ctx: CanvasRenderingContext2D, itemId: string, item
       return true;
     }
 
-    case 'chip_potato_single':
     case 'nacho_chip_single': {
       drawShadow(ctx, 4.6, 1.9, 5.6, 0.22);
-      if (itemId === 'nacho_chip_single') {
-        const g = ctx.createLinearGradient(-4, -4, 4, 4);
-        g.addColorStop(0, '#fef08a');
-        g.addColorStop(0.55, '#f59e0b');
-        g.addColorStop(1, '#b45309');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.moveTo(0, -4.6);
-        ctx.quadraticCurveTo(2.8, -0.2, 4.6, 3.8);
-        ctx.quadraticCurveTo(0, 4.4, -4.6, 3.8);
-        ctx.quadraticCurveTo(-2.8, -0.2, 0, -4.6);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = '#92400e';
-        ctx.lineWidth = 0.45;
-        ctx.stroke();
+      const g = ctx.createLinearGradient(-4, -4, 4, 4);
+      g.addColorStop(0, '#fef08a');
+      g.addColorStop(0.55, '#f59e0b');
+      g.addColorStop(1, '#b45309');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(0, -4.6);
+      ctx.quadraticCurveTo(2.8, -0.2, 4.6, 3.8);
+      ctx.quadraticCurveTo(0, 4.4, -4.6, 3.8);
+      ctx.quadraticCurveTo(-2.8, -0.2, 0, -4.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 0.45;
+      ctx.stroke();
 
-        // Toasted masa corn blister freckles
-        ctx.fillStyle = '#78350f';
-        for (const [bx, by] of [[-1.0, 1.4], [1.2, 2.0], [0.2, -1.2], [-0.4, 2.8]]) {
-          ctx.beginPath();
-          ctx.arc(bx, by, 0.28, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        drawLitEllipse(ctx, 0, 0, 4.5, 3.2, -0.22, '#fef9c3', '#facc15', '#b45309', undefined, 0.35);
-        // Crispy browned bubble blisters & corrugated ripple lines
-        ctx.strokeStyle = 'rgba(180, 83, 9, 0.42)';
-        ctx.lineWidth = 0.4;
-        for (let rx = -2.4; rx <= 2.4; rx += 1.2) {
-          ctx.beginPath();
-          ctx.moveTo(rx, -2.2);
-          ctx.quadraticCurveTo(rx + 0.4, 0, rx - 0.2, 2.2);
-          ctx.stroke();
-        }
+      // Toasted masa corn blister freckles
+      ctx.fillStyle = '#78350f';
+      for (const [bx, by] of [[-1.0, 1.4], [1.2, 2.0], [0.2, -1.2], [-0.4, 2.8]]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, 0.28, 0, Math.PI * 2);
+        ctx.fill();
       }
       return true;
     }

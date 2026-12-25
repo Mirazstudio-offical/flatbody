@@ -1755,6 +1755,16 @@ export interface ShopInnerItemSpec {
   doughAttributes?: Partial<DoughAttributes>;
   rollingPinAttributes?: Partial<RollingPinAttributes>;
   attributes?: UnifiedAttributes;
+  cookMethod?: 'boiled' | 'fried' | 'baked' | 'microwaved' | 'steamed' | 'grilled' | 'smoked' | 'dried';
+  cookProgress?: number;
+  brownLevel?: number;
+  charLevel?: number;
+  wetness?: number;
+  soakedLiquidId?: string;
+  soakedLiquidNameRu?: string;
+  soakedColor?: string;
+  infusionProgress?: number;
+  sauteSeasonings?: string[];
 }
 
 export interface ShopFluidStorageSpec {
