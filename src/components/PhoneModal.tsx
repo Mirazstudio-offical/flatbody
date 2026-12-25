@@ -68,7 +68,6 @@ import {
 import { addPlayerNotification } from '../items';
 import { PhoneTaxiApp } from './PhoneTaxiApp';
 import { TaxiFleetSystem } from '../taxiSystem';
-import { dispatchFireEngine, isFireEngineDispatchedFor } from '../aiTraffic';
 import { getCityApartments } from '../propertySystem';
 import { useTopmostEscape } from './gameUi';
 import { ShadowHost } from './ShadowHost';
@@ -84,6 +83,7 @@ import {
   PhoneControlCenter,
   PhoneLockScreen,
   buildWorldPhoneContacts,
+  buildWorldSmsReply,
   buildCallTranscript,
   findContactByNumber,
   type ActiveCallSession
@@ -514,13 +514,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
     }
     if (uiSettings.soundFeedbackOn) sound.playPhoneKeypad(750);
 
+    const gameDateLabel = formatGameDate(calendar, 'short');
     const newMsg: PhoneChatEntry = {
       id: `msg_${Date.now()}`,
       contactId: contact.id,
       sender: 'player',
       text: sentText,
       timestamp: currentTimeStr,
-      dateLabel: 'Сегодня',
+      dateLabel: gameDateLabel,
       read: true
     };
     setMessages((prev) => {
@@ -531,89 +532,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
 
     setTimeout(() => {
       if (uiSettings.soundFeedbackOn) sound.playNotificationPing();
-      let responseText = 'Сообщение принято диспетчером службы.';
-      if (contact.id === 'contact_hospital') {
-        const hp = Math.round(player?.needs?.health ?? 100);
-        const bloodLoss = Math.round(player?.bodyState?.bloodLoss ?? 0);
-        responseText = `Приёмное отделение (103): Показатели здоровья ${hp}%, кровопотеря ${bloodLoss}%. При травме используйте бинт или обратитесь в приёмный покой.`;
-      } else if (contact.id === 'contact_pitstop') {
-        const esLocal = currentVehicle?.engineState;
-        const fuelPct = currentVehicle?.fuelSystem?.tankLevel;
-        if (currentVehicle && esLocal) {
-          responseText = `PIT-STOP: По текущему авто — двигатель ${Math.round(esLocal.engineHealth)}%, АКБ ${Math.round(esLocal.batteryCharge)}%${typeof fuelPct === 'number' ? `, топливо ${Math.round(fuelPct)}%` : ''}. Подъёмник и шиномонтаж открыты 24/7.`;
-        } else {
-          responseText = 'PIT-STOP: Мастерская, мойка и шиномонтаж открыты 24/7. Подъёмник свободен, заезжайте на сервис своим ходом.';
-        }
-      } else if (contact.id === 'contact_taxi') {
-        const t = TaxiFleetSystem.getInstance();
-        if (t.activeOrder) {
-          responseText = `Степь-Такси: Выполняется заказ (${t.activeOrder.passengerName} -> ${t.activeOrder.dropoff.name}).`;
-        } else if (t.profile.isShiftActive) {
-          responseText = `Степь-Такси: Смена открыта, рейтинг ${t.profile.rating.toFixed(2)}. Доступные вызовы отображаются в приложении «Такси».`;
-        } else {
-          responseText = 'Степь-Такси: Для приёма заказов откройте приложение «Такси» на телефоне, находясь за рулём автомобиля.';
-        }
-      } else if (contact.id === 'contact_police') {
-        const dTxt = typeof contact.distanceMeters === 'number' && contact.distanceMeters > 0 ? ` Отдел в ${formatDistance(contact.distanceMeters)} от вас.` : '';
-        responseText = `Дежурная часть 102: Сообщение зафиксировано.${dTxt} На дорогах действует режим контроля скорости.`;
-      } else if (contact.id === 'contact_agency') {
-        const apts = getCityApartments();
-        const ownedCount = apts.filter((a) => a.isOwned).length;
-        const availCount = apts.length - ownedCount;
-        responseText = `ГлавНедвижимость: В собственности объектов: ${ownedCount}, свободно на рынке: ${availCount}. Оформление доступно в офисе агентства.`;
-      } else if (contact.id === 'contact_dealer') {
-        const ownedVehicles = world ? world.vehicles.filter((v) => v.ownerId === 'player' || (v as any).playerOwned || (v as any).isSpawnedByPlayer).length : 0;
-        const dTxt = typeof contact.distanceMeters === 'number' && contact.distanceMeters > 0 ? ` До площадки ${formatDistance(contact.distanceMeters)}.` : '';
-        responseText = `Автосалон: В вашем владении авто: ${ownedVehicles}.${dTxt} На площадке открыт осмотр техники.`;
-      } else if (contact.id === 'contact_mchs') {
-        let activeFirePos: { x: number; y: number } | null = null;
-        if (world && player) {
-          let bestDistSq = 2200 * 2200;
-          for (const v of world.vehicles) {
-            if (v.damage && !v.damage.isFullyBurnt) {
-              const onFire = v.damage.engineFire || v.damage.fuelTankFire || v.damage.cabinFire || v.damage.underHoodSmolder || (v.damage.fireIntensity || 0) > 0;
-              if (onFire) {
-                const d2 = (v.x - player.x) ** 2 + (v.y - player.y) ** 2;
-                if (d2 < bestDistSq) {
-                  bestDistSq = d2;
-                  activeFirePos = { x: v.x, y: v.y };
-                }
-              }
-            }
-          }
-          if (world.stains) {
-            for (const st of world.stains) {
-              if (st.onFire && (st.fireIntensity || 0) > 0) {
-                const d2 = (st.x - player.x) ** 2 + (st.y - player.y) ** 2;
-                if (d2 < bestDistSq) {
-                  bestDistSq = d2;
-                  activeFirePos = { x: st.x, y: st.y };
-                }
-              }
-            }
-          }
-        }
-        if (activeFirePos && world && player) {
-          if (isFireEngineDispatchedFor(world, activeFirePos.x, activeFirePos.y)) {
-            responseText = 'МЧС 112: Пожарный расчёт уже направлен к очагу возгорания. Освободите проезд для спецтехники.';
-          } else if (dispatchFireEngine(world, { x: player.x, y: player.y }, activeFirePos.x, activeFirePos.y, player)) {
-            responseText = 'МЧС 112: Вызов принят, пожарная машина выехала к месту возгорания.';
-          } else {
-            responseText = 'МЧС 112: Ближайшие экипажи заняты или дорога перекрыта. Используйте огнетушитель или песок.';
-          }
-        } else {
-          const weatherDesc = world?.weather === 'storm'
-            ? 'Штормовое предупреждение: сильный ветер и гроза.'
-            : world?.weather === 'blizzard'
-            ? 'Предупреждение: метель и ухудшение видимости.'
-            : world?.weather === 'rain'
-            ? 'Дождь на трассе, снижение сцепления шин с дорогой.'
-            : world?.weather === 'fog'
-            ? 'Опасность: плотный туман, видимость снижена.'
-            : 'Обстановка в районе штатная. Метеоусловия благоприятные.';
-          responseText = `МЧС 112: ${weatherDesc} При возникновении ЧС звоните 112.`;
-        }
-      }
+      const responseText = buildWorldSmsReply(contact, sentText, world, player, currentVehicle);
 
       setMessages((p) => {
         const next: PhoneChatEntry[] = [
@@ -623,8 +542,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
             contactId: contact.id,
             sender: 'contact',
             text: responseText,
-            timestamp: currentTimeStr,
-            dateLabel: 'Сегодня',
+            timestamp: formatGameTime(calendar.timeHour),
+            dateLabel: gameDateLabel,
             read: true
           }
         ];
@@ -1338,6 +1257,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
                         }}
                         onSendMessage={handleSendMessage}
                         onStartCall={startVoiceCall}
+                        onNavigateToContact={(c) => {
+                          if (!c.coords) return;
+                          playUiClick();
+                          setSelectedLandmarkId(null);
+                          setNavFocusPoint(c.coords);
+                          if (onSetGpsTarget) {
+                            onSetGpsTarget({ x: c.coords.x, y: c.coords.y, name: c.nameRu });
+                          }
+                          if (player) addPlayerNotification(player, `Маршрут: ${c.nameRu}`, 'info');
+                          handleAppOpen('gps');
+                        }}
                         onBack={handleBack}
                       />
                     )}

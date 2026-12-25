@@ -6,6 +6,10 @@ import { calculateGpsRoute, getDistance } from './navigation';
 import { pxToMeters } from './worldScale';
 import { depositChangeToPlayer } from './items';
 import { sound } from './audio';
+import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
+import { collectLandmarks } from './map/landmarks';
+import { hasFlatbodyStatics } from './worldBounds';
+import { formatGameDate, formatGameTime, createInitialCalendarState } from './calendarSystem';
 
 export const TAXI_TARIFF = {
   baseFare: 150,
@@ -97,107 +101,143 @@ export interface TaxiActiveOrder {
   isPaid: boolean;
 }
 
-// Authentic City Locations across the map for taxi rides
-export const TAXI_CITY_LOCATIONS: TaxiLocationPoint[] = [
-  {
-    id: 'loc_railway_station',
-    name: 'Ж/Д Вокзал «Станция Степная»',
-    x: 11180,
-    y: 8500,
-    description: 'Главный привокзальный комплекс и платформы РЖД'
-  },
-  {
-    id: 'loc_real_estate',
-    name: 'Агентство «ГлавНедвижимость»',
-    x: 5030,
-    y: 4610,
-    description: 'Росреестр и оформление договоров купли-продажи'
-  },
-  {
-    id: 'loc_car_dealership',
-    name: 'Автосалон «Премиум Авто»',
-    x: 252,
-    y: 5925,
-    description: 'Официальный шоурум и выставочная парковка'
-  },
-  {
-    id: 'loc_central_park',
-    name: 'Центральный Парк (Сквер)',
-    x: 4415,
-    y: 2895,
-    description: 'Площадь с фонтаном и памятником'
-  },
-  {
-    id: 'loc_downtown_plaza',
-    name: 'Бизнес-центр на Деловой улице',
-    x: 5014,
-    y: 2830,
-    description: 'Офисные башни и банки'
-  },
-  {
-    id: 'loc_residential_courtyard',
-    name: 'Жилой Двор (Многоэтажки)',
-    x: 2800,
-    y: 2780,
-    description: 'Двор панельных домов и дворовая стоянка'
-  },
-  {
-    id: 'loc_industrial_hub',
-    name: 'Промзона (Грузовой терминал)',
-    x: 6800,
-    y: 1025,
-    description: 'Логистические склады и терминал'
-  },
-  {
-    id: 'loc_pitstop_service',
-    name: 'Автотехцентр «PIT-STOP»',
-    x: 3363,
-    y: 2160,
-    description: 'Автосервис и магазин автозапчастей'
-  },
-  {
-    id: 'loc_hospital',
-    name: 'Городская Клиническая Больница №1',
-    x: 3525,
-    y: 1440,
-    description: 'Приемный покой и травматологическое отделение'
-  },
-  {
-    id: 'loc_mall',
-    name: 'Торговый центр',
-    x: 3585,
-    y: 3095,
-    description: 'Крупный торговый комплекс с магазинами'
-  },
-  {
-    id: 'loc_supermarket_pyaterochka',
-    name: 'Супермаркет «Пятёрочка 24/7»',
-    x: 7611,
-    y: 3590,
-    description: 'Круглосуточный продуктовый супермаркет'
-  },
-  {
-    id: 'loc_cafe_cofix',
-    name: 'Кафе & Пекарня «Cofix & Bakery»',
-    x: 4415,
-    y: 3535,
-    description: 'Кофейня и свежая выпечка'
-  },
-  {
-    id: 'loc_gas_station_magistral',
-    name: 'АЗС «Нефть-Магистраль 24/7»',
-    x: 5350,
-    y: 5185,
-    description: 'Заправка и круглосуточный магазин'
-  },
-  {
-    id: 'loc_pharmacy_366',
-    name: 'Аптека «36.6» (Западный филиал)',
-    x: 1200,
-    y: 3435,
-    description: 'Аптека и товары для здоровья'
+const TAXI_ALLOWED_GROUPS = new Set([
+  'shops',
+  'services',
+  'health',
+  'education',
+  'culture',
+  'transport',
+  'tourism',
+  'industrial',
+  'sport',
+  'parking'
+]);
+
+const TAXI_RESIDENTIAL_BUILDING_TYPES = new Set([
+  'panel_apartment',
+  'brick_residential',
+  'modern_residential',
+  'residential',
+  'suburban',
+  'shopping_mall',
+  'business_center',
+  'railway_station',
+  'hospital'
+]);
+
+function isPointInsideBuilding(x: number, y: number, world: GameWorld, margin = 6): boolean {
+  for (const b of world.buildings) {
+    if (b.isCanopy) continue;
+    if (x >= b.x - margin && x <= b.x + b.width + margin && y >= b.y - margin && y <= b.y + b.height + margin) {
+      return true;
+    }
   }
-];
+  return false;
+}
+
+function resolveRoadsideAccessPoint(rawX: number, rawY: number, world: GameWorld): { x: number; y: number } {
+  let x = rawX;
+  let y = rawY;
+
+  // Push outside building bounds if landmark is centered inside a building
+  for (const b of world.buildings) {
+    if (b.isCanopy) continue;
+    if (x >= b.x - 4 && x <= b.x + b.width + 4 && y >= b.y - 4 && y <= b.y + b.height + 4) {
+      const side = b.entranceSide;
+      if (side === 'north') { x = b.x + b.width / 2; y = b.y - 28; }
+      else if (side === 'south') { x = b.x + b.width / 2; y = b.y + b.height + 28; }
+      else if (side === 'west') { x = b.x - 28; y = b.y + b.height / 2; }
+      else if (side === 'east') { x = b.x + b.width + 28; y = b.y + b.height / 2; }
+      else {
+        const dTop = Math.abs(y - b.y);
+        const dBot = Math.abs(b.y + b.height - y);
+        const dLeft = Math.abs(x - b.x);
+        const dRight = Math.abs(b.x + b.width - x);
+        const minD = Math.min(dTop, dBot, dLeft, dRight);
+        if (minD === dTop) y = b.y - 28;
+        else if (minD === dBot) y = b.y + b.height + 28;
+        else if (minD === dLeft) x = b.x - 28;
+        else x = b.x + b.width + 28;
+      }
+      break;
+    }
+  }
+
+  // Snap to nearest non-restricted road shoulder within 320px so car pickup works smoothly
+  let bestDist = 320;
+  let bestPt: { x: number; y: number } | null = null;
+  for (const r of world.roads) {
+    if (r.aiRestricted) continue;
+    const dx = r.x2 - r.x1;
+    const dy = r.y2 - r.y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1) continue;
+    const t = Math.max(0.05, Math.min(0.95, ((x - r.x1) * dx + (y - r.y1) * dy) / lenSq));
+    const px = r.x1 + dx * t;
+    const py = r.y1 + dy * t;
+    const dist = Math.hypot(x - px, y - py);
+    if (dist < bestDist) {
+      const len = Math.sqrt(lenSq);
+      const nx = -dy / len;
+      const ny = dx / len;
+      const sideSign = (x - px) * nx + (y - py) * ny >= 0 ? 1 : -1;
+      const offset = (r.width || 60) * 0.5 + 14;
+      const candX = px + nx * offset * sideSign;
+      const candY = py + ny * offset * sideSign;
+      if (!isPointInsideBuilding(candX, candY, world, 4)) {
+        bestDist = dist;
+        bestPt = { x: Math.round(candX), y: Math.round(candY) };
+      }
+    }
+  }
+
+  return bestPt || { x: Math.round(x), y: Math.round(y) };
+}
+
+/** Collects real world pickup/dropoff points from loaded map landmarks, buildings, and adjacent roadsides. */
+export function collectWorldTaxiLocations(world?: GameWorld | null): TaxiLocationPoint[] {
+  if (!world) return [];
+  const marks = collectLandmarks(world, hasFlatbodyStatics(world));
+  const out: TaxiLocationPoint[] = [];
+
+  for (const m of marks) {
+    if (
+      !TAXI_ALLOWED_GROUPS.has(m.group) &&
+      !(m.group === 'spawns' && /(район|вокзал|парк|двор|центр|посёлок|улиц|площадь)/i.test(m.nameRu))
+    ) {
+      continue;
+    }
+    if (m.iconKey === 'power' || m.iconKey === 'water' || m.iconKey === 'mountain') continue;
+    const pt = resolveRoadsideAccessPoint(m.x, m.y, world);
+    if (out.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 110)) continue;
+    out.push({
+      id: `taxi_${m.id}`,
+      name: m.nameRu,
+      x: pt.x,
+      y: pt.y,
+      description: m.description || m.nameRu
+    });
+  }
+
+  for (const b of world.buildings) {
+    const label = b.nameRu || b.name;
+    if (!label && !TAXI_RESIDENTIAL_BUILDING_TYPES.has(b.type)) continue;
+    const cx = b.x + b.width * 0.5;
+    const cy = b.y + b.height * 0.5;
+    const pt = resolveRoadsideAccessPoint(cx, cy, world);
+    if (out.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 200)) continue;
+    out.push({
+      id: `taxi_bld_${b.id}`,
+      name: label || 'Жилой дом',
+      x: pt.x,
+      y: pt.y,
+      description: label || 'Подъезд жилого дома'
+    });
+  }
+
+  return out;
+}
 
 const PASSENGER_NAMES_MALE = [
   'Алексей Смирнов',
@@ -225,49 +265,24 @@ const PASSENGER_NAMES_FEMALE = [
   'Ирина Полякова'
 ];
 
-const INITIAL_REVIEWS: TaxiReview[] = [
-  {
-    id: 'rev_init_1',
-    author: 'Евгений Романов',
-    gender: 'male',
-    rating: 5,
-    date: 'Вчера',
-    comment: 'Отличный таксист! Машина чистая, доехали плавно без заносов и резких торможений.',
-    farePaid: 320,
-    tipPaid: 50,
-    tags: ['Плавная езда', 'Чистый салон', 'Вежливый водитель']
-  },
-  {
-    id: 'rev_init_2',
-    author: 'Марина Крылова',
-    gender: 'female',
-    rating: 5,
-    date: '3 дня назад',
-    comment: 'Подали быстро прямо к вокзалу. Водитель помог сориентироваться по городу. Рекомендую!',
-    farePaid: 450,
-    tipPaid: 100,
-    tags: ['Быстрая подача', 'Спокойная поездка']
-  }
-];
-
 const STORAGE_KEY_TAXI_PROFILE = 'taxi_fleet_driver_profile_v1';
 
 export class TaxiFleetSystem {
   private static instance: TaxiFleetSystem | null = null;
 
   public profile: TaxiDriverProfile = {
-    isEmployed: true, // Started with driver status in fleet
+    isEmployed: true,
     isShiftActive: false,
     shiftStartTime: null,
-    rating: 4.95,
-    totalRidesCompleted: 2,
-    totalIncome: 770,
-    reviews: INITIAL_REVIEWS
+    rating: 5.0,
+    totalRidesCompleted: 0,
+    totalIncome: 0,
+    reviews: []
   };
 
   public pendingOffer: TaxiOrderOffer | null = null;
   public activeOrder: TaxiActiveOrder | null = null;
-  public orderTimer: number = 18; // Seconds before first order when shift starts
+  public orderTimer: number = 14;
   private isProcessingCollision: boolean = false;
 
   private constructor() {
@@ -281,17 +296,43 @@ export class TaxiFleetSystem {
     return TaxiFleetSystem.instance;
   }
 
+  private sanitizeReviews(raw: unknown): { reviews: TaxiReview[]; strippedLegacy: boolean } {
+    if (!Array.isArray(raw)) return { reviews: [], strippedLegacy: false };
+    let strippedLegacy = false;
+    const cleaned = raw.filter((r): r is TaxiReview => {
+      if (!r || typeof r !== 'object') return false;
+      const id = String((r as any).id || '');
+      if (id.startsWith('rev_init_')) {
+        strippedLegacy = true;
+        return false;
+      }
+      return true;
+    });
+    return { reviews: cleaned, strippedLegacy };
+  }
+
   private loadFromStorage() {
     try {
       const data = localStorage.getItem(STORAGE_KEY_TAXI_PROFILE);
       if (data) {
         const parsed = JSON.parse(data);
-        this.profile = {
+        const { reviews, strippedLegacy } = this.sanitizeReviews(parsed.reviews);
+        const next: TaxiDriverProfile = {
           ...this.profile,
           ...parsed,
-          // Guarantee valid reviews array
-          reviews: Array.isArray(parsed.reviews) && parsed.reviews.length > 0 ? parsed.reviews : INITIAL_REVIEWS
+          isShiftActive: false,
+          shiftStartTime: null,
+          reviews
         };
+        if (strippedLegacy) {
+          const sumIncome = reviews.reduce((acc, r) => acc + (r.farePaid || 0) + (r.tipPaid || 0), 0);
+          const sumRatings = reviews.reduce((acc, r) => acc + (r.rating || 5), 0);
+          next.totalRidesCompleted = reviews.length;
+          next.totalIncome = sumIncome;
+          next.rating = reviews.length > 0 ? Number((sumRatings / reviews.length).toFixed(2)) : 5.0;
+        }
+        this.profile = next;
+        if (strippedLegacy) this.saveToStorage();
       }
     } catch (e) {
       console.warn('Failed to load taxi profile from localStorage', e);
@@ -311,10 +352,10 @@ export class TaxiFleetSystem {
       isEmployed: true,
       isShiftActive: false,
       shiftStartTime: null,
-      rating: 4.95,
-      totalRidesCompleted: 2,
-      totalIncome: 770,
-      reviews: JSON.parse(JSON.stringify(INITIAL_REVIEWS))
+      rating: 5.0,
+      totalRidesCompleted: 0,
+      totalIncome: 0,
+      reviews: []
     };
   }
 
@@ -330,7 +371,7 @@ export class TaxiFleetSystem {
     this.profile = this.createDefaultProfile();
     this.pendingOffer = null;
     this.activeOrder = null;
-    this.orderTimer = 18;
+    this.orderTimer = 14;
     this.isProcessingCollision = false;
     this.saveToStorage();
   }
@@ -338,21 +379,27 @@ export class TaxiFleetSystem {
   public importState(saved?: Partial<TaxiDriverProfile> | null): void {
     this.pendingOffer = null;
     this.activeOrder = null;
-    this.orderTimer = 18;
+    this.orderTimer = 14;
     this.isProcessingCollision = false;
     if (!saved || typeof saved !== 'object') {
       this.profile = this.createDefaultProfile();
     } else {
       const base = this.createDefaultProfile();
+      const { reviews, strippedLegacy } = this.sanitizeReviews(saved.reviews);
       this.profile = {
         ...base,
         ...JSON.parse(JSON.stringify(saved)),
         isShiftActive: false,
         shiftStartTime: null,
-        reviews: Array.isArray(saved.reviews) && saved.reviews.length > 0
-          ? JSON.parse(JSON.stringify(saved.reviews))
-          : base.reviews
+        reviews
       };
+      if (strippedLegacy) {
+        const sumIncome = reviews.reduce((acc, r) => acc + (r.farePaid || 0) + (r.tipPaid || 0), 0);
+        const sumRatings = reviews.reduce((acc, r) => acc + (r.rating || 5), 0);
+        this.profile.totalRidesCompleted = reviews.length;
+        this.profile.totalIncome = sumIncome;
+        this.profile.rating = reviews.length > 0 ? Number((sumRatings / reviews.length).toFixed(2)) : 5.0;
+      }
     }
     this.saveToStorage();
   }
@@ -367,54 +414,58 @@ export class TaxiFleetSystem {
 
   public startShift(car?: Vehicle | null): { success: boolean; reason?: string } {
     if (!this.profile.isEmployed) {
-      return { success: false, reason: 'Вы не трудоустроены в таксопарк! Оформите лицензию в приложении.' };
+      return { success: false, reason: 'Лицензия таксопарка не активна' };
     }
-
-    if (car) {
-      const invalidTypes = ['bus', 'truck_semi', 'truck_flatbed', 'truck_zil_dump', 'truck_water', 'gazelle_old', 'gazelle_business', 'tractor_mtz80', 'tractor_mtz82', 'tractor_mtz80_old'];
-      if (invalidTypes.some(t => car.type.startsWith(t)) || car.isTrailer) {
-        return { success: false, reason: 'Спецтехника, грузовики и прицепы не подходят для пассажирских перевозок!' };
-      }
+    if (!car) {
+      return { success: false, reason: 'Сядьте за руль автомобиля для выхода на линию' };
+    }
+    const invalidTypes = ['bus', 'truck_semi', 'truck_flatbed', 'truck_zil_dump', 'truck_water', 'gazelle_old', 'gazelle_business', 'tractor_mtz80', 'tractor_mtz82', 'tractor_mtz80_old'];
+    if (invalidTypes.some((t) => car.type.startsWith(t)) || car.isTrailer) {
+      return { success: false, reason: 'Грузовой транспорт, автобусы и спецтехника не допускаются к заказам такси' };
     }
 
     this.profile.isShiftActive = true;
     this.profile.shiftStartTime = Date.now();
-    this.orderTimer = 8 + Math.random() * 12; // First incoming order within 8-20 seconds
+    this.orderTimer = 6 + Math.random() * 10;
     this.saveToStorage();
     return { success: true };
   }
 
-  public endShift(): void {
+  public endShift(
+    world?: GameWorld | null,
+    onGpsDestinationUpdate?: (dest: { x: number; y: number; name?: string } | null) => void
+  ): void {
     this.profile.isShiftActive = false;
     this.profile.shiftStartTime = null;
     this.pendingOffer = null;
     if (this.activeOrder && this.activeOrder.stage === 'driving_to_pickup') {
-      this.cancelOrder('Смена завершена водителем');
+      this.cancelOrder('Смена завершена водителем', world, onGpsDestinationUpdate);
     }
     this.saveToStorage();
   }
 
-  // Generates a new order offer based on realistic distance and rates
+  // Generates a new order offer based on real map landmarks/buildings and road distance
   public generateOrderOffer(playerPos: Vector2D, world?: GameWorld): TaxiOrderOffer | null {
-    if (TAXI_CITY_LOCATIONS.length < 2) return null;
+    const locations = collectWorldTaxiLocations(world);
+    if (locations.length < 2) return null;
 
-    // Pick a pickup point that is reasonably close to player (e.g. within 600 - 3500 px)
-    const sortedPickups = [...TAXI_CITY_LOCATIONS].sort((a, b) => {
+    const sortedPickups = [...locations].sort((a, b) => {
       const distA = Math.hypot(a.x - playerPos.x, a.y - playerPos.y);
       const distB = Math.hypot(b.x - playerPos.x, b.y - playerPos.y);
       return distA - distB;
     });
 
-    // Select candidate from nearest 4 locations
-    const candidatePickups = sortedPickups.slice(0, Math.min(4, sortedPickups.length));
+    const preferred = sortedPickups.filter((l) => Math.hypot(l.x - playerPos.x, l.y - playerPos.y) >= 160);
+    const pool = preferred.length > 0 ? preferred : sortedPickups;
+    const candidatePickups = pool.slice(0, Math.min(5, pool.length));
     const pickup = candidatePickups[Math.floor(Math.random() * candidatePickups.length)];
 
-    // Dropoff location must be different
-    const otherLocations = TAXI_CITY_LOCATIONS.filter(l => l.id !== pickup.id);
+    const farDrops = locations.filter((l) => l.id !== pickup.id && Math.hypot(l.x - pickup.x, l.y - pickup.y) >= 420);
+    const otherLocations = farDrops.length > 0 ? farDrops : locations.filter((l) => l.id !== pickup.id);
+    if (otherLocations.length === 0) return null;
     const dropoff = otherLocations[Math.floor(Math.random() * otherLocations.length)];
 
-    // Estimate route distance
-    let estimatedDistance = Math.round(Math.hypot(dropoff.x - pickup.x, dropoff.y - pickup.y) * 1.35); // Road winding factor
+    let estimatedDistance = Math.round(Math.hypot(dropoff.x - pickup.x, dropoff.y - pickup.y) * 1.35);
     if (world && world.roads && world.roads.length > 0) {
       try {
         const route = calculateGpsRoute(world, pickup, dropoff, true);
@@ -513,7 +564,7 @@ export class TaxiFleetSystem {
       passengerPedId: pedId,
       acceptedAt: Date.now(),
       arrivedPickupTime: null,
-      freeWaitingSeconds: 120,
+      freeWaitingSeconds: TAXI_TARIFF.freeWaitSeconds,
       waitingSeconds: 0,
       paidWaitingFare: 0,
       boardingTimer: 0,
@@ -537,14 +588,31 @@ export class TaxiFleetSystem {
 
   public declineOrder(): void {
     this.pendingOffer = null;
-    this.orderTimer = 15 + Math.random() * 25; // Next order in 15-40s
+    this.orderTimer = 15 + Math.random() * 25;
   }
 
-  public cancelOrder(reason: string): void {
+  public cancelOrder(
+    _reason: string,
+    world?: GameWorld | null,
+    onGpsDestinationUpdate?: (dest: { x: number; y: number; name?: string } | null) => void
+  ): void {
     if (!this.activeOrder) return;
+    const pedId = this.activeOrder.passengerPedId;
     this.activeOrder.stage = 'cancelled';
     this.activeOrder = null;
     this.orderTimer = 25 + Math.random() * 20;
+    if (world) {
+      const idx = world.pedestrians.findIndex((p) => p.id === pedId);
+      if (idx !== -1) world.pedestrians.splice(idx, 1);
+      for (const v of world.vehicles) {
+        if ((v as any).hasTaxiPassenger) {
+          (v as any).hasTaxiPassenger = false;
+          (v as any).passengers = 0;
+        }
+      }
+      (world as any).taxiActiveOrder = null;
+    }
+    if (onGpsDestinationUpdate) onGpsDestinationUpdate(null);
   }
 
   // Core simulation step called from main loop
@@ -564,7 +632,7 @@ export class TaxiFleetSystem {
         const offer = this.generateOrderOffer({ x: player.x, y: player.y }, world);
         if (offer) {
           sound.playNotificationPing();
-          onNotification(`Таксопарк: Заказ от ${offer.passengerName} на ${offer.pickup.name} (${offer.estimatedFare} ₽). [Таб] Телефон.`, 'info');
+          onNotification(`Таксопарк: Новый заказ от ${offer.passengerName} — подача ${offer.pickup.name} (~${offer.estimatedFare} ₽).`, 'info');
         }
       }
     }
@@ -597,15 +665,15 @@ export class TaxiFleetSystem {
     if (order.stage === 'driving_to_pickup') {
       const distToPickup = Math.hypot(player.x - order.pickup.x, player.y - order.pickup.y);
 
-      // Check if player has arrived near pickup spot (< 90 px and stopped/slowed down)
+      // Check if player has arrived near pickup spot (< 100 px and stopped/slowed down)
       const currentSpeed = currentVeh ? Math.abs(currentVeh.speed) : Math.hypot(player.vx, player.vy);
       if (distToPickup < 100 && currentSpeed < 25) {
         order.stage = 'waiting_for_passenger';
         order.arrivedPickupTime = Date.now();
-        order.passengerSpeech = 'Здравствуйте! Я здесь, сейчас подойду.';
+        order.passengerSpeech = 'Здравствуйте, я на месте, сейчас подойду.';
         order.speechTimer = 5;
         sound.playAlert();
-        onNotification('Вы на месте подачи! Ожидайте посадки пассажира.', 'info');
+        onNotification('Вы на месте подачи. Ожидайте посадки пассажира.', 'info');
       }
     }
 
@@ -613,10 +681,9 @@ export class TaxiFleetSystem {
     else if (order.stage === 'waiting_for_passenger') {
       order.waitingSeconds += dt;
 
-      // Paid waiting calculations (15 ₽ / min after 120s free waiting)
       if (order.waitingSeconds > order.freeWaitingSeconds) {
         const paidSeconds = order.waitingSeconds - order.freeWaitingSeconds;
-        order.paidWaitingFare = Math.floor(paidSeconds * 0.25); // 15 ₽/min
+        order.paidWaitingFare = Math.floor(paidSeconds * (TAXI_TARIFF.waitRatePerMin / 60));
       }
 
       // Find passenger pedestrian in world
@@ -702,14 +769,14 @@ export class TaxiFleetSystem {
 
       // Realism & Comfort monitoring
       if (currentVeh) {
-        const speedKmh = Math.abs(currentVeh.speed) * 0.36; // rough km/h
+        const speedKmh = Math.abs(currentVeh.speed) * PX_S_TO_SPEED_KMH;
 
         // High-speed reckless drift check
         if (currentVeh.isDrifting && speedKmh > 40) {
           order.comfortScore = Math.max(10, order.comfortScore - dt * 4);
           if (Date.now() - order.lastComfortWarnTime > 6000) {
             order.lastComfortWarnTime = Date.now();
-            order.passengerSpeech = 'Ой-ой! Не заносите машину так резко, пожалуйста!';
+            order.passengerSpeech = 'Пожалуйста, не заносите машину так резко.';
             order.speechTimer = 4;
             sound.playAlert();
           }
@@ -721,7 +788,7 @@ export class TaxiFleetSystem {
           if (!this.isProcessingCollision) {
             this.isProcessingCollision = true;
             order.comfortScore = Math.max(10, order.comfortScore - 20);
-            order.passengerSpeech = 'Осторожно! Мы чуть не разбились!';
+            order.passengerSpeech = 'Осторожнее, чуть не попали в аварию.';
             order.speechTimer = 5;
             sound.playCollision(0.8);
           }
@@ -733,7 +800,7 @@ export class TaxiFleetSystem {
         if (speedKmh > 110 && Date.now() - order.lastComfortWarnTime > 8000) {
           order.lastComfortWarnTime = Date.now();
           order.comfortScore = Math.max(20, order.comfortScore - 8);
-          order.passengerSpeech = 'Сбавьте скорость! Это слишком быстро!';
+          order.passengerSpeech = 'Сбавьте скорость, слишком быстро едем.';
           order.speechTimer = 4;
         }
 
@@ -760,12 +827,10 @@ export class TaxiFleetSystem {
     const order = this.activeOrder;
     order.stage = 'completed';
 
-    // Calculate realistic final fare: Base + Distance + Paid Waiting
     const actualKm = Math.max(0.5, order.distanceDrivenMeters / 1000);
     const distanceFare = Math.round(actualKm * order.ratePerKm);
     const totalFare = Math.round((order.baseFare + distanceFare + order.paidWaitingFare) / 10) * 10;
 
-    // Tip based on comfort
     let tip = 0;
     if (order.comfortScore >= 90) {
       tip = 100;
@@ -778,17 +843,14 @@ export class TaxiFleetSystem {
     order.tipAmount = tip;
     order.isPaid = true;
 
-    // 1. Physical cash in hand/wallet
     depositChangeToPlayer(player, totalCashPaid);
 
-    // Audio & sensory feedback
     sound.playCarDoor();
     sound.playBuySell();
     sound.playPaperRustle();
 
-    // 2. Generate Review for Driver App
     let stars = 5;
-    let comment = 'Отличная поездка! Быстро, комфортно и вежливо.';
+    let comment = 'Отличная поездка, быстро и спокойно.';
     const tags: string[] = [];
 
     if (order.comfortScore >= 85) {
@@ -796,8 +858,8 @@ export class TaxiFleetSystem {
       tags.push('Плавная езда', 'Комфорт', 'Чистый салон');
       const positiveComments = [
         'Очень приятная поездка, водитель ехал аккуратно и спокойно.',
-        'Доехали быстро и без нервов. Пять звезд!',
-        'Отличный шофер, не лихачит и соблюдает правила.'
+        'Доехали быстро и без нервов, рекомендую.',
+        'Отличный водитель, не лихачит и соблюдает правила.'
       ];
       comment = positiveComments[Math.floor(Math.random() * positiveComments.length)];
     } else if (order.comfortScore >= 60) {
@@ -811,32 +873,32 @@ export class TaxiFleetSystem {
     } else {
       stars = 2;
       tags.push('Опасное вождение', 'Агрессивная езда');
-      comment = 'Очень грубая и опасная езда, чуть не попали в ДТП!';
+      comment = 'Очень грубая и опасная езда, чуть не попали в ДТП.';
     }
+
+    const cal = world.calendar || createInitialCalendarState(2026, 10, 8, typeof world.timeHour === 'number' ? world.timeHour : 12);
+    const reviewDate = `${formatGameDate(cal, 'short')}, ${formatGameTime(cal.timeHour)}`;
 
     const newReview: TaxiReview = {
       id: `rev_${Date.now()}`,
       author: order.passengerName,
       gender: order.passengerGender,
       rating: stars,
-      date: 'Только что',
+      date: reviewDate,
       comment,
       farePaid: totalFare,
       tipPaid: tip,
       tags
     };
 
-    // Update profile
     this.profile.reviews.unshift(newReview);
     this.profile.totalRidesCompleted += 1;
     this.profile.totalIncome += totalCashPaid;
 
-    // Recompute weighted rating
     const sumRatings = this.profile.reviews.reduce((acc, r) => acc + r.rating, 0);
     this.profile.rating = Number((sumRatings / this.profile.reviews.length).toFixed(2));
     this.saveToStorage();
 
-    // 3. Spawn walking passenger out of vehicle
     if (currentVeh) {
       (currentVeh as any).passengers = 0;
       (currentVeh as any).hasTaxiPassenger = false;
@@ -874,18 +936,16 @@ export class TaxiFleetSystem {
         state: 'walking',
         panicTimer: 0,
         behaviorTimer: 0,
-        alertBubbleText: 'Спасибо!',
+        alertBubbleText: 'Спасибо',
         alertBubbleTimer: 5
       };
       world.pedestrians.push(walkingPed);
     }
 
-    // Clear GPS Route
     onGpsDestinationUpdate(null);
 
-    // Notification toast
     onNotification(
-      `Поездка завершена! Получено наличными: ${totalCashPaid} ₽ (тариф: ${totalFare} ₽${tip > 0 ? `, чаевые: ${tip} ₽` : ''}). Отзыв: ${stars} звезд.`,
+      `Поездка завершена. Получено наличными: ${totalCashPaid} ₽ (тариф: ${totalFare} ₽${tip > 0 ? `, чаевые: ${tip} ₽` : ''}). Оценка: ${stars}.`,
       'pickup'
     );
 
