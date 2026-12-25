@@ -243,8 +243,8 @@ export const TRANSMISSION_VARIANTS: TransmissionDef[] = [
   { id: 'trn_dsg7', nameRu: 'DSG 7-ступ (dry clutch DQ200)', kind: 'DSG', ratios: [-2.9, 0, 3.7, 2.4, 1.55, 1.16, 0.9, 0.74], finalDrive: 3.6, massKg: 60, shiftCooldown: 0.11, cats: ['city', 'sport', 'suv', 'luxury'], weight: 4, efficiency: 0.96 },
   { id: 'trn_dsg8_sport', nameRu: 'DSG 8-ступ PDK Спорт', kind: 'DSG', ratios: [-2.5, 0, 3.9, 2.5, 1.9, 1.5, 1.2, 1.0, 0.86, 0.72], finalDrive: 3.7, massKg: 70, shiftCooldown: 0.09, cats: ['sport', 'luxury'], weight: 2, efficiency: 0.96 },
   // ---- Вариатор CVT (бесступенчатый клиноремённый) ----
-  { id: 'trn_cvt_econ', nameRu: 'Вариатор CVT (Eco-режим, симуляция 6-ступ)', kind: 'CVT', ratios: [-3.4, 0, 2.95, 1.72, 1.0], finalDrive: 3.9, massKg: 58, cats: ['city', 'suv'], weight: 6, efficiency: 0.91, note: 'Мотор держит обороты в зоне максимальной тяги, передач бесконечно много' },
-  { id: 'trn_cvt_sport', nameRu: 'Вариатор CVT Xtronic Sport (виртуальные ступени)', kind: 'CVT', ratios: [-3.2, 0, 2.75, 1.62, 1.0], finalDrive: 3.6, massKg: 60, cats: ['sport', 'suv'], weight: 3, efficiency: 0.92 },
+  { id: 'trn_cvt_econ', nameRu: 'Вариатор CVT Eco', kind: 'CVT', ratios: [-3.4, 0, 2.95, 1.72, 1.0], finalDrive: 3.9, massKg: 58, cats: ['city', 'suv'], weight: 6, efficiency: 0.91, note: 'Мотор держит обороты в зоне максимальной тяги, передач бесконечно много' },
+  { id: 'trn_cvt_sport', nameRu: 'Вариатор CVT Sport', kind: 'CVT', ratios: [-3.2, 0, 2.75, 1.62, 1.0], finalDrive: 3.6, massKg: 60, cats: ['sport', 'suv'], weight: 3, efficiency: 0.92 },
   // ---- Гидростатика для спецтехники (ГСТ) ----
   { id: 'trn_hydro_2r', nameRu: 'ГСТ Гидростатическая 2-диапазонная', kind: 'HYDRO', ratios: [-3.6, 0, 5.2, 2.0], finalDrive: 6.2, massKg: 90, cats: ['machinery'], weight: 10, efficiency: 0.83, note: 'Гидростатический привод до 5/14 км/h, рабочий/транспортный режим' },
   // ---- Грузовые и тракторные диапазонные (делитель) ----
