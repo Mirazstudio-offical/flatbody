@@ -140,6 +140,7 @@ import {
 import { GasStationRenderer } from './gasStationRenderer';
 import { GAS_STATION_CONFIG } from './gasStationSystem';
 import { GarageCooperativeRenderer } from './garageCooperativeRenderer';
+import { NewYearSystem } from './newYearSystem';
 import { RailwayRenderer } from './railwayRenderer';
 import { RollingStockRenderer } from './rollingStockRenderer';
 import { RailwaySignalingSystem } from './railwaySignalingSystem';
@@ -2003,7 +2004,7 @@ export class GameRenderer {
     const { groundLitter, canopyLitter } = LitterSystem.partitionForRender(world, minX, minY, maxX, maxY);
 
     // 8. Buildings Base Structure & Entrances (viewport-culled against minX..maxY)
-    this.renderBuildingBases(visibleBuildings, nightAlpha, player, timeHour, minX, minY, maxX, maxY);
+    this.renderBuildingBases(visibleBuildings, nightAlpha, player, timeHour, minX, minY, maxX, maxY, world);
 
     // 8b. Street Litter, Fallen Leaves & Ground/Low-Fluttering Debris
     this.renderLitter(groundLitter, minX, minY, maxX, maxY, nightAlpha);
@@ -2016,6 +2017,7 @@ export class GameRenderer {
 
     // 9. Ground-level Props (Benches, Hydrants, Kiosks, Cones, Trash Cans, Mailboxes, and BROKEN lampposts!)
     this.renderGroundProps(vpProps, minX, minY, maxX, maxY);
+    NewYearSystem.renderGroundPropsDecor(this.ctx, vpProps, minX, minY, maxX, maxY, world.calendar, nightAlpha);
 
     // 9-guardrails. Real Soft Guardrails & Terminal Impact Attenuators (Металлические отбойники с ударогасителями)
     GuardrailRenderer.renderGuardrails(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
@@ -2143,6 +2145,8 @@ export class GameRenderer {
     GarageCooperativeRenderer.renderOverheadWires(this.ctx, world, minX, minY, maxX, maxY);
     this.renderOverheadPowerLines(world, minX, minY, maxX, maxY, nightAlpha);
     this.renderWaterPipelines(world, minX, minY, maxX, maxY, nightAlpha, 'overhead');
+    NewYearSystem.renderCityTreeLights(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
+    NewYearSystem.renderOverheadFestoons(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
 
     // 16b3. Overhead Railway Electrification Catenary & Cantilevers
     RailwayRenderer.renderOverheadCatenary(this.ctx, world, minX, minY, maxX, maxY, nightAlpha);
@@ -6135,7 +6139,8 @@ export class GameRenderer {
     minX: number = -Infinity,
     minY: number = -Infinity,
     maxX: number = Infinity,
-    maxY: number = Infinity
+    maxY: number = Infinity,
+    world?: GameWorld
   ) {
     const ctx = this.ctx;
 
@@ -6148,7 +6153,9 @@ export class GameRenderer {
         continue;
       }
       if (bld.type === 'park_monument') {
-        this.renderParkFountainBase(bld, nightAlpha);
+        if (!NewYearSystem.renderParkFountainPodiumBase(ctx, bld, world?.calendar)) {
+          this.renderParkFountainBase(bld, nightAlpha);
+        }
         continue;
       }
       // Render building interior if player is inside this specific building
@@ -7600,7 +7607,9 @@ export class GameRenderer {
         continue;
       }
       if (bld.type === 'park_monument') {
-        this.renderParkFountainSpray(bld, nightAlpha);
+        if (!NewYearSystem.renderGrandTreeTop(ctx, bld, proj, world?.calendar, nightAlpha, now)) {
+          this.renderParkFountainSpray(bld, nightAlpha);
+        }
         continue;
       }
 
@@ -7638,6 +7647,7 @@ export class GameRenderer {
         }
         GarageCooperativeRenderer.renderGarageRoof(ctx, bld, nightAlpha, player, world);
         ctx.restore();
+        NewYearSystem.renderBuildingGarlands(ctx, bld, proj, world?.calendar, nightAlpha, now);
         continue;
       }
 
@@ -7655,6 +7665,7 @@ export class GameRenderer {
         ctx.translate(-proj.vx, -proj.vy);
         RailwayRenderer.renderRailwayBuildingRoof(ctx, bld, nightAlpha);
         ctx.restore();
+        NewYearSystem.renderBuildingGarlands(ctx, bld, proj, world?.calendar, nightAlpha, now);
         continue;
       }
 
@@ -7665,6 +7676,7 @@ export class GameRenderer {
           renderBuilding3DWalls(c, bld, proj, sunState, nightAlpha);
           renderPolygonBuildingEntrances(c, bld, proj, player, nightAlpha, true);
           renderPolygonBuildingRoof(c, bld, proj, nightAlpha);
+          NewYearSystem.renderBuildingGarlands(c, bld, proj, world?.calendar, nightAlpha, now);
           return;
         }
         // 1. Far/hidden-wall protrusions peeking behind the building silhouette
@@ -7693,6 +7705,7 @@ export class GameRenderer {
           RoofRenderer.renderFlatBuildingRoof(c, bld, nightAlpha, now, world);
         }
         c.restore();
+        NewYearSystem.renderBuildingGarlands(c, bld, proj, world?.calendar, nightAlpha, now);
       };
       if (fadeAlpha >= 0.99) {
         drawGeneric(ctx);
@@ -8743,6 +8756,7 @@ export class GameRenderer {
         nowMs: lampNowMs
       });
       ctx.restore();
+      NewYearSystem.renderLampBracket(ctx, prop, world?.calendar, nightAlpha, lampNowMs, world);
     }
   }
 
@@ -17795,6 +17809,21 @@ export class GameRenderer {
     // I. Garage Cooperative Gate & Guardhouse Light Cutouts
     GarageCooperativeRenderer.renderLightmapCutouts(lCtx, world, nightAlpha, fogFactor, cCtx);
 
+    // I2. New Year Central Park Tree & Street Festoon Radiance Pools
+    NewYearSystem.renderLightmapCutouts(
+      lCtx,
+      cCtx,
+      world,
+      minX,
+      minY,
+      maxX,
+      maxY,
+      nightAlpha,
+      fogFactor,
+      (target, x, y, r, peak) => this.drawRadialCutout(target, x, y, r, peak, 'soft'),
+      (target, x, y, r, rgb, peak) => this.drawRadialColorGlow(target, x, y, r, rgb, peak, 'soft')
+    );
+
     // J. Remote Players' Handheld & Smartphone Flashlight Cutouts
     if (remotePlayers && remotePlayers.length > 0) {
       for (const rp of remotePlayers) {
@@ -19109,6 +19138,22 @@ export class GameRenderer {
       minY,
       maxX,
       maxY,
+      player,
+      this.buildingFadeAlpha
+    );
+    NewYearSystem.renderAdditiveGlow(
+      ctx,
+      world,
+      visibleBuildings,
+      this.renderCameraX,
+      this.renderCameraY,
+      this.renderCameraAngle,
+      minX,
+      minY,
+      maxX,
+      maxY,
+      nightAlpha,
+      fogFactor,
       player,
       this.buildingFadeAlpha
     );
