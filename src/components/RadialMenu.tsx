@@ -39,13 +39,27 @@ import {
   Pause,
   CarFront,
   DoorOpen,
+  Calendar,
+  Sparkles,
+  Leaf,
   type LucideIcon
 } from 'lucide-react';
 import { sound } from '../audio';
 import { toggleTrailerHitch } from '../physics';
 import { getLiquidNameRu, hasRoadTrainLights, getVehicleDiffCapabilities, cycleVehicleDiffLock, CAR_CONFIGS } from '../vehicleHelpers';
 import { respawnStalledVehicles } from '../aiTraffic';
-import { formatGameTime } from '../calendarSystem';
+import {
+  GameCalendarState,
+  MONTH_NAMES_NOMINATIVE,
+  advanceCalendar,
+  createInitialCalendarState,
+  formatGameDate,
+  formatGameTime,
+  getDaysInMonth,
+  getRussianSeasonName,
+  isLeapYear
+} from '../calendarSystem';
+import { getNewYearDecorState, getNewYearHudHint } from '../newYearSystem';
 import { performanceConfig, savePerformanceConfig } from '../performanceConfig';
 import { VEHICLE_CATALOG } from '../vehicleCatalog';
 import {
@@ -113,12 +127,15 @@ interface RadialMenuProps {
   onClose: () => void;
   player: Player | null;
   world: GameWorld | null;
+  calendar?: GameCalendarState;
   timeHour: number;
   weather: WeatherType;
   isTimeAutoCycling: boolean;
   isTrafficEnabled: boolean;
   canEditTraffic?: boolean;
   onSetTime: (hour: number) => void;
+  onSetDate?: (year: number, month: number, day: number, nextWeather?: WeatherType, nextHour?: number) => void;
+  onOpenCalendar?: () => void;
   onSetWeather: (w: WeatherType) => void;
   onToggleTimeAuto: () => void;
   onSetTrafficEnabled: (on: boolean) => void;
@@ -188,6 +205,16 @@ const TIME_PRESETS: { label: string; hour: number; Icon: LucideIcon }[] = [
   { label: 'Ночь', hour: 0, Icon: Moon }
 ];
 
+const MONTH_SHORT_RU = ['', 'Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'];
+
+const DATE_PRESETS: { label: string; y: number; m: number; d: number; h?: number; w: WeatherType; Icon: LucideIcon }[] = [
+  { label: 'Зима', y: 2026, m: 1, d: 15, w: 'snow', Icon: Snowflake },
+  { label: 'Весна', y: 2026, m: 4, d: 25, w: 'clear', Icon: Leaf },
+  { label: 'Лето', y: 2026, m: 7, d: 15, w: 'clear', Icon: Sun },
+  { label: 'Осень', y: 2026, m: 10, d: 8, w: 'rain', Icon: CloudRain },
+  { label: 'НГ', y: 2026, m: 12, d: 31, h: 23.5, w: 'snow', Icon: Sparkles }
+];
+
 const FUEL_LABEL: Record<string, string> = { ai92: 'АИ-92', ai95: 'АИ-95', ai98: 'АИ-98', ai100: 'АИ-100', diesel: 'ДТ' };
 
 /* ------------------------------------------------------------------ */
@@ -215,8 +242,8 @@ const Tile: React.FC<{
   </button>
 );
 
-const Seg: React.FC<{ options: { label: string; on: boolean; onPick: () => void }[] }> = ({ options }) => (
-  <div className="seg">
+const Seg: React.FC<{ cls?: string; options: { label: string; on: boolean; onPick: () => void }[] }> = ({ cls, options }) => (
+  <div className={cls ? `seg ${cls}` : 'seg'}>
     {options.map((o, i) => (
       <span key={i} className={o.on ? 'on' : ''} onClick={o.onPick}>{o.label}</span>
     ))}
@@ -344,12 +371,15 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
   onClose,
   player,
   world,
+  calendar,
   timeHour,
   weather,
   isTimeAutoCycling,
   isTrafficEnabled,
   canEditTraffic,
   onSetTime,
+  onSetDate,
+  onOpenCalendar,
   onSetWeather,
   onToggleTimeAuto,
   onSetTrafficEnabled,
@@ -374,6 +404,7 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
 }) => {
   const [hover, setHover] = useState<number>(-1);
   const [panel, setPanel] = useState<PanelId>(null);
+  const [worldTab, setWorldTab] = useState<'wx' | 'cal'>('wx');
   const [tick, setTick] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const gmRef = useRef<HTMLDivElement>(null);
@@ -395,7 +426,7 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
       { id: 'board', n: 'Приборка', desc: 'Борт-панели авто', Icon: Gauge, panel: 'board' },
       ...(isSandbox ? [
         { id: 'config', n: 'Авто', desc: 'Конфигуратор борта', Icon: SlidersHorizontal, panel: 'config' },
-        { id: 'world', n: 'Окружение', desc: 'Погода и время', Icon: CloudSun, panel: 'world' }
+        { id: 'world', n: 'Окружение', desc: 'Погода, время, дата', Icon: CloudSun, panel: 'world' }
       ] : []),
       { id: 'spawn', n: 'Спавн', desc: 'Создать автомобиль', Icon: MapPin, panel: null },
       ...(isSandbox ? [
@@ -500,6 +531,33 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
   const hubItem = cur >= 0 ? SLOT[cur] : null;
   const hour = ((timeHour % 24) + 24) % 24;
   const minutes = Math.round(hour * 60) % 1440;
+  const activeCal = calendar || world.calendar || createInitialCalendarState(2026, 10, 8, hour);
+  const maxMonthDays = getDaysInMonth(activeCal.year, activeCal.month);
+  const nyState = getNewYearDecorState(activeCal);
+  const nyHint = getNewYearHudHint(activeCal);
+  const [yearDraft, setYearDraft] = useState<string>(String(activeCal.year));
+  useEffect(() => {
+    setYearDraft(String(activeCal.year));
+  }, [activeCal.year]);
+
+  const stepDays = (delta: number) => {
+    if (!onSetDate) return;
+    const { calendar: next } = advanceCalendar(activeCal, delta * 24);
+    onSetDate(next.year, next.month, next.day);
+  };
+  const setDayInMonth = (day: number) => {
+    onSetDate?.(activeCal.year, activeCal.month, Math.max(1, Math.min(maxMonthDays, day)));
+  };
+  const setMonthOfYear = (month: number) => {
+    const nextMax = getDaysInMonth(activeCal.year, month);
+    onSetDate?.(activeCal.year, month, Math.min(activeCal.day, nextMax));
+  };
+  const commitYear = (year: number) => {
+    const clamped = Math.max(1900, Math.min(2100, Math.round(year)));
+    const nextMax = getDaysInMonth(clamped, activeCal.month);
+    onSetDate?.(clamped, activeCal.month, Math.min(activeCal.day, nextMax));
+    setYearDraft(String(clamped));
+  };
 
   /* real traffic telemetry */
   const tVehicles = world.vehicles.filter((v) => !v.isPlayerControlled);
@@ -798,34 +856,184 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
 
           {/* ================= PANEL: ОКРУЖЕНИЕ ================= */}
           {panel === 'world' && (
-            <Panel key="world" title="Окружение" sub="Погода и время суток мира" HeaderIcon={CloudSun} onClose={() => setPanel(null)} noScroll>
-              <Sl>Время суток</Sl>
-              <div className="trow">
-                <span className="cn tm">{formatGameTime(hour)}</span>
-                <Tile Icon={ChevronLeft} cls="sq" onClick={click(() => onSetTime(((hour - 1) % 24 + 24) % 24))} />
-                <Tile Icon={Pause} cls="row sm" label="Пауза" on={!isTimeAutoCycling} onClick={click(onToggleTimeAuto)} />
-                <Tile Icon={ChevronRight} cls="sq" onClick={click(() => onSetTime((hour + 1) % 24))} />
-              </div>
-              <div style={{ marginTop: 12 }}>
-                <Sld label="Время суток" value={minutes} min={0} max={1439} step={15} onChange={(v) => onSetTime(v / 60)} />
-              </div>
-              <div className="grid4" style={{ marginTop: 12 }}>
-                {TIME_PRESETS.map(({ label, hour: defaultH, Icon }) => {
-                  const sr = Math.round((world.calendar?.sunriseHour ?? 6) * 4) / 4;
-                  const ss = Math.round((world.calendar?.sunsetHour ?? 19) * 4) / 4;
-                  const h = label === 'Рассвет' ? sr : label === 'Закат' ? ss : defaultH;
-                  const isActive = Math.abs(((hour - h + 36) % 24) - 12) <= 1.25;
-                  return <Tile key={label} Icon={Icon} label={label} on={isActive} onClick={click(() => onSetTime(h))} />;
-                })}
-              </div>
+            <Panel key="world" title="Окружение" sub="Погода, время и календарь" HeaderIcon={CloudSun} onClose={() => setPanel(null)} noScroll>
+              <div className="w-pb">
+                <Seg
+                  cls="w-seg"
+                  options={[
+                    { label: 'Время и погода', on: worldTab === 'wx', onPick: click(() => setWorldTab('wx')) },
+                    { label: 'Дата и сезон', on: worldTab === 'cal', onPick: click(() => setWorldTab('cal')) }
+                  ]}
+                />
 
-              <Sl>Погода</Sl>
-              <div className="grid4">
-                {WEATHER.map(({ id, label, Icon }) => (
-                  <Tile key={id} Icon={Icon} label={label} on={weather === id} onClick={click(() => onSetWeather(id))} />
-                ))}
+                {worldTab === 'wx' ? (
+                  <>
+                    <div className="w-dbar">
+                      <button type="button" className="w-dbar-btn" aria-label="Предыдущий день" onClick={click(() => stepDays(-1))}>
+                        <ChevronLeft width={15} height={15} />
+                      </button>
+                      <button type="button" className="w-dbar-mid" onClick={click(() => setWorldTab('cal'))} title="Открыть выбор даты">
+                        <strong>{formatGameDate(activeCal, 'medium')}</strong>
+                        <span>{nyHint ? `${getRussianSeasonName(activeCal.season)} · ${nyHint}` : getRussianSeasonName(activeCal.season)}</span>
+                      </button>
+                      <button type="button" className="w-dbar-btn" aria-label="Следующий день" onClick={click(() => stepDays(1))}>
+                        <ChevronRight width={15} height={15} />
+                      </button>
+                    </div>
+
+                    <Sl>Время суток</Sl>
+                    <div className="trow">
+                      <span className="cn tm">{formatGameTime(hour)}</span>
+                      <Tile Icon={ChevronLeft} cls="sq" onClick={click(() => onSetTime(((hour - 1) % 24 + 24) % 24))} />
+                      <Tile Icon={Pause} cls="row sm" label="Пауза" on={!isTimeAutoCycling} onClick={click(onToggleTimeAuto)} />
+                      <Tile Icon={ChevronRight} cls="sq" onClick={click(() => onSetTime((hour + 1) % 24))} />
+                    </div>
+                    <div style={{ marginTop: 8 }}>
+                      <Sld label="Время суток" value={minutes} min={0} max={1439} step={15} onChange={(v) => onSetTime(v / 60)} />
+                    </div>
+                    <div className="grid4" style={{ marginTop: 8 }}>
+                      {TIME_PRESETS.map(({ label, hour: defaultH, Icon }) => {
+                        const sr = Math.round((activeCal.sunriseHour ?? 6) * 4) / 4;
+                        const ss = Math.round((activeCal.sunsetHour ?? 19) * 4) / 4;
+                        const h = label === 'Рассвет' ? sr : label === 'Закат' ? ss : defaultH;
+                        const isActive = Math.abs(((hour - h + 36) % 24) - 12) <= 1.25;
+                        return <Tile key={label} Icon={Icon} label={label} on={isActive} onClick={click(() => onSetTime(h))} />;
+                      })}
+                    </div>
+
+                    <Sl>Погода</Sl>
+                    <div className="grid4">
+                      {WEATHER.map(({ id, label, Icon }) => (
+                        <Tile key={id} Icon={Icon} label={label} on={weather === id} onClick={click(() => onSetWeather(id))} />
+                      ))}
+                    </div>
+                    <div className="note" style={{ marginTop: 6 }}>Переход погоды плавный, около 16 секунд</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="w-card">
+                      <div className="w-card-top">
+                        <span className="w-card-date">{activeCal.day} {MONTH_NAMES_NOMINATIVE[activeCal.month]} {activeCal.year}</span>
+                        <span className="w-badge">{getRussianSeasonName(activeCal.season)}</span>
+                      </div>
+                      <div className="w-card-meta">
+                        <span>Восход {formatGameTime(activeCal.sunriseHour)}</span>
+                        <span>·</span>
+                        <span>Закат {formatGameTime(activeCal.sunsetHour)}</span>
+                        {nyState.phase !== 'none' && (
+                          <>
+                            <span>·</span>
+                            <span style={{ color: '#f0c264', fontWeight: 600 }}>{nyState.labelRu}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <Sl k={`${activeCal.day} / ${maxMonthDays}`}>День</Sl>
+                    <div className="w-step-row">
+                      <button type="button" className="w-sbtn" onClick={click(() => stepDays(-7))} title="На 7 дней назад">-7</button>
+                      <button type="button" className="w-sbtn" onClick={click(() => stepDays(-1))} aria-label="Предыдущий день">
+                        <ChevronLeft width={15} height={15} />
+                      </button>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <Sld label="День месяца" value={activeCal.day} min={1} max={maxMonthDays} step={1} onChange={setDayInMonth} />
+                      </div>
+                      <button type="button" className="w-sbtn" onClick={click(() => stepDays(1))} aria-label="Следующий день">
+                        <ChevronRight width={15} height={15} />
+                      </button>
+                      <button type="button" className="w-sbtn" onClick={click(() => stepDays(7))} title="На 7 дней вперёд">+7</button>
+                    </div>
+
+                    <Sl k={MONTH_NAMES_NOMINATIVE[activeCal.month]}>Месяц</Sl>
+                    <div className="w-mgrid">
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => (
+                        <button
+                          type="button"
+                          key={m}
+                          className={'w-mbtn' + (activeCal.month === m ? ' on' : '')}
+                          onClick={click(() => setMonthOfYear(m))}
+                        >
+                          {MONTH_SHORT_RU[m]}
+                        </button>
+                      ))}
+                    </div>
+
+                    <Sl k={isLeapYear(activeCal.year) ? 'Високосный' : 'Обычный'}>Год</Sl>
+                    <div className="w-step-row">
+                      <button type="button" className="w-sbtn" onClick={click(() => commitYear(activeCal.year - 10))} title="На 10 лет назад">-10</button>
+                      <button type="button" className="w-sbtn" onClick={click(() => commitYear(activeCal.year - 1))} aria-label="Предыдущий год">
+                        <ChevronLeft width={15} height={15} />
+                      </button>
+                      <input
+                        type="number"
+                        min={1900}
+                        max={2100}
+                        className="w-yinp"
+                        aria-label="Год"
+                        value={yearDraft}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setYearDraft(raw);
+                          const parsed = parseInt(raw, 10);
+                          if (!Number.isNaN(parsed) && parsed >= 1900 && parsed <= 2100) {
+                            commitYear(parsed);
+                          }
+                        }}
+                        onBlur={() => {
+                          const parsed = parseInt(yearDraft, 10);
+                          if (Number.isNaN(parsed)) setYearDraft(String(activeCal.year));
+                          else commitYear(parsed);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Escape') {
+                            e.stopPropagation();
+                            e.nativeEvent.stopPropagation();
+                          }
+                          if (e.key === 'Enter') {
+                            const parsed = parseInt(yearDraft, 10);
+                            if (!Number.isNaN(parsed)) commitYear(parsed);
+                            (e.currentTarget as HTMLInputElement).blur();
+                          }
+                        }}
+                      />
+                      <button type="button" className="w-sbtn" onClick={click(() => commitYear(activeCal.year + 1))} aria-label="Следующий год">
+                        <ChevronRight width={15} height={15} />
+                      </button>
+                      <button type="button" className="w-sbtn" onClick={click(() => commitYear(activeCal.year + 10))} title="На 10 лет вперёд">+10</button>
+                    </div>
+
+                    <Sl>Быстрые даты</Sl>
+                    <div className="w-presets">
+                      {DATE_PRESETS.map((pr) => (
+                        <button
+                          type="button"
+                          key={pr.label}
+                          className="w-pbtn"
+                          onClick={click(() => onSetDate?.(pr.y, pr.m, pr.d, pr.w, pr.h))}
+                        >
+                          <pr.Icon width={12} height={12} />
+                          <span>{pr.label}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {onOpenCalendar && (
+                      <button
+                        type="button"
+                        className="w-fullbtn"
+                        onClick={() => {
+                          sound.playButtonPress();
+                          onClose();
+                          onOpenCalendar();
+                        }}
+                      >
+                        <Calendar width={14} height={14} />
+                        <span>Открыть полный календарь</span>
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
-              <div className="note" style={{ marginTop: 10 }}>Переход погоды плавный, около 16 секунд</div>
             </Panel>
           )}
 
