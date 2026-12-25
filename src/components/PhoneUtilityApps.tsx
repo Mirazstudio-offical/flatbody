@@ -23,7 +23,7 @@ import {
 import type { GameCalendarState, GameWorld, InventoryItem, PhoneSpecs, Player } from '../types';
 import type { PhoneNoteEntry, PhonePhotoEntry, PhoneUiSettings } from '../saveStorage';
 import { PHONE_WALLPAPERS, formatRgbString } from '../phoneData';
-import { formatGameDate, formatGameTime, getRussianSeasonName, getRussianWeatherDescription } from '../calendarSystem';
+import { formatGameDate, formatGameTime, getRussianSeasonName, getRussianWeatherDescription, describeRoadCondition } from '../calendarSystem';
 import { getNewYearHudHint } from '../newYearSystem';
 import { sound } from '../audio';
 
@@ -51,21 +51,20 @@ export const PhoneWeatherApp: React.FC<{
     ? Math.round(world.wind.speed * (world.wind.gust ?? 1.0) * 0.1 * 10) / 10
     : 0;
   const windCompass = world?.wind ? windDirLabel(world.wind.angle) : '';
-  const desc = getRussianWeatherDescription(w, atmo.isFreezing);
+  const desc = getRussianWeatherDescription(w, atmo.isFreezing, atmo.temperature);
   const nyHint = getNewYearHudHint(calendar);
   const seasonLabel = nyHint ? `${getRussianSeasonName(calendar.season)} · ${nyHint}` : getRussianSeasonName(calendar.season);
 
-  const wetness = world?.surfaceWetness ?? 0;
-  const roadSnow = world?.roadSnowCover ?? 0;
-  const ice = world?.iceFreezeProgress ?? 0;
-  const roadState =
-    ice > 0.35
-      ? 'Гололёд, повышенный тормозной путь'
-      : roadSnow > 0.25
-      ? 'Снежный накат на покрытии'
-      : wetness > 0.3
-      ? 'Мокрый асфальт'
-      : 'Сухое дорожное покрытие';
+  const roadInfo = describeRoadCondition({
+    roadIceLevel: world?.roadIceLevel,
+    roadSnowCover: world?.roadSnowCover,
+    slushLevel: world?.slushLevel,
+    surfaceWetness: world?.surfaceWetness,
+    outsideTemp: atmo.temperature,
+  });
+  const roadState = roadInfo.code === 'ice'
+    ? `${roadInfo.label}, повышенный тормозной путь`
+    : roadInfo.label;
 
   return (
     <div className="ph-view">

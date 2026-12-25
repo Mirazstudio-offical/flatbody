@@ -87,6 +87,7 @@ export interface PostFxFrame {
   snowCover?: number;       // 0..1 accumulated ground snow depth
   roadSnowCover?: number;   // 0..1 accumulated road snow cover
   slushLevel?: number;      // 0..1 first-snow wet slush on roads
+  roadIceLevel?: number;    // 0..1 real black/glaze ice film on asphalt
   lightmap?: HTMLCanvasElement | null; // darkness layer (alpha = dark), null when the frame had none
   lightColor?: HTMLCanvasElement | null; // accumulated RGB light color map masked by D_env
   materialMap?: HTMLCanvasElement | null; // exact G-buffer material ID & fluid thickness map
@@ -213,6 +214,7 @@ uniform float uSoilWet;
 uniform float uSnow;
 uniform float uRoadSnow;
 uniform float uSlush;
+uniform float uRoadIce;
 uniform float uRain;
 uniform float uFogGlow;
 uniform vec2 uSrcSize;
@@ -1919,8 +1921,8 @@ void main() {
       }
     }
 
-    // B. SNOWY, SLUSHY & ICY ROAD SHADER (First-snow slush tracks, compacted snow shoulders, glaze-ice wheel ruts, crystal sparkle)
-    if ((uRoadSnow > 0.01 || uSlush > 0.01 || uFreezing > 0.15) && bladeRoadClear < 0.98) {
+    // B. SNOWY, SLUSHY & ICY ROAD SHADER (First-snow slush tracks, compacted snow shoulders, real glaze-ice wheel ruts, crystal sparkle)
+    if ((uRoadSnow > 0.01 || uSlush > 0.01 || uRoadIce > 0.02) && bladeRoadClear < 0.98) {
       vec3 snNoise = noise2DAndGrad(worldPos * 0.08 + vec2(7.1, -19.3));
       float roadClearInvSnow = 1.0 - bladeRoadClear * 0.97;
       float roadClearInvSlush = 1.0 - bladeRoadClear * 0.90;
@@ -1928,7 +1930,8 @@ void main() {
       // Snow accumulates on road shoulders/edges first while plowed lanes stay clear bare road
       float snowCoverMask = clamp(uRoadSnow * (1.0 - rutMask * 0.78 + (snNoise.x - 0.45) * 0.45), 0.0, 1.0) * roadClearInvSnow;
       float slushMask = clamp(uSlush * (0.45 + 0.55 * rutMask + (snNoise.x - 0.45) * 0.35), 0.0, 1.0) * roadClearInvSlush;
-      float glazeIceMask = clamp((uFreezing * (0.35 + 0.65 * max(uWet, uRoadSnow)) + uRoadSnow * 0.35) * (0.35 + 0.65 * rutMask), 0.0, 1.0) * roadClearInvIce;
+      float compactedSheen = smoothstep(0.35, 0.85, uRoadSnow) * 0.25 * uFreezing;
+      float glazeIceMask = clamp((uRoadIce * 0.95 + compactedSheen) * (0.35 + 0.65 * rutMask), 0.0, 1.0) * roadClearInvIce;
 
       // First-snow wet slush: dark murky grey-brown wheel tracks & slushy snow-water edges
       if (slushMask > 0.02) {
@@ -2255,6 +2258,7 @@ export class GpuPostFx {
   private smoothSnow = 0;
   private smoothRoadSnow = 0;
   private smoothSlush = 0;
+  private smoothRoadIce = 0;
   private smoothRain = 0;
   private smoothSoilWet = 0;
   private smoothFreeze = 0;
@@ -2299,7 +2303,7 @@ export class GpuPostFx {
     this.pComposite = this.makeProgram(VS, FS_COMPOSITE, [
       'uSrc', 'uBloom', 'uBlur', 'uBloomWide', 'uLight', 'uLightOn', 'uLightSize', 'uLightCol', 'uLightColOn',
       'uFogLight', 'uNoise',
-      'uMat', 'uMatOn', 'uMatSize', 'uGi', 'uWet', 'uSoilWet', 'uSnow', 'uRoadSnow', 'uSlush', 'uRain', 'uFogGlow',
+      'uMat', 'uMatOn', 'uMatSize', 'uGi', 'uWet', 'uSoilWet', 'uSnow', 'uRoadSnow', 'uSlush', 'uRoadIce', 'uRain', 'uFogGlow',
       'uSrcSize', 'uOutSize', 'uUpscale', 'uTime', 'uSun', 'uSunElev',
       'uCamPos', 'uCamZoom', 'uCamAngle', 'uCamCosSin', 'uFreezing',
       'uRelief', 'uClarity', 'uBloomStr',
@@ -2744,6 +2748,7 @@ export class GpuPostFx {
       ? frame.roadSnowCover
       : targetSnow * 0.55;
     const targetSlush = typeof frame.slushLevel === 'number' ? frame.slushLevel : 0;
+    const targetRoadIce = typeof frame.roadIceLevel === 'number' ? frame.roadIceLevel : 0;
     const targetFreeze = typeof frame.freezeProgress === 'number'
       ? frame.freezeProgress
       : (frame.isFreezing ? 1.0 : 0.0);
@@ -2755,6 +2760,7 @@ export class GpuPostFx {
     this.smoothSnow = lerp(this.smoothSnow, Math.max(0, Math.min(1.0, targetSnow)), wLerp);
     this.smoothRoadSnow = lerp(this.smoothRoadSnow, Math.max(0, Math.min(1.0, targetRoadSnow)), wLerp);
     this.smoothSlush = lerp(this.smoothSlush, Math.max(0, Math.min(1.0, targetSlush)), wLerp);
+    this.smoothRoadIce = lerp(this.smoothRoadIce, Math.max(0, Math.min(1.0, targetRoadIce)), wLerp);
     this.smoothRain = lerp(this.smoothRain, Math.max(0, Math.min(1.0, targetRain)), wLerp);
     this.smoothSoilWet = lerp(this.smoothSoilWet, Math.max(0, Math.min(1.0, targetSoilWet)), wLerp);
     this.smoothFreeze = lerp(this.smoothFreeze, Math.max(0, Math.min(1.0, targetFreeze)), wLerp);
@@ -2765,6 +2771,7 @@ export class GpuPostFx {
     gl.uniform1f(c.u.uSnow, this.smoothSnow);
     gl.uniform1f(c.u.uRoadSnow, this.smoothRoadSnow);
     gl.uniform1f(c.u.uSlush, this.smoothSlush);
+    gl.uniform1f(c.u.uRoadIce, this.smoothRoadIce);
     gl.uniform1f(c.u.uRain, this.smoothRain);
 
     gl.uniform1f(c.u.uFogGlow, fogLightActive ? fogGlowVal : 0);

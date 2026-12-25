@@ -251,117 +251,167 @@ export function advanceCalendar(
 }
 
 /**
+ * Smooth multi-day deterministic synoptic temperature anomaly (°C).
+ * Models passing cyclones and anticyclones so continental winters include both
+ * thaws (+1..+3°C) and deep cold snaps (-20..-25°C), and autumns have Indian summers.
+ */
+export function getSynopticTempAnomaly(
+  year: number,
+  dayOfYear: number,
+  timeHour: number,
+  season: Season
+): number {
+  const continuousDay = (year - 2026) * 365.2425 + dayOfYear + timeHour / 24;
+  // Reference Oct 8, 2026 (day 281.4) near neutral so default autumn start stays mild (~+9..+11°C)
+  const rel = continuousDay - 281.4;
+  const w1 = Math.sin((rel * 2 * Math.PI) / 14.3);
+  const w2 = Math.sin((rel * 2 * Math.PI) / 8.7 + 1.15);
+  const w3 = Math.sin((rel * 2 * Math.PI) / 27.5 - 0.6);
+  const combined = w1 * 0.48 + w2 * 0.30 + w3 * 0.22; // roughly -1..+1
+  const amp = season === 'winter' ? 11.5 : season === 'summer' ? 6.5 : 6.0;
+  return combined * amp;
+}
+
+function getWeatherAtmosphereTarget(
+  weather: WeatherType,
+  baseTemp: number,
+  diurnalCycle: number
+): { temp: number; humidity: number; pressureHpa: number; solarFactor: number } {
+  switch (weather) {
+    case 'clear':
+      return {
+        temp: baseTemp + (diurnalCycle > 0 ? 2.2 : -2.2),
+        humidity: Math.max(35, 62 - diurnalCycle * 18),
+        pressureHpa: 1022.0,
+        solarFactor: 1.0,
+      };
+    case 'overcast':
+      return {
+        temp: baseTemp - (diurnalCycle > 0 ? 1.8 : -1.4),
+        humidity: 78,
+        pressureHpa: 1010.0,
+        solarFactor: 0.35,
+      };
+    case 'drizzle':
+      return {
+        temp: baseTemp - 1.2,
+        humidity: 90,
+        pressureHpa: 1006.0,
+        solarFactor: 0.24,
+      };
+    case 'rain':
+      return {
+        temp: baseTemp - 2.2,
+        humidity: 95,
+        pressureHpa: 1002.0,
+        solarFactor: 0.20,
+      };
+    case 'storm':
+      return {
+        temp: baseTemp - 3.8,
+        humidity: 98,
+        pressureHpa: 994.0,
+        solarFactor: 0.08,
+      };
+    case 'fog':
+      return {
+        temp: baseTemp - 1.2,
+        humidity: 99,
+        pressureHpa: 1014.0,
+        solarFactor: 0.30,
+      };
+    case 'snow':
+      // Gentle cooling in real winter/transition; clamp only if manually forced on a warm summer day
+      return {
+        temp: baseTemp > 3.5 ? Math.min(1.5, baseTemp - 1.5) : baseTemp - 1.0,
+        humidity: 88,
+        pressureHpa: 1007.0,
+        solarFactor: 0.24,
+      };
+    case 'blizzard':
+      // Strong arctic advection; clamp only if manually forced in warm weather
+      return {
+        temp: baseTemp > 0.5 ? Math.min(-3.5, baseTemp - 5.0) : baseTemp - 4.2,
+        humidity: 92,
+        pressureHpa: 992.0,
+        solarFactor: 0.08,
+      };
+  }
+}
+
+/**
  * Computes realistic thermodynamic atmosphere parameters based on calendar day, solar position, and weather.
+ * Optionally blends smoothly between previousWeather and weather across weatherTransition (0..1).
  */
 export function calculateClimateAtmosphere(
   calendar: GameCalendarState,
-  weather: WeatherType = 'clear'
+  weather: WeatherType = 'clear',
+  previousWeather?: WeatherType,
+  weatherTransition: number = 1.0
 ): ClimateAtmosphere {
   const doy = calendar.dayOfYear;
   const hour = calendar.timeHour;
 
   // 1. Annual Base Temperature Wave (Continental Temperate Climate):
-  // Thermal inertia causes ~25 days lag behind astronomical solstices (peak cold mid-Jan, peak heat mid-July).
-  // Mid-January (doy ~15): -12°C baseline (ranges from -25°C to -3°C)
-  // Mid-July (doy ~196): +22°C baseline (ranges from +15°C to +30°C)
+  // Mid-January (doy ~15): -12°C baseline; Mid-July (doy ~196): +22°C baseline
   const annualAngle = ((2 * Math.PI) / (calendar.isLeapYear ? 366 : 365)) * (doy - 105);
   const annualBaseTemp = 5.0 + 17.0 * Math.sin(annualAngle);
 
-  // 2. Diurnal Solar Modulation (Суточный ход температуры):
-  // Solar thermal peak occurs ~2.5 hours after solar noon (~14:30 - 15:00).
-  // Minimum temperature occurs right around dawn.
+  // Smooth multi-day synoptic wave (winter thaws & cold snaps, Indian summer, etc.)
+  const synopticAnomaly = getSynopticTempAnomaly(calendar.year, doy, hour, calendar.season);
+
+  // 2. Diurnal Solar Modulation (peak ~14:30 - 15:00, min near dawn)
   const diurnalCycle = Math.sin(((hour - 8.5) / 24) * 2 * Math.PI);
+  const amplitude = calendar.season === 'summer' ? 6.5 : (calendar.season === 'winter' ? 3.2 : 4.8);
+  const baseTemp = annualBaseTemp + synopticAnomaly + diurnalCycle * amplitude;
 
-  // Daily thermal amplitude is higher in dry summer (±6.5°C) and lower in overcast winter (±3.5°C)
-  const amplitude = calendar.season === 'summer' ? 6.5 : (calendar.season === 'winter' ? 3.5 : 5.0);
-  let temp = annualBaseTemp + diurnalCycle * amplitude;
+  // 3. Meteorological Front Effects (smoothly interpolated during weather transitions)
+  const currTarget = getWeatherAtmosphereTarget(weather, baseTemp, diurnalCycle);
+  const rawProgress = Math.max(0, Math.min(1, weatherTransition));
+  const useBlend = Boolean(previousWeather && previousWeather !== weather && rawProgress < 1.0);
+  const smoothT = useBlend ? rawProgress * rawProgress * (3 - 2 * rawProgress) : 1.0;
+  const prevTarget = useBlend ? getWeatherAtmosphereTarget(previousWeather!, baseTemp, diurnalCycle) : currTarget;
 
-  // 3. Meteorological Front Effects (Влияние облачности и осадков):
-  let humidity = 60;
-  let pressureHpa = 1013.25;
+  const temp = prevTarget.temp * (1 - smoothT) + currTarget.temp * smoothT;
+  const humidity = prevTarget.humidity * (1 - smoothT) + currTarget.humidity * smoothT;
+  // Subtle synoptic barometric correlation with temperature anomaly
+  const synopticPressureOffset = synopticAnomaly * 0.45;
+  const pressureHpa = (prevTarget.pressureHpa * (1 - smoothT) + currTarget.pressureHpa * smoothT) + synopticPressureOffset;
+  const solarFactor = prevTarget.solarFactor * (1 - smoothT) + currTarget.solarFactor * smoothT;
 
-  switch (weather) {
-    case 'clear':
-      // Clear skies: direct solar heating during day, radiative cooling at night
-      temp += diurnalCycle > 0 ? 2.5 : -2.5;
-      humidity = Math.max(35, 65 - diurnalCycle * 20);
-      pressureHpa = 1022.0; // High pressure anticyclone
-      break;
-
-    case 'overcast':
-      // Overcast: insulated night, subdued daytime heating
-      temp -= diurnalCycle > 0 ? 2.0 : -1.5;
-      humidity = 78;
-      pressureHpa = 1010.0;
-      break;
-
-    case 'drizzle':
-      temp -= 2.8;
-      humidity = 90;
-      pressureHpa = 1006.0;
-      break;
-
-    case 'rain':
-      temp -= 4.2;
-      humidity = 95;
-      pressureHpa = 1002.0;
-      break;
-
-    case 'storm':
-      temp -= 6.5; // Cold thunderstorm outflow front
-      humidity = 98;
-      pressureHpa = 994.0; // Low pressure cyclone depression
-      break;
-
-    case 'fog':
-      temp -= 2.0;
-      humidity = 99;
-      pressureHpa = 1014.0;
-      break;
-
-    case 'snow':
-      // Allow realistic wet first snow near 0..+1.5°C in autumn/spring, sub-zero in winter
-      temp = Math.min(1.5, temp - 1.5);
-      humidity = 90;
-      pressureHpa = 1008.0;
-      break;
-
-    case 'blizzard':
-      // Severe arctic gale
-      temp = Math.min(-3.5, temp - 6.0);
-      humidity = 92;
-      pressureHpa = 992.0;
-      break;
-  }
-
-  // 4. Solar Intensity (0.0 at night to 1.0 at clear noon)
+  // 4. Thermal Solar Intensity (0.0 at night to ~1.0 at clear summer noon, lower in winter at 55°N)
   let solarIntensity = 0.0;
   if (hour >= calendar.sunriseHour && hour <= calendar.sunsetHour) {
     const sunProgress = (hour - calendar.sunriseHour) / (calendar.sunsetHour - calendar.sunriseHour);
-    solarIntensity = Math.sin(sunProgress * Math.PI);
-    if (weather === 'overcast' || weather === 'fog') solarIntensity *= 0.35;
-    else if (weather === 'rain' || weather === 'drizzle' || weather === 'snow') solarIntensity *= 0.22;
-    else if (weather === 'storm' || weather === 'blizzard') solarIntensity *= 0.08;
+    const totalDays = calendar.isLeapYear ? 366 : 365;
+    const decRad = -23.44 * (Math.PI / 180) * Math.cos(((2 * Math.PI) / totalDays) * (doy + 10));
+    const maxElevRad = Math.max(0.18, (Math.PI / 2) - Math.abs(55.0 * (Math.PI / 180) - decRad));
+    // Normalize relative to summer solstice noon at 55°N (~58.4° -> sin ≈ 0.852)
+    const seasonalElevScale = Math.max(0.26, Math.min(1.0, Math.sin(maxElevRad) / 0.852));
+    solarIntensity = Math.sin(sunProgress * Math.PI) * solarFactor * seasonalElevScale;
   }
 
   const roundedTemp = Math.round(temp * 10) / 10;
   const isFreezing = roundedTemp <= 0;
 
-  // Surface temperature (asphalt warms up under clear sun, freezes in winter)
+  // Surface temperature (asphalt warms up under sun, radiates cold on clear nights)
   let surfaceTemp = roundedTemp;
-  if (solarIntensity > 0.1 && weather === 'clear') {
-    surfaceTemp += solarIntensity * 8.5; // Solar blackbody pavement heating
+  if (solarIntensity > 0.08) {
+    const clearWeight = weather === 'clear' ? 1.0 : weather === 'overcast' ? 0.35 : 0.15;
+    surfaceTemp += solarIntensity * (4.0 + 4.5 * clearWeight);
+  } else if (weather === 'clear' && solarIntensity <= 0.05) {
+    // Clear night radiative cooling drops pavement slightly below air temp
+    surfaceTemp -= 0.8;
   } else if (isFreezing) {
-    surfaceTemp -= 1.0;
+    surfaceTemp -= 0.4;
   }
 
-  // Baseline seasonal snowpack only in winter when below melt threshold; autumn/spring snow comes from real accumulation (world.snowCover)
   const isSnowCovered = calendar.season === 'winter' && roundedTemp < 2.0;
 
   return {
     temperature: roundedTemp,
     surfaceTemp: Math.round(surfaceTemp * 10) / 10,
-    humidity: Math.round(humidity),
+    humidity: Math.round(Math.max(20, Math.min(100, humidity))),
     pressureHpa: Math.round(pressureHpa * 10) / 10,
     pressureMmHg: Math.round((pressureHpa * 0.750062) * 10) / 10,
     solarIntensity,
@@ -372,46 +422,56 @@ export function calculateClimateAtmosphere(
 
 /**
  * Returns physically suitable weather types for the specified calendar state and temperature.
- * Strictly prevents liquid rain in sub-zero winter cold and guarantees authentic weather patterns.
+ * Permits realistic rare freezing rain/drizzle near -3.5..0.5°C, and blocks warm storms in freezing weather.
  */
 export function getSeasonalWeatherProbabilities(
   calendar: GameCalendarState,
   temperature: number
 ): { weather: WeatherType; weight: number }[] {
   const season = calendar.season;
-  const isBelowFreezing = temperature <= 0.5;
+  const isDeepFrost = temperature <= -3.5;
+  const isFreezingBand = temperature > -3.5 && temperature <= 0.5;
   const isWetSnowZone = temperature > 0.5 && temperature <= 2.4;
 
-  if (isBelowFreezing) {
-    // Sub-zero freezing regime: rain is physically impossible, only snow, blizzard, overcast, clear, or freezing fog
+  if (isDeepFrost) {
     return [
-      { weather: 'snow', weight: 38 },
-      { weather: 'overcast', weight: 26 },
-      { weather: 'clear', weight: 20 },
-      { weather: 'blizzard', weight: 12 },
+      { weather: 'clear', weight: 32 },
+      { weather: 'overcast', weight: 30 },
+      { weather: 'snow', weight: 26 },
+      { weather: 'blizzard', weight: 8 },
       { weather: 'fog', weight: 4 }
     ];
   }
 
+  if (isFreezingBand) {
+    const band: { weather: WeatherType; weight: number }[] = [
+      { weather: 'overcast', weight: 32 },
+      { weather: 'snow', weight: 34 },
+      { weather: 'clear', weight: 16 },
+      { weather: 'fog', weight: 8 },
+      { weather: 'drizzle', weight: 6 }, // rare freezing drizzle -> black ice
+      { weather: 'blizzard', weight: temperature <= -1.5 ? 4 : 0 }
+    ];
+    return band.filter((x) => x.weight > 0);
+  }
+
   if (isWetSnowZone) {
-    // Near-freezing transitional regime: realistic wet first snow / sleet alongside overcast and cold drizzle
     return [
-      { weather: 'overcast', weight: 34 },
-      { weather: 'snow', weight: 24 },
+      { weather: 'overcast', weight: 36 },
+      { weather: 'snow', weight: 22 },
       { weather: 'drizzle', weight: 18 },
-      { weather: 'fog', weight: 14 },
-      { weather: 'clear', weight: 10 }
+      { weather: 'fog', weight: 12 },
+      { weather: 'clear', weight: 12 }
     ];
   }
 
   switch (season) {
     case 'winter':
-      // Mild winter thaw above 2.4°C
       return [
-        { weather: 'overcast', weight: 40 },
-        { weather: 'drizzle', weight: 25 },
-        { weather: 'fog', weight: 20 },
-        { weather: 'clear', weight: 15 }
+        { weather: 'overcast', weight: 42 },
+        { weather: 'drizzle', weight: 24 },
+        { weather: 'fog', weight: 18 },
+        { weather: 'clear', weight: 16 }
       ];
 
     case 'spring':
@@ -442,9 +502,69 @@ export function getSeasonalWeatherProbabilities(
   }
 }
 
+const WEATHER_MARKOV_ALLOWED: Record<WeatherType, Partial<Record<WeatherType, number>>> = {
+  clear:    { clear: 0.4, overcast: 1.0, fog: 0.45 },
+  overcast: { clear: 0.75, overcast: 0.35, fog: 0.45, drizzle: 0.85, rain: 0.65, snow: 0.90 },
+  fog:      { clear: 0.65, overcast: 0.85, drizzle: 0.45, snow: 0.30 },
+  drizzle:  { overcast: 1.0, fog: 0.50, rain: 0.70, snow: 0.60, drizzle: 0.25 },
+  rain:     { overcast: 0.85, drizzle: 0.95, storm: 0.60, rain: 0.30, snow: 0.30 },
+  storm:    { rain: 1.0, overcast: 0.55, drizzle: 0.25 },
+  snow:     { overcast: 0.95, blizzard: 0.55, fog: 0.25, drizzle: 0.25, snow: 0.35 },
+  blizzard: { snow: 1.0, overcast: 0.45 },
+};
+
+/**
+ * Returns realistic next-weather probabilities conditioned on currentWeather
+ * so weather fronts build and dissipate gradually (never clear -> storm or blizzard -> clear).
+ */
+export function getTransitionWeatherProbabilities(
+  calendar: GameCalendarState,
+  temperature: number,
+  currentWeather: WeatherType
+): { weather: WeatherType; weight: number }[] {
+  const seasonal = getSeasonalWeatherProbabilities(calendar, temperature);
+  const allowed = WEATHER_MARKOV_ALLOWED[currentWeather] || {};
+  const filtered: { weather: WeatherType; weight: number }[] = [];
+
+  for (const item of seasonal) {
+    const mult = allowed[item.weather];
+    if (!mult || mult <= 0) continue;
+    // Extra physical guards
+    if (item.weather === 'storm' && temperature < 8.0) continue;
+    if (item.weather === 'blizzard' && temperature > -1.5) continue;
+    if (item.weather === 'rain' && temperature < -0.5) continue;
+    filtered.push({ weather: item.weather, weight: item.weight * mult });
+  }
+
+  if (filtered.length === 0) {
+    // Safe physical fallback: step through overcast
+    return [{ weather: 'overcast', weight: 1 }];
+  }
+  return filtered;
+}
+
+/**
+ * Picks a meteorologically coherent next weather state using Markov transitions.
+ */
+export function pickNextSeasonalWeather(
+  calendar: GameCalendarState,
+  temperature: number,
+  currentWeather: WeatherType
+): WeatherType {
+  const list = getTransitionWeatherProbabilities(calendar, temperature, currentWeather);
+  const total = list.reduce((sum, item) => sum + item.weight, 0);
+  let r = Math.random() * total;
+  for (const item of list) {
+    if (r <= item.weight) return item.weather;
+    r -= item.weight;
+  }
+  return list[0]?.weather ?? 'overcast';
+}
+
 /**
  * Computes realistic initial ground hydrology & snowpack when starting a new game or jumping to a specific calendar date.
- * Note: During continuous play, day-to-day evolution is driven physically by precipitation, temperature, sun, and wind.
+ * Importantly, dry frosty winter roads are NOT permanently ice-glazed: real black ice (roadIceLevel)
+ * starts near 0 on clear/overcast days and appears from freezing rain/drizzle, blizzards, or freezing fog.
  */
 export function getInitialSurfaceHydrologyForCalendar(
   calendar: GameCalendarState,
@@ -455,30 +575,40 @@ export function getInitialSurfaceHydrologyForCalendar(
   snowCover: number;
   roadSnowCover: number;
   slushLevel: number;
+  roadIceLevel: number;
   iceFreezeProgress: number;
 } {
   const atmo = calculateClimateAtmosphere(calendar, weather);
   const isRaining = weather === 'rain' || weather === 'storm' || weather === 'drizzle';
   const isSnowing = weather === 'snow' || weather === 'blizzard';
+  const isFreezingPrecip = isRaining && atmo.surfaceTemp <= 0.0;
 
   let snowCover = 0;
   let roadSnowCover = 0;
   if (calendar.season === 'winter') {
-    // Early December has lighter initial cover; Jan-Feb have deep snowpack
+    const isMildThaw = atmo.temperature > 1.5;
     if (calendar.month === 12 && calendar.day <= 10) {
-      snowCover = 0.25 + (calendar.day / 10) * 0.35;
-      roadSnowCover = snowCover * 0.45;
+      snowCover = isMildThaw ? 0.14 : 0.25 + (calendar.day / 10) * 0.35;
+      roadSnowCover = isSnowing ? 0.18 : 0.04;
     } else {
-      snowCover = atmo.temperature > 1.5 ? 0.55 : 0.85;
-      roadSnowCover = atmo.temperature > 1.0 ? 0.20 : 0.48;
+      snowCover = isMildThaw ? 0.42 : 0.78;
+      // Urban roads are normally cleared/treated when no active blizzard/snowfall
+      if (weather === 'blizzard') {
+        roadSnowCover = 0.56;
+      } else if (weather === 'snow') {
+        roadSnowCover = atmo.surfaceTemp > 0.0 ? 0.12 : 0.28;
+      } else if (isMildThaw) {
+        roadSnowCover = 0.03;
+      } else {
+        roadSnowCover = 0.06;
+      }
     }
   } else if (calendar.month === 3 && calendar.day <= 15 && atmo.temperature < 3.0) {
     snowCover = Math.max(0, 0.35 * (1 - calendar.day / 18));
-    roadSnowCover = snowCover * 0.25;
+    roadSnowCover = isSnowing ? 0.12 : 0.02;
   } else if (isSnowing) {
-    // Starting directly inside a first-snow event: light dusting on grass/roofs, mostly slush on asphalt
     snowCover = atmo.surfaceTemp <= 0.5 ? 0.18 : 0.06;
-    roadSnowCover = atmo.surfaceTemp <= -1.0 ? 0.10 : 0.02;
+    roadSnowCover = atmo.surfaceTemp <= -1.0 ? 0.14 : 0.03;
   }
 
   let surfaceWetness = 0;
@@ -489,15 +619,32 @@ export function getInitialSurfaceHydrologyForCalendar(
   } else if (isSnowing && atmo.surfaceTemp > -1.0) {
     surfaceWetness = 0.48;
     soilMoisture = 0.55;
+  } else if (weather === 'fog' && !atmo.isFreezing) {
+    surfaceWetness = 0.14;
+    soilMoisture = 0.30;
   } else if (snowCover > 0.1 && atmo.surfaceTemp > 0.5) {
-    surfaceWetness = 0.38;
-    soilMoisture = 0.65;
+    surfaceWetness = 0.36;
+    soilMoisture = 0.62;
   }
 
   const slushLevel = (isSnowing && atmo.surfaceTemp > -1.2 && atmo.surfaceTemp < 2.5)
     ? 0.42
-    : (snowCover > 0.08 && atmo.surfaceTemp > 0.2 && atmo.surfaceTemp < 3.5 ? 0.30 : 0);
+    : (snowCover > 0.08 && atmo.surfaceTemp > 0.2 && atmo.surfaceTemp < 3.5 ? 0.26 : 0);
 
+  let roadIceLevel = 0.0;
+  if (isFreezingPrecip) {
+    // Classic freezing rain / freezing drizzle glaze
+    roadIceLevel = weather === 'rain' || weather === 'storm' ? 0.82 : 0.58;
+  } else if (weather === 'blizzard' && atmo.surfaceTemp <= -1.0) {
+    roadIceLevel = 0.22;
+  } else if (weather === 'fog' && atmo.surfaceTemp <= -0.5) {
+    // Light patchy rime from freezing fog
+    roadIceLevel = 0.18;
+  } else if (weather === 'snow' && atmo.surfaceTemp <= -1.5) {
+    roadIceLevel = 0.05;
+  }
+
+  // iceFreezeProgress tracks standing water (rivers/puddles), separate from asphalt roadIceLevel
   const iceFreezeProgress = atmo.isFreezing ? (atmo.temperature < -2.0 ? 1.0 : 0.55) : 0.0;
 
   return {
@@ -506,6 +653,7 @@ export function getInitialSurfaceHydrologyForCalendar(
     snowCover,
     roadSnowCover,
     slushLevel,
+    roadIceLevel,
     iceFreezeProgress
   };
 }
@@ -591,30 +739,89 @@ export function isWorldFreezing(world: any, timeHour?: number): boolean {
     ? timeHour
     : (world && typeof world.timeHour === 'number' && Number.isFinite(world.timeHour) ? world.timeHour : 12);
   const cal = world?.calendar || createInitialCalendarState(2026, 10, 8, hour);
-  const atmo = calculateClimateAtmosphere(cal, world?.weather || 'clear');
+  const atmo = calculateClimateAtmosphere(
+    cal,
+    world?.weather || 'clear',
+    world?.previousWeather,
+    typeof world?.weatherTransition === 'number' ? world.weatherTransition : 1.0
+  );
   return atmo.isFreezing || atmo.surfaceTemp <= 0;
 }
 
 /**
  * Returns human-readable meteorological description in Russian.
  */
-export function getRussianWeatherDescription(weather: WeatherType, isFreezing: boolean): string {
+export function getRussianWeatherDescription(
+  weather: WeatherType,
+  isFreezing: boolean,
+  temperatureC?: number
+): string {
+  const cold = typeof temperatureC === 'number' ? temperatureC <= 0 : isFreezing;
+  const wetSnow = typeof temperatureC === 'number' ? temperatureC > 0.3 : !isFreezing;
   switch (weather) {
     case 'clear':
-      return isFreezing ? 'Ясно • Мороз' : 'Ясно • Солнечно';
+      return cold ? 'Ясно • Мороз' : 'Ясно • Солнечно';
     case 'overcast':
-      return isFreezing ? 'Пасмурно • Свинцовые тучи' : 'Пасмурно';
+      return cold ? 'Пасмурно • Мороз' : 'Пасмурно';
     case 'drizzle':
-      return isFreezing ? 'Ледяная морось • Гололедица' : 'Сырая морось';
+      return cold ? 'Переохлаждённая морось • Гололёд' : 'Сырая морось';
     case 'rain':
-      return isFreezing ? 'Ледяной дождь • Гололёд' : 'Обложной дождь';
+      return cold ? 'Ледяной дождь • Гололёд' : 'Обложной дождь';
     case 'storm':
-      return isFreezing ? 'Зимний ледяной шторм' : 'Грозовой шторм';
+      return cold ? 'Ледяной шторм' : 'Грозовой шторм';
     case 'fog':
-      return isFreezing ? 'Морозный ледяной туман' : 'Густой туман';
+      return cold ? 'Морозный туман • Изморозь' : 'Густой туман';
     case 'snow':
-      return 'Снегопад';
+      return wetSnow ? 'Мокрый снег' : 'Снегопад';
     case 'blizzard':
-      return 'Метель • Штормовой буран';
+      return 'Метель • Буран';
   }
+}
+
+export type RoadConditionCode = 'dry' | 'wet' | 'snow' | 'slush' | 'ice';
+
+export interface RoadConditionInfo {
+  code: RoadConditionCode;
+  label: string;
+}
+
+/**
+ * Classifies actual physical road surface condition strictly from road-layer state
+ * (never reports black ice solely because standing water is frozen).
+ */
+export function describeRoadCondition(state: {
+  roadIceLevel?: number;
+  roadSnowCover?: number;
+  slushLevel?: number;
+  surfaceWetness?: number;
+  outsideTemp?: number;
+}): RoadConditionInfo {
+  const ice = state.roadIceLevel ?? 0;
+  const snow = state.roadSnowCover ?? 0;
+  const slush = state.slushLevel ?? 0;
+  const wet = state.surfaceWetness ?? 0;
+  const temp = state.outsideTemp ?? 10;
+
+  if (ice > 0.45) {
+    return { code: 'ice', label: 'Гололёд' };
+  }
+  if (ice > 0.16) {
+    return { code: 'ice', label: 'Местами гололедица' };
+  }
+  if (slush > 0.20) {
+    return { code: 'slush', label: 'Мокрый снег и слякоть' };
+  }
+  if (snow > 0.35) {
+    return { code: 'snow', label: 'Плотный снежный накат' };
+  }
+  if (snow > 0.14) {
+    return { code: 'snow', label: 'Местами снег на покрытии' };
+  }
+  if (wet > 0.14) {
+    return { code: 'wet', label: 'Мокрый асфальт' };
+  }
+  if (temp <= -0.5) {
+    return { code: 'dry', label: 'Сухой промороженный асфальт' };
+  }
+  return { code: 'dry', label: 'Сухое дорожное покрытие' };
 }

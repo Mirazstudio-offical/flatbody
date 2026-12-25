@@ -6866,7 +6866,7 @@ export function updatePlayerPedestrianPhysics(
         }
       }
     }
-    if (!onIcePatch && freezing && localWetness > 0.24 && ww.iceFreezeProgress > 0.45) {
+    if (!onIcePatch && ww.roadIceLevel > 0.30) {
       onIcePatch = true;
     }
 
@@ -7639,15 +7639,18 @@ export function getOutsideTemperature(world: GameWorld, timeHour?: number): numb
     hour = world.timeHour;
   }
 
+  const prevWeather = world?.previousWeather;
+  const transition = typeof world?.weatherTransition === 'number' ? world.weatherTransition : 1.0;
+
   if (world?.calendar) {
     const cal = { ...world.calendar, timeHour: hour };
-    const atmo = calculateClimateAtmosphere(cal, world.weather || 'clear');
+    const atmo = calculateClimateAtmosphere(cal, world.weather || 'clear', prevWeather, transition);
     return atmo.temperature;
   }
 
   // Fallback to default calendar state (October 8, 2026)
   const defaultCal = createInitialCalendarState(2026, 10, 8, hour);
-  return calculateClimateAtmosphere(defaultCal, world?.weather || 'clear').temperature;
+  return calculateClimateAtmosphere(defaultCal, world?.weather || 'clear', prevWeather, transition).temperature;
 }
 
 /**
@@ -7938,6 +7941,14 @@ export function updatePlayerNeedsAndVitals(
   }
   if (!player.notifications) {
     player.notifications = [];
+  }
+
+  // Таймеры уведомлений идут до любых ранних выходов: в свободной езде и во сне сообщения тоже должны гаснуть
+  for (let i = player.notifications.length - 1; i >= 0; i--) {
+    player.notifications[i].timer -= dt;
+    if (player.notifications[i].timer <= 0) {
+      player.notifications.splice(i, 1);
+    }
   }
   if (player.maxInventorySlots === undefined) {
     player.maxInventorySlots = 18;
@@ -8980,13 +8991,6 @@ export function updatePlayerNeedsAndVitals(
     sound.playGroan();
   }
 
-  // 6. Update Notification timers
-  for (let i = player.notifications.length - 1; i >= 0; i--) {
-    player.notifications[i].timer -= dt;
-    if (player.notifications[i].timer <= 0) {
-      player.notifications.splice(i, 1);
-    }
-  }
 }
 
 // Helper to compute if point is within road segment bounds
@@ -9442,10 +9446,10 @@ export function getSurfaceOffroadProps(surfType: string, isWet: boolean, isStorm
       bermColor = isSnowy ? '#e2e8f0' : '#78716c';
       grooveColor = isSnowy ? '#64748b' : '#44403c';
       break;
-    default: // asphalt, concrete
+    default: // asphalt, concrete — weather grip is applied once via getEffectiveWeatherWeights()
       baseSink = 0.0;
       wetExtraDrag = 0;
-      wetGripMult = isSnowy ? 0.40 : (isWet ? 0.65 : 1.0);
+      wetGripMult = 1.0;
       bermColor = isSnowy ? '#cbd5e1' : '#1e293b';
       grooveColor = isSnowy ? '#475569' : '#0f172a';
       break;
@@ -9600,7 +9604,12 @@ export function emitVehicleWheelTracks(
 
   const isAmbientFar = distSqToPlayer > 760 * 760 && !hasSlipping;
   const curCal = world.calendar || createInitialCalendarState(2026, 10, 8, typeof world.timeHour === 'number' ? world.timeHour : 12);
-  const curAtmo = calculateClimateAtmosphere(curCal, world.weather || 'clear');
+  const curAtmo = calculateClimateAtmosphere(
+    curCal,
+    world.weather || 'clear',
+    world.previousWeather,
+    typeof world.weatherTransition === 'number' ? world.weatherTransition : 1.0
+  );
   const isFreezing = curAtmo.isFreezing || curAtmo.surfaceTemp <= 0;
   const ww = getEffectiveWeatherWeights(world, isFreezing);
 
@@ -9608,8 +9617,8 @@ export function emitVehicleWheelTracks(
   const isRoadWet = ww.isWetSurface || ww.surfaceWetness > 0.24 || ww.rain > 0.12 || ww.slushLevel > 0.15;
   const isStormWeather = world.weather === 'storm' || world.weather === 'blizzard' || ww.soilMoisture > 0.78;
   const isSnowyOffroad = ww.snowCover > 0.14 || ww.snow > 0.12;
-  const isSnowyRoad = ww.roadSnowCover > 0.10 || ww.slushLevel > 0.14 || ww.snow > 0.14;
-  const isIcy = (ww.iceFreezeProgress > 0.35 && (ww.surfaceWetness > 0.08 || ww.roadSnowCover > 0.15)) || ww.blizzard > 0.2;
+  const isSnowyRoad = ww.roadSnowCover > 0.12 || ww.slushLevel > 0.14 || ww.snow > 0.14;
+  const isIcy = ww.roadIceLevel > 0.22;
 
   const cfg = CAR_CONFIGS[vehicle.type] || CAR_CONFIGS.sedan;
   const massFactor = frameCtx?.massFactor ?? Math.min(2.6, Math.max(0.65, (cfg?.mass || 1400) / 1400));
@@ -12773,7 +12782,12 @@ export function updateVehiclePhysics(
     let extraDrag = ((frontSurf.extraDrag + rearSurf.extraDrag) / 2.0) * speedScaleFactor;
 
     const curCal = world.calendar || createInitialCalendarState(2026, 10, 8, typeof world.timeHour === 'number' ? world.timeHour : 12);
-    const curAtmo = calculateClimateAtmosphere(curCal, world.weather || 'clear');
+    const curAtmo = calculateClimateAtmosphere(
+      curCal,
+      world.weather || 'clear',
+      world.previousWeather,
+      typeof world.weatherTransition === 'number' ? world.weatherTransition : 1.0
+    );
     const isFreezingAtStart = curAtmo.isFreezing || curAtmo.surfaceTemp <= 0;
     const startWeatherWeights = getEffectiveWeatherWeights(world, isFreezingAtStart);
     const isWetSoilOrRain = startWeatherWeights.soilMoisture > 0.28 || startWeatherWeights.rain > 0.10 || startWeatherWeights.slushLevel > 0.15;
@@ -13129,7 +13143,8 @@ export function updateVehiclePhysics(
     let weatherGrip = weatherWeights.effectiveGrip;
     let isWetSurface = weatherWeights.isWetSurface;
     let isSnowySurface = weatherWeights.roadSnowCover > 0.14 || weatherWeights.slushLevel > 0.15 || weatherWeights.snow > 0.1;
-    let isIcySurface = (freezeProg > 0.35 && (weatherWeights.surfaceWetness > 0.08 || weatherWeights.roadSnowCover > 0.15)) || weatherWeights.blizzard > 0.2;
+    let isIcySurface = weatherWeights.roadIceLevel > 0.22;
+    let wheelOnIcePatch = false;
 
     const isOffroadWet = weatherWeights.soilMoisture > 0.28 || weatherWeights.rain > 0.10 || weatherWeights.slushLevel > 0.15;
     const isOffroadSnowy = weatherWeights.snowCover > 0.18 || weatherWeights.snow > 0.15;
@@ -13173,10 +13188,10 @@ export function updateVehiclePhysics(
         const effectiveGrip = baseGripReduction + (1.0 - baseGripReduction) * heavyMassLoadDamping;
         const isFreezableAqueous = st.type === 'water' || st.type === 'wine' || st.type === 'beer' || st.type === 'milk' || st.type === 'coffee_tea' || st.type === 'sewage';
 
-        if (Math.hypot(tFLX - st.x, tFLY - st.y) < rSt + 6) { stainFL = Math.min(stainFL, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
-        if (Math.hypot(tFRX - st.x, tFRY - st.y) < rSt + 6) { stainFR = Math.min(stainFR, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
-        if (Math.hypot(tRLX - st.x, tRLY - st.y) < rSt + 6) { stainRL = Math.min(stainRL, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
-        if (Math.hypot(tRRX - st.x, tRRY - st.y) < rSt + 6) { stainRR = Math.min(stainRR, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; } }
+        if (Math.hypot(tFLX - st.x, tFLY - st.y) < rSt + 6) { stainFL = Math.min(stainFL, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) { isIcySurface = true; wheelOnIcePatch = true; } else isWetSurface = true; } }
+        if (Math.hypot(tFRX - st.x, tFRY - st.y) < rSt + 6) { stainFR = Math.min(stainFR, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) { isIcySurface = true; wheelOnIcePatch = true; } else isWetSurface = true; } }
+        if (Math.hypot(tRLX - st.x, tRLY - st.y) < rSt + 6) { stainRL = Math.min(stainRL, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) { isIcySurface = true; wheelOnIcePatch = true; } else isWetSurface = true; } }
+        if (Math.hypot(tRRX - st.x, tRRY - st.y) < rSt + 6) { stainRR = Math.min(stainRR, effectiveGrip); if (isFreezableAqueous) { if (freezeProg > 0.35) { isIcySurface = true; wheelOnIcePatch = true; } else isWetSurface = true; } }
       }
     }
 
@@ -13189,10 +13204,10 @@ export function updateVehiclePhysics(
         const pudGripBase = liquidPudGrip * (1 - freezeProg) + 0.12 * freezeProg;
         const effectivePudGrip = pudGripBase + (1.0 - pudGripBase) * heavyMassLoadDamping;
 
-        if (Math.hypot(tFLX - pud.x, tFLY - pud.y) < rPud + 4) { stainFL = Math.min(stainFL, effectivePudGrip); if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; }
-        if (Math.hypot(tFRX - pud.x, tFRY - pud.y) < rPud + 4) { stainFR = Math.min(stainFR, effectivePudGrip); if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; }
-        if (Math.hypot(tRLX - pud.x, tRLY - pud.y) < rPud + 4) { stainRL = Math.min(stainRL, effectivePudGrip); if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; }
-        if (Math.hypot(tRRX - pud.x, tRRY - pud.y) < rPud + 4) { stainRR = Math.min(stainRR, effectivePudGrip); if (freezeProg > 0.35) isIcySurface = true; else isWetSurface = true; }
+        if (Math.hypot(tFLX - pud.x, tFLY - pud.y) < rPud + 4) { stainFL = Math.min(stainFL, effectivePudGrip); if (freezeProg > 0.35) { isIcySurface = true; wheelOnIcePatch = true; } else isWetSurface = true; }
+        if (Math.hypot(tFRX - pud.x, tFRY - pud.y) < rPud + 4) { stainFR = Math.min(stainFR, effectivePudGrip); if (freezeProg > 0.35) { isIcySurface = true; wheelOnIcePatch = true; } else isWetSurface = true; }
+        if (Math.hypot(tRLX - pud.x, tRLY - pud.y) < rPud + 4) { stainRL = Math.min(stainRL, effectivePudGrip); if (freezeProg > 0.35) { isIcySurface = true; wheelOnIcePatch = true; } else isWetSurface = true; }
+        if (Math.hypot(tRRX - pud.x, tRRY - pud.y) < rPud + 4) { stainRR = Math.min(stainRR, effectivePudGrip); if (freezeProg > 0.35) { isIcySurface = true; wheelOnIcePatch = true; } else isWetSurface = true; }
       }
     }
 
@@ -13228,7 +13243,11 @@ export function updateVehiclePhysics(
       muFL *= tireSetWetMult; muFR *= tireSetWetMult; muRL *= tireSetWetMult; muRR *= tireSetWetMult;
     }
     if (isIcySurface && tireSetIceMult !== 1.0) {
-      muFL *= tireSetIceMult; muFR *= tireSetIceMult; muRL *= tireSetIceMult; muRR *= tireSetIceMult;
+      const iceSeverity = wheelOnIcePatch
+        ? 1.0
+        : Math.min(1.0, Math.max(0, weatherWeights.roadIceLevel));
+      const appliedIceMult = 1.0 + (tireSetIceMult - 1.0) * iceSeverity;
+      muFL *= appliedIceMult; muFR *= appliedIceMult; muRL *= appliedIceMult; muRR *= appliedIceMult;
     }
 
     if (vehicle.isHeavySuspended) {
@@ -17255,7 +17274,12 @@ export function updateLivingWorldEnvironment(world: GameWorld, player: Player, d
   const weatherWeights = getEffectiveWeatherWeights(world);
   const isRaining = weatherWeights.rain > 0.15;
   const calPud = world.calendar || createInitialCalendarState(2026, 10, 8, typeof world.timeHour === 'number' ? world.timeHour : 12);
-  const atmoPud = calculateClimateAtmosphere(calPud, world.weather || 'clear');
+  const atmoPud = calculateClimateAtmosphere(
+    calPud,
+    world.weather || 'clear',
+    world.previousWeather,
+    typeof world.weatherTransition === 'number' ? world.weatherTransition : 1.0
+  );
   const outsideTempPud = typeof world.outsideTemp === 'number' && Number.isFinite(world.outsideTemp) ? world.outsideTemp : atmoPud.temperature;
   const isActiveSnowmelt = (weatherWeights.snowCover > 0.06 || weatherWeights.roadSnowCover > 0.04 || weatherWeights.slushLevel > 0.18) && atmoPud.surfaceTemp > 0.4;
 
@@ -17359,7 +17383,8 @@ export function updateLivingWorldEnvironment(world: GameWorld, player: Player, d
   const isSolidIce = freezeProg >= 0.75;
   const isBrittleCrust = freezeProg >= 0.25 && freezeProg < 0.75;
   const windSpdEvap = world.wind ? (world.wind.speed * (world.wind.gust ?? 1.0)) : 12;
-  const humEvap = typeof world.humidity === 'number' && Number.isFinite(world.humidity) ? world.humidity : atmoPud.humidity;
+  const rawHumEvap = typeof world.humidity === 'number' && Number.isFinite(world.humidity) ? world.humidity : atmoPud.humidity;
+  const humEvap = rawHumEvap <= 1.0 && rawHumEvap > 0 ? rawHumEvap * 100 : rawHumEvap;
 
   // Physically grounded puddle evaporation rate (px/sec):
   //  - Hot sunny breezy (+28°C, sun=0.9, hum=40%): ~0.13 px/s (~2.5-3.5 min for typical puddle)
