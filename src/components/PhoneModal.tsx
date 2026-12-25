@@ -47,6 +47,7 @@ import {
   calculateClimateAtmosphere,
   createInitialCalendarState
 } from '../calendarSystem';
+import { getNewYearHudHint } from '../newYearSystem';
 import {
   PHONE_WALLPAPERS,
   PHONE_CONTACTS,
@@ -490,7 +491,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
     const windSpeedMs = Math.round((world?.wind ? (world.wind.speed * (world.wind.gust ?? 1.0)) * 0.1 : 2.4) * 10) / 10;
     const windStr = `${windSpeedMs} м/с`;
     const desc = getRussianWeatherDescription(w, atmo.isFreezing);
-    const seasonStr = getRussianSeasonName(calendar.season);
+    const nyHint = getNewYearHudHint(calendar);
+    const seasonStr = nyHint ? `${getRussianSeasonName(calendar.season)} · ${nyHint}` : getRussianSeasonName(calendar.season);
 
     switch (w) {
       case 'blizzard':
