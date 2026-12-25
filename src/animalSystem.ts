@@ -1369,35 +1369,8 @@ export class AnimalSystem {
         sound.playHurt();
       }
 
-      // 4) Grounded Russian player feedback notification (zero emojis, zero exclamation marks)
-      if (isPlayerCar) {
-        const kmhRounded = Math.round(effectiveKmh);
-        if (a.massKg >= 120) {
-          addPlayerNotification(
-            player,
-            `Тяжелое столкновение: сбит ${cfg.nameRu} (${Math.round(a.massKg)} кг) на скорости ${kmhRounded} км/ч`,
-            'warning'
-          );
-        } else if (cls === 'motorcycle' && a.massKg >= 14) {
-          addPlayerNotification(
-            player,
-            `Наезд на ${cfg.nameAccRu} (${kmhRounded} км/ч): резкий удар в переднее колесо`,
-            'warning'
-          );
-        } else if (cls === 'heavy_truck' && a.massKg < 40) {
-          addPlayerNotification(
-            player,
-            `Наезд тяжелой техникой на ${cfg.nameAccRu} (${kmhRounded} км/ч)`,
-            'info'
-          );
-        } else {
-          addPlayerNotification(
-            player,
-            `Сбит ${cfg.nameRu} на скорости ${kmhRounded} км/ч`,
-            'warning'
-          );
-        }
-      } else if (a.massKg >= 80 && effectiveKmh >= 24) {
+      // 4) The player hears and feels the hit, no text narrates it. An AI driver stops after a large animal
+      if (!isPlayerCar && a.massKg >= 80 && effectiveKmh >= 24) {
         // AI driver stops with hazards on after striking a large animal
         car.brakeLightsOn = true;
         car.turnSignal = 'hazard';
