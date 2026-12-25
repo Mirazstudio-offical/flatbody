@@ -39,6 +39,7 @@ import {
   pickRandomSeasonalWeather, 
   calculateClimateAtmosphere,
   getRussianSeasonName,
+  getDaysInMonth,
   getInitialSurfaceHydrologyForCalendar,
   GameCalendarState
 } from './calendarSystem';
@@ -1402,6 +1403,54 @@ export default function App() {
         `Дата: ${formatGameDate(nextCal, 'medium')} (${getRussianSeasonName(nextCal.season)})`, 
         'info'
       );
+    }
+  };
+
+  const setCalendarDate = (
+    year: number,
+    month: number,
+    day: number,
+    nextWeather?: WeatherType,
+    nextHour?: number
+  ) => {
+    const safeYear = Math.max(1900, Math.min(2100, Math.round(year)));
+    const safeMonth = Math.max(1, Math.min(12, Math.round(month)));
+    const safeDay = Math.max(1, Math.min(getDaysInMonth(safeYear, safeMonth), Math.round(day)));
+    const targetHour =
+      typeof nextHour === 'number' && Number.isFinite(nextHour)
+        ? ((nextHour % 24) + 24) % 24
+        : timeHourRef.current;
+    const newCal = createInitialCalendarState(safeYear, safeMonth, safeDay, targetHour);
+    calendarRef.current = newCal;
+    setCalendar(newCal);
+    timeHourRef.current = newCal.timeHour;
+    setTimeHour(newCal.timeHour);
+
+    const targetWeather = nextWeather ?? weatherRef.current;
+    if (worldRef.current) {
+      const prevMonth = worldRef.current.calendar?.month;
+      const prevSeason = worldRef.current.calendar?.season;
+      worldRef.current.calendar = newCal;
+      worldRef.current.season = newCal.season;
+      worldRef.current.timeHour = newCal.timeHour;
+      if (nextWeather && nextWeather !== weatherRef.current) {
+        const prev = weatherRef.current;
+        previousWeatherRef.current = prev;
+        worldRef.current.previousWeather = prev;
+        worldRef.current.weather = nextWeather;
+        worldRef.current.weatherTransition = 0.0;
+        setWeather(nextWeather);
+        weatherRef.current = nextWeather;
+        setWeatherTransition(0.0);
+        weatherTransitionRef.current = 0.0;
+      }
+      if (prevMonth !== newCal.month || prevSeason !== newCal.season) {
+        Object.assign(worldRef.current, getInitialSurfaceHydrologyForCalendar(newCal, targetWeather));
+      } else {
+        ensureWorldSurfaceHydrology(worldRef.current);
+      }
+    } else if (nextWeather && nextWeather !== weatherRef.current) {
+      setWeatherType(nextWeather);
     }
   };
 
@@ -10696,6 +10745,7 @@ export default function App() {
         onClose={() => setIsRadialMenuOpen(false)}
         player={playerRef.current}
         world={worldRef.current}
+        calendar={calendar}
         timeHour={timeHour}
         weather={weather}
         isTimeAutoCycling={isTimeAutoCycling}
@@ -10707,6 +10757,8 @@ export default function App() {
           (activeWorldRef.current.origin === 'server' && onlineManager.isHost)
         }
         onSetTime={setTimeOfDay}
+        onSetDate={setCalendarDate}
+        onOpenCalendar={() => setIsDateTimePickerOpen(true)}
         onSetWeather={setWeatherType}
         onToggleTimeAuto={toggleTimeFlow}
         onSetTrafficEnabled={handleSetAiTraffic}
