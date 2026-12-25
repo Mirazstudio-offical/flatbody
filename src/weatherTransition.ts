@@ -17,14 +17,15 @@ export interface WeatherWeights {
   clear: number;             // 0.0 to 1.0 - direct sunlight & sky clarity
   cloudShadowAlpha: number;  // 0.0 to 0.35 - opacity of cloud shadows on ground
   cloudShadowScale: number;  // 0.8 to 1.8 - size multiplier for cloud masses
-  effectiveGrip: number;     // 0.20 to 1.0 - surface tire adhesion factor (includes post-rain & snow inertia)
+  effectiveGrip: number;     // 0.22 to 1.0 - surface tire adhesion factor (no double-multiplication)
   isWetSurface: boolean;     // whether asphalt has active or residual wet film
   surfaceWetness: number;    // 0.0 to 1.0 - persistent asphalt moisture film
   soilMoisture: number;      // 0.0 to 1.0 - persistent offroad soil/mud saturation
   snowCover: number;         // 0.0 to 1.0 - accumulated snow on grass/earth/roofs
   roadSnowCover: number;     // 0.0 to 1.0 - accumulated snow on asphalt/pavement
   slushLevel: number;        // 0.0 to 1.0 - wet first-snow slush on roads
-  iceFreezeProgress: number; // 0.0 (liquid) -> 0.5 (crust) -> 1.0 (solid ice)
+  roadIceLevel: number;      // 0.0 to 1.0 - real black/glaze ice film on asphalt
+  iceFreezeProgress: number; // 0.0 (liquid) -> 0.5 (crust) -> 1.0 (solid ice) for rivers & puddles
 }
 
 interface RawWeatherProfile {
@@ -56,7 +57,7 @@ export function getRawWeatherProfile(weather: WeatherType, isFreezing: boolean =
         clear: 0.0,
         cloudShadowAlpha: 0.28,
         cloudShadowScale: 1.6,
-        grip: 0.44,
+        grip: 0.62,
         isWet: true
       };
     case 'rain':
@@ -71,7 +72,7 @@ export function getRawWeatherProfile(weather: WeatherType, isFreezing: boolean =
         clear: 0.0,
         cloudShadowAlpha: 0.16,
         cloudShadowScale: 1.2,
-        grip: 0.58,
+        grip: isFreezing ? 0.48 : 0.74,
         isWet: true
       };
     case 'drizzle':
@@ -86,7 +87,7 @@ export function getRawWeatherProfile(weather: WeatherType, isFreezing: boolean =
         clear: 0.0,
         cloudShadowAlpha: 0.12,
         cloudShadowScale: 1.1,
-        grip: isFreezing ? 0.20 : 0.72,
+        grip: isFreezing ? 0.58 : 0.86,
         isWet: true
       };
     case 'blizzard':
@@ -101,8 +102,8 @@ export function getRawWeatherProfile(weather: WeatherType, isFreezing: boolean =
         clear: 0.0,
         cloudShadowAlpha: 0.10,
         cloudShadowScale: 1.3,
-        grip: 0.24,
-        isWet: true
+        grip: 0.46,
+        isWet: false
       };
     case 'snow':
       return {
@@ -116,8 +117,8 @@ export function getRawWeatherProfile(weather: WeatherType, isFreezing: boolean =
         clear: 0.0,
         cloudShadowAlpha: 0.08,
         cloudShadowScale: 1.1,
-        grip: 0.38,
-        isWet: true
+        grip: 0.66,
+        isWet: !isFreezing
       };
     case 'fog':
       return {
@@ -131,8 +132,8 @@ export function getRawWeatherProfile(weather: WeatherType, isFreezing: boolean =
         clear: 0.05,
         cloudShadowAlpha: 0.04,
         cloudShadowScale: 1.0,
-        grip: isFreezing ? 0.30 : 0.88,
-        isWet: isFreezing
+        grip: isFreezing ? 0.90 : 0.97,
+        isWet: false
       };
     case 'overcast':
       return {
@@ -178,6 +179,7 @@ export function ensureWorldSurfaceHydrology(world: GameWorld): void {
     typeof world.snowCover === 'number' &&
     typeof world.roadSnowCover === 'number' &&
     typeof world.slushLevel === 'number' &&
+    typeof world.roadIceLevel === 'number' &&
     typeof world.iceFreezeProgress === 'number'
   ) {
     return;
@@ -189,12 +191,15 @@ export function ensureWorldSurfaceHydrology(world: GameWorld): void {
   if (typeof world.snowCover !== 'number') world.snowCover = init.snowCover;
   if (typeof world.roadSnowCover !== 'number') world.roadSnowCover = init.roadSnowCover;
   if (typeof world.slushLevel !== 'number') world.slushLevel = init.slushLevel;
+  if (typeof world.roadIceLevel !== 'number') world.roadIceLevel = init.roadIceLevel;
   if (typeof world.iceFreezeProgress !== 'number') world.iceFreezeProgress = init.iceFreezeProgress;
 }
 
 /**
  * Advances real-time thermodynamic ground hydrology, post-rain drying inertia,
- * first-snow selective accumulation / slush / meltwater generation, and gradual ice freeze/thaw.
+ * first-snow selective accumulation / slush / meltwater generation, cold-road snow clearing,
+ * and physically grounded black-ice formation (only from liquid/slush refreezing, freezing rain,
+ * or light freezing-fog rime — never purely because dry winter air is below 0°C).
  */
 export function updateSurfaceHydrologyAndSnow(world: GameWorld, dt: number): void {
   if (!world || dt <= 0) return;
@@ -202,25 +207,28 @@ export function updateSurfaceHydrologyAndSnow(world: GameWorld, dt: number): voi
 
   const clampedDt = Math.min(0.25, dt);
   const cal = world.calendar || createInitialCalendarState(2026, 10, 8, typeof world.timeHour === 'number' ? world.timeHour : 12);
-  const atmo = calculateClimateAtmosphere(cal, world.weather || 'clear');
-  const outsideTemp = typeof world.outsideTemp === 'number' && Number.isFinite(world.outsideTemp)
-    ? world.outsideTemp
-    : atmo.temperature;
-  // Asphalt stays slightly warmer than air in mild autumn/sunlight, colder in deep frost
-  const asphaltTemp = atmo.surfaceTemp;
-  const grassTemp = outsideTemp - (atmo.solarIntensity < 0.05 ? 0.8 : 0.0) + atmo.solarIntensity * 2.2;
-  const humidity = typeof world.humidity === 'number' && Number.isFinite(world.humidity) ? world.humidity : atmo.humidity;
-  const windSpeed = world.wind ? (world.wind.speed * (world.wind.gust ?? 1.0)) : 12;
-
   const current = (world.weather as WeatherType) || 'clear';
   const previous = (world.previousWeather as WeatherType) || current;
   const rawProgress = world.weatherTransition !== undefined ? world.weatherTransition : 1.0;
   const progress = Math.max(0, Math.min(1, rawProgress));
+  const atmo = calculateClimateAtmosphere(cal, current, previous, progress);
+  const outsideTemp = typeof world.outsideTemp === 'number' && Number.isFinite(world.outsideTemp)
+    ? world.outsideTemp
+    : atmo.temperature;
+  // Asphalt stays slightly warmer than air under sun/urban heat, colder on clear nights
+  const asphaltTemp = outsideTemp + (atmo.surfaceTemp - atmo.temperature);
+  const grassTemp = outsideTemp - (atmo.solarIntensity < 0.05 ? 0.8 : 0.0) + atmo.solarIntensity * 2.2;
+  const rawHumidity = typeof world.humidity === 'number' && Number.isFinite(world.humidity) ? world.humidity : atmo.humidity;
+  const humidity = rawHumidity <= 1.0 && rawHumidity > 0 ? rawHumidity * 100 : rawHumidity;
+  const windSpeed = world.wind ? (world.wind.speed * (world.wind.gust ?? 1.0)) : 12;
+
   const t = progress * progress * (3 - 2 * progress);
   const currProf = getRawWeatherProfile(current, outsideTemp <= 0);
   const prevProf = getRawWeatherProfile(previous, outsideTemp <= 0);
   const rainRate = prevProf.rain * (1 - t) + currProf.rain * t;
+  const drizzleRate = prevProf.drizzle * (1 - t) + currProf.drizzle * t;
   const snowRate = prevProf.snow * (1 - t) + currProf.snow * t;
+  const fogRate = prevProf.fog * (1 - t) + currProf.fog * t;
   const blizzardRate = prevProf.blizzard * (1 - t) + currProf.blizzard * t;
 
   let surfaceWetness = world.surfaceWetness ?? 0;
@@ -228,12 +236,12 @@ export function updateSurfaceHydrologyAndSnow(world: GameWorld, dt: number): voi
   let snowCover = world.snowCover ?? 0;
   let roadSnowCover = world.roadSnowCover ?? 0;
   let slushLevel = world.slushLevel ?? 0;
+  let roadIceLevel = world.roadIceLevel ?? 0;
   let iceFreeze = world.iceFreezeProgress ?? 0;
 
-  // --- 1. GRADUAL WATER FREEZE / THAW PHASE (0 = liquid, 0.5 = thin crust, 1 = solid ice) ---
+  // --- 1. STANDING WATER FREEZE / THAW PHASE (for rivers & puddles, NOT dry asphalt!) ---
   if (outsideTemp <= 0.0 || asphaltTemp <= -0.2) {
     const frostDepth = Math.max(0.35, Math.abs(Math.min(outsideTemp, asphaltTemp)));
-    // Mild frost (-1°C) takes ~45-55s to freeze solid; deep frost (-12°C) freezes in ~15-20s
     const freezeRate = 0.016 + Math.min(0.048, frostDepth * 0.0045);
     iceFreeze = Math.min(1.0, iceFreeze + freezeRate * clampedDt);
   } else {
@@ -242,72 +250,76 @@ export function updateSurfaceHydrologyAndSnow(world: GameWorld, dt: number): voi
     iceFreeze = Math.max(0.0, iceFreeze - thawRate * clampedDt);
   }
 
-  // --- 2. SNOW ACCUMULATION, FIRST-SNOW SELECTIVE STICKING, SLUSH & MELTING ---
+  // --- 2. SNOW ACCUMULATION, SELECTIVE STICKING, SLUSH, MELTING & COLD CLEARING ---
   let meltwaterFlux = 0;
 
   if (snowRate > 0.02) {
     // Grass, roofs & open soil cool faster and catch first snow earlier than warm urban asphalt
     if (grassTemp > 2.4) {
-      // Warm ground: flakes melt immediately on contact -> wet ground & soil
       meltwaterFlux += snowRate * 0.014;
     } else if (grassTemp > -0.3) {
-      // First-snow marginal band (-0.3..+2.4°C): slow patchy dusting on grass/roofs, strong melting into slush
       const stickFactor = Math.max(0.12, (2.4 - grassTemp) / 2.7);
       snowCover = Math.min(1.0, snowCover + snowRate * (0.0045 + blizzardRate * 0.004) * stickFactor * clampedDt);
       meltwaterFlux += snowRate * (1.0 - stickFactor * 0.55) * 0.012;
       slushLevel = Math.min(1.0, slushLevel + snowRate * 0.018 * clampedDt);
     } else {
-      // Sub-zero accumulation: dry powdery snow accumulates steadily (~2.5-4 min to full winter cover)
       const accRate = (0.0055 + blizzardRate * 0.0065) * snowRate;
       snowCover = Math.min(1.0, snowCover + accRate * clampedDt);
     }
 
-    // Road / asphalt snow accumulates slower (warm dark bitumen + traffic heat/compaction)
     if (asphaltTemp > 1.2) {
-      // Asphalt melts first snow directly into wet film & dark tire-track slush
       meltwaterFlux += snowRate * 0.016;
       slushLevel = Math.min(1.0, slushLevel + snowRate * 0.014 * clampedDt);
       roadSnowCover = Math.max(0, roadSnowCover - 0.005 * clampedDt);
     } else if (asphaltTemp > -1.0) {
-      // Classic first-snow road slush: edges whiten slowly while wheel tracks stay dark & slushy
       const roadStick = Math.max(0.10, (1.2 - asphaltTemp) / 2.2);
-      roadSnowCover = Math.min(0.65, roadSnowCover + snowRate * (0.0028 + blizzardRate * 0.003) * roadStick * clampedDt);
-      slushLevel = Math.min(1.0, slushLevel + snowRate * 0.020 * clampedDt);
+      roadSnowCover = Math.min(0.58, roadSnowCover + snowRate * (0.0026 + blizzardRate * 0.003) * roadStick * clampedDt);
+      slushLevel = Math.min(1.0, slushLevel + snowRate * 0.018 * clampedDt);
       meltwaterFlux += snowRate * 0.007;
     } else {
-      // Cold road below -1°C: snow sticks and compacts on road shoulders & lanes
-      roadSnowCover = Math.min(0.92, roadSnowCover + snowRate * (0.0042 + blizzardRate * 0.0055) * clampedDt);
-      // Deep frost freezes existing slush solid
-      if (asphaltTemp < -2.5) {
-        slushLevel = Math.max(0, slushLevel - 0.012 * clampedDt);
+      // Cold road below -1°C: snow accumulates steadily up to compacted cap
+      const maxRoadSnow = blizzardRate > 0.2 ? 0.88 : 0.62;
+      roadSnowCover = Math.min(maxRoadSnow, roadSnowCover + snowRate * (0.0038 + blizzardRate * 0.0052) * clampedDt);
+      if (asphaltTemp < -2.5 && slushLevel > 0) {
+        const frozenSlush = Math.min(slushLevel, 0.012 * clampedDt);
+        slushLevel -= frozenSlush;
+        roadIceLevel = Math.min(0.95, roadIceLevel + frozenSlush * 0.65);
       }
     }
   } else {
-    // No active snowfall: melt snow if surface warms above 0.2°C or receives strong solar radiation
+    // No active snowfall: melt snow if surface warms above freezing or gets strong sun
     const grassMeltDrive = Math.max(0, (grassTemp - 0.2) + atmo.solarIntensity * 2.4);
     if (snowCover > 0 && grassMeltDrive > 0.05) {
       const meltStep = Math.min(snowCover, grassMeltDrive * 0.00055 * clampedDt);
       snowCover -= meltStep;
-      // Melting snow feeds water into soil, asphalt, and slush
       meltwaterFlux += meltStep * 14.0;
       slushLevel = Math.min(0.85, slushLevel + meltStep * 7.5);
     }
 
-    // Asphalt warms faster in sun/traffic, so roads clear of snow before grass/roofs
     const roadMeltDrive = Math.max(0, (asphaltTemp - 0.0) + atmo.solarIntensity * 3.8);
     if (roadSnowCover > 0 && roadMeltDrive > 0.05) {
-      const roadMeltStep = Math.min(roadSnowCover, roadMeltDrive * 0.00105 * clampedDt);
+      const roadMeltStep = Math.min(roadSnowCover, roadMeltDrive * 0.0012 * clampedDt);
       roadSnowCover -= roadMeltStep;
       meltwaterFlux += roadMeltStep * 18.0;
       slushLevel = Math.min(0.90, slushLevel + roadMeltStep * 9.0);
+    } else if (roadSnowCover > 0.02) {
+      // Cold dry asphalt clears gradually via traffic dispersion, road wind & sublimation
+      const windBlow = Math.min(0.0018, windSpeed * 0.00004);
+      const sunSubl = atmo.solarIntensity * 0.0009;
+      const trafficClear = 0.0011;
+      const dryClearRate = trafficClear + windBlow + sunSubl;
+      roadSnowCover = Math.max(0, roadSnowCover - dryClearRate * clampedDt);
     }
 
-    // Slush either drains/melts into water above freezing or freezes into solid crust below -2°C
+    // Slush either drains/melts above freezing or refreezes into rough ice below -0.5°C
     if (slushLevel > 0) {
-      if (asphaltTemp < -2.0) {
-        slushLevel = Math.max(0, slushLevel - 0.010 * clampedDt);
+      if (asphaltTemp < -0.5) {
+        const freezeFactor = Math.min(1.8, Math.max(0.4, Math.abs(asphaltTemp) * 0.35));
+        const frozenSlush = Math.min(slushLevel, 0.011 * freezeFactor * clampedDt);
+        slushLevel -= frozenSlush;
+        roadIceLevel = Math.min(0.95, roadIceLevel + frozenSlush * 0.72);
       } else {
-        const slushDrain = (0.0025 + Math.max(0, asphaltTemp) * 0.0008 + atmo.solarIntensity * 0.0025);
+        const slushDrain = 0.0028 + Math.max(0, asphaltTemp) * 0.0009 + atmo.solarIntensity * 0.0025;
         const drained = Math.min(slushLevel, slushDrain * clampedDt);
         slushLevel -= drained;
         meltwaterFlux += drained * 0.85;
@@ -316,52 +328,74 @@ export function updateSurfaceHydrologyAndSnow(world: GameWorld, dt: number): voi
   }
 
   // --- 3. RAIN WETTING & CLIMATE-DRIVEN POST-RAIN DRYING INERTIA ---
-  // Active rain wets asphalt quickly (~25-40s to full saturation) and saturates soil
   if (rainRate > 0.02) {
     surfaceWetness = Math.min(1.0, surfaceWetness + rainRate * 0.032 * clampedDt);
     soilMoisture = Math.min(1.0, soilMoisture + rainRate * 0.026 * clampedDt);
-    // Rain washes away remaining snow and turns it into slush/water
-    if (snowCover > 0) {
+    if (snowCover > 0 && asphaltTemp > 0.2) {
       const wash = Math.min(snowCover, rainRate * 0.0065 * clampedDt);
       snowCover -= wash;
       slushLevel = Math.min(1.0, slushLevel + wash * 4.5);
     }
-    if (roadSnowCover > 0) {
+    if (roadSnowCover > 0 && asphaltTemp > 0.2) {
       const roadWash = Math.min(roadSnowCover, rainRate * 0.011 * clampedDt);
       roadSnowCover -= roadWash;
       slushLevel = Math.min(1.0, slushLevel + roadWash * 5.0);
     }
   }
 
-  // Meltwater from first snow / thaw wets asphalt and keeps soil damp
   if (meltwaterFlux > 0) {
     surfaceWetness = Math.min(1.0, surfaceWetness + meltwaterFlux * clampedDt);
     soilMoisture = Math.min(1.0, soilMoisture + meltwaterFlux * 1.15 * clampedDt);
   }
 
-  // Evaporation when not actively raining (depends on temp, sun, humidity, wind!)
+  // --- 4. REAL BLACK ICE / GLAZE FORMATION & SUBLIMATION ---
+  const freezingRainActive = (rainRate > 0.05 || drizzleRate > 0.05) && asphaltTemp <= 0.0;
+  const freezingFogActive = fogRate > 0.35 && asphaltTemp <= -0.5;
+  if (freezingRainActive) {
+    // Supercooled liquid drops freeze on contact into clear glaze ice
+    const glazeRate = (rainRate * 0.036 + drizzleRate * 0.022) * Math.min(1.5, Math.max(0.5, Math.abs(asphaltTemp) * 0.35 + 0.5));
+    roadIceLevel = Math.min(1.0, roadIceLevel + glazeRate * clampedDt);
+  } else if (asphaltTemp <= 0.0 && surfaceWetness > 0.06) {
+    // Existing wet film freezes into black ice (classic evening refreeze after thaw/rain)
+    const frostPower = Math.min(2.0, Math.max(0.35, Math.abs(asphaltTemp) * 0.32));
+    const filmFreeze = Math.min(surfaceWetness, (0.012 + surfaceWetness * 0.014) * frostPower * clampedDt);
+    surfaceWetness -= filmFreeze;
+    roadIceLevel = Math.min(1.0, roadIceLevel + filmFreeze * 0.92);
+  } else if (freezingFogActive && roadIceLevel < 0.30) {
+    // Freezing fog deposits thin patchy hoarfrost/rime, never a solid skating rink
+    const rimeRate = fogRate * 0.0045;
+    roadIceLevel = Math.min(0.30, roadIceLevel + rimeRate * clampedDt);
+  } else if (asphaltTemp > 0.2) {
+    // Above freezing: glaze melts back into liquid wet film
+    if (roadIceLevel > 0) {
+      const meltDrive = (asphaltTemp - 0.1) + atmo.solarIntensity * 3.8;
+      const melted = Math.min(roadIceLevel, (0.004 + meltDrive * 0.0038) * clampedDt);
+      roadIceLevel -= melted;
+      surfaceWetness = Math.min(1.0, surfaceWetness + melted * 0.78);
+    }
+  } else if (roadIceLevel > 0 && surfaceWetness <= 0.06) {
+    // Dry cold weather: ice gradually sublimates and wears away under traffic & sun
+    const sublRate = 0.0014 + atmo.solarIntensity * 0.0022 + Math.min(0.0012, windSpeed * 0.00003);
+    roadIceLevel = Math.max(0, roadIceLevel - sublRate * clampedDt);
+  }
+
+  // --- 5. EVAPORATION WHEN NOT ACTIVELY RAINING ---
   if (rainRate <= 0.05) {
-    // Sublimation/drying slows dramatically in freezing air, high humidity, or cold dark night
     const tempFactor = outsideTemp <= 0
-      ? 0.08
-      : Math.max(0.18, Math.min(2.4, 0.25 + outsideTemp * 0.065));
+      ? 0.22
+      : Math.max(0.20, Math.min(2.4, 0.25 + outsideTemp * 0.065));
     const sunFactor = 1.0 + atmo.solarIntensity * 1.55;
     const humFactor = Math.max(0.14, 1.0 - (humidity / 112.0));
     const windFactor = 1.0 + Math.min(1.4, windSpeed * 0.012);
 
-    // Asphalt drying:
-    //  - Hot sunny breezy (+28°C, sun=0.9, hum=40%): ~0.0085/s -> ~2 min full dry
-    //  - Cool humid overcast (+6°C, sun=0.1, hum=88%): ~0.0008/s -> ~18-20 min full dry
-    //  - Freezing (-5°C): moisture freezes on surface instead of rapidly evaporating
     const asphaltDryRate = 0.0022 * tempFactor * sunFactor * humFactor * windFactor;
-    if (iceFreeze < 0.75) {
+    if (asphaltTemp > 0.0) {
       surfaceWetness = Math.max(0, surfaceWetness - asphaltDryRate * clampedDt);
     } else {
-      // Frozen moisture sublimates very slowly
-      surfaceWetness = Math.max(0, surfaceWetness - asphaltDryRate * 0.15 * clampedDt);
+      // Moisture sublimates slowly when frozen
+      surfaceWetness = Math.max(0, surfaceWetness - asphaltDryRate * 0.45 * clampedDt);
     }
 
-    // Soil / unpaved dirt / chernozem dries ~3.5x slower than exposed asphalt
     const soilDryRate = asphaltDryRate * 0.28;
     soilMoisture = Math.max(0.05, soilMoisture - soilDryRate * clampedDt);
   }
@@ -371,12 +405,13 @@ export function updateSurfaceHydrologyAndSnow(world: GameWorld, dt: number): voi
   world.snowCover = Math.max(0, Math.min(1, snowCover));
   world.roadSnowCover = Math.max(0, Math.min(1, roadSnowCover));
   world.slushLevel = Math.max(0, Math.min(1, slushLevel));
+  world.roadIceLevel = Math.max(0, Math.min(1, roadIceLevel));
   world.iceFreezeProgress = Math.max(0, Math.min(1, iceFreeze));
 }
 
 /**
  * Calculates continuous, smooth, atmospheric weather blending weights
- * combined with persistent surface hydrology (post-rain wetness, snowpack, slush, freeze progress).
+ * combined with persistent surface hydrology (wetness, snowpack, slush, real road ice).
  */
 export function getEffectiveWeatherWeights(
   world: Partial<GameWorld>,
@@ -387,7 +422,6 @@ export function getEffectiveWeatherWeights(
   const rawProgress = world.weatherTransition !== undefined ? world.weatherTransition : 1.0;
   const progress = Math.max(0, Math.min(1, rawProgress));
 
-  // Cubic smoothstep easing: smooth gradual acceleration and deceleration
   const t = progress * progress * (3 - 2 * progress);
 
   const currProf = getRawWeatherProfile(current, isFreezing);
@@ -407,7 +441,7 @@ export function getEffectiveWeatherWeights(
   const cloudShadowScale = prevProf.cloudShadowScale * wPrev + currProf.cloudShadowScale * wCurr;
   const rawWeatherGrip = prevProf.grip * wPrev + currProf.grip * wCurr;
 
-  // Persistent surface state (falls back cleanly when partial world objects are passed)
+  // Persistent surface state (falls back cleanly for partial world objects)
   const fallbackWinter = world.calendar?.season === 'winter' || world.season === 'winter';
   const surfaceWetness = typeof world.surfaceWetness === 'number'
     ? world.surfaceWetness
@@ -417,31 +451,33 @@ export function getEffectiveWeatherWeights(
     : surfaceWetness;
   const snowCover = typeof world.snowCover === 'number'
     ? world.snowCover
-    : (fallbackWinter ? 0.85 : 0);
+    : (fallbackWinter ? 0.78 : 0);
   const roadSnowCover = typeof world.roadSnowCover === 'number'
     ? world.roadSnowCover
-    : (fallbackWinter ? 0.45 : 0);
+    : (fallbackWinter ? (snow > 0.2 ? 0.28 : 0.06) : 0);
   const slushLevel = typeof world.slushLevel === 'number'
     ? world.slushLevel
     : 0;
+  const roadIceLevel = typeof world.roadIceLevel === 'number'
+    ? world.roadIceLevel
+    : ((isFreezing && (rain > 0.1 || drizzle > 0.2)) ? 0.65 : 0);
   const iceFreezeProgress = typeof world.iceFreezeProgress === 'number'
     ? world.iceFreezeProgress
     : (isFreezing ? 1.0 : 0.0);
 
-  // Physical surface grip combines active weather + persistent wetness + road snow + slush + black ice!
-  // 1. Residual post-rain asphalt wetness keeps grip reduced smoothly (e.g. 0.62 -> 1.0 as surfaceWetness dries)
-  const wetGrip = 1.0 - surfaceWetness * (isFreezing || iceFreezeProgress > 0.45 ? 0.72 : 0.36);
-  // 2. Accumulated snow on asphalt reduces grip progressively (light dusting ~0.78 -> compacted snow ~0.34)
-  const roadSnowGrip = 1.0 - Math.min(0.66, roadSnowCover * 0.78);
-  // 3. First-snow slush is treacherous (~0.45 at full slush)
-  const slushGrip = 1.0 - slushLevel * 0.52;
-  // 4. Black ice when wet surface freezes
-  const blackIceGrip = (surfaceWetness > 0.08 && iceFreezeProgress > 0.30)
-    ? (1.0 - Math.min(0.76, surfaceWetness * iceFreezeProgress * 0.92))
-    : 1.0;
+  // Realistic, single-pass asphalt grip factors (no double-multiplication!):
+  // 1. Liquid wet film (1.0 dry -> 0.72 soaked asphalt)
+  const wetGrip = 1.0 - surfaceWetness * 0.28;
+  // 2. Road snow: cold dry snow grips better (~0.58) than wet melting snow near 0°C (~0.44)
+  const snowPenaltyScale = isFreezing ? 0.42 : 0.56;
+  const roadSnowGrip = 1.0 - Math.min(0.60, roadSnowCover * snowPenaltyScale);
+  // 3. Wet slush (~0.54 at full slush)
+  const slushGrip = 1.0 - slushLevel * 0.46;
+  // 4. Actual black/glaze ice on asphalt ONLY (dry frosty air alone gives 1.0!)
+  const blackIceGrip = 1.0 - Math.min(0.76, roadIceLevel * 0.76);
 
   const persistentGrip = Math.min(wetGrip, roadSnowGrip, slushGrip, blackIceGrip);
-  const effectiveGrip = Math.max(0.18, Math.min(rawWeatherGrip, persistentGrip));
+  const effectiveGrip = Math.max(0.22, Math.min(rawWeatherGrip, persistentGrip));
 
   const isWetSurface =
     rain > 0.05 ||
@@ -467,6 +503,7 @@ export function getEffectiveWeatherWeights(
     snowCover,
     roadSnowCover,
     slushLevel,
+    roadIceLevel,
     iceFreezeProgress,
   };
 }

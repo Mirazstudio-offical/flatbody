@@ -283,7 +283,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
 
   // Derive real game time & astronomical calendar
   const calendar = world?.calendar || createInitialCalendarState(2026, 10, 8, typeof world?.timeHour === 'number' ? world.timeHour : 12);
-  const atmo = calculateClimateAtmosphere(calendar, world?.weather || 'clear');
+  const rawAtmo = calculateClimateAtmosphere(
+    calendar,
+    world?.weather || 'clear',
+    world?.previousWeather,
+    typeof world?.weatherTransition === 'number' ? world.weatherTransition : 1.0
+  );
+  const liveTemp = typeof world?.outsideTemp === 'number' && Number.isFinite(world.outsideTemp) ? world.outsideTemp : rawAtmo.temperature;
+  const liveHum = typeof world?.humidity === 'number' && Number.isFinite(world.humidity)
+    ? (world.humidity <= 1 ? Math.round(world.humidity * 100) : Math.round(world.humidity))
+    : rawAtmo.humidity;
+  const livePressMmHg = typeof world?.pressureMmHg === 'number' && Number.isFinite(world.pressureMmHg)
+    ? world.pressureMmHg
+    : rawAtmo.pressureMmHg;
+  const atmo = {
+    ...rawAtmo,
+    temperature: liveTemp,
+    humidity: liveHum,
+    pressureMmHg: livePressMmHg,
+    isFreezing: liveTemp <= 0,
+  };
 
   const getGameTimeStr = () => formatGameTime(calendar.timeHour);
   const [currentTimeStr, setCurrentTimeStr] = useState<string>(getGameTimeStr());
@@ -883,10 +902,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
       ? 'Штормовое предупреждение: сильный ветер и гроза'
       : world?.weather === 'blizzard'
       ? 'Метель: ухудшение видимости на дорогах'
+      : (atmo.isFreezing && (world?.weather === 'rain' || world?.weather === 'drizzle'))
+      ? 'Ледяной дождь: опасный гололёд на дорогах'
+      : (world?.roadIceLevel ?? 0) > 0.22
+      ? 'Гололедица на дорожном покрытии'
       : world?.weather === 'fog'
       ? 'Плотный туман на дорогах'
-      : (world?.iceFreezeProgress ?? 0) > 0.45
-      ? 'Гололедица на дорожном покрытии'
       : null;
 
   const activeWallpaper = PHONE_WALLPAPERS.find((w) => w.id === uiSettings.wallpaperId) || PHONE_WALLPAPERS[0];
