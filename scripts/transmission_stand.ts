@@ -7,7 +7,10 @@
  * driving by hand.
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
- *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, all (default)
+ *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, creep,
+ *     selector, hill, trailer, enginebrake, pulse, hydro, wall, atf, lever, all (default)
+ *   --check: run everything and exit with code 1 if the output differs from the golden file
+ *   --update: rewrite the golden file after an intentional change
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
  *
  * The powertrain is pinned (same engine, tune, tires) so only the gearbox
@@ -30,7 +33,8 @@ Math.random = () => {
   return rngState / 4294967296;
 };
 
-import type { CarType, GameWorld, InputState, RoadSegment, Vehicle } from '../src/types';
+import { readFileSync, writeFileSync } from 'node:fs';
+import type { Building, CarType, GameWorld, InputState, RoadSegment, Vehicle } from '../src/types';
 
 // The src modules import each other in a cycle (vehicleHelpers -> items ->
 // nodeBeamPhysics -> softbodyDamage -> vehicleHelpers), and softbodyDamage reads
@@ -39,7 +43,8 @@ import type { CarType, GameWorld, InputState, RoadSegment, Vehicle } from '../sr
 // polyfills above run before any src module touches localStorage.
 await import('../src/softbodyDamage');
 const { CAR_CONFIGS, createDefaultEngineState, createDefaultFuelSystem, PX_S_TO_SPEED_KMH } = await import('../src/vehicleHelpers');
-const { updateVehiclePhysics, getSurfaceTypeAt } = await import('../src/physics');
+const { selectLeverGear, updateVehiclePhysics, updateVehicleSystems, getSurfaceTypeAt } = await import('../src/physics');
+const { getTerrainSlope } = await import('../src/terrainElevation');
 const { applyPowertrain, getPowertrainPickByIds } = await import('../src/powertrainVariants');
 
 const DT = 1 / 60;
@@ -123,7 +128,7 @@ function emptyInput(): InputState {
   };
 }
 
-function spawn(world: GameWorld, transmissionId: string, speedKmh = 0, vehicleType: CarType = VEHICLE_TYPE): Vehicle {
+function spawn(world: GameWorld, transmissionId: string, speedKmh = 0, vehicleType: CarType = VEHICLE_TYPE, engineId = 'eng_16_16v'): Vehicle {
   const cfg = CAR_CONFIGS[vehicleType];
   const speedPx = speedKmh / PX_S_TO_SPEED_KMH;
   const veh = {
@@ -151,7 +156,7 @@ function spawn(world: GameWorld, transmissionId: string, speedKmh = 0, vehicleTy
   } as unknown as Vehicle;
 
   const pick = getPowertrainPickByIds({
-    engineId: 'eng_16_16v',
+    engineId,
     transmissionId,
     tuneId: 'tune_stock',
     tireSetId: 'tir_summer_city',
@@ -159,6 +164,11 @@ function spawn(world: GameWorld, transmissionId: string, speedKmh = 0, vehicleTy
   });
   if (!pick) throw new Error(`powertrain pick failed for ${transmissionId}`);
   applyPowertrain(veh, pick);
+  // A diesel engine on petrol would be judged as misfuelled by updateVehicleSystems
+  if (veh.fuelSystem && pick.engine.fuel === 'diesel') {
+    veh.fuelSystem.fuelType = 'diesel';
+    veh.fuelSystem.octaneNumber = 45;
+  }
 
   const eng = veh.engineState;
   if (!eng) throw new Error('engineState missing');
@@ -689,6 +699,275 @@ function scenarioSelector(): void {
   console.log(`MT5 neutral, throttle for 1.5 s: ${marks.join(', ')}`);
 }
 
+// ---------------------------------------------------------------------------
+// Helpers for the scenarios that need the thermal/damage tick or a wall.
+// ---------------------------------------------------------------------------
+function stepFull(world: GameWorld, veh: Vehicle, input: InputState): void {
+  updateVehiclePhysics(veh, input, world, world.buildings, [], DT);
+  updateVehicleSystems(veh, DT, world);
+}
+
+function throttleInput(on: boolean): InputState {
+  const input = emptyInput();
+  input.forward = on;
+  return input;
+}
+
+// A road and a car at an arbitrary world point, heading along +x or -x
+function spawnAt(x: number, y: number, angle: number, transmissionId: string, speedKmh = 0): { world: GameWorld; veh: Vehicle } {
+  const world = createMockWorld();
+  world.roads = world.roads.map((r, k) => ({ ...r, x1: x - 30000 + k * 2000, x2: x - 28000 + k * 2000, y1: y, y2: y }));
+  const veh = spawn(world, transmissionId, speedKmh);
+  veh.x = x;
+  veh.y = y;
+  veh.angle = angle;
+  veh.vx = veh.speed * Math.cos(angle);
+  veh.vy = veh.speed * Math.sin(angle);
+  return { world, veh };
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: the steepest terrain slope inside the world bounds (about 11% at x=8100, y=-4500), up and down, against flat ground.
+// ---------------------------------------------------------------------------
+const HILL = { x: 8100, y: -4500 };
+
+function scenarioHill(): void {
+  console.log('\n=== hill: real terrain slope vs flat ground, 10 s without pedals ===');
+  console.log('gearbox        | grade % | uphill moved px | downhill moved px | flat moved px');
+  const grade = getTerrainSlope(HILL.x, HILL.y).slopeX * 100;
+  for (const id of ['trn_at3_retro', 'trn_at5', 'trn_mt5_city']) {
+    const moved = [0, Math.PI].map((angle) => {
+      const { world, veh } = spawnAt(HILL.x, HILL.y, angle, id);
+      if (veh.engineState!.transmissionType === 'MANUAL') veh.engineState!.currentGear = 0;
+      for (let f = 0; f < 600; f++) step(world, veh, emptyInput());
+      return (veh.x - HILL.x) * Math.cos(angle);
+    });
+    const flat = createMockWorld();
+    const flatVeh = spawn(flat, id, 0);
+    if (flatVeh.engineState!.transmissionType === 'MANUAL') flatVeh.engineState!.currentGear = 0;
+    for (let f = 0; f < 600; f++) step(flat, flatVeh, emptyInput());
+    console.log(`${id.padEnd(14)} | ${fmt(grade, 1).padStart(7)} | ${fmt(moved[0]).padStart(15)} | ${fmt(moved[1]).padStart(17)} | ${fmt(flatVeh.x).padStart(13)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: tractor unit alone, with an empty and with a loaded semi-trailer.
+// ---------------------------------------------------------------------------
+function scenarioTrailer(): void {
+  console.log('\n=== trailer: truck_semi with trn_range_9_semi, full throttle 20 s from standstill ===');
+  console.log('load              | km/h 5/10/20 s      | final gear | engine  | clutch max C');
+  for (const c of [
+    { name: 'no trailer', trailer: false, cargo: 0 },
+    { name: 'empty trailer', trailer: true, cargo: 0 },
+    { name: 'trailer +20 t', trailer: true, cargo: 20000 },
+  ]) {
+    const world = createMockWorld();
+    const veh = spawn(world, 'trn_range_9_semi', 0, 'truck_semi', 'eng_yamz_238');
+    const eng = veh.engineState!;
+    if (c.trailer) {
+      const trailer = {
+        id: 'stand_trailer',
+        type: 'trailer_semi_flatbed',
+        x: -veh.length,
+        y: 0,
+        angle: 0,
+        speed: 0,
+        vx: 0,
+        vy: 0,
+        cargoMass: c.cargo,
+        trailerParkingBrakeEngaged: false,
+        towedById: veh.id,
+      } as unknown as Vehicle;
+      world.vehicles.push(trailer);
+      veh.trailerId = trailer.id;
+    }
+    const kmh: string[] = [];
+    let maxTemp = 0;
+    let inGear = 0;
+    for (let f = 1; f <= 1200; f++) {
+      const i = throttleInput(true);
+      inGear += DT;
+      const idle = eng.idleRPM ?? 650;
+      const redline = eng.redlineRPM ?? 2500;
+      const ready = eng.shiftCooldown! <= 0 && (eng.currentGear === 0 || eng.engineRPM > idle + (redline - idle) * 0.75 || inGear > 8);
+      if (ready) {
+        i.shiftUp = true;
+        inGear = 0;
+      }
+      step(world, veh, i);
+      maxTemp = Math.max(maxTemp, eng.clutchTemperature ?? 0);
+      if (f === 300 || f === 600 || f === 1200) kmh.push(fmt(snapshot(veh, 0).kmh));
+    }
+    console.log(
+      `${c.name.padEnd(17)} | ${kmh.join('/').padStart(19)} | ${String(eng.currentGear).padStart(10)} | ${(eng.engineRunning ? 'running' : 'STALLED').padEnd(7)} | ${fmt(maxTemp, 0).padStart(12)}`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: coasting without pedals. Engine braking is the gap to the neutral row.
+// ---------------------------------------------------------------------------
+function scenarioEngineBrake(): void {
+  console.log('\n=== enginebrake: coasting 5 s from 60 km/h, no pedals ===');
+  console.log('case            | km/h after 1/3/5 s | rpm at 1 s | gear at end');
+  const cases = [
+    { name: 'MT5 neutral', id: 'trn_mt5_city', gear: 0 },
+    { name: 'MT5 2nd', id: 'trn_mt5_city', gear: 2 },
+    { name: 'MT5 3rd', id: 'trn_mt5_city', gear: 3 },
+    { name: 'MT5 5th', id: 'trn_mt5_city', gear: 5 },
+    { name: 'AT5 D', id: 'trn_at5', gear: 4 },
+  ];
+  for (const c of cases) {
+    const world = createMockWorld();
+    const veh = spawn(world, c.id, 60);
+    veh.engineState!.currentGear = c.gear;
+    const kmh: string[] = [];
+    let rpm = 0;
+    for (let f = 1; f <= 300; f++) {
+      step(world, veh, emptyInput());
+      if (f === 60) rpm = veh.engineState!.engineRPM;
+      if (f === 60 || f === 180 || f === 300) kmh.push(fmt(snapshot(veh, 0).kmh));
+    }
+    console.log(`${c.name.padEnd(15)} | ${kmh.join('/').padStart(18)} | ${fmt(rpm, 0).padStart(10)} | ${String(veh.engineState!.currentGear).padStart(11)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: the game has no analog throttle, so "part throttle" is a tapped key.
+// ---------------------------------------------------------------------------
+function scenarioPulse(): void {
+  console.log('\n=== pulse: automatics, throttle tapped (share of each 0.5 s held), 20 s ===');
+  console.log('gearbox   | duty | km/h at 20 s | gear | shifts');
+  for (const id of ['trn_at5', 'trn_at8', 'trn_cvt_econ']) {
+    for (const duty of [0.3, 0.6]) {
+      const world = createMockWorld();
+      const veh = spawn(world, id, 0);
+      const eng = veh.engineState!;
+      let prev = eng.currentGear;
+      let shifts = 0;
+      for (let f = 0; f < 1200; f++) {
+        step(world, veh, throttleInput(f % 30 < duty * 30));
+        if (eng.currentGear !== prev) {
+          shifts++;
+          prev = eng.currentGear;
+        }
+      }
+      console.log(`${id.slice(4).padEnd(9)} | ${fmt(duty, 1).padStart(4)} | ${fmt(snapshot(veh, 0).kmh).padStart(12)} | ${String(eng.currentGear).padStart(4)} | ${String(shifts).padStart(6)}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: hydrostatic machinery must stay untouched by the clutch models.
+// ---------------------------------------------------------------------------
+function scenarioHydro(): void {
+  console.log('\n=== hydro: roller with trn_hydro_2r, throttle 6 s then released 3 s ===');
+  console.log('range | km/h 2/6 s | km/h 3 s after release | engine');
+  for (const gear of [1, 2]) {
+    const world = createMockWorld();
+    const veh = spawn(world, 'trn_hydro_2r', 0, 'roller_compact_sidewalk', 'eng_hydro_d244');
+    const eng = veh.engineState!;
+    eng.currentGear = gear;
+    const kmh: string[] = [];
+    for (let f = 1; f <= 540; f++) {
+      step(world, veh, throttleInput(f <= 360));
+      if (f === 120 || f === 360 || f === 540) kmh.push(fmt(snapshot(veh, 0).kmh));
+    }
+    console.log(`${String(eng.currentGear).padStart(5)} | ${`${kmh[0]}/${kmh[1]}`.padStart(10)} | ${kmh[2].padStart(22)} | ${eng.engineRunning ? 'running' : 'STALLED'}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: full throttle into a wall for 60 s with the thermal and damage tick.
+// ---------------------------------------------------------------------------
+function scenarioWall(): void {
+  console.log('\n=== wall: 1st gear or D, full throttle into a building for 60 s ===');
+  console.log('powertrain                 | moved px | max rpm | engine % | gearbox % | clutch C | wear % | ATF C | engine');
+  for (const [engineId, id] of [
+    ['eng_16_16v', 'trn_mt5_city'],
+    ['eng_16_16v', 'trn_at5'],
+    ['eng_44_v8_td', 'trn_mt5_city'],
+    ['eng_44_v8_td', 'trn_at5'],
+  ]) {
+    const world = createMockWorld();
+    const veh = spawn(world, id, 0, VEHICLE_TYPE, engineId);
+    const eng = veh.engineState!;
+    if (eng.transmissionType === 'MANUAL') eng.currentGear = 1;
+    world.buildings = [{ id: 'stand_wall', type: 'office', x: veh.length / 2 + 4, y: -200, width: 100, height: 400 } as unknown as Building];
+    let maxRpm = 0;
+    for (let f = 0; f < 3600; f++) {
+      stepFull(world, veh, throttleInput(true));
+      maxRpm = Math.max(maxRpm, eng.engineRPM);
+    }
+    console.log(
+      `${`${engineId} / ${id.slice(4)}`.padEnd(26)} | ${fmt(veh.x, 0).padStart(8)} | ${fmt(maxRpm, 0).padStart(7)} | ${fmt(eng.engineHealth, 0).padStart(8)} | ${fmt(eng.transmissionHealth, 0).padStart(9)} | ${fmt(eng.clutchTemperature ?? 0, 0).padStart(8)} | ${fmt(eng.clutchWear ?? 0, 0).padStart(6)} | ${fmt(eng.transmissionTemp ?? 0, 0).padStart(5)} | ${eng.engineRunning ? 'running' : 'STALLED'}`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: automatic fluid temperature over a long stall.
+// ---------------------------------------------------------------------------
+function scenarioAtf(): void {
+  console.log('\n=== atf: AT5 held still in D at full throttle, fluid temperature ===');
+  console.log('seconds | ATF C | gearbox %');
+  const world = createMockWorld();
+  const veh = spawn(world, 'trn_at5', 0);
+  const eng = veh.engineState!;
+  for (let f = 1; f <= 180 * 60; f++) {
+    stepFull(world, veh, throttleInput(true));
+    veh.x = 0;
+    veh.speed = 0;
+    veh.vx = 0;
+    veh.vy = 0;
+    if (f % (30 * 60) === 0) console.log(`${String(f / 60).padStart(7)} | ${fmt(eng.transmissionTemp ?? 0, 0).padStart(5)} | ${fmt(eng.transmissionHealth, 0).padStart(9)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: the touch lever picks a position directly, it must obey the keyboard rules.
+// ---------------------------------------------------------------------------
+function scenarioLever(): void {
+  console.log('\n=== lever: positions picked on the touch lever ===');
+  const start = (id: string, kmh: number): { world: GameWorld; veh: Vehicle } => {
+    const world = createMockWorld();
+    const veh = spawn(world, id, kmh);
+    return { world, veh };
+  };
+
+  const launch = start('trn_mt5_city', 0);
+  const eng = launch.veh.engineState!;
+  selectLeverGear(launch.veh, 1, false);
+  for (let f = 0; f < 60; f++) step(launch.world, launch.veh, emptyInput());
+  const waited = eng.engineRunning;
+  for (let f = 0; f < 180; f++) step(launch.world, launch.veh, throttleInput(true));
+  console.log(`MT5 1st, wait 1 s, go: running after wait ${waited ? 'yes' : 'NO'}, km/h after 3 s ${fmt(snapshot(launch.veh, 0).kmh)}`);
+
+  // As the game hands a car over: running, in 1st, nobody has touched the gearbox yet
+  const boarded = start('trn_mt5_city', 0);
+  const handedOver = createDefaultEngineState('sedan', true); // the state the game creates on boarding
+  boarded.veh.engineState!.currentGear = handedOver.currentGear;
+  boarded.veh.engineState!.clutchAssistHolding = handedOver.clutchAssistHolding;
+  for (let f = 0; f < 120; f++) step(boarded.world, boarded.veh, emptyInput());
+  console.log(`MT5 boarded in 1st, 2 s without pedals: running ${boarded.veh.engineState!.engineRunning ? 'yes' : 'NO'}`);
+
+  for (const c of [
+    { name: 'MT5 100 km/h N, pick 1st', id: 'trn_mt5_city', kmh: 100, gear: 0, mode: '', target: 1, brake: false },
+    { name: 'MT5 60 km/h N, pick R', id: 'trn_mt5_city', kmh: 60, gear: 0, mode: '', target: 'R', brake: false },
+    { name: 'AT5 P, pick D, no brake', id: 'trn_at5', kmh: 0, gear: 0, mode: 'P', target: 'D', brake: false },
+    { name: 'AT5 P, pick D, brake', id: 'trn_at5', kmh: 0, gear: 0, mode: 'P', target: 'D', brake: true },
+    { name: 'AT5 60 km/h D, pick P', id: 'trn_at5', kmh: 60, gear: 3, mode: 'D', target: 'P', brake: false },
+    { name: 'AT5 60 km/h N, pick R', id: 'trn_at5', kmh: 60, gear: 0, mode: 'N', target: 'R', brake: false },
+  ] as const) {
+    const { veh } = start(c.id, c.kmh);
+    const e = veh.engineState!;
+    e.currentGear = c.gear;
+    if (c.mode) e.autoGearMode = c.mode;
+    const ok = selectLeverGear(veh, c.target, c.brake);
+    console.log(`${c.name.padEnd(26)} -> ${ok ? 'accepted' : 'refused '} | gear ${String(e.currentGear).padStart(2)} | mode ${c.mode ? e.autoGearMode : '-'} | gearbox % ${fmt(e.transmissionHealth, 0)}`);
+  }
+}
+
 const SCENARIOS: Record<string, () => void> = {
   shiftpause: scenarioShiftPause,
   heavy: scenarioHeavy,
@@ -700,6 +979,14 @@ const SCENARIOS: Record<string, () => void> = {
   clutch: scenarioClutch,
   creep: scenarioCreep,
   selector: scenarioSelector,
+  hill: scenarioHill,
+  trailer: scenarioTrailer,
+  enginebrake: scenarioEngineBrake,
+  pulse: scenarioPulse,
+  hydro: scenarioHydro,
+  wall: scenarioWall,
+  atf: scenarioAtf,
+  lever: scenarioLever,
 };
 
 const argv = process.argv.slice(2);
@@ -708,10 +995,20 @@ if (argv[0] === 'trace') {
   process.exit(0);
 }
 
+const GOLDEN = new URL('./transmission_stand.golden.txt', import.meta.url);
+const check = argv.includes('--check');
+const update = argv.includes('--update');
+const printed: string[] = [];
+const print = console.log.bind(console);
+console.log = (line: string) => {
+  printed.push(line);
+  print(line);
+};
+
 const surface = getSurfaceTypeAt(createMockWorld(), 0, 0);
 console.log(`surface under the test vehicle: ${surface.type} (grip ${surface.grip}, extraDrag ${surface.extraDrag})`);
 
-const requested = argv;
+const requested = check || update ? [] : argv;
 const toRun = requested.length === 0 || requested.includes('all') ? Object.keys(SCENARIOS) : requested;
 for (const name of toRun) {
   const fn = SCENARIOS[name];
@@ -720,5 +1017,26 @@ for (const name of toRun) {
     process.exitCode = 1;
     continue;
   }
+  // Same random sequence whether a scenario runs alone or with the others
+  rngState = 123456789;
   fn();
+}
+
+const output = `${printed.join('\n')}\n`;
+if (update) {
+  writeFileSync(GOLDEN, output);
+  print('\ngolden file updated');
+} else if (check) {
+  const want = readFileSync(GOLDEN, 'utf8').split('\n');
+  const got = output.split('\n');
+  const diff: string[] = [];
+  for (let i = 0; i < Math.max(want.length, got.length); i++) {
+    if (want[i] !== got[i]) diff.push(`- ${want[i] ?? ''}\n+ ${got[i] ?? ''}`);
+  }
+  if (diff.length > 0) {
+    print(`\nDIFFERS from the golden file in ${diff.length} lines:\n${diff.join('\n')}`);
+    process.exitCode = 1;
+  } else {
+    print('\nmatches the golden file');
+  }
 }

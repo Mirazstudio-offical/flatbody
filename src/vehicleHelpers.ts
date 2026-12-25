@@ -129,6 +129,8 @@ export function createDefaultEngineState(
     transmissionType,
     autoGearMode: transmissionType === 'AUTO' ? (isParkedOnStreet ? 'P' : 'D') : undefined,
     currentGear: transmissionType === 'AUTO' ? (engineRunning ? 1 : 0) : (engineRunning ? 1 : 0),
+    // A running car is handed over in gear: the clutch assist keeps the pedal down until there is throttle
+    clutchAssistHolding: engineRunning,
     hasTransferCase,
     transferCaseMode: 'HIGH',
     tractorRange: type.startsWith('tractor_') ? 1 : undefined,
