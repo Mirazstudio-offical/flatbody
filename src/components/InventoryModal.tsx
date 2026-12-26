@@ -96,7 +96,8 @@ import { sound } from '../audio';
 import {
   formatRgbString,
   PHONE_COMPONENT_SLOTS,
-  derivePhoneSpecsFromAttributes
+  derivePhoneSpecsFromSlots,
+  getInstalledSlotCount
 } from '../phoneData';
 import {
   countDisposableTrashInList,
@@ -2891,17 +2892,19 @@ const InventoryModalContent: React.FC<{
                           </div>
                         )}
 
-                        {/* Unified Phone Attributes & Installed Hardware Components */}
+                        {/* Phone Chassis + Real Hardware Storage Slots */}
                         {selectedEntry.item.phoneAttributes ? (
                           (() => {
                             const pa = selectedEntry.item.phoneAttributes;
-                            const derived = derivePhoneSpecsFromAttributes(pa, selectedEntry.item.phoneSpecs);
+                            const slots = selectedEntry.item.hardwareSlots || {};
+                            const derived = derivePhoneSpecsFromSlots(pa, slots, selectedEntry.item.phoneState || selectedEntry.item.phoneSpecs);
                             const expectedSlotIds = pa.componentSlots && pa.componentSlots.length > 0
                               ? pa.componentSlots
                               : PHONE_COMPONENT_SLOTS.filter((s) => !(pa.chassisStyle === 'retro' && s.slot === 'camera')).map((s) => s.slot);
                             const orderedSlots = PHONE_COMPONENT_SLOTS.filter(
-                              (s) => expectedSlotIds.includes(s.slot) || pa.components.some((c) => c.slot === s.slot)
+                              (s) => expectedSlotIds.includes(s.slot) || Boolean(slots[s.slot])
                             );
+                            const installedCount = getInstalledSlotCount(slots);
                             const missingCount = derived.missingSlots?.length || 0;
 
                             const handleRemovePart = (slot: string, slotNameRu: string) => {
@@ -2913,7 +2916,6 @@ const InventoryModalContent: React.FC<{
                               }
                               const added = addItemToPlayer(player, res.removedItem, { skipHands: true });
                               if (!added) {
-                                // Roll back if player inventory is full
                                 installComponentInPhone(selectedEntry.item, res.removedItem, slot);
                                 addPlayerNotification(player, 'Недостаточно места в инвентаре', 'warning');
                                 return;
@@ -3012,7 +3014,7 @@ const InventoryModalContent: React.FC<{
                                     </div>
                                     <div className="inv-kv">
                                       <span className="inv-kv-k">Итого вес</span>
-                                      <span className="inv-kv-v mono" style={{ color: '#f0c264' }}>{derived.totalWeightGrams ?? pa.weightGrams} г</span>
+                                      <span className="inv-kv-v mono" style={{ color: '#f0c264' }}>{derived.totalWeightGrams ?? pa.chassisWeightGrams} г</span>
                                     </div>
                                     <div className="inv-kv">
                                       <span className="inv-kv-k">Габариты</span>
@@ -3042,7 +3044,7 @@ const InventoryModalContent: React.FC<{
                                   </div>
                                 </div>
 
-                                {/* Derived live device characteristics summary */}
+                                {/* Derived live device characteristics computed strictly from slot items */}
                                 <div className="inv-kv-grid inv-kv-g4">
                                   <div className="inv-kv">
                                     <span className="inv-kv-k">ОЗУ</span>
@@ -3072,109 +3074,147 @@ const InventoryModalContent: React.FC<{
 
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                                   <div className="inv-sec-row">
-                                    <span className="inv-grp-lbl">Слоты и комплектующие ({pa.components.length}/{orderedSlots.length})</span>
+                                    <span className="inv-grp-lbl">Слоты устройства ({installedCount}/{orderedSlots.length})</span>
                                     <span className="mono" style={{ fontSize: 10.5, color: missingCount > 0 ? '#d9745a' : '#9ac985' }}>
-                                      {missingCount > 0 ? `Не хватает: ${missingCount}` : 'Полная сборка'}
+                                      {missingCount > 0 ? `Пустых: ${missingCount}` : 'Все заняты'}
                                     </span>
                                   </div>
                                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                                     {orderedSlots.map((slotDef) => {
-                                      const comp = pa.components.find((c) => c.slot === slotDef.slot);
+                                      const slotItem = slots[slotDef.slot] || null;
                                       const compatibleInInv = player.inventory.some(
                                         (it) => it && isHardwareComponentItemId(it.itemId) && slotDef.allowedKinds.includes(it.itemId as any)
                                       );
-                                      if (!comp) {
+                                      if (!slotItem) {
                                         return (
                                           <div
                                             key={slotDef.slot}
                                             className="inv-kv"
-                                            style={{ gap: 4, padding: '6px 8px', borderColor: 'rgba(217, 116, 90, 0.35)' }}
+                                            style={{
+                                              flexDirection: 'row',
+                                              alignItems: 'center',
+                                              gap: 8,
+                                              padding: '6px 8px',
+                                              borderStyle: 'dashed',
+                                              borderColor: 'rgba(217, 116, 90, 0.42)'
+                                            }}
                                           >
-                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                                              <span style={{ fontSize: 11.5, fontWeight: 600, color: '#d9745a' }}>
-                                                {slotDef.slotNameRu}: пусто
+                                            <div
+                                              style={{
+                                                width: 34,
+                                                height: 34,
+                                                borderRadius: 6,
+                                                border: '1px dashed rgba(217,116,90,0.45)',
+                                                background: 'rgba(255,255,255,0.02)',
+                                                flexShrink: 0
+                                              }}
+                                            />
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 0 }}>
+                                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                                                <span style={{ fontSize: 11.5, fontWeight: 600, color: '#d9745a' }}>
+                                                  {slotDef.slotNameRu}: пусто
+                                                </span>
+                                                {compatibleInInv && !readOnlyForHostAuthority && (
+                                                  <button
+                                                    type="button"
+                                                    className="btn btn-p btn-sm"
+                                                    style={{ height: 22, padding: '0 8px', fontSize: 10 }}
+                                                    onClick={() => handleInstallPart(slotDef.slot, slotDef.allowedKinds, slotDef.slotNameRu)}
+                                                  >
+                                                    Вставить
+                                                  </button>
+                                                )}
+                                              </div>
+                                              <span style={{ fontSize: 10, color: '#9c978d' }}>
+                                                Совместимо: {slotDef.allowedKinds.join(' / ')}
                                               </span>
-                                              {compatibleInInv && !readOnlyForHostAuthority && (
-                                                <button
-                                                  type="button"
-                                                  className="btn btn-p btn-sm"
-                                                  style={{ height: 22, padding: '0 8px', fontSize: 10 }}
-                                                  onClick={() => handleInstallPart(slotDef.slot, slotDef.allowedKinds, slotDef.slotNameRu)}
-                                                >
-                                                  Установить
-                                                </button>
-                                              )}
                                             </div>
-                                            <span style={{ fontSize: 10, color: '#9c978d' }}>
-                                              Требуется: {slotDef.allowedKinds.join(' / ')}
-                                            </span>
                                           </div>
                                         );
                                       }
-                                      const ca = comp.attributes;
-                                      const cond = ca.conditionPct ?? 100;
+                                      const ca = slotItem.hardwareAttributes;
+                                      const cond = ca?.conditionPct ?? 100;
                                       return (
                                         <div
-                                          key={`${comp.slot}-${comp.itemId}`}
+                                          key={`${slotDef.slot}-${slotItem.id}`}
                                           className="inv-kv"
-                                          style={{ gap: 3, padding: '6px 8px' }}
+                                          style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: '6px 8px' }}
                                         >
-                                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, minWidth: 0 }}>
-                                            <span style={{ fontSize: 11.5, fontWeight: 700, color: '#f5f2eb', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                              {slotDef.slotNameRu}: {ca.brand} {ca.model}
-                                            </span>
-                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                                              {compatibleInInv && !readOnlyForHostAuthority && (
-                                                <button
-                                                  type="button"
-                                                  className="btn btn-sm"
-                                                  style={{ height: 20, padding: '0 6px', fontSize: 9.5 }}
-                                                  onClick={() => handleInstallPart(slotDef.slot, slotDef.allowedKinds, slotDef.slotNameRu)}
-                                                >
-                                                  Заменить
-                                                </button>
+                                          <div
+                                            style={{
+                                              width: 34,
+                                              height: 34,
+                                              borderRadius: 6,
+                                              border: '1px solid rgba(224,171,69,0.28)',
+                                              background: 'rgba(0,0,0,0.28)',
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              justifyContent: 'center',
+                                              flexShrink: 0
+                                            }}
+                                          >
+                                            <ItemIconCanvas itemId={slotItem.itemId} item={slotItem} size={28} />
+                                          </div>
+                                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2.5, flex: 1, minWidth: 0 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, minWidth: 0 }}>
+                                              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#f5f2eb', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                {slotDef.slotNameRu}: {ca ? `${ca.brand} ${ca.model}` : slotItem.nameRu}
+                                              </span>
+                                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                                                {compatibleInInv && !readOnlyForHostAuthority && (
+                                                  <button
+                                                    type="button"
+                                                    className="btn btn-sm"
+                                                    style={{ height: 20, padding: '0 6px', fontSize: 9.5 }}
+                                                    onClick={() => handleInstallPart(slotDef.slot, slotDef.allowedKinds, slotDef.slotNameRu)}
+                                                  >
+                                                    Заменить
+                                                  </button>
+                                                )}
+                                                {!readOnlyForHostAuthority && (
+                                                  <button
+                                                    type="button"
+                                                    className="btn btn-sm"
+                                                    style={{ height: 20, padding: '0 6px', fontSize: 9.5 }}
+                                                    onClick={() => handleRemovePart(slotDef.slot, slotDef.slotNameRu)}
+                                                  >
+                                                    Извлечь
+                                                  </button>
+                                                )}
+                                              </div>
+                                            </div>
+                                            {ca && (
+                                              <div className="mono" style={{ fontSize: 10.5, color: '#f0c264' }}>
+                                                {ca.specsSummaryRu}
+                                              </div>
+                                            )}
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 10, color: '#b8b3a8' }}>
+                                              <span className="mono">{slotItem.itemId}</span>
+                                              <span>·</span>
+                                              <span className="mono">Сост. {cond}%</span>
+                                              <span>·</span>
+                                              <span className="mono">{ca ? ca.weightGrams : Math.round((slotItem.weight || 0) * 1000)} г</span>
+                                              {ca?.powerDrawWatts !== undefined && (
+                                                <>
+                                                  <span>·</span>
+                                                  <span className="mono">{ca.powerDrawWatts} Вт</span>
+                                                </>
                                               )}
-                                              {!readOnlyForHostAuthority && (
-                                                <button
-                                                  type="button"
-                                                  className="btn btn-sm"
-                                                  style={{ height: 20, padding: '0 6px', fontSize: 9.5 }}
-                                                  onClick={() => handleRemovePart(slotDef.slot, slotDef.slotNameRu)}
-                                                >
-                                                  Снять
-                                                </button>
+                                              {ca?.pinCount !== undefined && (
+                                                <>
+                                                  <span>·</span>
+                                                  <span className="mono">{ca.pinCount} pin</span>
+                                                </>
                                               )}
                                             </div>
-                                          </div>
-                                          <div className="mono" style={{ fontSize: 10.5, color: '#f0c264' }}>
-                                            {ca.specsSummaryRu}
-                                          </div>
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 10, color: '#b8b3a8' }}>
-                                            <span className="mono">{comp.itemId}</span>
-                                            <span>·</span>
-                                            <span className="mono">Сост. {cond}%</span>
-                                            <span>·</span>
-                                            <span className="mono">{ca.weightGrams} г</span>
-                                            {ca.powerDrawWatts !== undefined && (
-                                              <>
-                                                <span>·</span>
-                                                <span className="mono">{ca.powerDrawWatts} Вт</span>
-                                              </>
-                                            )}
-                                            {ca.pinCount !== undefined && (
-                                              <>
-                                                <span>·</span>
-                                                <span className="mono">{ca.pinCount} pin</span>
-                                              </>
+                                            {ca?.materials && ca.materials.length > 0 && (
+                                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 8px', fontSize: 9.5, color: '#8f8b81' }}>
+                                                {ca.materials.map((m, mi) => (
+                                                  <span key={mi}>{m.nameRu}: {m.percent}% ({m.grams} г)</span>
+                                                ))}
+                                              </div>
                                             )}
                                           </div>
-                                          {ca.materials && ca.materials.length > 0 && (
-                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 8px', fontSize: 9.5, color: '#8f8b81' }}>
-                                              {ca.materials.map((m, mi) => (
-                                                <span key={mi}>{m.nameRu}: {m.percent}% ({m.grams} г)</span>
-                                              ))}
-                                            </div>
-                                          )}
                                         </div>
                                       );
                                     })}

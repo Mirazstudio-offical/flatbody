@@ -16821,11 +16821,13 @@ export class GameRenderer {
       !p.isInVehicle &&
       (p.phoneFlashlightOn ||
         p.flashlightOn ||
+        p.leftHandItem?.phoneState?.flashlightOn ||
         p.leftHandItem?.phoneSpecs?.flashlightOn ||
+        p.rightHandItem?.phoneState?.flashlightOn ||
         p.rightHandItem?.phoneSpecs?.flashlightOn ||
         (p.leftHandItem?.itemId === 'flashlight' && (p.leftHandItem as any).isOn) ||
         (p.rightHandItem?.itemId === 'flashlight' && (p.rightHandItem as any).isOn) ||
-        p.inventory?.some(it => it && (it.phoneSpecs?.flashlightOn || (it.itemId === 'flashlight' && (it as any).isOn))))
+        p.inventory?.some(it => it && (it.phoneState?.flashlightOn || it.phoneSpecs?.flashlightOn || (it.itemId === 'flashlight' && (it as any).isOn))))
     );
 
     const calSeason = world.calendar?.season ?? world.season;

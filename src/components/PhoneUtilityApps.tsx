@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import type { GameCalendarState, GameWorld, InventoryItem, PhoneSpecs, Player } from '../types';
 import type { PhoneNoteEntry, PhonePhotoEntry, PhoneUiSettings } from '../saveStorage';
-import { PHONE_WALLPAPERS, formatRgbString } from '../phoneData';
+import { PHONE_WALLPAPERS, PHONE_COMPONENT_SLOTS, formatRgbString } from '../phoneData';
 import { formatGameDate, formatGameTime, getRussianSeasonName, getRussianWeatherDescription, describeRoadCondition } from '../calendarSystem';
 import { getNewYearHudHint } from '../newYearSystem';
 import { sound } from '../audio';
@@ -1116,65 +1116,74 @@ export const PhoneSettingsApp: React.FC<{
             </div>
           </div>
 
-          {item.phoneAttributes && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowHardware((v) => !v)}
-                className="ph-panel clickable"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}
-              >
-                <span style={{ fontSize: 12.5, fontWeight: 600, color: '#e0ab45' }}>
-                  Корпус и комплектующие ({item.phoneAttributes.components.length})
-                </span>
-                {showHardware ? <ChevronUp width={16} height={16} color="#e0ab45" /> : <ChevronDown width={16} height={16} color="#e0ab45" />}
-              </button>
+          {item.phoneAttributes && (() => {
+            const slotEntries = PHONE_COMPONENT_SLOTS
+              .map((sd) => ({ slotDef: sd, slotItem: item.hardwareSlots?.[sd.slot] || null }))
+              .filter((e): e is { slotDef: (typeof PHONE_COMPONENT_SLOTS)[number]; slotItem: InventoryItem } => Boolean(e.slotItem));
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowHardware((v) => !v)}
+                  className="ph-panel clickable"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}
+                >
+                  <span style={{ fontSize: 12.5, fontWeight: 600, color: '#e0ab45' }}>
+                    Корпус и слоты ({slotEntries.length})
+                  </span>
+                  {showHardware ? <ChevronUp width={16} height={16} color="#e0ab45" /> : <ChevronDown width={16} height={16} color="#e0ab45" />}
+                </button>
 
-              {showHardware && (
-                <div className="ph-list">
-                  <div className="ph-row">
-                    <span className="ph-mut" style={{ fontSize: 11.5 }}>Вес корпуса / деталей</span>
-                    <span className="ph-num-clean" style={{ fontSize: 11, color: '#cfcbc1' }}>
-                      {specs.chassisWeightGrams ?? 0} + {specs.componentsWeightGrams ?? 0} = {specs.totalWeightGrams ?? item.phoneAttributes.weightGrams} г
-                    </span>
-                  </div>
-                  <div className="ph-row">
-                    <span className="ph-mut" style={{ fontSize: 11.5 }}>Суммарное потребление</span>
-                    <span className="ph-num-clean" style={{ fontSize: 11, color: '#f0c264' }}>
-                      {specs.totalPowerDrawWatts ?? 0} Вт
-                    </span>
-                  </div>
-                  <div className="ph-row">
-                    <span className="ph-mut" style={{ fontSize: 11.5 }}>Оттенок</span>
-                    <span className="ph-num-clean" style={{ fontSize: 11, color: '#cfcbc1' }}>
-                      {formatRgbString(item.phoneAttributes.colorRgb)}
-                    </span>
-                  </div>
-                  {item.phoneAttributes.components.map((comp) => (
-                    <div key={`${comp.slot}-${comp.itemId}`} className="ph-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 2 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                        <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
-                          {comp.slotNameRu}: {comp.attributes.brand} {comp.attributes.model}
-                        </span>
-                        <span className="ph-num-clean" style={{ fontSize: 10.5, color: '#9ac985', flexShrink: 0 }}>
-                          {comp.attributes.conditionPct ?? 100}%
-                        </span>
-                      </div>
-                      <div className="ph-mut" style={{ fontSize: 11 }}>{comp.attributes.specsSummaryRu}</div>
-                      <div className="ph-mut ph-num-clean" style={{ fontSize: 10 }}>
-                        {comp.attributes.weightGrams} г{comp.attributes.powerDrawWatts !== undefined ? ` · ${comp.attributes.powerDrawWatts} Вт` : ''}{comp.attributes.pinCount !== undefined ? ` · ${comp.attributes.pinCount} pin` : ''}
-                      </div>
-                      {comp.attributes.materials && comp.attributes.materials.length > 0 && (
-                        <div className="ph-mut" style={{ fontSize: 9.5 }}>
-                          {comp.attributes.materials.map((m) => `${m.nameRu} ${m.percent}% (${m.grams} г)`).join(' · ')}
-                        </div>
-                      )}
+                {showHardware && (
+                  <div className="ph-list">
+                    <div className="ph-row">
+                      <span className="ph-mut" style={{ fontSize: 11.5 }}>Вес корпуса / деталей</span>
+                      <span className="ph-num-clean" style={{ fontSize: 11, color: '#cfcbc1' }}>
+                        {specs.chassisWeightGrams ?? 0} + {specs.componentsWeightGrams ?? 0} = {specs.totalWeightGrams ?? item.phoneAttributes.chassisWeightGrams} г
+                      </span>
                     </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+                    <div className="ph-row">
+                      <span className="ph-mut" style={{ fontSize: 11.5 }}>Суммарное потребление</span>
+                      <span className="ph-num-clean" style={{ fontSize: 11, color: '#f0c264' }}>
+                        {specs.totalPowerDrawWatts ?? 0} Вт
+                      </span>
+                    </div>
+                    <div className="ph-row">
+                      <span className="ph-mut" style={{ fontSize: 11.5 }}>Оттенок</span>
+                      <span className="ph-num-clean" style={{ fontSize: 11, color: '#cfcbc1' }}>
+                        {formatRgbString(item.phoneAttributes.colorRgb)}
+                      </span>
+                    </div>
+                    {slotEntries.map(({ slotDef, slotItem }) => {
+                      const ha = slotItem.hardwareAttributes;
+                      if (!ha) return null;
+                      return (
+                        <div key={`${slotDef.slot}-${slotItem.itemId}`} className="ph-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 2 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                            <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
+                              {slotDef.slotNameRu}: {ha.brand} {ha.model}
+                            </span>
+                            <span className="ph-num-clean" style={{ fontSize: 10.5, color: '#9ac985', flexShrink: 0 }}>
+                              {ha.conditionPct ?? 100}%
+                            </span>
+                          </div>
+                          <div className="ph-mut" style={{ fontSize: 11 }}>{ha.specsSummaryRu}</div>
+                          <div className="ph-mut ph-num-clean" style={{ fontSize: 10 }}>
+                            {ha.weightGrams} г{ha.powerDrawWatts !== undefined ? ` · ${ha.powerDrawWatts} Вт` : ''}{ha.pinCount !== undefined ? ` · ${ha.pinCount} pin` : ''}
+                          </div>
+                          {ha.materials && ha.materials.length > 0 && (
+                            <div className="ph-mut" style={{ fontSize: 9.5 }}>
+                              {ha.materials.map((m) => `${m.nameRu} ${m.percent}% (${m.grams} г)`).join(' · ')}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       )}
     </div>

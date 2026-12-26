@@ -58,6 +58,8 @@ import {
   createChocolate,
   createPelmen,
   normalizeItemAttributes,
+  createHardwareComponent,
+  syncPhoneItemComputedProps
 } from '../items';
 import {
   LIQUID_REGISTRY,
@@ -76,7 +78,8 @@ import {
   PHONE_COMPONENT_SLOTS,
   getDefaultHardwareAttributes,
   syncHardwareComponentAttributes,
-  derivePhoneSpecsFromAttributes
+  derivePhoneSpecsFromSlots,
+  getInstalledSlotCount
 } from '../phoneData';
 import {
   ROLLING_PIN_PRESETS,
@@ -1026,46 +1029,37 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
         );
       })()}
 
-      {/* 3. PHONE (CHASSIS + INSTALLED COMPONENTS) */}
+      {/* 3. PHONE (CHASSIS + REAL HARDWARE SLOTS) */}
       {hasPhone && item.phoneAttributes && (() => {
         const pa = item.phoneAttributes;
-        const ps = derivePhoneSpecsFromAttributes(pa, item.phoneSpecs);
+        const slots = item.hardwareSlots || {};
+        const ps = derivePhoneSpecsFromSlots(pa, slots, item.phoneState || item.phoneSpecs);
+        const installedCount = getInstalledSlotCount(slots);
         const updateCompMetric = (slot: string, patch: Record<string, any>) => {
           commit(draft => {
-            if (!draft.phoneAttributes) return;
-            const comps = [...(draft.phoneAttributes.components || [])];
-            const idx = comps.findIndex(c => c.slot === slot);
-            if (idx < 0) return;
-            const target = {
-              ...comps[idx],
-              attributes: syncHardwareComponentAttributes({
-                ...comps[idx].attributes,
-                metrics: { ...(comps[idx].attributes.metrics || {}), ...patch }
-              })
-            };
-            comps[idx] = target;
-            applyPhoneAttributesToItem(draft, { components: comps });
+            if (!draft.hardwareSlots) return;
+            const slotItem = draft.hardwareSlots[slot];
+            if (!slotItem) return;
+            const hw = slotItem.hardwareAttributes;
+            if (!hw) return;
+            applyHardwareAttributesToItem(slotItem, {
+              metrics: { ...(hw.metrics || {}), ...patch }
+            });
+            syncPhoneItemComputedProps(draft);
           });
         };
         const toggleSlot = (slot: string) => {
           commit(draft => {
-            if (!draft.phoneAttributes) return;
-            const comps = [...(draft.phoneAttributes.components || [])];
-            const idx = comps.findIndex(c => c.slot === slot);
-            if (idx >= 0) {
-              comps.splice(idx, 1);
+            if (!draft.hardwareSlots) draft.hardwareSlots = {};
+            if (draft.hardwareSlots[slot]) {
+              draft.hardwareSlots[slot] = null;
             } else {
               const slotDef = PHONE_COMPONENT_SLOTS.find(s => s.slot === slot);
               if (!slotDef) return;
               const kind = slotDef.allowedKinds[0];
-              comps.push({
-                slot: slotDef.slot,
-                slotNameRu: slotDef.slotNameRu,
-                itemId: kind,
-                attributes: getDefaultHardwareAttributes(kind)
-              });
+              draft.hardwareSlots[slot] = createHardwareComponent(kind, getDefaultHardwareAttributes(kind));
             }
-            applyPhoneAttributesToItem(draft, { components: comps });
+            syncPhoneItemComputedProps(draft);
           });
         };
         return (
@@ -1088,8 +1082,9 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
                   if (!tpl) return;
                   commit(draft => {
                     draft.phoneAttributes = undefined;
+                    draft.hardwareSlots = undefined;
                     draft.phoneSpecs = undefined;
-                    applyPhoneAttributesToItem(draft, {}, modelId);
+                    applyPhoneAttributesToItem(draft, {}, modelId, { resetSlots: true });
                   });
                 }}
               >
@@ -1155,7 +1150,7 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
               unit="%"
               onChange={val =>
                 commit(draft => {
-                  if (draft.phoneSpecs) draft.phoneSpecs.batteryLevelPct = val;
+                  draft.phoneState = { ...(draft.phoneState || {}), batteryLevelPct: val };
                 })
               }
             />
@@ -1249,10 +1244,10 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
             </div>
 
             <div className="cat-ed-field">
-              <span className="cat-ed-lbl">Слоты корпуса ({pa.components.length} шт. · итого {ps.totalWeightGrams ?? pa.weightGrams} г)</span>
+              <span className="cat-ed-lbl">Слоты корпуса ({installedCount} шт. · итого {ps.totalWeightGrams ?? pa.chassisWeightGrams} г)</span>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                 {PHONE_COMPONENT_SLOTS.map(slotDef => {
-                  const installed = pa.components.some(c => c.slot === slotDef.slot);
+                  const installed = Boolean(slots[slotDef.slot]);
                   return (
                     <button
                       key={slotDef.slot}

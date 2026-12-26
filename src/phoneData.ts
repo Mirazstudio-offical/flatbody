@@ -8,6 +8,8 @@ import {
   HardwareMaterialPart,
   HardwareComponentMetrics,
   InstalledHardwareComponent,
+  InventoryItem,
+  PhoneRuntimeState,
   RgbColor
 } from './types';
 
@@ -1992,25 +1994,40 @@ export function buildChassisMaterials(model: PhoneModelTemplate, chassisWeightGr
   return scaleMaterialsToWeight(parts, Math.max(10, chassisWeightGrams));
 }
 
+export function getDefaultChassisWeightGrams(model: PhoneModelTemplate): number {
+  const defaultComps = buildPhoneComponentsForModel(model);
+  const compWeight = defaultComps.reduce((acc, c) => acc + (Number(c.attributes.weightGrams) || 0), 0);
+  return Math.max(15, Math.round(model.weightGrams - compWeight));
+}
+
+export function getDefaultChassisVolumeL(model: PhoneModelTemplate): number {
+  const defaultComps = buildPhoneComponentsForModel(model);
+  const compVol = defaultComps.reduce((acc, c) => acc + (Number(c.attributes.volumeL) || 0), 0);
+  return Math.max(0.02, Number((model.volumeL - compVol).toFixed(3)));
+}
+
 export function ensurePhoneChassisAttributes(attrs: PhoneAttributes): PhoneAttributes {
   const model = PHONE_MODELS[attrs.modelId] || PHONE_MODELS.aura_pro;
   const isRetro = attrs.chassisStyle === 'retro' || model.chassisStyle === 'retro';
-  const compWeight = (attrs.components || []).reduce((acc, c) => {
-    syncHardwareComponentAttributes(c.attributes);
-    return acc + (Number(c.attributes.weightGrams) || 0);
-  }, 0);
+  // Clean any legacy fields that might come from old saved JSON
+  const raw = attrs as unknown as Record<string, unknown>;
+  const legacyWeight = typeof raw.weightGrams === 'number' ? raw.weightGrams : undefined;
+  const legacyVolume = typeof raw.volumeL === 'number' ? raw.volumeL : undefined;
 
   if (attrs.chassisWeightGrams === undefined || !Number.isFinite(attrs.chassisWeightGrams)) {
-    attrs.chassisWeightGrams = Math.max(15, Math.round((attrs.weightGrams || model.weightGrams) - compWeight));
+    attrs.chassisWeightGrams = legacyWeight !== undefined
+      ? Math.max(15, Math.round(legacyWeight * 0.35))
+      : getDefaultChassisWeightGrams(model);
   }
   if (!attrs.chassisMaterials || attrs.chassisMaterials.length === 0) {
     attrs.chassisMaterials = buildChassisMaterials(model, attrs.chassisWeightGrams);
   } else {
     attrs.chassisMaterials = scaleMaterialsToWeight(attrs.chassisMaterials, attrs.chassisWeightGrams);
   }
-  if (attrs.chassisVolumeL === undefined) {
-    const compVol = (attrs.components || []).reduce((acc, c) => acc + (Number(c.attributes.volumeL) || 0), 0);
-    attrs.chassisVolumeL = Math.max(0.02, Number(((attrs.volumeL || model.volumeL) - compVol).toFixed(3)));
+  if (attrs.chassisVolumeL === undefined || !Number.isFinite(attrs.chassisVolumeL)) {
+    attrs.chassisVolumeL = legacyVolume !== undefined
+      ? Math.max(0.02, Number((legacyVolume * 0.35).toFixed(3)))
+      : getDefaultChassisVolumeL(model);
   }
   if (!attrs.componentSlots || attrs.componentSlots.length === 0) {
     attrs.componentSlots = PHONE_COMPONENT_SLOTS
@@ -2018,20 +2035,11 @@ export function ensurePhoneChassisAttributes(attrs: PhoneAttributes): PhoneAttri
       .map((s) => s.slot);
   }
 
-  // Real chassis + installed components weight and volume
-  attrs.weightGrams = Math.max(1, Math.round(attrs.chassisWeightGrams + compWeight));
-  const compVol = (attrs.components || []).reduce((acc, c) => acc + (Number(c.attributes.volumeL) || 0), 0);
-  attrs.volumeL = Math.max(0.05, Number((attrs.chassisVolumeL + compVol).toFixed(3)));
-
-  // OS follows motherboard if installed
-  const mbComp = (attrs.components || []).find((c) => c.slot === 'motherboard');
-  if (mbComp?.attributes.metrics?.osName) {
-    attrs.osName = mbComp.attributes.metrics.osName;
-    attrs.osVersion = mbComp.attributes.metrics.osVersion || attrs.osVersion;
-  } else if (!mbComp) {
-    attrs.osName = 'Без ОС (нет платы)';
-    attrs.osVersion = '—';
-  }
+  delete raw.weightGrams;
+  delete raw.volumeL;
+  delete raw.osName;
+  delete raw.osVersion;
+  delete raw.components;
   return attrs;
 }
 
@@ -2046,25 +2054,29 @@ export function buildPhoneAttributes(
 
   const colorHex = overrides?.colorHex || colorPreset.colorHex;
   const colorRgb = overrides?.colorRgb ? { ...overrides.colorRgb } : hexToRgb(colorHex);
-  const components = overrides?.components
-    ? overrides.components.map((c) => ({
-        ...c,
-        attributes: syncHardwareComponentAttributes({
-          ...c.attributes,
-          colorRgb: c.attributes.colorRgb ? { ...c.attributes.colorRgb } : hexToRgb(c.attributes.colorHex),
-          specs: { ...(c.attributes.specs || {}) },
-          materials: c.attributes.materials ? c.attributes.materials.map((m) => ({ ...m })) : undefined,
-          metrics: c.attributes.metrics ? { ...c.attributes.metrics } : undefined
-        })
-      }))
-    : buildPhoneComponentsForModel(model);
+  const chassisStyle = overrides?.chassisStyle || model.chassisStyle;
+  const isRetro = chassisStyle === 'retro' || model.chassisStyle === 'retro';
+  const chassisWeightGrams = overrides?.chassisWeightGrams !== undefined && Number.isFinite(overrides.chassisWeightGrams)
+    ? Math.max(15, Math.round(overrides.chassisWeightGrams))
+    : getDefaultChassisWeightGrams(model);
+  const chassisVolumeL = overrides?.chassisVolumeL !== undefined && Number.isFinite(overrides.chassisVolumeL)
+    ? Math.max(0.02, Number(overrides.chassisVolumeL.toFixed(3)))
+    : getDefaultChassisVolumeL(model);
+  const chassisMaterials = overrides?.chassisMaterials && overrides.chassisMaterials.length > 0
+    ? scaleMaterialsToWeight(overrides.chassisMaterials.map((m) => ({ ...m })), chassisWeightGrams)
+    : buildChassisMaterials(model, chassisWeightGrams);
+  const componentSlots = overrides?.componentSlots && overrides.componentSlots.length > 0
+    ? [...overrides.componentSlots]
+    : PHONE_COMPONENT_SLOTS
+        .filter((s) => !(isRetro && s.slot === 'camera'))
+        .map((s) => s.slot);
 
-  const attrs: PhoneAttributes = {
+  return {
     brand: overrides?.brand || model.brand,
     seriesName: overrides?.seriesName || model.seriesName,
     modelName: overrides?.modelName || model.modelName,
     modelId: model.modelId,
-    chassisStyle: overrides?.chassisStyle || model.chassisStyle,
+    chassisStyle,
     colorHex,
     colorRgb,
     colorNameRu: overrides?.colorNameRu || colorPreset.colorNameRu,
@@ -2073,68 +2085,143 @@ export function buildPhoneAttributes(
     materialRu: overrides?.materialRu || model.materialRu,
     formFactorRu: overrides?.formFactorRu || model.formFactorRu,
     dimensionsRu: overrides?.dimensionsRu || model.dimensionsRu,
-    weightGrams: overrides?.weightGrams ?? model.weightGrams,
-    chassisWeightGrams: overrides?.chassisWeightGrams,
-    volumeL: overrides?.volumeL ?? model.volumeL,
-    chassisVolumeL: overrides?.chassisVolumeL,
-    chassisMaterials: overrides?.chassisMaterials ? overrides.chassisMaterials.map((m) => ({ ...m })) : undefined,
-    componentSlots: overrides?.componentSlots ? [...overrides.componentSlots] : undefined,
-    ingressProtectionRu: overrides?.ingressProtectionRu ?? model.ingressProtectionRu,
-    osName: overrides?.osName || model.osName,
-    osVersion: overrides?.osVersion || model.osVersion,
-    components
+    chassisWeightGrams,
+    chassisVolumeL,
+    chassisMaterials,
+    componentSlots,
+    ingressProtectionRu: overrides?.ingressProtectionRu ?? model.ingressProtectionRu
   };
-  return ensurePhoneChassisAttributes(attrs);
 }
 
-export function derivePhoneSpecsFromAttributes(
-  attrs: PhoneAttributes,
-  existing?: Partial<PhoneSpecs>
-): PhoneSpecs {
-  const comps = attrs.components || [];
-  const compBySlot = (slot: string) => comps.find((c) => c.slot === slot);
-  const dispComp = compBySlot('display');
-  const cpuComp = compBySlot('cpu');
-  const ramComp = compBySlot('ram');
-  const storageComp = compBySlot('storage');
-  const batComp = compBySlot('battery');
-  const mbComp = compBySlot('motherboard');
-  const camComp = compBySlot('camera');
-  const modemComp = compBySlot('modem');
-  const speakerComp = compBySlot('speaker');
-  const portComp = compBySlot('charging_port');
+/**
+ * Returns default hardware slot specifications for a phone model template.
+ * Used by item factory (`src/items.ts`) to instantiate real InventoryItems in `phone.hardwareSlots`.
+ */
+export function getDefaultPhoneSlotSpecs(presetOrModelId: string = 'aura_pro'): InstalledHardwareComponent[] {
+  const legacyRef = LEGACY_PHONE_PRESETS[presetOrModelId];
+  const modelId = legacyRef?.modelId || (PHONE_MODELS[presetOrModelId] ? presetOrModelId : 'aura_pro');
+  const model = PHONE_MODELS[modelId] || PHONE_MODELS.aura_pro;
+  return buildPhoneComponentsForModel(model);
+}
 
-  const isRetro = attrs.chassisStyle === 'retro';
-  const expectedSlots = attrs.componentSlots && attrs.componentSlots.length > 0
-    ? attrs.componentSlots
+/** Counts installed real hardware items in a phone's storage slots. */
+export function getInstalledSlotCount(slots?: Record<string, InventoryItem | null> | null): number {
+  if (!slots) return 0;
+  let count = 0;
+  for (const val of Object.values(slots)) {
+    if (val) count += 1;
+  }
+  return count;
+}
+
+/** Returns chassis + occupied slot item weights and volumes (in grams / liters). */
+export function getPhoneTotalsFromSlots(
+  chassis: PhoneAttributes,
+  slots?: Record<string, InventoryItem | null> | null
+): {
+  chassisWeightGrams: number;
+  componentsWeightGrams: number;
+  totalWeightGrams: number;
+  chassisVolumeL: number;
+  componentsVolumeL: number;
+  totalVolumeL: number;
+  totalPowerDrawWatts: number;
+} {
+  const chassisWeightGrams = Math.max(0, Math.round(chassis.chassisWeightGrams || 0));
+  const chassisVolumeL = Math.max(0, Number(chassis.chassisVolumeL || 0));
+  let componentsWeightGrams = 0;
+  let componentsVolumeL = 0;
+  let totalPowerDrawWatts = 0;
+
+  if (slots) {
+    for (const [slotKey, slotItem] of Object.entries(slots)) {
+      if (!slotItem) continue;
+      const hw = slotItem.hardwareAttributes;
+      const itemWGrams = hw?.weightGrams ?? Math.round((slotItem.weight || 0) * 1000);
+      const itemVolL = hw?.volumeL ?? (slotItem.volume || 0);
+      componentsWeightGrams += Math.max(0, Number(itemWGrams) || 0);
+      componentsVolumeL += Math.max(0, Number(itemVolL) || 0);
+      if (slotKey !== 'battery' && slotKey !== 'charging_port') {
+        totalPowerDrawWatts += Number(hw?.powerDrawWatts) || 0;
+      }
+    }
+  }
+
+  const roundedCompWeight = Math.round(componentsWeightGrams);
+  return {
+    chassisWeightGrams,
+    componentsWeightGrams: roundedCompWeight,
+    totalWeightGrams: Math.max(1, chassisWeightGrams + roundedCompWeight),
+    chassisVolumeL,
+    componentsVolumeL: Number(componentsVolumeL.toFixed(3)),
+    totalVolumeL: Math.max(0.02, Number((chassisVolumeL + componentsVolumeL).toFixed(3))),
+    totalPowerDrawWatts: Math.round(totalPowerDrawWatts * 10) / 10
+  };
+}
+
+/**
+ * Computes ALL device characteristics purely from the physical chassis attributes
+ * and the real InventoryItems currently placed inside `hardwareSlots`.
+ * No fake defaults are invented for empty slots.
+ */
+export function derivePhoneSpecsFromSlots(
+  chassis: PhoneAttributes,
+  slots?: Record<string, InventoryItem | null> | null,
+  state?: PhoneRuntimeState | Partial<PhoneSpecs> | null
+): PhoneSpecs {
+  const slotItem = (slot: string): InventoryItem | null => (slots && slots[slot]) || null;
+  const hwOf = (slot: string): HardwareComponentAttributes | undefined => {
+    const it = slotItem(slot);
+    if (!it) return undefined;
+    if (it.hardwareAttributes) return it.hardwareAttributes;
+    if (HARDWARE_COMPONENT_KINDS.includes(it.itemId as HardwareComponentKind)) {
+      return getDefaultHardwareAttributes(it.itemId as HardwareComponentKind);
+    }
+    return undefined;
+  };
+
+  const dispHw = hwOf('display');
+  const cpuHw = hwOf('cpu');
+  const ramHw = hwOf('ram');
+  const storHw = hwOf('storage');
+  const batHw = hwOf('battery');
+  const mbHw = hwOf('motherboard');
+  const camHw = hwOf('camera');
+  const modemHw = hwOf('modem');
+  const speakerHw = hwOf('speaker');
+  const portHw = hwOf('charging_port');
+
+  const isRetro = chassis.chassisStyle === 'retro';
+  const expectedSlots = chassis.componentSlots && chassis.componentSlots.length > 0
+    ? chassis.componentSlots
     : PHONE_COMPONENT_SLOTS.filter((s) => !(isRetro && s.slot === 'camera')).map((s) => s.slot);
-  const missingSlots = expectedSlots.filter((slot) => !compBySlot(slot));
+  const missingSlots = expectedSlots.filter((slot) => !slotItem(slot));
 
   // CPU
-  const cpuM = cpuComp?.attributes.metrics;
-  const cpuModel = cpuComp
-    ? (cpuComp.attributes.specs?.['Модель'] as string) || cpuComp.attributes.model || cpuComp.attributes.nameRu
+  const cpuM = cpuHw?.metrics;
+  const cpuModel = cpuHw
+    ? (cpuHw.specs?.['Модель'] as string) || cpuHw.model || cpuHw.nameRu
     : 'Не установлен';
-  const cpuFrequencyGhz = cpuComp ? Number(cpuM?.frequencyGhz ?? parseNumberSafe(cpuComp.attributes.specs?.['Частота'], 0)) : 0;
-  const cpuCores = cpuComp ? Math.round(cpuM?.cores ?? parseNumberSafe(cpuComp.attributes.specs?.['Ядра'], 0)) : 0;
-  const cpuProcessNm = cpuComp ? cpuM?.processNm : undefined;
-  const cpuTdpWatts = cpuComp ? (cpuM?.tdpWatts ?? cpuComp.attributes.powerDrawWatts) : 0;
+  const cpuFrequencyGhz = cpuHw ? Number(cpuM?.frequencyGhz ?? parseNumberSafe(cpuHw.specs?.['Частота'], 0)) : 0;
+  const cpuCores = cpuHw ? Math.round(cpuM?.cores ?? parseNumberSafe(cpuHw.specs?.['Ядра'], 0)) : 0;
+  const cpuProcessNm = cpuHw ? cpuM?.processNm : undefined;
+  const cpuTdpWatts = cpuHw ? (cpuM?.tdpWatts ?? cpuHw.powerDrawWatts) : 0;
 
   // RAM
-  const ramM = ramComp?.attributes.metrics;
-  const ramGb = ramComp
-    ? Number(ramM?.capacityGb ?? (String(ramComp.attributes.specs?.['Объём'] ?? '').includes('МБ')
-        ? (parseNumberSafe(ramComp.attributes.specs?.['Объём'], 0) / 1024).toFixed(3)
-        : parseNumberSafe(ramComp.attributes.specs?.['Объём'], 0)))
+  const ramM = ramHw?.metrics;
+  const ramGb = ramHw
+    ? Number(ramM?.capacityGb ?? (String(ramHw.specs?.['Объём'] ?? '').includes('МБ')
+        ? (parseNumberSafe(ramHw.specs?.['Объём'], 0) / 1024).toFixed(3)
+        : parseNumberSafe(ramHw.specs?.['Объём'], 0)))
     : 0;
   const ramUsedGb = ramGb > 0
-    ? Math.min(ramGb, existing?.ramUsedGb && existing.ramUsedGb > 0 ? existing.ramUsedGb : Math.round(ramGb * 0.35 * 10) / 10)
+    ? Math.min(ramGb, state?.ramUsedGb && state.ramUsedGb > 0 ? state.ramUsedGb : Math.round(ramGb * 0.35 * 10) / 10)
     : 0;
 
   // Storage (SSD or HDD)
-  const storM = storageComp?.attributes.metrics;
-  const rawStorStr = String(storageComp?.attributes.specs?.['Объём'] ?? '');
-  const storageGb = storageComp
+  const storM = storHw?.metrics;
+  const rawStorStr = String(storHw?.specs?.['Объём'] ?? '');
+  const storageGb = storHw
     ? Number(storM?.capacityGb ?? (rawStorStr.includes('ТБ')
         ? Math.round(parseNumberSafe(rawStorStr, 0) * 1024)
         : rawStorStr.includes('МБ')
@@ -2142,66 +2229,59 @@ export function derivePhoneSpecsFromAttributes(
         : parseNumberSafe(rawStorStr, 0)))
     : 0;
   const storageUsedGb = storageGb > 0
-    ? Math.min(storageGb, existing?.storageUsedGb && existing.storageUsedGb > 0 ? existing.storageUsedGb : Math.round(storageGb * 0.18 * 10) / 10)
+    ? Math.min(storageGb, state?.storageUsedGb && state.storageUsedGb > 0 ? state.storageUsedGb : Math.round(storageGb * 0.18 * 10) / 10)
     : 0;
 
   // Battery & Charging Port
-  const batM = batComp?.attributes.metrics;
-  const portM = portComp?.attributes.metrics;
-  const batteryCapacityMah = batComp ? Math.round(batM?.capacityMah ?? parseNumberSafe(batComp.attributes.specs?.['Ёмкость'], 0)) : 0;
-  const batteryHealthPct = batComp ? Math.max(0, Math.min(100, Math.round(batM?.healthPct ?? batComp.attributes.conditionPct ?? 100))) : 0;
+  const batM = batHw?.metrics;
+  const portM = portHw?.metrics;
+  const batteryCapacityMah = batHw ? Math.round(batM?.capacityMah ?? parseNumberSafe(batHw.specs?.['Ёмкость'], 0)) : 0;
+  const batteryHealthPct = batHw ? Math.max(0, Math.min(100, Math.round(batM?.healthPct ?? batHw.conditionPct ?? 100))) : 0;
   const batteryEffectiveMah = Math.round((batteryCapacityMah * batteryHealthPct) / 100);
-  const batteryEnergyWh = batComp ? (batM?.energyWh ?? Number(((batteryCapacityMah * (batM?.voltageV ?? 3.85)) / 1000).toFixed(1))) : 0;
-  const maxChargingWatts = batComp && portComp
+  const batteryEnergyWh = batHw ? (batM?.energyWh ?? Number(((batteryCapacityMah * (batM?.voltageV ?? 3.85)) / 1000).toFixed(1))) : 0;
+  const maxChargingWatts = batHw && portHw
     ? Math.min(batM?.maxChargeWatts ?? 35, portM?.maxChargeWatts ?? 35)
-    : batComp
+    : batHw
     ? (batM?.maxChargeWatts ?? 0)
     : 0;
 
   // Display
-  const dispM = dispComp?.attributes.metrics;
-  const screenSizeInches = dispComp ? Number(dispM?.diagonalInches ?? parseNumberSafe(dispComp.attributes.specs?.['Диагональ'], 0)) : 0;
-  const refreshRateHz = dispComp ? Math.round(dispM?.refreshRateHz ?? parseNumberSafe(dispComp.attributes.specs?.['Частота'], 0)) : 0;
-  const displayResolution = dispComp && dispM?.resolutionW && dispM?.resolutionH
+  const dispM = dispHw?.metrics;
+  const screenSizeInches = dispHw ? Number(dispM?.diagonalInches ?? parseNumberSafe(dispHw.specs?.['Диагональ'], 0)) : 0;
+  const refreshRateHz = dispHw ? Math.round(dispM?.refreshRateHz ?? parseNumberSafe(dispHw.specs?.['Частота'], 0)) : 0;
+  const displayResolution = dispHw && dispM?.resolutionW && dispM?.resolutionH
     ? `${dispM.resolutionW} × ${dispM.resolutionH}`
-    : (dispComp?.attributes.specs?.['Разрешение'] ? String(dispComp.attributes.specs['Разрешение']) : undefined);
+    : (dispHw?.specs?.['Разрешение'] ? String(dispHw.specs['Разрешение']) : undefined);
 
   // Camera
-  const camM = camComp?.attributes.metrics;
-  const cameraMegaPixels = camComp ? Math.round(camM?.mainMegapixels ?? parseNumberSafe(camComp.attributes.specs?.['Основной сенсор'], 0)) : 0;
-  const cameraSpecs = camComp ? camComp.attributes.specsSummaryRu : 'Нет модуля камеры';
-  const opticalZoomX = camComp ? (camM?.opticalZoomX ?? 1) : 0;
+  const camM = camHw?.metrics;
+  const cameraMegaPixels = camHw ? Math.round(camM?.mainMegapixels ?? parseNumberSafe(camHw.specs?.['Основной сенсор'], 0)) : 0;
+  const cameraSpecs = camHw ? camHw.specsSummaryRu : 'Нет модуля камеры';
+  const opticalZoomX = camHw ? (camM?.opticalZoomX ?? 1) : 0;
 
   // Modem
-  const modM = modemComp?.attributes.metrics;
-  const networkType: '5G' | 'LTE' | '4G' | 'No SIM' = modemComp ? (modM?.networkType || '4G') : 'No SIM';
+  const modM = modemHw?.metrics;
+  const networkType: '5G' | 'LTE' | '4G' | 'No SIM' = modemHw ? (modM?.networkType || '4G') : 'No SIM';
 
   // Motherboard / OS
-  const mbM = mbComp?.attributes.metrics;
-  const osName = mbComp ? (mbM?.osName || attrs.osName || 'FlatOS') : 'Нет платы';
-  const osVersion = mbComp ? (mbM?.osVersion || attrs.osVersion || '—') : '—';
+  const mbM = mbHw?.metrics;
+  const osName = mbHw ? (mbM?.osName || 'FlatOS') : 'Нет платы';
+  const osVersion = mbHw ? (mbM?.osVersion || '—') : '—';
 
   // Speaker
-  const spkM = speakerComp?.attributes.metrics;
+  const spkM = speakerHw?.metrics;
 
-  // Weights & total power draw
-  const componentsWeightGrams = Math.round(comps.reduce((acc, c) => acc + (Number(c.attributes.weightGrams) || 0), 0));
-  const chassisWeightGrams = Math.round(attrs.chassisWeightGrams ?? Math.max(0, (attrs.weightGrams || 0) - componentsWeightGrams));
-  const totalWeightGrams = chassisWeightGrams + componentsWeightGrams;
-  const totalPowerDrawWatts = Math.round(
-    comps
-      .filter((c) => c.slot !== 'battery' && c.slot !== 'charging_port')
-      .reduce((acc, c) => acc + (Number(c.attributes.powerDrawWatts) || 0), 0) * 10
-  ) / 10;
+  // Weights & total power draw computed directly from chassis + slot items
+  const totals = getPhoneTotalsFromSlots(chassis, slots);
 
   return {
-    modelId: attrs.modelId,
-    modelName: attrs.modelName,
-    seriesName: attrs.seriesName,
-    brand: attrs.brand,
-    colorNameRu: attrs.colorNameRu,
-    colorHex: attrs.colorHex,
-    accentHex: attrs.accentHex,
+    modelId: chassis.modelId,
+    modelName: chassis.modelName,
+    seriesName: chassis.seriesName,
+    brand: chassis.brand,
+    colorNameRu: chassis.colorNameRu,
+    colorHex: chassis.colorHex,
+    accentHex: chassis.accentHex,
     storageGb,
     storageUsedGb,
     cpuModel,
@@ -2210,34 +2290,34 @@ export function derivePhoneSpecsFromAttributes(
     ramGb,
     ramUsedGb,
     batteryCapacityMah,
-    batteryLevelPct: batComp ? (existing?.batteryLevelPct ?? 88) : 0,
-    isPoweredOn: Boolean(dispComp && cpuComp && ramComp && mbComp && batComp) && (existing?.isPoweredOn ?? true),
-    flashlightOn: batComp ? (existing?.flashlightOn ?? false) : false,
-    wallpaperId: existing?.wallpaperId ?? 'wallpaper_flatbody',
+    batteryLevelPct: batHw ? (state?.batteryLevelPct ?? 88) : 0,
+    isPoweredOn: Boolean(dispHw && cpuHw && ramHw && mbHw && batHw) && (state?.isPoweredOn ?? true),
+    flashlightOn: batHw ? (state?.flashlightOn ?? false) : false,
+    wallpaperId: state?.wallpaperId ?? 'wallpaper_flatbody',
     osName,
     osVersion,
     screenSizeInches,
-    screenSize: dispComp && screenSizeInches > 0 ? `${screenSizeInches}"` : 'Нет экрана',
+    screenSize: dispHw && screenSizeInches > 0 ? `${screenSizeInches}"` : 'Нет экрана',
     refreshRateHz,
     cameraMegaPixels,
     cameraSpecs,
     networkType,
-    signalStrength: modemComp ? (existing?.signalStrength ?? 4) : 0,
-    airplaneMode: existing?.airplaneMode ?? false,
-    wifiConnected: modemComp ? (existing?.wifiConnected ?? true) : false,
-    bluetoothConnected: modemComp ? (existing?.bluetoothConnected ?? true) : false,
-    notes: existing?.notes ?? [],
-    unreadSmsCount: existing?.unreadSmsCount ?? 0,
-    hasDisplay: Boolean(dispComp),
-    hasCpu: Boolean(cpuComp),
-    hasRam: Boolean(ramComp),
-    hasStorage: Boolean(storageComp),
-    hasBattery: Boolean(batComp),
-    hasMotherboard: Boolean(mbComp),
-    hasCamera: Boolean(camComp),
-    hasModem: Boolean(modemComp),
-    hasSpeaker: Boolean(speakerComp),
-    hasChargingPort: Boolean(portComp),
+    signalStrength: modemHw ? (state?.signalStrength ?? 4) : 0,
+    airplaneMode: state?.airplaneMode ?? false,
+    wifiConnected: modemHw ? (state?.wifiConnected ?? true) : false,
+    bluetoothConnected: modemHw ? (state?.bluetoothConnected ?? true) : false,
+    notes: state?.notes ?? [],
+    unreadSmsCount: state?.unreadSmsCount ?? 0,
+    hasDisplay: Boolean(dispHw),
+    hasCpu: Boolean(cpuHw),
+    hasRam: Boolean(ramHw),
+    hasStorage: Boolean(storHw),
+    hasBattery: Boolean(batHw),
+    hasMotherboard: Boolean(mbHw),
+    hasCamera: Boolean(camHw),
+    hasModem: Boolean(modemHw),
+    hasSpeaker: Boolean(speakerHw),
+    hasChargingPort: Boolean(portHw),
     missingSlots,
     opticalZoomX,
     maxChargingWatts,
@@ -2246,28 +2326,75 @@ export function derivePhoneSpecsFromAttributes(
     batteryEnergyWh,
     cpuProcessNm,
     cpuTdpWatts,
-    ramType: ramComp ? (ramM?.memoryType || undefined) : undefined,
-    ramSpeedMhz: ramComp ? ramM?.speedMhz : undefined,
-    storageType: storageComp ? (storM?.memoryType || undefined) : undefined,
-    storageReadMbps: storageComp ? storM?.readSpeedMbps : undefined,
-    storageWriteMbps: storageComp ? storM?.writeSpeedMbps : undefined,
-    displayPanelType: dispComp ? dispM?.panelType : undefined,
+    ramType: ramHw ? (ramM?.memoryType || undefined) : undefined,
+    ramSpeedMhz: ramHw ? ramM?.speedMhz : undefined,
+    storageType: storHw ? (storM?.memoryType || undefined) : undefined,
+    storageReadMbps: storHw ? storM?.readSpeedMbps : undefined,
+    storageWriteMbps: storHw ? storM?.writeSpeedMbps : undefined,
+    displayPanelType: dispHw ? dispM?.panelType : undefined,
     displayResolution,
-    displayBrightnessNits: dispComp ? dispM?.brightnessNits : undefined,
-    wifiStandard: modemComp ? modM?.wifiStandard : undefined,
-    bluetoothVersion: modemComp ? modM?.bluetoothVersion : undefined,
-    speakerWatts: speakerComp ? spkM?.powerWatts : 0,
-    speakerChannels: speakerComp ? spkM?.speakerChannels : 0,
-    totalWeightGrams,
-    chassisWeightGrams,
-    componentsWeightGrams,
-    totalPowerDrawWatts
+    displayBrightnessNits: dispHw ? dispM?.brightnessNits : undefined,
+    wifiStandard: modemHw ? modM?.wifiStandard : undefined,
+    bluetoothVersion: modemHw ? modM?.bluetoothVersion : undefined,
+    speakerWatts: speakerHw ? spkM?.powerWatts : 0,
+    speakerChannels: speakerHw ? spkM?.speakerChannels : 0,
+    totalWeightGrams: totals.totalWeightGrams,
+    chassisWeightGrams: totals.chassisWeightGrams,
+    componentsWeightGrams: totals.componentsWeightGrams,
+    totalPowerDrawWatts: totals.totalPowerDrawWatts
   };
 }
 
+/**
+ * Primary helper: compute PhoneSpecs live from any phone InventoryItem.
+ */
+export function getPhoneSpecsForItem(item: {
+  itemId: string;
+  phoneAttributes?: PhoneAttributes;
+  hardwareSlots?: Record<string, InventoryItem | null>;
+  phoneState?: PhoneRuntimeState;
+  phoneSpecs?: PhoneSpecs;
+}): PhoneSpecs {
+  if (item.phoneAttributes) {
+    return derivePhoneSpecsFromSlots(
+      item.phoneAttributes,
+      item.hardwareSlots,
+      item.phoneState || item.phoneSpecs
+    );
+  }
+  if (item.phoneSpecs) {
+    return item.phoneSpecs;
+  }
+  return getPhoneSpecsForItemId(item.itemId);
+}
+
+/**
+ * Convenience helper for model templates / previews where no InventoryItem exists yet.
+ */
 export function getPhoneSpecsForItemId(itemId: string): PhoneSpecs {
   const attrs = buildPhoneAttributes(itemId);
-  return derivePhoneSpecsFromAttributes(attrs);
+  const slotDefs = getDefaultPhoneSlotSpecs(itemId);
+  const virtualSlots: Record<string, InventoryItem | null> = {};
+  for (const s of slotDefs) {
+    virtualSlots[s.slot] = {
+      id: `virtual_${s.slot}`,
+      itemId: s.itemId,
+      name: s.attributes.nameRu,
+      nameRu: s.attributes.nameRu,
+      category: 'electronics',
+      count: 1,
+      maxStack: 1,
+      icon: '',
+      description: s.attributes.specsSummaryRu,
+      descriptionRu: s.attributes.specsSummaryRu,
+      effects: {},
+      weight: Number(((s.attributes.weightGrams || 0) / 1000).toFixed(4)),
+      volume: s.attributes.volumeL,
+      usable: false,
+      hardwareAttributes: s.attributes
+    };
+  }
+  return derivePhoneSpecsFromSlots(attrs, virtualSlots);
 }
 
 export interface PhoneContact {

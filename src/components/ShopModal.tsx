@@ -56,7 +56,7 @@ import {
 } from '../items';
 import { InventoryItem, GameWorld, MapShopCatalogEntry, ShopCatalogOverrideConfig } from '../types';
 import { SHAPE_NAMES_RU, LIQUID_REGISTRY, LiquidId, isFluidStorageDryForm } from '../liquidSystem';
-import { formatRgbString } from '../phoneData';
+import { formatRgbString, PHONE_COMPONENT_SLOTS, getPhoneSpecsForItem } from '../phoneData';
 import { ModalShell, Tabs, Seg, TabItem } from './gameUi';
 
 const shopPreviewCache: Record<string, InventoryItem> = {};
@@ -3380,6 +3380,10 @@ export const ShopModal: React.FC<ShopModalProps> = (props) => {
                       const pa = preview.phoneAttributes;
                       const ha = preview.hardwareAttributes;
                       if (pa) {
+                        const ps = getPhoneSpecsForItem(preview);
+                        const occupiedSlots = PHONE_COMPONENT_SLOTS
+                          .map((sd) => ({ slotDef: sd, slotItem: preview.hardwareSlots?.[sd.slot] || null }))
+                          .filter((e): e is { slotDef: (typeof PHONE_COMPONENT_SLOTS)[number]; slotItem: InventoryItem } => Boolean(e.slotItem));
                         return (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
                             <div className="gu-kv-grid gu-g2 gu-kv-compact">
@@ -3409,30 +3413,30 @@ export const ShopModal: React.FC<ShopModalProps> = (props) => {
                               </div>
                               <div className="gu-kv">
                                 <span className="gu-kv-k">Вес / Объём</span>
-                                <span className="gu-kv-v gu-num">{pa.weightGrams} г · {pa.volumeL} л</span>
+                                <span className="gu-kv-v gu-num">{ps.totalWeightGrams ?? pa.chassisWeightGrams} г · {preview.volume} л</span>
                               </div>
                               <div className="gu-kv">
                                 <span className="gu-kv-k">ОС</span>
-                                <span className="gu-kv-v">{pa.osName} {pa.osVersion}</span>
+                                <span className="gu-kv-v">{ps.osName} {ps.osVersion}</span>
                               </div>
                               <div className="gu-kv">
                                 <span className="gu-kv-k">Защита</span>
                                 <span className="gu-kv-v">{pa.ingressProtectionRu || 'Базовая'}</span>
                               </div>
                             </div>
-                            {pa.components.length > 0 && (
+                            {occupiedSlots.length > 0 && (
                               <div className="gu-kv" style={{ gap: 3 }}>
-                                <span className="gu-kv-k">Комплектующие ({pa.components.length})</span>
+                                <span className="gu-kv-k">Слоты ({occupiedSlots.length})</span>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2.5, marginTop: 2 }}>
-                                  {pa.components.slice(0, 6).map((c) => (
-                                    <div key={`${c.slot}-${c.itemId}`} style={{ fontSize: 10.5, lineHeight: 1.3, color: 'var(--gu-ink-soft)' }}>
-                                      <strong style={{ color: '#fff' }}>{c.slotNameRu}:</strong> {c.attributes.brand} {c.attributes.model}{' '}
-                                      <span className="gu-num" style={{ color: '#e0ab45', fontSize: 9.5 }}>[{c.itemId}]</span>
+                                  {occupiedSlots.slice(0, 6).map(({ slotDef, slotItem }) => (
+                                    <div key={`${slotDef.slot}-${slotItem.itemId}`} style={{ fontSize: 10.5, lineHeight: 1.3, color: 'var(--gu-ink-soft)' }}>
+                                      <strong style={{ color: '#fff' }}>{slotDef.slotNameRu}:</strong> {slotItem.hardwareAttributes?.brand} {slotItem.hardwareAttributes?.model}{' '}
+                                      <span className="gu-num" style={{ color: '#e0ab45', fontSize: 9.5 }}>[{slotItem.itemId}]</span>
                                     </div>
                                   ))}
-                                  {pa.components.length > 6 && (
+                                  {occupiedSlots.length > 6 && (
                                     <div style={{ fontSize: 10, color: 'var(--gu-mut)' }}>
-                                      И ещё {pa.components.length - 6} модулей внутри
+                                      И ещё {occupiedSlots.length - 6} модулей внутри
                                     </div>
                                   )}
                                 </div>
