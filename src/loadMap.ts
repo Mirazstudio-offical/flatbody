@@ -121,6 +121,34 @@ export function sanitizeWorldVehicles(world: GameWorld): GameWorld {
   return world;
 }
 
+/**
+ * Renderer and physics treat a straight road marked horizontal/vertical as an axis-aligned strip
+ * running from (x1,y1) towards a larger x (or y). Editor-drawn roads break both assumptions:
+ * a tilted road must go through the polyline path, a reversed one needs its ends swapped.
+ */
+function normalizeStraightRoadGeometry(road: any): void {
+  if (road.isRoundabout) return;
+  const dx = road.x2 - road.x1;
+  const dy = road.y2 - road.y1;
+  const horizontal = road.direction === 'horizontal';
+  const vertical = road.direction === 'vertical';
+
+  if ((horizontal && Math.abs(dy) <= 10) || (vertical && Math.abs(dx) <= 10)) {
+    if ((horizontal && dx < 0) || (vertical && dy < 0)) {
+      [road.x1, road.x2] = [road.x2, road.x1];
+      [road.y1, road.y2] = [road.y2, road.y1];
+    }
+    return;
+  }
+
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 80));
+  road.curvePoints = Array.from({ length: steps + 1 }, (_, i) => ({
+    x: road.x1 + (dx * i) / steps,
+    y: road.y1 + (dy * i) / steps,
+  }));
+  road.direction = 'curved';
+}
+
 export function normalizeWorld(parsed: any): GameWorld {
   let pedestrians = Array.isArray(parsed.pedestrians) ? parsed.pedestrians : [];
   pedestrians = pedestrians.filter((p: any) => p && typeof p.x === 'number' && p.x > 0 && typeof p.y === 'number' && p.y > 0);
@@ -164,6 +192,7 @@ export function normalizeWorld(parsed: any): GameWorld {
           else if (Math.abs(road.x2 - road.x1) < 10) road.direction = 'vertical';
           else road.direction = 'diagonal';
         }
+        normalizeStraightRoadGeometry(road);
         road._minX = Math.min(road.x1, road.x2);
         road._maxX = Math.max(road.x1, road.x2);
         road._minY = Math.min(road.y1, road.y2);

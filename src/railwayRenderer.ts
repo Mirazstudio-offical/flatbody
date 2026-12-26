@@ -1005,33 +1005,6 @@ export class RailwayRenderer {
         for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
         ctx.stroke();
 
-        // Support poles along curve every ~70 units
-        for (let i = 3; i < pts.length - 2; i += 7) {
-          const pt = pts[i];
-          const pPrev = pts[i - 1];
-          const pNext = pts[i + 1];
-          const cdx = pNext.x - pPrev.x;
-          const cdy = pNext.y - pPrev.y;
-          const clen = Math.hypot(cdx, cdy) || 1;
-          const nx = -cdy / clen;
-          const ny = cdx / clen;
-          const mastSide = (i % 2 === 0 ? 1 : -1);
-          const mastDist = 19 * mastSide;
-
-          ctx.fillStyle = '#64748b';
-          ctx.fillRect(pt.x + nx * mastDist - 1.5, pt.y + ny * mastDist - 1.5, 3, 3);
-
-          ctx.strokeStyle = '#475569';
-          ctx.lineWidth = 0.9;
-          ctx.beginPath();
-          ctx.moveTo(pt.x + nx * mastDist, pt.y + ny * mastDist);
-          ctx.lineTo(pt.x, pt.y);
-          ctx.stroke();
-
-          ctx.fillStyle = '#0891b2';
-          ctx.fillRect(pt.x + nx * 1 - 0.9, pt.y + ny * 1 - 0.9, 1.8, 1.8);
-        }
-
         ctx.restore();
         continue;
       }
@@ -1073,30 +1046,83 @@ export class RailwayRenderer {
       ctx.lineTo(len, 0);
       ctx.stroke();
 
-      // Catenary Poles / Masts with cantilever arms
-      for (let mx = 30; mx < len - 20; mx += span) {
-        const mastSide = Math.floor(mx / span) % 2 === 0 ? -1 : 1;
-        const mastY = mastSide * this.getNormBallast(track) * 0.55;
-
-        // Concrete mast base
-        ctx.fillStyle = '#64748b';
-        ctx.fillRect(mx - 1.5, mastY - 1.5, 3.0, 3.0);
-
-        // Cantilever horizontal support bracket (консоль опоры)
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 1.0;
-        ctx.beginPath();
-        ctx.moveTo(mx, mastY);
-        ctx.lineTo(mx, 0);
-        ctx.stroke();
-
-        // Ceramic suspension insulator (гирлянда изоляторов)
-        ctx.fillStyle = '#0891b2'; // Turquoise polymer insulator
-        ctx.fillRect(mx - 1.0, -mastSide * 1.2, 2.0, 1.6);
-      }
-
       ctx.restore();
     }
+
+    this.renderCatenaryMasts(ctx, world, minX, minY, maxX, maxY);
+  }
+
+  private static mastCache: {
+    props: GameWorld['props'];
+    count: number;
+    masts: { x: number; y: number; arms: { x: number; y: number }[] }[];
+  } | null = null;
+
+  /** Masts stand where the map puts `catenary_pole` props; each reaches to every electrified track nearby. */
+  private static renderCatenaryMasts(
+    ctx: CanvasRenderingContext2D,
+    world: GameWorld,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
+  ): void {
+    let cache = this.mastCache;
+    if (!cache || cache.props !== world.props || cache.count !== world.props.length) {
+      const tracks = (world.railwayTracks || []).filter(t => t.isElectrified);
+      const masts = world.props
+        .filter(p => p.type === 'catenary_pole')
+        .map(p => {
+          const arms: { x: number; y: number }[] = [];
+          for (const t of tracks) {
+            const pts = t.curvePoints && t.curvePoints.length > 1
+              ? t.curvePoints
+              : [{ x: t.x1, y: t.y1 }, { x: t.x2, y: t.y2 }];
+            let best = 95;
+            let hit: { x: number; y: number } | null = null;
+            for (let i = 1; i < pts.length; i++) {
+              const a = pts[i - 1];
+              const dx = pts[i].x - a.x;
+              const dy = pts[i].y - a.y;
+              const k = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+              const x = a.x + dx * k;
+              const y = a.y + dy * k;
+              const d = Math.hypot(p.x - x, p.y - y);
+              if (d < best) {
+                best = d;
+                hit = { x, y };
+              }
+            }
+            if (hit) arms.push(hit);
+          }
+          return { x: p.x, y: p.y, arms };
+        });
+      cache = this.mastCache = { props: world.props, count: world.props.length, masts };
+    }
+
+    ctx.save();
+    for (const m of cache.masts) {
+      if (m.x < minX - 100 || m.x > maxX + 100 || m.y < minY - 100 || m.y > maxY + 100) continue;
+
+      // Cantilever brackets and their insulators
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (const arm of m.arms) {
+        ctx.moveTo(m.x, m.y);
+        ctx.lineTo(arm.x, arm.y);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#0891b2';
+      for (const arm of m.arms) ctx.fillRect(arm.x - 1.5, arm.y - 1.5, 3, 3);
+
+      // Concrete mast
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(m.x - 3.5, m.y - 3.5, 7, 7);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(m.x - 1.5, m.y - 1.5, 3, 3);
+    }
+    ctx.restore();
   }
 
   /**

@@ -21,7 +21,7 @@ export class GarageCooperativeRenderer {
   private static _garageLightBuildings: Building[] = [];
   private static _garageGlowBuildings: Building[] = [];
   private static _powerPoles: any[] = [];
-  private static _visiblePolesScratch: any[] = [];
+  private static _wireSpans: [GameWorld['props'][number], GameWorld['props'][number]][] = [];
 
   private static ensureCache(world: GameWorld) {
     const bLen = world.buildings ? world.buildings.length : 0;
@@ -60,14 +60,23 @@ export class GarageCooperativeRenderer {
     this._garageLightBuildings = gLight;
     this._garageGlowBuildings = gGlow;
 
-    const poles: any[] = [];
+    const poles: GameWorld['props'] = [];
     for (let i = 0; i < pLen; i++) {
       const p = world.props[i];
-      if (p.type === 'lamp_concrete' || p.type === 'power_pole') {
+      if (p.wireTo?.length) {
         poles.push(p);
       }
     }
-    this._powerPoles = poles;
+    this._wireSpans = [];
+    if (poles.length > 0) {
+      const byId = new Map(world.props.map(p => [p.id, p]));
+      for (const from of poles) {
+        for (const id of from.wireTo!) {
+          const to = byId.get(id);
+          if (to) this._wireSpans.push([from, to]);
+        }
+      }
+    }
   }
 
   /**
@@ -955,8 +964,7 @@ export class GarageCooperativeRenderer {
   }
 
   /**
-   * Render overhead sagging electrical wires (СИП) stretching between concrete lamp poles
-   * and garage rooftops.
+   * Render overhead sagging electrical wires (СИП) along the spans listed in the map (`wireTo`).
    */
   public static renderOverheadWires(
     ctx: CanvasRenderingContext2D,
@@ -967,48 +975,26 @@ export class GarageCooperativeRenderer {
     maxY: number
   ) {
     this.ensureCache(world);
-    const allPoles = this._powerPoles;
-    const poles = this._visiblePolesScratch;
-    poles.length = 0;
-    const minXP = minX - 100;
-    const maxXP = maxX + 100;
-    const minYP = minY - 100;
-    const maxYP = maxY + 100;
-    for (let i = 0; i < allPoles.length; i++) {
-      const p = allPoles[i];
-      if (!p.isBroken && p.x >= minXP && p.x <= maxXP && p.y >= minYP && p.y <= maxYP) {
-        poles.push(p);
-      }
-    }
-
-    if (poles.length < 2) return;
+    const spans = this._wireSpans;
+    if (spans.length === 0) return;
 
     ctx.save();
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)'; // Realistic dark wire silhouette
     ctx.lineWidth = 1.0;
-
-    // Connect poles that are within 70-230 px of each other (single batched stroke)
     ctx.beginPath();
-    for (let i = 0; i < poles.length; i++) {
-      const p1 = poles[i];
-      for (let j = i + 1; j < poles.length; j++) {
-        const p2 = poles[j];
-        const dx = p2.x - p1.x;
-        const dy = p2.y - p1.y;
-        const distSq = dx * dx + dy * dy;
+    for (let i = 0; i < spans.length; i++) {
+      const [p1, p2] = spans[i];
+      if (p1.isBroken || p2.isBroken) continue;
+      if (Math.max(p1.x, p2.x) < minX || Math.min(p1.x, p2.x) > maxX) continue;
+      if (Math.max(p1.y, p2.y) < minY || Math.min(p1.y, p2.y) > maxY) continue;
 
-        if (distSq > 4900 && distSq < 52900) {
-          const dist = Math.sqrt(distSq);
-          const midX = (p1.x + p2.x) * 0.5;
-          const sagY = (p1.y + p2.y) * 0.5 + Math.min(8, dist * 0.05); // Natural gravitational catenary sag
-
-          ctx.moveTo(p1.x, p1.y);
-          ctx.quadraticCurveTo(midX, sagY, p2.x, p2.y);
-        }
-      }
+      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      const midX = (p1.x + p2.x) * 0.5;
+      const sagY = (p1.y + p2.y) * 0.5 + Math.min(8, dist * 0.05); // Natural gravitational catenary sag
+      ctx.moveTo(p1.x, p1.y);
+      ctx.quadraticCurveTo(midX, sagY, p2.x, p2.y);
     }
     ctx.stroke();
-
     ctx.restore();
   }
 

@@ -2001,6 +2001,8 @@ export interface Tree {
 }
 
 export interface StreetProp {
+  /** Ids of props this pole is wired to (overhead low-voltage line), listed on one end only. */
+  wireTo?: string[];
   id: string;
   x: number;
   y: number;
@@ -2038,6 +2040,7 @@ export interface StreetProp {
     | 'concrete_fence_po2'
     | 'power_pole'
     | 'power_pylon_hv'
+    | 'catenary_pole'
     | 'power_pole_concrete'
     | 'transformer_kiosk'
     | 'wind_turbine'
