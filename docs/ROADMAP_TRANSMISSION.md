@@ -158,7 +158,7 @@ PR 187 убрал поясняющие надписи: как в жизни, п�
 
 ## Этап 0. Тестовый стенд (код готов)
 
-Стенд прогоняет настоящий `updateVehiclePhysics` на поддельном мире с асфальтом. Сценарии: `accel`, `shiftgrind`, `stop`, `top`, `heavy`, `shiftpause`, `overrev`, `clutch`, `creep`, `selector`, `range`, `hill`, `hillhold`, `parking`, `trailer`, `enginebrake`, `pulse`, `hydro`, `wall`, `atf`, `lever`, построчный `trace`.
+Стенд прогоняет настоящий `updateVehiclePhysics` на поддельном мире с асфальтом. Сценарии: `accel`, `shiftgrind`, `stop`, `top`, `heavy`, `shiftpause`, `overrev`, `clutch`, `creep`, `selector`, `range`, `hill`, `hillhold`, `parking`, `cornering`, `trailer`, `enginebrake`, `pulse`, `hydro`, `wall`, `atf`, `lever`, построчный `trace`.
 
 Проверка регрессии: `npx tsx scripts/transmission_stand.ts --check` (код возврата 1 при расхождении с `scripts/transmission_stand.golden.txt`). После намеренного изменения чисел: `--update`, разница эталона идёт в тот же коммит. С 2026-12-26 `--check` идёт в CI: правка физики, меняющая числа, должна нести новый эталон.
 

@@ -12953,9 +12953,10 @@ export function updateVehiclePhysics(
       }
     }
 
-    // Calibrated game-scale gravity (~1.11x raw 157 px/s^2 = 1.0g): keeps dry braking/cornering
-    // realistic (~1.0g ABS stop, ~2.8s 100->0) without 1.5g harshness or the old 580 px/s^2 snap cutoff.
-    const g_acc = 175.0;
+    // Grip in game units. Screen speeds run faster than the cars' size suggests, so a
+    // "real" 1 g (175) left cars unable to turn and RWD spinning under throttle. Tuned
+    // by the turning and wall runs of the stand, not derived.
+    const g_acc = 450.0;
     const preGroundSpeed = Math.hypot(
       Number.isFinite(vehicle.vx) ? vehicle.vx : Math.cos(vehicle.angle) * (vehicle.speed || 0),
       Number.isFinite(vehicle.vy) ? vehicle.vy : Math.sin(vehicle.angle) * (vehicle.speed || 0)

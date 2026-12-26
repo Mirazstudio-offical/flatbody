@@ -8,7 +8,7 @@
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
  *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, creep,
- *     selector, range, hill, hillhold, parking, trailer, enginebrake, pulse, hydro, wall, atf, lever, all (default)
+ *     selector, range, hill, hillhold, parking, cornering, trailer, enginebrake, pulse, hydro, wall, atf, lever, all (default)
  *   --check: run everything and exit with code 1 if the output differs from the golden file
  *   --update: rewrite the golden file after an intentional change
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
@@ -840,6 +840,32 @@ function scenarioParking(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario: full lock for 1 s at road speed. A car must turn and must not spin.
+// ---------------------------------------------------------------------------
+function scenarioCornering(): void {
+  console.log('\n=== cornering: left held 1 s, full throttle ===');
+  console.log('car          | entry km/h | heading change deg | max slip deg');
+  for (const type of ['sedan', 'sports', 'supercar', 'muscle'] as CarType[]) {
+    for (const kmh of [60, 100, 160]) {
+      const world = createMockWorld();
+      world.roads = world.roads.map((r) => ({ ...r, width: 20000 }));
+      const veh = spawn(world, 'trn_at5', kmh, type);
+      const input = throttleInput(true);
+      input.left = true;
+      let slip = 0;
+      for (let f = 0; f < 180; f++) {
+        if (f === 60) input.left = false;
+        step(world, veh, input);
+        let d = Math.atan2(veh.vy ?? 0, veh.vx ?? 0) - veh.angle;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        slip = Math.max(slip, Math.abs(d));
+      }
+      console.log(`${type.padEnd(12)} | ${String(kmh).padStart(10)} | ${fmt((Math.abs(veh.angle) * 180) / Math.PI, 0).padStart(18)} | ${fmt((slip * 180) / Math.PI, 0).padStart(12)}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Scenario: tractor unit alone, with an empty and with a loaded semi-trailer.
 // ---------------------------------------------------------------------------
 function scenarioTrailer(): void {
@@ -1079,6 +1105,7 @@ const SCENARIOS: Record<string, () => void> = {
   range: scenarioRange,
   hillhold: scenarioHillHold,
   parking: scenarioParking,
+  cornering: scenarioCornering,
   wall: scenarioWall,
   atf: scenarioAtf,
   lever: scenarioLever,
