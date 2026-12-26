@@ -9403,47 +9403,47 @@ export function getSurfaceOffroadProps(surfType: string, isWet: boolean, isStorm
     case 'mud':
       isOffroad = true;
       baseSink = isWet ? (isStormWeather ? 1.35 : 1.10) : 0.70;
-      wetExtraDrag = isWet ? (isStormWeather ? 120 : 90) : 38;
-      wetGripMult = isWet ? 0.35 : 0.62;
+      wetExtraDrag = isWet ? (isStormWeather ? 34 : 24) : 10;
+      wetGripMult = isWet ? 0.42 : 0.68;
       bermColor = isSnowy ? '#cbd5e1' : '#3a200f';
       grooveColor = isSnowy ? '#334155' : '#150c05';
       break;
     case 'dirt_road':
       isOffroad = true;
       baseSink = isSnowy ? 0.45 : (isWet ? (isStormWeather ? 0.85 : 0.65) : 0.10);
-      wetExtraDrag = isSnowy ? 25 : (isWet ? (isStormWeather ? 55 : 38) : 2);
-      wetGripMult = isSnowy ? 0.50 : (isWet ? 0.55 : 0.98);
+      wetExtraDrag = isSnowy ? 8 : (isWet ? (isStormWeather ? 16 : 10) : 1);
+      wetGripMult = isSnowy ? 0.58 : (isWet ? 0.65 : 0.98);
       bermColor = isSnowy ? '#e2e8f0' : (isWet ? '#442614' : '#6e4726');
       grooveColor = isSnowy ? '#475569' : (isWet ? '#1c1007' : '#3d2514');
       break;
     case 'grass':
       isOffroad = true;
       baseSink = isSnowy ? 0.55 : (isWet ? (isStormWeather ? 0.70 : 0.52) : 0.24);
-      wetExtraDrag = isSnowy ? 32 : (isWet ? (isStormWeather ? 48 : 34) : 9);
-      wetGripMult = isSnowy ? 0.45 : (isWet ? 0.52 : 0.92);
+      wetExtraDrag = isSnowy ? 10 : (isWet ? (isStormWeather ? 15 : 10) : 3);
+      wetGripMult = isSnowy ? 0.52 : (isWet ? 0.62 : 0.92);
       bermColor = isSnowy ? '#f1f5f9' : (isWet ? '#2f3b1b' : '#3f5922');
       grooveColor = isSnowy ? '#cbd5e1' : (isWet ? '#1b1f0e' : '#1e3810');
       break;
     case 'sand':
       isOffroad = true;
       baseSink = isWet ? 0.72 : 0.58;
-      wetExtraDrag = isWet ? 42 : 24;
-      wetGripMult = isWet ? 0.60 : 0.85;
+      wetExtraDrag = isWet ? 14 : 8;
+      wetGripMult = isWet ? 0.65 : 0.85;
       bermColor = isSnowy ? '#f1f5f9' : (isWet ? '#78350f' : '#b45309');
       grooveColor = isSnowy ? '#94a3b8' : (isWet ? '#451a03' : '#78350f');
       break;
     case 'gravel_road':
       isOffroad = true;
       baseSink = isSnowy ? 0.25 : (isWet ? 0.22 : 0.06);
-      wetExtraDrag = isSnowy ? 18 : (isWet ? 12 : 2);
-      wetGripMult = isSnowy ? 0.60 : (isWet ? 0.78 : 0.98);
+      wetExtraDrag = isSnowy ? 6 : (isWet ? 4 : 1);
+      wetGripMult = isSnowy ? 0.68 : (isWet ? 0.82 : 0.98);
       bermColor = isSnowy ? '#e2e8f0' : '#64748b';
       grooveColor = isSnowy ? '#94a3b8' : '#334155';
       break;
     case 'rock':
       baseSink = 0.05;
-      wetExtraDrag = 2;
-      wetGripMult = isSnowy ? 0.45 : (isWet ? 0.80 : 1.0);
+      wetExtraDrag = 1;
+      wetGripMult = isSnowy ? 0.50 : (isWet ? 0.82 : 1.0);
       bermColor = isSnowy ? '#e2e8f0' : '#78716c';
       grooveColor = isSnowy ? '#64748b' : '#44403c';
       break;
@@ -12832,7 +12832,7 @@ export function updateVehiclePhysics(
     
     // Sluggish engine performance due to trailer mass
     let massRatio = 1.0;
-    let extraDrag = ((frontSurf.extraDrag + rearSurf.extraDrag) / 2.0) * speedScaleFactor;
+    let extraDrag = ((frontSurf.extraDrag + rearSurf.extraDrag) / 2.0) * speedScaleFactor * 0.45;
 
     const curCal = world.calendar || createInitialCalendarState(2026, 10, 8, typeof world.timeHour === 'number' ? world.timeHour : 12);
     const curAtmo = calculateClimateAtmosphere(
@@ -12940,8 +12940,9 @@ export function updateVehiclePhysics(
       }
     }
 
-    // Real 1.0 g in game velocity units (9.81 m/s^2 * 10 px/m * 1.6 motion scale).
-    const g_acc = 157.0;
+    // Calibrated game-scale gravity (~1.11x raw 157 px/s^2 = 1.0g): keeps dry braking/cornering
+    // realistic (~1.0g ABS stop, ~2.8s 100->0) without 1.5g harshness or the old 580 px/s^2 snap cutoff.
+    const g_acc = 175.0;
     const preGroundSpeed = Math.hypot(
       Number.isFinite(vehicle.vx) ? vehicle.vx : Math.cos(vehicle.angle) * (vehicle.speed || 0),
       Number.isFinite(vehicle.vy) ? vehicle.vy : Math.sin(vehicle.angle) * (vehicle.speed || 0)
@@ -13015,12 +13016,13 @@ export function updateVehiclePhysics(
       vehicle.isBrakeLocked = false;
       vehicle.absActive = false;
       vehicle.brakeLightsOn = isHandbraking;
-      // Cold gear oil / ATF viscosity drag (< 15°C) + offroad/towing extraDrag (applied as chassis drag, not driven-axle only)
+      // Cold gear oil / ATF viscosity drag (< 15°C) + offroad/towing extraDrag.
+      // Scaled with speed so cold winter oil or soft dirt never pins a car dead at 0 km/h.
       const tireRollingMult = eng?.tireRollingMult ?? 1.0;
 
       const transTemp = eng?.transmissionTemp ?? 20;
       if (transTemp < 15) {
-        const coldViscousDrag = Math.min(18.0, (15 - transTemp) * 0.55);
+        const coldViscousDrag = Math.min(4.5, (15 - transTemp) * 0.14);
         auxDragAccel += coldViscousDrag;
       }
 
@@ -13317,7 +13319,7 @@ export function updateVehiclePhysics(
 
     if (driveType === 'RWD') {
       const halfDrive = totalPropulsionForce * 0.5;
-      const isPerformanceRwd = ['sports', 'supercar', 'muscle', 'muscle_classic', 'coupe_gt', 'hatch_hot', 'sedan_classic'].includes(cfg.type);
+      const isPerformanceRwd = ['sports', 'supercar', 'muscle', 'muscle_classic', 'coupe_gt', 'hatch_hot'].includes(cfg.type);
 
       if (isRearLocked || isSoloMoto) {
         fDriveRL = halfDrive;
@@ -13343,10 +13345,11 @@ export function updateVehiclePhysics(
           fDriveRR = halfDrive + diffTrac * lsdLockCoeff * 0.5;
         }
       } else {
-        // Open differential: torque bias limited by wheel with lesser grip
+        // Open differential: cap torque just under the weaker wheel so winter snow/dirt doesn't
+        // automatically force both wheels into wheelspin and wipe out lateral stability.
         const maxTracRL = muRL * Fz_RL * (cfg.grip || 1.0);
         const maxTracRR = muRR * Fz_RR * (cfg.grip || 1.0);
-        const minTrac = Math.min(maxTracRL, maxTracRR) * 1.15;
+        const minTrac = Math.min(maxTracRL, maxTracRR) * 0.98;
         if (Math.abs(halfDrive) > minTrac) {
           fDriveRL = Math.sign(halfDrive) * minTrac;
           fDriveRR = Math.sign(halfDrive) * minTrac;
@@ -13363,7 +13366,7 @@ export function updateVehiclePhysics(
       } else {
         const maxTracFL = muFL * Fz_FL * (cfg.grip || 1.0);
         const maxTracFR = muFR * Fz_FR * (cfg.grip || 1.0);
-        const minTrac = Math.min(maxTracFL, maxTracFR) * 1.15;
+        const minTrac = Math.min(maxTracFL, maxTracFR) * 0.98;
         if (Math.abs(halfDrive) > minTrac) {
           fDriveFL = Math.sign(halfDrive) * minTrac;
           fDriveFR = Math.sign(halfDrive) * minTrac;
@@ -13652,16 +13655,25 @@ export function updateVehiclePhysics(
     const fAeroLong = aeroCoeff * vLong * Math.abs(vLong) * totalMass;
     const fAeroLat = aeroCoeff * 2.5 * vLat * Math.abs(vLat) * totalMass;
 
-    // Auxiliary chassis drag (cold oil viscosity, offroad mud/snow, towed resistance)
+    // Auxiliary chassis drag (cold oil viscosity, offroad mud/snow, towed resistance).
+    // Taper gently at very low speed so winter oil or soft dirt never locks a car at standstill.
     const curGroundSpd = Math.hypot(curVx, curVy);
+    const meanMu = Math.max(0.15, (muFL + muFR + muRL + muRR) * 0.25);
+    const offroadFactor = onHardRoad ? 0.0 : 1.0;
     let fAuxLong = 0;
     let fAuxLat = 0;
     if (auxDragAccel > 0 && curGroundSpd > 0.5) {
+      const lowSpdFade = Math.min(1.0, curGroundSpd / 24.0);
       const maxAuxDecel = curGroundSpd / Math.max(0.0001, subDt);
-      const effAux = Math.min(auxDragAccel, maxAuxDecel);
+      const effAux = Math.min(auxDragAccel * lowSpdFade, maxAuxDecel);
       fAuxLong = (vLong / curGroundSpd) * effAux * totalMass;
       fAuxLat = (vLat / curGroundSpd) * effAux * totalMass;
     }
+
+    // Offroad turf/rut plowing lateral resistance: sliding sideways across a field/dirt/grass scrubs speed fast
+    const fOffroadPlowLat = (offroadFactor > 0 && Math.abs(vLat) > 6.0)
+      ? Math.sign(vLat) * Math.min(Math.abs(vLat) / Math.max(0.0001, subDt), 42.0 + Math.abs(vLat) * 0.85) * totalMass
+      : 0;
 
     // Slope force along body axes (kept calibrated to 29 px/s^2 per unit slope gradient)
     const terrainSlope = slope || getTerrainSlope(vehicle.x, vehicle.y);
@@ -13670,7 +13682,7 @@ export function updateVehiclePhysics(
 
     // Sum of body forces
     const F_body_x = (fbx_FL + fbx_FR + fbx_RL + fbx_RR) - (Math.sign(vLong) * centerDiffDrag) - fAeroLong - fAuxLong + fSlopeLong - (bladePhysMod?.longitudinalDragN ?? 0) - (brushPhysMod?.longitudinalDragN ?? 0);
-    const F_body_y = (fby_FL + fby_FR + fby_RL + fby_RR) - fAeroLat - fAuxLat + fSlopeLat;
+    const F_body_y = (fby_FL + fby_FR + fby_RL + fby_RR) - fAeroLat - fAuxLat - fOffroadPlowLat + fSlopeLat;
 
     // Sum of Yaw Moments around Center of Mass: Tau = r x F
     let Tau_z = (Lf * fby_FL + halfTrack * fbx_FL) +
@@ -13698,16 +13710,20 @@ export function updateVehiclePhysics(
     const isEngineActiveForEuler = eng ? (eng.engineRunning || eng.isDieselRunaway) : false;
     const activeThrottleEuler = isEngineActiveForEuler ? throttle : 0;
 
-    // Light aerodynamic/torsional yaw damping (0.18 - 0.46 1/s) so cars can actually spin on ice;
-    // real yaw damping on asphalt comes naturally from the tire contact patches.
+    // Balanced rotational damping:
+    // - On asphalt: gentle damping (0.85..1.55 1/s) preserves long high-speed drifts while stabilizing bumps.
+    // - On oil/ice: scaled down with meanMu so tail kicks out realistically without spinning endlessly.
+    // - On offroad fields/dirt/grass: adds rut/turf rotational resistance so 20 km/h spins settle quickly.
     const vehSpeedKmh = curGroundSpd * PX_S_TO_SPEED_KMH;
-    const yawDampRate = 0.18 + Math.min(0.28, vehSpeedKmh * 0.0012);
-    curYaw *= Math.max(0.85, 1.0 - yawDampRate * subDt);
+    const baseYawDamp = (0.85 + Math.min(0.70, vehSpeedKmh * 0.004)) * (0.48 + 0.52 * Math.min(1.0, meanMu));
+    const offroadYawDamp = offroadFactor * (1.65 + Math.min(1.0, Math.abs(vLat) * 0.02));
+    const yawDampRate = baseYawDamp + offroadYawDamp;
+    curYaw *= Math.max(0.75, 1.0 - yawDampRate * subDt);
 
-    // Stationary steering scrub resistance (only when truly nearly stopped in 2D)
-    if (vehSpeedKmh < 3.0 && activeThrottleEuler === 0) {
+    // Stationary steering scrub resistance & spin-in-place stop (checks total 2D speed)
+    if (vehSpeedKmh < 3.5 && activeThrottleEuler === 0) {
       alphaYaw *= 0.15;
-      if (Math.abs(curYaw) < 0.25) curYaw *= Math.pow(0.75, subDt * 60);
+      curYaw *= Math.exp(-subDt * (4.5 + 3.0 * Math.min(1.0, meanMu) + offroadFactor * 4.0));
     }
 
     // Transform body accelerations into world coordinates
@@ -13721,20 +13737,20 @@ export function updateVehiclePhysics(
     // Low-speed static friction / stiction lock gated strictly on TOTAL 2D groundSpeed,
     // never on longitudinal-only vLong (fixes wiping out a 300 km/h sideways slide at 90 deg).
     const groundSpeed = Math.hypot(curVx, curVy);
-    const isNearlyStopped = groundSpeed < 2.8 && Math.abs(curYaw) < 0.25;
-    if (!isCreeping && isNearlyStopped && activeThrottleEuler === 0 && !isHandbrakePulled) {
+    if (!isCreeping && groundSpeed < 2.8 && activeThrottleEuler === 0 && !isHandbrakePulled) {
       curVx *= Math.pow(0.05, subDt * 12);
       curVy *= Math.pow(0.05, subDt * 12);
       curYaw *= Math.pow(0.05, subDt * 12);
-      if (groundSpeed < 1.5 && Math.abs(curYaw) < 0.12) {
+      if (groundSpeed < 1.5 && Math.abs(curYaw) < 0.25) {
         curVx = 0;
         curVy = 0;
         curYaw = 0;
       }
-    } else if (!isCreeping && isHandbrakePulled && groundSpeed < 2.0 && Math.abs(curYaw) < 0.15 && activeThrottleEuler === 0) {
+    } else if (!isCreeping && isHandbrakePulled && groundSpeed < 2.0 && activeThrottleEuler === 0) {
       curVx = 0;
       curVy = 0;
-      curYaw = 0;
+      curYaw *= Math.pow(0.05, subDt * 12);
+      if (Math.abs(curYaw) < 0.2) curYaw = 0;
     }
 
     // Advance heading inside the sub-step and refresh the body-frame velocities for the next one
