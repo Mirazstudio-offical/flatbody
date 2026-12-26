@@ -58,9 +58,13 @@ export interface VehicleSelectResult {
   frontAttachmentId?: FrontAttachmentId;
   rearAttachmentId?: RearAttachmentId;
   powertrain?: PowertrainSelection;
+  /** Только для ingame: сесть за руль или поставить рядом */
+  enter?: boolean;
 }
 
 interface VehicleSelectProps {
+  /** Каталог открыт из игры: без выбора точки старта */
+  ingame?: boolean;
   defaultSpawnId?: string;
   spawnLocations?: SpawnLocation[];
   onBack: () => void;
@@ -116,7 +120,7 @@ const Fact: React.FC<{ l: string; v: string }> = ({ l, v }) => (<div className="
 /* component                                                           */
 /* ------------------------------------------------------------------ */
 
-export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, spawnLocations, onBack, onStart }) => {
+export const VehicleSelect: React.FC<VehicleSelectProps> = ({ ingame, defaultSpawnId, spawnLocations, onBack, onStart }) => {
   const activeSpawnLocations = spawnLocations && spawnLocations.length > 0 ? spawnLocations : SPAWN_LOCATIONS;
   const [filt, setFilt] = useState<'all' | VehicleCategory>('all');
   const [catalogTick, setCatalogTick] = useState(0);
@@ -276,7 +280,8 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
     setPwFrame(null); setPwBody(null);
     setRoofLightbarId('none'); setLiveryId('none'); setFrontAttachmentId('none'); setRearAttachmentId('none');
   };
-  const pick = () => onStart({
+  const pick = (enter = true) => onStart({
+    enter,
     spawnId: loc.id, saveName: 'Свободная езда: ' + car.nameRu, vehicleType: car.type, vehicleColor: colHex,
     roofLightbarId: activeLightbarId !== 'none' ? activeLightbarId : undefined,
     liveryId: activeLiveryId !== 'none' ? activeLiveryId : undefined,
@@ -372,7 +377,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
               <div className="mut mc-steps" style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
                 <b style={{ color: view === 'cars' ? '#e0ab45' : '#a29e93' }}>1</b> Автомобиль <span style={{ width: 28, height: 1, background: 'rgba(255,255,255,.25)' }} /> <b style={{ color: view === 'cfgs' ? '#e0ab45' : '#a29e93' }}>2</b> Комплектация
               </div>
-              <div className="chip"><span className="cth g0" style={{ width: 28, height: 28, borderRadius: 7 }} /><span className="nm" style={{ fontWeight: 500, maxWidth: 210 }}>{shortSpawn(loc.nameRu)}</span></div>
+              {!ingame && <div className="chip"><span className="cth g0" style={{ width: 28, height: 28, borderRadius: 7 }} /><span className="nm" style={{ fontWeight: 500, maxWidth: 210 }}>{shortSpawn(loc.nameRu)}</span></div>}
             </div>
           </div>
 
@@ -711,7 +716,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                 <Fact l="Двигатель" v={car.engineSpec || '—'} />
                 <Fact l="Топливо" v={car.fuelTypeLabel} />
               </Node>
-              <Node id="spawn" n="Точка старта" v={shortSpawn(loc.nameRu)}>
+              {!ingame && <Node id="spawn" n="Точка старта" v={shortSpawn(loc.nameRu)}>
                 <div className="lf">
                   {activeSpawnLocations.map((s, i) => (
                     <button key={s.id} className={'opt' + (i === spawn ? ' on' : '')} onClick={() => setSpawn(i)}>
@@ -720,19 +725,20 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                     </button>
                   ))}
                 </div>
-              </Node>
+              </Node>}
             </div>
             <div className="row2" style={{ marginTop: 10, gap: 10 }}>
-              <button className="btn btn-s" onClick={reset}>Сбросить</button>
-              <button className="btn btn-p" onClick={pick} style={{ flex: 1 }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1a1409" strokeWidth="3"><path d="M5 12l5 5 9-10" /></svg>Выбрать
+              <button className="btn btn-s" onClick={reset} style={ingame ? { padding: '0 12px' } : undefined}>Сбросить</button>
+              {ingame && <button className="btn btn-s" onClick={() => pick(false)} style={{ padding: '0 12px' }}>Рядом</button>}
+              <button className="btn btn-p" onClick={() => pick(true)} style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', ...(ingame ? { padding: '0 10px' } : null) }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1a1409" strokeWidth="3"><path d="M5 12l5 5 9-10" /></svg>{ingame ? 'За руль' : 'Выбрать'}
               </button>
             </div>
           </aside>
 
           <div className="hint">
-            <div style={{ display: 'flex', alignItems: 'center' }}><span className="key">←↑↓→</span>Навигация<span className="key">Enter</span>Выбрать<span className="key">Esc</span>Назад</div>
-            <div>Старт: {shortSpawn(loc.nameRu)}</div>
+            <div style={{ display: 'flex', alignItems: 'center' }}><span className="key">←↑↓→</span>Навигация<span className="key">Enter</span>{ingame ? 'За руль' : 'Выбрать'}<span className="key">Esc</span>Назад</div>
+            {!ingame && <div>Старт: {shortSpawn(loc.nameRu)}</div>}
           </div>
         </div>
       </div>
