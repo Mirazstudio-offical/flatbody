@@ -1345,24 +1345,28 @@ export default function App() {
     newWeather: WeatherType
   ) => {
     const newCal = createInitialCalendarState(year, month, day, hour);
+    const prevMonth = worldRef.current?.calendar?.month ?? calendarRef.current.month;
+    const prevSeason = worldRef.current?.calendar?.season ?? calendarRef.current.season;
+    const isSeasonalJump = prevMonth !== newCal.month || prevSeason !== newCal.season;
+
     calendarRef.current = newCal;
     setCalendar(newCal);
     timeHourRef.current = newCal.timeHour;
     setTimeHour(newCal.timeHour);
     
     const prev = weatherRef.current;
-    previousWeatherRef.current = prev;
+    const prevForTransition = isSeasonalJump ? newWeather : prev;
+    const nextTransition = isSeasonalJump ? 1.0 : 0.0;
+    previousWeatherRef.current = prevForTransition;
     if (worldRef.current) {
-      const prevMonth = worldRef.current.calendar?.month;
-      const prevSeason = worldRef.current.calendar?.season;
       worldRef.current.calendar = newCal;
       worldRef.current.season = newCal.season;
       worldRef.current.timeHour = newCal.timeHour;
-      worldRef.current.previousWeather = prev;
+      worldRef.current.previousWeather = prevForTransition;
       worldRef.current.weather = newWeather;
-      worldRef.current.weatherTransition = 0.0;
+      worldRef.current.weatherTransition = nextTransition;
       // Re-seed surface hydrology when jumping across dates/months (natural midnight tick does NOT snap)
-      if (prevMonth !== newCal.month || prevSeason !== newCal.season) {
+      if (isSeasonalJump) {
         Object.assign(worldRef.current, getInitialSurfaceHydrologyForCalendar(newCal, newWeather));
       } else {
         ensureWorldSurfaceHydrology(worldRef.current);
@@ -1371,8 +1375,8 @@ export default function App() {
     
     setWeather(newWeather);
     weatherRef.current = newWeather;
-    setWeatherTransition(0.0);
-    weatherTransitionRef.current = 0.0;
+    setWeatherTransition(nextTransition);
+    weatherTransitionRef.current = nextTransition;
     
     const p = playerRef.current;
     if (p) {
@@ -1385,7 +1389,20 @@ export default function App() {
   };
 
   const handleStepGameDay = (deltaDays: number) => {
+    const prevMonth = worldRef.current?.calendar?.month ?? calendarRef.current.month;
+    const prevSeason = worldRef.current?.calendar?.season ?? calendarRef.current.season;
     const { calendar: nextCal } = advanceCalendar(calendarRef.current, deltaDays * 24.0);
+    const isSeasonalJump = prevMonth !== nextCal.month || prevSeason !== nextCal.season;
+    let targetWeather = weatherRef.current;
+
+    if (
+      isSeasonalJump &&
+      (targetWeather === 'snow' || targetWeather === 'blizzard') &&
+      calculateClimateAtmosphere(nextCal, 'clear').temperature > 4.0
+    ) {
+      targetWeather = 'clear';
+    }
+
     calendarRef.current = nextCal;
     timeHourRef.current = nextCal.timeHour;
     setTimeHour(nextCal.timeHour);
@@ -1394,6 +1411,19 @@ export default function App() {
       worldRef.current.calendar = nextCal;
       worldRef.current.season = nextCal.season;
       worldRef.current.timeHour = nextCal.timeHour;
+      if (isSeasonalJump) {
+        previousWeatherRef.current = targetWeather;
+        worldRef.current.previousWeather = targetWeather;
+        worldRef.current.weather = targetWeather;
+        worldRef.current.weatherTransition = 1.0;
+        setWeather(targetWeather);
+        weatherRef.current = targetWeather;
+        setWeatherTransition(1.0);
+        weatherTransitionRef.current = 1.0;
+        Object.assign(worldRef.current, getInitialSurfaceHydrologyForCalendar(nextCal, targetWeather));
+      }
+    } else if (targetWeather !== weatherRef.current) {
+      setWeatherType(targetWeather);
     }
     const p = playerRef.current;
     if (p) {
@@ -1419,37 +1449,56 @@ export default function App() {
       typeof nextHour === 'number' && Number.isFinite(nextHour)
         ? ((nextHour % 24) + 24) % 24
         : timeHourRef.current;
+    const prevMonth = worldRef.current?.calendar?.month ?? calendarRef.current.month;
+    const prevSeason = worldRef.current?.calendar?.season ?? calendarRef.current.season;
     const newCal = createInitialCalendarState(safeYear, safeMonth, safeDay, targetHour);
+    const isSeasonalJump = prevMonth !== newCal.month || prevSeason !== newCal.season;
+
     calendarRef.current = newCal;
     setCalendar(newCal);
     timeHourRef.current = newCal.timeHour;
     setTimeHour(newCal.timeHour);
 
-    const targetWeather = nextWeather ?? weatherRef.current;
+    let targetWeather = nextWeather ?? weatherRef.current;
+    if (
+      !nextWeather &&
+      isSeasonalJump &&
+      (targetWeather === 'snow' || targetWeather === 'blizzard') &&
+      calculateClimateAtmosphere(newCal, 'clear').temperature > 4.0
+    ) {
+      targetWeather = 'clear';
+    }
+
     if (worldRef.current) {
-      const prevMonth = worldRef.current.calendar?.month;
-      const prevSeason = worldRef.current.calendar?.season;
       worldRef.current.calendar = newCal;
       worldRef.current.season = newCal.season;
       worldRef.current.timeHour = newCal.timeHour;
-      if (nextWeather && nextWeather !== weatherRef.current) {
-        const prev = weatherRef.current;
-        previousWeatherRef.current = prev;
-        worldRef.current.previousWeather = prev;
-        worldRef.current.weather = nextWeather;
-        worldRef.current.weatherTransition = 0.0;
-        setWeather(nextWeather);
-        weatherRef.current = nextWeather;
-        setWeatherTransition(0.0);
-        weatherTransitionRef.current = 0.0;
-      }
-      if (prevMonth !== newCal.month || prevSeason !== newCal.season) {
+      if (isSeasonalJump) {
+        previousWeatherRef.current = targetWeather;
+        worldRef.current.previousWeather = targetWeather;
+        worldRef.current.weather = targetWeather;
+        worldRef.current.weatherTransition = 1.0;
+        setWeather(targetWeather);
+        weatherRef.current = targetWeather;
+        setWeatherTransition(1.0);
+        weatherTransitionRef.current = 1.0;
         Object.assign(worldRef.current, getInitialSurfaceHydrologyForCalendar(newCal, targetWeather));
       } else {
+        if (targetWeather !== weatherRef.current) {
+          const prev = weatherRef.current;
+          previousWeatherRef.current = prev;
+          worldRef.current.previousWeather = prev;
+          worldRef.current.weather = targetWeather;
+          worldRef.current.weatherTransition = 0.0;
+          setWeather(targetWeather);
+          weatherRef.current = targetWeather;
+          setWeatherTransition(0.0);
+          weatherTransitionRef.current = 0.0;
+        }
         ensureWorldSurfaceHydrology(worldRef.current);
       }
-    } else if (nextWeather && nextWeather !== weatherRef.current) {
-      setWeatherType(nextWeather);
+    } else if (targetWeather !== weatherRef.current) {
+      setWeatherType(targetWeather);
     }
   };
 
@@ -6749,6 +6798,19 @@ export default function App() {
             weatherTransitionRef.current = 0.0;
             world.previousWeather = previousWeatherRef.current;
             world.weather = 'rain';
+            world.weatherTransition = 0.0;
+          } else if (
+            (weatherRef.current === 'snow' || weatherRef.current === 'blizzard') &&
+            calculateClimateAtmosphere(calendarRef.current, 'clear').temperature > 6.0
+          ) {
+            const warmFallback: WeatherType = weatherRef.current === 'blizzard' ? 'overcast' : 'rain';
+            previousWeatherRef.current = weatherRef.current;
+            setWeather(warmFallback);
+            weatherRef.current = warmFallback;
+            setWeatherTransition(0.0);
+            weatherTransitionRef.current = 0.0;
+            world.previousWeather = previousWeatherRef.current;
+            world.weather = warmFallback;
             world.weatherTransition = 0.0;
           } else if (weatherTransitionRef.current >= 0.99 && Math.random() < 0.0012 * dt) {
             const nextSeasonalWeather = pickNextSeasonalWeather(calendarRef.current, curOutsideTemp, weatherRef.current);
