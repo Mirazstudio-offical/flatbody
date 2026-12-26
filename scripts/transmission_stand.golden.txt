@@ -20,55 +20,55 @@ moto_sport / trn_moto6             |     4 |       0 |           0 |          5 
 
 === accel: 0-100 km/h, full throttle (manual shifted by bot at 90% redline) ===
 gearbox                | 0-60  | 0-100 | shifts | max rpm | health lost | stalled
-MT5 (trn_mt5_city)     |   5.3 |  10.3 |      4 |    5776 |           0 | no
-AT5 (trn_at5)          |   5.3 |  10.4 |      3 |    6059 |           0 | no
-AT8 (trn_at8)          |   5.5 |  10.5 |      5 |    6056 |           0 | no
-AMT5 (trn_amt5)        |   4.5 |   8.9 |      2 |    6087 |           0 | no
-DSG6 (trn_dsg6)        |   4.3 |   8.8 |      2 |    6087 |           0 | no
-CVT (trn_cvt_econ)     |   4.4 |   8.5 |      0 |    4614 |           0 | no
+MT5 (trn_mt5_city)     |   5.1 |  10.1 |      4 |    5771 |           0 | no
+AT5 (trn_at5)          |   5.1 |  10.3 |      3 |    6064 |           0 | no
+AT8 (trn_at8)          |   5.2 |  10.3 |      5 |    6043 |           0 | no
+AMT5 (trn_amt5)        |   4.2 |   8.6 |      2 |    6071 |           0 | no
+DSG6 (trn_dsg6)        |   4.1 |   8.6 |      2 |    6081 |           0 | no
+CVT (trn_cvt_econ)     |   4.5 |   8.6 |      0 |    4614 |           0 | no
 CVT (trn_cvt_sport)    |   4.7 |   8.8 |      0 |    4614 |           0 | no
 
 === shiftgrind: MT5, full throttle, one shiftUp pressed at each speed (no clutch input exists) ===
 from -> to | km/h | rpm  | gear after 1st press | health change | outcome
-1 -> 2    |   20 | 3143 |           2 |             0 | clean shift
-2 -> 3    |   35 | 3210 |           3 |             0 | clean shift
-3 -> 4    |   55 | 3404 |           4 |             0 | clean shift
-4 -> 5    |   75 | 3369 |           5 |             0 | clean shift
+1 -> 2    |   20 | 3124 |           2 |             0 | clean shift
+2 -> 3    |   35 | 3212 |           3 |             0 | clean shift
+3 -> 4    |   55 | 3406 |           4 |             0 | clean shift
+4 -> 5    |   75 | 3367 |           5 |             0 | clean shift
 final: transmissionHealth 100, jammed no
 
 === stop: 50 km/h, brake to a stop staying in gear (no neutral, no clutch) ===
 gearbox                | stop time | decel g | final gear | engine after 2 s | health
-MT5 (trn_mt5_city)     |       1.4 |    1.00 |          3 |          STALLED |    100
-AT5 (trn_at5)          |       1.5 |    0.92 |          1 |          running |    100
-AT8 (trn_at8)          |       1.6 |    0.91 |          1 |          running |    100
-AMT5 (trn_amt5)        |       1.4 |    1.02 |          1 |          running |    100
-DSG6 (trn_dsg6)        |       1.4 |    1.02 |          1 |          running |    100
-CVT (trn_cvt_econ)     |       1.4 |    1.01 |          1 |          running |    100
-CVT (trn_cvt_sport)    |       1.4 |    1.01 |          1 |          running |    100
+MT5 (trn_mt5_city)     |       1.0 |    1.42 |          3 |          STALLED |    100
+AT5 (trn_at5)          |       1.1 |    1.35 |          1 |          running |    100
+AT8 (trn_at8)          |       1.1 |    1.35 |          1 |          running |    100
+AMT5 (trn_amt5)        |       1.0 |    1.46 |          1 |          running |    100
+DSG6 (trn_dsg6)        |       1.0 |    1.46 |          1 |          running |    100
+CVT (trn_cvt_econ)     |       1.0 |    1.44 |          1 |          running |    100
+CVT (trn_cvt_sport)    |       1.0 |    1.44 |          1 |          running |    100
 
 === top: 50 s full throttle on asphalt (automatic gearboxes; the world edge is at x=52000 px, so longer runs hit it) ===
 gearbox                | peak km/h | gear at peak | rpm at peak | shifts | hunting shifts
 AT5 (trn_at5)          |       183 |            5 |        6071 |      4 |              0
-AT8 (trn_at8)          |       183 |            8 |        5517 |      7 |              0
+AT8 (trn_at8)          |       183 |            8 |        5516 |      7 |              0
 AMT5 (trn_amt5)        |       179 |            4 |        6408 |      3 |              0
-DSG6 (trn_dsg6)        |       183 |            5 |        6400 |      4 |              0
+DSG6 (trn_dsg6)        |       183 |            5 |        6399 |      4 |              0
 CVT (trn_cvt_econ)     |       183 |            1 |        6399 |      0 |              0
 CVT (trn_cvt_sport)    |       183 |            1 |        5971 |      0 |              0
 
 === overrev: MT5, presses at speed that would over-rev the engine ===
 case                          | gear before -> after | km/h | max rpm | gearbox % | engine %
-100 km/h, 5th, 4x down        |        5 ->        3 |   96 |    6010 |       100 |      100
+100 km/h, 5th, 4x down        |        5 ->        3 |   96 |    6002 |       100 |      100
 100 km/h, neutral, 1x up      |        0 ->        3 |   99 |    1482 |       100 |      100
 60 km/h, neutral, 1x down (R) |        0 ->        0 |   60 |     820 |       100 |      100
 40 km/h, 4th, 2x down (legal) |        4 ->        2 |   39 |    2075 |       100 |      100
 
 === clutch: MT5, standing starts and a car held still at full throttle (1st gear unless noted) ===
 case                      | rpm 0.2/0.5/1.0 s | km/h 1/2/3 s      | max temp C | wear %
-start, full throttle      running |    1705/2346/2536 |    10.3/25.4/40.0 |         34 |      0
+start, full throttle      running |    1705/2346/2536 |    10.5/27.3/41.4 |         34 |      0
 held still 5 s            running |    1705/2346/2536 |                 - |        143 |      0
 held still 20 s           running |    1705/2346/2536 |                 - |        355 |     34
 held still 45 s           running |    1705/2346/2536 |                 - |        355 |     69
-start in reverse          running |    1705/2346/2536 |     9.3/23.9/38.4 |         38 |      0
+start in reverse          running |    1705/2346/2536 |     9.2/23.8/38.2 |         38 |      0
 start in 5th              STALLED |             0/0/0 |       0.0/0.0/0.0 |         22 |      0
 start in 3rd              STALLED |             0/0/0 |       0.0/0.0/0.0 |         22 |      0
 1st, no throttle          STALLED |             0/0/0 |       0.0/0.0/0.0 |         21 |      0
@@ -76,10 +76,10 @@ select 1st, wait 3 s, go  running |       752/819/820 |       0.0/0.0/0.0 |     
 
 === creep: automatics in D from a standstill ===
 gearbox        | no pedals km/h 2/6 s | brake held: moved px | full throttle rpm 0.5 s | km/h 1/2/3 s
-trn_at3_retro  |              2.5/5.9 |                  0.0 |                    1917 | 13.2/26.1/38.2
-trn_at5        |              2.5/4.8 |                  0.0 |                    1922 | 12.8/24.3/35.9
-trn_at8        |              2.2/3.3 |                  0.0 |                    1960 | 11.2/21.4/33.3
-trn_dsg6       |              0.0/0.0 |                  0.0 |                    2735 | 15.1/30.2/44.9
+trn_at3_retro  |              2.4/5.6 |                  0.0 |                    1917 | 15.0/27.5/39.5
+trn_at5        |              2.3/4.6 |                  0.0 |                    1925 | 13.4/24.8/36.3
+trn_at8        |              2.1/3.2 |                  0.0 |                    1962 | 11.2/21.4/34.7
+trn_dsg6       |              0.0/0.0 |                  0.0 |                    2735 | 16.6/33.6/47.7
 
 === selector: leaving P, and revving in neutral ===
 P + up without brake -> P, with brake -> R
@@ -87,37 +87,37 @@ MT5 neutral, throttle for 1.5 s: 0.5 s 3277, 1.5 s 6785, 2.0 s 5664, 2.5 s 4732,
 
 === hill: real terrain slope vs flat ground, 10 s without pedals ===
 gearbox        | grade % | uphill moved px | downhill moved px | flat moved px
-trn_at3_retro  |    11.0 |           108.7 |             299.2 |         210.9
-trn_at5        |    11.0 |            98.9 |             248.8 |         172.9
+trn_at3_retro  |    11.0 |            97.0 |             289.3 |         201.0
+trn_at5        |    11.0 |            89.7 |             239.9 |         165.9
 trn_mt5_city   |    11.0 |             0.0 |               0.0 |           0.0
 
 === trailer: truck_semi with trn_range_9_semi, full throttle 20 s from standstill ===
 load              | km/h 5/10/20 s      | final gear | engine  | clutch max C
-no trailer        |     22.4/60.7/110.0 |         10 | running |           83
-empty trailer     |      27.9/57.3/98.4 |          9 | running |           71
-trailer +20 t     |       8.2/17.8/34.8 |          6 | running |          126
+no trailer        |     22.0/60.1/109.5 |          9 | running |           84
+empty trailer     |      27.5/56.7/97.4 |          9 | running |           72
+trailer +20 t     |       7.8/17.0/33.3 |          6 | running |          127
 
 === enginebrake: coasting 5 s from 60 km/h, no pedals ===
 case            | km/h after 1/3/5 s | rpm at 1 s | gear at end
-MT5 neutral     |     59.3/58.0/56.7 |        820 |           0
-MT5 2nd         |     58.1/53.4/49.2 |       5357 |           2
-MT5 3rd         |     58.6/55.8/53.1 |       3640 |           3
-MT5 5th         |     59.1/57.2/55.5 |       2072 |           5
-AT5 D           |     58.9/56.7/54.6 |       2617 |           4
+MT5 neutral     |     59.2/57.7/56.3 |        820 |           0
+MT5 2nd         |     58.0/53.2/48.9 |       5351 |           2
+MT5 3rd         |     58.6/55.6/52.7 |       3636 |           3
+MT5 5th         |     59.0/57.0/55.1 |       2070 |           5
+AT5 D           |     58.8/56.4/54.2 |       2614 |           4
 
 === pulse: automatics, throttle tapped (share of each 0.5 s held), 20 s ===
 gearbox   | duty | km/h at 20 s | gear | shifts
 at5       |  0.3 |         49.6 |    3 |      2
 at5       |  0.6 |         97.9 |    5 |      4
-at8       |  0.3 |         50.4 |    5 |      4
-at8       |  0.6 |         99.9 |    7 |      6
-cvt_econ  |  0.3 |         67.3 |    1 |      0
-cvt_econ  |  0.6 |        116.7 |    1 |      0
+at8       |  0.3 |         50.6 |    5 |      4
+at8       |  0.6 |        100.0 |    7 |      6
+cvt_econ  |  0.3 |         66.1 |    1 |      0
+cvt_econ  |  0.6 |        115.8 |    1 |      0
 
 === hydro: roller with trn_hydro_2r, throttle 6 s then released 3 s ===
 range | km/h 2/6 s | km/h 3 s after release | engine
-    1 |    3.9/3.9 |                    3.7 | running
-    2 |  10.0/10.0 |                    9.3 | running
+    1 |    3.9/3.9 |                    3.6 | running
+    2 |   9.9/10.0 |                    9.0 | running
 
 === range: transfer case toggle (hasTransferCase forced on) ===
 case                        | result
@@ -139,9 +139,24 @@ trn_at8        | brake     |             0.0 |                 0
 
 === parking: AT5 creeping 10 s, and shoved sideways at 20 px/s ===
 case        | moved x / y px | heading deg | yaw reversals | side speed after 1 s
-creep left  |        14 / -7 |         -13 |             0 | 0.57
-creep right |         14 / 7 |          13 |             0 | 0.57
+creep left  |        11 / -5 |         -12 |             0 | 0.47
+creep right |         11 / 5 |          12 |             0 | 0.47
 shove in N  |         -0 / 1 |          -0 |             0 | 0.00
+
+=== cornering: left held 1 s, full throttle ===
+car          | entry km/h | heading change deg | max slip deg
+sedan        |         60 |                 57 |            8
+sedan        |        100 |                 31 |            5
+sedan        |        160 |                 17 |            6
+sports       |         60 |                 49 |            8
+sports       |        100 |                 25 |            5
+sports       |        160 |                 16 |            5
+supercar     |         60 |                 50 |            7
+supercar     |        100 |                 26 |            5
+supercar     |        160 |                 16 |            5
+muscle       |         60 |                 42 |            2
+muscle       |        100 |                 26 |            5
+muscle       |        160 |                 15 |            5
 
 === wall: 1st gear or D, full throttle into a building for 60 s ===
 powertrain                 | moved px | side px | turned deg | max rpm | engine % | gearbox % | clutch C | wear % | ATF C | engine
@@ -160,7 +175,7 @@ seconds | ATF C | gearbox %
     180 |    31 |       100
 
 === lever: positions picked on the touch lever ===
-MT5 1st, wait 1 s, go: running after wait yes, km/h after 3 s 40.0
+MT5 1st, wait 1 s, go: running after wait yes, km/h after 3 s 41.4
 MT5 boarded in 1st, 2 s without pedals: running yes
 MT5 100 km/h N, pick 1st   -> refused  | gear  0 | mode - | gearbox % 100
 MT5 60 km/h N, pick R      -> refused  | gear  0 | mode - | gearbox % 100
