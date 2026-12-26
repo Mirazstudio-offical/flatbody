@@ -337,10 +337,39 @@ const PARK_PAWL_DAMAGE_KMH = 2.25;
 const REVERSE_DAMAGE_KMH = 2.7;
 const GRIND_MIN_KMH = 0.45;
 const RANGE_SHIFT_STANDSTILL_KMH = 2;
+// Below these the drivetrain treats the car as standing
+const DRIVETRAIN_STANDSTILL_KMH = 0.7875;
+const BRAKE_STALL_KMH = 1.0125;
+const RUNAWAY_BRAKE_STALL_KMH = 0.675;
+// Simple coupling: lugging stall limits, unloaded and towing (tractor, road vehicle)
+const LUGGING_KMH = 1.9125;
+const LUGGING_TOWING_TRACTOR_KMH = 3.375;
+const LUGGING_TOWING_KMH = 6.3;
+const ATF_HEAT_ROLLING_KMH = 0.45;
+// Engine braking fades out below these
+const AUTO_COAST_MIN_KMH = 0.135;
+const ENGINE_BRAKE_MIN_KMH = 0.225;
+const ENGINE_OFF_DRAG_MIN_KMH = 0.0675;
 const LIMITER_WEAR_AFTER_SEC = 10;
 const LIMITER_WEAR_PER_SEC = 0.15;
 // A single-clutch robot (AMT) delivers no thrust while it swaps gears
 const AMT_TORQUE_CUT_SEC = 0.4;
+/** Parking pawl or reverse engaged on the move: the damage grows with road speed. */
+function applyMovingSelectorDamage(vehicle: Vehicle, eng: EngineState, mode: 'P' | 'R'): void {
+  const speedKmh = Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH;
+  if (mode === 'P') {
+    if (speedKmh <= PARK_PAWL_DAMAGE_KMH) return;
+    eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - Math.min(80, 15 + speedKmh * 0.5));
+    sound.playParkingPawlRatchet(Math.min(1, Math.abs(vehicle.speed) / 60));
+    vehicle.speed *= 0.15; // violent jerk / parking pawl snap
+  } else {
+    if (speedKmh <= REVERSE_DAMAGE_KMH) return;
+    eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - Math.min(70, 12 + speedKmh * 0.4));
+    sound.playGearGrind(0.9, 0.42);
+  }
+  if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
+}
+
 /** Main gear ratio factor that scales top speed, relative to the nominal final drive of the vehicle class. */
 function getFinalDriveFactors(vehicle: Vehicle, eng: EngineState): { accel: number; speed: number } {
   const pwCat = getVehiclePowertrainCategory(vehicle.type);
@@ -395,15 +424,7 @@ export function selectLeverGear(vehicle: Vehicle, target: 'P' | 'R' | 'N' | 'D' 
     const oldMode = eng.autoGearMode;
     if (target === oldMode) return true;
     if (oldMode === 'P' && !brakeApplied) return false;
-    if (target === 'P' && speedKmh > PARK_PAWL_DAMAGE_KMH) {
-      eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 45);
-      sound.playParkingPawlRatchet(Math.min(1, Math.abs(vehicle.speed) / 60));
-      vehicle.speed *= 0.15;
-    } else if (target === 'R' && speedKmh > REVERSE_DAMAGE_KMH) {
-      eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 35);
-      sound.playGearGrind(0.9, 0.42);
-    }
-    if ((eng.transmissionHealth ?? 100) <= 20) eng.transmissionJammed = true;
+    if (target === 'P' || target === 'R') applyMovingSelectorDamage(vehicle, eng, target);
     eng.autoGearMode = target;
     eng.currentGear = target === 'R' ? -1 : target === 'D' ? Math.max(1, eng.currentGear || 1) : 0;
     eng.shiftCooldown = 0.25;
@@ -420,7 +441,7 @@ export function selectLeverGear(vehicle: Vehicle, target: 'P' | 'R' | 'N' | 'D' 
   }
   eng.currentGear = gear;
   eng.shiftCooldown = isMachinery ? 0.25 : CLUTCH_ASSIST ? CLUTCH_ASSIST_SHIFT_SEC : 0.45;
-  eng.clutchAssistHolding = CLUTCH_ASSIST && gear !== 0 && Math.abs(vehicle.speed) < 3.5;
+  eng.clutchAssistHolding = CLUTCH_ASSIST && gear !== 0 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < DRIVETRAIN_STANDSTILL_KMH;
   return true;
 }
 
@@ -11798,17 +11819,9 @@ export function updateVehiclePhysics(
               });
               input.shiftDown = false;
 
-              // Destructive shift into Park 'P'or Reverse 'R'at speed
-              if (eng.autoGearMode === 'P'&& Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > PARK_PAWL_DAMAGE_KMH) {
-                eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 45);
-                sound.playParkingPawlRatchet(Math.min(1, Math.abs(vehicle.speed) / 60));
-                vehicle.speed *= 0.15; // violent jerk / parking pawl snap
-                if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
-              } else if (oldMode === 'N'&& eng.autoGearMode === 'R'&& Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > REVERSE_DAMAGE_KMH) {
-                eng.transmissionHealth = Math.max(0, (eng.transmissionHealth ?? 100) - 35);
-                sound.playGearGrind(0.9, 0.42);
-                if (eng.transmissionHealth <= 20) eng.transmissionJammed = true;
-              }
+              // Destructive shift into Park 'P' or Reverse 'R' at speed
+              if (eng.autoGearMode === 'P') applyMovingSelectorDamage(vehicle, eng, 'P');
+              else if (oldMode === 'N' && eng.autoGearMode === 'R') applyMovingSelectorDamage(vehicle, eng, 'R');
             }
           }
 
@@ -11902,7 +11915,7 @@ export function updateVehiclePhysics(
       if (eng.engineRunning) {
         const isMachinery = isRoadMachinery(vehicle.type);
         // Friction and hydraulic pumping heat input
-        const transLoadFactor = (eng.engineRPM / redlineRPM) * (throttle * 0.7 + (Math.abs(vehicle.speed) > 2 ? 0.3 : 0.1));
+        const transLoadFactor = (eng.engineRPM / redlineRPM) * (throttle * 0.7 + (Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > ATF_HEAT_ROLLING_KMH ? 0.3 : 0.1));
         const atfHeatRate = eng.transmissionType === 'AUTO' && eng.autoGearMode !== 'P' && eng.autoGearMode !== 'N' && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 15 && throttle > 0.3
           ? (isMachinery ? 0.4 : 3.5)
           : 0.8;
@@ -11993,7 +12006,7 @@ export function updateVehiclePhysics(
                   rpmRatio: Math.min(1, eng.engineRPM / Math.max(2500, redlineRPM)),
                 });
                 eng.shiftCooldown = shiftPauseSec;
-                eng.clutchAssistHolding = CLUTCH_ASSIST && Math.abs(vehicle.speed) < 3.5;
+                eng.clutchAssistHolding = CLUTCH_ASSIST && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < DRIVETRAIN_STANDSTILL_KMH;
               }
             }
             input.shiftUp = false;
@@ -12037,7 +12050,7 @@ export function updateVehiclePhysics(
                   }
                 }
                 if (eng.currentGear === -1) eng.shiftCooldown = 0.45;
-                eng.clutchAssistHolding = CLUTCH_ASSIST && Math.abs(vehicle.speed) < 3.5;
+                eng.clutchAssistHolding = CLUTCH_ASSIST && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < DRIVETRAIN_STANDSTILL_KMH;
               }
             }
             input.shiftDown = false;
@@ -12056,7 +12069,7 @@ export function updateVehiclePhysics(
         } else {
           // Clutch assist lets the clutch in by engine speed while the shaft is still slower than a launching engine
           let target = 1.0;
-          if (throttle >= 0.12 || Math.abs(vehicle.speed) >= 3.5) eng.clutchAssistHolding = false;
+          if (throttle >= 0.12 || Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH >= DRIVETRAIN_STANDSTILL_KMH) eng.clutchAssistHolding = false;
           if (modelsClutch && eng.clutchAssistHolding) {
             target = 0;
           } else if (modelsClutch) {
@@ -12071,7 +12084,7 @@ export function updateVehiclePhysics(
               target = 0;
             }
           }
-          if (target < eng.clutchPedal && Math.abs(vehicle.speed) < 3.5) {
+          if (target < eng.clutchPedal && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < DRIVETRAIN_STANDSTILL_KMH) {
             eng.clutchPedal = target;
           } else {
             eng.clutchPedal += (target - eng.clutchPedal) * Math.min(1.0, 10 * dt);
@@ -12184,7 +12197,7 @@ export function updateVehiclePhysics(
           const luggingGearThreshold = isTractorOrHeavy ? 5 : 2;
 
           // 1. In gear with clutch engaged, stopped or stationary without sufficient throttle
-          if (eng.currentGear !== 0 && eng.clutchPedal > 0.60 && Math.abs(vehicle.speed) < 3.5 && throttle < 0.12) {
+          if (eng.currentGear !== 0 && eng.clutchPedal > 0.60 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < DRIVETRAIN_STANDSTILL_KMH && throttle < 0.12) {
             hasStalled = true;
             stallImpulse = 3.8;
           }
@@ -12194,14 +12207,14 @@ export function updateVehiclePhysics(
           const maxAllowedGearForLowSpeed = isTowingHeavy 
             ? (isTractor ? 2 : (isHeavyTruckOrBus ? 3 : 2)) 
             : luggingGearThreshold;
-          const maxLuggingSpeed = isTowingHeavy ? (isTractor ? 15.0 : 28.0) : 8.5;
+          const maxLuggingKmh = isTowingHeavy ? (isTractor ? LUGGING_TOWING_TRACTOR_KMH : LUGGING_TOWING_KMH) : LUGGING_KMH;
 
-          if (eng.currentGear > maxAllowedGearForLowSpeed && eng.clutchPedal > 0.60 && Math.abs(vehicle.speed) < maxLuggingSpeed && (throttle < 0.20 || eng.engineRPM <= idleRPM * 0.85)) {
+          if (eng.currentGear > maxAllowedGearForLowSpeed && eng.clutchPedal > 0.60 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < maxLuggingKmh && (throttle < 0.20 || eng.engineRPM <= idleRPM * 0.85)) {
             hasStalled = true;
             stallImpulse = 2.4;
           }
           // 3. Hard braking to dead stop in gear with clutch engaged
-          else if (eng.currentGear !== 0 && eng.clutchPedal > 0.60 && Math.abs(vehicle.speed) < 4.5 && brake > 0 && throttle < 0.10) {
+          else if (eng.currentGear !== 0 && eng.clutchPedal > 0.60 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < BRAKE_STALL_KMH && brake > 0 && throttle < 0.10) {
             hasStalled = true;
             vehicle.speed = 0;
             stallImpulse = 2.0;
@@ -12326,7 +12339,7 @@ export function updateVehiclePhysics(
         }
 
         // Stalling runaway engine by heavy braking in gear
-        if (eng.isDieselRunaway && eng.currentGear !== 0 && brake > 0.70 && Math.abs(vehicle.speed) < 3.0) {
+        if (eng.isDieselRunaway && eng.currentGear !== 0 && brake > 0.70 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < RUNAWAY_BRAKE_STALL_KMH) {
           if (eng.transmissionType !== 'AUTO') {
             eng.isDieselRunaway = false;
             eng.engineRunning = false;
@@ -12714,7 +12727,7 @@ export function updateVehiclePhysics(
           // Automatic transmission creep in D/R: только если машина уже катится.
           // Крол с полного нуля давал «стоящие» машины, которые сами уезжали
           // и дёргались на месте.
-          if (eng.transmissionType === 'AUTO'&& brake === 0 && throttle === 0 && Math.abs(vehicle.speed) > 0.6 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 5.8) {
+          if (eng.transmissionType === 'AUTO'&& brake === 0 && throttle === 0 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > AUTO_COAST_MIN_KMH && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 5.8) {
             effectiveThrottle = 0.16;
           }
           if (eng.isDieselRunaway) {
@@ -12790,7 +12803,7 @@ export function updateVehiclePhysics(
         }
 
         // Apply engine compression and downshift braking
-        if (engineBrakeFactor > 0 && Math.abs(vehicle.speed) > 1) {
+        if (engineBrakeFactor > 0 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > ENGINE_BRAKE_MIN_KMH) {
           engineAccel -= Math.sign(vehicle.speed) * engineBrakeFactor;
         }
       } else {
@@ -12802,7 +12815,7 @@ export function updateVehiclePhysics(
         // Engine-off in-gear mechanical compression drag (holding car on slope or coasting)
         const inGear = eng.currentGear !== 0 && (!eng.autoGearMode || (eng.autoGearMode !== 'N' && eng.autoGearMode !== 'P'));
         const clutchEngaged = (eng.clutchPedal ?? 1.0) > 0.45;
-        if (inGear && clutchEngaged && Math.abs(vehicle.speed) > 0.3) {
+        if (inGear && clutchEngaged && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH > ENGINE_OFF_DRAG_MIN_KMH) {
           const compBrake = 180.0 * (SPEED_KMH_TO_PX_S / 2.7778) * (eng.clutchPedal ?? 1.0);
           engineAccel -= Math.sign(vehicle.speed) * compBrake;
         }
