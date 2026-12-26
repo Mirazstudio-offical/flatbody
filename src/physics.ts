@@ -6358,7 +6358,8 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
     car.angle += pullRate;
   }
   
-  // Rear suspension reduces lateral grip factor. This will be consumed in `updateVehiclePhysics`car.driftFactor = Math.min(1.0, (dmg.rearLeftSuspensionDamage + dmg.rearRightSuspensionDamage) / 2);
+  // Rear suspension damage reduces rear lateral grip (consumed in updateVehiclePhysics).
+  car.driftFactor = Math.min(1.0, (dmg.rearLeftSuspensionDamage + dmg.rearRightSuspensionDamage) / 2);
 }
 
 const _pedPropsScratch: StreetProp[] = [];
@@ -11203,6 +11204,48 @@ function finalizeVehicleSubstepPosture(
 
 const _handbrakeAudioState = new WeakMap<object, boolean>();
 
+interface VehicleTireRuntime {
+  aLongActual: number;
+  aLatActual: number;
+  lockBlendFL: number;
+  lockBlendFR: number;
+  lockBlendRL: number;
+  lockBlendRR: number;
+  spinDerateFL: number;
+  spinDerateFR: number;
+  spinDerateRL: number;
+  spinDerateRR: number;
+  omegaFL: number;
+  omegaFR: number;
+  omegaRL: number;
+  omegaRR: number;
+}
+const _vehicleTireRuntime = new WeakMap<object, VehicleTireRuntime>();
+
+function getVehicleTireRuntime(v: Vehicle): VehicleTireRuntime {
+  let rt = _vehicleTireRuntime.get(v);
+  if (!rt) {
+    rt = {
+      aLongActual: 0,
+      aLatActual: 0,
+      lockBlendFL: 0,
+      lockBlendFR: 0,
+      lockBlendRL: 0,
+      lockBlendRR: 0,
+      spinDerateFL: 1.0,
+      spinDerateFR: 1.0,
+      spinDerateRL: 1.0,
+      spinDerateRR: 1.0,
+      omegaFL: 0,
+      omegaFR: 0,
+      omegaRL: 0,
+      omegaRR: 0,
+    };
+    _vehicleTireRuntime.set(v, rt);
+  }
+  return rt;
+}
+
 export function updateVehiclePhysics(
   vehicle: Vehicle,
   input: InputState | null,
@@ -11391,11 +11434,11 @@ export function updateVehiclePhysics(
     const isCounterSteerRight = isSliding && yawVel < -0.25 && steerInputDir > 0;
     const isCounterSteeringForLimit = isCounterSteerLeft || isCounterSteerRight;
 
-    // 1. Physical Steering Rack Limit: full lock authority for drifts, scandinavian flicks, and tight slides
-    // High-speed natural hydraulic damping provides smooth steering weight at top speed without blocking lock
-    const highSpeedDamp = Math.max(0.68, 1.0 - Math.pow(speedRatio, 1.25) * 0.32);
+    // 1. Physical Steering Rack Limit: speed-sensitive lock angle at high speed so 300 km/h
+    // cannot command ~26 degrees of front steer, while preserving counter-steer authority in a slide.
+    const highSpeedDamp = Math.max(0.24, 1.0 - Math.pow(speedRatio, 0.85) * 0.76);
     const dynamicMaxSteer = isCounterSteeringForLimit
-      ? cfg.maxSteerAngle 
+      ? Math.max(cfg.maxSteerAngle * 0.85, cfg.maxSteerAngle * highSpeedDamp)
       : cfg.maxSteerAngle * highSpeedDamp;
 
     // 2. Physical Steering Rack Speed (Steering Weight & Lack of Power Steering)
@@ -12171,9 +12214,13 @@ export function updateVehiclePhysics(
             eng.engineRPM = 0;
             const jerkDir = eng.currentGear === -1 ? -1 : 1;
             if (stallImpulse > 0) {
-              vehicle.speed += jerkDir * stallImpulse;
-              vehicle.vx = Math.cos(vehicle.angle) * vehicle.speed;
-              vehicle.vy = Math.sin(vehicle.angle) * vehicle.speed;
+              const cosS = Math.cos(vehicle.angle);
+              const sinS = Math.sin(vehicle.angle);
+              const baseVx = Number.isFinite(vehicle.vx) ? vehicle.vx : cosS * vehicle.speed;
+              const baseVy = Number.isFinite(vehicle.vy) ? vehicle.vy : sinS * vehicle.speed;
+              vehicle.vx = baseVx + cosS * jerkDir * stallImpulse;
+              vehicle.vy = baseVy + sinS * jerkDir * stallImpulse;
+              vehicle.speed = vehicle.vx * cosS + vehicle.vy * sinS;
             }
             sound.playEngineStall();
           }
@@ -12312,9 +12359,15 @@ export function updateVehiclePhysics(
             eng.engineStalled = true;
             eng.engineRunning = false;
             eng.engineRPM = 0;
-            vehicle.speed += (eng.currentGear === -1 ? -1 : 1) * (lugging ? 2.4 : 3.8);
-            vehicle.vx = Math.cos(vehicle.angle) * vehicle.speed;
-            vehicle.vy = Math.sin(vehicle.angle) * vehicle.speed;
+            const cosS = Math.cos(vehicle.angle);
+            const sinS = Math.sin(vehicle.angle);
+            const jerkDir = eng.currentGear === -1 ? -1 : 1;
+            const jerkMag = lugging ? 2.4 : 3.8;
+            const baseVx = Number.isFinite(vehicle.vx) ? vehicle.vx : cosS * vehicle.speed;
+            const baseVy = Number.isFinite(vehicle.vy) ? vehicle.vy : sinS * vehicle.speed;
+            vehicle.vx = baseVx + cosS * jerkDir * jerkMag;
+            vehicle.vy = baseVy + sinS * jerkDir * jerkMag;
+            vehicle.speed = vehicle.vx * cosS + vehicle.vy * sinS;
             sound.playEngineStall();
           }
         } else if (eng.currentGear !== 0 && eng.hasTorqueConverter && eng.transmissionType === 'AUTO' && !isMachineryVeh && !eng.isDieselRunaway
@@ -12887,10 +12940,20 @@ export function updateVehiclePhysics(
       }
     }
 
+    // Real 1.0 g in game velocity units (9.81 m/s^2 * 10 px/m * 1.6 motion scale).
+    const g_acc = 157.0;
+    const preGroundSpeed = Math.hypot(
+      Number.isFinite(vehicle.vx) ? vehicle.vx : Math.cos(vehicle.angle) * (vehicle.speed || 0),
+      Number.isFinite(vehicle.vy) ? vehicle.vy : Math.sin(vehicle.angle) * (vehicle.speed || 0)
+    );
+    let serviceBrakeForceTotal = 0;
+    let serviceBrakeHasTrailerSplit = false;
+    let auxDragAccel = 0;
+
     if (brake > 0) {
       vehicle.brakeLightsOn = true;
       const avgBrake = isTractor ? (brakeLeftVal + brakeRightVal) / 2 : brake;
-      let bForce = cfg.brakingForce * speedScaleFactor * avgBrake;
+      let brakeAccelDemandLocal = (cfg.brakingForce || 220) * speedScaleFactor * avgBrake;
 
       // Surface adhesion and weather grip limit calculation (driven by actual persistent wetness/snow/ice)
       const centerSurf = getSurfaceTypeAt(world, vehicle.x, vehicle.y);
@@ -12902,108 +12965,67 @@ export function updateVehiclePhysics(
         localWeatherGrip = Math.min(localWeatherGrip, 1.0 - Math.min(0.64, localWeatherWeights.snowCover * 0.72));
       }
 
-      const surfaceAdhesion = localWeatherGrip * centerSurf.grip;
-      const maxAdhesionBrake = cfg.brakingForce * speedScaleFactor * surfaceAdhesion;
+      const surfaceAdhesion = localWeatherGrip * centerSurf.grip * (cfg.grip || 1.0);
+      const maxAdhesionDecel = g_acc * surfaceAdhesion;
 
-      // Modern ABS electronically pulses brakes right at peak adhesion limit
-      const hasABS = ['supercar', 'sports', 'coupe_gt', 'sedan_luxury', 'suv_luxury', 'crossover_compact', 'wagon_modern', 'sedan_polo'].includes(cfg.type);
+      // Modern passenger vehicles (2005+) and sports/luxury models carry ABS; classic/utility/tractors lock up
+      const cfgYear = (cfg as { year?: number }).year ?? 2000;
+      const isTractorOrOldUtil = isTractor || isRoadMachinery(vehicle.type) || cfg.type.includes('retro') || cfg.type.includes('classic') || cfg.type === 'moped_soviet';
+      const hasABS = !isTractorOrOldUtil && (
+        cfgYear >= 2005 ||
+        ['supercar', 'sports', 'coupe_gt', 'sedan', 'sedan_luxury', 'suv_luxury', 'crossover_compact', 'wagon_modern', 'sedan_polo'].includes(cfg.type)
+      );
 
-      if (bForce > maxAdhesionBrake * 1.02 && Math.abs(vehicle.speed) > 2.0) {
+      if (brakeAccelDemandLocal > maxAdhesionDecel * 1.02 && preGroundSpeed > 2.0) {
         if (hasABS) {
           vehicle.isBrakeLocked = false;
           vehicle.absActive = true;
-          bForce = maxAdhesionBrake * 0.95;
+          brakeAccelDemandLocal = maxAdhesionDecel * 0.96;
         } else {
-          // Classic hydraulic brakes without ABS lock the wheels ("юз")!
+          // Classic hydraulic brakes without ABS lock the wheels ("юз")
           vehicle.isBrakeLocked = true;
           vehicle.absActive = false;
-          // Kinetic sliding friction is lower than peak static grip
-          bForce = maxAdhesionBrake * 0.82;
+          brakeAccelDemandLocal = maxAdhesionDecel * 0.82;
         }
       } else {
         vehicle.isBrakeLocked = false;
         vehicle.absActive = false;
       }
-      
+
+      serviceBrakeForceTotal = brakeAccelDemandLocal * Math.max(300, ((cfg.mass || 1400) + (vehicle.massBonusKg || 0)) * massRatio);
+
       if (vehicle.trailerId) {
         const trailer = world.vehicles.find(v => v.id === vehicle.trailerId);
         if (trailer) {
           const trailerCfg = CAR_CONFIGS[trailer.type] || CAR_CONFIGS.sedan;
           const hasBrakes = trailer.type === 'trailer_flatbed_2axle' || trailer.type.startsWith('trailer_semi');
           const isBrakesConnected = trailer.trailerBrakesConnected;
-          
-          if (hasBrakes) {
-            if (isBrakesConnected) {
-              // Brakes connected: trailer's brakes help stop the combined mass
-              const trailBrakeForce = trailerCfg.brakingForce || 140;
-              bForce = (cfg.brakingForce + trailBrakeForce) * speedScaleFactor * avgBrake * massRatio;
-            } else {
-              // Brakes disconnected: towing vehicle stops both itself and the trailer alone (very long stop distance!)
-              bForce = cfg.brakingForce * speedScaleFactor * avgBrake * massRatio;
-            }
+          serviceBrakeHasTrailerSplit = true;
+          const baseMass = Math.max(300, ((cfg.mass || 1400) + (vehicle.massBonusKg || 0)) * massRatio);
+          if (hasBrakes && isBrakesConnected) {
+            const trailBrakeForce = trailerCfg.brakingForce || 140;
+            serviceBrakeForceTotal = ((cfg.brakingForce || 220) + trailBrakeForce) * speedScaleFactor * avgBrake * massRatio * baseMass;
           } else {
-            // Trailer has no brakes (e.g., trailer_barrel)
-            bForce = cfg.brakingForce * speedScaleFactor * avgBrake * massRatio;
+            serviceBrakeForceTotal = (cfg.brakingForce || 220) * speedScaleFactor * avgBrake * massRatio * baseMass;
           }
         }
       }
-
-      const safeDt = Math.max(0.0001, dt);
-      if (vehicle.speed > 0) {
-        // Limit brake force to prevent speed crossing zero (no reverse overshoot)
-        const maxBForce = Math.max(0, vehicle.speed / safeDt + engineAccel);
-        const effectiveBForce = Math.min(bForce, maxBForce);
-        engineAccel -= effectiveBForce;
-      } else if (vehicle.speed < 0) {
-        // Limit brake force to prevent speed crossing zero (no forward overshoot)
-        const maxBForce = Math.max(0, -vehicle.speed / safeDt - engineAccel);
-        const effectiveBForce = Math.min(bForce, maxBForce);
-        engineAccel += effectiveBForce;
-      }
-      if (Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 0.7) {
-        vehicle.speed = 0;
-      }
+      // Keep engineAccel strictly separate from service brake force so braking distributes 60/40 across both axles
     } else {
+      vehicle.isBrakeLocked = false;
+      vehicle.absActive = false;
       vehicle.brakeLightsOn = isHandbraking;
-      // Cold gear oil / ATF viscosity drag (< 15°C) + offroad/towing extraDrag.
-      // Base rolling resistance (c_rr * Fz) and aerodynamic drag (fAero) are applied ONCE
-      // in the 4-wheel contact patch and chassis integrator below to prevent double-counting.
-      const vAbs = Math.abs(vehicle.speed);
+      // Cold gear oil / ATF viscosity drag (< 15°C) + offroad/towing extraDrag (applied as chassis drag, not driven-axle only)
       const tireRollingMult = eng?.tireRollingMult ?? 1.0;
-      let auxiliaryDrag = 0;
 
       const transTemp = eng?.transmissionTemp ?? 20;
       if (transTemp < 15) {
         const coldViscousDrag = Math.min(18.0, (15 - transTemp) * 0.55);
-        auxiliaryDrag += coldViscousDrag;
+        auxDragAccel += coldViscousDrag;
       }
 
       if (extraDrag > 0) {
-        auxiliaryDrag += extraDrag * (0.55 + 0.45 * tireRollingMult);
-      }
-
-      const isEngineActive = eng ? (eng.engineRunning || eng.isDieselRunaway) : false;
-      const activeThrottle = isEngineActive ? throttle : 0;
-
-      // Parking brake holds stationary vehicle (parking on hill or standstill)
-      if (isHandbraking && vAbs * PX_S_TO_SPEED_KMH < 2.0 && activeThrottle === 0) {
-        vehicle.speed = 0;
-        engineAccel = 0;
-      } else if (vAbs > 1 && auxiliaryDrag > 0) {
-        const safeDt = Math.max(0.0001, dt);
-        if (vehicle.speed > 0) {
-          // Limit drag deceleration to prevent overshooting zero
-          const maxDrag = Math.max(0, vehicle.speed / safeDt + engineAccel);
-          const effectiveDrag = Math.min(auxiliaryDrag, maxDrag);
-          engineAccel -= effectiveDrag;
-        } else {
-          // Limit drag deceleration to prevent overshooting zero
-          const maxDrag = Math.max(0, -vehicle.speed / safeDt - engineAccel);
-          const effectiveDrag = Math.min(auxiliaryDrag, maxDrag);
-          engineAccel += effectiveDrag;
-        }
-      } else if (vAbs <= 1 && activeThrottle === 0 && (!eng || eng.transmissionType !== 'AUTO'|| eng.autoGearMode === 'P'|| eng.autoGearMode === 'N' || !isEngineActive)) {
-        vehicle.speed = 0;
+        auxDragAccel += extraDrag * (0.55 + 0.45 * tireRollingMult);
       }
     }
 
@@ -13035,24 +13057,18 @@ export function updateVehiclePhysics(
     // Slope calculation for physical rigid-body gravity forces (applied in chassis force summation)
     const slope = getTerrainSlope(vehicle.x, vehicle.y);
 
-    // Apply engine acceleration
-    vehicle.speed += engineAccel * dt;
-
     const pwTopSpeedMultClamp = (eng?.tireTopSpeedMult ?? 1) * Math.pow(Math.max(0.5, eng?.powerMult ?? 1), 0.35);
     const maxSpeedPx = cfg.maxSpeed * pwTopSpeedMultClamp * SPEED_KMH_TO_PX_S;
     const reverseMaxSpeedPx = cfg.reverseMaxSpeed * SPEED_KMH_TO_PX_S;
 
-    // Hard speed limits
-    if (vehicle.speed > maxSpeedPx) vehicle.speed = maxSpeedPx;
-    if (vehicle.speed < -reverseMaxSpeedPx) vehicle.speed = -reverseMaxSpeedPx;
-    const isEngineActiveForStop = eng ? (eng.engineRunning || eng.isDieselRunaway) : false;
-    const activeForward = isEngineActiveForStop && input.forward;
-    const activeBackward = isEngineActiveForStop && input.backward;
+    // Gentle propulsion cutoff at top speed (does not wipe lateral momentum or collision speed)
+    const preLongSpeed = (Number.isFinite(vehicle.vx) ? vehicle.vx : Math.cos(vehicle.angle) * (vehicle.speed || 0)) * Math.cos(vehicle.angle)
+      + (Number.isFinite(vehicle.vy) ? vehicle.vy : Math.sin(vehicle.angle) * (vehicle.speed || 0)) * Math.sin(vehicle.angle);
+    if (preLongSpeed >= maxSpeedPx && engineAccel > 0) engineAccel = 0;
+    if (preLongSpeed <= -reverseMaxSpeedPx && engineAccel < 0) engineAccel = 0;
+
     // A converter in D or R creeps off the standstill, unless a brake holds the car
     const isCreeping = eng?.transmissionType === 'AUTO' && (clutchTorque ?? 0) > 0 && !input.backward && !isHandbraking;
-    if (Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < 0.7 && !activeForward && !activeBackward && !isCreeping) {
-      vehicle.speed = 0;
-    }
 
     // --- FIRST-PRINCIPLES 4-WHEEL DYNAMICS & PACEJKA BRUSH TIRE SIMULATION ---
     const { rearAxleDist: geomRearAxleDist, wheelBase: geomWheelBase } = getVehicleAxleGeometry(vehicle);
@@ -13105,25 +13121,49 @@ export function updateVehiclePhysics(
     let vLong = curVx * cosA + curVy * sinA;
     let vLat = -curVx * sinA + curVy * cosA;
 
-    // --- 1. DYNAMIC 3D WEIGHT TRANSFER (PACEJKA NORMAL LOAD Fz ON 4 WHEELS) ---
-    const g_acc = 580.0; // px/s^2 equivalent to ~9.81 m/s^2 in world scale
-    const hCg = 6.2;     // effective Center of Gravity height in pixels
-    const Fz_f0 = totalMass * g_acc * (Lr / wheelBase) * 0.5;
-    const Fz_r0 = totalMass * g_acc * (Lf / wheelBase) * 0.5;
+    // --- 1. DYNAMIC 3D WEIGHT TRANSFER (NORMAL LOAD Fz ON 4 WHEELS, CONSERVING TOTAL LOAD) ---
+    const tireRt = getVehicleTireRuntime(vehicle);
+    let hCg = 5.5; // effective center of gravity height in pixels
+    if (['supercar', 'sports', 'coupe_gt', 'hatch_hot'].includes(cfg.type)) hCg = 4.2;
+    else if (cfg.type.startsWith('truck_') || cfg.type === 'bus' || cfg.type === 'pickup_heavy' || cfg.type === 'delivery_truck') hCg = 10.5;
+    else if (cfg.type.startsWith('tractor_') || ['suv', 'suv_luxury', 'offroad_hardcore', 'suv_classic_box', 'van', 'van_camper', 'van_cargo_old', 'gazelle_old', 'gazelle_business', 'bus_minibus'].includes(cfg.type)) hCg = 7.8;
 
-    // Body accelerations for weight transfer
-    const aLongEst = engineAccel;
-    const aLatEst = vLong * curYaw;
+    // Speed-dependent aerodynamic downforce on performance cars
+    let downforceCoeff = 0;
+    if (cfg.type === 'supercar') downforceCoeff = 0.000048;
+    else if (cfg.type === 'sports') downforceCoeff = 0.000030;
+    else if (cfg.type === 'coupe_gt' || cfg.type === 'hatch_hot' || cfg.type === 'moto_sport') downforceCoeff = 0.000018;
+    const vFwdAero = Math.max(0, vLong);
+    const totalDownforce = downforceCoeff * vFwdAero * vFwdAero * totalMass;
 
-    const dFz_long = totalMass * aLongEst * (hCg / wheelBase);
-    const dFz_lat_f = isSoloMoto ? 0 : totalMass * aLatEst * (hCg / Math.max(8, trackWidth)) * (Lr / wheelBase);
-    const dFz_lat_r = isSoloMoto ? 0 : totalMass * aLatEst * (hCg / Math.max(8, trackWidth)) * (Lf / wheelBase);
+    const Fz_total = totalMass * g_acc + totalDownforce;
+    const Fz_f_axle0 = totalMass * g_acc * (Lr / wheelBase) + totalDownforce * 0.40;
+    const Fz_r_axle0 = totalMass * g_acc * (Lf / wheelBase) + totalDownforce * 0.60;
 
-    // 4 individual wheel normal loads (clamped to prevent negative unweighting)
-    const Fz_FL = Math.max(Fz_f0 * 0.06, Fz_f0 - dFz_long * 0.5 - dFz_lat_f);
-    const Fz_FR = Math.max(Fz_f0 * 0.06, Fz_f0 - dFz_long * 0.5 + dFz_lat_f);
-    const Fz_RL = Math.max(Fz_r0 * 0.06, Fz_r0 + dFz_long * 0.5 - dFz_lat_r);
-    const Fz_RR = Math.max(Fz_r0 * 0.06, Fz_r0 + dFz_long * 0.5 + dFz_lat_r);
+    // Use real achieved tire acceleration from the previous step (clamped to physical limits)
+    // so ice/snow never cause phantom nose-dive and pure lateral slides still transfer weight.
+    const aLongEst = Math.max(-g_acc * 2.0, Math.min(g_acc * 2.0, tireRt.aLongActual));
+    const aLatEst = Math.max(-g_acc * 2.0, Math.min(g_acc * 2.0, tireRt.aLatActual));
+
+    const maxLongTransfer = Math.min(Fz_f_axle0, Fz_r_axle0) * 0.72;
+    const dFz_long = Math.max(-maxLongTransfer, Math.min(maxLongTransfer, totalMass * aLongEst * (hCg / wheelBase)));
+    const Fz_f_axle = Fz_f_axle0 - dFz_long;
+    const Fz_r_axle = Fz_r_axle0 + dFz_long;
+    const Fz_f0 = Fz_f_axle * 0.5;
+    const Fz_r0 = Fz_r_axle * 0.5;
+
+    const rawLatF = isSoloMoto ? 0 : totalMass * aLatEst * (hCg / Math.max(8, trackWidth)) * (Lr / wheelBase);
+    const rawLatR = isSoloMoto ? 0 : totalMass * aLatEst * (hCg / Math.max(8, trackWidth)) * (Lf / wheelBase);
+    // Cap lateral transfer to 44% of each axle load so inside wheel stays >= 6% and total axle load stays exact
+    const dFz_lat_f = Math.max(-Fz_f0 * 0.88, Math.min(Fz_f0 * 0.88, rawLatF));
+    const dFz_lat_r = Math.max(-Fz_r0 * 0.88, Math.min(Fz_r0 * 0.88, rawLatR));
+
+    const Fz_FL = Fz_f0 - dFz_lat_f;
+    const Fz_FR = Fz_f0 + dFz_lat_f;
+    const Fz_RL = Fz_r0 - dFz_lat_r;
+    const Fz_RR = Fz_r0 + dFz_lat_r;
+    // Reference nominal per-wheel load for tire load sensitivity
+    const Fz_nom_wheel = Math.max(100, Fz_total * 0.25);
 
     // --- 2. 4-WHEEL CONTACT PATCH WORLD COORDINATES ---
     const tFLX = vehicle.x + cosA * Lf - sinA * (-halfTrack);
@@ -13254,6 +13294,16 @@ export function updateVehiclePhysics(
       muFL *= 1.10; muFR *= 1.10; muRL *= 1.10; muRR *= 1.10;
     }
 
+    // Apply rear/front suspension damage to individual wheel lateral/overall grip (ignore negligible wear < 5%)
+    const suspDmgFL = Math.min(1.0, Math.max(0.0, Number(dmg?.frontLeftSuspensionDamage) || 0));
+    const suspDmgFR = Math.min(1.0, Math.max(0.0, Number(dmg?.frontRightSuspensionDamage) || 0));
+    const suspDmgRL = Math.min(1.0, Math.max(0.0, Number(dmg?.rearLeftSuspensionDamage) || 0));
+    const suspDmgRR = Math.min(1.0, Math.max(0.0, Number(dmg?.rearRightSuspensionDamage) || 0));
+    if (suspDmgFL > 0.05) muFL *= (1.0 - suspDmgFL * 0.35);
+    if (suspDmgFR > 0.05) muFR *= (1.0 - suspDmgFR * 0.35);
+    if (suspDmgRL > 0.05) muRL *= (1.0 - suspDmgRL * 0.45);
+    if (suspDmgRR > 0.05) muRR *= (1.0 - suspDmgRR * 0.45);
+
     // Differential lock states
     const dlState = vehicle.diffLock;
     const isRearLocked = !!dlState?.rear;
@@ -13329,22 +13379,23 @@ export function updateVehiclePhysics(
     }
 
     // Brake force distribution (Standard: 60% front, 40% rear; MTZ tractor: split left/right)
-    const baseBrakeF = (brake || 0) * (cfg.brakingForce || 220) * speedScaleFactor * totalMass / 1400.0;
-    let fBrakeFL = baseBrakeF * 0.30;
-    let fBrakeFR = baseBrakeF * 0.30;
-    let fBrakeRL = baseBrakeF * 0.20;
-    let fBrakeRR = baseBrakeF * 0.20;
+    // Properly scaled in Force units (mass * decel) instead of dividing by 1400.
+    let fBrakeFL = serviceBrakeForceTotal * 0.30;
+    let fBrakeFR = serviceBrakeForceTotal * 0.30;
+    let fBrakeRL = serviceBrakeForceTotal * 0.20;
+    let fBrakeRR = serviceBrakeForceTotal * 0.20;
 
-    if (isTractor && !latchEnabled) {
-      fBrakeFL = (brakeLeftVal || 0) * (cfg.brakingForce || 220) * speedScaleFactor * 0.5;
-      fBrakeRL = (brakeLeftVal || 0) * (cfg.brakingForce || 220) * speedScaleFactor * 0.5;
-      fBrakeFR = (brakeRightVal || 0) * (cfg.brakingForce || 220) * speedScaleFactor * 0.5;
-      fBrakeRR = (brakeRightVal || 0) * (cfg.brakingForce || 220) * speedScaleFactor * 0.5;
+    if (isTractor && !latchEnabled && !serviceBrakeHasTrailerSplit) {
+      const tractorBrakeF = (cfg.brakingForce || 220) * speedScaleFactor * totalMass * 0.5;
+      fBrakeFL = (brakeLeftVal || 0) * tractorBrakeF;
+      fBrakeRL = (brakeLeftVal || 0) * tractorBrakeF;
+      fBrakeFR = (brakeRightVal || 0) * tractorBrakeF;
+      fBrakeRR = (brakeRightVal || 0) * tractorBrakeF;
     }
 
-    // Handbrake: applies strictly to rear wheels (RL, RR)
+    // Handbrake: applies strictly to rear wheels (RL, RR) in proper Force units
     const isHandbrakePulled = !!isHandbraking;
-    const handbrakeBrakeF = isHandbrakePulled ? (cfg.brakingForce || 220) * speedScaleFactor * totalMass / 1400.0 * 0.95 : 0;
+    const handbrakeBrakeF = isHandbrakePulled ? (cfg.brakingForce || 220) * speedScaleFactor * totalMass * 0.95 : 0;
     fBrakeRL += handbrakeBrakeF * 0.5;
     fBrakeRR += handbrakeBrakeF * 0.5;
 
@@ -13353,11 +13404,16 @@ export function updateVehiclePhysics(
     const cosSteer = Math.cos(steerAngle);
     const sinSteer = Math.sin(steerAngle);
 
+    // Tire kinetic grip ratio derived from vehicle config driftGrip (0.22..0.995 -> realistic 0.67..0.86)
+    const cfgDriftGrip = Math.max(0, Math.min(1, cfg.driftGrip ?? 0.40));
+    const kineticPeakRatio = 0.62 + cfgDriftGrip * 0.24;
+
     const computeWheelForce = (
       xb: number, yb: number,
       isFront: boolean, isLeft: boolean,
       Fz: number, mu: number,
-      fDrive: number, fBrake: number
+      fDrive: number, fBrake: number,
+      stepDt: number
     ): WheelState => {
       // Linear hub velocity in body coordinates (V + omega x r)
       const vHubX = vLong - curYaw * yb;
@@ -13372,12 +13428,20 @@ export function updateVehiclePhysics(
         vTireLat = -vHubX * sinSteer + vHubY * cosSteer;
       }
 
+      // Tire load sensitivity: heavily loaded outside tires produce slightly less grip per Newton
+      const loadRatio = Fz / Fz_nom_wheel;
+      const loadSensitivity = Math.max(0.78, Math.min(1.08, 1.0 - 0.14 * (loadRatio - 1.0)));
+
       // Max friction capacity (Kamm friction circle radius)
       const baseGrip = cfg.grip || 1.0;
-      const Fmax = Math.max(10.0, mu * Fz * baseGrip);
+      const Fmax = Math.max(10.0, mu * Fz * baseGrip * loadSensitivity);
 
       // Check for locked wheel state (handbrake on rear or locked brakes without ABS)
       const isWheelLocked = (isHandbrakePulled && !isFront) || (vehicle.isBrakeLocked && fBrake > 0);
+      const wheelKey = isFront ? (isLeft ? 'FL' : 'FR') : (isLeft ? 'RL' : 'RR');
+      const lockBlendKey = wheelKey === 'FL' ? 'lockBlendFL' : wheelKey === 'FR' ? 'lockBlendFR' : wheelKey === 'RL' ? 'lockBlendRL' : 'lockBlendRR';
+      const spinDerateKey = wheelKey === 'FL' ? 'spinDerateFL' : wheelKey === 'FR' ? 'spinDerateFR' : wheelKey === 'RL' ? 'spinDerateRL' : 'spinDerateRR';
+      const omegaKey = wheelKey === 'FL' ? 'omegaFL' : wheelKey === 'FR' ? 'omegaFR' : wheelKey === 'RL' ? 'omegaRL' : 'omegaRR';
 
       let fx = 0;
       let fy = 0;
@@ -13386,72 +13450,63 @@ export function updateVehiclePhysics(
       let slipAngle = 0;
 
       const vFwd = Math.abs(vTireLong);
-
-      // Brush tire model cornering curve: ~8-9 degrees peak slip angle.
-      // Declared here so both the locked and rolling branches feed one common
-      // skidIntensity evaluation below.
       const alphaPeak = isFront ? 0.16 : 0.14;
+      const contactSpeed = Math.hypot(vTireLong, vTireLat);
+      const lockLatMult = isHandbrakePulled && !isFront ? 0.22 : 0.28;
+      const fyLockedRef = contactSpeed > 0.5
+        ? -(vTireLat / contactSpeed) * Fmax * 0.82 * lockLatMult
+        : 0;
 
       if (isWheelLocked) {
-        // Locked sliding tire: full kinetic friction opposing contact motion
-        const contactSpeed = Math.hypot(vTireLong, vTireLat);
         isSlipping = contactSpeed > 2.0;
         slipRatio = -1.0;
         slipAngle = Math.atan2(vTireLat, Math.max(2.0, vFwd));
 
+        tireRt[lockBlendKey] += (1.0 - tireRt[lockBlendKey]) * Math.min(1.0, stepDt * 18.0);
+        tireRt[spinDerateKey] += (1.0 - tireRt[spinDerateKey]) * Math.min(1.0, stepDt * 8.0);
+
         if (contactSpeed > 0.5) {
           const kineticMu = 0.82;
           fx = -(vTireLong / contactSpeed) * Fmax * kineticMu;
-          // Locked tires lose ~78% of lateral cornering stiffness!
-          fy = -(vTireLat / contactSpeed) * Fmax * kineticMu * (isHandbrakePulled && !isFront ? 0.22 : 0.28);
+          fy = fyLockedRef;
         }
       } else {
-        // Rolling tire under propulsion and service braking (scaled by tire compound rolling resistance)
-        const c_rr = 0.0045 * (eng?.tireRollingMult ?? 1.0);
+        // Decay lock blend smoothly (~0.25s) so releasing handbrake or brake lock never snaps Fy up 3-4x in 1 frame
+        tireRt[lockBlendKey] += (0.0 - tireRt[lockBlendKey]) * Math.min(1.0, stepDt * 7.0);
 
-        // Service brake is strictly dissipative: it opposes existing wheel rolling velocity, never propels from rest
+        const c_rr = 0.0045 * (eng?.tireRollingMult ?? 1.0);
         let effectiveBrakeForce = 0;
         if (vFwd > 1.0) {
-          // Oppose existing wheel rolling velocity
           effectiveBrakeForce = Math.sign(vTireLong) * fBrake;
         } else if (fDrive !== 0 && fBrake > 0) {
-          // At rest, brakes oppose drive torque demand up to brake capacity
           effectiveBrakeForce = Math.sign(fDrive) * Math.min(fBrake, Math.abs(fDrive));
         }
         const effectiveRollingDrag = vFwd > 0.5 ? Math.sign(vTireLong) * c_rr * Fz : 0;
         const netDemand = fDrive - effectiveBrakeForce - effectiveRollingDrag;
 
         if (Math.abs(netDemand) > Fmax) {
-          // Longitudinal traction broken (wheelspin under power or brake skid)
           isSlipping = true;
           slipRatio = Math.sign(netDemand) * Math.min(3.0, Math.abs(netDemand) / Fmax);
-          fx = Math.sign(netDemand) * Fmax * 0.88; // dynamic kinetic friction
+          fx = Math.sign(netDemand) * Fmax * 0.88;
         } else {
           fx = netDemand;
           slipRatio = vFwd > 1.0 ? (netDemand / Fmax) * 0.15 : 0;
         }
 
-        // Available lateral cornering capacity per Kamm's friction circle: Fx^2 + Fy^2 <= Fmax^2
-        // In physical combined slip (Pacejka/brush model), severe longitudinal wheelspin (|slipRatio| > 1.0)
-        // dramatically derates the tire's lateral stiffness and peak cornering capacity:
-        // normalized lateral capacity = sqrt(max(0, 1 - (fx/Fmax)^2)) / sqrt(1 + (excess_spin * 1.8)^2)
+        // Smoothly track wheelspin lateral derate so lifting off throttle does not snap fLatLimit to 100% in 1 frame
         const excessWheelspin = isSlipping ? Math.max(0, Math.abs(slipRatio) - 0.75) : 0;
-        const spinDerate = excessWheelspin > 0 ? 1.0 / Math.sqrt(1.0 + excessWheelspin * excessWheelspin * 3.5) : 1.0;
-        const fLatLimit = Math.sqrt(Math.max(0, Fmax * Fmax - fx * fx)) * spinDerate;
+        const targetSpinDerate = excessWheelspin > 0 ? 1.0 / Math.sqrt(1.0 + excessWheelspin * excessWheelspin * 3.5) : 1.0;
+        const spinRate = targetSpinDerate < tireRt[spinDerateKey] ? 18.0 : 7.5;
+        tireRt[spinDerateKey] += (targetSpinDerate - tireRt[spinDerateKey]) * Math.min(1.0, stepDt * spinRate);
 
-        // Smooth slip angle calculation with speed-dependent regularization
-        // Below 25 px/s (~9 km/h), regularize the denominator to prevent high-frequency chatter
+        const fLatLimit = Math.sqrt(Math.max(0, Fmax * Fmax - fx * fx)) * tireRt[spinDerateKey];
+
         const vFwdDenom = Math.max(25.0, vFwd);
         slipAngle = -Math.atan2(vTireLat, vFwdDenom);
 
         const absAlpha = Math.abs(slipAngle);
-
-        // Low-speed cornering force fade-in: prevents elastic chatter when creeping or parking
         const speedGripFactor = Math.min(1.0, Math.max(0.08, vFwd / 20.0));
 
-        // Smooth adhesion -> kinetic slide blend with hysteresis. A tire that
-        // was sliding last frame keeps a lower slide threshold, so save/re-grip
-        // transitions cannot oscillate frame-by-frame (low-speed shimmy).
         const prevWheelState = isFront
           ? (isLeft ? vehicle.wheelFL : vehicle.wheelFR)
           : (isLeft ? vehicle.wheelRL : vehicle.wheelRR);
@@ -13461,17 +13516,35 @@ export function updateVehiclePhysics(
         const slideBlend = Math.min(1.0, Math.max(0.0, (absAlpha - slideThreshold) / slideBlendRange));
         const easedBlend = slideBlend * slideBlend * (3.0 - 2.0 * slideBlend);
 
-        // Elastic static adhesion regime: smooth sinusoidal cornering stiffness
-        const fyStatic = fLatLimit * Math.sin((absAlpha / alphaPeak) * (Math.PI * 0.5)) * Math.sign(slipAngle);
-        // Kinetic slide regime: tire has broken traction into a drift or plow
-        const fyKinetic = fLatLimit * 0.84 * Math.sign(slipAngle);
-        // Under excess wheelspin, tire transitions immediately to kinetic sliding
+        // Elastic adhesion regime capped at alphaPeak
+        const alphaRatio = Math.min(1.0, absAlpha / alphaPeak);
+        const fyStatic = fLatLimit * Math.sin(alphaRatio * (Math.PI * 0.5)) * Math.sign(slipAngle);
+        // Kinetic slide regime uses vehicle driftGrip and tapers past ~35 deg instead of staying a flat plateau to 90 deg
+        const deepAngleDrop = Math.min(0.14, Math.max(0, absAlpha - 0.55) * 0.14);
+        const fyKinetic = fLatLimit * Math.max(0.45, kineticPeakRatio - deepAngleDrop) * Math.sign(slipAngle);
         const effectiveBlend = excessWheelspin > 0.4 ? Math.max(easedBlend, Math.min(1.0, excessWheelspin)) : easedBlend;
-        fy = (fyStatic * (1.0 - effectiveBlend) + fyKinetic * effectiveBlend) * speedGripFactor;
+        const fyRolling = (fyStatic * (1.0 - effectiveBlend) + fyKinetic * effectiveBlend) * speedGripFactor;
+        const lb = tireRt[lockBlendKey];
+        const rollBlend = (1.0 - lb) * (1.0 - lb);
+        fy = fyLockedRef * (1.0 - rollBlend) + fyRolling * rollBlend;
         if (effectiveBlend > 0.5) {
           isSlipping = true;
         }
       }
+
+      // Dynamic wheel angular velocity (rad/s) with rotational inertia approximation
+      const wheelRadiusPx = 3.2;
+      const rollingOmega = vTireLong / wheelRadiusPx;
+      let targetOmega = rollingOmega;
+      if (isWheelLocked) {
+        targetOmega = 0;
+      } else if (isSlipping && Math.abs(slipRatio) > 0.25) {
+        targetOmega = rollingOmega + Math.sign(slipRatio) * Math.min(35.0, Math.abs(slipRatio) * 14.0 + (Math.abs(fDrive) / Fmax) * 6.0);
+      } else if (vehicle.absActive && fBrake > 0) {
+        targetOmega = rollingOmega * 0.85;
+      }
+      const omegaRate = isWheelLocked ? 22.0 : 12.0;
+      tireRt[omegaKey] += (targetOmega - tireRt[omegaKey]) * Math.min(1.0, stepDt * omegaRate);
 
       // Calculate skid intensity for visuals, smoke, skid marks and tire screech
       const lateralSlideSpeed = Math.abs(vTireLat);
@@ -13491,7 +13564,7 @@ export function updateVehiclePhysics(
         : (isLeft ? tRLY : tRRY);
 
       return {
-        angularVelocity: vFwd / 12.0,
+        angularVelocity: tireRt[omegaKey],
         slipRatio,
         slipAngle,
         normalLoad: Fz,
@@ -13510,14 +13583,11 @@ export function updateVehiclePhysics(
                        surfRR.type === 'asphalt' || surfRR.type === 'concrete';
 
     // --- TIRE SUB-STEPPING ---
-    // The brush tire model is very stiff at low speed (cornering stiffness ~ 1 / max(25, vFwd)).
-    // A single explicit Euler step per frame (dt up to 50 ms) is unstable there: lateral velocity
-    // overshoots every frame, which shows up as shaking, a permanent "isSlipping" flag and tire smoke
-    // below ~15 km/h even when driving straight or off the throttle. Integrating the tire forces and
-    // chassis with dt <= ~8 ms keeps it stable. Above 45 km/h stiffness is low enough for one step.
+    // Always substep whenever dt > 8 ms (at any speed, including 300 km/h and frame spikes)
+    // so tire integration stays accurate and free of Euler overshoot.
     const SUBSTEP_MAX_DT = 0.008;
     const MAX_TIRE_SUBSTEPS = 6;
-    const tireSubSteps = (Math.abs(vLong) * PX_S_TO_SPEED_KMH > 45.0 || dt <= SUBSTEP_MAX_DT)
+    const tireSubSteps = dt <= SUBSTEP_MAX_DT
       ? 1
       : Math.min(MAX_TIRE_SUBSTEPS, Math.ceil(dt / SUBSTEP_MAX_DT));
     const subDt = dt / tireSubSteps;
@@ -13546,10 +13616,10 @@ export function updateVehiclePhysics(
 
     for (let tireSub = 0; tireSub < tireSubSteps; tireSub++) {
     // Calculate forces on all 4 independent contact patches
-    wheelFL = computeWheelForce(Lf, -halfTrack, true, true, Fz_FL * frontBladeFzMult, muFL, fDriveFL, fBrakeFL);
-    wheelFR = isSoloMoto ? wheelFL : computeWheelForce(Lf, halfTrack, true, false, Fz_FR * frontBladeFzMult, muFR, fDriveFR, fBrakeFR);
-    wheelRL = computeWheelForce(-Lr, -halfTrack, false, true, Fz_RL, muRL, fDriveRL, fBrakeRL);
-    wheelRR = isSoloMoto ? wheelRL : computeWheelForce(-Lr, halfTrack, false, false, Fz_RR, muRR, fDriveRR, fBrakeRR);
+    wheelFL = computeWheelForce(Lf, -halfTrack, true, true, Fz_FL * frontBladeFzMult, muFL, fDriveFL, fBrakeFL, subDt);
+    wheelFR = isSoloMoto ? wheelFL : computeWheelForce(Lf, halfTrack, true, false, Fz_FR * frontBladeFzMult, muFR, fDriveFR, fBrakeFR, subDt);
+    wheelRL = computeWheelForce(-Lr, -halfTrack, false, true, Fz_RL, muRL, fDriveRL, fBrakeRL, subDt);
+    wheelRR = isSoloMoto ? wheelRL : computeWheelForce(-Lr, halfTrack, false, false, Fz_RR, muRR, fDriveRR, fBrakeRR, subDt);
 
     // Save wheel states directly onto vehicle
     vehicle.wheelFL = wheelFL;
@@ -13572,30 +13642,37 @@ export function updateVehiclePhysics(
     const fbx_RR = wheelRR.fx;
     const fby_RR = wheelRR.fy;
 
-    // Center differential binding resistance when locked on dry asphalt
+    // Center differential binding resistance when locked on dry asphalt (proper Force units)
     let centerDiffDrag = 0;
     if (isCenterLocked && onHardRoad && Math.abs(steerAngle) > 0.08) {
-      centerDiffDrag = Math.abs(steerAngle) * 45.0 * totalMass / 1400.0;
+      centerDiffDrag = Math.abs(steerAngle) * 12.0 * totalMass;
     }
 
-    // Aerodynamic drag (applied once here)
-    const curSpeedAbs = Math.hypot(curVx, curVy);
-    const fAero = aeroCoeff * curSpeedAbs * curSpeedAbs * Math.sign(vLong) * totalMass;
+    // Separate longitudinal and lateral aerodynamic drag in body frame
+    const fAeroLong = aeroCoeff * vLong * Math.abs(vLong) * totalMass;
+    const fAeroLat = aeroCoeff * 2.5 * vLat * Math.abs(vLat) * totalMass;
 
-    // Slope force along body axes
+    // Auxiliary chassis drag (cold oil viscosity, offroad mud/snow, towed resistance)
+    const curGroundSpd = Math.hypot(curVx, curVy);
+    let fAuxLong = 0;
+    let fAuxLat = 0;
+    if (auxDragAccel > 0 && curGroundSpd > 0.5) {
+      const maxAuxDecel = curGroundSpd / Math.max(0.0001, subDt);
+      const effAux = Math.min(auxDragAccel, maxAuxDecel);
+      fAuxLong = (vLong / curGroundSpd) * effAux * totalMass;
+      fAuxLat = (vLat / curGroundSpd) * effAux * totalMass;
+    }
+
+    // Slope force along body axes (kept calibrated to 29 px/s^2 per unit slope gradient)
     const terrainSlope = slope || getTerrainSlope(vehicle.x, vehicle.y);
-    const fSlopeLong = -(terrainSlope.slopeX * cosA + terrainSlope.slopeY * sinA) * g_acc * totalMass * 0.05;
-    const fSlopeLat = -(-terrainSlope.slopeX * sinA + terrainSlope.slopeY * cosA) * g_acc * totalMass * 0.05;
+    const fSlopeLong = -(terrainSlope.slopeX * cosA + terrainSlope.slopeY * sinA) * 29.0 * totalMass;
+    const fSlopeLat = -(-terrainSlope.slopeX * sinA + terrainSlope.slopeY * cosA) * 29.0 * totalMass;
 
     // Sum of body forces
-    const F_body_x = (fbx_FL + fbx_FR + fbx_RL + fbx_RR) - (Math.sign(vLong) * centerDiffDrag) - fAero + fSlopeLong - (bladePhysMod?.longitudinalDragN ?? 0) - (brushPhysMod?.longitudinalDragN ?? 0);
-    const F_body_y = (fby_FL + fby_FR + fby_RL + fby_RR) + fSlopeLat;
+    const F_body_x = (fbx_FL + fbx_FR + fbx_RL + fbx_RR) - (Math.sign(vLong) * centerDiffDrag) - fAeroLong - fAuxLong + fSlopeLong - (bladePhysMod?.longitudinalDragN ?? 0) - (brushPhysMod?.longitudinalDragN ?? 0);
+    const F_body_y = (fby_FL + fby_FR + fby_RL + fby_RR) - fAeroLat - fAuxLat + fSlopeLat;
 
     // Sum of Yaw Moments around Center of Mass: Tau = r x F
-    // FL: pos (Lf, -halfTrack) -> tau = Lf * fby - (-halfTrack) * fbx
-    // FR: pos (Lf, halfTrack)  -> tau = Lf * fby - (halfTrack) * fbx
-    // RL: pos (-Lr, -halfTrack)-> tau = -Lr * fby - (-halfTrack) * fbx
-    // RR: pos (-Lr, halfTrack) -> tau = -Lr * fby - (halfTrack) * fbx
     let Tau_z = (Lf * fby_FL + halfTrack * fbx_FL) +
                 (Lf * fby_FR - halfTrack * fbx_FR) +
                 (-Lr * fby_RL + halfTrack * fbx_RL) +
@@ -13612,24 +13689,24 @@ export function updateVehiclePhysics(
     // --- 6. RIGID BODY NEWTON-EULER INTEGRATION ---
     const aBodyX = F_body_x / totalMass;
     const aBodyY = F_body_y / totalMass;
+    // Save actual body accelerations for next frame's weight transfer
+    tireRt.aLongActual = aBodyX;
+    tireRt.aLatActual = aBodyY;
+
     let alphaYaw = Math.max(-40.0, Math.min(40.0, Tau_z / Iz));
 
     const isEngineActiveForEuler = eng ? (eng.engineRunning || eng.isDieselRunaway) : false;
     const activeThrottleEuler = isEngineActiveForEuler ? throttle : 0;
 
-    // Physical chassis yaw damping:
-    // Replaces artificial ESP damper with authentic aerodynamic rotational drag and chassis torsional damping.
-    // True tire yaw damping is already generated naturally by the contact patches (-Lr * fby_RL, etc.).
-    // Gentle numerical damping (1.4 - 2.2 1/s) eliminates high-frequency integration chatter
-    // while allowing full, natural body rotation and drift angles.
-    const vehSpeedKmh = Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH;
-    const yawDampRate = 1.4 + Math.min(1.2, vehSpeedKmh * 0.015);
+    // Light aerodynamic/torsional yaw damping (0.18 - 0.46 1/s) so cars can actually spin on ice;
+    // real yaw damping on asphalt comes naturally from the tire contact patches.
+    const vehSpeedKmh = curGroundSpd * PX_S_TO_SPEED_KMH;
+    const yawDampRate = 0.18 + Math.min(0.28, vehSpeedKmh * 0.0012);
     curYaw *= Math.max(0.85, 1.0 - yawDampRate * subDt);
 
-    // Stationary steering scrub resistance (preventing on-spot rotation when turning steering wheel at standstill)
+    // Stationary steering scrub resistance (only when truly nearly stopped in 2D)
     if (vehSpeedKmh < 3.0 && activeThrottleEuler === 0) {
       alphaYaw *= 0.15;
-      // 0.75 per 1/60 s, kept frame-rate independent across sub-steps
       if (Math.abs(curYaw) < 0.25) curYaw *= Math.pow(0.75, subDt * 60);
     }
 
@@ -13641,17 +13718,23 @@ export function updateVehiclePhysics(
     curVy += aWorldY * subDt;
     curYaw += alphaYaw * subDt;
 
-    // Robust low-speed static friction / stiction lock (prevents drifting, creeping, and rotation on the spot)
+    // Low-speed static friction / stiction lock gated strictly on TOTAL 2D groundSpeed,
+    // never on longitudinal-only vLong (fixes wiping out a 300 km/h sideways slide at 90 deg).
     const groundSpeed = Math.hypot(curVx, curVy);
-    if (!isCreeping && ((groundSpeed < 2.8 && activeThrottleEuler === 0 && !isHandbrakePulled) || (vehSpeedKmh < 2.0 && activeThrottleEuler === 0))) {
+    const isNearlyStopped = groundSpeed < 2.8 && Math.abs(curYaw) < 0.25;
+    if (!isCreeping && isNearlyStopped && activeThrottleEuler === 0 && !isHandbrakePulled) {
       curVx *= Math.pow(0.05, subDt * 12);
       curVy *= Math.pow(0.05, subDt * 12);
       curYaw *= Math.pow(0.05, subDt * 12);
-      if (groundSpeed < 1.5) {
+      if (groundSpeed < 1.5 && Math.abs(curYaw) < 0.12) {
         curVx = 0;
         curVy = 0;
         curYaw = 0;
       }
+    } else if (!isCreeping && isHandbrakePulled && groundSpeed < 2.0 && Math.abs(curYaw) < 0.15 && activeThrottleEuler === 0) {
+      curVx = 0;
+      curVy = 0;
+      curYaw = 0;
     }
 
     // Advance heading inside the sub-step and refresh the body-frame velocities for the next one
