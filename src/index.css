@@ -346,6 +346,12 @@
   .hud-toast span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 }
 
+/* The unfolded touch speedometer hangs from the top, messages move below it */
+body:has(#speedometer-cluster[data-touch-expanded]) .hud-toasts { top: calc(env(safe-area-inset-top, 0px) + 116px); }
+@media (max-height: 500px) {
+  body:has(#speedometer-cluster[data-touch-expanded]) #bottom-right-symptoms-bar { top: 110px; }
+}
+
 /* FPS / ping readout (optional, see PerfBadge) */
 .hud-perf {
   display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
