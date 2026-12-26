@@ -1038,8 +1038,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="a" style={{ inset: 0, background: 'linear-gradient(90deg,rgba(9,9,10,.9),rgba(9,9,10,.6) 36%,transparent 70%)' }} />
                 <div className="top st d0">
                   <div className="row2" style={{ alignItems: 'center', gap: 14 }}>
-                    <svg width="36" height="36" viewBox="0 0 36 36"><path d="M18 2 32 10v16L18 34 4 26V10z" fill="none" stroke="#c9922b" strokeWidth="2.5" /><path d="M11 22 18 11l7 11z" fill="#c9922b" /></svg>
-                    <span className="cn" style={{ fontSize: 15, fontWeight: 600 }}>Главное меню</span>
+                    <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={44} height={44} />
+                    <span className="cn" style={{ fontSize: 28, fontWeight: 700, letterSpacing: '.06em', lineHeight: 1, paddingBottom: 4, borderBottom: '3px solid #e0ab45' }}>FLATBODY</span>
                   </div>
                   <div className="row2">{AccountChip}</div>
                 </div>
@@ -1051,7 +1051,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
                         <span>Продолжить</span>
                         <span className={'mode-badge ' + (lastSave.mode === 'freeroam' ? 'mode-freeroam' : 'mode-career')}>
-                          {lastSave.mode === 'freeroam' ? 'Freeroam' : 'Карьера'}
+                          {lastSave.mode === 'freeroam' ? 'Свободная езда' : 'Карьера'}
                         </span>
                       </div>
                       <span className="mut" style={{ font: "400 13px 'Barlow',sans-serif", textTransform: 'none', letterSpacing: 0 }}>«{getSaveTitle(lastSave)}», {playedLabel(lastSave)}</span>
@@ -1064,14 +1064,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     }>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       <Ic><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></Ic>
-                      <span className="mi-t">Карьера <small>(Career)</small></span>
+                      <span className="mi-t">Карьера</span>
                     </div>
                     <span className="mut" style={{ font: "400 12px 'Barlow',sans-serif", textTransform: 'none', letterSpacing: 0, paddingLeft: 36 }}>Трафик, пешеходы, погода, экономика</span>
                   </button>
                   <button className="menu-i cn sl d3" onClick={() => startNewGameFlow('freeroam', 'main')} style={{ flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 2, height: 62 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       <Ic><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" /></Ic>
-                      <span className="mi-t">Свободная езда <small>(Freeroam)</small></span>
+                      <span className="mi-t">Свободная езда</span>
                     </div>
                     <span className="mut" style={{ font: "400 12px 'Barlow',sans-serif", textTransform: 'none', letterSpacing: 0, paddingLeft: 36 }}>Выбор машины, без трафика и пешеходов</span>
                   </button>
@@ -1084,17 +1084,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="panel a st d3 mc-mpanel" style={{ left: 880, top: 156, width: 496, padding: 14 }}>
                   {lastSave
                     ? saveThumb(lastSave, 'th', { height: 230, borderRadius: 10 })
-                    : <div className={'th ' + thumbAt(0)} style={{ height: 230, borderRadius: 10 }} />}
+                    : <img src={`${import.meta.env.BASE_URL}cover.jpg`} alt="Разбитая машина на дороге, кадр из игры" style={{ display: 'block', width: '100%', height: 230, objectFit: 'cover', borderRadius: 10 }} />}
                   <div style={{ padding: '16px 8px 6px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div className="cn mut" style={{ fontSize: 13 }}>{lastSave ? 'Последняя сессия' : 'Режимы симулятора'}</div>
+                      <div className="cn mut" style={{ fontSize: 13 }}>{lastSave ? 'Последняя сессия' : 'Симулятор вождения и жизни'}</div>
                       {lastSave && (
                         <span className={'mode-badge ' + (lastSave.mode === 'freeroam' ? 'mode-freeroam' : 'mode-career')}>
-                          {lastSave.mode === 'freeroam' ? 'Freeroam' : 'Карьера'}
+                          {lastSave.mode === 'freeroam' ? 'Свободная езда' : 'Карьера'}
                         </span>
                       )}
                     </div>
-                    <div className="cn" style={{ fontSize: 28, fontWeight: 700, marginTop: 4 }}>{lastSave ? getSaveTitle(lastSave) : 'flatbody'}</div>
+                    <div className="cn" style={{ fontSize: lastSave ? 28 : 22, fontWeight: 700, marginTop: 4, whiteSpace: lastSave ? undefined : 'nowrap' }}>{lastSave ? getSaveTitle(lastSave) : 'Мнётся по-настоящему'}</div>
                     <div className="mut" style={{ display: 'flex', gap: 20, marginTop: 10, fontSize: 13 }}>
                       {lastSave ? (
                         <>
@@ -1107,8 +1107,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       )}
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 18 }}>
-                      <button className="btn btn-p" onClick={() => (lastSave ? onLoadSave(lastSave.id) : startNewGameFlow('freeroam', 'main'))}>
-                        <PlayIcon />{lastSave ? 'Продолжить' : 'Freeroam'}
+                      <button className="btn btn-p" style={{ whiteSpace: 'nowrap' }} onClick={() => (lastSave ? onLoadSave(lastSave.id) : startNewGameFlow('freeroam', 'main'))}>
+                        <PlayIcon />{lastSave ? 'Продолжить' : 'Свободная езда'}
                       </button>
                       <button className="btn btn-s" onClick={() => startNewGameFlow(lastSave ? 'freeroam' : 'career', 'main')}>
                         {lastSave ? 'Свободная езда' : 'Карьера'}
@@ -1863,11 +1863,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       Карьера ({careerSavesCount})
                     </button>
                     <button className={'tab cn' + (saveModeFilter === 'freeroam' ? ' tab-on' : '')} onClick={() => setSaveModeFilter('freeroam')}>
-                      Freeroam ({freeroamSavesCount})
+                      Свободная езда ({freeroamSavesCount})
                     </button>
                   </div>
                   <div className="row2 mc-newrow" style={{ gap: 10, paddingBottom: 8 }}>
-                    <button className="btn btn-s btn-sm" onClick={() => startNewGameFlow('freeroam', 'saves')}>Новый Freeroam</button>
+                    <button className="btn btn-s btn-sm" onClick={() => startNewGameFlow('freeroam', 'saves')}>Новая поездка</button>
                     <button className="btn btn-s btn-sm" onClick={() => startNewGameFlow('career', 'saves')}>Новая карьера</button>
                   </div>
                 </div>
@@ -1878,7 +1878,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       {saveThumb(v, 'th', { height: 166, position: 'relative' }, (
                         <>
                           <span className={'mode-badge ' + (v.mode === 'freeroam' ? 'mode-freeroam' : 'mode-career')} style={{ position: 'absolute', top: 10, right: 10, zIndex: 1 }}>
-                            {v.mode === 'freeroam' ? 'Freeroam' : 'Карьера'}
+                            {v.mode === 'freeroam' ? 'Свободная езда' : 'Карьера'}
                           </span>
                           {v.isAutosave && (
                             <span className="mode-badge" style={{ position: 'absolute', top: 10, left: 10, zIndex: 1, background: 'rgba(15,23,42,0.78)', color: '#cbd5e1', border: '1px solid rgba(255,255,255,0.14)' }}>
@@ -1957,7 +1957,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             {/* ========================== STEP 1: MAP SELECTION ========================== */}
             {cur === 'select_map' && (
               <section className={scrCls}>
-                {Top(newGameMode === 'career' ? 'Карьера: Выбор карты' : 'Freeroam: Выбор карты', () => go(selectMapReturnTo, true), (
+                {Top(newGameMode === 'career' ? 'Карьера: Выбор карты' : 'Свободная езда: выбор карты', () => go(selectMapReturnTo, true), (
                   <div className="row2" style={{ alignItems: 'center', gap: 12 }}>
                     <span className="mut mc-steps" style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
                       Шаг 1 из {newGameMode === 'career' ? '2' : '3'} · Выбор карты
@@ -2188,7 +2188,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             {/* ========================== STEP 2: FREEROAM SPAWN SELECTION ========================== */}
             {cur === 'freeroam_map' && (
               <section className={scrCls}>
-                {Top('Freeroam: Точка спавна', () => go('select_map', true), (
+                {Top('Свободная езда: точка спавна', () => go('select_map', true), (
                   <div className="row2" style={{ alignItems: 'center', gap: 10 }}>
                     <span className="mut mc-steps" style={{ fontSize: 13 }}>
                       Шаг 2 из 3 · Карта: {selectedMap.name}

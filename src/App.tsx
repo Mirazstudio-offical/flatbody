@@ -896,7 +896,7 @@ export default function App() {
     if (player) {
       addPlayerNotification(
         player,
-        nextMode === 'freeroam' ? 'Режим игры изменён: Freeroam' : 'Режим игры изменён: Карьера',
+        nextMode === 'freeroam' ? 'Режим игры изменён: Свободная езда' : 'Режим игры изменён: Карьера',
         'info'
       );
     }
@@ -2271,7 +2271,7 @@ export default function App() {
       isOpen: true,
       actionType: 'load_save',
       title: getSaveTitle(save),
-      subtitle: saveMode === 'freeroam' ? 'Загрузка сохранения · Freeroam' : 'Загрузка сохранения · Карьера',
+      subtitle: saveMode === 'freeroam' ? 'Загрузка сохранения · Свободная езда' : 'Загрузка сохранения · Карьера',
       stepText: 'Чтение карты города и изоляция мира...',
       progress: 18,
       mode: saveMode,

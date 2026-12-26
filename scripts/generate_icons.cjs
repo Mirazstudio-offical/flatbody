@@ -1,76 +1,42 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-const puppeteer = require('puppeteer');
+// Собирает значок (favicon и PWA). Обложка и превью ссылки собираются в trailers/flatbody-cover.
+//   NODE_PATH=$(npm root -g) node scripts/generate_icons.cjs
+const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
-async function generate() {
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox']
-  });
+const PUB = path.resolve(__dirname, '../public');
+const INK = '#111217';
+const BG = '#2b2720';
 
+// Знак: машина сверху (носом вверх, до поворота) и одна большая вмятина в правом переднем крыле.
+const BODY = 'M200 62 C222 52 250 50 268 54 L258 122 L306 128 L284 178 L346 196 L346 408 C346 440 328 458 298 462 L214 462 C184 458 166 440 166 408 L166 110 C168 86 180 70 200 62 Z';
+const wheel = (x, y, r = 0) => `<rect x="${x - 21}" y="${y - 42}" width="42" height="84" rx="14" fill="${INK}" transform="rotate(${r} ${x} ${y})"/>`;
+const car = `
+  ${wheel(164, 150)}${wheel(364, 140, 38)}${wheel(164, 384)}${wheel(348, 384)}
+  <path d="${BODY}" fill="#d99f34" stroke="${INK}" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M258 122 L306 128 L284 178 L346 196 L346 214 L262 196 L232 150 Z M258 122 L268 54 L232 92 Z" fill="#8f641c"/>
+  <path d="M232 92 L258 122 L232 150 L262 196 M232 150 L284 178" fill="none" stroke="${INK}" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M194 214 C228 194 286 196 320 218 L306 262 L206 262 Z M206 346 L306 346 L320 398 C286 410 226 410 192 398 Z" fill="${INK}"/>`;
+const mark = (scale, radius) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="${radius}" fill="${BG}"/>
+  <g transform="translate(256 256) rotate(34) scale(${scale}) translate(-256 -258)">${car}</g>
+</svg>`;
+
+async function main() {
+  // Шрифт игры (Barlow Condensed) берётся из npm, чтобы не зависеть от Google Fonts.
+  // favicon крупнее и со скруглением; PNG во весь квадрат (iOS и Android обрезают сами),
+  // машина внутри безопасного круга maskable.
+  fs.writeFileSync(path.join(PUB, 'favicon.svg'), mark(1.02, 96) + '\n');
+  const browser = await chromium.launch();
   const page = await browser.newPage();
-
-  // Full-bleed SVG suitable for iOS (no transparent rounded corners so iOS clips it naturally)
-  const svgContentFullBleed = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- полноразмерная подложка без прозрачных углов для iOS -->
-  <rect x="0" y="0" width="512" height="512" fill="#2d2b27"/>
-  <rect x="16" y="16" width="480" height="480" rx="48" fill="#423e38" stroke="#c9922b" stroke-width="6" opacity="0.85"/>
-  <rect x="28" y="28" width="456" height="456" rx="36" fill="none" stroke="#e0a93b" stroke-width="2" opacity="0.4"/>
-
-  <!-- иконка: квадрат из 4 нод и балок (2D софт-боди) -->
-  <g transform="translate(256 256)">
-    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M-120 -120 L120 -120 L120 120 L-120 120 Z" stroke="#121316" stroke-width="26"/>
-      <path d="M-120 -120 L120 120" stroke="#121316" stroke-width="10" stroke-dasharray="20 18"/>
-      <path d="M120 -120 L-120 120" stroke="#121316" stroke-width="10" stroke-dasharray="20 18"/>
-    </g>
-    <!-- ноды с красивым двойным свечением -->
-    <circle cx="-120" cy="-120" r="42" fill="#e0a93b"/>
-    <circle cx="-120" cy="-120" r="26" fill="#ffd166"/>
-    
-    <circle cx="120" cy="-120" r="42" fill="#e0a93b"/>
-    <circle cx="120" cy="-120" r="26" fill="#ffd166"/>
-    
-    <circle cx="120" cy="120" r="42" fill="#e0a93b"/>
-    <circle cx="120" cy="120" r="26" fill="#ffd166"/>
-    
-    <circle cx="-120" cy="120" r="42" fill="#e0a93b"/>
-    <circle cx="-120" cy="120" r="26" fill="#ffd166"/>
-    
-    <circle cx="0" cy="0" r="18" fill="#e0a93b"/>
-    <circle cx="0" cy="0" r="10" fill="#ffd166"/>
-  </g>
-</svg>
-`;
-
-  const sizes = [
-    { name: 'apple-touch-icon.png', size: 180 },
-    { name: 'apple-touch-icon-precomposed.png', size: 180 },
-    { name: 'pwa-192x192.png', size: 192 },
-    { name: 'pwa-512x512.png', size: 512 }
-  ];
-
-  for (const item of sizes) {
-    await page.setViewport({ width: item.size, height: item.size, deviceScaleFactor: 1 });
-    await page.setContent(`<!DOCTYPE html><html><body style="margin:0;padding:0;overflow:hidden;background:transparent;">${svgContentFullBleed}</body></html>`);
-    
-    // Scale SVG to fit viewport
-    await page.addStyleTag({
-      content: `svg { width: ${item.size}px; height: ${item.size}px; display: block; }`
-    });
-
-    const outPath = path.resolve(__dirname, '../public', item.name);
-    await page.screenshot({ path: outPath, type: 'png', omitBackground: false });
-    console.log(`Generated ${outPath} (${item.size}x${item.size})`);
+  for (const [name, size] of [['apple-touch-icon.png', 180], ['apple-touch-icon-precomposed.png', 180], ['pwa-192x192.png', 192], ['pwa-512x512.png', 512]]) {
+    await page.setViewportSize({ width: size, height: size });
+    await page.setContent(`<body style="margin:0"><style>svg{display:block;width:${size}px;height:${size}px}</style>${mark(0.9, 0)}`);
+    await page.screenshot({ path: path.join(PUB, name) });
   }
 
   await browser.close();
-  console.log('Icon generation complete!');
 }
 
-generate().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
+main().catch(err => { console.error(err); process.exit(1); });
