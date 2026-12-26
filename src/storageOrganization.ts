@@ -231,7 +231,6 @@ const DRY_FOOD_KEYWORDS = [
   'coffee_',
   'cocoa',
   'cereal',
-  'chips',
   'nuts',
   'seeds',
   'chocolate',

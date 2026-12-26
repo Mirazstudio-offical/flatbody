@@ -804,47 +804,6 @@ export function drawLeftoverItem(ctx: CanvasRenderingContext2D, itemId: string):
       return true;
     }
 
-    // Empty torn foil chip bag (matches chips, cookie_pack)
-    case 'chips_bag': {
-      drawShadow(ctx, 7, 2.6, 7.5, 0.25);
-      const chGrad = ctx.createLinearGradient(-6.5, -6, 6.5, 7);
-      chGrad.addColorStop(0.0, '#fde047');
-      chGrad.addColorStop(0.55, '#eab308');
-      chGrad.addColorStop(1.0, '#a16207');
-      ctx.fillStyle = chGrad;
-      ctx.beginPath();
-      ctx.roundRect(-6.5, -6, 13, 13, 1.5);
-      ctx.fill();
-
-      drawCrimpedSeal(ctx, -6.5, 5.4, 13, 1.5, '#eab308', true, 0.72);
-
-      // Torn metallized foil mouth at top
-      ctx.fillStyle = '#e2e8f0';
-      ctx.beginPath();
-      ctx.moveTo(-6.5, -6);
-      ctx.lineTo(-3.5, -8.2);
-      ctx.lineTo(-1, -6);
-      ctx.lineTo(2.5, -7.6);
-      ctx.lineTo(6.5, -5.5);
-      ctx.lineTo(6.5, -4.4);
-      ctx.lineTo(-6.5, -4.4);
-      ctx.closePath();
-      ctx.fill();
-
-      drawStudioLabelPanel(ctx, -5.4, -2.4, 10.8, 6.6, {
-        paperColor: '#fef9c3',
-        bandColor: '#b91c1c',
-        accentColor: '#ca8a04',
-        inkColor: '#451a03',
-        goldFoil: true,
-        hasBarcode: true,
-        emblem: 'circle',
-        cylindrical: false
-      });
-      drawPouchCrinkles(ctx, -5.8, -4.2, 11.6, 9.5, 71, 0.25);
-      return true;
-    }
-
     // Empty blister pack with popped foil (matches painkillers, antipyretic)
     case 'pill_pack': {
       drawShadow(ctx, 7.2, 2.8, 7.5, 0.24);

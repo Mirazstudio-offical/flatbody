@@ -3704,7 +3704,6 @@ export const EXTENDED_ITEM_PACKAGING_MAP: Record<string, UnifiedPackagingMapping
   eggs_quail: { containerId: 'egg_carton_quail_18', countInside: 18, innerItemId: 'egg_quail_single', packagingSize: 'small', materialFinish: 'transparent', closureType: 'snap_lid', labelColor: '#65a30d', labelText: '18 ШТ' },
 
   // === 4. SNACK POUCHES & FAST-FOOD BOXES -> STANDALONE SINGLE PIECES ===
-  chips: { containerId: 'pouch_sealed_snack_mini', countInside: 11, innerItemId: 'chip_potato_single', labelColor: '#eab308', labelAccentColor: '#dc2626', containerTintColor: '#fef08a', packagingSize: 'mini', materialFinish: 'foil', closureType: 'heat_seal', labelText: 'ЧИПСЫ' },
   cookies: { containerId: 'pouch_sealed_snack_small', countInside: 7, innerItemId: 'cookie_choco_single', labelColor: '#78350f', labelAccentColor: '#fbbf24', containerTintColor: '#fef3c7', packagingSize: 'small', materialFinish: 'matte', closureType: 'zip_lock', labelText: 'ПЕЧЕНЬЕ' },
   nachos: { containerId: 'pouch_sealed_snack_mini', countInside: 9, innerItemId: 'nacho_chip_single', labelColor: '#ea580c', labelAccentColor: '#facc15', containerTintColor: '#ffedd5', packagingSize: 'mini', materialFinish: 'foil', closureType: 'heat_seal', labelText: 'НАЧОС' },
   popcorn_salted: { containerId: 'takeout_box_mini', countInside: 7, innerItemId: 'popcorn_handful', labelColor: '#dc2626', containerTintColor: '#fef2f2', packagingSize: 'mini', materialFinish: 'matte', closureType: 'pagoda_lock', labelText: 'ПОПКОРН' },
