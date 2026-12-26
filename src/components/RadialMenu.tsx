@@ -180,7 +180,8 @@ const arc = (i: number, span: number) => {
   const h = span / 2;
   const o = dl(RO);
   const n = dl(RI);
-  return `M${pt(RO, c - h + o)}A${RO} ${RO} 0 0 1 ${pt(RO, c + h - o)}L${pt(RI, c + h - n)}A${RI} ${RI} 0 0 0 ${pt(RI, c - h + n)}Z`;
+  const big = span > 180 ? 1 : 0; // единственный сектор (карьера) идёт по большой дуге
+  return `M${pt(RO, c - h + o)}A${RO} ${RO} 0 ${big} 1 ${pt(RO, c + h - o)}L${pt(RI, c + h - n)}A${RI} ${RI} 0 ${big} 0 ${pt(RI, c - h + n)}Z`;
 };
 const push = (i: number, span: number): React.CSSProperties => {
   const a = (i * span * Math.PI) / 180;
@@ -414,22 +415,20 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
   useLayoutEffect(() => attachStageFit(() => wrapRef.current, () => gmRef.current), []);
   useEffect(() => { const t = window.setTimeout(() => setPop(false), 500); return () => window.clearTimeout(t); }, []);
 
-  /* Career is a realistic simulator: only the dashboard and car spawn are available there.
-     Vehicle configurator, environment and repair-all are freeroam (sandbox) only.
+  /* Career is a realistic simulator: only the dashboard is available there.
+     Vehicle configurator, environment, car spawn and repair-all are freeroam (sandbox) only.
      Traffic sector is available in singleplayer freeroam OR for the Host on a dedicated server. */
   const isSandbox = world.gameMode === 'freeroam';
   const showTrafficSlot = canEditTraffic ?? isSandbox;
 
-  /* Clockwise from the top. Freeroam: 1 Приборка · 2 Авто · 3 Окружение · 4 Спавн · 5 Починить · 6 Трафик. Career: 1 Приборка · 2 Спавн (+ Трафик for Server Host) */
+  /* Clockwise from the top. Freeroam: 1 Приборка · 2 Авто · 3 Окружение · 4 Спавн · 5 Починить · 6 Трафик. Career: 1 Приборка (+ Трафик for Server Host) */
   const SLOT = useMemo(() => {
     const slots = [
       { id: 'board', n: 'Приборка', desc: 'Борт-панели авто', Icon: Gauge, panel: 'board' },
       ...(isSandbox ? [
         { id: 'config', n: 'Авто', desc: 'Конфигуратор борта', Icon: SlidersHorizontal, panel: 'config' },
-        { id: 'world', n: 'Окружение', desc: 'Погода, время, дата', Icon: CloudSun, panel: 'world' }
-      ] : []),
-      { id: 'spawn', n: 'Спавн', desc: 'Создать автомобиль', Icon: MapPin, panel: null },
-      ...(isSandbox ? [
+        { id: 'world', n: 'Окружение', desc: 'Погода, время, дата', Icon: CloudSun, panel: 'world' },
+        { id: 'spawn', n: 'Спавн', desc: 'Создать автомобиль', Icon: MapPin, panel: null },
         { id: 'repair', n: 'Починить', desc: 'Вся техника в мире', Icon: Wrench, panel: null }
       ] : []),
       ...(showTrafficSlot ? [
