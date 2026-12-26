@@ -2612,6 +2612,10 @@ export interface FluidStain {
   filmCap?: number;
   spreadElong?: number;   // 0.5..1.6, how strongly the film stretches as it spreads
   spreadAngle?: number;   // radians, direction the film stretches toward
+  // Underlying surface cached on spawn/update (e.g. 'asphalt', 'concrete', 'gravel_road', 'dirt_road', 'sand', 'grass', 'mud', 'ice', 'snow')
+  surfaceType?: string;
+  // Optional tint color from the spilled liquid itself (e.g. G12+ magenta coolant '#ec4899')
+  color?: string;
 }
 
 export interface Particle {

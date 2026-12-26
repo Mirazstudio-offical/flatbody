@@ -613,7 +613,7 @@ export function getLiquidColor(liquid: StoredLiquidType): string {
     case 'fuel_ai100': return '#dc2626';
     case 'diesel': return '#d97706';
     case 'oil': return '#334155';
-    case 'coolant': return '#22c55e';
+    case 'coolant': return '#ec4899';
     default: return '#94a3b8';
   }
 }
