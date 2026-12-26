@@ -72,9 +72,15 @@ export type PwCategory =
 export function getVehiclePowertrainCategory(type?: CarType | string): PwCategory {
   if (!type) return 'city';
   const cfg = (MASTER_VEHICLE_CONFIGS as any)[type];
-  if (cfg?.powertrainCategory) return cfg.powertrainCategory as PwCategory;
-  return 'city';
+  const cat = cfg?.powertrainCategory as string | undefined;
+  if (!cat) return 'city';
+  return CATEGORY_ALIASES[cat] || (cat as PwCategory);
 }
+
+// Категории новых моделей, для которых нет своих наборов деталей
+const CATEGORY_ALIASES: Record<string, PwCategory> = {
+  classic: 'retro', micro: 'city', super: 'sport', heavy_pickup: 'offroad'
+};
 
 // ============================================================================
 // ENGINE CATALOG (ДВИГАТЕЛИ)
@@ -545,6 +551,114 @@ export function makePowertrainRng(seed: string): () => number {
     z = Math.imul(z ^ (z >>> 15), z | 1);
     z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
     return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ============================================================================
+// ЗАВОДСКАЯ СБОРКА (каталог машин). Трафик и стоянки по-прежнему случайные.
+// ============================================================================
+
+const FACTORY_ENGINE_TRANS: Record<string, [string, string]> = {
+  sedan: ['eng_16_16v', 'trn_at6'],
+  hatchback: ['eng_16_16v', 'trn_mt5_city'],
+  pickup: ['eng_24_td', 'trn_mt5_city'],
+  sports: ['eng_30_t6', 'trn_at8'],
+  suv: ['eng_20_na', 'trn_at6'],
+  bus: ['eng_bus_d536', 'trn_range_cam6'],
+  supercar: ['eng_50_sc_v8', 'trn_dsg8_sport'],
+  wagon_classic: ['eng_16_8v', 'trn_mt5_city'],
+  wagon_modern: ['eng_16_16v', 'trn_at4'],
+  crossover_compact: ['eng_20_na', 'trn_at6'],
+  sedan_classic: ['eng_16_8v', 'trn_mt5_city'],
+  sedan_compact: ['eng_16_16v', 'trn_mt5_city'],
+  compact_matiz: ['eng_08_3cil_econ', 'trn_mt5_city'],
+  sedan_logan: ['eng_16_8v', 'trn_mt5_city'],
+  sedan_nexia: ['eng_16_16v', 'trn_mt5_city'],
+  liftback_tavria: ['eng_11_mez', 'trn_mt5_city'],
+  sedan_accent: ['eng_16_16v', 'trn_mt5_city'],
+  sedan_polo: ['eng_16_16v', 'trn_at6'],
+  hatch_samara: ['eng_15_soviet', 'trn_mt5_city'],
+  sedan_samara: ['eng_15_soviet', 'trn_mt5_city'],
+  sedan_luxury: ['eng_20_na', 'trn_at5'],
+  suv_luxury: ['eng_20_na', 'trn_at6'],
+  pickup_heavy: ['eng_44_v8_td', 'trn_at6'],
+  hatch_hot: ['eng_20_t', 'trn_mt6_sport'],
+  micro_car: ['eng_11_mez', 'trn_mt4_retro'],
+  van: ['eng_19_tdi', 'trn_at5'],
+  coupe_gt: ['eng_30_t6', 'trn_at8'],
+  delivery_truck: ['eng_zmz_405', 'trn_mt5_city'],
+  van_camper: ['eng_zmz_405', 'trn_mt5_city'],
+  classic_compact: ['eng_15_soviet', 'trn_mt4_retro'],
+  retro_bubble: ['eng_12_soviet', 'trn_mt4_retro'],
+  offroad_hardcore: ['eng_16_8v', 'trn_mt5_city'],
+  suv_classic_box: ['eng_zmz_405', 'trn_mt5_city'],
+  muscle_classic: ['eng_42_v8', 'trn_mt6_sport'],
+  van_cargo_old: ['eng_15_soviet', 'trn_mt4_retro'],
+  truck_zil_dump: ['eng_16_zil_v8', 'trn_range_cam6'],
+  truck_semi: ['eng_kamaz_740', 'trn_range_9_semi'],
+  truck_water: ['eng_50_v8_td', 'trn_range_cam6'],
+  truck_flatbed: ['eng_16_zil_v8', 'trn_range_cam6'],
+  gazelle_old: ['eng_zmz_405', 'trn_mt5_city'],
+  gazelle_business: ['eng_cummins_isf28', 'trn_mt5_city'],
+  tractor_mtz82: ['eng_d243_mtz', 'trn_range_tr'],
+  tractor_mtz80: ['eng_d243_mtz', 'trn_range_tr'],
+  tractor_mtz80_old: ['eng_d243_mtz', 'trn_range_tr'],
+  moto_izh_jupiter: ['eng_izj_2t_350', 'trn_moto4'],
+  moto_ural_sidecar: ['eng_ural_ohv_750', 'trn_moto4'],
+  moto_jawa350: ['eng_jawa_2t_350', 'trn_moto4'],
+  moto_sport: ['eng_moto4t_600', 'trn_moto6'],
+  moto_chopper: ['eng_chopper_v2_1100', 'trn_moto5'],
+  moped_soviet: ['eng_50cc_2t', 'trn_moped3'],
+  wagon_allroad: ['eng_16_16v', 'trn_mt5_city'],
+  bus_minibus: ['eng_bus_d536', 'trn_range_cam6'],
+  muscle: ['eng_42_v8', 'trn_mt6_sport'],
+};
+
+const FACTORY_TIRES: Partial<Record<PwCategory, string>> = {
+  retro: 'tir_summer_econ', city: 'tir_summer_city', van: 'tir_summer_city', suv: 'tir_summer_city',
+  luxury: 'tir_summer_comfort', sport: 'tir_summer_uhp', muscle: 'tir_summer_uhp', offroad: 'tir_allterrain',
+  truck: 'tir_truck_allpos', bus: 'tir_truck_allpos', tractor: 'tir_agro_r1', moped: 'tir_moped_mini',
+  moto: 'tir_moto_tour'
+};
+
+export interface FactoryPowertrain { engineId: string; transmissionId: string; tuneId: string; tireSetId: string }
+
+// Заводской мотор для неописанной модели: ближайший по объёму из паспорта и с тем же топливом
+function factoryEngineBySpec(type: string): EngineVariantDef | null {
+  const spec: string = (MASTER_VEHICLE_CONFIGS as any)[type]?.engineSpec || '';
+  const liters = parseFloat(spec.match(/(\d+(?:\.\d+)?)\s*(?:L|л)(?![a-zа-я])/i)?.[1] || '');
+  const cat = getVehiclePowertrainCategory(type);
+  if (!liters || !['city', 'sport', 'muscle', 'luxury', 'retro', 'suv', 'offroad', 'van'].includes(cat)) return null;
+  const diesel = /diesel|tdi|дизель/i.test(spec);
+  const turbo = /turbo|supercharg|tdi/i.test(spec);
+  const skip: PwCategory[] = ['truck', 'heavy', 'bus', 'tractor', 'machinery', 'moto', 'moped'];
+  const score = (e: EngineVariantDef) =>
+    Math.abs(parseFloat(e.nameRu.match(/(\d+\.\d+)\s*л/)?.[1] || '99') - liters) * 10
+    + (!!e.turbo === turbo ? 0 : 1) + (e.cats.includes(cat) ? 0 : 0.5)
+    + (spec.match(/V\d+/)?.[0] === e.nameRu.match(/V\d+/)?.[0] ? 0 : 3);
+  return ENGINE_VARIANTS
+    .filter(e => (e.fuel === 'diesel') === diesel && !e.cats.some(c => skip.includes(c)))
+    .sort((a, b) => score(a) - score(b))[0] || null;
+}
+
+// Заводская коробка неописанной модели: самая ходовая в категории с паспортным типом (автомат или механика)
+function factoryTransmissionBySpec(type: string): TransmissionDef | null {
+  const want = (MASTER_VEHICLE_CONFIGS as any)[type]?.transmission;
+  const cat = getVehiclePowertrainCategory(type);
+  return TRANSMISSION_VARIANTS
+    .filter(t => t.cats.includes(cat) && (want === 'MANUAL' ? (t.kind === 'MT' || t.kind === 'RANGE') : t.kind === 'AT'))
+    .sort((a, b) => b.weight - a.weight)[0] || null;
+}
+
+/** Постоянная заводская сборка модели. Для модов и неописанных машин подбор по паспорту, остальное с зерном по типу. */
+export function getFactoryPowertrain(type: CarType | string): FactoryPowertrain {
+  const seeded = pickPowertrain(type, makePowertrainRng(String(type)));
+  const row = FACTORY_ENGINE_TRANS[type];
+  return {
+    engineId: row ? row[0] : (factoryEngineBySpec(type) || seeded.engine).id,
+    transmissionId: row ? row[1] : (factoryTransmissionBySpec(type) || seeded.transmission).id,
+    tuneId: TUNE_VARIANTS.find(t => t.id === 'tune_stock')!.id,
+    tireSetId: (type === 'moto_sport' ? 'tir_moto_sport' : FACTORY_TIRES[getVehiclePowertrainCategory(type)]) || seeded.tires.id
   };
 }
 
