@@ -19,7 +19,9 @@ import {
   getCompatibleFramesForTruck,
   getDefaultFrameForTruck,
   getCompatibleBodiesForFrame,
-  MOUNT_TYPE_LABELS_RU
+  MOUNT_TYPE_LABELS_RU,
+  getFactoryPowertrain,
+  pickPowertrain
 } from '../powertrainVariants';
 import { SPAWN_LOCATIONS, type SpawnLocation } from '../spawnLocations';
 import type { FrontAttachmentId, RearAttachmentId, RoofLightbarId, VehicleLiveryId } from '../types';
@@ -58,9 +60,13 @@ export interface VehicleSelectResult {
   frontAttachmentId?: FrontAttachmentId;
   rearAttachmentId?: RearAttachmentId;
   powertrain?: PowertrainSelection;
+  /** Только для ingame: сесть за руль или поставить рядом */
+  enter?: boolean;
 }
 
 interface VehicleSelectProps {
+  /** Каталог открыт из игры: без выбора точки старта */
+  ingame?: boolean;
   defaultSpawnId?: string;
   spawnLocations?: SpawnLocation[];
   onBack: () => void;
@@ -87,7 +93,6 @@ const FUEL_LABEL: Record<string, string> = { ai92: 'АИ-92', ai95: 'АИ-95', a
 const transmissionOf = (c: VehicleCatalogEntry) => TR_LABEL[CAR_CONFIGS[c.type]?.transmission || 'AUTO'];
 const driveOf = (c: VehicleCatalogEntry) => getVehicleDriveType(c.type);
 const shortSpawn = (name: string) => name.split('(')[0].trim();
-const colorCount = (c: VehicleCatalogEntry) => c.colors.length;
 
 const chev = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a29e93" strokeWidth="2.6"><path d="M9 5l7 7-7 7" /></svg>
@@ -116,11 +121,12 @@ const Fact: React.FC<{ l: string; v: string }> = ({ l, v }) => (<div className="
 /* component                                                           */
 /* ------------------------------------------------------------------ */
 
-export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, spawnLocations, onBack, onStart }) => {
+export const VehicleSelect: React.FC<VehicleSelectProps> = ({ ingame, defaultSpawnId, spawnLocations, onBack, onStart }) => {
   const activeSpawnLocations = spawnLocations && spawnLocations.length > 0 ? spawnLocations : SPAWN_LOCATIONS;
   const [filt, setFilt] = useState<'all' | VehicleCategory>('all');
   const [catalogTick, setCatalogTick] = useState(0);
   const [query, setQuery] = useState('');
+  const [byPower, setByPower] = useState(false);
   const [view, setView] = useState<'cars' | 'cfgs'>('cars');
   const [pvHoodOpen, setPvHoodOpen] = useState(false);
   const [ci, setCi] = useState(0);        // index in VEHICLE_CATALOG
@@ -161,11 +167,14 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
 
   const vis = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return VEHICLE_CATALOG
+    const list = VEHICLE_CATALOG
       .map((c, i) => ({ c, i }))
       .filter(({ c }) => (filt === 'all' || c.category === filt)
         && (!q || c.nameRu.toLowerCase().includes(q) || c.brand.toLowerCase().includes(q) || c.classType.toLowerCase().includes(q)));
-  }, [filt, query, catalogTick]);
+    // прицепы без мотора: при сортировке по мощности уходят в конец
+    const hp = (c: VehicleCatalogEntry) => (c.type.startsWith('trailer_') ? 0 : c.powerHp);
+    return byPower ? list.sort((a, b) => hp(b.c) - hp(a.c)) : list;
+  }, [filt, query, catalogTick, byPower]);
 
   // keep the selection inside the filtered list (like the mock-up does)
   useEffect(() => {
@@ -179,7 +188,6 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
   const colRoof = customHex || col.roofHex || col.hex;
   const colLabel = customHex ? `Свой (${customHex.toUpperCase()})` : col.name;
   const loc = activeSpawnLocations[spawn] || activeSpawnLocations[0];
-  const trans = transmissionOf(car);
 
   /* ---------- configurable truck frame & body options ---------- */
   const isTruck = isConfigurableTruckType(car.type);
@@ -209,10 +217,12 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
 
   /* ---------- cascading powertrain options ---------- */
   const pwCat = getVehiclePowertrainCategory(car.type);
-  const engPool = useMemo(() => ENGINE_VARIANTS.filter(e => e.cats.includes(pwCat)), [car.type, pwCat]);
-  const pickedEng = engPool.find(e => e.id === pwEng) || null;
-  const trnPool = useMemo(() => TRANSMISSION_VARIANTS.filter(t => t.cats.includes(pwCat)), [car.type, pwCat]);
-  const pickedTrn = trnPool.find(t => t.id === pwTrn) || null;
+  // невыбранная деталь берётся из заводской сборки, а не случайно
+  const factory = useMemo(() => getFactoryPowertrain(car.type), [car.type, catalogTick]);
+  const engPool = useMemo(() => ENGINE_VARIANTS.filter(e => e.cats.includes(pwCat) || e.id === factory.engineId), [pwCat, factory]);
+  const pickedEng = engPool.find(e => e.id === (pwEng ?? factory.engineId)) || engPool[0] || null;
+  const trnPool = useMemo(() => TRANSMISSION_VARIANTS.filter(t => t.cats.includes(pwCat) || t.id === factory.transmissionId), [pwCat, factory]);
+  const pickedTrn = trnPool.find(t => t.id === (pwTrn ?? factory.transmissionId)) || trnPool[0] || null;
   const tunePool = useMemo(() => TUNE_VARIANTS.filter(t => {
     if (t.requiresTurbo && !(pickedEng ? pickedEng.turbo : false)) return false;
     if (pickedEng) {
@@ -224,11 +234,44 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
     }
     return !t.cats || t.cats.includes(pwCat);
   }), [pickedEng, pwCat]);
-  const pickedTune = tunePool.find(t => t.id === pwTune) || null;
+  const pickedTune = tunePool.find(t => t.id === pwTune) || tunePool.find(t => t.id === factory.tuneId) || null;
   const tirePool = useMemo(() => TIRE_SETS.filter(t => !t.cats || t.cats.includes(pwCat)), [pwCat]);
-  const pickedTire = tirePool.find(t => t.id === pwTire) || null;
+  const pickedTire = tirePool.find(t => t.id === (pwTire ?? factory.tireSetId)) || tirePool[0] || null;
   const factoryTurbo = pickedEng?.turbo || null;
   const pickedTurbo = TURBO_KITS.find(k => k.id === pwTurbo) || null;
+
+  // Мощность: паспортная для заводской сборки, дальше по тем же множителям, что считает физика
+  const factoryEng = engPool.find(e => e.id === factory.engineId) || engPool[0];
+  const activeTurbo = factoryTurbo || pickedTurbo;
+  const powerRatio = factoryEng && pickedEng
+    ? (pickedEng.powerMult * (pickedTune?.powerMult ?? 1) * (1 + (activeTurbo?.boostMax ?? 0))) / (factoryEng.powerMult * (1 + (factoryEng.turbo?.boostMax ?? 0)))
+    : 1;
+  const powerText = Math.abs(powerRatio - 1) < 0.005 ? `${car.powerHp} л.с.` : `≈${Math.round(car.powerHp * powerRatio)} л.с.`;
+  const gearboxText = pickedTrn ? pickedTrn.nameRu : transmissionOf(car);
+  // оценка мощности с выбранным двигателем (для списка), с заводским наддувом и стоковой прошивкой
+  const engineHp = (e: typeof engPool[number]) => Math.round(
+    car.powerHp * (e.powerMult * (1 + (e.turbo?.boostMax ?? 0))) / (factoryEng.powerMult * (1 + (factoryEng.turbo?.boostMax ?? 0)))
+  );
+  const engByPower = [...engPool].sort((a, b) => engineHp(b) - engineHp(a));
+  const maxBuild = () => {
+    const bigKit = TURBO_KITS.reduce((a, b) => (b.boostMax > a.boostMax ? b : a));
+    let best: { score: number; eng: string; tune: string; turbo: string | null } | null = null;
+    for (const e of engPool) {
+      const turbo = e.turbo || bigKit;
+      for (const t of TUNE_VARIANTS) {
+        if (t.cats && !t.cats.includes(pwCat)) continue;
+        if ((e.fuel === 'diesel') !== !!t.isDieselTune && t.id !== 'tune_stock') continue;
+        const score = e.powerMult * t.powerMult * (1 + turbo.boostMax);
+        if (!best || score > best.score) best = { score, eng: e.id, tune: t.id, turbo: e.turbo ? null : turbo.id };
+      }
+    }
+    if (best) { setPwEng(best.eng); setPwTune(best.tune); setPwTurbo(best.turbo); }
+  };
+  const randomBuild = () => {
+    const r = pickPowertrain(car.type);
+    setPwEng(r.engine.id); setPwTrn(r.transmission.id); setPwTune(r.tune.id); setPwTire(r.tires.id);
+    setPwTurbo(!r.engine.turbo && r.turboKit ? r.turboKit.id : null);
+  };
 
   const canMountLightbar = isRoofLightbarSupported(car.type);
   const canApplyLivery = isVehicleLiverySupported(car.type);
@@ -276,7 +319,8 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
     setPwFrame(null); setPwBody(null);
     setRoofLightbarId('none'); setLiveryId('none'); setFrontAttachmentId('none'); setRearAttachmentId('none');
   };
-  const pick = () => onStart({
+  const pick = (enter = true) => onStart({
+    enter,
     spawnId: loc.id, saveName: 'Свободная езда: ' + car.nameRu, vehicleType: car.type, vehicleColor: colHex,
     roofLightbarId: activeLightbarId !== 'none' ? activeLightbarId : undefined,
     liveryId: activeLiveryId !== 'none' ? activeLiveryId : undefined,
@@ -323,7 +367,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
   }, []);
 
   /* ---------- tree ---------- */
-  const TOP_GROUPS = ['cfg', 'chassis', 'pt', 'look', 'spec', 'spawn'];
+  const TOP_GROUPS = ['chassis', 'pt', 'look', 'spec', 'spawn'];
   const CHASSIS_SUB = ['frame', 'body'];
   const PT_SUB = ['eng', 'trn', 'tune', 'turbo', 'tire'];
   const LOOK_SUB = ['paint', 'livery', 'lightbar'];
@@ -370,9 +414,9 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
             )}
             <div className="row2" style={{ alignItems: 'center', gap: 22 }}>
               <div className="mut mc-steps" style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
-                <b style={{ color: view === 'cars' ? '#e0ab45' : '#a29e93' }}>1</b> Автомобиль <span style={{ width: 28, height: 1, background: 'rgba(255,255,255,.25)' }} /> <b style={{ color: view === 'cfgs' ? '#e0ab45' : '#a29e93' }}>2</b> Комплектация
+                <b style={{ color: view === 'cars' ? '#e0ab45' : '#a29e93' }}>1</b> Автомобиль <span style={{ width: 28, height: 1, background: 'rgba(255,255,255,.25)' }} /> <b style={{ color: view === 'cfgs' ? '#e0ab45' : '#a29e93' }}>2</b> Цвет
               </div>
-              <div className="chip"><span className="cth g0" style={{ width: 28, height: 28, borderRadius: 7 }} /><span className="nm" style={{ fontWeight: 500, maxWidth: 210 }}>{shortSpawn(loc.nameRu)}</span></div>
+              {!ingame && <div className="chip"><span className="cth g0" style={{ width: 28, height: 28, borderRadius: 7 }} /><span className="nm" style={{ fontWeight: 500, maxWidth: 210 }}>{shortSpawn(loc.nameRu)}</span></div>}
             </div>
           </div>
 
@@ -380,6 +424,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
             <div id="lh" className="mc-filters" style={{ display: 'flex', alignItems: 'center', gap: 10, height: 34, marginBottom: 20 }}>
               {view === 'cars' ? (
                 <>
+                  <button className={'pill' + (byPower ? ' pill-on' : '')} aria-pressed={byPower} onClick={() => setByPower(v => !v)}>Сначала мощные</button>
                   {FILTERS.map(f => (
                     <button key={f.id} className={'pill' + (f.id === filt ? ' pill-on' : '')} onClick={() => setFilt(f.id)}>{f.label}</button>
                   ))}
@@ -388,7 +433,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                 <>
                   <button className="pill" onClick={back}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" style={{ marginRight: 6 }}><path d="M15 5l-7 7 7 7" /></svg>Автомобили</button>
                   <span className="cn" style={{ fontSize: 22, fontWeight: 700, marginLeft: 6 }}>{car.nameRu}</span>
-                  <span className="mut">выберите комплектацию</span>
+                  <span className="mut">выберите цвет</span>
                 </>
               )}
             </div>
@@ -401,7 +446,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                     <div className={'cth g' + (i % 8)} style={{ height: 170 }}><div style={{ width: '84%', display: 'flex', justifyContent: 'center' }}><Car c={c} color={c.colors[0].hex} roof={c.colors[0].roofHex} w={170} h={150} /></div></div>
                     <div style={{ padding: '12px 14px' }}>
                       <div className="cn nm2" style={{ fontSize: 18, fontWeight: 700 }}>{c.nameRu}</div>
-                      <div className="mut nm" style={{ fontSize: 13, marginTop: 4 }}>{colorCount(c)} компл. · {c.classType}</div>
+                      <div className="mut nm" style={{ fontSize: 13, marginTop: 4 }}>{c.type.startsWith('trailer_') ? c.classType : `${c.powerHp} л.с. · ${c.classType}`}</div>
                     </div>
                   </button>
                 ))
@@ -410,7 +455,6 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                   <div className={'cth g' + (ci % 8)} style={{ height: 170 }}><div style={{ width: '84%', display: 'flex', justifyContent: 'center' }}><Car c={car} color={cl.hex} roof={cl.roofHex} frameId={pickedFrame?.id} bodyId={pickedBody?.id} roofLightbarId={activeLightbarId} liveryId={activeLiveryId} frontAttachmentId={activeFrontAttachmentId} rearAttachmentId={activeRearAttachmentId} w={170} h={150} /></div></div>
                   <div style={{ padding: '12px 14px' }}>
                     <div className="cn nm2" style={{ fontSize: 18, fontWeight: 700 }}>{cl.name}</div>
-                    <div className="mut nm" style={{ fontSize: 13, marginTop: 4 }}>{car.powerHp} л.с. · {trans} · {drive}</div>
                   </div>
                 </button>
               ))}
@@ -446,20 +490,11 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
               <div className="cn mut" style={{ fontSize: 11 }}>Выбранный автомобиль</div>
               <div className="cn mc-name" id="cName" style={{ fontSize: 22, fontWeight: 700, marginTop: 1, lineHeight: 1.1 }}>{car.nameRu}</div>
               <div className="mut" id="cSub" style={{ fontSize: 12.5, marginTop: 3 }}>
-                {colLabel} · {car.powerHp} л.с. · {trans} · {drive}
+                {colLabel} · {powerText} · {gearboxText} · {drive}
                 {pickedFrame && pickedBody ? ` · ${pickedBody.id === 'body_none' ? 'Голая рама' : pickedBody.nameRu}` : ''}
               </div>
             </div>
             <div className="tree" id="tree">
-              <Node id="cfg" n="Комплектация" v={colLabel}>
-                <div className="lf" id="cfgOpts">
-                  {colors.map((cl, i) => (
-                    <button key={cl.hex + i} className={'opt' + (!customHex && i === color ? ' on' : '')} onClick={() => { setColor(i); setCustomHex(null); }}>
-                      <span style={{ fontWeight: 600 }}>{cl.name}</span><span className="sdot" style={{ background: cl.hex }} />
-                    </button>
-                  ))}
-                </div>
-              </Node>
               {isTruck && pickedFrame && (
                 <Node
                   id="chassis"
@@ -522,17 +557,16 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                   </Node>
                 </Node>
               )}
-              <Node id="pt" n="Силовая часть" v={pickedEng ? pickedEng.nameRu : 'Авто (случайно)'}>
+              <Node id="pt" n="Силовая часть" v={pickedEng ? pickedEng.nameRu : '—'}>
+                <button className="opt" onClick={maxBuild}><span style={{ fontWeight: 600 }}>Максимальная мощность</span></button>
+                <button className="opt" onClick={randomBuild}><span style={{ fontWeight: 600 }}>Случайная сборка</span></button>
                 <Node id="eng" n="Двигатель" v={pickedEng ? pickedEng.nameRu : 'Авто'}>
                   <div className="lf" id="engOpts">
-                    <button className={'opt' + (!pickedEng ? ' on' : '')} onClick={() => setPwEng(null)}>
-                      <span style={{ fontWeight: 600 }}>Авто (случайно из каталога)</span>
-                    </button>
-                    {engPool.map(e => (
-                      <button key={e.id} className={'opt' + (e.id === pwEng ? ' on' : '')} onClick={() => setPwEng(e.id)} title={e.note || undefined}>
-                        <span style={{ fontWeight: 600, textAlign: 'left', flexShrink: 1 }}>{e.nameRu}</span>
+                    {engByPower.map(e => (
+                      <button key={e.id} className={'opt' + (e.id === pickedEng?.id ? ' on' : '')} onClick={() => setPwEng(e.id)} title={e.note || undefined}>
+                        <span style={{ fontWeight: 600, textAlign: 'left', flexShrink: 1 }}>{e.nameRu}{e.id === factory.engineId && <span className="mut" style={{ fontSize: 11, marginLeft: 6 }}>заводской</span>}</span>
                         <span className="mut" style={{ fontSize: 12, marginLeft: 10, flex: 'none', whiteSpace: 'nowrap' }}>
-                          {FUEL_LABEL[e.fuel] || e.fuel}{e.turbo ? ' · наддув' : ''} · {e.massKg} кг
+                          ≈{engineHp(e)} л.с. · {FUEL_LABEL[e.fuel] || e.fuel}{e.turbo ? ' · наддув' : ''}
                         </span>
                       </button>
                     ))}
@@ -540,12 +574,9 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                 </Node>
                 <Node id="trn" n="Коробка передач" v={pickedTrn ? pickedTrn.nameRu : 'Авто'}>
                   <div className="lf" id="trnOpts">
-                    <button className={'opt' + (!pickedTrn ? ' on' : '')} onClick={() => setPwTrn(null)}>
-                      <span style={{ fontWeight: 600 }}>Авто (случайно из каталога)</span>
-                    </button>
                     {trnPool.map(t => (
-                      <button key={t.id} className={'opt' + (t.id === pwTrn ? ' on' : '')} onClick={() => setPwTrn(t.id)} title={t.note || undefined}>
-                        <span style={{ fontWeight: 600, textAlign: 'left', flexShrink: 1 }}>{t.nameRu}</span>
+                      <button key={t.id} className={'opt' + (t.id === pickedTrn?.id ? ' on' : '')} onClick={() => setPwTrn(t.id)} title={t.note || undefined}>
+                        <span style={{ fontWeight: 600, textAlign: 'left', flexShrink: 1 }}>{t.nameRu}{t.id === factory.transmissionId && <span className="mut" style={{ fontSize: 11, marginLeft: 6 }}>заводской</span>}</span>
                         <span className="mut" style={{ fontSize: 12, marginLeft: 10, flex: 'none', whiteSpace: 'nowrap' }}>
                           {t.ratios.length - 2} передач{t.divider ? ' · делитель' : ''} · КПД {Math.round(t.efficiency * 100)}%
                         </span>
@@ -555,12 +586,9 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                 </Node>
                 <Node id="tune" n="Прошивка ЭБУ" v={pickedTune ? pickedTune.nameRu : (pickedEng && pickedEng.fuel === 'diesel' ? 'Дизель-авто' : 'Авто')}>
                   <div className="lf" id="tuneOpts">
-                    <button className={'opt' + (!pickedTune ? ' on' : '')} onClick={() => setPwTune(null)}>
-                      <span style={{ fontWeight: 600 }}>Авто (случайно из каталога)</span>
-                    </button>
                     {tunePool.map(t => (
-                      <button key={t.id} className={'opt' + (t.id === pwTune ? ' on' : '')} onClick={() => setPwTune(t.id)} title={t.note || undefined}>
-                        <span style={{ fontWeight: 600, textAlign: 'left', flexShrink: 1 }}>{t.nameRu}</span>
+                      <button key={t.id} className={'opt' + (t.id === pickedTune?.id ? ' on' : '')} onClick={() => setPwTune(t.id)} title={t.note || undefined}>
+                        <span style={{ fontWeight: 600, textAlign: 'left', flexShrink: 1 }}>{t.nameRu}{t.id === factory.tuneId && <span className="mut" style={{ fontSize: 11, marginLeft: 6 }}>заводской</span>}</span>
                         <span className="mut" style={{ fontSize: 12, marginLeft: 10, flex: 'none', whiteSpace: 'nowrap' }}>
                           {t.powerMult >= 1 ? '+' : ''}{Math.round((t.powerMult - 1) * 100)}% тяги{t.minOctane ? ` · ${t.minOctane}-й` : ''}
                         </span>
@@ -589,12 +617,9 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                 </Node>
                 <Node id="tire" n="Комплект шин" v={pickedTire ? pickedTire.nameRu : 'Авто'}>
                   <div className="lf" id="tireOpts">
-                    <button className={'opt' + (!pickedTire ? ' on' : '')} onClick={() => setPwTire(null)}>
-                      <span style={{ fontWeight: 600 }}>Авто (случайно из каталога)</span>
-                    </button>
                     {tirePool.map(t => (
-                      <button key={t.id} className={'opt' + (t.id === pwTire ? ' on' : '')} onClick={() => setPwTire(t.id)} title={t.note || undefined}>
-                        <span style={{ fontWeight: 600, textAlign: 'left', flexShrink: 1 }}>{t.nameRu}</span>
+                      <button key={t.id} className={'opt' + (t.id === pickedTire?.id ? ' on' : '')} onClick={() => setPwTire(t.id)} title={t.note || undefined}>
+                        <span style={{ fontWeight: 600, textAlign: 'left', flexShrink: 1 }}>{t.nameRu}{t.id === factory.tireSetId && <span className="mut" style={{ fontSize: 11, marginLeft: 6 }}>заводской</span>}</span>
                         <span className="mut" style={{ fontSize: 12, marginLeft: 10, flex: 'none', whiteSpace: 'nowrap' }}>
                           сцепл. {Math.round(t.gripMult * 100)}% · лёд {Math.round(t.iceGripMult * 100)}%
                         </span>
@@ -607,7 +632,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                 <Node id="paint" n="Окраска" v={colLabel}>
                   <div className="lf">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                      <div className="lbl" style={{ marginBottom: 0 }}>Палитра ({colors.length} цв.)</div>
+                      <div className="lbl" style={{ marginBottom: 0 }}>Палитра слева</div>
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#e0ab45', cursor: 'pointer', fontWeight: 600 }}>
                         <span>Свой цвет</span>
                         <input
@@ -617,11 +642,6 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                           style={{ width: 22, height: 22, padding: 0, border: '1px solid rgba(255,255,255,.25)', borderRadius: 6, background: 'transparent', cursor: 'pointer' }}
                         />
                       </label>
-                    </div>
-                    <div className="sw">
-                      {colors.map((cl, i) => (
-                        <button key={cl.hex + i} className={!customHex && i === color ? 'on' : ''} onClick={() => { setColor(i); setCustomHex(null); }} title={cl.name} aria-label={cl.name} style={{ background: cl.hex }} />
-                      ))}
                     </div>
                   </div>
                 </Node>
@@ -708,10 +728,12 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                     <Fact l="Крепления рамы" v={pickedFrame.mountTypes.map(m => MOUNT_TYPE_LABELS_RU[m]).join(', ')} />
                   </>
                 )}
-                <Fact l="Двигатель" v={car.engineSpec || '—'} />
-                <Fact l="Топливо" v={car.fuelTypeLabel} />
+                <Fact l="Мощность" v={powerText} />
+                <Fact l="Двигатель" v={pickedEng ? pickedEng.nameRu : (car.engineSpec || '—')} />
+                <Fact l="Коробка" v={gearboxText} />
+                <Fact l="Топливо" v={pickedEng ? (FUEL_LABEL[pickedEng.fuel] || pickedEng.fuel) : car.fuelTypeLabel} />
               </Node>
-              <Node id="spawn" n="Точка старта" v={shortSpawn(loc.nameRu)}>
+              {!ingame && <Node id="spawn" n="Точка старта" v={shortSpawn(loc.nameRu)}>
                 <div className="lf">
                   {activeSpawnLocations.map((s, i) => (
                     <button key={s.id} className={'opt' + (i === spawn ? ' on' : '')} onClick={() => setSpawn(i)}>
@@ -720,19 +742,20 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
                     </button>
                   ))}
                 </div>
-              </Node>
+              </Node>}
             </div>
             <div className="row2" style={{ marginTop: 10, gap: 10 }}>
-              <button className="btn btn-s" onClick={reset}>Сбросить</button>
-              <button className="btn btn-p" onClick={pick} style={{ flex: 1 }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1a1409" strokeWidth="3"><path d="M5 12l5 5 9-10" /></svg>Выбрать
+              <button className="btn btn-s" onClick={reset} style={ingame ? { padding: '0 12px' } : undefined}>Сбросить</button>
+              {ingame && <button className="btn btn-s" onClick={() => pick(false)} style={{ padding: '0 12px' }}>Рядом</button>}
+              <button className="btn btn-p" onClick={() => pick(true)} style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', ...(ingame ? { padding: '0 10px' } : null) }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1a1409" strokeWidth="3"><path d="M5 12l5 5 9-10" /></svg>{ingame ? 'За руль' : 'Выбрать'}
               </button>
             </div>
           </aside>
 
           <div className="hint">
-            <div style={{ display: 'flex', alignItems: 'center' }}><span className="key">←↑↓→</span>Навигация<span className="key">Enter</span>Выбрать<span className="key">Esc</span>Назад</div>
-            <div>Старт: {shortSpawn(loc.nameRu)}</div>
+            <div style={{ display: 'flex', alignItems: 'center' }}><span className="key">←↑↓→</span>Навигация<span className="key">Enter</span>{ingame ? 'За руль' : 'Выбрать'}<span className="key">Esc</span>Назад</div>
+            {!ingame && <div>Старт: {shortSpawn(loc.nameRu)}</div>}
           </div>
         </div>
       </div>

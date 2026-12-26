@@ -164,6 +164,7 @@ import {
 } from './tractorBladeSystem';
 import { toggleCraneHookAttach } from './physics';
 import { MainMenu } from './components/MainMenu';
+import { VehicleSelect } from './components/VehicleSelect';
 import { AuthDialogHost } from './components/AuthModal';
 import { ModOverlay } from './components/ModOverlay';
 import { prepareMods, startMods, stopMods, frameMods, drawMods, hasRunningMods, getActiveModIds, refreshModCatalogs, type ModHost } from './mods/modSession';
@@ -329,11 +330,9 @@ import {
   Volume2, 
   VolumeX, 
   Wrench,
-  X,
   Zap,
   ZoomIn,
   ZoomOut,
-  MapPin,
   Sparkles,
   Plane,
   ShieldAlert,
@@ -3976,7 +3975,8 @@ export default function App() {
     carType: string,
     color: string,
     autoEnter: boolean = false,
-    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId; frontAttachmentId?: FrontAttachmentId; rearAttachmentId?: RearAttachmentId }
+    mods?: { roofLightbarId?: RoofLightbarId; liveryId?: VehicleLiveryId; frontAttachmentId?: FrontAttachmentId; rearAttachmentId?: RearAttachmentId },
+    powertrain?: Parameters<typeof buildPowertrainPick>[1]
   ) => {
     const world = worldRef.current;
     const player = playerRef.current;
@@ -3988,17 +3988,13 @@ export default function App() {
     activePlacementRef.current = null;
 
     const angle = player.isInVehicle ? (player.currentVehicleId ? (world.vehicles.find(v => v.id === player.currentVehicleId)?.angle || 0) : 0) : (player.angle || 0);
-    const spawnDist = autoEnter ? 0 : 110;
-    const spawnX = autoEnter ? player.x : player.x + Math.cos(angle) * spawnDist;
-    const spawnY = autoEnter ? player.y : player.y + Math.sin(angle) * spawnDist;
-
     const fs = createDefaultFuelSystem((config.type || carType) as any, false);
     const keyId = `key_spawn_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     const newVehicle: Vehicle = {
       id: `spawn_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       type: (config.type || carType) as any,
-      x: spawnX,
-      y: spawnY,
+      x: player.x,
+      y: player.y,
       vx: 0,
       vy: 0,
       angle: angle,
@@ -4054,9 +4050,26 @@ export default function App() {
     };
     (newVehicle as any).isSpawnedByPlayer = true;
     (newVehicle as any).playerOwned = true;
-    applyPowertrain(newVehicle);
+    if (powertrain) applyPowertrain(newVehicle, buildPowertrainPick(newVehicle.type, powertrain));
+    else applyPowertrain(newVehicle);
     ensureTractorBladeState(newVehicle);
     ensureTractorBrushState(newVehicle);
+    // Рама и кузов могут изменить длину: сетка повреждений и отступ считаются по итоговой
+    if (newVehicle.length !== config.length) {
+      newVehicle.damage = createDefaultVehicleDamage(newVehicle.length, newVehicle.width);
+    }
+    // Ставим перед игроком так, чтобы новая машина не накладывалась на текущую
+    const currentCar = player.isInVehicle ? world.vehicles.find(v => v.id === player.currentVehicleId) : undefined;
+    let spawnDist = currentCar
+      ? (currentCar.length + newVehicle.length) / 2 + 30
+      : autoEnter ? 0 : Math.max(110, newVehicle.length / 2 + 40);
+    // Отодвигаемся дальше, пока место занято другой техникой
+    const isOccupied = (d: number) => world.vehicles.some(v =>
+      Math.hypot(v.x - (player.x + Math.cos(angle) * d), v.y - (player.y + Math.sin(angle) * d)) < (v.length + newVehicle.length) / 2 + 10
+    );
+    for (let i = 0; i < 25 && isOccupied(spawnDist); i++) spawnDist += 40;
+    newVehicle.x = player.x + Math.cos(angle) * spawnDist;
+    newVehicle.y = player.y + Math.sin(angle) * spawnDist;
 
     world.vehicles.push(newVehicle);
     spatialGridVehiclesRef.current.insert(newVehicle);
@@ -10115,76 +10128,16 @@ export default function App() {
         )}
       </LazyBoundary>
 
-      {/* SPAWN LOCATION SELECTION MODAL */}
+      {/* КАТАЛОГ СПАВНА АВТО (тот же экран, что при создании свободной езды) */}
       {isSpawnMenuOpen && (
-        <div 
-          id="spawn-modal-overlay"className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"onClick={() => setIsSpawnMenuOpen(false)}
-        >
-          <div 
-            id="spawn-modal-content"className="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden flex flex-col"onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-900/90">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400">
-                  <MapPin className="w-5 h-5"/>
-                </div>
-                <div>
-                  <h2 className="text-white font-bold text-base">Точка спавна и быстрый переезд</h2>
-                  <p className="text-slate-400 text-xs">Выберите район города для мгновенного перемещения игрока и машины</p>
-                </div>
-              </div>
-              <button
-                id="btn-close-spawn-modal"onClick={() => setIsSpawnMenuOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-all">
-                <X className="w-5 h-5"/>
-              </button>
-            </div>
-
-            {/* List of Locations */}
-            <div className="p-4 grid grid-cols-1 gap-2.5 max-h-[70vh] overflow-y-auto">
-              {resolveSpawnLocationsFromRaw(worldRef.current?.spawnPoints, (activeWorldRef.current.mapId || DEFAULT_MAP_ID) === DEFAULT_MAP_ID).map((loc) => {
-                const isCurrent = currentSpawnId === loc.id;
-                return (
-                  <button
-                    key={loc.id}
-                    id={`spawn-loc-${loc.id}`}
-                    onClick={() => handleTeleportToLocation(loc)}
-                    className={`flex items-start gap-3.5 p-3.5 rounded-xl border text-left transition-all ${
-                      isCurrent
-                        ? 'bg-emerald-950/50 border-emerald-500/80 text-emerald-100 shadow-md shadow-emerald-950/50': 'bg-slate-800/60 hover:bg-slate-800 border-slate-700/60 hover:border-slate-600 text-slate-200'}`}
-                  >
-                    <span className="text-2xl pt-0.5 select-none">{loc.icon}</span>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <div className="font-bold text-sm text-white flex items-center gap-2">
-                          <span>{loc.nameRu}</span>
-                          {isCurrent && (
-                            <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-emerald-500/30">
-                              Текущая точка
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] font-mono text-slate-500">[{loc.x}, {loc.y}]</span>
-                      </div>
-                      <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">{loc.description}</p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Footer */}
-            <div className="px-6 py-3 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between text-xs text-slate-400">
-              <span>Перемещение сохраняет текущий автомобиль игрока и чинит его</span>
-              <button
-                onClick={() => setIsSpawnMenuOpen(false)}
-                className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold transition-all">
-                Закрыть
-              </button>
-            </div>
-          </div>
-        </div>
+        <VehicleSelect
+          ingame
+          onBack={() => setIsSpawnMenuOpen(false)}
+          onStart={({ vehicleType, vehicleColor, enter, roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId, powertrain }) => {
+            setIsSpawnMenuOpen(false);
+            handleSpawnVehicleDirectly(vehicleType, vehicleColor, !!enter, { roofLightbarId, liveryId, frontAttachmentId, rearAttachmentId }, powertrain);
+          }}
+        />
       )}
 
 
