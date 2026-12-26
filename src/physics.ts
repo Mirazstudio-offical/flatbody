@@ -13978,7 +13978,7 @@ export function updateVehiclePhysics(
       // --- SITUATION A: ASPHALT & HARD PAVEMENT ---
       // ABSOLUTELY NEVER spawn mud clods or dirt on hard paved roads!
       if (isHardPavement) {
-        const wwRoad = getEffectiveWeatherWeights(world);
+        const wwRoad = getEffectiveWeatherWeights(world, isWorldFreezing(world));
         // Post-rain aerosol mist plume & first-snow slush spray at speed on wet/slushy asphalt
         if (vSpeedKmh > 26.0 && wwRoad.iceFreezeProgress < 0.72 && (wwRoad.surfaceWetness > 0.24 || wwRoad.slushLevel > 0.16)) {
           const isSlushSpray = wwRoad.slushLevel > 0.18;

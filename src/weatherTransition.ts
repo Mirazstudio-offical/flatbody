@@ -292,16 +292,16 @@ export function updateSurfaceHydrologyAndSnow(world: GameWorld, dt: number): voi
     if (snowCover > 0 && grassMeltDrive > 0.05) {
       const meltStep = Math.min(snowCover, grassMeltDrive * 0.00055 * clampedDt);
       snowCover -= meltStep;
-      meltwaterFlux += meltStep * 14.0;
-      slushLevel = Math.min(0.85, slushLevel + meltStep * 7.5);
+      // Off-road/roof snowmelt runs off as meltwater/moisture instead of flooding asphalt with slush
+      meltwaterFlux += meltStep * 6.0;
     }
 
     const roadMeltDrive = Math.max(0, (asphaltTemp - 0.0) + atmo.solarIntensity * 3.8);
     if (roadSnowCover > 0 && roadMeltDrive > 0.05) {
       const roadMeltStep = Math.min(roadSnowCover, roadMeltDrive * 0.0012 * clampedDt);
       roadSnowCover -= roadMeltStep;
-      meltwaterFlux += roadMeltStep * 18.0;
-      slushLevel = Math.min(0.90, slushLevel + roadMeltStep * 9.0);
+      meltwaterFlux += roadMeltStep * 10.0;
+      slushLevel = Math.min(0.90, slushLevel + roadMeltStep * 2.5);
     } else if (roadSnowCover > 0.02) {
       // Cold dry asphalt clears gradually via traffic dispersion, road wind & sublimation
       const windBlow = Math.min(0.0018, windSpeed * 0.00004);
@@ -319,7 +319,7 @@ export function updateSurfaceHydrologyAndSnow(world: GameWorld, dt: number): voi
         slushLevel -= frozenSlush;
         roadIceLevel = Math.min(0.95, roadIceLevel + frozenSlush * 0.72);
       } else {
-        const slushDrain = 0.0028 + Math.max(0, asphaltTemp) * 0.0009 + atmo.solarIntensity * 0.0025;
+        const slushDrain = 0.004 + Math.max(0, asphaltTemp) * 0.0024 + atmo.solarIntensity * 0.006;
         const drained = Math.min(slushLevel, slushDrain * clampedDt);
         slushLevel -= drained;
         meltwaterFlux += drained * 0.85;
@@ -334,12 +334,12 @@ export function updateSurfaceHydrologyAndSnow(world: GameWorld, dt: number): voi
     if (snowCover > 0 && asphaltTemp > 0.2) {
       const wash = Math.min(snowCover, rainRate * 0.0065 * clampedDt);
       snowCover -= wash;
-      slushLevel = Math.min(1.0, slushLevel + wash * 4.5);
+      meltwaterFlux += wash * 4.0;
     }
     if (roadSnowCover > 0 && asphaltTemp > 0.2) {
       const roadWash = Math.min(roadSnowCover, rainRate * 0.011 * clampedDt);
       roadSnowCover -= roadWash;
-      slushLevel = Math.min(1.0, slushLevel + roadWash * 5.0);
+      slushLevel = Math.min(0.90, slushLevel + roadWash * 1.8);
     }
   }
 
