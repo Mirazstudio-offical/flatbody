@@ -128,7 +128,7 @@ When adding or modifying usable items in this codebase, you **must** implement t
 **Тестовый стенд `scripts/transmission_stand.ts`.** Запускает настоящий `updateVehiclePhysics` без браузера со скриптованным входом. Нужны установленные зависимости (`npm ci`).
 - Все сценарии: `npx tsx scripts/transmission_stand.ts` (около 1.5 с, результат детерминирован).
 - Один сценарий: `... accel`, `shiftgrind`, `stop`, `top` (полный список в `SCENARIOS`).
-- Сравнение с эталоном: `npx tsx scripts/transmission_stand.ts --check`, код возврата 1 при расхождении. После намеренного изменения чисел `--update`.
+- Сравнение с эталоном: `npx tsx scripts/transmission_stand.ts --check`, код возврата 1 при расхождении. После намеренного изменения чисел `--update`. CI запускает `--check` на каждом PR: правка физики без нового эталона не пройдёт.
 - Построчный разбор: `npx tsx scripts/transmission_stand.ts trace <id коробки> [секунды] [старт км/ч] [brake]`, например `trace trn_at5 20 0` или `trace trn_mt5_city 1.2 50 brake`. Идентификаторы коробок в `src/powertrainVariants.ts` (`TRANSMISSION_VARIANTS`).
 - Условия стенда: `sedan`, двигатель `eng_16_16v`, прошивка `tune_stock`, шины `tir_summer_city`, без турбины; сегментированная асфальтовая дорога; граница мира около x=52000 px, поэтому прогоны не длиннее 50 с.
 

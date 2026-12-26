@@ -8,7 +8,7 @@
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
  *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, creep,
- *     selector, range, hill, hillhold, trailer, enginebrake, pulse, hydro, wall, atf, lever, all (default)
+ *     selector, range, hill, hillhold, parking, trailer, enginebrake, pulse, hydro, wall, atf, lever, all (default)
  *   --check: run everything and exit with code 1 if the output differs from the golden file
  *   --update: rewrite the golden file after an intentional change
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
@@ -807,6 +807,39 @@ function scenarioHillHold(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario: parking speeds. Creep with full steering, and a parked car shoved sideways.
+// ---------------------------------------------------------------------------
+function scenarioParking(): void {
+  console.log('\n=== parking: AT5 creeping 10 s, and shoved sideways at 20 px/s ===');
+  console.log('case        | moved x / y px | heading deg | yaw reversals | side speed after 1 s');
+  for (const c of [
+    { name: 'creep left', left: true, right: false, mode: 'D' as const, shove: 0 },
+    { name: 'creep right', left: false, right: true, mode: 'D' as const, shove: 0 },
+    { name: 'shove in N', left: false, right: false, mode: 'N' as const, shove: 20 },
+  ]) {
+    const world = createMockWorld();
+    const veh = spawn(world, 'trn_at5', 0);
+    veh.engineState!.autoGearMode = c.mode;
+    veh.vy = c.shove;
+    const input = emptyInput();
+    input.left = c.left;
+    input.right = c.right;
+    let reversals = 0;
+    let lastSign = 0;
+    let side = 0;
+    for (let f = 1; f <= 600; f++) {
+      step(world, veh, input);
+      const yaw = veh.angularVelocity ?? 0;
+      const sign = Math.abs(yaw) < 0.01 ? 0 : Math.sign(yaw);
+      if (sign !== 0 && lastSign !== 0 && sign !== lastSign) reversals++;
+      if (sign !== 0) lastSign = sign;
+      if (f === 60) side = -(veh.vx ?? 0) * Math.sin(veh.angle) + (veh.vy ?? 0) * Math.cos(veh.angle);
+    }
+    console.log(`${c.name.padEnd(11)} | ${`${fmt(veh.x, 0)} / ${fmt(veh.y, 0)}`.padStart(14)} | ${fmt((veh.angle * 180) / Math.PI, 0).padStart(11)} | ${String(reversals).padStart(13)} | ${fmt(Math.abs(side), 2)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Scenario: tractor unit alone, with an empty and with a loaded semi-trailer.
 // ---------------------------------------------------------------------------
 function scenarioTrailer(): void {
@@ -938,7 +971,7 @@ function scenarioHydro(): void {
 // ---------------------------------------------------------------------------
 function scenarioWall(): void {
   console.log('\n=== wall: 1st gear or D, full throttle into a building for 60 s ===');
-  console.log('powertrain                 | moved px | max rpm | engine % | gearbox % | clutch C | wear % | ATF C | engine');
+  console.log('powertrain                 | moved px | side px | turned deg | max rpm | engine % | gearbox % | clutch C | wear % | ATF C | engine');
   for (const [engineId, id] of [
     ['eng_16_16v', 'trn_mt5_city'],
     ['eng_16_16v', 'trn_at5'],
@@ -956,7 +989,7 @@ function scenarioWall(): void {
       maxRpm = Math.max(maxRpm, eng.engineRPM);
     }
     console.log(
-      `${`${engineId} / ${id.slice(4)}`.padEnd(26)} | ${fmt(veh.x, 0).padStart(8)} | ${fmt(maxRpm, 0).padStart(7)} | ${fmt(eng.engineHealth, 0).padStart(8)} | ${fmt(eng.transmissionHealth, 0).padStart(9)} | ${fmt(eng.clutchTemperature ?? 0, 0).padStart(8)} | ${fmt(eng.clutchWear ?? 0, 0).padStart(6)} | ${fmt(eng.transmissionTemp ?? 0, 0).padStart(5)} | ${eng.engineRunning ? 'running' : 'STALLED'}`
+      `${`${engineId} / ${id.slice(4)}`.padEnd(26)} | ${fmt(veh.x, 0).padStart(8)} | ${fmt(Math.abs(veh.y), 0).padStart(7)} | ${fmt(Math.abs(veh.angle) * 180 / Math.PI, 0).padStart(10)} | ${fmt(maxRpm, 0).padStart(7)} | ${fmt(eng.engineHealth, 0).padStart(8)} | ${fmt(eng.transmissionHealth, 0).padStart(9)} | ${fmt(eng.clutchTemperature ?? 0, 0).padStart(8)} | ${fmt(eng.clutchWear ?? 0, 0).padStart(6)} | ${fmt(eng.transmissionTemp ?? 0, 0).padStart(5)} | ${eng.engineRunning ? 'running' : 'STALLED'}`
     );
   }
 }
@@ -1045,6 +1078,7 @@ const SCENARIOS: Record<string, () => void> = {
   hydro: scenarioHydro,
   range: scenarioRange,
   hillhold: scenarioHillHold,
+  parking: scenarioParking,
   wall: scenarioWall,
   atf: scenarioAtf,
   lever: scenarioLever,

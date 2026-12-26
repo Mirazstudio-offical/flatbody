@@ -13519,9 +13519,7 @@ export function updateVehiclePhysics(
 
         const vFwdDenom = Math.max(25.0, vFwd);
         slipAngle = -Math.atan2(vTireLat, vFwdDenom);
-
         const absAlpha = Math.abs(slipAngle);
-        const speedGripFactor = Math.min(1.0, Math.max(0.08, vFwd / 20.0));
 
         const prevWheelState = isFront
           ? (isLeft ? vehicle.wheelFL : vehicle.wheelFR)
@@ -13539,7 +13537,7 @@ export function updateVehiclePhysics(
         const deepAngleDrop = Math.min(0.14, Math.max(0, absAlpha - 0.55) * 0.14);
         const fyKinetic = fLatLimit * Math.max(0.45, kineticPeakRatio - deepAngleDrop) * Math.sign(slipAngle);
         const effectiveBlend = excessWheelspin > 0.4 ? Math.max(easedBlend, Math.min(1.0, excessWheelspin)) : easedBlend;
-        const fyRolling = (fyStatic * (1.0 - effectiveBlend) + fyKinetic * effectiveBlend) * speedGripFactor;
+        const fyRolling = fyStatic * (1.0 - effectiveBlend) + fyKinetic * effectiveBlend;
         const lb = tireRt[lockBlendKey];
         const rollBlend = (1.0 - lb) * (1.0 - lb);
         fy = fyLockedRef * (1.0 - rollBlend) + fyRolling * rollBlend;
