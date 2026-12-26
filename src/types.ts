@@ -2726,6 +2726,41 @@ export interface PhoneSpecs {
   bluetoothConnected?: boolean;
   notes?: string[];
   unreadSmsCount?: number;
+  // Derived live from installed phoneAttributes.components
+  hasDisplay?: boolean;
+  hasCpu?: boolean;
+  hasRam?: boolean;
+  hasStorage?: boolean;
+  hasBattery?: boolean;
+  hasMotherboard?: boolean;
+  hasCamera?: boolean;
+  hasModem?: boolean;
+  hasSpeaker?: boolean;
+  hasChargingPort?: boolean;
+  missingSlots?: string[];
+  opticalZoomX?: number;
+  maxChargingWatts?: number;
+  batteryHealthPct?: number;
+  batteryEffectiveMah?: number;
+  batteryEnergyWh?: number;
+  cpuProcessNm?: number;
+  cpuTdpWatts?: number;
+  ramType?: string;
+  ramSpeedMhz?: number;
+  storageType?: string;
+  storageReadMbps?: number;
+  storageWriteMbps?: number;
+  displayPanelType?: string;
+  displayResolution?: string;
+  displayBrightnessNits?: number;
+  wifiStandard?: string;
+  bluetoothVersion?: string;
+  speakerWatts?: number;
+  speakerChannels?: number;
+  totalWeightGrams?: number;
+  chassisWeightGrams?: number;
+  componentsWeightGrams?: number;
+  totalPowerDrawWatts?: number;
 }
 
 export interface CookingAttributes {
@@ -3083,6 +3118,98 @@ export type HardwareComponentKind =
   | 'hw_speaker'
   | 'hw_charging_port';
 
+export interface HardwareMaterialPart {
+  /** Название материала на русском */
+  nameRu: string;
+  /** Доля в составе (%, сумма ≈ 100) */
+  percent: number;
+  /** Масса материала в граммах */
+  grams: number;
+}
+
+export interface HardwareComponentMetrics {
+  // CPU / SoC
+  cores?: number;
+  pCores?: number;
+  eCores?: number;
+  threads?: number;
+  frequencyGhz?: number;
+  boostFrequencyGhz?: number;
+  processNm?: number;
+  cacheMb?: number;
+  npuCores?: number;
+  npuTops?: number;
+  tdpWatts?: number;
+  // RAM / Storage
+  capacityGb?: number;
+  speedMhz?: number;
+  memoryType?: string;
+  channels?: number;
+  voltageV?: number;
+  readSpeedMbps?: number;
+  writeSpeedMbps?: number;
+  tbw?: number;
+  rpm?: number;
+  platterCount?: number;
+  nandLayers?: number;
+  // Display
+  diagonalInches?: number;
+  panelType?: string;
+  resolutionW?: number;
+  resolutionH?: number;
+  refreshRateHz?: number;
+  brightnessNits?: number;
+  touchSamplingHz?: number;
+  colorDepthBits?: number;
+  ppi?: number;
+  // Battery
+  capacityMah?: number;
+  energyWh?: number;
+  cellCount?: number;
+  maxChargeWatts?: number;
+  cycleCount?: number;
+  healthPct?: number;
+  chemistry?: string;
+  // Motherboard
+  pcbLayers?: number;
+  powerPhases?: number;
+  ramSlots?: number;
+  storageSlots?: number;
+  hasNfc?: boolean;
+  hasGyro?: boolean;
+  hasBarometer?: boolean;
+  osName?: string;
+  osVersion?: string;
+  // Camera
+  mainMegapixels?: number;
+  ultrawideMegapixels?: number;
+  telephotoMegapixels?: number;
+  frontMegapixels?: number;
+  opticalZoomX?: number;
+  hasOis?: boolean;
+  videoMax?: string;
+  // Modem
+  networkType?: '5G' | 'LTE' | '4G' | 'No SIM';
+  wifiStandard?: string;
+  bluetoothVersion?: string;
+  dualSim?: boolean;
+  satelliteSupport?: boolean;
+  maxDownMbps?: number;
+  gnssCount?: number;
+  // Speaker / Haptic
+  powerWatts?: number;
+  impedanceOhms?: number;
+  speakerChannels?: number;
+  hapticType?: string;
+  hasWaterMembrane?: boolean;
+  // Charging Port
+  portType?: string;
+  dataSpeedGbps?: number;
+  pinCount?: number;
+  hasMicrophone?: boolean;
+  ipSealed?: boolean;
+}
+
 export interface HardwareComponentAttributes {
   /** Базовый ID предмета комплектующего в ITEM_CATALOG */
   kind: HardwareComponentKind;
@@ -3114,10 +3241,20 @@ export interface HardwareComponentAttributes {
   volumeL: number;
   /** Краткое резюме характеристик */
   specsSummaryRu: string;
-  /** Подробные технические характеристики */
+  /** Подробные технические характеристики (отображение) */
   specs: Record<string, string | number>;
   /** Совместимость / область применения */
   compatibilityRu?: string;
+  /** Состояние / ресурс детали (0–100%) */
+  conditionPct?: number;
+  /** Количество контактов / пинов в разъёме */
+  pinCount?: number;
+  /** Потребляемая или отдаваемая мощность (Вт) */
+  powerDrawWatts?: number;
+  /** Точный состав материалов (название, доля %, масса г) */
+  materials?: HardwareMaterialPart[];
+  /** Структурированные числовые характеристики (источник правды для расчёта устройства) */
+  metrics?: HardwareComponentMetrics;
 }
 
 export interface InstalledHardwareComponent {
@@ -3169,13 +3306,21 @@ export interface PhoneAttributes {
   formFactorRu: string;
   /** Габариты корпуса (мм) */
   dimensionsRu: string;
-  /** Вес телефона в граммах */
+  /** Вес телефона в граммах (итого: корпус + установленные комплектующие) */
   weightGrams: number;
+  /** Собственный вес пустого корпуса/шасси в граммах */
+  chassisWeightGrams?: number;
   /** Объём телефона в литрах */
   volumeL: number;
+  /** Собственный объём пустого корпуса/шасси в литрах */
+  chassisVolumeL?: number;
+  /** Состав материалов самого корпуса/шасси (%, граммы) */
+  chassisMaterials?: HardwareMaterialPart[];
+  /** Перечень поддерживаемых слотов корпуса */
+  componentSlots?: string[];
   /** Класс защиты корпуса (напр. IP68) */
   ingressProtectionRu?: string;
-  /** Операционная система */
+  /** Операционная система (выводится из системной платы) */
   osName: string;
   osVersion: string;
   /** Установленные комплектующие с их itemId и полными атрибутами */

@@ -50,8 +50,12 @@ import {
   LEGACY_PHONE_PRESETS,
   HARDWARE_COMPONENT_KINDS,
   DEFAULT_HARDWARE_COMPONENTS,
+  PHONE_COMPONENT_SLOTS,
+  getPhoneSlotForKind,
   buildPhoneAttributes,
   derivePhoneSpecsFromAttributes,
+  ensurePhoneChassisAttributes,
+  syncHardwareComponentAttributes,
   getDefaultHardwareAttributes,
   hexToRgb
 } from './phoneData';
@@ -7672,6 +7676,7 @@ export function applyPhoneAttributesToItem(
     ...(item.phoneAttributes || {}),
     ...(overrides || {})
   });
+  ensurePhoneChassisAttributes(merged);
   item.itemId = 'phone';
   item.name = 'Phone';
   item.nameRu = 'Телефон';
@@ -7679,12 +7684,13 @@ export function applyPhoneAttributesToItem(
   item.usable = true;
   item.maxStack = 1;
   item.phoneAttributes = merged;
-  item.weight = Number((merged.weightGrams / 1000).toFixed(3));
-  item.volume = merged.volumeL;
-  item.descriptionRu = `${merged.brand} ${merged.modelName} (${merged.colorNameRu}). Корпус: ${merged.materialRu}. Комплектующих: ${merged.components.length} шт.`;
-  item.description = `${merged.brand} ${merged.modelName} (${merged.colorNameRu})`;
   const syncedSpecs = derivePhoneSpecsFromAttributes(merged, item.phoneSpecs);
   item.phoneSpecs = syncedSpecs;
+  item.weight = Number(((syncedSpecs.totalWeightGrams ?? merged.weightGrams) / 1000).toFixed(3));
+  item.volume = merged.volumeL;
+  const missingCount = syncedSpecs.missingSlots?.length || 0;
+  item.descriptionRu = `${merged.brand} ${merged.modelName} (${merged.colorNameRu}). Корпус: ${merged.materialRu}. Комплектующих: ${merged.components.length} шт.${missingCount > 0 ? ` Не хватает: ${missingCount}.` : ''}`;
+  item.description = `${merged.brand} ${merged.modelName} (${merged.colorNameRu})`;
   item.cpu = syncedSpecs.cpuModel;
   item.ram = syncedSpecs.ramGb;
   item.storage = syncedSpecs.storageGb;
@@ -7725,8 +7731,21 @@ export function applyHardwareAttributesToItem(
       ...base.specs,
       ...(item.hardwareAttributes?.specs || {}),
       ...(overrides?.specs || {})
-    }
+    },
+    metrics: {
+      ...(base.metrics || {}),
+      ...(item.hardwareAttributes?.metrics || {}),
+      ...(overrides?.metrics || {})
+    },
+    materials: overrides?.materials
+      ? overrides.materials.map((m) => ({ ...m }))
+      : item.hardwareAttributes?.materials
+      ? item.hardwareAttributes.materials.map((m) => ({ ...m }))
+      : base.materials
+      ? base.materials.map((m) => ({ ...m }))
+      : undefined
   };
+  syncHardwareComponentAttributes(merged);
   item.itemId = kind;
   const catDef = ITEM_CATALOG[kind];
   if (catDef) {
@@ -7736,7 +7755,8 @@ export function applyHardwareAttributesToItem(
   item.hardwareAttributes = merged;
   item.weight = Number((merged.weightGrams / 1000).toFixed(4));
   item.volume = merged.volumeL;
-  item.descriptionRu = `${merged.nameRu} (${merged.brand} ${merged.model}). ${merged.specsSummaryRu}. Подключение: ${merged.connectorRu}.`;
+  const condStr = merged.conditionPct !== undefined && merged.conditionPct < 100 ? ` · Состояние ${merged.conditionPct}%` : '';
+  item.descriptionRu = `${merged.nameRu} (${merged.brand} ${merged.model}). ${merged.specsSummaryRu}${condStr}. Подключение: ${merged.connectorRu}.`;
   item.description = `${merged.brand} ${merged.model} — ${merged.specsSummaryRu}`;
   return item;
 }
@@ -7748,6 +7768,84 @@ export function createHardwareComponent(
   const item = createItem(kind, 1, undefined, true);
   applyHardwareAttributesToItem(item, { ...(overrides || {}), kind });
   return normalizeItemAttributes(item);
+}
+
+/**
+ * Installs a standalone hardware component item into a phone chassis.
+ * Returns the removed previous component (if slot was occupied) as a standalone InventoryItem.
+ */
+export function installComponentInPhone(
+  phoneItem: InventoryItem,
+  componentItem: InventoryItem,
+  explicitSlot?: string
+): { ok: boolean; replacedItem?: InventoryItem; slot?: string; reasonRu?: string } {
+  if (!phoneItem.phoneAttributes) {
+    applyPhoneAttributesToItem(phoneItem);
+  }
+  const pa = phoneItem.phoneAttributes;
+  if (!pa) return { ok: false, reasonRu: 'Не удалось прочитать корпус телефона' };
+
+  const kind = (componentItem.hardwareAttributes?.kind || componentItem.itemId) as HardwareComponentKind;
+  if (!HARDWARE_COMPONENT_KIND_SET.has(kind)) {
+    return { ok: false, reasonRu: 'Этот предмет не является комплектующим' };
+  }
+  const slotDef = explicitSlot
+    ? PHONE_COMPONENT_SLOTS.find((s) => s.slot === explicitSlot)
+    : getPhoneSlotForKind(kind);
+  if (!slotDef || !slotDef.allowedKinds.includes(kind)) {
+    return { ok: false, reasonRu: 'Деталь не подходит к этому слоту корпуса' };
+  }
+
+  const hwAttrs = componentItem.hardwareAttributes
+    ? syncHardwareComponentAttributes({
+        ...componentItem.hardwareAttributes,
+        kind,
+        colorRgb: { ...componentItem.hardwareAttributes.colorRgb },
+        specs: { ...(componentItem.hardwareAttributes.specs || {}) },
+        metrics: componentItem.hardwareAttributes.metrics ? { ...componentItem.hardwareAttributes.metrics } : undefined,
+        materials: componentItem.hardwareAttributes.materials ? componentItem.hardwareAttributes.materials.map((m) => ({ ...m })) : undefined
+      })
+    : getDefaultHardwareAttributes(kind);
+
+  const prevIdx = pa.components.findIndex((c) => c.slot === slotDef.slot);
+  let replacedItem: InventoryItem | undefined;
+  if (prevIdx >= 0) {
+    const prev = pa.components[prevIdx];
+    replacedItem = createHardwareComponent(prev.itemId, prev.attributes);
+    pa.components.splice(prevIdx, 1, {
+      slot: slotDef.slot,
+      slotNameRu: slotDef.slotNameRu,
+      itemId: kind,
+      attributes: hwAttrs
+    });
+  } else {
+    pa.components.push({
+      slot: slotDef.slot,
+      slotNameRu: slotDef.slotNameRu,
+      itemId: kind,
+      attributes: hwAttrs
+    });
+  }
+
+  applyPhoneAttributesToItem(phoneItem, { components: pa.components });
+  return { ok: true, replacedItem, slot: slotDef.slot };
+}
+
+/**
+ * Removes an installed component from a phone chassis and returns it as a standalone InventoryItem.
+ */
+export function removeComponentFromPhone(
+  phoneItem: InventoryItem,
+  slot: string
+): { ok: boolean; removedItem?: InventoryItem; reasonRu?: string } {
+  const pa = phoneItem.phoneAttributes;
+  if (!pa) return { ok: false, reasonRu: 'У телефона нет данных о корпусе' };
+  const idx = pa.components.findIndex((c) => c.slot === slot);
+  if (idx < 0) return { ok: false, reasonRu: 'Слот уже пуст' };
+  const [removed] = pa.components.splice(idx, 1);
+  const removedItem = createHardwareComponent(removed.itemId, removed.attributes);
+  applyPhoneAttributesToItem(phoneItem, { components: pa.components });
+  return { ok: true, removedItem };
 }
 
 export function resolveCanonicalSubstanceId(itemId: string): string {
@@ -8215,15 +8313,25 @@ export function normalizeItemAttributes(item: InventoryItem, def?: ItemDefinitio
     item.nameRu = 'Телефон';
     if (!item.phoneAttributes) {
       applyPhoneAttributesToItem(item, undefined, legacyPhoneId);
+    } else {
+      ensurePhoneChassisAttributes(item.phoneAttributes);
+      item.phoneSpecs = derivePhoneSpecsFromAttributes(item.phoneAttributes, item.phoneSpecs);
     }
   } else if (item.itemId === 'phone') {
     if (!item.phoneAttributes) {
       applyPhoneAttributesToItem(item, undefined, item.phoneSpecs?.modelId || 'aura_pro');
-    } else if (!item.phoneSpecs) {
-      item.phoneSpecs = derivePhoneSpecsFromAttributes(item.phoneAttributes);
+    } else {
+      ensurePhoneChassisAttributes(item.phoneAttributes);
+      item.phoneSpecs = derivePhoneSpecsFromAttributes(item.phoneAttributes, item.phoneSpecs);
+      item.weight = Number((item.phoneAttributes.weightGrams / 1000).toFixed(3));
+      item.volume = item.phoneAttributes.volumeL;
     }
-  } else if (HARDWARE_COMPONENT_KIND_SET.has(item.itemId) && !item.hardwareAttributes) {
-    item.hardwareAttributes = getDefaultHardwareAttributes(item.itemId as HardwareComponentKind);
+  } else if (HARDWARE_COMPONENT_KIND_SET.has(item.itemId)) {
+    if (!item.hardwareAttributes) {
+      item.hardwareAttributes = getDefaultHardwareAttributes(item.itemId as HardwareComponentKind);
+    } else {
+      syncHardwareComponentAttributes(item.hardwareAttributes);
+    }
   }
 
   // Seamless migration of legacy produce items & bunches from older saves into unified species / plant_branch
