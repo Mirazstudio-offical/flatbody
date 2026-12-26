@@ -117,7 +117,7 @@ export const PlayerNeedsHUD: React.FC<PlayerNeedsHUDProps> = ({
         id="bottom-right-symptoms-bar"
         className={`fixed z-30 flex flex-col items-end gap-2 pointer-events-auto transition-all duration-200 ${
           isMobileTouch 
-            ? 'top-[92px] sm:top-[140px] [@media(max-height:500px)]:top-[52px] right-3 max-w-[210px]' 
+            ? 'top-[92px] sm:top-[140px] right-3 [@media(max-height:500px)]:top-3 [@media(max-height:500px)]:right-[58px] max-w-[210px]' 
             : 'bottom-12 right-4 max-w-[300px]'
         }`}
       >
