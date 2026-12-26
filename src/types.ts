@@ -3283,12 +3283,39 @@ export type PhoneChassisStyle =
   | 'nova'
   | 'fold';
 
+export interface PhoneRuntimeState {
+  /** Текущий заряд батареи (0–100%), состояние сессии */
+  batteryLevelPct?: number;
+  /** Включён ли телефон */
+  isPoweredOn?: boolean;
+  /** Включён ли фонарик */
+  flashlightOn?: boolean;
+  /** Выбранные обои */
+  wallpaperId?: string;
+  /** Текущий уровень сигнала */
+  signalStrength?: number;
+  /** Режим полёта */
+  airplaneMode?: boolean;
+  /** Подключён ли Wi-Fi */
+  wifiConnected?: boolean;
+  /** Подключён ли Bluetooth */
+  bluetoothConnected?: boolean;
+  /** Заметки пользователя */
+  notes?: string[];
+  /** Количество непрочитанных SMS */
+  unreadSmsCount?: number;
+  /** Занятая ОЗУ (вычисляется/кэшируется сессией) */
+  ramUsedGb?: number;
+  /** Занятая память (вычисляется/кэшируется сессией) */
+  storageUsedGb?: number;
+}
+
 export interface PhoneAttributes {
-  /** Марка / производитель телефона */
+  /** Марка / производитель корпуса телефона */
   brand: string;
   /** Серия / линейка */
   seriesName: string;
-  /** Точная модель телефона */
+  /** Точная модель корпуса */
   modelName: string;
   /** Код модельного шаблона */
   modelId: string;
@@ -3310,25 +3337,16 @@ export interface PhoneAttributes {
   formFactorRu: string;
   /** Габариты корпуса (мм) */
   dimensionsRu: string;
-  /** Вес телефона в граммах (итого: корпус + установленные комплектующие) */
-  weightGrams: number;
   /** Собственный вес пустого корпуса/шасси в граммах */
-  chassisWeightGrams?: number;
-  /** Объём телефона в литрах */
-  volumeL: number;
+  chassisWeightGrams: number;
   /** Собственный объём пустого корпуса/шасси в литрах */
-  chassisVolumeL?: number;
+  chassisVolumeL: number;
   /** Состав материалов самого корпуса/шасси (%, граммы) */
-  chassisMaterials?: HardwareMaterialPart[];
-  /** Перечень поддерживаемых слотов корпуса */
-  componentSlots?: string[];
+  chassisMaterials: HardwareMaterialPart[];
+  /** Перечень поддерживаемых слотов корпуса (ключи для InventoryItem.hardwareSlots) */
+  componentSlots: string[];
   /** Класс защиты корпуса (напр. IP68) */
   ingressProtectionRu?: string;
-  /** Операционная система (выводится из системной платы) */
-  osName: string;
-  osVersion: string;
-  /** Установленные комплектующие с их itemId и полными атрибутами */
-  components: InstalledHardwareComponent[];
 }
 
 export interface ContainerVisualAttributes {
@@ -4470,15 +4488,24 @@ export interface InventoryItem {
   documentSeries?: string;
   registrationDate?: string;
   issuingAuthority?: string;
-  // Smartphone specifications & hardware
+  // Smartphone chassis, storage-like hardware slots & runtime state
+  /** @deprecated Legacy snapshot field — kept optional solely to migrate old saves */
   phoneSpecs?: PhoneSpecs;
-  /** Единые структурированные атрибуты телефона (марка, модель, RGB цвет, материал, вес/объём, комплектующие) */
+  /** Атрибуты пустого корпуса телефона (марка, модель, RGB-цвет, материал, габариты, вес/объём корпуса, список слотов) */
   phoneAttributes?: PhoneAttributes;
+  /** Слоты комплектующих (как хранилище: реальные InventoryItem по ключу слота, например battery/ram/storage/display) */
+  hardwareSlots?: Record<string, InventoryItem | null>;
+  /** Состояние устройства в рантайме (заряд, фонарик, обои, режим полёта и т.п. — НЕ характеристики железа) */
+  phoneState?: PhoneRuntimeState;
   /** Единые структурированные атрибуты комплектующего (дисплей, RAM, SSD, HDD, АКБ, CPU и т.д.) */
   hardwareAttributes?: HardwareComponentAttributes;
+  /** @deprecated Legacy flat fields — stripped on phone normalization */
   cpu?: string;
+  /** @deprecated */
   ram?: number;
+  /** @deprecated */
   storage?: number;
+  /** @deprecated */
   battery?: number;
   // Firearms, pneumatic weapons, detachable magazines & ammunition state
   weaponState?: WeaponItemState;

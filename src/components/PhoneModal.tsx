@@ -64,7 +64,7 @@ import {
   PHONE_WALLPAPERS,
   PhoneContact,
   getPhoneSpecsForItemId,
-  derivePhoneSpecsFromAttributes
+  getPhoneSpecsForItem
 } from '../phoneData';
 import { addPlayerNotification } from '../items';
 import { PhoneTaxiApp } from './PhoneTaxiApp';
@@ -139,9 +139,7 @@ const APP_POS: Record<ActiveApp, number> = {
 export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onSetGpsTarget, onClose }) => {
   if (!item) return null;
 
-  const specs: PhoneSpecs = item.phoneAttributes
-    ? derivePhoneSpecsFromAttributes(item.phoneAttributes, item.phoneSpecs)
-    : (item.phoneSpecs || getPhoneSpecsForItemId(item.itemId));
+  const specs: PhoneSpecs = getPhoneSpecsForItem(item);
   const chassisStyle = item.phoneAttributes?.chassisStyle || (specs.modelId === 'retro_classic' ? 'retro' : specs.modelId === 'cyber_fold' ? 'fold' : 'aura');
   const isRetro = chassisStyle === 'retro' || specs.modelId === 'retro_classic';
   const isFold = chassisStyle === 'fold' || specs.modelId === 'cyber_fold';
@@ -337,13 +335,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
       if (isChargingInVehicle) {
         setBatteryLevel((prev) => {
           const next = Math.min(100, prev + 1);
-          if (item.phoneSpecs) item.phoneSpecs.batteryLevelPct = next;
+          item.phoneState = { ...(item.phoneState || {}), batteryLevelPct: next };
           return next;
         });
       } else if (flashlightOn) {
         setBatteryLevel((prev) => {
           const next = Math.max(1, prev - 1);
-          if (item.phoneSpecs) item.phoneSpecs.batteryLevelPct = next;
+          item.phoneState = { ...(item.phoneState || {}), batteryLevelPct: next };
           return next;
         });
       }
@@ -506,9 +504,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
       player.phoneFlashlightOn = newState;
       player.flashlightOn = newState;
     }
-    if (item.phoneSpecs) {
-      item.phoneSpecs.flashlightOn = newState;
-    }
+    item.phoneState = { ...(item.phoneState || {}), flashlightOn: newState };
     if (player) {
       addPlayerNotification(player, newState ? 'Фонарик телефона включён' : 'Фонарик телефона выключен', 'info');
     }

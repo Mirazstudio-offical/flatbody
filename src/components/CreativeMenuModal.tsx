@@ -903,7 +903,7 @@ export const CreativeMenuModal: React.FC<CreativeMenuModalProps> = ({
                               {item.phoneAttributes.colorNameRu} · {formatRgbString(item.phoneAttributes.colorRgb)}
                             </span>
                             <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[#cbd5e1] text-[10px] font-mono tabular-nums">
-                              {item.phoneAttributes.components.length} компл.
+                              {item.phoneAttributes.componentSlots.length} слотов
                             </span>
                           </div>
                         )}
