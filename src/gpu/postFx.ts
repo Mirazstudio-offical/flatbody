@@ -999,13 +999,13 @@ void main() {
       cRaw = mix(cRaw, fetchSrc(refrUv), waterMask * 0.85);
     }
   } else if (puddleBasinMask > 0.01) {
-    waveN = computePuddleWaveNormal(worldPos, uTime, matParam)
+    waveN = computePuddleWaveNormal(worldPos, uTime, matParam) * 0.55
           + computeRaindropRipples(worldPos, uTime, uRain)
-          + meniscusN * 0.42;
-    vec2 refrUv = clamp(uv + waveN * texel * 1.45 * puddleBasinMask, vec2(0.001), vec2(0.999));
+          + meniscusN * 0.16;
+    vec2 refrUv = clamp(uv + waveN * texel * 0.85 * puddleBasinMask, vec2(0.001), vec2(0.999));
     vec4 mRefr = texture(uMat, refrUv);
     if (mRefr.a > 0.45 && classifyMatCode(mRefr.r * 255.0) == 6) {
-      cRaw = mix(cRaw, fetchSrc(refrUv), puddleBasinMask * 0.72);
+      cRaw = mix(cRaw, fetchSrc(refrUv), puddleBasinMask * 0.55);
     }
   } else if (isStainLiquid && (uFreezing < 0.5 || isNonFreezingLiquid)) {
     // Viscosity-scaled capillary wave responsiveness + contact-angle meniscus bending
@@ -1013,14 +1013,14 @@ void main() {
     float meniscusScale = 1.05;
     float refrStrength = 0.85;
     if (isLiquidA) {
-      if (subId == 0) { viscWave = 0.42; meniscusScale = 0.75; refrStrength = 0.55; }       // fuel
-      else if (subId == 1) { viscWave = 0.28; meniscusScale = 1.15; refrStrength = 0.80; }  // diesel
-      else if (subId == 2) { viscWave = 0.12; meniscusScale = 1.65; refrStrength = 0.22; }  // motor oil (opaque core)
-      else if (subId == 3) { viscWave = 0.18; meniscusScale = 1.45; refrStrength = 1.65; }  // culinary oil / honey (high-IOR clear lens)
-      else if (subId == 4) { viscWave = 0.95; meniscusScale = 0.45; refrStrength = 0.95; }  // alcohol (low surface tension)
-      else if (subId == 5) { viscWave = 0.72; meniscusScale = 0.88; refrStrength = 0.90; }  // wine
-      else if (subId == 6) { viscWave = 0.75; meniscusScale = 0.92; refrStrength = 0.92; }  // beer / kvas
-      else { viscWave = 0.24; meniscusScale = 1.28; refrStrength = 0.50; }                  // juice / sauce / jam
+      if (subId == 0) { viscWave = 0.36; meniscusScale = 0.60; refrStrength = 0.45; }       // fuel
+      else if (subId == 1) { viscWave = 0.24; meniscusScale = 0.85; refrStrength = 0.65; }  // diesel
+      else if (subId == 2) { viscWave = 0.12; meniscusScale = 1.35; refrStrength = 0.20; }  // motor oil (opaque core)
+      else if (subId == 3) { viscWave = 0.16; meniscusScale = 0.75; refrStrength = 1.15; }  // culinary oil / honey (smooth golden lens)
+      else if (subId == 4) { viscWave = 0.65; meniscusScale = 0.32; refrStrength = 0.70; }  // alcohol (low surface tension)
+      else if (subId == 5) { viscWave = 0.58; meniscusScale = 0.70; refrStrength = 0.75; }  // wine
+      else if (subId == 6) { viscWave = 0.60; meniscusScale = 0.72; refrStrength = 0.78; }  // beer / kvas
+      else { viscWave = 0.20; meniscusScale = 0.95; refrStrength = 0.40; }                  // juice / sauce / jam
     } else {
       if (subId == 0) { viscWave = 0.35; meniscusScale = 1.15; refrStrength = 1.15; }       // coolant
       else if (subId == 1) { viscWave = 0.38; meniscusScale = 0.95; refrStrength = 0.32; }  // sewage
@@ -1236,7 +1236,9 @@ void main() {
   vec3 localLightCol = (uLightColOn > 0.5 && lcMax > 0.008)
     ? mix(vec3(1.0, 0.92, 0.76), normLightCol, smoothstep(0.01, 0.14, lcMax))
     : vec3(1.0, 0.92, 0.76);
-  float dayBloomDamp = mix(1.0, 0.18, uDay); // Prevents sunny white cars/paint from blooming onto puddles & roads in daylight
+  float dayBloomDamp = mix(1.0, 0.16, uDay) * (1.0 - smoothstep(0.12, 0.55, uSnow) * 0.92); // Prevents sunny white cars/snow from blooming onto puddles & roads in daylight
+  float snowMeltDamp = smoothstep(0.15, 0.65, uSnow); // Used to prevent additive bloom/glint blowout on bright white snow
+  float liqBloomScale = mix(1.0, 0.15, uDay) * (1.0 - snowMeltDamp * 0.90);
   const vec3 VIEW_REFL = vec3(0.0, -0.77, 0.64);
 
   // ============================================================================
@@ -1324,50 +1326,54 @@ void main() {
     float pAlpha = clamp(matAlpha * 1.15, 0.0, 1.0);
     // Outer porous wet capillary darkening collar around puddle shore
     float soakRing = smoothstep(0.01, 0.14, matParam) * (1.0 - smoothstep(0.16, 0.34, matParam));
-    c *= 1.0 - 0.34 * soakRing * pAlpha;
+    c *= 1.0 - (0.34 + 0.14 * snowMeltDamp) * soakRing * pAlpha;
 
     if (uFreezing > 0.5) {
       // Frozen road puddle (Наледь / Тонкий лёд на асфальте)
       vec3 iceG = noise2DAndGrad(worldPos * 0.45);
-      vec2 iceN = worldDirToScreenUv(iceG.yz) * 0.35 + meniscusN * 0.85;
-      float iceSpec = pow(clamp(dot(normalize(iceN + uSun * 0.45), uSun), 0.0, 1.0), 20.0) * 0.42;
-      vec3 reflB = texture(uBloomWide, clamp(uv + iceN * 0.008, vec2(0.001), vec2(0.999))).rgb;
-      c = mix(c, skyCol * 1.12, 0.22 * pAlpha * smoothstep(0.12, 0.35, matParam));
-      c += (sunGlintCol * iceSpec + reflB * 0.95 * dayBloomDamp) * pAlpha;
+      vec2 iceN = worldDirToScreenUv(iceG.yz) * 0.25 + meniscusN * 0.45;
+      float iceSpec = pow(clamp(dot(normalize(iceN + uSun * 0.45), uSun), 0.0, 1.0), 22.0) * 0.26 * (1.0 - snowMeltDamp * 0.65);
+      vec3 reflB = texture(uBloomWide, clamp(uv + iceN * 0.006, vec2(0.001), vec2(0.999))).rgb;
+      c = mix(c, mix(skyCol * 0.96, vec3(0.56, 0.68, 0.80), snowMeltDamp), 0.22 * pAlpha * smoothstep(0.12, 0.35, matParam));
+      c += (sunGlintCol * iceSpec + reflB * 0.85 * liqBloomScale) * pAlpha;
     } else if (puddleBasinMask > 0.01) {
       float slopeMag = length(waveN);
-      // Wet porous substrate darkened beneath shallow rainwater + subtle depth attenuation
+      // Dark wet substrate beneath shallow water + cool melt depression (проталина) on snow
       float depthTerm = smoothstep(0.22, 0.88, matParam);
-      c *= 1.0 - (0.28 + 0.08 * depthTerm) * puddleBasinMask;
-      c *= mix(vec3(1.0), vec3(0.88, 0.94, 0.99), puddleBasinMask * 0.35);
+      if (snowMeltDamp > 0.1) {
+        vec3 meltWater = vec3(0.32, 0.44, 0.56) * max(0.25, uDay * 0.85 + lampHere * 0.7);
+        c = mix(c, meltWater, puddleBasinMask * snowMeltDamp * 0.55);
+      }
+      c *= 1.0 - (0.28 + 0.08 * depthTerm) * puddleBasinMask * (1.0 - snowMeltDamp * 0.45);
+      c *= mix(vec3(1.0), vec3(0.86, 0.93, 0.99), puddleBasinMask * 0.35);
 
-      // Physical 3D Schlick Fresnel sky & drifting cloud reflection in the puddle
-      vec3 pN = normalize(vec3(-waveN * 1.15 - meniscusN * 0.55, 1.0));
+      // Calm physical Schlick Fresnel sky reflection (restrained so flat water doesn't look like a bumpy grey stone)
+      vec3 pN = normalize(vec3(-waveN * 0.52 - meniscusN * 0.22, 1.0));
       float sunE = clamp(uSunElev, 0.05, 1.0);
       float cosV = clamp(dot(pN, VIEW_REFL), 0.0, 1.0);
       float fresnel = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
       vec3 pSkyRefl = waterSkyRadiance(reflect(-VIEW_REFL, pN), worldPos, sunE);
-      float skyAmt = clamp(fresnel * (1.30 + 0.50 * depthTerm), 0.05, 0.40);
+      float skyAmt = clamp(fresnel * (0.95 + 0.35 * depthTerm), 0.04, 0.22) * (1.0 - snowMeltDamp * 0.55);
       c = mix(c, pSkyRefl, puddleBasinMask * skyAmt);
 
-      // 3D Blinn-Phong solar / lunar glitter + raised capillary meniscus highlight
+      // Subtle solar/lunar sparkle + soft meniscus glint
       vec2 sunXY = length(uSun) > 1e-3 ? normalize(uSun) : vec2(0.0, 1.0);
       vec3 lightDir = normalize(vec3(sunXY * sqrt(max(0.0, 1.0 - sunE * sunE)), sunE));
       vec3 eyeGlint = normalize(vec3(-sunXY * 0.42, 1.0));
       vec3 halfV = normalize(lightDir + eyeGlint);
       float nDotH = max(dot(pN, halfV), 0.0);
-      float menRimSpec = smoothstep(0.03, 0.25, length(meniscusN)) * 0.28;
-      float pGlint = (pow(nDotH, mix(26.0, 80.0, sunE)) * 0.18 + pow(nDotH, mix(110.0, 280.0, sunE)) * 0.55 + menRimSpec * pow(nDotH, 12.0));
+      float menRimSpec = smoothstep(0.04, 0.28, length(meniscusN)) * 0.16;
+      float pGlint = (pow(nDotH, mix(32.0, 96.0, sunE)) * 0.12 + pow(nDotH, mix(130.0, 300.0, sunE)) * 0.38 + menRimSpec * pow(nDotH, 14.0)) * (1.0 - snowMeltDamp * 0.72);
       float clearSky = 1.0 - 0.82 * uRain;
       c += sunGlintCol * puddleBasinMask * pGlint * clearSky;
 
-      // Headlight, taillight, neon, and streetlamp reflections (attenuated by daylight so white paint doesn't halo)
-      vec2 pReflUv = clamp(uv + waveN * 0.012, vec2(0.001), vec2(0.999));
-      vec3 pBloom = texture(uBloom, pReflUv).rgb + texture(uBloomWide, pReflUv).rgb * 1.10;
-      c += pBloom * puddleBasinMask * mix(1.65, 0.20, uDay);
+      // Headlight, taillight, neon, and streetlamp reflections (heavily dampened on daytime snow)
+      vec2 pReflUv = clamp(uv + waveN * 0.010, vec2(0.001), vec2(0.999));
+      vec3 pBloom = texture(uBloom, pReflUv).rgb + texture(uBloomWide, pReflUv).rgb * 0.95;
+      c += pBloom * puddleBasinMask * (liqBloomScale * 1.35);
 
       if (uLightOn > 0.5) {
-        vec2 pLightUv = clamp(uv + waveN * 0.014, vec2(0.001), vec2(0.999));
+        vec2 pLightUv = clamp(uv + waveN * 0.012, vec2(0.001), vec2(0.999));
         float litP = 1.0 - texture(uLight, pLightUv).a;
         float rippleSpec = max(0.0, litP - lampHere * 0.55) + litP * smoothstep(0.05, 0.45, slopeMag) * 0.45;
         vec3 pLightCol = localLightCol;
@@ -1376,7 +1382,7 @@ void main() {
           float pcMax = max(pc.r, max(pc.g, pc.b));
           if (pcMax > 0.008) pLightCol = mix(localLightCol, pc / pcMax, smoothstep(0.01, 0.14, pcMax));
         }
-        c += mix(pLightCol, pBloom * 1.5 + pLightCol * 0.62, 0.5) * puddleBasinMask * rippleSpec * (0.35 + 0.65 * (1.0 - uDay));
+        c += mix(pLightCol, pBloom * 1.3 + pLightCol * 0.62, 0.5) * puddleBasinMask * rippleSpec * (0.35 + 0.65 * (1.0 - uDay));
       }
     }
   }
@@ -1393,62 +1399,83 @@ void main() {
     vec3 eyeGlint = normalize(vec3(-sunXY * 0.42, 1.0));
     vec3 halfV = normalize(lightDir + eyeGlint);
     float clearSky = 1.0 - 0.82 * uRain;
-    float ambientLit = clamp(uDay * 0.88 + lampHere * 0.85 + luma(wide) * 1.2, 0.16, 1.35);
+    float wideLit = luma(wide) * (1.0 - snowMeltDamp * 0.88) * mix(1.0, 0.30, uDay);
+    float ambientLit = clamp(uDay * 0.78 + lampHere * 0.82 + wideLit * 0.85, 0.16, 1.02);
+    float glintDamp = 1.0 - snowMeltDamp * 0.72;
 
-    if (subId == 0) {
-      // 3A. GASOLINE (Thin-Film Newton Rainbow Interference, n = 1.44, non-freezing)
-      c *= 1.0 - 0.26 * sAlpha;
-      float windSpd = length(uWind);
-      vec2 wDir = windSpd > 0.2 ? (uWind / windSpd) : vec2(0.94, 0.34);
-      vec3 filmN1 = noise2DAndGrad(worldPos * 0.13 - wDir * (uWindPhase * 0.22));
-      vec3 filmN2 = noise2DAndGrad(worldPos * 0.31 + vec2(14.2, -8.7) + filmN1.yz * 0.45);
-      float opticalThickness = matParam * 2.35 + filmN1.x * 0.85 + filmN2.x * 0.45;
-      vec3 phase = opticalThickness * vec3(6.28318 * 1.00, 6.28318 * 1.22, 6.28318 * 1.42) + vec3(0.0, 0.55, 1.15);
-      vec3 iridescence = 0.5 + 0.5 * cos(phase);
-      float fringeEnv = smoothstep(0.04, 0.22, matParam) * (1.0 - 0.38 * smoothstep(0.72, 0.98, matParam));
-      float lightMod = max(0.28 + 0.72 * uDay, lampHere * 0.95);
-      vec3 fuelSheen = mix(vec3(luma(iridescence)), iridescence, 0.82) * lightMod;
-      c = mix(c, c * 0.65 + fuelSheen * 0.42, sAlpha * fringeEnv * 0.78);
+    if (subId == 0 || subId == 1) {
+      // Sample wider material ring to gate thin-film Newton rainbow strictly to wet pavement or water.
+      // Fall back to a wider tap if the inner tap still lands inside the same large/zoomed-in stain.
+      float ringInner = 28.0;
+      float ringOuter = 72.0;
+      int m0 = classifyMatCode(texture(uMat, clamp(uv + matTexel * vec2(ringInner, 0.0), vec2(0.001), vec2(0.999))).r * 255.0);
+      if (m0 == 7) m0 = classifyMatCode(texture(uMat, clamp(uv + matTexel * vec2(ringOuter, 0.0), vec2(0.001), vec2(0.999))).r * 255.0);
+      int m1 = classifyMatCode(texture(uMat, clamp(uv + matTexel * vec2(-ringInner, 0.0), vec2(0.001), vec2(0.999))).r * 255.0);
+      if (m1 == 7) m1 = classifyMatCode(texture(uMat, clamp(uv + matTexel * vec2(-ringOuter, 0.0), vec2(0.001), vec2(0.999))).r * 255.0);
+      int m2 = classifyMatCode(texture(uMat, clamp(uv + matTexel * vec2(0.0, ringInner), vec2(0.001), vec2(0.999))).r * 255.0);
+      if (m2 == 7) m2 = classifyMatCode(texture(uMat, clamp(uv + matTexel * vec2(0.0, ringOuter), vec2(0.001), vec2(0.999))).r * 255.0);
+      int m3 = classifyMatCode(texture(uMat, clamp(uv + matTexel * vec2(0.0, -ringInner), vec2(0.001), vec2(0.999))).r * 255.0);
+      if (m3 == 7) m3 = classifyMatCode(texture(uMat, clamp(uv + matTexel * vec2(0.0, -ringOuter), vec2(0.001), vec2(0.999))).r * 255.0);
+      bool nearWater = (m0 == 5 || m0 == 6 || m1 == 5 || m1 == 6 || m2 == 5 || m2 == 6 || m3 == 5 || m3 == 6);
+      bool onPaved = (m0 == 3 || m0 == 4 || m1 == 3 || m1 == 4 || m2 == 3 || m2 == 4 || m3 == 3 || m3 == 4);
+      float wetIrid = nearWater ? 1.0 : ((onPaved ? 1.0 : 0.0) * smoothstep(0.18, 0.55, uWet) * (1.0 - snowMeltDamp));
 
-      vec2 fN2 = meniscusN * 0.95 + worldDirToScreenUv(filmN1.yz * 0.25 + filmN2.yz * 0.20) + waveN * 0.45;
-      vec3 fN = normalize(vec3(-fN2, 1.0));
-      float fresnel = 0.033 + 0.967 * pow(1.0 - clamp(dot(fN, VIEW_REFL), 0.0, 1.0), 5.0);
-      vec3 fSky = waterSkyRadiance(reflect(-VIEW_REFL, fN), worldPos, sunE);
-      c = mix(c, fSky * (0.78 + 0.42 * iridescence), sAlpha * clamp(fresnel * 1.45, 0.04, 0.24));
-      float fuelGlint = pow(max(dot(fN, halfV), 0.0), mix(24.0, 95.0, sunE)) * 0.54 * clearSky;
-      vec2 fReflUv = clamp(uv + fN2 * 0.010, vec2(0.001), vec2(0.999));
-      vec3 fBloom = texture(uBloom, fReflUv).rgb + texture(uBloomWide, fReflUv).rgb;
-      c += (sunGlintCol * mix(vec3(1.0), iridescence, 0.65) * fuelGlint + fBloom * (0.7 + 0.5 * iridescence) * mix(1.6, 0.65, uDay)) * sAlpha;
+      if (subId == 0) {
+        // 3A. GASOLINE (Almost colorless hydrocarbon; rainbow interference ONLY on wet road or water)
+        c *= 1.0 - (0.24 + 0.14 * snowMeltDamp) * sAlpha;
+        float windSpd = length(uWind);
+        vec2 wDir = windSpd > 0.2 ? (uWind / windSpd) : vec2(0.94, 0.34);
+        vec3 filmN1 = noise2DAndGrad(worldPos * 0.13 - wDir * (uWindPhase * 0.22));
+        vec3 filmN2 = noise2DAndGrad(worldPos * 0.31 + vec2(14.2, -8.7) + filmN1.yz * 0.45);
+        float opticalThickness = matParam * 2.35 + filmN1.x * 0.85 + filmN2.x * 0.45;
+        vec3 phase = opticalThickness * vec3(6.28318 * 1.00, 6.28318 * 1.22, 6.28318 * 1.42) + vec3(0.0, 0.55, 1.15);
+        vec3 iridescence = 0.5 + 0.5 * cos(phase);
+        float fringeEnv = smoothstep(0.04, 0.22, matParam) * (1.0 - 0.38 * smoothstep(0.72, 0.98, matParam)) * wetIrid;
+        float lightMod = max(0.28 + 0.72 * uDay, lampHere * 0.95);
+        vec3 fuelSheen = mix(vec3(luma(iridescence)), iridescence, 0.78) * lightMod;
+        if (fringeEnv > 0.01) {
+          c = mix(c, c * 0.68 + fuelSheen * 0.38, sAlpha * fringeEnv * 0.76);
+        }
 
-    } else if (subId == 1) {
-      // 3B. DIESEL FUEL (Heavy Straw-Amber Distillate + Broad Oily Interference Fringes, n = 1.46)
-      float depth = smoothstep(0.05, 0.85, matParam);
-      vec3 dieselTrans = exp(-vec3(0.85, 1.40, 3.25) * (matParam * 1.15));
-      c *= mix(vec3(1.0), dieselTrans * 0.82, sAlpha);
+        vec2 fN2 = meniscusN * 0.75 + worldDirToScreenUv(filmN1.yz * 0.18 + filmN2.yz * 0.14) + waveN * 0.40;
+        vec3 fN = normalize(vec3(-fN2, 1.0));
+        float fresnel = 0.033 + 0.967 * pow(1.0 - clamp(dot(fN, VIEW_REFL), 0.0, 1.0), 5.0);
+        vec3 fSky = waterSkyRadiance(reflect(-VIEW_REFL, fN), worldPos, sunE);
+        c = mix(c, fSky * mix(vec3(0.92), 0.78 + 0.40 * iridescence, wetIrid), sAlpha * clamp(fresnel * 1.25, 0.03, 0.20) * (1.0 - snowMeltDamp * 0.55));
+        float fuelGlint = pow(max(dot(fN, halfV), 0.0), mix(26.0, 100.0, sunE)) * 0.42 * clearSky * glintDamp;
+        vec2 fReflUv = clamp(uv + fN2 * 0.009, vec2(0.001), vec2(0.999));
+        vec3 fBloom = texture(uBloom, fReflUv).rgb + texture(uBloomWide, fReflUv).rgb;
+        c += (sunGlintCol * mix(vec3(1.0), iridescence, 0.65 * wetIrid) * fuelGlint + fBloom * mix(vec3(1.0), 0.7 + 0.5 * iridescence, wetIrid) * liqBloomScale * 1.25) * sAlpha;
 
-      vec3 dn1 = noise2DAndGrad(worldPos * 0.075 - vec2(uWindPhase * 0.06, -uWindPhase * 0.04));
-      vec3 dn2 = noise2DAndGrad(worldPos * 0.19 + vec2(-9.1, 15.4) + dn1.yz * 0.35);
-      float optD = matParam * 1.55 + dn1.x * 0.55 + dn2.x * 0.30;
-      vec3 dieselBands = 0.5 + 0.5 * cos(optD * vec3(5.2, 6.4, 7.6) + vec3(0.4, 1.2, 2.3));
-      vec3 dieselSlick = mix(vec3(0.45, 0.38, 0.16), dieselBands * vec3(0.92, 0.84, 0.52), 0.62) * ambientLit;
-      float slickEnv = smoothstep(0.06, 0.26, matParam) * (1.0 - 0.30 * smoothstep(0.65, 0.96, matParam));
-      c = mix(c, c * 0.72 + dieselSlick * 0.32, sAlpha * slickEnv * 0.74);
+      } else {
+        // 3B. DIESEL FUEL (Straw-Amber Distillate; rainbow sheen ONLY on wet road or water)
+        float depth = smoothstep(0.05, 0.85, matParam);
+        vec3 dieselTrans = exp(-vec3(0.85, 1.40, 3.25) * (matParam * 1.15));
+        c *= mix(vec3(1.0), dieselTrans * 0.80, sAlpha);
 
-      if (uFreezing > 0.5) {
-        // Cold-weather paraffin wax clouding inside diesel puddle
-        float wax = smoothstep(0.35, 0.78, dn2.x * 0.6 + matParam * 0.4);
-        c = mix(c, vec3(0.46, 0.44, 0.32) * ambientLit, sAlpha * wax * 0.28);
+        vec3 dn1 = noise2DAndGrad(worldPos * 0.075 - vec2(uWindPhase * 0.06, -uWindPhase * 0.04));
+        vec3 dn2 = noise2DAndGrad(worldPos * 0.19 + vec2(-9.1, 15.4) + dn1.yz * 0.35);
+        float optD = matParam * 1.55 + dn1.x * 0.55 + dn2.x * 0.30;
+        vec3 dieselBands = 0.5 + 0.5 * cos(optD * vec3(5.2, 6.4, 7.6) + vec3(0.4, 1.2, 2.3));
+        vec3 dieselSlick = mix(vec3(0.42, 0.34, 0.12), dieselBands * vec3(0.88, 0.80, 0.48), 0.62 * wetIrid) * ambientLit;
+        float slickEnv = smoothstep(0.06, 0.26, matParam) * (1.0 - 0.30 * smoothstep(0.65, 0.96, matParam));
+        c = mix(c, c * 0.74 + dieselSlick * 0.28, sAlpha * slickEnv * mix(0.42, 0.70, wetIrid));
+
+        if (uFreezing > 0.5) {
+          float wax = smoothstep(0.35, 0.78, dn2.x * 0.6 + matParam * 0.4);
+          c = mix(c, vec3(0.46, 0.44, 0.32) * ambientLit, sAlpha * wax * 0.28);
+        }
+
+        vec2 dN2 = meniscusN * 1.05 + waveN * 0.32 + worldDirToScreenUv(dn1.yz * 0.14);
+        vec3 dN = normalize(vec3(-dN2, 1.0));
+        float fresnel = 0.035 + 0.965 * pow(1.0 - clamp(dot(dN, VIEW_REFL), 0.0, 1.0), 5.0);
+        vec3 dSky = waterSkyRadiance(reflect(-VIEW_REFL, dN), worldPos, sunE);
+        c = mix(c, dSky * vec3(0.95, 0.92, 0.82), sAlpha * clamp(fresnel * (1.15 + 0.35 * depth), 0.04, 0.26) * (1.0 - snowMeltDamp * 0.55));
+        float dGlint = (pow(max(dot(dN, halfV), 0.0), mix(36.0, 120.0, sunE)) * 0.38 + smoothstep(0.02, 0.26, menMag) * 0.22) * clearSky * glintDamp;
+        vec2 dReflUv = clamp(uv + dN2 * 0.010, vec2(0.001), vec2(0.999));
+        vec3 dBloom = texture(uBloom, dReflUv).rgb + texture(uBloomWide, dReflUv).rgb * 0.95;
+        c += (sunGlintCol * dGlint + dBloom * liqBloomScale * 1.35) * sAlpha;
       }
-
-      vec2 dN2 = meniscusN * 1.25 + waveN * 0.35 + worldDirToScreenUv(dn1.yz * 0.15);
-      vec3 dN = normalize(vec3(-dN2, 1.0));
-      float fresnel = 0.035 + 0.965 * pow(1.0 - clamp(dot(dN, VIEW_REFL), 0.0, 1.0), 5.0);
-      vec3 dSky = waterSkyRadiance(reflect(-VIEW_REFL, dN), worldPos, sunE);
-      c = mix(c, dSky * vec3(0.95, 0.92, 0.82), sAlpha * clamp(fresnel * (1.35 + 0.45 * depth), 0.05, 0.34));
-      float dGlint = (pow(max(dot(dN, halfV), 0.0), mix(36.0, 120.0, sunE)) * 0.45 + smoothstep(0.02, 0.26, menMag) * 0.32) * clearSky;
-      vec2 dReflUv = clamp(uv + dN2 * 0.011, vec2(0.001), vec2(0.999));
-      vec3 dBloom = texture(uBloom, dReflUv).rgb + texture(uBloomWide, dReflUv).rgb * 1.05;
-      c += (sunGlintCol * dGlint + dBloom * mix(1.75, 0.72, uDay)) * sAlpha;
 
     } else if (subId == 2) {
       // 3C. MOTOR OIL & LUBRICANTS (Beer-Lambert Obsidian Mirror + Bronze Wedge Rim, n = 1.48)
@@ -1456,76 +1483,73 @@ void main() {
       vec3 darkOilCore = vec3(0.016, 0.018, 0.024) * max(0.25, uDay * 0.85 + lampHere * 0.65);
       vec3 bronzeEdge = vec3(0.24, 0.15, 0.06) * max(0.25, uDay + lampHere * 0.8);
       float coreW = smoothstep(0.08, 0.45, matParam);
-      vec3 oilBody = mix(c * oilTrans + bronzeEdge * (1.0 - coreW) * 0.38, darkOilCore, coreW * 0.90);
+      vec3 oilBody = mix(c * oilTrans + bronzeEdge * (1.0 - coreW) * 0.36, darkOilCore, coreW * 0.90);
       c = mix(c, oilBody, sAlpha);
 
-      vec2 oN2 = meniscusN * 1.75 + waveN * 0.22;
+      vec2 oN2 = meniscusN * 1.55 + waveN * 0.20;
       vec3 oN = normalize(vec3(-oN2, 1.0));
       float oFresnel = 0.038 + 0.962 * pow(1.0 - clamp(dot(oN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 oSky = waterSkyRadiance(reflect(-VIEW_REFL, oN), worldPos, sunE);
-      c = mix(c, oSky * 0.92, sAlpha * clamp(oFresnel * (1.55 + 0.65 * smoothstep(0.06, 0.35, matParam)), 0.08, 0.48));
-      float rimSpec = pow(max(dot(oN, halfV), 0.0), mix(52.0, 180.0, sunE)) * (0.35 + 1.45 * smoothstep(0.02, 0.28, menMag)) * clearSky;
-      vec2 oReflUv = clamp(uv + oN2 * 0.012, vec2(0.001), vec2(0.999));
-      vec3 oBloom = texture(uBloom, oReflUv).rgb + texture(uBloomWide, oReflUv).rgb * 1.2;
-      float lampRim = (uLightOn > 0.5) ? lampHere * smoothstep(0.03, 0.28, menMag) * 0.55 : 0.0;
-      c += (sunGlintCol * rimSpec * 0.78 + localLightCol * lampRim + oBloom * mix(2.1, 0.95, uDay)) * sAlpha;
+      c = mix(c, oSky * 0.88, sAlpha * clamp(oFresnel * (1.35 + 0.55 * smoothstep(0.06, 0.35, matParam)), 0.06, 0.36) * (1.0 - snowMeltDamp * 0.45));
+      float rimSpec = pow(max(dot(oN, halfV), 0.0), mix(52.0, 180.0, sunE)) * (0.28 + 1.10 * smoothstep(0.02, 0.28, menMag)) * clearSky * glintDamp;
+      vec2 oReflUv = clamp(uv + oN2 * 0.011, vec2(0.001), vec2(0.999));
+      vec3 oBloom = texture(uBloom, oReflUv).rgb + texture(uBloomWide, oReflUv).rgb * 1.0;
+      float lampRim = (uLightOn > 0.5) ? lampHere * smoothstep(0.03, 0.28, menMag) * 0.50 : 0.0;
+      c += (sunGlintCol * rimSpec * 0.72 + localLightCol * lampRim + oBloom * liqBloomScale * 1.65) * sAlpha;
 
     } else if (subId == 3) {
-      // 3D. CULINARY OIL / RENDERED FAT / HONEY (Clear Golden Triglyceride Lens + Caustic Rim, n = 1.47)
+      // 3D. CULINARY OIL / RENDERED FAT / HONEY (Smooth Clear Golden Lens, no plastic rim, no snow blowout)
       float depth = smoothstep(0.04, 0.86, matParam);
-      // Pure sunflower/olive/honey golden Beer-Lambert spectrum
-      vec3 goldTrans = exp(-vec3(0.28, 1.15, 3.85) * (matParam * 1.12));
-      vec3 honeyGlow = vec3(0.94, 0.66, 0.14) * ambientLit;
-      vec3 oilLens = mix(c * goldTrans, mix(c * goldTrans, honeyGlow, 0.42), depth * 0.55);
-      // Sub-surface focused caustic ring along inner convex meniscus wall
-      float causticRim = smoothstep(0.06, 0.22, matParam) * (1.0 - smoothstep(0.24, 0.52, matParam));
-      oilLens += vec3(0.98, 0.78, 0.22) * causticRim * (0.28 + 0.35 * uDay) * (lampHere * 0.6 + uDay * 0.8 + 0.15);
+      vec3 goldTrans = exp(-vec3(0.32, 1.25, 3.85) * (matParam * 1.10));
+      vec3 honeyGlow = vec3(0.76, 0.54, 0.12) * ambientLit;
+      vec3 oilLens = mix(c * goldTrans, mix(c * goldTrans, honeyGlow, 0.36), depth * 0.55);
+      // Soft inner golden sheen instead of thick plastic yellow donut
+      float causticRim = smoothstep(0.06, 0.24, matParam) * (1.0 - smoothstep(0.28, 0.58, matParam));
+      oilLens += vec3(0.78, 0.60, 0.16) * causticRim * (0.08 + 0.08 * uDay) * (1.0 - snowMeltDamp * 0.75);
 
       if (uFreezing > 0.5) {
-        // Waxy solidified fat/butter turbidity in frost
         vec3 waxN = noise2DAndGrad(worldPos * 0.32);
-        oilLens = mix(oilLens, vec3(0.92, 0.84, 0.56) * ambientLit * (0.75 + 0.25 * waxN.x), 0.55 * depth);
+        oilLens = mix(oilLens, vec3(0.80, 0.72, 0.44) * ambientLit * (0.78 + 0.22 * waxN.x), 0.50 * depth);
       }
       c = mix(c, oilLens, sAlpha);
 
-      vec2 cN2 = meniscusN * 1.55 + waveN * 0.25;
+      vec2 cN2 = meniscusN * 0.85 + waveN * 0.20;
       vec3 cN = normalize(vec3(-cN2, 1.0));
       float fresnel = 0.036 + 0.964 * pow(1.0 - clamp(dot(cN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 cSky = waterSkyRadiance(reflect(-VIEW_REFL, cN), worldPos, sunE);
-      c = mix(c, cSky, sAlpha * clamp(fresnel * 1.45, 0.04, 0.34));
-      float gGlint = pow(max(dot(cN, halfV), 0.0), mix(48.0, 160.0, sunE)) * (0.40 + 1.25 * smoothstep(0.02, 0.25, menMag)) * clearSky;
-      vec2 cReflUv = clamp(uv + cN2 * 0.011, vec2(0.001), vec2(0.999));
-      vec3 cBloom = texture(uBloom, cReflUv).rgb + texture(uBloomWide, cReflUv).rgb * 1.1;
-      c += (sunGlintCol * gGlint * 0.76 + cBloom * mix(1.85, 0.75, uDay)) * sAlpha;
+      c = mix(c, cSky, sAlpha * clamp(fresnel * 1.10, 0.03, 0.24) * (1.0 - snowMeltDamp * 0.65));
+      float gGlint = pow(max(dot(cN, halfV), 0.0), mix(52.0, 165.0, sunE)) * (0.30 + 0.75 * smoothstep(0.03, 0.28, menMag)) * clearSky * glintDamp;
+      vec2 cReflUv = clamp(uv + cN2 * 0.009, vec2(0.001), vec2(0.999));
+      vec3 cBloom = texture(uBloom, cReflUv).rgb + texture(uBloomWide, cReflUv).rgb * 0.95;
+      c += (sunGlintCol * gGlint * 0.68 + cBloom * liqBloomScale * 1.35) * sAlpha;
 
     } else if (subId == 4) {
-      // 3E. ALCOHOL / VODKA / MEDICAL SPIRIT (Ultra-Low Tension, Marangoni Convection Cells, Non-Freezing, n = 1.36)
+      // 3E. ALCOHOL / VODKA / MEDICAL SPIRIT (Ultra-Low Tension, Subtle Glint, Non-Freezing)
       float soakRing = smoothstep(0.01, 0.12, matParam) * (1.0 - smoothstep(0.14, 0.30, matParam));
-      c *= 1.0 - 0.18 * (soakRing + 0.5 * smoothstep(0.15, 0.8, matParam)) * sAlpha;
+      c *= 1.0 - (0.18 + 0.14 * snowMeltDamp) * (soakRing + 0.5 * smoothstep(0.15, 0.8, matParam)) * sAlpha;
 
-      // Marangoni convective evaporation fingers & tear streaks near perimeter
       vec3 mN1 = noise2DAndGrad(worldPos * 0.28 + vec2(uTime * 0.18, -uTime * 0.14));
       vec3 mN2 = noise2DAndGrad(worldPos * 0.62 - vec2(uTime * 0.24, uTime * 0.19) + mN1.yz * 0.4);
       float tearBand = smoothstep(0.05, 0.28, matParam) * (1.0 - smoothstep(0.32, 0.72, matParam));
-      vec2 marangoniN = worldDirToScreenUv(mN1.yz * 0.35 + mN2.yz * 0.30) * tearBand;
+      vec2 marangoniN = worldDirToScreenUv(mN1.yz * 0.28 + mN2.yz * 0.22) * tearBand;
 
-      vec2 aN2 = waveN * 0.75 + meniscusN * 0.45 + marangoniN;
+      vec2 aN2 = waveN * 0.65 + meniscusN * 0.35 + marangoniN;
       vec3 aN = normalize(vec3(-aN2, 1.0));
       float fresnel = 0.023 + 0.977 * pow(1.0 - clamp(dot(aN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 aSky = waterSkyRadiance(reflect(-VIEW_REFL, aN), worldPos, sunE);
-      c = mix(c, aSky * vec3(0.94, 0.98, 1.0), sAlpha * clamp(fresnel * 1.20, 0.03, 0.26));
-      float aGlint = (pow(max(dot(aN, halfV), 0.0), mix(34.0, 120.0, sunE)) * 0.42 + tearBand * abs(mN2.x - 0.5) * 0.22) * clearSky;
-      vec2 aReflUv = clamp(uv + aN2 * 0.011, vec2(0.001), vec2(0.999));
-      vec3 aBloom = texture(uBloom, aReflUv).rgb + texture(uBloomWide, aReflUv).rgb * 0.95;
-      c += (sunGlintCol * aGlint + aBloom * mix(1.45, 0.28, uDay)) * sAlpha;
+      c = mix(c, aSky * vec3(0.94, 0.98, 1.0), sAlpha * clamp(fresnel * 1.15, 0.03, 0.22) * (1.0 - snowMeltDamp * 0.60));
+      float aGlint = (pow(max(dot(aN, halfV), 0.0), mix(38.0, 130.0, sunE)) * 0.38 + tearBand * abs(mN2.x - 0.5) * 0.16) * clearSky * glintDamp;
+      vec2 aReflUv = clamp(uv + aN2 * 0.010, vec2(0.001), vec2(0.999));
+      vec3 aBloom = texture(uBloom, aReflUv).rgb + texture(uBloomWide, aReflUv).rgb * 0.90;
+      c += (sunGlintCol * aGlint + aBloom * liqBloomScale * 1.25) * sAlpha;
 
     } else if (subId == 5) {
-      // 3F. WINE (Anthocyanin Ruby-Garnet Beer-Lambert Absorption + Marangoni Wine Tears, n = 1.35)
+      // 3F. WINE (Anthocyanin Ruby-Garnet Beer-Lambert Absorption + Tannin Ring)
       float depth = smoothstep(0.04, 0.86, matParam);
       vec3 wineTrans = exp(-vec3(1.15, 5.20, 4.10) * (matParam * 1.25));
       vec3 wineDeep = vec3(0.16, 0.015, 0.045) * ambientLit;
-      vec3 wineRimRuby = vec3(0.54, 0.06, 0.16) * ambientLit;
-      vec3 wineCol = mix(c * wineTrans + wineRimRuby * (1.0 - depth) * 0.28, wineDeep, depth * 0.74);
+      vec3 wineRimRuby = vec3(0.48, 0.05, 0.14) * ambientLit;
+      vec3 wineCol = mix(c * wineTrans + wineRimRuby * (1.0 - depth) * 0.26, wineDeep, depth * 0.74);
 
       if (uFreezing > 0.5) {
         vec3 wIce = noise2DAndGrad(worldPos * 0.42);
@@ -1533,71 +1557,69 @@ void main() {
       }
       c = mix(c, wineCol, sAlpha);
 
-      // Subtle Marangoni tear ridges at outer meniscus
       vec3 tearN = noise2DAndGrad(worldPos * 0.52 + vec2(uTime * 0.08, 0.0));
       float tearMask = smoothstep(0.04, 0.22, matParam) * (1.0 - smoothstep(0.24, 0.52, matParam));
-      vec2 wN2 = waveN * 0.80 + meniscusN * 1.05 + worldDirToScreenUv(tearN.yz * 0.25) * tearMask;
+      vec2 wN2 = waveN * 0.65 + meniscusN * 0.85 + worldDirToScreenUv(tearN.yz * 0.20) * tearMask;
       vec3 wN = normalize(vec3(-wN2, 1.0));
       float fresnel = 0.022 + 0.978 * pow(1.0 - clamp(dot(wN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 wSky = waterSkyRadiance(reflect(-VIEW_REFL, wN), worldPos, sunE);
-      c = mix(c, wSky, sAlpha * clamp(fresnel * 1.35, 0.03, 0.30));
-      float wGlint = pow(max(dot(wN, halfV), 0.0), mix(38.0, 130.0, sunE)) * (0.38 + 0.95 * smoothstep(0.02, 0.24, menMag)) * clearSky;
-      vec2 wReflUv = clamp(uv + wN2 * 0.011, vec2(0.001), vec2(0.999));
+      c = mix(c, wSky, sAlpha * clamp(fresnel * 1.20, 0.03, 0.26) * (1.0 - snowMeltDamp * 0.55));
+      float wGlint = pow(max(dot(wN, halfV), 0.0), mix(38.0, 130.0, sunE)) * (0.32 + 0.80 * smoothstep(0.02, 0.24, menMag)) * clearSky * glintDamp;
+      vec2 wReflUv = clamp(uv + wN2 * 0.010, vec2(0.001), vec2(0.999));
       vec3 wBloom = texture(uBloom, wReflUv).rgb + texture(uBloomWide, wReflUv).rgb;
-      c += (sunGlintCol * wGlint * 0.72 + wBloom * mix(1.65, 0.45, uDay)) * sAlpha;
+      c += (sunGlintCol * wGlint * 0.68 + wBloom * liqBloomScale * 1.40) * sAlpha;
 
     } else if (subId == 6) {
-      // 3G. BEER / KVAS / ENERGY DRINK (Golden Beer-Lambert + Effervescent CO2 Micro-Foam Collar, n = 1.35)
+      // 3G. BEER / KVAS / ENERGY DRINK (Golden Beer-Lambert + Micro-Foam Collar)
       float depth = smoothstep(0.05, 0.84, matParam);
       vec3 beerTrans = exp(-vec3(0.55, 1.65, 4.80) * (matParam * 1.15));
-      vec3 beerAmber = vec3(0.76, 0.44, 0.07) * ambientLit;
-      vec3 beerCol = mix(c * beerTrans, beerAmber, depth * 0.52);
+      vec3 beerAmber = vec3(0.68, 0.39, 0.06) * ambientLit;
+      vec3 beerCol = mix(c * beerTrans, beerAmber, depth * 0.56);
 
-      // Effervescent carbonation bubble lattice + foamy meniscus collar
       vec3 fizz1 = noise2DAndGrad(worldPos * 0.92 + vec2(uTime * 0.14, -uTime * 0.11));
       vec3 fizz2 = noise2DAndGrad(worldPos * 2.15 - vec2(uTime * 0.22, uTime * 0.18));
       float collarMask = smoothstep(0.05, 0.22, matParam) * (1.0 - smoothstep(0.24, 0.48, matParam));
       float foamCells = smoothstep(0.46, 0.78, fizz1.x * 0.55 + fizz2.x * 0.45);
-      float foamAmt = clamp(collarMask * foamCells * 1.15 + step(0.84, fizz2.x) * depth * 0.22, 0.0, 0.85);
-      vec3 beerFoamCol = mix(vec3(0.96, 0.91, 0.76), vec3(1.0, 0.97, 0.88), uDay) * max(0.22, ambientLit);
-      beerCol = mix(beerCol, beerFoamCol, foamAmt * (1.0 - uFreezing * 0.5));
+      float foamAmt = clamp(collarMask * foamCells * 1.05 + step(0.84, fizz2.x) * depth * 0.20, 0.0, 0.80);
+      vec3 beerFoamCol = mix(vec3(0.84, 0.78, 0.64), vec3(0.88, 0.84, 0.74), uDay) * max(0.22, ambientLit);
+      beerCol = mix(beerCol, beerFoamCol, foamAmt * (1.0 - uFreezing * 0.5) * (1.0 - snowMeltDamp * 0.35));
 
       if (uFreezing > 0.5) {
-        beerCol = mix(beerCol, vec3(0.82, 0.72, 0.44) * ambientLit, 0.40 * depth);
+        beerCol = mix(beerCol, vec3(0.72, 0.62, 0.38) * ambientLit, 0.40 * depth);
       }
       c = mix(c, beerCol, sAlpha);
 
-      vec2 bN2 = waveN * 0.85 + meniscusN * 0.95;
+      vec2 bN2 = waveN * 0.65 + meniscusN * 0.75;
       vec3 bN = normalize(vec3(-bN2, 1.0));
       float fresnel = 0.022 + 0.978 * pow(1.0 - clamp(dot(bN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 bSky = waterSkyRadiance(reflect(-VIEW_REFL, bN), worldPos, sunE);
-      c = mix(c, bSky, sAlpha * clamp(fresnel * 1.30 * (1.0 - foamAmt * 0.75), 0.03, 0.28));
-      float bGlint = pow(max(dot(bN, halfV), 0.0), mix(36.0, 125.0, sunE)) * 0.45 * clearSky;
-      vec2 bReflUv = clamp(uv + bN2 * 0.011, vec2(0.001), vec2(0.999));
+      c = mix(c, bSky, sAlpha * clamp(fresnel * 1.15 * (1.0 - foamAmt * 0.75), 0.03, 0.24) * (1.0 - snowMeltDamp * 0.55));
+      float bGlint = pow(max(dot(bN, halfV), 0.0), mix(36.0, 125.0, sunE)) * 0.38 * clearSky * glintDamp;
+      vec2 bReflUv = clamp(uv + bN2 * 0.010, vec2(0.001), vec2(0.999));
       vec3 bBloom = texture(uBloom, bReflUv).rgb + texture(uBloomWide, bReflUv).rgb;
-      c += (sunGlintCol * bGlint + bBloom * mix(1.55, 0.35, uDay)) * sAlpha * (1.0 - foamAmt * 0.65);
+      c += (sunGlintCol * bGlint + bBloom * liqBloomScale * 1.35) * sAlpha * (1.0 - foamAmt * 0.65);
 
     } else {
-      // 3H. JUICE / JAM / PUREE / SAUCE (Vibrant Fruit-Pulp Beer-Lambert + Mie Pulp Scatter, n = 1.40)
+      // 3H. JUICE / JAM / PUREE / SAUCE (Thick Rounded Fruit-Pulp Scatter)
       float depth = smoothstep(0.04, 0.85, matParam);
       vec3 pulpNoise = noise2DAndGrad(worldPos * 0.55);
       vec3 pulpTrans = exp(-vec3(0.35, 3.60, 5.20) * (matParam * 1.15));
-      vec3 pulpScatter = mix(vec3(0.76, 0.14, 0.07), vec3(0.92, 0.28, 0.10), pulpNoise.x) * ambientLit;
-      vec3 juiceCol = mix(c * pulpTrans, pulpScatter, 0.36 + 0.44 * depth);
+      vec3 pulpScatter = mix(vec3(0.68, 0.12, 0.06), vec3(0.84, 0.22, 0.08), pulpNoise.x) * ambientLit;
+      vec3 juiceCol = mix(c * pulpTrans, pulpScatter, 0.44 + 0.42 * depth);
       if (uFreezing > 0.5) {
-        juiceCol = mix(juiceCol, vec3(0.68, 0.26, 0.22) * ambientLit, 0.38 * depth);
+        juiceCol = mix(juiceCol, vec3(0.62, 0.22, 0.18) * ambientLit, 0.38 * depth);
       }
       c = mix(c, juiceCol, sAlpha);
 
-      vec2 jN2 = meniscusN * 1.35 + waveN * 0.32 + worldDirToScreenUv(pulpNoise.yz * 0.12);
+      vec2 jN2 = meniscusN * 1.05 + waveN * 0.26 + worldDirToScreenUv(pulpNoise.yz * 0.10);
       vec3 jN = normalize(vec3(-jN2, 1.0));
       float fresnel = 0.028 + 0.972 * pow(1.0 - clamp(dot(jN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 jSky = waterSkyRadiance(reflect(-VIEW_REFL, jN), worldPos, sunE);
-      c = mix(c, jSky, sAlpha * clamp(fresnel * 1.30, 0.03, 0.26));
-      float jGlint = pow(max(dot(jN, halfV), 0.0), mix(34.0, 115.0, sunE)) * (0.32 + 0.90 * smoothstep(0.02, 0.24, menMag)) * clearSky;
-      vec2 jReflUv = clamp(uv + jN2 * 0.010, vec2(0.001), vec2(0.999));
+      c = mix(c, jSky, sAlpha * clamp(fresnel * 1.15, 0.03, 0.22) * (1.0 - snowMeltDamp * 0.55));
+      float jGlint = pow(max(dot(jN, halfV), 0.0), mix(36.0, 120.0, sunE)) * (0.28 + 0.72 * smoothstep(0.02, 0.24, menMag)) * clearSky * glintDamp;
+      vec2 jReflUv = clamp(uv + jN2 * 0.009, vec2(0.001), vec2(0.999));
       vec3 jBloom = texture(uBloom, jReflUv).rgb + texture(uBloomWide, jReflUv).rgb;
-      c += (sunGlintCol * jGlint * 0.72 + jBloom * mix(1.50, 0.48, uDay)) * sAlpha;
+      c += (sunGlintCol * jGlint * 0.65 + jBloom * liqBloomScale * 1.30) * sAlpha;
     }
   }
 
@@ -1613,47 +1635,52 @@ void main() {
     vec3 eyeGlint = normalize(vec3(-sunXY * 0.42, 1.0));
     vec3 halfV = normalize(lightDir + eyeGlint);
     float clearSky = 1.0 - 0.82 * uRain;
-    float ambientLit = clamp(uDay * 0.88 + lampHere * 0.85 + luma(wide) * 1.25, 0.16, 1.40);
+    float wideLit = luma(wide) * (1.0 - snowMeltDamp * 0.88) * mix(1.0, 0.30, uDay);
+    float ambientLit = clamp(uDay * 0.78 + lampHere * 0.82 + wideLit * 0.85, 0.16, 1.02);
+    float glintDamp = 1.0 - snowMeltDamp * 0.72;
 
     if (subId == 0) {
-      // 4A. ANTIFREEZE / COOLANT G12+ (Syrupy Fluorescent Ethylene Glycol, n = 1.43, Non-Freezing)
-      c *= 1.0 - 0.20 * sAlpha;
-      float incidentLight = clamp(uDay * 0.92 + lampHere * 0.85 + luma(wide) * 1.65, 0.18, 1.45);
-      float poolDepth = smoothstep(0.06, 0.68, matParam);
-      vec3 glycolDeep = vec3(0.04, 0.52, 0.28);
-      vec3 glycolFluoro = vec3(0.14, 0.94, 0.46);
-      vec3 coolantVol = mix(glycolDeep, glycolFluoro, 0.45 + 0.55 * poolDepth) * incidentLight;
-      c = mix(c, mix(c * vec3(0.45, 0.95, 0.65), coolantVol, 0.62), sAlpha * smoothstep(0.04, 0.35, matParam));
+      // 4A. ANTIFREEZE / COOLANT (Preserves true color painted in uSrc — e.g. G12+ magenta-pink, G11 blue, or green!)
+      float poolDepth = smoothstep(0.06, 0.72, matParam);
+      float cLuma = luma(c);
+      vec3 chromaDir = mix(vec3(cLuma), c, 1.18);
+      vec3 coolantVol = clamp(chromaDir * (0.86 + 0.16 * poolDepth) * (1.0 - snowMeltDamp * 0.12), 0.0, 0.92);
+      c = mix(c, coolantVol, sAlpha * smoothstep(0.04, 0.30, matParam) * 0.78);
 
-      vec2 coolN2 = meniscusN * 1.35 + waveN * 0.65;
+      vec2 coolN2 = meniscusN * 1.10 + waveN * 0.50;
       vec3 coolN = normalize(vec3(-coolN2, 1.0));
       float fresnel = 0.031 + 0.969 * pow(1.0 - clamp(dot(coolN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 coolSky = waterSkyRadiance(reflect(-VIEW_REFL, coolN), worldPos, sunE);
-      c = mix(c, coolSky, sAlpha * clamp(fresnel * 1.35, 0.04, 0.26) * smoothstep(0.10, 0.40, matParam));
-      float coolSpec = pow(max(dot(coolN, halfV), 0.0), mix(36.0, 130.0, sunE)) * (0.34 + 1.15 * smoothstep(0.02, 0.26, menMag)) * clearSky;
-      vec2 cReflUv = clamp(uv + coolN2 * 0.011, vec2(0.001), vec2(0.999));
+      c = mix(c, coolSky, sAlpha * clamp(fresnel * 1.15, 0.03, 0.22) * smoothstep(0.10, 0.40, matParam) * (1.0 - snowMeltDamp * 0.55));
+      float coolSpec = pow(max(dot(coolN, halfV), 0.0), mix(38.0, 135.0, sunE)) * (0.28 + 0.90 * smoothstep(0.02, 0.26, menMag)) * clearSky * glintDamp;
+      vec2 cReflUv = clamp(uv + coolN2 * 0.010, vec2(0.001), vec2(0.999));
       vec3 cReflBloom = texture(uBloom, cReflUv).rgb + texture(uBloomWide, cReflUv).rgb;
-      c += (sunGlintCol * coolSpec * 0.72 + cReflBloom * mix(1.65, 0.75, uDay)) * sAlpha;
+      c += (sunGlintCol * coolSpec * 0.65 + cReflBloom * liqBloomScale * 1.35) * sAlpha;
 
     } else if (subId == 1) {
-      // 4B. SEWAGE / MUNICIPAL SLUDGE (Turbid Olive-Brown Silt + Lipid Scum Biofilm + Scum Foam Bubbles)
+      // 4B. SEWAGE / MUNICIPAL SLUDGE (Turbid Olive-Brown Silt + Floating Debris + Frothy Scum Collar)
       float soak = smoothstep(0.01, 0.14, matParam) * (1.0 - smoothstep(0.16, 0.34, matParam));
       c *= 1.0 - 0.34 * soak * sAlpha;
 
       float depth = smoothstep(0.05, 0.85, matParam);
       vec3 silt1 = noise2DAndGrad(worldPos * 0.14 - uWind * (uTime * 0.006));
       vec3 silt2 = noise2DAndGrad(worldPos * 0.42 + vec2(11.3, -17.9) + silt1.yz * 0.35);
+      vec3 debrisN = noise2DAndGrad(worldPos * 1.45 + vec2(-23.1, 7.4));
       vec3 murkyBody = mix(vec3(0.24, 0.27, 0.12), vec3(0.11, 0.12, 0.06), smoothstep(0.18, 0.78, depth * 0.65 + silt1.x * 0.35)) * ambientLit;
 
-      // Floating organic/surfactant lipid scum film producing dull anisotropic rainbow biofilm patches
-      float scumMask = smoothstep(0.42, 0.78, silt1.x * 0.6 + silt2.x * 0.4) * smoothstep(0.12, 0.45, matParam);
+      // Suspended dark organic debris specks
+      float debrisMask = smoothstep(0.76, 0.92, debrisN.x) * smoothstep(0.10, 0.40, matParam);
+      murkyBody = mix(murkyBody, vec3(0.05, 0.04, 0.02) * ambientLit, debrisMask * 0.82);
+
+      // Dull anisotropic lipid scum patches
+      float scumMask = smoothstep(0.46, 0.80, silt1.x * 0.6 + silt2.x * 0.4) * smoothstep(0.12, 0.45, matParam);
       vec3 scumIridescence = 0.5 + 0.5 * cos((silt2.x * 5.5 + matParam * 2.4) * vec3(1.0, 1.25, 1.55));
-      murkyBody = mix(murkyBody, mix(murkyBody, scumIridescence * vec3(0.55, 0.60, 0.42) * ambientLit, 0.45), scumMask * 0.65);
+      murkyBody = mix(murkyBody, mix(murkyBody, scumIridescence * vec3(0.48, 0.54, 0.38) * ambientLit, 0.42), scumMask * 0.58);
 
       // Clumping dirty grey-ochre froth bubbles along edge meniscus
       float foamRing = smoothstep(0.06, 0.24, matParam) * (1.0 - smoothstep(0.24, 0.48, matParam));
       float bubbleClump = smoothstep(0.52, 0.80, silt2.x);
-      vec3 dirtyFoam = vec3(0.46, 0.44, 0.33) * ambientLit;
+      vec3 dirtyFoam = vec3(0.44, 0.42, 0.32) * ambientLit;
       murkyBody = mix(murkyBody, dirtyFoam, foamRing * bubbleClump * 0.58 * (1.0 - uFreezing * 0.6));
 
       if (uFreezing > 0.5) {
@@ -1661,29 +1688,27 @@ void main() {
       }
       c = mix(c, murkyBody, sAlpha * (0.72 + 0.24 * depth));
 
-      vec2 sN2 = meniscusN * 1.15 + waveN * 0.42 + worldDirToScreenUv(silt2.yz * 0.22);
+      vec2 sN2 = meniscusN * 1.05 + waveN * 0.38 + worldDirToScreenUv(silt2.yz * 0.18);
       vec3 sN = normalize(vec3(-sN2, 1.0));
       float fresnel = 0.025 + 0.975 * pow(1.0 - clamp(dot(sN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 sSky = waterSkyRadiance(reflect(-VIEW_REFL, sN), worldPos, sunE);
-      float wetReflectAmt = mix(0.28, 0.92, scumMask) * (1.0 - foamRing * bubbleClump * 0.7);
-      c = mix(c, sSky * 0.85, sAlpha * clamp(fresnel * 1.15 * wetReflectAmt, 0.02, 0.24));
-      float sGlint = pow(max(dot(sN, halfV), 0.0), mix(24.0, 82.0, sunE)) * 0.34 * wetReflectAmt * clearSky;
+      float wetReflectAmt = mix(0.28, 0.85, scumMask) * (1.0 - foamRing * bubbleClump * 0.7);
+      c = mix(c, sSky * 0.85, sAlpha * clamp(fresnel * 1.05 * wetReflectAmt, 0.02, 0.20) * (1.0 - snowMeltDamp * 0.55));
+      float sGlint = pow(max(dot(sN, halfV), 0.0), mix(24.0, 82.0, sunE)) * 0.28 * wetReflectAmt * clearSky * glintDamp;
       vec2 swReflUv = clamp(uv + sN2 * 0.009, vec2(0.001), vec2(0.999));
       vec3 swBloom = texture(uBloom, swReflUv).rgb + texture(uBloomWide, swReflUv).rgb * 0.85;
-      c += (sunGlintCol * sGlint + swBloom * mix(1.25, 0.30, uDay) * wetReflectAmt) * sAlpha;
+      c += (sunGlintCol * sGlint + swBloom * liqBloomScale * 1.15 * wetReflectAmt) * sAlpha;
 
     } else if (subId == 2) {
-      // 4C. BIOLOGICAL BLOOD (Hemoglobin Beer-Lambert Red->Oxblood + Serum Capillary Halo + Wet Gloss Mirror, n = 1.39)
-      // Outer chromatographic blood serum/plasma separation halo into porous asphalt/concrete
+      // 4C. BIOLOGICAL BLOOD (Hemoglobin Red->Oxblood + Serum Capillary Halo)
       float plasmaHalo = smoothstep(0.01, 0.14, matParam) * (1.0 - smoothstep(0.14, 0.32, matParam));
       c *= mix(vec3(1.0), vec3(0.76, 0.68, 0.58), plasmaHalo * sAlpha * 0.55);
 
       float depth = smoothstep(0.05, 0.86, matParam);
       vec3 coagN = noise2DAndGrad(worldPos * 0.48);
-      // Physical hemoglobin absorption: blue & green absorb ~7x stronger than red -> crisp arterial red rim, deep venous core
       vec3 hemoTrans = exp(-vec3(1.15, 7.20, 8.00) * (matParam * 1.30));
-      vec3 arterialEdge = vec3(0.62, 0.035, 0.040) * max(0.22, ambientLit);
-      vec3 venousCore = vec3(0.14, 0.008, 0.014) * max(0.22, ambientLit);
+      vec3 arterialEdge = vec3(0.58, 0.032, 0.036) * max(0.22, ambientLit);
+      vec3 venousCore = vec3(0.13, 0.008, 0.014) * max(0.22, ambientLit);
       float coreW = smoothstep(0.14, 0.68, matParam + (coagN.x - 0.5) * 0.18);
       vec3 bloodBody = mix(c * hemoTrans + arterialEdge * (1.0 - coreW) * 0.42, venousCore, coreW * 0.88);
 
@@ -1692,143 +1717,144 @@ void main() {
       }
       c = mix(c, bloodBody, sAlpha * smoothstep(0.04, 0.22, matParam));
 
-      // Wet gelatinous hemoglobin mirror + sharp 3D meniscus rim specular (no antifreeze green!)
-      vec2 bN2 = meniscusN * 1.50 + waveN * 0.18 + worldDirToScreenUv(coagN.yz * 0.10) * coreW;
+      vec2 bN2 = meniscusN * 1.25 + waveN * 0.16 + worldDirToScreenUv(coagN.yz * 0.08) * coreW;
       vec3 bN = normalize(vec3(-bN2, 1.0));
       float fresnel = 0.027 + 0.973 * pow(1.0 - clamp(dot(bN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 bSky = waterSkyRadiance(reflect(-VIEW_REFL, bN), worldPos, sunE);
-      c = mix(c, bSky * 0.88, sAlpha * clamp(fresnel * 1.40, 0.04, 0.36) * smoothstep(0.08, 0.36, matParam));
-      float bloodSpec = pow(max(dot(bN, halfV), 0.0), mix(44.0, 155.0, sunE)) * (0.34 + 1.35 * smoothstep(0.02, 0.26, menMag)) * clearSky;
-      vec2 blReflUv = clamp(uv + bN2 * 0.011, vec2(0.001), vec2(0.999));
-      vec3 blBloom = texture(uBloom, blReflUv).rgb + texture(uBloomWide, blReflUv).rgb * 1.15;
+      c = mix(c, bSky * 0.85, sAlpha * clamp(fresnel * 1.20, 0.04, 0.30) * smoothstep(0.08, 0.36, matParam) * (1.0 - snowMeltDamp * 0.50));
+      float bloodSpec = pow(max(dot(bN, halfV), 0.0), mix(44.0, 155.0, sunE)) * (0.28 + 1.05 * smoothstep(0.02, 0.26, menMag)) * clearSky * glintDamp;
+      vec2 blReflUv = clamp(uv + bN2 * 0.010, vec2(0.001), vec2(0.999));
+      vec3 blBloom = texture(uBloom, blReflUv).rgb + texture(uBloomWide, blReflUv).rgb * 1.0;
       float lampRim = (uLightOn > 0.5) ? lampHere * smoothstep(0.03, 0.28, menMag) * 0.45 : 0.0;
-      c += (sunGlintCol * bloodSpec * 0.78 + localLightCol * lampRim + blBloom * mix(1.90, 0.82, uDay)) * sAlpha;
+      c += (sunGlintCol * bloodSpec * 0.72 + localLightCol * lampRim + blBloom * liqBloomScale * 1.55) * sAlpha;
 
     } else if (subId == 3) {
-      // 4D. BRAKE FLUID DOT-4 (Clear Warm Amber Polyglycol-Ether Refractive Lens, n = 1.445, Non-Freezing)
-      c *= 1.0 - 0.24 * sAlpha;
+      // 4D. BRAKE FLUID DOT-4 (Clear Pale-Amber Polyglycol Lens, visible on snow)
       float depth = smoothstep(0.05, 0.85, matParam);
-      vec3 dot4Trans = exp(-vec3(0.45, 1.15, 2.85) * (matParam * 1.05));
-      float caustic = smoothstep(0.08, 0.24, matParam) * (1.0 - smoothstep(0.28, 0.58, matParam));
-      vec3 dot4Body = c * dot4Trans + vec3(0.94, 0.74, 0.20) * caustic * 0.22 * ambientLit;
+      c *= 1.0 - (0.18 + 0.14 * snowMeltDamp) * sAlpha;
+      vec3 dot4Trans = exp(-vec3(0.42, 1.05, 2.55) * (matParam * 1.05));
+      vec3 dot4Amber = vec3(0.76, 0.58, 0.16) * ambientLit;
+      vec3 dot4Body = mix(c * dot4Trans, dot4Amber, 0.18 + 0.26 * depth + 0.22 * snowMeltDamp);
       c = mix(c, dot4Body, sAlpha);
 
-      vec2 brN2 = meniscusN * 1.40 + waveN * 0.35;
+      vec2 brN2 = meniscusN * 1.05 + waveN * 0.28;
       vec3 brN = normalize(vec3(-brN2, 1.0));
       float fresnel = 0.033 + 0.967 * pow(1.0 - clamp(dot(brN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 brSky = waterSkyRadiance(reflect(-VIEW_REFL, brN), worldPos, sunE);
-      c = mix(c, brSky, sAlpha * clamp(fresnel * 1.45, 0.05, 0.34));
-      float brSpec = pow(max(dot(brN, halfV), 0.0), mix(42.0, 145.0, sunE)) * (0.36 + 1.25 * smoothstep(0.02, 0.26, menMag)) * clearSky;
-      vec2 brReflUv = clamp(uv + brN2 * 0.011, vec2(0.001), vec2(0.999));
-      vec3 brBloom = texture(uBloom, brReflUv).rgb + texture(uBloomWide, brReflUv).rgb * 1.1;
-      c += (sunGlintCol * brSpec * 0.75 + brBloom * mix(1.75, 0.65, uDay)) * sAlpha;
+      c = mix(c, brSky, sAlpha * clamp(fresnel * 1.20, 0.04, 0.24) * (1.0 - snowMeltDamp * 0.65));
+      float brSpec = pow(max(dot(brN, halfV), 0.0), mix(44.0, 150.0, sunE)) * (0.28 + 0.85 * smoothstep(0.02, 0.26, menMag)) * clearSky * glintDamp;
+      vec2 brReflUv = clamp(uv + brN2 * 0.009, vec2(0.001), vec2(0.999));
+      vec3 brBloom = texture(uBloom, brReflUv).rgb + texture(uBloomWide, brReflUv).rgb * 0.95;
+      c += (sunGlintCol * brSpec * 0.68 + brBloom * liqBloomScale * 1.35) * sAlpha;
 
     } else if (subId == 4) {
-      // 4E. WINDSHIELD WASHER FLUID (Icy Cerulean-Sapphire Surfactant + Rim Iridescence, Non-Freezing, n = 1.35)
-      c *= 1.0 - 0.18 * sAlpha;
+      // 4E. WINDSHIELD WASHER FLUID (Watery Translucent Cool-Blue Surfactant, readable on snow)
       float depth = smoothstep(0.05, 0.82, matParam);
-      vec3 washTrans = exp(-vec3(2.90, 1.05, 0.22) * (matParam * 1.05));
-      vec3 washAqua = vec3(0.18, 0.62, 0.96) * ambientLit;
-      vec3 washBody = mix(c * washTrans, washAqua, 0.28 + 0.24 * depth);
+      c *= 1.0 - (0.14 + 0.14 * snowMeltDamp) * sAlpha;
+      vec3 washTrans = exp(-vec3(2.40, 0.85, 0.18) * (matParam * 0.95));
+      vec3 washAqua = vec3(0.16, 0.52, 0.84) * ambientLit;
+      vec3 washBody = mix(c * washTrans, washAqua, 0.18 + 0.18 * depth + 0.28 * snowMeltDamp);
 
-      // Surfactant micro-bubbles + thin soap rim sheen along contact angle
       vec3 wSurf = noise2DAndGrad(worldPos * 0.78 - vec2(uTime * 0.12, 0.0));
       float surfRing = smoothstep(0.04, 0.18, matParam) * (1.0 - smoothstep(0.20, 0.42, matParam));
       float surfBubble = smoothstep(0.62, 0.88, wSurf.x);
-      washBody = mix(washBody, vec3(0.84, 0.95, 1.0) * ambientLit, surfRing * surfBubble * 0.42);
+      washBody = mix(washBody, vec3(0.78, 0.90, 0.98) * ambientLit, surfRing * surfBubble * 0.36 * (1.0 - snowMeltDamp * 0.45));
       c = mix(c, washBody, sAlpha);
 
-      vec2 wsN2 = meniscusN * 0.95 + waveN * 0.82;
+      vec2 wsN2 = meniscusN * 0.72 + waveN * 0.62;
       vec3 wsN = normalize(vec3(-wsN2, 1.0));
       float fresnel = 0.022 + 0.978 * pow(1.0 - clamp(dot(wsN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 wsSky = waterSkyRadiance(reflect(-VIEW_REFL, wsN), worldPos, sunE);
-      c = mix(c, wsSky, sAlpha * clamp(fresnel * 1.32, 0.03, 0.30));
-      float wsSpec = pow(max(dot(wsN, halfV), 0.0), mix(34.0, 120.0, sunE)) * 0.44 * clearSky;
-      vec2 wsReflUv = clamp(uv + wsN2 * 0.011, vec2(0.001), vec2(0.999));
+      c = mix(c, wsSky, sAlpha * clamp(fresnel * 1.15, 0.03, 0.22) * (1.0 - snowMeltDamp * 0.65));
+      float wsSpec = pow(max(dot(wsN, halfV), 0.0), mix(36.0, 125.0, sunE)) * 0.36 * clearSky * glintDamp;
+      vec2 wsReflUv = clamp(uv + wsN2 * 0.009, vec2(0.001), vec2(0.999));
       vec3 wsBloom = texture(uBloom, wsReflUv).rgb + texture(uBloomWide, wsReflUv).rgb;
-      c += (sunGlintCol * wsSpec + wsBloom * mix(1.55, 0.32, uDay)) * sAlpha;
+      c += (sunGlintCol * wsSpec + wsBloom * liqBloomScale * 1.20) * sAlpha;
 
     } else if (subId == 5) {
-      // 4F. MILK / FERMENTED DAIRY (High-Albedo White Mie Scattering Core + Bluish Tyndall Whey Rim, n = 1.38)
-      float depth = smoothstep(0.04, 0.72, matParam);
-      vec3 ambientMilkTint = mix(vec3(0.14, 0.16, 0.22), vec3(0.96, 0.97, 0.98), uDay);
-      vec3 lampTintBoost = (uLightOn > 0.5) ? localLightCol * lampHere * 0.75 : vec3(0.0);
-      vec3 wheyEdge = vec3(0.66, 0.78, 0.90) * max(0.18, ambientLit); // Rayleigh/Tyndall bluish translucent milk rim
-      vec3 creamCore = (ambientMilkTint * (0.86 + 0.14 * uDay) + lampTintBoost) * max(0.28, uDay * 0.92 + lampHere * 0.88);
-      vec3 milkCol = mix(mix(c * 0.72, wheyEdge, 0.62), creamCore, smoothstep(0.14, 0.62, matParam));
+      // 4F. MILK / FERMENTED DAIRY (Soft Creamy Core capped below white clipping + Bluish Tyndall Rim)
+      vec3 ambientMilkTint = mix(vec3(0.14, 0.16, 0.22), vec3(0.84, 0.85, 0.87), uDay);
+      vec3 lampTintBoost = (uLightOn > 0.5) ? localLightCol * lampHere * 0.55 : vec3(0.0);
+      vec3 wheyEdge = vec3(0.54, 0.66, 0.80) * max(0.18, ambientLit);
+      vec3 creamCore = (ambientMilkTint + lampTintBoost) * clamp(uDay * 0.86 + lampHere * 0.78, 0.24, 0.92);
+      vec3 milkCol = mix(mix(c * 0.68, wheyEdge, 0.68), creamCore, smoothstep(0.16, 0.64, matParam));
+      // Add subtle surface curvature shading so milk never reads as a flat white sticker
+      float shadeCurve = clamp(-dot(meniscusN, uSun) * 0.35, -0.09, 0.06);
+      milkCol *= 1.0 + shadeCurve;
       if (uFreezing > 0.5) {
         vec3 mIce = noise2DAndGrad(worldPos * 0.45);
-        milkCol = mix(milkCol, creamCore * (0.88 + 0.14 * mIce.x), 0.35);
+        milkCol = mix(milkCol, creamCore * (0.86 + 0.12 * mIce.x), 0.35);
       }
       c = mix(c, milkCol, sAlpha);
 
-      vec2 mkN2 = meniscusN * 1.30 + waveN * 0.35;
+      vec2 mkN2 = meniscusN * 1.05 + waveN * 0.28;
       vec3 mkN = normalize(vec3(-mkN2, 1.0));
       float fresnel = 0.026 + 0.974 * pow(1.0 - clamp(dot(mkN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 mkSky = waterSkyRadiance(reflect(-VIEW_REFL, mkN), worldPos, sunE);
-      c = mix(c, mkSky, sAlpha * clamp(fresnel * 1.15, 0.02, 0.22));
-      float mkSpec = pow(max(dot(mkN, halfV), 0.0), mix(32.0, 110.0, sunE)) * (0.30 + 0.95 * smoothstep(0.02, 0.26, menMag)) * clearSky;
-      vec2 mkReflUv = clamp(uv + mkN2 * 0.010, vec2(0.001), vec2(0.999));
-      vec3 mkBloom = texture(uBloom, mkReflUv).rgb + texture(uBloomWide, mkReflUv).rgb * 0.95;
-      c += (sunGlintCol * mkSpec * 0.75 + mkBloom * mix(1.40, 0.38, uDay)) * sAlpha;
+      c = mix(c, mkSky, sAlpha * clamp(fresnel * 0.95, 0.02, 0.16) * (1.0 - snowMeltDamp * 0.75));
+      float mkSpec = pow(max(dot(mkN, halfV), 0.0), mix(36.0, 120.0, sunE)) * (0.18 + 0.48 * smoothstep(0.03, 0.28, menMag)) * clearSky * glintDamp;
+      vec2 mkReflUv = clamp(uv + mkN2 * 0.008, vec2(0.001), vec2(0.999));
+      vec3 mkBloom = texture(uBloom, mkReflUv).rgb + texture(uBloomWide, mkReflUv).rgb * 0.85;
+      c += (sunGlintCol * mkSpec * 0.55 + mkBloom * liqBloomScale * 0.95) * sAlpha;
 
     } else if (subId == 6) {
-      // 4G. COFFEE / TEA / COLA / BROTH (Melanoidin Spectral Beer-Lambert: Mahogany Core -> Amber Halo, n = 1.34)
+      // 4G. COFFEE / TEA / COLA (Melanoidin Beer-Lambert + Dark Capillary Coffee-Ring Effect)
       float depth = smoothstep(0.05, 0.85, matParam);
       vec3 teaTrans = exp(-vec3(1.15, 3.10, 6.40) * (matParam * 1.25));
-      vec3 amberRim = vec3(0.56, 0.26, 0.06) * ambientLit;
+      vec3 amberRim = vec3(0.54, 0.24, 0.06) * ambientLit;
       vec3 espressoCore = vec3(0.09, 0.038, 0.016) * ambientLit;
-      vec3 bevBody = mix(c * teaTrans + amberRim * (1.0 - depth) * 0.24, espressoCore, smoothstep(0.18, 0.78, matParam) * 0.78);
+      vec3 bevBody = mix(c * teaTrans + amberRim * (1.0 - depth) * 0.22, espressoCore, smoothstep(0.18, 0.78, matParam) * 0.76);
 
-      // Subtle golden-tan coffee crema / tannin film flecks near perimeter
+      // Characteristic dark capillary coffee-ring around the dried/drying perimeter
+      float coffeeRing = smoothstep(0.04, 0.14, matParam) * (1.0 - smoothstep(0.16, 0.30, matParam));
+      bevBody = mix(bevBody, vec3(0.08, 0.03, 0.01) * ambientLit, coffeeRing * 0.72);
+
       vec3 cremaN = noise2DAndGrad(worldPos * 0.58 + vec2(4.2, -9.8));
-      float cremaRing = smoothstep(0.06, 0.24, matParam) * (1.0 - smoothstep(0.26, 0.50, matParam));
-      float cremaMask = smoothstep(0.60, 0.86, cremaN.x) * cremaRing;
-      bevBody = mix(bevBody, vec3(0.68, 0.44, 0.22) * ambientLit, cremaMask * 0.45);
+      float cremaRing = smoothstep(0.08, 0.24, matParam) * (1.0 - smoothstep(0.26, 0.50, matParam));
+      float cremaMask = smoothstep(0.62, 0.86, cremaN.x) * cremaRing;
+      bevBody = mix(bevBody, vec3(0.62, 0.40, 0.19) * ambientLit, cremaMask * 0.38);
       if (uFreezing > 0.5) {
         bevBody = mix(bevBody, vec3(0.32, 0.20, 0.10) * ambientLit, 0.36 * depth);
       }
       c = mix(c, bevBody, sAlpha);
 
-      vec2 cfN2 = waveN * 0.82 + meniscusN * 0.92;
+      vec2 cfN2 = waveN * 0.65 + meniscusN * 0.78;
       vec3 cfN = normalize(vec3(-cfN2, 1.0));
       float fresnel = 0.021 + 0.979 * pow(1.0 - clamp(dot(cfN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 cfSky = waterSkyRadiance(reflect(-VIEW_REFL, cfN), worldPos, sunE);
-      c = mix(c, cfSky, sAlpha * clamp(fresnel * 1.38, 0.03, 0.32));
-      float cfSpec = pow(max(dot(cfN, halfV), 0.0), mix(38.0, 130.0, sunE)) * 0.46 * clearSky;
-      vec2 cfReflUv = clamp(uv + cfN2 * 0.011, vec2(0.001), vec2(0.999));
+      c = mix(c, cfSky, sAlpha * clamp(fresnel * 1.18, 0.03, 0.26) * (1.0 - snowMeltDamp * 0.55));
+      float cfSpec = pow(max(dot(cfN, halfV), 0.0), mix(38.0, 130.0, sunE)) * 0.36 * clearSky * glintDamp;
+      vec2 cfReflUv = clamp(uv + cfN2 * 0.010, vec2(0.001), vec2(0.999));
       vec3 cfBloom = texture(uBloom, cfReflUv).rgb + texture(uBloomWide, cfReflUv).rgb;
-      c += (sunGlintCol * cfSpec + cfBloom * mix(1.65, 0.48, uDay)) * sAlpha;
+      c += (sunGlintCol * cfSpec + cfBloom * liqBloomScale * 1.35) * sAlpha;
 
     } else {
-      // 4H. DETERGENT / SURFACTANT GEL (Pearlescent Soap-Bubble Thin-Film Interference + White Foam Collar, n = 1.41)
+      // 4H. DETERGENT / SURFACTANT GEL (Pearlescent Aqua Gel + Soap Bubbles, readable on snow)
       float depth = smoothstep(0.05, 0.82, matParam);
       vec3 soap1 = noise2DAndGrad(worldPos * 0.18 + vec2(uTime * 0.10, -uTime * 0.08));
       vec3 soap2 = noise2DAndGrad(worldPos * 0.68 - vec2(uTime * 0.16, uTime * 0.12) + soap1.yz * 0.35);
 
-      vec3 gelBase = mix(c * vec3(0.75, 0.94, 0.98), vec3(0.24, 0.72, 0.84) * ambientLit, 0.42 + 0.32 * depth);
-      // Soap thin-film Newton rainbow across undulating surfactant layers
+      vec3 gelBase = mix(c * vec3(0.68, 0.88, 0.94), vec3(0.16, 0.58, 0.72) * ambientLit, 0.44 + 0.34 * depth);
       vec3 soapPhase = (matParam * 2.1 + soap1.x * 1.1 + soap2.x * 0.5) * vec3(6.28, 7.65, 8.92);
       vec3 soapIridescent = 0.5 + 0.5 * cos(soapPhase);
-      gelBase = mix(gelBase, mix(gelBase, soapIridescent * ambientLit, 0.55), smoothstep(0.10, 0.45, matParam) * 0.48);
+      gelBase = mix(gelBase, mix(gelBase, soapIridescent * ambientLit * 0.85, 0.48), smoothstep(0.10, 0.45, matParam) * 0.44);
 
-      // Dense bubbly white surfactant suds around meniscus & swirling interior ridges
       float edgeRing = smoothstep(0.04, 0.22, matParam) * (1.0 - smoothstep(0.22, 0.48, matParam));
-      float sudsCell = smoothstep(0.42, 0.74, soap2.x * 0.65 + soap1.x * 0.35);
-      float sudsMask = clamp(edgeRing * sudsCell * 1.35 + smoothstep(0.72, 0.90, soap2.x) * depth * 0.55, 0.0, 0.90);
-      vec3 sudsCol = mix(vec3(0.84, 0.96, 1.0), vec3(0.99, 1.0, 1.0), uDay) * max(0.24, ambientLit);
-      gelBase = mix(gelBase, sudsCol, sudsMask * (1.0 - uFreezing * 0.45));
+      float sudsCell = smoothstep(0.44, 0.76, soap2.x * 0.65 + soap1.x * 0.35);
+      float sudsMask = clamp(edgeRing * sudsCell * 1.25 + smoothstep(0.74, 0.90, soap2.x) * depth * 0.48, 0.0, 0.82);
+      vec3 sudsCol = mix(vec3(0.76, 0.88, 0.94), vec3(0.86, 0.92, 0.95), uDay) * max(0.24, ambientLit);
+      gelBase = mix(gelBase, sudsCol, sudsMask * (1.0 - uFreezing * 0.45) * (1.0 - snowMeltDamp * 0.35));
       c = mix(c, gelBase, sAlpha);
 
-      vec2 dtN2 = meniscusN * 1.25 + waveN * 0.55;
+      vec2 dtN2 = meniscusN * 1.05 + waveN * 0.42;
       vec3 dtN = normalize(vec3(-dtN2, 1.0));
       float fresnel = 0.029 + 0.971 * pow(1.0 - clamp(dot(dtN, VIEW_REFL), 0.0, 1.0), 5.0);
       vec3 dtSky = waterSkyRadiance(reflect(-VIEW_REFL, dtN), worldPos, sunE);
-      c = mix(c, dtSky, sAlpha * clamp(fresnel * 1.25 * (1.0 - sudsMask * 0.72), 0.03, 0.26));
-      float dtSpec = pow(max(dot(dtN, halfV), 0.0), mix(34.0, 120.0, sunE)) * 0.42 * (1.0 - sudsMask * 0.5) * clearSky;
-      vec2 dtReflUv = clamp(uv + dtN2 * 0.011, vec2(0.001), vec2(0.999));
+      c = mix(c, dtSky, sAlpha * clamp(fresnel * 1.10 * (1.0 - sudsMask * 0.72), 0.03, 0.22) * (1.0 - snowMeltDamp * 0.65));
+      float dtSpec = pow(max(dot(dtN, halfV), 0.0), mix(34.0, 120.0, sunE)) * 0.34 * (1.0 - sudsMask * 0.5) * clearSky * glintDamp;
+      vec2 dtReflUv = clamp(uv + dtN2 * 0.009, vec2(0.001), vec2(0.999));
       vec3 dtBloom = texture(uBloom, dtReflUv).rgb + texture(uBloomWide, dtReflUv).rgb;
-      c += (sunGlintCol * dtSpec + dtBloom * mix(1.50, 0.42, uDay) * (1.0 - sudsMask * 0.6)) * sAlpha;
+      c += (sunGlintCol * dtSpec + dtBloom * liqBloomScale * 1.20 * (1.0 - sudsMask * 0.6)) * sAlpha;
     }
   }
 

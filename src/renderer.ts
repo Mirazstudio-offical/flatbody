@@ -195,7 +195,7 @@ import {
   renderDetailedPlayerStandingBody,
   renderDetailedPlayerHead,
 } from './humanRenderer';
-import { getOutsideTemperature } from './physics';
+import { getOutsideTemperature, getSurfaceTypeAt } from './physics';
 
 interface CloudShadowLobe {
   relX: number;
@@ -1953,7 +1953,7 @@ export class GameRenderer {
     renderGroundFootprints(this.ctx, world.footprints, minX, minY, maxX, maxY);
 
     // 6b. Fluid Stains (Oil, Coolant, Fuel on road surface - Layer 0)
-    this.renderStains(world.stains, minX, minY, maxX, maxY, isFreezing);
+    this.renderStains(world.stains, minX, minY, maxX, maxY, isFreezing, world);
 
     // 6c. Continuous Wind-Reactive & Physically Trampled Field Grass, Meadow & Crops
     TerrainRenderer.renderDynamicFieldGrass(
@@ -3977,16 +3977,23 @@ export class GameRenderer {
 
             const patchType = patchSeed % 4;
             if (patchType === 0 || patchType === 1) {
-              // Rectangular bitumen asphalt patch
+              // Weathered bitumen asphalt repair patch (softened so it reads as a road repair, not a black square)
               const pw = 18 + (patchSeed % 28);
               const ph = 12 + ((patchSeed >> 3) % 18);
+              const rad = Math.min(4, Math.min(pw, ph) * 0.25);
 
-              ctx.fillStyle = 'rgba(22, 24, 28, 0.88)';
-              ctx.fillRect(px - pw / 2, py - ph / 2, pw, ph);
+              ctx.fillStyle = 'rgba(46, 50, 58, 0.46)';
+              ctx.beginPath();
+              if (ctx.roundRect) {
+                ctx.roundRect(px - pw / 2, py - ph / 2, pw, ph, rad);
+              } else {
+                ctx.rect(px - pw / 2, py - ph / 2, pw, ph);
+              }
+              ctx.fill();
 
-              ctx.strokeStyle = 'rgba(12, 14, 18, 0.65)';
-              ctx.lineWidth = 1.2;
-              ctx.strokeRect(px - pw / 2, py - ph / 2, pw, ph);
+              ctx.strokeStyle = 'rgba(28, 32, 38, 0.28)';
+              ctx.lineWidth = 1.0;
+              ctx.stroke();
             } else if (patchType === 2) {
               // Snake bitumen crack line
               ctx.strokeStyle = 'rgba(16, 18, 22, 0.92)';
@@ -4612,7 +4619,7 @@ export class GameRenderer {
       // Shadows lengthen as the sun gets lower
       const castLen = 14 / Math.max(0.25, fx.sunElev);
       const reach = Math.max(rx, ry) + 40;
-      ctx.fillStyle = `rgba(2, 6, 23, ${(0.45 * fx.sunElev * strength * alpha).toFixed(3)})`;
+      ctx.fillStyle = `rgba(2, 6, 23, ${(0.30 * fx.sunElev * strength * alpha).toFixed(3)})`;
       for (const v of fx.vehicles) {
         // Shadow centre in world space, then rejected early if it cannot touch this liquid
         const scx = v.x + fx.shadowDirX * castLen;
@@ -4624,10 +4631,17 @@ export class GameRenderer {
         const local = toLocal(ox, oy);
         const halfL = v.length / 2;
         const halfW = (v.width || 16) / 2;
+        const vw = v.width || 16;
         ctx.save();
         ctx.translate(local.x, local.y);
         ctx.rotate(v.angle - origin.angle);
-        ctx.fillRect(-halfL, -halfW, v.length, v.width || 16);
+        if (ctx.roundRect) {
+          ctx.beginPath();
+          ctx.roundRect(-halfL, -halfW, v.length, vw, Math.min(4, vw * 0.25));
+          ctx.fill();
+        } else {
+          ctx.fillRect(-halfL, -halfW, v.length, vw);
+        }
         ctx.restore();
       }
     }
@@ -4635,16 +4649,98 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  private parseHexRgb(hex: string | undefined, fallback: [number, number, number]): [number, number, number] {
+    if (!hex) return fallback;
+    const h = hex.trim();
+    if (h.startsWith('#')) {
+      const raw = h.slice(1);
+      if (raw.length === 3) {
+        const r = parseInt(raw[0] + raw[0], 16);
+        const g = parseInt(raw[1] + raw[1], 16);
+        const b = parseInt(raw[2] + raw[2], 16);
+        if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return [r, g, b];
+      } else if (raw.length >= 6) {
+        const r = parseInt(raw.slice(0, 2), 16);
+        const g = parseInt(raw.slice(2, 4), 16);
+        const b = parseInt(raw.slice(4, 6), 16);
+        if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return [r, g, b];
+      }
+    }
+    const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(h);
+    if (m) {
+      return [
+        Math.max(0, Math.min(255, Math.round(Number(m[1])))),
+        Math.max(0, Math.min(255, Math.round(Number(m[2])))),
+        Math.max(0, Math.min(255, Math.round(Number(m[3])))),
+      ];
+    }
+    return fallback;
+  }
+
+  private getStainShapeParams(
+    stain: GameWorld['stains'][number],
+    effSurface: string
+  ): { rx: number; ry: number; rough: number; filmAngle: number; grow: number } {
+    const grow = stain.filmCap ? Math.min(1, stain.radius / stain.filmCap) : 0;
+    let viscRoughScale = 0.55;
+    let viscElongCap = 0.8;
+    let baseAspect = 0.88;
+    switch (stain.type) {
+      case 'juice_sauce':
+      case 'blood':
+        viscRoughScale = 0.14; viscElongCap = 0.22; baseAspect = 0.94; break;
+      case 'oil':
+      case 'culinary_oil':
+        viscRoughScale = 0.18; viscElongCap = 0.30; baseAspect = 0.92; break;
+      case 'brake_fluid':
+      case 'milk':
+      case 'detergent':
+        viscRoughScale = 0.30; viscElongCap = 0.45; baseAspect = 0.90; break;
+      case 'coolant':
+      case 'diesel':
+      case 'sewage':
+        viscRoughScale = 0.36; viscElongCap = 0.55; baseAspect = 0.89; break;
+      case 'wine':
+      case 'beer':
+      case 'coffee_tea':
+        viscRoughScale = 0.48; viscElongCap = 0.65; baseAspect = 0.87; break;
+      case 'water':
+      case 'washer_fluid':
+        viscRoughScale = 0.58; viscElongCap = 0.78; baseAspect = 0.86; break;
+      case 'fuel':
+      case 'alcohol':
+        viscRoughScale = 0.78; viscElongCap = 0.95; baseAspect = 0.84; break;
+    }
+    if (effSurface === 'ice') {
+      viscRoughScale *= 0.45;
+      viscElongCap *= 0.65;
+    } else if (effSurface === 'gravel_road') {
+      viscRoughScale = Math.min(1.0, viscRoughScale * 1.35 + 0.18);
+    } else if (effSurface === 'snow') {
+      viscRoughScale *= 0.65;
+    } else if (effSurface === 'concrete') {
+      viscElongCap = Math.min(1.15, viscElongCap * 1.15);
+    }
+    const rawElong = Math.min(viscElongCap, stain.spreadElong ?? 0.45);
+    const stretch = 1 + rawElong * 0.65 * Math.max(0.25, grow);
+    const rOut = Math.max(0.1, stain.radius);
+    const rx = rOut * Math.sqrt(stretch);
+    const ry = rOut * baseAspect / Math.sqrt(stretch);
+    const rough = Math.max(0.05, viscRoughScale * (0.35 + 0.65 * grow));
+    const filmAngle = (grow > 0.02 || rawElong > 0.2) ? (stain.spreadAngle ?? 0) : 0;
+    return { rx, ry, rough, filmAngle, grow };
+  }
+
   private drawOrganicBlob(ctx: CanvasRenderingContext2D, rx: number, ry: number, seed: number, roughness: number = 0) {
     ctx.beginPath();
-    // roughness > 0 adds finer harmonics so spread films get ragged, fingered edges
-    const numPoints = roughness > 0 ? 28 : 16;
+    // Smooth natural puddle lobes; roughness > 0 adds gentle organic edge irregularity without spiky star petals
+    const numPoints = roughness > 0.25 ? 28 : 20;
     for (let i = 0; i <= numPoints; i++) {
       const angle = (i / numPoints) * Math.PI * 2;
-      const wave1 = Math.sin(angle * 3 + seed * 10) * 0.15;
-      const wave2 = Math.cos(angle * 5 + seed * 17) * 0.08;
-      const wave3 = roughness > 0 ? Math.sin(angle * 7 + seed * 23) * 0.2 * roughness : 0;
-      const wave4 = roughness > 0 ? Math.cos(angle * 11 + seed * 29) * 0.12 * roughness : 0;
+      const wave1 = Math.sin(angle * 2 + seed * 10) * 0.08;
+      const wave2 = Math.cos(angle * 3 + seed * 17) * 0.06;
+      const wave3 = roughness > 0 ? Math.sin(angle * 5 + seed * 23) * 0.075 * roughness : 0;
+      const wave4 = roughness > 0 ? Math.cos(angle * 8 + seed * 29) * 0.045 * roughness : 0;
       const rScale = 1 + wave1 + wave2 + wave3 + wave4;
       const x = Math.cos(angle) * rx * rScale;
       const y = Math.sin(angle) * ry * rScale;
@@ -4658,117 +4754,220 @@ export class GameRenderer {
   }
 
   // --- FLUID STAINS (OIL, COOLANT, FUEL ON ROAD SURFACE) ---
-  private renderStains(stains: GameWorld['stains'], minX: number, minY: number, maxX: number, maxY: number, isFreezing: boolean = false) {
+  private renderStains(
+    stains: GameWorld['stains'],
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+    isFreezing: boolean = false,
+    world?: GameWorld
+  ) {
     if (!stains || stains.length === 0) return;
     const ctx = this.ctx;
+    const ww = world ? getEffectiveWeatherWeights(world) : null;
+    const snowCover = ww ? ww.snowCover : (world?.snowCover ?? 0);
+    const surfWet = ww ? ww.surfaceWetness : (world?.surfaceWetness ?? 0);
+    const useGpu = performanceConfig.enableGpuPostFx;
+    const sunState = getCurrentSunShadowState();
+    const dayVis = Math.max(0.26, 1 - (sunState.isNight ? 0.85 : 0) * 0.72);
 
     // Newest stains are appended last; keep only the newest `stainsLimit`
     const stainStart = Math.max(0, stains.length - performanceConfig.stainsLimit);
     for (let si = stainStart; si < stains.length; si++) {
       const stain = stains[si];
-      // Spread progress 0..1 (films only): drives stretch, edge roughness and thinning
-      const grow = stain.filmCap ? Math.min(1, stain.radius / stain.filmCap) : 0;
-      const stretch = 1 + (stain.spreadElong ?? 0.6) * 0.8 * grow;
-      const pad = 30 + stain.radius * 0.8 * grow;
+      const pad = 34 + stain.radius * 1.1;
       if (stain.x < minX - pad || stain.x > maxX + pad || stain.y < minY - pad || stain.y > maxY + pad) continue;
-      // A spread film is thinner: the same fluid covers more ground, so it gets fainter as it grows
-      // Thin film: the wider it spreads, the more transparent it gets (real films are sub-micron thick).
-      // Film colours are softened so they read as a sheen on asphalt, not as neon paint.
-      const thin = stain.radius > 3 ? Math.max(0.5, Math.sqrt(3 / stain.radius)) : 1;
+
+      const isLiquid = stain.type !== 'sand' && stain.type !== 'soil' && stain.type !== 'snow_footprint';
+      if (isLiquid && !stain.surfaceType && world) {
+        stain.surfaceType = getSurfaceTypeAt(world, stain.x, stain.y).type;
+      }
+      const baseSurface = stain.surfaceType || 'asphalt';
+      const isOnIce = baseSurface === 'ice' || (isFreezing && stain.type === 'water');
+      const isOnSnow = isLiquid && !isOnIce && baseSurface !== 'water' && snowCover > 0.35;
+      const effSurface = isOnSnow ? 'snow' : baseSurface;
+      const isWetPavement = surfWet > 0.20 && (baseSurface === 'asphalt' || baseSurface === 'concrete') && !isOnSnow;
+
+      // Check overlapping water puddle/stain (used to gate gasoline/diesel iridescence)
+      let onWaterPool = false;
+      if (isLiquid && (stain.type === 'fuel' || stain.type === 'diesel') && world) {
+        if (world.puddles && world.puddles.length > 0) {
+          for (let pi = 0; pi < world.puddles.length; pi++) {
+            const p = world.puddles[pi];
+            const reach = Math.max(p.radiusX, p.radiusY) + stain.radius;
+            const dx = stain.x - p.x;
+            const dy = stain.y - p.y;
+            if (dx * dx + dy * dy < reach * reach) { onWaterPool = true; break; }
+          }
+        }
+        if (!onWaterPool) {
+          for (let wi = stainStart; wi < stains.length; wi++) {
+            const other = stains[wi];
+            if (other.type !== 'water') continue;
+            const dx = stain.x - other.x;
+            const dy = stain.y - other.y;
+            const reach = stain.radius + other.radius;
+            if (dx * dx + dy * dy < reach * reach) { onWaterPool = true; break; }
+          }
+        }
+      }
+      const showFuelRainbow = isWetPavement || onWaterPool;
+
+      const { rx, ry, rough, filmAngle } = this.getStainShapeParams(stain, effSurface);
+      const isOilyOrThick = stain.type === 'oil' || stain.type === 'diesel' || stain.type === 'culinary_oil' || stain.type === 'blood' || stain.type === 'juice_sauce';
+
+      // Surface-dependent opacity / absorption
+      let surfAlphaMult = 1.0;
+      if (isLiquid) {
+        if (effSurface === 'grass') surfAlphaMult = isOilyOrThick ? 0.62 : 0.44;
+        else if (effSurface === 'gravel_road') surfAlphaMult = isOilyOrThick ? 0.68 : 0.52;
+        else if (effSurface === 'dirt_road') surfAlphaMult = isOilyOrThick ? 0.72 : 0.54;
+        else if (effSurface === 'sand') surfAlphaMult = isOilyOrThick ? 0.66 : 0.46;
+        else if (effSurface === 'mud') surfAlphaMult = isOilyOrThick ? 0.80 : 0.45;
+        else if (effSurface === 'snow') surfAlphaMult = 0.88;
+        else if (effSurface === 'concrete') surfAlphaMult = 0.94;
+      }
+
+      const thin = stain.radius > 3 ? Math.max(0.55, Math.sqrt(3.2 / stain.radius)) : 1;
       const baseAlpha = typeof stain.alpha === 'number' && isFinite(stain.alpha) ? Math.max(0, Math.min(1, stain.alpha)) : 0.85;
-      const stainAlpha = baseAlpha * thin;
+      const stainAlpha = Math.min(0.95, baseAlpha * thin * surfAlphaMult);
       if (stainAlpha <= 0.01) continue;
+
+      const age01 = Math.max(0, Math.min(1, stain.life / Math.max(1, stain.maxLife)));
+      const seed = (stain as any)._matSeed ?? ((stain as any)._matSeed = hashString(stain.id));
 
       ctx.save();
       ctx.translate(stain.x, stain.y);
-      const filmAngle = grow > 0.02 ? (stain.spreadAngle ?? 0) : 0;
       if (filmAngle !== 0) ctx.rotate(filmAngle);
 
-      // Area-preserving stretch along the film direction
-      const rough = grow * 0.9;
-      const rOut = Math.max(0.1, stain.radius);
-      const rx = rOut * Math.sqrt(stretch);
-      const ry = rOut * 0.85 / Math.sqrt(stretch);
-      const seed = hashString(stain.id);
+      // Surface base preparation: soak halo on porous soil/sand/concrete, melt crater (проталина) on snow
+      if (isLiquid) {
+        if (effSurface === 'snow') {
+          // Recessed wet slush melt halo around spilled liquid on snow so bright/pale liquids never vanish
+          const meltR = rx * 1.18;
+          const meltGrad = safeRadialGradient(ctx, 0, 0, rx * 0.25, 0, 0, meltR);
+          meltGrad.addColorStop(0, `rgba(92, 114, 138, ${Math.min(0.62, baseAlpha * 0.54)})`);
+          meltGrad.addColorStop(0.68, `rgba(128, 152, 178, ${Math.min(0.42, baseAlpha * 0.34)})`);
+          meltGrad.addColorStop(1, `rgba(176, 198, 220, 0)`);
+          ctx.fillStyle = meltGrad;
+          this.drawOrganicBlob(ctx, meltR, ry * 1.18, seed, rough * 0.7);
+          ctx.fill();
+        } else if (effSurface === 'sand' || effSurface === 'dirt_road') {
+          // Wide damp darkened capillary absorption zone in porous soil/sand
+          const soakRx = rx * 1.24;
+          const soakRy = ry * 1.24;
+          const soakGrad = safeRadialGradient(ctx, 0, 0, rx * 0.15, 0, 0, soakRx);
+          soakGrad.addColorStop(0, `rgba(28, 18, 10, ${Math.min(0.55, baseAlpha * 0.48)})`);
+          soakGrad.addColorStop(0.70, `rgba(38, 24, 12, ${Math.min(0.36, baseAlpha * 0.30)})`);
+          soakGrad.addColorStop(1, `rgba(38, 24, 12, 0)`);
+          ctx.fillStyle = soakGrad;
+          this.drawOrganicBlob(ctx, soakRx, soakRy, seed, rough * 0.9);
+          ctx.fill();
+        } else if (effSurface === 'concrete') {
+          // Subtle pale-dark pore halo on concrete slabs
+          const haloGrad = safeRadialGradient(ctx, 0, 0, rx * 0.55, 0, 0, rx * 1.14);
+          haloGrad.addColorStop(0, `rgba(24, 30, 38, ${baseAlpha * 0.18})`);
+          haloGrad.addColorStop(1, `rgba(24, 30, 38, 0)`);
+          ctx.fillStyle = haloGrad;
+          this.drawOrganicBlob(ctx, rx * 1.14, ry * 1.14, seed, rough);
+          ctx.fill();
+        } else if (isWetPavement) {
+          // Soft wet diffusion edge when spilling onto already wet asphalt/concrete
+          const featherGrad = safeRadialGradient(ctx, 0, 0, rx * 0.5, 0, 0, rx * 1.16);
+          featherGrad.addColorStop(0, `rgba(14, 20, 28, ${baseAlpha * 0.16})`);
+          featherGrad.addColorStop(1, `rgba(14, 20, 28, 0)`);
+          ctx.fillStyle = featherGrad;
+          this.drawOrganicBlob(ctx, rx * 1.16, ry * 1.16, seed, rough);
+          ctx.fill();
+        }
+      }
 
       if (stain.type === 'oil') {
         // Viscous dark petroleum hydrocarbon pool with warm bronze-amber outer meniscus rim
-        const grad = safeRadialGradient(ctx, -rx * 0.12, -ry * 0.12, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(8, 10, 14, ${Math.min(0.96, stainAlpha * 0.94)})`); // Dense pitch-black core
-        grad.addColorStop(0.58, `rgba(16, 18, 22, ${stainAlpha * 0.85})`);
-        grad.addColorStop(0.84, `rgba(48, 34, 18, ${stainAlpha * 0.62})`); // Warm espresso-amber meniscus
-        grad.addColorStop(0.95, `rgba(78, 56, 30, ${stainAlpha * 0.30})`);
-        grad.addColorStop(1, `rgba(78, 56, 30, 0)`);
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(8, 10, 14, ${Math.min(0.95, stainAlpha * 0.92)})`);
+        grad.addColorStop(0.60, `rgba(16, 18, 22, ${stainAlpha * 0.84})`);
+        grad.addColorStop(0.84, `rgba(54, 38, 18, ${stainAlpha * 0.58})`);
+        grad.addColorStop(0.95, `rgba(86, 62, 30, ${stainAlpha * 0.26})`);
+        grad.addColorStop(1, `rgba(86, 62, 30, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
 
       } else if (stain.type === 'coolant') {
-        // Ethylene glycol coolant / antifreeze pool with translucent emerald-chartreuse dye depth
-        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(16, 142, 78, ${stainAlpha * 0.78})`);
-        grad.addColorStop(0.55, `rgba(28, 168, 92, ${stainAlpha * 0.64})`);
-        grad.addColorStop(0.86, `rgba(74, 194, 112, ${stainAlpha * 0.38})`);
-        grad.addColorStop(0.96, `rgba(40, 88, 56, ${stainAlpha * 0.18})`);
-        grad.addColorStop(1, `rgba(40, 88, 56, 0)`);
+        // Use the liquid's real color (G12+ defaults to magenta-pink '#ec4899', matching the canister)
+        const [cr, cg, cb] = this.parseHexRgb(stain.color, [236, 72, 153]);
+        const dr = Math.round(cr * 0.52);
+        const dg = Math.round(cg * 0.42);
+        const db = Math.round(cb * 0.50);
+        const lr = Math.min(255, Math.round(cr * 1.08));
+        const lg = Math.min(255, Math.round(cg * 1.05));
+        const lb = Math.min(255, Math.round(cb * 1.06));
+        const grad = safeRadialGradient(ctx, -rx * 0.08, -ry * 0.08, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(${dr}, ${dg}, ${db}, ${Math.min(0.86, stainAlpha * 0.80)})`);
+        grad.addColorStop(0.55, `rgba(${cr}, ${cg}, ${cb}, ${stainAlpha * 0.68})`);
+        grad.addColorStop(0.86, `rgba(${lr}, ${lg}, ${lb}, ${stainAlpha * 0.42})`);
+        grad.addColorStop(1, `rgba(${dr}, ${dg}, ${db}, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
 
       } else if (stain.type === 'fuel') {
-        // Volatile hydrocarbon fuel film (gasoline / diesel): dark wetted substrate + subtle iridescent rim
-        const grad = safeRadialGradient(ctx, -rx * 0.12, -ry * 0.12, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(14, 20, 32, ${stainAlpha * 0.62})`);
-        grad.addColorStop(0.52, `rgba(24, 34, 48, ${stainAlpha * 0.52})`);
-        grad.addColorStop(0.78, `rgba(68, 54, 72, ${stainAlpha * 0.38})`);
-        grad.addColorStop(0.92, `rgba(62, 84, 96, ${stainAlpha * 0.24})`);
-        grad.addColorStop(1, `rgba(62, 84, 96, 0)`);
-
+        // Almost colorless volatile hydrocarbon film; rainbow iridescence ONLY on wet asphalt or water
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        if (isOnSnow) {
+          grad.addColorStop(0, `rgba(92, 106, 122, ${stainAlpha * 0.50})`);
+          grad.addColorStop(0.65, `rgba(118, 134, 152, ${stainAlpha * 0.34})`);
+          grad.addColorStop(1, `rgba(118, 134, 152, 0)`);
+        } else {
+          grad.addColorStop(0, `rgba(16, 22, 30, ${stainAlpha * 0.54})`);
+          grad.addColorStop(0.62, `rgba(26, 34, 44, ${stainAlpha * 0.40})`);
+          grad.addColorStop(0.88, `rgba(42, 50, 58, ${stainAlpha * 0.24})`);
+          grad.addColorStop(1, `rgba(42, 50, 58, 0)`);
+        }
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
 
+        if (showFuelRainbow && !useGpu) {
+          const irid = safeRadialGradient(ctx, rx * 0.16, -ry * 0.12, rx * 0.08, 0, 0, rx * 0.94);
+          irid.addColorStop(0, `rgba(56, 189, 248, ${stainAlpha * 0.22})`);
+          irid.addColorStop(0.45, `rgba(168, 85, 247, ${stainAlpha * 0.20})`);
+          irid.addColorStop(0.75, `rgba(52, 211, 153, ${stainAlpha * 0.16})`);
+          irid.addColorStop(1, `rgba(52, 211, 153, 0)`);
+          ctx.fillStyle = irid;
+          this.drawOrganicBlob(ctx, rx * 0.92, ry * 0.92, seed, rough);
+          ctx.fill();
+        }
+
       } else if (stain.type === 'sand') {
         // --- Volumetric sand cone slope gradient oriented toward current sun direction ---
-        const sunState = getCurrentSunShadowState();
         const peakX = sunState.sunDirX * rx * 0.18;
         const peakY = sunState.sunDirY * ry * 0.18;
         const mainGrad = safeRadialGradient(ctx, peakX, peakY, 2, peakX, peakY, rx * 1.1);
         
-        // Dark steep shadow side, mid-tones, lit golden peak
-        mainGrad.addColorStop(0, `rgba(254, 240, 138, ${stainAlpha * 1.0})`); // Lit peak tip (bright silica yellow)
-        mainGrad.addColorStop(0.15, `rgba(234, 179, 8, ${stainAlpha * 0.95})`); // Golden warm peak slope
-        mainGrad.addColorStop(0.4, `rgba(217, 119, 6, ${stainAlpha * 0.92})`);  // Warm amber mid-slope
-        mainGrad.addColorStop(0.7, `rgba(146, 64, 14, ${stainAlpha * 0.88})`);  // Darker base slope shadow
-        mainGrad.addColorStop(0.9, `rgba(120, 53, 4, ${stainAlpha * 0.55})`);  // Thin dust scattering border
+        mainGrad.addColorStop(0, `rgba(254, 240, 138, ${stainAlpha * 1.0})`);
+        mainGrad.addColorStop(0.15, `rgba(234, 179, 8, ${stainAlpha * 0.95})`);
+        mainGrad.addColorStop(0.4, `rgba(217, 119, 6, ${stainAlpha * 0.92})`);
+        mainGrad.addColorStop(0.7, `rgba(146, 64, 14, ${stainAlpha * 0.88})`);
+        mainGrad.addColorStop(0.9, `rgba(120, 53, 4, ${stainAlpha * 0.55})`);
         mainGrad.addColorStop(1, `rgba(120, 53, 4, 0)`);
 
         ctx.fillStyle = mainGrad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
 
-        // --- 3. Steepness height ridges (concentric bevel circles to define depth) ---
         ctx.strokeStyle = `rgba(146, 64, 14, ${stainAlpha * 0.35})`;
         ctx.lineWidth = 1.5;
         for (const rFactor of [0.35, 0.65]) {
           ctx.beginPath();
-          // Offset concentric rings toward the top-left peak
-          safeEllipse(
-            ctx, 
-            peakX * (1 - rFactor), 
-            peakY * (1 - rFactor), 
-            rx * rFactor, 
-            ry * rFactor, 
-            0, 
-            0, 
-            Math.PI * 2
-          );
+          safeEllipse(ctx, peakX * (1 - rFactor), peakY * (1 - rFactor), rx * rFactor, ry * rFactor, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
 
-        // --- 4. Light-side highlight on peak (top-left glint of sand mound) ---
         const peakGrad = safeRadialGradient(ctx, peakX, peakY, 0, peakX, peakY, rx * 0.4);
         peakGrad.addColorStop(0, `rgba(255, 255, 255, ${stainAlpha * 0.6})`);
         peakGrad.addColorStop(0.5, `rgba(254, 240, 138, ${stainAlpha * 0.3})`);
@@ -4778,37 +4977,22 @@ export class GameRenderer {
         safeEllipse(ctx, peakX, peakY, rx * 0.35, ry * 0.35, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // --- 5. Volumetric grain rendering (heavy grain scattering for physical texture) ---
-        // Drawing grains with height-based perspective (dense at the center/top, scattered at the edges)
         for (let s = 0; s < 45; s++) {
           const randAngle = (s * 2.39996) + seed;
-          // Distribute grains with a bias toward the peak using square root
           const progress = Math.pow(Math.sin(s * 7.9 + seed) * 0.5 + 0.5, 1.5);
           const rDist = progress * rx * 0.9;
-          
-          // Shift grain coordinate to align with peak coordinates
           const gx = Math.cos(randAngle) * rDist + (peakX * (1 - progress));
           const gy = Math.sin(randAngle) * rDist + (peakY * (1 - progress));
-          
-          // Choose colors depending on light angle: light grains on left-top, dark grains on shadow side
-          let color = `rgba(254, 240, 138, ${stainAlpha * 0.85})`; // mid yellow
           const leftTopBias = gx < 0 && gy < 0;
-          
-          if (leftTopBias) {
-            // Bright white or bright yellow grains reflecting direct light
-            color = Math.random() > 0.5 ? `rgba(255, 255, 255, ${stainAlpha * 0.9})` : `rgba(254, 243, 199, ${stainAlpha * 0.9})`;
-          } else {
-            // Dark brown/amber shade grains
-            color = Math.random() > 0.5 ? `rgba(180, 83, 9, ${stainAlpha * 0.75})` : `rgba(120, 53, 4, ${stainAlpha * 0.8})`;
-          }
-          
-          const grainSize = Math.random() > 0.65 ? 1.5 : 1.0;
+          const color = leftTopBias
+            ? (s % 2 === 0 ? `rgba(255, 255, 255, ${stainAlpha * 0.9})` : `rgba(254, 243, 199, ${stainAlpha * 0.9})`)
+            : (s % 2 === 0 ? `rgba(180, 83, 9, ${stainAlpha * 0.75})` : `rgba(120, 53, 4, ${stainAlpha * 0.8})`);
+          const grainSize = s % 3 === 0 ? 1.5 : 1.0;
           ctx.fillStyle = color;
           ctx.fillRect(gx - grainSize / 2, gy - grainSize / 2, grainSize, grainSize);
         }
 
       } else if (stain.type === 'soil') {
-        // Volumetric 3D mound of excavated soil / dark loam
         const peakX = -rx * 0.25;
         const peakY = -ry * 0.25;
         const soilGrad = safeRadialGradient(ctx, peakX, peakY, rx * 0.05, 0, 0, rx);
@@ -4847,19 +5031,17 @@ export class GameRenderer {
 
       } else if (stain.type === 'water') {
         if (isFreezing) {
-          // Frozen glaze ice spot / rime crust (наледь на асфальте)
           const grad = safeRadialGradient(ctx, -rx * 0.1, -ry * 0.1, 0, 0, 0, rx);
-          grad.addColorStop(0, `rgba(219, 234, 254, ${stainAlpha * 0.70})`); // Pale milky cyan ice
-          grad.addColorStop(0.5, `rgba(186, 230, 253, ${stainAlpha * 0.50})`); // Crystalline rime
-          grad.addColorStop(0.85, `rgba(148, 163, 184, ${stainAlpha * 0.35})`); // Dark frozen rim
-          grad.addColorStop(1, `rgba(224, 242, 254, 0)`);
+          grad.addColorStop(0, `rgba(210, 228, 248, ${stainAlpha * 0.66})`);
+          grad.addColorStop(0.55, `rgba(176, 214, 242, ${stainAlpha * 0.46})`);
+          grad.addColorStop(0.86, `rgba(128, 152, 178, ${stainAlpha * 0.34})`);
+          grad.addColorStop(1, `rgba(200, 225, 245, 0)`);
 
           ctx.fillStyle = grad;
-          this.drawOrganicBlob(ctx, rx, ry, seed, rough);
+          this.drawOrganicBlob(ctx, rx, ry, seed, rough * 0.5);
           ctx.fill();
 
-          // Crystalline micro-fracture
-          ctx.strokeStyle = `rgba(255, 255, 255, ${stainAlpha * 0.75})`;
+          ctx.strokeStyle = `rgba(248, 252, 255, ${stainAlpha * 0.65})`;
           ctx.lineWidth = 0.8;
           ctx.beginPath();
           ctx.moveTo(-rx * 0.3, -ry * 0.1);
@@ -4867,164 +5049,217 @@ export class GameRenderer {
           ctx.lineTo(rx * 0.35, ry * 0.2);
           ctx.stroke();
 
-          // Glaze specular reflection
-          ctx.fillStyle = `rgba(255, 255, 255, ${stainAlpha * 0.75})`;
+          ctx.fillStyle = `rgba(255, 255, 255, ${stainAlpha * 0.55})`;
           ctx.beginPath();
-          safeEllipse(ctx, -rx * 0.2, -ry * 0.18, rx * 0.3, ry * 0.1, -0.2, 0, Math.PI * 2);
+          safeEllipse(ctx, -rx * 0.2, -ry * 0.18, rx * 0.26, ry * 0.08, -0.2, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Physically grounded clear rainwater: dark wet-asphalt absorption + muted slate sky tone
-          const sunState = getCurrentSunShadowState();
-          const dayVis = Math.max(0.24, 1 - (sunState.isNight ? 0.85 : 0) * 0.72);
+          // Clear water: dark wet absorption + cool slate sky reflection tint (readable even without shaders!)
           ctx.save();
           ctx.scale(Math.max(0.5, rx), Math.max(0.5, ry));
           const grad = safeRadialGradient(ctx, -0.06 * sunState.sunDirX, -0.06 * sunState.sunDirY, 0, 0, 0, 1);
-          grad.addColorStop(0, `rgba(${Math.round(18 * dayVis)}, ${Math.round(28 * dayVis)}, ${Math.round(38 * dayVis)}, ${stainAlpha * 0.38})`);
-          grad.addColorStop(0.65, `rgba(${Math.round(14 * dayVis)}, ${Math.round(22 * dayVis)}, ${Math.round(30 * dayVis)}, ${stainAlpha * 0.42})`);
-          grad.addColorStop(0.88, `rgba(10, 14, 20, ${stainAlpha * 0.44})`);
-          grad.addColorStop(1, `rgba(10, 14, 20, 0)`);
-
+          if (isOnSnow) {
+            grad.addColorStop(0, `rgba(112, 138, 168, ${stainAlpha * 0.52})`);
+            grad.addColorStop(0.70, `rgba(88, 114, 144, ${stainAlpha * 0.44})`);
+            grad.addColorStop(1, `rgba(88, 114, 144, 0)`);
+          } else {
+            grad.addColorStop(0, `rgba(${Math.round(52 * dayVis)}, ${Math.round(78 * dayVis)}, ${Math.round(104 * dayVis)}, ${stainAlpha * 0.46})`);
+            grad.addColorStop(0.62, `rgba(${Math.round(24 * dayVis)}, ${Math.round(38 * dayVis)}, ${Math.round(52 * dayVis)}, ${stainAlpha * 0.48})`);
+            grad.addColorStop(0.88, `rgba(12, 16, 22, ${stainAlpha * 0.50})`);
+            grad.addColorStop(1, `rgba(12, 16, 22, 0)`);
+          }
           ctx.fillStyle = grad;
           this.drawOrganicBlob(ctx, 1, 1, seed, rough);
           ctx.fill();
           ctx.restore();
+          // Crisp thin sky-glint edge when shaders are off so water is clearly visible
+          if (!useGpu && dayVis > 0.2) {
+            ctx.strokeStyle = `rgba(198, 224, 246, ${(stainAlpha * 0.34 * dayVis).toFixed(3)})`;
+            ctx.lineWidth = 0.9;
+            ctx.beginPath();
+            safeEllipse(ctx, -rx * 0.14, -ry * 0.14, rx * 0.52, ry * 0.22, -0.3, Math.PI * 0.95, Math.PI * 1.85);
+            ctx.stroke();
+          }
         }
       } else if (stain.type === 'diesel') {
-        // Heavy straw-amber-olive distillate puddle with broad oily halo
-        const grad = safeRadialGradient(ctx, -rx * 0.12, -ry * 0.12, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(62, 52, 18, ${Math.min(0.88, stainAlpha * 0.82)})`);
-        grad.addColorStop(0.55, `rgba(112, 86, 22, ${stainAlpha * 0.68})`);
-        grad.addColorStop(0.84, `rgba(146, 114, 34, ${stainAlpha * 0.44})`);
-        grad.addColorStop(0.95, `rgba(98, 92, 56, ${stainAlpha * 0.24})`);
-        grad.addColorStop(1, `rgba(98, 92, 56, 0)`);
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(74, 62, 20, ${Math.min(0.86, stainAlpha * 0.78)})`);
+        grad.addColorStop(0.55, `rgba(128, 98, 28, ${stainAlpha * 0.62})`);
+        grad.addColorStop(0.84, `rgba(162, 128, 42, ${stainAlpha * 0.38})`);
+        grad.addColorStop(1, `rgba(104, 96, 54, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
 
+        if (showFuelRainbow && !useGpu) {
+          const irid = safeRadialGradient(ctx, rx * 0.12, -ry * 0.1, rx * 0.1, 0, 0, rx * 0.9);
+          irid.addColorStop(0, `rgba(192, 132, 252, ${stainAlpha * 0.18})`);
+          irid.addColorStop(0.5, `rgba(56, 189, 248, ${stainAlpha * 0.16})`);
+          irid.addColorStop(1, `rgba(250, 204, 21, 0)`);
+          ctx.fillStyle = irid;
+          this.drawOrganicBlob(ctx, rx * 0.88, ry * 0.88, seed, rough);
+          ctx.fill();
+        }
+
       } else if (stain.type === 'culinary_oil') {
-        // Translucent golden-amber triglyceride lens with bright amber rim
-        const grad = safeRadialGradient(ctx, -rx * 0.14, -ry * 0.14, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(217, 152, 22, ${stainAlpha * 0.56})`);
-        grad.addColorStop(0.58, `rgba(234, 179, 32, ${stainAlpha * 0.46})`);
-        grad.addColorStop(0.86, `rgba(250, 204, 72, ${stainAlpha * 0.34})`);
-        grad.addColorStop(1, `rgba(250, 204, 72, 0)`);
+        // Translucent golden-amber oil (soft natural edge, no thick plastic rim)
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(196, 138, 18, ${stainAlpha * (isOnSnow ? 0.68 : 0.48)})`);
+        grad.addColorStop(0.62, `rgba(218, 166, 28, ${stainAlpha * (isOnSnow ? 0.56 : 0.38)})`);
+        grad.addColorStop(0.90, `rgba(232, 190, 64, ${stainAlpha * 0.22})`);
+        grad.addColorStop(1, `rgba(232, 190, 64, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
 
       } else if (stain.type === 'alcohol') {
-        // Ultra-low-tension volatile spirit film: clear wet darkening + cool outer halo
         const grad = safeRadialGradient(ctx, -rx * 0.08, -ry * 0.08, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(20, 30, 44, ${stainAlpha * 0.32})`);
-        grad.addColorStop(0.68, `rgba(28, 42, 58, ${stainAlpha * 0.26})`);
-        grad.addColorStop(0.92, `rgba(148, 178, 204, ${stainAlpha * 0.18})`);
-        grad.addColorStop(1, `rgba(148, 178, 204, 0)`);
-
+        if (isOnSnow) {
+          grad.addColorStop(0, `rgba(124, 146, 170, ${stainAlpha * 0.44})`);
+          grad.addColorStop(0.72, `rgba(148, 170, 194, ${stainAlpha * 0.26})`);
+          grad.addColorStop(1, `rgba(148, 170, 194, 0)`);
+        } else {
+          grad.addColorStop(0, `rgba(22, 32, 46, ${stainAlpha * 0.36})`);
+          grad.addColorStop(0.68, `rgba(34, 48, 66, ${stainAlpha * 0.28})`);
+          grad.addColorStop(0.92, `rgba(148, 182, 210, ${stainAlpha * 0.20})`);
+          grad.addColorStop(1, `rgba(148, 182, 210, 0)`);
+        }
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
+        if (!useGpu && dayVis > 0.2) {
+          ctx.fillStyle = `rgba(235, 246, 255, ${(stainAlpha * 0.42 * dayVis).toFixed(3)})`;
+          ctx.beginPath();
+          safeEllipse(ctx, -rx * 0.22, -ry * 0.18, rx * 0.24, ry * 0.07, -0.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
       } else if (stain.type === 'wine') {
-        // Deep ruby-garnet grape wine pool with burgundy core & magenta edge
-        const grad = safeRadialGradient(ctx, -rx * 0.12, -ry * 0.12, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(68, 8, 26, ${Math.min(0.90, stainAlpha * 0.86)})`);
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(68, 10, 28, ${Math.min(0.90, stainAlpha * 0.84)})`);
         grad.addColorStop(0.58, `rgba(116, 18, 46, ${stainAlpha * 0.72})`);
-        grad.addColorStop(0.86, `rgba(148, 32, 64, ${stainAlpha * 0.46})`);
-        grad.addColorStop(1, `rgba(110, 20, 44, 0)`);
+        grad.addColorStop(0.84, `rgba(136, 26, 56, ${stainAlpha * (0.48 + age01 * 0.20)})`);
+        grad.addColorStop(1, `rgba(96, 18, 40, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
+        // Tannin drying ring strengthens as wine ages
+        if (age01 > 0.18) {
+          ctx.strokeStyle = `rgba(74, 12, 30, ${(stainAlpha * Math.min(0.58, age01 * 0.72)).toFixed(3)})`;
+          ctx.lineWidth = 1.2;
+          this.drawOrganicBlob(ctx, rx * 0.90, ry * 0.90, seed, rough);
+          ctx.stroke();
+        }
 
       } else if (stain.type === 'beer') {
-        // Sparkling translucent amber-gold beer / kvas with micro-foam collar
-        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(168, 102, 16, ${stainAlpha * 0.64})`);
-        grad.addColorStop(0.62, `rgba(208, 140, 24, ${stainAlpha * 0.54})`);
-        grad.addColorStop(0.88, `rgba(244, 212, 128, ${stainAlpha * 0.42})`);
-        grad.addColorStop(0.96, `rgba(254, 249, 224, ${stainAlpha * 0.34})`);
-        grad.addColorStop(1, `rgba(254, 249, 224, 0)`);
+        const grad = safeRadialGradient(ctx, -rx * 0.08, -ry * 0.08, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(168, 104, 16, ${stainAlpha * 0.60})`);
+        grad.addColorStop(0.62, `rgba(206, 138, 26, ${stainAlpha * 0.48})`);
+        grad.addColorStop(0.88, `rgba(226, 184, 96, ${stainAlpha * 0.34})`);
+        grad.addColorStop(1, `rgba(226, 184, 96, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
+        // Foam collar settles over the first minutes
+        const foamFade = Math.max(0, 1 - age01 * 2.2);
+        if (foamFade > 0.08) {
+          ctx.strokeStyle = `rgba(246, 240, 214, ${(stainAlpha * 0.46 * foamFade).toFixed(3)})`;
+          ctx.lineWidth = 1.4;
+          this.drawOrganicBlob(ctx, rx * 0.88, ry * 0.88, seed, rough);
+          ctx.stroke();
+        }
 
       } else if (stain.type === 'juice_sauce') {
-        // Dense crimson-orange fruit juice / puree / jam / sauce pool
-        const grad = safeRadialGradient(ctx, -rx * 0.12, -ry * 0.12, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(154, 28, 18, ${Math.min(0.92, stainAlpha * 0.88)})`);
-        grad.addColorStop(0.58, `rgba(204, 48, 24, ${stainAlpha * 0.76})`);
-        grad.addColorStop(0.86, `rgba(224, 78, 36, ${stainAlpha * 0.48})`);
-        grad.addColorStop(1, `rgba(180, 40, 20, 0)`);
+        // Thick rounded sauce/puree mound with crisp glossy core
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(148, 24, 16, ${Math.min(0.94, stainAlpha * 0.92)})`);
+        grad.addColorStop(0.62, `rgba(196, 44, 22, ${stainAlpha * 0.84})`);
+        grad.addColorStop(0.90, `rgba(164, 34, 18, ${stainAlpha * 0.62})`);
+        grad.addColorStop(1, `rgba(128, 26, 14, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
 
       } else if (stain.type === 'brake_fluid') {
-        // DOT-4 polyglycol-ether syrupy warm gold-amber fluid
-        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(164, 120, 18, ${stainAlpha * 0.72})`);
-        grad.addColorStop(0.60, `rgba(206, 160, 28, ${stainAlpha * 0.58})`);
-        grad.addColorStop(0.88, `rgba(240, 200, 68, ${stainAlpha * 0.36})`);
-        grad.addColorStop(1, `rgba(240, 200, 68, 0)`);
+        // Clear pale-amber DOT-4 oil (higher contrast on snow)
+        const grad = safeRadialGradient(ctx, -rx * 0.08, -ry * 0.08, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(176, 134, 24, ${stainAlpha * (isOnSnow ? 0.72 : 0.56)})`);
+        grad.addColorStop(0.62, `rgba(212, 168, 42, ${stainAlpha * (isOnSnow ? 0.58 : 0.42)})`);
+        grad.addColorStop(0.90, `rgba(232, 198, 86, ${stainAlpha * 0.24})`);
+        grad.addColorStop(1, `rgba(232, 198, 86, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
 
       } else if (stain.type === 'washer_fluid') {
-        // Non-freezing icy sapphire-cerulean alcohol-surfactant washer fluid
-        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(24, 108, 198, ${stainAlpha * 0.64})`);
-        grad.addColorStop(0.60, `rgba(48, 146, 232, ${stainAlpha * 0.52})`);
-        grad.addColorStop(0.88, `rgba(125, 211, 252, ${stainAlpha * 0.34})`);
-        grad.addColorStop(1, `rgba(125, 211, 252, 0)`);
+        // Watery translucent cool-blue alcohol-surfactant fluid
+        const grad = safeRadialGradient(ctx, -rx * 0.08, -ry * 0.08, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(28, 114, 198, ${stainAlpha * (isOnSnow ? 0.64 : 0.48)})`);
+        grad.addColorStop(0.60, `rgba(54, 148, 224, ${stainAlpha * (isOnSnow ? 0.50 : 0.36)})`);
+        grad.addColorStop(0.88, `rgba(120, 198, 244, ${stainAlpha * 0.22})`);
+        grad.addColorStop(1, `rgba(120, 198, 244, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
 
       } else if (stain.type === 'milk') {
-        // High-albedo opaque white Mie-scattering milk / kefir with bluish whey rim
-        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(248, 250, 252, ${Math.min(0.95, stainAlpha * 0.92)})`);
-        grad.addColorStop(0.62, `rgba(238, 244, 248, ${stainAlpha * 0.84})`);
-        grad.addColorStop(0.86, `rgba(206, 224, 238, ${stainAlpha * 0.54})`);
-        grad.addColorStop(1, `rgba(196, 216, 232, 0)`);
+        // Creamy off-white Mie core (capped to prevent white clipping) with bluish-grey Tyndall whey rim
+        const grad = safeRadialGradient(ctx, -rx * 0.08, -ry * 0.08, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(226, 230, 235, ${Math.min(0.92, stainAlpha * 0.90)})`);
+        grad.addColorStop(0.58, `rgba(204, 214, 226, ${stainAlpha * 0.80})`);
+        grad.addColorStop(0.84, `rgba(148, 174, 198, ${stainAlpha * (isOnSnow ? 0.68 : 0.52)})`);
+        grad.addColorStop(1, `rgba(138, 166, 192, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
 
       } else if (stain.type === 'coffee_tea') {
-        // Rich dark espresso-mahogany / amber-tea translucent beverage puddle
-        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(42, 18, 8, ${Math.min(0.90, stainAlpha * 0.84)})`);
-        grad.addColorStop(0.58, `rgba(88, 42, 16, ${stainAlpha * 0.72})`);
-        grad.addColorStop(0.86, `rgba(144, 78, 28, ${stainAlpha * 0.44})`);
-        grad.addColorStop(1, `rgba(144, 78, 28, 0)`);
+        const grad = safeRadialGradient(ctx, -rx * 0.08, -ry * 0.08, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(48, 22, 10, ${Math.min(0.88, stainAlpha * 0.78)})`);
+        grad.addColorStop(0.56, `rgba(92, 46, 18, ${stainAlpha * 0.62})`);
+        grad.addColorStop(0.82, `rgba(54, 24, 10, ${stainAlpha * (0.52 + age01 * 0.24)})`);
+        grad.addColorStop(1, `rgba(88, 42, 16, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
+        // Characteristic dark capillary coffee-ring effect
+        ctx.strokeStyle = `rgba(38, 16, 6, ${(stainAlpha * (0.36 + age01 * 0.34)).toFixed(3)})`;
+        ctx.lineWidth = 1.2;
+        this.drawOrganicBlob(ctx, rx * 0.90, ry * 0.90, seed, rough);
+        ctx.stroke();
 
       } else if (stain.type === 'detergent') {
-        // Pearlescent cyan-aqua surfactant gel + bright soapy foam collar
-        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(56, 178, 206, ${stainAlpha * 0.68})`);
-        grad.addColorStop(0.62, `rgba(128, 218, 238, ${stainAlpha * 0.58})`);
-        grad.addColorStop(0.88, `rgba(236, 252, 255, ${stainAlpha * 0.48})`);
-        grad.addColorStop(1, `rgba(236, 252, 255, 0)`);
+        const grad = safeRadialGradient(ctx, -rx * 0.08, -ry * 0.08, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(36, 148, 178, ${stainAlpha * (isOnSnow ? 0.72 : 0.58)})`);
+        grad.addColorStop(0.62, `rgba(84, 184, 208, ${stainAlpha * (isOnSnow ? 0.56 : 0.44)})`);
+        grad.addColorStop(0.88, `rgba(218, 242, 248, ${stainAlpha * 0.40})`);
+        grad.addColorStop(1, `rgba(218, 242, 248, 0)`);
 
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
+        if (!useGpu) {
+          ctx.fillStyle = `rgba(240, 250, 255, ${(stainAlpha * 0.62).toFixed(3)})`;
+          const bCount = Math.min(10, Math.max(4, Math.floor(rx * 0.45)));
+          for (let bi = 0; bi < bCount; bi++) {
+            const ang = bi * 2.399 + seed * 3.1;
+            const dist = (0.35 + ((bi * 37) % 10) * 0.05) * rx;
+            ctx.beginPath();
+            ctx.arc(Math.cos(ang) * dist, Math.sin(ang) * dist * 0.85, 0.8 + (bi % 3) * 0.45, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
 
       } else if (stain.type === 'sewage') {
-        // Murky olive-brown sewage & municipal sludge pool with dark organic sediment meniscus
         const grad = safeRadialGradient(ctx, -rx * 0.1, -ry * 0.1, 0, 0, 0, rx);
         grad.addColorStop(0, `rgba(48, 54, 24, ${Math.min(0.92, stainAlpha * 0.88)})`);
         grad.addColorStop(0.58, `rgba(68, 74, 34, ${stainAlpha * 0.78})`);
@@ -5034,36 +5269,50 @@ export class GameRenderer {
         ctx.fillStyle = grad;
         this.drawOrganicBlob(ctx, rx, ry, seed, rough);
         ctx.fill();
+        // Floating organic detritus flecks
+        const fCount = Math.min(12, Math.max(4, Math.floor(rx * 0.5)));
+        for (let fi = 0; fi < fCount; fi++) {
+          const ang = fi * 2.1 + seed * 5.7;
+          const dist = (0.18 + ((fi * 29) % 10) * 0.06) * rx;
+          ctx.fillStyle = fi % 2 === 0
+            ? `rgba(28, 24, 12, ${(stainAlpha * 0.78).toFixed(3)})`
+            : `rgba(116, 108, 76, ${(stainAlpha * 0.55).toFixed(3)})`;
+          ctx.fillRect(Math.cos(ang) * dist, Math.sin(ang) * dist * 0.85, 1.5, 1.1);
+        }
+
       } else if (stain.type === 'snow_footprint') {
-        // Recessed boot impression in snow cover: cool blue-slate shadow cavity + crisp rim
         const fpAngle = stain.spreadAngle ?? 0;
         ctx.save();
         if (filmAngle === 0 && fpAngle !== 0) ctx.rotate(fpAngle);
-        const fLen = Math.max(2.2, rOut * 1.15);
-        const fWid = Math.max(1.2, rOut * 0.52);
-        // Subtle sunlit outer snow ridge displaced by sole
+        const fLen = Math.max(2.2, Math.max(0.1, stain.radius) * 1.15);
+        const fWid = Math.max(1.2, Math.max(0.1, stain.radius) * 0.52);
         ctx.fillStyle = `rgba(248, 250, 252, ${(stainAlpha * 0.55).toFixed(3)})`;
         ctx.beginPath();
         safeEllipse(ctx, 0.4, 0.4, fLen * 1.12, fWid * 1.14, 0, 0, Math.PI * 2);
         ctx.fill();
-        // Compacted sole & heel depression
         ctx.fillStyle = `rgba(122, 146, 174, ${(stainAlpha * 0.62).toFixed(3)})`;
         ctx.beginPath();
         safeEllipse(ctx, fLen * 0.22, 0, fLen * 0.62, fWid * 0.88, 0, 0, Math.PI * 2);
         safeEllipse(ctx, -fLen * 0.46, 0, fLen * 0.36, fWid * 0.72, 0, 0, Math.PI * 2);
         ctx.fill();
-        // Deeper shadow crescent inside boot cavity
         ctx.fillStyle = `rgba(71, 93, 122, ${(stainAlpha * 0.38).toFixed(3)})`;
         ctx.beginPath();
         safeEllipse(ctx, fLen * 0.14, -fWid * 0.16, fLen * 0.44, fWid * 0.52, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+
       } else if (stain.type === 'blood') {
-        // Coagulating dark crimson organic impact stain
-        const grad = safeRadialGradient(ctx, -rx * 0.12, -ry * 0.12, 0, 0, 0, rx);
-        grad.addColorStop(0, `rgba(74, 8, 12, ${Math.min(0.92, stainAlpha * 0.9)})`);
-        grad.addColorStop(0.55, `rgba(115, 16, 22, ${stainAlpha * 0.78})`);
-        grad.addColorStop(0.86, `rgba(64, 10, 14, ${stainAlpha * 0.45})`);
+        // Fresh bright arterial crimson gradually coagulates into dark rusty oxblood
+        const coreR = Math.round(92 - age01 * 34);
+        const coreG = Math.round(10 - age01 * 2);
+        const coreB = Math.round(14 - age01 * 4);
+        const edgeR = Math.round(156 - age01 * 64);
+        const edgeG = Math.round(18 + age01 * 6);
+        const edgeB = Math.round(24 - age01 * 8);
+        const grad = safeRadialGradient(ctx, -rx * 0.10, -ry * 0.10, 0, 0, 0, rx);
+        grad.addColorStop(0, `rgba(${coreR}, ${coreG}, ${coreB}, ${Math.min(0.94, stainAlpha * 0.92)})`);
+        grad.addColorStop(0.58, `rgba(${edgeR}, ${edgeG}, ${edgeB}, ${stainAlpha * 0.82})`);
+        grad.addColorStop(0.88, `rgba(68, 12, 14, ${stainAlpha * 0.50})`);
         grad.addColorStop(1, `rgba(48, 8, 12, 0)`);
 
         ctx.fillStyle = grad;
@@ -5071,18 +5320,40 @@ export class GameRenderer {
         ctx.fill();
       }
 
-      if (stain.type !== 'sand' && stain.type !== 'soil' && stain.type !== 'snow_footprint') {
+      // Surface micro-occlusion overlays so gravel stones and grass blades peek through spilled fluids
+      if (isLiquid && (effSurface === 'gravel_road' || effSurface === 'grass')) {
+        const pokeCount = Math.min(18, Math.max(5, Math.floor(rx * 0.7)));
+        for (let pi = 0; pi < pokeCount; pi++) {
+          const ang = pi * 2.39996 + seed * 1.7;
+          const frac = 0.18 + ((pi * 41) % 10) * 0.068;
+          const px = Math.cos(ang) * rx * frac;
+          const py = Math.sin(ang) * ry * frac;
+          if (effSurface === 'grass') {
+            ctx.strokeStyle = pi % 2 === 0 ? `rgba(48, 78, 28, ${Math.min(0.75, baseAlpha * 0.72)})` : `rgba(74, 108, 38, ${Math.min(0.68, baseAlpha * 0.65)})`;
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(px + Math.cos(ang) * 2.2, py - 2.4);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = pi % 2 === 0 ? `rgba(92, 96, 102, ${Math.min(0.72, baseAlpha * 0.68)})` : `rgba(58, 62, 68, ${Math.min(0.75, baseAlpha * 0.72)})`;
+            ctx.beginPath();
+            ctx.arc(px, py, 1.0 + (pi % 3) * 0.55, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      if (isLiquid) {
         this.drawLiquidSurfaceFx(ctx, rx, ry, seed, stainAlpha, { x: stain.x, y: stain.y, angle: filmAngle }, rough);
       }
 
       if ((stain as any).onFire) {
-        // Physical carbonized asphalt scorch bed & boiling hydrocarbon capillary meniscus underneath the WebGL2 shader flames
         const fireInt = Math.max(0.1, (stain as any).fireIntensity || 0.25);
         const burnRatio = Math.min(1.0, stain.life / Math.max(1.0, stain.maxLife));
         const scorchRx = rx * (1.06 + burnRatio * 0.16);
         const scorchRy = ry * (1.06 + burnRatio * 0.16);
 
-        // 1. Carbonized pyrolysis soot ring on pavement
         const scorchGrad = safeRadialGradient(ctx, 0, 0, rx * 0.15, 0, 0, scorchRx);
         scorchGrad.addColorStop(0.0, `rgba(10, 12, 16, ${Math.min(0.88, 0.35 + burnRatio * 0.52)})`);
         scorchGrad.addColorStop(0.72, `rgba(15, 18, 24, ${Math.min(0.75, 0.25 + burnRatio * 0.42)})`);
@@ -5091,7 +5362,6 @@ export class GameRenderer {
         this.drawOrganicBlob(ctx, scorchRx, scorchRy, seed + 2, rough);
         ctx.fill();
 
-        // 2. Incandescent boiling liquid meniscus bed
         const nowSec = performance.now() * 0.001;
         const flicker = 0.90 + 0.06 * Math.sin(nowSec * 14.3 + seed) + 0.04 * Math.cos(nowSec * 23.7 - seed);
         const glowRad = rx * 1.04 * flicker;
@@ -10856,30 +11126,34 @@ export class GameRenderer {
 
     // 10. Fluid Stains: Water (192), Liquid Group A (224 + sub 0..7 in B), Liquid Group B (255 + sub 0..7 in B)
     if (world.stains && world.stains.length > 0) {
+      const matSnowCover = world.snowCover ?? 0;
       const stainStart = Math.max(0, world.stains.length - performanceConfig.stainsLimit);
       for (let si = stainStart; si < world.stains.length; si++) {
         const stain = world.stains[si];
         if (stain.type === 'sand' || stain.type === 'soil' || stain.type === 'snow_footprint') continue; // Solid mounds & snow impressions are not liquids
-        const grow = stain.filmCap ? Math.min(1, stain.radius / stain.filmCap) : 0;
-        const stretch = 1 + (stain.spreadElong ?? 0.6) * 0.8 * grow;
-        const pad = 30 + stain.radius * 0.8 * grow;
+        const pad = 34 + stain.radius * 1.1;
         if (stain.x < minX - pad || stain.x > maxX + pad || stain.y < minY - pad || stain.y > maxY + pad) continue;
-        const thin = stain.radius > 3 ? Math.max(0.5, Math.sqrt(3 / stain.radius)) : 1;
+        const baseSurf = stain.surfaceType || 'asphalt';
+        const effSurf = (baseSurf !== 'ice' && baseSurf !== 'water' && matSnowCover > 0.35) ? 'snow' : baseSurf;
+        const { rx, ry, rough, filmAngle } = this.getStainShapeParams(stain, effSurf);
+        const thin = stain.radius > 3 ? Math.max(0.55, Math.sqrt(3.2 / stain.radius)) : 1;
         const baseAlpha = typeof stain.alpha === 'number' && isFinite(stain.alpha) ? Math.max(0, Math.min(1, stain.alpha)) : 0.85;
-        const stainAlpha = baseAlpha * thin;
+        const isOilyOrThick = stain.type === 'oil' || stain.type === 'diesel' || stain.type === 'culinary_oil' || stain.type === 'blood' || stain.type === 'juice_sauce';
+        const surfAlphaMult =
+          effSurf === 'grass' ? (isOilyOrThick ? 0.65 : 0.48) :
+          effSurf === 'gravel_road' ? (isOilyOrThick ? 0.72 : 0.56) :
+          effSurf === 'dirt_road' ? (isOilyOrThick ? 0.72 : 0.55) :
+          effSurf === 'sand' ? (isOilyOrThick ? 0.66 : 0.48) :
+          effSurf === 'mud' ? (isOilyOrThick ? 0.82 : 0.48) : 1.0;
+        const stainAlpha = Math.min(0.95, baseAlpha * thin * surfAlphaMult);
         if (stainAlpha <= 0.01) continue;
 
-        const rough = grow * 0.9;
-        const rOut = Math.max(0.5, stain.radius);
-        const rx = Math.max(0.5, rOut * Math.sqrt(stretch));
-        const ry = Math.max(0.5, rOut * 0.85 / Math.sqrt(stretch));
         const seed = (stain as any)._matSeed ?? ((stain as any)._matSeed = hashString(stain.id));
 
         ctx.save();
         ctx.translate(stain.x, stain.y);
-        const filmAngle = grow > 0.02 ? (stain.spreadAngle ?? 0) : 0;
         if (filmAngle !== 0) ctx.rotate(filmAngle);
-        ctx.scale(rx, ry);
+        ctx.scale(Math.max(0.5, rx), Math.max(0.5, ry));
 
         let matR = 192;
         let subId = 0;

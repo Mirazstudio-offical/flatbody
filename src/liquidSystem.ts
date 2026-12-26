@@ -6361,6 +6361,7 @@ export function spawnLiquidGroundStain(
     existingStain.maxRadius = Math.max(existingStain.maxRadius, maxR);
     existingStain.alpha = Math.min(0.92, Math.max(existingStain.alpha, baseAlpha));
     existingStain.life = 0;
+    if (dropletColor && !existingStain.color) existingStain.color = dropletColor;
   } else {
     world.stains.push({
       id: `stain_${stainType}_${Date.now()}_${Math.random()}`,
@@ -6373,7 +6374,8 @@ export function spawnLiquidGroundStain(
       life: 0,
       maxLife: stainType === 'water' || stainType === 'alcohol' ? 180 : 540,
       onFire: false,
-      fireIntensity: 0
+      fireIntensity: 0,
+      ...(dropletColor ? { color: dropletColor } : {})
     });
   }
 

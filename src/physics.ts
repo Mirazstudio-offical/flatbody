@@ -4116,7 +4116,8 @@ export function addOrGrowFluidStain(
   world: GameWorld, 
   x: number, 
   y: number, 
-  type: FluidStainType
+  type: FluidStainType,
+  color?: string
 ) {
   if (!world.stains) world.stains = [];
 
@@ -4156,6 +4157,7 @@ export function addOrGrowFluidStain(
         stain.radius = Math.min(stain.maxRadius, stain.radius + 0.18);
         stain.life = Math.max(0, stain.life - 8); // Refresh lifespan
         stain.alpha = Math.min(0.85, stain.alpha + 0.05);
+        if (color && !stain.color) stain.color = color;
         return;
       }
     }
@@ -4169,16 +4171,17 @@ export function addOrGrowFluidStain(
         ? (8 + Math.random() * 8)
         : (8 + Math.random() * 12);
     const initAlpha =
-      type === 'oil' ? 0.75 :
-      type === 'blood' ? 0.80 :
-      type === 'milk' || type === 'sewage' || type === 'juice_sauce' ? 0.76 :
+      type === 'oil' ? 0.78 :
+      type === 'blood' ? 0.82 :
+      type === 'milk' || type === 'sewage' || type === 'juice_sauce' ? 0.78 :
       type === 'coolant' || type === 'diesel' || type === 'brake_fluid' || type === 'culinary_oil' || type === 'coffee_tea' || type === 'wine' ? 0.68 :
-      type === 'water' || type === 'washer_fluid' || type === 'beer' || type === 'detergent' ? 0.60 :
-      type === 'alcohol' ? 0.50 : 0.45;
+      type === 'water' || type === 'washer_fluid' || type === 'beer' || type === 'detergent' ? 0.58 :
+      type === 'alcohol' ? 0.48 : 0.45;
     const maxLife =
       type === 'alcohol' ? (45 + Math.random() * 20) :
       type === 'water' || type === 'washer_fluid' || type === 'wine' || type === 'beer' ? (60 + Math.random() * 30) :
       (180 + Math.random() * 120);
+    const surf = getSurfaceTypeAt(world, x, y).type;
 
     world.stains.push({
       id: Math.random().toString(36).substring(2, 9),
@@ -4189,7 +4192,9 @@ export function addOrGrowFluidStain(
       type,
       alpha: initAlpha,
       life: 0,
-      maxLife
+      maxLife,
+      surfaceType: surf,
+      ...(color ? { color } : {})
     });
   }
 }
@@ -4257,22 +4262,112 @@ const FILM_CAP_MAX: Partial<Record<FluidStainType, number>> = {
   blood: 22,
 };
 
-export function updateFluidSpread(st: FluidStain, dt: number) {
-  const rate = FILM_SPREAD_RATE[st.type];
-  if (rate === undefined) return; // sand and other granular spills don't flow
+// Viscosity-driven elongation ranges (low-tension fluids stretch & finger; thick sauce/blood/oils stay round)
+const FILM_ELONG_BASE: Partial<Record<FluidStainType, [number, number]>> = {
+  alcohol: [0.65, 1.25],
+  fuel: [0.60, 1.15],
+  washer_fluid: [0.50, 0.95],
+  water: [0.45, 0.90],
+  wine: [0.40, 0.82],
+  beer: [0.40, 0.82],
+  coffee_tea: [0.42, 0.84],
+  diesel: [0.42, 0.85],
+  coolant: [0.32, 0.68],
+  detergent: [0.30, 0.62],
+  sewage: [0.35, 0.72],
+  milk: [0.28, 0.58],
+  brake_fluid: [0.25, 0.55],
+  culinary_oil: [0.14, 0.36],
+  oil: [0.12, 0.32],
+  blood: [0.10, 0.28],
+  juice_sauce: [0.06, 0.22],
+};
+
+// Surface-dependent spread rate, max film radius multiplier, and absorption/drying multipliers
+const SURFACE_SPREAD_RATE: Record<string, number> = {
+  ice: 1.35,
+  asphalt: 1.0,
+  concrete: 0.95,
+  mud: 0.60,
+  gravel_road: 0.55,
+  snow: 0.52,
+  dirt_road: 0.50,
+  grass: 0.45,
+  sand: 0.42,
+};
+const SURFACE_CAP_MULT: Record<string, number> = {
+  ice: 1.35,
+  concrete: 1.08,
+  asphalt: 1.0,
+  gravel_road: 0.72,
+  mud: 0.72,
+  snow: 0.72,
+  dirt_road: 0.65,
+  grass: 0.65,
+  sand: 0.60,
+};
+const SURFACE_DRY_MULT_AQUEOUS: Record<string, number> = {
+  sand: 2.6,
+  mud: 2.2,
+  dirt_road: 2.0,
+  gravel_road: 1.8,
+  grass: 1.7,
+  concrete: 1.25,
+  snow: 1.2,
+  asphalt: 1.0,
+  ice: 0.45,
+};
+const SURFACE_DRY_MULT_OIL: Record<string, number> = {
+  sand: 1.3,
+  dirt_road: 1.15,
+  gravel_road: 1.1,
+  grass: 1.1,
+  concrete: 1.05,
+  asphalt: 1.0,
+  snow: 0.95,
+  ice: 0.85,
+  mud: 0.75,
+};
+
+function getEffectiveStainSurface(st: FluidStain, world?: GameWorld): string {
+  if (!st.surfaceType && world) {
+    st.surfaceType = getSurfaceTypeAt(world, st.x, st.y).type;
+  }
+  const base = st.surfaceType || 'asphalt';
+  if (world && base !== 'ice' && base !== 'water') {
+    const snowCover = world.snowCover ?? 0;
+    if (snowCover > 0.35) return 'snow';
+  }
+  return base;
+}
+
+export function updateFluidSpread(st: FluidStain, dt: number, world?: GameWorld) {
+  const baseRate = FILM_SPREAD_RATE[st.type];
+  if (baseRate === undefined) return; // sand and other granular spills don't flow
+  const effSurface = getEffectiveStainSurface(st, world);
+  const surfRate = SURFACE_SPREAD_RATE[effSurface] ?? 1.0;
+  const surfCap = SURFACE_CAP_MULT[effSurface] ?? 1.0;
   if (st.filmCap === undefined) {
     const base = Math.max(st.maxRadius, 5);
-    const cap = FILM_CAP_MAX[st.type] ?? 28;
-    st.filmCap = Math.min(cap, base * (FILM_CAP_MULT[st.type] ?? 1.4) * (0.85 + Math.random() * 0.3));
-    st.spreadElong = 0.5 + Math.random() * 0.9;
-    st.spreadAngle = Math.random() * Math.PI * 2;
+    const cap = (FILM_CAP_MAX[st.type] ?? 28) * surfCap;
+    st.filmCap = Math.min(cap, base * (FILM_CAP_MULT[st.type] ?? 1.4) * surfCap * (0.85 + Math.random() * 0.3));
+    const [eMin, eMax] = FILM_ELONG_BASE[st.type] ?? [0.35, 0.75];
+    const iceRound = effSurface === 'ice' ? 0.55 : 1.0;
+    st.spreadElong = (eMin + Math.random() * (eMax - eMin)) * iceRound;
+    // On concrete slabs, fluid gently channels along orthogonal slab joints
+    if (effSurface === 'concrete' && Math.random() < 0.7) {
+      st.spreadAngle = (Math.random() < 0.5 ? 0 : Math.PI * 0.5) + (Math.random() - 0.5) * 0.25;
+      st.spreadElong = Math.min(1.35, st.spreadElong * 1.25);
+    } else {
+      st.spreadAngle = Math.random() * Math.PI * 2;
+    }
   }
   if (st.radius >= st.filmCap) return;
   const ageFactor = Math.max(0, 1 - (st.life / Math.max(1, st.maxLife)) * 1.5);
   if (ageFactor <= 0) return;
   // Growth slows strongly as the film widens (rate drops off ~ 1/r^2 near the cap)
   const slowdown = 1 / (1 + st.radius * st.radius * 0.02);
-  const growth = (rate * ageFactor * slowdown * dt);
+  const growth = (baseRate * surfRate * ageFactor * slowdown * dt);
   st.radius = Math.min(st.filmCap, st.radius + growth);
   // Let later merges grow the film up to its cap too
   if (st.maxRadius < st.filmCap) st.maxRadius = st.filmCap;
@@ -15601,24 +15696,34 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
       }
     } else {
       if (st.type !== 'snow_footprint') {
-        updateFluidSpread(st, dt);
+        updateFluidSpread(st, dt, world);
       }
 
-      // Climate-aware drying & snow footprint infill
+      // Climate- and surface-aware drying & snow footprint infill
       let dryMultiplier = 1.0;
+      const effSurf = st.type !== 'snow_footprint' ? getEffectiveStainSurface(st, world) : 'snow';
+      const isAqueous = st.type === 'water' || st.type === 'washer_fluid' || st.type === 'wine' || st.type === 'beer' || st.type === 'coffee_tea' || st.type === 'detergent' || st.type === 'milk' || st.type === 'sewage';
+      const isOily = st.type === 'oil' || st.type === 'diesel' || st.type === 'culinary_oil' || st.type === 'brake_fluid' || st.type === 'coolant';
+      const surfDryMult = isAqueous
+        ? (SURFACE_DRY_MULT_AQUEOUS[effSurf] ?? 1.0)
+        : isOily
+          ? (SURFACE_DRY_MULT_OIL[effSurf] ?? 1.0)
+          : (SURFACE_DRY_MULT_AQUEOUS[effSurf] ? Math.sqrt(SURFACE_DRY_MULT_AQUEOUS[effSurf]) : 1.0);
       if (st.type === 'water' || st.type === 'washer_fluid' || st.type === 'wine' || st.type === 'beer' || st.type === 'coffee_tea' || st.type === 'detergent') {
         const tDry = outsideTemp <= 0 ? (st.type === 'washer_fluid' ? 0.35 : 0.12) : Math.max(0.30, Math.min(2.2, 0.35 + outsideTemp * 0.06));
         const wDry = 1.0 + Math.min(1.0, windSpeed * 0.01);
-        dryMultiplier = tDry * wDry;
+        dryMultiplier = tDry * wDry * surfDryMult;
       } else if (st.type === 'alcohol') {
         const tDry = Math.max(0.95, Math.min(3.5, 1.3 + outsideTemp * 0.07));
         const wDry = 1.0 + Math.min(1.2, windSpeed * 0.014);
-        dryMultiplier = tDry * wDry;
+        dryMultiplier = tDry * wDry * surfDryMult;
       } else if (st.type === 'snow_footprint') {
         const wwFoot = getEffectiveWeatherWeights(world);
         // Active snowfall fills in footprints; warm weather melts them away
         const infillBoost = 1.0 + wwFoot.snow * 3.5 + wwFoot.blizzard * 5.0 + (wwFoot.snowCover < 0.08 ? 8.0 : 0);
         dryMultiplier = 0.65 * infillBoost;
+      } else {
+        dryMultiplier = surfDryMult;
       }
       st.life += dt * dryMultiplier;
     }
