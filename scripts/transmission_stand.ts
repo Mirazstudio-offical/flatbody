@@ -8,7 +8,7 @@
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
  *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, creep,
- *     selector, hill, trailer, enginebrake, pulse, hydro, wall, atf, lever, all (default)
+ *     selector, range, hill, hillhold, parking, trailer, enginebrake, pulse, hydro, wall, atf, lever, all (default)
  *   --check: run everything and exit with code 1 if the output differs from the golden file
  *   --update: rewrite the golden file after an intentional change
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
@@ -727,6 +727,34 @@ function spawnAt(x: number, y: number, angle: number, transmissionId: string, sp
 }
 
 // ---------------------------------------------------------------------------
+// Scenario: transfer case / splitter toggle in neutral, under load and at a standstill.
+// ---------------------------------------------------------------------------
+function scenarioRange(): void {
+  console.log('\n=== range: transfer case toggle (hasTransferCase forced on) ===');
+  console.log('case                        | result');
+  for (const c of [
+    { name: 'MT5 neutral, 60 km/h', id: 'trn_mt5_city', kmh: 60, gear: 0, mode: undefined },
+    { name: 'MT5 3rd under load, 40 km/h', id: 'trn_mt5_city', kmh: 40, gear: 3, mode: undefined },
+    { name: 'MT5 1st standstill', id: 'trn_mt5_city', kmh: 0, gear: 1, mode: undefined },
+    { name: 'AT5 N, 60 km/h', id: 'trn_at5', kmh: 60, gear: 0, mode: 'N' as const },
+    { name: 'AT5 D under load, 40 km/h', id: 'trn_at5', kmh: 40, gear: 3, mode: 'D' as const },
+    { name: 'AT5 P standstill', id: 'trn_at5', kmh: 0, gear: 0, mode: 'P' as const },
+  ]) {
+    const world = createMockWorld();
+    const veh = spawn(world, c.id, c.kmh);
+    const eng = veh.engineState!;
+    eng.hasTransferCase = true;
+    eng.transferCaseMode = 'HIGH';
+    eng.currentGear = c.gear;
+    if (c.mode) eng.autoGearMode = c.mode;
+    const input = throttleInput(c.gear > 0 && c.kmh > 0);
+    input.transferCaseToggle = true;
+    step(world, veh, input);
+    console.log(`${c.name.padEnd(27)} | ${(eng.transferCaseMode as string) === 'LOW' ? 'switched' : 'refused'}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Scenario: the steepest terrain slope inside the world bounds (about 11% at x=8100, y=-4500), up and down, against flat ground.
 // ---------------------------------------------------------------------------
 const HILL = { x: 8100, y: -4500 };
@@ -747,6 +775,67 @@ function scenarioHill(): void {
     if (flatVeh.engineState!.transmissionType === 'MANUAL') flatVeh.engineState!.currentGear = 0;
     for (let f = 0; f < 600; f++) step(flat, flatVeh, emptyInput());
     console.log(`${id.padEnd(14)} | ${fmt(grade, 1).padStart(7)} | ${fmt(moved[0]).padStart(15)} | ${fmt(moved[1]).padStart(17)} | ${fmt(flatVeh.x).padStart(13)}`);
+  }
+}
+
+// Automatics in D on the same slope, nose up: how far the car rolls back and how often it changes direction.
+function scenarioHillHold(): void {
+  console.log('\n=== hillhold: D, nose up the slope, 10 s ===');
+  console.log('gearbox        | pedals    | max rollback px | direction changes');
+  const uphill = getTerrainSlope(HILL.x, HILL.y).slopeX > 0 ? 0 : Math.PI;
+  for (const id of ['trn_at3_retro', 'trn_at5', 'trn_at8']) {
+    for (const braking of [false, true]) {
+      const { world, veh } = spawnAt(HILL.x, HILL.y, uphill, id);
+      const input = emptyInput();
+      input.backward = braking;
+      let best = 0;
+      let rollback = 0;
+      let changes = 0;
+      let lastSign = 0;
+      for (let f = 0; f < 600; f++) {
+        step(world, veh, input);
+        const along = (veh.x - HILL.x) * Math.cos(uphill);
+        best = Math.max(best, along);
+        rollback = Math.max(rollback, best - along);
+        const sign = Math.abs(veh.speed) < 0.05 ? 0 : Math.sign(veh.speed);
+        if (sign !== 0 && lastSign !== 0 && sign !== lastSign) changes++;
+        if (sign !== 0) lastSign = sign;
+      }
+      console.log(`${id.padEnd(14)} | ${(braking ? 'brake' : 'none').padEnd(9)} | ${fmt(rollback).padStart(15)} | ${String(changes).padStart(17)}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario: parking speeds. Creep with full steering, and a parked car shoved sideways.
+// ---------------------------------------------------------------------------
+function scenarioParking(): void {
+  console.log('\n=== parking: AT5 creeping 10 s, and shoved sideways at 20 px/s ===');
+  console.log('case        | moved x / y px | heading deg | yaw reversals | side speed after 1 s');
+  for (const c of [
+    { name: 'creep left', left: true, right: false, mode: 'D' as const, shove: 0 },
+    { name: 'creep right', left: false, right: true, mode: 'D' as const, shove: 0 },
+    { name: 'shove in N', left: false, right: false, mode: 'N' as const, shove: 20 },
+  ]) {
+    const world = createMockWorld();
+    const veh = spawn(world, 'trn_at5', 0);
+    veh.engineState!.autoGearMode = c.mode;
+    veh.vy = c.shove;
+    const input = emptyInput();
+    input.left = c.left;
+    input.right = c.right;
+    let reversals = 0;
+    let lastSign = 0;
+    let side = 0;
+    for (let f = 1; f <= 600; f++) {
+      step(world, veh, input);
+      const yaw = veh.angularVelocity ?? 0;
+      const sign = Math.abs(yaw) < 0.01 ? 0 : Math.sign(yaw);
+      if (sign !== 0 && lastSign !== 0 && sign !== lastSign) reversals++;
+      if (sign !== 0) lastSign = sign;
+      if (f === 60) side = -(veh.vx ?? 0) * Math.sin(veh.angle) + (veh.vy ?? 0) * Math.cos(veh.angle);
+    }
+    console.log(`${c.name.padEnd(11)} | ${`${fmt(veh.x, 0)} / ${fmt(veh.y, 0)}`.padStart(14)} | ${fmt((veh.angle * 180) / Math.PI, 0).padStart(11)} | ${String(reversals).padStart(13)} | ${fmt(Math.abs(side), 2)}`);
   }
 }
 
@@ -882,7 +971,7 @@ function scenarioHydro(): void {
 // ---------------------------------------------------------------------------
 function scenarioWall(): void {
   console.log('\n=== wall: 1st gear or D, full throttle into a building for 60 s ===');
-  console.log('powertrain                 | moved px | max rpm | engine % | gearbox % | clutch C | wear % | ATF C | engine');
+  console.log('powertrain                 | moved px | side px | turned deg | max rpm | engine % | gearbox % | clutch C | wear % | ATF C | engine');
   for (const [engineId, id] of [
     ['eng_16_16v', 'trn_mt5_city'],
     ['eng_16_16v', 'trn_at5'],
@@ -900,7 +989,7 @@ function scenarioWall(): void {
       maxRpm = Math.max(maxRpm, eng.engineRPM);
     }
     console.log(
-      `${`${engineId} / ${id.slice(4)}`.padEnd(26)} | ${fmt(veh.x, 0).padStart(8)} | ${fmt(maxRpm, 0).padStart(7)} | ${fmt(eng.engineHealth, 0).padStart(8)} | ${fmt(eng.transmissionHealth, 0).padStart(9)} | ${fmt(eng.clutchTemperature ?? 0, 0).padStart(8)} | ${fmt(eng.clutchWear ?? 0, 0).padStart(6)} | ${fmt(eng.transmissionTemp ?? 0, 0).padStart(5)} | ${eng.engineRunning ? 'running' : 'STALLED'}`
+      `${`${engineId} / ${id.slice(4)}`.padEnd(26)} | ${fmt(veh.x, 0).padStart(8)} | ${fmt(Math.abs(veh.y), 0).padStart(7)} | ${fmt(Math.abs(veh.angle) * 180 / Math.PI, 0).padStart(10)} | ${fmt(maxRpm, 0).padStart(7)} | ${fmt(eng.engineHealth, 0).padStart(8)} | ${fmt(eng.transmissionHealth, 0).padStart(9)} | ${fmt(eng.clutchTemperature ?? 0, 0).padStart(8)} | ${fmt(eng.clutchWear ?? 0, 0).padStart(6)} | ${fmt(eng.transmissionTemp ?? 0, 0).padStart(5)} | ${eng.engineRunning ? 'running' : 'STALLED'}`
     );
   }
 }
@@ -958,6 +1047,9 @@ function scenarioLever(): void {
     { name: 'AT5 P, pick D, brake', id: 'trn_at5', kmh: 0, gear: 0, mode: 'P', target: 'D', brake: true },
     { name: 'AT5 60 km/h D, pick P', id: 'trn_at5', kmh: 60, gear: 3, mode: 'D', target: 'P', brake: false },
     { name: 'AT5 60 km/h N, pick R', id: 'trn_at5', kmh: 60, gear: 0, mode: 'N', target: 'R', brake: false },
+    { name: 'AT5 10 km/h D, pick P', id: 'trn_at5', kmh: 10, gear: 1, mode: 'D', target: 'P', brake: false },
+    { name: 'AT5 130 km/h D, pick P', id: 'trn_at5', kmh: 130, gear: 4, mode: 'D', target: 'P', brake: false },
+    { name: 'AT5 10 km/h N, pick R', id: 'trn_at5', kmh: 10, gear: 0, mode: 'N', target: 'R', brake: false },
   ] as const) {
     const { veh } = start(c.id, c.kmh);
     const e = veh.engineState!;
@@ -984,6 +1076,9 @@ const SCENARIOS: Record<string, () => void> = {
   enginebrake: scenarioEngineBrake,
   pulse: scenarioPulse,
   hydro: scenarioHydro,
+  range: scenarioRange,
+  hillhold: scenarioHillHold,
+  parking: scenarioParking,
   wall: scenarioWall,
   atf: scenarioAtf,
   lever: scenarioLever,
