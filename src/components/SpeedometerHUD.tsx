@@ -419,16 +419,19 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
   return (
     <div
       id="speedometer-cluster"
-      className="fixed bottom-1 left-1/2 -translate-x-1/2 z-50 pointer-events-auto select-none flex flex-col items-center"
+      data-touch-expanded={isMobileTouch && !isMinimized ? '' : undefined}
+      // Touch screens: the pedals and the gear lever reach the bottom center, so the cluster hangs from the top,
+      // between the menu buttons on the left and the map button on the right
+      className={`fixed z-50 select-none flex items-center ${isMobileTouch ? 'top-1 left-[300px] right-14 flex-col-reverse justify-end pointer-events-none [&>*]:pointer-events-auto' : 'bottom-1 left-1/2 -translate-x-1/2 flex-col pointer-events-auto'}`}
     >
       <button
         type="button"
         onClick={() => setIsMinimized((prev) => !prev)}
-        className="h-4 px-4 rounded-t-md bg-[#14161a]/90 border border-b-0 border-white/10 flex items-center justify-center cursor-pointer"
+        className={`h-4 px-4 bg-[#14161a]/90 border border-white/10 flex items-center justify-center cursor-pointer ${isMobileTouch ? 'rounded-b-md border-t-0' : 'rounded-t-md border-b-0'}`}
         title={`Свернуть или развернуть приборы. Панель управления: ${boardKey}`}
         aria-label="Свернуть или развернуть приборы"
       >
-        {isMinimized ? <ChevronUp className="w-4 h-3 text-[#c9922b]" /> : <ChevronDown className="w-4 h-3 text-[#c9922b]" />}
+        {isMinimized !== isMobileTouch ? <ChevronUp className="w-4 h-3 text-[#c9922b]" /> : <ChevronDown className="w-4 h-3 text-[#c9922b]" />}
       </button>
 
       {isMinimized ? (
