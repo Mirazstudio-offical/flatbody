@@ -63,7 +63,8 @@ import { getNewYearHudHint } from '../newYearSystem';
 import {
   PHONE_WALLPAPERS,
   PhoneContact,
-  getPhoneSpecsForItemId
+  getPhoneSpecsForItemId,
+  derivePhoneSpecsFromAttributes
 } from '../phoneData';
 import { addPlayerNotification } from '../items';
 import { PhoneTaxiApp } from './PhoneTaxiApp';
@@ -138,11 +139,18 @@ const APP_POS: Record<ActiveApp, number> = {
 export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onSetGpsTarget, onClose }) => {
   if (!item) return null;
 
-  const specs: PhoneSpecs = item.phoneSpecs || getPhoneSpecsForItemId(item.itemId);
+  const specs: PhoneSpecs = item.phoneAttributes
+    ? derivePhoneSpecsFromAttributes(item.phoneAttributes, item.phoneSpecs)
+    : (item.phoneSpecs || getPhoneSpecsForItemId(item.itemId));
   const chassisStyle = item.phoneAttributes?.chassisStyle || (specs.modelId === 'retro_classic' ? 'retro' : specs.modelId === 'cyber_fold' ? 'fold' : 'aura');
   const isRetro = chassisStyle === 'retro' || specs.modelId === 'retro_classic';
   const isFold = chassisStyle === 'fold' || specs.modelId === 'cyber_fold';
   const hasIslandCutout = chassisStyle === 'aura' || chassisStyle === 'nova';
+  const hasModem = specs.hasModem !== false;
+  const hasCamera = specs.hasCamera !== false && (specs.cameraMegaPixels ?? 0) > 0;
+  const hasBattery = specs.hasBattery !== false && specs.batteryCapacityMah > 0;
+  const hasChargingPort = specs.hasChargingPort !== false;
+  const hasSpeaker = specs.hasSpeaker !== false;
 
   const [uiSettings, setUiSettings] = useState<PhoneUiSettings>(() => getPhoneUiSettings());
   const [activeApp, setActiveApp] = useState<ActiveApp>('home');
@@ -154,9 +162,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
   const volumeHudTimerRef = useRef<number | null>(null);
 
   const [flashlightOn, setFlashlightOn] = useState<boolean>(() => {
-    return !!(player?.phoneFlashlightOn || specs.flashlightOn);
+    return hasBattery && !!(player?.phoneFlashlightOn || specs.flashlightOn);
   });
-  const [batteryLevel, setBatteryLevel] = useState<number>(() => specs.batteryLevelPct ?? 88);
+  const [batteryLevel, setBatteryLevel] = useState<number>(() => (hasBattery ? (specs.batteryLevelPct ?? 88) : 0));
 
   // Persistent & World-Derived Phone Data
   const contacts = buildWorldPhoneContacts(world, player);
@@ -168,12 +176,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
   const [capturedPhotos, setCapturedPhotos] = useState<PhonePhotoEntry[]>(() => getPhonePhotos());
   const [galleryInitialPhotoId, setGalleryInitialPhotoId] = useState<string | null>(null);
 
-  // Camera state
+  // Camera state (zoom options derived from installed camera module optical zoom)
   const [cameraShutterEffect, setCameraShutterEffect] = useState<boolean>(false);
   const [cameraGridOn, setCameraGridOn] = useState<boolean>(true);
   const [cameraFlashMode, setCameraFlashMode] = useState<'auto' | 'on' | 'off'>('auto');
   const [cameraMode, setCameraMode] = useState<'photo' | 'portrait'>('photo');
-  const availableZooms = specs.modelId === 'neo_compact' || specs.modelId === 'nord_lite' ? [0.5, 1, 2] : [0.5, 1, 2, 5];
+  const optZoom = specs.opticalZoomX ?? 1;
+  const availableZooms = optZoom >= 5 ? [0.5, 1, 2, 5] : optZoom >= 3 ? [0.5, 1, 2, 3] : [0.5, 1, 2];
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const viewfinderCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -319,7 +328,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
     ? world.vehicles.find((v) => v.id === player.currentVehicleId) || null
     : null;
   const es = currentVehicle?.engineState;
-  const isChargingInVehicle = Boolean(es && (es.engineRunning || es.ignition) && es.batteryCharge > 5);
+  const isChargingInVehicle = Boolean(
+    hasBattery && hasChargingPort && es && (es.engineRunning || es.ignition) && es.batteryCharge > 5
+  );
 
   useEffect(() => {
     const batteryInterval = setInterval(() => {
@@ -527,11 +538,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
   };
 
   const handleSendMessage = (contact: PhoneContact, sentText: string) => {
+    if (!hasModem) {
+      if (player) addPlayerNotification(player, 'Нет модуля связи (модема)', 'warning');
+      return;
+    }
     if (uiSettings.airplaneMode) {
       if (player) addPlayerNotification(player, 'Отправка невозможна: включён авиарежим', 'info');
       return;
     }
-    if (uiSettings.soundFeedbackOn) sound.playPhoneKeypad(750);
+    if (uiSettings.soundFeedbackOn && hasSpeaker) sound.playPhoneKeypad(750);
 
     const gameDateLabel = formatGameDate(calendar, 'short');
     const newMsg: PhoneChatEntry = {
@@ -574,6 +589,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
 
   // Start Voice Call
   const startVoiceCall = (rawNumber: string, explicitContact?: PhoneContact) => {
+    if (!hasModem) {
+      if (player) addPlayerNotification(player, 'Нет модуля связи (модема)', 'warning');
+      return;
+    }
     const contact = explicitContact || findContactByNumber(contacts, rawNumber);
     const cleanNum = rawNumber.trim();
     const isEmergency = cleanNum === '112' || cleanNum === '03' || cleanNum === '103' || cleanNum === '101';
@@ -667,7 +686,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
 
   // Real Zoomed Camera Photo Capture
   const handleCapturePhoto = () => {
-    if (uiSettings.soundFeedbackOn) sound.playCameraShutter();
+    if (!hasCamera) {
+      if (player) addPlayerNotification(player, 'Модуль камеры не установлен', 'warning');
+      return;
+    }
+    if (uiSettings.soundFeedbackOn && hasSpeaker) sound.playCameraShutter();
     const isNight = calendar.timeHour < 6.5 || calendar.timeHour > 20.5;
     const shouldFlash = cameraFlashMode === 'on' || (cameraFlashMode === 'auto' && isNight);
     setCameraShutterEffect(true);
@@ -837,7 +860,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
       : coverageMeters < 2800
       ? 2
       : 1;
-  const computedSignalBars = uiSettings.airplaneMode ? 0 : Math.max(1, rawSignalBars - weatherSignalPenalty);
+  const computedSignalBars = !hasModem || uiSettings.airplaneMode ? 0 : Math.max(1, rawSignalBars - weatherSignalPenalty);
 
   // Real Wi-Fi hotspot detection from player interior / owned apartment / nearby city buildings
   const WIFI_PUBLIC_TYPES = new Set([
@@ -1498,31 +1521,41 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
 
                         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: '#050507' }}>
                           <div style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <canvas
-                              ref={viewfinderCanvasRef}
-                              width={360}
-                              height={480}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                            />
+                            {hasCamera ? (
+                              <>
+                                <canvas
+                                  ref={viewfinderCanvasRef}
+                                  width={360}
+                                  height={480}
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                />
 
-                            {cameraGridOn && (
-                              <div style={{ position: 'absolute', inset: 0, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: 'repeat(3, 1fr)', pointerEvents: 'none', opacity: 0.22 }}>
-                                <div style={{ borderRight: '1px solid #fff', borderBottom: '1px solid #fff' }} />
-                                <div style={{ borderRight: '1px solid #fff', borderBottom: '1px solid #fff' }} />
-                                <div style={{ borderBottom: '1px solid #fff' }} />
-                                <div style={{ borderRight: '1px solid #fff', borderBottom: '1px solid #fff' }} />
-                                <div style={{ borderRight: '1px solid #fff', borderBottom: '1px solid #fff' }} />
-                                <div style={{ borderBottom: '1px solid #fff' }} />
-                                <div style={{ borderRight: '1px solid #fff' }} />
-                                <div style={{ borderRight: '1px solid #fff' }} />
-                                <div />
+                                {cameraGridOn && (
+                                  <div style={{ position: 'absolute', inset: 0, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: 'repeat(3, 1fr)', pointerEvents: 'none', opacity: 0.22 }}>
+                                    <div style={{ borderRight: '1px solid #fff', borderBottom: '1px solid #fff' }} />
+                                    <div style={{ borderRight: '1px solid #fff', borderBottom: '1px solid #fff' }} />
+                                    <div style={{ borderBottom: '1px solid #fff' }} />
+                                    <div style={{ borderRight: '1px solid #fff', borderBottom: '1px solid #fff' }} />
+                                    <div style={{ borderRight: '1px solid #fff', borderBottom: '1px solid #fff' }} />
+                                    <div style={{ borderBottom: '1px solid #fff' }} />
+                                    <div style={{ borderRight: '1px solid #fff' }} />
+                                    <div style={{ borderRight: '1px solid #fff' }} />
+                                    <div />
+                                  </div>
+                                )}
+
+                                <div style={{ position: 'absolute', width: 58, height: 58, border: '1.5px solid rgba(224, 171, 69, 0.78)', borderRadius: 8, pointerEvents: 'none' }} />
+
+                                {cameraShutterEffect && (
+                                  <div style={{ position: 'absolute', inset: 0, background: '#fff', zIndex: 20 }} />
+                                )}
+                              </>
+                            ) : (
+                              <div style={{ textAlign: 'center', padding: 20 }}>
+                                <Camera width={28} height={28} color="#d9745a" style={{ margin: '0 auto 8px' }} />
+                                <div style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>Модуль камеры не установлен</div>
+                                <div className="ph-mut" style={{ fontSize: 11, marginTop: 4 }}>Установите деталь hw_camera в корпус телефона</div>
                               </div>
-                            )}
-
-                            <div style={{ position: 'absolute', width: 58, height: 58, border: '1.5px solid rgba(224, 171, 69, 0.78)', borderRadius: 8, pointerEvents: 'none' }} />
-
-                            {cameraShutterEffect && (
-                              <div style={{ position: 'absolute', inset: 0, background: '#fff', zIndex: 20 }} />
                             )}
                           </div>
 

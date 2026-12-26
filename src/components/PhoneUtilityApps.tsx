@@ -1028,30 +1028,41 @@ export const PhoneSettingsApp: React.FC<{
 
       {subPage === 'about' && (
         <div className="ph-scroll" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {specs.missingSlots && specs.missingSlots.length > 0 && (
+            <div className="ph-panel" style={{ borderColor: 'rgba(217, 116, 90, 0.4)' }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#d9745a' }}>
+                Не хватает модулей: {specs.missingSlots.length}
+              </div>
+              <div className="ph-mut" style={{ fontSize: 10.5, marginTop: 2 }}>
+                {specs.missingSlots.join(', ')}
+              </div>
+            </div>
+          )}
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <div className="ph-panel">
               <div className="ph-mut" style={{ fontSize: 11 }}>Оперативная память</div>
               <div className="ph-num-clean" style={{ fontSize: 22, fontWeight: 700, color: '#fff', marginTop: 4 }}>
-                {specs.ramGb} ГБ
+                {specs.hasRam !== false ? `${specs.ramGb} ГБ` : 'Нет'}
               </div>
               <div className="ph-bar" style={{ marginTop: 6 }}>
                 <i style={{ width: `${ramPct}%` }} />
               </div>
               <div className="ph-mut ph-num-clean" style={{ fontSize: 10.5, marginTop: 4 }}>
-                Занято: {ramBaseGb} / {specs.ramGb} ГБ
+                {specs.ramType ? `${specs.ramType}${specs.ramSpeedMhz ? ` · ${specs.ramSpeedMhz} МТ/с` : ''}` : `Занято: ${ramBaseGb} / ${specs.ramGb} ГБ`}
               </div>
             </div>
 
             <div className="ph-panel">
               <div className="ph-mut" style={{ fontSize: 11 }}>Хранилище</div>
               <div className="ph-num-clean" style={{ fontSize: 22, fontWeight: 700, color: '#fff', marginTop: 4 }}>
-                {specs.storageGb} ГБ
+                {specs.hasStorage !== false ? `${specs.storageGb} ГБ` : 'Нет'}
               </div>
               <div className="ph-bar" style={{ marginTop: 6 }}>
                 <i style={{ width: `${storagePct}%` }} />
               </div>
               <div className="ph-mut ph-num-clean" style={{ fontSize: 10.5, marginTop: 4 }}>
-                Свободно: {freeStorageGb} ГБ
+                {specs.storageType ? `${specs.storageType} · Свободно ${freeStorageGb} ГБ` : `Свободно: ${freeStorageGb} ГБ`}
               </div>
             </div>
           </div>
@@ -1074,19 +1085,27 @@ export const PhoneSettingsApp: React.FC<{
             <div className="ph-row">
               <span className="ph-mut" style={{ fontSize: 12.5 }}>Процессор</span>
               <span style={{ fontSize: 12, fontWeight: 600, color: '#fff', textAlign: 'right', maxWidth: '62%' }}>
-                {specs.cpuModel.split('(')[0].trim()} · {specs.cpuFrequencyGhz} ГГц
+                {specs.hasCpu !== false ? `${specs.cpuModel.split('(')[0].trim()} · ${specs.cpuFrequencyGhz} ГГц` : 'Не установлен'}
               </span>
             </div>
             <div className="ph-row">
               <span className="ph-mut" style={{ fontSize: 12.5 }}>Экран</span>
               <span className="ph-num-clean" style={{ fontSize: 12.5, fontWeight: 600, color: '#fff' }}>
-                {specs.screenSize || `${specs.screenSizeInches || 6.7}"`} · {refreshHz} Гц
+                {specs.hasDisplay !== false ? `${specs.screenSize || `${specs.screenSizeInches}"`} · ${refreshHz} Гц` : 'Не установлен'}
               </span>
             </div>
             <div className="ph-row">
-              <span className="ph-mut" style={{ fontSize: 12.5 }}>Питание</span>
-              <span className="ph-num-clean" style={{ fontSize: 12.5, fontWeight: 600, color: isCharging ? '#9ac985' : '#e9e6df' }}>
-                {batteryLevel}% · {isCharging ? 'Зарядка (бортовая сеть)' : 'От аккумулятора'}
+              <span className="ph-mut" style={{ fontSize: 12.5 }}>Питание и ресурс</span>
+              <span className="ph-num-clean" style={{ fontSize: 12, fontWeight: 600, color: isCharging ? '#9ac985' : '#e9e6df', textAlign: 'right' }}>
+                {specs.hasBattery !== false
+                  ? `${batteryLevel}% · АКБ ${specs.batteryHealthPct ?? 100}%${specs.maxChargingWatts ? ` · до ${specs.maxChargingWatts} Вт` : ''}`
+                  : 'Нет АКБ'}
+              </span>
+            </div>
+            <div className="ph-row">
+              <span className="ph-mut" style={{ fontSize: 12.5 }}>Связь</span>
+              <span className="ph-num-clean" style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
+                {specs.hasModem !== false ? `${specs.networkType}${specs.wifiStandard ? ` · ${specs.wifiStandard}` : ''}` : 'Нет модема'}
               </span>
             </div>
             <div className="ph-row">
@@ -1097,7 +1116,7 @@ export const PhoneSettingsApp: React.FC<{
             </div>
           </div>
 
-          {item.phoneAttributes && item.phoneAttributes.components.length > 0 && (
+          {item.phoneAttributes && (
             <>
               <button
                 type="button"
@@ -1106,7 +1125,7 @@ export const PhoneSettingsApp: React.FC<{
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}
               >
                 <span style={{ fontSize: 12.5, fontWeight: 600, color: '#e0ab45' }}>
-                  Аппаратные компоненты ({item.phoneAttributes.components.length})
+                  Корпус и комплектующие ({item.phoneAttributes.components.length})
                 </span>
                 {showHardware ? <ChevronUp width={16} height={16} color="#e0ab45" /> : <ChevronDown width={16} height={16} color="#e0ab45" />}
               </button>
@@ -1114,15 +1133,21 @@ export const PhoneSettingsApp: React.FC<{
               {showHardware && (
                 <div className="ph-list">
                   <div className="ph-row">
-                    <span className="ph-mut" style={{ fontSize: 11.5 }}>Оттенок</span>
+                    <span className="ph-mut" style={{ fontSize: 11.5 }}>Вес корпуса / деталей</span>
                     <span className="ph-num-clean" style={{ fontSize: 11, color: '#cfcbc1' }}>
-                      {formatRgbString(item.phoneAttributes.colorRgb)}
+                      {specs.chassisWeightGrams ?? 0} + {specs.componentsWeightGrams ?? 0} = {specs.totalWeightGrams ?? item.phoneAttributes.weightGrams} г
                     </span>
                   </div>
                   <div className="ph-row">
-                    <span className="ph-mut" style={{ fontSize: 11.5 }}>Габариты и вес</span>
+                    <span className="ph-mut" style={{ fontSize: 11.5 }}>Суммарное потребление</span>
+                    <span className="ph-num-clean" style={{ fontSize: 11, color: '#f0c264' }}>
+                      {specs.totalPowerDrawWatts ?? 0} Вт
+                    </span>
+                  </div>
+                  <div className="ph-row">
+                    <span className="ph-mut" style={{ fontSize: 11.5 }}>Оттенок</span>
                     <span className="ph-num-clean" style={{ fontSize: 11, color: '#cfcbc1' }}>
-                      {item.phoneAttributes.dimensionsRu} · {item.phoneAttributes.weightGrams} г
+                      {formatRgbString(item.phoneAttributes.colorRgb)}
                     </span>
                   </div>
                   {item.phoneAttributes.components.map((comp) => (
@@ -1131,9 +1156,19 @@ export const PhoneSettingsApp: React.FC<{
                         <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
                           {comp.slotNameRu}: {comp.attributes.brand} {comp.attributes.model}
                         </span>
+                        <span className="ph-num-clean" style={{ fontSize: 10.5, color: '#9ac985', flexShrink: 0 }}>
+                          {comp.attributes.conditionPct ?? 100}%
+                        </span>
                       </div>
                       <div className="ph-mut" style={{ fontSize: 11 }}>{comp.attributes.specsSummaryRu}</div>
-                      <div className="ph-mut" style={{ fontSize: 10 }}>{comp.attributes.connectorRu}</div>
+                      <div className="ph-mut ph-num-clean" style={{ fontSize: 10 }}>
+                        {comp.attributes.weightGrams} г{comp.attributes.powerDrawWatts !== undefined ? ` · ${comp.attributes.powerDrawWatts} Вт` : ''}{comp.attributes.pinCount !== undefined ? ` · ${comp.attributes.pinCount} pin` : ''}
+                      </div>
+                      {comp.attributes.materials && comp.attributes.materials.length > 0 && (
+                        <div className="ph-mut" style={{ fontSize: 9.5 }}>
+                          {comp.attributes.materials.map((m) => `${m.nameRu} ${m.percent}% (${m.grams} г)`).join(' · ')}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
