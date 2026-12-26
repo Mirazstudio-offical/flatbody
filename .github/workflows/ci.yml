@@ -68,6 +68,13 @@ jobs:
             echo "::notice::Errors dropped to $found, lower .github/tsc-baseline.txt"
           fi
 
+      - name: Physics stand (numbers may only change together with the golden file)
+        run: |
+          npx tsx scripts/transmission_stand.ts --check || {
+            echo "::error::Stand output differs from scripts/transmission_stand.golden.txt. If the change is intended, run: npx tsx scripts/transmission_stand.ts --update, explain the numbers in docs/TRANSMISSION_BASELINE.md and commit both."
+            exit 1
+          }
+
       - name: Build frontend
         env:
           VITE_SUPABASE_URL: https://zpipuherkeguoyfdmyhw.supabase.co
