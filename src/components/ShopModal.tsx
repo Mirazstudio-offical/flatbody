@@ -3477,6 +3477,24 @@ export const ShopModal: React.FC<ShopModalProps> = (props) => {
                               <span className="gu-kv-k">Вес / Объём</span>
                               <span className="gu-kv-v gu-num">{ha.weightGrams} г · {ha.volumeL} л</span>
                             </div>
+                            <div className="gu-kv">
+                              <span className="gu-kv-k">Состояние</span>
+                              <span className="gu-kv-v gu-num">{ha.conditionPct ?? 100}%</span>
+                            </div>
+                            <div className="gu-kv">
+                              <span className="gu-kv-k">Мощность / Пины</span>
+                              <span className="gu-kv-v gu-num">
+                                {ha.powerDrawWatts !== undefined ? `${ha.powerDrawWatts} Вт` : '—'}{ha.pinCount !== undefined ? ` · ${ha.pinCount} pin` : ''}
+                              </span>
+                            </div>
+                            {ha.materials && ha.materials.length > 0 && (
+                              <div className="gu-kv" style={{ gridColumn: '1 / -1' }}>
+                                <span className="gu-kv-k">Состав</span>
+                                <span className="gu-kv-v" style={{ whiteSpace: 'normal', fontSize: 10 }}>
+                                  {ha.materials.map((m) => `${m.nameRu} ${m.percent}% (${m.grams} г)`).join(' · ')}
+                                </span>
+                              </div>
+                            )}
                             {specEntries.map(([k, v]) => (
                               <div className="gu-kv" key={k}>
                                 <span className="gu-kv-k">{k}</span>

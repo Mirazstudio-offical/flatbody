@@ -71,7 +71,13 @@ import {
   resolveContainerVisualAttributes,
   syncItemContainerProperties,
 } from '../liquidSystem';
-import { PHONE_MODELS } from '../phoneData';
+import {
+  PHONE_MODELS,
+  PHONE_COMPONENT_SLOTS,
+  getDefaultHardwareAttributes,
+  syncHardwareComponentAttributes,
+  derivePhoneSpecsFromAttributes
+} from '../phoneData';
 import {
   ROLLING_PIN_PRESETS,
   DOUGH_SHAPE_NAMES_RU,
@@ -1020,10 +1026,48 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
         );
       })()}
 
-      {/* 3. PHONE */}
+      {/* 3. PHONE (CHASSIS + INSTALLED COMPONENTS) */}
       {hasPhone && item.phoneAttributes && (() => {
         const pa = item.phoneAttributes;
-        const ps = item.phoneSpecs;
+        const ps = derivePhoneSpecsFromAttributes(pa, item.phoneSpecs);
+        const updateCompMetric = (slot: string, patch: Record<string, any>) => {
+          commit(draft => {
+            if (!draft.phoneAttributes) return;
+            const comps = [...(draft.phoneAttributes.components || [])];
+            const idx = comps.findIndex(c => c.slot === slot);
+            if (idx < 0) return;
+            const target = {
+              ...comps[idx],
+              attributes: syncHardwareComponentAttributes({
+                ...comps[idx].attributes,
+                metrics: { ...(comps[idx].attributes.metrics || {}), ...patch }
+              })
+            };
+            comps[idx] = target;
+            applyPhoneAttributesToItem(draft, { components: comps });
+          });
+        };
+        const toggleSlot = (slot: string) => {
+          commit(draft => {
+            if (!draft.phoneAttributes) return;
+            const comps = [...(draft.phoneAttributes.components || [])];
+            const idx = comps.findIndex(c => c.slot === slot);
+            if (idx >= 0) {
+              comps.splice(idx, 1);
+            } else {
+              const slotDef = PHONE_COMPONENT_SLOTS.find(s => s.slot === slot);
+              if (!slotDef) return;
+              const kind = slotDef.allowedKinds[0];
+              comps.push({
+                slot: slotDef.slot,
+                slotNameRu: slotDef.slotNameRu,
+                itemId: kind,
+                attributes: getDefaultHardwareAttributes(kind)
+              });
+            }
+            applyPhoneAttributesToItem(draft, { components: comps });
+          });
+        };
         return (
           <EditorSection
             id="phone"
@@ -1033,7 +1077,7 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
             onToggle={toggleSec}
           >
             <div className="cat-ed-field">
-              <span className="cat-ed-lbl">Модель</span>
+              <span className="cat-ed-lbl">Модель корпуса</span>
               <select
                 className="cat-ed-select"
                 value={pa.modelId}
@@ -1092,81 +1136,137 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
               />
             </div>
 
-            {ps && (
-              <>
-                <SliderControl
-                  label="Заряд батареи"
-                  value={ps.batteryLevelPct}
-                  min={0}
-                  max={100}
-                  step={1}
-                  unit="%"
-                  onChange={val =>
-                    commit(draft => {
-                      if (draft.phoneSpecs) draft.phoneSpecs.batteryLevelPct = val;
-                    })
-                  }
+            <SliderControl
+              label="Вес пустого корпуса"
+              value={pa.chassisWeightGrams ?? 60}
+              min={15}
+              max={400}
+              step={1}
+              unit="г"
+              onChange={val => commit(draft => applyPhoneAttributesToItem(draft, { chassisWeightGrams: val }))}
+            />
+
+            <SliderControl
+              label="Заряд батареи"
+              value={ps.batteryLevelPct}
+              min={0}
+              max={100}
+              step={1}
+              unit="%"
+              onChange={val =>
+                commit(draft => {
+                  if (draft.phoneSpecs) draft.phoneSpecs.batteryLevelPct = val;
+                })
+              }
+            />
+
+            <div className="cat-ed-grid3">
+              <div className="cat-ed-field">
+                <span className="cat-ed-lbl">ОЗУ (ГБ)</span>
+                <input
+                  type="number"
+                  className="cat-ed-input mono"
+                  min={0.064}
+                  max={64}
+                  disabled={!ps.hasRam}
+                  value={ps.ramGb}
+                  onKeyDown={stopInputKeys}
+                  onChange={e => updateCompMetric('ram', { capacityGb: clamp(Number(e.target.value) || 4, 0.064, 64) })}
                 />
-                <div className="cat-ed-grid3">
-                  <div className="cat-ed-field">
-                    <span className="cat-ed-lbl">ОЗУ (ГБ)</span>
-                    <input
-                      type="number"
-                      className="cat-ed-input mono"
-                      min={1}
-                      max={64}
-                      value={ps.ramGb}
-                      onKeyDown={stopInputKeys}
-                      onChange={e => {
-                        const val = clamp(Number(e.target.value) || 4, 1, 64);
-                        commit(draft => {
-                          if (draft.phoneSpecs) draft.phoneSpecs.ramGb = val;
-                          draft.ram = val;
-                        });
-                      }}
-                    />
-                  </div>
-                  <div className="cat-ed-field">
-                    <span className="cat-ed-lbl">Память (ГБ)</span>
-                    <input
-                      type="number"
-                      className="cat-ed-input mono"
-                      min={8}
-                      max={2048}
-                      step={8}
-                      value={ps.storageGb}
-                      onKeyDown={stopInputKeys}
-                      onChange={e => {
-                        const val = clamp(Number(e.target.value) || 64, 8, 2048);
-                        commit(draft => {
-                          if (draft.phoneSpecs) draft.phoneSpecs.storageGb = val;
-                          draft.storage = val;
-                        });
-                      }}
-                    />
-                  </div>
-                  <div className="cat-ed-field">
-                    <span className="cat-ed-lbl">АКБ (мАч)</span>
-                    <input
-                      type="number"
-                      className="cat-ed-input mono"
-                      min={500}
-                      max={20000}
-                      step={100}
-                      value={ps.batteryCapacityMah}
-                      onKeyDown={stopInputKeys}
-                      onChange={e => {
-                        const val = clamp(Number(e.target.value) || 4000, 500, 20000);
-                        commit(draft => {
-                          if (draft.phoneSpecs) draft.phoneSpecs.batteryCapacityMah = val;
-                          draft.battery = val;
-                        });
-                      }}
-                    />
-                  </div>
-                </div>
-              </>
-            )}
+              </div>
+              <div className="cat-ed-field">
+                <span className="cat-ed-lbl">Память (ГБ)</span>
+                <input
+                  type="number"
+                  className="cat-ed-input mono"
+                  min={0.128}
+                  max={4096}
+                  step={8}
+                  disabled={!ps.hasStorage}
+                  value={ps.storageGb}
+                  onKeyDown={stopInputKeys}
+                  onChange={e => updateCompMetric('storage', { capacityGb: clamp(Number(e.target.value) || 64, 0.128, 4096) })}
+                />
+              </div>
+              <div className="cat-ed-field">
+                <span className="cat-ed-lbl">АКБ (мАч)</span>
+                <input
+                  type="number"
+                  className="cat-ed-input mono"
+                  min={500}
+                  max={20000}
+                  step={100}
+                  disabled={!ps.hasBattery}
+                  value={ps.batteryCapacityMah}
+                  onKeyDown={stopInputKeys}
+                  onChange={e => updateCompMetric('battery', { capacityMah: clamp(Number(e.target.value) || 4000, 500, 20000) })}
+                />
+              </div>
+            </div>
+
+            <div className="cat-ed-grid3">
+              <div className="cat-ed-field">
+                <span className="cat-ed-lbl">CPU (ГГц)</span>
+                <input
+                  type="number"
+                  className="cat-ed-input mono"
+                  min={0.1}
+                  max={6}
+                  step={0.1}
+                  disabled={!ps.hasCpu}
+                  value={ps.cpuFrequencyGhz}
+                  onKeyDown={stopInputKeys}
+                  onChange={e => updateCompMetric('cpu', { frequencyGhz: clamp(Number(e.target.value) || 2, 0.1, 6) })}
+                />
+              </div>
+              <div className="cat-ed-field">
+                <span className="cat-ed-lbl">Экран (Гц)</span>
+                <input
+                  type="number"
+                  className="cat-ed-input mono"
+                  min={30}
+                  max={240}
+                  step={15}
+                  disabled={!ps.hasDisplay}
+                  value={ps.refreshRateHz}
+                  onKeyDown={stopInputKeys}
+                  onChange={e => updateCompMetric('display', { refreshRateHz: clamp(Number(e.target.value) || 60, 30, 240) })}
+                />
+              </div>
+              <div className="cat-ed-field">
+                <span className="cat-ed-lbl">Камера (МП)</span>
+                <input
+                  type="number"
+                  className="cat-ed-input mono"
+                  min={1}
+                  max={400}
+                  disabled={!ps.hasCamera}
+                  value={ps.cameraMegaPixels}
+                  onKeyDown={stopInputKeys}
+                  onChange={e => updateCompMetric('camera', { mainMegapixels: clamp(Number(e.target.value) || 12, 1, 400) })}
+                />
+              </div>
+            </div>
+
+            <div className="cat-ed-field">
+              <span className="cat-ed-lbl">Слоты корпуса ({pa.components.length} шт. · итого {ps.totalWeightGrams ?? pa.weightGrams} г)</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {PHONE_COMPONENT_SLOTS.map(slotDef => {
+                  const installed = pa.components.some(c => c.slot === slotDef.slot);
+                  return (
+                    <button
+                      key={slotDef.slot}
+                      type="button"
+                      className={`cat-ed-chip${installed ? ' on' : ''}`}
+                      style={{ fontSize: 10, padding: '3px 7px' }}
+                      onClick={() => toggleSlot(slotDef.slot)}
+                    >
+                      {slotDef.slotNameRu.split(' ')[0]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </EditorSection>
         );
       })()}
@@ -1174,6 +1274,9 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
       {/* 4. HARDWARE COMPONENT */}
       {hasHardware && item.hardwareAttributes && (() => {
         const hw = item.hardwareAttributes;
+        const m = hw.metrics || {};
+        const updateMetric = (patch: Record<string, any>) =>
+          commit(draft => applyHardwareAttributesToItem(draft, { metrics: { ...(draft.hardwareAttributes?.metrics || {}), ...patch } }));
         return (
           <EditorSection
             id="hardware"
@@ -1225,6 +1328,20 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
               onChange={hex => commit(draft => applyHardwareAttributesToItem(draft, { accentHex: hex }))}
             />
             <SliderControl
+              label="Состояние / ресурс"
+              value={hw.conditionPct ?? 100}
+              min={0}
+              max={100}
+              step={1}
+              unit="%"
+              onChange={val => commit(draft => applyHardwareAttributesToItem(draft, {
+                conditionPct: val,
+                ...(draft.hardwareAttributes?.kind === 'hw_battery'
+                  ? { metrics: { ...(draft.hardwareAttributes?.metrics || {}), healthPct: val } }
+                  : {})
+              }))}
+            />
+            <SliderControl
               label="Вес узла"
               value={hw.weightGrams}
               min={1}
@@ -1233,6 +1350,135 @@ export const CatalogAttributeEditor: React.FC<CatalogAttributeEditorProps> = ({ 
               unit="г"
               onChange={val => commit(draft => applyHardwareAttributesToItem(draft, { weightGrams: val }))}
             />
+            <SliderControl
+              label="Мощность / TDP"
+              value={hw.powerDrawWatts ?? 2}
+              min={0.1}
+              max={200}
+              step={0.1}
+              unit="Вт"
+              onChange={val => commit(draft => applyHardwareAttributesToItem(draft, { powerDrawWatts: val }))}
+            />
+
+            {hw.kind === 'hw_cpu' && (
+              <div className="cat-ed-grid3">
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Ядра</span>
+                  <input type="number" className="cat-ed-input mono" min={1} max={64} value={m.cores ?? 6} onKeyDown={stopInputKeys} onChange={e => updateMetric({ cores: clamp(Number(e.target.value) || 4, 1, 64) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Частота (ГГц)</span>
+                  <input type="number" className="cat-ed-input mono" min={0.1} max={6.5} step={0.1} value={m.frequencyGhz ?? 3.8} onKeyDown={stopInputKeys} onChange={e => updateMetric({ frequencyGhz: clamp(Number(e.target.value) || 2, 0.1, 6.5) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Техпр. (нм)</span>
+                  <input type="number" className="cat-ed-input mono" min={1} max={180} value={m.processNm ?? 3} onKeyDown={stopInputKeys} onChange={e => updateMetric({ processNm: clamp(Number(e.target.value) || 4, 1, 180) })} />
+                </div>
+              </div>
+            )}
+            {hw.kind === 'hw_ram' && (
+              <div className="cat-ed-grid2">
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Объём (ГБ)</span>
+                  <input type="number" className="cat-ed-input mono" min={0.064} max={256} value={m.capacityGb ?? 12} onKeyDown={stopInputKeys} onChange={e => updateMetric({ capacityGb: clamp(Number(e.target.value) || 8, 0.064, 256) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Частота (МТ/с)</span>
+                  <input type="number" className="cat-ed-input mono" min={133} max={12000} step={100} value={m.speedMhz ?? 8533} onKeyDown={stopInputKeys} onChange={e => updateMetric({ speedMhz: clamp(Number(e.target.value) || 4800, 133, 12000) })} />
+                </div>
+              </div>
+            )}
+            {(hw.kind === 'hw_ssd' || hw.kind === 'hw_hdd') && (
+              <div className="cat-ed-grid3">
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Объём (ГБ)</span>
+                  <input type="number" className="cat-ed-input mono" min={1} max={8192} step={64} value={m.capacityGb ?? 512} onKeyDown={stopInputKeys} onChange={e => updateMetric({ capacityGb: clamp(Number(e.target.value) || 256, 1, 8192) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Чтение (МБ/с)</span>
+                  <input type="number" className="cat-ed-input mono" min={10} max={15000} step={50} value={m.readSpeedMbps ?? 1000} onKeyDown={stopInputKeys} onChange={e => updateMetric({ readSpeedMbps: clamp(Number(e.target.value) || 500, 10, 15000) })} />
+                </div>
+                {hw.kind === 'hw_hdd' ? (
+                  <div className="cat-ed-field">
+                    <span className="cat-ed-lbl">Об/мин</span>
+                    <input type="number" className="cat-ed-input mono" min={4200} max={15000} step={600} value={m.rpm ?? 7200} onKeyDown={stopInputKeys} onChange={e => updateMetric({ rpm: clamp(Number(e.target.value) || 5400, 4200, 15000) })} />
+                  </div>
+                ) : (
+                  <div className="cat-ed-field">
+                    <span className="cat-ed-lbl">TBW</span>
+                    <input type="number" className="cat-ed-input mono" min={10} max={4000} step={10} value={m.tbw ?? 350} onKeyDown={stopInputKeys} onChange={e => updateMetric({ tbw: clamp(Number(e.target.value) || 200, 10, 4000) })} />
+                  </div>
+                )}
+              </div>
+            )}
+            {hw.kind === 'hw_battery' && (
+              <div className="cat-ed-grid3">
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Ёмкость (мАч)</span>
+                  <input type="number" className="cat-ed-input mono" min={300} max={25000} step={100} value={m.capacityMah ?? 4685} onKeyDown={stopInputKeys} onChange={e => updateMetric({ capacityMah: clamp(Number(e.target.value) || 4000, 300, 25000) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Зарядка (Вт)</span>
+                  <input type="number" className="cat-ed-input mono" min={5} max={240} step={5} value={m.maxChargeWatts ?? 35} onKeyDown={stopInputKeys} onChange={e => updateMetric({ maxChargeWatts: clamp(Number(e.target.value) || 20, 5, 240) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Циклы</span>
+                  <input type="number" className="cat-ed-input mono" min={0} max={5000} step={10} value={m.cycleCount ?? 0} onKeyDown={stopInputKeys} onChange={e => updateMetric({ cycleCount: clamp(Number(e.target.value) || 0, 0, 5000) })} />
+                </div>
+              </div>
+            )}
+            {hw.kind === 'hw_display' && (
+              <div className="cat-ed-grid3">
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Диаг. (")</span>
+                  <input type="number" className="cat-ed-input mono" min={1.2} max={12} step={0.1} value={m.diagonalInches ?? 6.7} onKeyDown={stopInputKeys} onChange={e => updateMetric({ diagonalInches: clamp(Number(e.target.value) || 6.1, 1.2, 12) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Частота (Гц)</span>
+                  <input type="number" className="cat-ed-input mono" min={30} max={240} step={15} value={m.refreshRateHz ?? 120} onKeyDown={stopInputKeys} onChange={e => updateMetric({ refreshRateHz: clamp(Number(e.target.value) || 60, 30, 240) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Яркость (нит)</span>
+                  <input type="number" className="cat-ed-input mono" min={100} max={5000} step={100} value={m.brightnessNits ?? 2000} onKeyDown={stopInputKeys} onChange={e => updateMetric({ brightnessNits: clamp(Number(e.target.value) || 800, 100, 5000) })} />
+                </div>
+              </div>
+            )}
+            {hw.kind === 'hw_camera' && (
+              <div className="cat-ed-grid2">
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Основной (МП)</span>
+                  <input type="number" className="cat-ed-input mono" min={1} max={400} value={m.mainMegapixels ?? 48} onKeyDown={stopInputKeys} onChange={e => updateMetric({ mainMegapixels: clamp(Number(e.target.value) || 12, 1, 400) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Опт. зум (x)</span>
+                  <input type="number" className="cat-ed-input mono" min={1} max={20} value={m.opticalZoomX ?? 5} onKeyDown={stopInputKeys} onChange={e => updateMetric({ opticalZoomX: clamp(Number(e.target.value) || 1, 1, 20) })} />
+                </div>
+              </div>
+            )}
+            {hw.kind === 'hw_speaker' && (
+              <div className="cat-ed-grid2">
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Мощность (Вт)</span>
+                  <input type="number" className="cat-ed-input mono" min={0.2} max={20} step={0.2} value={m.powerWatts ?? 1.8} onKeyDown={stopInputKeys} onChange={e => updateMetric({ powerWatts: clamp(Number(e.target.value) || 1.0, 0.2, 20) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Каналы</span>
+                  <input type="number" className="cat-ed-input mono" min={1} max={2} value={m.speakerChannels ?? 2} onKeyDown={stopInputKeys} onChange={e => updateMetric({ speakerChannels: clamp(Number(e.target.value) || 1, 1, 2) })} />
+                </div>
+              </div>
+            )}
+            {hw.kind === 'hw_charging_port' && (
+              <div className="cat-ed-grid2">
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Макс. Вт</span>
+                  <input type="number" className="cat-ed-input mono" min={5} max={240} step={5} value={m.maxChargeWatts ?? 45} onKeyDown={stopInputKeys} onChange={e => updateMetric({ maxChargeWatts: clamp(Number(e.target.value) || 20, 5, 240) })} />
+                </div>
+                <div className="cat-ed-field">
+                  <span className="cat-ed-lbl">Гбит/с</span>
+                  <input type="number" className="cat-ed-input mono" min={0.48} max={80} step={0.5} value={m.dataSpeedGbps ?? 10} onKeyDown={stopInputKeys} onChange={e => updateMetric({ dataSpeedGbps: clamp(Number(e.target.value) || 10, 0.48, 80) })} />
+                </div>
+              </div>
+            )}
           </EditorSection>
         );
       })()}

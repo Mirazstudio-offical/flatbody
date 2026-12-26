@@ -5,6 +5,8 @@ import {
   PhoneChassisStyle,
   HardwareComponentKind,
   HardwareComponentAttributes,
+  HardwareMaterialPart,
+  HardwareComponentMetrics,
   InstalledHardwareComponent,
   RgbColor
 } from './types';
@@ -45,6 +47,412 @@ export const HARDWARE_COMPONENT_KINDS: HardwareComponentKind[] = [
   'hw_charging_port'
 ];
 
+export interface PhoneSlotDefinition {
+  slot: string;
+  slotNameRu: string;
+  allowedKinds: HardwareComponentKind[];
+  requiredForBoot?: boolean;
+}
+
+export const PHONE_COMPONENT_SLOTS: PhoneSlotDefinition[] = [
+  { slot: 'display', slotNameRu: 'Дисплей', allowedKinds: ['hw_display'], requiredForBoot: true },
+  { slot: 'cpu', slotNameRu: 'Процессор (CPU/SoC)', allowedKinds: ['hw_cpu'], requiredForBoot: true },
+  { slot: 'ram', slotNameRu: 'Оперативная память (RAM)', allowedKinds: ['hw_ram'], requiredForBoot: true },
+  { slot: 'storage', slotNameRu: 'Накопитель (SSD/Flash)', allowedKinds: ['hw_ssd', 'hw_hdd'], requiredForBoot: true },
+  { slot: 'battery', slotNameRu: 'Аккумулятор', allowedKinds: ['hw_battery'], requiredForBoot: true },
+  { slot: 'motherboard', slotNameRu: 'Системная плата', allowedKinds: ['hw_motherboard'], requiredForBoot: true },
+  { slot: 'camera', slotNameRu: 'Модуль камеры', allowedKinds: ['hw_camera'] },
+  { slot: 'modem', slotNameRu: 'Модем / Радиомодуль', allowedKinds: ['hw_modem'] },
+  { slot: 'speaker', slotNameRu: 'Динамик / Вибромотор', allowedKinds: ['hw_speaker'] },
+  { slot: 'charging_port', slotNameRu: 'Разъём питания', allowedKinds: ['hw_charging_port'] }
+];
+
+export function getPhoneSlotForKind(kind: HardwareComponentKind): PhoneSlotDefinition | undefined {
+  return PHONE_COMPONENT_SLOTS.find((s) => s.allowedKinds.includes(kind));
+}
+
+export function scaleMaterialsToWeight(
+  parts: Array<{ nameRu: string; percent: number }>,
+  weightGrams: number
+): HardwareMaterialPart[] {
+  const safeWeight = Math.max(0.1, Number(weightGrams) || 1);
+  const totalPct = parts.reduce((acc, p) => acc + Math.max(0, p.percent), 0) || 100;
+  let usedGrams = 0;
+  return parts.map((p, idx) => {
+    const pct = Math.round((Math.max(0, p.percent) / totalPct) * 1000) / 10;
+    if (idx === parts.length - 1) {
+      const rem = Math.max(0, Math.round((safeWeight - usedGrams) * 10) / 10);
+      return { nameRu: p.nameRu, percent: pct, grams: rem };
+    }
+    const g = Math.round((safeWeight * pct) / 10) / 10;
+    usedGrams += g;
+    return { nameRu: p.nameRu, percent: pct, grams: g };
+  });
+}
+
+function getDefaultMaterialTemplate(kind: HardwareComponentKind): Array<{ nameRu: string; percent: number }> {
+  switch (kind) {
+    case 'hw_display':
+      return [
+        { nameRu: 'Закалённое стекло / OLED-панель', percent: 58 },
+        { nameRu: 'Полиимидная подложка и поляризатор', percent: 24 },
+        { nameRu: 'Медный шлейф FPC и припой', percent: 18 }
+      ];
+    case 'hw_cpu':
+      return [
+        { nameRu: 'Кремниевый кристалл (SoC/CPU)', percent: 32 },
+        { nameRu: 'Органическая подложка и текстолит', percent: 48 },
+        { nameRu: 'Медные и позолоченные контакты BGA', percent: 20 }
+      ];
+    case 'hw_ram':
+      return [
+        { nameRu: 'Кремниевые кристаллы DRAM', percent: 28 },
+        { nameRu: 'Эпоксидный компаунд', percent: 54 },
+        { nameRu: 'Контактные шары припоя', percent: 18 }
+      ];
+    case 'hw_ssd':
+      return [
+        { nameRu: 'Кристаллы 3D NAND и контроллер', percent: 34 },
+        { nameRu: 'Стеклотекстолит FR-4', percent: 42 },
+        { nameRu: 'Медная термофольга и контакты', percent: 24 }
+      ];
+    case 'hw_hdd':
+      return [
+        { nameRu: 'Литой алюминиевый гермоблок', percent: 48 },
+        { nameRu: 'Стальная крышка и шпиндель', percent: 24 },
+        { nameRu: 'Магнитные пластины и головки', percent: 16 },
+        { nameRu: 'Плата контроллера FR-4 и медь', percent: 12 }
+      ];
+    case 'hw_battery':
+      return [
+        { nameRu: 'Литий-полимерная ячейка (катод/анод/электролит)', percent: 76 },
+        { nameRu: 'Алюминиево-ламинатная оболочка', percent: 14 },
+        { nameRu: 'Плата защиты BMS и медный шлейф', percent: 10 }
+      ];
+    case 'hw_motherboard':
+      return [
+        { nameRu: 'Многослойный стеклотекстолит FR-4', percent: 46 },
+        { nameRu: 'Медная металлизация и дорожки', percent: 26 },
+        { nameRu: 'Экраны из нержавеющей стали и припой', percent: 18 },
+        { nameRu: 'SMD-контроллеры, PMIC и датчики', percent: 10 }
+      ];
+    case 'hw_camera':
+      return [
+        { nameRu: 'Алюминиевая рама и магнитный подвес OIS', percent: 42 },
+        { nameRu: 'Оптическое/сапфировое стекло линз', percent: 32 },
+        { nameRu: 'CMOS-сенсоры и медный шлейф MIPI', percent: 26 }
+      ];
+    case 'hw_modem':
+      return [
+        { nameRu: 'Кремниевый RF-трансивер', percent: 30 },
+        { nameRu: 'Керамические фильтры и текстолит', percent: 42 },
+        { nameRu: 'Стальной EMI-экран и припой', percent: 28 }
+      ];
+    case 'hw_speaker':
+      return [
+        { nameRu: 'Поликарбонатная акустическая камера', percent: 44 },
+        { nameRu: 'Неодимовый магнит N52', percent: 34 },
+        { nameRu: 'Медная звуковая катушка и мембрана', percent: 22 }
+      ];
+    case 'hw_charging_port':
+      return [
+        { nameRu: 'Никелированный стальной кожух', percent: 40 },
+        { nameRu: 'Медные контакты с позолотой', percent: 32 },
+        { nameRu: 'Силиконовый уплотнитель и шлейф FPC', percent: 28 }
+      ];
+  }
+}
+
+export function formatStorageCapacityRu(gb: number): string {
+  if (gb >= 1024) return `${Number((gb / 1024).toFixed(gb % 1024 === 0 ? 0 : 1))} ТБ`;
+  if (gb >= 1) return `${Math.round(gb * 10) / 10} ГБ`;
+  return `${Math.round(gb * 1024)} МБ`;
+}
+
+export function parseNumberSafe(v: unknown, fallback: number): number {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string') {
+    const m = v.replace(',', '.').match(/[\d.]+/);
+    if (m) {
+      const n = parseFloat(m[0]);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return fallback;
+}
+
+export function inferMetricsFromSpecs(
+  kind: HardwareComponentKind,
+  specs: Record<string, string | number> | undefined
+): HardwareComponentMetrics {
+  const s = specs || {};
+  const m: HardwareComponentMetrics = {};
+  if (kind === 'hw_cpu') {
+    if (s['Ядра'] !== undefined) m.cores = Math.round(parseNumberSafe(s['Ядра'], 6));
+    if (s['Частота'] !== undefined) m.frequencyGhz = parseNumberSafe(s['Частота'], 3.0);
+    if (s['Техпроцесс'] !== undefined) m.processNm = Math.round(parseNumberSafe(s['Техпроцесс'], 4));
+    if (s['TDP'] !== undefined) m.tdpWatts = parseNumberSafe(s['TDP'], 6);
+  } else if (kind === 'hw_ram') {
+    const raw = String(s['Объём'] ?? '');
+    if (raw) m.capacityGb = raw.includes('МБ') ? Number((parseNumberSafe(raw, 64) / 1024).toFixed(3)) : parseNumberSafe(raw, 8);
+    if (s['Тип памяти'] || s['Стандарт']) m.memoryType = String(s['Тип памяти'] || s['Стандарт']);
+    if (s['Частота'] !== undefined) m.speedMhz = Math.round(parseNumberSafe(s['Частота'], 6400));
+  } else if (kind === 'hw_ssd' || kind === 'hw_hdd') {
+    const raw = String(s['Объём'] ?? '');
+    if (raw) {
+      m.capacityGb = raw.includes('ТБ')
+        ? Math.round(parseNumberSafe(raw, 1) * 1024)
+        : raw.includes('МБ')
+        ? Number((parseNumberSafe(raw, 128) / 1024).toFixed(3))
+        : parseNumberSafe(raw, 256);
+    }
+    if (s['Интерфейс'] || s['Тип памяти'] || s['Тип']) m.memoryType = String(s['Интерфейс'] || s['Тип памяти'] || s['Тип']);
+    if (s['Чтение'] !== undefined) m.readSpeedMbps = Math.round(parseNumberSafe(s['Чтение'], 3500));
+    if (s['Запись'] !== undefined) m.writeSpeedMbps = Math.round(parseNumberSafe(s['Запись'], 2400));
+    if (s['Скорость'] !== undefined && kind === 'hw_hdd') m.readSpeedMbps = Math.round(parseNumberSafe(s['Скорость'], 160));
+    if (s['Шпиндель'] !== undefined) m.rpm = Math.round(parseNumberSafe(s['Шпиндель'], 7200));
+    if (s['Ресурс'] !== undefined) m.tbw = Math.round(parseNumberSafe(s['Ресурс'], 300));
+  } else if (kind === 'hw_battery') {
+    if (s['Ёмкость'] !== undefined) m.capacityMah = Math.round(parseNumberSafe(s['Ёмкость'], 4500));
+    if (s['Энергия'] !== undefined) m.energyWh = parseNumberSafe(s['Энергия'], 17);
+    if (s['Напряжение'] !== undefined) m.voltageV = parseNumberSafe(s['Напряжение'], 3.85);
+    const chg = s['Мощность зарядки'] ?? s['Зарядка'];
+    if (chg !== undefined) m.maxChargeWatts = Math.round(parseNumberSafe(chg, 30));
+    if (s['Химия']) m.chemistry = String(s['Химия']);
+    m.healthPct = 100;
+  } else if (kind === 'hw_display') {
+    if (s['Диагональ'] !== undefined) m.diagonalInches = parseNumberSafe(s['Диагональ'], 6.7);
+    if (s['Тип панели'] || s['Матрица']) m.panelType = String(s['Тип панели'] || s['Матрица']);
+    if (s['Частота'] !== undefined) m.refreshRateHz = Math.round(parseNumberSafe(s['Частота'], 120));
+    if (s['Яркость'] !== undefined) m.brightnessNits = Math.round(parseNumberSafe(s['Яркость'], 1500));
+    if (s['Разрешение']) {
+      const rm = String(s['Разрешение']).match(/(\d+)\s*[×xX]\s*(\d+)/);
+      if (rm) {
+        m.resolutionW = parseInt(rm[1], 10);
+        m.resolutionH = parseInt(rm[2], 10);
+      }
+    }
+  } else if (kind === 'hw_motherboard') {
+    const layers = s['Слои PCB'] ?? s['Слои'];
+    if (layers !== undefined) m.pcbLayers = Math.round(parseNumberSafe(layers, 10));
+    const osRaw = String(s['ОС'] ?? '');
+    if (osRaw) {
+      const parts = osRaw.trim().split(/\s+/);
+      if (parts.length >= 2) {
+        m.osVersion = parts.pop();
+        m.osName = parts.join(' ');
+      } else {
+        m.osName = osRaw;
+      }
+    }
+  } else if (kind === 'hw_camera') {
+    const mp = s['Основной сенсор'] ?? s['Основная'];
+    if (mp !== undefined) m.mainMegapixels = Math.round(parseNumberSafe(mp, 48));
+    if (s['Телеобъектив'] && String(s['Телеобъектив']).includes('x')) {
+      const zm = String(s['Телеобъектив']).match(/(\d+)\s*x/i);
+      if (zm) m.opticalZoomX = parseInt(zm[1], 10);
+    }
+    if (s['Конфигурация']) {
+      const cfg = String(s['Конфигурация']);
+      const zm = cfg.match(/(\d+)\s*x/i);
+      if (zm) m.opticalZoomX = parseInt(zm[1], 10);
+      if (/OIS/i.test(cfg)) m.hasOis = true;
+    }
+  } else if (kind === 'hw_modem') {
+    const netRaw = String(s['Сеть'] ?? s['Сотовая сеть'] ?? '');
+    if (/5G/i.test(netRaw)) m.networkType = '5G';
+    else if (/LTE/i.test(netRaw)) m.networkType = 'LTE';
+    else if (/4G|GSM/i.test(netRaw)) m.networkType = '4G';
+    if (s['Wi-Fi']) m.wifiStandard = String(s['Wi-Fi']);
+    if (s['Bluetooth']) m.bluetoothVersion = String(s['Bluetooth']);
+  } else if (kind === 'hw_speaker') {
+    if (s['Мощность'] !== undefined) m.powerWatts = parseNumberSafe(s['Мощность'], 1.8);
+    if (s['Сопротивление'] !== undefined) m.impedanceOhms = Math.round(parseNumberSafe(s['Сопротивление'], 8));
+    if (s['Вибромотор']) m.hapticType = String(s['Вибромотор']);
+  } else if (kind === 'hw_charging_port') {
+    const pt = s['Разъём'] ?? s['Порт'];
+    if (pt) m.portType = String(pt);
+    const pw = s['Макс. мощность'] ?? s['Питание'];
+    if (pw !== undefined) m.maxChargeWatts = Math.round(parseNumberSafe(pw, 35));
+    if (s['Скорость'] !== undefined) m.dataSpeedGbps = parseNumberSafe(s['Скорость'], 10);
+  }
+  return m;
+}
+
+export function syncHardwareComponentAttributes(
+  attrs: HardwareComponentAttributes
+): HardwareComponentAttributes {
+  const def = DEFAULT_HARDWARE_COMPONENTS[attrs.kind];
+  const mergedMetrics: HardwareComponentMetrics = {
+    ...(def?.metrics || {}),
+    ...inferMetricsFromSpecs(attrs.kind, attrs.specs),
+    ...(attrs.metrics || {})
+  };
+  attrs.metrics = mergedMetrics;
+  if (attrs.conditionPct === undefined || !Number.isFinite(attrs.conditionPct)) {
+    attrs.conditionPct = def?.conditionPct ?? 100;
+  } else {
+    attrs.conditionPct = Math.max(0, Math.min(100, Math.round(attrs.conditionPct)));
+  }
+  if (attrs.pinCount === undefined && def?.pinCount !== undefined) {
+    attrs.pinCount = def.pinCount;
+  }
+  if (attrs.powerDrawWatts === undefined && def?.powerDrawWatts !== undefined) {
+    attrs.powerDrawWatts = def.powerDrawWatts;
+  }
+
+  const weight = Math.max(1, Number(attrs.weightGrams) || def?.weightGrams || 5);
+  attrs.weightGrams = weight;
+  const matTemplate = attrs.materials && attrs.materials.length > 0
+    ? attrs.materials.map((p) => ({ nameRu: p.nameRu, percent: p.percent }))
+    : getDefaultMaterialTemplate(attrs.kind);
+  attrs.materials = scaleMaterialsToWeight(matTemplate, weight);
+
+  // Keep human-readable specs & summary synchronized from structured metrics
+  const specs: Record<string, string | number> = { ...(attrs.specs || {}) };
+  if (attrs.kind === 'hw_cpu') {
+    const cores = mergedMetrics.cores ?? 6;
+    const freq = mergedMetrics.frequencyGhz ?? 3.0;
+    const nm = mergedMetrics.processNm ?? 4;
+    specs['Ядра'] = mergedMetrics.pCores && mergedMetrics.eCores
+      ? `${cores} (${mergedMetrics.pCores}P + ${mergedMetrics.eCores}E)`
+      : cores;
+    if (mergedMetrics.threads) specs['Потоки'] = mergedMetrics.threads;
+    specs['Частота'] = `${freq} ГГц`;
+    specs['Техпроцесс'] = `${nm} нм`;
+    if (mergedMetrics.tdpWatts !== undefined) {
+      specs['TDP'] = `${mergedMetrics.tdpWatts} Вт`;
+      attrs.powerDrawWatts = mergedMetrics.tdpWatts;
+    }
+    if (mergedMetrics.npuCores) {
+      specs['Нейроблок'] = mergedMetrics.npuTops
+        ? `${mergedMetrics.npuCores} ядер (${mergedMetrics.npuTops} TOPS)`
+        : `${mergedMetrics.npuCores} ядер`;
+    }
+    if (mergedMetrics.cacheMb) specs['Кэш L3'] = `${mergedMetrics.cacheMb} МБ`;
+    attrs.specsSummaryRu = `${cores} ядер · ${freq} ГГц · ${nm} нм${mergedMetrics.tdpWatts ? ` · TDP ${mergedMetrics.tdpWatts} Вт` : ''}`;
+  } else if (attrs.kind === 'hw_ram') {
+    const cap = mergedMetrics.capacityGb ?? 8;
+    const capLabel = formatStorageCapacityRu(cap);
+    const mType = mergedMetrics.memoryType || 'LPDDR5X';
+    specs['Объём'] = capLabel;
+    specs['Тип памяти'] = mType;
+    if (mergedMetrics.speedMhz) specs['Частота'] = `${mergedMetrics.speedMhz} МТ/с`;
+    if (mergedMetrics.channels) specs['Каналы'] = mergedMetrics.channels;
+    if (mergedMetrics.voltageV) specs['Питание'] = `${mergedMetrics.voltageV} В`;
+    attrs.specsSummaryRu = `${capLabel} · ${mType}${mergedMetrics.speedMhz ? ` · ${mergedMetrics.speedMhz} МТ/с` : ''}`;
+  } else if (attrs.kind === 'hw_ssd') {
+    const cap = mergedMetrics.capacityGb ?? 256;
+    const capLabel = formatStorageCapacityRu(cap);
+    const mType = mergedMetrics.memoryType || 'UFS 4.0';
+    specs['Объём'] = capLabel;
+    specs['Интерфейс'] = mType;
+    if (mergedMetrics.readSpeedMbps) specs['Чтение'] = `${mergedMetrics.readSpeedMbps} МБ/с`;
+    if (mergedMetrics.writeSpeedMbps) specs['Запись'] = `${mergedMetrics.writeSpeedMbps} МБ/с`;
+    if (mergedMetrics.tbw) specs['Ресурс'] = `${mergedMetrics.tbw} TBW`;
+    if (mergedMetrics.nandLayers) specs['Слои NAND'] = `${mergedMetrics.nandLayers} слоёв`;
+    attrs.specsSummaryRu = `${capLabel} · ${mType}${mergedMetrics.readSpeedMbps ? ` · Чтение ${mergedMetrics.readSpeedMbps} МБ/с` : ''}`;
+  } else if (attrs.kind === 'hw_hdd') {
+    const cap = mergedMetrics.capacityGb ?? 1000;
+    const capLabel = formatStorageCapacityRu(cap);
+    specs['Объём'] = capLabel;
+    if (mergedMetrics.rpm) specs['Шпиндель'] = `${mergedMetrics.rpm} об/мин`;
+    if (mergedMetrics.cacheMb) specs['Буфер'] = `${mergedMetrics.cacheMb} МБ DRAM`;
+    if (mergedMetrics.memoryType) specs['Интерфейс'] = mergedMetrics.memoryType;
+    if (mergedMetrics.readSpeedMbps) specs['Скорость'] = `${mergedMetrics.readSpeedMbps} МБ/с`;
+    if (mergedMetrics.platterCount) specs['Пластины'] = `${mergedMetrics.platterCount} шт.`;
+    attrs.specsSummaryRu = `${capLabel}${mergedMetrics.rpm ? ` · ${mergedMetrics.rpm} об/мин` : ''}${mergedMetrics.cacheMb ? ` · Кэш ${mergedMetrics.cacheMb} МБ` : ''}`;
+  } else if (attrs.kind === 'hw_battery') {
+    const mah = Math.round(mergedMetrics.capacityMah ?? 4685);
+    const v = mergedMetrics.voltageV ?? 3.85;
+    const wh = mergedMetrics.energyWh ?? Number(((mah * v) / 1000).toFixed(1));
+    mergedMetrics.energyWh = wh;
+    const chg = mergedMetrics.maxChargeWatts ?? 35;
+    const health = Math.max(0, Math.min(100, Math.round(mergedMetrics.healthPct ?? attrs.conditionPct ?? 100)));
+    mergedMetrics.healthPct = health;
+    attrs.conditionPct = health;
+    specs['Ёмкость'] = `${mah} мА·ч`;
+    specs['Энергия'] = `${wh} Вт·ч`;
+    specs['Напряжение'] = `${v} В`;
+    specs['Здоровье АКБ'] = `${health}%`;
+    if (mergedMetrics.cycleCount !== undefined) specs['Циклы зарядки'] = mergedMetrics.cycleCount;
+    if (mergedMetrics.cellCount) specs['Ячейки'] = `${mergedMetrics.cellCount} шт.`;
+    if (mergedMetrics.chemistry) specs['Химия'] = mergedMetrics.chemistry;
+    specs['Зарядка'] = `до ${chg} Вт (PD)`;
+    attrs.specsSummaryRu = `${mah} мА·ч · ${wh} Вт·ч · ${v} В · до ${chg} Вт · Ресурс ${health}%`;
+  } else if (attrs.kind === 'hw_display') {
+    const diag = mergedMetrics.diagonalInches ?? 6.7;
+    const hz = Math.round(mergedMetrics.refreshRateHz ?? 120);
+    const pType = mergedMetrics.panelType || 'LTPO OLED';
+    specs['Диагональ'] = `${diag}"`;
+    specs['Матрица'] = pType;
+    if (mergedMetrics.resolutionW && mergedMetrics.resolutionH) {
+      specs['Разрешение'] = `${mergedMetrics.resolutionW} × ${mergedMetrics.resolutionH} px`;
+    }
+    specs['Частота'] = `${hz} Гц`;
+    if (mergedMetrics.brightnessNits) specs['Яркость'] = `${mergedMetrics.brightnessNits} нит`;
+    if (mergedMetrics.touchSamplingHz) specs['Опрос сенсора'] = `${mergedMetrics.touchSamplingHz} Гц`;
+    if (mergedMetrics.colorDepthBits) specs['Цветность'] = `${mergedMetrics.colorDepthBits}-бит`;
+    if (mergedMetrics.ppi) specs['Плотность'] = `${mergedMetrics.ppi} ppi`;
+    attrs.specsSummaryRu = `${diag}" ${pType}${mergedMetrics.resolutionW && mergedMetrics.resolutionH ? ` · ${mergedMetrics.resolutionW}×${mergedMetrics.resolutionH}` : ''} · ${hz} Гц${mergedMetrics.brightnessNits ? ` · ${mergedMetrics.brightnessNits} нит` : ''}`;
+  } else if (attrs.kind === 'hw_motherboard') {
+    const layers = Math.round(mergedMetrics.pcbLayers ?? 12);
+    specs['Слои PCB'] = `${layers} слоёв`;
+    if (mergedMetrics.powerPhases) specs['Фазы питания'] = `${mergedMetrics.powerPhases} фаз`;
+    if (mergedMetrics.ramSlots) specs['Слоты RAM'] = mergedMetrics.ramSlots;
+    if (mergedMetrics.storageSlots) specs['Слоты дисков'] = mergedMetrics.storageSlots;
+    if (mergedMetrics.osName) specs['ОС'] = mergedMetrics.osVersion ? `${mergedMetrics.osName} ${mergedMetrics.osVersion}` : mergedMetrics.osName;
+    const sensors: string[] = [];
+    if (mergedMetrics.hasGyro) sensors.push('гироскоп');
+    if (mergedMetrics.hasBarometer) sensors.push('барометр');
+    if (mergedMetrics.hasNfc) sensors.push('NFC');
+    if (sensors.length > 0) specs['Датчики'] = sensors.join(', ');
+    attrs.specsSummaryRu = `${layers} слоёв PCB${mergedMetrics.powerPhases ? ` · ${mergedMetrics.powerPhases} фаз` : ''}${sensors.length > 0 ? ` · ${sensors.join(', ')}` : ''}`;
+  } else if (attrs.kind === 'hw_camera') {
+    const mainMp = Math.round(mergedMetrics.mainMegapixels ?? 48);
+    specs['Основной сенсор'] = `${mainMp} МП`;
+    if (mergedMetrics.ultrawideMegapixels) specs['Широкоуг.'] = `${mergedMetrics.ultrawideMegapixels} МП`;
+    if (mergedMetrics.telephotoMegapixels) specs['Телеобъектив'] = `${mergedMetrics.telephotoMegapixels} МП${mergedMetrics.opticalZoomX ? ` (${mergedMetrics.opticalZoomX}x)` : ''}`;
+    if (mergedMetrics.opticalZoomX) specs['Опт. зум'] = `${mergedMetrics.opticalZoomX}x`;
+    if (mergedMetrics.hasOis !== undefined) specs['Стабилизация'] = mergedMetrics.hasOis ? 'OIS' : 'Без OIS';
+    if (mergedMetrics.videoMax) specs['Видео'] = mergedMetrics.videoMax;
+    const parts = [`${mainMp} МП${mergedMetrics.hasOis ? ' OIS' : ''}`];
+    if (mergedMetrics.ultrawideMegapixels) parts.push(`${mergedMetrics.ultrawideMegapixels} МП ширик`);
+    if (mergedMetrics.telephotoMegapixels) parts.push(`${mergedMetrics.telephotoMegapixels} МП ${mergedMetrics.opticalZoomX ? `${mergedMetrics.opticalZoomX}x ` : ''}зум`);
+    attrs.specsSummaryRu = parts.join(' + ');
+  } else if (attrs.kind === 'hw_modem') {
+    const net = mergedMetrics.networkType || '5G';
+    specs['Сотовая сеть'] = net;
+    if (mergedMetrics.wifiStandard) specs['Wi-Fi'] = mergedMetrics.wifiStandard;
+    if (mergedMetrics.bluetoothVersion) specs['Bluetooth'] = mergedMetrics.bluetoothVersion;
+    if (mergedMetrics.maxDownMbps) specs['Скорость DL'] = `${mergedMetrics.maxDownMbps} Мбит/с`;
+    if (mergedMetrics.gnssCount) specs['Системы GNSS'] = `${mergedMetrics.gnssCount} шт.`;
+    if (mergedMetrics.dualSim !== undefined) specs['Dual-SIM'] = mergedMetrics.dualSim ? 'Да' : 'Нет';
+    if (mergedMetrics.satelliteSupport) specs['Спутник'] = 'Есть';
+    attrs.specsSummaryRu = `${net}${mergedMetrics.wifiStandard ? ` · ${mergedMetrics.wifiStandard}` : ''}${mergedMetrics.bluetoothVersion ? ` · BT ${mergedMetrics.bluetoothVersion}` : ''}`;
+  } else if (attrs.kind === 'hw_speaker') {
+    const w = mergedMetrics.powerWatts ?? 1.8;
+    const ch = mergedMetrics.speakerChannels ?? 2;
+    specs['Мощность'] = `${w} Вт RMS`;
+    specs['Каналы'] = ch === 2 ? 'Стерео (2)' : 'Моно (1)';
+    if (mergedMetrics.impedanceOhms) specs['Сопротивление'] = `${mergedMetrics.impedanceOhms} Ом`;
+    if (mergedMetrics.hapticType) specs['Вибромотор'] = mergedMetrics.hapticType;
+    if (mergedMetrics.hasWaterMembrane !== undefined) specs['Мембрана'] = mergedMetrics.hasWaterMembrane ? 'Влагостойкая' : 'Обычная';
+    attrs.specsSummaryRu = `${w} Вт · ${ch === 2 ? 'Стерео' : 'Моно'}${mergedMetrics.hapticType ? ` · ${mergedMetrics.hapticType}` : ''}`;
+  } else if (attrs.kind === 'hw_charging_port') {
+    const pt = mergedMetrics.portType || 'USB-C 3.2';
+    const w = mergedMetrics.maxChargeWatts ?? 45;
+    specs['Порт'] = pt;
+    specs['Макс. мощность'] = `${w} Вт`;
+    if (mergedMetrics.dataSpeedGbps !== undefined) specs['Скорость'] = `${mergedMetrics.dataSpeedGbps} Гбит/с`;
+    if (mergedMetrics.pinCount) specs['Контакты'] = `${mergedMetrics.pinCount} pin`;
+    if (mergedMetrics.ipSealed !== undefined) specs['Уплотнение'] = mergedMetrics.ipSealed ? 'Силиконовая манжета IP68' : 'Базовое';
+    attrs.specsSummaryRu = `${pt}${mergedMetrics.dataSpeedGbps ? ` (${mergedMetrics.dataSpeedGbps} Гбит/с)` : ''} · до ${w} Вт`;
+  }
+  attrs.specs = specs;
+  return attrs;
+}
+
 export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, HardwareComponentAttributes> = {
   hw_display: {
     kind: 'hw_display',
@@ -61,13 +469,28 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: 'Безрамочный модуль 6.7"',
     weightGrams: 42,
     volumeL: 0.02,
-    specsSummaryRu: '6.7" LTPO OLED · 2796×1290 · 1–120 Гц · 2000 нит',
+    conditionPct: 100,
+    pinCount: 40,
+    powerDrawWatts: 2.8,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_display'), 42),
+    metrics: {
+      diagonalInches: 6.7,
+      panelType: 'LTPO OLED',
+      resolutionW: 2796,
+      resolutionH: 1290,
+      refreshRateHz: 120,
+      brightnessNits: 2000,
+      touchSamplingHz: 240,
+      colorDepthBits: 10,
+      ppi: 460
+    },
+    specsSummaryRu: '6.7" LTPO OLED · 2796×1290 · 120 Гц · 2000 нит',
     specs: {
       'Диагональ': '6.7"',
       'Матрица': 'LTPO OLED',
       'Разрешение': '2796 × 1290 px',
-      'Частота': '1–120 Гц',
-      'Яркость': '2000 нит HDR'
+      'Частота': '120 Гц',
+      'Яркость': '2000 нит'
     },
     compatibilityRu: 'Флагманские смартфоны 6.7"'
   },
@@ -86,12 +509,30 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: 'Чип SoC FBGA-1532',
     weightGrams: 4,
     volumeL: 0.002,
-    specsSummaryRu: '6 ядер · 3.8 ГГц · 3 нм · 16-ядерный NPU',
+    conditionPct: 100,
+    pinCount: 1532,
+    powerDrawWatts: 6.5,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_cpu'), 4),
+    metrics: {
+      cores: 6,
+      pCores: 2,
+      eCores: 4,
+      threads: 6,
+      frequencyGhz: 3.8,
+      boostFrequencyGhz: 4.05,
+      processNm: 3,
+      cacheMb: 24,
+      npuCores: 16,
+      npuTops: 38,
+      tdpWatts: 6.5
+    },
+    specsSummaryRu: '6 ядер · 3.8 ГГц · 3 нм · TDP 6.5 Вт',
     specs: {
       'Ядра': '6 (2P + 4E)',
+      'Потоки': 6,
       'Частота': '3.8 ГГц',
-      'Техпроцесс': '3 нм FinFET',
-      'Нейроблок': '16-Core NPU (38 TOPS)',
+      'Техпроцесс': '3 нм',
+      'Нейроблок': '16 ядер (38 TOPS)',
       'TDP': '6.5 Вт'
     },
     compatibilityRu: 'Системные платы мобильных устройств'
@@ -111,12 +552,24 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: 'Чип PoP LPDDR5X',
     weightGrams: 2,
     volumeL: 0.001,
-    specsSummaryRu: '12 ГБ · LPDDR5X · 8533 МТ/с · 4 канала',
+    conditionPct: 100,
+    pinCount: 496,
+    powerDrawWatts: 1.2,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_ram'), 2),
+    metrics: {
+      capacityGb: 12,
+      memoryType: 'LPDDR5X',
+      speedMhz: 8533,
+      channels: 4,
+      voltageV: 1.05
+    },
+    specsSummaryRu: '12 ГБ · LPDDR5X · 8533 МТ/с',
     specs: {
       'Объём': '12 ГБ',
       'Тип памяти': 'LPDDR5X',
       'Частота': '8533 МТ/с',
-      'Питание': '1.05 В / 0.5 В'
+      'Каналы': 4,
+      'Питание': '1.05 В'
     },
     compatibilityRu: 'Смартфоны и ультрабуки с шиной LPDDR5X'
   },
@@ -135,13 +588,26 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: 'Модуль BGA-153 (UFS 4.0)',
     weightGrams: 3,
     volumeL: 0.002,
-    specsSummaryRu: '512 ГБ · 3D TLC NAND · Чтение 4200 МБ/с',
+    conditionPct: 100,
+    pinCount: 153,
+    powerDrawWatts: 1.8,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_ssd'), 3),
+    metrics: {
+      capacityGb: 512,
+      memoryType: 'UFS 4.0',
+      readSpeedMbps: 4200,
+      writeSpeedMbps: 2800,
+      tbw: 350,
+      nandLayers: 162
+    },
+    specsSummaryRu: '512 ГБ · UFS 4.0 · Чтение 4200 МБ/с',
     specs: {
       'Объём': '512 ГБ',
-      'Тип памяти': '3D TLC NAND',
+      'Интерфейс': 'UFS 4.0',
       'Чтение': '4200 МБ/с',
       'Запись': '2800 МБ/с',
-      'Ресурс': '350 TBW'
+      'Ресурс': '350 TBW',
+      'Слои NAND': '162 слоёв'
     },
     compatibilityRu: 'Смартфоны, планшеты и компактные ПК'
   },
@@ -160,13 +626,27 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: '2.5" SATA Slim (7 мм)',
     weightGrams: 95,
     volumeL: 0.05,
-    specsSummaryRu: '1000 ГБ (1 ТБ) · 7200 об/мин · Кэш 128 МБ · SATA III',
+    conditionPct: 100,
+    pinCount: 22,
+    powerDrawWatts: 2.1,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_hdd'), 95),
+    metrics: {
+      capacityGb: 1024,
+      memoryType: 'SATA III (6 Гбит/с)',
+      rpm: 7200,
+      cacheMb: 128,
+      readSpeedMbps: 160,
+      writeSpeedMbps: 150,
+      platterCount: 2
+    },
+    specsSummaryRu: '1 ТБ · 7200 об/мин · Кэш 128 МБ',
     specs: {
-      'Объём': '1000 ГБ (1 ТБ)',
+      'Объём': '1 ТБ',
       'Шпиндель': '7200 об/мин',
       'Буфер': '128 МБ DRAM',
       'Интерфейс': 'SATA III (6 Гбит/с)',
-      'Скорость': '160 МБ/с'
+      'Скорость': '160 МБ/с',
+      'Пластины': '2 шт.'
     },
     compatibilityRu: 'Ноутбуки, настольные ПК, внешние боксы USB-SATA'
   },
@@ -185,11 +665,28 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: 'Плоская ячейка Li-Pol (призматическая)',
     weightGrams: 64,
     volumeL: 0.022,
-    specsSummaryRu: '4685 мА·ч · 18.1 Вт·ч · 3.87 В · Быстрая зарядка 35 Вт',
+    conditionPct: 100,
+    pinCount: 4,
+    powerDrawWatts: 35,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_battery'), 64),
+    metrics: {
+      capacityMah: 4685,
+      energyWh: 18.1,
+      voltageV: 3.87,
+      cellCount: 1,
+      maxChargeWatts: 35,
+      cycleCount: 0,
+      healthPct: 100,
+      chemistry: 'Li-Pol'
+    },
+    specsSummaryRu: '4685 мА·ч · 18.1 Вт·ч · 3.87 В · до 35 Вт · Ресурс 100%',
     specs: {
       'Ёмкость': '4685 мА·ч',
       'Энергия': '18.1 Вт·ч',
       'Напряжение': '3.87 В',
+      'Здоровье АКБ': '100%',
+      'Циклы зарядки': 0,
+      'Ячейки': '1 шт.',
       'Химия': 'Li-Pol',
       'Зарядка': 'до 35 Вт (PD)'
     },
@@ -210,12 +707,29 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: 'Двухэтажная HDI PCB',
     weightGrams: 24,
     volumeL: 0.012,
-    specsSummaryRu: '12 слоёв HDI · PCIe/UFS шины · PMIC + NFC контроллер',
+    conditionPct: 100,
+    pinCount: 168,
+    powerDrawWatts: 1.5,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_motherboard'), 24),
+    metrics: {
+      pcbLayers: 12,
+      powerPhases: 6,
+      ramSlots: 1,
+      storageSlots: 1,
+      hasNfc: true,
+      hasGyro: true,
+      hasBarometer: true,
+      osName: 'AuraOS',
+      osVersion: '18.2'
+    },
+    specsSummaryRu: '12 слоёв PCB · 6 фаз · гироскоп, барометр, NFC',
     specs: {
-      'Слои PCB': '12 слоёв HDI',
-      'Компоновка': 'Двухслойный «сэндвич»',
-      'Питание': 'Многофазный PMIC',
-      'Датчики': 'Гироскоп, барометр, NFC'
+      'Слои PCB': '12 слоёв',
+      'Фазы питания': '6 фаз',
+      'Слоты RAM': 1,
+      'Слоты дисков': 1,
+      'ОС': 'AuraOS 18.2',
+      'Датчики': 'гироскоп, барометр, NFC'
     },
     compatibilityRu: 'Шасси смартфонов соответствующей серии'
   },
@@ -234,11 +748,25 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: 'Блок камер Triple OIS',
     weightGrams: 18,
     volumeL: 0.007,
-    specsSummaryRu: '48 МП f/1.78 OIS + 12 МП ширик + 12 МП 5x зум',
+    conditionPct: 100,
+    pinCount: 34,
+    powerDrawWatts: 2.2,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_camera'), 18),
+    metrics: {
+      mainMegapixels: 48,
+      ultrawideMegapixels: 12,
+      telephotoMegapixels: 12,
+      opticalZoomX: 5,
+      hasOis: true,
+      videoMax: '4K 120 fps HDR'
+    },
+    specsSummaryRu: '48 МП OIS + 12 МП ширик + 12 МП 5x зум',
     specs: {
-      'Основная': '48 МП (f/1.78, OIS)',
-      'Широкоуг.': '12 МП (120°)',
-      'Телеобъектив': '12 МП (5x опт. зум)',
+      'Основной сенсор': '48 МП',
+      'Широкоуг.': '12 МП',
+      'Телеобъектив': '12 МП (5x)',
+      'Опт. зум': '5x',
+      'Стабилизация': 'OIS',
       'Видео': '4K 120 fps HDR'
     },
     compatibilityRu: 'Смартфоны с интерфейсом MIPI CSI-2'
@@ -258,12 +786,26 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: 'RF-модуль BGA + MHF4',
     weightGrams: 5,
     volumeL: 0.002,
-    specsSummaryRu: '5G Sub-6/mmWave · Wi-Fi 7 · Bluetooth 5.4 · GNSS',
+    conditionPct: 100,
+    pinCount: 196,
+    powerDrawWatts: 1.9,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_modem'), 5),
+    metrics: {
+      networkType: '5G',
+      wifiStandard: 'Wi-Fi 7 (802.11be)',
+      bluetoothVersion: '5.4 LE Audio',
+      dualSim: true,
+      maxDownMbps: 10000,
+      gnssCount: 4
+    },
+    specsSummaryRu: '5G · Wi-Fi 7 (802.11be) · BT 5.4 LE Audio',
     specs: {
-      'Сотовая сеть': '5G NR / LTE Cat.20',
+      'Сотовая сеть': '5G',
       'Wi-Fi': 'Wi-Fi 7 (802.11be)',
       'Bluetooth': '5.4 LE Audio',
-      'Навигация': 'GPS, ГЛОНАСС, Galileo'
+      'Скорость DL': '10000 Мбит/с',
+      'Системы GNSS': '4 шт.',
+      'Dual-SIM': 'Да'
     },
     compatibilityRu: 'Мобильные системные платы'
   },
@@ -282,12 +824,24 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: 'Акустический блок Box',
     weightGrams: 9,
     volumeL: 0.003,
-    specsSummaryRu: '1.8 Вт · Стерео + линейный вибропривод X-Axis',
+    conditionPct: 100,
+    pinCount: 4,
+    powerDrawWatts: 1.8,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_speaker'), 9),
+    metrics: {
+      powerWatts: 1.8,
+      impedanceOhms: 8,
+      speakerChannels: 2,
+      hapticType: 'Линейный X-Axis 170 Гц',
+      hasWaterMembrane: true
+    },
+    specsSummaryRu: '1.8 Вт · Стерео · Линейный X-Axis 170 Гц',
     specs: {
       'Мощность': '1.8 Вт RMS',
+      'Каналы': 'Стерео (2)',
       'Сопротивление': '8 Ом',
-      'Вибропривод': 'Линейный X-Axis 170 Гц',
-      'Защита': 'Влагостойкая мембрана'
+      'Вибромотор': 'Линейный X-Axis 170 Гц',
+      'Мембрана': 'Влагостойкая'
     },
     compatibilityRu: 'Смартфоны и портативная электроника'
   },
@@ -306,11 +860,24 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
     formFactorRu: 'Шлейф USB-C + микрофон',
     weightGrams: 6,
     volumeL: 0.002,
-    specsSummaryRu: 'USB-C 3.2 Gen 2 (10 Гбит/с) · Power Delivery до 45 Вт',
+    conditionPct: 100,
+    pinCount: 24,
+    powerDrawWatts: 45,
+    materials: scaleMaterialsToWeight(getDefaultMaterialTemplate('hw_charging_port'), 6),
+    metrics: {
+      portType: 'USB Type-C 3.2 Gen 2',
+      maxChargeWatts: 45,
+      dataSpeedGbps: 10,
+      pinCount: 24,
+      hasMicrophone: true,
+      ipSealed: true
+    },
+    specsSummaryRu: 'USB Type-C 3.2 Gen 2 (10 Гбит/с) · до 45 Вт',
     specs: {
       'Порт': 'USB Type-C 3.2 Gen 2',
       'Скорость': '10 Гбит/с',
-      'Питание': 'USB-PD до 45 Вт',
+      'Макс. мощность': '45 Вт',
+      'Контакты': '24 pin',
       'Уплотнение': 'Силиконовая манжета IP68'
     },
     compatibilityRu: 'Смартфоны и компактные устройства USB-C'
@@ -319,11 +886,14 @@ export const DEFAULT_HARDWARE_COMPONENTS: Record<HardwareComponentKind, Hardware
 
 export function getDefaultHardwareAttributes(kind: HardwareComponentKind): HardwareComponentAttributes {
   const def = DEFAULT_HARDWARE_COMPONENTS[kind] || DEFAULT_HARDWARE_COMPONENTS.hw_cpu;
-  return {
+  const copy: HardwareComponentAttributes = {
     ...def,
     colorRgb: { ...def.colorRgb },
-    specs: { ...def.specs }
+    specs: { ...def.specs },
+    materials: def.materials ? def.materials.map((m) => ({ ...m })) : undefined,
+    metrics: def.metrics ? { ...def.metrics } : undefined
   };
+  return syncHardwareComponentAttributes(copy);
 }
 
 // =========================================================================
@@ -1236,6 +1806,130 @@ export function buildPhoneComponentsForModel(model: PhoneModelTemplate): Install
     { slot: 'charging_port', slotNameRu: 'Разъём питания', itemId: 'hw_charging_port', attributes: portAttrs }
   );
 
+  // Enrich every component with structured numeric metrics, material percentages/grams, condition, and synced summaries
+  const resMatch = model.displayResolution.match(/(\d+)\s*[×xX]\s*(\d+)/);
+  const zoomMatch = model.cameraSpecs.match(/(\d+)\s*x/i);
+  for (const comp of components) {
+    const a = comp.attributes;
+    a.conditionPct = 100;
+    if (a.kind === 'hw_display') {
+      a.pinCount = isRetro ? 16 : 40;
+      a.powerDrawWatts = isRetro ? 0.2 : isFold ? 3.8 : 2.6;
+      a.metrics = {
+        diagonalInches: model.screenSizeInches,
+        panelType: model.displayPanelType,
+        resolutionW: resMatch ? parseInt(resMatch[1], 10) : 2400,
+        resolutionH: resMatch ? parseInt(resMatch[2], 10) : 1080,
+        refreshRateHz: model.displayRefreshHz,
+        brightnessNits: isRetro ? 120 : 1800,
+        touchSamplingHz: isRetro ? 0 : Math.max(120, model.displayRefreshHz * 2),
+        colorDepthBits: isRetro ? 1 : 10
+      };
+    } else if (a.kind === 'hw_cpu') {
+      const tdp = isRetro ? 0.5 : model.cpuFrequencyGhz >= 4 ? 8.5 : 5.5;
+      a.pinCount = isRetro ? 128 : 1532;
+      a.powerDrawWatts = tdp;
+      a.metrics = {
+        cores: model.cpuCores,
+        threads: model.cpuCores,
+        frequencyGhz: model.cpuFrequencyGhz,
+        processNm: model.cpuProcessNm,
+        tdpWatts: tdp,
+        npuCores: isRetro ? 0 : 16
+      };
+    } else if (a.kind === 'hw_ram') {
+      a.pinCount = isRetro ? 48 : 496;
+      a.powerDrawWatts = isRetro ? 0.1 : 1.2;
+      a.metrics = {
+        capacityGb: model.ramGb,
+        memoryType: model.ramType,
+        speedMhz: isRetro ? 133 : model.ramType.includes('5T') ? 9600 : model.ramType.includes('5X') ? 8533 : model.ramType.includes('5') ? 6400 : 4266,
+        channels: isRetro ? 1 : 4,
+        voltageV: isRetro ? 2.5 : 1.05
+      };
+    } else if (a.kind === 'hw_ssd') {
+      a.pinCount = isRetro ? 16 : 153;
+      a.powerDrawWatts = isRetro ? 0.1 : 1.8;
+      a.metrics = {
+        capacityGb: model.storageGb,
+        memoryType: model.storageType,
+        readSpeedMbps: isRetro ? 45 : model.storageType.includes('4.0') ? 4200 : model.storageType.includes('3.1') ? 2100 : 1000,
+        writeSpeedMbps: isRetro ? 20 : model.storageType.includes('4.0') ? 2800 : model.storageType.includes('3.1') ? 1200 : 600,
+        tbw: isRetro ? 20 : Math.round(model.storageGb * 0.7)
+      };
+    } else if (a.kind === 'hw_battery') {
+      a.pinCount = isRetro ? 3 : 4;
+      a.powerDrawWatts = model.batteryChargingW;
+      a.metrics = {
+        capacityMah: model.batteryCapacityMah,
+        energyWh: batteryWh,
+        voltageV: isRetro ? 3.7 : 3.85,
+        cellCount: model.chassisStyle === 'cyber' || isFold ? 2 : 1,
+        maxChargeWatts: model.batteryChargingW,
+        cycleCount: 0,
+        healthPct: 100,
+        chemistry: isRetro ? 'Li-Ion' : 'Li-Pol'
+      };
+    } else if (a.kind === 'hw_motherboard') {
+      a.pinCount = isRetro ? 64 : 168;
+      a.powerDrawWatts = isRetro ? 0.2 : 1.4;
+      a.metrics = {
+        pcbLayers: isRetro ? 4 : 12,
+        powerPhases: isRetro ? 2 : 6,
+        ramSlots: 1,
+        storageSlots: 1,
+        hasNfc: !isRetro,
+        hasGyro: !isRetro,
+        hasBarometer: !isRetro && model.basePrice >= 80000,
+        osName: model.osName,
+        osVersion: model.osVersion
+      };
+    } else if (a.kind === 'hw_camera') {
+      a.pinCount = 34;
+      a.powerDrawWatts = 2.2;
+      a.metrics = {
+        mainMegapixels: model.cameraMegaPixels,
+        ultrawideMegapixels: model.basePrice >= 80000 ? 12 : 8,
+        telephotoMegapixels: zoomMatch ? 12 : undefined,
+        opticalZoomX: zoomMatch ? parseInt(zoomMatch[1], 10) : model.basePrice >= 80000 ? 3 : 1,
+        hasOis: /OIS/i.test(model.cameraSpecs) || model.basePrice >= 35000
+      };
+    } else if (a.kind === 'hw_modem') {
+      a.pinCount = isRetro ? 48 : 196;
+      a.powerDrawWatts = isRetro ? 0.4 : 1.8;
+      a.metrics = {
+        networkType: model.networkType,
+        wifiStandard: isRetro ? 'Нет' : model.modemModel.includes('Wi-Fi 7') ? 'Wi-Fi 7' : 'Wi-Fi 6',
+        bluetoothVersion: isRetro ? '2.1' : model.networkType === '5G' ? '5.4' : '5.2',
+        dualSim: true,
+        satelliteSupport: /спутник/i.test(model.modemModel),
+        gnssCount: isRetro ? 1 : 4
+      };
+    } else if (a.kind === 'hw_speaker') {
+      a.pinCount = isRetro ? 2 : 4;
+      a.powerDrawWatts = isRetro ? 0.8 : 1.8;
+      a.metrics = {
+        powerWatts: isRetro ? 0.8 : 1.8,
+        impedanceOhms: 8,
+        speakerChannels: isRetro ? 1 : 2,
+        hapticType: isRetro ? 'Роторный ERM' : 'Линейный X-Axis',
+        hasWaterMembrane: !isRetro
+      };
+    } else if (a.kind === 'hw_charging_port') {
+      a.pinCount = isRetro ? 5 : 24;
+      a.powerDrawWatts = model.batteryChargingW;
+      a.metrics = {
+        portType: model.chargingPortType.split('(')[0].trim(),
+        maxChargeWatts: model.batteryChargingW,
+        dataSpeedGbps: isRetro ? 0.48 : model.chargingPortType.includes('3.2') ? 10 : 0.48,
+        pinCount: isRetro ? 5 : 24,
+        hasMicrophone: true,
+        ipSealed: !isRetro
+      };
+    }
+    syncHardwareComponentAttributes(a);
+  }
+
   return components;
 }
 
@@ -1274,6 +1968,73 @@ export const LEGACY_PHONE_PRESETS: Record<string, LegacyPhonePresetRef> = {
   phone_retro: { modelId: 'retro_classic', colorIndex: 0 }
 };
 
+export function buildChassisMaterials(model: PhoneModelTemplate, chassisWeightGrams: number): HardwareMaterialPart[] {
+  const isRetro = model.chassisStyle === 'retro';
+  const isFold = model.chassisStyle === 'fold';
+  const parts = isRetro
+    ? [
+        { nameRu: 'Толстостенный ABS-поликарбонат', percent: 72 },
+        { nameRu: 'Резиновая клавиатура T9 и уплотнители', percent: 18 },
+        { nameRu: 'Стальной крепёж и антенная вставка', percent: 10 }
+      ]
+    : isFold
+    ? [
+        { nameRu: 'Титановый шарнирный механизм', percent: 36 },
+        { nameRu: 'Алюминиевая рама и боковины', percent: 34 },
+        { nameRu: 'Закалённое внешнее стекло', percent: 22 },
+        { nameRu: 'Уплотнители, кнопки и винты', percent: 8 }
+      ]
+    : [
+        { nameRu: 'Рамка из титана / алюминия', percent: 46 },
+        { nameRu: 'Закалённое заднее стекло', percent: 38 },
+        { nameRu: 'Кнопки, лоток SIM, крепёж и прокладки IP', percent: 16 }
+      ];
+  return scaleMaterialsToWeight(parts, Math.max(10, chassisWeightGrams));
+}
+
+export function ensurePhoneChassisAttributes(attrs: PhoneAttributes): PhoneAttributes {
+  const model = PHONE_MODELS[attrs.modelId] || PHONE_MODELS.aura_pro;
+  const isRetro = attrs.chassisStyle === 'retro' || model.chassisStyle === 'retro';
+  const compWeight = (attrs.components || []).reduce((acc, c) => {
+    syncHardwareComponentAttributes(c.attributes);
+    return acc + (Number(c.attributes.weightGrams) || 0);
+  }, 0);
+
+  if (attrs.chassisWeightGrams === undefined || !Number.isFinite(attrs.chassisWeightGrams)) {
+    attrs.chassisWeightGrams = Math.max(15, Math.round((attrs.weightGrams || model.weightGrams) - compWeight));
+  }
+  if (!attrs.chassisMaterials || attrs.chassisMaterials.length === 0) {
+    attrs.chassisMaterials = buildChassisMaterials(model, attrs.chassisWeightGrams);
+  } else {
+    attrs.chassisMaterials = scaleMaterialsToWeight(attrs.chassisMaterials, attrs.chassisWeightGrams);
+  }
+  if (attrs.chassisVolumeL === undefined) {
+    const compVol = (attrs.components || []).reduce((acc, c) => acc + (Number(c.attributes.volumeL) || 0), 0);
+    attrs.chassisVolumeL = Math.max(0.02, Number(((attrs.volumeL || model.volumeL) - compVol).toFixed(3)));
+  }
+  if (!attrs.componentSlots || attrs.componentSlots.length === 0) {
+    attrs.componentSlots = PHONE_COMPONENT_SLOTS
+      .filter((s) => !(isRetro && s.slot === 'camera'))
+      .map((s) => s.slot);
+  }
+
+  // Real chassis + installed components weight and volume
+  attrs.weightGrams = Math.max(1, Math.round(attrs.chassisWeightGrams + compWeight));
+  const compVol = (attrs.components || []).reduce((acc, c) => acc + (Number(c.attributes.volumeL) || 0), 0);
+  attrs.volumeL = Math.max(0.05, Number((attrs.chassisVolumeL + compVol).toFixed(3)));
+
+  // OS follows motherboard if installed
+  const mbComp = (attrs.components || []).find((c) => c.slot === 'motherboard');
+  if (mbComp?.attributes.metrics?.osName) {
+    attrs.osName = mbComp.attributes.metrics.osName;
+    attrs.osVersion = mbComp.attributes.metrics.osVersion || attrs.osVersion;
+  } else if (!mbComp) {
+    attrs.osName = 'Без ОС (нет платы)';
+    attrs.osVersion = '—';
+  }
+  return attrs;
+}
+
 export function buildPhoneAttributes(
   presetOrModelId: string = 'aura_pro',
   overrides?: Partial<PhoneAttributes>
@@ -1285,18 +2046,20 @@ export function buildPhoneAttributes(
 
   const colorHex = overrides?.colorHex || colorPreset.colorHex;
   const colorRgb = overrides?.colorRgb ? { ...overrides.colorRgb } : hexToRgb(colorHex);
-  const components = overrides?.components && overrides.components.length > 0
-    ? overrides.components.map(c => ({
+  const components = overrides?.components
+    ? overrides.components.map((c) => ({
         ...c,
-        attributes: {
+        attributes: syncHardwareComponentAttributes({
           ...c.attributes,
           colorRgb: c.attributes.colorRgb ? { ...c.attributes.colorRgb } : hexToRgb(c.attributes.colorHex),
-          specs: { ...(c.attributes.specs || {}) }
-        }
+          specs: { ...(c.attributes.specs || {}) },
+          materials: c.attributes.materials ? c.attributes.materials.map((m) => ({ ...m })) : undefined,
+          metrics: c.attributes.metrics ? { ...c.attributes.metrics } : undefined
+        })
       }))
     : buildPhoneComponentsForModel(model);
 
-  return {
+  const attrs: PhoneAttributes = {
     brand: overrides?.brand || model.brand,
     seriesName: overrides?.seriesName || model.seriesName,
     modelName: overrides?.modelName || model.modelName,
@@ -1311,57 +2074,125 @@ export function buildPhoneAttributes(
     formFactorRu: overrides?.formFactorRu || model.formFactorRu,
     dimensionsRu: overrides?.dimensionsRu || model.dimensionsRu,
     weightGrams: overrides?.weightGrams ?? model.weightGrams,
+    chassisWeightGrams: overrides?.chassisWeightGrams,
     volumeL: overrides?.volumeL ?? model.volumeL,
+    chassisVolumeL: overrides?.chassisVolumeL,
+    chassisMaterials: overrides?.chassisMaterials ? overrides.chassisMaterials.map((m) => ({ ...m })) : undefined,
+    componentSlots: overrides?.componentSlots ? [...overrides.componentSlots] : undefined,
     ingressProtectionRu: overrides?.ingressProtectionRu ?? model.ingressProtectionRu,
     osName: overrides?.osName || model.osName,
     osVersion: overrides?.osVersion || model.osVersion,
     components
   };
+  return ensurePhoneChassisAttributes(attrs);
 }
 
 export function derivePhoneSpecsFromAttributes(
   attrs: PhoneAttributes,
   existing?: Partial<PhoneSpecs>
 ): PhoneSpecs {
-  const model = PHONE_MODELS[attrs.modelId] || PHONE_MODELS.aura_pro;
-  const compBySlot = (slot: string) => attrs.components?.find(c => c.slot === slot);
+  const comps = attrs.components || [];
+  const compBySlot = (slot: string) => comps.find((c) => c.slot === slot);
+  const dispComp = compBySlot('display');
   const cpuComp = compBySlot('cpu');
   const ramComp = compBySlot('ram');
   const storageComp = compBySlot('storage');
   const batComp = compBySlot('battery');
-  const dispComp = compBySlot('display');
+  const mbComp = compBySlot('motherboard');
   const camComp = compBySlot('camera');
+  const modemComp = compBySlot('modem');
+  const speakerComp = compBySlot('speaker');
+  const portComp = compBySlot('charging_port');
 
-  const parseNum = (v: unknown, fallback: number): number => {
-    if (typeof v === 'number' && !Number.isNaN(v)) return v;
-    if (typeof v === 'string') {
-      const m = v.replace(',', '.').match(/[\d.]+/);
-      if (m) {
-        const n = parseFloat(m[0]);
-        if (!Number.isNaN(n)) return n;
-      }
-    }
-    return fallback;
-  };
+  const isRetro = attrs.chassisStyle === 'retro';
+  const expectedSlots = attrs.componentSlots && attrs.componentSlots.length > 0
+    ? attrs.componentSlots
+    : PHONE_COMPONENT_SLOTS.filter((s) => !(isRetro && s.slot === 'camera')).map((s) => s.slot);
+  const missingSlots = expectedSlots.filter((slot) => !compBySlot(slot));
 
-  const cpuModel = (cpuComp?.attributes.specs?.['Модель'] as string) || cpuComp?.attributes.model || model.cpuModel;
-  const cpuFrequencyGhz = parseNum(cpuComp?.attributes.specs?.['Частота'], model.cpuFrequencyGhz);
-  const cpuCores = Math.round(parseNum(cpuComp?.attributes.specs?.['Ядра'], model.cpuCores));
-  const rawRamStr = String(ramComp?.attributes.specs?.['Объём'] ?? '');
-  const ramGb = rawRamStr.includes('МБ')
-    ? Number((parseNum(rawRamStr, 64) / 1024).toFixed(3))
-    : parseNum(rawRamStr, model.ramGb);
+  // CPU
+  const cpuM = cpuComp?.attributes.metrics;
+  const cpuModel = cpuComp
+    ? (cpuComp.attributes.specs?.['Модель'] as string) || cpuComp.attributes.model || cpuComp.attributes.nameRu
+    : 'Не установлен';
+  const cpuFrequencyGhz = cpuComp ? Number(cpuM?.frequencyGhz ?? parseNumberSafe(cpuComp.attributes.specs?.['Частота'], 0)) : 0;
+  const cpuCores = cpuComp ? Math.round(cpuM?.cores ?? parseNumberSafe(cpuComp.attributes.specs?.['Ядра'], 0)) : 0;
+  const cpuProcessNm = cpuComp ? cpuM?.processNm : undefined;
+  const cpuTdpWatts = cpuComp ? (cpuM?.tdpWatts ?? cpuComp.attributes.powerDrawWatts) : 0;
+
+  // RAM
+  const ramM = ramComp?.attributes.metrics;
+  const ramGb = ramComp
+    ? Number(ramM?.capacityGb ?? (String(ramComp.attributes.specs?.['Объём'] ?? '').includes('МБ')
+        ? (parseNumberSafe(ramComp.attributes.specs?.['Объём'], 0) / 1024).toFixed(3)
+        : parseNumberSafe(ramComp.attributes.specs?.['Объём'], 0)))
+    : 0;
+  const ramUsedGb = ramGb > 0
+    ? Math.min(ramGb, existing?.ramUsedGb && existing.ramUsedGb > 0 ? existing.ramUsedGb : Math.round(ramGb * 0.35 * 10) / 10)
+    : 0;
+
+  // Storage (SSD or HDD)
+  const storM = storageComp?.attributes.metrics;
   const rawStorStr = String(storageComp?.attributes.specs?.['Объём'] ?? '');
-  const storageGb = rawStorStr.includes('ТБ')
-    ? Math.round(parseNum(rawStorStr, 1) * 1024)
-    : rawStorStr.includes('МБ')
-    ? Number((parseNum(rawStorStr, 128) / 1024).toFixed(3))
-    : parseNum(rawStorStr, model.storageGb);
-  const batteryCapacityMah = Math.round(parseNum(batComp?.attributes.specs?.['Ёмкость'], model.batteryCapacityMah));
-  const screenSizeInches = parseNum(dispComp?.attributes.specs?.['Диагональ'], model.screenSizeInches);
-  const refreshRateHz = Math.round(parseNum(dispComp?.attributes.specs?.['Частота'], model.displayRefreshHz));
-  const cameraMegaPixels = camComp ? Math.round(parseNum(camComp.attributes.specs?.['Основной сенсор'], model.cameraMegaPixels)) : model.cameraMegaPixels;
-  const cameraSpecs = camComp?.attributes.specsSummaryRu || model.cameraSpecs;
+  const storageGb = storageComp
+    ? Number(storM?.capacityGb ?? (rawStorStr.includes('ТБ')
+        ? Math.round(parseNumberSafe(rawStorStr, 0) * 1024)
+        : rawStorStr.includes('МБ')
+        ? (parseNumberSafe(rawStorStr, 0) / 1024).toFixed(3)
+        : parseNumberSafe(rawStorStr, 0)))
+    : 0;
+  const storageUsedGb = storageGb > 0
+    ? Math.min(storageGb, existing?.storageUsedGb && existing.storageUsedGb > 0 ? existing.storageUsedGb : Math.round(storageGb * 0.18 * 10) / 10)
+    : 0;
+
+  // Battery & Charging Port
+  const batM = batComp?.attributes.metrics;
+  const portM = portComp?.attributes.metrics;
+  const batteryCapacityMah = batComp ? Math.round(batM?.capacityMah ?? parseNumberSafe(batComp.attributes.specs?.['Ёмкость'], 0)) : 0;
+  const batteryHealthPct = batComp ? Math.max(0, Math.min(100, Math.round(batM?.healthPct ?? batComp.attributes.conditionPct ?? 100))) : 0;
+  const batteryEffectiveMah = Math.round((batteryCapacityMah * batteryHealthPct) / 100);
+  const batteryEnergyWh = batComp ? (batM?.energyWh ?? Number(((batteryCapacityMah * (batM?.voltageV ?? 3.85)) / 1000).toFixed(1))) : 0;
+  const maxChargingWatts = batComp && portComp
+    ? Math.min(batM?.maxChargeWatts ?? 35, portM?.maxChargeWatts ?? 35)
+    : batComp
+    ? (batM?.maxChargeWatts ?? 0)
+    : 0;
+
+  // Display
+  const dispM = dispComp?.attributes.metrics;
+  const screenSizeInches = dispComp ? Number(dispM?.diagonalInches ?? parseNumberSafe(dispComp.attributes.specs?.['Диагональ'], 0)) : 0;
+  const refreshRateHz = dispComp ? Math.round(dispM?.refreshRateHz ?? parseNumberSafe(dispComp.attributes.specs?.['Частота'], 0)) : 0;
+  const displayResolution = dispComp && dispM?.resolutionW && dispM?.resolutionH
+    ? `${dispM.resolutionW} × ${dispM.resolutionH}`
+    : (dispComp?.attributes.specs?.['Разрешение'] ? String(dispComp.attributes.specs['Разрешение']) : undefined);
+
+  // Camera
+  const camM = camComp?.attributes.metrics;
+  const cameraMegaPixels = camComp ? Math.round(camM?.mainMegapixels ?? parseNumberSafe(camComp.attributes.specs?.['Основной сенсор'], 0)) : 0;
+  const cameraSpecs = camComp ? camComp.attributes.specsSummaryRu : 'Нет модуля камеры';
+  const opticalZoomX = camComp ? (camM?.opticalZoomX ?? 1) : 0;
+
+  // Modem
+  const modM = modemComp?.attributes.metrics;
+  const networkType: '5G' | 'LTE' | '4G' | 'No SIM' = modemComp ? (modM?.networkType || '4G') : 'No SIM';
+
+  // Motherboard / OS
+  const mbM = mbComp?.attributes.metrics;
+  const osName = mbComp ? (mbM?.osName || attrs.osName || 'FlatOS') : 'Нет платы';
+  const osVersion = mbComp ? (mbM?.osVersion || attrs.osVersion || '—') : '—';
+
+  // Speaker
+  const spkM = speakerComp?.attributes.metrics;
+
+  // Weights & total power draw
+  const componentsWeightGrams = Math.round(comps.reduce((acc, c) => acc + (Number(c.attributes.weightGrams) || 0), 0));
+  const chassisWeightGrams = Math.round(attrs.chassisWeightGrams ?? Math.max(0, (attrs.weightGrams || 0) - componentsWeightGrams));
+  const totalWeightGrams = chassisWeightGrams + componentsWeightGrams;
+  const totalPowerDrawWatts = Math.round(
+    comps
+      .filter((c) => c.slot !== 'battery' && c.slot !== 'charging_port')
+      .reduce((acc, c) => acc + (Number(c.attributes.powerDrawWatts) || 0), 0) * 10
+  ) / 10;
 
   return {
     modelId: attrs.modelId,
@@ -1372,31 +2203,65 @@ export function derivePhoneSpecsFromAttributes(
     colorHex: attrs.colorHex,
     accentHex: attrs.accentHex,
     storageGb,
-    storageUsedGb: existing?.storageUsedGb ?? Math.round(storageGb * 0.18 * 10) / 10,
+    storageUsedGb,
     cpuModel,
     cpuFrequencyGhz,
     cpuCores,
     ramGb,
-    ramUsedGb: existing?.ramUsedGb ?? Math.round(ramGb * 0.35 * 10) / 10,
+    ramUsedGb,
     batteryCapacityMah,
-    batteryLevelPct: existing?.batteryLevelPct ?? 88,
-    isPoweredOn: existing?.isPoweredOn ?? true,
-    flashlightOn: existing?.flashlightOn ?? false,
-    wallpaperId: existing?.wallpaperId ?? 'wallpaper_aurora',
-    osName: attrs.osName,
-    osVersion: attrs.osVersion,
+    batteryLevelPct: batComp ? (existing?.batteryLevelPct ?? 88) : 0,
+    isPoweredOn: Boolean(dispComp && cpuComp && ramComp && mbComp && batComp) && (existing?.isPoweredOn ?? true),
+    flashlightOn: batComp ? (existing?.flashlightOn ?? false) : false,
+    wallpaperId: existing?.wallpaperId ?? 'wallpaper_flatbody',
+    osName,
+    osVersion,
     screenSizeInches,
-    screenSize: `${screenSizeInches}"`,
+    screenSize: dispComp && screenSizeInches > 0 ? `${screenSizeInches}"` : 'Нет экрана',
     refreshRateHz,
     cameraMegaPixels,
     cameraSpecs,
-    networkType: existing?.networkType ?? model.networkType,
-    signalStrength: existing?.signalStrength ?? 4,
+    networkType,
+    signalStrength: modemComp ? (existing?.signalStrength ?? 4) : 0,
     airplaneMode: existing?.airplaneMode ?? false,
-    wifiConnected: existing?.wifiConnected ?? true,
-    bluetoothConnected: existing?.bluetoothConnected ?? true,
+    wifiConnected: modemComp ? (existing?.wifiConnected ?? true) : false,
+    bluetoothConnected: modemComp ? (existing?.bluetoothConnected ?? true) : false,
     notes: existing?.notes ?? [],
-    unreadSmsCount: existing?.unreadSmsCount ?? 0
+    unreadSmsCount: existing?.unreadSmsCount ?? 0,
+    hasDisplay: Boolean(dispComp),
+    hasCpu: Boolean(cpuComp),
+    hasRam: Boolean(ramComp),
+    hasStorage: Boolean(storageComp),
+    hasBattery: Boolean(batComp),
+    hasMotherboard: Boolean(mbComp),
+    hasCamera: Boolean(camComp),
+    hasModem: Boolean(modemComp),
+    hasSpeaker: Boolean(speakerComp),
+    hasChargingPort: Boolean(portComp),
+    missingSlots,
+    opticalZoomX,
+    maxChargingWatts,
+    batteryHealthPct,
+    batteryEffectiveMah,
+    batteryEnergyWh,
+    cpuProcessNm,
+    cpuTdpWatts,
+    ramType: ramComp ? (ramM?.memoryType || undefined) : undefined,
+    ramSpeedMhz: ramComp ? ramM?.speedMhz : undefined,
+    storageType: storageComp ? (storM?.memoryType || undefined) : undefined,
+    storageReadMbps: storageComp ? storM?.readSpeedMbps : undefined,
+    storageWriteMbps: storageComp ? storM?.writeSpeedMbps : undefined,
+    displayPanelType: dispComp ? dispM?.panelType : undefined,
+    displayResolution,
+    displayBrightnessNits: dispComp ? dispM?.brightnessNits : undefined,
+    wifiStandard: modemComp ? modM?.wifiStandard : undefined,
+    bluetoothVersion: modemComp ? modM?.bluetoothVersion : undefined,
+    speakerWatts: speakerComp ? spkM?.powerWatts : 0,
+    speakerChannels: speakerComp ? spkM?.speakerChannels : 0,
+    totalWeightGrams,
+    chassisWeightGrams,
+    componentsWeightGrams,
+    totalPowerDrawWatts
   };
 }
 
