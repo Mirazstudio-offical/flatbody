@@ -12953,10 +12953,9 @@ export function updateVehiclePhysics(
       }
     }
 
-    // Grip in game units. Screen speeds run faster than the cars' size suggests, so a
-    // "real" 1 g (175) left cars unable to turn and RWD spinning under throttle. Tuned
-    // by the turning and wall runs of the stand, not derived.
-    const g_acc = 450.0;
+    // 1 g at the world's drawing scale: cars and roads are 10 px per metre while the speedometer
+    // runs 16 px/s per m/s. 250 makes turn radius and braking distance true to what is on screen.
+    const g_acc = 250.0;
     const preGroundSpeed = Math.hypot(
       Number.isFinite(vehicle.vx) ? vehicle.vx : Math.cos(vehicle.angle) * (vehicle.speed || 0),
       Number.isFinite(vehicle.vy) ? vehicle.vy : Math.sin(vehicle.angle) * (vehicle.speed || 0)
@@ -13425,6 +13424,12 @@ export function updateVehiclePhysics(
     const cfgDriftGrip = Math.max(0, Math.min(1, cfg.driftGrip ?? 0.40));
     const kineticPeakRatio = 0.62 + cfgDriftGrip * 0.24;
 
+    // Traction control and stability control: cars built since 2014. Older cars, classics,
+    // motorcycles, tractors and road machinery have neither.
+    const buildYear = (cfg as { year?: number }).year ?? 0;
+    const hasStabilityAids = buildYear >= 2014 && !isTractor && !isSoloMoto && !isRoadMachinery(vehicle.type)
+      && !/classic|retro|old|moto|moped|trailer/.test(vehicle.type);
+
     const computeWheelForce = (
       xb: number, yb: number,
       isFront: boolean, isLeft: boolean,
@@ -13499,7 +13504,15 @@ export function updateVehiclePhysics(
           effectiveBrakeForce = Math.sign(fDrive) * Math.min(fBrake, Math.abs(fDrive));
         }
         const effectiveRollingDrag = vFwd > 0.5 ? Math.sign(vTireLong) * c_rr * Fz : 0;
-        const netDemand = fDrive - effectiveBrakeForce - effectiveRollingDrag;
+        // Traction control trims the drive force before the tyre breaks loose; the more the tyre
+        // is already working sideways, the less it lets through. The handbrake switches it off.
+        let drive = fDrive;
+        if (hasStabilityAids && !isHandbrakePulled) {
+          const sideUse = Math.abs(Math.atan2(vTireLat, Math.max(25.0, vFwd))) / alphaPeak;
+          const driveLimit = Fmax * Math.max(0.3, 0.95 - sideUse * 0.65);
+          drive = Math.max(-driveLimit, Math.min(driveLimit, fDrive));
+        }
+        const netDemand = drive - effectiveBrakeForce - effectiveRollingDrag;
 
         if (Math.abs(netDemand) > Fmax) {
           isSlipping = true;
@@ -13745,6 +13758,16 @@ export function updateVehiclePhysics(
     curVx += aWorldX * subDt;
     curVy += aWorldY * subDt;
     curYaw += alphaYaw * subDt;
+
+    // Stability control: when the car rotates faster than the steering and the grip allow,
+    // brake individual wheels. Modelled as a limited yaw correction. A solo motorcycle gets the
+    // same bound for another reason: it turns by leaning, and lean is limited by grip.
+    if ((hasStabilityAids || isSoloMoto) && !isHandbrakePulled && !isArticulated && vLong > 30.0) {
+      const gripYaw = (g_acc * meanMu) / vLong;
+      const wantedYaw = Math.max(-gripYaw, Math.min(gripYaw, (vLong * Math.tan(steerAngle)) / wheelBase));
+      const excess = curYaw - Math.max(Math.min(curYaw, wantedYaw + 0.15), wantedYaw - 0.15);
+      curYaw -= Math.sign(excess) * Math.min(Math.abs(excess), 8.0 * subDt);
+    }
 
     // Low-speed static friction / stiction lock gated strictly on TOTAL 2D groundSpeed,
     // never on longitudinal-only vLong (fixes wiping out a 300 km/h sideways slide at 90 deg).
