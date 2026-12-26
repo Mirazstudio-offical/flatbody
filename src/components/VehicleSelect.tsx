@@ -277,7 +277,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ defaultSpawnId, sp
     setRoofLightbarId('none'); setLiveryId('none'); setFrontAttachmentId('none'); setRearAttachmentId('none');
   };
   const pick = () => onStart({
-    spawnId: loc.id, saveName: 'Freeroam: ' + car.nameRu, vehicleType: car.type, vehicleColor: colHex,
+    spawnId: loc.id, saveName: 'Свободная езда: ' + car.nameRu, vehicleType: car.type, vehicleColor: colHex,
     roofLightbarId: activeLightbarId !== 'none' ? activeLightbarId : undefined,
     liveryId: activeLiveryId !== 'none' ? activeLiveryId : undefined,
     frontAttachmentId: activeFrontAttachmentId !== 'none' ? activeFrontAttachmentId : undefined,

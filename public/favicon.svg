@@ -1,19 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" xmlns:c2pa="http://c2pa.org/manifest">
-  <!-- квадратная подложка -->
-  <rect x="0" y="0" width="512" height="512" rx="72" fill="#4a463f"/>
-  <rect x="14" y="14" width="484" height="484" rx="60" fill="none" stroke="#c9922b" stroke-width="4" opacity="0.5"/>
-
-  <!-- иконка: квадрат из 4 нод и балок (2D софт-боди) -->
-  <g transform="translate(256 256)">
-    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M-120 -120 L120 -120 L120 120 L-120 120 Z" stroke="#0d0e10" stroke-width="24"/>
-      <path d="M-120 -120 L120 120" stroke="#0d0e10" stroke-width="8" stroke-dasharray="22 18" opacity="1"/>
-      <path d="M120 -120 L-120 120" stroke="#0d0e10" stroke-width="8" stroke-dasharray="22 18" opacity="1"/>
-    </g>
-    <circle cx="-120" cy="-120" r="38" fill="#c9922b"/>
-    <circle cx="120" cy="-120" r="38" fill="#c9922b"/>
-    <circle cx="120" cy="120" r="38" fill="#c9922b"/>
-    <circle cx="-120" cy="120" r="38" fill="#c9922b"/>
-    <circle cx="0" cy="0" r="14" fill="#c9922b"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#2b2720"/>
+  <g transform="translate(256 256) rotate(34) scale(1.02) translate(-256 -258)">
+  <rect x="143" y="108" width="42" height="84" rx="14" fill="#111217" transform="rotate(0 164 150)"/><rect x="343" y="98" width="42" height="84" rx="14" fill="#111217" transform="rotate(38 364 140)"/><rect x="143" y="342" width="42" height="84" rx="14" fill="#111217" transform="rotate(0 164 384)"/><rect x="327" y="342" width="42" height="84" rx="14" fill="#111217" transform="rotate(0 348 384)"/>
+  <path d="M200 62 C222 52 250 50 268 54 L258 122 L306 128 L284 178 L346 196 L346 408 C346 440 328 458 298 462 L214 462 C184 458 166 440 166 408 L166 110 C168 86 180 70 200 62 Z" fill="#d99f34" stroke="#111217" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M258 122 L306 128 L284 178 L346 196 L346 214 L262 196 L232 150 Z M258 122 L268 54 L232 92 Z" fill="#8f641c"/>
+  <path d="M232 92 L258 122 L232 150 L262 196 M232 150 L284 178" fill="none" stroke="#111217" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M194 214 C228 194 286 196 320 218 L306 262 L206 262 Z M206 346 L306 346 L320 398 C286 410 226 410 192 398 Z" fill="#111217"/></g>
 </svg>

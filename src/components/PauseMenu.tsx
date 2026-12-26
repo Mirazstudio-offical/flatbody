@@ -417,7 +417,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
       ? isConnectedGuest
         ? [
             { t: 'hdr', l: 'Режим игры' },
-            { t: 'note', l: `Текущий режим: ${currentMode === 'freeroam' ? 'Freeroam' : 'Карьера'}. Режим игры на сервере задаёт хост.` },
+            { t: 'note', l: `Текущий режим: ${currentMode === 'freeroam' ? 'Свободная езда' : 'Карьера'}. Режим игры на сервере задаёт хост.` },
           ]
         : [
             { t: 'hdr', l: 'Режим игры' },
@@ -427,14 +427,14 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
               v: currentMode,
               o: [
                 { v: 'career', label: 'Карьера' },
-                { v: 'freeroam', label: 'Freeroam' },
+                { v: 'freeroam', label: 'Свободная езда' },
               ],
               set: (v: GameMode) => onChangeGameMode(v),
             },
             {
               t: 'note',
               l: currentMode === 'freeroam'
-                ? 'Freeroam: бессмертие, трафик и ход времени можно переключать вручную в центральном меню.'
+                ? 'Свободная езда: бессмертие, трафик и ход времени можно переключать вручную в центральном меню.'
                 : 'Карьера: потребности, травмы, динамический трафик, погода и смена времени суток.',
             },
           ]
@@ -666,7 +666,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
                   {isServerWorld || isGuest
                     ? `${isHost ? 'Сервер (хост)' : 'Сервер'} · ${roomDisplay}`
                     : (isHost ? `Одиночный мир · открыт для друзей (${roomDisplay})` : 'Одиночный мир')}
-                  {` · ${session.gameMode === 'freeroam' ? 'Freeroam' : 'Карьера'}`}
+                  {` · ${session.gameMode === 'freeroam' ? 'Свободная езда' : 'Карьера'}`}
                 </div>
                 <div className="cn" style={{ fontSize: 30, fontWeight: 700, marginTop: 4 }}>{where} · {phase}</div>
                 <div className="mut" style={{ display: 'flex', gap: 22, marginTop: 10, fontSize: 14 }}><span>Карта: {MAP_NAME}</span><span>Авто: {vehicleLabel}</span></div>
