@@ -119,6 +119,24 @@ range | km/h 2/6 s | km/h 3 s after release | engine
     1 |    3.9/3.9 |                    3.7 | running
     2 |  10.0/10.0 |                    9.3 | running
 
+=== range: transfer case toggle (hasTransferCase forced on) ===
+case                        | result
+MT5 neutral, 60 km/h        | switched
+MT5 3rd under load, 40 km/h | refused
+MT5 1st standstill          | switched
+AT5 N, 60 km/h              | switched
+AT5 D under load, 40 km/h   | refused
+AT5 P standstill            | switched
+
+=== hillhold: D, nose up the slope, 10 s ===
+gearbox        | pedals    | max rollback px | direction changes
+trn_at3_retro  | none      |             0.0 |                 0
+trn_at3_retro  | brake     |             0.0 |                 0
+trn_at5        | none      |             0.0 |                 0
+trn_at5        | brake     |             0.0 |                 0
+trn_at8        | none      |             0.0 |                 0
+trn_at8        | brake     |             0.0 |                 0
+
 === wall: 1st gear or D, full throttle into a building for 60 s ===
 powertrain                 | moved px | max rpm | engine % | gearbox % | clutch C | wear % | ATF C | engine
 eng_16_16v / mt5_city      |        4 |    6805 |       95 |       100 |      305 |     68 |    27 | running
@@ -143,4 +161,7 @@ MT5 60 km/h N, pick R      -> refused  | gear  0 | mode - | gearbox % 100
 AT5 P, pick D, no brake    -> refused  | gear  0 | mode P | gearbox % 100
 AT5 P, pick D, brake       -> accepted | gear  1 | mode D | gearbox % 100
 AT5 60 km/h D, pick P      -> accepted | gear  0 | mode P | gearbox % 55
-AT5 60 km/h N, pick R      -> accepted | gear -1 | mode R | gearbox % 65
+AT5 60 km/h N, pick R      -> accepted | gear -1 | mode R | gearbox % 64
+AT5 10 km/h D, pick P      -> accepted | gear  0 | mode P | gearbox % 80
+AT5 130 km/h D, pick P     -> accepted | gear  0 | mode P | gearbox % 20
+AT5 10 km/h N, pick R      -> accepted | gear -1 | mode R | gearbox % 84
