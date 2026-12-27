@@ -9,45 +9,26 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;paddin
 .a{position:absolute}
 [hidden]{display:none!important}
 .scr{position:absolute;inset:0;display:none}
-.scr.on{display:block;animation:inF .5s cubic-bezier(.2,.8,.2,1) both}
+.scr.on{display:block;animation:inF .18s cubic-bezier(.2,.8,.2,1) both}
 .scr.on.b{animation-name:inB}
-.scr.on.out{animation:outF .26s cubic-bezier(.5,0,.8,.4) both}
-.scr.on.b.out{animation-name:outB}
-@keyframes inF{from{opacity:0;transform:translateX(56px)}to{opacity:1;transform:none}}
-@keyframes inB{from{opacity:0;transform:translateX(-56px)}to{opacity:1;transform:none}}
-@keyframes outF{to{opacity:0;transform:translateX(-48px)}}
-@keyframes outB{to{opacity:0;transform:translateX(48px)}}
+@keyframes inF{from{opacity:0;transform:translateX(20px)}to{opacity:1;transform:none}}
+@keyframes inB{from{opacity:0;transform:translateX(-20px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}}
 @keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 @keyframes slideL{from{opacity:0;transform:translateX(-34px)}to{opacity:1;transform:none}}
 @keyframes sweep{0%{opacity:1;transform:translateX(-100%)}100%{opacity:1;transform:translateX(100%)}}
 @keyframes blink{50%{opacity:0}}
-.st{animation:rise .6s cubic-bezier(.2,.8,.2,1) both}
-.sl{animation:slideL .6s cubic-bezier(.2,.8,.2,1) both}
-.out .st,.out .sl{animation:none}
-.sec .grp,.sec .set,.sec .fr,.stg>*,.rw{animation:rise .55s cubic-bezier(.2,.8,.2,1) both}
-.sec .grp:nth-child(1),.sec .set:nth-child(1),.sec .fr:nth-child(1),.stg>*:nth-child(1),.rw:nth-child(1){animation-delay:0.1s}
-.sec .grp:nth-child(2),.sec .set:nth-child(2),.sec .fr:nth-child(2),.stg>*:nth-child(2),.rw:nth-child(2){animation-delay:0.14s}
-.sec .grp:nth-child(3),.sec .set:nth-child(3),.sec .fr:nth-child(3),.stg>*:nth-child(3),.rw:nth-child(3){animation-delay:0.18s}
-.sec .grp:nth-child(4),.sec .set:nth-child(4),.sec .fr:nth-child(4),.stg>*:nth-child(4),.rw:nth-child(4){animation-delay:0.22s}
-.sec .grp:nth-child(5),.sec .set:nth-child(5),.sec .fr:nth-child(5),.stg>*:nth-child(5),.rw:nth-child(5){animation-delay:0.26s}
-.sec .grp:nth-child(6),.sec .set:nth-child(6),.sec .fr:nth-child(6),.stg>*:nth-child(6),.rw:nth-child(6){animation-delay:0.3s}
-.sec .grp:nth-child(7),.sec .set:nth-child(7),.sec .fr:nth-child(7),.stg>*:nth-child(7),.rw:nth-child(7){animation-delay:0.34s}
-.sec .grp:nth-child(8),.sec .set:nth-child(8),.sec .fr:nth-child(8),.stg>*:nth-child(8),.rw:nth-child(8){animation-delay:0.38s}
-.sec .grp:nth-child(9),.sec .set:nth-child(9),.sec .fr:nth-child(9),.stg>*:nth-child(9),.rw:nth-child(9){animation-delay:0.42s}
-.sec .grp:nth-child(10),.sec .set:nth-child(10),.sec .fr:nth-child(10),.stg>*:nth-child(10),.rw:nth-child(10){animation-delay:0.46s}
-.sec .grp:nth-child(11),.sec .set:nth-child(11),.sec .fr:nth-child(11),.stg>*:nth-child(11),.rw:nth-child(11){animation-delay:0.5s}
-.sec .grp:nth-child(12),.sec .set:nth-child(12),.sec .fr:nth-child(12),.stg>*:nth-child(12),.rw:nth-child(12){animation-delay:0.54s}
-.sec .grp:nth-child(13),.sec .set:nth-child(13),.sec .fr:nth-child(13),.stg>*:nth-child(13),.rw:nth-child(13){animation-delay:0.58s}
-.sec .grp:nth-child(14),.sec .set:nth-child(14),.sec .fr:nth-child(14),.stg>*:nth-child(14),.rw:nth-child(14){animation-delay:0.62s}
-.out .sec .grp,.out .sec .set,.out .sec .fr,.out .stg>*,.out .rw{animation:none}
+.intro .st{animation:rise .3s cubic-bezier(.2,.8,.2,1) both}
+.intro .sl{animation:slideL .3s cubic-bezier(.2,.8,.2,1) both}
+.sec{animation:fadeIn .15s ease-out}
 .nt{transition:background .2s,border-color .2s}.nt:hover{border-color:rgba(201,146,43,.5);background:rgba(30,30,32,.92)}
 .fr{transition:background .15s}.fr:hover{background:rgba(255,255,255,.04)}
 .seg>span{transition:background .2s,color .2s;cursor:pointer}.seg>span:not(.on):hover{background:rgba(255,255,255,.09)}
 
-.d0{animation-delay:.05s}.d1{animation-delay:.1s}.d2{animation-delay:.15s}.d3{animation-delay:.2s}.d4{animation-delay:.25s}.d5{animation-delay:.3s}.d6{animation-delay:.35s}.d7{animation-delay:.4s}.d8{animation-delay:.45s}.d9{animation-delay:.5s}
+.intro .d0{animation-delay:0s}.intro .d1{animation-delay:.03s}.intro .d2{animation-delay:.06s}.intro .d3{animation-delay:.09s}.intro .d4{animation-delay:.12s}.intro .d5{animation-delay:.15s}.intro .d6{animation-delay:.18s}.intro .d7{animation-delay:.21s}.intro .d8{animation-delay:.24s}.intro .d9{animation-delay:.27s}
 .wipe{position:absolute;left:0;top:0;width:100%;height:3px;z-index:9;opacity:0;background:linear-gradient(90deg,transparent,#e0ab45 50%,transparent)}
 .wipe.on{animation:sweep .3s linear}
-.glow,.lay{transition:transform 1.1s cubic-bezier(.3,.7,.2,1)}
+.glow,.lay{transition:transform .5s cubic-bezier(.3,.7,.2,1)}
 .p0 .glow{transform:translateX(170px)}.p1 .glow{transform:translateX(100px)}.p2 .glow{transform:translateX(30px)}.p3 .glow{transform:translateX(-40px)}.p4 .glow{transform:translateX(-110px)}.p5 .glow{transform:translateX(-170px)}
 .p1 .l1{transform:translateX(-14px)}.p2 .l1{transform:translateX(-28px)}.p3 .l1{transform:translateX(-42px)}.p4 .l1{transform:translateX(-56px)}.p5 .l1{transform:translateX(-70px)}
 .p1 .l2{transform:translateX(-30px)}.p2 .l2{transform:translateX(-60px)}.p3 .l2{transform:translateX(-90px)}.p4 .l2{transform:translateX(-120px)}.p5 .l2{transform:translateX(-150px)}
@@ -219,3 +200,8 @@ a.btn{text-decoration:none;color:inherit}
 .gm[data-mob] .mods-title{font-size:24px}
 .gm[data-mob] .mods-pick{height:60px}
 .gm[data-mob] .mods-head{padding:12px 16px 8px}
+
+@media (prefers-reduced-motion:reduce){
+  .scr.on,.intro .st,.intro .sl,.sec,.wipe.on{animation:none!important}
+  .glow,.lay,.card,.card-new,.btn{transition:none!important}
+}

@@ -164,6 +164,7 @@ export interface MainMenuProps {
 type ScreenType = 'main' | 'select_map' | 'osm_picker' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create' | 'mods';
 
 // Parallax position of the scene behind each screen (see .p0 .. .p5 in the CSS)
+let introShown = false;
 const POS: Record<ScreenType, number> = { main: 0, select_map: 1, osm_picker: 1, new: 1, freeroam_map: 1, freeroam_car: 1, saves: 2, servers: 3, account: 4, settings: 5, create: 4, mods: 4 };
 
 /* ------------------------------------------------------------------ */
@@ -343,13 +344,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   /* ---------- navigation ---------- */
   const [cur, setCur] = useState<ScreenType>(initialScreen);
   const [pos, setPos] = useState(POS[initialScreen]);
-  const [out, setOut] = useState(false);
-  const [back, setBack] = useState(false);
-  const busy = useRef(false);
-  const timer = useRef<number | undefined>(undefined);
   const gmRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const wipeRef = useRef<HTMLDivElement>(null);
+  const [back, setBack] = useState(false);
+  const lastNav = useRef(0);
+  /* Каскад появления только при первом показе главного меню за сессию */
+  const [intro, setIntro] = useState(() => !introShown && initialScreen === 'main');
 
   const wipe = () => {
     const w = wipeRef.current;
@@ -359,21 +360,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     w.classList.add('on');
   };
 
+  /* Экран меняется сразу, анимируется только появление (.scr.on). Пауза в 150 мс гасит двойной клик,
+     иначе второй клик попадёт в кнопку на том же месте уже нового экрана. */
   const go = (target: ScreenType, isBack = false) => {
-    if (busy.current || target === cur) return;
-    busy.current = true;
+    const now = performance.now();
+    if (target === cur || now - lastNav.current < 150) return;
+    lastNav.current = now;
+    introShown = true;
+    setIntro(false);
     setBack(isBack);
-    setOut(true);
     setPos(POS[target]);
-    wipe();
-    timer.current = window.setTimeout(() => {
-      setCur(target);
-      setOut(false);
-      busy.current = false;
-    }, 270);
+    setCur(target);
   };
-
-  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const keybinds = useKeybinds();
   const [listeningAction, setListeningAction] = useState<KeybindAction | null>(null);
@@ -450,7 +448,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     return () => { cancelAnimationFrame(raf); ro?.disconnect(); };
   }, []);
 
-  const scrCls = 'scr on' + (back ? ' b' : '') + (out ? ' out' : '');
+  const scrCls = 'scr on' + (back ? ' b' : '');
 
   /* ---------- saves (strictly singleplayer worlds; server profiles are never loadable offline) ---------- */
   const singleplayerSaves = saves.filter(s => s.origin !== 'server');
@@ -1019,7 +1017,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     <>
     <ShadowHost>
       <div className="gmw" ref={wrapRef}>
-        <div className={'gm p' + pos} ref={gmRef}>
+        <div className={'gm p' + pos + (intro ? ' intro' : '')} ref={gmRef}>
           {/* scene */}
           <div className="a" style={{ inset: 0, background: 'linear-gradient(180deg,#17140f,#2b2218 58%,#120f0b)' }} />
           <div className="glow a" style={{ left: -200, top: 0, width: 'calc(var(--sw,1440px) + 400px)', height: 900, background: 'radial-gradient(900px 520px at 70% 82%,rgba(201,146,43,.42),transparent 62%)' }} />
