@@ -100,3 +100,5 @@ button:disabled{opacity:.45;pointer-events:none}
 .pill{white-space:nowrap}
 .nh .cn{white-space:nowrap}
 .nh .v{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sw.sw-paint{grid-template-columns:repeat(9,1fr)}
+.gm[data-mob] .mc-grid .mc-eng,.gm[data-mob] .mc-note{display:none}
