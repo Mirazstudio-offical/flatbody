@@ -5285,6 +5285,20 @@ export function convertOverpassToWorld(
       clampGateWidth(taggedWidth > 0 ? taggedWidth * PX_PER_METER : 60), gn.tags.access);
   }
 
+  // Отбойники вдоль трассы не должны заезжать на асфальт даже одним концом
+  const raceways = rawSplits.filter((rs) => rs.spec.hw === 'raceway');
+  const onRaceway = (p: Vector2D) =>
+    raceways.some((rs) =>
+      rs.pts.some((b, i) => {
+        if (i === 0) return false;
+        const a = rs.pts[i - 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t) < rs.spec.width / 2;
+      })
+    );
+
   const guardrails: GuardrailSegment[] = [];
   const maxBarriers = Math.round(350 * capScale);
   for (const bw of barrierWays) {
@@ -5342,7 +5356,9 @@ export function convertOverpassToWorld(
         }
         const hitsRoad =
           roadIndex.findSegmentIntersections(a, b, true).length > 0 ||
-          overlapsRoad(mx - 4, my - 4, 8, 8, 2);
+          overlapsRoad(mx - 4, my - 4, 8, 8, 2) ||
+          onRaceway(a) ||
+          onRaceway(b);
         const hitsBld = buildingIndex.overlapsPoint(mx, my, 4);
         if (hitsRoad || hitsBld) {
           flushBarrier();
