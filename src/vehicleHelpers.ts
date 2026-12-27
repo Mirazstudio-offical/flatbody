@@ -759,8 +759,7 @@ export function ensureVehicleDamage(veh: { length?: number; width?: number; dama
   // именно она давала «краба». Такие сетки пересобираем под новую версию.
   const meshOutdated = !!dmg.nodeBeam && (
     !Array.isArray(dmg.nodeBeam.nodes) ||
-    !dmg.nodeBeam.nodes.some(n => n.group === 'wheel') ||
-    (dmg.nodeBeam.fixedNodeCount || 0) < 3
+    !dmg.nodeBeam.nodes.some(n => n.group === 'wheel')
   );
   const rebuiltNodeBeam = !dmg.nodeBeam || !Array.isArray(dmg.nodeBeam.nodes) || dmg.nodeBeam.nodes.length < 8 || presetMismatch || meshOutdated;
   if (rebuiltNodeBeam) {

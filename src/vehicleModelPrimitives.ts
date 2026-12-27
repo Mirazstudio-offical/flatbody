@@ -158,13 +158,46 @@ export function getLiveOpticsState(car: Vehicle): LiveOpticsState {
   };
 }
 
+/**
+ * Ведёт контур от (ax, ay) к (bx, by) с учётом деформации вдоль всей стороны, а не только в углах:
+ * длинная сторона изломанного кузова должна сгибаться вместе с ним. Ребро делится, пока середина
+ * отклоняется от прямой; очень длинные рёбра делятся всегда (иначе S-образный изгиб не виден).
+ */
+export function lineToDeformed(
+  ctx: CanvasRenderingContext2D,
+  deform: DeformFn,
+  ax: number, ay: number, bx: number, by: number,
+  da: [number, number], db: [number, number],
+  depth = 0
+): void {
+  const len = Math.abs(bx - ax) + Math.abs(by - ay);
+  if (depth < 5 && len > 5) {
+    const mx = (ax + bx) * 0.5;
+    const my = (ay + by) * 0.5;
+    const dm = deform(mx, my);
+    const sag = Math.abs(dm[0] - (da[0] + db[0]) * 0.5) + Math.abs(dm[1] - (da[1] + db[1]) * 0.5);
+    if (len > 24 || sag > 0.35) {
+      lineToDeformed(ctx, deform, ax, ay, mx, my, da, dm, depth + 1);
+      lineToDeformed(ctx, deform, mx, my, bx, by, dm, db, depth + 1);
+      return;
+    }
+  }
+  ctx.lineTo(db[0], db[1]);
+}
+
 export function tracePoly(ctx: CanvasRenderingContext2D, pts: Pt[], deform: DeformFn, close = true): void {
   if (pts.length === 0) return;
   ctx.beginPath();
-  for (let i = 0; i < pts.length; i++) {
-    const [dx, dy] = deform(pts[i][0], pts[i][1]);
-    if (i === 0) ctx.moveTo(dx, dy);
-    else ctx.lineTo(dx, dy);
+  const first = deform(pts[0][0], pts[0][1]);
+  ctx.moveTo(first[0], first[1]);
+  let prev = first;
+  const count = close ? pts.length + 1 : pts.length;
+  for (let i = 1; i < count; i++) {
+    const a = pts[i - 1];
+    const b = pts[i % pts.length];
+    const next = i === pts.length ? first : deform(b[0], b[1]);
+    lineToDeformed(ctx, deform, a[0], a[1], b[0], b[1], prev, next);
+    prev = next;
   }
   if (close) ctx.closePath();
 }
