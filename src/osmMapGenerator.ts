@@ -83,6 +83,7 @@ export interface OsmPresetLocation {
 export const OSM_PRESET_LOCATIONS: OsmPresetLocation[] = [
   { id: 'moscow_tverskaya', label: 'Москва, Тверская', region: 'Россия', lat: 55.7647, lon: 37.6056, radiusM: 600 },
   { id: 'spb_nevsky', label: 'Санкт-Петербург, Невский', region: 'Россия', lat: 59.9343, lon: 30.3351, radiusM: 600 },
+  { id: 'kazan_ring', label: 'Казань, трасса Kazan Ring', region: 'Россия', lat: 55.8673, lon: 49.2600, radiusM: 600 },
   { id: 'kazan_center', label: 'Казань, Кремль и Баумана', region: 'Россия', lat: 55.7921, lon: 49.1221, radiusM: 600 },
   { id: 'tokyo_shibuya', label: 'Токио, Сибуя', region: 'Япония', lat: 35.6595, lon: 139.7004, radiusM: 500 },
   { id: 'berlin_mitte', label: 'Берлин, Митте', region: 'Германия', lat: 52.5200, lon: 13.4050, radiusM: 600 },
