@@ -652,9 +652,9 @@ export class BirdSystem {
           for (let v = 0; v < vehiclesToCheck.length; v++) {
             const veh = vehiclesToCheck[v];
             const vSpd = Math.abs(veh.speed || 0) + Math.hypot(veh.vx || 0, veh.vy || 0);
-            if (vSpd < 6 && !veh.hornActive) continue;
+            if (vSpd < 6 && !veh.isHonking) continue;
             const dVeh = Math.hypot(veh.x - bird.x, veh.y - bird.y);
-            const vehFID = (veh.hornActive ? 135 : Math.min(115, 55 + vSpd * 0.45)) * perchSafetyMult;
+            const vehFID = (veh.isHonking ? 135 : Math.min(115, 55 + vSpd * 0.45)) * perchSafetyMult;
             if (dVeh < vehFID) {
               shouldTakeoff = true;
               threatX = veh.x;
