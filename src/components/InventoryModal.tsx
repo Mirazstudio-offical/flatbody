@@ -1659,8 +1659,8 @@ const InventoryModalContent: React.FC<{
             )}
             {handItem.count > 1 ? (
               <span className="inv-cnt">{handItem.count}</span>
-            ) : handItem.isContainer && !pkgInner ? (
-              <span className="inv-cnt">{handItem.contents?.length || 0}</span>
+            ) : handItem.isContainer && !pkgInner && handItem.contents?.length ? (
+              <span className="inv-cnt">{handItem.contents.length}</span>
             ) : null}
             {isHot && <span className="inv-temp">+{Math.round(temp!)}°</span>}
             {isCold && <span className="inv-temp cold">{Math.round(temp!)}°</span>}
@@ -1833,8 +1833,8 @@ const InventoryModalContent: React.FC<{
                       )}
                       {item.count > 1 ? (
                         <span className="inv-cnt">{item.count}</span>
-                      ) : item.isContainer && !pkgInner ? (
-                        <span className="inv-cnt">{item.contents?.length || 0}</span>
+                      ) : item.isContainer && !pkgInner && item.contents?.length ? (
+                        <span className="inv-cnt">{item.contents.length}</span>
                       ) : null}
                       {isHot && <span className="inv-temp">+{Math.round(temp!)}°</span>}
                       {isCold && <span className="inv-temp cold">{Math.round(temp!)}°</span>}
@@ -5154,8 +5154,8 @@ const InventoryModalContent: React.FC<{
                         <ItemIconCanvas itemId={item.itemId} item={item} size={46} />
                         {item.count > 1 ? (
                           <span className="inv-cnt">{item.count}</span>
-                        ) : item.isContainer ? (
-                          <span className="inv-cnt">{item.contents?.length || 0}</span>
+                        ) : item.isContainer && item.contents?.length ? (
+                          <span className="inv-cnt">{item.contents.length}</span>
                         ) : null}
                         {info && info.pct !== null && (
                           <div className="inv-fill">
