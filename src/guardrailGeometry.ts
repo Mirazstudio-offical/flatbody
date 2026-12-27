@@ -25,6 +25,17 @@ export interface RailPathPoint {
 /** Наибольшее смещение вмятины, px. */
 export const MAX_DENT_PX = 14;
 
+/** Какую долю длины концевой элемент может смяться. */
+export const TERMINAL_CRUSH_FRACTION = 0.75;
+
+/** Текущая длина концевого элемента за концом рейки: ею он и нарисован, и сталкивает. */
+export function getTerminalLength(rail: GuardrailSegment, atStart: boolean): number {
+  if (!(atStart ? rail.hasStartAttenuator : rail.hasEndAttenuator)) return 0;
+  const length = (atStart ? rail.startAttenuatorLength : rail.endAttenuatorLength) || 32;
+  const compression = atStart ? rail.startAttenuatorCompression : rail.endAttenuatorCompression;
+  return length * (1 - TERMINAL_CRUSH_FRACTION * Math.max(0, Math.min(1, compression)));
+}
+
 const shapeCache = new WeakMap<GuardrailSegment, RailShape>();
 
 export function getRailShape(rail: GuardrailSegment): RailShape {
