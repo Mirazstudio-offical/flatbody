@@ -790,8 +790,8 @@ const BathtubModalContent: React.FC<{
                       )}
                       {it.count > 1 ? (
                         <span className="kf-cnt">{it.count}</span>
-                      ) : it.isContainer ? (
-                        <span className="kf-cnt">{it.contents?.length || 0}</span>
+                      ) : it.isContainer && it.contents?.length ? (
+                        <span className="kf-cnt">{it.contents.length}</span>
                       ) : null}
                       {fill.pct !== null && (
                         <div className="kf-fill">
@@ -992,8 +992,8 @@ const BathtubModalContent: React.FC<{
                             )}
                             {it.count > 1 ? (
                               <span className="kf-cnt">{it.count}</span>
-                            ) : it.isContainer ? (
-                              <span className="kf-cnt">{it.contents?.length || 0}</span>
+                            ) : it.isContainer && it.contents?.length ? (
+                              <span className="kf-cnt">{it.contents.length}</span>
                             ) : null}
                             {fill.pct !== null && (
                               <div className="kf-fill">

@@ -849,8 +849,8 @@ const FurnitureStorageContent: React.FC<{
             )}
             {item.count > 1 ? (
               <span className="kf-cnt">{item.count}</span>
-            ) : item.isContainer && !pkgInner ? (
-              <span className="kf-cnt">{item.contents?.length || 0}</span>
+            ) : item.isContainer && !pkgInner && item.contents?.length ? (
+              <span className="kf-cnt">{item.contents.length}</span>
             ) : null}
             {isHot && <span className="kf-temp" style={{ color: '#f0884a' }}>+{Math.round(temp!)}°</span>}
             {isCold && <span className="kf-temp cold">{Math.round(temp!)}°</span>}
