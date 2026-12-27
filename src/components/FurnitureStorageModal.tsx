@@ -313,7 +313,7 @@ const FurnitureStorageContent: React.FC<{
         ? Math.max(0, Math.min(100, ((item.portions ?? item.maxPortions) / item.maxPortions) * 100))
         : null;
     const thermal = getItemThermalDisplayInfo(item);
-    const tempLine = thermal ? `\n${thermal.coreTempText} (${thermal.tempLabel})` : '';
+    const tempLine = thermal ? `\n${thermal.coreTempText}` : '';
     const readableName = getItemReadableTitleRu(item);
     return {
       pct,
