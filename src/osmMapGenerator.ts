@@ -385,7 +385,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v19',
+    'osm_v20',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -771,6 +771,7 @@ const DRIVEABLE_HIGHWAYS = new Set([
   'tertiary_link',
   'road',
   'track',
+  'raceway',
 ]);
 
 const FOOTWAY_HIGHWAYS = new Set([
@@ -1302,12 +1303,15 @@ function classifyHighwaySpec(tags: Record<string, string>) {
         ? 1
         : 0;
 
+  // Гоночная трасса: без разметки, тротуаров, переходов, светофоров и трафика
+  const isRaceway = hw === 'raceway';
   const isService =
-    hw === 'service' || hw === 'living_street' || hw === 'track' || serviceType === 'parking_aisle' || serviceType === 'driveway';
+    isRaceway || hw === 'service' || hw === 'living_street' || hw === 'track' || serviceType === 'parking_aisle' || serviceType === 'driveway';
   const isTinyAlley = serviceType === 'parking_aisle' || serviceType === 'driveway';
   const accessTag = (tags.motor_vehicle || tags.vehicle || tags.access || '').toLowerCase();
   // Yards, parking aisles, driveways, tracks and private roads are drawn but never used by AI traffic
   const aiRestricted =
+    isRaceway ||
     hw === 'service' ||
     hw === 'track' ||
     isTinyAlley ||
@@ -1397,6 +1401,11 @@ function classifyHighwaySpec(tags: Record<string, string>) {
       if (!speedLimit) speedLimit = 20;
       priorityRank = 0;
       break;
+    case 'raceway':
+      if (!lanes) lanes = 2;
+      if (!speedLimit) speedLimit = 300;
+      priorityRank = 0;
+      break;
     case 'track':
       lanes = 2;
       speedLimit = 25;
@@ -1422,6 +1431,9 @@ function classifyHighwaySpec(tags: Record<string, string>) {
     width = onewayDir !== 0 ? 42 : 56;
   } else if (hw === 'track') {
     width = 50;
+  } else if (isRaceway) {
+    // ~13 м у кольцевой трассы, ~8 м у картодрома
+    width = (tags.sport || '').includes('kart') ? 90 : 145;
   } else if (hw === 'residential' || hw === 'unclassified' || hw === 'road') {
     width = onewayDir !== 0 ? Math.max(44, lanes * 40) : Math.max(80, lanes * 40);
   } else if (hw === 'tertiary' || hw.endsWith('_link')) {
@@ -5552,7 +5564,7 @@ export function convertOverpassToWorld(
 
   for (const rs of rawSplits) {
     if (addedLamps >= lampLimit) break;
-    if (rs.spec.isDirt || rs.spec.isTinyAlley) continue;
+    if (rs.spec.isDirt || rs.spec.isTinyAlley || rs.spec.hw === 'raceway') continue;
     const len = polylineLength(rs.pts);
     const minLen = rs.spec.priorityRank >= 1 ? 95 : 120;
     if (len < minLen) continue;
