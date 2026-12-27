@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import menuCss from './mainMenu.css?inline';
 import { ShadowHost, attachStageFit } from './ShadowHost';
 import { VehiclePreviewCanvas } from './VehiclePreviewCanvas';
@@ -58,6 +58,10 @@ const LOADING_TIPS: Record<LoadingScreenState['actionType'], string> = {
 };
 
 const extraCss = `
+.gmw{transition:opacity .15s ease-out;animation:ldIn .15s ease-out}
+.gmw.ld-closing{opacity:0;pointer-events:none}
+@keyframes ldIn{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.gmw{transition:none;animation:none}}
 @keyframes pulseBar {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.72; }
@@ -105,12 +109,21 @@ export const GameLoadingScreen: React.FC<{ state: LoadingScreenState }> = ({ sta
   const wrapRef = useRef<HTMLDivElement>(null);
   const gmRef = useRef<HTMLDivElement>(null);
 
-  useLayoutEffect(() => {
-    if (!state.isOpen) return;
-    return attachStageFit(() => wrapRef.current, () => gmRef.current);
+  /* После isOpen=false экран живёт ещё 150 мс, чтобы погаснуть, а не исчезнуть рывком */
+  const [mounted, setMounted] = useState(state.isOpen);
+  useEffect(() => {
+    if (state.isOpen) { setMounted(true); return; }
+    const t = window.setTimeout(() => setMounted(false), 160);
+    return () => window.clearTimeout(t);
   }, [state.isOpen]);
+  const visible = state.isOpen || mounted;
 
-  if (!state.isOpen) return null;
+  useLayoutEffect(() => {
+    if (!visible) return;
+    return attachStageFit(() => wrapRef.current, () => gmRef.current);
+  }, [visible]);
+
+  if (!visible) return null;
 
   const pct = Math.min(100, Math.max(4, Math.round(state.progress)));
   const isFreeroam = state.mode === 'freeroam' || state.actionType === 'new_freeroam';
@@ -118,8 +131,8 @@ export const GameLoadingScreen: React.FC<{ state: LoadingScreenState }> = ({ sta
   const weatherLabel = WEATHER_LABELS[state.weather || 'clear'] || 'Ясно';
 
   return (
-    <ShadowHost css={menuCss + '\n' + extraCss} zIndex={90} background="#0d0e10">
-      <div className="gmw" id="w" ref={wrapRef}>
+    <ShadowHost css={menuCss + '\n' + extraCss} zIndex={90} background="transparent">
+      <div className={'gmw' + (state.isOpen ? '' : ' ld-closing')} id="w" ref={wrapRef}>
         <div className="gm p1" id="gm" ref={gmRef}>
           {/* Atmospheric layered background matching MainMenu */}
           <div className="a" style={{ inset: 0, background: 'linear-gradient(180deg,#17140f,#2b2218 58%,#120f0b)' }} />

@@ -477,7 +477,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ ingame, defaultSpa
                 vis.length === 0 ? (
                   <div className="mut" style={{ gridColumn: '1 / -1', padding: '40px 0', textAlign: 'center' }}>Ничего не найдено</div>
                 ) : vis.map(({ c, i }, n) => (
-                  <button key={c.type} className={'card' + rz + (i === ci ? ' card-on' : '')} data-car={i} onClick={() => drill(i)} style={{ animationDelay: Math.min(n, 12) * 40 + 'ms' }} title={c.nameRu}>
+                  <button key={c.type} className={'card' + rz + (i === ci ? ' card-on' : '')} data-car={i} onClick={() => drill(i)} style={{ animationDelay: Math.min(n, 8) * 15 + 'ms' }} title={c.nameRu}>
                     <div className={'cth g' + (i % 8)} style={{ height: 170 }}><div style={{ width: '84%', display: 'flex', justifyContent: 'center' }}><Car c={c} color={c.colors[0].hex} roof={c.colors[0].roofHex} w={170} h={150} /></div></div>
                     <div style={{ padding: '12px 14px' }}>
                       <div className="cn nm2" style={{ fontSize: 18, fontWeight: 700 }}>{c.nameRu}</div>
@@ -490,7 +490,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ ingame, defaultSpa
                 const trn = trnPool.find(x => x.id === t.trn);
                 const hp = isTrailer ? '' : hpText(t.eng, t.tune, t.turbo);
                 return (
-                  <button key={t.id} className={'card' + rz + (i === trimIndex ? ' card-on' : '')} data-cfg={t.id} aria-pressed={i === trimIndex} onClick={() => applyTrim(i)} style={{ animationDelay: Math.min(i, 12) * 40 + 'ms' }} title={t.noteRu}>
+                  <button key={t.id} className={'card' + rz + (i === trimIndex ? ' card-on' : '')} data-cfg={t.id} aria-pressed={i === trimIndex} onClick={() => applyTrim(i)} style={{ animationDelay: Math.min(i, 8) * 15 + 'ms' }} title={t.noteRu}>
                     <div className={'cth g' + (ci % 8)} style={{ height: 134 }}><div style={{ width: '84%', display: 'flex', justifyContent: 'center' }}><Car c={car} color={colHex} roof={colRoof} frameId={pickedFrame?.id} bodyId={pickedBody?.id} roofLightbarId={canMountLightbar ? t.lightbar : 'none'} liveryId={canApplyLivery ? t.livery : 'none'} frontAttachmentId={activeFrontAttachmentId} rearAttachmentId={activeRearAttachmentId} w={170} h={124} /></div></div>
                     <div style={{ padding: '10px 14px' }}>
                       <div className="cn nm" style={{ fontSize: 18, fontWeight: 700 }}>{t.nameRu}</div>
