@@ -49,7 +49,7 @@ check('сама ломаная твёрдая', step(bent(), car(100, 108, 0, 10
   for (let i = 0; i < 480; i++) {
     v.vx = 200; v.vy = 0;
     v.x += v.vx / 480; v.y += v.vy / 480;
-    step(rail(), v);
+    step(rail({ type: 'concrete_jersey' }), v);
     maxSide = Math.max(maxSide, Math.abs(v.y - 1));
   }
   const nose = v.x + v.length / 2;
@@ -97,7 +97,7 @@ check('за концом рейки нет невидимой стены', !step
 }
 
 {
-  const r = rail();
+  const r = rail({ type: 'concrete_jersey' });
   step(r, car(-22, 0, 0, 200, 0), true);
   check('удар в торец не гнёт конец вбок', r.deformations.length === 0);
 }
@@ -119,7 +119,7 @@ check('за концом рейки нет невидимой стены', !step
 {
   const KMH = 0.225;
   const hit = (r: GuardrailSegment, kmh: number, mass = 1500) => {
-    const v = car(-23 - 32 - 4, 0, 0, kmh / KMH, 0);
+    const v = car(-23 - 55 - 4, 0, 0, kmh / KMH, 0);
     v.mass = mass;
     const world: any = { guardrails: [r], vehicles: [v], particles: [] };
     let first = 0;
@@ -130,19 +130,40 @@ check('за концом рейки нет невидимой стены', !step
     }
     return { v, first };
   };
-  const end = () => rail({ hasStartAttenuator: true, startAttenuatorLength: 32 });
+  const end = () => rail({ hasStartAttenuator: true, startAttenuatorLength: 55 });
   const slow = end();
-  const a = hit(slow, 35);
-  check('на 35 км/ч мнётся частично', slow.startAttenuatorCompression > 0.25 && slow.startAttenuatorCompression < 0.45, `сжатие ${slow.startAttenuatorCompression.toFixed(2)}`);
-  check('тормозит не мгновенно', a.first > 25, `после первого шага ${a.first.toFixed(0)} км/ч`);
+  const a = hit(slow, 45);
+  check('на 45 км/ч мнётся частично', slow.startAttenuatorCompression > 0.25 && slow.startAttenuatorCompression < 0.45, `сжатие ${slow.startAttenuatorCompression.toFixed(2)}`);
+  check('тормозит не мгновенно', a.first > 35, `после первого шага ${a.first.toFixed(0)} км/ч`);
   check('машина целиком за элементом не проходит', a.v.x + 23 < 0);
   const fast = end();
-  const b = hit(fast, 100);
-  check('на 100 км/ч запас кончается', fast.startAttenuatorCompression > 0.99);
+  const b = hit(fast, 120);
+  check('на 120 км/ч запас кончается', fast.startAttenuatorCompression > 0.99);
   check('и всё равно останавливает у рейки', b.v.x + 23 < 0, `нос ${(b.v.x + 23).toFixed(1)}`);
   const truck = end();
-  hit(truck, 35, 10000);
+  hit(truck, 45, 10000);
   check('грузовик на той же скорости проминает насквозь', truck.startAttenuatorCompression > 0.99);
+}
+
+// 9. Конец балки в земле: ни стены, ни прыжка вбок, машина сползает и тормозит
+{
+  const r = rail();
+  const v = car(-60, 1, 0, 300, 0);
+  const world: any = { guardrails: [r], vehicles: [v], particles: [] };
+  let jump = 0;
+  for (let i = 0; i < 480; i++) {
+    v.x += v.vx / 480; v.y += v.vy / 480;
+    const before = v.y;
+    GuardrailPhysics.updateVehicleGuardrailCollisions(world, undefined as any, 1 / 480, { vehicles: [v], skipPlayer: true });
+    jump = Math.max(jump, Math.abs(v.y - before));
+  }
+  check('спуск не стена', v.x > 150 && v.vx > 150, `x=${v.x.toFixed(0)} vx=${v.vx.toFixed(0)}`);
+  check('машина сползает с балки', v.y >= 11.5, `y=${v.y.toFixed(1)}`);
+  check('без прыжка вбок', jump < 1, `${jump.toFixed(2)} px за подшаг`);
+  check('спуск тормозит', v.vx < 290);
+  check('подвеска получает удар', v.damage?.frontLeftSuspensionDamage > 0);
+  check('выше по балке она твёрдая', step(rail(), car(500, 0, Math.PI / 2, 0, 100)));
+  check('низ спуска переезжается боком', !step(rail(), car(8, -20, Math.PI / 2, 0, 100)));
 }
 
 process.exit(failed ? 1 : 0);

@@ -5,23 +5,29 @@ import { registerSoftBodyImpactContext } from './softbodyDamage';
 import { isVehicleDisabledOrCrashed } from './aiTraffic';
 import { sound } from './audio';
 import { normalAndTangential } from './damageModel';
-import { closestPointOnRail, getRailPoint, getRailRuns, getRailShape, getTerminalLength, MAX_DENT_PX, railOverlapsRect, RailPathPoint, TERMINAL_CRUSH_FRACTION } from './guardrailGeometry';
+import { closestPointOnRail, getRailPoint, getRailRuns, getRailShape, getTerminalLength, getRailHeight, getRampLength, TERMINAL_LENGTH, MAX_DENT_PX, railOverlapsRect, RailPathPoint, TERMINAL_CRUSH_FRACTION } from './guardrailGeometry';
 import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 
 /** px/s: удар слышно от 2 м/с сближения, искры скольжения от 3 м/с. */
 const IMPACT_SOUND_SPEED = 20;
 const SPARK_SLIDE_SPEED = 30;
 /**
- * Запас концевого элемента: эталонный (32 px) гасит машину 1500 кг на 60 км/ч целиком.
+ * Запас буфера: эталонный (55 px) гасит машину 1500 кг на 80 км/ч целиком.
  * Сила смятия постоянна, поэтому тяжёлая машина тормозит слабее и проминает его насквозь раньше.
  */
 const TERMINAL_REF_MASS = 1500;
-const TERMINAL_REF_SPEED = 60 / PX_S_TO_SPEED_KMH;
-const TERMINAL_FORCE = (TERMINAL_REF_MASS * TERMINAL_REF_SPEED * TERMINAL_REF_SPEED) / (2 * 32 * TERMINAL_CRUSH_FRACTION);
+const TERMINAL_REF_SPEED = 80 / PX_S_TO_SPEED_KMH;
+const TERMINAL_FORCE = (TERMINAL_REF_MASS * TERMINAL_REF_SPEED * TERMINAL_REF_SPEED) / (2 * TERMINAL_LENGTH * TERMINAL_CRUSH_FRACTION);
 /** Медленнее этого (px/s) элемент не мнётся: газом в упор его не продавить. */
 const CRUSH_MIN_SPEED = 12;
 /** Доля скорости, которую кузов воспринимает, пока мнётся элемент, а не он сам. */
 const CRUSH_BUMPER_SHARE = 0.25;
+/** Ниже этой высоты (доля) спуск переезжается колесом, выше - балка твёрдая. */
+const RAMP_SOLID_HEIGHT = 0.35;
+/** Наехав на спуск, машина сползает вбок на эту долю пройденного пути. */
+const RAMP_SLIDE = 0.15;
+/** Торможение днищем о балку, px/s². */
+const RAMP_DRAG = 200;
 /** Сближение медленнее этого (px/s, 10 px = 1 м) не мнёт рейку. */
 const DENT_MIN_SPEED = 8;
 
@@ -35,6 +41,8 @@ interface RailContact {
   ty: number;
   s: number;
   end: 'start' | 'end' | null;
+  /** Машина идёт верхом на спуске: не стена, а плавный увод вбок. */
+  ride?: boolean;
 }
 
 export interface GuardrailCollisionOptions {
@@ -48,6 +56,7 @@ export interface GuardrailCollisionOptions {
 export class GuardrailPhysics {
   /** Скорость прошлого шага смятия: чтобы звук и урон бампера были один раз на удар. */
   private static crushSpeed = new WeakMap<Vehicle, number>();
+  private static rampHitAt = new WeakMap<Vehicle, number>();
 
   /**
    * Updates physical collisions for all vehicles and the player on foot against world guardrails.
@@ -92,7 +101,7 @@ export class GuardrailPhysics {
 
         for (const rail of world.guardrails) {
           // Fast AABB bounding check expanded with pre-substep position
-          const pad = vehRadius + 40;
+          const pad = vehRadius + 40 + TERMINAL_LENGTH; // буфер выступает за конец рейки
           if (!railOverlapsRect(rail, minVehX - pad, minVehY - pad, maxVehX + pad, maxVehY + pad)) {
             continue;
           }
@@ -182,6 +191,21 @@ export class GuardrailPhysics {
       const end = getRailPoint(rail, atStart ? 0 : shape.length);
       const ox = atStart ? -end.tx : end.tx;
       const oy = atStart ? -end.ty : end.ty;
+
+      const ramp = getRampLength(rail, atStart);
+      if (ramp) {
+        // Конец в земле: стены тут нет. Заезд вдоль балки поднимает колесо на спуск.
+        const along = -((veh.x - end.x) * ox + (veh.y - end.y) * oy);
+        const lateral = -(veh.x - end.x) * end.ty + (veh.y - end.y) * end.tx;
+        if (along > -halfL && along < ramp && Math.abs(lateral) < halfW + radius && Math.abs(fx * end.tx + fy * end.ty) > 0.85) {
+          const side = lateral >= 0 ? 1 : -1;
+          const moved = Math.hypot(veh.vx, veh.vy) * dt;
+          const depth = Math.min(halfW + radius - Math.abs(lateral), moved * RAMP_SLIDE);
+          const s = atStart ? Math.max(0, along) : shape.length - Math.max(0, along);
+          return { nx: -end.ty * side, ny: end.tx * side, depth, x: veh.x, y: veh.y, tx: end.tx, ty: end.ty, s, end: null, ride: true };
+        }
+        continue;
+      }
       const attenuator = getTerminalLength(rail, atStart);
       const tipX = end.x + ox * attenuator;
       const tipY = end.y + oy * attenuator;
@@ -198,16 +222,20 @@ export class GuardrailPhysics {
     const reach = Math.hypot(halfL, halfW) + radius + Math.hypot(veh.x - prevX, veh.y - prevY) + 1;
     let best: RailContact | null = null;
     const runs: RailPathPoint[][] = getRailRuns(rail, veh.x - reach, veh.y - reach, veh.x + reach, veh.y + reach);
-    // Бок концевого элемента за концом рейки тоже твёрдый
+    // Бок буфера за концом рейки тоже твёрдый, и он шире балки
+    const wide = new Set<RailPathPoint[]>();
     for (const atStart of [true, false]) {
       const terminal = getTerminalLength(rail, atStart);
       if (!terminal) continue;
       const at = atStart ? 0 : shape.length;
       const end = getRailPoint(rail, at);
       const dir = atStart ? -terminal : terminal;
-      runs.push([{ x: end.x, y: end.y, s: at }, { x: end.x + end.tx * dir, y: end.y + end.ty * dir, s: at }]);
+      const side = [{ x: end.x, y: end.y, s: at }, { x: end.x + end.tx * dir, y: end.y + end.ty * dir, s: at }];
+      runs.push(side);
+      wide.add(side);
     }
     for (const run of runs) {
+      const halfRail = wide.has(run) ? rail.width : radius;
       for (let i = 1; i < run.length; i++) {
         const a = run[i - 1];
         const b = run[i];
@@ -223,13 +251,40 @@ export class GuardrailPhysics {
         if (!crossed && !touchesBody(a.x, a.y, b.x, b.y)) continue;
         const side = (Math.abs(prevN) > 0.25 ? prevN : curN) >= 0 ? 1 : -1;
         const extent = halfL * Math.abs(-fx * ty + fy * tx) + halfW * Math.abs(fy * ty + fx * tx);
-        const depth = extent + radius - side * curN;
+        const depth = extent + halfRail - side * curN;
         if (depth <= 0 || (best && depth <= best.depth)) continue;
         const t = Math.max(0, Math.min(len, along));
-        best = { nx: -ty * side, ny: tx * side, depth, x: a.x + tx * t, y: a.y + ty * t, tx, ty, s: a.s + (b.s - a.s) * (t / len), end: null };
+        const at = a.s + (b.s - a.s) * (t / len);
+        if (!wide.has(run) && getRailHeight(rail, at) < RAMP_SOLID_HEIGHT) continue;
+        best = { nx: -ty * side, ny: tx * side, depth, x: a.x + tx * t, y: a.y + ty * t, tx, ty, s: at, end: null };
       }
     }
     return best;
+  }
+
+  /** Балка под днищем: тормозит, а на скорости бьёт по передней подвеске. */
+  private static rideRamp(veh: Vehicle, world: GameWorld, x: number, y: number, nx: number, ny: number, dt: number): void {
+    const speed = Math.hypot(veh.vx, veh.vy);
+    if (speed < 1) return;
+    const keep = Math.max(0, speed - RAMP_DRAG * dt) / speed;
+    veh.vx *= keep;
+    veh.vy *= keep;
+    veh.speed *= keep;
+
+    const now = performance.now();
+    if (now - (this.rampHitAt.get(veh) ?? -Infinity) < 1500) return;
+    this.rampHitAt.set(veh, now);
+
+    const kmh = speed * PX_S_TO_SPEED_KMH;
+    applyVehicleDamageAndDeformation(veh, x, y, speed * 0.15, 0, world, 12000, 6, undefined, false, nx, ny);
+    const hurt = Math.min(0.4, Math.max(0, kmh - 20) / 200);
+    if (veh.damage && hurt > 0) {
+      veh.damage.frontLeftSuspensionDamage = Math.min(1, (veh.damage.frontLeftSuspensionDamage || 0) + hurt);
+      veh.damage.frontRightSuspensionDamage = Math.min(1, (veh.damage.frontRightSuspensionDamage || 0) + hurt);
+    }
+    if (speed > IMPACT_SOUND_SPEED) {
+      sound.playCollision(Math.min(0.4, speed / 600), sound.vehicleSoundCoords(x, y, veh));
+    }
   }
 
   private static resolveSingleVehicleRailCollision(
@@ -253,6 +308,15 @@ export class GuardrailPhysics {
     const velDotN = (veh.vx || 0) * pushNx + (veh.vy || 0) * pushNy;
     const velDotT = -(veh.vx || 0) * pushNy + (veh.vy || 0) * pushNx;
 
+    if (contact.ride) {
+      veh.x += pushNx * contact.depth;
+      veh.y += pushNy * contact.depth;
+      if (!options?.positionOnly && options?.allowDamage !== false) {
+        this.rideRamp(veh, world, closestX, closestY, pushNx, pushNy, dt);
+      }
+      return true;
+    }
+
     // -----------------------------------------------------------------------
     // КОНЦЕВОЙ ЭЛЕМЕНТ: мнётся постоянной силой, пока не кончится ход
     // -----------------------------------------------------------------------
@@ -263,7 +327,7 @@ export class GuardrailPhysics {
       contact.end && getTerminalLength(rail, atStart) && velDotN < -CRUSH_MIN_SPEED &&
       !options?.positionOnly && options?.allowDamage !== false
     ) {
-      const stroke = ((atStart ? rail.startAttenuatorLength : rail.endAttenuatorLength) || 32) * TERMINAL_CRUSH_FRACTION;
+      const stroke = ((atStart ? rail.startAttenuatorLength : rail.endAttenuatorLength) || TERMINAL_LENGTH) * TERMINAL_CRUSH_FRACTION;
       const compression = atStart ? rail.startAttenuatorCompression : rail.endAttenuatorCompression;
       const left = (1 - compression) * stroke;
       if (left > 0.01) {

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { GameWorld, GuardrailSegment } from './types';
-import { getRailPoint, getRailRuns, getRailShape, getTerminalLength, railOverlapsRect } from './guardrailGeometry';
+import { getRailPoint, getRailRuns, getRailShape, getRampLength, getTerminalLength, railOverlapsRect } from './guardrailGeometry';
 
 export class GuardrailRenderer {
   /**
@@ -57,8 +57,11 @@ export class GuardrailRenderer {
     // Spaced at realistic 22px intervals along the beam
     // -----------------------------------------------------------------------
     const postSpacing = 22;
-    const startOffset = 6;
-    const endOffset = length - 6;
+    const startRamp = getRampLength(rail, true);
+    const endRamp = getRampLength(rail, false);
+    // На спуске стойки только там, где балка ещё выше земли
+    const startOffset = Math.max(6, startRamp * 0.4);
+    const endOffset = length - Math.max(6, endRamp * 0.4);
 
     for (const run of runs) {
      for (let i = Math.ceil(run[0].s / postSpacing); i * postSpacing <= run[run.length - 1].s; i++) {
@@ -93,8 +96,12 @@ export class GuardrailRenderer {
     // 3. GALVANIZED STEEL W-BEAM PROFILE (Оцинкованная профилированная балка)
     // Multi-pass corrugated wave profile with realistic specular highlights
     // -----------------------------------------------------------------------
-    for (const pts of runs) {
-      if (pts.length < 2) continue;
+    for (const run of runs) {
+      // Полная балка без участков спуска
+      const from = Math.max(run[0].s, startRamp);
+      const to = Math.min(run[run.length - 1].s, length - endRamp);
+      if (to <= from) continue;
+      const pts = [getRailPoint(rail, from), ...run.filter((p) => p.s > from && p.s < to), getRailPoint(rail, to)];
       const strokePath = (width: number, color: string, shift = 0) => {
         ctx.beginPath();
         ctx.lineWidth = width;
@@ -125,6 +132,30 @@ export class GuardrailRenderer {
         strokePath(1, '#f8fafc', 1.5);
         strokePath(1, '#cbd5e1', -1.5);
       }
+    }
+
+    // Спуск в землю: балка сужается и темнеет к концу
+    for (const atStart of [true, false]) {
+      const ramp = atStart ? startRamp : endRamp;
+      if (!ramp) continue;
+      const steps = 10;
+      for (let i = 0; i < steps; i++) {
+        const at = (k: number) => (atStart ? (ramp * k) / steps : length - (ramp * k) / steps);
+        const a = getRailPoint(rail, at(i));
+        const b = getRailPoint(rail, at(i + 1));
+        const height = (i + 0.5) / steps;
+        ctx.lineCap = 'butt';
+        for (const [width, color] of [[rail.width, '#475569'], [rail.width - 2, '#94a3b8'], [1.5, '#e2e8f0']] as const) {
+          ctx.lineWidth = Math.max(0.5, width * (0.35 + 0.65 * height));
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = 0.45 + 0.55 * height;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
     }
 
     // -----------------------------------------------------------------------
@@ -235,8 +266,8 @@ export class GuardrailRenderer {
   }
 
   /**
-   * Концевой элемент как на дорогах СНГ: балка продолжается и замыкается скруглённым
-   * оцинкованным оголовком. При ударе складывается гармошкой и укорачивается.
+   * Демпфирующий буфер (фронтальное ограждение): секции из оцинкованных щитов с диафрагмами.
+   * При ударе секции складываются и буфер укорачивается.
    */
   private static renderTerminal(
     ctx: CanvasRenderingContext2D,
@@ -252,41 +283,36 @@ export class GuardrailRenderer {
     ctx.rotate(heading);
 
     const comp = Math.max(0, Math.min(1, compression));
-    const radius = Math.min(length / 2, rail.width * 0.9);
-    const neck = length - radius; // где начинается скругление
-    const half = rail.width * 0.45;
-    const folds = 6;
+    const half = rail.width;
+    const sections = 5;
+    const step = (length - 3) / sections;
 
-    // Две ветви балки: у смятого элемента идут зигзагом
-    const branch = (side: number) => {
-      ctx.moveTo(0, 0);
-      for (let i = 1; i <= folds; i++) {
-        const fold = i < folds ? (i % 2 ? 1 : -1) * comp * rail.width * 0.8 : 0;
-        ctx.lineTo((neck * i) / folds, side * half * Math.min(1, (i / folds) * 2) + fold);
-      }
-    };
-
-    // Стойки под элементом
+    // Направляющая у земли
     ctx.fillStyle = '#334155';
-    for (const px of [neck * 0.35, neck * 0.8]) ctx.fillRect(px - 2, -rail.width * 0.7, 4, rail.width * 1.4);
+    ctx.fillRect(0, -2, length - 2, 4);
 
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const [width, color] of [[rail.width * 0.75, '#475569'], [rail.width * 0.5, '#94a3b8'], [1.2, '#e2e8f0']] as const) {
-      ctx.lineWidth = width;
-      ctx.strokeStyle = color;
-      ctx.beginPath();
-      branch(1);
-      branch(-1);
-      // Скруглённый оголовок
-      ctx.moveTo(neck, -half);
-      ctx.bezierCurveTo(neck + radius * 1.33, -half - 1, neck + radius * 1.33, half + 1, neck, half);
-      ctx.stroke();
+    for (let i = 0; i < sections; i++) {
+      const from = i * step;
+      const bulge = half + comp * 2.5; // смятые щиты выпирают вбок
+      ctx.lineJoin = 'round';
+      for (const side of [-1, 1]) {
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.moveTo(from, side * half);
+        ctx.lineTo(from + step / 2, side * bulge);
+        ctx.lineTo(from + step, side * half);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(from, -half - 0.5, 1.5, half * 2 + 1);
     }
 
-    // Световозвращатель на оголовке
-    ctx.fillStyle = rail.isSideBarrier ? '#ef4444' : '#f59e0b';
-    ctx.fillRect(length - 2, -2, 2, 4);
+    // Лобовой щит со световозвращателем
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(length - 3, -half - 1.5, 3, half * 2 + 3);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(length - 2.2, -half, 1.4, half * 2);
 
     ctx.restore();
   }
