@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { GameWorld, Player, Vehicle } from './types';
-import { SPEED_KMH_TO_PX_S, ensureVehicleDamage, ensureVehicleEngineState } from './vehicleHelpers';
+import { PX_S_TO_SPEED_KMH, SPEED_KMH_TO_PX_S, ensureVehicleDamage, ensureVehicleEngineState } from './vehicleHelpers';
+import { addPlayerNotification } from './items';
 
 export const CRASH_TEST_KAMAZ_ID = 'grid_tbone_kamaz';
 
@@ -10,14 +11,24 @@ const TRUCK_HOME_ANGLE = Math.PI / 2;
 
 const PLAYER_CORRIDOR_Y = 4000;
 const PLAYER_CORRIDOR_HALF_Y = 140;
-const PLAYER_START_RESET_MAX_X = 2620;
-const PLAYER_TRIGGER_MIN_X = 2320;
+const PLAYER_START_RESET_MAX_X = 1220;
+const PLAYER_TRIGGER_MIN_X = 920;
 const PLAYER_TRIGGER_MAX_X = 3560;
+const CROSS_X = 3600;
+const BOX_HALF = 48;
 const AUTO_RESET_HOLD_SEC = 2.5;
 
-const MAX_TRUCK_SPEED_PX_S = 125 * SPEED_KMH_TO_PX_S;
-const MAX_TRUCK_ACCEL_PX_S2 = 460;
-const MAX_TRUCK_DECEL_PX_S2 = -580;
+/**
+ * The stand is a catapult, not the truck's own drivetrain: a loaded dump truck cannot reach the
+ * test speed on this runway. Every run hits at the same speed, so two cars can be compared.
+ */
+const TEST_SPEED_PX_S = 60 * SPEED_KMH_TO_PX_S;
+const RIG_ACCEL_PX_S2 = 300;
+/** Slower than this the player is parking for a stationary test, not driving through. */
+const DRIVE_THROUGH_MIN_PX_S = 20 * SPEED_KMH_TO_PX_S;
+/** A car standing this long in the box starts the stationary test. */
+const STATIONARY_HOLD_SEC = 2;
+const BRAKE_AFTER_RUN_PX_S2 = -300;
 
 type InterceptPhase = 'staged' | 'intercepting' | 'completed';
 
@@ -27,6 +38,11 @@ interface CrashTestInterceptState {
   prevPlayerVx: number;
   smoothedPlayerAx: number;
   hasPrevPlayerVx: boolean;
+  standingSec: number;
+  /** Readings from the frame before contact: the hit itself already changes both speeds. */
+  truckKmh: number;
+  playerKmh: number;
+  hitOffset: number;
 }
 
 const interceptStates = new WeakMap<GameWorld, CrashTestInterceptState>();
@@ -40,6 +56,10 @@ function getInterceptState(world: GameWorld): CrashTestInterceptState {
       prevPlayerVx: 0,
       smoothedPlayerAx: 0,
       hasPrevPlayerVx: false,
+      standingSec: 0,
+      truckKmh: 0,
+      playerKmh: 0,
+      hitOffset: 0,
     };
     interceptStates.set(world, st);
   }
@@ -165,6 +185,7 @@ export function updateCrashTestIntercept(
         resetKamazToHome(kamaz);
         st.phase = 'staged';
         st.resetHoldSec = 0;
+        st.standingSec = 0;
         st.hasPrevPlayerVx = false;
         st.smoothedPlayerAx = 0;
       }
@@ -173,93 +194,24 @@ export function updateCrashTestIntercept(
     }
 
     if (!kamaz.isParked) {
-      if (hasKamazCollidedOrDisabled(kamaz)) {
-        kamaz.targetSpeed = 0;
-        kamaz.idmAcceleration = 0;
-      } else {
-        // Gentle roll-out brake after crossing if missed or passed through
-        kamaz.targetSpeed = 0;
-        kamaz.idmAcceleration = kamaz.speed > 2 ? -220 : 0;
-        kamaz.brakeLightsOn = kamaz.speed > 2;
-      }
+      const rollingOut = !hasKamazCollidedOrDisabled(kamaz) && kamaz.speed > 2;
+      kamaz.targetSpeed = 0;
+      kamaz.idmAcceleration = rollingOut ? BRAKE_AFTER_RUN_PX_S2 : 0;
+      kamaz.brakeLightsOn = rollingOut;
     }
     return;
   }
 
-  if (st.phase === 'staged') {
-    if (!kamaz.isParked && hasKamazCollidedOrDisabled(kamaz)) {
-      st.phase = 'completed';
-      st.resetHoldSec = 0;
-      return;
-    }
-
-    if (!kamaz.isParked) {
-      resetKamazToHome(kamaz);
-    }
-
-    if (!playerCar || !player.isInVehicle) {
-      st.hasPrevPlayerVx = false;
-      st.smoothedPlayerAx = 0;
-      return;
-    }
-
-    const pVx = Number.isFinite(playerCar.vx)
-      ? playerCar.vx
-      : playerCar.speed * Math.cos(playerCar.angle);
-    const inCorridor =
-      Math.abs(playerCar.y - PLAYER_CORRIDOR_Y) <= PLAYER_CORRIDOR_HALF_Y &&
-      playerCar.x >= PLAYER_TRIGGER_MIN_X &&
-      playerCar.x <= PLAYER_TRIGGER_MAX_X;
-
-    if (inCorridor && (pVx > 8 || (playerCar.x > 2460 && pVx > 3))) {
-      st.phase = 'intercepting';
-      st.resetHoldSec = 0;
-      st.prevPlayerVx = pVx;
-      st.smoothedPlayerAx = 0;
-      st.hasPrevPlayerVx = true;
-
-      kamaz.isParked = false;
-      kamaz.aiState = 'driving';
-      kamaz.pushedTimer = 0;
-      kamaz.spinoutTimer = 0;
-      kamaz.stunnedTimer = 0;
-      kamaz.steerAngle = 0;
-      kamaz.targetSteerAngle = 0;
-      kamaz.angle = TRUCK_HOME_ANGLE;
-      kamaz.headlightsOn = true;
-      kamaz.headlightMode = 'low';
-      if (kamaz.engineState) {
-        kamaz.engineState.ignition = true;
-        kamaz.engineState.engineRunning = true;
-      }
-    } else {
-      return;
-    }
-  }
-
-  // st.phase === 'intercepting'
-  if (hasKamazCollidedOrDisabled(kamaz) || kamaz.y > 4160) {
-    st.phase = 'completed';
-    st.resetHoldSec = 0;
-    kamaz.targetSpeed = 0;
-    kamaz.idmAcceleration = 0;
+  if (!playerCar || !player.isInVehicle) {
+    st.hasPrevPlayerVx = false;
+    st.smoothedPlayerAx = 0;
+    st.standingSec = 0;
+    if (st.phase === 'intercepting') st.phase = 'completed';
     return;
   }
 
-  if (!playerCar || !player.isInVehicle || playerCar.x > TRUCK_HOME_X + 180) {
-    st.phase = 'completed';
-    st.resetHoldSec = 0;
-    kamaz.targetSpeed = 0;
-    kamaz.idmAcceleration = kamaz.speed > 2 ? -240 : 0;
-    return;
-  }
-
-  const pVx = Number.isFinite(playerCar.vx)
-    ? playerCar.vx
-    : playerCar.speed * Math.cos(playerCar.angle);
-  const pVy = Number.isFinite(playerCar.vy)
-    ? playerCar.vy
-    : playerCar.speed * Math.sin(playerCar.angle);
+  const pVx = Number.isFinite(playerCar.vx) ? playerCar.vx : playerCar.speed * Math.cos(playerCar.angle);
+  const pVy = Number.isFinite(playerCar.vy) ? playerCar.vy : playerCar.speed * Math.sin(playerCar.angle);
 
   if (st.hasPrevPlayerVx) {
     const instAx = Math.max(-450, Math.min(450, (pVx - st.prevPlayerVx) / dt));
@@ -268,58 +220,102 @@ export function updateCrashTestIntercept(
   st.prevPlayerVx = pVx;
   st.hasPrevPlayerVx = true;
 
-  // Keep KamAZ aligned along the southbound lane center toward the intersection
-  kamaz.x += (TRUCK_HOME_X - kamaz.x) * Math.min(1, dt * 10);
+  if (st.phase === 'staged') {
+    if (!kamaz.isParked && hasKamazCollidedOrDisabled(kamaz)) {
+      st.phase = 'completed';
+      st.resetHoldSec = 0;
+      return;
+    }
+    if (!kamaz.isParked) resetKamazToHome(kamaz);
+
+    // Stationary test: the car stands in the box, the rig aims at the middle of it
+    const standing =
+      Math.hypot(pVx, pVy) < 2 &&
+      Math.abs(playerCar.x - CROSS_X) <= BOX_HALF &&
+      Math.abs(playerCar.y - PLAYER_CORRIDOR_Y) <= BOX_HALF;
+    st.standingSec = standing ? st.standingSec + dt : 0;
+
+    const drivingThrough =
+      pVx >= DRIVE_THROUGH_MIN_PX_S &&
+      Math.abs(playerCar.y - PLAYER_CORRIDOR_Y) <= PLAYER_CORRIDOR_HALF_Y &&
+      playerCar.x >= PLAYER_TRIGGER_MIN_X &&
+      playerCar.x <= PLAYER_TRIGGER_MAX_X &&
+      // wait until the player is as far from the crossing in time as the truck is
+      estimatePlayerTimeToIntersection(kamaz.x - playerCar.x, pVx, st.smoothedPlayerAx) <=
+        truckRunTime(kamaz, playerCar);
+
+    if (st.standingSec >= STATIONARY_HOLD_SEC) {
+      kamaz.x = playerCar.x;
+    } else if (!drivingThrough) {
+      return;
+    }
+    launch(kamaz);
+    st.phase = 'intercepting';
+    st.resetHoldSec = 0;
+    st.standingSec = 0;
+  }
+
+  // st.phase === 'intercepting': the truck holds the test speed and never adjusts to the player
+  if (hasKamazCollidedOrDisabled(kamaz)) {
+    finishRun(player, kamaz, `Удар: КамАЗ ${Math.round(st.truckKmh)} км/ч, ваша машина ${Math.round(st.playerKmh)} км/ч, попал в ${hitZone(st.hitOffset, playerCar)}`);
+    st.phase = 'completed';
+    st.resetHoldSec = 0;
+    return;
+  }
+  if (kamaz.y > 4160) {
+    finishRun(player, kamaz, 'Заезд не засчитан: держите на подъезде ровную скорость');
+    st.phase = 'completed';
+    st.resetHoldSec = 0;
+    return;
+  }
+
+  st.truckKmh = kamaz.speed * PX_S_TO_SPEED_KMH;
+  st.playerKmh = Math.hypot(pVx, pVy) * PX_S_TO_SPEED_KMH;
+  // Where the truck's line crosses the car, positive towards its nose
+  st.hitOffset =
+    (kamaz.x - playerCar.x) * Math.cos(playerCar.angle) + (PLAYER_CORRIDOR_Y - playerCar.y) * Math.sin(playerCar.angle);
+
   kamaz.angle = TRUCK_HOME_ANGLE;
   kamaz.steerAngle = 0;
   kamaz.angularVelocity = 0;
   kamaz.aiState = 'driving';
-
-  const dxToCross = kamaz.x - playerCar.x;
-  if (dxToCross <= -18 || pVx < 2) {
-    // Player stalled or stopped before crossing or already past center
-    kamaz.targetSpeed = 0;
-    kamaz.idmAcceleration = kamaz.speed > 4 ? -320 : 0;
-    kamaz.brakeLightsOn = kamaz.speed > 4;
-    if (inStartZone && pVx < 2) {
-      st.resetHoldSec += dt;
-      if (st.resetHoldSec >= AUTO_RESET_HOLD_SEC) {
-        resetKamazToHome(kamaz);
-        st.phase = 'staged';
-        st.resetHoldSec = 0;
-      }
-    } else {
-      st.resetHoldSec = 0;
-    }
-    return;
-  }
-
-  st.resetHoldSec = 0;
-  const tti = estimatePlayerTimeToIntersection(dxToCross, pVx, st.smoothedPlayerAx);
-  const predictedPlayerY = Math.max(
-    PLAYER_CORRIDOR_Y - 70,
-    Math.min(PLAYER_CORRIDOR_Y + 70, playerCar.y + pVy * Math.min(tti, 1.2))
-  );
-
-  const playerHalfY = (playerCar.width || 20) * 0.5;
-  const kamazHalfLen = (kamaz.length || 70) * 0.5;
-  const targetImpactY = predictedPlayerY - playerHalfY;
-  const targetKamazCenterY = targetImpactY - kamazHalfLen;
-  const dyKamaz = Math.max(0, targetKamazCenterY - kamaz.y);
-
-  const rawTargetSpeed = dyKamaz / Math.max(0.08, tti);
-  const targetSpeed = Math.max(0, Math.min(MAX_TRUCK_SPEED_PX_S, rawTargetSpeed));
-  const accelCmd = (targetSpeed - kamaz.speed) * 5.5;
-  const clampedAccel = Math.max(MAX_TRUCK_DECEL_PX_S2, Math.min(MAX_TRUCK_ACCEL_PX_S2, accelCmd));
-
-  kamaz.targetSpeed = targetSpeed;
-  kamaz.idmAcceleration = clampedAccel;
+  kamaz.targetSpeed = TEST_SPEED_PX_S;
+  kamaz.idmAcceleration = Math.min(RIG_ACCEL_PX_S2, (TEST_SPEED_PX_S - kamaz.speed) / dt);
   if (kamaz.engineState) {
     kamaz.engineState.ignition = true;
     kamaz.engineState.engineRunning = true;
-    kamaz.engineState.engineRPM = Math.min(
-      2600,
-      750 + (kamaz.speed / Math.max(1, MAX_TRUCK_SPEED_PX_S)) * 1750
-    );
+    kamaz.engineState.engineRPM = 750 + (kamaz.speed / TEST_SPEED_PX_S) * 1000;
   }
+}
+
+/** Seconds from launch until the truck's nose reaches the car's side. */
+function truckRunTime(kamaz: Vehicle, car: Vehicle): number {
+  const noseTravel = car.y - (car.width || 20) / 2 - ((kamaz.length || 70) / 2) - kamaz.y;
+  const rampTravel = (TEST_SPEED_PX_S * TEST_SPEED_PX_S) / (2 * RIG_ACCEL_PX_S2);
+  if (noseTravel <= rampTravel) return Math.sqrt((2 * Math.max(0, noseTravel)) / RIG_ACCEL_PX_S2);
+  return TEST_SPEED_PX_S / RIG_ACCEL_PX_S2 + (noseTravel - rampTravel) / TEST_SPEED_PX_S;
+}
+
+function launch(kamaz: Vehicle): void {
+  kamaz.isParked = false;
+  kamaz.aiState = 'driving';
+  kamaz.pushedTimer = 0;
+  kamaz.spinoutTimer = 0;
+  kamaz.stunnedTimer = 0;
+  kamaz.angle = TRUCK_HOME_ANGLE;
+  kamaz.headlightsOn = true;
+  kamaz.headlightMode = 'low';
+}
+
+function hitZone(offset: number, car: Vehicle): string {
+  const third = (car.length || 42) / 6;
+  if (offset > third) return 'переднюю часть';
+  if (offset < -third) return 'заднюю часть';
+  return 'середину';
+}
+
+function finishRun(player: Player, kamaz: Vehicle, report: string): void {
+  kamaz.targetSpeed = 0;
+  kamaz.idmAcceleration = 0;
+  addPlayerNotification(player, report, 'info');
 }
