@@ -138,6 +138,10 @@ const STRUCT_BREAK_STRAIN = 0.65;
 const NODE_DRAG_PER_FRAME = 0.72;
 /** Скорость узла (px/s), ниже которой релаксация после удара считается завершённой. */
 const RELAX_SETTLED_SPEED = 0.5;
+/** Доля скорости удара, с которой концы кузова продолжают лететь мимо остановленной середины. */
+const INERTIA_WHIP = 3.0;
+/** Во сколько раз порванная балка может удлиниться, прежде чем снова удерживает узел. */
+const TORN_MAX_LENGTH = 1.6;
 /** Предел реакции оболочки, передаваемой на кузов (чтобы не «выстрелить» машину). */
 const MAX_SHELL_REACTION = 1_200_000;
 
@@ -176,6 +180,7 @@ interface NodeBeamWorkspace {
   nMass: Float64Array;
   nPlastic: Float64Array;
   nFixed: Uint8Array;
+  nFrameW: Float64Array;
   nIsEngine: Uint8Array;
   bA: Int32Array;
   bB: Int32Array;
@@ -211,6 +216,7 @@ const ws: NodeBeamWorkspace = {
   nMass: new Float64Array(0),
   nPlastic: new Float64Array(0),
   nFixed: new Uint8Array(0),
+  nFrameW: new Float64Array(0),
   nIsEngine: new Uint8Array(0),
   bA: new Int32Array(0),
   bB: new Int32Array(0),
@@ -247,6 +253,7 @@ function ensureWorkspace(nodeCount: number, beamCount: number): void {
     ws.nMass = new Float64Array(cap);
     ws.nPlastic = new Float64Array(cap);
     ws.nFixed = new Uint8Array(cap);
+    ws.nFrameW = new Float64Array(cap);
     ws.nIsEngine = new Uint8Array(cap);
   }
   if (beamCount > ws.beamCap) {
@@ -324,17 +331,13 @@ export function createVehicleNodeBeamSystem(
   // -------------------------------------------------------------------------
   // 1. NODE LAYOUT (Dynamic per-model nodes)
   // -------------------------------------------------------------------------
-  // Жёсткое ядро кузова: центральный тоннель кузова (chassis_core).
-  // Подрамники, стаканы стоек и двигатель НЕ ДОЛЖНЫ быть зафиксированы,
-  // иначе моторный отсек превращается в железобетонную преграду,
-  // блокирующую как глубокое смятие переда, так и боковой перекос при косом ударе.
-  // Анкерами пространственной ориентации служат узлы шасси и ступицы колёс.
-  const CORE_GROUPS: BeamNodeType[] = ['chassis_core'];
+  // Жёсткого ядра нет: все узлы (включая тоннель кузова и ступицы) свободны, поэтому длинный
+  // кузов может переломиться. Положение и угол машины выводятся из сетки (см. rebaseBodyFrame).
   const nodes: BeamNode[] = def.nodes.map((nt) => {
     const lx = nt.xFrac * length + (nt.xOffset || 0);
     const ly = nt.yFrac * width + (nt.yOffset || 0);
     const nodeMass = totalMass * (nt.massFrac || (1 / def.nodes.length));
-    const isCore = CORE_GROUPS.indexOf(nt.group) !== -1;
+    const isCore = nt.group === 'chassis_core';
     return {
       id: nt.id,
       origX: lx,
@@ -354,14 +357,12 @@ export function createVehicleNodeBeamSystem(
       mass: Math.max(10, nodeMass),
       plasticStrain: 0,
       group: nt.group,
-      isFixed: nt.isFixed || isCore,
+      isFixed: false,
       isCore,
       name: nt.name
     };
   });
-  let fixedCount = nodes.filter(n => n.isFixed).length;
-
-  // Добавляем четыре ступицы колёс как часть жёсткого ядра. Это реальные
+  // Добавляем четыре ступицы колёс как обычные свободные узлы. Это реальные
   // точки приложения шинных сил: колесо больше не висит отдельно от кузова,
   // а его масса и момент входят в общую инерцию машины. Оболочка (крылья,
   // пороги) привязывается к ступицам балками, поэтому арки не могут «уехать»
@@ -396,13 +397,11 @@ export function createVehicleNodeBeamSystem(
       mass: Math.max(8, totalMass * 0.035),
       plasticStrain: 0,
       group: 'wheel',
-      isFixed: true,
+      isFixed: false,
       isCore: true,
       name: w.name
     });
   }
-  fixedCount += wheelLayout.length;
-
   // Реальная масса двигателя и КПП из выбранного модификатора двигателя:
   // лёгкий R3 (~68 кг) против тяжёлого V8/YaMZ (~450–880 кг) меняет инерцию носа,
   // центр масс и нагрузку на опоры двигателя при лобовом и косом ударе.
@@ -451,7 +450,7 @@ export function createVehicleNodeBeamSystem(
     totalNodeMass += n.mass;
     comX += n.mass * n.origX;
     comY += n.mass * n.origY;
-    if (n.isFixed) coreMass += n.mass;
+    if (n.isCore) coreMass += n.mass;
   }
   if (totalNodeMass > 0) {
     comX /= totalNodeMass;
@@ -481,7 +480,7 @@ export function createVehicleNodeBeamSystem(
     let baseBreak = 18.0;
 
     if (bt.type === 'chassis_rail') {
-      baseK = DEFAULT_K_CHASSIS * (def.chassisStiffness ?? 1.0);
+      baseK = DEFAULT_K_CHASSIS * (def.chassisStiffness ?? 3);
       baseC = DEFAULT_C_CHASSIS;
       baseYield = 0.70;
       baseBreak = 26.0;
@@ -539,7 +538,7 @@ export function createVehicleNodeBeamSystem(
     if (!wheelNode) continue;
     const nearest = nodes
       .map((n, idx) => ({ idx, n, d: Math.hypot(n.origX - wheelNode.origX, n.origY - wheelNode.origY) }))
-      .filter(o => !o.n.isFixed && o.n.group !== 'wheel')
+      .filter(o => !o.n.isCore && o.n.group !== 'wheel')
       .sort((a, b) => a.d - b.d)
       .slice(0, 2);
     for (const anchor of nearest) {
@@ -592,7 +591,7 @@ export function createVehicleNodeBeamSystem(
     nodeInertia,
     comX,
     comY,
-    fixedNodeCount: fixedCount,
+    fixedNodeCount: 0,
     needsSync: true
   };
 }
@@ -649,7 +648,7 @@ export function applyEngineModifierToNodeBeam(car: Vehicle): void {
     totalNodeMass += n.mass;
     comX += n.mass * n.origX;
     comY += n.mass * n.origY;
-    if (n.isFixed) coreMass += n.mass;
+    if (n.isCore) coreMass += n.mass;
   }
   if (totalNodeMass > 0) {
     comX /= totalNodeMass;
@@ -820,8 +819,7 @@ export function ensureVehicleNodeBeam(
   }
   const meshOutdated = !!existing && (
     !Array.isArray(existing.nodes) ||
-    !existing.nodes.some(n => n.group === 'wheel') ||
-    (existing.fixedNodeCount || 0) < 3
+    !existing.nodes.some(n => n.group === 'wheel')
   );
   if (!existing || !Array.isArray(existing.nodes) || existing.nodes.length < 8 || meshOutdated) {
     dmg.nodeBeam = createVehicleNodeBeamSystem({
@@ -836,6 +834,9 @@ export function ensureVehicleNodeBeam(
     existing.perimeterCount = Math.min(def.perimeterCount, existing.nodes.length);
   }
   migrateForceScale(dmg.nodeBeam);
+  // Сетки из старых сохранений имели приваренные узлы.
+  for (const n of dmg.nodeBeam.nodes) n.isFixed = false;
+  dmg.nodeBeam.fixedNodeCount = 0;
   // Пересчёт, а не только «если нет»: у сохранённых и сетевых сеток здесь лежит шаг по старой формуле
   // (с демпфированием, ~20 мкс), и они бы продолжали считаться в ~5 раз дороже.
   dmg.nodeBeam.stableDt = computeStableDt(dmg.nodeBeam.nodes, dmg.nodeBeam.beams);
@@ -1075,6 +1076,111 @@ function enforceContactSoA(
 // ============================================================================
 
 /**
+ * Отделяет жёсткое движение сетки от её деформации (взвешенный 2D Procrustes). Узлов-якорей нет:
+ * положение кузова выводится из самих узлов. Смятые узлы получают малый вес.
+ *
+ * Без контакта жёсткое движение переносится на машину (мировые координаты узлов не меняются).
+ * Пока препятствие давит, положением машины управляет импульсная физика (physics.ts), поэтому
+ * движение только вычитается из сетки, а вес смещён к дальним от удара узлам. Иначе ход смятия
+ * считался бы дважды: и отъездом машины, и вмятиной.
+ * Жёсткая составляющая скоростей отбрасывается: импульс машины уже считает physics.ts.
+ */
+function rebaseBodyFrame(system: NodeBeamStructure, car: Vehicle, nodeCount: number): void {
+  const { nOrigX, nOrigY, nX, nY, nVx, nVy, nMass, nPlastic } = ws;
+  const ct = system.contact;
+  const hitX = ct ? ct.dirX * ct.plane0 - ct.dirY * ct.lat0 : 0;
+  const hitY = ct ? ct.dirY * ct.plane0 + ct.dirX * ct.lat0 : 0;
+  const reach = Math.max(8, car.length * 0.5);
+  let sw = 0, ox = 0, oy = 0, cx = 0, cy = 0, vx = 0, vy = 0;
+  for (let i = 0; i < nodeCount; i++) {
+    const k = 1 + 3 * nPlastic[i];
+    let w = nMass[i] / (k * k);
+    if (ct) {
+      const far = Math.min(1, Math.hypot(nOrigX[i] - hitX, nOrigY[i] - hitY) / reach);
+      w *= 0.02 + far * far * far * far;
+    }
+    ws.nFrameW[i] = w;
+    sw += w;
+    ox += w * nOrigX[i];
+    oy += w * nOrigY[i];
+    cx += w * nX[i];
+    cy += w * nY[i];
+    vx += w * nVx[i];
+    vy += w * nVy[i];
+  }
+  if (!(sw > 0)) return;
+  ox /= sw; oy /= sw; cx /= sw; cy /= sw; vx /= sw; vy /= sw;
+
+  let dot = 0, cross = 0, spin = 0, inertia = 0;
+  for (let i = 0; i < nodeCount; i++) {
+    const w = ws.nFrameW[i];
+    const px = nOrigX[i] - ox, py = nOrigY[i] - oy;
+    const qx = nX[i] - cx, qy = nY[i] - cy;
+    dot += w * (px * qx + py * qy);
+    cross += w * (px * qy - py * qx);
+    spin += w * (qx * (nVy[i] - vy) - qy * (nVx[i] - vx));
+    inertia += w * (qx * qx + qy * qy);
+  }
+  const theta = Math.atan2(cross, dot);
+  const omega = inertia > 0 ? spin / inertia : 0;
+  if (!Number.isFinite(theta) || !Number.isFinite(cx + cy + omega)) return;
+
+  const cos = Math.cos(theta);
+  const sin = Math.sin(theta);
+  for (let i = 0; i < nodeCount; i++) {
+    const qx = nX[i] - cx, qy = nY[i] - cy;
+    const rvx = nVx[i] - vx + omega * qy;
+    const rvy = nVy[i] - vy - omega * qx;
+    nX[i] = ox + qx * cos + qy * sin;
+    nY[i] = oy - qx * sin + qy * cos;
+    nVx[i] = rvx * cos + rvy * sin;
+    nVy[i] = -rvx * sin + rvy * cos;
+  }
+
+  if (ct) return;
+
+  // Сдвиг начала координат кузова в старой локальной системе
+  const tx = cx - (ox * cos - oy * sin);
+  const ty = cy - (ox * sin + oy * cos);
+  const carCos = Math.cos(car.angle);
+  const carSin = Math.sin(car.angle);
+  car.x += tx * carCos - ty * carSin;
+  car.y += tx * carSin + ty * carCos;
+  car.angle += theta;
+
+  // Упор вмятины задан в координатах кузова: переводим его в новую систему
+  const lim = system.crushLimit;
+  if (lim) {
+    const dx = lim.dirX * cos + lim.dirY * sin;
+    lim.dirY = -lim.dirX * sin + lim.dirY * cos;
+    lim.dirX = dx;
+  }
+}
+
+/**
+ * Порванная балка кузова остаётся предельной связью: рваный металл висит на соседних узлах.
+ * Без приваренного ядра узел с оборванными балками иначе улетал бы от машины на десятки px.
+ */
+function holdTornBeam(bi: number): void {
+  const { nX, nY, nInvMass, bA, bB, bOrigLen, bRestLen, bType, bPart } = ws;
+  if (bPart[bi] !== PartTagCode.None || bType[bi] === BeamTypeCode.Latch || bType[bi] === BeamTypeCode.Support) return;
+  const a = bA[bi];
+  const c = bB[bi];
+  const wSum = nInvMass[a] + nInvMass[c];
+  if (!(wSum > 0)) return;
+  const dx = nX[c] - nX[a];
+  const dy = nY[c] - nY[a];
+  const dist = Math.hypot(dx, dy);
+  const maxLen = Math.max(bOrigLen[bi], bRestLen[bi]) * TORN_MAX_LENGTH;
+  if (!(dist > maxLen)) return;
+  const k = (dist - maxLen) / (dist * wSum);
+  nX[a] += dx * k * nInvMass[a];
+  nY[a] += dy * k * nInvMass[a];
+  nX[c] -= dx * k * nInvMass[c];
+  nY[c] -= dy * k * nInvMass[c];
+}
+
+/**
  * Ядро солвера: zero-allocation SoA XPBD (Macklin 2016) с упругопластическим
  * смятием, реалистичной кривой выпучивания (плато короба → упрочнение гармошки),
  * симметричным чередующимся проходом Гаусса–Зейделя, двусторонней связью с ядром
@@ -1243,7 +1349,10 @@ function integrateStructure(
     const forward = (step & 1) === 0;
     for (let iter = 0; iter < beamCount; iter++) {
       const bi = forward ? iter : (beamCount - 1 - iter);
-      if (bBroken[bi]) continue;
+      if (bBroken[bi]) {
+        holdTornBeam(bi);
+        continue;
+      }
 
       const a = bA[bi];
       const c = bB[bi];
@@ -1438,6 +1547,8 @@ function integrateStructure(
     enforceCrushLimitSoA(system, nodeCount, true);
   }
 
+  rebaseBodyFrame(system, car, nodeCount);
+
   // Gather nodes -> objects and compute render offsets
   let maxSpeedSq = 0;
   for (let i = 0; i < nodeCount; i++) {
@@ -1508,8 +1619,8 @@ function breakBeamPart(car: Vehicle, beam: BeamLink): void {
   const nB = nodes ? nodes[beam.nodeB] : undefined;
 
   if (beam.partTag === 'front_bumper') {
-    const minY = Math.min(nA?.origY ?? 0, nB?.origY ?? 0);
-    const maxY = Math.max(nA?.origY ?? 0, nB?.origY ?? 0);
+    const minY = Math.min(nA?.origY ?? 0, nB?.origY ?? 3);
+    const maxY = Math.max(nA?.origY ?? 0, nB?.origY ?? 3);
     if (minY < -1.0) dmg.bumperSagLeft = 1.0;
     if (maxY > 1.0) dmg.bumperSagRight = 1.0;
     // Center bumper latch breaking sags both sides partially
@@ -1735,15 +1846,10 @@ export function syncNodeBeamToVehicle(system: NodeBeamStructure, car: Vehicle, w
     // Realistic structural bounds: prevent unphysical explosion while allowing deep crush & lateral twist
     const halfL = car.length / 2;
     const halfW = car.width / 2;
-    const isOverhang = Math.abs(n.origX) > halfL * 0.15;
-    const maxLatSlack = isOverhang ? halfW * 0.75 : halfW * 0.35;
-    if (n.origY > 0 && oy > maxLatSlack) oy = maxLatSlack;
-    if (n.origY < 0 && oy < -maxLatSlack) oy = -maxLatSlack;
-
-    // Longitudinal bounds: allow deep crumple inward; allow slight outward pivot on opposite side during offset crash
-    const maxFwdSlack = isOverhang ? halfL * 0.15 : 1.2;
-    if (n.origX > 0 && ox > maxFwdSlack) ox = maxFwdSlack;
-    if (n.origX < 0 && ox < -maxFwdSlack) ox = -maxFwdSlack;
+    // Только страховка от численного взрыва: излом кузова сдвигает обе стороны контура.
+    const limit = halfL * 0.6 + halfW * 0.5;
+    ox = Math.max(-limit, Math.min(limit, ox));
+    oy = Math.max(-limit, Math.min(limit, oy));
 
     dv.offsetX = ox;
     dv.offsetY = oy;
@@ -1956,6 +2062,21 @@ export function applyNodeBeamImpact(
     };
   } else {
     system.crushLimit = undefined;
+  }
+
+  // Инерция концов: зона удара остановлена, а остальной кузов продолжает движение относительно неё.
+  // Действует только на боковую составляющую удара: на длинном кузове она даёт излом.
+  const lateral = Math.abs(localImpulseY);
+  if (!isContinuousCrush || !prevActiveContact) {
+    const strikerShare = Number.isFinite(strikerMass)
+      ? strikerMass / (strikerMass + (car.mass || 1400))
+      : 1;
+    const whip = impactSpeed * strikerShare * lateral * lateral * INERTIA_WHIP;
+    for (const n of nodes) {
+      const lever = Math.min(1, Math.abs(n.origX - localContactX) / halfL);
+      n.vx -= localImpulseX * whip * lever;
+      n.vy -= localImpulseY * whip * lever;
+    }
   }
 
   // Вне реального удара (или при встречном/боковом зажиме во время активного контакта с другой стороны) — короткий ход на расчётную глубину

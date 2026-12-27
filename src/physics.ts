@@ -530,13 +530,9 @@ function collectLiveVehiclePerimeter(
       }
       let ox = Number.isFinite(n.offsetX) ? n.offsetX : 0;
       let oy = Number.isFinite(n.offsetY) ? n.offsetY : 0;
-      const isOverhang = Math.abs(origX) > halfL * 0.15;
-      const maxLatSlack = isOverhang ? halfW * 0.75 : halfW * 0.35;
-      if (baseY > 0 && oy > maxLatSlack) oy = maxLatSlack;
-      if (baseY < 0 && oy < -maxLatSlack) oy = -maxLatSlack;
-      const maxFwdSlack = isOverhang ? halfL * 0.15 : 1.2;
-      if (origX > 0 && ox > maxFwdSlack) ox = maxFwdSlack;
-      if (origX < 0 && ox < -maxFwdSlack) ox = -maxFwdSlack;
+      const limit = halfL * 0.6 + halfW * 0.5;
+      ox = Math.max(-limit, Math.min(limit, ox));
+      oy = Math.max(-limit, Math.min(limit, oy));
       const x = origX + ox;
       const y = baseY + oy;
       if (!Number.isFinite(x) || !Number.isFinite(y)) return 0;
@@ -702,6 +698,80 @@ function computeBoxContactPatch(
   };
 }
 
+/** Угол излома, начиная с которого длинный кузов сталкивается двумя коробками. */
+const BENT_HULL_MIN_ANGLE = 0.10;
+
+/**
+ * Изломанный длинный кузов (автобус, грузовик) одной коробкой не описать: она накрывает пустоту
+ * на внутренней стороне излома. Строит по коробке на переднюю и заднюю половины вдоль их осей.
+ * Возвращает null, если кузов короткий или прямой.
+ */
+function getBentVehicleOBBs(car: Vehicle, perimCount: number, extraMargin: number): VehicleCollisionOBB[] | null {
+  const nodes = car.damage?.nodeBeam?.nodes;
+  if (!nodes || perimCount < 8 || car.length < car.width * 2.8) return null;
+  const L = car.length;
+
+  // Средняя линия: центры кормы, середины и носа по живому контуру
+  const sum = [0, 0, 0], sumX = [0, 0, 0], sumY = [0, 0, 0];
+  for (let i = 0; i < perimCount; i++) {
+    const ox = nodes[i].origX;
+    const part = ox < -L * 0.3 ? 0 : ox > L * 0.3 ? 2 : Math.abs(ox) < L * 0.2 ? 1 : -1;
+    if (part < 0) continue;
+    sum[part]++;
+    sumX[part] += scratchLivePerimX[i];
+    sumY[part] += scratchLivePerimY[i];
+  }
+  if (!sum[0] || !sum[1] || !sum[2]) return null;
+  const rearAng = Math.atan2(sumY[1] / sum[1] - sumY[0] / sum[0], sumX[1] / sum[1] - sumX[0] / sum[0]);
+  const frontAng = Math.atan2(sumY[2] / sum[2] - sumY[1] / sum[1], sumX[2] / sum[2] - sumX[1] / sum[1]);
+  if (Math.abs(Math.atan2(Math.sin(frontAng - rearAng), Math.cos(frontAng - rearAng))) < BENT_HULL_MIN_ANGLE) return null;
+
+  const carCos = Math.cos(car.angle);
+  const carSin = Math.sin(car.angle);
+  const result: VehicleCollisionOBB[] = [];
+  for (const [side, ang] of [[-1, rearAng], [1, frontAng]]) {
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+    for (let i = 0; i < perimCount; i++) {
+      if (nodes[i].origX * side < -L * 0.04) continue;
+      const u = scratchLivePerimX[i] * cos + scratchLivePerimY[i] * sin;
+      const v = -scratchLivePerimX[i] * sin + scratchLivePerimY[i] * cos;
+      minU = Math.min(minU, u);
+      maxU = Math.max(maxU, u);
+      minV = Math.min(minV, v);
+      maxV = Math.max(maxV, v);
+    }
+    if (!(maxU > minU) || !(maxV > minV)) return null;
+    const halfLength = (maxU - minU) / 2 + extraMargin;
+    const halfWidth = (maxV - minV) / 2 + extraMargin;
+    const u = (maxU + minU) / 2;
+    const v = (maxV + minV) / 2;
+    const lx = u * cos - v * sin;
+    const ly = u * sin + v * cos;
+    const centerX = car.x + lx * carCos - ly * carSin;
+    const centerY = car.y + lx * carSin + ly * carCos;
+    const angle = car.angle + ang;
+    const c = Math.cos(angle);
+    const sn = Math.sin(angle);
+    result.push({
+      corners: [
+        [1, 1], [1, -1], [-1, -1], [-1, 1]
+      ].map(([a, b]) => ({
+        x: centerX + c * halfLength * a - sn * halfWidth * b,
+        y: centerY + sn * halfLength * a + c * halfWidth * b
+      })),
+      angle,
+      centerX,
+      centerY,
+      halfL: halfLength,
+      halfW: halfWidth,
+      axes: [{ x: c, y: sn }, { x: -sn, y: c }]
+    });
+  }
+  return result;
+}
+
 export function getVehicleCollisionOBBs(car: Vehicle, extraMargin = 0.5): VehicleCollisionOBB[] {
   const dmg = car.damage;
   const baseHalfL = car.length * 0.5;
@@ -711,6 +781,8 @@ export function getVehicleCollisionOBBs(car: Vehicle, extraMargin = 0.5): Vehicl
   // never truncated to 16). Never let monotonic historical single-node scalar dents (leftDent/rightDent)
   // shave away intact regions of the live visual hull — doing so caused intact cars to lose half their collision.
   const perimCount = collectLiveVehiclePerimeter(car, scratchLivePerimX, scratchLivePerimY);
+  const bent = getBentVehicleOBBs(car, perimCount, extraMargin);
+  if (bent) return bent;
   let minLocalX = Infinity;
   let maxLocalX = -Infinity;
   let minLocalY = Infinity;
