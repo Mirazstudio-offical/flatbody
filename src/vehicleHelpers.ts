@@ -151,6 +151,32 @@ export function createDefaultEngineState(
   };
 }
 
+/**
+ * A repair replaces the whole engine state with a new one. What the driver left
+ * (ignition, running engine, selector, gear, levers, hood) is not damage and stays.
+ */
+export function restoreDriverControls(veh: Vehicle, prev: EngineState | undefined): void {
+  const eng = veh.engineState;
+  if (!eng || !prev) return;
+  eng.ignition = prev.ignition;
+  eng.engineRunning = prev.engineRunning;
+  eng.engineRPM = prev.engineRunning ? (eng.idleRPM ?? 850) : 0;
+  eng.oilPressure = prev.engineRunning ? eng.oilLevel : 0;
+  if (eng.transmissionType === prev.transmissionType) {
+    eng.autoGearMode = prev.autoGearMode;
+    eng.currentGear = prev.currentGear;
+    // A running car standing in gear would stall at once without the clutch held down
+    eng.clutchAssistHolding = eng.transmissionType === 'MANUAL' && eng.engineRunning
+      && eng.currentGear !== 0 && Math.abs(veh.speed) < 1;
+    if (eng.clutchAssistHolding) eng.clutchPedal = 0;
+  }
+  eng.transferCaseMode = prev.transferCaseMode;
+  eng.tractorRange = prev.tractorRange;
+  eng.hoodOpen = prev.hoodOpen;
+  eng.hoodOpenProgress = prev.hoodOpenProgress;
+  eng.hoodAnimPhase = prev.hoodAnimPhase;
+}
+
 export function ensureVehicleEngineState(veh: Vehicle): EngineState {
   if (!veh.engineState) {
     veh.engineState = createDefaultEngineState(veh.type, !veh.isParked, veh.isParked);

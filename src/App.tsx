@@ -47,6 +47,7 @@ import { getEffectiveWeatherWeights, updateSurfaceHydrologyAndSnow, ensureWorldS
 import { 
   CAR_CONFIGS, 
   createDefaultEngineState, 
+  restoreDriverControls,
   createDefaultFuelSystem, 
   createDefaultVehicleDamage, 
   ensureVehicleDamage, 
@@ -103,6 +104,7 @@ import {
   updateWorldWind,
   getRoadsNearPoint,
   setManualAutoShiftPref,
+  takeOverTrafficGearbox,
   selectLeverGear
 } from './physics';
 import { GameRenderer } from './renderer';
@@ -8293,8 +8295,11 @@ export default function App() {
           applyPowertrain(closestVeh);
         }
 
+        // Cars the player leaves standing are parked, so an unparked car nobody controls is traffic
+        const takenFromBot = !closestVeh.isPlayerControlled && !closestVeh.isParked;
         closestVeh.isPlayerControlled = true;
         closestVeh.isParked = false;
+        if (takenFromBot) takeOverTrafficGearbox(closestVeh);
         setPlayerHeadlightMode(closestVeh.headlightMode || 'off');
         setPlayerTurnSignal(closestVeh.turnSignal || 'none');
         closestVeh.aiState = 'driving';
@@ -9739,10 +9744,12 @@ export default function App() {
     if (!world) return;
     for (const veh of world.vehicles) {
       const keepPick = getPowertrainPickByIds(veh.engineState);
+      const prevEngine = veh.engineState;
       veh.damage = createDefaultVehicleDamage(veh.length, veh.width);
       veh.engineState = createDefaultEngineState(veh.type);
       veh.fuelSystem = createDefaultFuelSystem(veh.type);
       if (keepPick) applyPowertrain(veh, keepPick);
+      restoreDriverControls(veh, prevEngine);
     }
     setDamageDetails({
       engineSmoking: false,
@@ -9797,10 +9804,12 @@ export default function App() {
         veh.angularVelocity = 0;
         veh.lateralVelocity = 0;
         veh.isDrifting = false;
+        const prevEngine = veh.engineState;
         veh.damage = createDefaultVehicleDamage(veh.length, veh.width);
         veh.engineState = createDefaultEngineState(veh.type);
         veh.fuelSystem = createDefaultFuelSystem(veh.type);
         if (keepPick) applyPowertrain(veh, keepPick);
+        restoreDriverControls(veh, prevEngine);
       }
     }
 
