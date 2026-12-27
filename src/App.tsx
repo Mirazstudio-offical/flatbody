@@ -2734,6 +2734,7 @@ export default function App() {
     pendingGuestMapRef.current = null;
     onlineManager.leaveRoom();
     await closeHostSession();
+    if (hostOsmConfig) setPendingOsmConfig(hostOsmConfig);
     await reloadFreshMap(hostMapId, true);
 
     const world = worldRef.current;

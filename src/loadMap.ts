@@ -740,7 +740,8 @@ async function loadBaseMapCatalog(): Promise<MapCatalogEntry[]> {
 export async function loadMapSpawns(mapId: string = DEFAULT_MAP_ID): Promise<any[]> {
   const cleanId = mapId || DEFAULT_MAP_ID;
   if (cleanId === OSM_MAP_ID) {
-    const cached = getCachedOsmWorldTemplate();
+    const pending = getPendingOsmConfig();
+    const cached = pending && getCachedOsmWorldTemplate(pending);
     return Array.isArray(cached?.spawnPoints) ? cached.spawnPoints : [];
   }
   if (overlayTouches(modMaps, cleanId)) {
@@ -783,15 +784,11 @@ export async function loadMapSpawns(mapId: string = DEFAULT_MAP_ID): Promise<any
 export async function loadMap(mapId: string = DEFAULT_MAP_ID, overlay?: MapOverlay): Promise<GameWorld> {
   const targetMapId = mapId || DEFAULT_MAP_ID;
   if (targetMapId === OSM_MAP_ID) {
-    let template = getCachedOsmWorldTemplate();
-    if (!template) {
-      const pending = getPendingOsmConfig();
-      if (!pending) {
-        throw new Error('Точка на открытой карте не выбрана. Выберите локацию в меню создания игры.');
-      }
-      const generated = await generateOsmWorld(pending);
-      template = generated.world;
+    const pending = getPendingOsmConfig();
+    if (!pending) {
+      throw new Error('Точка на открытой карте не выбрана. Выберите локацию в меню создания игры.');
     }
+    const template = getCachedOsmWorldTemplate(pending) || (await generateOsmWorld(pending)).world;
     const world = normalizeWorld(cloneRawMapData(template));
     world.aiTrafficEnabled = template.aiTrafficEnabled;
     world.aiPedestriansEnabled = template.aiPedestriansEnabled;
