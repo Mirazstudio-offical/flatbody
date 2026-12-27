@@ -147,6 +147,7 @@ import { RailwaySignalingSystem } from './railwaySignalingSystem';
 import { WaterHoseRenderer } from './waterHoseRenderer';
 import { TowRopeRenderer } from './towRopeRenderer';
 import { GuardrailRenderer } from './guardrailRenderer';
+import { getRailRuns, railOverlapsRect } from './guardrailGeometry';
 import { TerrainRenderer } from './terrainRenderer';
 import { RoofRenderer } from './roofRenderer';
 import { getRoundaboutMouthGeometry, getRimArcsOutsideMouths } from './roundaboutGeometry';
@@ -11353,8 +11354,7 @@ export class GameRenderer {
       let pathOpen = false;
       for (let i = 0; i < world.guardrails.length; i++) {
         const rail = world.guardrails[i];
-        if (Math.max(rail.x1, rail.x2) < minX - 20 || Math.min(rail.x1, rail.x2) > maxX + 20 ||
-            Math.max(rail.y1, rail.y2) < minY - 20 || Math.min(rail.y1, rail.y2) > maxY + 20) continue;
+        if (!railOverlapsRect(rail, minX - 20, minY - 20, maxX + 20, maxY + 20)) continue;
         const w = rail.width || 6;
         if (w !== currentW) {
           if (pathOpen) ctx.stroke();
@@ -11363,8 +11363,10 @@ export class GameRenderer {
           ctx.beginPath();
           pathOpen = true;
         }
-        ctx.moveTo(rail.x1, rail.y1);
-        ctx.lineTo(rail.x2, rail.y2);
+        for (const run of getRailRuns(rail, minX - 20, minY - 20, maxX + 20, maxY + 20)) {
+          ctx.moveTo(run[0].x, run[0].y);
+          for (let j = 1; j < run.length; j++) ctx.lineTo(run[j].x, run[j].y);
+        }
       }
       if (pathOpen) ctx.stroke();
       ctx.lineCap = 'butt';

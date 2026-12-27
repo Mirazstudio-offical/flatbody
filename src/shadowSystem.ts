@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { GameWorld, Building, Vehicle, Pedestrian, Tree, StreetProp, Player, Vector2D } from './types';
+import { getRailPoint, getRailRuns, railOverlapsRect } from './guardrailGeometry';
 import { getVehicleBasePolygon } from './vehicleVisuals';
 import { densifyBasePolyForSoftbody, mapPolyToDeformVerts } from './softbodyPolyMap';
 import { getEffectiveWeatherWeights } from './weatherTransition';
@@ -1518,42 +1519,32 @@ function renderGuardrailShadows(
   const railTopOff = getShadowOffset(9.5, sunState);
 
   for (const gr of world.guardrails) {
-    if (
-      Math.max(gr.x1, gr.x2) < minX - 40 ||
-      Math.min(gr.x1, gr.x2) > maxX + 40 ||
-      Math.max(gr.y1, gr.y2) < minY - 40 ||
-      Math.min(gr.y1, gr.y2) > maxY + 40
-    ) {
-      continue;
+    if (!railOverlapsRect(gr, minX - 40, minY - 40, maxX + 40, maxY + 40)) continue;
+
+    for (const run of getRailRuns(gr, minX - 40, minY - 40, maxX + 40, maxY + 40)) {
+      // 1. Vertical support posts along the barrier
+      const postSpacing = 24;
+      for (let i = Math.ceil(run[0].s / postSpacing); i * postSpacing <= run[run.length - 1].s; i++) {
+        const { x: px, y: py } = getRailPoint(gr, i * postSpacing);
+        sCtx.beginPath();
+        sCtx.moveTo(px, py);
+        sCtx.lineTo(px + postOff.dx, py + postOff.dy);
+        sCtx.lineWidth = 2.4;
+        sCtx.stroke();
+      }
+
+      // 2. Elevated W-Beam rail ribbon (z = 4.0 .. 9.5px)
+      for (let i = 1; i < run.length; i++) {
+        const a = run[i - 1];
+        const b = run[i];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (len < 0.5) continue;
+        const ox = (-(b.y - a.y) / len) * 2.2;
+        const oy = ((b.x - a.x) / len) * 2.2;
+        const poly: Point[] = [a, b, { x: b.x + ox, y: b.y + oy }, { x: a.x + ox, y: a.y + oy }];
+        extrudePolygonShadow(sCtx, poly, railBottomOff.dx, railBottomOff.dy, railTopOff.dx, railTopOff.dy);
+      }
     }
-
-    const dx = gr.x2 - gr.x1;
-    const dy = gr.y2 - gr.y1;
-    const len = Math.hypot(dx, dy);
-    if (len < 1) continue;
-
-    // 1. Vertical support posts along the barrier
-    const postSpacing = 24;
-    const steps = Math.max(1, Math.floor(len / postSpacing));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const px = gr.x1 + dx * t;
-      const py = gr.y1 + dy * t;
-      sCtx.beginPath();
-      sCtx.moveTo(px, py);
-      sCtx.lineTo(px + postOff.dx, py + postOff.dy);
-      sCtx.lineWidth = 2.4;
-      sCtx.stroke();
-    }
-
-    // 2. Elevated W-Beam rail ribbon (z = 4.0 .. 9.5px)
-    const poly: Point[] = [
-      { x: gr.x1, y: gr.y1 },
-      { x: gr.x2, y: gr.y2 },
-      { x: gr.x2 - (dy / len) * 2.2, y: gr.y2 + (dx / len) * 2.2 },
-      { x: gr.x1 - (dy / len) * 2.2, y: gr.y1 + (dx / len) * 2.2 },
-    ];
-    extrudePolygonShadow(sCtx, poly, railBottomOff.dx, railBottomOff.dy, railTopOff.dx, railTopOff.dy);
   }
 }
 
