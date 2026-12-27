@@ -8,7 +8,7 @@
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
  *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, creep,
- *     selector, range, hill, hillhold, parking, cornering, trailer, enginebrake, pulse, hydro, wall, atf, lever, all (default)
+ *     selector, range, hill, hillhold, parking, cornering, trailer, enginebrake, pulse, hydro, wall, atf, lever, handover, all (default)
  *   --check: run everything and exit with code 1 if the output differs from the golden file
  *   --update: rewrite the golden file after an intentional change
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
@@ -42,8 +42,8 @@ import type { Building, CarType, GameWorld, InputState, RoadSegment, Vehicle } f
 // softbodyDamage must be loaded first. Dynamic imports also let the browser
 // polyfills above run before any src module touches localStorage.
 await import('../src/softbodyDamage');
-const { CAR_CONFIGS, createDefaultEngineState, createDefaultFuelSystem, PX_S_TO_SPEED_KMH } = await import('../src/vehicleHelpers');
-const { selectLeverGear, updateVehiclePhysics, updateVehicleSystems, getSurfaceTypeAt } = await import('../src/physics');
+const { CAR_CONFIGS, restoreDriverControls, createDefaultEngineState, createDefaultFuelSystem, PX_S_TO_SPEED_KMH } = await import('../src/vehicleHelpers');
+const { selectLeverGear, takeOverTrafficGearbox, updateVehiclePhysics, updateVehicleSystems, getSurfaceTypeAt } = await import('../src/physics');
 const { getTerrainSlope } = await import('../src/terrainElevation');
 const { applyPowertrain, getPowertrainPickByIds } = await import('../src/powertrainVariants');
 
@@ -1086,6 +1086,42 @@ function scenarioLever(): void {
   }
 }
 
+// Scenario: a car taken from a bot (always first gear there) and the engine state after a repair.
+function scenarioHandover(): void {
+  console.log('\n=== handover: a manual car taken from a bot ===');
+  for (const startKmh of [0, 3, 15, 50, 90]) {
+    const world = createMockWorld();
+    const veh = spawn(world, 'trn_mt5_city', startKmh);
+    const eng = veh.engineState!;
+    eng.currentGear = 1;
+    eng.clutchAssistHolding = true;
+    takeOverTrafficGearbox(veh);
+    const gear = eng.currentGear;
+    // A short dab of throttle, then nothing: the standing car must survive it
+    for (let i = 0; i < 9; i++) step(world, veh, { ...emptyInput(), forward: startKmh === 0 });
+    for (let i = 0; i < 120; i++) step(world, veh, emptyInput());
+    console.log(`${String(startKmh).padStart(3)} km/h: gear ${gear}, after 2 s ${eng.engineRunning ? 'running' : 'STALLED'} at ${fmt(Math.abs(veh.speed) * PX_S_TO_SPEED_KMH)} km/h`);
+  }
+
+  console.log('\n=== repair: driver controls survive a new engine state ===');
+  for (const transmissionId of ['trn_at5', 'trn_mt5_city']) {
+    for (const running of [true, false]) {
+      const world = createMockWorld();
+      const veh = spawn(world, transmissionId);
+      const prev = veh.engineState!;
+      prev.engineRunning = running;
+      if (prev.transmissionType === 'AUTO') { prev.autoGearMode = 'R'; prev.currentGear = -1; } else { prev.currentGear = -1; }
+      const pick = getPowertrainPickByIds(prev)!;
+      veh.engineState = createDefaultEngineState(veh.type);
+      applyPowertrain(veh, pick);
+      restoreDriverControls(veh, prev);
+      for (let i = 0; i < 60; i++) step(world, veh, emptyInput());
+      const eng = veh.engineState!;
+      console.log(`${transmissionId.padEnd(14)} was ${running ? 'running' : 'off    '} in R -> ${eng.engineRunning ? 'running' : 'off    '}, mode ${eng.autoGearMode ?? '-'}, gear ${eng.currentGear}`);
+    }
+  }
+}
+
 const SCENARIOS: Record<string, () => void> = {
   shiftpause: scenarioShiftPause,
   heavy: scenarioHeavy,
@@ -1109,6 +1145,7 @@ const SCENARIOS: Record<string, () => void> = {
   wall: scenarioWall,
   atf: scenarioAtf,
   lever: scenarioLever,
+  handover: scenarioHandover,
 };
 
 const argv = process.argv.slice(2);
