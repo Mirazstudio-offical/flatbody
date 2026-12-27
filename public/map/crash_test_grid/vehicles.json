@@ -33,6 +33,26 @@
       "wheelBase": 24,
       "color": "#b45309",
       "isParked": true
+    },
+    {
+      "id": "grid_tbone_kamaz",
+      "type": "truck_semi",
+      "frameId": "frm_kamaz_5511_dump",
+      "bodyId": "body_dump_kamaz_5511",
+      "x": 3576,
+      "y": 3340,
+      "angle": 1.57079632679,
+      "speed": 0,
+      "vx": 0,
+      "vy": 0,
+      "steerAngle": 0,
+      "mass": 4360,
+      "width": 22,
+      "length": 70,
+      "wheelBase": 45,
+      "color": "#ea580c",
+      "isParked": true,
+      "aiState": "parked"
     }
   ]
 }

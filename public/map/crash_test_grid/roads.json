@@ -180,6 +180,54 @@
       "direction": "vertical",
       "name": "Подъезд к разгону",
       "lanePaths": []
+    },
+    {
+      "id": "grid_tbone_player_road",
+      "x1": 2250,
+      "y1": 4000,
+      "x2": 4550,
+      "y2": 4000,
+      "lanes": 2,
+      "width": 96,
+      "speedLimit": 140,
+      "isAvenue": false,
+      "isDirt": false,
+      "isGravel": false,
+      "direction": "horizontal",
+      "name": "Сектор бокового удара — полоса игрока",
+      "lanePaths": []
+    },
+    {
+      "id": "grid_tbone_truck_road",
+      "x1": 3600,
+      "y1": 3290,
+      "x2": 3600,
+      "y2": 4600,
+      "lanes": 2,
+      "width": 96,
+      "speedLimit": 120,
+      "isAvenue": false,
+      "isDirt": false,
+      "isGravel": false,
+      "direction": "vertical",
+      "name": "Сектор бокового удара — полоса грузовика",
+      "lanePaths": []
+    }
+  ],
+  "intersections": [
+    {
+      "id": "inter_crash_tbone",
+      "x": 3600,
+      "y": 4000,
+      "width": 96,
+      "height": 96,
+      "type": "4way",
+      "hasLights": false,
+      "currentPhaseIndex": 0,
+      "phaseTimer": 0,
+      "phases": [],
+      "stopLines": [],
+      "crosswalks": []
     }
   ]
 }

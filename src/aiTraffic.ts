@@ -14,6 +14,7 @@ import { geminiTrafficController, GeminiVehiclePerception } from './geminiTraffi
 import { doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 import { hasFlatbodyStatics } from './worldBounds';
 import { getEffectiveWeatherWeights } from './weatherTransition';
+import { CRASH_TEST_KAMAZ_ID } from './crashTestIntercept';
 
 // Helper: angle difference normalized to [-PI, PI]
 export function angleDiff(a: number, b: number): number {
@@ -4170,6 +4171,7 @@ export function updateAITraffic(
       !(v as any).isRemoteControlled &&
       !v.isParked &&
       v.id !== 'evac_ambulance_special' &&
+      v.id !== CRASH_TEST_KAMAZ_ID &&
       !v.keyId &&
       v.ownerId !== 'player' &&
       !(v as any).playerOwned &&
@@ -4243,7 +4245,7 @@ export function updateAITraffic(
       const d2 = odx * odx + ody * ody;
       if (d2 < distSqToPlayer) distSqToPlayer = d2;
     }
-    const isPlayerOrSpecial = car.isPlayerControlled || (car as any).isRemoteControlled || car.id === 'evac_ambulance_special' || (car as any).isFireDispatch;
+    const isPlayerOrSpecial = car.isPlayerControlled || (car as any).isRemoteControlled || car.id === 'evac_ambulance_special' || car.id === CRASH_TEST_KAMAZ_ID || (car as any).isFireDispatch;
     const isOwnedOrKeyed = Boolean(car.keyId || car.ownerId === 'player' || (car as any).playerOwned || (car as any).isSpawnedByPlayer);
 
     // AI dynamic traffic vehicle that moved beyond field of view of all active observers: DESPAWN IMMEDIATELY!
@@ -4429,7 +4431,7 @@ export function updateAITraffic(
       }
     }
 
-    if (car.isPlayerControlled || (car as any).isRemoteControlled || car.isParked || car.id === 'evac_ambulance_special' || isOwnedOrKeyed || car.ownerId === 'player' || (car as any).playerOwned || (car as any).isSpawnedByPlayer) continue;
+    if (car.isPlayerControlled || (car as any).isRemoteControlled || car.isParked || car.id === 'evac_ambulance_special' || car.id === CRASH_TEST_KAMAZ_ID || isOwnedOrKeyed || car.ownerId === 'player' || (car as any).playerOwned || (car as any).isSpawnedByPlayer) continue;
 
      // --- EMERGENCY YIELDING FOR AI CARS ---
     let isEmergencyYielding = false;

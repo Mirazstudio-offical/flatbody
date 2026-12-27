@@ -73,6 +73,7 @@ import { geminiTrafficController } from './geminiTrafficDecisions';
 import { RailwaySignalingSystem } from './railwaySignalingSystem';
 import { TrainSystem } from './trainSystem';
 import { AnimalSystem } from './animalSystem';
+import { CRASH_TEST_KAMAZ_ID, updateCrashTestIntercept } from './crashTestIntercept';
 import { updateCameraPoles } from './cameraPoleSystem';
 import { triggerPlayerActionAnim } from './humanAnimationSystem';
 import {
@@ -795,7 +796,7 @@ export default function App() {
       w.vehicles = w.vehicles.filter((v) =>
         v.isPlayerControlled || (v as any).isRemoteControlled || v.isParked || v.isDerelict ||
         (v as any).playerOwned || (v as any).isSpawnedByPlayer || v.ownerId === 'player' ||
-        Boolean(v.keyId) || v.id === 'evac_ambulance_special'
+        Boolean(v.keyId) || v.id === 'evac_ambulance_special' || v.id === CRASH_TEST_KAMAZ_ID
       );
       setTrafficCount(w.vehicles.length);
     }
@@ -837,7 +838,7 @@ export default function App() {
         const isPersistent =
           v.isPlayerControlled || (v as any).isRemoteControlled || v.isParked || v.isDerelict ||
           (v as any).playerOwned || (v as any).isSpawnedByPlayer || v.ownerId === 'player' ||
-          Boolean(v.keyId) || v.id === 'evac_ambulance_special' || v.isTrailer;
+          Boolean(v.keyId) || v.id === 'evac_ambulance_special' || v.id === CRASH_TEST_KAMAZ_ID || v.isTrailer;
         if (isPersistent) return true;
         dynamicSeen++;
         return dynamicSeen <= maxDynamic;
@@ -874,7 +875,7 @@ export default function App() {
       world.vehicles = world.vehicles.filter((v) =>
         v.isPlayerControlled || (v as any).isRemoteControlled || v.isParked || v.isDerelict ||
         (v as any).playerOwned || (v as any).isSpawnedByPlayer || v.ownerId === 'player' ||
-        Boolean(v.keyId) || v.id === 'evac_ambulance_special' || v.isTrailer
+        Boolean(v.keyId) || v.id === 'evac_ambulance_special' || v.id === CRASH_TEST_KAMAZ_ID || v.isTrailer
       );
       setTrafficCount(world.vehicles.length);
       setPedCount(0);
@@ -2251,7 +2252,7 @@ export default function App() {
     }
     if (world.gameMode === 'freeroam') {
       world.pedestrians = [];
-      world.vehicles = world.vehicles.filter(v => v.isParked || v.isDerelict || (v as any).playerOwned || v.ownerId === 'player' || Boolean(v.keyId));
+      world.vehicles = world.vehicles.filter(v => v.isParked || v.isDerelict || (v as any).playerOwned || v.ownerId === 'player' || Boolean(v.keyId) || v.id === CRASH_TEST_KAMAZ_ID);
     }
   };
 
@@ -2475,7 +2476,7 @@ export default function App() {
     if (mode === 'freeroam') {
       world.pedestrians = [];
       // Clear dynamic AI traffic, keep only static/derelict or player-owned
-      world.vehicles = world.vehicles.filter(v => v.isParked || v.isDerelict || (v as any).playerOwned || v.ownerId === 'player');
+      world.vehicles = world.vehicles.filter(v => v.isParked || v.isDerelict || (v as any).playerOwned || v.ownerId === 'player' || v.id === CRASH_TEST_KAMAZ_ID);
 
       if (opts.vehicleType) {
         const carType = opts.vehicleType;
@@ -2804,7 +2805,7 @@ export default function App() {
         (v) =>
           v.isPlayerControlled || (v as any).isRemoteControlled || v.isParked || v.isDerelict ||
           (v as any).playerOwned || (v as any).isSpawnedByPlayer || v.ownerId === 'player' ||
-          Boolean(v.keyId) || v.id === 'evac_ambulance_special'
+          Boolean(v.keyId) || v.id === 'evac_ambulance_special' || v.id === CRASH_TEST_KAMAZ_ID
       );
       setTrafficCount(world.vehicles.length);
     }
@@ -3106,7 +3107,7 @@ export default function App() {
         (v) =>
           v.isPlayerControlled || (v as any).isRemoteControlled || v.isParked || v.isDerelict ||
           (v as any).playerOwned || (v as any).isSpawnedByPlayer || v.ownerId === 'player' ||
-          Boolean(v.keyId) || v.id === 'evac_ambulance_special'
+          Boolean(v.keyId) || v.id === 'evac_ambulance_special' || v.id === CRASH_TEST_KAMAZ_ID
       );
       setTrafficCount(world.vehicles.length);
     }
@@ -3204,7 +3205,8 @@ export default function App() {
           Boolean(v.keyId) ||
           (v as any).playerOwned ||
           v.ownerId === 'player' ||
-          v.id === 'evac_ambulance_special'
+          v.id === 'evac_ambulance_special' ||
+          v.id === CRASH_TEST_KAMAZ_ID
       );
 
       warmUpNodeBeamPhysics();
@@ -6393,6 +6395,10 @@ export default function App() {
             prevCanEnterBldIdRef.current = null;
             setCanEnterBuilding(null);
           }
+        }
+
+        if (!isNetworkGuest) {
+          updateCrashTestIntercept(world, player, dt);
         }
 
         // Update all vehicles & trailers via substepped iterative collision solver

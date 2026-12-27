@@ -15197,7 +15197,7 @@ export function stepWorldVehiclesAndCollisions(
       Boolean(veh.towedById) ||
       Boolean(veh.trailerId);
 
-    if (!veh.isPlayerControlled && !isMoving && distToPlayerSq > sleepMargin * sleepMargin) {
+    if (!veh.isPlayerControlled && !isMoving && !(veh.id === 'grid_tbone_kamaz' && !veh.isParked) && distToPlayerSq > sleepMargin * sleepMargin) {
       continue;
     }
 
