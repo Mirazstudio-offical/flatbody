@@ -59,6 +59,8 @@ export interface OsmMapConfig {
   source?: OsmMapSource;
   /** Дополнять дома и окружение из Overture прямо в браузере. Нет у старых сохранений: их мир не должен меняться. */
   overture?: boolean;
+  /** Отдельный ключ кэша для мира, построенного без части данных: сохранение открывает именно его, новая генерация пробует снова. */
+  cacheTag?: string;
   includeBuildings: boolean;
   includeFootways: boolean;
   includeProps: boolean;
@@ -142,7 +144,7 @@ interface OverpassResponse {
 }
 
 let activeOsmConfig: OsmMapConfig | null = null;
-let activeOsmWorldTemplate: GameWorld | null = null;
+let activeOsmWorldTemplate: { key: string; world: GameWorld } | null = null;
 
 export function setPendingOsmConfig(cfg: OsmMapConfig | null): void {
   activeOsmConfig = cfg ? { ...cfg } : null;
@@ -152,12 +154,22 @@ export function getPendingOsmConfig(): OsmMapConfig | null {
   return activeOsmConfig ? { ...activeOsmConfig } : null;
 }
 
-export function setCachedOsmWorldTemplate(world: GameWorld | null): void {
-  activeOsmWorldTemplate = world;
+export function setCachedOsmWorldTemplate(world: GameWorld, cfg: OsmMapConfig): void {
+  activeOsmWorldTemplate = { key: buildOsmCacheKey(cfg), world };
 }
 
-export function getCachedOsmWorldTemplate(): GameWorld | null {
-  return activeOsmWorldTemplate;
+/**
+ * Мир из памяти, только если он построен для этой же области: иначе сохранение открылось бы на месте,
+ * которое строили последним. Трафик не входит в ключ и берётся из настроек сессии.
+ */
+export function getCachedOsmWorldTemplate(cfg: OsmMapConfig): GameWorld | null {
+  const sized = cfg.polygon ? { ...cfg, radiusM: getOsmAreaGeometry(cfg).radiusM } : cfg;
+  if (activeOsmWorldTemplate?.key !== buildOsmCacheKey(sized)) return null;
+  return {
+    ...activeOsmWorldTemplate.world,
+    aiTrafficEnabled: cfg.enableTraffic,
+    aiPedestriansEnabled: cfg.includeFootways && cfg.enableTraffic,
+  };
 }
 
 export const OSM_POLYGON_MAX_VERTICES = 60;
@@ -400,6 +412,7 @@ export function buildOsmCacheKey(cfg: OsmMapConfig): string {
     cfg.includeFootways ? 'f1' : 'f0',
     cfg.includeProps ? 'p1' : 'p0',
     ...(cfg.overture ? ['ov'] : []),
+    ...(cfg.cacheTag ? [cfg.cacheTag] : []),
   ].join('_');
 }
 
@@ -6840,7 +6853,7 @@ export function convertOverpassToWorld(
 export async function generateOsmWorld(
   cfg: OsmMapConfig,
   onProgress?: (text: string, pct: number) => void
-): Promise<{ world: GameWorld; stats: OsmGenerationStats; fromCache: boolean }> {
+): Promise<{ world: GameWorld; stats: OsmGenerationStats; fromCache: boolean; config: OsmMapConfig }> {
   if (cfg.polygon) {
     const polyError = validateOsmPolygon(cfg.polygon);
     if (polyError) throw new Error(polyError);
@@ -6853,7 +6866,15 @@ export async function generateOsmWorld(
   if (cached && Array.isArray(cached.roads) && cached.roads.length > 0) {
     cached.aiTrafficEnabled = cfg.enableTraffic;
     cached.aiPedestriansEnabled = cfg.includeFootways && cfg.enableTraffic;
-    setCachedOsmWorldTemplate(cached);
+    // Рельеф не загрузился в прошлый раз: дороги и дома остаются как были, пробуем только высоты.
+    if (cached.heightfield?.source === 'flat') {
+      const relief = await fetchOsmHeightfield(getOsmAreaGeometry(cfg), cached.width, cached.height, PX_PER_METER);
+      if (relief.source !== 'flat') {
+        cached.heightfield = relief;
+        void writeOsmCache(cacheKey, cached);
+      }
+    }
+    setCachedOsmWorldTemplate(cached, cfg);
     setPendingOsmConfig(cfg);
     onProgress?.('Карта загружена из кэша', 95);
     return {
@@ -6870,6 +6891,7 @@ export async function generateOsmWorld(
         source,
       },
       fromCache: true,
+      config: cfg,
     };
   }
 
@@ -6905,10 +6927,12 @@ export async function generateOsmWorld(
     stats.overtureRelease = meta.release;
   }
 
-  setCachedOsmWorldTemplate(world);
+  // Мир без части Overture тоже сохраняется, иначе после перезагрузки под игроком вырастут другие дома.
+  if (meta?.overtureFailed) cfg = { ...cfg, cacheTag: `d${Date.now().toString(36)}` };
+  setCachedOsmWorldTemplate(world, cfg);
   setPendingOsmConfig(cfg);
-  if (!meta?.overtureFailed) void writeOsmCache(cacheKey, world);
+  void writeOsmCache(buildOsmCacheKey(cfg), world);
   onProgress?.('Готово к запуску', 96);
 
-  return { world, stats, fromCache: false };
+  return { world, stats, fromCache: false, config: cfg };
 }

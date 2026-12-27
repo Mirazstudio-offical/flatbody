@@ -184,6 +184,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
   const boxRef = useRef<HTMLDivElement>(null);
   const tileCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const redrawRef = useRef<() => void>(() => {});
+  const tileFailsRef = useRef<Map<string, number>>(new Map());
   const dragStateRef = useRef<{
     active: boolean;
     pointerId: number;
@@ -259,8 +260,17 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
           img.crossOrigin = 'anonymous';
           img.decoding = 'async';
           img.onload = () => redrawRef.current();
+          const failedImg = img;
           img.onerror = () => {
-            // Keep failed placeholder in cache briefly to avoid tight retry loops
+            // Две повторные попытки с растущей паузой: бесконечные повторы сервер тайлов сочтёт злоупотреблением.
+            const fails = (tileFailsRef.current.get(key) || 0) + 1;
+            tileFailsRef.current.set(key, fails);
+            if (fails > 2) return;
+            window.setTimeout(() => {
+              if (cache.get(key) !== failedImg) return;
+              cache.delete(key);
+              redrawRef.current();
+            }, fails * 3000);
           };
           img.src = `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${ty}.png`;
           if (cache.size >= TILE_CACHE_LIMIT) {
@@ -768,7 +778,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
         })
       );
       onGenerated({
-        config: cfg,
+        config: result.config,
         stats: result.stats,
         saveName: saveName.trim() || `Карта: ${cfgLabel}`,
         spawnId,
