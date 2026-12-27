@@ -31,9 +31,32 @@ export const TERMINAL_CRUSH_FRACTION = 0.75;
 /** Текущая длина концевого элемента за концом рейки: ею он и нарисован, и сталкивает. */
 export function getTerminalLength(rail: GuardrailSegment, atStart: boolean): number {
   if (!(atStart ? rail.hasStartAttenuator : rail.hasEndAttenuator)) return 0;
-  const length = (atStart ? rail.startAttenuatorLength : rail.endAttenuatorLength) || 32;
+  const length = (atStart ? rail.startAttenuatorLength : rail.endAttenuatorLength) || TERMINAL_LENGTH;
   const compression = atStart ? rail.startAttenuatorCompression : rail.endAttenuatorCompression;
   return length * (1 - TERMINAL_CRUSH_FRACTION * Math.max(0, Math.min(1, compression)));
+}
+
+/** Длина демпфирующего буфера, если в карте не задана. */
+export const TERMINAL_LENGTH = 55;
+/** Длина спуска конца балки в землю (ГОСТ: понижение до поверхности дороги). */
+export const RAMP_LENGTH = 100;
+
+/** Конец балки без буфера уходит в землю. Заборы и бетон так не делают. */
+export function getRampLength(rail: GuardrailSegment, atStart: boolean): number {
+  if (atStart ? rail.hasStartAttenuator : rail.hasEndAttenuator) return 0;
+  if (rail.type !== 'w_beam' && rail.type !== 'double_w_beam') return 0;
+  return Math.min(RAMP_LENGTH, getRailShape(rail).length * 0.25);
+}
+
+/** Высота балки в точке s: 0 у земли, 1 полная. */
+export function getRailHeight(rail: GuardrailSegment, s: number): number {
+  const length = getRailShape(rail).length;
+  let height = 1;
+  const start = getRampLength(rail, true);
+  const end = getRampLength(rail, false);
+  if (start) height = Math.min(height, s / start);
+  if (end) height = Math.min(height, (length - s) / end);
+  return Math.max(0, height);
 }
 
 const shapeCache = new WeakMap<GuardrailSegment, RailShape>();

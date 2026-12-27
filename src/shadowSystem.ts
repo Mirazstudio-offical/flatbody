@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { GameWorld, Building, Vehicle, Pedestrian, Tree, StreetProp, Player, Vector2D } from './types';
-import { getRailPoint, getRailRuns, railOverlapsRect } from './guardrailGeometry';
+import { getRailHeight, getRailPoint, getRailRuns, railOverlapsRect } from './guardrailGeometry';
 import { getVehicleBasePolygon } from './vehicleVisuals';
 import { densifyBasePolyForSoftbody, mapPolyToDeformVerts } from './softbodyPolyMap';
 import { getEffectiveWeatherWeights } from './weatherTransition';
@@ -1525,6 +1525,7 @@ function renderGuardrailShadows(
       // 1. Vertical support posts along the barrier
       const postSpacing = 24;
       for (let i = Math.ceil(run[0].s / postSpacing); i * postSpacing <= run[run.length - 1].s; i++) {
+        if (getRailHeight(gr, i * postSpacing) < 0.5) continue;
         const { x: px, y: py } = getRailPoint(gr, i * postSpacing);
         sCtx.beginPath();
         sCtx.moveTo(px, py);
@@ -1538,7 +1539,7 @@ function renderGuardrailShadows(
         const a = run[i - 1];
         const b = run[i];
         const len = Math.hypot(b.x - a.x, b.y - a.y);
-        if (len < 0.5) continue;
+        if (len < 0.5 || getRailHeight(gr, (a.s + b.s) / 2) < 0.5) continue;
         const ox = (-(b.y - a.y) / len) * 2.2;
         const oy = ((b.x - a.x) / len) * 2.2;
         const poly: Point[] = [a, b, { x: b.x + ox, y: b.y + oy }, { x: a.x + ox, y: a.y + oy }];
