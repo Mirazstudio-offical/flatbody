@@ -83,6 +83,7 @@ export interface OsmPresetLocation {
 export const OSM_PRESET_LOCATIONS: OsmPresetLocation[] = [
   { id: 'moscow_tverskaya', label: 'Москва, Тверская', region: 'Россия', lat: 55.7647, lon: 37.6056, radiusM: 600 },
   { id: 'spb_nevsky', label: 'Санкт-Петербург, Невский', region: 'Россия', lat: 59.9343, lon: 30.3351, radiusM: 600 },
+  { id: 'kazan_ring', label: 'Казань, трасса Kazan Ring', region: 'Россия', lat: 55.8673, lon: 49.2600, radiusM: 600 },
   { id: 'kazan_center', label: 'Казань, Кремль и Баумана', region: 'Россия', lat: 55.7921, lon: 49.1221, radiusM: 600 },
   { id: 'tokyo_shibuya', label: 'Токио, Сибуя', region: 'Япония', lat: 35.6595, lon: 139.7004, radiusM: 500 },
   { id: 'berlin_mitte', label: 'Берлин, Митте', region: 'Германия', lat: 52.5200, lon: 13.4050, radiusM: 600 },
@@ -385,7 +386,7 @@ function clipOsmElementsToPolygon(elements: OverpassElement[], poly: OsmLatLon[]
 
 export function buildOsmCacheKey(cfg: OsmMapConfig): string {
   return [
-    'osm_v19',
+    'osm_v20',
     cfg.source || 'hybrid',
     cfg.lat.toFixed(4),
     cfg.lon.toFixed(4),
@@ -771,6 +772,7 @@ const DRIVEABLE_HIGHWAYS = new Set([
   'tertiary_link',
   'road',
   'track',
+  'raceway',
 ]);
 
 const FOOTWAY_HIGHWAYS = new Set([
@@ -1302,12 +1304,15 @@ function classifyHighwaySpec(tags: Record<string, string>) {
         ? 1
         : 0;
 
+  // Гоночная трасса: без разметки, тротуаров, переходов, светофоров и трафика
+  const isRaceway = hw === 'raceway';
   const isService =
-    hw === 'service' || hw === 'living_street' || hw === 'track' || serviceType === 'parking_aisle' || serviceType === 'driveway';
+    isRaceway || hw === 'service' || hw === 'living_street' || hw === 'track' || serviceType === 'parking_aisle' || serviceType === 'driveway';
   const isTinyAlley = serviceType === 'parking_aisle' || serviceType === 'driveway';
   const accessTag = (tags.motor_vehicle || tags.vehicle || tags.access || '').toLowerCase();
   // Yards, parking aisles, driveways, tracks and private roads are drawn but never used by AI traffic
   const aiRestricted =
+    isRaceway ||
     hw === 'service' ||
     hw === 'track' ||
     isTinyAlley ||
@@ -1397,6 +1402,11 @@ function classifyHighwaySpec(tags: Record<string, string>) {
       if (!speedLimit) speedLimit = 20;
       priorityRank = 0;
       break;
+    case 'raceway':
+      if (!lanes) lanes = 2;
+      if (!speedLimit) speedLimit = 300;
+      priorityRank = 0;
+      break;
     case 'track':
       lanes = 2;
       speedLimit = 25;
@@ -1422,6 +1432,9 @@ function classifyHighwaySpec(tags: Record<string, string>) {
     width = onewayDir !== 0 ? 42 : 56;
   } else if (hw === 'track') {
     width = 50;
+  } else if (isRaceway) {
+    // ~13 м у кольцевой трассы, ~8 м у картодрома
+    width = (tags.sport || '').includes('kart') ? 90 : 145;
   } else if (hw === 'residential' || hw === 'unclassified' || hw === 'road') {
     width = onewayDir !== 0 ? Math.max(44, lanes * 40) : Math.max(80, lanes * 40);
   } else if (hw === 'tertiary' || hw.endsWith('_link')) {
@@ -5272,6 +5285,20 @@ export function convertOverpassToWorld(
       clampGateWidth(taggedWidth > 0 ? taggedWidth * PX_PER_METER : 60), gn.tags.access);
   }
 
+  // Отбойники вдоль трассы не должны заезжать на асфальт даже одним концом
+  const raceways = rawSplits.filter((rs) => rs.spec.hw === 'raceway');
+  const onRaceway = (p: Vector2D) =>
+    raceways.some((rs) =>
+      rs.pts.some((b, i) => {
+        if (i === 0) return false;
+        const a = rs.pts[i - 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t) < rs.spec.width / 2;
+      })
+    );
+
   const guardrails: GuardrailSegment[] = [];
   const maxBarriers = Math.round(350 * capScale);
   for (const bw of barrierWays) {
@@ -5329,7 +5356,9 @@ export function convertOverpassToWorld(
         }
         const hitsRoad =
           roadIndex.findSegmentIntersections(a, b, true).length > 0 ||
-          overlapsRoad(mx - 4, my - 4, 8, 8, 2);
+          overlapsRoad(mx - 4, my - 4, 8, 8, 2) ||
+          onRaceway(a) ||
+          onRaceway(b);
         const hitsBld = buildingIndex.overlapsPoint(mx, my, 4);
         if (hitsRoad || hitsBld) {
           flushBarrier();
@@ -5552,7 +5581,7 @@ export function convertOverpassToWorld(
 
   for (const rs of rawSplits) {
     if (addedLamps >= lampLimit) break;
-    if (rs.spec.isDirt || rs.spec.isTinyAlley) continue;
+    if (rs.spec.isDirt || rs.spec.isTinyAlley || rs.spec.hw === 'raceway') continue;
     const len = polylineLength(rs.pts);
     const minLen = rs.spec.priorityRank >= 1 ? 95 : 120;
     if (len < minLen) continue;
