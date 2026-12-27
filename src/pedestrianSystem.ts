@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import { closestPointOnRail } from './guardrailGeometry';
 import {
   Building,
   GameWorld,
@@ -1126,35 +1127,14 @@ function resolvePedestrianCollisions(
   if (guardrails && guardrails.length > 0) {
     for (let i = 0; i < guardrails.length; i++) {
       const rail = guardrails[i];
-      const pad = pedRadius + (rail.width || 4) * 0.5 + 4;
-      const minX = (rail.x1 < rail.x2 ? rail.x1 : rail.x2) - pad;
-      const maxX = (rail.x1 > rail.x2 ? rail.x1 : rail.x2) + pad;
-      if (x < minX || x > maxX) continue;
-      const minY = (rail.y1 < rail.y2 ? rail.y1 : rail.y2) - pad;
-      const maxY = (rail.y1 > rail.y2 ? rail.y1 : rail.y2) + pad;
-      if (y < minY || y > maxY) continue;
-
-      const rdx = rail.x2 - rail.x1;
-      const rdy = rail.y2 - rail.y1;
-      const lenSq = rdx * rdx + rdy * rdy;
-      if (lenSq < 1) continue;
-      const t = clamp(((x - rail.x1) * rdx + (y - rail.y1) * rdy) / lenSq, 0, 1);
-      const cx = rail.x1 + rdx * t;
-      const cy = rail.y1 + rdy * t;
-      const distX = x - cx;
-      const distY = y - cy;
       const effW = (rail.width || 4) * 0.5 + pedRadius;
-      const d2 = distX * distX + distY * distY;
-      if (d2 < effW * effW) {
-        const dist = Math.sqrt(d2);
-        const nx = dist > 0.001 ? distX / dist : -rdy / Math.sqrt(lenSq);
-        const ny = dist > 0.001 ? distY / dist : rdx / Math.sqrt(lenSq);
-        x += nx * (effW - dist);
-        y += ny * (effW - dist);
-        blocked = true;
-        hitNormalX = nx;
-        hitNormalY = ny;
-      }
+      const hit = closestPointOnRail(rail, x, y, effW);
+      if (!hit) continue;
+      x += hit.nx * (effW - hit.dist);
+      y += hit.ny * (effW - hit.dist);
+      blocked = true;
+      hitNormalX = hit.nx;
+      hitNormalY = hit.ny;
     }
   }
 

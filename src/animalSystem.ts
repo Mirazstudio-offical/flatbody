@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import { closestPointOnRail } from './guardrailGeometry';
 import {
   Animal,
   AnimalCoatVariant,
@@ -1469,30 +1470,12 @@ export class AnimalSystem {
     if (rails && rails.length > 0 && !canLeapRail) {
       for (let i = 0; i < rails.length; i++) {
         const rail = rails[i];
-        const pad = a.radius + (rail.width || 4) * 0.5 + 4;
-        const minX = (rail.x1 < rail.x2 ? rail.x1 : rail.x2) - pad;
-        const maxX = (rail.x1 > rail.x2 ? rail.x1 : rail.x2) + pad;
-        if (a.x < minX || a.x > maxX) continue;
-        const minY = (rail.y1 < rail.y2 ? rail.y1 : rail.y2) - pad;
-        const maxY = (rail.y1 > rail.y2 ? rail.y1 : rail.y2) + pad;
-        if (a.y < minY || a.y > maxY) continue;
-        const rdx = rail.x2 - rail.x1;
-        const rdy = rail.y2 - rail.y1;
-        const lenSq = rdx * rdx + rdy * rdy;
-        if (lenSq < 1) continue;
-        const t = clamp(((a.x - rail.x1) * rdx + (a.y - rail.y1) * rdy) / lenSq, 0, 1);
-        const cx = rail.x1 + rdx * t;
-        const cy = rail.y1 + rdy * t;
-        const distX = a.x - cx;
-        const distY = a.y - cy;
         const effW = (rail.width || 4) * 0.5 + a.radius;
-        const d2 = distX * distX + distY * distY;
-        if (d2 < effW * effW) {
-          const dist = Math.sqrt(d2) || 0.001;
-          a.x += (distX / dist) * (effW - dist);
-          a.y += (distY / dist) * (effW - dist);
-          blocked = true;
-        }
+        const hit = closestPointOnRail(rail, a.x, a.y, effW);
+        if (!hit) continue;
+        a.x += hit.nx * (effW - hit.dist);
+        a.y += hit.ny * (effW - hit.dist);
+        blocked = true;
       }
     }
 

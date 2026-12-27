@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import { GameWorld, GuardrailSegment, Vector2D } from './types';
+import { GameWorld, GuardrailSegment } from './types';
+import { getRailPoint, getRailRuns, getRailShape, railOverlapsRect } from './guardrailGeometry';
 
 export class GuardrailRenderer {
   /**
@@ -20,13 +21,8 @@ export class GuardrailRenderer {
 
     const margin = 100;
     for (const rail of world.guardrails) {
-      const rMinX = Math.min(rail.x1, rail.x2) - margin;
-      const rMaxX = Math.max(rail.x1, rail.x2) + margin;
-      const rMinY = Math.min(rail.y1, rail.y2) - margin;
-      const rMaxY = Math.max(rail.y1, rail.y2) + margin;
-
       // Viewport culling
-      if (rMaxX < minX || rMinX > maxX || rMaxY < minY || rMinY > maxY) {
+      if (!railOverlapsRect(rail, minX - margin, minY - margin, maxX + margin, maxY + margin)) {
         continue;
       }
 
@@ -43,42 +39,12 @@ export class GuardrailRenderer {
     maxX: number,
     maxY: number
   ): void {
-    const dx = rail.x2 - rail.x1;
-    const dy = rail.y2 - rail.y1;
-    const length = Math.hypot(dx, dy);
+    const length = getRailShape(rail).length;
     if (length < 10) return;
 
-    // Rails can be kilometres long: only the part of the segment that is on screen is drawn.
-    // [tLo, tHi] is the visible parametric range (Liang-Barsky against the padded viewport).
+    // Rails can be kilometres long: only the part that is on screen is drawn.
     const pad = 60;
-    let tLo = 0;
-    let tHi = 1;
-    const clip = (p: number, q: number): boolean => {
-      if (p === 0) return q >= 0;
-      const r = q / p;
-      if (p < 0) {
-        if (r > tHi) return false;
-        if (r > tLo) tLo = r;
-      } else {
-        if (r < tLo) return false;
-        if (r < tHi) tHi = r;
-      }
-      return true;
-    };
-    if (
-      !clip(-dx, rail.x1 - (minX - pad)) ||
-      !clip(dx, (maxX + pad) - rail.x1) ||
-      !clip(-dy, rail.y1 - (minY - pad)) ||
-      !clip(dy, (maxY + pad) - rail.y1)
-    ) {
-      return;
-    }
-
-    const angle = Math.atan2(dy, dx);
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    const normX = -sin;
-    const normY = cos;
+    const runs = getRailRuns(rail, minX - pad, minY - pad, maxX + pad, maxY + pad);
 
     ctx.save();
 
@@ -91,21 +57,16 @@ export class GuardrailRenderer {
     // Spaced at realistic 22px intervals along the beam
     // -----------------------------------------------------------------------
     const postSpacing = 22;
-    const numPosts = Math.floor(length / postSpacing);
     const startOffset = rail.hasStartAttenuator ? (rail.startAttenuatorLength || 28) : 6;
     const endOffset = rail.hasEndAttenuator ? length - (rail.endAttenuatorLength || 28) : length - 6;
 
-    const postFrom = Math.max(0, Math.floor((tLo * length) / postSpacing));
-    const postTo = Math.min(numPosts, Math.ceil((tHi * length) / postSpacing));
-    for (let i = postFrom; i <= postTo; i++) {
+    for (const run of runs) {
+     for (let i = Math.ceil(run[0].s / postSpacing); i * postSpacing <= run[run.length - 1].s; i++) {
       const dist = i * postSpacing;
       if (dist < startOffset || dist > endOffset) continue;
 
-      const t = dist / length;
-      // Interpolate position with local deformation
-      const defOffset = this.getDeformationOffset(rail, t);
-      const px = rail.x1 + dx * t + normX * defOffset;
-      const py = rail.y1 + dy * t + normY * defOffset;
+      const { x: px, y: py, tx, ty } = getRailPoint(rail, dist);
+      const angle = Math.atan2(ty, tx);
 
       ctx.save();
       ctx.translate(px, py);
@@ -125,73 +86,44 @@ export class GuardrailRenderer {
       ctx.fill();
 
       ctx.restore();
+     }
     }
 
     // -----------------------------------------------------------------------
     // 3. GALVANIZED STEEL W-BEAM PROFILE (Оцинкованная профилированная балка)
     // Multi-pass corrugated wave profile with realistic specular highlights
     // -----------------------------------------------------------------------
-    const steps = Math.max(10, Math.floor(length / 10));
-    const pts: { x: number; y: number }[] = [];
+    for (const pts of runs) {
+      if (pts.length < 2) continue;
+      const strokePath = (width: number, color: string, shift = 0) => {
+        ctx.beginPath();
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (let i = 0; i < pts.length; i++) {
+          let ox = 0;
+          let oy = 0;
+          if (shift) {
+            const a = pts[Math.max(0, i - 1)];
+            const b = pts[Math.min(pts.length - 1, i + 1)];
+            const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+            ox = (-(b.y - a.y) / len) * shift;
+            oy = ((b.x - a.x) / len) * shift;
+          }
+          if (i === 0) ctx.moveTo(pts[i].x + ox, pts[i].y + oy);
+          else ctx.lineTo(pts[i].x + ox, pts[i].y + oy);
+        }
+        ctx.stroke();
+      };
 
-    const stepFrom = Math.max(0, Math.floor(tLo * steps));
-    const stepTo = Math.min(steps, Math.ceil(tHi * steps));
-    for (let i = stepFrom; i <= stepTo; i++) {
-      const t = i / steps;
-      const defOffset = this.getDeformationOffset(rail, t);
-      pts.push({
-        x: rail.x1 + dx * t + normX * defOffset,
-        y: rail.y1 + dy * t + normY * defOffset,
-      });
-    }
-
-    // Draw main structural beam layers
-    if (pts.length >= 2) {
-      // Layer A: Dark galvanized base edge
-      ctx.beginPath();
-      ctx.lineWidth = rail.width;
-      ctx.strokeStyle = '#475569';
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-      ctx.stroke();
-
-      // Layer B: Steel zinc body
-      ctx.beginPath();
-      ctx.lineWidth = Math.max(2, rail.width - 2);
-      ctx.strokeStyle = '#94a3b8';
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-      ctx.stroke();
-
-      // Layer C: Top corrugated specular ridge highlight
-      ctx.beginPath();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-      ctx.stroke();
-
-      // Layer D: For double-sided median guardrail, add double wave crests
+      strokePath(rail.width, '#475569'); // Dark galvanized base edge
+      strokePath(Math.max(2, rail.width - 2), '#94a3b8'); // Steel zinc body
+      strokePath(1.5, '#e2e8f0'); // Top corrugated specular ridge highlight
+      // For double-sided median guardrail, add double wave crests
       if (rail.type === 'double_w_beam') {
-        ctx.beginPath();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = '#f8fafc';
-        ctx.moveTo(pts[0].x + normX * 1.5, pts[0].y + normY * 1.5);
-        for (let i = 1; i < pts.length; i++) {
-          ctx.lineTo(pts[i].x + normX * 1.5, pts[i].y + normY * 1.5);
-        }
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = '#cbd5e1';
-        ctx.moveTo(pts[0].x - normX * 1.5, pts[0].y - normY * 1.5);
-        for (let i = 1; i < pts.length; i++) {
-          ctx.lineTo(pts[i].x - normX * 1.5, pts[i].y - normY * 1.5);
-        }
-        ctx.stroke();
+        strokePath(1, '#f8fafc', 1.5);
+        strokePath(1, '#cbd5e1', -1.5);
       }
     }
 
@@ -200,18 +132,13 @@ export class GuardrailRenderer {
     // Red on right shoulder, white on left, bright amber on median divider
     // -----------------------------------------------------------------------
     const reflectorSpacing = 44;
-    const numReflectors = Math.floor(length / reflectorSpacing);
-
-    const reflFrom = Math.max(1, Math.floor((tLo * length) / reflectorSpacing));
-    const reflTo = Math.min(numReflectors - 1, Math.ceil((tHi * length) / reflectorSpacing));
-    for (let i = reflFrom; i <= reflTo; i++) {
+    for (const run of runs) {
+     for (let i = Math.max(1, Math.ceil(run[0].s / reflectorSpacing)); i * reflectorSpacing <= run[run.length - 1].s; i++) {
       const dist = i * reflectorSpacing;
       if (dist < startOffset || dist > endOffset) continue;
 
-      const t = dist / length;
-      const defOffset = this.getDeformationOffset(rail, t);
-      const rx = rail.x1 + dx * t + normX * defOffset;
-      const ry = rail.y1 + dy * t + normY * defOffset;
+      const { x: rx, y: ry, tx, ty } = getRailPoint(rail, dist);
+      const angle = Math.atan2(ty, tx);
 
       ctx.save();
       ctx.translate(rx, ry);
@@ -248,18 +175,21 @@ export class GuardrailRenderer {
       }
 
       ctx.restore();
+     }
     }
 
     // -----------------------------------------------------------------------
     // 5. CRASH CUSHIONS & IMPACT ATTENUATORS AT THE TERMINALS (Ударогасители)
     // Heavy-duty energy absorbing telescoping cartridges with chevron hazard face
     // -----------------------------------------------------------------------
-    if (rail.hasStartAttenuator && tLo <= 0) {
+    const startPoint = getRailPoint(rail, 0);
+    const endPoint = getRailPoint(rail, length);
+    if (rail.hasStartAttenuator && runs.length && runs[0][0].s <= 0.5) {
       this.renderImpactAttenuator(
         ctx,
-        rail.x1,
-        rail.y1,
-        angle + Math.PI, // Facing outwards at the start
+        startPoint.x,
+        startPoint.y,
+        Math.atan2(startPoint.ty, startPoint.tx) + Math.PI, // Facing outwards at the start
         rail.startAttenuatorLength || 32,
         rail.startAttenuatorCompression,
         rail.width,
@@ -267,12 +197,12 @@ export class GuardrailRenderer {
       );
     }
 
-    if (rail.hasEndAttenuator && tHi >= 1) {
+    if (rail.hasEndAttenuator && runs.length && runs[runs.length - 1][runs[runs.length - 1].length - 1].s >= length - 0.5) {
       this.renderImpactAttenuator(
         ctx,
-        rail.x2,
-        rail.y2,
-        angle, // Facing outwards at the end
+        endPoint.x,
+        endPoint.y,
+        Math.atan2(endPoint.ty, endPoint.tx), // Facing outwards at the end
         rail.endAttenuatorLength || 32,
         rail.endAttenuatorCompression,
         rail.width,
@@ -285,13 +215,13 @@ export class GuardrailRenderer {
     // -----------------------------------------------------------------------
     if (rail.deformations && rail.deformations.length > 0) {
       for (const def of rail.deformations) {
-        if (def.t < tLo - 0.01 || def.t > tHi + 0.01) continue;
-        const defX = rail.x1 + dx * def.t + normX * def.lateralOffset;
-        const defY = rail.y1 + dy * def.t + normY * def.lateralOffset;
+        const at = def.t * length;
+        if (!runs.some((run) => at >= run[0].s && at <= run[run.length - 1].s)) continue;
+        const point = getRailPoint(rail, at);
 
         ctx.save();
-        ctx.translate(defX, defY);
-        ctx.rotate(angle);
+        ctx.translate(point.x, point.y);
+        ctx.rotate(Math.atan2(point.ty, point.tx));
 
         // Metallic scrape scratch texture
         ctx.strokeStyle = 'rgba(241, 245, 249, 0.75)';
@@ -415,34 +345,5 @@ export class GuardrailRenderer {
     ctx.strokeRect(headX, -headH / 2, headW, headH);
 
     ctx.restore();
-  }
-
-  /**
-   * Helper to compute smoothed lateral plastic deformation offset at normalized coordinate t along the rail.
-   * Calculates local bend reach in actual world pixels (spanPx) rather than segment percentage.
-   */
-  private static getDeformationOffset(rail: GuardrailSegment, t: number): number {
-    if (!rail.deformations || rail.deformations.length === 0) {
-      return 0;
-    }
-
-    const dx = rail.x2 - rail.x1;
-    const dy = rail.y2 - rail.y1;
-    const railLength = Math.hypot(dx, dy);
-    if (railLength < 1) return 0;
-
-    let totalOffset = 0;
-    for (const def of rail.deformations) {
-      // World pixel distance along segment from deformation point
-      const distPx = Math.abs((t - def.t) * railLength);
-      // Dent reach in world pixels (e.g., 36px = ~2 meters)
-      const spanPx = def.extent || 36;
-      if (distPx < spanPx) {
-        // Cosine bell curve falloff over localized spanPx
-        const factor = 0.5 * (1 + Math.cos((distPx / spanPx) * Math.PI));
-        totalOffset += def.lateralOffset * factor;
-      }
-    }
-    return totalOffset;
   }
 }
