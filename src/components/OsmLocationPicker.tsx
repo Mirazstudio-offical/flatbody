@@ -7,6 +7,7 @@ import {
   Crosshair,
   Footprints,
   Hexagon,
+  History,
   Loader2,
   MapPin,
   Minus,
@@ -31,6 +32,17 @@ import {
   type OsmMapSource,
   type OsmSearchResult,
 } from '../osmMapGenerator';
+import {
+  SUGGEST_DEBOUNCE_MS,
+  SUGGEST_MIN_CHARS,
+  forgetPlace,
+  loadRecentPlaces,
+  matchRecentPlaces,
+  rememberPlace,
+  suggestOsmPlaces,
+  type OsmRecentPlace,
+} from '../osmSearch';
+import { useTopmostEscape } from './gameUi';
 import type { WeatherType } from '../types';
 
 const TILE_SIZE = 256;
@@ -120,6 +132,12 @@ const SOURCE_OPTIONS: { v: OsmMapSource; label: string }[] = [
   { v: 'osm', label: 'OSM' },
 ];
 
+/** Монтируется только при открытом списке: Esc сначала закрывает список, а не весь экран. */
+const EscCloser: React.FC<{ onEscape: () => void }> = ({ onEscape }) => {
+  useTopmostEscape(onEscape);
+  return null;
+};
+
 export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
   mode,
   newTime,
@@ -157,6 +175,12 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [showResults, setShowResults] = useState(false);
+  const [recent, setRecent] = useState<OsmRecentPlace[]>(loadRecentPlaces);
+  const [activeIdx, setActiveIdx] = useState(-1);
+  const suggestTimerRef = useRef<number | undefined>(undefined);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const viewRef = useRef<OsmLatLon>({ lat: viewLat, lon: viewLon });
+  viewRef.current = { lat: viewLat, lon: viewLon };
 
   const [generating, setGenerating] = useState(false);
   const [genProgressText, setGenProgressText] = useState('');
@@ -461,6 +485,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const p = toLogicalPoint(e.clientX, e.clientY);
     if (!p) return;
+    setShowResults(false);
     e.currentTarget.setPointerCapture(e.pointerId);
     dragStateRef.current = {
       active: true,
@@ -553,6 +578,7 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
   };
 
   const applyPreset = (preset: (typeof OSM_PRESET_LOCATIONS)[number]) => {
+    cancelSearch();
     setViewLat(preset.lat);
     setViewLon(preset.lon);
     setPinLat(preset.lat);
@@ -567,28 +593,74 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     setGenError(null);
   };
 
-  const handleSearch = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  /** Отменяет отложенную подсказку и идущий запрос: старый ответ не должен перетереть новый. */
+  const cancelSearch = useCallback(() => {
+    window.clearTimeout(suggestTimerRef.current);
+    searchAbortRef.current?.abort();
+    searchAbortRef.current = null;
+    setSearching(false);
+  }, []);
+
+  const changeQuery = (value: string) => {
+    cancelSearch();
+    setSearchQuery(value);
+    setSearchResults([]);
+    setSearchError(null);
+    setActiveIdx(-1);
+    setShowResults(true);
+    const q = value.trim();
+    if (q.length < SUGGEST_MIN_CHARS) return;
+    suggestTimerRef.current = window.setTimeout(async () => {
+      const ctrl = new AbortController();
+      searchAbortRef.current = ctrl;
+      setSearching(true);
+      const timeout = window.setTimeout(() => ctrl.abort(), 6000);
+      try {
+        const results = await suggestOsmPlaces(q, viewRef.current, ctrl.signal);
+        if (searchAbortRef.current !== ctrl) return;
+        setSearchResults(results);
+        if (results.length === 0) setSearchError('Подсказок нет. Нажмите Enter для полного поиска.');
+      } catch {
+        if (searchAbortRef.current !== ctrl) return;
+        setSearchError('Подсказки недоступны. Нажмите Enter для поиска.');
+      } finally {
+        window.clearTimeout(timeout);
+        if (searchAbortRef.current === ctrl) setSearching(false);
+      }
+    }, SUGGEST_DEBOUNCE_MS);
+  };
+
+  useEffect(() => cancelSearch, [cancelSearch]);
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
     const q = searchQuery.trim();
     if (q.length < 2) return;
+    cancelSearch();
+    const ctrl = new AbortController();
+    searchAbortRef.current = ctrl;
     setSearching(true);
     setSearchError(null);
+    setActiveIdx(-1);
     setShowResults(true);
     try {
       const results = await searchOsmPlaces(q);
+      if (searchAbortRef.current !== ctrl) return;
       setSearchResults(results);
       if (results.length === 0) {
         setSearchError('Ничего не найдено. Попробуйте другой город или улицу.');
       }
-    } catch (err: any) {
-      setSearchError(err?.message || 'Не удалось выполнить поиск.');
+    } catch (err) {
+      if (searchAbortRef.current !== ctrl) return;
+      setSearchError((err instanceof Error && err.message) || 'Не удалось выполнить поиск.');
       setSearchResults([]);
     } finally {
-      setSearching(false);
+      if (searchAbortRef.current === ctrl) setSearching(false);
     }
   };
 
-  const pickSearchResult = (res: OsmSearchResult) => {
+  const goToPlace = (res: OsmRecentPlace) => {
+    cancelSearch();
     setViewLat(res.lat);
     setViewLon(res.lon);
     setPinLat(res.lat);
@@ -597,9 +669,40 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
     labelAnchorRef.current = { label, lat: res.lat, lon: res.lon };
     setPinLabel(label);
     setSaveName(`OSM: ${label}`);
+    if (res.polygon) {
+      setAreaMode('polygon');
+      setPolyPts(res.polygon);
+    } else {
+      if (res.radiusM) {
+        setAreaMode('square');
+        setRadiusM(res.radiusM);
+      }
+      if (areaMode === 'polygon' && !res.radiusM) setPolyPts(squareOutline(res.lat, res.lon, radiusM));
+    }
     setZoom(15);
     setShowResults(false);
     setGenError(null);
+    setRecent(rememberPlace(res));
+  };
+
+  const recentShown = matchRecentPlaces(recent, searchQuery).slice(0, searchQuery.trim() ? 3 : 10);
+  const rows: { place: OsmRecentPlace; isRecent: boolean }[] = [
+    ...recentShown.map((place) => ({ place, isRecent: true })),
+    ...searchResults.map((place) => ({ place, isRecent: false })),
+  ];
+  const listOpen = showResults && (rows.length > 0 || Boolean(searchError));
+
+  const handleSearchKey = (e: React.KeyboardEvent) => {
+    stopKeyBubble(e);
+    if (!listOpen || rows.length === 0) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      setActiveIdx((i) => (i < 0 ? (step > 0 ? 0 : rows.length - 1) : (i + step + rows.length) % rows.length));
+    } else if (e.key === 'Enter' && rows[activeIdx]) {
+      e.preventDefault();
+      goToPlace(rows[activeIdx].place);
+    }
   };
 
   const switchAreaMode = (mode2: 'square' | 'polygon') => {
@@ -660,6 +763,17 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
         setGenProgressPct(pct);
       });
       const spawnId = result.world.spawnPoints?.[0]?.id || 'osm_center';
+      setRecent(
+        rememberPlace({
+          lat: cfg.lat,
+          lon: cfg.lon,
+          name: cfg.label,
+          displayName: cfg.label,
+          type: '',
+          radiusM: cfg.polygon ? undefined : cfg.radiusM,
+          polygon: cfg.polygon,
+        })
+      );
       onGenerated({
         config: cfg,
         stats: result.stats,
@@ -690,23 +804,16 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
               className="osm-search-inp"
               placeholder="Поиск города, улицы или района..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={stopKeyBubble}
-              onFocus={() => {
-                if (searchResults.length > 0) setShowResults(true);
-              }}
+              onChange={(e) => changeQuery(e.target.value)}
+              onKeyDown={handleSearchKey}
+              onFocus={() => setShowResults(true)}
             />
             {searchQuery && (
               <button
                 type="button"
                 className="osm-icon-btn"
                 aria-label="Очистить поиск"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSearchResults([]);
-                  setSearchError(null);
-                  setShowResults(false);
-                }}
+                onClick={() => changeQuery('')}
               >
                 <X size={15} />
               </button>
@@ -716,25 +823,41 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
             </button>
           </form>
 
-          {showResults && (searchResults.length > 0 || searchError) && (
+          {listOpen && (
             <div className="osm-results scroll">
+              <EscCloser onEscape={() => setShowResults(false)} />
+              {rows.map(({ place, isRecent }, idx) => (
+                <div
+                  key={`${isRecent ? 'r' : 's'}_${place.lat}_${place.lon}_${idx}`}
+                  className={'osm-res-row' + (idx === activeIdx ? ' on' : '')}
+                  ref={idx === activeIdx ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+                >
+                  <button type="button" className="osm-res-item" onClick={() => goToPlace(place)}>
+                    {isRecent ? (
+                      <History size={15} color="#a29e93" style={{ flex: 'none', marginTop: 2 }} />
+                    ) : (
+                      <MapPin size={15} color="#e0ab45" style={{ flex: 'none', marginTop: 2 }} />
+                    )}
+                    <div style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
+                      <div className="osm-res-title">{place.name}</div>
+                      <div className="osm-res-sub">{place.displayName}</div>
+                    </div>
+                  </button>
+                  {isRecent && (
+                    <button
+                      type="button"
+                      className="osm-icon-btn"
+                      aria-label="Убрать из недавних"
+                      onClick={() => setRecent(forgetPlace(place))}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              ))}
               {searchError && searchResults.length === 0 && (
                 <div className="mut" style={{ padding: '10px 12px', fontSize: 13 }}>{searchError}</div>
               )}
-              {searchResults.map((res, idx) => (
-                <button
-                  key={`${res.lat}_${res.lon}_${idx}`}
-                  type="button"
-                  className="osm-res-item"
-                  onClick={() => pickSearchResult(res)}
-                >
-                  <MapPin size={15} color="#e0ab45" style={{ flex: 'none', marginTop: 2 }} />
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="osm-res-title">{res.name}</div>
-                    <div className="osm-res-sub">{res.displayName}</div>
-                  </div>
-                </button>
-              ))}
             </div>
           )}
         </div>
