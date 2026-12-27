@@ -186,3 +186,16 @@ AT5 60 km/h N, pick R      -> accepted | gear -1 | mode R | gearbox % 64
 AT5 10 km/h D, pick P      -> accepted | gear  0 | mode P | gearbox % 80
 AT5 130 km/h D, pick P     -> accepted | gear  0 | mode P | gearbox % 20
 AT5 10 km/h N, pick R      -> accepted | gear -1 | mode R | gearbox % 84
+
+=== handover: a manual car taken from a bot ===
+  0 km/h: gear 0, after 2 s running at 0.0 km/h
+  3 km/h: gear 0, after 2 s running at 2.4 km/h
+ 15 km/h: gear 1, after 2 s running at 11.8 km/h
+ 50 km/h: gear 3, after 2 s running at 47.3 km/h
+ 90 km/h: gear 4, after 2 s running at 85.7 km/h
+
+=== repair: driver controls survive a new engine state ===
+trn_at5        was running in R -> running, mode R, gear -1
+trn_at5        was off     in R -> off    , mode R, gear -1
+trn_mt5_city   was running in R -> running, mode -, gear -1
+trn_mt5_city   was off     in R -> off    , mode -, gear -1
