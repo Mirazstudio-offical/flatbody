@@ -1538,20 +1538,20 @@ export function getEngineBayLayout(
     };
   }
 
-  // 2. Full-size rear-engine bus
+  // 2. PAZ-4234 Front-Engine City Bus (front diesel engine bay & service cowl hatch)
   if (type === 'bus') {
-    const x1 = -halfL + rc + 1.2;
-    const x2 = -halfL + rc + Math.min(halfL * 0.42, 16);
-    const hw = halfW * 0.72;
+    const hoodX1 = halfL * 0.68;
+    const hoodX2 = halfL - fc - 0.6;
+    const hoodHalfW = halfW * 0.44;
     return {
-      zone: 'rear',
-      bayX1: x1 + 0.8,
-      bayX2: x2 - 0.6,
-      bayHalfW: hw - 0.7,
-      hoodX1: x1,
-      hoodX2: x2,
-      hoodHalfW: hw,
-      hingeSide: 'front',
+      zone: 'front',
+      bayX1: halfL * 0.64,
+      bayX2: halfL - fc - 1.4,
+      bayHalfW: Math.max(3.6, hoodHalfW - 0.5),
+      hoodX1,
+      hoodX2,
+      hoodHalfW,
+      hingeSide: 'rear',
       isTransparentCover: false,
       isNarrowTractorBonnet: false,
       isTruckHood: false,

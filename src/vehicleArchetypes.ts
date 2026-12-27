@@ -343,10 +343,33 @@ function getVehicleBasePolygonRaw(
     ];
   }
 
+  // 6b. PAZ-4234 City Bus (strict 90° overhead rounded box hull)
+  if (type === 'bus') {
+    const sideW = halfW;
+    return [
+      { x: halfL - fc, y: 0 },
+      { x: halfL - fc - 0.6, y: sideW * 0.80 },
+      { x: halfL - frd - 2.2, y: sideW - frd * 0.35 },
+      { x: halfL * 0.50, y: sideW - rd * 0.35 },
+      { x: 0, y: sideW - rd * 0.35 },
+      { x: -halfL * 0.60, y: sideW - rd * 0.35 },
+      { x: -halfL + rrd + 2.0, y: sideW * 0.96 - rrd * 0.35 },
+      { x: -halfL + rc + 0.5, y: sideW * 0.80 },
+      { x: -halfL + rc, y: 0 },
+      { x: -halfL + rc + 0.5, y: -sideW * 0.80 },
+      { x: -halfL + rld + 2.0, y: -sideW * 0.96 + rld * 0.35 },
+      { x: -halfL * 0.60, y: -sideW + ld * 0.35 },
+      { x: 0, y: -sideW + ld * 0.35 },
+      { x: halfL * 0.50, y: -sideW + ld * 0.35 },
+      { x: halfL - fld - 2.2, y: -sideW + fld * 0.35 },
+      { x: halfL - fc - 0.6, y: -sideW * 0.80 },
+    ];
+  }
+
   // 7. VANS, MINIBUSES & DELIVERY
   const isVan = type === 'van' || type === 'bus_minibus' ||
                 type === 'van_cargo_old' ||
-                type === 'delivery_truck' || type === 'bus';
+                type === 'delivery_truck';
   if (isVan) {
     const sideW = halfW;
     const frontNoseW = type === 'delivery_truck' ? halfW * 0.88 : (type === 'van_cargo_old' ? halfW * 0.82 : halfW * 0.90);
@@ -738,6 +761,10 @@ export function getVehicleCabinDimensions(
     cabinL = car.length * (type === 'truck_zil_dump' ? 0.22 : 0.20);
     cabinW = car.width * 0.86;
     cabinX = halfL - cabinL * 1.35;
+  } else if (type === 'bus') {
+    cabinL = car.length * 0.88;
+    cabinW = car.width * 0.90;
+    cabinX = -car.length * 0.02;
   } else if (type === 'van' || type === 'bus_minibus') {
     cabinL = car.length * 0.82;
     cabinW = car.width * 0.86;

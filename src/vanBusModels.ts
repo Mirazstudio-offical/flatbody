@@ -34,7 +34,6 @@ import {
   LiveOpticsState,
 } from './vehicleModelPrimitives';
 import {
-  getCityBusDoorsVisualPose,
   getMinibusDoorVisualPose,
   getVanDoorVisualPose,
 } from './busInteriorSystem';
@@ -46,6 +45,13 @@ import {
   renderVanInteriorChassisLayer,
   renderVanInteriorUpperLayer,
 } from './vanInteriorRenderer';
+import {
+  drawPazBusHullShape,
+  renderPazBusWheels,
+  renderPazBusChassisLayer,
+  renderPazBusUpperLayer,
+  renderPazBusHoodLayer,
+} from './pazBusModel';
 
 export const REDRAWN_VAN_BUS_TYPES: ReadonlySet<string> = new Set([
   'van',
@@ -107,17 +113,13 @@ export function renderVanBusWheels(
     trackY = halfW - 1.15;
     rearDual = true;
   } else if (type === 'bus') {
-    frontX = halfL * 0.54;
-    rearX = -halfL * 0.48;
-    wheelLen = 9.4;
-    wheelW = 3.2;
-    trackY = halfW - 1.25;
-    rearDual = true;
+    renderPazBusWheels(vCtx, steerAngle);
+    return;
   }
 
   for (const side of [-1, 1] as const) {
     const [fx, fy] = deform(frontX, side * trackY);
-    drawTreadedTire(ctx, fx, fy, wheelLen, wheelW, effSteer, type === 'bus' ? 'heavy' : 'road');
+    drawTreadedTire(ctx, fx, fy, wheelLen, wheelW, effSteer, 'road');
 
     const [rx, ry] = deform(rearX, side * trackY);
     drawTreadedTire(ctx, rx, ry, wheelLen, wheelW, 0, rearDual ? 'heavy' : 'road');
@@ -208,21 +210,7 @@ function drawHullContouredShape(
   }
 
   if (type === 'bus') {
-    // Sleek 12m CityBus: gentle panoramic front/rear corner chamfers
-    return [
-      [fX, -halfW * 0.78],
-      [fX - 0.65, -halfW * 0.94],
-      [fX - 2.2, -halfW],
-      [rX + 1.8, -halfW],
-      [rX + 0.5, -halfW * 0.94],
-      [rX, -halfW * 0.80],
-      [rX, halfW * 0.80],
-      [rX + 0.5, halfW * 0.94],
-      [rX + 1.8, halfW],
-      [fX - 2.2, halfW],
-      [fX - 0.65, halfW * 0.94],
-      [fX, halfW * 0.78],
-    ];
+    return drawPazBusHullShape(halfL, halfW, fc, rc);
   }
 
   // Modern commercial van / ambulance / minibus: tapered aerodynamic semi-bonnet nose + straight flanks
@@ -1252,116 +1240,10 @@ export function renderVanBusChassisLayer(vCtx: VehicleRenderContext): void {
   }
 
   // --------------------------------------------------------------------------
-  // G. BUS (Metro Linemaster 12m Low-Floor CityBus)
+  // G. BUS (PAZ-4234 Overhead City Bus)
   // --------------------------------------------------------------------------
   if (type === 'bus') {
-    const cbPose = getCityBusDoorsVisualPose(car);
-    drawWheelArchFlares(ctx, halfL * 0.54, -halfL * 0.48, halfW, 9.6, 0.95, '#1e293b', deform);
-    // Metro transit body beltline stripe
-    for (const side of [-1, 1] as const) {
-      strokePoly(
-        ctx,
-        [
-          [-halfL * 0.90, side * (halfW - 0.55)],
-          [halfL * 0.86, side * (halfW - 0.55)],
-        ],
-        '#0284c7',
-        0.95,
-        deform
-      );
-    }
-
-    // 3 double-leaf boarding door recesses synchronized with getCityBusDoorsVisualPose
-    for (const entry of cbPose.doors) {
-      drawRoundedBox(
-        ctx,
-        entry.gapX1 + 0.15,
-        halfW - 2.3,
-        entry.gapX2 - 0.15,
-        halfW - 0.1,
-        0.2,
-        '#090d16',
-        deform,
-        'rgba(148,163,184,0.34)',
-        0.3
-      );
-      drawRoundedBox(
-        ctx,
-        entry.gapX1 + 0.35,
-        halfW - 1.1,
-        entry.gapX2 - 0.35,
-        halfW - 0.32,
-        0.1,
-        '#eab308',
-        deform
-      );
-    }
-
-    // Sleek full-width low-floor front bumper & projector headlights
-    fillPoly(
-      ctx,
-      [
-        [fX + 0.1, -halfW * 0.78],
-        [fX - 0.7, -halfW * 0.95],
-        [fX - 2.0, -halfW * 0.98],
-        [fX - 2.0, halfW * 0.98],
-        [fX - 0.7, halfW * 0.95],
-        [fX + 0.1, halfW * 0.78],
-      ],
-      '#1e293b',
-      deform,
-      '#090d16',
-      0.55
-    );
-    // Front black mask & central chrome transit badge
-    drawRoundedBox(ctx, fX - 1.85, -halfW * 0.48, fX - 0.55, halfW * 0.48, 0.35, '#090d16', deform, '#475569', 0.35);
-    drawRoundedBox(ctx, fX - 0.72, -halfW * 0.14, fX - 0.1, halfW * 0.14, 0.15, '#f8fafc', deform);
-    drawDeformedDot(ctx, fX - 1.2, 0, 0.85, '#e2e8f0', deform, '#334155', 0.25);
-
-    for (const side of [-1, 1] as const) {
-      const broken = side < 0 ? opt.leftHeadBroken : opt.rightHeadBroken;
-      const turnInt = side < 0 ? opt.leftTurn : opt.rightTurn;
-      const hy = side * (halfW * 2) * 0.39;
-      drawIntegratedHeadlight(
-        ctx,
-        fX - 2.35,
-        hy - 1.45,
-        fX - 0.45,
-        hy + 1.45,
-        side,
-        'projector_dual',
-        opt.headlightsOn,
-        opt.highBeam,
-        opt.drlOn,
-        turnInt,
-        broken,
-        deform
-      );
-      const fy = side * (halfW * 2) * 0.41;
-      drawDeformedDot(
-        ctx,
-        fX - 0.85,
-        fy,
-        0.5,
-        opt.frontFogOn && !broken ? '#fef08a' : '#475569',
-        deform,
-        '#090d16',
-        0.24
-      );
-    }
-
-    // Rear engine service louver deck + full rear LED light columns
-    drawCommercialRearEnd(ctx, halfL, halfW, rc, opt, deform, {
-      taillightYFrac: 0.42,
-      hasStepBumper: false,
-      barnDoorSplit: false,
-      hasChmsl: true,
-    });
-    // Rear cooling intake louvers (left engine side)
-    drawRoundedBox(ctx, rX + 2.2, -halfW + 0.4, rX + 10.2, -halfW + 1.35, 0.25, '#0f172a', deform);
-    for (let lx = rX + 3.0; lx <= rX + 9.4; lx += 1.25) {
-      strokePoly(ctx, [[lx, -halfW + 0.5], [lx, -halfW + 1.25]], '#475569', 0.35, deform);
-    }
+    renderPazBusChassisLayer(vCtx);
     if (car.isPlayerInsideSaloon) {
       renderBusInteriorChassisLayer(vCtx, opt);
     }
@@ -2072,252 +1954,14 @@ export function renderVanBusUpperLayer(vCtx: VehicleRenderContext): void {
   }
 
   // --------------------------------------------------------------------------
-  // G. BUS (Metro Linemaster 12m Low-Floor CityBus)
+  // G. BUS (PAZ-4234 Overhead City Bus)
   // --------------------------------------------------------------------------
   if (type === 'bus') {
     if (car.isPlayerInsideSaloon) {
       renderBusInteriorUpperLayer(vCtx, opt);
       return;
     }
-    const wsFront = fX - 1.5;
-    const wsRear = halfL * 0.80;
-    const roofRear = rX + 2.2;
-    const gW = halfW * 0.90;
-
-    const cbPose = getCityBusDoorsVisualPose(car);
-    const [frontEntry, midEntry, rearEntry] = cbPose.doors;
-
-    // Continuous dark bonded panoramic side window rail on left flank (-Y)
-    fillPoly(
-      ctx,
-      [
-        [wsFront - 0.8, -gW * 0.92],
-        [roofRear, -gW * 0.94],
-        [roofRear, -(halfW - 0.72)],
-        [wsFront - 1.2, -(halfW - 0.78)],
-      ],
-      createGlassGradient(ctx, wsFront, 0, roofRear, -halfW, 'smoke'),
-      deform,
-      '#090d16',
-      0.45
-    );
-    for (let px = -halfL * 0.74; px <= halfL * 0.70; px += 9.5) {
-      strokePoly(ctx, [[px, -gW * 0.93], [px, -(halfW - 0.72)]], '#020617', 0.65, deform);
-    }
-
-    // Right flank (+Y) side glass split cleanly around the 3 boarding door cutouts
-    const busRightWinSegs: [number, number][] = [
-      [roofRear, rearEntry.gapX1 - 0.15],
-      [rearEntry.gapX2 + 0.15, midEntry.gapX1 - 0.15],
-      [midEntry.gapX2 + 0.15, frontEntry.gapX1 - 0.15],
-      [frontEntry.gapX2 + 0.15, wsFront - 1.0],
-    ];
-    for (const [wx1, wx2] of busRightWinSegs) {
-      if (wx2 > wx1 + 1.5) {
-        fillPoly(
-          ctx,
-          [
-            [wx2, gW * 0.92],
-            [wx1, gW * 0.94],
-            [wx1, halfW - 0.72],
-            [wx2, halfW - 0.78],
-          ],
-          createGlassGradient(ctx, wx2, 0, wx1, halfW, 'smoke'),
-          deform,
-          '#090d16',
-          0.45
-        );
-      }
-    }
-    for (let px = -halfL * 0.74; px <= halfL * 0.70; px += 9.5) {
-      const inDoor = cbPose.doors.some((e) => px >= e.gapX1 - 0.4 && px <= e.gapX2 + 0.4);
-      if (!inDoor) {
-        strokePoly(ctx, [[px, gW * 0.93], [px, halfW - 0.72]], '#020617', 0.65, deform);
-      }
-    }
-
-    // Wide curved panoramic city bus windshield + dual pantograph wipers
-    fillPoly(
-      ctx,
-      [
-        [wsFront, -gW * 0.90],
-        [wsFront, gW * 0.90],
-        [wsRear, gW * 0.96],
-        [wsRear, -gW * 0.96],
-      ],
-      createGlassGradient(ctx, wsFront, -gW, wsRear, gW, 'blue'),
-      deform,
-      '#090d16',
-      0.7
-    );
-    drawCabinInteriorHint(ctx, wsFront - 2.0, wsRear + 0.6, gW * 0.84, deform, { driverY: -gW * 0.46, dualFrontSeats: false });
-    drawGlassGlint(ctx, wsRear + 0.4, -gW * 0.86, wsFront - 0.4, gW * 0.86, 0.16, deform);
-    drawWiperPair(ctx, wsFront, gW * 1.4, 4.4, deform, true);
-
-    // Long forward-swept coach side mirrors (distinctive bus silhouette!)
-    for (const side of [-1, 1] as const) {
-      const mBaseX = halfL * 0.84;
-      const mBaseY = side * (halfW - 0.4);
-      const mTipX = fX + 1.3;
-      const mTipY = side * (halfW + 2.2);
-      strokePoly(ctx, [[mBaseX, mBaseY], [mTipX - 1.0, mTipY], [mTipX, mTipY]], '#0f172a', 0.85, deform);
-      drawRoundedBox(ctx, mTipX - 1.4, mTipY - 0.7, mTipX + 1.4, mTipY + 0.7, 0.45, '#1e293b', deform, '#475569', 0.35);
-    }
-
-    // Main 12m city bus roof deck with molded side coving & panel seams
-    const roofW = halfW * 0.85;
-    drawRoundedBox(
-      ctx,
-      roofRear,
-      -roofW,
-      wsRear + 0.3,
-      roofW,
-      1.6,
-      createRoofGradient(ctx, roofW, '#f1f5f9'),
-      deform,
-      'rgba(15,23,42,0.48)',
-      0.65
-    );
-
-    // Glowing amber LED destination matrix housing above front brow
-    drawRoundedBox(ctx, wsRear - 1.6, -roofW * 0.56, wsRear + 0.1, roofW * 0.56, 0.35, '#090d16', deform, '#334155', 0.35);
-    strokePoly(
-      ctx,
-      [[wsRear - 0.75, -roofW * 0.44], [wsRear - 0.75, roofW * 0.44]],
-      opt.ignitionOn || opt.positionOn ? '#fbbf24' : '#78350f',
-      0.85,
-      deform
-    );
-    // Front roof outline marker horns
-    for (const side of [-1, 1] as const) {
-      drawRoundedBox(
-        ctx,
-        wsRear - 1.1,
-        side * (roofW - 0.9) - 0.5,
-        wsRear - 0.1,
-        side * (roofW - 0.9) + 0.5,
-        0.2,
-        opt.positionOn ? '#fef9c3' : '#94a3b8',
-        deform
-      );
-      drawRoundedBox(
-        ctx,
-        roofRear + 0.2,
-        side * (roofW - 0.9) - 0.5,
-        roofRear + 1.2,
-        side * (roofW - 0.9) + 0.5,
-        0.2,
-        opt.positionOn ? '#ef4444' : '#7f1d1d',
-        deform
-      );
-    }
-
-    // 2 Roof emergency escape hatches (front & rear)
-    for (const hx of [halfL * 0.54, -halfL * 0.66]) {
-      drawBoxShadow(ctx, hx - 3.6, -roofW * 0.36, hx + 3.6, roofW * 0.36, 0.6, -0.5, 0.5, 0.22, deform);
-      drawRoundedBox(ctx, hx - 3.6, -roofW * 0.36, hx + 3.6, roofW * 0.36, 0.6, '#e2e8f0', deform, '#475569', 0.48);
-      drawRoundedBox(
-        ctx,
-        hx - 2.8,
-        -roofW * 0.28,
-        hx + 2.8,
-        roofW * 0.28,
-        0.35,
-        createGlassGradient(ctx, hx - 2.8, -roofW * 0.28, hx + 2.8, roofW * 0.28, 'smoke'),
-        deform
-      );
-      drawGlassGlint(ctx, hx - 2.6, -roofW * 0.25, hx + 2.6, roofW * 0.25, 0.14, deform);
-    }
-
-    // Large low-profile dual-fan city bus roof HVAC pod (center deck) with cast shadow
-    drawBoxShadow(ctx, -halfL * 0.34, -roofW * 0.68, halfL * 0.26, roofW * 0.68, 1.4, -0.85, 0.75, 0.30, deform);
-    drawRoundedBox(
-      ctx,
-      -halfL * 0.34,
-      -roofW * 0.68,
-      halfL * 0.26,
-      roofW * 0.68,
-      1.4,
-      createRoofGradient(ctx, roofW * 0.68, shadePaint(baseColor, 0.16)),
-      deform,
-      '#334155',
-      0.55
-    );
-    // 4 recessed circular condenser fan shrouds inside HVAC pod
-    for (const fx of [-halfL * 0.20, -halfL * 0.04, halfL * 0.12]) {
-      for (const side of [-1, 1] as const) {
-        const fy = side * roofW * 0.32;
-        drawDeformedDot(ctx, fx, fy, 2.25, '#0f172a', deform, '#475569', 0.4);
-        drawDeformedDot(ctx, fx, fy, 1.65, '#1e293b', deform);
-        // Subtle radial fan blades
-        for (let b = 0; b < 4; b++) {
-          const ang = (b * Math.PI) / 2 + 0.4;
-          strokePoly(
-            ctx,
-            [
-              [fx, fy],
-              [fx + Math.cos(ang) * 1.45, fy + Math.sin(ang) * 1.45],
-            ],
-            '#475569',
-            0.42,
-            deform
-          );
-        }
-        drawDeformedDot(ctx, fx, fy, 0.5, '#64748b', deform);
-      }
-    }
-    // Roof panel expansion seams
-    for (const sx of [halfL * 0.36, -halfL * 0.46]) {
-      strokePoly(ctx, [[sx, -roofW + 0.6], [sx, roofW - 0.6]], 'rgba(15,23,42,0.24)', 0.45, deform);
-    }
-
-    // 3 pneumatic planetary boarding doors on right flank (+Y) rendered from shared visual pose
-    for (const entry of cbPose.doors) {
-      if (entry.prog > 0.02) {
-        // Recessed open stepwell vestibule bay visible from exterior roof edge when planetary doors fold inward
-        const bayInY = Math.min(halfW - 4.3, roofW - 1.2);
-        drawRoundedBox(
-          ctx,
-          entry.gapX1 - 0.55,
-          bayInY,
-          entry.gapX2 + 0.55,
-          halfW - 0.12,
-          0.22,
-          '#090d16',
-          deform,
-          '#334155',
-          0.34
-        );
-        drawRoundedBox(
-          ctx,
-          entry.gapX1 + 0.35,
-          bayInY + 0.25,
-          entry.gapX2 - 0.35,
-          bayInY + 0.95,
-          0.1,
-          '#eab308',
-          deform
-        );
-      }
-      for (const leaf of entry.leaves) {
-        if (entry.prog > 0.04) {
-          const stanchionX = leaf.side < 0 ? entry.gapX1 - 0.45 : entry.gapX2 + 0.45;
-          const stanchionY = entry.wallY - 1.15;
-          strokePoly(ctx, [[stanchionX, stanchionY], [leaf.hingeX, leaf.hingeY]], '#475569', 0.4, deform);
-          drawDeformedDot(ctx, stanchionX, stanchionY, 0.34, '#eab308', deform, '#0f172a', 0.18);
-        }
-        drawArticulatedDoorLeaf(ctx, leaf, deform, {
-          leafThick: 0.86,
-          fillColor: '#0f172a',
-          borderColor: '#334155',
-          borderWidth: 0.38,
-          innerTrimColor: '#1e293b',
-          glassStripeColor: 'rgba(56,189,248,0.62)',
-          showHinge: true,
-          hingeRadius: 0.34,
-        });
-      }
-    }
+    renderPazBusUpperLayer(vCtx);
   }
 }
 
@@ -2440,8 +2084,13 @@ export function renderVanBusHoodLayer(vCtx: VehicleRenderContext): void {
     return;
   }
 
-  // --- C. UAZ-452 BUKHANKA & REAR-ENGINE CITY BUS SERVICE HATCHES ---
-  if (type === 'van_cargo_old' || type === 'bus') {
+  // --- C. PAZ-4234 FRONT ENGINE COWL & UAZ-452 BUKHANKA SERVICE HATCH ---
+  if (type === 'bus') {
+    renderPazBusHoodLayer(vCtx);
+    return;
+  }
+
+  if (type === 'van_cargo_old') {
     if (!isVehicleHoodVisualOpenOrBuckled(car)) return;
     const bay = getEngineBayLayout(car, halfL, halfW, fc, rc, cabinX, cabinL, cabinW);
     if (bay.zone === 'none') return;
