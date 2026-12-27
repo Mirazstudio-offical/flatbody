@@ -5,11 +5,23 @@ import { registerSoftBodyImpactContext } from './softbodyDamage';
 import { isVehicleDisabledOrCrashed } from './aiTraffic';
 import { sound } from './audio';
 import { normalAndTangential } from './damageModel';
-import { closestPointOnRail, getRailPoint, getRailRuns, getRailShape, MAX_DENT_PX, railOverlapsRect } from './guardrailGeometry';
+import { closestPointOnRail, getRailPoint, getRailRuns, getRailShape, getTerminalLength, MAX_DENT_PX, railOverlapsRect, RailPathPoint, TERMINAL_CRUSH_FRACTION } from './guardrailGeometry';
+import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 
 /** px/s: удар слышно от 2 м/с сближения, искры скольжения от 3 м/с. */
 const IMPACT_SOUND_SPEED = 20;
 const SPARK_SLIDE_SPEED = 30;
+/**
+ * Запас концевого элемента: эталонный (32 px) гасит машину 1500 кг на 60 км/ч целиком.
+ * Сила смятия постоянна, поэтому тяжёлая машина тормозит слабее и проминает его насквозь раньше.
+ */
+const TERMINAL_REF_MASS = 1500;
+const TERMINAL_REF_SPEED = 60 / PX_S_TO_SPEED_KMH;
+const TERMINAL_FORCE = (TERMINAL_REF_MASS * TERMINAL_REF_SPEED * TERMINAL_REF_SPEED) / (2 * 32 * TERMINAL_CRUSH_FRACTION);
+/** Медленнее этого (px/s) элемент не мнётся: газом в упор его не продавить. */
+const CRUSH_MIN_SPEED = 12;
+/** Доля скорости, которую кузов воспринимает, пока мнётся элемент, а не он сам. */
+const CRUSH_BUMPER_SHARE = 0.25;
 /** Сближение медленнее этого (px/s, 10 px = 1 м) не мнёт рейку. */
 const DENT_MIN_SPEED = 8;
 
@@ -34,6 +46,9 @@ export interface GuardrailCollisionOptions {
 }
 
 export class GuardrailPhysics {
+  /** Скорость прошлого шага смятия: чтобы звук и урон бампера были один раз на удар. */
+  private static crushSpeed = new WeakMap<Vehicle, number>();
+
   /**
    * Updates physical collisions for all vehicles and the player on foot against world guardrails.
    * Provides realistic soft plastic deflection, side-glancing redirection,
@@ -167,11 +182,7 @@ export class GuardrailPhysics {
       const end = getRailPoint(rail, atStart ? 0 : shape.length);
       const ox = atStart ? -end.tx : end.tx;
       const oy = atStart ? -end.ty : end.ty;
-      const hasAttenuator = atStart ? rail.hasStartAttenuator : rail.hasEndAttenuator;
-      const attenuator = hasAttenuator
-        ? ((atStart ? rail.startAttenuatorLength : rail.endAttenuatorLength) || 32) *
-          (1 - 0.65 * (atStart ? rail.startAttenuatorCompression : rail.endAttenuatorCompression))
-        : 0;
+      const attenuator = getTerminalLength(rail, atStart);
       const tipX = end.x + ox * attenuator;
       const tipY = end.y + oy * attenuator;
       const extent = halfL * Math.abs(fx * ox + fy * oy) + halfW * Math.abs(fx * oy - fy * ox);
@@ -186,7 +197,17 @@ export class GuardrailPhysics {
     // 2. Бок: самый глубокий из участков, реально задетых кузовом
     const reach = Math.hypot(halfL, halfW) + radius + Math.hypot(veh.x - prevX, veh.y - prevY) + 1;
     let best: RailContact | null = null;
-    for (const run of getRailRuns(rail, veh.x - reach, veh.y - reach, veh.x + reach, veh.y + reach)) {
+    const runs: RailPathPoint[][] = getRailRuns(rail, veh.x - reach, veh.y - reach, veh.x + reach, veh.y + reach);
+    // Бок концевого элемента за концом рейки тоже твёрдый
+    for (const atStart of [true, false]) {
+      const terminal = getTerminalLength(rail, atStart);
+      if (!terminal) continue;
+      const at = atStart ? 0 : shape.length;
+      const end = getRailPoint(rail, at);
+      const dir = atStart ? -terminal : terminal;
+      runs.push([{ x: end.x, y: end.y, s: at }, { x: end.x + end.tx * dir, y: end.y + end.ty * dir, s: at }]);
+    }
+    for (const run of runs) {
       for (let i = 1; i < run.length; i++) {
         const a = run[i - 1];
         const b = run[i];
@@ -233,15 +254,48 @@ export class GuardrailPhysics {
     const velDotT = -(veh.vx || 0) * pushNy + (veh.vy || 0) * pushNx;
 
     // -----------------------------------------------------------------------
+    // КОНЦЕВОЙ ЭЛЕМЕНТ: мнётся постоянной силой, пока не кончится ход
+    // -----------------------------------------------------------------------
+    const atStart = contact.end === 'start';
+    let crush: { speedIn: number; speedOut: number; exhausted: boolean; fresh: boolean } | null = null;
+    let penetration = contact.depth;
+    if (
+      contact.end && getTerminalLength(rail, atStart) && velDotN < -CRUSH_MIN_SPEED &&
+      !options?.positionOnly && options?.allowDamage !== false
+    ) {
+      const stroke = ((atStart ? rail.startAttenuatorLength : rail.endAttenuatorLength) || 32) * TERMINAL_CRUSH_FRACTION;
+      const compression = atStart ? rail.startAttenuatorCompression : rail.endAttenuatorCompression;
+      const left = (1 - compression) * stroke;
+      if (left > 0.01) {
+        const speedIn = -velDotN;
+        const decel = TERMINAL_FORCE / (veh.mass || TERMINAL_REF_MASS);
+        const crushed = Math.min(contact.depth, left, (speedIn * speedIn) / (2 * decel));
+        const speedOut = Math.sqrt(Math.max(0, speedIn * speedIn - 2 * decel * crushed));
+        const value = Math.min(1, compression + crushed / stroke);
+        if (atStart) rail.startAttenuatorCompression = value;
+        else rail.endAttenuatorCompression = value;
+        penetration -= crushed;
+        const previous = this.crushSpeed.get(veh);
+        crush = { speedIn, speedOut, exhausted: left - crushed <= 0.01, fresh: previous === undefined || speedIn > previous * 1.2 };
+        this.crushSpeed.set(veh, speedOut);
+      }
+    }
+
+    // -----------------------------------------------------------------------
     // MANDATORY SOLID POSITION CORRECTION (Full overlap resolution, zero clipping)
     // -----------------------------------------------------------------------
-    veh.x += pushNx * (contact.depth + 0.02);
-    veh.y += pushNy * (contact.depth + 0.02);
+    veh.x += pushNx * (penetration + 0.05);
+    veh.y += pushNy * (penetration + 0.05);
     recordVehicleStaticContact(veh, pushNx, pushNy, closestX, closestY, 'отбойник', 12000);
 
-    // Нормальная скорость гасится без отскока; трение кулоновское, то есть зависит от силы
-    // прижатия, а не от числа подшагов физики.
-    if (velDotN < 0) {
+    if (crush && crush.speedOut > 0 && !crush.exhausted) {
+      // Элемент ещё мнётся: машина едет дальше, но медленнее
+      veh.vx += pushNx * (-crush.speedOut - velDotN);
+      veh.vy += pushNy * (-crush.speedOut - velDotN);
+      veh.speed = veh.vx * Math.cos(veh.angle || 0) + veh.vy * Math.sin(veh.angle || 0);
+    } else if (velDotN < 0) {
+      // Нормальная скорость гасится без отскока; трение кулоновское, то есть зависит от силы
+      // прижатия, а не от числа подшагов физики.
       const newVelDotN = -velDotN * 0.02;
       const friction = Math.min(Math.abs(velDotT), -velDotN * 0.3);
       const newVelDotT = velDotT - Math.sign(velDotT) * friction;
@@ -251,6 +305,22 @@ export class GuardrailPhysics {
       veh.speed = veh.vx * Math.cos(veh.angle || 0) + veh.vy * Math.sin(veh.angle || 0);
     }
 
+    if (crush) {
+      registerSoftBodyImpactContext(veh, 'концевой элемент отбойника');
+      // Пока элемент мнётся, кузову достаётся только удар в бампер. Ход кончился - остаток целиком.
+      // Масса 12000: элемент стоит на грунте.
+      const bodySpeed = crush.exhausted ? crush.speedOut : crush.fresh ? crush.speedIn * CRUSH_BUMPER_SHARE : 0;
+      if (bodySpeed > 0) {
+        // Пока мнётся элемент, нагрузка идёт по бамперу; после него - узким торцом рейки
+        const contactWidth = crush.exhausted ? 6 : veh.width * 0.7;
+        applyVehicleDamageAndDeformation(veh, closestX, closestY, bodySpeed, 0, world, 12000, contactWidth, undefined, false, pushNx, pushNy);
+      }
+      if (crush.fresh && crush.speedIn > IMPACT_SOUND_SPEED) {
+        sound.playCollision(Math.min(0.8, crush.speedIn / 300), sound.vehicleSoundCoords(closestX, closestY, veh));
+      }
+      return true;
+    }
+
     const hitKey = `${veh.id}_${rail.id || `${rail.x1}_${rail.y1}`}`;
     if (options?.positionOnly || options?.allowDamage === false || (options?.hitOnceSet && options.hitOnceSet.has(hitKey))) {
       return true;
@@ -258,109 +328,9 @@ export class GuardrailPhysics {
     options?.hitOnceSet?.add(hitKey);
 
     const dtSec = Math.min(0.05, Math.max(0.001, dt || 0.016));
-    const isStartTerminal = contact.end === 'start';
-    const isEndTerminal = contact.end === 'end';
 
     // -----------------------------------------------------------------------
-    // CASE 1: CRUMPLING METAL TERMINAL HEAD IMPACT (Мнущаяся часть отбойника)
-    // -----------------------------------------------------------------------
-    if ((isStartTerminal && rail.hasStartAttenuator) || (isEndTerminal && rail.hasEndAttenuator)) {
-      const compRate = Math.min(0.06, (rawSpeed * dtSec) / 20);
-
-      if (isStartTerminal) {
-        rail.startAttenuatorCompression = Math.min(1.0, rail.startAttenuatorCompression + compRate);
-      } else {
-        rail.endAttenuatorCompression = Math.min(1.0, rail.endAttenuatorCompression + compRate);
-      }
-
-      // Progressive cushioned energy absorption (slows vehicle smoothly)
-      const absorbFactor = Math.pow(0.72, dtSec * 60);
-      veh.vx *= absorbFactor;
-      veh.vy *= absorbFactor;
-      veh.speed *= absorbFactor;
-
-      if (!veh.activeCrumple) {
-        veh.activeCrumple = {
-          timer: 0.14,
-          totalDuration: 0.14,
-          normalX: pushNx,
-          normalY: pushNy,
-          initialSpeed: veh.speed,
-          initialNormalSpeed: approachParts.normalApproach * 0.35,
-          initialTangentialSpeed: approachParts.tangential,
-          reboundSpeed: 0,
-          contactX: closestX,
-          contactY: closestY,
-          isNarrowImpact: true,
-          contactWidthPx: 12.0
-        };
-      }
-
-      // Register obstacle context for soft-body occupant trauma evaluation
-      registerSoftBodyImpactContext(veh, 'песчаный буфер отбойника');
-
-      // Vehicle crumple & damage with HIGH trauma mitigation for occupants.
-      // Масса 12000 — «объект жёстко стоит на грунте»: вся мягкость буфера
-      // задаётся явным множителем скорости (×0.35), а не фиктивной массой.
-      applyVehicleDamageAndDeformation(veh, closestX, closestY, approachParts.normalApproach * 0.35, Math.abs(approachParts.tangential), world, 12000, true, undefined, false, pushNx, pushNy);
-
-      // Play plastic barrel & sand impact sound
-      if (-velDotN > IMPACT_SOUND_SPEED) {
-        sound.playCollision(Math.min(0.8, rawSpeed / 50), sound.vehicleSoundCoords(closestX, closestY, veh));
-      }
-
-      // Spawn yellow plastic shards and silica sand grains
-      const hardHit = -velDotN > IMPACT_SOUND_SPEED;
-      for (let p = 0; p < (hardHit ? 6 : 0); p++) {
-        const pAngle = Math.random() * Math.PI * 2;
-        const pSpeed = 22 + Math.random() * 58;
-        const isSandGrain = p >= 4;
-        world.particles.push({
-          x: closestX + (Math.random() - 0.5) * 6,
-          y: closestY + (Math.random() - 0.5) * 6,
-          vx: Math.cos(pAngle) * pSpeed,
-          vy: Math.sin(pAngle) * pSpeed,
-          radius: 1.5 + Math.random() * 1.4,
-          aspect: 1.35 + Math.random() * 0.7,
-          color: isSandGrain ? '#eab308' : (p % 2 === 0 ? '#facc15' : '#1e293b'),
-          secondaryColor: isSandGrain ? '#92400e' : '#ca8a04',
-          alpha: 0.94,
-          life: 0,
-          maxLife: isSandGrain ? 0.55 : 26.0,
-          type: 'debris',
-          debrisSubtype: isSandGrain ? 'sand_grain' : 'plastic_chunk',
-          angle: Math.random() * Math.PI * 2,
-          angularVelocity: (Math.random() - 0.5) * 22,
-          shapeSeed: Math.floor(Math.random() * 10000),
-          z: 1.0 + Math.random() * 1.4,
-          vz: 18 + Math.random() * 30,
-          bounces: 2,
-          splatted: false
-        });
-      }
-
-      // Silica sand dust puff dislodged from impact attenuator barrel
-      for (let s = 0; s < (hardHit ? 2 : 0); s++) {
-        world.particles.push({
-          x: closestX + (Math.random() - 0.5) * 8,
-          y: closestY + (Math.random() - 0.5) * 8,
-          vx: (Math.random() - 0.5) * 35,
-          vy: (Math.random() - 0.5) * 35,
-          radius: 11 + Math.random() * 10,
-          targetRadius: 24 + Math.random() * 14,
-          color: '#d97706',
-          alpha: 0.42,
-          initialAlpha: 0.42,
-          life: 0,
-          maxLife: 0.70 + Math.random() * 0.40,
-          type: 'dust'
-        });
-      }
-      return true;
-    }
-
-    // -----------------------------------------------------------------------
-    // CASE 2: SIDE CONTACT / GLANCING BLOW WITH W-BEAM GUARDRAIL (Скольжение по отбойнику)
+    // SIDE CONTACT / GLANCING BLOW WITH W-BEAM GUARDRAIL (Скольжение по отбойнику)
     // Pure soft plastic redirection along the road corridor - NO RUBBER BOUNCE!
     // -----------------------------------------------------------------------
     if (velDotN < 0) {

@@ -115,4 +115,34 @@ check('за концом рейки нет невидимой стены', !step
   check('машина в упоре не искрит', world.particles.length === 0, `частиц ${world.particles.length}`);
 }
 
+// 8. Концевой элемент: мнётся в пределах запаса, тяжёлый удар пробивает его
+{
+  const KMH = 0.225;
+  const hit = (r: GuardrailSegment, kmh: number, mass = 1500) => {
+    const v = car(-23 - 32 - 4, 0, 0, kmh / KMH, 0);
+    v.mass = mass;
+    const world: any = { guardrails: [r], vehicles: [v], particles: [] };
+    let first = 0;
+    for (let i = 0; i < 960; i++) {
+      v.x += v.vx / 480; v.y += v.vy / 480;
+      GuardrailPhysics.updateVehicleGuardrailCollisions(world, undefined as any, 1 / 480, { vehicles: [v], skipPlayer: true });
+      if (!first && r.startAttenuatorCompression > 0) first = v.vx * KMH;
+    }
+    return { v, first };
+  };
+  const end = () => rail({ hasStartAttenuator: true, startAttenuatorLength: 32 });
+  const slow = end();
+  const a = hit(slow, 35);
+  check('на 35 км/ч мнётся частично', slow.startAttenuatorCompression > 0.25 && slow.startAttenuatorCompression < 0.45, `сжатие ${slow.startAttenuatorCompression.toFixed(2)}`);
+  check('тормозит не мгновенно', a.first > 25, `после первого шага ${a.first.toFixed(0)} км/ч`);
+  check('машина целиком за элементом не проходит', a.v.x + 23 < 0);
+  const fast = end();
+  const b = hit(fast, 100);
+  check('на 100 км/ч запас кончается', fast.startAttenuatorCompression > 0.99);
+  check('и всё равно останавливает у рейки', b.v.x + 23 < 0, `нос ${(b.v.x + 23).toFixed(1)}`);
+  const truck = end();
+  hit(truck, 35, 10000);
+  check('грузовик на той же скорости проминает насквозь', truck.startAttenuatorCompression > 0.99);
+}
+
 process.exit(failed ? 1 : 0);

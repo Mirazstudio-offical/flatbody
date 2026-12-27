@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { GameWorld, GuardrailSegment } from './types';
-import { getRailPoint, getRailRuns, getRailShape, railOverlapsRect } from './guardrailGeometry';
+import { getRailPoint, getRailRuns, getRailShape, getTerminalLength, railOverlapsRect } from './guardrailGeometry';
 
 export class GuardrailRenderer {
   /**
@@ -57,8 +57,8 @@ export class GuardrailRenderer {
     // Spaced at realistic 22px intervals along the beam
     // -----------------------------------------------------------------------
     const postSpacing = 22;
-    const startOffset = rail.hasStartAttenuator ? (rail.startAttenuatorLength || 28) : 6;
-    const endOffset = rail.hasEndAttenuator ? length - (rail.endAttenuatorLength || 28) : length - 6;
+    const startOffset = 6;
+    const endOffset = length - 6;
 
     for (const run of runs) {
      for (let i = Math.ceil(run[0].s / postSpacing); i * postSpacing <= run[run.length - 1].s; i++) {
@@ -182,31 +182,21 @@ export class GuardrailRenderer {
     // 5. CRASH CUSHIONS & IMPACT ATTENUATORS AT THE TERMINALS (Ударогасители)
     // Heavy-duty energy absorbing telescoping cartridges with chevron hazard face
     // -----------------------------------------------------------------------
-    const startPoint = getRailPoint(rail, 0);
-    const endPoint = getRailPoint(rail, length);
-    if (rail.hasStartAttenuator && runs.length && runs[0][0].s <= 0.5) {
-      this.renderImpactAttenuator(
+    for (const atStart of [true, false]) {
+      const terminal = getTerminalLength(rail, atStart);
+      if (!terminal || !runs.length) continue;
+      const at = atStart ? 0 : length;
+      const lastRun = runs[runs.length - 1];
+      if (atStart ? runs[0][0].s > 0.5 : lastRun[lastRun.length - 1].s < length - 0.5) continue;
+      const point = getRailPoint(rail, at);
+      this.renderTerminal(
         ctx,
-        startPoint.x,
-        startPoint.y,
-        Math.atan2(startPoint.ty, startPoint.tx) + Math.PI, // Facing outwards at the start
-        rail.startAttenuatorLength || 32,
-        rail.startAttenuatorCompression,
-        rail.width,
-        rail.isSideBarrier
-      );
-    }
-
-    if (rail.hasEndAttenuator && runs.length && runs[runs.length - 1][runs[runs.length - 1].length - 1].s >= length - 0.5) {
-      this.renderImpactAttenuator(
-        ctx,
-        endPoint.x,
-        endPoint.y,
-        Math.atan2(endPoint.ty, endPoint.tx), // Facing outwards at the end
-        rail.endAttenuatorLength || 32,
-        rail.endAttenuatorCompression,
-        rail.width,
-        rail.isSideBarrier
+        point.x,
+        point.y,
+        Math.atan2(point.ty, point.tx) + (atStart ? Math.PI : 0), // Наружу от конца рейки
+        terminal,
+        (atStart ? rail.startAttenuatorCompression : rail.endAttenuatorCompression) || 0,
+        rail
       );
     }
 
@@ -245,104 +235,58 @@ export class GuardrailRenderer {
   }
 
   /**
-   * Renders a single crumpling metal energy-absorbing terminal section (Мнущийся металлический концевой элемент отбойника).
-   * Features a rounded steel impact head with telescoping crumple creases attached directly to the rail.
+   * Концевой элемент как на дорогах СНГ: балка продолжается и замыкается скруглённым
+   * оцинкованным оголовком. При ударе складывается гармошкой и укорачивается.
    */
-  private static renderImpactAttenuator(
+  private static renderTerminal(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
-    headingAngle: number,
-    baseLength: number,
+    heading: number,
+    length: number,
     compression: number,
-    guardrailWidth: number,
-    isSideBarrier?: boolean
+    rail: GuardrailSegment
   ): void {
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(headingAngle);
+    ctx.rotate(heading);
 
-    const comp = Math.max(0, Math.min(1.0, compression));
-    const currentLength = baseLength * (1 - 0.65 * comp);
-    const cushionWidth = Math.max(7, guardrailWidth + 3);
+    const comp = Math.max(0, Math.min(1, compression));
+    const radius = Math.min(length / 2, rail.width * 0.9);
+    const neck = length - radius; // где начинается скругление
+    const half = rail.width * 0.45;
+    const folds = 6;
 
-    // 1. Ground Anchor & Guide Channel
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(-2, -cushionWidth / 2 - 0.5, currentLength + 2, cushionWidth + 1);
-
-    // 2. Single Crumpling Galvanized Steel Terminal Box (Мнущийся металлический короб)
-    const boxGradient = ctx.createLinearGradient(0, -cushionWidth / 2, 0, cushionWidth / 2);
-    boxGradient.addColorStop(0, '#cbd5e1');
-    boxGradient.addColorStop(0.3, '#f8fafc');
-    boxGradient.addColorStop(0.7, '#94a3b8');
-    boxGradient.addColorStop(1, '#475569');
-
-    ctx.fillStyle = boxGradient;
-    ctx.fillRect(0, -cushionWidth / 2, currentLength, cushionWidth);
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(0, -cushionWidth / 2, currentLength, cushionWidth);
-
-    // 3. Energy-Absorbing Steel Friction Pins / Diaphragms
-    const numFolds = 3;
-    const foldLen = currentLength / numFolds;
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.2;
-
-    for (let f = 1; f < numFolds; f++) {
-      const fx = f * foldLen;
-      ctx.beginPath();
-      ctx.moveTo(fx, -cushionWidth / 2);
-      ctx.lineTo(fx, cushionWidth / 2);
-      ctx.stroke();
-
-      // Buckled metal accordion creases if compressed
-      if (comp > 0.15) {
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(fx - foldLen * 0.4, -cushionWidth / 2 + 1);
-        ctx.lineTo(fx, 0);
-        ctx.lineTo(fx - foldLen * 0.4, cushionWidth / 2 - 1);
-        ctx.stroke();
+    // Две ветви балки: у смятого элемента идут зигзагом
+    const branch = (side: number) => {
+      ctx.moveTo(0, 0);
+      for (let i = 1; i <= folds; i++) {
+        const fold = i < folds ? (i % 2 ? 1 : -1) * comp * rail.width * 0.8 : 0;
+        ctx.lineTo((neck * i) / folds, side * half * Math.min(1, (i / folds) * 2) + fold);
       }
-    }
+    };
 
-    // 4. Rounded Metal Front Impact Head (Скругленный лобовой надув/оголовок)
-    const headX = currentLength;
-    const headW = 5;
-    const headH = cushionWidth + 3;
+    // Стойки под элементом
+    ctx.fillStyle = '#334155';
+    for (const px of [neck * 0.35, neck * 0.8]) ctx.fillRect(px - 2, -rail.width * 0.7, 4, rail.width * 1.4);
 
-    // Curved steel rounded cap face
-    ctx.beginPath();
-    ctx.fillStyle = '#1e293b';
-    ctx.roundRect(headX - 1, -headH / 2, headW + 2, headH, 3);
-    ctx.fill();
-
-    // High-contrast diagonal Chevron hazard marking (ГОСТ 1.34)
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(headX, -headH / 2, headW, headH, 2);
-    ctx.clip();
-
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(headX, -headH / 2, headW, headH);
-
-    ctx.fillStyle = '#0f172a';
-    for (let s = -headH; s <= headH; s += 5) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const [width, color] of [[rail.width * 0.75, '#475569'], [rail.width * 0.5, '#94a3b8'], [1.2, '#e2e8f0']] as const) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
       ctx.beginPath();
-      ctx.moveTo(headX, s);
-      ctx.lineTo(headX + headW, s + 2.5);
-      ctx.lineTo(headX + headW, s + 5);
-      ctx.lineTo(headX, s + 2.5);
-      ctx.fill();
+      branch(1);
+      branch(-1);
+      // Скруглённый оголовок
+      ctx.moveTo(neck, -half);
+      ctx.bezierCurveTo(neck + radius * 1.33, -half - 1, neck + radius * 1.33, half + 1, neck, half);
+      ctx.stroke();
     }
-    ctx.restore();
 
-    // Steel cap outer rim
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(headX, -headH / 2, headW, headH);
+    // Световозвращатель на оголовке
+    ctx.fillStyle = rail.isSideBarrier ? '#ef4444' : '#f59e0b';
+    ctx.fillRect(length - 2, -2, 2, 4);
 
     ctx.restore();
   }
