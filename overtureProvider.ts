@@ -1,5 +1,4 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import zlib from 'node:zlib';
 import { PMTiles } from 'pmtiles';
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
@@ -78,6 +77,8 @@ interface OvertureParsedGreen {
 
 export interface OvertureBundle {
   release: string;
+  /** Сколько тайлов не скачалось. Пустая область сюда не входит. */
+  failedTiles: number;
   osmBuildingEnrichments: Map<number, OvertureBuildingMeta>;
   osmRelationBuildingEnrichments: Map<number, OvertureBuildingMeta>;
   buildingOsmWayIds: Map<number, number[]>;
@@ -104,8 +105,10 @@ export interface OvertureBundle {
 }
 
 const DEFAULT_OVERTURE_RELEASE = '2026-12-16.0';
-const STAC_CATALOG_URL = 'https://stac.overturemaps.org/catalog.json';
-const OVERTURE_TILES_BASE = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles';
+const OVERTURE_BUCKET_URL = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com';
+const OVERTURE_TILES_BASE = `${OVERTURE_BUCKET_URL}/tiles`;
+// Список выпусков берётся из самого хранилища тайлов: он открыт из браузера, и в нём только те выпуски, что реально скачиваются.
+const RELEASE_LIST_URL = `${OVERTURE_BUCKET_URL}/?list-type=2&prefix=tiles/&delimiter=/`;
 
 let cachedRelease: { value: string; expiresAt: number } | null = null;
 const pmArchiveCache = new Map<string, PMTiles>();
@@ -168,15 +171,13 @@ export async function getLatestOvertureRelease(timeoutMs = 3500): Promise<string
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const res = await fetch(STAC_CATALOG_URL, {
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timer));
+    const res = await fetch(RELEASE_LIST_URL, { signal: controller.signal }).finally(() => clearTimeout(timer));
     if (res.ok) {
-      const json = (await res.json()) as { latest?: unknown };
-      if (typeof json.latest === 'string' && /^\d{4}-\d{2}-\d{2}\.\d+$/.test(json.latest)) {
-        cachedRelease = { value: json.latest, expiresAt: Date.now() + 6 * 60 * 60 * 1000 };
-        return json.latest;
+      const releases = [...(await res.text()).matchAll(/<Prefix>tiles\/(\d{4}-\d{2}-\d{2}\.\d+)\/<\/Prefix>/g)].map((m) => m[1]);
+      const latest = releases.sort().pop();
+      if (latest) {
+        cachedRelease = { value: latest, expiresAt: Date.now() + 6 * 60 * 60 * 1000 };
+        return latest;
       }
     }
   } catch {
@@ -202,19 +203,18 @@ async function decodeTile(
   z: number,
   tx: number,
   ty: number,
-  timeoutMs: number
+  timeoutMs: number,
+  onFail: () => void
 ): Promise<VectorTile | null> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    // pmtiles сам распаковывает тайл по заголовку архива, и в браузере, и в Node.
     const resp = await archive.getZxy(z, tx, ty, controller.signal).finally(() => clearTimeout(timer));
     if (!resp || !resp.data) return null;
-    let buf = Buffer.from(resp.data);
-    if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
-      buf = zlib.gunzipSync(buf);
-    }
-    return new VectorTile(new PbfReader(buf));
+    return new VectorTile(new PbfReader(new Uint8Array(resp.data)));
   } catch {
+    onFail();
     return null;
   }
 }
@@ -863,6 +863,11 @@ export async function fetchOvertureBundle(params: {
   const timeoutMs = params.timeoutMs ?? 8000;
   const release = await getLatestOvertureRelease(3000);
 
+  let failedTiles = 0;
+  const onFail = () => {
+    failedTiles++;
+  };
+
   const z14Tiles = tilesForBbox(south, west, north, east, 14, 196);
   const z13Tiles = tilesForBbox(south, west, north, east, 13, 81);
 
@@ -875,16 +880,16 @@ export async function fetchOvertureBundle(params: {
 
   const [bTiles, tTiles, pTiles, baseTiles] = await Promise.all([
     includeBuildings
-      ? Promise.all(z14Tiles.map(async (t) => ({ ...t, vt: await decodeTile(getPmArchive(release, 'buildings'), t.z, t.tx, t.ty, timeoutMs) })))
+      ? Promise.all(z14Tiles.map(async (t) => ({ ...t, vt: await decodeTile(getPmArchive(release, 'buildings'), t.z, t.tx, t.ty, timeoutMs, onFail) })))
       : Promise.resolve([]),
     includeTransport
-      ? Promise.all(z14Tiles.map(async (t) => ({ ...t, vt: await decodeTile(getPmArchive(release, 'transportation'), t.z, t.tx, t.ty, timeoutMs) })))
+      ? Promise.all(z14Tiles.map(async (t) => ({ ...t, vt: await decodeTile(getPmArchive(release, 'transportation'), t.z, t.tx, t.ty, timeoutMs, onFail) })))
       : Promise.resolve([]),
     includePlaces
-      ? Promise.all(z14Tiles.map(async (t) => ({ ...t, vt: await decodeTile(getPmArchive(release, 'places'), t.z, t.tx, t.ty, timeoutMs) })))
+      ? Promise.all(z14Tiles.map(async (t) => ({ ...t, vt: await decodeTile(getPmArchive(release, 'places'), t.z, t.tx, t.ty, timeoutMs, onFail) })))
       : Promise.resolve([]),
     includeBase
-      ? Promise.all(z13Tiles.map(async (t) => ({ ...t, vt: await decodeTile(getPmArchive(release, 'base'), t.z, t.tx, t.ty, timeoutMs) })))
+      ? Promise.all(z13Tiles.map(async (t) => ({ ...t, vt: await decodeTile(getPmArchive(release, 'base'), t.z, t.tx, t.ty, timeoutMs, onFail) })))
       : Promise.resolve([]),
   ]);
 
@@ -2051,6 +2056,7 @@ export async function fetchOvertureBundle(params: {
 
   return {
     release,
+    failedTiles,
     osmBuildingEnrichments,
     osmRelationBuildingEnrichments,
     buildingOsmWayIds,

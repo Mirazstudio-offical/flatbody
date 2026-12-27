@@ -57,6 +57,8 @@ export interface OsmMapConfig {
   polygon?: OsmLatLon[];
   label: string;
   source?: OsmMapSource;
+  /** Дополнять дома и окружение из Overture прямо в браузере. Нет у старых сохранений: их мир не должен меняться. */
+  overture?: boolean;
   includeBuildings: boolean;
   includeFootways: boolean;
   includeProps: boolean;
@@ -130,6 +132,8 @@ interface OverpassMapMeta {
   osmEnriched?: number;
   overturePlacesAdded?: number;
   fallbackFromOsm?: boolean;
+  /** Просили Overture, а он не загрузился полностью: такой мир не кэшируется. */
+  overtureFailed?: boolean;
 }
 
 interface OverpassResponse {
@@ -395,6 +399,7 @@ export function buildOsmCacheKey(cfg: OsmMapConfig): string {
     cfg.includeBuildings ? 'b1' : 'b0',
     cfg.includeFootways ? 'f1' : 'f0',
     cfg.includeProps ? 'p1' : 'p0',
+    ...(cfg.overture ? ['ov'] : []),
   ].join('_');
 }
 
@@ -550,11 +555,52 @@ function buildAreaChunks(area: OsmAreaGeometry, chunkSizeM = 1800, overlapM = 65
   return chunks;
 }
 
+/** Модуль Overture грузится отдельным куском только тогда, когда он нужен. Ошибка означает мир по одному OSM. */
+async function loadOvertureInBrowser(box: LatLonBbox) {
+  try {
+    const provider = await import('../overtureProvider');
+    const bundle = await provider.fetchOvertureBundle({
+      ...box,
+      includeTransport: false,
+      includeBuildings: true,
+      includeBase: true,
+      includePlaces: true,
+      timeoutMs: 12000,
+    });
+    return { provider, bundle };
+  } catch (err) {
+    console.warn('[Overture]', err);
+    return null;
+  }
+}
+
+async function addOverture(
+  elements: OverpassElement[],
+  load: ReturnType<typeof loadOvertureInBrowser> | null
+): Promise<{ elements: OverpassElement[]; meta: OverpassMapMeta }> {
+  if (!load) return { elements, meta: { source: 'osm' } };
+  const loaded = await load;
+  if (!loaded) return { elements, meta: { source: 'osm', overtureFailed: true } };
+  const merged = loaded.provider.enrichOsmElementsWithOverture(elements, loaded.bundle);
+  return {
+    elements: merged.elements,
+    meta: {
+      source: 'hybrid',
+      release: loaded.bundle.release,
+      overtureBuildingsAdded: merged.overtureBuildingsAdded,
+      osmEnriched: merged.osmEnriched,
+      overturePlacesAdded: merged.overturePlacesAdded,
+      overtureFailed: loaded.bundle.failedTiles > 0,
+    },
+  };
+}
+
 async function fetchSingleBboxElements(
   box: LatLonBbox,
   source: OsmMapSource,
   polyParam = '',
-  useExplicitBbox = false
+  useExplicitBbox = false,
+  overture = false
 ): Promise<{ elements: OverpassElement[]; meta?: OverpassMapMeta }> {
   const lat = (box.south + box.north) / 2;
   const lon = (box.west + box.east) / 2;
@@ -570,7 +616,8 @@ async function fetchSingleBboxElements(
     if (res.ok) {
       const data = (await res.json()) as OverpassResponse;
       if (data && Array.isArray(data.elements)) {
-        return { elements: data.elements, meta: data.meta };
+        const overtureFailed = overture && data.meta?.source === 'osm';
+        return { elements: data.elements, meta: { ...data.meta, overtureFailed } };
       }
     } else if (res.status !== 404) {
       const errBody = await res.json().catch(() => null);
@@ -593,9 +640,12 @@ async function fetchSingleBboxElements(
   const bbox = `${south},${west},${north},${east}`;
   const query = buildBroadOverpassQuery(bbox);
 
+  // Overture качается параллельно с OSM: без сервера браузер читает те же тайлы напрямую.
+  const overtureLoad = overture && source !== 'osm' ? loadOvertureInBrowser(box) : null;
+
   const overpass = await queryOverpassMirrors(query, 15000);
   if ('elements' in overpass) {
-    return { elements: overpass.elements as OverpassElement[], meta: { source: 'osm' } };
+    return addOverture(overpass.elements as OverpassElement[], overtureLoad);
   }
   let lastErr = overpass.error;
 
@@ -612,7 +662,7 @@ async function fetchSingleBboxElements(
       const raw = JSON.parse(text) as { elements?: Array<OsmRawElement | OverpassElement> };
       if (raw && Array.isArray(raw.elements)) {
         const converted = convertOsm06ToOverpass(raw.elements as OsmRawElement[]) as OverpassElement[];
-        return { elements: converted, meta: { source: 'osm' } };
+        return addOverture(converted, overtureLoad);
       }
     }
   } catch (e: any) {
@@ -626,10 +676,11 @@ async function fetchBboxRecursive(
   source: OsmMapSource,
   polyParam: string,
   useExplicitBbox: boolean,
-  depth = 0
+  depth = 0,
+  overture = false
 ): Promise<{ elements: OverpassElement[]; meta?: OverpassMapMeta }> {
   try {
-    return await fetchSingleBboxElements(box, source, polyParam, useExplicitBbox);
+    return await fetchSingleBboxElements(box, source, polyParam, useExplicitBbox, overture);
   } catch (err) {
     const midLat = (box.south + box.north) / 2;
     const widthM = (box.east - box.west) * 111320 * Math.max(0.15, Math.cos((midLat * Math.PI) / 180));
@@ -646,7 +697,7 @@ async function fetchBboxRecursive(
     ];
     const subResults: Array<{ elements: OverpassElement[]; meta?: OverpassMapMeta }> = [];
     for (const sb of subBoxes) {
-      subResults.push(await fetchBboxRecursive(sb, source, '', true, depth + 1));
+      subResults.push(await fetchBboxRecursive(sb, source, '', true, depth + 1, overture));
     }
     return mergeChunkResults(subResults);
   }
@@ -663,6 +714,7 @@ function mergeChunkResults(
   let overturePlacesAdded = 0;
   let release: string | undefined;
   let anySource: OsmMapSource | undefined;
+  let overtureFailed = false;
 
   for (const ch of chunks) {
     if (ch.meta) {
@@ -671,6 +723,7 @@ function mergeChunkResults(
       if (ch.meta.overturePlacesAdded) overturePlacesAdded += ch.meta.overturePlacesAdded;
       if (ch.meta.release && !release) release = ch.meta.release;
       if (ch.meta.source && !anySource) anySource = ch.meta.source;
+      if (ch.meta.overtureFailed) overtureFailed = true;
     }
     for (const el of ch.elements) {
       const k = `${el.type}_${el.id}`;
@@ -707,6 +760,7 @@ function mergeChunkResults(
       overtureBuildingsAdded,
       osmEnriched,
       overturePlacesAdded,
+      overtureFailed,
     },
   };
 }
@@ -714,12 +768,13 @@ function mergeChunkResults(
 async function fetchOverpassElements(
   area: OsmAreaGeometry,
   source: OsmMapSource = 'hybrid',
-  onProgress?: (text: string, pct: number) => void
+  onProgress?: (text: string, pct: number) => void,
+  overture = false
 ): Promise<{ elements: OverpassElement[]; meta?: OverpassMapMeta }> {
   const polyParam = area.polygon ? area.polygon.map((v) => `${v.lat.toFixed(6)},${v.lon.toFixed(6)}`).join(';') : '';
   const chunks = buildAreaChunks(area);
   if (chunks.length === 1) {
-    return fetchBboxRecursive(chunks[0], source, polyParam, false, 0);
+    return fetchBboxRecursive(chunks[0], source, polyParam, false, 0, overture);
   }
 
   const results: Array<{ elements: OverpassElement[]; meta?: OverpassMapMeta } | null> = new Array(chunks.length).fill(null);
@@ -734,7 +789,7 @@ async function fetchOverpassElements(
     while (nextIdx < chunks.length) {
       const idx = nextIdx++;
       try {
-        results[idx] = await fetchBboxRecursive(chunks[idx], source, '', true, 0);
+        results[idx] = await fetchBboxRecursive(chunks[idx], source, '', true, 0, overture);
       } catch (err: any) {
         if (!firstError) firstError = err instanceof Error ? err : new Error(String(err));
       } finally {
@@ -6825,7 +6880,7 @@ export async function generateOsmWorld(
         ? 'OpenStreetMap'
         : 'OpenStreetMap + Overture Maps';
   onProgress?.(`Загрузка дорог, домов и ландшафта из ${sourceProgressLabel}...`, 16);
-  const { elements, meta } = await fetchOverpassElements(getOsmAreaGeometry(cfg), source, onProgress);
+  const { elements, meta } = await fetchOverpassElements(getOsmAreaGeometry(cfg), source, onProgress, cfg.overture);
   if (elements.length === 0) {
     throw new Error('Картографический сервис не вернул объектов для этой области. Выберите другой район.');
   }
@@ -6852,7 +6907,7 @@ export async function generateOsmWorld(
 
   setCachedOsmWorldTemplate(world);
   setPendingOsmConfig(cfg);
-  void writeOsmCache(cacheKey, world);
+  if (!meta?.overtureFailed) void writeOsmCache(cacheKey, world);
   onProgress?.('Готово к запуску', 96);
 
   return { world, stats, fromCache: false };

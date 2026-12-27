@@ -29,7 +29,6 @@ import {
   type OsmGenerationStats,
   type OsmLatLon,
   type OsmMapConfig,
-  type OsmMapSource,
   type OsmSearchResult,
 } from '../osmMapGenerator';
 import {
@@ -126,12 +125,6 @@ const RADIUS_OPTIONS = [
   { v: 1000, label: '1 км' },
 ];
 
-const SOURCE_OPTIONS: { v: OsmMapSource; label: string }[] = [
-  { v: 'hybrid', label: 'OSM + Overture' },
-  { v: 'overture', label: 'Overture' },
-  { v: 'osm', label: 'OSM' },
-];
-
 /** Монтируется только при открытом списке: Esc сначала закрывает список, а не весь экран. */
 const EscCloser: React.FC<{ onEscape: () => void }> = ({ onEscape }) => {
   useTopmostEscape(onEscape);
@@ -155,7 +148,6 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
   const [pinLon, setPinLon] = useState(initialPreset.lon);
   const [pinLabel, setPinLabel] = useState(initialPreset.label);
 
-  const [mapSource, setMapSource] = useState<OsmMapSource>('hybrid');
   const [radiusM, setRadiusM] = useState<number>(600);
   const [areaMode, setAreaMode] = useState<'square' | 'polygon'>('square');
   const [polyPts, setPolyPts] = useState<OsmLatLon[]>([]);
@@ -750,7 +742,8 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
       radiusM: cfgRadius,
       polygon: cfgPolygon,
       label: cfgLabel,
-      source: mapSource,
+      source: 'hybrid',
+      overture: true,
       includeBuildings,
       includeFootways,
       includeProps,
@@ -951,29 +944,6 @@ export const OsmLocationPicker: React.FC<OsmLocationPickerProps> = ({
         <div className="osm-stat-line">
           <span>Размер сектора</span>
           <strong>{worldSizeText}</strong>
-        </div>
-
-        <div>
-          <div className="lbl">Источник данных</div>
-          <div className="seg">
-            {SOURCE_OPTIONS.map((o) => (
-              <span
-                key={o.v}
-                role="button"
-                tabIndex={0}
-                className={mapSource === o.v ? 'on' : ''}
-                onClick={() => setMapSource(o.v)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setMapSource(o.v);
-                  }
-                }}
-              >
-                {o.label}
-              </span>
-            ))}
-          </div>
         </div>
 
         <div>
