@@ -1759,9 +1759,9 @@ export class AnimalSystem {
           }
         }
 
-        if (vKmh < 3 && !veh.hornActive) continue;
+        if (vKmh < 3 && !veh.isHonking) continue;
 
-        const noiseBonus = (veh.hornActive ? 115 : 0) + (isLoud ? 42 : 0) + Math.min(95, vKmh * 1.15);
+        const noiseBonus = (veh.isHonking ? 115 : 0) + (isLoud ? 42 : 0) + Math.min(95, vKmh * 1.15);
         const effFid = cfg.fidVehicle + noiseBonus * 0.55;
 
         // Territorial courtyard dogs sometimes bark & chase slow cars/motorcycles!
@@ -1769,7 +1769,7 @@ export class AnimalSystem {
           a.species === 'dog' &&
           a.temperament === 'territorial' &&
           !alreadyChargingHuman &&
-          !veh.hornActive &&
+          !veh.isHonking &&
           vKmh >= 8 &&
           vKmh <= 32 &&
           dVeh < 115 &&
@@ -1795,13 +1795,13 @@ export class AnimalSystem {
 
         // While actively attacking a human on foot, only a close fast/honking vehicle scares the predator off
         if (alreadyChargingHuman) {
-          if ((vKmh > 18 && dVeh < 125) || (veh.hornActive && dVeh < 185)) {
+          if ((vKmh > 18 && dVeh < 125) || (veh.isHonking && dVeh < 185)) {
             shouldFlee = true;
             threatX = veh.x;
             threatY = veh.y;
             threatIsVehicle = true;
           }
-        } else if (dVeh < effFid || (veh.hornActive && dVeh < 220)) {
+        } else if (dVeh < effFid || (veh.isHonking && dVeh < 220)) {
           shouldFlee = true;
           threatX = veh.x;
           threatY = veh.y;

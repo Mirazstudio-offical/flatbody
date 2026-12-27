@@ -4204,6 +4204,11 @@ export function updateAITraffic(
   const isPlayerReckless = !!playerCar && (playerSpeedKmh > 115 || (playerCar.damage && (playerCar.damage.frontCrumple > 8 || playerCar.damage.leftDent > 6)));
 
   for (const car of world.vehicles) {
+    // AI horn is a short blast: without this the flag stays set after the first honk
+    if (car.honkTimer && car.honkTimer > 0) {
+      car.honkTimer = Math.max(0, car.honkTimer - dt);
+      if (car.honkTimer === 0) car.isHonking = false;
+    }
     if (car.sirenOn) {
       if (doesRoofLightbarPlaySirenAudio(car)) {
         activeSirenCount++;
