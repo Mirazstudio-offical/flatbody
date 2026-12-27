@@ -3196,7 +3196,7 @@ export interface ContainerDefConfig {
   maxMl: number;
   emptyWeightKg: number;
   emptyVolumeL: number;
-  category: 'gear' | 'drink' | 'food';
+  category: 'gear' | 'drink' | 'food' | 'med' | 'misc';
   icon: string;
   descriptionRu: string;
   descriptionEn: string;
@@ -6591,7 +6591,12 @@ export const SHAPE_NAMES_RU: Record<ContainerVisualShape, string> = {
   burgundy: 'Покатая коническая («Бургундия»)',
   flask: 'Плоская фляжная (штоф)',
   bulbous: 'Пузатая графинная',
-  pinched: 'Фигурная с перехватом'
+  pinched: 'Фигурная с перехватом',
+  brick: 'Картонный пакет-кирпич',
+  sachet: 'Пакетик-саше',
+  gusset_bag: 'Пакет с боковыми складками',
+  box: 'Коробка',
+  cup: 'Стакан'
 };
 
 export function hexToRgbTuple(hex: string, fallback: [number, number, number] = [203, 213, 225]): [number, number, number] {

@@ -2777,6 +2777,11 @@ export interface CookingAttributes {
 }
 
 export type ContainerVisualShape =
+  | 'brick'
+  | 'sachet'
+  | 'gusset_bag'
+  | 'box'
+  | 'cup'
   | 'classic'
   | 'cylinder'
   | 'hexagonal'
