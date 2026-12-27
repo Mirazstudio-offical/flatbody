@@ -1052,6 +1052,7 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
             senderName: peer.name,
             text: safeText,
             timestamp: Date.now(),
+            isSystem: false,
           },
         },
         peer.peerId

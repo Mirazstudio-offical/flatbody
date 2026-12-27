@@ -26,6 +26,7 @@ npm run build
 |---|---|
 | физику машины, силовую передачу | `npx tsx scripts/transmission_stand.ts --check` (CI запускает на каждом PR) |
 | предметы, инвентарь, переносы | `npx tsx scripts/inventory_stack_test.ts` (CI запускает на каждом PR) |
+| сетевые пакеты (`onlineSystem.ts`, `netRules.ts`) | `npx tsx scripts/net_trust_test.ts` (CI запускает на каждом PR) |
 | выделенный сервер | `npm run build:server` |
 
 Нужны зависимости: `npm ci`. Если проверку запустить или пройти не удалось, скажите об этом прямо.
