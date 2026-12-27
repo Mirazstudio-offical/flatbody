@@ -914,6 +914,9 @@ export function getVehicleAxleGeometry(car: { type: string; length?: number; fra
   } else if (car.type === 'excavator_ek12') {
     rearAxleOffsetRatio = 0.57; // 2750 mm symmetric wheelbase
     frontAxleOffsetRatio = 0.57;
+  } else if (car.type === 'bus') {
+    rearAxleOffsetRatio = 0.40; // PAZ-4234 long rear passenger overhang
+    frontAxleOffsetRatio = 0.62;
   } else if (isHeavyTruck) {
     rearAxleOffsetRatio = 0.65;
     frontAxleOffsetRatio = 0.72;

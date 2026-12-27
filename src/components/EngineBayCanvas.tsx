@@ -52,7 +52,7 @@ type BayKind = 'car' | 'supercar' | 'tractor' | 'hooded_truck' | 'cabover' | 're
 function getBayKind(type: string, frameId?: string): BayKind {
   if (type.startsWith('moto_') || type === 'moped_soviet') return 'moto';
   if (type === 'supercar') return 'supercar';
-  if (type === 'bus') return 'rear_bus';
+  if (type === 'bus') return 'hooded_truck';
   if (type === 'tractor_mtz80' || type === 'tractor_mtz82' || type === 'tractor_mtz80_old') return 'tractor';
   if (type === 'truck_semi' || frameId?.startsWith('frm_kamaz')) return 'cabover';
   if (

@@ -305,11 +305,11 @@ function getVehicleZones(veh: Vehicle): {
     };
   }
 
-  // Buses (keep cab roof zone away from right-hand passenger boarding doors)
+  // PAZ-4234 bus (front diesel service hatch + full passenger roof deck)
   if (t === 'bus') {
     return {
-      roof: makeVehicleLocalRect(veh, halfL * 0.56, halfL * 0.92, -halfW * 0.92, 0.05, 2.5),
-      hood: makeVehicleLocalRect(veh, -halfL * 0.96, -halfL * 0.72, -halfW * 0.86, halfW * 0.86, 2),
+      roof: makeVehicleLocalRect(veh, -halfL * 0.78, halfL * 0.66, -halfW * 0.88, halfW * 0.88, 2.5),
+      hood: makeVehicleLocalRect(veh, halfL * 0.68, halfL * 0.99, -halfW * 0.56, halfW * 0.56, 2),
     };
   }
   if (t === 'bus_minibus') {

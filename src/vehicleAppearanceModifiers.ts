@@ -335,8 +335,8 @@ export function getRoofLightbarMount(
   if (t === 'bus') {
     return {
       supported: true,
-      x: halfL - 17.5,
-      barW: Math.min(halfW * 1.15, 14.0),
+      x: halfL - 12.2,
+      barW: Math.min(halfW * 1.15, 13.4),
       isSingle: false,
     };
   }
@@ -705,7 +705,7 @@ export function renderVehicleLiveryOverlay(vCtx: VehicleRenderContext): void {
       drawBadgeLabel(ctx, deform, hMid, 0, 'ДПС', white, '#0f172a', Math.min(3.8, Math.max(2.6, bandL * 0.95)));
     } else if (isVanOrBus && !isCutaway) {
       // Front brow blue band + roof "ДПС" identifier on vans/buses/Gazelle CMF
-      const roofLabelX = halfL - (t === 'bus' ? 27 : 21);
+      const roofLabelX = halfL - (t === 'bus' ? 19.5 : 21);
       drawDeformedRect(roofLabelX - 2.4, -halfW * 0.42, 4.8, halfW * 0.84, blue);
       drawBadgeLabel(ctx, deform, roofLabelX, 0, 'ДПС', white, '#0f172a', 4.0);
     }
@@ -757,7 +757,7 @@ export function renderVehicleLiveryOverlay(vCtx: VehicleRenderContext): void {
         drawDeformedRect(hMid, sy, bandL * 0.5, sqW, c2);
       }
     } else if (isVanOrBus && !isCutaway) {
-      const roofLabelX = halfL - (t === 'bus' ? 27 : 21);
+      const roofLabelX = halfL - (t === 'bus' ? 19.5 : 21);
       drawDeformedRect(roofLabelX - 2.1, -halfW * 0.44, 4.2, halfW * 0.88, yellow);
       drawBadgeLabel(ctx, deform, roofLabelX, 0, 'ТАКСИ', black, yellow, 3.3);
     }
@@ -786,7 +786,7 @@ export function renderVehicleLiveryOverlay(vCtx: VehicleRenderContext): void {
       drawDeformedLine(hMid + bL * 0.5, -hoodBandHW * 0.78, hMid + bL * 0.5, hoodBandHW * 0.78, gold, 0.4);
       drawBadgeLabel(ctx, deform, hMid, 0, 'СПЕЦСВЯЗЬ', white, '#052e16', Math.min(2.6, Math.max(2.0, bL * 0.8)));
     } else if (isVanOrBus && !isCutaway) {
-      const roofLabelX = halfL - (t === 'bus' ? 27 : 21);
+      const roofLabelX = halfL - (t === 'bus' ? 19.5 : 21);
       drawDeformedRect(roofLabelX - 2.2, -halfW * 0.46, 4.4, halfW * 0.92, green);
       drawBadgeLabel(ctx, deform, roofLabelX, 0, 'ИНКАСС', white, '#052e16', 3.2);
     }

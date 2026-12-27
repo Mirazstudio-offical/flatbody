@@ -47,7 +47,6 @@ export interface CityBusInteriorLayout {
   rearBenchFrontX: number;
   rearBenchSeatX: number;
   doorFrontX: number;
-  doorMidX: number;
   doorRearX: number;
   frontAxleX: number;
   rearAxleX: number;
@@ -57,18 +56,17 @@ export interface CityBusInteriorLayout {
   driverSeatY: number;
   steerX: number;
   steerY: number;
+  engineBoxX1: number;
+  engineBoxX2: number;
+  engineBoxY1: number;
+  engineBoxY2: number;
   leftWinY: number;
   leftAisleY: number;
-  rightSingleY: number;
+  rightAisleY: number;
+  rightWinY: number;
   leftRowXs: number[];
   rightRowXs: number[];
-  foldingSeatXs: number[];
-  foldingSeatY: number;
   rearSeatYs: number[];
-  wheelchairBayX1: number;
-  wheelchairBayX2: number;
-  wheelchairBayY1: number;
-  wheelchairBayY2: number;
 }
 
 export interface MinibusInteriorLayout {
@@ -159,58 +157,57 @@ export interface TruckBodyInteriorLayout {
  * of about 1.0 m (front and rear) and 1.15 m (middle), which is what a real low-floor city bus has. The previous
  * 0.5 m openings were barely wider than the player's shoulders.
  */
-export const CITY_BUS_DOOR_HALF_SPAN = { front: 5.6, middle: 6.4, rear: 5.6 } as const;
+export const CITY_BUS_DOOR_HALF_SPAN = { front: 5.0, middle: 5.0, rear: 5.0 } as const;
 
 export function getCityBusInteriorLayout(veh?: { length?: number; width?: number } | null): CityBusInteriorLayout {
   const cfg = CAR_CONFIGS['bus'];
-  const halfL = (veh?.length || cfg?.length || 122) * 0.5;
-  const halfW = (veh?.width || cfg?.width || 29) * 0.5;
-  const wallInY = halfW - 1.25;
+  const halfL = (veh?.length || cfg?.length || 92) * 0.5;
+  const halfW = (veh?.width || cfg?.width || 28) * 0.5;
+  const wallInY = halfW - 1.15;
   const frontWallX = halfL - 3.6;
-  const rearWallX = -halfL + 4.4;
-  const rearBenchFrontX = -halfL + 11.4;
-  const rearBenchSeatX = -halfL + 8.0;
+  const rearWallX = -halfL + 3.2;
+  const rearBenchFrontX = -halfL + 10.2;
+  const rearBenchSeatX = -halfL + 6.2;
 
-  const doorFrontX = halfL * 0.76;
-  const doorMidX = halfL * 0.075;
-  const doorRearX = -halfL * 0.71;
-  const frontAxleX = halfL * 0.54;
-  const rearAxleX = -halfL * 0.48;
+  // Authentic PAZ-4234 2-door & axle layout
+  const doorFrontX = halfL * 0.31;
+  const doorRearX = -halfL * 0.63;
+  const frontAxleX = halfL * 0.62;
+  const rearAxleX = -halfL * 0.40;
 
-  const cabPartitionX = halfL * 0.635;
-  const cabSideY = -1.6;
-  const driverSeatX = halfL * 0.745;
-  const driverSeatY = -wallInY * 0.59;
-  const steerX = halfL * 0.845;
+  // Driver cockpit & iconic central engine doghouse ("капот двигателя")
+  const cabPartitionX = halfL * 0.41;
+  const cabSideY = -4.0;
+  const driverSeatX = halfL * 0.56;
+  const driverSeatY = -wallInY * 0.66;
+  const steerX = halfL * 0.74;
   const steerY = driverSeatY;
 
-  const leftWinY = -wallInY + 2.95;
-  const leftAisleY = -wallInY + 8.15;
-  const rightSingleY = wallInY - 3.05;
+  const engineBoxX1 = halfL * 0.54;
+  const engineBoxX2 = frontWallX - 1.2;
+  const engineBoxY1 = -3.2;
+  const engineBoxY2 = 3.2;
+
+  // Classic 2+2 tubular PAZ seating leaving ~7.1 px center walking aisle
+  const leftWinY = -wallInY + 2.6;
+  const leftAisleY = -wallInY + 7.1;
+  const rightAisleY = wallInY - 7.1;
+  const rightWinY = wallInY - 2.6;
 
   const leftRowXs = [
-    halfL * 0.525, // Over front wheelhouse
-    halfL * 0.335, // Ahead of wheelchair bay
-    -halfL * 0.19, // Behind wheelchair bay
-    -halfL * 0.38, // Ahead of rear wheelhouse
-    -halfL * 0.565, // Over rear wheelhouse
+    halfL * 0.278,
+    halfL * 0.087,
+    -halfL * 0.104,
+    -halfL * 0.296,
+    -halfL * 0.487,
   ];
   const rightRowXs = [
-    halfL * 0.335, // Ahead of middle door
-    -halfL * 0.19, // Behind middle door
-    -halfL * 0.375, // Mid-rear single
-    -halfL * 0.555, // Ahead of rear door modesty screen
+    halfL * 0.056,
+    -halfL * 0.135,
+    -halfL * 0.326,
   ];
 
-  const wheelchairBayX1 = -halfL * 0.04;
-  const wheelchairBayX2 = halfL * 0.22;
-  const wheelchairBayY1 = -wallInY + 0.3;
-  const wheelchairBayY2 = -3.4;
-
-  const foldingSeatXs = [halfL * 0.145, halfL * 0.02];
-  const foldingSeatY = -wallInY + 2.45;
-
-  const rearSeatYs = [-wallInY * 0.75, -wallInY * 0.265, wallInY * 0.265, wallInY * 0.75];
+  const rearSeatYs = [-wallInY * 0.75, -wallInY * 0.25, wallInY * 0.25, wallInY * 0.75];
 
   return {
     halfL,
@@ -221,7 +218,6 @@ export function getCityBusInteriorLayout(veh?: { length?: number; width?: number
     rearBenchFrontX,
     rearBenchSeatX,
     doorFrontX,
-    doorMidX,
     doorRearX,
     frontAxleX,
     rearAxleX,
@@ -231,18 +227,17 @@ export function getCityBusInteriorLayout(veh?: { length?: number; width?: number
     driverSeatY,
     steerX,
     steerY,
+    engineBoxX1,
+    engineBoxX2,
+    engineBoxY1,
+    engineBoxY2,
     leftWinY,
     leftAisleY,
-    rightSingleY,
+    rightAisleY,
+    rightWinY,
     leftRowXs,
     rightRowXs,
-    foldingSeatXs,
-    foldingSeatY,
     rearSeatYs,
-    wheelchairBayX1,
-    wheelchairBayX2,
-    wheelchairBayY1,
-    wheelchairBayY2,
   };
 }
 
@@ -887,15 +882,15 @@ export interface CityBusDoorEntryPose {
   gapX2: number;
   wallY: number;
   prog: number;
-  /** Rearward (-1) and forward (+1) inward-folding planetary door leaves */
-  leaves: [ArticulatedDoorLeafPose, ArticulatedDoorLeafPose];
+  /** Four inward-folding PAZ accordion ("ширмовые") door leaves */
+  leaves: ArticulatedDoorLeafPose[];
 }
 
 export interface CityBusDoorsVisualPose {
   halfL: number;
   halfW: number;
   wallY: number;
-  doors: [CityBusDoorEntryPose, CityBusDoorEntryPose, CityBusDoorEntryPose];
+  doors: CityBusDoorEntryPose[];
 }
 
 export function getCityBusDoorsVisualPose(
@@ -912,70 +907,68 @@ export function getCityBusDoorsVisualPose(
   } | null
 ): CityBusDoorsVisualPose {
   const cb = getCityBusInteriorLayout(veh);
-  const wallY = cb.halfW - 0.35;
+  const wallY = cb.halfW - 0.36;
+
+  const makeLeafPose = (
+    side: -1 | 1,
+    hingeX: number,
+    hingeY: number,
+    tipX: number,
+    tipY: number,
+    swingRad: number,
+    openT: number
+  ): ArticulatedDoorLeafPose => {
+    const dx = tipX - hingeX;
+    const dy = tipY - hingeY;
+    const length = Math.max(0.01, Math.hypot(dx, dy));
+    const dirX = dx / length;
+    const dirY = dy / length;
+    return {
+      side,
+      hingeX,
+      hingeY,
+      tipX,
+      tipY,
+      midX: (hingeX + tipX) * 0.5,
+      midY: (hingeY + tipY) * 0.5,
+      dirX,
+      dirY,
+      outX: -dirY,
+      outY: dirX,
+      length,
+      swingRad,
+      openT,
+    };
+  };
+
   const buildEntry = (
-    doorKey: 'front' | 'middle' | 'rear',
+    doorKey: 'front' | 'rear',
     dx: number,
     halfSpan: number
   ): CityBusDoorEntryPose => {
     const prog = veh ? getVehicleDoorProgress(veh, doorKey) : 0;
     const openT = smoothstep01(prog);
-    // Authentic city-bus planetary door: rotary stanchions swing both leaves INWARD (-Y)
-    // and tuck them flush along the front/rear modesty screens inside the stepwell.
-    const swingRad = openT * 1.48;
-    const leafLen = halfSpan - 0.12;
+    // Authentic PAZ 4-leaf accordion ("ширмовые") door kinematics:
+    // Each jamb carries a 2-leaf bifold pair that concertinas neatly into the stepwell
+    const alpha = openT * 1.38;
+    const qSpan = halfSpan * 0.5 - 0.05;
     const gapX1 = dx - halfSpan;
     const gapX2 = dx + halfSpan;
-    const armShiftInY = -0.55 * openT;
-    const armSpreadX = 0.25 * openT;
+    const insetCenterY = wallY - 0.24 * openT;
 
-    // Rearward leaf (-1): pivots at rear jamb (gapX1), rotates inward (-Y)
-    const rHingeX = gapX1 - armSpreadX;
-    const rHingeY = wallY + armShiftInY;
-    const rDirX = Math.cos(swingRad);
-    const rDirY = -Math.sin(swingRad);
-    const rTipX = rHingeX + rDirX * leafLen;
-    const rTipY = rHingeY + rDirY * leafLen;
-    const rearLeaf: ArticulatedDoorLeafPose = {
-      side: -1,
-      hingeX: rHingeX,
-      hingeY: rHingeY,
-      tipX: rTipX,
-      tipY: rTipY,
-      midX: (rHingeX + rTipX) * 0.5,
-      midY: (rHingeY + rTipY) * 0.5,
-      dirX: rDirX,
-      dirY: rDirY,
-      outX: Math.sin(swingRad),
-      outY: Math.cos(swingRad),
-      length: leafLen,
-      swingRad,
-      openT,
-    };
+    // Rear bifold pair (-1): anchored at gapX1
+    const rKneeX = gapX1 + Math.cos(alpha) * qSpan;
+    const rKneeY = wallY - Math.sin(alpha) * qSpan;
+    const rTipX = gapX1 + 2 * Math.cos(alpha) * qSpan;
+    const rOuterLeaf = makeLeafPose(-1, gapX1, wallY, rKneeX, rKneeY, alpha, openT);
+    const rInnerLeaf = makeLeafPose(-1, rKneeX, rKneeY, rTipX, insetCenterY, -alpha, openT);
 
-    // Forward leaf (+1): pivots at front jamb (gapX2), rotates inward (-Y)
-    const fHingeX = gapX2 + armSpreadX;
-    const fHingeY = wallY + armShiftInY;
-    const fDirX = -Math.cos(swingRad);
-    const fDirY = -Math.sin(swingRad);
-    const fTipX = fHingeX + fDirX * leafLen;
-    const fTipY = fHingeY + fDirY * leafLen;
-    const fwdLeaf: ArticulatedDoorLeafPose = {
-      side: 1,
-      hingeX: fHingeX,
-      hingeY: fHingeY,
-      tipX: fTipX,
-      tipY: fTipY,
-      midX: (fHingeX + fTipX) * 0.5,
-      midY: (fHingeY + fTipY) * 0.5,
-      dirX: fDirX,
-      dirY: fDirY,
-      outX: -Math.sin(swingRad),
-      outY: Math.cos(swingRad),
-      length: leafLen,
-      swingRad,
-      openT,
-    };
+    // Forward bifold pair (+1): anchored at gapX2
+    const fKneeX = gapX2 - Math.cos(alpha) * qSpan;
+    const fKneeY = wallY - Math.sin(alpha) * qSpan;
+    const fTipX = gapX2 - 2 * Math.cos(alpha) * qSpan;
+    const fOuterLeaf = makeLeafPose(1, gapX2, wallY, fKneeX, fKneeY, alpha, openT);
+    const fInnerLeaf = makeLeafPose(1, fKneeX, fKneeY, fTipX, insetCenterY, -alpha, openT);
 
     return {
       doorKey,
@@ -985,7 +978,7 @@ export function getCityBusDoorsVisualPose(
       gapX2,
       wallY,
       prog,
-      leaves: [rearLeaf, fwdLeaf],
+      leaves: [rOuterLeaf, rInnerLeaf, fInnerLeaf, fOuterLeaf],
     };
   };
 
@@ -995,7 +988,6 @@ export function getCityBusDoorsVisualPose(
     wallY,
     doors: [
       buildEntry('front', cb.doorFrontX, CITY_BUS_DOOR_HALF_SPAN.front),
-      buildEntry('middle', cb.doorMidX, CITY_BUS_DOOR_HALF_SPAN.middle),
       buildEntry('rear', cb.doorRearX, CITY_BUS_DOOR_HALF_SPAN.rear),
     ],
   };
@@ -1410,10 +1402,10 @@ export function getBusSeatPositions(busTypeOrVehicle: string | Vehicle): BusSeat
     return seats;
   }
 
-  // Standard 12m City Bus (Metro Linemaster CityBus)
+  // PAZ-4234 City Bus (2+2 tubular passenger seating + rear 4-seat row)
   const cb = getCityBusInteriorLayout(veh);
   const seats: BusSeat[] = [
-    { id: 'driver', localX: cb.driverSeatX, localY: cb.driverSeatY, angle: 0, isDriver: true, labelRu: 'Кресло водителя автобуса' },
+    { id: 'driver', localX: cb.driverSeatX, localY: cb.driverSeatY, angle: 0, isDriver: true, labelRu: 'Кресло водителя ПАЗ' },
   ];
 
   cb.leftRowXs.forEach((sx, idx) => {
@@ -1433,23 +1425,20 @@ export function getBusSeatPositions(busTypeOrVehicle: string | Vehicle): BusSeat
     });
   });
 
-  cb.foldingSeatXs.forEach((sx, idx) => {
-    seats.push({
-      id: `seat_fold_${idx + 1}`,
-      localX: sx,
-      localY: cb.foldingSeatY,
-      angle: Math.PI / 2,
-      labelRu: `Откидное сиденье (накопительная площадка ${idx + 1})`,
-    });
-  });
-
   cb.rightRowXs.forEach((sx, idx) => {
     seats.push({
-      id: `seat_r${idx + 1}`,
+      id: `seat_r${idx + 1}_a`,
       localX: sx,
-      localY: cb.rightSingleY,
+      localY: cb.rightAisleY,
       angle: 0,
-      labelRu: `Одиночное сиденье (правый ряд ${idx + 1})`,
+      labelRu: `Сиденье у прохода (правый ряд ${idx + 1})`,
+    });
+    seats.push({
+      id: `seat_r${idx + 1}_w`,
+      localX: sx,
+      localY: cb.rightWinY,
+      angle: 0,
+      labelRu: `Сиденье у правого окна (ряд ${idx + 1})`,
     });
   });
 
@@ -1459,7 +1448,7 @@ export function getBusSeatPositions(busTypeOrVehicle: string | Vehicle): BusSeat
       localX: cb.rearBenchSeatX,
       localY: ry,
       angle: 0,
-      labelRu: idx === 0 ? 'Задний подиум (левое окно)' : idx === 3 ? 'Задний подиум (правое окно)' : 'Задний подиум автобуса',
+      labelRu: idx === 0 ? 'Задний диван (левое окно)' : idx === 3 ? 'Задний диван (правое окно)' : 'Задний пассажирский диван',
     });
   });
 
@@ -1776,56 +1765,39 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
     ];
   }
 
-  // 5. City Bus (ЛиАЗ-5256 / Metro Linemaster CityBus) with 3 double boarding doors
+  // 5. PAZ-4234 City Bus with 2 folding 4-leaf accordion boarding doors ("ширмовые двери")
   const cb = getCityBusInteriorLayout(veh ?? { length: halfL * 2, width: halfW * 2 });
   return [
     {
       id: 'door_front',
       doorKey: 'front',
-      nameRu: 'Передняя дверь автобуса (у кабины)',
+      nameRu: 'Передняя ширмовая дверь ПАЗ (у кабины)',
       openTitle: 'Открыть переднюю дверь',
       closeTitle: 'Закрыть переднюю дверь',
-      enterTitle: 'Войти в салон автобуса',
-      exitTitle: 'Спуститься из автобуса',
+      enterTitle: 'Войти в салон ПАЗ',
+      exitTitle: 'Выйти из автобуса',
       requiresOpen: true,
       localX: cb.doorFrontX,
       localY: halfW,
       vestibuleLocalX: cb.doorFrontX,
-      vestibuleLocalY: Math.max(3.0, halfW - 7.8),
+      vestibuleLocalY: Math.max(2.5, halfW - 7.8),
       exitLocalX: cb.doorFrontX,
       exitLocalY: halfW + 7.6,
       width: CITY_BUS_DOOR_HALF_SPAN.front * 2,
     },
     {
-      id: 'door_middle',
-      doorKey: 'middle',
-      nameRu: 'Средняя дверь автобуса (накопительная площадка)',
-      openTitle: 'Открыть среднюю дверь',
-      closeTitle: 'Закрыть среднюю дверь',
-      enterTitle: 'Войти в салон автобуса',
-      exitTitle: 'Спуститься из автобуса',
-      requiresOpen: true,
-      localX: cb.doorMidX,
-      localY: halfW,
-      vestibuleLocalX: cb.doorMidX,
-      vestibuleLocalY: Math.max(2.5, halfW - 8.2),
-      exitLocalX: cb.doorMidX,
-      exitLocalY: halfW + 7.6,
-      width: CITY_BUS_DOOR_HALF_SPAN.middle * 2,
-    },
-    {
       id: 'door_rear',
       doorKey: 'rear',
-      nameRu: 'Задняя дверь автобуса (выход)',
+      nameRu: 'Задняя ширмовая дверь ПАЗ (выход)',
       openTitle: 'Открыть заднюю дверь',
       closeTitle: 'Закрыть заднюю дверь',
-      enterTitle: 'Войти в салон автобуса',
-      exitTitle: 'Спуститься из автобуса',
+      enterTitle: 'Войти в салон ПАЗ',
+      exitTitle: 'Выйти из автобуса',
       requiresOpen: true,
       localX: cb.doorRearX,
       localY: halfW,
       vestibuleLocalX: cb.doorRearX,
-      vestibuleLocalY: Math.max(2.5, halfW - 8.2),
+      vestibuleLocalY: Math.max(2.0, halfW - 7.8),
       exitLocalX: cb.doorRearX,
       exitLocalY: halfW + 7.6,
       width: CITY_BUS_DOOR_HALF_SPAN.rear * 2,
@@ -1884,7 +1856,7 @@ export function constrainPlayerToBusInterior(
     minY = -cb.wallInY + playerRadius;
     maxY = cb.wallInY - playerRadius;
     walls.push({ x1: cb.cabPartitionX, y1: -cb.wallInY, x2: cb.cabPartitionX, y2: cb.cabSideY });
-    walls.push({ x1: cb.cabPartitionX + 5.5, y1: cb.cabSideY, x2: cb.frontWallX - 2.4, y2: cb.cabSideY });
+    walls.push({ x1: cb.cabPartitionX + 5.8, y1: cb.cabSideY, x2: cb.frontWallX - 2.2, y2: cb.cabSideY });
     walls.push({ x1: cb.frontWallX - 1.6, y1: -cb.wallInY, x2: cb.frontWallX - 1.6, y2: cb.wallInY });
     walls.push({ x1: cb.rearWallX + 0.8, y1: -cb.wallInY, x2: cb.rearWallX + 0.8, y2: cb.wallInY });
   } else if (van) {
@@ -1941,8 +1913,16 @@ export function constrainPlayerToBusInterior(
     }
   }
 
-  // Resolve collision against solid interior furniture/shelves that leave clear aisles
+  // Resolve collision against solid interior furniture/engine doghouse that leave clear aisles
   const furnitureBoxes: { minX: number; maxX: number; minY: number; maxY: number }[] = [];
+  if (cb) {
+    furnitureBoxes.push({
+      minX: cb.engineBoxX1,
+      maxX: cb.engineBoxX2,
+      minY: cb.engineBoxY1,
+      maxY: cb.engineBoxY2,
+    });
+  }
   if (van) {
     if (van.type === 'delivery_truck') {
       furnitureBoxes.push(

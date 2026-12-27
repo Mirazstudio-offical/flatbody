@@ -958,52 +958,51 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
   "bus": {
     "id": "cat_bus",
     "type": "bus",
-    "name": "Metro Linemaster CityBus",
-    "nameRu": "Metro Linemaster CityBus",
-    "brand": "Metro Transit",
+    "name": "PAZ-4234 City Bus",
+    "nameRu": "ПАЗ-4234 Городской",
+    "brand": "ПАЗ",
     "category": "bus",
     "classType": "Transit City Bus",
-    "year": 2013,
-    "descriptionRu": "Spacious high-capacity city transit bus with air suspension and three wide passenger doors.",
-    "width": 29,
-    "length": 122,
-    "wheelBase": 62,
-    "mass": 9500,
-    "maxSpeed": 110,
-    "reverseMaxSpeed": 30,
-    "acceleration": 16,
-    "brakingForce": 180,
+    "year": 2006,
+    "descriptionRu": "Легендарный советско-российский городской автобус малого класса на рамном шасси с передним дизелем, двумя ширмовыми дверями и капотным моторным кожухом в кабине.",
+    "width": 28,
+    "length": 92,
+    "wheelBase": 47,
+    "mass": 5400,
+    "maxSpeed": 95,
+    "reverseMaxSpeed": 26,
+    "acceleration": 15,
+    "brakingForce": 165,
     "friction": 0.98,
-    "turnSpeed": 3.2,
-    "maxSteerAngle": 0.6,
+    "turnSpeed": 3.3,
+    "maxSteerAngle": 0.62,
     "minSteerAngle": 0.08,
     "grip": 0.95,
-    "driftGrip": 0.22,
-    "topSpeedKmh": 110,
-    "powerHp": 245,
-    "engineSpec": "6.7L Cummins Diesel Turbo",
+    "driftGrip": 0.24,
+    "topSpeedKmh": 95,
+    "powerHp": 136,
+    "engineSpec": "4.75L MMZ D-245.7 Diesel Turbo",
     "driveType": "RWD",
     "transmission": "MANUAL",
     "gearRatios": [
-      -4.5,
+      -5.4,
       0,
-      4.8,
-      3.1,
-      2,
-      1.42,
-      1,
-      0.75
+      5.62,
+      2.89,
+      1.64,
+      1.0,
+      0.81
     ],
-    "finalDriveRatio": 4.8,
-    "hasTransferCase": true,
+    "finalDriveRatio": 4.55,
+    "hasTransferCase": false,
     "powertrainCategory": "bus",
     "fuelType": "diesel",
     "fuelTypeLabel": "Diesel",
-    "tankCapacity": 170,
-    "lpgCapacity": 200,
+    "tankCapacity": 105,
+    "lpgCapacity": 150,
     "fuelCapOffset": {
-      "localFFrac": -0.15,
-      "localRFrac": 0.48,
+      "localFFrac": -0.05,
+      "localRFrac": -0.48,
       "isTrailer": false
     },
     "diffCapabilities": {
@@ -1015,91 +1014,101 @@ export const MASTER_VEHICLE_CONFIGS: Record<CarType, MasterVehicleConfig> = {
       "driveLayoutRu": "Стандартный открытый дифференциал"
     },
     "headlightConfig": {
-      "bulbType": "halogen_standard",
-      "riseTime": 0.18,
-      "decayTime": 0.26,
-      "colorTemp": "#fef3c7",
-      "hasIgnitionFlicker": false
+      "bulbType": "vintage_sealed_beam",
+      "riseTime": 0.24,
+      "decayTime": 0.34,
+      "colorTemp": "#fde68a",
+      "hasIgnitionFlicker": true
     },
     "turnSignalConfig": {
-      "type": "incandescent_modern",
-      "baseFrequency": 1.52,
-      "dutyCycle": 0.5,
+      "type": "incandescent_old",
+      "baseFrequency": 1.42,
+      "dutyCycle": 0.48,
       "sweepDuration": 0,
       "hasSideMirrorRepeaters": false,
       "hasFenderRepeaters": true,
       "repeaterStyle": "fender_rect",
-      "soundType": "bcm_relay"
+      "soundType": "mechanical_relay"
     },
     "hasRoadTrainLights": false,
     "bodyPanels": {
-      "hasHood": false,
+      "hasHood": true,
       "hasFrontBumper": true,
-      "hasRearBumper": false,
+      "hasRearBumper": true,
       "hasFenders": true,
       "hasDoors": true,
       "hasTrunk": false
     },
-    "keyTier": "flip",
+    "keyTier": "metal",
     "requiredKeyType": null,
     "availableColors": [
       {
-        "name": "Transit Blue",
-        "hex": "#2563eb",
+        "name": "PAZ Sky Blue",
+        "hex": "#0284c7",
         "roofHex": "#f8fafc"
       },
       {
-        "name": "Suburban Orange",
-        "hex": "#ea580c",
+        "name": "PAZ Municipal Cream-Green",
+        "hex": "#15803d",
+        "roofHex": "#fef3c7"
+      },
+      {
+        "name": "PAZ Amber Route",
+        "hex": "#d97706",
+        "roofHex": "#f8fafc"
+      },
+      {
+        "name": "PAZ Cream Ivory",
+        "hex": "#eab308",
         "roofHex": "#f8fafc"
       }
     ],
     "chassisAnatomy": {
       "xNose": 0.5,
-      "xCowl": 0.46,
-      "xA": 0.4,
-      "xB": 0.14,
-      "xC": -0.18,
-      "xRearHeader": -0.42,
+      "xCowl": 0.44,
+      "xA": 0.37,
+      "xB": 0.12,
+      "xC": -0.2,
+      "xRearHeader": -0.44,
       "xTail": -0.5,
-      "xFrontAxle": 0.27,
-      "xRearAxle": -0.24,
-      "xEngine": -0.38,
-      "xCore": 0,
-      "frameRatio": 0.88
+      "xFrontAxle": 0.31,
+      "xRearAxle": -0.2,
+      "xEngine": 0.4,
+      "xCore": 0.04,
+      "frameRatio": 0.86
     },
     "opticsMounts": {
       "headlightLeft": {
         "xFrac": 0.48,
-        "yFrac": -0.39
+        "yFrac": -0.4
       },
       "headlightRight": {
         "xFrac": 0.48,
-        "yFrac": 0.39
+        "yFrac": 0.4
       },
       "taillightLeft": {
         "xFrac": -0.485,
-        "yFrac": -0.42
+        "yFrac": -0.41
       },
       "taillightRight": {
         "xFrac": -0.485,
-        "yFrac": 0.42
-      },
-      "fogLightLeft": {
-        "xFrac": 0.485,
-        "yFrac": -0.41
-      },
-      "fogLightRight": {
-        "xFrac": 0.485,
         "yFrac": 0.41
       },
+      "fogLightLeft": {
+        "xFrac": 0.495,
+        "yFrac": -0.34
+      },
+      "fogLightRight": {
+        "xFrac": 0.495,
+        "yFrac": 0.34
+      },
       "thirdBrakeLight": {
-        "enabled": true,
+        "enabled": false,
         "xFrac": -0.48,
         "yFrac": 0,
-        "width": 4,
-        "height": 0.9,
-        "type": "led_strip"
+        "width": 3,
+        "height": 0.8,
+        "type": "incandescent_bar"
       }
     }
   },

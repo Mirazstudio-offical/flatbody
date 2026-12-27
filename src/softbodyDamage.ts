@@ -393,8 +393,11 @@ function getFuelTankLocalPoints(car: Vehicle): { x: number; y: number }[] {
     carType === 'delivery_truck';
   const isTractor = isTractorVehicle(carType);
   const isBike = isMotorcycle(carType);
-  const isRearEngineBus = carType === 'bus' || carType === 'bus_minibus';
+  const isRearEngineBus = carType === 'bus_minibus';
 
+  if (carType === 'bus') {
+    return [{ x: -0.05 * L, y: -0.44 * W }];
+  }
   if (isTruck) {
     return [
       { x: 0.05 * L, y: -0.44 * W },
@@ -724,7 +727,7 @@ export function evaluateSoftBodyComponentDamage(
   const halfW = W * 0.5;
   const isTrailer = isTrailerVehicle(car);
   const carType = car.type || 'sedan';
-  const isRearEngineBus = carType === 'bus' || carType === 'bus_minibus';
+  const isRearEngineBus = carType === 'bus_minibus';
   const isBike = isMotorcycle(carType);
 
   if (!system.componentBaselines) {

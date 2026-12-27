@@ -166,58 +166,6 @@ function drawTransitSeat(
   }
 }
 
-function drawDoubleTransitBench(
-  ctx: CanvasRenderingContext2D,
-  sx: number,
-  winY: number,
-  aisleY: number,
-  seatLen: number,
-  eachWid: number,
-  deform: DeformFn
-): void {
-  const minY = Math.min(winY, aisleY) - eachWid * 0.5;
-  const maxY = Math.max(winY, aisleY) + eachWid * 0.5;
-  const hl = seatLen * 0.5;
-
-  // Shared under-bench shadow & steel subframe
-  drawBoxShadow(ctx, sx - hl, minY, sx + hl, maxY, 0.55, -0.35, 0.4, 0.28, deform);
-  drawRoundedBox(ctx, sx - hl, minY, sx + hl, maxY, 0.55, '#0f172a', deform, '#334155', 0.38);
-
-  // Two distinct ergonomic cushions
-  for (const sy of [winY, aisleY]) {
-    drawTransitSeat(ctx, sx, sy, seatLen - 0.2, eachWid - 0.25, 0, deform, {
-      hasGrabRail: false,
-      cushionColor: '#0369a1',
-      accentColor: '#38bdf8',
-    });
-  }
-
-  // Continuous double safety-yellow tubular handrail across rear top edge
-  strokePoly(
-    ctx,
-    [
-      [sx - hl + 0.34, minY + 0.65],
-      [sx - hl + 0.34, maxY - 0.65],
-    ],
-    '#a16207',
-    0.95,
-    deform
-  );
-  strokePoly(
-    ctx,
-    [
-      [sx - hl + 0.34, minY + 0.72],
-      [sx - hl + 0.34, maxY - 0.72],
-    ],
-    '#facc15',
-    0.55,
-    deform
-  );
-
-  // Vertical aisle-side grab horn sticking slightly upward on aisle corner
-  const aisleCornerY = Math.abs(aisleY) < Math.abs(winY) ? aisleY + (aisleY < 0 ? eachWid * 0.42 : -eachWid * 0.42) : winY;
-  drawDeformedDot(ctx, sx - hl + 0.34, aisleCornerY, 0.46, '#eab308', deform, '#713f12', 0.22);
-}
 
 function drawRotatingSteeringWheel(
   ctx: CanvasRenderingContext2D,
@@ -315,39 +263,38 @@ function drawDoorStepwell(
   drawRoundedBox(ctx, x1 + 0.1, yMax - 0.52, x2 - 0.1, yMax, 0.1, '#94a3b8', deform);
 }
 
-function drawWheelchairFloorEmblem(
+function drawPazEngineDoghouse(
   ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  scale: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  steerX: number,
+  driverSeatY: number,
   deform: DeformFn
 ): void {
-  const c = 'rgba(248,250,252,0.88)';
-  // Rear wheel arc
-  const wheelPts: Pt[] = [];
-  for (let i = 0; i <= 12; i++) {
-    const a = 0.45 + (i / 12) * Math.PI * 1.45;
-    wheelPts.push([cx - 0.35 * scale + Math.cos(a) * 1.15 * scale, cy + 0.45 * scale + Math.sin(a) * 1.15 * scale]);
+  // Heavy insulated PAZ front engine cover ("моторный капот / кожух") between driver and front stairwell
+  drawBoxShadow(ctx, x1, y1, x2, y2, 0.75, -0.45, 0.55, 0.34, deform);
+  drawRoundedBox(ctx, x1, y1, x2, y2, 0.75, '#292524', deform, '#090d16', 0.52);
+  // Stitched quilted thermal leatherette cover panels
+  drawRoundedBox(ctx, x1 + 0.55, y1 + 0.45, x2 - 0.55, y2 - 0.45, 0.5, '#3f3a36', deform, '#57534e', 0.3);
+  for (let qx = x1 + 2.2; qx < x2 - 1.5; qx += 3.0) {
+    strokePoly(ctx, [[qx, y1 + 0.55], [qx, y2 - 0.55]], 'rgba(15,23,42,0.45)', 0.35, deform);
   }
-  strokePoly(ctx, wheelPts, c, 0.48, deform, false);
-  // Head dot
-  drawDeformedDot(ctx, cx - 0.15 * scale, cy - 1.35 * scale, 0.42 * scale, c, deform);
-  // Back, seat & lower leg L-shape
-  strokePoly(
-    ctx,
-    [
-      [cx - 0.2 * scale, cy - 0.85 * scale],
-      [cx - 0.2 * scale, cy + 0.25 * scale],
-      [cx + 0.85 * scale, cy + 0.25 * scale],
-      [cx + 1.15 * scale, cy + 1.25 * scale],
-    ],
-    c,
-    0.5,
-    deform,
-    false
-  );
-  // Arm reach
-  strokePoly(ctx, [[cx - 0.2 * scale, cy - 0.35 * scale], [cx + 0.7 * scale, cy - 0.35 * scale]], c, 0.42, deform);
+  strokePoly(ctx, [[x1 + 0.65, 0], [x2 - 0.65, 0]], 'rgba(245,158,11,0.18)', 0.3, deform);
+  // Twin recessed metal snap latches along sides
+  for (const ly of [y1 + 0.28, y2 - 0.28]) {
+    drawRoundedBox(ctx, x1 + 2.2, ly - 0.22, x1 + 3.4, ly + 0.22, 0.1, '#cbd5e1', deform);
+    drawRoundedBox(ctx, x2 - 3.6, ly - 0.22, x2 - 2.4, ly + 0.22, 0.1, '#cbd5e1', deform);
+  }
+  // Tall curved manual PAZ 5-speed gearshift lever emerging from driver-side pocket
+  const shiftBaseX = steerX - 5.2;
+  const shiftBaseY = y1 - 0.55;
+  drawDeformedDot(ctx, shiftBaseX, shiftBaseY, 0.78, '#0f172a', deform, '#334155', 0.25);
+  strokePoly(ctx, [[shiftBaseX, shiftBaseY], [shiftBaseX - 1.45, driverSeatY + 2.45]], '#cbd5e1', 0.46, deform);
+  drawDeformedDot(ctx, shiftBaseX - 1.45, driverSeatY + 2.45, 0.54, '#090d16', deform, '#475569', 0.22);
+  // Manual parking brake ratchet lever behind shifter
+  drawRoundedBox(ctx, shiftBaseX - 3.5, shiftBaseY - 0.45, shiftBaseX - 1.6, shiftBaseY + 0.45, 0.15, '#1e293b', deform, '#94a3b8', 0.24);
 }
 
 function drawExtinguisher(
@@ -390,129 +337,55 @@ function renderCityBusInteriorChassis(
   const fX = cb.frontWallX;
   const rX = cb.rearWallX;
 
-  // 1. Interior structural floor deck (Speckled Transit Tarkett #1c2636)
-  drawRoundedBox(ctx, rX - 0.6, -wY, fX + 0.8, wY, 0.9, '#1b2432', deform, '#090d16', 0.55);
+  // 1. Classic PAZ Ribbed Rubberized Autolin Saloon Floor Deck
+  drawRoundedBox(ctx, rX - 0.5, -wY, fX + 0.8, wY, 0.85, '#1b2430', deform, '#090d16', 0.55);
 
-  // Subtle floor panel cross seams & speckled rubber texture dots
-  for (let fx = rX + 6.0; fx < fX - 3.0; fx += 8.5) {
-    strokePoly(ctx, [[fx, -wY + 0.4], [fx, wY - 0.4]], 'rgba(15,23,42,0.34)', 0.35, deform);
+  // Brushed aluminum longitudinal floor joint strips
+  for (const fy of [-wY + 1.2, -3.5, 3.5, wY - 1.2]) {
+    strokePoly(ctx, [[cb.rearBenchFrontX, fy], [cb.cabPartitionX, fy]], 'rgba(203,213,225,0.22)', 0.35, deform);
   }
 
-  // Central walkable low-floor aisle runner (10.4 px clear corridor)
+  // Central ribbed rubberized PAZ walking aisle runner (~7.0 px clear)
   drawRoundedBox(
     ctx,
     cb.rearBenchFrontX,
-    -2.55,
-    cb.cabPartitionX - 0.4,
-    7.65,
+    -3.3,
+    cb.cabPartitionX + 1.5,
+    3.3,
     0.35,
-    '#253143',
+    '#243040',
     deform
   );
-  // Front boarding vestibule aisle merge
-  drawRoundedBox(
-    ctx,
-    cb.cabPartitionX - 0.5,
-    cb.cabSideY + 0.3,
-    fX - 2.2,
-    wY - 0.3,
-    0.35,
-    '#232f40',
-    deform
-  );
-  // Brushed aluminum aisle edge trim strips
-  strokePoly(ctx, [[cb.rearBenchFrontX, -2.55], [cb.cabPartitionX - 0.4, -2.55]], 'rgba(148,163,184,0.28)', 0.35, deform);
-  strokePoly(ctx, [[cb.rearBenchFrontX, 7.65], [cb.cabPartitionX - 0.4, 7.65]], 'rgba(148,163,184,0.28)', 0.35, deform);
+  for (let rx = cb.rearBenchFrontX + 2.0; rx < cb.cabPartitionX; rx += 4.2) {
+    strokePoly(ctx, [[rx, -3.1], [rx, 3.1]], 'rgba(15,23,42,0.30)', 0.32, deform);
+  }
 
-  // 2. Sculpted Wheelhouse Covers (Front & Rear Axle Humped Housings)
+  // 2. Front & Rear Molded Wheelhouse Housings Under Seats
   for (const ax of [cb.frontAxleX, cb.rearAxleX]) {
-    const halfAx = ax > 0 ? 5.6 : 6.2;
+    const halfAx = ax > 0 ? 5.2 : 5.6;
     for (const side of [-1, 1] as const) {
       const yOut = side * wY;
-      const yIn = side * (wY - 5.2);
-      const y1 = Math.min(yOut, yIn);
-      const y2 = Math.max(yOut, yIn);
-      drawRoundedBox(ctx, ax - halfAx, y1, ax + halfAx, y2, 0.55, '#131b26', deform, '#334155', 0.4);
-      // Ribbed top anti-slip pad & yellow edge warning trim on wheelhouse step
-      strokePoly(
+      const yIn = side * (wY - 4.5);
+      drawRoundedBox(
         ctx,
-        [[ax - halfAx + 0.6, yIn], [ax + halfAx - 0.6, yIn]],
-        'rgba(234,179,8,0.45)',
-        0.42,
-        deform
+        ax - halfAx,
+        Math.min(yOut, yIn),
+        ax + halfAx,
+        Math.max(yOut, yIn),
+        0.5,
+        '#111827',
+        deform,
+        '#334155',
+        0.36
       );
     }
   }
 
-  // 3. Wheelchair & Stroller Standing Bay (накопительная площадка opposite middle door)
-  drawRoundedBox(
-    ctx,
-    cb.wheelchairBayX1,
-    cb.wheelchairBayY1,
-    cb.wheelchairBayX2,
-    cb.wheelchairBayY2,
-    0.55,
-    '#1e3a5f',
-    deform,
-    '#38bdf8',
-    0.38
-  );
-  drawWheelchairFloorEmblem(
-    ctx,
-    (cb.wheelchairBayX1 + cb.wheelchairBayX2) * 0.5,
-    (cb.wheelchairBayY1 + cb.wheelchairBayY2) * 0.5 + 0.8,
-    1.7,
-    deform
-  );
-  // Padded ergonomic hip-rest cushion along left bay wall
-  drawRoundedBox(
-    ctx,
-    cb.wheelchairBayX1 + 1.2,
-    cb.wheelchairBayY1 + 0.1,
-    cb.wheelchairBayX2 - 1.2,
-    cb.wheelchairBayY1 + 1.15,
-    0.3,
-    '#0f172a',
-    deform,
-    '#475569',
-    0.3
-  );
-  // Two tip-up folding seats mounted in bay
-  for (const fx of cb.foldingSeatXs) {
-    drawTransitSeat(ctx, fx, cb.foldingSeatY, 4.4, 4.6, Math.PI / 2, deform, {
-      cushionColor: '#0284c7',
-      accentColor: '#7dd3fc',
-      hasGrabRail: false,
-    });
-  }
-  // Yellow safety rail guarding forward edge of wheelchair bay
-  strokePoly(
-    ctx,
-    [[cb.wheelchairBayX2, cb.wheelchairBayY1 + 0.5], [cb.wheelchairBayX2, cb.wheelchairBayY2 - 0.4]],
-    '#eab308',
-    0.75,
-    deform
-  );
+  // 3. Two Recessed PAZ 2-Step Boarding Stairwells (Front & Rear Right Side)
+  drawDoorStepwell(ctx, cb.doorFrontX, wY - 2.6, wY + 0.15, CITY_BUS_DOOR_HALF_SPAN.front * 2, deform);
+  drawDoorStepwell(ctx, cb.doorRearX, wY - 2.6, wY + 0.15, CITY_BUS_DOOR_HALF_SPAN.rear * 2, deform);
 
-  // 4. Three Recessed Boarding Door Stepwells (+ Middle Wheelchair Fold-Out Ramp Plate)
-  drawDoorStepwell(ctx, cb.doorFrontX, wY - 2.65, wY + 0.15, CITY_BUS_DOOR_HALF_SPAN.front * 2, deform);
-  drawDoorStepwell(ctx, cb.doorMidX, wY - 2.65, wY + 0.15, CITY_BUS_DOOR_HALF_SPAN.middle * 2, deform);
-  drawDoorStepwell(ctx, cb.doorRearX, wY - 2.65, wY + 0.15, CITY_BUS_DOOR_HALF_SPAN.rear * 2, deform);
-  // Fold-out manual wheelchair ramp hinge plate tucked cleanly inside middle door sill
-  drawRoundedBox(
-    ctx,
-    cb.doorMidX - CITY_BUS_DOOR_HALF_SPAN.middle * 0.7,
-    wY - 2.55,
-    cb.doorMidX + CITY_BUS_DOOR_HALF_SPAN.middle * 0.7,
-    wY - 0.7,
-    0.15,
-    '#334155',
-    deform,
-    '#94a3b8',
-    0.25
-  );
-
-  // 5. Rear Raised Engine Compartment Podium & 4-Seat Rear Row
+  // 4. Rear Raised 4-Seat PAZ Bench & Heater Register
   drawRoundedBox(
     ctx,
     rX,
@@ -525,138 +398,98 @@ function renderCityBusInteriorChassis(
     '#334155',
     0.42
   );
-  // Brushed aluminum step riser & hazard strip along edge of rear engine podium
-  strokePoly(ctx, [[cb.rearBenchFrontX, -wY + 0.5], [cb.rearBenchFrontX, wY - 0.5]], '#94a3b8', 0.65, deform);
-  strokePoly(ctx, [[cb.rearBenchFrontX + 0.45, -wY + 0.8], [cb.rearBenchFrontX + 0.45, wY - 0.8]], 'rgba(234,179,8,0.55)', 0.35, deform);
-  // Engine maintenance floor access hatch seam behind rear seat backs
-  drawRoundedBox(ctx, rX + 0.5, -5.8, rX + 3.2, 5.8, 0.25, '#0f172a', deform, '#475569', 0.32);
-
+  strokePoly(ctx, [[cb.rearBenchFrontX, -wY + 0.5], [cb.rearBenchFrontX, wY - 0.5]], '#94a3b8', 0.55, deform);
   for (const ry of cb.rearSeatYs) {
-    drawTransitSeat(ctx, cb.rearBenchSeatX, ry, 5.4, 5.4, 0, deform, {
+    drawTransitSeat(ctx, cb.rearBenchSeatX, ry, 5.2, 5.3, 0, deform, {
       hasGrabRail: false,
-      cushionColor: '#0369a1',
-      accentColor: '#38bdf8',
+      cushionColor: '#7c2d12',
+      accentColor: '#9a3412',
     });
   }
 
-  // 6. Driver Cockpit Enclosure (Front-Left)
-  const cabX1 = cb.cabPartitionX;
-  const cabX2 = fX;
-  const cabY1 = -wY;
-  const cabY2 = cb.cabSideY;
-
-  // Rubberized driver floor mat & pedal cluster (clutch, brake, accelerator)
-  drawRoundedBox(ctx, cabX1 + 0.8, cabY1 + 0.6, cabX2 - 2.6, cabY2 - 0.6, 0.45, '#0c121d', deform, '#1e293b', 0.35);
-  for (const py of [cb.driverSeatY - 1.6, cb.driverSeatY, cb.driverSeatY + 1.7]) {
-    drawRoundedBox(ctx, cb.steerX - 0.8, py - 0.45, cb.steerX + 0.6, py + 0.45, 0.14, '#334155', deform, '#64748b', 0.22);
+  // 5. Classic PAZ-4234 Front Cockpit, Steel Dashboard & Quilted Engine Doghouse
+  // Rubberized driver footwell mat + floor-mounted pedal assembly
+  drawRoundedBox(ctx, cb.cabPartitionX + 0.8, -wY + 0.5, fX - 2.2, cb.cabSideY - 0.4, 0.4, '#0c121d', deform, '#1e293b', 0.35);
+  for (const py of [cb.driverSeatY - 1.5, cb.driverSeatY, cb.driverSeatY + 1.5]) {
+    drawRoundedBox(ctx, cb.steerX - 0.7, py - 0.42, cb.steerX + 0.5, py + 0.42, 0.14, '#334155', deform, '#64748b', 0.22);
   }
 
-  // Curved Wrap-Around Bus Dashboard & Instrument Binnacle
-  fillPoly(
-    ctx,
-    [
-      [fX + 0.3, -wY + 0.3],
-      [fX + 0.5, wY - 0.3],
-      [fX - 2.3, wY - 0.5],
-      [fX - 2.0, cabY2 + 0.6],
-      [fX - 2.5, cabY2 - 0.5],
-      [fX - 3.6, cb.driverSeatY],
-      [fX - 2.5, -wY + 0.4],
-    ],
-    '#0f172a',
-    deform,
-    '#334155',
-    0.45
-  );
-
-  // Backlit instrument cluster gauges & transit telemetry display
-  const dashGaugeX = fX - 2.35;
-  drawRoundedBox(ctx, dashGaugeX - 0.75, cb.driverSeatY - 2.6, dashGaugeX + 0.55, cb.driverSeatY + 2.6, 0.25, '#020617', deform, '#475569', 0.28);
+  // Full-width stamped sheet-metal PAZ front cowl shelf & driver instrument binnacle
+  drawRoundedBox(ctx, fX - 2.4, -wY + 0.3, fX + 0.5, wY - 0.3, 0.4, '#1e293b', deform, '#475569', 0.42);
+  drawRoundedBox(ctx, fX - 2.25, cb.driverSeatY - 2.6, fX - 0.7, cb.driverSeatY + 2.6, 0.24, '#090d16', deform, '#475569', 0.28);
   for (const [gy, col] of [
-    [cb.driverSeatY - 1.5, opt.ignitionOn ? '#38bdf8' : '#1e293b'],
+    [cb.driverSeatY - 1.5, opt.ignitionOn ? '#fde68a' : '#1e293b'],
     [cb.driverSeatY, opt.ignitionOn ? '#22c55e' : '#1e293b'],
     [cb.driverSeatY + 1.5, opt.ignitionOn ? '#f59e0b' : '#1e293b'],
   ] as const) {
-    drawDeformedDot(ctx, dashGaugeX - 0.1, gy, 0.55, col, deform);
+    drawDeformedDot(ctx, fX - 1.45, gy, 0.52, col, deform);
   }
+  // Toggle switch panel + dual pneumatic folding-door valve switches
+  drawDeformedDot(ctx, fX - 1.5, 5.2, 0.32, '#ef4444', deform);
+  drawDeformedDot(ctx, fX - 1.5, 6.2, 0.32, '#22c55e', deform);
 
-  // Right-side driver control pod: 3 pneumatic door buttons + hazard + transmission keypad
-  const podX = fX - 3.2;
-  drawRoundedBox(ctx, podX - 2.6, cabY2 - 2.2, podX + 1.0, cabY2 - 0.45, 0.22, '#1e293b', deform, '#475569', 0.25);
-  for (const [bx, col] of [
-    [podX - 1.9, '#22c55e'],
-    [podX - 1.1, '#22c55e'],
-    [podX - 0.3, '#ef4444'],
-    [podX + 0.5, '#f59e0b'],
-  ] as const) {
-    drawDeformedDot(ctx, bx, cabY2 - 1.32, 0.28, col, deform);
-  }
+  // Iconic PAZ front engine doghouse ("моторный кожух / капот") with gearstick & handbrake
+  drawPazEngineDoghouse(
+    ctx,
+    cb.engineBoxX1,
+    cb.engineBoxY1,
+    cb.engineBoxX2,
+    cb.engineBoxY2,
+    cb.steerX,
+    cb.driverSeatY,
+    deform
+  );
 
-  // Live Rotating 4-Spoke Heavy Transit Steering Wheel
-  drawRotatingSteeringWheel(ctx, cb.steerX, cb.steerY, 2.45, steerAngle, deform, 4);
-
-  // Suspended Air-Ride Driver Seat
-  drawTransitSeat(ctx, cb.driverSeatX, cb.driverSeatY, 6.2, 6.2, 0, deform, {
+  // Live Rotating 3-Spoke Vintage Bus Steering Wheel & Sprung Driver Seat
+  drawRotatingSteeringWheel(ctx, cb.steerX, cb.steerY, 2.35, steerAngle, deform, 3);
+  drawTransitSeat(ctx, cb.driverSeatX, cb.driverSeatY, 5.8, 5.8, 0, deform, {
     isDriver: true,
-    hasArmrests: true,
-    cushionColor: '#1e3a8a',
-    accentColor: '#60a5fa',
+    hasArmrests: false,
+    cushionColor: '#7c2d12',
+    accentColor: '#b45309',
   });
 
-  // Glazed Driver Cabin Partition Walls + Hinged Entry Gate + Ticket Hatch
-  drawRoundedBox(ctx, cabX1 - 0.45, cabY1, cabX1 + 0.45, cabY2 + 0.35, 0.2, '#334155', deform, '#090d16', 0.38);
-  // Tempered glass window pane on rear bulkhead
-  strokePoly(ctx, [[cabX1, cabY1 + 1.2], [cabX1, cabY2 - 1.0]], '#7dd3fc', 0.45, deform);
-  // Side glass partition & ticket transaction tray
-  drawRoundedBox(ctx, cabX1 + 5.2, cabY2 - 0.35, fX - 2.4, cabY2 + 0.35, 0.18, '#334155', deform, '#090d16', 0.35);
-  strokePoly(ctx, [[cabX1 + 6.0, cabY2], [fX - 3.2, cabY2]], '#7dd3fc', 0.42, deform);
-  // Hinged cabin door (half-height partition gate)
-  strokePoly(ctx, [[cabX1 + 0.5, cabY2], [cabX1 + 5.1, cabY2]], '#475569', 0.85, deform);
-  // Small ticket pass-through tray
-  drawRoundedBox(ctx, cabX1 + 8.5, cabY2 - 0.55, cabX1 + 12.2, cabY2 + 0.55, 0.16, '#94a3b8', deform, '#1e293b', 0.22);
+  // Tubular steel guardrail behind driver seat + cabin fire extinguisher
+  strokePoly(ctx, [[cb.cabPartitionX, -wY + 0.3], [cb.cabPartitionX, cb.cabSideY]], '#cbd5e1', 0.85, deform);
+  strokePoly(ctx, [[cb.cabPartitionX + 5.8, cb.cabSideY], [fX - 2.2, cb.cabSideY]], '#94a3b8', 0.72, deform);
+  drawDeformedDot(ctx, cb.cabPartitionX, cb.cabSideY, 0.48, '#cbd5e1', deform, '#334155', 0.2);
+  drawExtinguisher(ctx, cb.cabPartitionX + 1.0, cb.cabSideY - 1.4, deform);
 
-  // 7. Passenger Double & Single Seats
+  // 6. Classic 2+2 Tubular PAZ Bench Rows (Left & Right) + Chrome Seat Grab Bars
+  const drawPazDoubleBench = (sx: number, y1: number, y2: number) => {
+    const minY = Math.min(y1, y2) - 2.15;
+    const maxY = Math.max(y1, y2) + 2.15;
+    drawBoxShadow(ctx, sx - 2.5, minY, sx + 2.5, maxY, 0.45, -0.3, 0.35, 0.25, deform);
+    drawRoundedBox(ctx, sx - 2.5, minY, sx + 2.5, maxY, 0.45, '#1e293b', deform, '#475569', 0.32);
+    for (const sy of [y1, y2]) {
+      drawTransitSeat(ctx, sx, sy, 4.9, 4.1, 0, deform, {
+        hasGrabRail: false,
+        cushionColor: '#7c2d12',
+        accentColor: '#9a3412',
+      });
+    }
+    // Signature PAZ chrome steel grab rail running along rear backrest top
+    strokePoly(ctx, [[sx - 2.25, minY + 0.45], [sx - 2.25, maxY - 0.45]], '#cbd5e1', 0.62, deform);
+  };
+
   for (const sx of cb.leftRowXs) {
-    drawDoubleTransitBench(ctx, sx, cb.leftWinY, cb.leftAisleY, 5.4, 5.0, deform);
+    drawPazDoubleBench(sx, cb.leftWinY, cb.leftAisleY);
   }
   for (const sx of cb.rightRowXs) {
-    drawBoxShadow(ctx, sx - 2.7, cb.rightSingleY - 2.6, sx + 2.7, cb.rightSingleY + 2.6, 0.5, -0.3, 0.35, 0.25, deform);
-    drawTransitSeat(ctx, sx, cb.rightSingleY, 5.4, 5.2, 0, deform, {
-      cushionColor: '#0369a1',
-      accentColor: '#38bdf8',
-    });
+    drawPazDoubleBench(sx, cb.rightAisleY, cb.rightWinY);
   }
 
-  // 8. Tempered-Glass Door Modesty Screens & Vertical Stanchion Bases + NFC Validators + Fire Extinguisher
-  const modestyScreens: [number, number, number][] = [
-    [cb.doorFrontX - (CITY_BUS_DOOR_HALF_SPAN.front + 0.3), wY - 4.5, wY - 0.2],
-    [cb.doorMidX + (CITY_BUS_DOOR_HALF_SPAN.middle + 0.3), wY - 4.5, wY - 0.2],
-    [cb.doorMidX - (CITY_BUS_DOOR_HALF_SPAN.middle + 0.3), wY - 4.5, wY - 0.2],
-    [cb.doorRearX + (CITY_BUS_DOOR_HALF_SPAN.rear + 0.3), wY - 4.5, wY - 0.2],
+  // 7. Chrome Stanchion Tubes & Partition Bars Flanking Both PAZ Stepwells
+  const stanchions: [number, number][] = [
+    [cb.doorFrontX - (CITY_BUS_DOOR_HALF_SPAN.front + 0.35), wY - 4.2],
+    [cb.doorFrontX + (CITY_BUS_DOOR_HALF_SPAN.front + 0.35), wY - 4.2],
+    [cb.doorRearX + (CITY_BUS_DOOR_HALF_SPAN.rear + 0.35), wY - 4.2],
+    [cb.doorRearX - (CITY_BUS_DOOR_HALF_SPAN.rear + 0.35), wY - 4.2],
   ];
-  for (const [mx, y1, y2] of modestyScreens) {
-    strokePoly(ctx, [[mx, y1], [mx, y2]], '#eab308', 0.72, deform);
-    strokePoly(ctx, [[mx, y1 + 0.4], [mx, y2 - 0.4]], 'rgba(125,211,252,0.55)', 0.35, deform);
-    drawDeformedDot(ctx, mx, y1, 0.5, '#eab308', deform, '#713f12', 0.22);
+  for (const [mx, my] of stanchions) {
+    strokePoly(ctx, [[mx, my], [mx, wY - 0.25]], '#cbd5e1', 0.62, deform);
+    drawDeformedDot(ctx, mx, my, 0.44, '#e2e8f0', deform, '#334155', 0.2);
   }
-
-  // NFC Contactless Fare Validators at all 3 doors
-  drawCardValidator(ctx, cb.doorFrontX - (CITY_BUS_DOOR_HALF_SPAN.front + 0.3), wY - 3.9, opt.ignitionOn, deform);
-  drawCardValidator(ctx, cb.doorMidX + (CITY_BUS_DOOR_HALF_SPAN.middle + 0.3), wY - 3.9, opt.ignitionOn, deform);
-  drawCardValidator(ctx, cb.doorMidX - (CITY_BUS_DOOR_HALF_SPAN.middle + 0.3), wY - 3.9, opt.ignitionOn, deform);
-  drawCardValidator(ctx, cb.doorRearX + (CITY_BUS_DOOR_HALF_SPAN.rear + 0.3), wY - 3.9, opt.ignitionOn, deform);
-
-  // Additional aisle stanchion column bases
-  for (const [px, py] of [
-    [cb.cabPartitionX - 0.5, 0.4],
-    [cb.wheelchairBayX1, cb.wheelchairBayY2 + 0.3],
-    [cb.wheelchairBayX2, cb.wheelchairBayY2 + 0.3],
-  ] as const) {
-    drawDeformedDot(ctx, px, py, 0.55, '#eab308', deform, '#713f12', 0.25);
-  }
-
-  // ОП-5 Red Powder Fire Extinguisher mounted near front right bulkhead
-  drawExtinguisher(ctx, cb.cabPartitionX + 1.2, wY - 1.4, deform);
 }
 
 function renderMinibusInteriorChassis(
@@ -818,136 +651,109 @@ function renderCityBusInteriorUpper(
   const fX = halfL - fc;
   const rX = -halfL + rc;
   const wsFront = fX - 1.2;
-  const wsRear = fX - 3.8;
+  const wsRear = fX - 6.8;
   const gW = halfW * 0.90;
-  const baseColor = car.color || '#2563eb';
+  const baseColor = car.color || '#0284c7';
   const wallIn = cb.wallInY;
 
-  // 1. Cutaway Side Window Rails & Mullions (Split around all 3 open boarding doors on +Y!)
-  // Left side continuous side rail & tinted bonded window strip
+  // 1. Cutaway Side Window Rails & Mullions (Split around the 2 PAZ folding doors on +Y!)
   drawRoundedBox(ctx, rX + 2.0, -halfW + 0.15, wsRear + 0.4, -wallIn + 0.15, 0.2, '#0f172a', deform, '#020617', 0.4);
-  strokePoly(
-    ctx,
-    [[rX + 3.2, -halfW + 0.72], [wsRear - 0.5, -halfW + 0.72]],
-    'rgba(56,189,248,0.48)',
-    0.72,
-    deform
-  );
+  strokePoly(ctx, [[rX + 3.0, -halfW + 0.7], [wsRear - 0.4, -halfW + 0.7]], 'rgba(56,189,248,0.48)', 0.68, deform);
 
   const doorsPose = getCityBusDoorsVisualPose(car);
-  const [frontEntry, midEntry, rearEntry] = doorsPose.doors;
+  const [frontEntry, rearEntry] = doorsPose.doors;
 
-  // Right side window rail segments leaving exact door gaps at rear, mid, front doors
   const rSegments: [number, number][] = [
     [rX + 2.0, rearEntry.gapX1 - 0.1],
-    [rearEntry.gapX2 + 0.1, midEntry.gapX1 - 0.1],
-    [midEntry.gapX2 + 0.1, frontEntry.gapX1 - 0.1],
+    [rearEntry.gapX2 + 0.1, frontEntry.gapX1 - 0.1],
     [frontEntry.gapX2 + 0.1, wsRear + 0.4],
   ];
   for (const [sx1, sx2] of rSegments) {
-    if (sx2 > sx1 + 1.0) {
+    if (sx2 > sx1 + 1.2) {
       drawRoundedBox(ctx, sx1, wallIn - 0.15, sx2, halfW - 0.15, 0.2, '#0f172a', deform, '#020617', 0.4);
-      strokePoly(ctx, [[sx1 + 0.8, halfW - 0.72], [sx2 - 0.8, halfW - 0.72]], 'rgba(56,189,248,0.48)', 0.72, deform);
+      strokePoly(ctx, [[sx1 + 0.8, halfW - 0.7], [sx2 - 0.8, halfW - 0.7]], 'rgba(56,189,248,0.48)', 0.68, deform);
     }
   }
 
-  // Pillar mullions + red emergency glass-breaker hammers on window pillars
-  for (let px = -halfL * 0.76; px <= halfL * 0.68; px += 12.0) {
-    strokePoly(ctx, [[px, -halfW + 0.15], [px, -wallIn + 0.15]], shadePaint(baseColor, -0.1), 0.78, deform);
-    // Small red emergency hammer bracket
-    drawRoundedBox(ctx, px - 0.35, -wallIn - 0.1, px + 0.35, -wallIn + 0.42, 0.1, '#dc2626', deform);
+  for (let px = -halfL * 0.74; px <= halfL * 0.70; px += 10.2) {
+    strokePoly(ctx, [[px, -halfW + 0.15], [px, -wallIn + 0.15]], shadePaint(baseColor, -0.1), 0.72, deform);
+    drawRoundedBox(ctx, px - 0.35, -wallIn - 0.1, px + 0.35, -wallIn + 0.4, 0.1, '#dc2626', deform);
   }
 
-  // 3 articulated pneumatic planetary boarding door pairs on right flank (+Y, fold inward)
+  // Two 4-leaf accordion PAZ folding doors ("ширмовые двери") on right flank
   for (const entry of doorsPose.doors) {
     for (const leaf of entry.leaves) {
-      const stanchionX = leaf.side < 0 ? entry.gapX1 - 0.45 : entry.gapX2 + 0.45;
-      const stanchionY = entry.wallY - 1.15;
-      strokePoly(ctx, [[stanchionX, stanchionY], [leaf.hingeX, leaf.hingeY]], '#475569', 0.42, deform);
-      drawDeformedDot(ctx, stanchionX, stanchionY, 0.38, '#eab308', deform, '#0f172a', 0.2);
       drawArticulatedDoorLeaf(ctx, leaf, deform, {
-        leafThick: 0.86,
-        fillColor: '#0f172a',
-        borderColor: '#334155',
-        borderWidth: 0.38,
-        innerTrimColor: '#1e293b',
-        glassStripeColor: 'rgba(56,189,248,0.62)',
+        leafThick: 0.72,
+        fillColor: shadePaint(baseColor, -0.06),
+        borderColor: '#0f172a',
+        borderWidth: 0.36,
+        innerTrimColor: '#e2e8f0',
+        glassStripeColor: 'rgba(56,189,248,0.58)',
         showHinge: true,
-        hingeRadius: 0.34,
+        hingeRadius: 0.26,
       });
     }
   }
 
-  // 2. Curved Panoramic Front Windshield Header + Lit Route Matrix + Mirrors + Rear Window Sill
+  // 2. Cutaway PAZ Split Windshield Header, Route Brow, Interior Mirror & Exterior Tubular Mirrors
   fillPoly(
     ctx,
     [
-      [wsFront, -gW * 0.90],
-      [wsFront, gW * 0.90],
-      [wsRear, gW * 0.96],
-      [wsRear, -gW * 0.96],
+      [wsFront, -gW * 0.86],
+      [wsFront, gW * 0.86],
+      [wsRear, gW * 0.95],
+      [wsRear, -gW * 0.95],
     ],
     createGlassGradient(ctx, wsFront, -gW, wsRear, gW, 'blue'),
     deform,
     '#090d16',
     0.65
   );
-  drawGlassGlint(ctx, wsRear + 0.3, -gW * 0.85, wsFront - 0.3, gW * 0.85, 0.18, deform);
+  strokePoly(ctx, [[wsFront + 0.1, 0], [wsRear - 0.1, 0]], '#090d16', 1.0, deform);
+  drawGlassGlint(ctx, wsRear + 0.4, -gW * 0.80, wsFront - 0.4, gW * 0.80, 0.17, deform);
 
-  // Backlit amber route number board above windshield
-  drawRoundedBox(ctx, wsRear - 1.2, -gW * 0.48, wsRear + 0.4, gW * 0.48, 0.28, '#090d16', deform, '#334155', 0.35);
-  strokePoly(
-    ctx,
-    [[wsRear - 0.4, -gW * 0.38], [wsRear - 0.4, gW * 0.38]],
-    opt.ignitionOn || opt.positionOn ? '#fbbf24' : '#78350f',
-    0.8,
-    deform
-  );
-
-  // Wide-angle convex interior driver saloon mirror
+  // Route number plate above front header + wide-angle saloon mirror
+  drawRoundedBox(ctx, wsRear - 1.2, -gW * 0.42, wsRear + 0.2, gW * 0.42, 0.25, '#090d16', deform, '#334155', 0.32);
+  strokePoly(ctx, [[wsRear - 0.5, -gW * 0.34], [wsRear - 0.5, gW * 0.34]], opt.ignitionOn || opt.positionOn ? '#fde68a' : '#78350f', 0.72, deform);
   drawRoundedBox(ctx, wsRear - 0.3, -2.5, wsRear + 0.5, -0.5, 0.2, '#e2e8f0', deform, '#0f172a', 0.3);
 
-  // Forward-swept exterior bus mirrors
   for (const side of [-1, 1] as const) {
-    const mBaseX = halfL * 0.88;
-    const mBaseY = side * (halfW - 0.4);
-    const mTipX = fX + 1.4;
-    const mTipY = side * (halfW + 2.3);
-    strokePoly(ctx, [[mBaseX, mBaseY], [mTipX - 1.0, mTipY], [mTipX, mTipY]], '#0f172a', 0.85, deform);
-    drawRoundedBox(ctx, mTipX - 1.4, mTipY - 0.72, mTipX + 1.4, mTipY + 0.72, 0.45, '#1e293b', deform, '#475569', 0.35);
+    const mBaseX = wsRear + 0.6;
+    const mBaseY = side * (halfW - 0.35);
+    const mTipX = fX + (side > 0 ? 1.6 : 1.0);
+    const mTipY = side * (halfW + 2.35);
+    strokePoly(ctx, [[mBaseX, mBaseY], [mTipX - 0.9, mTipY], [mTipX, mTipY]], '#1e293b', 0.65, deform);
+    strokePoly(ctx, [[mBaseX + 2.1, mBaseY], [mTipX - 0.4, mTipY]], '#334155', 0.45, deform);
+    drawRoundedBox(ctx, mTipX - 1.25, mTipY - 0.65, mTipX + 1.15, mTipY + 0.65, 0.42, '#0f172a', deform, '#475569', 0.35);
   }
 
   // Rear header trim lip
-  drawRoundedBox(ctx, rX + 0.4, -wallIn, rX + 2.2, wallIn, 0.3, shadePaint(baseColor, -0.15), deform, '#090d16', 0.45);
+  drawRoundedBox(ctx, rX + 0.4, -wallIn, rX + 2.0, wallIn, 0.28, shadePaint(baseColor, -0.15), deform, '#090d16', 0.45);
 
-  // 3. Semi-Transparent Overhead Handrail Lattice, Straps & Cabin LED Strip Lights
+  // 3. Semi-Transparent Overhead Chrome Handrails, Leather Grip Loops & 4 Round PAZ Ceiling Plafonds
   ctx.save();
-  ctx.globalAlpha = 0.58;
+  ctx.globalAlpha = 0.56;
   const railStartX = cb.rearBenchFrontX + 1.5;
-  const railEndX = cb.cabPartitionX + 1.0;
+  const railEndX = cb.cabPartitionX + 0.5;
 
-  // Dual longitudinal yellow overhead grab rails
-  for (const railY of [-2.4, 5.2]) {
-    strokePoly(ctx, [[railStartX, railY], [railEndX, railY]], '#713f12', 1.0, deform);
-    strokePoly(ctx, [[railStartX, railY], [railEndX, railY]], '#facc15', 0.62, deform);
-
-    // Hanging passenger grip loops along rails
-    for (let sx = railStartX + 4.5; sx <= railEndX - 3.0; sx += 7.5) {
-      drawRoundedBox(ctx, sx - 0.42, railY - 0.9, sx + 0.42, railY + 0.9, 0.25, '#1e293b', deform, '#eab308', 0.24);
+  for (const railY of [-3.2, 3.2]) {
+    strokePoly(ctx, [[railStartX, railY], [railEndX, railY]], '#475569', 0.92, deform);
+    strokePoly(ctx, [[railStartX, railY], [railEndX, railY]], '#e2e8f0', 0.52, deform);
+    for (let sx = railStartX + 4.2; sx <= railEndX - 3.0; sx += 7.8) {
+      drawRoundedBox(ctx, sx - 0.38, railY - 0.85, sx + 0.38, railY + 0.85, 0.22, '#0f172a', deform, '#64748b', 0.22);
     }
   }
 
-  // Transverse ceiling crossbar handrails connecting left/right walls & longitudinal rails
-  for (const bx of [cb.doorFrontX - (CITY_BUS_DOOR_HALF_SPAN.front + 0.3), cb.wheelchairBayX2, cb.wheelchairBayX1, cb.doorRearX + (CITY_BUS_DOOR_HALF_SPAN.rear + 0.3)]) {
-    strokePoly(ctx, [[bx, -wallIn + 0.4], [bx, wallIn - 0.4]], '#eab308', 0.55, deform);
+  for (const bx of [cb.doorFrontX - (CITY_BUS_DOOR_HALF_SPAN.front + 0.3), 0, cb.doorRearX + (CITY_BUS_DOOR_HALF_SPAN.rear + 0.3)]) {
+    strokePoly(ctx, [[bx, -wallIn + 0.5], [bx, wallIn - 0.5]], '#cbd5e1', 0.5, deform);
   }
 
-  // Warm-white longitudinal LED ceiling light strips (brighter when ignition on)
-  const ledCol = opt.ignitionOn || opt.positionOn ? 'rgba(254,249,195,0.85)' : 'rgba(148,163,184,0.38)';
-  for (const ly of [-4.2, 4.2]) {
-    for (let lx = railStartX + 2.0; lx < railEndX - 6.0; lx += 18.0) {
-      strokePoly(ctx, [[lx, ly], [lx + 11.0, ly]], ledCol, 0.65, deform);
-    }
+  // 4 round frosted PAZ ceiling plafonds along centerline
+  const lampGlow = opt.ignitionOn || opt.positionOn ? '#fef08a' : '#94a3b8';
+  for (const lx of [halfL * 0.32, halfL * 0.04, -halfL * 0.24, -halfL * 0.52]) {
+    drawDeformedDot(ctx, lx, 0, 1.5, '#cbd5e1', deform, '#334155', 0.28);
+    drawDeformedDot(ctx, lx, 0, 1.05, lampGlow, deform);
   }
   ctx.restore();
 }

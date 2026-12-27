@@ -4141,11 +4141,15 @@ export function getVehicleAnchor(
   const isTruck = carType.startsWith('truck_') || carType === 'pickup_heavy'|| carType === 'delivery_truck';
   const isTractor = carType.startsWith('tractor_');
   const isBike = carType.startsWith('moto_') || carType.startsWith('moped_');
-  const isRearEngineBus = carType === 'bus'|| carType === 'bus_minibus';
-  
+  const isFrontEngineBus = carType === 'bus';
+  const isRearEngineBus = carType === 'bus_minibus';
+
   if (type === 'radiator') {
     if (isRearEngineBus) {
       f = -0.45 * L;
+      r = 0;
+    } else if (isFrontEngineBus) {
+      f = 0.47 * L;
       r = 0;
     } else if (isTruck || isTractor) {
       f = 0.42 * L;
@@ -4158,6 +4162,9 @@ export function getVehicleAnchor(
     if (isRearEngineBus) {
       f = -0.45 * L;
       r = 0;
+    } else if (isFrontEngineBus) {
+      f = 0.36 * L;
+      r = 0;
     } else if (isTruck || isTractor) {
       f = 0.30 * L;
       r = 0;
@@ -4169,6 +4176,9 @@ export function getVehicleAnchor(
     if (isTruck) {
       f = 0.05 * L;
       r = type === 'fuel_left'? -0.48 * W : (type === 'fuel_right'? 0.48 * W : (Math.random() < 0.5 ? -0.48 * W : 0.48 * W));
+    } else if (isFrontEngineBus) {
+      f = -0.05 * L;
+      r = -0.48 * W;
     } else if (isTractor) {
       f = -0.42 * L;
       r = 0.28 * W;
@@ -4207,6 +4217,9 @@ export function getVehicleAnchor(
       // Muscle / Supercar: Side rocker pipe or rear center pipe
       f = carType === 'muscle_classic'? -0.05 * L : -0.50 * L;
       r = carType === 'muscle_classic'? -0.48 * W : 0;
+    } else if (isFrontEngineBus) {
+      f = -0.49 * L;
+      r = -0.34 * W;
     } else if (isRearEngineBus) {
       f = -0.50 * L;
       r = -0.40 * W;
