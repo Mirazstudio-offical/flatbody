@@ -3,6 +3,8 @@ name: Build & Deploy
 on:
   push:
     branches: [main]
+  # Ручной запуск: на случай, когда GitHub не запустил выкатку после слияния.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,6 +15,8 @@ concurrency:
 
 jobs:
   build:
+    # Вручную можно выбрать любую ветку, а выкатывать и перезаписывать релиз latest можно только из main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
