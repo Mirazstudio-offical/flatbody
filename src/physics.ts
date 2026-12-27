@@ -331,6 +331,10 @@ let playerAutoShiftPref: 'auto' | 'manual' = 'manual';
 // for every shift. Turn off together with the analog pedal (roadmap P2-4).
 const CLUTCH_ASSIST: boolean = true;
 const CLUTCH_ASSIST_SHIFT_SEC = 0.3;
+/** Below this a car taken from a bot counts as standing */
+const TAKEOVER_STANDING_KMH = 5;
+/** A car taken from a bot rolls in the lowest gear that keeps the engine under this share of the gear's top speed */
+const TAKEOVER_MAX_REV_SHARE = 0.6;
 
 // Gearbox speed thresholds in km/h (vehicle.speed is in px/s, convert with PX_S_TO_SPEED_KMH)
 const PARK_PAWL_DAMAGE_KMH = 2.25;
@@ -443,6 +447,41 @@ export function selectLeverGear(vehicle: Vehicle, target: 'P' | 'R' | 'N' | 'D' 
   eng.shiftCooldown = isMachinery ? 0.25 : CLUTCH_ASSIST ? CLUTCH_ASSIST_SHIFT_SEC : 0.45;
   eng.clutchAssistHolding = CLUTCH_ASSIST && gear !== 0 && Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH < DRIVETRAIN_STANDSTILL_KMH;
   return true;
+}
+
+/**
+ * The player takes a car from a bot. Traffic has no gearbox of its own and always
+ * carries first gear, so choose what a driver would have left: neutral when the car
+ * stands, a gear that fits the road speed when it rolls.
+ * "КПП: Авто" stays in first at a stop: it works the clutch itself and cannot leave neutral.
+ */
+export function takeOverTrafficGearbox(vehicle: Vehicle): void {
+  const eng = vehicle.engineState;
+  if (!eng || !eng.engineRunning || eng.transmissionType !== 'MANUAL' || isRoadMachinery(vehicle.type)) return;
+  const idleRPM = eng.idleRPM ?? 850;
+  const redlineRPM = eng.redlineRPM ?? 6000;
+  const speedKmh = Math.abs(vehicle.speed) * PX_S_TO_SPEED_KMH;
+  eng.shiftCooldown = 0;
+  eng.clutchAssistHolding = false;
+
+  if (speedKmh < TAKEOVER_STANDING_KMH) {
+    eng.currentGear = playerAutoShiftPref === 'auto' ? 1 : 0;
+    eng.clutchAssistHolding = eng.currentGear !== 0;
+    eng.clutchPedal = 0;
+    eng.engineRPM = idleRPM;
+    return;
+  }
+
+  if (vehicle.speed < 0) {
+    eng.currentGear = -1;
+  } else {
+    const maxForwardGear = (eng.gearRatios?.length || 7) - 2;
+    let gear = 1;
+    while (gear < maxForwardGear && vehicle.speed > getManualGearMaxSpeedPx(vehicle, eng, gear) * TAKEOVER_MAX_REV_SHARE) gear++;
+    eng.currentGear = gear;
+  }
+  eng.clutchPedal = 1.0;
+  eng.engineRPM = Math.max(idleRPM, getShaftRPM(vehicle, eng, redlineRPM));
 }
 
 /** Highest gear a standing start is possible in, heavy boxes have more low gears and a trailer takes some away. */
