@@ -4804,6 +4804,7 @@ class OnlineManager {
             sound.playHorn(vs.type, undefined, { x: veh.x, y: veh.y, vx: veh.vx, vy: veh.vy }, vs.id);
             this.lastHonkingVehicles.add(vs.id);
           }
+          sound.holdHorn(vs.id);
         } else {
           veh.isHonking = false;
           if (this.lastHonkingVehicles.has(vs.id)) {

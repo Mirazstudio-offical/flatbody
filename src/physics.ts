@@ -13228,6 +13228,7 @@ export function updateVehiclePhysics(
         vehicle.isHonking = true;
         sound.playHorn(vehicle.type, undefined, undefined, vehicle.id);
       }
+      sound.holdHorn(vehicle.id);
       vehicle.hornEffectTimer = 0.2;
     } else {
       if (vehicle.isHonking) {
