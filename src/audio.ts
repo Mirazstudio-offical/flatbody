@@ -116,7 +116,11 @@ interface ActiveHornVoice {
   airHiss: boolean;
   autoStopTimer: ReturnType<typeof setTimeout> | null;
   stopped: boolean;
+  /** Last time a held horn was confirmed by its source (see holdHorn) */
+  heldAt?: number;
 }
+
+const HORN_HOLD_TIMEOUT_MS = 2500;
 
 function dbToGain(db: number): number {
   return Math.pow(10, db / 20);
@@ -1646,8 +1650,29 @@ class SoundEngine {
 
     if (autoStopMs && autoStopMs > 0) {
       voice.autoStopTimer = setTimeout(() => this.stopHorn(false, key), autoStopMs);
+    } else {
+      this.armHornWatchdog(key, voice);
     }
     this.hornVoices.set(key, voice);
+  }
+
+  /**
+   * A held horn lives only while its source keeps calling holdHorn. Without this it sounded
+   * forever whenever the release never arrived (room left, vehicle no longer simulated).
+   */
+  private armHornWatchdog(key: string, voice: ActiveHornVoice, delayMs: number = HORN_HOLD_TIMEOUT_MS) {
+    voice.heldAt ??= Date.now();
+    voice.autoStopTimer = setTimeout(() => {
+      const idleMs = Date.now() - (voice.heldAt ?? 0);
+      if (idleMs >= HORN_HOLD_TIMEOUT_MS) this.stopHorn(false, key);
+      else this.armHornWatchdog(key, voice, HORN_HOLD_TIMEOUT_MS - idleMs);
+    }, delayMs);
+  }
+
+  public holdHorn(voiceId?: string | number) {
+    const key = voiceId !== undefined && voiceId !== null ? String(voiceId) : 'local';
+    const voice = this.hornVoices.get(key);
+    if (voice) voice.heldAt = Date.now();
   }
 
   public stopHorn(immediate: boolean = false, voiceId?: string | number) {
