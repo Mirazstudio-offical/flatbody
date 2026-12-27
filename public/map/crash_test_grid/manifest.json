@@ -6,15 +6,15 @@
   "description": "Компактный испытательный полигон в стиле Gridmap: скоростные заезды, фронтальные и смещённые удары, слалом, площадка управляемости и грунтовый сектор.",
   "defaultSpawnId": "crash_paddock",
   "width": 4800,
-  "height": 3900,
+  "height": 4700,
   "features": { "flatbodyStatics": false, "biomes": "uniform", "wildlife": false, "bounds": { "minX": 0, "minY": 0 } },
   "weather": "clear",
   "thumb": "m7",
   "stats": {
-    "roads": 12,
+    "roads": 14,
     "buildings": 0,
     "trees": 0,
-    "spawnPoints": 6,
+    "spawnPoints": 7,
     "railwayTracks": 0
   },
   "files": {
