@@ -25,6 +25,9 @@ import {
   putItemInHand,
   takeItemFromHand,
   stowItemFromHandToPockets,
+  takeOneFromHand,
+  returnToHand,
+  takeOneToHand,
   addPlayerNotification,
 } from '../items';
 import {
@@ -383,7 +386,7 @@ const KitchenTableModalContent: React.FC<{
     const res = putItemInHand(player, hand, removed);
     if (res.success) {
       if (prevHand) {
-        addItemToFurnitureStorage(storage, prevHand, 1);
+        addItemToFurnitureStorage(storage, prevHand, prevHand.count);
       }
       sound.playPickup();
       if (selectedKey === `table:${tableIdx}`) setSelectedKey(null);
@@ -422,7 +425,7 @@ const KitchenTableModalContent: React.FC<{
       showToast(check.reason || 'Предмет не помещается на столе');
       return;
     }
-    const taken = takeItemFromHand(player, hand);
+    const taken = takeOneFromHand(player, hand);
     if (!taken) return;
     const res = addItemToFurnitureStorage(storage, taken, 1);
     if (res.success) {
@@ -430,7 +433,7 @@ const KitchenTableModalContent: React.FC<{
       if (selectedKey === `hand:${hand}`) setSelectedKey(null);
       notifyChanged();
     } else {
-      putItemInHand(player, hand, taken);
+      returnToHand(player, hand, taken);
       showToast(res.message);
     }
   };
@@ -629,18 +632,12 @@ const KitchenTableModalContent: React.FC<{
       const item = player.inventory[from];
       if (!item) return;
       const hand = targetKey === 'hand:left' ? 'left' : 'right';
-      const removed = removeItemFromPlayer(player, from, 1);
-      if (removed) {
-        const prevHand = takeItemFromHand(player, hand);
-        const res = putItemInHand(player, hand, removed);
-        if (res.success) {
-          if (prevHand) addItemToPlayer(player, prevHand);
-          sound.playPickup();
-          notifyChanged();
-        } else {
-          if (prevHand) putItemInHand(player, hand, prevHand);
-          addItemToPlayer(player, removed);
-        }
+      const res = takeOneToHand(player, from, hand);
+      if (res.success) {
+        sound.playPickup();
+        notifyChanged();
+      } else {
+        showToast(res.message);
       }
       return;
     }

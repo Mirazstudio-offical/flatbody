@@ -28,6 +28,9 @@ import {
   putItemInHand,
   takeItemFromHand,
   stowItemFromHandToPockets,
+  takeOneFromHand,
+  returnToHand,
+  takeOneToHand,
 } from '../items';
 import { getEffectiveFluidWrapper } from '../interactionCrafting';
 import {
@@ -271,7 +274,7 @@ const KitchenStoveModalContent: React.FC<{
       const hand = sourceKey === 'hand:left' ? 'left' : 'right';
       const item = hand === 'left' ? player.leftHandItem : player.rightHandItem;
       if (!item) return;
-      const taken = takeItemFromHand(player, hand);
+      const taken = takeOneFromHand(player, hand);
       if (!taken) return;
       const res = placeItemOnStoveBurner(storage, bIdx, taken);
       if (res.success) {
@@ -280,7 +283,7 @@ const KitchenStoveModalContent: React.FC<{
         if (selectedKey === sourceKey) setSelectedKey(null);
         notifyChanged();
       } else {
-        putItemInHand(player, hand, taken);
+        returnToHand(player, hand, taken);
         showToast(res.message);
       }
       return;
@@ -309,7 +312,9 @@ const KitchenStoveModalContent: React.FC<{
     const taken = removeItemFromStoveBurner(storage, burnerIdx);
     if (!taken) return;
 
-    if (hand) {
+    // Стопку в руке не подменяем: конфорка и духовка вмещают один предмет, остаток пропал бы
+    const heldCount = (hand === 'left' ? player.leftHandItem : hand === 'right' ? player.rightHandItem : null)?.count ?? 0;
+    if (hand && heldCount <= 1) {
       const prevHand = takeItemFromHand(player, hand);
       const res = putItemInHand(player, hand, taken);
       if (res.success) {
@@ -368,7 +373,7 @@ const KitchenStoveModalContent: React.FC<{
       const hand = sourceKey === 'hand:left' ? 'left' : 'right';
       const item = hand === 'left' ? player.leftHandItem : player.rightHandItem;
       if (!item) return;
-      const taken = takeItemFromHand(player, hand);
+      const taken = takeOneFromHand(player, hand);
       if (!taken) return;
       const res = addItemToStoveOven(storage, taken);
       if (res.success) {
@@ -376,7 +381,7 @@ const KitchenStoveModalContent: React.FC<{
         if (selectedKey === sourceKey) setSelectedKey(null);
         notifyChanged();
       } else {
-        putItemInHand(player, hand, taken);
+        returnToHand(player, hand, taken);
         showToast(res.message);
       }
       return;
@@ -404,7 +409,9 @@ const KitchenStoveModalContent: React.FC<{
     const taken = removeItemFromStoveOven(storage, ovenIdx);
     if (!taken) return;
 
-    if (hand) {
+    // Стопку в руке не подменяем: конфорка и духовка вмещают один предмет, остаток пропал бы
+    const heldCount = (hand === 'left' ? player.leftHandItem : hand === 'right' ? player.rightHandItem : null)?.count ?? 0;
+    if (hand && heldCount <= 1) {
       const prevHand = takeItemFromHand(player, hand);
       const res = putItemInHand(player, hand, taken);
       if (res.success) {
@@ -487,18 +494,12 @@ const KitchenStoveModalContent: React.FC<{
     if (sourceKey.startsWith('inv:') && dstIsHand) {
       const from = parseInt(sourceKey.slice(4), 10);
       const hand = targetKey === 'hand:left' ? 'left' : 'right';
-      const removed = removeItemFromPlayer(player, from, 1);
-      if (removed) {
-        const prevHand = takeItemFromHand(player, hand);
-        const res = putItemInHand(player, hand, removed);
-        if (res.success) {
-          if (prevHand) addItemToPlayer(player, prevHand);
-          sound.playPickup();
-          notifyChanged();
-        } else {
-          if (prevHand) putItemInHand(player, hand, prevHand);
-          addItemToPlayer(player, removed);
-        }
+      const res = takeOneToHand(player, from, hand);
+      if (res.success) {
+        sound.playPickup();
+        notifyChanged();
+      } else {
+        showToast(res.message);
       }
       return;
     }
