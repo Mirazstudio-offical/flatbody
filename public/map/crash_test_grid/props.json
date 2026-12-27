@@ -454,6 +454,111 @@
       "y": 3480,
       "type": "cone",
       "angle": 0
+    },
+    {
+      "id": "grid_tbone_sign_start",
+      "x": 2360,
+      "y": 3930,
+      "type": "industrial_sign",
+      "angle": 0
+    },
+    {
+      "id": "grid_tbone_light_nw",
+      "x": 3525,
+      "y": 3925,
+      "type": "industrial_floodlight",
+      "angle": 0.7854
+    },
+    {
+      "id": "grid_tbone_light_ne",
+      "x": 3675,
+      "y": 3925,
+      "type": "industrial_floodlight",
+      "angle": 2.3562
+    },
+    {
+      "id": "grid_tbone_light_sw",
+      "x": 3525,
+      "y": 4075,
+      "type": "industrial_floodlight",
+      "angle": -0.7854
+    },
+    {
+      "id": "grid_tbone_light_se",
+      "x": 3675,
+      "y": 4075,
+      "type": "industrial_floodlight",
+      "angle": -2.3562
+    },
+    {
+      "id": "grid_tbone_cone_1",
+      "x": 2650,
+      "y": 3956,
+      "type": "cone",
+      "angle": 0
+    },
+    {
+      "id": "grid_tbone_cone_2",
+      "x": 2650,
+      "y": 4044,
+      "type": "cone",
+      "angle": 0
+    },
+    {
+      "id": "grid_tbone_cone_3",
+      "x": 3000,
+      "y": 3956,
+      "type": "cone",
+      "angle": 0
+    },
+    {
+      "id": "grid_tbone_cone_4",
+      "x": 3000,
+      "y": 4044,
+      "type": "cone",
+      "angle": 0
+    },
+    {
+      "id": "grid_tbone_cone_5",
+      "x": 3350,
+      "y": 3956,
+      "type": "cone",
+      "angle": 0
+    },
+    {
+      "id": "grid_tbone_cone_6",
+      "x": 3350,
+      "y": 4044,
+      "type": "cone",
+      "angle": 0
+    },
+    {
+      "id": "grid_tbone_tires_east_1",
+      "x": 4510,
+      "y": 3972,
+      "type": "industrial_tires",
+      "angle": 1.5708
+    },
+    {
+      "id": "grid_tbone_tires_east_2",
+      "x": 4510,
+      "y": 4028,
+      "type": "industrial_tires",
+      "angle": 1.5708
+    },
+    {
+      "id": "grid_tbone_tires_south_1",
+      "x": 3572,
+      "y": 4570,
+      "type": "industrial_tires",
+      "angle": 0
+    },
+    {
+      "id": "grid_tbone_tires_south_2",
+      "x": 3628,
+      "y": 4570,
+      "type": "industrial_tires",
+      "angle": 0
     }
   ]
 }
