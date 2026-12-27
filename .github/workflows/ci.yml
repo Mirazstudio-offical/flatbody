@@ -78,6 +78,9 @@ jobs:
       - name: Inventory stacks (items must neither vanish nor duplicate)
         run: npx tsx scripts/inventory_stack_test.ts
 
+      - name: Network trust (guests must not control the room)
+        run: npx tsx scripts/net_trust_test.ts
+
       - name: Build frontend
         env:
           VITE_SUPABASE_URL: https://zpipuherkeguoyfdmyhw.supabase.co

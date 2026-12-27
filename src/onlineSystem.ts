@@ -14,6 +14,7 @@ import {
   VehicleDamage,
   WeatherType
 } from './types';
+import { isPacketAllowed, RELAYED_PACKETS } from './netRules';
 import { CAR_CONFIGS, createDefaultEngineState, createDefaultFuelSystem, ensureVehicleDamage } from './vehicleHelpers';
 import { applyPowertrain } from './powertrainVariants';
 import { sound } from './audio';
@@ -2315,6 +2316,10 @@ class OnlineManager {
     // Ignore self packets
     if ('peerId' in packet && packet.peerId === this.localPeerId) return;
 
+    // Before deduplication: a rejected packet must not claim a packetId
+    const trustedHostId = this.activeHostPeerId || `m2d_${this.roomCode}_host`;
+    if (!isPacketAllowed(packet, this.isHost, senderPeerId, trustedHostId)) return;
+
     // Deduplicate packets (skip allocation churn for high-rate ping/pong)
     if (packet.type !== 'ping' && packet.type !== 'pong') {
       if (this.recentPacketIds.has(packet.packetId)) return;
@@ -2393,24 +2398,12 @@ class OnlineManager {
       }
     }
 
-    // Host relay: relay authenticated non-auth/non-admin packets to other authenticated clients (star topology)
+    // Host relay: forward only player state, chat and leave to the other guests (star topology)
     if (
       this.isHost &&
       source === 'webrtc' &&
       senderPeerId &&
-      packet.type !== 'auth_submit' &&
-      packet.type !== 'auth_challenge' &&
-      packet.type !== 'auth_result' &&
-      packet.type !== 'join' &&
-      packet.type !== 'kick' &&
-      packet.type !== 'teleport' &&
-      packet.type !== 'player_save_upload' &&
-      packet.type !== 'player_save_restore' &&
-      packet.type !== 'world_map_meta' &&
-      packet.type !== 'world_map_chunk' &&
-      packet.type !== 'world_map_request' &&
-      packet.type !== 'ping' &&
-      packet.type !== 'pong'
+      RELAYED_PACKETS.has(packet.type)
     ) {
       // Drop chat packets from muted players before relaying to others
       if (packet.type === 'chat') {
