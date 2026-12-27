@@ -7,6 +7,9 @@ import { sound } from './audio';
 import { normalAndTangential } from './damageModel';
 import { closestPointOnRail, getRailPoint, getRailRuns, getRailShape, MAX_DENT_PX, railOverlapsRect } from './guardrailGeometry';
 
+/** px/s: удар слышно от 2 м/с сближения, искры скольжения от 3 м/с. */
+const IMPACT_SOUND_SPEED = 20;
+const SPARK_SLIDE_SPEED = 30;
 /** Сближение медленнее этого (px/s, 10 px = 1 м) не мнёт рейку. */
 const DENT_MIN_SPEED = 8;
 
@@ -302,12 +305,13 @@ export class GuardrailPhysics {
       applyVehicleDamageAndDeformation(veh, closestX, closestY, approachParts.normalApproach * 0.35, Math.abs(approachParts.tangential), world, 12000, true, undefined, false, pushNx, pushNy);
 
       // Play plastic barrel & sand impact sound
-      if (rawSpeed > 8) {
+      if (-velDotN > IMPACT_SOUND_SPEED) {
         sound.playCollision(Math.min(0.8, rawSpeed / 50), sound.vehicleSoundCoords(closestX, closestY, veh));
       }
 
       // Spawn yellow plastic shards and silica sand grains
-      for (let p = 0; p < 6; p++) {
+      const hardHit = -velDotN > IMPACT_SOUND_SPEED;
+      for (let p = 0; p < (hardHit ? 6 : 0); p++) {
         const pAngle = Math.random() * Math.PI * 2;
         const pSpeed = 22 + Math.random() * 58;
         const isSandGrain = p >= 4;
@@ -336,7 +340,7 @@ export class GuardrailPhysics {
       }
 
       // Silica sand dust puff dislodged from impact attenuator barrel
-      for (let s = 0; s < 2; s++) {
+      for (let s = 0; s < (hardHit ? 2 : 0); s++) {
         world.particles.push({
           x: closestX + (Math.random() - 0.5) * 8,
           y: closestY + (Math.random() - 0.5) * 8,
@@ -396,12 +400,16 @@ export class GuardrailPhysics {
       applyVehicleDamageAndDeformation(veh, closestX, closestY, Math.abs(velDotN) * 0.2, Math.abs(velDotT), world, 12000, false, undefined, false, pushNx, pushNy);
 
       // Play soft metal contact sound
-      if (rawSpeed > 10) {
+      // Только удар: прижатая газом или скользящая машина не тарахтит звуком столкновения
+      if (-velDotN > IMPACT_SOUND_SPEED) {
         sound.playCollision(Math.min(0.5, rawSpeed / 90), sound.vehicleSoundCoords(closestX, closestY, veh));
       }
 
       // 8. Spawn incandescent friction sparks flying backwards along the rail
-      const sparkCount = Math.min(14, Math.floor(rawSpeed / 10) + 2);
+      // Искры дают удар или быстрое скольжение, а не стояние в упор
+      const sparkCount = -velDotN > IMPACT_SOUND_SPEED || Math.abs(velDotT) > SPARK_SLIDE_SPEED
+        ? Math.min(14, Math.floor(rawSpeed / 10) + 2)
+        : 0;
       for (let s = 0; s < sparkCount; s++) {
         const sparkSpeed = rawSpeed * 1.2 + 40 + Math.random() * 60;
         const sparkDirX = -tx * Math.sign(velDotT || 1) * 0.7 + pushNx * 0.3 + (Math.random() - 0.5) * 0.35;

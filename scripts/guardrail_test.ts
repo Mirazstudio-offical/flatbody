@@ -102,4 +102,17 @@ check('за концом рейки нет невидимой стены', !step
   check('удар в торец не гнёт конец вбок', r.deformations.length === 0);
 }
 
+// 7. Упор в рейку с газом: ни искр, ни повторных ударов
+{
+  const r = rail();
+  const v = car(500, 26, -Math.PI / 2, 0, 0);
+  const world: any = { guardrails: [r], vehicles: [v], particles: [] };
+  for (let i = 0; i < 480; i++) {
+    v.vy = -4;
+    v.y += v.vy / 480;
+    GuardrailPhysics.updateVehicleGuardrailCollisions(world, undefined as any, 1 / 480, { vehicles: [v], skipPlayer: true });
+  }
+  check('машина в упоре не искрит', world.particles.length === 0, `частиц ${world.particles.length}`);
+}
+
 process.exit(failed ? 1 : 0);
