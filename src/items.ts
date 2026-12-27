@@ -11697,8 +11697,6 @@ export function addItemToContainer(container: InventoryItem, itemToAdd: Inventor
   if (!container.contents) {
     container.contents = [];
   }
-  itemToAdd.count = 1;
-  itemToAdd.maxStack = 1;
   container.contents.push(itemToAdd);
 
   if (container.fluidStorage) {
@@ -11730,16 +11728,16 @@ export function addItemToContainer(container: InventoryItem, itemToAdd: Inventor
 export function removeItemFromContainer(container: InventoryItem, contentIndex: number, count: number = 1): InventoryItem | null {
   if (!container.contents || contentIndex < 0 || contentIndex >= container.contents.length) return null;
   const item = container.contents[contentIndex];
-  if (!item) return null;
+  if (!item || count <= 0) return null;
 
-  container.contents.splice(contentIndex, 1);
-
-  const extracted: InventoryItem = {
-    ...item,
-    count: 1,
-    maxStack: 1,
-    submersionLevel: 0
-  };
+  let extracted: InventoryItem;
+  if (item.count > count) {
+    extracted = splitStack(item, count);
+  } else {
+    container.contents.splice(contentIndex, 1);
+    extracted = item;
+  }
+  extracted.submersionLevel = 0;
 
   if (container.fluidStorage) {
     updateHybridContainerInteraction(container, 0);
@@ -11754,14 +11752,104 @@ export function removeItemFromContainer(container: InventoryItem, contentIndex: 
 }
 
 // Put item into left or right hand
+const isSimpleStackable = (it: InventoryItem): boolean => {
+  const catMax = it.itemId === UNIFIED_CARTRIDGE_ITEM_ID
+    ? (AMMO_SPECS[getCartridgeAmmoTypeId(it) || 'ammo_9x18_fmj']?.maxStack || 500)
+    : (ITEM_CATALOG[it.itemId]?.maxStack ?? 1);
+  const maxStack = Math.max(it.maxStack || 1, catMax);
+  if (maxStack <= 1) return false;
+  if (
+    it.isContainer ||
+    it.fluidStorage ||
+    it.maxPortions ||
+    it.produceAttributes ||
+    it.meatAttributes ||
+    it.branchAttributes ||
+    it.kitchenwareAttributes ||
+    it.phoneAttributes ||
+    it.chocolateAttributes ||
+    it.gummyAttributes ||
+    it.pelmenAttributes ||
+    it.magazineAttributes ||
+    it.magazineState ||
+    it.wetness ||
+    (it.contents && it.contents.length > 0)
+  ) {
+    return false;
+  }
+  return true;
+};
+
+const canStackVariantsTogether = (a: InventoryItem, b: InventoryItem): boolean => {
+  if (a.itemId !== b.itemId) return false;
+  if (a.itemId === UNIFIED_CARTRIDGE_ITEM_ID) {
+    return getCartridgeAmmoTypeId(a) === getCartridgeAmmoTypeId(b);
+  }
+  return true;
+};
+
+// Отделяет count штук от стопки: сама стопка уменьшается, возвращается новый предмет
+export function splitStack(item: InventoryItem, count: number): InventoryItem {
+  const piece = structuredClone(item);
+  piece.id = `item_${item.itemId}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+  piece.count = count;
+  item.count -= count;
+  return piece;
+}
+
+// Одна штука из руки (для приёмников на один предмет); остаток стопки остаётся в руке
+export function takeOneFromHand(player: Player, hand: 'left'| 'right'): InventoryItem | null {
+  const item = hand === 'left'? player.leftHandItem : player.rightHandItem;
+  if (!item) return null;
+  return item.count > 1 ? splitStack(item, 1) : takeItemFromHand(player, hand);
+}
+
+// Откат takeOneFromHand, если приёмник предмет не принял
+export function returnToHand(player: Player, hand: 'left'| 'right', piece: InventoryItem): void {
+  const held = hand === 'left'? player.leftHandItem : player.rightHandItem;
+  if (held) held.count += piece.count;
+  else if (hand === 'left') player.leftHandItem = piece;
+  else player.rightHandItem = piece;
+}
+
+// Из кармана в руку берётся одна штука, остальные остаются в слоте.
+// Занятая рука сначала освобождается; если убрать предмет некуда, ничего не меняется.
+export function takeOneToHand(player: Player, invIdx: number, hand: 'left'| 'right'): { success: boolean; message: string } {
+  const item = player.inventory?.[invIdx];
+  if (!item) return { success: false, message: 'Предмет не найден'};
+  let held = hand === 'left'? player.leftHandItem : player.rightHandItem;
+
+  if (held && (item.count > 1 || !canItemFitInCompartment(player, invIdx, held, { ignoreSlotIdx: invIdx }).fits)) {
+    if (item.count <= 1) player.inventory[invIdx] = null as any;
+    const stowed = stowItemFromHandToPockets(player, hand);
+    if (item.count <= 1) {
+      if (!stowed.success) {
+        player.inventory[invIdx] = item;
+        return stowed;
+      }
+      // Освободившийся слот мог достаться убранному предмету: это тоже корректный обмен
+    } else if (!stowed.success) {
+      return stowed;
+    }
+    held = null;
+  }
+
+  let piece = item;
+  if (item.count > 1) {
+    piece = splitStack(item, 1);
+  } else if (player.inventory[invIdx] === item) {
+    player.inventory[invIdx] = (held || null) as any;
+  }
+  if (hand === 'left') player.leftHandItem = piece;
+  else player.rightHandItem = piece;
+  return { success: true, message: `Взято в ${hand === 'left'? 'левую': 'правую'} руку: ${piece.nameRu}`};
+}
+
 export function putItemInHand(player: Player, hand: 'left'| 'right', item: InventoryItem, world?: GameWorld): { success: boolean; message: string } {
   const currentHandItem = hand === 'left'? player.leftHandItem : player.rightHandItem;
   if (currentHandItem) {
     return { success: false, message: `${hand === 'left'? 'Левая': 'Правая'} рука уже занята (${currentHandItem.nameRu})!`};
   }
-
-  item.count = 1;
-  item.maxStack = 1;
 
   if (hand === 'left') {
     player.leftHandItem = item;
@@ -11781,8 +11869,6 @@ export function takeItemFromHand(player: Player, hand: 'left'| 'right'): Invento
   } else {
     player.rightHandItem = null;
   }
-  item.count = 1;
-  item.maxStack = 1;
   return item;
 }
 
@@ -11794,14 +11880,27 @@ export function stowItemFromHandToPockets(player: Player, hand: 'left'| 'right')
   if (!player.inventory) player.inventory = [];
   const maxSlots = getPlayerTotalSlots(player);
 
-  item.count = 1;
-  item.maxStack = 1;
-
   // Bulky items or large volume items cannot go into clothing pockets
   if (isItemBulky(item) && getItemTotalVolume(item) >= 1.5) {
     const msg = `Предмет "${item.nameRu}" слишком громоздкий для карманов! Несите в руках или положите в рюкзак.`;
     addPlayerNotification(player, msg, 'warning');
     return { success: false, message: msg };
+  }
+
+  // Сначала доложить в такую же стопку
+  if (isSimpleStackable(item)) {
+    for (let i = 0; i < maxSlots; i++) {
+      const existing = player.inventory[i];
+      if (!existing || !canStackVariantsTogether(existing, item) || !isSimpleStackable(existing)) continue;
+      const total = existing.count + item.count;
+      if (total > (existing.maxStack || 1)) continue;
+      if (!canItemFitInCompartment(player, i, { ...existing, count: total }, { ignoreSlotIdx: i }).fits) continue;
+      takeItemFromHand(player, hand);
+      existing.count = total;
+      const message = `Добавлено в стопку: ${existing.nameRu} (×${total})`;
+      addPlayerNotification(player, message, 'pickup');
+      return { success: true, message };
+    }
   }
 
   // Find empty slot that satisfies compartment constraints
@@ -11924,42 +12023,6 @@ export function addItemToPlayer(
   if (!player.inventory) {
     player.inventory = [];
   }
-
-  const isSimpleStackable = (it: InventoryItem): boolean => {
-    const catMax = it.itemId === UNIFIED_CARTRIDGE_ITEM_ID
-      ? (AMMO_SPECS[getCartridgeAmmoTypeId(it) || 'ammo_9x18_fmj']?.maxStack || 500)
-      : (ITEM_CATALOG[it.itemId]?.maxStack ?? 1);
-    const maxStack = Math.max(it.maxStack || 1, catMax);
-    if (maxStack <= 1) return false;
-    if (
-      it.isContainer ||
-      it.fluidStorage ||
-      it.maxPortions ||
-      it.produceAttributes ||
-      it.meatAttributes ||
-      it.branchAttributes ||
-      it.kitchenwareAttributes ||
-      it.phoneAttributes ||
-      it.chocolateAttributes ||
-      it.gummyAttributes ||
-      it.pelmenAttributes ||
-      it.magazineAttributes ||
-      it.magazineState ||
-      it.wetness ||
-      (it.contents && it.contents.length > 0)
-    ) {
-      return false;
-    }
-    return true;
-  };
-
-  const canStackVariantsTogether = (a: InventoryItem, b: InventoryItem): boolean => {
-    if (a.itemId !== b.itemId) return false;
-    if (a.itemId === UNIFIED_CARTRIDGE_ITEM_ID) {
-      return getCartridgeAmmoTypeId(a) === getCartridgeAmmoTypeId(b);
-    }
-    return true;
-  };
 
   // If item has count > 1 and is NOT simple-stackable, unstack and add individually
   if (itemToAdd.count > 1 && !isSimpleStackable(itemToAdd)) {
@@ -12171,9 +12234,10 @@ export function removeItemFromPlayer(player: Player, itemIndex: number, count: n
     return null;
   }
   const item = player.inventory[itemIndex];
-  if (!item) return null;
+  if (!item || count <= 0) return null;
+  if (item.count > count) return splitStack(item, count);
   player.inventory[itemIndex] = null as any;
-  return { ...item, count: 1, maxStack: 1 };
+  return item;
 }
 
 export function getCarKeyTier(carType?: string, priceRub?: number): 'classic'| 'flip'| 'smart'| 'display'{
@@ -13217,24 +13281,14 @@ export function useItemOnPlayer(
 
   // Furniture item -> Equip to hand for placement
   if (item.itemId.startsWith('furn_') || item.category === ('furniture' as any)) {
-    const activeHand = player.activeHand || 'right';
-    const itemToHold = removeItemFromPlayer(player, itemIndex, 1);
-    if (itemToHold) {
-      if (activeHand === 'left') {
-        if (player.leftHandItem) {
-          addItemToPlayer(player, player.leftHandItem);
-        }
-        player.leftHandItem = itemToHold;
-      } else {
-        if (player.rightHandItem) {
-          addItemToPlayer(player, player.rightHandItem);
-        }
-        player.rightHandItem = itemToHold;
-      }
+    const res = takeOneToHand(player, itemIndex, player.activeHand === 'left'? 'left': 'right');
+    if (res.success) {
       sound.playPickup();
-      addPlayerNotification(player, `${itemToHold.nameRu} взят в руки. Подойдите к месту в своей квартире и активируйте (ПКМ / удержание), чтобы установить.`, 'info');
-      return { success: true, message: `${itemToHold.nameRu} взят в руки` };
+      addPlayerNotification(player, `Мебель взята в руки: ${item.nameRu}. Нажмите E, чтобы поставить`, 'info');
+    } else {
+      addPlayerNotification(player, res.message, 'warning');
     }
+    return res;
   }
 
   // Physical banknotes & coins deposits
@@ -14538,7 +14592,7 @@ export function useHandItemOnPlayer(
   if (isButcherableItem(item.itemId)) {
     const res = butcherItem(player, item, world);
     if (res.success) {
-      takeItemFromHand(player, hand);
+      takeOneFromHand(player, hand);
     }
     return res;
   }

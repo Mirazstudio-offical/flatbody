@@ -207,8 +207,9 @@ export const KitchenStationModal: React.FC<KitchenStationModalProps> = ({
       addItemToPlayer(player, vessel.sourceItem);
     }
 
-    removeItemFromPlayer(player, invIdx, 1);
-    const newVessel = createStoveCookwareVessel(cookwareItem);
+    const placed = removeItemFromPlayer(player, invIdx, 1);
+    if (!placed) return;
+    const newVessel = createStoveCookwareVessel(placed);
     setVessel(newVessel);
     sound.playPickup();
     setLastSensoryLog(`На конфорку плиты поставлена «${cookwareItem.nameRu}».`);
@@ -503,9 +504,8 @@ export const KitchenStationModal: React.FC<KitchenStationModalProps> = ({
     }
 
     const panInvIdx = player.inventory.findIndex(i => Boolean(i && i.id === targetPan.id));
-    if (panInvIdx >= 0) {
-      removeItemFromPlayer(player, panInvIdx, 1);
-    }
+    // Из стопки берётся одна штука: посуда на столе не должна ссылаться на слот
+    const takenPan = (panInvIdx >= 0 && removeItemFromPlayer(player, panInvIdx, 1)) || targetPan;
 
     if (vessel.sourceItem) {
       addItemToPlayer(player, vessel.sourceItem);
@@ -513,7 +513,7 @@ export const KitchenStationModal: React.FC<KitchenStationModalProps> = ({
 
     vessel.vesselType = 'pan';
     vessel.nameRu = targetPan.nameRu;
-    vessel.sourceItem = targetPan;
+    vessel.sourceItem = takenPan;
     sound.playPickup();
     setLastSensoryLog(`Все ингредиенты переложены со стола в «${targetPan.nameRu}».`);
     setVessel({ ...vessel });
@@ -539,9 +539,8 @@ export const KitchenStationModal: React.FC<KitchenStationModalProps> = ({
     }
 
     const potInvIdx = player.inventory.findIndex(i => Boolean(i && i.id === targetPot.id));
-    if (potInvIdx >= 0) {
-      removeItemFromPlayer(player, potInvIdx, 1);
-    }
+    // Из стопки берётся одна штука: посуда на столе не должна ссылаться на слот
+    const takenPot = (potInvIdx >= 0 && removeItemFromPlayer(player, potInvIdx, 1)) || targetPot;
 
     if (vessel.sourceItem) {
       addItemToPlayer(player, vessel.sourceItem);
@@ -549,7 +548,7 @@ export const KitchenStationModal: React.FC<KitchenStationModalProps> = ({
 
     vessel.vesselType = 'pot';
     vessel.nameRu = targetPot.nameRu;
-    vessel.sourceItem = targetPot;
+    vessel.sourceItem = takenPot;
     sound.playPickup();
     setLastSensoryLog(`Ингредиенты переложены со стола в «${targetPot.nameRu}».`);
     setVessel({ ...vessel });
@@ -575,9 +574,8 @@ export const KitchenStationModal: React.FC<KitchenStationModalProps> = ({
     }
 
     const bowlInvIdx = player.inventory.findIndex(i => Boolean(i && i.id === targetBowl.id));
-    if (bowlInvIdx >= 0) {
-      removeItemFromPlayer(player, bowlInvIdx, 1);
-    }
+    // Из стопки берётся одна штука: посуда на столе не должна ссылаться на слот
+    const takenBowl = (bowlInvIdx >= 0 && removeItemFromPlayer(player, bowlInvIdx, 1)) || targetBowl;
 
     if (vessel.sourceItem) {
       addItemToPlayer(player, vessel.sourceItem);
@@ -585,7 +583,7 @@ export const KitchenStationModal: React.FC<KitchenStationModalProps> = ({
 
     vessel.vesselType = 'bowl';
     vessel.nameRu = targetBowl.nameRu;
-    vessel.sourceItem = targetBowl;
+    vessel.sourceItem = takenBowl;
     sound.playPickup();
     setLastSensoryLog(`Ингредиенты переложены в «${targetBowl.nameRu}».`);
     setVessel({ ...vessel });
