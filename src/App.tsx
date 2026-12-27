@@ -5737,7 +5737,8 @@ export default function App() {
       lastFrameAt = now;
 
       const frameStart = performance.now();
-      const rawDt = Math.min((now - lastTime) / 1000, 0.05);
+      const elapsed = (now - lastTime) / 1000;
+      const rawDt = Math.min(elapsed, 0.05);
       lastTime = now;
       // Ease toward the chosen speed instead of snapping, so slow motion ramps in and out
       const targetScale = timeScaleRef.current;
@@ -5746,8 +5747,12 @@ export default function App() {
       const dt = rawDt * smoothTimeScaleRef.current;
 
       // FPS calculation (update React state only when rounded FPS actually changes)
-      frameCount++;
-      fpsTimer += rawDt;
+      // Counted in real time: the simulation step is capped at 50 ms and would never report below 20 FPS.
+      // Gaps over a second are loading or a hidden window, not frames.
+      if (elapsed < 1) {
+        frameCount++;
+        fpsTimer += elapsed;
+      }
       if (fpsTimer >= 0.75) {
         const nextFps = Math.round(frameCount / fpsTimer);
         if (nextFps !== lastFpsUiRef.current) {
@@ -7593,7 +7598,7 @@ export default function App() {
 
         // Calculate final performance stats
         const totalFrameMs = performance.now() - frameStart;
-        const computedFps = Math.round(frameCount / (fpsTimer || 0.01)) || 60;
+        const computedFps = lastFpsUiRef.current;
 
         performanceStatsRef.current = {
           fps: computedFps,
