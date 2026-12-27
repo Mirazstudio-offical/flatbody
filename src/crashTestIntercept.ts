@@ -77,7 +77,9 @@ function resetKamazToHome(kamaz: Vehicle): void {
   kamaz.turnSignal = 'none';
   kamaz.headlightsOn = false;
   kamaz.headlightMode = 'off';
-  kamaz.damage = ensureVehicleDamage({ type: kamaz.type } as Vehicle);
+  // Rebuild from the truck itself: without its size and mass the skeleton comes out car sized
+  kamaz.damage = ensureVehicleDamage({ ...kamaz, damage: undefined });
+  kamaz.engineState = undefined;
   kamaz.engineState = ensureVehicleEngineState(kamaz);
   if (kamaz.engineState) {
     kamaz.engineState.ignition = false;
