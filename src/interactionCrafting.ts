@@ -2683,17 +2683,17 @@ function scaleSolidFoodPiece(
   }
 
   if (piece.nutrients) {
+    const n = piece.nutrients;
+    const scale = (value: number) => Number((value * ratio).toFixed(1));
     piece.nutrients = {
-      calories: Math.max(1, Math.round(piece.nutrients.calories * ratio)),
-      proteins: Number((piece.nutrients.proteins * ratio).toFixed(1)),
-      fats: Number((piece.nutrients.fats * ratio).toFixed(1)),
-      carbs: Number((piece.nutrients.carbs * ratio).toFixed(1)),
-      ...(typeof piece.nutrients.sugar === 'number'
-        ? { sugar: Number((piece.nutrients.sugar * ratio).toFixed(1)) }
-        : {}),
-      ...(typeof piece.nutrients.salt === 'number'
-        ? { salt: Number((piece.nutrients.salt * ratio).toFixed(1)) }
-        : {}),
+      calories: Math.max(1, Math.round(n.calories * ratio)),
+      proteins: scale(n.proteins),
+      fats: scale(n.fats),
+      carbs: scale(n.carbs),
+      sugars: scale(n.sugars ?? 0),
+      ...(typeof n.fiber === 'number' ? { fiber: scale(n.fiber) } : {}),
+      ...(typeof n.salt === 'number' ? { salt: scale(n.salt) } : {}),
+      ...(typeof n.water === 'number' ? { water: scale(n.water) } : {}),
     };
   }
 

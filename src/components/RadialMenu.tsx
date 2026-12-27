@@ -1435,7 +1435,7 @@ const Configurator: React.FC<{
               </div>
             </Node>
             {canApplyLivery && (
-              <Node id="livery" n="Наклейки кузова" changed={diff.livery} v={activeLiverySpec.shortRu} openIds={openIds} toggle={toggle}>
+              <Node id="livery" n="Наклейки кузова" changed={diff.livery} v={activeLiverySpec.shortNameRu} openIds={openIds} toggle={toggle}>
                 {VEHICLE_LIVERY_OPTIONS.map((opt) => (
                   <Opt
                     key={opt.id}
@@ -1474,7 +1474,7 @@ const Configurator: React.FC<{
               </Node>
             )}
             {canMountLightbar && (
-              <Node id="lightbar" n="Люстра / мигалка" changed={diff.lightbar} v={activeLightbarSpec.shortRu} openIds={openIds} toggle={toggle}>
+              <Node id="lightbar" n="Люстра / мигалка" changed={diff.lightbar} v={activeLightbarSpec.shortNameRu} openIds={openIds} toggle={toggle}>
                 {ROOF_LIGHTBAR_OPTIONS.map((opt) => (
                   <Opt
                     key={opt.id}

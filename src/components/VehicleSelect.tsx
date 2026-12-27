@@ -675,7 +675,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ ingame, defaultSpa
                   </div>
                 </Node>
               </Node>
-              <Node id="look" n="Внешний вид" v={[colLabel, activeFrontAttachmentId !== 'none' ? activeFrontAttachmentSpec.shortNameRu : null, activeRearAttachmentId !== 'none' ? activeRearAttachmentSpec.shortNameRu : null, activeLiveryId !== 'none' ? activeLiverySpec.shortRu : null, activeLightbarId !== 'none' ? activeLightbarSpec.shortRu : null].filter(Boolean).join(' · ')}>
+              <Node id="look" n="Внешний вид" v={[colLabel, activeFrontAttachmentId !== 'none' ? activeFrontAttachmentSpec.shortNameRu : null, activeRearAttachmentId !== 'none' ? activeRearAttachmentSpec.shortNameRu : null, activeLiveryId !== 'none' ? activeLiverySpec.shortNameRu : null, activeLightbarId !== 'none' ? activeLightbarSpec.shortNameRu : null].filter(Boolean).join(' · ')}>
                 <Node id="paint" n="Окраска" v={colLabel}>
                   <div className="lf">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -732,7 +732,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ ingame, defaultSpa
                   </Node>
                 )}
                 {canApplyLivery && (
-                  <Node id="livery" n="Наклейки кузова" v={activeLiverySpec.shortRu}>
+                  <Node id="livery" n="Наклейки кузова" v={activeLiverySpec.shortNameRu}>
                     <div className="lf" id="liveryOpts">
                       {VEHICLE_LIVERY_OPTIONS.map(opt => (
                         <button
@@ -742,14 +742,14 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ ingame, defaultSpa
                           title={opt.descRu}
                         >
                           <span style={{ fontWeight: 600, textAlign: 'left' }}>{opt.nameRu}</span>
-                          <span className="mut" style={{ fontSize: 11.5, marginLeft: 8, flex: 'none', whiteSpace: 'nowrap' }}>{opt.shortRu}</span>
+                          <span className="mut" style={{ fontSize: 11.5, marginLeft: 8, flex: 'none', whiteSpace: 'nowrap' }}>{opt.shortNameRu}</span>
                         </button>
                       ))}
                     </div>
                   </Node>
                 )}
                 {canMountLightbar && (
-                  <Node id="lightbar" n="Люстра / мигалка" v={activeLightbarSpec.shortRu}>
+                  <Node id="lightbar" n="Люстра / мигалка" v={activeLightbarSpec.shortNameRu}>
                     <div className="lf" id="lightbarOpts">
                       {ROOF_LIGHTBAR_OPTIONS.map(opt => (
                         <button
@@ -759,7 +759,7 @@ export const VehicleSelect: React.FC<VehicleSelectProps> = ({ ingame, defaultSpa
                           title={opt.descRu}
                         >
                           <span style={{ fontWeight: 600, textAlign: 'left' }}>{opt.nameRu}</span>
-                          <span className="mut" style={{ fontSize: 11.5, marginLeft: 8, flex: 'none', whiteSpace: 'nowrap' }}>{opt.shortRu}</span>
+                          <span className="mut" style={{ fontSize: 11.5, marginLeft: 8, flex: 'none', whiteSpace: 'nowrap' }}>{opt.shortNameRu}</span>
                         </button>
                       ))}
                     </div>
