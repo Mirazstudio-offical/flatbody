@@ -14,7 +14,7 @@ When adding or modifying usable items in this codebase, you **must** implement t
 - Из слота в руку берётся одна штука: `takeOneToHand`. Приёмник на один предмет берёт из руки через `takeOneFromHand`, откат через `returnToHand`.
 - Отделить часть стопки: `splitStack`. `removeItemFromPlayer(player, idx, n)` убирает ровно `n`.
 - Объект из слота после `removeItemFromPlayer` не переиспользуйте: берите то, что функция вернула.
-- Проверка: `npx tsx scripts/inventory_stack_test.ts` (в CI её нет).
+- Проверка: `npx tsx scripts/inventory_stack_test.ts` (CI запускает на каждом PR).
 
 ## Мешок с песком и пустой мешок
 
