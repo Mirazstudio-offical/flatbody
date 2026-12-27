@@ -5,6 +5,11 @@ import {
   useItemOnPlayer,
   useHandItemOnPlayer,
   dropItemFromPlayer,
+  removeItemFromPlayer,
+  takeOneToHand,
+  takeOneFromHand,
+  returnToHand,
+  splitStack,
   addItemToPlayer,
   moveInventoryItem,
   isPlayerNearTrashBin,
@@ -557,34 +562,8 @@ const InventoryModalContent: React.FC<{
   };
 
   const handleTakeToHand = (hand: 'left' | 'right', invIdx: number) => {
-    const item = player.inventory?.[invIdx];
-    if (!item) return;
-    const handItem = hand === 'left' ? player.leftHandItem : player.rightHandItem;
-    if (handItem) {
-      const fitCheck = canItemFitInCompartment(player, invIdx, handItem, { ignoreSlotIdx: invIdx });
-      if (fitCheck.fits) {
-        const displaced = takeItemFromHand(player, hand);
-        player.inventory[invIdx] = null as any;
-        const res = putItemInHand(player, hand, item, world);
-        if (res.success) {
-          player.inventory[invIdx] = displaced as any;
-          sound.playPickup();
-          forceRender(n => n + 1);
-          return;
-        } else {
-          if (displaced) putItemInHand(player, hand, displaced, world);
-          player.inventory[invIdx] = item;
-          addPlayerNotification(player, res.message, 'warning');
-          return;
-        }
-      }
-      addPlayerNotification(player, `${hand === 'left' ? 'Левая' : 'Правая'} рука уже занята`, 'warning');
-      return;
-    }
-    player.inventory[invIdx] = null as any;
-    const res = putItemInHand(player, hand, item, world);
+    const res = takeOneToHand(player, invIdx, hand);
     if (!res.success) {
-      player.inventory[invIdx] = item;
       addPlayerNotification(player, res.message, 'warning');
       return;
     }
@@ -606,7 +585,7 @@ const InventoryModalContent: React.FC<{
         existing.id !== handItem.id &&
         canItemFitInContainer(existing, handItem).fits
       ) {
-        const taken = takeItemFromHand(player, hand);
+        const taken = takeOneFromHand(player, hand);
         if (taken) {
           const cRes = addItemToContainer(existing, taken);
           if (cRes.success) {
@@ -615,7 +594,7 @@ const InventoryModalContent: React.FC<{
             forceRender(n => n + 1);
             return;
           } else {
-            putItemInHand(player, hand, taken, world);
+            returnToHand(player, hand, taken);
           }
         }
       }
@@ -666,9 +645,15 @@ const InventoryModalContent: React.FC<{
   const handlePutIntoContainer = (container: InventoryItem, invIdx: number) => {
     const item = player.inventory?.[invIdx];
     if (!item || item.id === container.id) return;
-    const res = addItemToContainer(container, item);
+    const fit = canItemFitInContainer(container, item);
+    if (!fit.fits) {
+      addPlayerNotification(player, fit.reason || 'Не помещается', 'warning');
+      return;
+    }
+    const piece = removeItemFromPlayer(player, invIdx, 1);
+    if (!piece) return;
+    const res = addItemToContainer(container, piece);
     if (res.success) {
-      player.inventory[invIdx] = null as any;
       sound.playPickup();
       addPlayerNotification(player, res.message, 'pickup');
       forceRender(n => n + 1);
@@ -738,7 +723,7 @@ const InventoryModalContent: React.FC<{
       const handItem = hand === 'left' ? player.leftHandItem : player.rightHandItem;
       if (handItem) {
         if (handItem.id !== container.id && canItemFitInContainer(container, handItem).fits) {
-          const removed = removeItemFromContainer(container, contentIdx, item.count);
+          const removed = removeItemFromContainer(container, contentIdx, 1);
           if (removed) {
             const displaced = takeItemFromHand(player, hand);
             putItemInHand(player, hand, removed, world);
@@ -751,7 +736,7 @@ const InventoryModalContent: React.FC<{
         addPlayerNotification(player, `${hand === 'left' ? 'Левая' : 'Правая'} рука занята`, 'warning');
         return;
       }
-      const removed = removeItemFromContainer(container, contentIdx, item.count);
+      const removed = removeItemFromContainer(container, contentIdx, 1);
       if (removed) {
         putItemInHand(player, hand, removed, world);
         sound.playPickup();
@@ -833,10 +818,11 @@ const InventoryModalContent: React.FC<{
       const hand = targetKey === 'hand:left' ? 'left' : 'right';
       const handItem = hand === 'left' ? player.leftHandItem : player.rightHandItem;
       if (!handItem) {
-        const res = putItemInHand(player, hand, gi.item, world);
+        const fromStack = gi.item.count > 1;
+        const res = putItemInHand(player, hand, fromStack ? splitStack(gi.item, 1) : gi.item, world);
         if (res.success) {
           sound.playPickup();
-          world.groundItems = (world.groundItems || []).filter(item => item.id !== gi.id);
+          if (!fromStack) world.groundItems = (world.groundItems || []).filter(item => item.id !== gi.id);
           forceRender(n => n + 1);
           return;
         }
@@ -1258,7 +1244,7 @@ const InventoryModalContent: React.FC<{
           addPlayerNotification(player, 'Нельзя положить контейнер сам в себя', 'warning');
           return;
         }
-        const taken = takeItemFromHand(player, hand);
+        const taken = takeOneFromHand(player, hand);
         if (taken) {
           const res = addItemToContainer(openContainer, taken);
           if (res.success) {
@@ -1266,7 +1252,7 @@ const InventoryModalContent: React.FC<{
             addPlayerNotification(player, res.message, 'pickup');
             forceRender(n => n + 1);
           } else {
-            putItemInHand(player, hand, taken, world);
+            returnToHand(player, hand, taken);
             addPlayerNotification(player, res.message, 'warning');
           }
         }

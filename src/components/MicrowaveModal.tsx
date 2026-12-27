@@ -29,6 +29,9 @@ import {
   putItemInHand,
   takeItemFromHand,
   stowItemFromHandToPockets,
+  takeOneFromHand,
+  returnToHand,
+  takeOneToHand,
 } from '../items';
 import { getEffectiveFluidWrapper } from '../interactionCrafting';
 import { isMetallicItemForMicrowave, tickMicrowaveThermodynamics } from '../itemThermalSystem';
@@ -224,7 +227,7 @@ const MicrowaveModalContent: React.FC<{
     const prevHand = curHand ? takeItemFromHand(player, hand) : null;
     const res = putItemInHand(player, hand, removed);
     if (res.success) {
-      if (prevHand) addItemToFurnitureStorage(storage, prevHand, 1);
+      if (prevHand) addItemToFurnitureStorage(storage, prevHand, prevHand.count);
       ensureMicrowaveState(storage);
       sound.playPickup();
       if (selectedKey === `mw:${idx}`) setSelectedKey(null);
@@ -264,7 +267,7 @@ const MicrowaveModalContent: React.FC<{
       showToast(check.reason || 'Предмет не помещается на тарелку СВЧ');
       return;
     }
-    const taken = takeItemFromHand(player, hand);
+    const taken = takeOneFromHand(player, hand);
     if (!taken) return;
     const res = addItemToFurnitureStorage(storage, taken, 1);
     if (res.success) {
@@ -273,7 +276,7 @@ const MicrowaveModalContent: React.FC<{
       if (selectedKey === `hand:${hand}`) setSelectedKey(null);
       notifyChanged();
     } else {
-      putItemInHand(player, hand, taken);
+      returnToHand(player, hand, taken);
       showToast(res.message);
     }
   };
@@ -321,18 +324,12 @@ const MicrowaveModalContent: React.FC<{
     if (srcIsInv && dstIsHand) {
       const from = parseInt(sourceKey.slice(4), 10);
       const hand = targetKey === 'hand:left' ? 'left' : 'right';
-      const removed = removeItemFromPlayer(player, from, 1);
-      if (removed) {
-        const prevHand = takeItemFromHand(player, hand);
-        const res = putItemInHand(player, hand, removed);
-        if (res.success) {
-          if (prevHand) addItemToPlayer(player, prevHand);
-          sound.playPickup();
-          notifyChanged();
-        } else {
-          if (prevHand) putItemInHand(player, hand, prevHand);
-          addItemToPlayer(player, removed);
-        }
+      const res = takeOneToHand(player, from, hand);
+      if (res.success) {
+        sound.playPickup();
+        notifyChanged();
+      } else {
+        showToast(res.message);
       }
       return;
     }

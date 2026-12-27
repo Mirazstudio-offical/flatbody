@@ -32,6 +32,9 @@ import {
   putItemInHand,
   takeItemFromHand,
   stowItemFromHandToPockets,
+  takeOneFromHand,
+  returnToHand,
+  takeOneToHand,
 } from '../items';
 import { getEffectiveFluidWrapper } from '../interactionCrafting';
 import { isFluidStorageDryForm, LIQUID_REGISTRY, LiquidId } from '../liquidSystem';
@@ -274,7 +277,7 @@ const WashingMachineModalContent: React.FC<{
     const res = putItemInHand(player, hand, removed);
     if (res.success) {
       if (prevHand) {
-        addItemToFurnitureStorage(storage, prevHand, 1);
+        addItemToFurnitureStorage(storage, prevHand, prevHand.count);
       }
       sound.playPickup();
       if (selectedKey === `drum:${idx}`) setSelectedKey(null);
@@ -321,7 +324,7 @@ const WashingMachineModalContent: React.FC<{
       showToast(check.reason || 'Вещь не помещается в барабан');
       return;
     }
-    const taken = takeItemFromHand(player, hand);
+    const taken = takeOneFromHand(player, hand);
     if (!taken) return;
     const res = addItemToFurnitureStorage(storage, taken, 1);
     if (res.success) {
@@ -329,7 +332,7 @@ const WashingMachineModalContent: React.FC<{
       if (selectedKey === `hand:${hand}`) setSelectedKey(null);
       notifyChanged();
     } else {
-      putItemInHand(player, hand, taken);
+      returnToHand(player, hand, taken);
       showToast(res.message);
     }
   };
@@ -387,18 +390,12 @@ const WashingMachineModalContent: React.FC<{
     if (srcIsInv && dstIsHand) {
       const from = parseInt(sourceKey.slice(4), 10);
       const hand = targetKey === 'hand:left' ? 'left' : 'right';
-      const removed = removeItemFromPlayer(player, from, 1);
-      if (removed) {
-        const prevHand = takeItemFromHand(player, hand);
-        const res = putItemInHand(player, hand, removed);
-        if (res.success) {
-          if (prevHand) addItemToPlayer(player, prevHand);
-          sound.playPickup();
-          notifyChanged();
-        } else {
-          if (prevHand) putItemInHand(player, hand, prevHand);
-          addItemToPlayer(player, removed);
-        }
+      const res = takeOneToHand(player, from, hand);
+      if (res.success) {
+        sound.playPickup();
+        notifyChanged();
+      } else {
+        showToast(res.message);
       }
       return;
     }

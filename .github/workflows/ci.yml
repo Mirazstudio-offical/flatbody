@@ -75,6 +75,9 @@ jobs:
             exit 1
           }
 
+      - name: Inventory stacks (items must neither vanish nor duplicate)
+        run: npx tsx scripts/inventory_stack_test.ts
+
       - name: Build frontend
         env:
           VITE_SUPABASE_URL: https://zpipuherkeguoyfdmyhw.supabase.co

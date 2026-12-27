@@ -13,6 +13,9 @@ import {
   addItemToPlayer,
   putItemInHand,
   takeItemFromHand,
+  takeOneToHand,
+  splitStack,
+  stowItemFromHandToPockets,
   canItemFitInCompartment,
   getPlayerCompartments,
   addPlayerNotification,
@@ -461,6 +464,14 @@ const FurnitureStorageContent: React.FC<{
     if (!stItem) return;
 
     if (target?.type === 'hand') {
+      if (stItem.count > 1) {
+        const held = target.hand === 'left' ? player.leftHandItem : player.rightHandItem;
+        if (held && !stowItemFromHandToPockets(player, target.hand).success) return;
+        putItemInHand(player, target.hand, splitStack(stItem, 1), world);
+        sound.playPickup();
+        notifyChanged();
+        return;
+      }
       const displaced = takeItemFromHand(player, target.hand);
       if (displaced && !canAddWeightToStorage(displaced, stItem)) {
         putItemInHand(player, target.hand, displaced, world);
@@ -667,16 +678,12 @@ const FurnitureStorageContent: React.FC<{
     if (sourceKey.startsWith('inv:') && (targetKey === 'hand:left' || targetKey === 'hand:right')) {
       const fromIdx = parseInt(sourceKey.replace('inv:', ''), 10);
       const hand = targetKey === 'hand:left' ? 'left' : 'right';
-      const item = player.inventory[fromIdx];
-      if (!item) return;
-      const displaced = takeItemFromHand(player, hand);
-      const res = putItemInHand(player, hand, item, world);
+      const res = takeOneToHand(player, fromIdx, hand);
       if (res.success) {
-        player.inventory[fromIdx] = (displaced || null) as any;
         sound.playPickup();
         forceRender(n => n + 1);
-      } else if (displaced) {
-        putItemInHand(player, hand, displaced, world);
+      } else {
+        notify(res.message, 'warning');
       }
       return;
     }
