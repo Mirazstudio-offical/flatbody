@@ -92,6 +92,11 @@ interface MobileTouchControlsProps {
   hideDriveControls?: boolean;
 }
 
+/** Finger wobble that still counts as a tap. */
+const GATE_TAP_SLOP_PX = 10;
+/** How long the gate opened by a tap waits for a choice. */
+const GATE_STICKY_MS = 4000;
+
 const triggerHaptic = (ms: number = 10) => {
   if (typeof window !== 'undefined' && 'vibrate' in navigator) {
     try {
@@ -506,8 +511,16 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
 
   // Passenger car H-gates are driven by finger travel and engage on release (see leverGate.ts)
   const gateKind: GateKind | null = isAuto || isMachinery || isHydro2Range || isTractor ? null : is6Speed ? 'six' : 'five';
-  const gateDragRef = useRef<{ x: number; y: number; fingerX: number; fingerY: number; startKey: string; key: string } | null>(null);
-  const [gatePopup, setGatePopup] = useState<{ x: number; y: number; key: string; left: number; bottom: number; scale: number } | null>(null);
+  const gateDragRef = useRef<{ x: number; y: number; fingerX: number; fingerY: number; originX: number; originY: number; moved: boolean; startKey: string; key: string } | null>(null);
+  const closeOnTapRef = useRef(false);
+  const [gatePopup, setGatePopup] = useState<{ x: number; y: number; key: string; left: number; bottom: number; scale: number; sticky: boolean } | null>(null);
+
+  // A tap on the lever leaves the gate open, a second tap on a big slot picks the gear
+  useEffect(() => {
+    if (!gatePopup?.sticky) return;
+    const timer = window.setTimeout(() => setGatePopup(null), GATE_STICKY_MS);
+    return () => window.clearTimeout(timer);
+  }, [gatePopup?.sticky]);
 
   const moveGate = (kind: GateKind, clientX: number, clientY: number) => {
     const drag = gateDragRef.current;
@@ -519,7 +532,8 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
     const pos = clampToGate(kind, drag.x + clientX - drag.fingerX, drag.y + clientY - drag.fingerY);
     const key = gearAtGate(kind, pos.x, pos.y);
     if (key !== drag.key) triggerHaptic(22);
-    gateDragRef.current = { ...drag, ...pos, fingerX: clientX, fingerY: clientY, key };
+    const moved = drag.moved || Math.hypot(clientX - drag.originX, clientY - drag.originY) > GATE_TAP_SLOP_PX;
+    gateDragRef.current = { ...drag, ...pos, fingerX: clientX, fingerY: clientY, moved, key };
 
     const notch = (kind === 'six' ? MANUAL_6SPEED_NOTCHES : MANUAL_5SPEED_NOTCHES)[key];
     setDragX(notch?.x ?? 0);
@@ -533,6 +547,7 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       left: Math.max(halfWidth + 6, Math.min(window.innerWidth - halfWidth - 6, center)),
       bottom: window.innerHeight - rect.top + 10,
       scale,
+      sticky: false,
     });
   };
 
@@ -543,7 +558,9 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
     }
     const pos = gatePosition(gateKind, currentGearKey);
     const key = gearAtGate(gateKind, pos.x, pos.y);
-    gateDragRef.current = { ...pos, fingerX: clientX, fingerY: clientY, startKey: key, key };
+    // A second tap on the lever closes the open gate
+    closeOnTapRef.current = Boolean(gatePopup?.sticky);
+    gateDragRef.current = { ...pos, fingerX: clientX, fingerY: clientY, originX: clientX, originY: clientY, moved: false, startKey: key, key };
     moveGate(gateKind, clientX, clientY);
   };
 
@@ -669,15 +686,38 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
     }
   };
 
+  const selectGate = (key: string) => onSelectGear?.(key === 'R' || key === 'N' ? key : Number(key));
+
+  /**
+   * Slot of the open gate. Picked on pointer down: a second finger (gas held) never produces a click.
+   * The gate closes on release, so the tap cannot fall through to the button underneath.
+   */
+  const gateSlotHandlers = (key: string) => ({
+    onPointerDown: () => {
+      triggerHaptic(22);
+      selectGate(key);
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      e.preventDefault();
+      setGatePopup(null);
+    },
+    onMouseUp: () => setGatePopup(null),
+  });
+
   /** Lifting the finger engages the position. A cancelled touch (call, system swipe) changes nothing. */
   const endDrag = (commit: boolean) => {
     const drag = gateDragRef.current;
     gateDragRef.current = null;
+    if (drag && commit && !drag.moved && !closeOnTapRef.current) {
+      // Phones scale the controls less than tablets, keep the open slots finger sized
+      setGatePopup((popup) => popup && { ...popup, sticky: true, scale: Math.max(popup.scale, 1.35) });
+      return;
+    }
     setGatePopup(null);
     if (!commit) return;
     if (drag) {
       if (drag.key === drag.startKey) return;
-      onSelectGear?.(drag.key === 'R' || drag.key === 'N' ? drag.key : Number(drag.key));
+      selectGate(drag.key);
     } else if (isAuto && !isMachinery && !isHydro2Range && activeGearRef.current !== currentGearKey) {
       onSelectGear?.(activeGearRef.current);
     }
@@ -772,17 +812,24 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       {gateKind && gatePopup && createPortal(
         <div
           id="touch-gear-gate"
-          className="fixed z-50 pointer-events-none select-none -translate-x-1/2 origin-bottom rounded-2xl border border-white/20 bg-[rgba(14,15,18,0.92)] shadow-2xl font-mono"
+          // The portal still bubbles React events to the lever: keep taps on the open gate away from it
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          className={`fixed z-50 select-none touch-none ${gatePopup.sticky ? 'pointer-events-auto' : 'pointer-events-none'} -translate-x-1/2 origin-bottom rounded-2xl border border-white/20 bg-[rgba(14,15,18,0.92)] shadow-2xl font-mono`}
           style={{ left: gatePopup.left, bottom: gatePopup.bottom, scale: String(gatePopup.scale), width: gateColumnX(gateKind, gateKind === 'six' ? 3 : 2) * 2 + 60, height: GATE_ROW_PX * 2 + 56 }}
         >
           <div className="absolute left-1/2 top-1/2">
             {GATE_SLOTS[gateKind].map((slot) => {
               const x = gateColumnX(gateKind, slot.col);
-              const active = gatePopup.key === slot.key;
+              const active = (gatePopup.sticky ? currentGearKey : gatePopup.key) === slot.key;
               return (
                 <React.Fragment key={slot.key}>
                   <div className="absolute w-0.5 bg-white/20" style={{ left: x - 1, top: slot.row < 0 ? -GATE_ROW_PX : 0, height: GATE_ROW_PX }} />
                   <div
+                    data-gear={slot.key}
+                    {...(gatePopup.sticky ? gateSlotHandlers(slot.key) : {})}
                     className={`absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-lg border flex items-center justify-center text-[15px] font-black tabular-nums ${
                       active ? 'bg-[#c9922b] border-[#e0ab45] text-black' : 'bg-[#22242a] border-white/15 text-slate-200'
                     }`}
@@ -794,7 +841,19 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
               );
             })}
             <div className="absolute h-0.5 bg-white/20" style={{ left: gateColumnX(gateKind, 0), top: -1, width: -2 * gateColumnX(gateKind, 0) }} />
-            {gatePopup.key === 'N' && (
+            {gatePopup.sticky && (
+              <div
+                data-gear="N"
+                {...gateSlotHandlers('N')}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 w-8 h-7 rounded-lg border flex items-center justify-center text-[14px] font-black ${
+                  currentGearKey === 'N' ? 'bg-[#c9922b] border-[#e0ab45] text-black' : 'bg-[#22242a] border-white/15 text-slate-200'
+                }`}
+                style={{ left: 0, top: 0 }}
+              >
+                N
+              </div>
+            )}
+            {!gatePopup.sticky && gatePopup.key === 'N' && (
               <div
                 className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-white bg-[#e0ab45]"
                 style={{ left: gatePopup.x, top: gatePopup.y }}
