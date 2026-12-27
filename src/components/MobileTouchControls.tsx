@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { GateKind, GATE_ROW_PX, GATE_SLOTS, clampToGate, gateColumnX, gatePosition, gearAtGate } from '../leverGate';
 import { InputState, Player } from '../types';
 import { sound } from '../audio';
 import { getVehicleControlTheme, CONTROL_THEME_META } from './vehicleControlStyles';
@@ -502,9 +504,56 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
     ? { x: isAuto || isMachinery ? 0 : dragX, y: dragY }
     : restingOffset;
 
+  // Passenger car H-gates are driven by finger travel and engage on release (see leverGate.ts)
+  const gateKind: GateKind | null = isAuto || isMachinery || isHydro2Range || isTractor ? null : is6Speed ? 'six' : 'five';
+  const gateDragRef = useRef<{ x: number; y: number; fingerX: number; fingerY: number; startKey: string; key: string } | null>(null);
+  const [gatePopup, setGatePopup] = useState<{ x: number; y: number; key: string; left: number; bottom: number; scale: number } | null>(null);
+
+  const moveGate = (kind: GateKind, clientX: number, clientY: number) => {
+    const drag = gateDragRef.current;
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!drag || !rect) return;
+    // Only the picture follows the control scale. Finger travel stays in screen pixels: a finger is the
+    // same size on a tablet, and there is little room below the lever
+    const scale = containerRef.current!.offsetWidth ? rect.width / containerRef.current!.offsetWidth : 1;
+    const pos = clampToGate(kind, drag.x + clientX - drag.fingerX, drag.y + clientY - drag.fingerY);
+    const key = gearAtGate(kind, pos.x, pos.y);
+    if (key !== drag.key) triggerHaptic(22);
+    gateDragRef.current = { ...drag, ...pos, fingerX: clientX, fingerY: clientY, key };
+
+    const notch = (kind === 'six' ? MANUAL_6SPEED_NOTCHES : MANUAL_5SPEED_NOTCHES)[key];
+    setDragX(notch?.x ?? 0);
+    setDragY(notch?.y ?? 0);
+
+    const halfWidth = (gateColumnX(kind, kind === 'six' ? 3 : 2) + 30) * scale;
+    const center = rect.left + rect.width / 2;
+    setGatePopup({
+      ...pos,
+      key,
+      left: Math.max(halfWidth + 6, Math.min(window.innerWidth - halfWidth - 6, center)),
+      bottom: window.innerHeight - rect.top + 10,
+      scale,
+    });
+  };
+
+  const startDrag = (clientX: number, clientY: number) => {
+    if (!gateKind) {
+      processMove(clientX, clientY);
+      return;
+    }
+    const pos = gatePosition(gateKind, currentGearKey);
+    const key = gearAtGate(gateKind, pos.x, pos.y);
+    gateDragRef.current = { ...pos, fingerX: clientX, fingerY: clientY, startKey: key, key };
+    moveGate(gateKind, clientX, clientY);
+  };
+
   // Process touch / drag movement
   const processMove = (clientX: number, clientY: number) => {
     if (!containerRef.current) return;
+    if (gateKind) {
+      moveGate(gateKind, clientX, clientY);
+      return;
+    }
     const rect = containerRef.current.getBoundingClientRect();
     const centerY = rect.top + rect.height / 2;
     const centerX = rect.left + rect.width / 2;
@@ -617,86 +666,19 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
           else onSelectGear(Number(detectedNotch));
         }
       }
-    } else if (is6Speed) {
-      // 6-SPEED MANUAL (R at -20 up, 1-2 at -7, 3-4 at 7, 5-6 at 20)
-      let clampedX = Math.max(-22, Math.min(22, rawDX));
-      let clampedY = Math.max(-19, Math.min(19, rawDY));
-
-      if (Math.abs(clampedY) > 6) {
-        if (clampedX < -13) clampedX = -20;
-        else if (clampedX < 0) clampedX = -7;
-        else if (clampedX < 13) clampedX = 7;
-        else clampedX = 20;
-      } else {
-        clampedY = 0;
-      }
-
-      setDragX(clampedX);
-      setDragY(clampedY);
-
-      let detectedNotch = 'N';
-      if (Math.abs(clampedY) <= 6) {
-        detectedNotch = 'N';
-      } else if (clampedX === -20) {
-        detectedNotch = clampedY < 0 ? 'R' : 'N';
-      } else if (clampedX === -7) {
-        detectedNotch = clampedY < 0 ? '1' : '2';
-      } else if (clampedX === 7) {
-        detectedNotch = clampedY < 0 ? '3' : '4';
-      } else {
-        detectedNotch = clampedY < 0 ? '5' : '6';
-      }
-
-      if (detectedNotch !== activeGearRef.current) {
-        activeGearRef.current = detectedNotch;
-        triggerHaptic(22);
-        if (onSelectGear) {
-          if (detectedNotch === 'R') onSelectGear('R');
-          else if (detectedNotch === 'N') onSelectGear('N');
-          else onSelectGear(Number(detectedNotch));
-        }
-      }
-    } else {
-      // STANDARD 5-SPEED MANUAL
-      let clampedX = Math.max(-17, Math.min(17, rawDX));
-      let clampedY = Math.max(-19, Math.min(19, rawDY));
-
-      if (Math.abs(clampedY) > 6) {
-        if (clampedX < -8) clampedX = -15;
-        else if (clampedX > 8) clampedX = 15;
-        else clampedX = 0;
-      } else {
-        clampedY = 0;
-      }
-
-      setDragX(clampedX);
-      setDragY(clampedY);
-
-      let detectedNotch = 'N';
-      if (Math.abs(clampedY) <= 6) {
-        detectedNotch = 'N';
-      } else if (clampedX < -8) {
-        detectedNotch = clampedY < 0 ? '1' : '2';
-      } else if (clampedX > 8) {
-        detectedNotch = clampedY < 0 ? '5' : 'R';
-      } else {
-        detectedNotch = clampedY < 0 ? '3' : '4';
-      }
-
-      if (detectedNotch !== activeGearRef.current) {
-        activeGearRef.current = detectedNotch;
-        triggerHaptic(22);
-        if (onSelectGear) {
-          if (detectedNotch === 'R') onSelectGear('R');
-          else if (detectedNotch === 'N') onSelectGear('N');
-          else onSelectGear(Number(detectedNotch));
-        }
-      }
     }
   };
 
-  const commitAutoSelector = () => {
-    if (isAuto && !isMachinery && !isHydro2Range && activeGearRef.current !== currentGearKey) {
+  /** Lifting the finger engages the position. A cancelled touch (call, system swipe) changes nothing. */
+  const endDrag = (commit: boolean) => {
+    const drag = gateDragRef.current;
+    gateDragRef.current = null;
+    setGatePopup(null);
+    if (!commit) return;
+    if (drag) {
+      if (drag.key === drag.startKey) return;
+      onSelectGear?.(drag.key === 'R' || drag.key === 'N' ? drag.key : Number(drag.key));
+    } else if (isAuto && !isMachinery && !isHydro2Range && activeGearRef.current !== currentGearKey) {
       onSelectGear?.(activeGearRef.current);
     }
   };
@@ -708,7 +690,7 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
     touchIdRef.current = touch.identifier;
     setIsDragging(true);
     triggerHaptic(15);
-    processMove(touch.clientX, touch.clientY);
+    startDrag(touch.clientX, touch.clientY);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -730,7 +712,7 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
         touchIdRef.current = null;
         setIsDragging(false);
         triggerHaptic(10);
-        commitAutoSelector();
+        endDrag(e.type !== 'touchcancel');
         break;
       }
     }
@@ -740,7 +722,7 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
     e.preventDefault();
     setIsDragging(true);
     triggerHaptic(15);
-    processMove(e.clientX, e.clientY);
+    startDrag(e.clientX, e.clientY);
 
     const handleMouseMove = (me: MouseEvent) => {
       processMove(me.clientX, me.clientY);
@@ -749,7 +731,7 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
     const handleMouseUp = () => {
       setIsDragging(false);
       triggerHaptic(10);
-      commitAutoSelector();
+      endDrag(true);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
@@ -786,6 +768,43 @@ const GearStickLever: React.FC<GearStickLeverProps> = ({
       }`}
       title={`${themeMeta.knobName} (переключайте режимы свайпом)`}
     >
+      {/* Large gate above the lever: the finger covers the lever itself. Portal, the cluster is CSS scaled */}
+      {gateKind && gatePopup && createPortal(
+        <div
+          id="touch-gear-gate"
+          className="fixed z-50 pointer-events-none select-none -translate-x-1/2 origin-bottom rounded-2xl border border-white/20 bg-[rgba(14,15,18,0.92)] shadow-2xl font-mono"
+          style={{ left: gatePopup.left, bottom: gatePopup.bottom, scale: String(gatePopup.scale), width: gateColumnX(gateKind, gateKind === 'six' ? 3 : 2) * 2 + 60, height: GATE_ROW_PX * 2 + 56 }}
+        >
+          <div className="absolute left-1/2 top-1/2">
+            {GATE_SLOTS[gateKind].map((slot) => {
+              const x = gateColumnX(gateKind, slot.col);
+              const active = gatePopup.key === slot.key;
+              return (
+                <React.Fragment key={slot.key}>
+                  <div className="absolute w-0.5 bg-white/20" style={{ left: x - 1, top: slot.row < 0 ? -GATE_ROW_PX : 0, height: GATE_ROW_PX }} />
+                  <div
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-lg border flex items-center justify-center text-[15px] font-black tabular-nums ${
+                      active ? 'bg-[#c9922b] border-[#e0ab45] text-black' : 'bg-[#22242a] border-white/15 text-slate-200'
+                    }`}
+                    style={{ left: x, top: slot.row * (GATE_ROW_PX + 4) }}
+                  >
+                    {slot.key}
+                  </div>
+                </React.Fragment>
+              );
+            })}
+            <div className="absolute h-0.5 bg-white/20" style={{ left: gateColumnX(gateKind, 0), top: -1, width: -2 * gateColumnX(gateKind, 0) }} />
+            {gatePopup.key === 'N' && (
+              <div
+                className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-white bg-[#e0ab45]"
+                style={{ left: gatePopup.x, top: gatePopup.y }}
+              />
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
+
       {/* TRACTOR QUICK RANGE INDICATOR BADGE (TAPPABLE) */}
       {isTractor && (
         <button
