@@ -85,9 +85,9 @@
       .splash-pad {
         width: calc(19.5 * var(--u));
         height: calc(19.5 * var(--u));
-        margin: calc(-9.75 * var(--u)) 0 0 calc(-9.75 * var(--u));
+        /* Значок сразу стоит над надписью: его подъём на планшете застывал, и надпись наезжала */
+        margin: calc(-14.25 * var(--u)) 0 0 calc(-9.75 * var(--u));
         color: #fff;
-        animation: splash-lift 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.95s forwards;
       }
       .splash-name {
         display: flex;
@@ -114,12 +114,10 @@
         animation: splash-accent 0.45s cubic-bezier(0.16, 1, 0.3, 1) 1.4s forwards;
       }
       @keyframes splash-wipe { to { transform: translate3d(0, 0, 0) skewX(-14deg); } }
-      @keyframes splash-lift { to { transform: translate3d(0, calc(-4.5 * var(--u)), 0); } }
       @keyframes splash-name { to { opacity: 1; transform: translate(-50%, calc(-50% + 7.6 * var(--u))); } }
       @keyframes splash-accent { to { transform: scaleX(1); } }
       @media (prefers-reduced-motion: reduce) {
         .splash-wipe { animation: none; transform: skewX(-14deg); }
-        .splash-pad { animation: none; transform: translate3d(0, calc(-4.5 * var(--u)), 0); }
         .splash-name { animation: none; opacity: 1; transform: translate(-50%, calc(-50% + 7.6 * var(--u))); }
         .splash-name i { animation: none; transform: none; }
       }
