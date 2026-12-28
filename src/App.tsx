@@ -6492,6 +6492,7 @@ export default function App() {
           vehGrid,
           bldGrid,
           propsGrid: spatialGridPropsRef.current,
+          treeGrid: spatialGridTreesRef.current,
           isGuest: isNetworkGuest,
           sleepMargin,
           resolveTrains: (vehs, subDt, _iter, hitSet) =>

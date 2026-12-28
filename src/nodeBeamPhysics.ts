@@ -139,7 +139,7 @@ const NODE_DRAG_PER_FRAME = 0.72;
 /** Скорость узла (px/s), ниже которой релаксация после удара считается завершённой. */
 const RELAX_SETTLED_SPEED = 0.5;
 /** Доля скорости удара, с которой концы кузова продолжают лететь мимо остановленной середины. */
-const INERTIA_WHIP = 3.0;
+const INERTIA_WHIP = 0.55;
 /** Во сколько раз порванная балка может удлиниться, прежде чем снова удерживает узел. */
 const TORN_MAX_LENGTH = 1.6;
 /** Предел реакции оболочки, передаваемой на кузов (чтобы не «выстрелить» машину). */
@@ -985,8 +985,8 @@ function enforceContactSoA(
 ): number {
   const ct = system.contact;
   if (!ct) return 0;
-  const { nOrigX, nOrigY, nX, nY, nVx, nVy, nMass, nFixed } = ws;
-  const { dirX, dirY, plane0, lat0, half } = ct;
+  const { nOrigX, nOrigY, nX, nY, nVx, nVy, nInvMass, nMass, nFixed } = ws;
+  const { dirX, dirY, plane0, lat0, half, narrow } = ct;
   let reaction = 0;
 
   const planeH = plane0 + pen;
@@ -995,6 +995,176 @@ function enforceContactSoA(
   const flatHalf = Math.max(0, half - R);
   const maxRestSpan = (Math.abs(dirX) * halfL + Math.abs(dirY) * halfW) * 1.15;
   const invSubDt = 1 / subDt;
+
+  // Center of circular obstacle / shoulder in local body frame for narrow poles and trees
+  const cH = planeH - R;
+  const cX = dirX * cH - dirY * lat0;
+  const cY = dirY * cH + dirX * lat0;
+
+  const applyNodeVelFriction = (
+    idx: number,
+    nx: number,
+    ny: number,
+    nh: number,
+    corr: number,
+    fricScale: number
+  ) => {
+    if (!applyVelocityAndFriction || nFixed[idx]) return;
+    const vx = nVx[idx];
+    const vy = nVy[idx];
+    const vn = vx * nx + vy * ny;
+    const targetVn = penRate * Math.max(0, nh);
+    let dvN = corr * invSubDt * 0.5;
+    let nvx = vx;
+    let nvy = vy;
+
+    if (vn < targetVn) {
+      const dv = targetVn - vn;
+      nvx += nx * dv;
+      nvy += ny * dv;
+      reaction += nMass[idx] * dv * invSubDt;
+      if (dv > dvN) dvN = dv;
+    }
+
+    const nTanX = -ny;
+    const nTanY = nx;
+    const vt = nvx * nTanX + nvy * nTanY;
+    const maxDvT = WALL_FRICTION * fricScale * dvN;
+    const absVt = vt < 0 ? -vt : vt;
+    const dvT = absVt < maxDvT ? absVt : maxDvT;
+    if (dvT > 0) {
+      const sgn = vt > 0 ? -1 : 1;
+      nvx += nTanX * sgn * dvT;
+      nvy += nTanY * sgn * dvT;
+    }
+    nVx[idx] = nvx;
+    nVy[idx] = nvy;
+  };
+
+  if (narrow) {
+    // Pass 1: 2D solid circle vs nodes (allows flanks/wings to wrap >90 deg around pole/trunk)
+    for (let i = 0; i < nodeCount; i++) {
+      if (nFixed[i]) continue;
+      const restAhead = (nOrigX[i] * dirX + nOrigY[i] * dirY) - plane0;
+      if (restAhead > maxRestSpan) continue;
+
+      const xi = nX[i];
+      const yi = nY[i];
+      const dx = xi - cX;
+      const dy = yi - cY;
+      const dh = dx * dirX + dy * dirY;
+      const dl = -dx * dirY + dy * dirX;
+      const dSq = dx * dx + dy * dy;
+
+      const origL = -nOrigX[i] * dirY + nOrigY[i] * dirX;
+      const origDirectlyInFront = Math.abs(origL - lat0) < R * 0.90 && restAhead < R * 1.45;
+
+      let nx = 0;
+      let ny = 0;
+      let corr = 0;
+      let nh = 1.0;
+
+      if (dSq < RSq) {
+        if (dh < -R * 0.35 && origDirectlyInFront) {
+          // Direct front node drifted behind circle centerline: push cleanly to front arc
+          const clampedDl = Math.max(-R * 0.95, Math.min(R * 0.95, dl));
+          const radTerm = Math.sqrt(Math.max(1e-6, RSq - clampedDl * clampedDl));
+          const hSurf = planeH - (R - radTerm);
+          const h = xi * dirX + yi * dirY;
+          corr = Math.max(0, hSurf - h);
+          nh = radTerm / R;
+          const nl = clampedDl / R;
+          nx = dirX * nh - dirY * nl;
+          ny = dirY * nh + dirX * nl;
+        } else if (dSq > 1e-8) {
+          const dist = Math.sqrt(dSq);
+          nx = dx / dist;
+          ny = dy / dist;
+          nh = nx * dirX + ny * dirY;
+          corr = R - dist;
+        } else {
+          nx = dirX;
+          ny = dirY;
+          nh = 1.0;
+          corr = R;
+        }
+      } else if (origDirectlyInFront && dh < 0 && Math.abs(dl) < R * 0.90) {
+        const radTerm = Math.sqrt(Math.max(0, RSq - dl * dl));
+        const hSurf = planeH - (R - radTerm);
+        const h = xi * dirX + yi * dirY;
+        if (h < hSurf) {
+          corr = hSurf - h;
+          nh = radTerm / R;
+          const nl = dl / R;
+          nx = dirX * nh - dirY * nl;
+          ny = dirY * nh + dirX * nl;
+        }
+      }
+
+      if (corr <= 0) continue;
+      nX[i] = xi + nx * corr;
+      nY[i] = yi + ny * corr;
+      const fricScale = nh > 0.55 ? 1.0 : Math.max(0.18, Math.max(0, nh) * 0.8);
+      applyNodeVelFriction(i, nx, ny, nh, corr, fricScale);
+    }
+
+    // Pass 2: 2D solid circle vs perimeter skin segments so narrow poles/trees cannot slip between vertices
+    const perimCount = Math.min(nodeCount, system.perimeterCount || 16);
+    if (perimCount >= 8) {
+      for (let i = 0; i < perimCount; i++) {
+        const a = i;
+        const b = (i + 1) % perimCount;
+        if (nFixed[a] && nFixed[b]) continue;
+        const restA = (nOrigX[a] * dirX + nOrigY[a] * dirY) - plane0;
+        const restB = (nOrigX[b] * dirX + nOrigY[b] * dirY) - plane0;
+        if (restA > maxRestSpan && restB > maxRestSpan) continue;
+
+        const ax = nX[a];
+        const ay = nY[a];
+        const abx = nX[b] - ax;
+        const aby = nY[b] - ay;
+        const lenSq = abx * abx + aby * aby;
+        if (lenSq < 1e-6) continue;
+        const t = Math.max(0, Math.min(1, ((cX - ax) * abx + (cY - ay) * aby) / lenSq));
+        if (t <= 0.02 || t >= 0.98) continue;
+
+        const qx = ax + t * abx - cX;
+        const qy = ay + t * aby - cY;
+        const dSq = qx * qx + qy * qy;
+        if (dSq >= RSq) continue;
+
+        const dist = dSq > 1e-8 ? Math.sqrt(dSq) : 0;
+        let nx = dist > 0 ? qx / dist : dirX;
+        let ny = dist > 0 ? qy / dist : dirY;
+        let nh = nx * dirX + ny * dirY;
+        const avgRest = 0.5 * (restA + restB);
+        if (nh < -0.35 && avgRest < R * 1.6) {
+          nx = dirX;
+          ny = dirY;
+          nh = 1.0;
+        }
+        const corr = R - dist;
+        const b0 = 1 - t;
+        const b1 = t;
+        const w0 = nFixed[a] ? 0 : nInvMass[a] * b0;
+        const w1 = nFixed[b] ? 0 : nInvMass[b] * b1;
+        const denom = b0 * w0 + b1 * w1;
+        if (denom <= 1e-9) continue;
+        const k = corr / denom;
+        if (!nFixed[a]) {
+          nX[a] += nx * k * w0;
+          nY[a] += ny * k * w0;
+          applyNodeVelFriction(a, nx, ny, nh, k * w0, 0.35);
+        }
+        if (!nFixed[b]) {
+          nX[b] += nx * k * w1;
+          nY[b] += ny * k * w1;
+          applyNodeVelFriction(b, nx, ny, nh, k * w1, 0.35);
+        }
+      }
+    }
+    return reaction;
+  }
 
   for (let i = 0; i < nodeCount; i++) {
     if (nFixed[i]) continue;
@@ -1034,38 +1204,7 @@ function enforceContactSoA(
     nX[i] = xi + nNormX * corr;
     nY[i] = yi + nNormY * corr;
 
-    if (!applyVelocityAndFriction) continue;
-
-    const vx = nVx[i];
-    const vy = nVy[i];
-    const vn = vx * nNormX + vy * nNormY;
-    const targetVn = penRate * nh;
-    let dvN = corr * invSubDt * 0.5;
-    let nvx = vx;
-    let nvy = vy;
-
-    if (vn < targetVn) {
-      const dv = targetVn - vn;
-      nvx += nNormX * dv;
-      nvy += nNormY * dv;
-      reaction += nMass[i] * dv * invSubDt;
-      if (dv > dvN) dvN = dv;
-    }
-
-    // Трение Кулона вдоль поверхности контакта
-    const nTanX = -nNormY;
-    const nTanY = nNormX;
-    const vt = nvx * nTanX + nvy * nTanY;
-    const maxDvT = WALL_FRICTION * dvN;
-    const absVt = vt < 0 ? -vt : vt;
-    const dvT = absVt < maxDvT ? absVt : maxDvT;
-    if (dvT > 0) {
-      const sgn = vt > 0 ? -1 : 1;
-      nvx += nTanX * sgn * dvT;
-      nvy += nTanY * sgn * dvT;
-    }
-    nVx[i] = nvx;
-    nVy[i] = nvy;
+    applyNodeVelFriction(i, nNormX, nNormY, nh, corr, 1.0);
   }
 
   return reaction;
@@ -1231,6 +1370,11 @@ function integrateStructure(
   const comY = Number.isFinite(system.comY as number) ? (system.comY as number) : 0;
   const engAx = clampFinite(-accelX * 0.35, -3500, 3500);
   const engAy = clampFinite(-accelY * 0.35, -3500, 3500);
+  const narrowCt = system.contact?.narrow ? system.contact : null;
+  const ctHitX = narrowCt ? narrowCt.dirX * narrowCt.plane0 - narrowCt.dirY * narrowCt.lat0 : 0;
+  const ctHitY = narrowCt ? narrowCt.dirY * narrowCt.plane0 + narrowCt.dirX * narrowCt.lat0 : 0;
+  const wrapAx = narrowCt ? clampFinite(-accelX * 0.42, -3000, 3000) * Math.abs(narrowCt.dirY) : 0;
+  const wrapAy = narrowCt ? clampFinite(-accelY * 0.42, -3000, 3000) * Math.abs(narrowCt.dirY) : 0;
 
   // Scatter nodes -> SoA
   for (let i = 0; i < nodeCount; i++) {
@@ -1332,6 +1476,12 @@ function integrateStructure(
       if (nIsEngine[i]) {
         vx += engAx * subDt;
         vy += engAy * subDt;
+      } else if (narrowCt && (wrapAx !== 0 || wrapAy !== 0)) {
+        const lever = Math.min(1, Math.hypot(nOrigX[i] - ctHitX, nOrigY[i] - ctHitY) / Math.max(10, halfL));
+        if (lever > 0.2) {
+          vx += wrapAx * lever * subDt;
+          vy += wrapAy * lever * subDt;
+        }
       }
       nVx[i] = vx;
       nVy[i] = vy;
@@ -2064,14 +2214,12 @@ export function applyNodeBeamImpact(
     system.crushLimit = undefined;
   }
 
-  // Инерция концов: зона удара остановлена, а остальной кузов продолжает движение относительно неё.
-  // Действует только на боковую составляющую удара: на длинном кузове она даёт излом.
   const lateral = Math.abs(localImpulseY);
   if (!isContinuousCrush || !prevActiveContact) {
     const strikerShare = Number.isFinite(strikerMass)
       ? strikerMass / (strikerMass + (car.mass || 1400))
       : 1;
-    const whip = impactSpeed * strikerShare * lateral * lateral * INERTIA_WHIP;
+    const whip = Math.min(320, impactSpeed * strikerShare * lateral * lateral * INERTIA_WHIP);
     for (const n of nodes) {
       const lever = Math.min(1, Math.abs(n.origX - localContactX) / halfL);
       n.vx -= localImpulseX * whip * lever;

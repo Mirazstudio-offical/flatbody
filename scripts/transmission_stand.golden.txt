@@ -160,9 +160,9 @@ muscle       |        160 |                 15 |            5
 
 === wall: 1st gear or D, full throttle into a building for 60 s ===
 powertrain                 | moved px | side px | turned deg | max rpm | engine % | gearbox % | clutch C | wear % | ATF C | engine
-eng_16_16v / mt5_city      |        4 |       0 |          0 |    6805 |       95 |       100 |      305 |     68 |    27 | running
+eng_16_16v / mt5_city      |        4 |       0 |          0 |    6805 |       95 |       100 |      305 |     69 |    27 | running
 eng_16_16v / at5           |        4 |       0 |          0 |    1968 |      100 |       100 |       20 |      0 |    30 | running
-eng_44_v8_td / mt5_city    |        4 |       0 |          0 |    4400 |      100 |       100 |      307 |     65 |    27 | running
+eng_44_v8_td / mt5_city    |        4 |       0 |          0 |    4400 |      100 |       100 |      307 |     66 |    27 | running
 eng_44_v8_td / at5         |        4 |       0 |          0 |    1488 |      100 |       100 |       20 |      0 |    31 | running
 
 === atf: AT5 held still in D at full throttle, fluid temperature ===

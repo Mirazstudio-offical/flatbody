@@ -43,7 +43,8 @@ import { GuardrailPhysics } from './guardrailPhysics';
 import { BirdSystem } from './birdSystem';
 import { LitterSystem } from './litterSystem';
 import { separatePlayerFromAnimals } from './animalContact';
-import { circleTrunkPush } from './treeTrunks';
+import { circleTrunkPush, treeTrunkRadius } from './treeTrunks';
+import { ForestSystem } from './forestSystem';
 import { AGRICULTURAL_FIELDS, getTerrainSlope } from './terrainElevation';
 import { stepOutriggers, isCraneStabilized } from './craneOutriggers';
 import {
@@ -1086,6 +1087,207 @@ export function checkOBBBoxCollision(
   };
 }
 
+const scratchPolyWX = new Float64Array(64);
+const scratchPolyWY = new Float64Array(64);
+
+function pointInFloatPoly(px: number, py: number, xs: Float64Array, ys: Float64Array, count: number): boolean {
+  let inside = false;
+  for (let i = 0, j = count - 1; i < count; j = i++) {
+    const xi = xs[i], yi = ys[i];
+    const xj = xs[j], yj = ys[j];
+    const denom = (yj - yi) === 0 ? 1e-9 : (yj - yi);
+    if (((yi > py) !== (yj > py)) && px < ((xj - xi) * (py - yi)) / denom + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function segmentIntersectsBox(
+  x0: number, y0: number, x1: number, y1: number,
+  bx0: number, by0: number, bx1: number, by1: number
+): boolean {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  const p = [-dx, dx, -dy, dy];
+  const q = [x0 - bx0, bx1 - x0, y0 - by0, by1 - y0];
+  for (let k = 0; k < 4; k++) {
+    if (Math.abs(p[k]) < 1e-9) {
+      if (q[k] < 0) return false;
+    } else {
+      const r = q[k] / p[k];
+      if (p[k] < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
+function refineCarBoxCollisionWithPolygon(
+  car: Vehicle,
+  box: { x: number; y: number; width: number; height: number },
+  broadphase: CollisionResult,
+  prevCenterX?: number,
+  prevCenterY?: number
+): CollisionResult {
+  if (!broadphase.collided || isArticulatedRoller(car)) return broadphase;
+  const perimCount = collectLiveVehiclePerimeter(car, scratchLivePerimX, scratchLivePerimY);
+  if (perimCount < 8) return broadphase;
+
+  const cosA = Math.cos(car.angle);
+  const sinA = Math.sin(car.angle);
+  let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity, pMaxY = -Infinity;
+  for (let i = 0; i < perimCount; i++) {
+    const lx = scratchLivePerimX[i];
+    const ly = scratchLivePerimY[i];
+    const wx = car.x + lx * cosA - ly * sinA;
+    const wy = car.y + lx * sinA + ly * cosA;
+    scratchPolyWX[i] = wx;
+    scratchPolyWY[i] = wy;
+    if (wx < pMinX) pMinX = wx;
+    if (wx > pMaxX) pMaxX = wx;
+    if (wy < pMinY) pMinY = wy;
+    if (wy > pMaxY) pMaxY = wy;
+  }
+
+  const bx0 = box.x;
+  const bx1 = box.x + box.width;
+  const by0 = box.y;
+  const by1 = box.y + box.height;
+
+  if (pMaxX <= bx0 || pMinX >= bx1 || pMaxY <= by0 || pMinY >= by1) {
+    return { collided: false, normalX: 0, normalY: 0, depth: 0 };
+  }
+
+  // Verify true polygon-vs-AABB intersection (excludes ghost unhit corners of bounding OBB)
+  let intersects = false;
+  for (let i = 0; i < perimCount; i++) {
+    const wx = scratchPolyWX[i], wy = scratchPolyWY[i];
+    if (wx > bx0 && wx < bx1 && wy > by0 && wy < by1) {
+      intersects = true;
+      break;
+    }
+  }
+  if (!intersects) {
+    if (
+      pointInFloatPoly(bx0, by0, scratchPolyWX, scratchPolyWY, perimCount) ||
+      pointInFloatPoly(bx1, by0, scratchPolyWX, scratchPolyWY, perimCount) ||
+      pointInFloatPoly(bx1, by1, scratchPolyWX, scratchPolyWY, perimCount) ||
+      pointInFloatPoly(bx0, by1, scratchPolyWX, scratchPolyWY, perimCount)
+    ) {
+      intersects = true;
+    }
+  }
+  if (!intersects) {
+    for (let i = 0; i < perimCount; i++) {
+      const next = (i + 1) % perimCount;
+      if (segmentIntersectsBox(scratchPolyWX[i], scratchPolyWY[i], scratchPolyWX[next], scratchPolyWY[next], bx0, by0, bx1, by1)) {
+        intersects = true;
+        break;
+      }
+    }
+  }
+  if (!intersects) {
+    return { collided: false, normalX: 0, normalY: 0, depth: 0 };
+  }
+
+  // Compute exact slab-clipped penetration depth along box X and Y faces
+  let slabMinX = Infinity, slabMaxX = -Infinity;
+  let slabMinY = Infinity, slabMaxY = -Infinity;
+  for (let i = 0; i < perimCount; i++) {
+    const x0 = scratchPolyWX[i], y0 = scratchPolyWY[i];
+    const next = (i + 1) % perimCount;
+    const x1 = scratchPolyWX[next], y1 = scratchPolyWY[next];
+
+    if (y0 >= by0 && y0 <= by1) {
+      if (x0 < slabMinX) slabMinX = x0;
+      if (x0 > slabMaxX) slabMaxX = x0;
+    }
+    if (y0 !== y1) {
+      if ((y0 < by0 && y1 >= by0) || (y1 < by0 && y0 >= by0)) {
+        const ix = x0 + ((by0 - y0) / (y1 - y0)) * (x1 - x0);
+        if (ix < slabMinX) slabMinX = ix;
+        if (ix > slabMaxX) slabMaxX = ix;
+      }
+      if ((y0 <= by1 && y1 > by1) || (y1 <= by1 && y0 > by1)) {
+        const ix = x0 + ((by1 - y0) / (y1 - y0)) * (x1 - x0);
+        if (ix < slabMinX) slabMinX = ix;
+        if (ix > slabMaxX) slabMaxX = ix;
+      }
+    }
+
+    if (x0 >= bx0 && x0 <= bx1) {
+      if (y0 < slabMinY) slabMinY = y0;
+      if (y0 > slabMaxY) slabMaxY = y0;
+    }
+    if (x0 !== x1) {
+      if ((x0 < bx0 && x1 >= bx0) || (x1 < bx0 && x0 >= bx0)) {
+        const iy = y0 + ((bx0 - x0) / (x1 - x0)) * (y1 - y0);
+        if (iy < slabMinY) slabMinY = iy;
+        if (iy > slabMaxY) slabMaxY = iy;
+      }
+      if ((x0 <= bx1 && x1 > bx1) || (x1 <= bx1 && x0 > bx1)) {
+        const iy = y0 + ((bx1 - x0) / (x1 - x0)) * (y1 - y0);
+        if (iy < slabMinY) slabMinY = iy;
+        if (iy > slabMaxY) slabMaxY = iy;
+      }
+    }
+  }
+  if (!Number.isFinite(slabMinX)) { slabMinX = pMinX; slabMaxX = pMaxX; }
+  if (!Number.isFinite(slabMinY)) { slabMinY = pMinY; slabMaxY = pMaxY; }
+
+  const bCenterX = (bx0 + bx1) * 0.5;
+  const bCenterY = (by0 + by1) * 0.5;
+  const refX = typeof prevCenterX === 'number' && Number.isFinite(prevCenterX) ? prevCenterX : car.x;
+  const refY = typeof prevCenterY === 'number' && Number.isFinite(prevCenterY) ? prevCenterY : car.y;
+
+  const dLeft = Math.max(0, slabMaxX - bx0);
+  const dRight = Math.max(0, bx1 - slabMinX);
+  const pushLeft = Math.abs(refX - bCenterX) > Math.max(2.0, (bx1 - bx0) * 0.35)
+    ? (refX < bCenterX)
+    : (dLeft <= dRight);
+  const nxX = pushLeft ? -1 : 1;
+  const depthX = pushLeft ? dLeft : dRight;
+
+  const dTop = Math.max(0, slabMaxY - by0);
+  const dBottom = Math.max(0, by1 - slabMinY);
+  const pushTop = Math.abs(refY - bCenterY) > Math.max(2.0, (by1 - by0) * 0.35)
+    ? (refY < bCenterY)
+    : (dTop <= dBottom);
+  const nyY = pushTop ? -1 : 1;
+  const depthY = pushTop ? dTop : dBottom;
+
+  const minDepth = Math.min(depthX, depthY);
+  if (minDepth <= 1e-5) {
+    return { collided: false, normalX: 0, normalY: 0, depth: 0 };
+  }
+
+  let outNx = depthX <= depthY ? nxX : 0;
+  let outNy = depthX <= depthY ? 0 : nyY;
+  let outDepth = minDepth;
+
+  const vx = car.vx || 0;
+  const vy = car.vy || 0;
+  if (vx * vx + vy * vy > 36) {
+    const appX = -vx * nxX;
+    const appY = -vy * nyY;
+    if (appX > appY && appX > 1.0 && depthX <= minDepth * 2.5 + 2.0 && depthX > 0) {
+      outNx = nxX; outNy = 0; outDepth = depthX;
+    } else if (appY > appX && appY > 1.0 && depthY <= minDepth * 2.5 + 2.0 && depthY > 0) {
+      outNx = 0; outNy = nyY; outDepth = depthY;
+    }
+  }
+
+  return { collided: true, normalX: outNx, normalY: outNy, depth: outDepth };
+}
+
 export function checkCarBoxCollision(
   car: Vehicle,
   box: { x: number; y: number; width: number; height: number },
@@ -1106,7 +1308,8 @@ export function checkCarBoxCollision(
     }
   }
 
-  return bestResult;
+  if (!bestResult.collided) return bestResult;
+  return refineCarBoxCollisionWithPolygon(car, box, bestResult, prevCenterX, prevCenterY);
 }
 
 function polySignedArea(poly: { x: number; y: number }[]): number {
@@ -1202,34 +1405,50 @@ function checkCarPolygonCollision(car: Vehicle, building: Building): CollisionRe
   const sign = polySignedArea(poly) >= 0 ? 1 : -1;
   const n = poly.length;
 
-  // Test car perimeter points (corners + mid-edges + center) as circles against polygon edges
-  const probeR = 2.0;
-  const localProbes: [number, number][] = [
-    [halfL - probeR, -halfW + probeR],
-    [halfL - probeR, halfW - probeR],
-    [-halfL + probeR, -halfW + probeR],
-    [-halfL + probeR, halfW - probeR],
-    [halfL - probeR, 0],
-    [-halfL + probeR, 0],
-    [0, -halfW + probeR],
-    [0, halfW - probeR],
-    [0, 0],
-  ];
-
   let bestDepth = 0;
   let bestNx = 0;
   let bestNy = 0;
 
-  for (let pi = 0; pi < localProbes.length; pi++) {
-    const [lx, ly] = localProbes[pi];
-    const wx = car.x + lx * cos - ly * sin;
-    const wy = car.y + lx * sin + ly * cos;
-    const r = pi === 8 ? Math.min(halfL, halfW) : probeR;
-    const hit = checkCirclePolygonCollision(wx, wy, r, poly);
-    if (hit.collided && hit.depth > bestDepth) {
-      bestDepth = hit.depth;
-      bestNx = hit.normalX;
-      bestNy = hit.normalY;
+  const perimCount = !isArticulatedRoller(car) ? collectLiveVehiclePerimeter(car, scratchLivePerimX, scratchLivePerimY) : 0;
+  if (perimCount >= 8) {
+    for (let pi = 0; pi < perimCount; pi++) {
+      const lx = scratchLivePerimX[pi];
+      const ly = scratchLivePerimY[pi];
+      const wx = car.x + lx * cos - ly * sin;
+      const wy = car.y + lx * sin + ly * cos;
+      const hit = checkCirclePolygonCollision(wx, wy, 0.25, poly);
+      if (hit.collided && hit.depth > bestDepth) {
+        bestDepth = hit.depth;
+        bestNx = hit.normalX;
+        bestNy = hit.normalY;
+      }
+    }
+  } else {
+    // Fallback probes against angled wall
+    const probeR = 2.0;
+    const localProbes: [number, number][] = [
+      [halfL - probeR, -halfW + probeR],
+      [halfL - probeR, halfW - probeR],
+      [-halfL + probeR, -halfW + probeR],
+      [-halfL + probeR, halfW - probeR],
+      [halfL - probeR, 0],
+      [-halfL + probeR, 0],
+      [0, -halfW + probeR],
+      [0, halfW - probeR],
+      [0, 0],
+    ];
+
+    for (let pi = 0; pi < localProbes.length; pi++) {
+      const [lx, ly] = localProbes[pi];
+      const wx = car.x + lx * cos - ly * sin;
+      const wy = car.y + lx * sin + ly * cos;
+      const r = pi === 8 ? Math.min(halfL, halfW) : probeR;
+      const hit = checkCirclePolygonCollision(wx, wy, r, poly);
+      if (hit.collided && hit.depth > bestDepth) {
+        bestDepth = hit.depth;
+        bestNx = hit.normalX;
+        bestNy = hit.normalY;
+      }
     }
   }
 
@@ -2180,6 +2399,153 @@ export function computeVehicleVehicleContactPatch(
   };
 }
 
+const scratchPolyAU = new Float64Array(64);
+const scratchPolyAS = new Float64Array(64);
+const scratchPolyBU = new Float64Array(64);
+const scratchPolyBS = new Float64Array(64);
+
+function evalScanlineSliceOverlap(
+  s: number,
+  uA: Float64Array, sA: Float64Array, cA: number,
+  uB: Float64Array, sB: Float64Array, cB: number
+): number {
+  let uMinA = Infinity, uMaxA = -Infinity, hitA = 0;
+  for (let i = 0; i < cA; i++) {
+    const j = (i + 1) % cA;
+    const s0 = sA[i], s1 = sA[j];
+    const u0 = uA[i], u1 = uA[j];
+    const ds = s1 - s0;
+    if (Math.abs(ds) < 1e-6) {
+      if (Math.abs(s0 - s) < 0.05) {
+        if (u0 < uMinA) uMinA = u0;
+        if (u0 > uMaxA) uMaxA = u0;
+        if (u1 < uMinA) uMinA = u1;
+        if (u1 > uMaxA) uMaxA = u1;
+        hitA++;
+      }
+      continue;
+    }
+    if ((s0 <= s && s1 >= s) || (s1 <= s && s0 >= s)) {
+      const u = u0 + ((s - s0) / ds) * (u1 - u0);
+      if (u < uMinA) uMinA = u;
+      if (u > uMaxA) uMaxA = u;
+      hitA++;
+    }
+  }
+  if (hitA === 0) return 0;
+
+  let uMinB = Infinity, uMaxB = -Infinity, hitB = 0;
+  for (let i = 0; i < cB; i++) {
+    const j = (i + 1) % cB;
+    const s0 = sB[i], s1 = sB[j];
+    const u0 = uB[i], u1 = uB[j];
+    const ds = s1 - s0;
+    if (Math.abs(ds) < 1e-6) {
+      if (Math.abs(s0 - s) < 0.05) {
+        if (u0 < uMinB) uMinB = u0;
+        if (u0 > uMaxB) uMaxB = u0;
+        if (u1 < uMinB) uMinB = u1;
+        if (u1 > uMaxB) uMaxB = u1;
+        hitB++;
+      }
+      continue;
+    }
+    if ((s0 <= s && s1 >= s) || (s1 <= s && s0 >= s)) {
+      const u = u0 + ((s - s0) / ds) * (u1 - u0);
+      if (u < uMinB) uMinB = u;
+      if (u > uMaxB) uMaxB = u;
+      hitB++;
+    }
+  }
+  if (hitB === 0) return 0;
+
+  if (uMaxA > uMinB + 1e-5 && uMaxB > uMinA + 1e-5) {
+    return uMaxA - uMinB;
+  }
+  return 0;
+}
+
+function refineVehicleVehicleOverlapWithPolygons(
+  carA: Vehicle,
+  carB: Vehicle,
+  nX: number,
+  nY: number,
+  broadOverlap: number
+): number {
+  if (isArticulatedRoller(carA) || isArticulatedRoller(carB)) return broadOverlap;
+  const cA = collectLiveVehiclePerimeter(carA, scratchLivePerimX, scratchLivePerimY);
+  if (cA < 8) return broadOverlap;
+  const cosA = Math.cos(carA.angle);
+  const sinA = Math.sin(carA.angle);
+  const tX = -nY;
+  const tY = nX;
+  for (let i = 0; i < cA; i++) {
+    const lx = scratchLivePerimX[i];
+    const ly = scratchLivePerimY[i];
+    const wx = carA.x + lx * cosA - ly * sinA;
+    const wy = carA.y + lx * sinA + ly * cosA;
+    scratchPolyAU[i] = wx * nX + wy * nY;
+    scratchPolyAS[i] = wx * tX + wy * tY;
+  }
+
+  const cB = collectLiveVehiclePerimeter(carB, scratchLivePerimX, scratchLivePerimY);
+  if (cB < 8) return broadOverlap;
+  const cosB = Math.cos(carB.angle);
+  const sinB = Math.sin(carB.angle);
+  for (let i = 0; i < cB; i++) {
+    const lx = scratchLivePerimX[i];
+    const ly = scratchLivePerimY[i];
+    const wx = carB.x + lx * cosB - ly * sinB;
+    const wy = carB.y + lx * sinB + ly * cosB;
+    scratchPolyBU[i] = wx * nX + wy * nY;
+    scratchPolyBS[i] = wx * tX + wy * tY;
+  }
+
+  let maxPen = 0;
+  for (let i = 0; i < cA; i++) {
+    const pen = evalScanlineSliceOverlap(scratchPolyAS[i], scratchPolyAU, scratchPolyAS, cA, scratchPolyBU, scratchPolyBS, cB);
+    if (pen > maxPen) maxPen = pen;
+  }
+  for (let i = 0; i < cB; i++) {
+    const pen = evalScanlineSliceOverlap(scratchPolyBS[i], scratchPolyAU, scratchPolyAS, cA, scratchPolyBU, scratchPolyBS, cB);
+    if (pen > maxPen) maxPen = pen;
+  }
+
+  // Also test edge-edge crossing s-coordinates and segment midpoints so angled corners are exact
+  for (let i = 0; i < cA; i++) {
+    const i2 = (i + 1) % cA;
+    const au0 = scratchPolyAU[i], as0 = scratchPolyAS[i];
+    const au1 = scratchPolyAU[i2], as1 = scratchPolyAS[i2];
+    const minSA = as0 < as1 ? as0 : as1;
+    const maxSA = as0 > as1 ? as0 : as1;
+    for (let j = 0; j < cB; j++) {
+      const j2 = (j + 1) % cB;
+      const bu0 = scratchPolyBU[j], bs0 = scratchPolyBS[j];
+      const bu1 = scratchPolyBU[j2], bs1 = scratchPolyBS[j2];
+      const minSB = bs0 < bs1 ? bs0 : bs1;
+      const maxSB = bs0 > bs1 ? bs0 : bs1;
+      if (maxSA < minSB || maxSB < minSA) continue;
+      const duA = au1 - au0, dsA = as1 - as0;
+      const duB = bu1 - bu0, dsB = bs1 - bs0;
+      const denom = duA * dsB - dsA * duB;
+      if (Math.abs(denom) > 1e-6) {
+        const dx = bu0 - au0;
+        const dy = bs0 - as0;
+        const ta = (dx * dsB - dy * duB) / denom;
+        const tb = (dx * dsA - dy * duA) / denom;
+        if (ta >= 0 && ta <= 1 && tb >= 0 && tb <= 1) {
+          const sCross = as0 + ta * dsA;
+          const penC = evalScanlineSliceOverlap(sCross, scratchPolyAU, scratchPolyAS, cA, scratchPolyBU, scratchPolyBS, cB);
+          if (penC > maxPen) maxPen = penC;
+        }
+      }
+    }
+  }
+
+  if (maxPen <= 0) return 0;
+  return Math.min(broadOverlap, maxPen);
+}
+
 export function checkVehicleVehicleCollision(
   carA: Vehicle,
   carB: Vehicle,
@@ -2188,8 +2554,8 @@ export function checkVehicleVehicleCollision(
   prevBX?: number,
   prevBY?: number
 ): VehicleCollisionResult {
-  const obbsA = getVehicleCollisionOBBs(carA, 0.8);
-  const obbsB = getVehicleCollisionOBBs(carB, 0.8);
+  const obbsA = getVehicleCollisionOBBs(carA, 0.0);
+  const obbsB = getVehicleCollisionOBBs(carB, 0.0);
 
   const cdx = carB.x - carA.x;
   const cdy = carB.y - carA.y;
@@ -2326,6 +2692,11 @@ export function checkVehicleVehicleCollision(
   }
 
   if (!collided || finalOverlap <= 0) {
+    return { collided: false, normalX: 0, normalY: 0, overlap: 0, contactX: 0, contactY: 0 };
+  }
+
+  finalOverlap = refineVehicleVehicleOverlapWithPolygons(carA, carB, finalNormalX, finalNormalY, finalOverlap);
+  if (finalOverlap <= 1e-5) {
     return { collided: false, normalX: 0, normalY: 0, overlap: 0, contactX: 0, contactY: 0 };
   }
 
@@ -3030,8 +3401,8 @@ export function checkPropVehicleCollision(
         collided: true,
         pushX,
         pushY,
-        contactX: res.x + pnx * radius,
-        contactY: res.y + pny * radius,
+        contactX: prop.x + pnx * radius,
+        contactY: prop.y + pny * radius,
         overlap
       };
     }
@@ -3062,8 +3433,8 @@ export function checkPropVehicleCollision(
     { x: prop.x - cosP * halfHW - sinP * halfHH, y: prop.y - sinP * halfHW + cosP * halfHH }
   ];
 
-  const vehObbs = getVehicleCollisionOBBs(veh, 0.6);
-  const vehCorners = getCarCorners(veh, 0.6);
+  const vehObbs = getVehicleCollisionOBBs(veh, 0);
+  const vehCorners = getCarCorners(veh, 0);
   const testAxes: { x: number; y: number }[] = [
     { x: cosP, y: sinP },
     { x: -sinP, y: cosP }
@@ -10598,6 +10969,7 @@ export interface StepWorldVehiclesOptions {
   vehGrid?: SpatialGrid<Vehicle>;
   bldGrid?: SpatialGrid<Building>;
   propsGrid?: SpatialGrid<StreetProp>;
+  treeGrid?: SpatialGrid<Tree>;
   isGuest?: boolean;
   sleepMargin?: number;
   resolveTrains?: (vehicles: Vehicle[], subDt: number, iter: number, hitOnceSet: Set<string>) => boolean;
@@ -10749,12 +11121,13 @@ function resolveVehicleBuildingCollisions(
     const normalImpactSpeed = Math.max(0, -velDotN);
     const tangentialSpeed = Math.abs(velDotT);
 
+    const bldObstacleId = `bld_${bld.id || `${Math.round(bld.x)}_${Math.round(bld.y)}`}`;
     const ac = vehicle.activeCrumple;
     const sameCrumpleWall = Boolean(
       ac &&
       ac.timer > 0 &&
       !ac.preserveVelocity &&
-      (col.normalX * ac.normalX + col.normalY * ac.normalY) > 0.65 &&
+      (ac.obstacleId === bldObstacleId || (col.normalX * ac.normalX + col.normalY * ac.normalY) > 0.65) &&
       normalImpactSpeed <= Math.max(18, (ac.initialNormalSpeed || 0) * 1.25 + 10)
     );
 
@@ -10815,7 +11188,8 @@ function resolveVehicleBuildingCollisions(
           contactY,
           preserveVelocity: true,
           isNarrowImpact: false,
-          contactWidthPx: patch.widthPx
+          contactWidthPx: patch.widthPx,
+          obstacleId: bldObstacleId
         };
       } else {
         vehicle.activeCrumple = {
@@ -10831,7 +11205,8 @@ function resolveVehicleBuildingCollisions(
           contactY,
           preserveVelocity: false,
           isNarrowImpact: false,
-          contactWidthPx: patch.widthPx
+          contactWidthPx: patch.widthPx,
+          obstacleId: bldObstacleId
         };
       }
 
@@ -10880,8 +11255,8 @@ function resolveVehicleBuildingCollisions(
         }
       }
     } else {
-      vehicle.x += col.normalX * (col.depth + 0.03);
-      vehicle.y += col.normalY * (col.depth + 0.03);
+      vehicle.x += col.normalX * col.depth;
+      vehicle.y += col.normalY * col.depth;
       if (!vehicle.isPlayerControlled && (isVehicleDisabledOrCrashed(vehicle) || vehicle.aiState === 'stopping_obstacle')) {
         if (Math.hypot(vehicle.vx, vehicle.vy) < 2.0) {
           vehicle.speed = 0;
@@ -10936,12 +11311,13 @@ function resolveVehicleBuildingCollisions(
       const stationNormalSpeed = stationParts.normalApproach;
       const stationTangentialSpeed = Math.abs(stationParts.tangential);
 
+      const gasObstacleId = `gas_${si}`;
       const ac = vehicle.activeCrumple;
       const sameCrumpleStation = Boolean(
         ac &&
         ac.timer > 0 &&
         !ac.preserveVelocity &&
-        (col.normalX * ac.normalX + col.normalY * ac.normalY) > 0.65 &&
+        (ac.obstacleId === gasObstacleId || (col.normalX * ac.normalX + col.normalY * ac.normalY) > 0.65) &&
         stationNormalSpeed <= Math.max(18, (ac.initialNormalSpeed || 0) * 1.25 + 10)
       );
 
@@ -10981,7 +11357,8 @@ function resolveVehicleBuildingCollisions(
           contactX,
           contactY,
           isNarrowImpact: patch.widthPx < 18,
-          contactWidthPx: patch.widthPx
+          contactWidthPx: patch.widthPx,
+          obstacleId: gasObstacleId
         };
 
         vehicle.x += col.normalX * col.depth;
@@ -10989,8 +11366,8 @@ function resolveVehicleBuildingCollisions(
 
         applyVehicleDamageAndDeformation(vehicle, contactX, contactY, stationNormalSpeed, stationTangentialSpeed, world, Infinity, patch.widthPx < 18, patch.widthPx, false, col.normalX, col.normalY);
       } else {
-        vehicle.x += col.normalX * (col.depth + 0.03);
-        vehicle.y += col.normalY * (col.depth + 0.03);
+        vehicle.x += col.normalX * col.depth;
+        vehicle.y += col.normalY * col.depth;
         if (stationNormalSpeed > 0) {
           vehicle.vx += col.normalX * stationNormalSpeed;
           vehicle.vy += col.normalY * stationNormalSpeed;
@@ -11132,9 +11509,9 @@ function resolveVehicleVehiclePair(
   const ratioSelf = posSum > 1e-9 ? posInv1 / posSum : 0.5;
   const ratioOther = posSum > 1e-9 ? posInv2 / posSum : 0.5;
 
-  // 1. Positional Separation: resolve full penetration without any artificial 3.2px cap
+  // 1. Positional Separation: resolve full penetration without artificial slop or bounce gap
   const positionScale = options?.positionScale ?? 1.0;
-  const sepMag = Math.max(0, col.overlap - 0.02) * positionScale;
+  const sepMag = Math.max(0, col.overlap) * positionScale;
   vehicle.x -= col.normalX * sepMag * ratioSelf;
   vehicle.y -= col.normalY * sepMag * ratioSelf;
   other.x += col.normalX * sepMag * ratioOther;
@@ -11182,7 +11559,7 @@ function resolveVehicleVehiclePair(
   if (velAlongNormal < 0) {
     const impactSpeed = Math.abs(velAlongNormal);
     const iter = options?.iter ?? 0;
-    const baseRestitution = impactSpeed < 18 ? 0.16 : Math.max(0.02, 0.15 - (impactSpeed - 18) / 300);
+    const baseRestitution = impactSpeed < 18 ? 0.14 : 0.0;
     const restitution = iter === 0 ? (isPinned ? baseRestitution * 0.35 : baseRestitution) : 0;
     const impulseNormalMag = -(1 + restitution) * velAlongNormal / Math.max(0.00001, invMassN);
 
@@ -11250,7 +11627,8 @@ function resolveVehicleVehiclePair(
             contactY: col.contactY,
             preserveVelocity: true,
             isNarrowImpact: isNarrow,
-            contactWidthPx: contactW
+            contactWidthPx: contactW,
+            pairVehicleId: other.id
           };
         } else {
           const acDotSelf = vehicle.activeCrumple.normalX * (-col.normalX) + vehicle.activeCrumple.normalY * (-col.normalY);
@@ -11262,6 +11640,7 @@ function resolveVehicleVehiclePair(
             vehicle.activeCrumple.contactY = col.contactY;
             vehicle.activeCrumple.contactWidthPx = contactW;
             vehicle.activeCrumple.isNarrowImpact = isNarrow;
+            vehicle.activeCrumple.pairVehicleId = other.id;
           }
         }
         if (!other.activeCrumple || other.activeCrumple.timer <= 0) {
@@ -11276,7 +11655,8 @@ function resolveVehicleVehiclePair(
             contactY: col.contactY,
             preserveVelocity: true,
             isNarrowImpact: isNarrow,
-            contactWidthPx: contactW
+            contactWidthPx: contactW,
+            pairVehicleId: vehicle.id
           };
         } else {
           const acDotOther = other.activeCrumple.normalX * col.normalX + other.activeCrumple.normalY * col.normalY;
@@ -11288,6 +11668,7 @@ function resolveVehicleVehiclePair(
             other.activeCrumple.contactY = col.contactY;
             other.activeCrumple.contactWidthPx = contactW;
             other.activeCrumple.isNarrowImpact = isNarrow;
+            other.activeCrumple.pairVehicleId = vehicle.id;
           }
         }
       }
@@ -15314,7 +15695,7 @@ export function stepWorldVehiclesAndCollisions(
   player: Player,
   options: StepWorldVehiclesOptions = {}
 ): Vehicle | null {
-  const { vehGrid, bldGrid, propsGrid, isGuest = false, sleepMargin = 1400, resolveTrains } = options;
+  const { vehGrid, bldGrid, propsGrid, treeGrid, isGuest = false, sleepMargin = 1400, resolveTrains } = options;
   (world as any)._lastPlayer = player;
   (world as any)._physicsFrameId = ((world as any)._physicsFrameId || 0) + 1;
   const frameId: number = (world as any)._physicsFrameId;
@@ -15504,7 +15885,7 @@ export function stepWorldVehiclesAndCollisions(
         }
       }
 
-      // 3. Props & guardrails
+      // 3. Props, trees & guardrails
       if (stepWorldPropsAndGuardrails(world, player, subDt, vehGrid, propsGrid, {
         positionOnly: iter > 0,
         allowDamage: true,
@@ -15512,7 +15893,8 @@ export function stepWorldVehiclesAndCollisions(
         vehicles: activeList,
         skipPlayer: sub > 0 || iter > 0,
         propDamageDone: stepScratchPropDmgSet,
-        guardrailHitDone: stepScratchGuardrailHitSet
+        guardrailHitDone: stepScratchGuardrailHitSet,
+        treeGrid
       })) {
         anyContact = true;
         for (let i = 0; i < activeList.length; i++) {
@@ -15576,6 +15958,95 @@ export function stepWorldVehiclesAndCollisions(
   return playerCar;
 }
 
+function measureContactFrontierAlongNormal(
+  vehicle: Vehicle,
+  c: NonNullable<Vehicle['activeCrumple']>
+): number | null {
+  if (isArticulatedRoller(vehicle)) return null;
+  const perimCount = collectLiveVehiclePerimeter(vehicle, scratchLivePerimX, scratchLivePerimY);
+  if (perimCount < 8) return null;
+
+  const cosA = Math.cos(vehicle.angle);
+  const sinA = Math.sin(vehicle.angle);
+  const nX = c.normalX;
+  const nY = c.normalY;
+
+  if (c.isNarrowImpact) {
+    const r = Math.max(1.5, (c.contactWidthPx ?? 6.4) * 0.5);
+    const ox = c.contactX - nX * r;
+    const oy = c.contactY - nY * r;
+    for (let i = 0; i < perimCount; i++) {
+      const lx = scratchLivePerimX[i];
+      const ly = scratchLivePerimY[i];
+      scratchPolyWX[i] = vehicle.x + lx * cosA - ly * sinA;
+      scratchPolyWY[i] = vehicle.y + lx * sinA + ly * cosA;
+    }
+    let minDistSq = Infinity;
+    for (let i = 0; i < perimCount; i++) {
+      const j = (i + 1) % perimCount;
+      const ax = scratchPolyWX[i];
+      const ay = scratchPolyWY[i];
+      const abx = scratchPolyWX[j] - ax;
+      const aby = scratchPolyWY[j] - ay;
+      const lenSq = abx * abx + aby * aby;
+      const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((ox - ax) * abx + (oy - ay) * aby) / lenSq)) : 0;
+      const dx = ox - (ax + t * abx);
+      const dy = oy - (ay + t * aby);
+      const dSq = dx * dx + dy * dy;
+      if (dSq < minDistSq) minDistSq = dSq;
+    }
+    return Number.isFinite(minDistSq) ? Math.sqrt(minDistSq) - r : null;
+  }
+
+  const tX = -nY;
+  const tY = nX;
+  const cS = (c.contactX - vehicle.x) * tX + (c.contactY - vehicle.y) * tY;
+  const patchHalf = Math.max(2.0, (c.contactWidthPx ?? vehicle.width * 0.8) * 0.42);
+  const sLo = cS - patchHalf;
+  const sHi = cS + patchHalf;
+
+  let minPatchProj = Infinity;
+  let minAnyProj = Infinity;
+  for (let i = 0; i < perimCount; i++) {
+    const lx0 = scratchLivePerimX[i];
+    const ly0 = scratchLivePerimY[i];
+    const rx0 = lx0 * cosA - ly0 * sinA;
+    const ry0 = lx0 * sinA + ly0 * cosA;
+    const proj0 = rx0 * nX + ry0 * nY;
+    const s0 = rx0 * tX + ry0 * tY;
+    if (proj0 < minAnyProj) minAnyProj = proj0;
+    if (s0 >= sLo && s0 <= sHi && proj0 < minPatchProj) {
+      minPatchProj = proj0;
+    }
+
+    const j = (i + 1) % perimCount;
+    const lx1 = scratchLivePerimX[j];
+    const ly1 = scratchLivePerimY[j];
+    const rx1 = lx1 * cosA - ly1 * sinA;
+    const ry1 = lx1 * sinA + ly1 * cosA;
+    const proj1 = rx1 * nX + ry1 * nY;
+    const s1 = rx1 * tX + ry1 * tY;
+
+    let tMin = 0;
+    let tMax = 1;
+    const ds = s1 - s0;
+    if (Math.abs(ds) > 1e-6) {
+      const ta = (sLo - s0) / ds;
+      const tb = (sHi - s0) / ds;
+      tMin = Math.max(0, Math.min(ta, tb));
+      tMax = Math.min(1, Math.max(ta, tb));
+      if (tMin <= tMax) {
+        const pA = proj0 + (proj1 - proj0) * tMin;
+        const pB = proj0 + (proj1 - proj0) * tMax;
+        if (pA < minPatchProj) minPatchProj = pA;
+        if (pB < minPatchProj) minPatchProj = pB;
+      }
+    }
+  }
+  const best = Number.isFinite(minPatchProj) ? minPatchProj : minAnyProj;
+  return Number.isFinite(best) ? best : null;
+}
+
 function stepVehicleActiveCrumple(vehicle: Vehicle, world: GameWorld, dt: number): void {
   if (!vehicle.activeCrumple || vehicle.activeCrumple.timer <= 0) {
     return;
@@ -15587,8 +16058,38 @@ function stepVehicleActiveCrumple(vehicle: Vehicle, world: GameWorld, dt: number
   }
   const progress = c.totalDuration > 0 ? (1 - c.timer / c.totalDuration) : 1.0;
 
+  const frontBefore = measureContactFrontierAlongNormal(vehicle, c);
   const strokePhase = advanceCrashStroke(vehicle, dt);
   stepNodeBeamContinuousContact(vehicle, dt, world);
+  const frontAfter = measureContactFrontierAlongNormal(vehicle, c);
+
+  if (frontBefore !== null && frontAfter !== null) {
+    const retract = frontAfter - frontBefore;
+    if (retract > 0.001 && Number.isFinite(retract)) {
+      if (!c.preserveVelocity) {
+        const sepVel = vehicle.vx * c.normalX + vehicle.vy * c.normalY;
+        if (sepVel <= 15) {
+          vehicle.x -= c.normalX * retract;
+          vehicle.y -= c.normalY * retract;
+        }
+      } else if (c.pairVehicleId && world.vehicles) {
+        const partner = world.vehicles.find(v => v.id === c.pairVehicleId);
+        if (partner) {
+          const relSepVel = ((vehicle.vx || 0) - (partner.vx || 0)) * c.normalX + ((vehicle.vy || 0) - (partner.vy || 0)) * c.normalY;
+          if (relSepVel < 18) {
+            const backBlock = getWallBackingForNormal(getVehicleStaticContacts(vehicle), -c.normalX, -c.normalY).block;
+            if (backBlock > 0.35) {
+              partner.x += c.normalX * retract;
+              partner.y += c.normalY * retract;
+            } else {
+              vehicle.x -= c.normalX * retract;
+              vehicle.y -= c.normalY * retract;
+            }
+          }
+        }
+      }
+    }
+  }
 
   if (!c.preserveVelocity) {
     let phaseSpeed: number;
@@ -16903,6 +17404,8 @@ const propCandidateScratch: StreetProp[] = [];
 let propCandidateVisitId = 1;
 let lastDynamicPropsWorldRef: GameWorld | null = null;
 
+let treeCandidateVisitId = 1;
+
 export interface PropsStepOptions {
   positionOnly?: boolean;
   allowDamage?: boolean;
@@ -16911,6 +17414,7 @@ export interface PropsStepOptions {
   skipPlayer?: boolean;
   propDamageDone?: Set<string>;
   guardrailHitDone?: Set<string>;
+  treeGrid?: SpatialGrid<Tree>;
 }
 
 export function stepWorldPropsAndGuardrails(
@@ -17137,8 +17641,11 @@ export function stepWorldPropsAndGuardrails(
       const contactX = col.contactX;
       const contactY = col.contactY;
       const pushDist = Math.hypot(col.pushX, col.pushY) || 1;
-      const normX = col.pushX / pushDist;
-      const normY = col.pushY / pushDist;
+      let pushX = col.pushX;
+      let pushY = col.pushY;
+      let normX = pushX / pushDist;
+      let normY = pushY / pushDist;
+      const propObstacleId = `prop_${prop.id || `${Math.round(prop.originX ?? prop.x)}_${Math.round(prop.originY ?? prop.y)}`}`;
       const propHitKey = `${veh.id}_${prop.id || `${Math.round(prop.x)}_${Math.round(prop.y)}_${propLoopIdx}`}`;
       const alreadyDamagedProp = Boolean(options?.propDamageDone && options.propDamageDone.has(propHitKey));
 
@@ -17165,22 +17672,28 @@ export function stepWorldPropsAndGuardrails(
 
       // CASE B: Indestructible heavy structures (concrete poles, wells, containers, fuel tanks, garage doors)
       if (hitbox.isIndestructible) {
-        recordVehicleStaticContact(veh, normX, normY, contactX, contactY, hitbox.displayNameRu, 14000);
-        const poleParts = normalAndTangential(veh.vx, veh.vy, normX, normY);
-        const poleNormalSpeed = poleParts.normalApproach;
-        const poleTangentialSpeed = Math.abs(poleParts.tangential);
         const acB = veh.activeCrumple;
         const sameCrumpleB = Boolean(
           acB &&
           acB.timer > 0 &&
           !acB.preserveVelocity &&
-          (normX * acB.normalX + normY * acB.normalY) > 0.65 &&
-          poleNormalSpeed <= Math.max(18, (acB.initialNormalSpeed || 0) * 1.25 + 10)
+          (acB.obstacleId === propObstacleId || (normX * acB.normalX + normY * acB.normalY) > 0.65)
         );
+        if (sameCrumpleB && acB && (normX * acB.normalX + normY * acB.normalY) < 0.25) {
+          normX = acB.normalX;
+          normY = acB.normalY;
+          const mag = Math.max(0.1, pushDist);
+          pushX = normX * mag;
+          pushY = normY * mag;
+        }
+        recordVehicleStaticContact(veh, normX, normY, contactX, contactY, hitbox.displayNameRu, 14000);
+        const poleParts = normalAndTangential(veh.vx, veh.vy, normX, normY);
+        const poleNormalSpeed = poleParts.normalApproach;
+        const poleTangentialSpeed = Math.abs(poleParts.tangential);
 
         if (options?.positionOnly || sameCrumpleB) {
-          veh.x += col.pushX;
-          veh.y += col.pushY;
+          veh.x += pushX;
+          veh.y += pushY;
           if (options?.positionOnly && !sameCrumpleB && poleNormalSpeed > 0) {
             veh.vx += normX * poleNormalSpeed;
             veh.vy += normY * poleNormalSpeed;
@@ -17211,7 +17724,8 @@ export function stepWorldPropsAndGuardrails(
             contactX,
             contactY,
             isNarrowImpact: cWidth < 14,
-            contactWidthPx: cWidth
+            contactWidthPx: cWidth,
+            obstacleId: propObstacleId
           };
 
           applyVehicleDamageAndDeformation(
@@ -17241,8 +17755,8 @@ export function stepWorldPropsAndGuardrails(
             }
           }
         } else {
-          veh.x += col.pushX * 1.02;
-          veh.y += col.pushY * 1.02;
+          veh.x += pushX;
+          veh.y += pushY;
           if (poleNormalSpeed > 0) {
             veh.vx += normX * poleNormalSpeed;
             veh.vy += normY * poleNormalSpeed;
@@ -17288,8 +17802,8 @@ export function stepWorldPropsAndGuardrails(
 
       // Disabled / stopped AI vehicle clamp
       if (!veh.isPlayerControlled && (isVehicleDisabledOrCrashed(veh) || (veh.aiState === 'stopping_obstacle' && Math.abs(veh.speed) < 2.0))) {
-        veh.x += col.pushX * 1.02;
-        veh.y += col.pushY * 1.02;
+        veh.x += pushX;
+        veh.y += pushY;
         if (Math.hypot(veh.vx, veh.vy) < 2.0) {
           veh.speed = 0;
           veh.vx = 0;
@@ -17424,22 +17938,37 @@ export function stepWorldPropsAndGuardrails(
       // CASE E: Fixed & Ground-Anchored Props
       recordVehicleStaticContact(veh, normX, normY, contactX, contactY, hitbox.displayNameRu, Math.max(6000, hitbox.massKg));
 
-      if (velIntoNormal <= 0 || options?.positionOnly) {
-        veh.x += col.pushX * 1.01;
-        veh.y += col.pushY * 1.01;
-        if (options?.positionOnly && velIntoNormal > 0) {
+      const acE = veh.activeCrumple;
+      const sameCrumpleE = Boolean(
+        acE &&
+        acE.timer > 0 &&
+        !acE.preserveVelocity &&
+        (acE.obstacleId === propObstacleId || (normX * acE.normalX + normY * acE.normalY) > 0.65)
+      );
+      if (sameCrumpleE && acE && (normX * acE.normalX + normY * acE.normalY) < 0.25) {
+        normX = acE.normalX;
+        normY = acE.normalY;
+        const mag = Math.max(0.1, pushDist);
+        pushX = normX * mag;
+        pushY = normY * mag;
+      }
+
+      if (velIntoNormal <= 0 || options?.positionOnly || sameCrumpleE) {
+        veh.x += pushX;
+        veh.y += pushY;
+        if (options?.positionOnly && !sameCrumpleE && velIntoNormal > 0) {
           veh.vx += normX * velIntoNormal;
           veh.vy += normY * velIntoNormal;
           syncVehicleVelocityScalars(veh);
         }
-        if (!(options?.positionOnly && velIntoNormal > 14 && options?.allowDamage !== false && !alreadyDamagedProp)) {
+        if (!(options?.positionOnly && !sameCrumpleE && velIntoNormal > 14 && options?.allowDamage !== false && !alreadyDamagedProp)) {
           continue;
         }
       }
 
       if (options?.allowDamage === false || alreadyDamagedProp) {
-        veh.x += col.pushX * 1.01;
-        veh.y += col.pushY * 1.01;
+        veh.x += pushX;
+        veh.y += pushY;
         if (velIntoNormal > 0) {
           veh.vx += normX * velIntoNormal;
           veh.vy += normY * velIntoNormal;
@@ -17454,8 +17983,8 @@ export function stepWorldPropsAndGuardrails(
       // E1. Low-energy elastic contact
       if (normalEnergy < hitbox.yieldEnergy) {
         options?.propDamageDone?.add(propHitKey);
-        veh.x += col.pushX * 1.02;
-        veh.y += col.pushY * 1.02;
+        veh.x += pushX;
+        veh.y += pushY;
         veh.vx += normX * velIntoNormal * 1.08;
         veh.vy += normY * velIntoNormal * 1.08;
         veh.speed = Math.hypot(veh.vx, veh.vy) * Math.sign(veh.speed || 1);
@@ -17526,7 +18055,8 @@ export function stepWorldPropsAndGuardrails(
           contactX,
           contactY,
           isNarrowImpact: cWidth < 14,
-          contactWidthPx: cWidth
+          contactWidthPx: cWidth,
+          obstacleId: propObstacleId
         };
 
         applyVehicleDamageAndDeformation(
@@ -17535,8 +18065,8 @@ export function stepWorldPropsAndGuardrails(
 
         const recheck = checkPropVehicleCollision(prop, veh);
         if (recheck.collided) {
-          veh.x += recheck.pushX * 1.02;
-          veh.y += recheck.pushY * 1.02;
+          veh.x += recheck.pushX;
+          veh.y += recheck.pushY;
         }
         const residualInto = -(veh.vx * normX + veh.vy * normY);
         if (residualInto > 0) {
@@ -17715,6 +18245,277 @@ export function stepWorldPropsAndGuardrails(
       const isDyn = Boolean(p.breakVX || p.breakVY || p.breakSpin) || (p.type === 'hydrant' && (p.waterFountainTimer ?? 0) > 0);
       if (isDyn) activeDynamicProps.add(p);
       else activeDynamicProps.delete(p);
+    }
+  }
+
+  // 1a. STANDING & TOPPLED TREE TRUNKS (narrow circular trunks with size-scaled bending/shearing)
+  if (world.trees && world.trees.length > 0 && sourceVehicles.length > 0) {
+    const treesToProcess: Tree[] = [];
+    const useTreeGrid = Boolean(options?.treeGrid && typeof options.treeGrid.queryCallback === 'function');
+    if (useTreeGrid) {
+      treeCandidateVisitId = (treeCandidateVisitId + 1) & 0x3fffffff;
+      if (treeCandidateVisitId === 0) treeCandidateVisitId = 1;
+      const tVisit = treeCandidateVisitId;
+      const addTreeCandidate = (t: Tree) => {
+        if ((t as any)._treeCandidateVisitId !== tVisit) {
+          (t as any)._treeCandidateVisitId = tVisit;
+          treesToProcess.push(t);
+        }
+      };
+      for (let vi = 0; vi < sourceVehicles.length; vi++) {
+        const v = sourceVehicles[vi];
+        options!.treeGrid!.queryCallback(v.x - 130, v.y - 130, 260, 260, addTreeCandidate);
+      }
+    } else {
+      for (let ti = 0; ti < world.trees.length; ti++) {
+        const tr = world.trees[ti];
+        const tcx = Math.floor(tr.x / PROP_CELL_SIZE);
+        const tcy = Math.floor(tr.y / PROP_CELL_SIZE);
+        const tIdx = (Math.imul(tcx, 73856093) ^ Math.imul(tcy, 19349663)) & PROP_STAMP_MASK;
+        if (activeVehiclePropCellStamp[tIdx] === stamp) {
+          treesToProcess.push(tr);
+        }
+      }
+    }
+
+    const season = world.calendar?.season || 'summer';
+    for (let ti = 0; ti < treesToProcess.length; ti++) {
+      const tree = treesToProcess[ti];
+      const crownR = Math.max(8, tree.radius || 16);
+      const trunkR = treeTrunkRadius(tree);
+      const vehiclesToCheck = vehGrid ? vehGrid.queryRadius(tree.x, tree.y, 110, scratchVehicleList) : sourceVehicles;
+
+      for (const veh of vehiclesToCheck) {
+        const col = checkPedestrianVehicleCollision(tree.x, tree.y, trunkR, veh);
+        if (!col.collided) continue;
+        anyContact = true;
+
+        if (tree.isBroken) {
+          if (!options?.skipDynamicIntegration) {
+            const vehSpeed = Math.hypot(veh.vx, veh.vy);
+            if (vehSpeed > 8) {
+              const stumpDrag = Math.min(0.22, 0.25 * dt * 8);
+              veh.vx *= 1 - stumpDrag;
+              veh.vy *= 1 - stumpDrag;
+              veh.speed *= 1 - stumpDrag;
+              if (vehSpeed > 32 && (!tree.lastImpactTime || Date.now() - tree.lastImpactTime > 400)) {
+                tree.lastImpactTime = Date.now();
+                sound.playManholeClank(sound.vehicleSoundCoords(tree.x, tree.y, veh));
+              }
+            }
+          }
+          continue;
+        }
+
+        let pushX = tree.x - col.x;
+        let pushY = tree.y - col.y;
+        const pushDist = Math.hypot(pushX, pushY) || 1;
+        let normX = pushX / pushDist;
+        let normY = pushY / pushDist;
+        const contactX = tree.x + normX * trunkR;
+        const contactY = tree.y + normY * trunkR;
+
+        const treeObstacleId = `tree_${tree.id || `${Math.round(tree.x)}_${Math.round(tree.y)}`}`;
+        const treeHitKey = `${veh.id}_${treeObstacleId}`;
+        const alreadyDamagedTree = Boolean(options?.propDamageDone && options.propDamageDone.has(treeHitKey));
+
+        const acT = veh.activeCrumple;
+        const sameCrumpleT = Boolean(
+          acT &&
+          acT.timer > 0 &&
+          !acT.preserveVelocity &&
+          (acT.obstacleId === treeObstacleId || (normX * acT.normalX + normY * acT.normalY) > 0.65)
+        );
+        if (sameCrumpleT && acT && (normX * acT.normalX + normY * acT.normalY) < 0.25) {
+          normX = acT.normalX;
+          normY = acT.normalY;
+          const mag = Math.max(0.1, pushDist);
+          pushX = normX * mag;
+          pushY = normY * mag;
+        }
+
+        const isThinTree = crownR <= 13;
+        const isThickTree = crownR > 18;
+        const treeYieldEnergy = isThinTree ? 1.6e6 : isThickTree ? 4.2e6 : 2.8e6;
+        const treeBreakEnergy = isThinTree
+          ? 1.4e7
+          : isThickTree
+            ? 2.8e8 * Math.pow(crownR / 18, 2.2)
+            : 1.6e8;
+        const treeResistance = isThinTree ? 0.55 : isThickTree ? 0.96 : 0.88;
+        const treeEffMass = isThinTree ? 4500 : isThickTree ? 18000 : 14000;
+        const cWidth = Math.max(4.0, trunkR * 2);
+
+        recordVehicleStaticContact(veh, normX, normY, contactX, contactY, 'дерево', treeEffMass);
+
+        const velIntoNormal = -(veh.vx * normX + veh.vy * normY);
+        const tangentialVel = Math.abs(-veh.vx * normY + veh.vy * normX);
+
+        if (velIntoNormal <= 0 || options?.positionOnly || sameCrumpleT) {
+          veh.x += pushX;
+          veh.y += pushY;
+          if (options?.positionOnly && !sameCrumpleT && velIntoNormal > 0) {
+            veh.vx += normX * velIntoNormal;
+            veh.vy += normY * velIntoNormal;
+            syncVehicleVelocityScalars(veh);
+          }
+          if (!(options?.positionOnly && !sameCrumpleT && velIntoNormal > 14 && options?.allowDamage !== false && !alreadyDamagedTree)) {
+            continue;
+          }
+        }
+
+        if (options?.allowDamage === false || alreadyDamagedTree) {
+          veh.x += pushX;
+          veh.y += pushY;
+          if (velIntoNormal > 0) {
+            veh.vx += normX * velIntoNormal;
+            veh.vy += normY * velIntoNormal;
+            syncVehicleVelocityScalars(veh);
+          }
+          continue;
+        }
+
+        const vehMass = Math.max(400, (veh.mass || CAR_CONFIGS[veh.type]?.mass || 1400) + (veh.massBonusKg || 0));
+        const normalEnergy = 0.5 * vehMass * velIntoNormal * velIntoNormal;
+        const impactDirAngle = Math.atan2(-normY, -normX);
+
+        if (velIntoNormal > 12) {
+          ForestSystem.triggerTreeShake(
+            tree.id || treeObstacleId,
+            tree.x,
+            tree.y,
+            crownR,
+            Math.min(1.5, velIntoNormal / 90),
+            -normX,
+            -normY,
+            season,
+            world
+          );
+        }
+
+        if (normalEnergy < treeYieldEnergy) {
+          options?.propDamageDone?.add(treeHitKey);
+          veh.x += pushX;
+          veh.y += pushY;
+          veh.vx += normX * velIntoNormal * 1.05;
+          veh.vy += normY * velIntoNormal * 1.05;
+          syncVehicleVelocityScalars(veh);
+          if (velIntoNormal > 15 && (!tree.lastImpactTime || Date.now() - tree.lastImpactTime > 260)) {
+            tree.lastImpactTime = Date.now();
+            sound.playCollision(Math.min(0.45, velIntoNormal / 100), sound.vehicleSoundCoords(tree.x, tree.y, veh));
+          }
+          continue;
+        }
+
+        if (normalEnergy < treeBreakEnergy) {
+          options?.propDamageDone?.add(treeHitKey);
+          const energyRatio = Math.min(1.0, (normalEnergy - treeYieldEnergy) / Math.max(1e6, treeBreakEnergy - treeYieldEnergy));
+          tree.damageLevel = Math.min(0.95, Math.max(tree.damageLevel ?? 0, 0.12 + energyRatio * 0.65));
+          tree.tiltAngle = impactDirAngle;
+          tree.tiltAmount = Math.min(0.55, Math.max(tree.tiltAmount ?? 0, 0.08 + energyRatio * 0.40));
+
+          const crumpleDuration = 0.10 + Math.min(0.08, velIntoNormal / 800);
+          veh.activeCrumple = {
+            timer: crumpleDuration,
+            totalDuration: crumpleDuration,
+            normalX: normX,
+            normalY: normY,
+            initialSpeed: veh.speed,
+            initialNormalSpeed: velIntoNormal,
+            initialTangentialSpeed: (-veh.vx * normY + veh.vy * normX),
+            reboundSpeed: 0,
+            contactX,
+            contactY,
+            isNarrowImpact: true,
+            contactWidthPx: cWidth,
+            obstacleId: treeObstacleId
+          };
+
+          applyVehicleDamageAndDeformation(
+            veh, contactX, contactY, velIntoNormal * treeResistance, tangentialVel, world, treeEffMass, true, cWidth, false, normX, normY
+          );
+
+          const recheckT = checkPedestrianVehicleCollision(tree.x, tree.y, trunkR, veh);
+          if (recheckT.collided) {
+            veh.x += tree.x - recheckT.x;
+            veh.y += tree.y - recheckT.y;
+          }
+          const residualInto = -(veh.vx * normX + veh.vy * normY);
+          if (residualInto > 0) {
+            veh.vx += normX * residualInto;
+            veh.vy += normY * residualInto;
+            syncVehicleVelocityScalars(veh);
+          }
+
+          sound.playCollision(Math.min(1.0, velIntoNormal / 85), sound.vehicleSoundCoords(tree.x, tree.y, veh));
+          if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
+            registerSoftBodyImpactContext(veh, 'дерево');
+          } else if (!veh.isPlayerControlled) {
+            veh.aiState = isVehicleDisabledOrCrashed(veh) ? 'stopping_obstacle' : 'reversing';
+          }
+        } else {
+          // High-energy snap: tree breaks and topples in direction of travel
+          options?.propDamageDone?.add(treeHitKey);
+          tree.isBroken = true;
+          tree.damageLevel = 1.0;
+          tree.tiltAngle = impactDirAngle;
+          tree.tiltAmount = 1.0;
+          tree.breakAngle = impactDirAngle + (Math.random() - 0.5) * 0.18;
+
+          const remainingEnergy = Math.max(0, normalEnergy - treeBreakEnergy);
+          const afterNormalVel = Math.sqrt((2 * remainingEnergy) / vehMass);
+          const absorbedDeltaV = Math.max(0, velIntoNormal - afterNormalVel);
+
+          veh.vx += normX * absorbedDeltaV;
+          veh.vy += normY * absorbedDeltaV;
+          syncVehicleVelocityScalars(veh);
+
+          const rVehX = contactX - veh.x;
+          const rVehY = contactY - veh.y;
+          const torqueArmVeh = rVehX * normY - rVehY * normX;
+          veh.angularVelocity = (veh.angularVelocity || 0) + (torqueArmVeh * absorbedDeltaV) / Math.max(200, veh.length * veh.width * 0.4);
+
+          sound.playCollision(Math.min(1.0, absorbedDeltaV / 90), sound.vehicleSoundCoords(tree.x, tree.y, veh));
+
+          const damageSpeed = Math.max(absorbedDeltaV * 1.25, velIntoNormal * treeResistance);
+          applyVehicleDamageAndDeformation(
+            veh, contactX, contactY, damageSpeed, tangentialVel, world, treeEffMass, true, cWidth, false, normX, normY
+          );
+
+          if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
+            registerSoftBodyImpactContext(veh, 'дерево');
+          }
+        }
+
+        if (!options?.skipDynamicIntegration && world.particles && velIntoNormal > 18) {
+          for (let d = 0; d < 6; d++) {
+            const dAngle = Math.random() * Math.PI * 2;
+            const dSpeed = 35 + Math.random() * 80;
+            world.particles.push({
+              x: contactX,
+              y: contactY,
+              vx: Math.cos(dAngle) * dSpeed,
+              vy: Math.sin(dAngle) * dSpeed,
+              radius: 1.4 + Math.random() * 1.2,
+              aspect: 2.3 + Math.random() * 1.1,
+              color: '#78350f',
+              secondaryColor: '#fde68a',
+              alpha: 0.94,
+              life: 0,
+              maxLife: 24.0 + Math.random() * 10.0,
+              type: 'debris',
+              debrisSubtype: 'wood_splinter',
+              angle: Math.random() * Math.PI * 2,
+              angularVelocity: (Math.random() - 0.5) * 20,
+              shapeSeed: Math.floor(Math.random() * 10000),
+              z: 1.0 + Math.random() * 1.4,
+              vz: 18 + Math.random() * 30,
+              bounces: 2,
+              splatted: false
+            });
+          }
+        }
+      }
     }
   }
 
