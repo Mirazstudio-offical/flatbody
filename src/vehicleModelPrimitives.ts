@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { Vehicle } from './types';
 import { isVehicleLampLit, isAuxLampLit, isDrlLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { isBulbOut, isEffectiveHighBeam, isFuseBlown, isHeadlampSideOut, isMainHeadlightRequested } from './vehicleLighting';
 
 export type Pt = [number, number];
 export type DeformFn = (x: number, y: number) => [number, number];
@@ -115,11 +116,15 @@ export function getLiveOpticsState(car: Vehicle): LiveOpticsState {
   const plugConnected = car.type !== 'trailer_barrel' && car.trailerPlugConnected !== false;
 
   const ignitionOn = !!(eng?.ignition || eng?.engineRunning);
-  const headlightsOn = !!(isVehicleLampLit(car, !!car.headlightsOn) && (car.headlightMode === 'low' || car.headlightMode === 'high' || !car.headlightMode));
-  const highBeam = !!(headlightsOn && car.headlightMode === 'high');
+  const mainReq = isMainHeadlightRequested(car);
+  const effHigh = isEffectiveHighBeam(car);
+  const beamFuseOk = !isFuseBlown(car, effHigh ? 'headHigh' : 'headLow');
+  const headlightsOn = !!(isVehicleLampLit(car, mainReq) && beamFuseOk);
+  const highBeam = !!(headlightsOn && effHigh);
+  const posFuseOk = !isFuseBlown(car, 'position');
   const positionOn = isTrailer
-    ? !!(plugConnected && (car.positionLightsOn || car.headlightsOn))
-    : !!(car.positionLightsOn || headlightsOn);
+    ? !!(plugConnected && posFuseOk && (car.positionLightsOn || car.headlightsOn))
+    : !!(posFuseOk && (car.positionLightsOn || headlightsOn || car.headlightMode === 'position'));
   const braking = isAuxLampLit(car, 'brake', isTrailer ? !!(plugConnected && car.brakeLightsOn) : !!car.brakeLightsOn);
   const reversing = isAuxLampLit(car, 'reverse', isTrailer ? !!(plugConnected && isVehicleReverseGearActive(car)) : isVehicleReverseGearActive(car));
   const rearFogOn = isAuxLampLit(car, 'rearFog', isTrailer ? !!(plugConnected && car.rearFogLightsOn) : !!car.rearFogLightsOn);
@@ -140,21 +145,21 @@ export function getLiveOpticsState(car: Vehicle): LiveOpticsState {
     headlightsOn,
     highBeam,
     positionOn,
-    frontFogOn: isAuxLampLit(car, 'frontFog', !!car.frontFogLightsOn),
+    frontFogOn: isAuxLampLit(car, 'frontFog', !!car.frontFogLightsOn && !isFuseBlown(car, 'frontFog')),
     rearFogOn,
     braking,
     reversing,
     leftTurn,
     rightTurn,
-    leftHeadBroken: !!dmg?.leftHeadlightBroken,
-    rightHeadBroken: !!dmg?.rightHeadlightBroken,
-    leftTailBroken: !!dmg?.leftTaillightBroken,
-    rightTailBroken: !!dmg?.rightTaillightBroken,
+    leftHeadBroken: mainReq ? isHeadlampSideOut(car, 'left', effHigh) : isBulbOut(car, 'posFL'),
+    rightHeadBroken: mainReq ? isHeadlampSideOut(car, 'right', effHigh) : isBulbOut(car, 'posFR'),
+    leftTailBroken: !!(dmg?.leftTaillightBroken || (isBulbOut(car, 'posRL') && isBulbOut(car, 'brakeL'))),
+    rightTailBroken: !!(dmg?.rightTaillightBroken || (isBulbOut(car, 'posRR') && isBulbOut(car, 'brakeR'))),
     ignitionOn,
     drlOn: isDrlLit(car),
-    sirenOn: !!car.sirenOn,
+    sirenOn: !!car.sirenOn && !isFuseBlown(car, 'aux'),
     sirenStrobe: car.sirenStrobe || 0,
-    roadTrainOn: Boolean(car.roadTrainLightsOn) && (ignitionOn || positionOn),
+    roadTrainOn: Boolean(car.roadTrainLightsOn) && (ignitionOn || positionOn) && !isFuseBlown(car, 'aux') && !isBulbOut(car, 'markerRoof'),
   };
 }
 

@@ -2,6 +2,7 @@
 import type { Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
 import { getDriverNightThreshold, isVehicleLampLit, isAuxLampLit, isDrlLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
+import { isBulbOut, isEffectiveHighBeam, isFuseBlown, isHeadlampSideOut, isMainHeadlightRequested } from './vehicleLighting';
 import { traceSoftbodyPath } from './softbodyVisuals';
 import { getEngineBayLayout } from './engineBlueprint';
 import {
@@ -308,18 +309,19 @@ interface CarLightState {
 }
 
 function computeCarLightState(car: Vehicle, nightAlpha: number): CarLightState {
-  const dmg = car.damage;
   const isPlayer = car.isPlayerControlled;
-  const headlightsOn = isVehicleLampLit(car, isPlayer
-    ? !!car.headlightsOn
-    : !!(car.headlightsOn || (nightAlpha > getDriverNightThreshold(car) && !car.isParked)));
-  const isHighBeam = headlightsOn && car.headlightMode === 'high';
-  const positionOn = !!(car.positionLightsOn || headlightsOn);
+  const wantMain = isPlayer
+    ? isMainHeadlightRequested(car)
+    : !!(isMainHeadlightRequested(car) || (nightAlpha > getDriverNightThreshold(car) && !car.isParked));
+  const isHighBeam = isEffectiveHighBeam(car) && !isFuseBlown(car, 'headHigh');
+  const mainFuseOk = !isFuseBlown(car, isHighBeam ? 'headHigh' : 'headLow');
+  const headlightsOn = mainFuseOk && isVehicleLampLit(car, wantMain);
+  const positionOn = !isFuseBlown(car, 'position') && !!(car.positionLightsOn || headlightsOn);
   const drlOn = isDrlLit(car);
-  const frontFogOn = isAuxLampLit(car, 'frontFog', !!car.frontFogLightsOn);
-  const rearFogOn = isAuxLampLit(car, 'rearFog', !!car.rearFogLightsOn);
-  const braking = isAuxLampLit(car, 'brake', !!car.brakeLightsOn);
-  const reversing = isAuxLampLit(car, 'reverse', isVehicleReverseGearActive(car));
+  const frontFogOn = !isFuseBlown(car, 'frontFog') && isAuxLampLit(car, 'frontFog', !!car.frontFogLightsOn);
+  const rearFogOn = !isFuseBlown(car, 'rearFog') && isAuxLampLit(car, 'rearFog', !!car.rearFogLightsOn);
+  const braking = !isFuseBlown(car, 'brake') && isAuxLampLit(car, 'brake', !!car.brakeLightsOn);
+  const reversing = !isFuseBlown(car, 'reverse') && isAuxLampLit(car, 'reverse', isVehicleReverseGearActive(car));
 
   const turnDyn = getVehicleTurnSignalDynamicState(car);
   const leftSignal = car.turnSignal === 'left' || car.turnSignal === 'hazard';
@@ -327,7 +329,7 @@ function computeCarLightState(car: Vehicle, nightAlpha: number): CarLightState {
 
   return {
     headlightsOn,
-    isHighBeam,
+    isHighBeam: headlightsOn && isHighBeam,
     positionOn,
     drlOn,
     frontFogOn,
@@ -342,11 +344,11 @@ function computeCarLightState(car: Vehicle, nightAlpha: number): CarLightState {
     hasMirrorRepeaters: !!turnDyn.config.hasSideMirrorRepeaters,
     hasFenderRepeaters: !!turnDyn.config.hasFenderRepeaters,
     repeaterStyle: turnDyn.config.repeaterStyle || 'fender_rect',
-    leftFrontBroken: !!dmg?.leftHeadlightBroken,
-    rightFrontBroken: !!dmg?.rightHeadlightBroken,
-    leftRearBroken: !!dmg?.leftTaillightBroken,
-    rightRearBroken: !!dmg?.rightTaillightBroken,
-    sirenOn: !!car.sirenOn,
+    leftFrontBroken: isHeadlampSideOut(car, 'left', isHighBeam),
+    rightFrontBroken: isHeadlampSideOut(car, 'right', isHighBeam),
+    leftRearBroken: isBulbOut(car, 'posRL') && isBulbOut(car, 'brakeL'),
+    rightRearBroken: isBulbOut(car, 'posRR') && isBulbOut(car, 'brakeR'),
+    sirenOn: !isFuseBlown(car, 'aux') && !!car.sirenOn,
   };
 }
 

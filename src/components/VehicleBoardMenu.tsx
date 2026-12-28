@@ -12,6 +12,8 @@ import { hasVehicleRoofLightbar, doesRoofLightbarPlaySirenAudio } from '../vehic
 import { ensureExcavatorState, isExcavatorVehicle } from '../excavatorSystem';
 import { getVehicleControlTheme, VehicleControlTheme, CONTROL_THEME_META } from './vehicleControlStyles';
 import { Cell, Group, HwPush, HwRotary, HwSwitch, Lamp, Lcd, Screw, THEME_FAMILY } from './boardHardware';
+import { applyHeadlightMode, BULB_LABELS_RU, FUSE_LABELS_RU, getListOfElectricsFaults, replaceBulb, replaceFuse, repairAllElectrics } from '../vehicleLighting';
+import type { BulbId, FuseId, HeadlightMode } from '../types';
 
 interface VehicleBoardMenuProps {
   isOpen: boolean;
@@ -20,6 +22,7 @@ interface VehicleBoardMenuProps {
   world: GameWorld | null;
   onToggleWipers: () => void;
   onToggleHeadlights: () => void;
+  onSetHeadlightMode?: (mode: HeadlightMode) => void;
   onToggleFrontFogLights?: () => void;
   onToggleRearFogLights?: () => void;
   onToggleSiren: () => void;
@@ -46,6 +49,7 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
   world,
   onToggleWipers,
   onToggleHeadlights,
+  onSetHeadlightMode,
   onToggleFrontFogLights,
   onToggleRearFogLights,
   onToggleSiren,
@@ -175,24 +179,32 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
 
         <div className="hw-groups">
           <Group title="СВЕТ">
-            <Cell label="Фары" keyHint="L" wide lamp={<Lamp on={headlightsMode !== 'off'} tone={headlightsMode === 'high' ? 'blue' : 'green'} />}>
+            <Cell label="Фары" keyHint="L / R" wide lamp={<Lamp on={headlightsMode !== 'off'} tone={headlightsMode === 'high' ? 'blue' : headlightsMode === 'position' ? 'amber' : 'green'} />}>
               <HwRotary
                 label="Фары"
                 value={headlightsMode}
                 options={[
                   { id: 'off', label: 'ВЫКЛ' },
+                  { id: 'position', label: 'ГАБ' },
                   { id: 'low', label: 'БЛИЖ' },
                   { id: 'high', label: 'ДАЛЬН' },
                 ]}
                 onSelect={(m) => {
+                  const mode = m as HeadlightMode;
                   press();
-                  if (headlightsMode !== m) onToggleHeadlights();
+                  if (onSetHeadlightMode) onSetHeadlightMode(mode);
+                  else {
+                    applyHeadlightMode(veh, mode);
+                    sound.playHeadlightSwitch(mode, veh.type);
+                  }
+                  setTick((t) => t + 1);
                 }}
                 onKnob={() => {
                   press();
                   onToggleHeadlights();
+                  setTick((t) => t + 1);
                 }}
-                spread={52}
+                spread={66}
               />
             </Cell>
             <Cell label="ПТФ передние" keyHint="U" lamp={<Lamp on={!!veh.frontFogLightsOn} tone="green" />}>
@@ -241,13 +253,13 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
           </Group>
 
           <Group title="СИГНАЛИЗАЦИЯ">
-            <Cell label="Левый" keyHint="Z" lamp={<Lamp on={turnSignal === 'left' || turnSignal === 'hazard'} tone="green" blink />}>
+            <Cell label="Левый" keyHint="Q" lamp={<Lamp on={turnSignal === 'left' || turnSignal === 'hazard'} tone="green" blink />}>
               <HwPush shape="square" glyph="left" label="Левый поворот" lit={turnSignal === 'left'} tone="green" onClick={() => { press(); onToggleTurnSignal('left'); }} />
             </Cell>
-            <Cell label="Аварийка" keyHint="X" lamp={<Lamp on={turnSignal === 'hazard'} tone="red" blink />}>
+            <Cell label="Аварийка" keyHint="Z" lamp={<Lamp on={turnSignal === 'hazard'} tone="red" blink />}>
               <HwPush shape="wide" tone="red" glyph="hazard" label="Аварийная сигнализация" lit={turnSignal === 'hazard'} blink onClick={() => { press(); onToggleTurnSignal('hazard'); }} />
             </Cell>
-            <Cell label="Правый" keyHint="C" lamp={<Lamp on={turnSignal === 'right' || turnSignal === 'hazard'} tone="green" blink />}>
+            <Cell label="Правый" keyHint="E" lamp={<Lamp on={turnSignal === 'right' || turnSignal === 'hazard'} tone="green" blink />}>
               <HwPush shape="square" glyph="right" label="Правый поворот" lit={turnSignal === 'right'} tone="green" onClick={() => { press(); onToggleTurnSignal('right'); }} />
             </Cell>
             {hasSiren && (
@@ -606,11 +618,61 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
               </Group>
             );
           })()}
+          {(() => {
+            const rawFaults = getListOfElectricsFaults(veh);
+            const faults: Array<{ kind: 'fuse'; id: FuseId; label: string } | { kind: 'bulb'; id: BulbId; label: string }> = [
+              ...rawFaults.fuses.map((id) => ({ kind: 'fuse' as const, id, label: FUSE_LABELS_RU[id] })),
+              ...rawFaults.bulbs.map((id) => ({ kind: 'bulb' as const, id, label: BULB_LABELS_RU[id] })),
+            ];
+            return (
+              <Group title="ЭЛЕКТРИКА И ПРЕДОХРАНИТЕЛИ">
+                {faults.length === 0 ? (
+                  <p className="hw-text">Все лампы и предохранители исправны.</p>
+                ) : (
+                  <div className="flex flex-col gap-1.5 w-full">
+                    {faults.slice(0, 6).map((f) => (
+                      <div key={`${f.kind}-${f.id}`} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate">{f.kind === 'fuse' ? 'Пред.' : 'Лампа'}: {f.label}</span>
+                        <button
+                          type="button"
+                          className="hw-rotary-pos shrink-0"
+                          style={{ position: 'static', transform: 'none', padding: '2px 8px' }}
+                          onClick={() => {
+                            press();
+                            if (f.kind === 'fuse') replaceFuse(veh, f.id);
+                            else replaceBulb(veh, f.id);
+                            setTick((t) => t + 1);
+                          }}
+                        >
+                          Заменить
+                        </button>
+                      </div>
+                    ))}
+                    {faults.length > 6 && (
+                      <p className="hw-text">Ещё неисправностей: {faults.length - 6}</p>
+                    )}
+                    <button
+                      type="button"
+                      className="hw-rotary-pos self-start"
+                      style={{ position: 'static', transform: 'none', padding: '3px 10px' }}
+                      onClick={() => {
+                        press();
+                        repairAllElectrics(veh);
+                        setTick((t) => t + 1);
+                      }}
+                    >
+                      Заменить все ({faults.length})
+                    </button>
+                  </div>
+                )}
+              </Group>
+            );
+          })()}
         </div>
 
         <footer className="hw-foot">
           <span>
-            Клавиши: <kbd>J L U Y X Z C K O V H</kbd>
+            Клавиши: <kbd>J L R U Y Q E Z K O V H</kbd>
           </span>
           <span>Закрыть: <kbd>Esc</kbd></span>
         </footer>

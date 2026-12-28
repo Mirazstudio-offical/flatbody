@@ -930,6 +930,42 @@ export interface VehicleLampState {
 
 export type AuxLampChannel = 'brake' | 'reverse' | 'tail' | 'rearFog' | 'frontFog' | 'marker' | 'drl';
 
+export type HeadlightMode = 'off' | 'position' | 'low' | 'high';
+
+export type BulbId =
+  | 'headLowL' | 'headLowR'
+  | 'headHighL' | 'headHighR'
+  | 'posFL' | 'posFR'
+  | 'posRL' | 'posRR'
+  | 'frontFogL' | 'frontFogR'
+  | 'rearFogL' | 'rearFogR'
+  | 'brakeL' | 'brakeR' | 'brakeCenter'
+  | 'reverseL' | 'reverseR'
+  | 'turnFL' | 'turnFR'
+  | 'turnRL' | 'turnRR'
+  | 'markerRoof';
+
+export type FuseId =
+  | 'headLow'
+  | 'headHigh'
+  | 'position'
+  | 'frontFog'
+  | 'rearFog'
+  | 'brake'
+  | 'reverse'
+  | 'turnHazard'
+  | 'aux';
+
+/** Per-bulb burnout, operating hours, fuse failures and voltage spike state. */
+export interface VehicleElectrics {
+  bulbs: Partial<Record<BulbId, boolean>>;
+  bulbHours: Partial<Record<BulbId, number>>;
+  fuses: Partial<Record<FuseId, boolean>>;
+  voltageSpikeTimer?: number;
+  voltageSpikeVolts?: number;
+  peakVoltage?: number;
+}
+
 /** Runtime (not saved) state of one auxiliary lamp circuit: output 0..1. */
 export interface AuxLampState {
   on: boolean;
@@ -991,13 +1027,15 @@ export interface Vehicle {
   roofColor: string;
   dumpColor?: string;
   headlightsOn: boolean;
-  headlightMode: 'off' | 'low' | 'high';
+  headlightMode: HeadlightMode;
+  highBeamFlash?: boolean;
   lampState?: VehicleLampState;
   /** Runtime: tracks engine starts so the starter can pull the lamps down. */
   powerState?: { running: boolean; crankMs: number; updatedMs: number };
   /** Runtime: voltage a connected towing vehicle feeds into a trailer. */
   lampSupplyVolts?: number;
   auxLamps?: Partial<Record<AuxLampChannel, AuxLampState>>;
+  electrics?: VehicleElectrics;
   positionLightsOn?: boolean;
   frontFogLightsOn?: boolean;
   rearFogLightsOn?: boolean;
@@ -1008,6 +1046,10 @@ export interface Vehicle {
   isReversing?: boolean;
   turnSignal: 'none' | 'left' | 'right' | 'hazard';
   turnSignalTimer: number;
+  turnSignalLaneChange?: boolean;
+  turnSignalBlinkCount?: number;
+  turnSignalCancelArmed?: boolean;
+  turnSignalPrevPhaseOn?: boolean;
 
   // Modular Physics, Engine & Fuel Systems
   requiredFuel: 'ai92' | 'ai95' | 'diesel';

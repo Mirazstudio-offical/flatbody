@@ -46,7 +46,7 @@ export interface RemoteVehicleState {
   
   // Lights & signals
   headlightsOn: boolean;
-  headlightMode: 'off' | 'low' | 'high';
+  headlightMode: 'off' | 'position' | 'low' | 'high';
   brakeLightsOn: boolean;
   isReversing?: boolean;
   turnSignal: 'none' | 'left' | 'right' | 'hazard';

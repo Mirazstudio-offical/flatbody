@@ -23,6 +23,7 @@ export type KeybindAction =
   | 'gboToggle'
   // Lights & Signals
   | 'headlights'
+  | 'flashHighBeam'
   | 'turnSignalLeft'
   | 'turnSignalRight'
   | 'hazardLights'
@@ -115,9 +116,10 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
   { id: 'gboToggle', label: 'ГБО (газ / бензин)', group: 'vehicle', context: 'vehicle', defaultCode: 'KeyK' },
 
   // Lights & Signals
-  { id: 'headlights', label: 'Фары (ближний / дальний)', group: 'lights', context: 'vehicle', defaultCode: 'KeyL' },
-  { id: 'turnSignalLeft', label: 'Левый поворотник', group: 'lights', context: 'vehicle', defaultCode: 'KeyQ' },
-  { id: 'turnSignalRight', label: 'Правый поворотник', group: 'lights', context: 'vehicle', defaultCode: 'KeyE' },
+  { id: 'headlights', label: 'Фары (выкл / габариты / ближний / дальний)', group: 'lights', context: 'vehicle', defaultCode: 'KeyL' },
+  { id: 'flashHighBeam', label: 'Моргнуть дальним (удерживать)', group: 'lights', context: 'vehicle', defaultCode: 'KeyR' },
+  { id: 'turnSignalLeft', label: 'Левый поворотник (нажать: 3 миг., зажать: фикс.)', group: 'lights', context: 'vehicle', defaultCode: 'KeyQ' },
+  { id: 'turnSignalRight', label: 'Правый поворотник (нажать: 3 миг., зажать: фикс.)', group: 'lights', context: 'vehicle', defaultCode: 'KeyE' },
   { id: 'hazardLights', label: 'Аварийная сигнализация', group: 'lights', context: 'vehicle', defaultCode: 'KeyZ' },
   { id: 'frontFogLights', label: 'Передние противотуманки', group: 'lights', context: 'vehicle', defaultCode: 'KeyU' },
   { id: 'rearFogLights', label: 'Задний противотуманный фонарь', group: 'lights', context: 'vehicle', defaultCode: 'KeyY' },

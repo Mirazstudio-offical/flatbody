@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import { isVehicleReverseGearActive, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock } from './vehicleHelpers';
+import { isVehicleReverseGearActive, getVehicleTurnSignalDynamicState, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock } from './vehicleHelpers';
+import { getLightingBatteryDrainRate, stepVehicleElectrics } from './vehicleLighting';
 import { getWorldBounds } from './worldBounds';
 import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch, stepConverter, stepFreeEngine, STALL_RPM_SHARE } from './clutchModel';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
@@ -5815,6 +5816,18 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
   
   // --- MODULE 3: ELECTRICAL CIRCUIT, BATTERY & ALTERNATOR ---
   const hasElectricalCircuit = eng.batteryInstalled !== false && eng.batteryPosConnected !== false && eng.batteryNegConnected !== false;
+  const reverseLampActive = isVehicleReverseGearActive(car);
+  const turnDynPhys = car.turnSignal !== 'none' ? getVehicleTurnSignalDynamicState(car) : null;
+  const turnPhaseOnPhys = Boolean(turnDynPhys?.isPhaseOn);
+
+  // Electrical wear, voltage spikes & rare age/overvoltage bulb/fuse failures
+  stepVehicleElectrics(car, dt, {
+    engineRunning: !!eng.engineRunning,
+    hasCircuit: hasElectricalCircuit,
+    reverseActive: reverseLampActive,
+    turnPhaseOn: turnPhaseOnPhys,
+  });
+
   if (eng.engineRunning && eng.engineRPM > 900 && eng.alternatorWorking !== false && hasElectricalCircuit) {
     // Recharge (Alternator)
     const chargeRate = 1.2 * Math.min(1.5, eng.engineRPM / 2000) * dt;
@@ -5825,8 +5838,12 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
     if (eng.engineRunning && eng.alternatorWorking === false && hasElectricalCircuit) {
       drainRate += 0.14;
     }
-    if (car.headlightsOn && hasElectricalCircuit) {
-      drainRate += 0.08;
+    if (hasElectricalCircuit) {
+      drainRate += getLightingBatteryDrainRate(car, {
+        reverseActive: reverseLampActive,
+        turnPhaseOn: turnPhaseOnPhys,
+        hasTrailerConnected: Boolean(car.trailerId && car.trailerPlugConnected !== false),
+      });
     }
     if (car.heaterMode && car.heaterMode !== 'off' && hasElectricalCircuit) {
       drainRate += 0.05;
@@ -11589,11 +11606,54 @@ export function updateVehiclePhysics(
     };
   }
   const prevAngularVelocity = vehicle.angularVelocity;
-  // Update turn signal timer
+  // Update turn signal timer, comfort lane-change (3 blinks) and steering-wheel auto-cancel
   if (vehicle.turnSignal !== 'none') {
     vehicle.turnSignalTimer = (vehicle.turnSignalTimer || 0) + dt;
+    if (vehicle.turnSignal === 'left' || vehicle.turnSignal === 'right') {
+      const st = getVehicleTurnSignalDynamicState(vehicle, vehicle.turnSignalTimer);
+      const prevOn = Boolean(vehicle.turnSignalPrevPhaseOn);
+      vehicle.turnSignalPrevPhaseOn = st.isPhaseOn;
+
+      if (vehicle.turnSignalLaneChange) {
+        if (prevOn && !st.isPhaseOn) {
+          const nextCount = (vehicle.turnSignalBlinkCount || 0) + 1;
+          vehicle.turnSignalBlinkCount = nextCount;
+          if (nextCount >= 3) {
+            vehicle.turnSignal = 'none';
+            vehicle.turnSignalTimer = 0;
+            vehicle.turnSignalLaneChange = false;
+            vehicle.turnSignalBlinkCount = 0;
+            vehicle.turnSignalCancelArmed = false;
+            vehicle.turnSignalPrevPhaseOn = false;
+          }
+        }
+      } else if (vehicle.isPlayerControlled) {
+        const dirSign = vehicle.turnSignal === 'left' ? -1 : 1;
+        const steer = vehicle.steerAngle || 0;
+        if (steer * dirSign >= 0.22) {
+          vehicle.turnSignalCancelArmed = true;
+        } else if (vehicle.turnSignalCancelArmed && Math.abs(steer) < 0.08 && Math.abs(vehicle.speed) > 8) {
+          vehicle.turnSignal = 'none';
+          vehicle.turnSignalTimer = 0;
+          vehicle.turnSignalLaneChange = false;
+          vehicle.turnSignalBlinkCount = 0;
+          vehicle.turnSignalCancelArmed = false;
+          vehicle.turnSignalPrevPhaseOn = false;
+          sound.playDashSwitch('generic', false);
+        }
+      }
+    } else {
+      vehicle.turnSignalLaneChange = false;
+      vehicle.turnSignalBlinkCount = 0;
+      vehicle.turnSignalCancelArmed = false;
+      vehicle.turnSignalPrevPhaseOn = false;
+    }
   } else {
     vehicle.turnSignalTimer = 0;
+    vehicle.turnSignalLaneChange = false;
+    vehicle.turnSignalBlinkCount = 0;
+    vehicle.turnSignalCancelArmed = false;
+    vehicle.turnSignalPrevPhaseOn = false;
   }
 
   // Advance siren strobe phase smoothly for all player/world emergency vehicles

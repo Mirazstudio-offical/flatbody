@@ -10,6 +10,7 @@ import {
   GameMode,
   GameWorld, 
   GroundItem,
+  HeadlightMode,
   InputState, 
   InventoryItem,
   Pedestrian, 
@@ -63,6 +64,12 @@ import {
   getVehicleTurnSignalDynamicState,
   getVehicleTurnSignalConfig
 } from './vehicleHelpers';
+import {
+  applyHeadlightMode,
+  getElectricsFaultCounts,
+  getNextHeadlightMode,
+  isTurnSignalSideFaulty
+} from './vehicleLighting';
 import { applyPowertrain, describePowertrain, buildPowertrainPick, pickPowertrain, getPowertrainPickByIds, makePowertrainRng } from './powertrainVariants';
 import { hasVehicleRoofLightbar, doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 import { DEFAULT_MAP_ID, OSM_MAP_ID, loadMap, loadMapSpawns, normalizeWorld, sanitizeWorldVehicles } from './loadMap';
@@ -473,7 +480,9 @@ export default function App() {
     type: 'elevator'| 'stairs';
   } | null>(null);
   const [fadeActive, setFadeActive] = useState<boolean>(false);
-  const [playerHeadlightMode, setPlayerHeadlightMode] = useState<'off'| 'low'| 'high'>('off');
+  const [playerHeadlightMode, setPlayerHeadlightMode] = useState<HeadlightMode>('off');
+  const turnSignalHoldTimerRef = useRef<number | null>(null);
+  const turnSignalHeldSideRef = useRef<'left' | 'right' | null>(null);
   const [fps, setFps] = useState<number>(60);
   const [streetName, setStreetName] = useState<string>('Grand Boulevard');
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -1748,6 +1757,8 @@ export default function App() {
         windowOpen: v.windowOpen,
         headlightsOn: v.headlightsOn,
         headlightMode: v.headlightMode,
+        positionLightsOn: v.positionLightsOn,
+        electrics: v.electrics ? JSON.parse(JSON.stringify(v.electrics)) : undefined,
         trailerId: v.trailerId,
         towedById: v.towedById,
         trailerPlugConnected: v.trailerPlugConnected,
@@ -2033,6 +2044,8 @@ export default function App() {
             roofColor: sv.roofColor || sv.color || '#3b82f6',
             headlightsOn: sv.headlightsOn || false,
             headlightMode: sv.headlightMode || 'off',
+            positionLightsOn: sv.positionLightsOn || sv.headlightMode === 'position',
+            electrics: sv.electrics ? JSON.parse(JSON.stringify(sv.electrics)) : undefined,
             brakeLightsOn: false,
             isReversing: false,
             turnSignal: 'none',
@@ -2101,6 +2114,8 @@ export default function App() {
           if (sv.windowOpen !== undefined) v.windowOpen = sv.windowOpen;
           if (sv.headlightsOn !== undefined) v.headlightsOn = sv.headlightsOn;
           if (sv.headlightMode !== undefined) v.headlightMode = sv.headlightMode;
+          if (sv.positionLightsOn !== undefined) v.positionLightsOn = sv.positionLightsOn;
+          if (sv.electrics !== undefined) v.electrics = JSON.parse(JSON.stringify(sv.electrics));
           if (sv.trailerId !== undefined) v.trailerId = sv.trailerId;
           if (sv.towedById !== undefined) v.towedById = sv.towedById;
           if (sv.trailerPlugConnected !== undefined) v.trailerPlugConnected = sv.trailerPlugConnected;
@@ -2191,8 +2206,14 @@ export default function App() {
         const cfg = CAR_CONFIGS[veh.type] || CAR_CONFIGS.sedan;
         setActiveCarName(cfg?.name || 'Автомобиль');
         // Keep the HUD light button in step with the real lights of the restored vehicle
-        if (!veh.headlightsOn) veh.headlightMode = 'off';
-        else if (veh.headlightMode !== 'low' && veh.headlightMode !== 'high') veh.headlightMode = 'low';
+        if (veh.headlightMode === 'position') {
+          veh.headlightsOn = false;
+          veh.positionLightsOn = true;
+        } else if (!veh.headlightsOn) {
+          veh.headlightMode = 'off';
+        } else if (veh.headlightMode !== 'low' && veh.headlightMode !== 'high') {
+          veh.headlightMode = 'low';
+        }
         setPlayerHeadlightMode(veh.headlightMode);
         sound.startEngine();
       } else {
@@ -2934,6 +2955,8 @@ export default function App() {
         windowOpen: v.windowOpen,
         headlightsOn: v.headlightsOn,
         headlightMode: v.headlightMode,
+        positionLightsOn: v.positionLightsOn,
+        electrics: v.electrics ? JSON.parse(JSON.stringify(v.electrics)) : undefined,
         trailerId: v.trailerId,
         towedById: v.towedById,
         trailerPlugConnected: v.trailerPlugConnected,
@@ -4501,6 +4524,13 @@ export default function App() {
         inp.tractorBladeRight = false;
         inp.tractorBrushUp = false;
         inp.tractorBrushDown = false;
+        if (turnSignalHoldTimerRef.current !== null) {
+          window.clearTimeout(turnSignalHoldTimerRef.current);
+          turnSignalHoldTimerRef.current = null;
+        }
+        turnSignalHeldSideRef.current = null;
+        const pVeh = worldRef.current?.vehicles.find((v) => v.id === playerRef.current.currentVehicleId);
+        if (pVeh) pVeh.highBeamFlash = false;
       };
 
       const handleVisibilityChange = () => {
@@ -4927,17 +4957,35 @@ export default function App() {
             return;
           }
           if (matchesKeybind('turnSignalLeft', code)) {
-            toggleTurnSignal('left');
+            if (!e.repeat) {
+              toggleTurnSignal('left', true);
+              if (turnSignalHoldTimerRef.current !== null) window.clearTimeout(turnSignalHoldTimerRef.current);
+              turnSignalHeldSideRef.current = 'left';
+              turnSignalHoldTimerRef.current = window.setTimeout(() => {
+                turnSignalHoldTimerRef.current = null;
+                const veh = worldRef.current?.vehicles.find((v) => v.id === playerRef.current.currentVehicleId);
+                if (veh && veh.turnSignal === 'left') veh.turnSignalLaneChange = false;
+              }, 250);
+            }
             e.preventDefault();
             return;
           }
           if (matchesKeybind('turnSignalRight', code)) {
-            toggleTurnSignal('right');
+            if (!e.repeat) {
+              toggleTurnSignal('right', true);
+              if (turnSignalHoldTimerRef.current !== null) window.clearTimeout(turnSignalHoldTimerRef.current);
+              turnSignalHeldSideRef.current = 'right';
+              turnSignalHoldTimerRef.current = window.setTimeout(() => {
+                turnSignalHoldTimerRef.current = null;
+                const veh = worldRef.current?.vehicles.find((v) => v.id === playerRef.current.currentVehicleId);
+                if (veh && veh.turnSignal === 'right') veh.turnSignalLaneChange = false;
+              }, 250);
+            }
             e.preventDefault();
             return;
           }
           if (matchesKeybind('hazardLights', code)) {
-            toggleTurnSignal('hazard');
+            if (!e.repeat) toggleTurnSignal('hazard');
             e.preventDefault();
             return;
           }
@@ -4958,7 +5006,15 @@ export default function App() {
             return;
           }
           if (matchesKeybind('headlights', code)) {
-            toggleHeadlights();
+            if (!e.repeat) toggleHeadlights();
+            e.preventDefault();
+            return;
+          }
+          if (matchesKeybind('flashHighBeam', code)) {
+            if (!e.repeat && curVeh && !curVeh.highBeamFlash) {
+              curVeh.highBeamFlash = true;
+              sound.playHeadlightSwitch('high', curVeh.type);
+            }
             e.preventDefault();
             return;
           }
@@ -5177,6 +5233,24 @@ export default function App() {
       if (matchesKeybind('tractorBladeRight', code)) inputRef.current.tractorBladeRight = false;
       if (matchesKeybind('tractorBrushUp', code)) inputRef.current.tractorBrushUp = false;
       if (matchesKeybind('tractorBrushDown', code)) inputRef.current.tractorBrushDown = false;
+      if (matchesKeybind('turnSignalLeft', code) && turnSignalHeldSideRef.current === 'left') {
+        if (turnSignalHoldTimerRef.current !== null) {
+          window.clearTimeout(turnSignalHoldTimerRef.current);
+          turnSignalHoldTimerRef.current = null;
+        }
+        turnSignalHeldSideRef.current = null;
+      }
+      if (matchesKeybind('turnSignalRight', code) && turnSignalHeldSideRef.current === 'right') {
+        if (turnSignalHoldTimerRef.current !== null) {
+          window.clearTimeout(turnSignalHoldTimerRef.current);
+          turnSignalHoldTimerRef.current = null;
+        }
+        turnSignalHeldSideRef.current = null;
+      }
+      if (matchesKeybind('flashHighBeam', code)) {
+        const pVeh = worldRef.current?.vehicles.find((v) => v.id === playerRef.current.currentVehicleId);
+        if (pVeh) pVeh.highBeamFlash = false;
+      }
     };
 
     const isWorldPointerBlocked = (): boolean => {
@@ -6432,8 +6506,8 @@ export default function App() {
           // Play authentic acoustic relay tick/tock for player vehicle
           if (playerCar.turnSignal !== 'none') {
             const turnState = getVehicleTurnSignalDynamicState(playerCar);
-            const isHyperflash = (playerCar.turnSignal === 'left' && (playerCar.damage?.leftHeadlightBroken || playerCar.damage?.leftTaillightBroken)) ||
-                                 (playerCar.turnSignal === 'right' && (playerCar.damage?.rightHeadlightBroken || playerCar.damage?.rightTaillightBroken));
+            const isHyperflash = (playerCar.turnSignal === 'left' && isTurnSignalSideFaulty(playerCar, 'left')) ||
+                                 (playerCar.turnSignal === 'right' && isTurnSignalSideFaulty(playerCar, 'right'));
 
             if (turnState.isTick) {
               sound.playTurnSignalTick(true, turnState.config.soundType, isHyperflash);
@@ -6666,6 +6740,7 @@ export default function App() {
             }
             setIsDrifting(playerCar.isDrifting);
             setPlayerTurnSignal(playerCar.turnSignal);
+            setPlayerHeadlightMode(playerCar.headlightMode || 'off');
             if (playerCar.damage) {
               const isSmoking = !!playerCar.damage.engineSmoking;
               const isFire = !!(playerCar.damage.engineFire || playerCar.damage.fuelTankFire || playerCar.damage.cabinFire);
@@ -6675,7 +6750,8 @@ export default function App() {
                 playerCar.damage.leftHeadlightBroken || 
                 playerCar.damage.rightHeadlightBroken || 
                 playerCar.damage.leftTaillightBroken || 
-                playerCar.damage.rightTaillightBroken
+                playerCar.damage.rightTaillightBroken ||
+                getElectricsFaultCounts(playerCar).total > 0
               );
               setDamageDetails(prev => {
                 if (
@@ -7741,7 +7817,7 @@ export default function App() {
   }, []);
 
   // --- TOGGLE TURN SIGNAL ---
-  const toggleTurnSignal = (signal: 'left'| 'right'| 'hazard') => {
+  const toggleTurnSignal = (signal: 'left'| 'right'| 'hazard', laneChange = false) => {
     const world = worldRef.current;
     const player = playerRef.current;
     if (!world || !player.isInVehicle || !player.currentVehicleId) return;
@@ -7752,19 +7828,40 @@ export default function App() {
     if (veh.turnSignal === signal) {
       veh.turnSignal = 'none';
       veh.turnSignalTimer = 0;
+      veh.turnSignalLaneChange = false;
+      veh.turnSignalBlinkCount = 0;
+      veh.turnSignalCancelArmed = false;
+      veh.turnSignalPrevPhaseOn = false;
       setPlayerTurnSignal('none');
     } else {
       veh.turnSignal = signal;
       veh.turnSignalTimer = 0;
+      veh.turnSignalLaneChange = signal === 'hazard' ? false : laneChange;
+      veh.turnSignalBlinkCount = 0;
+      veh.turnSignalCancelArmed = false;
+      veh.turnSignalPrevPhaseOn = false;
       setPlayerTurnSignal(signal);
       const turnCfg = getVehicleTurnSignalConfig(veh.type);
-      const isHyperflash = (signal === 'left' && (veh.damage?.leftHeadlightBroken || veh.damage?.leftTaillightBroken)) ||
-                           (signal === 'right' && (veh.damage?.rightHeadlightBroken || veh.damage?.rightTaillightBroken));
+      const isHyperflash = (signal === 'left' && isTurnSignalSideFaulty(veh, 'left')) ||
+                           (signal === 'right' && isTurnSignalSideFaulty(veh, 'right'));
       sound.playTurnSignalTick(true, turnCfg.soundType, isHyperflash);
     }
   };
 
-  // --- TOGGLE HEADLIGHT MODE (OFF / LOW BEAM / HIGH BEAM) ---
+  // --- HEADLIGHT MODE (OFF / POSITION / LOW BEAM / HIGH BEAM) ---
+  const setHeadlightMode = (mode: HeadlightMode) => {
+    const world = worldRef.current;
+    const player = playerRef.current;
+    if (!world || !player.isInVehicle || !player.currentVehicleId) return;
+
+    const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
+    if (!veh) return;
+
+    applyHeadlightMode(veh, mode);
+    sound.playHeadlightSwitch(mode, veh.type);
+    setPlayerHeadlightMode(mode);
+  };
+
   const toggleHeadlights = () => {
     const world = worldRef.current;
     const player = playerRef.current;
@@ -7773,10 +7870,8 @@ export default function App() {
     const veh = world.vehicles.find((v) => v.id === player.currentVehicleId);
     if (!veh) return;
 
-    const nextMode: 'off'| 'low'| 'high'=
-      veh.headlightMode === 'off'? 'low': veh.headlightMode === 'low'? 'high': 'off';
-    veh.headlightMode = nextMode;
-    veh.headlightsOn = nextMode !== 'off';
+    const nextMode = getNextHeadlightMode(veh.headlightMode);
+    applyHeadlightMode(veh, nextMode);
     sound.playHeadlightSwitch(nextMode, veh.type);
     setPlayerHeadlightMode(nextMode);
   };
@@ -10628,6 +10723,7 @@ export default function App() {
         world={worldRef.current}
         onToggleWipers={handleToggleWipers}
         onToggleHeadlights={toggleHeadlights}
+        onSetHeadlightMode={setHeadlightMode}
         onToggleFrontFogLights={handleToggleFrontFogLights}
         onToggleRearFogLights={handleToggleRearFogLights}
         onToggleSiren={handleToggleSiren}
@@ -10704,6 +10800,7 @@ export default function App() {
         }}
         onToggleWipers={handleToggleWipers}
         onToggleHeadlights={toggleHeadlights}
+        onSetHeadlightMode={setHeadlightMode}
         onToggleFrontFogLights={handleToggleFrontFogLights}
         onToggleRearFogLights={handleToggleRearFogLights}
         onToggleSiren={handleToggleSiren}

@@ -141,7 +141,7 @@ interface SpeedometerHUDProps {
   gear: 'P' | 'D' | 'R' | string;
   isHandbraking?: boolean;
   playerTurnSignal?: 'none' | 'left' | 'right' | 'hazard';
-  playerHeadlightMode?: 'off' | 'low' | 'high';
+  playerHeadlightMode?: 'off' | 'position' | 'low' | 'high';
   timeHour?: number;
   calendar?: GameCalendarState;
   weather?: WeatherType;
@@ -413,7 +413,12 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
     { Icon: Cog, on: isTransWarn, color: RED, name: 'Трансмиссия' },
     { Icon: Droplet, on: isOilLit, color: RED, name: 'Давление масла' },
     { Icon: CircleParking, on: isParkLit, color: RED, name: 'Стояночный тормоз' },
-    { Icon: Lightbulb, on: playerHeadlightMode !== 'off', color: playerHeadlightMode === 'high' ? BLUE : GREEN, name: 'Фары' }
+    {
+      Icon: Lightbulb,
+      on: playerHeadlightMode !== 'off',
+      color: playerHeadlightMode === 'high' ? BLUE : playerHeadlightMode === 'position' ? AMBER : GREEN,
+      name: playerHeadlightMode === 'high' ? 'Дальний свет' : playerHeadlightMode === 'low' ? 'Ближний свет' : playerHeadlightMode === 'position' ? 'Габариты' : 'Фары'
+    }
   ];
 
   return (
