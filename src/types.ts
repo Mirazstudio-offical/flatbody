@@ -2817,9 +2817,23 @@ export type ChocolatePackagingShape =
   | 'craft_envelope_xl' // Крупный картонно-фольгированный конверт XXL
   | 'gift_box';         // Подарочная картонная коробка с коррексом и окошком
 
+export type TeaCoffeePackagingShape =
+  | 'tea_flat_box'       // Плоская пачка чая для пакетиков с ярлычком
+  | 'tea_tall_box'       // Высокая семейная коробка чая (50-100 пакетиков)
+  | 'tea_pyramid_box'    // Коробка-диспенсер для пирамидок с окном
+  | 'tea_tin_caddy'      // Жестяная шкатулка-банка для чая и пуэра
+  | 'tea_foil_pouch'     // Фольгированный пакет-пачка с зажимом для листового чая
+  | 'coffee_valve_bag'   // Кофейный пакет-гассет с дегазационным клапаном
+  | 'coffee_jar_glass'   // Стеклянная банка с широкой крышкой для сублимированного кофе
+  | 'coffee_tin_can'     // Жестяная банка-цилиндр для молотого кофе / какао
+  | 'coffee_drip_box'    // Коробка для дрип-пакетов фильтр-кофе
+  | 'coffee_capsule_tube'// Вытянутый тубус-рукав для кофейных капсул
+  | 'coffee_stick_box';  // Коробка-шоубокс для стиков «3 в 1»
+
 export type PackagingShape =
   | CandyPackagingShape
   | ChocolatePackagingShape
+  | TeaCoffeePackagingShape
   | 'produce_gusset'   // Продуктовый фасовочный пакет с фальцем
   | 'tshirt_carrier'   // Пакет-майка с петлевыми ручками
   | 'thermo_tray'      // Термоформованный лоток с запаянной плёнкой

@@ -4715,6 +4715,192 @@ export const CONTAINER_CONFIGS: Record<string, ContainerDefConfig> = {
     supportsHybridContents: true,
     maxItemVolumeL: 0.18
   },
+  tea_pack_flat_box: {
+    itemId: 'tea_pack_flat_box',
+    name: 'Flat Tea Bag Carton (0.22L)',
+    nameRu: 'Плоская картонная пачка чая',
+    maxMl: 220,
+    emptyWeightKg: 0.022,
+    emptyVolumeL: 0.16,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Классическая плоская картонная коробка для 20–25 чайных пакетиков.',
+    descriptionEn: 'Classic flat tea bag carton (20-25 bags).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.12
+  },
+  tea_pack_tall_box: {
+    itemId: 'tea_pack_tall_box',
+    name: 'Family Tea Bag Box (0.85L)',
+    nameRu: 'Семейная коробка чая (60–100 пак.)',
+    maxMl: 850,
+    emptyWeightKg: 0.055,
+    emptyVolumeL: 0.55,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Высокая семейная картонная коробка для 60–100 чайных пакетиков или ассорти.',
+    descriptionEn: 'Tall family-size tea bag carton (60-100 bags).',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.35
+  },
+  tea_pack_pyramid_box: {
+    itemId: 'tea_pack_pyramid_box',
+    name: 'Tea Pyramid Dispenser Box (0.38L)',
+    nameRu: 'Коробка-диспенсер для пирамидок чая',
+    maxMl: 380,
+    emptyWeightKg: 0.030,
+    emptyVolumeL: 0.26,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Картонная коробка с прозрачным окном для листового чая в пирамидках.',
+    descriptionEn: 'Window dispenser box for tea pyramids.',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.16
+  },
+  tea_pack_tin_caddy: {
+    itemId: 'tea_pack_tin_caddy',
+    name: 'Metal Tea Caddy Tin (0.35L)',
+    nameRu: 'Жестяная банка-шкатулка для чая',
+    maxMl: 350,
+    emptyWeightKg: 0.095,
+    emptyVolumeL: 0.32,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Герметичная жестяная шкатулка для листового чая, улуна, матча или мини-точа пуэра.',
+    descriptionEn: 'Airtight metal tea caddy tin for loose leaf tea or pu-erh.',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.22
+  },
+  tea_pack_foil_pouch: {
+    itemId: 'tea_pack_foil_pouch',
+    name: 'Foil Loose Tea Pouch (0.50L)',
+    nameRu: 'Фольгированный пакет для чая',
+    maxMl: 500,
+    emptyWeightKg: 0.014,
+    emptyVolumeL: 0.24,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Герметичный барьерный пакет с зип-локом или клипсой для листового и гранулированного чая.',
+    descriptionEn: 'Barrier foil pouch with zip-lock for loose leaf tea.',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.30
+  },
+  coffee_pack_valve_bag: {
+    itemId: 'coffee_pack_valve_bag',
+    name: 'Coffee Gusset Bag with Valve (1.0L)',
+    nameRu: 'Пакет для кофе с дегазационным клапаном',
+    maxMl: 1000,
+    emptyWeightKg: 0.020,
+    emptyVolumeL: 0.42,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Плотный кофейный пакет с боковыми фальцами и клапаном дегазации для зёрен и молотого кофе.',
+    descriptionEn: 'Coffee gusset bag with one-way degassing valve.',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.65
+  },
+  coffee_pack_jar_glass: {
+    itemId: 'coffee_pack_jar_glass',
+    name: 'Glass Instant Coffee Jar (0.35L)',
+    nameRu: 'Стеклянная банка для кофе',
+    maxMl: 350,
+    emptyWeightKg: 0.190,
+    emptyVolumeL: 0.38,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Классическая стеклянная банка с широкой винтовой крышкой для сублимированного и растворимого кофе.',
+    descriptionEn: 'Glass jar with wide screw lid for instant coffee.',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.25
+  },
+  coffee_pack_tin_can: {
+    itemId: 'coffee_pack_tin_can',
+    name: 'Metal Coffee Tin Can (0.50L)',
+    nameRu: 'Жестяная банка для молотого кофе',
+    maxMl: 500,
+    emptyWeightKg: 0.110,
+    emptyVolumeL: 0.52,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Герметичная цилиндрическая жестяная банка с мембраной для молотого кофе, эспрессо или какао.',
+    descriptionEn: 'Cylindrical metal tin can for ground coffee or cocoa.',
+    defaultLiquidId: null,
+    defaultAmountMl: 0,
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.35
+  },
+  coffee_pack_drip_box: {
+    itemId: 'coffee_pack_drip_box',
+    name: 'Drip Coffee Box (0.32L)',
+    nameRu: 'Коробка для дрип-пакетов кофе',
+    maxMl: 320,
+    emptyWeightKg: 0.032,
+    emptyVolumeL: 0.24,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Стильная картонная пачка с порционными дрип-пакетами фильтр-кофе для заваривания на кружке.',
+    descriptionEn: 'Cardboard carton holding single-serve pour-over drip coffee bags.',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.16
+  },
+  coffee_pack_capsule_sleeve: {
+    itemId: 'coffee_pack_capsule_sleeve',
+    name: 'Coffee Capsule Sleeve (0.20L)',
+    nameRu: 'Тубус-рукав для кофейных капсул',
+    maxMl: 200,
+    emptyWeightKg: 0.020,
+    emptyVolumeL: 0.15,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Удлинённый картонный рукав на 10 герметичных алюминиевых капсул для кофемашины.',
+    descriptionEn: 'Elongated cardboard sleeve holding 10 espresso capsules.',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.10
+  },
+  coffee_pack_stick_box: {
+    itemId: 'coffee_pack_stick_box',
+    name: 'Coffee Stick Dispenser Box (0.45L)',
+    nameRu: 'Коробка для стиков «3 в 1»',
+    maxMl: 450,
+    emptyWeightKg: 0.038,
+    emptyVolumeL: 0.32,
+    category: 'food',
+    icon: 'Package',
+    descriptionRu: 'Коробка-шоубокс с порционными стиками кофе 3-в-1, капучино или матча-латте.',
+    descriptionEn: 'Showbox carton holding single-serve instant coffee sticks.',
+    requiresOpening: true,
+    isSealedByDefault: true,
+    supportsHybridContents: true,
+    maxItemVolumeL: 0.20
+  },
   pelmeni_pack_small: {
     itemId: 'pelmeni_pack_small',
     name: 'Small Pelmeni Clip-Bag (0.55L)',
@@ -6478,7 +6664,16 @@ export function getFluidContainerVolume(item: InventoryItem): number {
     id.startsWith('egg_carton_') ||
     id.startsWith('takeout_box_') ||
     id === 'chocolate_pack_box' ||
-    id === 'chocolate_pack_prism';
+    id === 'chocolate_pack_prism' ||
+    id === 'tea_pack_flat_box' ||
+    id === 'tea_pack_tall_box' ||
+    id === 'tea_pack_pyramid_box' ||
+    id === 'tea_pack_tin_caddy' ||
+    id === 'coffee_pack_jar_glass' ||
+    id === 'coffee_pack_tin_can' ||
+    id === 'coffee_pack_drip_box' ||
+    id === 'coffee_pack_capsule_sleeve' ||
+    id === 'coffee_pack_stick_box';
   const isFlexiblePouchOrBag =
     !isRigidDiscretePkg &&
     (id.startsWith('plastic_bag') ||
@@ -6487,6 +6682,8 @@ export function getFluidContainerVolume(item: InventoryItem): number {
       id === 'grain_pack_pouch' ||
       id === 'pasta_pack_bag' ||
       id === 'pasta_pack_long' ||
+      id === 'tea_pack_foil_pouch' ||
+      id === 'coffee_pack_valve_bag' ||
       id === 'detergent_bag_3l' ||
       id.startsWith('package_sachet'));
   if (isFlexiblePouchOrBag) {
@@ -6680,6 +6877,17 @@ export const PACKAGING_SHAPE_NAMES_RU: Record<PackagingShape, string> = {
   triangular_prism: 'Треугольная картонная призма-туба',
   craft_envelope_xl: 'Большой крафт-конверт XXL с фольгой',
   gift_box: 'Подарочная коробка ассорти с коррексом',
+  tea_flat_box: 'Плоская пачка чая (пакетики)',
+  tea_tall_box: 'Высокая семейная коробка чая',
+  tea_pyramid_box: 'Коробка-диспенсер для пирамидок',
+  tea_tin_caddy: 'Жестяная банка-шкатулка для чая',
+  tea_foil_pouch: 'Фольгированный пакет для чая',
+  coffee_valve_bag: 'Кофейный пакет с клапаном',
+  coffee_jar_glass: 'Стеклянная банка для кофе',
+  coffee_tin_can: 'Жестяная банка-цилиндр для кофе',
+  coffee_drip_box: 'Коробка для дрип-пакетов кофе',
+  coffee_capsule_tube: 'Тубус-рукав для кофейных капсул',
+  coffee_stick_box: 'Коробка-шоубокс для стиков',
   produce_gusset: 'Фасовочный пакет с завязкой',
   tshirt_carrier: 'Пакет-майка с петлевыми ручками',
   thermo_tray: 'Термоформованный лоток под плёнкой',
