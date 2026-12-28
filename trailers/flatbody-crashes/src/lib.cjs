@@ -176,7 +176,10 @@ async function open({ map = null, spawn = null, cat = null, veh = null, w = 1920
   const gfxInfo = await page.evaluate(async () => {
     const perf = await import('/src/performanceConfig.ts');
     const gfx = await import('/src/graphicsSettings.ts');
+    const disp = await import('/src/displaySettings.ts');
     gfx.applyGfxPreset('ultra');
+    disp.setDisplaySettings({ showSoftbodyMesh: false, smokeDensity: 100 });
+    window.__cap.setDisplaySettings = disp.setDisplaySettings;
     Object.assign(perf.performanceConfig, {
       enableMinimap: false,
       enableSpeechBubbles: false,

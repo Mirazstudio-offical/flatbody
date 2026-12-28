@@ -70,6 +70,12 @@ for (let idx = 0; idx < edl.length; idx++) {
   } else if (seg.end) {
     add('fire/fire_crackle_loop.mp3', t0, 0.45, segDur);
     add('engines/v8_idle.mp3', t0 + 0.2, 0.2, segDur - 0.2);
+  } else if (seg.clip === 'bus' && seg.len >= 80) {
+    add('engines/bus_idle.mp3', t0, 0.55, segDur);
+    add('engines/petrol_high.mp3', t0, 0.4, Math.max(0.3, tHit - t0 + 0.1));
+    add('impacts/crash_heavy.mp3', tHit, 0.95);
+    add('impacts/glass_break.mp3', tHit + 0.08, 0.7);
+    add('tires/skid_loop.mp3', tHit + 0.12, 0.55, Math.max(0.3, segDur - (tHit - t0) - 0.12));
   } else if (seg.len >= 100) {
     if (seg.clip === 'barrier') {
       add('engines/sport_rev.mp3', t0, 0.55, Math.max(0.3, tHit - t0 + 0.15));
@@ -78,6 +84,13 @@ for (let idx = 0; idx < edl.length; idx++) {
       add('impacts/crash_metal.mp3', tHit + 0.18, 0.65);
       add('vehicles/steam_hiss.mp3', tHit + 0.7, 0.45, 2.0);
       add('impacts/metal_clank.mp3', tHit + 1.1, 0.35);
+    } else if (seg.clip === 'barrier_mesh') {
+      add('impacts/metal_clank.mp3', t0 + 0.02, 0.4);
+      add('impacts/crash_metal.mp3', tHit, 0.9);
+      add('impacts/metal_hit_2.mp3', tHit + 0.22, 0.65);
+      add('impacts/glass_break.mp3', tHit + 0.1, 0.5);
+      add('impacts/metal_hit_1.mp3', tHit + 0.85, 0.5);
+      add('impacts/metal_clank.mp3', tHit + 1.45, 0.35);
     } else if (seg.clip === 'tbone') {
       add('engines/diesel_idle.mp3', t0, 0.45, segDur);
       add('vehicles/horn_truck.mp3', t0 + 0.02, 0.5, 0.55);
@@ -104,14 +117,12 @@ for (let idx = 0; idx < edl.length; idx++) {
       add('impacts/glass_break.mp3', tHit + 0.1, 0.7);
       add('impacts/explosion_small.mp3', tHit + 0.85, 0.85);
       add('fire/fire_crackle_loop.mp3', tHit + 0.8, 0.65, Math.max(0.5, segDur - (tHit - t0) - 0.8));
-    } else if (seg.clip === 'bus') {
-      add('engines/bus_idle.mp3', t0, 0.55, segDur);
-      add('engines/petrol_high.mp3', t0, 0.4, Math.max(0.3, tHit - t0 + 0.1));
-      add('tires/skid_loop.mp3', tHit + 0.12, 0.55, 1.3);
-      add('impacts/crash_heavy.mp3', tHit, 0.95);
-      add('impacts/glass_break.mp3', tHit + 0.08, 0.7);
-      add('impacts/metal_hit_1.mp3', tHit + 0.55, 0.6);
-      add('impacts/metal_clank.mp3', tHit + 1.15, 0.45);
+    } else if (seg.clip === 'bus_mesh') {
+      add('impacts/metal_clank.mp3', t0 + 0.02, 0.45);
+      add('impacts/crash_metal.mp3', t0 + 0.25, 0.7);
+      add('impacts/metal_hit_1.mp3', t0 + 0.65, 0.6);
+      add('tires/skid_loop.mp3', t0 + 0.1, 0.4, 1.1);
+      add('impacts/metal_clank.mp3', t0 + 1.45, 0.45);
     } else if (seg.clip === 'train') {
       add('trains/crossing_bell.mp3', t0, 0.55, segDur);
       add('trains/train_rumble_loop.mp3', t0, 0.55, segDur);
@@ -130,6 +141,9 @@ for (let idx = 0; idx < edl.length; idx++) {
     } else if (seg.clip === 'train') {
       add('trains/train_horn.mp3', t0, 0.5, segDur);
       add('impacts/crash_heavy.mp3', tHit, 0.9);
+    } else if (seg.clip === 'barrier_mesh' || seg.clip === 'bus_mesh') {
+      add('impacts/crash_metal.mp3', tHit, 0.85);
+      add('impacts/metal_clank.mp3', tHit + 0.06, 0.65);
     } else {
       add('impacts/crash_heavy.mp3', tHit, 0.85);
       add('impacts/metal_hit_2.mp3', tHit + 0.08, 0.55);

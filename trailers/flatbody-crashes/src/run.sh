@@ -22,7 +22,9 @@ SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 90); do curl -sf "http://localhost:$PORT" >/dev/null && break; sleep 1; done
 
-node "$SRC/shoot.cjs" grid
+node "$SRC/shoot.cjs" grid barrier tbone guardrail pileup bus
+node "$SRC/shoot.cjs" grid barrier_mesh
+node "$SRC/shoot.cjs" grid bus_mesh
 node "$SRC/shoot.cjs" rail
 node "$SRC/compose.cjs"
 node "$SRC/audio.mjs"

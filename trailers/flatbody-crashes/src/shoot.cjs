@@ -103,6 +103,61 @@ const env = (page, hour, weather) => page.evaluate(([h, we]) => {
   }
 }, [hour, weather]);
 
+const setMeshView = (page, enabled) => page.evaluate(on => {
+  const c = window.__cap;
+  if (c.camera) c.camera.gridMode = on;
+  if (c.world) c.world.cleanMode = on;
+  if (typeof c.setDisplaySettings === 'function') {
+    c.setDisplaySettings({ showSoftbodyMesh: on, smokeDensity: on ? 0 : 100 });
+  }
+  if (on && c.world) {
+    if (c.world.particles) {
+      c.world.particles = c.world.particles.filter(p =>
+        p.type !== 'engine_smoke' && p.type !== 'tire_smoke' && p.type !== 'exhaust' &&
+        p.type !== 'dust' && p.type !== 'flame' && p.type !== 'water_spray'
+      );
+    }
+    if (c.world.stains) {
+      for (const s of c.world.stains) { s.onFire = false; s.fireIntensity = 0; }
+    }
+    if (c.world.vehicles) {
+      for (const v of c.world.vehicles) {
+        if (v.damage) {
+          v.damage.engineFire = false;
+          v.damage.cabinFire = false;
+          v.damage.fuelTankFire = false;
+        }
+      }
+    }
+  }
+}, enabled);
+
+const stripObscuringFx = (page) => page.evaluate(() => {
+  const w = window.__cap.world;
+  if (!w) return;
+  w.cleanMode = true;
+  if (w.particles && w.particles.length) {
+    w.particles = w.particles.filter(p =>
+      p.type !== 'engine_smoke' && p.type !== 'tire_smoke' && p.type !== 'exhaust' &&
+      p.type !== 'dust' && p.type !== 'flame' && p.type !== 'water_spray'
+    );
+  }
+  if (w.stains) {
+    for (const s of w.stains) {
+      if (s.onFire) { s.onFire = false; s.fireIntensity = 0; }
+    }
+  }
+  if (w.vehicles) {
+    for (const v of w.vehicles) {
+      if (v.damage && (v.damage.engineFire || v.damage.cabinFire || v.damage.fuelTankFire)) {
+        v.damage.engineFire = false;
+        v.damage.cabinFire = false;
+        v.damage.fuelTankFire = false;
+      }
+    }
+  }
+});
+
 const warmup = async (page, n = 4, ms = DT_REAL) => {
   for (let i = 0; i < n; i++) await L.step(page, ms);
 };
@@ -192,6 +247,7 @@ const A_H = -Math.PI / 2;
     // -----------------------------------------------------------------------
     if (want('barrier')) {
       console.log('Shooting: barrier');
+      await setMeshView(page, false);
       await clearExtraVehicles(page);
       await env(page, 17.75, 'clear');
       const superId = await spawnCar(page, {
@@ -213,11 +269,44 @@ const A_H = -Math.PI / 2;
     }
 
     // -----------------------------------------------------------------------
+    // 1B. BARRIER_MESH — Clean X-Ray softbody mesh replay (NO smoke/fire/dust)
+    //     Outcome: crystal-clear frontal crumple, red/amber bent beams, broken hood hinges
+    //     Run in a separate `shoot.cjs grid barrier_mesh` process so barriers are intact.
+    // -----------------------------------------------------------------------
+    if (want('barrier_mesh')) {
+      console.log('Shooting: barrier_mesh');
+      await clearExtraVehicles(page);
+      await env(page, 15.5, 'clear');
+      await setMeshView(page, true);
+      const superId = await spawnCar(page, {
+        type: 'supercar', color: '#dc2626', x: 1850, y: 1712, angle: 0, speed: 1180,
+        headlights: false, control: true, gear: 4,
+      });
+      await cam(page, { followId: superId, zoom: 6.4, angle: A_H, dx: 26, dy: 0 });
+      await warmup(page, 3, DT_REAL);
+      await rec(page, 'barrier_mesh', 170, {
+        keys: { KeyW: [[0, 12]] },
+        slow: i => i < 10 ? DT_REAL : (i < 120 ? 1000 / 360 : 1000 / 120),
+        onFrame: () => stripObscuringFx(page),
+        camFn: (i, k) => ({
+          followId: superId,
+          zoom: 6.4 + 1.4 * Math.min(1, i / 120),
+          dx: i < 14 ? 26 * (1 - i / 14) : 0,
+          dy: 0,
+          angle: A_H + Math.sin(k * 2.0) * 0.02,
+        }),
+        trackIds: [superId],
+      });
+      await setMeshView(page, false);
+    }
+
+    // -----------------------------------------------------------------------
     // 2. TBONE — Yellow Sedan T-boned by orange KamAZ 5511 dump truck (Midday)
     //    Outcome: massive side intrusion, door ripped off hinges, violent spinout
     // -----------------------------------------------------------------------
     if (want('tbone')) {
       console.log('Shooting: tbone');
+      await setMeshView(page, false);
       await clearExtraVehicles(page);
       await env(page, 13.5, 'clear');
       // Hide static intercept KamAZ if present by clearing vehicles above
@@ -247,6 +336,7 @@ const A_H = -Math.PI / 2;
     // -----------------------------------------------------------------------
     if (want('guardrail')) {
       console.log('Shooting: guardrail');
+      await setMeshView(page, false);
       await clearExtraVehicles(page);
       await env(page, 20.3, 'rain');
       const sportsId = await spawnCar(page, {
@@ -274,6 +364,7 @@ const A_H = -Math.PI / 2;
     // -----------------------------------------------------------------------
     if (want('pileup')) {
       console.log('Shooting: pileup');
+      await setMeshView(page, false);
       await clearExtraVehicles(page);
       await env(page, 19.75, 'clear');
       const car1 = await spawnCar(page, {
@@ -342,6 +433,7 @@ const A_H = -Math.PI / 2;
     // -----------------------------------------------------------------------
     if (want('bus')) {
       console.log('Shooting: bus');
+      await setMeshView(page, false);
       await clearExtraVehicles(page);
       await env(page, 14.5, 'overcast');
       const busId = await spawnCar(page, {
@@ -364,6 +456,39 @@ const A_H = -Math.PI / 2;
         }),
         trackIds: [busId, hatchId],
       });
+    }
+
+    // -----------------------------------------------------------------------
+    // 5B. BUS_MESH — Clean X-Ray softbody mesh of PAZ-4234 V-bend vs crushed hatch
+    //     Outcome: zero smoke/fire/dust so chassis bend and intrusion beams read clearly
+    // -----------------------------------------------------------------------
+    if (want('bus_mesh')) {
+      console.log('Shooting: bus_mesh');
+      await clearExtraVehicles(page);
+      await env(page, 14.5, 'overcast');
+      await setMeshView(page, true);
+      const busId = await spawnCar(page, {
+        type: 'bus', color: '#e2e8f0', x: 3060, y: 1770, angle: 0, speed: 300,
+        headlights: false, control: false, gear: 2,
+      });
+      const hatchId = await spawnCar(page, {
+        type: 'hatch_hot', color: '#ef4444', x: 3150, y: 1995, angle: -Math.PI / 2, speed: 880,
+        headlights: false, control: true, gear: 4,
+      });
+      await cam(page, { followId: null, x: 3165, y: 1765, zoom: 4.35, angle: A_H });
+      await warmup(page, 2, DT_REAL);
+      await rec(page, 'bus_mesh', 210, {
+        slow: i => i < 14 ? DT_REAL : (i < 115 ? 1000 / 300 : 1000 / 90),
+        onFrame: () => stripObscuringFx(page),
+        camFn: (i, k) => ({
+          x: 3170 + k * 75,
+          y: 1760 - k * 30,
+          zoom: 4.35 + 0.35 * k,
+          angle: A_H,
+        }),
+        trackIds: [busId, hatchId],
+      });
+      await setMeshView(page, false);
     }
 
     await browser.close();

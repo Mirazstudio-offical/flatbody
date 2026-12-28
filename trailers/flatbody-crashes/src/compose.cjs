@@ -19,6 +19,7 @@ function loadMeta() {
 function buildEdl(meta) {
   const imp = (name, fb) => (typeof meta?.[name]?.events?.firstImpact === 'number' ? meta[name].events.firstImpact : fb);
   const bImp = imp('barrier', 7);
+  const bmImp = imp('barrier_mesh', 7);
   const tImp = imp('tbone', 31);
   const gImp = imp('guardrail', 134);
   const pImp = imp('pileup', 6);
@@ -26,35 +27,40 @@ function buildEdl(meta) {
   const rImp = imp('train', 38);
 
   return [
-    // 01 Cold open: red supercar vs striped concrete barriers
-    { clip: 'barrier', from: 0, len: 170, shakeAt: bImp, flashAt: bImp, label: '01', sub: 'ФРОНТАЛЬНЫЙ УДАР' },
-    { clip: 'barrier', from: 95, len: 105, title: true },
+    // 01 Cold open: red supercar vs striped concrete barriers (pure Ultra cinema)
+    { clip: 'barrier', from: 0, len: 165, shakeAt: bImp, flashAt: bImp, label: '01', sub: 'ФРОНТАЛЬНЫЙ УДАР' },
+    { clip: 'barrier', from: 95, len: 100, title: true },
 
-    // 02 T-Bone: KamAZ vs yellow sedan under midday floodlights
-    { clip: 'tbone', from: 0, len: 210, shakeAt: tImp, flashAt: tImp, label: '02', sub: 'ПЕРЕКРЁСТОК • БОКОВОЙ УДАР' },
+    // 01B Selective clean mesh-view replay (NO smoke/fire/dust — pure node-beam deformation)
+    { clip: 'barrier_mesh', from: 0, len: 150, shakeAt: bmImp, flashAt: bmImp, label: 'СЕТКА КУЗОВА', sub: 'ДЕФОРМАЦИЯ КАРКАСА', accent: '#38bdf8' },
 
-    // 03 Rainy blue-hour drift: bends W-beam guardrail then smashes end barrier
-    { clip: 'guardrail', from: 0, len: 200, shakeAt: gImp, flashAt: gImp, label: '03', sub: 'ДОЖДЬ • ОТБОЙНИК И ОГОНЬ' },
+    // 02 T-Bone: KamAZ vs yellow sedan under midday floodlights (raw Ultra — no mesh)
+    { clip: 'tbone', from: 0, len: 200, shakeAt: tImp, flashAt: tImp, label: '02', sub: 'ПЕРЕКРЁСТОК • БОКОВОЙ УДАР' },
 
-    // 04 Chain-reaction 4-car domino pileup & raging Blackbody fire
-    { clip: 'pileup', from: 0, len: 240, shakeAt: pImp, flashAt: pImp, label: '04', sub: 'ЦЕПНАЯ АВАРИЯ И ПОЖАР' },
+    // 03 Rainy blue-hour drift: bends W-beam guardrail then smashes end barrier (raw Ultra — no mesh)
+    { clip: 'guardrail', from: 0, len: 195, shakeAt: gImp, flashAt: gImp, label: '03', sub: 'ДОЖДЬ • ОТБОЙНИК И ОГОНЬ' },
 
-    // 05 Mass asymmetry: red hot hatch vs new PAZ-4234 city bus -> guardrail smash
-    { clip: 'bus', from: 0, len: 205, shakeAt: uImp, flashAt: uImp, label: '05', sub: 'ПАЗ-4234 • КОНТРАСТ МАСС' },
+    // 04 Chain-reaction 4-car domino pileup & raging Blackbody fire (raw Ultra — no mesh)
+    { clip: 'pileup', from: 0, len: 230, shakeAt: pImp, flashAt: pImp, label: '04', sub: 'ЦЕПНАЯ АВАРИЯ И ПОЖАР' },
 
-    // 06 Finale: TEP70BS-0245 express train obliterates SUV at crossing
-    { clip: 'train', from: 0, len: 230, shakeAt: rImp, flashAt: rImp, label: '06', sub: 'Ж/Д ПЕРЕЕЗД • ПОЕЗД' },
+    // 05 Mass asymmetry: raw impact -> instant clean mesh reveal of PAZ-4234 V-bend
+    { clip: 'bus', from: 0, len: 95, shakeAt: uImp, flashAt: uImp, label: '05', sub: 'ПАЗ-4234 • КОНТРАСТ МАСС' },
+    { clip: 'bus_mesh', from: 35, len: 145, label: 'СЕТКА КУЗОВА', sub: 'ПАЗ-4234 • БЕЗ ДЫМА', accent: '#38bdf8' },
 
-    // Rapid-fire impact montage
-    { clip: 'barrier',   from: Math.max(0, bImp - 3), len: 28, shakeAt: 3, flashAt: 3 },
-    { clip: 'tbone',     from: Math.max(0, tImp - 3), len: 28, shakeAt: 3, flashAt: 3 },
-    { clip: 'guardrail', from: Math.max(0, gImp - 3), len: 28, shakeAt: 3, flashAt: 3 },
-    { clip: 'pileup',    from: 40,                    len: 32, shakeAt: 0, flashAt: 0 },
-    { clip: 'bus',       from: Math.max(0, uImp - 3), len: 28, shakeAt: 3, flashAt: 3 },
-    { clip: 'train',     from: Math.max(0, rImp - 3), len: 36, shakeAt: 3, flashAt: 3 },
+    // 06 Finale: TEP70BS-0245 express train obliterates SUV at crossing (raw Ultra — no mesh)
+    { clip: 'train', from: 0, len: 225, shakeAt: rImp, flashAt: rImp, label: '06', sub: 'Ж/Д ПЕРЕЕЗД • ПОЕЗД' },
+
+    // Rapid-fire impact montage (mix of raw Ultra + selective mesh flashes)
+    { clip: 'barrier',      from: Math.max(0, bImp - 3),  len: 26, shakeAt: 3, flashAt: 3 },
+    { clip: 'barrier_mesh', from: Math.max(0, bmImp - 2), len: 26, shakeAt: 2, flashAt: 2 },
+    { clip: 'tbone',        from: Math.max(0, tImp - 3),  len: 26, shakeAt: 3, flashAt: 3 },
+    { clip: 'guardrail',    from: Math.max(0, gImp - 3),  len: 26, shakeAt: 3, flashAt: 3 },
+    { clip: 'pileup',       from: 40,                     len: 30, shakeAt: 0, flashAt: 0 },
+    { clip: 'bus_mesh',     from: Math.max(0, uImp - 2),  len: 28, shakeAt: 2, flashAt: 2 },
+    { clip: 'train',        from: Math.max(0, rImp - 3),  len: 34, shakeAt: 3, flashAt: 3 },
 
     // Clean End Card over burning highway inferno
-    { clip: 'pileup', from: 140, len: 160, end: true },
+    { clip: 'pileup', from: 140, len: 155, end: true },
   ];
 }
 
@@ -177,15 +183,16 @@ function buildEdl(meta) {
           text('ИГРАЙ В БРАУЗЕРЕ', W / 2, 588, 72, '#e0ab45', 'center', 1, ease((i - 20) / 16), 700, 18);
           text('mirazstudio-offical.github.io/flatbody', W / 2, 668, 42, '#f4f1ea', 'center', 1, ease((i - 32) / 16), 500, 14);
         } else if (seg.sub && i < 110) {
-          // Minimal corner chapter caption that fades BEFORE the impact unfolds
+          // Minimal corner chapter caption that fades cleanly
           const fadeIn = ease(i / 10);
           const fadeOut = i < 78 ? 1 : 1 - (i - 78) / 32;
           const a = Math.min(fadeIn, Math.max(0, fadeOut));
-          x.fillStyle = '#e0ab45';
+          const acc = seg.accent || '#e0ab45';
+          x.fillStyle = acc;
           x.globalAlpha = a;
           x.fillRect(82, H - 118, 86 * ease(i / 14), 5);
           x.globalAlpha = 1;
-          text(seg.label, 80, H - 134, 34, '#e0ab45', 'left', 1, a, 700, 12);
+          text(seg.label, 80, H - 134, 34, acc, 'left', 1, a, 700, 12);
           text(seg.sub, 80, H - 62, 58, '#f4f1ea', 'left', 1 + 0.08 * (1 - fadeIn), a, 700, 22);
         }
 
