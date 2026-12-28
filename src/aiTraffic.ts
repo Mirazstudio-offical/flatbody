@@ -5820,9 +5820,11 @@ export function updateAITraffic(
     if (pedObstacleDist >= 999) {
       for (const inter of world.intersections) {
         const distToInter = Math.hypot(inter.x - car.x, inter.y - car.y);
-        if (distToInter < inter.width / 2 + 75) {
+        if (distToInter < inter.width / 2 + 260) {
           for (const cw of inter.crosswalks || []) {
-            const distToCw = Math.hypot(cw.x - car.x, cw.y - car.y);
+            // A zebra on an angled road lies further out than the junction box
+            if (cw.cx === undefined && distToInter >= inter.width / 2 + 75) continue;
+            const distToCw = Math.hypot((cw.cx ?? cw.x) - car.x, (cw.cy ?? cw.y) - car.y);
             if (distToCw < 85) {
               const crossingPed = nearbyPedestrians.find(
                 (p) => (p.state === 'crossing'|| p.isCrossingRoad) && p.targetCrosswalkId === cw.id

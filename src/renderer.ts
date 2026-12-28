@@ -3835,8 +3835,10 @@ export class GameRenderer {
 
     // Stop Lines & Zebra Crosswalks
     for (const inter of intersections) {
-      if (inter.x + inter.width / 2 < minX || inter.x - inter.width / 2 > maxX ||
-          inter.y + inter.height / 2 < minY || inter.y - inter.height / 2 > maxY) continue;
+      // Zebras of angled roads lie outside the junction box
+      const reach = junctionShapes.has(inter.id) ? 320 : 40;
+      if (inter.x + inter.width / 2 + reach < minX || inter.x - inter.width / 2 - reach > maxX ||
+          inter.y + inter.height / 2 + reach < minY || inter.y - inter.height / 2 - reach > maxY) continue;
 
       if (!inter.isDirt && !inter.isGravel) {
         // Crosswalks (Zebras) on paved roads

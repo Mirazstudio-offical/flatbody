@@ -26,6 +26,7 @@ import {
 import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 import { getUniversalWaterDepthAt } from './riverSystem';
 import { getEffectiveWeatherWeights, WeatherWeights } from './weatherTransition';
+import { crosswalkFrame } from './junctionGeometry';
 import {
   emitEntityFootprint,
   emitCyclistWheelTrack,
@@ -673,6 +674,13 @@ function getBaseWalkSpeed(ped: Pedestrian, timeHour: number, weather: WeatherTyp
 // ============================================================================
 
 function getCrosswalkEndpoints(inter: Intersection, cw: Intersection['crosswalks'][0]): { p1: Vector2D; p2: Vector2D } {
+  if (cw.angle !== undefined && cw.cx !== undefined) {
+    // Zebra across a road that arrives at an angle
+    const f = crosswalkFrame(cw);
+    const dx = Math.cos(f.angle) * (f.length / 2 + 14);
+    const dy = Math.sin(f.angle) * (f.length / 2 + 14);
+    return { p1: { x: f.x - dx, y: f.y - dy }, p2: { x: f.x + dx, y: f.y + dy } };
+  }
   const halfW = inter.width / 2;
   const halfH = inter.height / 2;
   const cwWidth = 24;
@@ -2126,7 +2134,7 @@ export function updatePedestriansSystem(
     if ((ped.state === 'walking' || ped.state === 'injured_limp') && !ped.isCrossingRoad && ped.crosswalkCooldownTimer <= 0) {
       for (let ii = 0; ii < world.intersections.length; ii++) {
         const inter = world.intersections[ii];
-        if ((ped.x - inter.x) ** 2 + (ped.y - inter.y) ** 2 > 180 * 180) continue;
+        if ((ped.x - inter.x) ** 2 + (ped.y - inter.y) ** 2 > 320 * 320) continue;
         const cws = inter.crosswalks;
         if (!cws) continue;
 
