@@ -87,6 +87,9 @@ jobs:
       - name: Junction shapes (grip, props and AI paths must match the drawn road)
         run: npx tsx scripts/junction_geometry_test.ts
 
+      - name: Junction traffic (crossing cars must not be let in together)
+        run: npx tsx scripts/junction_traffic_test.ts
+
       - name: Build frontend
         env:
           VITE_SUPABASE_URL: https://zpipuherkeguoyfdmyhw.supabase.co
