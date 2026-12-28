@@ -3972,6 +3972,400 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     labelText: 'АССОРТИ'
   },
 
+  // === TEA & COFFEE PACKAGING CONTAINERS (УПАКОВКИ ДЛЯ ЧАЯ И КОФЕ) ===
+  tea_pack_flat_box: {
+    itemId: 'tea_pack_flat_box',
+    name: 'Flat Tea Bag Carton (0.22L)',
+    nameRu: 'Плоская пачка чая',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Classic flat cardboard box for 20-25 stringed tea bags.',
+    descriptionRu: 'Классическая плоская картонная пачка для 20–25 чайных пакетиков с ярлычком.',
+    effects: {},
+    weight: 0.022,
+    volume: 0.16,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    containerCapacityL: 0.22,
+    maxContainedItemVolumeL: 0.12,
+    maxContainedWeightKg: 0.3,
+    labelColor: '#166534',
+    labelAccentColor: '#eab308',
+    labelPaperColor: '#fffbeb',
+    packagingSize: 'small',
+    packagingShape: 'tea_flat_box',
+    packagingShapeNameRu: 'Плоская пачка чая (пакетики)',
+    materialFinish: 'matte',
+    closureType: 'tuck_flap',
+    labelText: 'ЧАЙ'
+  },
+  tea_pack_tall_box: {
+    itemId: 'tea_pack_tall_box',
+    name: 'Family Tea Bag Box (0.85L)',
+    nameRu: 'Семейная коробка чая',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Tall family cardboard box holding 60-100 tea bags or assorted flavors.',
+    descriptionRu: 'Высокая семейная коробка для 60–100 чайных пакетиков или подарочного ассорти.',
+    effects: {},
+    weight: 0.055,
+    volume: 0.55,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    containerCapacityL: 0.85,
+    maxContainedItemVolumeL: 0.35,
+    maxContainedWeightKg: 0.8,
+    labelColor: '#7f1d1d',
+    labelAccentColor: '#facc15',
+    labelPaperColor: '#fffbeb',
+    packagingSize: 'large',
+    packagingShape: 'tea_tall_box',
+    packagingShapeNameRu: 'Высокая семейная коробка чая',
+    materialFinish: 'matte',
+    closureType: 'tuck_flap',
+    labelText: 'ЧАЙ 100'
+  },
+  tea_pack_pyramid_box: {
+    itemId: 'tea_pack_pyramid_box',
+    name: 'Tea Pyramid Dispenser Box (0.38L)',
+    nameRu: 'Коробка для пирамидок чая',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Window cardboard box displaying nylon tea pyramids inside.',
+    descriptionRu: 'Картонная коробка-диспенсер с прозрачным окошком для листового чая в пирамидках.',
+    effects: {},
+    weight: 0.030,
+    volume: 0.26,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    isTransparentPackaging: true,
+    containerCapacityL: 0.38,
+    maxContainedItemVolumeL: 0.16,
+    maxContainedWeightKg: 0.4,
+    labelColor: '#0f766e',
+    labelAccentColor: '#fde047',
+    labelPaperColor: '#f0fdfa',
+    packagingSize: 'medium',
+    packagingShape: 'tea_pyramid_box',
+    packagingShapeNameRu: 'Коробка-диспенсер для пирамидок',
+    materialFinish: 'glossy',
+    closureType: 'tuck_flap',
+    labelText: 'ПИРАМ'
+  },
+  tea_pack_tin_caddy: {
+    itemId: 'tea_pack_tin_caddy',
+    name: 'Metal Tea Caddy Tin (0.35L)',
+    nameRu: 'Жестяная банка-шкатулка для чая',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Airtight decorative metal tin caddy for loose leaf tea, matcha, or compressed pu-erh.',
+    descriptionRu: 'Герметичная жестяная шкатулка для листового чая, улуна, матча или мини-точа пуэра.',
+    effects: {},
+    weight: 0.095,
+    volume: 0.32,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    containerCapacityL: 0.35,
+    maxContainedItemVolumeL: 0.22,
+    maxContainedWeightKg: 0.6,
+    labelColor: '#14532d',
+    labelAccentColor: '#fbbf24',
+    labelPaperColor: '#fef3c7',
+    capColor: '#fbbf24',
+    packagingSize: 'medium',
+    packagingShape: 'tea_tin_caddy',
+    packagingShapeNameRu: 'Жестяная банка-шкатулка для чая',
+    materialFinish: 'foil',
+    closureType: 'snap_lid',
+    labelText: 'ЧАЙ'
+  },
+  tea_pack_foil_pouch: {
+    itemId: 'tea_pack_foil_pouch',
+    name: 'Foil Loose Tea Pouch (0.50L)',
+    nameRu: 'Фольгированный пакет для чая',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Barrier foil stand-up pouch with zip-lock for loose leaf and granulated tea.',
+    descriptionRu: 'Герметичный барьерный фольгированный пакет с зип-локом для листового и гранулированного чая.',
+    effects: {},
+    weight: 0.014,
+    volume: 0.24,
+    usable: true,
+    packagingSize: 'medium',
+    packagingShape: 'tea_foil_pouch',
+    packagingShapeNameRu: 'Фольгированный пакет для чая',
+    materialFinish: 'foil',
+    closureType: 'zip_lock',
+    labelColor: '#15803d',
+    labelAccentColor: '#facc15',
+    labelPaperColor: '#fefce8',
+    labelText: 'ЛИСТ'
+  },
+  coffee_pack_valve_bag: {
+    itemId: 'coffee_pack_valve_bag',
+    name: 'Coffee Gusset Bag with Valve (1.0L)',
+    nameRu: 'Пакет для кофе с клапаном',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Thick gusseted coffee bag with one-way degassing valve for whole beans and ground coffee.',
+    descriptionRu: 'Плотный кофейный пакет с боковыми фальцами и дегазационным клапаном для зёрен и молотого кофе.',
+    effects: {},
+    weight: 0.020,
+    volume: 0.42,
+    usable: true,
+    packagingSize: 'medium',
+    packagingShape: 'coffee_valve_bag',
+    packagingShapeNameRu: 'Кофейный пакет с клапаном',
+    materialFinish: 'matte',
+    closureType: 'heat_seal',
+    labelColor: '#292524',
+    labelAccentColor: '#d97706',
+    labelPaperColor: '#fef3c7',
+    labelText: 'ЗЁРНА'
+  },
+  coffee_pack_jar_glass: {
+    itemId: 'coffee_pack_jar_glass',
+    name: 'Glass Instant Coffee Jar (0.35L)',
+    nameRu: 'Стеклянная банка для кофе',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Classic clear glass jar with wide screw cap for freeze-dried and instant coffee.',
+    descriptionRu: 'Стеклянная банка с широкой винтовой крышкой для сублимированного и растворимого кофе.',
+    effects: {},
+    weight: 0.190,
+    volume: 0.38,
+    usable: true,
+    packagingSize: 'medium',
+    packagingShape: 'coffee_jar_glass',
+    packagingShapeNameRu: 'Стеклянная банка для кофе',
+    materialFinish: 'glossy',
+    closureType: 'screw_cap',
+    labelColor: '#451a03',
+    labelAccentColor: '#f59e0b',
+    labelPaperColor: '#fffbeb',
+    capColor: '#78350f',
+    labelText: 'GOLD'
+  },
+  coffee_pack_tin_can: {
+    itemId: 'coffee_pack_tin_can',
+    name: 'Metal Coffee Tin Can (0.50L)',
+    nameRu: 'Жестяная банка для кофе',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Airtight cylindrical metal tin can for ground espresso coffee, Turkish coffee, or cocoa.',
+    descriptionRu: 'Цилиндрическая жестяная банка с крышкой для молотого кофе, эспрессо или какао.',
+    effects: {},
+    weight: 0.110,
+    volume: 0.52,
+    usable: true,
+    packagingSize: 'medium',
+    packagingShape: 'coffee_tin_can',
+    packagingShapeNameRu: 'Жестяная банка-цилиндр для кофе',
+    materialFinish: 'foil',
+    closureType: 'snap_lid',
+    labelColor: '#7f1d1d',
+    labelAccentColor: '#fbbf24',
+    labelPaperColor: '#fffbeb',
+    capColor: '#cbd5e1',
+    labelText: 'ESPR'
+  },
+  coffee_pack_drip_box: {
+    itemId: 'coffee_pack_drip_box',
+    name: 'Drip Coffee Box (0.32L)',
+    nameRu: 'Коробка для дрип-пакетов кофе',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Cardboard box holding individual pour-over drip coffee filter bags.',
+    descriptionRu: 'Картонная коробка с порционными дрип-пакетами фильтр-кофе для заваривания прямо на кружке.',
+    effects: {},
+    weight: 0.032,
+    volume: 0.24,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    containerCapacityL: 0.32,
+    maxContainedItemVolumeL: 0.16,
+    maxContainedWeightKg: 0.4,
+    labelColor: '#1e293b',
+    labelAccentColor: '#fb923c',
+    labelPaperColor: '#f8fafc',
+    packagingSize: 'medium',
+    packagingShape: 'coffee_drip_box',
+    packagingShapeNameRu: 'Коробка для дрип-пакетов кофе',
+    materialFinish: 'kraft',
+    closureType: 'tuck_flap',
+    labelText: 'DRIP'
+  },
+  coffee_pack_capsule_sleeve: {
+    itemId: 'coffee_pack_capsule_sleeve',
+    name: 'Coffee Capsule Sleeve (0.20L)',
+    nameRu: 'Тубус-рукав для капсул кофе',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Elongated cardboard sleeve holding 10 sealed aluminum espresso capsules.',
+    descriptionRu: 'Вытянутый картонный тубус-рукав на 10 герметичных капсул для кофемашины.',
+    effects: {},
+    weight: 0.020,
+    volume: 0.15,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    containerCapacityL: 0.20,
+    maxContainedItemVolumeL: 0.10,
+    maxContainedWeightKg: 0.25,
+    labelColor: '#18181b',
+    labelAccentColor: '#d97706',
+    labelPaperColor: '#f4f4f5',
+    packagingSize: 'small',
+    packagingShape: 'coffee_capsule_tube',
+    packagingShapeNameRu: 'Тубус-рукав для кофейных капсул',
+    materialFinish: 'matte',
+    closureType: 'tuck_flap',
+    labelText: 'CAPS'
+  },
+  coffee_pack_stick_box: {
+    itemId: 'coffee_pack_stick_box',
+    name: 'Coffee Stick Dispenser Box (0.45L)',
+    nameRu: 'Коробка для стиков «3 в 1»',
+    category: 'food',
+    maxStack: 1,
+    icon: '',
+    description: 'Showbox carton holding single-serve instant coffee 3-in-1 sticks.',
+    descriptionRu: 'Коробка-шоубокс с порционными стиками кофе 3-в-1, капучино или матча-латте.',
+    effects: {},
+    weight: 0.038,
+    volume: 0.32,
+    usable: true,
+    isContainer: true,
+    singleUseContainer: true,
+    containerCapacityL: 0.45,
+    maxContainedItemVolumeL: 0.20,
+    maxContainedWeightKg: 0.6,
+    labelColor: '#991b1b',
+    labelAccentColor: '#fef08a',
+    labelPaperColor: '#fffbeb',
+    packagingSize: 'medium',
+    packagingShape: 'coffee_stick_box',
+    packagingShapeNameRu: 'Коробка-шоубокс для стиков',
+    materialFinish: 'glossy',
+    closureType: 'tuck_flap',
+    labelText: '3 в 1'
+  },
+
+  // === SINGLE-SERVE TEA & COFFEE PORTION ITEMS ===
+  tea_bag_single: {
+    itemId: 'tea_bag_single',
+    name: 'Tea Bag (2g)',
+    nameRu: 'Чайный пакетик (2 г)',
+    category: 'food',
+    maxStack: 30,
+    icon: '',
+    description: 'Single-serve paper tea filter bag with string and paper tag.',
+    descriptionRu: 'Порционный фильтр-пакетик чая на шнурке с ярлычком. Опустите в кружку или чайник с горячей водой.',
+    effects: {},
+    weight: 0.002,
+    volume: 0.005,
+    usable: true
+  },
+  tea_pyramid_single: {
+    itemId: 'tea_pyramid_single',
+    name: 'Tea Pyramid (2.5g)',
+    nameRu: 'Чайная пирамидка (2.5 г)',
+    category: 'food',
+    maxStack: 25,
+    icon: '',
+    description: 'Translucent nylon pyramid sachet filled with whole-leaf tea and botanical pieces.',
+    descriptionRu: 'Прозрачная пирамидка с крупнолистовым чаем и кусочками ягод или трав. Для заваривания в кружке.',
+    effects: {},
+    weight: 0.003,
+    volume: 0.008,
+    usable: true
+  },
+  tea_puerh_mini: {
+    itemId: 'tea_puerh_mini',
+    name: 'Mini Pu-erh Tuocha (7g)',
+    nameRu: 'Мини-точа пуэра в фольге (7 г)',
+    category: 'food',
+    maxStack: 20,
+    icon: '',
+    description: 'Single compressed nest of aged Yunnan pu-erh tea wrapped in foil.',
+    descriptionRu: 'Прессованное мини-гнездо (точа) выдержанного пуэра в фольге. Заваривайте проливом или в чайнике.',
+    effects: {},
+    weight: 0.007,
+    volume: 0.010,
+    usable: true
+  },
+  coffee_drip_single: {
+    itemId: 'coffee_drip_single',
+    name: 'Drip Coffee Filter Bag (10g)',
+    nameRu: 'Дрип-пакет фильтр-кофе (10 г)',
+    category: 'food',
+    maxStack: 20,
+    icon: '',
+    description: 'Single-serve pour-over drip coffee bag with foldable ear hangers for a mug.',
+    descriptionRu: 'Порционный дрип-пакет свежемолотого кофе с бумажными «ушками» для заваривания на кружке.',
+    effects: {},
+    weight: 0.010,
+    volume: 0.012,
+    usable: true
+  },
+  coffee_capsule_single: {
+    itemId: 'coffee_capsule_single',
+    name: 'Espresso Capsule (5.5g)',
+    nameRu: 'Кофейная капсула (5.5 г)',
+    category: 'food',
+    maxStack: 20,
+    icon: '',
+    description: 'Hermetic aluminum single-serve espresso capsule for capsule coffee machines.',
+    descriptionRu: 'Герметичная алюминиевая капсула с молотым эспрессо для капсульной кофемашины.',
+    effects: {},
+    weight: 0.006,
+    volume: 0.010,
+    usable: true
+  },
+  coffee_stick_single: {
+    itemId: 'coffee_stick_single',
+    name: 'Instant Coffee 3-in-1 Stick (18g)',
+    nameRu: 'Стик кофе «3 в 1» (18 г)',
+    category: 'food',
+    maxStack: 30,
+    icon: '',
+    description: 'Portable foil stick containing instant coffee, creamer, and sugar.',
+    descriptionRu: 'Порционный фольгированный стик растворимого кофе со сливками и сахаром. Залейте кипятком.',
+    effects: {},
+    weight: 0.018,
+    volume: 0.012,
+    usable: true
+  },
+  coffee_sachet_single: {
+    itemId: 'coffee_sachet_single',
+    name: 'Freeze-Dried Coffee Sachet (2g)',
+    nameRu: 'Саше сублимированного кофе (2 г)',
+    category: 'food',
+    maxStack: 30,
+    icon: '',
+    description: 'Single-serve sachet of freeze-dried instant arabica coffee.',
+    descriptionRu: 'Порционное саше сублимированного кофе на одну чашку. Залейте горячей водой.',
+    effects: {},
+    weight: 0.002,
+    volume: 0.004,
+    usable: true
+  },
+
   // === FURNITURE (МЕБЕЛЬ ДЛЯ КВАРТИРЫ) ===
   furn_chair: {
     itemId: 'furn_chair',
@@ -6984,6 +7378,17 @@ const LEGACY_DISCRETE_CONTAINER_ALIASES: Record<string, { baseId: string; isOpen
   chocolate_pack_prism_open: { baseId: 'chocolate_pack_prism', isOpen: true },
   chocolate_pack_king_open: { baseId: 'chocolate_pack_king', isOpen: true },
   chocolate_pack_box_open: { baseId: 'chocolate_pack_box', isOpen: true },
+  tea_pack_flat_box_open: { baseId: 'tea_pack_flat_box', isOpen: true },
+  tea_pack_tall_box_open: { baseId: 'tea_pack_tall_box', isOpen: true },
+  tea_pack_pyramid_box_open: { baseId: 'tea_pack_pyramid_box', isOpen: true },
+  tea_pack_tin_caddy_open: { baseId: 'tea_pack_tin_caddy', isOpen: true },
+  tea_pack_foil_pouch_open: { baseId: 'tea_pack_foil_pouch', isOpen: true },
+  coffee_pack_valve_bag_open: { baseId: 'coffee_pack_valve_bag', isOpen: true },
+  coffee_pack_jar_glass_open: { baseId: 'coffee_pack_jar_glass', isOpen: true },
+  coffee_pack_tin_can_open: { baseId: 'coffee_pack_tin_can', isOpen: true },
+  coffee_pack_drip_box_open: { baseId: 'coffee_pack_drip_box', isOpen: true },
+  coffee_pack_capsule_sleeve_open: { baseId: 'coffee_pack_capsule_sleeve', isOpen: true },
+  coffee_pack_stick_box_open: { baseId: 'coffee_pack_stick_box', isOpen: true },
   vacuum_pack_mini_torn: { baseId: 'vacuum_pack_mini', isOpen: true },
   vacuum_pack_small_torn: { baseId: 'vacuum_pack_small', isOpen: true },
   vacuum_pack_medium_torn: { baseId: 'vacuum_pack_medium', isOpen: true },
@@ -8378,6 +8783,17 @@ function inferPackageMaterialRu(item: InventoryItem): string | undefined {
   if (item.itemId === 'chocolate_pack_prism') return 'Картон и золочёная фольга';
   if (item.itemId === 'chocolate_pack_king') return 'Плотный крафт-картон и фольга';
   if (item.itemId === 'chocolate_pack_box') return 'Дизайнерский картон с золотым коррексом';
+  if (item.itemId === 'tea_pack_tin_caddy' || item.itemId === 'coffee_pack_tin_can') return 'Пищевая жесть с герметичной крышкой';
+  if (item.itemId === 'coffee_pack_jar_glass') return 'Толстое стекло с винтовой крышкой';
+  if (item.itemId === 'tea_pack_foil_pouch' || item.itemId === 'coffee_pack_valve_bag') return 'Барьерная фольгированная плёнка';
+  if (
+    item.itemId === 'tea_pack_flat_box' ||
+    item.itemId === 'tea_pack_tall_box' ||
+    item.itemId === 'tea_pack_pyramid_box' ||
+    item.itemId === 'coffee_pack_drip_box' ||
+    item.itemId === 'coffee_pack_capsule_sleeve' ||
+    item.itemId === 'coffee_pack_stick_box'
+  ) return 'Плотный пищевой картон';
   if (item.itemId === 'pelmeni_pack_box' || item.itemId === 'egg_carton_10') return 'Картон';
   if (item.itemId.startsWith('paper_packaging')) return 'Вощёный пергамент';
   if (
@@ -9716,6 +10132,8 @@ export function isPackageContainerItem(item: InventoryItem): boolean {
     id.startsWith('paper_packaging') ||
     id.startsWith('candy_pouch') ||
     id.startsWith('chocolate_pack') ||
+    id.startsWith('tea_pack_') ||
+    id.startsWith('coffee_pack_') ||
     id.startsWith('pelmeni_pack') ||
     id.startsWith('egg_carton') ||
     id.startsWith('blister_pack') ||
@@ -10485,7 +10903,7 @@ export function unpackSingleUseContainer(
   const isCurrentlySealed = !container.isOpen && Boolean(
     container.singleUseContainer ??
     def?.singleUseContainer ??
-    ((container.itemId.startsWith('paper_packaging') || container.itemId.startsWith('candy_pouch') || container.itemId.startsWith('chocolate_pack')) && !container.itemId.includes('_open'))
+    ((container.itemId.startsWith('paper_packaging') || container.itemId.startsWith('candy_pouch') || container.itemId.startsWith('chocolate_pack') || container.itemId.startsWith('tea_pack_') || container.itemId.startsWith('coffee_pack_')) && !container.itemId.includes('_open'))
   );
 
   // Piece-by-piece consumption/extraction for multi-piece blisters, snack bags, takeout boxes, and egg cartons
@@ -10496,7 +10914,14 @@ export function unpackSingleUseContainer(
         sample.itemId === 'egg_chicken_single' ||
         sample.itemId === 'egg_quail_single' ||
         sample.itemId === 'pelmen' ||
-        sample.itemId === 'chocolate';
+        sample.itemId === 'chocolate' ||
+        sample.itemId === 'tea_bag_single' ||
+        sample.itemId === 'tea_pyramid_single' ||
+        sample.itemId === 'tea_puerh_mini' ||
+        sample.itemId === 'coffee_drip_single' ||
+        sample.itemId === 'coffee_capsule_single' ||
+        sample.itemId === 'coffee_stick_single' ||
+        sample.itemId === 'coffee_sachet_single';
       const sampleDef = ITEM_CATALOG[sample.itemId];
       const isDirectPiece =
         !isExtractablePiece &&
@@ -13206,7 +13631,7 @@ export function useItemOnPlayer(
     Boolean(
       item.singleUseContainer ??
       ITEM_CATALOG[item.itemId]?.singleUseContainer ??
-      ((item.itemId.startsWith('paper_packaging') || item.itemId.startsWith('candy_pouch') || item.itemId.startsWith('chocolate_pack')) && !item.itemId.includes('_open'))
+      ((item.itemId.startsWith('paper_packaging') || item.itemId.startsWith('candy_pouch') || item.itemId.startsWith('chocolate_pack') || item.itemId.startsWith('tea_pack_') || item.itemId.startsWith('coffee_pack_')) && !item.itemId.includes('_open'))
     );
   if (isUnopenedPackage) {
     return unpackSingleUseContainer(player, item, world, undefined, targetInjuryId);
@@ -13349,6 +13774,24 @@ export function useItemOnPlayer(
     sound.playUseItem();
     addPlayerNotification(player, `Электрочайник с подсветкой. Налейте воды или поставьте на кухонный стол.`, 'info');
     return { success: true, message: 'Электрочайник проверен' };
+  }
+
+  // Single-serve dry tea & coffee portions (do not eat dry!)
+  if (
+    item.itemId === 'tea_bag_single' ||
+    item.itemId === 'tea_pyramid_single' ||
+    item.itemId === 'tea_puerh_mini' ||
+    item.itemId === 'coffee_drip_single' ||
+    item.itemId === 'coffee_capsule_single' ||
+    item.itemId === 'coffee_stick_single' ||
+    item.itemId === 'coffee_sachet_single'
+  ) {
+    sound.playUseItem();
+    const tip = item.itemId === 'coffee_capsule_single'
+      ? 'Используйте капсулу в капсульной кофемашине.'
+      : 'Для заваривания положите в кружку или чайник с горячей водой.';
+    addPlayerNotification(player, `${item.nameRu}. ${tip}`, 'info');
+    return { success: true, message: tip };
   }
 
   // Apartment key usage (Lock/Unlock apartment door or inspect key code)
@@ -14531,7 +14974,7 @@ export function useHandItemOnPlayer(
     Boolean(
       item.singleUseContainer ??
       ITEM_CATALOG[item.itemId]?.singleUseContainer ??
-      ((item.itemId.startsWith('paper_packaging') || item.itemId.startsWith('candy_pouch') || item.itemId.startsWith('chocolate_pack')) && !item.itemId.includes('_open'))
+      ((item.itemId.startsWith('paper_packaging') || item.itemId.startsWith('candy_pouch') || item.itemId.startsWith('chocolate_pack') || item.itemId.startsWith('tea_pack_') || item.itemId.startsWith('coffee_pack_')) && !item.itemId.includes('_open'))
     );
   if (isUnopenedHandPackage) {
     return unpackSingleUseContainer(player, item, world, undefined, targetInjuryId);
@@ -14625,6 +15068,24 @@ export function useHandItemOnPlayer(
     sound.playUseItem();
     addPlayerNotification(player, `Электрочайник включён: внутри вспыхнула синяя диодная подсветка.`, 'heal');
     return { success: true, message: 'Включён чайник' };
+  }
+
+  // Single-serve dry tea & coffee portions held in hand (do not eat dry!)
+  if (
+    item.itemId === 'tea_bag_single' ||
+    item.itemId === 'tea_pyramid_single' ||
+    item.itemId === 'tea_puerh_mini' ||
+    item.itemId === 'coffee_drip_single' ||
+    item.itemId === 'coffee_capsule_single' ||
+    item.itemId === 'coffee_stick_single' ||
+    item.itemId === 'coffee_sachet_single'
+  ) {
+    sound.playUseItem();
+    const tip = item.itemId === 'coffee_capsule_single'
+      ? 'Используйте капсулу в капсульной кофемашине.'
+      : 'Для заваривания положите в кружку или чайник с горячей водой.';
+    addPlayerNotification(player, `${item.nameRu}. ${tip}`, 'info');
+    return { success: true, message: tip };
   }
 
   // Furniture item placement from hand (activated with E)

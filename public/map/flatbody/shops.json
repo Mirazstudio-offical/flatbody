@@ -1087,6 +1087,224 @@
         "packagingSize": "small",
         "materialFinish": "matte",
         "closureType": "tuck_flap"
+      },
+      {
+        "id": "gas_iced_tea_lemon_05",
+        "itemId": "bottle_plastic_500",
+        "nameRu": "Холодный чёрный чай «Лимон» (ПЭТ 0.5L)",
+        "price": 55,
+        "description": "Освежающий прохладный чёрный чай с натуральным лимонным соком.",
+        "category": "food",
+        "effectText": "0.5л · +45% Жажда",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_tea_lemon_05",
+        "labelColor": "#eab308",
+        "labelAccentColor": "#78350f",
+        "labelText": "ICE ЛЕМОН",
+        "capColor": "#eab308",
+        "packagingSize": "medium",
+        "packagingShape": "pet_bottle",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 500,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Холодный чай Лимон",
+            "customColor": "#b45309",
+            "customEffects": {
+              "thirst": 40,
+              "energy": 12,
+              "sleepiness": -5
+            }
+          }
+        }
+      },
+      {
+        "id": "gas_iced_tea_peach_05",
+        "itemId": "bottle_plastic_500",
+        "nameRu": "Холодный зелёный чай «Персик» (ПЭТ 0.5L)",
+        "price": 55,
+        "description": "Мягкий охлаждённый зелёный чай со сладким персиковым соком.",
+        "category": "food",
+        "effectText": "0.5л · +45% Жажда",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_tea_peach_05",
+        "labelColor": "#f97316",
+        "labelAccentColor": "#fef08a",
+        "labelText": "ICE ПЕРСИК",
+        "capColor": "#f97316",
+        "packagingSize": "medium",
+        "packagingShape": "pet_bottle",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 500,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Холодный чай Персик",
+            "customColor": "#ea580c",
+            "customEffects": {
+              "thirst": 40,
+              "energy": 12,
+              "sleepiness": -5
+            }
+          }
+        }
+      },
+      {
+        "id": "gas_coffee_drip_ethiopia_6",
+        "itemId": "coffee_pack_drip_box",
+        "nameRu": "Дрип-кофе «Эфиопия Цитрус» (коробка 6 дрипов, 60г)",
+        "price": 280,
+        "description": "Свежемолотая арабика в фильтр-пакетах с «ушками» на кружку: яркие цитрусовые ноты.",
+        "category": "food",
+        "effectText": "6 дрипов · Фильтр на кружку",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_drip_ethiopia_6",
+        "labelColor": "#1e3a5f",
+        "labelAccentColor": "#fb923c",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "DRIP 6",
+        "packagingSize": "small",
+        "packagingShape": "coffee_drip_box",
+        "materialFinish": "kraft",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_drip_single",
+            "count": 6
+          }
+        ]
+      },
+      {
+        "id": "gas_coffee_stick_strong_10",
+        "itemId": "coffee_pack_stick_box",
+        "nameRu": "Кофе «3 в 1» Крепкий (коробка 10 стиков, 180г)",
+        "price": 155,
+        "description": "Увеличенная порция кофе в каждом стике для быстрого утреннего пробуждения.",
+        "category": "food",
+        "effectText": "10 стиков · Крепкий",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_stick_strong_10",
+        "labelColor": "#1c1917",
+        "labelAccentColor": "#ef4444",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "STRONG",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_stick_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_stick_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "gas_coffee_stick_latte_1",
+        "itemId": "coffee_stick_single",
+        "nameRu": "Кофе «3 в 1» Сливочный латте (1 стик, 18г)",
+        "price": 22,
+        "description": "Порционный фольгированный стик на одну кружку в дорогу или на работу.",
+        "category": "food",
+        "effectText": "18г · 1 порция",
+        "labelColor": "#b45309"
+      },
+      {
+        "id": "gas_cold_brew_glass_250",
+        "itemId": "bottle_glass_medium",
+        "nameRu": "Холодный кофе Колд Брю чёрный (стекло 0.25L)",
+        "price": 135,
+        "description": "Настоян холодным способом 16 часов — мягкая кислинка, шоколадный тон и мощный кофеин.",
+        "category": "food",
+        "effectText": "0.25л · +40% Бодрость",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_cold_brew_glass_250",
+        "labelColor": "#18181b",
+        "labelAccentColor": "#d97706",
+        "labelText": "COLD BR",
+        "capColor": "#18181b",
+        "packagingSize": "small",
+        "packagingShape": "glass_bottle",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 250,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Колд Брю чёрный",
+            "customColor": "#292524",
+            "customEffects": {
+              "thirst": 22,
+              "energy": 42,
+              "sleepiness": -25
+            }
+          }
+        }
+      },
+      {
+        "id": "gas_iced_latte_can_250",
+        "itemId": "can_metal_small",
+        "nameRu": "Айс-Латте ванильный (банка 0.25L)",
+        "price": 98,
+        "description": "Охлаждённый сливочный кофе с натуральным молоком и ароматом ванили в банке.",
+        "category": "food",
+        "effectText": "0.25л · Сливочный",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_latte_can_250",
+        "labelColor": "#d97706",
+        "labelAccentColor": "#fffbeb",
+        "labelText": "LATTE",
+        "packagingSize": "small",
+        "packagingShape": "alu_can",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 250,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Айс-Латте ванильный",
+            "customColor": "#a16207",
+            "customEffects": {
+              "thirst": 32,
+              "energy": 28,
+              "sleepiness": -25
+            }
+          }
+        }
+      },
+      {
+        "id": "gas_iced_capp_tetra_250",
+        "itemId": "tetra_pack_250",
+        "nameRu": "Айс-Капучино «Солёная карамель» (тетрапак 0.25L)",
+        "price": 89,
+        "description": "Удобный картон с трубочкой: холодный эспрессо, молоко и нотка солёной карамели.",
+        "category": "food",
+        "effectText": "0.25л · С трубочкой",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_capp_tetra_250",
+        "labelColor": "#b45309",
+        "labelAccentColor": "#fde68a",
+        "labelText": "ICE CAP",
+        "packagingSize": "small",
+        "packagingShape": "tetra_carton",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 250,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Айс-Капучино солёная карамель",
+            "customColor": "#92400e",
+            "customEffects": {
+              "thirst": 34,
+              "energy": 26,
+              "sleepiness": -25
+            }
+          }
+        }
       }
     ],
     "supermarket": [
@@ -7767,6 +7985,2750 @@
         "description": "Фигурный флакон 1.0л с колпачком-дозатором: мягкий перламутровый лавандовый гель с ланолином для деликатных тканей.",
         "category": "auto",
         "effectText": "1000 мл · Бальзам-гель"
+      },
+      {
+        "id": "sup_tea_ceylon_tin_100",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Чай чёрный Цейлонский крупнолистовой (жестяная банка, 100г)",
+        "price": 290,
+        "description": "Отборный высокогорный лист OP1 с острова Шри-Ланка в герметичной золотой шкатулке.",
+        "category": "food",
+        "effectText": "100г · Листовой · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_ceylon_tin_100",
+        "labelColor": "#7f1d1d",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "CEYLON",
+        "capColor": "#eab308",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Цейлонский чёрный крупнолистовой OP1",
+            "ingredients": "100% чёрный крупнолистовой чай (Шри-Ланка)",
+            "customColor": "#3f2210",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_ceylon_pouch_100",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Чай чёрный Цейлонский среднелистовой (пачка-фольга, 100г)",
+        "price": 145,
+        "description": "Крепкий настой с медово-солодовыми нотами в барьерном фольгированном пакете.",
+        "category": "food",
+        "effectText": "100г · Среднелистовой",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_ceylon_pouch_100",
+        "labelColor": "#991b1b",
+        "labelAccentColor": "#fde047",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ЦЕЙЛОН",
+        "packagingSize": "small",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "foil",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Цейлонский чёрный среднелистовой",
+            "ingredients": "Чёрный цейлонский байховый чай",
+            "customColor": "#451a03",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_assam_ctc_250",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Чай индийский Ассам CTC гранулированный (пакет 250г)",
+        "price": 235,
+        "description": "Насыщенный крепкий гранулированный чай из долины Ассам — идеален с молоком.",
+        "category": "food",
+        "effectText": "250г · Гранулированный CTC",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_assam_ctc_250",
+        "labelColor": "#7c2d12",
+        "labelAccentColor": "#f59e0b",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "АССАМ",
+        "packagingSize": "medium",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "foil",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 250,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Индийский Ассам CTC",
+            "ingredients": "Чёрный гранулированный чай (Индия)",
+            "customColor": "#3b1d0c",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_darjeeling_100",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Чай Дарджилинг первого сбора (крафт дой-пак, 100г)",
+        "price": 360,
+        "description": "Высокогорное «шампанское среди чаёв» с цветочным ароматом и мускатным послевкусием.",
+        "category": "food",
+        "effectText": "100г · Премиум 1-й сбор",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_darjeeling_100",
+        "labelColor": "#1e3a5f",
+        "labelAccentColor": "#fcd34d",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "DARJ",
+        "packagingSize": "small",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "kraft",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Дарджилинг First Flush",
+            "ingredients": "Чёрный высокогорный чай Дарджилинг",
+            "customColor": "#713f12",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_kenya_500",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Чай кенийский крепкий гранулированный (большой пакет, 500г)",
+        "price": 420,
+        "description": "Экономичная большая пачка бодрящего африканского чая яркого янтарного цвета.",
+        "category": "food",
+        "effectText": "500г · Эконом XXL",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_kenya_500",
+        "labelColor": "#b45309",
+        "labelAccentColor": "#fef08a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "КЕНИЯ",
+        "packagingSize": "king",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "foil",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 500,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Кенийский крепкий CTC",
+            "ingredients": "Чёрный гранулированный чай (Кения)",
+            "customColor": "#431407",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_earlgrey_25",
+        "itemId": "tea_pack_flat_box",
+        "nameRu": "Чай Эрл Грей с бергамотом (25 пакетиков, 50г)",
+        "price": 115,
+        "description": "Классическая плоская пачка: 25 пакетиков чёрного чая с ярким маслом бергамота.",
+        "category": "food",
+        "effectText": "25 пак. · Бергамот",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_earlgrey_25",
+        "labelColor": "#1e3a8a",
+        "labelAccentColor": "#facc15",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ЭРЛ ГР",
+        "packagingSize": "small",
+        "packagingShape": "tea_flat_box",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_bag_single",
+            "count": 25
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_earlgrey_100",
+        "itemId": "tea_pack_tall_box",
+        "nameRu": "Чай Эрл Грей с бергамотом (семейная коробка 100 пак., 200г)",
+        "price": 380,
+        "description": "Высокая семейная коробка с запасом на целый месяц: чёрный чай и цитрусовый бергамот.",
+        "category": "food",
+        "effectText": "100 пак. · Семейная",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_earlgrey_100",
+        "labelColor": "#172554",
+        "labelAccentColor": "#eab308",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "GREY 100",
+        "packagingSize": "large",
+        "packagingShape": "tea_tall_box",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_bag_single",
+            "count": 100
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_earlgrey_blue_tin",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Чай Эрл Грей «Голубой цветок» (жестяная шкатулка, 120г)",
+        "price": 350,
+        "description": "Купаж цейлонского листа, бергамота и лепестков синего василька в подарочной банке.",
+        "category": "food",
+        "effectText": "120г · С васильком · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_earlgrey_blue_tin",
+        "labelColor": "#1d4ed8",
+        "labelAccentColor": "#e2e8f0",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "BERGAM",
+        "capColor": "#cbd5e1",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 120,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Эрл Грей с лепестками василька",
+            "ingredients": "Чёрный чай, масло бергамота, лепестки василька",
+            "customColor": "#1e293b",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_english_breakfast_pyr",
+        "itemId": "tea_pack_pyramid_box",
+        "nameRu": "Чай «Английский завтрак» (20 пирамидок, 36г)",
+        "price": 155,
+        "description": "Купаж Ассама, Цейлона и Кении в объёмных пирамидках для быстрого утреннего заряда.",
+        "category": "food",
+        "effectText": "20 пирамидок · Бодрящий",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_english_breakfast_pyr",
+        "labelColor": "#7f1d1d",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "BREAKF",
+        "packagingSize": "medium",
+        "packagingShape": "tea_pyramid_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_pyramid_single",
+            "count": 20
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_thyme_lemon_25",
+        "itemId": "tea_pack_flat_box",
+        "nameRu": "Чай чёрный с чабрецом и лимоном (25 пакетиков, 50г)",
+        "price": 120,
+        "description": "Душистый купаж с горным чабрецом и цедрой лимона — согревает в непогоду.",
+        "category": "food",
+        "effectText": "25 пак. · Чабрец и лимон",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_thyme_lemon_25",
+        "labelColor": "#365314",
+        "labelAccentColor": "#fde047",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ЧАБРЕЦ",
+        "packagingSize": "small",
+        "packagingShape": "tea_flat_box",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_bag_single",
+            "count": 25
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_raspberry_mint_pyr",
+        "itemId": "tea_pack_pyramid_box",
+        "nameRu": "Чай чёрный с малиной и мятой (20 пирамидок, 40г)",
+        "price": 165,
+        "description": "Яркий листовой чай в прозрачных пирамидках с кусочками спелой малины и листочками мяты.",
+        "category": "food",
+        "effectText": "20 пирамидок · Малина",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_raspberry_mint_pyr",
+        "labelColor": "#9d174d",
+        "labelAccentColor": "#86efac",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "МАЛИНА",
+        "packagingSize": "medium",
+        "packagingShape": "tea_pyramid_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_pyramid_single",
+            "count": 20
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_peach_passion_pyr",
+        "itemId": "tea_pack_pyramid_box",
+        "nameRu": "Чай чёрный «Персик и маракуйя» (20 пирамидок, 40г)",
+        "price": 165,
+        "description": "Тропический фруктовый букет на основе индийского чёрного чая в пирамидках.",
+        "category": "food",
+        "effectText": "20 пирамидок · Тропик",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_peach_passion_pyr",
+        "labelColor": "#c2410c",
+        "labelAccentColor": "#fde047",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ПЕРСИК",
+        "packagingSize": "medium",
+        "packagingShape": "tea_pyramid_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_pyramid_single",
+            "count": 20
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_masala_150",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Чай Масала с кардамоном, имбирём и корицей (пакет, 150г)",
+        "price": 265,
+        "description": "Пряная индийская смесь чёрного чая с дроблёным кардамоном, гвоздикой, перцем и корицей.",
+        "category": "food",
+        "effectText": "150г · Пряный согревающий",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_masala_150",
+        "labelColor": "#9a3412",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "MASALA",
+        "packagingSize": "medium",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "foil",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 150,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Индийский чай Масала",
+            "ingredients": "Чёрный чай, кардамон, имбирь, корица, гвоздика, перец",
+            "customColor": "#78350f",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_lapsang_100",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Чай Лапсанг Сушонг копчёный (жестяная банка, 100г)",
+        "price": 410,
+        "description": "Редкий китайский чай с глубоким ароматом соснового костра, чернослива и карамели.",
+        "category": "food",
+        "effectText": "100г · Копчёный · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_lapsang_100",
+        "labelColor": "#44403c",
+        "labelAccentColor": "#ea580c",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "SMOKE",
+        "capColor": "#78350f",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Лапсанг Сушонг (Чжэн Шань Сяо Чжун)",
+            "ingredients": "Копчёный чёрный чай на сосновых дровах",
+            "customColor": "#292524",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_russian_caravan_tin",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Чай «Русский караван» купаж (подарочная банка, 150г)",
+        "price": 390,
+        "description": "Классический караванный купаж улуна, кимуна и лёгкой копчёной ноты в жестяной шкатулке.",
+        "category": "food",
+        "effectText": "150г · Подарочный · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_russian_caravan_tin",
+        "labelColor": "#7c2d12",
+        "labelAccentColor": "#fde68a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "КАРАВ",
+        "capColor": "#ca8a04",
+        "packagingSize": "large",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 150,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Русский караван",
+            "ingredients": "Чёрный кимун, тёмный улун, лапсанг сушонг",
+            "customColor": "#3b1d0c",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_sencha_100",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Чай зелёный японский Сенча (фольгированный пакет, 100г)",
+        "price": 260,
+        "description": "Нежные плоские иглы пропаренного японского чая со свежим травянистым вкусом.",
+        "category": "food",
+        "effectText": "100г · Сенча · Листовой",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_sencha_100",
+        "labelColor": "#15803d",
+        "labelAccentColor": "#d9f99d",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "SENCHA",
+        "packagingSize": "small",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "foil",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Зелёный чай Сенча",
+            "ingredients": "100% зелёный японский чай Сенча",
+            "customColor": "#3f6212",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_jasmine_pearl_tin",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Чай зелёный с жасмином «Жемчужина дракона» (банка, 100г)",
+        "price": 440,
+        "description": "Скрученные вручную жемчужины молодых почек, ароматизированные свежими цветами жасмина.",
+        "category": "food",
+        "effectText": "100г · Жасмин · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_jasmine_pearl_tin",
+        "labelColor": "#065f46",
+        "labelAccentColor": "#fef9c3",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ЖАСМИН",
+        "capColor": "#facc15",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Моли Лун Чжу (Жасминовая жемчужина)",
+            "ingredients": "Зелёный чай, цветы жасмина",
+            "customColor": "#4d7c0f",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_gunpowder_250",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Чай зелёный Ганпаудер (крафт-пакет, 250г)",
+        "price": 245,
+        "description": "Туго скрученные шарики «Порох» с яркой терпкостью — великолепен для марокканского чая с мятой.",
+        "category": "food",
+        "effectText": "250г · Крупнолистовой",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_gunpowder_250",
+        "labelColor": "#14532d",
+        "labelAccentColor": "#a3e635",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "GUNP",
+        "packagingSize": "medium",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "kraft",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 250,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Зелёный Ганпаудер",
+            "ingredients": "Китайский зелёный скрученный чай",
+            "customColor": "#365314",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_green_melissa_25",
+        "itemId": "tea_pack_flat_box",
+        "nameRu": "Чай зелёный с мелиссой и лимоном (25 пакетиков, 50г)",
+        "price": 110,
+        "description": "Мягкий расслабляющий зелёный чай с освежающей мелиссой и цедрой лимона.",
+        "category": "food",
+        "effectText": "25 пак. · Релакс",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_green_melissa_25",
+        "labelColor": "#16a34a",
+        "labelAccentColor": "#fef08a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "МЕЛИС",
+        "packagingSize": "small",
+        "packagingShape": "tea_flat_box",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_bag_single",
+            "count": 25
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_green_mint_100",
+        "itemId": "tea_pack_tall_box",
+        "nameRu": "Чай зелёный с мятой и жасмином (коробка 100 пак., 180г)",
+        "price": 365,
+        "description": "Большая семейная коробка зелёного чая с нежным жасмином и прохладной мятой.",
+        "category": "food",
+        "effectText": "100 пак. · Семейная",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_green_mint_100",
+        "labelColor": "#047857",
+        "labelAccentColor": "#a7f3d0",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ЗЕЛ 100",
+        "packagingSize": "large",
+        "packagingShape": "tea_tall_box",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_bag_single",
+            "count": 100
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_green_kiwi_pyr",
+        "itemId": "tea_pack_pyramid_box",
+        "nameRu": "Чай зелёный с клубникой и киви (20 пирамидок, 40г)",
+        "price": 160,
+        "description": "Свежий зелёный чай в пирамидках с яркими фруктовыми кусочками клубники и киви.",
+        "category": "food",
+        "effectText": "20 пирамидок · Фруктовый",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_green_kiwi_pyr",
+        "labelColor": "#65a30d",
+        "labelAccentColor": "#fb7185",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "КИВИ",
+        "packagingSize": "medium",
+        "packagingShape": "tea_pyramid_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_pyramid_single",
+            "count": 20
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_milk_oolong_100",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Молочный Улун Най Сян (фольгированный пакет, 100г)",
+        "price": 295,
+        "description": "Тайваньский полуферментированный улун со сливочно-карамельным ароматом и сладким финишем.",
+        "category": "food",
+        "effectText": "100г · Улун · Сливочный",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_milk_oolong_100",
+        "labelColor": "#0d9488",
+        "labelAccentColor": "#fef3c7",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "УЛУН",
+        "packagingSize": "small",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "foil",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Молочный Улун (Най Сян Цзинь Сюань)",
+            "ingredients": "Полуферментированный чай улун с молочным ароматом",
+            "customColor": "#4d7c0f",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_tieguanyin_tin",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Чай Те Гуань Инь бирюзовый улун (жестяная банка, 125г)",
+        "price": 490,
+        "description": "Легендарный китайский улун «Железная Бодхисаттва» с нотами орхидеи и мёда.",
+        "category": "food",
+        "effectText": "125г · Улун · Премиум",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_tieguanyin_tin",
+        "labelColor": "#0f766e",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ТГИ",
+        "capColor": "#eab308",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 125,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Те Гуань Инь",
+            "ingredients": "Светлый бирюзовый улун (Фуцзянь)",
+            "customColor": "#3f6212",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_dahongpao_tin",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Чай Да Хун Пао утёсный улун (жестяная шкатулка, 100г)",
+        "price": 580,
+        "description": "«Большой Красный Халат» из гор Уишань с богатым древесно-ореховым вкусом и жаром угля.",
+        "category": "food",
+        "effectText": "100г · Тёмный улун",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_dahongpao_tin",
+        "labelColor": "#881337",
+        "labelAccentColor": "#facc15",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ДХП",
+        "capColor": "#b45309",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Да Хун Пао (Большой Красный Халат)",
+            "ingredients": "Тёмный сильноферментированный утёсный улун",
+            "customColor": "#451a03",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_white_baimudan_50",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Белый чай Бай Му Дань «Белый пион» (банка, 50г)",
+        "price": 470,
+        "description": "Деликатные пушистые почки и верхние листья солнечной сушки с нежным цветочным вкусом.",
+        "category": "food",
+        "effectText": "50г · Белый чай · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_white_baimudan_50",
+        "labelColor": "#e2e8f0",
+        "labelAccentColor": "#94a3b8",
+        "labelPaperColor": "#ffffff",
+        "labelText": "БЕЛЫЙ",
+        "capColor": "#cbd5e1",
+        "packagingSize": "small",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 50,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Бай Му Дань (Белый пион)",
+            "ingredients": "100% белый чай минимальной обработки",
+            "customColor": "#a3a380",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_shu_puerh_mini_12",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Шу Пуэр выдержанный (шкатулка 12 мини-точа, 84г)",
+        "price": 420,
+        "description": "Плотный землисто-ореховый выдержанный пуэр в порционных золотых гнёздах по 7г.",
+        "category": "food",
+        "effectText": "12 мини-точа · Мощный тонус",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_shu_puerh_mini_12",
+        "labelColor": "#451a03",
+        "labelAccentColor": "#f59e0b",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ШУ ПУЭР",
+        "capColor": "#d97706",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "contents": [
+          {
+            "itemId": "tea_puerh_mini",
+            "count": 12
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_sheng_puerh_mini_8",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Шэн Пуэр горный (пакет 8 мини-точа, 56г)",
+        "price": 330,
+        "description": "Свежий зелёный пуэр с фруктово-травяным характером и лёгкой терпкостью сухофруктов.",
+        "category": "food",
+        "effectText": "8 мини-точа · Юньнань",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_sheng_puerh_mini_8",
+        "labelColor": "#3f6212",
+        "labelAccentColor": "#facc15",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ШЭН",
+        "packagingSize": "small",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "kraft",
+        "closureType": "zip_lock",
+        "contents": [
+          {
+            "itemId": "tea_puerh_mini",
+            "count": 8
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_matcha_uji_tin_30",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Японский чай Матча Удзи церемониальный (баночка, 30г)",
+        "price": 690,
+        "description": "Изумрудная каменная пудра из затенённых листьев тенча первого урожая из Киото.",
+        "category": "food",
+        "effectText": "30г · Пудра · Премиум",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_matcha_uji_tin_30",
+        "labelColor": "#166534",
+        "labelAccentColor": "#bef264",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "MATCHA",
+        "capColor": "#1e293b",
+        "packagingSize": "mini",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 30,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Матча Удзи церемониальная",
+            "ingredients": "100% перетёртый зелёный чай тенча",
+            "customColor": "#65a30d",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_matcha_latte_sticks",
+        "itemId": "tea_pack_flat_box",
+        "nameRu": "Матча Латте на кокосовом молоке (10 порций, 180г)",
+        "price": 320,
+        "description": "Сбалансированный напиток из японского зелёного чая матча и нежного кокосового крема.",
+        "category": "food",
+        "effectText": "10 порций · Сливочный",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_matcha_latte_sticks",
+        "labelColor": "#4d7c0f",
+        "labelAccentColor": "#fef9c3",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "LATTE",
+        "packagingSize": "medium",
+        "packagingShape": "tea_flat_box",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_bag_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_karkade_150",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Каркаде суданская роза лепестки (пакет, 150г)",
+        "price": 155,
+        "description": "Крупные рубиновые лепестки гибискуса с освежающей кислинкой — хорош горячим и со льдом.",
+        "category": "food",
+        "effectText": "150г · Гибискус · Без кофеина",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_karkade_150",
+        "labelColor": "#be123c",
+        "labelAccentColor": "#fecdd3",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "КАРКАД",
+        "packagingSize": "medium",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "foil",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 150,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Каркаде (лепестки гибискуса)",
+            "ingredients": "100% сушёные цветки суданской розы",
+            "customColor": "#9f1239",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_chamomile_linden_20",
+        "itemId": "tea_pack_flat_box",
+        "nameRu": "Травяной чай «Ромашка и липовый цвет» (20 пак., 30г)",
+        "price": 98,
+        "description": "Успокаивающий вечерний сбор цветков аптечной ромашки и душистой липы без кофеина.",
+        "category": "food",
+        "effectText": "20 пак. · Успокаивающий",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_chamomile_linden_20",
+        "labelColor": "#ca8a04",
+        "labelAccentColor": "#fef9c3",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "РОМАШК",
+        "packagingSize": "small",
+        "packagingShape": "tea_flat_box",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_bag_single",
+            "count": 20
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_mint_thyme_50",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Травяной сбор «Мята перечная и чабрец» (крафт-пакет, 50г)",
+        "price": 125,
+        "description": "Свежие сушёные листья садовой мяты и дикого чабреца для ароматного вечернего чаепития.",
+        "category": "food",
+        "effectText": "50г · Травы · Без кофеина",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_mint_thyme_50",
+        "labelColor": "#166534",
+        "labelAccentColor": "#bbf7d0",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "МЯТА",
+        "packagingSize": "mini",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "kraft",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 50,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Сбор мяты и чабреца",
+            "ingredients": "Листья мяты перечной, трава чабреца",
+            "customColor": "#15803d",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_ivan_chai_100",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Иван-чай ферментированный с брусникой (крафт-пакет, 100г)",
+        "price": 240,
+        "description": "Традиционный крупнолистовой кипрей с кисло-сладкими ягодами и листом брусники.",
+        "category": "food",
+        "effectText": "100г · Иван-чай · Витамины",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_ivan_chai_100",
+        "labelColor": "#581c87",
+        "labelAccentColor": "#f472b6",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ИВАН",
+        "packagingSize": "small",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "kraft",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Иван-чай (кипрей) с брусникой",
+            "ingredients": "Ферментированный лист кипрея, ягоды и лист брусники",
+            "customColor": "#3f2e1c",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_rooibos_vanilla_tin",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Ройбуш ванильный южноафриканский (жестяная банка, 100г)",
+        "price": 340,
+        "description": "Нежный сладковатый напиток без кофеина из иголочек ройбуша с натуральной ванилью.",
+        "category": "food",
+        "effectText": "100г · Ройбуш · Без кофеина",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_rooibos_vanilla_tin",
+        "labelColor": "#c2410c",
+        "labelAccentColor": "#fde68a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "РОЙБУШ",
+        "capColor": "#fbbf24",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Ройбуш Ваниль",
+            "ingredients": "Ройбуш красный, кусочки ванили",
+            "customColor": "#b45309",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_tea_seabuckthorn_pyr",
+        "itemId": "tea_pack_pyramid_box",
+        "nameRu": "Чай фруктовый «Облепиха, апельсин и имбирь» (20 пирамидок, 40г)",
+        "price": 175,
+        "description": "Витаминный согревающий сбор с ягодами облепихи, апельсиновой коркой и корнем имбиря.",
+        "category": "food",
+        "effectText": "20 пирамидок · Иммунитет",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_seabuckthorn_pyr",
+        "labelColor": "#ea580c",
+        "labelAccentColor": "#fef08a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ОБЛЕП",
+        "packagingSize": "medium",
+        "packagingShape": "tea_pyramid_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_pyramid_single",
+            "count": 20
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_wild_berries_25",
+        "itemId": "tea_pack_flat_box",
+        "nameRu": "Чай фруктовый «Лесные ягоды и гибискус» (25 пакетиков, 50г)",
+        "price": 118,
+        "description": "Яркий рубиновый настой с ароматом ежевики, малины, смородины и шиповника.",
+        "category": "food",
+        "effectText": "25 пак. · Ягодный",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_wild_berries_25",
+        "labelColor": "#881337",
+        "labelAccentColor": "#fda4af",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ЯГОДЫ",
+        "packagingSize": "small",
+        "packagingShape": "tea_flat_box",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_bag_single",
+            "count": 25
+          }
+        ]
+      },
+      {
+        "id": "sup_tea_assorted_60",
+        "itemId": "tea_pack_tall_box",
+        "nameRu": "Подарочное чайное ассорти 6 вкусов (коробка 60 пак., 110г)",
+        "price": 395,
+        "description": "Праздничная коробка с отборными чёрными, зелёными и фруктовыми сортами чая.",
+        "category": "food",
+        "effectText": "60 пак. · 6 вкусов · Подарок",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_assorted_60",
+        "labelColor": "#4c1d95",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "АССОРТИ",
+        "packagingSize": "large",
+        "packagingShape": "tea_tall_box",
+        "materialFinish": "foil",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_bag_single",
+            "count": 60
+          }
+        ]
+      },
+      {
+        "id": "sup_iced_tea_lemon_05",
+        "itemId": "bottle_plastic_500",
+        "nameRu": "Холодный чёрный чай «Лимон» (ПЭТ 0.5L)",
+        "price": 55,
+        "description": "Освежающий прохладный чёрный чай с натуральным лимонным соком.",
+        "category": "food",
+        "effectText": "0.5л · +45% Жажда",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_tea_lemon_05",
+        "labelColor": "#eab308",
+        "labelAccentColor": "#78350f",
+        "labelText": "ICE ЛЕМОН",
+        "capColor": "#eab308",
+        "packagingSize": "medium",
+        "packagingShape": "pet_bottle",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 500,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Холодный чай Лимон",
+            "customColor": "#b45309",
+            "customEffects": {
+              "thirst": 40,
+              "energy": 12,
+              "sleepiness": -5
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_iced_tea_peach_05",
+        "itemId": "bottle_plastic_500",
+        "nameRu": "Холодный зелёный чай «Персик» (ПЭТ 0.5L)",
+        "price": 55,
+        "description": "Мягкий охлаждённый зелёный чай со сладким персиковым соком.",
+        "category": "food",
+        "effectText": "0.5л · +45% Жажда",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_tea_peach_05",
+        "labelColor": "#f97316",
+        "labelAccentColor": "#fef08a",
+        "labelText": "ICE ПЕРСИК",
+        "capColor": "#f97316",
+        "packagingSize": "medium",
+        "packagingShape": "pet_bottle",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 500,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Холодный чай Персик",
+            "customColor": "#ea580c",
+            "customEffects": {
+              "thirst": 40,
+              "energy": 12,
+              "sleepiness": -5
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_iced_tea_jasmine_15",
+        "itemId": "bottle_plastic_1500",
+        "nameRu": "Холодный зелёный чай «Жасмин» (бутылка 1.5L)",
+        "price": 115,
+        "description": "Большая семейная бутылка освежающего зелёного чая с лёгким жасминовым ароматом.",
+        "category": "food",
+        "effectText": "1.5л · +80% Жажда",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_tea_jasmine_15",
+        "labelColor": "#16a34a",
+        "labelAccentColor": "#fef9c3",
+        "labelText": "ICE ЖАСМ",
+        "capColor": "#16a34a",
+        "packagingSize": "large",
+        "packagingShape": "pet_bottle",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 1500,
+          "maxMl": 1500,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Холодный чай Жасмин",
+            "customColor": "#65a30d",
+            "customEffects": {
+              "thirst": 40,
+              "energy": 12,
+              "sleepiness": -5
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_iced_tea_hibiscus_can",
+        "itemId": "can_metal_small",
+        "nameRu": "Холодный каркаде «Вишня и мята» (банка 0.33L)",
+        "price": 68,
+        "description": "Освежающий слабогазированный чайный напиток из каркаде с вишнёвым соком.",
+        "category": "food",
+        "effectText": "0.33л · Освежает",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_tea_hibiscus_can",
+        "labelColor": "#9f1239",
+        "labelAccentColor": "#86efac",
+        "labelText": "KARKADE",
+        "packagingSize": "medium",
+        "packagingShape": "alu_can",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 330,
+          "maxMl": 330,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Холодный каркаде Вишня-Мята",
+            "customColor": "#be123c",
+            "customEffects": {
+              "thirst": 40,
+              "energy": 12,
+              "sleepiness": -5
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_bean_brazil_250",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе в зёрнах «Бразилия Сантос» (пакет с клапаном, 250г)",
+        "price": 380,
+        "description": "100% арабика средней обжарки с бархатным вкусом жареного ореха, какао и карамели.",
+        "category": "food",
+        "effectText": "250г · В зёрнах · Арабика",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_bean_brazil_250",
+        "labelColor": "#14532d",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "BRAZIL",
+        "packagingSize": "small",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Арабика Бразилия Сантос (в зёрнах)",
+            "ingredients": "100% обжаренные зёрна арабики (Бразилия)",
+            "customColor": "#451a03",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_bean_ethiopia_250",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе в зёрнах «Эфиопия Иргачефф» (светлая обжарка, 250г)",
+        "price": 460,
+        "description": "Спешелти-арабика мытой обработки с яркими нотами бергамота, жасмина и персика.",
+        "category": "food",
+        "effectText": "250г · Спешелти · Светлая",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_bean_ethiopia_250",
+        "labelColor": "#0284c7",
+        "labelAccentColor": "#fde047",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ETHIOP",
+        "packagingSize": "small",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Арабика Эфиопия Иргачефф (в зёрнах)",
+            "ingredients": "100% обжаренные зёрна арабики (Эфиопия)",
+            "customColor": "#78350f",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_bean_colombia_500",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе в зёрнах «Колумбия Супремо» (пакет 500г)",
+        "price": 720,
+        "description": "Сбалансированная высокогорная арабика с оттенками красного яблока, мёда и молочного шоколада.",
+        "category": "food",
+        "effectText": "500г · В зёрнах · Средняя",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_bean_colombia_500",
+        "labelColor": "#b45309",
+        "labelAccentColor": "#fef08a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "COLOMB",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 500,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Арабика Колумбия Супремо (в зёрнах)",
+            "ingredients": "100% обжаренные зёрна арабики (Колумбия)",
+            "customColor": "#4b2c15",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_bean_crema_1000",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе в зёрнах «Эспрессо Крема Бленд» (большой пакет, 1 кг)",
+        "price": 1290,
+        "description": "Классический итальянский купаж для кофемашин с густой золотистой пенкой крема.",
+        "category": "food",
+        "effectText": "1 кг · В зёрнах · Тёмная",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_bean_crema_1000",
+        "labelColor": "#1c1917",
+        "labelAccentColor": "#d97706",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "CREMA 1KG",
+        "packagingSize": "king",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 1000,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Эспрессо Крема (в зёрнах)",
+            "ingredients": "Арабика 80%, робуста 20%",
+            "customColor": "#292524",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 42,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_bean_ristretto_1000",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе в зёрнах «Итальянский Ристретто 80/20» (1 кг)",
+        "price": 1180,
+        "description": "Плотный тёмный бленд с высокой крепостью, горчинкой какао и пряным послевкусием.",
+        "category": "food",
+        "effectText": "1 кг · Очень крепкий",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_bean_ristretto_1000",
+        "labelColor": "#7f1d1d",
+        "labelAccentColor": "#f59e0b",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "RISTR 1KG",
+        "packagingSize": "king",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 1000,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Итальянский Ристретто (в зёрнах)",
+            "ingredients": "Арабика 80%, индийская робуста 20%",
+            "customColor": "#1c1917",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 48,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_bean_guatemala_200",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе в зёрнах «Гватемала Антигуа» (крафт-пакет, 200г)",
+        "price": 410,
+        "description": "Вулканическая арабика с оттенками тёмного шоколада, цитрусов и дымной сладости.",
+        "category": "food",
+        "effectText": "200г · В зёрнах · Крафт",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_bean_guatemala_200",
+        "labelColor": "#78350f",
+        "labelAccentColor": "#fcd34d",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "GUATEM",
+        "packagingSize": "mini",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "kraft",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 200,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Арабика Гватемала Антигуа (в зёрнах)",
+            "ingredients": "100% обжаренные зёрна арабики (Гватемала)",
+            "customColor": "#3f2210",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_bean_decaf_250",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе в зёрнах без кофеина «Декаф» (пакет 250г)",
+        "price": 440,
+        "description": "Бережная водная декофеинизация сохраняет мягкий шоколадно-ореховый вкус без бессонницы.",
+        "category": "food",
+        "effectText": "250г · Без кофеина",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_bean_decaf_250",
+        "labelColor": "#0f766e",
+        "labelAccentColor": "#e2e8f0",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "DECAF",
+        "packagingSize": "small",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Арабика Декаф (в зёрнах)",
+            "ingredients": "100% декофеинизированная арабика",
+            "customColor": "#573620",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 5,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_ground_turkish_250",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе молотый для турки (ультратонкий помол, 250г)",
+        "price": 295,
+        "description": "Шелковистый ультратонкий помол для приготовления в джезве с плотной восточной пенкой.",
+        "category": "food",
+        "effectText": "250г · Для турки",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_ground_turkish_250",
+        "labelColor": "#92400e",
+        "labelAccentColor": "#fde68a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ТУРКА",
+        "packagingSize": "small",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Молотый для турки (ультратонкий)",
+            "ingredients": "100% молотая арабика тёмной обжарки",
+            "customColor": "#3b1d0c",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_ground_cardamom_tin",
+        "itemId": "coffee_pack_tin_can",
+        "nameRu": "Кофе молотый «По-восточному» с кардамоном (банка, 200г)",
+        "price": 340,
+        "description": "Классический ароматный кофе ультрамелкого помола с добавлением натурального зелёного кардамона.",
+        "category": "food",
+        "effectText": "200г · С кардамоном · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_ground_cardamom_tin",
+        "labelColor": "#065f46",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "КАРДАМ",
+        "capColor": "#eab308",
+        "packagingSize": "small",
+        "packagingShape": "coffee_tin_can",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 200,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Молотый с кардамоном",
+            "ingredients": "Молотая арабика, зелёный кардамон",
+            "customColor": "#451a03",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_ground_espresso_tin",
+        "itemId": "coffee_pack_tin_can",
+        "nameRu": "Кофе молотый для эспрессо «Италия» (жестяная банка, 250г)",
+        "price": 395,
+        "description": "Ровный мелкий помол под рожковую кофеварку в герметичной металлической банке.",
+        "category": "food",
+        "effectText": "250г · Эспрессо · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_ground_espresso_tin",
+        "labelColor": "#991b1b",
+        "labelAccentColor": "#e2e8f0",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ESPR",
+        "capColor": "#cbd5e1",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_tin_can",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Молотый для эспрессо",
+            "ingredients": "100% молотая арабика",
+            "customColor": "#292524",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 40,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_ground_moka_250",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе молотый для гейзерной кофеварки Мока (250г)",
+        "price": 310,
+        "description": "Средне-мелкий помол специально для алюминиевой или стальной моки: густо и без горечи.",
+        "category": "food",
+        "effectText": "250г · Для Моки",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_ground_moka_250",
+        "labelColor": "#1e293b",
+        "labelAccentColor": "#38bdf8",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "MOKA",
+        "packagingSize": "small",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Молотый для гейзерной кофеварки",
+            "ingredients": "Арабика и робуста средней обжарки",
+            "customColor": "#3f2210",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_ground_filter_250",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе молотый для фильтр-кофе и воронки (250г)",
+        "price": 335,
+        "description": "Светлая обжарка и чистый средне-крупный помол для капельных кофеварок и V60.",
+        "category": "food",
+        "effectText": "250г · Для фильтра",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_ground_filter_250",
+        "labelColor": "#0369a1",
+        "labelAccentColor": "#f8fafc",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "FILTER",
+        "packagingSize": "small",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Молотый фильтр-кофе",
+            "ingredients": "100% арабика светлой обжарки",
+            "customColor": "#78350f",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_ground_frenchpress_300",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе молотый для френч-пресса (крупный помол, 300г)",
+        "price": 360,
+        "description": "Равномерный крупный помол не проходит через сетку и раскрывает мягкую сладость зерна.",
+        "category": "food",
+        "effectText": "300г · Френч-пресс",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_ground_frenchpress_300",
+        "labelColor": "#713f12",
+        "labelAccentColor": "#fef08a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "FRENCH",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "kraft",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 300,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Молотый для френч-пресса",
+            "ingredients": "100% арабика средней обжарки",
+            "customColor": "#573620",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_ground_vienna_500",
+        "itemId": "coffee_pack_tin_can",
+        "nameRu": "Кофе молотый «Венская обжарка» (большая банка, 500г)",
+        "price": 680,
+        "description": "Благородный венский купаж с нотами горького шоколада в большой жестяной банке-цилиндре.",
+        "category": "food",
+        "effectText": "500г · Жесть XL",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_ground_vienna_500",
+        "labelColor": "#4c1d95",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "VIENNA",
+        "capColor": "#d97706",
+        "packagingSize": "large",
+        "packagingShape": "coffee_tin_can",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 500,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Молотый Венская обжарка",
+            "ingredients": "100% арабика венской обжарки",
+            "customColor": "#3b1d0c",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_ground_irish_200",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе молотый «Ирландский крем» (ароматизированный, 200г)",
+        "price": 325,
+        "description": "Десертная арабика с нежным ароматом сливочного ликёра и ванили.",
+        "category": "food",
+        "effectText": "200г · Десертный аромат",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_ground_irish_200",
+        "labelColor": "#166534",
+        "labelAccentColor": "#fde68a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "IRISH",
+        "packagingSize": "mini",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 200,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Молотый Ирландский крем",
+            "ingredients": "Арабика молотая, ароматизатор «Ирландский крем»",
+            "customColor": "#573620",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_ground_hazelnut_200",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе молотый «Лесной орех» (ароматизированный, 200г)",
+        "price": 320,
+        "description": "Тёплый аромат жареного фундука и карамели идеально сочетается с молоком и сливками.",
+        "category": "food",
+        "effectText": "200г · Лесной орех",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_ground_hazelnut_200",
+        "labelColor": "#854d0e",
+        "labelAccentColor": "#fcd34d",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ФУНДУК",
+        "packagingSize": "mini",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 200,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Молотый Лесной орех",
+            "ingredients": "Арабика молотая, ароматизатор «Лесной орех»",
+            "customColor": "#6b4226",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_ground_vanilla_tin",
+        "itemId": "coffee_pack_tin_can",
+        "nameRu": "Кофе молотый «Ваниль-Карамель» (баночка, 150г)",
+        "price": 315,
+        "description": "Мягкий десертный купаж с мадагаскарской ванилью и нотой жжёного сахара.",
+        "category": "food",
+        "effectText": "150г · Ваниль · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_ground_vanilla_tin",
+        "labelColor": "#a16207",
+        "labelAccentColor": "#fffbeb",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ВАНИЛЬ",
+        "capColor": "#fde68a",
+        "packagingSize": "small",
+        "packagingShape": "coffee_tin_can",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 150,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Молотый Ваниль-Карамель",
+            "ingredients": "Арабика молотая, натуральная ваниль",
+            "customColor": "#6b4226",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_instant_gold_47",
+        "itemId": "coffee_pack_jar_glass",
+        "nameRu": "Кофе сублимированный Голд (стекло, мини 47.5г)",
+        "price": 165,
+        "description": "Компактная стеклянная баночка дорожного формата с золотистыми кристаллами арабики.",
+        "category": "food",
+        "effectText": "47.5г · Мини-банка",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_instant_gold_47",
+        "labelColor": "#451a03",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "GOLD",
+        "capColor": "#92400e",
+        "packagingSize": "mini",
+        "packagingShape": "coffee_jar_glass",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 48,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Сублимированный кофе Голд",
+            "ingredients": "100% натуральный растворимый сублимированный кофе",
+            "customColor": "#6f4e37",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_instant_gold_95",
+        "itemId": "coffee_pack_jar_glass",
+        "nameRu": "Кофе сублимированный Голд (стеклянная банка, 95г)",
+        "price": 290,
+        "description": "Классическая банка сублимированного кофе мягкой обжарки с насыщенным ароматом.",
+        "category": "food",
+        "effectText": "95г · Классика · Стекло",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_instant_gold_95",
+        "labelColor": "#451a03",
+        "labelAccentColor": "#f59e0b",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "GOLD 95",
+        "capColor": "#78350f",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_jar_glass",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 95,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Сублимированный кофе Голд",
+            "ingredients": "100% натуральный растворимый сублимированный кофе",
+            "customColor": "#5c3317",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_instant_gold_190",
+        "itemId": "coffee_pack_jar_glass",
+        "nameRu": "Кофе сублимированный Голд (большая банка, 190г)",
+        "price": 520,
+        "description": "Выгодная большая стеклянная банка на 95–100 чашек ароматного горячего кофе.",
+        "category": "food",
+        "effectText": "190г · Выгодный объём",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_instant_gold_190",
+        "labelColor": "#292524",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "GOLD XL",
+        "capColor": "#ca8a04",
+        "packagingSize": "large",
+        "packagingShape": "coffee_jar_glass",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 190,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Сублимированный кофе Голд",
+            "ingredients": "100% натуральный растворимый сублимированный кофе",
+            "customColor": "#4e2a12",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_instant_crema_pouch",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Кофе сублимированный «Эспрессо Крема» (дой-пак, 75г)",
+        "price": 215,
+        "description": "Мягкий пакет с зип-локом: быстрорастворимый кофе с пышной кофейной пенкой.",
+        "category": "food",
+        "effectText": "75г · Дой-пак зип-лок",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_instant_crema_pouch",
+        "labelColor": "#7f1d1d",
+        "labelAccentColor": "#fcd34d",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "CREMA",
+        "packagingSize": "small",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 75,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Сублимированный Эспрессо Крема",
+            "ingredients": "100% сублимированный кофе",
+            "customColor": "#5c3317",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_instant_millicano_95",
+        "itemId": "coffee_pack_jar_glass",
+        "nameRu": "Кофе сублимированный с молотым внутри (стекло, 95г)",
+        "price": 340,
+        "description": "Микрокристаллы растворимого кофе с ультратонким натуральным молотым зерном внутри.",
+        "category": "food",
+        "effectText": "95г · Раствор + молотый",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_instant_millicano_95",
+        "labelColor": "#1e293b",
+        "labelAccentColor": "#eab308",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "MILLIC",
+        "capColor": "#1e293b",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_jar_glass",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 95,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Сублимированный с молотым кофе",
+            "ingredients": "Кофе сублимированный (85%), кофе молотый (15%)",
+            "customColor": "#3f2210",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_granules_150",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Кофе гранулированный «Классический» (эконом-пакет, 150г)",
+        "price": 240,
+        "description": "Экономичная заправка в мягком фольгированном пакете — удобно пересыпать в банку.",
+        "category": "food",
+        "effectText": "150г · Гранулированный",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_granules_150",
+        "labelColor": "#991b1b",
+        "labelAccentColor": "#fef08a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "КЛАСС",
+        "packagingSize": "medium",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 150,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Гранулированный кофе Классический",
+            "ingredients": "100% натуральный растворимый гранулированный кофе",
+            "customColor": "#451a03",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_instant_decaf_95",
+        "itemId": "coffee_pack_jar_glass",
+        "nameRu": "Кофе растворимый без кофеина (стеклянная банка, 95г)",
+        "price": 330,
+        "description": "Насыщенный кофейный вкус для вечернего времени суток без лишней бодрости.",
+        "category": "food",
+        "effectText": "95г · Без кофеина",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_instant_decaf_95",
+        "labelColor": "#0284c7",
+        "labelAccentColor": "#e0f2fe",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "DECAF",
+        "capColor": "#0369a1",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_jar_glass",
+        "materialFinish": "glossy",
+        "closureType": "screw_cap",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 95,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Растворимый кофе Декаф",
+            "ingredients": "100% декофеинизированный сублимированный кофе",
+            "customColor": "#6b4226",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 5,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_chicory_rosehip_100",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Цикорий растворимый с шиповником (дой-пак, 100г)",
+        "price": 95,
+        "description": "Полезный напиток без кофеина с инулином и лёгкой кислинкой ягод шиповника.",
+        "category": "food",
+        "effectText": "100г · Без кофеина",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_chicory_rosehip_100",
+        "labelColor": "#0369a1",
+        "labelAccentColor": "#f43f5e",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ЦИКОР",
+        "packagingSize": "small",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 100,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Цикорий растворимый с шиповником",
+            "ingredients": "Экстракт корня цикория, экстракт шиповника",
+            "customColor": "#5c3317",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 8,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_cocoa_tin_250",
+        "itemId": "coffee_pack_tin_can",
+        "nameRu": "Какао-напиток классический (жестяная банка, 250г)",
+        "price": 245,
+        "description": "Шоколадный растворимый какао-порошок с витаминами — вкус детства с горячим молоком.",
+        "category": "food",
+        "effectText": "250г · Какао · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_cocoa_tin_250",
+        "labelColor": "#7c2d12",
+        "labelAccentColor": "#facc15",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "КАКАО",
+        "capColor": "#eab308",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_tin_can",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Какао-порошок классический",
+            "ingredients": "Какао-порошок натуральный, сахар, витаминный комплекс",
+            "customColor": "#5c3317",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 15,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_coffee_drip_ethiopia_6",
+        "itemId": "coffee_pack_drip_box",
+        "nameRu": "Дрип-кофе «Эфиопия Цитрус» (коробка 6 дрипов, 60г)",
+        "price": 280,
+        "description": "Свежемолотая арабика в фильтр-пакетах с «ушками» на кружку: яркие цитрусовые ноты.",
+        "category": "food",
+        "effectText": "6 дрипов · Фильтр на кружку",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_drip_ethiopia_6",
+        "labelColor": "#1e3a5f",
+        "labelAccentColor": "#fb923c",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "DRIP 6",
+        "packagingSize": "small",
+        "packagingShape": "coffee_drip_box",
+        "materialFinish": "kraft",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_drip_single",
+            "count": 6
+          }
+        ]
+      },
+      {
+        "id": "sup_coffee_drip_brazil_10",
+        "itemId": "coffee_pack_drip_box",
+        "nameRu": "Дрип-кофе «Бразилия Шоколад» (коробка 10 дрипов, 100г)",
+        "price": 420,
+        "description": "Десять порционных фильтр-пакетов с шоколадно-ореховой арабикой для дома, офиса и дороги.",
+        "category": "food",
+        "effectText": "10 дрипов · Шоколад и орех",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_drip_brazil_10",
+        "labelColor": "#3f2210",
+        "labelAccentColor": "#facc15",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "DRIP 10",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_drip_box",
+        "materialFinish": "kraft",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_drip_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "sup_coffee_drip_mix_8",
+        "itemId": "coffee_pack_drip_box",
+        "nameRu": "Дрип-кофе «Ассорти обжарщика» (8 дрипов, 80г)",
+        "price": 360,
+        "description": "Дегустационный набор из 4 стран: Эфиопия, Колумбия, Бразилия и Гватемала.",
+        "category": "food",
+        "effectText": "8 дрипов · Ассорти стран",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_drip_mix_8",
+        "labelColor": "#1c1917",
+        "labelAccentColor": "#a3e635",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "MIX 8",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_drip_box",
+        "materialFinish": "kraft",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_drip_single",
+            "count": 8
+          }
+        ]
+      },
+      {
+        "id": "sup_coffee_caps_intenso_10",
+        "itemId": "coffee_pack_capsule_sleeve",
+        "nameRu": "Кофейные капсулы «Эспрессо Интенсо 9» (тубус 10 шт., 55г)",
+        "price": 360,
+        "description": "Алюминиевые капсулы тёмной обжарки с насыщенным телом и пряным послевкусием.",
+        "category": "food",
+        "effectText": "10 капсул · Крепость 9",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_caps_intenso_10",
+        "labelColor": "#18181b",
+        "labelAccentColor": "#dc2626",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "INT 9",
+        "packagingSize": "small",
+        "packagingShape": "coffee_capsule_tube",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_capsule_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "sup_coffee_caps_lungo_10",
+        "itemId": "coffee_pack_capsule_sleeve",
+        "nameRu": "Кофейные капсулы «Лунго Деликат 5» (тубус 10 шт., 55г)",
+        "price": 350,
+        "description": "Мягкая цветочная арабика для большой чашки лунго (110 мл).",
+        "category": "food",
+        "effectText": "10 капсул · Крепость 5",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_caps_lungo_10",
+        "labelColor": "#1e3a8a",
+        "labelAccentColor": "#38bdf8",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "LUN 5",
+        "packagingSize": "small",
+        "packagingShape": "coffee_capsule_tube",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_capsule_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "sup_coffee_caps_ristretto_10",
+        "itemId": "coffee_pack_capsule_sleeve",
+        "nameRu": "Кофейные капсулы «Ристретто 11» (тубус 10 шт., 55г)",
+        "price": 380,
+        "description": "Максимальная интенсивность обжарки с оттенками тёмного какао и чёрного перца.",
+        "category": "food",
+        "effectText": "10 капсул · Крепость 11",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_caps_ristretto_10",
+        "labelColor": "#09090b",
+        "labelAccentColor": "#f59e0b",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "RST 11",
+        "packagingSize": "small",
+        "packagingShape": "coffee_capsule_tube",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_capsule_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "sup_coffee_caps_caramel_10",
+        "itemId": "coffee_pack_capsule_sleeve",
+        "nameRu": "Кофейные капсулы «Карамель и Ваниль» (тубус 10 шт., 55г)",
+        "price": 390,
+        "description": "Нежная арабика с натуральными нотами сливочной карамели и ванили.",
+        "category": "food",
+        "effectText": "10 капсул · Десертные",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_caps_caramel_10",
+        "labelColor": "#78350f",
+        "labelAccentColor": "#fde68a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "CRML",
+        "packagingSize": "small",
+        "packagingShape": "coffee_capsule_tube",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_capsule_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "sup_coffee_stick_3in1_20",
+        "itemId": "coffee_pack_stick_box",
+        "nameRu": "Кофе «3 в 1» Классический (коробка 20 стиков, 360г)",
+        "price": 260,
+        "description": "Большая коробка-шоубокс: 20 удобных стиков растворимого кофе со сливками и сахаром.",
+        "category": "food",
+        "effectText": "20 стиков · Эконом",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_stick_3in1_20",
+        "labelColor": "#991b1b",
+        "labelAccentColor": "#fef08a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "3в1 ×20",
+        "packagingSize": "large",
+        "packagingShape": "coffee_stick_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_stick_single",
+            "count": 20
+          }
+        ]
+      },
+      {
+        "id": "sup_coffee_stick_strong_10",
+        "itemId": "coffee_pack_stick_box",
+        "nameRu": "Кофе «3 в 1» Крепкий (коробка 10 стиков, 180г)",
+        "price": 155,
+        "description": "Увеличенная порция кофе в каждом стике для быстрого утреннего пробуждения.",
+        "category": "food",
+        "effectText": "10 стиков · Крепкий",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_stick_strong_10",
+        "labelColor": "#1c1917",
+        "labelAccentColor": "#ef4444",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "STRONG",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_stick_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_stick_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "sup_coffee_stick_latte_1",
+        "itemId": "coffee_stick_single",
+        "nameRu": "Кофе «3 в 1» Сливочный латте (1 стик, 18г)",
+        "price": 22,
+        "description": "Порционный фольгированный стик на одну кружку в дорогу или на работу.",
+        "category": "food",
+        "effectText": "18г · 1 порция",
+        "labelColor": "#b45309"
+      },
+      {
+        "id": "sup_coffee_capp_caramel_10",
+        "itemId": "coffee_pack_stick_box",
+        "nameRu": "Капучино с карамельной пенкой (10 стиков, 180г)",
+        "price": 230,
+        "description": "Кофейный напиток с пышной молочной пенкой и сладким карамельным сиропом.",
+        "category": "food",
+        "effectText": "10 стиков · Пенка",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_capp_caramel_10",
+        "labelColor": "#c2410c",
+        "labelAccentColor": "#fef3c7",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "CAPP",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_stick_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_stick_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "sup_coffee_capp_choco_12",
+        "itemId": "coffee_pack_stick_box",
+        "nameRu": "Капучино с тёмным шоколадом (12 стиков, 216г)",
+        "price": 270,
+        "description": "Коробка сливочного капучино с пакетиками тёмной шоколадной обсыпки.",
+        "category": "food",
+        "effectText": "12 стиков · Шоколад",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_capp_choco_12",
+        "labelColor": "#451a03",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "CHOC",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_stick_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_stick_single",
+            "count": 12
+          }
+        ]
+      },
+      {
+        "id": "sup_cold_brew_glass_250",
+        "itemId": "bottle_glass_medium",
+        "nameRu": "Холодный кофе Колд Брю чёрный (стекло 0.25L)",
+        "price": 135,
+        "description": "Настоян холодным способом 16 часов — мягкая кислинка, шоколадный тон и мощный кофеин.",
+        "category": "food",
+        "effectText": "0.25л · +40% Бодрость",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_cold_brew_glass_250",
+        "labelColor": "#18181b",
+        "labelAccentColor": "#d97706",
+        "labelText": "COLD BR",
+        "capColor": "#18181b",
+        "packagingSize": "small",
+        "packagingShape": "glass_bottle",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 250,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Колд Брю чёрный",
+            "customColor": "#292524",
+            "customEffects": {
+              "thirst": 22,
+              "energy": 42,
+              "sleepiness": -25
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_iced_latte_can_250",
+        "itemId": "can_metal_small",
+        "nameRu": "Айс-Латте ванильный (банка 0.25L)",
+        "price": 98,
+        "description": "Охлаждённый сливочный кофе с натуральным молоком и ароматом ванили в банке.",
+        "category": "food",
+        "effectText": "0.25л · Сливочный",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_latte_can_250",
+        "labelColor": "#d97706",
+        "labelAccentColor": "#fffbeb",
+        "labelText": "LATTE",
+        "packagingSize": "small",
+        "packagingShape": "alu_can",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 250,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Айс-Латте ванильный",
+            "customColor": "#a16207",
+            "customEffects": {
+              "thirst": 32,
+              "energy": 28,
+              "sleepiness": -25
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_iced_capp_tetra_250",
+        "itemId": "tetra_pack_250",
+        "nameRu": "Айс-Капучино «Солёная карамель» (тетрапак 0.25L)",
+        "price": 89,
+        "description": "Удобный картон с трубочкой: холодный эспрессо, молоко и нотка солёной карамели.",
+        "category": "food",
+        "effectText": "0.25л · С трубочкой",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_capp_tetra_250",
+        "labelColor": "#b45309",
+        "labelAccentColor": "#fde68a",
+        "labelText": "ICE CAP",
+        "packagingSize": "small",
+        "packagingShape": "tetra_carton",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 250,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Айс-Капучино солёная карамель",
+            "customColor": "#92400e",
+            "customEffects": {
+              "thirst": 34,
+              "energy": 26,
+              "sleepiness": -25
+            }
+          }
+        }
+      },
+      {
+        "id": "sup_iced_mocha_can_250",
+        "itemId": "can_metal_small",
+        "nameRu": "Айс-Мокко шоколадный (банка 0.25L)",
+        "price": 105,
+        "description": "Бодрящий коктейль из холодного эспрессо, молока и бельгийского какао.",
+        "category": "food",
+        "effectText": "0.25л · Шоколадный",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_mocha_can_250",
+        "labelColor": "#451a03",
+        "labelAccentColor": "#f59e0b",
+        "labelText": "MOCHA",
+        "packagingSize": "small",
+        "packagingShape": "alu_can",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 250,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Айс-Мокко шоколадный",
+            "customColor": "#451a03",
+            "customEffects": {
+              "thirst": 28,
+              "energy": 32,
+              "sleepiness": -25
+            }
+          }
+        }
       }
     ],
     "fast_food": [
@@ -12029,6 +14991,444 @@
             "customTasteMessages": [
               "Густой наваристый костный говяжий бульон с янтарным жирком!"
             ]
+          }
+        }
+      },
+      {
+        "id": "caf_tea_earlgrey_blue_tin",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Чай Эрл Грей «Голубой цветок» (жестяная шкатулка, 120г)",
+        "price": 350,
+        "description": "Купаж цейлонского листа, бергамота и лепестков синего василька в подарочной банке.",
+        "category": "food",
+        "effectText": "120г · С васильком · Жесть",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_earlgrey_blue_tin",
+        "labelColor": "#1d4ed8",
+        "labelAccentColor": "#e2e8f0",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "BERGAM",
+        "capColor": "#cbd5e1",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 120,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Эрл Грей с лепестками василька",
+            "ingredients": "Чёрный чай, масло бергамота, лепестки василька",
+            "customColor": "#1e293b",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "caf_tea_milk_oolong_100",
+        "itemId": "tea_pack_foil_pouch",
+        "nameRu": "Молочный Улун Най Сян (фольгированный пакет, 100г)",
+        "price": 295,
+        "description": "Тайваньский полуферментированный улун со сливочно-карамельным ароматом и сладким финишем.",
+        "category": "food",
+        "effectText": "100г · Улун · Сливочный",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_milk_oolong_100",
+        "labelColor": "#0d9488",
+        "labelAccentColor": "#fef3c7",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "УЛУН",
+        "packagingSize": "small",
+        "packagingShape": "tea_foil_pouch",
+        "materialFinish": "foil",
+        "closureType": "zip_lock",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 100,
+          "maxMl": 500,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Молочный Улун (Най Сян Цзинь Сюань)",
+            "ingredients": "Полуферментированный чай улун с молочным ароматом",
+            "customColor": "#4d7c0f",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "caf_tea_tieguanyin_tin",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Чай Те Гуань Инь бирюзовый улун (жестяная банка, 125г)",
+        "price": 490,
+        "description": "Легендарный китайский улун «Железная Бодхисаттва» с нотами орхидеи и мёда.",
+        "category": "food",
+        "effectText": "125г · Улун · Премиум",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_tieguanyin_tin",
+        "labelColor": "#0f766e",
+        "labelAccentColor": "#fbbf24",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ТГИ",
+        "capColor": "#eab308",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 125,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Те Гуань Инь",
+            "ingredients": "Светлый бирюзовый улун (Фуцзянь)",
+            "customColor": "#3f6212",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "caf_tea_shu_puerh_mini_12",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Шу Пуэр выдержанный (шкатулка 12 мини-точа, 84г)",
+        "price": 420,
+        "description": "Плотный землисто-ореховый выдержанный пуэр в порционных золотых гнёздах по 7г.",
+        "category": "food",
+        "effectText": "12 мини-точа · Мощный тонус",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_shu_puerh_mini_12",
+        "labelColor": "#451a03",
+        "labelAccentColor": "#f59e0b",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ШУ ПУЭР",
+        "capColor": "#d97706",
+        "packagingSize": "medium",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "contents": [
+          {
+            "itemId": "tea_puerh_mini",
+            "count": 12
+          }
+        ]
+      },
+      {
+        "id": "caf_tea_matcha_uji_tin_30",
+        "itemId": "tea_pack_tin_caddy",
+        "nameRu": "Японский чай Матча Удзи церемониальный (баночка, 30г)",
+        "price": 690,
+        "description": "Изумрудная каменная пудра из затенённых листьев тенча первого урожая из Киото.",
+        "category": "food",
+        "effectText": "30г · Пудра · Премиум",
+        "isOpen": false,
+        "originalCatalogId": "tea_dry_sup_tea_matcha_uji_tin_30",
+        "labelColor": "#166534",
+        "labelAccentColor": "#bef264",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "MATCHA",
+        "capColor": "#1e293b",
+        "packagingSize": "mini",
+        "packagingShape": "tea_tin_caddy",
+        "materialFinish": "foil",
+        "closureType": "snap_lid",
+        "fluidStorage": {
+          "liquidId": "tea",
+          "currentMl": 30,
+          "maxMl": 350,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухая заварка",
+            "varietyRu": "Матча Удзи церемониальная",
+            "ingredients": "100% перетёртый зелёный чай тенча",
+            "customColor": "#65a30d",
+            "preparationMethod": "Заваривание горячей водой в чайнике или френч-прессе",
+            "purpose": "Приготовление ароматного чая",
+            "customEffects": {
+              "thirst": 35,
+              "energy": 12,
+              "soothePanic": 35
+            }
+          }
+        }
+      },
+      {
+        "id": "caf_tea_matcha_latte_sticks",
+        "itemId": "tea_pack_flat_box",
+        "nameRu": "Матча Латте на кокосовом молоке (10 порций, 180г)",
+        "price": 320,
+        "description": "Сбалансированный напиток из японского зелёного чая матча и нежного кокосового крема.",
+        "category": "food",
+        "effectText": "10 порций · Сливочный",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_matcha_latte_sticks",
+        "labelColor": "#4d7c0f",
+        "labelAccentColor": "#fef9c3",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "LATTE",
+        "packagingSize": "medium",
+        "packagingShape": "tea_flat_box",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_bag_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "caf_tea_seabuckthorn_pyr",
+        "itemId": "tea_pack_pyramid_box",
+        "nameRu": "Чай фруктовый «Облепиха, апельсин и имбирь» (20 пирамидок, 40г)",
+        "price": 175,
+        "description": "Витаминный согревающий сбор с ягодами облепихи, апельсиновой коркой и корнем имбиря.",
+        "category": "food",
+        "effectText": "20 пирамидок · Иммунитет",
+        "isOpen": false,
+        "originalCatalogId": "tea_pack_sup_tea_seabuckthorn_pyr",
+        "labelColor": "#ea580c",
+        "labelAccentColor": "#fef08a",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ОБЛЕП",
+        "packagingSize": "medium",
+        "packagingShape": "tea_pyramid_box",
+        "materialFinish": "glossy",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "tea_pyramid_single",
+            "count": 20
+          }
+        ]
+      },
+      {
+        "id": "caf_coffee_bean_ethiopia_250",
+        "itemId": "coffee_pack_valve_bag",
+        "nameRu": "Кофе в зёрнах «Эфиопия Иргачефф» (светлая обжарка, 250г)",
+        "price": 460,
+        "description": "Спешелти-арабика мытой обработки с яркими нотами бергамота, жасмина и персика.",
+        "category": "food",
+        "effectText": "250г · Спешелти · Светлая",
+        "isOpen": false,
+        "originalCatalogId": "coffee_dry_sup_coffee_bean_ethiopia_250",
+        "labelColor": "#0284c7",
+        "labelAccentColor": "#fde047",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "ETHIOP",
+        "packagingSize": "small",
+        "packagingShape": "coffee_valve_bag",
+        "materialFinish": "matte",
+        "closureType": "heat_seal",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 1000,
+          "attributes": {
+            "physicalForm": "dry",
+            "physicalFormRu": "Сухой кофе",
+            "varietyRu": "Арабика Эфиопия Иргачефф (в зёрнах)",
+            "ingredients": "100% обжаренные зёрна арабики (Эфиопия)",
+            "customColor": "#78350f",
+            "preparationMethod": "Заваривание горячей водой / кофеварка / турка",
+            "purpose": "Приготовление бодрящего кофе",
+            "customEffects": {
+              "thirst": 15,
+              "energy": 35,
+              "sleepiness": -35
+            }
+          }
+        }
+      },
+      {
+        "id": "caf_coffee_drip_ethiopia_6",
+        "itemId": "coffee_pack_drip_box",
+        "nameRu": "Дрип-кофе «Эфиопия Цитрус» (коробка 6 дрипов, 60г)",
+        "price": 280,
+        "description": "Свежемолотая арабика в фильтр-пакетах с «ушками» на кружку: яркие цитрусовые ноты.",
+        "category": "food",
+        "effectText": "6 дрипов · Фильтр на кружку",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_drip_ethiopia_6",
+        "labelColor": "#1e3a5f",
+        "labelAccentColor": "#fb923c",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "DRIP 6",
+        "packagingSize": "small",
+        "packagingShape": "coffee_drip_box",
+        "materialFinish": "kraft",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_drip_single",
+            "count": 6
+          }
+        ]
+      },
+      {
+        "id": "caf_coffee_drip_mix_8",
+        "itemId": "coffee_pack_drip_box",
+        "nameRu": "Дрип-кофе «Ассорти обжарщика» (8 дрипов, 80г)",
+        "price": 360,
+        "description": "Дегустационный набор из 4 стран: Эфиопия, Колумбия, Бразилия и Гватемала.",
+        "category": "food",
+        "effectText": "8 дрипов · Ассорти стран",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_drip_mix_8",
+        "labelColor": "#1c1917",
+        "labelAccentColor": "#a3e635",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "MIX 8",
+        "packagingSize": "medium",
+        "packagingShape": "coffee_drip_box",
+        "materialFinish": "kraft",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_drip_single",
+            "count": 8
+          }
+        ]
+      },
+      {
+        "id": "caf_coffee_caps_intenso_10",
+        "itemId": "coffee_pack_capsule_sleeve",
+        "nameRu": "Кофейные капсулы «Эспрессо Интенсо 9» (тубус 10 шт., 55г)",
+        "price": 360,
+        "description": "Алюминиевые капсулы тёмной обжарки с насыщенным телом и пряным послевкусием.",
+        "category": "food",
+        "effectText": "10 капсул · Крепость 9",
+        "isOpen": false,
+        "originalCatalogId": "coffee_pack_sup_coffee_caps_intenso_10",
+        "labelColor": "#18181b",
+        "labelAccentColor": "#dc2626",
+        "labelPaperColor": "#fffbeb",
+        "labelText": "INT 9",
+        "packagingSize": "small",
+        "packagingShape": "coffee_capsule_tube",
+        "materialFinish": "matte",
+        "closureType": "tuck_flap",
+        "contents": [
+          {
+            "itemId": "coffee_capsule_single",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "id": "caf_cold_brew_glass_250",
+        "itemId": "bottle_glass_medium",
+        "nameRu": "Холодный кофе Колд Брю чёрный (стекло 0.25L)",
+        "price": 135,
+        "description": "Настоян холодным способом 16 часов — мягкая кислинка, шоколадный тон и мощный кофеин.",
+        "category": "food",
+        "effectText": "0.25л · +40% Бодрость",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_cold_brew_glass_250",
+        "labelColor": "#18181b",
+        "labelAccentColor": "#d97706",
+        "labelText": "COLD BR",
+        "capColor": "#18181b",
+        "packagingSize": "small",
+        "packagingShape": "glass_bottle",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 250,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Колд Брю чёрный",
+            "customColor": "#292524",
+            "customEffects": {
+              "thirst": 22,
+              "energy": 42,
+              "sleepiness": -25
+            }
+          }
+        }
+      },
+      {
+        "id": "caf_iced_latte_can_250",
+        "itemId": "can_metal_small",
+        "nameRu": "Айс-Латте ванильный (банка 0.25L)",
+        "price": 98,
+        "description": "Охлаждённый сливочный кофе с натуральным молоком и ароматом ванили в банке.",
+        "category": "food",
+        "effectText": "0.25л · Сливочный",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_latte_can_250",
+        "labelColor": "#d97706",
+        "labelAccentColor": "#fffbeb",
+        "labelText": "LATTE",
+        "packagingSize": "small",
+        "packagingShape": "alu_can",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 250,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Айс-Латте ванильный",
+            "customColor": "#a16207",
+            "customEffects": {
+              "thirst": 32,
+              "energy": 28,
+              "sleepiness": -25
+            }
+          }
+        }
+      },
+      {
+        "id": "caf_iced_mocha_can_250",
+        "itemId": "can_metal_small",
+        "nameRu": "Айс-Мокко шоколадный (банка 0.25L)",
+        "price": 105,
+        "description": "Бодрящий коктейль из холодного эспрессо, молока и бельгийского какао.",
+        "category": "food",
+        "effectText": "0.25л · Шоколадный",
+        "isOpen": false,
+        "originalCatalogId": "rtd_sup_iced_mocha_can_250",
+        "labelColor": "#451a03",
+        "labelAccentColor": "#f59e0b",
+        "labelText": "MOCHA",
+        "packagingSize": "small",
+        "packagingShape": "alu_can",
+        "fluidStorage": {
+          "liquidId": "coffee",
+          "currentMl": 250,
+          "maxMl": 250,
+          "attributes": {
+            "physicalForm": "liquid",
+            "varietyRu": "Айс-Мокко шоколадный",
+            "customColor": "#451a03",
+            "customEffects": {
+              "thirst": 28,
+              "energy": 32,
+              "sleepiness": -25
+            }
           }
         }
       }

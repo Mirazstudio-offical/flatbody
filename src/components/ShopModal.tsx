@@ -57,6 +57,11 @@ import {
 import { InventoryItem, GameWorld, MapShopCatalogEntry, ShopCatalogOverrideConfig } from '../types';
 import { SHAPE_NAMES_RU, LIQUID_REGISTRY, LiquidId, isFluidStorageDryForm } from '../liquidSystem';
 import { formatRgbString, PHONE_COMPONENT_SLOTS, getPhoneSpecsForItem } from '../phoneData';
+import {
+  TEA_COFFEE_SUPERMARKET_ITEMS,
+  TEA_COFFEE_CAFE_ITEMS,
+  TEA_COFFEE_GAS_ITEMS
+} from '../data/teaCoffeeCatalog';
 import { ModalShell, Tabs, Seg, TabItem } from './gameUi';
 
 const shopPreviewCache: Record<string, InventoryItem> = {};
@@ -90,7 +95,7 @@ function getShopPreviewCacheKey(item: ShopItem): string {
   const rp = item.rollingPinAttributes
     ? `${item.rollingPinAttributes.modelId || ''}:${item.rollingPinAttributes.shape || ''}:${item.rollingPinAttributes.material || ''}:${item.rollingPinAttributes.pattern || ''}:${item.rollingPinAttributes.color || ''}`
     : '';
-  return `${item.id}|${item.itemId}|${firstInner}:${innerCount}|${fl}|${kw}|${ph}|${hw}|${pr}|${br}|${mt}|${dgKey}|${rp}|${item.labelColor || ''}|${item.containerTintColor || ''}`;
+  return `${item.id}|${item.itemId}|${firstInner}:${innerCount}|${fl}|${kw}|${ph}|${hw}|${pr}|${br}|${mt}|${dgKey}|${rp}|${item.labelColor || ''}|${item.labelAccentColor || ''}|${item.labelPaperColor || ''}|${item.labelText || ''}|${item.packagingShape || ''}|${item.packagingSize || ''}|${item.capColor || ''}|${item.containerTintColor || ''}`;
 }
 function getShopPreviewItem(item: ShopItem): InventoryItem {
   const cacheKey = getShopPreviewCacheKey(item);
@@ -535,7 +540,8 @@ export const SHOP_CATALOGS: Record<string, ShopItem[]> = {
     { id: 'gas_canned', itemId: 'stew_meat', nameRu: 'Армейская тушёнка в банке (0.4L)', price: 110, description: 'Мясные консервы в жестяной банке 0.4л с ключом открытия.', category: 'food', effectText: '+70% Сытость' },
     { id: 'gas_detergent_sachet', itemId: 'detergent_sachet_120', nameRu: 'Порошок «Свежесть 2-в-1» (саше 100г)', price: 38, description: 'Порционное саше сухого мелкодисперсного стирального порошка на 1 стирку.', category: 'auto', effectText: '100 г · Сухой порошок' },
     { id: 'gas_detergent_box', itemId: 'detergent_powder_box_450', nameRu: 'Порошок «Морозный Бриз Автомат» (450г)', price: 165, description: 'Коробка гранулированного порошка с активным кислородом и энзимами против масляных пятен.', category: 'auto', effectText: '450 г · Сухой порошок' },
-    { id: 'gas_plastic_bag', itemId: 'plastic_bag', nameRu: 'Пакет-майка АЗС', price: 5, description: 'Пластиковый пакет с ручками для покупок.', category: 'auto', effectText: 'Пакет 12.0L' }
+    { id: 'gas_plastic_bag', itemId: 'plastic_bag', nameRu: 'Пакет-майка АЗС', price: 5, description: 'Пластиковый пакет с ручками для покупок.', category: 'auto', effectText: 'Пакет 12.0L' },
+    ...TEA_COFFEE_GAS_ITEMS
   ],
   supermarket: [
     // 1. НАПИТКИ И ВОДА В БУТЫЛКАХ И БАНКАХ
@@ -546,6 +552,9 @@ export const SHOP_CATALOGS: Record<string, ShopItem[]> = {
     { id: 'sup_cola_can', itemId: 'cola', nameRu: 'Баночка Колы (0.33L)', price: 45, description: 'Алюминиевая банка сильногазированной колы.', category: 'food', effectText: '+30% Гидратация, +15% Энергия' },
     { id: 'sup_energy_can', itemId: 'energy_drink', nameRu: 'Энергетик Drive (0.5L)', price: 75, description: 'Тонизирующий напиток с таурином и витаминами B.', category: 'food', effectText: '+35% Энергия' },
     { id: 'sup_beer_can', itemId: 'beer', nameRu: 'Пиво светлое фильтрованное (0.5L)', price: 65, description: 'Алюминиевая банка классического светлого лагера 4.8%.', category: 'food', effectText: '+Алкоголь, расслабление' },
+
+    // 1.5. ЧАЙ, КОФЕ, КАКАО И ЦИКОРИЙ (РАЗНЫЕ УПАКОВКИ, РАЗМЕРЫ, СЕРВИРОВКА)
+    ...TEA_COFFEE_SUPERMARKET_ITEMS,
 
     // 2. БАНКИ, КОНСЕРВЫ И ЗАГОТОВКИ
     { id: 'sup_canned_stew', itemId: 'stew_meat', nameRu: 'Тушёнка говяжья высший сорт (0.4L)', price: 125, description: 'Армейская тушёнка ГОСТ в герметичной жестяной банке с ключом.', category: 'food', effectText: '+75% Сытость' },
@@ -1300,7 +1309,8 @@ export const SHOP_CATALOGS: Record<string, ShopItem[]> = {
     { id: 'caf_choc_dark85', itemId: 'choc_foil_dark_bitter_85', nameRu: 'Шоколад горький 85% «Эквадор» (95г)', price: 145, description: 'Элитная плитка горького шоколада с какао-крупкой к капучино или эспрессо.', category: 'food', effectText: '95г · 85% какао' },
     { id: 'caf_choc_mint_sq', itemId: 'choc_square_mint_fondant', nameRu: 'Шоколад квадратный «Мятная прохлада» (95г)', price: 120, description: 'Тёмный шоколад с охлаждающей мятной помадной начинкой.', category: 'food', effectText: '95г · Мятная помадка' },
     { id: 'caf_choc_matcha', itemId: 'choc_king_matcha_yuzu', nameRu: 'Ремесленный шоколад XXL «Матча Удзи и Юзу» (180г)', price: 310, description: 'Авторская плитка белого шоколада с японским чаем Матча и начинкой юзу.', category: 'food', effectText: '180г · Матча + Юзу' },
-    { id: 'caf_soup', itemId: 'soup', nameRu: 'Горячий бульон в суповой пиале (0.5L)', price: 110, description: 'Глубокая суповая пиала согревающего наваристого бульона.', category: 'food', effectText: '+45% Сытость, +8°C Тепло' }
+    { id: 'caf_soup', itemId: 'soup', nameRu: 'Горячий бульон в суповой пиале (0.5L)', price: 110, description: 'Глубокая суповая пиала согревающего наваристого бульона.', category: 'food', effectText: '+45% Сытость, +8°C Тепло' },
+    ...TEA_COFFEE_CAFE_ITEMS
   ],
   gear_shop: [
     { id: 'gea_gummy_mint', itemId: 'gummy_pack_mini_mint_hearts', nameRu: 'Мармелад «Мята и Эвкалипт» (саше 10 шт., 40г)', price: 55, description: 'Компактный герметичный саше с мятой, эвкалиптом и мёдом в карман рюкзака.', category: 'food', effectText: '40г · Энергия в пути' },
@@ -2674,11 +2684,39 @@ export const ShopModal: React.FC<ShopModalProps> = (props) => {
       ) {
         return { id: 'grains', label: 'Крупы и культуры' };
       }
+      if (
+        rawContainerId.startsWith('tea_pack_') ||
+        id.startsWith('tea_dry_') ||
+        id.startsWith('tea_pack_') ||
+        id.includes('iced_tea_') ||
+        id === 'tea_bag_single' ||
+        id === 'tea_pyramid_single' ||
+        id === 'tea_puerh_mini'
+      ) {
+        return { id: 'tea', label: 'Чай и сборы' };
+      }
+      if (
+        rawContainerId.startsWith('coffee_pack_') ||
+        id.startsWith('coffee_dry_') ||
+        id.startsWith('coffee_pack_') ||
+        id.includes('cold_brew') ||
+        id.includes('iced_latte') ||
+        id.includes('iced_capp') ||
+        id.includes('iced_mocha') ||
+        id === 'coffee_drip_single' ||
+        id === 'coffee_capsule_single' ||
+        id === 'coffee_stick_single' ||
+        id === 'coffee_sachet_single' ||
+        id.includes('chicory_') ||
+        id.includes('cocoa_')
+      ) {
+        return { id: 'coffee', label: 'Кофе и какао' };
+      }
       if ((eff.includes('сытость') || id.includes('bread') || id.includes('meat') || id.includes('minced') || id.includes('beef') || id.includes('pork') || id.includes('chicken') || id.includes('turkey') || id.includes('sausage') || id.includes('cheese') || id.includes('potato') || id.includes('choc') || id.includes('gummy') || id.includes('canned') || id.includes('burger') || id.includes('shawarma') || id.includes('pie') || id.includes('noodle') || id.includes('pelmen') || id.includes('hotdog')) && (hasFill || (!rawContainerId.startsWith('chocolate_pack') && !rawContainerId.startsWith('pelmeni_pack')))) {
         return { id: 'food', label: 'Продукты и перекус' };
       }
       if (eff.includes('жажд') || eff.includes('бодрость') || id.includes('water') || id.includes('cola') || id.includes('soda') || id.includes('juice') || id.includes('energy') || id.includes('milk') || id.includes('tea') || id.includes('coffee') || id.includes('kvass') || id.includes('beer')) {
-        return { id: 'drinks', label: 'Напитки и кофе' };
+        return { id: 'drinks', label: 'Напитки и соки' };
       }
       if (!hasFill && (rawContainerId.includes('bag') || rawContainerId.includes('box') || rawContainerId.includes('sack') || rawContainerId.includes('pouch') || rawContainerId.includes('crate') || rawContainerId.includes('case') || rawContainerId.includes('lock') || rawContainerId.includes('cigarette') || rawContainerId.includes('lighter') || rawContainerId.includes('phone') || rawContainerId.includes('watch') || rawContainerId.startsWith('chocolate_pack') || rawContainerId.startsWith('pelmeni_pack') || rawContainerId.startsWith('candy_pouch') || rawContainerId.startsWith('paper_packaging') || rawContainerId.startsWith('vacuum_pack') || rawContainerId === 'tray_sealed_food')) {
         return { id: 'household', label: 'Тара и сопутствующее' };
