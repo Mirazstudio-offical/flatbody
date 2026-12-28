@@ -55,6 +55,8 @@ interface Arm {
   split: number;
   /** Distance at which the outline is cut across the arm. */
   end: number;
+  /** Where a zebra lies across the arm: distances of its near and far side. */
+  zebra: [number, number] | null;
 }
 
 interface Corner {
@@ -116,9 +118,10 @@ export function computeJunctionShape(inter: Intersection, roads: RoadSegment[]):
 
   const boxHalf = Math.max(inter.width, inter.height) / 2;
   const zebraReach = inter.crosswalks && inter.crosswalks.length > 0 ? boxHalf + 24 : 0;
+  for (const arm of arms) arm.zebra = findZebra(arm, inter);
   const widest = Math.max(...arms.map((a) => a.half));
   for (let i = 0; i < n; i++) {
-    arms[i].end = Math.max(widest + STEP, arms[i].end, corners[i].sA, corners[(i + n - 1) % n].sB, arms[i].split, arms[i].start, zebraReach) + STEP;
+    arms[i].end = Math.max(widest + STEP, arms[i].end, corners[i].sA, corners[(i + n - 1) % n].sB, arms[i].split, arms[i].start, zebraReach, arms[i].zebra ? arms[i].zebra[1] : 0) + STEP;
   }
 
   const outline: number[] = [];
@@ -153,18 +156,20 @@ export function computeJunctionShape(inter: Intersection, roads: RoadSegment[]):
     const pa = sideRun(a, 0, a.end, ease);
     const pb = sideRun(b, 0, ease, b.end);
     if (hasCenterLine(a) && hasCenterLine(b)) {
-      centerLines.push(flat([...pa, ...easeCurve(at(a, ease), dirAt(a, ease), at(b, ease), dirAt(b, ease)), ...pb]));
+      const line = [...pa, ...easeCurve(at(a, ease), dirAt(a, ease), at(b, ease), dirAt(b, ease)), ...pb];
+      centerLines.push(...cutAtZebras(line, [a, b]).map(flat));
     }
   }
   for (const arm of arms) {
     const isThrough = through !== null && (through[0] === arm || through[1] === arm);
-    if (!isThrough && hasCenterLine(arm) && arm.end > arm.split) centerLines.push(flat(sideRun(arm, 0, arm.end, arm.split)));
-    if (arm.paved && arm.road.lanes >= 4 && arm.end > arm.split) {
+    const from = Math.max(arm.split, arm.zebra ? arm.zebra[1] : 0);
+    if (!isThrough && hasCenterLine(arm) && arm.end > from) centerLines.push(flat(sideRun(arm, 0, arm.end, from)));
+    if (arm.paved && arm.road.lanes >= 4 && arm.end > from) {
       const lane = (arm.half * 2) / arm.road.lanes;
       for (let k = 1; k < arm.road.lanes; k++) {
         const lat = -arm.half + k * lane;
         if (!arm.road.isOneWay && Math.abs(lat) < 0.01) continue;
-        laneDividers.push(flat(sideRun(arm, lat, arm.end, arm.split)));
+        laneDividers.push(flat(sideRun(arm, lat, arm.end, from)));
       }
     }
   }
@@ -244,7 +249,7 @@ function addArm(arms: Arm[], inter: Intersection, road: RoadSegment, source: Vec
   let far = angleAt(300);
   while (far - near > Math.PI) far -= Math.PI * 2;
   while (far - near < -Math.PI) far += Math.PI * 2;
-  arms.push({ road, axis, normals, half: road.width / 2, paved: !road.isDirt && !road.isGravel, near, far, start, split: 0, end: 0 });
+  arms.push({ road, axis, normals, half: road.width / 2, paved: !road.isDirt && !road.isGravel, near, far, start, split: 0, end: 0, zebra: null });
 }
 
 /** Points every STEP px over REACH px; past the end of the road the last direction is continued. */
@@ -264,6 +269,52 @@ function resample(pts: Vector2D[], skip: number): Vector2D[] {
     out.push({ x: pts[seg].x + (pts[seg + 1].x - pts[seg].x) * t, y: pts[seg].y + (pts[seg + 1].y - pts[seg].y) * t });
   }
   return out;
+}
+
+/** Centre and depth of a zebra; `angle` runs across the road, along the walking direction. */
+export function crosswalkFrame(cw: Intersection['crosswalks'][number]): { x: number; y: number; angle: number; length: number; depth: number } {
+  if (cw.angle !== undefined && cw.cx !== undefined && cw.cy !== undefined && cw.length && cw.depth) {
+    return { x: cw.cx, y: cw.cy, angle: cw.angle, length: cw.length, depth: cw.depth };
+  }
+  const horizontal = cw.width > cw.height;
+  return {
+    x: cw.x + cw.width / 2,
+    y: cw.y + cw.height / 2,
+    angle: horizontal ? 0 : Math.PI / 2,
+    length: horizontal ? cw.width : cw.height,
+    depth: horizontal ? cw.height : cw.width
+  };
+}
+
+function findZebra(arm: Arm, inter: Intersection): [number, number] | null {
+  for (const cw of inter.crosswalks || []) {
+    const f = crosswalkFrame(cw);
+    for (let i = 0; i < arm.axis.length; i++) {
+      if (Math.hypot(arm.axis[i].x - f.x, arm.axis[i].y - f.y) > STEP) continue;
+      const dir = dirAt(arm, i * STEP);
+      if (Math.abs(dir.x * Math.cos(f.angle) + dir.y * Math.sin(f.angle)) > 0.2) break;
+      const pad = f.depth / 2 + 3;
+      return [i * STEP - pad, i * STEP + pad];
+    }
+  }
+  return null;
+}
+
+/** Splits a line where it would run under the zebra of one of the arms. */
+function cutAtZebras(line: Vector2D[], arms: Arm[]): Vector2D[][] {
+  const parts: Vector2D[][] = [[]];
+  for (const p of line) {
+    const covered = arms.some((arm) => {
+      if (!arm.zebra) return false;
+      const mid = (arm.zebra[0] + arm.zebra[1]) / 2;
+      const c = at(arm, mid);
+      const dir = dirAt(arm, mid);
+      return Math.abs((p.x - c.x) * dir.x + (p.y - c.y) * dir.y) < mid - arm.zebra[0] && Math.hypot(p.x - c.x, p.y - c.y) < arm.half;
+    });
+    if (!covered) parts[parts.length - 1].push(p);
+    else if (parts[parts.length - 1].length > 0) parts.push([]);
+  }
+  return parts.filter((part) => part.length > 1);
 }
 
 function isOffAxis(arm: Arm): boolean {
