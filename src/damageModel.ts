@@ -217,8 +217,12 @@ export function createCrushProfile(input: Omit<CrushInput, 'energy'>): CrushProf
     : zoneLength;
   const intrusionFraction = input.intrusionZoneFraction ?? DEFAULT_INTRUSION_ZONE_FRACTION;
   let cap = zoneLen * (1.0 + intrusionFraction);
-  // Бок: вмятина не уходит дальше оси кузова (иначе узлы двух бортов «проходят» друг сквозь друга)
-  if (input.zone === 'side') cap = Math.min(cap, input.width * 0.48);
+  // Бок: широкая стена упирается в силовой каркас (~0.48 ширины), а узкий столб/ствол
+  // при сильном ударе способен прорезать порог/пол и обернуть кузов за осевую линию.
+  if (input.zone === 'side') {
+    const isNarrowSide = input.contactWidthPx !== undefined && input.contactWidthPx < input.width * 0.45;
+    cap = Math.min(cap, isNarrowSide ? input.width * 0.64 : input.width * 0.48);
+  }
   const meanForce = MEAN_FORCE[input.zone] * (input.structureStiffness ?? 1.0);
   const carWidth = input.width;
   const contact = Math.min(carWidth, Math.max(1, input.contactWidthPx ?? carWidth));
@@ -412,10 +416,15 @@ export function zoneLengthPx(
 export function totalCapPx(
   car: { length: number; width: number },
   zone: ImpactZone,
-  intrusionZoneFraction: number = DEFAULT_INTRUSION_ZONE_FRACTION
+  intrusionZoneFraction: number = DEFAULT_INTRUSION_ZONE_FRACTION,
+  contactWidthPx?: number
 ): number {
   const cap = zoneLengthPx(car, zone) * (1.0 + intrusionZoneFraction);
-  return zone === 'side' ? Math.min(cap, car.width * 0.48) : cap;
+  if (zone === 'side') {
+    const isNarrowSide = contactWidthPx !== undefined && contactWidthPx < car.width * 0.45;
+    return Math.min(cap, isNarrowSide ? car.width * 0.64 : car.width * 0.48);
+  }
+  return cap;
 }
 
 /**
