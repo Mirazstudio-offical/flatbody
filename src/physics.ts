@@ -40,6 +40,7 @@ import { tickActiveStovesInBackground, tickActiveAppliancesInBackground } from '
 import { GuardrailPhysics } from './guardrailPhysics';
 import { BirdSystem } from './birdSystem';
 import { LitterSystem } from './litterSystem';
+import { separatePlayerFromAnimals } from './animalContact';
 import { AGRICULTURAL_FIELDS, getTerrainSlope } from './terrainElevation';
 import { stepOutriggers, isCraneStabilized } from './craneOutriggers';
 import {
@@ -7592,6 +7593,11 @@ export function updatePlayerPedestrianPhysics(
 
   let newX = player.x + player.vx * dt;
   let newY = player.y + player.vy * dt;
+
+  // Animal bodies. Resolved before walls and cars, so those have the last word on the player.
+  const outOfAnimals = separatePlayerFromAnimals(world?.animals, newX, newY);
+  newX = outOfAnimals.x;
+  newY = outOfAnimals.y;
 
   // Collision with buildings
   const pedRadius = 4.6;
