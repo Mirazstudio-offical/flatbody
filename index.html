@@ -51,6 +51,15 @@
         display: block;
         touch-action: none;
       }
+      #splash-frame {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: #000;
+        z-index: 2147483647;
+      }
     </style>
     <script>
       // Prevent context menus, long press popups and browser gestures on mobile
@@ -67,6 +76,42 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- Заставка при запуске: public/splash.html -->
+    <iframe id="splash-frame" src="./splash.html" title="mingames"></iframe>
+    <script>
+      (function () {
+        var frame = document.getElementById('splash-frame');
+        var keys = ['Space', 'Enter', 'Escape'];
+
+        // Пока идёт заставка, клавиши не должны доходить до игры
+        function onKey(e) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          if (e.type === 'keydown' && keys.indexOf(e.code) !== -1 && frame.contentWindow.skipSplash) {
+            frame.contentWindow.skipSplash();
+          }
+        }
+
+        function close() {
+          if (!frame.parentNode) return;
+          clearTimeout(timer);
+          window.removeEventListener('keydown', onKey, true);
+          window.removeEventListener('message', onMessage);
+          frame.remove();
+          window.focus();
+        }
+
+        function onMessage(e) {
+          if (e.source === frame.contentWindow && e.data && e.data.type === 'mingames:splash-done') close();
+        }
+
+        window.addEventListener('keydown', onKey, true);
+        window.addEventListener('message', onMessage);
+        frame.addEventListener('load', function () { frame.contentWindow.focus(); });
+        // Страховка: если заставка не загрузилась, игра всё равно откроется
+        var timer = setTimeout(close, 10000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
