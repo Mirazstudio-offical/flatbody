@@ -150,7 +150,13 @@
     <script>
       (function () {
         // Уходит, когда доиграла анимация (или игрок пропустил) и интерфейс игры уже смонтирован.
+        // Полная заставка один раз за сессию вкладки: после перезагрузки сразу меню.
         var splash = document.getElementById('splash');
+        var SEEN = 'flatbody_splash_seen';
+        try {
+          if (sessionStorage.getItem(SEEN)) { splash.remove(); return; }
+        } catch (e) {} // хранилище недоступно: показываем как обычно
+
         var keys = ['Space', 'Enter', 'Escape'];
         var played = false;
         var ready = false;
@@ -159,6 +165,10 @@
         function close() {
           if (closing) return;
           closing = true;
+          // Только доигранная или пропущенная: перезагрузка посреди заставки покажет её снова
+          if (played) {
+            try { sessionStorage.setItem(SEEN, '1'); } catch (e) {}
+          }
           clearTimeout(failsafe);
           window.removeEventListener('keydown', onKey, true);
           window.removeEventListener('keyup', onKey, true);
