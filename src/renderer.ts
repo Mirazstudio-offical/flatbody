@@ -19723,14 +19723,22 @@ export class GameRenderer {
       ctx.fillRect(0, 0, this.width, this.height);
     }
 
+    const snowDayFactor = Math.max(0, Math.min(1, 1.0 - nightAlpha));
     if (weights.snow > 0.02) {
-      const snowAlpha = (0.10 + weights.blizzard * 0.14) * weights.snow;
-      ctx.fillStyle = `rgba(219, 234, 254, ${snowAlpha.toFixed(3)})`;
+      const veilAtten = 0.22 + 0.78 * snowDayFactor;
+      const veilR = Math.round(28 + (219 - 28) * snowDayFactor);
+      const veilG = Math.round(41 + (234 - 41) * snowDayFactor);
+      const veilB = Math.round(62 + (254 - 62) * snowDayFactor);
+      const snowAlpha = (0.10 + weights.blizzard * 0.14) * weights.snow * veilAtten;
+      ctx.fillStyle = `rgba(${veilR}, ${veilG}, ${veilB}, ${snowAlpha.toFixed(3)})`;
       ctx.fillRect(0, 0, this.width, this.height);
       if (weights.blizzard > 0.1) {
         const gale = Math.sin(timeSec * 1.5) * 0.5 + 0.5;
-        const galeAlpha = (0.06 + gale * 0.08) * weights.blizzard;
-        ctx.fillStyle = `rgba(255, 255, 255, ${galeAlpha.toFixed(3)})`;
+        const galeR = Math.round(34 + (255 - 34) * snowDayFactor);
+        const galeG = Math.round(48 + (255 - 48) * snowDayFactor);
+        const galeB = Math.round(72 + (255 - 72) * snowDayFactor);
+        const galeAlpha = (0.06 + gale * 0.08) * weights.blizzard * veilAtten;
+        ctx.fillStyle = `rgba(${galeR}, ${galeG}, ${galeB}, ${galeAlpha.toFixed(3)})`;
         ctx.fillRect(0, 0, this.width, this.height);
       }
     }
@@ -20063,6 +20071,7 @@ export class GameRenderer {
         const streakX: number[] = [];
         const streakY: number[] = [];
 
+        const unlitSnowNightMult = Math.max(0.08, 1.0 - nightAlpha * 0.90);
         for (let l = 0; l < snowLayers.length; l++) {
           const layer = snowLayers[l];
           const baseFlakeR = layer.r * 1.45;
@@ -20078,8 +20087,8 @@ export class GameRenderer {
           streakX.length = 0;
           streakY.length = 0;
 
-          // Draw all unlit flakes in this layer with a single globalAlpha state
-          ctx.globalAlpha = layer.alpha;
+          // Draw all unlit flakes in this layer with a single globalAlpha state (attenuated by nightAlpha)
+          ctx.globalAlpha = layer.alpha * unlitSnowNightMult;
           for (let s = 0; s < layer.count; s++) {
             const seed = (s * 137.49 + l * 83.71);
             const sX = (seed % 1) * WORLD_CELL;
@@ -20127,7 +20136,7 @@ export class GameRenderer {
           // Batch all blizzard horizontal wind streaks for this layer into ONE stroke() call
           if (streakX.length > 0) {
             ctx.strokeStyle = 'rgba(240, 249, 255, 0.65)';
-            ctx.globalAlpha = layer.alpha * 0.55 * weights.blizzard;
+            ctx.globalAlpha = layer.alpha * 0.55 * weights.blizzard * unlitSnowNightMult;
             ctx.lineWidth = 0.9;
             ctx.beginPath();
             for (let k = 0; k < streakX.length; k++) {
