@@ -3,7 +3,7 @@ import { isVehicleReverseGearActive, CAR_CONFIGS, canVehicleHaveHitch, createDef
 import { getWorldBounds } from './worldBounds';
 import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch, stepConverter, stepFreeEngine, STALL_RPM_SHARE } from './clutchModel';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
-import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection, EngineState } from './types';
+import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection, EngineState, Tree } from './types';
 import type { SpatialGrid } from './spatialGrid';
 import { getBuildingLayout, constrainPlayerToInterior } from './buildingInteriors';
 import { constrainPlayerToBusInterior, getTruckBodyInteriorLayout } from './busInteriorSystem';
@@ -40,6 +40,8 @@ import { tickActiveStovesInBackground, tickActiveAppliancesInBackground } from '
 import { GuardrailPhysics } from './guardrailPhysics';
 import { BirdSystem } from './birdSystem';
 import { LitterSystem } from './litterSystem';
+import { separatePlayerFromAnimals } from './animalContact';
+import { circleTrunkPush } from './treeTrunks';
 import { AGRICULTURAL_FIELDS, getTerrainSlope } from './terrainElevation';
 import { stepOutriggers, isCraneStabilized } from './craneOutriggers';
 import {
@@ -6713,6 +6715,8 @@ export function syncPlayerWithMovingParent(
   }
 }
 
+const _pedTreesScratch: Tree[] = [];
+
 export function updatePlayerPedestrianPhysics(
   player: Player,
   input: InputState,
@@ -6723,7 +6727,8 @@ export function updatePlayerPedestrianPhysics(
   worldHeight: number = 30000,
   world?: GameWorld,
   vehGrid?: any,
-  propsGrid?: any
+  propsGrid?: any,
+  treeGrid?: SpatialGrid<Tree>
 ) {
   if (player.isInVehicle) return;
 
@@ -7593,6 +7598,11 @@ export function updatePlayerPedestrianPhysics(
   let newX = player.x + player.vx * dt;
   let newY = player.y + player.vy * dt;
 
+  // Animal bodies. Resolved before walls and cars, so those have the last word on the player.
+  const outOfAnimals = separatePlayerFromAnimals(world?.animals, newX, newY);
+  newX = outOfAnimals.x;
+  newY = outOfAnimals.y;
+
   // Collision with buildings
   const pedRadius = 4.6;
   for (const bld of buildings) {
@@ -7759,6 +7769,18 @@ export function updatePlayerPedestrianPhysics(
           newX += localPushX * cosP - localPushY * sinP;
           newY += localPushX * sinP + localPushY * cosP;
         }
+      }
+    }
+  }
+
+  // Collision with tree trunks
+  if (treeGrid) {
+    const trunks = treeGrid.queryRadius(newX, newY, 24, _pedTreesScratch);
+    for (let i = 0; i < trunks.length; i++) {
+      const out = circleTrunkPush(trunks[i], newX, newY, pedRadius);
+      if (out) {
+        newX += out.x;
+        newY += out.y;
       }
     }
   }

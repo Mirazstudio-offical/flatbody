@@ -15,6 +15,7 @@ import { sound } from './audio';
 import { performanceConfig } from './performanceConfig';
 import { BirdSystem } from './birdSystem';
 import { LitterSystem } from './litterSystem';
+import { SpatialGrid } from './spatialGrid';
 
 export interface TreeShakeState {
   treeX: number;
@@ -75,6 +76,7 @@ interface ForestMammal {
 }
 
 export class ForestSystem {
+  private static scratchShakeTrees: Tree[] = [];
   private static treeShakes: Map<string, TreeShakeState> = new Map();
   private static driftParticles: CanopyDriftParticle[] = [];
   private static readonly MAX_DRIFT_PARTICLES = 140;
@@ -107,6 +109,39 @@ export class ForestSystem {
     const h = Math.imul(Math.floor(x) ^ seed, 374761393) + Math.imul(Math.floor(y) ^ (seed >> 1), 668265263);
     const h2 = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h2 ^ (h2 >>> 16)) >>> 0) / 4294967296;
+  }
+
+  /**
+   * Vehicles brushing past trees shake the crowns and knock leaves off. Runs with the
+   * simulation, so it does not depend on the camera or graphics quality.
+   */
+  public static shakeTreesByVehicles(world: GameWorld, vehicles: Vehicle[], treeGrid: SpatialGrid<Tree>) {
+    const season = world.calendar?.season || 'summer';
+    for (let vIdx = 0; vIdx < vehicles.length; vIdx++) {
+      const v = vehicles[vIdx];
+      const vSpeed = Math.hypot(v.vx || 0, v.vy || 0) || Math.abs(v.speed || 0);
+      if (vSpeed < 6) continue;
+      const reach = (v.width || 20) * 0.5 + 16;
+      const trees = treeGrid.queryRadius(v.x, v.y, reach + 40, this.scratchShakeTrees);
+      for (let tIdx = 0; tIdx < trees.length; tIdx++) {
+        const t = trees[tIdx];
+        const dx = t.x - v.x;
+        const dy = t.y - v.y;
+        const hitR = reach + (t.radius || 16) * 0.72;
+        if (dx * dx + dy * dy >= hitR * hitR) continue;
+        this.triggerTreeShake(
+          t.id,
+          t.x,
+          t.y,
+          t.radius || 16,
+          Math.min(1.2, vSpeed * 0.025),
+          v.vx || Math.cos(v.angle),
+          v.vy || Math.sin(v.angle),
+          season,
+          world
+        );
+      }
+    }
   }
 
   /**
@@ -346,36 +381,6 @@ export class ForestSystem {
     const isWinter = season === 'winter';
     const weatherWeights = getEffectiveWeatherWeights(world);
     const sunState = getCurrentSunShadowState();
-
-    // Check if vehicles brush closely past any visible trees to trigger physical branch shake
-    if (visibleVehicles.length > 0) {
-    for (let vIdx = 0; vIdx < visibleVehicles.length; vIdx++) {
-      const v = visibleVehicles[vIdx];
-      const vSpeed = Math.hypot(v.vx || 0, v.vy || 0) || Math.abs(v.speed || 0);
-      if (vSpeed < 6) continue;
-      const reach = (v.width || 20) * 0.5 + 16;
-      for (let tIdx = 0; tIdx < vpTrees.length; tIdx++) {
-        const t = vpTrees[tIdx];
-        const dx = t.x - v.x;
-        const dy = t.y - v.y;
-        const dSq = dx * dx + dy * dy;
-        const hitR = reach + (t.radius || 16) * 0.72;
-        if (dSq < hitR * hitR) {
-          this.triggerTreeShake(
-            t.id,
-            t.x,
-            t.y,
-            t.radius || 16,
-            Math.min(1.2, vSpeed * 0.025),
-            v.vx || Math.cos(v.angle),
-            v.vy || Math.sin(v.angle),
-            season,
-            world
-          );
-        }
-      }
-    }
-    }
 
     ctx.save();
 

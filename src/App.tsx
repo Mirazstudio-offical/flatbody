@@ -74,6 +74,7 @@ import { geminiTrafficController } from './geminiTrafficDecisions';
 import { RailwaySignalingSystem } from './railwaySignalingSystem';
 import { TrainSystem } from './trainSystem';
 import { AnimalSystem } from './animalSystem';
+import { ForestSystem } from './forestSystem';
 import { CRASH_TEST_KAMAZ_ID, updateCrashTestIntercept } from './crashTestIntercept';
 import { updateCameraPoles } from './cameraPoleSystem';
 import { triggerPlayerActionAnim } from './humanAnimationSystem';
@@ -5913,8 +5914,10 @@ export default function App() {
         }
         // 4b. Update Living Wildlife, Pasture Livestock & Urban Animals
         if (!isNetworkGuest) {
-          AnimalSystem.updateAnimals(world, player, dt, vehGrid, bldGrid, spatialGridPropsRef.current, pedGrid);
+          AnimalSystem.updateAnimals(world, player, dt, vehGrid, bldGrid, spatialGridPropsRef.current, pedGrid, spatialGridTreesRef.current);
         }
+        // Crowns shaken by passing vehicles shed leaves (only near the player, where they can be seen)
+        ForestSystem.shakeTreesByVehicles(world, vehGrid.queryRadius(player.x, player.y, 700), spatialGridTreesRef.current);
         // 4c. Update Active Ballistic Projectiles, Shell Casings & Impact Marks
         updateWorldBallistics(world, player, dt, performance.now() * 0.001);
         const tPedEnd = performance.now();
@@ -5979,7 +5982,7 @@ export default function App() {
           } else {
             const isLyingInBed = bedSleepStateRef.current && bedSleepStateRef.current.isActive;
             const effectiveInput = isLyingInBed ? { ...input, forward: false, backward: false, left: false, right: false, sprint: false, handbrake: false, jump: false } : input;
-            updatePlayerPedestrianPhysics(player, effectiveInput, playerNearbyBuildings, dt, camera.angle, world.width, world.height, world, vehGrid, spatialGridPropsRef.current);
+            updatePlayerPedestrianPhysics(player, effectiveInput, playerNearbyBuildings, dt, camera.angle, world.width, world.height, world, vehGrid, spatialGridPropsRef.current, spatialGridTreesRef.current);
             if (!player.needsHospitalEvacuation) {
               camera.targetX = player.x;
               camera.targetY = player.y;

@@ -7,6 +7,7 @@ import {
   LitterType,
   Pedestrian,
   Player,
+  Tree,
   Vehicle,
 } from './types';
 import { getCurrentSunShadowState, SunShadowState } from './shadowSystem';
@@ -265,11 +266,8 @@ const LITTER_PROFILES: Record<LitterType, LitterPhysicalProfile> = {
 };
 
 interface CachedActiveVehicle {
-  veh: Vehicle;
   x: number;
   y: number;
-  vx: number;
-  vy: number;
   speed: number;
   cosA: number;
   sinA: number;
@@ -278,6 +276,7 @@ interface CachedActiveVehicle {
   halfW: number;
   wakeRad: number;
   wakeRadSq: number;
+  onRails?: boolean;
 }
 
 const CANOPY_ALTITUDE_SPLIT = 14.0;
@@ -293,6 +292,21 @@ export class LitterSystem {
   private static _visibleCandidatesScratch: LitterItem[] = [];
   private static _lastCanopySpawnSec = 0;
   private static _dynamicSeq = 1;
+  private static _shedTrees: Tree[] = [];
+  private static _shedSource: Tree[] | null = null;
+  private static _shedX = 0;
+  private static _shedY = 0;
+
+  /** Trees around the player, refreshed only after they walk away from the cached spot. */
+  private static treesAround(trees: Tree[], x: number, y: number): Tree[] {
+    if (this._shedSource !== trees || Math.hypot(x - this._shedX, y - this._shedY) > 250) {
+      this._shedSource = trees;
+      this._shedX = x;
+      this._shedY = y;
+      this._shedTrees = trees.filter((t) => (t.x - x) ** 2 + (t.y - y) ** 2 < 950 * 950);
+    }
+    return this._shedTrees;
+  }
 
   public static hashString(s: string): number {
     let h = 2166136261 >>> 0;
@@ -622,31 +636,27 @@ export class LitterSystem {
     const wSin = Math.sin(wind.angle);
 
     // 1. Spontaneous wind-driven canopy leaf shedding from nearby trees
-    const spawnInterval = season === 'autumn' ? 0.14 : 0.28;
+    // One leaf per interval: with the pool cap of 165 an autumn leaf lives about 40 s
+    const spawnInterval = season === 'autumn' ? 0.25 : 1.2;
     if (season !== 'winter' && nowSec - this._lastCanopySpawnSec > spawnInterval && world.trees && world.trees.length > 0) {
       this._lastCanopySpawnSec = nowSec;
-      // Pick 1-2 random trees near player
-      const attempts = season === 'autumn' ? 3 : 2;
-      for (let a = 0; a < attempts; a++) {
-        const t = world.trees[Math.floor(Math.random() * world.trees.length)];
-        const dxT = t.x - player.x;
-        const dyT = t.y - player.y;
-        if (dxT * dxT + dyT * dyT < 950 * 950) {
-          const r = t.radius || 16;
-          const ang = Math.random() * Math.PI * 2;
-          const dist = Math.random() * r * 0.85;
-          const driftSpd = (10 + wSpd * 0.75) * (0.75 + Math.random() * 0.5);
-          this.spawnCanopyFoliage(
-            world,
-            t.x + Math.cos(ang) * dist,
-            t.y + Math.sin(ang) * dist,
-            wCos * driftSpd + (Math.random() - 0.5) * 12,
-            wSin * driftSpd + (Math.random() - 0.5) * 12,
-            t.type || 'birch',
-            season,
-            false
-          );
-        }
+      const near = this.treesAround(world.trees, player.x, player.y);
+      if (near.length > 0) {
+        const t = near[Math.floor(Math.random() * near.length)];
+        const r = t.radius || 16;
+        const ang = Math.random() * Math.PI * 2;
+        const dist = Math.random() * r * 0.85;
+        const driftSpd = (10 + wSpd * 0.75) * (0.75 + Math.random() * 0.5);
+        this.spawnCanopyFoliage(
+          world,
+          t.x + Math.cos(ang) * dist,
+          t.y + Math.sin(ang) * dist,
+          wCos * driftSpd + (Math.random() - 0.5) * 12,
+          wSin * driftSpd + (Math.random() - 0.5) * 12,
+          t.type || 'birch',
+          season,
+          false
+        );
       }
     }
 
@@ -670,11 +680,8 @@ export class LitterSystem {
       const halfW = (v.width || 22) * 0.5;
       const wakeRad = halfL * 2.4 + Math.min(48, spd * 0.35);
       activeVehicles.push({
-        veh: v,
         x: v.x,
         y: v.y,
-        vx: v.vx || Math.cos(v.angle) * v.speed,
-        vy: v.vy || Math.sin(v.angle) * v.speed,
         speed: spd,
         cosA: Math.cos(v.angle),
         sinA: Math.sin(v.angle),
@@ -683,6 +690,33 @@ export class LitterSystem {
         halfW,
         wakeRad,
         wakeRadSq: wakeRad * wakeRad,
+      });
+    }
+
+    for (const car of world.rollingStock || []) {
+      const spd = Math.abs(car.speed || 0);
+      const dx = car.x - player.x;
+      const dy = car.y - player.y;
+      if (spd < 4 || dx * dx + dy * dy > 2250000) continue;
+      // Car body axis, oriented along the direction of travel
+      const dir = car.direction ?? 1;
+      const facing = Math.cos(car.angle) < 0 ? -dir : dir;
+      const cosA = Math.cos(car.angle) * facing;
+      const sinA = Math.sin(car.angle) * facing;
+      const halfL = car.length * 0.5;
+      const wakeRad = halfL * 1.4 + Math.min(48, spd * 0.35);
+      activeVehicles.push({
+        x: car.x,
+        y: car.y,
+        speed: spd,
+        cosA,
+        sinA,
+        dirSign: 1,
+        halfL,
+        halfW: car.width * 0.5,
+        wakeRad,
+        wakeRadSq: wakeRad * wakeRad,
+        onRails: true,
       });
     }
 
@@ -971,24 +1005,32 @@ export class LitterSystem {
           const underWheel =
             (Math.abs(Math.abs(relFwd) - wheelLon) < 7.5 && Math.abs(absSide - wheelLat) < 5.2);
 
-          if (underWheel && cv.speed > 4) {
+          if (underWheel && cv.speed > 4 && !cv.onRails) {
             // Tire crushing & tread ejection
             lit.crushed = Math.min(1.0, crushed + (1.0 - profile.crushResistance * 0.5) * 0.75);
-            const ejectSpd = cv.speed * 0.55 + 18;
-            lit.vx = -cv.cosA * cv.dirSign * ejectSpd + (Math.random() - 0.5) * 28;
-            lit.vy = -cv.sinA * cv.dirSign * ejectSpd + (Math.random() - 0.5) * 28;
-            lit.rotationSpeed = (Math.random() - 0.5) * 16;
-          } else {
+            // The tread pins the item to the road and drags it a little forward
+            const drag = cv.speed * 0.08;
+            lit.vx = cv.cosA * cv.dirSign * drag;
+            lit.vy = cv.sinA * cv.dirSign * drag;
+            lit.rotationSpeed = (Math.random() - 0.5) * 3;
+            lit.isAirborne = false;
+            lit.altitude = 0;
+            lit.vz = 0;
+          } else if (cv.speed > 4 && Math.abs(absSide - wheelLat) >= 5.2) {
+            // A standing vehicle moves no air: only a moving one deflects what is under it.
+            // Items lying in a wheel track stay there until the tyre reaches them.
             // Bumper / underbody deflection outward
             const sideSign = relSide >= 0 ? 1 : -1;
             const outVx = -cv.sinA * sideSign;
             const outVy =  cv.cosA * sideSign;
-            const push = cv.speed * 0.72 + 22;
-            lit.vx += (cv.cosA * cv.dirSign * 0.45 + outVx * 0.85) * push * dt * 12;
-            lit.vy += (cv.sinA * cv.dirSign * 0.45 + outVy * 0.85) * push * dt * 12;
+            const push = cv.speed * 0.4;
+            lit.vx += (cv.cosA * cv.dirSign * 0.45 + outVx * 0.85) * push * dt * 8;
+            lit.vy += (cv.sinA * cv.dirSign * 0.45 + outVy * 0.85) * push * dt * 8;
             lit.rotationSpeed += sideSign * 10 * dt;
           }
-        } else if (cv.speed > 14) {
+        } else if (cv.speed > 14 && alt < 28) {
+          // The wake is strongest at road level and gone above roof height
+          const heightFactor = 1.0 - alt / 28;
           // 2. High-Speed Aerodynamic Bow-Wave & Rear Kármán Vortex Slipstream
           const dist = Math.sqrt(distSq) || 1;
           const falloff = Math.max(0, 1.0 - dist / cv.wakeRad);
@@ -1004,8 +1046,10 @@ export class LitterSystem {
             profile.kinematicClass === 'light_film';
 
           if (relFwd > cv.halfL * 0.3) {
+            // The bow wave builds up with speed: faint at 20 km/h, full from 60 km/h
+            const bowRise = Math.max(0, Math.min(1, (cv.speed - 45) / 220));
             // Forward Bow-Wave pushes litter outward and ahead of the front bumper
-            const bowStrength = (cv.speed * 0.65 + 14) * falloff * (isLightAero ? 1.15 : 0.42);
+            const bowStrength = (cv.speed * 0.65 + 14) * falloff * heightFactor * bowRise * (isLightAero ? 1.15 : 0.42);
             lit.vx += (vDirX * 0.38 + latX * 0.92) * bowStrength * dt * 5.5;
             lit.vy += (vDirY * 0.38 + latY * 0.92) * bowStrength * dt * 5.5;
           } else {
@@ -1016,16 +1060,18 @@ export class LitterSystem {
             const swirlForce =
               (cv.speed * 0.92 + 26) *
               falloff *
+              heightFactor *
               (isLightAero ? capillaryAdhesion * 1.25 : profile.kinematicClass === 'cylinder_roll' ? 0.45 : 0.18);
 
             lit.vx += (vDirX * wakeDrag + latX * inwardPull) * swirlForce * dt * 6.5;
             lit.vy += (vDirY * wakeDrag + latY * inwardPull) * swirlForce * dt * 6.5;
             lit.rotationSpeed += sideSign * (7.5 + cv.speed * 0.1) * falloff * dt * 5.5;
 
-            if (isLightAero && capillaryAdhesion > 0.3 && cv.speed > 20) {
+            // Lift ceiling grows with speed: about 0.7 m at 20 km/h, 1.4 m from 40 km/h
+            if (isLightAero && capillaryAdhesion > 0.3 && cv.speed > 20 && alt < Math.min(22, cv.speed * 0.12)) {
               lit.isAirborne = true;
               lit.airborneTimer = Math.max(lit.airborneTimer || 0, 1.1 + Math.min(1.6, cv.speed * 0.016));
-              lit.vz = Math.max(lit.vz ?? 0, 20 + cv.speed * 0.42 * falloff);
+              lit.vz = Math.max(lit.vz ?? 0, Math.min(26, 8 + cv.speed * 0.18 * falloff));
             }
           }
         }
@@ -1035,7 +1081,7 @@ export class LitterSystem {
       // D. PLAYER & NPC FOOTSTEP KICKS AND SPRINT SLIPSTREAM
       // =======================================================================
       if (!player.isInVehicle && alt < 12) {
-        if (distSqP < 256 && distSqP > 0.01) { // < 16px direct foot kick
+        if (pFootSpd > 8 && distSqP < 256 && distSqP > 0.01) { // < 16px: only a moving foot kicks
           lit.sleeping = false;
           const dP = Math.sqrt(distSqP);
           const kickDirX = pFootSpd > 8 ? (pFootVx / pFootSpd) * 0.72 + (dxP / dP) * 0.28 : dxP / dP;

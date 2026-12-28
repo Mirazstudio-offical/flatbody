@@ -16,12 +16,22 @@ import {
   Vehicle,
   AnimalState,
 } from './types';
-import { getMapFeatures } from './worldBounds';
+import { getMapFeatures, getWorldBounds } from './worldBounds';
+import {
+  animalBodyPoints,
+  animalBodyRadius,
+  ANIMAL_BLOCK_MASS_KG,
+  animalGapTo,
+  separateAnimalFromPlayer,
+  separateAnimalsFromEachOther,
+} from './animalContact';
+import { circleTrunkPush } from './treeTrunks';
 import { getBiomeSampleAt } from './biomeSystem';
 import { getUniversalWaterDepthAt } from './riverSystem';
 import {
   addOrGrowFluidStain,
   applyVehicleDamageAndDeformation,
+  checkPedestrianBoxCollision,
   checkPedestrianBuildingCollision,
   checkPedestrianRollingStockCollision,
   checkPedestrianVehicleCollision,
@@ -691,6 +701,7 @@ export class AnimalSystem {
   private static scratchBuildings: Building[] = [];
   private static scratchProps: StreetProp[] = [];
   private static scratchPeds: Pedestrian[] = [];
+  private static scratchTrees: Tree[] = [];
 
   private static findNearestTree(world: GameWorld, x: number, y: number, maxDist: number): Tree | null {
     const trees = world.trees;
@@ -1179,15 +1190,31 @@ export class AnimalSystem {
     world: GameWorld,
     player: Player,
     vehGrid: SpatialGrid<Vehicle> | undefined,
-    nowSec: number
+    nowSec: number,
+    dt: number
   ) {
     const cfg = ANIMAL_SPECIES_CONFIG[a.species];
     const nearbyCars = vehGrid ? vehGrid.queryRadius(a.x, a.y, 92, this.scratchVehicles) : world.vehicles;
 
     for (let i = 0; i < nearbyCars.length; i++) {
       const car = nearbyCars[i];
-      const res = checkPedestrianVehicleCollision(a.x, a.y, a.radius, car);
-      if (!res.collided) continue;
+      // The deepest of the rump / centre / nose circles decides the contact
+      const bodyR = animalBodyRadius(a);
+      let res: ReturnType<typeof checkPedestrianVehicleCollision> | null = null;
+      let resDepth = 0;
+      let pushX = 0;
+      let pushY = 0;
+      for (const p of animalBodyPoints(a)) {
+        const hit = checkPedestrianVehicleCollision(p.x, p.y, bodyR, car);
+        if (!hit.collided) continue;
+        const depth = Math.hypot(hit.x - p.x, hit.y - p.y);
+        if (res && depth <= resDepth) continue;
+        res = hit;
+        resDepth = depth;
+        pushX = hit.x - p.x;
+        pushY = hit.y - p.y;
+      }
+      if (!res) continue;
 
       const carVx = car.vx || Math.cos(car.angle) * (car.speed || 0);
       const carVy = car.vy || Math.sin(car.angle) * (car.speed || 0);
@@ -1199,12 +1226,35 @@ export class AnimalSystem {
       const { cls, massKg: vehMass } = classifyVehicle(car);
 
       // Push animal outside vehicle polygon unless it is small and being run over underneath a heavy high-clearance truck
-      const isUnderWheelCrush =
-        cls === 'heavy_truck' && a.massKg < 40 && Math.hypot(carVx, carVy) * PX_S_TO_SPEED_KMH > 12;
+      const carKmh = Math.hypot(carVx, carVy) * PX_S_TO_SPEED_KMH;
+      let isUnderWheelCrush = cls === 'heavy_truck' && a.massKg < 40 && carKmh > 12;
+
+      // Small animals fit under any four-wheeled vehicle: only a wheel track hurts them,
+      // between the tracks the body passes overhead.
+      if (a.massKg < ANIMAL_BLOCK_MASS_KG && cls !== 'motorcycle' && carKmh > 12) {
+        const side = Math.abs(-(a.x - car.x) * Math.sin(car.angle) + (a.y - car.y) * Math.cos(car.angle));
+        const underWheelTrack = Math.abs(side - car.width * 0.41) < bodyR + 2.5;
+        if (!underWheelTrack) {
+          if (a.state !== 'dead' && a.state !== 'knocked_down') {
+            a.state = 'fleeing';
+            a.threatX = car.x;
+            a.threatY = car.y;
+            a.stateTimer = 3.2;
+          }
+          continue;
+        }
+        isUnderWheelCrush = true;
+      }
 
       if (!isUnderWheelCrush) {
-        a.x = res.x;
-        a.y = res.y;
+        a.x += pushX;
+        a.y += pushY;
+
+        // A heavy body resists a car that leans on it: the car cannot bulldoze it for free
+        const towards = res.normalX * Math.cos(car.angle) + res.normalY * Math.sin(car.angle);
+        if (a.massKg >= 80 && impactKmh < 14 && (car.speed || 0) * towards > 0) {
+          car.speed = (car.speed || 0) * Math.exp((-12 * a.massKg * dt) / vehMass);
+        }
       }
 
       if (impactKmh < 5 && !isUnderWheelCrush) {
@@ -1424,21 +1474,33 @@ export class AnimalSystem {
     a: Animal,
     world: GameWorld,
     bldGrid: SpatialGrid<Building> | undefined,
-    propGrid: SpatialGrid<StreetProp> | undefined
+    propGrid: SpatialGrid<StreetProp> | undefined,
+    treeGrid: SpatialGrid<Tree> | undefined
   ): boolean {
     let blocked = false;
+
+    // The body is a capsule: every obstacle is tested against its rump, centre and nose
+    const bodyR = animalBodyRadius(a);
+    const reach = a.bodyLength * 0.5;
+    const points = animalBodyPoints(a);
+    const push = (dx: number, dy: number) => {
+      a.x += dx;
+      a.y += dy;
+      for (const p of points) {
+        p.x += dx;
+        p.y += dy;
+      }
+      blocked = true;
+    };
 
     // 1. Buildings
     const blds = bldGrid ? bldGrid.queryRadius(a.x, a.y, 110, this.scratchBuildings) : world.buildings;
     for (let i = 0; i < blds.length; i++) {
       const b = blds[i];
-      if (a.x + a.radius > b.x && a.x - a.radius < b.x + b.width && a.y + a.radius > b.y && a.y - a.radius < b.y + b.height) {
-        const res = checkPedestrianBuildingCollision(a.x, a.y, a.radius, b);
-        if (res.collided) {
-          a.x = res.x;
-          a.y = res.y;
-          blocked = true;
-        }
+      if (a.x + reach <= b.x || a.x - reach >= b.x + b.width || a.y + reach <= b.y || a.y - reach >= b.y + b.height) continue;
+      for (const p of points) {
+        const res = checkPedestrianBuildingCollision(p.x, p.y, bodyR, b);
+        if (res.collided) push(res.x - p.x, res.y - p.y);
       }
     }
 
@@ -1446,40 +1508,62 @@ export class AnimalSystem {
     const props = propGrid ? propGrid.queryRadius(a.x, a.y, 50, this.scratchProps) : world.props;
     for (let i = 0; i < props.length; i++) {
       const prop = props[i];
+      if (Math.abs(prop.x - a.x) > reach + 24 || Math.abs(prop.y - a.y) > reach + 24) continue;
       const hb = getPropHitbox(prop);
       if (hb.shape === 'none' || (prop.isBroken && hb.isWalkableWhenBroken)) continue;
-      if (hb.shape === 'circle') {
-        const r = hb.radius || 3.5;
-        const dx = a.x - prop.x;
-        const dy = a.y - prop.y;
-        const minD = a.radius + r;
-        const d2 = dx * dx + dy * dy;
-        if (d2 < minD * minD && d2 > 0.0001) {
-          const dist = Math.sqrt(d2);
-          const ov = minD - dist;
-          a.x += (dx / dist) * ov;
-          a.y += (dy / dist) * ov;
-          blocked = true;
+      const cos = Math.cos(prop.angle || 0);
+      const sin = Math.sin(prop.angle || 0);
+      for (const p of points) {
+        const dx = p.x - prop.x;
+        const dy = p.y - prop.y;
+        if (hb.shape === 'circle') {
+          const minD = bodyR + (hb.radius || 3.5);
+          const d2 = dx * dx + dy * dy;
+          if (d2 < minD * minD && d2 > 0.0001) {
+            const dist = Math.sqrt(d2);
+            push((dx / dist) * (minD - dist), (dy / dist) * (minD - dist));
+          }
+        } else {
+          const localX = dx * cos + dy * sin;
+          const localY = -dx * sin + dy * cos;
+          const hw = hb.halfWidth!;
+          const hh = hb.halfHeight!;
+          const res = checkPedestrianBoxCollision(localX, localY, bodyR, { x: -hw, y: -hh, width: hw * 2, height: hh * 2 });
+          if (res.collided) {
+            const ox = res.x - localX;
+            const oy = res.y - localY;
+            push(ox * cos - oy * sin, ox * sin + oy * cos);
+          }
         }
       }
     }
 
-    // 3. Guardrails (large deer/moose/horses can leap low guardrails when fleeing; others bounce off)
+    // 3. Tree trunks (small animals slip between roots and climb)
+    if (treeGrid && a.massKg >= ANIMAL_BLOCK_MASS_KG) {
+      const trees = treeGrid.queryRadius(a.x, a.y, reach + 12, this.scratchTrees);
+      for (let i = 0; i < trees.length; i++) {
+        for (const p of points) {
+          const out = circleTrunkPush(trees[i], p.x, p.y, bodyR);
+          if (out) push(out.x, out.y);
+        }
+      }
+    }
+
+    // 4. Guardrails (large deer/moose/horses can leap low guardrails when fleeing; others bounce off)
     const rails = world.guardrails;
     const canLeapRail = a.state === 'fleeing' && (a.species === 'roe_deer' || a.species === 'moose' || a.species === 'horse');
     if (rails && rails.length > 0 && !canLeapRail) {
       for (let i = 0; i < rails.length; i++) {
         const rail = rails[i];
-        const effW = (rail.width || 4) * 0.5 + a.radius;
-        const hit = closestPointOnRail(rail, a.x, a.y, effW);
-        if (!hit) continue;
-        a.x += hit.nx * (effW - hit.dist);
-        a.y += hit.ny * (effW - hit.dist);
-        blocked = true;
+        const effW = (rail.width || 4) * 0.5 + bodyR;
+        for (const p of points) {
+          const hit = closestPointOnRail(rail, p.x, p.y, effW);
+          if (hit) push(hit.nx * (effW - hit.dist), hit.ny * (effW - hit.dist));
+        }
       }
     }
 
-    // 4. Deep river avoidance (moose & bears can wade deeper than small mammals)
+    // 5. Deep river avoidance (moose & bears can wade deeper than small mammals)
     const maxSafeDepth = a.species === 'moose' || a.species === 'bear' ? 0.72 : 0.36;
     const waterDepth = getUniversalWaterDepthAt(world, a.x, a.y);
     if (waterDepth > maxSafeDepth && a.state !== 'knocked_down' && a.state !== 'dead') {
@@ -1491,8 +1575,10 @@ export class AnimalSystem {
       blocked = true;
     }
 
-    a.x = clamp(a.x, 40, world.width - 40);
-    a.y = clamp(a.y, 40, world.height - 40);
+    // Maps may extend into negative coordinates
+    const bounds = getWorldBounds(world, 40);
+    a.x = clamp(a.x, bounds.minX, bounds.maxX);
+    a.y = clamp(a.y, bounds.minY, bounds.maxY);
     return blocked;
   }
 
@@ -1506,7 +1592,8 @@ export class AnimalSystem {
     vehGrid?: SpatialGrid<Vehicle>,
     bldGrid?: SpatialGrid<Building>,
     propGrid?: SpatialGrid<StreetProp>,
-    pedGrid?: SpatialGrid<Pedestrian>
+    pedGrid?: SpatialGrid<Pedestrian>,
+    treeGrid?: SpatialGrid<Tree>
   ) {
     if (!performanceConfig.enableAnimals) {
       if (world.animals && world.animals.length > 0) world.animals.length = 0;
@@ -1599,9 +1686,9 @@ export class AnimalSystem {
         a.gaitType = 'rest';
         a.waterDepth = getUniversalWaterDepthAt(world, a.x, a.y);
 
-        this.resolveStaticObstacles(a, world, bldGrid, propGrid);
+        this.resolveStaticObstacles(a, world, bldGrid, propGrid, treeGrid);
         // Dead or downed bodies can still be run over / nudged by subsequent vehicles
-        this.resolveVehicleAndTrainCollisions(a, world, player, vehGrid, nowSec);
+        this.resolveVehicleAndTrainCollisions(a, world, player, vehGrid, nowSec, safeDt);
 
         if (a.state === 'dead') {
           a.deadTimer += safeDt;
@@ -2063,7 +2150,7 @@ export class AnimalSystem {
         const dist = Math.hypot(dx, dy) || 1;
         const chargeSpd = cfg.runSpeed * 0.94 * injurySpeedMult;
 
-        if (a.attackCooldown > 0.75 && dist < a.radius + 38) {
+        if (a.attackCooldown > 0.75 && dist < a.bodyLength * 0.5 + 38) {
           // Brief predatory circling/pacing right after landing a bite or strike
           const orbitAng = Math.atan2(dy, dx) + (a.seed % 2 === 0 ? 1.15 : -1.15);
           desiredVX = Math.cos(orbitAng) * cfg.trotSpeed * 0.72 * injurySpeedMult;
@@ -2074,7 +2161,7 @@ export class AnimalSystem {
         }
 
         // Melee gore / bite / lunge against player on foot!
-        if (playerOnFoot && dPlayerNow < a.radius + 11.5 && a.attackCooldown <= 0) {
+        if (playerOnFoot && animalGapTo(a, player.x, player.y) < 11.5 && a.attackCooldown <= 0) {
           a.attackCooldown = 1.45;
           const hitAng = Math.atan2(player.y - a.y, player.x - a.x);
           const kb = clamp(a.massKg * 0.65, 65, 220);
@@ -2129,7 +2216,7 @@ export class AnimalSystem {
           }
           desiredVX = (dx / dist) * stalkSpd;
           desiredVY = (dy / dist) * stalkSpd;
-          if (dist < a.radius + prey.radius + 4 && a.attackCooldown <= 0) {
+          if (animalGapTo(prey, a.x, a.y) < a.bodyLength * 0.5 + 4 && a.attackCooldown <= 0) {
             a.attackCooldown = 1.4;
             prey.hp -= 28;
             prey.injuryLevel = clamp(prey.injuryLevel + 0.45, 0, 1);
@@ -2546,15 +2633,20 @@ export class AnimalSystem {
       a.headPitch += (targetHeadPitch - a.headPitch) * Math.min(1, safeDt * 6);
       a.tailPhase += safeDt * (a.state === 'curious' ? a.tailWagSpeed : speed > 20 ? 7.5 : 3.2);
 
+      // The animal stops against the player instead of walking into them
+      if (playerOnFoot) separateAnimalFromPlayer(a, player.x, player.y);
+
       // Static obstacle & water resolution
-      const hitStatic = this.resolveStaticObstacles(a, world, bldGrid, propGrid);
+      const hitStatic = this.resolveStaticObstacles(a, world, bldGrid, propGrid, treeGrid);
       if (hitStatic && (a.state === 'grazing' || a.state === 'foraging' || a.state === 'patrolling')) {
         a.stateTimer = Math.min(a.stateTimer, 0.2);
       }
 
       // Vehicle & train collision physics!
-      this.resolveVehicleAndTrainCollisions(a, world, player, vehGrid, nowSec);
+      this.resolveVehicleAndTrainCollisions(a, world, player, vehGrid, nowSec, safeDt);
     }
+
+    separateAnimalsFromEachOther(world.animals);
   }
 }
 
