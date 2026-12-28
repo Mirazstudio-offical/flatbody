@@ -5982,7 +5982,7 @@ export default function App() {
           } else {
             const isLyingInBed = bedSleepStateRef.current && bedSleepStateRef.current.isActive;
             const effectiveInput = isLyingInBed ? { ...input, forward: false, backward: false, left: false, right: false, sprint: false, handbrake: false, jump: false } : input;
-            updatePlayerPedestrianPhysics(player, effectiveInput, playerNearbyBuildings, dt, camera.angle, world.width, world.height, world, vehGrid, spatialGridPropsRef.current);
+            updatePlayerPedestrianPhysics(player, effectiveInput, playerNearbyBuildings, dt, camera.angle, world.width, world.height, world, vehGrid, spatialGridPropsRef.current, spatialGridTreesRef.current);
             if (!player.needsHospitalEvacuation) {
               camera.targetX = player.x;
               camera.targetY = player.y;

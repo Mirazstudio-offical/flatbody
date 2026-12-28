@@ -25,6 +25,7 @@ import {
   separateAnimalFromPlayer,
   separateAnimalsFromEachOther,
 } from './animalContact';
+import { circleTrunkPush } from './treeTrunks';
 import { getBiomeSampleAt } from './biomeSystem';
 import { getUniversalWaterDepthAt } from './riverSystem';
 import {
@@ -1541,16 +1542,9 @@ export class AnimalSystem {
     if (treeGrid && a.massKg >= ANIMAL_BLOCK_MASS_KG) {
       const trees = treeGrid.queryRadius(a.x, a.y, reach + 12, this.scratchTrees);
       for (let i = 0; i < trees.length; i++) {
-        const t = trees[i];
-        const minD = bodyR + Math.max(2.5, (t.radius || 16) * 0.18);
         for (const p of points) {
-          const dx = p.x - t.x;
-          const dy = p.y - t.y;
-          const d2 = dx * dx + dy * dy;
-          if (d2 < minD * minD && d2 > 0.0001) {
-            const dist = Math.sqrt(d2);
-            push((dx / dist) * (minD - dist), (dy / dist) * (minD - dist));
-          }
+          const out = circleTrunkPush(trees[i], p.x, p.y, bodyR);
+          if (out) push(out.x, out.y);
         }
       }
     }
