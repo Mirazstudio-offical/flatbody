@@ -8533,21 +8533,56 @@ export class GameRenderer {
     this.lastTreeWindNowSec = nowSec;
     for (const tree of trees) {
       const r = Math.max(8, tree.radius || 16);
-      if (tree.x + r * 1.25 < minX || tree.x - r * 1.25 > maxX ||
-          tree.y + r * 1.25 < minY || tree.y - r * 1.25 > maxY) continue;
+      const cullPad = tree.isBroken ? r * 2.5 : r * 1.45;
+      if (tree.x + cullPad < minX || tree.x - cullPad > maxX ||
+          tree.y + cullPad < minY || tree.y - cullPad > maxY) continue;
 
       const species = classifyTreeSpecies(tree);
       const seed = Math.abs(Math.floor(tree.x * 12.9898 + tree.y * 78.233));
-      const sway = world
+      const tiltAmt = tree.isBroken ? 0 : Math.max(0, Math.min(1, tree.tiltAmount || 0));
+      const tiltAng = tree.tiltAngle ?? 0;
+      const sway = world && !tree.isBroken
         ? ForestSystem.getTreeWindSway(tree, world, nowSec)
         : { swayX: 0, swayY: 0 };
 
-      // Stationary root collar shadow so the trunk base stays anchored in soil while the crown sways
-      if (Math.abs(sway.swayX) > 0.3 || Math.abs(sway.swayY) > 0.3) {
-        ctx.fillStyle = 'rgba(20, 15, 10, 0.28)';
+      const crownShiftX = tiltAmt > 0.02 ? Math.cos(tiltAng) * r * 0.42 * tiltAmt : 0;
+      const crownShiftY = tiltAmt > 0.02 ? Math.sin(tiltAng) * r * 0.42 * tiltAmt : 0;
+
+      // Stationary root collar shadow / tilted trunk base / splintered stump
+      if (tree.isBroken) {
+        const stumpR = Math.max(2.5, r * 0.18);
+        const fallAng = tree.breakAngle ?? tiltAng;
+        const fc = Math.cos(fallAng);
+        const fs = Math.sin(fallAng);
+        ctx.fillStyle = '#3f2a18';
         ctx.beginPath();
-        ctx.arc(tree.x, tree.y, Math.max(2.2, r * 0.16), 0, Math.PI * 2);
+        ctx.arc(tree.x, tree.y, stumpR, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = '#eab308';
+        ctx.beginPath();
+        ctx.arc(tree.x + fc * 0.35, tree.y + fs * 0.35, stumpR * 0.68, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.moveTo(tree.x - fs * stumpR * 0.4, tree.y + fc * stumpR * 0.4);
+        ctx.lineTo(tree.x + fc * stumpR * 1.15, tree.y + fs * stumpR * 1.15);
+        ctx.lineTo(tree.x + fs * stumpR * 0.4, tree.y - fc * stumpR * 0.4);
+        ctx.closePath();
+        ctx.fill();
+      } else if (tiltAmt > 0.02 || Math.abs(sway.swayX) > 0.3 || Math.abs(sway.swayY) > 0.3) {
+        ctx.fillStyle = 'rgba(20, 15, 10, 0.34)';
+        ctx.beginPath();
+        ctx.arc(tree.x, tree.y, Math.max(2.2, r * 0.17), 0, Math.PI * 2);
+        ctx.fill();
+        if (tiltAmt > 0.02) {
+          ctx.strokeStyle = species === 'birch' ? '#d6d3d1' : '#5c3a21';
+          ctx.lineWidth = Math.max(2.4, r * 0.24);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(tree.x, tree.y);
+          ctx.lineTo(tree.x + crownShiftX * 0.65, tree.y + crownShiftY * 0.65);
+          ctx.stroke();
+        }
       }
 
       if (canUseOffscreenCache) {
@@ -8632,12 +8667,30 @@ export class GameRenderer {
           }
         }
         if (cached) {
-          ctx.drawImage(cached.canvas, tree.x - cached.half + sway.swayX, tree.y - cached.half + sway.swayY);
+          if (tree.isBroken) {
+            const fallAng = tree.breakAngle ?? tiltAng;
+            const fallDist = r * 1.15;
+            ctx.save();
+            ctx.globalAlpha *= 0.92;
+            ctx.translate(tree.x + Math.cos(fallAng) * fallDist, tree.y + Math.sin(fallAng) * fallDist);
+            ctx.rotate(fallAng);
+            ctx.scale(1.06, 0.84);
+            ctx.drawImage(cached.canvas, -cached.half, -cached.half);
+            ctx.restore();
+          } else {
+            ctx.drawImage(cached.canvas, tree.x - cached.half + sway.swayX + crownShiftX, tree.y - cached.half + sway.swayY + crownShiftY);
+          }
           continue;
         }
       }
 
-      this.renderSingleTreeGeometry(ctx, tree, tree.x + sway.swayX, tree.y + sway.swayY, r, species, seed, sunState, sunX, sunY, season, snowCover);
+      if (tree.isBroken) {
+        const fallAng = tree.breakAngle ?? tiltAng;
+        const fallDist = r * 1.15;
+        this.renderSingleTreeGeometry(ctx, tree, tree.x + Math.cos(fallAng) * fallDist, tree.y + Math.sin(fallAng) * fallDist, r * 0.92, species, seed, sunState, sunX, sunY, season, snowCover);
+      } else {
+        this.renderSingleTreeGeometry(ctx, tree, tree.x + sway.swayX + crownShiftX, tree.y + sway.swayY + crownShiftY, r, species, seed, sunState, sunX, sunY, season, snowCover);
+      }
     }
 
     this.renderTallLampProps(props, minX, minY, maxX, maxY, nightAlpha, season, world, 'rest');
@@ -19723,14 +19776,22 @@ export class GameRenderer {
       ctx.fillRect(0, 0, this.width, this.height);
     }
 
+    const snowDayFactor = Math.max(0, Math.min(1, 1.0 - nightAlpha));
     if (weights.snow > 0.02) {
-      const snowAlpha = (0.10 + weights.blizzard * 0.14) * weights.snow;
-      ctx.fillStyle = `rgba(219, 234, 254, ${snowAlpha.toFixed(3)})`;
+      const veilAtten = 0.22 + 0.78 * snowDayFactor;
+      const veilR = Math.round(28 + (219 - 28) * snowDayFactor);
+      const veilG = Math.round(41 + (234 - 41) * snowDayFactor);
+      const veilB = Math.round(62 + (254 - 62) * snowDayFactor);
+      const snowAlpha = (0.10 + weights.blizzard * 0.14) * weights.snow * veilAtten;
+      ctx.fillStyle = `rgba(${veilR}, ${veilG}, ${veilB}, ${snowAlpha.toFixed(3)})`;
       ctx.fillRect(0, 0, this.width, this.height);
       if (weights.blizzard > 0.1) {
         const gale = Math.sin(timeSec * 1.5) * 0.5 + 0.5;
-        const galeAlpha = (0.06 + gale * 0.08) * weights.blizzard;
-        ctx.fillStyle = `rgba(255, 255, 255, ${galeAlpha.toFixed(3)})`;
+        const galeR = Math.round(34 + (255 - 34) * snowDayFactor);
+        const galeG = Math.round(48 + (255 - 48) * snowDayFactor);
+        const galeB = Math.round(72 + (255 - 72) * snowDayFactor);
+        const galeAlpha = (0.06 + gale * 0.08) * weights.blizzard * veilAtten;
+        ctx.fillStyle = `rgba(${galeR}, ${galeG}, ${galeB}, ${galeAlpha.toFixed(3)})`;
         ctx.fillRect(0, 0, this.width, this.height);
       }
     }
@@ -20063,6 +20124,7 @@ export class GameRenderer {
         const streakX: number[] = [];
         const streakY: number[] = [];
 
+        const unlitSnowNightMult = Math.max(0.08, 1.0 - nightAlpha * 0.90);
         for (let l = 0; l < snowLayers.length; l++) {
           const layer = snowLayers[l];
           const baseFlakeR = layer.r * 1.45;
@@ -20078,8 +20140,8 @@ export class GameRenderer {
           streakX.length = 0;
           streakY.length = 0;
 
-          // Draw all unlit flakes in this layer with a single globalAlpha state
-          ctx.globalAlpha = layer.alpha;
+          // Draw all unlit flakes in this layer with a single globalAlpha state (attenuated by nightAlpha)
+          ctx.globalAlpha = layer.alpha * unlitSnowNightMult;
           for (let s = 0; s < layer.count; s++) {
             const seed = (s * 137.49 + l * 83.71);
             const sX = (seed % 1) * WORLD_CELL;
@@ -20127,7 +20189,7 @@ export class GameRenderer {
           // Batch all blizzard horizontal wind streaks for this layer into ONE stroke() call
           if (streakX.length > 0) {
             ctx.strokeStyle = 'rgba(240, 249, 255, 0.65)';
-            ctx.globalAlpha = layer.alpha * 0.55 * weights.blizzard;
+            ctx.globalAlpha = layer.alpha * 0.55 * weights.blizzard * unlitSnowNightMult;
             ctx.lineWidth = 0.9;
             ctx.beginPath();
             for (let k = 0; k < streakX.length; k++) {

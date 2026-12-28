@@ -1049,7 +1049,10 @@ export class ForestSystem {
 
       const fadeIn = Math.min(1.0, p.life / 0.35);
       const fadeOut = Math.min(1.0, (p.maxLife - p.life) / 0.65);
-      const alpha = fadeIn * fadeOut * (1.0 - nightAlpha * 0.55);
+      const nightMult = p.kind === 'snow_puff'
+        ? Math.max(0.08, 1.0 - nightAlpha * 0.90)
+        : (1.0 - nightAlpha * 0.55);
+      const alpha = fadeIn * fadeOut * nightMult;
       if (alpha <= 0.04) continue;
 
       ctx.save();

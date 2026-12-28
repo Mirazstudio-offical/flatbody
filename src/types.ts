@@ -1115,6 +1115,10 @@ export interface Vehicle {
     crushSpeed?: number;
     /** Ход завершён: машина остановлена силами смятия. */
     crushStopped?: boolean;
+    /** Идентификатор препятствия (проп/дерево) для стабильного удержания контакта при глубоком обволакивании. */
+    obstacleId?: string;
+    /** Идентификатор второго авто при встречном/боковом столкновении. */
+    pairVehicleId?: string;
   };
 
   // Customizable Node-Beam Softbody Definition Override
@@ -2040,6 +2044,12 @@ export interface Tree {
   color: string;
   shadowOffset: number;
   type?: 'deciduous' | 'pine' | 'birch';
+  isBroken?: boolean;
+  damageLevel?: number;
+  tiltAngle?: number;
+  tiltAmount?: number;
+  breakAngle?: number;
+  lastImpactTime?: number;
 }
 
 export interface StreetProp {
