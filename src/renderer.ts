@@ -150,6 +150,7 @@ import { GuardrailRenderer } from './guardrailRenderer';
 import { getRailRuns, railOverlapsRect } from './guardrailGeometry';
 import { TerrainRenderer } from './terrainRenderer';
 import { RoofRenderer } from './roofRenderer';
+import { getJunctionShapes, type JunctionShape } from './junctionGeometry';
 import { getRoundaboutMouthGeometry, getRimArcsOutsideMouths } from './roundaboutGeometry';
 import {
   computeBuilding3DProjection,
@@ -2293,6 +2294,26 @@ export class GameRenderer {
     const isMuddyDirt = (soilWet > 0.24 || isSpring) && !isFrozenGround && snowCover < 0.45;
     const wetDarkAlpha = Math.min(0.34, surfWet * 0.34);
 
+    const junctionShapes = getJunctionShapes(world);
+    const visibleJunctions: JunctionShape[] = [];
+    if (!skipIntersections) {
+      for (const shape of junctionShapes.values()) {
+        if (shape.maxX + 40 >= minX && shape.minX - 40 <= maxX && shape.maxY + 40 >= minY && shape.minY - 40 <= maxY) visibleJunctions.push(shape);
+      }
+    }
+    const tracePolyline = (p: number[]): void => {
+      ctx.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+    };
+    const clipOut = (p: number[]): void => {
+      ctx.beginPath();
+      ctx.rect(minX - 1000, minY - 1000, maxX - minX + 2000, maxY - minY + 2000);
+      tracePolyline(p);
+      ctx.closePath();
+      ctx.clip('evenodd');
+    };
+    const isCountryRoadSegment = (road: Road): boolean => hasFlatbodyStatics(world) && (road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5400 || road.x2 > 5400 || road.x1 < 1200 || road.x2 < 1200 || (road.curvePoints !== undefined && road.curvePoints.some(p => p.y > 3500 || p.x > 5400 || p.x < 1200)));
+
     // 1. First Pass: Country Road Shoulders (Широкие многослойные обочины загородных дорог и трасс)
     const shoulderPattern = GameRenderer.getShoulderPattern(ctx);
 
@@ -2418,6 +2439,19 @@ export class GameRenderer {
       }
     }
 
+    // 1c. The same shoulder along the curb returns of angled junctions
+    for (const shape of visibleJunctions) {
+      for (const curb of shape.curbs) {
+        if (!curb.roads.every((r) => isCountryRoadSegment(r) && !isUrbanRoad(r, world.sidewalks))) continue;
+        ctx.strokeStyle = shoulderPattern;
+        ctx.lineWidth = 56;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        tracePolyline(curb.line);
+        ctx.stroke();
+      }
+    }
+
     // 1d. Gravel edge of country highways. Drawn before any asphalt, so a crossing
     // road covers it instead of being cut across at the junction.
     for (const road of roads) {
@@ -2475,6 +2509,9 @@ export class GameRenderer {
     }
 
     // 2. Second Pass: Main Road Surfaces with Rich Procedural Grain & Texture
+    // Road ends inside an angled junction are left out: the outline drawn below replaces them.
+    ctx.save();
+    for (const shape of visibleJunctions) shape.surfaceStrips.forEach(clipOut);
     for (const road of roads) {
       if (road.isRoundabout) continue; // Roundabouts rendered with dedicated circular geometry
       const isHoriz = road.direction === 'horizontal';
@@ -3002,8 +3039,11 @@ export class GameRenderer {
       }
     }
 
+    ctx.restore();
+
     // Intersections Surfaces (Colored matching connecting roads or default asphalt with rounded corner fillets)
     for (const inter of intersections) {
+      if (junctionShapes.has(inter.id)) continue; // angled junctions are drawn from their real outline below
       if (inter.x + inter.width / 2 < minX || inter.x - inter.width / 2 > maxX ||
           inter.y + inter.height / 2 < minY || inter.y - inter.height / 2 > maxY) continue;
       
@@ -3209,6 +3249,23 @@ export class GameRenderer {
       }
     }
 
+    // Angled and curved junctions: one surface that follows the edges of the arms
+    for (const shape of visibleJunctions) {
+      if (shape.surface === 'dirt') {
+        ctx.fillStyle = isMuddyDirt ? GameRenderer.getWetDirtPattern(ctx) : GameRenderer.getDirtPattern(ctx);
+      } else if (shape.surface === 'gravel') {
+        ctx.fillStyle = GameRenderer.getGravelPattern(ctx);
+      } else {
+        ctx.fillStyle = shape.roads.some(isCountryRoadSegment)
+          ? GameRenderer.getCountryAsphaltPattern(ctx)
+          : GameRenderer.getAsphaltPattern(ctx);
+      }
+      ctx.beginPath();
+      tracePolyline(shape.outline);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     // Dedicated Circular Roundabouts (Кольцевые развязки)
     if (world.roundabouts && world.roundabouts.length > 0) {
       for (const rb of world.roundabouts) {
@@ -3354,6 +3411,7 @@ export class GameRenderer {
       let spans: Array<[number, number]> = [[a, b]];
       for (let i = 0; i < intersections.length; i++) {
         const it = intersections[i];
+        if (junctionShapes.has(it.id)) continue; // cut by the clip below
         const lo = isHorizRoad ? it.y - it.height / 2 : it.x - it.width / 2;
         const hi = isHorizRoad ? it.y + it.height / 2 : it.x + it.width / 2;
         if (lat < lo - 1 || lat > hi + 1) continue;
@@ -3398,6 +3456,10 @@ export class GameRenderer {
       return spans;
     };
 
+    // Road paint stops at the outline of angled junctions; they carry their own markings (drawn below).
+    ctx.save();
+    for (const shape of visibleJunctions) shape.paintStrips.forEach(clipOut);
+
     // Road Markings (Clean standard road paint: double yellow lines, dashed lane dividers, edge lines)
     for (const road of roads) {
       // Dirt roads and roundabouts do not use standard rectangular paint markings
@@ -3407,6 +3469,20 @@ export class GameRenderer {
       const halfW = road.width / 2;
 
       ctx.save();
+      if (road.direction !== 'horizontal' && road.direction !== 'vertical') {
+        // Straight roads cut their paint at junction boxes themselves (paintSpans)
+        for (const inter of intersections) {
+          if (junctionShapes.has(inter.id) || inter.shape === 'circle' || inter.type === 'turnaround') continue;
+          const ends = road.curvePoints && road.curvePoints.length > 1
+            ? [road.curvePoints[0], road.curvePoints[road.curvePoints.length - 1]]
+            : [{ x: road.x1, y: road.y1 }, { x: road.x2, y: road.y2 }];
+          if (!ends.some((e) => Math.abs(e.x - inter.x) <= inter.width / 2 && Math.abs(e.y - inter.y) <= inter.height / 2)) continue;
+          ctx.beginPath();
+          ctx.rect(minX - 100, minY - 100, maxX - minX + 200, maxY - minY + 200);
+          ctx.rect(inter.x - inter.width / 2, inter.y - inter.height / 2, inter.width, inter.height);
+          ctx.clip('evenodd');
+        }
+      }
 
       if (isHoriz) {
         // Double Yellow Center Line (for standard roads only, gravel gets single grey line)
@@ -3712,6 +3788,50 @@ export class GameRenderer {
       }
       ctx.restore();
     }
+    ctx.restore();
+
+    // Markings of angled junctions
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (const shape of visibleJunctions) {
+      if (shape.surface !== 'asphalt') continue;
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (const line of shape.edgeLines) tracePolyline(line);
+      ctx.stroke();
+
+      // Double yellow: one wide stroke would need the asphalt redrawn in the gap, so offset both lines instead
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      for (const line of shape.centerLines) {
+        for (const side of [-2, 2]) {
+          const last = line.length - 2;
+          for (let i = 0; i <= last; i += 2) {
+            const a = Math.max(0, i - 2);
+            const b = Math.min(last, i + 2);
+            const dx = line[b] - line[a];
+            const dy = line[b + 1] - line[a + 1];
+            const len = Math.hypot(dx, dy) || 1;
+            const x = line[i] - (dy / len) * side;
+            const y = line[i + 1] + (dx / len) * side;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+        }
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([12, 16]);
+      ctx.beginPath();
+      for (const line of shape.laneDividers) tracePolyline(line);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
 
     // Stop Lines & Zebra Crosswalks
     for (const inter of intersections) {
@@ -10838,10 +10958,20 @@ export class GameRenderer {
     // 7. Intersections, Roundabouts & Parking Lots (MAT_ASPHALT = 128)
     ctx.fillStyle = 'rgb(128, 180, 128)';
     if (world.intersections) {
+      const junctionShapes = getJunctionShapes(world);
       for (let i = 0; i < world.intersections.length; i++) {
         const inter = world.intersections[i];
         if (inter.x + inter.width < minX || inter.x - inter.width > maxX || inter.y + inter.height < minY || inter.y - inter.height > maxY) continue;
+        if (junctionShapes.has(inter.id)) continue;
         ctx.fillRect(inter.x - inter.width * 0.5, inter.y - inter.height * 0.5, inter.width, inter.height);
+      }
+      for (const shape of junctionShapes.values()) {
+        if (shape.maxX < minX || shape.minX > maxX || shape.maxY < minY || shape.minY > maxY) continue;
+        ctx.beginPath();
+        ctx.moveTo(shape.outline[0], shape.outline[1]);
+        for (let k = 2; k < shape.outline.length; k += 2) ctx.lineTo(shape.outline[k], shape.outline[k + 1]);
+        ctx.closePath();
+        ctx.fill();
       }
     }
     if (world.roundabouts) {

@@ -6,6 +6,7 @@
 // - Real-time mechanical deflection around moving vehicles, player & pedestrians
 // - Persistent physical trampling map (притоптанная колёсами и ногами трава)
 
+import { getJunctionShapes, isInsideJunction, type JunctionShape } from './junctionGeometry';
 import {
   GameWorld,
   Player,
@@ -1427,6 +1428,7 @@ export class TerrainRenderer {
   private static cachedActiveRoads: RoadSegment[] = [];
   private static cachedActiveSidewalks: SidewalkBlock[] = [];
   private static cachedActiveIntersections: GameWorld['intersections'] = [];
+  private static cachedActiveJunctions: JunctionShape[] = [];
   private static cachedActiveParkings: NonNullable<GameWorld['parkings']> = [];
   private static cachedActiveDriveways: NonNullable<GameWorld['driveways']> = [];
   private static cachedActiveTracks: NonNullable<GameWorld['railwayTracks']> = [];
@@ -1518,8 +1520,15 @@ export class TerrainRenderer {
 
       const nextIntersections: GameWorld['intersections'] = [];
       const allInter = world.intersections || [];
+      const junctionShapes = getJunctionShapes(world);
+      const nextShapes: JunctionShape[] = [];
       for (let i = 0; i < allInter.length; i++) {
         const inter = allInter[i];
+        const shape = junctionShapes.get(inter.id);
+        if (shape) {
+          if (shape.maxX >= eMinX && shape.minX <= eMaxX && shape.maxY >= eMinY && shape.minY <= eMaxY) nextShapes.push(shape);
+          continue;
+        }
         if (
           inter.x + inter.width / 2 + 10 >= eMinX &&
           inter.x - inter.width / 2 - 10 <= eMaxX &&
@@ -1530,6 +1539,7 @@ export class TerrainRenderer {
         }
       }
       this.cachedActiveIntersections = nextIntersections;
+      this.cachedActiveJunctions = nextShapes;
 
       const nextParkings: NonNullable<GameWorld['parkings']> = [];
       const allParkings = world.parkings || [];
@@ -1569,6 +1579,7 @@ export class TerrainRenderer {
     const activeRoads = this.cachedActiveRoads;
     const activeSidewalks = this.cachedActiveSidewalks;
     const activeIntersections = this.cachedActiveIntersections;
+    const activeJunctions = this.cachedActiveJunctions;
     const activeParkings = this.cachedActiveParkings;
     const activeDriveways = this.cachedActiveDriveways;
     const activeTracks = this.cachedActiveTracks;
@@ -1620,6 +1631,10 @@ export class TerrainRenderer {
         if (px >= dw.x - 2 && px <= dw.x + dw.width + 2 && py >= dw.y - 2 && py <= dw.y + dw.height + 2) {
           return 0;
         }
+      }
+
+      for (let i = 0; i < activeJunctions.length; i++) {
+        if (isInsideJunction(activeJunctions[i], px, py)) return 0;
       }
 
       for (let i = 0; i < activeIntersections.length; i++) {

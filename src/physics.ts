@@ -3,6 +3,7 @@ import { isVehicleReverseGearActive, CAR_CONFIGS, canVehicleHaveHitch, createDef
 import { getWorldBounds } from './worldBounds';
 import { getClutchCapacity, getLaunchEngagement, getSlipHeat, stepClutch, stepConverter, stepFreeEngine, STALL_RPM_SHARE } from './clutchModel';
 import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, getVehicleCraneGeometry } from './powertrainVariants';
+import { getJunctionShapes, isInsideJunction, type JunctionShape } from './junctionGeometry';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection, EngineState, Tree } from './types';
 import type { SpatialGrid } from './spatialGrid';
 import { getBuildingLayout, constrainPlayerToInterior } from './buildingInteriors';
@@ -9287,6 +9288,7 @@ type Road = RoadSegment;
 interface StaticSurfaceCell {
   roads: Road[];
   intersections: Intersection[];
+  junctions: JunctionShape[];
   roundabouts: any[];
   parkings: any[];
   sidewalks: any[];
@@ -9309,6 +9311,7 @@ function getOrCreateSurfaceCell(cx: number, cy: number): StaticSurfaceCell {
     cell = {
       roads: [],
       intersections: [],
+      junctions: [],
       roundabouts: [],
       parkings: [],
       sidewalks: [],
@@ -9373,18 +9376,22 @@ export function ensureSurfaceSpatialIndex(world: GameWorld): void {
 
   // Index Intersections
   const intersections = world.intersections || [];
+  const junctionShapes = getJunctionShapes(world);
   for (let i = 0; i < intersections.length; i++) {
     const inter = intersections[i];
+    const shape = junctionShapes.get(inter.id);
     const halfW = inter.width / 2 + 4;
     const halfH = inter.height / 2 + 4;
-    const minCx = Math.floor((inter.x - halfW) / SURFACE_CELL_SIZE);
-    const maxCx = Math.floor((inter.x + halfW) / SURFACE_CELL_SIZE);
-    const minCy = Math.floor((inter.y - halfH) / SURFACE_CELL_SIZE);
-    const maxCy = Math.floor((inter.y + halfH) / SURFACE_CELL_SIZE);
+    const minCx = Math.floor((shape ? shape.minX : inter.x - halfW) / SURFACE_CELL_SIZE);
+    const maxCx = Math.floor((shape ? shape.maxX : inter.x + halfW) / SURFACE_CELL_SIZE);
+    const minCy = Math.floor((shape ? shape.minY : inter.y - halfH) / SURFACE_CELL_SIZE);
+    const maxCy = Math.floor((shape ? shape.maxY : inter.y + halfH) / SURFACE_CELL_SIZE);
 
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cy = minCy; cy <= maxCy; cy++) {
-        getOrCreateSurfaceCell(cx, cy).intersections.push(inter);
+        const cell = getOrCreateSurfaceCell(cx, cy);
+        if (shape) cell.junctions.push(shape);
+        else cell.intersections.push(inter);
       }
     }
   }
@@ -9510,6 +9517,15 @@ export function getSurfaceTypeAt(world: GameWorld, x: number, y: number): { type
   const cell = surfaceSpatialGrid.get(getSurfaceGridKey(cx, cy));
 
   if (cell) {
+    // 0. Angled junctions are drawn over the roads that meet there, so they win over them
+    for (let i = 0; i < cell.junctions.length; i++) {
+      const shape = cell.junctions[i];
+      if (!isInsideJunction(shape, x, y)) continue;
+      if (shape.surface === 'dirt') return { type: 'dirt_road', grip: 0.82, extraDrag: 3 };
+      if (shape.surface === 'gravel') return { type: 'gravel_road', grip: 0.88, extraDrag: 2 };
+      return { type: 'asphalt', grip: 1.00, extraDrag: 0 };
+    }
+
     // 1. Check roads in this cell
     const roads = cell.roads;
     for (let i = 0; i < roads.length; i++) {
