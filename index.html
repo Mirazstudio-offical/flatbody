@@ -26,7 +26,7 @@
     <meta property="og:image:height" content="630" />
     <meta name="twitter:image" content="https://mirazstudio-offical.github.io/flatbody/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=Outfit:wght@500;800&display=swap" rel="stylesheet">
     <style>
       /* No margin/padding reset here: Tailwind's preflight already does it inside @layer base.
          An unlayered reset would override every Tailwind spacing utility (p-*, m-*, px-*) in the light DOM. */
@@ -51,14 +51,77 @@
         display: block;
         touch-action: none;
       }
-      #splash-frame {
+      /* Заставка mingames. Анимируются только transform и opacity: на Redmi Pad Pro
+         анимация clip-path на полноэкранных слоях давала белые вспышки и дыры. */
+      #splash {
+        --u: min(1vh, 0.5625vw);
         position: fixed;
         inset: 0;
-        width: 100%;
-        height: 100%;
-        border: 0;
+        overflow: hidden;
         background: #000;
         z-index: 2147483647;
+        transition: opacity 0.35s ease-out;
+      }
+      #splash.leaving { opacity: 0; }
+      .splash-wipe {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -15vh;
+        width: calc(100% + 30vh);
+        transform: translate3d(calc(-100% - 30vh), 0, 0) skewX(-14deg);
+        animation: splash-wipe 0.7s cubic-bezier(0.65, 0, 0.25, 1) forwards;
+      }
+      .splash-wipe-lead { background: rgb(66, 56, 94); animation-delay: 0.35s; }
+      .splash-wipe-final {
+        background: linear-gradient(104deg, rgb(71, 71, 74) 0%, rgb(121, 120, 125) 57.9%, rgb(66, 56, 94) 84.3%, rgb(37, 33, 48) 100%);
+        animation-delay: 0.48s;
+      }
+      .splash-pad, .splash-name {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+      }
+      .splash-pad {
+        width: calc(19.5 * var(--u));
+        height: calc(19.5 * var(--u));
+        margin: calc(-9.75 * var(--u)) 0 0 calc(-9.75 * var(--u));
+        color: #fff;
+        animation: splash-lift 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.95s forwards;
+      }
+      .splash-name {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: calc(8.2 * var(--u));
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -0.015em;
+        color: #fff;
+        opacity: 0;
+        transform: translate(calc(-50% - 3 * var(--u)), calc(-50% + 7.6 * var(--u)));
+        animation: splash-name 0.5s cubic-bezier(0.16, 1, 0.3, 1) 1.1s forwards;
+      }
+      .splash-name span { font-weight: 500; color: rgba(235, 233, 245, 0.88); }
+      .splash-name i {
+        margin-top: calc(1.35 * var(--u));
+        width: calc(18 * var(--u));
+        height: max(1.5px, calc(0.17 * var(--u)));
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.35) 75%, transparent);
+        transform-origin: left center;
+        transform: scaleX(0);
+        animation: splash-accent 0.45s cubic-bezier(0.16, 1, 0.3, 1) 1.4s forwards;
+      }
+      @keyframes splash-wipe { to { transform: translate3d(0, 0, 0) skewX(-14deg); } }
+      @keyframes splash-lift { to { transform: translate3d(0, calc(-4.5 * var(--u)), 0); } }
+      @keyframes splash-name { to { opacity: 1; transform: translate(-50%, calc(-50% + 7.6 * var(--u))); } }
+      @keyframes splash-accent { to { transform: scaleX(1); } }
+      @media (prefers-reduced-motion: reduce) {
+        .splash-wipe { animation: none; transform: skewX(-14deg); }
+        .splash-pad { animation: none; transform: translate3d(0, calc(-4.5 * var(--u)), 0); }
+        .splash-name { animation: none; opacity: 1; transform: translate(-50%, calc(-50% + 7.6 * var(--u))); }
+        .splash-name i { animation: none; transform: none; }
       }
     </style>
     <script>
@@ -76,40 +139,63 @@
   </head>
   <body>
     <div id="root"></div>
-    <!-- Заставка при запуске: public/splash.html -->
-    <iframe id="splash-frame" src="./splash.html" title="mingames"></iframe>
+    <!-- Заставка при запуске. Разметка прямо здесь: видна с первым кадром, без отдельного запроса. -->
+    <div id="splash" role="img" aria-label="mingames">
+      <div class="splash-wipe splash-wipe-lead"></div>
+      <div class="splash-wipe splash-wipe-final"></div>
+      <svg class="splash-pad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 11h4M8 9v4M15 12h.01M18 10h.01" />
+        <path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5" />
+      </svg>
+      <div class="splash-name" aria-hidden="true"><div><span>min</span>games</div><i></i></div>
+    </div>
     <script>
       (function () {
-        var frame = document.getElementById('splash-frame');
+        // Уходит, когда доиграла анимация (или игрок пропустил) и интерфейс игры уже смонтирован.
+        var splash = document.getElementById('splash');
         var keys = ['Space', 'Enter', 'Escape'];
+        var played = false;
+        var ready = false;
+        var closing = false;
+
+        function close() {
+          if (closing) return;
+          closing = true;
+          clearTimeout(failsafe);
+          window.removeEventListener('keydown', onKey, true);
+          window.removeEventListener('keyup', onKey, true);
+          splash.classList.add('leaving');
+          setTimeout(function () { splash.remove(); }, 400);
+        }
+
+        function finishPlaying() {
+          played = true;
+          if (ready) close();
+        }
 
         // Пока идёт заставка, клавиши не должны доходить до игры
         function onKey(e) {
           e.stopImmediatePropagation();
           e.preventDefault();
-          if (e.type === 'keydown' && keys.indexOf(e.code) !== -1 && frame.contentWindow.skipSplash) {
-            frame.contentWindow.skipSplash();
-          }
-        }
-
-        function close() {
-          if (!frame.parentNode) return;
-          clearTimeout(timer);
-          window.removeEventListener('keydown', onKey, true);
-          window.removeEventListener('message', onMessage);
-          frame.remove();
-          window.focus();
-        }
-
-        function onMessage(e) {
-          if (e.source === frame.contentWindow && e.data && e.data.type === 'mingames:splash-done') close();
+          if (e.type === 'keydown' && keys.indexOf(e.code) !== -1) finishPlaying();
         }
 
         window.addEventListener('keydown', onKey, true);
-        window.addEventListener('message', onMessage);
-        frame.addEventListener('load', function () { frame.contentWindow.focus(); });
-        // Страховка: если заставка не загрузилась, игра всё равно откроется
-        var timer = setTimeout(close, 10000);
+        window.addEventListener('keyup', onKey, true);
+        splash.addEventListener('click', finishPlaying);
+        window.addEventListener('flatbody:ready', function () {
+          ready = true;
+          if (played) close();
+        }, { once: true });
+
+        // Конец последней анимации плюс короткая пауза на логотипе
+        splash.addEventListener('animationend', function (e) {
+          if (e.animationName === 'splash-accent') setTimeout(finishPlaying, 300);
+        });
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(finishPlaying, 800);
+
+        // Страховка: если игра не загрузилась, не держим заставку вечно
+        var failsafe = setTimeout(close, 20000);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

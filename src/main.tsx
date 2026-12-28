@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import React, {StrictMode, Component, ErrorInfo, ReactNode} from 'react';
+import React, {StrictMode, Component, ErrorInfo, ReactNode, useEffect} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
@@ -226,10 +226,20 @@ if (typeof CanvasRenderingContext2D.prototype.setLineDash === 'function') {
   };
 }
 
+// Заставка в index.html ждёт этот сигнал. Эффект срабатывает после коммита всего дерева,
+// в том числе экрана ошибки, поэтому заставка не закроет его.
+function SplashReadySignal() {
+  useEffect(() => {
+    window.dispatchEvent(new Event('flatbody:ready'));
+  }, []);
+  return null;
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>
       <App />
     </AppErrorBoundary>
+    <SplashReadySignal />
   </StrictMode>,
 );
