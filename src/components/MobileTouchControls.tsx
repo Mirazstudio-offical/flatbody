@@ -77,7 +77,7 @@ interface MobileTouchControlsProps {
   onToggleTransferCase?: () => void;
   carType?: string;
   tractorRange?: 1 | 2;
-  headlightMode?: 'off' | 'low' | 'high';
+  headlightMode?: 'off' | 'position' | 'low' | 'high';
   onToggleHeadlights?: () => void;
   isFrontFogOn?: boolean;
   onToggleFrontFog?: () => void;
@@ -1933,14 +1933,16 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                   ? 'bg-sky-500/20 text-sky-300 border-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.3)]'
                   : headlightMode === 'low'
                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400'
+                  : headlightMode === 'position'
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-400'
                   : 'bg-[rgba(34,36,42,0.72)] text-slate-400 border-white/15'
               }`}
-              title="Фары: выкл / ближний / дальний"
-              aria-label={headlightMode === 'high' ? 'Дальний свет' : headlightMode === 'low' ? 'Ближний свет' : 'Фары выключены'}
+              title="Фары: выкл / габариты / ближний / дальний"
+              aria-label={headlightMode === 'high' ? 'Дальний свет' : headlightMode === 'low' ? 'Ближний свет' : headlightMode === 'position' ? 'Габаритные огни' : 'Фары выключены'}
             >
               {headlightMode === 'high' ? (
                 <HeadlightHighIcon className="w-6 h-6" />
-              ) : headlightMode === 'low' ? (
+              ) : headlightMode === 'low' || headlightMode === 'position' ? (
                 <HeadlightLowIcon className="w-6 h-6" />
               ) : (
                 <HeadlightOffIcon className="w-6 h-6" />

@@ -2023,13 +2023,13 @@ class SoundEngine {
     this.spawnToneBurst(now + 0.06, 0.095, 138 * dp.rate, 62, 0.14, 'sine', dest, 0.006);
   }
 
-  public playHeadlightSwitch(mode: 'off' | 'low' | 'high', carType?: string) {
+  public playHeadlightSwitch(mode: 'off' | 'position' | 'low' | 'high', carType?: string) {
     if (!this.ctx || this.isMuted) return;
     const now = this.ctx.currentTime;
     const dest = this.getCabinNode();
     const t = (carType || '').toLowerCase();
     const isOld = t.includes('classic') || t.includes('retro') || t.includes('lada') || t.includes('tractor') || t.includes('truck');
-    const baseHz = mode === 'high' ? 1950 : mode === 'low' ? 1620 : 1280;
+    const baseHz = mode === 'high' ? 1950 : mode === 'low' ? 1620 : mode === 'position' ? 1450 : 1280;
     // Stalk rotary detent
     this.spawnNoiseBurst(now, 0.022, baseHz * (isOld ? 0.85 : 1.05), 3.4, 0.13, dest, { attack: 0.002 });
     this.spawnToneBurst(now + 0.004, 0.026, baseHz * 0.42, 240, 0.065, 'triangle', dest, 0.002);

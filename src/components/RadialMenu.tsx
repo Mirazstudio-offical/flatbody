@@ -145,6 +145,7 @@ interface RadialMenuProps {
   onOpenSpawnMenu: () => void;
   onToggleWipers: () => void;
   onToggleHeadlights: () => void;
+  onSetHeadlightMode?: (mode: 'off' | 'position' | 'low' | 'high') => void;
   onToggleFrontFogLights?: () => void;
   onToggleRearFogLights?: () => void;
   onToggleSiren: () => void;
@@ -390,6 +391,7 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
   onOpenSpawnMenu,
   onToggleWipers,
   onToggleHeadlights,
+  onSetHeadlightMode,
   onToggleFrontFogLights,
   onToggleRearFogLights,
   onToggleSiren,
@@ -673,11 +675,19 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
               <Tile Icon={Power} cls="row" on={isEngineRunning} label={isEngineRunning ? 'Мотор включён' : isStalled ? 'Заглох · старт' : 'Старт / Стоп'} onClick={() => { sound.playButtonPress(); onToggleEngine?.(); if (navigator.vibrate) navigator.vibrate(25); setTick((t) => t + 1); }} />
               <div className="note" style={{ marginTop: 6 }}>{isEngineRunning ? 'Двигатель работает' : isStalled ? 'Двигатель заглох' : 'Двигатель заглушен'}</div>
 
-              <Sl k="L">Фары</Sl>
-              <Seg options={(['off', 'low', 'high'] as const).map((m) => ({
-                label: m === 'off' ? 'Выкл' : m === 'low' ? 'Ближний' : 'Дальний',
+              <Sl k="L / R">Фары</Sl>
+              <Seg options={(['off', 'position', 'low', 'high'] as const).map((m) => ({
+                label: m === 'off' ? 'Выкл' : m === 'position' ? 'Габар.' : m === 'low' ? 'Ближн.' : 'Дальн.',
                 on: headlightsMode === m,
-                onPick: click(() => { if (headlightsMode !== m) onToggleHeadlights(); })
+                onPick: click(() => {
+                  if (onSetHeadlightMode) onSetHeadlightMode(m);
+                  else {
+                    veh.headlightMode = m;
+                    veh.headlightsOn = m === 'low' || m === 'high';
+                    veh.positionLightsOn = m !== 'off';
+                    sound.playHeadlightSwitch(m, veh.type);
+                  }
+                })
               }))} />
 
               <Sl k="U / Y">Противотуманные</Sl>
@@ -686,10 +696,10 @@ const RadialStage: React.FC<RadialMenuProps & { player: Player; world: GameWorld
                 <Tile Icon={Lightbulb} label="ПТФ задние" st={sfx(!!veh.rearFogLightsOn)} on={!!veh.rearFogLightsOn} onClick={click(() => { if (onToggleRearFogLights) onToggleRearFogLights(); else veh.rearFogLightsOn = !veh.rearFogLightsOn; })} />
               </div>
 
-              <Sl k="X">Аварийка</Sl>
+              <Sl k="Z">Аварийка</Sl>
               <Tile Icon={AlertTriangle} cls="row red blink" label="Аварийка" st={sfx(turnSignal === 'hazard')} on={turnSignal === 'hazard'} onClick={click(() => onToggleTurnSignal('hazard'))} />
 
-              <Sl k="Z / C">Повороты</Sl>
+              <Sl k="Q / E">Повороты</Sl>
               <div className="grid2">
                 <Tile Icon={ChevronLeft} cls="row blink" label="Левый" on={turnSignal === 'left'} onClick={click(() => onToggleTurnSignal('left'))} />
                 <Tile Icon={ChevronRight} cls="row blink" label="Правый" on={turnSignal === 'right'} onClick={click(() => onToggleTurnSignal('right'))} />

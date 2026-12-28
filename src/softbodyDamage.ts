@@ -19,6 +19,7 @@ import {
 import { getEngineBayLayout, resolveEngineBlueprint } from './engineBlueprint';
 import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 import { applySoftBodyOccupantTrauma } from './bodySystem';
+import { applyImpactBulbDamage } from './vehicleLighting';
 
 const GRAVITY_MS2 = 9.81;
 const PX_S_TO_MS = PX_S_TO_SPEED_KMH / 3.6;
@@ -817,18 +818,22 @@ export function evaluateSoftBodyComponentDamage(
 
   if (hlL > base.headlightL) {
     base.headlightL = hlL;
+    applyImpactBulbDamage(car, 'FL', hlL);
     if (hlL >= 0.20) dmg.leftHeadlightBroken = true;
   }
   if (hlR > base.headlightR) {
     base.headlightR = hlR;
+    applyImpactBulbDamage(car, 'FR', hlR);
     if (hlR >= 0.20) dmg.rightHeadlightBroken = true;
   }
   if (tlL > base.taillightL) {
     base.taillightL = tlL;
+    applyImpactBulbDamage(car, 'RL', tlL);
     if (tlL >= 0.22) dmg.leftTaillightBroken = true;
   }
   if (tlR > base.taillightR) {
     base.taillightR = tlR;
+    applyImpactBulbDamage(car, 'RR', tlR);
     if (tlR >= 0.22) dmg.rightTaillightBroken = true;
   }
 

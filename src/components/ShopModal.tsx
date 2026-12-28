@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import { sound } from '../audio';
 import { createVehicleNodeBeamSystem, syncNodeBeamToVehicle } from '../nodeBeamPhysics';
+import { getElectricsFaultCounts, repairAllElectrics } from '../vehicleLighting';
 import { 
   ITEM_CATALOG,
   isRegisteredItemId,
@@ -2268,7 +2269,9 @@ export const ShopModal: React.FC<ShopModalProps> = (props) => {
           ((currentVehicle.damage?.leftHeadlightBroken ? 1 : 0) + 
            (currentVehicle.damage?.rightHeadlightBroken ? 1 : 0) + 
            (currentVehicle.damage?.leftTaillightBroken ? 1 : 0) + 
-           (currentVehicle.damage?.rightTaillightBroken ? 1 : 0)) * 2500
+           (currentVehicle.damage?.rightTaillightBroken ? 1 : 0)) * 2500 +
+          getElectricsFaultCounts(currentVehicle).burnedBulbs * 600 +
+          getElectricsFaultCounts(currentVehicle).blownFuses * 200
         ),
         needsRepair: !!((currentVehicle.damage?.frontCrumple || 0) > 0.05 || 
                       (currentVehicle.damage?.rearCrumple || 0) > 0.05 || 
@@ -2279,7 +2282,8 @@ export const ShopModal: React.FC<ShopModalProps> = (props) => {
                       currentVehicle.damage?.leftHeadlightBroken ||
                       currentVehicle.damage?.rightHeadlightBroken ||
                       currentVehicle.damage?.leftTaillightBroken ||
-                      currentVehicle.damage?.rightTaillightBroken),
+                      currentVehicle.damage?.rightTaillightBroken ||
+                      getElectricsFaultCounts(currentVehicle).total > 0),
         apply: (v) => {
           if (v.damage) {
             v.damage.frontCrumple = 0;
@@ -2304,6 +2308,7 @@ export const ShopModal: React.FC<ShopModalProps> = (props) => {
             v.damage.nodeBeam = createVehicleNodeBeamSystem(v);
             syncNodeBeamToVehicle(v.damage.nodeBeam, v);
           }
+          repairAllElectrics(v);
         }
       },
       {

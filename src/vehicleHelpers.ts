@@ -1,4 +1,5 @@
 import type { AuxLampChannel, VehicleLampState } from './types';
+import { isFuseBlown, isTurnSignalSideFaulty } from './vehicleLighting';
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { 
   CarConfig,
@@ -1338,10 +1339,23 @@ export function getVehicleTurnSignalDynamicState(
   const varianceFactor = 0.96 + (idHash / 1000) * 0.08;
 
   // 2. Realistic Hyper-Flash (Частое мигание при перегорании одной из ламп в цепи)
+  const turnFuseBlown = isFuseBlown(car, 'turnHazard');
+  if (turnFuseBlown) {
+    return {
+      intensity: 0,
+      sweepProgress: 0,
+      isBlinkingActive: true,
+      isPhaseOn: false,
+      isTick: false,
+      isTock: false,
+      frequency: config.baseFrequency,
+      config
+    };
+  }
   let isHyperflash = false;
-  if (car.turnSignal === 'left' && (car.damage?.leftHeadlightBroken || car.damage?.leftTaillightBroken)) {
+  if (car.turnSignal === 'left' && isTurnSignalSideFaulty(car, 'left')) {
     isHyperflash = true;
-  } else if (car.turnSignal === 'right' && (car.damage?.rightHeadlightBroken || car.damage?.rightTaillightBroken)) {
+  } else if (car.turnSignal === 'right' && isTurnSignalSideFaulty(car, 'right')) {
     isHyperflash = true;
   }
 
@@ -1477,7 +1491,9 @@ export function getVehicleSupplyVoltage(car: Vehicle, nowMs: number = performanc
   const charge = eng.batteryCharge ?? 100;
   let volts: number;
   if (running && eng.alternatorWorking !== false) {
-    volts = NOMINAL_LAMP_VOLTS;
+    volts = car.electrics?.voltageSpikeVolts && (car.electrics.voltageSpikeTimer || 0) > 0
+      ? car.electrics.voltageSpikeVolts
+      : NOMINAL_LAMP_VOLTS;
   } else if (!battery || charge <= 0) {
     volts = 0;
   } else {
