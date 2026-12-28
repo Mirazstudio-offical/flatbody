@@ -3373,6 +3373,31 @@ export class GameRenderer {
       return spans;
     };
 
+    // Edge lines open only where they would lie on another road's asphalt, so the far
+    // side of a T-junction stays solid.
+    const edgeSpans = (road: Road, isHorizRoad: boolean, lat: number): Array<[number, number]> => {
+      let spans: Array<[number, number]> = [isHorizRoad ? [road.x1, road.x2] : [road.y1, road.y2]];
+      for (let i = 0; i < roads.length; i++) {
+        const other = roads[i];
+        if (other === road || other.isRoundabout || other.direction !== (isHorizRoad ? 'vertical' : 'horizontal')) continue;
+        const half = other.width / 2;
+        const from = isHorizRoad ? other.y1 : other.x1;
+        const to = isHorizRoad ? other.y2 : other.x2;
+        if (lat < Math.min(from, to) - 2 || lat > Math.max(from, to) + 2) continue;
+        const centre = isHorizRoad ? other.x1 : other.y1;
+        const cutA = centre - half;
+        const cutB = centre + half;
+        const next: Array<[number, number]> = [];
+        for (const [sa, sb] of spans) {
+          if (cutB <= sa || cutA >= sb) { next.push([sa, sb]); continue; }
+          if (cutA > sa) next.push([sa, cutA]);
+          if (cutB < sb) next.push([cutB, sb]);
+        }
+        spans = next;
+      }
+      return spans;
+    };
+
     // Road Markings (Clean standard road paint: double yellow lines, dashed lane dividers, edge lines)
     for (const road of roads) {
       // Dirt roads and roundabouts do not use standard rectangular paint markings
@@ -3429,10 +3454,12 @@ export class GameRenderer {
         ctx.strokeStyle = road.isGravel ? 'rgba(255, 255, 255, 0.15)' : '#94a3b8';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(road.x1, road.y1 - halfW + 1);
-        ctx.lineTo(road.x2, road.y1 - halfW + 1);
-        ctx.moveTo(road.x1, road.y1 + halfW - 1);
-        ctx.lineTo(road.x2, road.y1 + halfW - 1);
+        for (const lat of [road.y1 - halfW + 1, road.y1 + halfW - 1]) {
+          for (const [sa, sb] of edgeSpans(road, true, lat)) {
+            ctx.moveTo(sa, lat);
+            ctx.lineTo(sb, lat);
+          }
+        }
         ctx.stroke();
 
       } else if (road.direction === 'vertical') {
@@ -3479,10 +3506,12 @@ export class GameRenderer {
         ctx.strokeStyle = road.isGravel ? 'rgba(255, 255, 255, 0.15)' : '#94a3b8';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(road.x1 - halfW + 1, road.y1);
-        ctx.lineTo(road.x1 - halfW + 1, road.y2);
-        ctx.moveTo(road.x1 + halfW - 1, road.y1);
-        ctx.lineTo(road.x1 + halfW - 1, road.y2);
+        for (const lat of [road.x1 - halfW + 1, road.x1 + halfW - 1]) {
+          for (const [sa, sb] of edgeSpans(road, false, lat)) {
+            ctx.moveTo(lat, sa);
+            ctx.lineTo(lat, sb);
+          }
+        }
         ctx.stroke();
       } else if (road.curvePoints && road.curvePoints.length > 1) {
         // Curved Bezier Road Markings
@@ -4180,7 +4209,7 @@ export class GameRenderer {
       const signX = inter.x + inter.width / 2 + 16;
       const signY = inter.y - inter.height / 2 - 16;
 
-      this.drawStreetSign(signX, signY, hName.slice(0, 14), vName.slice(0, 14));
+      this.drawStreetSign(signX, signY, hName, vName);
     }
 
     // 2. Highly Distinctive Shop Storefronts & Banners (Removed per user request)
