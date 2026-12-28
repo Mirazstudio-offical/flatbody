@@ -2418,6 +2418,62 @@ export class GameRenderer {
       }
     }
 
+    // 1d. Gravel edge of country highways. Drawn before any asphalt, so a crossing
+    // road covers it instead of being cut across at the junction.
+    for (const road of roads) {
+      if (road.isRoundabout) continue;
+
+      if (!road.isDirt && !road.isGravel) {
+        const isCountryRoad = hasFlatbodyStatics(world) && (road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5500 || road.x2 > 5500 || road.x1 < 2000);
+        if (isCountryRoad && !isUrbanRoad(road, world.sidewalks)) {
+          const isHoriz = road.direction === 'horizontal';
+          const halfW = road.width / 2;
+          const shoulderW = 10;
+
+          ctx.fillStyle = '#4a443a'; // Natural dusty gravel/crushed stone shoulder
+          if (isHoriz) {
+            const top = road.y1 - halfW;
+            const bottom = road.y1 + halfW;
+            if (!(road.x2 < minX || road.x1 > maxX || bottom + shoulderW < minY || top - shoulderW > maxY)) {
+              // Top shoulder strip
+              ctx.fillRect(road.x1, top - shoulderW, road.x2 - road.x1, shoulderW);
+              // Bottom shoulder strip
+              ctx.fillRect(road.x1, bottom, road.x2 - road.x1, shoulderW);
+
+              // Coarse gravel stones along shoulder
+              ctx.fillStyle = 'rgba(165, 155, 140, 0.45)';
+              for (let sx = road.x1 + 12; sx < road.x2; sx += 48) {
+                const seed = ((Math.floor(sx * 98765) ^ Math.floor(top * 54321)) >>> 0) % 5;
+                if (seed < 3) {
+                  ctx.fillRect(sx, top - shoulderW + 2, 4, 3);
+                  ctx.fillRect(sx + 20, bottom + shoulderW - 5, 5, 3);
+                }
+              }
+            }
+          } else if (road.direction === 'vertical') {
+            const left = road.x1 - halfW;
+            const right = road.x1 + halfW;
+            if (!(right + shoulderW < minX || left - shoulderW > maxX || road.y2 < minY || road.y1 > maxY)) {
+              // Left shoulder strip
+              ctx.fillRect(left - shoulderW, road.y1, shoulderW, road.y2 - road.y1);
+              // Right shoulder strip
+              ctx.fillRect(right, road.y1, shoulderW, road.y2 - road.y1);
+
+              // Coarse gravel stones
+              ctx.fillStyle = 'rgba(165, 155, 140, 0.45)';
+              for (let sy = road.y1 + 12; sy < road.y2; sy += 48) {
+                const seed = ((Math.floor(sy * 98765) ^ Math.floor(left * 54321)) >>> 0) % 5;
+                if (seed < 3) {
+                  ctx.fillRect(left - shoulderW + 2, sy, 3, 4);
+                  ctx.fillRect(right + shoulderW - 5, sy + 20, 3, 5);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
     // 2. Second Pass: Main Road Surfaces with Rich Procedural Grain & Texture
     for (const road of roads) {
       if (road.isRoundabout) continue; // Roundabouts rendered with dedicated circular geometry
@@ -3317,6 +3373,31 @@ export class GameRenderer {
       return spans;
     };
 
+    // Edge lines open only where they would lie on another road's asphalt, so the far
+    // side of a T-junction stays solid.
+    const edgeSpans = (road: Road, isHorizRoad: boolean, lat: number): Array<[number, number]> => {
+      let spans: Array<[number, number]> = [isHorizRoad ? [road.x1, road.x2] : [road.y1, road.y2]];
+      for (let i = 0; i < roads.length; i++) {
+        const other = roads[i];
+        if (other === road || other.isRoundabout || other.direction !== (isHorizRoad ? 'vertical' : 'horizontal')) continue;
+        const half = other.width / 2;
+        const from = isHorizRoad ? other.y1 : other.x1;
+        const to = isHorizRoad ? other.y2 : other.x2;
+        if (lat < Math.min(from, to) - 2 || lat > Math.max(from, to) + 2) continue;
+        const centre = isHorizRoad ? other.x1 : other.y1;
+        const cutA = centre - half;
+        const cutB = centre + half;
+        const next: Array<[number, number]> = [];
+        for (const [sa, sb] of spans) {
+          if (cutB <= sa || cutA >= sb) { next.push([sa, sb]); continue; }
+          if (cutA > sa) next.push([sa, cutA]);
+          if (cutB < sb) next.push([cutB, sb]);
+        }
+        spans = next;
+      }
+      return spans;
+    };
+
     // Road Markings (Clean standard road paint: double yellow lines, dashed lane dividers, edge lines)
     for (const road of roads) {
       // Dirt roads and roundabouts do not use standard rectangular paint markings
@@ -3373,10 +3454,12 @@ export class GameRenderer {
         ctx.strokeStyle = road.isGravel ? 'rgba(255, 255, 255, 0.15)' : '#94a3b8';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(road.x1, road.y1 - halfW + 1);
-        ctx.lineTo(road.x2, road.y1 - halfW + 1);
-        ctx.moveTo(road.x1, road.y1 + halfW - 1);
-        ctx.lineTo(road.x2, road.y1 + halfW - 1);
+        for (const lat of [road.y1 - halfW + 1, road.y1 + halfW - 1]) {
+          for (const [sa, sb] of edgeSpans(road, true, lat)) {
+            ctx.moveTo(sa, lat);
+            ctx.lineTo(sb, lat);
+          }
+        }
         ctx.stroke();
 
       } else if (road.direction === 'vertical') {
@@ -3423,10 +3506,12 @@ export class GameRenderer {
         ctx.strokeStyle = road.isGravel ? 'rgba(255, 255, 255, 0.15)' : '#94a3b8';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(road.x1 - halfW + 1, road.y1);
-        ctx.lineTo(road.x1 - halfW + 1, road.y2);
-        ctx.moveTo(road.x1 + halfW - 1, road.y1);
-        ctx.lineTo(road.x1 + halfW - 1, road.y2);
+        for (const lat of [road.x1 - halfW + 1, road.x1 + halfW - 1]) {
+          for (const [sa, sb] of edgeSpans(road, false, lat)) {
+            ctx.moveTo(lat, sa);
+            ctx.lineTo(lat, sb);
+          }
+        }
         ctx.stroke();
       } else if (road.curvePoints && road.curvePoints.length > 1) {
         // Curved Bezier Road Markings
@@ -3898,57 +3983,6 @@ export class GameRenderer {
     for (const road of roads) {
       if (road.isRoundabout) continue;
 
-      // 1. Gravel Shoulders along Country Highways
-      if (!road.isDirt && !road.isGravel) {
-        const isCountryRoad = hasFlatbodyStatics(world) && (road.y1 > 3500 || road.y2 > 3500 || road.x1 > 5500 || road.x2 > 5500 || road.x1 < 2000);
-        if (isCountryRoad && !isUrbanRoad(road, world.sidewalks)) {
-          const isHoriz = road.direction === 'horizontal';
-          const halfW = road.width / 2;
-          const shoulderW = 10;
-
-          ctx.fillStyle = '#4a443a'; // Natural dusty gravel/crushed stone shoulder
-          if (isHoriz) {
-            const top = road.y1 - halfW;
-            const bottom = road.y1 + halfW;
-            if (!(road.x2 < minX || road.x1 > maxX || bottom + shoulderW < minY || top - shoulderW > maxY)) {
-              // Top shoulder strip
-              ctx.fillRect(road.x1, top - shoulderW, road.x2 - road.x1, shoulderW);
-              // Bottom shoulder strip
-              ctx.fillRect(road.x1, bottom, road.x2 - road.x1, shoulderW);
-
-              // Coarse gravel stones along shoulder
-              ctx.fillStyle = 'rgba(165, 155, 140, 0.45)';
-              for (let sx = road.x1 + 12; sx < road.x2; sx += 48) {
-                const seed = ((Math.floor(sx * 98765) ^ Math.floor(top * 54321)) >>> 0) % 5;
-                if (seed < 3) {
-                  ctx.fillRect(sx, top - shoulderW + 2, 4, 3);
-                  ctx.fillRect(sx + 20, bottom + shoulderW - 5, 5, 3);
-                }
-              }
-            }
-          } else if (road.direction === 'vertical') {
-            const left = road.x1 - halfW;
-            const right = road.x1 + halfW;
-            if (!(right + shoulderW < minX || left - shoulderW > maxX || road.y2 < minY || road.y1 > maxY)) {
-              // Left shoulder strip
-              ctx.fillRect(left - shoulderW, road.y1, shoulderW, road.y2 - road.y1);
-              // Right shoulder strip
-              ctx.fillRect(right, road.y1, shoulderW, road.y2 - road.y1);
-
-              // Coarse gravel stones
-              ctx.fillStyle = 'rgba(165, 155, 140, 0.45)';
-              for (let sy = road.y1 + 12; sy < road.y2; sy += 48) {
-                const seed = ((Math.floor(sy * 98765) ^ Math.floor(left * 54321)) >>> 0) % 5;
-                if (seed < 3) {
-                  ctx.fillRect(left - shoulderW + 2, sy, 3, 4);
-                  ctx.fillRect(right + shoulderW - 5, sy + 20, 3, 5);
-                }
-              }
-            }
-          }
-        }
-      }
-
       // 2. Asphalt Repair Patches (Заплатки ямочного ремонта) & Bitumen Cracks (Битумные трещины)
       if (!road.isDirt && !road.isGravel) {
         const isHoriz = road.direction === 'horizontal';
@@ -4175,7 +4209,7 @@ export class GameRenderer {
       const signX = inter.x + inter.width / 2 + 16;
       const signY = inter.y - inter.height / 2 - 16;
 
-      this.drawStreetSign(signX, signY, hName.slice(0, 14), vName.slice(0, 14));
+      this.drawStreetSign(signX, signY, hName, vName);
     }
 
     // 2. Highly Distinctive Shop Storefronts & Banners (Removed per user request)
