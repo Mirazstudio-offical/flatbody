@@ -15,6 +15,7 @@ import { doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
 import { hasFlatbodyStatics } from './worldBounds';
 import { getEffectiveWeatherWeights } from './weatherTransition';
 import { CRASH_TEST_KAMAZ_ID } from './crashTestIntercept';
+import { getJunctionShapes, isInsideJunction, type JunctionShape } from './junctionGeometry';
 
 // Helper: angle difference normalized to [-PI, PI]
 export function angleDiff(a: number, b: number): number {
@@ -216,6 +217,8 @@ export interface IntersectionReservation {
   tokenId: string;
   vehicleId: string;
   intersectionId: string;
+  fromLaneId?: string; // lane the holder approaches on
+  targetLaneId: string; // exit lane the pass was granted for
   entryTime: number;
   windowStart: number;
   windowEnd: number;
@@ -987,6 +990,45 @@ export function predictDownstreamSpillback(
   };
 }
 
+// Lanes of angled junctions start and end well inside the outline, so a connection is only the middle of the way
+// through. This is the whole of it: the approach inside the outline, the connection, the exit up to the outline.
+const boxPathCache = new WeakMap<Vector2D[], { shape: JunctionShape; fromLaneId: string; path: Vector2D[] }>();
+function getBoxPath(world: GameWorld, shape: JunctionShape, fromLaneId: string, conn: { targetLaneId: string; pathWaypoints: Vector2D[] }): Vector2D[] {
+  const hit = boxPathCache.get(conn.pathWaypoints);
+  if (hit && hit.shape === shape && hit.fromLaneId === fromLaneId) return hit.path;
+  const walk = (pts: Vector2D[]): Vector2D[] => {
+    const out: Vector2D[] = [];
+    for (let i = 1; i < pts.length; i++) {
+      const steps = Math.max(1, Math.ceil(Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) / 16));
+      for (let k = i === 1 ? 0 : 1; k <= steps; k++) {
+        const x = pts[i - 1].x + ((pts[i].x - pts[i - 1].x) * k) / steps;
+        const y = pts[i - 1].y + ((pts[i].y - pts[i - 1].y) * k) / steps;
+        if (!isInsideJunction(shape, x, y)) return out;
+        out.push({ x, y });
+      }
+    }
+    return out;
+  };
+  const approach = walk([...(findLaneById(world, fromLaneId)?.waypoints || [])].reverse()).reverse();
+  const path = [...approach, ...conn.pathWaypoints, ...walk(findLaneById(world, conn.targetLaneId)?.waypoints || [])];
+  boxPathCache.set(conn.pathWaypoints, { shape, fromLaneId, path });
+  return path;
+}
+
+/** The part of a path a car has not driven yet. */
+function trimDrivenPath(path: Vector2D[], car: Vehicle): Vector2D[] {
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < path.length; i++) {
+    const d = (path[i].x - car.x) ** 2 + (path[i].y - car.y) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return path.slice(Math.min(best, Math.max(0, path.length - 2)));
+}
+
 // State-of-the-art Predictive Intersection AI & Gridlock Resolver
 export class IntersectionReservationManager {
   public reservations: Map<string, IntersectionReservation[]> = new Map();
@@ -1024,8 +1066,10 @@ export class IntersectionReservationManager {
         if (!v) return false;
         const isStalledHolder = Math.abs(v.speed) < 2.5 && ((v.stuckTimer || 0) > 3.5 || (v.stoppedYieldTimer || 0) > 4.5);
         const expired =
-          now - r.entryTime > 6.5 ||
-          (!v.inIntersection && !v.currentConnection) ||
+          now - r.entryTime > (Math.abs(v.speed) > 8 ? 12 : 6.5) ||
+          // A car still approaching on the lane it reserved from keeps its pass. Dropping it here used to hand
+          // the junction to crossing cars on alternate frames, and both drove in.
+          (!v.inIntersection && !v.currentConnection && v.currentLaneId !== r.fromLaneId) ||
           v.aiState === 'yielding' ||
           isStalledHolder;
         if (expired) {
@@ -1320,6 +1364,14 @@ export class IntersectionReservationManager {
     return list.some((r) => r.vehicleId === vehicleId);
   }
 
+  /** The connection this car was cleared for, if it is still on the lane it reserved from. */
+  public getReservedConnection<C extends { targetLaneId: string; intersectionId?: string }>(car: Vehicle, connections: C[]): C | undefined {
+    const interId = car.intersectionReservationId;
+    if (!interId) return undefined;
+    const res = this.reservations.get(interId)?.find((r) => r.vehicleId === car.id && r.fromLaneId === car.currentLaneId);
+    return res && connections.find((c) => c.intersectionId === interId && c.targetLaneId === res.targetLaneId);
+  }
+
   public requestReservation(
     car: Vehicle,
     intersectionId: string,
@@ -1334,8 +1386,11 @@ export class IntersectionReservationManager {
     const now = performance.now() / 1000;
 
     // 1. If car already holds reservation, grant
-    if (this.hasReservation(car.id, intersectionId)) {
-      return { granted: true, reason: 'existing' };
+    const held = this.reservations.get(intersectionId)?.find((r) => r.vehicleId === car.id);
+    if (held) {
+      if (held.targetLaneId === conn.targetLaneId) return { granted: true, reason: 'existing' };
+      // The pass covers one path only: a different exit has to be cleared again
+      this.releaseReservation(car.id, intersectionId);
     }
 
     // 2. Predictive Spillback & "Don't Block the Box" Check
@@ -1349,6 +1404,8 @@ export class IntersectionReservationManager {
     // 3. Spatiotemporal & Swept-Volume Conflict Check with Active Reservations
     const activeRes = this.reservations.get(intersectionId) || [];
     const isCarHeavy = car.length > 52 || (car.wheelBase || 28) > 34;
+    const shape = getJunctionShapes(world).get(intersectionId);
+    const myPath = shape ? getBoxPath(world, shape, car.currentLaneId, conn) : conn.pathWaypoints;
 
     for (const otherRes of activeRes) {
       if (otherRes.vehicleId === car.id) continue;
@@ -1356,13 +1413,31 @@ export class IntersectionReservationManager {
       const isOtherHeavy = otherCar ? (otherCar.length > 52 || (otherCar.wheelBase || 28) > 34) : false;
       const customMargin = (isCarHeavy || isOtherHeavy) ? 34 : 21;
 
+      if (shape && otherCar) {
+        // A big angled junction takes many seconds to cross, too long to predict who is where: whoever holds the pass
+        // keeps its remaining path to itself. Cars from the same lane simply follow each other.
+        if (otherRes.fromLaneId === car.currentLaneId) continue;
+        const holderBoxPath = getBoxPath(world, shape, otherRes.fromLaneId || otherCar.currentLaneId, otherRes);
+        if (doPathsIntersectOrConflict(myPath, trimDrivenPath(holderBoxPath, otherCar), customMargin)) {
+          this.registerWaiting(car, intersectionId, conn, false);
+          return { granted: false, reason: 'crossing_path_held' };
+        }
+        continue;
+      }
+
+      // Judge the holder by where it is and how fast it goes now, not by its speed when the pass was granted
+      const holderPath =
+        otherCar?.currentConnection && otherCar.routeWaypoints && otherCar.routeWaypoints.length >= 2
+          ? otherCar.routeWaypoints.slice(Math.max(0, Math.min(otherCar.routeWaypoints.length - 2, (otherCar.targetWaypointIndex || 1) - 1)))
+          : otherRes.pathWaypoints;
       const conflict = predictSpatiotemporalConflict(
         car, conn.pathWaypoints, Math.max(24, car.speed),
-        otherCar || car, otherRes.pathWaypoints, otherRes.estimatedSpeed,
+        otherCar || car, holderPath, otherCar ? otherCar.speed : otherRes.estimatedSpeed,
         customMargin
       );
 
-      if (conflict.hasConflict && conflict.timeOverlap) {
+      // The holder goes first: a crossing car may only pass behind it, never slip in front
+      if (conflict.hasConflict && conflict.tArrivalA < conflict.tClearB + 0.75) {
         this.registerWaiting(car, intersectionId, conn, false);
         return { granted: false, reason: 'spatiotemporal_conflict_active' };
       }
@@ -1379,7 +1454,11 @@ export class IntersectionReservationManager {
         conn.pathWaypoints[1].y - conn.pathWaypoints[0].y,
         conn.pathWaypoints[1].x - conn.pathWaypoints[0].x
       );
-      const baseMaxScan = Math.min(Math.max(inter.width, inter.height) * 0.5, 340) + 220;
+      // Angled junctions reach far beyond the width/height box: use their real outline
+      const shapeReach = shape
+        ? Math.max(shape.maxX - inter.x, inter.x - shape.minX, shape.maxY - inter.y, inter.y - shape.minY)
+        : 0;
+      const baseMaxScan = Math.min(Math.max(inter.width * 0.5, inter.height * 0.5, shapeReach), 340) + 220;
 
       for (const other of world.vehicles) {
         if (other.id === car.id || other.isParked) continue;
@@ -1394,17 +1473,24 @@ export class IntersectionReservationManager {
 
         const withinHub = isCircularHub
           ? distToInter <= circleRadius
-          : Math.abs(dxInter) <= halfW && Math.abs(dyInter) <= halfH;
-        const isPhysicallyInsideBox =
-          withinHub &&
-          (other.inIntersection || other.currentConnection || other.isPlayerControlled || Math.abs(other.speed) > 8);
+          : (Math.abs(dxInter) <= halfW && Math.abs(dyInter) <= halfH) ||
+            (shape !== undefined && isInsideJunction(shape, other.x, other.y));
+        const isActiveInBox = Boolean(
+          other.inIntersection || other.currentConnection || other.isPlayerControlled || Math.abs(other.speed) > 8
+        );
+        // Exit lanes of angled junctions start inside the outline: a car stopped there has left its connection
+        // but still blocks everyone whose path runs through it
+        const isStrandedInBox = shape !== undefined && !isActiveInBox && other.currentLaneId !== car.currentLaneId;
+        const isPhysicallyInsideBox = withinHub && (isActiveInBox || isStrandedInBox);
 
         // Build synthetic forward trajectory (use REMAINING waypoints when inside intersection so exited cars don't block behind!)
         const otherCos = Math.cos(other.angle);
         const otherSin = Math.sin(other.angle);
         const projDist = Math.max(95, Math.abs(other.speed) * 2.1 + other.length);
         let otherPath: Vector2D[];
-        if (other.currentConnection && other.routeWaypoints && other.routeWaypoints.length >= 2) {
+        if (shape && other.currentConnection?.intersectionId === intersectionId) {
+          otherPath = trimDrivenPath(getBoxPath(world, shape, other.currentLaneId, other.currentConnection), other);
+        } else if (other.currentConnection && other.routeWaypoints && other.routeWaypoints.length >= 2) {
           const sliceStart = Math.max(0, Math.min(other.routeWaypoints.length - 2, (other.targetWaypointIndex || 1) - 1));
           otherPath = other.routeWaypoints.slice(sliceStart);
         } else if (other.currentConnection && other.currentConnection.pathWaypoints.length >= 2) {
@@ -1423,18 +1509,21 @@ export class IntersectionReservationManager {
         // A. Vehicle already inside intersection box crossing our path (or physically sitting on our path)
         if (isPhysicallyInsideBox) {
           const isOtherSittingOnPath = doPathsIntersectOrConflict(
-            conn.pathWaypoints,
+            myPath,
             [
               { x: other.x - otherCos * (other.length * 0.4), y: other.y - otherSin * (other.length * 0.4) },
               { x: other.x + otherCos * (other.length * 0.4), y: other.y + otherSin * (other.length * 0.4) }
             ],
             margin
           );
-          if (isOtherSittingOnPath || doPathsIntersectOrConflict(conn.pathWaypoints, otherPath, margin)) {
+          if (isOtherSittingOnPath || (isActiveInBox && doPathsIntersectOrConflict(myPath, otherPath, margin))) {
             const relHeading = Math.abs(angleDiff(other.angle, car.angle));
             // Ignore same-lane leader directly ahead if it is smoothly exiting or rolling forward (allow curved turns up to ~71 deg)
             const isSameLaneAhead = relHeading < 1.25 && other.currentConnection?.targetLaneId === conn.targetLaneId && other.speed > 4;
-            if (!isSameLaneAhead) {
+            // At angled junctions a rolling car from our own lane, or already on our exit lane, is just a leader to follow
+            const isLeaderInBox = shape !== undefined && !other.isPlayerControlled && other.speed > 4 &&
+              (other.currentLaneId === car.currentLaneId || (!other.currentConnection && other.currentLaneId === conn.targetLaneId));
+            if (!isSameLaneAhead && !isLeaderInBox) {
               this.registerWaiting(car, intersectionId, conn, false);
               return { granted: false, reason: 'junction_physically_occupied' };
             }
@@ -1524,10 +1613,12 @@ export class IntersectionReservationManager {
       tokenId,
       vehicleId: car.id,
       intersectionId,
+      fromLaneId: car.currentLaneId,
+      targetLaneId: conn.targetLaneId,
       entryTime: now,
       windowStart,
       windowEnd,
-      pathWaypoints: [...conn.pathWaypoints],
+      pathWaypoints: conn.pathWaypoints,
       turnType: conn.turnType,
       stopLineDirection: conn.stopLineDirection,
       estimatedSpeed: estSpeed,
@@ -5883,7 +5974,9 @@ export function updateAITraffic(
     if (!car.inIntersection && !car.currentConnection) {
       const currentLane = findLaneById(world, car.currentLaneId);
       if (currentLane && currentLane.connections && currentLane.connections.length > 0) {
-        const candidateConn = currentLane.connections.find((c) => c.turnType === car.plannedTurn) || currentLane.connections[0];
+        const candidateConn =
+          intersectionArbiter.getReservedConnection(car, currentLane.connections) ||
+          pickPlannedConnection(car, currentLane, world);
         if (candidateConn.intersectionId && (candidateConn.stopLineId || candidateConn.stopLineDirection)) {
           const inter = world.intersections.find((i) => i.id === candidateConn.intersectionId);
           if (inter) {
@@ -6087,28 +6180,33 @@ export function updateAITraffic(
                       isYieldingThisFrame = true;
                     } else {
                       // C. Request Reservation from Arbiter only when approaching close enough to enter
-                      let reservation = intersectionArbiter.requestReservation(car, inter.id, candidateConn, world);
-                      if (!reservation.granted && (car.stoppedYieldTimer || 0) >= 5.5 && !isRedOrYellow) {
-                        // Prune genuinely stale/deadlocked reservations (never ghost-drive into a live moving car!)
-                        const held = intersectionArbiter.reservations.get(inter.id);
-                        if (held && held.length > 0) {
-                          const remaining = held.filter((r) => {
-                            const holder = world.vehicles.find((v) => v.id === r.vehicleId);
-                            return holder && holder.inIntersection && Math.abs(holder.speed) > 6 && (holder.stuckTimer || 0) < 4.0;
-                          });
-                          intersectionArbiter.reservations.set(inter.id, remaining);
-                        }
-                        reservation = intersectionArbiter.requestReservation(car, inter.id, candidateConn, world);
-                      }
-                      if (!reservation.granted) {
-                        mustStopAtStopLine = true;
-                        stopLineDist = distToLine;
-                        car.aiState = 'yielding';
-                        isYieldingThisFrame = true;
+                      // (about two seconds out): a pass granted from afar goes stale before the car arrives
+                      if (distToLine > Math.max(160, car.speed * 2)) {
+                        if (car.aiState === 'yielding' || car.aiState === 'stopping_light') car.aiState = 'driving';
                       } else {
-                        // Reservation granted & no yield needed -> ALWAYS clear yielding regardless of distToLine!
-                        if (car.aiState === 'yielding' || car.aiState === 'stopping_light') {
-                          car.aiState = 'driving';
+                        let reservation = intersectionArbiter.requestReservation(car, inter.id, candidateConn, world);
+                        if (!reservation.granted && (car.stoppedYieldTimer || 0) >= 5.5 && !isRedOrYellow) {
+                          // Prune genuinely stale/deadlocked reservations (never ghost-drive into a live moving car!)
+                          const held = intersectionArbiter.reservations.get(inter.id);
+                          if (held && held.length > 0) {
+                            const remaining = held.filter((r) => {
+                              const holder = world.vehicles.find((v) => v.id === r.vehicleId);
+                              return holder && Math.abs(holder.speed) > 6 && (holder.stuckTimer || 0) < 4.0;
+                            });
+                            intersectionArbiter.reservations.set(inter.id, remaining);
+                          }
+                          reservation = intersectionArbiter.requestReservation(car, inter.id, candidateConn, world);
+                        }
+                        if (!reservation.granted) {
+                          mustStopAtStopLine = true;
+                          stopLineDist = distToLine;
+                          car.aiState = 'yielding';
+                          isYieldingThisFrame = true;
+                        } else {
+                          // Reservation granted & no yield needed -> ALWAYS clear yielding regardless of distToLine!
+                          if (car.aiState === 'yielding' || car.aiState === 'stopping_light') {
+                            car.aiState = 'driving';
+                          }
                         }
                       }
                     }
@@ -7378,6 +7476,58 @@ function updateTurnSignalAndIntent(car: Vehicle, world: GameWorld) {
   }
 }
 
+type LaneOfWorld = NonNullable<ReturnType<typeof findLaneById>>;
+type LaneConnection = NonNullable<LaneOfWorld['connections']>[number];
+
+/** Exits an AI car must not take. Checked when the turn is planned, so it never reserves one it will refuse later. */
+function isExitForbidden(car: Vehicle, lane: LaneOfWorld, conn: LaneConnection, world: GameWorld): boolean {
+  // Anti-loop: never a third right or a third left turn in a row (breaks 1x1 block loops)
+  const turns = car.recentTurns || [];
+  if (
+    (conn.turnType === 'right' || conn.turnType === 'left') &&
+    turns.length >= 2 && turns[turns.length - 1] === conn.turnType && turns[turns.length - 2] === conn.turnType
+  ) return true;
+
+  // Village & forest dirt trails are not for ordinary traffic
+  if (
+    conn.targetLaneId &&
+    (conn.targetLaneId.startsWith('road_village_') || conn.targetLaneId.startsWith('road_forest_') || conn.targetLaneId.startsWith('trail_'))
+  ) return true;
+
+  const target = findLaneById(world, conn.targetLaneId);
+  if (!target || target.waypoints.length < 2) return false;
+
+  if (lane.waypoints.length >= 2) {
+    const in1 = lane.waypoints[lane.waypoints.length - 2];
+    const in2 = lane.waypoints[lane.waypoints.length - 1];
+    const out1 = target.waypoints[0];
+    const out2 = target.waypoints[1];
+    const turn = Math.abs(angleDiff(Math.atan2(out2.y - out1.y, out2.x - out1.x), Math.atan2(in2.y - in1.y, in2.x - in1.x)));
+    const inter = conn.intersectionId ? world.intersections.find((i) => i.id === conn.intersectionId) : null;
+    const isFork = inter?.type === 'fork' || conn.yieldRule === 'yield_to_main' || lane.laneId.includes('fork') ||
+      conn.targetLaneId.includes('fork') || conn.targetLaneId.includes('ramp') || conn.targetLaneId.includes('suburban_y');
+    // Forks and ramps are built for small angles (max ~57 deg); hairpins are out everywhere but turnarounds
+    if (isFork && turn > 1.0) return true;
+    if (turn > 2.0 && conn.turnType !== 'turnaround') return true;
+  }
+
+  // Accident or traffic jam on the exit road
+  const first = target.waypoints[0];
+  const last = target.waypoints[target.waypoints.length - 1];
+  return isRoadSegmentBlocked(world, first.x, first.y, last.x, last.y).isBlocked;
+}
+
+// Several exits can share a turn type at angled junctions: spread cars over them, the same way every frame
+function pickPlannedConnection(car: Vehicle, lane: LaneOfWorld, world: GameWorld): LaneConnection {
+  const all = lane.connections;
+  if (all.length === 1) return all[0];
+  const allowed = all.filter((c) => !isExitForbidden(car, lane, c, world));
+  const matching = allowed.filter((c) => c.turnType === car.plannedTurn);
+  const pool = matching.length > 0 ? matching : allowed.length > 0 ? allowed : [all[0]];
+  const idNum = parseInt(car.id.slice(-4).replace(/\D/g, ''), 10) || 0;
+  return pool[idNum % pool.length];
+}
+
 // Transition vehicle onto its next connected lane or curve with anti-loop intelligence and load balancing
 function advanceCarRoute(car: Vehicle, world: GameWorld) {
   // Case A: Finished an intersection connection or turnaround curve -> Enter target lane
@@ -7420,17 +7570,7 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
     car.visitedIntersections = car.visitedIntersections.filter((vi) => now - vi.time < 30);
 
     // Count recent turn patterns to prevent endless circular loops
-    let consecutiveRights = 0;
-    let consecutiveLefts = 0;
     let consecutiveStraights = 0;
-    for (let i = car.recentTurns.length - 1; i >= 0; i--) {
-      if (car.recentTurns[i] === 'right') consecutiveRights++;
-      else break;
-    }
-    for (let i = car.recentTurns.length - 1; i >= 0; i--) {
-      if (car.recentTurns[i] === 'left') consecutiveLefts++;
-      else break;
-    }
     for (let i = car.recentTurns.length - 1; i >= 0; i--) {
       if (car.recentTurns[i] === 'straight') consecutiveStraights++;
       else break;
@@ -7481,14 +7621,6 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
           weight *= 2.8;
         }
 
-        // Anti-Loop Rule 1: NEVER allow 3 or more consecutive right turns (breaks 1x1 block loops)
-        if (conn.turnType === 'right'&& consecutiveRights >= 2) {
-          weight = 0.0;
-        }
-        // Anti-Loop Rule 2: NEVER allow 3 or more consecutive left turns
-        if (conn.turnType === 'left'&& consecutiveLefts >= 2) {
-          weight = 0.0;
-        }
         // Anti-Loop Rule 3: If car went straight 3 times in a row, encourage turning onto cross streets
         if (conn.turnType === 'straight'&& consecutiveStraights >= 3) {
           weight = 0.08;
@@ -7519,57 +7651,17 @@ function advanceCarRoute(car: Vehicle, world: GameWorld) {
         if (carsOnTargetLane >= 2) weight *= 0.3;
         if (carsOnTargetLane >= 4) weight *= 0.02;
 
-        // Accident (Авария) & Traffic Jam (Затор) Avoidance Rule:
-        // Strictly avoid routing into road segments with an accident or traffic jam in either direction!
-        const targetLane = findLaneById(world, conn.targetLaneId);
-        if (targetLane && targetLane.waypoints.length >= 2) {
-          const wpFirst = targetLane.waypoints[0];
-          const wpLast = targetLane.waypoints[targetLane.waypoints.length - 1];
-          const blockInfo = isRoadSegmentBlocked(world, wpFirst.x, wpFirst.y, wpLast.x, wpLast.y);
-          if (blockInfo.isBlocked) {
-            weight = 0.0;
-          }
-
-          // Y-Intersection & Fork Sharp-Angle Turn Prohibition (ПДД / Схемы развязок):
-          // Vehicles MUST NOT make sharp acute/obtuse turns at Y-junctions, forks, or ramps where entry/exit is designed for small angles!
-          if (currentLane.waypoints.length >= 2) {
-            const inter = conn.intersectionId ? world.intersections.find((i) => i.id === conn.intersectionId) : null;
-            const isFork = inter?.type === 'fork' || conn.yieldRule === 'yield_to_main' || currentLane.laneId.includes('fork') || conn.targetLaneId.includes('fork') || conn.targetLaneId.includes('ramp') || conn.targetLaneId.includes('suburban_y');
-
-            const inWp1 = currentLane.waypoints[currentLane.waypoints.length - 2];
-            const inWp2 = currentLane.waypoints[currentLane.waypoints.length - 1];
-            const outWp1 = targetLane.waypoints[0];
-            const outWp2 = targetLane.waypoints[Math.min(1, targetLane.waypoints.length - 1)];
-
-            const inHeading = Math.atan2(inWp2.y - inWp1.y, inWp2.x - inWp1.x);
-            const outHeading = Math.atan2(outWp2.y - outWp1.y, outWp2.x - outWp1.x);
-            const turnAngleDiff = Math.abs(angleDiff(outHeading, inHeading));
-
-            // On Y-intersections, forks, and highway ramps, turns with angle > 1.0 rad (~57 deg) are strictly forbidden
-            if (isFork && turnAngleDiff > 1.0) {
-              weight = 0.0;
-            } else if (turnAngleDiff > 2.0 && conn.turnType !== 'turnaround') {
-              // Prohibit reverse hairpin acute turns across non-turnaround connections
-              weight = 0.0;
-            }
-          }
-        }
-
-        // Village & Forest dirt trail Exclusion: Normal AI traffic cars NEVER route into village dirt tracks or secluded forest trails
-        if (
-          conn.targetLaneId &&
-          (conn.targetLaneId.startsWith('road_village_') ||
-           conn.targetLaneId.startsWith('road_forest_') ||
-           conn.targetLaneId.startsWith('trail_'))
-        ) {
-          weight = 0.0;
-        }
+        if (isExitForbidden(car, currentLane, conn, world)) weight = 0.0;
 
         return { conn, weight };
       });
 
       const totalWeight = scored.reduce((sum, s) => sum + s.weight, 0);
-      if (totalWeight > 0) {
+      // Drive the path the junction was cleared for, unless that exit is forbidden or blocked by now
+      const reservedConn = intersectionArbiter.getReservedConnection(car, currentLane.connections);
+      if (reservedConn && !isExitForbidden(car, currentLane, reservedConn, world)) {
+        selectedConn = reservedConn;
+      } else if (totalWeight > 0) {
         let r = Math.random() * totalWeight;
         for (const s of scored) {
           if (r < s.weight) {
