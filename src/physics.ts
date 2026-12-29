@@ -5584,6 +5584,23 @@ function approachTemp(cur: number, target: number, tauSec: number, dt: number): 
   return cur + (target - cur) * (1 - Math.exp(-dt / tauSec));
 }
 
+// Разовая детонация (октан, спортивная прошивка, ЭБУ) затихает сама; при постоянной причине стук не гаснет
+const KNOCK_HOLD_SEC = 3;
+function settleEngineKnock(eng: NonNullable<Vehicle['engineState']>, fuel: Vehicle['fuelSystem'], dt: number) {
+  const water = eng.waterInCylinders ?? 0;
+  const hasLastingCause = eng.oilLevel < 15 || eng.temperature > 125 || (eng.engineHealth ?? 100) <= 55 ||
+    !!eng.isDieselRunaway || water >= 10 || !!fuel?.detonation || (fuel?.fuelQuality ?? 100) < 50;
+  if (!eng.engineKnocking || hasLastingCause) {
+    eng.knockHoldSec = undefined;
+    return;
+  }
+  eng.knockHoldSec = (eng.knockHoldSec ?? KNOCK_HOLD_SEC) - dt;
+  if (eng.knockHoldSec <= 0) {
+    eng.engineKnocking = false;
+    eng.knockHoldSec = undefined;
+  }
+}
+
 export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld) {
   let spawnedMissingPowertrain = false;
   if (!car.engineState) {
@@ -5704,6 +5721,8 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
   car.frontDoorProgress = animDoor(car.frontDoorOpen, car.frontDoorProgress, 0.52, 0.44);
   car.midDoorProgress = animDoor(car.midDoorOpen, car.midDoorProgress, 0.52, 0.44);
   car.tailgateProgress = animDoor(car.tailgateOpen, car.tailgateProgress, 0.45, 0.38);
+
+  settleEngineKnock(eng, fuel, dt);
 
   // Fast-path: completely skip inactive parked/stationary cars with engine off, no fire, and no leaks
   const isVehicleInactive = !eng.engineRunning && 
