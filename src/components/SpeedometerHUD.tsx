@@ -7,6 +7,7 @@ import {
   Fuel, Thermometer, Droplet, ArrowLeft, ArrowRight, AlertTriangle, Lightbulb,
   ChevronDown, ChevronUp, BatteryWarning, Cog, CircleParking, Wrench
 } from 'lucide-react';
+import { PositionLightsIcon } from './VehicleControlIcons';
 import { sound } from '../audio';
 import { TaxiFleetSystem } from '../taxiSystem';
 import { getOutsideTemperature } from '../physics';
@@ -414,9 +415,9 @@ export const SpeedometerHUD: React.FC<SpeedometerHUDProps> = ({
     { Icon: Droplet, on: isOilLit, color: RED, name: 'Давление масла' },
     { Icon: CircleParking, on: isParkLit, color: RED, name: 'Стояночный тормоз' },
     {
-      Icon: Lightbulb,
+      Icon: playerHeadlightMode === 'position' ? PositionLightsIcon : Lightbulb,
       on: playerHeadlightMode !== 'off',
-      color: playerHeadlightMode === 'high' ? BLUE : playerHeadlightMode === 'position' ? AMBER : GREEN,
+      color: playerHeadlightMode === 'high' ? BLUE : GREEN,
       name: playerHeadlightMode === 'high' ? 'Дальний свет' : playerHeadlightMode === 'low' ? 'Ближний свет' : playerHeadlightMode === 'position' ? 'Габариты' : 'Фары'
     }
   ];
