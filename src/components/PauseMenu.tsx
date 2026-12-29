@@ -102,6 +102,7 @@ interface PauseMenuProps {
   onOpenFriends?: () => void;
   onChangeGameMode?: (mode: GameMode) => void;
   onEnterPhotoMode?: () => void;
+  onOpenReplayStudio?: () => void;
   settings: PauseSettings;
   onUpdateSettings: (next: PauseSettings) => void;
   session: PauseSessionInfo;
@@ -198,7 +199,7 @@ const TABS: [TabId, string][] = [['gfx', 'Графика'], ['sound', 'Звук'
 /* ------------------------------------------------------------------ */
 
 export const PauseMenu: React.FC<PauseMenuProps> = ({
-  onResume, onSave, onExitToMainMenu, onOpenPerformanceTest, onOpenCollisionTest, onOpenFriends, onChangeGameMode, onEnterPhotoMode, settings, onUpdateSettings, session, currentUser,
+  onResume, onSave, onExitToMainMenu, onOpenPerformanceTest, onOpenCollisionTest, onOpenFriends, onChangeGameMode, onEnterPhotoMode, onOpenReplayStudio, settings, onUpdateSettings, session, currentUser,
   touchUiScale, onSetTouchUiScale
 }) => {
   const [cur, setCur] = useState<'online' | 'settings' | null>(null);
@@ -627,6 +628,11 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             {onEnterPhotoMode && (
               <button className="menu-i cn" onClick={onEnterPhotoMode}>
                 <Ic><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></Ic>Фоторежим
+              </button>
+            )}
+            {onOpenReplayStudio && (
+              <button className="menu-i cn" onClick={onOpenReplayStudio}>
+                <Ic><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9l5 3-5 3z" fill="#c9922b" stroke="none" /></Ic>Повторы и рендер
               </button>
             )}
             {onOpenPerformanceTest && (
