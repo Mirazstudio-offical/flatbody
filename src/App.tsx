@@ -4497,6 +4497,8 @@ export default function App() {
         inp.backward = false;
         inp.left = false;
         inp.right = false;
+        inp.shiftUp = false;
+        inp.shiftDown = false;
         inp.handbrake = false;
         inp.sprint = false;
         inp.jump = false;
@@ -4591,6 +4593,9 @@ export default function App() {
       handleResize();
 
     // --- KEYBOARD & MOUSE INPUT LISTENERS ---
+    // Keys pressed as part of a system shortcut (Win+Shift+S, Cmd+Shift+4). Laptop screenshot keys send
+    // Win+Shift+S themselves, and its Shift must not reach the gear lever.
+    const systemChordCodes = new Set<string>();
     const handleKeyDown = (e: KeyboardEvent) => {
       sound.resume();
       const code = e.code;
@@ -4614,6 +4619,19 @@ export default function App() {
       // Block all gameplay and pause hotkeys while server nickname auth / kick modal is active
       if (onlineManager.authChallenge || (onlineManager.authState === 'kicked' && onlineManager.authKickReason)) {
         return;
+      }
+
+      if (code === 'MetaLeft' || code === 'MetaRight') {
+        // Shift came first in the same frame: drop the gear request that physics has not taken yet
+        inputRef.current.shiftUp = false;
+        inputRef.current.shiftDown = false;
+      } else if (e.metaKey) {
+        systemChordCodes.add(code);
+        return;
+      } else if (e.repeat && systemChordCodes.has(code)) {
+        return; // Win is already released, but this key is still held from the shortcut
+      } else {
+        systemChordCodes.delete(code);
       }
 
       const m = modalStateRef.current;
