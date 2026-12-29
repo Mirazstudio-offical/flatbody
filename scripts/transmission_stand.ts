@@ -8,7 +8,7 @@
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
  *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, creep,
- *     selector, range, hill, hillhold, parking, cornering, trailer, enginebrake, coastturn, pulse, hydro, wall, atf, lever, handover, all (default)
+ *     selector, range, hill, hillhold, parking, cornering, swerve, trailer, enginebrake, coastturn, pulse, hydro, wall, atf, lever, handover, all (default)
  *   --check: run everything and exit with code 1 if the output differs from the golden file
  *   --update: rewrite the golden file after an intentional change
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
@@ -866,6 +866,44 @@ function scenarioCornering(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario: dodge an obstacle. Stability control must keep the tail in line; cars without it may slide.
+// ---------------------------------------------------------------------------
+function scenarioSwerve(): void {
+  console.log('\n=== swerve: left 0.67 s, right 0.83 s, no pedals; and full braking with left held ===');
+  console.log('car           | weather | slip deg, 90/130 km/h | km/h left after 3 s | braking from 60: slip deg');
+  for (const type of ['sedan', 'suv', 'supercar', 'muscle'] as CarType[]) {
+    for (const weather of ['clear', 'rain'] as const) {
+      const run = (kmh: number, frames: number, drive: (f: number, input: InputState) => void) => {
+        const world = createMockWorld();
+        world.weather = weather;
+        world.roads = world.roads.map((r) => ({ ...r, width: 20000 }));
+        const veh = spawn(world, 'trn_at5', kmh, type);
+        let slip = 0;
+        for (let f = 0; f < frames; f++) {
+          const input = emptyInput();
+          drive(f, input);
+          step(world, veh, input);
+          const d = Math.atan2(veh.vy ?? 0, veh.vx ?? 0) - veh.angle;
+          if (snapshot(veh, 0).kmh > 9) slip = Math.max(slip, Math.abs(Math.atan2(Math.sin(d), Math.cos(d))));
+        }
+        return { slip: fmt((slip * 180) / Math.PI, 0), kmh: fmt(snapshot(veh, 0).kmh, 0) };
+      };
+      const dodge = (f: number, input: InputState) => {
+        input.left = f < 40;
+        input.right = f >= 40 && f < 90;
+      };
+      const slow = run(90, 180, dodge);
+      const fast = run(130, 180, dodge);
+      const braking = run(60, 50, (_f, input) => {
+        input.left = true;
+        input.backward = true;
+      });
+      console.log(`${type.padEnd(13)} | ${weather.padEnd(7)} | ${`${slow.slip}/${fast.slip}`.padStart(21)} | ${`${slow.kmh}/${fast.kmh}`.padStart(19)} | ${braking.slip.padStart(25)}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Scenario: tractor unit alone, with an empty and with a loaded semi-trailer.
 // ---------------------------------------------------------------------------
 function scenarioTrailer(): void {
@@ -1169,6 +1207,7 @@ const SCENARIOS: Record<string, () => void> = {
   hillhold: scenarioHillHold,
   parking: scenarioParking,
   cornering: scenarioCornering,
+  swerve: scenarioSwerve,
   wall: scenarioWall,
   atf: scenarioAtf,
   lever: scenarioLever,
