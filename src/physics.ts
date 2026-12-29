@@ -14467,7 +14467,11 @@ export function updateVehiclePhysics(
       const gripYaw = (g_acc * meanMu) / vLong;
       const wantedYaw = Math.max(-gripYaw, Math.min(gripYaw, (vLong * Math.tan(steerAngle)) / wheelBase));
       const excess = curYaw - Math.max(Math.min(curYaw, wantedYaw + 0.15), wantedYaw - 0.15);
-      curYaw -= Math.sign(excess) * Math.min(Math.abs(excess), 8.0 * subDt);
+      // Brakes can only take rotation away. Pulling an understeering car round to the steering
+      // angle here fed it free energy: with the wheel held over it circled in neutral forever.
+      if (excess * curYaw > 0) {
+        curYaw -= Math.sign(excess) * Math.min(Math.abs(excess), Math.abs(curYaw), 8.0 * subDt);
+      }
     }
 
     // Low-speed static friction / stiction lock gated strictly on TOTAL 2D groundSpeed,
