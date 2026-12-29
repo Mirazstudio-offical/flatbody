@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Scissors,
+  Share2,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -31,6 +32,7 @@ import {
 } from '../replayStorage';
 import { createDefaultCameraSettings, ReplayPlaybackSession } from '../replayPlayback';
 import { isWebCodecsWebmSupported, OfflineWebmVideoWriter } from '../webmMuxer';
+import { isWebCodecsMp4Supported, OfflineMp4VideoWriter } from '../mp4Muxer';
 import type {
   ReplayCameraMark,
   ReplayCameraMode,
@@ -116,11 +118,13 @@ const ReplayStudioContent: React.FC<{
   const [targetFps, setTargetFps] = useState<24 | 30 | 60>(24);
   const [renderPaceFps, setRenderPaceFps] = useState<3 | 5 | 10 | 0>(5);
   const [resId, setResId] = useState<string>('hd');
+  const [exportFormat, setExportFormat] = useState<'mp4' | 'webm'>('mp4');
+  const [mp4Supported, setMp4Supported] = useState<boolean>(true);
 
   // Export & fullscreen slow-pace render state
   const [isRenderingExport, setIsRenderingExport] = useState(false);
   const [exportProgress, setExportProgress] = useState<{ frame: number; total: number; etaSec: number } | null>(null);
-  const [exportResult, setExportResult] = useState<{ url: string; fileName: string; frames: number } | null>(null);
+  const [exportResult, setExportResult] = useState<{ url: string; fileName: string; frames: number; blob: Blob; mimeType: string } | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const cancelExportRef = useRef(false);
 
@@ -425,8 +429,40 @@ const ReplayStudioContent: React.FC<{
   const speedupFactor = renderPaceFps > 0 ? (targetFps / renderPaceFps).toFixed(1) : '1.0';
   const webCodecsReady = useMemo(() => isWebCodecsWebmSupported(), []);
 
-  // Offline WebM Ultra Renderer (slow-paced per user setting -> smooth native 24fps WebM)
-  const startOfflineWebmRender = async () => {
+  useEffect(() => {
+    let active = true;
+    void isWebCodecsMp4Supported(selectedResolution.width, selectedResolution.height, targetFps).then(ok => {
+      if (active) setMp4Supported(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedResolution.width, selectedResolution.height, targetFps]);
+
+  const canShareExport = useMemo(() => {
+    if (!exportResult || typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+      return false;
+    }
+    try {
+      const f = new File([exportResult.blob], exportResult.fileName, { type: exportResult.mimeType });
+      return navigator.canShare({ files: [f] });
+    } catch {
+      return false;
+    }
+  }, [exportResult]);
+
+  const handleShareExport = async () => {
+    if (!exportResult || typeof navigator === 'undefined' || typeof navigator.share !== 'function') return;
+    try {
+      const file = new File([exportResult.blob], exportResult.fileName, { type: exportResult.mimeType });
+      await navigator.share({ files: [file], title: exportResult.fileName });
+    } catch {
+      // User dismissed share sheet or browser canceled
+    }
+  };
+
+  // Offline Ultra Renderer (slow-paced per user setting -> smooth native 24/30/60fps MP4 or WebM)
+  const startOfflineVideoRender = async () => {
     const sess = sessionRef.current;
     if (!sess || !recording || isRenderingExport) return;
 
@@ -442,12 +478,19 @@ const ReplayStudioContent: React.FC<{
     setExportProgress({ frame: 0, total: totalRenderFrames, etaSec: estimatedRenderTimeSec });
 
     const { width, height } = selectedResolution;
-    const writer = new OfflineWebmVideoWriter(width, height, targetFps);
+    const isMp4 = exportFormat === 'mp4';
+    const writer = isMp4
+      ? new OfflineMp4VideoWriter(width, height, targetFps)
+      : new OfflineWebmVideoWriter(width, height, targetFps);
 
     try {
       const ok = await writer.init();
       if (!ok) {
-        throw new Error('Кодирование WebM (VP8/VP9) не поддерживается в этом браузере. Используйте полноэкранный показ без UI');
+        throw new Error(
+          isMp4
+            ? 'Кодирование MP4 (H.264) не поддерживается в этом браузере. Попробуйте формат WebM или показ без UI'
+            : 'Кодирование WebM (VP8/VP9) не поддерживается в этом браузере. Используйте полноэкранный показ без UI'
+        );
       }
 
       sess.setOutputSize(width, height, 1);
@@ -487,14 +530,18 @@ const ReplayStudioContent: React.FC<{
         await new Promise<void>(r => setTimeout(r, waitMs));
       }
 
-      const blob = await writer.finalizeBlob(Math.round((totalRenderFrames * 1000) / targetFps));
+      const blob = isMp4
+        ? await (writer as OfflineMp4VideoWriter).finalizeBlob()
+        : await (writer as OfflineWebmVideoWriter).finalizeBlob(Math.round((totalRenderFrames * 1000) / targetFps));
+      const mimeType = isMp4 ? 'video/mp4' : 'video/webm';
+      const ext = isMp4 ? 'mp4' : 'webm';
       const url = URL.createObjectURL(blob);
       const safeTitle = (recording.meta.title || 'flatbody_replay')
         .replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]+/g, '_')
         .slice(0, 40);
-      const fileName = `${safeTitle}_${targetFps}fps_ultra.webm`;
+      const fileName = `${safeTitle}_${targetFps}fps_ultra.${ext}`;
 
-      setExportResult({ url, fileName, frames: totalRenderFrames });
+      setExportResult({ url, fileName, frames: totalRenderFrames, blob, mimeType });
 
       // Trigger automatic download
       const a = document.createElement('a');
@@ -1136,11 +1183,41 @@ const ReplayStudioContent: React.FC<{
                   </div>
                 </div>
 
+                <div className="rs-field">
+                  <div className="rs-field-row">
+                    <span>Формат видео</span>
+                  </div>
+                  <div className="rs-grid-2">
+                    <button
+                      className={`rs-choice${exportFormat === 'mp4' ? ' on' : ''}`}
+                      disabled={isRenderingExport}
+                      onClick={() => setExportFormat('mp4')}
+                      title="H.264 — для галереи iPhone и отправки видео в Telegram"
+                    >
+                      MP4 (iPhone / TG)
+                    </button>
+                    <button
+                      className={`rs-choice${exportFormat === 'webm' ? ' on' : ''}`}
+                      disabled={isRenderingExport}
+                      onClick={() => setExportFormat('webm')}
+                      title="VP8/VP9 — альтернативный формат для ПК и браузера"
+                    >
+                      WebM
+                    </button>
+                  </div>
+                </div>
+
                 <div className="rs-note num">
                   {renderPaceFps > 0
-                    ? `Рендер по ${renderPaceFps} к/с займёт ~${estimatedRenderTimeSec} с. Готовый файл .webm сразу пойдёт на ${targetFps} к/с. При съёмке экрана ускорьте ролик в ${speedupFactor}×.`
+                    ? `Рендер по ${renderPaceFps} к/с займёт ~${estimatedRenderTimeSec} с. Готовый файл .${exportFormat} сразу пойдёт на ${targetFps} к/с. При съёмке экрана ускорьте ролик в ${speedupFactor}×.`
                     : `Максимальный темп рендера (${totalRenderFrames} кадр.) для ${targetFps} к/с.`}
                 </div>
+
+                {exportFormat === 'mp4' && !mp4Supported && (
+                  <div className="rs-note" style={{ borderColor: 'rgba(224,171,69,.5)', background: 'rgba(201,146,43,.12)' }}>
+                    В этом браузере кодирование MP4 (H.264) недоступно. Выберите WebM или показ без UI.
+                  </div>
+                )}
 
                 {exportError && (
                   <div className="rs-note" style={{ borderColor: 'rgba(217,116,90,.55)', background: 'rgba(217,116,90,.1)', color: '#f2b4a0' }}>
@@ -1149,25 +1226,45 @@ const ReplayStudioContent: React.FC<{
                 )}
 
                 {exportResult && (
-                  <a
-                    href={exportResult.url}
-                    download={exportResult.fileName}
-                    className="btn btn-s on"
-                    style={{ textDecoration: 'none' }}
-                  >
-                    <Download size={15} />
-                    <span>Скачать {exportResult.fileName}</span>
-                  </a>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <a
+                      href={exportResult.url}
+                      download={exportResult.fileName}
+                      className="btn btn-s on"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <Download size={15} />
+                      <span>Скачать {exportResult.fileName}</span>
+                    </a>
+                    {canShareExport && (
+                      <button
+                        className="btn btn-s on"
+                        onClick={() => void handleShareExport()}
+                      >
+                        <Share2 size={15} />
+                        <span>Сохранить в Фото / Поделиться</span>
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 <button
                   className="btn btn-p"
-                  disabled={!recording || loadingReplay || isRenderingExport || !webCodecsReady}
-                  onClick={() => void startOfflineWebmRender()}
-                  title={webCodecsReady ? 'Сохранить плавное видео WebM без фризов' : 'WebCodecs недоступен в этом браузере'}
+                  disabled={
+                    !recording ||
+                    loadingReplay ||
+                    isRenderingExport ||
+                    (exportFormat === 'mp4' ? !mp4Supported : !webCodecsReady)
+                  }
+                  onClick={() => void startOfflineVideoRender()}
+                  title={
+                    exportFormat === 'mp4'
+                      ? (mp4Supported ? 'Сохранить MP4 (H.264) для галереи iPhone и Telegram' : 'H.264 недоступен в этом браузере')
+                      : (webCodecsReady ? 'Сохранить плавное видео WebM без фризов' : 'WebCodecs недоступен в этом браузере')
+                  }
                 >
                   <Video size={16} />
-                  <span>Экспорт .webm ({targetFps} к/с, Ультра)</span>
+                  <span>Экспорт .{exportFormat} ({targetFps} к/с, Ультра)</span>
                 </button>
 
                 <button
