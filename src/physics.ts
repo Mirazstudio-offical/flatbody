@@ -361,6 +361,8 @@ const ENGINE_BRAKE_MIN_KMH = 0.225;
 const ENGINE_OFF_DRAG_MIN_KMH = 0.0675;
 const LIMITER_WEAR_AFTER_SEC = 10;
 const LIMITER_WEAR_PER_SEC = 0.15;
+// Share of the rev range where an automatic shifts up with a calm pedal
+const AUTO_UPSHIFT_SHARE = 0.62;
 // A single-clutch robot (AMT) delivers no thrust while it swaps gears
 const AMT_TORQUE_CUT_SEC = 0.4;
 /** Parking pawl or reverse engaged on the move: the damage grows with road speed. */
@@ -419,6 +421,19 @@ function getShaftRPM(vehicle: Vehicle, eng: EngineState, redlineRPM: number): nu
 }
 
 /**
+ * The gear an automatic takes when D is picked on the move. A real one never drops into
+ * 1st at speed: the governor or the electronics choose a gear below the upshift point.
+ */
+function pickDriveGear(vehicle: Vehicle, eng: EngineState): number {
+  const redlineRPM = eng.redlineRPM ?? 6000;
+  const maxForwardGear = (eng.gearRatios?.length || 7) - 2;
+  let gear = 1;
+  if (eng.transmissionKind === 'CVT' || vehicle.speed <= 0) return gear;
+  while (gear < maxForwardGear && getShaftRPM(vehicle, { ...eng, currentGear: gear }, redlineRPM) > redlineRPM * AUTO_UPSHIFT_SHARE) gear++;
+  return gear;
+}
+
+/**
  * A selector position picked directly (touch lever). Same rules as the keyboard path in
  * updateVehiclePhysics: clutch assist guards, hill hold of the pedal, shift lock and damage.
  * Returns false when the box refuses the position. Hydrostatic machinery is not handled here.
@@ -435,7 +450,7 @@ export function selectLeverGear(vehicle: Vehicle, target: 'P' | 'R' | 'N' | 'D' 
     if (oldMode === 'P' && !brakeApplied) return false;
     if (target === 'P' || target === 'R') applyMovingSelectorDamage(vehicle, eng, target);
     eng.autoGearMode = target;
-    eng.currentGear = target === 'R' ? -1 : target === 'D' ? Math.max(1, eng.currentGear || 1) : 0;
+    eng.currentGear = target === 'R' ? -1 : target === 'D' ? Math.max(0, eng.currentGear) || pickDriveGear(vehicle, eng) : 0;
     eng.shiftCooldown = 0.25;
     return true;
   }
@@ -12557,7 +12572,7 @@ export function updateVehiclePhysics(
           } else if (eng.autoGearMode === 'N') {
             eng.currentGear = 0;
           } else if (eng.autoGearMode === 'D') {
-            if (eng.currentGear <= 0) eng.currentGear = 1;
+            if (eng.currentGear <= 0) eng.currentGear = pickDriveGear(vehicle, eng);
 
             // Smooth automatic upshifts & downshifts with cooldown (only if engine is running)
             // CVT: continuously variable belt — no stepped shifts at all (pulley ratio varies)
@@ -12573,7 +12588,7 @@ export function updateVehiclePhysics(
               
               // Adaptive Shift Logic (Smart Automatic Transmission)
               // If in kickdown mode (holding W for >0.6s or pressing Shift) or in diesel runaway, hold gears until redline
-              const upshiftRatio = (isKickdown || eng.isDieselRunaway) ? 0.94 : 0.62;
+              const upshiftRatio = (isKickdown || eng.isDieselRunaway) ? 0.94 : AUTO_UPSHIFT_SHARE;
               const upshiftRPM = idleRPM + (redlineRPM - idleRPM) * upshiftRatio;
               
               // Downshift early if braking hard (engine braking assist) or in runaway, otherwise wait until low RPM

@@ -84,6 +84,14 @@ trn_dsg6       |              0.0/0.0 |                  0.0 |                  
 === selector: leaving P, and revving in neutral ===
 P + up without brake -> P, with brake -> R
 MT5 neutral, throttle for 1.5 s: 0.5 s 3277, 1.5 s 6785, 2.0 s 5664, 2.5 s 4732, 4.0 s 2472
+trn_at3_retro   60 km/h N -> D: gear 2, peak 3205 rpm, engine % 100, gearbox % 100
+trn_at3_retro  130 km/h N -> D: gear 3, peak 4181 rpm, engine % 100, gearbox % 100
+trn_at6         60 km/h N -> D: gear 4, peak 3721 rpm, engine % 100, gearbox % 100
+trn_at6        130 km/h N -> D: gear 6, peak 4413 rpm, engine % 100, gearbox % 100
+trn_at10        60 km/h N -> D: gear 6, peak 3235 rpm, engine % 100, gearbox % 100
+trn_at10       130 km/h N -> D: gear 10, peak 3806 rpm, engine % 100, gearbox % 100
+trn_dsg8_sport  60 km/h N -> D: gear 5, peak 3658 rpm, engine % 100, gearbox % 100
+trn_dsg8_sport 130 km/h N -> D: gear 8, peak 4481 rpm, engine % 100, gearbox % 100
 
 === hill: real terrain slope vs flat ground, 10 s without pedals ===
 gearbox        | grade % | uphill moved px | downhill moved px | flat moved px
