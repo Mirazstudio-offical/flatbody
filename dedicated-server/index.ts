@@ -1281,6 +1281,8 @@ const WORLD_SYNC_INTERVAL = 2.5;
 const GAME_HOURS_PER_REAL_SECOND = 1 / 60;
 
 let trafficSyncAcc = 0;
+/** Simulation clock sent with traffic; starts at wall time so a restarted server is never behind its previous run. */
+let simClockMs = Date.now();
 let worldSyncAcc = 0;
 
 function broadcastTrafficSnapshot() {
@@ -1296,6 +1298,7 @@ function broadcastTrafficSnapshot() {
         {
           type: 'traffic_sync',
           packetId: nextPacketId(),
+          simTime: simClockMs,
           trafficEnabled: false,
           vehicles: [],
           pedestrians: [],
@@ -1443,6 +1446,7 @@ function broadcastTrafficSnapshot() {
       {
         type: 'traffic_sync',
         packetId: nextPacketId(),
+        simTime: simClockMs,
         trafficEnabled: true,
         vehicles: peerVehs,
         pedestrians: peerPeds,
@@ -1525,6 +1529,7 @@ function simulationStep() {
     }
   }
 
+  simClockMs += SIM_DT * 1000;
   trafficSyncAcc += SIM_DT;
   if (trafficSyncAcc >= TRAFFIC_SYNC_INTERVAL) {
     trafficSyncAcc = 0;
