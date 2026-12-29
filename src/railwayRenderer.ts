@@ -8,6 +8,16 @@
 import { Building, GameWorld, Player, RailwayPlatform, RailwayTrackSegment, RollingStockCar } from './types';
 import { RollingStockRenderer } from './rollingStockRenderer';
 import { getLevelCrossings } from './levelCrossingSystem';
+import { Building3DProjection } from './building3d';
+import { fillRoofMaterialRect } from './buildingMaterials';
+import { getCurrentSunShadowState } from './shadowSystem';
+import {
+  RoofRenderer,
+  drawExtrudedRoofBox,
+  projX,
+  projY,
+  roofRelScale,
+} from './roofRenderer';
 
 export class RailwayRenderer {
   private static getNormGauge(track: RailwayTrackSegment): number {
@@ -1132,186 +1142,367 @@ export class RailwayRenderer {
   public static renderRailwayBuildingRoof(
     ctx: CanvasRenderingContext2D,
     bld: Building,
-    nightAlpha: number
+    nightAlpha: number,
+    proj?: Building3DProjection
   ): void {
     ctx.save();
+    const sun = getCurrentSunShadowState();
 
     if (bld.type === 'railway_station') {
       // --- NEOCLASSICAL GRAND RAILWAY STATION BUILDING ---
       const W = bld.width;
       const H = bld.height;
-
-      // 1. Base Roof Cladding (Dark weathered zinc-slate / copper — 3D building shadow cast in unified shadow lightmap)
-      ctx.fillStyle = bld.roofColor || '#334155';
-      ctx.fillRect(bld.x, bld.y, W, H);
-
-      // Roof perimeter parapet & stone cornices (карниз и парапет)
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 3.0;
-      ctx.strokeRect(bld.x + 1, bld.y + 1, W - 2, H - 2);
-
-      // 3. Symmetrical East and West Wing Pavilions (крылья вокзала)
       const wingW = W * 0.24;
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(bld.x + 3, bld.y + 3, wingW, H - 6);
-      ctx.fillRect(bld.x + W - wingW - 3, bld.y + 3, wingW, H - 6);
-
-      // Mansard hip roof angles on wings
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      // West wing
-      ctx.moveTo(bld.x + 3, bld.y + 3); ctx.lineTo(bld.x + wingW * 0.5, bld.y + H * 0.5);
-      ctx.moveTo(bld.x + wingW, bld.y + 3); ctx.lineTo(bld.x + wingW * 0.5, bld.y + H * 0.5);
-      // East wing
-      ctx.moveTo(bld.x + W - wingW - 3, bld.y + 3); ctx.lineTo(bld.x + W - wingW * 0.5, bld.y + H * 0.5);
-      ctx.moveTo(bld.x + W - 3, bld.y + 3); ctx.lineTo(bld.x + W - wingW * 0.5, bld.y + H * 0.5);
-      ctx.stroke();
-
-      // 4. Grand Central Concourse (Центральный пассажирский зал)
       const centerW = W * 0.46;
       const centerX = bld.x + (W - centerW) / 2;
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(centerX, bld.y + 3, centerW, H - 6);
+      const parapetW = 4.5;
+      const parapetZ = 6.5;
 
-      // Large Glass Barrel-Vault Skylight (фонарь верхнего света центрального вестибюля)
+      // 1. Textured Standing-Seam Copper-Zinc Roof Cladding
+      ctx.fillStyle = bld.roofColor || '#334155';
+      ctx.fillRect(bld.x, bld.y, W, H);
+      fillRoofMaterialRect(ctx, 'roof_metal_seam', bld.x, bld.y, W, H, 0.75);
+
+      RoofRenderer.renderExtrudedParapetFrame(
+        ctx,
+        proj,
+        bld.x,
+        bld.y,
+        W,
+        H,
+        parapetW,
+        parapetZ,
+        sun,
+        [71, 85, 105],
+        [115, 128, 148],
+        'inner'
+      );
+
+      // 2. Symmetrical East and West Wing Pavilions (2.5D Mansard Decks)
+      const drawWing = (wx: number) => {
+        const wTop = drawExtrudedRoofBox(
+          ctx,
+          proj,
+          wx,
+          bld.y + 4,
+          wingW - 1,
+          H - 8,
+          0,
+          7,
+          {
+            top: '#243044',
+            north: '#1a2333',
+            south: '#334155',
+            west: '#1e293b',
+            east: '#2b384e',
+            stroke: '#475569',
+          }
+        );
+        const sPeak = roofRelScale(proj, 11.5);
+        const px = projX(proj, wx + (wingW - 1) * 0.5, sPeak);
+        const py = projY(proj, bld.y + H * 0.5, sPeak);
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(wTop.tx0, wTop.ty0);
+        ctx.lineTo(px, py);
+        ctx.moveTo(wTop.tx1, wTop.ty0);
+        ctx.lineTo(px, py);
+        ctx.moveTo(wTop.tx0, wTop.ty1);
+        ctx.lineTo(px, py);
+        ctx.moveTo(wTop.tx1, wTop.ty1);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+      };
+      drawWing(bld.x + 4);
+      drawWing(bld.x + W - wingW - 3);
+
+      // 3. Grand Central Concourse & Raised Glass Barrel-Vault Skylight
+      drawExtrudedRoofBox(
+        ctx,
+        proj,
+        centerX,
+        bld.y + 4,
+        centerW,
+        H - 8,
+        0,
+        10,
+        {
+          top: '#1e293b',
+          north: '#131b29',
+          south: '#2d3b52',
+          west: '#182233',
+          east: '#263347',
+          stroke: '#475569',
+        }
+      );
+
       const skylightW = centerW * 0.76;
       const skylightH = H * 0.5;
       const slX = centerX + (centerW - skylightW) / 2;
       const slY = bld.y + (H - skylightH) / 2;
 
-      ctx.fillStyle = nightAlpha > 0.3 ? '#0284c7' : '#0ea5e9';
-      ctx.fillRect(slX, slY, skylightW, skylightH);
+      const slTop = drawExtrudedRoofBox(
+        ctx,
+        proj,
+        slX,
+        slY,
+        skylightW,
+        skylightH,
+        10,
+        17,
+        {
+          top: nightAlpha > 0.3 ? '#0284c7' : '#0ea5e9',
+          north: '#0369a1',
+          south: '#38bdf8',
+          west: '#0284c7',
+          east: '#0ea5e9',
+          stroke: '#f8fafc',
+        }
+      );
 
-      // Skylight mullion glass ribs
       ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(slX, slY, skylightW, skylightH);
-      for (let rx = slX + 16; rx < slX + skylightW - 10; rx += 20) {
+      ctx.lineWidth = 1.1;
+      for (let rx = slTop.tx0 + 16; rx < slTop.tx1 - 10; rx += 20) {
         ctx.beginPath();
-        ctx.moveTo(rx, slY); ctx.lineTo(rx, slY + skylightH);
+        ctx.moveTo(rx, slTop.ty0);
+        ctx.lineTo(rx, slTop.ty1);
         ctx.stroke();
       }
 
-      // 5. Classical North Entrance Portico & Triangular Pediment (Front station square)
+      // 4. Classical North & South Porticos + Pediments + Brass Clocks
       const pedW = centerW * 0.7;
       const pedX = centerX + (centerW - pedW) / 2;
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(pedX, bld.y - 12, pedW, 14);
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 2.0;
-      ctx.strokeRect(pedX, bld.y - 12, pedW, 14);
 
-      // Roman Station Clock atop north pediment
-      const clockX = bld.x + W / 2;
-      const clockY = bld.y - 5;
-      ctx.fillStyle = '#f8fafc';
-      ctx.beginPath();
-      ctx.arc(clockX, clockY, 8.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#b45309'; // Brass bezel
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(clockX - 0.8, clockY - 5.5, 1.6, 5.5);
-      ctx.fillRect(clockX, clockY - 0.8, 4.5, 1.6);
+      const drawPortico = (pyPos: number, clockWorldY: number, clockRadius: number) => {
+        drawExtrudedRoofBox(
+          ctx,
+          proj,
+          pedX,
+          pyPos,
+          pedW,
+          14,
+          0,
+          9,
+          {
+            top: '#475569',
+            north: '#334155',
+            south: '#64748b',
+            west: '#3e4c61',
+            east: '#516178',
+            stroke: '#94a3b8',
+          }
+        );
+        const sClock = roofRelScale(proj, 10.5);
+        const cx = projX(proj, bld.x + W * 0.5, sClock);
+        const cy = projY(proj, clockWorldY, sClock);
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.arc(cx, cy, clockRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(cx - 0.8, cy - clockRadius * 0.65, 1.6, clockRadius * 0.65);
+        ctx.fillRect(cx, cy - 0.8, clockRadius * 0.55, 1.6);
+      };
 
-      // 6. Illuminated Cyrillic Station Roof Sign: «ВОКЗАЛ СТЕПНАЯ»
+      drawPortico(bld.y - 12, bld.y - 5, 8.0);
+      drawPortico(bld.y + H - 2, bld.y + H + 5, 7.0);
+
+      // 5. Roof ventilation pods
+      const podCoords: [number, number][] = [
+        [bld.x + wingW * 0.25, bld.y + 6],
+        [bld.x + W - wingW * 0.25 - 6, bld.y + 6],
+        [bld.x + wingW * 0.25, bld.y + H - 12],
+        [bld.x + W - wingW * 0.25 - 6, bld.y + H - 12],
+      ];
+      for (const [vx, vy] of podCoords) {
+        drawExtrudedRoofBox(
+          ctx,
+          proj,
+          vx,
+          vy,
+          6,
+          6,
+          7,
+          12,
+          {
+            top: '#475569',
+            north: '#1e293b',
+            south: '#64748b',
+            west: '#334155',
+            east: '#475569',
+          }
+        );
+      }
+
+      // Outer parapet coping
+      RoofRenderer.renderExtrudedParapetFrame(
+        ctx,
+        proj,
+        bld.x,
+        bld.y,
+        W,
+        H,
+        parapetW,
+        parapetZ,
+        sun,
+        [71, 85, 105],
+        [115, 128, 148],
+        'outer'
+      );
+
+      // 6. Illuminated Cyrillic Station Roof Sign
+      const sSign = roofRelScale(proj, 11);
+      const signX = projX(proj, bld.x + W * 0.5, sSign);
+      const signY = projY(proj, bld.y - 17, sSign);
       const signText = 'ВОКЗАЛ СТЕПНАЯ';
       ctx.font = 'bold 18px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       if (nightAlpha > 0.2) {
         ctx.fillStyle = 'rgba(234, 179, 8, 0.45)';
-        ctx.fillText(signText, clockX, bld.y - 16);
+        ctx.fillText(signText, signX, signY + 1);
       }
-      ctx.fillStyle = '#facc15'; // Bright gold lettering
-      ctx.fillText(signText, clockX, bld.y - 17);
-
-      // 7. Classical South Entrance Portico (Facing Platform 1)
-      const southPedY = bld.y + H - 2;
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(pedX, southPedY, pedW, 14);
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 2.0;
-      ctx.strokeRect(pedX, southPedY, pedW, 14);
-
-      // South Station Clock
-      const southClockY = bld.y + H + 5;
-      ctx.fillStyle = '#f8fafc';
-      ctx.beginPath();
-      ctx.arc(clockX, southClockY, 7.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#b45309';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(clockX - 0.8, southClockY - 4.5, 1.6, 4.5);
-      ctx.fillRect(clockX, southClockY - 0.8, 4.0, 1.6);
-
-      // 7. Roof ventilation pods & chimneys
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(bld.x + wingW * 0.25, bld.y + 6, 6, 6);
-      ctx.fillRect(bld.x + W - wingW * 0.25 - 6, bld.y + 6, 6, 6);
-      ctx.fillRect(bld.x + wingW * 0.25, bld.y + H - 12, 6, 6);
-      ctx.fillRect(bld.x + W - wingW * 0.25 - 6, bld.y + H - 12, 6, 6);
-
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(signText, signX, signY);
     } else if (bld.type === 'railway_warehouse') {
-      // --- FREIGHT WAREHOUSE (ГРУЗОВОЙ ПАКГАУЗ) ---
+      // --- FREIGHT WAREHOUSE (2.5D PITCHED CORRUGATED ROOF + SKYLIGHT MONITORS) ---
       const W = bld.width;
       const H = bld.height;
+      const ridgeZ = Math.min(18, Math.max(10, H * 0.2));
+      const sRidge = roofRelScale(proj, ridgeZ);
 
-      // Weathered corrugated metal roof (3D warehouse shadow cast in unified shadow lightmap)
       ctx.fillStyle = '#475569';
       ctx.fillRect(bld.x, bld.y, W, H);
+      fillRoofMaterialRect(ctx, 'roof_metal_corrugated', bld.x, bld.y, W, H, 0.75);
 
-      // Central roof ridge (конек крыши)
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 1.6;
+      const r0x = projX(proj, bld.x, sRidge);
+      const r0y = projY(proj, bld.y + H * 0.5, sRidge);
+      const r1x = projX(proj, bld.x + W, sRidge);
+      const r1y = projY(proj, bld.y + H * 0.5, sRidge);
+
+      // Shaded leeward north slope tint
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
       ctx.beginPath();
-      ctx.moveTo(bld.x, bld.y + H / 2);
-      ctx.lineTo(bld.x + W, bld.y + H / 2);
-      ctx.stroke();
+      ctx.moveTo(bld.x, bld.y);
+      ctx.lineTo(bld.x + W, bld.y);
+      ctx.lineTo(r1x, r1y);
+      ctx.lineTo(r0x, r0y);
+      ctx.closePath();
+      ctx.fill();
 
-      // Corrugation sheets
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-      ctx.lineWidth = 0.8;
-      for (let x = bld.x + 8; x < bld.x + W - 4; x += 10) {
-        ctx.beginPath();
-        ctx.moveTo(x, bld.y); ctx.lineTo(x, bld.y + H);
-        ctx.stroke();
+      // Clerestory skylight monitors aligned with shadowSystem.ts:792-802
+      const numBays = Math.max(2, Math.min(5, Math.floor(W / 52)));
+      for (let b = 0; b < numBays; b++) {
+        const bayFrac = (b + 0.5) / numBays;
+        const monW = Math.min(28, (W / numBays) * 0.55);
+        const monH = Math.min(H - 16, H * 0.45);
+        const monX = bld.x + W * bayFrac - monW * 0.5;
+        const monY = bld.y + (H - monH) * 0.5;
+        drawExtrudedRoofBox(
+          ctx,
+          proj,
+          monX,
+          monY,
+          monW,
+          monH,
+          ridgeZ * 0.5,
+          ridgeZ + 5,
+          {
+            top: '#0ea5e9',
+            north: '#334155',
+            south: '#475569',
+            west: '#3e4c61',
+            east: '#516178',
+            stroke: '#e2e8f0',
+          }
+        );
       }
 
-      // Warehouse sign: «ГРУЗОВОЙ ДВОР»
+      // Ridge beam
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(r0x, r0y);
+      ctx.lineTo(r1x, r1y);
+      ctx.stroke();
+
+      // Sign
+      const sText = roofRelScale(proj, 2);
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 5px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('ГРУЗОВОЙ ДВОР ПЧ-12', bld.x + W / 2, bld.y + 9);
-
+      ctx.fillText('ГРУЗОВОЙ ДВОР ПЧ-12', projX(proj, bld.x + W * 0.5, sText), projY(proj, bld.y + 9, sText));
     } else if (bld.type === 'railway_crossing_post') {
-      // --- CROSSING GUARD CABIN (ПОСТ ДЕЖУРНОГО ПО ПЕРЕЕЗДУ) ---
+      // --- CROSSING GUARD CABIN (2.5D CLAY TILE PYRAMID + CHIMNEY + MAST) ---
       const W = bld.width;
       const H = bld.height;
+      const peakZ = 10;
+      const sPeak = roofRelScale(proj, peakZ);
+      const px = projX(proj, bld.x + W * 0.5, sPeak);
+      const py = projY(proj, bld.y + H * 0.5, sPeak);
 
-      // Brown clay tile roof (3D cabin shadow cast in unified shadow lightmap)
       ctx.fillStyle = '#9a3412';
       ctx.fillRect(bld.x, bld.y, W, H);
+      fillRoofMaterialRect(ctx, 'roof_clay_tile', bld.x, bld.y, W, H, 0.78);
 
-      // White cornice
+      // North & West facet shading toward pyramid peak
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(bld.x, bld.y);
+      ctx.lineTo(bld.x + W, bld.y);
+      ctx.lineTo(px, py);
+      ctx.closePath();
+      ctx.fill();
+
+      // Hip rafters & white fascia cornice
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(bld.x, bld.y);
+      ctx.lineTo(px, py);
+      ctx.moveTo(bld.x + W, bld.y);
+      ctx.lineTo(px, py);
+      ctx.moveTo(bld.x, bld.y + H);
+      ctx.lineTo(px, py);
+      ctx.moveTo(bld.x + W, bld.y + H);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+
       ctx.strokeStyle = '#f8fafc';
       ctx.lineWidth = 1.0;
       ctx.strokeRect(bld.x + 1, bld.y + 1, W - 2, H - 2);
 
-      // Small brick chimney
-      ctx.fillStyle = '#7c2d12';
-      ctx.fillRect(bld.x + 3, bld.y + 3, 4, 4);
+      // 2.5D brick chimney
+      drawExtrudedRoofBox(
+        ctx,
+        proj,
+        bld.x + 3,
+        bld.y + 3,
+        4,
+        4,
+        4,
+        14,
+        {
+          top: '#7c2d12',
+          north: '#5c1f0c',
+          south: '#9a3412',
+          west: '#6b250e',
+          east: '#882b10',
+          stroke: '#331206',
+        }
+      );
 
-      // Radio antenna mast
+      // 2.5D upright radio antenna mast
+      const sAnt = roofRelScale(proj, 24);
       ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 0.8;
+      ctx.lineWidth = 1.0;
       ctx.beginPath();
       ctx.moveTo(bld.x + W - 3, bld.y + 3);
-      ctx.lineTo(bld.x + W - 3, bld.y - 8);
+      ctx.lineTo(projX(proj, bld.x + W - 3, sAnt), projY(proj, bld.y + 3, sAnt));
       ctx.stroke();
     }
 

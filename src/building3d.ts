@@ -1,5 +1,11 @@
 import { Building, BuildingBalcony, BuildingEntrance, Player } from './types';
 import { performanceConfig } from './performanceConfig';
+import {
+  RoofMaterialId,
+  WallMaterialId,
+  applyRoofMaterialPattern,
+  fillTexturedWallQuad,
+} from './buildingMaterials';
 
 export const BUILDING_3D_PIVOT_DIST = 2300;
 export const BUILDING_3D_ELEVATION_GAIN = 0.34;
@@ -1083,6 +1089,624 @@ function collectPolygonWalls(poly: { x: number; y: number }[], proj: Building3DP
   return walls;
 }
 
+// ============================================================================
+// ARCHITECTURAL FACADE MICRO-DETAIL & PBR TEXTURE HELPERS
+// ============================================================================
+
+function wallLerpPt(
+  w: { b0x: number; b0y: number; b1x: number; b1y: number; r0x: number; r0y: number; r1x: number; r1y: number },
+  u: number,
+  t: number
+): [number, number] {
+  const bx = w.b0x + (w.b1x - w.b0x) * u;
+  const by = w.b0y + (w.b1y - w.b0y) * u;
+  const rx = w.r0x + (w.r1x - w.r0x) * u;
+  const ry = w.r0y + (w.r1y - w.r0y) * u;
+  return [bx + (rx - bx) * t, by + (ry - by) * t];
+}
+
+function fillWallBaseWithAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  w: { b0x: number; b0y: number; b1x: number; b1y: number; r0x: number; r0y: number; r1x: number; r1y: number },
+  rawBaseColor: string,
+  lightMult: number
+): void {
+  const [mxB, myB] = wallLerpPt(w, 0.5, 0);
+  const [mxT, myT] = wallLerpPt(w, 0.5, 1);
+  if (Math.hypot(mxT - mxB, myT - myB) > 2.5) {
+    const grad = ctx.createLinearGradient(mxB, myB, mxT, myT);
+    grad.addColorStop(0, shadeColor(rawBaseColor, lightMult * 0.80));
+    grad.addColorStop(0.24, shadeColor(rawBaseColor, lightMult * 0.96));
+    grad.addColorStop(0.85, shadeColor(rawBaseColor, lightMult));
+    grad.addColorStop(1, shadeColor(rawBaseColor, Math.min(1.18, lightMult * 1.07)));
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = shadeColor(rawBaseColor, lightMult);
+  }
+  ctx.beginPath();
+  ctx.moveTo(w.b0x, w.b0y);
+  ctx.lineTo(w.b1x, w.b1y);
+  ctx.lineTo(w.r1x, w.r1y);
+  ctx.lineTo(w.r0x, w.r0y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function applyWallMaterialTexture(
+  ctx: CanvasRenderingContext2D,
+  w: { b0x: number; b0y: number; b1x: number; b1y: number; r0x: number; r0y: number; r1x: number; r1y: number },
+  materialId: WallMaterialId,
+  wallLen: number,
+  alpha: number,
+  scaleU: number = 0.52,
+  scaleV: number = 0.68
+): void {
+  if (performanceConfig.lowQualityRendering) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  fillTexturedWallQuad(
+    ctx,
+    materialId,
+    w.b0x,
+    w.b0y,
+    w.b1x,
+    w.b1y,
+    w.r1x,
+    w.r1y,
+    w.r0x,
+    w.r0y,
+    wallLen,
+    scaleU,
+    scaleV
+  );
+  ctx.restore();
+}
+
+function renderWallPlinth3D(
+  ctx: CanvasRenderingContext2D,
+  w: { b0x: number; b0y: number; b1x: number; b1y: number; r0x: number; r0y: number; r1x: number; r1y: number },
+  floors: number,
+  rawBaseColor: string,
+  lightMult: number,
+  wallLen: number,
+  style: 'stone' | 'concrete' | 'wood' | 'dark'
+): void {
+  const socleTopT = Math.min(0.18, 0.25 / floors);
+
+  // Plinth stone/concrete band
+  const plinthColor =
+    style === 'wood'
+      ? shadeColor('#291a10', lightMult)
+      : style === 'dark'
+      ? shadeColor('#1e293b', lightMult * 0.9)
+      : style === 'stone'
+      ? shadeColor('#475569', lightMult * 0.85)
+      : shadeColor(rawBaseColor, lightMult * 0.62);
+
+  ctx.fillStyle = plinthColor;
+  ctx.beginPath();
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0, socleTopT);
+  ctx.fill();
+
+  // Ground contact ambient occlusion gradient along sidewalk edge
+  const [gbx, gby] = wallLerpPt(w, 0.5, 0);
+  const [gtx, gty] = wallLerpPt(w, 0.5, socleTopT * 0.55);
+  if (Math.hypot(gtx - gbx, gty - gby) > 1.2) {
+    const ao = ctx.createLinearGradient(gbx, gby, gtx, gty);
+    ao.addColorStop(0, 'rgba(2, 6, 23, 0.48)');
+    ao.addColorStop(1, 'rgba(2, 6, 23, 0)');
+    ctx.fillStyle = ao;
+    ctx.beginPath();
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0, socleTopT * 0.55);
+    ctx.fill();
+  }
+
+  // Water-table protruding bevel highlight along plinth top
+  ctx.strokeStyle = style === 'wood' ? 'rgba(180, 120, 70, 0.25)' : 'rgba(241, 245, 249, 0.28)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, socleTopT, 1, socleTopT);
+  ctx.stroke();
+
+  if (performanceConfig.lowQualityRendering || wallLen < 22) return;
+
+  // Stone ashlar seams & basement cellar grilles on urban plinths
+  if (style === 'stone' || style === 'concrete') {
+    const ashlarStep = Math.max(14 / wallLen, 0.045);
+    ctx.strokeStyle = 'rgba(10, 15, 25, 0.35)';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    for (let u = ashlarStep; u < 1 - ashlarStep * 0.4; u += ashlarStep) {
+      addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u, 0.01, u, socleTopT);
+    }
+    ctx.stroke();
+  }
+
+  if (floors >= 3 && wallLen >= 48 && style !== 'wood') {
+    const grates = Math.max(1, Math.min(4, Math.floor(wallLen / 45)));
+    const gw = Math.min(0.025, 4.5 / wallLen);
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    for (let g = 0; g < grates; g++) {
+      const uc = (g + 0.5) / grates;
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        uc - gw,
+        uc + gw,
+        socleTopT * 0.25,
+        socleTopT * 0.75
+      );
+    }
+    ctx.fill();
+  }
+}
+
+function renderWallCorniceAndDownspouts(
+  ctx: CanvasRenderingContext2D,
+  w: { b0x: number; b0y: number; b1x: number; b1y: number; r0x: number; r0y: number; r1x: number; r1y: number },
+  bld: Building,
+  floors: number,
+  rawBaseColor: string,
+  lightMult: number,
+  wallLen: number,
+  drawDownspouts: boolean
+): void {
+  // Deep shadow cast underneath projecting roof cornice/eave
+  const eaveShadowT = Math.max(0.84, 1 - 0.16 / floors);
+  const eaveRimT = Math.max(0.92, 1 - 0.06 / floors);
+
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.34)';
+  ctx.beginPath();
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, eaveShadowT, eaveRimT);
+  ctx.fill();
+
+  // Protruding top parapet/cornice fascia trim
+  ctx.fillStyle = shadeColor(rawBaseColor, Math.min(1.24, lightMult * 1.15));
+  ctx.beginPath();
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, eaveRimT, 1);
+  ctx.fill();
+
+  // Crisp cornice lip line
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, eaveRimT, 1, eaveRimT);
+  ctx.stroke();
+
+  if (performanceConfig.lowQualityRendering) return;
+
+  // Vertical galvanized rainwater downspouts near facade corners
+  if (drawDownspouts && wallLen >= 28) {
+    const pipePositions = wallLen >= 90 ? [0.024, 0.976] : [0.03];
+    const pipeHalfU = Math.min(0.012, 1.3 / wallLen);
+
+    for (const pu of pipePositions) {
+      // Pipe drop shadow on wall
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
+      ctx.beginPath();
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        pu + pipeHalfU * 0.4,
+        pu + pipeHalfU * 2.1,
+        0.04,
+        0.96
+      );
+      ctx.fill();
+
+      // Galvanized zinc downspout body
+      ctx.fillStyle = shadeColor('#94a3b8', lightMult);
+      ctx.beginPath();
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        pu - pipeHalfU,
+        pu + pipeHalfU,
+        0.04,
+        0.97
+      );
+      ctx.fill();
+
+      // Collector hopper funnel at cornice
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        pu - pipeHalfU * 2.1,
+        pu + pipeHalfU * 2.1,
+        eaveShadowT,
+        0.97
+      );
+      ctx.fill();
+
+      // Wall bracket rings along vertical floors
+      if (floors >= 2) {
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        for (let f = 1; f < floors; f++) {
+          const ft = f / floors;
+          addWallLine(
+            ctx,
+            w.b0x,
+            w.b0y,
+            w.b1x,
+            w.b1y,
+            w.r0x,
+            w.r0y,
+            w.r1x,
+            w.r1y,
+            pu - pipeHalfU * 1.4,
+            ft,
+            pu + pipeHalfU * 1.4,
+            ft
+          );
+        }
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Subtle corner architectural pilasters on tall brick/institutional buildings
+  if (
+    wallLen >= 42 &&
+    (bld.type === 'brick_residential' || bld.type === 'railway_station' || bld.type === 'cultural_center')
+  ) {
+    const pilU = Math.min(0.035, 3.5 / wallLen);
+    ctx.fillStyle = shadeColor(rawBaseColor, lightMult * 1.1);
+    ctx.beginPath();
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, pilU, 0, 1);
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 1 - pilU, 1, 0, 1);
+    ctx.fill();
+  }
+}
+
+interface RecessedWindowStyle {
+  startFloor?: number;
+  uMin?: number;
+  uMax?: number;
+  numBays: number;
+  halfWidthFrac: number;
+  tLo: number;
+  tHi: number;
+  frameColor: string;
+  glassColor: string;
+  lintelColor?: string;
+  sillColor?: string;
+  hasMullion?: boolean;
+  hasTransom?: boolean;
+}
+
+function renderRecessedWindowsGrid(
+  ctx: CanvasRenderingContext2D,
+  w: { b0x: number; b0y: number; b1x: number; b1y: number; r0x: number; r0y: number; r1x: number; r1y: number },
+  floors: number,
+  wallLen: number,
+  style: RecessedWindowStyle,
+  bldHash: number,
+  wallIdx: number
+): void {
+  const startFloor = style.startFloor ?? 0;
+  const uMin = style.uMin ?? 0;
+  const uMax = style.uMax ?? 1;
+  const spanU = uMax - uMin;
+  const numBays = style.numBays;
+  const hw = style.halfWidthFrac;
+  const revealPadU = Math.min(hw * 0.22, 1.4 / wallLen);
+  const framePadU = Math.min(hw * 0.14, 0.85 / wallLen);
+  const tSpan = style.tHi - style.tLo;
+  const revealPadT = (tSpan * 0.09) / floors;
+  const framePadT = (tSpan * 0.07) / floors;
+  const lowQ = performanceConfig.lowQualityRendering;
+
+  // 1. Stone / Concrete Upper Lintel Headers & Protruding Window Sills (batched)
+  if (!lowQ && style.lintelColor) {
+    ctx.fillStyle = style.lintelColor;
+    ctx.beginPath();
+    for (let f = startFloor; f < floors; f++) {
+      const tTop = (f + style.tHi) / floors;
+      const tLin = (f + style.tHi + tSpan * 0.12) / floors;
+      for (let b = 0; b < numBays; b++) {
+        const uc = uMin + ((b + 0.5) / numBays) * spanU;
+        addWallQuad(
+          ctx,
+          w.b0x,
+          w.b0y,
+          w.b1x,
+          w.b1y,
+          w.r0x,
+          w.r0y,
+          w.r1x,
+          w.r1y,
+          uc - hw * 1.16,
+          uc + hw * 1.16,
+          tTop,
+          tLin
+        );
+      }
+    }
+    ctx.fill();
+  }
+
+  // 2. Deep Outer Wall Reveal Shadow (gives physical wall thickness!)
+  ctx.fillStyle = 'rgba(7, 11, 20, 0.82)';
+  ctx.beginPath();
+  for (let f = startFloor; f < floors; f++) {
+    const t0 = (f + style.tLo) / floors;
+    const t1 = (f + style.tHi) / floors;
+    for (let b = 0; b < numBays; b++) {
+      const uc = uMin + ((b + 0.5) / numBays) * spanU;
+      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
+    }
+  }
+  ctx.fill();
+
+  // 3. Recessed Window Sash Frame (PVC white / carved timber / aluminum)
+  ctx.fillStyle = style.frameColor;
+  ctx.beginPath();
+  for (let f = startFloor; f < floors; f++) {
+    const t0 = (f + style.tLo) / floors + revealPadT * 0.45;
+    const t1 = (f + style.tHi) / floors - revealPadT * 0.85;
+    for (let b = 0; b < numBays; b++) {
+      const uc = uMin + ((b + 0.5) / numBays) * spanU;
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        uc - hw + revealPadU,
+        uc + hw - revealPadU,
+        t0,
+        t1
+      );
+    }
+  }
+  ctx.fill();
+
+  // 4. Deep Reflective Glass Pane
+  ctx.fillStyle = style.glassColor;
+  ctx.beginPath();
+  for (let f = startFloor; f < floors; f++) {
+    const t0 = (f + style.tLo) / floors + revealPadT * 0.45 + framePadT;
+    const t1 = (f + style.tHi) / floors - revealPadT * 0.85 - framePadT;
+    for (let b = 0; b < numBays; b++) {
+      const uc = uMin + ((b + 0.5) / numBays) * spanU;
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        uc - hw + revealPadU + framePadU,
+        uc + hw - revealPadU - framePadU,
+        t0,
+        t1
+      );
+    }
+  }
+  ctx.fill();
+
+  if (!lowQ) {
+    // 5. Interior Venetian Blinds / Curtains variance + Sky Specular Reflection
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.24)';
+    ctx.beginPath();
+    for (let f = startFloor; f < floors; f++) {
+      const tTop = (f + style.tHi) / floors - revealPadT * 0.9;
+      for (let b = 0; b < numBays; b++) {
+        const ch = cellHash(bldHash, wallIdx, f, b) % 10;
+        if (ch < 4) {
+          const uc = uMin + ((b + 0.5) / numBays) * spanU;
+          const blindDepth = (tSpan * (0.28 + ch * 0.08)) / floors;
+          addWallQuad(
+            ctx,
+            w.b0x,
+            w.b0y,
+            w.b1x,
+            w.b1y,
+            w.r0x,
+            w.r0y,
+            w.r1x,
+            w.r1y,
+            uc - hw + revealPadU + framePadU,
+            uc + hw - revealPadU - framePadU,
+            tTop - blindDepth,
+            tTop
+          );
+        }
+      }
+    }
+    ctx.fill();
+
+    // Diagonal sky reflection gloss in upper sash corner
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
+    ctx.beginPath();
+    for (let f = startFloor; f < floors; f++) {
+      const tMid = (f + style.tLo + tSpan * 0.52) / floors;
+      const tTop = (f + style.tHi) / floors - revealPadT - framePadT;
+      for (let b = 0; b < numBays; b++) {
+        const uc = uMin + ((b + 0.5) / numBays) * spanU;
+        const gL = uc - hw + revealPadU + framePadU;
+        const gR = uc + hw - revealPadU - framePadU;
+        const [p0x, p0y] = wallLerpPt(w, gL, tTop);
+        const [p1x, p1y] = wallLerpPt(w, (gL + gR) * 0.55, tTop);
+        const [p2x, p2y] = wallLerpPt(w, gL, tMid);
+        ctx.moveTo(p0x, p0y);
+        ctx.lineTo(p1x, p1y);
+        ctx.lineTo(p2x, p2y);
+        ctx.closePath();
+      }
+    }
+    ctx.fill();
+
+    // 6. Central Mullion & Upper Transom Dividers
+    if (style.hasMullion || style.hasTransom) {
+      ctx.strokeStyle = style.frameColor;
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      for (let f = startFloor; f < floors; f++) {
+        const t0 = (f + style.tLo) / floors + revealPadT * 0.5;
+        const t1 = (f + style.tHi) / floors - revealPadT * 0.85;
+        const tTransom = (f + style.tLo + tSpan * 0.65) / floors;
+        for (let b = 0; b < numBays; b++) {
+          const uc = uMin + ((b + 0.5) / numBays) * spanU;
+          if (style.hasMullion) {
+            addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc, t0, uc, t1);
+          }
+          if (style.hasTransom) {
+            addWallLine(
+              ctx,
+              w.b0x,
+              w.b0y,
+              w.b1x,
+              w.b1y,
+              w.r0x,
+              w.r0y,
+              w.r1x,
+              w.r1y,
+              uc - hw + revealPadU,
+              tTransom,
+              uc + hw - revealPadU,
+              tTransom
+            );
+          }
+        }
+      }
+      ctx.stroke();
+    }
+  }
+
+  // 7. Projecting Exterior Window Sill & Cast Shadow Below
+  if (style.sillColor) {
+    ctx.fillStyle = style.sillColor;
+    ctx.beginPath();
+    for (let f = startFloor; f < floors; f++) {
+      const tSill0 = (f + style.tLo) / floors - (tSpan * 0.06) / floors;
+      const tSill1 = (f + style.tLo) / floors + 0.004 / floors;
+      for (let b = 0; b < numBays; b++) {
+        const uc = uMin + ((b + 0.5) / numBays) * spanU;
+        addWallQuad(
+          ctx,
+          w.b0x,
+          w.b0y,
+          w.b1x,
+          w.b1y,
+          w.r0x,
+          w.r0y,
+          w.r1x,
+          w.r1y,
+          uc - hw * 1.12,
+          uc + hw * 1.12,
+          tSill0,
+          tSill1
+        );
+      }
+    }
+    ctx.fill();
+  }
+}
+
+function renderWallAcSplitUnits(
+  ctx: CanvasRenderingContext2D,
+  w: { b0x: number; b0y: number; b1x: number; b1y: number; r0x: number; r0y: number; r1x: number; r1y: number },
+  floors: number,
+  wallLen: number,
+  numBays: number,
+  uMin: number,
+  uMax: number,
+  bldHash: number,
+  wallIdx: number,
+  lightMult: number
+): void {
+  if (performanceConfig.lowQualityRendering || wallLen < 28) return;
+  const spanU = uMax - uMin;
+  const acHw = Math.min(0.02, 2.2 / wallLen);
+  const acColor = shadeColor('#e2e8f0', lightMult);
+
+  ctx.fillStyle = acColor;
+  ctx.beginPath();
+  for (let f = 1; f < floors; f++) {
+    for (let b = 0; b < numBays; b++) {
+      const ch = cellHash(bldHash, wallIdx + 17, f, b) % 100;
+      if (ch > 24) continue;
+      const uc = uMin + ((b + 0.5) / numBays) * spanU + acHw * 2.1;
+      if (uc + acHw > 0.96) continue;
+      const t0 = (f + 0.14) / floors;
+      const t1 = (f + 0.34) / floors;
+      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - acHw, uc + acHw, t0, t1);
+    }
+  }
+  ctx.fill();
+
+  // Dark exhaust fan grille dot on AC boxes
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  for (let f = 1; f < floors; f++) {
+    for (let b = 0; b < numBays; b++) {
+      const ch = cellHash(bldHash, wallIdx + 17, f, b) % 100;
+      if (ch > 24) continue;
+      const uc = uMin + ((b + 0.5) / numBays) * spanU + acHw * 2.1;
+      if (uc + acHw > 0.96) continue;
+      const t0 = (f + 0.17) / floors;
+      const t1 = (f + 0.31) / floors;
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        uc - acHw * 0.65,
+        uc + acHw * 0.15,
+        t0,
+        t1
+      );
+    }
+  }
+  ctx.fill();
+}
+
 function renderPolygonBuilding3DWalls(
   ctx: CanvasRenderingContext2D,
   bld: Building,
@@ -1099,63 +1723,62 @@ function renderPolygonBuilding3DWalls(
   const bldHash = fastStrHash(bld.id || 'osm');
   const rawBaseColor = bld.color || '#cbd5e1';
   const isGlass = bld.type === 'business_center' || bld.type === 'modern_residential';
-  const isBrick = bld.type === 'brick_residential';
+  const isBrick = bld.type === 'brick_residential' || bld.type === 'school_kindergarten' || bld.type === 'fire_station';
+  const isPanel = bld.type === 'panel_apartment';
   const isSubstation = bld.type === 'garage_substation';
   const isIndustrial = bld.type === 'industrial' || bld.type === 'garage_box' || isSubstation;
   const isRetail = isPolygonRetailType(bld);
 
-  const drawQuad = (w: PolyWall, u0: number, u1: number, t0: number, t1: number) => {
-    const b0x = w.b0x + (w.b1x - w.b0x) * u0;
-    const b0y = w.b0y + (w.b1y - w.b0y) * u0;
-    const b1x = w.b0x + (w.b1x - w.b0x) * u1;
-    const b1y = w.b0y + (w.b1y - w.b0y) * u1;
-    const r0x = w.r0x + (w.r1x - w.r0x) * u0;
-    const r0y = w.r0y + (w.r1y - w.r0y) * u0;
-    const r1x = w.r0x + (w.r1x - w.r0x) * u1;
-    const r1y = w.r0y + (w.r1y - w.r0y) * u1;
-    const q00x = b0x + (r0x - b0x) * t0;
-    const q00y = b0y + (r0y - b0y) * t0;
-    const q10x = b1x + (r1x - b1x) * t0;
-    const q10y = b1y + (r1y - b1y) * t0;
-    const q11x = b1x + (r1x - b1x) * t1;
-    const q11y = b1y + (r1y - b1y) * t1;
-    const q01x = b0x + (r0x - b0x) * t1;
-    const q01y = b0y + (r0y - b0y) * t1;
-    ctx.moveTo(q00x, q00y);
-    ctx.lineTo(q10x, q10y);
-    ctx.lineTo(q11x, q11y);
-    ctx.lineTo(q01x, q01y);
-    ctx.closePath();
-  };
+  const wallMat: WallMaterialId =
+    bld.type === 'business_center'
+      ? 'curtain_glass'
+      : bld.type === 'modern_residential'
+      ? 'cassette_cladding'
+      : isBrick
+      ? 'brick_relief'
+      : isPanel
+      ? 'concrete_panel'
+      : isIndustrial
+      ? 'corrugated_metal'
+      : bld.type === 'suburban'
+      ? 'timber_log'
+      : 'stucco_plaster';
 
   for (let wi = 0; wi < walls.length; wi++) {
     const w = walls[wi];
+    const wallLen = Math.max(1, w.length);
     const sunDot = w.nx * sunState.sunDirX + w.ny * sunState.sunDirY;
     const dayMult = 0.64 + (sunDot * 0.5 + 0.5) * 0.44;
     const lightMult = dayMult * (1 - nightAlpha * 0.16) + 0.70 * (nightAlpha * 0.16);
 
-    ctx.fillStyle = shadeColor(rawBaseColor, lightMult);
-    ctx.beginPath();
-    ctx.moveTo(w.b0x, w.b0y);
-    ctx.lineTo(w.b1x, w.b1y);
-    ctx.lineTo(w.r1x, w.r1y);
-    ctx.lineTo(w.r0x, w.r0y);
-    ctx.closePath();
-    ctx.fill();
+    fillWallBaseWithAtmosphere(ctx, w, rawBaseColor, lightMult);
+    applyWallMaterialTexture(
+      ctx,
+      w,
+      wallMat,
+      wallLen,
+      wallMat === 'brick_relief' ? 0.48 : 0.56,
+      wallMat === 'curtain_glass' ? 0.45 : 0.65
+    );
 
-    // Ground plinth strip
-    ctx.fillStyle = shadeColor(rawBaseColor, lightMult * 0.62);
-    ctx.beginPath();
-    drawQuad(w, 0, 1, 0, Math.min(0.18, 0.45 / floors));
-    ctx.fill();
+    // 3D plinth with water-table lip & basement vents
+    renderWallPlinth3D(
+      ctx,
+      w,
+      floors,
+      rawBaseColor,
+      lightMult,
+      wallLen,
+      bld.type === 'suburban' ? 'wood' : isBrick ? 'stone' : isGlass ? 'dark' : 'concrete'
+    );
 
     // Subtle floor bands for multi-story facades
     if (floors >= 2) {
       ctx.strokeStyle = isGlass
-        ? `rgba(15, 23, 42, ${0.42.toFixed(2)})`
+        ? 'rgba(15, 23, 42, 0.46)'
         : isBrick
-        ? `rgba(60, 32, 24, ${0.28.toFixed(2)})`
-        : `rgba(15, 23, 42, ${0.22.toFixed(2)})`;
+        ? 'rgba(60, 32, 24, 0.30)'
+        : 'rgba(15, 23, 42, 0.24)';
       ctx.lineWidth = 0.9;
       ctx.beginPath();
       for (let f = 1; f < floors; f++) {
@@ -1166,70 +1789,77 @@ function renderPolygonBuilding3DWalls(
       ctx.stroke();
     }
 
-    // Architectural windows matching floor count and facade length
-    if (!isIndustrial && w.length >= 20) {
+    // Architectural recessed windows matching floor count and facade length
+    if (!isIndustrial && wallLen >= 20) {
       const baySpacing = isGlass ? 14 : 20;
-      const numBays = Math.max(1, Math.min(28, Math.floor(w.length / baySpacing)));
-      const glassColor = isGlass ? 'rgba(30, 58, 95, 0.72)' : 'rgba(22, 34, 52, 0.62)';
-      ctx.fillStyle = glassColor;
-      ctx.beginPath();
-      for (let f = 0; f < floors; f++) {
-        if (f === 0 && isRetail) continue;
-        const t0 = (f + 0.24) / floors;
-        const t1 = (f + 0.76) / floors;
-        for (let b = 0; b < numBays; b++) {
-          const pad = isGlass ? 0.08 : 0.24;
-          const u0 = (b + pad) / numBays;
-          const u1 = (b + 1 - pad) / numBays;
-          drawQuad(w, u0, u1, t0, t1);
-        }
-      }
-      ctx.fill();
+      const numBays = Math.max(1, Math.min(28, Math.floor(wallLen / baySpacing)));
+      const hw = isGlass ? 0.42 / numBays : 0.26 / numBays;
 
-      // Storefront glazing on ground floor of retail buildings
+      renderRecessedWindowsGrid(
+        ctx,
+        w,
+        floors,
+        wallLen,
+        {
+          startFloor: isRetail ? 1 : 0,
+          numBays,
+          halfWidthFrac: hw,
+          tLo: 0.24,
+          tHi: 0.76,
+          frameColor: isGlass ? '#1e293b' : isBrick ? '#e2e8f0' : '#f1f5f9',
+          glassColor: isGlass ? 'rgba(22, 48, 78, 0.85)' : 'rgba(15, 23, 42, 0.82)',
+          lintelColor: isGlass ? undefined : shadeColor(rawBaseColor, lightMult * 0.72),
+          sillColor: isGlass ? undefined : shadeColor('#e2e8f0', lightMult),
+          hasMullion: !isGlass && wallLen / numBays >= 12,
+          hasTransom: !isGlass && wallLen / numBays >= 14,
+        },
+        bldHash,
+        w.wallIdx
+      );
+
       if (isRetail) {
-        ctx.fillStyle = nightAlpha > 0.25 ? `rgba(254, 240, 138, ${(0.28 + nightAlpha * 0.45).toFixed(2)})` : 'rgba(30, 58, 95, 0.68)';
+        ctx.fillStyle = '#090d16';
+        ctx.beginPath();
+        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.05, 0.95, 0.06, Math.min(0.84, 0.80 / floors));
+        ctx.fill();
+
+        ctx.fillStyle =
+          nightAlpha > 0.25
+            ? `rgba(254, 240, 138, ${(0.28 + nightAlpha * 0.45).toFixed(2)})`
+            : 'rgba(30, 58, 95, 0.76)';
         ctx.beginPath();
         traceLitWindows(ctx, bld, w, floors, bldHash, 'storefront');
         ctx.fill();
       }
 
-      // Warm lit windows at dusk/night
       if (nightAlpha > 0.18) {
-        ctx.fillStyle = `rgba(253, 224, 140, ${(0.35 + nightAlpha * 0.50).toFixed(2)})`;
+        ctx.fillStyle = `rgba(253, 224, 140, ${(0.35 + nightAlpha * 0.5).toFixed(2)})`;
         ctx.beginPath();
         if (traceLitWindows(ctx, bld, w, floors, bldHash, 'warm')) ctx.fill();
       }
     }
 
-    // Industrial / Substation exterior detail (louvered vents & HV hazard sign)
-    if (isSubstation && w.length >= 16) {
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.72)';
+    if (isSubstation && wallLen >= 16) {
+      ctx.fillStyle = '#1e293b';
       ctx.beginPath();
-      drawQuad(w, 0.18, 0.42, 0.35, 0.72);
+      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.18, 0.42, 0.35, 0.72);
       ctx.fill();
-      if (w.length >= 26) {
+      if (wallLen >= 26) {
         ctx.fillStyle = '#eab308';
         ctx.beginPath();
-        drawQuad(w, 0.62, 0.74, 0.34, 0.66);
+        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.62, 0.74, 0.34, 0.66);
         ctx.fill();
       }
     }
 
-    // Wall edge crease
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.34)';
-    ctx.lineWidth = 0.85;
+    renderWallCorniceAndDownspouts(ctx, w, bld, floors, rawBaseColor, lightMult, wallLen, !isGlass && !isSubstation);
+
+    // Wall vertical edge crease
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.45)';
+    ctx.lineWidth = 0.9;
     ctx.beginPath();
     ctx.moveTo(w.b0x, w.b0y);
     ctx.lineTo(w.r0x, w.r0y);
-    ctx.stroke();
-
-    // Subtle cornice / roof lip
-    ctx.strokeStyle = shadeColor(rawBaseColor, Math.min(1.2, lightMult * 1.12));
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(w.r0x, w.r0y);
-    ctx.lineTo(w.r1x, w.r1y);
     ctx.stroke();
   }
 }
@@ -1257,102 +1887,194 @@ export function renderPolygonBuildingRoof(
   ctx.fillStyle = roofColor;
   ctx.fill();
 
-  // Inner parapet membrane
+  const rs = bld.roofShape ? bld.roofShape.toLowerCase() : '';
+  const roofMat: RoofMaterialId =
+    rs === 'gabled' || rs === 'hipped' || rs === 'half-hipped' || rs === 'pyramidal'
+      ? bld.type === 'suburban'
+        ? 'roof_shifer'
+        : 'roof_clay_tile'
+      : bld.type === 'industrial' || bld.type === 'garage_substation'
+      ? 'roof_metal_seam'
+      : bld.type === 'business_center' || bld.type === 'modern_residential' || bld.type === 'commercial' || bld.type === 'shopping_mall'
+      ? 'roof_pvc'
+      : 'roof_bitumen';
+
   ctx.save();
   ctx.clip();
-  ctx.strokeStyle = shadeColor(roofColor, 0.72);
-  ctx.lineWidth = 6 * scale;
-  ctx.stroke();
 
-  // Subtle roof ridge/panel detail for larger roofs
+  const pat = applyRoofMaterialPattern(ctx, roofMat, bld.x, bld.y, 0, 0.65 * scale, 0.65 * scale);
+  if (pat) {
+    ctx.globalAlpha = 0.78;
+    ctx.fillStyle = pat;
+    ctx.fillRect(
+      vx + (bld.x - 10 - vx) * scale,
+      vy + (bld.y - 10 - vy) * scale,
+      (bld.width + 20) * scale,
+      (bld.height + 20) * scale
+    );
+    ctx.globalAlpha = 1.0;
+  }
+
+  // Parapet recessed interior shadow + coping frame
+  if (!bld.isCanopy && rs !== 'dome' && rs !== 'round' && rs !== 'onion') {
+    ctx.strokeStyle = 'rgba(10, 14, 22, 0.42)';
+    ctx.lineWidth = 8 * scale;
+    ctx.stroke();
+
+    ctx.strokeStyle = shadeColor(roofColor, 0.72);
+    ctx.lineWidth = 4.5 * scale;
+    ctx.stroke();
+  }
+
   const cx = bld.x + bld.width * 0.5;
   const cy = bld.y + bld.height * 0.5;
   const pcx = vx + (cx - vx) * scale;
   const pcy = vy + (cy - vy) * scale;
+
   if (bld.roofDetails && bld.roofDetails.length > 0 && bld.width > 55 && bld.height > 55) {
+    const sUp = scale + 0.012;
     for (let i = 0; i < bld.roofDetails.length; i++) {
       const rd = bld.roofDetails[i];
-      const rx = vx + (bld.x + rd.rx * bld.width - vx) * scale;
-      const ry = vy + (bld.y + rd.ry * bld.height - vy) * scale;
-      const rw = rd.rw * scale;
-      const rh = rd.rh * scale;
+      const wx = bld.x + rd.rx * bld.width;
+      const wy = bld.y + rd.ry * bld.height;
+      const bx = vx + (wx - vx) * scale;
+      const by = vy + (wy - vy) * scale;
+      const tx = vx + (wx - vx) * sUp;
+      const ty = vy + (wy - vy) * sUp;
+      const bw = rd.rw * scale;
+      const bh = rd.rh * scale;
+      const tw = rd.rw * sUp;
+      const th = rd.rh * sUp;
+
       if (rd.type === 'ac') {
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(bx - bw * 0.5, by - bh * 0.5, bw, bh);
         ctx.fillStyle = '#94a3b8';
-        ctx.fillRect(rx - rw * 0.5, ry - rh * 0.5, rw, rh);
+        ctx.fillRect(tx - tw * 0.5, ty - th * 0.5, tw, th);
         ctx.strokeStyle = '#334155';
         ctx.lineWidth = 0.8;
-        ctx.strokeRect(rx - rw * 0.5, ry - rh * 0.5, rw, rh);
-      } else if (rd.type === 'skylight') {
-        ctx.fillStyle = 'rgba(125, 211, 252, 0.42)';
-        ctx.fillRect(rx - rw * 0.5, ry - rh * 0.5, rw, rh);
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(rx - rw * 0.5, ry - rh * 0.5, rw, rh);
-      } else if (rd.type === 'antenna') {
-        ctx.strokeStyle = '#64748b';
-        ctx.lineWidth = 1.5;
+        ctx.strokeRect(tx - tw * 0.5, ty - th * 0.5, tw, th);
+        // Fan discharge circle
+        ctx.fillStyle = '#0f172a';
         ctx.beginPath();
-        ctx.moveTo(rx - 4, ry);
-        ctx.lineTo(rx + 4, ry);
-        ctx.moveTo(rx, ry - 4);
-        ctx.lineTo(rx, ry + 4);
+        ctx.arc(tx, ty, Math.min(tw, th) * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (rd.type === 'skylight') {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(bx - bw * 0.5, by - bh * 0.5, bw, bh);
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.52)';
+        ctx.fillRect(tx - tw * 0.5, ty - th * 0.5, tw, th);
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.65)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tx - tw * 0.5, ty - th * 0.5, tw, th);
+      } else if (rd.type === 'antenna') {
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(vx + (wx - vx) * (scale + 0.025), vy + (wy - vy) * (scale + 0.025));
         ctx.stroke();
       }
     }
-  } else if (bld.roofShape) {
-    const rs = bld.roofShape.toLowerCase();
+  } else if (rs) {
     const minDim = Math.min(bld.width, bld.height) * scale;
+    const sPeak = scale + Math.min(0.026, Math.max(0.012, minDim * 0.00025));
+    const peakCx = vx + (cx - vx) * sPeak;
+    const peakCy = vy + (cy - vy) * sPeak;
+
     if (rs === 'gabled' || rs === 'hipped' || rs === 'half-hipped') {
       const horiz = bld.width >= bld.height;
-      const dx = horiz ? (bld.width * 0.5) * scale : 0;
-      const dy = horiz ? 0 : (bld.height * 0.5) * scale;
-      const inset = rs === 'hipped' ? 0.62 : 1.0;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      const dx = horiz ? bld.width * (rs === 'hipped' ? 0.31 : 0.49) : 0;
+      const dy = horiz ? 0 : bld.height * (rs === 'hipped' ? 0.31 : 0.49);
+      const rp0x = vx + (cx - dx - vx) * sPeak;
+      const rp0y = vy + (cy - dy - vy) * sPeak;
+      const rp1x = vx + (cx + dx - vx) * sPeak;
+      const rp1y = vy + (cy + dy - vy) * sPeak;
+
+      // Directional slope sun/shade overlay
+      ctx.fillStyle = 'rgba(10, 15, 25, 0.24)';
       ctx.beginPath();
       if (horiz) {
-        ctx.moveTo(pcx - bld.width * 0.6 * scale, pcy);
-        ctx.lineTo(pcx + bld.width * 0.6 * scale, pcy);
-        ctx.lineTo(pcx + bld.width * 0.6 * scale, pcy + bld.height * 0.6 * scale);
-        ctx.lineTo(pcx - bld.width * 0.6 * scale, pcy + bld.height * 0.6 * scale);
+        ctx.moveTo(vx + (bld.x - vx) * scale, vy + (bld.y - vy) * scale);
+        ctx.lineTo(vx + (bld.x + bld.width - vx) * scale, vy + (bld.y - vy) * scale);
+        ctx.lineTo(rp1x, rp1y);
+        ctx.lineTo(rp0x, rp0y);
       } else {
-        ctx.moveTo(pcx, pcy - bld.height * 0.6 * scale);
-        ctx.lineTo(pcx + bld.width * 0.6 * scale, pcy - bld.height * 0.6 * scale);
-        ctx.lineTo(pcx + bld.width * 0.6 * scale, pcy + bld.height * 0.6 * scale);
-        ctx.lineTo(pcx, pcy + bld.height * 0.6 * scale);
+        ctx.moveTo(vx + (bld.x - vx) * scale, vy + (bld.y - vy) * scale);
+        ctx.lineTo(vx + (bld.x - vx) * scale, vy + (bld.y + bld.height - vy) * scale);
+        ctx.lineTo(rp1x, rp1y);
+        ctx.lineTo(rp0x, rp0y);
       }
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = shadeColor(roofColor, 1.32);
-      ctx.lineWidth = Math.max(1.2, Math.min(2.6, minDim * 0.04));
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
       ctx.beginPath();
-      ctx.moveTo(pcx - dx * inset, pcy - dy * inset);
-      ctx.lineTo(pcx + dx * inset, pcy + dy * inset);
+      if (horiz) {
+        ctx.moveTo(vx + (bld.x - vx) * scale, vy + (bld.y + bld.height - vy) * scale);
+        ctx.lineTo(vx + (bld.x + bld.width - vx) * scale, vy + (bld.y + bld.height - vy) * scale);
+        ctx.lineTo(rp1x, rp1y);
+        ctx.lineTo(rp0x, rp0y);
+      } else {
+        ctx.moveTo(vx + (bld.x + bld.width - vx) * scale, vy + (bld.y - vy) * scale);
+        ctx.lineTo(vx + (bld.x + bld.width - vx) * scale, vy + (bld.y + bld.height - vy) * scale);
+        ctx.lineTo(rp1x, rp1y);
+        ctx.lineTo(rp0x, rp0y);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Raised ridge cap beam
+      ctx.strokeStyle = 'rgba(10, 14, 22, 0.5)';
+      ctx.lineWidth = Math.max(2.0, Math.min(4.0, minDim * 0.055));
+      ctx.beginPath();
+      ctx.moveTo(rp0x, rp0y);
+      ctx.lineTo(rp1x, rp1y);
+      ctx.stroke();
+
+      ctx.strokeStyle = shadeColor(roofColor, 1.38);
+      ctx.lineWidth = Math.max(1.2, Math.min(2.4, minDim * 0.036));
+      ctx.beginPath();
+      ctx.moveTo(rp0x, rp0y);
+      ctx.lineTo(rp1x, rp1y);
       ctx.stroke();
     } else if (rs === 'pyramidal') {
-      ctx.strokeStyle = shadeColor(roofColor, 1.28);
+      for (let i = 0; i < n; i++) {
+        const p0x = vx + (poly[i].x - vx) * scale;
+        const p0y = vy + (poly[i].y - vy) * scale;
+        const p1x = vx + (poly[(i + 1) % n].x - vx) * scale;
+        const p1y = vy + (poly[(i + 1) % n].y - vy) * scale;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.10)' : 'rgba(10, 14, 22, 0.22)';
+        ctx.beginPath();
+        ctx.moveTo(p0x, p0y);
+        ctx.lineTo(p1x, p1y);
+        ctx.lineTo(peakCx, peakCy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = shadeColor(roofColor, 1.32);
       ctx.lineWidth = 1.4;
       for (let i = 0; i < n; i++) {
         ctx.beginPath();
-        ctx.moveTo(pcx, pcy);
+        ctx.moveTo(peakCx, peakCy);
         ctx.lineTo(vx + (poly[i].x - vx) * scale, vy + (poly[i].y - vy) * scale);
         ctx.stroke();
       }
     } else if (rs === 'dome' || rs === 'round' || rs === 'onion') {
       const r = Math.max(6, minDim * 0.45);
-      const grad = ctx.createRadialGradient(pcx - r * 0.25, pcy - r * 0.25, r * 0.08, pcx, pcy, r);
-      grad.addColorStop(0, shadeColor(roofColor, 1.38));
-      grad.addColorStop(0.65, roofColor);
-      grad.addColorStop(1, shadeColor(roofColor, 0.7));
+      const grad = ctx.createRadialGradient(peakCx - r * 0.25, peakCy - r * 0.25, r * 0.08, pcx, pcy, r);
+      grad.addColorStop(0, shadeColor(roofColor, 1.45));
+      grad.addColorStop(0.6, roofColor);
+      grad.addColorStop(1, shadeColor(roofColor, 0.65));
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(pcx, pcy, r, 0, Math.PI * 2);
       ctx.fill();
     } else if (rs === 'skillion' || rs === 'shed') {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
       ctx.fillRect(pcx - bld.width * 0.6 * scale, pcy - bld.height * 0.6 * scale, bld.width * 1.2 * scale, bld.height * 0.55 * scale);
     }
   } else if (bld.type === 'garage_substation' && bld.width > 18 && bld.height > 18) {
-    // Substation roof equipment: cooling radiator fins, oil tank & 3 HV porcelain bushings
     ctx.fillStyle = '#475569';
     ctx.fillRect(pcx - bld.width * 0.24 * scale, pcy - bld.height * 0.18 * scale, bld.width * 0.48 * scale, bld.height * 0.36 * scale);
     for (const dx of [-0.14, 0, 0.14]) {
@@ -1362,15 +2084,14 @@ export function renderPolygonBuildingRoof(
       ctx.fill();
     }
   } else if (bld.type === 'suburban' && bld.width > 36 && bld.height > 36) {
-    // Soft highlight sheen on small pitched roof
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.fillRect(pcx - bld.width * 0.6 * scale, pcy - bld.height * 0.6 * scale, bld.width * 1.2 * scale, bld.height * 0.6 * scale);
   }
   ctx.restore();
 
-  // Crisp parapet rim (canopies get a subtle fascia edge)
-  ctx.strokeStyle = bld.isCanopy ? shadeColor(roofColor, 1.45) : shadeColor(roofColor, 1.25);
-  ctx.lineWidth = bld.isCanopy ? 2.2 : 1.4;
+  // Outer parapet coping highlight
+  ctx.strokeStyle = bld.isCanopy ? shadeColor(roofColor, 1.45) : shadeColor(roofColor, 1.28);
+  ctx.lineWidth = bld.isCanopy ? 2.2 : 1.5;
   ctx.stroke();
   ctx.restore();
 }
@@ -1382,12 +2103,17 @@ export function renderBuilding3DWalls(
   sunState: SunDirLike,
   nightAlpha: number
 ): void {
-  if (bld.type === 'gas_station_canopy' || bld.type === 'gas_station_island' || bld.type === 'park_monument' || bld.type === 'garage_ramp' || bld.garageSubtype === 'ramp') {
+  if (
+    bld.type === 'gas_station_canopy' ||
+    bld.type === 'gas_station_island' ||
+    bld.type === 'park_monument' ||
+    bld.type === 'garage_ramp' ||
+    bld.garageSubtype === 'ramp'
+  ) {
     return;
   }
 
   if (bld.isCanopy && bld.polygon && bld.polygon.length >= 3) {
-    // Open-air canopy: slim steel columns instead of solid walls
     const poly = bld.polygon;
     const step = Math.max(1, Math.floor(poly.length / 4));
     ctx.save();
@@ -1418,59 +2144,90 @@ export function renderBuilding3DWalls(
     const w = walls[wi];
     const wallLen = Math.max(1, w.length);
 
-    // Sun-based directional lighting (strong readable 3D contrast between sunlit & shaded walls)
-    const sunDot = w.nx * sunState.sunDirX + w.ny * sunState.sunDirY; // -1 .. +1
-    const dayMult = 0.66 + (sunDot * 0.5 + 0.5) * 0.42; // 0.66 .. 1.08
+    const sunDot = w.nx * sunState.sunDirX + w.ny * sunState.sunDirY;
+    const dayMult = 0.66 + (sunDot * 0.5 + 0.5) * 0.42;
     const lightMult = dayMult * (1 - nightAlpha * 0.14) + 0.72 * (nightAlpha * 0.14);
 
-    // Base facade color
     let rawBaseColor = bld.color || '#94a3b8';
+    let wallMat: WallMaterialId = 'stucco_plaster';
+
     if (isGarage) {
       const sub = bld.garageSubtype || 'brick';
       rawBaseColor =
-        sub === 'silicate' ? (bld.color || '#cbd5e1') :
-        sub === 'concrete' ? (bld.color || '#64748b') :
-        sub === 'metal' ? (bld.color || '#475569') :
-        (bld.color || '#854d0e');
+        sub === 'silicate'
+          ? bld.color || '#cbd5e1'
+          : sub === 'concrete'
+          ? bld.color || '#64748b'
+          : sub === 'metal'
+          ? bld.color || '#475569'
+          : bld.color || '#854d0e';
+      wallMat =
+        sub === 'metal' ? 'corrugated_metal' : sub === 'concrete' ? 'concrete_panel' : 'brick_relief';
     } else if (isRetail && retailTheme) {
       rawBaseColor = retailTheme.wallColor;
+      wallMat = floors >= 2 ? 'cassette_cladding' : 'stucco_plaster';
     } else if (bld.type === 'business_center') {
       rawBaseColor = '#1e293b';
+      wallMat = 'curtain_glass';
     } else if (bld.type === 'real_estate_agency') {
       rawBaseColor = '#1e293b';
+      wallMat = 'cassette_cladding';
     } else if (bld.type === 'suburban') {
-      rawBaseColor = floors >= 2 ? (bld.color || '#b45309') : (bld.roofColor || '#5c3a21');
+      rawBaseColor = floors >= 2 ? bld.color || '#b45309' : bld.roofColor || '#5c3a21';
+      wallMat = floors >= 2 ? 'stucco_plaster' : 'timber_log';
     } else if (bld.type === 'railway_station') {
       rawBaseColor = bld.color || '#cbd5e1';
+      wallMat = 'stucco_plaster';
     } else if (bld.type === 'railway_warehouse') {
       rawBaseColor = '#475569';
+      wallMat = 'corrugated_metal';
     } else if (bld.type === 'railway_crossing_post') {
       rawBaseColor = '#e2e8f0';
+      wallMat = 'stucco_plaster';
     } else if (bld.type === 'industrial') {
       rawBaseColor = bld.color || '#334155';
+      wallMat = 'corrugated_metal';
+    } else if (bld.type === 'modern_residential') {
+      wallMat = 'cassette_cladding';
+    } else if (bld.type === 'panel_apartment') {
+      wallMat = 'concrete_panel';
+    } else if (
+      bld.type === 'brick_residential' ||
+      bld.type === 'school_kindergarten' ||
+      bld.type === 'fire_station'
+    ) {
+      wallMat = 'brick_relief';
     }
 
-    // 1. Main wall quad fill
-    ctx.fillStyle = shadeColor(rawBaseColor, lightMult);
-    ctx.beginPath();
-    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0, 1);
-    ctx.fill();
+    // 1. Atmospheric sun-to-ground gradient base + projected micro-texture
+    fillWallBaseWithAtmosphere(ctx, w, rawBaseColor, lightMult);
+    applyWallMaterialTexture(
+      ctx,
+      w,
+      wallMat,
+      wallLen,
+      wallMat === 'timber_log' ? 0.56 : wallMat === 'brick_relief' ? 0.48 : 0.54,
+      wallMat === 'timber_log' ? 0.62 : 0.68
+    );
 
-    // 2. Ground plinth / socle band (цоколь) & Roof eave / cornice shadow
-    const socleTopT = Math.min(0.18, 0.24 / floors);
-    ctx.fillStyle = bld.type === 'suburban' && floors === 1 ? 'rgba(20, 12, 6, 0.45)' : 'rgba(15, 23, 42, 0.42)';
-    ctx.beginPath();
-    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, r1yFix(w), 0, 1, 0, socleTopT);
-    ctx.fill();
+    // 2. Ground plinth / water-table ledge + basement grates
+    renderWallPlinth3D(
+      ctx,
+      w,
+      floors,
+      rawBaseColor,
+      lightMult,
+      wallLen,
+      bld.type === 'suburban' && floors === 1
+        ? 'wood'
+        : wallMat === 'brick_relief' || bld.type === 'railway_station'
+        ? 'stone'
+        : bld.type === 'business_center'
+        ? 'dark'
+        : 'concrete'
+    );
 
-    // Subtle upper parapet shadow right below the roof line
-    const eaveT = Math.max(0.84, 1 - 0.18 / floors);
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.28)';
-    ctx.beginPath();
-    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, eaveT, 1);
-    ctx.fill();
-
-    // 3. Archetype-specific 3D facade structure & floor details
+    // 3. Archetype-specific 3D facade structure, windows & piping
     if (isGarage) {
       thisRenderGarageWall(ctx, bld, w, lightMult, nightAlpha);
     } else if (bld.type === 'suburban') {
@@ -1486,19 +2243,29 @@ export function renderBuilding3DWalls(
     } else if (bld.type === 'modern_residential') {
       thisRenderModernResidentialWall(ctx, bld, w, floors, lightMult, nightAlpha, bldHash);
     } else if (bld.type === 'panel_apartment') {
-      thisRenderPanelApartmentWall(ctx, bld, w, floors, nightAlpha, bldHash);
+      thisRenderPanelApartmentWall(ctx, bld, w, floors, lightMult, nightAlpha, bldHash);
     } else if (isRetail && retailTheme && floors === 1) {
       thisRenderSingleFloorRetailWall(ctx, bld, w, retailTheme, nightAlpha);
     } else if (isRetail && retailTheme && floors >= 2) {
       thisRenderMultiFloorCommercialWall(ctx, bld, w, floors, retailTheme, nightAlpha, bldHash);
     } else {
-      // Multi-story brick_residential, office, residential, hospital, police_station,
-      // school_kindergarten, fire_station, real_estate_agency, cultural_center, transit_hub, sports_stadium
       thisRenderInstitutionalOrBrickWall(ctx, bld, w, floors, lightMult, nightAlpha, bldHash);
     }
 
-    // 4. Crisp corner & roofline architectural stroke
-    ctx.strokeStyle = 'rgba(2, 6, 23, 0.55)';
+    // 4. Cornice molding, soffit shadow & galvanized rainwater downspouts
+    renderWallCorniceAndDownspouts(
+      ctx,
+      w,
+      bld,
+      floors,
+      rawBaseColor,
+      lightMult,
+      wallLen,
+      !isGarage && bld.type !== 'business_center' && bld.type !== 'suburban'
+    );
+
+    // 5. Crisp architectural corner & ground stroke
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.56)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 0, 0, 1);
@@ -1508,41 +2275,26 @@ export function renderBuilding3DWalls(
   }
 }
 
-// Helper just to keep arg list clean inside inline calls
-function r1yFix(w: WallSpec): number {
-  return w.r1y;
-}
-
 function thisRenderGarageWall(
   ctx: CanvasRenderingContext2D,
   bld: Building,
   w: WallSpec,
-  _lightMult: number,
+  lightMult: number,
   nightAlpha: number
 ): void {
   const sub = bld.garageSubtype || 'brick';
   const wallLen = Math.max(1, w.length);
 
-  // Wall surface seams (mortar / panel joints / corrugated metal)
-  ctx.strokeStyle = sub === 'concrete' ? 'rgba(15, 23, 42, 0.45)' : 'rgba(15, 23, 42, 0.28)';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  if (sub === 'metal') {
-    const step = 4 / wallLen;
-    for (let u = step; u < 1 - step * 0.5; u += step) {
-      addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u, 0.1, u, 0.95);
+  if (sub === 'concrete') {
+    const step = Math.max(0.12, 18 / wallLen);
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.48)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    for (let u = step; u < 1 - step * 0.4; u += step) {
+      addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u, 0.08, u, 0.94);
     }
-  } else if (sub === 'concrete') {
-    const step = 16 / wallLen;
-    for (let u = step; u < 1 - step * 0.5; u += step) {
-      addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u, 0.1, u, 0.95);
-    }
-  } else {
-    for (let t = 0.3; t < 0.9; t += 0.22) {
-      addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, t, 1, t);
-    }
+    ctx.stroke();
   }
-  ctx.stroke();
 
   const side = bld.entranceSide || 'south';
   if (w.side !== side) return;
@@ -1551,56 +2303,75 @@ function thisRenderGarageWall(
   const isSubstation = bld.type === 'garage_substation' || sub === 'substation';
 
   if (isGatehouse) {
-    // Guardhouse window + doorway
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#090d16';
     ctx.beginPath();
-    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.34, 0.68, 0.28, 0.72);
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.33, 0.69, 0.26, 0.74);
     ctx.fill();
-    ctx.fillStyle = nightAlpha > 0.25 ? '#fef08a' : '#38bdf8';
+    ctx.fillStyle = '#cbd5e1';
     ctx.beginPath();
-    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.37, 0.65, 0.34, 0.66);
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.35, 0.67, 0.29, 0.71);
+    ctx.fill();
+    ctx.fillStyle = nightAlpha > 0.25 ? '#fef08a' : '#1e3a5f';
+    ctx.beginPath();
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.37, 0.65, 0.32, 0.68);
     ctx.fill();
     return;
   }
 
   if (isSubstation) {
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = '#1e293b';
     ctx.beginPath();
-    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.24, 0.76, 0.08, 0.78);
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.22, 0.78, 0.08, 0.80);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(10, 14, 22, 0.65)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let lt = 0.16; lt < 0.74; lt += 0.08) {
+      addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.26, lt, 0.74, lt);
+    }
+    ctx.stroke();
     ctx.fillStyle = '#eab308';
     ctx.beginPath();
-    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.45, 0.55, 0.38, 0.58);
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.44, 0.56, 0.38, 0.58);
     ctx.fill();
     return;
   }
 
-  // Standard steel double swing garage gates on the front wall
+  // Standard steel double-swing garage gates with lintel frame, hinges, Z-ribs & padlock
   const gateW = Math.min(wallLen - 6, 30);
   const halfFrac = (gateW * 0.5) / wallLen;
   const u0 = Math.max(0.08, 0.5 - halfFrac);
   const u1 = Math.min(0.92, 0.5 + halfFrac);
 
-  // Dark frame
   ctx.fillStyle = '#09090b';
   ctx.beginPath();
-  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0 - 0.02, u1 + 0.02, 0.05, 0.78);
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0 - 0.025, u1 + 0.025, 0.04, 0.80);
   ctx.fill();
 
-  // Painted steel doors
-  ctx.fillStyle = bld.garageDoorColor || '#1e3a8a';
+  const doorBase = bld.garageDoorColor || '#1e3a8a';
+  ctx.fillStyle = shadeColor(doorBase, lightMult);
   ctx.beginPath();
   addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, 0.06, 0.74);
   ctx.fill();
 
-  // Center leaf seam + wicket outline
-  ctx.strokeStyle = '#020617';
-  ctx.lineWidth = 1;
+  // Z-bracing, center leaf seam & wicket door outline
+  ctx.strokeStyle = 'rgba(2, 6, 23, 0.72)';
+  ctx.lineWidth = 0.9;
   ctx.beginPath();
   addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.5, 0.06, 0.5, 0.74);
+  addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0 + 0.02, 0.14, 0.48, 0.66);
+  addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.52, 0.14, u1 - 0.02, 0.66);
   ctx.stroke();
 
-  // Padlock
+  // Barrel hinges + brass padlock
+  ctx.fillStyle = '#94a3b8';
+  ctx.beginPath();
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u0 + 0.02, 0.18, 0.25);
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u0 + 0.02, 0.55, 0.62);
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u1 - 0.02, u1, 0.18, 0.25);
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u1 - 0.02, u1, 0.55, 0.62);
+  ctx.fill();
+
   ctx.fillStyle = '#f59e0b';
   ctx.beginPath();
   addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.48, 0.52, 0.34, 0.44);
@@ -1612,66 +2383,98 @@ function thisRenderSuburbanWall(
   bld: Building,
   w: WallSpec,
   floors: number,
-  _lightMult: number,
+  lightMult: number,
   nightAlpha: number,
   bldHash: number
 ): void {
   const wallLen = Math.max(1, w.length);
 
   if (floors === 1) {
-    // Log courses along 1F izba wall
-    ctx.strokeStyle = 'rgba(20, 10, 5, 0.45)';
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    for (let t = 0.25; t < 0.85; t += 0.2) {
-      addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, t, 1, t);
+    // Corner log joint ends (переруб сруба)
+    if (!performanceConfig.lowQualityRendering && wallLen >= 24) {
+      const endU = Math.min(0.035, 3.0 / wallLen);
+      ctx.fillStyle = 'rgba(20, 10, 4, 0.42)';
+      ctx.beginPath();
+      for (let t = 0.2; t < 0.9; t += 0.16) {
+        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, endU, t, t + 0.07);
+        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 1 - endU, 1, t, t + 0.07);
+      }
+      ctx.fill();
     }
-    ctx.stroke();
   } else {
-    // 2F cottage floor separation cornice
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.38)';
-    ctx.lineWidth = 1.2;
+    // 2F cottage timber belt cornice
+    ctx.fillStyle = shadeColor('#451a03', lightMult);
     ctx.beginPath();
-    addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 0.5, 1, 0.5);
-    ctx.stroke();
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0.48, 0.53);
+    ctx.fill();
   }
 
-  // Windows with carved wooden frames (наличники) on each floor
   const numWins = Math.max(1, Math.min(6, Math.floor(wallLen / 22)));
-  const trimColor = bld.accentColor || '#f8fafc';
-  const glassDark = '#0f172a';
-  const glassLit = '#fde047';
+  const trimColor = shadeColor(bld.accentColor || '#f8fafc', lightMult);
+  const hwOuter = Math.min(0.08, 4.5 / wallLen);
+  const hwGlass = Math.min(0.055, 3.0 / wallLen);
 
-  // Frames batch
+  // Carved wooden nalichnik casings + kokoshnik upper pediment
   ctx.fillStyle = trimColor;
   ctx.beginPath();
   for (let f = 0; f < floors; f++) {
-    const t0 = (f + 0.26) / floors;
-    const t1 = (f + 0.72) / floors;
+    const t0 = (f + 0.24) / floors;
+    const t1 = (f + 0.74) / floors;
     for (let i = 1; i <= numWins; i++) {
       const uc = i / (numWins + 1);
-      const hw = Math.min(0.08, 4.5 / wallLen);
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
+      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hwOuter, uc + hwOuter, t0, t1);
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        uc - hwOuter * 1.15,
+        uc + hwOuter * 1.15,
+        t1,
+        t1 + 0.05 / floors
+      );
     }
   }
   ctx.fill();
 
-  // Dark glass batch
-  ctx.fillStyle = glassDark;
+  // Recessed interior dark frame + glazing
+  ctx.fillStyle = '#090d16';
   ctx.beginPath();
   for (let f = 0; f < floors; f++) {
-    const t0 = (f + 0.32) / floors;
-    const t1 = (f + 0.66) / floors;
+    const t0 = (f + 0.30) / floors;
+    const t1 = (f + 0.68) / floors;
     for (let i = 1; i <= numWins; i++) {
       const uc = i / (numWins + 1);
-      const hw = Math.min(0.055, 3.0 / wallLen);
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
+      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hwGlass, uc + hwGlass, t0, t1);
     }
   }
   ctx.fill();
 
+  // Traditional cross muntin dividers on window glass
+  if (!performanceConfig.lowQualityRendering) {
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    for (let f = 0; f < floors; f++) {
+      const t0 = (f + 0.30) / floors;
+      const t1 = (f + 0.68) / floors;
+      const tMid = (t0 + t1) * 0.5;
+      for (let i = 1; i <= numWins; i++) {
+        const uc = i / (numWins + 1);
+        addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc, t0, uc, t1);
+        addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hwGlass, tMid, uc + hwGlass, tMid);
+      }
+    }
+    ctx.stroke();
+  }
+
   if (nightAlpha > 0.1) {
-    ctx.fillStyle = glassLit;
+    ctx.fillStyle = '#fde047';
     ctx.globalAlpha = Math.min(1, nightAlpha * 1.1);
     ctx.beginPath();
     if (traceLitWindows(ctx, bld, w, floors, bldHash, 'warm')) ctx.fill();
@@ -1683,68 +2486,145 @@ function thisRenderIndustrialWall(
   ctx: CanvasRenderingContext2D,
   bld: Building,
   w: WallSpec,
-  _lightMult: number,
+  lightMult: number,
   nightAlpha: number
 ): void {
   const wallLen = Math.max(1, w.length);
 
-  // Corrugated steel vertical sheet ribs
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-  ctx.lineWidth = 0.8;
+  // Structural steel I-beam pilasters along wall length
+  const numCols = Math.max(2, Math.floor(wallLen / 38));
+  const pilHw = Math.min(0.016, 1.8 / wallLen);
+  ctx.fillStyle = shadeColor('#1e293b', lightMult);
   ctx.beginPath();
-  const ribStep = Math.max(8 / wallLen, 0.025);
-  for (let u = ribStep; u < 1 - ribStep * 0.5; u += ribStep) {
-    addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u, 0.1, u, 0.94);
+  for (let c = 0; c <= numCols; c++) {
+    const uc = Math.max(0.02, Math.min(0.98, c / numCols));
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - pilHw, uc + pilHw, 0.05, 0.94);
   }
-  ctx.stroke();
+  ctx.fill();
 
-  // Horizontal structural steel girder line
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-  ctx.lineWidth = 1.2;
+  // Horizontal steel truss girder band
+  ctx.fillStyle = shadeColor('#0f172a', lightMult);
   ctx.beginPath();
-  addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 0.56, 1, 0.56);
-  ctx.stroke();
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0.54, 0.59);
+  ctx.fill();
 
-  // High industrial clerestory ribbon windows (фонарное остекление под крышей)
+  // High industrial clerestory ribbon windows with recessed steel casing
   if (wallLen >= 40) {
-    const winColor = nightAlpha > 0.2 ? 'rgba(253, 224, 71, 0.72)' : 'rgba(14, 165, 233, 0.38)';
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#090d16';
     ctx.beginPath();
-    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.08, 0.92, 0.62, 0.80);
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.08, 0.92, 0.62, 0.81);
     ctx.fill();
 
-    ctx.fillStyle = winColor;
+    ctx.fillStyle = nightAlpha > 0.2 ? 'rgba(253, 224, 71, 0.72)' : 'rgba(14, 116, 144, 0.52)';
     ctx.beginPath();
     const bays = Math.max(2, Math.floor((wallLen * 0.84) / 18));
     for (let b = 0; b < bays; b++) {
-      const u0 = 0.08 + (b / bays) * 0.84 + 0.01;
-      const u1 = 0.08 + ((b + 1) / bays) * 0.84 - 0.01;
+      const u0 = 0.08 + (b / bays) * 0.84 + 0.008;
+      const u1 = 0.08 + ((b + 1) / bays) * 0.84 - 0.008;
       if (u1 > u0) {
-        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, 0.64, 0.78);
+        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u0, u1, 0.64, 0.79);
       }
     }
     ctx.fill();
   }
 
-  // Loading dock bay roll-up doors on South wall or entrance side (matching renderBuildingBases)
+  // Loading dock roll-up doors with slatted steel laths & rubber dock bumpers
   const dockSide = bld.entranceSide || 'south';
   if (bld.type === 'industrial' && w.side === dockSide && wallLen >= 60) {
     const dockCount = Math.min(4, Math.max(1, Math.floor((wallLen - 20) / 30)));
     const dockFrac = Math.min(0.18, 20 / wallLen);
-    ctx.fillStyle = '#475569';
+
+    ctx.fillStyle = '#090d16';
     ctx.beginPath();
     for (let i = 0; i < dockCount; i++) {
       const uc = (i + 1) / (dockCount + 1);
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - dockFrac * 0.5, uc + dockFrac * 0.5, 0.02, 0.52);
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        uc - dockFrac * 0.54,
+        uc + dockFrac * 0.54,
+        0.01,
+        0.54
+      );
     }
     ctx.fill();
+
+    ctx.fillStyle = shadeColor('#475569', lightMult);
+    ctx.beginPath();
+    for (let i = 0; i < dockCount; i++) {
+      const uc = (i + 1) / (dockCount + 1);
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        uc - dockFrac * 0.48,
+        uc + dockFrac * 0.48,
+        0.03,
+        0.50
+      );
+    }
+    ctx.fill();
+
+    if (!performanceConfig.lowQualityRendering) {
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      for (let i = 0; i < dockCount; i++) {
+        const uc = (i + 1) / (dockCount + 1);
+        for (let st = 0.09; st < 0.49; st += 0.07) {
+          addWallLine(
+            ctx,
+            w.b0x,
+            w.b0y,
+            w.b1x,
+            w.b1y,
+            w.r0x,
+            w.r0y,
+            w.r1x,
+            w.r1y,
+            uc - dockFrac * 0.48,
+            st,
+            uc + dockFrac * 0.48,
+            st
+          );
+        }
+      }
+      ctx.stroke();
+    }
 
     // Yellow safety portal lintels
     ctx.fillStyle = '#eab308';
     ctx.beginPath();
     for (let i = 0; i < dockCount; i++) {
       const uc = (i + 1) / (dockCount + 1);
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - dockFrac * 0.54, uc + dockFrac * 0.54, 0.50, 0.55);
+      addWallQuad(
+        ctx,
+        w.b0x,
+        w.b0y,
+        w.b1x,
+        w.b1y,
+        w.r0x,
+        w.r0y,
+        w.r1x,
+        w.r1y,
+        uc - dockFrac * 0.55,
+        uc + dockFrac * 0.55,
+        0.51,
+        0.56
+      );
     }
     ctx.fill();
   }
@@ -1755,54 +2635,73 @@ function thisRenderCrossingPostWall(
   w: WallSpec,
   nightAlpha: number
 ): void {
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.25, 0.75, 0.28, 0.76);
-  ctx.fill();
-  ctx.fillStyle = nightAlpha > 0.2 ? '#fef08a' : '#38bdf8';
-  ctx.beginPath();
-  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.29, 0.71, 0.33, 0.71);
-  ctx.fill();
+  renderRecessedWindowsGrid(
+    ctx,
+    w,
+    1,
+    Math.max(1, w.length),
+    {
+      numBays: 1,
+      halfWidthFrac: 0.25,
+      tLo: 0.28,
+      tHi: 0.76,
+      frameColor: '#cbd5e1',
+      glassColor: nightAlpha > 0.2 ? '#fef08a' : '#1e3a5f',
+      lintelColor: '#64748b',
+      sillColor: '#94a3b8',
+      hasMullion: true,
+    },
+    1,
+    w.wallIdx
+  );
 }
 
 function thisRenderRailwayStationWall(
   ctx: CanvasRenderingContext2D,
-  _bld: Building,
+  bld: Building,
   w: WallSpec,
   floors: number,
-  _lightMult: number,
+  lightMult: number,
   nightAlpha: number
 ): void {
   const wallLen = Math.max(1, w.length);
 
-  // Neoclassical stone cornice between 1st and 2nd floor
-  ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
-  ctx.lineWidth = 1.4;
+  // Neoclassical projecting stone belt cornice between floors
+  ctx.fillStyle = shadeColor('#f1f5f9', lightMult);
   ctx.beginPath();
-  addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 0.5, 1, 0.5);
-  ctx.stroke();
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0.48, 0.53);
+  ctx.fill();
 
-  // Tall neoclassical windows across 2 floors
   const numBays = Math.max(3, Math.floor(wallLen / 18));
-  ctx.fillStyle = '#1e293b';
-  ctx.beginPath();
-  for (let f = 0; f < floors; f++) {
-    const t0 = (f + 0.18) / floors;
-    const t1 = (f + 0.82) / floors;
-    for (let b = 0; b < numBays; b++) {
-      const uc = (b + 0.5) / numBays;
-      const hw = Math.min(0.035, 3.8 / wallLen);
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-    }
-  }
-  ctx.fill();
+  renderRecessedWindowsGrid(
+    ctx,
+    w,
+    floors,
+    wallLen,
+    {
+      numBays,
+      halfWidthFrac: Math.min(0.036, 3.8 / wallLen),
+      tLo: 0.18,
+      tHi: 0.82,
+      frameColor: '#e2e8f0',
+      glassColor: nightAlpha > 0.2 ? 'rgba(253, 230, 138, 0.78)' : '#1e3a5f',
+      lintelColor: shadeColor('#94a3b8', lightMult),
+      sillColor: shadeColor('#cbd5e1', lightMult),
+      hasMullion: true,
+      hasTransom: true,
+    },
+    0,
+    w.wallIdx
+  );
 
-  ctx.fillStyle = nightAlpha > 0.2 ? '#fde68a' : '#38bdf8';
-  ctx.globalAlpha = nightAlpha > 0.2 ? Math.min(0.95, 0.45 + nightAlpha * 0.6) : 0.48;
-  ctx.beginPath();
-  traceLitWindows(ctx, _bld, w, floors, 0, 'warm');
-  ctx.fill();
-  ctx.globalAlpha = 1;
+  if (nightAlpha > 0.2) {
+    ctx.fillStyle = '#fde68a';
+    ctx.globalAlpha = Math.min(0.95, 0.45 + nightAlpha * 0.6);
+    ctx.beginPath();
+    traceLitWindows(ctx, bld, w, floors, 0, 'warm');
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
 }
 
 function thisRenderBusinessCenterWall(
@@ -1816,17 +2715,32 @@ function thisRenderBusinessCenterWall(
   const wallLen = Math.max(1, w.length);
   const numBays = Math.max(3, Math.floor(wallLen / 13));
 
-  // Glass curtain-wall ribbon for each of the 16 floors (leaves crisp dark aluminum spandrel band between floors!)
-  ctx.fillStyle = 'rgba(14, 116, 144, 0.52)';
+  // Spandrel aluminum panels between floors
+  ctx.fillStyle = '#0f172a';
   ctx.beginPath();
   for (let f = 0; f < floors; f++) {
-    const t0 = (f + 0.22) / floors;
-    const t1 = (f + 0.88) / floors;
-    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.02, 0.98, t0, t1);
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.015, 0.985, f / floors, (f + 0.22) / floors);
   }
   ctx.fill();
 
-  // Lit office window bays (subtle during dusk/day on deep interiors, bright at night)
+  // Deep tinted curtain-wall glazing bands
+  ctx.fillStyle = 'rgba(14, 74, 108, 0.80)';
+  ctx.beginPath();
+  for (let f = 0; f < floors; f++) {
+    addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.02, 0.98, (f + 0.22) / floors, (f + 0.90) / floors);
+  }
+  ctx.fill();
+
+  // Daytime diagonal sky reflection & deterministic office blinds
+  if (nightAlpha <= 0.12) {
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.24)';
+    ctx.beginPath();
+    for (let f = 1; f < floors; f += 2) {
+      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.04, 0.44, (f + 0.24) / floors, (f + 0.86) / floors);
+    }
+    ctx.fill();
+  }
+
   if (nightAlpha > 0.08) {
     ctx.fillStyle = '#fde68a';
     ctx.beginPath();
@@ -1834,7 +2748,6 @@ function thisRenderBusinessCenterWall(
       ctx.globalAlpha = Math.min(0.95, nightAlpha * 1.05);
       ctx.fill();
     }
-
     ctx.fillStyle = '#bae6fd';
     ctx.beginPath();
     if (traceLitWindows(ctx, bld, w, floors, bldHash, 'cool')) {
@@ -1842,29 +2755,19 @@ function thisRenderBusinessCenterWall(
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-  } else {
-    // Daytime crisp sky specular reflections across glass floors
-    ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
-    ctx.beginPath();
-    for (let f = 1; f < floors; f += 2) {
-      const t0 = (f + 0.24) / floors;
-      const t1 = (f + 0.84) / floors;
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.06, 0.42, t0, t1);
-    }
-    ctx.fill();
   }
 
-  // Vertical curtain mullions & crisp floor spandrel lines
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
-  ctx.lineWidth = 0.9;
+  // Protruding vertical anodized aluminum curtain mullions
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.82)';
+  ctx.lineWidth = 1.0;
   ctx.beginPath();
   for (let b = 1; b < numBays; b++) {
     const u = 0.02 + (b / numBays) * 0.96;
-    addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u, 0.04, u, 0.98);
+    addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u, 0.03, u, 0.98);
   }
   ctx.stroke();
 
-  // Lobby cyan LED crown accent on ground floor
+  // Lobby cyan LED crown accent on 1st floor
   ctx.fillStyle = bld.accentColor || '#38bdf8';
   ctx.beginPath();
   addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.02, 0.98, 1 / floors - 0.015, 1 / floors + 0.006);
@@ -1883,22 +2786,22 @@ function thisRenderModernResidentialWall(
   const wallLen = Math.max(1, w.length);
   const numBays = Math.max(2, Math.floor(wallLen / 16));
 
-  // Signature vertical architectural accent cladding stripes
+  // Protruding vertical architectural cladding accent fins with edge shadow
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.34)';
+  ctx.beginPath();
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.11, 0.125, 1 / floors, 0.98);
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.95, 0.965, 1 / floors, 0.98);
+  ctx.fill();
+
   ctx.fillStyle = shadeColor(bld.accentColor || '#ea580c', lightMult);
   ctx.beginPath();
   addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.05, 0.11, 1 / floors, 0.98);
   addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.89, 0.95, 1 / floors, 0.98);
   ctx.fill();
 
-  // Podium ground floor dark granite base
-  ctx.fillStyle = shadeColor('#334155', lightMult);
-  ctx.beginPath();
-  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0, 0.94 / floors);
-  ctx.fill();
-
-  // Horizontal floor bands (clear floor-by-floor divisions across all 12 stories)
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.34)';
-  ctx.lineWidth = 0.8;
+  // Horizontal ventilated cassette seam lines
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.38)';
+  ctx.lineWidth = 0.85;
   ctx.beginPath();
   for (let f = 1; f < floors; f++) {
     const t = f / floors;
@@ -1906,19 +2809,28 @@ function thisRenderModernResidentialWall(
   }
   ctx.stroke();
 
-  // Windows per floor (batched dark glass)
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  for (let f = 0; f < floors; f++) {
-    const t0 = (f + 0.24) / floors;
-    const t1 = (f + 0.78) / floors;
-    for (let b = 0; b < numBays; b++) {
-      const uc = 0.13 + ((b + 0.5) / numBays) * 0.74;
-      const hw = Math.min(0.032, 3.6 / wallLen);
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-    }
-  }
-  ctx.fill();
+  renderRecessedWindowsGrid(
+    ctx,
+    w,
+    floors,
+    wallLen,
+    {
+      uMin: 0.13,
+      uMax: 0.87,
+      numBays,
+      halfWidthFrac: Math.min(0.032, 3.6 / wallLen),
+      tLo: 0.24,
+      tHi: 0.78,
+      frameColor: '#475569',
+      glassColor: '#0f172a',
+      sillColor: shadeColor('#94a3b8', lightMult),
+      hasMullion: true,
+    },
+    bldHash,
+    w.wallIdx
+  );
+
+  renderWallAcSplitUnits(ctx, w, floors, wallLen, numBays, 0.13, 0.87, bldHash, w.wallIdx, lightMult);
 
   if (nightAlpha > 0.1) {
     ctx.fillStyle = '#fde047';
@@ -1927,7 +2839,6 @@ function thisRenderModernResidentialWall(
       ctx.globalAlpha = Math.min(0.95, nightAlpha * 1.1);
       ctx.fill();
     }
-
     ctx.fillStyle = '#93c5fd';
     ctx.beginPath();
     if (traceLitWindows(ctx, bld, w, floors, bldHash, 'cool')) {
@@ -1943,15 +2854,16 @@ function thisRenderPanelApartmentWall(
   bld: Building,
   w: WallSpec,
   floors: number,
+  lightMult: number,
   nightAlpha: number,
   bldHash: number
 ): void {
   const wallLen = Math.max(1, w.length);
   const numBays = Math.max(2, Math.floor(wallLen / 18));
 
-  // Concrete panel horizontal & vertical expansion joint seams (швы между ж/б панелями)
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.30)';
-  ctx.lineWidth = 0.8;
+  // Beveled precast concrete panel seams (highlight + dark mastic joint)
+  ctx.strokeStyle = 'rgba(10, 15, 25, 0.42)';
+  ctx.lineWidth = 1.0;
   ctx.beginPath();
   for (let f = 1; f < floors; f++) {
     const t = f / floors;
@@ -1963,57 +2875,62 @@ function thisRenderPanelApartmentWall(
   }
   ctx.stroke();
 
-  // Apartment windows across every floor
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  for (let f = 0; f < floors; f++) {
-    const t0 = (f + 0.28) / floors;
-    const t1 = (f + 0.76) / floors;
-    for (let b = 0; b < numBays; b++) {
-      const uc = (b + 0.5) / numBays;
-      const hw = Math.min(0.036, 4.0 / wallLen);
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
+  if (!performanceConfig.lowQualityRendering) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    for (let f = 1; f < floors; f++) {
+      const t = f / floors - 0.008 / floors;
+      addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, t, 1, t);
     }
+    ctx.stroke();
   }
-  // Stairwell landing half-floor windows above entrances on this wall
+
+  // Deep recessed PVC apartment windows
+  renderRecessedWindowsGrid(
+    ctx,
+    w,
+    floors,
+    wallLen,
+    {
+      numBays,
+      halfWidthFrac: Math.min(0.036, 4.0 / wallLen),
+      tLo: 0.28,
+      tHi: 0.76,
+      frameColor: '#f1f5f9',
+      glassColor: '#0f172a',
+      sillColor: shadeColor('#e2e8f0', lightMult),
+      hasMullion: true,
+      hasTransom: true,
+    },
+    bldHash,
+    w.wallIdx
+  );
+
+  // Vertical stairwell half-floor glazed tower windows above entrances
   if (bld.entrances) {
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
     for (const ent of bld.entrances) {
       if (ent.side !== w.side) continue;
       const uc = Math.max(0.06, Math.min(0.94, ent.offsetRatio ?? 0.5));
       const hw = Math.min(0.024, 2.4 / wallLen);
       for (let f = 0; f < floors - 1; f++) {
-        const t0 = (f + 0.72) / floors;
-        const t1 = (f + 1.15) / floors;
-        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
+        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, (f + 0.72) / floors, (f + 1.15) / floors);
       }
     }
+    ctx.fill();
   }
-  ctx.fill();
 
-  // White PVC / light-gray window sills
-  ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
-  ctx.lineWidth = 0.7;
-  ctx.beginPath();
-  for (let f = 0; f < floors; f++) {
-    const tSill = (f + 0.27) / floors;
-    for (let b = 0; b < numBays; b++) {
-      const uc = (b + 0.5) / numBays;
-      const hw = Math.min(0.038, 4.2 / wallLen);
-      addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, tSill, uc + hw, tSill);
-    }
-  }
-  ctx.stroke();
+  renderWallAcSplitUnits(ctx, w, floors, wallLen, numBays, 0, 1, bldHash, w.wallIdx, lightMult);
 
   if (nightAlpha > 0.1) {
-    // Warm lit apartment windows
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
     if (traceLitWindows(ctx, bld, w, floors, bldHash, 'warm')) {
       ctx.globalAlpha = Math.min(0.95, nightAlpha * 1.1);
       ctx.fill();
     }
-
-    // Dim stairwell night lamps
     ctx.fillStyle = '#fed7aa';
     ctx.beginPath();
     if (traceLitWindows(ctx, bld, w, floors, bldHash, 'stair')) {
@@ -2035,8 +2952,8 @@ function thisRenderInstitutionalOrBrickWall(
 ): void {
   const wallLen = Math.max(1, w.length);
   const numBays = Math.max(2, Math.floor(wallLen / 17));
+  const rawBaseColor = bld.color || '#94a3b8';
 
-  // Archetype bands
   if (bld.type === 'police_station' && floors >= 2) {
     ctx.fillStyle = '#1d4ed8';
     ctx.beginPath();
@@ -2057,21 +2974,34 @@ function thisRenderInstitutionalOrBrickWall(
     }
     ctx.stroke();
   } else if (bld.type === 'fire_station') {
-    // Ground-floor red engine bay doors on entrance / south wall
     const frontSide = bld.entranceSide || 'south';
     if (w.side === frontSide) {
       const bays = Math.min(3, Math.max(1, Math.floor(wallLen / 34)));
+      const hw = Math.min(0.14, 10 / wallLen);
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      for (let i = 0; i < bays; i++) {
+        const uc = (i + 0.5) / bays;
+        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw * 1.08, uc + hw * 1.08, 0.01, 0.48);
+      }
+      ctx.fill();
       ctx.fillStyle = '#b91c1c';
       ctx.beginPath();
       for (let i = 0; i < bays; i++) {
         const uc = (i + 0.5) / bays;
-        const hw = Math.min(0.14, 10 / wallLen);
         addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, 0.02, 0.46);
+      }
+      ctx.fill();
+      // Glazed upper bay vision window slats
+      ctx.fillStyle = '#bae6fd';
+      ctx.beginPath();
+      for (let i = 0; i < bays; i++) {
+        const uc = (i + 0.5) / bays;
+        addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw * 0.78, uc + hw * 0.78, 0.28, 0.36);
       }
       ctx.fill();
     }
   } else if (bld.type === 'sports_stadium') {
-    // Structural stadium buttresses
     ctx.fillStyle = shadeColor('#475569', lightMult);
     ctx.beginPath();
     const ribs = Math.max(4, Math.floor(wallLen / 22));
@@ -2082,10 +3012,10 @@ function thisRenderInstitutionalOrBrickWall(
     ctx.fill();
   }
 
-  // Inter-floor horizontal stone cornices
+  // Inter-floor stone belt moldings
   if (bld.type !== 'real_estate_agency') {
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
-    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.32)';
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
     for (let f = 1; f < floors; f++) {
       const t = f / floors;
@@ -2094,34 +3024,32 @@ function thisRenderInstitutionalOrBrickWall(
     ctx.stroke();
   }
 
-  // Brick/stone windows across all floors
-  const startFloor = (bld.type === 'fire_station' && w.side === (bld.entranceSide || 'south')) ? 1 : 0;
-  ctx.fillStyle = bld.type === 'real_estate_agency' ? 'rgba(56, 189, 248, 0.45)' : '#0f172a';
-  ctx.beginPath();
-  for (let f = startFloor; f < floors; f++) {
-    const t0 = (f + 0.24) / floors;
-    const t1 = (f + 0.76) / floors;
-    for (let b = 0; b < numBays; b++) {
-      const uc = (b + 0.5) / numBays;
-      const hw = Math.min(0.036, 3.8 / wallLen);
-      addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, uc + hw, t0, t1);
-    }
-  }
-  ctx.fill();
+  const startFloor = bld.type === 'fire_station' && w.side === (bld.entranceSide || 'south') ? 1 : 0;
+  renderRecessedWindowsGrid(
+    ctx,
+    w,
+    floors,
+    wallLen,
+    {
+      startFloor,
+      numBays,
+      halfWidthFrac: Math.min(0.036, 3.8 / wallLen),
+      tLo: 0.24,
+      tHi: 0.76,
+      frameColor: bld.type === 'real_estate_agency' ? '#475569' : '#f1f5f9',
+      glassColor: bld.type === 'real_estate_agency' ? 'rgba(56, 189, 248, 0.62)' : '#0f172a',
+      lintelColor: shadeColor(rawBaseColor, lightMult * 0.72),
+      sillColor: shadeColor('#e2e8f0', lightMult),
+      hasMullion: true,
+      hasTransom: true,
+    },
+    bldHash,
+    w.wallIdx
+  );
 
-  // Window sills
-  ctx.strokeStyle = 'rgba(241, 245, 249, 0.42)';
-  ctx.lineWidth = 0.7;
-  ctx.beginPath();
-  for (let f = startFloor; f < floors; f++) {
-    const tSill = (f + 0.23) / floors;
-    for (let b = 0; b < numBays; b++) {
-      const uc = (b + 0.5) / numBays;
-      const hw = Math.min(0.04, 4.1 / wallLen);
-      addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, uc - hw, tSill, uc + hw, tSill);
-    }
+  if (bld.type === 'brick_residential' || bld.type === 'residential') {
+    renderWallAcSplitUnits(ctx, w, floors, wallLen, numBays, 0, 1, bldHash, w.wallIdx, lightMult);
   }
-  ctx.stroke();
 
   if (nightAlpha > 0.1) {
     ctx.fillStyle = bld.type === 'real_estate_agency' ? '#fef08a' : '#fde047';
@@ -2143,16 +3071,21 @@ function thisRenderSingleFloorRetailWall(
 ): void {
   const wallLen = Math.max(1, w.length);
 
-  // Upper brand fascia frieze
+  // Cast shadow directly below projecting fascia board
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+  ctx.beginPath();
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0.50, 0.57);
+  ctx.fill();
+
   ctx.fillStyle = theme.fasciaColor;
   ctx.beginPath();
   addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0.56, 0.94);
   ctx.fill();
 
-  // Lower illuminated glass storefront glazing
-  ctx.fillStyle = '#0f172a';
+  // Deep aluminum storefront window recess
+  ctx.fillStyle = '#090d16';
   ctx.beginPath();
-  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.06, 0.94, 0.06, 0.52);
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0.05, 0.95, 0.05, 0.52);
   ctx.fill();
 
   ctx.fillStyle = nightAlpha > 0.2 ? theme.litTint : theme.glassColor;
@@ -2162,7 +3095,17 @@ function thisRenderSingleFloorRetailWall(
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  // Cyan LED trim on car_dealership crown
+  // Vertical storefront mullions
+  const panes = Math.max(2, Math.floor((wallLen * 0.88) / 22));
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  for (let p = 1; p < panes; p++) {
+    const u = 0.06 + (p / panes) * 0.88;
+    addWallLine(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, u, 0.06, u, 0.51);
+  }
+  ctx.stroke();
+
   if (bld.type === 'car_dealership') {
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
@@ -2183,14 +3126,17 @@ function thisRenderMultiFloorCommercialWall(
   const wallLen = Math.max(1, w.length);
   const numBays = Math.max(3, Math.floor(wallLen / 20));
 
-  // Brand fascia band separating floor 1 and upper mall floors
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.36)';
+  ctx.beginPath();
+  addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0.76 / floors, 0.84 / floors);
+  ctx.fill();
+
   ctx.fillStyle = theme.fasciaColor;
   ctx.beginPath();
   addWallQuad(ctx, w.b0x, w.b0y, w.b1x, w.b1y, w.r0x, w.r0y, w.r1x, w.r1y, 0, 1, 0.82 / floors, 1.06 / floors);
   ctx.fill();
 
-  // Floor separation seams
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.38)';
   ctx.lineWidth = 0.9;
   ctx.beginPath();
   for (let f = 1; f < floors; f++) {
@@ -2199,8 +3145,8 @@ function thisRenderMultiFloorCommercialWall(
   }
   ctx.stroke();
 
-  // Dark window openings on every floor
-  ctx.fillStyle = '#0f172a';
+  // Deep window openings
+  ctx.fillStyle = '#090d16';
   ctx.beginPath();
   for (let f = 0; f < floors; f++) {
     const t0 = (f + 0.16) / floors;
@@ -2215,7 +3161,6 @@ function thisRenderMultiFloorCommercialWall(
   }
   ctx.fill();
 
-  // Lit storefront + mall upper glass
   ctx.fillStyle = nightAlpha > 0.18 ? theme.litTint : theme.glassColor;
   ctx.beginPath();
   if (nightAlpha > 0.18) {
@@ -2348,33 +3293,76 @@ export function renderBuilding3DBalconies(
       continue;
     }
 
-    // Visible wall: stack 3D balconies cleanly from 2nd floor upward
     const maxFloor = bal.floorsCount ? Math.min(floors - 1, bal.floorsCount) : floors - 1;
     const startFloor = floors >= 2 ? 1 : 0;
     for (let f = startFloor; f <= maxFloor; f++) {
-      const tBot = (f + 0.05) / floors;
+      const tBot = (f + 0.04) / floors;
+      const tSlab = tBot + 0.16 / floors;
       const tTop = (f + 0.68) / floors;
       if (bal.isGlazed) {
         drawProjectedBox3D(
-          ctx, r.x, r.y, r.w, r.h, proj, tBot, tTop,
-          'rgba(56, 189, 248, 0.65)',
+          ctx,
+          r.x,
+          r.y,
+          r.w,
+          r.h,
+          proj,
+          tBot,
+          tSlab,
+          '#475569',
+          '#94a3b8',
+          '#1e293b'
+        );
+        drawProjectedBox3D(
+          ctx,
+          r.x,
+          r.y,
+          r.w,
+          r.h,
+          proj,
+          tSlab,
+          tTop,
+          'rgba(56, 189, 248, 0.58)',
           '#cbd5e1',
           '#f8fafc'
         );
       } else {
+        // Cantilevered concrete slab base
         drawProjectedBox3D(
-          ctx, r.x, r.y, r.w, r.h, proj, tBot, tBot + 0.22 / floors,
-          '#64748b',
+          ctx,
+          r.x,
+          r.y,
+          r.w,
+          r.h,
+          proj,
+          tBot,
+          tSlab,
+          '#475569',
           '#cbd5e1',
           '#1e293b'
         );
-        // Thin iron railing top bar
+        // Wrought-iron railing top bar & vertical balusters
         const sTop = 1 + proj.k * tTop;
+        const sSlab = 1 + proj.k * tSlab;
         const xT = proj.vx + (r.x - proj.vx) * sTop;
         const yT = proj.vy + (r.y - proj.vy) * sTop;
+        const xB = proj.vx + (r.x - proj.vx) * sSlab;
+        const yB = proj.vy + (r.y - proj.vy) * sSlab;
         ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 0.9;
+        ctx.lineWidth = 1.0;
         ctx.strokeRect(xT, yT, r.w * sTop, r.h * sTop);
+        if (!performanceConfig.lowQualityRendering) {
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.68)';
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          for (let rx = 0.2; rx <= 0.81; rx += 0.2) {
+            ctx.moveTo(xB + r.w * sSlab * rx, yB + r.h * sSlab);
+            ctx.lineTo(xT + r.w * sTop * rx, yT + r.h * sTop);
+            ctx.moveTo(xB + r.w * sSlab * rx, yB);
+            ctx.lineTo(xT + r.w * sTop * rx, yT);
+          }
+          ctx.stroke();
+        }
       }
     }
   }
@@ -2394,7 +3382,10 @@ export function renderBuilding3DFireEscapes(
     const onVisibleWall = isSideVisible(fe.side, proj);
     if (onVisibleWall !== visibleWallsOnly) continue;
 
-    let fex = 0, fey = 0, few = 0, feh = 0;
+    let fex = 0,
+      fey = 0,
+      few = 0,
+      feh = 0;
     if (fe.side === 'north') {
       fex = bld.x + bld.width * fe.offset - fe.length / 2;
       fey = bld.y - fe.depth;
@@ -2418,7 +3409,19 @@ export function renderBuilding3DFireEscapes(
     }
 
     if (!onVisibleWall) {
-      drawProjectedBox3D(ctx, fex, fey, few, feh, proj, Math.max(0, (floors - 1) / floors), 0.96, '#1e293b', '#334155', '#64748b');
+      drawProjectedBox3D(
+        ctx,
+        fex,
+        fey,
+        few,
+        feh,
+        proj,
+        Math.max(0, (floors - 1) / floors),
+        0.96,
+        '#1e293b',
+        '#334155',
+        '#64748b'
+      );
       continue;
     }
 
@@ -2433,7 +3436,7 @@ export function renderBuilding3DFireEscapes(
     ctx.lineTo(proj.vx + (fex + few - proj.vx) * sTop, proj.vy + (fey + feh - proj.vy) * sTop);
     ctx.stroke();
 
-    // Landings per floor
+    // Diagonal zig-zag stair flights & grated steel landings per floor
     for (let f = 1; f < floors; f++) {
       const t = (f + 0.05) / floors;
       const s = 1 + proj.k * t;
@@ -2444,6 +3447,18 @@ export function renderBuilding3DFireEscapes(
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 0.8;
       ctx.strokeRect(lx, ly, few * s, feh * s);
+
+      if (f + 1 < floors) {
+        const sNext = 1 + proj.k * ((f + 1.05) / floors);
+        const nx = proj.vx + (fex - proj.vx) * sNext;
+        const ny = proj.vy + (fey - proj.vy) * sNext;
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(lx + (f % 2 === 0 ? 0 : few * s), ly + feh * s * 0.5);
+        ctx.lineTo(nx + (f % 2 === 0 ? few * sNext : 0), ny + feh * sNext * 0.5);
+        ctx.stroke();
+      }
     }
   }
 }
@@ -2455,7 +3470,8 @@ export function renderBuilding3DEntranceCanopies(
   player: Player | undefined,
   visibleWallsOnly: boolean
 ): void {
-  const isCommercial = bld.shopBrand !== undefined || bld.type === 'commercial' || bld.type === 'shop' || bld.type === 'shopping_mall';
+  const isCommercial =
+    bld.shopBrand !== undefined || bld.type === 'commercial' || bld.type === 'shop' || bld.type === 'shopping_mall';
   const entranceList: { side: 'north' | 'south' | 'east' | 'west'; offsetRatio: number; number?: number }[] = [];
   if (bld.entrances && bld.entrances.length > 0) {
     entranceList.push(...bld.entrances);
@@ -2464,7 +3480,6 @@ export function renderBuilding3DEntranceCanopies(
   }
   if (entranceList.length === 0) return;
 
-  // Canopies sit above 1st-floor doorway, never floating up on the 16th floor
   const zCanopy = Math.min(proj.heightPx * 0.72, 23);
   const tCanopy = proj.heightPx > 0 ? zCanopy / proj.heightPx : 0.72;
   const sCanopy = 1 + proj.k * tCanopy;
@@ -2479,7 +3494,10 @@ export function renderBuilding3DEntranceCanopies(
     const onVisibleWall = isSideVisible(ent.side, proj);
     if (onVisibleWall !== visibleWallsOnly) continue;
 
-    let ex = 0, ey = 0, ew = 0, eh = 0;
+    let ex = 0,
+      ey = 0,
+      ew = 0,
+      eh = 0;
     const canopyDepth = isCommercial ? 18 : 14;
     const canopyWidth = isCommercial ? 44 : 28;
     const ratio = ent.offsetRatio ?? 0.5;
@@ -2506,10 +3524,8 @@ export function renderBuilding3DEntranceCanopies(
       eh = canopyWidth;
     }
 
-    const isPlayerUnder = player && (
-      player.x >= ex - 4 && player.x <= ex + ew + 4 &&
-      player.y >= ey - 4 && player.y <= ey + eh + 4
-    );
+    const isPlayerUnder =
+      player && player.x >= ex - 4 && player.x <= ex + ew + 4 && player.y >= ey - 4 && player.y <= ey + eh + 4;
 
     if (isCommercial) {
       let marqueeColor = bld.accentColor || '#f97316';
@@ -2528,6 +3544,9 @@ export function renderBuilding3DEntranceCanopies(
       else if (bld.type === 'car_dealership') { marqueeColor = '#0f172a'; marqueeBorder = '#38bdf8'; }
 
       ctx.globalAlpha = isPlayerUnder ? 0.25 : 1.0;
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
+      ctx.fillRect(ex + 1.5, ey + 2.5, ew, eh);
+
       ctx.fillStyle = marqueeColor;
       ctx.fillRect(ex, ey, ew, eh);
       ctx.strokeStyle = marqueeBorder;
@@ -2539,19 +3558,20 @@ export function renderBuilding3DEntranceCanopies(
       ctx.beginPath();
       if (ent.side === 'north' || ent.side === 'south') {
         for (let sx = ex + 4; sx < ex + ew; sx += 6) {
-          ctx.moveTo(sx, ey); ctx.lineTo(sx, ey + eh);
+          ctx.moveTo(sx, ey);
+          ctx.lineTo(sx, ey + eh);
         }
       } else {
         for (let sy = ey + 4; sy < ey + eh; sy += 6) {
-          ctx.moveTo(ex, sy); ctx.lineTo(ex + ew, sy);
+          ctx.moveTo(ex, sy);
+          ctx.lineTo(ex + ew, sy);
         }
       }
       ctx.stroke();
 
-      // Pharmacy mounted illuminated green cross bracket
       if (bld.shopBrand === 'pharmacy_36_6') {
-        const cx = ex + (ent.side === 'east' ? ew + 6 : (ent.side === 'west' ? -12 : ew + 4));
-        const cy = ey + (ent.side === 'north' ? -4 : (ent.side === 'south' ? eh + 4 : eh / 2 - 6));
+        const cx = ex + (ent.side === 'east' ? ew + 6 : ent.side === 'west' ? -12 : ew + 4);
+        const cy = ey + (ent.side === 'north' ? -4 : ent.side === 'south' ? eh + 4 : eh / 2 - 6);
         ctx.strokeStyle = '#334155';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
@@ -2567,11 +3587,16 @@ export function renderBuilding3DEntranceCanopies(
       }
     } else {
       ctx.globalAlpha = isPlayerUnder ? 0.25 : 1.0;
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
+      ctx.fillRect(ex + 1.5, ey + 2.5, ew, eh);
       ctx.fillStyle = '#475569';
       ctx.fillRect(ex, ey, ew, eh);
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 1.1;
       ctx.strokeRect(ex, ey, ew, eh);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(ex + 1.5, ey + 1.5, ew - 3, eh - 3);
     }
   }
   ctx.restore();

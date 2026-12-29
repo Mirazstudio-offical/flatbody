@@ -2,6 +2,16 @@
 import { Building, GameWorld, Player } from './types';
 import { performanceConfig } from './performanceConfig';
 import { getCurrentSunShadowState } from './shadowSystem';
+import { Building3DProjection } from './building3d';
+import { fillRoofMaterialRect } from './buildingMaterials';
+import {
+  RoofRenderer,
+  drawExtrudedCylinderBand,
+  drawExtrudedRoofBox,
+  projX,
+  projY,
+  roofRelScale,
+} from './roofRenderer';
 
 /**
  * High-fidelity volumetric renderer for old garage cooperatives (ГСК):
@@ -724,8 +734,9 @@ export class GarageCooperativeRenderer {
     ctx: CanvasRenderingContext2D,
     bld: Building,
     nightAlpha: number = 0,
-    player?: Player,
-    world?: GameWorld
+    _player?: Player,
+    _world?: GameWorld,
+    proj?: Building3DProjection
   ) {
     if (bld.type === 'garage_ramp' || bld.garageSubtype === 'ramp') return; // Ramps are open structures
 
@@ -738,40 +749,82 @@ export class GarageCooperativeRenderer {
     const rw = bld.width;
     const rh = bld.height;
     const side = bld.entranceSide || 'south';
+    const sun = getCurrentSunShadowState();
 
-    // 1. OVERHANGING VISOR LINTEL (Бетонный козырек над воротами)
-    // Projects 3px over the door side, casting shadow
-    ctx.save();
-    ctx.fillStyle = '#475569';
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1;
-
+    // 1. OVERHANGING VISOR LINTEL (Concrete awning over garage gate)
     if (side === 'south') {
-      ctx.fillRect(rx - 1, ry + rh, rw + 2, 3.5);
-      ctx.strokeRect(rx - 1, ry + rh, rw + 2, 3.5);
-      // Shadow of visor onto door apron
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-      ctx.fillRect(rx, ry + rh + 3.5, rw, 2);
+      drawExtrudedRoofBox(
+        ctx,
+        proj,
+        rx - 1,
+        ry + rh,
+        rw + 2,
+        3.5,
+        -2,
+        1,
+        {
+          top: '#64748b',
+          north: '#475569',
+          south: '#334155',
+          west: '#475569',
+          east: '#3b485c',
+          stroke: '#1e293b',
+        }
+      );
     } else if (side === 'north') {
-      ctx.fillRect(rx - 1, ry - 3.5, rw + 2, 3.5);
-      ctx.strokeRect(rx - 1, ry - 3.5, rw + 2, 3.5);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-      ctx.fillRect(rx, ry - 5.5, rw, 2);
+      drawExtrudedRoofBox(
+        ctx,
+        proj,
+        rx - 1,
+        ry - 3.5,
+        rw + 2,
+        3.5,
+        -2,
+        1,
+        {
+          top: '#64748b',
+          north: '#334155',
+          south: '#475569',
+          west: '#475569',
+          east: '#3b485c',
+          stroke: '#1e293b',
+        }
+      );
     }
-    ctx.restore();
 
-    // 2. MAIN ROOF BODY: HEAVY WEATHERED BITUMEN RUBEROID (Наплавляемая кровля)
-    ctx.fillStyle = bld.roofColor || '#1c1917'; // Deep dark asphalt/charcoal bitumen
+    // 2. MAIN ROOF BODY: BITUMEN RUBEROID OR CORRUGATED STEEL
+    ctx.fillStyle = bld.roofColor || '#1c1917';
     ctx.fillRect(rx, ry, rw, rh);
+    fillRoofMaterialRect(
+      ctx,
+      isSubstation || isWorkshop ? 'roof_metal_corrugated' : 'roof_bitumen',
+      rx,
+      ry,
+      rw,
+      rh,
+      0.78
+    );
 
-    // Weathered Parapet / Concrete coping frame
-    ctx.strokeStyle = bld.accentColor || '#3f3f46';
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
+    const parapetW = Math.min(3.5, Math.max(2, Math.min(rw, rh) * 0.05));
+    const parapetZ = 3.2;
+    RoofRenderer.renderExtrudedParapetFrame(
+      ctx,
+      proj,
+      rx,
+      ry,
+      rw,
+      rh,
+      parapetW,
+      parapetZ,
+      sun,
+      [52, 58, 68],
+      [78, 86, 98],
+      'inner'
+    );
 
-    // Longitudinal roll bitumen overlap seams (полосы наплавки рубероида)
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.lineWidth = 1.2;
+    // Longitudinal roll bitumen overlap seams
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.52)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     const seamStep = 12;
     for (let sy = ry + seamStep; sy < ry + rh - 4; sy += seamStep) {
@@ -780,79 +833,55 @@ export class GarageCooperativeRenderer {
     }
     ctx.stroke();
 
-    // Glossy black bitumen melting streaks & gravel sprinkle
+    // Melted bitumen tar streaks & repair patches
     ctx.fillStyle = '#09090b';
     for (let bx = rx + 8; bx < rx + rw - 6; bx += 18) {
       const by = ry + ((bx * 7) % Math.max(1, rh - 12)) + 4;
       ctx.fillRect(bx, by, 6, 2.5);
     }
 
-    // Tar repair patches (заплатки из битума)
     const safeRoofId = bld.id || 'bld';
     if (safeRoofId.charCodeAt(safeRoofId.length - 1) % 3 === 0) {
       ctx.fillStyle = '#0c0a09';
       ctx.fillRect(rx + rw * 0.4, ry + rh * 0.3, 10, 7);
-      ctx.strokeStyle = '#1c1917';
+      ctx.strokeStyle = '#27272a';
       ctx.lineWidth = 0.8;
       ctx.strokeRect(rx + rw * 0.4, ry + rh * 0.3, 10, 7);
     }
 
-    // 3. GALVANIZED VENTILATION MUSHROOM PIPE (Вентиляционный дефлектор)
-    // Most garages have a round metal ventilation pipe on the back roof
+    // 3. 2.5D EXTRUDED GALVANIZED VENTILATION MUSHROOM DEFLECTOR
     const ventX = rx + (side === 'north' ? rw * 0.75 : rw * 0.25);
     const ventY = ry + (side === 'north' ? rh * 0.75 : rh * 0.25);
+    drawExtrudedCylinderBand(ctx, proj, ventX, ventY, 2.4, 2.1, 0, 5.2, '#475569', '#94a3b8');
+    drawExtrudedCylinderBand(ctx, proj, ventX, ventY, 3.6, 0.8, 5.2, 7.2, '#64748b', '#cbd5e1');
 
-    // Pipe shadow driven by solar direction
-    const sun = getCurrentSunShadowState();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    ctx.beginPath();
-    ctx.arc(ventX + sun.castX * 2.2, ventY + sun.castY * 2.2, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Galvanized pipe body
-    ctx.fillStyle = '#94a3b8';
-    ctx.beginPath();
-    ctx.arc(ventX, ventY, 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    // Center conical cap
-    ctx.fillStyle = '#cbd5e1';
-    ctx.beginPath();
-    ctx.arc(ventX, ventY, 1.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 4. STOVE CHIMNEY & CURLING WOODSMOKE ON WORKSHOPS & SELECT GARAGES
-    const hasStove = isWorkshop || isGatehouse || (safeRoofId.charCodeAt(safeRoofId.length - 1) % 6 === 0);
+    // 4. 2.5D STOVE CHIMNEY & CURLING WOODSMOKE
+    const hasStove = isWorkshop || isGatehouse || safeRoofId.charCodeAt(safeRoofId.length - 1) % 6 === 0;
     if (hasStove) {
       const chimX = rx + (isGatehouse ? rw - 6 : rw * 0.75);
       const chimY = ry + (isGatehouse ? 6 : rh * 0.3);
 
-      // Chimney base shadow driven by solar direction
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
-      ctx.fillRect(chimX + sun.castX * 3.0, chimY + sun.castY * 3.0, 4.5, 4.5);
+      drawExtrudedCylinderBand(ctx, proj, chimX + 2.2, chimY + 2.2, 2.3, 2.1, 0, 11.5, '#1e293b', '#334155');
+      const crown = drawExtrudedCylinderBand(
+        ctx,
+        proj,
+        chimX + 2.2,
+        chimY + 2.2,
+        3.5,
+        0.9,
+        12.2,
+        14.2,
+        '#475569',
+        '#94a3b8'
+      );
 
-      // Metal stove pipe with 90-degree elbow
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(chimX, chimY, 4.5, 4.5);
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 0.8;
-      ctx.strokeRect(chimX, chimY, 4.5, 4.5);
-
-      // Rain flue cap
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(chimX - 1, chimY - 1, 6.5, 2);
-
-      // Gentle animated curling woodsmoke drifting northeast
       const now = Date.now();
       const smokeTime = now / 1400;
       for (let p = 0; p < 3; p++) {
         const pTime = (smokeTime + p * 1.5) % 4.5;
         const progress = pTime / 4.5;
-        const driftX = chimX + 2 + progress * 24 + Math.sin(smokeTime + p) * 3;
-        const driftY = chimY - progress * 22;
+        const driftX = crown.tx + progress * 24 + Math.sin(smokeTime + p) * 3;
+        const driftY = crown.ty - progress * 22;
         const size = 2.5 + progress * 7;
         const alpha = (1 - progress) * 0.22 * Math.max(0.15, 1 - nightAlpha * 0.7);
 
@@ -863,34 +892,64 @@ export class GarageCooperativeRenderer {
       }
     }
 
-    // 5. WORKSHOP SIGNBOARD ON ROOF OR UPPER FACADE
+    // Outer parapet coping rim
+    RoofRenderer.renderExtrudedParapetFrame(
+      ctx,
+      proj,
+      rx,
+      ry,
+      rw,
+      rh,
+      parapetW,
+      parapetZ,
+      sun,
+      [52, 58, 68],
+      [78, 86, 98],
+      'outer'
+    );
+
+    // 5. WORKSHOP SIGNBOARD
     if (bld.garageSign && rw > 30) {
       const signW = Math.min(rw - 6, 80);
       const signH = 10;
       const signX = rx + (rw - signW) / 2;
       const signY = side === 'south' ? ry + rh - signH - 2 : ry + 2;
-
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(signX, signY, signW, signH);
-      ctx.strokeStyle = '#f59e0b'; // Gold border
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(signX, signY, signW, signH);
+      const sb = drawExtrudedRoofBox(
+        ctx,
+        proj,
+        signX,
+        signY,
+        signW,
+        signH,
+        parapetZ,
+        parapetZ + 2.5,
+        {
+          top: '#0f172a',
+          north: '#020617',
+          south: '#1e293b',
+          west: '#0f172a',
+          east: '#1e293b',
+          stroke: '#f59e0b',
+        }
+      );
 
       ctx.fillStyle = '#fbbf24';
       ctx.font = 'bold 6.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(bld.garageSign, signX + signW / 2, signY + signH / 2);
+      ctx.fillText(bld.garageSign, sb.tx0 + sb.tw * 0.5, sb.ty0 + sb.th * 0.5);
     }
 
-    // 6. STENCILED GARAGE NUMBER (№ 14, № 28, etc.)
+    // 6. STENCILED GARAGE NUMBER
     if (bld.garageNumber) {
-      const numY = side === 'south' ? ry + rh - 4 : ry + 6;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+      const sNum = roofRelScale(proj, parapetZ + 0.4);
+      const numX = projX(proj, rx + rw / 2, sNum);
+      const numY = projY(proj, side === 'south' ? ry + rh - 4 : ry + 6, sNum);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
       ctx.font = 'bold 6px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(bld.garageNumber, rx + rw / 2, numY);
+      ctx.fillText(bld.garageNumber, numX, numY);
     }
   }
 
