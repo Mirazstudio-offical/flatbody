@@ -8,7 +8,7 @@
  *
  * Execution: npx tsx scripts/transmission_stand.ts [scenario ...]
  *   scenarios: accel, shiftgrind, stop, top, heavy, shiftpause, overrev, clutch, creep,
- *     selector, range, hill, hillhold, parking, cornering, trailer, enginebrake, pulse, hydro, wall, atf, lever, handover, all (default)
+ *     selector, range, hill, hillhold, parking, cornering, trailer, enginebrake, coastturn, pulse, hydro, wall, atf, lever, handover, all (default)
  *   --check: run everything and exit with code 1 if the output differs from the golden file
  *   --update: rewrite the golden file after an intentional change
  *   trace <transmissionId> [seconds] [startKmh] [brake]: per-row dump for debugging the stand
@@ -948,6 +948,32 @@ function scenarioEngineBrake(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Scenario: neutral with the wheel held over. Tyre scrub must stop the car: nothing drives it.
+// ---------------------------------------------------------------------------
+function scenarioCoastTurn(): void {
+  console.log('\n=== coastturn: neutral, left held, no pedals, 20 s ===');
+  console.log('car           | entry km/h | km/h after 2/5/10/20 s');
+  for (const type of ['sedan', 'suv', 'hatch_hot', 'pickup', 'sedan_classic', 'moto_sport'] as CarType[]) {
+    for (const entry of [20, 60]) {
+      const world = createMockWorld();
+      world.roads = world.roads.map((r) => ({ ...r, width: 20000 }));
+      const veh = spawn(world, 'trn_mt5_city', entry, type);
+      veh.engineState!.currentGear = 0;
+      const input = emptyInput();
+      input.left = true;
+      const kmh: string[] = [];
+      for (let f = 1; f <= 1200; f++) {
+        step(world, veh, input);
+        if (f === 120 || f === 300 || f === 600 || f === 1200) {
+          kmh.push(fmt(Math.hypot(veh.vx ?? 0, veh.vy ?? 0) * PX_S_TO_SPEED_KMH));
+        }
+      }
+      console.log(`${type.padEnd(13)} | ${String(entry).padStart(10)} | ${kmh.join('/').padStart(22)}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Scenario: the game has no analog throttle, so "part throttle" is a tapped key.
 // ---------------------------------------------------------------------------
 function scenarioPulse(): void {
@@ -1136,6 +1162,7 @@ const SCENARIOS: Record<string, () => void> = {
   hill: scenarioHill,
   trailer: scenarioTrailer,
   enginebrake: scenarioEngineBrake,
+  coastturn: scenarioCoastTurn,
   pulse: scenarioPulse,
   hydro: scenarioHydro,
   range: scenarioRange,
