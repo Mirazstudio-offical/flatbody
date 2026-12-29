@@ -484,7 +484,9 @@ export default function App() {
   const [playerHeadlightMode, setPlayerHeadlightMode] = useState<HeadlightMode>('off');
   const turnSignalHoldTimerRef = useRef<number | null>(null);
   const turnSignalHeldSideRef = useRef<'left' | 'right' | null>(null);
-  const [fps, setFps] = useState<number>(60);
+  // FPS живёт в ref: его читает только значок PerfBadge, перерисовывать из-за него весь App незачем
+  const fpsRef = useRef<number>(60);
+  const [, setUiPulse] = useState(0);
   const [streetName, setStreetName] = useState<string>('Grand Boulevard');
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
@@ -4282,8 +4284,14 @@ export default function App() {
     }
   }, [onlineStatus]);
 
+  const readPerfBadge = useCallback(() => ({
+    fps: fpsRef.current,
+    pingMs: onlineManager.status === 'connected' && !onlineManager.isHost ? onlineManager.hostPingMs : undefined
+  }), []);
+
   const worldRef = useRef<GameWorld | null>(null);
-  const playerRef = useRef<Player>({
+  // Ленивая инициализация: аргумент useRef вычисляется при каждой перерисовке, а тут создаётся весь стартовый инвентарь
+  const [initialPlayer] = useState<Player>(() => ({
     x: 4400,
     y: 2800,
     vx: 0,
@@ -4320,7 +4328,8 @@ export default function App() {
     inventory: createDefaultPlayerInventory(),
     maxInventorySlots: 18,
     notifications: []
-  });
+  }));
+  const playerRef = useRef<Player>(initialPlayer);
 
   const cameraRef = useRef<Camera>({
     x: 4400,
@@ -4379,7 +4388,6 @@ export default function App() {
   const hudUpdateTimerRef = useRef<number>(0);
   const perfUiTimerRef = useRef<number>(0);
   const telemetryTimerRef = useRef<number>(0);
-  const lastFpsUiRef = useRef<number>(60);
   const lastTimeMinuteRef = useRef<number>(-1);
   const lastWeatherTransStepRef = useRef<number>(-1);
   const lastStreetPosRef = useRef<{ x: number; y: number }>({ x: -99999, y: -99999 });
@@ -5852,10 +5860,10 @@ export default function App() {
       }
       if (fpsTimer >= 0.75) {
         const nextFps = Math.round(frameCount / fpsTimer);
-        if (nextFps !== lastFpsUiRef.current) {
-          lastFpsUiRef.current = nextFps;
-          setFps(nextFps);
-        }
+        fpsRef.current = nextFps;
+        // Значительная часть разметки читает игрока и мир прямо из ref и обновляется только вместе с App.
+        // Раньше этот пульс случайно давал счётчик FPS; без него панели застывали бы до следующего события.
+        setUiPulse((n) => (n + 1) % 1000000);
         frameCount = 0;
         fpsTimer = 0;
       }
@@ -6863,8 +6871,11 @@ export default function App() {
             world.gpsPath = null;
           }
 
-          setTrafficCount(world.vehicles.length);
-          setPedCount(world.pedestrians.length);
+          // Значения нигде не читаются: это только повод перерисовать счётчики в открытом радиальном меню
+          if (mHud.isRadialMenuOpen) {
+            setTrafficCount(world.vehicles.length);
+            setPedCount(world.pedestrians.length);
+          }
 
           if (isTimeAutoCyclingRef.current) {
             const curMinute = Math.floor(timeHourRef.current * 60);
@@ -7700,7 +7711,7 @@ export default function App() {
 
         // Calculate final performance stats
         const totalFrameMs = performance.now() - frameStart;
-        const computedFps = lastFpsUiRef.current;
+        const computedFps = fpsRef.current;
 
         performanceStatsRef.current = {
           fps: computedFps,
@@ -10006,10 +10017,7 @@ export default function App() {
           </button>
         </div>
         {settings.showPerfBadge && (
-          <PerfBadge
-            fps={fps}
-            pingMs={onlineManager.status === 'connected' && !onlineManager.isHost ? onlineManager.hostPingMs : undefined}
-          />
+          <PerfBadge read={readPerfBadge} />
         )}
       </div>
       )}
@@ -11904,7 +11912,7 @@ export default function App() {
           currentSnapshot={{
             timestamp: new Date().toLocaleTimeString(),
             timeMs: Date.now(),
-            fps: fps,
+            fps: fpsRef.current,
             playerPos: {
               x: Math.round(playerRef.current?.x || 0),
               y: Math.round(playerRef.current?.y || 0),

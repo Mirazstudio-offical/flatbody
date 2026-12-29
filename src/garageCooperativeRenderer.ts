@@ -21,6 +21,11 @@ export class GarageCooperativeRenderer {
   private static _garageLightBuildings: Building[] = [];
   private static _garageGlowBuildings: Building[] = [];
   private static _powerPoles: any[] = [];
+  /** Grows on every cache rebuild, so prepared ground layers know they are stale */
+  private static _cacheVersion = 0;
+  private static _groundLayers = new Map<string, { canvas: HTMLCanvasElement; scale: number; version: number }>();
+  private static readonly GROUND_PAD = 32;
+  private static readonly GROUND_MAX_SCALE = 3;
   private static _wireSpans: [GameWorld['props'][number], GameWorld['props'][number]][] = [];
 
   private static ensureCache(world: GameWorld) {
@@ -29,6 +34,7 @@ export class GarageCooperativeRenderer {
     if (this._cacheWorld === world && this._cacheBldLen === bLen && this._cachePropLen === pLen) {
       return;
     }
+    this._cacheVersion++;
     this._cacheWorld = world;
     this._cacheBldLen = bLen;
     this._cachePropLen = pLen;
@@ -104,9 +110,58 @@ export class GarageCooperativeRenderer {
       { id: 'gsk_signal', x1: 865, y1: 870, x2: 1535, y2: 1545, name: 'GSK Signal' }
     ];
 
-    for (const zone of zones) {
-      if (zone.x2 < minX || zone.x1 > maxX || zone.y2 < minY || zone.y1 > maxY) continue;
+    const transform = ctx.getTransform();
+    const scale = Math.hypot(transform.a, transform.b);
+    const pad = this.GROUND_PAD;
 
+    for (const zone of zones) {
+      if (zone.x2 + pad < minX || zone.x1 - pad > maxX || zone.y2 + pad < minY || zone.y1 - pad > maxY) {
+        this.dropGroundLayer(zone.id);
+        continue;
+      }
+      // Closer than the layer can hold sharply: paint straight to the screen, as before
+      if (scale > this.GROUND_MAX_SCALE) {
+        this.paintGroundZone(ctx, zone, garageBuildings);
+        continue;
+      }
+
+      const width = zone.x2 - zone.x1 + pad * 2;
+      const height = zone.y2 - zone.y1 + pad * 2;
+      let layer = this._groundLayers.get(zone.id);
+      // Repainted only when the camera gets closer than the layer's detail or much farther from it
+      if (!layer || layer.version !== this._cacheVersion || scale > layer.scale || scale < layer.scale - 0.75) {
+        const layerScale = Math.min(this.GROUND_MAX_SCALE, Math.ceil(scale * 2) / 2);
+        const canvas = layer?.canvas ?? document.createElement('canvas');
+        canvas.width = Math.ceil(width * layerScale);
+        canvas.height = Math.ceil(height * layerScale);
+        const layerCtx = canvas.getContext('2d')!;
+        layerCtx.setTransform(layerScale, 0, 0, layerScale, (pad - zone.x1) * layerScale, (pad - zone.y1) * layerScale);
+        this.paintGroundZone(layerCtx, zone, garageBuildings);
+        layer = { canvas, scale: layerScale, version: this._cacheVersion };
+        this._groundLayers.set(zone.id, layer);
+      }
+
+      const smoothing = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(layer.canvas, zone.x1 - pad, zone.y1 - pad, layer.canvas.width / layer.scale, layer.canvas.height / layer.scale);
+      ctx.imageSmoothingEnabled = smoothing;
+    }
+  }
+
+  private static dropGroundLayer(id: string) {
+    const layer = this._groundLayers.get(id);
+    if (!layer) return;
+    layer.canvas.width = 0;
+    layer.canvas.height = 0;
+    this._groundLayers.delete(id);
+  }
+
+  /** Everything here is static, which is why the result can be kept as a picture */
+  private static paintGroundZone(
+    ctx: CanvasRenderingContext2D,
+    zone: { id: string; x1: number; y1: number; x2: number; y2: number },
+    garageBuildings: Building[]
+  ) {
       ctx.save();
 
       // 1. NATURAL WEATHERED EARTH & DAMP LOAM BASE
@@ -226,8 +281,6 @@ export class GarageCooperativeRenderer {
         : [1013, 1393];
 
       for (const ay of alleyYList) {
-        if (ay + 25 < minY || ay - 25 > maxY) continue;
-
         // Left and right wheel tracks (offset ±15px from centerline)
         const trackOffsets = [-14, 14];
         for (const toff of trackOffsets) {
@@ -258,8 +311,6 @@ export class GarageCooperativeRenderer {
       ];
 
       for (const p of alleyPuddles) {
-        if (p.x + p.rx < minX || p.x - p.rx > maxX || p.y + p.ry < minY || p.y - p.ry > maxY) continue;
-
         // Murky water body
         ctx.save();
         ctx.translate(p.x, p.y);
@@ -303,7 +354,6 @@ export class GarageCooperativeRenderer {
       // For each garage building, render black saturated oil drip pools where cars idle
       for (const b of garageBuildings) {
         if (b.x + b.width < zone.x1 || b.x > zone.x2 || b.y + b.height < zone.y1 || b.y > zone.y2) continue;
-        if (b.x + b.width < minX || b.x > maxX || b.y + b.height < minY || b.y > maxY) continue;
 
         const doorSide = b.entranceSide || 'south';
         const doorCenterX = b.x + b.width / 2;
@@ -351,7 +401,6 @@ export class GarageCooperativeRenderer {
       }
 
       ctx.restore();
-    }
   }
 
   /**

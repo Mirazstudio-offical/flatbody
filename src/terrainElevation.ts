@@ -513,6 +513,9 @@ function getMacroTerrainElevation(x: number, y: number): number {
   for (const hill of LANDMARK_HILLS) {
     const dx = x - hill.x;
     const dy = y - hill.y;
+    // Дальше большей полуоси холм не действует при любом повороте: не считаем cos/sin впустую
+    const reach = hill.radiusX > hill.radiusY ? hill.radiusX : hill.radiusY;
+    if (dx >= reach || dx <= -reach || dy >= reach || dy <= -reach) continue;
 
     let rx = dx;
     let ry = dy;
