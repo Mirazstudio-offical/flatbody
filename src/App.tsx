@@ -486,6 +486,7 @@ export default function App() {
   const turnSignalHeldSideRef = useRef<'left' | 'right' | null>(null);
   // FPS живёт в ref: его читает только значок PerfBadge, перерисовывать из-за него весь App незачем
   const fpsRef = useRef<number>(60);
+  const [, setUiPulse] = useState(0);
   const [streetName, setStreetName] = useState<string>('Grand Boulevard');
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
@@ -5860,6 +5861,9 @@ export default function App() {
       if (fpsTimer >= 0.75) {
         const nextFps = Math.round(frameCount / fpsTimer);
         fpsRef.current = nextFps;
+        // Значительная часть разметки читает игрока и мир прямо из ref и обновляется только вместе с App.
+        // Раньше этот пульс случайно давал счётчик FPS; без него панели застывали бы до следующего события.
+        setUiPulse((n) => (n + 1) % 1000000);
         frameCount = 0;
         fpsTimer = 0;
       }
