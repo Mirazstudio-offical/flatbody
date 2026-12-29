@@ -9,7 +9,7 @@ import { SteeringWheelModel } from './SteeringWheelModel';
 import { ShiftKnobModel } from './ShiftKnobModel';
 import { getFireModeLabelRu } from '../weaponData';
 import { TOUCH_UI_AUTO, useTouchUiScale } from '../touchUiScale';
-import { HandbrakeIcon, HeadlightHighIcon, HeadlightLowIcon, HeadlightOffIcon } from './VehicleControlIcons';
+import { HandbrakeIcon, HeadlightHighIcon, HeadlightLowIcon, HeadlightOffIcon, PositionLightsIcon } from './VehicleControlIcons';
 import {
   cycleWeaponFireMode,
   getActiveHeldWeapon,
@@ -1931,10 +1931,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
               className={`w-11 h-11 rounded-xl flex items-center justify-center border transition-all active:scale-95 ${
                 headlightMode === 'high'
                   ? 'bg-sky-500/20 text-sky-300 border-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.3)]'
-                  : headlightMode === 'low'
+                  : headlightMode === 'low' || headlightMode === 'position'
                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400'
-                  : headlightMode === 'position'
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-400'
                   : 'bg-[rgba(34,36,42,0.72)] text-slate-400 border-white/15'
               }`}
               title="Фары: выкл / габариты / ближний / дальний"
@@ -1942,8 +1940,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             >
               {headlightMode === 'high' ? (
                 <HeadlightHighIcon className="w-6 h-6" />
-              ) : headlightMode === 'low' || headlightMode === 'position' ? (
+              ) : headlightMode === 'low' ? (
                 <HeadlightLowIcon className="w-6 h-6" />
+              ) : headlightMode === 'position' ? (
+                <PositionLightsIcon className="w-6 h-6" />
               ) : (
                 <HeadlightOffIcon className="w-6 h-6" />
               )}

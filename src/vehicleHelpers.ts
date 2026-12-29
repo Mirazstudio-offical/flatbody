@@ -1524,9 +1524,21 @@ function headlampKind(car: Vehicle): 'filament' | 'hid' | 'led' {
   return bulb === 'led_matrix' ? 'led' : bulb === 'hid_xenon' ? 'hid' : 'filament';
 }
 
-/** Daytime running lights: LEDs that come on with a running engine or with the side lights. */
+/** Daytime running lights became mandatory on new models in 2011; sealed-beam cars never had them. */
+const DRL_FIRST_YEAR = 2011;
+
+/** Running lights work on their own circuit: engine running, side lights and headlamps switched off. */
+export function isDaytimeRunningLightOn(car: Vehicle): boolean {
+  if (!car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn) return false;
+  if (isTrailerVehicle(car) || isRoadMachinery(car.type)) return false;
+  const cfg = MASTER_VEHICLE_CONFIGS[car.type];
+  return !!cfg && cfg.year >= DRL_FIRST_YEAR && cfg.headlightConfig?.bulbType !== 'vintage_sealed_beam';
+}
+
+/** Front LED strip: running lights on their own, or side lights when the driver switches them on. */
 export function isDrlLit(car: Vehicle): boolean {
-  const requested = !!(car.engineState?.engineRunning || car.positionLightsOn || car.headlightsOn);
+  const sideLights = !!(car.positionLightsOn || car.headlightsOn) && !isFuseBlown(car, 'position');
+  const requested = sideLights || isDaytimeRunningLightOn(car);
   return isAuxLampLit(car, 'drl', requested);
 }
 
