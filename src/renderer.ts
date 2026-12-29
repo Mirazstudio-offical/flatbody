@@ -11802,12 +11802,9 @@ export class GameRenderer {
     const gBufSnowTier = Math.round(Math.max(0, Math.min(1, gBufSnowCover)) * 4);
     const sunState = getCurrentSunShadowState();
     const treeNowSec = this.lastTreeWindNowSec || performance.now() * 0.001;
-    let hasFallbackTrees = false;
-    ctx.beginPath();
     for (let i = 0; i < vpTrees.length; i++) {
       const t = vpTrees[i];
       if ((t as any).isStump) continue;
-      const r = Math.max(8, t.radius || 16);
       const sway = t.isBroken ? { swayX: 0, swayY: 0 } : ForestSystem.getTreeWindSway(t, world, treeNowSec);
       const species = classifyTreeSpecies(t);
       const seed = Math.abs(Math.floor(t.x * 12.9898 + t.y * 78.233));
@@ -11815,17 +11812,8 @@ export class GameRenderer {
       const cached = this.treeSpriteCache.get(cacheKey);
       if (cached && cached.maskCanvas) {
         this.drawTreeSprite(ctx, cached.maskCanvas, cached.half, t, sway);
-      } else {
-        const tx = t.x + sway.swayX;
-        const ty = t.y + sway.swayY;
-        const tr = r * 1.05;
-        ctx.moveTo(tx + tr, ty);
-        ctx.arc(tx, ty, tr, 0, Math.PI * 2);
-        hasFallbackTrees = true;
       }
-    }
-    if (hasFallbackTrees) {
-      ctx.fill();
+      // No sprite in the cache: leave the tree out. A plain disc here shows up as a dark circle on night snow.
     }
 
     ctx.restore();
