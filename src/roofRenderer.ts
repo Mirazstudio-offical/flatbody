@@ -2,32 +2,266 @@
 import { Building, GameWorld, Player } from './types';
 import { performanceConfig } from './performanceConfig';
 import { getCityApartments } from './propertySystem';
-import { getCurrentSunShadowState } from './shadowSystem';
+import { getCurrentSunShadowState, SunShadowState } from './shadowSystem';
 import { getEffectiveWeatherWeights } from './weatherTransition';
+import {
+  BUILDING_3D_ELEVATION_GAIN,
+  BUILDING_3D_PIVOT_DIST,
+  Building3DProjection,
+} from './building3d';
+import { RoofMaterialId, fillRoofMaterialRect } from './buildingMaterials';
 
 /**
- * High-Fidelity First-Principles Simulation Roof Renderer:
- * - Authentic bituminous roll roofing (рубероид) with melted tar overlap seams and mineral slate grit
- * - Modern commercial polymeric TPO/PVC membranes with thermo-welded joints and non-slip service walkways
- * - Authentic rural izba gable roofs: sinusoidal corrugated slate (волновой шифер), standing seam metal (фальц), and wooden shakes
- * - Heavy industrial trapezoidal sheet metal (профнастил Н-75) with structural purlin fasteners and skylight lanterns
- * - Natural weathering: rainwater depression puddles, rust streaks from metal flashings, and shaded moss
- * - Architectural rooftop infrastructure: brick/concrete ventilation ducts, lift machine penthouses, fire hatches,
- *   internal drain scuppers, spinning HVAC chillers, solar arrays, helipads, and water towers.
+ * High-Fidelity Volumetric 2.5D Roof Renderer:
+ * - Procedural PBR micro-textures (bitumen ruberoid, PVC/TPO membrane, ballasted gravel,
+ *   corrugated asbestos slate, standing seam steel, trapezoidal N-75 metal, clay tile, wood shake)
+ * - True 2.5D extruded rooftop structures anchored to the building vanishing pivot (proj.vx, proj.vy)
+ * - Hollow extruded parapets with inner/outer faces and galvanized expansion-joint coping rims
+ * - Pitched gable roofs with raised ridges, sunlit/shaded slopes, end pediments, gutters, and extruded chimneys
+ * - Multi-section elevator penthouses, brick vent shafts, insulated ductwork, spinning HVAC chillers,
+ *   clerestory skylight monitors, stepped aviation smokestacks, tilted solar arrays, water towers, and radio masts
  */
 
-// Deterministic fast PRNG hash for texture coordinates (avoids frame-to-frame flicker)
-function roofNoise(x: number, y: number, seed: number = 0): number {
-  let h = (Math.imul(Math.floor(x) ^ 0x27d4eb2d, 0x165667b1) ^ Math.imul(Math.floor(y) ^ 0x85ebca6b, 0x9e3779b9) ^ seed) | 0;
+const plaqueLabelCache = new WeakMap<Building, string | null>();
+
+function hashCoord(x: number, y: number): number {
+  let h = ((Math.round(x) * 374761393) ^ (Math.round(y) * 668265263)) >>> 0;
+  h = ((h ^ (h >> 13)) * 1274126177) >>> 0;
+  return (h ^ (h >> 16)) >>> 0;
+}
+
+export function roofNoise(x: number, y: number, seed: number = 0): number {
+  let h =
+    (Math.imul(Math.floor(x) ^ 0x27d4eb2d, 0x165667b1) ^
+      Math.imul(Math.floor(y) ^ 0x85ebca6b, 0x9e3779b9) ^
+      seed) |
+    0;
   h = Math.imul(h ^ (h >>> 15), 0x7feb352d);
   h = Math.imul(h ^ (h >>> 13), 0x846ca68b);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+export function roofRelScale(proj: Building3DProjection | undefined, dz: number): number {
+  if (!proj || dz === 0) return 1;
+  const kTop = Math.min(
+    0.245,
+    Math.max(0, proj.k + (dz * BUILDING_3D_ELEVATION_GAIN) / BUILDING_3D_PIVOT_DIST)
+  );
+  return (1 + kTop) / proj.scale;
+}
+
+export function projX(proj: Building3DProjection | undefined, x: number, relScale: number): number {
+  return proj && relScale !== 1 ? proj.vx + (x - proj.vx) * relScale : x;
+}
+
+export function projY(proj: Building3DProjection | undefined, y: number, relScale: number): number {
+  return proj && relScale !== 1 ? proj.vy + (y - proj.vy) * relScale : y;
+}
+
+function drawQuad(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  x3: number,
+  y3: number,
+  fill: string,
+  stroke?: string,
+  lineWidth: number = 0.7
+): void {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.lineTo(x3, y3);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
+export interface ExtrudedBoxColors {
+  top: string;
+  north: string;
+  south: string;
+  west: string;
+  east: string;
+  stroke?: string;
+}
+
+export interface ExtrudedBoxResult {
+  tx0: number;
+  ty0: number;
+  tx1: number;
+  ty1: number;
+  tw: number;
+  th: number;
+  sTop: number;
+}
+
+export function drawExtrudedRoofBox(
+  ctx: CanvasRenderingContext2D,
+  proj: Building3DProjection | undefined,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  z0: number,
+  z1: number,
+  colors: ExtrudedBoxColors
+): ExtrudedBoxResult {
+  const s0 = roofRelScale(proj, z0);
+  const s1 = roofRelScale(proj, z1);
+
+  const bx0 = projX(proj, x, s0);
+  const by0 = projY(proj, y, s0);
+  const bx1 = projX(proj, x + w, s0);
+  const by1 = projY(proj, y + h, s0);
+
+  const tx0 = projX(proj, x, s1);
+  const ty0 = projY(proj, y, s1);
+  const tx1 = projX(proj, x + w, s1);
+  const ty1 = projY(proj, y + h, s1);
+
+  const stroke = colors.stroke ?? 'rgba(15, 23, 42, 0.55)';
+
+  if (z0 === 0) {
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.34)';
+    ctx.fillRect(bx0 - 1.2, by0 - 1.2, bx1 - bx0 + 2.4, by1 - by0 + 2.4);
+  }
+
+  const vx = proj ? proj.vx : x + w * 0.5;
+  const vy = proj ? proj.vy : y + h * 0.5;
+
+  if (proj && s1 > s0 + 0.0005) {
+    if (vy < y) {
+      drawQuad(ctx, bx0, by0, bx1, by0, tx1, ty0, tx0, ty0, colors.north, stroke, 0.65);
+    } else if (vy > y + h) {
+      drawQuad(ctx, bx0, by1, bx1, by1, tx1, ty1, tx0, ty1, colors.south, stroke, 0.65);
+    }
+    if (vx < x) {
+      drawQuad(ctx, bx0, by0, bx0, by1, tx0, ty1, tx0, ty0, colors.west, stroke, 0.65);
+    } else if (vx > x + w) {
+      drawQuad(ctx, bx1, by0, bx1, by1, tx1, ty1, tx1, ty0, colors.east, stroke, 0.65);
+    }
+  }
+
+  drawQuad(ctx, tx0, ty0, tx1, ty0, tx1, ty1, tx0, ty1, colors.top, stroke, 0.75);
+
+  return { tx0, ty0, tx1, ty1, tw: tx1 - tx0, th: ty1 - ty0, sTop: s1 };
+}
+
+export function drawExtrudedCylinderBand(
+  ctx: CanvasRenderingContext2D,
+  proj: Building3DProjection | undefined,
+  cx: number,
+  cy: number,
+  r0: number,
+  r1: number,
+  z0: number,
+  z1: number,
+  sideColor: string,
+  topColor: string,
+  stroke: string = 'rgba(15, 23, 42, 0.6)'
+): { tx: number; ty: number; tr: number } {
+  const s0 = roofRelScale(proj, z0);
+  const s1 = roofRelScale(proj, z1);
+
+  const bx = projX(proj, cx, s0);
+  const by = projY(proj, cy, s0);
+  const br = r0 * s0;
+
+  const tx = projX(proj, cx, s1);
+  const ty = projY(proj, cy, s1);
+  const tr = r1 * s1;
+
+  const dx = tx - bx;
+  const dy = ty - by;
+  const dist = Math.hypot(dx, dy);
+
+  if (dist > 0.25) {
+    const ux = -dy / dist;
+    const uy = dx / dist;
+    ctx.beginPath();
+    ctx.moveTo(bx + ux * br, by + uy * br);
+    ctx.lineTo(tx + ux * tr, ty + uy * tr);
+    ctx.lineTo(tx - ux * tr, ty - uy * tr);
+    ctx.lineTo(bx - ux * br, by - uy * br);
+    ctx.closePath();
+    ctx.fillStyle = sideColor;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 0.65;
+    ctx.stroke();
+  }
+
+  ctx.beginPath();
+  ctx.arc(bx, by, br, 0, Math.PI * 2);
+  ctx.fillStyle = sideColor;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(tx, ty, tr, 0, Math.PI * 2);
+  ctx.fillStyle = topColor;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 0.75;
+  ctx.stroke();
+
+  return { tx, ty, tr };
+}
+
+function sunSideShades(sun: SunShadowState): {
+  north: number;
+  south: number;
+  west: number;
+  east: number;
+} {
+  const sx = -sun.sunDirX;
+  const sy = -sun.sunDirY;
+  return {
+    north: Math.max(-0.22, Math.min(0.22, -sy * 0.22)),
+    south: Math.max(-0.22, Math.min(0.22, sy * 0.22)),
+    west: Math.max(-0.22, Math.min(0.22, -sx * 0.22)),
+    east: Math.max(-0.22, Math.min(0.22, sx * 0.22)),
+  };
+}
+
+function shadeRgb(r: number, g: number, b: number, deltaFrac: number): string {
+  const f = 1 + deltaFrac;
+  const nr = Math.max(0, Math.min(255, Math.round(r * f)));
+  const ng = Math.max(0, Math.min(255, Math.round(g * f)));
+  const nb = Math.max(0, Math.min(255, Math.round(b * f)));
+  return `rgb(${nr},${ng},${nb})`;
+}
+
+function boxColorsFromRgb(
+  r: number,
+  g: number,
+  b: number,
+  sun: SunShadowState,
+  topLift: number = 0.08,
+  stroke?: string
+): ExtrudedBoxColors {
+  const sh = sunSideShades(sun);
+  return {
+    top: shadeRgb(r, g, b, topLift),
+    north: shadeRgb(r, g, b, sh.north - 0.14),
+    south: shadeRgb(r, g, b, sh.south - 0.06),
+    west: shadeRgb(r, g, b, sh.west - 0.11),
+    east: shadeRgb(r, g, b, sh.east - 0.09),
+    stroke,
+  };
+}
+
 export class RoofRenderer {
-  /**
-   * Main entry point to render building roofs and canopies
-   */
   public static renderBuildingRoofs(
     ctx: CanvasRenderingContext2D,
     buildings: Building[],
@@ -38,15 +272,15 @@ export class RoofRenderer {
     const now = Date.now();
 
     for (const bld of buildings) {
-      // 1. Skip if player is currently inside this building (reveals interior layout)
-      const isPlayerInside = player && (
-        (player.isInsideBuilding && player.insideBuildingId === bld.id) ||
-        (player.x >= bld.x - 4 && player.x <= bld.x + bld.width + 4 &&
-         player.y >= bld.y - 4 && player.y <= bld.y + bld.height + 4)
-      );
+      const isPlayerInside =
+        player &&
+        ((player.isInsideBuilding && player.insideBuildingId === bld.id) ||
+          (player.x >= bld.x - 4 &&
+            player.x <= bld.x + bld.width + 4 &&
+            player.y >= bld.y - 4 &&
+            player.y <= bld.y + bld.height + 4));
       if (isPlayerInside) continue;
 
-      // 2. Specialized architectural types delegated to existing specialized renderers
       if (bld.type === 'gas_station_canopy' || bld.type === 'gas_station_island' || bld.type === 'park_monument') {
         continue;
       }
@@ -59,225 +293,487 @@ export class RoofRenderer {
         bld.type === 'garage_ramp' ||
         (bld.id && bld.id.startsWith('garage_gsk_'))
       ) {
-        continue; // Handled by GarageCooperativeRenderer
+        continue;
       }
       if (
         bld.type === 'railway_station' ||
         bld.type === 'railway_warehouse' ||
         bld.type === 'railway_crossing_post'
       ) {
-        continue; // Handled by RailwayRenderer
+        continue;
       }
 
-      // 3. Render rural wooden izba gable roof
       if (bld.type === 'suburban') {
         RoofRenderer.renderSuburbanGableRoof(ctx, bld, nightAlpha, now, world);
         continue;
       }
 
-      // 4. Render industrial factory / warehouse corrugated roof
       if (bld.type === 'industrial') {
         RoofRenderer.renderIndustrialRoof(ctx, bld, nightAlpha, now, world);
         continue;
       }
 
-      // 5. Render urban flat roof (Residential, Offices, Commercial, Retail, Public)
       RoofRenderer.renderFlatBuildingRoof(ctx, bld, nightAlpha, now, world);
     }
   }
 
-  // =========================================================================
-  // 1. RURAL IZBA GABLE ROOF (ДВУСКАТНАЯ КРЫША СРУБА / ДЕРЕВЕНСКОГО ДОМА)
-  // =========================================================================
+  public static renderExtrudedParapetFrame(
+    ctx: CanvasRenderingContext2D,
+    proj: Building3DProjection | undefined,
+    bx: number,
+    by: number,
+    bw: number,
+    bh: number,
+    parapetW: number,
+    parapetZ: number,
+    sun: SunShadowState,
+    baseRgb: [number, number, number],
+    copingRgb: [number, number, number],
+    stage: 'inner' | 'outer'
+  ): void {
+    const innerX = bx + parapetW;
+    const innerY = by + parapetW;
+    const innerW = bw - parapetW * 2;
+    const innerH = bh - parapetW * 2;
+    if (innerW <= 4 || innerH <= 4) return;
+
+    const s0 = 1;
+    const s1 = roofRelScale(proj, parapetZ);
+    const vx = proj ? proj.vx : bx + bw * 0.5;
+    const vy = proj ? proj.vy : by + bh * 0.5;
+    const sh = sunSideShades(sun);
+
+    const obx0 = projX(proj, bx, s0);
+    const oby0 = projY(proj, by, s0);
+    const obx1 = projX(proj, bx + bw, s0);
+    const oby1 = projY(proj, by + bh, s0);
+
+    const otx0 = projX(proj, bx, s1);
+    const oty0 = projY(proj, by, s1);
+    const otx1 = projX(proj, bx + bw, s1);
+    const oty1 = projY(proj, by + bh, s1);
+
+    const ibx0 = projX(proj, innerX, s0);
+    const iby0 = projY(proj, innerY, s0);
+    const ibx1 = projX(proj, innerX + innerW, s0);
+    const iby1 = projY(proj, innerY + innerH, s0);
+
+    const itx0 = projX(proj, innerX, s1);
+    const ity0 = projY(proj, innerY, s1);
+    const itx1 = projX(proj, innerX + innerW, s1);
+    const ity1 = projY(proj, innerY + innerH, s1);
+
+    if (stage === 'inner') {
+      if (proj && s1 > s0 + 0.0005) {
+        if (vy > innerY) {
+          drawQuad(
+            ctx,
+            ibx0,
+            iby0,
+            ibx1,
+            iby0,
+            itx1,
+            ity0,
+            itx0,
+            ity0,
+            shadeRgb(baseRgb[0], baseRgb[1], baseRgb[2], sh.south - 0.12),
+            'rgba(15, 23, 42, 0.4)',
+            0.55
+          );
+        }
+        if (vy < innerY + innerH) {
+          drawQuad(
+            ctx,
+            ibx0,
+            iby1,
+            ibx1,
+            iby1,
+            itx1,
+            ity1,
+            itx0,
+            ity1,
+            shadeRgb(baseRgb[0], baseRgb[1], baseRgb[2], sh.north - 0.18),
+            'rgba(15, 23, 42, 0.4)',
+            0.55
+          );
+        }
+        if (vx > innerX) {
+          drawQuad(
+            ctx,
+            ibx0,
+            iby0,
+            ibx0,
+            iby1,
+            itx0,
+            ity1,
+            itx0,
+            ity0,
+            shadeRgb(baseRgb[0], baseRgb[1], baseRgb[2], sh.east - 0.14),
+            'rgba(15, 23, 42, 0.4)',
+            0.55
+          );
+        }
+        if (vx < innerX + innerW) {
+          drawQuad(
+            ctx,
+            ibx1,
+            iby0,
+            ibx1,
+            iby1,
+            itx1,
+            ity1,
+            itx1,
+            ity0,
+            shadeRgb(baseRgb[0], baseRgb[1], baseRgb[2], sh.west - 0.16),
+            'rgba(15, 23, 42, 0.4)',
+            0.55
+          );
+        }
+      }
+      return;
+    }
+
+    if (proj && s1 > s0 + 0.0005) {
+      if (vy < by) {
+        drawQuad(
+          ctx,
+          obx0,
+          oby0,
+          obx1,
+          oby0,
+          otx1,
+          oty0,
+          otx0,
+          oty0,
+          shadeRgb(baseRgb[0], baseRgb[1], baseRgb[2], sh.north - 0.1),
+          'rgba(15, 23, 42, 0.5)',
+          0.6
+        );
+      } else if (vy > by + bh) {
+        drawQuad(
+          ctx,
+          obx0,
+          oby1,
+          obx1,
+          oby1,
+          otx1,
+          oty1,
+          otx0,
+          oty1,
+          shadeRgb(baseRgb[0], baseRgb[1], baseRgb[2], sh.south - 0.04),
+          'rgba(15, 23, 42, 0.5)',
+          0.6
+        );
+      }
+      if (vx < bx) {
+        drawQuad(
+          ctx,
+          obx0,
+          oby0,
+          obx0,
+          oby1,
+          otx0,
+          oty1,
+          otx0,
+          oty0,
+          shadeRgb(baseRgb[0], baseRgb[1], baseRgb[2], sh.west - 0.08),
+          'rgba(15, 23, 42, 0.5)',
+          0.6
+        );
+      } else if (vx > bx + bw) {
+        drawQuad(
+          ctx,
+          obx1,
+          oby0,
+          obx1,
+          oby1,
+          otx1,
+          oty1,
+          otx1,
+          oty0,
+          shadeRgb(baseRgb[0], baseRgb[1], baseRgb[2], sh.east - 0.06),
+          'rgba(15, 23, 42, 0.5)',
+          0.6
+        );
+      }
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(otx0, oty0);
+    ctx.lineTo(otx1, oty0);
+    ctx.lineTo(otx1, oty1);
+    ctx.lineTo(otx0, oty1);
+    ctx.closePath();
+    ctx.moveTo(itx0, ity0);
+    ctx.lineTo(itx0, ity1);
+    ctx.lineTo(itx1, ity1);
+    ctx.lineTo(itx1, ity0);
+    ctx.closePath();
+    ctx.fillStyle = shadeRgb(copingRgb[0], copingRgb[1], copingRgb[2], 0.06);
+    ctx.fill('evenodd');
+
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)';
+    ctx.lineWidth = 0.85;
+    ctx.strokeRect(otx0, oty0, otx1 - otx0, oty1 - oty0);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 0.7;
+    ctx.strokeRect(itx0, ity0, itx1 - itx0, ity1 - ity0);
+
+    if (!performanceConfig.lowQualityRendering) {
+      const jointStep = 26;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      const topW = otx1 - otx0;
+      const topH = oty1 - oty0;
+      const padX = Math.max(1.5, itx0 - otx0);
+      const padY = Math.max(1.5, ity0 - oty0);
+      for (let jx = otx0 + 16; jx < otx0 + topW - 14; jx += jointStep) {
+        ctx.moveTo(jx, oty0);
+        ctx.lineTo(jx, oty0 + padY);
+        ctx.moveTo(jx, oty1 - padY);
+        ctx.lineTo(jx, oty1);
+      }
+      for (let jy = oty0 + 16; jy < oty0 + topH - 14; jy += jointStep) {
+        ctx.moveTo(otx0, jy);
+        ctx.lineTo(otx0 + padX, jy);
+        ctx.moveTo(otx1 - padX, jy);
+        ctx.lineTo(otx1, jy);
+      }
+      ctx.stroke();
+    }
+  }
+
   public static renderSuburbanGableRoof(
     ctx: CanvasRenderingContext2D,
     bld: Building,
     nightAlpha: number,
     now: number,
-    world?: GameWorld
+    world?: GameWorld,
+    proj?: Building3DProjection
   ): void {
     const isAbandoned = bld.id ? bld.id.includes('abandoned') : false;
     const isBarn = bld.id ? bld.id.includes('barn') : false;
-    const seed = Math.abs(bld.x * 31 + bld.y * 17);
+    const h = hashCoord(bld.x, bld.y);
 
-    // Eaves overhang (вынос карнизных свесов)
     const eX = bld.x - 4;
     const eY = bld.y - 4;
     const eW = bld.width + 8;
     const eH = bld.height + 8;
-    const midY = eY + eH / 2;
-    const slopeH = eH / 2;
+    const isHorizontal = bld.width >= bld.height;
+    const shortSide = Math.min(eW, eH);
+    const ridgeZ = isBarn
+      ? Math.min(20, Math.max(11, shortSide * 0.18))
+      : Math.min(26, Math.max(14, shortSide * 0.24));
 
-    // A. Building & eaves ground shadow is projected in 3D via unified shadow shroud (shadowSystem.ts)
+    const sun = getCurrentSunShadowState();
+    const sRidge = roofRelScale(proj, ridgeZ);
 
-    // Material selector based on building ID & seed:
-    // - Most village izbas: Corrugated Asbestos Slate (волнистый шифер)
-    // - Abandoned / aged: Weathered wood shingle (дранка / тёс)
-    // - Barn / sheds: Rusted corrugated iron (ржавый профлист/жесть)
-    const materialType: 'shifer' | 'wood_shingle' | 'metal_sheet' = 
-      isAbandoned ? 'wood_shingle' : (isBarn ? 'metal_sheet' : ((seed % 3 === 0) ? 'metal_sheet' : 'shifer'));
+    const matVariant = h % 5;
+    const matId: RoofMaterialId = isAbandoned
+      ? 'roof_wood_shingle'
+      : isBarn
+        ? 'roof_metal_corrugated'
+        : matVariant === 0
+          ? 'roof_metal_seam'
+          : matVariant === 1
+            ? 'roof_clay_tile'
+            : 'roof_shifer';
 
-    // B. Base Slopes Rendering (North = shaded, South = sunlit)
-    if (materialType === 'shifer') {
-      // --- ВОЛНИСТЫЙ ШИФЕР С СВЕТОТЕНЕВЫМ ПРОФИЛЕМ ВОЛНЫ ---
-      const northBase = isAbandoned ? '#334155' : '#475569';
-      const southBase = isAbandoned ? '#3b495d' : '#526075';
+    const cx = eX + eW * 0.5;
+    const cy = eY + eH * 0.5;
 
-      // North Slope (shaded)
-      ctx.fillStyle = northBase;
-      ctx.fillRect(eX, eY, eW, slopeH);
+    ctx.fillStyle = '#1c120b';
+    ctx.fillRect(eX - 0.5, eY - 0.5, eW + 1, eH + 1);
 
-      // South Slope (warmer daylight)
-      ctx.fillStyle = southBase;
-      ctx.fillRect(eX, midY, eW, slopeH);
+    const r0x = isHorizontal ? projX(proj, eX + 2, sRidge) : projX(proj, cx, sRidge);
+    const r0y = isHorizontal ? projY(proj, cy, sRidge) : projY(proj, eY + 2, sRidge);
+    const r1x = isHorizontal ? projX(proj, eX + eW - 2, sRidge) : projX(proj, cx, sRidge);
+    const r1y = isHorizontal ? projY(proj, cy, sRidge) : projY(proj, eY + eH - 2, sRidge);
 
-      // Daytime sunlight warm sheen
-      if (nightAlpha < 0.6) {
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.07 * (1 - nightAlpha)).toFixed(3)})`;
-        ctx.fillRect(eX, midY, eW, slopeH);
+    const slopeAngle = isHorizontal ? 0 : Math.PI * 0.5;
+
+    const drawSlope = (
+      ax: number,
+      ay: number,
+      bxp: number,
+      byp: number,
+      cxp: number,
+      cyp: number,
+      dxp: number,
+      dyp: number,
+      baseFill: string,
+      solarDot: number
+    ) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bxp, byp);
+      ctx.lineTo(cxp, cyp);
+      ctx.lineTo(dxp, dyp);
+      ctx.closePath();
+      ctx.clip();
+
+      const minX = Math.min(ax, bxp, cxp, dxp);
+      const minY = Math.min(ay, byp, cyp, dyp);
+      const maxX = Math.max(ax, bxp, cxp, dxp);
+      const maxY = Math.max(ay, byp, cyp, dyp);
+
+      ctx.fillStyle = baseFill;
+      ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+
+      fillRoofMaterialRect(
+        ctx,
+        matId,
+        minX,
+        minY,
+        maxX - minX,
+        maxY - minY,
+        isAbandoned ? 0.55 : 0.72,
+        slopeAngle
+      );
+
+      if (solarDot > 0.08 && nightAlpha < 0.7) {
+        ctx.fillStyle = `rgba(255, 248, 225, ${(Math.min(0.16, solarDot * 0.14) * (1 - nightAlpha)).toFixed(3)})`;
+        ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+      } else if (solarDot < -0.05) {
+        ctx.fillStyle = `rgba(10, 16, 30, ${Math.min(0.32, -solarDot * 0.28).toFixed(3)})`;
+        ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
       }
 
-      // Wave profile (шаг волны 10px: гребень светлее, впадина темнее)
-      const waveStep = 8;
-      for (let wx = eX + 3; wx < eX + eW - 3; wx += waveStep) {
-        // Wave trough shadow (тень во впадине)
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.32)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(wx, eY);
-        ctx.lineTo(wx, eY + eH);
-        ctx.stroke();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    };
 
-        // Wave crest highlight (свет на гребне)
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(wx + waveStep / 2, eY);
-        ctx.lineTo(wx + waveStep / 2, eY + eH);
-        ctx.stroke();
+    const drawGablePediment = (
+      ax: number,
+      ay: number,
+      bxp: number,
+      byp: number,
+      rxp: number,
+      ryp: number,
+      fill: string
+    ) => {
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bxp, byp);
+      ctx.lineTo(rxp, ryp);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = '#1e130c';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+    };
+
+    const baseFill =
+      matId === 'roof_wood_shingle'
+        ? '#332316'
+        : matId === 'roof_metal_corrugated'
+          ? isBarn
+            ? '#5c2d17'
+            : '#3e4756'
+          : matId === 'roof_metal_seam'
+            ? bld.roofColor || '#384654'
+            : matId === 'roof_clay_tile'
+              ? '#7c2d1d'
+              : isAbandoned
+                ? '#364152'
+                : '#4b586e';
+
+    if (isHorizontal) {
+      const northDot = -sun.sunDirY;
+      const southDot = sun.sunDirY;
+
+      const drawNorthFirst = (proj ? proj.vy : cy + 100) >= cy;
+      if (drawNorthFirst) {
+        drawSlope(eX, eY, eX + eW, eY, r1x, r1y, r0x, r0y, baseFill, northDot);
+        drawSlope(eX, eY + eH, eX + eW, eY + eH, r1x, r1y, r0x, r0y, baseFill, southDot);
+      } else {
+        drawSlope(eX, eY + eH, eX + eW, eY + eH, r1x, r1y, r0x, r0y, baseFill, southDot);
+        drawSlope(eX, eY, eX + eW, eY, r1x, r1y, r0x, r0y, baseFill, northDot);
       }
 
-      // Horizontal sheet overlap courses (нахлёст листов шифера по высоте)
-      const numCourses = Math.max(2, Math.floor(slopeH / 16));
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-      ctx.lineWidth = 1.4;
-      for (let c = 1; c < numCourses; c++) {
-        const ny = eY + (slopeH / numCourses) * c;
-        const sy = midY + (slopeH / numCourses) * c;
-        ctx.beginPath();
-        ctx.moveTo(eX, ny); ctx.lineTo(eX + eW, ny);
-        ctx.moveTo(eX, sy); ctx.lineTo(eX + eW, sy);
-        ctx.stroke();
-
-        // Fastener nails with round rubber washers on wave crests
-        if (!performanceConfig.lowQualityRendering) {
-          ctx.fillStyle = '#1e293b';
-          for (let wx = eX + 3 + waveStep / 2; wx < eX + eW - 3; wx += waveStep * 2) {
-            ctx.fillRect(wx - 0.7, ny - 1.5, 1.4, 1.4);
-            ctx.fillRect(wx - 0.7, sy - 1.5, 1.4, 1.4);
-          }
-        }
+      if (!proj || proj.vx < eX + eW * 0.5) {
+        drawGablePediment(eX, eY, eX, eY + eH, r0x, r0y, '#3c291b');
+      }
+      if (!proj || proj.vx > eX + eW * 0.5) {
+        drawGablePediment(eX + eW, eY, eX + eW, eY + eH, r1x, r1y, '#2d1e13');
       }
 
-      // Natural weathered lichen & green moss along shaded northern eave
-      ctx.fillStyle = 'rgba(77, 124, 15, 0.45)';
-      for (let mx = eX + 4; mx < eX + eW - 6; mx += 14) {
-        const mossDepth = 2 + (roofNoise(mx, eY, 11) * 4);
-        ctx.fillRect(mx, eY, 10, mossDepth);
-      }
-    } else if (materialType === 'metal_sheet') {
-      // --- ФАЛЬЦЕВАЯ КРОВЛЯ / РЖАВЫЙ ПРОФЛИСТ С СТОЯЧИМИ ФАЛЬЦАМИ ---
-      const baseCol = isBarn ? '#582c16' : (bld.roofColor || '#3b4352');
-      ctx.fillStyle = baseCol;
-      ctx.fillRect(eX, eY, eW, slopeH);
-      ctx.fillStyle = isBarn ? '#6d371d' : '#475163';
-      ctx.fillRect(eX, midY, eW, slopeH);
-
-      // Standing seam lock ribs (стоячие фальцы через 12px)
-      const seamStep = 11;
-      for (let sx = eX + 4; sx < eX + eW - 4; sx += seamStep) {
-        ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(sx, eY); ctx.lineTo(sx, eY + eH);
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(sx + 0.8, eY); ctx.lineTo(sx + 0.8, eY + eH);
-        ctx.stroke();
+      ctx.fillStyle = 'rgba(77, 124, 15, 0.42)';
+      for (let mx = eX + 5; mx < eX + eW - 8; mx += 16) {
+        const md = 1.8 + roofNoise(mx, eY, 11) * 3.2;
+        ctx.fillRect(mx, eY + 0.5, 9, md);
       }
 
-      // Corrosion & rust spots on barn/shed
-      if (isBarn || isAbandoned) {
-        ctx.fillStyle = 'rgba(154, 52, 18, 0.5)';
-        for (let rx = eX + 6; rx < eX + eW - 12; rx += 20) {
-          const ry = eY + 4 + roofNoise(rx, eY, 77) * (eH - 12);
-          ctx.beginPath();
-          ctx.ellipse(rx, ry, 6, 3, 0.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(eX, eY - 1.4, eW, 1.8);
+      ctx.fillRect(eX, eY + eH - 0.4, eW, 1.8);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(eX + 1, eY - 1.1, eW - 2, 0.7);
+      ctx.fillRect(eX + 1, eY + eH - 0.1, eW - 2, 0.7);
     } else {
-      // --- ДЕРЕВЯННАЯ ДРАНКА / ТЁС СО СМЕЩЁННЫМИ ПЛАШКАМИ ---
-      ctx.fillStyle = '#2c1e13';
-      ctx.fillRect(eX, eY, eW, slopeH);
-      ctx.fillStyle = '#3a281a';
-      ctx.fillRect(eX, midY, eW, slopeH);
+      const westDot = -sun.sunDirX;
+      const eastDot = sun.sunDirX;
 
-      // Horizontal courses of shingles with staggered vertical splits
-      const courseH = 6;
-      for (let cy = eY; cy < eY + eH; cy += courseH) {
-        ctx.strokeStyle = 'rgba(10, 6, 4, 0.55)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(eX, cy); ctx.lineTo(eX + eW, cy);
-        ctx.stroke();
-
-        const offset = (cy % (courseH * 2) === 0) ? 0 : 7;
-        for (let sx = eX + offset; sx < eX + eW; sx += 14) {
-          ctx.strokeStyle = 'rgba(15, 8, 4, 0.35)';
-          ctx.lineWidth = 0.8;
-          ctx.beginPath();
-          ctx.moveTo(sx, cy); ctx.lineTo(sx, cy + courseH);
-          ctx.stroke();
-        }
+      const drawWestFirst = (proj ? proj.vx : cx + 100) >= cx;
+      if (drawWestFirst) {
+        drawSlope(eX, eY, eX, eY + eH, r1x, r1y, r0x, r0y, baseFill, westDot);
+        drawSlope(eX + eW, eY, eX + eW, eY + eH, r1x, r1y, r0x, r0y, baseFill, eastDot);
+      } else {
+        drawSlope(eX + eW, eY, eX + eW, eY + eH, r1x, r1y, r0x, r0y, baseFill, eastDot);
+        drawSlope(eX, eY, eX, eY + eH, r1x, r1y, r0x, r0y, baseFill, westDot);
       }
+
+      if (!proj || proj.vy < eY + eH * 0.5) {
+        drawGablePediment(eX, eY, eX + eW, eY, r0x, r0y, '#3c291b');
+      }
+      if (!proj || proj.vy > eY + eH * 0.5) {
+        drawGablePediment(eX, eY + eH, eX + eW, eY + eH, r1x, r1y, '#2d1e13');
+      }
+
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(eX - 1.4, eY, 1.8, eH);
+      ctx.fillRect(eX + eW - 0.4, eY, 1.8, eH);
     }
 
-    // C. Massive Central Ridge Beam (Конёк крыши с оцинкованным или деревянным уголком)
-    ctx.fillStyle = '#1e140d';
-    ctx.fillRect(eX, midY - 3, eW, 6);
+    ctx.lineCap = 'round';
     ctx.strokeStyle = '#0f0a07';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(eX, midY - 3, eW, 6);
-    // Ridge highlight reflection
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.lineWidth = 0.8;
+    ctx.lineWidth = 5.4;
     ctx.beginPath();
-    ctx.moveTo(eX, midY - 1); ctx.lineTo(eX + eW, midY - 1);
+    ctx.moveTo(r0x, r0y);
+    ctx.lineTo(r1x, r1y);
     ctx.stroke();
 
-    // D. Outer Carved Eaves Fascia Boards (Лобовые доски / ветровые планки)
-    ctx.fillStyle = '#24160d';
-    ctx.fillRect(eX, eY, 3, eH);
-    ctx.fillRect(eX + eW - 3, eY, 3, eH);
+    ctx.strokeStyle = matId === 'roof_clay_tile' ? '#9a3412' : '#475569';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(r0x, r0y);
+    ctx.lineTo(r1x, r1y);
+    ctx.stroke();
 
-    // E. Abandoned House Fracture & Broken Rafters
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(r0x, r0y - 0.7);
+    ctx.lineTo(r1x, r1y - 0.7);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+
     if (isAbandoned) {
-      const holeX = eX + eW * 0.35;
-      const holeY = eY + eH * 0.22;
-      const holeW = Math.min(eW * 0.45, 55);
-      const holeH = Math.min(eH * 0.55, 34);
+      const holeX = isHorizontal ? r0x + (r1x - r0x) * 0.25 : eX + eW * 0.24;
+      const holeY = isHorizontal ? eY + eH * 0.24 : r0y + (r1y - r0y) * 0.25;
+      const holeW = Math.min(eW * 0.42, 48);
+      const holeH = Math.min(eH * 0.42, 30);
 
-      // Dark gaping hole into pitch-black attic void
       ctx.fillStyle = '#09090b';
       ctx.beginPath();
       ctx.roundRect(holeX, holeY, holeW, holeH, 4);
       ctx.fill();
 
-      // Exposed broken purlin & rafter rafters (сломанная стропильная система)
       ctx.strokeStyle = '#3e2717';
       ctx.lineWidth = 2.0;
       ctx.beginPath();
@@ -289,69 +785,87 @@ export class RoofRenderer {
       ctx.lineTo(holeX + holeW, holeY + holeH * 0.6);
       ctx.stroke();
 
-      // Splintered wood edges
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.moveTo(holeX + 4, holeY + 2);
-      ctx.lineTo(holeX + 12, holeY + 8);
-      ctx.moveTo(holeX + holeW - 10, holeY + holeH - 4);
-      ctx.lineTo(holeX + holeW - 2, holeY + holeH);
-      ctx.stroke();
-
-      // Wild green moss overgrowing the broken roof edges
       ctx.fillStyle = '#4d7c0f';
       ctx.beginPath();
-      ctx.arc(holeX + 2, holeY + 3, 3.5, 0, Math.PI * 2);
-      ctx.arc(holeX + holeW - 2, holeY + 4, 4.0, 0, Math.PI * 2);
-      ctx.arc(holeX + 6, holeY + holeH - 2, 3.0, 0, Math.PI * 2);
+      ctx.arc(holeX + 2, holeY + 3, 3.2, 0, Math.PI * 2);
+      ctx.arc(holeX + holeW - 2, holeY + 4, 3.6, 0, Math.PI * 2);
       ctx.fill();
     } else if (!isBarn) {
-      // F. Clay Brick Chimney (Печная труба с распушкой, дымником и металлическим воротником)
-      const chimX = eX + Math.min(eW * 0.22, 28);
-      const chimY = eY + slopeH * 0.45;
-      const chimW = 9;
-      const chimH = 9;
+      const chimW = 7;
+      const chimH = 7;
+      const chimZ = 15;
+      const midFootX = bld.x + bld.width * 0.5;
+      const midFootY = bld.y + bld.height * 0.5;
+      const chimX = isHorizontal
+        ? bld.x + bld.width * (0.28 + ((h & 7) / 7) * 0.44) - chimW * 0.5
+        : midFootX - chimW * 0.5 + ((h >> 3) & 1 ? -5 : 5);
+      const chimY = isHorizontal
+        ? midFootY - chimH * 0.5 + ((h >> 3) & 1 ? -5 : 5)
+        : bld.y + bld.height * (0.28 + ((h & 7) / 7) * 0.44) - chimH * 0.5;
 
-      // Chimney 3D shadow onto roof slope is projected via unified shadow shroud (shadowSystem.ts)
+      const baseSlopeZ = ridgeZ * 0.62;
+      drawExtrudedRoofBox(
+        ctx,
+        proj,
+        chimX - 1.5,
+        chimY - 1.5,
+        chimW + 3,
+        chimH + 3,
+        baseSlopeZ,
+        baseSlopeZ + 1.5,
+        boxColorsFromRgb(100, 116, 139, sun, 0.1)
+      );
+      const chimTop = drawExtrudedRoofBox(
+        ctx,
+        proj,
+        chimX,
+        chimY,
+        chimW,
+        chimH,
+        baseSlopeZ + 1.5,
+        chimZ,
+        boxColorsFromRgb(142, 42, 34, sun, 0.06, '#45120d')
+      );
+      drawExtrudedRoofBox(
+        ctx,
+        proj,
+        chimX - 0.8,
+        chimY - 0.8,
+        chimW + 1.6,
+        chimH + 1.6,
+        chimZ,
+        chimZ + 2,
+        boxColorsFromRgb(120, 36, 28, sun, 0.05)
+      );
+      drawExtrudedRoofBox(
+        ctx,
+        proj,
+        chimX - 1.2,
+        chimY - 1.2,
+        chimW + 2.4,
+        chimH + 2.4,
+        chimZ + 2.8,
+        chimZ + 4.4,
+        boxColorsFromRgb(42, 52, 68, sun, 0.15)
+      );
 
-      // Galvanized metal collar flashing (фартук примыкания из оцинковки)
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(chimX - 2, chimY - 2, chimW + 4, chimH + 4);
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 0.8;
-      ctx.strokeRect(chimX - 2, chimY - 2, chimW + 4, chimH + 4);
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(
+        chimTop.tx0 + 1.5,
+        chimTop.ty0 + 1.5,
+        Math.max(2, chimTop.tw - 3),
+        Math.max(2, chimTop.th - 3)
+      );
 
-      // Red clay brick body
-      ctx.fillStyle = '#8b251e';
-      ctx.fillRect(chimX, chimY, chimW, chimH);
-      ctx.strokeStyle = '#50130f';
-      ctx.lineWidth = 0.8;
-      ctx.strokeRect(chimX, chimY, chimW, chimH);
-
-      // Mortar seams on brickwork
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx.lineWidth = 0.6;
-      ctx.beginPath();
-      ctx.moveTo(chimX, chimY + 3); ctx.lineTo(chimX + chimW, chimY + 3);
-      ctx.moveTo(chimX, chimY + 6); ctx.lineTo(chimX + chimW, chimY + 6);
-      ctx.stroke();
-
-      // Dark galvanized storm cowl / rain cap (колпак-дымник с ножками)
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(chimX - 1, chimY - 1, chimW + 2, 3.5);
-      // Flue smoke vent core
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(chimX + 1.5, chimY + 2.5, chimW - 3, chimH - 4);
-
-      // Gentle realistic woodsmoke plume drifting northeast from active izba
       if (bld.id === 'bld_village_izba_1' || bld.id === 'bld_village_izba_3') {
-        const smokeTime = (now / 1500);
+        const smokeTime = now / 1500;
+        const scx = chimTop.tx0 + chimTop.tw * 0.5;
+        const scy = chimTop.ty0 + chimTop.th * 0.5;
         for (let p = 0; p < 4; p++) {
           const pTime = (smokeTime + p * 1.25) % 5.0;
-          const progress = pTime / 5.0; // 0 to 1
-          const driftX = chimX + chimW / 2 + progress * 32 + Math.sin(smokeTime + p * 1.5) * 4;
-          const driftY = chimY + chimH / 2 - progress * 30;
+          const progress = pTime / 5.0;
+          const driftX = scx + progress * 32 + Math.sin(smokeTime + p * 1.5) * 4;
+          const driftY = scy - progress * 30;
           const size = 3.0 + progress * 8.5;
           const alpha = (1 - progress) * 0.25 * Math.max(0.15, 1 - nightAlpha * 0.75);
 
@@ -363,273 +877,321 @@ export class RoofRenderer {
       }
     }
 
-    // Progressive first-snow & winter snow crust on gable roof slopes (roofs turn white early in snowfall)
     if (world) {
       const wwRoof = getEffectiveWeatherWeights(world);
       if (wwRoof.snowCover > 0.04) {
-        RoofRenderer.renderRoofSnowOverlay(ctx, eX, eY, eW, eH, wwRoof.snowCover, true, bld);
+        RoofRenderer.renderRoofSnowOverlay(ctx, eX, eY, eW, eH, wwRoof.snowCover, true, bld, proj, ridgeZ);
       }
     }
   }
 
-  // =========================================================================
-  // 2. INDUSTRIAL WAREHOUSE / FACTORY ROOF (ПРОМЫШЛЕННЫЙ ЦЕХ / АНГАР)
-  // =========================================================================
   public static renderIndustrialRoof(
     ctx: CanvasRenderingContext2D,
     bld: Building,
     nightAlpha: number,
     now: number,
-    world?: GameWorld
+    world?: GameWorld,
+    proj?: Building3DProjection
   ): void {
     const rx = bld.x;
     const ry = bld.y;
     const rw = bld.width;
     const rh = bld.height;
+    const sun = getCurrentSunShadowState();
+    const h = hashCoord(bld.x, bld.y);
 
-    // A. Building ground shadow is projected in 3D via unified shadow shroud (shadowSystem.ts)
-
-    // B. Heavy industrial profiled trapezoidal steel sheets (Профнастил Н-75)
     ctx.fillStyle = bld.roofColor || '#2d3748';
     ctx.fillRect(rx, ry, rw, rh);
-
     const isHorizontalProfile = rw >= rh;
-    const ribStep = 7;
+    fillRoofMaterialRect(
+      ctx,
+      'roof_metal_corrugated',
+      rx,
+      ry,
+      rw,
+      rh,
+      0.72,
+      isHorizontalProfile ? 0 : Math.PI * 0.5
+    );
 
-    // 3D Trapezoidal flute ribs (batched into 2 fill calls instead of hundreds of fillRects)
-    if (isHorizontalProfile) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
-      ctx.beginPath();
-      for (let gx = rx + 6; gx < rx + rw - 4; gx += ribStep) {
-        ctx.rect(gx, ry + 1, 2.5, rh - 2);
-      }
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-      ctx.beginPath();
-      for (let gx = rx + 6; gx < rx + rw - 4; gx += ribStep) {
-        ctx.rect(gx + 2.5, ry + 1, 1.8, rh - 2);
-      }
-      ctx.fill();
-    } else {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
-      ctx.beginPath();
-      for (let gy = ry + 6; gy < ry + rh - 4; gy += ribStep) {
-        ctx.rect(rx + 1, gy, rw - 2, 2.5);
-      }
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-      ctx.beginPath();
-      for (let gy = ry + 6; gy < ry + rh - 4; gy += ribStep) {
-        ctx.rect(rx + 1, gy + 2.5, rw - 2, 1.8);
-      }
-      ctx.fill();
-    }
-
-    // Purlin fastener rows (batched into a single fill call)
     if (!performanceConfig.lowQualityRendering && isHorizontalProfile) {
-      ctx.fillStyle = '#0f172a';
-      const purlinStep = 32;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
       ctx.beginPath();
-      for (let py = ry + 12; py < ry + rh - 8; py += purlinStep) {
-        for (let gx = rx + 6; gx < rx + rw - 6; gx += ribStep * 2) {
-          ctx.rect(gx + 1, py, 1.4, 1.4);
-        }
+      for (let py = ry + 14; py < ry + rh - 8; py += 28) {
+        ctx.rect(rx + 6, py, rw - 12, 1.1);
       }
       ctx.fill();
     }
 
-    // Natural atmospheric weathering & oxidized runoff streaks
     ctx.fillStyle = 'rgba(120, 53, 15, 0.22)';
-    for (let ox = rx + 12; ox < rx + rw - 20; ox += 36) {
-      const streakW = 6 + (roofNoise(ox, ry, 5) * 8);
-      ctx.fillRect(ox, ry + 2, streakW, Math.min(rh * 0.45, 30));
+    for (let ox = rx + 12; ox < rx + rw - 20; ox += 38) {
+      const streakW = 6 + roofNoise(ox, ry, 5) * 8;
+      ctx.fillRect(ox, ry + 3, streakW, Math.min(rh * 0.4, 28));
     }
 
-    // Heavy perimeter flashings & parapet trims (нащельники и оцинкованные карнизы)
-    ctx.strokeStyle = '#1a202c';
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(rx, ry, rw, rh);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-    ctx.lineWidth = 1.0;
-    ctx.strokeRect(rx + 1.5, ry + 1.5, rw - 3, rh - 3);
+    const parapetW = Math.min(6, Math.max(3.5, Math.min(rw, rh) * 0.04));
+    const innerX = rx + parapetW;
+    const innerY = ry + parapetW;
+    const innerW = rw - parapetW * 2;
+    const innerH = rh - parapetW * 2;
+    const parapetZ = 5.5;
 
-    // C. Continuous Industrial Ridge Skylight Lantern (Светоаэрационный зенитный фонарь)
-    if (rw > 50 && rh > 35) {
-      const skyW = isHorizontalProfile ? Math.min(rw * 0.65, rw - 24) : rw - 14;
-      const skyH = isHorizontalProfile ? Math.min(22, rh * 0.35) : Math.min(rh * 0.65, rh - 24);
-      const skyX = rx + (rw - skyW) / 2;
-      const skyY = ry + (rh - skyH) / 2;
+    if (innerW > 12 && innerH > 12) {
+      RoofRenderer.renderExtrudedParapetFrame(
+        ctx,
+        proj,
+        rx,
+        ry,
+        rw,
+        rh,
+        parapetW,
+        parapetZ,
+        sun,
+        [45, 55, 72],
+        [75, 85, 99],
+        'inner'
+      );
 
-      // Skylight lantern 3D shadow is projected via unified shadow shroud (shadowSystem.ts)
+      const longSide = isHorizontalProfile ? innerW : innerH;
+      const shortSide = isHorizontalProfile ? innerH : innerW;
+      const numBays = Math.max(2, Math.min(5, Math.floor(longSide / 52)));
+      for (let b = 0; b < numBays; b++) {
+        const bayFrac = (b + 0.5) / numBays;
+        const monW = isHorizontalProfile
+          ? Math.min(28, (longSide / numBays) * 0.55)
+          : Math.min(innerW - 16, shortSide * 0.68);
+        const monH = isHorizontalProfile
+          ? Math.min(innerH - 16, shortSide * 0.68)
+          : Math.min(28, (longSide / numBays) * 0.55);
+        const monX = isHorizontalProfile
+          ? innerX + longSide * bayFrac - monW * 0.5
+          : innerX + (innerW - monW) * 0.5;
+        const monY = isHorizontalProfile
+          ? innerY + (innerH - monH) * 0.5
+          : innerY + longSide * bayFrac - monH * 0.5;
 
-      // Reinforced industrial wire-glass panes
-      ctx.fillStyle = 'rgba(14, 116, 144, 0.9)';
-      ctx.fillRect(skyX, skyY, skyW, skyH);
-      ctx.strokeStyle = '#0891b2';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(skyX, skyY, skyW, skyH);
+        drawExtrudedRoofBox(
+          ctx,
+          proj,
+          monX,
+          monY,
+          monW,
+          monH,
+          0,
+          8,
+          boxColorsFromRgb(51, 65, 85, sun, 0.08)
+        );
+        const glassTop = drawExtrudedRoofBox(
+          ctx,
+          proj,
+          monX + 1.5,
+          monY + 1.5,
+          Math.max(4, monW - 3),
+          Math.max(4, monH - 3),
+          8,
+          14,
+          boxColorsFromRgb(14, 116, 144, sun, 0.16, '#38bdf8')
+        );
 
-      // Steel structural glazing bars / mullions
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      if (isHorizontalProfile) {
-        for (let mx = skyX + 10; mx < skyX + skyW; mx += 10) {
-          ctx.moveTo(mx, skyY); ctx.lineTo(mx, skyY + skyH);
-        }
-      } else {
-        for (let my = skyY + 10; my < skyY + skyH; my += 10) {
-          ctx.moveTo(skyX, my); ctx.lineTo(skyX + skyW, my);
-        }
-      }
-      ctx.stroke();
-
-      // Translucent ridge ventilator louvers on top of skylight
-      ctx.fillStyle = '#1e293b';
-      const ventW = isHorizontalProfile ? skyW * 0.8 : skyW - 4;
-      const ventH = isHorizontalProfile ? 4 : skyH * 0.8;
-      const ventX = skyX + (skyW - ventW) / 2;
-      const ventY = skyY + (skyH - ventH) / 2;
-      ctx.fillRect(ventX, ventY, ventW, ventH);
-    }
-
-    // D. Heavy Industrial Smokestack on major manufacturing plants
-    if (bld.id && (bld.id.includes('mfg') || bld.id.includes('hub') || bld.id.includes('9_0') || bld.id.includes('8_3') || bld.id.includes('factory'))) {
-      const chimX = rx + Math.min(26, rw * 0.25);
-      const chimY = ry + Math.min(26, rh * 0.25);
-      const chimR = 9;
-
-      // Smokestack 3D cylinder shadow is projected via unified shadow shroud (shadowSystem.ts)
-
-      // Reinforced brick/concrete base
-      ctx.fillStyle = '#7f1d1d';
-      ctx.beginPath();
-      ctx.arc(chimX, chimY, chimR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#450a0a';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      // Aviation safety red/white stripes on rim
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(chimX, chimY, chimR * 0.72, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ef4444';
-      ctx.beginPath();
-      ctx.arc(chimX, chimY, chimR * 0.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Black exhaust orifice core
-      ctx.fillStyle = '#09090b';
-      ctx.beginPath();
-      ctx.arc(chimX, chimY, chimR * 0.35, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Heavy industrial exhaust plume drifting away
-      const smokeTime = (now / 1400);
-      for (let p = 0; p < 5; p++) {
-        const pTime = (smokeTime + p * 1.1) % 5.5;
-        const progress = pTime / 5.5;
-        const driftX = chimX + progress * 42 + Math.sin(smokeTime + p) * 5;
-        const driftY = chimY - progress * 32;
-        const size = 4.0 + progress * 11;
-        const alpha = (1 - progress) * 0.28 * Math.max(0.18, 1 - nightAlpha * 0.72);
-
-        ctx.fillStyle = `rgba(203, 213, 225, ${alpha.toFixed(3)})`;
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.42)';
+        ctx.lineWidth = 0.85;
         ctx.beginPath();
-        ctx.arc(driftX, driftY, size, 0, Math.PI * 2);
-        ctx.fill();
+        if (isHorizontalProfile) {
+          for (let mx = glassTop.tx0 + 7; mx < glassTop.tx1 - 3; mx += 7) {
+            ctx.moveTo(mx, glassTop.ty0);
+            ctx.lineTo(mx, glassTop.ty1);
+          }
+        } else {
+          for (let my = glassTop.ty0 + 7; my < glassTop.ty1 - 3; my += 7) {
+            ctx.moveTo(glassTop.tx0, my);
+            ctx.lineTo(glassTop.tx1, my);
+          }
+        }
+        ctx.stroke();
+
+        const louverW = isHorizontalProfile ? monW * 0.72 : Math.max(3, monW * 0.22);
+        const louverH = isHorizontalProfile ? Math.max(3, monH * 0.22) : monH * 0.72;
+        drawExtrudedRoofBox(
+          ctx,
+          proj,
+          monX + (monW - louverW) * 0.5,
+          monY + (monH - louverH) * 0.5,
+          louverW,
+          louverH,
+          14,
+          16.5,
+          boxColorsFromRgb(30, 41, 59, sun, 0.12)
+        );
       }
+
+      const isHeavyStack =
+        Boolean(
+          bld.id &&
+            (bld.id.includes('mfg') ||
+              bld.id.includes('hub') ||
+              bld.id.includes('9_0') ||
+              bld.id.includes('8_3') ||
+              bld.id.includes('factory'))
+        ) || (rw >= 95 && rh >= 65);
+
+      if (isHeavyStack) {
+        const stackX = innerX + innerW * ((h & 1) ? 0.82 : 0.18);
+        const stackY = innerY + innerH * ((h & 2) ? 0.78 : 0.22);
+        const stackR = 7.5;
+        const stackZ = 56;
+
+        drawExtrudedCylinderBand(ctx, proj, stackX, stackY, stackR * 1.15, stackR * 0.95, 0, 18, '#5c1818', '#7f1d1d');
+        drawExtrudedCylinderBand(ctx, proj, stackX, stackY, stackR * 0.95, stackR * 0.78, 18, 38, '#7f1d1d', '#991b1b');
+        drawExtrudedCylinderBand(ctx, proj, stackX, stackY, stackR * 0.78, stackR * 0.7, 38, 47, '#cbd5e1', '#f8fafc');
+        const crown = drawExtrudedCylinderBand(
+          ctx,
+          proj,
+          stackX,
+          stackY,
+          stackR * 0.7,
+          stackR * 0.64,
+          47,
+          stackZ,
+          '#b91c1c',
+          '#ef4444'
+        );
+
+        ctx.fillStyle = '#09090b';
+        ctx.beginPath();
+        ctx.arc(crown.tx, crown.ty, Math.max(1.8, crown.tr * 0.62), 0, Math.PI * 2);
+        ctx.fill();
+
+        const smokeTime = now / 1400;
+        for (let p = 0; p < 5; p++) {
+          const pTime = (smokeTime + p * 1.1) % 5.5;
+          const progress = pTime / 5.5;
+          const driftX = crown.tx + progress * 42 + Math.sin(smokeTime + p) * 5;
+          const driftY = crown.ty - progress * 32;
+          const size = 4.0 + progress * 11;
+          const alpha = (1 - progress) * 0.28 * Math.max(0.18, 1 - nightAlpha * 0.72);
+
+          ctx.fillStyle = `rgba(203, 213, 225, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(driftX, driftY, size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      RoofRenderer.renderExtrudedParapetFrame(
+        ctx,
+        proj,
+        rx,
+        ry,
+        rw,
+        rh,
+        parapetW,
+        parapetZ,
+        sun,
+        [45, 55, 72],
+        [75, 85, 99],
+        'outer'
+      );
     }
 
-    // E. Rooftop Warehouse Signboard / Facility Designation
     if (bld.name && rw > 90) {
       const signW = Math.min(210, rw - 28);
       const signH = 14;
       const signX = rx + (rw - signW) / 2;
       const signY = ry + 6;
-
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(signX, signY, signW, signH);
-      ctx.strokeStyle = '#eab308';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(signX, signY, signW, signH);
+      const st = drawExtrudedRoofBox(
+        ctx,
+        proj,
+        signX,
+        signY,
+        signW,
+        signH,
+        parapetZ,
+        parapetZ + 4,
+        boxColorsFromRgb(15, 23, 42, sun, 0.04, '#eab308')
+      );
 
       ctx.fillStyle = '#fef08a';
       ctx.font = 'bold 8px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(bld.name.toUpperCase(), signX + signW / 2, signY + signH / 2);
+      ctx.fillText(bld.name.toUpperCase(), st.tx0 + st.tw * 0.5, st.ty0 + st.th * 0.5);
     }
+
     if (world) {
       const wwInd = getEffectiveWeatherWeights(world);
       if (wwInd.snowCover > 0.04) {
-        RoofRenderer.renderRoofSnowOverlay(ctx, rx, ry, rw, rh, wwInd.snowCover, false, bld);
+        RoofRenderer.renderRoofSnowOverlay(ctx, rx, ry, rw, rh, wwInd.snowCover, false, bld, proj, 0);
       }
     }
   }
 
-  // =========================================================================
-  // 3. URBAN FLAT ROOF (RESIDENTIAL, OFFICES, COMMERCIAL & RETAIL)
-  // =========================================================================
   public static renderFlatBuildingRoof(
     ctx: CanvasRenderingContext2D,
     bld: Building,
     nightAlpha: number,
     now: number,
-    world?: GameWorld
+    world?: GameWorld,
+    proj?: Building3DProjection
   ): void {
-    const isCommercial = bld.shopBrand !== undefined || 
-      ['commercial', 'shop', 'shopping_mall', 'car_dealership', 'supermarket_store', 'pharmacy_store', 'electronics_store', 'sports_store', 'fast_food_restaurant', 'pizzeria_restaurant'].includes(bld.type);
+    const isCommercial =
+      bld.shopBrand !== undefined ||
+      [
+        'commercial',
+        'shop',
+        'shopping_mall',
+        'car_dealership',
+        'supermarket_store',
+        'pharmacy_store',
+        'electronics_store',
+        'sports_store',
+        'fast_food_restaurant',
+        'pizzeria_restaurant',
+      ].includes(bld.type);
 
     const isModernHighrise = bld.type === 'modern_residential' || bld.type === 'business_center';
+    const isInstitutional =
+      bld.type === 'hospital' ||
+      bld.type === 'police_station' ||
+      bld.type === 'fire_station' ||
+      bld.type === 'school_kindergarten' ||
+      bld.type === 'office' ||
+      bld.type === 'real_estate_agency';
 
     const bx = bld.x;
     const by = bld.y;
     const bw = bld.width;
     const bh = bld.height;
+    const sun = getCurrentSunShadowState();
 
-    // 1. Structural Parapet Wall Border (Парапетное ограждение по внешнему периметру)
-    ctx.fillStyle = bld.roofColor || (isCommercial ? '#242933' : '#1e2430');
-    ctx.fillRect(bx + 3, by + 3, bw - 6, bh - 6);
+    const parapetW = Math.min(8, Math.max(4, Math.min(bw, bh) * 0.055));
+    const parapetZ = isModernHighrise ? 7.5 : 6.5;
 
-    // Parapet coping with galvanized metal caps and accent coping line
-    ctx.strokeStyle = bld.accentColor || (isCommercial ? '#475569' : '#334155');
-    ctx.lineWidth = isCommercial ? 3.0 : 2.4;
-    ctx.strokeRect(bx + 3, by + 3, bw - 6, bh - 6);
-
-    // Parapet expansion joint cuts (batched into a single stroke call)
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-    ctx.lineWidth = 1.0;
-    const jointStep = 28;
-    ctx.beginPath();
-    for (let jx = bx + 16; jx < bx + bw - 16; jx += jointStep) {
-      ctx.moveTo(jx, by + 1.5); ctx.lineTo(jx, by + 4.5);
-      ctx.moveTo(jx, by + bh - 4.5); ctx.lineTo(jx, by + bh - 1.5);
-    }
-    for (let jy = by + 16; jy < by + bh - 16; jy += jointStep) {
-      ctx.moveTo(bx + 1.5, jy); ctx.lineTo(bx + 4.5, jy);
-      ctx.moveTo(bx + bw - 4.5, jy); ctx.lineTo(bx + bw - 1.5, jy);
-    }
-    ctx.stroke();
-
-    // 2. Inner Roof Bed (Основной ковёр кровли: Рубероид vs ПВХ-мембрана)
-    const rx = bx + 5;
-    const ry = by + 5;
-    const rw = bw - 10;
-    const rh = bh - 10;
+    const rx = bx + parapetW;
+    const ry = by + parapetW;
+    const rw = bw - parapetW * 2;
+    const rh = bh - parapetW * 2;
 
     if (rw <= 8 || rh <= 8) return;
 
-    // Parapet inner shadow driven by solar direction (clamped analytically without save/clip/restore)
-    const sun = getCurrentSunShadowState();
-    ctx.fillStyle = '#171a21';
+    const roofMat: RoofMaterialId =
+      isCommercial || isModernHighrise
+        ? 'roof_pvc'
+        : isInstitutional
+          ? 'roof_gravel'
+          : 'roof_bitumen';
+
+    ctx.fillStyle = bld.roofColor || (isCommercial || isModernHighrise ? '#262c37' : '#181c24');
     ctx.fillRect(rx, ry, rw, rh);
+    fillRoofMaterialRect(ctx, roofMat, rx, ry, rw, rh, 0.78);
+
+    if (roofMat === 'roof_pvc') {
+      RoofRenderer.renderPvcMembraneWalkways(ctx, rx, ry, rw, rh);
+    } else {
+      RoofRenderer.renderBitumenRollDetails(ctx, rx, ry, rw, rh);
+    }
+
     if (sun.shadowOpacity > 0.01) {
-      ctx.fillStyle = `rgba(8, 12, 22, ${(sun.shadowOpacity * 0.75).toFixed(3)})`;
+      ctx.fillStyle = `rgba(8, 12, 22, ${(sun.shadowOpacity * 0.7).toFixed(3)})`;
       const pOffX = sun.castX * 2.5;
       const pOffY = sun.castY * 2.5;
       if (pOffY > 0) {
@@ -646,234 +1208,152 @@ export class RoofRenderer {
       }
     }
 
-    if (isCommercial || isModernHighrise) {
-      // --- СОВРЕМЕННАЯ ПВХ / ТПО КРОВЕЛЬНАЯ МЕМБРАНА ---
-      RoofRenderer.renderPvcMembraneRoof(ctx, rx, ry, rw, rh, bld);
-    } else {
-      // --- КЛАССИЧЕСКИЙ РУЛОННЫЙ РУБЕРОИД С МИНЕРАЛЬНОЙ ПОСЫПКОЙ И БИТУМНЫМИ ШВАМИ ---
-      RoofRenderer.renderBitumenRollRoof(ctx, rx, ry, rw, rh, bld);
-    }
-
-    // 3. Environmental Weathering: Weather-Driven Rainwater Puddles & Snowpack
     RoofRenderer.renderRooftopWeathering(ctx, rx, ry, rw, rh, bld, world);
     if (world) {
       const wwFlat = getEffectiveWeatherWeights(world);
       if (wwFlat.snowCover > 0.04) {
-        RoofRenderer.renderRoofSnowOverlay(ctx, rx, ry, rw, rh, wwFlat.snowCover, false, bld);
+        RoofRenderer.renderRoofSnowOverlay(ctx, rx, ry, rw, rh, wwFlat.snowCover, false, bld, proj, parapetZ);
       }
     }
 
-    // 4. Roof Access Structures: Penthouse, Ventilation Risers & Roof Hatches
-    if (isCommercial) {
-      RoofRenderer.renderCommercialRooftopEquipment(ctx, rx, ry, rw, rh, bld, now);
+    const parapetBaseRgb: [number, number, number] = isCommercial
+      ? [51, 65, 85]
+      : isModernHighrise
+        ? [58, 69, 86]
+        : [44, 53, 68];
+    const copingRgb: [number, number, number] = isCommercial
+      ? [94, 108, 126]
+      : isModernHighrise
+        ? [100, 116, 139]
+        : [74, 85, 104];
+
+    RoofRenderer.renderExtrudedParapetFrame(
+      ctx,
+      proj,
+      bx,
+      by,
+      bw,
+      bh,
+      parapetW,
+      parapetZ,
+      sun,
+      parapetBaseRgb,
+      copingRgb,
+      'inner'
+    );
+
+    if (isCommercial || isInstitutional || isModernHighrise) {
+      RoofRenderer.renderCommercialRooftopEquipment(ctx, rx, ry, rw, rh, bld, now, sun, proj);
     } else {
-      RoofRenderer.renderResidentialMechanicalPenthouse(ctx, rx, ry, rw, rh, bld);
-      RoofRenderer.renderVentilationDuctsAndHatch(ctx, rx, ry, rw, rh, bld);
+      RoofRenderer.renderResidentialPenthousesAndVents(ctx, rx, ry, rw, rh, bld, sun, proj);
     }
 
-    // 5. Special Roof Details (AC Chillers with rotating fans, Helipads, Solar Panels, Water Towers, Antennas)
-    RoofRenderer.renderBuildingRoofDetails(ctx, bld, now);
+    RoofRenderer.renderBuildingRoofDetails(ctx, bld, now, sun, proj);
 
-    // 6. Rooftop Brand Marquees & Identification Signboards
-    RoofRenderer.renderBrandSignage(ctx, bld, now);
+    RoofRenderer.renderExtrudedParapetFrame(
+      ctx,
+      proj,
+      bx,
+      by,
+      bw,
+      bh,
+      parapetW,
+      parapetZ,
+      sun,
+      parapetBaseRgb,
+      copingRgb,
+      'outer'
+    );
 
-    // 7. City Address Plaque
-    RoofRenderer.renderAddressPlaque(ctx, bld);
+    RoofRenderer.renderBrandSignage(ctx, bld, now, sun, proj, parapetZ);
+    RoofRenderer.renderAddressPlaque(ctx, bld, proj, parapetZ);
   }
 
-  // -------------------------------------------------------------------------
-  // Helper: Bituminous Roll Felt Roofing (Рубероид с нахлёстами и посыпкой)
-  // -------------------------------------------------------------------------
-  private static renderBitumenRollRoof(
+  private static renderBitumenRollDetails(
     ctx: CanvasRenderingContext2D,
     rx: number,
     ry: number,
     rw: number,
-    rh: number,
-    bld: Building
+    rh: number
   ): void {
-    // Anthracite/Charcoal base
-    ctx.fillStyle = '#171a21';
-    ctx.fillRect(rx, ry, rw, rh);
-
-    // Roll strips laid horizontally or vertically depending on aspect ratio
     const isHorizontal = rw >= rh;
     const rollWidth = 14;
-
+    ctx.strokeStyle = 'rgba(7, 9, 13, 0.55)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
     if (isHorizontal) {
-      for (let y = ry; y < ry + rh; y += rollWidth) {
-        const curH = Math.min(rollWidth, ry + rh - y);
-        const rollSeed = roofNoise(rx, y, 17);
-        const tone = 20 + Math.floor(rollSeed * 7);
-        ctx.fillStyle = `rgb(${tone}, ${tone + 2}, ${tone + 5})`;
-        ctx.fillRect(rx, y, rw, curH);
+      for (let y = ry + rollWidth; y < ry + rh - 2; y += rollWidth) {
+        ctx.moveTo(rx, y);
+        ctx.lineTo(rx + rw, y);
       }
-
-      ctx.strokeStyle = '#0b0d11';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      for (let y = ry; y < ry + rh; y += rollWidth) {
-        const curH = Math.min(rollWidth, ry + rh - y);
-        ctx.moveTo(rx, y + curH); ctx.lineTo(rx + rw, y + curH);
-      }
-      ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-      ctx.lineWidth = 0.6;
-      ctx.beginPath();
-      for (let y = ry; y < ry + rh; y += rollWidth) {
-        const curH = Math.min(rollWidth, ry + rh - y);
-        ctx.moveTo(rx, y + curH - 1); ctx.lineTo(rx + rw, y + curH - 1);
-      }
-      ctx.stroke();
     } else {
-      for (let x = rx; x < rx + rw; x += rollWidth) {
-        const curW = Math.min(rollWidth, rx + rw - x);
-        const rollSeed = roofNoise(x, ry, 17);
-        const tone = 20 + Math.floor(rollSeed * 7);
-        ctx.fillStyle = `rgb(${tone}, ${tone + 2}, ${tone + 5})`;
-        ctx.fillRect(x, ry, curW, rh);
+      for (let x = rx + rollWidth; x < rx + rw - 2; x += rollWidth) {
+        ctx.moveTo(x, ry);
+        ctx.lineTo(x, ry + rh);
       }
-
-      ctx.strokeStyle = '#0b0d11';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      for (let x = rx; x < rx + rw; x += rollWidth) {
-        const curW = Math.min(rollWidth, rx + rw - x);
-        ctx.moveTo(x + curW, ry); ctx.lineTo(x + curW, ry + rh);
-      }
-      ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-      ctx.lineWidth = 0.6;
-      ctx.beginPath();
-      for (let x = rx; x < rx + rw; x += rollWidth) {
-        const curW = Math.min(rollWidth, rx + rw - x);
-        ctx.moveTo(x + curW - 1, ry); ctx.lineTo(x + curW - 1, ry + rh);
-      }
-      ctx.stroke();
     }
+    ctx.stroke();
 
-    // Mineral slate ballast sprinkling (batched into 2 Path fills instead of ~400 fillRects per building)
-    if (!performanceConfig.lowQualityRendering) {
-      const step = 8;
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-      ctx.beginPath();
-      for (let gx = rx + 3; gx < rx + rw - 3; gx += step) {
-        for (let gy = ry + 3; gy < ry + rh - 3; gy += step) {
-          const gn = roofNoise(gx, gy, 89);
-          if (gn > 0.62 && gn <= 0.85) {
-            ctx.rect(gx + ((gn * 5) % 3), gy + ((gn * 7) % 3), 1.2, 1.2);
-          }
-        }
-      }
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(203, 213, 225, 0.18)';
-      ctx.beginPath();
-      for (let gx = rx + 3; gx < rx + rw - 3; gx += step) {
-        for (let gy = ry + 3; gy < ry + rh - 3; gy += step) {
-          const gn = roofNoise(gx, gy, 89);
-          if (gn > 0.85) {
-            ctx.rect(gx + ((gn * 5) % 3), gy + ((gn * 7) % 3), 1.2, 1.2);
-          }
-        }
-      }
-      ctx.fill();
-    }
-
-    // Internal roof drainage scuppers / hoppers (водоприёмные воронки внутреннего водостока)
-    const numDrains = Math.max(1, Math.floor((rw * rh) / 3800));
+    const numDrains = Math.max(1, Math.min(4, Math.floor((rw * rh) / 3800)));
     const drainSpacingX = rw / (numDrains + 1);
     for (let d = 1; d <= numDrains; d++) {
       const dx = rx + drainSpacingX * d;
       const dy = ry + rh * 0.5 + (roofNoise(dx, ry, 41) - 0.5) * (rh * 0.4);
 
-      // Radial slope depression to drain
       ctx.fillStyle = 'rgba(10, 12, 18, 0.5)';
       ctx.beginPath();
-      ctx.arc(dx, dy, 7, 0, Math.PI * 2);
+      ctx.arc(dx, dy, 6.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Drain hopper clamping ring & strainer dome (воронка с защитным гравиеуловителем)
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.arc(dx, dy, 3.2, 0, Math.PI * 2);
+      ctx.arc(dx, dy, 3.0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 0.9;
       ctx.stroke();
 
-      // Strainer spider ribs
       ctx.strokeStyle = '#94a3b8';
       ctx.lineWidth = 0.6;
       ctx.beginPath();
-      ctx.moveTo(dx - 2.5, dy); ctx.lineTo(dx + 2.5, dy);
-      ctx.moveTo(dx, dy - 2.5); ctx.lineTo(dx, dy + 2.5);
+      ctx.moveTo(dx - 2.3, dy);
+      ctx.lineTo(dx + 2.3, dy);
+      ctx.moveTo(dx, dy - 2.3);
+      ctx.lineTo(dx, dy + 2.3);
       ctx.stroke();
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Helper: Polymeric PVC/TPO Membrane (ПВХ-мембрана с дорожками обслуживания)
-  // -------------------------------------------------------------------------
-  private static renderPvcMembraneRoof(
+  private static renderPvcMembraneWalkways(
     ctx: CanvasRenderingContext2D,
     rx: number,
     ry: number,
     rw: number,
-    rh: number,
-    bld: Building
+    rh: number
   ): void {
-    // Slate-gray polymeric membrane base
-    ctx.fillStyle = '#262b35';
-    ctx.fillRect(rx, ry, rw, rh);
-
-    // Hot-air welded joint bands (batched into 2 strokes)
-    const bandW = 20;
-    ctx.strokeStyle = '#1b1f26';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    for (let x = rx + bandW; x < rx + rw; x += bandW) {
-      ctx.moveTo(x, ry); ctx.lineTo(x, ry + rh);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    for (let x = rx + bandW; x < rx + rw; x += bandW) {
-      ctx.moveTo(x - 0.8, ry); ctx.lineTo(x - 0.8, ry + rh);
-    }
-    ctx.stroke();
-
-    // Non-slip maintenance walkway tracks
     if (rw > 45 && rh > 35) {
-      const walkW = 10;
-      const walkX = rx + rw * 0.3;
-      const walkY = ry + 8;
-      const walkH = rh - 16;
+      const walkW = 9;
+      const walkX = rx + rw * 0.28;
+      const walkY = ry + 7;
+      const walkH = rh - 14;
 
-      ctx.fillStyle = '#3a414e';
+      ctx.fillStyle = '#3b4250';
       ctx.fillRect(walkX, walkY, walkW, walkH);
-      ctx.strokeStyle = '#4b5563';
+      ctx.strokeStyle = '#64748b';
       ctx.lineWidth = 0.8;
       ctx.strokeRect(walkX, walkY, walkW, walkH);
 
-      // Diamond tread pattern on walkway (batched into 1 stroke)
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
       ctx.lineWidth = 0.6;
       ctx.beginPath();
       for (let wy = walkY + 3; wy < walkY + walkH; wy += 4) {
-        ctx.moveTo(walkX + 1, wy); ctx.lineTo(walkX + walkW - 1, wy);
+        ctx.moveTo(walkX + 1, wy);
+        ctx.lineTo(walkX + walkW - 1, wy);
       }
       ctx.stroke();
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Helper: Rooftop Environmental Weathering (Лужицы, сырость, потёки)
-  // -------------------------------------------------------------------------
   private static renderRooftopWeathering(
     ctx: CanvasRenderingContext2D,
     rx: number,
@@ -888,39 +1368,34 @@ export class RoofRenderer {
     const freezeProg = ww ? ww.iceFreezeProgress : 0;
     const snowCover = ww ? ww.snowCover : 0;
 
-    // Water pooling depressions & drying mud stains (only holds standing water when wet / post-rain!)
     const seed = Math.abs(bld.x * 19 + bld.y * 37);
     const numPuddles = 1 + (seed % 3);
 
     for (let p = 0; p < numPuddles; p++) {
       const px = rx + rw * (0.2 + 0.3 * p) + (roofNoise(rx + p * 30, ry, 13) - 0.5) * (rw * 0.2);
       const py = ry + rh * (0.25 + 0.25 * p) + (roofNoise(rx, ry + p * 30, 23) - 0.5) * (rh * 0.2);
-      const prx = 8 + (roofNoise(px, py, 51) * 12);
-      const pry = 5 + (roofNoise(px, py, 61) * 7);
+      const prx = 8 + roofNoise(px, py, 51) * 12;
+      const pry = 5 + roofNoise(px, py, 61) * 7;
 
       if (px - prx < rx || px + prx > rx + rw || py - pry < ry || py + pry > ry + rh) continue;
 
-      // Subtle dry mineral/silt weathering stain remains even in dry weather
       ctx.fillStyle = `rgba(12, 16, 22, ${(0.12 + wetness * 0.28).toFixed(3)})`;
       ctx.beginPath();
       ctx.ellipse(px, py, prx + 2, pry + 1.5, 0.15, 0, Math.PI * 2);
       ctx.fill();
 
-      // Standing rainwater (or frozen ice plate) ONLY appears during/after rain or snowmelt
       if (wetness > 0.12 && snowCover < 0.65) {
-        const wAlpha = Math.min(1.0, (wetness - 0.10) / 0.55);
+        const wAlpha = Math.min(1.0, (wetness - 0.1) / 0.55);
         const scale = 0.55 + 0.45 * wAlpha;
-        if (freezeProg > 0.45) {
-          ctx.fillStyle = `rgba(203, 226, 248, ${(0.52 * wAlpha).toFixed(3)})`;
-        } else {
-          ctx.fillStyle = `rgba(15, 30, 48, ${(0.62 * wAlpha).toFixed(3)})`;
-        }
+        ctx.fillStyle =
+          freezeProg > 0.45
+            ? `rgba(203, 226, 248, ${(0.52 * wAlpha).toFixed(3)})`
+            : `rgba(15, 30, 48, ${(0.62 * wAlpha).toFixed(3)})`;
         ctx.beginPath();
         ctx.ellipse(px, py, prx * scale, pry * scale, 0.15, 0, Math.PI * 2);
         ctx.fill();
 
-        // Subtle water/ice surface gloss streak
-        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.20 * wAlpha).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.2 * wAlpha).toFixed(3)})`;
         ctx.lineWidth = 0.8;
         ctx.beginPath();
         ctx.moveTo(px - prx * 0.45 * scale, py - pry * 0.28 * scale);
@@ -930,10 +1405,6 @@ export class RoofRenderer {
     }
   }
 
-  /**
-   * Renders realistic rooftop snow accumulation (roofs whiten early during first snow
-   * with thicker snowdrifts along parapets/eaves and melted dark patches near vents).
-   */
   private static renderRoofSnowOverlay(
     ctx: CanvasRenderingContext2D,
     rx: number,
@@ -942,42 +1413,52 @@ export class RoofRenderer {
     rh: number,
     snowCover: number,
     isGable: boolean,
-    bld: Building
+    bld: Building,
+    proj?: Building3DProjection,
+    ridgeOrParapetZ: number = 0
   ): void {
-    // Roofs cool faster than asphalt roads, catching ~20% stronger dusting on first snow
-    const roofSnow = Math.min(0.92, Math.pow(Math.min(1, snowCover * 1.18), 0.82) * 0.90);
+    const roofSnow = Math.min(0.92, Math.pow(Math.min(1, snowCover * 1.18), 0.82) * 0.9);
     if (roofSnow <= 0.02) return;
 
     ctx.save();
-    // Main roof snow blanket
     ctx.fillStyle = `rgba(238, 244, 252, ${roofSnow.toFixed(3)})`;
     ctx.fillRect(rx, ry, rw, rh);
 
-    // Subtle wind-drifted parapet/eave snow banks (brighter along north/west edges)
     const driftThick = Math.min(12, Math.max(3, Math.min(rw, rh) * 0.14)) * Math.min(1, snowCover * 1.2);
     ctx.fillStyle = `rgba(248, 251, 255, ${(roofSnow * 0.65).toFixed(3)})`;
     ctx.fillRect(rx, ry, rw, driftThick);
     ctx.fillRect(rx, ry, driftThick, rh);
 
-    // Gable ridge highlight & shadowed lower slope
     if (isGable) {
+      const isHoriz = rw >= rh;
+      const sR = roofRelScale(proj, ridgeOrParapetZ);
+      const cx = rx + rw * 0.5;
+      const cy = ry + rh * 0.5;
       ctx.fillStyle = `rgba(186, 204, 224, ${(roofSnow * 0.26).toFixed(3)})`;
-      ctx.fillRect(rx, ry + rh * 0.5, rw, rh * 0.5);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(roofSnow * 0.72).toFixed(3)})`;
-      ctx.lineWidth = 1.6;
+      if (isHoriz) {
+        ctx.fillRect(rx, cy, rw, rh * 0.5);
+      } else {
+        ctx.fillRect(cx, ry, rw * 0.5, rh);
+      }
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(roofSnow * 0.78).toFixed(3)})`;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(rx + 2, ry + rh * 0.5);
-      ctx.lineTo(rx + rw - 2, ry + rh * 0.5);
+      if (isHoriz) {
+        ctx.moveTo(projX(proj, rx + 2, sR), projY(proj, cy, sR));
+        ctx.lineTo(projX(proj, rx + rw - 2, sR), projY(proj, cy, sR));
+      } else {
+        ctx.moveTo(projX(proj, cx, sR), projY(proj, ry + 2, sR));
+        ctx.lineTo(projX(proj, cx, sR), projY(proj, ry + rh - 2, sR));
+      }
       ctx.stroke();
     } else if (snowCover < 0.75) {
-      // Partial first-snow melted dark roofing patches from building heat leakage
       const seed = Math.abs(bld.x * 13 + bld.y * 29);
       const meltAlpha = Math.max(0, (0.75 - snowCover) * 0.45);
       ctx.fillStyle = `rgba(30, 38, 52, ${meltAlpha.toFixed(3)})`;
       for (let i = 0; i < 2; i++) {
         const mx = rx + rw * (0.25 + 0.45 * i) + (roofNoise(rx + i * 17, ry, seed) - 0.5) * rw * 0.12;
         const my = ry + rh * (0.35 + 0.25 * (i & 1));
-        const mr = Math.min(rw, rh) * (0.10 + roofNoise(mx, my, 7) * 0.08);
+        const mr = Math.min(rw, rh) * (0.1 + roofNoise(mx, my, 7) * 0.08);
         if (mr > 3) {
           ctx.beginPath();
           ctx.ellipse(mx, my, mr, mr * 0.72, 0.3, 0, Math.PI * 2);
@@ -988,108 +1469,130 @@ export class RoofRenderer {
     ctx.restore();
   }
 
-  // -------------------------------------------------------------------------
-  // Helper: Residential Multi-tier Mechanical Penthouse (Лифтовая надстройка)
-  // -------------------------------------------------------------------------
-  private static renderResidentialMechanicalPenthouse(
+  private static renderResidentialPenthousesAndVents(
     ctx: CanvasRenderingContext2D,
     rx: number,
     ry: number,
     rw: number,
     rh: number,
-    bld: Building
+    bld: Building,
+    sun: SunShadowState,
+    proj?: Building3DProjection
   ): void {
-    const penW = Math.max(22, rw * 0.28);
-    const penH = Math.max(20, rh * 0.28);
-    const penX = rx + (rw - penW) / 2;
-    const penY = ry + (rh - penH) / 2;
+    const h = hashCoord(bld.x, bld.y);
+    const isHorizontal = bld.width >= bld.height;
+    const longSide = isHorizontal ? rw : rh;
+    const shortSide = isHorizontal ? rh : rw;
 
-    // Penthouse 3D shadow is projected via unified shadow shroud (shadowSystem.ts)
-
-    // Concrete/brick structural walls of penthouse
-    ctx.fillStyle = bld.color || '#334155';
-    ctx.fillRect(penX, penY, penW, penH);
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(penX, penY, penW, penH);
-
-    // Metal roof deck of penthouse
-    ctx.fillStyle = bld.roofColor || '#1e293b';
-    ctx.fillRect(penX + 2, penY + 2, penW - 4, penH - 4);
-    ctx.strokeStyle = bld.accentColor || '#475569';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(penX + 2, penY + 2, penW - 4, penH - 4);
-
-    // Steel access door with lock handle (стальная дверь выхода из машинного отделения)
-    const doorW = 8;
-    const doorH = 3;
-    const doorX = penX + (penW - doorW) / 2;
-    const doorY = penY + penH - 3;
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(doorX, doorY, doorW, doorH);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(doorX + doorW - 2, doorY + 1, 1.2, 1);
-  }
-
-  // -------------------------------------------------------------------------
-  // Helper: Ventilation Ducts, Chimneys & Roof Hatch (Вентшахты и люк выхода)
-  // -------------------------------------------------------------------------
-  private static renderVentilationDuctsAndHatch(
-    ctx: CanvasRenderingContext2D,
-    rx: number,
-    ry: number,
-    rw: number,
-    rh: number,
-    bld: Building
-  ): void {
-    // 1. Steel Fire Roof Access Hatch (Люк выхода на кровлю с защелкой)
-    const hatchX = rx + 8;
-    const hatchY = ry + 8;
-    const hatchW = 8;
-    const hatchH = 8;
-
-    // Hatch 3D shadow is projected via unified shadow shroud (shadowSystem.ts)
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(hatchX, hatchY, hatchW, hatchH);
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.0;
-    ctx.strokeRect(hatchX, hatchY, hatchW, hatchH);
-
-    // Hatch lid latch
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(hatchX + hatchW / 2 - 1, hatchY + hatchH - 2, 2, 1.5);
-
-    // 2. Brick/Concrete Ventilation Shaft Risers (Вентиляционные шахты с зонтами)
-    const numShafts = Math.max(1, Math.min(3, Math.floor(rw / 45)));
-    for (let s = 0; s < numShafts; s++) {
-      const sx = rx + rw - 18 - s * 22;
-      const sy = ry + rh - 18;
-      const sw = 10;
-      const sh = 7;
-
-      if (sx < rx + 15 || sy < ry + 15) continue;
-
-      // Vent shaft 3D shadow is projected via unified shadow shroud (shadowSystem.ts)
-
-      // Red/Yellow brick shaft base
-      ctx.fillStyle = '#8b251e';
-      ctx.fillRect(sx, sy, sw, sh);
-      ctx.strokeStyle = '#50130f';
+    const hatchX = rx + 6;
+    const hatchY = ry + 6;
+    if (rw > 26 && rh > 26) {
+      const ht = drawExtrudedRoofBox(
+        ctx,
+        proj,
+        hatchX,
+        hatchY,
+        8,
+        8,
+        0,
+        4,
+        boxColorsFromRgb(71, 85, 105, sun, 0.1)
+      );
+      ctx.strokeStyle = '#94a3b8';
       ctx.lineWidth = 0.8;
-      ctx.strokeRect(sx, sy, sw, sh);
+      ctx.strokeRect(ht.tx0 + 1, ht.ty0 + 1, Math.max(2, ht.tw - 2), Math.max(2, ht.th - 2));
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(ht.tx0 + ht.tw * 0.5 - 1, ht.ty1 - 2, 2, 1.4);
+    }
 
-      // Galvanized metal storm cap / hood (оцинкованный зонт шахты)
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(sx - 1, sy - 1, sw + 2, 3);
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 0.6;
-      ctx.strokeRect(sx - 1, sy - 1, sw + 2, 3);
+    const numSections = Math.max(1, Math.min(4, Math.floor(longSide / 85)));
+    for (let s = 0; s < numSections; s++) {
+      const frac = (s + 0.5) / numSections;
+      const phW = isHorizontal ? Math.min(26, (longSide / numSections) * 0.38) : Math.min(22, shortSide * 0.42);
+      const phH = isHorizontal ? Math.min(22, shortSide * 0.42) : Math.min(26, (longSide / numSections) * 0.38);
+      const phX = isHorizontal
+        ? rx + longSide * frac - phW * 0.5
+        : rx + (rw - phW) * (((h + s) & 1) ? 0.32 : 0.68);
+      const phY = isHorizontal
+        ? ry + (rh - phH) * (((h + s) & 1) ? 0.32 : 0.68)
+        : ry + longSide * frac - phH * 0.5;
+      const phZ = 18;
+
+      if (phW < 8 || phH < 8) continue;
+
+      drawExtrudedRoofBox(
+        ctx,
+        proj,
+        phX,
+        phY,
+        phW,
+        phH,
+        0,
+        phZ - 2,
+        boxColorsFromRgb(74, 85, 102, sun, 0.04)
+      );
+
+      const cap = drawExtrudedRoofBox(
+        ctx,
+        proj,
+        phX - 1.2,
+        phY - 1.2,
+        phW + 2.4,
+        phH + 2.4,
+        phZ - 2,
+        phZ,
+        boxColorsFromRgb(38, 46, 58, sun, 0.14)
+      );
+
+      ctx.fillStyle = '#181c24';
+      ctx.fillRect(cap.tx0 + 2, cap.ty0 + 2, Math.max(2, cap.tw - 4), Math.max(2, cap.th - 4));
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.28)';
+      ctx.lineWidth = 0.7;
+      ctx.strokeRect(cap.tx0 + 2, cap.ty0 + 2, Math.max(2, cap.tw - 4), Math.max(2, cap.th - 4));
+
+      drawExtrudedRoofBox(
+        ctx,
+        proj,
+        phX + phW * 0.3,
+        phY + phH * 0.3,
+        Math.max(4, phW * 0.4),
+        Math.max(4, phH * 0.4),
+        phZ,
+        phZ + 3,
+        boxColorsFromRgb(100, 116, 139, sun, 0.12)
+      );
+
+      const ventW = 6;
+      const ventH = 6;
+      const ventX = isHorizontal ? phX + phW + 8 : phX + (phW - ventW) * 0.5;
+      const ventY = isHorizontal ? phY + (phH - ventH) * 0.5 : phY + phH + 8;
+      if (ventX + ventW < rx + rw - 2 && ventY + ventH < ry + rh - 2) {
+        drawExtrudedRoofBox(
+          ctx,
+          proj,
+          ventX,
+          ventY,
+          ventW,
+          ventH,
+          0,
+          9.5,
+          boxColorsFromRgb(139, 45, 36, sun, 0.05, '#4c1610')
+        );
+        drawExtrudedRoofBox(
+          ctx,
+          proj,
+          ventX - 1.2,
+          ventY - 1.2,
+          ventW + 2.4,
+          ventH + 2.4,
+          10.5,
+          12.2,
+          boxColorsFromRgb(148, 163, 184, sun, 0.15)
+        );
+      }
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Helper: Commercial Rooftop HVAC Chillers & Equipment
-  // -------------------------------------------------------------------------
   private static renderCommercialRooftopEquipment(
     ctx: CanvasRenderingContext2D,
     rx: number,
@@ -1097,84 +1600,164 @@ export class RoofRenderer {
     rw: number,
     rh: number,
     bld: Building,
-    now: number
+    now: number,
+    sun: SunShadowState,
+    proj?: Building3DProjection
   ): void {
-    // Heavy Industrial Package HVAC Chiller Unit
-    const hvacW = Math.min(34, rw * 0.38);
-    const hvacH = Math.min(22, rh * 0.38);
-    const hvacX = rx + (rw - hvacW) / 2;
-    const hvacY = ry + (rh - hvacH) / 2;
+    const h = hashCoord(bld.x, bld.y);
 
-    // HVAC chiller 3D shadow is projected via unified shadow shroud (shadowSystem.ts)
+    const mechW = Math.min(44, rw * 0.36);
+    const mechH = Math.min(36, rh * 0.36);
+    const mechX = rx + (rw - mechW) * 0.5;
+    const mechY = ry + (rh - mechH) * 0.5;
+    const mechZ =
+      bld.type === 'commercial' || bld.type === 'office' || bld.type === 'business_center' ? 24 : 15;
 
-    // Heavy steel frame & compressor casing
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(hvacX, hvacY, hvacW, hvacH);
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(hvacX, hvacY, hvacW, hvacH);
+    if (mechW > 10 && mechH > 10) {
+      drawExtrudedRoofBox(
+        ctx,
+        proj,
+        mechX,
+        mechY,
+        mechW,
+        mechH,
+        0,
+        mechZ - 2,
+        boxColorsFromRgb(64, 76, 94, sun, 0.06)
+      );
+      const deck = drawExtrudedRoofBox(
+        ctx,
+        proj,
+        mechX - 1,
+        mechY - 1,
+        mechW + 2,
+        mechH + 2,
+        mechZ - 2,
+        mechZ,
+        boxColorsFromRgb(42, 52, 68, sun, 0.12)
+      );
 
-    // Condenser fan discharge grills (2 circular well openings with spinning fans)
-    const fanRadius = Math.min(hvacW * 0.22, 5.5);
-    const fan1X = hvacX + hvacW * 0.3;
-    const fan2X = hvacX + hvacW * 0.7;
-    const fanY = hvacY + hvacH / 2;
-
-    [fan1X, fan2X].forEach((fx, idx) => {
       ctx.fillStyle = '#0f172a';
-      ctx.beginPath();
-      ctx.arc(fx, fanY, fanRadius, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(deck.tx0 + 3, deck.ty0 + 3, Math.max(4, deck.tw - 6), 3);
 
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
-      ctx.lineWidth = 0.6;
-      ctx.stroke();
+      const fanRadius = Math.min(deck.tw * 0.2, deck.th * 0.32, 5.8);
+      if (fanRadius >= 2.2) {
+        const fan1X = deck.tx0 + deck.tw * 0.32;
+        const fan2X = deck.tx0 + deck.tw * 0.68;
+        const fanY = deck.ty0 + deck.th * 0.58;
 
-      // Spinning aerodynamic fan blades
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      const baseAng = (now * 0.008) + (idx * Math.PI / 4);
-      for (let b = 0; b < 4; b++) {
-        const ang = baseAng + b * (Math.PI / 2);
-        ctx.moveTo(fx - Math.cos(ang) * (fanRadius - 1), fanY - Math.sin(ang) * (fanRadius - 1));
-        ctx.lineTo(fx + Math.cos(ang) * (fanRadius - 1), fanY + Math.sin(ang) * (fanRadius - 1));
-      }
-      ctx.stroke();
-    });
-
-    // Glass Skylight Panels on commercial flat roofs
-    const skylightW = Math.min(28, (rw - hvacW) / 2 - 10);
-    if (skylightW > 12) {
-      const sY = ry + 8;
-      const sH = rh - 16;
-      [rx + 8, rx + rw - skylightW - 8].forEach(sx => {
-        // Skylight 3D shadow is projected via unified shadow shroud (shadowSystem.ts)
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.4)';
-        ctx.fillRect(sx, sY, skylightW, sH);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(sx, sY, skylightW, sH);
-
-        // Mullions
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-        ctx.lineWidth = 0.8;
-        for (let my = sY + 8; my < sY + sH; my += 8) {
+        [fan1X, fan2X].forEach((fx, idx) => {
+          ctx.fillStyle = '#090d16';
           ctx.beginPath();
-          ctx.moveTo(sx, my); ctx.lineTo(sx + skylightW, my);
+          ctx.arc(fx, fanY, fanRadius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
+          ctx.lineWidth = 0.7;
           ctx.stroke();
-        }
-      });
+
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 0.85;
+          ctx.beginPath();
+          const baseAng = now * 0.008 + idx * (Math.PI / 4);
+          for (let b = 0; b < 4; b++) {
+            const ang = baseAng + b * (Math.PI / 2);
+            ctx.moveTo(fx - Math.cos(ang) * (fanRadius - 1), fanY - Math.sin(ang) * (fanRadius - 1));
+            ctx.lineTo(fx + Math.cos(ang) * (fanRadius - 1), fanY + Math.sin(ang) * (fanRadius - 1));
+          }
+          ctx.stroke();
+        });
+      }
+    }
+
+    const hvacCount = mechZ > 20 ? 3 : 2;
+    for (let i = 0; i < hvacCount; i++) {
+      const hx = rx + 8 + ((i * 29 + (h & 15)) % Math.max(10, Math.floor(rw - 22)));
+      const hy = ry + 8 + (((i * 43 + (h >> 4)) & 31) % Math.max(10, Math.floor(rh - 22)));
+      if (hx + 12 > mechX - 3 && hx < mechX + mechW + 3 && hy + 10 > mechY - 3 && hy < mechY + mechH + 3) {
+        continue;
+      }
+
+      if (!performanceConfig.lowQualityRendering) {
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(hx + 5.5, hy + 4.5);
+        ctx.lineTo(mechX + mechW * 0.5, hy + 4.5);
+        ctx.lineTo(mechX + mechW * 0.5, mechY + mechH * 0.5);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+
+      const hBox = drawExtrudedRoofBox(
+        ctx,
+        proj,
+        hx,
+        hy,
+        11,
+        9,
+        0,
+        11,
+        boxColorsFromRgb(78, 92, 112, sun, 0.14)
+      );
+      const fr = Math.min(hBox.tw, hBox.th) * 0.32;
+      const fcx = hBox.tx0 + hBox.tw * 0.5;
+      const fcy = hBox.ty0 + hBox.th * 0.5;
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      ctx.arc(fcx, fcy, fr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 0.7;
+      const ang = now * 0.007 + i;
+      ctx.beginPath();
+      ctx.moveTo(fcx - Math.cos(ang) * fr, fcy - Math.sin(ang) * fr);
+      ctx.lineTo(fcx + Math.cos(ang) * fr, fcy + Math.sin(ang) * fr);
+      ctx.moveTo(fcx - Math.sin(ang) * fr, fcy + Math.cos(ang) * fr);
+      ctx.lineTo(fcx + Math.sin(ang) * fr, fcy - Math.cos(ang) * fr);
+      ctx.stroke();
+    }
+
+    const isRetailOrMall = bld.shopBrand !== undefined || bld.type === 'shopping_mall' || bld.type === 'commercial';
+    if (isRetailOrMall) {
+      const skylightW = Math.min(26, (rw - mechW) * 0.5 - 12);
+      if (skylightW > 12 && rh > 28) {
+        const sY = ry + 8;
+        const sH = rh - 16;
+        [rx + 8, rx + rw - skylightW - 8].forEach((sx) => {
+          const sky = drawExtrudedRoofBox(
+            ctx,
+            proj,
+            sx,
+            sY,
+            skylightW,
+            sH,
+            0,
+            6.5,
+            boxColorsFromRgb(14, 116, 144, sun, 0.2, '#38bdf8')
+          );
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          for (let my = sky.ty0 + 8; my < sky.ty1 - 2; my += 8) {
+            ctx.moveTo(sky.tx0, my);
+            ctx.lineTo(sky.tx1, my);
+          }
+          ctx.stroke();
+        });
+      }
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Helper: Roof Details (AC, Helipads, Solar Panels, Water Towers, Antennas)
-  // -------------------------------------------------------------------------
   private static renderBuildingRoofDetails(
     ctx: CanvasRenderingContext2D,
     bld: Building,
-    now: number
+    now: number,
+    sun: SunShadowState,
+    proj?: Building3DProjection
   ): void {
     if (performanceConfig.lowQualityRendering || !bld.roofDetails) return;
 
@@ -1183,33 +1766,35 @@ export class RoofRenderer {
       const dy = bld.y + bld.height * d.ry;
 
       if (d.type === 'ac') {
-        // AC unit 3D shadow is projected via unified shadow shroud (shadowSystem.ts)
-
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(dx, dy, d.rw, d.rh);
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(dx, dy, d.rw, d.rh);
-
+        const acTop = drawExtrudedRoofBox(
+          ctx,
+          proj,
+          dx,
+          dy,
+          d.rw,
+          d.rh,
+          0,
+          12,
+          boxColorsFromRgb(71, 85, 105, sun, 0.14)
+        );
         const numFans = d.rw > d.rh ? 2 : 1;
         for (let f = 0; f < numFans; f++) {
-          const fx = dx + d.rw / (numFans * 2) + f * (d.rw / numFans);
-          const fy = dy + d.rh / 2;
-          const fr = Math.min(d.rw, d.rh) * 0.35;
+          const fx = acTop.tx0 + acTop.tw / (numFans * 2) + f * (acTop.tw / numFans);
+          const fy = acTop.ty0 + acTop.th * 0.5;
+          const fr = Math.min(acTop.tw, acTop.th) * 0.34;
 
-          ctx.fillStyle = '#0f172a';
+          ctx.fillStyle = '#090d16';
           ctx.beginPath();
           ctx.arc(fx, fy, fr, 0, Math.PI * 2);
           ctx.fill();
-
-          ctx.strokeStyle = 'rgba(71, 85, 105, 0.8)';
-          ctx.lineWidth = 0.5;
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.8)';
+          ctx.lineWidth = 0.6;
           ctx.stroke();
 
           ctx.strokeStyle = '#cbd5e1';
-          ctx.lineWidth = 0.8;
+          ctx.lineWidth = 0.85;
           ctx.beginPath();
-          const angleOffset = (now * 0.007) + (f * Math.PI / 4);
+          const angleOffset = now * 0.007 + f * (Math.PI / 4);
           for (let b = 0; b < 4; b++) {
             const bAngle = angleOffset + b * (Math.PI / 2);
             ctx.moveTo(fx - Math.cos(bAngle) * fr, fy - Math.sin(bAngle) * fr);
@@ -1218,139 +1803,203 @@ export class RoofRenderer {
           ctx.stroke();
         }
       } else if (d.type === 'helipad') {
-        // Tarmac pad circle
-        const radius = d.rw / 2;
+        const radius = d.rw * 0.5;
         const cx = dx + radius;
-        const cy = dy + d.rh / 2;
+        const cy = dy + d.rh * 0.5;
 
-        // Helipad 3D shadow is projected via unified shadow shroud (shadowSystem.ts)
+        const padTop = drawExtrudedCylinderBand(
+          ctx,
+          proj,
+          cx,
+          cy,
+          radius,
+          radius,
+          0,
+          3.2,
+          '#0f172a',
+          '#1e293b',
+          '#475569'
+        );
 
-        ctx.fillStyle = '#1e293b';
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Yellow warning boundary circle
         ctx.strokeStyle = '#eab308';
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(cx, cy, radius - 1, 0, Math.PI * 2);
+        ctx.arc(padTop.tx, padTop.ty, Math.max(4, padTop.tr - 1.5), 0, Math.PI * 2);
         ctx.stroke();
 
-        // Target grid lines
-        ctx.strokeStyle = 'rgba(248, 250, 252, 0.3)';
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.32)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(dx, cy); ctx.lineTo(dx + d.rw, cy);
-        ctx.moveTo(cx, dy); ctx.lineTo(cx, dy + d.rh);
+        ctx.moveTo(padTop.tx - padTop.tr * 0.85, padTop.ty);
+        ctx.lineTo(padTop.tx + padTop.tr * 0.85, padTop.ty);
+        ctx.moveTo(padTop.tx, padTop.ty - padTop.tr * 0.85);
+        ctx.lineTo(padTop.tx, padTop.ty + padTop.tr * 0.85);
         ctx.stroke();
 
-        // High-visibility 'H' marking
         ctx.fillStyle = '#eab308';
-        ctx.font = 'bold 24px "Courier New", Courier, monospace';
+        ctx.font = 'bold 22px "Courier New", Courier, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('H', cx, cy);
+        ctx.fillText('H', padTop.tx, padTop.ty);
 
-        // Flashing corner aviation obstruction beacons
-        const beaconLit = (now % 1000) > 500;
+        const beaconLit = now % 1000 > 500;
         if (beaconLit) {
           ctx.fillStyle = '#ef4444';
+          const br = padTop.tr * 0.92;
           ctx.beginPath();
-          ctx.arc(dx + 4, dy + 4, 3, 0, Math.PI * 2);
-          ctx.arc(dx + d.rw - 4, dy + 4, 3, 0, Math.PI * 2);
-          ctx.arc(dx + 4, dy + d.rh - 4, 3, 0, Math.PI * 2);
-          ctx.arc(dx + d.rw - 4, dy + d.rh - 4, 3, 0, Math.PI * 2);
+          ctx.arc(padTop.tx - br * 0.7, padTop.ty - br * 0.7, 2.6, 0, Math.PI * 2);
+          ctx.arc(padTop.tx + br * 0.7, padTop.ty - br * 0.7, 2.6, 0, Math.PI * 2);
+          ctx.arc(padTop.tx - br * 0.7, padTop.ty + br * 0.7, 2.6, 0, Math.PI * 2);
+          ctx.arc(padTop.tx + br * 0.7, padTop.ty + br * 0.7, 2.6, 0, Math.PI * 2);
           ctx.fill();
         }
       } else if (d.type === 'pool') {
+        const rim = drawExtrudedRoofBox(
+          ctx,
+          proj,
+          dx,
+          dy,
+          d.rw,
+          d.rh,
+          0,
+          3.2,
+          boxColorsFromRgb(224, 242, 254, sun, 0.08, '#94a3b8')
+        );
         ctx.fillStyle = '#0284c7';
-        ctx.fillRect(dx, dy, d.rw, d.rh);
-        ctx.strokeStyle = '#e0f2fe';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(dx, dy, d.rw, d.rh);
+        ctx.fillRect(rim.tx0 + 2, rim.ty0 + 2, Math.max(2, rim.tw - 4), Math.max(2, rim.th - 4));
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.35)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(rim.tx0 + 4, rim.ty0 + rim.th * 0.35);
+        ctx.lineTo(rim.tx1 - 5, rim.ty0 + rim.th * 0.35);
+        ctx.moveTo(rim.tx0 + 6, rim.ty0 + rim.th * 0.65);
+        ctx.lineTo(rim.tx1 - 4, rim.ty0 + rim.th * 0.65);
+        ctx.stroke();
       } else if (d.type === 'solar') {
-        // Crystalline Silicon solar array
-        ctx.fillStyle = '#1e3a8a';
-        ctx.fillRect(dx, dy, d.rw, d.rh);
-        ctx.strokeStyle = '#3b82f6';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(dx, dy, d.rw, d.rh);
-
+        drawExtrudedRoofBox(
+          ctx,
+          proj,
+          dx + 2,
+          dy + 2,
+          Math.max(2, d.rw - 4),
+          Math.max(2, d.rh - 4),
+          0,
+          2.5,
+          boxColorsFromRgb(100, 116, 139, sun, 0.06)
+        );
+        const solTop = drawExtrudedRoofBox(
+          ctx,
+          proj,
+          dx,
+          dy,
+          d.rw,
+          d.rh,
+          2.5,
+          6.5,
+          boxColorsFromRgb(30, 58, 138, sun, 0.16, '#60a5fa')
+        );
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
         ctx.lineWidth = 0.5;
         ctx.beginPath();
-        for (let sx = dx + 4; sx < dx + d.rw; sx += 4) {
-          ctx.moveTo(sx, dy); ctx.lineTo(sx, dy + d.rh);
+        for (let sx = solTop.tx0 + 4; sx < solTop.tx1; sx += 4) {
+          ctx.moveTo(sx, solTop.ty0);
+          ctx.lineTo(sx, solTop.ty1);
         }
-        for (let sy = dy + 4; sy < dy + d.rh; sy += 4) {
-          ctx.moveTo(dx, sy); ctx.lineTo(dx + d.rw, sy);
+        for (let sy = solTop.ty0 + 4; sy < solTop.ty1; sy += 4) {
+          ctx.moveTo(solTop.tx0, sy);
+          ctx.lineTo(solTop.tx1, sy);
         }
         ctx.stroke();
       } else if (d.type === 'skylight') {
-        ctx.fillStyle = 'rgba(14, 116, 144, 0.85)';
-        ctx.fillRect(dx, dy, d.rw, d.rh);
-        ctx.strokeStyle = '#0891b2';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(dx, dy, d.rw, d.rh);
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
-        ctx.lineWidth = 1.2;
+        const sky = drawExtrudedRoofBox(
+          ctx,
+          proj,
+          dx,
+          dy,
+          d.rw,
+          d.rh,
+          0,
+          9,
+          boxColorsFromRgb(14, 116, 144, sun, 0.2, '#38bdf8')
+        );
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.moveTo(dx, dy + d.rh); ctx.lineTo(dx + d.rw, dy);
+        ctx.moveTo(sky.tx0, sky.ty1);
+        ctx.lineTo(sky.tx1, sky.ty0);
         ctx.stroke();
       } else if (d.type === 'antenna') {
         if (bld.type === 'residential') {
-          // Authentic round Water Storage Tower with banded wooden staves & conical lid
-          const rad = d.rw / 2;
+          const rad = Math.max(5, d.rw * 0.5);
           const cx = dx + rad;
           const cy = dy + rad;
 
-          // Water tower 3D shadow is projected via unified shadow shroud (shadowSystem.ts)
-
-          // Structural steel support struts
-          ctx.strokeStyle = '#475569';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(cx - rad, cy - rad); ctx.lineTo(cx + rad, cy + rad);
-          ctx.moveTo(cx + rad, cy - rad); ctx.lineTo(cx - rad, cy + rad);
-          ctx.stroke();
-
-          // Wooden stave cylinder body
-          ctx.fillStyle = '#b45309';
-          ctx.beginPath();
-          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-
-          // Conical Roof lid
-          ctx.fillStyle = '#d97706';
-          ctx.beginPath();
-          ctx.arc(cx, cy, rad * 0.75, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          drawExtrudedRoofBox(
+            ctx,
+            proj,
+            cx - rad * 0.72,
+            cy - rad * 0.72,
+            rad * 1.44,
+            rad * 1.44,
+            0,
+            11,
+            boxColorsFromRgb(71, 85, 105, sun, 0.05)
+          );
+          drawExtrudedCylinderBand(ctx, proj, cx, cy, rad, rad, 11, 24, '#92400e', '#b45309', '#451a03');
+          drawExtrudedCylinderBand(
+            ctx,
+            proj,
+            cx,
+            cy,
+            rad * 1.06,
+            rad * 0.22,
+            24,
+            31,
+            '#b45309',
+            '#d97706',
+            '#0f172a'
+          );
         } else {
-          // Transmission antenna mast (shadow projected via unified shadow shroud)
+          const mx0 = dx;
+          const my0 = dy;
+          const sTop = roofRelScale(proj, 38);
+          const mx1 = projX(proj, dx, sTop);
+          const my1 = projY(proj, dy, sTop);
+
+          drawExtrudedRoofBox(ctx, proj, dx - 3, dy - 3, 6, 6, 0, 2, boxColorsFromRgb(71, 85, 105, sun, 0.1));
+
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.42)';
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(dx - 8, dy - 6);
+          ctx.lineTo(mx1, my1);
+          ctx.moveTo(dx + 8, dy - 6);
+          ctx.lineTo(mx1, my1);
+          ctx.moveTo(dx, dy + 9);
+          ctx.lineTo(mx1, my1);
+          ctx.stroke();
 
           ctx.strokeStyle = '#cbd5e1';
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 2.0;
           ctx.beginPath();
-          ctx.moveTo(dx, dy); ctx.lineTo(dx + 12, dy - 12);
+          ctx.moveTo(mx0, my0);
+          ctx.lineTo(mx1, my1);
           ctx.stroke();
 
-          ctx.lineWidth = 1;
+          const sMid = roofRelScale(proj, 26);
+          const dmx = projX(proj, dx, sMid);
+          const dmy = projY(proj, dy, sMid);
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
-          ctx.moveTo(dx + 3, dy - 3); ctx.lineTo(dx + 7, dy - 7);
-          ctx.moveTo(dx + 6, dy - 6); ctx.lineTo(dx + 10, dy - 10);
+          ctx.moveTo(dmx - 5, dmy);
+          ctx.lineTo(dmx + 5, dmy);
           ctx.stroke();
 
-          const beaconLit = (now % 800) > 400;
-          if (beaconLit) {
+          if (now % 800 > 400) {
             ctx.fillStyle = '#ef4444';
             ctx.beginPath();
-            ctx.arc(dx + 12, dy - 12, 2.5, 0, Math.PI * 2);
+            ctx.arc(mx1, my1, 2.4, 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -1358,158 +2007,129 @@ export class RoofRenderer {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Helper: Rooftop Brand Signboards
-  // -------------------------------------------------------------------------
   private static renderBrandSignage(
     ctx: CanvasRenderingContext2D,
     bld: Building,
-    now: number
+    now: number,
+    sun: SunShadowState,
+    proj?: Building3DProjection,
+    parapetZ: number = 6.5
   ): void {
     if (!bld.shopBrand && bld.type !== 'car_dealership') return;
 
     const signCx = bld.x + bld.width / 2;
     const signCy = bld.y + Math.min(30, bld.height * 0.35);
 
+    const drawBoxSign = (w: number, h: number, rgb: [number, number, number], border: string) => {
+      return drawExtrudedRoofBox(
+        ctx,
+        proj,
+        signCx - w * 0.5,
+        signCy - h * 0.5,
+        w,
+        h,
+        parapetZ,
+        parapetZ + 4,
+        boxColorsFromRgb(rgb[0], rgb[1], rgb[2], sun, 0.04, border)
+      );
+    };
+
     if (bld.shopBrand === 'pharmacy_36_6') {
-      const rsw = Math.min(140, bld.width - 20);
-      ctx.fillStyle = '#065f46';
-      ctx.fillRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-      ctx.strokeStyle = '#10b981';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-
-      const cp = (now % 600) > 300;
+      const s = drawBoxSign(Math.min(140, bld.width - 20), 16, [6, 95, 70], '#10b981');
+      const cp = now % 600 > 300;
       ctx.fillStyle = cp ? '#34d399' : '#10b981';
-      ctx.fillRect(signCx - rsw / 2 + 6, signCy - 5, 3, 10);
-      ctx.fillRect(signCx - rsw / 2 + 2.5, signCy - 1.5, 10, 3);
-
+      ctx.fillRect(s.tx0 + 6, s.ty0 + s.th * 0.5 - 5, 3, 10);
+      ctx.fillRect(s.tx0 + 2.5, s.ty0 + s.th * 0.5 - 1.5, 10, 3);
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 8px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('АПТЕКА ПАНАЦЕЯ', signCx + 4, signCy);
+      ctx.fillText('АПТЕКА ПАНАЦЕЯ', s.tx0 + s.tw * 0.5 + 4, s.ty0 + s.th * 0.5);
     } else if (bld.shopBrand === 'pyaterochka') {
-      const rsw = Math.min(150, bld.width - 20);
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-
+      const s = drawBoxSign(Math.min(150, bld.width - 20), 16, [220, 38, 38], '#facc15');
+      const cy = s.ty0 + s.th * 0.5;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(signCx - rsw / 2 + 10, signCy, 6, 0, Math.PI * 2);
+      ctx.arc(s.tx0 + 10, cy, 6, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#dc2626';
       ctx.font = 'bold 7px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Р', signCx - rsw / 2 + 10, signCy + 0.5);
-
+      ctx.fillText('Р', s.tx0 + 10, cy + 0.5);
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 8px sans-serif';
-      ctx.fillText('РЕГУЛЯР', signCx + 6, signCy);
+      ctx.fillText('РЕГУЛЯР', s.tx0 + s.tw * 0.5 + 6, cy);
     } else if (bld.shopBrand === 'cofix_bakery') {
-      const rsw = Math.min(140, bld.width - 20);
-      ctx.fillStyle = '#18181b';
-      ctx.fillRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-      ctx.strokeStyle = '#ea580c';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-
+      const s = drawBoxSign(Math.min(140, bld.width - 20), 16, [24, 24, 27], '#ea580c');
       ctx.fillStyle = '#ea580c';
       ctx.font = 'bold 8px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('УРБАН & БЕЙКЕРИ', signCx, signCy);
+      ctx.fillText('УРБАН & БЕЙКЕРИ', s.tx0 + s.tw * 0.5, s.ty0 + s.th * 0.5);
     } else if (bld.shopBrand === 'bean_bistro') {
-      const rsw = Math.min(140, bld.width - 20);
-      ctx.fillStyle = '#291104';
-      ctx.fillRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-
+      const s = drawBoxSign(Math.min(140, bld.width - 20), 16, [41, 17, 4], '#f59e0b');
       ctx.fillStyle = '#f59e0b';
       ctx.font = 'bold 8px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('BEAN & BISTRO', signCx, signCy);
+      ctx.fillText('BEAN & BISTRO', s.tx0 + s.tw * 0.5, s.ty0 + s.th * 0.5);
     } else if (bld.type === 'car_dealership') {
-      const rsw = Math.min(220, bld.width - 20);
-      ctx.fillStyle = '#09090b';
-      ctx.fillRect(signCx - rsw / 2, signCy - 9, rsw, 18);
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(signCx - rsw / 2, signCy - 9, rsw, 18);
-
+      const s = drawBoxSign(Math.min(220, bld.width - 20), 18, [9, 9, 11], '#38bdf8');
       ctx.fillStyle = '#38bdf8';
       ctx.font = 'bold 8.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('ПРЕМИУМ АВТО • АВТОСАЛОН', signCx, signCy);
+      ctx.fillText('ПРЕМИУМ АВТО • АВТОСАЛОН', s.tx0 + s.tw * 0.5, s.ty0 + s.th * 0.5);
     } else if (bld.shopBrand === 'pitstop_service') {
-      const rsw = Math.min(150, bld.width - 20);
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-      ctx.strokeStyle = '#0284c7';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-
+      const s = drawBoxSign(Math.min(150, bld.width - 20), 16, [15, 23, 42], '#0284c7');
       ctx.fillStyle = '#38bdf8';
       ctx.font = 'bold 8px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('PIT-STOP SERVICE', signCx, signCy);
+      ctx.fillText('PIT-STOP SERVICE', s.tx0 + s.tw * 0.5, s.ty0 + s.th * 0.5);
     } else if (bld.shopBrand === 'splav_gear') {
-      const rsw = Math.min(140, bld.width - 20);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-      ctx.strokeStyle = '#84cc16';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(signCx - rsw / 2, signCy - 8, rsw, 16);
-
+      const s = drawBoxSign(Math.min(140, bld.width - 20), 16, [30, 41, 59], '#84cc16');
       ctx.fillStyle = '#84cc16';
       ctx.font = 'bold 8px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('СПЛАВ ТУРИЗМ', signCx, signCy);
+      ctx.fillText('СПЛАВ ТУРИЗМ', s.tx0 + s.tw * 0.5, s.ty0 + s.th * 0.5);
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Helper: Address Plaque
-  // -------------------------------------------------------------------------
   private static renderAddressPlaque(
     ctx: CanvasRenderingContext2D,
-    bld: Building
+    bld: Building,
+    proj?: Building3DProjection,
+    parapetZ: number = 6.5
   ): void {
     if (!['panel_apartment', 'brick_residential', 'modern_residential', 'suburban'].includes(bld.type)) {
       return;
     }
 
-    let label = (bld as any)._cachedPlaqueLabel;
+    let label = plaqueLabelCache.get(bld);
     if (label === undefined) {
       const apartments = getCityApartments();
-      const apt = apartments.find(a => a.buildingId === bld.id);
+      const apt = apartments.find((a) => a.buildingId === bld.id);
       if (!apt) {
-        (bld as any)._cachedPlaqueLabel = null;
+        plaqueLabelCache.set(bld, null);
         return;
       }
       const parts = apt.address.split(',');
       const cleanAddr = (parts[0] || '').replace('ул. ', '').replace('пр. ', '').trim();
       const houseNum = (parts[1] || '').replace(' д. ', '').replace('д. ', '').trim();
       label = `${cleanAddr}, ${houseNum}`;
-      (bld as any)._cachedPlaqueLabel = label;
+      plaqueLabelCache.set(bld, label);
     }
     if (!label) return;
 
     ctx.save();
+    const s = roofRelScale(proj, parapetZ + 0.5);
     const plaqueW = 76;
     const plaqueH = 16;
-    const px = bld.x + bld.width / 2 - plaqueW / 2;
-    const py = bld.y + bld.height - 24;
+    const px = projX(proj, bld.x + bld.width * 0.5 - plaqueW * 0.5, s);
+    const py = projY(proj, bld.y + bld.height - 24, s);
 
     if (performanceConfig.enableShadows) {
       ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';

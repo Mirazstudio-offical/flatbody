@@ -8073,7 +8073,7 @@ export class GameRenderer {
           ctx.scale(proj.scale, proj.scale);
           ctx.translate(-proj.vx, -proj.vy);
         }
-        GarageCooperativeRenderer.renderGarageRoof(ctx, bld, nightAlpha, player, world);
+        GarageCooperativeRenderer.renderGarageRoof(ctx, bld, nightAlpha, player, world, isRamp ? undefined : proj);
         ctx.restore();
         NewYearSystem.renderBuildingGarlands(ctx, bld, proj, world?.calendar, nightAlpha, now);
         continue;
@@ -8091,7 +8091,7 @@ export class GameRenderer {
         ctx.translate(proj.vx, proj.vy);
         ctx.scale(proj.scale, proj.scale);
         ctx.translate(-proj.vx, -proj.vy);
-        RailwayRenderer.renderRailwayBuildingRoof(ctx, bld, nightAlpha);
+        RailwayRenderer.renderRailwayBuildingRoof(ctx, bld, nightAlpha, proj);
         ctx.restore();
         NewYearSystem.renderBuildingGarlands(ctx, bld, proj, world?.calendar, nightAlpha, now);
         continue;
@@ -8126,11 +8126,11 @@ export class GameRenderer {
         c.scale(proj.scale, proj.scale);
         c.translate(-proj.vx, -proj.vy);
         if (bld.type === 'suburban') {
-          RoofRenderer.renderSuburbanGableRoof(c, bld, nightAlpha, now, world);
+          RoofRenderer.renderSuburbanGableRoof(c, bld, nightAlpha, now, world, proj);
         } else if (bld.type === 'industrial') {
-          RoofRenderer.renderIndustrialRoof(c, bld, nightAlpha, now, world);
+          RoofRenderer.renderIndustrialRoof(c, bld, nightAlpha, now, world, proj);
         } else {
-          RoofRenderer.renderFlatBuildingRoof(c, bld, nightAlpha, now, world);
+          RoofRenderer.renderFlatBuildingRoof(c, bld, nightAlpha, now, world, proj);
         }
         c.restore();
         NewYearSystem.renderBuildingGarlands(c, bld, proj, world?.calendar, nightAlpha, now);
