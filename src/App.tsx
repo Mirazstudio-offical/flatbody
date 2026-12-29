@@ -68,7 +68,8 @@ import {
   applyHeadlightMode,
   getElectricsFaultCounts,
   getNextHeadlightMode,
-  isTurnSignalSideFaulty
+  isTurnSignalSideFaulty,
+  repairAllElectrics
 } from './vehicleLighting';
 import { applyPowertrain, describePowertrain, buildPowertrainPick, pickPowertrain, getPowertrainPickByIds, makePowertrainRng } from './powertrainVariants';
 import { hasVehicleRoofLightbar, doesRoofLightbarPlaySirenAudio } from './vehicleAppearanceModifiers';
@@ -9825,6 +9826,7 @@ export default function App() {
         veh.damage = createDefaultVehicleDamage(veh.length, veh.width);
         veh.engineState = createDefaultEngineState(veh.type);
         veh.fuelSystem = createDefaultFuelSystem(veh.type);
+        repairAllElectrics(veh);
         if (keepPick) applyPowertrain(veh, keepPick);
         setDamageDetails({
           engineSmoking: false,
@@ -9848,6 +9850,7 @@ export default function App() {
       veh.damage = createDefaultVehicleDamage(veh.length, veh.width);
       veh.engineState = createDefaultEngineState(veh.type);
       veh.fuelSystem = createDefaultFuelSystem(veh.type);
+      repairAllElectrics(veh);
       if (keepPick) applyPowertrain(veh, keepPick);
       restoreDriverControls(veh, prevEngine);
     }
@@ -9908,6 +9911,7 @@ export default function App() {
         veh.damage = createDefaultVehicleDamage(veh.length, veh.width);
         veh.engineState = createDefaultEngineState(veh.type);
         veh.fuelSystem = createDefaultFuelSystem(veh.type);
+        repairAllElectrics(veh);
         if (keepPick) applyPowertrain(veh, keepPick);
         restoreDriverControls(veh, prevEngine);
       }
