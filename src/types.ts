@@ -554,6 +554,7 @@ export interface EngineState {
   engineRunning: boolean;       // whether engine is currently running
   ignition?: boolean;           // ignition switch state (on/off)
   engineKnocking: boolean;      // knock/detonation due to low oil or bad fuel
+  knockHoldSec?: number;        // сколько ещё слышен разовый стук, пока у него нет постоянной причины
   engineStalled: boolean;       // engine stalled
   overheatingSteam: boolean;    // thick white steam pouring out from radiator
   isDieselRunaway?: boolean;    // diesel runaway state (разнос дизеля: uncontrolled burning of oil)

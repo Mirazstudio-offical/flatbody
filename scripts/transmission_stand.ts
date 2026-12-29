@@ -697,6 +697,28 @@ function scenarioSelector(): void {
     if ([30, 90, 120, 150, 240].includes(f)) marks.push(`${fmt(f / 60)} s ${fmt(veh.engineState!.engineRPM, 0)}`);
   }
   console.log(`MT5 neutral, throttle for 1.5 s: ${marks.join(', ')}`);
+
+  // N and back to D on the move: the automatic must take a gear that fits the road speed
+  for (const id of ['trn_at3_retro', 'trn_at6', 'trn_at10', 'trn_dsg8_sport']) {
+    for (const kmh of [60, 130]) {
+      const coast = createMockWorld();
+      const car = spawn(coast, id, kmh);
+      const e = car.engineState!;
+      e.autoGearMode = 'N';
+      e.currentGear = 0;
+      for (let f = 0; f < 60; f++) stepFull(coast, car, emptyInput());
+      const down = emptyInput();
+      down.shiftUp = true;
+      stepFull(coast, car, down);
+      const gear = e.currentGear;
+      let peak = 0;
+      for (let f = 0; f < 180; f++) {
+        stepFull(coast, car, emptyInput());
+        peak = Math.max(peak, e.engineRPM);
+      }
+      console.log(`${id.padEnd(14)} ${String(kmh).padStart(3)} km/h N -> D: gear ${gear}, peak ${fmt(peak, 0)} rpm, engine % ${fmt(e.engineHealth, 0)}, gearbox % ${fmt(e.transmissionHealth, 0)}`);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
