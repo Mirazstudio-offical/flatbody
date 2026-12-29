@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { BulbId, FuseId, HeadlightMode, Vehicle, VehicleElectrics } from './types';
 import { getMasterVehicleConfig } from './vehicleMasterRegistry';
+import { cornerShortProbability, hasLiveBattery, rollCrushIncrement } from './crashIgnition';
 
 export const BULB_TO_FUSE: Record<BulbId, FuseId> = {
   headLowL: 'headLow',
@@ -382,7 +383,8 @@ export function stepVehicleElectrics(
 export function applyImpactBulbDamage(
   car: Vehicle,
   side: 'FL' | 'FR' | 'RL' | 'RR',
-  crush: number
+  crush: number,
+  previousCrush: number
 ): void {
   if (crush < 0.08) return;
   const el = ensureVehicleElectrics(car);
@@ -405,14 +407,25 @@ export function applyImpactBulbDamage(
   }
 
   // Hard corner impact on an energized circuit can short and blow its fuse
-  if (crush >= 0.28) {
-    const fuseCandidates: FuseId[] = (side === 'FL' || side === 'FR')
-      ? (['headLow', 'headHigh', 'frontFog', 'turnHazard', 'position'] as FuseId[])
-      : (['brake', 'reverse', 'rearFog', 'turnHazard', 'position'] as FuseId[]);
-    const liveFuses = fuseCandidates.filter((f) => !el.fuses[f]);
-    if (liveFuses.length > 0 && Math.random() < Math.min(0.45, (crush - 0.22) * 1.1)) {
-      const fuse = liveFuses[Math.floor(Math.random() * liveFuses.length)];
-      el.fuses[fuse] = true;
+  if (hasLiveBattery(car) && rollCrushIncrement(previousCrush, crush, cornerShortProbability)) {
+    const mainHigh = isEffectiveHighBeam(car);
+    const mainLow = isMainHeadlightRequested(car) && !mainHigh;
+    const posOn = Boolean(car.positionLightsOn || mainLow || mainHigh);
+    const energized: FuseId[] = [];
+    if (side === 'FL' || side === 'FR') {
+      if (mainLow) energized.push('headLow');
+      if (mainHigh) energized.push('headHigh');
+      if (car.frontFogLightsOn) energized.push('frontFog');
+    } else {
+      if (car.brakeLightsOn) energized.push('brake');
+      if (car.isReversing) energized.push('reverse');
+      if (car.rearFogLightsOn && posOn) energized.push('rearFog');
+    }
+    if (car.turnSignal !== 'none') energized.push('turnHazard');
+    if (posOn) energized.push('position');
+    const liveFuses = energized.filter((f) => !el.fuses[f]);
+    if (liveFuses.length > 0) {
+      el.fuses[liveFuses[Math.floor(Math.random() * liveFuses.length)]] = true;
     }
   }
 }

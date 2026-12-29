@@ -471,8 +471,11 @@ export function insertNozzleIntoVehicle(
         // Fire explosion check
         if (vehicle.engineState?.engineRunning) {
           if (!vehicle.damage) vehicle.damage = {} as any;
-          vehicle.damage.engineFire = true;
+          // Газ вспыхивает у горловины: очаг сзади. Без него пожар откатывался в тление под капотом
+          vehicle.damage.fireOrigin = 'rear';
           vehicle.damage.fuelTankFire = true;
+          vehicle.damage.fireTimer = 0;
+          vehicle.damage.fireIntensity = 0.65;
         }
       } else {
         // Petrol/diesel into gas vehicle
