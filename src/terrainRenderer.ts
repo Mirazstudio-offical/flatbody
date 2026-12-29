@@ -7,6 +7,7 @@
 // - Persistent physical trampling map (притоптанная колёсами и ногами трава)
 
 import { getJunctionShapes, isInsideJunction, type JunctionShape } from './junctionGeometry';
+import { visualPerfNow } from './replayClock';
 import {
   GameWorld,
   Player,
@@ -1450,7 +1451,7 @@ export class TerrainRenderer {
     const season = world.calendar?.season || 'summer';
     if (season === 'winter') return;
 
-    const nowSec = performance.now() * 0.001;
+    const nowSec = visualPerfNow() * 0.001;
     const isAutumn = season === 'autumn';
     const isSpring = season === 'spring';
     const isWet = getEffectiveWeatherWeights(world).isWetSurface;

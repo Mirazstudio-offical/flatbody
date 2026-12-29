@@ -199,6 +199,7 @@ import {
   renderDetailedPlayerHead,
 } from './humanRenderer';
 import { getOutsideTemperature, getSurfaceTypeAt } from './physics';
+import { visualDateNow, visualPerfNow } from './replayClock';
 
 interface CloudShadowLobe {
   relX: number;
@@ -2126,7 +2127,7 @@ export class GameRenderer {
     this.renderWheelGroundParticles(frameParticles, world.cleanMode);
 
     // 14f. Ballistic projectiles, tracers, ejected shell casings, impact marks & physiological aiming reticle
-    renderWeaponWorldEffects(this.ctx, world, player, camera.zoom, performance.now() * 0.001);
+    renderWeaponWorldEffects(this.ctx, world, player, camera.zoom, visualPerfNow() * 0.001);
 
     const isRaining = world.weather === 'rain' || world.weather === 'storm';
     const isFog = world.weather === 'fog';
@@ -4763,7 +4764,7 @@ export class GameRenderer {
       // 2D fallback sun-glint oval only when GPU PostFX shader is turned off
       if (!useGpu && fx.sunElev > 0.05) {
         const sun = toLocal(-fx.shadowDirX, -fx.shadowDirY);
-        const shimmer = 0.85 + 0.15 * Math.sin(performance.now() * 0.002 + seed);
+        const shimmer = 0.85 + 0.15 * Math.sin(visualPerfNow() * 0.002 + seed);
         ctx.fillStyle = `rgba(255, 255, 255, ${(0.45 * fx.sunElev * strength * alpha * shimmer).toFixed(3)})`;
         ctx.beginPath();
         safeEllipse(ctx, sun.x * rx * 0.35, sun.y * ry * 0.35, rx * 0.22, ry * 0.1, Math.atan2(sun.y, sun.x), 0, Math.PI * 2);
@@ -5520,7 +5521,7 @@ export class GameRenderer {
         this.drawOrganicBlob(ctx, scorchRx, scorchRy, seed + 2, rough);
         ctx.fill();
 
-        const nowSec = performance.now() * 0.001;
+        const nowSec = visualPerfNow() * 0.001;
         const flicker = 0.90 + 0.06 * Math.sin(nowSec * 14.3 + seed) + 0.04 * Math.cos(nowSec * 23.7 - seed);
         const glowRad = rx * 1.04 * flicker;
         const glowGrad = safeRadialGradient(ctx, 0, 0, rx * 0.1, 0, 0, glowRad);
@@ -6831,7 +6832,7 @@ export class GameRenderer {
           ctx.strokeRect(bld.x + 12, bld.y + bld.height - 18, bld.width - 24, 15);
 
           // Animated pulsing green medical cross on the left & right
-          const crossPulse = 0.7 + 0.3 * Math.sin(Date.now() / 300);
+          const crossPulse = 0.7 + 0.3 * Math.sin(visualDateNow() / 300);
           const crossSize = 10;
           [bld.x + 22, bld.x + bld.width - 22].forEach(cx => {
             ctx.fillStyle = `rgba(16, 185, 129, ${0.4 * crossPulse})`;
@@ -7729,7 +7730,7 @@ export class GameRenderer {
   // --- DETAILED GRAND CENTRAL FOUNTAIN BASE RENDERER ---
   private renderParkFountainBase(bld: Building, nightAlpha: number = 0) {
     const ctx = this.ctx;
-    const now = Date.now();
+    const now = visualDateNow();
     const cx = bld.x + bld.width / 2;
     const cy = bld.y + bld.height / 2;
     const outerR = bld.width / 2; // ~38px
@@ -7915,7 +7916,7 @@ export class GameRenderer {
   // --- DETAILED GRAND CENTRAL FOUNTAIN SPRAY RENDERER (TOP PASS) ---
   private renderParkFountainSpray(bld: Building, nightAlpha: number = 0) {
     const ctx = this.ctx;
-    const now = Date.now();
+    const now = visualDateNow();
     const cx = bld.x + bld.width / 2;
     const cy = bld.y + bld.height / 2;
     const outerR = bld.width / 2;
@@ -8011,7 +8012,7 @@ export class GameRenderer {
     maxY: number = Infinity
   ) {
     const ctx = this.ctx;
-    const now = Date.now();
+    const now = visualDateNow();
     const sunState = getCurrentSunShadowState();
     const sorted = sortBuildingsBackToFront(
       buildings,
@@ -8580,7 +8581,7 @@ export class GameRenderer {
     const needMask = performanceConfig.enableGpuPostFx;
 
     // Trees
-    const nowSec = performance.now() * 0.001;
+    const nowSec = visualPerfNow() * 0.001;
     this.lastTreeWindNowSec = nowSec;
     for (const tree of trees) {
       const r = Math.max(8, tree.radius || 16);
@@ -9251,7 +9252,7 @@ export class GameRenderer {
     const under = this.lampsUnderBuildings;
     if (pass === 'under' && under.size === 0) return;
     // Tall Intact Lampposts, Surveillance Camera Masts & Power Poles
-    const lampNowMs = Date.now();
+    const lampNowMs = visualDateNow();
     const lampTimeHour = world?.timeHour ?? (nightAlpha > 0.25 ? 23 : 12);
     const lampCalSeason = world?.calendar?.season ?? world?.season ?? season;
     const lampSunrise =
@@ -10298,7 +10299,7 @@ export class GameRenderer {
 
       if (inter && phase && prop.direction) {
         if (inter.isSignalLost) {
-          const isFlashOn = Math.floor(performance.now() / 500) % 2 === 0;
+          const isFlashOn = Math.floor(visualPerfNow() / 500) % 2 === 0;
           lightState = isFlashOn ? 'yellow' : 'off';
           pedSignal = 'wait';
         } else {
@@ -10314,7 +10315,7 @@ export class GameRenderer {
 
       const isRed = lightState === 'red' || lightState === 'red_yellow';
       const isYellow = lightState === 'yellow' || lightState === 'red_yellow';
-      const isGreen = lightState === 'green' || (lightState === 'green_flashing' && Math.floor(Date.now() / 250) % 2 === 0);
+      const isGreen = lightState === 'green' || (lightState === 'green_flashing' && Math.floor(visualDateNow() / 250) % 2 === 0);
 
       const facingAngle = prop.angle;
 
@@ -11801,7 +11802,7 @@ export class GameRenderer {
     const gBufSnowCover = world.snowCover ?? (season === 'winter' ? 0.85 : 0);
     const gBufSnowTier = Math.round(Math.max(0, Math.min(1, gBufSnowCover)) * 4);
     const sunState = getCurrentSunShadowState();
-    const treeNowSec = this.lastTreeWindNowSec || performance.now() * 0.001;
+    const treeNowSec = this.lastTreeWindNowSec || visualPerfNow() * 0.001;
     for (let i = 0; i < vpTrees.length; i++) {
       const t = vpTrees[i];
       if ((t as any).isStump) continue;
@@ -11851,7 +11852,7 @@ export class GameRenderer {
     const isSwimming = !!(player as Player).isSwimming || waterDepth > 0.85;
     const isWading = !isSwimming && waterDepth > 0.06;
     const jumpMeters = Math.max(0, (player as Player).z || 0);
-    const nowSec = performance.now() * 0.001;
+    const nowSec = visualPerfNow() * 0.001;
     const pose = computeHumanPose(player as Player, true, nowSec);
 
     // Кольцо только у чужих игроков и только когда ники выключены (в воде скрыто)
@@ -12119,7 +12120,7 @@ export class GameRenderer {
 
       // 4. Held Hand Items & Active Consumption Item (positioned at exact articulated hand coordinates)
       const consItem = ((player as Player).consumption as any)?.item;
-      const nowWpnSec = performance.now() * 0.001;
+      const nowWpnSec = visualPerfNow() * 0.001;
       if (player.leftHandItem) {
         if (isWeaponItemId(player.leftHandItem.itemId)) {
           drawHeldWeaponTopDown(ctx, player as Player, player.leftHandItem, pose, 'left', nowWpnSec);
@@ -12264,7 +12265,7 @@ export class GameRenderer {
 
     // Flying levitation aura & indicator
     if (player.isFlying) {
-      const flyPulse = Math.sin(Date.now() * 0.008) * 1.5;
+      const flyPulse = Math.sin(visualDateNow() * 0.008) * 1.5;
       ctx.strokeStyle = '#06b6d4';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -12350,7 +12351,7 @@ export class GameRenderer {
     // they always stay upright and face the screen, whatever the heading of the map is.
     const screenAngle = camera ? camera.angle + Math.PI / 2 : 0;
     const zoom = camera?.zoom ?? 1;
-    const now = Date.now();
+    const now = visualDateNow();
 
     // 1. Remote Players Overhead Tags & Bubbles
     if (remotePlayers && remotePlayers.length > 0) {
@@ -12518,7 +12519,7 @@ export class GameRenderer {
     screenAngle: number = 0,
     zoom: number = 1,
     worldLift: number = 13,
-    now: number = Date.now()
+    now: number = visualDateNow()
   ) {
     const showNameTag = !isLocalPlayer && performanceConfig.enableNameTags;
     const rawBubbleText = bubble?.text?.trim() || '';
@@ -12819,7 +12820,7 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(pos.x, pos.y);
 
-    const now = Date.now();
+    const now = visualDateNow();
     const pulse = Math.sin(now * 0.008) * 0.15 + 0.85;
 
     // 1. Placement ring on ground
@@ -13914,7 +13915,7 @@ export class GameRenderer {
 
           // Sub-hood / chassis seam incandescent thermal glow
           if ((dmg.engineFire || dmg.fuelTankFire || dmg.cabinFire) && !dmg.isFullyBurnt) {
-            const nowSec = performance.now() * 0.001;
+            const nowSec = visualPerfNow() * 0.001;
             const glowPulse = 0.82 + 0.11 * Math.sin(nowSec * 14.5 + car.x * 0.05) + 0.07 * Math.cos(nowSec * 23.3 + car.y * 0.05);
             const isRearOnly = dmg.fuelTankFire && !dmg.cabinFire && !dmg.engineFire;
             const glowCenter = dmg.cabinFire ? 0 : (isRearOnly ? -halfL * 0.34 : halfL * 0.28);
@@ -15518,7 +15519,7 @@ export class GameRenderer {
 
         // Interior furnace glow visible through cabin glass and roof seams during active cabin fire
         if (dmg.cabinFire && !dmg.isFullyBurnt) {
-          const nowSec = performance.now() * 0.001;
+          const nowSec = visualPerfNow() * 0.001;
           const fPulse = 0.84 + 0.10 * Math.sin(nowSec * 15.7 + car.x * 0.07) + 0.06 * Math.cos(nowSec * 24.3 + car.y * 0.07);
           const fInt = Math.max(0.45, dmg.fireIntensity || 0.8);
           const cabGlowR = Math.max(cabinL, cabinW) * 0.62;
@@ -16249,7 +16250,7 @@ export class GameRenderer {
       this.width,
       this.height,
       this.backingScale,
-      performance.now() * 0.001,
+      visualPerfNow() * 0.001,
       { x: sunState.sunDirX ?? 0.42, y: sunState.sunDirY ?? 0.91 },
       Math.max(0.0, Math.min(1.0, 1.0 - this.currentNightAlpha * 1.15)),
       this.currentWorldWind,
@@ -16870,7 +16871,7 @@ export class GameRenderer {
 
     const windVx = world.wind ? world.wind.vx * (world.wind.gust ?? 1.0) : 14;
     const windVy = world.wind ? world.wind.vy * (world.wind.gust ?? 1.0) : 4;
-    const nowSec = performance.now() * 0.001;
+    const nowSec = visualPerfNow() * 0.001;
 
     // 1. Burning Ground Fluid Stains (Fuel & Heavy Oil Pools)
     const stains = world.stains;
@@ -17361,8 +17362,8 @@ export class GameRenderer {
       world.calendar?.sunsetHour ??
       (calSeason === 'winter' ? 16.2 : calSeason === 'summer' ? 21.1 : calSeason === 'autumn' ? 18.2 : 19.0);
 
-    const nowMsForLamps = Date.now();
-    const lampClockMs = performance.now();
+    const nowMsForLamps = visualDateNow();
+    const lampClockMs = visualPerfNow();
     const getStreetLampEmission = (prop: StreetProp) =>
       getStreetLampEmissionInfo(prop, timeHour, effectiveAlpha, calSunrise, calSunset, fogFactor, nowMsForLamps);
 
@@ -17455,7 +17456,7 @@ export class GameRenderer {
       const state = (prop.direction === 'north' || prop.direction === 'south') ? phase.nsState : phase.ewState;
       if (state === 'green') return [34, 215, 118];
       if (state === 'green_flashing') {
-        return Math.floor(Date.now() / 250) % 2 === 0 ? [34, 215, 118] : null;
+        return Math.floor(visualDateNow() / 250) % 2 === 0 ? [34, 215, 118] : null;
       }
       if (state === 'yellow') return [245, 185, 36];
       return [255, 58, 52];
@@ -18372,7 +18373,7 @@ export class GameRenderer {
     }
 
     // K. Active Fires (Burning ground stains & burning vehicles) illuminate darkness and shadows with blackbody amber-orange flicker!
-    const nowFireSec = performance.now() * 0.001;
+    const nowFireSec = visualPerfNow() * 0.001;
     if (world.stains) {
       const stainStart = Math.max(0, world.stains.length - performanceConfig.stainsLimit);
       for (let si = stainStart; si < world.stains.length; si++) {
@@ -19693,7 +19694,7 @@ export class GameRenderer {
 
     // H. Active Fires Photometric Blackbody Radiance (Warm flickering firelight pool on asphalt, cars & walls)
     {
-      const nowAddSec = performance.now() * 0.001;
+      const nowAddSec = visualPerfNow() * 0.001;
       const ambientBoost = 0.28 + 0.72 * Math.max(effectiveAlpha, sunState.shadowOpacity * 0.65);
 
       const drawWarmFirePool = (fx: number, fy: number, coreR: number, outerR: number, peakAlpha: number) => {
@@ -19779,7 +19780,7 @@ export class GameRenderer {
       return;
     }
 
-    const now = performance.now();
+    const now = visualPerfNow();
     const timeSec = now * 0.001;
 
     // =========================================================================
@@ -20560,7 +20561,7 @@ export class GameRenderer {
     ctx.stroke();
 
     // Inner animated white dashed centerline
-    const dashOffset = (Date.now() / 20) % 30;
+    const dashOffset = (visualDateNow() / 20) % 30;
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 5;
     ctx.setLineDash([16, 14]);
@@ -20572,7 +20573,7 @@ export class GameRenderer {
 
     // 2. Render Destination Flag Pin at target
     const dest = world.gpsDestination;
-    const pulse = (Date.now() % 1200) / 1200;
+    const pulse = (visualDateNow() % 1200) / 1200;
 
     ctx.save();
     ctx.translate(dest.x, dest.y);
@@ -20621,7 +20622,7 @@ export class GameRenderer {
 
     const scaleMult = weights.cloudShadowScale;
     const ctx = this.ctx;
-    const timeSec = performance.now() * 0.001;
+    const timeSec = visualPerfNow() * 0.001;
 
     // Atmospheric upper wind drift (slow, majestic movement across the world)
     const windVx = world.wind ? (world.wind.vx * 0.35) : 24;

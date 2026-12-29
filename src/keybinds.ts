@@ -67,6 +67,7 @@ export type KeybindAction =
   | 'chat'
   | 'onlineMenu'
   | 'photoMode'
+  | 'toggleRecording'
   // Debug & Tools
   | 'slowMotion'
   | 'cycleTime'
@@ -164,6 +165,7 @@ export const KEYBIND_DEFINITIONS: KeybindDefinition[] = [
   { id: 'chat', label: 'Чат', group: 'interface', context: 'global', defaultCode: 'Enter' },
   { id: 'onlineMenu', label: 'Онлайн / серверы', group: 'interface', context: 'global', defaultCode: 'KeyO' },
   { id: 'photoMode', label: 'Фоторежим (скрыть интерфейс)', group: 'interface', context: 'global', defaultCode: 'F8' },
+  { id: 'toggleRecording', label: 'Запись геймплея (повторы)', group: 'interface', context: 'global', defaultCode: 'F9' },
 
   // Debug & Tools
   { id: 'slowMotion', label: 'Замедление времени', group: 'debug', context: 'global', defaultCode: 'KeyT' },

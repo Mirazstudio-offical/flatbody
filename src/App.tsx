@@ -196,6 +196,11 @@ import { RadialMenu } from './components/RadialMenu';
 import { SpeedometerHUD } from './components/SpeedometerHUD';
 import { GameNotifications } from './components/GameNotifications';
 import { performanceConfig, capNearest, isMobileOrLowEndDevice } from './performanceConfig';
+import { ReplayRecorder } from './replayRecorder';
+import { saveReplayRecording } from './replayStorage';
+import { setWorldRoadsForElevation, setWorldHeightfield } from './terrainElevation';
+import { setUniformGround } from './biomeSystem';
+import { setWorldWaterAreas } from './osmWater';
 import { crashLogger, CrashReport } from './crashLogger';
 import { CrashAlertToast } from './components/CrashAlertToast';
 import { findPointedInteraction, canUseActiveHandItem, InteractionTarget } from './interactionSystem';
@@ -212,6 +217,7 @@ const CollisionTest = React.lazy(() => import('./components/CollisionTest').then
 const InventoryModal = React.lazy(() => import('./components/InventoryModal').then((m) => ({ default: m.InventoryModal })));
 const SelfInspectionModal = React.lazy(() => import('./components/SelfInspectionModal').then((m) => ({ default: m.SelfInspectionModal })));
 const LimbTreatmentModal = React.lazy(() => import('./components/LimbTreatmentModal').then((m) => ({ default: m.LimbTreatmentModal })));
+const ReplayStudioModal = React.lazy(() => import('./components/ReplayStudioModal').then((m) => ({ default: m.ReplayStudioModal })));
 import type { CityShop } from './components/ShopModal';
 const ShopModal = React.lazy(() => import('./components/ShopModal').then((m) => ({ default: m.ShopModal })));
 const CarDealershipModal = React.lazy(() => import('./components/CarDealershipModal').then((m) => ({ default: m.CarDealershipModal })));
@@ -655,6 +661,13 @@ export default function App() {
   const [isPauseMenuOpen, setIsPauseMenuOpen] = useState<boolean>(false);
   const [isPerfTestOpen, setIsPerfTestOpen] = useState<boolean>(false);
   const [isCollisionTestOpen, setIsCollisionTestOpen] = useState<boolean>(false);
+  const [isReplayStudioOpen, setIsReplayStudioOpen] = useState<boolean>(false);
+  const isReplayStudioOpenRef = useRef<boolean>(false);
+  isReplayStudioOpenRef.current = isReplayStudioOpen;
+  const [isRecordingReplay, setIsRecordingReplay] = useState<boolean>(false);
+  const [recordingElapsedSec, setRecordingElapsedSec] = useState<number>(0);
+  const replayRecorderRef = useRef<ReplayRecorder | null>(null);
+  const recordingHudTimerRef = useRef<number>(0);
   const isPauseMenuOpenRef = useRef<boolean>(false);
   isPauseMenuOpenRef.current = isPauseMenuOpen;
   /** True while the world is being torn down on exit: no save may run, it would write a half-reset world over the slot. */
@@ -1147,6 +1160,7 @@ export default function App() {
     isDateTimePickerOpen: false,
     isPerfTestOpen: false,
     isCollisionTestOpen: false,
+    isReplayStudioOpen: false,
     hasActiveElevator: false,
   });
   modalStateRef.current = {
@@ -1175,6 +1189,7 @@ export default function App() {
     isDateTimePickerOpen,
     isPerfTestOpen,
     isCollisionTestOpen,
+    isReplayStudioOpen,
     hasActiveElevator: Boolean(activeElevatorMenu),
   };
 
@@ -1338,6 +1353,84 @@ export default function App() {
     if (isPhotoModeRef.current) exitPhotoMode();
     else enterPhotoMode();
   };
+
+  const stopAndSaveReplayRecording = useCallback(async (silent = false) => {
+    const rec = replayRecorderRef.current;
+    if (!rec || !rec.isRecording()) {
+      setIsRecordingReplay(false);
+      setRecordingElapsedSec(0);
+      return;
+    }
+    const thumb = captureThumbnail(canvasRef.current);
+    const recording = rec.stop(thumb);
+    setIsRecordingReplay(false);
+    setRecordingElapsedSec(0);
+    if (!recording) {
+      if (!silent && playerRef.current) {
+        addPlayerNotification(playerRef.current, 'Запись слишком короткая', 'info');
+      }
+      return;
+    }
+    try {
+      await saveReplayRecording(recording);
+      if (!silent && playerRef.current) {
+        addPlayerNotification(playerRef.current, `Повтор сохранён (${recording.frames.length} кадр.)`, 'info');
+      }
+    } catch (err) {
+      console.error('[Replay] Failed to save recording:', err);
+      if (!silent && playerRef.current) {
+        addPlayerNotification(playerRef.current, 'Не удалось сохранить запись повтора', 'warning');
+      }
+    }
+  }, []);
+
+  const toggleReplayRecording = useCallback(() => {
+    const world = worldRef.current;
+    const player = playerRef.current;
+    if (!world || !player) return;
+
+    if (replayRecorderRef.current?.isRecording()) {
+      void stopAndSaveReplayRecording(false);
+      return;
+    }
+
+    const sessionInfo = {
+      mapId: activeWorldRef.current.mapId || DEFAULT_MAP_ID,
+      mapName: activeWorldRef.current.worldName || 'flatbody',
+      gameMode: world.gameMode || 'career',
+      osmConfig: activeWorldRef.current.osmConfig ?? null,
+    };
+    const recorder = replayRecorderRef.current ?? new ReplayRecorder(sessionInfo);
+    replayRecorderRef.current = recorder;
+    recorder.start(sessionInfo, world, player);
+    setIsRecordingReplay(true);
+    setRecordingElapsedSec(0);
+    addPlayerNotification(player, `Запись геймплея запущена [${getKeybindLabel('toggleRecording')}]`, 'info');
+  }, [stopAndSaveReplayRecording]);
+
+  const stopAndSaveReplayRecordingRef = useRef(stopAndSaveReplayRecording);
+  stopAndSaveReplayRecordingRef.current = stopAndSaveReplayRecording;
+  const toggleReplayRecordingRef = useRef(toggleReplayRecording);
+  toggleReplayRecordingRef.current = toggleReplayRecording;
+
+  const handleOpenReplayStudio = useCallback(() => {
+    if (replayRecorderRef.current?.isRecording()) {
+      void stopAndSaveReplayRecordingRef.current(true);
+    }
+    setIsPauseMenuOpen(false);
+    setIsReplayStudioOpen(true);
+  }, []);
+
+  const handleCloseReplayStudio = useCallback(() => {
+    setIsReplayStudioOpen(false);
+    const w = worldRef.current;
+    if (w) {
+      setWorldRoadsForElevation(w.roads);
+      setWorldWaterAreas(w.mapAreas);
+      setWorldHeightfield(w.heightfield);
+      setUniformGround(w.features?.biomes === 'uniform');
+    }
+  }, []);
 
   const openPauseMenu = () => {
     if (isPhotoModeRef.current) exitPhotoMode();
@@ -3783,6 +3876,9 @@ export default function App() {
     if (isExitingRef.current) return;
     isExitingRef.current = true;
     try {
+      if (replayRecorderRef.current?.isRecording()) {
+        await stopAndSaveReplayRecordingRef.current(true);
+      }
       await runExitToMainMenu();
     } catch (err) {
       // A failed teardown must not leave the player on a loading screen forever
@@ -4643,6 +4739,7 @@ export default function App() {
       }
 
       const m = modalStateRef.current;
+      if (isReplayStudioOpenRef.current) return;
 
       if (code === 'Escape') {
         if (isMainMenuOpenRef.current || isLoadingRef.current) {
@@ -4775,6 +4872,11 @@ export default function App() {
 
       // --- GLOBAL IN-GAME TOGGLES (no auto-repeat) ---
       if (!e.repeat) {
+        if (matchesKeybind('toggleRecording', code)) {
+          toggleReplayRecordingRef.current();
+          e.preventDefault();
+          return;
+        }
         if (matchesKeybind('photoMode', code)) {
           togglePhotoMode();
           e.preventDefault();
@@ -5796,7 +5898,7 @@ export default function App() {
     let lastFrameAt = -Infinity;
 
     const gameLoop = (now: number) => {
-      if (isMainMenuOpenRef.current || isLoadingRef.current) {
+      if (isMainMenuOpenRef.current || isLoadingRef.current || isReplayStudioOpenRef.current) {
         animationFrameId = requestAnimationFrame(gameLoop);
         return;
       }
@@ -7702,6 +7804,32 @@ export default function App() {
             ctx.clearRect(0, 0, width, height);
             ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
             if (!isOpaqueFullscreenModalOpen) drawMods(ctx, camera, layer.clientWidth, layer.clientHeight);
+          }
+        }
+
+        // Capture dynamic gameplay frame into active replay recorder (up to 24 Hz)
+        if (replayRecorderRef.current?.isRecording()) {
+          const recOk = replayRecorderRef.current.recordStep(
+            dt,
+            world,
+            player,
+            camera,
+            displayTimeHourRef.current,
+            weatherRef.current,
+            previousWeatherRef.current,
+            weatherTransitionRef.current,
+            calendarRef.current,
+            onlineManager.getRemotePlayersArray(),
+            onlineManager.getSpeechBubbles()
+          );
+          if (!recOk) {
+            void stopAndSaveReplayRecordingRef.current(false);
+          } else {
+            recordingHudTimerRef.current += rawDt;
+            if (recordingHudTimerRef.current >= 0.5) {
+              recordingHudTimerRef.current = 0;
+              setRecordingElapsedSec(Math.floor(replayRecorderRef.current.getElapsedSec()));
+            }
           }
         }
 
@@ -10015,6 +10143,25 @@ export default function App() {
             aria-label="Фоторежим">
             <CameraIcon className="w-5 h-5" />
           </button>
+          <button
+            id="hud-record-replay-btn"
+            type="button"
+            className={`hud-btn ${isRecordingReplay ? 'on' : 'hud-sq'}`}
+            style={isRecordingReplay ? { borderColor: 'rgba(220, 68, 68, 0.85)', background: 'rgba(180, 32, 32, 0.42)', color: '#ffe4e4' } : undefined}
+            onClick={toggleReplayRecording}
+            title={`${isRecordingReplay ? 'Остановить и сохранить запись' : 'Запись геймплея для студии повторов'} [${getKeybindLabel('toggleRecording')}]`}
+            aria-label="Запись геймплея">
+            {isRecordingReplay ? (
+              <>
+                <span className="inline-block w-2.5 h-2.5 rounded-sm bg-red-400" />
+                <span className="text-xs font-semibold tabular-nums">
+                  {String(Math.floor(recordingElapsedSec / 60)).padStart(2, '0')}:{String(recordingElapsedSec % 60).padStart(2, '0')}
+                </span>
+              </>
+            ) : (
+              <span className="inline-block w-3 h-3 rounded-full bg-red-500" />
+            )}
+          </button>
         </div>
         {settings.showPerfBadge && (
           <PerfBadge read={readPerfBadge} />
@@ -11475,6 +11622,7 @@ export default function App() {
           onSetTouchUiScale={handleSetTouchScale}
           onChangeGameMode={handleChangeGameMode}
           onEnterPhotoMode={enterPhotoMode}
+          onOpenReplayStudio={handleOpenReplayStudio}
           onResume={() => setIsPauseMenuOpen(false)}
           onSave={() => {
             handleCreateSave();
@@ -11528,6 +11676,7 @@ export default function App() {
             } catch {}
           }}
           currentUser={currentUser}
+          onOpenReplayStudio={handleOpenReplayStudio}
         />
       )}
 
@@ -11574,6 +11723,14 @@ export default function App() {
             setIsFriendsModalOpen(false);
             void handleJoinServerWorld({ roomCode: code, nickname: onlineManager.localPlayerName });
           }}
+        />
+      )}
+
+      {/* Replay & Offline Ultra Render Studio */}
+      {isReplayStudioOpen && (
+        <ReplayStudioModal
+          isOpen={isReplayStudioOpen}
+          onClose={handleCloseReplayStudio}
         />
       )}
       </LazyBoundary>

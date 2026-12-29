@@ -13,6 +13,7 @@ import { RemotePlayerState } from './onlineSystem';
 import { LitterSystem } from './litterSystem';
 import { drawOpticalBeamColor } from './opticalBeamTextures';
 import { getImportedWaterAt } from './osmWater';
+import { visualDateNow, visualPerfNow } from './replayClock';
 
 export interface RiverWaypoint {
   x: number;
@@ -303,7 +304,7 @@ export function emitWaterDisturbance(
   minIntervalMs: number = 55
 ) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-  const now = performance.now();
+  const now = visualPerfNow();
   if (key) {
     const prev = lastDisturbanceEmitMap.get(key) || 0;
     if (now - prev < minIntervalMs) return;
@@ -538,7 +539,7 @@ export function updateRiverDebris(dt: number) {
   updateWaterDisturbances(dt);
 
   const maxIdx = RIVER_SPLINE_POINTS.length - 2;
-  const nowSec = performance.now() * 0.001;
+  const nowSec = visualPerfNow() * 0.001;
 
   for (let i = 0; i < floatingDebrisList.length; i++) {
     const d = floatingDebrisList[i];
@@ -927,8 +928,8 @@ export function renderRiverSystem(
   vehicles?: Vehicle[],
   isFreezing: boolean = false
 ) {
-  const now = Date.now();
-  const dt = Math.min(0.1, (now - lastDebrisUpdate) * 0.001);
+  const now = visualDateNow();
+  const dt = Math.max(0, Math.min(0.1, (now - lastDebrisUpdate) * 0.001));
   lastDebrisUpdate = now;
   updateRiverDebris(dt);
 
@@ -1250,7 +1251,7 @@ export function renderWaterSurfaceOpticsAndWakes(
 ) {
   if (isFreezing) return;
 
-  const animTime = performance.now() * 0.001;
+  const animTime = visualPerfNow() * 0.001;
   const sunState = getCurrentSunShadowState();
   const dayFactor = Math.max(0, 1 - nightAlpha * 1.15);
 

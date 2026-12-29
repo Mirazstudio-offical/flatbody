@@ -159,6 +159,7 @@ export interface MainMenuProps {
   };
   onUpdateSettings: (newSettings: any) => void;
   currentUser?: AuthUser | null;
+  onOpenReplayStudio?: () => void;
 }
 
 type ScreenType = 'main' | 'select_map' | 'osm_picker' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create' | 'mods';
@@ -339,7 +340,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onStartSavedServer,
   currentSettings,
   onUpdateSettings,
-  currentUser
+  currentUser,
+  onOpenReplayStudio
 }) => {
   /* ---------- navigation ---------- */
   const [cur, setCur] = useState<ScreenType>(initialScreen);
@@ -1074,6 +1076,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     <span className="mut" style={{ font: "400 12px 'Barlow',sans-serif", textTransform: 'none', letterSpacing: 0, paddingLeft: 36 }}>Выбор машины, без трафика и пешеходов</span>
                   </button>
                   <button className="menu-i cn sl d4" onClick={() => go('saves')}><Ic><path d="M4 7h16M4 12h16M4 17h10" /></Ic>Загрузить сессию</button>
+                  {onOpenReplayStudio && (
+                    <button className="menu-i cn sl d5" onClick={onOpenReplayStudio}>
+                      <Ic><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9l5 3-5 3z" fill="#c9922b" stroke="none" /></Ic>Повторы и рендер
+                    </button>
+                  )}
                   <button className="menu-i cn sl d5" onClick={() => go('servers')}><Ic><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16" /></Ic>Онлайн</button>
                   <button className="menu-i cn sl d6" onClick={() => go('mods')}><Puzzle size={24} color="#c9922b" />Моды</button>
                   <button className="menu-i cn sl d7" onClick={() => go('settings')}><Gear />Настройки</button>

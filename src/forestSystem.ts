@@ -16,6 +16,7 @@ import { performanceConfig } from './performanceConfig';
 import { BirdSystem } from './birdSystem';
 import { LitterSystem } from './litterSystem';
 import { SpatialGrid } from './spatialGrid';
+import { visualPerfNow } from './replayClock';
 
 export interface TreeShakeState {
   treeX: number;
@@ -159,7 +160,7 @@ export class ForestSystem {
     season: string = 'summer',
     world?: GameWorld
   ) {
-    const nowSec = typeof performance !== 'undefined' ? performance.now() * 0.001 : 0;
+    const nowSec = typeof performance !== 'undefined' ? visualPerfNow() * 0.001 : 0;
     const existing = this.treeShakes.get(treeId);
     if (existing && nowSec - existing.startTime < 0.25 && existing.intensity >= intensity) {
       return;
@@ -372,7 +373,7 @@ export class ForestSystem {
     if (performanceConfig.lowQualityRendering) return;
     if (vpTrees.length < 3) return;
 
-    const nowSec = typeof performance !== 'undefined' ? performance.now() * 0.001 : 0;
+    const nowSec = typeof performance !== 'undefined' ? visualPerfNow() * 0.001 : 0;
     const dt =
       this.lastUpdateSec > 0 ? Math.min(0.05, Math.max(0.004, nowSec - this.lastUpdateSec)) : 0.016;
     this.lastUpdateSec = nowSec;
@@ -992,7 +993,7 @@ export class ForestSystem {
       return;
     }
 
-    const nowSec = typeof performance !== 'undefined' ? performance.now() * 0.001 : 0;
+    const nowSec = typeof performance !== 'undefined' ? visualPerfNow() * 0.001 : 0;
     const dt = 0.016;
     const season = world.calendar?.season || 'summer';
     const windAngle = world.wind?.angle ?? 0.45;

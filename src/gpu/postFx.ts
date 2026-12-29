@@ -2291,9 +2291,12 @@ export class GpuPostFx {
   private smoothSoilWet = 0;
   private smoothFreeze = 0;
 
-  constructor(source: HTMLCanvasElement, target: HTMLCanvasElement) {
+  private preserveDrawingBuffer = false;
+
+  constructor(source: HTMLCanvasElement, target: HTMLCanvasElement, options?: { preserveDrawingBuffer?: boolean }) {
     this.source = source;
     this.target = target;
+    this.preserveDrawingBuffer = Boolean(options?.preserveDrawingBuffer);
     try {
       this.init();
     } catch (e) {
@@ -2309,7 +2312,7 @@ export class GpuPostFx {
       depth: false,
       stencil: false,
       premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: this.preserveDrawingBuffer,
       powerPreference: 'high-performance',
     });
     if (!gl) throw new Error('webgl2 unavailable');
