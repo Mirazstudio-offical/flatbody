@@ -15,6 +15,7 @@ import {
   WeatherType
 } from './types';
 import { isPacketAllowed, RELAYED_PACKETS } from './netRules';
+import { TrafficPlayback, type TrafficPose } from './trafficPlayback';
 import { CAR_CONFIGS, createDefaultEngineState, createDefaultFuelSystem, ensureVehicleDamage } from './vehicleHelpers';
 import { applyPowertrain } from './powertrainVariants';
 import { sound } from './audio';
@@ -444,7 +445,7 @@ export type NetworkPacket =
   | { type: 'auth_submit'; packetId: string; peerId: string; mode: 'register' | 'login'; nickname: string; password: string }
   | { type: 'auth_result'; packetId: string; success: boolean; mode?: 'register' | 'login' | 'none'; retryable?: boolean; attemptsLeft?: number; reason?: string; authenticatedNick?: string; settings?: ServerSettings; targetPeerId?: string }
   | { type: 'server_settings'; packetId: string; settings: ServerSettings; targetPeerId?: string }
-  | { type: 'traffic_sync'; packetId: string; trafficEnabled?: boolean; vehicles: SyncTrafficVehicle[]; pedestrians: SyncPedestrian[] }
+  | { type: 'traffic_sync'; packetId: string; /** Host simulation clock, ms */ simTime?: number; trafficEnabled?: boolean; vehicles: SyncTrafficVehicle[]; pedestrians: SyncPedestrian[] }
   | { type: 'world_state_sync'; packetId: string; worldState: SyncWorldState }
   | { type: 'kick'; packetId: string; reason: string; targetPeerId?: string }
   | { type: 'teleport'; packetId: string; x: number; y: number; reason?: string; targetPeerId?: string }
@@ -605,6 +606,13 @@ class OnlineManager {
   private peerAntiCheatMap: Map<string, { lastX: number; lastY: number; lastTime: number; lastCash?: number; violations: number }> = new Map();
   public lastTrafficSync: { trafficEnabled?: boolean; receivedAt?: number; seq?: number; vehicles: SyncTrafficVehicle[]; pedestrians: SyncPedestrian[] } | null = null;
   private trafficSyncSeq: number = 0;
+  private trafficPlayback = new TrafficPlayback();
+  private trafficIntro = new Map<string, SyncTrafficVehicle>();
+  private trafficPose: TrafficPose = { x: 0, y: 0, angle: 0 };
+  /** Host simulation clock. Starts at wall time so that a restarted host is never behind its previous run. */
+  private simClockMs: number = Date.now();
+  /** Clock value that the current bot positions belong to. */
+  private trafficStampMs: number = this.simClockMs;
   public lastWorldStateSync: SyncWorldState | null = null;
   private worldRevision: number = 0;
 
@@ -2858,13 +2866,28 @@ class OnlineManager {
 
       case 'traffic_sync': {
         if (!this.isHost && packet.vehicles && packet.pedestrians) {
+          const recvAt = Date.now();
+          // Hosts of an older version send no clock: arrival time still gives smooth playback
+          const stamp = Number.isFinite(packet.simTime) ? Number(packet.simTime) : recvAt;
+          // Type and color come only once per car: keep them even if this packet is dropped below
+          for (const sv of packet.vehicles) if (sv.type) this.trafficIntro.set(sv.id, sv);
+          const outdated = this.trafficPlayback.isOutdated(stamp);
+          const fresh = this.trafficPlayback.accept(stamp, recvAt);
+          // The fast channel is unordered: a late packet would pull every bot back
+          if (outdated || (!fresh && packet.trafficEnabled !== false)) break;
+          for (const sv of packet.vehicles) this.trafficPlayback.push(sv.id, stamp, sv.x, sv.y, sv.angle);
+          for (const sp of packet.pedestrians) this.trafficPlayback.push(sp.id, stamp, sp.x, sp.y, sp.angle || 0);
+          this.trafficPlayback.prune(stamp);
+          this.trafficIntro.forEach((_, id) => {
+            if (!this.trafficPlayback.has(id)) this.trafficIntro.delete(id);
+          });
           this.trafficSyncSeq = (this.trafficSyncSeq + 1) % 1000000;
           if (typeof packet.trafficEnabled === 'boolean') {
             this.serverSettings.trafficEnabled = packet.trafficEnabled;
           }
           this.lastTrafficSync = {
             trafficEnabled: packet.trafficEnabled ?? this.serverSettings.trafficEnabled,
-            receivedAt: Date.now(),
+            receivedAt: recvAt,
             seq: this.trafficSyncSeq,
             vehicles: packet.vehicles,
             pedestrians: packet.pedestrians
@@ -3407,6 +3430,8 @@ class OnlineManager {
     this.speechBubbles.clear();
     this.chatMessages = [];
     this.lastTrafficSync = null;
+    this.trafficPlayback.reset();
+    this.trafficIntro.clear();
     this.lastWorldStateSync = null;
     this.peerAntiCheatMap.clear();
     this.authenticatedPeers.clear();
@@ -3508,6 +3533,7 @@ class OnlineManager {
         this.broadcastPacket({
           type: 'traffic_sync',
           packetId: this.nextPacketId(),
+          simTime: this.trafficStampMs,
           trafficEnabled: false,
           vehicles: [],
           pedestrians: []
@@ -3995,6 +4021,9 @@ class OnlineManager {
     if (this.status !== 'connected') return;
 
     const now = Date.now();
+    // Bots move later in the frame, so their positions still belong to the time before this step
+    this.trafficStampMs = this.simClockMs;
+    this.simClockMs += dt * 1000;
 
     // Remember which vehicle the local player is driving right now (local authority over its state)
     const localDriver = world.player;
@@ -4084,6 +4113,7 @@ class OnlineManager {
           this.broadcastPacket({
             type: 'traffic_sync',
             packetId: this.nextPacketId(),
+            simTime: this.trafficStampMs,
             trafficEnabled: false,
             vehicles: [],
             pedestrians: []
@@ -4248,6 +4278,7 @@ class OnlineManager {
               sendConn.send({
                 type: 'traffic_sync',
                 packetId: this.nextPacketId(),
+                simTime: this.trafficStampMs,
                 trafficEnabled: true,
                 vehicles: peerVehicles,
                 pedestrians: peerPeds
@@ -4282,6 +4313,7 @@ class OnlineManager {
               this.broadcastChannel.postMessage({
                 type: 'traffic_sync',
                 packetId: this.nextPacketId(),
+                simTime: this.trafficStampMs,
                 trafficEnabled: true,
                 vehicles: bcVehs,
                 pedestrians: bcPeds
@@ -4341,7 +4373,6 @@ class OnlineManager {
         if (hasNewTrafficPacket) {
           this.lastAppliedTrafficSeq = syncSeq;
           const list = syncData.vehicles;
-          const recvAt = syncData.receivedAt || now;
           this.syncedTrafficVehs.length = 0;
           this.syncedTrafficVehIds.clear();
           let anyDespawnedVeh = false;
@@ -4351,9 +4382,10 @@ class OnlineManager {
             let v = vehById.get(sv.id);
 
             if (!v) {
-              const vType = sv.type || 'sedan';
+              const intro = this.trafficIntro.get(sv.id) || sv;
+              const vType = intro.type || 'sedan';
               const cfg = CAR_CONFIGS[vType] || CAR_CONFIGS.sedan;
-              const col = sv.color || '#64748b';
+              const col = intro.color || '#64748b';
               v = {
                 id: sv.id,
                 type: vType,
@@ -4374,7 +4406,7 @@ class OnlineManager {
                 length: cfg.length,
                 wheelBase: cfg.wheelBase,
                 color: col,
-                roofColor: sv.roofColor || col,
+                roofColor: intro.roofColor || col,
                 headlightsOn: Boolean(sv.headlightsOn),
                 headlightMode: sv.headlightsOn ? 'low' : 'off',
                 brakeLightsOn: Boolean(sv.brakeLightsOn),
@@ -4390,13 +4422,13 @@ class OnlineManager {
                 targetSpeed: sv.speed || 0,
                 currentLaneId: null,
                 targetWaypointIndex: 0,
-                roofLightbarId: (sv.roofLightbarId || 'none') as Vehicle['roofLightbarId'],
-                liveryId: (sv.liveryId || 'none') as Vehicle['liveryId'],
+                roofLightbarId: (intro.roofLightbarId || 'none') as Vehicle['roofLightbarId'],
+                liveryId: (intro.liveryId || 'none') as Vehicle['liveryId'],
                 sirenOn: Boolean(sv.sirenOn)
               } as Vehicle;
               (v as any).isSyncedTraffic = true;
               (v as any)._lastTrafficSyncSeq = syncSeq;
-              (v as any)._netSync = { x: sv.x, y: sv.y, vx: sv.vx || 0, vy: sv.vy || 0, angle: sv.angle, receivedAt: recvAt };
+              (v as any)._netSync = true;
               world.vehicles.push(v);
               vehById.set(v.id, v);
               this.syncedTrafficVehs.push(v);
@@ -4415,17 +4447,7 @@ class OnlineManager {
               v.sirenOn = Boolean(sv.sirenOn);
               (v as any).isSyncedTraffic = true;
               (v as any)._lastTrafficSyncSeq = syncSeq;
-              const nt = (v as any)._netSync;
-              if (nt) {
-                nt.x = sv.x;
-                nt.y = sv.y;
-                nt.vx = sv.vx || 0;
-                nt.vy = sv.vy || 0;
-                nt.angle = sv.angle;
-                nt.receivedAt = recvAt;
-              } else {
-                (v as any)._netSync = { x: sv.x, y: sv.y, vx: sv.vx || 0, vy: sv.vy || 0, angle: sv.angle, receivedAt: recvAt };
-              }
+              (v as any)._netSync = true;
               this.syncedTrafficVehs.push(v);
               this.syncedTrafficVehIds.add(v.id);
             }
@@ -4505,7 +4527,7 @@ class OnlineManager {
                 alertBubbleTimer: 0
               };
               (ped as any)._lastTrafficSyncSeq = syncSeq;
-              (ped as any)._netSync = { x: sp.x, y: sp.y, vx: sp.vx || 0, vy: sp.vy || 0, angle: sp.angle || 0, walkCycle: sp.walkCycle || 0, receivedAt: recvAt };
+              (ped as any)._netSync = { walkCycle: sp.walkCycle || 0 };
               world.pedestrians.push(ped);
               pedById.set(ped.id, ped);
             } else {
@@ -4513,18 +4535,7 @@ class OnlineManager {
               ped.vy = sp.vy;
               ped.speed = sp.speed;
               (ped as any)._lastTrafficSyncSeq = syncSeq;
-              const nt = (ped as any)._netSync;
-              if (nt) {
-                nt.x = sp.x;
-                nt.y = sp.y;
-                nt.vx = sp.vx || 0;
-                nt.vy = sp.vy || 0;
-                nt.angle = sp.angle || 0;
-                nt.walkCycle = sp.walkCycle || 0;
-                nt.receivedAt = recvAt;
-              } else {
-                (ped as any)._netSync = { x: sp.x, y: sp.y, vx: sp.vx || 0, vy: sp.vy || 0, angle: sp.angle || 0, walkCycle: sp.walkCycle || 0, receivedAt: recvAt };
-              }
+              (ped as any)._netSync = { walkCycle: sp.walkCycle || 0 };
             }
             this.syncedPeds.push(ped);
           }
@@ -4542,31 +4553,17 @@ class OnlineManager {
           }
         }
 
-        // 2. Smooth per-frame interpolation over active synced traffic & peds (zero Map/Array allocations)
-        const posAlpha = 1 - Math.exp(-12 * dt);
-        const angAlpha = 1 - Math.exp(-14 * dt);
+        // 2. Per-frame playback of active synced traffic & peds (zero Map/Array allocations)
+        this.trafficPlayback.advance(now);
+        const pose = this.trafficPose;
 
         for (let i = 0; i < this.syncedTrafficVehs.length; i++) {
           const v = this.syncedTrafficVehs[i];
-          const nt = (v as any)._netSync;
-          if (!nt) continue;
-          const elapsedSec = Math.max(0, Math.min(0.24, (now - nt.receivedAt) * 0.001));
-          const predX = nt.x + nt.vx * elapsedSec;
-          const predY = nt.y + nt.vy * elapsedSec;
-          const dx = predX - v.x;
-          const dy = predY - v.y;
-          if (dx * dx + dy * dy > 360 * 360) {
-            v.x = predX;
-            v.y = predY;
-            v.angle = nt.angle;
-          } else {
-            v.x += dx * posAlpha;
-            v.y += dy * posAlpha;
-            let dAng = nt.angle - v.angle;
-            while (dAng > Math.PI) dAng -= Math.PI * 2;
-            while (dAng < -Math.PI) dAng += Math.PI * 2;
-            v.angle += dAng * angAlpha;
-          }
+          // _netSync is removed when a player takes the car over
+          if (!(v as any)._netSync || !this.trafficPlayback.sample(v.id, pose)) continue;
+          v.x = pose.x;
+          v.y = pose.y;
+          v.angle = pose.angle;
           if (v.turnSignal !== 'none') {
             v.turnSignalTimer = (v.turnSignalTimer || 0) + dt;
           }
@@ -4579,23 +4576,10 @@ class OnlineManager {
           const ped = this.syncedPeds[i];
           const nt = (ped as any)._netSync;
           if (!nt) continue;
-          const elapsedSec = Math.max(0, Math.min(0.24, (now - nt.receivedAt) * 0.001));
-          const predPX = nt.x + nt.vx * elapsedSec;
-          const predPY = nt.y + nt.vy * elapsedSec;
-          const dx = predPX - ped.x;
-          const dy = predPY - ped.y;
-          if (dx * dx + dy * dy > 240 * 240) {
-            ped.x = predPX;
-            ped.y = predPY;
-            ped.angle = nt.angle;
-          } else {
-            ped.x += dx * posAlpha;
-            ped.y += dy * posAlpha;
-            let dAng = nt.angle - ped.angle;
-            while (dAng > Math.PI) dAng -= Math.PI * 2;
-            while (dAng < -Math.PI) dAng += Math.PI * 2;
-            ped.angle += dAng * angAlpha;
-          }
+          if (!this.trafficPlayback.sample(ped.id, pose)) continue;
+          ped.x = pose.x;
+          ped.y = pose.y;
+          ped.angle = pose.angle;
           if ((ped.speed || 0) > 1.0) {
             ped.walkCycle = (ped.walkCycle || 0) + dt * ped.speed * 0.16;
             ped.state = 'walking';

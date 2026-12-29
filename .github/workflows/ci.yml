@@ -81,6 +81,9 @@ jobs:
       - name: Network trust (guests must not control the room)
         run: npx tsx scripts/net_trust_test.ts
 
+      - name: Network traffic (bots must not roll back on a guest's screen)
+        run: npx tsx scripts/net_traffic_test.ts
+
       - name: Open map worlds (a save must reopen its own area)
         run: npx tsx scripts/osm_world_test.ts
 
