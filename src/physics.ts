@@ -11897,6 +11897,7 @@ interface VehicleTireRuntime {
   omegaFR: number;
   omegaRL: number;
   omegaRR: number;
+  escMoment: number;
 }
 const _vehicleTireRuntime = new WeakMap<object, VehicleTireRuntime>();
 
@@ -11918,6 +11919,7 @@ function getVehicleTireRuntime(v: Vehicle): VehicleTireRuntime {
       omegaFR: 0,
       omegaRL: 0,
       omegaRR: 0,
+      escMoment: 0,
     };
     _vehicleTireRuntime.set(v, rt);
   }
@@ -14131,6 +14133,18 @@ export function updateVehiclePhysics(
     const hasStabilityAids = buildYear >= 2014 && !isTractor && !isSoloMoto && !isRoadMachinery(vehicle.type)
       && !/classic|retro|old|moto|moped|trailer/.test(vehicle.type);
 
+    const ESC_MIN_SPEED_PX_S = 10 * SPEED_KMH_TO_PX_S; // real systems sleep at walking pace
+    const ESC_SKID_DEADBAND = 0.15;   // rad/s of mismatch left to the driver in a skid
+    const ESC_WIDE_DEADBAND = 0.3;    // the same when the car runs wide
+    const ESC_SIDESLIP_FREE = 0.12;   // rad of rear axle slip, ordinary cornering
+    const ESC_SIDESLIP_GAIN = 10.0;   // 1/s, how fast it wants the nose back
+    const ESC_YAW_GAIN = 20.0;        // 1/s, yaw acceleration asked per rad/s of mismatch
+    const ESC_PRESSURE_RATE = 20.0;   // 1/s, about 0.05 s to build brake pressure
+    const ESC_GRIP_SHARE = 0.85;      // share of the tyre limit taken as an achievable turn
+    const ESC_SKID_BRAKE_SHARE = 0.75; // of the wheel's grip, so the wheel never locks
+    const ESC_WIDE_BRAKE_SHARE = 0.3;
+    const escMu = Math.max(0.05, (muFL + muFR + muRL + muRR) * 0.25) * (cfg.grip || 1.0);
+
     const computeWheelForce = (
       xb: number, yb: number,
       isFront: boolean, isLeft: boolean,
@@ -14344,11 +14358,54 @@ export function updateVehiclePhysics(
     let wheelRR!: WheelState;
 
     for (let tireSub = 0; tireSub < tireSubSteps; tireSub++) {
+    // Stability control compares the rotation the driver asks for with the real one and brakes ONE
+    // wheel: the outer front against a skid, the inner rear when the car runs wide. The yaw moment
+    // and the lost speed both come out of the tyre model, so it can never add energy.
+    let escFL = fBrakeFL, escFR = fBrakeFR, escRL = fBrakeRL, escRR = fBrakeRR;
+    let escDriveMult = 1.0;
+    if (hasStabilityAids) {
+      let targetMoment = 0;
+      // Slip of the rear axle: zero in a clean turn at any steering angle, unlike slip at the centre
+      const sideslip = Math.atan2(vLat - curYaw * Lr, Math.max(1.0, vLong));
+      const deepSlip = Math.sign(sideslip) * Math.max(0, Math.abs(sideslip) - ESC_SIDESLIP_FREE);
+      if (!isHandbrakePulled && !isArticulated && !vehicle.isBrakeLocked && vLong > ESC_MIN_SPEED_PX_S) {
+        const gripYaw = (g_acc * escMu * ESC_GRIP_SHARE) / vLong;
+        const wantedYaw = Math.max(-gripYaw, Math.min(gripYaw, (vLong * Math.tan(steerAngle)) / wheelBase));
+        // In a skid the nose must also come back to the direction of travel
+        const yawError = curYaw - wantedYaw - deepSlip * ESC_SIDESLIP_GAIN;
+        const runsWide = yawError * wantedYaw < 0 && deepSlip === 0;
+        const deadband = runsWide ? ESC_WIDE_DEADBAND : ESC_SKID_DEADBAND;
+        const excess = Math.sign(yawError) * Math.max(0, Math.abs(yawError) - deadband);
+        targetMoment = -excess * ESC_YAW_GAIN * Iz;
+        escDriveMult = 1.0 - Math.min(0.9, Math.abs(excess) * (runsWide ? 0.6 : 2.0));
+      }
+      // Hydraulic pressure needs a moment to build and to drop
+      tireRt.escMoment += (targetMoment - tireRt.escMoment) * Math.min(1.0, subDt * ESC_PRESSURE_RATE);
+      const escForce = Math.abs(tireRt.escMoment) / halfTrack;
+      if (escForce > totalMass * 0.5) {
+        const isSkid = deepSlip !== 0 || tireRt.escMoment * curYaw < 0;
+        const share = isSkid ? ESC_SKID_BRAKE_SHARE : ESC_WIDE_BRAKE_SHARE;
+        const gripF = (cfg.grip || 1.0) * share;
+        // In a skid the driver's braking on the other side is eased off so it does not cancel the moment
+        const easeOff = !isSkid ? 1.0 : 1.0 - 0.6 * Math.min(1.0, escForce / (totalMass * g_acc * 0.25));
+        // Braking a left wheel turns the car left (negative yaw), a right one turns it right
+        if (tireRt.escMoment < 0) {
+          if (isSkid) escFL = Math.max(fBrakeFL, Math.min(escForce, muFL * Fz_FL * gripF));
+          else escRL = Math.max(fBrakeRL, Math.min(escForce, muRL * Fz_RL * gripF));
+          escFR *= easeOff; escRR *= easeOff;
+        } else {
+          if (isSkid) escFR = Math.max(fBrakeFR, Math.min(escForce, muFR * Fz_FR * gripF));
+          else escRR = Math.max(fBrakeRR, Math.min(escForce, muRR * Fz_RR * gripF));
+          escFL *= easeOff; escRL *= easeOff;
+        }
+      }
+    }
+
     // Calculate forces on all 4 independent contact patches
-    wheelFL = computeWheelForce(Lf, -halfTrack, true, true, Fz_FL * frontBladeFzMult, muFL, fDriveFL, fBrakeFL, subDt);
-    wheelFR = isSoloMoto ? wheelFL : computeWheelForce(Lf, halfTrack, true, false, Fz_FR * frontBladeFzMult, muFR, fDriveFR, fBrakeFR, subDt);
-    wheelRL = computeWheelForce(-Lr, -halfTrack, false, true, Fz_RL, muRL, fDriveRL, fBrakeRL, subDt);
-    wheelRR = isSoloMoto ? wheelRL : computeWheelForce(-Lr, halfTrack, false, false, Fz_RR, muRR, fDriveRR, fBrakeRR, subDt);
+    wheelFL = computeWheelForce(Lf, -halfTrack, true, true, Fz_FL * frontBladeFzMult, muFL, fDriveFL * escDriveMult, escFL, subDt);
+    wheelFR = isSoloMoto ? wheelFL : computeWheelForce(Lf, halfTrack, true, false, Fz_FR * frontBladeFzMult, muFR, fDriveFR * escDriveMult, escFR, subDt);
+    wheelRL = computeWheelForce(-Lr, -halfTrack, false, true, Fz_RL, muRL, fDriveRL * escDriveMult, escRL, subDt);
+    wheelRR = isSoloMoto ? wheelRL : computeWheelForce(-Lr, halfTrack, false, false, Fz_RR, muRR, fDriveRR * escDriveMult, escRR, subDt);
 
     // Save wheel states directly onto vehicle
     vehicle.wheelFL = wheelFL;
@@ -14460,15 +14517,12 @@ export function updateVehiclePhysics(
     curVy += aWorldY * subDt;
     curYaw += alphaYaw * subDt;
 
-    // Stability control: when the car rotates faster than the steering and the grip allow,
-    // brake individual wheels. Modelled as a limited yaw correction. A solo motorcycle gets the
-    // same bound for another reason: it turns by leaning, and lean is limited by grip.
-    if ((hasStabilityAids || isSoloMoto) && !isHandbrakePulled && !isArticulated && vLong > 30.0) {
+    // A solo motorcycle turns by leaning, and lean is limited by grip: cap its rotation.
+    // Only ever take rotation away, adding it would feed free energy into the turn.
+    if (isSoloMoto && !isHandbrakePulled && vLong > 30.0) {
       const gripYaw = (g_acc * meanMu) / vLong;
       const wantedYaw = Math.max(-gripYaw, Math.min(gripYaw, (vLong * Math.tan(steerAngle)) / wheelBase));
       const excess = curYaw - Math.max(Math.min(curYaw, wantedYaw + 0.15), wantedYaw - 0.15);
-      // Brakes can only take rotation away. Pulling an understeering car round to the steering
-      // angle here fed it free energy: with the wheel held over it circled in neutral forever.
       if (excess * curYaw > 0) {
         curYaw -= Math.sign(excess) * Math.min(Math.abs(excess), Math.abs(curYaw), 8.0 * subDt);
       }
