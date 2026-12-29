@@ -8506,6 +8506,59 @@ export class GameRenderer {
 
   private treeSpriteCache = new Map<string, { canvas: HTMLCanvasElement; maskCanvas: HTMLCanvasElement | null; half: number }>();
 
+  /**
+   * Cache key of a tree sprite. The colour pass and the GPU material pass must both use it: a key that differs
+   * makes the material pass miss the silhouette mask and stamp a plain disc around every tree.
+   */
+  private getTreeSpriteKey(
+    tree: Tree,
+    species: ReturnType<typeof classifyTreeSpecies>,
+    seed: number,
+    season: Season | undefined,
+    snowTier: number,
+    sunState: ReturnType<typeof getCurrentSunShadowState>
+  ): { key: string; qRad: number; qSeed: number } {
+    const qSeed = seed & 7;
+    const qRad = Math.max(8, Math.round(Math.max(8, tree.radius || 16) / 4) * 4);
+    const sunKeyX = Math.round(-sunState.shadowDirX * 2);
+    const sunKeyY = Math.round(-sunState.shadowDirY * 2);
+    return {
+      key: `${species}_${qRad}_${tree.color || ''}_${qSeed}_${season || 'summer'}_sn${snowTier}_${sunKeyX}_${sunKeyY}`,
+      qRad,
+      qSeed,
+    };
+  }
+
+  /** Places a cached tree canvas (crown or its mask) in the world: swayed, tilted or lying on the ground. */
+  private drawTreeSprite(
+    ctx: CanvasRenderingContext2D,
+    sprite: HTMLCanvasElement,
+    half: number,
+    tree: Tree,
+    sway: { swayX: number; swayY: number }
+  ) {
+    const r = Math.max(8, tree.radius || 16);
+    if (tree.isBroken) {
+      const fallAng = tree.breakAngle ?? tree.tiltAngle ?? 0;
+      const fallDist = r * 1.15;
+      ctx.save();
+      ctx.translate(tree.x + Math.cos(fallAng) * fallDist, tree.y + Math.sin(fallAng) * fallDist);
+      ctx.rotate(fallAng);
+      ctx.scale(1.06, 0.84);
+      ctx.drawImage(sprite, -half, -half);
+      ctx.restore();
+      return;
+    }
+    const tiltAmt = Math.max(0, Math.min(1, tree.tiltAmount || 0));
+    const tiltAng = tree.tiltAngle ?? 0;
+    const shift = tiltAmt > 0.02 ? r * 0.42 * tiltAmt : 0;
+    ctx.drawImage(
+      sprite,
+      tree.x - half + sway.swayX + Math.cos(tiltAng) * shift,
+      tree.y - half + sway.swayY + Math.sin(tiltAng) * shift
+    );
+  }
+
   private renderTreesAndTallProps(
     trees: GameWorld['trees'],
     props: StreetProp[],
@@ -8519,8 +8572,6 @@ export class GameRenderer {
     const sunX = -sunState.shadowDirX;
     const sunY = -sunState.shadowDirY;
     const canUseOffscreenCache = typeof document !== 'undefined' && typeof document.createElement === 'function';
-    const sunKeyX = Math.round(sunX * 2);
-    const sunKeyY = Math.round(sunY * 2);
     const snowCover = world
       ? (world.snowCover ?? (season === 'winter' ? 0.85 : 0))
       : (season === 'winter' ? 0.85 : 0);
@@ -8586,9 +8637,7 @@ export class GameRenderer {
       }
 
       if (canUseOffscreenCache) {
-        const qSeed = seed & 7;
-        const qRad = Math.max(8, Math.round(r / 4) * 4);
-        const cacheKey = `${species}_${qRad}_${tree.color || ''}_${qSeed}_${season || 'summer'}_sn${snowTier}_${sunKeyX}_${sunKeyY}`;
+        const { key: cacheKey, qRad, qSeed } = this.getTreeSpriteKey(tree, species, seed, season, snowTier, sunState);
         let cached = this.treeSpriteCache.get(cacheKey);
         if (!cached) {
           if (this.treeSpriteCache.size >= maxTreeSprites) {
@@ -8623,6 +8672,8 @@ export class GameRenderer {
           }
           const offCtx = offCanvas.getContext('2d');
           if (offCtx) {
+            // A pooled canvas may be a former mask still set to 'source-in', which would erase the crown
+            offCtx.globalCompositeOperation = 'source-over';
             offCtx.clearRect(0, 0, dim, dim);
             this.renderSingleTreeGeometry(offCtx, tree, half, half, qRad, species, qSeed * 199 + 17, sunState, sunX, sunY, season, snowCover);
             // GPU-only silhouette mask (no getImageData readback stall!), built lazily only when PostFX is active
@@ -8667,19 +8718,10 @@ export class GameRenderer {
           }
         }
         if (cached) {
-          if (tree.isBroken) {
-            const fallAng = tree.breakAngle ?? tiltAng;
-            const fallDist = r * 1.15;
-            ctx.save();
-            ctx.globalAlpha *= 0.92;
-            ctx.translate(tree.x + Math.cos(fallAng) * fallDist, tree.y + Math.sin(fallAng) * fallDist);
-            ctx.rotate(fallAng);
-            ctx.scale(1.06, 0.84);
-            ctx.drawImage(cached.canvas, -cached.half, -cached.half);
-            ctx.restore();
-          } else {
-            ctx.drawImage(cached.canvas, tree.x - cached.half + sway.swayX + crownShiftX, tree.y - cached.half + sway.swayY + crownShiftY);
-          }
+          const prevAlpha = ctx.globalAlpha;
+          if (tree.isBroken) ctx.globalAlpha = prevAlpha * 0.92;
+          this.drawTreeSprite(ctx, cached.canvas, cached.half, tree, sway);
+          ctx.globalAlpha = prevAlpha;
           continue;
         }
       }
@@ -11759,8 +11801,6 @@ export class GameRenderer {
     const gBufSnowCover = world.snowCover ?? (season === 'winter' ? 0.85 : 0);
     const gBufSnowTier = Math.round(Math.max(0, Math.min(1, gBufSnowCover)) * 4);
     const sunState = getCurrentSunShadowState();
-    const sunKeyX = Math.round(-sunState.shadowDirX * 4);
-    const sunKeyY = Math.round(-sunState.shadowDirY * 4);
     const treeNowSec = this.lastTreeWindNowSec || performance.now() * 0.001;
     let hasFallbackTrees = false;
     ctx.beginPath();
@@ -11768,14 +11808,13 @@ export class GameRenderer {
       const t = vpTrees[i];
       if ((t as any).isStump) continue;
       const r = Math.max(8, t.radius || 16);
-      const sway = ForestSystem.getTreeWindSway(t, world, treeNowSec);
+      const sway = t.isBroken ? { swayX: 0, swayY: 0 } : ForestSystem.getTreeWindSway(t, world, treeNowSec);
       const species = classifyTreeSpecies(t);
       const seed = Math.abs(Math.floor(t.x * 12.9898 + t.y * 78.233));
-      const qRad = Math.max(8, Math.round(r / 3) * 3);
-      const cacheKey = `${species}_${qRad}_${t.color || ''}_${seed & 15}_${season || 'summer'}_sn${gBufSnowTier}_${sunKeyX}_${sunKeyY}`;
+      const { key: cacheKey } = this.getTreeSpriteKey(t, species, seed, season, gBufSnowTier, sunState);
       const cached = this.treeSpriteCache.get(cacheKey);
       if (cached && cached.maskCanvas) {
-        ctx.drawImage(cached.maskCanvas, t.x - cached.half + sway.swayX, t.y - cached.half + sway.swayY);
+        this.drawTreeSprite(ctx, cached.maskCanvas, cached.half, t, sway);
       } else {
         const tx = t.x + sway.swayX;
         const ty = t.y + sway.swayY;
