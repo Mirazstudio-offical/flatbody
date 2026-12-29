@@ -1145,6 +1145,8 @@ void main() {
 
   // Pre-fetch single center lightmap & wide bloom samples once and reuse across all material/GI blocks
   float lampHere = (uLightOn > 0.5) ? (1.0 - texture(uLight, uv).a) : 0.0;
+  // Lightmap-driven surface illumination (0 in pitch-black night forest, 1 in daylight or headlight beams)
+  float localLightGain = (uLightOn > 0.5) ? smoothstep(0.28, 0.85, lampHere) : uDay;
   vec3 wide = (uGi > 0.001 || isRoad || isEarthOrDirt || isStainLiquid) ? texture(uBloomWide, uv).rgb : vec3(0.0);
 
   // --- micro relief: luminance read as height + material micro-normals, lit by sun, lamps, and fires --------
@@ -1962,13 +1964,13 @@ void main() {
       // First-snow wet slush: dark murky grey-brown wheel tracks & slushy snow-water edges
       if (slushMask > 0.02) {
         vec3 slushTint = mix(vec3(0.46, 0.50, 0.56), vec3(0.20, 0.23, 0.28), rutMask);
-        c = mix(c, slushTint, slushMask * 0.42);
+        c = mix(c, slushTint, slushMask * 0.42 * localLightGain);
       }
 
       // Progressive compacted snow whitening on road shoulders & light-traffic lanes
       if (snowCoverMask > 0.03) {
         vec3 roadSnowCol = mix(vec3(0.76, 0.81, 0.87), vec3(0.92, 0.95, 0.99), uDay * 0.75 + 0.25);
-        c = mix(c, roadSnowCol, snowCoverMask * 0.58);
+        c = mix(c, roadSnowCol, snowCoverMask * 0.58 * localLightGain);
       }
 
       vec2 iceReflUv = clamp(uv + matMicroN * 0.18, vec2(0.001), vec2(0.999));
@@ -1979,7 +1981,7 @@ void main() {
       if (snowCoverMask > 0.05) {
         vec2 crystalCell = floor(worldPos * 2.8);
         float cHash = hash(crystalCell + floor((uCamPos + uSun * 120.0) * 0.04));
-        float sparkle = smoothstep(0.968, 0.996, cHash) * snowCoverMask * (0.55 * uDay + 0.75 * lampHere + luma(iceBloom) * 1.4);
+        float sparkle = smoothstep(0.968, 0.996, cHash) * snowCoverMask * (0.55 * uDay + 0.75 * localLightGain + luma(iceBloom) * 1.4);
         c += vec3(0.92, 0.97, 1.0) * sparkle * 0.65;
       }
     }
@@ -2089,7 +2091,7 @@ void main() {
       vec3 snPatch = noise2DAndGrad(worldPos * 0.025 + vec2(11.3, -6.7));
       float earthSnowTintMask = clamp((uSnow - (1.0 - snPatch.x) * (1.0 - uSnow) * 0.65) * (1.0 - offroadRutMask * 0.55), 0.0, 1.0) * earthSnowScale;
       vec3 freshSnowCol = mix(vec3(0.74, 0.80, 0.88), vec3(0.93, 0.96, 0.99), uDay * 0.80 + 0.20);
-      c = mix(c, max(c, freshSnowCol), earthSnowTintMask * 0.34);
+      c = mix(c, max(c, freshSnowCol), earthSnowTintMask * 0.34 * localLightGain);
 
       // Cold azure-blue ambient scattering in snowdrift shadow troughs + warm sunlit crests
       float driftSlope = clamp(-dot(matMicroN * 10.0, uSun), -0.5, 0.5);
@@ -2100,7 +2102,7 @@ void main() {
       // Crystalline snow-crust scintillation (тысячи искрящихся снежинок на солнце и в свете фар)
       vec2 snowCell = floor(worldPos * 3.1);
       float sHash = hash(snowCell + floor((uCamPos + uSun * 150.0) * 0.035));
-      float snowSparkle = smoothstep(0.964, 0.995, sHash) * uSnow * earthSnowScale * (0.65 * uDay + 0.85 * lampHere + luma(wide) * 1.8);
+      float snowSparkle = smoothstep(0.964, 0.995, sHash) * uSnow * earthSnowScale * (0.65 * uDay + 0.85 * localLightGain + luma(wide) * 1.8);
       c += vec3(0.94, 0.98, 1.0) * snowSparkle * 0.72;
     }
   }

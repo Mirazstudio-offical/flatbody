@@ -93,6 +93,9 @@ jobs:
       - name: Junction traffic (crossing cars must not be let in together)
         run: npx tsx scripts/junction_traffic_test.ts
 
+      - name: Dead ends (a queue must turn around and leave)
+        run: npx tsx scripts/dead_end_traffic_test.ts
+
       - name: Build frontend
         env:
           VITE_SUPABASE_URL: https://zpipuherkeguoyfdmyhw.supabase.co

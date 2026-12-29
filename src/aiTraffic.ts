@@ -5143,7 +5143,8 @@ export function updateAITraffic(
         const advanceThreshold = isCurveOrTurn ? 11.5 : 15.0;
         if (
           track.remDistToEnd <= advanceThreshold ||
-          (track.distToLastWp < 46 && track.lastWpAhead < -2.5)
+          // remDistToEnd: a turnaround loop ends next to its start, being near the last point is not enough there
+          (track.distToLastWp < 46 && track.lastWpAhead < -2.5 && track.remDistToEnd <= 80)
         ) {
           advanceCarRoute(car, world);
         }
@@ -5977,6 +5978,17 @@ export function updateAITraffic(
         const candidateConn =
           intersectionArbiter.getReservedConnection(car, currentLane.connections) ||
           pickPlannedConnection(car, currentLane, world);
+        if (candidateConn.turnType === 'turnaround') {
+          const laneEnd = currentLane.waypoints[currentLane.waypoints.length - 1];
+          const distToLoop = Math.hypot(laneEnd.x - car.x, laneEnd.y - car.y);
+          // Wait well short of the loop: a bus leaving it swings its nose across the entry lane
+          const distToHold = Math.max(0, distToLoop - TURNAROUND_HOLD_DIST);
+          if (distToHold < 75 + car.speed * 1.8 && isTurnaroundBusy(car, candidateConn, laneEnd, distToLoop, world)) {
+            mustStopAtStopLine = true;
+            stopLineDist = distToHold;
+            car.aiState = 'stopping_light';
+          }
+        }
         if (candidateConn.intersectionId && (candidateConn.stopLineId || candidateConn.stopLineDirection)) {
           const inter = world.intersections.find((i) => i.id === candidateConn.intersectionId);
           if (inter) {
@@ -7526,6 +7538,24 @@ function pickPlannedConnection(car: Vehicle, lane: LaneOfWorld, world: GameWorld
   const pool = matching.length > 0 ? matching : allowed.length > 0 ? allowed : [all[0]];
   const idNum = parseInt(car.id.slice(-4).replace(/\D/g, ''), 10) || 0;
   return pool[idNum % pool.length];
+}
+
+const TURNAROUND_HOLD_DIST = 130;
+
+// A dead-end loop starts and ends side by side, so it takes one vehicle at a time: two of them meet nose to nose
+// in its mouth and the queue behind never clears. Busy: someone is in the loop, closer to it, or just leaving it
+function isTurnaroundBusy(car: Vehicle, conn: LaneConnection, laneEnd: Vector2D, distToLoop: number, world: GameWorld): boolean {
+  return world.vehicles.some((v) => {
+    if (v.id === car.id || v.isParked || v.isPlayerControlled || isVehicleDisabledOrCrashed(v)) return false;
+    // Abandoned or jammed in the loop: do not wait for it forever, drive up and let obstacle avoidance decide
+    if ((v.stoppedYieldTimer || 0) > 20) return false;
+    if (v.currentConnection) {
+      return v.currentConnection.turnType === 'turnaround' && v.currentConnection.targetLaneId === conn.targetLaneId;
+    }
+    const dist = Math.hypot(laneEnd.x - v.x, laneEnd.y - v.y);
+    if (v.currentLaneId === car.currentLaneId) return dist < TURNAROUND_HOLD_DIST && dist < distToLoop;
+    return v.currentLaneId === conn.targetLaneId && dist < TURNAROUND_HOLD_DIST;
+  });
 }
 
 // Transition vehicle onto its next connected lane or curve with anti-loop intelligence and load balancing
