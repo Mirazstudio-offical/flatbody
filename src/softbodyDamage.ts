@@ -20,6 +20,7 @@ import { getEngineBayLayout, resolveEngineBlueprint } from './engineBlueprint';
 import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 import { applySoftBodyOccupantTrauma } from './bodySystem';
 import { applyImpactBulbDamage } from './vehicleLighting';
+import { engineBayFireProbability, fuelTankFireProbability, rollCrushIncrement } from './crashIgnition';
 
 const GRAVITY_MS2 = 9.81;
 const PX_S_TO_MS = PX_S_TO_SPEED_KMH / 3.6;
@@ -817,23 +818,23 @@ export function evaluateSoftBodyComponentDamage(
   const tlR = measureCornerLampCrush(nodes, beams, perim, false, false, wheelRR || subRR || coreNode, car);
 
   if (hlL > base.headlightL) {
+    applyImpactBulbDamage(car, 'FL', hlL, base.headlightL);
     base.headlightL = hlL;
-    applyImpactBulbDamage(car, 'FL', hlL);
     if (hlL >= 0.20) dmg.leftHeadlightBroken = true;
   }
   if (hlR > base.headlightR) {
+    applyImpactBulbDamage(car, 'FR', hlR, base.headlightR);
     base.headlightR = hlR;
-    applyImpactBulbDamage(car, 'FR', hlR);
     if (hlR >= 0.20) dmg.rightHeadlightBroken = true;
   }
   if (tlL > base.taillightL) {
+    applyImpactBulbDamage(car, 'RL', tlL, base.taillightL);
     base.taillightL = tlL;
-    applyImpactBulbDamage(car, 'RL', tlL);
     if (tlL >= 0.22) dmg.leftTaillightBroken = true;
   }
   if (tlR > base.taillightR) {
+    applyImpactBulbDamage(car, 'RR', tlR, base.taillightR);
     base.taillightR = tlR;
-    applyImpactBulbDamage(car, 'RR', tlR);
     if (tlR >= 0.22) dmg.rightTaillightBroken = true;
   }
 
@@ -1525,10 +1526,6 @@ export function evaluateSoftBodyComponentDamage(
   if (dEcu > 0) base.ecuCrush = ecuCrush;
   if (dGbo > 0) base.gboReducerCrush = gboReducerCrush;
 
-  const isPlayerInvolved =
-    car.isPlayerControlled ||
-    (world && (world as any).player && ((world as any).player.currentVehicleId === car.id || (world as any).player.inVehicleId === car.id));
-
   // 1. Engine health & failures
   if (dEng > 0.002) {
     const engLoss = dEng * 122;
@@ -1662,26 +1659,22 @@ export function evaluateSoftBodyComponentDamage(
   }
 
   const noFireYet = !dmg.isFullyBurnt && !dmg.engineFire && !dmg.cabinFire && !dmg.underHoodSmolder && !dmg.fuelTankFire;
-  if (noFireYet && fuel?.fuelRailBroken && dEng >= 0.06) {
-    if (engineCrush >= 0.92) {
-      // Catastrophic engine bay collapse with ruptured fuel rail -> immediate open engine fire
-      dmg.fireOrigin = 'front';
-      dmg.engineFire = true;
-      dmg.fireTimer = 5.0;
-      dmg.fireProgress = 0.20;
-      dmg.fireIntensity = 0.45;
-      dmg.underHoodSteam = 'geyser';
-      dmg.underHoodSmoke = 'oil_gray_wiring_black';
-      dmg.engineSmoking = true;
-    } else if (isPlayerInvolved && engineCrush >= 0.68 && Math.random() < 0.14) {
-      dmg.fireOrigin = 'front';
-      dmg.underHoodSmolder = true;
-      dmg.fireTimer = 0;
-      dmg.engineSmoking = true;
-      dmg.fireProgress = 0;
-      dmg.fireIntensity = 0;
-      dmg.underHoodSmoke = 'oil_gray_wiring_black';
-    }
+  if (
+    noFireYet &&
+    fuel?.fuelRailBroken &&
+    dEng > 0 &&
+    rollCrushIncrement(engineCrush - dEng, engineCrush, (c) => engineBayFireProbability(car, c))
+  ) {
+    // Огонь спереди всегда начинается с тления под капотом: у людей есть время выскочить.
+    // Чем сильнее смят отсек, тем короче тление (открытое пламя на 15-й секунде таймера).
+    dmg.fireOrigin = 'front';
+    dmg.underHoodSmolder = true;
+    dmg.fireTimer = clamp((engineCrush - 0.65) / 0.7, 0, 1) * 5;
+    dmg.engineSmoking = true;
+    dmg.fireProgress = 0;
+    dmg.fireIntensity = 0;
+    dmg.underHoodSmoke = 'oil_gray_wiring_black';
+    if (engineCrush >= 0.92) dmg.underHoodSteam = 'geyser';
   }
 
   // 6. Fuel tank puncture & rear/tank fire (strictly from soft-body crush at the fuel tank)
@@ -1693,36 +1686,33 @@ export function evaluateSoftBodyComponentDamage(
       !dmg.cabinFire &&
       !dmg.underHoodSmolder &&
       !dmg.fuelTankFire;
-    if (canIgniteTank && fuelTankCrush >= 0.62 && dTank >= 0.08) {
-      const chance = isPlayerInvolved ? clamp((fuelTankCrush - 0.58) * 0.75, 0.05, 0.55) : (fuelTankCrush > 0.85 ? 0.08 : 0);
-      if (Math.random() < chance) {
-        dmg.fireOrigin = 'rear';
-        dmg.fuelTankFire = true;
-        dmg.fireTimer = 0;
-        dmg.fireProgress = 0.15;
-        dmg.fireIntensity = 0.6;
-        dmg.groundPuddleIgnited = true;
+    if (canIgniteTank && rollCrushIncrement(fuelTankCrush - dTank, fuelTankCrush, (c) => fuelTankFireProbability(car, c))) {
+      dmg.fireOrigin = 'rear';
+      dmg.fuelTankFire = true;
+      dmg.fireTimer = 0;
+      dmg.fireProgress = 0.15;
+      dmg.fireIntensity = 0.6;
+      dmg.groundPuddleIgnited = true;
 
-        if (world && world.stains) {
-          const pts = getFuelTankLocalPoints(car);
-          const pt = pts[0];
-          const cosA = Math.cos(car.angle);
-          const sinA = Math.sin(car.angle);
-          const wx = car.x + cosA * pt.x - sinA * pt.y;
-          const wy = car.y + sinA * pt.x + cosA * pt.y;
-          world.stains.push({
-            id: `fuel_fire_${car.id}_${Date.now()}`,
-            x: wx,
-            y: wy,
-            radius: 10,
-            maxRadius: 26,
-            type: 'fuel',
-            alpha: 0.85,
-            age: 0,
-            onFire: true,
-            fireIntensity: 0.85
-          } as any);
-        }
+      if (world && world.stains) {
+        const pts = getFuelTankLocalPoints(car);
+        const pt = pts[0];
+        const cosA = Math.cos(car.angle);
+        const sinA = Math.sin(car.angle);
+        const wx = car.x + cosA * pt.x - sinA * pt.y;
+        const wy = car.y + sinA * pt.x + cosA * pt.y;
+        world.stains.push({
+          id: `fuel_fire_${car.id}_${Date.now()}`,
+          x: wx,
+          y: wy,
+          radius: 10,
+          maxRadius: 26,
+          type: 'fuel',
+          alpha: 0.85,
+          age: 0,
+          onFire: true,
+          fireIntensity: 0.85
+        } as any);
       }
     }
   }
