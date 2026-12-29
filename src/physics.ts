@@ -74,7 +74,7 @@ import {
   stepNodeBeamContinuousContact,
   advanceCrashStroke
 } from './nodeBeamPhysics';
-import { registerSoftBodyImpactContext } from './softbodyDamage';
+import { getFuelTankLocalPoints, registerSoftBodyImpactContext } from './softbodyDamage';
 import { getVehicleNodeBeamDefinition } from './vehicleMeshConfigs';
 
 export { isWorldFreezing };
@@ -5996,9 +5996,11 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
       eng.starterWorking = false;
       eng.engineHealth = 0;
       eng.engineRPM = 0;
+      // Блок разорвало, горящее масло уже снаружи: сразу открытое пламя, без стадии тления (0-15 с)
       dmg.engineFire = true;
+      dmg.fireOrigin = 'front';
+      dmg.fireTimer = Math.max(dmg.fireTimer || 0, 15);
       dmg.fireIntensity = 1.0;
-      dmg.underHoodSmolder = true;
 
       //  SOUND & CAMERA SHAKE
       sound.playEngineExplosion({ x: car.x, y: car.y });
@@ -16384,7 +16386,7 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
       // SPREAD FIRE TO VEHICLES:
       // A burning puddle on the ground can ONLY ignite a vehicle IF:
       // 1. It is a FUEL / DIESEL / ALCOHOL puddle
-      // 2. The puddle directly reaches the vehicle's fuel tank (rear of vehicle)
+      // 2. The puddle directly reaches the vehicle's fuel tank (getFuelTankLocalPoints)
       if ((st.type === 'fuel' || st.type === 'diesel' || st.type === 'alcohol') && st.fireIntensity > 0.4) {
         for (const car of world.vehicles) {
           if (!car.damage) {
@@ -16393,11 +16395,12 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
           if (!car.damage.isFullyBurnt && !car.damage.engineFire && !car.damage.underHoodSmolder && !car.damage.cabinFire && !car.damage.fuelTankFire) {
             const cosA = Math.cos(car.angle);
             const sinA = Math.sin(car.angle);
-            // Fuel tank location at the rear of the car
-            const fuelTankX = car.x - cosA * (car.length * 0.38);
-            const fuelTankY = car.y - sinA * (car.length * 0.38);
-            const distToTank = Math.hypot(st.x - fuelTankX, st.y - fuelTankY);
-            if (distToTank < st.radius + 3.0) {
+            // Баки стоят по-разному: у грузовиков по бортам, у мотоцикла под сиденьем
+            const puddleReachesTank = getFuelTankLocalPoints(car).some((tank) => Math.hypot(
+              st.x - (car.x + cosA * tank.x - sinA * tank.y),
+              st.y - (car.y + sinA * tank.x + cosA * tank.y)
+            ) < st.radius + 3.0);
+            if (puddleReachesTank) {
               // Direct contact with the fuel tank initiates rear fuel tank fire only after sustained exposure
               // Driving across a puddle at > 10 km/h does not ignite the tank
               const isStationaryOverFire = Math.abs(car.speed) < 10;

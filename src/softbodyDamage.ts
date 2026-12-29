@@ -385,7 +385,7 @@ function resolveMeshAnatomy(system: NodeBeamStructure): MeshAnatomy {
 /**
  * Local fuel tank center(s) matching the vehicle's actual architecture (getVehicleAnchor).
  */
-function getFuelTankLocalPoints(car: Vehicle): { x: number; y: number }[] {
+export function getFuelTankLocalPoints(car: Vehicle): { x: number; y: number }[] {
   const L = car.length || 42;
   const W = car.width || 20;
   const carType = car.type || 'sedan';
@@ -1707,12 +1707,13 @@ export function evaluateSoftBodyComponentDamage(
           y: wy,
           radius: 10,
           maxRadius: 26,
-          type: 'fuel',
+          type: fuel.fuelType === 'diesel' ? 'diesel' : 'fuel',
           alpha: 0.85,
-          age: 0,
+          life: 0,
+          maxLife: 240,
           onFire: true,
           fireIntensity: 0.85
-        } as any);
+        });
       }
     }
   }
