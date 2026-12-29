@@ -35,6 +35,14 @@ export const HeadlightLowIcon: React.FC<IconProps> = ({ className }) => (
   </svg>
 );
 
+/** Габаритные огни: две лампы, свет в стороны. */
+export const PositionLightsIcon: React.FC<IconProps & { x?: number; y?: number; width?: number; height?: number; color?: string }> = ({ className, ...svg }) => (
+  <svg {...base} {...svg} className={className}>
+    <path d="M10 8v8a4 4 0 0 1 0-8zM14 8v8a4 4 0 0 0 0-8z" />
+    <path d="M4 8.5L1.8 7M3.6 12H1.2M4 15.5L1.8 17M20 8.5L22.2 7M20.4 12h2.4M20 15.5l2.2 1.5" />
+  </svg>
+);
+
 /** Дальний свет: лучи идут горизонтально. */
 export const HeadlightHighIcon: React.FC<IconProps> = ({ className }) => (
   <svg {...base} className={className}>

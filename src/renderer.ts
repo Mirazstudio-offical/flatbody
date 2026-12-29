@@ -31,7 +31,7 @@ import {
 
 type Road = RoadSegment;
 import { hasFlatbodyStatics } from './worldBounds';
-import { getVehicleSupplyVoltage, updateAuxLamp, isAuxLampLit, getDriverNightThreshold, isVehicleLampLit, updateVehicleLamps, isVehicleReverseGearActive, 
+import { getVehicleSupplyVoltage, updateAuxLamp, isAuxLampLit, isDrlLit, isDaytimeRunningLightOn, getDriverNightThreshold, isVehicleLampLit, updateVehicleLamps, isVehicleReverseGearActive, 
   CAR_CONFIGS, 
   canVehicleHaveHitch, 
   PX_S_TO_SPEED_KMH, 
@@ -14009,7 +14009,6 @@ export class GameRenderer {
         ? isVehicleLampLit(car, isMainHeadlightRequested(car))
         : isVehicleLampLit(car, !!(isMainHeadlightRequested(car) || (nightAlpha > getDriverNightThreshold(car) && !car.isParked))));
       const isLowBeam = (car.headlightMode === 'low' || (hasHeadlightsOn && !isHighBeam)) && !isHighBeam;
-      const isIgnitionActive = !!(car.engineState?.engineRunning || car.engineState?.ignition || car.positionLightsOn || hasHeadlightsOn);
 
       // Archetype classification for accurate top-down optical geometry
       const isClassicRoundSingle = 
@@ -14263,7 +14262,7 @@ export class GameRenderer {
             const refStartY = isLeftLamp ? (minY + sigWidth) : minY;
             const refWidth = lampW - sigWidth;
 
-            const isPositionOrDrlOn = !!(car.positionLightsOn || (isIgnitionActive && !car.isParked));
+            const isPositionOrDrlOn = isDrlLit(car);
             ctx.fillStyle = hasHeadlightsOn ? (isHighBeam ? '#f8fafc' : '#fffbeb') : (isPositionOrDrlOn ? '#1e293b' : '#334155');
             ctx.fillRect(backX + 0.3, refStartY + 0.2, lampD - 0.4, refWidth - 0.4);
 
@@ -17923,14 +17922,15 @@ export class GameRenderer {
             drawOpticalBeamColor(cCtx, 'fog_lamp', spillOriginX, spillOriginY, car.angle, spillReach, spillHalfW, 0.24, headCoreRgb, headOuterRgb);
           }
         }
-      } else if ((isIgnitionOn || hasPositionLightsOn) && posFuseOk && !isExcavatorVehicle(car)) {
-        // Front position lights (габариты / ДХО) gentle soft clearance
+      } else if ((hasPositionLightsOn || isDaytimeRunningLightOn(car)) && !isExcavatorVehicle(car)) {
+        // Front side lights (габариты) are much dimmer than daytime running lights (ДХО)
+        const isDrl = !hasPositionLightsOn;
         const cutPositionLight = (lxOffset: number, lyOffset: number) => {
           const px = car.x + cosA * lxOffset - sinA * lyOffset;
           const py = car.y + sinA * lxOffset + cosA * lyOffset;
-          const rPos = 9 * fogFactor;
-          this.drawRadialCutout(lCtx, px, py, rPos, 0.85, 'soft');
-          this.drawRadialColorGlow(cCtx, px, py, rPos, headCoreRgb, 0.48, 'soft', headOuterRgb);
+          const rPos = (isDrl ? 9 : 6) * fogFactor;
+          this.drawRadialCutout(lCtx, px, py, rPos, isDrl ? 0.85 : 0.5, 'soft');
+          this.drawRadialColorGlow(cCtx, px, py, rPos, headCoreRgb, isDrl ? 0.48 : 0.26, 'soft', headOuterRgb);
         };
         if (!isBulbOut(car, 'posFL')) cutPositionLight(leftLampLX, leftLampLY);
         if (!isSoloMoto && !isBulbOut(car, 'posFR')) cutPositionLight(rightLampLX, rightLampLY);
@@ -18062,7 +18062,7 @@ export class GameRenderer {
         };
 
         // Front turret-corner position markers (only when headlights/work lights are off)
-        if ((isIgnitionOn || hasPositionLightsOn) && posFuseOk && !hasHeadlightsOn && !car.exWorkLightOn) {
+        if (hasPositionLightsOn && !hasHeadlightsOn && !car.exWorkLightOn) {
           if (!isBulbOut(car, 'posFL')) cutExRadial(exA.frontLeftTurn.x, exA.frontLeftTurn.y, 9, 0.72, headCoreRgb, 0.44);
           if (!isBulbOut(car, 'posFR')) cutExRadial(exA.frontRightTurn.x, exA.frontRightTurn.y, 9, 0.72, headCoreRgb, 0.44);
         }

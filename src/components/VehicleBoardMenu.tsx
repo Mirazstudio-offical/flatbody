@@ -179,7 +179,7 @@ export const VehicleBoardMenu: React.FC<VehicleBoardMenuProps> = ({
 
         <div className="hw-groups">
           <Group title="СВЕТ">
-            <Cell label="Фары" keyHint="L / R" wide lamp={<Lamp on={headlightsMode !== 'off'} tone={headlightsMode === 'high' ? 'blue' : headlightsMode === 'position' ? 'amber' : 'green'} />}>
+            <Cell label="Фары" keyHint="L / R" wide lamp={<Lamp on={headlightsMode !== 'off'} tone={headlightsMode === 'high' ? 'blue' : 'green'} />}>
               <HwRotary
                 label="Фары"
                 value={headlightsMode}
