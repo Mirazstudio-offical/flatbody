@@ -35,6 +35,7 @@ import {
 import { setDedicatedRemotePlayers } from './shims/onlineSystem';
 import { extractWorldMapSnapshot, WORLD_MAP_GZIP_CHUNK_CHARS } from '../src/worldMapSnapshot';
 import { splitStringIntoChunks } from '../src/worldMapCodec';
+import type { NetParkedVehicle } from '../src/netVehicles';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -546,7 +547,7 @@ function authorizePeer(peer: ConnectedPeer, authMode: 'register' | 'login' | 'no
   sendJson(peer.ws, {
     type: 'world_state_sync',
     packetId: nextPacketId(),
-    worldState: buildWorldStatePayload(),
+    worldState: buildWorldStatePayload(true),
   });
 
   // Push cached full states of all currently connected players
@@ -1106,8 +1107,123 @@ function handleIncomingPacket(peer: ConnectedPeer, packet: any) {
   }
 }
 
-function buildWorldStatePayload() {
+type WsWorldStateArrayKey =
+  | 'groundItems'
+  | 'stains'
+  | 'puddles'
+  | 'litter'
+  | 'skidMarks'
+  | 'towingRopes'
+  | 'detachedParts'
+  | 'rollingStock'
+  | 'props';
+
+interface WsWorldStatePayload {
+  timeHour: number;
+  calendar?: GameWorld['calendar'];
+  weather: WeatherType;
+  gameMode: 'career' | 'freeroam';
+  savePlayerData: boolean;
+  trafficEnabled: boolean;
+  vehicleCount: number;
+  pedestrianCount: number;
+  revision: number;
+  groundItems?: unknown[];
+  stains?: unknown[];
+  puddles?: unknown[];
+  litter?: unknown[];
+  skidMarks?: unknown[];
+  towingRopes?: unknown[];
+  detachedParts?: unknown[];
+  rollingStock?: unknown[];
+  props?: unknown[];
+  parkedVehicles?: NetParkedVehicle[];
+}
+
+// Last state sent by the periodic broadcast (never touched by per-peer full join snapshots).
+const wsWorldStateArrayCache: Partial<Record<WsWorldStateArrayKey, string>> = {};
+const wsWorldStateParkedCache = new Map<string, string>();
+
+type WireCandidateVehicle = Vehicle & { isPlayerTouched?: boolean };
+
+/**
+ * The full `damage` object carries the whole node-beam soft body (hundreds of KB per vehicle).
+ * Clients merge only the light damage subset (see applyParkedStates), so `nodeBeam` is never sent.
+ */
+function buildWireParkedDamage(damage: Vehicle['damage']): Vehicle['damage'] | undefined {
+  if (!damage || typeof damage !== 'object') return undefined;
+  const { nodeBeam: _nodeBeam, scratches, deformedVertices, ...light } = damage;
   return {
+    ...light,
+    scratches: scratches ? [...scratches] : [],
+    deformedVertices: deformedVertices ? [...deformedVertices] : [],
+  };
+}
+
+function buildWireParkedVehicle(v: WireCandidateVehicle): NetParkedVehicle {
+  return {
+    id: v.id,
+    type: v.type,
+    x: v.x,
+    y: v.y,
+    angle: v.angle,
+    vx: v.vx,
+    vy: v.vy,
+    speed: v.speed,
+    steerAngle: v.steerAngle,
+    color: v.color,
+    roofColor: v.roofColor,
+    roofLightbarId: v.roofLightbarId,
+    liveryId: v.liveryId,
+    frontAttachmentId: v.frontAttachmentId,
+    rearAttachmentId: v.rearAttachmentId,
+    tractorBladePos: v.tractorBladePos,
+    tractorBladeAngle: v.tractorBladeAngle,
+    tractorBladeFloat: v.tractorBladeFloat,
+    tractorBrushPos: v.tractorBrushPos,
+    isPtoActive: v.isPtoActive,
+    hoodOpen: !!v.engineState?.hoodOpen,
+    isParked: v.isParked,
+    isTrailer: v.isTrailer,
+    trailerId: v.trailerId,
+    towedById: v.towedById,
+    damage: buildWireParkedDamage(v.damage),
+  };
+}
+
+function buildWireParkedVehicles(forceFull: boolean): NetParkedVehicle[] {
+  const out: NetParkedVehicle[] = [];
+  const nextSig = new Map<string, string>();
+  const vehicles = world.vehicles || [];
+  let considered = 0;
+  for (let i = 0; i < vehicles.length && considered < 256; i++) {
+    const v = vehicles[i] as WireCandidateVehicle;
+    if (!(v.isParked || v.isTrailer || v.isPlayerTouched)) continue;
+    considered++;
+    const rec = buildWireParkedVehicle(v);
+    if (forceFull) {
+      out.push(rec);
+      continue;
+    }
+    const sig = JSON.stringify(rec);
+    nextSig.set(v.id, sig);
+    if (wsWorldStateParkedCache.get(v.id) !== sig) out.push(rec);
+  }
+  if (!forceFull) {
+    wsWorldStateParkedCache.clear();
+    nextSig.forEach((sig, id) => wsWorldStateParkedCache.set(id, sig));
+  }
+  return out;
+}
+
+/**
+ * `forceFull` is for a joining peer (full snapshot). The periodic broadcast uses a delta:
+ * unchanged static arrays and parked vehicles are omitted; clients keep previously applied values
+ * (App.tsx onWorldDeltaApplied replaces arrays only when present and merges parked vehicles).
+ * Without this, every 2.5s sync was ~1.7 MB and pongs queued behind it, making the client show 9999 ms.
+ */
+function buildWorldStatePayload(forceFull: boolean): WsWorldStatePayload {
+  const payload: WsWorldStatePayload = {
     timeHour: typeof world.timeHour === 'number' ? world.timeHour : 12,
     calendar: world.calendar ? { ...world.calendar } : undefined,
     weather: world.weather || 'clear',
@@ -1117,27 +1233,37 @@ function buildWorldStatePayload() {
     vehicleCount: serverSettings.vehicleCount,
     pedestrianCount: serverSettings.pedestrianCount,
     revision: Date.now(),
-    groundItems: (world.groundItems || []).slice(0, 512),
-    stains: (world.stains || []).slice(-512),
-    puddles: (world.puddles || []).slice(-512),
-    litter: (world.litter || []).slice(-512),
-    skidMarks: (world.skidMarks || []).slice(-512),
-    towingRopes: (world.towingRopes || []).slice(0, 128),
-    detachedParts: (world.detachedParts || []).slice(0, 256),
-    rollingStock: (world.rollingStock || []).slice(0, 128),
-    props: (world.props || []).slice(0, 512),
-    parkedVehicles: (world.vehicles || [])
-      .filter((v: any) => v.isParked || v.isTrailer || v.isPlayerTouched)
-      .slice(0, 256)
-      .map((v: any) => ({
-        id: v.id, type: v.type, x: v.x, y: v.y, angle: v.angle,
-        vx: v.vx, vy: v.vy, speed: v.speed, steerAngle: v.steerAngle,
-        color: v.color, roofColor: v.roofColor, isParked: v.isParked,
-        isTrailer: v.isTrailer, trailerId: v.trailerId, towedById: v.towedById,
-        damage: v.damage
-      })),
   };
+
+  const arrays: [WsWorldStateArrayKey, unknown[]][] = [
+    ['groundItems', (world.groundItems || []).slice(0, 512)],
+    ['stains', (world.stains || []).slice(-512)],
+    ['puddles', (world.puddles || []).slice(-512)],
+    ['litter', (world.litter || []).slice(-512)],
+    ['skidMarks', (world.skidMarks || []).slice(-512)],
+    ['towingRopes', (world.towingRopes || []).slice(0, 128)],
+    ['detachedParts', (world.detachedParts || []).slice(0, 256)],
+    ['rollingStock', (world.rollingStock || []).slice(0, 128)],
+    ['props', (world.props || []).slice(0, 512)],
+  ];
+  for (const [key, value] of arrays) {
+    if (forceFull) {
+      payload[key] = value;
+      continue;
+    }
+    const json = JSON.stringify(value);
+    if (wsWorldStateArrayCache[key] === json) continue;
+    wsWorldStateArrayCache[key] = json;
+    payload[key] = value;
+  }
+
+  const parkedVehicles = buildWireParkedVehicles(forceFull);
+  if (forceFull || parkedVehicles.length > 0) payload.parkedVehicles = parkedVehicles;
+  return payload;
 }
+
+// Warm the delta cache with the initial world state so the first periodic broadcast only sends changes.
+buildWorldStatePayload(false);
 
 // --- HTTP + WebSocket Server ---
 const httpServer = http.createServer((req, res) => {
@@ -1542,7 +1668,7 @@ function simulationStep() {
     broadcastJson({
       type: 'world_state_sync',
       packetId: nextPacketId(),
-      worldState: buildWorldStatePayload(),
+      worldState: buildWorldStatePayload(false),
     });
   }
 
@@ -1711,7 +1837,7 @@ function runAdminCommand(rawLine: string) {
       broadcastJson({
         type: 'world_state_sync',
         packetId: nextPacketId(),
-        worldState: buildWorldStatePayload(),
+        worldState: buildWorldStatePayload(false),
       });
       console.log(`Погода изменена на ${arg1}`);
       break;
@@ -1728,7 +1854,7 @@ function runAdminCommand(rawLine: string) {
       broadcastJson({
         type: 'world_state_sync',
         packetId: nextPacketId(),
-        worldState: buildWorldStatePayload(),
+        worldState: buildWorldStatePayload(false),
       });
       console.log(`Время установлено: ${h}`);
       break;
