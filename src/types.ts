@@ -1800,6 +1800,7 @@ export interface ShopInnerItemSpec {
   branchAttributes?: Partial<PlantBranchAttributes>;
   meatAttributes?: Partial<MeatAttributes>;
   doughAttributes?: Partial<DoughAttributes>;
+  culinaryMassAttributes?: Partial<CulinaryMassAttributes>;
   rollingPinAttributes?: Partial<RollingPinAttributes>;
   attributes?: UnifiedAttributes;
   cookMethod?: 'boiled' | 'fried' | 'baked' | 'microwaved' | 'steamed' | 'grilled' | 'smoked' | 'dried';
@@ -1839,6 +1840,7 @@ export interface MapShopCatalogEntry {
   branchAttributes?: Partial<PlantBranchAttributes>;
   meatAttributes?: Partial<MeatAttributes>;
   doughAttributes?: Partial<DoughAttributes>;
+  culinaryMassAttributes?: Partial<CulinaryMassAttributes>;
   rollingPinAttributes?: Partial<RollingPinAttributes>;
   isOpen?: boolean;
   labelColor?: string;

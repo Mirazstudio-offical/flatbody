@@ -15,6 +15,7 @@ import {
   hash01,
 } from './itemGraphicShared';
 import { CookwareVessel } from '../cookingEngine';
+import type { InventoryItem } from '../types';
 
 export type CulinaryFoodType =
   | 'potato'
@@ -1259,4 +1260,163 @@ export function drawLiveCulinaryViewport(
   }
 
   ctx.restore();
+}
+
+export function drawCulinaryMassItem(
+  ctx: CanvasRenderingContext2D,
+  item?: InventoryItem | null
+): boolean {
+  const attrs = item?.culinaryMassAttributes;
+  if (!attrs) return false;
+  const color = attrs.color || '#d97706';
+  const fleck = attrs.fleckColor;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(15,23,42,0.26)';
+  ctx.beginPath();
+  ctx.ellipse(1, 14, 22, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (attrs.shape === 'sausage_link') {
+    const isLoaf = attrs.weightGrams >= 300;
+    if (isLoaf) {
+      const grad = ctx.createLinearGradient(0, -13, 0, 13);
+      grad.addColorStop(0, '#fca5a5');
+      grad.addColorStop(0.25, color);
+      grad.addColorStop(1, '#3b1d1d');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(-6, 0, 22, 12, 0, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.lineTo(14, -12);
+      ctx.lineTo(14, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#3b1d1d';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(-30, -3.5, 4, 7);
+
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(14, 0, 6.5, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      if (fleck) {
+        ctx.fillStyle = fleck;
+        for (const [fx, fy, fr] of [
+          [13, -6, 1.8], [16, -2, 1.5], [12, 2, 1.9], [15, 6, 1.4], [17, 2.5, 1.1],
+        ] as Array<[number, number, number]>) {
+          ctx.beginPath();
+          ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else {
+      const isCrab = (item?.nameRu || '').toLowerCase().includes('краб') || fleck === '#ef4444';
+      ctx.rotate(-0.22);
+      const grad = ctx.createLinearGradient(0, -8, 0, 8);
+      grad.addColorStop(0, isCrab ? '#ef4444' : '#fde2e2');
+      grad.addColorStop(0.45, color);
+      grad.addColorStop(1, isCrab ? '#cbd5e1' : '#7f1d1d');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(-24, -7, 48, 14, 7);
+      ctx.fill();
+      ctx.strokeStyle = isCrab ? '#b91c1c' : '#5c2c2c';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      if (isCrab) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.ellipse(22, 0, 3.2, 6.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-16, -3);
+        ctx.lineTo(14, -3);
+        ctx.stroke();
+      }
+    }
+  } else if (attrs.shape === 'patty') {
+    const grad = ctx.createRadialGradient(-4, -5, 3, 0, 0, 22);
+    grad.addColorStop(0, '#fca5a5');
+    grad.addColorStop(0.4, color);
+    grad.addColorStop(1, '#3b1d1d');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 22, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#3b1d1d';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    if (fleck) {
+      ctx.fillStyle = fleck;
+      for (const [fx, fy] of [[-8, -2], [5, -4], [9, 4], [-5, 6], [1, 1]]) {
+        ctx.beginPath();
+        ctx.arc(fx, fy, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (attrs.shape === 'meatball') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(0, 1, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#3b1d1d';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  } else if (attrs.shape === 'quenelle') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 18, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = fleck || '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(0, -1, 14, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, -6, 8, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148,163,184,0.6)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 18, 10, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    const grad = ctx.createRadialGradient(-5, -5, 3, 0, 2, 22);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.28, color);
+    grad.addColorStop(1, '#334155');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(-20, 4);
+    ctx.quadraticCurveTo(-18, -12, 0, -13);
+    ctx.quadraticCurveTo(18, -11, 20, 3);
+    ctx.quadraticCurveTo(16, 13, 0, 13);
+    ctx.quadraticCurveTo(-18, 13, -20, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(51,65,85,0.5)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    if (fleck) {
+      ctx.fillStyle = fleck;
+      for (const [fx, fy] of [[-7, -3], [6, -2], [2, 5], [-9, 4], [10, 3]]) {
+        ctx.beginPath();
+        ctx.arc(fx, fy, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  ctx.restore();
+  return true;
 }
