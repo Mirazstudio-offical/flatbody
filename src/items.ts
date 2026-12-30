@@ -10892,6 +10892,32 @@ export function applyMedicalEffectById(
   return { applied: false };
 }
 
+export function isDirectConsumePackagePiece(sample: InventoryItem | null | undefined): boolean {
+  if (!sample) return false;
+  const isExtractableOnly =
+    sample.itemId === 'egg_chicken_single' ||
+    sample.itemId === 'egg_quail_single' ||
+    sample.itemId === 'pelmen' ||
+    sample.itemId === 'chocolate' ||
+    sample.itemId === 'tea_bag_single' ||
+    sample.itemId === 'tea_pyramid_single' ||
+    sample.itemId === 'tea_puerh_mini' ||
+    sample.itemId === 'coffee_drip_single' ||
+    sample.itemId === 'coffee_capsule_single' ||
+    sample.itemId === 'coffee_stick_single' ||
+    sample.itemId === 'coffee_sachet_single';
+  if (isExtractableOnly) return false;
+  const sampleDef = ITEM_CATALOG[sample.itemId];
+  return Boolean(
+    sampleDef?.isDirectPiece ||
+    sample.itemId.startsWith('pill_') ||
+    sample.itemId.endsWith('_single') ||
+    sample.itemId === 'gummy_candy' ||
+    sample.itemId === 'popcorn_handful' ||
+    sample.itemId === 'nutmeg_whole_seeds'
+  );
+}
+
 export function unpackSingleUseContainer(
   player: Player,
   container: InventoryItem,
@@ -10906,125 +10932,97 @@ export function unpackSingleUseContainer(
     ((container.itemId.startsWith('paper_packaging') || container.itemId.startsWith('candy_pouch') || container.itemId.startsWith('chocolate_pack') || container.itemId.startsWith('tea_pack_') || container.itemId.startsWith('coffee_pack_')) && !container.itemId.includes('_open'))
   );
 
-  // Piece-by-piece consumption/extraction for multi-piece blisters, snack bags, takeout boxes, and egg cartons
   if (container.contents && container.contents.length > 0) {
+    // STEP 1: Unsealing any package with contents opens it in-place without dumping items into pockets.
+    if (isCurrentlySealed) {
+      container.isOpen = true;
+      if (container.fluidStorage) {
+        if (!container.fluidStorage.attributes) container.fluidStorage.attributes = {};
+        container.fluidStorage.attributes.isOpened = true;
+      }
+      syncPackageContainerState(container);
+      triggerPlayerActionAnim(player, 'unpacking', 0.95, container.itemId);
+      sound.playUseItem();
+      const openMsg = `Упаковка вскрыта: ${container.nameRu}. Теперь содержимое можно доставать или употреблять.`;
+      addPlayerNotification(player, openMsg, 'pickup');
+      return { success: true, message: openMsg };
+    }
+
+    // STEP 2: Package is already open -> consume/apply 1 direct piece or extract 1 piece safely (respecting stacks).
     const sample = container.contents[container.contents.length - 1];
-    if (sample) {
-      const isExtractablePiece =
-        sample.itemId === 'egg_chicken_single' ||
-        sample.itemId === 'egg_quail_single' ||
-        sample.itemId === 'pelmen' ||
-        sample.itemId === 'chocolate' ||
-        sample.itemId === 'tea_bag_single' ||
-        sample.itemId === 'tea_pyramid_single' ||
-        sample.itemId === 'tea_puerh_mini' ||
-        sample.itemId === 'coffee_drip_single' ||
-        sample.itemId === 'coffee_capsule_single' ||
-        sample.itemId === 'coffee_stick_single' ||
-        sample.itemId === 'coffee_sachet_single';
-      const sampleDef = ITEM_CATALOG[sample.itemId];
-      const isDirectPiece =
-        !isExtractablePiece &&
-        Boolean(
-          sampleDef?.isDirectPiece ||
-          sample.itemId.startsWith('pill_') ||
-          sample.itemId.endsWith('_single') ||
-          sample.itemId === 'gummy_candy' ||
-          sample.itemId === 'popcorn_handful' ||
-          sample.itemId === 'nutmeg_whole_seeds'
-        );
-
-      if (isExtractablePiece || isDirectPiece) {
-        // STEP 1: If the multi-piece package is still sealed, tearing it open converts it to the opened state in-place without changing itemId.
-        if (isCurrentlySealed) {
-          container.isOpen = true;
-          if (container.fluidStorage) {
-            if (!container.fluidStorage.attributes) container.fluidStorage.attributes = {};
-            container.fluidStorage.attributes.isOpened = true;
-          }
-          syncPackageContainerState(container);
-          triggerPlayerActionAnim(player, 'unpacking', 0.95, container.itemId);
-          sound.playUseItem();
-          const openMsg = `Упаковка вскрыта: ${container.nameRu}. Теперь содержимое можно доставать или употреблять.`;
-          addPlayerNotification(player, openMsg, 'pickup');
-          return { success: true, message: openMsg };
-        }
-
-        // STEP 2: Package is already open -> extract 1 piece (egg or pelmen) or consume/apply 1 direct piece
-        if (isExtractablePiece) {
-          const pieceItem = container.contents.pop()!;
-          container.isOpen = true;
-          syncPackageContainerState(container);
-          triggerPlayerActionAnim(player, 'unpacking', 0.75, pieceItem.itemId);
-          const added = addItemToPlayer(player, pieceItem);
-          if (!added && world) {
-            if (!world.groundItems) world.groundItems = [];
-            const angle = player.angle || 0;
-            world.groundItems.push({
-              id: `ground_${pieceItem.id}_${Date.now()}`,
-              x: player.x + Math.cos(angle) * 20,
-              y: player.y + Math.sin(angle) * 20,
-              item: pieceItem,
-              spawnTime: Date.now()
-            });
-          }
-          sound.playPickup();
-          const msg = `Достали из упаковки: ${pieceItem.nameRu} (осталось ${container.contents.length} шт)`;
-          addPlayerNotification(player, msg, 'pickup');
-          return { success: true, message: msg };
-        }
-
-        if (isDirectPiece) {
-          if (sample.category === 'food' && (player.needs.fullness || 0) >= 98) {
-            addPlayerNotification(player, 'Вы слишком сыты. Подождите, пока переварится.', 'warning');
-            return { success: false, message: 'Слишком сытно' };
-          }
-          if (sample.category === 'med' && player.bodyState) {
-            const medRes = applyMedicalEffectById(player, sample.itemId, targetInjuryId);
-            if (!medRes.applied && medRes.errorMsg) {
-              return { success: false, message: medRes.errorMsg };
-            }
-          }
-          const inner = removeItemFromContainer(container, container.contents.length - 1, 1);
-          if (inner) {
-            const fx = inner.effects || {};
-            if (fx.health) player.needs.health = Math.min(100, Math.max(0, player.needs.health + fx.health));
-            const innerDef = ITEM_CATALOG[inner.itemId];
-            const fGain = inner.category === 'food' ? (inner.fullnessPerBite ?? innerDef?.fullnessPerBite ?? 3) : 0;
-            ingestNutritionAndFluid(player, {
-              hungerGain: fx.hunger,
-              thirstGain: fx.thirst,
-              energyGain: fx.energy,
-              sleepinessGain: fx.sleepiness,
-              fullnessGain: fGain,
-              isLiquid: inner.category === 'drink'
-            });
-            if (inner.category === 'food') {
-              soothePanic(player, 15);
-              applyConsumptionThermodynamics(player, inner.temperature ?? container.temperature ?? 20.0, inner.nameRu, false);
-              triggerPlayerActionAnim(player, 'eating', 1.1, inner.itemId);
-              sound.playEat();
-            } else {
-              soothePanic(player, 25);
-              triggerPlayerActionAnim(player, 'med_pills', 1.0, inner.itemId);
-              sound.playUseItem();
-            }
-
-            container.isOpen = true;
-            syncPackageContainerState(container);
-            const remCount = container.contents ? container.contents.length : 0;
-            if (remCount > 0) {
-              const notif = `${inner.nameRu} (осталось в упаковке: ${remCount} шт)`;
-              addPlayerNotification(player, notif, inner.category === 'food' ? 'food' : 'heal');
-              return { success: true, message: notif };
-            } else {
-              const notif = `Использовано последнее: ${inner.nameRu}. Осталась вскрытая упаковка: ${container.nameRu}.`;
-              addPlayerNotification(player, notif, 'info');
-              return { success: true, message: notif };
-            }
-          }
+    if (sample && isDirectConsumePackagePiece(sample)) {
+      if (sample.category === 'food' && (player.needs.fullness || 0) >= 98) {
+        addPlayerNotification(player, 'Вы слишком сыты. Подождите, пока переварится.', 'warning');
+        return { success: false, message: 'Слишком сытно' };
+      }
+      if (sample.category === 'med' && player.bodyState) {
+        const medRes = applyMedicalEffectById(player, sample.itemId, targetInjuryId);
+        if (!medRes.applied && medRes.errorMsg) {
+          return { success: false, message: medRes.errorMsg };
         }
       }
+      const inner = removeItemFromContainer(container, container.contents.length - 1, 1);
+      if (inner) {
+        const fx = inner.effects || {};
+        if (fx.health) player.needs.health = Math.min(100, Math.max(0, player.needs.health + fx.health));
+        const innerDef = ITEM_CATALOG[inner.itemId];
+        const fGain = inner.category === 'food' ? (inner.fullnessPerBite ?? innerDef?.fullnessPerBite ?? 3) : 0;
+        ingestNutritionAndFluid(player, {
+          hungerGain: fx.hunger,
+          thirstGain: fx.thirst,
+          energyGain: fx.energy,
+          sleepinessGain: fx.sleepiness,
+          fullnessGain: fGain,
+          isLiquid: inner.category === 'drink'
+        });
+        if (inner.category === 'food') {
+          soothePanic(player, 15);
+          applyConsumptionThermodynamics(player, inner.temperature ?? container.temperature ?? 20.0, inner.nameRu, false);
+          triggerPlayerActionAnim(player, 'eating', 1.1, inner.itemId);
+          sound.playEat();
+        } else {
+          soothePanic(player, 25);
+          triggerPlayerActionAnim(player, 'med_pills', 1.0, inner.itemId);
+          sound.playUseItem();
+        }
+
+        container.isOpen = true;
+        syncPackageContainerState(container);
+        const remCount = container.contents ? container.contents.reduce((sum, it) => sum + (it.count || 1), 0) : 0;
+        if (remCount > 0) {
+          const notif = `${inner.nameRu} (осталось в упаковке: ${remCount} шт)`;
+          addPlayerNotification(player, notif, inner.category === 'food' ? 'food' : 'heal');
+          return { success: true, message: notif };
+        } else {
+          const notif = `Использовано последнее: ${inner.nameRu}. Осталась вскрытая упаковка: ${container.nameRu}.`;
+          addPlayerNotification(player, notif, 'info');
+          return { success: true, message: notif };
+        }
+      }
+    }
+
+    const pieceItem = removeItemFromContainer(container, container.contents.length - 1, 1);
+    if (pieceItem) {
+      container.isOpen = true;
+      syncPackageContainerState(container);
+      triggerPlayerActionAnim(player, 'unpacking', 0.75, pieceItem.itemId);
+      const added = addItemToPlayer(player, pieceItem);
+      if (!added && world) {
+        if (!world.groundItems) world.groundItems = [];
+        const angle = player.angle || 0;
+        world.groundItems.push({
+          id: `ground_${pieceItem.id}_${Date.now()}`,
+          x: player.x + Math.cos(angle) * 20,
+          y: player.y + Math.sin(angle) * 20,
+          item: pieceItem,
+          spawnTime: Date.now()
+        });
+      }
+      sound.playPickup();
+      const remCount = container.contents ? container.contents.reduce((sum, it) => sum + (it.count || 1), 0) : 0;
+      const msg = `Достали из упаковки: ${pieceItem.nameRu} (осталось ${remCount} шт)`;
+      addPlayerNotification(player, msg, 'pickup');
+      return { success: true, message: msg };
     }
   }
 

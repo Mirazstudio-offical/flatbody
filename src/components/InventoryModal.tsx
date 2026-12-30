@@ -41,6 +41,7 @@ import {
   getUnifiedItemAttributes,
   createItem,
   isPackageContainerItem,
+  isDirectConsumePackagePiece,
   installComponentInPhone,
   removeComponentFromPhone,
   isHardwareComponentItemId
@@ -3989,15 +3990,11 @@ const InventoryModalContent: React.FC<{
                                     >
                                       <Utensils width={14} height={14} />
                                       <span>
-                                        {selectedEntry.item.itemId.startsWith('egg_carton') ||
-                                        selectedEntry.item.itemId.startsWith('pelmeni_pack') ||
-                                        selectedEntry.item.itemId.startsWith('chocolate_pack') ||
-                                        selectedEntry.item.contents[0]?.itemId === 'pelmen' ||
-                                        selectedEntry.item.contents[0]?.itemId === 'chocolate'
-                                          ? 'Достать 1 шт.'
-                                          : selectedEntry.item.contents[0]?.category === 'med'
-                                          ? 'Применить 1 шт.'
-                                          : 'Съесть 1 шт.'}{' '}
+                                        {(() => {
+                                          const sampleItem = selectedEntry.item.contents[selectedEntry.item.contents.length - 1];
+                                          if (!isDirectConsumePackagePiece(sampleItem)) return 'Достать 1 шт.';
+                                          return sampleItem?.category === 'med' ? 'Применить 1 шт.' : 'Съесть 1 шт.';
+                                        })()}{' '}
                                         ({selectedEntry.item.contents.reduce((acc, it) => acc + (it.count || 1), 0)})
                                       </span>
                                     </button>
