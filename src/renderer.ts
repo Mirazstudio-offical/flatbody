@@ -115,6 +115,10 @@ import {
   renderNewVehicleUpper,
 } from './newVehicles';
 import {
+  isBespokeModel,
+  renderBespokeModelWheels,
+} from './bespokeModels';
+import {
   renderVehicleLiveryOverlay,
   renderVehicleRoofLightbar,
   getRoofLightbarGlowProfile
@@ -13731,6 +13735,26 @@ export class GameRenderer {
       } else if (isRoadMachinery(car.type)) {
         // Road machinery (tandem rollers, sidewalk roller, pneumatic roller, asphalt paver)
         // Steel drums and pneumatic roller tires are rendered dynamically in their articulated sections!
+      } else if (isBespokeModel(car.type)) {
+        const { cabinL: cL, cabinW: cW, cabinX: cX } = getVehicleCabinDimensions(car, halfL, halfW, ld, rd);
+        renderBespokeModelWheels({
+          ctx,
+          car,
+          halfL,
+          halfW,
+          fc: effFc,
+          rc: effRc,
+          cabinX: cX,
+          cabinL: cL,
+          cabinW: cW,
+          deform,
+          drawDeformedRect,
+          drawDeformedLine,
+          drawDeformedCircle,
+          nightAlpha,
+          renderLayer: 'chassis' as const,
+          cameraAngle: this.currentParticleCamera.angle,
+        });
       } else if (isRedrawnPassengerCar(car.type)) {
         // High-craft tucked vulcanized tires for redrawn passenger cars
         const rearAxleX = -halfL * 0.65;

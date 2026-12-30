@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import type { Vehicle } from './types';
+import type { DeformVertex, Vehicle } from './types';
 import type { VehicleRenderContext } from './vehicleArchetypes';
+import {
+  renderBespokeModelChassis,
+  renderBespokeModelHood,
+  renderBespokeModelUpper,
+} from './bespokeModels';
 import { getDriverNightThreshold, isVehicleLampLit, isAuxLampLit, isDrlLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
 import { isBulbOut, isEffectiveHighBeam, isFuseBlown, isHeadlampSideOut, isMainHeadlightRequested } from './vehicleLighting';
 import { traceSoftbodyPath } from './softbodyVisuals';
@@ -1247,8 +1252,9 @@ export function renderPassengerCarWheel(
 export function renderPassengerCarChassisLayer(
   vCtx: VehicleRenderContext,
   bodyPoly: { x: number; y: number }[],
-  polyDvs?: { x: number; y: number }[]
+  polyDvs?: DeformVertex[]
 ): void {
+  if (renderBespokeModelChassis(vCtx, bodyPoly, polyDvs)) return;
   const { ctx, car, halfL, halfW, fc, rc, deform, nightAlpha } = vCtx;
   const spec = getSpec(car.type);
   const lights = computeCarLightState(car, nightAlpha);
@@ -2159,6 +2165,7 @@ function renderSculptedHoodBase(
  * and smoothly articulating on its real hinges.
  */
 export function renderPassengerCarHoodLayer(vCtx: VehicleRenderContext): void {
+  if (renderBespokeModelHood(vCtx)) return;
   const { ctx, car, halfL, halfW, fc, rc, cabinX, cabinL, cabinW, deform } = vCtx;
   const spec = getSpec(car.type);
 
@@ -3743,6 +3750,7 @@ function renderChassisExteriorHardware(
 // ============================================================================
 
 export function renderPassengerCarUpperLayer(vCtx: VehicleRenderContext): void {
+  if (renderBespokeModelUpper(vCtx)) return;
   const { ctx, car, halfL, halfW, fc, rc, deform, nightAlpha } = vCtx;
   const spec = getSpec(car.type);
   const lights = computeCarLightState(car, nightAlpha);

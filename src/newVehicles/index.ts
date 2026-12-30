@@ -9,6 +9,12 @@ import {
   renderNewPassengerUpper,
   renderNewPassengerWheels,
 } from './passengerRenderer';
+import {
+  renderBespokeModelChassis,
+  renderBespokeModelHood,
+  renderBespokeModelUpper,
+  renderBespokeModelWheels,
+} from '../bespokeModels';
 
 export {
   ALL_NEW_FICTIONAL_VEHICLES,
@@ -27,6 +33,7 @@ export { isNewPassengerHoodOpen };
 export type { NewVehicleEntry } from './types';
 
 export function renderNewVehicleWheels(vCtx: VehicleRenderContext): boolean {
+  if (renderBespokeModelWheels(vCtx)) return true;
   const entry = getNewVehicleEntry(vCtx.car.type);
   if (!entry || entry.family !== 'passenger') return false;
   renderNewPassengerWheels(vCtx, entry);
@@ -38,6 +45,7 @@ export function renderNewVehicleChassis(
   bodyPoly?: { x: number; y: number }[],
   polyDvs?: DeformVertex[]
 ): boolean {
+  if (bodyPoly && renderBespokeModelChassis(vCtx, bodyPoly, polyDvs)) return true;
   const entry = getNewVehicleEntry(vCtx.car.type);
   if (!entry || entry.family !== 'passenger') return false;
   renderNewPassengerChassis(vCtx, entry, bodyPoly, polyDvs);
@@ -45,6 +53,7 @@ export function renderNewVehicleChassis(
 }
 
 export function renderNewVehicleUpper(vCtx: VehicleRenderContext): boolean {
+  if (renderBespokeModelUpper(vCtx)) return true;
   const entry = getNewVehicleEntry(vCtx.car.type);
   if (!entry || entry.family !== 'passenger') return false;
   renderNewPassengerUpper(vCtx, entry);
@@ -52,6 +61,7 @@ export function renderNewVehicleUpper(vCtx: VehicleRenderContext): boolean {
 }
 
 export function renderNewVehicleHood(vCtx: VehicleRenderContext): boolean {
+  if (renderBespokeModelHood(vCtx)) return true;
   const entry = getNewVehicleEntry(vCtx.car.type);
   if (!entry || entry.family !== 'passenger') return false;
   renderNewPassengerHood(vCtx, entry);

@@ -23,6 +23,7 @@ import {
   renderPassengerCarUpperLayer,
   renderPassengerCarWheel
 } from '../passengerCarModels';
+import { isBespokeModel, renderBespokeModelWheels } from '../bespokeModels';
 import {
   isRedrawnVanBus,
   renderVanBusWheels,
@@ -1509,6 +1510,8 @@ export const CarDealershipModal: React.FC<Props> = ({
         renderConfigurableTruckWheels(vCtx, resolvedTruck);
       } else if (isRedrawnVan) {
         renderVanBusWheels(vCtx, 0);
+      } else if (isBespokeModel(dummyCar.type)) {
+        renderBespokeModelWheels(vCtx);
       } else if (isRedrawnPassenger) {
         const isOffroadTire =
           dummyCar.type === 'offroad_hardcore' ||
