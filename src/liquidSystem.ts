@@ -7862,24 +7862,80 @@ export function isFluidContainerClosed(item: InventoryItem | null | undefined): 
   return Boolean(cfg?.requiresOpening && !isOpened);
 }
 
+const RECLOSABLE_CLOSURE_TYPES = new Set<PackagingClosureType>([
+  'screw_cap',
+  'dropper_cap',
+  'snap_lid',
+  'zip_lock',
+  'plastic_clip',
+  'wire_twist',
+  'tuck_flap',
+  'pagoda_lock',
+  'cork_plug',
+]);
+
+const RECLOSABLE_SEALED_CONTAINER_IDS = new Set<string>([
+  'tetra_pack_1000',
+  'detergent_jug_1500',
+  'detergent_bottle_1000',
+  'detergent_box_small',
+  'detergent_box',
+  'grain_pack_box',
+  'egg_carton_10',
+  'egg_carton_quail_18',
+  'takeout_box_mini',
+  'takeout_box_wok',
+  'candy_pouch',
+  'candy_pouch_large',
+  'pouch_sealed_snack_small',
+  'pouch_sealed_snack',
+  'pouch_sealed_snack_large',
+  'pelmeni_pack_small',
+  'pelmeni_pack',
+  'pelmeni_pack_large',
+  'pelmeni_pack_box',
+  'cup_plastic_dairy_medium',
+  'tea_pack_flat_box',
+  'tea_pack_tall_box',
+  'tea_pack_pyramid_box',
+  'tea_pack_tin_caddy',
+  'tea_pack_foil_pouch',
+  'coffee_pack_jar_glass',
+  'coffee_pack_tin_can',
+  'coffee_pack_drip_box',
+  'coffee_pack_capsule_sleeve',
+  'coffee_pack_stick_box',
+  'chocolate_pack_prism',
+  'chocolate_pack_box',
+]);
+
 export function canCloseFluidContainer(item: InventoryItem | null | undefined): boolean {
   if (!item) return false;
   const id = item.itemId;
   const cfg = getContainerConfig(id);
   if (!cfg?.requiresOpening) return false;
+
+  const explicitClosure =
+    item.closureType ||
+    item.containerVisuals?.closureType ||
+    item.fluidStorage?.attributes?.containerVisuals?.closureType ||
+    item.attributes?.visuals?.closureType;
+
+  // Non-reclosable closures (heat_seal, crimped_seam, peel_foil, crown_cap, envelope_fold, open_handles, spray_nozzle, none) can never be re-closed
+  if (explicitClosure && !RECLOSABLE_CLOSURE_TYPES.has(explicitClosure)) {
+    return false;
+  }
+
   if (cfg.isSealedByDefault) {
-    // Only reclosable factory packages (flaps, clips, zip-locks, hinged lids, screw caps) can be re-closed
-    return (
-      id.startsWith('tetra_pack_') ||
-      id === 'detergent_jug_1500' ||
-      id === 'detergent_bottle_1000' ||
-      id.startsWith('detergent_box') ||
-      id.startsWith('egg_carton_') ||
-      id.startsWith('takeout_box_') ||
-      id === 'candy_pouch' ||
-      id.startsWith('pouch_sealed_snack') ||
-      id.startsWith('pelmeni_pack')
-    );
+    // Mini snack pouches are only reclosable when explicitly fitted with a reclosable closure (e.g. zip_lock, not heat_seal)
+    if (id === 'pouch_sealed_snack_mini') {
+      return Boolean(explicitClosure && RECLOSABLE_CLOSURE_TYPES.has(explicitClosure));
+    }
+    return RECLOSABLE_SEALED_CONTAINER_IDS.has(id);
+  }
+
+  if (id === 'aerosol_can_small') {
+    return false;
   }
   return true;
 }
