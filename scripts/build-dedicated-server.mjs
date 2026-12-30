@@ -64,6 +64,16 @@ async function main() {
     fs.copyFileSync(srcMap, path.join(outDir, 'map.json'));
   }
 
+  const autoUpdateSrc = path.join(rootDir, 'dedicated-server', 'auto-update');
+  const autoUpdateOut = path.join(outDir, 'auto-update');
+  if (fs.existsSync(autoUpdateSrc)) {
+    fs.cpSync(autoUpdateSrc, autoUpdateOut, { recursive: true });
+    for (const script of ['install.sh', 'flatbody-update.sh']) {
+      const scriptPath = path.join(autoUpdateOut, script);
+      if (fs.existsSync(scriptPath)) fs.chmodSync(scriptPath, 0o755);
+    }
+  }
+
   fs.writeFileSync(
     path.join(outDir, 'package.json'),
     JSON.stringify(
@@ -113,6 +123,14 @@ async function main() {
       '- `DATA_DIR=./server-data`',
       '',
       'Подключение из игры: во вкладке «Онлайн → По коду» или главном меню введите `ws://IP:3001` (или `wss://домен`).',
+      '',
+      '## Автообновление (Linux, systemd)',
+      'В архиве есть каталог `auto-update/` со скриптом и unit-файлами для автоматического обновления из релиза `latest`.',
+      'Если сервер уже развёрнут в `/opt/flatbody-server` с сервисом `flatbody-server.service`:',
+      '```bash',
+      'sudo /opt/flatbody-server/auto-update/install.sh',
+      '```',
+      'Подробнее — `auto-update/README.md`.',
       '',
     ].join('\n'),
     'utf8'

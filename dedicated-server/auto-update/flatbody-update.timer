@@ -1,0 +1,12 @@
+[Unit]
+Description=Check Flatbody dedicated server updates every 10 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=10min
+AccuracySec=30s
+RandomizedDelaySec=30s
+Unit=flatbody-update.service
+
+[Install]
+WantedBy=timers.target
