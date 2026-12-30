@@ -340,6 +340,38 @@ export function buildDefaultCulinaryMassAttributes(): CulinaryMassAttributes {
   };
 }
 
+export function buildCulinaryMassAttributesFromOverrides(
+  overrides?: Partial<CulinaryMassAttributes>
+): CulinaryMassAttributes {
+  const base = buildDefaultCulinaryMassAttributes();
+  if (!overrides) return base;
+  const massClass = overrides.massClass ?? base.massClass;
+  const grind = overrides.grind ?? base.grind;
+  const shape = overrides.shape ?? base.shape;
+  const cookState = overrides.cookState ?? base.cookState;
+  const color = overrides.color ?? base.color;
+  const weightGrams = Math.max(10, Math.round(overrides.weightGrams ?? base.weightGrams));
+  return {
+    ...base,
+    ...overrides,
+    massClass,
+    massClassRu: overrides.massClassRu ?? MASS_CLASS_NAMES_RU[massClass],
+    grind,
+    grindRu: overrides.grindRu ?? MASS_GRIND_NAMES_RU[grind],
+    shape,
+    shapeNameRu: overrides.shapeNameRu ?? MASS_SHAPE_NAMES_RU[shape],
+    cookState,
+    cookStateRu: overrides.cookStateRu ?? MASS_COOK_STATE_NAMES_RU[cookState],
+    color,
+    colorNameRu: overrides.colorNameRu ?? describeColorHexRu(color),
+    weightGrams,
+    baseWeightGrams: overrides.baseWeightGrams ?? weightGrams,
+    ingredients: overrides.ingredients ? overrides.ingredients.map((i) => ({ ...i })) : base.ingredients,
+    flavorTags: overrides.flavorTags ? [...overrides.flavorTags] : base.flavorTags,
+    notesRu: overrides.notesRu ? [...overrides.notesRu] : overrides.notesRu,
+  };
+}
+
 export function buildCulinaryMassDisplayNameRu(attrs: CulinaryMassAttributes): string {
   const topNames = attrs.ingredients.slice(0, 2).map((i) => i.nameRu.toLowerCase()).join(', ');
   const suffix = topNames ? ` (${topNames})` : '';

@@ -63,6 +63,7 @@ import {
   TEA_COFFEE_CAFE_ITEMS,
   TEA_COFFEE_GAS_ITEMS
 } from '../data/teaCoffeeCatalog';
+import { SUPERMARKET_EXPANSION_ITEMS } from '../data/supermarketExpansionCatalog';
 import { ModalShell, Tabs, Seg, TabItem } from './gameUi';
 
 const shopPreviewCache: Record<string, InventoryItem> = {};
@@ -86,17 +87,22 @@ function getShopPreviewCacheKey(item: ShopItem): string {
     ? `${item.branchAttributes.branchKind || ''}:${item.branchAttributes.attachedFruit?.itemId || ''}:${item.branchAttributes.attachedFruit?.count || 0}`
     : '';
   const mt = item.meatAttributes
-    ? `${item.meatAttributes.cutForm || ''}:${item.meatAttributes.weightGrams || 0}:${item.meatAttributes.hasBone ? 1 : 0}:${item.meatAttributes.hasSkin ? 1 : 0}`
+    ? `${item.meatAttributes.speciesId || ''}:${item.meatAttributes.cutForm || ''}:${item.meatAttributes.weightGrams || 0}:${item.meatAttributes.fatContent || 0}:${item.meatAttributes.hasBone ? 1 : 0}:${item.meatAttributes.hasSkin ? 1 : 0}`
     : '';
   const innerDg = item.contents?.[0]?.doughAttributes;
   const dg = item.doughAttributes || innerDg;
   const dgKey = dg
-    ? `${dg.doughType || ''}:${dg.shape || ''}:${dg.color || ''}:${dg.weightGrams || 0}`
+    ? `${dg.doughType || ''}:${dg.shape || ''}:${dg.cookState || ''}:${dg.color || ''}:${dg.weightGrams || 0}`
+    : '';
+  const innerCm = item.contents?.[0]?.culinaryMassAttributes;
+  const cm = item.culinaryMassAttributes || innerCm;
+  const cmKey = cm
+    ? `${cm.massClass || ''}:${cm.shape || ''}:${cm.cookState || ''}:${cm.color || ''}:${cm.fleckColor || ''}:${cm.weightGrams || 0}`
     : '';
   const rp = item.rollingPinAttributes
     ? `${item.rollingPinAttributes.modelId || ''}:${item.rollingPinAttributes.shape || ''}:${item.rollingPinAttributes.material || ''}:${item.rollingPinAttributes.pattern || ''}:${item.rollingPinAttributes.color || ''}`
     : '';
-  return `${item.id}|${item.itemId}|${firstInner}:${innerCount}|${fl}|${kw}|${ph}|${hw}|${pr}|${br}|${mt}|${dgKey}|${rp}|${item.labelColor || ''}|${item.labelAccentColor || ''}|${item.labelPaperColor || ''}|${item.labelText || ''}|${item.packagingShape || ''}|${item.packagingSize || ''}|${item.capColor || ''}|${item.containerTintColor || ''}`;
+  return `${item.id}|${item.itemId}|${firstInner}:${innerCount}|${fl}|${kw}|${ph}|${hw}|${pr}|${br}|${mt}|${dgKey}|${cmKey}|${rp}|${item.labelColor || ''}|${item.labelAccentColor || ''}|${item.labelPaperColor || ''}|${item.labelText || ''}|${item.packagingShape || ''}|${item.packagingSize || ''}|${item.materialFinish || ''}|${item.capColor || ''}|${item.containerTintColor || ''}`;
 }
 function getShopPreviewItem(item: ShopItem): InventoryItem {
   const cacheKey = getShopPreviewCacheKey(item);
@@ -1126,7 +1132,8 @@ export const SHOP_CATALOGS: Record<string, ShopItem[]> = {
           }
         }
       ]
-    }
+    },
+    ...SUPERMARKET_EXPANSION_ITEMS
   ],
   fast_food: [
     { id: 'ff_jalapeno', itemId: 'jalapeno_pickled', nameRu: 'Маринованный халапеньо в баночке (0.2L)', price: 45, description: 'Стеклянная баночка острых маринованных колечек халапеньо в уксусном маринаде.', category: 'food', effectText: '+10% Энергия, капсаицин' },

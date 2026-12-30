@@ -17,8 +17,9 @@ import { drawPantryAndDairyItem } from './graphics/pantryAndDairyGraphics';
 import { drawPaperPackagingItem } from './graphics/paperPackagingGraphics';
 import { drawCandyPackagingItem } from './graphics/candyPackagingGraphics';
 import { drawChocolatePackagingItem } from './graphics/chocolatePackagingGraphics';
-import { drawCulinaryDishItem } from './graphics/culinaryGraphics';
+import { drawCulinaryDishItem, drawCulinaryMassItem } from './graphics/culinaryGraphics';
 import { drawDoughItem, drawRollingPinItem } from './graphics/doughGraphics';
+import { drawHouseholdGoodsItem } from './graphics/householdGoodsGraphics';
 import { drawWeaponOrAmmoItem } from './graphics/weaponGraphics';
 import { drawPackagingVariantItem } from './graphics/packagingVariantsGraphics';
 import { drawTeaCoffeePackagingItem } from './graphics/teaCoffeePackagingGraphics';
@@ -209,6 +210,8 @@ export function drawItemModel2D(
           drawn = drawProduceAndMushroomItem(targetCtx, effectiveId, effectiveItem);
         } else if (effectiveId === 'dough' || effectiveItem?.doughAttributes) {
           drawn = drawDoughItem(targetCtx, effectiveItem);
+        } else if (effectiveId === 'culinary_mass' || effectiveItem?.culinaryMassAttributes) {
+          drawn = drawCulinaryMassItem(targetCtx, effectiveItem);
         } else if (effectiveId === 'rolling_pin' || effectiveItem?.rollingPinAttributes) {
           drawn = drawRollingPinItem(targetCtx, effectiveItem);
         } else if (
@@ -229,6 +232,7 @@ export function drawItemModel2D(
             drawChocolatePackagingItem(targetCtx, effectiveId, effectiveItem) ||
             drawCulinaryDishItem(targetCtx, effectiveId, effectiveItem) ||
             drawGearToolItem(targetCtx, effectiveId, effectiveItem) ||
+            drawHouseholdGoodsItem(targetCtx, effectiveId, effectiveItem) ||
             drawSmartphoneItem(targetCtx, effectiveId, effectiveItem) ||
             drawHardwareComponentItem(targetCtx, effectiveId, effectiveItem) ||
             drawFoodItem(targetCtx, effectiveId, effectiveItem) ||

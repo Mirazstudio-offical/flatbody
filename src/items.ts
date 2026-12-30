@@ -92,6 +92,8 @@ import {
 } from './doughData';
 import {
   buildDefaultCulinaryMassAttributes,
+  buildCulinaryMassAttributesFromOverrides,
+  applyCulinaryMassAttributesToItem,
   buildCulinaryMassDisplayNameRu,
   buildCulinaryMassDescriptionRu,
 } from './culinaryMassData';
@@ -7007,6 +7009,126 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     usable: true,
     biteCount: 1
   },
+  toilet_paper_roll: {
+    itemId: 'toilet_paper_roll',
+    name: 'Toilet Paper Roll',
+    nameRu: 'Туалетная бумага (рулон)',
+    category: 'tool',
+    maxStack: 6,
+    icon: '',
+    description: 'Soft 3-ply cellulose toilet paper roll for daily hygiene.',
+    descriptionRu: 'Мягкий трёхслойный рулон белой целлюлозной туалетной бумаги с перфорацией.',
+    effects: { energy: 1 },
+    weight: 0.14,
+    volume: 0.65,
+    usable: true,
+    portions: 10,
+    maxPortions: 10
+  },
+  soap_bar: {
+    itemId: 'soap_bar',
+    name: 'Bar of Soap',
+    nameRu: 'Мыло кусковое',
+    category: 'tool',
+    maxStack: 4,
+    icon: '',
+    description: 'Solid soap bar for washing hands, laundry, and surfaces.',
+    descriptionRu: 'Плотный брусок мыла для гигиены рук и хозяйственных нужд.',
+    effects: { energy: 2 },
+    weight: 0.1,
+    volume: 0.12,
+    usable: true,
+    portions: 12,
+    maxPortions: 12
+  },
+  toothbrush: {
+    itemId: 'toothbrush',
+    name: 'Toothbrush',
+    nameRu: 'Зубная щётка',
+    category: 'tool',
+    maxStack: 2,
+    icon: '',
+    description: 'Medium-bristle toothbrush with ergonomic grip.',
+    descriptionRu: 'Эргономичная зубная щётка средней жёсткости с прорезиненной ручкой.',
+    effects: { energy: 2 },
+    weight: 0.025,
+    volume: 0.04,
+    usable: true
+  },
+  dish_sponge: {
+    itemId: 'dish_sponge',
+    name: 'Dish Sponge',
+    nameRu: 'Губка для посуды',
+    category: 'tool',
+    maxStack: 6,
+    icon: '',
+    description: 'Two-layer foam sponge with abrasive scouring pad.',
+    descriptionRu: 'Двухслойная поролоновая губка с жёсткой абразивной фиброй для мытья посуды и сковород.',
+    effects: {},
+    weight: 0.02,
+    volume: 0.12,
+    usable: true
+  },
+  wet_wipes_pack: {
+    itemId: 'wet_wipes_pack',
+    name: 'Wet Wipes Pack',
+    nameRu: 'Влажные салфетки (15 шт.)',
+    category: 'tool',
+    maxStack: 4,
+    icon: '',
+    description: 'Pocket pack of antibacterial wet wipes with flip lid.',
+    descriptionRu: 'Компактная пачка антибактериальных влажных салфеток с защитным клапаном.',
+    effects: { energy: 2 },
+    weight: 0.09,
+    volume: 0.16,
+    usable: true,
+    portions: 15,
+    maxPortions: 15
+  },
+  foil_roll: {
+    itemId: 'foil_roll',
+    name: 'Kitchen Foil Roll',
+    nameRu: 'Фольга пищевая (рулон)',
+    category: 'tool',
+    maxStack: 2,
+    icon: '',
+    description: 'Heat-resistant aluminum foil / film / parchment roll in dispensing box.',
+    descriptionRu: 'Рулон пищевой фольги, плёнки или пергамента в картонной коробке с зубчатым краем.',
+    effects: {},
+    weight: 0.22,
+    volume: 0.35,
+    usable: false
+  },
+  matches_box: {
+    itemId: 'matches_box',
+    name: 'Box of Matches',
+    nameRu: 'Спички бытовые (коробок)',
+    category: 'tool',
+    maxStack: 10,
+    icon: '',
+    description: 'Cardboard matchbox with 50 sulfur matches and striker strip.',
+    descriptionRu: 'Картонный коробок с 50 серными спичками и фосфорной полоской для розжига.',
+    effects: {},
+    weight: 0.012,
+    volume: 0.025,
+    usable: true,
+    portions: 50,
+    maxPortions: 50
+  },
+  battery_aa: {
+    itemId: 'battery_aa',
+    name: 'AA Alkaline Battery',
+    nameRu: 'Батарейка AA (LR6, 1.5V)',
+    category: 'tool',
+    maxStack: 12,
+    icon: '',
+    description: 'Reliable 1.5V alkaline AA battery for flashlights and small electronics.',
+    descriptionRu: 'Щелочная пальчиковая батарейка AA (1.5 В) для фонариков, пультов и мелкой техники.',
+    effects: {},
+    weight: 0.024,
+    volume: 0.012,
+    usable: false
+  },
   ...COOKING_INGREDIENTS_CATALOG
 };
 
@@ -10427,6 +10549,10 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
             applyDoughAttributesToItem(inner, buildDefaultDoughAttributes(spec.doughAttributes));
             normalizeItemAttributes(inner);
           }
+          if (spec.culinaryMassAttributes) {
+            applyCulinaryMassAttributesToItem(inner, buildCulinaryMassAttributesFromOverrides(spec.culinaryMassAttributes));
+            normalizeItemAttributes(inner);
+          }
           if (spec.rollingPinAttributes) {
             applyRollingPinAttributesToItem(inner, spec.rollingPinAttributes);
             normalizeItemAttributes(inner);
@@ -10597,6 +10723,12 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
       applyDoughAttributesToItem(raw, buildDefaultDoughAttributes(entry.doughAttributes));
       normalizeItemAttributes(raw);
     }
+    if (entry.culinaryMassAttributes) {
+      applyCulinaryMassAttributesToItem(raw, buildCulinaryMassAttributesFromOverrides(entry.culinaryMassAttributes));
+      if (entry.nameRu) raw.nameRu = entry.nameRu;
+      if (entry.description) raw.descriptionRu = entry.description;
+      normalizeItemAttributes(raw);
+    }
     if (entry.rollingPinAttributes) {
       applyRollingPinAttributesToItem(raw, entry.rollingPinAttributes);
       normalizeItemAttributes(raw);
@@ -10612,6 +10744,20 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
     if (entry.closureType) raw.closureType = entry.closureType;
     if (entry.capColor) raw.capColor = entry.capColor;
     if (entry.isOpen !== undefined) raw.isOpen = entry.isOpen;
+    if (
+      entry.nameRu &&
+      (entry.itemId === 'toilet_paper_roll' ||
+        entry.itemId === 'soap_bar' ||
+        entry.itemId === 'toothbrush' ||
+        entry.itemId === 'dish_sponge' ||
+        entry.itemId === 'wet_wipes_pack' ||
+        entry.itemId === 'foil_roll' ||
+        entry.itemId === 'matches_box' ||
+        entry.itemId === 'battery_aa')
+    ) {
+      raw.nameRu = entry.nameRu;
+      if (entry.description) raw.descriptionRu = entry.description;
+    }
     return raw;
   }
 
@@ -13499,6 +13645,89 @@ export function useItemOnPlayer(
     return { success: false, message: 'Этот предмет нельзя использовать напрямую'};
   }
 
+  // Household & hygiene items (never fall back to eating!)
+  if (
+    item.itemId === 'matches_box' ||
+    item.itemId === 'soap_bar' ||
+    item.itemId === 'wet_wipes_pack' ||
+    item.itemId === 'toilet_paper_roll' ||
+    item.itemId === 'dish_sponge' ||
+    item.itemId === 'toothbrush'
+  ) {
+    if (item.itemId === 'matches_box') {
+      const left = typeof item.portions === 'number' ? item.portions : 50;
+      if (left <= 0) return { success: false, message: 'Спички закончились' };
+      item.portions = left - 1;
+      let ignited = 0;
+      if (world) {
+        const handAng = player.aimAngle ?? player.angle ?? 0;
+        world.particles.push({
+          x: player.x + Math.cos(handAng) * 7,
+          y: player.y + Math.sin(handAng) * 7,
+          vx: Math.cos(handAng) * 5,
+          vy: Math.sin(handAng) * 5 - 8,
+          radius: 4.5,
+          color: '#f97316',
+          alpha: 0.92,
+          life: 0,
+          maxLife: 0.25,
+          type: 'flame'
+        });
+        if (world.stains) {
+          for (const st of world.stains) {
+            if (
+              !st.onFire &&
+              Math.hypot(st.x - player.x, st.y - player.y) < 95 &&
+              (st.type === 'fuel' || st.type === 'diesel' || st.type === 'oil' || st.type === 'culinary_oil' || st.type === 'alcohol')
+            ) {
+              st.onFire = true;
+              st.fireIntensity = 0.35;
+              ignited++;
+            }
+          }
+        }
+      }
+      if (item.portions <= 0 && (item.count ?? 1) <= 1) {
+        player.inventory.splice(itemIndex, 1);
+      } else if (item.portions <= 0) {
+        item.count = (item.count ?? 1) - 1;
+        item.portions = item.maxPortions ?? 50;
+      }
+      return {
+        success: true,
+        message: ignited > 0 ? `Подожгли разлив спичкой (осталось ${Math.max(0, item.portions ?? 0)})` : `Чиркнули спичкой (осталось ${Math.max(0, item.portions ?? 0)})`
+      };
+    }
+    if (item.itemId === 'soap_bar' || item.itemId === 'wet_wipes_pack' || item.itemId === 'toilet_paper_roll') {
+      if (typeof item.portions === 'number' && item.portions > 0) {
+        item.portions -= 1;
+        if (item.portions <= 0) {
+          if ((item.count ?? 1) > 1) {
+            item.count = (item.count ?? 1) - 1;
+            item.portions = item.maxPortions ?? 10;
+          } else {
+            player.inventory.splice(itemIndex, 1);
+          }
+        }
+      }
+      if (item.itemId === 'soap_bar' || item.itemId === 'wet_wipes_pack') {
+        player.needs.energy = Math.min(100, player.needs.energy + 2);
+      }
+      const msg =
+        item.itemId === 'soap_bar'
+          ? 'Вымыли руки с мылом'
+          : item.itemId === 'wet_wipes_pack'
+            ? 'Протёрли руки влажной салфеткой'
+            : 'Использовали туалетную бумагу';
+      return { success: true, message: msg };
+    }
+    if (item.itemId === 'toothbrush') {
+      player.needs.energy = Math.min(100, player.needs.energy + 2);
+      return { success: true, message: 'Почистили зубы — свежее дыхание' };
+    }
+    return { success: true, message: 'Губка готова к мытью посуды' };
+  }
+
   // Weapons, Magazines, Ammunition & Pneumatic/Maintenance Gear (Inventory activation)
   if (isWeaponItemId(item.itemId)) {
     const hand: 'left' | 'right' = player.activeHand === 'left' ? 'left' : 'right';
@@ -14840,6 +15069,95 @@ export function useHandItemOnPlayer(
 
   if (!item.usable || item.produceAttributes?.edible === false) {
     return { success: false, message: 'Этот предмет нельзя использовать напрямую'};
+  }
+
+  // Household & hygiene items (Hand E-key activation — never fall back to eating!)
+  if (
+    item.itemId === 'matches_box' ||
+    item.itemId === 'soap_bar' ||
+    item.itemId === 'wet_wipes_pack' ||
+    item.itemId === 'toilet_paper_roll' ||
+    item.itemId === 'dish_sponge' ||
+    item.itemId === 'toothbrush'
+  ) {
+    if (item.itemId === 'matches_box') {
+      const left = typeof item.portions === 'number' ? item.portions : 50;
+      if (left <= 0) return { success: false, message: 'Спички закончились' };
+      item.portions = left - 1;
+      let ignited = 0;
+      if (world) {
+        const handAng = player.aimAngle ?? player.angle ?? 0;
+        world.particles.push({
+          x: player.x + Math.cos(handAng) * 7,
+          y: player.y + Math.sin(handAng) * 7,
+          vx: Math.cos(handAng) * 5,
+          vy: Math.sin(handAng) * 5 - 8,
+          radius: 4.5,
+          color: '#f97316',
+          alpha: 0.92,
+          life: 0,
+          maxLife: 0.25,
+          type: 'flame'
+        });
+        if (world.stains) {
+          for (const st of world.stains) {
+            if (
+              !st.onFire &&
+              Math.hypot(st.x - player.x, st.y - player.y) < 95 &&
+              (st.type === 'fuel' || st.type === 'diesel' || st.type === 'oil' || st.type === 'culinary_oil' || st.type === 'alcohol')
+            ) {
+              st.onFire = true;
+              st.fireIntensity = 0.35;
+              ignited++;
+            }
+          }
+        }
+      }
+      if (item.portions <= 0) {
+        if ((item.count ?? 1) > 1) {
+          item.count = (item.count ?? 1) - 1;
+          item.portions = item.maxPortions ?? 50;
+        } else if (hand === 'left') {
+          player.leftHandItem = null;
+        } else {
+          player.rightHandItem = null;
+        }
+      }
+      return {
+        success: true,
+        message: ignited > 0 ? `Подожгли разлив спичкой (осталось ${Math.max(0, item.portions ?? 0)})` : `Чиркнули спичкой (осталось ${Math.max(0, item.portions ?? 0)})`
+      };
+    }
+    if (item.itemId === 'soap_bar' || item.itemId === 'wet_wipes_pack' || item.itemId === 'toilet_paper_roll') {
+      if (typeof item.portions === 'number' && item.portions > 0) {
+        item.portions -= 1;
+        if (item.portions <= 0) {
+          if ((item.count ?? 1) > 1) {
+            item.count = (item.count ?? 1) - 1;
+            item.portions = item.maxPortions ?? 10;
+          } else if (hand === 'left') {
+            player.leftHandItem = null;
+          } else {
+            player.rightHandItem = null;
+          }
+        }
+      }
+      if (item.itemId === 'soap_bar' || item.itemId === 'wet_wipes_pack') {
+        player.needs.energy = Math.min(100, player.needs.energy + 2);
+      }
+      const msg =
+        item.itemId === 'soap_bar'
+          ? 'Вымыли руки с мылом'
+          : item.itemId === 'wet_wipes_pack'
+            ? 'Протёрли руки влажной салфеткой'
+            : 'Использовали туалетную бумагу';
+      return { success: true, message: msg };
+    }
+    if (item.itemId === 'toothbrush') {
+      player.needs.energy = Math.min(100, player.needs.energy + 2);
+      return { success: true, message: 'Почистили зубы — свежее дыхание' };
+    }
+    return { success: true, message: 'Губка готова к мытью посуды' };
   }
 
   // Weapons, Magazines, Ammunition & Pneumatic/Maintenance Gear (Hand E-key activation — never fall back to eating!)
