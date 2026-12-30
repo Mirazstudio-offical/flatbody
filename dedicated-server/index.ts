@@ -12,6 +12,7 @@ import type {
   Building,
   GameWorld,
   Pedestrian,
+  SkidMark,
   StreetProp,
   Vehicle,
   WeatherType,
@@ -1112,11 +1113,9 @@ type WsWorldStateArrayKey =
   | 'stains'
   | 'puddles'
   | 'litter'
-  | 'skidMarks'
   | 'towingRopes'
   | 'detachedParts'
-  | 'rollingStock'
-  | 'props';
+  | 'rollingStock';
 
 interface WsWorldStatePayload {
   timeHour: number;
@@ -1133,16 +1132,19 @@ interface WsWorldStatePayload {
   puddles?: unknown[];
   litter?: unknown[];
   skidMarks?: unknown[];
+  skidMarksAppend?: unknown[];
   towingRopes?: unknown[];
   detachedParts?: unknown[];
   rollingStock?: unknown[];
-  props?: unknown[];
   parkedVehicles?: NetParkedVehicle[];
 }
 
 // Last state sent by the periodic broadcast (never touched by per-peer full join snapshots).
 const wsWorldStateArrayCache: Partial<Record<WsWorldStateArrayKey, string>> = {};
 const wsWorldStateParkedCache = new Map<string, string>();
+const MAX_WIRE_SKID_MARKS = 512;
+// Last skid mark object included in a periodic broadcast; lets us send only newly appended marks.
+let wsLastSentSkidMark: SkidMark | null = null;
 
 type WireCandidateVehicle = Vehicle & { isPlayerTouched?: boolean };
 
@@ -1218,9 +1220,12 @@ function buildWireParkedVehicles(forceFull: boolean): NetParkedVehicle[] {
 
 /**
  * `forceFull` is for a joining peer (full snapshot). The periodic broadcast uses a delta:
- * unchanged static arrays and parked vehicles are omitted; clients keep previously applied values
- * (App.tsx onWorldDeltaApplied replaces arrays only when present and merges parked vehicles).
- * Without this, every 2.5s sync was ~1.7 MB and pongs queued behind it, making the client show 9999 ms.
+ * unchanged static arrays and parked vehicles are omitted; skid marks are sent as an append-only
+ * delta; static props are not sent at all because they arrive via world_map_* and the client ignores
+ * them here (they also mutate _gridQueryId every tick). Clients keep previously applied values
+ * (App.tsx onWorldDeltaApplied replaces arrays only when present, appends skidMarksAppend and
+ * merges parked vehicles). Without this, every 2.5s sync was ~1.7 MB and pongs queued behind it,
+ * making the client show 9999 ms.
  */
 function buildWorldStatePayload(forceFull: boolean): WsWorldStatePayload {
   const payload: WsWorldStatePayload = {
@@ -1240,12 +1245,12 @@ function buildWorldStatePayload(forceFull: boolean): WsWorldStatePayload {
     ['stains', (world.stains || []).slice(-512)],
     ['puddles', (world.puddles || []).slice(-512)],
     ['litter', (world.litter || []).slice(-512)],
-    ['skidMarks', (world.skidMarks || []).slice(-512)],
     ['towingRopes', (world.towingRopes || []).slice(0, 128)],
     ['detachedParts', (world.detachedParts || []).slice(0, 256)],
     ['rollingStock', (world.rollingStock || []).slice(0, 128)],
-    ['props', (world.props || []).slice(0, 512)],
   ];
+  // Static map props are delivered once via world_map_* and are ignored by onWorldDeltaApplied.
+  // They also mutate every tick (_gridQueryId), so including them here resent ~145 KB each sync.
   for (const [key, value] of arrays) {
     if (forceFull) {
       payload[key] = value;
@@ -1255,6 +1260,33 @@ function buildWorldStatePayload(forceFull: boolean): WsWorldStatePayload {
     if (wsWorldStateArrayCache[key] === json) continue;
     wsWorldStateArrayCache[key] = json;
     payload[key] = value;
+  }
+
+  const allSkidMarks: SkidMark[] = Array.isArray(world.skidMarks) ? world.skidMarks : [];
+  const skidMarks = allSkidMarks.slice(-MAX_WIRE_SKID_MARKS);
+  if (forceFull) {
+    payload.skidMarks = skidMarks;
+  } else if (skidMarks.length === 0) {
+    if (wsLastSentSkidMark !== null) {
+      payload.skidMarks = [];
+      wsLastSentSkidMark = null;
+    }
+  } else {
+    const prevIndex = wsLastSentSkidMark !== null ? allSkidMarks.lastIndexOf(wsLastSentSkidMark) : -1;
+    if (prevIndex === -1) {
+      payload.skidMarks = skidMarks;
+      wsLastSentSkidMark = skidMarks[skidMarks.length - 1] ?? null;
+    } else {
+      const newCount = allSkidMarks.length - prevIndex - 1;
+      if (newCount > MAX_WIRE_SKID_MARKS) {
+        payload.skidMarks = skidMarks;
+        wsLastSentSkidMark = skidMarks[skidMarks.length - 1] ?? null;
+      } else if (newCount > 0) {
+        const appended = allSkidMarks.slice(prevIndex + 1);
+        payload.skidMarksAppend = appended;
+        wsLastSentSkidMark = appended[appended.length - 1] ?? null;
+      }
+    }
   }
 
   const parkedVehicles = buildWireParkedVehicles(forceFull);
@@ -1653,6 +1685,11 @@ function simulationStep() {
       const nearbyBlds = bldGrid.queryRadius(veh.x, veh.y, 250, scratchNearbyBuildings);
       updateVehiclePhysics(veh, null, world, nearbyBlds, nearbyVehs, SIM_DT, undefined);
     }
+  }
+
+  // AI traffic emits wheel tracks continuously; keep the headless world bounded like the client does.
+  if (Array.isArray(world.skidMarks) && world.skidMarks.length > MAX_WIRE_SKID_MARKS) {
+    world.skidMarks.splice(0, world.skidMarks.length - MAX_WIRE_SKID_MARKS);
   }
 
   simClockMs += SIM_DT * 1000;
