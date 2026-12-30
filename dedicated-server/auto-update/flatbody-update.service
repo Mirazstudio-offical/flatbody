@@ -1,0 +1,11 @@
+[Unit]
+Description=Auto-update Flatbody dedicated server from GitHub latest
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/flatbody-update
+ExecStart=/usr/local/sbin/flatbody-update
+TimeoutStartSec=360
+Nice=10
