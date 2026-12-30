@@ -3471,6 +3471,12 @@ export default function App() {
       if (Array.isArray(ws.puddles)) w.puddles = ws.puddles as any[];
       if (Array.isArray(ws.litter)) w.litter = ws.litter as any[];
       if (Array.isArray(ws.skidMarks)) w.skidMarks = ws.skidMarks as any[];
+      if (Array.isArray(ws.skidMarksAppend)) {
+        const appended = ws.skidMarksAppend as GameWorld['skidMarks'];
+        const merged = [...(w.skidMarks || []), ...appended];
+        if (merged.length > 1500) merged.splice(0, merged.length - 1500);
+        w.skidMarks = merged;
+      }
       if (Array.isArray((ws as any).footprints)) w.footprints = (ws as any).footprints as any[];
       if (Array.isArray(ws.towingRopes)) w.towingRopes = ws.towingRopes as any[];
       if (Array.isArray(ws.detachedParts)) w.detachedParts = ws.detachedParts as any[];
