@@ -306,11 +306,11 @@ const spawnPoints = [
   },
   {
     id: 'steppe_highway',
-    nameRu: 'Степное Шоссе М-12 (Магистраль 110 км/ч)',
-    nameEn: 'Steppe Express Highway M-12',
+    nameRu: 'Степное Шоссе М-12 (Трасса 90 км/ч)',
+    nameEn: 'Steppe Highway M-12',
     x: 9500,
     y: 4000,
-    description: 'Скоростная 4-полосная автомагистраль через дикую степь с разделительным барьером',
+    description: 'Обычная 2-полосная загородная трасса через степь к горным перевалам и каньону',
     iconKey: 'car'
   },
   {

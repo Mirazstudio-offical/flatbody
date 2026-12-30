@@ -185,11 +185,11 @@ export const SPAWN_LOCATIONS: SpawnLocation[] = [
   },
   {
     id: 'steppe_highway',
-    name: 'Steppe Express Highway M-12',
-    nameRu: 'Степное Шоссе М-12 (Магистраль 110 км/ч)',
+    name: 'Steppe Highway M-12',
+    nameRu: 'Степное Шоссе М-12 (Трасса 90 км/ч)',
     x: 9500,
     y: 4000,
-    description: 'Скоростная 4-полосная автомагистраль через дикую степь с разделительным барьером',
+    description: 'Обычная 2-полосная загородная трасса через степь к горным перевалам и каньону',
     icon: <Navigation className="w-7 h-7 text-amber-500" />,
     category: 'highway'
   },
