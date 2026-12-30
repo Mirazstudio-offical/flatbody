@@ -1173,7 +1173,28 @@
         "contents": [
           {
             "itemId": "coffee_drip_single",
-            "count": 6
+            "count": 6,
+            "attributes": {
+              "varietyRu": "Эфиопия Цитрус (дрип)",
+              "ingredients": "100% молотая спешелти-арабика (Эфиопия Иргачефф)",
+              "customColor": "#5c2d16",
+              "flavorRu": "яркий бергамот, персик и цитрусовая кислинка",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#1e3a5f",
+              "labelAccentColor": "#fb923c",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ETHIOP",
+              "customEffects": {
+                "thirst": 18,
+                "energy": 38,
+                "sleepiness": -34,
+                "soothePanic": 22
+              },
+              "customTasteMessages": [
+                "Чистый ароматный фильтр-кофе из Эфиопии с нотами бергамота и персика!"
+              ]
+            }
           }
         ]
       },
@@ -1198,7 +1219,29 @@
         "contents": [
           {
             "itemId": "coffee_stick_single",
-            "count": 10
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Кофе 3 в 1 Крепкий",
+              "ingredients": "Двойная порция растворимого кофе, сухие сливки, сахар",
+              "customColor": "#4e2a12",
+              "flavorRu": "крепкий сладковатый кофе со сливками",
+              "preparationMethod": "Растворение в горячей воде (85–95°C)",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#1c1917",
+              "labelAccentColor": "#ef4444",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "STRG",
+              "customEffects": {
+                "thirst": 16,
+                "hunger": 5,
+                "energy": 38,
+                "sleepiness": -34,
+                "soothePanic": 18
+              },
+              "customTasteMessages": [
+                "Крепкий бодрящий «3 в 1» — быстро ставит на ноги!"
+              ]
+            }
           }
         ]
       },
@@ -1210,7 +1253,29 @@
         "description": "Порционный фольгированный стик на одну кружку в дорогу или на работу.",
         "category": "food",
         "effectText": "18г · 1 порция",
-        "labelColor": "#b45309"
+        "labelColor": "#b45309",
+        "attributes": {
+          "varietyRu": "Сливочный латте",
+          "ingredients": "Растворимый кофе, сухое цельное молоко, сливки, сахар",
+          "customColor": "#b47b44",
+          "flavorRu": "нежный молочный латте",
+          "preparationMethod": "Растворение в горячей воде (85–95°C)",
+          "culinaryEquivalentId": "coffee",
+          "labelColor": "#b45309",
+          "labelAccentColor": "#fef3c7",
+          "labelPaperColor": "#fffbeb",
+          "labelText": "LATTE",
+          "customEffects": {
+            "thirst": 24,
+            "hunger": 7,
+            "energy": 22,
+            "sleepiness": -18,
+            "soothePanic": 28
+          },
+          "customTasteMessages": [
+            "Нежный сладкий сливочный латте прямо из дорожного стика!"
+          ]
+        }
       },
       {
         "id": "gas_cold_brew_glass_250",
@@ -8198,7 +8263,29 @@
         "contents": [
           {
             "itemId": "tea_bag_single",
-            "count": 25
+            "count": 25,
+            "attributes": {
+              "varietyRu": "Эрл Грей с бергамотом",
+              "ingredients": "Чёрный байховый чай, натуральное масло бергамота",
+              "customColor": "#b45309",
+              "flavorRu": "терпкий чёрный чай с цитрусовым бергамотом",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#1e3a8a",
+              "labelAccentColor": "#facc15",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ЭРЛ ГР",
+              "customEffects": {
+                "thirst": 35,
+                "energy": 14,
+                "sleepiness": -10,
+                "soothePanic": 32
+              },
+              "customTasteMessages": [
+                "Классический терпкий Эрл Грей с ярким цитрусовым шлейфом бергамота!",
+                "Тёплый янтарный настой чёрного чая с благородной горчинкой."
+              ]
+            }
           }
         ]
       },
@@ -8223,7 +8310,28 @@
         "contents": [
           {
             "itemId": "tea_bag_single",
-            "count": 100
+            "count": 100,
+            "attributes": {
+              "varietyRu": "Эрл Грей с бергамотом",
+              "ingredients": "Чёрный байховый чай, натуральное масло бергамота",
+              "customColor": "#b45309",
+              "flavorRu": "терпкий чёрный чай с цитрусовым бергамотом",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#172554",
+              "labelAccentColor": "#eab308",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "GREY 100",
+              "customEffects": {
+                "thirst": 35,
+                "energy": 14,
+                "sleepiness": -10,
+                "soothePanic": 32
+              },
+              "customTasteMessages": [
+                "Насыщенный Эрл Грей из семейной коробки — бодрит и радует ароматом бергамота!"
+              ]
+            }
           }
         ]
       },
@@ -8287,7 +8395,29 @@
         "contents": [
           {
             "itemId": "tea_pyramid_single",
-            "count": 20
+            "count": 20,
+            "attributes": {
+              "varietyRu": "Английский завтрак",
+              "ingredients": "Чёрный чай Ассам, Цейлон, Кения",
+              "customColor": "#92400e",
+              "flavorRu": "крепкий солодово-терпкий утренний вкус",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#7f1d1d",
+              "labelAccentColor": "#fbbf24",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "BREAKF",
+              "customEffects": {
+                "thirst": 32,
+                "energy": 20,
+                "sleepiness": -16,
+                "soothePanic": 24
+              },
+              "customTasteMessages": [
+                "Крепкий бодрящий «Английский завтрак» с густым солодовым вкусом!",
+                "Тёмно-янтарный настой отлично пробуждает с утра."
+              ]
+            }
           }
         ]
       },
@@ -8312,7 +8442,30 @@
         "contents": [
           {
             "itemId": "tea_bag_single",
-            "count": 25
+            "count": 25,
+            "attributes": {
+              "varietyRu": "Чёрный с чабрецом и лимоном",
+              "ingredients": "Чёрный чай, трава горного чабреца, цедра лимона",
+              "customColor": "#a16207",
+              "flavorRu": "пряно-травяной с кислинкой лимона",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#365314",
+              "labelAccentColor": "#fde047",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ЧАБРЕЦ",
+              "customEffects": {
+                "thirst": 36,
+                "health": 4,
+                "energy": 10,
+                "sleepiness": -5,
+                "soothePanic": 38
+              },
+              "customTasteMessages": [
+                "Душистый горный чабрец и свежий лимон мгновенно согревают!",
+                "Ароматный пряный чай приятно освежает и успокаивает."
+              ]
+            }
           }
         ]
       },
@@ -8337,7 +8490,29 @@
         "contents": [
           {
             "itemId": "tea_pyramid_single",
-            "count": 20
+            "count": 20,
+            "attributes": {
+              "varietyRu": "Чёрный с малиной и мятой",
+              "ingredients": "Крупнолистовой чёрный чай, сушёная малина, лист мяты",
+              "customColor": "#9f1239",
+              "flavorRu": "сладкая малина и прохладная мята",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#9d174d",
+              "labelAccentColor": "#86efac",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "МАЛИНА",
+              "customEffects": {
+                "thirst": 38,
+                "health": 5,
+                "energy": 10,
+                "soothePanic": 40
+              },
+              "customTasteMessages": [
+                "Спелая летняя малина в дуэте с прохладной мятой!",
+                "Душистый рубиново-янтарный чай с ягодным послевкусием."
+              ]
+            }
           }
         ]
       },
@@ -8362,7 +8537,28 @@
         "contents": [
           {
             "itemId": "tea_pyramid_single",
-            "count": 20
+            "count": 20,
+            "attributes": {
+              "varietyRu": "Персик и маракуйя",
+              "ingredients": "Чёрный чай, кусочки персика, аромат маракуйи",
+              "customColor": "#c2410c",
+              "flavorRu": "сочный тропический персик и маракуйя",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#c2410c",
+              "labelAccentColor": "#fde047",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ПЕРСИК",
+              "customEffects": {
+                "thirst": 40,
+                "energy": 11,
+                "soothePanic": 34
+              },
+              "customTasteMessages": [
+                "Яркий аромат спелого персика и кислинка маракуйи!",
+                "Солнечный фруктовый чай моментально поднимает настроение."
+              ]
+            }
           }
         ]
       },
@@ -8618,7 +8814,28 @@
         "contents": [
           {
             "itemId": "tea_bag_single",
-            "count": 25
+            "count": 25,
+            "attributes": {
+              "varietyRu": "Зелёный с мелиссой и лимоном",
+              "ingredients": "Зелёный чай, лист мелиссы, цедра лимона",
+              "customColor": "#65a30d",
+              "flavorRu": "свежий травянистый вкус с лимонной мелиссой",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#16a34a",
+              "labelAccentColor": "#fef08a",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "МЕЛИС",
+              "customEffects": {
+                "thirst": 40,
+                "energy": 4,
+                "soothePanic": 48
+              },
+              "customTasteMessages": [
+                "Мягкий зелёный чай с успокаивающей нотой мелиссы и лимона.",
+                "Светло-зелёный настой снимает напряжение после долгого дня."
+              ]
+            }
           }
         ]
       },
@@ -8643,7 +8860,27 @@
         "contents": [
           {
             "itemId": "tea_bag_single",
-            "count": 100
+            "count": 100,
+            "attributes": {
+              "varietyRu": "Зелёный с мятой и жасмином",
+              "ingredients": "Зелёный чай, цветки жасмина, мята перечная",
+              "customColor": "#4d7c0f",
+              "flavorRu": "цветочный жасмин и освежающий холодок мяты",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#047857",
+              "labelAccentColor": "#a7f3d0",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ЗЕЛ 100",
+              "customEffects": {
+                "thirst": 42,
+                "energy": 8,
+                "soothePanic": 42
+              },
+              "customTasteMessages": [
+                "Тонкий аромат жасмина и свежая мятная прохлада в каждом глотке!"
+              ]
+            }
           }
         ]
       },
@@ -8668,7 +8905,27 @@
         "contents": [
           {
             "itemId": "tea_pyramid_single",
-            "count": 20
+            "count": 20,
+            "attributes": {
+              "varietyRu": "Зелёный с клубникой и киви",
+              "ingredients": "Зелёный крупнолистовой чай, кусочки клубники и киви",
+              "customColor": "#84cc16",
+              "flavorRu": "лёгкий зелёный чай с клубникой и киви",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#65a30d",
+              "labelAccentColor": "#fb7185",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "КИВИ",
+              "customEffects": {
+                "thirst": 42,
+                "energy": 9,
+                "soothePanic": 36
+              },
+              "customTasteMessages": [
+                "Свежий кисло-сладкий букет киви и спелой клубники на зелёном листе!"
+              ]
+            }
           }
         ]
       },
@@ -8849,7 +9106,29 @@
         "contents": [
           {
             "itemId": "tea_puerh_mini",
-            "count": 12
+            "count": 12,
+            "attributes": {
+              "varietyRu": "Шу Пуэр выдержанный",
+              "ingredients": "Прессованный постферментированный чай Шу Пуэр (Юньнань)",
+              "customColor": "#3b1d0c",
+              "flavorRu": "глубокий древесно-ореховый с нотой чернослива",
+              "preparationMethod": "Заваривание кипятком (95–100°C) проливом или в чайнике",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#ca8a04",
+              "labelAccentColor": "#f59e0b",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ШУ",
+              "customEffects": {
+                "thirst": 30,
+                "energy": 30,
+                "sleepiness": -24,
+                "soothePanic": 35
+              },
+              "customTasteMessages": [
+                "Нефтяной густой Шу Пуэр с нотами коры, грецкого ореха и чернослива!",
+                "Мощный ровный чайный тонус без нервозности."
+              ]
+            }
           }
         ]
       },
@@ -8874,7 +9153,28 @@
         "contents": [
           {
             "itemId": "tea_puerh_mini",
-            "count": 8
+            "count": 8,
+            "attributes": {
+              "varietyRu": "Шэн Пуэр горный",
+              "ingredients": "Прессованный зелёный чай Шэн Пуэр (Юньнань)",
+              "customColor": "#854d0e",
+              "flavorRu": "сухофрукты, курага и свежая горная терпкость",
+              "preparationMethod": "Заваривание кипятком (95–100°C) проливом или в чайнике",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#65a30d",
+              "labelAccentColor": "#facc15",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ШЭН",
+              "customEffects": {
+                "thirst": 36,
+                "energy": 24,
+                "sleepiness": -18,
+                "soothePanic": 38
+              },
+              "customTasteMessages": [
+                "Яркий золотистый Шэн Пуэр с оттенками кураги и луговых трав!"
+              ]
+            }
           }
         ]
       },
@@ -8919,26 +9219,49 @@
       },
       {
         "id": "sup_tea_matcha_latte_sticks",
-        "itemId": "tea_pack_flat_box",
-        "nameRu": "Матча Латте на кокосовом молоке (10 порций, 180г)",
+        "itemId": "coffee_pack_stick_box",
+        "nameRu": "Матча Латте на кокосовом молоке (10 стиков, 180г)",
         "price": 320,
-        "description": "Сбалансированный напиток из японского зелёного чая матча и нежного кокосового крема.",
+        "description": "Сбалансированный напиток из японского зелёного чая матча и нежного кокосового крема в растворимых стиках.",
         "category": "food",
-        "effectText": "10 порций · Сливочный",
+        "effectText": "10 стиков · Сливочный",
         "isOpen": false,
         "originalCatalogId": "tea_pack_sup_tea_matcha_latte_sticks",
         "labelColor": "#4d7c0f",
         "labelAccentColor": "#fef9c3",
         "labelPaperColor": "#fffbeb",
-        "labelText": "LATTE",
+        "labelText": "MATCHA",
         "packagingSize": "medium",
-        "packagingShape": "tea_flat_box",
-        "materialFinish": "matte",
+        "packagingShape": "coffee_stick_box",
+        "materialFinish": "glossy",
         "closureType": "tuck_flap",
         "contents": [
           {
-            "itemId": "tea_bag_single",
-            "count": 10
+            "itemId": "coffee_stick_single",
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Матча Латте на кокосовом молоке",
+              "ingredients": "Японский чай матча, сухое кокосовое молоко, тростниковый сахар",
+              "customColor": "#84cc16",
+              "flavorRu": "бархатистая изумрудная матча со сливочным кокосом",
+              "preparationMethod": "Растворение в горячей воде (80–90°C)",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#4d7c0f",
+              "labelAccentColor": "#fef9c3",
+              "labelPaperColor": "#ecfccb",
+              "labelText": "МАТЧА",
+              "customEffects": {
+                "thirst": 30,
+                "hunger": 8,
+                "energy": 22,
+                "sleepiness": -15,
+                "soothePanic": 35
+              },
+              "customTasteMessages": [
+                "Шелковистый изумрудный матча-латте со сладким кокосовым кремом!",
+                "Мягкий японский тонус без кофейной резкости."
+              ]
+            }
           }
         ]
       },
@@ -9001,7 +9324,30 @@
         "contents": [
           {
             "itemId": "tea_bag_single",
-            "count": 20
+            "count": 20,
+            "attributes": {
+              "varietyRu": "Ромашка и липовый цвет",
+              "ingredients": "Цветки аптечной ромашки, липовый цвет (без кофеина)",
+              "customColor": "#eab308",
+              "flavorRu": "медовая липа и нежная ромашка",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#ca8a04",
+              "labelAccentColor": "#fef9c3",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "РОМАШК",
+              "customEffects": {
+                "thirst": 38,
+                "health": 6,
+                "energy": 0,
+                "sleepiness": 12,
+                "soothePanic": 55
+              },
+              "customTasteMessages": [
+                "Нежный золотистый отвар ромашки и медовой липы мягко успокаивает.",
+                "Приятное вечернее тепло без капли кофеина."
+              ]
+            }
           }
         ]
       },
@@ -9141,7 +9487,28 @@
         "contents": [
           {
             "itemId": "tea_pyramid_single",
-            "count": 20
+            "count": 20,
+            "attributes": {
+              "varietyRu": "Облепиха, апельсин и имбирь",
+              "ingredients": "Ягоды облепихи, корка апельсина, корень имбиря, лемонграсс",
+              "customColor": "#ea580c",
+              "flavorRu": "яркая кислая облепиха с теплом имбиря",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#ea580c",
+              "labelAccentColor": "#fef08a",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ОБЛЕП",
+              "customEffects": {
+                "thirst": 40,
+                "health": 12,
+                "energy": 6,
+                "soothePanic": 40
+              },
+              "customTasteMessages": [
+                "Яркий витаминный взрыв облепихи и апельсина с согревающим имбирём!"
+              ]
+            }
           }
         ]
       },
@@ -9166,7 +9533,29 @@
         "contents": [
           {
             "itemId": "tea_bag_single",
-            "count": 25
+            "count": 25,
+            "attributes": {
+              "varietyRu": "Лесные ягоды и гибискус",
+              "ingredients": "Гибискус, плоды шиповника, ежевика, малина, смородина (без кофеина)",
+              "customColor": "#be123c",
+              "flavorRu": "насыщенный рубиновый ягодный с кислинкой",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#881337",
+              "labelAccentColor": "#fda4af",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ЯГОДЫ",
+              "customEffects": {
+                "thirst": 42,
+                "health": 7,
+                "energy": 0,
+                "soothePanic": 38
+              },
+              "customTasteMessages": [
+                "Сочный рубиновый морс-чай из лесных ягод и каркаде!",
+                "Освежающая ягодная кислинка без кофеина."
+              ]
+            }
           }
         ]
       },
@@ -9175,7 +9564,7 @@
         "itemId": "tea_pack_tall_box",
         "nameRu": "Подарочное чайное ассорти 6 вкусов (коробка 60 пак., 110г)",
         "price": 395,
-        "description": "Праздничная коробка с отборными чёрными, зелёными и фруктовыми сортами чая.",
+        "description": "Праздничная коробка с отборными чёрными, зелёными и фруктовыми сортами чая (по 10 пакетиков каждого вкуса).",
         "category": "food",
         "effectText": "60 пак. · 6 вкусов · Подарок",
         "isOpen": false,
@@ -9191,7 +9580,152 @@
         "contents": [
           {
             "itemId": "tea_bag_single",
-            "count": 60
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Цейлонский классический",
+              "ingredients": "Чёрный цейлонский байховый чай",
+              "customColor": "#b45309",
+              "flavorRu": "классический крепкий чёрный чай",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#991b1b",
+              "labelAccentColor": "#fbbf24",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "АССОРТИ",
+              "customEffects": {
+                "thirst": 35,
+                "energy": 14,
+                "sleepiness": -8,
+                "soothePanic": 30
+              },
+              "customTasteMessages": [
+                "Крепкий классический цейлонский чай из подарочного ассорти."
+              ]
+            }
+          },
+          {
+            "itemId": "tea_bag_single",
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Эрл Грей с бергамотом",
+              "ingredients": "Чёрный чай, натуральное масло бергамота",
+              "customColor": "#92400e",
+              "flavorRu": "чёрный чай с бергамотом",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#1e3a8a",
+              "labelAccentColor": "#fbbf24",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "АССОРТИ",
+              "customEffects": {
+                "thirst": 35,
+                "energy": 14,
+                "sleepiness": -10,
+                "soothePanic": 32
+              },
+              "customTasteMessages": [
+                "Ароматный Эрл Грей с цитрусовой нотой бергамота!"
+              ]
+            }
+          },
+          {
+            "itemId": "tea_bag_single",
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Зелёный жасмин",
+              "ingredients": "Зелёный чай, цветки жасмина",
+              "customColor": "#65a30d",
+              "flavorRu": "нежный цветочный жасмин",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#047857",
+              "labelAccentColor": "#fbbf24",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "АССОРТИ",
+              "customEffects": {
+                "thirst": 40,
+                "energy": 8,
+                "soothePanic": 40
+              },
+              "customTasteMessages": [
+                "Лёгкий зелёный чай с душистым ароматом жасмина."
+              ]
+            }
+          },
+          {
+            "itemId": "tea_bag_single",
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Зелёный с мятой",
+              "ingredients": "Зелёный чай, лист мяты перечной",
+              "customColor": "#4d7c0f",
+              "flavorRu": "освежающая мята",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#15803d",
+              "labelAccentColor": "#fbbf24",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "АССОРТИ",
+              "customEffects": {
+                "thirst": 42,
+                "energy": 6,
+                "soothePanic": 44
+              },
+              "customTasteMessages": [
+                "Прохладный мятный зелёный чай отлично освежает."
+              ]
+            }
+          },
+          {
+            "itemId": "tea_bag_single",
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Ромашка и мёд",
+              "ingredients": "Цветки ромашки, аромат мёда (без кофеина)",
+              "customColor": "#eab308",
+              "flavorRu": "успокаивающая ромашка",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#ca8a04",
+              "labelAccentColor": "#fbbf24",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "АССОРТИ",
+              "customEffects": {
+                "thirst": 38,
+                "health": 6,
+                "energy": 0,
+                "sleepiness": 10,
+                "soothePanic": 52
+              },
+              "customTasteMessages": [
+                "Тёплый успокаивающий отвар ромашки с медовыми нотами."
+              ]
+            }
+          },
+          {
+            "itemId": "tea_bag_single",
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Лесные ягоды",
+              "ingredients": "Гибискус, шиповник, лесные ягоды (без кофеина)",
+              "customColor": "#be123c",
+              "flavorRu": "яркие лесные ягоды",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#9f1239",
+              "labelAccentColor": "#fbbf24",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "АССОРТИ",
+              "customEffects": {
+                "thirst": 42,
+                "health": 6,
+                "energy": 0,
+                "soothePanic": 36
+              },
+              "customTasteMessages": [
+                "Рубиновый ягодный настой с приятной кислинкой!"
+              ]
+            }
           }
         ]
       },
@@ -10341,7 +10875,28 @@
         "contents": [
           {
             "itemId": "coffee_drip_single",
-            "count": 6
+            "count": 6,
+            "attributes": {
+              "varietyRu": "Эфиопия Цитрус (дрип)",
+              "ingredients": "100% молотая спешелти-арабика (Эфиопия Иргачефф)",
+              "customColor": "#5c2d16",
+              "flavorRu": "яркий бергамот, персик и цитрусовая кислинка",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#1e3a5f",
+              "labelAccentColor": "#fb923c",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ETHIOP",
+              "customEffects": {
+                "thirst": 18,
+                "energy": 38,
+                "sleepiness": -34,
+                "soothePanic": 22
+              },
+              "customTasteMessages": [
+                "Чистый ароматный фильтр-кофе из Эфиопии с нотами бергамота и персика!"
+              ]
+            }
           }
         ]
       },
@@ -10366,7 +10921,28 @@
         "contents": [
           {
             "itemId": "coffee_drip_single",
-            "count": 10
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Бразилия Шоколад (дрип)",
+              "ingredients": "100% молотая арабика (Бразилия Сантос)",
+              "customColor": "#451a03",
+              "flavorRu": "бархатный тёмный шоколад и жареный фундук",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#3f2210",
+              "labelAccentColor": "#facc15",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "BRAZIL",
+              "customEffects": {
+                "thirst": 16,
+                "energy": 36,
+                "sleepiness": -32,
+                "soothePanic": 24
+              },
+              "customTasteMessages": [
+                "Плотный сладковатый фильтр-кофе с оттенками шоколада и жареного ореха!"
+              ]
+            }
           }
         ]
       },
@@ -10375,7 +10951,7 @@
         "itemId": "coffee_pack_drip_box",
         "nameRu": "Дрип-кофе «Ассорти обжарщика» (8 дрипов, 80г)",
         "price": 360,
-        "description": "Дегустационный набор из 4 стран: Эфиопия, Колумбия, Бразилия и Гватемала.",
+        "description": "Дегустационный набор из 4 стран: Эфиопия, Колумбия, Бразилия и Гватемала (по 2 дрипа).",
         "category": "food",
         "effectText": "8 дрипов · Ассорти стран",
         "isOpen": false,
@@ -10391,7 +10967,103 @@
         "contents": [
           {
             "itemId": "coffee_drip_single",
-            "count": 8
+            "count": 2,
+            "attributes": {
+              "varietyRu": "Эфиопия Иргачефф (дрип)",
+              "ingredients": "100% молотая арабика (Эфиопия)",
+              "customColor": "#6b3416",
+              "flavorRu": "бергамот, жасмин и персик",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#0284c7",
+              "labelAccentColor": "#a3e635",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ETH",
+              "customEffects": {
+                "thirst": 18,
+                "energy": 38,
+                "sleepiness": -34,
+                "soothePanic": 22
+              },
+              "customTasteMessages": [
+                "Цветочная эфиопская арабика с яркой цитрусовой кислинкой!"
+              ]
+            }
+          },
+          {
+            "itemId": "coffee_drip_single",
+            "count": 2,
+            "attributes": {
+              "varietyRu": "Колумбия Супремо (дрип)",
+              "ingredients": "100% молотая арабика (Колумбия)",
+              "customColor": "#4b2c15",
+              "flavorRu": "красное яблоко, мёд и карамель",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#b45309",
+              "labelAccentColor": "#a3e635",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "COL",
+              "customEffects": {
+                "thirst": 17,
+                "energy": 37,
+                "sleepiness": -33,
+                "soothePanic": 22
+              },
+              "customTasteMessages": [
+                "Сбалансированный колумбийский кофе с медовой сладостью."
+              ]
+            }
+          },
+          {
+            "itemId": "coffee_drip_single",
+            "count": 2,
+            "attributes": {
+              "varietyRu": "Бразилия Сантос (дрип)",
+              "ingredients": "100% молотая арабика (Бразилия)",
+              "customColor": "#451a03",
+              "flavorRu": "орех, какао и молочный шоколад",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#14532d",
+              "labelAccentColor": "#a3e635",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "BRA",
+              "customEffects": {
+                "thirst": 16,
+                "energy": 36,
+                "sleepiness": -32,
+                "soothePanic": 24
+              },
+              "customTasteMessages": [
+                "Бархатный бразильский дрип с нотами какао и ореха!"
+              ]
+            }
+          },
+          {
+            "itemId": "coffee_drip_single",
+            "count": 2,
+            "attributes": {
+              "varietyRu": "Гватемала Антигуа (дрип)",
+              "ingredients": "100% молотая арабика (Гватемала)",
+              "customColor": "#3b1d0c",
+              "flavorRu": "тёмный шоколад, дымная пряность",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#78350f",
+              "labelAccentColor": "#a3e635",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "GTM",
+              "customEffects": {
+                "thirst": 16,
+                "energy": 40,
+                "sleepiness": -36,
+                "soothePanic": 20
+              },
+              "customTasteMessages": [
+                "Насыщенная вулканическая Гватемала с оттенком тёмного шоколада!"
+              ]
+            }
           }
         ]
       },
@@ -10416,7 +11088,28 @@
         "contents": [
           {
             "itemId": "coffee_capsule_single",
-            "count": 10
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Эспрессо Интенсо 9",
+              "ingredients": "Молотая арабика и робуста тёмной обжарки",
+              "customColor": "#292524",
+              "flavorRu": "плотный пряный эспрессо (крепость 9)",
+              "preparationMethod": "Приготовление в капсульной кофемашине под давлением",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#18181b",
+              "labelAccentColor": "#dc2626",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "INT 9",
+              "customEffects": {
+                "thirst": 10,
+                "energy": 44,
+                "sleepiness": -40,
+                "soothePanic": 18
+              },
+              "customTasteMessages": [
+                "Плотный пряный эспрессо Интенсо с густой бархатной крема!"
+              ]
+            }
           }
         ]
       },
@@ -10441,7 +11134,28 @@
         "contents": [
           {
             "itemId": "coffee_capsule_single",
-            "count": 10
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Лунго Деликат 5",
+              "ingredients": "100% молотая арабика мягкой обжарки",
+              "customColor": "#5c3317",
+              "flavorRu": "мягкий цветочный лунго (крепость 5)",
+              "preparationMethod": "Приготовление в капсульной кофемашине под давлением",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#1e3a8a",
+              "labelAccentColor": "#38bdf8",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "LUN 5",
+              "customEffects": {
+                "thirst": 20,
+                "energy": 28,
+                "sleepiness": -24,
+                "soothePanic": 24
+              },
+              "customTasteMessages": [
+                "Деликатный цветочный лунго с мягкой сладостью арабики."
+              ]
+            }
           }
         ]
       },
@@ -10466,7 +11180,28 @@
         "contents": [
           {
             "itemId": "coffee_capsule_single",
-            "count": 10
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Ристретто 11",
+              "ingredients": "Молотая арабика и индийская робуста ультратёмной обжарки",
+              "customColor": "#1c1917",
+              "flavorRu": "ультракрепкий горький шоколад и перец (11)",
+              "preparationMethod": "Приготовление в капсульной кофемашине под давлением",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#09090b",
+              "labelAccentColor": "#f59e0b",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "RST 11",
+              "customEffects": {
+                "thirst": 8,
+                "energy": 50,
+                "sleepiness": -46,
+                "soothePanic": 12
+              },
+              "customTasteMessages": [
+                "Убойный глоток Ристретто 11 — мгновенно включает голову!"
+              ]
+            }
           }
         ]
       },
@@ -10491,7 +11226,28 @@
         "contents": [
           {
             "itemId": "coffee_capsule_single",
-            "count": 10
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Карамель и Ваниль",
+              "ingredients": "Молотая арабика, натуральные экстракты карамели и ванили",
+              "customColor": "#6b4226",
+              "flavorRu": "сладкая сливочная карамель и ваниль",
+              "preparationMethod": "Приготовление в капсульной кофемашине под давлением",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#78350f",
+              "labelAccentColor": "#fde68a",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "CRML",
+              "customEffects": {
+                "thirst": 16,
+                "energy": 26,
+                "sleepiness": -22,
+                "soothePanic": 30
+              },
+              "customTasteMessages": [
+                "Десертный аромат тёплой карамели и мадагаскарской ванили!"
+              ]
+            }
           }
         ]
       },
@@ -10516,7 +11272,29 @@
         "contents": [
           {
             "itemId": "coffee_stick_single",
-            "count": 20
+            "count": 20,
+            "attributes": {
+              "varietyRu": "Кофе 3 в 1 Классический",
+              "ingredients": "Растворимый кофе, сухие сливки, сахар",
+              "customColor": "#a16207",
+              "flavorRu": "сладкий сливочный кофе",
+              "preparationMethod": "Растворение в горячей воде (85–95°C)",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#991b1b",
+              "labelAccentColor": "#fef08a",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "3в1",
+              "customEffects": {
+                "thirst": 20,
+                "hunger": 6,
+                "energy": 26,
+                "sleepiness": -22,
+                "soothePanic": 24
+              },
+              "customTasteMessages": [
+                "Знакомый сладкий сливочный вкус кофе «3 в 1»!"
+              ]
+            }
           }
         ]
       },
@@ -10541,7 +11319,29 @@
         "contents": [
           {
             "itemId": "coffee_stick_single",
-            "count": 10
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Кофе 3 в 1 Крепкий",
+              "ingredients": "Двойная порция растворимого кофе, сухие сливки, сахар",
+              "customColor": "#4e2a12",
+              "flavorRu": "крепкий сладковатый кофе со сливками",
+              "preparationMethod": "Растворение в горячей воде (85–95°C)",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#1c1917",
+              "labelAccentColor": "#ef4444",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "STRG",
+              "customEffects": {
+                "thirst": 16,
+                "hunger": 5,
+                "energy": 38,
+                "sleepiness": -34,
+                "soothePanic": 18
+              },
+              "customTasteMessages": [
+                "Крепкий бодрящий «3 в 1» — быстро ставит на ноги!"
+              ]
+            }
           }
         ]
       },
@@ -10553,7 +11353,29 @@
         "description": "Порционный фольгированный стик на одну кружку в дорогу или на работу.",
         "category": "food",
         "effectText": "18г · 1 порция",
-        "labelColor": "#b45309"
+        "labelColor": "#b45309",
+        "attributes": {
+          "varietyRu": "Сливочный латте",
+          "ingredients": "Растворимый кофе, сухое цельное молоко, сливки, сахар",
+          "customColor": "#b47b44",
+          "flavorRu": "нежный молочный латте",
+          "preparationMethod": "Растворение в горячей воде (85–95°C)",
+          "culinaryEquivalentId": "coffee",
+          "labelColor": "#b45309",
+          "labelAccentColor": "#fef3c7",
+          "labelPaperColor": "#fffbeb",
+          "labelText": "LATTE",
+          "customEffects": {
+            "thirst": 24,
+            "hunger": 7,
+            "energy": 22,
+            "sleepiness": -18,
+            "soothePanic": 28
+          },
+          "customTasteMessages": [
+            "Нежный сладкий сливочный латте прямо из дорожного стика!"
+          ]
+        }
       },
       {
         "id": "sup_coffee_capp_caramel_10",
@@ -10576,7 +11398,29 @@
         "contents": [
           {
             "itemId": "coffee_stick_single",
-            "count": 10
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Капучино с карамельной пенкой",
+              "ingredients": "Растворимый кофе, вспенивающееся сухое молоко, карамельный сахар",
+              "customColor": "#92400e",
+              "flavorRu": "пышная молочная пенка и сладкая карамель",
+              "preparationMethod": "Растворение в горячей воде (85–95°C)",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#c2410c",
+              "labelAccentColor": "#fef3c7",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "CAPP",
+              "customEffects": {
+                "thirst": 22,
+                "hunger": 8,
+                "energy": 25,
+                "sleepiness": -20,
+                "soothePanic": 30
+              },
+              "customTasteMessages": [
+                "Воздушная пенка и сладкий вкус солёной карамели!"
+              ]
+            }
           }
         ]
       },
@@ -10601,7 +11445,29 @@
         "contents": [
           {
             "itemId": "coffee_stick_single",
-            "count": 12
+            "count": 12,
+            "attributes": {
+              "varietyRu": "Капучино с тёмным шоколадом",
+              "ingredients": "Растворимый кофе, сухое молоко, какао-порошок, тёмный шоколад",
+              "customColor": "#4b2c15",
+              "flavorRu": "густой молочный капучино и тёмное какао",
+              "preparationMethod": "Растворение в горячей воде (85–95°C)",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#451a03",
+              "labelAccentColor": "#fbbf24",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "CHOC",
+              "customEffects": {
+                "thirst": 22,
+                "hunger": 10,
+                "energy": 28,
+                "sleepiness": -22,
+                "soothePanic": 32
+              },
+              "customTasteMessages": [
+                "Бархатный шоколадный капучино с тёплой горчинкой какао!"
+              ]
+            }
           }
         ]
       },
@@ -21441,7 +22307,29 @@
         "contents": [
           {
             "itemId": "tea_puerh_mini",
-            "count": 12
+            "count": 12,
+            "attributes": {
+              "varietyRu": "Шу Пуэр выдержанный",
+              "ingredients": "Прессованный постферментированный чай Шу Пуэр (Юньнань)",
+              "customColor": "#3b1d0c",
+              "flavorRu": "глубокий древесно-ореховый с нотой чернослива",
+              "preparationMethod": "Заваривание кипятком (95–100°C) проливом или в чайнике",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#ca8a04",
+              "labelAccentColor": "#f59e0b",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ШУ",
+              "customEffects": {
+                "thirst": 30,
+                "energy": 30,
+                "sleepiness": -24,
+                "soothePanic": 35
+              },
+              "customTasteMessages": [
+                "Нефтяной густой Шу Пуэр с нотами коры, грецкого ореха и чернослива!",
+                "Мощный ровный чайный тонус без нервозности."
+              ]
+            }
           }
         ]
       },
@@ -21486,26 +22374,49 @@
       },
       {
         "id": "caf_tea_matcha_latte_sticks",
-        "itemId": "tea_pack_flat_box",
-        "nameRu": "Матча Латте на кокосовом молоке (10 порций, 180г)",
+        "itemId": "coffee_pack_stick_box",
+        "nameRu": "Матча Латте на кокосовом молоке (10 стиков, 180г)",
         "price": 320,
-        "description": "Сбалансированный напиток из японского зелёного чая матча и нежного кокосового крема.",
+        "description": "Сбалансированный напиток из японского зелёного чая матча и нежного кокосового крема в растворимых стиках.",
         "category": "food",
-        "effectText": "10 порций · Сливочный",
+        "effectText": "10 стиков · Сливочный",
         "isOpen": false,
         "originalCatalogId": "tea_pack_sup_tea_matcha_latte_sticks",
         "labelColor": "#4d7c0f",
         "labelAccentColor": "#fef9c3",
         "labelPaperColor": "#fffbeb",
-        "labelText": "LATTE",
+        "labelText": "MATCHA",
         "packagingSize": "medium",
-        "packagingShape": "tea_flat_box",
-        "materialFinish": "matte",
+        "packagingShape": "coffee_stick_box",
+        "materialFinish": "glossy",
         "closureType": "tuck_flap",
         "contents": [
           {
-            "itemId": "tea_bag_single",
-            "count": 10
+            "itemId": "coffee_stick_single",
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Матча Латте на кокосовом молоке",
+              "ingredients": "Японский чай матча, сухое кокосовое молоко, тростниковый сахар",
+              "customColor": "#84cc16",
+              "flavorRu": "бархатистая изумрудная матча со сливочным кокосом",
+              "preparationMethod": "Растворение в горячей воде (80–90°C)",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#4d7c0f",
+              "labelAccentColor": "#fef9c3",
+              "labelPaperColor": "#ecfccb",
+              "labelText": "МАТЧА",
+              "customEffects": {
+                "thirst": 30,
+                "hunger": 8,
+                "energy": 22,
+                "sleepiness": -15,
+                "soothePanic": 35
+              },
+              "customTasteMessages": [
+                "Шелковистый изумрудный матча-латте со сладким кокосовым кремом!",
+                "Мягкий японский тонус без кофейной резкости."
+              ]
+            }
           }
         ]
       },
@@ -21530,7 +22441,28 @@
         "contents": [
           {
             "itemId": "tea_pyramid_single",
-            "count": 20
+            "count": 20,
+            "attributes": {
+              "varietyRu": "Облепиха, апельсин и имбирь",
+              "ingredients": "Ягоды облепихи, корка апельсина, корень имбиря, лемонграсс",
+              "customColor": "#ea580c",
+              "flavorRu": "яркая кислая облепиха с теплом имбиря",
+              "preparationMethod": "Заваривание в горячей воде (80–98°C) 2–4 минуты",
+              "culinaryEquivalentId": "tea",
+              "labelColor": "#ea580c",
+              "labelAccentColor": "#fef08a",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ОБЛЕП",
+              "customEffects": {
+                "thirst": 40,
+                "health": 12,
+                "energy": 6,
+                "soothePanic": 40
+              },
+              "customTasteMessages": [
+                "Яркий витаминный взрыв облепихи и апельсина с согревающим имбирём!"
+              ]
+            }
           }
         ]
       },
@@ -21593,7 +22525,28 @@
         "contents": [
           {
             "itemId": "coffee_drip_single",
-            "count": 6
+            "count": 6,
+            "attributes": {
+              "varietyRu": "Эфиопия Цитрус (дрип)",
+              "ingredients": "100% молотая спешелти-арабика (Эфиопия Иргачефф)",
+              "customColor": "#5c2d16",
+              "flavorRu": "яркий бергамот, персик и цитрусовая кислинка",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#1e3a5f",
+              "labelAccentColor": "#fb923c",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ETHIOP",
+              "customEffects": {
+                "thirst": 18,
+                "energy": 38,
+                "sleepiness": -34,
+                "soothePanic": 22
+              },
+              "customTasteMessages": [
+                "Чистый ароматный фильтр-кофе из Эфиопии с нотами бергамота и персика!"
+              ]
+            }
           }
         ]
       },
@@ -21602,7 +22555,7 @@
         "itemId": "coffee_pack_drip_box",
         "nameRu": "Дрип-кофе «Ассорти обжарщика» (8 дрипов, 80г)",
         "price": 360,
-        "description": "Дегустационный набор из 4 стран: Эфиопия, Колумбия, Бразилия и Гватемала.",
+        "description": "Дегустационный набор из 4 стран: Эфиопия, Колумбия, Бразилия и Гватемала (по 2 дрипа).",
         "category": "food",
         "effectText": "8 дрипов · Ассорти стран",
         "isOpen": false,
@@ -21618,7 +22571,103 @@
         "contents": [
           {
             "itemId": "coffee_drip_single",
-            "count": 8
+            "count": 2,
+            "attributes": {
+              "varietyRu": "Эфиопия Иргачефф (дрип)",
+              "ingredients": "100% молотая арабика (Эфиопия)",
+              "customColor": "#6b3416",
+              "flavorRu": "бергамот, жасмин и персик",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#0284c7",
+              "labelAccentColor": "#a3e635",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "ETH",
+              "customEffects": {
+                "thirst": 18,
+                "energy": 38,
+                "sleepiness": -34,
+                "soothePanic": 22
+              },
+              "customTasteMessages": [
+                "Цветочная эфиопская арабика с яркой цитрусовой кислинкой!"
+              ]
+            }
+          },
+          {
+            "itemId": "coffee_drip_single",
+            "count": 2,
+            "attributes": {
+              "varietyRu": "Колумбия Супремо (дрип)",
+              "ingredients": "100% молотая арабика (Колумбия)",
+              "customColor": "#4b2c15",
+              "flavorRu": "красное яблоко, мёд и карамель",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#b45309",
+              "labelAccentColor": "#a3e635",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "COL",
+              "customEffects": {
+                "thirst": 17,
+                "energy": 37,
+                "sleepiness": -33,
+                "soothePanic": 22
+              },
+              "customTasteMessages": [
+                "Сбалансированный колумбийский кофе с медовой сладостью."
+              ]
+            }
+          },
+          {
+            "itemId": "coffee_drip_single",
+            "count": 2,
+            "attributes": {
+              "varietyRu": "Бразилия Сантос (дрип)",
+              "ingredients": "100% молотая арабика (Бразилия)",
+              "customColor": "#451a03",
+              "flavorRu": "орех, какао и молочный шоколад",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#14532d",
+              "labelAccentColor": "#a3e635",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "BRA",
+              "customEffects": {
+                "thirst": 16,
+                "energy": 36,
+                "sleepiness": -32,
+                "soothePanic": 24
+              },
+              "customTasteMessages": [
+                "Бархатный бразильский дрип с нотами какао и ореха!"
+              ]
+            }
+          },
+          {
+            "itemId": "coffee_drip_single",
+            "count": 2,
+            "attributes": {
+              "varietyRu": "Гватемала Антигуа (дрип)",
+              "ingredients": "100% молотая арабика (Гватемала)",
+              "customColor": "#3b1d0c",
+              "flavorRu": "тёмный шоколад, дымная пряность",
+              "preparationMethod": "Пролив горячей воды (92–95°C) через фильтр-пакет на кружке",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#78350f",
+              "labelAccentColor": "#a3e635",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "GTM",
+              "customEffects": {
+                "thirst": 16,
+                "energy": 40,
+                "sleepiness": -36,
+                "soothePanic": 20
+              },
+              "customTasteMessages": [
+                "Насыщенная вулканическая Гватемала с оттенком тёмного шоколада!"
+              ]
+            }
           }
         ]
       },
@@ -21643,7 +22692,28 @@
         "contents": [
           {
             "itemId": "coffee_capsule_single",
-            "count": 10
+            "count": 10,
+            "attributes": {
+              "varietyRu": "Эспрессо Интенсо 9",
+              "ingredients": "Молотая арабика и робуста тёмной обжарки",
+              "customColor": "#292524",
+              "flavorRu": "плотный пряный эспрессо (крепость 9)",
+              "preparationMethod": "Приготовление в капсульной кофемашине под давлением",
+              "culinaryEquivalentId": "coffee",
+              "labelColor": "#18181b",
+              "labelAccentColor": "#dc2626",
+              "labelPaperColor": "#fffbeb",
+              "labelText": "INT 9",
+              "customEffects": {
+                "thirst": 10,
+                "energy": 44,
+                "sleepiness": -40,
+                "soothePanic": 18
+              },
+              "customTasteMessages": [
+                "Плотный пряный эспрессо Интенсо с густой бархатной крема!"
+              ]
+            }
           }
         ]
       },
