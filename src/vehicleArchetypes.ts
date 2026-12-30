@@ -25,6 +25,7 @@ import { isRedrawnMotorcycle, renderMotorcycleUpperLayer } from './motorcycleMod
 import { isRedrawnHeavyEquipment, renderHeavyEquipmentUpperLayer, renderHeavyEquipmentHoodLayer } from './heavyEquipmentModels';
 import { isRedrawnGazelle, renderGazelleUpperLayer, renderGazelleHoodLayer } from './gazelleModels';
 import { buildNewPassengerBodyPolygon, getNewVehicleEntry, isNewFictionalVehicle, renderNewVehicleUpper, renderNewVehicleHood } from './newVehicles';
+import { getBespokeModelPolygon } from './bespokeModels';
 
 export interface VehicleRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -65,6 +66,11 @@ function getVehicleBasePolygonRaw(
   rrd: number
 ): { x: number; y: number }[] {
   const type = car.type;
+
+  const bespokePoly = getBespokeModelPolygon(car, halfL, halfW, fc, rc, ld, rd, fld, frd, rld, rrd);
+  if (bespokePoly) {
+    return bespokePoly;
+  }
 
   // 0. NEW FICTIONAL PASSENGER CARS (63 bespoke silhouettes driven by exact Flatbody bodyClass proportions)
   const nvEntry = getNewVehicleEntry(type);
