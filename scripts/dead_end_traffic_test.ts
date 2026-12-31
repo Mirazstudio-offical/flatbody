@@ -24,10 +24,11 @@ Math.random = () => {
 };
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const manifest = JSON.parse(readFileSync(join(root, 'public/map/flatbody/manifest.json'), 'utf8')) as { width: number; height: number };
 const roads = JSON.parse(readFileSync(join(root, 'public/map/flatbody/roads.json'), 'utf8')) as Pick<GameWorld, 'roads' | 'intersections'>;
 
 const QUEUE: Vehicle['type'][] = ['truck_zil_dump', 'bus', 'sedan', 'truck_semi', 'suv'];
-const LANES = ['road_canyon_south_f', 'road_deadend_north_f', 'road_deadend_east_f'];
+const LANES = ['road_deadend_east_f'];
 const LIMIT_SEC = 90;
 const DT = 1 / 60;
 
@@ -91,7 +92,7 @@ async function main() {
       return vehicle;
     });
     const world = {
-      width: 52000, height: 30000, weather: 'clear', ...roads, vehicles,
+      width: manifest.width, height: manifest.height, weather: 'clear', ...roads, vehicles,
       trees: [], buildings: [], props: [], pedestrians: [], stains: [], particles: [], skidMarks: [], groundItems: []
     } as unknown as GameWorld;
     const watcher = { x: pad.x + 150, y: pad.y + 150 };

@@ -135,6 +135,56 @@ export const LANDMARK_HILLS: LandmarkHill[] = [
   },
   {
     x: 38000, y: 27000, radiusX: 1800, radiusY: 900, height: 65, angle: -0.4, type: 'ridge'
+  },
+
+  // --- EASTERN M-12 CORRIDOR HILLS & KURGANS (x > 50500) ---
+  {
+    x: 52399, y: 10074, radiusX: 950, radiusY: 550, height: 36, angle: 0.29, type: 'ridge'
+  },
+  {
+    x: 58627, y: 8881, radiusX: 1100, radiusY: 600, height: 42, angle: -0.01, type: 'ridge'
+  },
+  {
+    x: 68396, y: 11661, radiusX: 850, radiusY: 520, height: 32, angle: 0.2, type: 'knoll'
+  },
+  {
+    x: 78000, y: 6830, radiusX: 900, radiusY: 580, height: 28, angle: -0.29, type: 'kurgan'
+  },
+  {
+    x: 88349, y: 11882, radiusX: 1000, radiusY: 600, height: 30, angle: 0.15, type: 'knoll'
+  },
+  {
+    x: 100670, y: 7999, radiusX: 900, radiusY: 550, height: 38, angle: 0.02, type: 'kurgan'
+  },
+  {
+    x: 112341, y: 13060, radiusX: 1150, radiusY: 650, height: 34, angle: 0.08, type: 'ridge'
+  },
+  {
+    x: 122252, y: 10209, radiusX: 950, radiusY: 600, height: 40, angle: -0.036, type: 'ridge'
+  },
+  {
+    x: 130736, y: 14382, radiusX: 1050, radiusY: 620, height: 36, angle: 0.27, type: 'knoll'
+  },
+  {
+    x: 139732, y: 12478, radiusX: 750, radiusY: 500, height: 34, angle: -0.25, type: 'kurgan'
+  },
+  {
+    x: 147705, y: 13823, radiusX: 1100, radiusY: 600, height: 38, angle: 0.23, type: 'ridge'
+  },
+  {
+    x: 157765, y: 12678, radiusX: 680, radiusY: 520, height: 42, angle: -0.142, type: 'kurgan'
+  },
+  {
+    x: 165838, y: 13669, radiusX: 1200, radiusY: 680, height: 48, angle: 0.02, type: 'ridge'
+  },
+  {
+    x: 174754, y: 11932, radiusX: 1150, radiusY: 650, height: 52, angle: -0.04, type: 'escarpment'
+  },
+  {
+    x: 181724, y: 13962, radiusX: 1250, radiusY: 700, height: 54, angle: 0.04, type: 'ridge'
+  },
+  {
+    x: 188640, y: 11998, radiusX: 1050, radiusY: 620, height: 48, angle: -0.1, type: 'escarpment'
   }
 ];
 
@@ -257,6 +307,323 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     bounds: { x: 8200, y: 9150, width: 2350, height: 1750 },
     furrowAngle: 0.45,
     furrowSpacing: 22,
+    borderBermWidth: 15
+  },
+
+  // --- EASTERN M-12 AGRARIAN CORRIDOR FIELDS (km 76..125) ---
+  {
+    id: 'field_east_n_0',
+    name: 'Золотая нива (Пшеница)',
+    type: 'wheat',
+    bounds: { x: 76200, y: 7119, width: 3250, height: 1849 },
+    furrowAngle: 0.08,
+    furrowSpacing: 14,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 77234, y: 7605, angle: -0.301 },
+      { x: 76566, y: 7431, angle: 0.151 },
+      { x: 78428, y: 8553, angle: -0.405 },
+      { x: 78048, y: 7305, angle: 0.021 },
+      { x: 77287, y: 7900, angle: 0.669 },
+      { x: 78935, y: 8657, angle: 0.304 },
+      { x: 77521, y: 8327, angle: 0.394 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_s_0',
+    name: 'Солнечное поле (Подсолнухи)',
+    type: 'sunflower',
+    bounds: { x: 76350, y: 10001, width: 3100, height: 1860 },
+    furrowAngle: 0.064,
+    furrowSpacing: 18,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_n_1',
+    name: 'Пашня чернозёма',
+    type: 'plowed',
+    bounds: { x: 80000, y: 7189, width: 3250, height: 1743 },
+    furrowAngle: 0.091,
+    furrowSpacing: 10,
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_s_2',
+    name: 'Золотая нива (Пшеница)',
+    type: 'wheat',
+    bounds: { x: 83950, y: 9442, width: 3100, height: 2009 },
+    furrowAngle: 0.035,
+    furrowSpacing: 14,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 86175, y: 11183, angle: -0.555 },
+      { x: 85886, y: 10532, angle: -0.285 },
+      { x: 84506, y: 10732, angle: 0.036 },
+      { x: 86548, y: 10568, angle: 0.261 },
+      { x: 86687, y: 10012, angle: 0.083 },
+      { x: 86051, y: 10712, angle: -0.396 },
+      { x: 85021, y: 10654, angle: -0.07 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_n_3',
+    name: 'Клеверный сенокос',
+    type: 'clover',
+    bounds: { x: 87600, y: 7163, width: 3250, height: 1769 },
+    furrowAngle: -0.109,
+    furrowSpacing: 24,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 88502, y: 7908, angle: -0.34 },
+      { x: 88899, y: 8649, angle: -0.086 },
+      { x: 90203, y: 8043, angle: -0.659 },
+      { x: 87857, y: 8362, angle: 0.347 },
+      { x: 89958, y: 7890, angle: 0.016 },
+      { x: 87884, y: 8488, angle: -0.08 },
+      { x: 89790, y: 7960, angle: -0.071 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_s_3',
+    name: 'Разнотравное пастбище',
+    type: 'pasture',
+    bounds: { x: 87750, y: 9442, width: 3100, height: 1624 },
+    furrowAngle: -0.007,
+    furrowSpacing: 24,
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_n_4',
+    name: 'Золотая нива (Пшеница)',
+    type: 'wheat',
+    bounds: { x: 91400, y: 7326, width: 3250, height: 1606 },
+    furrowAngle: -0.116,
+    furrowSpacing: 14,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 91626, y: 8309, angle: 0.656 },
+      { x: 92151, y: 7968, angle: -0.576 },
+      { x: 91733, y: 7513, angle: -0.529 },
+      { x: 92041, y: 8051, angle: -0.57 },
+      { x: 92154, y: 8673, angle: -0.554 },
+      { x: 92535, y: 7716, angle: 0.064 },
+      { x: 92086, y: 8187, angle: 0.237 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_s_4',
+    name: 'Золотая нива (Пшеница)',
+    type: 'wheat',
+    bounds: { x: 91550, y: 9857, width: 3100, height: 1849 },
+    furrowAngle: -0.077,
+    furrowSpacing: 14,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 93490, y: 10509, angle: -0.29 },
+      { x: 94106, y: 11335, angle: 0.049 },
+      { x: 94214, y: 10144, angle: 0.484 },
+      { x: 93034, y: 10327, angle: 0.152 },
+      { x: 92541, y: 11350, angle: -0.603 },
+      { x: 92207, y: 10315, angle: -0.174 },
+      { x: 92859, y: 11155, angle: -0.297 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_n_6',
+    name: 'Золотая нива (Пшеница)',
+    type: 'wheat',
+    bounds: { x: 99000, y: 7924, width: 3250, height: 2076 },
+    furrowAngle: 0.098,
+    furrowSpacing: 14,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 101942, y: 8519, angle: -0.059 },
+      { x: 100260, y: 8502, angle: -0.593 },
+      { x: 99222, y: 8878, angle: 0.512 },
+      { x: 101439, y: 8410, angle: -0.327 },
+      { x: 101539, y: 9216, angle: -0.471 },
+      { x: 101051, y: 9345, angle: -0.475 },
+      { x: 99520, y: 9265, angle: -0.422 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_s_6',
+    name: 'Солнечное поле (Подсолнухи)',
+    type: 'sunflower',
+    bounds: { x: 99150, y: 11160, width: 3100, height: 2065 },
+    furrowAngle: -0.007,
+    furrowSpacing: 18,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_n_7',
+    name: 'Пашня чернозёма',
+    type: 'plowed',
+    bounds: { x: 102800, y: 8631, width: 3250, height: 2032 },
+    furrowAngle: 0.096,
+    furrowSpacing: 10,
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_s_7',
+    name: 'Клеверный сенокос',
+    type: 'clover',
+    bounds: { x: 102950, y: 11401, width: 3100, height: 2029 },
+    furrowAngle: -0.075,
+    furrowSpacing: 24,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 105124, y: 12402, angle: -0.181 },
+      { x: 105371, y: 12288, angle: 0.404 },
+      { x: 104630, y: 11765, angle: -0.201 },
+      { x: 104349, y: 12798, angle: -0.345 },
+      { x: 105096, y: 11837, angle: -0.284 },
+      { x: 104634, y: 13076, angle: -0.443 },
+      { x: 103939, y: 12867, angle: 0.032 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_s_8',
+    name: 'Золотая нива (Пшеница)',
+    type: 'wheat',
+    bounds: { x: 106750, y: 11282, width: 3100, height: 1937 },
+    furrowAngle: -0.109,
+    furrowSpacing: 14,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 109102, y: 11623, angle: -0.246 },
+      { x: 107939, y: 12867, angle: -0.001 },
+      { x: 108171, y: 12599, angle: -0.497 },
+      { x: 108309, y: 12988, angle: -0.657 },
+      { x: 108945, y: 11777, angle: 0.218 },
+      { x: 107412, y: 12045, angle: 0.515 },
+      { x: 106972, y: 11797, angle: 0.091 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_n_9',
+    name: 'Клеверный сенокос',
+    type: 'clover',
+    bounds: { x: 110400, y: 8503, width: 3250, height: 1771 },
+    furrowAngle: -0.111,
+    furrowSpacing: 24,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 113131, y: 9467, angle: -0.481 },
+      { x: 110923, y: 8950, angle: 0.52 },
+      { x: 111891, y: 8749, angle: 0.292 },
+      { x: 112471, y: 9649, angle: -0.404 },
+      { x: 111341, y: 8913, angle: -0.166 },
+      { x: 110987, y: 10062, angle: -0.305 },
+      { x: 112853, y: 9567, angle: 0.395 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_n_10',
+    name: 'Золотая нива (Пшеница)',
+    type: 'wheat',
+    bounds: { x: 114200, y: 8538, width: 3250, height: 1739 },
+    furrowAngle: 0.085,
+    furrowSpacing: 14,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 114564, y: 8739, angle: -0.006 },
+      { x: 115740, y: 9642, angle: 0.088 },
+      { x: 115370, y: 9864, angle: -0.048 },
+      { x: 116833, y: 9697, angle: 0.32 },
+      { x: 116859, y: 9390, angle: 0.345 },
+      { x: 115225, y: 8968, angle: -0.228 },
+      { x: 116155, y: 9879, angle: 0.316 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_s_10',
+    name: 'Золотая нива (Пшеница)',
+    type: 'wheat',
+    bounds: { x: 114350, y: 11082, width: 3100, height: 1833 },
+    furrowAngle: 0.018,
+    furrowSpacing: 14,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 115640, y: 12666, angle: -0.057 },
+      { x: 115055, y: 11787, angle: -0.618 },
+      { x: 117075, y: 12733, angle: 0.576 },
+      { x: 116754, y: 11421, angle: 0.369 },
+      { x: 116973, y: 12563, angle: -0.499 },
+      { x: 115173, y: 12599, angle: -0.469 },
+      { x: 114682, y: 11445, angle: 0.692 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_s_11',
+    name: 'Пашня чернозёма',
+    type: 'plowed',
+    bounds: { x: 118150, y: 11383, width: 3100, height: 2030 },
+    furrowAngle: -0.074,
+    furrowSpacing: 10,
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_n_12',
+    name: 'Золотая нива (Пшеница)',
+    type: 'wheat',
+    bounds: { x: 121800, y: 9085, width: 3250, height: 1794 },
+    furrowAngle: 0.081,
+    furrowSpacing: 14,
+    hasTramlines: true,
+    tramlineSpacing: 170,
+    hasHayBales: true,
+    hayBalePositions: [
+      { x: 124617, y: 9643, angle: 0.332 },
+      { x: 122569, y: 9802, angle: -0.091 },
+      { x: 123899, y: 10643, angle: 0.581 },
+      { x: 123605, y: 10672, angle: 0.267 },
+      { x: 124808, y: 10368, angle: 0.575 },
+      { x: 124672, y: 9707, angle: 0.083 },
+      { x: 123328, y: 9589, angle: 0.313 }
+    ],
+    borderBermWidth: 15
+  },
+  {
+    id: 'field_east_s_12',
+    name: 'Солнечное поле (Подсолнухи)',
+    type: 'sunflower',
+    bounds: { x: 121950, y: 12321, width: 3100, height: 1906 },
+    furrowAngle: -0.074,
+    furrowSpacing: 18,
+    hasTramlines: true,
+    tramlineSpacing: 170,
     borderBermWidth: 15
   }
 ];
@@ -494,6 +861,26 @@ function getMacroTerrainElevation(x: number, y: number): number {
       eastZ = 14.0 + canyonGrad * 32 + Math.sin(x * 0.0007) * Math.cos(y * 0.0006) * 12.0;
     } else {
       eastZ = 12.0 + Math.sin(x * 0.0006) * Math.cos(y * 0.0007) * 11.0;
+    }
+    if (x > 50500) {
+      const e2 = Math.min(1.0, (x - 50500) / 2000);
+      const eb2 = e2 * e2 * (3 - 2 * e2);
+      let farEastZ = eastZ;
+      if (x < 77000) {
+        farEastZ = 14.0 + Math.sin(x * 0.00055 + 0.3) * Math.cos(y * 0.00065) * 9.0
+          + Math.sin(x * 0.0012 - 0.5) * Math.cos(y * 0.0011) * 4.0;
+      } else if (x < 114000) {
+        farEastZ = 11.0 + Math.sin(x * 0.00035) * Math.cos(y * 0.00045) * 5.0;
+      } else if (x < 146000) {
+        farEastZ = 15.0 + Math.sin(x * 0.00052) * Math.cos(y * 0.00058) * 10.0
+          + Math.cos(x * 0.0011) * Math.sin(y * 0.0009) * 4.0;
+      } else if (x < 175000) {
+        farEastZ = 18.0 + Math.sin(x * 0.00042) * Math.cos(y * 0.00050) * 11.0;
+      } else {
+        farEastZ = 24.0 + Math.min(18.0, (x - 175000) / 1400)
+          + Math.sin(x * 0.00062) * Math.cos(y * 0.00068) * 14.0;
+      }
+      eastZ = eastZ * (1 - eb2) + farEastZ * eb2;
     }
     baseZ = baseZ * (1 - eb) + eastZ * eb;
   }

@@ -9935,6 +9935,15 @@ export function getSurfaceTypeAt(world: GameWorld, x: number, y: number): { type
     return { type: isFreezing ? 'frozen_sand' : 'sand', grip: isFreezing ? 0.50 : 0.68, extraDrag: isFreezing ? 1 : 5 };
   }
 
+  // City exit 4-to-2 lane taper into 2-lane M-12 (x = 8000..8240, y = 4000)
+  if (x >= 7994 && x <= 8246 && y >= 3898 && y <= 4102) {
+    const t = Math.max(0, Math.min(1, (x - 8000) / 240));
+    const taperHalfW = 96 - 48 * t + 6;
+    if (Math.abs(y - 4000) <= taperHalfW) {
+      return { type: 'asphalt', grip: 1.00, extraDrag: 0 };
+    }
+  }
+
   ensureSurfaceSpatialIndex(world);
   const cx = Math.floor(x / SURFACE_CELL_SIZE);
   const cy = Math.floor(y / SURFACE_CELL_SIZE);
@@ -10009,6 +10018,9 @@ export function getSurfaceTypeAt(world: GameWorld, x: number, y: number): { type
       if (onThisRoad) {
         if (road.isDirt) return { type: 'dirt_road', grip: 0.82, extraDrag: 3 };
         if (road.isGravel) return { type: 'gravel_road', grip: 0.88, extraDrag: 2 };
+        if (road.surface === 'rough_asphalt') return { type: 'asphalt', grip: 0.93, extraDrag: 0.5 };
+        if (road.surface === 'concrete_plates') return { type: 'asphalt', grip: 0.95, extraDrag: 0.3 };
+        if (road.surface === 'patched_asphalt') return { type: 'asphalt', grip: 0.96, extraDrag: 0.2 };
         return { type: 'asphalt', grip: 1.00, extraDrag: 0 };
       }
     }

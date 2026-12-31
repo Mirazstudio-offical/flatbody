@@ -2529,6 +2529,8 @@ export class GameRenderer {
           : GameRenderer.getDirtPattern(ctx);
       } else if (road.isGravel) {
         ctx.fillStyle = GameRenderer.getGravelPattern(ctx);
+      } else if (road.surface === 'concrete_plates') {
+        ctx.fillStyle = '#6b7280';
       } else if (isCountry) {
         ctx.fillStyle = GameRenderer.getCountryAsphaltPattern(ctx);
       } else {
@@ -2985,6 +2987,96 @@ export class GameRenderer {
               else ctx.lineTo(rxPos, ryPos);
             }
             ctx.stroke();
+
+            if (road.surface === 'concrete_plates') {
+              // Transverse concrete slab joints & subtle center expansion seam
+              if (surfWet > 0.10 && !isFrozenGround) {
+                ctx.fillStyle = `rgba(15, 23, 32, ${(Math.min(0.24, surfWet * 0.24)).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.moveTo(lx[0], ly[0]);
+                for (let i = 1; i < n; i++) ctx.lineTo(lx[i], ly[i]);
+                for (let i = n - 1; i >= 0; i--) ctx.lineTo(rx[i], ry[i]);
+                ctx.closePath();
+                ctx.fill();
+              }
+              ctx.strokeStyle = 'rgba(30, 35, 42, 0.55)';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              for (let i = 1; i < n - 1; i++) {
+                const p = pts[i];
+                if (p.x < minX - halfW || p.x > maxX + halfW || p.y < minY - halfW || p.y > maxY + halfW) continue;
+                ctx.moveTo(lx[i], ly[i]);
+                ctx.lineTo(rx[i], ry[i]);
+              }
+              ctx.stroke();
+              // Longitudinal center slab seam
+              ctx.strokeStyle = 'rgba(24, 28, 34, 0.42)';
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.moveTo(pts[0].x, pts[0].y);
+              for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
+              ctx.stroke();
+            } else if (road.surface === 'patched_asphalt' || road.surface === 'rough_asphalt') {
+              const isRough = road.surface === 'rough_asphalt';
+              if (isRough) {
+                // Deeper worn wheel ruts on rough rural asphalt
+                ctx.strokeStyle = 'rgba(12, 14, 18, 0.34)';
+                ctx.lineWidth = 7;
+                ctx.beginPath();
+                for (let i = 0; i < n; i++) {
+                  const p = pts[i];
+                  const px = p.x + (lx[i] - p.x) * 0.46;
+                  const py = p.y + (ly[i] - p.y) * 0.46;
+                  if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                }
+                ctx.stroke();
+                ctx.beginPath();
+                for (let i = 0; i < n; i++) {
+                  const p = pts[i];
+                  const px = p.x + (rx[i] - p.x) * 0.46;
+                  const py = p.y + (ry[i] - p.y) * 0.46;
+                  if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                }
+                ctx.stroke();
+              }
+              // Deterministic viewport-culled patches and bitumen cracks
+              for (let i = 1; i < n - 1; i++) {
+                const p = pts[i];
+                if (p.x < minX - halfW || p.x > maxX + halfW || p.y < minY - halfW || p.y > maxY + halfW) continue;
+                const seed = ((Math.floor(p.x * 73856093) ^ Math.floor(p.y * 19349663) ^ (i * 83492791)) >>> 0);
+                if (!isRough && (seed % 3 === 0)) continue;
+                const dx = pts[i + 1].x - pts[i - 1].x;
+                const dy = pts[i + 1].y - pts[i - 1].y;
+                const ang = Math.atan2(dy, dx);
+                const lat = (((seed >> 4) % 100) / 100 - 0.5) * (road.width * 0.6);
+                const px = p.x - Math.sin(ang) * lat;
+                const py = p.y + Math.cos(ang) * lat;
+                const kind = seed % (isRough ? 3 : 2);
+                if (kind === 0) {
+                  // Asphalt repair patch aligned along road tangent
+                  const pw = 20 + (seed % 30);
+                  const ph = 11 + ((seed >> 3) % 16);
+                  ctx.save();
+                  ctx.translate(px, py);
+                  ctx.rotate(ang);
+                  ctx.fillStyle = isRough ? 'rgba(30, 33, 39, 0.58)' : 'rgba(46, 50, 58, 0.48)';
+                  ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
+                  ctx.strokeStyle = 'rgba(20, 22, 26, 0.34)';
+                  ctx.lineWidth = 1;
+                  ctx.strokeRect(-pw / 2, -ph / 2, pw, ph);
+                  ctx.restore();
+                } else {
+                  // Transverse/diagonal bitumen crack
+                  ctx.strokeStyle = isRough ? 'rgba(12, 14, 18, 0.85)' : 'rgba(18, 20, 24, 0.65)';
+                  ctx.lineWidth = isRough ? 1.8 : 1.3;
+                  ctx.beginPath();
+                  ctx.moveTo(px - Math.cos(ang) * 10 - Math.sin(ang) * 8, py - Math.sin(ang) * 10 + Math.cos(ang) * 8);
+                  ctx.lineTo(px + Math.sin(ang) * 3, py - Math.cos(ang) * 3);
+                  ctx.lineTo(px + Math.cos(ang) * 12 + Math.sin(ang) * 9, py + Math.sin(ang) * 12 - Math.cos(ang) * 9);
+                  ctx.stroke();
+                }
+              }
+            }
           }
         }
       } else {
@@ -3046,6 +3138,24 @@ export class GameRenderer {
     }
 
     ctx.restore();
+
+    // City Exit 4-lane -> 2-lane M-12 Asphalt Taper (x = 8000..8240, y = 4000)
+    if (maxX >= 7995 && minX <= 8245 && maxY >= 3900 && minY <= 4100) {
+      ctx.save();
+      ctx.fillStyle = GameRenderer.getCountryAsphaltPattern(ctx);
+      ctx.beginPath();
+      ctx.moveTo(8000, 3904);
+      ctx.lineTo(8240, 3952);
+      ctx.lineTo(8240, 4048);
+      ctx.lineTo(8000, 4096);
+      ctx.closePath();
+      ctx.fill();
+      if (surfWet > 0.10 && !isFrozenGround) {
+        ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
+        ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // Intersections Surfaces (Colored matching connecting roads or default asphalt with rounded corner fillets)
     for (const inter of intersections) {
@@ -3839,6 +3949,58 @@ export class GameRenderer {
     }
     ctx.restore();
 
+    // City Exit 4-lane -> 2-lane M-12 Markings (x = 8000..8240, y = 4000)
+    if (maxX >= 7995 && minX <= 8245 && maxY >= 3900 && minY <= 4100) {
+      ctx.save();
+      // Double yellow centerline across the transition
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(8000, 3998);
+      ctx.lineTo(8240, 3998);
+      ctx.moveTo(8000, 4002);
+      ctx.lineTo(8240, 4002);
+      ctx.stroke();
+
+      // Tapered outer edge lines
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(8000, 3905);
+      ctx.lineTo(8240, 3953);
+      ctx.moveTo(8000, 4095);
+      ctx.lineTo(8240, 4047);
+      ctx.stroke();
+
+      // Eastbound outer lane merge dashed guide (y=4048 -> tapers in at x=8140)
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([10, 12]);
+      ctx.beginPath();
+      ctx.moveTo(8000, 4048);
+      ctx.lineTo(8135, 4048);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Painted merge-left chevron arrow on dropping eastbound lane
+      ctx.save();
+      ctx.translate(8065, 4066);
+      ctx.rotate(-0.34);
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.82)';
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(2, -6);
+      ctx.lineTo(2, -2.2);
+      ctx.lineTo(-10, -2.2);
+      ctx.lineTo(-10, 2.2);
+      ctx.lineTo(2, 2.2);
+      ctx.lineTo(2, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      ctx.restore();
+    }
+
     // Stop Lines & Zebra Crosswalks
     for (const inter of intersections) {
       // Zebras of angled roads lie outside the junction box
@@ -3890,139 +4052,31 @@ export class GameRenderer {
       }
     }
 
-    // --- STEPPE HIGHWAY TERMINAL TURNAROUND & HIGHWAY DETAILING ---
-    // --- STEPPE HIGHWAY TERMINAL TURNAROUND & HIGHWAY DETAILING ---
-    // Smooth asphalt turnaround loop at far eastern highway terminal (x = 48000, y = 4000)
-    if (maxX >= 47950 && minX <= 48250 && maxY >= 3850 && minY <= 4150) {
-      ctx.save();
-
-      // 1. Asphalt turnaround teardrop bulb
-      ctx.fillStyle = '#32343a';
-      ctx.beginPath();
-      // Flared outer connection from x=48000, y=3904 around to x=48000, y=4096
-      ctx.moveTo(48000, 3904);
-      ctx.bezierCurveTo(48060, 3904, 48140, 3940, 48140, 4000);
-      ctx.bezierCurveTo(48140, 4060, 48060, 4096, 48000, 4096);
-      ctx.closePath();
-      ctx.fill();
-
-      // Inner median asphalt fillet
-      ctx.fillStyle = '#32343a';
-      ctx.fillRect(47980, 3976, 50, 48);
-
-      // Weathered asphalt tar crack seals
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.7)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(48020, 3930);
-      ctx.lineTo(48045, 3965);
-      ctx.lineTo(48035, 4030);
-      ctx.lineTo(48070, 4060);
-      ctx.stroke();
-
-      // 2. Road Markings on Turnaround Loop
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(48000, 3906);
-      ctx.bezierCurveTo(48058, 3906, 48135, 3942, 48135, 4000);
-      ctx.bezierCurveTo(48135, 4058, 48058, 4094, 48000, 4094);
-      ctx.stroke();
-
-      // Middle dashed white lane separation curve
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 1.8;
-      ctx.setLineDash([12, 16]);
-      ctx.beginPath();
-      ctx.moveTo(48000, 3952);
-      ctx.bezierCurveTo(48035, 3952, 48090, 3970, 48090, 4000);
-      ctx.bezierCurveTo(48090, 4030, 48035, 4048, 48000, 4048);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Painted Curved U-Turn Arrows on Asphalt
-      [
-        { x: 48060, y: 4000, angle: -Math.PI / 2, size: 1.1 },
-        { x: 48040, y: 4050, angle: -Math.PI * 0.75, size: 1.0 }
-      ].forEach(arr => {
-        ctx.save();
-        ctx.translate(arr.x, arr.y);
-        ctx.rotate(arr.angle);
-        ctx.scale(arr.size, arr.size);
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-        ctx.beginPath();
-        ctx.moveTo(0, -12);
-        ctx.lineTo(7, -2);
-        ctx.lineTo(3, -2);
-        ctx.lineTo(3, 10);
-        ctx.lineTo(-3, 10);
-        ctx.lineTo(-3, -2);
-        ctx.lineTo(-7, -2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      });
-
-      // Yellow Chevron Signs (<<<) mounted behind the curve
-      const chevronPositions = [
-        { x: 48150, y: 3950, angle: -Math.PI / 6 },
-        { x: 48155, y: 4000, angle: 0 },
-        { x: 48150, y: 4050, angle: Math.PI / 6 }
-      ];
-      for (const ch of chevronPositions) {
-        ctx.save();
-        ctx.translate(ch.x, ch.y);
-        ctx.rotate(ch.angle);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(-4, -14, 8, 28);
-        ctx.strokeStyle = '#e2e8f0';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(-4, -14, 8, 28);
-        ctx.fillStyle = '#eab308';
-        [-7, 0, 7].forEach(cy => {
-          ctx.beginPath();
-          ctx.moveTo(2, cy - 4);
-          ctx.lineTo(-2, cy);
-          ctx.lineTo(2, cy + 4);
-          ctx.lineTo(0, cy + 4);
-          ctx.lineTo(-4, cy);
-          ctx.lineTo(0, cy - 4);
-          ctx.closePath();
-          ctx.fill();
-        });
-        ctx.restore();
-      }
-
-      ctx.restore();
-    }
-
-    // Steppe Highway Roadside Detailing & Signage (x in 8000..48000, y = 4000)
+    // Steppe Highway Roadside Detailing & Signage (x in 8000..48000, y = 4000, 2-lane width 96: y = 3952..4048)
     if (maxX >= 8000 && minX <= 48100 && maxY >= 3850 && minY <= 4150) {
       ctx.save();
-      const startX = Math.max(8000, Math.floor(minX / 100) * 100);
-      const endX = Math.min(48000, Math.ceil(maxX / 100) * 100);
 
       // Steppe Highway Road Signs (Top-down visible road signage)
-      // Sign 1: Highway start / Speed limit 110 at x = 8400
+      // Sign 1: Rural highway speed limit 90 at x = 8400
       if (minX <= 8500 && maxX >= 8350) {
-        ctx.fillStyle = '#0284c7'; // Blue motorway sign
-        ctx.fillRect(8400, 4110, 18, 14);
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(8400, 4110, 18, 14);
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(8400, 4062, 18, 14);
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(8400, 4062, 18, 14);
+        ctx.fillStyle = '#0f172a';
         ctx.font = 'bold 8px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('110', 8409, 4120);
+        ctx.fillText('90', 8409, 4072);
       }
 
       // Sign 2: Wild animals warning at x = 10000
       if (minX <= 10100 && maxX >= 9950) {
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.moveTo(10000, 4110);
-        ctx.lineTo(10014, 4128);
-        ctx.lineTo(9986, 4128);
+        ctx.moveTo(10000, 4062);
+        ctx.lineTo(10014, 4080);
+        ctx.lineTo(9986, 4080);
         ctx.closePath();
         ctx.fill();
         ctx.strokeStyle = '#dc2626';
@@ -4030,69 +4084,30 @@ export class GameRenderer {
         ctx.stroke();
       }
 
-      // Sign 3: Turnoff to Village Polynovka at x = 11360
+      // Sign 3: Turnoff to Village Polynovka at x = 11340
       if (minX <= 11450 && maxX >= 11300) {
         ctx.fillStyle = '#15803d';
-        ctx.fillRect(11340, 3870, 70, 20);
+        ctx.fillRect(11310, 3918, 66, 18);
         ctx.strokeStyle = '#f8fafc';
         ctx.lineWidth = 1.2;
-        ctx.strokeRect(11340, 3870, 70, 20);
+        ctx.strokeRect(11310, 3918, 66, 18);
         ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 8px sans-serif';
+        ctx.font = 'bold 7.5px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('← ПОЛЫНОВКА 1.2', 11375, 3883);
+        ctx.fillText('ПОЛЫНОВКА 1.2 ↑', 11343, 3930);
       }
 
-      // Sign 4: Interchange 1 Gantry (Степной Узел) at x = 14200
-      if (minX <= 14350 && maxX >= 14100) {
-        ctx.fillStyle = '#1e3a8a';
-        ctx.fillRect(14150, 3860, 140, 24);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(14150, 3860, 140, 24);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('↑ М-12 ВОСТОК | ← СЕВЕРНЫЙ ТРАКТ | → ОЗЁРА', 14220, 3875);
-      }
-
-      // Sign 5: Interchange 2 Gantry (Оазис / Золотые Пески) at x = 23750
-      if (minX <= 23900 && maxX >= 23650) {
-        ctx.fillStyle = '#1e3a8a';
-        ctx.fillRect(23700, 3860, 140, 24);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(23700, 3860, 140, 24);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('↑ М-12 ДАЛЬНИЙ ВОСТОК | → КАНЬОН & ДЮНЫ', 23770, 3875);
-      }
-
-      // Sign 6: Interchange 3 Gantry (Таёжный Перевал) at x = 35750
-      if (minX <= 35900 && maxX >= 35650) {
-        ctx.fillStyle = '#1e3a8a';
-        ctx.fillRect(35700, 3860, 150, 24);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(35700, 3860, 150, 24);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('↑ ВОСТОЧНЫЕ ВОРОТА | ← ПЕРЕВАЛ ОРЛИНЫЙ ПИК', 35775, 3875);
-      }
-
-      // Sign 7: Terminal Turnaround Ahead at x = 47750
+      // Sign 4: East Border Post Ahead at x = 47750
       if (minX <= 47900 && maxX >= 47650) {
         ctx.fillStyle = '#1e3a8a';
-        ctx.fillRect(47700, 4110, 80, 20);
-        ctx.strokeStyle = '#dc2626';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(47700, 4110, 80, 20);
+        ctx.fillRect(47710, 4062, 92, 18);
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(47710, 4062, 92, 18);
         ctx.fillStyle = '#f8fafc';
         ctx.font = 'bold 7px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('КОНЕЦ ТРАССЫ: РАЗВОРОТ 250М', 47740, 4123);
+        ctx.fillText('ПЕРЕЕЗД 6 КМ', 47756, 4074);
       }
 
       ctx.restore();

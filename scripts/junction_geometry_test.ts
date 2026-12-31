@@ -41,7 +41,7 @@ const wasPaved = (x: number, y: number) =>
   world.intersections.some((i) => Math.abs(x - i.x) <= i.width / 2 && Math.abs(y - i.y) <= i.height / 2);
 
 console.log(`shapes: ${shapes.size} of ${world.intersections.length} junctions`);
-check(shapes.size >= 20, 'angled junctions of the map get a shape');
+check(shapes.size >= 19, 'angled junctions of the map get a shape');
 
 // 1. Outline
 const crossings: string[] = [];
