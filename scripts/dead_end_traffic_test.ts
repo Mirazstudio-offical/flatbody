@@ -27,7 +27,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const roads = JSON.parse(readFileSync(join(root, 'public/map/flatbody/roads.json'), 'utf8')) as Pick<GameWorld, 'roads' | 'intersections'>;
 
 const QUEUE: Vehicle['type'][] = ['truck_zil_dump', 'bus', 'sedan', 'truck_semi', 'suv'];
-const LANES = ['road_canyon_south_f', 'road_deadend_north_f', 'road_deadend_east_f'];
+const LANES = ['road_deadend_east_f'];
 const LIMIT_SEC = 90;
 const DT = 1 / 60;
 

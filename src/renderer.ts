@@ -4005,56 +4005,17 @@ export class GameRenderer {
         ctx.fillText('ПОЛЫНОВКА 1.2 ↑', 11343, 3930);
       }
 
-      // Sign 4: Interchange 1 Direction Board (Степной Узел) at x = 14200
-      if (minX <= 14350 && maxX >= 14100) {
-        ctx.fillStyle = '#1e3a8a';
-        ctx.fillRect(14140, 3914, 136, 22);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.4;
-        ctx.strokeRect(14140, 3914, 136, 22);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('М-12 ВОСТОК | СЕВЕРНЫЙ ТРАКТ | ОЗЁРА', 14208, 3928);
-      }
-
-      // Sign 5: Interchange 2 Direction Board (Оазис / Золотые Пески) at x = 23750
-      if (minX <= 23900 && maxX >= 23650) {
-        ctx.fillStyle = '#1e3a8a';
-        ctx.fillRect(23700, 3914, 136, 22);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.4;
-        ctx.strokeRect(23700, 3914, 136, 22);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('М-12 ВОСТОК | СОПКА-7 | КАНЬОН', 23768, 3928);
-      }
-
-      // Sign 6: Interchange 3 Direction Board (Таёжный Перевал) at x = 35750
-      if (minX <= 35900 && maxX >= 35650) {
-        ctx.fillStyle = '#1e3a8a';
-        ctx.fillRect(35700, 3914, 146, 22);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.4;
-        ctx.strokeRect(35700, 3914, 146, 22);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('ВОСТОЧНЫЕ ВОРОТА | ПЕРЕВАЛ ОРЛИНЫЙ ПИК', 35773, 3928);
-      }
-
-      // Sign 7: Hub 4 Junction Ahead (Погранзастава / Пески) at x = 47750
+      // Sign 4: East Border Post Ahead at x = 47750
       if (minX <= 47900 && maxX >= 47650) {
         ctx.fillStyle = '#1e3a8a';
-        ctx.fillRect(47700, 4062, 110, 18);
+        ctx.fillRect(47710, 4062, 92, 18);
         ctx.strokeStyle = '#f8fafc';
         ctx.lineWidth = 1.2;
-        ctx.strokeRect(47700, 4062, 110, 18);
+        ctx.strokeRect(47710, 4062, 92, 18);
         ctx.fillStyle = '#f8fafc';
         ctx.font = 'bold 7px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('ПОГРАНЗАСТАВА | ПЕСКИ', 47755, 4074);
+        ctx.fillText('ПОГРАНЗАСТАВА', 47756, 4074);
       }
 
       ctx.restore();
