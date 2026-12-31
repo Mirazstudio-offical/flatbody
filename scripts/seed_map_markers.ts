@@ -324,10 +324,10 @@ const spawnPoints = [
   },
   {
     id: 'east_gate_terminal',
-    nameRu: 'Восточные Ворота (Терминал 48-й км)',
-    nameEn: 'Far East Gate Terminal (48 km)',
-    x: 48000,
-    y: 4000,
+    nameRu: 'Восточные Ворота (Терминал 204-й км)',
+    nameEn: 'Far East Gate Terminal (204 km)',
+    x: 191191,
+    y: 27217,
     description: 'Дальний рубеж автомагистрали М-12: разворотная петля и пограничный пост',
     iconKey: 'spawn'
   }

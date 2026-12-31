@@ -205,10 +205,10 @@ export const SPAWN_LOCATIONS: SpawnLocation[] = [
   },
   {
     id: 'east_gate_terminal',
-    name: 'Far East Gate Terminal (48 km)',
-    nameRu: 'Восточные Ворота (Терминал 48-й км)',
-    x: 48000,
-    y: 4000,
+    name: 'Far East Gate Terminal (204 km)',
+    nameRu: 'Восточные Ворота (Терминал 204-й км)',
+    x: 191191,
+    y: 27217,
     description: 'Дальний рубеж автомагистрали М-12: разворотная петля и пограничный пост',
     icon: <Shield className="w-7 h-7 text-indigo-400" />,
     category: 'highway'

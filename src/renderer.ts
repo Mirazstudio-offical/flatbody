@@ -2529,6 +2529,8 @@ export class GameRenderer {
           : GameRenderer.getDirtPattern(ctx);
       } else if (road.isGravel) {
         ctx.fillStyle = GameRenderer.getGravelPattern(ctx);
+      } else if (road.surface === 'concrete_plates') {
+        ctx.fillStyle = '#6b7280';
       } else if (isCountry) {
         ctx.fillStyle = GameRenderer.getCountryAsphaltPattern(ctx);
       } else {
@@ -2985,6 +2987,96 @@ export class GameRenderer {
               else ctx.lineTo(rxPos, ryPos);
             }
             ctx.stroke();
+
+            if (road.surface === 'concrete_plates') {
+              // Transverse concrete slab joints & subtle center expansion seam
+              if (surfWet > 0.10 && !isFrozenGround) {
+                ctx.fillStyle = `rgba(15, 23, 32, ${(Math.min(0.24, surfWet * 0.24)).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.moveTo(lx[0], ly[0]);
+                for (let i = 1; i < n; i++) ctx.lineTo(lx[i], ly[i]);
+                for (let i = n - 1; i >= 0; i--) ctx.lineTo(rx[i], ry[i]);
+                ctx.closePath();
+                ctx.fill();
+              }
+              ctx.strokeStyle = 'rgba(30, 35, 42, 0.55)';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              for (let i = 1; i < n - 1; i++) {
+                const p = pts[i];
+                if (p.x < minX - halfW || p.x > maxX + halfW || p.y < minY - halfW || p.y > maxY + halfW) continue;
+                ctx.moveTo(lx[i], ly[i]);
+                ctx.lineTo(rx[i], ry[i]);
+              }
+              ctx.stroke();
+              // Longitudinal center slab seam
+              ctx.strokeStyle = 'rgba(24, 28, 34, 0.42)';
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.moveTo(pts[0].x, pts[0].y);
+              for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
+              ctx.stroke();
+            } else if (road.surface === 'patched_asphalt' || road.surface === 'rough_asphalt') {
+              const isRough = road.surface === 'rough_asphalt';
+              if (isRough) {
+                // Deeper worn wheel ruts on rough rural asphalt
+                ctx.strokeStyle = 'rgba(12, 14, 18, 0.34)';
+                ctx.lineWidth = 7;
+                ctx.beginPath();
+                for (let i = 0; i < n; i++) {
+                  const p = pts[i];
+                  const px = p.x + (lx[i] - p.x) * 0.46;
+                  const py = p.y + (ly[i] - p.y) * 0.46;
+                  if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                }
+                ctx.stroke();
+                ctx.beginPath();
+                for (let i = 0; i < n; i++) {
+                  const p = pts[i];
+                  const px = p.x + (rx[i] - p.x) * 0.46;
+                  const py = p.y + (ry[i] - p.y) * 0.46;
+                  if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                }
+                ctx.stroke();
+              }
+              // Deterministic viewport-culled patches and bitumen cracks
+              for (let i = 1; i < n - 1; i++) {
+                const p = pts[i];
+                if (p.x < minX - halfW || p.x > maxX + halfW || p.y < minY - halfW || p.y > maxY + halfW) continue;
+                const seed = ((Math.floor(p.x * 73856093) ^ Math.floor(p.y * 19349663) ^ (i * 83492791)) >>> 0);
+                if (!isRough && (seed % 3 === 0)) continue;
+                const dx = pts[i + 1].x - pts[i - 1].x;
+                const dy = pts[i + 1].y - pts[i - 1].y;
+                const ang = Math.atan2(dy, dx);
+                const lat = (((seed >> 4) % 100) / 100 - 0.5) * (road.width * 0.6);
+                const px = p.x - Math.sin(ang) * lat;
+                const py = p.y + Math.cos(ang) * lat;
+                const kind = seed % (isRough ? 3 : 2);
+                if (kind === 0) {
+                  // Asphalt repair patch aligned along road tangent
+                  const pw = 20 + (seed % 30);
+                  const ph = 11 + ((seed >> 3) % 16);
+                  ctx.save();
+                  ctx.translate(px, py);
+                  ctx.rotate(ang);
+                  ctx.fillStyle = isRough ? 'rgba(30, 33, 39, 0.58)' : 'rgba(46, 50, 58, 0.48)';
+                  ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
+                  ctx.strokeStyle = 'rgba(20, 22, 26, 0.34)';
+                  ctx.lineWidth = 1;
+                  ctx.strokeRect(-pw / 2, -ph / 2, pw, ph);
+                  ctx.restore();
+                } else {
+                  // Transverse/diagonal bitumen crack
+                  ctx.strokeStyle = isRough ? 'rgba(12, 14, 18, 0.85)' : 'rgba(18, 20, 24, 0.65)';
+                  ctx.lineWidth = isRough ? 1.8 : 1.3;
+                  ctx.beginPath();
+                  ctx.moveTo(px - Math.cos(ang) * 10 - Math.sin(ang) * 8, py - Math.sin(ang) * 10 + Math.cos(ang) * 8);
+                  ctx.lineTo(px + Math.sin(ang) * 3, py - Math.cos(ang) * 3);
+                  ctx.lineTo(px + Math.cos(ang) * 12 + Math.sin(ang) * 9, py + Math.sin(ang) * 12 - Math.cos(ang) * 9);
+                  ctx.stroke();
+                }
+              }
+            }
           }
         }
       } else {
@@ -4015,7 +4107,7 @@ export class GameRenderer {
         ctx.fillStyle = '#f8fafc';
         ctx.font = 'bold 7px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('ПОГРАНЗАСТАВА', 47756, 4074);
+        ctx.fillText('ПЕРЕЕЗД 6 КМ', 47756, 4074);
       }
 
       ctx.restore();
