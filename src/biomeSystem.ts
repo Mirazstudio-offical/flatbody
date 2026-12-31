@@ -122,6 +122,39 @@ export function getBiomeSampleAt(x: number, y: number): BiomeSample {
     baseMoisture = Math.max(baseMoisture, 0.78);
   }
 
+  // Eastern M-12 corridor eco-zones beyond x = 50500 (smooth 2000px transition so x <= 50500 stays byte-identical)
+  if (x > 50500) {
+    const eastBlend = Math.min(1.0, (x - 50500) / 2000);
+    const eb = eastBlend * eastBlend * (3 - 2 * eastBlend);
+    const latNorth = y < 6500 ? Math.min(1.0, (6500 - y) / 4500) * 0.14 : 0;
+    const latSouth = y > 16500 ? Math.min(1.0, (y - 16500) / 7000) * 0.18 : 0;
+    let eastMoisture = 0.72;
+    if (x < 77000) {
+      // River-valley pine & birch forests
+      const t = Math.max(0, (x - 50500) / 26500);
+      eastMoisture = 0.86 - t * 0.08 + latNorth - latSouth * 0.5;
+    } else if (x < 114000) {
+      // Fertile agrarian plains & shelterbelt meadows
+      const t = (x - 77000) / 37000;
+      eastMoisture = 0.72 - Math.sin(t * Math.PI) * 0.06 + latNorth - latSouth * 0.6;
+    } else if (x < 146000) {
+      // Rolling lake forest-steppe (organic woodland / meadow mosaic)
+      const wave = Math.sin(x * 0.00018) * Math.cos(y * 0.00022) * 0.12;
+      eastMoisture = 0.70 + wave + latNorth - latSouth * 0.6;
+    } else if (x < 175000) {
+      // Open golden fescue steppe with scattered birch coppices
+      const t = (x - 146000) / 29000;
+      const coppice = Math.max(0, Math.sin(x * 0.00045 + y * 0.00031) * 0.16);
+      eastMoisture = 0.50 + Math.sin(t * Math.PI) * 0.04 + coppice + latNorth - latSouth * 0.5;
+    } else {
+      // Foothill boreal taiga approaching the East Border terminal
+      const t = Math.min(1.0, (x - 175000) / 8000);
+      eastMoisture = 0.62 + t * 0.24 + latNorth * 0.5 - latSouth * 0.4;
+    }
+    eastMoisture = Math.max(0.28, Math.min(0.97, eastMoisture));
+    baseMoisture = baseMoisture * (1 - eb) + eastMoisture * eb;
+  }
+
   // Modulate moisture with organic continuous noise (+/- 0.11) so boundaries are naturally irregular
   const moisture = Math.max(0.05, Math.min(1.0, baseMoisture + noise * 0.11));
 
