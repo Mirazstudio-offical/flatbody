@@ -310,7 +310,7 @@ const spawnPoints = [
     nameEn: 'Steppe Highway M-12',
     x: 9500,
     y: 4000,
-    description: 'Обычная 2-полосная загородная трасса через степь к горным перевалам и каньону',
+    description: 'Прямая 2-полосная загородная трасса через степь со съездами к станции, деревне и лесным просекам',
     iconKey: 'car'
   },
   {
@@ -321,51 +321,6 @@ const spawnPoints = [
     y: 2500,
     description: 'Атмосферная глухая деревня: деревянные избы, колодец с журавлём, клуб и сады',
     iconKey: 'spawn'
-  },
-  {
-    id: 'highway_hub_1',
-    nameRu: 'Развилка 1: Степной Узел (14-й км)',
-    nameEn: 'Steppe Interchange Hub 1 (14 km)',
-    x: 14400,
-    y: 4000,
-    description: '4-сторонняя скоростная развязка: поворот на Северный Тракт к тайге и Южный объезд',
-    iconKey: 'car'
-  },
-  {
-    id: 'highway_hub_2',
-    nameRu: 'Развилка 2: АЗС Оазис & Мотель (24-й км)',
-    nameEn: 'Oasis Motel & Fuel Hub (24 km)',
-    x: 24000,
-    y: 4000,
-    description: 'Загородный комплекс: АЗС «Транзит-Оазис», мотель «Степной Бриз», съезд в Каньон',
-    iconKey: 'fuel'
-  },
-  {
-    id: 'alpine_pass',
-    nameRu: 'Перевал «Орлиный Пик» (Горный серпантин)',
-    nameEn: 'Eagle Peak Mountain Pass',
-    x: 36000,
-    y: 3880,
-    description: 'Высокогорная трасса над облаками, крутые виражи перевала, смотровая площадка',
-    iconKey: 'mountain'
-  },
-  {
-    id: 'canyon_descent',
-    nameRu: 'Урочище «Глинистые Обрывы» (Серпантин)',
-    nameEn: 'Clay Bluffs & Terraces Serpentine',
-    x: 24000,
-    y: 15000,
-    description: 'Каскад опасных крутых поворотов, геологические разломы и террасы глинистого каньона',
-    iconKey: 'mountain'
-  },
-  {
-    id: 'dunes_express',
-    nameRu: 'Озерная Магистраль «Солончаки»',
-    nameEn: 'Salt Lake Steppe Express Highway',
-    x: 32000,
-    y: 9330,
-    description: 'Скоростная 20-километровая панорамная прямая вдоль котловины Солёного озера и степных просторов',
-    iconKey: 'car'
   },
   {
     id: 'east_gate_terminal',
