@@ -1776,6 +1776,16 @@ export function findRoadByLaneId(world: GameWorld, laneId: string | null): RoadS
 export function getRoadSpeedLimitKmh(road: RoadSegment | null): number {
   if (!road) return 55;
 
+  // Roundabouts always enforce low circulating speed
+  if (road.isRoundabout) {
+    return road.speedLimit && road.speedLimit > 0 ? Math.min(35, road.speedLimit) : 35;
+  }
+
+  // Respect explicit road speed limits set in the map data (e.g. M-12 90, rural passes/canyons 65..90, crossings 40)
+  if (road.speedLimit && road.speedLimit > 0) {
+    return Math.max(25, Math.min(110, road.speedLimit));
+  }
+
   const name = road.name || '';
   const isHighSpeedRoad = road.isAvenue || (road.lanes || 2) >= 4 || (road.width || 96) >= 140 ||
     name.includes('Трасса') || name.includes('Шоссе') || name.includes('Highway') ||
@@ -1784,15 +1794,10 @@ export function getRoadSpeedLimitKmh(road: RoadSegment | null): number {
   if (isHighSpeedRoad) {
     // Intercity highway (M-12, Pacific Highway, canyon / sand routes)
     if (name.includes('М-12') || name.includes('Pacific Highway') || name.includes('Каньонное Шоссе') || name.includes('Барханная Трасса')) {
-      return 95;
+      return 90;
     }
     // Urban wide avenues & boulevards (Grand Blvd, Central Ave, Silicon Hwy, Metro Ave, Station Ave)
     return 80;
-  }
-
-  // Roundabouts
-  if (road.isRoundabout) {
-    return 35;
   }
 
   // Narrow residential, garages, dacha and riverside alleys
@@ -2078,7 +2083,8 @@ export function getVehicleCruiseSpeedPx(car: Vehicle, road: RoadSegment | null):
     vehicleCruiseKmh = Math.max(85, roadLimitKmh + 15);
   }
 
-  const maxPhysicalPx = CAR_CONFIGS[type]?.maxSpeed || 480;
+  const cfgMaxSpeedKmh = CAR_CONFIGS[type]?.maxSpeed;
+  const maxPhysicalPx = cfgMaxSpeedKmh ? cfgMaxSpeedKmh * SPEED_KMH_TO_PX_S : 480;
   return Math.min(maxPhysicalPx * 0.96, vehicleCruiseKmh * SPEED_KMH_TO_PX_S);
 }
 
@@ -2121,7 +2127,8 @@ type TrafficTerritory = 'highway' | 'industrial' | 'residential' | 'city';
 function classifyTrafficTerritory(road: RoadSegment | null, x: number, y: number): TrafficTerritory {
   const name = road?.name || '';
   const isAvenueOrHighway = road?.isAvenue || (road?.lanes || 2) >= 4 || (road?.width || 96) >= 140 ||
-    name.includes('Трасса') || name.includes('Шоссе') || name.includes('Highway') ||
+    (!road?.isDirt && (road?.speedLimit ?? 0) >= 70) ||
+    name.includes('М-12') || name.includes('Трасса') || name.includes('Шоссе') || name.includes('Highway') ||
     name.includes('Вектор') || name.includes('Boulevard') || name.includes('проспект');
 
   if (isAvenueOrHighway) return 'highway';
@@ -5079,7 +5086,7 @@ export function updateAITraffic(
         // Lateral acceleration comfort limit tailored to vehicle mass, actual road grip & driver personality
         const wwAi = getEffectiveWeatherWeights(world);
         const gripSpeedScale = Math.max(0.50, Math.min(1.0, Math.sqrt(Math.max(0.20, wwAi.effectiveGrip))));
-        const baseLatAccel = isHeavyVehicle ? 70 : isSports ? 122 : isMoto ? 110 : 94;
+        const baseLatAccel = isHeavyVehicle ? 110 : isSports ? 195 : isMoto ? 175 : 150;
         const aLatMax = baseLatAccel * (profile.corneringFactor || 1.0) * gripSpeedScale;
 
         const prevIdx = Math.max(0, Math.min(car.routeWaypoints.length - 2, (car.targetWaypointIndex || 1) - 1));
@@ -6368,8 +6375,10 @@ export function updateAITraffic(
     const isTurnaround = car.currentConnection?.turnType === 'turnaround';
     const turnMaxSpeed = getTurnSpeedPx(car, isRightTurn, isTurnaround);
 
-    // Smooth target speed capped naturally by both intersection limits and real path curvature
-    const baseV0 = (car.inIntersection || car.currentConnection) ? Math.min(turnMaxSpeed, defaultCruiseSpeed) : defaultCruiseSpeed;
+    // Smooth target speed capped naturally by both turn maneuvers and real path curvature
+    const activeTurnType = car.currentConnection?.turnType ?? (car.inIntersection ? car.plannedTurn : undefined);
+    const isTurningManeuver = activeTurnType === 'left' || activeTurnType === 'right' || activeTurnType === 'turnaround';
+    const baseV0 = isTurningManeuver ? Math.min(turnMaxSpeed, defaultCruiseSpeed) : defaultCruiseSpeed;
     const v0 = Math.min(baseV0, activeCornerImmediateCap);
 
     // Ghosting recovery alpha is handled exclusively in physics.ts with overlap clearance checks

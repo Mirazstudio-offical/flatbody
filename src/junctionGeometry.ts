@@ -75,8 +75,7 @@ const BEND_EASE = 72;
 const MAX_SETBACK = 110;
 const OFF_AXIS = (2 * Math.PI) / 180;
 
-/** The M-12 terminal has a hand-drawn turnaround loop in the renderer that relies on the plain box. */
-const KEEP_BOX = new Set(['inter_highway_hub4']);
+const KEEP_BOX = new Set<string>();
 
 const cache = new WeakMap<RoadSegment[], { count: number; inters: Intersection[]; interCount: number; shapes: Map<string, JunctionShape> }>();
 
