@@ -10018,6 +10018,9 @@ export function getSurfaceTypeAt(world: GameWorld, x: number, y: number): { type
       if (onThisRoad) {
         if (road.isDirt) return { type: 'dirt_road', grip: 0.82, extraDrag: 3 };
         if (road.isGravel) return { type: 'gravel_road', grip: 0.88, extraDrag: 2 };
+        if (road.surface === 'rough_asphalt') return { type: 'asphalt', grip: 0.93, extraDrag: 0.5 };
+        if (road.surface === 'concrete_plates') return { type: 'asphalt', grip: 0.95, extraDrag: 0.3 };
+        if (road.surface === 'patched_asphalt') return { type: 'asphalt', grip: 0.96, extraDrag: 0.2 };
         return { type: 'asphalt', grip: 1.00, extraDrag: 0 };
       }
     }
