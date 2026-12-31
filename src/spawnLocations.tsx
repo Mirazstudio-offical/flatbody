@@ -37,8 +37,8 @@ export const SPAWN_LOCATIONS: SpawnLocation[] = [
     id: 'railway_station_loc',
     name: 'Railway Station Stepnaya',
     nameRu: 'Ж/Д Вокзал «Станция Степная»',
-    x: 11120,
-    y: 5640,
+    x: 11144,
+    y: 7987,
     description: 'Новый вокзальный комплекс: двухэтажный вокзал РЖД, платформы, поезда, переезд и путевая сеть',
     icon: <Train className="w-7 h-7 text-sky-400" />,
     category: 'city'
@@ -95,20 +95,20 @@ export const SPAWN_LOCATIONS: SpawnLocation[] = [
   },
   {
     id: 'garage_coop_loc',
-    name: 'Garage Cooperative Vostok-1',
-    nameRu: 'Гаражный Кооператив «Восток-1»',
-    x: 1200,
-    y: 4800,
+    name: 'Lada Garage Cooperative',
+    nameRu: 'ГСК «Лада»',
+    x: 400,
+    y: 1520,
     description: 'Массив частных кирпичных гаражей, ремонтные ямы и эстакады',
     icon: <Wrench className="w-7 h-7 text-slate-400" />,
     category: 'industrial'
   },
   {
     id: 'cottage_district_loc',
-    name: 'Pine Ridge Cottage Settlement',
-    nameRu: 'Коттеджный Посёлок «Сосновый Бор»',
-    x: 4500,
-    y: 6400,
+    name: 'Zelyony Rukav Cottage Settlement',
+    nameRu: 'Коттеджный посёлок «Зелёный Рукав»',
+    x: 5900,
+    y: 4825,
     description: 'Тихий частный сектор, загородные дома, коттеджи и живописные улички',
     icon: <Home className="w-7 h-7 text-emerald-400" />,
     category: 'nature'
@@ -125,10 +125,10 @@ export const SPAWN_LOCATIONS: SpawnLocation[] = [
   },
   {
     id: 'gas_station_main_loc',
-    name: 'Grand-Oil Gas Station 24/7',
-    nameRu: 'АЗС «Гранд-Ойл» (Минимаркет 24/7)',
-    x: 4300,
-    y: 3200,
+    name: 'Neft-Magistral Gas Station 24/7',
+    nameRu: 'АЗС «Нефть-Магистраль 24/7»',
+    x: 5340,
+    y: 4950,
     description: 'Заправка всех видов топлива (АИ-92, 95, 98, ДТ, СУГ) и хот-доги',
     icon: <Fuel className="w-7 h-7 text-blue-400" />,
     category: 'city'
@@ -137,18 +137,18 @@ export const SPAWN_LOCATIONS: SpawnLocation[] = [
     id: 'hospital_city_1',
     name: 'City Emergency Hospital #1',
     nameRu: 'Городская Больница №1 / ОРИТ',
-    x: 4000,
-    y: 2200,
+    x: 3520,
+    y: 1040,
     description: 'Круглосуточный медицинский комплекс, травматология и скорая помощь',
     icon: <HeartPulse className="w-7 h-7 text-rose-500" />,
     category: 'city'
   },
   {
     id: 'gallery_mall_loc',
-    name: 'Passage Shopping Mall',
-    nameRu: 'ТРЦ «Пассаж» (Азимут & Электро-Маркет)',
-    x: 3500,
-    y: 2400,
+    name: 'Gallery Shopping Mall',
+    nameRu: 'ТРЦ «Галерея»',
+    x: 3615,
+    y: 3100,
     description: 'Крупный Торгово-Развлекательный Центр: продукты, электроника, одежда и кафе',
     icon: <ShoppingBag className="w-7 h-7 text-purple-400" />,
     category: 'city'
@@ -271,24 +271,7 @@ export function resolveSpawnLocationsFromRaw(rawSpawns: any[] | null | undefined
 }
 
 export function getAllSpawnLocations(world: GameWorld | null): SpawnLocation[] {
-  const list = [...SPAWN_LOCATIONS];
-  if (world && Array.isArray(world.spawnPoints)) {
-    for (const sp of world.spawnPoints) {
-      if (!sp || !sp.id) continue;
-      if (!list.some(s => s.id === sp.id)) {
-        const derived = iconAndCategoryForKey((sp as any).iconKey);
-        list.push({
-          id: sp.id,
-          name: sp.nameEn || sp.nameRu,
-          nameRu: sp.nameRu,
-          x: sp.x,
-          y: sp.y,
-          description: sp.description || 'Точка спавна с карты',
-          icon: derived.icon,
-          category: derived.category,
-        });
-      }
-    }
-  }
-  return list;
+  // Coordinates of the map file win over the built-in presets
+  const list = resolveSpawnLocationsFromRaw(world?.spawnPoints, false);
+  return [...list, ...SPAWN_LOCATIONS.filter(preset => !list.some(s => s.id === preset.id))];
 }
