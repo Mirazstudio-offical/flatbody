@@ -1309,7 +1309,6 @@ export class RailwaySignalingSystem {
     const occ_e5 = isTrackOccupied(35000, 41000, 8710, 8810);
     const occ_e3 = isTrackOccupied(41000, 47500, 8710, 8810);
     const occ_e1_app = isTrackOccupied(47500, 53000, 8710, 8810);
-    const occ_beyond_e1 = isTrackOccupied(53000, 65000, 8710, 8810);
 
     // Open Line Block Sections (Track II Westbound)
     const occ_e14 = isTrackOccupied(47500, 53000, 8815, 8920);
@@ -1348,9 +1347,25 @@ export class RailwaySignalingSystem {
 
     // --- B. AUTO-BLOCK CASCADE (АВТОБЛОКИРОВКА НА ПЕРЕГОНАХ) ---
 
+    // 0. FAR EAST OPEN LINE (beyond 53000): block signals come from the map, cascade follows their X order
+    const farEast = (prefix: string) =>
+      signals.filter(s => s.id.startsWith(prefix)).sort((a, b) => a.x - b.x);
+
+    // Track I (Eastbound): each signal protects the section up to the next one east of it
+    const eastI = farEast('sig_block_east1_');
+    for (let i = eastI.length - 1; i >= 0; i--) {
+      const sig = eastI[i];
+      const ahead = eastI[i + 1];
+      const occupied = isTrackOccupied(sig.x, ahead?.x ?? sig.x + 13000, 8710, 8810);
+      setDesired(sig, occupied ? 'red' : ahead?.currentAspect === 'red' ? 'yellow' : 'green');
+    }
+
     // 1. EAST OPEN LINE - TRACK I (Eastbound +X)
     const sE1 = sigMap.get('sig_block_e_1');
-    setDesired(sE1, occ_beyond_e1 ? 'red' : 'green');
+    if (sE1) {
+      const occupied = isTrackOccupied(53000, eastI[0]?.x ?? 65000, 8710, 8810);
+      setDesired(sE1, occupied ? 'red' : eastI[0]?.currentAspect === 'red' ? 'yellow' : 'green');
+    }
 
     const sE3 = sigMap.get('sig_block_e_3');
     if (sE3) {
@@ -1779,6 +1794,14 @@ export class RailwaySignalingSystem {
     if (sE14) {
       if (occ_e14) setDesired(sE14, 'red');
       else setDesired(sE14, sE12?.currentAspect === 'red' ? 'yellow' : 'green');
+    }
+
+    // Far east, Track II (Westbound): each signal protects the section back to the previous one
+    let westAhead = sE14;
+    for (const sig of farEast('sig_block_east2_')) {
+      const occupied = isTrackOccupied(westAhead?.x ?? 53000, sig.x, 8815, 8920);
+      setDesired(sig, occupied ? 'red' : westAhead?.currentAspect === 'red' ? 'yellow' : 'green');
+      westAhead = sig;
     }
 
     // 6. SHUNTING SIGNALS (М1..М16), OBSTACLE & CROSSING SIGNALS

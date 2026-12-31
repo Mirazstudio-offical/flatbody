@@ -886,6 +886,14 @@ export class TrainSystem {
     consist.switchX = undefined;
   }
 
+  /** Where trains leave the map, taken from the ends of the mainline tracks. */
+  private static lineExits(world: GameWorld): { east: number; west: number; westTail: number } {
+    const main = (world.railwayTracks || []).filter(t => t.trackType === 'mainline');
+    const minX = main.length ? Math.min(...main.map(t => Math.min(t.x1, t.x2))) : -2000;
+    const maxX = main.length ? Math.max(...main.map(t => Math.max(t.x1, t.x2))) : 54000;
+    return { east: maxX - 1000, west: minX + 500, westTail: minX - 500 };
+  }
+
   /**
    * Counts down parked trains and places them at their spawn point when they start.
    */
@@ -977,6 +985,7 @@ export class TrainSystem {
     }
 
     const signals = world.railwaySignals || [];
+    const exits = this.lineExits(world);
 
     for (const consist of this.consists) {
       const headCar = carMap.get(consist.headCarId);
@@ -1058,8 +1067,8 @@ export class TrainSystem {
             const lookahead = nextStepForSwitch?.type === 'switch_branch' && nextStepForSwitch.targetY !== undefined
               && nextStepForSwitch.targetY !== consist.trackY ? 0.32 * headCar.length : 0;
             const isPast = consist.direction === 1
-              ? headCar.x >= (curStep.targetX ?? 53000) - lookahead
-              : headCar.x <= (curStep.targetX ?? -1500) + lookahead;
+              ? headCar.x >= (curStep.targetX ?? exits.east) - lookahead
+              : headCar.x <= (curStep.targetX ?? exits.west) + lookahead;
             if (isPast && steps.length > stepIdx + 1) {
               consist.currentStepIndex = stepIdx + 1;
             }
@@ -1152,7 +1161,12 @@ export class TrainSystem {
               }
             }
           } else if (curStep.type === 'despawn') {
-            const despawnX = curStep.targetX ?? (consist.direction === 1 ? 53000 : -1500);
+            // The run to the edge of the map is long: keep obeying block signals on the way
+            const sigSpd = consist.direction === 1
+              ? this.evaluateSignalsInFrontEastbound(headCar.x, signals, consist.maxSpeed, (headCar.railTrackY ?? consist.trackY), headCar.length, isShunter, consist.deceleration)
+              : this.evaluateSignalsInFrontWestbound(headCar.x, signals, consist.maxSpeed, (headCar.railTrackY ?? consist.trackY), headCar.length, isShunter, consist.deceleration);
+            targetSpeed = Math.min(targetSpeed, sigSpd);
+            const despawnX = curStep.targetX ?? (consist.direction === 1 ? exits.east : exits.west);
             const reachedDespawn = consist.direction === 1
               ? headCar.x >= despawnX
               : headCar.x <= despawnX;
@@ -1201,21 +1215,21 @@ export class TrainSystem {
       headCar.speed = consist.speed;
       headCar.direction = consist.direction;
 
-      // Continuous traffic loops across the full width of the world (-1500 to 53000)
-      if (consist.routeType === 'mainline_east' && headCar.x > 53000) {
-        headCar.x = -1500;
+      // Continuous traffic loops across the full width of the world
+      if (consist.routeType === 'mainline_east' && headCar.x > exits.east) {
+        headCar.x = exits.west;
         consist.stationDwellTimer = 0;
       } else if (consist.routeType === 'mainline_west') {
-        // Re-generate 65-70 car freight train when tail completely exits western map boundary (-2500)
+        // Re-generate 65-70 car freight train when tail completely exits western map boundary
         const lastCar = carMap.get(consist.carIds[consist.carIds.length - 1]);
-        if (lastCar && lastCar.x < -2500) {
-          // Dispatcher Headway Buffer: Ensure no other train is occupying the entry block sections on Track II (X > 32000)
+        if (lastCar && lastCar.x < exits.westTail) {
+          // Dispatcher Headway Buffer: Ensure no other train is occupying the entry block sections on Track II
           const isTrackOccupiedAtEntry = Array.from(carMap.values()).some(
-            car => Math.abs(car.y - 8880) < 60 && car.x > 32000
+            car => Math.abs(car.y - 8880) < 60 && car.x > exits.east - 21000
           );
 
           if (!isTrackOccupiedAtEntry) {
-            const newFreight = this.generateRandomHeavyFreightTrain(world, 53000);
+            const newFreight = this.generateRandomHeavyFreightTrain(world, exits.east);
             consist.headCarId = newFreight.headCarId;
             consist.carIds = newFreight.carIds;
             consist.speed = consist.maxSpeed;
@@ -1226,7 +1240,7 @@ export class TrainSystem {
           }
         }
       } else if (consist.routeType === 'scheduled' && consist.schedule) {
-        if ((consist.direction === 1 && headCar.x > 53000) || (consist.direction === -1 && headCar.x < -1500)) {
+        if ((consist.direction === 1 && headCar.x > exits.east) || (consist.direction === -1 && headCar.x < exits.west)) {
           this.parkScheduledConsist(world, consist);
           continue;
         }
