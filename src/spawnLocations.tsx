@@ -195,11 +195,11 @@ export const SPAWN_LOCATIONS: SpawnLocation[] = [
   },
   {
     id: 'steppe_village',
-    name: 'Village Polynovka',
-    nameRu: 'Деревня Полыновка (Полузаброшенная)',
+    name: 'Polynovka Settlement',
+    nameRu: 'Посёлок Полыновка',
     x: 11480,
     y: 2500,
-    description: 'Атмосферная глухая деревня: деревянные избы, колодец с журавлём, клуб и сады',
+    description: 'Большой посёлок: улицы с дворами, школа, клуб, магазин, администрация и фельдшерский пункт',
     icon: <Home className="w-7 h-7 text-emerald-500" />,
     category: 'nature'
   },

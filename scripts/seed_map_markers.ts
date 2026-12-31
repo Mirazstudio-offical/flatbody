@@ -315,11 +315,11 @@ const spawnPoints = [
   },
   {
     id: 'steppe_village',
-    nameRu: 'Деревня Полыновка (Полузаброшенная)',
-    nameEn: 'Village Polynovka',
+    nameRu: 'Посёлок Полыновка',
+    nameEn: 'Polynovka Settlement',
     x: 11480,
     y: 2500,
-    description: 'Атмосферная глухая деревня: деревянные избы, колодец с журавлём, клуб и сады',
+    description: 'Большой посёлок: улицы с дворами, школа, клуб, магазин, администрация и фельдшерский пункт',
     iconKey: 'spawn'
   },
   {
