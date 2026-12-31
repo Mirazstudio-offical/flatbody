@@ -464,15 +464,15 @@ export const BUILTIN_MAPS_FALLBACK: MapCatalogEntry[] = [
     name: 'Flatbody',
     nameRu: 'Flatbody — Степной край',
     description:
-      'Основной игровой мир 52×30 км: мегаполис, промзона, северная тайга, деревня Полыновка, скоростная трасса М-12, горный серпантин и железная дорога.',
+      'Основной игровой мир 52×30 км: мегаполис, промзона, северная тайга, посёлок Полыновка, скоростная трасса М-12, горный серпантин и железная дорога.',
     manifest: `${DEFAULT_MAP_ID}/manifest.json`,
     width: 52000,
     height: 30000,
     defaultSpawnId: 'central_park',
     thumb: 'm1',
     stats: {
-      roads: 211,
-      buildings: 433,
+      roads: 242,
+      buildings: 559,
       trees: 38914,
       spawnPoints: 26,
       railwayTracks: 16,
