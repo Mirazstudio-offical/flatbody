@@ -3376,6 +3376,17 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
         yieldEnergy: 0.5e6, breakEnergy: 8.0e6,
         isWalkableWhenBroken: false
       };
+    case 'grave_block':
+      // стиль 6 (variant 48..55) - свободные размеченные участки, по ним можно ходить
+      if (Math.floor((prop.variant ?? 0) / 8) === 6) {
+        return { shape: 'none', resistance: 0, displayNameRu: 'свободный участок', anchorType: 'flush', postBreakMode: 'remain_solid', massKg: 10, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9, isWalkableWhenBroken: true };
+      }
+      return { shape: 'box', halfWidth: 63, halfHeight: 25, displayNameRu: 'могилы', resistance: 10.0, isIndestructible: true, anchorType: 'foundation_fixed', postBreakMode: 'remain_solid', massKg: 9000, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9 };
+    case 'cemetery_mazar':
+      return { shape: 'box', halfWidth: 30, halfHeight: 30, displayNameRu: 'мазар', resistance: 10.0, isIndestructible: true, anchorType: 'foundation_fixed', postBreakMode: 'remain_solid', massKg: 9000, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9 };
+    case 'cemetery_arch':
+    case 'cemetery_sign':
+      return { shape: 'none', resistance: 0, displayNameRu: 'кладбищенский знак', anchorType: 'flush', postBreakMode: 'remain_solid', massKg: 10, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9, isWalkableWhenBroken: true };
     case 'grave_plot':
       return {
         shape: 'box', halfWidth: 9, halfHeight: 13, resistance: 0.25, isIndestructible: true, displayNameRu: 'могила',

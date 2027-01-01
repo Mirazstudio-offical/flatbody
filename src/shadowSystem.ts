@@ -1147,6 +1147,7 @@ function renderStreetPropShadows(
       prop.type === 'shipping_container' ||
       prop.type === 'industrial_tank' ||
       prop.type === 'grain_silo' ||
+      prop.type === 'cemetery_mazar' ||
       prop.type === 'silo_tank' ||
       prop.type === 'water_tower' ||
       prop.type === 'industrial_floodlight' ||
@@ -1482,6 +1483,11 @@ function renderStreetPropShadows(
         const zM = prop.variant === 0 ? 34 : (prop.variant === 2 ? 32 : 24);
         extrudeRotatedRectShadow(sCtx, prop.x, prop.y, wM, hM, angle, 0, zM, sunState);
         queueEraseRotRect(prop.x, prop.y, wM, hM, angle);
+        break;
+      }
+      case 'cemetery_mazar': {
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 60, 60, angle, 0, 45, sunState);
+        queueEraseRotRect(prop.x, prop.y, 60, 60, angle);
         break;
       }
       case 'cemetery_table': {
