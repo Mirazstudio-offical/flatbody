@@ -1751,6 +1751,15 @@ export function renderStreetProp(ctx: CanvasRenderingContext2D, prop: StreetProp
     case 'silo_tank':
       renderPropSiloTank(ctx, prop);
       break;
+    case 'grain_silo':
+      renderPropGrainSilo(ctx);
+      break;
+    case 'grain_conveyor':
+      renderPropGrainConveyor(ctx);
+      break;
+    case 'truck_scale':
+      renderPropTruckScale(ctx, prop);
+      break;
     case 'cable_spool':
       renderPropCableSpool(ctx, prop);
       break;
@@ -8380,3 +8389,74 @@ export function renderPropAnthill(ctx: CanvasRenderingContext2D, prop: StreetPro
 
 
 
+
+/** Металлический силос элеватора, диаметр около 10 м. */
+function renderPropGrainSilo(ctx: CanvasRenderingContext2D) {
+  const radius = 48;
+  ctx.fillStyle = '#57534e';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius + 3, 0, Math.PI * 2);
+  ctx.fill();
+  const seg = Math.PI / 12;
+  for (let i = 0; i < 24; i++) {
+    const a = i * seg;
+    const light = 0.5 - 0.5 * Math.sin(a + seg / 2 - Math.PI / 4);
+    ctx.fillStyle = `rgb(${120 + light * 70}, ${132 + light * 70}, ${145 + light * 70})`;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, radius, a, a + seg + 0.01);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1;
+  for (const r of [radius, radius * 0.68, radius * 0.36]) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.arc(0, 0, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(radius * 0.45, radius * 0.45, 9, 9);
+}
+
+/** Звено транспортерной галереи над силосами, длина 108. */
+function renderPropGrainConveyor(ctx: CanvasRenderingContext2D) {
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(-55, -9, 110, 18);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(-55, -6, 110, 5);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-55, -9, 110, 18);
+  for (let x = -42; x < 55; x += 18) {
+    ctx.beginPath();
+    ctx.moveTo(x, -9);
+    ctx.lineTo(x, 9);
+    ctx.stroke();
+  }
+}
+
+/** Площадка в уровень с землей: variant 0 - автомобильные весы, 1 - решетка приемной ямы. */
+function renderPropTruckScale(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  const w = 180;
+  const h = 56;
+  ctx.fillStyle = '#44403c';
+  ctx.fillRect(-w / 2 - 5, -h / 2 - 5, w + 10, h + 10);
+  ctx.fillStyle = prop.variant === 1 ? '#1c1917' : '#78716c';
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.strokeStyle = prop.variant === 1 ? '#a8a29e' : '#57534e';
+  ctx.lineWidth = prop.variant === 1 ? 2.5 : 1.5;
+  for (let x = -w / 2 + 10; x < w / 2; x += prop.variant === 1 ? 10 : 36) {
+    ctx.beginPath();
+    ctx.moveTo(x, -h / 2);
+    ctx.lineTo(x, h / 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#eab308';
+  for (const y of [-h / 2 - 5, h / 2]) {
+    for (let x = -w / 2; x < w / 2; x += 24) ctx.fillRect(x, y, 12, 5);
+  }
+}

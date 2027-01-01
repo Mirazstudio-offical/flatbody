@@ -471,8 +471,8 @@ export const BUILTIN_MAPS_FALLBACK: MapCatalogEntry[] = [
     defaultSpawnId: 'central_park',
     thumb: 'm1',
     stats: {
-      roads: 242,
-      buildings: 638,
+      roads: 246,
+      buildings: 665,
       trees: 56436,
       spawnPoints: 21,
       railwayTracks: 16,
