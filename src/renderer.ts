@@ -6109,6 +6109,101 @@ export class GameRenderer {
         ctx.lineWidth = 12;
         ctx.stroke();
         ctx.restore();
+      } else if (a.kind === 'cemetery') {
+        ctx.fillStyle = a.color || style.fill;
+        ctx.fill('evenodd');
+
+        // Deterministic organic ground weathering baked into static map chunks
+        const cHash = (n: number) => {
+          const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+          return s - Math.floor(s);
+        };
+        const aMinX = Math.max(a.minX, minX - 48);
+        const aMaxX = Math.min(a.maxX, maxX + 48);
+        const aMinY = Math.max(a.minY, minY - 48);
+        const aMaxY = Math.min(a.maxY, maxY + 48);
+        const cell = 52;
+        const c0 = Math.floor(aMinX / cell);
+        const c1 = Math.ceil(aMaxX / cell);
+        const r0 = Math.floor(aMinY / cell);
+        const r1 = Math.ceil(aMaxY / cell);
+        const isBase = a.id ? a.id.includes('base') : (a.maxX - a.minX > 650);
+
+        ctx.save();
+        ctx.clip('evenodd');
+
+        // Soft inner mossy shadow rim to break hard polygon borders
+        ctx.strokeStyle = isBase ? 'rgba(24, 32, 18, 0.44)' : 'rgba(34, 42, 24, 0.30)';
+        ctx.lineWidth = isBase ? 28 : 18;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        // Mottled damp moss, withered dry grass, and bare earth pockets
+        for (let gy = r0; gy <= r1; gy++) {
+          for (let gx = c0; gx <= c1; gx++) {
+            const seed = gx * 73.1 + gy * 151.7 + (i + 1) * 17.3;
+            const h1 = cHash(seed);
+            const h2 = cHash(seed + 19.3);
+            const h3 = cHash(seed + 41.9);
+            const h4 = cHash(seed + 67.1);
+            const px = (gx + 0.15 + h1 * 0.7) * cell;
+            const py = (gy + 0.15 + h2 * 0.7) * cell;
+
+            if (h3 < 0.44) {
+              // Deep damp moss patch
+              ctx.fillStyle = `rgba(30, 44, 22, ${isBase ? 0.34 : 0.26})`;
+              ctx.beginPath();
+              ctx.ellipse(px, py, 18 + h1 * 28, 13 + h2 * 22, h4 * Math.PI, 0, Math.PI * 2);
+              ctx.fill();
+            } else if (h3 < 0.74) {
+              // Dry yellowed / dead turf
+              ctx.fillStyle = `rgba(94, 88, 42, ${isBase ? 0.24 : 0.20})`;
+              ctx.beginPath();
+              ctx.ellipse(px, py, 16 + h2 * 26, 12 + h1 * 20, h4 * Math.PI, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              // Worn damp earth / dark humus smudge
+              ctx.fillStyle = `rgba(58, 46, 30, ${isBase ? 0.26 : 0.22})`;
+              ctx.beginPath();
+              ctx.ellipse(px, py, 14 + h1 * 22, 10 + h2 * 16, h4 * Math.PI, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            // Tiny wild grass tufts
+            if (h4 > 0.30) {
+              const tx = px + (h2 - 0.5) * 24;
+              const ty = py + (h1 - 0.5) * 24;
+              ctx.strokeStyle = h3 < 0.55 ? 'rgba(50, 68, 30, 0.50)' : 'rgba(100, 92, 44, 0.44)';
+              ctx.lineWidth = 1.0;
+              ctx.beginPath();
+              ctx.moveTo(tx, ty);
+              ctx.lineTo(tx - 2.4, ty - 4.0);
+              ctx.moveTo(tx, ty);
+              ctx.lineTo(tx + 0.4, ty - 4.6);
+              ctx.moveTo(tx, ty);
+              ctx.lineTo(tx + 2.8, ty - 3.5);
+              ctx.stroke();
+            }
+
+            // Scattered fallen russet / ochre leaves
+            const leafCount = isBase ? (h1 > 0.4 ? 2 : 1) : (h2 > 0.58 ? 2 : 1);
+            for (let l = 0; l < leafCount; l++) {
+              const lh1 = cHash(seed + 101.3 + l * 23.7);
+              const lh2 = cHash(seed + 137.9 + l * 31.1);
+              const lh3 = cHash(seed + 173.3 + l * 43.9);
+              if (lh3 < 0.24) continue;
+              const lx = px + (lh1 - 0.5) * cell * 0.92;
+              const ly = py + (lh2 - 0.5) * cell * 0.92;
+              ctx.fillStyle = lh3 > 0.72
+                ? 'rgba(132, 84, 36, 0.58)'
+                : (lh3 > 0.48 ? 'rgba(110, 80, 40, 0.52)' : 'rgba(144, 116, 50, 0.46)');
+              ctx.beginPath();
+              ctx.ellipse(lx, ly, 1.8 + lh1 * 0.9, 0.95 + lh2 * 0.5, lh3 * Math.PI * 2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+        ctx.restore();
       } else {
         ctx.fillStyle = a.color || style.fill;
         ctx.fill('evenodd');
@@ -6282,8 +6377,19 @@ export class GameRenderer {
     maxY: number
   ) {
     if (!world.driveways) return;
+    const dwHash = (n: number) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+      return s - Math.floor(s);
+    };
     for (const dw of world.driveways) {
       if (dw.x + dw.width < minX || dw.x > maxX || dw.y + dw.height < minY || dw.y > maxY) continue;
+
+      const x0 = Math.max(dw.x, minX - 16);
+      const y0 = Math.max(dw.y, minY - 16);
+      const x1 = Math.min(dw.x + dw.width, maxX + 16);
+      const y1 = Math.min(dw.y + dw.height, maxY + 16);
+      const isCemDw = Boolean(dw.id && dw.id.startsWith('dw_cem_'));
+      const horiz = dw.width >= dw.height;
 
       if (dw.type === 'dirt') {
         // Rustic earthy dirt driveway with wheel ruts
@@ -6304,30 +6410,139 @@ export class GameRenderer {
         ctx.lineWidth = 1.2;
         ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
       } else if (dw.type === 'gravel') {
+        if (isCemDw) {
+          // Soft mossy verge blending gravel alley into cemetery turf (no hard box outline)
+          ctx.fillStyle = 'rgba(42, 50, 30, 0.50)';
+          ctx.fillRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10);
+          ctx.fillStyle = '#4e4b44';
+          ctx.fillRect(x0 - 1.5, y0 - 1.5, x1 - x0 + 3, y1 - y0 + 3);
+        }
         // Natural crushed stone / gravel driveway
-        ctx.fillStyle = '#57534e';
-        ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
+        ctx.fillStyle = isCemDw ? '#5c5850' : '#57534e';
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
-        // Crushed stone flecks
-        ctx.fillStyle = '#78716c';
-        const step = 14;
-        for (let gx = dw.x + 4; gx < dw.x + dw.width - 4; gx += step) {
-          for (let gy = dw.y + 4; gy < dw.y + dw.height - 4; gy += step) {
-            ctx.fillRect(gx, gy, 2, 2);
+        // Subtle compacted wheel-track wear
+        if (isCemDw) {
+          ctx.fillStyle = 'rgba(130, 124, 112, 0.22)';
+          if (horiz) {
+            ctx.fillRect(x0, dw.y + dw.height * 0.22, x1 - x0, dw.height * 0.16);
+            ctx.fillRect(x0, dw.y + dw.height * 0.62, x1 - x0, dw.height * 0.16);
+          } else {
+            ctx.fillRect(dw.x + dw.width * 0.22, y0, dw.width * 0.16, y1 - y0);
+            ctx.fillRect(dw.x + dw.width * 0.62, y0, dw.width * 0.16, y1 - y0);
           }
         }
 
-        ctx.strokeStyle = '#44403c';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
-      } else {
-        // Draw clean asphalt surface
-        ctx.fillStyle = '#32343a';
-        ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
+        // Irregular aggregate pebbles, moss tufts at edges, and fallen leaves
+        const step = isCemDw ? 18 : 16;
+        const c0 = Math.floor(x0 / step);
+        const c1 = Math.ceil(x1 / step);
+        const r0 = Math.floor(y0 / step);
+        const r1 = Math.ceil(y1 / step);
+        for (let gy = r0; gy <= r1; gy++) {
+          for (let gx = c0; gx <= c1; gx++) {
+            const s = gx * 41.3 + gy * 89.7;
+            const h1 = dwHash(s);
+            const h2 = dwHash(s + 13.7);
+            const h3 = dwHash(s + 29.1);
+            const px = (gx + h1) * step;
+            const py = (gy + h2) * step;
+            if (px < x0 + 2 || px > x1 - 2 || py < y0 + 2 || py > y1 - 2) continue;
 
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
+            ctx.fillStyle = h3 < 0.45
+              ? 'rgba(42, 39, 34, 0.36)'
+              : (h3 < 0.82 ? 'rgba(138, 132, 120, 0.34)' : 'rgba(92, 86, 76, 0.38)');
+            ctx.fillRect(px, py, 1.5 + h1 * 1.8, 1.3 + h2 * 1.5);
+
+            if (isCemDw) {
+              const nearEdge = horiz
+                ? (py < dw.y + 11 || py > dw.y + dw.height - 11)
+                : (px < dw.x + 11 || px > dw.x + dw.width - 11);
+              if (nearEdge && h3 > 0.56) {
+                ctx.fillStyle = 'rgba(64, 84, 38, 0.50)';
+                ctx.beginPath();
+                ctx.ellipse(px, py, 2.8 + h1 * 3.0, 2.0 + h2 * 2.2, h3 * Math.PI, 0, Math.PI * 2);
+                ctx.fill();
+              } else if (nearEdge && h2 > 0.62) {
+                ctx.fillStyle = h1 > 0.5 ? 'rgba(132, 84, 36, 0.56)' : 'rgba(144, 116, 50, 0.48)';
+                ctx.beginPath();
+                ctx.ellipse(px, py, 1.8, 0.95, h3 * Math.PI, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+        }
+
+        if (!isCemDw) {
+          ctx.strokeStyle = '#44403c';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
+        }
+      } else {
+        if (isCemDw) {
+          // Weathered old cemetery asphalt with soft mossy edges, cracks, and fallen leaves
+          ctx.fillStyle = 'rgba(38, 46, 28, 0.44)';
+          ctx.fillRect(x0 - 4, y0 - 4, x1 - x0 + 8, y1 - y0 + 8);
+          ctx.fillStyle = '#3b3d40';
+          ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+
+          // Slightly lighter worn drive track
+          ctx.fillStyle = 'rgba(120, 122, 124, 0.14)';
+          if (horiz) ctx.fillRect(x0, dw.y + dw.height * 0.24, x1 - x0, dw.height * 0.52);
+          else ctx.fillRect(dw.x + dw.width * 0.24, y0, dw.width * 0.52, y1 - y0);
+
+          const step = 28;
+          const c0 = Math.floor(x0 / step);
+          const c1 = Math.ceil(x1 / step);
+          const r0 = Math.floor(y0 / step);
+          const r1 = Math.ceil(y1 / step);
+          for (let gy = r0; gy <= r1; gy++) {
+            for (let gx = c0; gx <= c1; gx++) {
+              const s = gx * 53.7 + gy * 97.3;
+              const h1 = dwHash(s);
+              const h2 = dwHash(s + 17.9);
+              const h3 = dwHash(s + 37.1);
+              const px = (gx + h1) * step;
+              const py = (gy + h2) * step;
+              if (px < x0 + 3 || px > x1 - 3 || py < y0 + 3 || py > y1 - 3) continue;
+
+              // Patchy asphalt wear & aggregate flecks
+              if (h3 > 0.68) {
+                ctx.fillStyle = 'rgba(30, 31, 34, 0.34)';
+                ctx.beginPath();
+                ctx.ellipse(px, py, 6 + h1 * 10, 4 + h2 * 7, h3 * Math.PI, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              // Hairline crack
+              if (h1 > 0.84) {
+                ctx.strokeStyle = 'rgba(20, 20, 22, 0.45)';
+                ctx.lineWidth = 0.8;
+                ctx.beginPath();
+                ctx.moveTo(px - 6, py - 2);
+                ctx.lineTo(px, py + 3);
+                ctx.lineTo(px + 8, py + 1);
+                ctx.stroke();
+              }
+              const nearEdge = horiz
+                ? (py < dw.y + 13 || py > dw.y + dw.height - 13)
+                : (px < dw.x + 13 || px > dw.x + dw.width - 13);
+              if (nearEdge && h2 > 0.56) {
+                ctx.fillStyle = h3 > 0.6 ? 'rgba(62, 82, 36, 0.44)' : 'rgba(132, 86, 38, 0.50)';
+                ctx.beginPath();
+                ctx.ellipse(px, py, h3 > 0.6 ? 4.2 : 1.9, h3 > 0.6 ? 2.6 : 1.0, h1 * Math.PI, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+        } else {
+          // Draw clean asphalt surface
+          ctx.fillStyle = '#32343a';
+          ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
+
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
+        }
       }
     }
   }
