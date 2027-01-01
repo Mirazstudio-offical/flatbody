@@ -472,25 +472,77 @@ function buildBlock(key: number): HTMLCanvasElement {
   ctx.scale(SCALE, SCALE);
   ctx.translate(GRAVE_BLOCK_W / 2, GRAVE_BLOCK_H / 2 + 2);
   const style = Math.floor(key / VARIANTS_PER_STYLE);
-  const dxAmp = style === 3 ? 4.2 : (style === 2 || style === 0 ? 2.6 : (style === 1 ? 1.5 : 1.0));
-  const dyAmp = style === 3 ? 4.8 : (style === 2 || style === 0 ? 3.2 : (style === 1 ? 1.8 : 1.2));
-  const rotAmp = style === 3 ? 0.16 : (style === 2 || style === 0 ? 0.08 : (style === 1 ? 0.04 : 0.02));
-  const gapChance = style === 3 ? 0.16 : (style === 2 ? 0.09 : (style === 0 ? 0.06 : 0));
+  const variantIdx = key % VARIANTS_PER_STYLE;
 
+  const dxAmp = style === 3 ? 5.2 : (style === 2 || style === 0 ? 3.8 : (style === 1 ? 2.6 : 1.8));
+  const dyAmp = style === 3 ? 6.0 : (style === 2 || style === 0 ? 4.4 : (style === 1 ? 3.0 : 2.0));
+  const rotAmp = style === 3 ? 0.21 : (style === 2 || style === 0 ? 0.11 : (style === 1 ? 0.055 : 0.03));
+  const gapChance = style === 3 ? 0.26 : (style === 2 ? 0.16 : (style === 0 ? 0.12 : (style === 1 ? 0.09 : (style === 4 || style === 5 ? 0.06 : 0))));
+  const hasFamilyPair = (style === 1 || style === 2 || style === 0) && (variantIdx % 5 === 2);
+  const pairStart = (variantIdx % 3); // 0, 1, or 2
+
+  // Subtle organic turf/moss wash under active block so individual plots blend smoothly
+  const washN = 2 + (variantIdx % 2);
+  for (let w = 0; w < washN; w++) {
+    oval(
+      ctx,
+      (rnd() - 0.5) * 84,
+      (rnd() - 0.5) * 20,
+      20 + rnd() * 14,
+      14 + rnd() * 9,
+      'rgba(28, 36, 18, 0.22)',
+      (rnd() - 0.5) * 0.6
+    );
+  }
+
+  let plotsDrawn = 0;
   for (let i = 0; i < 4; i++) {
-    if (gapChance > 0 && rnd() < gapChance) {
-      // Natural empty / overgrown grassy space instead of unbroken wall of plots
-      const gx = -48 + i * 32;
-      oval(ctx, gx, 2, 10, 18, 'rgba(42, 52, 28, 0.35)', (rnd() - 0.5) * 0.4);
-      grass(ctx, rnd, gx - 6, 4, 9);
-      fallenLeaves(ctx, rnd, gx - 10, -14, 20, 30, 4);
+    const slotX = -47 + i * 31.5;
+    const waveY = style === 7 || style === 6 ? 0 : ((i % 2 === 0 ? -1.8 : 1.8) + (rnd() - 0.5) * 1.4);
+
+    if (hasFamilyPair && i === pairStart) {
+      // Paired family double enclosure uniting two adjacent plots
+      const pairCx = slotX + 15.5 + (rnd() - 0.5) * 2.5;
+      const pairCy = (rnd() - 0.5) * dyAmp * 0.6;
+      ctx.save();
+      ctx.translate(pairCx, pairCy);
+      ctx.rotate((rnd() - 0.5) * rotAmp);
+      for (const subX of [-12.5, 12.5]) {
+        ctx.save();
+        ctx.translate(subX, (rnd() - 0.5) * 2.4);
+        ctx.scale(0.94, 0.96);
+        grave(ctx, rnd, style);
+        ctx.restore();
+      }
+      fence(ctx, rnd, -25.5, -24, 51, 49, pick(rnd, ['#2b4a35', '#2c4a66', '#23282e', '#6e523a']));
+      if (rnd() < 0.55) table(ctx, -3.5, 15);
+      ctx.restore();
+      plotsDrawn += 2;
+      i++; // consume both slots of the family enclosure
       continue;
     }
+
+    const canGap = gapChance > 0 && (plotsDrawn > 0 || i < 2);
+    if (canGap && rnd() < gapChance) {
+      // Natural empty / overgrown grassy nook instead of an unbroken wall of graves
+      const gx = slotX + (rnd() - 0.5) * 4;
+      oval(ctx, gx, waveY + 2, 11 + rnd() * 3, 18 + rnd() * 4, 'rgba(38, 48, 24, 0.34)', (rnd() - 0.5) * 0.45);
+      grass(ctx, rnd, gx - 7, waveY + 2, 10);
+      grass(ctx, rnd, gx + 1, waveY - 8, 7);
+      fallenLeaves(ctx, rnd, gx - 11, waveY - 14, 22, 32, 5);
+      continue;
+    }
+
     ctx.save();
-    ctx.translate(-48 + i * 32 + (rnd() - 0.5) * 2 * dxAmp, (rnd() - 0.5) * 2 * dyAmp);
+    ctx.translate(slotX + (rnd() - 0.5) * 2 * dxAmp, waveY + (rnd() - 0.5) * 2 * dyAmp);
     if (style !== 6) ctx.rotate((rnd() - 0.5) * 2 * rotAmp);
+    if (style !== 6 && style !== 7) {
+      const sc = 0.91 + rnd() * 0.13;
+      ctx.scale(sc, 0.93 + rnd() * 0.11);
+    }
     grave(ctx, rnd, style);
     ctx.restore();
+    plotsDrawn++;
   }
   return canvas;
 }

@@ -5942,14 +5942,15 @@ export class GameRenderer {
       }
       if (pMaxX + w < minX || pMinX - w > maxX || pMaxY + w < minY || pMinY - w > maxY) continue;
 
+      const isCemPath = Boolean(p.id && p.id.startsWith('ped_cem_'));
       let fill = '#6b7280';
       let curb = '#94a3b8';
       if (p.style === 'stone') {
-        fill = '#78716c';
-        curb = '#a8a29e';
+        fill = isCemPath ? '#6c665d' : '#78716c';
+        curb = isCemPath ? '#464a35' : '#a8a29e';
       } else if (p.style === 'dirt') {
-        fill = '#6b5540';
-        curb = '#4f3f30';
+        fill = isCemPath ? '#5d4d3a' : '#6b5540';
+        curb = isCemPath ? '#3c4527' : '#4f3f30';
       } else if (p.style === 'cycleway') {
         fill = '#5f3b3b';
         curb = '#94a3b8';
@@ -5964,15 +5965,35 @@ export class GameRenderer {
         ctx.lineTo(wps[j].x, wps[j].y);
       }
 
-      // Subtle outer curb edge
-      ctx.strokeStyle = curb;
-      ctx.lineWidth = w + 3;
-      ctx.stroke();
+      if (isCemPath) {
+        // Soft mossy blend into surrounding cemetery turf
+        ctx.strokeStyle = 'rgba(36, 46, 22, 0.38)';
+        ctx.lineWidth = w + 7;
+        ctx.stroke();
 
-      // Main walkway surface
-      ctx.strokeStyle = fill;
-      ctx.lineWidth = w;
-      ctx.stroke();
+        ctx.strokeStyle = curb;
+        ctx.lineWidth = w + 2.5;
+        ctx.stroke();
+
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = w;
+        ctx.stroke();
+
+        // Subtle worn footpath center
+        ctx.strokeStyle = p.style === 'stone' ? 'rgba(156, 150, 138, 0.20)' : 'rgba(128, 108, 82, 0.22)';
+        ctx.lineWidth = Math.max(4, w * 0.44);
+        ctx.stroke();
+      } else {
+        // Subtle outer curb edge
+        ctx.strokeStyle = curb;
+        ctx.lineWidth = w + 3;
+        ctx.stroke();
+
+        // Main walkway surface
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = w;
+        ctx.stroke();
+      }
     }
 
     ctx.restore();
