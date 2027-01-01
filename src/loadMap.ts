@@ -473,9 +473,9 @@ export const BUILTIN_MAPS_FALLBACK: MapCatalogEntry[] = [
     stats: {
       roads: 246,
       buildings: 665,
-      trees: 56436,
+      trees: 56089,
       spawnPoints: 21,
-      railwayTracks: 16,
+      railwayTracks: 19,
     },
   },
   {

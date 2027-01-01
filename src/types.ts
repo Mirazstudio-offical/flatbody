@@ -2147,7 +2147,11 @@ export interface StreetProp {
     | 'fallen_log'
     | 'tree_stump'
     | 'moss_boulder'
-    | 'anthill';
+    | 'anthill'
+    | 'grave_plot'
+    | 'grave_family_fence'
+    | 'cemetery_monument'
+    | 'cemetery_table';
   angle: number;
   rotation?: number;
   intersectionId?: string;
