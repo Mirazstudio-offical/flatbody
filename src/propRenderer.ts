@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import { renderPropCemeteryArch, renderPropCemeteryMazar, renderPropCemeterySign, renderPropGraveBlock } from './cemeteryRenderer';
 import { StreetProp, RailwaySignal } from './types';
 import { RailwaySignalingSystem } from './railwaySignalingSystem';
 import {
@@ -1882,6 +1883,18 @@ export function renderStreetProp(ctx: CanvasRenderingContext2D, prop: StreetProp
       break;
     case 'anthill':
       renderPropAnthill(ctx, prop);
+      break;
+    case 'grave_block':
+      renderPropGraveBlock(ctx, prop);
+      break;
+    case 'cemetery_mazar':
+      renderPropCemeteryMazar(ctx, prop);
+      break;
+    case 'cemetery_arch':
+      renderPropCemeteryArch(ctx);
+      break;
+    case 'cemetery_sign':
+      renderPropCemeterySign(ctx, prop);
       break;
     case 'grave_plot':
       renderPropGravePlot(ctx, prop);
