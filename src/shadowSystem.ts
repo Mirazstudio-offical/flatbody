@@ -1471,6 +1471,24 @@ function renderStreetPropShadows(
         queueEraseRotRect(prop.x, prop.y, 20, 4, angle);
         break;
       }
+      case 'grave_plot': {
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y - 8, 12, 6, angle, 0, 11, sunState);
+        queueEraseRotRect(prop.x, prop.y - 8, 12, 6, angle);
+        break;
+      }
+      case 'cemetery_monument': {
+        const wM = prop.variant === 3 ? 20 : 48;
+        const hM = prop.variant === 3 ? 20 : 42;
+        const zM = prop.variant === 0 ? 34 : (prop.variant === 2 ? 32 : 24);
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, wM, hM, angle, 0, zM, sunState);
+        queueEraseRotRect(prop.x, prop.y, wM, hM, angle);
+        break;
+      }
+      case 'cemetery_table': {
+        extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 14, 10, angle, 0, 6.5, sunState);
+        queueEraseRotRect(prop.x, prop.y, 14, 10, angle);
+        break;
+      }
       case 'yard_rotunda': {
         extrudeCylinderShadow(sCtx, prop.x, prop.y, 15, 0, 16, sunState);
         queueEraseCircle(prop.x, prop.y, 14.5);

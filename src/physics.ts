@@ -3376,6 +3376,40 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
         yieldEnergy: 0.5e6, breakEnergy: 8.0e6,
         isWalkableWhenBroken: false
       };
+    case 'grave_plot':
+      return {
+        shape: 'box', halfWidth: 9, halfHeight: 13, resistance: 0.25, isIndestructible: true, displayNameRu: 'могила',
+        anchorType: 'foundation_fixed',
+        postBreakMode: 'remain_solid',
+        massKg: 900, frictionStatic: 0.95, frictionKinetic: 0.90,
+        yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'grave_family_fence':
+      return {
+        shape: 'none', resistance: 0, displayNameRu: 'оградка',
+        anchorType: 'flush', postBreakMode: 'remain_solid',
+        massKg: 120, frictionStatic: 1, frictionKinetic: 1,
+        yieldEnergy: 1e9, breakEnergy: 1e9, isWalkableWhenBroken: true
+      };
+    case 'cemetery_monument':
+      return {
+        shape: 'box',
+        halfWidth: prop.variant === 3 ? 13 : 24,
+        halfHeight: prop.variant === 3 ? 13 : 21,
+        resistance: 10.0, isIndestructible: true, displayNameRu: 'памятник',
+        anchorType: 'foundation_fixed',
+        postBreakMode: 'remain_solid',
+        massKg: 14000, frictionStatic: 1.0, frictionKinetic: 1.0,
+        yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'cemetery_table':
+      return {
+        shape: 'box', halfWidth: 7.5, halfHeight: 6, resistance: 0.22, displayNameRu: 'поминальный столик',
+        anchorType: 'ground_anchored',
+        postBreakMode: 'remain_solid',
+        massKg: 85, frictionStatic: 0.85, frictionKinetic: 0.80,
+        yieldEnergy: 1.5e6, breakEnergy: 6e6, isWalkableWhenBroken: true
+      };
     default:
       return {
         shape: 'circle', radius: 3.0, resistance: 0.15, displayNameRu: 'уличный объект',
