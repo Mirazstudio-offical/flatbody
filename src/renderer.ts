@@ -8894,23 +8894,30 @@ export class GameRenderer {
       if (bMaxX < vMinX || bMinX > vMaxX || bMaxY < vMinY || bMinY > vMaxY) continue;
 
       const isTransmission = line.kind === 'transmission';
-      const offsets = isTransmission ? [-14, 0, 14] : [-8, 0, 8];
-      const wireHeight = isTransmission ? 128 : 82;
+      const isUltraHv = isTransmission && (line.voltageKv ?? 110) >= 220;
+      const offsets = isTransmission ? [-14, 0, 14] : line.cables === 1 ? [0] : [-8, 0, 8];
+      const shieldOffsets = isUltraHv ? [-9, 9] : null;
+      const wireHeight = isTransmission ? 113 : 82;
+      const shieldHeight = 128;
       const shDx = sunState.castX * wireHeight;
       const shDy = sunState.castY * wireHeight;
+      const shieldShDx = sunState.castX * shieldHeight;
+      const shieldShDy = sunState.castY * shieldHeight;
 
       // Pass 1: ground shadows cast by overhead conductors
       ctx.strokeStyle = `rgba(15, 23, 42, ${shadowAlpha})`;
-      ctx.lineWidth = isTransmission ? 1.1 : 0.85;
+      ctx.lineWidth = isUltraHv ? 1.3 : isTransmission ? 1.1 : 0.85;
       ctx.beginPath();
       for (let pi = 1; pi < pts.length; pi++) {
         const a = pts[pi - 1];
         const b = pts[pi];
+        const maxShX = Math.max(Math.abs(shDx), Math.abs(shieldShDx));
+        const maxShY = Math.max(Math.abs(shDy), Math.abs(shieldShDy));
         if (
-          Math.max(a.x, b.x) + Math.abs(shDx) < vMinX ||
-          Math.min(a.x, b.x) - Math.abs(shDx) > vMaxX ||
-          Math.max(a.y, b.y) + Math.abs(shDy) < vMinY ||
-          Math.min(a.y, b.y) - Math.abs(shDy) > vMaxY
+          Math.max(a.x, b.x) + maxShX < vMinX ||
+          Math.min(a.x, b.x) - maxShX > vMaxX ||
+          Math.max(a.y, b.y) + maxShY < vMinY ||
+          Math.min(a.y, b.y) - maxShY > vMaxY
         ) {
           continue;
         }
@@ -8933,14 +8940,26 @@ export class GameRenderer {
           ctx.moveTo(ax, ay);
           ctx.quadraticCurveTo(mx, my, bx, by);
         }
+        if (shieldOffsets) {
+          const shieldSag = Math.min(13, len * 0.022);
+          for (let oi = 0; oi < shieldOffsets.length; oi++) {
+            const off = shieldOffsets[oi];
+            const ax = a.x + nx * off + shieldShDx;
+            const ay = a.y + ny * off + shieldShDy;
+            const bx = b.x + nx * off + shieldShDx;
+            const by = b.y + ny * off + shieldShDy;
+            ctx.moveTo(ax, ay);
+            ctx.quadraticCurveTo((ax + bx) * 0.5, (ay + by) * 0.5 + shieldSag, bx, by);
+          }
+        }
       }
       ctx.stroke();
 
       // Pass 2: elevated sagged multi-conductor wires
       ctx.strokeStyle = isTransmission
-        ? `rgba(30, 41, 59, ${nightAlpha > 0.4 ? 0.68 : 0.58})`
+        ? `rgba(30, 41, 59, ${nightAlpha > 0.4 ? 0.72 : 0.60})`
         : `rgba(15, 23, 42, ${nightAlpha > 0.4 ? 0.62 : 0.52})`;
-      ctx.lineWidth = isTransmission ? 1.25 : 0.9;
+      ctx.lineWidth = isUltraHv ? 1.5 : isTransmission ? 1.25 : 0.9;
       ctx.beginPath();
       for (let pi = 1; pi < pts.length; pi++) {
         const a = pts[pi - 1];
@@ -8974,6 +8993,42 @@ export class GameRenderer {
         }
       }
       ctx.stroke();
+
+      // Pass 2b: thinner upper lightning shield wires (грозозащитные тросы) on >= 220 kV lines
+      if (shieldOffsets) {
+        ctx.strokeStyle = `rgba(71, 85, 105, ${nightAlpha > 0.4 ? 0.62 : 0.5})`;
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        for (let pi = 1; pi < pts.length; pi++) {
+          const a = pts[pi - 1];
+          const b = pts[pi];
+          if (
+            Math.max(a.x, b.x) < vMinX ||
+            Math.min(a.x, b.x) > vMaxX ||
+            Math.max(a.y, b.y) < vMinY ||
+            Math.min(a.y, b.y) > vMaxY
+          ) {
+            continue;
+          }
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const len = Math.hypot(dx, dy);
+          if (len < 2) continue;
+          const nx = -dy / len;
+          const ny = dx / len;
+          const shieldSag = Math.min(13, len * 0.022);
+          for (let oi = 0; oi < shieldOffsets.length; oi++) {
+            const off = shieldOffsets[oi];
+            const ax = a.x + nx * off;
+            const ay = a.y + ny * off;
+            const bx = b.x + nx * off;
+            const by = b.y + ny * off;
+            ctx.moveTo(ax, ay);
+            ctx.quadraticCurveTo((ax + bx) * 0.5, (ay + by) * 0.5 + shieldSag, bx, by);
+          }
+        }
+        ctx.stroke();
+      }
 
       // Pass 3: high-visibility aviation marker balls on long HV transmission spans
       if (isTransmission) {
