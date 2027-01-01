@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
-import type { MapShopCatalogEntry, PackagingMaterialFinish, PackagingSize, PackagingClosureType, PackagingShape } from '../types';
+import type { MapShopCatalogEntry, PackagingMaterialFinish, PackagingSize, PackagingClosureType, PackagingShape, ShopInnerItemSpec, UnifiedAttributes } from '../types';
 
 export interface TeaCoffeeShopEntry extends MapShopCatalogEntry {
   description: string;
@@ -64,10 +64,52 @@ function dryTea(opts: {
   };
 }
 
+interface PortionBrewProfile {
+  varietyRu: string;
+  ingredients: string;
+  brewColor: string;
+  flavorRu: string;
+  preparationMethod?: string;
+  effects: NonNullable<UnifiedAttributes['customEffects']>;
+  tasteMessages: string[];
+  innerLabelColor?: string;
+  innerLabelAccentColor?: string;
+  innerLabelPaperColor?: string;
+  innerLabelText?: string;
+  culinaryEquivalentId?: 'tea' | 'coffee';
+}
+
+function buildPortionAttrs(
+  profile: PortionBrewProfile,
+  defaults: {
+    labelColor: string;
+    labelAccentColor: string;
+    labelPaperColor: string;
+    labelText: string;
+    preparationMethod: string;
+    culinaryEquivalentId: 'tea' | 'coffee';
+  }
+): UnifiedAttributes {
+  return {
+    varietyRu: profile.varietyRu,
+    ingredients: profile.ingredients,
+    customColor: profile.brewColor,
+    flavorRu: profile.flavorRu,
+    preparationMethod: profile.preparationMethod || defaults.preparationMethod,
+    culinaryEquivalentId: profile.culinaryEquivalentId || defaults.culinaryEquivalentId,
+    labelColor: profile.innerLabelColor || defaults.labelColor,
+    labelAccentColor: profile.innerLabelAccentColor || defaults.labelAccentColor,
+    labelPaperColor: profile.innerLabelPaperColor || defaults.labelPaperColor,
+    labelText: profile.innerLabelText || defaults.labelText,
+    customEffects: profile.effects,
+    customTasteMessages: profile.tasteMessages
+  };
+}
+
 function packTea(opts: {
   id: string;
-  itemId: 'tea_pack_flat_box' | 'tea_pack_tall_box' | 'tea_pack_pyramid_box' | 'tea_pack_tin_caddy' | 'tea_pack_foil_pouch';
-  innerId: 'tea_bag_single' | 'tea_pyramid_single' | 'tea_puerh_mini';
+  itemId: 'tea_pack_flat_box' | 'tea_pack_tall_box' | 'tea_pack_pyramid_box' | 'tea_pack_tin_caddy' | 'tea_pack_foil_pouch' | 'coffee_pack_stick_box';
+  innerId: 'tea_bag_single' | 'tea_pyramid_single' | 'tea_puerh_mini' | 'coffee_stick_single';
   count: number;
   nameRu: string;
   price: number;
@@ -80,14 +122,40 @@ function packTea(opts: {
   capColor?: string;
   size: PackagingSize;
   finish?: PackagingMaterialFinish;
+  profile?: PortionBrewProfile;
+  assortment?: Array<{ count: number; profile: PortionBrewProfile }>;
 }): TeaCoffeeShopEntry {
   const shapeMap: Record<typeof opts.itemId, PackagingShape> = {
     tea_pack_flat_box: 'tea_flat_box',
     tea_pack_tall_box: 'tea_tall_box',
     tea_pack_pyramid_box: 'tea_pyramid_box',
     tea_pack_tin_caddy: 'tea_tin_caddy',
-    tea_pack_foil_pouch: 'tea_foil_pouch'
+    tea_pack_foil_pouch: 'tea_foil_pouch',
+    coffee_pack_stick_box: 'coffee_stick_box'
   };
+  const defaults = {
+    labelColor: opts.labelColor,
+    labelAccentColor: opts.labelAccentColor,
+    labelPaperColor: opts.labelPaperColor || '#fffbeb',
+    labelText: opts.labelText,
+    preparationMethod: opts.innerId === 'coffee_stick_single'
+      ? 'Растворение в горячей воде (80–90°C)'
+      : opts.innerId === 'tea_puerh_mini'
+      ? 'Заваривание кипятком (95–100°C) проливом или в чайнике'
+      : 'Заваривание в горячей воде (80–98°C) 2–4 минуты',
+    culinaryEquivalentId: 'tea' as const
+  };
+  const contents: ShopInnerItemSpec[] = opts.assortment
+    ? opts.assortment.map(part => ({
+        itemId: opts.innerId,
+        count: part.count,
+        attributes: buildPortionAttrs(part.profile, defaults)
+      }))
+    : [{
+        itemId: opts.innerId,
+        count: opts.count,
+        attributes: opts.profile ? buildPortionAttrs(opts.profile, defaults) : undefined
+      }];
   return {
     id: opts.id,
     itemId: opts.itemId,
@@ -105,9 +173,9 @@ function packTea(opts: {
     capColor: opts.capColor,
     packagingSize: opts.size,
     packagingShape: shapeMap[opts.itemId],
-    materialFinish: opts.finish || (opts.itemId === 'tea_pack_pyramid_box' ? 'glossy' : 'matte'),
+    materialFinish: opts.finish || (opts.itemId === 'tea_pack_pyramid_box' || opts.itemId === 'coffee_pack_stick_box' ? 'glossy' : 'matte'),
     closureType: opts.itemId === 'tea_pack_tin_caddy' ? 'snap_lid' : opts.itemId === 'tea_pack_foil_pouch' ? 'zip_lock' : 'tuck_flap',
-    contents: [{ itemId: opts.innerId, count: opts.count }]
+    contents
   };
 }
 
@@ -190,12 +258,37 @@ function packCoffee(opts: {
   labelText: string;
   size: PackagingSize;
   finish?: PackagingMaterialFinish;
+  profile?: PortionBrewProfile;
+  assortment?: Array<{ count: number; profile: PortionBrewProfile }>;
 }): TeaCoffeeShopEntry {
   const shapeMap: Record<typeof opts.itemId, PackagingShape> = {
     coffee_pack_drip_box: 'coffee_drip_box',
     coffee_pack_capsule_sleeve: 'coffee_capsule_tube',
     coffee_pack_stick_box: 'coffee_stick_box'
   };
+  const defaults = {
+    labelColor: opts.labelColor,
+    labelAccentColor: opts.labelAccentColor,
+    labelPaperColor: opts.labelPaperColor || '#fffbeb',
+    labelText: opts.labelText,
+    preparationMethod: opts.innerId === 'coffee_capsule_single'
+      ? 'Приготовление в капсульной кофемашине под давлением'
+      : opts.innerId === 'coffee_drip_single'
+      ? 'Пролив горячей воды (92–95°C) через фильтр-пакет на кружке'
+      : 'Растворение в горячей воде (85–95°C)',
+    culinaryEquivalentId: 'coffee' as const
+  };
+  const contents: ShopInnerItemSpec[] = opts.assortment
+    ? opts.assortment.map(part => ({
+        itemId: opts.innerId,
+        count: part.count,
+        attributes: buildPortionAttrs(part.profile, defaults)
+      }))
+    : [{
+        itemId: opts.innerId,
+        count: opts.count,
+        attributes: opts.profile ? buildPortionAttrs(opts.profile, defaults) : undefined
+      }];
   return {
     id: opts.id,
     itemId: opts.itemId,
@@ -214,7 +307,7 @@ function packCoffee(opts: {
     packagingShape: shapeMap[opts.itemId],
     materialFinish: opts.finish || (opts.itemId === 'coffee_pack_drip_box' ? 'kraft' : opts.itemId === 'coffee_pack_stick_box' ? 'glossy' : 'matte'),
     closureType: 'tuck_flap',
-    contents: [{ itemId: opts.innerId, count: opts.count }]
+    contents
   };
 }
 
@@ -374,7 +467,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#1e3a8a',
     labelAccentColor: '#facc15',
     labelText: 'ЭРЛ ГР',
-    size: 'small'
+    size: 'small',
+    profile: {
+      varietyRu: 'Эрл Грей с бергамотом',
+      ingredients: 'Чёрный байховый чай, натуральное масло бергамота',
+      brewColor: '#b45309',
+      flavorRu: 'терпкий чёрный чай с цитрусовым бергамотом',
+      effects: { thirst: 35, energy: 14, sleepiness: -10, soothePanic: 32 },
+      tasteMessages: ['Классический терпкий Эрл Грей с ярким цитрусовым шлейфом бергамота!', 'Тёплый янтарный настой чёрного чая с благородной горчинкой.']
+    }
   }),
   packTea({
     id: 'sup_tea_earlgrey_100',
@@ -388,7 +489,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#172554',
     labelAccentColor: '#eab308',
     labelText: 'GREY 100',
-    size: 'large'
+    size: 'large',
+    profile: {
+      varietyRu: 'Эрл Грей с бергамотом',
+      ingredients: 'Чёрный байховый чай, натуральное масло бергамота',
+      brewColor: '#b45309',
+      flavorRu: 'терпкий чёрный чай с цитрусовым бергамотом',
+      effects: { thirst: 35, energy: 14, sleepiness: -10, soothePanic: 32 },
+      tasteMessages: ['Насыщенный Эрл Грей из семейной коробки — бодрит и радует ароматом бергамота!']
+    }
   }),
   dryTea({
     id: 'sup_tea_earlgrey_blue_tin',
@@ -419,7 +528,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#7f1d1d',
     labelAccentColor: '#fbbf24',
     labelText: 'BREAKF',
-    size: 'medium'
+    size: 'medium',
+    profile: {
+      varietyRu: 'Английский завтрак',
+      ingredients: 'Чёрный чай Ассам, Цейлон, Кения',
+      brewColor: '#92400e',
+      flavorRu: 'крепкий солодово-терпкий утренний вкус',
+      effects: { thirst: 32, energy: 20, sleepiness: -16, soothePanic: 24 },
+      tasteMessages: ['Крепкий бодрящий «Английский завтрак» с густым солодовым вкусом!', 'Тёмно-янтарный настой отлично пробуждает с утра.']
+    }
   }),
   packTea({
     id: 'sup_tea_thyme_lemon_25',
@@ -433,7 +550,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#365314',
     labelAccentColor: '#fde047',
     labelText: 'ЧАБРЕЦ',
-    size: 'small'
+    size: 'small',
+    profile: {
+      varietyRu: 'Чёрный с чабрецом и лимоном',
+      ingredients: 'Чёрный чай, трава горного чабреца, цедра лимона',
+      brewColor: '#a16207',
+      flavorRu: 'пряно-травяной с кислинкой лимона',
+      effects: { thirst: 36, health: 4, energy: 10, sleepiness: -5, soothePanic: 38 },
+      tasteMessages: ['Душистый горный чабрец и свежий лимон мгновенно согревают!', 'Ароматный пряный чай приятно освежает и успокаивает.']
+    }
   }),
   packTea({
     id: 'sup_tea_raspberry_mint_pyr',
@@ -447,7 +572,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#9d174d',
     labelAccentColor: '#86efac',
     labelText: 'МАЛИНА',
-    size: 'medium'
+    size: 'medium',
+    profile: {
+      varietyRu: 'Чёрный с малиной и мятой',
+      ingredients: 'Крупнолистовой чёрный чай, сушёная малина, лист мяты',
+      brewColor: '#9f1239',
+      flavorRu: 'сладкая малина и прохладная мята',
+      effects: { thirst: 38, health: 5, energy: 10, soothePanic: 40 },
+      tasteMessages: ['Спелая летняя малина в дуэте с прохладной мятой!', 'Душистый рубиново-янтарный чай с ягодным послевкусием.']
+    }
   }),
   packTea({
     id: 'sup_tea_peach_passion_pyr',
@@ -461,7 +594,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#c2410c',
     labelAccentColor: '#fde047',
     labelText: 'ПЕРСИК',
-    size: 'medium'
+    size: 'medium',
+    profile: {
+      varietyRu: 'Персик и маракуйя',
+      ingredients: 'Чёрный чай, кусочки персика, аромат маракуйи',
+      brewColor: '#c2410c',
+      flavorRu: 'сочный тропический персик и маракуйя',
+      effects: { thirst: 40, energy: 11, soothePanic: 34 },
+      tasteMessages: ['Яркий аромат спелого персика и кислинка маракуйи!', 'Солнечный фруктовый чай моментально поднимает настроение.']
+    }
   }),
   dryTea({
     id: 'sup_tea_masala_150',
@@ -577,7 +718,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#16a34a',
     labelAccentColor: '#fef08a',
     labelText: 'МЕЛИС',
-    size: 'small'
+    size: 'small',
+    profile: {
+      varietyRu: 'Зелёный с мелиссой и лимоном',
+      ingredients: 'Зелёный чай, лист мелиссы, цедра лимона',
+      brewColor: '#65a30d',
+      flavorRu: 'свежий травянистый вкус с лимонной мелиссой',
+      effects: { thirst: 40, energy: 4, soothePanic: 48 },
+      tasteMessages: ['Мягкий зелёный чай с успокаивающей нотой мелиссы и лимона.', 'Светло-зелёный настой снимает напряжение после долгого дня.']
+    }
   }),
   packTea({
     id: 'sup_tea_green_mint_100',
@@ -591,7 +740,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#047857',
     labelAccentColor: '#a7f3d0',
     labelText: 'ЗЕЛ 100',
-    size: 'large'
+    size: 'large',
+    profile: {
+      varietyRu: 'Зелёный с мятой и жасмином',
+      ingredients: 'Зелёный чай, цветки жасмина, мята перечная',
+      brewColor: '#4d7c0f',
+      flavorRu: 'цветочный жасмин и освежающий холодок мяты',
+      effects: { thirst: 42, energy: 8, soothePanic: 42 },
+      tasteMessages: ['Тонкий аромат жасмина и свежая мятная прохлада в каждом глотке!']
+    }
   }),
   packTea({
     id: 'sup_tea_green_kiwi_pyr',
@@ -605,7 +762,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#65a30d',
     labelAccentColor: '#fb7185',
     labelText: 'КИВИ',
-    size: 'medium'
+    size: 'medium',
+    profile: {
+      varietyRu: 'Зелёный с клубникой и киви',
+      ingredients: 'Зелёный крупнолистовой чай, кусочки клубники и киви',
+      brewColor: '#84cc16',
+      flavorRu: 'лёгкий зелёный чай с клубникой и киви',
+      effects: { thirst: 42, energy: 9, soothePanic: 36 },
+      tasteMessages: ['Свежий кисло-сладкий букет киви и спелой клубники на зелёном листе!']
+    }
   }),
   dryTea({
     id: 'sup_tea_milk_oolong_100',
@@ -689,7 +854,17 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelText: 'ШУ ПУЭР',
     capColor: '#d97706',
     size: 'medium',
-    finish: 'foil'
+    finish: 'foil',
+    profile: {
+      varietyRu: 'Шу Пуэр выдержанный',
+      ingredients: 'Прессованный постферментированный чай Шу Пуэр (Юньнань)',
+      brewColor: '#3b1d0c',
+      flavorRu: 'глубокий древесно-ореховый с нотой чернослива',
+      effects: { thirst: 30, energy: 30, sleepiness: -24, soothePanic: 35 },
+      tasteMessages: ['Нефтяной густой Шу Пуэр с нотами коры, грецкого ореха и чернослива!', 'Мощный ровный чайный тонус без нервозности.'],
+      innerLabelColor: '#ca8a04',
+      innerLabelText: 'ШУ'
+    }
   }),
   packTea({
     id: 'sup_tea_sheng_puerh_mini_8',
@@ -704,7 +879,17 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelAccentColor: '#facc15',
     labelText: 'ШЭН',
     size: 'small',
-    finish: 'kraft'
+    finish: 'kraft',
+    profile: {
+      varietyRu: 'Шэн Пуэр горный',
+      ingredients: 'Прессованный зелёный чай Шэн Пуэр (Юньнань)',
+      brewColor: '#854d0e',
+      flavorRu: 'сухофрукты, курага и свежая горная терпкость',
+      effects: { thirst: 36, energy: 24, sleepiness: -18, soothePanic: 38 },
+      tasteMessages: ['Яркий золотистый Шэн Пуэр с оттенками кураги и луговых трав!'],
+      innerLabelColor: '#65a30d',
+      innerLabelText: 'ШЭН'
+    }
   }),
   dryTea({
     id: 'sup_tea_matcha_uji_tin_30',
@@ -725,17 +910,29 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
   }),
   packTea({
     id: 'sup_tea_matcha_latte_sticks',
-    itemId: 'tea_pack_flat_box',
-    innerId: 'tea_bag_single',
+    itemId: 'coffee_pack_stick_box',
+    innerId: 'coffee_stick_single',
     count: 10,
-    nameRu: 'Матча Латте на кокосовом молоке (10 порций, 180г)',
+    nameRu: 'Матча Латте на кокосовом молоке (10 стиков, 180г)',
     price: 320,
-    description: 'Сбалансированный напиток из японского зелёного чая матча и нежного кокосового крема.',
-    effectText: '10 порций · Сливочный',
+    description: 'Сбалансированный напиток из японского зелёного чая матча и нежного кокосового крема в растворимых стиках.',
+    effectText: '10 стиков · Сливочный',
     labelColor: '#4d7c0f',
     labelAccentColor: '#fef9c3',
-    labelText: 'LATTE',
-    size: 'medium'
+    labelText: 'MATCHA',
+    size: 'medium',
+    profile: {
+      varietyRu: 'Матча Латте на кокосовом молоке',
+      ingredients: 'Японский чай матча, сухое кокосовое молоко, тростниковый сахар',
+      brewColor: '#84cc16',
+      flavorRu: 'бархатистая изумрудная матча со сливочным кокосом',
+      effects: { thirst: 30, hunger: 8, energy: 22, sleepiness: -15, soothePanic: 35 },
+      tasteMessages: ['Шелковистый изумрудный матча-латте со сладким кокосовым кремом!', 'Мягкий японский тонус без кофейной резкости.'],
+      innerLabelColor: '#4d7c0f',
+      innerLabelPaperColor: '#ecfccb',
+      innerLabelText: 'МАТЧА',
+      culinaryEquivalentId: 'tea'
+    }
   }),
 
   // === ЧАЙ: ТРАВЯНЫЕ, ФРУКТОВЫЕ, РОЙБУШ, КАРКАДЕ (8) ===
@@ -767,7 +964,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#ca8a04',
     labelAccentColor: '#fef9c3',
     labelText: 'РОМАШК',
-    size: 'small'
+    size: 'small',
+    profile: {
+      varietyRu: 'Ромашка и липовый цвет',
+      ingredients: 'Цветки аптечной ромашки, липовый цвет (без кофеина)',
+      brewColor: '#eab308',
+      flavorRu: 'медовая липа и нежная ромашка',
+      effects: { thirst: 38, health: 6, energy: 0, sleepiness: 12, soothePanic: 55 },
+      tasteMessages: ['Нежный золотистый отвар ромашки и медовой липы мягко успокаивает.', 'Приятное вечернее тепло без капли кофеина.']
+    }
   }),
   dryTea({
     id: 'sup_tea_mint_thyme_50',
@@ -832,7 +1037,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#ea580c',
     labelAccentColor: '#fef08a',
     labelText: 'ОБЛЕП',
-    size: 'medium'
+    size: 'medium',
+    profile: {
+      varietyRu: 'Облепиха, апельсин и имбирь',
+      ingredients: 'Ягоды облепихи, корка апельсина, корень имбиря, лемонграсс',
+      brewColor: '#ea580c',
+      flavorRu: 'яркая кислая облепиха с теплом имбиря',
+      effects: { thirst: 40, health: 12, energy: 6, soothePanic: 40 },
+      tasteMessages: ['Яркий витаминный взрыв облепихи и апельсина с согревающим имбирём!']
+    }
   }),
   packTea({
     id: 'sup_tea_wild_berries_25',
@@ -846,7 +1059,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#881337',
     labelAccentColor: '#fda4af',
     labelText: 'ЯГОДЫ',
-    size: 'small'
+    size: 'small',
+    profile: {
+      varietyRu: 'Лесные ягоды и гибискус',
+      ingredients: 'Гибискус, плоды шиповника, ежевика, малина, смородина (без кофеина)',
+      brewColor: '#be123c',
+      flavorRu: 'насыщенный рубиновый ягодный с кислинкой',
+      effects: { thirst: 42, health: 7, energy: 0, soothePanic: 38 },
+      tasteMessages: ['Сочный рубиновый морс-чай из лесных ягод и каркаде!', 'Освежающая ягодная кислинка без кофеина.']
+    }
   }),
   packTea({
     id: 'sup_tea_assorted_60',
@@ -855,13 +1076,87 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     count: 60,
     nameRu: 'Подарочное чайное ассорти 6 вкусов (коробка 60 пак., 110г)',
     price: 395,
-    description: 'Праздничная коробка с отборными чёрными, зелёными и фруктовыми сортами чая.',
+    description: 'Праздничная коробка с отборными чёрными, зелёными и фруктовыми сортами чая (по 10 пакетиков каждого вкуса).',
     effectText: '60 пак. · 6 вкусов · Подарок',
     labelColor: '#4c1d95',
     labelAccentColor: '#fbbf24',
     labelText: 'АССОРТИ',
     size: 'large',
-    finish: 'foil'
+    finish: 'foil',
+    assortment: [
+      {
+        count: 10,
+        profile: {
+          varietyRu: 'Цейлонский классический',
+          ingredients: 'Чёрный цейлонский байховый чай',
+          brewColor: '#b45309',
+          flavorRu: 'классический крепкий чёрный чай',
+          effects: { thirst: 35, energy: 14, sleepiness: -8, soothePanic: 30 },
+          tasteMessages: ['Крепкий классический цейлонский чай из подарочного ассорти.'],
+          innerLabelColor: '#991b1b'
+        }
+      },
+      {
+        count: 10,
+        profile: {
+          varietyRu: 'Эрл Грей с бергамотом',
+          ingredients: 'Чёрный чай, натуральное масло бергамота',
+          brewColor: '#92400e',
+          flavorRu: 'чёрный чай с бергамотом',
+          effects: { thirst: 35, energy: 14, sleepiness: -10, soothePanic: 32 },
+          tasteMessages: ['Ароматный Эрл Грей с цитрусовой нотой бергамота!'],
+          innerLabelColor: '#1e3a8a'
+        }
+      },
+      {
+        count: 10,
+        profile: {
+          varietyRu: 'Зелёный жасмин',
+          ingredients: 'Зелёный чай, цветки жасмина',
+          brewColor: '#65a30d',
+          flavorRu: 'нежный цветочный жасмин',
+          effects: { thirst: 40, energy: 8, soothePanic: 40 },
+          tasteMessages: ['Лёгкий зелёный чай с душистым ароматом жасмина.'],
+          innerLabelColor: '#047857'
+        }
+      },
+      {
+        count: 10,
+        profile: {
+          varietyRu: 'Зелёный с мятой',
+          ingredients: 'Зелёный чай, лист мяты перечной',
+          brewColor: '#4d7c0f',
+          flavorRu: 'освежающая мята',
+          effects: { thirst: 42, energy: 6, soothePanic: 44 },
+          tasteMessages: ['Прохладный мятный зелёный чай отлично освежает.'],
+          innerLabelColor: '#15803d'
+        }
+      },
+      {
+        count: 10,
+        profile: {
+          varietyRu: 'Ромашка и мёд',
+          ingredients: 'Цветки ромашки, аромат мёда (без кофеина)',
+          brewColor: '#eab308',
+          flavorRu: 'успокаивающая ромашка',
+          effects: { thirst: 38, health: 6, energy: 0, sleepiness: 10, soothePanic: 52 },
+          tasteMessages: ['Тёплый успокаивающий отвар ромашки с медовыми нотами.'],
+          innerLabelColor: '#ca8a04'
+        }
+      },
+      {
+        count: 10,
+        profile: {
+          varietyRu: 'Лесные ягоды',
+          ingredients: 'Гибискус, шиповник, лесные ягоды (без кофеина)',
+          brewColor: '#be123c',
+          flavorRu: 'яркие лесные ягоды',
+          effects: { thirst: 42, health: 6, energy: 0, soothePanic: 36 },
+          tasteMessages: ['Рубиновый ягодный настой с приятной кислинкой!'],
+          innerLabelColor: '#9f1239'
+        }
+      }
+    ]
   }),
 
   // === ХОЛОДНЫЙ ЧАЙ ГОТОВЫЙ (4) ===
@@ -1383,7 +1678,16 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#1e3a5f',
     labelAccentColor: '#fb923c',
     labelText: 'DRIP 6',
-    size: 'small'
+    size: 'small',
+    profile: {
+      varietyRu: 'Эфиопия Цитрус (дрип)',
+      ingredients: '100% молотая спешелти-арабика (Эфиопия Иргачефф)',
+      brewColor: '#5c2d16',
+      flavorRu: 'яркий бергамот, персик и цитрусовая кислинка',
+      effects: { thirst: 18, energy: 38, sleepiness: -34, soothePanic: 22 },
+      tasteMessages: ['Чистый ароматный фильтр-кофе из Эфиопии с нотами бергамота и персика!'],
+      innerLabelText: 'ETHIOP'
+    }
   }),
   packCoffee({
     id: 'sup_coffee_drip_brazil_10',
@@ -1397,7 +1701,16 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#3f2210',
     labelAccentColor: '#facc15',
     labelText: 'DRIP 10',
-    size: 'medium'
+    size: 'medium',
+    profile: {
+      varietyRu: 'Бразилия Шоколад (дрип)',
+      ingredients: '100% молотая арабика (Бразилия Сантос)',
+      brewColor: '#451a03',
+      flavorRu: 'бархатный тёмный шоколад и жареный фундук',
+      effects: { thirst: 16, energy: 36, sleepiness: -32, soothePanic: 24 },
+      tasteMessages: ['Плотный сладковатый фильтр-кофе с оттенками шоколада и жареного ореха!'],
+      innerLabelText: 'BRAZIL'
+    }
   }),
   packCoffee({
     id: 'sup_coffee_drip_mix_8',
@@ -1406,12 +1719,66 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     count: 8,
     nameRu: 'Дрип-кофе «Ассорти обжарщика» (8 дрипов, 80г)',
     price: 360,
-    description: 'Дегустационный набор из 4 стран: Эфиопия, Колумбия, Бразилия и Гватемала.',
+    description: 'Дегустационный набор из 4 стран: Эфиопия, Колумбия, Бразилия и Гватемала (по 2 дрипа).',
     effectText: '8 дрипов · Ассорти стран',
     labelColor: '#1c1917',
     labelAccentColor: '#a3e635',
     labelText: 'MIX 8',
-    size: 'medium'
+    size: 'medium',
+    assortment: [
+      {
+        count: 2,
+        profile: {
+          varietyRu: 'Эфиопия Иргачефф (дрип)',
+          ingredients: '100% молотая арабика (Эфиопия)',
+          brewColor: '#6b3416',
+          flavorRu: 'бергамот, жасмин и персик',
+          effects: { thirst: 18, energy: 38, sleepiness: -34, soothePanic: 22 },
+          tasteMessages: ['Цветочная эфиопская арабика с яркой цитрусовой кислинкой!'],
+          innerLabelColor: '#0284c7',
+          innerLabelText: 'ETH'
+        }
+      },
+      {
+        count: 2,
+        profile: {
+          varietyRu: 'Колумбия Супремо (дрип)',
+          ingredients: '100% молотая арабика (Колумбия)',
+          brewColor: '#4b2c15',
+          flavorRu: 'красное яблоко, мёд и карамель',
+          effects: { thirst: 17, energy: 37, sleepiness: -33, soothePanic: 22 },
+          tasteMessages: ['Сбалансированный колумбийский кофе с медовой сладостью.'],
+          innerLabelColor: '#b45309',
+          innerLabelText: 'COL'
+        }
+      },
+      {
+        count: 2,
+        profile: {
+          varietyRu: 'Бразилия Сантос (дрип)',
+          ingredients: '100% молотая арабика (Бразилия)',
+          brewColor: '#451a03',
+          flavorRu: 'орех, какао и молочный шоколад',
+          effects: { thirst: 16, energy: 36, sleepiness: -32, soothePanic: 24 },
+          tasteMessages: ['Бархатный бразильский дрип с нотами какао и ореха!'],
+          innerLabelColor: '#14532d',
+          innerLabelText: 'BRA'
+        }
+      },
+      {
+        count: 2,
+        profile: {
+          varietyRu: 'Гватемала Антигуа (дрип)',
+          ingredients: '100% молотая арабика (Гватемала)',
+          brewColor: '#3b1d0c',
+          flavorRu: 'тёмный шоколад, дымная пряность',
+          effects: { thirst: 16, energy: 40, sleepiness: -36, soothePanic: 20 },
+          tasteMessages: ['Насыщенная вулканическая Гватемала с оттенком тёмного шоколада!'],
+          innerLabelColor: '#78350f',
+          innerLabelText: 'GTM'
+        }
+      }
+    ]
   }),
   packCoffee({
     id: 'sup_coffee_caps_intenso_10',
@@ -1425,7 +1792,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#18181b',
     labelAccentColor: '#dc2626',
     labelText: 'INT 9',
-    size: 'small'
+    size: 'small',
+    profile: {
+      varietyRu: 'Эспрессо Интенсо 9',
+      ingredients: 'Молотая арабика и робуста тёмной обжарки',
+      brewColor: '#292524',
+      flavorRu: 'плотный пряный эспрессо (крепость 9)',
+      effects: { thirst: 10, energy: 44, sleepiness: -40, soothePanic: 18 },
+      tasteMessages: ['Плотный пряный эспрессо Интенсо с густой бархатной крема!']
+    }
   }),
   packCoffee({
     id: 'sup_coffee_caps_lungo_10',
@@ -1439,7 +1814,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#1e3a8a',
     labelAccentColor: '#38bdf8',
     labelText: 'LUN 5',
-    size: 'small'
+    size: 'small',
+    profile: {
+      varietyRu: 'Лунго Деликат 5',
+      ingredients: '100% молотая арабика мягкой обжарки',
+      brewColor: '#5c3317',
+      flavorRu: 'мягкий цветочный лунго (крепость 5)',
+      effects: { thirst: 20, energy: 28, sleepiness: -24, soothePanic: 24 },
+      tasteMessages: ['Деликатный цветочный лунго с мягкой сладостью арабики.']
+    }
   }),
   packCoffee({
     id: 'sup_coffee_caps_ristretto_10',
@@ -1453,7 +1836,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#09090b',
     labelAccentColor: '#f59e0b',
     labelText: 'RST 11',
-    size: 'small'
+    size: 'small',
+    profile: {
+      varietyRu: 'Ристретто 11',
+      ingredients: 'Молотая арабика и индийская робуста ультратёмной обжарки',
+      brewColor: '#1c1917',
+      flavorRu: 'ультракрепкий горький шоколад и перец (11)',
+      effects: { thirst: 8, energy: 50, sleepiness: -46, soothePanic: 12 },
+      tasteMessages: ['Убойный глоток Ристретто 11 — мгновенно включает голову!']
+    }
   }),
   packCoffee({
     id: 'sup_coffee_caps_caramel_10',
@@ -1467,7 +1858,15 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#78350f',
     labelAccentColor: '#fde68a',
     labelText: 'CRML',
-    size: 'small'
+    size: 'small',
+    profile: {
+      varietyRu: 'Карамель и Ваниль',
+      ingredients: 'Молотая арабика, натуральные экстракты карамели и ванили',
+      brewColor: '#6b4226',
+      flavorRu: 'сладкая сливочная карамель и ваниль',
+      effects: { thirst: 16, energy: 26, sleepiness: -22, soothePanic: 30 },
+      tasteMessages: ['Десертный аромат тёплой карамели и мадагаскарской ванили!']
+    }
   }),
   packCoffee({
     id: 'sup_coffee_stick_3in1_20',
@@ -1481,7 +1880,16 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#991b1b',
     labelAccentColor: '#fef08a',
     labelText: '3в1 ×20',
-    size: 'large'
+    size: 'large',
+    profile: {
+      varietyRu: 'Кофе 3 в 1 Классический',
+      ingredients: 'Растворимый кофе, сухие сливки, сахар',
+      brewColor: '#a16207',
+      flavorRu: 'сладкий сливочный кофе',
+      effects: { thirst: 20, hunger: 6, energy: 26, sleepiness: -22, soothePanic: 24 },
+      tasteMessages: ['Знакомый сладкий сливочный вкус кофе «3 в 1»!'],
+      innerLabelText: '3в1'
+    }
   }),
   packCoffee({
     id: 'sup_coffee_stick_strong_10',
@@ -1495,7 +1903,16 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#1c1917',
     labelAccentColor: '#ef4444',
     labelText: 'STRONG',
-    size: 'medium'
+    size: 'medium',
+    profile: {
+      varietyRu: 'Кофе 3 в 1 Крепкий',
+      ingredients: 'Двойная порция растворимого кофе, сухие сливки, сахар',
+      brewColor: '#4e2a12',
+      flavorRu: 'крепкий сладковатый кофе со сливками',
+      effects: { thirst: 16, hunger: 5, energy: 38, sleepiness: -34, soothePanic: 18 },
+      tasteMessages: ['Крепкий бодрящий «3 в 1» — быстро ставит на ноги!'],
+      innerLabelText: 'STRG'
+    }
   }),
   {
     id: 'sup_coffee_stick_latte_1',
@@ -1505,7 +1922,27 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     description: 'Порционный фольгированный стик на одну кружку в дорогу или на работу.',
     category: 'food',
     effectText: '18г · 1 порция',
-    labelColor: '#b45309'
+    labelColor: '#b45309',
+    attributes: buildPortionAttrs(
+      {
+        varietyRu: 'Сливочный латте',
+        ingredients: 'Растворимый кофе, сухое цельное молоко, сливки, сахар',
+        brewColor: '#b47b44',
+        flavorRu: 'нежный молочный латте',
+        effects: { thirst: 24, hunger: 7, energy: 22, sleepiness: -18, soothePanic: 28 },
+        tasteMessages: ['Нежный сладкий сливочный латте прямо из дорожного стика!'],
+        innerLabelColor: '#b45309',
+        innerLabelText: 'LATTE'
+      },
+      {
+        labelColor: '#b45309',
+        labelAccentColor: '#fef3c7',
+        labelPaperColor: '#fffbeb',
+        labelText: 'LATTE',
+        preparationMethod: 'Растворение в горячей воде (85–95°C)',
+        culinaryEquivalentId: 'coffee'
+      }
+    )
   },
   packCoffee({
     id: 'sup_coffee_capp_caramel_10',
@@ -1519,7 +1956,16 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#c2410c',
     labelAccentColor: '#fef3c7',
     labelText: 'CAPP',
-    size: 'medium'
+    size: 'medium',
+    profile: {
+      varietyRu: 'Капучино с карамельной пенкой',
+      ingredients: 'Растворимый кофе, вспенивающееся сухое молоко, карамельный сахар',
+      brewColor: '#92400e',
+      flavorRu: 'пышная молочная пенка и сладкая карамель',
+      effects: { thirst: 22, hunger: 8, energy: 25, sleepiness: -20, soothePanic: 30 },
+      tasteMessages: ['Воздушная пенка и сладкий вкус солёной карамели!'],
+      innerLabelText: 'CAPP'
+    }
   }),
   packCoffee({
     id: 'sup_coffee_capp_choco_12',
@@ -1533,7 +1979,16 @@ export const TEA_COFFEE_SUPERMARKET_ITEMS: TeaCoffeeShopEntry[] = [
     labelColor: '#451a03',
     labelAccentColor: '#fbbf24',
     labelText: 'CHOC',
-    size: 'medium'
+    size: 'medium',
+    profile: {
+      varietyRu: 'Капучино с тёмным шоколадом',
+      ingredients: 'Растворимый кофе, сухое молоко, какао-порошок, тёмный шоколад',
+      brewColor: '#4b2c15',
+      flavorRu: 'густой молочный капучино и тёмное какао',
+      effects: { thirst: 22, hunger: 10, energy: 28, sleepiness: -22, soothePanic: 32 },
+      tasteMessages: ['Бархатный шоколадный капучино с тёплой горчинкой какао!'],
+      innerLabelText: 'CHOC'
+    }
   }),
 
   // === ХОЛОДНЫЙ КОФЕ ГОТОВЫЙ (4) ===
