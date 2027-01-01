@@ -158,16 +158,8 @@ export function getBiomeSampleAt(x: number, y: number): BiomeSample {
   // Modulate moisture with organic continuous noise (+/- 0.11) so boundaries are naturally irregular
   const moisture = Math.max(0.05, Math.min(1.0, baseMoisture + noise * 0.11));
 
-  // 3. Salt Lake Basin Detection (y: 7000..12000, x: 13000..42000)
+  // 3. Salt Lake Basin removed — natural steppe/meadow terrain continues seamlessly
   let saltWeight = 0;
-  if (x >= 12000 && x <= 43000 && y >= 6800 && y <= 12200) {
-    const dx = (x - 27500) / 14500;
-    const dy = (y - 8500) / 2500;
-    const distSq = dx * dx + dy * dy;
-    if (distSq < 1.0) {
-      saltWeight = Math.min(1.0, (1.0 - Math.sqrt(distSq)) * 1.8);
-    }
-  }
 
   // 4. Calculate Ecological Biome Weights from Continuous Moisture
   let forestWeight = 0;

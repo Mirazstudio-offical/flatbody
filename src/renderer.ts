@@ -5923,15 +5923,47 @@ export class GameRenderer {
     const paths = world.pedestrianPaths;
     if (!paths || paths.length === 0) return;
 
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    const ww = getEffectiveWeatherWeights(world);
+    const isWet = ww.soilMoisture > 0.24 && ww.iceFreezeProgress < 0.55 && ww.snowCover < 0.45;
+    const pHash = (n: number) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+      return s - Math.floor(s);
+    };
 
+    interface RenderPathEntry {
+      p: GameWorld['pedestrianPaths'][0];
+      wps: { x: number; y: number }[];
+      w: number;
+      isCemPath: boolean;
+      style: string;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+      fill: string | CanvasPattern;
+      tint: string;
+      curb: string;
+      verge: string;
+      centerTint: string;
+    }
+
+    const gravelPat = GameRenderer.getGravelPattern(ctx);
+    const dirtPat = isWet ? GameRenderer.getWetDirtPattern(ctx) : GameRenderer.getDirtPattern(ctx);
+    const asphaltPat = GameRenderer.getAsphaltPattern(ctx);
+
+    const visible: RenderPathEntry[] = [];
     for (let i = 0; i < paths.length; i++) {
       const p = paths[i];
       if (!p.visual || p.isCrosswalk || !p.waypoints || p.waypoints.length < 2) continue;
       const wps = p.waypoints;
-      const w = p.width || 18;
+      const rawW = p.width || 18;
+      const isCemPath = Boolean(p.id && (p.id.startsWith('ped_cem_') || p.id.startsWith('old_cem_')));
+      const style = p.style || 'dirt';
+      // Realistic walkable path widths so trails and alleys do not look like skinny ribbons
+      const w = style === 'stone'
+        ? Math.max(rawW * 1.4, rawW + 12)
+        : (style === 'dirt' ? Math.max(rawW * 1.38, rawW + 8) : Math.max(rawW * 1.25, rawW + 6));
+
       let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity, pMaxY = -Infinity;
       for (let j = 0; j < wps.length; j++) {
         const pt = wps[j];
@@ -5940,60 +5972,343 @@ export class GameRenderer {
         if (pt.y < pMinY) pMinY = pt.y;
         if (pt.y > pMaxY) pMaxY = pt.y;
       }
-      if (pMaxX + w < minX || pMinX - w > maxX || pMaxY + w < minY || pMinY - w > maxY) continue;
+      const pad = w + 24;
+      if (pMaxX + pad < minX || pMinX - pad > maxX || pMaxY + pad < minY || pMinY - pad > maxY) continue;
 
-      const isCemPath = Boolean(p.id && p.id.startsWith('ped_cem_'));
-      let fill = '#6b7280';
-      let curb = '#94a3b8';
-      if (p.style === 'stone') {
-        fill = isCemPath ? '#6c665d' : '#78716c';
-        curb = isCemPath ? '#464a35' : '#a8a29e';
-      } else if (p.style === 'dirt') {
-        fill = isCemPath ? '#5d4d3a' : '#6b5540';
-        curb = isCemPath ? '#3c4527' : '#4f3f30';
-      } else if (p.style === 'cycleway') {
-        fill = '#5f3b3b';
-        curb = '#94a3b8';
-      } else if (p.style === 'asphalt') {
-        fill = '#3f4754';
-        curb = '#64748b';
+      let fill: string | CanvasPattern = dirtPat;
+      let tint = isWet ? 'rgba(42, 32, 22, 0.24)' : 'rgba(116, 94, 68, 0.22)';
+      let curb = isCemPath ? '#3a4227' : '#4a3d2f';
+      let verge = isCemPath ? 'rgba(28, 36, 16, 0.38)' : 'rgba(28, 34, 18, 0.28)';
+      let centerTint = isWet ? 'rgba(72, 56, 40, 0.16)' : 'rgba(148, 124, 92, 0.20)';
+
+      if (style === 'stone') {
+        fill = gravelPat;
+        tint = isCemPath ? 'rgba(108, 102, 90, 0.42)' : 'rgba(126, 120, 112, 0.40)';
+        curb = isCemPath ? '#4a473f' : '#64625c';
+        verge = isCemPath ? 'rgba(24, 32, 16, 0.42)' : 'rgba(28, 32, 22, 0.34)';
+        centerTint = 'rgba(176, 170, 156, 0.18)';
+      } else if (style === 'cycleway') {
+        fill = asphaltPat;
+        tint = 'rgba(108, 56, 52, 0.48)';
+        curb = '#7d8590';
+        verge = 'rgba(20, 24, 28, 0.30)';
+        centerTint = 'rgba(190, 128, 120, 0.14)';
+      } else if (style === 'asphalt') {
+        fill = asphaltPat;
+        tint = 'rgba(44, 50, 58, 0.26)';
+        curb = '#5f6875';
+        verge = 'rgba(20, 24, 28, 0.30)';
+        centerTint = 'rgba(120, 126, 134, 0.16)';
       }
 
+      visible.push({
+        p, wps, w, isCemPath, style,
+        minX: pMinX, maxX: pMaxX, minY: pMinY, maxY: pMaxY,
+        fill, tint, curb, verge, centerTint
+      });
+    }
+
+    if (visible.length === 0) return;
+
+    // Detect path-to-path intersections (shared waypoints, T-junctions & segment crossings) for seamless flared aprons
+    interface PathJunction { x: number; y: number; r: number; style: string; fill: string | CanvasPattern; tint: string; curb: string; verge: string; centerTint: string; }
+    const junctions: PathJunction[] = [];
+    const addJunction = (x: number, y: number, r: number, ref: RenderPathEntry) => {
+      for (let k = 0; k < junctions.length; k++) {
+        const j = junctions[k];
+        if (Math.hypot(j.x - x, j.y - y) < Math.max(j.r, r) * 0.72) {
+          if (r > j.r) {
+            j.r = r;
+            j.x = (j.x + x) * 0.5;
+            j.y = (j.y + y) * 0.5;
+          }
+          if (ref.style === 'stone' || (ref.style === 'asphalt' && j.style === 'dirt')) {
+            j.style = ref.style;
+            j.fill = ref.fill;
+            j.tint = ref.tint;
+            j.curb = ref.curb;
+            j.verge = ref.verge;
+            j.centerTint = ref.centerTint;
+          }
+          return;
+        }
+      }
+      junctions.push({
+        x, y, r,
+        style: ref.style,
+        fill: ref.fill,
+        tint: ref.tint,
+        curb: ref.curb,
+        verge: ref.verge,
+        centerTint: ref.centerTint
+      });
+    };
+
+    const segIntersect = (
+      ax: number, ay: number, bx: number, by: number,
+      cx: number, cy: number, dx: number, dy: number
+    ): { x: number; y: number } | null => {
+      const rX = bx - ax, rY = by - ay;
+      const sX = dx - cx, sY = dy - cy;
+      const denom = rX * sY - rY * sX;
+      if (Math.abs(denom) < 1e-4) return null;
+      const t = ((cx - ax) * sY - (cy - ay) * sX) / denom;
+      const u = ((cx - ax) * rY - (cy - ay) * rX) / denom;
+      if (t >= -0.02 && t <= 1.02 && u >= -0.02 && u <= 1.02) {
+        return { x: ax + t * rX, y: ay + t * rY };
+      }
+      return null;
+    };
+
+    for (let i = 0; i < visible.length; i++) {
+      const a = visible[i];
+      for (let j = i + 1; j < visible.length; j++) {
+        const b = visible[j];
+        const reach = Math.max(a.w, b.w) + 14;
+        if (a.maxX + reach < b.minX || b.maxX + reach < a.minX || a.maxY + reach < b.minY || b.maxY + reach < a.minY) continue;
+        const apronR = Math.max(a.w, b.w) * 0.72 + 5;
+        const ref = a.style === 'stone' || a.w >= b.w ? a : b;
+        for (let ai = 1; ai < a.wps.length; ai++) {
+          const p0 = a.wps[ai - 1], p1 = a.wps[ai];
+          for (let bi = 1; bi < b.wps.length; bi++) {
+            const q0 = b.wps[bi - 1], q1 = b.wps[bi];
+            const hit = segIntersect(p0.x, p0.y, p1.x, p1.y, q0.x, q0.y, q1.x, q1.y);
+            if (hit) {
+              addJunction(hit.x, hit.y, apronR, ref);
+              continue;
+            }
+            // Endpoint-to-segment snap for near T-junctions
+            const checkTip = (tx: number, ty: number, s0: { x: number; y: number }, s1: { x: number; y: number }) => {
+              const vx = s1.x - s0.x, vy = s1.y - s0.y;
+              const len2 = vx * vx + vy * vy;
+              if (len2 < 1) return;
+              const t = Math.max(0, Math.min(1, ((tx - s0.x) * vx + (ty - s0.y) * vy) / len2));
+              const px = s0.x + t * vx, py = s0.y + t * vy;
+              if (Math.hypot(tx - px, ty - py) <= reach * 0.65) {
+                addJunction((tx + px) * 0.5, (ty + py) * 0.5, apronR, ref);
+              }
+            };
+            if (ai === 1) checkTip(p0.x, p0.y, q0, q1);
+            if (ai === a.wps.length - 1) checkTip(p1.x, p1.y, q0, q1);
+            if (bi === 1) checkTip(q0.x, q0.y, p0, p1);
+            if (bi === b.wps.length - 1) checkTip(q1.x, q1.y, p0, p1);
+          }
+        }
+      }
+    }
+
+    // Also flare path endpoints where they join cemetery asphalt driveways
+    const driveways = world.driveways;
+    if (driveways && driveways.length > 0) {
+      for (let i = 0; i < visible.length; i++) {
+        const a = visible[i];
+        if (!a.isCemPath) continue;
+        const tips = [a.wps[0], a.wps[a.wps.length - 1]];
+        for (const tip of tips) {
+          for (let d = 0; d < driveways.length; d++) {
+            const dw = driveways[d];
+            if (!dw.id || !dw.id.startsWith('dw_cem_')) continue;
+            const cx = Math.max(dw.x, Math.min(dw.x + dw.width, tip.x));
+            const cy = Math.max(dw.y, Math.min(dw.y + dw.height, tip.y));
+            if (Math.hypot(tip.x - cx, tip.y - cy) <= a.w * 0.85 + 8) {
+              addJunction(cx, cy, a.w * 0.78 + 6, a);
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    const tracePath = (wps: { x: number; y: number }[]) => {
       ctx.beginPath();
       ctx.moveTo(wps[0].x, wps[0].y);
-      for (let j = 1; j < wps.length; j++) {
-        ctx.lineTo(wps[j].x, wps[j].y);
+      if (wps.length === 2) {
+        ctx.lineTo(wps[1].x, wps[1].y);
+        return;
       }
-
-      if (isCemPath) {
-        // Soft mossy blend into surrounding cemetery turf
-        ctx.strokeStyle = 'rgba(36, 46, 22, 0.38)';
-        ctx.lineWidth = w + 7;
-        ctx.stroke();
-
-        ctx.strokeStyle = curb;
-        ctx.lineWidth = w + 2.5;
-        ctx.stroke();
-
-        ctx.strokeStyle = fill;
-        ctx.lineWidth = w;
-        ctx.stroke();
-
-        // Subtle worn footpath center
-        ctx.strokeStyle = p.style === 'stone' ? 'rgba(156, 150, 138, 0.20)' : 'rgba(128, 108, 82, 0.22)';
-        ctx.lineWidth = Math.max(4, w * 0.44);
-        ctx.stroke();
-      } else {
-        // Subtle outer curb edge
-        ctx.strokeStyle = curb;
-        ctx.lineWidth = w + 3;
-        ctx.stroke();
-
-        // Main walkway surface
-        ctx.strokeStyle = fill;
-        ctx.lineWidth = w;
-        ctx.stroke();
+      // Subtle curve rounding at polyline bends so trails flow organically instead of sharp kinks
+      for (let j = 1; j < wps.length - 1; j++) {
+        const prev = wps[j - 1];
+        const curr = wps[j];
+        const next = wps[j + 1];
+        const d1 = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+        const d2 = Math.hypot(next.x - curr.x, next.y - curr.y);
+        const trim = Math.min(18, d1 * 0.28, d2 * 0.28);
+        if (trim > 2) {
+          const sx = curr.x - ((curr.x - prev.x) / d1) * trim;
+          const sy = curr.y - ((curr.y - prev.y) / d1) * trim;
+          const ex = curr.x + ((next.x - curr.x) / d2) * trim;
+          const ey = curr.y + ((next.y - curr.y) / d2) * trim;
+          ctx.lineTo(sx, sy);
+          ctx.quadraticCurveTo(curr.x, curr.y, ex, ey);
+        } else {
+          ctx.lineTo(curr.x, curr.y);
+        }
       }
+      ctx.lineTo(wps[wps.length - 1].x, wps[wps.length - 1].y);
+    };
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // PASS 1: Outer soft turf verge & recessed shadow (unified across all crossings)
+    for (let i = 0; i < visible.length; i++) {
+      const e = visible[i];
+      ctx.strokeStyle = e.verge;
+      ctx.lineWidth = e.w + (e.style === 'dirt' ? 12 : 10);
+      tracePath(e.wps);
+      ctx.stroke();
+    }
+    for (let k = 0; k < junctions.length; k++) {
+      const j = junctions[k];
+      ctx.fillStyle = j.verge;
+      ctx.beginPath();
+      safeArc(ctx, j.x, j.y, j.r + 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // PASS 2: Outer curb / beveled stone edging / compacted soil shoulder
+    for (let i = 0; i < visible.length; i++) {
+      const e = visible[i];
+      ctx.strokeStyle = e.curb;
+      ctx.lineWidth = e.w + (e.style === 'stone' ? 5 : 4);
+      tracePath(e.wps);
+      ctx.stroke();
+    }
+    for (let k = 0; k < junctions.length; k++) {
+      const j = junctions[k];
+      ctx.fillStyle = j.curb;
+      ctx.beginPath();
+      safeArc(ctx, j.x, j.y, j.r + 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // PASS 3: Unified textured main surface (zero crossing seams!)
+    for (let i = 0; i < visible.length; i++) {
+      const e = visible[i];
+      ctx.strokeStyle = e.fill;
+      ctx.lineWidth = e.w;
+      tracePath(e.wps);
+      ctx.stroke();
+      ctx.strokeStyle = e.tint;
+      ctx.lineWidth = e.w;
+      tracePath(e.wps);
+      ctx.stroke();
+    }
+    for (let k = 0; k < junctions.length; k++) {
+      const j = junctions[k];
+      ctx.fillStyle = j.fill;
+      ctx.beginPath();
+      safeArc(ctx, j.x, j.y, j.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = j.tint;
+      ctx.beginPath();
+      safeArc(ctx, j.x, j.y, j.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // PASS 4: Subtle worn center walking track & micro-detail (flagstone seams / pebbles / frayed grass edges)
+    for (let i = 0; i < visible.length; i++) {
+      const e = visible[i];
+      ctx.strokeStyle = e.centerTint;
+      ctx.lineWidth = Math.max(4, e.w * 0.46);
+      tracePath(e.wps);
+      ctx.stroke();
+
+      // Segment-aligned realistic detail (clipped to visible chunk)
+      for (let j = 1; j < e.wps.length; j++) {
+        const a = e.wps[j - 1];
+        const b = e.wps[j];
+        if (Math.max(a.x, b.x) + e.w < minX || Math.min(a.x, b.x) - e.w > maxX || Math.max(a.y, b.y) + e.w < minY || Math.min(a.y, b.y) - e.w > maxY) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 10) continue;
+        const ux = dx / len, uy = dy / len;
+        const nx = -uy, ny = ux;
+
+        if (e.style === 'stone') {
+          // Subtle bevelled stone slab joints & occasional warm flagstone tone variation
+          const slabStep = 14;
+          const count = Math.floor(len / slabStep);
+          const halfW = e.w * 0.46;
+          for (let s = 1; s < count; s++) {
+            const dist = s * slabStep;
+            const cx = a.x + ux * dist;
+            const cy = a.y + uy * dist;
+            if (cx + e.w < minX || cx - e.w > maxX || cy + e.w < minY || cy - e.w > maxY) continue;
+            const seed = i * 97 + j * 31 + s * 13.7;
+            const h1 = pHash(seed);
+            const h2 = pHash(seed + 19.3);
+            ctx.strokeStyle = h1 > 0.5 ? 'rgba(34, 32, 28, 0.28)' : 'rgba(42, 39, 34, 0.20)';
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.moveTo(cx - nx * halfW, cy - ny * halfW);
+            ctx.lineTo(cx + nx * halfW, cy + ny * halfW);
+            ctx.stroke();
+
+            // Longitudinal staggered slab seam
+            const splitOff = (h2 - 0.5) * e.w * 0.42;
+            ctx.strokeStyle = 'rgba(36, 34, 30, 0.22)';
+            ctx.beginPath();
+            ctx.moveTo(cx + nx * splitOff, cy + ny * splitOff);
+            ctx.lineTo(cx + ux * slabStep * 0.96 + nx * splitOff, cy + uy * slabStep * 0.96 + ny * splitOff);
+            ctx.stroke();
+
+            // Subtle inner curb highlight edge
+            if (h1 > 0.35) {
+              ctx.fillStyle = 'rgba(205, 198, 184, 0.14)';
+              ctx.fillRect(cx + nx * (halfW - 1.5) - 1, cy + ny * (halfW - 1.5) - 1, 2.2, 2.2);
+            }
+          }
+        } else if (e.style === 'dirt') {
+          // Scattered pebbles and frayed grass blades invading the trail border
+          const step = 18;
+          const count = Math.floor(len / step);
+          const halfW = e.w * 0.5;
+          for (let s = 0; s <= count; s++) {
+            const dist = s * step;
+            const cx = a.x + ux * dist;
+            const cy = a.y + uy * dist;
+            if (cx + e.w < minX || cx - e.w > maxX || cy + e.w < minY || cy - e.w > maxY) continue;
+            const seed = i * 131 + j * 43 + s * 17.9;
+            const h1 = pHash(seed);
+            const h2 = pHash(seed + 11.3);
+            const h3 = pHash(seed + 29.7);
+
+            // Pebbles inside the compacted trail
+            const pOff = (h1 - 0.5) * e.w * 0.72;
+            ctx.fillStyle = h3 > 0.5 ? 'rgba(138, 126, 108, 0.32)' : 'rgba(54, 42, 30, 0.34)';
+            ctx.fillRect(cx + nx * pOff, cy + ny * pOff, 1.4 + h2 * 1.6, 1.2 + h1 * 1.4);
+
+            // Small frayed grass tufts along either shoulder to break up straight edges
+            if (h3 > 0.48) {
+              const side = h2 > 0.5 ? 1 : -1;
+              const edgeOff = side * (halfW + 0.5 - h1 * 3.5);
+              const gx = cx + nx * edgeOff;
+              const gy = cy + ny * edgeOff;
+              ctx.strokeStyle = h1 > 0.5 ? 'rgba(52, 70, 32, 0.58)' : 'rgba(78, 86, 40, 0.52)';
+              ctx.lineWidth = 1.0;
+              ctx.beginPath();
+              ctx.moveTo(gx, gy);
+              ctx.lineTo(gx - 2.0 + h2 * 1.6, gy - 3.6);
+              ctx.moveTo(gx, gy);
+              ctx.lineTo(gx + 1.8 - h1 * 1.4, gy - 3.1);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+    }
+
+    // Junction center stone/compacted sheen
+    for (let k = 0; k < junctions.length; k++) {
+      const j = junctions[k];
+      ctx.fillStyle = j.centerTint;
+      ctx.beginPath();
+      safeArc(ctx, j.x, j.y, j.r * 0.52, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.restore();
@@ -6154,12 +6469,26 @@ export class GameRenderer {
         ctx.clip('evenodd');
 
         // Soft inner mossy shadow rim to break hard polygon borders
-        ctx.strokeStyle = isBase ? 'rgba(24, 32, 18, 0.44)' : 'rgba(34, 42, 24, 0.30)';
-        ctx.lineWidth = isBase ? 28 : 18;
+        ctx.strokeStyle = isBase ? 'rgba(24, 32, 18, 0.32)' : 'rgba(34, 42, 24, 0.22)';
+        ctx.lineWidth = isBase ? 24 : 16;
         ctx.lineJoin = 'round';
         ctx.stroke();
 
-        // Mottled damp moss, withered dry grass, and bare earth pockets
+        // Irregular organic turf weathering (ragged multi-vertex polygons, NOT uniform transparent ovals)
+        const traceRaggedPatch = (cx: number, cy: number, baseR: number, seedBase: number, squashX: number, squashY: number) => {
+          const verts = 9;
+          ctx.beginPath();
+          for (let v = 0; v < verts; v++) {
+            const ang = (v / verts) * Math.PI * 2 + (cHash(seedBase + v * 7.3) - 0.5) * 0.42;
+            const rad = baseR * (0.58 + cHash(seedBase + 53.1 + v * 11.7) * 0.72);
+            const vx = cx + Math.cos(ang) * rad * squashX;
+            const vy = cy + Math.sin(ang) * rad * squashY;
+            if (v === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+          ctx.closePath();
+        };
+
         for (let gy = r0; gy <= r1; gy++) {
           for (let gx = c0; gx <= c1; gx++) {
             const seed = gx * 73.1 + gy * 151.7 + (i + 1) * 17.3;
@@ -6167,34 +6496,29 @@ export class GameRenderer {
             const h2 = cHash(seed + 19.3);
             const h3 = cHash(seed + 41.9);
             const h4 = cHash(seed + 67.1);
-            const px = (gx + 0.15 + h1 * 0.7) * cell;
-            const py = (gy + 0.15 + h2 * 0.7) * cell;
+            const px = (gx + 0.1 + h1 * 0.8) * cell;
+            const py = (gy + 0.1 + h2 * 0.8) * cell;
 
-            if (h3 < 0.44) {
-              // Deep damp moss patch
-              ctx.fillStyle = `rgba(30, 44, 22, ${isBase ? 0.34 : 0.26})`;
-              ctx.beginPath();
-              ctx.ellipse(px, py, 18 + h1 * 28, 13 + h2 * 22, h4 * Math.PI, 0, Math.PI * 2);
-              ctx.fill();
-            } else if (h3 < 0.74) {
-              // Dry yellowed / dead turf
-              ctx.fillStyle = `rgba(94, 88, 42, ${isBase ? 0.24 : 0.20})`;
-              ctx.beginPath();
-              ctx.ellipse(px, py, 16 + h2 * 26, 12 + h1 * 20, h4 * Math.PI, 0, Math.PI * 2);
-              ctx.fill();
-            } else {
-              // Worn damp earth / dark humus smudge
-              ctx.fillStyle = `rgba(58, 46, 30, ${isBase ? 0.26 : 0.22})`;
-              ctx.beginPath();
-              ctx.ellipse(px, py, 14 + h1 * 22, 10 + h2 * 16, h4 * Math.PI, 0, Math.PI * 2);
+            if (h4 > 0.32) {
+              const squashX = 0.78 + h1 * 0.65;
+              const squashY = 0.72 + h2 * 0.62;
+              const baseR = 9 + h4 * 16;
+              if (h3 < 0.45) {
+                ctx.fillStyle = `rgba(34, 46, 24, ${isBase ? 0.14 : 0.11})`;
+              } else if (h3 < 0.76) {
+                ctx.fillStyle = `rgba(88, 82, 42, ${isBase ? 0.11 : 0.09})`;
+              } else {
+                ctx.fillStyle = `rgba(56, 44, 30, ${isBase ? 0.13 : 0.10})`;
+              }
+              traceRaggedPatch(px, py, baseR, seed + 211.7, squashX, squashY);
               ctx.fill();
             }
 
             // Tiny wild grass tufts
-            if (h4 > 0.30) {
-              const tx = px + (h2 - 0.5) * 24;
-              const ty = py + (h1 - 0.5) * 24;
-              ctx.strokeStyle = h3 < 0.55 ? 'rgba(50, 68, 30, 0.50)' : 'rgba(100, 92, 44, 0.44)';
+            if (h4 > 0.28) {
+              const tx = px + (h2 - 0.5) * 26;
+              const ty = py + (h1 - 0.5) * 26;
+              ctx.strokeStyle = h3 < 0.55 ? 'rgba(50, 68, 30, 0.52)' : 'rgba(100, 92, 44, 0.46)';
               ctx.lineWidth = 1.0;
               ctx.beginPath();
               ctx.moveTo(tx, ty);
@@ -6206,7 +6530,7 @@ export class GameRenderer {
               ctx.stroke();
             }
 
-            // Scattered fallen russet / ochre leaves
+            // Scattered fallen russet / ochre leaves & soil grit
             const leafCount = isBase ? (h1 > 0.4 ? 2 : 1) : (h2 > 0.58 ? 2 : 1);
             for (let l = 0; l < leafCount; l++) {
               const lh1 = cHash(seed + 101.3 + l * 23.7);
@@ -6216,11 +6540,13 @@ export class GameRenderer {
               const lx = px + (lh1 - 0.5) * cell * 0.92;
               const ly = py + (lh2 - 0.5) * cell * 0.92;
               ctx.fillStyle = lh3 > 0.72
-                ? 'rgba(132, 84, 36, 0.58)'
-                : (lh3 > 0.48 ? 'rgba(110, 80, 40, 0.52)' : 'rgba(144, 116, 50, 0.46)');
-              ctx.beginPath();
-              ctx.ellipse(lx, ly, 1.8 + lh1 * 0.9, 0.95 + lh2 * 0.5, lh3 * Math.PI * 2, 0, Math.PI * 2);
-              ctx.fill();
+                ? 'rgba(132, 84, 36, 0.56)'
+                : (lh3 > 0.48 ? 'rgba(110, 80, 40, 0.48)' : 'rgba(144, 116, 50, 0.44)');
+              ctx.save();
+              ctx.translate(lx, ly);
+              ctx.rotate(lh3 * Math.PI * 2);
+              ctx.fillRect(-1.8, -0.8, 3.2 + lh1 * 1.1, 1.4 + lh2 * 0.7);
+              ctx.restore();
             }
           }
         }
@@ -6480,15 +6806,11 @@ export class GameRenderer {
                 ? (py < dw.y + 11 || py > dw.y + dw.height - 11)
                 : (px < dw.x + 11 || px > dw.x + dw.width - 11);
               if (nearEdge && h3 > 0.56) {
-                ctx.fillStyle = 'rgba(64, 84, 38, 0.50)';
-                ctx.beginPath();
-                ctx.ellipse(px, py, 2.8 + h1 * 3.0, 2.0 + h2 * 2.2, h3 * Math.PI, 0, Math.PI * 2);
-                ctx.fill();
+                ctx.fillStyle = 'rgba(64, 84, 38, 0.46)';
+                ctx.fillRect(px - 2.2, py - 1.5, 4.4 + h1 * 2.2, 2.8 + h2 * 1.4);
               } else if (nearEdge && h2 > 0.62) {
-                ctx.fillStyle = h1 > 0.5 ? 'rgba(132, 84, 36, 0.56)' : 'rgba(144, 116, 50, 0.48)';
-                ctx.beginPath();
-                ctx.ellipse(px, py, 1.8, 0.95, h3 * Math.PI, 0, Math.PI * 2);
-                ctx.fill();
+                ctx.fillStyle = h1 > 0.5 ? 'rgba(132, 84, 36, 0.52)' : 'rgba(144, 116, 50, 0.46)';
+                ctx.fillRect(px - 1.2, py - 0.7, 2.6, 1.5);
               }
             }
           }
@@ -6501,16 +6823,25 @@ export class GameRenderer {
         }
       } else {
         if (isCemDw) {
-          // Weathered old cemetery asphalt with soft mossy edges, cracks, and fallen leaves
-          ctx.fillStyle = 'rgba(38, 46, 28, 0.44)';
+          // Textured weathered cemetery asphalt with stone curb lip (no flat rectangles or oval blobs)
+          ctx.fillStyle = 'rgba(34, 42, 24, 0.34)';
           ctx.fillRect(x0 - 4, y0 - 4, x1 - x0 + 8, y1 - y0 + 8);
-          ctx.fillStyle = '#3b3d40';
+          ctx.fillStyle = '#585b5e';
+          ctx.fillRect(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4);
+          ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
+          ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+          ctx.fillStyle = 'rgba(28, 30, 34, 0.24)';
           ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
-          // Slightly lighter worn drive track
-          ctx.fillStyle = 'rgba(120, 122, 124, 0.14)';
-          if (horiz) ctx.fillRect(x0, dw.y + dw.height * 0.24, x1 - x0, dw.height * 0.52);
-          else ctx.fillRect(dw.x + dw.width * 0.24, y0, dw.width * 0.52, y1 - y0);
+          // Subtle worn dual drive tracks
+          ctx.fillStyle = 'rgba(138, 140, 144, 0.11)';
+          if (horiz) {
+            ctx.fillRect(x0, dw.y + dw.height * 0.22, x1 - x0, dw.height * 0.18);
+            ctx.fillRect(x0, dw.y + dw.height * 0.60, x1 - x0, dw.height * 0.18);
+          } else {
+            ctx.fillRect(dw.x + dw.width * 0.22, y0, dw.width * 0.18, y1 - y0);
+            ctx.fillRect(dw.x + dw.width * 0.60, y0, dw.width * 0.18, y1 - y0);
+          }
 
           const step = 28;
           const c0 = Math.floor(x0 / step);
@@ -6527,12 +6858,10 @@ export class GameRenderer {
               const py = (gy + h2) * step;
               if (px < x0 + 3 || px > x1 - 3 || py < y0 + 3 || py > y1 - 3) continue;
 
-              // Patchy asphalt wear & aggregate flecks
-              if (h3 > 0.68) {
-                ctx.fillStyle = 'rgba(30, 31, 34, 0.34)';
-                ctx.beginPath();
-                ctx.ellipse(px, py, 6 + h1 * 10, 4 + h2 * 7, h3 * Math.PI, 0, Math.PI * 2);
-                ctx.fill();
+              // Fine mineral aggregate speck instead of flat oval blotch
+              if (h3 > 0.62) {
+                ctx.fillStyle = h1 > 0.5 ? 'rgba(30, 31, 34, 0.28)' : 'rgba(128, 130, 134, 0.22)';
+                ctx.fillRect(px, py, 2.0 + h1 * 2.2, 1.8 + h2 * 1.6);
               }
               // Hairline crack
               if (h1 > 0.84) {
@@ -6545,13 +6874,11 @@ export class GameRenderer {
                 ctx.stroke();
               }
               const nearEdge = horiz
-                ? (py < dw.y + 13 || py > dw.y + dw.height - 13)
-                : (px < dw.x + 13 || px > dw.x + dw.width - 13);
-              if (nearEdge && h2 > 0.56) {
-                ctx.fillStyle = h3 > 0.6 ? 'rgba(62, 82, 36, 0.44)' : 'rgba(132, 86, 38, 0.50)';
-                ctx.beginPath();
-                ctx.ellipse(px, py, h3 > 0.6 ? 4.2 : 1.9, h3 > 0.6 ? 2.6 : 1.0, h1 * Math.PI, 0, Math.PI * 2);
-                ctx.fill();
+                ? (py < dw.y + 11 || py > dw.y + dw.height - 11)
+                : (px < dw.x + 11 || px > dw.x + dw.width - 11);
+              if (nearEdge && h2 > 0.60) {
+                ctx.fillStyle = h3 > 0.6 ? 'rgba(60, 78, 36, 0.42)' : 'rgba(132, 86, 38, 0.46)';
+                ctx.fillRect(px - 1.5, py - 1.0, h3 > 0.6 ? 3.8 : 2.2, h3 > 0.6 ? 2.2 : 1.4);
               }
             }
           }
@@ -6563,6 +6890,51 @@ export class GameRenderer {
           ctx.strokeStyle = '#475569';
           ctx.lineWidth = 1.5;
           ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
+        }
+      }
+    }
+
+    // Smooth corner fillets & unified asphalt over intersections of cemetery driveways
+    const cemDws = world.driveways.filter(d => d.id && d.id.startsWith('dw_cem_') && d.type === 'asphalt');
+    if (cemDws.length > 1) {
+      const asphaltPat = GameRenderer.getAsphaltPattern(ctx);
+      for (let i = 0; i < cemDws.length; i++) {
+        const a = cemDws[i];
+        for (let j = i + 1; j < cemDws.length; j++) {
+          const b = cemDws[j];
+          const ox0 = Math.max(a.x, b.x);
+          const oy0 = Math.max(a.y, b.y);
+          const ox1 = Math.min(a.x + a.width, b.x + b.width);
+          const oy1 = Math.min(a.y + a.height, b.y + b.height);
+          if (ox1 < ox0 - 16 || oy1 < oy0 - 16) continue;
+          if (ox1 < minX - 40 || ox0 > maxX + 40 || oy1 < minY - 40 || oy0 > maxY + 40) continue;
+
+          // Rounded corner aprons around the crossing box
+          const r = 18;
+          const cx0 = ox0, cy0 = oy0, cx1 = ox1, cy1 = oy1;
+          const corners = [
+            { x: cx0, y: cy0, dx: -1, dy: -1, check: () => cx0 > Math.min(a.x, b.x) && cy0 > Math.min(a.y, b.y) },
+            { x: cx1, y: cy0, dx: 1, dy: -1, check: () => cx1 < Math.max(a.x + a.width, b.x + b.width) && cy0 > Math.min(a.y, b.y) },
+            { x: cx0, y: cy1, dx: -1, dy: 1, check: () => cx0 > Math.min(a.x, b.x) && cy1 < Math.max(a.y + a.height, b.y + b.height) },
+            { x: cx1, y: cy1, dx: 1, dy: 1, check: () => cx1 < Math.max(a.x + a.width, b.x + b.width) && cy1 < Math.max(a.y + a.height, b.y + b.height) }
+          ];
+          const drawFillets = (fill: string | CanvasPattern) => {
+            ctx.fillStyle = fill;
+            for (const c of corners) {
+              if (!c.check()) continue;
+              ctx.beginPath();
+              ctx.moveTo(c.x, c.y);
+              ctx.lineTo(c.x + c.dx * r, c.y);
+              ctx.quadraticCurveTo(c.x, c.y, c.x, c.y + c.dy * r);
+              ctx.closePath();
+              ctx.fill();
+            }
+            if (ox1 > ox0 && oy1 > oy0) {
+              ctx.fillRect(ox0 - 1, oy0 - 1, ox1 - ox0 + 2, oy1 - oy0 + 2);
+            }
+          };
+          drawFillets(asphaltPat);
+          drawFillets('rgba(28, 30, 34, 0.24)');
         }
       }
     }
@@ -11134,22 +11506,7 @@ export class GameRenderer {
         ctx.fillRect(fp.x, fp.y, fp.w, fp.h);
       }
     }
-    if (flatbodyStatics && maxY >= 7150 && minY <= 8350 && maxX >= 16800 && minX <= 35200) {
-      ctx.fillStyle = 'rgb(32, 84, 128)';
-      ctx.fillRect(16850, 7180, 6300, 1140);
-      ctx.fillRect(26850, 7180, 8300, 1140);
-    }
-
-    // 2. Salt Lake Water Bodies (MAT_WATER_BODY = 160)
-    if (flatbodyStatics && maxY >= 7300 && minY <= 8200) {
-      ctx.fillStyle = 'rgb(160, 210, 255)';
-      if (maxX >= 17000 && minX <= 23000) {
-        ctx.fillRect(17000, 7300, 6000, 900);
-      }
-      if (maxX >= 27000 && minX <= 35000) {
-        ctx.fillRect(27000, 7300, 8000, 900);
-      }
-    }
+    // (Square salt lake water bodies and shore rectangles removed)
 
     // 3. Industrial Concrete Yard & Garage Cooperative Grounds
     if (flatbodyStatics && maxX >= 5600 && minX <= 8000 && maxY >= 0 && minY <= 3300) {

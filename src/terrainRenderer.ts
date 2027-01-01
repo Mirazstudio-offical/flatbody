@@ -668,10 +668,7 @@ export class TerrainRenderer {
       ctx.fillRect(minX, minY, chunkW, chunkH);
     }
 
-    // 2. Salt Lake Water Bodies
-    this.renderSaltLakeWaters(ctx, minX, minY, maxX, maxY);
-
-    // 3. Central City Parks (Downtown Greenery)
+    // 2. Central City Parks (Downtown Greenery)
     this.renderUrbanParks(ctx, world, minX, minY, maxX, maxY);
 
     // 4. Industrial Yard Heavy Concrete Slabs (5600..8000, 0..3300)
@@ -690,34 +687,7 @@ export class TerrainRenderer {
     this.renderHayBales(ctx, world, minX, minY, maxX, maxY);
   }
 
-  // --- 2. SALT LAKE MINERAL WATERS ---
-  private static renderSaltLakeWaters(
-    ctx: CanvasRenderingContext2D,
-    minX: number,
-    minY: number,
-    maxX: number,
-    maxY: number
-  ) {
-    const waterY1 = Math.max(minY, 7300);
-    const waterY2 = Math.min(maxY, 8200);
-    if (waterY2 <= waterY1) return;
-
-    const w1X1 = Math.max(minX, 17000);
-    const w1X2 = Math.min(maxX, 23000);
-    if (w1X2 > w1X1) {
-      ctx.fillStyle = '#0e7490';
-      ctx.fillRect(w1X1, waterY1, w1X2 - w1X1, waterY2 - waterY1);
-    }
-
-    const w2X1 = Math.max(minX, 27000);
-    const w2X2 = Math.min(maxX, 35000);
-    if (w2X2 > w2X1) {
-      ctx.fillStyle = '#0891b2';
-      ctx.fillRect(w2X1, waterY1, w2X2 - w2X1, waterY2 - waterY1);
-    }
-  }
-
-  // --- 3. DOWNTOWN PARKS ---
+  // --- 2. DOWNTOWN PARKS ---
   private static renderUrbanParks(
     ctx: CanvasRenderingContext2D,
     world: GameWorld,
@@ -1598,10 +1568,9 @@ export class TerrainRenderer {
       py: number
     ): number => {
       // 0: 'none', 1: 'meadow', 2: 'lawn', 3: 'wheat', 4: 'clover', 5: 'sunflower'
-      // Industrial concrete apron & southern badlands/salt basin
+      // Industrial concrete apron & far southern badlands
       if (px >= 5595 && px <= 8005 && py >= -5 && py <= 3305) return 0;
       if (py > 13500) return 0;
-      if (px >= 12500 && px <= 42500 && py >= 7000 && py <= 11800) return 0;
       // Gas stations & garage cooperative aprons
       if (px >= 4870 && px <= 5470 && py >= 4870 && py <= 5530) return 0;
       if (px >= 2295 && px <= 2605 && py >= 1845 && py <= 2125) return 0;
