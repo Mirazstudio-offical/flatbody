@@ -6447,8 +6447,8 @@ export function getPlotHashKey(prop: StreetProp): number {
 export function renderPropFenceWoodVertical(ctx: CanvasRenderingContext2D, prop: StreetProp) {
   const hash = getPlotHashKey(prop);
 
-  const w = 36;
-  const halfW = w / 2; // 18
+  const w = prop.gateWidth ?? 36;
+  const halfW = w / 2;
 
   // Natural wood tone palettes based on deterministic plot hash (1 consistent color per plot!)
   const palettes = [
@@ -6521,19 +6521,22 @@ export function renderPropFenceWoodVertical(ctx: CanvasRenderingContext2D, prop:
   ctx.fillRect(halfW - 3, -3.5, 3.5, 1.5);
 
   // 3. Two Horizontal Joists / Stringer Beams (Продольные деревянные прожилины)
-  ctx.fillStyle = pal.dark;
-  ctx.fillRect(-halfW + 3, -2.5, w - 6, 2.2);
-  ctx.fillRect(-halfW + 3, 0.6, w - 6, 2.2);
+  if (w > 6) {
+    ctx.fillStyle = pal.dark;
+    ctx.fillRect(-halfW + 3, -2.5, w - 6, 2.2);
+    ctx.fillRect(-halfW + 3, 0.6, w - 6, 2.2);
 
-  // Stringer bevel highlight
-  ctx.fillStyle = pal.light;
-  ctx.fillRect(-halfW + 3, -2.5, w - 6, 0.6);
-  ctx.fillRect(-halfW + 3, 0.6, w - 6, 0.6);
+    // Stringer bevel highlight
+    ctx.fillStyle = pal.light;
+    ctx.fillRect(-halfW + 3, -2.5, w - 6, 0.6);
+    ctx.fillRect(-halfW + 3, 0.6, w - 6, 0.6);
+  }
 
   // 4. Vertical Pickets (Штакетины) neatly spaced with shaped tops
   const picketStep = 4.2;
-  const startX = -halfW + 4;
-  const picketCount = 7;
+  const usableW = Math.max(0, w - 8);
+  const picketCount = usableW > 0 ? Math.max(1, Math.round(usableW / picketStep)) : 0;
+  const startX = picketCount > 1 ? -((picketCount - 1) * picketStep) / 2 : 0;
 
   for (let i = 0; i < picketCount; i++) {
     const px = startX + i * picketStep;
@@ -6570,8 +6573,8 @@ export function renderPropFenceWoodVertical(ctx: CanvasRenderingContext2D, prop:
 export function renderPropFenceMetalVertical(ctx: CanvasRenderingContext2D, prop: StreetProp) {
   const hash = getPlotHashKey(prop);
 
-  const w = 36;
-  const halfW = w / 2; // 18
+  const w = prop.gateWidth ?? 36;
+  const halfW = w / 2;
 
   // Popular suburban color coats (1 consistent color per plot!)
   const palettes = [
@@ -6627,30 +6630,34 @@ export function renderPropFenceMetalVertical(ctx: CanvasRenderingContext2D, prop
 
   // 3. Corrugated vertical ribs profile (трапециевидный профиль профлиста)
   const ribW = 3.6;
-  for (let rx = -halfW + 3; rx < halfW - 4; rx += ribW) {
+  for (let rx = -halfW + 3; rx < halfW - 2.5; rx += ribW) {
+    const rw = Math.min(ribW, halfW - 2 - rx);
+    if (rw < 1.2) break;
     // Shaded trough
     ctx.fillStyle = pal.dark;
-    ctx.fillRect(rx, -2.5, ribW * 0.5, 5);
+    ctx.fillRect(rx, -2.5, rw * 0.5, 5);
 
     // Raised crest
     ctx.fillStyle = pal.base;
-    ctx.fillRect(rx + ribW * 0.5, -3, ribW * 0.5, 6);
+    ctx.fillRect(rx + rw * 0.5, -3, rw * 0.5, 6);
 
     // Specular highlight on edge of crest
     ctx.fillStyle = pal.light;
-    ctx.fillRect(rx + ribW * 0.5, -3, 0.8, 6);
+    ctx.fillRect(rx + rw * 0.5, -3, Math.min(0.8, rw * 0.5), 6);
 
     // Self-tapping roofing screws with colored washer
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(rx + ribW * 0.5 + 0.3, -1.8, 0.7, 0.7);
-    ctx.fillRect(rx + ribW * 0.5 + 0.3, 1.2, 0.7, 0.7);
+    ctx.fillRect(rx + rw * 0.5 + 0.3, -1.8, 0.7, 0.7);
+    ctx.fillRect(rx + rw * 0.5 + 0.3, 1.2, 0.7, 0.7);
   }
 
   // 4. Protective top finish coping rail (П-образная финишная планка)
-  ctx.fillStyle = pal.cap;
-  ctx.fillRect(-halfW + 2, -3.2, w - 4, 1.2);
-  ctx.fillStyle = pal.light;
-  ctx.fillRect(-halfW + 2, -3.2, w - 4, 0.4);
+  if (w > 4) {
+    ctx.fillStyle = pal.cap;
+    ctx.fillRect(-halfW + 2, -3.2, w - 4, 1.2);
+    ctx.fillStyle = pal.light;
+    ctx.fillRect(-halfW + 2, -3.2, w - 4, 0.4);
+  }
 }
 
 // --- 3. WICKET GATE (АККУРАТНАЯ КАЛИТКА С РУЧКОЙ И ЗАМКОМ) ---

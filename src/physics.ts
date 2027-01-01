@@ -3193,7 +3193,7 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
       };
     case 'fence_wood_vertical':
       return {
-        shape: 'box', halfWidth: 18, halfHeight: 3.5, resistance: 0.30, displayNameRu: 'деревянный штакетник',
+        shape: 'box', halfWidth: (prop.gateWidth ?? 36) / 2, halfHeight: 3.5, resistance: 0.30, displayNameRu: 'деревянный штакетник',
         anchorType: 'ground_anchored',
         postBreakMode: 'collapse_breach',
         massKg: 140, frictionStatic: 0.90, frictionKinetic: 0.85,
@@ -3202,7 +3202,7 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
       };
     case 'fence_metal_vertical':
       return {
-        shape: 'box', halfWidth: 18, halfHeight: 3.5, resistance: 0.45, displayNameRu: 'забор из профнастила',
+        shape: 'box', halfWidth: (prop.gateWidth ?? 36) / 2, halfHeight: 3.5, resistance: 0.45, displayNameRu: 'забор из профнастила',
         anchorType: 'ground_anchored',
         postBreakMode: 'collapse_breach',
         massKg: 240, frictionStatic: 0.92, frictionKinetic: 0.88,
