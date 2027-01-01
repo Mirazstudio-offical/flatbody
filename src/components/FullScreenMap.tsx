@@ -11,6 +11,7 @@ import type { SpawnLocation } from '../spawnLocations';
 import { ShadowHost } from './ShadowHost';
 import fullMapCss from './fullMap.css?inline';
 import { collectLandmarks, type Landmark, type LandmarkIconKey } from '../map/landmarks';
+import { ownedPropertyLandmarks } from '../map/ownedProperty';
 import {
   MAP_COLORS as C, MAP_FONT, GROUP_COLORS, GROUP_LABELS, formatDistance, formatEta, type MapMarkerGroup
 } from '../map/mapTheme';
@@ -78,7 +79,11 @@ const FullMapInner: React.FC<FullScreenMapProps> = ({
   const builtinRef = useRef(builtinPlaces); builtinRef.current = builtinPlaces;
   const playerRef = useRef(player); playerRef.current = player;
 
-  const all = useMemo(() => collectLandmarks(world, builtinPlaces), [world, builtinPlaces]);
+  // isOpen: property may have been bought since the map was last shown
+  const all = useMemo(
+    () => [...ownedPropertyLandmarks(world), ...collectLandmarks(world, builtinPlaces)],
+    [world, builtinPlaces, isOpen]
+  );
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: all.length };
     for (const m of all) c[m.group] = (c[m.group] || 0) + 1;

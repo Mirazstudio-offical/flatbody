@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import type { GameWorld } from '../types';
 import { SPAWN_LOCATIONS, type SpawnLocation } from '../spawnLocations';
-import { CITY_SHOPS } from '../components/ShopModal';
 import type { MapMarkerGroup } from './mapTheme';
 
 export type LandmarkIconKey =
@@ -50,6 +49,9 @@ const GROUP_BY_ICON: Partial<Record<LandmarkIconKey, MapMarkerGroup>> = {
   food: 'shops', cafe: 'shops', mall: 'shops', shop: 'shops', market: 'shops',
 };
 
+/** How far a spawn point may stand from the marker of its own place (the front yard of a building). */
+const SPAWN_MERGE_RADIUS = 400;
+
 const asIcon = (k: string | undefined): LandmarkIconKey =>
   (KNOWN_ICONS as string[]).includes(k || '') ? (k as LandmarkIconKey) : 'spawn';
 const asGroup = (k: string | undefined, icon?: LandmarkIconKey): MapMarkerGroup => {
@@ -65,8 +67,8 @@ let cache: { world: GameWorld | null; builtin: boolean; marks: Landmark[] } | nu
 
 /**
  * Collects every point of interest of the world (named buildings, gas station, shops, spawn points,
- * markers from public/map.json). The result is cached per world object.
- * `includeBuiltin` adds the hardcoded Flatbody shops and spawn locations; pass false for any other map.
+ * markers of the map files). The result is cached per world object.
+ * `includeBuiltin` is true for Flatbody (built-in spawn fallback and grouping); pass false for any other map.
  */
 export function collectLandmarks(world: GameWorld | null, includeBuiltin = true): Landmark[] {
   if (cache && cache.world === world && cache.builtin === includeBuiltin) return cache.marks;
@@ -168,41 +170,6 @@ export function collectLandmarks(world: GameWorld | null, includeBuiltin = true)
     }
   }
 
-  for (const s of includeBuiltin ? CITY_SHOPS : []) {
-    if (seen.has(s.id)) continue;
-    seen.add(s.id);
-    let group: MapMarkerGroup = 'shops';
-    let iconKey: LandmarkIconKey = 'mall';
-    if (s.type === 'gas_station_shop') { group = 'gas_stations'; iconKey = 'fuel'; }
-    else if (s.type === 'auto_shop') { group = 'services'; iconKey = 'garage'; }
-    else if (s.type === 'pharmacy') { group = 'services'; iconKey = 'pharmacy'; }
-    else if (s.type === 'gear_shop') { iconKey = 'nature'; }
-    else if (['fast_food', 'pizzeria', 'sushi_asian', 'cinema_bar', 'cafe'].includes(s.type)) { iconKey = 'food'; }
-    else if (s.type === 'car_dealership') { group = 'services'; iconKey = 'car'; }
-
-    let x = s.x, y = s.y;
-    const host = world?.buildings.find(b => s.x >= b.x - 30 && s.x <= b.x + b.width + 30 && s.y >= b.y - 30 && s.y <= b.y + b.height + 30);
-    // Only snap to building center for standalone small/medium buildings, not huge multi-tenant malls
-    if (host && host.type !== 'shopping_mall' && host.width <= 180 && host.height <= 180) {
-      x = Math.round(host.x + host.width / 2);
-      y = Math.round(host.y + host.height / 2);
-    }
-    if (near(x, y, 42)) continue;
-    push({ id: s.id, nameRu: s.nameRu, group, x, y, iconKey, description: s.description });
-  }
-
-  for (const sp of includeBuiltin ? SPAWN_LOCATIONS : []) {
-    if (seen.has(sp.id)) continue;
-    seen.add(sp.id);
-    if (near(sp.x, sp.y, 90)) continue;
-    let group: MapMarkerGroup = 'spawns';
-    let iconKey: LandmarkIconKey = 'spawn';
-    if (/park|forest|cottage|village/.test(sp.id)) { group = 'nature'; iconKey = 'nature'; }
-    else if (sp.id.includes('industrial')) { group = 'industrial'; iconKey = 'industrial'; }
-    else if (/highway|pass|canyon|dunes|hub/.test(sp.id)) { group = 'nature'; iconKey = 'mountain'; }
-    push({ id: sp.id, nameRu: sp.nameRu, group, x: sp.x, y: sp.y, iconKey, description: sp.description, spawnLoc: sp });
-  }
-
   if (world && Array.isArray(world.minimapMarkers)) {
     for (const m of world.minimapMarkers) {
       if (!m || !m.id || seen.has(m.id)) continue;
@@ -223,23 +190,33 @@ export function collectLandmarks(world: GameWorld | null, includeBuiltin = true)
     }
   }
 
-  if (world && Array.isArray(world.spawnPoints)) {
-    for (const sp of world.spawnPoints) {
-      if (!sp || !sp.id || seen.has(sp.id)) continue;
-      seen.add(sp.id);
-      const icon = asIcon(sp.iconKey);
-      if (includeBuiltin ? nearSameGroupOrName(sp.x, sp.y, 75, sp.nameRu) : nearDuplicatePoi(sp.x, sp.y, icon, sp.nameRu)) continue;
-      push({
-        id: sp.id,
-        nameRu: sp.nameRu,
-        group: 'spawns',
-        x: sp.x,
-        y: sp.y,
-        iconKey: icon,
-        description: sp.description || 'Точка спавна',
-        spawnLoc: spawnFor(sp.id, sp.nameRu, sp.x, sp.y, sp.description || ''),
-      });
+  // Spawn points come last: one that belongs to an already marked place only lends it the teleport target
+  const worldSpawns = world?.spawnPoints?.length ? world.spawnPoints : null;
+  for (const sp of worldSpawns || (includeBuiltin ? SPAWN_LOCATIONS : [])) {
+    if (!sp || !sp.id) continue;
+    const rawIcon = asIcon((sp as { iconKey?: string }).iconKey);
+    const description = sp.description || 'Точка спавна';
+    const spawnLoc = spawnFor(sp.id, sp.nameRu, sp.x, sp.y, description);
+    const host = rawIcon === 'spawn' || rawIcon === 'nature' || rawIcon === 'car'
+      ? undefined
+      : marks
+        .filter(m => m.iconKey === rawIcon && Math.hypot(m.x - sp.x, m.y - sp.y) < SPAWN_MERGE_RADIUS)
+        .sort((a, b) => Math.hypot(a.x - sp.x, a.y - sp.y) - Math.hypot(b.x - sp.x, b.y - sp.y))[0];
+    if (host) {
+      host.spawnLoc = spawnLoc;
+      continue;
     }
+    if (seen.has(sp.id)) continue;
+    seen.add(sp.id);
+    if (includeBuiltin ? nearSameGroupOrName(sp.x, sp.y, 75, sp.nameRu) : nearDuplicatePoi(sp.x, sp.y, rawIcon, sp.nameRu)) continue;
+    let group: MapMarkerGroup = 'spawns';
+    let iconKey: LandmarkIconKey = includeBuiltin ? 'spawn' : rawIcon;
+    if (includeBuiltin) {
+      if (/park|forest|cottage|village/.test(sp.id)) { group = 'nature'; iconKey = 'nature'; }
+      else if (sp.id.includes('industrial')) { group = 'industrial'; iconKey = 'industrial'; }
+      else if (/highway|pass|canyon|dunes|hub/.test(sp.id)) { group = 'nature'; iconKey = 'mountain'; }
+    }
+    push({ id: sp.id, nameRu: sp.nameRu, group, x: sp.x, y: sp.y, iconKey, description, spawnLoc });
   }
 
   cache = { world, builtin: includeBuiltin, marks };
