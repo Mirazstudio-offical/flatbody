@@ -10509,6 +10509,47 @@ export function createPackagedItem(rawItemId: string, count: number = 1): Invent
  * - If `entry.fluidStorage` is specified -> builds the raw container (`entry.itemId`) and fills its `fluidStorage`.
  * - Otherwise -> builds the raw base item (`entry.itemId`) directly from ITEM_CATALOG (or falls back to legacy packaging only for non-catalog alias IDs).
  */
+function applyShopItemAttributes(target: InventoryItem, attrs: UnifiedAttributes): void {
+  target.attributes = { ...(target.attributes || {}), ...attrs };
+  if (attrs.labelColor) target.labelColor = attrs.labelColor;
+  if (attrs.labelAccentColor) target.labelAccentColor = attrs.labelAccentColor;
+  if (attrs.labelPaperColor) target.labelPaperColor = attrs.labelPaperColor;
+  if (attrs.labelText) target.labelText = attrs.labelText;
+  const portionKindRu: Record<string, string> = {
+    tea_bag_single: 'Чайный пакетик',
+    tea_pyramid_single: 'Чайная пирамидка',
+    tea_puerh_mini: 'Мини-точа пуэра',
+    coffee_drip_single: 'Дрип-пакет кофе',
+    coffee_capsule_single: 'Кофейная капсула',
+    coffee_stick_single: 'Стик',
+    coffee_sachet_single: 'Саше кофе'
+  };
+  const kindLabel = portionKindRu[target.itemId];
+  if (kindLabel) {
+    if (attrs.varietyRu) {
+      target.nameRu = `${kindLabel}: ${attrs.varietyRu}`;
+    }
+    const details: string[] = [];
+    const ing = Array.isArray(attrs.ingredients)
+      ? attrs.ingredients.join(', ')
+      : attrs.ingredients;
+    if (ing) details.push(`Состав: ${ing}`);
+    if (attrs.flavorRu) details.push(`Вкус: ${attrs.flavorRu}`);
+    const brewHint =
+      target.itemId === 'coffee_capsule_single'
+        ? 'Для капсульной кофемашины.'
+        : target.itemId === 'coffee_stick_single' || target.itemId === 'coffee_sachet_single'
+        ? 'Полностью растворяется в горячей воде.'
+        : 'Опустите в кружку или чайник с горячей водой.';
+    details.push(brewHint);
+    target.descriptionRu = details.join('. ');
+    if (attrs.customEffects) {
+      target.effects = { ...(target.effects || {}), ...attrs.customEffects };
+    }
+  }
+  normalizeItemAttributes(target);
+}
+
 export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryItem {
   if (entry.contents && entry.contents.length > 0) {
     const innerItems: InventoryItem[] = [];
@@ -10558,8 +10599,7 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
             normalizeItemAttributes(inner);
           }
           if (spec.attributes) {
-            inner.attributes = { ...(inner.attributes || {}), ...spec.attributes };
-            normalizeItemAttributes(inner);
+            applyShopItemAttributes(inner, spec.attributes);
           }
           if (spec.cookMethod !== undefined) inner.cookMethod = spec.cookMethod;
           if (spec.cookProgress !== undefined) inner.cookProgress = spec.cookProgress;
@@ -10732,6 +10772,9 @@ export function createItemFromShopEntry(entry: MapShopCatalogEntry): InventoryIt
     if (entry.rollingPinAttributes) {
       applyRollingPinAttributesToItem(raw, entry.rollingPinAttributes);
       normalizeItemAttributes(raw);
+    }
+    if (entry.attributes) {
+      applyShopItemAttributes(raw, entry.attributes);
     }
     if (entry.labelColor) raw.labelColor = entry.labelColor;
     if (entry.labelAccentColor) raw.labelAccentColor = entry.labelAccentColor;
@@ -14014,8 +14057,12 @@ export function useItemOnPlayer(
     item.itemId === 'coffee_sachet_single'
   ) {
     sound.playUseItem();
-    const tip = item.itemId === 'coffee_capsule_single'
+    const tip = item.attributes?.state === 'brewed'
+      ? 'Уже заварено. Повторное заваривание даст слабый настой.'
+      : item.itemId === 'coffee_capsule_single'
       ? 'Используйте капсулу в капсульной кофемашине.'
+      : item.itemId === 'coffee_stick_single' || item.itemId === 'coffee_sachet_single'
+      ? 'Положите в кружку с горячей водой — содержимое растворится.'
       : 'Для заваривания положите в кружку или чайник с горячей водой.';
     addPlayerNotification(player, `${item.nameRu}. ${tip}`, 'info');
     return { success: true, message: tip };
@@ -15397,8 +15444,12 @@ export function useHandItemOnPlayer(
     item.itemId === 'coffee_sachet_single'
   ) {
     sound.playUseItem();
-    const tip = item.itemId === 'coffee_capsule_single'
+    const tip = item.attributes?.state === 'brewed'
+      ? 'Уже заварено. Повторное заваривание даст слабый настой.'
+      : item.itemId === 'coffee_capsule_single'
       ? 'Используйте капсулу в капсульной кофемашине.'
+      : item.itemId === 'coffee_stick_single' || item.itemId === 'coffee_sachet_single'
+      ? 'Положите в кружку с горячей водой — содержимое растворится.'
       : 'Для заваривания положите в кружку или чайник с горячей водой.';
     addPlayerNotification(player, `${item.nameRu}. ${tip}`, 'info');
     return { success: true, message: tip };

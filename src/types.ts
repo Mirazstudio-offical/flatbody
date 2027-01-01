@@ -1842,6 +1842,7 @@ export interface MapShopCatalogEntry {
   doughAttributes?: Partial<DoughAttributes>;
   culinaryMassAttributes?: Partial<CulinaryMassAttributes>;
   rollingPinAttributes?: Partial<RollingPinAttributes>;
+  attributes?: UnifiedAttributes;
   isOpen?: boolean;
   labelColor?: string;
   labelColorNameRu?: string;
@@ -4448,6 +4449,13 @@ export interface InventoryItem {
       intensity: number; // 0.0..1.0
       color?: string;
       dissolved?: boolean;
+      brewLiquidType?: 'tea' | 'coffee';
+      varietyRu?: string;
+      ingredients?: string[];
+      flavorRu?: string;
+      preparationMethod?: string;
+      customEffects?: NonNullable<UnifiedAttributes['customEffects']>;
+      customTasteMessages?: string[];
     }>;
     /** Progress (0..1) and active recipe ID for homemade liquid cooking / fermentation */
     homemadeProgress?: number;
