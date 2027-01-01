@@ -75,6 +75,7 @@ import { ShadowHost } from './ShadowHost';
 import phoneMenuCss from './phoneMenu.css?inline';
 import { PhoneMapCanvas } from './PhoneMapCanvas';
 import { collectLandmarks, type Landmark } from '../map/landmarks';
+import { ownedPropertyLandmarks } from '../map/ownedProperty';
 import { hasFlatbodyStatics } from '../worldBounds';
 import { formatDistance, formatEta, GROUP_LABELS } from '../map/mapTheme';
 import {
@@ -736,19 +737,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({ item, player, world, onS
   const baseLandmarks = world ? collectLandmarks(world, hasFlatbodyStatics(world)) : [];
   const ownedAssetLandmarks: Landmark[] = [];
   if (world) {
-    for (const apt of getCityApartments()) {
-      if (apt.isOwned && typeof apt.entranceWorldX === 'number' && typeof apt.entranceWorldY === 'number') {
-        ownedAssetLandmarks.push({
-          id: `owned_apt_${apt.id}`,
-          nameRu: `Моя квартира · ${apt.address}`,
-          x: apt.entranceWorldX,
-          y: apt.entranceWorldY,
-          group: 'spawns',
-          iconKey: 'spawn',
-          description: apt.roomsLabel
-        });
-      }
-    }
+    ownedAssetLandmarks.push(...ownedPropertyLandmarks(world));
     for (const v of world.vehicles) {
       const isOwnedVeh = v.ownerId === 'player' || (v as any).playerOwned || (v as any).isSpawnedByPlayer;
       if (isOwnedVeh && v.id !== player?.currentVehicleId) {
