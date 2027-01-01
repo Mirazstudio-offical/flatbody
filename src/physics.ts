@@ -3077,6 +3077,19 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
         anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
         massKg: 12000, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
       };
+    case 'grain_silo':
+      return {
+        shape: 'circle', radius: 48, resistance: 10.0, isIndestructible: true, displayNameRu: 'силос элеватора',
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 400000, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'grain_conveyor':
+    case 'truck_scale':
+      return {
+        shape: 'none', resistance: 0, displayNameRu: prop.type === 'truck_scale' ? 'автомобильные весы' : 'транспортерная галерея',
+        anchorType: 'flush', postBreakMode: 'remain_solid',
+        massKg: 5000, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9, isWalkableWhenBroken: true
+      };
     case 'silo_tank':
       return {
         shape: 'circle', radius: 16, resistance: 10.0, isIndestructible: true, displayNameRu: 'силосная башня',
@@ -3180,7 +3193,7 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
       };
     case 'fence_wood_vertical':
       return {
-        shape: 'box', halfWidth: 18, halfHeight: 3.5, resistance: 0.30, displayNameRu: 'деревянный штакетник',
+        shape: 'box', halfWidth: (prop.gateWidth ?? 36) / 2, halfHeight: 3.5, resistance: 0.30, displayNameRu: 'деревянный штакетник',
         anchorType: 'ground_anchored',
         postBreakMode: 'collapse_breach',
         massKg: 140, frictionStatic: 0.90, frictionKinetic: 0.85,
@@ -3189,7 +3202,7 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
       };
     case 'fence_metal_vertical':
       return {
-        shape: 'box', halfWidth: 18, halfHeight: 3.5, resistance: 0.45, displayNameRu: 'забор из профнастила',
+        shape: 'box', halfWidth: (prop.gateWidth ?? 36) / 2, halfHeight: 3.5, resistance: 0.45, displayNameRu: 'забор из профнастила',
         anchorType: 'ground_anchored',
         postBreakMode: 'collapse_breach',
         massKg: 240, frictionStatic: 0.92, frictionKinetic: 0.88,
@@ -3362,6 +3375,40 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
         massKg: 180, frictionStatic: 0.92, frictionKinetic: 0.88,
         yieldEnergy: 0.5e6, breakEnergy: 8.0e6,
         isWalkableWhenBroken: false
+      };
+    case 'grave_plot':
+      return {
+        shape: 'box', halfWidth: 9, halfHeight: 13, resistance: 0.25, isIndestructible: true, displayNameRu: 'могила',
+        anchorType: 'foundation_fixed',
+        postBreakMode: 'remain_solid',
+        massKg: 900, frictionStatic: 0.95, frictionKinetic: 0.90,
+        yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'grave_family_fence':
+      return {
+        shape: 'none', resistance: 0, displayNameRu: 'оградка',
+        anchorType: 'flush', postBreakMode: 'remain_solid',
+        massKg: 120, frictionStatic: 1, frictionKinetic: 1,
+        yieldEnergy: 1e9, breakEnergy: 1e9, isWalkableWhenBroken: true
+      };
+    case 'cemetery_monument':
+      return {
+        shape: 'box',
+        halfWidth: prop.variant === 3 ? 13 : 24,
+        halfHeight: prop.variant === 3 ? 13 : 21,
+        resistance: 10.0, isIndestructible: true, displayNameRu: 'памятник',
+        anchorType: 'foundation_fixed',
+        postBreakMode: 'remain_solid',
+        massKg: 14000, frictionStatic: 1.0, frictionKinetic: 1.0,
+        yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'cemetery_table':
+      return {
+        shape: 'box', halfWidth: 7.5, halfHeight: 6, resistance: 0.22, displayNameRu: 'поминальный столик',
+        anchorType: 'ground_anchored',
+        postBreakMode: 'remain_solid',
+        massKg: 85, frictionStatic: 0.85, frictionKinetic: 0.80,
+        yieldEnergy: 1.5e6, breakEnergy: 6e6, isWalkableWhenBroken: true
       };
     default:
       return {

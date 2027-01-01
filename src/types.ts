@@ -1842,6 +1842,7 @@ export interface MapShopCatalogEntry {
   doughAttributes?: Partial<DoughAttributes>;
   culinaryMassAttributes?: Partial<CulinaryMassAttributes>;
   rollingPinAttributes?: Partial<RollingPinAttributes>;
+  attributes?: UnifiedAttributes;
   isOpen?: boolean;
   labelColor?: string;
   labelColorNameRu?: string;
@@ -2104,6 +2105,9 @@ export interface StreetProp {
     | 'pallet_stack'
     | 'industrial_tank'
     | 'silo_tank'
+    | 'grain_silo'
+    | 'grain_conveyor'
+    | 'truck_scale'
     | 'cable_spool'
     | 'security_barrier'
     | 'industrial_floodlight'
@@ -2143,7 +2147,11 @@ export interface StreetProp {
     | 'fallen_log'
     | 'tree_stump'
     | 'moss_boulder'
-    | 'anthill';
+    | 'anthill'
+    | 'grave_plot'
+    | 'grave_family_fence'
+    | 'cemetery_monument'
+    | 'cemetery_table';
   angle: number;
   rotation?: number;
   intersectionId?: string;
@@ -4445,6 +4453,13 @@ export interface InventoryItem {
       intensity: number; // 0.0..1.0
       color?: string;
       dissolved?: boolean;
+      brewLiquidType?: 'tea' | 'coffee';
+      varietyRu?: string;
+      ingredients?: string[];
+      flavorRu?: string;
+      preparationMethod?: string;
+      customEffects?: NonNullable<UnifiedAttributes['customEffects']>;
+      customTasteMessages?: string[];
     }>;
     /** Progress (0..1) and active recipe ID for homemade liquid cooking / fermentation */
     homemadeProgress?: number;

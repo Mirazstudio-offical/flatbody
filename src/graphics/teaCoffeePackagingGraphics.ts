@@ -178,32 +178,36 @@ export function drawTeaCoffeePackagingItem(
 
   // === 1. INNER SINGLE-SERVE PORTION ITEMS ===
   if (baseId === 'tea_bag_single') {
+    const tagCol = item?.labelColor || item?.attributes?.labelColor || '#15803d';
+    const tagAccent = item?.labelAccentColor || item?.attributes?.labelAccentColor || '#fef08a';
+    const brewCol = item?.attributes?.customColor || '#78350f';
+    const isBrewed = item?.attributes?.state === 'brewed';
     drawShadow(ctx, 0, 5.2, 4.4, 1.4, 0.25);
     // String
-    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeStyle = isBrewed ? '#cbd5e1' : '#e2e8f0';
     ctx.lineWidth = 0.45;
     ctx.beginPath();
     ctx.moveTo(0, -3.5);
     ctx.bezierCurveTo(1.2, -7.8, 5.2, -6.5, 5.5, -2.5);
     ctx.stroke();
     // Paper tag
-    ctx.fillStyle = item?.labelColor || '#15803d';
+    ctx.fillStyle = tagCol;
     ctx.beginPath();
     ctx.roundRect(4.1, -3.2, 2.8, 2.8, 0.4);
     ctx.fill();
-    ctx.strokeStyle = '#fef08a';
+    ctx.strokeStyle = tagAccent;
     ctx.lineWidth = 0.35;
     ctx.stroke();
     // Filter bag
-    ctx.fillStyle = '#fef9c3';
+    ctx.fillStyle = isBrewed ? adjustHex(brewCol, -0.18) : '#fef9c3';
     ctx.beginPath();
     ctx.roundRect(-3.6, -3.4, 7.2, 8.2, 0.9);
     ctx.fill();
-    ctx.fillStyle = hexToRgba('#78350f', 0.55);
+    ctx.fillStyle = hexToRgba(brewCol, isBrewed ? 0.72 : 0.62);
     ctx.beginPath();
     ctx.roundRect(-2.8, -0.2, 5.6, 4.3, 0.6);
     ctx.fill();
-    ctx.strokeStyle = '#d6d3d1';
+    ctx.strokeStyle = isBrewed ? adjustHex(brewCol, -0.35) : '#d6d3d1';
     ctx.lineWidth = 0.4;
     ctx.beginPath();
     ctx.roundRect(-3.6, -3.4, 7.2, 8.2, 0.9);
@@ -215,6 +219,9 @@ export function drawTeaCoffeePackagingItem(
   }
 
   if (baseId === 'tea_pyramid_single') {
+    const tagCol = item?.labelColor || item?.attributes?.labelColor || '#0f766e';
+    const leafCol = item?.attributes?.customColor || '#3f6212';
+    const isBrewed = item?.attributes?.state === 'brewed';
     drawShadow(ctx, 0, 5.0, 5.0, 1.5, 0.25);
     // String & tag
     ctx.strokeStyle = '#f1f5f9';
@@ -223,13 +230,19 @@ export function drawTeaCoffeePackagingItem(
     ctx.moveTo(0, -4.8);
     ctx.quadraticCurveTo(3.8, -7.0, 5.6, -3.2);
     ctx.stroke();
-    ctx.fillStyle = item?.labelColor || '#0f766e';
+    ctx.fillStyle = tagCol;
     ctx.fillRect(4.5, -3.6, 2.5, 2.3);
     // Translucent nylon pyramid
     const pyGrad = ctx.createLinearGradient(-4.6, -4.5, 4.6, 4.6);
-    pyGrad.addColorStop(0, 'rgba(255,255,255,0.82)');
-    pyGrad.addColorStop(0.55, 'rgba(226,232,240,0.48)');
-    pyGrad.addColorStop(1, 'rgba(255,255,255,0.72)');
+    if (isBrewed) {
+      pyGrad.addColorStop(0, hexToRgba(adjustHex(leafCol, 0.15), 0.72));
+      pyGrad.addColorStop(0.55, hexToRgba(leafCol, 0.55));
+      pyGrad.addColorStop(1, hexToRgba(adjustHex(leafCol, -0.25), 0.76));
+    } else {
+      pyGrad.addColorStop(0, 'rgba(255,255,255,0.82)');
+      pyGrad.addColorStop(0.55, 'rgba(226,232,240,0.48)');
+      pyGrad.addColorStop(1, 'rgba(255,255,255,0.72)');
+    }
     ctx.fillStyle = pyGrad;
     ctx.beginPath();
     ctx.moveTo(0, -4.8);
@@ -238,7 +251,7 @@ export function drawTeaCoffeePackagingItem(
     ctx.closePath();
     ctx.fill();
     // Loose leaf visible inside
-    ctx.fillStyle = '#3f6212';
+    ctx.fillStyle = isBrewed ? adjustHex(leafCol, -0.3) : leafCol;
     ctx.beginPath();
     ctx.ellipse(-0.9, 2.2, 1.5, 0.85, 0.2, 0, Math.PI * 2);
     ctx.ellipse(1.1, 2.6, 1.3, 0.75, -0.3, 0, Math.PI * 2);
@@ -256,51 +269,64 @@ export function drawTeaCoffeePackagingItem(
   }
 
   if (baseId === 'tea_puerh_mini') {
+    const foilCol = item?.labelColor || item?.attributes?.labelColor || '#ca8a04';
+    const labelTxt = item?.labelText || item?.attributes?.labelText || 'ПУЭР';
+    const isBrewed = item?.attributes?.state === 'brewed';
     drawShadow(ctx, 0, 3.6, 4.6, 1.6, 0.28);
     const fGrad = ctx.createRadialGradient(-1.5, -1.5, 0.6, 0, 0, 5.2);
-    fGrad.addColorStop(0, '#fef08a');
-    fGrad.addColorStop(0.45, '#ca8a04');
-    fGrad.addColorStop(1, '#713f12');
+    if (isBrewed) {
+      fGrad.addColorStop(0, '#78350f');
+      fGrad.addColorStop(0.6, '#451a03');
+      fGrad.addColorStop(1, '#292524');
+    } else {
+      fGrad.addColorStop(0, adjustHex(foilCol, 0.42));
+      fGrad.addColorStop(0.45, foilCol);
+      fGrad.addColorStop(1, adjustHex(foilCol, -0.4));
+    }
     ctx.fillStyle = fGrad;
     ctx.beginPath();
     ctx.ellipse(0, 0.3, 4.6, 3.6, 0, 0, Math.PI * 2);
     ctx.fill();
     // Twisted foil wrapper tail
-    ctx.fillStyle = '#eab308';
-    ctx.beginPath();
-    ctx.moveTo(-1.2, -2.8);
-    ctx.lineTo(-2.4, -5.0);
-    ctx.lineTo(2.4, -5.0);
-    ctx.lineTo(1.2, -2.8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = 0.4;
-    ctx.stroke();
-    drawMicroLabelText(ctx, 'ПУЭР', 0, 0.6, 6.2, 2.2, '#451a03');
+    if (!isBrewed) {
+      ctx.fillStyle = adjustHex(foilCol, 0.12);
+      ctx.beginPath();
+      ctx.moveTo(-1.2, -2.8);
+      ctx.lineTo(-2.4, -5.0);
+      ctx.lineTo(2.4, -5.0);
+      ctx.lineTo(1.2, -2.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = adjustHex(foilCol, -0.42);
+      ctx.lineWidth = 0.4;
+      ctx.stroke();
+    }
+    drawMicroLabelText(ctx, labelTxt, 0, 0.6, 6.2, 2.2, isBrewed ? '#e7e5e4' : (isColorLight(foilCol) ? '#451a03' : '#fef9c3'));
     return true;
   }
 
   if (baseId === 'coffee_drip_single') {
     drawShadow(ctx, 0, 5.8, 5.2, 1.4, 0.25);
-    const c = item?.labelColor || '#292524';
+    const isBrewed = item?.attributes?.state === 'brewed';
+    const c = isBrewed ? '#57534e' : (item?.labelColor || item?.attributes?.labelColor || '#292524');
+    const txt = item?.labelText || item?.attributes?.labelText || 'DRIP';
     ctx.fillStyle = c;
     ctx.beginPath();
     ctx.roundRect(-5.0, -5.6, 10.0, 11.2, 0.8);
     ctx.fill();
-    ctx.fillStyle = '#fafaf9';
+    ctx.fillStyle = isBrewed ? '#d6d3d1' : '#fafaf9';
     ctx.beginPath();
     ctx.roundRect(-4.0, -2.2, 8.0, 5.6, 0.5);
     ctx.fill();
     drawCrimpedSeal(ctx, -5.0, -5.6, 10.0, 1.2, adjustHex(c, 0.16), false);
     drawCrimpedSeal(ctx, -5.0, 4.4, 10.0, 1.2, adjustHex(c, -0.18), false);
-    drawMicroLabelText(ctx, 'DRIP', 0, 0.5, 6.6, 2.6, '#1c1917');
+    drawMicroLabelText(ctx, txt, 0, 0.5, 6.6, 2.6, '#1c1917');
     return true;
   }
 
   if (baseId === 'coffee_capsule_single') {
     drawShadow(ctx, 0, 4.2, 4.2, 1.5, 0.28);
-    const col = item?.labelColor || '#7c2d12';
+    const col = item?.labelColor || item?.attributes?.labelColor || '#7c2d12';
     const capGrad = ctx.createLinearGradient(-4, -3, 4, 3);
     capGrad.addColorStop(0, adjustHex(col, 0.28));
     capGrad.addColorStop(0.5, col);
@@ -314,7 +340,7 @@ export function drawTeaCoffeePackagingItem(
     ctx.closePath();
     ctx.fill();
     // Aluminum rim flange
-    ctx.fillStyle = '#e2e8f0';
+    ctx.fillStyle = item?.labelAccentColor || item?.attributes?.labelAccentColor || '#e2e8f0';
     ctx.beginPath();
     ctx.ellipse(0, 2.5, 4.6, 1.35, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -327,7 +353,9 @@ export function drawTeaCoffeePackagingItem(
   if (baseId === 'coffee_stick_single' || baseId === 'coffee_sachet_single') {
     const isStick = baseId === 'coffee_stick_single';
     drawShadow(ctx, 0, isStick ? 6.4 : 4.8, isStick ? 2.4 : 4.2, 1.2, 0.24);
-    const col = item?.labelColor || '#78350f';
+    const col = item?.labelColor || item?.attributes?.labelColor || '#78350f';
+    const paperCol = item?.labelPaperColor || item?.attributes?.labelPaperColor || '#fef3c7';
+    const txt = item?.labelText || item?.attributes?.labelText || (isStick ? '3в1' : 'ГОЛД');
     const w = isStick ? 4.2 : 8.2;
     const h = isStick ? 13.0 : 9.4;
     ctx.fillStyle = col;
@@ -336,9 +364,9 @@ export function drawTeaCoffeePackagingItem(
     ctx.fill();
     drawCrimpedSeal(ctx, -w / 2, -h / 2, w, 1.1, adjustHex(col, 0.2), false);
     drawCrimpedSeal(ctx, -w / 2, h / 2 - 1.1, w, 1.1, adjustHex(col, -0.2), false);
-    ctx.fillStyle = '#fef3c7';
+    ctx.fillStyle = paperCol;
     ctx.fillRect(-w / 2 + 0.4, -1.6, w - 0.8, 3.2);
-    drawMicroLabelText(ctx, isStick ? '3в1' : 'ГОЛД', 0, 0.0, w - 1.0, 2.0, '#451a03');
+    drawMicroLabelText(ctx, txt, 0, 0.0, w - 0.8, 2.0, isColorLight(paperCol) ? '#451a03' : '#fffbeb');
     return true;
   }
 

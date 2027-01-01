@@ -1751,6 +1751,15 @@ export function renderStreetProp(ctx: CanvasRenderingContext2D, prop: StreetProp
     case 'silo_tank':
       renderPropSiloTank(ctx, prop);
       break;
+    case 'grain_silo':
+      renderPropGrainSilo(ctx);
+      break;
+    case 'grain_conveyor':
+      renderPropGrainConveyor(ctx);
+      break;
+    case 'truck_scale':
+      renderPropTruckScale(ctx, prop);
+      break;
     case 'cable_spool':
       renderPropCableSpool(ctx, prop);
       break;
@@ -1873,6 +1882,18 @@ export function renderStreetProp(ctx: CanvasRenderingContext2D, prop: StreetProp
       break;
     case 'anthill':
       renderPropAnthill(ctx, prop);
+      break;
+    case 'grave_plot':
+      renderPropGravePlot(ctx, prop);
+      break;
+    case 'grave_family_fence':
+      renderPropGraveFamilyFence(ctx, prop);
+      break;
+    case 'cemetery_monument':
+      renderPropCemeteryMonument(ctx, prop);
+      break;
+    case 'cemetery_table':
+      renderPropCemeteryTable(ctx, prop);
       break;
   }
   ctx.restore();
@@ -6438,8 +6459,8 @@ export function getPlotHashKey(prop: StreetProp): number {
 export function renderPropFenceWoodVertical(ctx: CanvasRenderingContext2D, prop: StreetProp) {
   const hash = getPlotHashKey(prop);
 
-  const w = 36;
-  const halfW = w / 2; // 18
+  const w = prop.gateWidth ?? 36;
+  const halfW = w / 2;
 
   // Natural wood tone palettes based on deterministic plot hash (1 consistent color per plot!)
   const palettes = [
@@ -6512,19 +6533,22 @@ export function renderPropFenceWoodVertical(ctx: CanvasRenderingContext2D, prop:
   ctx.fillRect(halfW - 3, -3.5, 3.5, 1.5);
 
   // 3. Two Horizontal Joists / Stringer Beams (Продольные деревянные прожилины)
-  ctx.fillStyle = pal.dark;
-  ctx.fillRect(-halfW + 3, -2.5, w - 6, 2.2);
-  ctx.fillRect(-halfW + 3, 0.6, w - 6, 2.2);
+  if (w > 6) {
+    ctx.fillStyle = pal.dark;
+    ctx.fillRect(-halfW + 3, -2.5, w - 6, 2.2);
+    ctx.fillRect(-halfW + 3, 0.6, w - 6, 2.2);
 
-  // Stringer bevel highlight
-  ctx.fillStyle = pal.light;
-  ctx.fillRect(-halfW + 3, -2.5, w - 6, 0.6);
-  ctx.fillRect(-halfW + 3, 0.6, w - 6, 0.6);
+    // Stringer bevel highlight
+    ctx.fillStyle = pal.light;
+    ctx.fillRect(-halfW + 3, -2.5, w - 6, 0.6);
+    ctx.fillRect(-halfW + 3, 0.6, w - 6, 0.6);
+  }
 
   // 4. Vertical Pickets (Штакетины) neatly spaced with shaped tops
   const picketStep = 4.2;
-  const startX = -halfW + 4;
-  const picketCount = 7;
+  const usableW = Math.max(0, w - 8);
+  const picketCount = usableW > 0 ? Math.max(1, Math.round(usableW / picketStep)) : 0;
+  const startX = picketCount > 1 ? -((picketCount - 1) * picketStep) / 2 : 0;
 
   for (let i = 0; i < picketCount; i++) {
     const px = startX + i * picketStep;
@@ -6561,8 +6585,8 @@ export function renderPropFenceWoodVertical(ctx: CanvasRenderingContext2D, prop:
 export function renderPropFenceMetalVertical(ctx: CanvasRenderingContext2D, prop: StreetProp) {
   const hash = getPlotHashKey(prop);
 
-  const w = 36;
-  const halfW = w / 2; // 18
+  const w = prop.gateWidth ?? 36;
+  const halfW = w / 2;
 
   // Popular suburban color coats (1 consistent color per plot!)
   const palettes = [
@@ -6618,30 +6642,34 @@ export function renderPropFenceMetalVertical(ctx: CanvasRenderingContext2D, prop
 
   // 3. Corrugated vertical ribs profile (трапециевидный профиль профлиста)
   const ribW = 3.6;
-  for (let rx = -halfW + 3; rx < halfW - 4; rx += ribW) {
+  for (let rx = -halfW + 3; rx < halfW - 2.5; rx += ribW) {
+    const rw = Math.min(ribW, halfW - 2 - rx);
+    if (rw < 1.2) break;
     // Shaded trough
     ctx.fillStyle = pal.dark;
-    ctx.fillRect(rx, -2.5, ribW * 0.5, 5);
+    ctx.fillRect(rx, -2.5, rw * 0.5, 5);
 
     // Raised crest
     ctx.fillStyle = pal.base;
-    ctx.fillRect(rx + ribW * 0.5, -3, ribW * 0.5, 6);
+    ctx.fillRect(rx + rw * 0.5, -3, rw * 0.5, 6);
 
     // Specular highlight on edge of crest
     ctx.fillStyle = pal.light;
-    ctx.fillRect(rx + ribW * 0.5, -3, 0.8, 6);
+    ctx.fillRect(rx + rw * 0.5, -3, Math.min(0.8, rw * 0.5), 6);
 
     // Self-tapping roofing screws with colored washer
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(rx + ribW * 0.5 + 0.3, -1.8, 0.7, 0.7);
-    ctx.fillRect(rx + ribW * 0.5 + 0.3, 1.2, 0.7, 0.7);
+    ctx.fillRect(rx + rw * 0.5 + 0.3, -1.8, 0.7, 0.7);
+    ctx.fillRect(rx + rw * 0.5 + 0.3, 1.2, 0.7, 0.7);
   }
 
   // 4. Protective top finish coping rail (П-образная финишная планка)
-  ctx.fillStyle = pal.cap;
-  ctx.fillRect(-halfW + 2, -3.2, w - 4, 1.2);
-  ctx.fillStyle = pal.light;
-  ctx.fillRect(-halfW + 2, -3.2, w - 4, 0.4);
+  if (w > 4) {
+    ctx.fillStyle = pal.cap;
+    ctx.fillRect(-halfW + 2, -3.2, w - 4, 1.2);
+    ctx.fillStyle = pal.light;
+    ctx.fillRect(-halfW + 2, -3.2, w - 4, 0.4);
+  }
 }
 
 // --- 3. WICKET GATE (АККУРАТНАЯ КАЛИТКА С РУЧКОЙ И ЗАМКОМ) ---
@@ -8379,4 +8407,656 @@ export function renderPropAnthill(ctx: CanvasRenderingContext2D, prop: StreetPro
 
 
 
+
+
+/** Металлический силос элеватора, диаметр около 10 м. */
+function renderPropGrainSilo(ctx: CanvasRenderingContext2D) {
+  const radius = 48;
+  ctx.fillStyle = '#57534e';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius + 3, 0, Math.PI * 2);
+  ctx.fill();
+  const seg = Math.PI / 12;
+  for (let i = 0; i < 24; i++) {
+    const a = i * seg;
+    const light = 0.5 - 0.5 * Math.sin(a + seg / 2 - Math.PI / 4);
+    ctx.fillStyle = `rgb(${120 + light * 70}, ${132 + light * 70}, ${145 + light * 70})`;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, radius, a, a + seg + 0.01);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1;
+  for (const r of [radius, radius * 0.68, radius * 0.36]) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.arc(0, 0, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(radius * 0.45, radius * 0.45, 9, 9);
+}
+
+/** Звено транспортерной галереи над силосами, длина 108. */
+function renderPropGrainConveyor(ctx: CanvasRenderingContext2D) {
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(-55, -9, 110, 18);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(-55, -6, 110, 5);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-55, -9, 110, 18);
+  for (let x = -42; x < 55; x += 18) {
+    ctx.beginPath();
+    ctx.moveTo(x, -9);
+    ctx.lineTo(x, 9);
+    ctx.stroke();
+  }
+}
+
+/** Площадка в уровень с землей: variant 0 - автомобильные весы, 1 - решетка приемной ямы. */
+function renderPropTruckScale(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  const w = 180;
+  const h = 56;
+  ctx.fillStyle = '#44403c';
+  ctx.fillRect(-w / 2 - 5, -h / 2 - 5, w + 10, h + 10);
+  ctx.fillStyle = prop.variant === 1 ? '#1c1917' : '#78716c';
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.strokeStyle = prop.variant === 1 ? '#a8a29e' : '#57534e';
+  ctx.lineWidth = prop.variant === 1 ? 2.5 : 1.5;
+  for (let x = -w / 2 + 10; x < w / 2; x += prop.variant === 1 ? 10 : 36) {
+    ctx.beginPath();
+    ctx.moveTo(x, -h / 2);
+    ctx.lineTo(x, h / 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#eab308';
+  for (const y of [-h / 2 - 5, h / 2]) {
+    for (let x = -w / 2; x < w / 2; x += 24) ctx.fillRect(x, y, 12, 5);
+  }
+}
+
+// --- OLD CEMETERY PROPS (СТАРОЕ КЛАДБИЩЕ ПОЛЫНОВКИ) ---
+
+function cemHash(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+/**
+ * Могильный участок разных эпох (variant 0..15):
+ * 0..3   — старые дореволюционные и довоенные (1890-1930): мшистые холмики, кованые и дубовые кресты, плиты.
+ * 4..7   — советские середины века (1940-1960): сварные железные пирамидки со звездой, окрашенные голубым/серебряным.
+ * 8..11  — позднесоветские (1970-1980): серые/чёрные стелы из терраццо/гранита, цоколь, щебень, гвоздики.
+ * 12..15 — современные (1990-2020): чёрный габбро-диабаз, цветник, плитка, цветы, лампадка.
+ */
+function renderPropGravePlot(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  const h = cemHash(prop.id || 'grave');
+  const v = ((prop.variant ?? (h % 16)) % 16 + 16) % 16;
+  const era = Math.floor(v / 4); // 0=old, 1=mid-soviet, 2=late-soviet, 3=modern
+  const sub = v % 4;
+  const isBroken = Boolean(prop.isBroken);
+
+  // Subtle organic mound dimensions
+  const mw = 18 + (h % 3);
+  const mh = 28 + ((h >>> 3) % 4);
+
+  // Ground contact shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(1.2, 1.8, mw * 0.54, mh * 0.52, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (era === 0) {
+    // --- ERA 0: Pre-Revolutionary / Early 20th c. (mossy sunken mound, oak/iron cross, limestone slab) ---
+    // Overgrown mossy earth mound
+    ctx.fillStyle = sub % 2 === 0 ? '#3f4a32' : '#4a4332';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, mw * 0.52, mh * 0.48, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft ridge crest
+    ctx.fillStyle = sub % 2 === 0 ? '#525f3c' : '#5b523d';
+    ctx.beginPath();
+    ctx.ellipse(-1, 1.5, mw * 0.30, mh * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Moss / lichen flecks
+    ctx.fillStyle = 'rgba(101, 134, 58, 0.55)';
+    for (let i = 0; i < 4; i++) {
+      const mx = (((h >>> (i * 3)) % 11) - 5);
+      const my = (((h >>> (i * 3 + 2)) % 19) - 8);
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.4 + (i % 2) * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (sub === 1) {
+      // Sunken cracked limestone horizontal ledger slab
+      ctx.save();
+      ctx.rotate(isBroken ? 0.14 : ((h % 7) - 3) * 0.025);
+      ctx.fillStyle = '#8b8678';
+      ctx.fillRect(-7.5, -9, 15, 22);
+      ctx.strokeStyle = '#57534e';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(-7.5, -9, 15, 22);
+      // Weathering & crack line
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(-6, 1);
+      ctx.lineTo(1, 3);
+      ctx.lineTo(7, -1);
+      ctx.stroke();
+      // Moss corner
+      ctx.fillStyle = 'rgba(77, 124, 15, 0.55)';
+      ctx.beginPath();
+      ctx.arc(-5.5, -7, 2.2, 0, Math.PI * 2);
+      ctx.arc(5, 10, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (sub === 2) {
+      // Small mossy river-stone boulder marker
+      ctx.fillStyle = '#6c6a62';
+      ctx.beginPath();
+      ctx.ellipse(0, -10.5, 5.5, 4.2, 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#9ca3af';
+      ctx.beginPath();
+      ctx.ellipse(-1.2, -11.5, 2.8, 1.8, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Weathered Orthodox wooden cross (sub 0) or rusted forged iron cross (sub 3)
+      ctx.save();
+      ctx.translate(0, -10.5);
+      ctx.rotate(isBroken ? 0.62 : ((h % 9) - 4) * 0.045);
+      // Stone base
+      ctx.fillStyle = '#57534e';
+      ctx.fillRect(-3.8, -2.6, 7.6, 5.2);
+      const colMain = sub === 3 ? '#3b2f2a' : '#59422e';
+      const colHi = sub === 3 ? '#6b4f3f' : '#856548';
+      // Cast shadow on ground (long old cross)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillRect(1, -1.5, 10, 2.2);
+      // Cross arms (top-down profile + bevel)
+      ctx.fillStyle = colMain;
+      ctx.fillRect(-6, -1.4, 12, 2.8);
+      ctx.fillRect(-1.5, -3.5, 3, 7);
+      ctx.fillStyle = colHi;
+      ctx.fillRect(-5.6, -1.2, 11.2, 0.9);
+      // Slanted lower bar hint
+      ctx.strokeStyle = colHi;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-2.5, 1.8);
+      ctx.lineTo(2.5, 0.9);
+      ctx.stroke();
+      ctx.restore();
+    }
+    return;
+  }
+
+  if (era === 1) {
+    // --- ERA 1: Mid-Century Soviet (1940s-1960s): painted iron pyramid obelisk with red star ---
+    const paintSets = [
+      { body: '#4c7c9b', light: '#7aa9c7', dark: '#2e4e63' }, // Faded sky-blue enamel
+      { body: '#6b7280', light: '#9ca3af', dark: '#374151' }, // Silver-grey paint
+      { body: '#4b6b58', light: '#739481', dark: '#2c4235' }, // Soviet sage-green
+      { body: '#6b4432', light: '#8c5d47', dark: '#45281c' }, // Rusted iron oxide
+    ];
+    const pal = paintSets[sub];
+
+    // Low concrete/iron border frame
+    ctx.fillStyle = '#3b4a33';
+    ctx.fillRect(-mw * 0.48, -mh * 0.44, mw * 0.96, mh * 0.88);
+    ctx.strokeStyle = pal.dark;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(-mw * 0.48, -mh * 0.44, mw * 0.96, mh * 0.88);
+
+    // Subtle bare soil patch + dry grass tufts
+    ctx.fillStyle = '#534536';
+    ctx.beginPath();
+    ctx.ellipse(0, 3, mw * 0.34, mh * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(132, 148, 72, 0.45)';
+    ctx.fillRect(-5, 6, 3, 2);
+    ctx.fillRect(3, -1, 2.5, 2.5);
+
+    // Welded iron pyramid obelisk at head end
+    ctx.save();
+    ctx.translate(0, -10.5);
+    ctx.rotate(isBroken ? 0.38 : 0);
+    // Cast shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+    ctx.fillRect(1, -2, 8, 6);
+    // Stepped metal base
+    ctx.fillStyle = '#374151';
+    ctx.fillRect(-5, -4, 10, 8);
+    // Pyramid body (4 facets)
+    ctx.fillStyle = pal.body;
+    ctx.beginPath();
+    ctx.moveTo(-4, -3.2); ctx.lineTo(4, -3.2); ctx.lineTo(0, 0); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = pal.light;
+    ctx.beginPath();
+    ctx.moveTo(-4, -3.2); ctx.lineTo(-4, 3.2); ctx.lineTo(0, 0); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = pal.dark;
+    ctx.beginPath();
+    ctx.moveTo(4, -3.2); ctx.lineTo(4, 3.2); ctx.lineTo(0, 0); ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-4, 3.2); ctx.lineTo(4, 3.2); ctx.lineTo(0, 0); ctx.closePath();
+    ctx.fill();
+    // Red five-pointed star emblem at apex
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillRect(-0.5, -0.5, 0.7, 0.7);
+    ctx.restore();
+
+    // Small tin plaque / forgotten blossom
+    if (h % 3 === 0) {
+      ctx.fillStyle = '#b91c1c';
+      ctx.beginPath();
+      ctx.arc(-2, 4, 1.4, 0, Math.PI * 2);
+      ctx.arc(1.5, 5, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+
+  if (era === 2) {
+    // --- ERA 2: Late Soviet (1970s-1980s): concrete curb, pebble bed, terrazzo/granite stele ---
+    const stoneSets = [
+      { stele: '#4b5563', light: '#9ca3af', bed: '#64748b' }, // Grey terrazzo
+      { stele: '#27272a', light: '#71717a', bed: '#57534e' }, // Dark basalt
+      { stele: '#524942', light: '#a89f91', bed: '#6b655c' }, // Warm marble-chip
+      { stele: '#334155', light: '#64748b', bed: '#52525b' }, // Blue-grey granite
+    ];
+    const pal = stoneSets[sub];
+
+    // Concrete curb border (цоколь)
+    ctx.fillStyle = '#78716c';
+    ctx.fillRect(-mw * 0.5, -mh * 0.48, mw, mh * 0.96);
+    ctx.strokeStyle = '#a8a29e';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(-mw * 0.5, -mh * 0.48, mw, mh * 0.96);
+
+    // Crushed pebble / gravel interior bed
+    ctx.fillStyle = pal.bed;
+    ctx.fillRect(-mw * 0.5 + 2.2, -mh * 0.48 + 2.2, mw - 4.4, mh * 0.96 - 4.4);
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.22)';
+    for (let i = 0; i < 6; i++) {
+      const gx = (((h >>> (i * 2)) % 13) - 6);
+      const gy = (((h >>> (i * 2 + 1)) % 19) - 7);
+      ctx.fillRect(gx, gy, 1.4, 1.4);
+    }
+
+    // Small raised granite flowerbed rectangle
+    ctx.fillStyle = '#3b2d22';
+    ctx.fillRect(-4.5, -2, 9, 12);
+    ctx.strokeStyle = '#a8a29e';
+    ctx.lineWidth = 0.7;
+    ctx.strokeRect(-4.5, -2, 9, 12);
+
+    // Red carnations / wildflowers
+    ctx.fillStyle = h % 2 === 0 ? '#dc2626' : '#eab308';
+    ctx.beginPath();
+    ctx.arc(-1.8, 3, 1.3, 0, Math.PI * 2);
+    ctx.arc(1.6, 5.5, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(-2, 4, 3, 1);
+
+    // Upright rectangular stele headstone (top bevel view)
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(-5.5, -12, 13.5, 7);
+    ctx.fillStyle = pal.stele;
+    ctx.fillRect(-6.5, -13, 13, 6);
+    ctx.fillStyle = pal.light;
+    ctx.fillRect(-6.5, -13, 13, 1.6);
+    // Tiny ceramic oval photo glint
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.ellipse(0, -10, 1.6, 1.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  // --- ERA 3: Modern (1990s-2020s): polished black gabbro-diabase, tiled border, bright flowers, lamp ---
+  // Paved dark-slate border
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(-mw * 0.52, -mh * 0.48, mw * 1.04, mh * 0.96);
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(-mw * 0.52, -mh * 0.48, mw * 1.04, mh * 0.96);
+
+  // Polished stone inner slab
+  ctx.fillStyle = sub === 1 ? '#3f2c2b' : (sub === 2 ? '#1f2937' : '#18181b');
+  ctx.fillRect(-mw * 0.52 + 2, -mh * 0.48 + 2, mw * 1.04 - 4, mh * 0.96 - 4);
+  // Subtle specular diagonal sheen
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.fillRect(-mw * 0.35, -mh * 0.3, mw * 0.7, 2.2);
+
+  // Neat flowerbed cutout with lush blossoms
+  ctx.fillStyle = '#2d2117';
+  ctx.fillRect(-4.8, -2.5, 9.6, 13);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(-4.8, -2.5, 9.6, 13);
+
+  const flowerPal = ['#ef4444', '#f59e0b', '#a855f7', '#ec4899'];
+  const fc1 = flowerPal[sub];
+  const fc2 = flowerPal[(sub + 2) % 4];
+  ctx.fillStyle = '#166534';
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 3.6, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = fc1;
+  ctx.beginPath();
+  ctx.arc(-1.8, 2.2, 1.4, 0, Math.PI * 2);
+  ctx.arc(1.8, 5.4, 1.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = fc2;
+  ctx.beginPath();
+  ctx.arc(1.5, 2.4, 1.2, 0, Math.PI * 2);
+  ctx.arc(-1.4, 6.4, 1.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Polished headstone plinth & arched monument
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+  ctx.fillRect(-6, -12.5, 14.5, 7.5);
+  ctx.fillStyle = '#09090b';
+  ctx.fillRect(-7.5, -13.5, 15, 6.5);
+  ctx.fillStyle = '#52525b';
+  ctx.fillRect(-7, -13.2, 14, 1.3);
+  // Subtle engraved glint lines
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+  ctx.fillRect(-3.5, -10.8, 7, 0.7);
+  ctx.fillRect(-2.5, -9.2, 5, 0.6);
+
+  // Tiny warm memorial candle lamp (лампадка)
+  if (h % 2 === 0) {
+    ctx.fillStyle = 'rgba(251, 146, 60, 0.25)';
+    ctx.beginPath();
+    ctx.arc(5.4, -4.5, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#b91c1c';
+    ctx.beginPath();
+    ctx.arc(5.4, -4.5, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(5.4, -4.5, 0.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/**
+ * Кованая/сварная семейная оградка на кладбище.
+ * Ширина: prop.gateWidth ?? 56, глубина: prop.armLength ?? 46.
+ * Передняя сторона (+Y) имеет небольшой входной проём с открытой калиткой.
+ */
+function renderPropGraveFamilyFence(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  const w = prop.gateWidth ?? 56;
+  const h = prop.armLength ?? 46;
+  const hw = w / 2;
+  const hh = h / 2;
+  const v = ((prop.variant ?? 0) % 4 + 4) % 4;
+  const colors = ['#1f2937', '#2b547e', '#2d4c3b', '#52382c']; // black, faded blue, green, rusty iron
+  const metal = colors[v];
+  const highlight = v === 1 ? '#60a5fa' : (v === 2 ? '#6ee7b7' : (v === 3 ? '#9a6b52' : '#64748b'));
+
+  // Subtle shadow
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.lineWidth = 2.6;
+  ctx.strokeRect(-hw + 1, -hh + 1.5, w, h);
+
+  // Perimeter wrought-iron rails with front gate gap (-7..+7)
+  ctx.strokeStyle = metal;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  // Top, left, right
+  ctx.moveTo(-hw, -hh); ctx.lineTo(hw, -hh);
+  ctx.moveTo(-hw, -hh); ctx.lineTo(-hw, hh);
+  ctx.moveTo(hw, -hh); ctx.lineTo(hw, hh);
+  // Front edge with narrow opening
+  ctx.moveTo(-hw, hh); ctx.lineTo(-8, hh);
+  ctx.moveTo(8, hh); ctx.lineTo(hw, hh);
+  ctx.stroke();
+
+  // Slightly ajar gate leaf swinging inward
+  ctx.strokeStyle = highlight;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(-8, hh);
+  ctx.lineTo(-2, hh - 10);
+  ctx.stroke();
+
+  // Decorative rail highlight + ball finials along posts
+  const posts: [number, number][] = [
+    [-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh], [-8, hh], [8, hh],
+  ];
+  for (const [px, py] of posts) {
+    ctx.fillStyle = metal;
+    ctx.beginPath();
+    ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = highlight;
+    ctx.beginPath();
+    ctx.arc(px - 0.5, py - 0.5, 0.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/**
+ * Знаковые памятники и сооружения кладбища:
+ * 0 — Братская могила / Воинский мемориал (1941-1945) с Вечным огнём
+ * 1 — Старый каменный склеп с мхом и решёткой
+ * 2 — Старая деревянная часовенка
+ * 3 — Высокий резной каменный крест на ступенчатом постаменте (центр аллеи)
+ */
+function renderPropCemeteryMonument(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  const v = ((prop.variant ?? 0) % 4 + 4) % 4;
+
+  if (v === 0) {
+    // --- WWII War Memorial / Братская могила ---
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(-34, -22, 72, 48);
+    // Stepped granite terrace
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(-36, -24, 72, 48);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-36, -24, 72, 48);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-28, -18, 56, 36);
+    // Dark granite memory wall / stele behind obelisk
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-24, -19, 48, 10);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-20, -16, 40, 1.5);
+    ctx.fillRect(-16, -13, 32, 1);
+    // Tall central obelisk base & pyramid top
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(-9, -15, 18, 16);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(-6, -12); ctx.lineTo(6, -12); ctx.lineTo(0, -7); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(0, -7, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    // Eternal Flame star plinth (Вечный огонь)
+    ctx.fillStyle = '#27272a';
+    ctx.fillRect(-7, 5, 14, 14);
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath();
+    ctx.arc(0, 12, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+    const glow = ctx.createRadialGradient(0, 12, 0.5, 0, 12, 12);
+    glow.addColorStop(0, 'rgba(254, 240, 138, 0.9)');
+    glow.addColorStop(0.4, 'rgba(249, 115, 22, 0.55)');
+    glow.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 12, 12, 0, Math.PI * 2);
+    ctx.fill();
+    // Crimson carnations along base
+    for (const fx of [-22, -16, 16, 22]) {
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(fx, 14, 2.2, 0, Math.PI * 2);
+      ctx.arc(fx + 2, 15.5, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+
+  if (v === 1) {
+    // --- Old Mossy Stone Family Crypt / Склеп ---
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.40)';
+    ctx.fillRect(-20, -18, 46, 42);
+    // Stone steps at front (+Y)
+    ctx.fillStyle = '#78716c';
+    ctx.fillRect(-13, 18, 26, 7);
+    ctx.fillStyle = '#57534e';
+    ctx.fillRect(-11, 21, 22, 3);
+    // Pitched weathered limestone vault roof
+    ctx.fillStyle = '#57534e';
+    ctx.fillRect(-22, -20, 44, 38);
+    ctx.fillStyle = '#78716c';
+    ctx.fillRect(-22, -20, 22, 38);
+    ctx.fillStyle = '#44403c';
+    ctx.fillRect(0, -20, 22, 38);
+    // Roof ridge + small cross silhouette
+    ctx.fillStyle = '#292524';
+    ctx.fillRect(-1.5, -20, 3, 38);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(-3.5, 12, 7, 1.6);
+    ctx.fillRect(-0.8, 9, 1.6, 7.6);
+    // Moss & creeping ivy
+    ctx.fillStyle = 'rgba(77, 124, 15, 0.55)';
+    ctx.beginPath();
+    ctx.arc(-14, -12, 5.5, 0, Math.PI * 2);
+    ctx.arc(-8, -16, 4.0, 0, Math.PI * 2);
+    ctx.arc(14, 10, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+    // Recessed oak & iron-grille door
+    ctx.fillStyle = '#1c1917';
+    ctx.fillRect(-7, 15, 14, 4);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-4, 15); ctx.lineTo(-4, 19);
+    ctx.moveTo(0, 15); ctx.lineTo(0, 19);
+    ctx.moveTo(4, 15); ctx.lineTo(4, 19);
+    ctx.stroke();
+    return;
+  }
+
+  if (v === 2) {
+    // --- Old Wooden Cemetery Chapel / Часовня ---
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+    ctx.fillRect(-20, -20, 48, 48);
+    // Planked porch steps
+    ctx.fillStyle = '#54351d';
+    ctx.fillRect(-10, 18, 20, 10);
+    // Hip timber shingle roof (4 slopes)
+    ctx.fillStyle = '#3b2414';
+    ctx.fillRect(-22, -22, 44, 40);
+    ctx.fillStyle = '#6b4226';
+    ctx.beginPath(); ctx.moveTo(-22, -22); ctx.lineTo(22, -22); ctx.lineTo(0, -2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#52321b';
+    ctx.beginPath(); ctx.moveTo(-22, -22); ctx.lineTo(-22, 18); ctx.lineTo(0, -2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#2d1a0d';
+    ctx.beginPath(); ctx.moveTo(22, -22); ctx.lineTo(22, 18); ctx.lineTo(0, -2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#402615';
+    ctx.beginPath(); ctx.moveTo(-22, 18); ctx.lineTo(22, 18); ctx.lineTo(0, -2); ctx.closePath(); ctx.fill();
+    // Little dark-copper cupola dome + golden Orthodox cross
+    ctx.fillStyle = '#1e3a34';
+    ctx.beginPath();
+    ctx.arc(0, -2, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#3d7064';
+    ctx.beginPath();
+    ctx.arc(-2, -4, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -7); ctx.lineTo(0, 3);
+    ctx.moveTo(-3.5, -3); ctx.lineTo(3.5, -3);
+    ctx.stroke();
+    // Warm icon-lamp glow at chapel entrance
+    const lamp = ctx.createRadialGradient(0, 22, 0.5, 0, 22, 11);
+    lamp.addColorStop(0, 'rgba(253, 224, 71, 0.65)');
+    lamp.addColorStop(1, 'rgba(253, 224, 71, 0)');
+    ctx.fillStyle = lamp;
+    ctx.beginPath();
+    ctx.arc(0, 22, 11, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  // --- v === 3: Central Carved Stone Cross on Stepped Plinth ---
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.beginPath();
+  ctx.arc(2, 2.5, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#78716c';
+  ctx.beginPath();
+  ctx.arc(0, 0, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#a8a29e';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.fillStyle = '#57534e';
+  ctx.fillRect(-7.5, -7.5, 15, 15);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(-6, -1.8, 12, 3.6);
+  ctx.fillRect(-1.8, -6, 3.6, 12);
+  ctx.fillStyle = 'rgba(77, 124, 15, 0.45)';
+  ctx.beginPath();
+  ctx.arc(-8, 7, 3, 0, Math.PI * 2);
+  ctx.arc(9, -6, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Поминальный столик со скамеечкой внутри или рядом с семейной оградкой. */
+function renderPropCemeteryTable(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  const v = ((prop.variant ?? 0) % 3 + 3) % 3;
+  const cols = ['#4c7c9b', '#6b4c30', '#4b6b58'];
+  const c = cols[v];
+  // Shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.fillRect(-6.5, -5, 15, 13);
+  // Table top
+  ctx.fillStyle = c;
+  ctx.fillRect(-7, -5.5, 14, 7.5);
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(-7, -5.5, 14, 7.5);
+  // Matching bench alongside (+Y)
+  ctx.fillStyle = c;
+  ctx.fillRect(-7, 4.2, 14, 3.4);
+  ctx.strokeRect(-7, 4.2, 14, 3.4);
+  // Tiny glass jar / blossom speck
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+  ctx.beginPath();
+  ctx.arc(-2.5, -1.8, 1.2, 0, Math.PI * 2);
+  ctx.fill();
+}
 

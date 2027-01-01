@@ -11748,7 +11748,7 @@ export class GameRenderer {
           ctx.fillRect(p.x - hw, p.y - hh, hw * 2, hh * 2);
         }
       } else {
-        const rad = (pt === 'silo_tank' || pt === 'yard_rotunda' || pt === 'haystack') ? 15.5 : 3.2;
+        const rad = pt === 'grain_silo' ? 48 : (pt === 'silo_tank' || pt === 'yard_rotunda' || pt === 'haystack') ? 15.5 : 3.2;
         ctx.moveTo(p.x + rad, p.y);
         ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
         hasBatchedCircles = true;

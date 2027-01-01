@@ -102,7 +102,11 @@ function getShopPreviewCacheKey(item: ShopItem): string {
   const rp = item.rollingPinAttributes
     ? `${item.rollingPinAttributes.modelId || ''}:${item.rollingPinAttributes.shape || ''}:${item.rollingPinAttributes.material || ''}:${item.rollingPinAttributes.pattern || ''}:${item.rollingPinAttributes.color || ''}`
     : '';
-  return `${item.id}|${item.itemId}|${firstInner}:${innerCount}|${fl}|${kw}|${ph}|${hw}|${pr}|${br}|${mt}|${dgKey}|${cmKey}|${rp}|${item.labelColor || ''}|${item.labelAccentColor || ''}|${item.labelPaperColor || ''}|${item.labelText || ''}|${item.packagingShape || ''}|${item.packagingSize || ''}|${item.materialFinish || ''}|${item.capColor || ''}|${item.containerTintColor || ''}`;
+  const innerAttrs = item.contents?.[0]?.attributes;
+  const iaKey = innerAttrs
+    ? `${innerAttrs.varietyRu || ''}:${innerAttrs.customColor || ''}:${innerAttrs.labelColor || ''}`
+    : '';
+  return `${item.id}|${item.itemId}|${firstInner}:${innerCount}|${iaKey}|${fl}|${kw}|${ph}|${hw}|${pr}|${br}|${mt}|${dgKey}|${cmKey}|${rp}|${item.labelColor || ''}|${item.labelAccentColor || ''}|${item.labelPaperColor || ''}|${item.labelText || ''}|${item.packagingShape || ''}|${item.packagingSize || ''}|${item.materialFinish || ''}|${item.capColor || ''}|${item.containerTintColor || ''}`;
 }
 function getShopPreviewItem(item: ShopItem): InventoryItem {
   const cacheKey = getShopPreviewCacheKey(item);

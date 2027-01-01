@@ -3172,6 +3172,13 @@ export interface InfusedSolidRecord {
   intensity: number; // 0.0..1.0
   color?: string;
   dissolved?: boolean;
+  brewLiquidType?: 'tea' | 'coffee';
+  varietyRu?: string;
+  ingredients?: string[];
+  flavorRu?: string;
+  preparationMethod?: string;
+  customEffects?: NonNullable<FluidSubstanceAttributes['customEffects']>;
+  customTasteMessages?: string[];
 }
 
 export interface FluidContainerState {
@@ -5488,13 +5495,42 @@ function inferSolidInfusionTint(item: InventoryItem): string {
   return '#d97706';
 }
 
+function isCapsulePortionItem(item: InventoryItem): boolean {
+  const id = (item.originalCatalogId || item.itemId || '').toLowerCase();
+  return id === 'coffee_capsule_single';
+}
+
+function isBrewablePortionItem(item: InventoryItem): boolean {
+  const id = (item.itemId || '').toLowerCase();
+  return (
+    id === 'tea_bag_single' ||
+    id === 'tea_pyramid_single' ||
+    id === 'tea_puerh_mini' ||
+    id === 'coffee_drip_single' ||
+    id === 'coffee_stick_single' ||
+    id === 'coffee_sachet_single'
+  );
+}
+
+function inferBrewLiquidType(item: InventoryItem): 'tea' | 'coffee' {
+  const eq = item.attributes?.culinaryEquivalentId;
+  if (eq === 'tea' || eq === 'coffee') return eq;
+  return item.itemId.toLowerCase().startsWith('coffee_') ? 'coffee' : 'tea';
+}
+
 function isSolubleSolidItem(item: InventoryItem): boolean {
   const id = (item.originalCatalogId || item.itemId || '').toLowerCase();
+  const baseId = (item.itemId || '').toLowerCase();
+  if (baseId === 'tea_bag_single' || baseId === 'tea_pyramid_single' || baseId === 'tea_puerh_mini' || baseId === 'coffee_drip_single' || baseId === 'coffee_capsule_single') {
+    return false;
+  }
   return (
     id === 'salt' ||
     id === 'salt_fine' ||
     id === 'sugar' ||
     id === 'sugar_cube' ||
+    baseId === 'coffee_stick_single' ||
+    baseId === 'coffee_sachet_single' ||
     id.includes('tea_bag') ||
     id.includes('instant_coffee') ||
     id.includes('bouillon_cube')
@@ -6160,14 +6196,18 @@ export function updateHybridContainerInteraction(
     avgChildTempCount++;
 
     // 3. Steeping / Infusion / Thermal Cooking inside culinary liquids
-    const isEdibleSolid = child.category === 'food' || child.category === 'drink' || isSolubleSolidItem(child);
+    const isCapsule = isCapsulePortionItem(child);
+    const isBrewPortion = isBrewablePortionItem(child);
+    const isEdibleSolid = !isCapsule && (child.category === 'food' || child.category === 'drink' || isSolubleSolidItem(child) || isBrewPortion);
     const isCulinaryLiquid = Boolean(liqDef?.isDrinkable) && isCulinaryMedium;
     const isSealedPack = Boolean(child.fluidStorage || (child.containerVisuals && !child.isOpen));
     const isCheese = isMeltableCheeseItem(child);
 
     if (isEdibleSolid && isCulinaryLiquid) {
+      const alreadyBrewedPortion = isBrewPortion && child.attributes?.state === 'brewed';
       const heatBoost = fluidTemp >= 120 ? 4.0 : fluidTemp >= 80 ? 3.5 : fluidTemp >= 55 ? 2.0 : fluidTemp >= 30 ? 1.0 : 0.45;
-      const baseInfuseStep = dtSeconds > 0 ? 0.018 * heatBoost * submersion * dtSeconds : 0.08 * submersion;
+      const brewRateFactor = alreadyBrewedPortion ? 0.25 : 1.0;
+      const baseInfuseStep = dtSeconds > 0 ? 0.018 * heatBoost * submersion * brewRateFactor * dtSeconds : 0.08 * submersion * brewRateFactor;
       const prevInf = child.infusionProgress || 0;
       const nextInf = Math.min(1.0, Number((prevInf + baseInfuseStep).toFixed(3)));
       if (nextInf !== prevInf) {
@@ -6175,7 +6215,9 @@ export function updateHybridContainerInteraction(
         changed = true;
       }
 
-      const cleanSolidName = child.nameRu.replace(/\s*\([^)]*\)\s*$/g, '').trim() || child.nameRu;
+      const cleanSolidName = (isBrewPortion && child.attributes?.varietyRu)
+        ? child.attributes.varietyRu
+        : (child.nameRu.replace(/\s*\([^)]*\)\s*$/g, '').trim() || child.nameRu);
       const tint = inferSolidInfusionTint(child);
       let rec = storage.infusedItems.find(r => r.itemId === child.itemId && r.nameRu === cleanSolidName);
       if (!rec) {
@@ -6185,10 +6227,36 @@ export function updateHybridContainerInteraction(
           intensity: nextInf,
           color: tint
         };
+        if (isBrewPortion) {
+          const attrs = child.attributes || {};
+          rec.brewLiquidType = inferBrewLiquidType(child);
+          rec.varietyRu = attrs.varietyRu || cleanSolidName;
+          const ings = Array.isArray(attrs.ingredients)
+            ? attrs.ingredients
+            : attrs.ingredients
+            ? [attrs.ingredients]
+            : undefined;
+          if (ings && ings.length > 0) rec.ingredients = [...ings];
+          if (attrs.flavorRu) rec.flavorRu = attrs.flavorRu;
+          if (attrs.preparationMethod) rec.preparationMethod = attrs.preparationMethod;
+          if (attrs.customEffects) rec.customEffects = { ...attrs.customEffects };
+          if (attrs.customTasteMessages && attrs.customTasteMessages.length > 0) {
+            rec.customTasteMessages = [...attrs.customTasteMessages];
+          }
+        }
         storage.infusedItems.push(rec);
         changed = true;
       } else if (nextInf > rec.intensity) {
         rec.intensity = nextInf;
+        changed = true;
+      }
+
+      if (isBrewPortion && !isOilMedium && !isSolubleSolidItem(child) && nextInf >= 0.95 && fluidTemp >= 55 && !alreadyBrewedPortion) {
+        child.attributes = {
+          ...(child.attributes || {}),
+          state: 'brewed',
+          stateNameRu: 'Заварено'
+        };
         changed = true;
       }
 
@@ -6306,7 +6374,7 @@ export function updateHybridContainerInteraction(
         }
       }
       // 3C. WATER / BROTH / ALCOHOL / ACID BOILING (Варка / томление)
-      else if (child.category === 'food' && !isSealedPack) {
+      else if (child.category === 'food' && !isSealedPack && !isBrewPortion) {
         const boilStartTemp = Math.min(72, (thermalProf?.boilingPointC ?? 100) - 18);
         const boilDoneTemp = Math.min(85, (thermalProf?.boilingPointC ?? 100) - 8);
         if (fluidTemp >= boilStartTemp && dtSeconds > 0) {
@@ -6412,75 +6480,189 @@ export function updateHybridContainerInteraction(
   // Update liquid color, ingredients, and nutrition from active infusions
   if (storage.infusedItems.length > 0 && liqDef?.isDrinkable) {
     const existingAttrs = storage.attributes || {};
-    const baseOilColor = isOilMedium ? (existingAttrs.customColor || liqDef.color || '#eab308') : (liqDef.color || '#38bdf8');
-    let blendedColor = baseOilColor;
-    const infusedNames: string[] = [];
-    let bonusHunger = 0;
-    let bonusHealth = 0;
-    let bonusEnergy = 0;
-    let maxIntensity = 0;
+    const brewRecords = storage.infusedItems.filter(inf => inf.brewLiquidType);
+    const canBrewTransform =
+      !isOilMedium &&
+      !existingAttrs.isHomemade &&
+      brewRecords.length > 0 &&
+      (storage.liquidId === 'water' || storage.liquidId === 'tea' || storage.liquidId === 'coffee');
 
-    for (const inf of storage.infusedItems) {
-      if (inf.intensity > maxIntensity) maxIntensity = inf.intensity;
-      if (!infusedNames.includes(inf.nameRu)) infusedNames.push(inf.nameRu);
-      if (inf.color && inf.intensity > 0.05) {
-        // Oils absorb only a subtle warm golden aromatic tint rather than turning muddy brown
-        const tintWeight = isOilMedium
-          ? Math.min(0.14, inf.intensity * 0.16)
-          : Math.min(0.42, inf.intensity * 0.45);
-        blendedColor = blendColorHex(blendedColor, 1.0 - tintWeight, inf.color, tintWeight);
+    if (canBrewTransform) {
+      let maxBrewIntensity = 0;
+      let coffeeWeight = 0;
+      let teaWeight = 0;
+      let brewColorSumR = 0;
+      let brewColorSumG = 0;
+      let brewColorSumB = 0;
+      let brewWeightTotal = 0;
+      const brewVarieties: string[] = [];
+      const brewIngredients: string[] = [];
+      const brewFlavors: string[] = [];
+      const brewTasteMsgs: string[] = [];
+      const hasDissolved = brewRecords.some(r => r.dissolved);
+      const effAccum: Record<string, number> = {};
+      const effWeights: Record<string, number> = {};
+
+      for (const inf of brewRecords) {
+        const w = Math.max(0.05, inf.intensity);
+        if (inf.intensity > maxBrewIntensity) maxBrewIntensity = inf.intensity;
+        if (inf.brewLiquidType === 'coffee') coffeeWeight += w;
+        else teaWeight += w;
+        const rgb = hexToRgbTuple(inf.color || '#78350f', [120, 53, 15]);
+        brewColorSumR += rgb[0] * w;
+        brewColorSumG += rgb[1] * w;
+        brewColorSumB += rgb[2] * w;
+        brewWeightTotal += w;
+        const vName = inf.varietyRu || inf.nameRu;
+        if (vName && !brewVarieties.includes(vName)) brewVarieties.push(vName);
+        if (inf.ingredients) {
+          for (const ing of inf.ingredients) {
+            if (ing && !brewIngredients.includes(ing)) brewIngredients.push(ing);
+          }
+        }
+        if (inf.flavorRu && !brewFlavors.includes(inf.flavorRu)) brewFlavors.push(inf.flavorRu);
+        if (inf.customTasteMessages) {
+          for (const msg of inf.customTasteMessages) {
+            if (msg && !brewTasteMsgs.includes(msg)) brewTasteMsgs.push(msg);
+          }
+        }
+        if (inf.customEffects) {
+          for (const [k, v] of Object.entries(inf.customEffects)) {
+            if (typeof v === 'number') {
+              effAccum[k] = (effAccum[k] || 0) + v * w;
+              effWeights[k] = (effWeights[k] || 0) + w;
+            }
+          }
+        }
       }
-      bonusHunger += Math.round(6 * inf.intensity);
-      bonusHealth += Math.round(3 * inf.intensity);
-      bonusEnergy += Math.round(3 * inf.intensity);
-    }
 
-    const baseEffects = liqDef.effects || {};
-    const baseIngs = Array.isArray(existingAttrs.ingredients)
-      ? existingAttrs.ingredients
-      : existingAttrs.ingredients
-      ? [existingAttrs.ingredients]
-      : [liqDef.nameRu];
+      const otherRecords = storage.infusedItems.filter(inf => !inf.brewLiquidType);
+      const otherNames: string[] = [];
+      for (const inf of otherRecords) {
+        if (!otherNames.includes(inf.nameRu)) otherNames.push(inf.nameRu);
+      }
 
-    const mergedIngs = Array.from(new Set([...baseIngs, ...infusedNames]));
-    if (existingAttrs.isHomemade) {
-      // Preserve authentic homemade varietyRu, preparationMethod, purpose & reasonAndOrigin; only append any newly added infused solids
-      storage.attributes = {
-        ...existingAttrs,
-        ingredients: mergedIngs,
-        sourceIngredients: mergedIngs,
+      const targetLiquidId: 'tea' | 'coffee' = coffeeWeight > teaWeight ? 'coffee' : 'tea';
+      if (storage.liquidId === 'water' && (maxBrewIntensity >= 0.25 || hasDissolved)) {
+        storage.liquidId = targetLiquidId;
+        changed = true;
+      }
+
+      const baseColHex = liqDef.color || '#38bdf8';
+      const targetBrewHex = brewWeightTotal > 0
+        ? rgbTupleToHex([brewColorSumR / brewWeightTotal, brewColorSumG / brewWeightTotal, brewColorSumB / brewWeightTotal])
+        : (LIQUID_REGISTRY[targetLiquidId]?.color || '#78350f');
+      const colorMix = Math.min(1.0, Math.pow(maxBrewIntensity, 0.72));
+      let blendedColor = blendColorHex(baseColHex, 1.0 - colorMix, targetBrewHex, colorMix);
+      for (const inf of otherRecords) {
+        if (inf.color && inf.intensity > 0.05) {
+          const w = Math.min(0.28, inf.intensity * 0.3);
+          blendedColor = blendColorHex(blendedColor, 1.0 - w, inf.color, w);
+        }
+      }
+
+      const varietyLabel = brewVarieties.slice(0, 2).join(' + ') + (brewVarieties.length > 2 ? ` и ещё ${brewVarieties.length - 2}` : '');
+      const fullVariety = otherNames.length > 0 ? `${varietyLabel} (${otherNames.slice(0, 2).join(', ')})` : varietyLabel;
+      const mergedIngs = Array.from(new Set(['Вода', ...brewIngredients, ...otherNames]));
+      const activeDef = LIQUID_REGISTRY[storage.liquidId as LiquidId] || liqDef;
+      const strength = Math.min(1.0, Math.max(0.25, maxBrewIntensity));
+      const computedEffects: NonNullable<FluidSubstanceAttributes['customEffects']> = {
+        thirst: effWeights.thirst ? Math.round(effAccum.thirst / effWeights.thirst) : (activeDef.effects.thirst ?? 30)
       };
-    } else {
-      const shortList = infusedNames.slice(0, 3).join(', ') + (infusedNames.length > 3 ? ` и ещё ${infusedNames.length - 3}` : '');
-      const isBrothLike = (storage.liquidId === 'water' || storage.liquidId === 'broth') && fluidTemp >= 75 && maxIntensity >= 0.45;
-      const baseVariety = (existingAttrs.varietyRu || liqDef.nameRu).replace(/\s*\([^)]*\)\s*$/g, '').trim() || liqDef.nameRu;
-      const infusionVariety = isBrothLike
-        ? `Отвар / Бульон (${shortList})`
-        : isOilMedium
-        ? `${baseVariety} (аромат: ${shortList})`
-        : `${baseVariety} (${shortList})`;
+      if (effWeights.hunger) computedEffects.hunger = Math.round((effAccum.hunger / effWeights.hunger) * strength);
+      if (effWeights.health) computedEffects.health = Math.round((effAccum.health / effWeights.health) * strength);
+      if (effWeights.energy) computedEffects.energy = Math.round((effAccum.energy / effWeights.energy) * strength);
+      if (effWeights.sleepiness) computedEffects.sleepiness = Math.round((effAccum.sleepiness / effWeights.sleepiness) * strength);
+      if (effWeights.soothePanic) computedEffects.soothePanic = Math.round((effAccum.soothePanic / effWeights.soothePanic) * strength);
 
       storage.attributes = {
         ...existingAttrs,
-        varietyRu: infusionVariety,
+        physicalForm: 'liquid',
+        physicalFormRu: undefined,
+        varietyRu: fullVariety,
         ingredients: mergedIngs,
+        flavorRu: brewFlavors.join(', ') || existingAttrs.flavorRu,
         customColor: blendedColor,
         visuals: {
           ...(existingAttrs.visuals || {}),
           color: blendedColor
         },
-        purpose: isOilMedium
-          ? `Ароматное масло для жарки (${shortList})`
-          : `Жидкость с погружёнными продуктами (${shortList})`,
-        customEffects: {
-          thirst: baseEffects.thirst ?? 25,
-          hunger: Math.min(65, (baseEffects.hunger || 0) + bonusHunger),
-          health: Math.min(35, (baseEffects.health || 0) + bonusHealth),
-          energy: Math.min(45, (baseEffects.energy || 0) + bonusEnergy),
-          sleepiness: baseEffects.sleepiness,
-          soothePanic: baseEffects.soothePanic
-        }
+        preparationMethod: hasDissolved ? 'Растворено в горячей воде' : 'Заварено из порции',
+        purpose: storage.liquidId === 'coffee' ? 'Бодрящий горячий напиток' : 'Ароматный заваренный напиток',
+        customEffects: computedEffects,
+        customTasteMessages: brewTasteMsgs.length > 0 ? brewTasteMsgs : activeDef.tasteMessages
       };
+    } else {
+      const baseOilColor = isOilMedium ? (existingAttrs.customColor || liqDef.color || '#eab308') : (liqDef.color || '#38bdf8');
+      let blendedColor = baseOilColor;
+      const infusedNames: string[] = [];
+      let bonusHunger = 0;
+      let bonusHealth = 0;
+      let bonusEnergy = 0;
+      let maxIntensity = 0;
+
+      for (const inf of storage.infusedItems) {
+        if (inf.intensity > maxIntensity) maxIntensity = inf.intensity;
+        if (!infusedNames.includes(inf.nameRu)) infusedNames.push(inf.nameRu);
+        if (inf.color && inf.intensity > 0.05) {
+          // Oils absorb only a subtle warm golden aromatic tint rather than turning muddy brown
+          const tintWeight = isOilMedium
+            ? Math.min(0.14, inf.intensity * 0.16)
+            : Math.min(0.42, inf.intensity * 0.45);
+          blendedColor = blendColorHex(blendedColor, 1.0 - tintWeight, inf.color, tintWeight);
+        }
+        bonusHunger += Math.round(6 * inf.intensity);
+        bonusHealth += Math.round(3 * inf.intensity);
+        bonusEnergy += Math.round(3 * inf.intensity);
+      }
+
+      const baseEffects = liqDef.effects || {};
+      const baseIngs = Array.isArray(existingAttrs.ingredients)
+        ? existingAttrs.ingredients
+        : existingAttrs.ingredients
+        ? [existingAttrs.ingredients]
+        : [liqDef.nameRu];
+
+      const mergedIngs = Array.from(new Set([...baseIngs, ...infusedNames]));
+      if (existingAttrs.isHomemade) {
+        // Preserve authentic homemade varietyRu, preparationMethod, purpose & reasonAndOrigin; only append any newly added infused solids
+        storage.attributes = {
+          ...existingAttrs,
+          ingredients: mergedIngs,
+          sourceIngredients: mergedIngs,
+        };
+      } else {
+        const shortList = infusedNames.slice(0, 3).join(', ') + (infusedNames.length > 3 ? ` и ещё ${infusedNames.length - 3}` : '');
+        const isBrothLike = (storage.liquidId === 'water' || storage.liquidId === 'broth') && fluidTemp >= 75 && maxIntensity >= 0.45;
+        const baseVariety = (existingAttrs.varietyRu || liqDef.nameRu).replace(/\s*\([^)]*\)\s*$/g, '').trim() || liqDef.nameRu;
+        const infusionVariety = isBrothLike
+          ? `Отвар / Бульон (${shortList})`
+          : isOilMedium
+          ? `${baseVariety} (аромат: ${shortList})`
+          : `${baseVariety} (${shortList})`;
+
+        storage.attributes = {
+          ...existingAttrs,
+          varietyRu: infusionVariety,
+          ingredients: mergedIngs,
+          customColor: blendedColor,
+          visuals: {
+            ...(existingAttrs.visuals || {}),
+            color: blendedColor
+          },
+          purpose: isOilMedium
+            ? `Ароматное масло для жарки (${shortList})`
+            : `Жидкость с погружёнными продуктами (${shortList})`,
+          customEffects: {
+            thirst: baseEffects.thirst ?? 25,
+            hunger: Math.min(65, (baseEffects.hunger || 0) + bonusHunger),
+            health: Math.min(35, (baseEffects.health || 0) + bonusHealth),
+            energy: Math.min(45, (baseEffects.energy || 0) + bonusEnergy),
+            sleepiness: baseEffects.sleepiness,
+            soothePanic: baseEffects.soothePanic
+          }
+        };
+      }
     }
   }
 
@@ -6757,7 +6939,7 @@ export function getFluidContainerDisplayName(item: InventoryItem): string {
   const liquid = LIQUID_REGISTRY[storage.liquidId as LiquidId] || LIQUID_REGISTRY.water;
   const isDry = isFluidStorageDryForm(storage);
   const substanceLabel =
-    (storage.liquidId === 'pasta' || storage.liquidId === 'detergent') && storage.attributes?.varietyRu
+    (storage.liquidId === 'pasta' || storage.liquidId === 'detergent' || storage.liquidId === 'tea' || storage.liquidId === 'coffee') && storage.attributes?.varietyRu
       ? storage.attributes.varietyRu
       : (storage.attributes?.varietyRu && (storage.components?.length || 0) > 1
         ? storage.attributes.varietyRu
