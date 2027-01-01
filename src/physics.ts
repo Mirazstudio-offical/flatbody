@@ -3077,6 +3077,19 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
         anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
         massKg: 12000, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
       };
+    case 'grain_silo':
+      return {
+        shape: 'circle', radius: 48, resistance: 10.0, isIndestructible: true, displayNameRu: 'силос элеватора',
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 400000, frictionStatic: 1.0, frictionKinetic: 1.0, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    case 'grain_conveyor':
+    case 'truck_scale':
+      return {
+        shape: 'none', resistance: 0, displayNameRu: prop.type === 'truck_scale' ? 'автомобильные весы' : 'транспортерная галерея',
+        anchorType: 'flush', postBreakMode: 'remain_solid',
+        massKg: 5000, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9, isWalkableWhenBroken: true
+      };
     case 'silo_tank':
       return {
         shape: 'circle', radius: 16, resistance: 10.0, isIndestructible: true, displayNameRu: 'силосная башня',

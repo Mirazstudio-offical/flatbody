@@ -1146,6 +1146,7 @@ function renderStreetPropShadows(
       prop.type === 'bus_stop' ||
       prop.type === 'shipping_container' ||
       prop.type === 'industrial_tank' ||
+      prop.type === 'grain_silo' ||
       prop.type === 'silo_tank' ||
       prop.type === 'water_tower' ||
       prop.type === 'industrial_floodlight' ||
@@ -1339,6 +1340,11 @@ function renderStreetPropShadows(
         const z = prop.type === 'silo_tank' ? 64 : 42;
         extrudeCylinderShadow(sCtx, prop.x, prop.y, r, 0, z, sunState);
         queueEraseCircle(prop.x, prop.y, r * 0.9);
+        break;
+      }
+      case 'grain_silo': {
+        extrudeCylinderShadow(sCtx, prop.x, prop.y, 48, 0, 150, sunState);
+        queueEraseCircle(prop.x, prop.y, 46);
         break;
       }
       case 'water_tower': {
