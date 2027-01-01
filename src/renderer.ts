@@ -1389,11 +1389,11 @@ export class GameRenderer {
       this.renderSidewalks(chunkCtx, chunkSidewalks, minX, minY, maxX, maxY, world);
     }
 
-    // 2b. Static Driveways from map.json
-    this.renderStaticDriveways(chunkCtx, world, minX, minY, maxX, maxY);
-
-    // 2c. Visual pedestrian paths / sidewalks (used by OpenStreetMap experimental maps)
+    // 2b. Visual pedestrian paths / sidewalks (drawn under driveways so road junctions stay flush)
     this.renderOsmPedestrianPaths(chunkCtx, world, minX, minY, maxX, maxY);
+
+    // 2c. Static Driveways from map.json
+    this.renderStaticDriveways(chunkCtx, world, minX, minY, maxX, maxY);
 
     // 2d. Polygon parking surfaces (OSM/Overture) drawn under roads/aisles so street lanes remain cleanly above
     this.renderPolygonParkingSurfaces(chunkCtx, world, minX, minY, maxX, maxY);
@@ -6010,115 +6010,6 @@ export class GameRenderer {
 
     if (visible.length === 0) return;
 
-    // Detect path-to-path intersections (shared waypoints, T-junctions & segment crossings) for seamless flared aprons
-    interface PathJunction { x: number; y: number; r: number; style: string; fill: string | CanvasPattern; tint: string; curb: string; verge: string; centerTint: string; }
-    const junctions: PathJunction[] = [];
-    const addJunction = (x: number, y: number, r: number, ref: RenderPathEntry) => {
-      for (let k = 0; k < junctions.length; k++) {
-        const j = junctions[k];
-        if (Math.hypot(j.x - x, j.y - y) < Math.max(j.r, r) * 0.72) {
-          if (r > j.r) {
-            j.r = r;
-            j.x = (j.x + x) * 0.5;
-            j.y = (j.y + y) * 0.5;
-          }
-          if (ref.style === 'stone' || (ref.style === 'asphalt' && j.style === 'dirt')) {
-            j.style = ref.style;
-            j.fill = ref.fill;
-            j.tint = ref.tint;
-            j.curb = ref.curb;
-            j.verge = ref.verge;
-            j.centerTint = ref.centerTint;
-          }
-          return;
-        }
-      }
-      junctions.push({
-        x, y, r,
-        style: ref.style,
-        fill: ref.fill,
-        tint: ref.tint,
-        curb: ref.curb,
-        verge: ref.verge,
-        centerTint: ref.centerTint
-      });
-    };
-
-    const segIntersect = (
-      ax: number, ay: number, bx: number, by: number,
-      cx: number, cy: number, dx: number, dy: number
-    ): { x: number; y: number } | null => {
-      const rX = bx - ax, rY = by - ay;
-      const sX = dx - cx, sY = dy - cy;
-      const denom = rX * sY - rY * sX;
-      if (Math.abs(denom) < 1e-4) return null;
-      const t = ((cx - ax) * sY - (cy - ay) * sX) / denom;
-      const u = ((cx - ax) * rY - (cy - ay) * rX) / denom;
-      if (t >= -0.02 && t <= 1.02 && u >= -0.02 && u <= 1.02) {
-        return { x: ax + t * rX, y: ay + t * rY };
-      }
-      return null;
-    };
-
-    for (let i = 0; i < visible.length; i++) {
-      const a = visible[i];
-      for (let j = i + 1; j < visible.length; j++) {
-        const b = visible[j];
-        const reach = Math.max(a.w, b.w) + 14;
-        if (a.maxX + reach < b.minX || b.maxX + reach < a.minX || a.maxY + reach < b.minY || b.maxY + reach < a.minY) continue;
-        const apronR = Math.max(a.w, b.w) * 0.72 + 5;
-        const ref = a.style === 'stone' || a.w >= b.w ? a : b;
-        for (let ai = 1; ai < a.wps.length; ai++) {
-          const p0 = a.wps[ai - 1], p1 = a.wps[ai];
-          for (let bi = 1; bi < b.wps.length; bi++) {
-            const q0 = b.wps[bi - 1], q1 = b.wps[bi];
-            const hit = segIntersect(p0.x, p0.y, p1.x, p1.y, q0.x, q0.y, q1.x, q1.y);
-            if (hit) {
-              addJunction(hit.x, hit.y, apronR, ref);
-              continue;
-            }
-            // Endpoint-to-segment snap for near T-junctions
-            const checkTip = (tx: number, ty: number, s0: { x: number; y: number }, s1: { x: number; y: number }) => {
-              const vx = s1.x - s0.x, vy = s1.y - s0.y;
-              const len2 = vx * vx + vy * vy;
-              if (len2 < 1) return;
-              const t = Math.max(0, Math.min(1, ((tx - s0.x) * vx + (ty - s0.y) * vy) / len2));
-              const px = s0.x + t * vx, py = s0.y + t * vy;
-              if (Math.hypot(tx - px, ty - py) <= reach * 0.65) {
-                addJunction((tx + px) * 0.5, (ty + py) * 0.5, apronR, ref);
-              }
-            };
-            if (ai === 1) checkTip(p0.x, p0.y, q0, q1);
-            if (ai === a.wps.length - 1) checkTip(p1.x, p1.y, q0, q1);
-            if (bi === 1) checkTip(q0.x, q0.y, p0, p1);
-            if (bi === b.wps.length - 1) checkTip(q1.x, q1.y, p0, p1);
-          }
-        }
-      }
-    }
-
-    // Also flare path endpoints where they join cemetery asphalt driveways
-    const driveways = world.driveways;
-    if (driveways && driveways.length > 0) {
-      for (let i = 0; i < visible.length; i++) {
-        const a = visible[i];
-        if (!a.isCemPath) continue;
-        const tips = [a.wps[0], a.wps[a.wps.length - 1]];
-        for (const tip of tips) {
-          for (let d = 0; d < driveways.length; d++) {
-            const dw = driveways[d];
-            if (!dw.id || !dw.id.startsWith('dw_cem_')) continue;
-            const cx = Math.max(dw.x, Math.min(dw.x + dw.width, tip.x));
-            const cy = Math.max(dw.y, Math.min(dw.y + dw.height, tip.y));
-            if (Math.hypot(tip.x - cx, tip.y - cy) <= a.w * 0.85 + 8) {
-              addJunction(cx, cy, a.w * 0.78 + 6, a);
-              break;
-            }
-          }
-        }
-      }
-    }
-
     const tracePath = (wps: { x: number; y: number }[]) => {
       ctx.beginPath();
       ctx.moveTo(wps[0].x, wps[0].y);
@@ -6160,13 +6051,6 @@ export class GameRenderer {
       tracePath(e.wps);
       ctx.stroke();
     }
-    for (let k = 0; k < junctions.length; k++) {
-      const j = junctions[k];
-      ctx.fillStyle = j.verge;
-      ctx.beginPath();
-      safeArc(ctx, j.x, j.y, j.r + 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
 
     // PASS 2: Outer curb / beveled stone edging / compacted soil shoulder
     for (let i = 0; i < visible.length; i++) {
@@ -6175,13 +6059,6 @@ export class GameRenderer {
       ctx.lineWidth = e.w + (e.style === 'stone' ? 5 : 4);
       tracePath(e.wps);
       ctx.stroke();
-    }
-    for (let k = 0; k < junctions.length; k++) {
-      const j = junctions[k];
-      ctx.fillStyle = j.curb;
-      ctx.beginPath();
-      safeArc(ctx, j.x, j.y, j.r + 2.5, 0, Math.PI * 2);
-      ctx.fill();
     }
 
     // PASS 3: Unified textured main surface (zero crossing seams!)
@@ -6195,17 +6072,6 @@ export class GameRenderer {
       ctx.lineWidth = e.w;
       tracePath(e.wps);
       ctx.stroke();
-    }
-    for (let k = 0; k < junctions.length; k++) {
-      const j = junctions[k];
-      ctx.fillStyle = j.fill;
-      ctx.beginPath();
-      safeArc(ctx, j.x, j.y, j.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = j.tint;
-      ctx.beginPath();
-      safeArc(ctx, j.x, j.y, j.r, 0, Math.PI * 2);
-      ctx.fill();
     }
 
     // PASS 4: Subtle worn center walking track & micro-detail (flagstone seams / pebbles / frayed grass edges)
@@ -6300,15 +6166,6 @@ export class GameRenderer {
           }
         }
       }
-    }
-
-    // Junction center stone/compacted sheen
-    for (let k = 0; k < junctions.length; k++) {
-      const j = junctions[k];
-      ctx.fillStyle = j.centerTint;
-      ctx.beginPath();
-      safeArc(ctx, j.x, j.y, j.r * 0.52, 0, Math.PI * 2);
-      ctx.fill();
     }
 
     ctx.restore();
