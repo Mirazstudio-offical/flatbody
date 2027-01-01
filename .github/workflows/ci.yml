@@ -96,6 +96,9 @@ jobs:
       - name: Dead ends (a queue must turn around and leave)
         run: npx tsx scripts/dead_end_traffic_test.ts
 
+      - name: Map markers (pins must point at a real place)
+        run: npx tsx scripts/map_markers_test.ts
+
       - name: Build frontend
         env:
           VITE_SUPABASE_URL: https://zpipuherkeguoyfdmyhw.supabase.co
