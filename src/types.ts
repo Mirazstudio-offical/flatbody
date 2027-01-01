@@ -2037,7 +2037,7 @@ export interface StaticDriveway {
   y: number;
   width: number;
   height: number;
-  type: 'ramp' | 'connection' | 'dirt' | 'gravel';
+  type: 'ramp' | 'connection' | 'dirt' | 'gravel' | 'asphalt';
 }
 
 export interface Tree {
