@@ -6039,6 +6039,107 @@ export class GameRenderer {
       ctx.lineTo(wps[wps.length - 1].x, wps[wps.length - 1].y);
     };
 
+    // Concave curb-return fillets (city-style, strictly outside the asphalt edge — zero circles)
+    interface PathFillet {
+      ax: number; ay: number;
+      cx: number; cy: number;
+      bx: number; by: number;
+      inx: number; iny: number;
+      e: RenderPathEntry;
+    }
+    const fillets: PathFillet[] = [];
+    const driveways = world.driveways;
+    if (driveways && driveways.length > 0) {
+      for (let i = 0; i < visible.length; i++) {
+        const e = visible[i];
+        if (!e.isCemPath) continue;
+        const wps = e.wps;
+        const hw = e.w * 0.5;
+        const filletR = e.style === 'stone'
+          ? Math.min(20, Math.max(12, e.w * 0.52))
+          : Math.min(14, Math.max(9, e.w * 0.42));
+
+        const ends: Array<{ tip: { x: number; y: number }; prev: { x: number; y: number } }> = [
+          { tip: wps[0], prev: wps[1] },
+          { tip: wps[wps.length - 1], prev: wps[wps.length - 2] }
+        ];
+        for (const end of ends) {
+          const dxRaw = end.prev.x - end.tip.x;
+          const dyRaw = end.prev.y - end.tip.y;
+          const dLen = Math.hypot(dxRaw, dyRaw);
+          if (dLen < 2) continue;
+          const ox = dxRaw / dLen;
+          const oy = dyRaw / dLen;
+
+          for (let d = 0; d < driveways.length; d++) {
+            const dw = driveways[d];
+            if (!dw.id || !dw.id.startsWith('dw_cem_') || dw.type !== 'asphalt') continue;
+            // Check each of the 4 edges; pick the edge the path exits from
+            const reach = hw + 10;
+            if (end.tip.x < dw.x - reach || end.tip.x > dw.x + dw.width + reach || end.tip.y < dw.y - reach || end.tip.y > dw.y + dw.height + reach) continue;
+
+            const dLeft = Math.abs(end.tip.x - dw.x);
+            const dRight = Math.abs(end.tip.x - (dw.x + dw.width));
+            const dTop = Math.abs(end.tip.y - dw.y);
+            const dBottom = Math.abs(end.tip.y - (dw.y + dw.height));
+
+            let nx = 0, ny = 0, ex = 0, ey = 0, tx = 0, ty = 0;
+            const minD = Math.min(dLeft, dRight, dTop, dBottom);
+            if (minD > reach) continue;
+
+            if (minD === dLeft && ox < -0.25) {
+              nx = -1; ny = 0; ex = dw.x; ey = end.tip.y; tx = 0; ty = 1;
+            } else if (minD === dRight && ox > 0.25) {
+              nx = 1; ny = 0; ex = dw.x + dw.width; ey = end.tip.y; tx = 0; ty = 1;
+            } else if (minD === dTop && oy < -0.25) {
+              nx = 0; ny = -1; ex = end.tip.x; ey = dw.y; tx = 1; ty = 0;
+            } else if (minD === dBottom && oy > 0.25) {
+              nx = 0; ny = 1; ex = end.tip.x; ey = dw.y + dw.height; tx = 1; ty = 0;
+            } else {
+              continue;
+            }
+
+            // Ensure mouth doesn't spill past the driveway corner
+            const proj = Math.max(0.55, ox * nx + oy * ny);
+            const effHw = Math.min(hw * 1.4, hw / proj);
+            for (const side of [-1, 1]) {
+              const cx = ex + tx * side * effHw;
+              const cy = ey + ty * side * effHw;
+              const ax = cx + ox * filletR;
+              const ay = cy + oy * filletR;
+              const bx = cx + tx * side * filletR;
+              const by = cy + ty * side * filletR;
+              // Skip if B spills beyond the driveway span
+              if (tx !== 0 && (bx < dw.x - 2 || bx > dw.x + dw.width + 2)) continue;
+              if (ty !== 0 && (by < dw.y - 2 || by > dw.y + dw.height + 2)) continue;
+              fillets.push({
+                ax, ay, cx, cy, bx, by,
+                inx: cx - nx * 3,
+                iny: cy - ny * 3,
+                e
+              });
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    const drawFilletWedge = (f: PathFillet) => {
+      ctx.beginPath();
+      ctx.moveTo(f.cx, f.cy);
+      ctx.lineTo(f.ax, f.ay);
+      ctx.quadraticCurveTo(f.cx, f.cy, f.bx, f.by);
+      ctx.lineTo(f.bx + (f.inx - f.cx), f.by + (f.iny - f.cy));
+      ctx.lineTo(f.inx, f.iny);
+      ctx.closePath();
+    };
+    const drawFilletCurve = (f: PathFillet) => {
+      ctx.beginPath();
+      ctx.moveTo(f.ax, f.ay);
+      ctx.quadraticCurveTo(f.cx, f.cy, f.bx, f.by);
+    };
+
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -6051,6 +6152,16 @@ export class GameRenderer {
       tracePath(e.wps);
       ctx.stroke();
     }
+    for (let k = 0; k < fillets.length; k++) {
+      const f = fillets[k];
+      ctx.strokeStyle = f.e.verge;
+      ctx.lineWidth = f.e.style === 'dirt' ? 12 : 10;
+      drawFilletCurve(f);
+      ctx.stroke();
+      ctx.fillStyle = f.e.verge;
+      drawFilletWedge(f);
+      ctx.fill();
+    }
 
     // PASS 2: Outer curb / beveled stone edging / compacted soil shoulder
     for (let i = 0; i < visible.length; i++) {
@@ -6059,6 +6170,16 @@ export class GameRenderer {
       ctx.lineWidth = e.w + (e.style === 'stone' ? 5 : 4);
       tracePath(e.wps);
       ctx.stroke();
+    }
+    for (let k = 0; k < fillets.length; k++) {
+      const f = fillets[k];
+      ctx.strokeStyle = f.e.curb;
+      ctx.lineWidth = f.e.style === 'stone' ? 5 : 4;
+      drawFilletCurve(f);
+      ctx.stroke();
+      ctx.fillStyle = f.e.curb;
+      drawFilletWedge(f);
+      ctx.fill();
     }
 
     // PASS 3: Unified textured main surface (zero crossing seams!)
@@ -6072,6 +6193,15 @@ export class GameRenderer {
       ctx.lineWidth = e.w;
       tracePath(e.wps);
       ctx.stroke();
+    }
+    for (let k = 0; k < fillets.length; k++) {
+      const f = fillets[k];
+      ctx.fillStyle = f.e.fill;
+      drawFilletWedge(f);
+      ctx.fill();
+      ctx.fillStyle = f.e.tint;
+      drawFilletWedge(f);
+      ctx.fill();
     }
 
     // PASS 4: Subtle worn center walking track & micro-detail (flagstone seams / pebbles / frayed grass edges)
@@ -6680,65 +6810,8 @@ export class GameRenderer {
         }
       } else {
         if (isCemDw) {
-          // Textured weathered cemetery asphalt with stone curb lip (no flat rectangles or oval blobs)
-          ctx.fillStyle = 'rgba(34, 42, 24, 0.34)';
-          ctx.fillRect(x0 - 4, y0 - 4, x1 - x0 + 8, y1 - y0 + 8);
-          ctx.fillStyle = '#585b5e';
-          ctx.fillRect(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4);
-          ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
-          ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-          ctx.fillStyle = 'rgba(28, 30, 34, 0.24)';
-          ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-
-          // Subtle worn dual drive tracks
-          ctx.fillStyle = 'rgba(138, 140, 144, 0.11)';
-          if (horiz) {
-            ctx.fillRect(x0, dw.y + dw.height * 0.22, x1 - x0, dw.height * 0.18);
-            ctx.fillRect(x0, dw.y + dw.height * 0.60, x1 - x0, dw.height * 0.18);
-          } else {
-            ctx.fillRect(dw.x + dw.width * 0.22, y0, dw.width * 0.18, y1 - y0);
-            ctx.fillRect(dw.x + dw.width * 0.60, y0, dw.width * 0.18, y1 - y0);
-          }
-
-          const step = 28;
-          const c0 = Math.floor(x0 / step);
-          const c1 = Math.ceil(x1 / step);
-          const r0 = Math.floor(y0 / step);
-          const r1 = Math.ceil(y1 / step);
-          for (let gy = r0; gy <= r1; gy++) {
-            for (let gx = c0; gx <= c1; gx++) {
-              const s = gx * 53.7 + gy * 97.3;
-              const h1 = dwHash(s);
-              const h2 = dwHash(s + 17.9);
-              const h3 = dwHash(s + 37.1);
-              const px = (gx + h1) * step;
-              const py = (gy + h2) * step;
-              if (px < x0 + 3 || px > x1 - 3 || py < y0 + 3 || py > y1 - 3) continue;
-
-              // Fine mineral aggregate speck instead of flat oval blotch
-              if (h3 > 0.62) {
-                ctx.fillStyle = h1 > 0.5 ? 'rgba(30, 31, 34, 0.28)' : 'rgba(128, 130, 134, 0.22)';
-                ctx.fillRect(px, py, 2.0 + h1 * 2.2, 1.8 + h2 * 1.6);
-              }
-              // Hairline crack
-              if (h1 > 0.84) {
-                ctx.strokeStyle = 'rgba(20, 20, 22, 0.45)';
-                ctx.lineWidth = 0.8;
-                ctx.beginPath();
-                ctx.moveTo(px - 6, py - 2);
-                ctx.lineTo(px, py + 3);
-                ctx.lineTo(px + 8, py + 1);
-                ctx.stroke();
-              }
-              const nearEdge = horiz
-                ? (py < dw.y + 11 || py > dw.y + dw.height - 11)
-                : (px < dw.x + 11 || px > dw.x + dw.width - 11);
-              if (nearEdge && h2 > 0.60) {
-                ctx.fillStyle = h3 > 0.6 ? 'rgba(60, 78, 36, 0.42)' : 'rgba(132, 86, 38, 0.46)';
-                ctx.fillRect(px - 1.5, py - 1.0, h3 > 0.6 ? 3.8 : 2.2, h3 > 0.6 ? 2.2 : 1.4);
-              }
-            }
-          }
+          // Rendered in unified two-pass block below so curbs never cut across intersections
+          continue;
         } else {
           // Draw clean asphalt surface
           ctx.fillStyle = '#32343a';
@@ -6751,10 +6824,13 @@ export class GameRenderer {
       }
     }
 
-    // Smooth corner fillets & unified asphalt over intersections of cemetery driveways
+    // Unified two-pass rendering for cemetery asphalt driveways + city-style R=20 concave corner fillets
     const cemDws = world.driveways.filter(d => d.id && d.id.startsWith('dw_cem_') && d.type === 'asphalt');
-    if (cemDws.length > 1) {
+    if (cemDws.length > 0) {
       const asphaltPat = GameRenderer.getAsphaltPattern(ctx);
+      const visibleCemDws = cemDws.filter(d => !(d.x + d.width < minX - 24 || d.x > maxX + 24 || d.y + d.height < minY - 24 || d.y > maxY + 24));
+      interface DwCorner { x: number; y: number; dx: number; dy: number; r: number; }
+      const dwCorners: DwCorner[] = [];
       for (let i = 0; i < cemDws.length; i++) {
         const a = cemDws[i];
         for (let j = i + 1; j < cemDws.length; j++) {
@@ -6765,33 +6841,122 @@ export class GameRenderer {
           const oy1 = Math.min(a.y + a.height, b.y + b.height);
           if (ox1 < ox0 - 16 || oy1 < oy0 - 16) continue;
           if (ox1 < minX - 40 || ox0 > maxX + 40 || oy1 < minY - 40 || oy0 > maxY + 40) continue;
+          const r = 20;
+          if (ox0 > Math.min(a.x, b.x) && oy0 > Math.min(a.y, b.y)) dwCorners.push({ x: ox0, y: oy0, dx: -1, dy: -1, r });
+          if (ox1 < Math.max(a.x + a.width, b.x + b.width) && oy0 > Math.min(a.y, b.y)) dwCorners.push({ x: ox1, y: oy0, dx: 1, dy: -1, r });
+          if (ox0 > Math.min(a.x, b.x) && oy1 < Math.max(a.y + a.height, b.y + b.height)) dwCorners.push({ x: ox0, y: oy1, dx: -1, dy: 1, r });
+          if (ox1 < Math.max(a.x + a.width, b.x + b.width) && oy1 < Math.max(a.y + a.height, b.y + b.height)) dwCorners.push({ x: ox1, y: oy1, dx: 1, dy: 1, r });
+        }
+      }
+      const traceCornerWedge = (c: DwCorner) => {
+        ctx.beginPath();
+        ctx.moveTo(c.x, c.y);
+        ctx.lineTo(c.x + c.dx * c.r, c.y);
+        ctx.arcTo(c.x, c.y, c.x, c.y + c.dy * c.r, c.r);
+        ctx.closePath();
+      };
+      const traceCornerArc = (c: DwCorner) => {
+        ctx.beginPath();
+        ctx.moveTo(c.x + c.dx * c.r, c.y);
+        ctx.arcTo(c.x, c.y, c.x, c.y + c.dy * c.r, c.r);
+      };
 
-          // Rounded corner aprons around the crossing box
-          const r = 18;
-          const cx0 = ox0, cy0 = oy0, cx1 = ox1, cy1 = oy1;
-          const corners = [
-            { x: cx0, y: cy0, dx: -1, dy: -1, check: () => cx0 > Math.min(a.x, b.x) && cy0 > Math.min(a.y, b.y) },
-            { x: cx1, y: cy0, dx: 1, dy: -1, check: () => cx1 < Math.max(a.x + a.width, b.x + b.width) && cy0 > Math.min(a.y, b.y) },
-            { x: cx0, y: cy1, dx: -1, dy: 1, check: () => cx0 > Math.min(a.x, b.x) && cy1 < Math.max(a.y + a.height, b.y + b.height) },
-            { x: cx1, y: cy1, dx: 1, dy: 1, check: () => cx1 < Math.max(a.x + a.width, b.x + b.width) && cy1 < Math.max(a.y + a.height, b.y + b.height) }
-          ];
-          const drawFillets = (fill: string | CanvasPattern) => {
-            ctx.fillStyle = fill;
-            for (const c of corners) {
-              if (!c.check()) continue;
+      // Pass 1: Soft mossy verge shadow & outer stone curb across all driveways and corner fillets
+      for (const dw of visibleCemDws) {
+        const x0 = Math.max(dw.x, minX - 16);
+        const y0 = Math.max(dw.y, minY - 16);
+        const x1 = Math.min(dw.x + dw.width, maxX + 16);
+        const y1 = Math.min(dw.y + dw.height, maxY + 16);
+        ctx.fillStyle = 'rgba(34, 42, 24, 0.34)';
+        ctx.fillRect(x0 - 4, y0 - 4, x1 - x0 + 8, y1 - y0 + 8);
+      }
+      for (const c of dwCorners) {
+        ctx.strokeStyle = 'rgba(34, 42, 24, 0.34)';
+        ctx.lineWidth = 8;
+        traceCornerArc(c);
+        ctx.stroke();
+      }
+      for (const dw of visibleCemDws) {
+        const x0 = Math.max(dw.x, minX - 16);
+        const y0 = Math.max(dw.y, minY - 16);
+        const x1 = Math.min(dw.x + dw.width, maxX + 16);
+        const y1 = Math.min(dw.y + dw.height, maxY + 16);
+        ctx.fillStyle = '#585b5e';
+        ctx.fillRect(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4);
+      }
+      for (const c of dwCorners) {
+        ctx.strokeStyle = '#585b5e';
+        ctx.lineWidth = 4;
+        traceCornerArc(c);
+        ctx.stroke();
+        ctx.fillStyle = '#585b5e';
+        traceCornerWedge(c);
+        ctx.fill();
+      }
+
+      // Pass 2: Seamless textured asphalt surface & R=20 corner fillets (zero crossing curb lines!)
+      for (const dw of visibleCemDws) {
+        const x0 = Math.max(dw.x, minX - 16);
+        const y0 = Math.max(dw.y, minY - 16);
+        const x1 = Math.min(dw.x + dw.width, maxX + 16);
+        const y1 = Math.min(dw.y + dw.height, maxY + 16);
+        ctx.fillStyle = asphaltPat;
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.fillStyle = 'rgba(28, 30, 34, 0.24)';
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      }
+      for (const c of dwCorners) {
+        ctx.fillStyle = asphaltPat;
+        traceCornerWedge(c);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(28, 30, 34, 0.24)';
+        traceCornerWedge(c);
+        ctx.fill();
+      }
+
+      // Pass 3: Worn dual drive tracks, aggregate flecks & hairline cracks
+      for (const dw of visibleCemDws) {
+        const horiz = dw.width >= dw.height;
+        const x0 = Math.max(dw.x, minX - 16);
+        const y0 = Math.max(dw.y, minY - 16);
+        const x1 = Math.min(dw.x + dw.width, maxX + 16);
+        const y1 = Math.min(dw.y + dw.height, maxY + 16);
+        ctx.fillStyle = 'rgba(138, 140, 144, 0.11)';
+        if (horiz) {
+          ctx.fillRect(x0, dw.y + dw.height * 0.22, x1 - x0, dw.height * 0.18);
+          ctx.fillRect(x0, dw.y + dw.height * 0.60, x1 - x0, dw.height * 0.18);
+        } else {
+          ctx.fillRect(dw.x + dw.width * 0.22, y0, dw.width * 0.18, y1 - y0);
+          ctx.fillRect(dw.x + dw.width * 0.60, y0, dw.width * 0.18, y1 - y0);
+        }
+        const step = 28;
+        const c0 = Math.floor(x0 / step);
+        const c1 = Math.ceil(x1 / step);
+        const r0 = Math.floor(y0 / step);
+        const r1 = Math.ceil(y1 / step);
+        for (let gy = r0; gy <= r1; gy++) {
+          for (let gx = c0; gx <= c1; gx++) {
+            const s = gx * 53.7 + gy * 97.3;
+            const h1 = dwHash(s);
+            const h2 = dwHash(s + 17.9);
+            const h3 = dwHash(s + 37.1);
+            const px = (gx + h1) * step;
+            const py = (gy + h2) * step;
+            if (px < x0 + 3 || px > x1 - 3 || py < y0 + 3 || py > y1 - 3) continue;
+            if (h3 > 0.62) {
+              ctx.fillStyle = h1 > 0.5 ? 'rgba(30, 31, 34, 0.28)' : 'rgba(128, 130, 134, 0.22)';
+              ctx.fillRect(px, py, 2.0 + h1 * 2.2, 1.8 + h2 * 1.6);
+            }
+            if (h1 > 0.84) {
+              ctx.strokeStyle = 'rgba(20, 20, 22, 0.45)';
+              ctx.lineWidth = 0.8;
               ctx.beginPath();
-              ctx.moveTo(c.x, c.y);
-              ctx.lineTo(c.x + c.dx * r, c.y);
-              ctx.quadraticCurveTo(c.x, c.y, c.x, c.y + c.dy * r);
-              ctx.closePath();
-              ctx.fill();
+              ctx.moveTo(px - 6, py - 2);
+              ctx.lineTo(px, py + 3);
+              ctx.lineTo(px + 8, py + 1);
+              ctx.stroke();
             }
-            if (ox1 > ox0 && oy1 > oy0) {
-              ctx.fillRect(ox0 - 1, oy0 - 1, ox1 - ox0 + 2, oy1 - oy0 + 2);
-            }
-          };
-          drawFillets(asphaltPat);
-          drawFillets('rgba(28, 30, 34, 0.24)');
+          }
         }
       }
     }
