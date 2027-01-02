@@ -255,11 +255,16 @@ export class TerrainRenderer {
     if (cached) return cached;
 
     const size = 512;
+    const canScalePattern = typeof DOMMatrix !== 'undefined';
+    const patternScale = canScalePattern ? 2 : 1;
     const c = document.createElement('canvas');
-    c.width = size;
-    c.height = size;
+    c.width = size * patternScale;
+    c.height = size * patternScale;
     const pctx = c.getContext('2d');
     if (!pctx) return null;
+    if (patternScale !== 1) {
+      pctx.scale(patternScale, patternScale);
+    }
 
     const isWinter = season === 'winter';
     const isAutumn = season === 'autumn';
@@ -519,7 +524,12 @@ export class TerrainRenderer {
     }
 
     const pat = ctx.createPattern(c, 'repeat');
-    if (pat) this.microReliefPatterns.set(key, pat);
+    if (pat) {
+      if (patternScale !== 1 && typeof pat.setTransform === 'function') {
+        pat.setTransform(new DOMMatrix().scale(1 / patternScale, 1 / patternScale));
+      }
+      this.microReliefPatterns.set(key, pat);
+    }
     return pat;
   }
 
