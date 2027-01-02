@@ -606,20 +606,25 @@ export class RailwayRenderer {
         ctx.strokeStyle = asphalt;
         ctx.lineWidth = cross.roadWidth;
         strokeAxis(railS - 110, railS + 110, 0);
-        ctx.strokeStyle = '#e5e7eb';
-        ctx.lineWidth = 1.4;
-        strokeAxis(railS - 110, railS + 110, -(halfRW - 4));
-        strokeAxis(railS - 110, railS + 110, halfRW - 4);
+        ctx.strokeStyle = '#f1f5f9';
+        ctx.lineWidth = 2.0;
+        strokeAxis(railS - 110, railS + 110, -(halfRW - 2.2));
+        strokeAxis(railS - 110, railS + 110, halfRW - 2.2);
         ctx.restore();
       }
 
-      // 2. Solid centre line (1.3 on this road) restored across the asphalt laid over the ballast
+      // 2. Solid white centre line (1.1 on 2-lane, 1.3 on 4-lane) restored across the asphalt laid over the ballast
       const stopStart = startBarrier - 50;
       const stopEnd = endBarrier + 50;
-      ctx.strokeStyle = '#eab308';
-      ctx.lineWidth = 1.4;
-      strokeAxis(firstRail - 120, lastRail + 120, -2);
-      strokeAxis(firstRail - 120, lastRail + 120, 2);
+      ctx.strokeStyle = '#f8fafc';
+      if (cross.roadWidth >= 140) {
+        ctx.lineWidth = 1.65;
+        strokeAxis(firstRail - 120, lastRail + 120, -2.2);
+        strokeAxis(firstRail - 120, lastRail + 120, 2.2);
+      } else {
+        ctx.lineWidth = 1.8;
+        strokeAxis(firstRail - 120, lastRail + 120, 0);
+      }
 
       // 3. Stop lines (1.12) across the right-hand lane of each approach
       ctx.strokeStyle = '#f8fafc';

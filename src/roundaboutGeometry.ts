@@ -7,6 +7,14 @@ import type { Roundabout, RoadSegment } from './types';
  * and a visible seam. Everything here is derived from existing map data (roundabout + road ends), nothing is
  * added to the map. Coordinates are world pixels.
  */
+export interface RoundaboutArmMouth {
+  ux: number;
+  uy: number;
+  hw: number;
+  e: number;
+  lanes: number;
+}
+
 export interface RoundaboutMouthGeometry {
   /** Asphalt polygons (flat [x0, y0, x1, y1, ...]) that join each arm to the disc, with rounded curb returns. */
   fills: number[][];
@@ -14,6 +22,8 @@ export interface RoundaboutMouthGeometry {
   edgeLines: number[][];
   /** Angular ranges [from, to] (radians, may wrap) of the ring that are covered by an arm mouth. */
   mouthRanges: Array<[number, number]>;
+  /** Road arm mouths entering this roundabout. */
+  armMouths: RoundaboutArmMouth[];
 }
 
 const CURB_RETURN_RADIUS = 30;
@@ -33,7 +43,7 @@ export function getRoundaboutMouthGeometry(rb: Roundabout, roads: RoadSegment[])
 }
 
 export function computeRoundaboutMouthGeometry(rb: Roundabout, roads: RoadSegment[]): RoundaboutMouthGeometry {
-  const result: RoundaboutMouthGeometry = { fills: [], edgeLines: [], mouthRanges: [] };
+  const result: RoundaboutMouthGeometry = { fills: [], edgeLines: [], mouthRanges: [], armMouths: [] };
   const R = rb.radius;
   if (!(R > 0)) return result;
 
@@ -70,6 +80,7 @@ export function computeRoundaboutMouthGeometry(rb: Roundabout, roads: RoadSegmen
       const crossU = Math.sqrt(R * R - hw * hw);
       if (e <= crossU + 0.5) continue;
       appendArm(result, rb, ux, uy, hw, e);
+      result.armMouths.push({ ux, uy, hw, e, lanes: road.lanes || 2 });
     }
   }
   return result;
