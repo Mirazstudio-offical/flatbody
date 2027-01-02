@@ -672,11 +672,13 @@ export function renderVehicleLiveryOverlay(vCtx: VehicleRenderContext): void {
   const canDrawHood = !hoodOpen && hoodLen >= 3.2 && !isVanOrBus;
   const hoodBandHW = Math.min(halfW * 0.58, 5.2);
 
-  // Rear deck / trunk region (for passenger cars & non-cutaway closed roofs)
+  const isPickup = t === 'pickup' || t === 'pickup_heavy' || t.startsWith('nv_pickup_');
+
+  // Rear deck / trunk region (for passenger sedans/coupes — skip pickups so stripes never cross cargo beds)
   const rearDeckX1 = tailX + 1.2;
   const rearDeckX2 = cabRearX - 0.8;
   const rearDeckLen = rearDeckX2 - rearDeckX1;
-  const canDrawRearDeck = !isNonIntegralTruck && !isVanOrBus && rearDeckLen >= 3.4;
+  const canDrawRearDeck = !isNonIntegralTruck && !isVanOrBus && !isPickup && rearDeckLen >= 3.4;
 
   // Roof center strip/label for closed roofs (skip cutaway open saloon!)
   const isCutaway = Boolean(car.isPlayerInsideSaloon);

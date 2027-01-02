@@ -5710,6 +5710,30 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
   // so trailer_vacuum, trailer_barrel, and engine-off parked trucks ("без вакуума") always drain & update pressure!
   updateVehicleFluidStorageSystem(car, dt, world, cosA, sinA, dmg);
 
+  // Smooth walk-in vehicle & trailer door, sideboard, tailgate, tonneau, and ramp animations
+  const animDoor = (
+    isOpen: boolean | undefined,
+    prog: number | undefined,
+    openDuration = 0.54,
+    closeDuration = 0.46
+  ): number | undefined => {
+    if (isOpen === undefined && prog === undefined) return prog;
+    const target = isOpen ? 1 : 0;
+    if (prog === undefined) return target;
+    if (Math.abs(prog - target) > 0.0005) {
+      const rate = target > 0.5 ? 1 / openDuration : 1 / closeDuration;
+      const step = Math.min(0.25, Math.max(0, dt)) * rate;
+      return target > 0.5 ? Math.min(1, prog + step) : Math.max(0, prog - step);
+    }
+    return target;
+  };
+
+  car.sideDoorProgress = animDoor(car.sideDoorOpen, car.sideDoorProgress, 0.56, 0.48);
+  car.rearDoorsProgress = animDoor(car.rearDoorsOpen, car.rearDoorsProgress, 0.62, 0.52);
+  car.frontDoorProgress = animDoor(car.frontDoorOpen, car.frontDoorProgress, 0.52, 0.44);
+  car.midDoorProgress = animDoor(car.midDoorOpen, car.midDoorProgress, 0.52, 0.44);
+  car.tailgateProgress = animDoor(car.tailgateOpen, car.tailgateProgress, 0.48, 0.40);
+
   // Trailers do not have engines, fuel systems, radiators, or internal thermal/fire mechanics
   if (isTrailerVehicle(car)) return;
 
@@ -5770,30 +5794,6 @@ export function updateVehicleSystems(car: Vehicle, dt: number, world: GameWorld)
       eng.hoodOpenProgress = targetPhase;
     }
   }
-
-  // Smooth walk-in vehicle door and tailgate animations (bus, van, truck bodies, GAZelle)
-  const animDoor = (
-    isOpen: boolean | undefined,
-    prog: number | undefined,
-    openDuration = 0.54,
-    closeDuration = 0.46
-  ): number | undefined => {
-    if (isOpen === undefined && prog === undefined) return prog;
-    const target = isOpen ? 1 : 0;
-    if (prog === undefined) return target;
-    if (Math.abs(prog - target) > 0.0005) {
-      const rate = target > 0.5 ? 1 / openDuration : 1 / closeDuration;
-      const step = Math.min(0.25, Math.max(0, dt)) * rate;
-      return target > 0.5 ? Math.min(1, prog + step) : Math.max(0, prog - step);
-    }
-    return target;
-  };
-
-  car.sideDoorProgress = animDoor(car.sideDoorOpen, car.sideDoorProgress, 0.56, 0.48);
-  car.rearDoorsProgress = animDoor(car.rearDoorsOpen, car.rearDoorsProgress, 0.62, 0.52);
-  car.frontDoorProgress = animDoor(car.frontDoorOpen, car.frontDoorProgress, 0.52, 0.44);
-  car.midDoorProgress = animDoor(car.midDoorOpen, car.midDoorProgress, 0.52, 0.44);
-  car.tailgateProgress = animDoor(car.tailgateOpen, car.tailgateProgress, 0.45, 0.38);
 
   settleEngineKnock(eng, fuel, dt);
 
