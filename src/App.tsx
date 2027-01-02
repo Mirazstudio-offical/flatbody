@@ -712,7 +712,15 @@ export default function App() {
   const isLoadingRef = useRef<boolean>(false);
   isLoadingRef.current = loadingScreen.isOpen;
   // Which screen the main menu opens on (the pause menu can send the player straight to the server list)
-  const [mainMenuInitialScreen, setMainMenuInitialScreen] = useState<'main' | 'servers'>('main');
+  const [mainMenuInitialScreen, setMainMenuInitialScreen] = useState<'main' | 'servers' | 'privacy' | 'tos'>(() => {
+    try {
+      const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+      const page = new URLSearchParams(window.location.search).get('page')?.toLowerCase();
+      if (hash === 'privacy' || page === 'privacy') return 'privacy';
+      if (hash === 'tos' || hash === 'terms' || page === 'tos' || page === 'terms') return 'tos';
+    } catch {}
+    return 'main';
+  });
   // Real session statistics shown on the pause screen (reset on new game / load)
   const sessionStatsRef = useRef<{ playMs: number; distPx: number; maxKmh: number; lastX: number | null; lastY: number | null; lastSaveAt: number | null }>(
     { playMs: 0, distPx: 0, maxKmh: 0, lastX: null, lastY: null, lastSaveAt: null }

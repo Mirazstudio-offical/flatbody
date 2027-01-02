@@ -1,0 +1,261 @@
+<!-- SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 -->
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Условия использования — Flatbody</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0e1014;
+      --card-bg: rgba(20, 22, 27, 0.85);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --text: #e9e6df;
+      --text-mut: #a29e93;
+      --text-dim: #706c64;
+      --accent: #c9922b;
+      --accent-bright: #e0ab45;
+      --accent-dim: rgba(201, 146, 43, 0.14);
+      --accent-border: rgba(201, 146, 43, 0.35);
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(201, 146, 43, 0.12) 0%, transparent 600px),
+        linear-gradient(180deg, #12141a 0%, #0a0b0e 100%);
+      color: var(--text);
+      font-family: 'Barlow', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    a { color: var(--accent-bright); text-decoration: none; transition: color 0.15s; }
+    a:hover { color: #fff; text-decoration: underline; }
+    .cn { font-family: 'Barlow Condensed', -apple-system, BlinkMacSystemFont, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
+
+    header {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(14, 16, 20, 0.92);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--card-border);
+      padding: 14px 28px;
+    }
+    .header-inner { max-width: 1080px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); }
+    .brand img { width: 34px; height: 34px; display: block; }
+    .brand span { font-size: 22px; font-weight: 700; line-height: 1; padding-bottom: 2px; border-bottom: 2px solid var(--accent-bright); }
+    .nav-links { display: flex; align-items: center; gap: 16px; }
+    .btn-link {
+      display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 8px;
+      font-size: 14px; font-weight: 600; background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--card-border); color: var(--text); text-decoration: none;
+      transition: background 0.15s, border-color 0.15s, transform 0.15s;
+    }
+    .btn-link:hover { background: rgba(201, 146, 43, 0.18); border-color: var(--accent-border); color: #fff; text-decoration: none; transform: translateY(-1px); }
+    .btn-link.primary { background: var(--accent); color: #120e06; border-color: var(--accent); font-weight: 700; }
+    .btn-link.primary:hover { background: var(--accent-bright); color: #000; }
+
+    main { flex: 1; max-width: 1080px; width: 100%; margin: 0 auto; padding: 40px 24px 80px; }
+    .hero { margin-bottom: 36px; padding-bottom: 24px; border-bottom: 1px solid var(--card-border); }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
+      background: var(--accent-dim); border: 1px solid var(--accent-border); color: var(--accent-bright);
+      font-size: 13px; font-weight: 600; margin-bottom: 14px;
+    }
+    h1 { font-size: 38px; font-weight: 700; line-height: 1.2; color: #fff; margin-bottom: 10px; }
+    .sub { color: var(--text-mut); font-size: 16px; }
+    .updated { margin-top: 8px; font-size: 13px; color: var(--text-dim); }
+
+    .content-grid { display: grid; grid-template-columns: 280px 1fr; gap: 36px; align-items: start; }
+    .toc-card { position: sticky; top: 90px; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 18px 20px; }
+    .toc-title { font-size: 13px; font-weight: 700; color: var(--accent-bright); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .toc-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+    .toc-list a { font-size: 13px; color: var(--text-mut); display: block; padding: 4px 8px; border-radius: 6px; transition: background 0.15s, color 0.15s; }
+    .toc-list a:hover { background: rgba(255, 255, 255, 0.05); color: #fff; text-decoration: none; }
+
+    .doc-section { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 28px 32px; margin-bottom: 24px; scroll-margin-top: 96px; }
+    .doc-section h2 { font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); padding-bottom: 10px; }
+    .doc-section h2 span.sec-num { color: var(--accent-bright); font-family: 'Barlow Condensed', sans-serif; font-size: 20px; }
+    .doc-section h3 { font-size: 17px; font-weight: 600; color: var(--accent-bright); margin: 18px 0 8px; }
+    .doc-section p { margin-bottom: 14px; color: var(--text); }
+    .doc-section p:last-child { margin-bottom: 0; }
+    .doc-section ul, .doc-section ol { margin: 10px 0 16px 24px; color: var(--text); }
+    .doc-section li { margin-bottom: 8px; }
+    .doc-section strong { color: #fff; font-weight: 600; }
+    .callout { background: rgba(201, 146, 43, 0.08); border-left: 3px solid var(--accent); border-radius: 6px; padding: 14px 18px; margin: 16px 0; font-size: 14px; }
+
+    footer { border-top: 1px solid var(--card-border); background: rgba(10, 11, 14, 0.9); padding: 28px; font-size: 14px; color: var(--text-mut); }
+    .footer-inner { max-width: 1080px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+
+    @media (max-width: 860px) {
+      .content-grid { grid-template-columns: 1fr; }
+      .toc-card { display: none; }
+      .doc-section { padding: 20px; }
+      h1 { font-size: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <a href="./" class="brand">
+        <img src="./favicon.svg" alt="Flatbody logo">
+        <span class="cn">FLATBODY</span>
+      </a>
+      <nav class="nav-links">
+        <a href="./privacy.html" class="btn-link">Политика конфиденциальности</a>
+        <a href="./" class="btn-link primary">В игру</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div class="badge cn">Пользовательское соглашение</div>
+      <h1 class="cn">Условия использования (Terms of Service)</h1>
+      <p class="sub">Правила доступа, лицензирования, сетевой игры и модификаций симулятора Flatbody.</p>
+      <div class="updated">Редакция от 1 января 2027 года • PolyForm Strict License 1.0.0 • MinServices / MirazStudio</div>
+    </div>
+
+    <div class="content-grid">
+      <aside class="toc-card">
+        <div class="toc-title cn">Содержание</div>
+        <ul class="toc-list">
+          <li><a href="#sec-acceptance">1. Принятие соглашения</a></li>
+          <li><a href="#sec-license">2. Лицензия и права</a></li>
+          <li><a href="#sec-conduct">3. Поведение в мультиплеере</a></li>
+          <li><a href="#sec-mods">4. Модификации (UGC)</a></li>
+          <li><a href="#sec-physics">5. Симуляция физики</a></li>
+          <li><a href="#sec-disclaimer">6. Отказ от гарантий</a></li>
+          <li><a href="#sec-liability">7. Ограничение ответственности</a></li>
+          <li><a href="#sec-termination">8. Прекращение доступа</a></li>
+          <li><a href="#sec-contacts">9. Контакты</a></li>
+        </ul>
+      </aside>
+
+      <div class="doc-body">
+        <section id="sec-acceptance" class="doc-section">
+          <h2><span class="sec-num">01.</span> Принятие соглашения</h2>
+          <p>
+            Настоящие Условия использования (далее — «Условия» или «Соглашение») регулируют отношения между пользователем (далее — «Игрок» или «Вы») и разработчиками проекта <strong>Flatbody</strong> (<strong>MinServices</strong> / <strong>MirazStudio</strong>).
+          </p>
+          <p>
+            Запуская игру в браузере, создавая локальное сохранение, регистрируя учётную запись или подключаясь к сетевым серверам, вы подтверждаете, что прочитали, поняли и безоговорочно согласны со всеми положениями настоящих Условий и связанной с ними <a href="./privacy.html">Политикой конфиденциальности</a>.
+          </p>
+          <div class="callout">
+            Если вы не согласны с какими-либо положениями настоящих Условий, вам следует немедленно прекратить использование симулятора Flatbody.
+          </div>
+        </section>
+
+        <section id="sec-license" class="doc-section">
+          <h2><span class="sec-num">02.</span> Лицензия и интеллектуальная собственность</h2>
+          <p>
+            Исходный код, графические ассеты, физический движок, модели повреждений мягких тел (softbody) и алгоритмы симуляции Flatbody распространяются под лицензией <strong>PolyForm Strict License 1.0.0</strong>:
+          </p>
+          <ul>
+            <li><strong>Некоммерческое использование:</strong> вам предоставляется неисключительное право бесплатно запускать игру, создавать моды и изучать код в некоммерческих целях.</li>
+            <li><strong>Запрет коммерческого использования:</strong> продажа игры, платный доступ к закрытым сборкам, включение компонентов Flatbody в коммерческие продукты без предварительного письменного согласия MinServices категорически запрещены.</li>
+            <li><strong>Авторские права:</strong> все авторские права на название Flatbody, логотип, физические модели и исходный код принадлежат MinServices и авторам проекта.</li>
+          </ul>
+        </section>
+
+        <section id="sec-conduct" class="doc-section">
+          <h2><span class="sec-num">03.</span> Правила поведения в мультиплеере</h2>
+          <p>
+            При участии в сетевых сессиях (P2P или на выделенных серверах) игроки обязуются соблюдать базовые правила этикета и уважения:
+          </p>
+          <ol>
+            <li><strong>Запрет вредоносных действий:</strong> запрещено использовать эксплойты сетевого протокола, слать поддельные пакеты (malformed packets), вызывать переполнение буфера серверов или искусственные зависания физики у других участников сессии.</li>
+            <li><strong>Культура общения:</strong> в игровом чате запрещены оскорбления, травля, угрозы, разжигание ненависти, спам и реклама сторонних ресурсов.</li>
+            <li><strong>Правила серверов:</strong> администраторы и хосты отдельных серверов имеют право устанавливать дополнительные локальные правила игры на своих серверах.</li>
+          </ol>
+        </section>
+
+        <section id="sec-mods" class="doc-section">
+          <h2><span class="sec-num">04.</span> Модификации и пользовательский контент (UGC)</h2>
+          <p>
+            Flatbody поддерживает загрузку пользовательских модов (машин, карт, звуков и скриптов):
+          </p>
+          <ul>
+            <li>Вы сохраняете авторские права на созданные вами оригинальные модификации.</li>
+            <li>Запрещено создавать и распространять моды, содержащие вредоносный код, вирусы или контент, нарушающий авторские права третьих лиц.</li>
+            <li>Команда Flatbody не осуществляет предварительную модерацию сторонних модов и не несёт ответственности за работоспособность или возможные сбои клиента при их установке.</li>
+          </ul>
+        </section>
+
+        <section id="sec-physics" class="doc-section">
+          <h2><span class="sec-num">05.</span> Симуляция физики и краш-тестов</h2>
+          <p>
+            Flatbody является виртуальным симулятором вождения с реалистичной физикой деформации кузова, столкновений и узлов автомобиля:
+          </p>
+          <div class="callout">
+            Симуляция столкновений, повреждений и поведения техники носит исключительно развлекательный и экспериментальный характер. Никакие игровые ситуации не должны восприниматься как руководство или модель для поведения в реальном дорожном движении. Всегда соблюдайте ПДД в реальной жизни.
+          </div>
+        </section>
+
+        <section id="sec-disclaimer" class="doc-section">
+          <h2><span class="sec-num">06.</span> Отказ от гарантий (Disclaimer)</h2>
+          <p>
+            Игра Flatbody, веб-сайт и связанные сетевые сервисы предоставляются по принципу <strong>«КАК ЕСТЬ» (AS IS)</strong> и <strong>«ПО МЕРЕ ДОСТУПНОСТИ» (AS AVAILABLE)</strong>, без каких-либо явных или подразумеваемых гарантий, включая гарантии бесперебойной работы, точности расчёта физики или сохранности локальных файлов при очистке кэша браузера.
+          </p>
+        </section>
+
+        <section id="sec-liability" class="doc-section">
+          <h2><span class="sec-num">07.</span> Ограничение ответственности</h2>
+          <p>
+            В максимально допустимой применимым законодательством степени разработчики и правообладатели не несут ответственности за:
+          </p>
+          <ul>
+            <li>Любые прямые или косвенные убытки, возникшие вследствие использования или невозможности использования игры;</li>
+            <li>Потерю игрового прогресса, повреждение локальных сохранений при аппаратных сбоях или очистке кэша браузера;</li>
+            <li>Действия других игроков в сетевых комнатах P2P;</li>
+            <li>Перебои в работе сторонних сервисов (Supabase, GitHub, WebRTC провайдеров).</li>
+          </ul>
+        </section>
+
+        <section id="sec-termination" class="doc-section">
+          <h2><span class="sec-num">08.</span> Прекращение доступа</h2>
+          <p>
+            Мы оставляем за собой право в любое время и без предварительного уведомления ограничить доступ к сетевым возможностям или заблокировать учётную запись пользователя в случае выявления грубых нарушений настоящих Условий (включая попытки сетевых атак, несанкционированный доступ или деструктивное поведение).
+          </p>
+        </section>
+
+        <section id="sec-contacts" class="doc-section">
+          <h2><span class="sec-num">09.</span> Изменения и контактная информация</h2>
+          <p>
+            Условия могут обновляться по мере развития проекта. Продолжение использования игры после публикации обновлений означает ваше автоматическое согласие с изменёнными Условиями.
+          </p>
+          <p>
+            Для вопросов по лицензированию, условиям использования и правам интеллектуальной собственности:
+          </p>
+          <ul>
+            <li>Электронная почта: <a href="mailto:miraz.shilenin@gmail.com">miraz.shilenin@gmail.com</a></li>
+            <li>Репозиторий проекта: <a href="https://github.com/Mirazstudio-offical/flatbody" target="_blank" rel="noopener noreferrer">github.com/Mirazstudio-offical/flatbody</a></li>
+            <li>Текст лицензии PolyForm Strict: <a href="https://polyformproject.org/licenses/strict/1.0.0" target="_blank" rel="noopener noreferrer">polyformproject.org/licenses/strict/1.0.0</a></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <div>
+        <span>Flatbody &copy; MinServices. PolyForm Strict License 1.0.0.</span>
+      </div>
+      <div style="display: flex; gap: 18px;">
+        <a href="./tos.html">Условия использования</a>
+        <a href="./privacy.html">Политика конфиденциальности</a>
+        <a href="./">Играть онлайн</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

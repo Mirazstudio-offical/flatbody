@@ -1,0 +1,282 @@
+<!-- SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 -->
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Политика конфиденциальности — Flatbody</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0e1014;
+      --card-bg: rgba(20, 22, 27, 0.85);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --text: #e9e6df;
+      --text-mut: #a29e93;
+      --text-dim: #706c64;
+      --accent: #c9922b;
+      --accent-bright: #e0ab45;
+      --accent-dim: rgba(201, 146, 43, 0.14);
+      --accent-border: rgba(201, 146, 43, 0.35);
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(201, 146, 43, 0.12) 0%, transparent 600px),
+        linear-gradient(180deg, #12141a 0%, #0a0b0e 100%);
+      color: var(--text);
+      font-family: 'Barlow', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    a { color: var(--accent-bright); text-decoration: none; transition: color 0.15s; }
+    a:hover { color: #fff; text-decoration: underline; }
+    .cn { font-family: 'Barlow Condensed', -apple-system, BlinkMacSystemFont, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
+
+    header {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(14, 16, 20, 0.92);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--card-border);
+      padding: 14px 28px;
+    }
+    .header-inner { max-width: 1080px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); }
+    .brand img { width: 34px; height: 34px; display: block; }
+    .brand span { font-size: 22px; font-weight: 700; line-height: 1; padding-bottom: 2px; border-bottom: 2px solid var(--accent-bright); }
+    .nav-links { display: flex; align-items: center; gap: 16px; }
+    .btn-link {
+      display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 8px;
+      font-size: 14px; font-weight: 600; background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--card-border); color: var(--text); text-decoration: none;
+      transition: background 0.15s, border-color 0.15s, transform 0.15s;
+    }
+    .btn-link:hover { background: rgba(201, 146, 43, 0.18); border-color: var(--accent-border); color: #fff; text-decoration: none; transform: translateY(-1px); }
+    .btn-link.primary { background: var(--accent); color: #120e06; border-color: var(--accent); font-weight: 700; }
+    .btn-link.primary:hover { background: var(--accent-bright); color: #000; }
+
+    main { flex: 1; max-width: 1080px; width: 100%; margin: 0 auto; padding: 40px 24px 80px; }
+    .hero { margin-bottom: 36px; padding-bottom: 24px; border-bottom: 1px solid var(--card-border); }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
+      background: var(--accent-dim); border: 1px solid var(--accent-border); color: var(--accent-bright);
+      font-size: 13px; font-weight: 600; margin-bottom: 14px;
+    }
+    h1 { font-size: 38px; font-weight: 700; line-height: 1.2; color: #fff; margin-bottom: 10px; }
+    .sub { color: var(--text-mut); font-size: 16px; }
+    .updated { margin-top: 8px; font-size: 13px; color: var(--text-dim); }
+
+    .content-grid { display: grid; grid-template-columns: 280px 1fr; gap: 36px; align-items: start; }
+    .toc-card { position: sticky; top: 90px; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 18px 20px; }
+    .toc-title { font-size: 13px; font-weight: 700; color: var(--accent-bright); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .toc-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+    .toc-list a { font-size: 13px; color: var(--text-mut); display: block; padding: 4px 8px; border-radius: 6px; transition: background 0.15s, color 0.15s; }
+    .toc-list a:hover { background: rgba(255, 255, 255, 0.05); color: #fff; text-decoration: none; }
+
+    .doc-section { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 28px 32px; margin-bottom: 24px; scroll-margin-top: 96px; }
+    .doc-section h2 { font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); padding-bottom: 10px; }
+    .doc-section h2 span.sec-num { color: var(--accent-bright); font-family: 'Barlow Condensed', sans-serif; font-size: 20px; }
+    .doc-section h3 { font-size: 17px; font-weight: 600; color: var(--accent-bright); margin: 18px 0 8px; }
+    .doc-section p { margin-bottom: 14px; color: var(--text); }
+    .doc-section p:last-child { margin-bottom: 0; }
+    .doc-section ul, .doc-section ol { margin: 10px 0 16px 24px; color: var(--text); }
+    .doc-section li { margin-bottom: 8px; }
+    .doc-section strong { color: #fff; font-weight: 600; }
+    .callout { background: rgba(201, 146, 43, 0.08); border-left: 3px solid var(--accent); border-radius: 6px; padding: 14px 18px; margin: 16px 0; font-size: 14px; }
+
+    footer { border-top: 1px solid var(--card-border); background: rgba(10, 11, 14, 0.9); padding: 28px; font-size: 14px; color: var(--text-mut); }
+    .footer-inner { max-width: 1080px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+
+    @media (max-width: 860px) {
+      .content-grid { grid-template-columns: 1fr; }
+      .toc-card { display: none; }
+      .doc-section { padding: 20px; }
+      h1 { font-size: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <a href="./" class="brand">
+        <img src="./favicon.svg" alt="Flatbody logo">
+        <span class="cn">FLATBODY</span>
+      </a>
+      <nav class="nav-links">
+        <a href="./tos.html" class="btn-link">Условия использования</a>
+        <a href="./" class="btn-link primary">В игру</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div class="badge cn">Правовая информация</div>
+      <h1 class="cn">Политика конфиденциальности</h1>
+      <p class="sub">Информация о том, как симулятор Flatbody обрабатывает и защищает данные игроков.</p>
+      <div class="updated">Редакция от 1 января 2027 года • Применяется к веб-версии, PWA и серверным компонентам Flatbody</div>
+    </div>
+
+    <div class="content-grid">
+      <aside class="toc-card">
+        <div class="toc-title cn">Содержание</div>
+        <ul class="toc-list">
+          <li><a href="#sec-general">1. Общие положения</a></li>
+          <li><a href="#sec-data-collected">2. Обрабатываемые данные</a></li>
+          <li><a href="#sec-purposes">3. Цели обработки</a></li>
+          <li><a href="#sec-local-storage">4. Локальное хранилище</a></li>
+          <li><a href="#sec-multiplayer">5. Мультиплеер и WebRTC</a></li>
+          <li><a href="#sec-third-parties">6. Третьи лица и сервисы</a></li>
+          <li><a href="#sec-retention">7. Хранение и безопасность</a></li>
+          <li><a href="#sec-rights">8. Права пользователей</a></li>
+          <li><a href="#sec-contacts">9. Контакты и обновления</a></li>
+        </ul>
+      </aside>
+
+      <div class="doc-body">
+        <section id="sec-general" class="doc-section">
+          <h2><span class="sec-num">01.</span> Общие положения</h2>
+          <p>
+            Настоящая Политика конфиденциальности (далее — «Политика») определяет порядок обработки и защиты персональной и технической информации при использовании игры-симулятора <strong>Flatbody</strong> (включая веб-приложение, размещённое на платформе GitHub Pages, локальные сохранения, клиентские моды и сетевые серверы), разработанной командой <strong>MinServices</strong> / <strong>MirazStudio</strong>.
+          </p>
+          <p>
+            Мы уважаем приватность наших игроков. Игра спроектирована по принципу минимизации данных: подавляющее большинство данных (сохранения, физические модели техники, карты OpenStreetMap, параметры графики и звука) хранится исключительно на вашем личном устройстве.
+          </p>
+          <div class="callout">
+            Мы не собираем персональные данные в коммерческих или рекламных целях, не продаём информацию третьим лицам и не используем сторонние рекламные трекеры.
+          </div>
+        </section>
+
+        <section id="sec-data-collected" class="doc-section">
+          <h2><span class="sec-num">02.</span> Обрабатываемые данные</h2>
+          <p>В зависимости от того, как вы используете Flatbody, обрабатываются следующие категории данных:</p>
+
+          <h3>А. Локальные игровые данные (на вашем устройстве)</h3>
+          <ul>
+            <li><strong>Игровые сохранения:</strong> состояние персонажа, инвентарь, координаты в мире, купленная техника и недвижимость, история повреждений кузова и мягких тел (softbody).</li>
+            <li><strong>Пользовательские настройки:</strong> графический пресет, громкость звука, конфигурация клавиш управления (keybinds), режим работы коробки передач (МКПП/АКПП).</li>
+            <li><strong>Кэш модификаций:</strong> установленные игроком .zip-архивы карт, машин и скриптов.</li>
+          </ul>
+
+          <h3>Б. Данные учётной записи (при добровольной регистрации)</h3>
+          <ul>
+            <li><strong>Идентификатор и почта:</strong> адрес электронной почты при регистрации через форму входа Supabase Auth.</li>
+            <li><strong>Позывной (никнейм):</strong> публичное имя, отображаемое в списках друзей, лобби серверов и игровом чате.</li>
+            <li><strong>Авторизация через третьих провайдеров (OAuth):</strong> при выборе входа через Google, GitHub или Discord мы получаем только общедоступный ID профиля и адрес почты, подтверждённый провайдером. Пароли от ваших учётных записей нам никогда не передаются.</li>
+          </ul>
+
+          <h3>В. Техническая диагностика и журналы сбоев</h3>
+          <ul>
+            <li>Обезличенные журналы внутренней системы <code>crashLogger</code> (Blackbox): тип ошибки физического движка, стек вызовов JavaScript/Canvas, версия сборки. Эти данные генерируются на клиенте и могут быть выгружены в виде файла <code>.json</code> только по вашему прямому клику на кнопку «Скачать отчёт».</li>
+          </ul>
+        </section>
+
+        <section id="sec-purposes" class="doc-section">
+          <h2><span class="sec-num">03.</span> Цели обработки данных</h2>
+          <p>Обработка данных осуществляется исключительно в целях:</p>
+          <ol>
+            <li>Обеспечения работоспособности симулятора, физического расчёта столкновений и сохранения игрового прогресса.</li>
+            <li>Предоставления сетевого режима: авторизации на серверах, поиска лобби, обмена сообщениями в чате и синхронизации движения техники.</li>
+            <li>Синхронизации резервных копий миров и списков друзей для авторизованных пользователей.</li>
+            <li>Устранения технических неполадок, оптимизации быстродействия и защиты сетевых сессий от спама и атак.</li>
+          </ol>
+        </section>
+
+        <section id="sec-local-storage" class="doc-section">
+          <h2><span class="sec-num">04.</span> Локальное хранилище браузера</h2>
+          <p>
+            Flatbody использует механизмы <code>localStorage</code>, <code>sessionStorage</code> и <code>IndexedDB</code> веб-браузера исключительно для технических функций:
+          </p>
+          <ul>
+            <li>Хранение слотов сохранений (файлы <code>saveSlots</code>);</li>
+            <li>Кэширование загруженных тайлов карт OpenStreetMap и текстур;</li>
+            <li>Запоминание выбранных параметров экрана и звука;</li>
+            <li>Токены текущей сессии авторизации (для того, чтобы вам не приходилось входить повторно при перезагрузке вкладки).</li>
+          </ul>
+          <p>
+            Мы не используем рекламные файлы cookie (cookies) и аналитические жучки. Вы можете в любой момент очистить хранилище браузера в настройках сайта.
+          </p>
+        </section>
+
+        <section id="sec-multiplayer" class="doc-section">
+          <h2><span class="sec-num">05.</span> Мультиплеер и WebRTC P2P</h2>
+          <p>
+            В режиме сетевой игры используется гибридная архитектура:
+          </p>
+          <ul>
+            <li><strong>Peer-to-Peer (P2P via PeerJS / WebRTC):</strong> при подключении игроков друг к другу для прямой передачи физики и координат браузеры участников устанавливают прямое сетевое соединение. В процессе согласования соединения (сигналинга) участники обмениваются IP-адресами согласно протоколу ICE/STUN/TURN.</li>
+            <li><strong>Выделенные серверы (Dedicated Servers):</strong> при подключении к выделенному серверу игровой трафик передаётся на IP-адрес сервера хоста.</li>
+            <li>Содержимое текстового чата транслируется только участникам текущей игровой комнаты и не сохраняется для публичного просмотра.</li>
+          </ul>
+        </section>
+
+        <section id="sec-third-parties" class="doc-section">
+          <h2><span class="sec-num">06.</span> Сторонние сервисы и провайдеры</h2>
+          <p>Для обеспечения работы игры задействованы следующие проверенные провайдеры инфраструктуры:</p>
+          <ul>
+            <li><strong>Supabase:</strong> облачная база данных и сервис аутентификации для хранения профилей, комнат серверов и друзей. Сервера защищены современными стандартами шифрования.</li>
+            <li><strong>GitHub Pages:</strong> статический хостинг исходных файлов веб-клиента. При загрузке страниц применяются стандартные журналы доступа веб-серверов GitHub.</li>
+            <li><strong>Google, GitHub, Discord:</strong> сторонние провайдеры OAuth, используемые только в том случае, если вы лично нажимаете соответствующую кнопку входа.</li>
+            <li><strong>OpenStreetMap / Overpass API:</strong> генерация дорожных сеток и зданий для пользовательских локаций на основе открытых геоданных.</li>
+          </ul>
+        </section>
+
+        <section id="sec-retention" class="doc-section">
+          <h2><span class="sec-num">07.</span> Хранение и безопасность данных</h2>
+          <p>
+            Все сетевые взаимодействия игры с облачными API происходят исключительно по защищённому протоколу <strong>HTTPS / WSS</strong> с шифрованием TLS.
+          </p>
+          <p>
+            Пароли пользователей никогда не хранятся в открытом виде — аутентификация использует криптографическое хэширование. Локальные сохранения хранятся в песочнице вашего браузера и изолированы от других сайтов в соответствии с моделью безопасности Same-Origin Policy.
+          </p>
+        </section>
+
+        <section id="sec-rights" class="doc-section">
+          <h2><span class="sec-num">08.</span> Права пользователей</h2>
+          <p>Вы имеете полное право:</p>
+          <ul>
+            <li>Играть в Flatbody полностью анонимно в одиночном режиме без создания учётной записи;</li>
+            <li>В любой момент изменить свой отображаемый позывной в профиле;</li>
+            <li>Экспортировать свои сохранения и файлы модификаций через соответствующий интерфейс;</li>
+            <li>Запросить полное удаление своей учётной записи и связанных с ней резервных копий серверов из облачной базы данных.</li>
+          </ul>
+        </section>
+
+        <section id="sec-contacts" class="doc-section">
+          <h2><span class="sec-num">09.</span> Контакты и обновления</h2>
+          <p>
+            Мы оставляем за собой право вносить изменения в настоящую Политику по мере развития игры и добавления новых сетевых возможностей. Актуальная версия всегда доступна по адресу <code>/privacy.html</code>.
+          </p>
+          <p>
+            По всем вопросам, связанным с конфиденциальностью, удалением данных или безопасностью, вы можете связаться с нами:
+          </p>
+          <ul>
+            <li>Электронная почта: <a href="mailto:miraz.shilenin@gmail.com">miraz.shilenin@gmail.com</a></li>
+            <li>Репозиторий проекта: <a href="https://github.com/Mirazstudio-offical/flatbody" target="_blank" rel="noopener noreferrer">github.com/Mirazstudio-offical/flatbody</a></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <div>
+        <span>Flatbody &copy; MinServices. PolyForm Strict License 1.0.0.</span>
+      </div>
+      <div style="display: flex; gap: 18px;">
+        <a href="./tos.html">Условия использования</a>
+        <a href="./privacy.html">Политика конфиденциальности</a>
+        <a href="./">Играть онлайн</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

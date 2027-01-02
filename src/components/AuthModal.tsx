@@ -180,7 +180,14 @@ const AuthModal: React.FC<AuthModalProps> = ({ initialView, initialError, onClos
                       </button>
                     );
                   })}
-                  <p className="mut foot">Играть локально и заходить на серверы по коду можно без аккаунта.</p>
+                  <div className="foot">
+                    <p className="mut">Играть локально и заходить на серверы по коду можно без аккаунта.</p>
+                    <p className="legal-links">
+                      <a href="./privacy.html" target="_blank" rel="noopener noreferrer">Конфиденциальность</a>
+                      <span aria-hidden="true">·</span>
+                      <a href="./tos.html" target="_blank" rel="noopener noreferrer">Условия использования</a>
+                    </p>
+                  </div>
                 </section>
               )}
 
