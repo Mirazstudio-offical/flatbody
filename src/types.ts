@@ -540,6 +540,11 @@ export interface ScratchMark {
   length: number;
   angle: number;
   depth: number;
+  /** Обо что поцарапано; у старых сохранений нет. */
+  material?: 'metal' | 'concrete' | 'wood' | 'soft';
+  /** Краска другой машины. */
+  paint?: string;
+  seed?: number;
 }
 
 export interface EngineState {

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
 import { isRestingDebris } from './crashDebris';
+import { drawScratchMark } from './scratches';
 import { 
   ActivePlacement,
   Bird,
@@ -14755,18 +14756,7 @@ export class GameRenderer {
         ctx.closePath();
         ctx.clip();
 
-        for (const sc of dmg.scratches) {
-          ctx.save();
-          ctx.translate(sc.x, sc.y);
-          ctx.rotate(sc.angle);
-          ctx.strokeStyle = '#94a3b8';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(-sc.length / 2, 0);
-          ctx.lineTo(sc.length / 2, 0);
-          ctx.stroke();
-          ctx.restore();
-        }
+        for (const sc of dmg.scratches) drawScratchMark(ctx, sc, deform);
         ctx.restore();
       }
 
