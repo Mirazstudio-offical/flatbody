@@ -617,6 +617,10 @@ export class GameRenderer {
   private radialColorSprites = new Map<string, HTMLCanvasElement>();
   private chunksRebuiltThisFrame: number = 0;
   private chunkSeasonKeys = new Map<string, string>();
+  private chunkScales = new Map<string, number>();
+  private chunkPixelCount: number = 0;
+  private currentEffectiveZoom: number = 1;
+  private treeSpritesUpgradedThisFrame: number = 0;
 
   private getLightmapScale(): number {
     return Math.max(0.5, Math.min(1.0, performanceConfig.shadowResolutionScale ?? 0.75));
@@ -624,6 +628,20 @@ export class GameRenderer {
 
   private getMaterialBufferScale(): number {
     return this.backingScale > 0 ? this.backingScale : 1;
+  }
+
+  private getTargetSpriteScale(effectiveZoom: number): number {
+    if (performanceConfig.lowQualityRendering) return 1;
+    const z = Math.max(0.5, effectiveZoom);
+    if (isMobileOrLowEndDevice()) {
+      if (z <= 1.1) return 1;
+      if (z <= 1.6) return 1.5;
+      return 2;
+    }
+    if (z <= 1.1) return 1;
+    if (z <= 1.6) return 1.5;
+    if (z <= 2.25) return 2;
+    return 3;
   }
 
   /** Pre-baked 64x64 black-alpha radial sprite for zero-allocation lightmap darkness cutouts. */
@@ -1372,7 +1390,8 @@ export class GameRenderer {
     chunkCtx: CanvasRenderingContext2D,
     cx: number,
     cy: number,
-    world: GameWorld
+    world: GameWorld,
+    scale: number = 1
   ) {
     const chunkX = cx * this.chunkSize;
     const chunkY = cy * this.chunkSize;
@@ -1382,6 +1401,11 @@ export class GameRenderer {
     const maxY = chunkY + this.chunkSize;
 
     chunkCtx.save();
+    chunkCtx.setTransform(scale, 0, 0, scale, 0, 0);
+    chunkCtx.imageSmoothingEnabled = performanceConfig.imageSmoothing;
+    if ('imageSmoothingQuality' in chunkCtx) {
+      chunkCtx.imageSmoothingQuality = 'high';
+    }
     // Clear chunk canvas for reuse
     chunkCtx.clearRect(0, 0, this.chunkSize, this.chunkSize);
     // Translate standard world coordinates so standard draw functions draw directly into chunk canvas
@@ -1472,8 +1496,39 @@ export class GameRenderer {
   private static getMaxChunks(): number {
     return isMobileOrLowEndDevice() ? 28 : 64;
   }
+  private static getMaxChunkPixels(): number {
+    return isMobileOrLowEndDevice() ? 36_000_000 : 96_000_000;
+  }
   private static readonly MAX_MATERIAL_CHUNKS = 24;
-  private getChunkCanvas(cx: number, cy: number, world: GameWorld): HTMLCanvasElement {
+  private resizeChunkCanvas(canvas: HTMLCanvasElement, targetPx: number): number {
+    const oldPx = canvas.width * canvas.height;
+    if (canvas.width !== targetPx || canvas.height !== targetPx) {
+      canvas.width = targetPx;
+      canvas.height = targetPx;
+    }
+    return targetPx * targetPx - oldPx;
+  }
+  private evictExcessChunks(reservePx: number = 0) {
+    const maxChunks = GameRenderer.getMaxChunks();
+    const maxPixels = GameRenderer.getMaxChunkPixels();
+    while (
+      this.chunkCache.size > 0 &&
+      (this.chunkCache.size > maxChunks || this.chunkPixelCount + reservePx > maxPixels)
+    ) {
+      const oldestKey = this.chunkCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldCanvas = this.chunkCache.get(oldestKey);
+      this.chunkCache.delete(oldestKey);
+      this.chunkSeasonKeys.delete(oldestKey);
+      this.chunkScales.delete(oldestKey);
+      if (oldCanvas) {
+        this.chunkPixelCount = Math.max(0, this.chunkPixelCount - oldCanvas.width * oldCanvas.height);
+        oldCanvas.width = 0;
+        oldCanvas.height = 0;
+      }
+    }
+  }
+  private getChunkCanvas(cx: number, cy: number, world: GameWorld, targetScale: number = 1): HTMLCanvasElement {
     const ww = getEffectiveWeatherWeights(world);
     const snowTier = Math.round(Math.max(0, Math.min(1, ww.snowCover)) * 5);
     const roadSnowTier = Math.round(Math.max(0, Math.min(1, ww.roadSnowCover)) * 4);
@@ -1490,42 +1545,56 @@ export class GameRenderer {
       }
       this.chunkCache.clear();
       this.chunkSeasonKeys.clear();
+      this.chunkScales.clear();
+      this.chunkPixelCount = 0;
       this.lastChunkSeasonKey = seasonKey;
       this.lastChunkWorldRef = world;
     } else if (this.lastChunkSeasonKey !== seasonKey) {
       // Progressive weather/snow transition: keep existing chunk canvases and lazily refresh at most 1 stale chunk per frame
       this.lastChunkSeasonKey = seasonKey;
     }
+    const targetPx = Math.max(64, Math.round(this.chunkSize * targetScale));
+    const actualScale = targetPx / this.chunkSize;
     const key = `${cx},${cy}`;
     let canvas = this.chunkCache.get(key);
     if (!canvas) {
-      if (this.chunkCache.size >= GameRenderer.getMaxChunks()) {
+      const neededPx = targetPx * targetPx;
+      if (this.chunkCache.size >= GameRenderer.getMaxChunks() || this.chunkPixelCount + neededPx > GameRenderer.getMaxChunkPixels()) {
         const firstKey = this.chunkCache.keys().next().value;
         if (firstKey !== undefined) {
           const recycledCanvas = this.chunkCache.get(firstKey);
           this.chunkCache.delete(firstKey);
           this.chunkSeasonKeys.delete(firstKey);
+          this.chunkScales.delete(firstKey);
           if (recycledCanvas) {
+            this.chunkPixelCount = Math.max(0, this.chunkPixelCount - recycledCanvas.width * recycledCanvas.height);
             canvas = recycledCanvas;
           }
         }
       }
+      this.evictExcessChunks(neededPx);
       if (!canvas) {
         canvas = document.createElement('canvas');
-        canvas.width = this.chunkSize;
-        canvas.height = this.chunkSize;
       }
+      this.chunkPixelCount += this.resizeChunkCanvas(canvas, targetPx);
       const chunkCtx = canvas.getContext('2d', { alpha: false })!;
-      this.renderChunkStatic(chunkCtx, cx, cy, world);
+      this.renderChunkStatic(chunkCtx, cx, cy, world, actualScale);
       this.chunkCache.set(key, canvas);
       this.chunkSeasonKeys.set(key, seasonKey);
+      this.chunkScales.set(key, targetScale);
       this.chunksRebuiltThisFrame++;
     } else {
-      // Refresh stale weather/snow chunks progressively (max 1 per frame) to eliminate blizzard stutter spikes
-      if (this.chunkSeasonKeys.get(key) !== seasonKey && this.chunksRebuiltThisFrame < 1) {
+      const staleSeason = this.chunkSeasonKeys.get(key) !== seasonKey;
+      const staleScale = (this.chunkScales.get(key) ?? 1) !== targetScale;
+      // Refresh stale weather/snow or zoom-resolution chunks progressively (max 1 per frame) to eliminate stutter spikes
+      if ((staleSeason || staleScale) && this.chunksRebuiltThisFrame < 1) {
+        const deltaPx = targetPx * targetPx - canvas.width * canvas.height;
+        if (deltaPx > 0) this.evictExcessChunks(deltaPx);
+        this.chunkPixelCount = Math.max(0, this.chunkPixelCount + this.resizeChunkCanvas(canvas, targetPx));
         const chunkCtx = canvas.getContext('2d', { alpha: false })!;
-        this.renderChunkStatic(chunkCtx, cx, cy, world);
+        this.renderChunkStatic(chunkCtx, cx, cy, world, actualScale);
         this.chunkSeasonKeys.set(key, seasonKey);
+        this.chunkScales.set(key, targetScale);
         this.chunksRebuiltThisFrame++;
       }
       // Move to back for LRU
@@ -1661,11 +1730,16 @@ export class GameRenderer {
     const ctx = this.ctx;
     this.activePostFxFires.length = 0;
     this.chunksRebuiltThisFrame = 0;
+    this.treeSpritesUpgradedThisFrame = 0;
 
     // Base transform: map logical CSS-pixel space onto the (possibly scaled) backing store
     const k = this.backingScale;
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.imageSmoothingEnabled = performanceConfig.imageSmoothing;
+    if ('imageSmoothingQuality' in ctx) {
+      ctx.imageSmoothingQuality = 'high';
+    }
+    this.currentEffectiveZoom = Math.max(0.5, camera.zoom * k);
 
     // Apply pre-render physiological camera micro-jitter (cold shivering, shock tremors)
     if (performanceConfig.enableCameraJitter) {
@@ -1813,11 +1887,14 @@ export class GameRenderer {
           const sEndChunkX = Math.floor(sMaxX / this.chunkSize);
           const sStartChunkY = Math.floor(sMinY / this.chunkSize);
           const sEndChunkY = Math.floor(sMaxY / this.chunkSize);
+          const winEffectiveZoom = Math.max(0.5, camera.zoom * heightScale * k);
+          const winChunkScale = this.getTargetSpriteScale(winEffectiveZoom);
+          this.currentEffectiveZoom = winEffectiveZoom;
 
           for (let cx = sStartChunkX; cx <= sEndChunkX; cx++) {
             for (let cy = sStartChunkY; cy <= sEndChunkY; cy++) {
-              const chunkCanvas = this.getChunkCanvas(cx, cy, world);
-              ctx.drawImage(chunkCanvas, cx * this.chunkSize, cy * this.chunkSize);
+              const chunkCanvas = this.getChunkCanvas(cx, cy, world, winChunkScale);
+              ctx.drawImage(chunkCanvas, cx * this.chunkSize, cy * this.chunkSize, this.chunkSize, this.chunkSize);
             }
           }
 
@@ -1937,11 +2014,12 @@ export class GameRenderer {
     const endChunkX = Math.floor(maxX / this.chunkSize);
     const startChunkY = Math.floor(minY / this.chunkSize);
     const endChunkY = Math.floor(maxY / this.chunkSize);
+    const targetChunkScale = this.getTargetSpriteScale(this.currentEffectiveZoom);
 
     for (let cx = startChunkX; cx <= endChunkX; cx++) {
       for (let cy = startChunkY; cy <= endChunkY; cy++) {
-        const chunkCanvas = this.getChunkCanvas(cx, cy, world);
-        ctx.drawImage(chunkCanvas, cx * this.chunkSize, cy * this.chunkSize);
+        const chunkCanvas = this.getChunkCanvas(cx, cy, world, targetChunkScale);
+        ctx.drawImage(chunkCanvas, cx * this.chunkSize, cy * this.chunkSize, this.chunkSize, this.chunkSize);
       }
     }
 
@@ -8775,7 +8853,7 @@ export class GameRenderer {
     ctx.closePath();
   }
 
-  private treeSpriteCache = new Map<string, { canvas: HTMLCanvasElement; maskCanvas: HTMLCanvasElement | null; half: number }>();
+  private treeSpriteCache = new Map<string, { canvas: HTMLCanvasElement; maskCanvas: HTMLCanvasElement | null; half: number; scale: number }>();
 
   /**
    * Cache key of a tree sprite. The colour pass and the GPU material pass must both use it: a key that differs
@@ -8809,6 +8887,7 @@ export class GameRenderer {
     sway: { swayX: number; swayY: number }
   ) {
     const r = Math.max(8, tree.radius || 16);
+    const dim = half * 2;
     if (tree.isBroken) {
       const fallAng = tree.breakAngle ?? tree.tiltAngle ?? 0;
       const fallDist = r * 1.15;
@@ -8816,7 +8895,7 @@ export class GameRenderer {
       ctx.translate(tree.x + Math.cos(fallAng) * fallDist, tree.y + Math.sin(fallAng) * fallDist);
       ctx.rotate(fallAng);
       ctx.scale(1.06, 0.84);
-      ctx.drawImage(sprite, -half, -half);
+      ctx.drawImage(sprite, -half, -half, dim, dim);
       ctx.restore();
       return;
     }
@@ -8826,7 +8905,9 @@ export class GameRenderer {
     ctx.drawImage(
       sprite,
       tree.x - half + sway.swayX + Math.cos(tiltAng) * shift,
-      tree.y - half + sway.swayY + Math.sin(tiltAng) * shift
+      tree.y - half + sway.swayY + Math.sin(tiltAng) * shift,
+      dim,
+      dim
     );
   }
 
@@ -8849,6 +8930,25 @@ export class GameRenderer {
     const snowTier = Math.round(Math.max(0, Math.min(1, snowCover)) * 4);
     const maxTreeSprites = isMobileOrLowEndDevice() ? 384 : 512;
     const needMask = performanceConfig.enableGpuPostFx;
+    const targetTreeScale = this.getTargetSpriteScale(this.currentEffectiveZoom);
+    const buildTreeMask = (srcCanvas: HTMLCanvasElement, reuseMask: HTMLCanvasElement | null): HTMLCanvasElement | null => {
+      const pxDim = srcCanvas.width;
+      const maskCanvas = reuseMask || this.treeCanvasPool.pop() || document.createElement('canvas');
+      if (maskCanvas.width !== pxDim || maskCanvas.height !== pxDim) {
+        maskCanvas.width = pxDim;
+        maskCanvas.height = pxDim;
+      }
+      const maskCtx = maskCanvas.getContext('2d');
+      if (!maskCtx) return null;
+      maskCtx.setTransform(1, 0, 0, 1, 0, 0);
+      maskCtx.globalCompositeOperation = 'source-over';
+      maskCtx.clearRect(0, 0, pxDim, pxDim);
+      maskCtx.drawImage(srcCanvas, 0, 0);
+      maskCtx.globalCompositeOperation = 'source-in';
+      maskCtx.fillStyle = '#000000';
+      maskCtx.fillRect(0, 0, pxDim, pxDim);
+      return maskCanvas;
+    };
 
     // Trees
     const nowSec = visualPerfNow() * 0.001;
@@ -8936,56 +9036,67 @@ export class GameRenderer {
           }
           const half = Math.ceil(qRad * 1.32 + 6);
           const dim = half * 2;
+          const pxDim = Math.max(2, Math.round(dim * targetTreeScale));
+          const actualScale = pxDim / dim;
           const offCanvas = this.treeCanvasPool.pop() || document.createElement('canvas');
-          if (offCanvas.width !== dim || offCanvas.height !== dim) {
-            offCanvas.width = dim;
-            offCanvas.height = dim;
+          if (offCanvas.width !== pxDim || offCanvas.height !== pxDim) {
+            offCanvas.width = pxDim;
+            offCanvas.height = pxDim;
           }
           const offCtx = offCanvas.getContext('2d');
           if (offCtx) {
             // A pooled canvas may be a former mask still set to 'source-in', which would erase the crown
+            offCtx.setTransform(actualScale, 0, 0, actualScale, 0, 0);
+            offCtx.imageSmoothingEnabled = performanceConfig.imageSmoothing;
+            if ('imageSmoothingQuality' in offCtx) {
+              offCtx.imageSmoothingQuality = 'high';
+            }
             offCtx.globalCompositeOperation = 'source-over';
             offCtx.clearRect(0, 0, dim, dim);
             this.renderSingleTreeGeometry(offCtx, tree, half, half, qRad, species, qSeed * 199 + 17, sunState, sunX, sunY, season, snowCover);
             // GPU-only silhouette mask (no getImageData readback stall!), built lazily only when PostFX is active
-            let maskCanvas: HTMLCanvasElement | null = null;
-            if (needMask) {
-              maskCanvas = this.treeCanvasPool.pop() || document.createElement('canvas');
-              if (maskCanvas.width !== dim || maskCanvas.height !== dim) {
-                maskCanvas.width = dim;
-                maskCanvas.height = dim;
-              }
-              const maskCtx = maskCanvas.getContext('2d');
-              if (maskCtx) {
-                maskCtx.globalCompositeOperation = 'source-over';
-                maskCtx.clearRect(0, 0, dim, dim);
-                maskCtx.drawImage(offCanvas, 0, 0);
-                maskCtx.globalCompositeOperation = 'source-in';
-                maskCtx.fillStyle = '#000000';
-                maskCtx.fillRect(0, 0, dim, dim);
-              } else {
-                maskCanvas = null;
-              }
-            }
-            cached = { canvas: offCanvas, maskCanvas, half };
+            const maskCanvas = needMask ? buildTreeMask(offCanvas, null) : null;
+            cached = { canvas: offCanvas, maskCanvas, half, scale: targetTreeScale };
             this.treeSpriteCache.set(cacheKey, cached);
           }
         } else {
           // Promote to MRU
           this.treeSpriteCache.delete(cacheKey);
           this.treeSpriteCache.set(cacheKey, cached);
-          if (needMask && !cached.maskCanvas) {
-            const maskCanvas = document.createElement('canvas');
-            maskCanvas.width = cached.canvas.width;
-            maskCanvas.height = cached.canvas.height;
-            const maskCtx = maskCanvas.getContext('2d');
-            if (maskCtx) {
-              maskCtx.drawImage(cached.canvas, 0, 0);
-              maskCtx.globalCompositeOperation = 'source-in';
-              maskCtx.fillStyle = '#000000';
-              maskCtx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
-              cached.maskCanvas = maskCanvas;
+          if (cached.scale !== targetTreeScale && this.treeSpritesUpgradedThisFrame < 10) {
+            const dim = cached.half * 2;
+            const pxDim = Math.max(2, Math.round(dim * targetTreeScale));
+            const actualScale = pxDim / dim;
+            if (cached.canvas.width !== pxDim || cached.canvas.height !== pxDim) {
+              cached.canvas.width = pxDim;
+              cached.canvas.height = pxDim;
             }
+            const offCtx = cached.canvas.getContext('2d');
+            if (offCtx) {
+              offCtx.setTransform(actualScale, 0, 0, actualScale, 0, 0);
+              offCtx.imageSmoothingEnabled = performanceConfig.imageSmoothing;
+              if ('imageSmoothingQuality' in offCtx) {
+                offCtx.imageSmoothingQuality = 'high';
+              }
+              offCtx.globalCompositeOperation = 'source-over';
+              offCtx.clearRect(0, 0, dim, dim);
+              this.renderSingleTreeGeometry(offCtx, tree, cached.half, cached.half, qRad, species, qSeed * 199 + 17, sunState, sunX, sunY, season, snowCover);
+              cached.scale = targetTreeScale;
+              if (needMask) {
+                cached.maskCanvas = buildTreeMask(cached.canvas, cached.maskCanvas);
+              } else if (cached.maskCanvas) {
+                if (this.treeCanvasPool.length < 32) {
+                  this.treeCanvasPool.push(cached.maskCanvas);
+                } else {
+                  cached.maskCanvas.width = 0;
+                  cached.maskCanvas.height = 0;
+                }
+                cached.maskCanvas = null;
+              }
+              this.treeSpritesUpgradedThisFrame++;
+            }
+          } else if (needMask && (!cached.maskCanvas || cached.maskCanvas.width !== cached.canvas.width)) {
+            cached.maskCanvas = buildTreeMask(cached.canvas, cached.maskCanvas);
           }
         }
         if (cached) {

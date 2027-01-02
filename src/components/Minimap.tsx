@@ -85,7 +85,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
 
     const fit = () => {
       const mobile = isMobileOrLowEndDevice();
-      dpr = performanceConfig.hiDpi ? Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.25) : 1;
+      dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2);
       cssW = frame.clientWidth; cssH = frame.clientHeight;
       const tw = Math.max(1, Math.round(cssW * dpr)), th = Math.max(1, Math.round(cssH * dpr));
       if (canvas.width !== tw || canvas.height !== th) {
@@ -121,6 +121,8 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
       const time = Date.now();
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
       ctx.fillStyle = C.bgDeep;
       ctx.fillRect(0, 0, cssW, cssH);
 
@@ -141,6 +143,7 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
         !sCache ||
         sCache.worldRefObj !== world ||
         sCache.rng !== rng ||
+        sCache.scale !== scale ||
         sCache.dpr !== dpr ||
         Math.abs(player.x - sCache.centerX) > roamBuffer - 20 ||
         Math.abs(player.y - sCache.centerY) > roamBuffer - 20;
@@ -160,7 +163,8 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
           staticCacheRef.current = sCache;
         }
         const pixelScale = scale * dpr;
-        const cw = Math.min(1024, Math.max(64, Math.ceil(cacheHalfSpan * 2 * pixelScale)));
+        const maxCacheDim = isMobileOrLowEndDevice() ? 1536 : 2048;
+        const cw = Math.min(maxCacheDim, Math.max(64, Math.ceil(cacheHalfSpan * 2 * pixelScale)));
         const ch = cw;
         const effScale = cw / (cacheHalfSpan * 2);
         if (sCache.canvas.width !== cw || sCache.canvas.height !== ch) {
@@ -178,6 +182,8 @@ export const Minimap: React.FC<MinimapProps> = React.memo(({
         const sCtx = sCache.canvas.getContext('2d');
         if (sCtx) {
           sCtx.setTransform(1, 0, 0, 1, 0, 0);
+          sCtx.imageSmoothingEnabled = true;
+          if ('imageSmoothingQuality' in sCtx) sCtx.imageSmoothingQuality = 'high';
           sCtx.fillStyle = C.bgDeep;
           sCtx.fillRect(0, 0, cw, ch);
           sCtx.save();
