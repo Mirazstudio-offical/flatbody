@@ -19,6 +19,8 @@ import {
   isVehicleHoodVisualOpenOrBuckled,
   renderMuscleBlowerScoop,
 } from './engineBayVisuals';
+import { getPickupBedDoorVisualPose } from './busInteriorSystem';
+import { drawDeformedDot } from './vehicleModelPrimitives';
 
 /**
  * All 35 passenger, sport, coupe, muscle, wagon, hatchback, micro, SUV,
@@ -1549,7 +1551,7 @@ export function renderPassengerCarChassisLayer(
   renderSculptedHoodBase(ctx, spec, halfL, halfW, frontX, hoodBackX, hoodBayOpen, basePaint, brightPaint, darkPaint, panelSeam, lights, deform);
 
   // 5. Rear Deck / Trunk Lid / Pickup Cargo Bed / Supercar Mid-Engine Surround
-  renderRearDeckOrBed(ctx, spec, car, halfL, halfW, rearX, rearDeckStartX, basePaint, brightPaint, darkPaint, panelSeam, deform);
+  renderRearDeckOrBed(ctx, spec, car, halfL, halfW, rearX, rearDeckStartX, basePaint, brightPaint, darkPaint, panelSeam, lights, deform);
 
   // 6. Integrated Molded Front Bumper & Grille Assembly
   renderIntegratedFrontFascia(ctx, spec, halfL, halfW, frontX, basePaint, darkPaint, panelSeam, lights, deform);
@@ -1577,6 +1579,21 @@ export function renderPassengerCarChassisLayer(
 
   // --- C. EXTERIOR INTEGRATED CHASSIS HARDWARE (Exhaust Tips, Running Boards, Pushbar, Winch, Rear Spare) ---
   renderChassisExteriorHardware(ctx, spec, halfL, halfW, frontX, rearX, lights, deform);
+
+  // --- D. ARTICULATED PICKUP TAILGATE & CHECK CABLES (drawn outside body clip so dropped panel extends cleanly behind bumper) ---
+  if (spec.bodyClass === 'pickup') {
+    renderPickupArticulatedTailgate(
+      ctx,
+      spec,
+      car,
+      halfL,
+      isHeavyPickup ? halfW + 1.55 : halfW,
+      rearX,
+      basePaint,
+      lights,
+      deform
+    );
+  }
 }
 
 // ============================================================================
@@ -2328,43 +2345,66 @@ function renderRearDeckOrBed(
   brightPaint: string,
   darkPaint: string,
   panelSeam: string,
+  lights: CarLightState,
   deform: DeformFn
 ): void {
-  // 1. PICKUP TRUCKS: Deep corrugated black bedliner cargo bed with tie-downs & heavy toolbox
+  // 1. PICKUP TRUCKS: Deep corrugated black bedliner cargo bed with tie-downs, wheel-well tubs, LED rail lighting & heavy toolbox
   if (spec.bodyClass === 'pickup') {
     const isHeavy = car.type === 'pickup_heavy';
-    const bedFrontX = halfL * (spec.rearGlassFrac - 0.03);
-    const bedRearX = rearX + 2.4;
-    const bedHalfW = halfW * 0.78;
+    const isCutaway = !!car.isPlayerInsideSaloon;
+    const pose = getPickupBedDoorVisualPose(car, null, halfL * 0.0 + (rearX + halfL));
+    const bedFrontX = pose ? pose.bedFrontX : halfL * (spec.rearGlassFrac - 0.03);
+    const bedRearX = pose ? pose.bedRearX : rearX + 2.4;
+    const bedHalfW = pose ? pose.bedHalfW : halfW * 0.78;
+    const bedLen = Math.max(4, bedFrontX - bedRearX);
 
-    // Protective dark bed rail caps along top of cargo walls
+    // Protective dark bed rail caps + recessed stake pocket openings along top of cargo walls
     for (const side of [-1, 1] as const) {
       fillPoly(
         ctx,
         [
-          [bedRearX - 0.5, bedHalfW * side],
+          [bedRearX - 0.4, bedHalfW * side],
           [bedFrontX + 0.5, bedHalfW * side],
-          [bedFrontX + 0.5, (bedHalfW + 1.1) * side],
-          [bedRearX - 0.5, (bedHalfW + 1.1) * side],
+          [bedFrontX + 0.5, (bedHalfW + 1.15) * side],
+          [bedRearX - 0.4, (bedHalfW + 1.15) * side],
         ],
-        '#181e27',
-        deform
+        isCutaway ? '#1e293b' : '#181e27',
+        deform,
+        isCutaway ? '#64748b' : '#090d14',
+        0.4
       );
+      // Molded stake pocket caps at rear & front bed corners
+      for (const spX of [bedRearX + 0.9, bedFrontX - 1.2]) {
+        drawRoundedBox(
+          ctx,
+          spX - 0.45,
+          side < 0 ? -bedHalfW - 0.9 : bedHalfW + 0.2,
+          0.9,
+          0.7,
+          0.12,
+          '#090d14',
+          deform,
+          '#334155',
+          0.25
+        );
+      }
     }
 
-    // Recessed cargo floor bedliner
+    // Recessed cargo floor bedliner with deep shadow lip along bulkhead & side walls
     drawRoundedBox(
       ctx,
       bedRearX,
       -bedHalfW,
-      Math.max(4, bedFrontX - bedRearX),
+      bedLen,
       bedHalfW * 2,
       0.5,
-      '#141921',
+      isCutaway ? '#161c26' : '#141921',
       deform,
       '#090d14',
       0.7
     );
+    // Subtle inner wall shadow gradient lines
+    strokePoly(ctx, [[bedFrontX - 0.35, -bedHalfW + 0.3], [bedFrontX - 0.35, bedHalfW - 0.3]], 'rgba(2,6,23,0.75)', 0.7, deform);
 
     // Corrugated steel floor ribs running longitudinally
     const ribStep = 1.45;
@@ -2373,13 +2413,14 @@ function renderRearDeckOrBed(
       strokePoly(ctx, [[bedRearX + 0.7, ry + 0.38], [bedFrontX - 0.7, ry + 0.38]], '#0b0f16', 0.35, deform);
     }
 
-    // Inner wheel-well humps inside bed
+    // Inner wheel-well humps inside bed with top traction grooves
     const rwX = -halfL * 0.62;
     for (const side of [-1, 1] as const) {
+      const wwY = side < 0 ? -bedHalfW + 0.2 : bedHalfW - 2.1;
       drawRoundedBox(
         ctx,
         rwX - 3.6,
-        side < 0 ? -bedHalfW + 0.2 : bedHalfW - 2.1,
+        wwY,
         7.2,
         1.9,
         0.5,
@@ -2388,42 +2429,67 @@ function renderRearDeckOrBed(
         '#0c1018',
         0.5
       );
+      strokePoly(ctx, [[rwX - 2.8, wwY + 0.95], [rwX + 2.8, wwY + 0.95]], '#334155', 0.45, deform);
     }
+
+    // 4 forged steel tie-down D-rings bolted in bed corners
+    for (const dx of [bedRearX + 1.4, bedFrontX - (isHeavy ? 4.8 : 1.5)]) {
+      for (const dy of [-bedHalfW + 0.85, bedHalfW - 0.85]) {
+        drawRoundedBox(ctx, dx - 0.32, dy - 0.32, 0.64, 0.64, 0.12, '#334155', deform, '#94a3b8', 0.3);
+        drawDeformedDot(ctx, dx, dy, 0.20, '#94a3b8', deform);
+      }
+    }
+
+    // Under-rail warm cargo bed LED work strips (illuminated with lights or when player is inside bed)
+    const bedLedLit = lights.positionOn || lights.headlightsOn || isCutaway;
+    for (const side of [-1, 1] as const) {
+      const ledY = (bedHalfW - 0.32) * side;
+      strokePoly(
+        ctx,
+        [[bedRearX + 2.2, ledY], [bedFrontX - (isHeavy ? 5.0 : 1.8), ledY]],
+        bedLedLit ? 'rgba(254, 240, 138, 0.78)' : '#1e293b',
+        bedLedLit ? 0.52 : 0.32,
+        deform
+      );
+    }
+
+    // Front bulkhead cab-guard utility track
+    drawRoundedBox(ctx, bedFrontX - 0.55, -bedHalfW + 0.5, 0.5, (bedHalfW - 0.5) * 2, 0.15, '#273244', deform);
 
     // Heavy-duty pickup diamond-plate aluminum cross-bed toolbox behind cab
     if (isHeavy) {
-      const boxW = 3.8;
+      const boxW = 3.2;
+      const boxX = bedFrontX - boxW - 0.35;
       drawRoundedBox(
         ctx,
-        bedFrontX - boxW - 0.4,
-        -bedHalfW - 0.2,
+        boxX,
+        -bedHalfW - 0.15,
         boxW,
-        bedHalfW * 2 + 0.4,
+        bedHalfW * 2 + 0.3,
         0.4,
         '#cbd5e1',
         deform,
         '#475569',
         0.55
       );
-      strokePoly(ctx, [[bedFrontX - boxW * 0.5 - 0.4, -bedHalfW + 0.6], [bedFrontX - boxW * 0.5 - 0.4, bedHalfW - 0.6]], '#64748b', 0.45, deform);
-      // Chrome latch handles
-      drawRoundedBox(ctx, bedFrontX - boxW * 0.5 - 0.9, -bedHalfW * 0.65, 1.0, 1.3, 0.2, '#334155', deform);
-      drawRoundedBox(ctx, bedFrontX - boxW * 0.5 - 0.9, bedHalfW * 0.65 - 1.3, 1.0, 1.3, 0.2, '#334155', deform);
+      strokePoly(ctx, [[boxX + boxW * 0.5, -bedHalfW + 0.5], [boxX + boxW * 0.5, bedHalfW - 0.5]], '#64748b', 0.45, deform);
+      // Diamond-plate crosshatched tread accents
+      for (let ty = -bedHalfW + 1.4; ty <= bedHalfW - 1.4; ty += 1.6) {
+        strokePoly(ctx, [[boxX + 0.55, ty], [boxX + boxW - 0.55, ty + 0.55]], 'rgba(255,255,255,0.45)', 0.32, deform);
+      }
+      // Twin chrome paddle T-latches
+      drawRoundedBox(ctx, boxX + boxW * 0.5 - 0.5, -bedHalfW * 0.65, 1.0, 1.3, 0.2, '#334155', deform, '#94a3b8', 0.25);
+      drawRoundedBox(ctx, boxX + boxW * 0.5 - 0.5, bedHalfW * 0.65 - 1.3, 1.0, 1.3, 0.2, '#334155', deform, '#94a3b8', 0.25);
     }
 
-    // Tailgate top cap & center latch handle
-    fillPoly(
-      ctx,
-      [
-        [rearX + 1.5, -bedHalfW - 0.6],
-        [bedRearX + 0.2, -bedHalfW - 0.6],
-        [bedRearX + 0.2, bedHalfW + 0.6],
-        [rearX + 1.5, bedHalfW + 0.6],
-      ],
-      '#1a202c',
-      deform
-    );
-    drawRoundedBox(ctx, rearX + 1.1, -1.6, 0.85, 3.2, 0.25, '#090d14', deform, '#64748b', 0.35);
+    // Rear bed sill threshold kickplate (exposed cleanly when tailgate is open!)
+    drawRoundedBox(ctx, bedRearX - 0.35, -bedHalfW + 0.1, 0.7, (bedHalfW - 0.1) * 2, 0.15, '#1e2736', deform, '#475569', 0.35);
+
+    void spec;
+    void basePaint;
+    void brightPaint;
+    void darkPaint;
+    void panelSeam;
     return;
   }
 
@@ -2539,6 +2605,80 @@ function renderRearDeckOrBed(
 
   void brightPaint;
   void darkPaint;
+}
+
+function renderPickupArticulatedTailgate(
+  ctx: CanvasRenderingContext2D,
+  spec: PassengerCarSpec,
+  car: Vehicle,
+  halfL: number,
+  halfW: number,
+  rearX: number,
+  basePaint: string,
+  lights: CarLightState,
+  deform: DeformFn
+): void {
+  const pose = getPickupBedDoorVisualPose(car, null, rearX + halfL);
+  if (!pose) return;
+
+  const bedRearX = pose.bedRearX;
+  const gateHalfW = pose.bedHalfW + 0.35;
+  const tailProg = pose.tailProg;
+
+  if (tailProg <= 0.04) {
+    // Closed upright painted tailgate + plastic top protector rail + center latch handle
+    const gateX = bedRearX - 0.85;
+    drawRoundedBox(ctx, gateX, -gateHalfW, 1.25, gateHalfW * 2, 0.2, '#1a202c', deform, '#090d14', 0.4);
+    drawRoundedBox(
+      ctx,
+      gateX - 0.15,
+      -gateHalfW + 0.35,
+      0.55,
+      (gateHalfW - 0.35) * 2,
+      0.15,
+      shadePaint(basePaint, -0.04),
+      deform,
+      '#0f172a',
+      0.35
+    );
+    drawRoundedBox(ctx, gateX - 0.22, -1.65, 0.72, 3.3, 0.22, '#090d14', deform, '#64748b', 0.35);
+    drawRoundedBox(ctx, gateX - 0.05, -0.95, 0.35, 1.9, 0.1, spec.chromeTrim ? '#e2e8f0' : '#475569', deform);
+    return;
+  }
+
+  // Open / dropping articulated tailgate extending cleanly rearward beyond rear bumper
+  const openX1 = pose.tailgateX1;
+  const openX2 = pose.tailgateX2;
+  const openLen = Math.max(0.8, openX2 - openX1);
+
+  drawRoundedBox(ctx, openX1 - 0.45, -gateHalfW + 0.2, openLen + 0.5, (gateHalfW - 0.2) * 2, 0.35, 'rgba(2, 6, 23, 0.44)', deform);
+  drawRoundedBox(ctx, openX1, -gateHalfW, openLen, gateHalfW * 2, 0.25, shadePaint(basePaint, -0.08), deform, '#090d14', 0.55);
+  drawRoundedBox(ctx, openX1 + 0.35, -gateHalfW + 0.45, Math.max(0.4, openLen - 0.65), (gateHalfW - 0.45) * 2, 0.18, '#141921', deform, '#0b0f16', 0.45);
+
+  if (openLen > 1.3) {
+    for (let ry = -gateHalfW + 1.1; ry <= gateHalfW - 1.1; ry += 1.45) {
+      strokePoly(ctx, [[openX1 + 0.6, ry], [openX2 - 0.35, ry]], '#263244', 0.45, deform);
+    }
+  }
+
+  drawRoundedBox(ctx, openX1, -gateHalfW + 0.1, Math.min(0.65, openLen * 0.28), (gateHalfW - 0.1) * 2, 0.15, '#1b222e', deform);
+
+  for (const hy of [-gateHalfW * 0.72, gateHalfW * 0.72]) {
+    drawRoundedBox(ctx, bedRearX - 0.35, hy - 0.45, 0.75, 0.9, 0.15, '#475569', deform, '#0f172a', 0.3);
+  }
+
+  for (const side of [-1, 1] as const) {
+    const anchorX = bedRearX + 0.65;
+    const anchorY = (gateHalfW - 0.22) * side;
+    const tipX = openX1 + Math.min(1.0, openLen * 0.32);
+    const tipY = (gateHalfW - 0.28) * side;
+    strokePoly(ctx, [[anchorX, anchorY], [tipX, tipY]], '#cbd5e1', 0.42, deform);
+    drawDeformedDot(ctx, anchorX, anchorY, 0.24, '#64748b', deform);
+    drawDeformedDot(ctx, tipX, tipY, 0.24, '#64748b', deform);
+  }
+
+  void halfW;
+  void lights;
 }
 
 // ============================================================================

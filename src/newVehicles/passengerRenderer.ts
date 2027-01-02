@@ -10,6 +10,7 @@ import {
   drawNativeHoodUnderEffects,
   isVehicleHoodVisualOpenOrBuckled,
 } from '../engineBayVisuals';
+import { getPickupBedDoorVisualPose } from '../busInteriorSystem';
 import {
   colorLuminance,
   DeformFn,
@@ -464,21 +465,35 @@ export function renderNewPassengerChassis(
   }
 
   if (p.bodyClass === 'pickup') {
-    const bedFrontX = halfL * p.rearGlassFrac - 1.0;
-    const bedRearX = rearX + 1.65;
+    const isCutaway = !!car.isPlayerInsideSaloon;
+    const pose = getPickupBedDoorVisualPose(car, null, rearX + halfL);
+    const bedFrontX = pose ? pose.bedFrontX : halfL * p.rearGlassFrac - 1.0;
+    const bedRearX = pose ? pose.bedRearX : rearX + 1.65;
     const bedLen = Math.max(6, bedFrontX - bedRearX);
-    const bedHalfW = halfW * 0.78;
+    const bedHalfW = pose ? pose.bedHalfW : halfW * 0.78;
     const bedRailW = halfW * 0.90;
 
-    drawRoundedRect(ctx, bedRearX - 0.4, -bedRailW, bedLen + 0.8, bedRailW * 2, 0.4, '#11161f', deform);
-
-    if (p.bedLiner === 'tonneau') {
-      drawRoundedRect(ctx, bedRearX + 0.15, -bedHalfW, bedLen - 0.3, bedHalfW * 2, 0.35, '#171c25', deform, '#090d14', 0.45);
-      for (const frac of [0.33, 0.66]) {
-        const fx = bedRearX + bedLen * frac;
-        strokePoly(ctx, [[fx, -bedHalfW + 0.3], [fx, bedHalfW - 0.3]], '#334155', 0.55, deform);
+    // Top bed-rail protective caps + recessed stake pocket openings
+    drawRoundedRect(ctx, bedRearX - 0.35, -bedRailW, bedLen + 0.75, bedRailW * 2, 0.4, isCutaway ? '#1b2432' : '#11161f', deform);
+    for (const side of [-1, 1] as const) {
+      for (const spX of [bedRearX + 1.0, bedFrontX - 1.2]) {
+        drawRoundedRect(
+          ctx,
+          spX - 0.42,
+          side < 0 ? -bedRailW + 0.18 : bedRailW - 0.85,
+          0.84,
+          0.67,
+          0.1,
+          '#090d14',
+          deform,
+          '#334155',
+          0.25
+        );
       }
-    } else if (p.bedLiner === 'wood') {
+    }
+
+    // Always draw full cargo bed floor interior underneath (visible when tonneau cover folds open!)
+    if (p.bedLiner === 'wood') {
       drawRoundedRect(ctx, bedRearX + 0.2, -bedHalfW, bedLen - 0.4, bedHalfW * 2, 0.3, '#5c3317', deform, '#271406', 0.45);
       for (let ry = -bedHalfW + 1.25; ry < bedHalfW - 0.8; ry += 1.45) {
         strokePoly(ctx, [[bedRearX + 0.5, ry], [bedFrontX - 0.5, ry]], '#cbd5e1', 0.38, deform);
@@ -488,29 +503,55 @@ export function renderNewPassengerChassis(
       for (let ry = -bedHalfW + 1.2; ry <= bedHalfW - 1.2; ry += 1.35) {
         strokePoly(ctx, [[bedRearX + 0.7, ry], [bedFrontX - 0.7, ry]], '#1e2736', 0.48, deform);
       }
-      for (const side of [-1, 1] as const) {
-        drawRoundedRect(ctx, rearAxleX - 5.2, side < 0 ? -bedHalfW + 0.2 : bedHalfW - 2.6, 10.4, 2.4, 0.35, '#19202b', deform, '#090d14', 0.35);
+    }
+
+    // Inner wheel-well tubs with ribbed tops
+    for (const side of [-1, 1] as const) {
+      const wwY = side < 0 ? -bedHalfW + 0.2 : bedHalfW - 2.6;
+      drawRoundedRect(ctx, rearAxleX - 5.2, wwY, 10.4, 2.4, 0.35, '#19202b', deform, '#090d14', 0.35);
+      strokePoly(ctx, [[rearAxleX - 4.0, wwY + 1.2], [rearAxleX + 4.0, wwY + 1.2]], '#334155', 0.4, deform);
+    }
+
+    // 4 forged steel tie-down D-rings bolted into cargo corners
+    for (const dx of [bedRearX + 1.4, bedFrontX - (p.dually ? 4.8 : 1.5)]) {
+      for (const dy of [-bedHalfW + 0.85, bedHalfW - 0.85]) {
+        drawRoundedRect(ctx, dx - 0.3, dy - 0.3, 0.6, 0.6, 0.1, '#334155', deform, '#94a3b8', 0.28);
+        drawDeformedDot(ctx, dx, dy, 0.18, '#94a3b8', deform);
       }
     }
 
-    if (p.dually) {
-      drawRoundedRect(ctx, bedFrontX - 4.4, -bedHalfW + 0.6, 4.0, (bedHalfW - 0.6) * 2, 0.3, '#94a3b8', deform, '#334155', 0.45);
-      strokePoly(ctx, [[bedFrontX - 2.4, -bedHalfW + 1.0], [bedFrontX - 2.4, bedHalfW - 1.0]], '#cbd5e1', 0.4, deform);
+    // Inner bed-rail warm LED cargo work lights
+    const bedLedLit = oc.lights.positionOn || oc.lights.headlightsOn || isCutaway;
+    for (const side of [-1, 1] as const) {
+      strokePoly(
+        ctx,
+        [[bedRearX + 2.0, (bedHalfW - 0.3) * side], [bedFrontX - (p.dually ? 4.9 : 1.8), (bedHalfW - 0.3) * side]],
+        bedLedLit ? 'rgba(254, 240, 138, 0.78)' : '#1e293b',
+        bedLedLit ? 0.48 : 0.3,
+        deform
+      );
     }
 
+    // Cross-bed diamond-plate aluminum toolbox on dually pickups
+    if (p.dually) {
+      const boxX = bedFrontX - 3.6;
+      const boxW = 3.2;
+      drawRoundedRect(ctx, boxX, -bedHalfW + 0.4, boxW, (bedHalfW - 0.4) * 2, 0.3, '#cbd5e1', deform, '#475569', 0.45);
+      strokePoly(ctx, [[boxX + boxW * 0.5, -bedHalfW + 0.8], [boxX + boxW * 0.5, bedHalfW - 0.8]], '#64748b', 0.4, deform);
+      drawRoundedRect(ctx, boxX + boxW * 0.5 - 0.45, -bedHalfW * 0.62, 0.9, 1.2, 0.15, '#334155', deform);
+      drawRoundedRect(ctx, boxX + boxW * 0.5 - 0.45, bedHalfW * 0.62 - 1.2, 0.9, 1.2, 0.15, '#334155', deform);
+    }
+
+    // Base stanchions of sport rollbar anchored in bed corners (hoop + lamps drawn in upper layer above player)
     if (p.rollbar) {
       const rx = bedFrontX - 1.1;
-      strokePoly(ctx, [[rx, -bedRailW + 0.5], [rx, bedRailW - 0.5]], '#111827', 1.45, deform);
       for (const side of [-1, 1] as const) {
         strokePoly(ctx, [[rx, (bedRailW - 1.1) * side], [rx - 5.5, (bedRailW - 0.7) * side]], '#1e293b', 0.95, deform);
       }
-      for (const ly of [-3.2, -1.1, 1.1, 3.2]) {
-        drawDeformedDot(ctx, rx + 0.35, ly, 0.55, '#1e293b', deform, '#475569', 0.25);
-        drawDeformedDot(ctx, rx + 0.45, ly, 0.3, oc.lights.highBeam || oc.lights.frontFogOn ? '#fef9c3' : '#64748b', deform);
-      }
     }
 
-    drawRoundedRect(ctx, rearX + 1.2, -1.8, 0.7, 3.6, 0.15, '#1e293b', deform);
+    // Rear bed sill threshold kickplate
+    drawRoundedRect(ctx, bedRearX - 0.3, -bedHalfW + 0.15, 0.65, (bedHalfW - 0.15) * 2, 0.15, '#1e2736', deform, '#475569', 0.35);
   } else if (p.bodyClass === 'supercar' || p.midEngine) {
     const engineFrontX = rearDeckStartX - 0.2;
     const engineRearX = Math.max(rearX + 2.6, Math.min(engineFrontX - 4.0, rearDeckStartX - 9.5));
@@ -623,6 +664,73 @@ export function renderNewPassengerChassis(
   ctx.restore();
 
   renderNewChassisHardware(ctx, p, halfL, halfW, frontX, rearX, oc, deform);
+
+  // Articulated pickup tailgate outside body clip so dropping backward never gets cropped by chassis outline
+  if (p.bodyClass === 'pickup') {
+    const pose = getPickupBedDoorVisualPose(car, null, rearX + halfL);
+    if (pose) {
+      const bedRearX = pose.bedRearX;
+      const gateHalfW = pose.bedHalfW + 0.35;
+      const tailProg = pose.tailProg;
+
+      if (tailProg <= 0.04) {
+        const gateX = bedRearX - 0.85;
+        drawRoundedRect(ctx, gateX, -gateHalfW, 1.2, gateHalfW * 2, 0.2, '#1a202c', deform, '#090d14', 0.4);
+        drawRoundedRect(
+          ctx,
+          gateX - 0.15,
+          -gateHalfW + 0.35,
+          0.52,
+          (gateHalfW - 0.35) * 2,
+          0.14,
+          shadePaint(basePaint, -0.04),
+          deform,
+          '#0f172a',
+          0.35
+        );
+        drawRoundedRect(ctx, gateX - 0.22, -1.65, 0.7, 3.3, 0.2, '#090d14', deform, '#64748b', 0.3);
+        drawRoundedRect(ctx, gateX - 0.05, -0.95, 0.34, 1.9, 0.1, p.chromeTrim ? '#e2e8f0' : '#475569', deform);
+      } else {
+        const openX1 = pose.tailgateX1;
+        const openX2 = pose.tailgateX2;
+        const openLen = Math.max(0.8, openX2 - openX1);
+
+        drawRoundedRect(ctx, openX1 - 0.45, -gateHalfW + 0.2, openLen + 0.5, (gateHalfW - 0.2) * 2, 0.35, 'rgba(2, 6, 23, 0.44)', deform);
+        drawRoundedRect(ctx, openX1, -gateHalfW, openLen, gateHalfW * 2, 0.25, shadePaint(basePaint, -0.08), deform, '#090d14', 0.55);
+        drawRoundedRect(
+          ctx,
+          openX1 + 0.35,
+          -gateHalfW + 0.45,
+          Math.max(0.4, openLen - 0.65),
+          (gateHalfW - 0.45) * 2,
+          0.18,
+          p.bedLiner === 'wood' ? '#5c3317' : '#141921',
+          deform,
+          '#0b0f16',
+          0.45
+        );
+        if (openLen > 1.3) {
+          for (let ry = -gateHalfW + 1.1; ry <= gateHalfW - 1.1; ry += 1.4) {
+            strokePoly(ctx, [[openX1 + 0.6, ry], [openX2 - 0.35, ry]], p.bedLiner === 'wood' ? '#cbd5e1' : '#263244', 0.42, deform);
+          }
+        }
+        drawRoundedRect(ctx, openX1, -gateHalfW + 0.1, Math.min(0.65, openLen * 0.28), (gateHalfW - 0.1) * 2, 0.15, '#1b222e', deform);
+
+        for (const hy of [-gateHalfW * 0.72, gateHalfW * 0.72]) {
+          drawRoundedRect(ctx, bedRearX - 0.35, hy - 0.45, 0.75, 0.9, 0.15, '#475569', deform, '#0f172a', 0.3);
+        }
+        for (const side of [-1, 1] as const) {
+          const anchorX = bedRearX + 0.65;
+          const anchorY = (gateHalfW - 0.22) * side;
+          const tipX = openX1 + Math.min(1.0, openLen * 0.32);
+          const tipY = (gateHalfW - 0.28) * side;
+          strokePoly(ctx, [[anchorX, anchorY], [tipX, tipY]], '#cbd5e1', 0.42, deform);
+          drawDeformedDot(ctx, anchorX, anchorY, 0.24, '#64748b', deform);
+          drawDeformedDot(ctx, tipX, tipY, 0.24, '#64748b', deform);
+        }
+      }
+    }
+  }
 }
 
 export function renderNewPassengerUpper(vCtx: VehicleRenderContext, entry: NewVehicleEntry): void {
@@ -838,6 +946,63 @@ export function renderNewPassengerUpper(vCtx: VehicleRenderContext, entry: NewVe
   renderNewRoofFeatures(ctx, p, wsRearX, roofRearX, roofHalfW, oc, deform);
   renderNewCHMSL(ctx, p, roofRearX, rearGlassX, roofHalfW, oc, deform);
   renderNewSpoiler(ctx, p, halfL, halfW, rc, roofRearX, basePaint, deform);
+
+  // Upper pickup cargo hardware rendered above player standing in bed:
+  // 1) Articulated tri-fold tonneau cover (smoothly folds forward to stack behind cab / toolbox)
+  // 2) Overhead sport rollbar hoop & quad floodlights
+  if (p.bodyClass === 'pickup') {
+    const rearX = -halfL + rc;
+    const pose = getPickupBedDoorVisualPose(car, null, rearX + halfL);
+    if (pose && p.bedLiner === 'tonneau') {
+      const covX1 = pose.tonneauRearX;
+      const covX2 = pose.tonneauFrontX;
+      const covLen = Math.max(1.8, covX2 - covX1);
+      const covHW = pose.bedHalfW + 0.15;
+
+      // Side clamping rails along bed inner edges
+      for (const side of [-1, 1] as const) {
+        strokePoly(
+          ctx,
+          [[pose.bedRearX + 0.2, covHW * side], [covX2, covHW * side]],
+          '#273244',
+          0.55,
+          deform
+        );
+      }
+
+      // Soft cast shadow beneath folding cover
+      drawRoundedRect(ctx, covX1 - 0.3, -covHW + 0.2, covLen + 0.3, (covHW - 0.2) * 2, 0.3, 'rgba(2,6,23,0.42)', deform);
+
+      // Matte textured vinyl/aluminum tri-panel tonneau lid
+      drawRoundedRect(ctx, covX1, -covHW, covLen, covHW * 2, 0.35, '#191f2a', deform, '#090d14', 0.55);
+
+      // Articulated panel seams (spacing compresses naturally as panels accordion-stack forward!)
+      for (const frac of [0.33, 0.66]) {
+        const fx = covX1 + covLen * frac;
+        strokePoly(ctx, [[fx, -covHW + 0.3], [fx, covHW - 0.3]], '#334155', 0.65, deform);
+      }
+
+      // Rear latch release handle or stacked front clamp buckles when folded open
+      if (pose.tonneauProg <= 0.1) {
+        drawRoundedRect(ctx, covX1 + 0.3, -2.0, 0.65, 4.0, 0.15, '#0f172a', deform, '#475569', 0.3);
+      } else {
+        for (const side of [-1, 1] as const) {
+          drawRoundedRect(ctx, covX1 + 0.25, side * (covHW - 1.5) - 0.55, 0.85, 1.1, 0.15, '#475569', deform, '#94a3b8', 0.25);
+        }
+      }
+    }
+
+    if (p.rollbar) {
+      const bedFrontX = pose ? pose.bedFrontX : halfL * p.rearGlassFrac - 1.0;
+      const bedRailW = halfW * 0.90;
+      const rx = bedFrontX - 1.1;
+      strokePoly(ctx, [[rx, -bedRailW + 0.5], [rx, bedRailW - 0.5]], '#111827', 1.45, deform);
+      for (const ly of [-3.2, -1.1, 1.1, 3.2]) {
+        drawDeformedDot(ctx, rx + 0.35, ly, 0.55, '#1e293b', deform, '#475569', 0.25);
+        drawDeformedDot(ctx, rx + 0.45, ly, 0.3, oc.lights.highBeam || oc.lights.frontFogOn ? '#fef9c3' : '#64748b', deform);
+      }
+    }
+  }
 }
 
 export function isNewPassengerHoodOpen(vCtx: VehicleRenderContext): boolean {
