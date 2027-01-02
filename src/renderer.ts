@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import { isRestingDebris } from './crashDebris';
+import { drawScratchMark } from './scratches';
 import { 
   ActivePlacement,
   Bird,
@@ -860,6 +862,10 @@ export class GameRenderer {
     const out = this.cappedParticlesScratch;
     out.length = 0;
     const startIdx = particles.length > lim ? particles.length - lim : 0;
+    // Лежащие осколки дёшевы и должны оставаться на асфальте, даже когда кадр забит дымом
+    for (let i = 0; i < startIdx; i++) {
+      if (isRestingDebris(particles[i])) out.push(particles[i]);
+    }
     for (let i = startIdx; i < particles.length; i++) {
       const p = particles[i];
       if (density < 1 && (p.type === 'engine_smoke' || p.type === 'tire_smoke')) {
@@ -890,6 +896,7 @@ export class GameRenderer {
   // Cached High-Fidelity Procedural Surface Patterns for Roads & Shoulders
   private static asphaltPattern: CanvasPattern | null = null;
   private static countryAsphaltPattern: CanvasPattern | null = null;
+  private static asphaltMacroPattern: CanvasPattern | null = null;
   private static gravelPattern: CanvasPattern | null = null;
   private static dirtPattern: CanvasPattern | null = null;
   private static wetDirtPattern: CanvasPattern | null = null;
@@ -902,159 +909,187 @@ export class GameRenderer {
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   }
 
-  public static getAsphaltPattern(ctx: CanvasRenderingContext2D): CanvasPattern | string {
-    if (this.asphaltPattern) return this.asphaltPattern;
-    if (typeof document === 'undefined') return '#32343a';
-    const size = 256;
+  private static periodicValueNoise(x: number, y: number, size: number, period: number, seed: number): number {
+    const fx = (x / size) * period;
+    const fy = (y / size) * period;
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const sx = tx * tx * (3 - 2 * tx);
+    const sy = ty * ty * (3 - 2 * ty);
+    const ix0 = ((x0 % period) + period) % period;
+    const iy0 = ((y0 % period) + period) % period;
+    const ix1 = (ix0 + 1) % period;
+    const iy1 = (iy0 + 1) % period;
+    const n00 = GameRenderer.roadNoisePRNG(ix0, iy0, seed);
+    const n10 = GameRenderer.roadNoisePRNG(ix1, iy0, seed);
+    const n01 = GameRenderer.roadNoisePRNG(ix0, iy1, seed);
+    const n11 = GameRenderer.roadNoisePRNG(ix1, iy1, seed);
+    const nx0 = n00 + (n10 - n00) * sx;
+    const nx1 = n01 + (n11 - n01) * sx;
+    return nx0 + (nx1 - nx0) * sy;
+  }
+
+  private static buildAsphaltTile(
+    size: number,
+    baseR: number,
+    baseG: number,
+    baseB: number,
+    seedBase: number,
+    roughness: number,
+    dustBias: number
+  ): HTMLCanvasElement | null {
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
     const pctx = c.getContext('2d');
-    if (!pctx) return '#32343a';
+    if (!pctx) return null;
 
     const imgData = pctx.createImageData(size, size);
     const d = imgData.data;
 
-    // 1. Multi-octave per-pixel 3D normal-beveled asphalt aggregate micro-roughness
+    // Heightfield buffer for gentle NW directional micro-lighting (no harsh pixel-step bevels)
+    const hBuf = new Float32Array(size * size);
     for (let y = 0; y < size; y++) {
+      const row = y * size;
       for (let x = 0; x < size; x++) {
-        const n1 = GameRenderer.roadNoisePRNG(x, y, 101);
-        const n2 = GameRenderer.roadNoisePRNG(x >> 1, y >> 1, 202);
-        const n3 = GameRenderer.roadNoisePRNG(x >> 2, y >> 2, 255);
-        const nNext = GameRenderer.roadNoisePRNG((x + 1) & 255, (y + 1) & 255, 101);
-        const bevel = (n1 - nNext) * 14;
-        const combined = n1 * 0.50 + n2 * 0.32 + n3 * 0.18;
-        const delta = Math.round((combined - 0.5) * 18 + bevel);
+        // Multi-octave tileable fBM: broad oxidation clouds -> compaction waves -> fine aggregate
+        const oMacro = GameRenderer.periodicValueNoise(x, y, size, 4, seedBase + 11);
+        const oMed1 = GameRenderer.periodicValueNoise(x, y, size, 10, seedBase + 29);
+        const oMed2 = GameRenderer.periodicValueNoise(x, y, size, 24, seedBase + 47);
+        const oFine = GameRenderer.periodicValueNoise(x, y, size, 64, seedBase + 71);
+        const oMicro = GameRenderer.periodicValueNoise(x, y, size, 128, seedBase + 97);
+        const grit = GameRenderer.roadNoisePRNG(x, y, seedBase + 131);
+        hBuf[row + x] =
+          oMacro * 0.24 +
+          oMed1 * 0.20 +
+          oMed2 * 0.16 +
+          oFine * 0.16 +
+          oMicro * 0.12 +
+          grit * 0.12;
+      }
+    }
 
-        const idx = (y * size + x) * 4;
-        d[idx] = Math.max(0, Math.min(255, 48 + delta));
-        d[idx + 1] = Math.max(0, Math.min(255, 51 + delta));
-        d[idx + 2] = Math.max(0, Math.min(255, 58 + delta));
+    const mask = size - 1;
+    const contrast = 24 * roughness;
+    for (let y = 0; y < size; y++) {
+      const row = y * size;
+      const yPrev = ((y - 1) & mask) * size;
+      const yNext = ((y + 1) & mask) * size;
+      for (let x = 0; x < size; x++) {
+        const xPrev = (x - 1) & mask;
+        const xNext = (x + 1) & mask;
+        const h = hBuf[row + x];
+        // Subtle mineral tint variation so asphalt is not a uniform monochromatic grey
+        const warmNoise = GameRenderer.periodicValueNoise(x, y, size, 6, seedBase + 211) - 0.5;
+        const fineGrit = GameRenderer.roadNoisePRNG(x, y, seedBase + 257) - 0.5;
+        // Gentle NW sun micro-slope shading
+        const slope = (hBuf[yPrev + xPrev] - hBuf[yNext + xNext]) * (7.5 * roughness);
+        const tone = (h - 0.5) * contrast + slope + fineGrit * (5.5 * roughness);
+        const dust = Math.max(0, warmNoise + dustBias) * 7.5;
+
+        const idx = (row + x) * 4;
+        d[idx] = Math.max(0, Math.min(255, Math.round(baseR + tone + dust * 1.1)));
+        d[idx + 1] = Math.max(0, Math.min(255, Math.round(baseG + tone + dust * 0.9)));
+        d[idx + 2] = Math.max(0, Math.min(255, Math.round(baseB + tone + dust * 0.45)));
         d[idx + 3] = 255;
       }
     }
     pctx.putImageData(imgData, 0, 0);
 
-    // 2. Dark glossy bitumen/tar crack seals (subtle organic micro-seams)
-    pctx.strokeStyle = 'rgba(18, 20, 25, 0.42)';
-    pctx.lineWidth = 1.1;
-    for (let s = 0; s < 7; s++) {
-      let sx = GameRenderer.roadNoisePRNG(s, 7, 901) * (size - 40) + 20;
-      let sy = GameRenderer.roadNoisePRNG(s, 13, 902) * (size - 40) + 20;
-      pctx.beginPath();
-      pctx.moveTo(sx, sy);
-      for (let seg = 0; seg < 5; seg++) {
-        sx += (GameRenderer.roadNoisePRNG(s * 10 + seg, 19, 903) - 0.48) * 18;
-        sy += (GameRenderer.roadNoisePRNG(s * 10 + seg, 29, 904) - 0.48) * 18;
-        pctx.lineTo(sx, sy);
-      }
-      pctx.stroke();
-    }
+    // Fine angular crushed mineral chips (basalt, granite, faint quartz & warm grit) — NO circles, NO baked cracks
+    const chipCount = Math.round(2400 * roughness);
+    for (let i = 0; i < chipCount; i++) {
+      const px = GameRenderer.roadNoisePRNG(i, 11, seedBase + 307) * size;
+      const py = GameRenderer.roadNoisePRNG(i, 22, seedBase + 409) * size;
+      const prand = GameRenderer.roadNoisePRNG(i, 33, seedBase + 521);
+      const cw = 0.75 + GameRenderer.roadNoisePRNG(i, 44, seedBase + 613) * (1.25 * roughness);
+      const ch = 0.65 + GameRenderer.roadNoisePRNG(i, 55, seedBase + 727) * (1.05 * roughness);
+      const rot = GameRenderer.roadNoisePRNG(i, 66, seedBase + 839) * Math.PI;
 
-    // 3. 3D Mineral aggregate stones (quartz, basalt, granite with NW highlight & SE shadow)
-    for (let i = 0; i < 240; i++) {
-      const px = GameRenderer.roadNoisePRNG(i, 11, 303) * (size - 4) + 2;
-      const py = GameRenderer.roadNoisePRNG(i, 22, 404) * (size - 4) + 2;
-      const prand = GameRenderer.roadNoisePRNG(i, 33, 505);
-      const pradius = 0.7 + prand * 1.15;
-
-      // Micro-crevice shadow
-      pctx.fillStyle = 'rgba(12, 14, 18, 0.45)';
-      pctx.beginPath();
-      safeArc(pctx, px + 0.45, py + 0.45, pradius, 0, Math.PI * 2);
-      pctx.fill();
-
-      if (prand < 0.16) {
-        pctx.fillStyle = 'rgba(205, 212, 222, 0.10)'; // Subtle matte quartz fleck
-      } else if (prand < 0.58) {
-        pctx.fillStyle = 'rgba(22, 25, 31, 0.48)'; // Dark bitumen binder
+      if (prand < 0.14) {
+        pctx.fillStyle = 'rgba(196, 194, 188, 0.12)'; // Matte quartz/feldspar fleck
+      } else if (prand < 0.34) {
+        pctx.fillStyle = 'rgba(130, 126, 120, 0.18)'; // Warm dusty granite chip
+      } else if (prand < 0.66) {
+        pctx.fillStyle = 'rgba(26, 27, 30, 0.24)'; // Dark bitumen pocket
       } else {
-        pctx.fillStyle = 'rgba(92, 98, 110, 0.36)'; // Grey basalt aggregate
+        pctx.fillStyle = 'rgba(84, 86, 90, 0.20)'; // Mid-grey basalt aggregate
       }
-      pctx.beginPath();
-      safeArc(pctx, px, py, pradius, 0, Math.PI * 2);
-      pctx.fill();
+
+      pctx.save();
+      pctx.translate(px, py);
+      pctx.rotate(rot);
+      pctx.fillRect(-cw * 0.5, -ch * 0.5, cw, ch);
+      pctx.restore();
     }
 
+    return c;
+  }
+
+  public static getAsphaltPattern(ctx: CanvasRenderingContext2D): CanvasPattern | string {
+    if (this.asphaltPattern) return this.asphaltPattern;
+    if (typeof document === 'undefined') return '#36373a';
+    const c = GameRenderer.buildAsphaltTile(512, 54, 55, 57, 1000, 1.0, 0.04);
+    if (!c) return '#36373a';
     this.asphaltPattern = ctx.createPattern(c, 'repeat') || null;
-    return this.asphaltPattern || '#32343a';
+    return this.asphaltPattern || '#36373a';
   }
 
   public static getCountryAsphaltPattern(ctx: CanvasRenderingContext2D): CanvasPattern | string {
     if (this.countryAsphaltPattern) return this.countryAsphaltPattern;
-    if (typeof document === 'undefined') return '#383a40';
-    const size = 256;
+    if (typeof document === 'undefined') return '#424140';
+    const c = GameRenderer.buildAsphaltTile(512, 66, 65, 64, 2400, 1.18, 0.22);
+    if (!c) return '#424140';
+    this.countryAsphaltPattern = ctx.createPattern(c, 'repeat') || null;
+    return this.countryAsphaltPattern || '#424140';
+  }
+
+  /**
+   * Non-harmonic 389x389 seamless macro weathering overlay (sun bleaching, faint oil clouds & road dust).
+   * Combined with the 512x512 base pattern, lcm(512, 389) ~= 199k px removes visible tiling.
+   */
+  public static getAsphaltMacroPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
+    if (this.asphaltMacroPattern) return this.asphaltMacroPattern;
+    if (typeof document === 'undefined') return null;
+    const size = 389;
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
     const pctx = c.getContext('2d');
-    if (!pctx) return '#383a40';
+    if (!pctx) return null;
 
     const imgData = pctx.createImageData(size, size);
     const d = imgData.data;
-
-    // Weathered coarse rural asphalt base with 3D micro-bevel
     for (let y = 0; y < size; y++) {
+      const row = y * size;
       for (let x = 0; x < size; x++) {
-        const n1 = GameRenderer.roadNoisePRNG(x, y, 601);
-        const n2 = GameRenderer.roadNoisePRNG(x >> 1, y >> 1, 702);
-        const n3 = GameRenderer.roadNoisePRNG(x >> 2, y >> 2, 755);
-        const nNext = GameRenderer.roadNoisePRNG((x + 1) & 255, (y + 1) & 255, 601);
-        const bevel = (n1 - nNext) * 16;
-        const combined = n1 * 0.48 + n2 * 0.34 + n3 * 0.18;
-        const delta = Math.round((combined - 0.5) * 20 + bevel);
-
-        const idx = (y * size + x) * 4;
-        d[idx] = Math.max(0, Math.min(255, 55 + delta));
-        d[idx + 1] = Math.max(0, Math.min(255, 57 + delta));
-        d[idx + 2] = Math.max(0, Math.min(255, 63 + delta));
-        d[idx + 3] = 255;
+        const nA = GameRenderer.periodicValueNoise(x, y, size, 3, 5101);
+        const nB = GameRenderer.periodicValueNoise(x, y, size, 7, 5209);
+        const nC = GameRenderer.periodicValueNoise(x, y, size, 13, 5303);
+        const v = nA * 0.52 + nB * 0.31 + nC * 0.17;
+        const dev = v - 0.5;
+        const idx = (row + x) * 4;
+        if (dev >= 0) {
+          // Faint sun-bleached warm dusty patch
+          d[idx] = 152;
+          d[idx + 1] = 148;
+          d[idx + 2] = 140;
+          d[idx + 3] = Math.round(Math.min(40, dev * 76));
+        } else {
+          // Faint aged bitumen / rubber-oil darkened cloud
+          d[idx] = 18;
+          d[idx + 1] = 19;
+          d[idx + 2] = 22;
+          d[idx + 3] = Math.round(Math.min(46, -dev * 88));
+        }
       }
     }
     pctx.putImageData(imgData, 0, 0);
 
-    // Poured tar repair snakes on country road
-    pctx.strokeStyle = 'rgba(20, 22, 27, 0.52)';
-    pctx.lineWidth = 1.4;
-    for (let s = 0; s < 9; s++) {
-      let sx = GameRenderer.roadNoisePRNG(s, 41, 951) * (size - 36) + 18;
-      let sy = GameRenderer.roadNoisePRNG(s, 53, 952) * (size - 36) + 18;
-      pctx.beginPath();
-      pctx.moveTo(sx, sy);
-      for (let seg = 0; seg < 6; seg++) {
-        sx += (GameRenderer.roadNoisePRNG(s * 12 + seg, 61, 953) - 0.48) * 16;
-        sy += (GameRenderer.roadNoisePRNG(s * 12 + seg, 71, 954) - 0.48) * 16;
-        pctx.lineTo(sx, sy);
-      }
-      pctx.stroke();
-    }
-
-    // Weathered rural aggregate flecks with 3D shadow
-    for (let i = 0; i < 260; i++) {
-      const px = GameRenderer.roadNoisePRNG(i, 44, 808) * (size - 4) + 2;
-      const py = GameRenderer.roadNoisePRNG(i, 55, 909) * (size - 4) + 2;
-      const prand = GameRenderer.roadNoisePRNG(i, 66, 1010);
-      const pradius = 0.85 + prand * 1.3;
-
-      pctx.fillStyle = 'rgba(14, 16, 20, 0.48)';
-      pctx.beginPath();
-      safeArc(pctx, px + 0.5, py + 0.5, pradius, 0, Math.PI * 2);
-      pctx.fill();
-
-      if (prand < 0.18) {
-        pctx.fillStyle = 'rgba(205, 200, 190, 0.11)'; // Subtle dusty mineral
-      } else if (prand < 0.62) {
-        pctx.fillStyle = 'rgba(24, 26, 30, 0.50)'; // Tar
-      } else {
-        pctx.fillStyle = 'rgba(98, 102, 112, 0.38)'; // Stone
-      }
-      pctx.beginPath();
-      safeArc(pctx, px, py, pradius, 0, Math.PI * 2);
-      pctx.fill();
-    }
-
-    this.countryAsphaltPattern = ctx.createPattern(c, 'repeat') || null;
-    return this.countryAsphaltPattern || '#383a40';
+    this.asphaltMacroPattern = ctx.createPattern(c, 'repeat') || null;
+    return this.asphaltMacroPattern;
   }
 
   public static getGravelPattern(ctx: CanvasRenderingContext2D): CanvasPattern | string {
@@ -2617,6 +2652,114 @@ export class GameRenderer {
 
     // 2. Second Pass: Main Road Surfaces with Rich Procedural Grain & Texture
     // Road ends inside an angled junction are left out: the outline drawn below replaces them.
+    const macroAsphalt = GameRenderer.getAsphaltMacroPattern(ctx);
+    const drawAsphaltWearBand = (
+      x0: number,
+      y0: number,
+      w: number,
+      h: number,
+      lanes: number,
+      isHorizDir: boolean,
+      isCountrySeg: boolean
+    ) => {
+      if (macroAsphalt) {
+        ctx.fillStyle = macroAsphalt;
+        ctx.fillRect(x0, y0, w, h);
+      }
+      if (surfWet > 0.10 && !isFrozenGround) {
+        ctx.fillStyle = `rgba(10, 12, 16, ${(Math.min(0.28, surfWet * 0.28)).toFixed(3)})`;
+        ctx.fillRect(x0, y0, w, h);
+      }
+
+      const span = isHorizDir ? h : w;
+      const laneSize = span / Math.max(1, lanes);
+      const trackDark = roadSnow > 0.15 ? 0.28 : (surfWet > 0.14 && !isFrozenGround ? 0.24 : 0.17);
+      const grad = isHorizDir
+        ? ctx.createLinearGradient(x0, y0, x0, y0 + h)
+        : ctx.createLinearGradient(x0, y0, x0 + w, y0);
+      const centerSnowMix = Math.max(roadSnow, slush * 0.75);
+      const sheenAlpha = surfWet > 0.14 && !isFrozenGround ? Math.min(0.14, (surfWet - 0.10) * 0.16) : 0;
+
+      for (let l = 0; l < lanes; l++) {
+        const lStart = (l * laneSize) / span;
+        const lW = laneSize / span;
+        const p = (t: number) => Math.max(0, Math.min(1, lStart + t * lW));
+
+        // Left tire track (soft Gaussian-like darkening from rubber polish)
+        grad.addColorStop(p(0.08), 'rgba(14, 15, 18, 0.00)');
+        grad.addColorStop(p(0.24), `rgba(14, 15, 18, ${trackDark.toFixed(3)})`);
+        grad.addColorStop(p(0.36), 'rgba(14, 15, 18, 0.02)');
+
+        // Center between tires: faint dusty mineral strip or snow/slush ridge
+        if (centerSnowMix > 0.08) {
+          const sCol = slush > roadSnow * 0.8
+            ? `rgba(176, 184, 194, ${(Math.min(0.30, centerSnowMix * 0.32)).toFixed(3)})`
+            : `rgba(228, 234, 240, ${(Math.min(0.34, centerSnowMix * 0.36)).toFixed(3)})`;
+          grad.addColorStop(p(0.50), sCol);
+        } else {
+          grad.addColorStop(p(0.47), 'rgba(128, 124, 118, 0.07)');
+          grad.addColorStop(p(0.50), 'rgba(20, 20, 22, 0.06)'); // faint engine oil centerline
+          grad.addColorStop(p(0.53), 'rgba(128, 124, 118, 0.07)');
+        }
+
+        // Right tire track
+        grad.addColorStop(p(0.64), 'rgba(14, 15, 18, 0.02)');
+        grad.addColorStop(p(0.76), `rgba(14, 15, 18, ${trackDark.toFixed(3)})`);
+        grad.addColorStop(p(0.92), 'rgba(14, 15, 18, 0.00)');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(x0, y0, w, h);
+
+      // Wet differential specular sheen along polished wheel tracks
+      if (sheenAlpha > 0.01) {
+        const sGrad = isHorizDir
+          ? ctx.createLinearGradient(x0, y0, x0, y0 + h)
+          : ctx.createLinearGradient(x0, y0, x0 + w, y0);
+        for (let l = 0; l < lanes; l++) {
+          const lStart = (l * laneSize) / span;
+          const lW = laneSize / span;
+          const p = (t: number) => Math.max(0, Math.min(1, lStart + t * lW));
+          sGrad.addColorStop(p(0.14), 'rgba(175, 196, 218, 0)');
+          sGrad.addColorStop(p(0.24), `rgba(175, 196, 218, ${sheenAlpha.toFixed(3)})`);
+          sGrad.addColorStop(p(0.34), 'rgba(175, 196, 218, 0)');
+          sGrad.addColorStop(p(0.66), 'rgba(175, 196, 218, 0)');
+          sGrad.addColorStop(p(0.76), `rgba(175, 196, 218, ${sheenAlpha.toFixed(3)})`);
+          sGrad.addColorStop(p(0.86), 'rgba(175, 196, 218, 0)');
+        }
+        ctx.fillStyle = sGrad;
+        ctx.fillRect(x0, y0, w, h);
+      }
+
+      // Soft dusty grime / grit fade along road margins (replaces razor-sharp edge line)
+      const edgePx = Math.min(span * 0.22, isCountrySeg ? 12 : 9);
+      if (snowCover > 0.12 || roadSnow > 0.06) {
+        const bermAlpha = Math.min(0.60, Math.max(snowCover * 0.52, roadSnow * 0.68));
+        const eGrad = isHorizDir
+          ? ctx.createLinearGradient(x0, y0, x0, y0 + h)
+          : ctx.createLinearGradient(x0, y0, x0 + w, y0);
+        const f = Math.min(0.25, (edgePx * 0.85) / span);
+        eGrad.addColorStop(0, `rgba(232, 238, 244, ${bermAlpha.toFixed(3)})`);
+        eGrad.addColorStop(f, 'rgba(232, 238, 244, 0)');
+        eGrad.addColorStop(1 - f, 'rgba(232, 238, 244, 0)');
+        eGrad.addColorStop(1, `rgba(232, 238, 244, ${bermAlpha.toFixed(3)})`);
+        ctx.fillStyle = eGrad;
+        ctx.fillRect(x0, y0, w, h);
+      } else {
+        const eGrad = isHorizDir
+          ? ctx.createLinearGradient(x0, y0, x0, y0 + h)
+          : ctx.createLinearGradient(x0, y0, x0 + w, y0);
+        const f = Math.min(0.25, edgePx / span);
+        const edgeCol = isCountrySeg ? 'rgba(92, 82, 66, 0.28)' : 'rgba(28, 29, 32, 0.28)';
+        const edgeClear = isCountrySeg ? 'rgba(92, 82, 66, 0)' : 'rgba(28, 29, 32, 0)';
+        eGrad.addColorStop(0, edgeCol);
+        eGrad.addColorStop(f, edgeClear);
+        eGrad.addColorStop(1 - f, edgeClear);
+        eGrad.addColorStop(1, edgeCol);
+        ctx.fillStyle = eGrad;
+        ctx.fillRect(x0, y0, w, h);
+      }
+    };
+
     ctx.save();
     for (const shape of visibleJunctions) shape.surfaceStrips.forEach(clipOut);
     for (const road of roads) {
@@ -2642,10 +2785,6 @@ export class GameRenderer {
         const top = road.y1 - road.width / 2;
         if (road.x2 < minX || road.x1 > maxX || top + road.width < minY || top > maxY) continue;
         ctx.fillRect(road.x1, top, road.x2 - road.x1, road.width);
-        if (surfWet > 0.10 && !isFrozenGround && !road.isDirt) {
-          ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
-          ctx.fillRect(road.x1, top, road.x2 - road.x1, road.width);
-        }
 
         // Detailed realistic 3D dirt road texturing (extruded soil berms, sunken wheel ruts, water puddles, and organic crown)
         if (road.isDirt) {
@@ -2735,59 +2874,16 @@ export class GameRenderer {
             ctx.arc(rx + 14, top + road.width - 1, r1, 0, Math.PI * 2);
             ctx.fill();
           }
-        } else if (!road.isGravel) {
-          // Feathered asphalt longitudinal tire wear tracks (колейность / накат колес в полосах движения)
-          const lanes = road.lanes || 2;
-          const laneH = road.width / lanes;
-          ctx.fillStyle = roadSnow > 0.15 ? 'rgba(20, 24, 32, 0.18)' : 'rgba(16, 18, 22, 0.10)';
-          for (let l = 0; l < lanes; l++) {
-            const laneCenterY = top + (l + 0.5) * laneH;
-            const rutOffset = laneH * 0.22;
-            ctx.fillRect(road.x1, laneCenterY - rutOffset - 5, road.x2 - road.x1, 10);
-            ctx.fillRect(road.x1, laneCenterY + rutOffset - 5, road.x2 - road.x1, 10);
-          }
-          ctx.fillStyle = roadSnow > 0.15 ? 'rgba(20, 24, 32, 0.26)' : 'rgba(14, 16, 20, 0.15)';
-          for (let l = 0; l < lanes; l++) {
-            const laneCenterY = top + (l + 0.5) * laneH;
-            const rutOffset = laneH * 0.22;
-            ctx.fillRect(road.x1, laneCenterY - rutOffset - 2.5, road.x2 - road.x1, 5);
-            ctx.fillRect(road.x1, laneCenterY + rutOffset - 2.5, road.x2 - road.x1, 5);
-          }
-
-          // Lighter aggregate / snow slush strip between wheel ruts (scales with roadSnow & slush)
-          const centerSnowMix = Math.max(roadSnow, slush * 0.75);
-          ctx.fillStyle = centerSnowMix > 0.08
-            ? (slush > roadSnow * 0.8
-              ? `rgba(176, 186, 198, ${(Math.min(0.32, centerSnowMix * 0.34)).toFixed(3)})`
-              : `rgba(235, 242, 250, ${(Math.min(0.36, centerSnowMix * 0.38)).toFixed(3)})`)
-            : 'rgba(80, 84, 94, 0.08)';
-          for (let l = 0; l < lanes; l++) {
-            const laneCenterY = top + (l + 0.5) * laneH;
-            ctx.fillRect(road.x1, laneCenterY - 2, road.x2 - road.x1, 4);
-          }
-
-          // Progressive road edge snow berms (accumulate before center asphalt whites out)
-          if (snowCover > 0.12 || roadSnow > 0.06) {
-            const bermAlpha = Math.min(0.62, Math.max(snowCover * 0.55, roadSnow * 0.72));
-            const bermH = 1.8 + Math.min(2.6, snowCover * 2.4);
-            ctx.fillStyle = `rgba(241, 245, 249, ${bermAlpha.toFixed(3)})`;
-            ctx.fillRect(road.x1, top, road.x2 - road.x1, bermH);
-            ctx.fillRect(road.x1, top + road.width - bermH, road.x2 - road.x1, bermH);
-          } else {
-            // Chipped edge micro-texture
-            ctx.fillStyle = 'rgba(20, 22, 26, 0.35)';
-            ctx.fillRect(road.x1, top, road.x2 - road.x1, 1.5);
-            ctx.fillRect(road.x1, top + road.width - 1.5, road.x2 - road.x1, 1.5);
-          }
+        } else if (!road.isGravel && road.surface !== 'concrete_plates') {
+          drawAsphaltWearBand(road.x1, top, road.x2 - road.x1, road.width, road.lanes || 2, true, isCountry);
+        } else if (!road.isGravel && surfWet > 0.10 && !isFrozenGround) {
+          ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
+          ctx.fillRect(road.x1, top, road.x2 - road.x1, road.width);
         }
       } else if (road.direction === 'vertical') {
         const left = road.x1 - road.width / 2;
         if (left + road.width < minX || left > maxX || road.y2 < minY || road.y1 > maxY) continue;
         ctx.fillRect(left, road.y1, road.width, road.y2 - road.y1);
-        if (surfWet > 0.10 && !isFrozenGround && !road.isDirt) {
-          ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
-          ctx.fillRect(left, road.y1, road.width, road.y2 - road.y1);
-        }
 
         // Detailed realistic 3D dirt road texturing (vertical)
         if (road.isDirt) {
@@ -2875,50 +2971,11 @@ export class GameRenderer {
             ctx.arc(left + road.width - 1, ry + 14, r1, 0, Math.PI * 2);
             ctx.fill();
           }
-        } else if (!road.isGravel) {
-          // Feathered asphalt longitudinal tire wear tracks (vertical)
-          const lanes = road.lanes || 2;
-          const laneW = road.width / lanes;
-          ctx.fillStyle = roadSnow > 0.15 ? 'rgba(20, 24, 32, 0.18)' : 'rgba(16, 18, 22, 0.10)';
-          for (let l = 0; l < lanes; l++) {
-            const laneCenterX = left + (l + 0.5) * laneW;
-            const rutOffset = laneW * 0.22;
-            ctx.fillRect(laneCenterX - rutOffset - 5, road.y1, 10, road.y2 - road.y1);
-            ctx.fillRect(laneCenterX + rutOffset - 5, road.y1, 10, road.y2 - road.y1);
-          }
-          ctx.fillStyle = roadSnow > 0.15 ? 'rgba(20, 24, 32, 0.26)' : 'rgba(14, 16, 20, 0.15)';
-          for (let l = 0; l < lanes; l++) {
-            const laneCenterX = left + (l + 0.5) * laneW;
-            const rutOffset = laneW * 0.22;
-            ctx.fillRect(laneCenterX - rutOffset - 2.5, road.y1, 5, road.y2 - road.y1);
-            ctx.fillRect(laneCenterX + rutOffset - 2.5, road.y1, 5, road.y2 - road.y1);
-          }
-
-          // Lighter aggregate / snow slush strip
-          const centerSnowMix = Math.max(roadSnow, slush * 0.75);
-          ctx.fillStyle = centerSnowMix > 0.08
-            ? (slush > roadSnow * 0.8
-              ? `rgba(176, 186, 198, ${(Math.min(0.32, centerSnowMix * 0.34)).toFixed(3)})`
-              : `rgba(235, 242, 250, ${(Math.min(0.36, centerSnowMix * 0.38)).toFixed(3)})`)
-            : 'rgba(80, 84, 94, 0.08)';
-          for (let l = 0; l < lanes; l++) {
-            const laneCenterX = left + (l + 0.5) * laneW;
-            ctx.fillRect(laneCenterX - 2, road.y1, 4, road.y2 - road.y1);
-          }
-
-          // Progressive road edge snow berms
-          if (snowCover > 0.12 || roadSnow > 0.06) {
-            const bermAlpha = Math.min(0.62, Math.max(snowCover * 0.55, roadSnow * 0.72));
-            const bermW = 1.8 + Math.min(2.6, snowCover * 2.4);
-            ctx.fillStyle = `rgba(241, 245, 249, ${bermAlpha.toFixed(3)})`;
-            ctx.fillRect(left, road.y1, bermW, road.y2 - road.y1);
-            ctx.fillRect(left + road.width - bermW, road.y1, bermW, road.y2 - road.y1);
-          } else {
-            // Chipped edge micro-texture
-            ctx.fillStyle = 'rgba(20, 22, 26, 0.35)';
-            ctx.fillRect(left, road.y1, 1.5, road.y2 - road.y1);
-            ctx.fillRect(left + road.width - 1.5, road.y1, 1.5, road.y2 - road.y1);
-          }
+        } else if (!road.isGravel && road.surface !== 'concrete_plates') {
+          drawAsphaltWearBand(left, road.y1, road.width, road.y2 - road.y1, road.lanes || 2, false, isCountry);
+        } else if (!road.isGravel && surfWet > 0.10 && !isFrozenGround) {
+          ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
+          ctx.fillRect(left, road.y1, road.width, road.y2 - road.y1);
         }
       } else if (road.curvePoints && road.curvePoints.length > 1) {
         // True Bezier Curved Road Segment (Ribbon mesh with smooth normals)
@@ -3062,32 +3119,64 @@ export class GameRenderer {
             ctx.stroke();
             ctx.setLineDash([]);
           } else if (!road.isGravel) {
-            // Tire wear curves on asphalt bends
-            ctx.strokeStyle = 'rgba(16, 18, 22, 0.25)';
-            ctx.lineWidth = 5;
-            ctx.beginPath();
-            for (let i = 0; i < n; i++) {
-              const p = pts[i];
-              const normX = lx[i] - p.x;
-              const normY = ly[i] - p.y;
-              const rxPos = p.x + normX * 0.45;
-              const ryPos = p.y + normY * 0.45;
-              if (i === 0) ctx.moveTo(rxPos, ryPos);
-              else ctx.lineTo(rxPos, ryPos);
+            // Anti-tiling macro weathering & wetness over curved road ribbon
+            if (road.surface !== 'concrete_plates' && macroAsphalt) {
+              ctx.fillStyle = macroAsphalt;
+              ctx.beginPath();
+              ctx.moveTo(lx[0], ly[0]);
+              for (let i = 1; i < n; i++) ctx.lineTo(lx[i], ly[i]);
+              for (let i = n - 1; i >= 0; i--) ctx.lineTo(rx[i], ry[i]);
+              ctx.closePath();
+              ctx.fill();
             }
-            ctx.stroke();
+            if (surfWet > 0.10 && !isFrozenGround && road.surface !== 'concrete_plates') {
+              ctx.fillStyle = `rgba(10, 12, 16, ${(Math.min(0.28, surfWet * 0.28)).toFixed(3)})`;
+              ctx.beginPath();
+              ctx.moveTo(lx[0], ly[0]);
+              for (let i = 1; i < n; i++) ctx.lineTo(lx[i], ly[i]);
+              for (let i = n - 1; i >= 0; i--) ctx.lineTo(rx[i], ry[i]);
+              ctx.closePath();
+              ctx.fill();
+            }
 
-            ctx.beginPath();
-            for (let i = 0; i < n; i++) {
-              const p = pts[i];
-              const normX = rx[i] - p.x;
-              const normY = ry[i] - p.y;
-              const rxPos = p.x + normX * 0.45;
-              const ryPos = p.y + normY * 0.45;
-              if (i === 0) ctx.moveTo(rxPos, ryPos);
-              else ctx.lineTo(rxPos, ryPos);
+            // Soft feathered tire wear curves along bends (outer halo + inner track + optional wet sheen)
+            const traceSideCurve = (arrX: Float64Array, arrY: Float64Array, frac: number) => {
+              ctx.beginPath();
+              for (let i = 0; i < n; i++) {
+                const p = pts[i];
+                const px = p.x + (arrX[i] - p.x) * frac;
+                const py = p.y + (arrY[i] - p.y) * frac;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+              }
+              ctx.stroke();
+            };
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            const cTrackAlpha = roadSnow > 0.15 ? 0.22 : (surfWet > 0.14 && !isFrozenGround ? 0.20 : 0.14);
+            ctx.strokeStyle = `rgba(14, 15, 18, ${(cTrackAlpha * 0.45).toFixed(3)})`;
+            ctx.lineWidth = Math.max(8, road.width * 0.18);
+            traceSideCurve(lx, ly, 0.46);
+            traceSideCurve(rx, ry, 0.46);
+            ctx.strokeStyle = `rgba(14, 15, 18, ${cTrackAlpha.toFixed(3)})`;
+            ctx.lineWidth = Math.max(4, road.width * 0.09);
+            traceSideCurve(lx, ly, 0.46);
+            traceSideCurve(rx, ry, 0.46);
+
+            if (surfWet > 0.14 && !isFrozenGround && road.surface !== 'concrete_plates') {
+              ctx.strokeStyle = `rgba(175, 196, 218, ${(Math.min(0.12, (surfWet - 0.10) * 0.14)).toFixed(3)})`;
+              ctx.lineWidth = Math.max(3, road.width * 0.06);
+              traceSideCurve(lx, ly, 0.46);
+              traceSideCurve(rx, ry, 0.46);
             }
-            ctx.stroke();
+
+            // Soft dusty grime along curved edges
+            if (road.surface !== 'concrete_plates') {
+              ctx.strokeStyle = isCountry ? 'rgba(92, 82, 66, 0.18)' : 'rgba(24, 25, 28, 0.20)';
+              ctx.lineWidth = 7;
+              traceSideCurve(lx, ly, 0.94);
+              traceSideCurve(rx, ry, 0.94);
+            }
 
             if (road.surface === 'concrete_plates') {
               // Transverse concrete slab joints & subtle center expansion seam
@@ -3120,27 +3209,13 @@ export class GameRenderer {
             } else if (road.surface === 'patched_asphalt' || road.surface === 'rough_asphalt') {
               const isRough = road.surface === 'rough_asphalt';
               if (isRough) {
-                // Deeper worn wheel ruts on rough rural asphalt
-                ctx.strokeStyle = 'rgba(12, 14, 18, 0.34)';
-                ctx.lineWidth = 7;
-                ctx.beginPath();
-                for (let i = 0; i < n; i++) {
-                  const p = pts[i];
-                  const px = p.x + (lx[i] - p.x) * 0.46;
-                  const py = p.y + (ly[i] - p.y) * 0.46;
-                  if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-                }
-                ctx.stroke();
-                ctx.beginPath();
-                for (let i = 0; i < n; i++) {
-                  const p = pts[i];
-                  const px = p.x + (rx[i] - p.x) * 0.46;
-                  const py = p.y + (ry[i] - p.y) * 0.46;
-                  if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-                }
-                ctx.stroke();
+                // Slightly deeper worn wheel ruts on rough rural asphalt
+                ctx.strokeStyle = 'rgba(12, 13, 16, 0.22)';
+                ctx.lineWidth = Math.max(7, road.width * 0.14);
+                traceSideCurve(lx, ly, 0.46);
+                traceSideCurve(rx, ry, 0.46);
               }
-              // Deterministic viewport-culled patches and bitumen cracks
+              // Deterministic viewport-culled milled patches and branched bitumen cracks
               for (let i = 1; i < n - 1; i++) {
                 const p = pts[i];
                 if (p.x < minX - halfW || p.x > maxX + halfW || p.y < minY - halfW || p.y > maxY + halfW) continue;
@@ -3149,31 +3224,63 @@ export class GameRenderer {
                 const dx = pts[i + 1].x - pts[i - 1].x;
                 const dy = pts[i + 1].y - pts[i - 1].y;
                 const ang = Math.atan2(dy, dx);
-                const lat = (((seed >> 4) % 100) / 100 - 0.5) * (road.width * 0.6);
+                const lat = (((seed >> 4) % 100) / 100 - 0.5) * (road.width * 0.58);
                 const px = p.x - Math.sin(ang) * lat;
                 const py = p.y + Math.cos(ang) * lat;
                 const kind = seed % (isRough ? 3 : 2);
                 if (kind === 0) {
-                  // Asphalt repair patch aligned along road tangent
-                  const pw = 20 + (seed % 30);
-                  const ph = 11 + ((seed >> 3) % 16);
+                  // Slightly irregular road-aligned milled repair patch with dark tarred seam
+                  const pw = 18 + (seed % 28);
+                  const ph = 10 + ((seed >> 3) % 15);
+                  const jitter = (idx: number) => (GameRenderer.roadNoisePRNG(seed, idx, 6101) - 0.5) * 3.2;
+                  const toneVar = (seed >> 7) % 3;
+                  const patchFill = toneVar === 0
+                    ? 'rgba(38, 39, 43, 0.52)'
+                    : (toneVar === 1 ? 'rgba(66, 65, 62, 0.38)' : 'rgba(48, 49, 52, 0.42)');
                   ctx.save();
                   ctx.translate(px, py);
                   ctx.rotate(ang);
-                  ctx.fillStyle = isRough ? 'rgba(30, 33, 39, 0.58)' : 'rgba(46, 50, 58, 0.48)';
-                  ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
-                  ctx.strokeStyle = 'rgba(20, 22, 26, 0.34)';
-                  ctx.lineWidth = 1;
-                  ctx.strokeRect(-pw / 2, -ph / 2, pw, ph);
+                  ctx.beginPath();
+                  ctx.moveTo(-pw / 2 + jitter(1), -ph / 2 + jitter(2));
+                  ctx.lineTo(jitter(3), -ph / 2 + jitter(4));
+                  ctx.lineTo(pw / 2 + jitter(5), -ph / 2 + jitter(6));
+                  ctx.lineTo(pw / 2 + jitter(7), jitter(8));
+                  ctx.lineTo(pw / 2 + jitter(9), ph / 2 + jitter(10));
+                  ctx.lineTo(jitter(11), ph / 2 + jitter(12));
+                  ctx.lineTo(-pw / 2 + jitter(13), ph / 2 + jitter(14));
+                  ctx.lineTo(-pw / 2 + jitter(15), jitter(16));
+                  ctx.closePath();
+                  ctx.fillStyle = patchFill;
+                  ctx.fill();
+                  ctx.strokeStyle = 'rgba(22, 23, 26, 0.36)';
+                  ctx.lineWidth = 1.2;
+                  ctx.stroke();
                   ctx.restore();
                 } else {
-                  // Transverse/diagonal bitumen crack
-                  ctx.strokeStyle = isRough ? 'rgba(12, 14, 18, 0.85)' : 'rgba(18, 20, 24, 0.65)';
-                  ctx.lineWidth = isRough ? 1.8 : 1.3;
+                  // Organic multi-segment bitumen crack with subtle recessed lip
+                  let cx = px - Math.cos(ang) * 8;
+                  let cy = py - Math.sin(ang) * 8;
+                  const steps = isRough ? 6 : 4;
+                  const ptsCrack: Array<[number, number]> = [[cx, cy]];
+                  let heading = ang + (GameRenderer.roadNoisePRNG(seed, 21, 6201) - 0.5) * 2.4;
+                  for (let s = 0; s < steps; s++) {
+                    heading += (GameRenderer.roadNoisePRNG(seed, 30 + s, 6202) - 0.5) * 1.1;
+                    const stepLen = 3.5 + GameRenderer.roadNoisePRNG(seed, 40 + s, 6203) * 4.5;
+                    cx += Math.cos(heading) * stepLen;
+                    cy += Math.sin(heading) * stepLen;
+                    ptsCrack.push([cx, cy]);
+                  }
                   ctx.beginPath();
-                  ctx.moveTo(px - Math.cos(ang) * 10 - Math.sin(ang) * 8, py - Math.sin(ang) * 10 + Math.cos(ang) * 8);
-                  ctx.lineTo(px + Math.sin(ang) * 3, py - Math.cos(ang) * 3);
-                  ctx.lineTo(px + Math.cos(ang) * 12 + Math.sin(ang) * 9, py + Math.sin(ang) * 12 - Math.cos(ang) * 9);
+                  ctx.moveTo(ptsCrack[0][0] + 0.5, ptsCrack[0][1] + 0.5);
+                  for (let s = 1; s < ptsCrack.length; s++) ctx.lineTo(ptsCrack[s][0] + 0.5, ptsCrack[s][1] + 0.5);
+                  ctx.strokeStyle = 'rgba(130, 130, 128, 0.14)';
+                  ctx.lineWidth = isRough ? 2.1 : 1.6;
+                  ctx.stroke();
+                  ctx.beginPath();
+                  ctx.moveTo(ptsCrack[0][0], ptsCrack[0][1]);
+                  for (let s = 1; s < ptsCrack.length; s++) ctx.lineTo(ptsCrack[s][0], ptsCrack[s][1]);
+                  ctx.strokeStyle = isRough ? 'rgba(20, 21, 24, 0.62)' : 'rgba(24, 25, 28, 0.46)';
+                  ctx.lineWidth = isRough ? 1.4 : 1.05;
                   ctx.stroke();
                 }
               }
@@ -3226,13 +3333,11 @@ export class GameRenderer {
           ctx.fillRect(0, -3.5, len, 7);
           ctx.fillStyle = isSnowy ? '#f1f5f9' : (isAutumn ? '#876226' : (isMuddyDirt ? '#3c5023' : '#556c33'));
           ctx.fillRect(0, -1.8, len, 3.6);
-        } else if (!road.isGravel) {
-          ctx.fillStyle = 'rgba(16, 18, 22, 0.10)';
-          ctx.fillRect(0, -road.width * 0.22 - 5, len, 10);
-          ctx.fillRect(0, road.width * 0.22 - 5, len, 10);
-          ctx.fillStyle = 'rgba(14, 16, 20, 0.14)';
-          ctx.fillRect(0, -road.width * 0.22 - 2.5, len, 5);
-          ctx.fillRect(0, road.width * 0.22 - 2.5, len, 5);
+        } else if (!road.isGravel && road.surface !== 'concrete_plates') {
+          drawAsphaltWearBand(0, -road.width / 2, len, road.width, road.lanes || 2, true, isCountry);
+        } else if (!road.isGravel && surfWet > 0.10 && !isFrozenGround) {
+          ctx.fillStyle = `rgba(10, 12, 16, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
+          ctx.fillRect(0, -road.width / 2, len, road.width);
         }
         ctx.restore();
       }
@@ -3251,8 +3356,12 @@ export class GameRenderer {
       ctx.lineTo(8000, 4096);
       ctx.closePath();
       ctx.fill();
+      if (macroAsphalt) {
+        ctx.fillStyle = macroAsphalt;
+        ctx.fill();
+      }
       if (surfWet > 0.10 && !isFrozenGround) {
-        ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
+        ctx.fillStyle = `rgba(10, 12, 16, ${(Math.min(0.28, surfWet * 0.28)).toFixed(3)})`;
         ctx.fill();
       }
       ctx.restore();
@@ -3268,6 +3377,7 @@ export class GameRenderer {
       let isDirt = inter.isDirt;
       let isGravel = inter.isGravel;
 
+      let isCountryInter = hasFlatbodyStatics(world) && (inter.y > 3500 || inter.x > 5400 || inter.x < 1200);
       if (isDirt === undefined && isGravel === undefined) {
         // Proximity check: see if any touching road is asphalt, dirt, or gravel
         const halfW = inter.width / 2;
@@ -3293,6 +3403,7 @@ export class GameRenderer {
           const hasAsphalt = touchingRoads.some(r => !r.isDirt && !r.isGravel);
           const hasGravel = touchingRoads.some(r => r.isGravel);
           const hasDirt = touchingRoads.some(r => r.isDirt);
+          isCountryInter = touchingRoads.some(isCountryRoadSegment);
 
           if (hasAsphalt) {
             isDirt = false;
@@ -3321,8 +3432,11 @@ export class GameRenderer {
       } else if (isGravel) {
         ctx.fillStyle = GameRenderer.getGravelPattern(ctx);
       } else {
-        ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
+        ctx.fillStyle = isCountryInter
+          ? GameRenderer.getCountryAsphaltPattern(ctx)
+          : GameRenderer.getAsphaltPattern(ctx);
       }
+      const isAsphaltInter = !isDirt && !isGravel;
 
       // 1. Dedicated Turnaround (Cul-de-sac loop) rendering
       if (inter.type === 'turnaround' || inter.id.includes('terminal') || inter.id.includes('summit')) {
@@ -3364,6 +3478,19 @@ export class GameRenderer {
       const halfW = inter.width / 2;
       const halfH = inter.height / 2;
       ctx.fillRect(inter.x - halfW, inter.y - halfH, inter.width, inter.height);
+      if (isAsphaltInter) {
+        if (macroAsphalt) {
+          ctx.fillStyle = macroAsphalt;
+          ctx.fillRect(inter.x - halfW, inter.y - halfH, inter.width, inter.height);
+        }
+        if (surfWet > 0.10 && !isFrozenGround) {
+          ctx.fillStyle = `rgba(10, 12, 16, ${(Math.min(0.28, surfWet * 0.28)).toFixed(3)})`;
+          ctx.fillRect(inter.x - halfW, inter.y - halfH, inter.width, inter.height);
+        }
+        ctx.fillStyle = isCountryInter
+          ? GameRenderer.getCountryAsphaltPattern(ctx)
+          : GameRenderer.getAsphaltPattern(ctx);
+      }
 
       // Check which arms have connecting roads to only draw fillets between real adjacent arms
       let hasNorth = false;
@@ -3481,6 +3608,16 @@ export class GameRenderer {
       tracePolyline(shape.outline);
       ctx.closePath();
       ctx.fill();
+      if (shape.surface === 'asphalt') {
+        if (macroAsphalt) {
+          ctx.fillStyle = macroAsphalt;
+          ctx.fill();
+        }
+        if (surfWet > 0.10 && !isFrozenGround) {
+          ctx.fillStyle = `rgba(10, 12, 16, ${(Math.min(0.28, surfWet * 0.28)).toFixed(3)})`;
+          ctx.fill();
+        }
+      }
     }
 
     // Dedicated Circular Roundabouts (Кольцевые развязки)
@@ -3489,17 +3626,23 @@ export class GameRenderer {
         const pad = rb.radius + 20;
         if (rb.x + pad < minX || rb.x - pad > maxX || rb.y + pad < minY || rb.y - pad > maxY) continue;
 
+        const isCountryRb = hasFlatbodyStatics(world) && (rb.y > 3500 || rb.x > 5400 || rb.x < 1200);
+        const rbAsphalt = isCountryRb
+          ? GameRenderer.getCountryAsphaltPattern(ctx)
+          : GameRenderer.getAsphaltPattern(ctx);
+
         ctx.save();
         // 1. Outer paved asphalt disc
-        ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
+        ctx.fillStyle = rbAsphalt;
         ctx.beginPath();
         safeArc(ctx, rb.x, rb.y, rb.radius, 0, Math.PI * 2);
         ctx.fill();
-
+        if (macroAsphalt) {
+          ctx.fillStyle = macroAsphalt;
+          ctx.fill();
+        }
         if (surfWet > 0.10 && !isFrozenGround) {
-          ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
-          ctx.beginPath();
-          safeArc(ctx, rb.x, rb.y, rb.radius, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(10, 12, 16, ${(Math.min(0.28, surfWet * 0.28)).toFixed(3)})`;
           ctx.fill();
         }
 
@@ -3515,10 +3658,14 @@ export class GameRenderer {
               ctx.fill();
             }
           };
-          ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
+          ctx.fillStyle = rbAsphalt;
           mouthPaint();
+          if (macroAsphalt) {
+            ctx.fillStyle = macroAsphalt;
+            mouthPaint();
+          }
           if (surfWet > 0.10 && !isFrozenGround) {
-            ctx.fillStyle = `rgba(10, 14, 20, ${(Math.min(0.26, surfWet * 0.26)).toFixed(3)})`;
+            ctx.fillStyle = `rgba(10, 12, 16, ${(Math.min(0.28, surfWet * 0.28)).toFixed(3)})`;
             mouthPaint();
           }
         }
@@ -3882,78 +4029,197 @@ export class GameRenderer {
     candidateRoads?: Road[]
   ) {
     const roads = candidateRoads || world.roads;
+    const ww = getEffectiveWeatherWeights(world);
+    const surfWet = ww.surfaceWetness;
+    const isFrozen = ww.iceFreezeProgress >= 0.55;
 
     for (const road of roads) {
       if (road.isRoundabout) continue;
 
-      // 2. Asphalt Repair Patches (Заплатки ямочного ремонта) & Bitumen Cracks (Битумные трещины)
-      if (!road.isDirt && !road.isGravel) {
+      // 2. Asphalt Repair Patches (Заплатки ямочного ремонта), Branched Tar Cracks & Jagged Potholes
+      if (!road.isDirt && !road.isGravel && road.surface !== 'concrete_plates' && !(road.curvePoints && road.curvePoints.length > 1)) {
         const isHoriz = road.direction === 'horizontal';
-        const length = isHoriz ? (road.x2 - road.x1) : (road.direction === 'vertical' ? (road.y2 - road.y1) : 0);
+        const isVert = road.direction === 'vertical';
+        const dx = isHoriz ? (road.x2 - road.x1) : (isVert ? 0 : (road.x2 - road.x1));
+        const dy = isHoriz ? 0 : (isVert ? (road.y2 - road.y1) : (road.y2 - road.y1));
+        const length = Math.hypot(dx, dy);
 
         if (length > 100) {
-          const isCountry = road.y1 > 3200 || road.x1 > 5400;
-          const numPatches = Math.floor(length / (isCountry ? 260 : 480));
+          const ux = dx / length;
+          const uy = dy / length;
+          const nx = -uy;
+          const ny = ux;
+          const ang = Math.atan2(uy, ux);
+          const isCountry = road.y1 > 3200 || road.x1 > 5400 || road.y2 > 3200 || road.x2 > 5400;
+          const numPatches = Math.floor(length / (isCountry ? 250 : 460));
 
           for (let p = 0; p < numPatches; p++) {
-            const patchSeed = ((Math.floor((road.x1 + p * 137) * 73856093) ^ Math.floor((road.y1 + p * 193) * 19349663)) >>> 0);
+            const patchSeed = ((Math.floor((road.x1 + p * 137) * 73856093) ^ Math.floor((road.y1 + p * 193) * 19349663) ^ (p * 2654435761)) >>> 0);
             if (patchSeed % 3 === 0) continue;
 
-            const offsetDist = 50 + (patchSeed % (length - 100));
-            const laneOffset = ((patchSeed % 100) / 100 - 0.5) * (road.width * 0.55);
+            const offsetDist = 45 + (patchSeed % Math.max(1, Math.floor(length - 90)));
+            const laneOffset = (((patchSeed >> 5) % 100) / 100 - 0.5) * (road.width * 0.58);
 
-            let px = 0, py = 0;
-            if (isHoriz) {
-              px = road.x1 + offsetDist;
-              py = road.y1 + laneOffset;
-            } else {
-              px = road.x1 + laneOffset;
-              py = road.y1 + offsetDist;
-            }
+            const px = road.x1 + ux * offsetDist + nx * laneOffset;
+            const py = road.y1 + uy * offsetDist + ny * laneOffset;
 
-            if (px < minX - 40 || px > maxX + 40 || py < minY - 40 || py > maxY + 40) continue;
+            if (px < minX - 48 || px > maxX + 48 || py < minY - 48 || py > maxY + 48) continue;
 
-            const patchType = patchSeed % 4;
+            const patchType = patchSeed % 5;
             if (patchType === 0 || patchType === 1) {
-              // Weathered bitumen asphalt repair patch (softened so it reads as a road repair, not a black square)
-              const pw = 18 + (patchSeed % 28);
-              const ph = 12 + ((patchSeed >> 3) % 18);
-              const rad = Math.min(4, Math.min(pw, ph) * 0.25);
+              // Road-aligned milled repair patch with irregular hand-cut edges & tarred perimeter seam
+              const pw = 20 + (patchSeed % 30);
+              const ph = 11 + ((patchSeed >> 3) % 17);
+              const j = (idx: number) => (GameRenderer.roadNoisePRNG(patchSeed, idx, 7101) - 0.5) * 3.4;
+              const toneVar = (patchSeed >> 9) % 3;
+              const fillCol = toneVar === 0
+                ? 'rgba(38, 39, 43, 0.50)'
+                : (toneVar === 1 ? 'rgba(66, 65, 62, 0.36)' : 'rgba(48, 49, 53, 0.40)');
 
-              ctx.fillStyle = 'rgba(46, 50, 58, 0.46)';
+              ctx.save();
+              ctx.translate(px, py);
+              ctx.rotate(ang);
               ctx.beginPath();
-              if (ctx.roundRect) {
-                ctx.roundRect(px - pw / 2, py - ph / 2, pw, ph, rad);
-              } else {
-                ctx.rect(px - pw / 2, py - ph / 2, pw, ph);
+              ctx.moveTo(-pw / 2 + j(1), -ph / 2 + j(2));
+              ctx.lineTo(-pw * 0.12 + j(3), -ph / 2 + j(4));
+              ctx.lineTo(pw / 2 + j(5), -ph / 2 + j(6));
+              ctx.lineTo(pw / 2 + j(7), j(8));
+              ctx.lineTo(pw / 2 + j(9), ph / 2 + j(10));
+              ctx.lineTo(pw * 0.1 + j(11), ph / 2 + j(12));
+              ctx.lineTo(-pw / 2 + j(13), ph / 2 + j(14));
+              ctx.lineTo(-pw / 2 + j(15), j(16));
+              ctx.closePath();
+              ctx.fillStyle = fillCol;
+              ctx.fill();
+              if (surfWet > 0.14 && !isFrozen) {
+                ctx.fillStyle = `rgba(12, 15, 20, ${(Math.min(0.18, surfWet * 0.18)).toFixed(3)})`;
+                ctx.fill();
               }
-              ctx.fill();
+              ctx.strokeStyle = 'rgba(20, 21, 24, 0.40)';
+              ctx.lineWidth = 1.25;
+              ctx.stroke();
+              ctx.restore();
+            } else if (patchType === 2 || patchType === 3) {
+              // Procedural branched bitumen crack seal (random walk + subtle recessed lip, never a fixed zigzag)
+              const baseAngle = (patchSeed & 1) === 0
+                ? ang + Math.PI * 0.5 + (GameRenderer.roadNoisePRNG(patchSeed, 2, 7201) - 0.5) * 0.7
+                : ang + (GameRenderer.roadNoisePRNG(patchSeed, 3, 7202) - 0.5) * 0.6;
+              const segs = 5 + (patchSeed % 5);
+              let cx = px - Math.cos(baseAngle) * segs * 2.2;
+              let cy = py - Math.sin(baseAngle) * segs * 2.2;
+              let heading = baseAngle;
+              const spine: Array<[number, number]> = [[cx, cy]];
+              for (let s = 0; s < segs; s++) {
+                heading += (GameRenderer.roadNoisePRNG(patchSeed, 10 + s, 7203) - 0.5) * 1.15;
+                const step = 3.8 + GameRenderer.roadNoisePRNG(patchSeed, 20 + s, 7204) * 5.2;
+                cx += Math.cos(heading) * step;
+                cy += Math.sin(heading) * step;
+                spine.push([cx, cy]);
+              }
 
-              ctx.strokeStyle = 'rgba(28, 32, 38, 0.28)';
-              ctx.lineWidth = 1.0;
-              ctx.stroke();
-            } else if (patchType === 2) {
-              // Snake bitumen crack line
-              ctx.strokeStyle = 'rgba(16, 18, 22, 0.92)';
-              ctx.lineWidth = 1.8;
+              // Faint light weathered edge highlight so crack sits inside asphalt
+              ctx.lineCap = 'round';
+              ctx.lineJoin = 'round';
+              ctx.strokeStyle = 'rgba(130, 128, 124, 0.15)';
+              ctx.lineWidth = isCountry ? 2.1 : 1.7;
               ctx.beginPath();
-              ctx.moveTo(px - 15, py - 6);
-              ctx.lineTo(px - 4, py + 8);
-              ctx.lineTo(px + 6, py - 4);
-              ctx.lineTo(px + 18, py + 10);
+              ctx.moveTo(spine[0][0] + 0.55, spine[0][1] + 0.55);
+              for (let s = 1; s < spine.length; s++) ctx.lineTo(spine[s][0] + 0.55, spine[s][1] + 0.55);
               ctx.stroke();
+
+              // Dark tar crack seal
+              ctx.strokeStyle = isCountry ? 'rgba(20, 21, 24, 0.62)' : 'rgba(24, 25, 28, 0.46)';
+              ctx.lineWidth = isCountry ? 1.35 : 1.05;
+              ctx.beginPath();
+              ctx.moveTo(spine[0][0], spine[0][1]);
+              for (let s = 1; s < spine.length; s++) ctx.lineTo(spine[s][0], spine[s][1]);
+              ctx.stroke();
+
+              // Occasional Y-branch crack
+              if (spine.length >= 4 && ((patchSeed >> 11) % 2 === 0)) {
+                const bIdx = 1 + ((patchSeed >> 12) % (spine.length - 2));
+                let bx = spine[bIdx][0];
+                let by = spine[bIdx][1];
+                let bHead = baseAngle + (((patchSeed >> 13) & 1) ? 0.9 : -0.9);
+                ctx.lineWidth = isCountry ? 0.95 : 0.78;
+                ctx.strokeStyle = 'rgba(22, 23, 26, 0.40)';
+                ctx.beginPath();
+                ctx.moveTo(bx, by);
+                for (let bs = 0; bs < 3; bs++) {
+                  bHead += (GameRenderer.roadNoisePRNG(patchSeed, 50 + bs, 7205) - 0.5) * 0.9;
+                  bx += Math.cos(bHead) * (3 + bs * 1.4);
+                  by += Math.sin(bHead) * (3 + bs * 1.4);
+                  ctx.lineTo(bx, by);
+                }
+                ctx.stroke();
+              }
             } else {
-              // Small weathered pothole with exposed aggregate
-              const potholeR = 5 + (patchSeed % 7);
-              ctx.fillStyle = 'rgba(18, 20, 24, 0.95)';
+              // Irregular jagged 3D pothole with crumbled rim, NW inner shadow, gravel subbase & wet glint
+              const baseR = 4.2 + (patchSeed % 5) * 1.1;
+              const verts = 9 + (patchSeed % 4);
+              const pts: Array<[number, number]> = [];
+              const outerPts: Array<[number, number]> = [];
+              for (let vi = 0; vi < verts; vi++) {
+                const a = (vi / verts) * Math.PI * 2 + (GameRenderer.roadNoisePRNG(patchSeed, vi, 7301) - 0.5) * 0.28;
+                const rad = baseR * (0.68 + GameRenderer.roadNoisePRNG(patchSeed, vi + 20, 7302) * 0.52);
+                const ex = Math.cos(a) * rad * 1.18;
+                const ey = Math.sin(a) * rad * 0.86;
+                pts.push([ex, ey]);
+                outerPts.push([ex * 1.24, ey * 1.24]);
+              }
+
+              ctx.save();
+              ctx.translate(px, py);
+              ctx.rotate(ang);
+
+              // Faint crumbled lighter-grey asphalt lip around hole
               ctx.beginPath();
-              ctx.arc(px, py, potholeR + 1.5, 0, Math.PI * 2);
+              ctx.moveTo(outerPts[0][0], outerPts[0][1]);
+              for (let vi = 1; vi < verts; vi++) ctx.lineTo(outerPts[vi][0], outerPts[vi][1]);
+              ctx.closePath();
+              ctx.fillStyle = 'rgba(116, 114, 110, 0.26)';
               ctx.fill();
 
-              ctx.fillStyle = '#483c32';
+              // Main cavity filled with muted exposed crushed stone / subbase
               ctx.beginPath();
-              ctx.arc(px, py, potholeR, 0, Math.PI * 2);
+              ctx.moveTo(pts[0][0], pts[0][1]);
+              for (let vi = 1; vi < verts; vi++) ctx.lineTo(pts[vi][0], pts[vi][1]);
+              ctx.closePath();
+              const pitGrad = ctx.createRadialGradient(-baseR * 0.25, -baseR * 0.25, baseR * 0.1, 0, 0, baseR * 1.2);
+              if (surfWet > 0.20 && !isFrozen) {
+                pitGrad.addColorStop(0, 'rgba(18, 22, 28, 0.90)');
+                pitGrad.addColorStop(0.65, 'rgba(42, 42, 40, 0.82)');
+                pitGrad.addColorStop(1, 'rgba(66, 62, 56, 0.72)');
+              } else {
+                pitGrad.addColorStop(0, 'rgba(26, 25, 24, 0.88)');
+                pitGrad.addColorStop(0.6, 'rgba(66, 62, 56, 0.78)');
+                pitGrad.addColorStop(1, 'rgba(92, 86, 78, 0.70)');
+              }
+              ctx.fillStyle = pitGrad;
               ctx.fill();
+
+              // Crisp dark shadow lip on NW edge (sunlit asphalt drops into hole)
+              ctx.strokeStyle = 'rgba(14, 14, 16, 0.72)';
+              ctx.lineWidth = 1.1;
+              ctx.stroke();
+
+              // Exposed gravel crumbs inside the pit
+              for (let g = 0; g < 6; g++) {
+                const ga = GameRenderer.roadNoisePRNG(patchSeed, 60 + g, 7303) * Math.PI * 2;
+                const gd = GameRenderer.roadNoisePRNG(patchSeed, 70 + g, 7304) * baseR * 0.55;
+                ctx.fillStyle = g % 2 === 0 ? 'rgba(138, 132, 122, 0.45)' : 'rgba(38, 36, 34, 0.55)';
+                ctx.fillRect(Math.cos(ga) * gd - 0.8, Math.sin(ga) * gd - 0.8, 1.5, 1.3);
+              }
+
+              // Wet sky reflection glint inside wet pothole
+              if (surfWet > 0.20 && !isFrozen) {
+                ctx.fillStyle = `rgba(176, 200, 224, ${(Math.min(0.28, surfWet * 0.28)).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.ellipse(baseR * 0.14, baseR * 0.08, baseR * 0.34, baseR * 0.18, 0, 0, Math.PI * 2);
+                ctx.fill();
+              }
+
+              ctx.restore();
             }
           }
         }
@@ -6562,11 +6828,21 @@ export class GameRenderer {
           // Rendered in unified two-pass block below so curbs never cut across intersections
           continue;
         } else {
-          // Draw clean asphalt surface
-          ctx.fillStyle = '#32343a';
+          // Draw textured asphalt surface matching road material & weather
+          ctx.fillStyle = GameRenderer.getAsphaltPattern(ctx);
           ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
+          const dwMacro = GameRenderer.getAsphaltMacroPattern(ctx);
+          if (dwMacro) {
+            ctx.fillStyle = dwMacro;
+            ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
+          }
+          const dwWw = getEffectiveWeatherWeights(world);
+          if (dwWw.surfaceWetness > 0.10 && dwWw.iceFreezeProgress < 0.55) {
+            ctx.fillStyle = `rgba(10, 12, 16, ${(Math.min(0.28, dwWw.surfaceWetness * 0.28)).toFixed(3)})`;
+            ctx.fillRect(dw.x, dw.y, dw.width, dw.height);
+          }
 
-          ctx.strokeStyle = '#475569';
+          ctx.strokeStyle = '#52555a';
           ctx.lineWidth = 1.5;
           ctx.strokeRect(dw.x, dw.y, dw.width, dw.height);
         }
@@ -6713,6 +6989,12 @@ export class GameRenderer {
 
   // --- POLYGON PARKING BASE SURFACES (drawn under roads so internal parking_aisle roads sit on top) ---
   private renderPolygonParkingSurfaces(ctx: CanvasRenderingContext2D, world: GameWorld, minX: number, minY: number, maxX: number, maxY: number) {
+    const asphaltPat = GameRenderer.getAsphaltPattern(ctx);
+    const macroPat = GameRenderer.getAsphaltMacroPattern(ctx);
+    const ww = getEffectiveWeatherWeights(world);
+    const wetAlpha = ww.surfaceWetness > 0.10 && ww.iceFreezeProgress < 0.55
+      ? Math.min(0.28, ww.surfaceWetness * 0.28)
+      : 0;
     for (const pk of world.parkings) {
       if (!pk.polygon || pk.polygon.length < 3) continue;
       if (pk.x + pk.width < minX || pk.x > maxX || pk.y + pk.height < minY || pk.y > maxY) continue;
@@ -6722,9 +7004,17 @@ export class GameRenderer {
         ctx.lineTo(pk.polygon[pi].x, pk.polygon[pi].y);
       }
       ctx.closePath();
-      ctx.fillStyle = '#32343a';
+      ctx.fillStyle = asphaltPat;
       ctx.fill();
-      ctx.strokeStyle = '#475569';
+      if (macroPat) {
+        ctx.fillStyle = macroPat;
+        ctx.fill();
+      }
+      if (wetAlpha > 0) {
+        ctx.fillStyle = `rgba(10, 12, 16, ${wetAlpha.toFixed(3)})`;
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#52555a';
       ctx.lineWidth = 2.5;
       ctx.stroke();
     }
@@ -6732,15 +7022,29 @@ export class GameRenderer {
 
   // --- PARKING LOTS ---
   private renderParkings(ctx: CanvasRenderingContext2D, world: GameWorld, minX: number, minY: number, maxX: number, maxY: number) {
+    const asphaltPat = GameRenderer.getAsphaltPattern(ctx);
+    const macroPat = GameRenderer.getAsphaltMacroPattern(ctx);
+    const ww = getEffectiveWeatherWeights(world);
+    const wetAlpha = ww.surfaceWetness > 0.10 && ww.iceFreezeProgress < 0.55
+      ? Math.min(0.28, ww.surfaceWetness * 0.28)
+      : 0;
     for (const pk of world.parkings) {
       if (pk.x + pk.width < minX || pk.x > maxX || pk.y + pk.height < minY || pk.y > maxY) continue;
 
       // 1. Rectangular parking asphalt surface (polygon parkings already rendered under roads in renderPolygonParkingSurfaces)
       if (!pk.polygon || pk.polygon.length < 3) {
-        ctx.fillStyle = '#32343a'; // deep clean dark asphalt
+        ctx.fillStyle = asphaltPat;
         ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
+        if (macroPat) {
+          ctx.fillStyle = macroPat;
+          ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
+        }
+        if (wetAlpha > 0) {
+          ctx.fillStyle = `rgba(10, 12, 16, ${wetAlpha.toFixed(3)})`;
+          ctx.fillRect(pk.x, pk.y, pk.width, pk.height);
+        }
 
-        ctx.strokeStyle = '#475569';
+        ctx.strokeStyle = '#52555a';
         ctx.lineWidth = 2.5;
         ctx.strokeRect(pk.x, pk.y, pk.width, pk.height);
       }
@@ -6775,7 +7079,7 @@ export class GameRenderer {
     const bumperThick = 4;
 
     ctx.save();
-    ctx.strokeStyle = '#f8fafc';
+    ctx.strokeStyle = 'rgba(226, 229, 232, 0.80)';
     ctx.lineWidth = 1.5;
     ctx.lineCap = 'square';
     ctx.lineJoin = 'miter';
@@ -14452,18 +14756,7 @@ export class GameRenderer {
         ctx.closePath();
         ctx.clip();
 
-        for (const sc of dmg.scratches) {
-          ctx.save();
-          ctx.translate(sc.x, sc.y);
-          ctx.rotate(sc.angle);
-          ctx.strokeStyle = '#94a3b8';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(-sc.length / 2, 0);
-          ctx.lineTo(sc.length / 2, 0);
-          ctx.stroke();
-          ctx.restore();
-        }
+        for (const sc of dmg.scratches) drawScratchMark(ctx, sc, deform);
         ctx.restore();
       }
 
@@ -17043,85 +17336,29 @@ export class GameRenderer {
     const ctx = this.ctx;
     const a = Math.max(0, Math.min(1.0, p.alpha));
     if (a < 0.01) return;
-    ctx.globalAlpha = a;
 
-    const r = Math.min(2.8, Math.max(1.0, p.radius));
-    const rot = p.angle ?? ((p.x + p.y) * 0.1);
-    const tumbleScale = Math.max(0.34, Math.abs(Math.cos(rot * 1.6)));
-    const aspect = Math.min(1.85, p.aspect ?? 1.35);
-    const rx = r * aspect;
-    const ry = r * tumbleScale;
-
-    // Airborne directional shadow polygon
-    const isAirborne = (!p.splatted && p.z !== undefined && p.z > 0.15);
-    if (isAirborne) {
-      const shadowAlpha = a * Math.max(0, 0.42 - p.z * 0.035);
-      if (shadowAlpha > 0.02) {
-        ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha * 0.5})`;
-        ctx.fillRect(p.x - rx * 0.5, p.y + p.z * 1.4 - ry * 0.4, rx, ry * 0.8);
-      }
-    }
-
-    ctx.save();
-    ctx.translate(p.x, p.y - (isAirborne ? (p.z ?? 0) * 0.35 : 0));
-    ctx.rotate(rot);
-
+    const r = Math.min(1.4, Math.max(0.3, p.radius));
+    const rot = p.angle ?? 0;
     const seed = p.shapeSeed ?? 0;
-    const subtype = p.glassSubtype ?? (p.color === '#ef4444' ? 'taillight' : (p.color === '#fbbf24' || p.color === '#fef08a' ? 'headlight' : 'safety_pebble'));
+    const flying = !p.splatted && (p.z ?? 0) > 0.05;
+    // Кувыркаясь, осколок показывает то грань, то ребро и вспыхивает бликом
+    const face = flying ? Math.max(0.35, Math.abs(Math.cos(rot * 1.6))) : 1;
+    const glint = flying ? Math.sin(rot * 2.2 + seed) > 0.8 : seed % 23 === 0;
+    const rx = r * Math.min(1.85, p.aspect ?? 1.2);
+    const ry = r * face;
+    const c = Math.cos(rot);
+    const s = Math.sin(rot);
+    const k = 0.5 + (seed % 7) * 0.08;
 
-    // 4 distinct crystalline fracture geometries (5-sided safety cube, needle splinter, trapezoid prism, diamond shard)
-    const pattern = seed & 3;
+    ctx.globalAlpha = glint ? a : a * (p.glassSubtype === 'safety_pebble' || !p.glassSubtype ? 0.62 : 0.85);
+    ctx.fillStyle = glint ? '#ffffff' : p.color;
     ctx.beginPath();
-    if (pattern === 0) {
-      ctx.moveTo(-rx * 0.88, -ry * 0.42);
-      ctx.lineTo(-rx * 0.15, -ry * 0.96);
-      ctx.lineTo(rx * 0.82, -ry * 0.65);
-      ctx.lineTo(rx * 0.95, ry * 0.52);
-      ctx.lineTo(-rx * 0.62, ry * 0.88);
-    } else if (pattern === 1) {
-      ctx.moveTo(-rx * 1.05, -ry * 0.55);
-      ctx.lineTo(rx * 1.08, -ry * 0.12);
-      ctx.lineTo(rx * 0.35, ry * 0.68);
-      ctx.lineTo(-rx * 0.45, ry * 0.85);
-    } else if (pattern === 2) {
-      ctx.moveTo(-rx * 0.72, -ry * 0.85);
-      ctx.lineTo(rx * 0.68, -ry * 0.62);
-      ctx.lineTo(rx * 0.92, ry * 0.78);
-      ctx.lineTo(-rx * 0.94, ry * 0.44);
-    } else {
-      ctx.moveTo(0, -ry * 0.98);
-      ctx.lineTo(rx * 0.94, -ry * 0.12);
-      ctx.lineTo(rx * 0.18, ry * 0.96);
-      ctx.lineTo(-rx * 0.92, ry * 0.14);
-    }
+    ctx.moveTo(p.x + c * rx, p.y + s * rx);
+    ctx.lineTo(p.x - s * ry, p.y + c * ry);
+    ctx.lineTo(p.x - c * rx * k, p.y - s * rx * k);
+    ctx.lineTo(p.x + s * ry * k, p.y - c * ry * k);
     ctx.closePath();
-
-    if (subtype === 'taillight') {
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.86)';
-      ctx.strokeStyle = 'rgba(254, 202, 202, 0.94)';
-    } else if (subtype === 'headlight') {
-      ctx.fillStyle = (seed % 3 === 0) ? 'rgba(251, 191, 36, 0.88)' : 'rgba(224, 242, 254, 0.88)';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-    } else {
-      // Tempered automotive glass with realistic subtle cyan-emerald tint
-      ctx.fillStyle = (seed & 1) === 0 ? 'rgba(186, 230, 253, 0.82)' : 'rgba(209, 250, 229, 0.80)';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-    }
-    ctx.lineWidth = 0.55;
     ctx.fill();
-    ctx.stroke();
-
-    // Internal refractive cleavage plane & specular edge glint
-    const glintPhase = Math.sin(rot * 2.2 + seed);
-    ctx.strokeStyle = glintPhase > 0.45 ? '#ffffff' : 'rgba(255, 255, 255, 0.55)';
-    ctx.lineWidth = glintPhase > 0.45 ? 0.75 : 0.45;
-    ctx.beginPath();
-    ctx.moveTo(-rx * 0.55, -ry * 0.25);
-    ctx.lineTo(rx * 0.15, ry * 0.15);
-    ctx.lineTo(rx * 0.62, -ry * 0.35);
-    ctx.stroke();
-
-    ctx.restore();
   }
 
   // Physical material debris (sheet metal shard, ABS plastic trim, concrete aggregate, wood splinter, silica sand, fluid drop)
@@ -17178,7 +17415,7 @@ export class GameRenderer {
       return;
     }
 
-    const r = Math.min(3.4, Math.max(1.1, p.radius));
+    const r = Math.min(3.4, Math.max(0.35, p.radius));
     const aspect = Math.min(2.2, p.aspect ?? (subtype === 'wood_splinter' ? 2.1 : 1.4));
     const rx = r * aspect;
     const flip = Math.sin(rot * 2.2);
@@ -17635,105 +17872,51 @@ export class GameRenderer {
       this.renderVolumetricShaderBatch(waterShaderBatch);
     }
 
-    // Pass 3: Render high-velocity incandescent metal sparks & carbon-steel branching forks (zero circles)
-    for (let i = 0; i < sparks.length; i++) {
-      const p = sparks[i];
-      const alpha = Math.max(0, Math.min(1.0, p.alpha));
-      if (alpha < 0.01) continue;
-      ctx.globalAlpha = alpha;
+    // Pass 3: искры — тонкие светящиеся штрихи, длина равна пути за время выдержки глаза
+    if (sparks.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < sparks.length; i++) {
+        const p = sparks[i];
+        const alpha = Math.max(0, Math.min(1.0, p.alpha));
+        if (alpha < 0.01) continue;
 
-      const spdSq = p.vx * p.vx + p.vy * p.vy;
-      const progress = Math.min(1.0, Math.max(0, p.life / p.maxLife));
+        // Остывание: бело-жёлтая, оранжевая, тускло-красная
+        const heat = 1 - p.life / p.maxLife;
+        const core = heat > 0.7 ? '#fff7d6' : heat > 0.4 ? '#ffc04d' : heat > 0.18 ? '#ff7a1f' : '#b8320c';
+        const speed = Math.hypot(p.vx, p.vy);
+        const len = Math.min(13, Math.max(0.7, speed * 0.028));
+        const nx = speed > 1 ? p.vx / speed : 1;
+        const ny = speed > 1 ? p.vy / speed : 0;
+        const width = Math.max(0.3, Math.min(0.9, p.radius));
 
-      let outerColor: string;
-      let coreColor: string;
-      if (progress < 0.22) {
-        outerColor = '#fef08a';
-        coreColor = '#ffffff';
-      } else if (progress < 0.52) {
-        outerColor = '#f97316';
-        coreColor = '#fbbf24';
-      } else if (progress < 0.80) {
-        outerColor = '#dc2626';
-        coreColor = '#ea580c';
-      } else {
-        outerColor = '#78350f';
-        coreColor = '#991b1b';
-      }
-
-      const pRadius = p.radius ?? 1.0;
-      const seed = p.shapeSeed ?? i;
-
-      if (spdSq > 25) {
-        const spd = Math.sqrt(spdSq);
-        const streakMul = p.streakLength ?? 0.032;
-        const streakLen = Math.min(16, Math.max(2.0, spd * streakMul));
-        const nx = p.vx / spd;
-        const ny = p.vy / spd;
-        const px = -ny;
-        const py = nx;
-        const tailX = p.x - nx * streakLen;
-        const tailY = p.y - ny * streakLen;
-        const headW = Math.max(0.45, pRadius * 0.55);
-
-        // 1. Tapered glowing outer metal-filing needle polygon
-        ctx.fillStyle = outerColor;
         ctx.beginPath();
-        ctx.moveTo(p.x + nx * (headW * 1.6), p.y + ny * (headW * 1.6));
-        ctx.lineTo(p.x + px * headW, p.y + py * headW);
-        ctx.lineTo(tailX, tailY);
-        ctx.lineTo(p.x - px * headW, p.y - py * headW);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - nx * len, p.y - ny * len);
+        ctx.globalAlpha = alpha * 0.22;
+        ctx.strokeStyle = '#ff7a1f';
+        ctx.lineWidth = width * 3.5;
+        ctx.stroke();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = core;
+        ctx.lineWidth = width;
+        ctx.stroke();
 
-        // 2. White-hot incandescent inner core spine
-        if (progress < 0.78) {
-          ctx.strokeStyle = coreColor;
-          ctx.lineWidth = Math.max(0.35, pRadius * 0.35);
+        // Редкая крупная частица в конце полёта лопается звёздочкой
+        const seed = p.shapeSeed ?? i;
+        if (p.radius > 0.55 && seed % 5 === 0 && heat < 0.3 && heat > 0.12) {
+          ctx.lineWidth = width * 0.6;
           ctx.beginPath();
-          ctx.moveTo(p.x - nx * (streakLen * 0.62), p.y - ny * (streakLen * 0.62));
-          ctx.lineTo(p.x + nx * headW, p.y + ny * headW);
+          for (let k = 0; k < 3; k++) {
+            const a = seed + k * 2.1;
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(p.x + Math.cos(a) * 2.2, p.y + Math.sin(a) * 2.2);
+          }
           ctx.stroke();
         }
-
-        // 3. Carbon-steel micro-branching fork on hot high-speed sparks
-        if (progress < 0.55 && streakLen > 4.5 && (seed & 1) === 0) {
-          const forkSign = (seed & 2) === 0 ? 1 : -1;
-          const forkLen = streakLen * 0.38;
-          const fx = p.x - nx * (streakLen * 0.35);
-          const fy = p.y - ny * (streakLen * 0.35);
-          ctx.strokeStyle = outerColor;
-          ctx.lineWidth = Math.max(0.3, pRadius * 0.32);
-          ctx.beginPath();
-          ctx.moveTo(fx, fy);
-          ctx.lineTo(
-            fx - nx * forkLen + px * forkLen * 0.48 * forkSign,
-            fy - ny * forkLen + py * forkLen * 0.48 * forkSign
-          );
-          ctx.stroke();
-        }
-      } else {
-        // Slow or resting hot metal sliver / diamond ember (no circle)
-        const rot = p.angle ?? (seed * 0.5);
-        const cosR = Math.cos(rot);
-        const sinR = Math.sin(rot);
-        const rx = Math.max(0.7, pRadius * 0.85);
-        const ry = Math.max(0.4, pRadius * 0.42);
-
-        ctx.fillStyle = outerColor;
-        ctx.beginPath();
-        ctx.moveTo(p.x + cosR * rx, p.y + sinR * rx);
-        ctx.lineTo(p.x - sinR * ry, p.y + cosR * ry);
-        ctx.lineTo(p.x - cosR * rx, p.y - sinR * rx);
-        ctx.lineTo(p.x + sinR * ry, p.y - cosR * ry);
-        ctx.closePath();
-        ctx.fill();
-
-        if (progress < 0.70) {
-          ctx.fillStyle = coreColor;
-          ctx.fillRect(p.x - 0.35, p.y - 0.35, 0.7, 0.7);
-        }
       }
+      ctx.restore();
     }
 
     ctx.globalAlpha = 1.0;
