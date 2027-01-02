@@ -1404,7 +1404,7 @@ export class AnimalSystem {
             undefined,
             false,
             -res.normalX,
-            -res.normalY
+            -res.normalY, 'soft'
           );
           if (isPlayerCar) {
             registerSoftBodyImpactContext(car, cfg.nameRu);

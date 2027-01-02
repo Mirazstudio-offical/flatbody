@@ -1,4 +1,8 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import {
+  ContactMaterial, RESTING_DEBRIS_LIMIT, SPARK_SLIDE_MIN, emitContactSparks, emitDraggedPartSparks, emitImpactEffects,
+  isRestingDebris, propContactMaterial, spawnLensShards, spawnTemperedGlass, stepFragment, stepSpark, trackVehicleBreakage,
+} from './crashDebris';
 import { isVehicleReverseGearActive, getVehicleTurnSignalDynamicState, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock } from './vehicleHelpers';
 import { getLightingBatteryDrainRate, stepVehicleElectrics } from './vehicleLighting';
 import { getWorldBounds } from './worldBounds';
@@ -3957,23 +3961,13 @@ export function emitBeamNGCrashParticles(
     contactY: number;
     normalX: number;
     normalY: number;
-    tangentX?: number;
-    tangentY?: number;
     impactSpeed: number;
     scrapeSpeed?: number;
     vehicleA: Vehicle;
-    vehicleB?: Vehicle;
-    hasWindshieldCrack?: boolean;
-    hasHeadlightBreak?: boolean;
-    hasTaillightBreak?: boolean;
-    hasRadiatorPuncture?: boolean;
-    isGuardrail?: boolean;
-    isConcrete?: boolean;
-    guardrailType?: string;
+    material?: ContactMaterial;
   }
 ) {
   if (!world.particles) world.particles = [];
-  const pList = world.particles;
   const {
     contactX,
     contactY,
@@ -3982,275 +3976,16 @@ export function emitBeamNGCrashParticles(
     impactSpeed,
     scrapeSpeed = 0,
     vehicleA,
-    vehicleB,
-    hasWindshieldCrack = false,
-    hasHeadlightBreak = false,
-    hasTaillightBreak = false,
-    hasRadiatorPuncture = false,
-    isConcrete = false
+    material = 'metal'
   } = options;
-  const impactAngle = Math.atan2(normalY, normalX);
-  const pushCrashParticle = (particle: Particle) => {
-    if (Object.prototype.hasOwnProperty.call(pList, '_hooked')) {
-      (particle as RecyclableParticle)._recycleAfterPush = true;
-    }
-    pList.push(particle);
-  };
 
-  // 1. INCANDESCENT METAL FRICTION SPARKS (BeamNG high-velocity directional streaks)
-  const totalFriction = impactSpeed + scrapeSpeed * 1.4;
-  if (totalFriction > 12) {
-    // Tangent vector along scraping interface
-    let tx = options.tangentX ?? -normalY;
-    let ty = options.tangentY ?? normalX;
-    const tLen = Math.hypot(tx, ty) || 1;
-    tx /= tLen;
-    ty /= tLen;
-
-    // Alignment with relative sliding velocity
-    const relVx = (vehicleA.vx || 0) - (vehicleB ? (vehicleB.vx || 0) : 0);
-    const relVy = (vehicleA.vy || 0) - (vehicleB ? (vehicleB.vy || 0) : 0);
-    if (relVx * tx + relVy * ty < 0) {
-      tx = -tx;
-      ty = -ty;
-    }
-
-    const sparkCount = Math.min(20, Math.floor(4 + totalFriction * 0.14));
-    for (let i = 0; i < sparkCount; i++) {
-      // BeamNG sparks eject backward along scraping tangent + rebound outward from collision normal
-      const cone = (Math.random() - 0.5) * 0.95;
-      const cosC = Math.cos(cone);
-      const sinC = Math.sin(cone);
-
-      // Blend normal rebound (45%) and scrape backward direction (55%)
-      const baseDirX = normalX * 0.45 - tx * 0.55;
-      const baseDirY = normalY * 0.45 - ty * 0.55;
-      const bLen = Math.hypot(baseDirX, baseDirY) || 1;
-      const dirX = (baseDirX / bLen) * cosC - (baseDirY / bLen) * sinC;
-      const dirY = (baseDirX / bLen) * sinC + (baseDirY / bLen) * cosC;
-
-      // High initial ejection velocity (70 - 320 px/s)
-      const spd = 65 + Math.random() * (totalFriction * 2.2 + 80);
-      const sparkInheritVx = vehicleA.vx * 0.32 + (vehicleB ? vehicleB.vx * 0.2 : 0);
-      const sparkInheritVy = vehicleA.vy * 0.32 + (vehicleB ? vehicleB.vy * 0.2 : 0);
-
-      pushCrashParticle({
-        x: contactX + (Math.random() - 0.5) * 5,
-        y: contactY + (Math.random() - 0.5) * 5,
-        vx: dirX * spd + sparkInheritVx,
-        vy: dirY * spd + sparkInheritVy,
-        radius: 1.0 + Math.random() * 1.4,
-        color: '#ffffff', // Blackbody thermal cooling calculated by renderer
-        secondaryColor: Math.random() < 0.6 ? '#fef08a' : '#fbbf24',
-        alpha: 1.0,
-        life: 0,
-        maxLife: 0.14 + Math.random() * 0.24,
-        type: 'spark',
-        streakLength: 0.040 + Math.random() * 0.038,
-        shapeSeed: Math.floor(Math.random() * 10000),
-        z: 0.6 + Math.random() * 1.2,
-        vz: 12 + Math.random() * 30,
-        bounces: 1
-      });
-    }
-  }
-
-  // 2. TEMPERED SAFETY GLASS SHARDS & POLYCARBONATE LENS SPLINTERS
-  if (hasWindshieldCrack || hasHeadlightBreak || hasTaillightBreak) {
-    // Front windshield / side tempered glass nuggets (visible crystalline fragments, no sub-pixel spam)
-    if (hasWindshieldCrack) {
-      const pebbleCount = Math.floor(6 + Math.min(9, impactSpeed * 0.08));
-      for (let g = 0; g < pebbleCount; g++) {
-        const spreadAngle = impactAngle + (Math.random() - 0.5) * 1.8;
-        const spd = 45 + Math.random() * (impactSpeed * 2.0 + 75);
-        pushCrashParticle({
-          x: contactX + (Math.random() - 0.5) * 8,
-          y: contactY + (Math.random() - 0.5) * 8,
-          vx: Math.cos(spreadAngle) * spd + vehicleA.vx * 0.25,
-          vy: Math.sin(spreadAngle) * spd + vehicleA.vy * 0.25,
-          radius: 1.25 + Math.random() * 1.15,
-          aspect: 1.2 + Math.random() * 0.55,
-          color: 'rgba(224, 242, 254, 0.88)',
-          alpha: 0.95,
-          life: 0,
-          maxLife: 24.0 + Math.random() * 12.0,
-          type: 'glass_shard',
-          glassSubtype: 'safety_pebble',
-          z: 1.4 + Math.random() * 1.8,
-          vz: 24 + Math.random() * 45,
-          angle: Math.random() * Math.PI * 2,
-          angularVelocity: (Math.random() - 0.5) * 26,
-          shapeSeed: Math.floor(Math.random() * 10000),
-          bounces: 2,
-          splatted: false,
-          isGrounded: false
-        });
-      }
-    }
-
-    // Headlight clear & amber polycarbonate splinters
-    if (hasHeadlightBreak) {
-      const hlCount = 4 + Math.floor(Math.random() * 4);
-      for (let h = 0; h < hlCount; h++) {
-        const spreadAngle = impactAngle + (Math.random() - 0.5) * 1.5;
-        const spd = 50 + Math.random() * (impactSpeed * 1.9 + 65);
-        const isAmber = (h % 3 === 0);
-        pushCrashParticle({
-          x: contactX + (Math.random() - 0.5) * 6,
-          y: contactY + (Math.random() - 0.5) * 6,
-          vx: Math.cos(spreadAngle) * spd + vehicleA.vx * 0.25,
-          vy: Math.sin(spreadAngle) * spd + vehicleA.vy * 0.25,
-          radius: 1.35 + Math.random() * 1.20,
-          aspect: 1.3 + Math.random() * 0.6,
-          color: isAmber ? '#fbbf24' : '#f8fafc',
-          alpha: 0.92,
-          life: 0,
-          maxLife: 24.0 + Math.random() * 12.0,
-          type: 'glass_shard',
-          glassSubtype: 'headlight',
-          z: 1.2 + Math.random() * 1.6,
-          vz: 22 + Math.random() * 40,
-          angle: Math.random() * Math.PI * 2,
-          angularVelocity: (Math.random() - 0.5) * 28,
-          shapeSeed: Math.floor(Math.random() * 10000),
-          bounces: 2,
-          splatted: false,
-          isGrounded: false
-        });
-      }
-    }
-
-    // Taillight ruby red splinters
-    if (hasTaillightBreak) {
-      const tlCount = 4 + Math.floor(Math.random() * 4);
-      for (let t = 0; t < tlCount; t++) {
-        const spreadAngle = impactAngle + (Math.random() - 0.5) * 1.5;
-        const spd = 45 + Math.random() * (impactSpeed * 1.9 + 55);
-        pushCrashParticle({
-          x: contactX + (Math.random() - 0.5) * 6,
-          y: contactY + (Math.random() - 0.5) * 6,
-          vx: Math.cos(spreadAngle) * spd + vehicleA.vx * 0.25,
-          vy: Math.sin(spreadAngle) * spd + vehicleA.vy * 0.25,
-          radius: 1.35 + Math.random() * 1.20,
-          aspect: 1.3 + Math.random() * 0.6,
-          color: '#ef4444',
-          alpha: 0.92,
-          life: 0,
-          maxLife: 24.0 + Math.random() * 12.0,
-          type: 'glass_shard',
-          glassSubtype: 'taillight',
-          z: 1.2 + Math.random() * 1.6,
-          vz: 20 + Math.random() * 38,
-          angle: Math.random() * Math.PI * 2,
-          angularVelocity: (Math.random() - 0.5) * 26,
-          shapeSeed: Math.floor(Math.random() * 10000),
-          bounces: 2,
-          splatted: false,
-          isGrounded: false
-        });
-      }
-    }
-  }
-
-  // 3. BODY PANEL DEBRIS: TORN PAINT FLAKES & DARK PLASTIC BUMPER CLIPS
-  if (impactSpeed > 22 || scrapeSpeed > 20) {
-    // Paint flakes (thin sheet metal flakes, matching vehicle body color with primer back)
-    const flakeCount = Math.min(7, Math.floor(2 + impactSpeed * 0.06));
-    for (let f = 0; f < flakeCount; f++) {
-      const ang = impactAngle + (Math.random() - 0.5) * 2.0;
-      const spd = 30 + Math.random() * (impactSpeed * 1.5 + 45);
-      pushCrashParticle({
-        x: contactX + (Math.random() - 0.5) * 6,
-        y: contactY + (Math.random() - 0.5) * 6,
-        vx: Math.cos(ang) * spd + vehicleA.vx * 0.2,
-        vy: Math.sin(ang) * spd + vehicleA.vy * 0.2,
-        radius: 1.45 + Math.random() * 1.35,
-        aspect: 1.35 + Math.random() * 0.65,
-        color: vehicleA.color,
-        secondaryColor: '#475569', // Bare metal / dark primer
-        alpha: 0.92,
-        life: 0,
-        maxLife: 28.0 + Math.random() * 12.0,
-        type: 'debris',
-        debrisSubtype: 'metal_flake',
-        z: 1.0 + Math.random() * 1.5,
-        vz: 18 + Math.random() * 32,
-        angle: Math.random() * Math.PI * 2,
-        angularVelocity: (Math.random() - 0.5) * 22,
-        shapeSeed: Math.floor(Math.random() * 10000),
-        bounces: 2,
-        splatted: false,
-        isGrounded: false
-      });
-    }
-
-    // Plastic bumper clips & black fascia fragments
-    const clipCount = Math.min(5, Math.floor(1 + impactSpeed * 0.04));
-    for (let c = 0; c < clipCount; c++) {
-      const ang = impactAngle + (Math.random() - 0.5) * 1.8;
-      const spd = 25 + Math.random() * (impactSpeed * 1.4 + 40);
-      pushCrashParticle({
-        x: contactX + (Math.random() - 0.5) * 6,
-        y: contactY + (Math.random() - 0.5) * 6,
-        vx: Math.cos(ang) * spd + vehicleA.vx * 0.2,
-        vy: Math.sin(ang) * spd + vehicleA.vy * 0.2,
-        radius: 1.40 + Math.random() * 1.25,
-        aspect: 1.3 + Math.random() * 0.6,
-        color: '#1e293b', // Dark ABS plastic
-        alpha: 0.94,
-        life: 0,
-        maxLife: 28.0 + Math.random() * 12.0,
-        type: 'debris',
-        debrisSubtype: 'plastic_chunk',
-        z: 1.0 + Math.random() * 1.4,
-        vz: 16 + Math.random() * 28,
-        angle: Math.random() * Math.PI * 2,
-        angularVelocity: (Math.random() - 0.5) * 18,
-        shapeSeed: Math.floor(Math.random() * 10000),
-        bounces: 2,
-        splatted: false,
-        isGrounded: false
-      });
-    }
-
-    // Concrete chips if hitting concrete building, curb or post
-    if (isConcrete) {
-      const chipCount = 3 + Math.floor(Math.random() * 4);
-      for (let k = 0; k < chipCount; k++) {
-        const ang = impactAngle + (Math.random() - 0.5) * 1.6;
-        const spd = 20 + Math.random() * 65;
-        pushCrashParticle({
-          x: contactX + (Math.random() - 0.5) * 6,
-          y: contactY + (Math.random() - 0.5) * 6,
-          vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd,
-          radius: 1.50 + Math.random() * 1.40,
-          aspect: 1.15 + Math.random() * 0.5,
-          color: '#94a3b8',
-          secondaryColor: '#64748b',
-          alpha: 0.92,
-          life: 0,
-          maxLife: 28.0 + Math.random() * 12.0,
-          type: 'debris',
-          debrisSubtype: 'concrete_chip',
-          z: 0.8 + Math.random() * 1.2,
-          vz: 14 + Math.random() * 25,
-          angle: Math.random() * Math.PI * 2,
-          angularVelocity: (Math.random() - 0.5) * 16,
-          shapeSeed: Math.floor(Math.random() * 10000),
-          bounces: 2,
-          splatted: false,
-          isGrounded: false
-        });
-      }
-    }
-  }
+  emitImpactEffects(world, vehicleA, contactX, contactY, normalX, normalY, impactSpeed, scrapeSpeed, material);
 
   // 4. UNDERCARRIAGE DISLODGED ROAD DUST (BeamNG crash puff)
   if (impactSpeed > 36) {
     const dustPuffCount = 1 + Math.floor(Math.random() * 2);
     for (let d = 0; d < dustPuffCount; d++) {
-      pushCrashParticle({
+      world.particles.push({
         x: contactX + (Math.random() - 0.5) * 10,
         y: contactY + (Math.random() - 0.5) * 10,
         vx: vehicleA.vx * 0.25 + (Math.random() - 0.5) * 20,
@@ -4263,32 +3998,6 @@ export function emitBeamNGCrashParticles(
         life: 0,
         maxLife: 0.75 + Math.random() * 0.45,
         type: 'dust'
-      });
-    }
-  }
-
-  // 5. RADIATOR COOLANT AEROSOL BURST (BeamNG pressurized radiator punch)
-  if (hasRadiatorPuncture && impactSpeed > 28) {
-    const steamCount = 3 + Math.floor(Math.random() * 3);
-    for (let s = 0; s < steamCount; s++) {
-      const ang = impactAngle + (Math.random() - 0.5) * 1.2;
-      const spd = 30 + Math.random() * 60;
-      pushCrashParticle({
-        x: contactX + (Math.random() - 0.5) * 8,
-        y: contactY + (Math.random() - 0.5) * 8,
-        vx: Math.cos(ang) * spd + vehicleA.vx * 0.3,
-        vy: Math.sin(ang) * spd + vehicleA.vy * 0.3,
-        radius: 7 + Math.random() * 8,
-        color: '#f8fafc',
-        alpha: 0.68,
-        initialAlpha: 0.68,
-        life: 0,
-        maxLife: 1.0 + Math.random() * 0.7,
-        type: 'engine_smoke',
-        isSteam: true,
-        tempC: 108,
-        buoyancy: 16,
-        expansionRate: 15
       });
     }
   }
@@ -4368,7 +4077,9 @@ export function applyVehicleDamageAndDeformation(
   allowSustainedCrush: boolean = false,
   /** Мировая нормаль от препятствия ВНУТРЬ кузова (как col.normal / activeCrumple.normal). */
   impactNormalX?: number,
-  impactNormalY?: number
+  impactNormalY?: number,
+  /** Материал препятствия: от него зависят искры и крошка. */
+  material: ContactMaterial = 'metal'
 ) {
   const effContactWidth: number = typeof contactWidthOrNarrow === 'number'
     ? Math.max(1.5, Math.min(car.width, contactWidthOrNarrow))
@@ -4444,7 +4155,7 @@ export function applyVehicleDamageAndDeformation(
         impactSpeed: 0,
         scrapeSpeed,
         vehicleA: car,
-        isConcrete: effContactWidth < Math.min(25, car.width * 0.40)
+        material
       });
     }
     return;
@@ -4484,7 +4195,7 @@ export function applyVehicleDamageAndDeformation(
         impactSpeed: 0,
         scrapeSpeed,
         vehicleA: car,
-        isConcrete: effContactWidth < Math.min(25, car.width * 0.40)
+        material
       });
     }
     return;
@@ -4678,12 +4389,6 @@ export function applyVehicleDamageAndDeformation(
   // 5. Volumetric Glass Shrapnel & Body Part Detachment on High-Speed Crash
   if (!world.detachedParts) world.detachedParts = [];
 
-  // Emit comprehensive BeamNG-grade crash particles (directional sparks, safety glass nuggets, lens fragments, paint flakes, plastic clips, road dust)
-  const hasWindshieldCrack = !!dmg.windshieldCracked;
-  const hasHeadlightBreak = !!(dmg.leftHeadlightBroken || dmg.rightHeadlightBroken);
-  const hasTaillightBreak = !!(dmg.leftTaillightBroken || dmg.rightTaillightBroken);
-  const hasRadiatorPuncture = !!eng.radiatorPunctured;
-
   emitBeamNGCrashParticles(world, {
     contactX,
     contactY,
@@ -4692,15 +4397,7 @@ export function applyVehicleDamageAndDeformation(
     impactSpeed,
     scrapeSpeed,
     vehicleA: car,
-    hasWindshieldCrack,
-    hasHeadlightBreak,
-    hasTaillightBreak,
-    hasRadiatorPuncture,
-    // Бетонная крошка — только от узких жёстких препятствий (столб, стена,
-    // проп, отбойник — все они передают isNarrowImpact=true). Масса удара
-    // для этого НЕ используется: «встречка» с грузовиком (mass>10000) или
-    // царапание рейки отбойника не должны ронять бетонные сколы.
-    isConcrete: effContactWidth < Math.min(25, car.width * 0.40)
+    material
   });
 
   // Physical Detachable Body Parts (driven strictly by soft-body crumple/latch failure)
@@ -11519,6 +11216,10 @@ function resolveVehicleBuildingCollisions(
       normalImpactSpeed <= Math.max(18, (ac.initialNormalSpeed || 0) * 1.25 + 10)
     );
 
+    if (!options?.positionOnly && Math.abs(velDotT) > SPARK_SLIDE_MIN) {
+      emitContactSparks(world, vehicle, contactX, contactY, -col.normalX, -col.normalY, 0, Math.abs(velDotT), 'concrete');
+    }
+
     const bldKey = `${vehicle.id}_bld_${bld.id || `${bld.x}_${bld.y}`}`;
     const alreadyHitBld = Boolean(options?.damageDone && options.damageDone.has(bldKey));
 
@@ -11598,7 +11299,7 @@ function resolveVehicleBuildingCollisions(
         };
       }
 
-      applyVehicleDamageAndDeformation(vehicle, contactX, contactY, normalImpactSpeed, tangentialSpeed, world, Infinity, patch.widthPx < vehicle.width * 0.35, patch.widthPx, false, col.normalX, col.normalY);
+      applyVehicleDamageAndDeformation(vehicle, contactX, contactY, normalImpactSpeed, tangentialSpeed, world, Infinity, patch.widthPx < vehicle.width * 0.35, patch.widthPx, false, col.normalX, col.normalY, 'concrete');
 
       const recheck = checkCarBuildingCollision(vehicle, bld, prevSub?.x, prevSub?.y);
       if (recheck.collided) {
@@ -11752,7 +11453,7 @@ function resolveVehicleBuildingCollisions(
         vehicle.x += col.normalX * col.depth;
         vehicle.y += col.normalY * col.depth;
 
-        applyVehicleDamageAndDeformation(vehicle, contactX, contactY, stationNormalSpeed, stationTangentialSpeed, world, Infinity, patch.widthPx < 18, patch.widthPx, false, col.normalX, col.normalY);
+        applyVehicleDamageAndDeformation(vehicle, contactX, contactY, stationNormalSpeed, stationTangentialSpeed, world, Infinity, patch.widthPx < 18, patch.widthPx, false, col.normalX, col.normalY, 'concrete');
       } else {
         vehicle.x += col.normalX * col.depth;
         vehicle.y += col.normalY * col.depth;
@@ -12068,13 +11769,13 @@ function resolveVehicleVehiclePair(
       applyVehicleDamageAndDeformation(other, col.contactX, col.contactY, impactSpeed, scrapeSpeed, world, m1ForOther, isNarrow, contactW, isPinned, col.normalX, col.normalY);
 
       if (bBlock > 0.35 && bWall && impactSpeed >= 10) {
-        applyVehicleDamageAndDeformation(other, bWall.pointX, bWall.pointY, impactSpeed * bBlock, scrapeSpeed * 0.25, world, bWall.wallMass, false, contactW, true, bWall.nx, bWall.ny);
+        applyVehicleDamageAndDeformation(other, bWall.pointX, bWall.pointY, impactSpeed * bBlock, scrapeSpeed * 0.25, world, bWall.wallMass, false, contactW, true, bWall.nx, bWall.ny, 'concrete');
         if (player && (other.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === other.id))) {
           registerSoftBodyImpactContext(other, bWall.obstacleLabel);
         }
       }
       if (aBlock > 0.35 && aWall && impactSpeed >= 10) {
-        applyVehicleDamageAndDeformation(vehicle, aWall.pointX, aWall.pointY, impactSpeed * aBlock, scrapeSpeed * 0.25, world, aWall.wallMass, false, contactW, true, aWall.nx, aWall.ny);
+        applyVehicleDamageAndDeformation(vehicle, aWall.pointX, aWall.pointY, impactSpeed * aBlock, scrapeSpeed * 0.25, world, aWall.wallMass, false, contactW, true, aWall.nx, aWall.ny, 'concrete');
         if (player && (vehicle.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === vehicle.id))) {
           registerSoftBodyImpactContext(vehicle, aWall.obstacleLabel);
         }
@@ -16576,28 +16277,6 @@ function stepVehicleActiveCrumple(vehicle: Vehicle, world: GameWorld, dt: number
     }
   }
 
-  if (Math.abs(c.initialSpeed) > 30 && Math.random() < 0.65 && world.particles) {
-    const spkAngle = Math.atan2(c.normalY, c.normalX) + (Math.random() - 0.5) * 1.5;
-    const spkSpeed = 50 + Math.random() * 95;
-    world.particles.push({
-      x: c.contactX + (Math.random() - 0.5) * 6,
-      y: c.contactY + (Math.random() - 0.5) * 6,
-      vx: Math.cos(spkAngle) * spkSpeed,
-      vy: Math.sin(spkAngle) * spkSpeed,
-      radius: 0.8 + Math.random() * 1.2,
-      color: '#ffffff',
-      secondaryColor: Math.random() > 0.35 ? '#fef08a' : '#fbbf24',
-      alpha: 1.0,
-      life: 0,
-      maxLife: 0.10 + Math.random() * 0.15,
-      type: 'spark',
-      streakLength: 0.045,
-      z: 0.5 + Math.random() * 0.7,
-      vz: 10 + Math.random() * 20,
-      bounces: 1
-    });
-  }
-
   if (c.timer <= 0) {
     vehicle.activeCrumple = undefined;
   }
@@ -16624,26 +16303,7 @@ export function updateDetachedParts(world: GameWorld, dt: number) {
     p.y += p.vy * dt;
     p.angle += p.angularVelocity * dt;
 
-    // Spark trails when sliding fast on asphalt
-    if (spd > 15 && world.particles && Math.random() < 0.65) {
-      world.particles.push({
-        x: p.x + (Math.random() * p.length - p.length / 2),
-        y: p.y + (Math.random() * p.width - p.width / 2),
-        vx: -p.vx * 0.45 + (Math.random() - 0.5) * 25,
-        vy: -p.vy * 0.45 + (Math.random() - 0.5) * 25,
-        radius: 0.8 + Math.random() * 1.1,
-        color: '#ffffff',
-        secondaryColor: Math.random() < 0.7 ? '#fef08a' : '#fbbf24',
-        alpha: 1.0,
-        life: 0,
-        maxLife: 0.12 + Math.random() * 0.16,
-        type: 'spark',
-        streakLength: 0.045,
-        z: 0.4 + Math.random() * 0.6,
-        vz: 8 + Math.random() * 18,
-        bounces: 1
-      });
-    }
+    emitDraggedPartSparks(world, p, dt);
 
     // Retain active part
     parts[writeIdx++] = p;
@@ -17349,19 +17009,25 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
     };
   }
 
-  if (world.particles.length > performanceConfig.particleLimit) {
-    const excessCount = world.particles.length - performanceConfig.particleLimit;
-    for (let i = 0; i < excessCount; i++) {
-      if (particlePool.length < 250) {
-        particlePool.push(world.particles[i]);
+  {
+    const list = world.particles;
+    let resting = 0;
+    for (let i = 0; i < list.length; i++) if (isRestingDebris(list[i])) resting++;
+    let dropResting = Math.max(0, resting - RESTING_DEBRIS_LIMIT);
+    let dropActive = Math.max(0, list.length - resting - performanceConfig.particleLimit);
+    if (dropResting > 0 || dropActive > 0) {
+      let w = 0;
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        const old = isRestingDebris(p) ? dropResting-- > 0 : dropActive-- > 0;
+        if (!old) list[w++] = p;
+        else if (particlePool.length < 250) particlePool.push(p);
       }
+      list.length = w;
     }
-    const remCount = performanceConfig.particleLimit;
-    for (let i = 0; i < remCount; i++) {
-      world.particles[i] = world.particles[i + excessCount];
-    }
-    world.particles.length = remCount;
   }
+
+  trackVehicleBreakage(world, dt);
 
   // --- PLAYER & PEDESTRIAN COLD BREATH CONDENSATION EMISSION ---
   // When outside temperature is below 11°C, warm moist human breath condenses into visible steam clouds!
@@ -17629,123 +17295,9 @@ export function updateSkidMarksAndParticles(world: GameWorld, player: Player, dt
       p.life += dt * (1.0 + (windSpeed / 100.0) * 0.4);
       p.alpha = Math.max(0, 1 - (p.life / p.maxLife));
     } else if (p.type === 'spark') {
-      // BeamNG-grade incandescent spark dynamics: severe aerodynamic drag, ballistic bounce & wind advection
-      const drag = Math.pow(0.50, dt * 60);
-      p.vx *= drag;
-      p.vy *= drag;
-
-      // Ballistic height & asphalt bounce
-      if (p.z !== undefined) {
-        p.vz = (p.vz ?? 15) - 340 * dt;
-        p.z += p.vz * dt;
-        if (p.z <= 0) {
-          p.z = 0;
-          if ((p.bounces ?? 1) > 0) {
-            p.bounces = (p.bounces ?? 1) - 1;
-            p.vz = -p.vz * 0.35; // Ground ricochet
-            p.vx += (Math.random() - 0.5) * 30;
-            p.vy += (Math.random() - 0.5) * 30;
-          } else {
-            p.vz = 0;
-          }
-        }
-      }
-
-      p.vx += (wind.vx - p.vx) * Math.min(1.0, 1.2 * dt);
-      p.vy += (wind.vy - p.vy) * Math.min(1.0, 1.2 * dt);
-      p.life += dt;
-      const progress = p.life / p.maxLife;
-      p.alpha = Math.max(0, 1.0 - Math.pow(progress, 1.5));
-    } else if (p.type === 'glass_shard') {
-      // BeamNG-grade tempered safety glass & lens shatter: 3D ballistic arc, rotational tumbling, asphalt bouncing and skidding
-      p.life += dt;
-
-      if (!p.splatted) {
-        p.angle = (p.angle ?? 0) + (p.angularVelocity ?? 0) * dt;
-        if (p.z === undefined) p.z = 1.4;
-        if (p.vz === undefined) p.vz = 25;
-        p.vz -= 360 * dt; // Gravity
-        p.z += p.vz * dt;
-
-        if (p.z <= 0) {
-          p.z = 0;
-          if ((p.bounces ?? 2) > 0) {
-            p.bounces = (p.bounces ?? 2) - 1;
-            p.vz = -p.vz * 0.28; // Low-restitution bounce on hard asphalt
-            p.vx *= 0.65;
-            p.vy *= 0.65;
-            p.angularVelocity = (p.angularVelocity ?? 0) * 0.75;
-          } else {
-            p.vz = 0;
-            p.vx = 0;
-            p.vy = 0;
-            p.angularVelocity = 0;
-            p.splatted = true;
-            p.isGrounded = true;
-          }
-        } else {
-          // Air drag during flight
-          p.vx *= Math.pow(0.94, dt * 60);
-          p.vy *= Math.pow(0.94, dt * 60);
-        }
-
-        const progress = Math.min(1.0, p.life / Math.min(2.5, p.maxLife));
-        p.alpha = Math.max(0, (p.initialAlpha ?? 0.95) * (1.0 - Math.pow(progress, 2.0)));
-      } else {
-        // Resting on the asphalt ground, fading smoothly near end of life
-        p.z = 0;
-        p.vz = 0;
-        p.vx = 0;
-        p.vy = 0;
-        p.angularVelocity = 0;
-        const remain = Math.max(0, 1.0 - p.life / (p.maxLife || 30));
-        p.alpha = (p.initialAlpha ?? 0.92) * Math.min(1.0, remain * 3.0);
-      }
-    } else if (p.type === 'debris') {
-      // BeamNG-grade vehicle body debris: torn sheet metal flakes, plastic clips, concrete chips, wood splinters, sand/liquid
-      p.life += dt;
-
-      if (!p.splatted) {
-        p.angle = (p.angle ?? 0) + (p.angularVelocity ?? 0) * dt;
-        if (p.z === undefined) p.z = 1.2;
-        if (p.vz === undefined) p.vz = 20;
-        p.vz -= 380 * dt; // Gravity
-        p.z += p.vz * dt;
-
-        if (p.z <= 0) {
-          p.z = 0;
-          if ((p.bounces ?? 2) > 0 && p.debrisSubtype !== 'sand_grain' && p.debrisSubtype !== 'liquid_drop') {
-            p.bounces = (p.bounces ?? 2) - 1;
-            p.vz = -p.vz * 0.24;
-            p.vx *= 0.60;
-            p.vy *= 0.60;
-            p.angularVelocity = (p.angularVelocity ?? 0) * 0.65;
-          } else {
-            p.vz = 0;
-            p.vx = 0;
-            p.vy = 0;
-            p.angularVelocity = 0;
-            p.splatted = true;
-            p.isGrounded = true;
-          }
-        } else {
-          // Air drag
-          p.vx *= Math.pow(0.92, dt * 60);
-          p.vy *= Math.pow(0.92, dt * 60);
-        }
-
-        const progress = Math.min(1.0, p.life / Math.min(2.5, p.maxLife));
-        p.alpha = Math.max(0, (p.initialAlpha ?? 0.90) * (1.0 - Math.pow(progress, 2.2)));
-      } else {
-        // Resting on the asphalt ground, fading smoothly near end of life
-        p.z = 0;
-        p.vz = 0;
-        p.vx = 0;
-        p.vy = 0;
-        p.angularVelocity = 0;
-        const remain = Math.max(0, 1.0 - p.life / (p.maxLife || 30));
-        p.alpha = (p.initialAlpha ?? 0.90) * Math.min(1.0, remain * 3.0);
-      }
+      stepSpark(p, dt);
+    } else if (p.type === 'glass_shard' || p.type === 'debris') {
+      stepFragment(p, dt);
     } else if (p.type === 'mud_clod') {
       // Solid 3D earth/mud clod with ballistic arc, gravity and volumetric ground settling
       p.life += dt;
@@ -18180,7 +17732,7 @@ export function stepWorldPropsAndGuardrails(
           };
 
           applyVehicleDamageAndDeformation(
-            veh, contactX, contactY, poleNormalSpeed, poleTangentialSpeed, world, 14000, true, cWidth, false, normX, normY
+            veh, contactX, contactY, poleNormalSpeed, poleTangentialSpeed, world, 14000, true, cWidth, false, normX, normY, propContactMaterial(prop.type)
           );
 
           const recheck = checkPropVehicleCollision(prop, veh);
@@ -18305,7 +17857,7 @@ export function stepWorldPropsAndGuardrails(
           if (velIntoNormal > 24 && options?.allowDamage !== false) {
             const effDamageSpeed = velIntoNormal * hitbox.resistance;
             applyVehicleDamageAndDeformation(
-              veh, contactX, contactY, effDamageSpeed, tangentialVel, world, propMass * 3, true, cWidth, false, normX, normY
+              veh, contactX, contactY, effDamageSpeed, tangentialVel, world, propMass * 3, true, cWidth, false, normX, normY, propContactMaterial(prop.type)
             );
             sound.playCollision(Math.min(0.85, velIntoNormal / 110), sound.vehicleSoundCoords(prop.x, prop.y, veh));
             if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
@@ -18372,7 +17924,7 @@ export function stepWorldPropsAndGuardrails(
           const effectiveImpactSpeed = Math.max(dvVeh, velIntoNormal * (propMass / (vehMass + propMass)) * 1.35);
           if (effectiveImpactSpeed > 16 && prop.type !== 'cone') {
             applyVehicleDamageAndDeformation(
-              veh, contactX, contactY, effectiveImpactSpeed, tangentialVel, world, propMass * 2.2, true, cWidth, false, normX, normY
+              veh, contactX, contactY, effectiveImpactSpeed, tangentialVel, world, propMass * 2.2, true, cWidth, false, normX, normY, propContactMaterial(prop.type)
             );
             sound.playCollision(Math.min(1.0, effectiveImpactSpeed / 95), sound.vehicleSoundCoords(prop.x, prop.y, veh));
             if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
@@ -18465,31 +18017,10 @@ export function stepWorldPropsAndGuardrails(
           normalEnergy > hitbox.yieldEnergy * 1.15
         ) {
           prop.glassShattered = true;
-          const glassCount = prop.type === 'bus_stop' || prop.type === 'kiosk' ? 10 : 5;
-          for (let g = 0; g < glassCount; g++) {
-            const gAngle = Math.random() * Math.PI * 2;
-            const gSpeed = 35 + Math.random() * 75;
-            world.particles.push({
-              x: contactX + (Math.random() - 0.5) * 10,
-              y: contactY + (Math.random() - 0.5) * 10,
-              vx: Math.cos(gAngle) * gSpeed,
-              vy: Math.sin(gAngle) * gSpeed,
-              radius: 1.35 + Math.random() * 1.25,
-              aspect: 1.25 + Math.random() * 0.55,
-              color: 'rgba(224, 242, 254, 0.88)',
-              alpha: 0.95,
-              life: 0,
-              maxLife: 25.0 + Math.random() * 10.0,
-              type: 'glass_shard',
-              glassSubtype: prop.type === 'bus_stop' || prop.type === 'kiosk' ? 'safety_pebble' : 'headlight',
-              angle: Math.random() * Math.PI * 2,
-              angularVelocity: (Math.random() - 0.5) * 26,
-              shapeSeed: Math.floor(Math.random() * 10000),
-              z: 1.4 + Math.random() * 1.8,
-              vz: 24 + Math.random() * 40,
-              bounces: 2,
-              splatted: false
-            });
+          if (prop.type === 'bus_stop' || prop.type === 'kiosk') {
+            spawnTemperedGlass(world, contactX, contactY, veh.vx * 0.4, veh.vy * 0.4, 20, 60);
+          } else {
+            spawnLensShards(world, contactX, contactY, veh.vx * 0.3, veh.vy * 0.3, false);
           }
         }
 
@@ -18511,7 +18042,7 @@ export function stepWorldPropsAndGuardrails(
         };
 
         applyVehicleDamageAndDeformation(
-          veh, contactX, contactY, velIntoNormal * Math.max(0.45, hitbox.resistance), tangentialVel, world, Infinity, true, cWidth, false, normX, normY
+          veh, contactX, contactY, velIntoNormal * Math.max(0.45, hitbox.resistance), tangentialVel, world, Infinity, true, cWidth, false, normX, normY, propContactMaterial(prop.type)
         );
 
         const recheck = checkPropVehicleCollision(prop, veh);
@@ -18580,7 +18111,7 @@ export function stepWorldPropsAndGuardrails(
 
       const damageSpeed = Math.max(absorbedNormalDeltaV * 1.35, velIntoNormal * hitbox.resistance);
       applyVehicleDamageAndDeformation(
-        veh, contactX, contactY, damageSpeed, tangentialVel, world, Infinity, true, cWidth, false, normX, normY
+        veh, contactX, contactY, damageSpeed, tangentialVel, world, Infinity, true, cWidth, false, normX, normY, propContactMaterial(prop.type)
       );
 
       if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {
@@ -18660,31 +18191,7 @@ export function stepWorldPropsAndGuardrails(
 
       if (prop.type === 'lamp_highway' || prop.type === 'lamp' || prop.type === 'street_lamp' || prop.type === 'cctv_pole' || prop.type === 'traffic_light') {
         prop.glassShattered = true;
-        for (let g = 0; g < 6; g++) {
-          const gAngle = Math.random() * Math.PI * 2;
-          const gSpeed = 30 + Math.random() * 60;
-          world.particles.push({
-            x: prop.x,
-            y: prop.y,
-            vx: Math.cos(gAngle) * gSpeed,
-            vy: Math.sin(gAngle) * gSpeed,
-            radius: 1.35 + Math.random() * 1.25,
-            aspect: 1.3 + Math.random() * 0.6,
-            color: (prop.type === 'traffic_light' && g % 2 === 0) ? '#fbbf24' : '#f8fafc',
-            alpha: 0.95,
-            life: 0,
-            maxLife: 25.0 + Math.random() * 10.0,
-            type: 'glass_shard',
-            glassSubtype: 'headlight',
-            angle: Math.random() * Math.PI * 2,
-            angularVelocity: (Math.random() - 0.5) * 25,
-            shapeSeed: Math.floor(Math.random() * 10000),
-            z: 1.6 + Math.random() * 1.6,
-            vz: 22 + Math.random() * 35,
-            bounces: 2,
-            splatted: false
-          });
-        }
+        spawnLensShards(world, prop.x, prop.y, veh.vx * 0.2, veh.vy * 0.2, false);
       }
       continue;
     }
@@ -18883,7 +18390,7 @@ export function stepWorldPropsAndGuardrails(
           };
 
           applyVehicleDamageAndDeformation(
-            veh, contactX, contactY, velIntoNormal * treeResistance, tangentialVel, world, treeEffMass, true, cWidth, false, normX, normY
+            veh, contactX, contactY, velIntoNormal * treeResistance, tangentialVel, world, treeEffMass, true, cWidth, false, normX, normY, 'wood'
           );
 
           const recheckT = checkPedestrianVehicleCollision(tree.x, tree.y, trunkR, veh);
@@ -18930,7 +18437,7 @@ export function stepWorldPropsAndGuardrails(
 
           const damageSpeed = Math.max(absorbedDeltaV * 1.25, velIntoNormal * treeResistance);
           applyVehicleDamageAndDeformation(
-            veh, contactX, contactY, damageSpeed, tangentialVel, world, treeEffMass, true, cWidth, false, normX, normY
+            veh, contactX, contactY, damageSpeed, tangentialVel, world, treeEffMass, true, cWidth, false, normX, normY, 'wood'
           );
 
           if (player && (veh.isPlayerControlled || (player.isInVehicle && player.currentVehicleId === veh.id))) {

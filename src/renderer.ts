@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import { isRestingDebris } from './crashDebris';
 import { 
   ActivePlacement,
   Bird,
@@ -860,6 +861,10 @@ export class GameRenderer {
     const out = this.cappedParticlesScratch;
     out.length = 0;
     const startIdx = particles.length > lim ? particles.length - lim : 0;
+    // Лежащие осколки дёшевы и должны оставаться на асфальте, даже когда кадр забит дымом
+    for (let i = 0; i < startIdx; i++) {
+      if (isRestingDebris(particles[i])) out.push(particles[i]);
+    }
     for (let i = startIdx; i < particles.length; i++) {
       const p = particles[i];
       if (density < 1 && (p.type === 'engine_smoke' || p.type === 'tire_smoke')) {
@@ -17043,85 +17048,29 @@ export class GameRenderer {
     const ctx = this.ctx;
     const a = Math.max(0, Math.min(1.0, p.alpha));
     if (a < 0.01) return;
-    ctx.globalAlpha = a;
 
-    const r = Math.min(2.8, Math.max(1.0, p.radius));
-    const rot = p.angle ?? ((p.x + p.y) * 0.1);
-    const tumbleScale = Math.max(0.34, Math.abs(Math.cos(rot * 1.6)));
-    const aspect = Math.min(1.85, p.aspect ?? 1.35);
-    const rx = r * aspect;
-    const ry = r * tumbleScale;
-
-    // Airborne directional shadow polygon
-    const isAirborne = (!p.splatted && p.z !== undefined && p.z > 0.15);
-    if (isAirborne) {
-      const shadowAlpha = a * Math.max(0, 0.42 - p.z * 0.035);
-      if (shadowAlpha > 0.02) {
-        ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha * 0.5})`;
-        ctx.fillRect(p.x - rx * 0.5, p.y + p.z * 1.4 - ry * 0.4, rx, ry * 0.8);
-      }
-    }
-
-    ctx.save();
-    ctx.translate(p.x, p.y - (isAirborne ? (p.z ?? 0) * 0.35 : 0));
-    ctx.rotate(rot);
-
+    const r = Math.min(1.4, Math.max(0.3, p.radius));
+    const rot = p.angle ?? 0;
     const seed = p.shapeSeed ?? 0;
-    const subtype = p.glassSubtype ?? (p.color === '#ef4444' ? 'taillight' : (p.color === '#fbbf24' || p.color === '#fef08a' ? 'headlight' : 'safety_pebble'));
+    const flying = !p.splatted && (p.z ?? 0) > 0.05;
+    // Кувыркаясь, осколок показывает то грань, то ребро и вспыхивает бликом
+    const face = flying ? Math.max(0.35, Math.abs(Math.cos(rot * 1.6))) : 1;
+    const glint = flying ? Math.sin(rot * 2.2 + seed) > 0.8 : seed % 23 === 0;
+    const rx = r * Math.min(1.85, p.aspect ?? 1.2);
+    const ry = r * face;
+    const c = Math.cos(rot);
+    const s = Math.sin(rot);
+    const k = 0.5 + (seed % 7) * 0.08;
 
-    // 4 distinct crystalline fracture geometries (5-sided safety cube, needle splinter, trapezoid prism, diamond shard)
-    const pattern = seed & 3;
+    ctx.globalAlpha = glint ? a : a * (p.glassSubtype === 'safety_pebble' || !p.glassSubtype ? 0.62 : 0.85);
+    ctx.fillStyle = glint ? '#ffffff' : p.color;
     ctx.beginPath();
-    if (pattern === 0) {
-      ctx.moveTo(-rx * 0.88, -ry * 0.42);
-      ctx.lineTo(-rx * 0.15, -ry * 0.96);
-      ctx.lineTo(rx * 0.82, -ry * 0.65);
-      ctx.lineTo(rx * 0.95, ry * 0.52);
-      ctx.lineTo(-rx * 0.62, ry * 0.88);
-    } else if (pattern === 1) {
-      ctx.moveTo(-rx * 1.05, -ry * 0.55);
-      ctx.lineTo(rx * 1.08, -ry * 0.12);
-      ctx.lineTo(rx * 0.35, ry * 0.68);
-      ctx.lineTo(-rx * 0.45, ry * 0.85);
-    } else if (pattern === 2) {
-      ctx.moveTo(-rx * 0.72, -ry * 0.85);
-      ctx.lineTo(rx * 0.68, -ry * 0.62);
-      ctx.lineTo(rx * 0.92, ry * 0.78);
-      ctx.lineTo(-rx * 0.94, ry * 0.44);
-    } else {
-      ctx.moveTo(0, -ry * 0.98);
-      ctx.lineTo(rx * 0.94, -ry * 0.12);
-      ctx.lineTo(rx * 0.18, ry * 0.96);
-      ctx.lineTo(-rx * 0.92, ry * 0.14);
-    }
+    ctx.moveTo(p.x + c * rx, p.y + s * rx);
+    ctx.lineTo(p.x - s * ry, p.y + c * ry);
+    ctx.lineTo(p.x - c * rx * k, p.y - s * rx * k);
+    ctx.lineTo(p.x + s * ry * k, p.y - c * ry * k);
     ctx.closePath();
-
-    if (subtype === 'taillight') {
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.86)';
-      ctx.strokeStyle = 'rgba(254, 202, 202, 0.94)';
-    } else if (subtype === 'headlight') {
-      ctx.fillStyle = (seed % 3 === 0) ? 'rgba(251, 191, 36, 0.88)' : 'rgba(224, 242, 254, 0.88)';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-    } else {
-      // Tempered automotive glass with realistic subtle cyan-emerald tint
-      ctx.fillStyle = (seed & 1) === 0 ? 'rgba(186, 230, 253, 0.82)' : 'rgba(209, 250, 229, 0.80)';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-    }
-    ctx.lineWidth = 0.55;
     ctx.fill();
-    ctx.stroke();
-
-    // Internal refractive cleavage plane & specular edge glint
-    const glintPhase = Math.sin(rot * 2.2 + seed);
-    ctx.strokeStyle = glintPhase > 0.45 ? '#ffffff' : 'rgba(255, 255, 255, 0.55)';
-    ctx.lineWidth = glintPhase > 0.45 ? 0.75 : 0.45;
-    ctx.beginPath();
-    ctx.moveTo(-rx * 0.55, -ry * 0.25);
-    ctx.lineTo(rx * 0.15, ry * 0.15);
-    ctx.lineTo(rx * 0.62, -ry * 0.35);
-    ctx.stroke();
-
-    ctx.restore();
   }
 
   // Physical material debris (sheet metal shard, ABS plastic trim, concrete aggregate, wood splinter, silica sand, fluid drop)
@@ -17178,7 +17127,7 @@ export class GameRenderer {
       return;
     }
 
-    const r = Math.min(3.4, Math.max(1.1, p.radius));
+    const r = Math.min(3.4, Math.max(0.35, p.radius));
     const aspect = Math.min(2.2, p.aspect ?? (subtype === 'wood_splinter' ? 2.1 : 1.4));
     const rx = r * aspect;
     const flip = Math.sin(rot * 2.2);
@@ -17635,105 +17584,51 @@ export class GameRenderer {
       this.renderVolumetricShaderBatch(waterShaderBatch);
     }
 
-    // Pass 3: Render high-velocity incandescent metal sparks & carbon-steel branching forks (zero circles)
-    for (let i = 0; i < sparks.length; i++) {
-      const p = sparks[i];
-      const alpha = Math.max(0, Math.min(1.0, p.alpha));
-      if (alpha < 0.01) continue;
-      ctx.globalAlpha = alpha;
+    // Pass 3: искры — тонкие светящиеся штрихи, длина равна пути за время выдержки глаза
+    if (sparks.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < sparks.length; i++) {
+        const p = sparks[i];
+        const alpha = Math.max(0, Math.min(1.0, p.alpha));
+        if (alpha < 0.01) continue;
 
-      const spdSq = p.vx * p.vx + p.vy * p.vy;
-      const progress = Math.min(1.0, Math.max(0, p.life / p.maxLife));
+        // Остывание: бело-жёлтая, оранжевая, тускло-красная
+        const heat = 1 - p.life / p.maxLife;
+        const core = heat > 0.7 ? '#fff7d6' : heat > 0.4 ? '#ffc04d' : heat > 0.18 ? '#ff7a1f' : '#b8320c';
+        const speed = Math.hypot(p.vx, p.vy);
+        const len = Math.min(13, Math.max(0.7, speed * 0.028));
+        const nx = speed > 1 ? p.vx / speed : 1;
+        const ny = speed > 1 ? p.vy / speed : 0;
+        const width = Math.max(0.3, Math.min(0.9, p.radius));
 
-      let outerColor: string;
-      let coreColor: string;
-      if (progress < 0.22) {
-        outerColor = '#fef08a';
-        coreColor = '#ffffff';
-      } else if (progress < 0.52) {
-        outerColor = '#f97316';
-        coreColor = '#fbbf24';
-      } else if (progress < 0.80) {
-        outerColor = '#dc2626';
-        coreColor = '#ea580c';
-      } else {
-        outerColor = '#78350f';
-        coreColor = '#991b1b';
-      }
-
-      const pRadius = p.radius ?? 1.0;
-      const seed = p.shapeSeed ?? i;
-
-      if (spdSq > 25) {
-        const spd = Math.sqrt(spdSq);
-        const streakMul = p.streakLength ?? 0.032;
-        const streakLen = Math.min(16, Math.max(2.0, spd * streakMul));
-        const nx = p.vx / spd;
-        const ny = p.vy / spd;
-        const px = -ny;
-        const py = nx;
-        const tailX = p.x - nx * streakLen;
-        const tailY = p.y - ny * streakLen;
-        const headW = Math.max(0.45, pRadius * 0.55);
-
-        // 1. Tapered glowing outer metal-filing needle polygon
-        ctx.fillStyle = outerColor;
         ctx.beginPath();
-        ctx.moveTo(p.x + nx * (headW * 1.6), p.y + ny * (headW * 1.6));
-        ctx.lineTo(p.x + px * headW, p.y + py * headW);
-        ctx.lineTo(tailX, tailY);
-        ctx.lineTo(p.x - px * headW, p.y - py * headW);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - nx * len, p.y - ny * len);
+        ctx.globalAlpha = alpha * 0.22;
+        ctx.strokeStyle = '#ff7a1f';
+        ctx.lineWidth = width * 3.5;
+        ctx.stroke();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = core;
+        ctx.lineWidth = width;
+        ctx.stroke();
 
-        // 2. White-hot incandescent inner core spine
-        if (progress < 0.78) {
-          ctx.strokeStyle = coreColor;
-          ctx.lineWidth = Math.max(0.35, pRadius * 0.35);
+        // Редкая крупная частица в конце полёта лопается звёздочкой
+        const seed = p.shapeSeed ?? i;
+        if (p.radius > 0.55 && seed % 5 === 0 && heat < 0.3 && heat > 0.12) {
+          ctx.lineWidth = width * 0.6;
           ctx.beginPath();
-          ctx.moveTo(p.x - nx * (streakLen * 0.62), p.y - ny * (streakLen * 0.62));
-          ctx.lineTo(p.x + nx * headW, p.y + ny * headW);
+          for (let k = 0; k < 3; k++) {
+            const a = seed + k * 2.1;
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(p.x + Math.cos(a) * 2.2, p.y + Math.sin(a) * 2.2);
+          }
           ctx.stroke();
         }
-
-        // 3. Carbon-steel micro-branching fork on hot high-speed sparks
-        if (progress < 0.55 && streakLen > 4.5 && (seed & 1) === 0) {
-          const forkSign = (seed & 2) === 0 ? 1 : -1;
-          const forkLen = streakLen * 0.38;
-          const fx = p.x - nx * (streakLen * 0.35);
-          const fy = p.y - ny * (streakLen * 0.35);
-          ctx.strokeStyle = outerColor;
-          ctx.lineWidth = Math.max(0.3, pRadius * 0.32);
-          ctx.beginPath();
-          ctx.moveTo(fx, fy);
-          ctx.lineTo(
-            fx - nx * forkLen + px * forkLen * 0.48 * forkSign,
-            fy - ny * forkLen + py * forkLen * 0.48 * forkSign
-          );
-          ctx.stroke();
-        }
-      } else {
-        // Slow or resting hot metal sliver / diamond ember (no circle)
-        const rot = p.angle ?? (seed * 0.5);
-        const cosR = Math.cos(rot);
-        const sinR = Math.sin(rot);
-        const rx = Math.max(0.7, pRadius * 0.85);
-        const ry = Math.max(0.4, pRadius * 0.42);
-
-        ctx.fillStyle = outerColor;
-        ctx.beginPath();
-        ctx.moveTo(p.x + cosR * rx, p.y + sinR * rx);
-        ctx.lineTo(p.x - sinR * ry, p.y + cosR * ry);
-        ctx.lineTo(p.x - cosR * rx, p.y - sinR * rx);
-        ctx.lineTo(p.x + sinR * ry, p.y - cosR * ry);
-        ctx.closePath();
-        ctx.fill();
-
-        if (progress < 0.70) {
-          ctx.fillStyle = coreColor;
-          ctx.fillRect(p.x - 0.35, p.y - 0.35, 0.7, 0.7);
-        }
       }
+      ctx.restore();
     }
 
     ctx.globalAlpha = 1.0;
