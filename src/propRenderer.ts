@@ -1707,6 +1707,12 @@ export function renderStreetProp(ctx: CanvasRenderingContext2D, prop: StreetProp
     case 'village_well':
       renderPropVillageWell(ctx, prop);
       break;
+    case 'rail_road_sign':
+      renderPropRailRoadSign(ctx, prop);
+      break;
+    case 'height_gate':
+      renderPropHeightGate(ctx, prop);
+      break;
     case 'village_sign':
       renderPropVillageSign(ctx, prop);
       break;
@@ -3917,6 +3923,113 @@ export function renderPropVillageSign(ctx: CanvasRenderingContext2D, prop: Stree
   ctx.fill();
 
   ctx.fillRect(-4, -1, 13, 2);
+}
+
+/**
+ * Road signs at a level crossing (and the train drivers' "С" board). Face lies flat, readable for the
+ * oncoming driver: prop.angle is the direction of travel.
+ */
+export function renderPropRailRoadSign(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  const code = prop.signCode ?? '1.1';
+  ctx.save();
+  ctx.rotate(Math.PI / 2);
+  ctx.fillStyle = '#6b7280';
+  ctx.beginPath();
+  ctx.arc(0, 8, 1.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (code === '1.1') {
+    // Warning triangle with a fence: crossing with a barrier
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.lineTo(10, 8);
+    ctx.lineTo(-10, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#111827';
+    for (const x of [-4, -1.2, 1.6]) ctx.fillRect(x, 0, 1.4, 6);
+    ctx.fillRect(-5, 1.5, 10, 1);
+    ctx.fillRect(-5, 4, 10, 1);
+  } else if (code.startsWith('1.4.')) {
+    // Approach markers: 3, 2, 1 red slanted stripes; mirrored on the left-hand side
+    const n = Number(code.slice(4));
+    const stripes = n <= 3 ? 4 - n : 7 - n;
+    const slope = n <= 3 ? 1 : -1;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-4.5, -9, 9, 18);
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 2.4;
+    for (let i = 0; i < stripes; i++) {
+      const y = (i - (stripes - 1) / 2) * 5;
+      ctx.beginPath();
+      ctx.moveTo(-4.5, y - 2 * slope);
+      ctx.lineTo(4.5, y + 2 * slope);
+      ctx.stroke();
+    }
+  } else if (code === '3.20') {
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(-5.5, -2, 4.5, 4);
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(1, -2, 4.5, 4);
+  } else {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-7, -7, 14, 14);
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-7, -7, 14, 14);
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('С', 0, 0.5);
+  }
+  ctx.restore();
+}
+
+/**
+ * Overhead height gate before an electrified crossing, with sign 3.13.
+ */
+export function renderPropHeightGate(ctx: CanvasRenderingContext2D, prop: StreetProp) {
+  const span = prop.gateSpan;
+  if (span && !prop.isBroken) {
+    // Beam runs to the left-hand post (local -Y)
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-1.5, -span, 3, span);
+    ctx.fillStyle = '#111827';
+    for (let y = -span + 4; y < -4; y += 12) ctx.fillRect(-1.5, y, 3, 6);
+
+    ctx.save();
+    ctx.translate(0, -span / 4);
+    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 7px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('4,5', 0, 0.5);
+    ctx.restore();
+  }
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(-3, -3, 6, 6);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(-2, -2, 4, 4);
 }
 
 export function renderPropRiverWarningSign(ctx: CanvasRenderingContext2D, _prop: StreetProp) {

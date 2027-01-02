@@ -7,7 +7,7 @@
 
 import { Building, GameWorld, Player, RailwayPlatform, RailwayTrackSegment, RollingStockCar } from './types';
 import { RollingStockRenderer } from './rollingStockRenderer';
-import { getLevelCrossings } from './levelCrossingSystem';
+import { getLevelCrossings, getCrossingRoadAxis, getCrossingBarrierOffsets } from './levelCrossingSystem';
 import { Building3DProjection } from './building3d';
 import { fillRoofMaterialRect } from './buildingMaterials';
 import { getCurrentSunShadowState } from './shadowSystem';
@@ -544,9 +544,9 @@ export class RailwayRenderer {
   }
 
   /**
-   * PASS 5: Highly authentic Russian railway level crossings (Переезды с резинокордовым настилом)
-   * Discovered automatically via geometric intersection script.
-   * Full support for orthogonal (90-deg) and diagonal/skewed crossings (косой переезд).
+   * PASS 5: Level crossings. Rubber-cord deck made of rectangular plates (stepped on a skewed crossing),
+   * asphalt up to the rails, stop lines 5 m before the barriers, solid centre line for 100 m and guide posts.
+   * Scale: 10 px = 1 m.
    */
   private static renderLevelCrossingsPass(
     ctx: CanvasRenderingContext2D,
@@ -556,204 +556,205 @@ export class RailwayRenderer {
     maxX: number,
     maxY: number
   ): void {
-    const crossings = getLevelCrossings(world);
-    ctx.save();
-
-    for (const cross of crossings) {
-      const cX = cross.centerX;
-      const rW = cross.roadWidth;
-      const halfRW = rW / 2;
-      const roadAngle = cross.roadAngle || Math.PI / 2;
-      const primaryTrackAngle = cross.tracks[0]?.trackAngle ?? 0;
-      const relCrossAngle = roadAngle - primaryTrackAngle;
-      const isRotatedTrack = cross.tracks.some((t) => Math.abs(Math.sin(t.trackAngle ?? 0)) > 0.08);
-      const isDiagonal = isRotatedTrack || Math.abs(Math.sin(relCrossAngle)) < 0.95;
-
-      // Viewport culling
-      if (cross.maxX + 40 < minX || cross.minX - 40 > maxX || cross.yMax < minY || cross.yMin > maxY) {
+    for (const cross of getLevelCrossings(world)) {
+      const axis = getCrossingRoadAxis(cross, world);
+      if (!axis) continue;
+      const [startBarrier, endBarrier] = getCrossingBarrierOffsets(cross, world, axis);
+      // Approach markings reach 100 m past the stop lines
+      const reach = 1500;
+      if (cross.centerX + reach < minX || cross.centerX - reach > maxX || cross.centerY + reach < minY || cross.centerY - reach > maxY) {
         continue;
       }
 
-      // 1. Base Road Surface:
-      // For orthogonal straight roads crossing horizontal tracks, draw asphalt base.
-      // For diagonal / curved roads or angled OSM tracks, the asphalt ribbon is already rendered smoothly by the road renderer.
-      if (!isDiagonal) {
-        ctx.fillStyle = '#27272a';
-        ctx.fillRect(cX - halfRW, cross.yMin, rW, cross.yMax - cross.yMin);
+      const halfRW = cross.roadWidth / 2;
+      const rails = cross.tracks.map((t) => axis.project(t.x, t.y));
+      const firstRail = Math.min(...rails);
+      const lastRail = Math.max(...rails);
 
-        // Asphalt shoulder gravel edges
-        ctx.fillStyle = '#3f3f46';
-        ctx.fillRect(cX - halfRW - 3, cross.yMin, 3, cross.yMax - cross.yMin);
-        ctx.fillRect(cX + halfRW, cross.yMin, 3, cross.yMax - cross.yMin);
-      }
+      const strokeAxis = (from: number, to: number, lateral: number) => {
+        ctx.beginPath();
+        const steps = Math.max(1, Math.ceil((to - from) / 20));
+        for (let i = 0; i <= steps; i++) {
+          const p = axis.at(from + ((to - from) * i) / steps);
+          const x = p.x - p.ty * lateral;
+          const y = p.y + p.tx * lateral;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      };
 
-      // 2. Heavy-duty rubberized crossing deck panels (Резинокордовый настил) rotated to each rail's REAL angle
+      ctx.save();
+      ctx.lineCap = 'butt';
+
+      // 1. Asphalt over the ballast prism so the carriageway is continuous
       for (const track of cross.tracks) {
-        const tX = track.x;
-        const trackY = track.y;
-        const tAngle = track.trackAngle ?? 0;
-        const rAngle = track.angle ?? roadAngle;
-        const gauge = 17;
-        const halfGauge = gauge / 2;
-
-        // Span along the rail based on relative angle between road and rail
-        const relSin = Math.max(0.32, Math.abs(Math.sin(rAngle - tAngle)));
-        const spanL = Math.max(rW + 6, Math.min(rW * 2.8, (rW / relSin) + 6));
-        const panelLeft = -spanL / 2;
-
         ctx.save();
-        ctx.translate(tX, trackY);
-        if (Math.abs(tAngle) > 1e-4) {
-          ctx.rotate(tAngle);
-        }
-
-        // Outer approach rubber panels (внешние аппарели)
-        ctx.fillStyle = '#18181b';
-        ctx.fillRect(panelLeft, -halfGauge - 6, spanL, 5);
-        ctx.fillRect(panelLeft, halfGauge + 1, spanL, 5);
-
-        // Inner between-rails rubber panel (межрельсовый резиновый настил)
-        ctx.fillStyle = '#18181b';
-        ctx.fillRect(panelLeft, -halfGauge + 2, spanL, gauge - 4);
-
-        // Flangeway wheel gap channel (темные желоба для гребней колес)
-        ctx.fillStyle = '#09090b';
-        ctx.fillRect(panelLeft, -halfGauge + 0.3, spanL, 1.8);
-        ctx.fillRect(panelLeft, halfGauge - 2.1, spanL, 1.8);
-
-        // Anti-slip ribbed texture lines along rubber surface
-        ctx.strokeStyle = '#27272a';
-        ctx.lineWidth = 0.7;
-        for (let rx = panelLeft + 4; rx < panelLeft + spanL; rx += 5) {
-          ctx.beginPath();
-          ctx.moveTo(rx, -halfGauge + 2.5);
-          ctx.lineTo(rx, halfGauge - 2.5);
-          ctx.stroke();
-        }
-
-        // Galvanized recessed fixing bolts (болтовые крепления резиновых плит)
-        ctx.fillStyle = '#71717a';
-        for (let bx = panelLeft + 5; bx < panelLeft + spanL; bx += 10) {
-          ctx.beginPath();
-          ctx.arc(bx, -halfGauge + 3.5, 0.7, 0, Math.PI * 2);
-          ctx.arc(bx, halfGauge - 3.5, 0.7, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Steel edge protection framing with yellow/black hazard warning stripes
-        const stripeW = 3;
-        for (let s = 0; s < spanL; s += stripeW) {
-          ctx.fillStyle = Math.floor(s / stripeW) % 2 === 0 ? '#eab308' : '#09090b';
-          // North/left edge in rail-local frame
-          ctx.fillRect(panelLeft + s, -halfGauge - 6.8, stripeW, 1.0);
-          // South/right edge in rail-local frame
-          ctx.fillRect(panelLeft + s, halfGauge + 5.8, stripeW, 1.0);
-        }
-
+        ctx.translate(track.x, track.y);
+        ctx.rotate(track.trackAngle ?? 0);
+        ctx.beginPath();
+        ctx.rect(-400, -28, 800, 56);
+        ctx.clip();
+        ctx.rotate(-(track.trackAngle ?? 0));
+        ctx.translate(-track.x, -track.y);
+        const railS = axis.project(track.x, track.y);
+        ctx.strokeStyle = '#2f3033';
+        ctx.lineWidth = cross.roadWidth;
+        strokeAxis(railS - 110, railS + 110, 0);
+        ctx.strokeStyle = '#e5e7eb';
+        ctx.lineWidth = 1.4;
+        strokeAxis(railS - 110, railS + 110, -(halfRW - 4));
+        strokeAxis(railS - 110, railS + 110, halfRW - 4);
         ctx.restore();
       }
 
-      // 3. Crisp Road Markings (Разметка 1.12 «СТОП», стоп-линии и сплошная осевая)
-      if (isDiagonal) {
-        // Angled stop lines along the diagonal road normal
-        const cosA = Math.cos(roadAngle);
-        const sinA = Math.sin(roadAngle);
-        const normX = -sinA;
-        const normY = cosA;
+      // 2. Solid centre line (1.1) from the rails to 100 m beyond each stop line
+      const stopStart = startBarrier - 50;
+      const stopEnd = endBarrier + 50;
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 2;
+      strokeAxis(stopStart - 1000, stopEnd + 1000, 0);
 
-        // North-West approach stop line (heading SE towards tracks)
-        const nwX = cross.tracks[0].x - cosA * 70;
-        const nwY = cross.tracks[0].y - sinA * 70;
-
-        ctx.save();
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = 3.5;
+      // 3. Stop lines (1.12) across the right-hand lane of each approach
+      ctx.lineWidth = 4;
+      for (const [s, side] of [[stopStart, 1], [stopEnd, -1]] as const) {
+        const p = axis.at(s);
         ctx.beginPath();
-        // Right lane stop line
-        ctx.moveTo(nwX, nwY);
-        ctx.lineTo(nwX - normX * (halfRW - 4), nwY - normY * (halfRW - 4));
-        ctx.stroke();
-
-        // Rotated "СТОП" text
-        ctx.translate(nwX - normX * (halfRW / 2) - cosA * 16, nwY - normY * (halfRW / 2) - sinA * 16);
-        ctx.rotate(roadAngle - Math.PI / 2);
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-        ctx.fillText('СТОП', 0, 0);
-        ctx.restore();
-
-        // South-East approach stop line (heading NW towards tracks)
-        const lastTrack = cross.tracks[cross.tracks.length - 1];
-        const seX = lastTrack.x + cosA * 70;
-        const seY = lastTrack.y + sinA * 70;
-
-        ctx.save();
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        // Right lane for incoming SE traffic
-        ctx.moveTo(seX, seY);
-        ctx.lineTo(seX + normX * (halfRW - 4), seY + normY * (halfRW - 4));
-        ctx.stroke();
-
-        // Rotated "СТОП" text
-        ctx.translate(seX + normX * (halfRW / 2) + cosA * 16, seY + normY * (halfRW / 2) + sinA * 16);
-        ctx.rotate(roadAngle + Math.PI / 2);
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-        ctx.fillText('СТОП', 0, 0);
-        ctx.restore();
-
-      } else {
-        // Orthogonal straight stop lines
-        const northStopY = cross.yMin + 20;
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(cX - halfRW + 4, northStopY, halfRW - 6, 3.5);
-
-        const southStopY = cross.yMax - 22;
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(cX + 2, southStopY, halfRW - 6, 3.5);
-
-        ctx.font = 'bold 7px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-        ctx.fillText('СТОП', cX - halfRW / 2, northStopY - 14);
-        ctx.fillText('СТОП', cX + halfRW / 2, southStopY + 14);
-
-        // Double solid centerline
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = 1.0;
-        ctx.beginPath();
-        ctx.moveTo(cX - 1, cross.yMin - 40); ctx.lineTo(cX - 1, northStopY);
-        ctx.moveTo(cX + 1, cross.yMin - 40); ctx.lineTo(cX + 1, northStopY);
-        ctx.moveTo(cX - 1, southStopY); ctx.lineTo(cX - 1, cross.yMax + 40);
-        ctx.moveTo(cX + 1, southStopY); ctx.lineTo(cX + 1, cross.yMax + 40);
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.ty * side * (halfRW - 4), p.y + p.tx * side * (halfRW - 4));
         ctx.stroke();
       }
 
-      // 4. Concrete guide posts with red/white reflectors along shoulders (Направляющие столбики)
-      const postYs = [cross.yMin + 8, cross.yMin + 45, cross.yMax - 45, cross.yMax - 8];
-      for (const py of postYs) {
-        // Left shoulder post
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(cX - halfRW - 6, py - 1.5, 3, 3);
-        ctx.fillStyle = '#dc2626';
-        ctx.fillRect(cX - halfRW - 6, py - 0.5, 3, 1);
+      // 4. Deck plates and rails
+      for (const track of cross.tracks) {
+        const trackAngle = track.trackAngle ?? 0;
+        const rel = (track.angle ?? cross.roadAngle) - trackAngle;
+        const sin = Math.abs(Math.sin(rel)) < 0.35 ? 0.35 : Math.sin(rel);
+        const cot = Math.cos(rel) / sin;
+        const halfAlong = halfRW / Math.abs(sin);
+        const plate = 12; // 1.2 m along the rail
 
-        // Right shoulder post
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(cX + halfRW + 3, py - 1.5, 3, 3);
-        ctx.fillStyle = '#dc2626';
-        ctx.fillRect(cX + halfRW + 3, py - 0.5, 3, 1);
+        ctx.save();
+        ctx.translate(track.x, track.y);
+        ctx.rotate(trackAngle);
+
+        // [from, to] across the track: field-side plates, gauge plate, flangeways left open
+        const rows: [number, number][] = [[-15.5, -9.4], [-6.8, 6.8], [9.4, 15.5]];
+        let deckFrom = Infinity;
+        let deckTo = -Infinity;
+        // Flangeway bed under the whole deck
+        ctx.fillStyle = '#0b0b0d';
+        ctx.beginPath();
+        ctx.moveTo(-15.5 * cot - halfAlong - 6, -15.5);
+        ctx.lineTo(-15.5 * cot + halfAlong + 6, -15.5);
+        ctx.lineTo(15.5 * cot + halfAlong + 6, 15.5);
+        ctx.lineTo(15.5 * cot - halfAlong - 6, 15.5);
+        ctx.closePath();
+        ctx.fill();
+
+        for (const [y0, y1] of rows) {
+          const left = Math.floor((Math.min(y0 * cot, y1 * cot) - halfAlong - 3) / plate) * plate;
+          const right = Math.ceil((Math.max(y0 * cot, y1 * cot) + halfAlong + 3) / plate) * plate;
+          deckFrom = Math.min(deckFrom, left);
+          deckTo = Math.max(deckTo, right);
+          for (let x = left; x < right; x += plate) {
+            ctx.fillStyle = '#26272b';
+            ctx.fillRect(x + 0.4, y0, plate - 0.8, y1 - y0);
+            ctx.fillStyle = '#3a3b40';
+            ctx.fillRect(x + 0.4, y0, plate - 0.8, 0.7);
+            ctx.fillStyle = '#17181b';
+            for (let g = x + 2.4; g < x + plate - 1; g += 2.4) ctx.fillRect(g, y0 + 1.6, 0.7, y1 - y0 - 3.2);
+            ctx.fillStyle = '#8b8d93';
+            ctx.fillRect(x + 1.4, y0 + 0.9, 0.9, 0.9);
+            ctx.fillRect(x + plate - 2.3, y1 - 1.8, 0.9, 0.9);
+          }
+          // Steel end stops of the plate run
+          ctx.fillStyle = '#a16207';
+          ctx.fillRect(left - 1.6, y0, 1.8, y1 - y0);
+          ctx.fillRect(right - 0.2, y0, 1.8, y1 - y0);
+        }
+
+        const halfGauge = 8.5;
+        for (const y of [-halfGauge, halfGauge]) {
+          this.drawRailPath(ctx, [{ x: deckFrom - 4, y }, { x: deckTo + 4, y }]);
+        }
+        ctx.restore();
+      }
+
+      // 5. Guide posts every 1.5 m from 2.5 m to 16 m outside the outer rails, 0.8 m off the carriageway
+      for (let d = 25; d <= 160; d += 15) {
+        for (const s of [firstRail - d, lastRail + d]) {
+          if (Math.abs(s - startBarrier) < 12 || Math.abs(s - endBarrier) < 12) continue;
+          const p = axis.at(s);
+          for (const side of [-1, 1]) {
+            const x = p.x - p.ty * side * (halfRW + 8);
+            const y = p.y + p.tx * side * (halfRW + 8);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(x - 1.6, y - 1.6, 3.2, 3.2);
+            ctx.fillStyle = '#111827';
+            ctx.fillRect(x - 1.6, y - 0.4, 3.2, 1.1);
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(x - 0.6, y - 1.6, 1.2, 1);
+          }
+        }
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * UZP (barrier plates in the carriageway). Drawn every frame under vehicles; they rise once the booms are down.
+   */
+  public static renderCrossingDevices(
+    ctx: CanvasRenderingContext2D,
+    world: GameWorld,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
+  ): void {
+    for (const cross of getLevelCrossings(world)) {
+      if (cross.centerX + 400 < minX || cross.centerX - 400 > maxX || cross.centerY + 400 < minY || cross.centerY - 400 > maxY) continue;
+      const signals = (world.railwaySignals || []).filter((s) => s.id === cross.signalNorthId || s.id === cross.signalSouthId);
+      if (signals.length === 0) continue;
+      const axis = getCrossingRoadAxis(cross, world);
+      if (!axis) continue;
+      const raised = signals.every((s) => (s.barrierProgress ?? 0) >= 1);
+      const [startBarrier, endBarrier] = getCrossingBarrierOffsets(cross, world, axis);
+      const halfRW = cross.roadWidth / 2;
+      const width = halfRW - 6;
+
+      for (const [s, dir] of [[startBarrier + 18, 1], [endBarrier - 18, -1]] as const) {
+        const p = axis.at(s);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        // +X towards the tracks
+        ctx.rotate(Math.atan2(p.ty * dir, p.tx * dir));
+        for (const y of [-halfRW + 3, 3]) {
+          if (raised) {
+            ctx.fillStyle = 'rgba(0,0,0,0.5)';
+            ctx.fillRect(-9, y + 2, 11, width);
+          }
+          ctx.fillStyle = '#4b5059';
+          ctx.fillRect(-6, y, 12, width);
+          ctx.strokeStyle = '#1c1d20';
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(-6, y, 12, width);
+          if (raised) {
+            // Lifted edge facing the approaching driver
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(-7, y, 5, width);
+            ctx.fillStyle = '#b91c1c';
+            for (let k = 2; k < width - 3; k += 9) ctx.fillRect(-7, y + k, 5, 4.5);
+          } else {
+            ctx.fillStyle = '#6b7079';
+            for (let k = 3; k < width - 2; k += 5) ctx.fillRect(-4, y + k, 8, 1);
+          }
+        }
+        ctx.restore();
       }
     }
-
-    ctx.restore();
   }
 
   /**

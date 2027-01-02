@@ -1010,13 +1010,15 @@ function renderRailwayShadows(
         const closeProg = sig.barrierProgress ?? 0;
         const armZTop = 10 + (1 - closeProg) * 24;
         const armReach = Math.max(8, sig.barrierLength * (0.25 + 0.75 * closeProg));
+        // The boom lies across the road: perpendicular to the way the lamps face
+        const boomAngle = sig.angle + Math.PI / 2;
         extrudeRotatedRectShadow(
           sCtx,
-          sig.x + Math.cos(sig.angle) * (armReach * 0.5),
-          sig.y + Math.sin(sig.angle) * (armReach * 0.5),
+          sig.x + Math.cos(boomAngle) * (armReach * 0.5),
+          sig.y + Math.sin(boomAngle) * (armReach * 0.5),
           armReach,
           2.2,
-          sig.angle,
+          boomAngle,
           9,
           armZTop,
           sunState
@@ -1297,6 +1299,14 @@ function renderStreetPropShadows(
         // Signal pole (z = 0..54px) + signal head housing
         extrudeCylinderShadow(sCtx, prop.x, prop.y, 1.9, 0, 54, sunState);
         extrudeRotatedRectShadow(sCtx, prop.x, prop.y, 6.5, 6.5, angle, 40, 54, sunState);
+        break;
+      }
+      case 'rail_road_sign': {
+        extrudeCylinderShadow(sCtx, prop.x, prop.y, 1.1, 0, 22, sunState);
+        break;
+      }
+      case 'height_gate': {
+        extrudeCylinderShadow(sCtx, prop.x, prop.y, 2.2, 0, 45, sunState);
         break;
       }
       case 'village_sign':

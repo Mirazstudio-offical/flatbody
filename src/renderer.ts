@@ -133,7 +133,7 @@ import { performanceConfig, isMobileOrLowEndDevice } from './performanceConfig';
 import { getBuildingLayout, renderBuildingInterior } from './buildingInteriors';
 import { drawItemModel2D } from './itemGraphic';
 import { screenEffectsSystem } from './screenEffects';
-import { renderStreetProp, renderStreetPropFoundation, renderTallStreetProp } from './propRenderer';
+import { renderPropHeightGate, renderStreetProp, renderStreetPropFoundation, renderTallStreetProp } from './propRenderer';
 import {
   getCameraMountLocalOffset,
   getStreetLampEmissionInfo,
@@ -2077,6 +2077,7 @@ export class GameRenderer {
     this.renderUnderVehicleParticles(frameParticles, world.cleanMode);
 
     // 14. Vehicles (Cars with dynamic wheels, lights & wipers)
+    RailwayRenderer.renderCrossingDevices(this.ctx, world, minX, minY, maxX, maxY);
     this.renderVehicles(visibleVehicles, nightAlpha, camera.gridMode, player);
 
     // 14a-water. Surface Water Optics, Dispersive Wakes, Kelvin V-Wakes & Contour-Clipped Hull Submersion
@@ -2161,6 +2162,16 @@ export class GameRenderer {
 
     // 16b4. Authentic Railway Signals according to ISI (Инструкция по сигнализации)
     RailwaySignalingSystem.renderAllSignals(this.ctx, world, minX, minY, maxX, maxY, nightAlpha, player.x, player.y);
+
+    // 16b5. Height gate beams hang above vehicles
+    for (const prop of vpProps) {
+      if (prop.type !== 'height_gate' || !prop.gateSpan || prop.isBroken) continue;
+      this.ctx.save();
+      this.ctx.translate(prop.x, prop.y);
+      this.ctx.rotate(prop.angle);
+      renderPropHeightGate(this.ctx, prop);
+      this.ctx.restore();
+    }
 
     // 16c. Intact Traffic Light Posts
     this.renderTrafficLights(world.intersections, intactProps, minX, minY, maxX, maxY, nightAlpha);
