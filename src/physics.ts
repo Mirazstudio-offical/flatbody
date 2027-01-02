@@ -3,6 +3,7 @@ import {
   ContactMaterial, RESTING_DEBRIS_LIMIT, SPARK_SLIDE_MIN, emitContactSparks, emitDraggedPartSparks, emitImpactEffects,
   isRestingDebris, propContactMaterial, spawnLensShards, spawnTemperedGlass, stepFragment, stepSpark, trackVehicleBreakage,
 } from './crashDebris';
+import { scratchVehicle } from './scratches';
 import { isVehicleReverseGearActive, getVehicleTurnSignalDynamicState, CAR_CONFIGS, canVehicleHaveHitch, createDefaultEngineState, createDefaultFuelSystem, createDefaultFluidTank, ensureVehicleFluidTank, liquidTypeToStainType, createDefaultVehicleDamage, ensureVehicleDamage, getVehicleFuelCapPosition, getVehicleVacuumValveWorldPos, getVehicleAxleGeometry, isTrailerVehicle, isRoadMachinery, getVehicleDriveType, SPEED_KMH_TO_PX_S, PX_S_TO_SPEED_KMH, getLPGDefaultCapacity, cycleVehicleDiffLock, getVehicleDiffCapabilities, ensureVehicleDiffLock } from './vehicleHelpers';
 import { getLightingBatteryDrainRate, stepVehicleElectrics } from './vehicleLighting';
 import { getWorldBounds } from './worldBounds';
@@ -4079,7 +4080,9 @@ export function applyVehicleDamageAndDeformation(
   impactNormalX?: number,
   impactNormalY?: number,
   /** Материал препятствия: от него зависят искры и крошка. */
-  material: ContactMaterial = 'metal'
+  material: ContactMaterial = 'metal',
+  /** Краска другой машины, остающаяся в царапине. */
+  paint?: string
 ) {
   const effContactWidth: number = typeof contactWidthOrNarrow === 'number'
     ? Math.max(1.5, Math.min(car.width, contactWidthOrNarrow))
@@ -4131,21 +4134,13 @@ export function applyVehicleDamageAndDeformation(
 
   const now = performance.now() / 1000;
 
+  // Краска царапается раньше, чем мнётся металл, поэтому до всех порогов урона
+  scratchVehicle(car, contactX, contactY, surfOutNx, surfOutNy, impactSpeed, scrapeSpeed, material, paint);
+
   // Real-world automobile safety threshold: Modern polyurethane/foam bumpers absorb very gentle nudges
   // (< 18 px/s) completely without structural metal crumple or mechanical shock, EXCEPT under sustained crushing.
   const minImpactGate = allowSustainedCrush ? 10 : 18;
   if (impactSpeed < minImpactGate && scrapeSpeed < 18) {
-    if (scrapeSpeed > 12 && car.damage.scratches.length < 10) {
-      const halfL = car.length / 2;
-      const halfW = car.width / 2;
-      car.damage.scratches.push({
-        x: Math.max(-halfL + 2, Math.min(halfL - 2, localX)),
-        y: Math.max(-halfW + 1, Math.min(halfW - 1, localY)),
-        length: 2 + Math.random() * 5,
-        angle: (Math.random() - 0.5) * 0.4,
-        depth: 0.1
-      });
-    }
     if (scrapeSpeed > 14 && world.particles) {
       emitBeamNGCrashParticles(world, {
         contactX,
@@ -4370,19 +4365,6 @@ export function applyVehicleDamageAndDeformation(
       dmg.engineFire = false;
       dmg.fuelTankFire = false;
       dmg.cabinFire = false;
-    }
-  }
-
-  // 4. Scrapes & Paint Scuffs
-  if (scrapeSpeed > 20 || impactSpeed > 25) {
-    if (dmg.scratches.length < 14) {
-      dmg.scratches.push({
-        x: Math.max(-halfL + 2, Math.min(halfL - 2, localX)),
-        y: Math.max(-halfW + 1, Math.min(halfW - 1, localY)),
-        length: 4 + Math.random() * 10,
-        angle: (Math.random() - 0.5) * 0.5,
-        depth: Math.min(1.0, (impactSpeed + scrapeSpeed) / 100)
-      });
     }
   }
 
@@ -11218,6 +11200,9 @@ function resolveVehicleBuildingCollisions(
 
     if (!options?.positionOnly && Math.abs(velDotT) > SPARK_SLIDE_MIN) {
       emitContactSparks(world, vehicle, contactX, contactY, -col.normalX, -col.normalY, 0, Math.abs(velDotT), 'concrete');
+      if (options?.allowDamage !== false) {
+        scratchVehicle(vehicle, contactX, contactY, -col.normalX, -col.normalY, 0, Math.abs(velDotT), 'concrete');
+      }
     }
 
     const bldKey = `${vehicle.id}_bld_${bld.id || `${bld.x}_${bld.y}`}`;
@@ -11765,8 +11750,8 @@ function resolveVehicleVehiclePair(
       const m2ForSelf = bBlock > 0.35 && bWall ? Math.max(m2, bWall.wallMass) : m2;
       const m1ForOther = aBlock > 0.35 && aWall ? Math.max(m1, aWall.wallMass) : m1;
 
-      applyVehicleDamageAndDeformation(vehicle, col.contactX, col.contactY, impactSpeed, scrapeSpeed, world, m2ForSelf, isNarrow, contactW, isPinned, -col.normalX, -col.normalY);
-      applyVehicleDamageAndDeformation(other, col.contactX, col.contactY, impactSpeed, scrapeSpeed, world, m1ForOther, isNarrow, contactW, isPinned, col.normalX, col.normalY);
+      applyVehicleDamageAndDeformation(vehicle, col.contactX, col.contactY, impactSpeed, scrapeSpeed, world, m2ForSelf, isNarrow, contactW, isPinned, -col.normalX, -col.normalY, 'metal', other.color);
+      applyVehicleDamageAndDeformation(other, col.contactX, col.contactY, impactSpeed, scrapeSpeed, world, m1ForOther, isNarrow, contactW, isPinned, col.normalX, col.normalY, 'metal', vehicle.color);
 
       if (bBlock > 0.35 && bWall && impactSpeed >= 10) {
         applyVehicleDamageAndDeformation(other, bWall.pointX, bWall.pointY, impactSpeed * bBlock, scrapeSpeed * 0.25, world, bWall.wallMass, false, contactW, true, bWall.nx, bWall.ny, 'concrete');

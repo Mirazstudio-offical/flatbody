@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: PolyForm-Strict-1.0.0 | Copyright (c) MinServices | Licensed under PolyForm Strict License 1.0.0: https://polyformproject.org/licenses/strict/1.0.0 */
+import { drawScratchMark } from './scratches';
 import type { VehicleRenderContext } from './vehicleArchetypes';
 import type { Vehicle } from './types';
 import { isAuxLampLit, getDriverNightThreshold, isVehicleLampLit, getVehicleTurnSignalDynamicState, isVehicleReverseGearActive } from './vehicleHelpers';
@@ -850,20 +851,7 @@ export function renderHeavyTandemRoller(vCtx: VehicleRenderContext): void {
   // Front Module Scratches (rotated with front module!)
   if (dmg.scratches && dmg.scratches.length > 0) {
     ctx.save();
-    for (const sc of dmg.scratches) {
-      if (sc.x > 0) { // Front half damage
-        ctx.save();
-        ctx.translate(sc.x, sc.y);
-        ctx.rotate(sc.angle);
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(-sc.length / 2, 0);
-        ctx.lineTo(sc.length / 2, 0);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+    for (const sc of dmg.scratches) if (sc.x > 0) drawScratchMark(ctx, sc);
     ctx.restore();
   }
 
@@ -1035,20 +1023,7 @@ export function renderHeavyTandemRoller(vCtx: VehicleRenderContext): void {
   // Rear Module Scratches
   if (dmg.scratches && dmg.scratches.length > 0) {
     ctx.save();
-    for (const sc of dmg.scratches) {
-      if (sc.x <= 0) { // Rear half damage
-        ctx.save();
-        ctx.translate(sc.x, sc.y);
-        ctx.rotate(sc.angle);
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(-sc.length / 2, 0);
-        ctx.lineTo(sc.length / 2, 0);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+    for (const sc of dmg.scratches) if (sc.x <= 0) drawScratchMark(ctx, sc);
     ctx.restore();
   }
 
@@ -1172,20 +1147,7 @@ export function renderCompactSidewalkRoller(vCtx: VehicleRenderContext): void {
 
   // Front module scratches
   if (dmg && dmg.scratches && dmg.scratches.length > 0) {
-    for (const sc of dmg.scratches) {
-      if (sc.x > 0) {
-        ctx.save();
-        ctx.translate(sc.x, sc.y);
-        ctx.rotate(sc.angle);
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(-sc.length / 2, 0);
-        ctx.lineTo(sc.length / 2, 0);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+    for (const sc of dmg.scratches) if (sc.x > 0) drawScratchMark(ctx, sc);
   }
 
   ctx.restore();
@@ -1278,20 +1240,7 @@ export function renderCompactSidewalkRoller(vCtx: VehicleRenderContext): void {
 
   // Rear module scratches
   if (dmg && dmg.scratches && dmg.scratches.length > 0) {
-    for (const sc of dmg.scratches) {
-      if (sc.x <= 0) {
-        ctx.save();
-        ctx.translate(sc.x, sc.y);
-        ctx.rotate(sc.angle);
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(-sc.length / 2, 0);
-        ctx.lineTo(sc.length / 2, 0);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+    for (const sc of dmg.scratches) if (sc.x <= 0) drawScratchMark(ctx, sc);
   }
 
   ctx.restore();
@@ -1439,20 +1388,7 @@ export function renderPneumaticRoller(vCtx: VehicleRenderContext): void {
 
   // Front scratches
   if (dmg && dmg.scratches && dmg.scratches.length > 0) {
-    for (const sc of dmg.scratches) {
-      if (sc.x > 0) {
-        ctx.save();
-        ctx.translate(sc.x, sc.y);
-        ctx.rotate(sc.angle);
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(-sc.length / 2, 0);
-        ctx.lineTo(sc.length / 2, 0);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+    for (const sc of dmg.scratches) if (sc.x > 0) drawScratchMark(ctx, sc);
   }
 
   ctx.restore();
@@ -1587,20 +1523,7 @@ export function renderPneumaticRoller(vCtx: VehicleRenderContext): void {
 
   // Rear module scratches
   if (dmg && dmg.scratches && dmg.scratches.length > 0) {
-    for (const sc of dmg.scratches) {
-      if (sc.x <= 0) {
-        ctx.save();
-        ctx.translate(sc.x, sc.y);
-        ctx.rotate(sc.angle);
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(-sc.length / 2, 0);
-        ctx.lineTo(sc.length / 2, 0);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+    for (const sc of dmg.scratches) if (sc.x <= 0) drawScratchMark(ctx, sc);
   }
 
   ctx.restore();
