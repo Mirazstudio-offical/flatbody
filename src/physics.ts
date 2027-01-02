@@ -7,6 +7,7 @@ import { applyPowertrain, getVehiclePowertrainCategory, isVehicleCraneTruck, get
 import { getJunctionShapes, isInsideJunction, type JunctionShape } from './junctionGeometry';
 import { Building, GameWorld, InputState, Particle, Pedestrian, Player, SkidMark, Vehicle, WheelState, StreetProp, FluidStainType, FluidStain, Roundabout, RollingStockCar, WorldWind, RoadSegment, Intersection, EngineState, Tree } from './types';
 import type { SpatialGrid } from './spatialGrid';
+import { getFenceGateSpan, getGraveBlockBlueprint, type GraveBlockSubBoxSpec } from './cemeteryRenderer';
 import { getBuildingLayout, constrainPlayerToInterior } from './buildingInteriors';
 import { constrainPlayerToBusInterior, getTruckBodyInteriorLayout } from './busInteriorSystem';
 import { sound } from './audio';
@@ -2745,11 +2746,20 @@ export type PropPostBreakMode =
   | 'collapse_breach'   // Fence/gate section collapses in place when breached; leaves low rubble bump
   | 'pedestal_only';    // Boom arm / sign board snaps; pedestal/post base remains solid
 
+export interface PropSubBox {
+  lx: number;
+  ly: number;
+  halfWidth: number;
+  halfHeight: number;
+  angle?: number;
+}
+
 export interface PropHitbox {
   shape: 'circle' | 'box' | 'none';
   radius?: number;
   halfWidth?: number;  // extent along prop.angle (local X)
   halfHeight?: number; // extent perpendicular to prop.angle (local Y)
+  subBoxes?: PropSubBox[];
   isIndestructible?: boolean;
   resistance: number;
   displayNameRu: string;
@@ -2761,6 +2771,59 @@ export interface PropHitbox {
   yieldEnergy: number; // Normal kinetic energy (0.5 * m * vn^2 in kg*(px/s)^2) to begin plastic deformation
   breakEnergy: number; // Normal kinetic energy to shear anchor / breach structure
   isWalkableWhenBroken?: boolean;
+}
+
+const familyFenceSubBoxCache = new Map<string, PropSubBox[]>();
+
+function getGraveFamilyFenceSubBoxes(w: number, h: number, isOpen: boolean): PropSubBox[] {
+  const key = `${w}_${h}_${isOpen ? 1 : 0}`;
+  let cached = familyFenceSubBoxCache.get(key);
+  if (cached) return cached;
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const railHalf = 0.72;
+  const gateHalf = getFenceGateSpan(w);
+  const armW = Math.max(0.5, hw - gateHalf);
+  cached = [
+    { lx: 0, ly: -hh, halfWidth: hw, halfHeight: railHalf },
+    { lx: -hw, ly: 0, halfWidth: railHalf, halfHeight: hh },
+    { lx: hw, ly: 0, halfWidth: railHalf, halfHeight: hh },
+    { lx: -hw + armW * 0.5, ly: hh, halfWidth: armW * 0.5, halfHeight: railHalf },
+    { lx: hw - armW * 0.5, ly: hh, halfWidth: armW * 0.5, halfHeight: railHalf },
+  ];
+  if (!isOpen) {
+    cached.push({ lx: 0, ly: hh, halfWidth: gateHalf, halfHeight: railHalf });
+  }
+  familyFenceSubBoxCache.set(key, cached);
+  return cached;
+}
+
+function getGraveBlockSubBoxes(prop: StreetProp): GraveBlockSubBoxSpec[] {
+  const bp = getGraveBlockBlueprint(prop);
+  const openMask = prop.openSubGates ?? 0;
+  if (bp.gates.length === 0) return bp.subBoxes;
+  let byMask = bp.subBoxesByMask;
+  if (!byMask) {
+    byMask = new Map();
+    bp.subBoxesByMask = byMask;
+  }
+  const relevantMask = openMask & ((1 << bp.gates.length) - 1);
+  let cached = byMask.get(relevantMask);
+  if (cached) return cached;
+  cached = bp.subBoxes.slice();
+  for (const g of bp.gates) {
+    if ((relevantMask & (1 << g.gateIndex)) === 0) {
+      cached.push({
+        lx: g.cx,
+        ly: g.cy,
+        halfWidth: g.width * 0.5,
+        halfHeight: g.halfHeight,
+        angle: g.angle,
+      });
+    }
+  }
+  byMask.set(relevantMask, cached);
+  return cached;
 }
 
 export function getPropHitbox(prop: StreetProp): PropHitbox {
@@ -3394,48 +3457,127 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
         yieldEnergy: 0.5e6, breakEnergy: 8.0e6,
         isWalkableWhenBroken: false
       };
-    case 'grave_block':
-      // стиль 6 (variant 48..55) - свободные размеченные участки, по ним можно ходить
-      if (Math.floor((prop.variant ?? 0) / 8) === 6) {
-        return { shape: 'none', resistance: 0, displayNameRu: 'свободный участок', anchorType: 'flush', postBreakMode: 'remain_solid', massKg: 10, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9, isWalkableWhenBroken: true };
+    case 'grave_block': {
+      const subBoxes = getGraveBlockSubBoxes(prop);
+      if (subBoxes.length === 0) {
+        return {
+          shape: 'none', resistance: 0, displayNameRu: 'свободный участок',
+          anchorType: 'flush', postBreakMode: 'remain_solid', massKg: 10,
+          frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9,
+          isWalkableWhenBroken: true
+        };
       }
-      return { shape: 'box', halfWidth: 63, halfHeight: 25, displayNameRu: 'могилы', resistance: 10.0, isIndestructible: true, anchorType: 'foundation_fixed', postBreakMode: 'remain_solid', massKg: 9000, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9 };
+      return {
+        shape: 'box', halfWidth: 66, halfHeight: 30, subBoxes,
+        displayNameRu: 'могилы', resistance: 10.0, isIndestructible: true,
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 9000, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
+    }
     case 'cemetery_mazar':
-      return { shape: 'box', halfWidth: 30, halfHeight: 30, displayNameRu: 'мазар', resistance: 10.0, isIndestructible: true, anchorType: 'foundation_fixed', postBreakMode: 'remain_solid', massKg: 9000, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9 };
+      return {
+        shape: 'box', halfWidth: 30.5, halfHeight: 30.5, resistance: 10.0, isIndestructible: true,
+        displayNameRu: 'мазар', anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 9000, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
     case 'cemetery_arch':
+      return {
+        shape: 'box',
+        halfWidth: 96,
+        halfHeight: 14,
+        subBoxes: [
+          { lx: -82, ly: 0, halfWidth: 14, halfHeight: 14 },
+          { lx: 82, ly: 0, halfWidth: 14, halfHeight: 14 },
+        ],
+        resistance: 10.0, isIndestructible: true, displayNameRu: 'кладбищенская арка',
+        anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+        massKg: 14000, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9
+      };
     case 'cemetery_sign':
-      return { shape: 'none', resistance: 0, displayNameRu: 'кладбищенский знак', anchorType: 'flush', postBreakMode: 'remain_solid', massKg: 10, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9, isWalkableWhenBroken: true };
+      return {
+        shape: 'circle', radius: 1.8, resistance: 0.12, displayNameRu: 'указатель сектора',
+        anchorType: 'ground_anchored', postBreakMode: 'topple_pole',
+        massKg: 35, frictionStatic: 0.80, frictionKinetic: 0.75,
+        yieldEnergy: 0.8e6, breakEnergy: 3.0e6, isWalkableWhenBroken: true
+      };
     case 'grave_plot':
       return {
-        shape: 'box', halfWidth: 9, halfHeight: 13, resistance: 0.25, isIndestructible: true, displayNameRu: 'могила',
+        shape: 'box',
+        halfWidth: 8.5,
+        halfHeight: 12.5,
+        subBoxes: [{ lx: 0, ly: -2.0, halfWidth: 7.5, halfHeight: 10.5 }],
+        resistance: 0.65, isIndestructible: true, displayNameRu: 'могила',
         anchorType: 'foundation_fixed',
         postBreakMode: 'remain_solid',
         massKg: 900, frictionStatic: 0.95, frictionKinetic: 0.90,
         yieldEnergy: 1e9, breakEnergy: 1e9
       };
-    case 'grave_family_fence':
-      return {
-        shape: 'none', resistance: 0, displayNameRu: 'оградка',
-        anchorType: 'flush', postBreakMode: 'remain_solid',
-        massKg: 120, frictionStatic: 1, frictionKinetic: 1,
-        yieldEnergy: 1e9, breakEnergy: 1e9, isWalkableWhenBroken: true
-      };
-    case 'cemetery_monument':
+    case 'grave_family_fence': {
+      const fw = prop.gateWidth ?? 56;
+      const fh = prop.armLength ?? 46;
       return {
         shape: 'box',
-        halfWidth: prop.variant === 3 ? 13 : 24,
-        halfHeight: prop.variant === 3 ? 13 : 21,
-        resistance: 10.0, isIndestructible: true, displayNameRu: 'памятник',
+        halfWidth: fw * 0.5 + 1,
+        halfHeight: fh * 0.5 + 1,
+        subBoxes: getGraveFamilyFenceSubBoxes(fw, fh, Boolean(prop.isOpen)),
+        resistance: 0.35,
+        displayNameRu: 'оградка',
+        anchorType: 'ground_anchored',
+        postBreakMode: 'collapse_breach',
+        massKg: 160,
+        frictionStatic: 0.88,
+        frictionKinetic: 0.82,
+        yieldEnergy: 2.0e6,
+        breakEnergy: 7.5e6,
+        isWalkableWhenBroken: true
+      };
+    }
+    case 'cemetery_monument': {
+      const v = ((prop.variant ?? 0) % 4 + 4) % 4;
+      if (v === 3) {
+        return {
+          shape: 'circle', radius: 13,
+          resistance: 10.0, isIndestructible: true, displayNameRu: 'памятник',
+          anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+          massKg: 14000, frictionStatic: 1.0, frictionKinetic: 1.0,
+          yieldEnergy: 1e9, breakEnergy: 1e9
+        };
+      }
+      if (v === 0) {
+        return {
+          shape: 'box', halfWidth: 36, halfHeight: 24,
+          subBoxes: [
+            { lx: 0, ly: -15, halfWidth: 24, halfHeight: 5 },
+            { lx: 0, ly: -7, halfWidth: 9, halfHeight: 8 },
+            { lx: 0, ly: 12, halfWidth: 7.5, halfHeight: 7.5 },
+          ],
+          resistance: 10.0, isIndestructible: true, displayNameRu: 'воинский мемориал',
+          anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
+          massKg: 18000, frictionStatic: 1.0, frictionKinetic: 1.0,
+          yieldEnergy: 1e9, breakEnergy: 1e9
+        };
+      }
+      return {
+        shape: 'box',
+        halfWidth: 22,
+        halfHeight: v === 1 ? 20 : 21,
+        subBoxes: [{ lx: 0, ly: v === 1 ? -1 : -2, halfWidth: v === 1 ? 22 : 21, halfHeight: 19 }],
+        resistance: 10.0, isIndestructible: true, displayNameRu: v === 1 ? 'склеп' : 'часовня',
         anchorType: 'foundation_fixed',
         postBreakMode: 'remain_solid',
         massKg: 14000, frictionStatic: 1.0, frictionKinetic: 1.0,
         yieldEnergy: 1e9, breakEnergy: 1e9
       };
+    }
     case 'cemetery_table':
       return {
-        shape: 'box', halfWidth: 7.5, halfHeight: 6, resistance: 0.22, displayNameRu: 'поминальный столик',
+        shape: 'box',
+        halfWidth: 7.2,
+        halfHeight: 6.5,
+        subBoxes: [{ lx: 0, ly: 1.0, halfWidth: 6.8, halfHeight: 6.1 }],
+        resistance: 0.22, displayNameRu: 'поминальный столик',
         anchorType: 'ground_anchored',
-        postBreakMode: 'remain_solid',
+        postBreakMode: 'collapse_breach',
         massKg: 85, frictionStatic: 0.85, frictionKinetic: 0.80,
         yieldEnergy: 1.5e6, breakEnergy: 6e6, isWalkableWhenBroken: true
       };
@@ -3467,61 +3609,34 @@ export function propContactWidthPx(hitbox: PropHitbox, propAngle: number, nx: nu
   return Math.max(1, shadowHalf * 2);
 }
 
-export function checkPropVehicleCollision(
-  prop: StreetProp,
+function checkOrientedBoxVehicleCollision(
+  boxX: number,
+  boxY: number,
+  boxAngle: number,
+  halfHW: number,
+  halfHH: number,
+  propBreakVX: number,
+  propBreakVY: number,
   veh: Vehicle
-): { collided: boolean; pushX: number; pushY: number; contactX: number; contactY: number; overlap: number } {
-  const hitbox = getPropHitbox(prop);
-  if (hitbox.shape === 'none') {
-    return { collided: false, pushX: 0, pushY: 0, contactX: prop.x, contactY: prop.y, overlap: 0 };
-  }
-
-  if (hitbox.shape === 'circle') {
-    const res = checkPedestrianVehicleCollision(prop.x, prop.y, hitbox.radius!, veh);
-    if (res.collided) {
-      // Точка контакта должна лежать строго на внешней обшивке машины (res - outN * radius = res + pushDir * radius),
-      // даже если при высокой скорости центр круга оказался глубоко внутри кузова.
-      const pushX = prop.x - res.x;
-      const pushY = prop.y - res.y;
-      const overlap = Math.hypot(pushX, pushY);
-      const radius = hitbox.radius!;
-      const pLen = overlap > 1e-4 ? overlap : 1;
-      const pnx = pushX / pLen;
-      const pny = pushY / pLen;
-      return {
-        collided: true,
-        pushX,
-        pushY,
-        contactX: prop.x + pnx * radius,
-        contactY: prop.y + pny * radius,
-        overlap
-      };
-    }
-    return { collided: false, pushX: 0, pushY: 0, contactX: prop.x, contactY: prop.y, overlap: 0 };
-  }
-
-  // Box hitbox vs Vehicle OBB using 2D Separating Axis Theorem (SAT)
-  const halfHW = hitbox.halfWidth!;
-  const halfHH = hitbox.halfHeight!;
-  const pAngle = prop.angle || 0;
-  const cosP = Math.cos(pAngle);
-  const sinP = Math.sin(pAngle);
+): { collided: boolean; pushX: number; pushY: number; contactX: number; contactY: number; overlap: number; contactWidthPx?: number } {
+  const cosP = Math.cos(boxAngle);
+  const sinP = Math.sin(boxAngle);
 
   // Broadphase radius check
   const propRad = Math.hypot(halfHW, halfHH);
   const vehRad = Math.hypot(veh.length / 2, veh.width / 2);
-  const cdx = veh.x - prop.x;
-  const cdy = veh.y - prop.y;
+  const cdx = veh.x - boxX;
+  const cdy = veh.y - boxY;
   if (cdx * cdx + cdy * cdy > (propRad + vehRad) * (propRad + vehRad)) {
-    return { collided: false, pushX: 0, pushY: 0, contactX: prop.x, contactY: prop.y, overlap: 0 };
+    return { collided: false, pushX: 0, pushY: 0, contactX: boxX, contactY: boxY, overlap: 0 };
   }
 
-  // 4 corners of prop in world space
+  // 4 corners of oriented box in world space
   const propCorners = [
-    { x: prop.x + cosP * halfHW - sinP * halfHH, y: prop.y + sinP * halfHW + cosP * halfHH },
-    { x: prop.x + cosP * halfHW + sinP * halfHH, y: prop.y + sinP * halfHW - cosP * halfHH },
-    { x: prop.x - cosP * halfHW + sinP * halfHH, y: prop.y - sinP * halfHW - cosP * halfHH },
-    { x: prop.x - cosP * halfHW - sinP * halfHH, y: prop.y - sinP * halfHW + cosP * halfHH }
+    { x: boxX + cosP * halfHW - sinP * halfHH, y: boxY + sinP * halfHW + cosP * halfHH },
+    { x: boxX + cosP * halfHW + sinP * halfHH, y: boxY + sinP * halfHW - cosP * halfHH },
+    { x: boxX - cosP * halfHW + sinP * halfHH, y: boxY - sinP * halfHW - cosP * halfHH },
+    { x: boxX - cosP * halfHW - sinP * halfHH, y: boxY - sinP * halfHW + cosP * halfHH }
   ];
 
   const vehObbs = getVehicleCollisionOBBs(veh, 0);
@@ -3535,12 +3650,12 @@ export function checkPropVehicleCollision(
   }
 
   const prevPos = getVehicleSubPrevPos(veh);
-  const pCdx = prevPos ? (prevPos.x - prop.x) : cdx;
-  const pCdy = prevPos ? (prevPos.y - prop.y) : cdy;
+  const pCdx = prevPos ? (prevPos.x - boxX) : cdx;
+  const pCdy = prevPos ? (prevPos.y - boxY) : cdy;
   const stepDx = prevPos ? (veh.x - prevPos.x) : 0;
   const stepDy = prevPos ? (veh.y - prevPos.y) : 0;
-  const relVx = (veh.vx || 0) - ((prop as any).breakVX || 0);
-  const relVy = (veh.vy || 0) - ((prop as any).breakVY || 0);
+  const relVx = (veh.vx || 0) - propBreakVX;
+  const relVy = (veh.vy || 0) - propBreakVY;
   const speedSq = relVx * relVx + relVy * relVy;
 
   let minOverlap = Infinity;
@@ -3568,7 +3683,7 @@ export function checkPropVehicleCollision(
 
     const overlap = Math.min(maxA, maxB) - Math.max(minA, minB);
     if (overlap <= 0) {
-      return { collided: false, pushX: 0, pushY: 0, contactX: prop.x, contactY: prop.y, overlap: 0 };
+      return { collided: false, pushX: 0, pushY: 0, contactX: boxX, contactY: boxY, overlap: 0 };
     }
 
     let orientedX = axis.x;
@@ -3622,22 +3737,20 @@ export function checkPropVehicleCollision(
   const normalY = useImpactAxis ? impactAxisY : smallestAxisY;
   minOverlap = useImpactAxis ? impactOverlap : minOverlap;
 
-  // Compute accurate contact point from BOTH vehicle corners inside prop AND prop corners inside vehicle OBB,
-  // so small/narrow props hitting mid-door or mid-bumper never get snapped onto an uninvolved vehicle corner.
   let sumCx = 0;
   let sumCy = 0;
   let contactPts = 0;
   for (let i = 0; i < vehCorners.length; i++) {
     const vc = vehCorners[i];
-    const rx = vc.x - prop.x;
-    const ry = vc.y - prop.y;
+    const rx = vc.x - boxX;
+    const ry = vc.y - boxY;
     const lx = rx * cosP + ry * sinP;
     const ly = -rx * sinP + ry * cosP;
     if (Math.abs(lx) <= halfHW + 1.5 && Math.abs(ly) <= halfHH + 1.5) {
       const clampedLx = Math.max(-halfHW, Math.min(halfHW, lx));
       const clampedLy = Math.max(-halfHH, Math.min(halfHH, ly));
-      sumCx += prop.x + cosP * clampedLx - sinP * clampedLy;
-      sumCy += prop.y + sinP * clampedLx + cosP * clampedLy;
+      sumCx += boxX + cosP * clampedLx - sinP * clampedLy;
+      sumCy += boxY + sinP * clampedLx + cosP * clampedLy;
       contactPts++;
     }
   }
@@ -3664,16 +3777,20 @@ export function checkPropVehicleCollision(
       const proj = vc.x * normalX + vc.y * normalY;
       if (proj < bestProj) {
         bestProj = proj;
-        const rx = vc.x - prop.x;
-        const ry = vc.y - prop.y;
+        const rx = vc.x - boxX;
+        const ry = vc.y - boxY;
         const lx = Math.max(-halfHW, Math.min(halfHW, rx * cosP + ry * sinP));
         const ly = Math.max(-halfHH, Math.min(halfHH, -rx * sinP + ry * cosP));
-        sumCx = prop.x + cosP * lx - sinP * ly;
-        sumCy = prop.y + sinP * lx + cosP * ly;
+        sumCx = boxX + cosP * lx - sinP * ly;
+        sumCy = boxY + sinP * lx + cosP * ly;
       }
     }
     contactPts = 1;
   }
+
+  const shadowHalf =
+    Math.abs(halfHW * (normalX * cosP + normalY * sinP)) +
+    Math.abs(halfHH * (-normalX * sinP + normalY * cosP));
 
   return {
     collided: true,
@@ -3681,7 +3798,154 @@ export function checkPropVehicleCollision(
     pushY: normalY * minOverlap,
     contactX: sumCx / contactPts,
     contactY: sumCy / contactPts,
-    overlap: minOverlap
+    overlap: minOverlap,
+    contactWidthPx: Math.max(1, shadowHalf * 2)
+  };
+}
+
+export function checkPropVehicleCollision(
+  prop: StreetProp,
+  veh: Vehicle
+): { collided: boolean; pushX: number; pushY: number; contactX: number; contactY: number; overlap: number; contactWidthPx?: number } {
+  const hitbox = getPropHitbox(prop);
+  if (hitbox.shape === 'none') {
+    return { collided: false, pushX: 0, pushY: 0, contactX: prop.x, contactY: prop.y, overlap: 0 };
+  }
+
+  if (hitbox.shape === 'circle') {
+    const res = checkPedestrianVehicleCollision(prop.x, prop.y, hitbox.radius!, veh);
+    if (res.collided) {
+      const pushX = prop.x - res.x;
+      const pushY = prop.y - res.y;
+      const overlap = Math.hypot(pushX, pushY);
+      const radius = hitbox.radius!;
+      const pLen = overlap > 1e-4 ? overlap : 1;
+      const pnx = pushX / pLen;
+      const pny = pushY / pLen;
+      return {
+        collided: true,
+        pushX,
+        pushY,
+        contactX: prop.x + pnx * radius,
+        contactY: prop.y + pny * radius,
+        overlap
+      };
+    }
+    return { collided: false, pushX: 0, pushY: 0, contactX: prop.x, contactY: prop.y, overlap: 0 };
+  }
+
+  const halfHW = hitbox.halfWidth!;
+  const halfHH = hitbox.halfHeight!;
+  const pAngle = prop.angle || 0;
+  const propBreakVX = prop.breakVX || 0;
+  const propBreakVY = prop.breakVY || 0;
+
+  if (hitbox.subBoxes) {
+    if (hitbox.subBoxes.length === 0) {
+      return { collided: false, pushX: 0, pushY: 0, contactX: prop.x, contactY: prop.y, overlap: 0 };
+    }
+    const propRad = Math.hypot(halfHW, halfHH);
+    const vehRad = Math.hypot(veh.length / 2, veh.width / 2);
+    const cdx = veh.x - prop.x;
+    const cdy = veh.y - prop.y;
+    if (cdx * cdx + cdy * cdy > (propRad + vehRad) * (propRad + vehRad)) {
+      return { collided: false, pushX: 0, pushY: 0, contactX: prop.x, contactY: prop.y, overlap: 0 };
+    }
+
+    const cosP = Math.cos(pAngle);
+    const sinP = Math.sin(pAngle);
+    let best: { collided: boolean; pushX: number; pushY: number; contactX: number; contactY: number; overlap: number; contactWidthPx?: number } | null = null;
+    for (let i = 0; i < hitbox.subBoxes.length; i++) {
+      const sub = hitbox.subBoxes[i];
+      const subX = prop.x + cosP * sub.lx - sinP * sub.ly;
+      const subY = prop.y + sinP * sub.lx + cosP * sub.ly;
+      const hit = checkOrientedBoxVehicleCollision(
+        subX,
+        subY,
+        pAngle + (sub.angle || 0),
+        sub.halfWidth,
+        sub.halfHeight,
+        propBreakVX,
+        propBreakVY,
+        veh
+      );
+      if (hit.collided && (!best || hit.overlap > best.overlap)) {
+        best = hit;
+      }
+    }
+    return best ?? { collided: false, pushX: 0, pushY: 0, contactX: prop.x, contactY: prop.y, overlap: 0 };
+  }
+
+  return checkOrientedBoxVehicleCollision(prop.x, prop.y, pAngle, halfHW, halfHH, propBreakVX, propBreakVY, veh);
+}
+
+export function pushCircleOutOfPropBox(
+  cx: number,
+  cy: number,
+  radius: number,
+  boxX: number,
+  boxY: number,
+  boxAngle: number,
+  hw: number,
+  hh: number
+): { x: number; y: number; nx: number; ny: number } | null {
+  const dx = cx - boxX;
+  const dy = cy - boxY;
+  const cosP = Math.cos(boxAngle);
+  const sinP = Math.sin(boxAngle);
+  const localX = dx * cosP + dy * sinP;
+  const localY = -dx * sinP + dy * cosP;
+
+  if (Math.abs(localX) >= hw + radius || Math.abs(localY) >= hh + radius) {
+    return null;
+  }
+
+  const closestX = Math.max(-hw, Math.min(hw, localX));
+  const closestY = Math.max(-hh, Math.min(hh, localY));
+  const diffX = localX - closestX;
+  const diffY = localY - closestY;
+  const distSq = diffX * diffX + diffY * diffY;
+
+  if (distSq >= radius * radius) {
+    return null;
+  }
+
+  let lnx = 0;
+  let lny = 0;
+  let overlap = 0;
+  if (distSq > 1e-6) {
+    const dist = Math.sqrt(distSq);
+    lnx = diffX / dist;
+    lny = diffY / dist;
+    overlap = radius - dist;
+  } else {
+    const dLeft = localX + hw;
+    const dRight = hw - localX;
+    const dTop = localY + hh;
+    const dBottom = hh - localY;
+    const minEdge = Math.min(dLeft, dRight, dTop, dBottom);
+    if (minEdge === dLeft) {
+      lnx = -1;
+      overlap = dLeft + radius;
+    } else if (minEdge === dRight) {
+      lnx = 1;
+      overlap = dRight + radius;
+    } else if (minEdge === dTop) {
+      lny = -1;
+      overlap = dTop + radius;
+    } else {
+      lny = 1;
+      overlap = dBottom + radius;
+    }
+  }
+
+  const nx = lnx * cosP - lny * sinP;
+  const ny = lnx * sinP + lny * cosP;
+  return {
+    x: cx + nx * overlap,
+    y: cy + ny * overlap,
+    nx,
+    ny,
   };
 }
 
@@ -8188,14 +8452,14 @@ export function updatePlayerPedestrianPhysics(
     }
   }
 
-  // Collision with props (streetlamps, trash cans, benches, kiosks, etc.)
+  // Collision with props (streetlamps, trash cans, benches, kiosks, cemetery graves & fences, etc.)
   if (world) {
     const propsToCheck: StreetProp[] = propsGrid
       ? propsGrid.queryRadius(newX, newY, 85, _pedPropsScratch)
       : world.props;
     for (let pi = 0; pi < propsToCheck.length; pi++) {
       const prop = propsToCheck[pi];
-      if (!propsGrid && (Math.abs(newX - prop.x) > 85 || Math.abs(newY - prop.y) > 85)) continue;
+      if (!propsGrid && (Math.abs(newX - prop.x) > 120 || Math.abs(newY - prop.y) > 120)) continue;
       const hitbox = getPropHitbox(prop);
       if (hitbox.shape === 'none') continue;
       if (prop.isBroken && hitbox.isWalkableWhenBroken) continue;
@@ -8211,7 +8475,6 @@ export function updatePlayerPedestrianPhysics(
           const dist = Math.sqrt(distSq);
           const overlap = minDist - dist;
           if (prop.type === 'cone' && dist > 0.0001) {
-            // Lightweight rubber traffic cone can be nudged by a walking person
             const nx = dx / dist;
             const ny = dy / dist;
             prop.x -= nx * overlap * 0.65;
@@ -8226,49 +8489,50 @@ export function updatePlayerPedestrianPhysics(
           }
         }
       } else if (hitbox.shape === 'box') {
-        const dx = newX - prop.x;
-        const dy = newY - prop.y;
         const pAngle = prop.angle || 0;
         const cosP = Math.cos(pAngle);
         const sinP = Math.sin(pAngle);
 
-        // Pedestrian position in prop's local coordinates
-        const localX = dx * cosP + dy * sinP;
-        const localY = -dx * sinP + dy * cosP;
-
-        const hw = hitbox.halfWidth!;
-        const hh = hitbox.halfHeight!;
-
-        // Closest point on the prop box
-        const closestX = Math.max(-hw, Math.min(localX, hw));
-        const closestY = Math.max(-hh, Math.min(localY, hh));
-
-        const diffX = localX - closestX;
-        const diffY = localY - closestY;
-        const distSq = diffX * diffX + diffY * diffY;
-
-        if (distSq < pedRadius * pedRadius && distSq > 0.0001) {
-          const dist = Math.sqrt(distSq);
-          const overlap = pedRadius - dist;
-          const localPushX = (diffX / dist) * overlap;
-          const localPushY = (diffY / dist) * overlap;
-          newX += localPushX * cosP - localPushY * sinP;
-          newY += localPushX * sinP + localPushY * cosP;
-        } else if (distSq <= 0.0001) {
-          // Inside prop box: push out along closest edge
-          const dLeft = localX + hw;
-          const dRight = hw - localX;
-          const dTop = localY + hh;
-          const dBottom = hh - localY;
-          const minD = Math.min(dLeft, dRight, dTop, dBottom);
-          let localPushX = 0;
-          let localPushY = 0;
-          if (minD === dLeft) localPushX = -(dLeft + pedRadius);
-          else if (minD === dRight) localPushX = (dRight + pedRadius);
-          else if (minD === dTop) localPushY = -(dTop + pedRadius);
-          else localPushY = (dBottom + pedRadius);
-          newX += localPushX * cosP - localPushY * sinP;
-          newY += localPushX * sinP + localPushY * cosP;
+        if (hitbox.subBoxes) {
+          const maxR = Math.hypot(hitbox.halfWidth || 0, hitbox.halfHeight || 0) + pedRadius + 2;
+          const bdx = newX - prop.x;
+          const bdy = newY - prop.y;
+          if (bdx * bdx + bdy * bdy <= maxR * maxR) {
+            for (let si = 0; si < hitbox.subBoxes.length; si++) {
+              const sub = hitbox.subBoxes[si];
+              const subX = prop.x + cosP * sub.lx - sinP * sub.ly;
+              const subY = prop.y + sinP * sub.lx + cosP * sub.ly;
+              const res = pushCircleOutOfPropBox(
+                newX,
+                newY,
+                pedRadius,
+                subX,
+                subY,
+                pAngle + (sub.angle || 0),
+                sub.halfWidth,
+                sub.halfHeight
+              );
+              if (res) {
+                newX = res.x;
+                newY = res.y;
+              }
+            }
+          }
+        } else {
+          const res = pushCircleOutOfPropBox(
+            newX,
+            newY,
+            pedRadius,
+            prop.x,
+            prop.y,
+            pAngle,
+            hitbox.halfWidth!,
+            hitbox.halfHeight!
+          );
+          if (res) {
+            newX = res.x;
+            newY = res.y;
+          }
         }
       }
     }
@@ -17814,7 +18078,11 @@ export function stepWorldPropsAndGuardrails(
       continue;
     }
 
-    const vehiclesToCheck = vehGrid ? vehGrid.queryRadius(prop.x, prop.y, 110, scratchVehicleList) : sourceVehicles;
+    const vehQueryR =
+      hitbox.shape === 'box' && ((hitbox.halfWidth ?? 0) > 55 || (hitbox.halfHeight ?? 0) > 55)
+        ? Math.max(110, Math.hypot(hitbox.halfWidth ?? 0, hitbox.halfHeight ?? 0) + 55)
+        : 110;
+    const vehiclesToCheck = vehGrid ? vehGrid.queryRadius(prop.x, prop.y, vehQueryR, scratchVehicleList) : sourceVehicles;
 
     for (const veh of vehiclesToCheck) {
       const col = checkPropVehicleCollision(prop, veh);
@@ -17893,7 +18161,7 @@ export function stepWorldPropsAndGuardrails(
         if (poleNormalSpeed > 16 && options?.allowDamage !== false && !alreadyDamagedProp) {
           options?.propDamageDone?.add(propHitKey);
           const crumpleDuration = 0.10 + Math.min(0.08, impactSpeed / 800);
-          const cWidth = propContactWidthPx(hitbox, prop.angle || 0, normX, normY);
+          const cWidth = col.contactWidthPx ?? propContactWidthPx(hitbox, prop.angle || 0, normX, normY);
 
           veh.activeCrumple = {
             timer: crumpleDuration,
@@ -17947,7 +18215,7 @@ export function stepWorldPropsAndGuardrails(
           }
           if (poleNormalSpeed > 6.5 && options?.allowDamage !== false && !alreadyDamagedProp) {
             options?.propDamageDone?.add(propHitKey);
-            const cWidth = propContactWidthPx(hitbox, prop.angle || 0, normX, normY);
+            const cWidth = col.contactWidthPx ?? propContactWidthPx(hitbox, prop.angle || 0, normX, normY);
             accumulateVehicleCrush(veh, contactX, contactY, contactX, contactY, poleNormalSpeed * 0.65, 14000, hitbox.displayNameRu, world, player, cWidth, normX, normY);
           }
         }
@@ -17999,7 +18267,7 @@ export function stepWorldPropsAndGuardrails(
 
       const vehMass = Math.max(400, (veh.mass || CAR_CONFIGS[veh.type]?.mass || 1400) + (veh.massBonusKg || 0));
       const propMass = Math.max(5, hitbox.massKg);
-      const cWidth = propContactWidthPx(hitbox, prop.angle || 0, normX, normY);
+      const cWidth = col.contactWidthPx ?? propContactWidthPx(hitbox, prop.angle || 0, normX, normY);
 
       const propVX = prop.breakVX || 0;
       const propVY = prop.breakVY || 0;

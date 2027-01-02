@@ -22,6 +22,7 @@ import {
   getOutsideTemperature,
   getPropHitbox,
   getSurfaceTypeAt,
+  pushCircleOutOfPropBox,
 } from './physics';
 import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 import { getUniversalWaterDepthAt } from './riverSystem';
@@ -1085,47 +1086,55 @@ function resolvePedestrianCollisions(
         }
       }
     } else if (hitbox.shape === 'box') {
-      const dx = x - prop.x;
-      const dy = y - prop.y;
       const pAngle = prop.angle || 0;
-      const cosP = Math.cos(pAngle);
-      const sinP = Math.sin(pAngle);
-      const localX = dx * cosP + dy * sinP;
-      const localY = -dx * sinP + dy * cosP;
-      const hw = hitbox.halfWidth || 6;
-      const hh = hitbox.halfHeight || 6;
-      const closestX = clamp(localX, -hw, hw);
-      const closestY = clamp(localY, -hh, hh);
-      const diffX = localX - closestX;
-      const diffY = localY - closestY;
-      const d2 = diffX * diffX + diffY * diffY;
-      if (d2 < pedRadius * pedRadius) {
-        let lnx = 0;
-        let lny = 0;
-        let overlap = 0;
-        if (d2 > 0.0001) {
-          const dist = Math.sqrt(d2);
-          lnx = diffX / dist;
-          lny = diffY / dist;
-          overlap = pedRadius - dist;
-        } else {
-          const dLeft = localX + hw;
-          const dRight = hw - localX;
-          const dTop = localY + hh;
-          const dBottom = hh - localY;
-          const minEdge = Math.min(dLeft, dRight, dTop, dBottom);
-          if (minEdge === dLeft) { lnx = -1; overlap = dLeft + pedRadius; }
-          else if (minEdge === dRight) { lnx = 1; overlap = dRight + pedRadius; }
-          else if (minEdge === dTop) { lny = -1; overlap = dTop + pedRadius; }
-          else { lny = 1; overlap = dBottom + pedRadius; }
+      if (hitbox.subBoxes) {
+        const maxR = Math.hypot(hitbox.halfWidth || 0, hitbox.halfHeight || 0) + pedRadius + 2;
+        const bdx = x - prop.x;
+        const bdy = y - prop.y;
+        if (bdx * bdx + bdy * bdy <= maxR * maxR) {
+          const cosP = Math.cos(pAngle);
+          const sinP = Math.sin(pAngle);
+          for (let si = 0; si < hitbox.subBoxes.length; si++) {
+            const sub = hitbox.subBoxes[si];
+            const subX = prop.x + cosP * sub.lx - sinP * sub.ly;
+            const subY = prop.y + sinP * sub.lx + cosP * sub.ly;
+            const res = pushCircleOutOfPropBox(
+              x,
+              y,
+              pedRadius,
+              subX,
+              subY,
+              pAngle + (sub.angle || 0),
+              sub.halfWidth,
+              sub.halfHeight
+            );
+            if (res) {
+              x = res.x;
+              y = res.y;
+              blocked = true;
+              hitNormalX = res.nx;
+              hitNormalY = res.ny;
+            }
+          }
         }
-        const wnx = lnx * cosP - lny * sinP;
-        const wny = lnx * sinP + lny * cosP;
-        x += wnx * overlap;
-        y += wny * overlap;
-        blocked = true;
-        hitNormalX = wnx;
-        hitNormalY = wny;
+      } else {
+        const res = pushCircleOutOfPropBox(
+          x,
+          y,
+          pedRadius,
+          prop.x,
+          prop.y,
+          pAngle,
+          hitbox.halfWidth || 6,
+          hitbox.halfHeight || 6
+        );
+        if (res) {
+          x = res.x;
+          y = res.y;
+          blocked = true;
+          hitNormalX = res.nx;
+          hitNormalY = res.ny;
+        }
       }
     }
   }
