@@ -38,8 +38,10 @@ import {
   drawAmberBeacon,
   drawEceRedTriangle,
   drawSideMirrorArm,
+  drawArticulatedDoorLeaf,
   LiveOpticsState,
 } from './vehicleModelPrimitives';
+import { getTrailerDoorVisualPose, getTrailerInteriorLayout } from './busInteriorSystem';
 
 export const REDRAWN_HEAVY_EQUIPMENT_TYPES: ReadonlySet<string> = new Set([
   // Tractors (3)
@@ -1773,9 +1775,11 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
   // ==========================================================================
   if (type === 'trailer_flatbed_2axle') {
     const baseColor = car.color || '#3f6212';
-    const boxFront = halfL * 0.68;
-    const boxRear = -halfL * 0.94;
-    const boxW = halfW * 0.95;
+    const isCutaway = !!car.isPlayerInsideSaloon;
+    const pose = getTrailerDoorVisualPose(car, null, rX + halfL);
+    const boxFront = pose ? pose.boxFront : halfL * 0.68;
+    const boxRear = pose ? pose.boxRear : -halfL * 0.94;
+    const boxW = pose ? pose.boxW : halfW * 0.95;
 
     // 1. Articulated Front Turntable Dolly & Forged A-Frame Drawbar (rotates with trailerDollyAngle!)
     const dollyAngle = car.trailerDollyAngle || 0;
@@ -1797,26 +1801,76 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
       strokePoly(ctx, [[rx, -boxW + 1.2], [rx, boxW - 1.2]], 'rgba(15,23,42,0.34)', 0.5, deform);
     }
     drawDeformedDot(ctx, -halfL * 0.06, 0, 1.4, '#334155', deform, '#090d16', 0.35);
-
-    // Painted corrugated steel sideboards & stake posts + corner latch pins
-    for (const side of [-1, 1] as const) {
-      const y1 = side < 0 ? -boxW : boxW - 1.25;
-      const y2 = side < 0 ? -boxW + 1.25 : boxW;
-      drawRoundedBox(ctx, boxRear, y1, boxFront, y2, 0.2, shadePaint(baseColor, side < 0 ? 0.14 : -0.14), deform, '#090d16', 0.4);
-      for (let px = boxRear + 1.0; px <= boxFront - 0.5; px += 7.2) {
-        drawRoundedBox(ctx, px - 0.45, y1 - 0.15, px + 0.45, y2 + 0.15, 0.12, shadePaint(baseColor, -0.25), deform);
+    // 4 steel corner tie-down anchor D-rings
+    for (const dx of [boxRear + 2.4, boxFront - 2.4]) {
+      for (const dy of [-boxW + 1.85, boxW - 1.85]) {
+        drawDeformedDot(ctx, dx, dy, 0.42, '#94a3b8', deform, '#0f172a', 0.25);
       }
     }
-    // Front bulkhead & rear hinged tailgate board
-    drawRoundedBox(ctx, boxFront - 1.25, -boxW, boxFront, boxW, 0.2, shadePaint(baseColor, 0.08), deform, '#090d16', 0.45);
-    drawRoundedBox(ctx, boxRear, -boxW, boxRear + 1.25, boxW, 0.2, shadePaint(baseColor, -0.06), deform, '#090d16', 0.45);
 
-    // Rear ECE bumper + lamps (xFrac -0.47, yFrac ±0.37)
+    // Left fixed sideboard & front headboard bulkhead
+    drawRoundedBox(ctx, boxRear, -boxW, boxFront, -boxW + 1.25, 0.2, shadePaint(baseColor, 0.14), deform, '#090d16', 0.4);
+    for (let px = boxRear + 1.0; px <= boxFront - 0.5; px += 7.2) {
+      drawRoundedBox(ctx, px - 0.45, -boxW - 0.15, px + 0.45, -boxW + 1.4, 0.12, shadePaint(baseColor, -0.25), deform);
+    }
+    drawRoundedBox(ctx, boxFront - 1.25, -boxW, boxFront, boxW, 0.2, shadePaint(baseColor, 0.08), deform, '#090d16', 0.45);
+
+    // Right hinged drop sideboard (animates outward along +boxW via pose.sideProg)
+    const sideProg = pose ? pose.sideProg : 0;
+    const sbX1 = pose ? pose.sideBoardX1 : boxRear + 1.2;
+    const sbX2 = pose ? pose.sideBoardX2 : boxFront - 1.2;
+    if (sideProg <= 0.04) {
+      drawRoundedBox(ctx, boxRear, boxW - 1.25, boxFront, boxW, 0.2, shadePaint(baseColor, -0.14), deform, '#090d16', 0.4);
+      for (let px = boxRear + 1.0; px <= boxFront - 0.5; px += 7.2) {
+        drawRoundedBox(ctx, px - 0.45, boxW - 1.4, px + 0.45, boxW + 0.15, 0.12, shadePaint(baseColor, -0.25), deform);
+      }
+    } else if (pose) {
+      // Exposed steel rub-rail sill & drop hinge pins along right edge
+      drawRoundedBox(ctx, boxRear, boxW - 1.0, boxFront, boxW, 0.15, '#1e293b', deform);
+      // Cast shadow & folded-out horizontal sideboard panel
+      drawBoxShadow(ctx, sbX1, pose.sideBoardY1, sbX2, pose.sideBoardY2, 0.2, -0.45, 0.55, 0.34, deform);
+      drawRoundedBox(ctx, sbX1, pose.sideBoardY1, sbX2, pose.sideBoardY2, 0.2, shadePaint(baseColor, -0.06), deform, '#090d16', 0.5);
+      for (let rx = sbX1 + 2.5; rx <= sbX2 - 2.0; rx += 5.5) {
+        strokePoly(ctx, [[rx, pose.sideBoardY1 + 0.3], [rx, pose.sideBoardY2 - 0.3]], shadePaint(baseColor, -0.28), 0.55, deform);
+      }
+      for (let px = sbX1 + 1.2; px <= sbX2 - 1.2; px += 8.0) {
+        drawRoundedBox(ctx, px - 0.42, boxW - 0.4, px + 0.42, boxW + 0.45, 0.1, '#64748b', deform, '#090d16', 0.25);
+      }
+    }
+
+    // Rear ECE bumper + lamps (drawn cleanly under dropped tailgate!)
     drawTrailerRearEceBumper(ctx, rX, halfW, (halfW * 2) * 0.37, opt, deform, {
       bumperHalfW: boxW * 0.94,
       hasMudflaps: true,
       hasTriangles: true,
     });
+
+    // Rear hinged drop tailgate board (animates backward past rear bumper via pose.tailProg)
+    const tailProg = pose ? pose.tailProg : 0;
+    if (tailProg <= 0.04) {
+      drawRoundedBox(ctx, boxRear, -boxW, boxRear + 1.25, boxW, 0.2, shadePaint(baseColor, -0.06), deform, '#090d16', 0.45);
+      for (const side of [-1, 1] as const) {
+        drawDeformedDot(ctx, boxRear + 0.65, side * (boxW - 0.65), 0.42, '#cbd5e1', deform, '#090d16', 0.25);
+      }
+    } else if (pose) {
+      drawRoundedBox(ctx, boxRear - 0.2, -boxW + 0.6, boxRear + 0.8, boxW - 0.6, 0.15, '#1e293b', deform);
+      drawBoxShadow(ctx, pose.tailgateX1, -boxW + 0.3, pose.tailgateX2, boxW - 0.3, 0.2, -0.5, 0.5, 0.35, deform);
+      drawRoundedBox(ctx, pose.tailgateX1, -boxW + 0.2, pose.tailgateX2, boxW - 0.2, 0.2, shadePaint(baseColor, -0.10), deform, '#090d16', 0.52);
+      for (let ry = -boxW + 2.2; ry <= boxW - 2.2; ry += 3.2) {
+        strokePoly(ctx, [[pose.tailgateX1 + 0.4, ry], [pose.tailgateX2 - 0.3, ry]], shadePaint(baseColor, -0.32), 0.5, deform);
+      }
+      for (const hy of [-boxW * 0.68, 0, boxW * 0.68]) {
+        drawRoundedBox(ctx, boxRear - 0.35, hy - 0.5, boxRear + 0.55, hy + 0.5, 0.12, '#64748b', deform, '#090d16', 0.25);
+      }
+      for (const side of [-1, 1] as const) {
+        const yPin = side * (boxW - 0.65);
+        strokePoly(ctx, [[boxRear + 0.9, yPin], [pose.tailgateX1 + 0.6, yPin]], '#cbd5e1', 0.48, deform);
+      }
+    }
+
+    if (isCutaway) {
+      strokePoly(ctx, [[boxRear + 1.2, -boxW + 1.2], [boxFront - 1.2, -boxW + 1.2], [boxFront - 1.2, boxW - 1.2], [boxRear + 1.2, boxW - 1.2]], 'rgba(226,232,240,0.22)', 0.55, deform, true);
+    }
     return;
   }
 
@@ -1825,9 +1879,11 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
   // ==========================================================================
   if (type === 'trailer_semi') {
     const baseColor = car.color || '#334155';
-    const deckFront = halfL * 0.92;
-    const deckRear = -halfL * 0.95;
-    const deckW = halfW * 0.96;
+    const isCutaway = !!car.isPlayerInsideSaloon;
+    const pose = getTrailerDoorVisualPose(car, null, rX + halfL);
+    const deckFront = pose ? pose.boxFront : halfL * 0.92;
+    const deckRear = pose ? pose.boxRear : -halfL * 0.95;
+    const deckW = pose ? pose.boxW : halfW * 0.96;
 
     // Outer steel perimeter rub-rail chassis frame
     drawRoundedBox(ctx, deckRear, -deckW, halfL * 0.97, deckW, 0.65, shadePaint(baseColor, -0.18), deform, '#090d16', 0.85);
@@ -1847,6 +1903,29 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
       drawRoundedBox(ctx, sx - 0.6, deckW - 1.6, sx + 0.6, deckW - 0.3, 0.12, '#cbd5e1', deform, '#090d16', 0.22);
     }
 
+    // Segmented anodized-aluminum left sideboard (4 bays with vertical stanchion stakes)
+    drawRoundedBox(ctx, deckRear + 0.6, -deckW, deckFront - 0.3, -deckW + 1.05, 0.18, '#94a3b8', deform, '#0f172a', 0.4);
+    for (let bx = deckRear + 1.5; bx < deckFront - 1.0; bx += (deckFront - deckRear - 2.0) / 4) {
+      drawRoundedBox(ctx, bx - 0.5, -deckW - 0.15, bx + 0.5, -deckW + 1.2, 0.12, '#1e293b', deform);
+    }
+
+    // Articulated right anodized-aluminum drop sideboard (animates outward along +deckW via pose.sideProg)
+    const sideProg = pose ? pose.sideProg : 0;
+    if (sideProg <= 0.04) {
+      drawRoundedBox(ctx, deckRear + 0.6, deckW - 1.05, deckFront - 0.3, deckW, 0.18, '#94a3b8', deform, '#0f172a', 0.4);
+      for (let bx = deckRear + 1.5; bx < deckFront - 1.0; bx += (deckFront - deckRear - 2.0) / 4) {
+        drawRoundedBox(ctx, bx - 0.5, deckW - 1.2, bx + 0.5, deckW + 0.15, 0.12, '#1e293b', deform);
+      }
+    } else if (pose) {
+      drawRoundedBox(ctx, deckRear + 0.6, deckW - 0.9, deckFront - 0.3, deckW, 0.15, '#1e293b', deform);
+      drawBoxShadow(ctx, pose.sideBoardX1, pose.sideBoardY1, pose.sideBoardX2, pose.sideBoardY2, 0.2, -0.45, 0.55, 0.34, deform);
+      drawRoundedBox(ctx, pose.sideBoardX1, pose.sideBoardY1, pose.sideBoardX2, pose.sideBoardY2, 0.18, '#cbd5e1', deform, '#0f172a', 0.45);
+      for (let bx = pose.sideBoardX1 + 2.0; bx < pose.sideBoardX2 - 2.0; bx += (pose.sideBoardX2 - pose.sideBoardX1) / 4) {
+        drawRoundedBox(ctx, bx - 0.45, deckW - 0.35, bx + 0.45, deckW + 0.45, 0.1, '#475569', deform);
+        strokePoly(ctx, [[bx, pose.sideBoardY1 + 0.2], [bx, pose.sideBoardY2 - 0.2]], '#475569', 0.55, deform);
+      }
+    }
+
     // Tall reinforced corrugated steel front headboard bulkhead + gladhand air coils
     drawRoundedBox(ctx, deckFront, -deckW, halfL * 0.97, deckW, 0.5, createBodyMetallicGradient(ctx, deckW, baseColor), deform, '#090d16', 0.65);
     for (const gy of [-deckW * 0.58, -deckW * 0.22, deckW * 0.22, deckW * 0.58]) {
@@ -1861,6 +1940,33 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
       hasMudflaps: true,
       hasTriangles: true,
     });
+
+    // Articulated rear anodized-aluminum loading gate
+    const tailProg = pose ? pose.tailProg : 0;
+    if (tailProg <= 0.04) {
+      drawRoundedBox(ctx, deckRear, -deckW + 0.2, deckRear + 1.15, deckW - 0.2, 0.15, '#94a3b8', deform, '#0f172a', 0.42);
+      for (const side of [-1, 1] as const) {
+        drawDeformedDot(ctx, deckRear + 0.55, side * (deckW - 0.8), 0.4, '#1e293b', deform, '#cbd5e1', 0.2);
+      }
+    } else if (pose) {
+      drawRoundedBox(ctx, deckRear - 0.15, -deckW + 0.8, deckRear + 0.75, deckW - 0.8, 0.15, '#1e293b', deform);
+      drawBoxShadow(ctx, pose.tailgateX1, -deckW + 0.3, pose.tailgateX2, deckW - 0.3, 0.2, -0.5, 0.5, 0.35, deform);
+      drawRoundedBox(ctx, pose.tailgateX1, -deckW + 0.2, pose.tailgateX2, deckW - 0.2, 0.2, '#cbd5e1', deform, '#0f172a', 0.48);
+      for (let ry = -deckW + 2.4; ry <= deckW - 2.4; ry += 3.6) {
+        strokePoly(ctx, [[pose.tailgateX1 + 0.35, ry], [pose.tailgateX2 - 0.25, ry]], '#64748b', 0.5, deform);
+      }
+      for (const hy of [-deckW * 0.65, 0, deckW * 0.65]) {
+        drawRoundedBox(ctx, deckRear - 0.35, hy - 0.5, deckRear + 0.55, hy + 0.5, 0.12, '#475569', deform);
+      }
+      for (const side of [-1, 1] as const) {
+        const cy = side * (deckW - 0.7);
+        strokePoly(ctx, [[deckRear + 0.85, cy], [pose.tailgateX1 + 0.55, cy]], '#e2e8f0', 0.48, deform);
+      }
+    }
+
+    if (isCutaway) {
+      strokePoly(ctx, [[deckRear + 1.2, -deckW + 1.2], [deckFront - 0.6, -deckW + 1.2], [deckFront - 0.6, deckW - 1.2], [deckRear + 1.2, deckW - 1.2]], 'rgba(226,232,240,0.22)', 0.55, deform, true);
+    }
     return;
   }
 
@@ -1869,9 +1975,12 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
   // ==========================================================================
   if (type === 'trailer_semi_box') {
     const baseColor = car.color || '#f8fafc';
-    const boxFront = halfL * 0.91;
-    const boxRear = -halfL * 0.96;
-    const boxW = halfW * 0.96;
+    const isCutaway = !!car.isPlayerInsideSaloon;
+    const pose = getTrailerDoorVisualPose(car, null, rX + halfL);
+    const boxFront = pose ? pose.boxFront : halfL * 0.91;
+    const boxRear = pose ? pose.boxRear : -halfL * 0.96;
+    const boxW = pose ? pose.boxW : halfW * 0.96;
+    const showInterior = isCutaway || !!(pose && (pose.rearProg > 0.04 || pose.sideProg > 0.04));
 
     // 1. Nose-mounted Thermo-King refrigeration pod with recessed mesh & status LED
     drawBoxShadow(ctx, boxFront, -boxW * 0.58, halfL * 0.995, boxW * 0.58, 0.8, -0.6, 0.5, 0.24, deform);
@@ -1883,50 +1992,86 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
     // Green Thermo-King refrigeration active status LED
     drawDeformedDot(ctx, halfL * 0.96, -boxW * 0.46, 0.48, '#22c55e', deform, '#090d16', 0.2);
 
-    // 2. Insulated White Gelcoat Reefer Box Body + Brushed Aluminum Corner Extrusions
-    drawRoundedBox(
-      ctx,
-      boxRear,
-      -boxW,
-      boxFront,
-      boxW,
-      0.85,
-      createRoofGradient(ctx, boxW, baseColor),
-      deform,
-      '#1e293b',
-      0.8
-    );
-    // Brushed aluminum perimeter roof rails
-    for (const side of [-1, 1] as const) {
-      strokePoly(ctx, [[boxRear + 0.8, side * (boxW - 0.65)], [boxFront - 0.8, side * (boxW - 0.65)]], '#cbd5e1', 0.95, deform);
-    }
-    // Transverse insulated composite roof panel seams
-    for (let sx = boxRear + 12; sx < boxFront - 6; sx += 13.5) {
-      strokePoly(ctx, [[sx, -boxW + 1.0], [sx, boxW - 1.0]], 'rgba(15,23,42,0.18)', 0.45, deform);
-      strokePoly(ctx, [[sx + 0.45, -boxW + 1.0], [sx + 0.45, boxW - 1.0]], 'rgba(255,255,255,0.28)', 0.32, deform);
-    }
-    // Subtle clean transit / cold-chain roof chevron accent
-    fillPoly(
-      ctx,
-      [
-        [halfL * 0.64, -boxW * 0.72],
-        [halfL * 0.56, -boxW * 0.72],
-        [halfL * 0.64, 0],
-        [halfL * 0.56, boxW * 0.72],
-        [halfL * 0.64, boxW * 0.72],
-        [halfL * 0.72, 0],
-      ],
-      'rgba(2,132,199,0.24)',
-      deform
-    );
+    // 2. Insulated Reefer Interior Floor, Evaporator Unit & Cold-Chain Pallets (underneath exterior roof & cutaway!)
+    if (showInterior) {
+      drawRoundedBox(ctx, boxRear + 0.5, -boxW + 0.8, boxFront - 0.5, boxW - 0.8, 0.4, '#cbd5e1', deform, '#1e293b', 0.55);
+      // Brushed aluminum longitudinal T-duct refrigerated airflow floor channels
+      for (let ay = -boxW + 2.2; ay <= boxW - 2.2; ay += 2.1) {
+        strokePoly(ctx, [[boxRear + 1.4, ay], [boxFront - 1.2, ay]], '#94a3b8', 0.55, deform);
+        strokePoly(ctx, [[boxRear + 1.4, ay + 0.48], [boxFront - 1.2, ay + 0.48]], 'rgba(255,255,255,0.45)', 0.3, deform);
+      }
 
-    // Rear stainless barn-door header with 4 vertical cam-lock rod latches + outline markers
-    for (const ly of [-boxW * 0.60, -boxW * 0.22, boxW * 0.22, boxW * 0.60]) {
-      drawRoundedBox(ctx, boxRear - 0.35, ly - 0.38, boxRear + 0.95, ly + 0.38, 0.12, '#94a3b8', deform, '#0f172a', 0.25);
+      // Front interior Thermo-King evaporator unit (matches furnitureBoxes)
+      drawRoundedBox(ctx, boxFront - 5.2, -boxW * 0.45, boxFront - 0.8, boxW * 0.45, 0.35, '#e2e8f0', deform, '#334155', 0.45);
+      for (const ey of [-boxW * 0.26, 0, boxW * 0.26]) {
+        drawDeformedDot(ctx, boxFront - 3.0, ey, 1.15, '#1e293b', deform, '#64748b', 0.25);
+      }
+
+      // Cold-chain cargo pallets (matching busInteriorSystem furnitureBoxes coordinates)
+      const pallets: { x1: number; x2: number; y1: number; y2: number; boxCol: string; strapCol: string }[] = [
+        { x1: halfL * 0.36, x2: halfL * 0.72, y1: -boxW + 1.4, y2: -boxW + 6.8, boxCol: '#bfdbfe', strapCol: '#1d4ed8' },
+        { x1: -halfL * 0.34, x2: -halfL * 0.04, y1: -boxW + 1.4, y2: -boxW + 6.4, boxCol: '#e2e8f0', strapCol: '#0284c7' },
+        { x1: -halfL * 0.46, x2: -halfL * 0.22, y1: boxW - 6.0, y2: boxW - 1.4, boxCol: '#fed7aa', strapCol: '#ea580c' },
+      ];
+      for (const pal of pallets) {
+        drawRoundedBox(ctx, pal.x1, pal.y1, pal.x2, pal.y2, 0.35, '#a16207', deform, '#422006', 0.35);
+        drawRoundedBox(ctx, pal.x1 + 0.45, pal.y1 + 0.45, pal.x2 - 0.45, pal.y2 - 0.45, 0.3, pal.boxCol, deform, '#334155', 0.35);
+        strokePoly(ctx, [[pal.x1 + 0.4, (pal.y1 + pal.y2) * 0.5], [pal.x2 - 0.4, (pal.y1 + pal.y2) * 0.5]], pal.strapCol, 0.65, deform);
+      }
+
+      // Yellow safety doorway threshold sill plates & side fold-out boarding step
+      drawRoundedBox(ctx, boxRear + 0.4, -boxW + 1.3, boxRear + 1.9, boxW - 1.3, 0.15, '#eab308', deform, '#0f172a', 0.3);
+      if (pose && pose.hasSideDoor) {
+        drawRoundedBox(ctx, pose.sideGapX1 + 0.2, boxW - 1.5, pose.sideGapX2 - 0.2, boxW - 0.3, 0.15, '#eab308', deform, '#0f172a', 0.25);
+        if (pose.sideProg > 0.12) {
+          drawTreadplateSurface(ctx, pose.sideGapX1 + 0.4, boxW - 0.1, pose.sideGapX2 - 0.4, boxW + 1.65, '#475569', deform, 1.4);
+        }
+      }
     }
-    for (const side of [-1, 1] as const) {
-      drawDeformedDot(ctx, boxRear + 0.8, side * (boxW - 0.9), 0.52, opt.positionOn ? '#ef4444' : '#7f1d1d', deform);
-      drawDeformedDot(ctx, boxFront - 0.8, side * (boxW - 0.9), 0.52, opt.positionOn ? '#fef9c3' : '#94a3b8', deform);
+
+    // 3. Exterior Roof Gelcoat Shell (hidden when player walks inside cutaway!)
+    if (!isCutaway) {
+      drawRoundedBox(
+        ctx,
+        boxRear,
+        -boxW,
+        boxFront,
+        boxW,
+        0.85,
+        createRoofGradient(ctx, boxW, baseColor),
+        deform,
+        '#1e293b',
+        0.8
+      );
+      for (const side of [-1, 1] as const) {
+        strokePoly(ctx, [[boxRear + 0.8, side * (boxW - 0.65)], [boxFront - 0.8, side * (boxW - 0.65)]], '#cbd5e1', 0.95, deform);
+      }
+      for (let sx = boxRear + 12; sx < boxFront - 6; sx += 13.5) {
+        strokePoly(ctx, [[sx, -boxW + 1.0], [sx, boxW - 1.0]], 'rgba(15,23,42,0.18)', 0.45, deform);
+        strokePoly(ctx, [[sx + 0.45, -boxW + 1.0], [sx + 0.45, boxW - 1.0]], 'rgba(255,255,255,0.28)', 0.32, deform);
+      }
+      fillPoly(
+        ctx,
+        [
+          [halfL * 0.64, -boxW * 0.72],
+          [halfL * 0.56, -boxW * 0.72],
+          [halfL * 0.64, 0],
+          [halfL * 0.56, boxW * 0.72],
+          [halfL * 0.64, boxW * 0.72],
+          [halfL * 0.72, 0],
+        ],
+        'rgba(2,132,199,0.24)',
+        deform
+      );
+      if (pose && pose.rearProg <= 0.04) {
+        for (const ly of [-boxW * 0.60, -boxW * 0.22, boxW * 0.22, boxW * 0.60]) {
+          drawRoundedBox(ctx, boxRear - 0.35, ly - 0.38, boxRear + 0.95, ly + 0.38, 0.12, '#94a3b8', deform, '#0f172a', 0.25);
+        }
+      }
+      for (const side of [-1, 1] as const) {
+        drawDeformedDot(ctx, boxRear + 0.8, side * (boxW - 0.9), 0.52, opt.positionOn ? '#ef4444' : '#7f1d1d', deform);
+        drawDeformedDot(ctx, boxFront - 0.8, side * (boxW - 0.9), 0.52, opt.positionOn ? '#fef9c3' : '#94a3b8', deform);
+      }
     }
 
     drawSemiSideDetails(ctx, halfL, halfW, opt, !!car.towedById, deform, false);
@@ -1995,46 +2140,81 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
   // ==========================================================================
   if (type === 'trailer_semi_container') {
     const baseColor = car.color || '#1d4ed8';
-    const cFront = halfL * 0.94;
-    const cRear = -halfL * 0.95;
-    const cW = halfW * 0.94;
+    const isCutaway = !!car.isPlayerInsideSaloon;
+    const pose = getTrailerDoorVisualPose(car, null, rX + halfL);
+    const cFront = pose ? pose.boxFront : halfL * 0.94;
+    const cRear = pose ? pose.boxRear : -halfL * 0.95;
+    const cW = pose ? pose.boxW : halfW * 0.94;
+    const showInterior = isCutaway || !!(pose && pose.rearProg > 0.04);
 
     // Black skeletal container chassis visible at gooseneck front & rear bolster
     drawRoundedBox(ctx, rX + 0.5, -halfW * 0.92, halfL * 0.98, halfW * 0.92, 0.5, '#111827', deform, '#020617', 0.65);
 
-    // 40ft Corrugated Corten-Steel ISO Shipping Container
-    drawRoundedBox(ctx, cRear, -cW, cFront, cW, 0.45, createRoofGradient(ctx, cW, baseColor), deform, '#090d16', 0.85);
-    // Crisp transverse stamped roof corrugations along entire 40ft container roof
-    drawCorrugatedDeck(ctx, cRear + 2.4, -cW + 1.1, cFront - 2.4, cW - 1.1, 3.2, 'transverse', deform, 0.20, 0.30);
-
-    // Reinforced longitudinal top header rails
-    for (const side of [-1, 1] as const) {
-      strokePoly(ctx, [[cRear + 1.0, side * (cW - 0.75)], [cFront - 1.0, side * (cW - 0.75)]], shadePaint(baseColor, -0.25), 0.95, deform);
-    }
-
-    // 4 High-Visibility Gold/Yellow ISO Twist-Lock Corner Castings
-    for (const cx of [cFront - 1.4, cRear + 1.4]) {
-      for (const side of [-1, 1] as const) {
-        drawRoundedBox(
-          ctx,
-          cx - 1.25,
-          side < 0 ? -cW : cW - 2.1,
-          cx + 1.25,
-          side < 0 ? -cW + 2.1 : cW,
-          0.2,
-          '#facc15',
-          deform,
-          '#090d16',
-          0.35
-        );
-        drawDeformedDot(ctx, cx, side * (cW - 1.05), 0.42, '#090d16', deform);
+    // Interior weathered Apitong hardwood container deck, lashing D-rings, freight crates & 200L drums
+    if (showInterior) {
+      drawRoundedBox(ctx, cRear + 0.4, -cW + 0.6, cFront - 0.4, cW - 0.6, 0.35, '#5c4028', deform, '#090d16', 0.55);
+      drawWoodPlankDeck(ctx, cRear + 1.0, -cW + 0.9, cFront - 0.8, cW - 0.9, 2.2, '#785636', deform);
+      for (let rx = cRear + 8; rx < cFront - 6; rx += 14) {
+        for (const side of [-1, 1] as const) {
+          drawDeformedDot(ctx, rx, side * (cW - 1.6), 0.38, '#94a3b8', deform, '#0f172a', 0.2);
+        }
       }
+
+      // Strapped wooden export crates (matching busInteriorSystem furnitureBoxes)
+      const crates = [
+        { x1: halfL * 0.46, x2: halfL * 0.82, y1: -cW + 1.4, y2: -cW + 7.0 },
+        { x1: halfL * 0.48, x2: halfL * 0.80, y1: cW - 6.4, y2: cW - 1.4 },
+        { x1: -halfL * 0.16, x2: halfL * 0.14, y1: -cW + 1.4, y2: -cW + 6.0 },
+      ];
+      for (const cr of crates) {
+        drawRoundedBox(ctx, cr.x1, cr.y1, cr.x2, cr.y2, 0.3, '#b48a54', deform, '#422006', 0.45);
+        strokePoly(ctx, [[cr.x1 + 0.5, cr.y1 + 0.5], [cr.x2 - 0.5, cr.y2 - 0.5]], '#785024', 0.55, deform);
+        strokePoly(ctx, [[cr.x1 + 0.5, cr.y2 - 0.5], [cr.x2 - 0.5, cr.y1 + 0.5]], '#785024', 0.55, deform);
+      }
+
+      // Paired industrial blue steel 200L drums on skid pallet (rear right)
+      const drumBox = { x1: -halfL * 0.56, x2: -halfL * 0.34, y1: cW - 5.6, y2: cW - 1.4 };
+      drawRoundedBox(ctx, drumBox.x1, drumBox.y1, drumBox.x2, drumBox.y2, 0.25, '#855828', deform, '#3b240b', 0.35);
+      for (const dx of [drumBox.x1 + 3.2, drumBox.x2 - 3.2]) {
+        drawDeformedDot(ctx, dx, (drumBox.y1 + drumBox.y2) * 0.5, 1.55, '#1d4ed8', deform, '#090d16', 0.35);
+        drawDeformedDot(ctx, dx, (drumBox.y1 + drumBox.y2) * 0.5, 0.45, '#e2e8f0', deform);
+      }
+
+      // Rear corrugated steel sill plate
+      drawRoundedBox(ctx, cRear + 0.3, -cW + 1.0, cRear + 1.7, cW - 1.0, 0.15, '#cbd5e1', deform, '#0f172a', 0.3);
     }
 
-    // Subtle shipping line identification roof stripe & rear container lock bars
-    drawRoundedBox(ctx, halfL * 0.34, -cW * 0.52, halfL * 0.56, cW * 0.52, 0.25, 'rgba(255,255,255,0.14)', deform);
-    for (const ly of [-cW * 0.58, -cW * 0.22, cW * 0.22, cW * 0.58]) {
-      drawRoundedBox(ctx, cRear - 0.35, ly - 0.36, cRear + 0.85, ly + 0.36, 0.12, '#cbd5e1', deform, '#090d16', 0.25);
+    if (!isCutaway) {
+      // 40ft Corrugated Corten-Steel ISO Shipping Container Roof
+      drawRoundedBox(ctx, cRear, -cW, cFront, cW, 0.45, createRoofGradient(ctx, cW, baseColor), deform, '#090d16', 0.85);
+      drawCorrugatedDeck(ctx, cRear + 2.4, -cW + 1.1, cFront - 2.4, cW - 1.1, 3.2, 'transverse', deform, 0.20, 0.30);
+
+      for (const side of [-1, 1] as const) {
+        strokePoly(ctx, [[cRear + 1.0, side * (cW - 0.75)], [cFront - 1.0, side * (cW - 0.75)]], shadePaint(baseColor, -0.25), 0.95, deform);
+      }
+      for (const cx of [cFront - 1.4, cRear + 1.4]) {
+        for (const side of [-1, 1] as const) {
+          drawRoundedBox(
+            ctx,
+            cx - 1.25,
+            side < 0 ? -cW : cW - 2.1,
+            cx + 1.25,
+            side < 0 ? -cW + 2.1 : cW,
+            0.2,
+            '#facc15',
+            deform,
+            '#090d16',
+            0.35
+          );
+          drawDeformedDot(ctx, cx, side * (cW - 1.05), 0.42, '#090d16', deform);
+        }
+      }
+      drawRoundedBox(ctx, halfL * 0.34, -cW * 0.52, halfL * 0.56, cW * 0.52, 0.25, 'rgba(255,255,255,0.14)', deform);
+      if (pose && pose.rearProg <= 0.04) {
+        for (const ly of [-cW * 0.58, -cW * 0.22, cW * 0.22, cW * 0.58]) {
+          drawRoundedBox(ctx, cRear - 0.35, ly - 0.36, cRear + 0.85, ly + 0.36, 0.12, '#cbd5e1', deform, '#090d16', 0.25);
+        }
+      }
     }
 
     drawSemiSideDetails(ctx, halfL, halfW, opt, !!car.towedById, deform, false);
@@ -2051,21 +2231,21 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
   // ==========================================================================
   if (type === 'trailer_semi_lowboy') {
     const baseColor = car.color || '#ca8a04';
+    const isCutaway = !!car.isPlayerInsideSaloon;
+    const pose = getTrailerDoorVisualPose(car, null, rX + halfL);
     const neckFront = halfL * 0.96;
     const neckRear = halfL * 0.58;
     const wellFront = halfL * 0.48;
     const wellRear = -halfL * 0.42;
-    const bogieRear = -halfL * 0.86;
-    const deckW = halfW * 0.96;
+    const bogieRear = pose ? pose.boxRear : -halfL * 0.86;
+    const deckW = pose ? pose.boxW : halfW * 0.96;
 
     // 1. Main Ultra-Low Heavy Cargo Well (-0.42L .. +0.48L)
     drawRoundedBox(ctx, wellRear, -deckW, wellFront, deckW, 0.45, shadePaint(baseColor, -0.18), deform, '#090d16', 0.85);
-    // Outrigger oak timber plank runways left & right + central steel I-beam spine
     drawWoodPlankDeck(ctx, wellRear + 0.8, -deckW + 1.1, wellFront - 0.8, -halfW * 0.28, 2.2, '#7c5d3b', deform);
     drawWoodPlankDeck(ctx, wellRear + 0.8, halfW * 0.28, wellFront - 0.8, deckW - 1.1, 2.2, '#7c5d3b', deform);
     drawTreadplateSurface(ctx, wellRear, -halfW * 0.28, wellFront, halfW * 0.28, '#334155', deform, 2.6);
 
-    // Forged steel D-ring tie-down eyes along outer lowboy deck flange
     for (let dx = wellRear + 5.5; dx < wellFront - 3.5; dx += 8.8) {
       for (const side of [-1, 1] as const) {
         drawDeformedDot(ctx, dx, side * (deckW - 0.7), 0.62, '#0f172a', deform, '#cbd5e1', 0.28);
@@ -2091,12 +2271,10 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
     // 3. Raised Hydraulic Gooseneck Deck (+0.58L .. +0.96L) with Winch Drum & Cable Spool
     drawRoundedBox(ctx, neckRear, -deckW * 0.90, neckFront, deckW * 0.90, 0.65, createBodyMetallicGradient(ctx, deckW * 0.9, baseColor), deform, '#090d16', 0.75);
     drawTreadplateSurface(ctx, neckRear + 1.5, -deckW * 0.76, neckFront - 1.5, deckW * 0.76, '#334155', deform, 2.4);
-    // Heavy hydraulic recovery winch drum spooled with steel cable
     drawRoundedBox(ctx, neckRear + 3.2, -deckW * 0.42, neckRear + 7.2, deckW * 0.42, 0.35, '#1e293b', deform, '#090d16', 0.45);
     for (let wy = -deckW * 0.34; wy <= deckW * 0.34; wy += 0.85) {
       strokePoly(ctx, [[neckRear + 3.7, wy], [neckRear + 6.7, wy]], '#94a3b8', 0.38, deform);
     }
-    // Tool chest & spare hydraulic hose reel on gooseneck front
     drawRoundedBox(ctx, neckFront - 6.0, -deckW * 0.66, neckFront - 1.8, -deckW * 0.14, 0.3, '#1e293b', deform, '#475569', 0.35);
     drawRoundedBox(ctx, neckFront - 6.0, deckW * 0.14, neckFront - 1.8, deckW * 0.66, 0.3, '#1e293b', deform, '#475569', 0.35);
 
@@ -2104,17 +2282,6 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
     drawRoundedBox(ctx, bogieRear, -deckW, wellRear + 0.5, deckW, 0.5, createBodyMetallicGradient(ctx, deckW, baseColor), deform, '#090d16', 0.75);
     drawTreadplateSurface(ctx, bogieRear + 1.4, -deckW * 0.86, wellRear - 0.8, deckW * 0.86, '#334155', deform, 2.5);
 
-    // 5. Twin Hydraulic Folding Rear Loading Ramps (-0.99L .. -0.86L) with Hazard Chevrons!
-    for (const side of [-1, 1] as const) {
-      const ry1 = side < 0 ? -deckW * 0.92 : deckW * 0.12;
-      const ry2 = side < 0 ? -deckW * 0.12 : deckW * 0.92;
-      drawBoxShadow(ctx, rX, ry1, bogieRear + 0.6, ry2, 0.35, -0.5, 0.5, 0.25, deform);
-      drawHazardChevronStrip(ctx, rX, ry1, bogieRear + 0.6, ry2, deform, 2.2);
-      // Hydraulic ramp lift cylinder
-      drawHydraulicCylinder(ctx, bogieRear + 4.5, (ry1 + ry2) * 0.5, bogieRear - 0.6, (ry1 + ry2) * 0.5, 0.95, '#1e293b', deform);
-    }
-
-    // Rear wide-load flashing amber warning beacon & ECE lamps (xFrac -0.48, yFrac ±0.39)
     drawAmberBeacon(ctx, bogieRear + 2.2, 0, 1.35, opt.positionOn, deform, nowSec);
     drawSemiSideDetails(ctx, halfL, halfW, opt, !!car.towedById, deform, true);
     drawTrailerRearEceBumper(ctx, rX, halfW, (halfW * 2) * 0.39, opt, deform, {
@@ -2123,6 +2290,40 @@ export function renderHeavyEquipmentChassisLayer(vCtx: VehicleRenderContext): vo
       hasTriangles: true,
       hasLicensePlate: false,
     });
+
+    // 5. Twin Hydraulic Folding Rear Loading Ramps (smoothly lower rearward over rear bogie!)
+    const tailProg = pose ? pose.tailProg : 0;
+    const hingeX = pose ? pose.rampHingeX : bogieRear + 0.6;
+    const tipX = pose ? pose.rampTipX : rX;
+    for (const side of [-1, 1] as const) {
+      const ry1 = side < 0 ? -deckW * 0.92 : deckW * 0.12;
+      const ry2 = side < 0 ? -deckW * 0.12 : deckW * 0.92;
+      const rMidY = (ry1 + ry2) * 0.5;
+      if (tailProg <= 0.04) {
+        drawBoxShadow(ctx, rX, ry1, bogieRear + 0.6, ry2, 0.35, -0.5, 0.5, 0.25, deform);
+        drawHazardChevronStrip(ctx, rX, ry1, bogieRear + 0.6, ry2, deform, 2.2);
+        drawHydraulicCylinder(ctx, bogieRear + 4.5, rMidY, bogieRear - 0.6, rMidY, 0.95, '#1e293b', deform);
+      } else {
+        drawBoxShadow(ctx, tipX, ry1, hingeX, ry2, 0.35, -0.55, 0.55, 0.32, deform);
+        drawRoundedBox(ctx, tipX, ry1, hingeX, ry2, 0.3, shadePaint(baseColor, -0.10), deform, '#090d16', 0.55);
+        // Longitudinal skid tracks & welded crossbar traction cleats across lowered loading ramps
+        drawRoundedBox(ctx, tipX + 0.5, ry1 + 0.65, hingeX - 0.4, ry2 - 0.65, 0.2, '#1e293b', deform, '#475569', 0.3);
+        for (let cx = tipX + 1.1; cx < hingeX - 0.6; cx += 1.35) {
+          strokePoly(ctx, [[cx, ry1 + 0.7], [cx, ry2 - 0.7]], '#cbd5e1', 0.45, deform);
+        }
+        // Ground approach chevron lip
+        drawHazardChevronStrip(ctx, tipX, ry1, Math.min(hingeX - 0.8, tipX + 1.5), ry2, deform, 1.8);
+        // Forged ramp hinges & extending hydraulic cylinders
+        for (const hy of [ry1 + 1.1, ry2 - 1.1]) {
+          drawRoundedBox(ctx, hingeX - 0.45, hy - 0.45, hingeX + 0.55, hy + 0.45, 0.12, '#64748b', deform, '#090d16', 0.25);
+        }
+        drawHydraulicCylinder(ctx, bogieRear + 4.5, rMidY, hingeX - Math.min(2.6, Math.abs(hingeX - tipX) * 0.35), rMidY, 0.95, '#cbd5e1', deform);
+      }
+    }
+
+    if (isCutaway) {
+      strokePoly(ctx, [[bogieRear + 1.2, -deckW + 0.9], [neckFront - 0.9, -deckW * 0.88], [neckFront - 0.9, deckW * 0.88], [bogieRear + 1.2, deckW - 0.9]], 'rgba(250,204,21,0.22)', 0.55, deform, true);
+    }
   }
 }
 
@@ -2491,7 +2692,121 @@ export function renderHeavyEquipmentUpperLayer(vCtx: VehicleRenderContext): void
     return;
   }
 
-  // Other trailers (flatbed_2axle, semi, semi_box, semi_container, semi_lowboy) complete in chassis layer
+  // ==========================================================================
+  // I. SEMI-TRAILER REEFER BOX UPPER (Cutaway Walls, LED Strips, Barn & Side Doors)
+  // ==========================================================================
+  if (type === 'trailer_semi_box') {
+    const tr = getTrailerInteriorLayout(car);
+    const rX = -halfL + (vCtx.rc || 0);
+    const pose = getTrailerDoorVisualPose(car, tr, rX + halfL);
+    if (!pose) return;
+
+    const baseColor = car.color || '#f8fafc';
+    const isCutaway = !!car.isPlayerInsideSaloon;
+    const { boxRear, boxFront, boxW } = pose;
+
+    if (isCutaway) {
+      // Left full insulated wall, front bulkhead, and right wall gapped cleanly for side door
+      drawRoundedBox(ctx, boxRear, -boxW, boxFront, -boxW + 1.25, 0.2, shadePaint(baseColor, -0.05), deform, '#1e293b', 0.5);
+      drawRoundedBox(ctx, boxFront - 1.15, -boxW, boxFront, boxW, 0.2, shadePaint(baseColor, -0.04), deform, '#1e293b', 0.5);
+      drawRoundedBox(ctx, boxRear, boxW - 1.25, pose.sideGapX1, boxW, 0.2, shadePaint(baseColor, -0.08), deform, '#1e293b', 0.5);
+      drawRoundedBox(ctx, pose.sideGapX2, boxW - 1.25, boxFront, boxW, 0.2, shadePaint(baseColor, -0.08), deform, '#1e293b', 0.5);
+      // Stainless rear door frame posts
+      for (const side of [-1, 1] as const) {
+        drawRoundedBox(ctx, boxRear, side < 0 ? -boxW : boxW - 1.35, boxRear + 1.35, side < 0 ? -boxW + 1.35 : boxW, 0.15, '#cbd5e1', deform, '#0f172a', 0.35);
+      }
+      // Interior E-track anchor strips & warm/cool dome LED lightbar
+      for (const side of [-1, 1] as const) {
+        strokePoly(ctx, [[boxRear + 2.0, side * (boxW - 1.15)], [boxFront - 2.0, side * (boxW - 1.15)]], '#64748b', 0.45, deform);
+      }
+      const interiorLed = opt.positionOn || opt.ignitionOn || !!car.towedById || isCutaway;
+      for (const lx of [-halfL * 0.45, 0, halfL * 0.45]) {
+        drawRoundedBox(ctx, lx - 3.6, -0.6, lx + 3.6, 0.6, 0.2, interiorLed ? '#f0f9ff' : '#334155', deform, '#475569', 0.25);
+      }
+    }
+
+    // Articulated right side service door (always visible when open or cutaway)
+    if (pose.sideHingedLeaf && (isCutaway || pose.sideProg > 0.04)) {
+      drawArticulatedDoorLeaf(ctx, pose.sideHingedLeaf, deform, {
+        leafThick: 0.9,
+        fillColor: shadePaint(baseColor, -0.06),
+        borderColor: '#1e293b',
+        innerTrimColor: '#94a3b8',
+        showHinge: true,
+        showHandle: true,
+        handleColor: '#cbd5e1',
+      });
+    }
+
+    // Articulated twin rear insulated barn doors with stainless cam-lock rods
+    if (pose.rearLeaves && (isCutaway || pose.rearProg > 0.04)) {
+      for (const leaf of pose.rearLeaves) {
+        drawArticulatedDoorLeaf(ctx, leaf, deform, {
+          leafThick: 0.95,
+          fillColor: shadePaint(baseColor, -0.04),
+          borderColor: '#1e293b',
+          innerTrimColor: '#94a3b8',
+          showHinge: true,
+          showHandle: true,
+          handleColor: '#cbd5e1',
+        });
+      }
+    }
+    return;
+  }
+
+  // ==========================================================================
+  // J. SEMI-TRAILER 40ft ISO CONTAINER UPPER (Cutaway Steel Walls & Twin Barn Doors)
+  // ==========================================================================
+  if (type === 'trailer_semi_container') {
+    const tr = getTrailerInteriorLayout(car);
+    const rX = -halfL + (vCtx.rc || 0);
+    const pose = getTrailerDoorVisualPose(car, tr, rX + halfL);
+    if (!pose) return;
+
+    const baseColor = car.color || '#1d4ed8';
+    const isCutaway = !!car.isPlayerInsideSaloon;
+    const { boxRear, boxFront, boxW } = pose;
+
+    if (isCutaway) {
+      drawRoundedBox(ctx, boxRear, -boxW, boxFront, -boxW + 1.15, 0.15, shadePaint(baseColor, -0.08), deform, '#090d16', 0.5);
+      drawRoundedBox(ctx, boxRear, boxW - 1.15, boxFront, boxW, 0.15, shadePaint(baseColor, -0.14), deform, '#090d16', 0.5);
+      drawRoundedBox(ctx, boxFront - 1.15, -boxW, boxFront, boxW, 0.15, shadePaint(baseColor, -0.10), deform, '#090d16', 0.5);
+      for (const cx of [boxFront - 1.35, boxRear + 1.35]) {
+        for (const side of [-1, 1] as const) {
+          drawRoundedBox(
+            ctx,
+            cx - 1.15,
+            side < 0 ? -boxW : boxW - 1.9,
+            cx + 1.15,
+            side < 0 ? -boxW + 1.9 : boxW,
+            0.15,
+            '#facc15',
+            deform,
+            '#090d16',
+            0.3
+          );
+        }
+      }
+    }
+
+    if (pose.rearLeaves && (isCutaway || pose.rearProg > 0.04)) {
+      for (const leaf of pose.rearLeaves) {
+        drawArticulatedDoorLeaf(ctx, leaf, deform, {
+          leafThick: 0.95,
+          fillColor: shadePaint(baseColor, -0.06),
+          borderColor: '#090d16',
+          innerTrimColor: '#cbd5e1',
+          showHinge: true,
+          showHandle: true,
+          handleColor: '#facc15',
+        });
+      }
+    }
+    return;
+  }
+
+  // Remaining trailers (flatbed_2axle, semi, semi_lowboy) complete in chassis layer
 }
 
 /**

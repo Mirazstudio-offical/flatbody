@@ -8,6 +8,7 @@ import {
   resolveVehicleTruckFrameAndBody,
   isGazelleIntegralBody,
 } from './truckChassisVariants';
+import { getNewVehicleEntry } from './newVehicles/registryData';
 
 export interface BusSeat {
   id: string;
@@ -150,6 +151,111 @@ export interface TruckBodyInteriorLayout {
   maxX: number;
   minY: number;
   maxY: number;
+}
+
+export interface PickupBedInteriorLayout {
+  type: string;
+  isNewFictional: boolean;
+  halfL: number;
+  halfW: number;
+  bedFrontX: number;
+  bedRearX: number;
+  bedHalfW: number;
+  bedRailW: number;
+  rearAxleX: number;
+  dually: boolean;
+  hasToolbox: boolean;
+  toolboxX1: number;
+  toolboxX2: number;
+  hasTonneau: boolean;
+  hasRollbar: boolean;
+  bedLiner: 'ribbed' | 'wood' | 'tonneau';
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface PickupBedDoorVisualPose {
+  type: string;
+  halfL: number;
+  halfW: number;
+  bedFrontX: number;
+  bedRearX: number;
+  bedHalfW: number;
+  tailProg: number;
+  tailDropLen: number;
+  tailgateX1: number;
+  tailgateX2: number;
+  hasTonneau: boolean;
+  tonneauProg: number;
+  tonneauFrontX: number;
+  tonneauRearX: number;
+}
+
+export type WalkableTrailerKind =
+  | 'trailer_semi_box'
+  | 'trailer_semi_container'
+  | 'trailer_flatbed_2axle'
+  | 'trailer_semi'
+  | 'trailer_semi_lowboy';
+
+export interface TrailerInteriorLayout {
+  type: WalkableTrailerKind;
+  halfL: number;
+  halfW: number;
+  boxRear: number;
+  boxFront: number;
+  boxW: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  hasRearDoors: boolean;
+  hasSideDoor: boolean;
+  sideDoorX: number;
+  sideDoorHalf: number;
+  sideDoorWidth: number;
+  hasTailgate: boolean;
+  hasSideDropBoard: boolean;
+  sideBoardX1: number;
+  sideBoardX2: number;
+  hasRamps: boolean;
+}
+
+export interface TrailerDoorVisualPose {
+  type: WalkableTrailerKind;
+  halfL: number;
+  halfW: number;
+  boxRear: number;
+  boxFront: number;
+  boxW: number;
+  rearProg: number;
+  sideProg: number;
+  tailProg: number;
+  hasRearDoors: boolean;
+  rearHingeX: number;
+  rearSpanHW: number;
+  rearLeaves: [ArticulatedDoorLeafPose, ArticulatedDoorLeafPose] | null;
+  hasSideDoor: boolean;
+  sideGapX1: number;
+  sideGapX2: number;
+  sideHingedLeaf: ArticulatedDoorLeafPose | null;
+  hasTailgate: boolean;
+  tailDropLen: number;
+  tailgateX1: number;
+  tailgateX2: number;
+  hasSideDropBoard: boolean;
+  sideBoardX1: number;
+  sideBoardX2: number;
+  sideDropLen: number;
+  sideBoardY1: number;
+  sideBoardY2: number;
+  hasRamps: boolean;
+  rampStowedRearX: number;
+  rampHingeX: number;
+  rampTipX: number;
+  rampSpanLen: number;
 }
 
 /**
@@ -415,8 +521,9 @@ export function getVehicleDoorProgress(veh: {
   }
   if (doorKey === 'tailgate') {
     if (typeof veh.tailgateProgress === 'number' && Number.isFinite(veh.tailgateProgress)) return clamp01(veh.tailgateProgress);
+    if (veh.tailgateOpen !== undefined) return veh.tailgateOpen ? 1 : 0;
     if (typeof veh.rearDoorsProgress === 'number' && Number.isFinite(veh.rearDoorsProgress)) return clamp01(veh.rearDoorsProgress);
-    return veh.tailgateOpen || veh.rearDoorsOpen ? 1 : 0;
+    return veh.rearDoorsOpen ? 1 : 0;
   }
   if (doorKey === 'rear') {
     if (typeof veh.rearDoorsProgress === 'number' && Number.isFinite(veh.rearDoorsProgress)) return clamp01(veh.rearDoorsProgress);
@@ -438,7 +545,7 @@ export function isVehicleDoorOpen(veh: {
 }, doorKey: VehicleDoorKey): boolean {
   if (doorKey === 'front') return !!veh.frontDoorOpen;
   if (doorKey === 'middle') return !!veh.midDoorOpen;
-  if (doorKey === 'tailgate') return !!veh.tailgateOpen || !!veh.rearDoorsOpen;
+  if (doorKey === 'tailgate') return veh.tailgateOpen !== undefined ? !!veh.tailgateOpen : !!veh.rearDoorsOpen;
   if (doorKey === 'rear') return !!veh.rearDoorsOpen;
   if (doorKey === 'side') return !!veh.sideDoorOpen;
   return true;
@@ -453,9 +560,7 @@ export function setVehicleDoorOpen(veh: Vehicle, doorKey: VehicleDoorKey, open: 
     if (veh.midDoorProgress === undefined) veh.midDoorProgress = open ? 0 : 1;
   } else if (doorKey === 'tailgate') {
     veh.tailgateOpen = open;
-    veh.rearDoorsOpen = open;
     if (veh.tailgateProgress === undefined) veh.tailgateProgress = open ? 0 : 1;
-    if (veh.rearDoorsProgress === undefined) veh.rearDoorsProgress = open ? 0 : 1;
   } else if (doorKey === 'rear') {
     veh.rearDoorsOpen = open;
     if (veh.rearDoorsProgress === undefined) veh.rearDoorsProgress = open ? 0 : 1;
@@ -647,6 +752,395 @@ export function getTruckBodyInteriorLayout(veh?: {
   };
 }
 
+export function getPickupBedInteriorLayout(veh?: {
+  type?: string;
+  length?: number;
+  width?: number;
+} | null): PickupBedInteriorLayout | null {
+  if (!veh || !veh.type) return null;
+  const type = veh.type;
+  const cfg = CAR_CONFIGS[type];
+
+  if (type === 'pickup' || type === 'pickup_heavy') {
+    const isHeavy = type === 'pickup_heavy';
+    const halfL = (veh.length || cfg?.length || (isHeavy ? 52 : 47)) * 0.5;
+    const halfW = (veh.width || cfg?.width || (isHeavy ? 23.5 : 21.5)) * 0.5;
+    const rearGlassFrac = isHeavy ? -0.18 : -0.22;
+    const bedFrontX = halfL * (rearGlassFrac - 0.03);
+    const bedRearX = -halfL + 2.4;
+    const bedHalfW = halfW * 0.78;
+    const bedRailW = halfW * 0.88;
+    const toolboxX1 = bedFrontX - 4.2;
+    const toolboxX2 = bedFrontX - 0.4;
+    return {
+      type,
+      isNewFictional: false,
+      halfL,
+      halfW,
+      bedFrontX,
+      bedRearX,
+      bedHalfW,
+      bedRailW,
+      rearAxleX: -halfL * 0.62,
+      dually: isHeavy,
+      hasToolbox: isHeavy,
+      toolboxX1,
+      toolboxX2,
+      hasTonneau: false,
+      hasRollbar: false,
+      bedLiner: 'ribbed',
+      minX: bedRearX + 0.55,
+      maxX: isHeavy ? toolboxX1 - 0.35 : bedFrontX - 0.45,
+      minY: -bedHalfW + 0.45,
+      maxY: bedHalfW - 0.45,
+    };
+  }
+
+  const entry = getNewVehicleEntry(type);
+  const p = entry?.passenger;
+  if (entry && p && p.bodyClass === 'pickup') {
+    const halfL = (veh.length || entry.meta.length || 48) * 0.5;
+    const halfW = (veh.width || entry.meta.width || 21) * 0.5;
+    const bedFrontX = halfL * p.rearGlassFrac - 1.0;
+    const bedRearX = -halfL + 1.65;
+    const bedHalfW = halfW * 0.78;
+    const bedRailW = halfW * 0.90;
+    const dually = !!p.dually;
+    const hasToolbox = dually;
+    const toolboxX1 = bedFrontX - 4.4;
+    const toolboxX2 = bedFrontX - 0.4;
+    const bedLiner = p.bedLiner || 'ribbed';
+    return {
+      type,
+      isNewFictional: true,
+      halfL,
+      halfW,
+      bedFrontX,
+      bedRearX,
+      bedHalfW,
+      bedRailW,
+      rearAxleX: -halfL * 0.58,
+      dually,
+      hasToolbox,
+      toolboxX1,
+      toolboxX2,
+      hasTonneau: bedLiner === 'tonneau',
+      hasRollbar: !!p.rollbar,
+      bedLiner,
+      minX: bedRearX + 0.55,
+      maxX: hasToolbox ? toolboxX1 - 0.35 : bedFrontX - 0.45,
+      minY: -bedHalfW + 0.45,
+      maxY: bedHalfW - 0.45,
+    };
+  }
+
+  return null;
+}
+
+export function getPickupBedDoorVisualPose(
+  veh: {
+    type?: string;
+    length?: number;
+    width?: number;
+    rearDoorsOpen?: boolean;
+    rearDoorsProgress?: number;
+    tailgateOpen?: boolean;
+    tailgateProgress?: number;
+  },
+  layoutOverride?: PickupBedInteriorLayout | null,
+  rearCrushOffset: number = 0
+): PickupBedDoorVisualPose | null {
+  const pb = layoutOverride ?? getPickupBedInteriorLayout(veh);
+  if (!pb) return null;
+
+  const bedFrontX = pb.bedFrontX;
+  const bedRearX = pb.bedRearX + rearCrushOffset;
+  const bedLen = Math.max(6, bedFrontX - bedRearX);
+  const tailProg = getVehicleDoorProgress(veh, 'tailgate');
+  const tailDropT = smoothstep01(tailProg);
+  const tailDropLen = 3.25 * tailDropT;
+  const tailgateX1 = tailProg > 0.04 ? bedRearX - tailDropLen : bedRearX - 0.8;
+  const tailgateX2 = tailProg > 0.04 ? bedRearX + 0.3 : bedRearX + 0.45;
+
+  const tonneauProg = pb.hasTonneau ? getVehicleDoorProgress(veh, 'rear') : 0;
+  const tonneauT = smoothstep01(tonneauProg);
+  const tonneauFrontLimit = pb.hasToolbox ? pb.toolboxX1 - 0.1 : bedFrontX - 0.15;
+  const coverLen = Math.max(4.5, tonneauFrontLimit - bedRearX);
+  const tonneauFrontX = tonneauFrontLimit;
+  const stowedRearX = tonneauFrontLimit - Math.min(coverLen * 0.34, Math.max(2.6, coverLen * 0.30));
+  const tonneauRearX = bedRearX + 0.15 + (stowedRearX - (bedRearX + 0.15)) * tonneauT;
+
+  return {
+    type: pb.type,
+    halfL: pb.halfL,
+    halfW: pb.halfW,
+    bedFrontX,
+    bedRearX,
+    bedHalfW: pb.bedHalfW,
+    tailProg,
+    tailDropLen,
+    tailgateX1,
+    tailgateX2,
+    hasTonneau: pb.hasTonneau,
+    tonneauProg,
+    tonneauFrontX,
+    tonneauRearX,
+  };
+}
+
+export function getTrailerInteriorLayout(veh?: {
+  type?: string;
+  length?: number;
+  width?: number;
+} | null): TrailerInteriorLayout | null {
+  const type = veh?.type;
+  if (
+    type !== 'trailer_semi_box' &&
+    type !== 'trailer_semi_container' &&
+    type !== 'trailer_flatbed_2axle' &&
+    type !== 'trailer_semi' &&
+    type !== 'trailer_semi_lowboy'
+  ) {
+    return null;
+  }
+
+  const cfg = CAR_CONFIGS[type];
+  const halfL = (veh?.length || cfg?.length || 120) * 0.5;
+  const halfW = (veh?.width || cfg?.width || 26) * 0.5;
+
+  if (type === 'trailer_semi_box') {
+    const boxFront = halfL * 0.91;
+    const boxRear = -halfL * 0.96;
+    const boxW = halfW * 0.96;
+    const sideDoorHalf = 3.4;
+    return {
+      type,
+      halfL,
+      halfW,
+      boxRear,
+      boxFront,
+      boxW,
+      minX: boxRear + 1.4,
+      maxX: boxFront - 1.3,
+      minY: -boxW + 1.35,
+      maxY: boxW - 1.35,
+      hasRearDoors: true,
+      hasSideDoor: true,
+      sideDoorX: halfL * 0.28,
+      sideDoorHalf,
+      sideDoorWidth: sideDoorHalf * 2,
+      hasTailgate: false,
+      hasSideDropBoard: false,
+      sideBoardX1: 0,
+      sideBoardX2: 0,
+      hasRamps: false,
+    };
+  }
+
+  if (type === 'trailer_semi_container') {
+    const boxFront = halfL * 0.94;
+    const boxRear = -halfL * 0.95;
+    const boxW = halfW * 0.94;
+    return {
+      type,
+      halfL,
+      halfW,
+      boxRear,
+      boxFront,
+      boxW,
+      minX: boxRear + 1.4,
+      maxX: boxFront - 1.2,
+      minY: -boxW + 1.25,
+      maxY: boxW - 1.25,
+      hasRearDoors: true,
+      hasSideDoor: false,
+      sideDoorX: 0,
+      sideDoorHalf: 0,
+      sideDoorWidth: 0,
+      hasTailgate: false,
+      hasSideDropBoard: false,
+      sideBoardX1: 0,
+      sideBoardX2: 0,
+      hasRamps: false,
+    };
+  }
+
+  if (type === 'trailer_flatbed_2axle') {
+    const boxFront = halfL * 0.68;
+    const boxRear = -halfL * 0.94;
+    const boxW = halfW * 0.95;
+    return {
+      type,
+      halfL,
+      halfW,
+      boxRear,
+      boxFront,
+      boxW,
+      minX: boxRear + 1.35,
+      maxX: boxFront - 1.35,
+      minY: -boxW + 1.3,
+      maxY: boxW - 1.3,
+      hasRearDoors: false,
+      hasSideDoor: false,
+      sideDoorX: (boxRear + boxFront) * 0.5,
+      sideDoorHalf: (boxFront - boxRear - 3.0) * 0.5,
+      sideDoorWidth: boxFront - boxRear - 3.0,
+      hasTailgate: true,
+      hasSideDropBoard: true,
+      sideBoardX1: boxRear + 1.4,
+      sideBoardX2: boxFront - 1.4,
+      hasRamps: false,
+    };
+  }
+
+  if (type === 'trailer_semi') {
+    const boxFront = halfL * 0.92;
+    const boxRear = -halfL * 0.95;
+    const boxW = halfW * 0.96;
+    const sbX1 = boxRear + 2.0;
+    const sbX2 = halfL * 0.14;
+    return {
+      type,
+      halfL,
+      halfW,
+      boxRear,
+      boxFront,
+      boxW,
+      minX: boxRear + 1.4,
+      maxX: boxFront - 0.6,
+      minY: -boxW + 1.25,
+      maxY: boxW - 1.25,
+      hasRearDoors: false,
+      hasSideDoor: false,
+      sideDoorX: (sbX1 + sbX2) * 0.5,
+      sideDoorHalf: (sbX2 - sbX1) * 0.5,
+      sideDoorWidth: sbX2 - sbX1,
+      hasTailgate: true,
+      hasSideDropBoard: true,
+      sideBoardX1: sbX1,
+      sideBoardX2: sbX2,
+      hasRamps: false,
+    };
+  }
+
+  // trailer_semi_lowboy
+  const boxFront = halfL * 0.96;
+  const boxRear = -halfL * 0.86;
+  const boxW = halfW * 0.96;
+  return {
+    type,
+    halfL,
+    halfW,
+    boxRear,
+    boxFront,
+    boxW,
+    minX: boxRear + 1.1,
+    maxX: boxFront - 1.4,
+    minY: -boxW + 1.0,
+    maxY: boxW - 1.0,
+    hasRearDoors: false,
+    hasSideDoor: false,
+    sideDoorX: 0,
+    sideDoorHalf: 0,
+    sideDoorWidth: 0,
+    hasTailgate: false,
+    hasSideDropBoard: false,
+    sideBoardX1: 0,
+    sideBoardX2: 0,
+    hasRamps: true,
+  };
+}
+
+export function getTrailerDoorVisualPose(
+  veh: {
+    type?: string;
+    length?: number;
+    width?: number;
+    sideDoorOpen?: boolean;
+    sideDoorProgress?: number;
+    rearDoorsOpen?: boolean;
+    rearDoorsProgress?: number;
+    tailgateOpen?: boolean;
+    tailgateProgress?: number;
+  },
+  layoutOverride?: TrailerInteriorLayout | null,
+  rearCrushOffset: number = 0
+): TrailerDoorVisualPose | null {
+  const tr = layoutOverride ?? getTrailerInteriorLayout(veh);
+  if (!tr) return null;
+
+  const boxRear = tr.boxRear + rearCrushOffset;
+  const boxFront = tr.boxFront;
+  const boxW = tr.boxW;
+  const rearProg = tr.hasRearDoors ? getVehicleDoorProgress(veh, 'rear') : 0;
+  const sideProg = tr.hasSideDoor || tr.hasSideDropBoard ? getVehicleDoorProgress(veh, 'side') : 0;
+  const tailProg = tr.hasTailgate || tr.hasRamps ? getVehicleDoorProgress(veh, 'tailgate') : 0;
+
+  const rearHingeX = boxRear + 0.35;
+  const rearSpanHW = boxW - 0.72;
+  const leafLen = rearSpanHW - 0.26;
+  const rearLeaves = tr.hasRearDoors
+    ? buildTwinRearBarnLeaves(rearHingeX, rearSpanHW, leafLen, rearProg, 2.36)
+    : null;
+
+  const sideGapX1 = tr.sideDoorX - tr.sideDoorHalf;
+  const sideGapX2 = tr.sideDoorX + tr.sideDoorHalf;
+  const sideHingedLeaf = tr.hasSideDoor
+    ? buildRightSideHingedLeaf(sideGapX2, boxW - 0.15, Math.max(4.5, tr.sideDoorWidth - 0.25), sideProg, 1.65)
+    : null;
+
+  const tailT = smoothstep01(tailProg);
+  const tailDropLen = tr.hasTailgate ? 3.8 * tailT : 0;
+  const tailgateX1 = tr.hasTailgate ? (tailProg > 0.04 ? boxRear - tailDropLen : boxRear) : boxRear;
+  const tailgateX2 = tr.hasTailgate ? (tailProg > 0.04 ? boxRear + 0.35 : boxRear + 1.35) : boxRear;
+
+  const sideT = smoothstep01(sideProg);
+  const sideDropLen = tr.hasSideDropBoard ? 3.35 * sideT : 0;
+  const sideBoardY1 = tr.hasSideDropBoard ? (sideProg > 0.04 ? boxW - 0.2 : boxW - 1.25) : boxW;
+  const sideBoardY2 = tr.hasSideDropBoard ? (sideProg > 0.04 ? boxW + sideDropLen : boxW) : boxW;
+
+  const rampT = smoothstep01(tailProg);
+  const rampHingeX = boxRear + 0.6;
+  const rampStowedRearX = -tr.halfL + rearCrushOffset;
+  const rampSpanLen = tr.hasRamps ? 8.6 * rampT : 0;
+  const rampTipX = tr.hasRamps ? (tailProg > 0.04 ? rampHingeX - rampSpanLen : rampStowedRearX) : boxRear;
+
+  return {
+    type: tr.type,
+    halfL: tr.halfL,
+    halfW: tr.halfW,
+    boxRear,
+    boxFront,
+    boxW,
+    rearProg,
+    sideProg,
+    tailProg,
+    hasRearDoors: tr.hasRearDoors,
+    rearHingeX,
+    rearSpanHW,
+    rearLeaves,
+    hasSideDoor: tr.hasSideDoor,
+    sideGapX1,
+    sideGapX2,
+    sideHingedLeaf,
+    hasTailgate: tr.hasTailgate,
+    tailDropLen,
+    tailgateX1,
+    tailgateX2,
+    hasSideDropBoard: tr.hasSideDropBoard,
+    sideBoardX1: tr.sideBoardX1,
+    sideBoardX2: tr.sideBoardX2,
+    sideDropLen,
+    sideBoardY1,
+    sideBoardY2,
+    hasRamps: tr.hasRamps,
+    rampStowedRearX,
+    rampHingeX,
+    rampTipX,
+    rampSpanLen,
+  };
+}
+
 export function isVehicleWalkable(veh?: {
   type?: string;
   frameId?: string;
@@ -657,7 +1151,9 @@ export function isVehicleWalkable(veh?: {
   if (veh.type === 'bus' || veh.type === 'bus_minibus') return true;
   if (isGazelleIntegralBody(veh)) return true;
   if (veh.type === 'van' || veh.type === 'van_cargo_old' || veh.type === 'delivery_truck' || veh.type === 'van_camper') return true;
-  return getTruckBodyInteriorLayout(veh) !== null;
+  if (getTruckBodyInteriorLayout(veh) !== null) return true;
+  if (getPickupBedInteriorLayout(veh) !== null) return true;
+  return getTrailerInteriorLayout(veh) !== null;
 }
 
 export interface GazelleRearDoorLeafPose {
@@ -1402,6 +1898,8 @@ export function getBusSeatPositions(busTypeOrVehicle: string | Vehicle): BusSeat
     return seats;
   }
 
+  if (busType !== 'bus') return [];
+
   // PAZ-4234 City Bus (2+2 tubular passenger seating + rear 4-seat row)
   const cb = getCityBusInteriorLayout(veh);
   const seats: BusSeat[] = [
@@ -1722,6 +2220,158 @@ export function getBusDoors(busTypeOrVehicle: string | Vehicle, length: number =
       }
       return doors;
     }
+
+    // 3b. Pickup Trucks (все классические и новые пикапы: откидной задний борт и складная крышка кузова)
+    const pb = getPickupBedInteriorLayout(veh);
+    if (pb) {
+      const doors: BusDoor[] = [];
+      const rearDoorLX = pb.bedRearX;
+      const bedMaxX = pb.hasToolbox ? pb.toolboxX1 : pb.bedFrontX;
+      const bedMidLX = (pb.bedRearX + bedMaxX) * 0.5;
+
+      if (pb.hasTonneau) {
+        doors.push({
+          id: 'door_rear',
+          doorKey: 'rear',
+          nameRu: 'Складная крышка кузова (тонне)',
+          openTitle: 'Открыть крышку кузова',
+          closeTitle: 'Закрыть крышку кузова',
+          enterTitle: 'Залезть в кузов пикапа',
+          exitTitle: 'Вылезть из кузова',
+          requiresOpen: true,
+          localX: bedMidLX,
+          localY: 0,
+          vestibuleLocalX: Math.max(pb.minX + 1.0, Math.min(pb.maxX - 1.0, bedMidLX)),
+          vestibuleLocalY: 0,
+          exitLocalX: -halfL - 5.8,
+          exitLocalY: 0,
+          width: pb.bedHalfW * 1.85,
+        });
+      }
+
+      doors.push({
+        id: 'door_tailgate',
+        doorKey: 'tailgate',
+        nameRu: 'Задний борт пикапа',
+        openTitle: 'Откинуть задний борт',
+        closeTitle: 'Поднять задний борт',
+        enterTitle: 'Залезть в кузов пикапа',
+        exitTitle: 'Вылезть из кузова',
+        requiresOpen: false,
+        localX: rearDoorLX,
+        localY: 0,
+        vestibuleLocalX: Math.max(pb.minX + 1.0, Math.min(pb.maxX - 1.0, pb.bedRearX + 3.2)),
+        vestibuleLocalY: 0,
+        exitLocalX: -halfL - 5.8,
+        exitLocalY: 0,
+        width: pb.bedHalfW * 1.85,
+      });
+
+      return doors;
+    }
+
+    // 3c. Cargo & Heavy Trailers (рефрижератор, контейнер, бортовые и низкорамный трал)
+    const tr = getTrailerInteriorLayout(veh);
+    if (tr) {
+      const doors: BusDoor[] = [];
+      if (tr.hasRearDoors) {
+        const isReefer = tr.type === 'trailer_semi_box';
+        doors.push({
+          id: 'door_rear',
+          doorKey: 'rear',
+          nameRu: isReefer ? 'Задние ворота рефрижератора' : 'Задние ворота контейнера',
+          openTitle: isReefer ? 'Открыть ворота рефрижератора' : 'Открыть двери контейнера',
+          closeTitle: isReefer ? 'Закрыть ворота рефрижератора' : 'Закрыть двери контейнера',
+          enterTitle: isReefer ? 'Войти в рефрижератор' : 'Войти в контейнер',
+          exitTitle: isReefer ? 'Выйти из рефрижератора' : 'Выйти из контейнера',
+          requiresOpen: true,
+          localX: tr.boxRear,
+          localY: 0,
+          vestibuleLocalX: tr.boxRear + 4.2,
+          vestibuleLocalY: 0,
+          exitLocalX: tr.boxRear - 8.2,
+          exitLocalY: 0,
+          width: tr.boxW * 1.85,
+        });
+      }
+      if (tr.hasSideDoor) {
+        doors.push({
+          id: 'door_side',
+          doorKey: 'side',
+          nameRu: 'Боковая дверь рефрижератора',
+          openTitle: 'Открыть боковую дверь',
+          closeTitle: 'Закрыть боковую дверь',
+          enterTitle: 'Войти в рефрижератор',
+          exitTitle: 'Выйти из рефрижератора',
+          requiresOpen: true,
+          localX: tr.sideDoorX,
+          localY: tr.boxW,
+          vestibuleLocalX: tr.sideDoorX,
+          vestibuleLocalY: Math.max(2.0, tr.boxW - 4.4),
+          exitLocalX: tr.sideDoorX,
+          exitLocalY: tr.boxW + 7.2,
+          width: tr.sideDoorWidth,
+        });
+      }
+      if (tr.hasTailgate) {
+        doors.push({
+          id: 'door_tailgate',
+          doorKey: 'tailgate',
+          nameRu: 'Задний борт прицепа',
+          openTitle: 'Откинуть задний борт',
+          closeTitle: 'Поднять задний борт',
+          enterTitle: 'Залезть на платформу прицепа',
+          exitTitle: 'Слезть с прицепа',
+          requiresOpen: false,
+          localX: tr.boxRear,
+          localY: 0,
+          vestibuleLocalX: tr.boxRear + 5.2,
+          vestibuleLocalY: 0,
+          exitLocalX: -halfL - 7.5,
+          exitLocalY: 0,
+          width: tr.boxW * 1.85,
+        });
+      }
+      if (tr.hasSideDropBoard) {
+        doors.push({
+          id: 'door_side',
+          doorKey: 'side',
+          nameRu: 'Боковой откидной борт прицепа',
+          openTitle: 'Откинуть боковой борт',
+          closeTitle: 'Поднять боковой борт',
+          enterTitle: 'Залезть на платформу прицепа',
+          exitTitle: 'Слезть с прицепа',
+          requiresOpen: false,
+          localX: tr.sideDoorX,
+          localY: tr.boxW,
+          vestibuleLocalX: tr.sideDoorX,
+          vestibuleLocalY: Math.max(2.0, tr.boxW - 4.4),
+          exitLocalX: tr.sideDoorX,
+          exitLocalY: tr.boxW + 7.2,
+          width: tr.sideDoorWidth,
+        });
+      }
+      if (tr.hasRamps) {
+        doors.push({
+          id: 'door_tailgate',
+          doorKey: 'tailgate',
+          nameRu: 'Гидравлические аппарели трала',
+          openTitle: 'Опустить аппарели трала',
+          closeTitle: 'Поднять аппарели трала',
+          enterTitle: 'Подняться на платформу трала',
+          exitTitle: 'Спуститься с трала',
+          requiresOpen: false,
+          localX: tr.boxRear,
+          localY: 0,
+          vestibuleLocalX: tr.boxRear + 5.8,
+          vestibuleLocalY: 0,
+          exitLocalX: -halfL - 10.6,
+          exitLocalY: 0,
+          width: tr.boxW * 1.85,
+        });
+      }
+      return doors;
+    }
   }
 
   // 4. Urban Minibus (РАФ-2203 / микроавтобус)
@@ -1818,9 +2468,11 @@ export function constrainPlayerToBusInterior(
   const isCityBus = bus.type === 'bus';
   const van = getVanInteriorLayout(bus);
   const tb = getTruckBodyInteriorLayout(bus);
+  const pb = getPickupBedInteriorLayout(bus);
+  const tr = getTrailerInteriorLayout(bus);
   const halfL = bus.length / 2;
   const halfW = bus.width / 2;
-  const playerRadius = gz ? 1.95 : (isMinibus ? 2.25 : (isCityBus ? 2.55 : 2.0));
+  const playerRadius = pb ? 1.55 : gz ? 1.95 : (isMinibus ? 2.25 : (isCityBus ? 2.55 : 2.0));
 
   const cb = isCityBus ? getCityBusInteriorLayout(bus) : null;
   const mb = isMinibus ? getMinibusInteriorLayout(bus) : null;
@@ -1870,6 +2522,16 @@ export function constrainPlayerToBusInterior(
     maxX = tb.maxX - playerRadius;
     minY = tb.minY + playerRadius;
     maxY = tb.maxY - playerRadius;
+  } else if (pb) {
+    minX = pb.minX + playerRadius;
+    maxX = Math.max(minX + 1.5, pb.maxX - playerRadius);
+    minY = pb.minY + playerRadius;
+    maxY = pb.maxY - playerRadius;
+  } else if (tr) {
+    minX = tr.minX + playerRadius;
+    maxX = tr.maxX - playerRadius;
+    minY = tr.minY + playerRadius;
+    maxY = tr.maxY - playerRadius;
   } else {
     minX = -halfL + 2.5 + playerRadius;
     maxX = halfL * 0.4 - playerRadius;
@@ -1946,6 +2608,34 @@ export function constrainPlayerToBusInterior(
           maxY: van.maxY - 0.4,
         });
       }
+    }
+  }
+  if (tr) {
+    if (tr.type === 'trailer_semi_box') {
+      // Front Thermo-King interior bulkhead evaporator unit & cold-chain stacked pallets
+      furnitureBoxes.push(
+        { minX: tr.boxFront - 5.2, maxX: tr.boxFront - 0.8, minY: -tr.boxW * 0.45, maxY: tr.boxW * 0.45 },
+        { minX: tr.halfL * 0.36, maxX: tr.halfL * 0.72, minY: -tr.boxW + 1.4, maxY: -tr.boxW + 6.8 },
+        { minX: -tr.halfL * 0.34, maxX: -tr.halfL * 0.04, minY: -tr.boxW + 1.4, maxY: -tr.boxW + 6.4 },
+        { minX: -tr.halfL * 0.46, maxX: -tr.halfL * 0.22, minY: tr.boxW - 6.0, maxY: tr.boxW - 1.4 }
+      );
+    } else if (tr.type === 'trailer_semi_container') {
+      // Strapped wooden freight crates & 200L drums leaving wide walking corridor
+      furnitureBoxes.push(
+        { minX: tr.halfL * 0.46, maxX: tr.halfL * 0.82, minY: -tr.boxW + 1.4, maxY: -tr.boxW + 7.0 },
+        { minX: tr.halfL * 0.48, maxX: tr.halfL * 0.80, minY: tr.boxW - 6.4, maxY: tr.boxW - 1.4 },
+        { minX: -tr.halfL * 0.16, maxX: tr.halfL * 0.14, minY: -tr.boxW + 1.4, maxY: -tr.boxW + 6.0 },
+        { minX: -tr.halfL * 0.56, maxX: -tr.halfL * 0.34, minY: tr.boxW - 5.6, maxY: tr.boxW - 1.4 }
+      );
+    } else if (tr.type === 'trailer_semi_lowboy') {
+      // Raised gooseneck winch drum & twin front toolboxes
+      const neckRear = tr.halfL * 0.58;
+      const neckFront = tr.halfL * 0.96;
+      furnitureBoxes.push(
+        { minX: neckRear + 3.0, maxX: neckRear + 7.4, minY: -tr.boxW * 0.42, maxY: tr.boxW * 0.42 },
+        { minX: neckFront - 6.2, maxX: neckFront - 1.6, minY: -tr.boxW * 0.68, maxY: -tr.boxW * 0.12 },
+        { minX: neckFront - 6.2, maxX: neckFront - 1.6, minY: tr.boxW * 0.12, maxY: tr.boxW * 0.68 }
+      );
     }
   }
 
