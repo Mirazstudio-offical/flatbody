@@ -59,6 +59,7 @@ import {
 import { getEngineBayLayout } from './engineBlueprint';
 import { getVehicleCabinDimensions } from './vehicleArchetypes';
 import { getVehicleHoodOpenProgress } from './engineBayVisuals';
+import { getFenceGateSpan, getGraveBlockBlueprint } from './cemeteryRenderer';
 
 export type InteractionType =
   | 'enter_vehicle'
@@ -3608,14 +3609,14 @@ export function findPointedInteraction(
       }
     }
 
-    // 2f. World Props (Dumpsters, Trash Cans, Gates, Wickets, Security Barriers)
+    // 2f. World Props (Dumpsters, Trash Cans, Gates, Wickets, Security Barriers, Cemetery Fences)
     if (world.props) {
       const propsToCheck = propsGrid
-        ? propsGrid.queryRadius(px, py, 110, _interactionPropsScratch)
+        ? propsGrid.queryRadius(px, py, 140, _interactionPropsScratch)
         : world.props;
       for (let pi = 0; pi < propsToCheck.length; pi++) {
         const prop = propsToCheck[pi];
-        if (!propsGrid && (Math.abs(prop.x - px) > 110 || Math.abs(prop.y - py) > 110)) continue;
+        if (!propsGrid && (Math.abs(prop.x - px) > 140 || Math.abs(prop.y - py) > 140)) continue;
 
         if (prop.type === 'dumpster') {
           tryAdd(
@@ -3688,6 +3689,69 @@ export function findPointedInteraction(
               4,
               2
             );
+          }
+        } else if (prop.type === 'grave_family_fence' && !prop.isBroken) {
+          const pAngle = prop.angle || 0;
+          const fw = prop.gateWidth ?? 56;
+          const fh = prop.armLength ?? 46;
+          const gateLocalY = fh * 0.5;
+          const gx = prop.x - Math.sin(pAngle) * gateLocalY;
+          const gy = prop.y + Math.cos(pAngle) * gateLocalY;
+          tryAdd(
+            {
+              type: 'gate_open_close',
+              actionTitle: prop.isOpen ? 'Закрыть калитку' : 'Открыть калитку',
+              x: gx,
+              y: gy,
+              outline: {
+                kind: 'rect',
+                cx: gx,
+                cy: gy,
+                width: Math.max(12, getFenceGateSpan(fw) * 2 + 2),
+                height: 11,
+                angle: pAngle,
+                radius: 1.5,
+              },
+              data: { prop },
+            },
+            56,
+            6,
+            2
+          );
+        } else if (prop.type === 'grave_block') {
+          const bp = getGraveBlockBlueprint(prop);
+          if (bp.gates.length > 0) {
+            const pAngle = prop.angle || 0;
+            const cosP = Math.cos(pAngle);
+            const sinP = Math.sin(pAngle);
+            const openMask = prop.openSubGates ?? 0;
+            for (let gi = 0; gi < bp.gates.length; gi++) {
+              const g = bp.gates[gi];
+              const gx = prop.x + cosP * g.cx - sinP * g.cy;
+              const gy = prop.y + sinP * g.cx + cosP * g.cy;
+              const isOpen = Boolean(openMask & (1 << g.gateIndex));
+              tryAdd(
+                {
+                  type: 'gate_open_close',
+                  actionTitle: isOpen ? 'Закрыть калитку' : 'Открыть калитку',
+                  x: gx,
+                  y: gy,
+                  outline: {
+                    kind: 'rect',
+                    cx: gx,
+                    cy: gy,
+                    width: Math.max(12, g.width + 2),
+                    height: 11,
+                    angle: pAngle + g.angle,
+                    radius: 1.5,
+                  },
+                  data: { prop, subGateIndex: g.gateIndex },
+                },
+                56,
+                6,
+                2
+              );
+            }
           }
         }
       }

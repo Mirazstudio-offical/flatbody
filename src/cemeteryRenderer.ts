@@ -19,7 +19,65 @@ const PLOT_W = 42;
 const PLOT_H = 54;
 const PLOT_HASH_BUCKETS = 6;
 
+export interface GraveBlockSubBoxSpec {
+  lx: number;
+  ly: number;
+  halfWidth: number;
+  halfHeight: number;
+  angle: number;
+}
+
+export interface GraveBlockGateSpec {
+  gateIndex: number;
+  cx: number;
+  cy: number;
+  angle: number;
+  width: number;
+  halfHeight: number;
+  slotX: number;
+  slotY: number;
+  slotRot: number;
+  sx: number;
+  sy: number;
+  gateL: number;
+  gateR: number;
+  wallY: number;
+  color: string;
+  highlight: string;
+  shadow: string;
+}
+
+interface SingleSlotPlan {
+  isGap: boolean;
+  isPair: boolean;
+  slotX: number;
+  slotY: number;
+  rot: number;
+  sx: number;
+  sy: number;
+  enclosureKind: 'tortkol' | 'fence' | 'curb' | 'none';
+  hasTable: boolean;
+  isDugPit: boolean;
+  fenceColor: string;
+  fenceHighlight: string;
+  fenceShadow: string;
+  fencePattern: 'pickets' | 'diamonds' | 'scrolls' | 'pipes';
+  fenceRust: boolean;
+  brickColor: string;
+  pairSubY0: number;
+  pairSubY1: number;
+}
+
+export interface GraveBlockBlueprint {
+  style: number;
+  subBoxes: GraveBlockSubBoxSpec[];
+  gates: GraveBlockGateSpec[];
+  slots: SingleSlotPlan[];
+  subBoxesByMask?: Map<number, GraveBlockSubBoxSpec[]>;
+}
+
 const blockCache = new Map<number, HTMLCanvasElement>();
+const blockBlueprintCache = new Map<number, GraveBlockBlueprint>();
 const plotCache = new Map<number, HTMLCanvasElement>();
 
 type Ctx = CanvasRenderingContext2D;
@@ -986,6 +1044,67 @@ function drawPyramid3D(
   ctx.restore();
 }
 
+/** Половина ширины проёма калитки в оградке (гарантирует комфортный проход пешком даже для узких оградок). */
+export function getFenceGateSpan(w: number): number {
+  return Math.min(w * 0.31, Math.min(13.5, Math.max(6.6, w * 0.175)));
+}
+
+/** Половина ширины прохода кирпичного тортколя. */
+export function getTortkolEntranceHalfSpan(w: number): number {
+  return Math.min(w * 0.31, Math.max(6.4, w * 0.17));
+}
+
+/** Рисует створку калитки в локальной системе оградки (шарнир на gateL, wallY). */
+export function drawFenceGateLeaf(
+  ctx: Ctx,
+  gateL: number,
+  gateR: number,
+  wallY: number,
+  isOpen: boolean,
+  color: string,
+  highlight: string,
+  shadow: string
+) {
+  const span = gateR - gateL;
+  let gx2 = gateR;
+  let gy2 = wallY;
+  if (isOpen) {
+    // Открывается наружу (+Y) на ~84° к левой стойке, освобождая проход и внутренний двор
+    const openAngle = 1.46;
+    gx2 = gateL + Math.cos(openAngle) * span;
+    gy2 = wallY + Math.sin(openAngle) * span;
+  }
+
+  ctx.strokeStyle = 'rgba(0,0,0,0.34)';
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  ctx.moveTo(gateL + 0.9, wallY + 1.1);
+  ctx.lineTo(gx2 + 0.9, gy2 + 1.1);
+  ctx.stroke();
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(gateL, wallY);
+  ctx.lineTo(gx2, gy2);
+  ctx.stroke();
+
+  ctx.strokeStyle = highlight;
+  ctx.lineWidth = 0.38;
+  ctx.beginPath();
+  ctx.moveTo(gateL, wallY - 0.28);
+  ctx.lineTo(gx2, gy2 - 0.28);
+  ctx.stroke();
+
+  // Щеколда/петля на створке
+  const mx = (gateL + gx2) * 0.5;
+  const my = (wallY + gy2) * 0.5;
+  dot(ctx, mx, my, 0.48, shadow);
+  if (!isOpen) {
+    dot(ctx, gateR - 0.8, wallY, 0.42, highlight);
+  }
+}
+
 /** 3D-оградка: фундаментные стаканы, кованые прутья/ромбы, навершия-шары, калитка со щеколдой и тень. */
 function drawFence3D(
   ctx: Ctx,
@@ -1000,20 +1119,36 @@ function drawFence3D(
     shadow: string;
     pattern: 'pickets' | 'diamonds' | 'scrolls' | 'pipes';
     rust: boolean;
-    gateMode?: number;
+    gateMode?: number | 'closed' | 'open_out' | 'none';
   }
 ) {
   const { color, highlight, shadow, pattern } = opts;
-  const gateL = x + w * 0.33;
-  const gateR = x + w * 0.67;
+  const halfGate = getFenceGateSpan(w);
+  const midX = x + w * 0.5;
+  const gateL = midX - halfGate;
+  const gateR = midX + halfGate;
 
   ctx.strokeStyle = 'rgba(20,26,12,0.28)';
   ctx.lineWidth = 2.4;
-  ctx.strokeRect(x, y, w, h);
+  ctx.beginPath();
+  ctx.moveTo(gateR, y + h);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(gateL, y + h);
+  ctx.stroke();
 
   ctx.strokeStyle = 'rgba(0,0,0,0.32)';
   ctx.lineWidth = 1.25;
-  ctx.strokeRect(x + 1.2, y + 1.5, w, h);
+  ctx.beginPath();
+  ctx.moveTo(gateR + 1.2, y + h + 1.5);
+  ctx.lineTo(x + w + 1.2, y + h + 1.5);
+  ctx.lineTo(x + w + 1.2, y + 1.5);
+  ctx.lineTo(x + 1.2, y + 1.5);
+  ctx.lineTo(x + 1.2, y + h + 1.5);
+  ctx.lineTo(gateL + 1.2, y + h + 1.5);
+  ctx.stroke();
 
   ctx.strokeStyle = shadow;
   ctx.lineWidth = 0.45;
@@ -1063,37 +1198,12 @@ function drawFence3D(
   ctx.lineTo(x + w, y - 0.3);
   ctx.stroke();
 
-  const gm = opts.gateMode ?? rnd();
-  let gx2 = gateR - 0.6;
-  let gy2 = y + h - 0.2;
-  if (gm < 0.35) {
-    gx2 = gateR - 0.8;
-    gy2 = y + h - 0.3;
-  } else if (gm < 0.72) {
-    gx2 = gateL + (gateR - gateL) * 0.45;
-    gy2 = y + h - 5.2;
-  } else {
-    gx2 = gateL + (gateR - gateL) * 0.48;
-    gy2 = y + h + 4.4;
+  if (opts.gateMode !== 'none') {
+    const isOpen =
+      opts.gateMode === 'open_out' ||
+      (typeof opts.gateMode === 'number' && opts.gateMode >= 0.35);
+    drawFenceGateLeaf(ctx, gateL, gateR, y + h, isOpen, color, highlight, shadow);
   }
-  ctx.strokeStyle = 'rgba(0,0,0,0.34)';
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.moveTo(gateL + 1.0, y + h + 1.2);
-  ctx.lineTo(gx2 + 1.0, gy2 + 1.2);
-  ctx.stroke();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.moveTo(gateL, y + h);
-  ctx.lineTo(gx2, gy2);
-  ctx.stroke();
-  ctx.strokeStyle = highlight;
-  ctx.lineWidth = 0.35;
-  ctx.beginPath();
-  ctx.moveTo(gateL, y + h - 0.25);
-  ctx.lineTo(gx2, gy2 - 0.25);
-  ctx.stroke();
 
   const posts: [number, number][] = [
     [x, y],
@@ -1123,8 +1233,9 @@ function drawFence3D(
 /** Мусульманская кирпичная ограда-тортколь со ступенчатыми башенками и полумесяцами. */
 function drawTortkol3D(ctx: Ctx, rnd: Rnd, x: number, y: number, w: number, h: number, brickMain: string, brickDark: string, mortar: string) {
   const wallT = 3.4;
-  const entL = x + w * 0.34;
-  const entR = x + w * 0.66;
+  const entHalf = getTortkolEntranceHalfSpan(w);
+  const entL = x + w * 0.5 - entHalf;
+  const entR = x + w * 0.5 + entHalf;
 
   box(ctx, x + 1.4, y + 1.6, w, h, 'rgba(0,0,0,0.34)');
   box(ctx, x + wallT, y + wallT, w - wallT * 2, 1.5, 'rgba(0,0,0,0.32)');
@@ -1229,30 +1340,31 @@ function drawDugGravePit(ctx: Ctx, rnd: Rnd) {
 }
 
 /** Один участок 28 x 50 с изголовьем вверху (для grave_block). */
-function grave(ctx: Ctx, rnd: Rnd, style: number) {
+function grave(ctx: Ctx, rnd: Rnd, style: number, plan?: SingleSlotPlan, suppressFence = false) {
   organicPoly(ctx, rnd, 0.5, 1.2, 13.8, 24.8, 16, 0.08, (rnd() - 0.5) * 0.08);
   ctx.fillStyle = 'rgba(20, 28, 14, 0.34)';
   ctx.fill();
 
   if (style === 0) {
-    const kind = rnd();
     const neglect = rnd();
+    const enc = suppressFence ? 'curb' : (plan?.enclosureKind ?? (rnd() < 0.26 ? 'tortkol' : (rnd() < 0.76 ? 'fence' : 'curb')));
     organicPoly(ctx, rnd, 0, 1, 12.2, 23.0, 14, 0.05);
     ctx.fillStyle = pick(rnd, ['#6c5f48', '#766950', '#605542']);
     ctx.fill();
     speckle(ctx, rnd, -11, -21, 22, 44, 65, ['#9b8d70', '#483f30', '#7e7259']);
     mossSpots(ctx, rnd, -11, -21, 22, 44, neglect > 0.55 ? 4 : 2);
 
-    if (kind < 0.26) {
-      const brick = pick(rnd, ['#8f4d35', '#a38968', '#78422f']);
+    if (enc === 'tortkol') {
+      const brick = plan?.brickColor ?? pick(rnd, ['#8f4d35', '#a38968', '#78422f']);
       drawTortkol3D(ctx, rnd, -13, -24, 26, 49, brick, '#542c1d', '#3e2216');
-    } else if (kind < 0.76) {
+    } else if (enc === 'fence') {
       drawFence3D(ctx, rnd, -13, -23, 26, 47, {
-        color: pick(rnd, ['#2b4a35', '#344c63', '#23282e', '#6f7780']),
-        highlight: '#94a3b8',
-        shadow: '#161b20',
-        pattern: rnd() < 0.5 ? 'pickets' : 'diamonds',
-        rust: neglect > 0.5,
+        color: plan?.fenceColor ?? pick(rnd, ['#2b4a35', '#344c63', '#23282e', '#6f7780']),
+        highlight: plan?.fenceHighlight ?? '#94a3b8',
+        shadow: plan?.fenceShadow ?? '#161b20',
+        pattern: plan?.fencePattern ?? (rnd() < 0.5 ? 'pickets' : 'diamonds'),
+        rust: plan?.fenceRust ?? (neglect > 0.5),
+        gateMode: plan ? 'none' : 'closed',
       });
     } else {
       drawBeveledCurb(ctx, rnd, -10.5, -18.5, 21, 41, 1.5, '#9ca1a6', '#cbd5e1', '#57534e', '#3f3b38');
@@ -1294,7 +1406,7 @@ function grave(ctx: Ctx, rnd: Rnd, style: number) {
   if (style === 1) {
     const surfaceKind = rnd();
     const neglect = rnd();
-    const hasFence = rnd() < 0.78;
+    const hasFence = !suppressFence && (plan ? plan.enclosureKind === 'fence' : rnd() < 0.78);
     const fx = -11.5;
     const fy = -21.5;
     const fw = 23;
@@ -1375,15 +1487,18 @@ function grave(ctx: Ctx, rnd: Rnd, style: number) {
     if (rnd() < 0.25) drawVase(ctx, rnd, -4.8, -11.5, '#18181b');
     if (rnd() < 0.42) drawLampadka(ctx, 5.0, -11.2, rnd() < 0.65);
     if (rnd() < 0.16) drawWreath(ctx, rnd, -6.2, -12, 3.3);
-    if (rnd() < 0.24) drawMemorialTable3D(ctx, rnd, 2.8, 12.2, '#6f7378', '#a8aeb5', '#32363b', true);
+    if (!suppressFence && (plan ? plan.hasTable : rnd() < 0.24)) {
+      drawMemorialTable3D(ctx, rnd, 4.6, 11.8, '#6f7378', '#a8aeb5', '#32363b', true);
+    }
     fallenLeaves(ctx, rnd, -11, -20, 22, 42, neglect > 0.4 ? 5 : 2);
     if (hasFence) {
       drawFence3D(ctx, rnd, -13, -23, 26, 47, {
-        color: pick(rnd, ['#2c4a66', '#284534', '#1a1e24', '#858b91', '#5c2a26']),
-        highlight: '#cbd5e1',
-        shadow: '#0f172a',
-        pattern: pick(rnd, ['pickets', 'diamonds', 'scrolls']),
-        rust: neglect > 0.5,
+        color: plan?.fenceColor ?? pick(rnd, ['#2c4a66', '#284534', '#1a1e24', '#858b91', '#5c2a26']),
+        highlight: plan?.fenceHighlight ?? '#cbd5e1',
+        shadow: plan?.fenceShadow ?? '#0f172a',
+        pattern: plan?.fencePattern ?? pick(rnd, ['pickets', 'diamonds', 'scrolls']),
+        rust: plan?.fenceRust ?? (neglect > 0.5),
+        gateMode: plan ? 'none' : 'closed',
       });
     }
     return;
@@ -1439,13 +1554,15 @@ function grave(ctx: Ctx, rnd: Rnd, style: number) {
     grass(ctx, rnd, 2, 13, overgrown ? 13 : 6);
     fallenLeaves(ctx, rnd, -11, -21, 22, 43, overgrown ? 6 : 3);
     if (!overgrown && rnd() < 0.34) drawFlowers(ctx, rnd, 0, -5, 2, ['#b91c1c', '#d97706']);
-    if (rnd() < 0.72) {
+    const hasFence = !suppressFence && (plan ? plan.enclosureKind === 'fence' : rnd() < 0.72);
+    if (hasFence) {
       drawFence3D(ctx, rnd, -13, -23, 26, 47, {
-        color: pick(rnd, ['#6c3824', '#505a63', '#2e4520', '#3d4854']),
-        highlight: '#94a3b8',
-        shadow: '#1e242b',
+        color: plan?.fenceColor ?? pick(rnd, ['#6c3824', '#505a63', '#2e4520', '#3d4854']),
+        highlight: plan?.fenceHighlight ?? '#94a3b8',
+        shadow: plan?.fenceShadow ?? '#1e242b',
         pattern: 'pipes',
         rust: true,
+        gateMode: plan ? 'none' : 'closed',
       });
     }
     return;
@@ -1560,13 +1677,16 @@ function grave(ctx: Ctx, rnd: Rnd, style: number) {
       dot(ctx, tx, ty - 1.5, 0.85, '#d6b45c');
     }
     fallenLeaves(ctx, rnd, -9, -14, 18, 30, 2);
-    drawFence3D(ctx, rnd, -11, -17, 22, 37, {
-      color,
-      highlight: '#f5f5f4',
-      shadow: '#57534e',
-      pattern: 'pickets',
-      rust: false,
-    });
+    if (!suppressFence) {
+      drawFence3D(ctx, rnd, -11, -17, 22, 37, {
+        color: plan?.fenceColor ?? color,
+        highlight: plan?.fenceHighlight ?? '#f5f5f4',
+        shadow: plan?.fenceShadow ?? '#57534e',
+        pattern: 'pickets',
+        rust: false,
+        gateMode: plan ? 'none' : 'closed',
+      });
+    }
     return;
   }
 
@@ -1633,7 +1753,7 @@ function grave(ctx: Ctx, rnd: Rnd, style: number) {
     box(ctx, -3.2, -25.2, 6.4, 3.6, '#d6d3c8');
     box(ctx, -2.0, -23.7, 4.0, 0.55, '#4c4842');
 
-    if (rnd() < 0.08) {
+    if (plan ? plan.isDugPit : rnd() < 0.08) {
       drawDugGravePit(ctx, rnd);
     } else {
       speckle(ctx, rnd, -11, -21, 22, 44, 24, ['#6c6348', '#54642e', '#7e7657']);
@@ -1673,6 +1793,334 @@ function grave(ctx: Ctx, rnd: Rnd, style: number) {
   fallenLeaves(ctx, rnd, -11, -20, 22, 42, 2);
 }
 
+function pushSlotSubBox(
+  subBoxes: GraveBlockSubBoxSpec[],
+  tx: number,
+  ty: number,
+  rot: number,
+  sx: number,
+  sy: number,
+  bx: number,
+  by: number,
+  bhw: number,
+  bhh: number,
+  scaleHalfHeight = true
+) {
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const sbx = bx * sx;
+  const sby = by * sy;
+  subBoxes.push({
+    lx: tx + sbx * cos - sby * sin,
+    ly: ty + sbx * sin + sby * cos,
+    halfWidth: bhw * sx,
+    halfHeight: scaleHalfHeight ? bhh * sy : bhh,
+    angle: rot,
+  });
+}
+
+function addFenceBlueprint(
+  subBoxes: GraveBlockSubBoxSpec[],
+  gates: GraveBlockGateSpec[],
+  tx: number,
+  ty: number,
+  rot: number,
+  sx: number,
+  sy: number,
+  fx: number,
+  fy: number,
+  fw: number,
+  fh: number,
+  color: string,
+  highlight: string,
+  shadow: string
+) {
+  const railHalf = 0.72;
+  const gateHalf = getFenceGateSpan(fw);
+  const midX = fx + fw * 0.5;
+  const gateL = midX - gateHalf;
+  const gateR = midX + gateHalf;
+  const midY = fy + fh * 0.5;
+  const leftArmW = gateL - fx;
+  const rightArmW = fx + fw - gateR;
+
+  // Задняя (верхняя) перекладина
+  pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, midX, fy, fw * 0.5, railHalf, false);
+  // Левая и правая боковые стенки
+  pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, fx, midY, railHalf / sx, fh * 0.5, true);
+  pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, fx + fw, midY, railHalf / sx, fh * 0.5, true);
+  // Передние створки слева и справа от проёма калитки
+  if (leftArmW > 0.5) {
+    pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, fx + leftArmW * 0.5, fy + fh, leftArmW * 0.5, railHalf, false);
+  }
+  if (rightArmW > 0.5) {
+    pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, gateR + rightArmW * 0.5, fy + fh, rightArmW * 0.5, railHalf, false);
+  }
+
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const gbx = midX * sx;
+  const gby = (fy + fh) * sy;
+  gates.push({
+    gateIndex: gates.length,
+    cx: tx + gbx * cos - gby * sin,
+    cy: ty + gbx * sin + gby * cos,
+    angle: rot,
+    width: gateHalf * 2 * sx,
+    halfHeight: railHalf,
+    slotX: tx,
+    slotY: ty,
+    slotRot: rot,
+    sx,
+    sy,
+    gateL,
+    gateR,
+    wallY: fy + fh,
+    color,
+    highlight,
+    shadow,
+  });
+}
+
+function getBlockCacheKey(prop: StreetProp): number {
+  const rawVariant = prop.variant ?? 0;
+  const style = Math.floor(rawVariant / 8);
+  const subLayout = ((rawVariant % 8) + idHash(prop.id || '')) % VARIANTS_PER_STYLE;
+  return style * VARIANTS_PER_STYLE + subLayout;
+}
+
+function buildGraveBlockBlueprint(key: number): GraveBlockBlueprint {
+  const rnd = makeRnd((key + 1) * 7919 + 31337);
+  const style = Math.floor(key / VARIANTS_PER_STYLE);
+  const variantIdx = key % VARIANTS_PER_STYLE;
+
+  const dxAmp = style === 3 ? 5.0 : (style === 2 || style === 0 ? 3.6 : (style === 1 ? 2.5 : 1.7));
+  const dyAmp = style === 3 ? 5.8 : (style === 2 || style === 0 ? 4.2 : (style === 1 ? 2.9 : 1.9));
+  const rotAmp = style === 3 ? 0.21 : (style === 2 || style === 0 ? 0.11 : (style === 1 ? 0.055 : 0.03));
+  const gapChance = style === 3 ? 0.26 : (style === 2 ? 0.16 : (style === 0 ? 0.12 : (style === 1 ? 0.09 : (style === 4 || style === 5 ? 0.06 : 0))));
+  const hasFamilyPair = (style === 1 || style === 2 || style === 0) && (variantIdx % 5 === 2);
+  const pairStart = variantIdx % 3;
+
+  const subBoxes: GraveBlockSubBoxSpec[] = [];
+  const gates: GraveBlockGateSpec[] = [];
+  const slots: SingleSlotPlan[] = [];
+  let plotsDrawn = 0;
+
+  for (let i = 0; i < 4; i++) {
+    const slotBaseX = -47 + i * 31.5;
+    const waveY = style === 7 || style === 6 ? 0 : ((i % 2 === 0 ? -1.8 : 1.8) + (rnd() - 0.5) * 1.4);
+
+    if (hasFamilyPair && i === pairStart) {
+      const pairCx = slotBaseX + 15.5 + (rnd() - 0.5) * 2.5;
+      const pairCy = (rnd() - 0.5) * dyAmp * 0.6;
+      const pairRot = (rnd() - 0.5) * rotAmp;
+      const pairSubY0 = (rnd() - 0.5) * 2.2;
+      const pairSubY1 = (rnd() - 0.5) * 2.2;
+      const fenceColor = pick(rnd, ['#2b4a35', '#2c4a66', '#23282e', '#6e523a']);
+      const fenceHighlight = '#cbd5e1';
+      const fenceShadow = '#0f172a';
+      const hasTable = rnd() < 0.58;
+
+      slots.push({
+        isGap: false,
+        isPair: true,
+        slotX: pairCx,
+        slotY: pairCy,
+        rot: pairRot,
+        sx: 1,
+        sy: 1,
+        enclosureKind: 'fence',
+        hasTable,
+        isDugPit: false,
+        fenceColor,
+        fenceHighlight,
+        fenceShadow,
+        fencePattern: 'scrolls',
+        fenceRust: style === 2,
+        brickColor: '#8f4d35',
+        pairSubY0,
+        pairSubY1,
+      });
+
+      // Наружная семейная оградка 51x49 с открываемой калиткой по центру (+Y)
+      addFenceBlueprint(
+        subBoxes,
+        gates,
+        pairCx,
+        pairCy,
+        pairRot,
+        1,
+        1,
+        -25.5,
+        -24,
+        51,
+        49,
+        fenceColor,
+        fenceHighlight,
+        fenceShadow
+      );
+      // Две внутренние могилы (оставляют центральный проход 13px и площадку впереди перед калиткой)
+      pushSlotSubBox(subBoxes, pairCx, pairCy, pairRot, 1, 1, -12.5, pairSubY0 - 6.2, 5.9, 13.8);
+      pushSlotSubBox(subBoxes, pairCx, pairCy, pairRot, 1, 1, 12.5, pairSubY1 - 6.2, 5.9, 13.8);
+      if (hasTable) {
+        pushSlotSubBox(subBoxes, pairCx, pairCy, pairRot, 1, 1, 17.1, 18.0, 3.6, 4.5);
+      }
+
+      plotsDrawn += 2;
+      i++;
+      continue;
+    }
+
+    const canGap = gapChance > 0 && (plotsDrawn > 0 || i < 2);
+    if (canGap && rnd() < gapChance) {
+      const gx = slotBaseX + (rnd() - 0.5) * 4;
+      slots.push({
+        isGap: true,
+        isPair: false,
+        slotX: gx,
+        slotY: waveY,
+        rot: 0,
+        sx: 1,
+        sy: 1,
+        enclosureKind: 'none',
+        hasTable: false,
+        isDugPit: false,
+        fenceColor: '#23282e',
+        fenceHighlight: '#cbd5e1',
+        fenceShadow: '#0f172a',
+        fencePattern: 'pickets',
+        fenceRust: false,
+        brickColor: '#8f4d35',
+        pairSubY0: 0,
+        pairSubY1: 0,
+      });
+      continue;
+    }
+
+    const tx = slotBaseX + (rnd() - 0.5) * 2 * dxAmp;
+    const ty = waveY + (rnd() - 0.5) * 2 * dyAmp;
+    const rot = style === 6 ? 0 : (rnd() - 0.5) * 2 * rotAmp;
+    const sx = style === 6 || style === 7 ? 1 : 0.91 + rnd() * 0.13;
+    const sy = style === 6 || style === 7 ? 1 : 0.93 + rnd() * 0.11;
+
+    let enclosureKind: SingleSlotPlan['enclosureKind'] = 'none';
+    let hasTable = false;
+    let isDugPit = false;
+    let fenceColor = '#23282e';
+    let fenceHighlight = '#cbd5e1';
+    let fenceShadow = '#0f172a';
+    let fencePattern: SingleSlotPlan['fencePattern'] = 'pickets';
+    let fenceRust = false;
+    let brickColor = '#8f4d35';
+
+    if (style === 0) {
+      const k = rnd();
+      const neg = rnd() > 0.5;
+      if (k < 0.26) {
+        enclosureKind = 'tortkol';
+        brickColor = pick(rnd, ['#8f4d35', '#a38968', '#78422f']);
+      } else if (k < 0.76) {
+        enclosureKind = 'fence';
+        fenceColor = pick(rnd, ['#2b4a35', '#344c63', '#23282e', '#6f7780']);
+        fenceHighlight = '#94a3b8';
+        fenceShadow = '#161b20';
+        fencePattern = rnd() < 0.5 ? 'pickets' : 'diamonds';
+        fenceRust = neg;
+      } else {
+        enclosureKind = 'curb';
+      }
+    } else if (style === 1) {
+      enclosureKind = rnd() < 0.78 ? 'fence' : 'curb';
+      hasTable = rnd() < 0.24;
+      fenceColor = pick(rnd, ['#2c4a66', '#284534', '#1a1e24', '#858b91', '#5c2a26']);
+      fencePattern = pick(rnd, ['pickets', 'diamonds', 'scrolls']);
+      fenceRust = rnd() > 0.5;
+    } else if (style === 2) {
+      enclosureKind = rnd() < 0.72 ? 'fence' : 'none';
+      fenceColor = pick(rnd, ['#6c3824', '#505a63', '#2e4520', '#3d4854']);
+      fenceHighlight = '#94a3b8';
+      fenceShadow = '#1e242b';
+      fencePattern = 'pipes';
+      fenceRust = true;
+    } else if (style === 4) {
+      enclosureKind = 'fence';
+      fenceColor = pick(rnd, ['#d6d3c8', '#7fa1be', '#b88a9e', '#b5b2a8']);
+      fenceHighlight = '#f5f5f4';
+      fenceShadow = '#57534e';
+      fencePattern = 'pickets';
+    } else if (style === 6) {
+      isDugPit = rnd() < 0.08;
+    }
+
+    slots.push({
+      isGap: false,
+      isPair: false,
+      slotX: tx,
+      slotY: ty,
+      rot,
+      sx,
+      sy,
+      enclosureKind,
+      hasTable,
+      isDugPit,
+      fenceColor,
+      fenceHighlight,
+      fenceShadow,
+      fencePattern,
+      fenceRust,
+      brickColor,
+      pairSubY0: 0,
+      pairSubY1: 0,
+    });
+
+    if (style === 6) {
+      if (isDugPit) {
+        pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, 2.0, 1.5, 9.5, 18.5);
+      }
+    } else if (enclosureKind === 'fence') {
+      if (style === 4) {
+        addFenceBlueprint(subBoxes, gates, tx, ty, rot, sx, sy, -11, -17, 22, 37, fenceColor, fenceHighlight, fenceShadow);
+        pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, 0, -5.0, 5.4, 10.5);
+      } else {
+        addFenceBlueprint(subBoxes, gates, tx, ty, rot, sx, sy, -13, -23, 26, 47, fenceColor, fenceHighlight, fenceShadow);
+        pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, 0, -6.5, 6.2, 14.2);
+        if (hasTable) {
+          pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, 8.2, 16.4, 3.6, 4.4);
+        }
+      }
+    } else if (enclosureKind === 'tortkol') {
+      const wallT = 3.4;
+      const entHalf = getTortkolEntranceHalfSpan(26);
+      const armW = 13 - entHalf;
+      // Кирпичные стены тортколя с открытым проходом спереди
+      pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, 0, -24 + wallT * 0.5, 13, wallT * 0.5);
+      pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, -13 + wallT * 0.5, 0.5, wallT * 0.5, 24.5);
+      pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, 13 - wallT * 0.5, 0.5, wallT * 0.5, 24.5);
+      pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, -13 + armW * 0.5, 25 - wallT * 0.5, armW * 0.5, wallT * 0.5);
+      pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, 13 - armW * 0.5, 25 - wallT * 0.5, armW * 0.5, wallT * 0.5);
+      pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, 0, -6.5, 5.8, 13.5);
+    } else {
+      // Открытый участок без оградки (памятник/крест/холмик)
+      pushSlotSubBox(subBoxes, tx, ty, rot, sx, sy, 0, -2.0, 6.6, 16.0);
+    }
+
+    plotsDrawn++;
+  }
+
+  return { style, subBoxes, gates, slots };
+}
+
+/** Возвращает детерминированный чертёж геометрии, коллизий и калиток блока могил (без DOM). */
+export function getGraveBlockBlueprint(prop: StreetProp): GraveBlockBlueprint {
+  const key = getBlockCacheKey(prop);
+  let bp = blockBlueprintCache.get(key);
+  if (!bp) {
+    bp = buildGraveBlockBlueprint(key);
+    blockBlueprintCache.set(key, bp);
+  }
+  return bp;
+}
+
 function buildBlock(key: number): HTMLCanvasElement {
   const w = GRAVE_BLOCK_W + BLOCK_PAD_X * 2;
   const h = GRAVE_BLOCK_H + BLOCK_PAD_Y * 2;
@@ -1685,15 +2133,13 @@ function buildBlock(key: number): HTMLCanvasElement {
   ctx.scale(SCALE, SCALE);
   ctx.translate(w / 2, h / 2);
 
-  const style = Math.floor(key / VARIANTS_PER_STYLE);
+  let bp = blockBlueprintCache.get(key);
+  if (!bp) {
+    bp = buildGraveBlockBlueprint(key);
+    blockBlueprintCache.set(key, bp);
+  }
+  const { style, slots } = bp;
   const variantIdx = key % VARIANTS_PER_STYLE;
-
-  const dxAmp = style === 3 ? 5.0 : (style === 2 || style === 0 ? 3.6 : (style === 1 ? 2.5 : 1.7));
-  const dyAmp = style === 3 ? 5.8 : (style === 2 || style === 0 ? 4.2 : (style === 1 ? 2.9 : 1.9));
-  const rotAmp = style === 3 ? 0.21 : (style === 2 || style === 0 ? 0.11 : (style === 1 ? 0.055 : 0.03));
-  const gapChance = style === 3 ? 0.26 : (style === 2 ? 0.16 : (style === 0 ? 0.12 : (style === 1 ? 0.09 : (style === 4 || style === 5 ? 0.06 : 0))));
-  const hasFamilyPair = (style === 1 || style === 2 || style === 0) && (variantIdx % 5 === 2);
-  const pairStart = variantIdx % 3;
 
   const washN = 2 + (variantIdx % 2);
   for (let wIdx = 0; wIdx < washN; wIdx++) {
@@ -1712,71 +2158,55 @@ function buildBlock(key: number): HTMLCanvasElement {
     ctx.fill();
   }
 
-  let plotsDrawn = 0;
-  for (let i = 0; i < 4; i++) {
-    const slotX = -47 + i * 31.5;
-    const waveY = style === 7 || style === 6 ? 0 : ((i % 2 === 0 ? -1.8 : 1.8) + (rnd() - 0.5) * 1.4);
-
-    if (hasFamilyPair && i === pairStart) {
-      const pairCx = slotX + 15.5 + (rnd() - 0.5) * 2.5;
-      const pairCy = (rnd() - 0.5) * dyAmp * 0.6;
+  for (const sl of slots) {
+    if (sl.isPair) {
       ctx.save();
-      ctx.translate(pairCx, pairCy);
-      ctx.rotate((rnd() - 0.5) * rotAmp);
-      for (const subX of [-12.5, 12.5]) {
+      ctx.translate(sl.slotX, sl.slotY);
+      ctx.rotate(sl.rot);
+      for (const [subX, subY] of [[-12.5, sl.pairSubY0], [12.5, sl.pairSubY1]] as [number, number][]) {
         ctx.save();
-        ctx.translate(subX, (rnd() - 0.5) * 2.2);
+        ctx.translate(subX, subY);
         ctx.scale(0.94, 0.96);
-        grave(ctx, rnd, style);
+        grave(ctx, rnd, style, undefined, true);
         ctx.restore();
       }
       drawFence3D(ctx, rnd, -25.5, -24, 51, 49, {
-        color: pick(rnd, ['#2b4a35', '#2c4a66', '#23282e', '#6e523a']),
-        highlight: '#cbd5e1',
-        shadow: '#0f172a',
+        color: sl.fenceColor,
+        highlight: sl.fenceHighlight,
+        shadow: sl.fenceShadow,
         pattern: 'scrolls',
-        rust: style === 2,
+        rust: sl.fenceRust,
+        gateMode: 'none',
       });
-      if (rnd() < 0.58) {
-        drawMemorialTable3D(ctx, rnd, -3.5, 14.5, '#5c6670', '#9ca3af', '#272c33', true);
+      if (sl.hasTable) {
+        drawMemorialTable3D(ctx, rnd, 13.5, 13.5, '#5c6670', '#9ca3af', '#272c33', true);
       }
       ctx.restore();
-      plotsDrawn += 2;
-      i++;
       continue;
     }
 
-    const canGap = gapChance > 0 && (plotsDrawn > 0 || i < 2);
-    if (canGap && rnd() < gapChance) {
-      const gx = slotX + (rnd() - 0.5) * 4;
-      organicPoly(ctx, rnd, gx, waveY + 2, 11 + rnd() * 3, 18 + rnd() * 4, 12, 0.14, (rnd() - 0.5) * 0.45);
+    if (sl.isGap) {
+      organicPoly(ctx, rnd, sl.slotX, sl.slotY + 2, 11 + rnd() * 3, 18 + rnd() * 4, 12, 0.14, (rnd() - 0.5) * 0.45);
       ctx.fillStyle = 'rgba(38, 48, 24, 0.34)';
       ctx.fill();
-      grass(ctx, rnd, gx - 7, waveY + 2, 10);
-      grass(ctx, rnd, gx + 1, waveY - 8, 7);
-      fallenLeaves(ctx, rnd, gx - 11, waveY - 14, 22, 32, 5);
+      grass(ctx, rnd, sl.slotX - 7, sl.slotY + 2, 10);
+      grass(ctx, rnd, sl.slotX + 1, sl.slotY - 8, 7);
+      fallenLeaves(ctx, rnd, sl.slotX - 11, sl.slotY - 14, 22, 32, 5);
       continue;
     }
 
     ctx.save();
-    ctx.translate(slotX + (rnd() - 0.5) * 2 * dxAmp, waveY + (rnd() - 0.5) * 2 * dyAmp);
-    if (style !== 6) ctx.rotate((rnd() - 0.5) * 2 * rotAmp);
-    if (style !== 6 && style !== 7) {
-      const sc = 0.91 + rnd() * 0.13;
-      ctx.scale(sc, 0.93 + rnd() * 0.11);
-    }
-    grave(ctx, rnd, style);
+    ctx.translate(sl.slotX, sl.slotY);
+    if (sl.rot !== 0) ctx.rotate(sl.rot);
+    if (sl.sx !== 1 || sl.sy !== 1) ctx.scale(sl.sx, sl.sy);
+    grave(ctx, rnd, style, sl);
     ctx.restore();
-    plotsDrawn++;
   }
   return canvas;
 }
 
 export function renderPropGraveBlock(ctx: Ctx, prop: StreetProp) {
-  const rawVariant = prop.variant ?? 0;
-  const style = Math.floor(rawVariant / 8);
-  const subLayout = ((rawVariant % 8) + idHash(prop.id || '')) % VARIANTS_PER_STYLE;
-  const key = style * VARIANTS_PER_STYLE + subLayout;
+  const key = getBlockCacheKey(prop);
   let sprite = blockCache.get(key);
   if (!sprite) {
     sprite = buildBlock(key);
@@ -1785,6 +2215,20 @@ export function renderPropGraveBlock(ctx: Ctx, prop: StreetProp) {
   const w = GRAVE_BLOCK_W + BLOCK_PAD_X * 2;
   const h = GRAVE_BLOCK_H + BLOCK_PAD_Y * 2;
   ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+
+  const bp = blockBlueprintCache.get(key) ?? getGraveBlockBlueprint(prop);
+  if (bp.gates.length > 0) {
+    const openMask = prop.openSubGates ?? 0;
+    for (const g of bp.gates) {
+      const isOpen = (openMask & (1 << g.gateIndex)) !== 0;
+      ctx.save();
+      ctx.translate(g.slotX, g.slotY);
+      if (g.slotRot !== 0) ctx.rotate(g.slotRot);
+      if (g.sx !== 1 || g.sy !== 1) ctx.scale(g.sx, g.sy);
+      drawFenceGateLeaf(ctx, g.gateL, g.gateR, g.wallY, isOpen, g.color, g.highlight, g.shadow);
+      ctx.restore();
+    }
+  }
 }
 
 /**
@@ -1992,13 +2436,30 @@ export function renderPropGraveFamilyFence(ctx: Ctx, prop: StreetProp) {
   ];
   const pal = palettes[v];
   const rnd = makeRnd(idHash(prop.id || 'fence') + 11);
+
+  if (prop.isBroken) {
+    // Погнутая / снесённая машиной оградка
+    ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(-w / 2 + 2, -h / 2 + 3, w * 0.9, h * 0.78);
+    ctx.strokeStyle = pal.color;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-w / 2, h / 2 - 4);
+    ctx.lineTo(-w / 2 + 3, -h / 2 + 2);
+    ctx.lineTo(w / 2 - 5, -h / 2 - 1);
+    ctx.lineTo(w / 2 + 2, h / 2 - 6);
+    ctx.stroke();
+    return;
+  }
+
   drawFence3D(ctx, rnd, -w / 2, -h / 2, w, h, {
     color: pal.color,
     highlight: pal.highlight,
     shadow: pal.shadow,
     pattern: v === 0 ? 'scrolls' : (v === 1 ? 'diamonds' : 'pickets'),
     rust: pal.rust,
-    gateMode: 0.5,
+    gateMode: prop.isOpen ? 'open_out' : 'closed',
   });
 }
 
@@ -2012,6 +2473,16 @@ export function renderPropCemeteryTable(ctx: Ctx, prop: StreetProp) {
   ];
   const pal = palettes[v];
   const rnd = makeRnd(idHash(prop.id || 'table') + 37);
+
+  if (prop.isBroken) {
+    ctx.save();
+    ctx.rotate(0.28);
+    box(ctx, -6, -2, 12, 5.5, pal.dark);
+    box(ctx, -6.5, -3, 12, 5, pal.main);
+    box(ctx, -4, 4.5, 11, 2.5, pal.dark);
+    ctx.restore();
+    return;
+  }
 
   box(ctx, -6.0, -4.5, 14.5, 9.2, 'rgba(0,0,0,0.30)');
   box(ctx, -7, 1.5, 14, 1.3, pal.dark);

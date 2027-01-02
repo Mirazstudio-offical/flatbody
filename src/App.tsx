@@ -9607,20 +9607,35 @@ export default function App() {
       }
 
       case 'gate_open_close': {
-        const { prop, apt } = target.data || {};
+        const { prop, subGateIndex } = target.data || {};
         if (prop) {
           if (prop.isLocked) {
             addPlayerNotification(p, 'Заперто на ключ! Сначала отоприте замок.', 'warning');
             sound.playUseItem();
             return;
           }
+          if (typeof subGateIndex === 'number') {
+            triggerPlayerActionAnim(p, 'key_fob', 0.55);
+            const bit = 1 << subGateIndex;
+            const nextMask = (prop.openSubGates ?? 0) ^ bit;
+            prop.openSubGates = nextMask;
+            const isOpenNow = Boolean(nextMask & bit);
+            addPlayerNotification(p, isOpenNow ? 'Калитка оградки открыта.' : 'Калитка оградки закрыта.', 'info');
+            sound.playUseItem();
+            setVitalsRefreshTick(t => t + 1);
+            return;
+          }
           triggerPlayerActionAnim(p, 'key_fob', 0.75);
           prop.isOpen = !prop.isOpen;
-          const isGate = prop.type === 'cottage_gate';
-          const isWicket = prop.type === 'wicket_gate';
-          const isBarrier = prop.type === 'security_barrier';
-          const name = isGate ? 'Въездные ворота' : (isWicket ? 'Калитка' : (isBarrier ? 'Шлагбаум' : 'Ворота'));
-          addPlayerNotification(p, prop.isOpen ? `${name} распахнуты!` : `${name} закрыты.`, 'info');
+          if (prop.type === 'grave_family_fence') {
+            addPlayerNotification(p, prop.isOpen ? 'Калитка оградки открыта.' : 'Калитка оградки закрыта.', 'info');
+          } else {
+            const isGate = prop.type === 'cottage_gate';
+            const isWicket = prop.type === 'wicket_gate';
+            const isBarrier = prop.type === 'security_barrier';
+            const name = isGate ? 'Въездные ворота' : (isWicket ? 'Калитка' : (isBarrier ? 'Шлагбаум' : 'Ворота'));
+            addPlayerNotification(p, prop.isOpen ? `${name} распахнуты!` : `${name} закрыты.`, 'info');
+          }
           sound.playUseItem();
           setVitalsRefreshTick(t => t + 1);
         }

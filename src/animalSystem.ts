@@ -31,12 +31,12 @@ import { getUniversalWaterDepthAt } from './riverSystem';
 import {
   addOrGrowFluidStain,
   applyVehicleDamageAndDeformation,
-  checkPedestrianBoxCollision,
   checkPedestrianBuildingCollision,
   checkPedestrianRollingStockCollision,
   checkPedestrianVehicleCollision,
   getPropHitbox,
   getSurfaceTypeAt,
+  pushCircleOutOfPropBox,
 } from './physics';
 import { getEffectiveWeatherWeights } from './weatherTransition';
 import {
@@ -1508,31 +1508,55 @@ export class AnimalSystem {
     const props = propGrid ? propGrid.queryRadius(a.x, a.y, 50, this.scratchProps) : world.props;
     for (let i = 0; i < props.length; i++) {
       const prop = props[i];
-      if (Math.abs(prop.x - a.x) > reach + 24 || Math.abs(prop.y - a.y) > reach + 24) continue;
       const hb = getPropHitbox(prop);
       if (hb.shape === 'none' || (prop.isBroken && hb.isWalkableWhenBroken)) continue;
-      const cos = Math.cos(prop.angle || 0);
-      const sin = Math.sin(prop.angle || 0);
+      const extent = hb.shape === 'circle' ? (hb.radius || 3.5) : Math.max(hb.halfWidth || 12, hb.halfHeight || 12);
+      if (Math.abs(prop.x - a.x) > reach + extent + 4 || Math.abs(prop.y - a.y) > reach + extent + 4) continue;
+      const pAngle = prop.angle || 0;
+      const cos = Math.cos(pAngle);
+      const sin = Math.sin(pAngle);
       for (const p of points) {
-        const dx = p.x - prop.x;
-        const dy = p.y - prop.y;
         if (hb.shape === 'circle') {
+          const dx = p.x - prop.x;
+          const dy = p.y - prop.y;
           const minD = bodyR + (hb.radius || 3.5);
           const d2 = dx * dx + dy * dy;
           if (d2 < minD * minD && d2 > 0.0001) {
             const dist = Math.sqrt(d2);
             push((dx / dist) * (minD - dist), (dy / dist) * (minD - dist));
           }
+        } else if (hb.subBoxes) {
+          for (let si = 0; si < hb.subBoxes.length; si++) {
+            const sub = hb.subBoxes[si];
+            const subX = prop.x + cos * sub.lx - sin * sub.ly;
+            const subY = prop.y + sin * sub.lx + cos * sub.ly;
+            const res = pushCircleOutOfPropBox(
+              p.x,
+              p.y,
+              bodyR,
+              subX,
+              subY,
+              pAngle + (sub.angle || 0),
+              sub.halfWidth,
+              sub.halfHeight
+            );
+            if (res) {
+              push(res.x - p.x, res.y - p.y);
+            }
+          }
         } else {
-          const localX = dx * cos + dy * sin;
-          const localY = -dx * sin + dy * cos;
-          const hw = hb.halfWidth!;
-          const hh = hb.halfHeight!;
-          const res = checkPedestrianBoxCollision(localX, localY, bodyR, { x: -hw, y: -hh, width: hw * 2, height: hh * 2 });
-          if (res.collided) {
-            const ox = res.x - localX;
-            const oy = res.y - localY;
-            push(ox * cos - oy * sin, ox * sin + oy * cos);
+          const res = pushCircleOutOfPropBox(
+            p.x,
+            p.y,
+            bodyR,
+            prop.x,
+            prop.y,
+            pAngle,
+            hb.halfWidth!,
+            hb.halfHeight!
+          );
+          if (res) {
+            push(res.x - p.x, res.y - p.y);
           }
         }
       }

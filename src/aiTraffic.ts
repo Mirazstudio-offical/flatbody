@@ -2411,6 +2411,26 @@ export function isLaneClearForMerge(
   for (const prop of propsToScan) {
     const hitbox = getPropHitbox(prop);
     if (hitbox.shape === 'none' || (prop.isBroken && hitbox.isWalkableWhenBroken)) continue;
+    if (hitbox.shape === 'box' && hitbox.subBoxes) {
+      const cosP = Math.cos(prop.angle || 0);
+      const sinP = Math.sin(prop.angle || 0);
+      for (let si = 0; si < hitbox.subBoxes.length; si++) {
+        const sub = hitbox.subBoxes[si];
+        const sx = prop.x + cosP * sub.lx - sinP * sub.ly;
+        const sy = prop.y + sinP * sub.lx + cosP * sub.ly;
+        const sr = Math.max(sub.halfWidth, sub.halfHeight);
+        const sPerp = Math.abs((sx - p0.x) * segDy - (sy - p0.y) * segDx) / segLen;
+        if (sPerp < 10 + sr) {
+          const relX = sx - car.x;
+          const relY = sy - car.y;
+          const distLong = relX * laneCos + relY * laneSin;
+          if (distLong > -10 && distLong < 110) {
+            return false;
+          }
+        }
+      }
+      continue;
+    }
     const pPerp = Math.abs((prop.x - p0.x) * segDy - (prop.y - p0.y) * segDx) / segLen;
     if (pPerp < 16) {
       const relX = prop.x - car.x;
@@ -2923,6 +2943,66 @@ export function scanTrafficObstacles(
   for (const prop of propsToCheck) {
     const hitbox = getPropHitbox(prop);
     if (hitbox.shape === 'none' || (prop.isBroken && hitbox.isWalkableWhenBroken)) continue;
+
+    if (hitbox.shape === 'box' && hitbox.subBoxes) {
+      const cosP = Math.cos(prop.angle || 0);
+      const sinP = Math.sin(prop.angle || 0);
+      const propScanLimit = Math.min(lookaheadDist, 220);
+      for (let si = 0; si < hitbox.subBoxes.length; si++) {
+        const sub = hitbox.subBoxes[si];
+        const ox = prop.x + cosP * sub.lx - sinP * sub.ly;
+        const oy = prop.y + sinP * sub.lx + cosP * sub.ly;
+        const pRadius = Math.max(sub.halfWidth, sub.halfHeight);
+        const relX = ox - car.x;
+        const relY = oy - car.y;
+        const distLong = relX * carCos + relY * carSin;
+        const signedLat = relX * -carSin + relY * carCos;
+        const distLat = Math.abs(signedLat);
+        if (distLong > 4 && distLong < propScanLimit && distLat < (car.width * 0.5 + pRadius + 3.0)) {
+          if ((car.currentConnection || distLong > 24 || isRoundaboutRingLane) && hasRouteCurve && carCenterFrenet) {
+            const propF = projectPointToFrenet(ox, oy, car.routeWaypoints, car.targetWaypointIndex || 0);
+            if (propF.segmentIndex >= car.routeWaypoints.length - 2 && routeEndWp) {
+              const pastEndDist = (ox - routeEndWp.x) * routeEndTx + (oy - routeEndWp.y) * routeEndTy;
+              if (pastEndDist > pRadius + 4.0) {
+                continue;
+              }
+            }
+            const latFromTarget = Math.abs(propF.d - (car.avoidanceOffset || 0));
+            const isCarOffLine = Math.abs(carCenterFrenet.d - (car.avoidanceOffset || 0)) > 10.0;
+            const latFromCar = Math.abs(propF.d - carCenterFrenet.d);
+            const effectiveFrenetLat = (car.currentConnection || !isCarOffLine) ? latFromTarget : Math.min(latFromTarget, latFromCar);
+            if (propF.s <= carCenterFrenet.s + car.length * 0.35 || effectiveFrenetLat > (car.width * 0.5 + pRadius + 2.5)) {
+              continue;
+            }
+          }
+          if (distLong < minObsDist) {
+            minObsDist = distLong;
+            leadObstacle = {
+              id: prop.id,
+              type: 'prop',
+              x: ox,
+              y: oy,
+              distLong,
+              distLat,
+              signedLat,
+              minLatSpan: signedLat - pRadius,
+              maxLatSpan: signedLat + pRadius,
+              width: pRadius * 2,
+              length: pRadius * 2,
+              speed: 0,
+              acceleration: 0,
+              isStationary: true,
+              isSlow: false,
+              isHeadOnThreat: false,
+              isParked: false,
+              isCrashed: false
+            };
+          }
+        }
+      }
+      continue;
+    }
+
     const pRadius = hitbox.shape === 'circle' ? (hitbox.radius || 6) : Math.max(hitbox.halfWidth || 10, hitbox.halfHeight || 10);
 
     const relX = prop.x - car.x;
@@ -3149,6 +3229,20 @@ export function isBypassCorridorClear(
       if (prop.id === ignoreObstacleId) continue;
       const hitbox = getPropHitbox(prop);
       if (hitbox.shape === 'none' || (prop.isBroken && hitbox.isWalkableWhenBroken)) continue;
+      if (hitbox.shape === 'box' && hitbox.subBoxes) {
+        const cosP = Math.cos(prop.angle || 0);
+        const sinP = Math.sin(prop.angle || 0);
+        for (let si = 0; si < hitbox.subBoxes.length; si++) {
+          const sub = hitbox.subBoxes[si];
+          const sx = prop.x + cosP * sub.lx - sinP * sub.ly;
+          const sy = prop.y + sinP * sub.lx + cosP * sub.ly;
+          const sr = Math.max(sub.halfWidth, sub.halfHeight);
+          if (Math.hypot(px - sx, py - sy) < sr + car.width * 0.5 + extraSwingPad) {
+            return false;
+          }
+        }
+        continue;
+      }
       const pr = hitbox.shape === 'circle' ? (hitbox.radius || 6) : Math.max(hitbox.halfWidth || 8, hitbox.halfHeight || 8);
       if (Math.hypot(px - prop.x, py - prop.y) < pr + car.width * 0.5 + extraSwingPad) {
         return false;

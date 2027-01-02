@@ -2173,6 +2173,8 @@ export interface StreetProp {
   gateWidth?: number;
   isOpen?: boolean;
   isLocked?: boolean;
+  /** Битовая маска открытых калиток внутри составного блока могил (grave_block). */
+  openSubGates?: number;
   plotId?: string;
   lockCode?: string;
 
