@@ -201,7 +201,29 @@ a.btn{text-decoration:none;color:inherit}
 .gm[data-mob] .mods-pick{height:60px}
 .gm[data-mob] .mods-head{padding:12px 16px 8px}
 
+/* ===== legal (privacy & tos) ===== */
+.mc-legal-foot{position:absolute;right:64px;bottom:28px;display:flex;align-items:center;gap:16px;font-size:13px;color:#a29e93}
+.mc-legal-link{color:#a29e93;transition:color .15s;white-space:nowrap}
+.mc-legal-link:hover{color:#e0ab45}
+.mc-legal-sep{opacity:.4}
+.legal-tabs{position:absolute;left:64px;top:104px;width:1312px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,.1)}
+.legal-main{position:absolute;left:64px;top:156px;width:900px;height:690px;display:flex;flex-direction:column}
+.legal-body{flex:1;min-height:0;overflow-y:auto;padding:24px 28px;display:flex;flex-direction:column;gap:20px;font-size:15px;line-height:1.6;color:#e9e6df;user-select:text;-webkit-user-select:text}
+.legal-aside{position:absolute;left:988px;top:156px;width:388px;display:flex;flex-direction:column;gap:16px}
+.legal-sec{border-bottom:1px solid rgba(255,255,255,.06);padding-bottom:16px}
+.legal-sec:last-child{border-bottom:0;padding-bottom:0}
+.legal-sec h3{font-family:'Barlow Condensed',sans-serif;font-size:20px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#fff;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.legal-sec h3 span.num{color:#e0ab45}
+.legal-sec p{margin:0 0 10px;color:#cfcbc1}
+.legal-sec ul,.legal-sec ol{margin:0 0 12px 20px;padding:0;color:#cfcbc1}
+.legal-sec li{margin-bottom:6px}
+.legal-sec strong{color:#fff}
+.legal-callout{background:rgba(201,146,43,.1);border-left:3px solid #c9922b;border-radius:6px;padding:12px 16px;font-size:14px;color:#f0c264;margin:10px 0}
+.legal-badge-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.legal-pill-item{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);font-size:13px;font-weight:500;color:#e9e6df}
+
 @media (prefers-reduced-motion:reduce){
   .scr.on,.intro .st,.intro .sl,.sec,.wipe.on{animation:none!important}
   .glow,.lay,.card,.card-new,.btn{transition:none!important}
 }
+

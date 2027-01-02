@@ -36,6 +36,9 @@ button:disabled { opacity: .45; cursor: default; }
 .provider-name { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; }
 .state { font-size: 12.5px; color: #a29e93; white-space: nowrap; display: flex; }
 .foot { margin-top: auto; padding-top: 12px; font-size: 13.5px; }
+.legal-links { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12.5px; color: #a29e93; }
+.legal-links a { color: #e0ab45; text-decoration: none; }
+.legal-links a:hover { text-decoration: underline; }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 24px 28px; }
 .seg-tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 18px; border-radius: 12px; background: #0f0f11; }

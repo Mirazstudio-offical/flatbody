@@ -51,6 +51,7 @@ import {
 import { WeatherType, type FrontAttachmentId, type RoofLightbarId, type VehicleLiveryId } from '../types';
 import { VehicleSelect, type PowertrainSelection } from './VehicleSelect';
 import { ModsScreen } from './ModsScreen';
+import { LegalScreen } from './LegalScreen';
 import { onModsChanged } from '../mods/modStorage';
 import { refreshModMaps } from '../mods/modMaps';
 import {
@@ -101,7 +102,7 @@ export interface SaveSlotData {
 
 export interface MainMenuProps {
   /** Screen the menu opens on (defaults to the start screen). */
-  initialScreen?: 'main' | 'servers';
+  initialScreen?: 'main' | 'servers' | 'privacy' | 'tos';
   onResume: () => void;
   saves: SaveSlotData[];
   onLoadSave: (saveId: string) => void;
@@ -162,11 +163,11 @@ export interface MainMenuProps {
   onOpenReplayStudio?: () => void;
 }
 
-type ScreenType = 'main' | 'select_map' | 'osm_picker' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create' | 'mods';
+type ScreenType = 'main' | 'select_map' | 'osm_picker' | 'new' | 'freeroam_map' | 'freeroam_car' | 'saves' | 'servers' | 'account' | 'settings' | 'create' | 'mods' | 'privacy' | 'tos';
 
 // Parallax position of the scene behind each screen (see .p0 .. .p5 in the CSS)
 let introShown = false;
-const POS: Record<ScreenType, number> = { main: 0, select_map: 1, osm_picker: 1, new: 1, freeroam_map: 1, freeroam_car: 1, saves: 2, servers: 3, account: 4, settings: 5, create: 4, mods: 4 };
+const POS: Record<ScreenType, number> = { main: 0, select_map: 1, osm_picker: 1, new: 1, freeroam_map: 1, freeroam_car: 1, saves: 2, servers: 3, account: 4, settings: 5, create: 4, mods: 4, privacy: 5, tos: 5 };
 
 /* ------------------------------------------------------------------ */
 /* helpers                                                             */
@@ -1121,6 +1122,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </div>
                   </div>
                 </div>
+
+                <div className="mc-legal-foot st d8">
+                  <button type="button" className="mc-legal-link" onClick={() => go('privacy')}>Политика конфиденциальности</button>
+                  <span className="mc-legal-sep" aria-hidden="true">•</span>
+                  <button type="button" className="mc-legal-link" onClick={() => go('tos')}>Условия использования</button>
+                </div>
               </section>
             )}
 
@@ -1672,6 +1679,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   {([['gfx', 'Графика'], ['sound', 'Звук'], ['ctrl', 'Управление'], ['game', 'Геймплей']] as [SetTab, string][]).map(([id, label], i) => (
                     <button key={id} className={'nav-i cn sl d' + (i + 1) + (setTab === id ? ' nav-on' : '')} onClick={() => switchSection(() => setSetTab(id))}>{label}</button>
                   ))}
+                  <div style={{ height: 1, background: 'rgba(255,255,255,.08)', margin: '8px 0 4px' }} />
+                  <button className="nav-i cn sl d5" style={{ fontSize: 16, height: 40, color: '#a29e93' }} onClick={() => go('privacy')}>Конфиденциальность</button>
+                  <button className="nav-i cn sl d6" style={{ fontSize: 16, height: 40, color: '#a29e93' }} onClick={() => go('tos')}>Условия использования</button>
                 </div>
 
                 <div className={'panel a sec st d2 mc-content mc-has-aside' + (setTab === 'gfx' || setTab === 'ctrl' || setTab === 'game' ? ' scroll' : '')} key={'panel-' + setTab} style={{ left: 350, top: 128, width: 700, maxHeight: 700 }}>
@@ -2361,6 +2371,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     <strong style={{ color: '#e6e2d8' }}>Защита ников:</strong> если включена, каждый игрок задаёт личный пароль для своего ника — это защищает аккаунт и серверное сохранение от подмены.
                   </div>
                 </div>
+                {Hint([['Esc', 'Назад']])}
+              </section>
+            )}
+
+            {/* ======================= PRIVACY & TOS ======================= */}
+            {(cur === 'privacy' || cur === 'tos') && (
+              <section className={scrCls}>
+                {Top(cur === 'privacy' ? 'Политика конфиденциальности' : 'Условия использования', () => go('main', true))}
+                <LegalScreen activeTab={cur} onTabChange={(tab) => go(tab)} />
                 {Hint([['Esc', 'Назад']])}
               </section>
             )}
