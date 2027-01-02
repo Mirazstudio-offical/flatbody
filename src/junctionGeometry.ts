@@ -31,8 +31,12 @@ export interface JunctionShape {
   paintStrips: number[][];
   /** Edge lines that continue the paint of the arms along the curb returns. */
   edgeLines: number[][];
-  /** Axes for the double yellow line. */
+  /** Approach centerlines (1.1 single white for 2-lane). */
   centerLines: number[][];
+  /** Double white centerlines (1.3) for 4+ lane angled arms. */
+  doubleCenterLines: number[][];
+  /** Dashed 1.7 guide lines across a 3+ arm T-junction mouth. */
+  guideLines: number[][];
   /** Lane dividers of multi-lane arms. */
   laneDividers: number[][];
 }
@@ -147,22 +151,43 @@ export function computeJunctionShape(inter: Intersection, roads: RoadSegment[]):
   }
 
   const centerLines: number[][] = [];
+  const doubleCenterLines: number[][] = [];
+  const guideLines: number[][] = [];
   const laneDividers: number[][] = [];
   const through = findThroughPair(arms);
   if (through) {
     const [a, b] = through;
-    const ease = Math.min(BEND_EASE, a.end, b.end);
-    const pa = sideRun(a, 0, a.end, ease);
-    const pb = sideRun(b, 0, ease, b.end);
+    const isFourLane = a.road.lanes >= 4 || b.road.lanes >= 4;
     if (hasCenterLine(a) && hasCenterLine(b)) {
-      const line = [...pa, ...easeCurve(at(a, ease), dirAt(a, ease), at(b, ease), dirAt(b, ease)), ...pb];
-      centerLines.push(...cutAtZebras(line, [a, b]).map(flat));
+      if (arms.length <= 2) {
+        const ease = Math.min(BEND_EASE, a.end, b.end);
+        const pa = sideRun(a, 0, a.end, ease);
+        const pb = sideRun(b, 0, ease, b.end);
+        const line = [...pa, ...easeCurve(at(a, ease), dirAt(a, ease), at(b, ease), dirAt(b, ease)), ...pb];
+        const target = isFourLane ? doubleCenterLines : centerLines;
+        target.push(...cutAtZebras(line, [a, b]).map(flat));
+      } else {
+        const fromA = Math.max(a.split, a.zebra ? a.zebra[1] : 0);
+        const fromB = Math.max(b.split, b.zebra ? b.zebra[1] : 0);
+        if (a.end > fromA) (a.road.lanes >= 4 ? doubleCenterLines : centerLines).push(flat(sideRun(a, 0, a.end, fromA)));
+        if (b.end > fromB) (b.road.lanes >= 4 ? doubleCenterLines : centerLines).push(flat(sideRun(b, 0, b.end, fromB)));
+        const easeA = Math.min(BEND_EASE, a.split > 0 ? a.split : a.end);
+        const easeB = Math.min(BEND_EASE, b.split > 0 ? b.split : b.end);
+        const guidePts = [
+          ...sideRun(a, 0, fromA, easeA),
+          ...easeCurve(at(a, easeA), dirAt(a, easeA), at(b, easeB), dirAt(b, easeB)),
+          ...sideRun(b, 0, easeB, fromB)
+        ];
+        guideLines.push(...cutAtZebras(guidePts, [a, b]).map(flat));
+      }
     }
   }
   for (const arm of arms) {
     const isThrough = through !== null && (through[0] === arm || through[1] === arm);
     const from = Math.max(arm.split, arm.zebra ? arm.zebra[1] : 0);
-    if (!isThrough && hasCenterLine(arm) && arm.end > from) centerLines.push(flat(sideRun(arm, 0, arm.end, from)));
+    if (!isThrough && hasCenterLine(arm) && arm.end > from) {
+      (arm.road.lanes >= 4 ? doubleCenterLines : centerLines).push(flat(sideRun(arm, 0, arm.end, from)));
+    }
     if (arm.paved && arm.road.lanes >= 4 && arm.end > from) {
       const lane = (arm.half * 2) / arm.road.lanes;
       for (let k = 1; k < arm.road.lanes; k++) {
@@ -184,7 +209,7 @@ export function computeJunctionShape(inter: Intersection, roads: RoadSegment[]):
     maxY = Math.max(maxY, outline[i + 1]);
   }
   const surface = arms.some((a) => a.paved) ? 'asphalt' : arms.some((a) => a.road.isGravel) ? 'gravel' : 'dirt';
-  return { id: inter.id, x: inter.x, y: inter.y, surfaceStrips: arms.map((a) => armStrip(a, a.end - STEP)), paintStrips: arms.map((a) => armStrip(a, a.end)), surface, outline, minX, minY, maxX, maxY, curbs, roads: arms.map((a) => a.road), edgeLines, centerLines, laneDividers };
+  return { id: inter.id, x: inter.x, y: inter.y, surfaceStrips: arms.map((a) => armStrip(a, a.end - STEP)), paintStrips: arms.map((a) => armStrip(a, a.end)), surface, outline, minX, minY, maxX, maxY, curbs, roads: arms.map((a) => a.road), edgeLines, centerLines, doubleCenterLines, guideLines, laneDividers };
 }
 
 function collectArms(inter: Intersection, roads: RoadSegment[]): Arm[] {

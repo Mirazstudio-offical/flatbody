@@ -155,8 +155,20 @@ import { GuardrailRenderer } from './guardrailRenderer';
 import { getRailRuns, railOverlapsRect } from './guardrailGeometry';
 import { TerrainRenderer } from './terrainRenderer';
 import { RoofRenderer } from './roofRenderer';
-import { getJunctionShapes, type JunctionShape } from './junctionGeometry';
+import { crosswalkFrame, getJunctionShapes, type JunctionShape } from './junctionGeometry';
 import { getRoundaboutMouthGeometry, getRimArcsOutsideMouths } from './roundaboutGeometry';
+import {
+  buildMarkingCutouts,
+  drawBusStopMarkings,
+  drawCisArrow118,
+  drawCisMergeArrow119,
+  drawCrosswalkZebra,
+  drawCurvedRoadMarkings,
+  drawIntersectionStopAndArrowMarkings,
+  drawRoundaboutEntryMarkings,
+  drawStraightRoadMarkings,
+  getMarkingPalette
+} from './roadMarkings';
 import {
   computeBuilding3DProjection,
   type Building3DProjection,
@@ -3455,18 +3467,20 @@ export class GameRenderer {
           safeArc(ctx, rb.x, rb.y, rb.innerRadius + ringWidth * 0.74, 0, Math.PI * 2);
           ctx.stroke();
 
-          ctx.strokeStyle = '#f8fafc';
+          const rbSnowFade = Math.max(0.36, 1 - roadSnow * 0.55);
+          ctx.strokeStyle = `rgba(248, 250, 252, ${(0.92 * rbSnowFade).toFixed(3)})`;
           ctx.lineWidth = 1.6;
-          ctx.setLineDash([12, 16]);
+          ctx.setLineDash([10, 14]);
           ctx.beginPath();
           safeArc(ctx, rb.x, rb.y, midR, 0, Math.PI * 2);
           ctx.stroke();
           ctx.setLineDash([]);
         }
 
-        // Inner asphalt edge line around island
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 1.5;
+        // Inner asphalt edge line around island (CIS 1.2 white)
+        const rbEdgeAlpha = (0.88 * Math.max(0.36, 1 - roadSnow * 0.55)).toFixed(3);
+        ctx.strokeStyle = `rgba(241, 245, 249, ${rbEdgeAlpha})`;
+        ctx.lineWidth = 1.65;
         ctx.beginPath();
         safeArc(ctx, rb.x, rb.y, rb.innerRadius + 3, 0, Math.PI * 2);
         ctx.stroke();
@@ -3516,10 +3530,10 @@ export class GameRenderer {
           ctx.fill();
         }
 
-        // Road edge lines continue along the curb returns into the ring
+        // Road edge lines continue along the curb returns into the ring (CIS 1.2 white)
         if (mouths.edgeLines.length > 0) {
-          ctx.strokeStyle = '#94a3b8';
-          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = `rgba(241, 245, 249, ${rbEdgeAlpha})`;
+          ctx.lineWidth = 1.6;
           ctx.lineJoin = 'round';
           for (const line of mouths.edgeLines) {
             ctx.beginPath();
@@ -3528,454 +3542,146 @@ export class GameRenderer {
             ctx.stroke();
           }
         }
+
+        // CIS 1.13 yield lines & 1.20 warning triangles on roundabout approaches
+        drawRoundaboutEntryMarkings(ctx, rb, mouths.armMouths, roadSnow);
         ctx.restore();
       }
     }
-
-    // Centre lines and lane dividers stop at the edge of every intersection box (real road paint is never
-    // drawn through a junction): returns the pieces of [a, b] along the road axis that stay outside the boxes.
-    const paintSpans = (isHorizRoad: boolean, a: number, b: number, lat: number): Array<[number, number]> => {
-      let spans: Array<[number, number]> = [[a, b]];
-      for (let i = 0; i < intersections.length; i++) {
-        const it = intersections[i];
-        if (junctionShapes.has(it.id)) continue; // cut by the clip below
-        const lo = isHorizRoad ? it.y - it.height / 2 : it.x - it.width / 2;
-        const hi = isHorizRoad ? it.y + it.height / 2 : it.x + it.width / 2;
-        if (lat < lo - 1 || lat > hi + 1) continue;
-        const cutA = isHorizRoad ? it.x - it.width / 2 : it.y - it.height / 2;
-        const cutB = isHorizRoad ? it.x + it.width / 2 : it.y + it.height / 2;
-        if (cutB <= a || cutA >= b) continue;
-        const next: Array<[number, number]> = [];
-        for (let k = 0; k < spans.length; k++) {
-          const [sa, sb] = spans[k];
-          if (cutB <= sa || cutA >= sb) { next.push(spans[k]); continue; }
-          if (cutA > sa) next.push([sa, cutA]);
-          if (cutB < sb) next.push([cutB, sb]);
-        }
-        spans = next;
-        if (spans.length === 0) break;
-      }
-      return spans;
-    };
-
-    // Edge lines open only where they would lie on another road's asphalt, so the far
-    // side of a T-junction stays solid.
-    const edgeSpans = (road: Road, isHorizRoad: boolean, lat: number): Array<[number, number]> => {
-      let spans: Array<[number, number]> = [isHorizRoad ? [road.x1, road.x2] : [road.y1, road.y2]];
-      for (let i = 0; i < roads.length; i++) {
-        const other = roads[i];
-        if (other === road || other.isRoundabout || other.direction !== (isHorizRoad ? 'vertical' : 'horizontal')) continue;
-        const half = other.width / 2;
-        const from = isHorizRoad ? other.y1 : other.x1;
-        const to = isHorizRoad ? other.y2 : other.x2;
-        if (lat < Math.min(from, to) - 2 || lat > Math.max(from, to) + 2) continue;
-        const centre = isHorizRoad ? other.x1 : other.y1;
-        const cutA = centre - half;
-        const cutB = centre + half;
-        const next: Array<[number, number]> = [];
-        for (const [sa, sb] of spans) {
-          if (cutB <= sa || cutA >= sb) { next.push([sa, sb]); continue; }
-          if (cutA > sa) next.push([sa, cutA]);
-          if (cutB < sb) next.push([cutB, sb]);
-        }
-        spans = next;
-      }
-      return spans;
-    };
 
     // Road paint stops at the outline of angled junctions; they carry their own markings (drawn below).
     ctx.save();
     for (const shape of visibleJunctions) shape.paintStrips.forEach(clipOut);
 
-    // Road Markings (Clean standard road paint: double yellow lines, dashed lane dividers, edge lines)
-    for (const road of roads) {
-      // Dirt roads and roundabouts do not use standard rectangular paint markings
-      if (road.isDirt || road.isRoundabout) continue;
+    const cutouts = buildMarkingCutouts(world, minX, minY, maxX, maxY);
 
-      const isHoriz = road.direction === 'horizontal';
-      const halfW = road.width / 2;
+    // CIS (ГОСТ) Road Markings: 1.1 / 1.2 / 1.3 / 1.5 / 1.6 white lines, solid before crossings/intersections/bends
+    for (const road of roads) {
+      if (road.isRoundabout) continue;
+      const palette = getMarkingPalette(road, roadSnow);
+      if (!palette) continue;
+      const isCountry = isCountryRoadSegment(road) || ((road.speedLimit ?? 0) >= 80 && !isUrbanRoad(road, world.sidewalks));
 
       ctx.save();
-      if (road.direction !== 'horizontal' && road.direction !== 'vertical') {
-        // Straight roads cut their paint at junction boxes themselves (paintSpans)
+      if (road.curvePoints && road.curvePoints.length > 1) {
         for (const inter of intersections) {
           if (junctionShapes.has(inter.id) || inter.shape === 'circle' || inter.type === 'turnaround') continue;
-          const ends = road.curvePoints && road.curvePoints.length > 1
-            ? [road.curvePoints[0], road.curvePoints[road.curvePoints.length - 1]]
-            : [{ x: road.x1, y: road.y1 }, { x: road.x2, y: road.y2 }];
+          const ends = [road.curvePoints[0], road.curvePoints[road.curvePoints.length - 1]];
           if (!ends.some((e) => Math.abs(e.x - inter.x) <= inter.width / 2 && Math.abs(e.y - inter.y) <= inter.height / 2)) continue;
           ctx.beginPath();
           ctx.rect(minX - 100, minY - 100, maxX - minX + 200, maxY - minY + 200);
           ctx.rect(inter.x - inter.width / 2, inter.y - inter.height / 2, inter.width, inter.height);
           ctx.clip('evenodd');
         }
-      }
-
-      if (isHoriz) {
-        // Double Yellow Center Line (for standard roads only, gravel gets single grey line)
-        if (road.lanes >= 2) {
-          if (road.isGravel) {
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.moveTo(road.x1, road.y1);
-            ctx.lineTo(road.x2, road.y1);
-            ctx.stroke();
-          } else {
-            ctx.strokeStyle = '#eab308';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            for (const [sa, sb] of paintSpans(true, road.x1, road.x2, road.y1)) {
-              ctx.moveTo(sa, road.y1 - 2);
-              ctx.lineTo(sb, road.y1 - 2);
-              ctx.moveTo(sa, road.y1 + 2);
-              ctx.lineTo(sb, road.y1 + 2);
-            }
-            ctx.stroke();
-          }
-        }
-
-        // White Dashed Lane Dividers (Not drawn on gravel)
-        if (road.lanes === 4 && !road.isGravel) {
-          ctx.strokeStyle = '#f8fafc';
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([12, 16]);
-
-          const laneW = road.width / 4;
-          ctx.beginPath();
-          for (const [sa, sb] of paintSpans(true, road.x1, road.x2, road.y1)) {
-            ctx.moveTo(sa, road.y1 - laneW);
-            ctx.lineTo(sb, road.y1 - laneW);
-            ctx.moveTo(sa, road.y1 + laneW);
-            ctx.lineTo(sb, road.y1 + laneW);
-          }
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-
-        // White Outer Edge Lines
-        ctx.strokeStyle = road.isGravel ? 'rgba(255, 255, 255, 0.15)' : '#94a3b8';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (const lat of [road.y1 - halfW + 1, road.y1 + halfW - 1]) {
-          for (const [sa, sb] of edgeSpans(road, true, lat)) {
-            ctx.moveTo(sa, lat);
-            ctx.lineTo(sb, lat);
-          }
-        }
-        ctx.stroke();
-
-      } else if (road.direction === 'vertical') {
-        // Vertical Road Markings
-        if (road.lanes >= 2) {
-          if (road.isGravel) {
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.moveTo(road.x1, road.y1);
-            ctx.lineTo(road.x1, road.y2);
-            ctx.stroke();
-          } else {
-            ctx.strokeStyle = '#eab308';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            for (const [sa, sb] of paintSpans(false, road.y1, road.y2, road.x1)) {
-              ctx.moveTo(road.x1 - 2, sa);
-              ctx.lineTo(road.x1 - 2, sb);
-              ctx.moveTo(road.x1 + 2, sa);
-              ctx.lineTo(road.x1 + 2, sb);
-            }
-            ctx.stroke();
-          }
-        }
-
-        if (road.lanes === 4 && !road.isGravel) {
-          ctx.strokeStyle = '#f8fafc';
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([12, 16]);
-
-          const laneW = road.width / 4;
-          ctx.beginPath();
-          for (const [sa, sb] of paintSpans(false, road.y1, road.y2, road.x1)) {
-            ctx.moveTo(road.x1 - laneW, sa);
-            ctx.lineTo(road.x1 - laneW, sb);
-            ctx.moveTo(road.x1 + laneW, sa);
-            ctx.lineTo(road.x1 + laneW, sb);
-          }
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-
-        ctx.strokeStyle = road.isGravel ? 'rgba(255, 255, 255, 0.15)' : '#94a3b8';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (const lat of [road.x1 - halfW + 1, road.x1 + halfW - 1]) {
-          for (const [sa, sb] of edgeSpans(road, false, lat)) {
-            ctx.moveTo(lat, sa);
-            ctx.lineTo(lat, sb);
-          }
-        }
-        ctx.stroke();
-      } else if (road.curvePoints && road.curvePoints.length > 1) {
-        // Curved Bezier Road Markings
-        const pts = road.curvePoints;
-        const n = pts.length;
-        const halfW = road.width / 2;
-
-        let minPX = Infinity, maxPX = -Infinity, minPY = Infinity, maxPY = -Infinity;
-        for (let i = 0; i < n; i++) {
-          if (pts[i].x < minPX) minPX = pts[i].x;
-          if (pts[i].x > maxPX) maxPX = pts[i].x;
-          if (pts[i].y < minPY) minPY = pts[i].y;
-          if (pts[i].y > maxPY) maxPY = pts[i].y;
-        }
-
-        if (maxPX + halfW >= minX && minPX - halfW <= maxX && maxPY + halfW >= minY && minPY - halfW <= maxY) {
-          // Double Yellow Center Line (skip for one-way streets and narrow service/courtyard lanes)
-          if (road.lanes >= 2 && !road.isDirt && !road.isOneWay && !road.isService) {
-            if (road.isGravel) {
-              ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-              ctx.lineWidth = 1.5;
-              ctx.beginPath();
-              ctx.moveTo(pts[0].x, pts[0].y);
-              for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
-              ctx.stroke();
-            } else {
-              ctx.strokeStyle = '#eab308';
-              ctx.lineWidth = 1.8;
-
-              // Center line offset -2
-              ctx.beginPath();
-              for (let i = 0; i < n; i++) {
-                let dx = 0, dy = 0;
-                if (i === 0) { dx = pts[1].x - pts[0].x; dy = pts[1].y - pts[0].y; }
-                else if (i === n - 1) { dx = pts[n - 1].x - pts[n - 2].x; dy = pts[n - 1].y - pts[n - 2].y; }
-                else { dx = pts[i + 1].x - pts[i - 1].x; dy = pts[i + 1].y - pts[i - 1].y; }
-                const len = Math.hypot(dx, dy) || 1;
-                const nx = -dy / len;
-                const ny = dx / len;
-                const px = pts[i].x - nx * 2;
-                const py = pts[i].y - ny * 2;
-                if (i === 0) ctx.moveTo(px, py);
-                else ctx.lineTo(px, py);
-              }
-              ctx.stroke();
-
-              // Center line offset +2
-              ctx.beginPath();
-              for (let i = 0; i < n; i++) {
-                let dx = 0, dy = 0;
-                if (i === 0) { dx = pts[1].x - pts[0].x; dy = pts[1].y - pts[0].y; }
-                else if (i === n - 1) { dx = pts[n - 1].x - pts[n - 2].x; dy = pts[n - 1].y - pts[n - 2].y; }
-                else { dx = pts[i + 1].x - pts[i - 1].x; dy = pts[i + 1].y - pts[i - 1].y; }
-                const len = Math.hypot(dx, dy) || 1;
-                const nx = -dy / len;
-                const ny = dx / len;
-                const px = pts[i].x + nx * 2;
-                const py = pts[i].y + ny * 2;
-                if (i === 0) ctx.moveTo(px, py);
-                else ctx.lineTo(px, py);
-              }
-              ctx.stroke();
-            }
-          }
-
-          // White Dashed Lane Dividers for multi-lane curved boulevards & one-way streets
-          if (!road.isDirt && !road.isGravel && !road.isService && (road.lanes >= 4 || (road.isOneWay && road.lanes >= 2))) {
-            const totalLanes = road.lanes;
-            const laneW = road.width / totalLanes;
-            ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
-            ctx.lineWidth = 1.5;
-            ctx.setLineDash([12, 16]);
-            for (let div = 1; div < totalLanes; div++) {
-              // Skip center divider on two-way roads (already yellow double line)
-              if (!road.isOneWay && Math.abs(div - totalLanes * 0.5) < 0.01) continue;
-              const lat = (div - totalLanes * 0.5) * laneW;
-              ctx.beginPath();
-              for (let i = 0; i < n; i++) {
-                let dx = 0, dy = 0;
-                if (i === 0) { dx = pts[1].x - pts[0].x; dy = pts[1].y - pts[0].y; }
-                else if (i === n - 1) { dx = pts[n - 1].x - pts[n - 2].x; dy = pts[n - 1].y - pts[n - 2].y; }
-                else { dx = pts[i + 1].x - pts[i - 1].x; dy = pts[i + 1].y - pts[i - 1].y; }
-                const len = Math.hypot(dx, dy) || 1;
-                const nx = -dy / len;
-                const ny = dx / len;
-                const px = pts[i].x + nx * lat;
-                const py = pts[i].y + ny * lat;
-                if (i === 0) ctx.moveTo(px, py);
-                else ctx.lineTo(px, py);
-              }
-              ctx.stroke();
-            }
-            ctx.setLineDash([]);
-          }
-
-          // White Outer Edge Lines
-          if (!road.isDirt) {
-            ctx.strokeStyle = road.isGravel ? 'rgba(255, 255, 255, 0.15)' : '#94a3b8';
-            ctx.lineWidth = 1.5;
-
-            // Left Edge Line
-            ctx.beginPath();
-            for (let i = 0; i < n; i++) {
-              let dx = 0, dy = 0;
-              if (i === 0) { dx = pts[1].x - pts[0].x; dy = pts[1].y - pts[0].y; }
-              else if (i === n - 1) { dx = pts[n - 1].x - pts[n - 2].x; dy = pts[n - 1].y - pts[n - 2].y; }
-              else { dx = pts[i + 1].x - pts[i - 1].x; dy = pts[i + 1].y - pts[i - 1].y; }
-              const len = Math.hypot(dx, dy) || 1;
-              const nx = -dy / len;
-              const ny = dx / len;
-              const px = pts[i].x - nx * (halfW - 2);
-              const py = pts[i].y - ny * (halfW - 2);
-              if (i === 0) ctx.moveTo(px, py);
-              else ctx.lineTo(px, py);
-            }
-            ctx.stroke();
-
-            // Right Edge Line
-            ctx.beginPath();
-            for (let i = 0; i < n; i++) {
-              let dx = 0, dy = 0;
-              if (i === 0) { dx = pts[1].x - pts[0].x; dy = pts[1].y - pts[0].y; }
-              else if (i === n - 1) { dx = pts[n - 1].x - pts[n - 2].x; dy = pts[n - 1].y - pts[n - 2].y; }
-              else { dx = pts[i + 1].x - pts[i - 1].x; dy = pts[i + 1].y - pts[i - 1].y; }
-              const len = Math.hypot(dx, dy) || 1;
-              const nx = -dy / len;
-              const ny = dx / len;
-              const px = pts[i].x + nx * (halfW - 2);
-              const py = pts[i].y + ny * (halfW - 2);
-              if (i === 0) ctx.moveTo(px, py);
-              else ctx.lineTo(px, py);
-            }
-            ctx.stroke();
-          }
-        }
+        drawCurvedRoadMarkings(ctx, road, world, isCountry, palette, cutouts, minX, minY, maxX, maxY);
       } else {
-        // Diagonal / Angled Road Markings
-        const dx = road.x2 - road.x1;
-        const dy = road.y2 - road.y1;
-        const len = Math.hypot(dx, dy);
-        if (len >= 0.5) {
-          const minRX = Math.min(road.x1, road.x2) - road.width;
-          const maxRX = Math.max(road.x1, road.x2) + road.width;
-          const minRY = Math.min(road.y1, road.y2) - road.width;
-          const maxRY = Math.max(road.y1, road.y2) + road.width;
-          if (!(maxRX < minX || minRX > maxX || maxRY < minY || minRY > maxY)) {
-            const angle = Math.atan2(dy, dx);
-            ctx.translate(road.x1, road.y1);
-            ctx.rotate(angle);
-
-            // Double Yellow Center Line
-            if (road.lanes >= 2) {
-              if (road.isGravel) {
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-                ctx.lineWidth = 1.5;
-                ctx.beginPath();
-                ctx.moveTo(0, 0);
-                ctx.lineTo(len, 0);
-                ctx.stroke();
-              } else {
-                ctx.strokeStyle = '#eab308';
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.moveTo(0, -2);
-                ctx.lineTo(len, -2);
-                ctx.moveTo(0, 2);
-                ctx.lineTo(len, 2);
-                ctx.stroke();
-              }
-            }
-
-            // White Dashed Lane Dividers (4 lanes)
-            if (road.lanes === 4 && !road.isGravel) {
-              ctx.strokeStyle = '#f8fafc';
-              ctx.lineWidth = 1.5;
-              ctx.setLineDash([12, 16]);
-              const laneW = road.width / 4;
-              ctx.beginPath();
-              ctx.moveTo(0, -laneW);
-              ctx.lineTo(len, -laneW);
-              ctx.moveTo(0, laneW);
-              ctx.lineTo(len, laneW);
-              ctx.stroke();
-              ctx.setLineDash([]);
-            }
-
-            // White Outer Edge Lines
-            ctx.strokeStyle = road.isGravel ? 'rgba(255, 255, 255, 0.15)' : '#94a3b8';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.moveTo(0, -halfW + 1);
-            ctx.lineTo(len, -halfW + 1);
-            ctx.moveTo(0, halfW - 1);
-            ctx.lineTo(len, halfW - 1);
-            ctx.stroke();
-          }
-        }
+        drawStraightRoadMarkings(ctx, road, world, isCountry, palette, junctionShapes, cutouts);
       }
       ctx.restore();
     }
     ctx.restore();
 
-    // Markings of angled junctions
+    // CIS 1.17 yellow zig-zag markings along bus stop pockets
+    if (!skipIntersections) {
+      drawBusStopMarkings(ctx, world.props, world.roads, minX, minY, maxX, maxY, roadSnow);
+    }
+
+    // Markings of angled junctions (CIS white 1.1 / 1.2 / 1.3 / 1.5 / 1.7)
+    const jSnowFade = Math.max(0.36, 1 - roadSnow * 0.55);
+    const jWhite = `rgba(248, 250, 252, ${(0.92 * jSnowFade).toFixed(3)})`;
+    const jEdgeWhite = `rgba(241, 245, 249, ${(0.86 * jSnowFade).toFixed(3)})`;
+    const jGuideWhite = `rgba(248, 250, 252, ${(0.82 * jSnowFade).toFixed(3)})`;
+
     ctx.save();
     ctx.lineJoin = 'round';
     for (const shape of visibleJunctions) {
       if (shape.surface !== 'asphalt') continue;
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 1.5;
+
+      ctx.strokeStyle = jEdgeWhite;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
       for (const line of shape.edgeLines) tracePolyline(line);
       ctx.stroke();
 
-      // Double yellow: one wide stroke would need the asphalt redrawn in the gap, so offset both lines instead
-      ctx.strokeStyle = '#eab308';
-      ctx.lineWidth = 1.9;
-      ctx.beginPath();
-      for (const line of shape.centerLines) {
-        for (const side of [-2, 2]) {
-          const last = line.length - 2;
-          for (let i = 0; i <= last; i += 2) {
-            const a = Math.max(0, i - 2);
-            const b = Math.min(last, i + 2);
-            const dx = line[b] - line[a];
-            const dy = line[b + 1] - line[a + 1];
-            const len = Math.hypot(dx, dy) || 1;
-            const x = line[i] - (dy / len) * side;
-            const y = line[i + 1] + (dx / len) * side;
-            if (i === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
+      if (shape.centerLines.length > 0) {
+        ctx.strokeStyle = jWhite;
+        ctx.lineWidth = 1.75;
+        ctx.beginPath();
+        for (const line of shape.centerLines) tracePolyline(line);
+        ctx.stroke();
+      }
+
+      if (shape.doubleCenterLines.length > 0) {
+        ctx.strokeStyle = jWhite;
+        ctx.lineWidth = 1.65;
+        ctx.beginPath();
+        for (const line of shape.doubleCenterLines) {
+          for (const side of [-2.2, 2.2]) {
+            const last = line.length - 2;
+            for (let i = 0; i <= last; i += 2) {
+              const a = Math.max(0, i - 2);
+              const b = Math.min(last, i + 2);
+              const dx = line[b] - line[a];
+              const dy = line[b + 1] - line[a + 1];
+              const len = Math.hypot(dx, dy) || 1;
+              const x = line[i] - (dy / len) * side;
+              const y = line[i + 1] + (dx / len) * side;
+              if (i === 0) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
           }
         }
+        ctx.stroke();
       }
-      ctx.stroke();
 
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([12, 16]);
-      ctx.beginPath();
-      for (const line of shape.laneDividers) tracePolyline(line);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (shape.guideLines.length > 0) {
+        ctx.strokeStyle = jGuideWhite;
+        ctx.lineWidth = 1.45;
+        ctx.setLineDash([7, 9]);
+        ctx.beginPath();
+        for (const line of shape.guideLines) tracePolyline(line);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (shape.laneDividers.length > 0) {
+        ctx.strokeStyle = jWhite;
+        ctx.lineWidth = 1.55;
+        ctx.setLineDash([10, 22]);
+        ctx.beginPath();
+        for (const line of shape.laneDividers) tracePolyline(line);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
     ctx.restore();
 
     // City Exit 4-lane -> 2-lane M-12 Markings (x = 8000..8240, y = 4000)
     if (maxX >= 7995 && minX <= 8245 && maxY >= 3900 && minY <= 4100) {
+      const exitFade = Math.max(0.36, 1 - roadSnow * 0.55);
+      const exitWhite = `rgba(248, 250, 252, ${(0.92 * exitFade).toFixed(3)})`;
+      const exitEdge = `rgba(241, 245, 249, ${(0.88 * exitFade).toFixed(3)})`;
       ctx.save();
-      // Double yellow centerline across the transition
-      ctx.strokeStyle = '#eab308';
-      ctx.lineWidth = 2;
+
+      // Double white 1.3 transitioning into single solid white 1.1 on 2-lane highway
+      ctx.strokeStyle = exitWhite;
+      ctx.lineWidth = 1.65;
       ctx.beginPath();
-      ctx.moveTo(8000, 3998);
-      ctx.lineTo(8240, 3998);
-      ctx.moveTo(8000, 4002);
-      ctx.lineTo(8240, 4002);
+      ctx.moveTo(8000, 3997.8);
+      ctx.lineTo(8140, 3997.8);
+      ctx.moveTo(8000, 4002.2);
+      ctx.lineTo(8140, 4002.2);
       ctx.stroke();
 
-      // Tapered outer edge lines
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(8140, 4000);
+      ctx.lineTo(8240, 4000);
+      ctx.stroke();
+
+      // Tapered outer 1.2 white edge lines
+      ctx.strokeStyle = exitEdge;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(8000, 3905);
       ctx.lineTo(8240, 3953);
@@ -3983,36 +3689,34 @@ export class GameRenderer {
       ctx.lineTo(8240, 4047);
       ctx.stroke();
 
-      // Eastbound outer lane merge dashed guide (y=4048 -> tapers in at x=8140)
-      ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([10, 12]);
+      // Eastbound outer lane merge 1.5 dashed guide
+      ctx.strokeStyle = exitWhite;
+      ctx.lineWidth = 1.55;
+      ctx.setLineDash([10, 22]);
       ctx.beginPath();
       ctx.moveTo(8000, 4048);
       ctx.lineTo(8135, 4048);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Painted merge-left chevron arrow on dropping eastbound lane
-      ctx.save();
-      ctx.translate(8065, 4066);
-      ctx.rotate(-0.34);
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.82)';
+      // CIS 1.16.2 hatched taper island along closing right lane
+      ctx.strokeStyle = `rgba(248, 250, 252, ${(0.62 * exitFade).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(12, 0);
-      ctx.lineTo(2, -6);
-      ctx.lineTo(2, -2.2);
-      ctx.lineTo(-10, -2.2);
-      ctx.lineTo(-10, 2.2);
-      ctx.lineTo(2, 2.2);
-      ctx.lineTo(2, 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      for (let hx = 8138; hx <= 8222; hx += 12) {
+        const edgeY = 4095 - ((hx - 8000) / 240) * 48;
+        ctx.moveTo(hx, Math.min(edgeY - 3, 4048));
+        ctx.lineTo(hx + 8, edgeY - 3);
+      }
+      ctx.stroke();
+
+      // CIS 1.19 curved lane-merge warning arrows
+      drawCisMergeArrow119(ctx, 8050, 4072, 0, 'left', exitWhite);
+      drawCisMergeArrow119(ctx, 8102, 4070, 0, 'left', exitWhite);
       ctx.restore();
     }
 
-    // Stop Lines & Zebra Crosswalks
+    // Stop Lines (1.12), Yield Lines & Triangles (1.13 / 1.20), Lane Arrows (1.18) & Zebra Crosswalks (1.14.1)
     for (const inter of intersections) {
       // Zebras of angled roads lie outside the junction box
       const reach = junctionShapes.has(inter.id) ? 320 : 40;
@@ -4020,46 +3724,13 @@ export class GameRenderer {
           inter.y + inter.height / 2 + reach < minY || inter.y - inter.height / 2 - reach > maxY) continue;
 
       if (!inter.isDirt && !inter.isGravel) {
-        // Crosswalks (Zebras) on paved roads
+        const hasTrafficLights = Boolean(inter.hasLights);
         for (const cw of inter.crosswalks || []) {
-          ctx.fillStyle = '#f8fafc';
-          if (cw.angle !== undefined && cw.cx !== undefined && cw.cy !== undefined && cw.length && cw.depth) {
-            ctx.save();
-            ctx.translate(cw.cx, cw.cy);
-            ctx.rotate(cw.angle);
-            const numStripes = Math.max(2, Math.floor(cw.length / 11));
-            const step = cw.length / numStripes;
-            const stripeW = Math.min(6, step * 0.52);
-            for (let s = 0; s < numStripes; s++) {
-              const sx = -cw.length * 0.5 + s * step + (step - stripeW) * 0.5;
-              ctx.fillRect(sx, -cw.depth * 0.5 + 1.5, stripeW, cw.depth - 3);
-            }
-            ctx.restore();
-            continue;
-          }
-          const isHoriz = cw.width > cw.height;
-          if (isHoriz) {
-            const numStripes = Math.floor(cw.width / 14);
-            for (let s = 0; s < numStripes; s++) {
-              ctx.fillRect(cw.x + s * 14 + 3, cw.y + 2, 8, cw.height - 4);
-            }
-          } else {
-            const numStripes = Math.floor(cw.height / 14);
-            for (let s = 0; s < numStripes; s++) {
-              ctx.fillRect(cw.x + 2, cw.y + s * 14 + 3, cw.width - 4, 8);
-            }
-          }
+          const f = crosswalkFrame(cw);
+          drawCrosswalkZebra(ctx, f.x, f.y, f.angle, f.length, f.depth, hasTrafficLights, roadSnow);
         }
 
-        // Stop Lines (Solid White) on paved roads
-        for (const sl of inter.stopLines || []) {
-          ctx.strokeStyle = '#f8fafc';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(sl.x1, sl.y1);
-          ctx.lineTo(sl.x2, sl.y2);
-          ctx.stroke();
-        }
+        drawIntersectionStopAndArrowMarkings(ctx, inter, roadSnow);
       }
     }
 
@@ -6323,8 +5994,8 @@ export class GameRenderer {
     const paths = world.pedestrianPaths;
     if (!paths || paths.length === 0) return;
 
+    const roadSnow = getEffectiveWeatherWeights(world).roadSnowCover;
     ctx.save();
-    ctx.fillStyle = '#f8fafc';
     for (let i = 0; i < paths.length; i++) {
       const p = paths[i];
       if (!p.visual || !p.isCrosswalk || !p.waypoints || p.waypoints.length < 2) continue;
@@ -6350,18 +6021,7 @@ export class GameRenderer {
         const cx = (a.x + b.x) * 0.5;
         const cy = (a.y + b.y) * 0.5;
         const angle = Math.atan2(dy, dx);
-        const numStripes = Math.max(2, Math.floor(len / 11));
-        const step = len / numStripes;
-        const stripeW = Math.min(6, step * 0.52);
-
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(angle);
-        for (let s = 0; s < numStripes; s++) {
-          const sx = -len * 0.5 + s * step + (step - stripeW) * 0.5;
-          ctx.fillRect(sx, -depth * 0.5 + 1.5, stripeW, depth - 3);
-        }
-        ctx.restore();
+        drawCrosswalkZebra(ctx, cx, cy, angle, len, depth, false, roadSnow);
       }
     }
     ctx.restore();
@@ -7165,58 +6825,8 @@ export class GameRenderer {
 
   // --- DIRECTION ARROWS ON PARKING DRIVEWAYS (РАЗМЕТКА 1.18) ---
   private drawParkingArrow(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, type: 'straight' | 'turn_left' | 'turn_right' = 'straight') {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.strokeStyle = '#f8fafc';
-
-    if (type === 'straight') {
-      // Slender shaft and sharp triangular head
-      ctx.beginPath();
-      ctx.moveTo(12, 0);
-      ctx.lineTo(2, -6.5);
-      ctx.lineTo(3.5, -2.5);
-      ctx.lineTo(-12, -2.5);
-      ctx.lineTo(-12, 2.5);
-      ctx.lineTo(3.5, 2.5);
-      ctx.lineTo(2, 6.5);
-      ctx.closePath();
-      ctx.fill();
-    } else if (type === 'turn_right') {
-      ctx.lineWidth = 4.5;
-      ctx.lineCap = 'butt';
-      ctx.beginPath();
-      ctx.moveTo(-10, 0);
-      ctx.quadraticCurveTo(0, 0, 4, 7);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(4, 15);
-      ctx.lineTo(-2, 7.5);
-      ctx.lineTo(2, 8.5);
-      ctx.lineTo(10, 7.5);
-      ctx.closePath();
-      ctx.fill();
-    } else if (type === 'turn_left') {
-      ctx.lineWidth = 4.5;
-      ctx.lineCap = 'butt';
-      ctx.beginPath();
-      ctx.moveTo(-10, 0);
-      ctx.quadraticCurveTo(0, 0, 4, -7);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(4, -15);
-      ctx.lineTo(10, -7.5);
-      ctx.lineTo(2, -8.5);
-      ctx.lineTo(-2, -7.5);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    ctx.restore();
+    const kind = type === 'turn_left' ? 'left' : type === 'turn_right' ? 'right' : 'straight';
+    drawCisArrow118(ctx, x, y, angle, kind, '#f8fafc');
   }
 
   // --- BUILDINGS: BASE & ROOF SPLIT ENGINE ---

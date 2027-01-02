@@ -246,31 +246,62 @@ export class GasStationRenderer {
     const spotW = 32;
     const spotH = 50;
 
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.6;
 
     for (let i = 0; i < 5; i++) {
       const px = parkStartX + i * (spotW + 6);
-      ctx.strokeRect(px, parkY, spotW, spotH);
+      ctx.beginPath();
+      ctx.moveTo(px, parkY + spotH);
+      ctx.lineTo(px, parkY);
+      ctx.lineTo(px + spotW, parkY);
+      ctx.lineTo(px + spotW, parkY + spotH);
+      ctx.stroke();
 
-      // Yellow wheel stops
-      ctx.fillStyle = '#eab308';
-      ctx.fillRect(px + 3, parkY + 3, spotW - 6, 4);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(px + 4, parkY + 4, spotW - 8, 4);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(px + 5, parkY + 5, spotW - 10, 1.5);
 
       if (i === 0) {
-        // Disabled parking icon
-        ctx.fillStyle = '#0284c7';
-        ctx.fillRect(px + 6, parkY + 18, spotW - 12, 20);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.fillText('P', px + spotW / 2, parkY + 28);
+        ctx.save();
+        ctx.translate(px + spotW / 2, parkY + spotH * 0.56);
+        ctx.scale(0.65, 0.65);
+        ctx.strokeStyle = '#f8fafc';
+        ctx.fillStyle = '#f8fafc';
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.arc(0, -9, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, -6);
+        ctx.lineTo(-2.5, 1);
+        ctx.lineTo(4.5, 1);
+        ctx.lineTo(4.5, 6.5);
+        ctx.lineTo(7, 6.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-1.5, -2.5);
+        ctx.lineTo(1.5, -1);
+        ctx.lineTo(2, 2.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(-2, 1.5, 5.2, 0.45, Math.PI * 1.82);
+        ctx.stroke();
+        ctx.restore();
       }
     }
 
-    // Pedestrian Zebra Crossing across the lane connecting parking plaza to canopy
-    ctx.fillStyle = '#ffffff';
-    for (let zx = 5210; zx <= 5235; zx += 12) {
-      ctx.fillRect(zx, 5070, 8, 30);
+    // Pedestrian Zebra Crossing (1.14.1 white-yellow) across the lane connecting parking plaza to canopy
+    ctx.fillStyle = '#facc15';
+    for (let zx = 5214; zx <= 5232; zx += 12) {
+      ctx.fillRect(zx, 5071, 5, 28);
+    }
+    ctx.fillStyle = '#f8fafc';
+    for (let zx = 5208; zx <= 5238; zx += 12) {
+      ctx.fillRect(zx, 5070, 6, 30);
     }
 
     // 6. Underground Storage Tank Manholes (East Apron)
