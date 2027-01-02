@@ -26,11 +26,19 @@ export type FieldCropType =
   | 'canyon_clay'   // Terracotta clay & rock
   | 'desert_dune';  // Golden sand dunes with wind ripples
 
+export interface FieldRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface AgriculturalField {
   id: string;
   name: string;
   type: FieldCropType;
-  bounds: { x: number; y: number; width: number; height: number };
+  bounds: FieldRect;
+  exclusions?: FieldRect[];  // Cutouts for fenced substations, yards, or infrastructure inside field bounds
   furrowAngle: number;       // Radians (angle of plow furrows / rows)
   furrowSpacing: number;     // Pixels between furrows
   hasTramlines?: boolean;    // Harvester/tractor tramlines (технологическая колея)
@@ -38,6 +46,52 @@ export interface AgriculturalField {
   hasHayBales?: boolean;     // Scattered round straw bales
   hayBalePositions?: { x: number; y: number; angle: number }[];
   borderBermWidth?: number;  // Raised earth boundary ridge width
+}
+
+/** True when (x, y) is inside field.bounds and outside all field.exclusions. */
+export function isPointInAgriculturalField(field: AgriculturalField, x: number, y: number, pad = 0): boolean {
+  const b = field.bounds;
+  if (x < b.x - pad || x > b.x + b.width + pad || y < b.y - pad || y > b.y + b.height + pad) {
+    return false;
+  }
+  const excl = field.exclusions;
+  if (excl) {
+    for (let i = 0; i < excl.length; i++) {
+      const ex = excl[i];
+      if (x >= ex.x - pad && x <= ex.x + ex.width + pad && y >= ex.y - pad && y <= ex.y + ex.height + pad) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Returns 0..1 indicating whether (x, y) lies directly inside a tractor/sprayer tramline
+ * (двойная технологическая колея) aligned to field.furrowAngle.
+ * Shared across static ground rendering, standing crop culling, and tire drag physics.
+ */
+export function getFieldTramlineFactor(field: AgriculturalField, x: number, y: number): number {
+  if (!field.hasTramlines || !field.tramlineSpacing || field.tramlineSpacing < 40) return 0;
+  const b = field.bounds;
+  const headland = Math.max(22, (field.borderBermWidth || 14) + 18);
+  const dxEdge = Math.min(x - b.x, b.x + b.width - x);
+  const dyEdge = Math.min(y - b.y, b.y + b.height - y);
+  if (dxEdge < headland || dyEdge < headland) return 0;
+
+  const cx = b.x + b.width * 0.5;
+  const cy = b.y + b.height * 0.5;
+  const cosA = Math.cos(field.furrowAngle);
+  const sinA = Math.sin(field.furrowAngle);
+  // Perpendicular coordinate across furrow rows
+  const perp = -(x - cx) * sinA + (y - cy) * cosA;
+  const spacing = field.tramlineSpacing;
+  const mod = ((perp % spacing) + spacing) % spacing;
+  const distFromCenter = Math.abs(mod - spacing * 0.5);
+  // Standard dual wheel track gauge ~26px center-to-center (±13px), each rut ~7.5px wide
+  const distFromRut = Math.abs(distFromCenter - 13);
+  if (distFromRut >= 5.5) return 0;
+  return distFromRut <= 2.4 ? 1 : 1 - (distFromRut - 2.4) / 3.1;
 }
 
 export interface LandmarkHill {
@@ -195,7 +249,11 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_plowed_north',
     name: 'Восточная Пашня (Чернозём)',
     type: 'plowed',
-    bounds: { x: 8200, y: 4950, width: 2550, height: 1400 },
+    bounds: { x: 8320, y: 4950, width: 2430, height: 1340 },
+    exclusions: [
+      // ПС-220/110/10 кВ «Южная» (fenced substation yard + gravel verge)
+      { x: 8535, y: 5405, width: 530, height: 390 }
+    ],
     furrowAngle: 0.22,
     furrowSpacing: 10,
     borderBermWidth: 14
@@ -205,7 +263,7 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_wheat_central',
     name: 'Золотая Нива (Озимая пшеница)',
     type: 'wheat',
-    bounds: { x: 8200, y: 6550, width: 2050, height: 1280 },
+    bounds: { x: 8320, y: 6550, width: 1930, height: 1280 },
     furrowAngle: -0.15,
     furrowSpacing: 14,
     hasTramlines: true,
@@ -273,7 +331,7 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_west_plowed',
     name: 'Полыновские Угодья (Пахота)',
     type: 'plowed',
-    bounds: { x: 8250, y: 2250, width: 1950, height: 1450 },
+    bounds: { x: 8360, y: 2250, width: 1840, height: 1450 },
     furrowAngle: -0.32,
     furrowSpacing: 10,
     borderBermWidth: 14
@@ -305,6 +363,10 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     name: 'Привокзальные Заливные Луга',
     type: 'clover',
     bounds: { x: 8200, y: 9150, width: 2350, height: 1750 },
+    exclusions: [
+      // ТПС-110/27,5 кВ «Степная» (ЖД)
+      { x: 9595, y: 9150, width: 410, height: 295 }
+    ],
     furrowAngle: 0.45,
     furrowSpacing: 22,
     borderBermWidth: 15
@@ -315,7 +377,7 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_east_n_0',
     name: 'Золотая нива (Пшеница)',
     type: 'wheat',
-    bounds: { x: 76200, y: 7119, width: 3250, height: 1849 },
+    bounds: { x: 76200, y: 7119, width: 3250, height: 1521 },
     furrowAngle: 0.08,
     furrowSpacing: 14,
     hasTramlines: true,
@@ -324,10 +386,10 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     hayBalePositions: [
       { x: 77234, y: 7605, angle: -0.301 },
       { x: 76566, y: 7431, angle: 0.151 },
-      { x: 78428, y: 8553, angle: -0.405 },
+      { x: 78428, y: 8420, angle: -0.405 },
       { x: 78048, y: 7305, angle: 0.021 },
       { x: 77287, y: 7900, angle: 0.669 },
-      { x: 78935, y: 8657, angle: 0.304 },
+      { x: 78935, y: 8380, angle: 0.304 },
       { x: 77521, y: 8327, angle: 0.394 }
     ],
     borderBermWidth: 15
@@ -347,7 +409,7 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_east_n_1',
     name: 'Пашня чернозёма',
     type: 'plowed',
-    bounds: { x: 80000, y: 7189, width: 3250, height: 1743 },
+    bounds: { x: 80000, y: 7189, width: 3250, height: 1451 },
     furrowAngle: 0.091,
     furrowSpacing: 10,
     borderBermWidth: 15
@@ -377,17 +439,17 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_east_n_3',
     name: 'Клеверный сенокос',
     type: 'clover',
-    bounds: { x: 87600, y: 7163, width: 3250, height: 1769 },
+    bounds: { x: 87600, y: 7163, width: 3250, height: 1477 },
     furrowAngle: -0.109,
     furrowSpacing: 24,
     hasHayBales: true,
     hayBalePositions: [
       { x: 88502, y: 7908, angle: -0.34 },
-      { x: 88899, y: 8649, angle: -0.086 },
+      { x: 88899, y: 8420, angle: -0.086 },
       { x: 90203, y: 8043, angle: -0.659 },
       { x: 87857, y: 8362, angle: 0.347 },
       { x: 89958, y: 7890, angle: 0.016 },
-      { x: 87884, y: 8488, angle: -0.08 },
+      { x: 87884, y: 8440, angle: -0.08 },
       { x: 89790, y: 7960, angle: -0.071 }
     ],
     borderBermWidth: 15
@@ -405,7 +467,7 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_east_n_4',
     name: 'Золотая нива (Пшеница)',
     type: 'wheat',
-    bounds: { x: 91400, y: 7326, width: 3250, height: 1606 },
+    bounds: { x: 91400, y: 7326, width: 3250, height: 1314 },
     furrowAngle: -0.116,
     furrowSpacing: 14,
     hasTramlines: true,
@@ -416,7 +478,7 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
       { x: 92151, y: 7968, angle: -0.576 },
       { x: 91733, y: 7513, angle: -0.529 },
       { x: 92041, y: 8051, angle: -0.57 },
-      { x: 92154, y: 8673, angle: -0.554 },
+      { x: 92154, y: 8420, angle: -0.554 },
       { x: 92535, y: 7716, angle: 0.064 },
       { x: 92086, y: 8187, angle: 0.237 }
     ],
@@ -447,20 +509,20 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_east_n_6',
     name: 'Золотая нива (Пшеница)',
     type: 'wheat',
-    bounds: { x: 99000, y: 7924, width: 3250, height: 2076 },
+    bounds: { x: 99000, y: 7160, width: 3250, height: 1480 },
     furrowAngle: 0.098,
     furrowSpacing: 14,
     hasTramlines: true,
     tramlineSpacing: 170,
     hasHayBales: true,
     hayBalePositions: [
-      { x: 101942, y: 8519, angle: -0.059 },
-      { x: 100260, y: 8502, angle: -0.593 },
-      { x: 99222, y: 8878, angle: 0.512 },
-      { x: 101439, y: 8410, angle: -0.327 },
-      { x: 101539, y: 9216, angle: -0.471 },
-      { x: 101051, y: 9345, angle: -0.475 },
-      { x: 99520, y: 9265, angle: -0.422 }
+      { x: 101942, y: 7620, angle: -0.059 },
+      { x: 100260, y: 7540, angle: -0.593 },
+      { x: 99280, y: 7920, angle: 0.512 },
+      { x: 101439, y: 7490, angle: -0.327 },
+      { x: 101539, y: 8240, angle: -0.471 },
+      { x: 101051, y: 8390, angle: -0.475 },
+      { x: 99520, y: 8320, angle: -0.422 }
     ],
     borderBermWidth: 15
   },
@@ -479,7 +541,7 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_east_n_7',
     name: 'Пашня чернозёма',
     type: 'plowed',
-    bounds: { x: 102800, y: 8631, width: 3250, height: 2032 },
+    bounds: { x: 102980, y: 9020, width: 3070, height: 1643 },
     furrowAngle: 0.096,
     furrowSpacing: 10,
     borderBermWidth: 15
@@ -528,16 +590,16 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_east_n_9',
     name: 'Клеверный сенокос',
     type: 'clover',
-    bounds: { x: 110400, y: 8503, width: 3250, height: 1771 },
+    bounds: { x: 110400, y: 9020, width: 3250, height: 1254 },
     furrowAngle: -0.111,
     furrowSpacing: 24,
     hasHayBales: true,
     hayBalePositions: [
       { x: 113131, y: 9467, angle: -0.481 },
-      { x: 110923, y: 8950, angle: 0.52 },
-      { x: 111891, y: 8749, angle: 0.292 },
+      { x: 110923, y: 9240, angle: 0.52 },
+      { x: 111891, y: 9280, angle: 0.292 },
       { x: 112471, y: 9649, angle: -0.404 },
-      { x: 111341, y: 8913, angle: -0.166 },
+      { x: 111341, y: 9260, angle: -0.166 },
       { x: 110987, y: 10062, angle: -0.305 },
       { x: 112853, y: 9567, angle: 0.395 }
     ],
@@ -547,19 +609,19 @@ export const AGRICULTURAL_FIELDS: AgriculturalField[] = [
     id: 'field_east_n_10',
     name: 'Золотая нива (Пшеница)',
     type: 'wheat',
-    bounds: { x: 114200, y: 8538, width: 3250, height: 1739 },
+    bounds: { x: 114200, y: 9020, width: 3250, height: 1257 },
     furrowAngle: 0.085,
     furrowSpacing: 14,
     hasTramlines: true,
     tramlineSpacing: 170,
     hasHayBales: true,
     hayBalePositions: [
-      { x: 114564, y: 8739, angle: -0.006 },
+      { x: 114564, y: 9240, angle: -0.006 },
       { x: 115740, y: 9642, angle: 0.088 },
       { x: 115370, y: 9864, angle: -0.048 },
       { x: 116833, y: 9697, angle: 0.32 },
       { x: 116859, y: 9390, angle: 0.345 },
-      { x: 115225, y: 8968, angle: -0.228 },
+      { x: 115225, y: 9260, angle: -0.228 },
       { x: 116155, y: 9879, angle: 0.316 }
     ],
     borderBermWidth: 15

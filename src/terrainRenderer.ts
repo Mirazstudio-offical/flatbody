@@ -16,13 +16,15 @@ import {
   Building,
   RoadSegment,
   SidewalkBlock,
+  MapPolygonArea,
 } from './types';
 import {
   AGRICULTURAL_FIELDS,
   LANDMARK_HILLS,
-  AgriculturalField,
   getTerrainSlope,
+  isPointInAgriculturalField,
 } from './terrainElevation';
+import { CropRenderer } from './cropRenderer';
 import { getBiomeSampleAt } from './biomeSystem';
 import { getEffectiveWeatherWeights } from './weatherTransition';
 import { getRiverWaterAt } from './riverSystem';
@@ -1010,7 +1012,7 @@ export class TerrainRenderer {
     }
   }
 
-  // --- 5. AGRICULTURAL FIELD PARCELS (Organic non-striped soil & crop understories) ---
+  // --- 5. AGRICULTURAL FIELD PARCELS (Ultra-detailed rotated row/furrow textures, tramlines, headlands & cutouts) ---
   private static renderAgriculturalFieldParcels(
     ctx: CanvasRenderingContext2D,
     world: GameWorld,
@@ -1021,7 +1023,6 @@ export class TerrainRenderer {
     isWet: boolean = false
   ) {
     const season = world.calendar?.season;
-    const isWinter = season === 'winter';
     const reliefPat = this.getTerrainMicroReliefPattern(ctx, isWet, season);
 
     for (const field of AGRICULTURAL_FIELDS) {
@@ -1030,200 +1031,19 @@ export class TerrainRenderer {
         continue;
       }
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(b.x, b.y, b.width, b.height);
-      ctx.clip();
-
-      switch (field.type) {
-        case 'plowed':
-          this.renderPlowedArableField(ctx, field, minX, minY, maxX, maxY, isWet && !isWinter);
-          break;
-        case 'wheat':
-          this.renderGoldenWheatField(ctx, field, minX, minY, maxX, maxY);
-          break;
-        case 'clover':
-          this.renderCloverAlfalfaField(ctx, field, minX, minY, maxX, maxY, reliefPat);
-          break;
-        case 'sunflower':
-          this.renderSunflowerField(ctx, field, minX, minY, maxX, maxY, reliefPat);
-          break;
-        case 'pasture':
-          this.renderPastureField(ctx, field, minX, minY, maxX, maxY, reliefPat);
-          break;
-        default:
-          break;
-      }
-
-      if (isWinter) {
-        ctx.fillStyle = 'rgba(241, 245, 249, 0.62)';
-        ctx.fillRect(b.x, b.y, b.width, b.height);
-      }
-
-      ctx.restore();
-      this.renderFieldBoundaryBerm(ctx, field, minX, minY, maxX, maxY);
+      CropRenderer.renderFieldStaticBase(
+        ctx,
+        world,
+        field,
+        minX,
+        minY,
+        maxX,
+        maxY,
+        isWet,
+        season,
+        reliefPat
+      );
     }
-  }
-
-  // --- PLOWED ARABLE FIELD (Спокойная бархатистая пашня чернозема) ---
-  private static renderPlowedArableField(
-    ctx: CanvasRenderingContext2D,
-    field: AgriculturalField,
-    _minX: number,
-    _minY: number,
-    _maxX: number,
-    _maxY: number,
-    isWet: boolean = false
-  ) {
-    const b = field.bounds;
-    const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.width, b.y + b.height);
-    if (isWet) {
-      grad.addColorStop(0, '#1d140d');
-      grad.addColorStop(0.5, '#170f0a');
-      grad.addColorStop(1, '#211710');
-    } else {
-      grad.addColorStop(0, '#332419');
-      grad.addColorStop(0.5, '#2b1e14');
-      grad.addColorStop(1, '#36271b');
-    }
-    ctx.fillStyle = grad;
-    ctx.fillRect(b.x, b.y, b.width, b.height);
-  }
-
-  // --- GOLDEN WHEAT FIELD BASE (Матовая золотая основа пшеничного поля) ---
-  private static renderGoldenWheatField(
-    ctx: CanvasRenderingContext2D,
-    field: AgriculturalField,
-    _minX: number,
-    _minY: number,
-    _maxX: number,
-    _maxY: number
-  ) {
-    const b = field.bounds;
-    const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.width, b.y + b.height);
-    grad.addColorStop(0, '#7c6228');
-    grad.addColorStop(0.5, '#85692b');
-    grad.addColorStop(1, '#755c25');
-    ctx.fillStyle = grad;
-    ctx.fillRect(b.x, b.y, b.width, b.height);
-  }
-
-  // --- CLOVER & ALFALFA MEADOW BASE (Густой клеверный луг) ---
-  private static renderCloverAlfalfaField(
-    ctx: CanvasRenderingContext2D,
-    field: AgriculturalField,
-    minX: number,
-    minY: number,
-    maxX: number,
-    maxY: number,
-    reliefPat?: CanvasPattern | null
-  ) {
-    const b = field.bounds;
-    const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.width, b.y + b.height);
-    grad.addColorStop(0, '#235931');
-    grad.addColorStop(0.5, '#276136');
-    grad.addColorStop(1, '#20522d');
-    ctx.fillStyle = grad;
-    ctx.fillRect(b.x, b.y, b.width, b.height);
-
-    if (reliefPat) {
-      const ix = Math.max(b.x, minX);
-      const iy = Math.max(b.y, minY);
-      const iw = Math.min(b.x + b.width, maxX) - ix;
-      const ih = Math.min(b.y + b.height, maxY) - iy;
-      if (iw > 0 && ih > 0) {
-        ctx.fillStyle = reliefPat;
-        ctx.fillRect(ix, iy, iw, ih);
-      }
-    }
-  }
-
-  // --- SUNFLOWER BLOOMING FIELD BASE (Основа поля подсолнухов с густым подшерстком) ---
-  private static renderSunflowerField(
-    ctx: CanvasRenderingContext2D,
-    field: AgriculturalField,
-    minX: number,
-    minY: number,
-    maxX: number,
-    maxY: number,
-    reliefPat?: CanvasPattern | null
-  ) {
-    const b = field.bounds;
-    const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.width, b.y + b.height);
-    grad.addColorStop(0, '#244f28');
-    grad.addColorStop(0.5, '#28562c');
-    grad.addColorStop(1, '#214824');
-    ctx.fillStyle = grad;
-    ctx.fillRect(b.x, b.y, b.width, b.height);
-
-    if (reliefPat) {
-      const ix = Math.max(b.x, minX);
-      const iy = Math.max(b.y, minY);
-      const iw = Math.min(b.x + b.width, maxX) - ix;
-      const ih = Math.min(b.y + b.height, maxY) - iy;
-      if (iw > 0 && ih > 0) {
-        ctx.fillStyle = reliefPat;
-        ctx.fillRect(ix, iy, iw, ih);
-      }
-    }
-  }
-
-  // --- PASTURE & ROLLING KNOLLS (Густое разнотравное пастбище) ---
-  private static renderPastureField(
-    ctx: CanvasRenderingContext2D,
-    field: AgriculturalField,
-    minX: number,
-    minY: number,
-    maxX: number,
-    maxY: number,
-    reliefPat?: CanvasPattern | null
-  ) {
-    const b = field.bounds;
-    const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.width, b.y + b.height);
-    grad.addColorStop(0, '#275c32');
-    grad.addColorStop(0.5, '#2b6336');
-    grad.addColorStop(1, '#24562e');
-    ctx.fillStyle = grad;
-    ctx.fillRect(b.x, b.y, b.width, b.height);
-
-    if (reliefPat) {
-      const ix = Math.max(b.x, minX);
-      const iy = Math.max(b.y, minY);
-      const iw = Math.min(b.x + b.width, maxX) - ix;
-      const ih = Math.min(b.y + b.height, maxY) - iy;
-      if (iw > 0 && ih > 0) {
-        ctx.fillStyle = reliefPat;
-        ctx.fillRect(ix, iy, iw, ih);
-      }
-    }
-  }
-
-  // --- RAISED FIELD BOUNDARY BERM ---
-  private static renderFieldBoundaryBerm(
-    ctx: CanvasRenderingContext2D,
-    field: AgriculturalField,
-    minX: number,
-    minY: number,
-    maxX: number,
-    maxY: number
-  ) {
-    const b = field.bounds;
-    const bermW = field.borderBermWidth || 14;
-    if (
-      b.x + b.width + bermW < minX ||
-      b.x - bermW > maxX ||
-      b.y + b.height + bermW < minY ||
-      b.y - bermW > maxY
-    ) {
-      return;
-    }
-
-    ctx.save();
-    ctx.strokeStyle = 'rgba(18, 38, 16, 0.35)';
-    ctx.lineWidth = bermW;
-    ctx.lineJoin = 'round';
-    ctx.strokeRect(b.x, b.y, b.width, b.height);
-    ctx.restore();
   }
 
   // --- 6. LANDMARK HILLS, KURGANS & VOLUMETRIC RELIEF GRADIENTS ---
@@ -1306,7 +1126,7 @@ export class TerrainRenderer {
     }
   }
 
-  // --- 7. SCATTERED ROUND HAY BALES / STRAW ROLLS ---
+  // --- 7. SCATTERED ROUND HAY BALES / STRAW ROLLS (Volumetric top-down cylindrical rolls) ---
   private static renderHayBales(
     ctx: CanvasRenderingContext2D,
     world: GameWorld,
@@ -1321,60 +1141,14 @@ export class TerrainRenderer {
 
       for (const bale of field.hayBalePositions) {
         if (
-          bale.x + 30 < minX ||
-          bale.x - 30 > maxX ||
-          bale.y + 30 < minY ||
-          bale.y - 30 > maxY
+          bale.x + 34 < minX ||
+          bale.x - 34 > maxX ||
+          bale.y + 34 < minY ||
+          bale.y - 34 > maxY
         ) {
           continue;
         }
-
-        ctx.save();
-        ctx.translate(bale.x, bale.y);
-        ctx.rotate(bale.angle);
-
-        const baleL = 22;
-        const baleW = 14;
-
-        ctx.fillStyle = 'rgba(10, 15, 10, 0.45)';
-        ctx.beginPath();
-        ctx.ellipse(6, 6, baleL * 0.55, baleW * 0.5, 0.35, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#ca8a04';
-        ctx.fillRect(-baleL / 2, -baleW / 2, baleL, baleW);
-
-        ctx.fillStyle = 'rgba(113, 63, 18, 0.65)';
-        ctx.fillRect(-baleL / 2, baleW * 0.1, baleL, baleW * 0.4);
-
-        ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
-        ctx.fillRect(-baleL / 2, -baleW / 2, baleL, baleW * 0.35);
-
-        ctx.fillStyle = '#b45309';
-        ctx.beginPath();
-        ctx.ellipse(baleL / 2, 0, 3, baleW / 2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#fef08a';
-        ctx.lineWidth = 1.0;
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-        ctx.lineWidth = 1.0;
-        ctx.beginPath();
-        ctx.moveTo(-baleL * 0.25, -baleW / 2);
-        ctx.lineTo(-baleL * 0.25, baleW / 2);
-        ctx.moveTo(baleL * 0.25, -baleW / 2);
-        ctx.lineTo(baleL * 0.25, baleW / 2);
-        ctx.stroke();
-
-        if (isWinter) {
-          ctx.fillStyle = '#f8fafc';
-          ctx.beginPath();
-          ctx.roundRect(-baleL / 2 - 1, -baleW / 2 - 2, baleL + 2, 4.5, 2);
-          ctx.fill();
-        }
-
-        ctx.restore();
+        CropRenderer.renderVolumetricHayBale(ctx, bale.x, bale.y, bale.angle, isWinter);
       }
     }
   }
@@ -1413,6 +1187,18 @@ export class TerrainRenderer {
   private static cachedActiveParkings: NonNullable<GameWorld['parkings']> = [];
   private static cachedActiveDriveways: NonNullable<GameWorld['driveways']> = [];
   private static cachedActiveTracks: NonNullable<GameWorld['railwayTracks']> = [];
+  private static cachedActiveBlockedAreas: MapPolygonArea[] = [];
+
+  private static pointInPolygon(px: number, py: number, poly: { x: number; y: number }[]): boolean {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y;
+      const xj = poly[j].x, yj = poly[j].y;
+      const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
 
   public static renderDynamicFieldGrass(
     ctx: CanvasRenderingContext2D,
@@ -1555,6 +1341,29 @@ export class TerrainRenderer {
         }
       }
       this.cachedActiveTracks = nextTracks;
+
+      const nextBlockedAreas: MapPolygonArea[] = [];
+      const allAreas = world.mapAreas || [];
+      for (let i = 0; i < allAreas.length; i++) {
+        const a = allAreas[i];
+        if (
+          a.kind !== 'substation' &&
+          a.kind !== 'solar_farm' &&
+          a.kind !== 'water_works' &&
+          a.kind !== 'industrial' &&
+          a.kind !== 'railway' &&
+          a.kind !== 'plaza' &&
+          a.kind !== 'cemetery' &&
+          a.kind !== 'brownfield' &&
+          a.kind !== 'water'
+        ) {
+          continue;
+        }
+        if (a.maxX + 12 >= eMinX && a.minX - 12 <= eMaxX && a.maxY + 12 >= eMinY && a.minY - 12 <= eMaxY) {
+          nextBlockedAreas.push(a);
+        }
+      }
+      this.cachedActiveBlockedAreas = nextBlockedAreas;
     }
 
     const activeRoads = this.cachedActiveRoads;
@@ -1564,6 +1373,7 @@ export class TerrainRenderer {
     const activeParkings = this.cachedActiveParkings;
     const activeDriveways = this.cachedActiveDriveways;
     const activeTracks = this.cachedActiveTracks;
+    const activeBlockedAreas = this.cachedActiveBlockedAreas;
 
     if (this.grassSurfaceCacheWorldKey !== worldCacheKey) {
       this.grassSurfaceCache.clear();
@@ -1577,7 +1387,7 @@ export class TerrainRenderer {
       px: number,
       py: number
     ): number => {
-      // 0: 'none', 1: 'meadow', 2: 'lawn', 3: 'wheat', 4: 'clover', 5: 'sunflower'
+      // 0: 'none', 1: 'meadow', 2: 'lawn', 3: 'wheat', 4: 'clover', 5: 'sunflower', 6: 'plowed'
       // Industrial concrete apron & far southern badlands
       if (px >= 5595 && px <= 8005 && py >= -5 && py <= 3305) return 0;
       if (py > 13500) return 0;
@@ -1590,6 +1400,18 @@ export class TerrainRenderer {
       if (py <= -1750 && py >= -4250 && px >= -3500 && px <= 50500) {
         const riv = getRiverWaterAt(px, py);
         if (riv.inWater || riv.isBridge || riv.surfaceType !== 'land' || riv.distToCenter < riv.halfWidth + 85) return 0;
+      }
+
+      // HV power pylon unplowed pads
+      if (CropRenderer.isPointInsidePylonPad(world, px, py)) return 0;
+
+      // Substations, solar farms, cemeteries, industrial/railway yards, plazas & water areas
+      for (let i = 0; i < activeBlockedAreas.length; i++) {
+        const a = activeBlockedAreas[i];
+        if (px < a.minX - 6 || px > a.maxX + 6 || py < a.minY - 6 || py > a.maxY + 6) continue;
+        if (a.polygon && a.polygon.length >= 3 && this.pointInPolygon(px, py, a.polygon)) {
+          return 0;
+        }
       }
 
       for (let i = 0; i < visibleBuildings.length; i++) {
@@ -1709,7 +1531,7 @@ export class TerrainRenderer {
       for (let i = 0; i < activeTracks.length; i++) {
         const tr = activeTracks[i];
         const normBallast = tr.ballastWidth && tr.ballastWidth >= 60 ? tr.ballastWidth * 0.5 : (tr.ballastWidth || 42);
-        const halfB = normBallast / 2 + 3;
+        const halfB = normBallast / 2 + 12;
         const sdx = tr.x2 - tr.x1;
         const sdy = tr.y2 - tr.y1;
         const lenSq = sdx * sdx + sdy * sdy;
@@ -1723,9 +1545,8 @@ export class TerrainRenderer {
 
       for (let i = 0; i < AGRICULTURAL_FIELDS.length; i++) {
         const f = AGRICULTURAL_FIELDS[i];
-        const b = f.bounds;
-        if (px >= b.x && px <= b.x + b.width && py >= b.y && py <= b.y + b.height) {
-          if (f.type === 'plowed') return 0;
+        if (isPointInAgriculturalField(f, px, py)) {
+          if (f.type === 'plowed') return 6;
           if (f.type === 'wheat') return 3;
           if (f.type === 'clover') return 4;
           if (f.type === 'sunflower') return 5;
@@ -1740,19 +1561,20 @@ export class TerrainRenderer {
       return 1;
     };
 
-    const SURFACE_NAMES: ('none' | 'meadow' | 'lawn' | 'wheat' | 'clover' | 'sunflower')[] = [
+    const SURFACE_NAMES: ('none' | 'meadow' | 'lawn' | 'wheat' | 'clover' | 'sunflower' | 'plowed')[] = [
       'none',
       'meadow',
       'lawn',
       'wheat',
       'clover',
       'sunflower',
+      'plowed',
     ];
 
     const classifyGrassSurfaceFast = (
       px: number,
       py: number
-    ): 'none' | 'meadow' | 'lawn' | 'wheat' | 'clover' | 'sunflower' => {
+    ): 'none' | 'meadow' | 'lawn' | 'wheat' | 'clover' | 'sunflower' | 'plowed' => {
       const qx = Math.floor(px) >> 2;
       const qy = Math.floor(py) >> 2;
       const cKey = ((qx & 0xffff) << 16) | (qy & 0xffff);
@@ -1784,7 +1606,7 @@ export class TerrainRenderer {
           if (!cellData || cellData.crush < 0.16) continue;
           const wx = (tcx + 0.5) * tCell;
           const surf = classifyGrassSurfaceFast(wx, wy);
-          if (surf === 'none') continue;
+          if (surf === 'none' || surf === 'plowed') continue;
 
           hasVisibleTrample = true;
           const len = tCell * (cellData.isWheel ? 0.72 : 0.54);
@@ -1842,7 +1664,6 @@ export class TerrainRenderer {
 
     // Batched Path2D layers for 10 wildflower species
     const flowerStemPath = new Path2D();       // Slender swaying green flower stems
-    const sunflowerLeafPath = new Path2D();    // Broad serrated sunflower leaves
     const whitePetalPath = new Path2D();       // Oxeye daisy (ромашка) & white clover petals
     const dandelionFluffPath = new Path2D();   // Translucent white dandelion seed clock (пушистый одуванчик)
     const yellowPetalPath = new Path2D();      // Golden dandelion, buttercup (лютик) & sunflower ray petals
@@ -1870,7 +1691,6 @@ export class TerrainRenderer {
     let hasSilverFlora = false;
     let hasCloverOrRosettes = false;
     let hasFlowers = false;
-    let hasSunflowers = false;
     let hasForestUndergrowth = false;
     let hasForestMushrooms = false;
 
@@ -1967,12 +1787,15 @@ export class TerrainRenderer {
     let vehBoxMaxX = -Infinity;
     let vehBoxMinY = Infinity;
     let vehBoxMaxY = -Infinity;
-    const activeGrassVehicles: { x: number; y: number; maxR: number; maxRSq: number }[] = [];
+    const activeGrassVehicles: { x: number; y: number; maxR: number; maxRSq: number; speed: number; vx: number; vy: number }[] = [];
     for (let vIdx = 0; vIdx < visibleVehicles.length; vIdx++) {
       const v = visibleVehicles[vIdx];
       const maxR = (v.length || 46) * 0.58 + 12;
       if (v.x + maxR < minX || v.x - maxR > maxX || v.y + maxR < minY || v.y - maxR > maxY) continue;
-      activeGrassVehicles.push({ x: v.x, y: v.y, maxR, maxRSq: maxR * maxR });
+      const vx = v.vx ?? Math.cos(v.angle) * (v.speed || 0);
+      const vy = v.vy ?? Math.sin(v.angle) * (v.speed || 0);
+      const speed = Math.hypot(vx, vy) || Math.abs(v.speed || 0);
+      activeGrassVehicles.push({ x: v.x, y: v.y, maxR, maxRSq: maxR * maxR, speed, vx, vy });
       if (v.x - maxR < vehBoxMinX) vehBoxMinX = v.x - maxR;
       if (v.x + maxR > vehBoxMaxX) vehBoxMaxX = v.x + maxR;
       if (v.y - maxR < vehBoxMinY) vehBoxMinY = v.y - maxR;
@@ -1988,7 +1811,7 @@ export class TerrainRenderer {
         const py = gy + jy;
 
         const surf = classifyGrassSurfaceFast(px, py);
-        if (surf === 'none') continue;
+        if (surf === 'none' || surf === 'wheat' || surf === 'sunflower' || surf === 'plowed') continue;
 
         // Blade turf stripping check (рваная кромка среза дёрна с примятой и повреждённой травой по краю)
         const turfCut = getBladeTurfCutAt(world, px, py);
@@ -2059,30 +1882,8 @@ export class TerrainRenderer {
         const isLawn = surf === 'lawn';
         const speciesRng = this.prng(gx, gy, 3209);
 
-        // --- A. WHEAT & RYE CROP FIELDS (Густые колосья пшеницы с усиками и полевыми цветами) ---
-        if (surf === 'wheat') {
-          hasWheatOrSpikelets = true;
-          const stalkCount = viewSpan < 1400 ? 4 : 3;
-          for (let s = 0; s < stalkCount; s++) {
-            const sx = px + (this.prng(gx + s * 11, gy, 3311) - 0.5) * (step * 0.72);
-            const sy = py + (this.prng(gx, gy + s * 13, 3312) - 0.5) * (step * 0.72);
-            const culmSwayX = swayX * (0.95 + s * 0.12);
-            const culmSwayY = swayY * (0.95 + s * 0.12);
-            const tipX = sx + culmSwayX * 1.25 + wCos * 3.2;
-            const tipY = sy + culmSwayY * 1.25 + wSin * 3.2;
-            const ctrlX = sx + culmSwayX * 0.55;
-            const ctrlY = sy + culmSwayY * 0.55;
-
-            // Golden wheat stalk
-            addTaperedBlade(steppeOliveBladePath, sx, sy, tipX, tipY, ctrlX, ctrlY, 0.85);
-
-            // Plump bearded wheat ear (колосок пшеницы)
-            const earAng = Math.atan2(tipY - sy, tipX - sx);
-            spikeletEarPath.moveTo(tipX + 2.8 * Math.cos(earAng), tipY + 2.8 * Math.sin(earAng));
-            spikeletEarPath.ellipse(tipX, tipY, 3.2, 1.25, earAng, 0, Math.PI * 2);
-          }
-        } else {
-          // --- B. PRIMARY MULTI-BLADE GRASS TUSSOCK AT (px, py) ---
+        // --- B. PRIMARY MULTI-BLADE GRASS TUSSOCK AT (px, py) ---
+        {
           const mainBlades = isLawn ? 5 : viewSpan < 1350 ? 6 : 4;
           const lenScale = (isLawn ? 0.84 : 1.04) * (1.0 - crush * 0.45) * (0.85 + this.prng(gx, gy, 3407) * 0.35);
           spawnGrassTuft(px, py, gx, gy, mainBlades, lenScale, swayX, swayY, waveSin, isLawn, isSteppeZone);
@@ -2338,7 +2139,7 @@ export class TerrainRenderer {
           }
         }
 
-        // --- E. BLOOMING WILDFLOWERS & SUNFLOWERS (Цветочки 10 видов полянками и россыпями) ---
+        // --- E. BLOOMING WILDFLOWERS (Цветочки полянками и россыпями) ---
         if (crush < 0.42 && !isAutumn && cameraZoom > 0.36) {
           // Continuous spatial noise for natural blooming wildflower glades (цветочные полянки)
           const gladeNoise =
@@ -2348,20 +2149,16 @@ export class TerrainRenderer {
 
           const flRng = this.prng(gx, gy, 3907);
           const flowerChance =
-            surf === 'sunflower'
-              ? 0.82
-              : surf === 'clover'
-                ? 0.48 + gladeBoost * 0.22
-                : surf === 'wheat'
-                  ? 0.16 + gladeBoost * 0.12
-                  : surf === 'lawn'
-                    ? 0.18 + gladeBoost * 0.22
-                    : 0.28 + gladeBoost * 0.34 + (isSpring ? 0.12 : 0);
+            surf === 'clover'
+              ? 0.48 + gladeBoost * 0.22
+              : surf === 'lawn'
+                ? 0.18 + gladeBoost * 0.22
+                : 0.28 + gladeBoost * 0.34 + (isSpring ? 0.12 : 0);
 
           if (flRng < flowerChance) {
             hasFlowers = true;
             // Can spawn 1 or 2 flowers in a rich blooming glade cell
-            const bloomsInCluster = surf !== 'sunflower' && gladeBoost > 0.55 && flRng < flowerChance * 0.45 ? 2 : 1;
+            const bloomsInCluster = gladeBoost > 0.55 && flRng < flowerChance * 0.45 ? 2 : 1;
             const dominantPatchSpecies = Math.floor(
               ((Math.sin(px * 0.0028 + 1.7) * Math.cos(py * 0.0026 - 0.9) + 1) * 0.5) * 9
             );
@@ -2379,40 +2176,11 @@ export class TerrainRenderer {
               flowerStemPath.moveTo(rootX, rootY);
               flowerStemPath.lineTo(fx, fy);
 
-              if (surf === 'sunflower') {
-                // SPECIES 10: Tall Blooming Sunflower (Подсолнух с резными листьями и семечками)
-                hasSunflowers = true;
-                for (let l = 0; l < 3; l++) {
-                  const lang = l * 2.09 + (gx % 3) * 0.5;
-                  const lx = rootX + Math.cos(lang) * 2.8 * sc;
-                  const ly = rootY + Math.sin(lang) * 2.8 * sc;
-                  sunflowerLeafPath.moveTo(lx + 2.8 * sc, ly);
-                  sunflowerLeafPath.ellipse(lx, ly, 3.0 * sc, 2.0 * sc, lang, 0, Math.PI * 2);
-                }
-                // Crown of golden ray petals
-                const rayCount = 8;
-                for (let p = 0; p < rayCount; p++) {
-                  const pang = (p * Math.PI * 2) / rayCount;
-                  const rx = fx + Math.cos(pang) * 2.6 * sc;
-                  const ry = fy + Math.sin(pang) * 2.6 * sc;
-                  yellowPetalPath.moveTo(rx + 1.6 * sc, ry);
-                  yellowPetalPath.ellipse(rx, ry, 1.85 * sc, 0.95 * sc, pang, 0, Math.PI * 2);
-                }
-                // Inner golden ring & dark seed disc
-                amberCenterPath.moveTo(fx + 2.1 * sc, fy);
-                amberCenterPath.arc(fx, fy, 2.1 * sc, 0, Math.PI * 2);
-                darkEyePath.moveTo(fx + 1.55 * sc, fy);
-                darkEyePath.arc(fx, fy, 1.55 * sc, 0, Math.PI * 2);
-                continue;
-              }
-
               // Choose wildflower species based on field type, glade patch, and local randomness
               const spPickRng = this.prng(gx + bIdx * 13, gy + bIdx * 19, 3929);
               let flType = dominantPatchSpecies;
               if (surf === 'clover') {
                 flType = spPickRng < 0.62 ? 4 : spPickRng < 0.85 ? 0 : 1;
-              } else if (surf === 'wheat') {
-                flType = spPickRng < 0.55 ? 3 : spPickRng < 0.88 ? 7 : 0; // Cornflowers & Wild Poppies in wheat!
               } else if (surf === 'lawn') {
                 flType = spPickRng < 0.42 ? 0 : spPickRng < 0.72 ? 1 : spPickRng < 0.88 ? 2 : 4; // Daisies, Dandelions & Clover on lawns
               } else if (spPickRng < 0.45) {
@@ -2647,11 +2415,6 @@ export class TerrainRenderer {
       ctx.lineCap = 'round';
       ctx.stroke(flowerStemPath);
 
-      if (hasSunflowers) {
-        ctx.fillStyle = '#1f5424';
-        ctx.fill(sunflowerLeafPath);
-      }
-
       // Soft translucent dandelion puffball halo
       ctx.fillStyle = 'rgba(241, 245, 249, 0.48)';
       ctx.fill(dandelionFluffPath);
@@ -2737,6 +2500,40 @@ export class TerrainRenderer {
       ctx.fillStyle = '#fafaf9';
       ctx.fill(flyAgaricSpotPath);
     }
+
+    // 5. Ultra-detailed row-aligned agricultural crops (sunflowers, wheat, plowed soil clods) + debris
+    const getCropTrample = (wx: number, wy: number) => {
+      const cell = this.trampledCells.get(this.getTrampleKey(Math.floor(wx / tCell), Math.floor(wy / tCell)));
+      return cell ? { crush: cell.crush, dirX: cell.dirX, dirY: cell.dirY, isWheel: cell.isWheel } : undefined;
+    };
+    const isCropBlockedAt = (wx: number, wy: number) => classifyGrassSurfaceFast(wx, wy) === 'none';
+
+    for (let i = 0; i < AGRICULTURAL_FIELDS.length; i++) {
+      const field = AGRICULTURAL_FIELDS[i];
+      if (field.type !== 'sunflower' && field.type !== 'wheat' && field.type !== 'plowed') continue;
+      CropRenderer.renderDynamicFieldCrops(
+        ctx,
+        world,
+        field,
+        minX,
+        minY,
+        maxX,
+        maxY,
+        cameraZoom,
+        nowSec,
+        wCos,
+        wSin,
+        baseWindPower,
+        waveSpeed,
+        season,
+        isWet,
+        player,
+        activeGrassVehicles,
+        getCropTrample,
+        isCropBlockedAt
+      );
+    }
+    CropRenderer.renderAndUpdateCropDebris(ctx, nowSec, wCos, wSin);
 
     ctx.restore();
   }
