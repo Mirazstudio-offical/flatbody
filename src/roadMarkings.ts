@@ -31,12 +31,12 @@ export interface MarkingCutouts {
 export function getMarkingPalette(road: RoadSegment, roadSnow: number): MarkingPalette | null {
   if (road.isDirt || road.isGravel || road.width < 20) return null;
 
-  let surfAlpha = 0.94;
+  let surfAlpha = 0.82;
   let isMinimalConcrete = false;
-  if (road.surface === 'rough_asphalt') surfAlpha = 0.50;
-  else if (road.surface === 'patched_asphalt') surfAlpha = 0.78;
+  if (road.surface === 'rough_asphalt') surfAlpha = 0.44;
+  else if (road.surface === 'patched_asphalt') surfAlpha = 0.68;
   else if (road.surface === 'concrete_plates') {
-    surfAlpha = 0.34;
+    surfAlpha = 0.30;
     isMinimalConcrete = true;
   }
 
@@ -44,9 +44,9 @@ export function getMarkingPalette(road: RoadSegment, roadSnow: number): MarkingP
   const alphaScale = surfAlpha * snowFade;
 
   return {
-    white: `rgba(248, 250, 252, ${alphaScale.toFixed(3)})`,
-    edgeWhite: `rgba(241, 245, 249, ${(alphaScale * 0.90).toFixed(3)})`,
-    yellow: `rgba(250, 204, 21, ${(alphaScale * 0.94).toFixed(3)})`,
+    white: `rgba(232, 234, 236, ${alphaScale.toFixed(3)})`,
+    edgeWhite: `rgba(224, 226, 229, ${(alphaScale * 0.88).toFixed(3)})`,
+    yellow: `rgba(228, 186, 56, ${(alphaScale * 0.92).toFixed(3)})`,
     alphaScale,
     isMinimalConcrete
   };
