@@ -40,7 +40,8 @@ export class RailwayRenderer {
     minX: number,
     minY: number,
     maxX: number,
-    maxY: number
+    maxY: number,
+    asphalt: CanvasPattern | string = '#2f3033'
   ): void {
     const tracks = world.railwayTracks;
     if (!tracks || tracks.length === 0) return;
@@ -74,7 +75,10 @@ export class RailwayRenderer {
       }
     }
 
-    if (visibleTracks.length === 0) return;
+    if (visibleTracks.length === 0) {
+      this.renderLevelCrossingsPass(ctx, world, minX, minY, maxX, maxY, asphalt);
+      return;
+    }
 
     // --- MULTI-PASS HIGH-FIDELITY TRACK SUPERSTRUCTURE ---
     // PASS 1: Ballast Prisms (merged seamless crushed stone foundation across all tracks)
@@ -90,7 +94,7 @@ export class RailwayRenderer {
     this.renderEquipmentPass(ctx, visibleTracks);
 
     // PASS 5: Level Crossing Deck Panels, Rubber Insets, Stop Lines & Barricades
-    this.renderLevelCrossingsPass(ctx, world, minX, minY, maxX, maxY);
+    this.renderLevelCrossingsPass(ctx, world, minX, minY, maxX, maxY, asphalt);
   }
 
   /**
@@ -554,7 +558,8 @@ export class RailwayRenderer {
     minX: number,
     minY: number,
     maxX: number,
-    maxY: number
+    maxY: number,
+    asphalt: CanvasPattern | string
   ): void {
     for (const cross of getLevelCrossings(world)) {
       const axis = getCrossingRoadAxis(cross, world);
@@ -598,7 +603,7 @@ export class RailwayRenderer {
         ctx.rotate(-(track.trackAngle ?? 0));
         ctx.translate(-track.x, -track.y);
         const railS = axis.project(track.x, track.y);
-        ctx.strokeStyle = '#2f3033';
+        ctx.strokeStyle = asphalt;
         ctx.lineWidth = cross.roadWidth;
         strokeAxis(railS - 110, railS + 110, 0);
         ctx.strokeStyle = '#e5e7eb';
@@ -608,14 +613,16 @@ export class RailwayRenderer {
         ctx.restore();
       }
 
-      // 2. Solid centre line (1.1) from the rails to 100 m beyond each stop line
+      // 2. Solid centre line (1.3 on this road) restored across the asphalt laid over the ballast
       const stopStart = startBarrier - 50;
       const stopEnd = endBarrier + 50;
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 2;
-      strokeAxis(stopStart - 1000, stopEnd + 1000, 0);
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 1.4;
+      strokeAxis(firstRail - 120, lastRail + 120, -2);
+      strokeAxis(firstRail - 120, lastRail + 120, 2);
 
       // 3. Stop lines (1.12) across the right-hand lane of each approach
+      ctx.strokeStyle = '#f8fafc';
       ctx.lineWidth = 4;
       for (const [s, side] of [[stopStart, 1], [stopEnd, -1]] as const) {
         const p = axis.at(s);
@@ -689,6 +696,7 @@ export class RailwayRenderer {
           for (const side of [-1, 1]) {
             const x = p.x - p.ty * side * (halfRW + 8);
             const y = p.y + p.tx * side * (halfRW + 8);
+            if (cross.tracks.some((t) => Math.abs(y - t.y) < 28)) continue;
             ctx.fillStyle = '#f8fafc';
             ctx.fillRect(x - 1.6, y - 1.6, 3.2, 3.2);
             ctx.fillStyle = '#111827';
@@ -725,7 +733,7 @@ export class RailwayRenderer {
       const halfRW = cross.roadWidth / 2;
       const width = halfRW - 6;
 
-      for (const [s, dir] of [[startBarrier + 18, 1], [endBarrier - 18, -1]] as const) {
+      for (const [s, dir] of [[startBarrier + 26, 1], [endBarrier - 26, -1]] as const) {
         const p = axis.at(s);
         ctx.save();
         ctx.translate(p.x, p.y);

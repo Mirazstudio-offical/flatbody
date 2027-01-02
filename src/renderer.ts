@@ -1429,7 +1429,7 @@ export class GameRenderer {
     this.renderOsmCrosswalks(chunkCtx, world, minX, minY, maxX, maxY);
 
     // 3b. Railway Superstructure (Ballast, sleepers, steel rails, switches, buffer stops)
-    RailwayRenderer.renderTrackSuperstructure(chunkCtx, world, minX, minY, maxX, maxY);
+    RailwayRenderer.renderTrackSuperstructure(chunkCtx, world, minX, minY, maxX, maxY, GameRenderer.getCountryAsphaltPattern(chunkCtx));
 
     // 3c. Railway Platforms (paving, tactile yellow strips, canopies & station signs)
     RailwayRenderer.renderPlatforms(chunkCtx, world, minX, minY, maxX, maxY);
