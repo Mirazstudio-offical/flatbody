@@ -51,7 +51,7 @@ import { LitterSystem } from './litterSystem';
 import { separatePlayerFromAnimals } from './animalContact';
 import { circleTrunkPush, treeTrunkRadius } from './treeTrunks';
 import { ForestSystem } from './forestSystem';
-import { AGRICULTURAL_FIELDS, getTerrainSlope } from './terrainElevation';
+import { AGRICULTURAL_FIELDS, getTerrainSlope, getFieldTramlineFactor, isPointInAgriculturalField } from './terrainElevation';
 import { stepOutriggers, isCraneStabilized } from './craneOutriggers';
 import {
   computeEndStopCushion,
@@ -10094,23 +10094,24 @@ export function getSurfaceTypeAt(world: GameWorld, x: number, y: number): { type
       }
     }
 
-    // 5. Check Agricultural Fields in this cell
+    // 5. Check Agricultural Fields in this cell (respecting exclusion cutouts & compacted tramlines)
     const fields = cell.fields;
     for (let i = 0; i < fields.length; i++) {
       const f = fields[i];
-      const b = f.bounds;
-      if (x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height) {
-        if (f.type === 'plowed') {
-          return { type: 'dirt_road', grip: 0.50, extraDrag: 36 };
-        } else if (f.type === 'wheat') {
-          return { type: 'grass', grip: 0.58, extraDrag: 24 };
-        } else if (f.type === 'clover') {
-          return { type: 'grass', grip: 0.60, extraDrag: 20 };
-        } else if (f.type === 'sunflower') {
-          return { type: 'dirt_road', grip: 0.54, extraDrag: 28 };
-        } else if (f.type === 'pasture') {
-          return { type: 'grass', grip: 0.58, extraDrag: 20 };
-        }
+      if (!isPointInAgriculturalField(f, x, y)) continue;
+      const tramline = getFieldTramlineFactor(f, x, y);
+      if (f.type === 'plowed') {
+        return { type: 'dirt_road', grip: 0.50, extraDrag: 36 };
+      } else if (f.type === 'wheat') {
+        if (tramline > 0.3) return { type: 'dirt_road', grip: 0.72, extraDrag: 11 };
+        return { type: 'grass', grip: 0.58, extraDrag: 26 };
+      } else if (f.type === 'clover') {
+        return { type: 'grass', grip: 0.60, extraDrag: 20 };
+      } else if (f.type === 'sunflower') {
+        if (tramline > 0.3) return { type: 'dirt_road', grip: 0.70, extraDrag: 12 };
+        return { type: 'dirt_road', grip: 0.52, extraDrag: 32 };
+      } else if (f.type === 'pasture') {
+        return { type: 'grass', grip: 0.58, extraDrag: 20 };
       }
     }
   }
