@@ -6332,22 +6332,18 @@ export function updateAITraffic(
           } else {
             // Determine stopping distance relative to actual barriers
             let stopDist = 999;
-            const carDirY = Math.sin(car.angle);
 
-            // Proactively lookup physical level crossing barrier signal mast locations in the world
-            const sigNorth = world.railwaySignals?.find(s => s.id === cross.signalNorthId);
-            const sigSouth = world.railwaySignals?.find(s => s.id === cross.signalSouthId);
+            // Stop line is 5 m before the signal mast that faces this car
+            const carSin = Math.sin(car.angle);
+            const facing = world.railwaySignals?.find(
+              (sig) => (sig.id === cross.signalNorthId || sig.id === cross.signalSouthId) &&
+                Math.cos(sig.angle) * carCos + Math.sin(sig.angle) * carSin < -0.5
+            );
 
-            if (carDirY > 0.3) {
-              // Moving South: stop before North barrier
-              const stopY = sigNorth ? sigNorth.y - 12 : minTrackY - 215;
-              stopDist = stopY - (car.y + car.length / 2);
-            } else if (carDirY < -0.3) {
-              // Moving North: stop before South barrier
-              const stopY = sigSouth ? sigSouth.y + 12 : maxTrackY + 215;
-              stopDist = (car.y - car.length / 2) - stopY;
+            if (facing) {
+              stopDist = (facing.x - car.x) * carCos + (facing.y - car.y) * carSin - 50 - car.length / 2;
             } else {
-              // Fallback for general heading
+              // No signal facing this heading
               const toCrossingX = cross.centerX - car.x;
               const toCrossingY = cross.centerY - car.y;
               const forwardDist = toCrossingX * carCos + toCrossingY * carSin;

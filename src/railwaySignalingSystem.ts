@@ -1878,7 +1878,10 @@ export class RailwaySignalingSystem {
             (sig.id.includes('border') && occupiedCrossingIds.has('crossing_border')) ||
             ((sig.id === 'sig_cross_north' || sig.id === 'sig_cross_south') && occupiedCrossingIds.has('crossing_station_42')) ||
             levelCrossings.some(c => (c.signalNorthId === sig.id || c.signalSouthId === sig.id || Math.hypot(c.centerX - sig.x, c.centerY - sig.y) < 250) && occupiedCrossingIds.has(c.id));
-          setDesired(sig, isCrossActive ? 'red_alternating_flashing' : 'lunar_white_flashing');
+          sig.crossingActive = isCrossActive;
+          // Red stays on until the boom is fully up again
+          const boomDown = (sig.barrierProgress ?? 0) > 0;
+          setDesired(sig, isCrossActive || boomDown ? 'red_alternating_flashing' : 'lunar_white_flashing');
           break;
         }
 
@@ -2059,18 +2062,17 @@ export class RailwaySignalingSystem {
 
       // Automatic Level Crossing Barrier Gates Smooth Physics
       if (sig.type === 'crossing') {
-        const isClosed = sig.currentAspect === 'red_alternating_flashing' || sig.currentAspect === 'red';
-        const targetProg = isClosed ? 1.0 : 0.0;
+        const isClosed = sig.crossingActive ?? (sig.currentAspect === 'red_alternating_flashing' || sig.currentAspect === 'red');
         if (sig.barrierProgress === undefined) {
           sig.barrierProgress = isClosed ? 1.0 : 0.0;
         }
-        if (sig.barrierProgress !== targetProg) {
-          const moveSpeed = dt / 3.5; // Lower / raise over 3.5s
-          if (targetProg > sig.barrierProgress) {
-            sig.barrierProgress = Math.min(1.0, sig.barrierProgress + moveSpeed);
-          } else {
-            sig.barrierProgress = Math.max(0.0, sig.barrierProgress - moveSpeed);
-          }
+        // 8 s of lights and bell, then the boom takes 8 s to travel
+        sig.crossingWarningTime = isClosed ? (sig.crossingWarningTime ?? 0) + dt : 0;
+        const step = dt / 8;
+        if (isClosed && sig.crossingWarningTime >= 8) {
+          sig.barrierProgress = Math.min(1.0, sig.barrierProgress + step);
+        } else if (!isClosed) {
+          sig.barrierProgress = Math.max(0.0, sig.barrierProgress - step);
         }
       }
     }
@@ -2803,7 +2805,24 @@ export class RailwaySignalingSystem {
     ctx.arc(-0.4, -0.4, 0.7, 0, Math.PI * 2);
     ctx.fill();
 
-    // 6. Signal Head Traverse & St. Andrew's Cross (Траверса и Андреевский крест)
+    // Sign 1.3.2 (multi-track crossbuck with the extra chevron) on top of the mast
+    ctx.save();
+    ctx.translate(-9, 0);
+    ctx.lineCap = 'butt';
+    const bars: [number, number, number, number][] = [[-5, -9, 5, 9], [-5, 9, 5, -9], [-11, -6, -6, 0], [-11, 6, -6, 0]];
+    for (const [width, color] of [[3.6, '#dc2626'], [2, '#f8fafc']] as const) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      for (const [x0, y0, x1, y1] of bars) {
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // 6. Signal Head Traverse (Траверса)
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(2.0, -12, 1.8, 24);
     ctx.fillStyle = '#dc2626';
@@ -2873,12 +2892,12 @@ export class RailwaySignalingSystem {
         ctx.fillRect(-0.6 + 1.8, 2.4 + 1.6, 2.4, currentLen);
 
         // Boom base (White aluminum beam)
-        const boomW = 2.6;
+        const boomW = 3;
         ctx.fillStyle = '#f8fafc';
         ctx.fillRect(-boomW / 2, 2.4, boomW, currentLen);
 
         // Alternating diagonal 45° red reflective safety stripes
-        const stripePitch = 7.5;
+        const stripePitch = 11; // 55 cm red + 55 cm white
         ctx.save();
         ctx.beginPath();
         ctx.rect(-boomW / 2, 2.4, boomW, currentLen);

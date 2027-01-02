@@ -2967,6 +2967,24 @@ export function getPropHitbox(prop: StreetProp): PropHitbox {
         anchorType: 'foundation_fixed', postBreakMode: 'remain_solid',
         massKg: 9000, frictionStatic: 1, frictionKinetic: 1, yieldEnergy: 1e9, breakEnergy: 1e9
       };
+    case 'rail_road_sign':
+      return {
+        shape: 'circle', radius: 2, resistance: 0.12, displayNameRu: 'дорожный знак',
+        anchorType: 'ground_anchored',
+        postBreakMode: 'pedestal_only',
+        massKg: 40, frictionStatic: 0.85, frictionKinetic: 0.80,
+        yieldEnergy: 8e5, breakEnergy: 3e6,
+        isWalkableWhenBroken: true
+      };
+    case 'height_gate':
+      return {
+        shape: 'circle', radius: 3.5, resistance: 1.2, displayNameRu: 'стойка габаритных ворот',
+        anchorType: 'foundation_fixed',
+        postBreakMode: 'pedestal_only',
+        massKg: 450, frictionStatic: 0.9, frictionKinetic: 0.85,
+        yieldEnergy: 6e6, breakEnergy: 2e7,
+        isWalkableWhenBroken: true
+      };
     case 'village_sign':
       return {
         shape: 'box', halfWidth: prop.isBroken ? 2.8 : 7.2, halfHeight: 2.2, resistance: 0.18, displayNameRu: 'дорожный указатель',

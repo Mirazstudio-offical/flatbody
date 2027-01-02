@@ -1288,7 +1288,7 @@ export class TrainSystem {
 
       // Proactive Typhon Horn on Approach to All Railway Level Crossings
       // Centres of the level crossings (see levelCrossingSystem.ts: station 42, canyon W/E, quarry, dunes, border)
-      const crossingXs = [12600, 18321, 24149, 29958, 47140, 49802];
+      const crossingXs = [12600, 18321, 24149, 29958, 47140, 50592];
       if ((headCar.hornTimer || 0) <= 0 && consist.speed > 20) {
         for (const cx of crossingXs) {
           const dist = (cx - headCar.x) * consist.direction;

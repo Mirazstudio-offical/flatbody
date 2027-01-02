@@ -2148,6 +2148,8 @@ export interface StreetProp {
     | 'railway_clock'
     | 'railway_catenary_mast'
     | 'railway_picket_post'
+    | 'rail_road_sign'
+    | 'height_gate'
     | 'fallen_log'
     | 'tree_stump'
     | 'moss_boulder'
@@ -2156,6 +2158,8 @@ export interface StreetProp {
     | 'grave_family_fence'
     | 'cemetery_monument'
     | 'cemetery_table';
+  signCode?: string; // rail_road_sign: '1.1', '1.4.1'..'1.4.6', '3.20', 'S'
+  gateSpan?: number; // height_gate: beam length towards the left-hand post
   angle: number;
   rotation?: number;
   intersectionId?: string;
@@ -5179,6 +5183,8 @@ export interface RailwaySignal {
   isCrossingGate?: boolean;
   barrierLength?: number; // Lowered boom length in pixels
   barrierProgress?: number; // 0.0 (fully open/raised) to 1.0 (fully closed/lowered)
+  crossingActive?: boolean; // a train holds the crossing closed
+  crossingWarningTime?: number; // seconds of lights and bell before the boom starts to drop
   logic?: RailwaySignalLogic;
 
   // Real-world physical electro-mechanical relay and incandescent filament simulation:

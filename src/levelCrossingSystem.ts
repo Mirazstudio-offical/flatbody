@@ -164,9 +164,9 @@ export function getLevelCrossings(world: GameWorld): LevelCrossingInfo[] {
         name = 'Барханный переезд 47 км (Трасса «Золотые Пески»)';
         sigNorthId = 'sig_cross_dunes_n';
         sigSouthId = 'sig_cross_dunes_s';
-      } else if (Math.abs(pt.x - 49802) < 500) {
+      } else if (Math.abs(pt.x - 50592) < 500) {
         id = 'crossing_border';
-        name = 'Переезд 50 км (Восточный рубеж / Погранзастава)';
+        name = 'Переезд 51 км (М-12, Восточный рубеж)';
         sigNorthId = 'sig_cross_border_n';
         sigSouthId = 'sig_cross_border_s';
       }
@@ -239,6 +239,78 @@ export function getLevelCrossings(world: GameWorld): LevelCrossingInfo[] {
   return clusters;
 }
 
+/** Road centreline of a crossing, addressed by arc length from the crossing centre (negative = road start side). */
+export interface CrossingRoadAxis {
+  at: (s: number) => { x: number; y: number; tx: number; ty: number };
+  project: (x: number, y: number) => number;
+}
+
+const axisCache = new WeakMap<LevelCrossingInfo, CrossingRoadAxis>();
+
+export function getCrossingRoadAxis(crossing: LevelCrossingInfo, world: GameWorld): CrossingRoadAxis | null {
+  const cached = axisCache.get(crossing);
+  if (cached) return cached;
+  const road = world.roads?.find((r) => r.id === crossing.roadId);
+  if (!road) return null;
+  const pts = road.curvePoints && road.curvePoints.length > 1
+    ? road.curvePoints
+    : [{ x: road.x1, y: road.y1 }, { x: road.x2, y: road.y2 }];
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  }
+  const rawProject = (x: number, y: number): number => {
+    let best = Infinity;
+    let bestS = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const dx = pts[i + 1].x - pts[i].x;
+      const dy = pts[i + 1].y - pts[i].y;
+      const len = cum[i + 1] - cum[i];
+      if (len < 1e-6) continue;
+      const t = Math.max(0, Math.min(1, ((x - pts[i].x) * dx + (y - pts[i].y) * dy) / (len * len)));
+      const d = Math.hypot(x - pts[i].x - t * dx, y - pts[i].y - t * dy);
+      if (d < best) {
+        best = d;
+        bestS = cum[i] + t * len;
+      }
+    }
+    return bestS;
+  };
+  const zero = rawProject(crossing.centerX, crossing.centerY);
+  const axis: CrossingRoadAxis = {
+    at: (s) => {
+      const target = zero + s;
+      let lo = 0;
+      let hi = pts.length - 2;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (cum[mid] <= target) lo = mid;
+        else hi = mid - 1;
+      }
+      const len = cum[lo + 1] - cum[lo] || 1;
+      const tx = (pts[lo + 1].x - pts[lo].x) / len;
+      const ty = (pts[lo + 1].y - pts[lo].y) / len;
+      const k = target - cum[lo];
+      return { x: pts[lo].x + tx * k, y: pts[lo].y + ty * k, tx, ty };
+    },
+    project: (x, y) => rawProject(x, y) - zero,
+  };
+  axisCache.set(crossing, axis);
+  return axis;
+}
+
+/** Arc positions of the two barriers: [road start side (<0), road end side (>0)]. */
+export function getCrossingBarrierOffsets(crossing: LevelCrossingInfo, world: GameWorld, axis: CrossingRoadAxis): [number, number] {
+  const offsets = (world.railwaySignals || [])
+    .filter((s) => s.id === crossing.signalNorthId || s.id === crossing.signalSouthId)
+    .map((s) => axis.project(s.x, s.y));
+  const rails = crossing.tracks.map((t) => axis.project(t.x, t.y));
+  // Without signals: 8 m outside the outer rails (10 px = 1 m)
+  const before = offsets.find((s) => s < 0) ?? Math.min(...rails) - 90;
+  const after = offsets.find((s) => s > 0) ?? Math.max(...rails) + 90;
+  return [before, after];
+}
+
 /**
  * Checks if a given train car or consist occupies or approaches a level crossing across any tracks and directions.
  */
@@ -271,15 +343,18 @@ export function isCrossingApproachOccupied(crossing: LevelCrossingInfo, world: G
       const dir = car.direction !== undefined ? car.direction : (Math.cos(car.angle) >= 0 ? 1 : -1);
       const vx = dir * rawSpeed;
 
+      // Warning time, not distance: lights, 8 s delay and 8 s of boom travel need a fast train to be seen early
+      const reach = Math.max(1400, rawSpeed * 30);
+
       // 3. Eastbound train approaching from the west (x < crossing.minX)
-      if (carMaxX >= crossing.approachMinX && carMinX < crossing.minX) {
+      if (carMaxX >= crossing.centerX - reach && carMinX < crossing.minX) {
         if (vx > 5 || (car.x >= crossing.minX - 450 && rawSpeed >= 0.1)) {
           return true;
         }
       }
 
       // 4. Westbound train approaching from the east (x > crossing.maxX)
-      if (carMinX <= crossing.approachMaxX && carMaxX > crossing.maxX) {
+      if (carMinX <= crossing.centerX + reach && carMaxX > crossing.maxX) {
         if (vx < -5 || (car.x <= crossing.maxX + 450 && rawSpeed >= 0.1)) {
           return true;
         }
