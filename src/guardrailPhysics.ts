@@ -8,9 +8,8 @@ import { normalAndTangential } from './damageModel';
 import { closestPointOnRail, getRailPoint, getRailRuns, getRailShape, getTerminalLength, getRailHeight, getRampLength, TERMINAL_LENGTH, MAX_DENT_PX, railOverlapsRect, RailPathPoint, TERMINAL_CRUSH_FRACTION } from './guardrailGeometry';
 import { PX_S_TO_SPEED_KMH } from './vehicleHelpers';
 
-/** px/s: удар слышно от 2 м/с сближения, искры скольжения от 3 м/с. */
+/** px/s: удар слышно от 2 м/с сближения. */
 const IMPACT_SOUND_SPEED = 20;
-const SPARK_SLIDE_SPEED = 30;
 /**
  * Запас буфера: эталонный (55 px) гасит машину 1500 кг на 80 км/ч целиком.
  * Сила смятия постоянна, поэтому тяжёлая машина тормозит слабее и проминает его насквозь раньше.
@@ -377,7 +376,7 @@ export class GuardrailPhysics {
       if (bodySpeed > 0) {
         // Пока мнётся элемент, нагрузка идёт по бамперу; после него - узким торцом рейки
         const contactWidth = crush.exhausted ? 6 : veh.width * 0.7;
-        applyVehicleDamageAndDeformation(veh, closestX, closestY, bodySpeed, 0, world, 12000, contactWidth, undefined, false, pushNx, pushNy);
+        applyVehicleDamageAndDeformation(veh, closestX, closestY, bodySpeed, 0, world, 12000, contactWidth, undefined, false, pushNx, pushNy, rail.type === 'concrete_jersey' ? 'concrete' : 'metal');
       }
       if (crush.fresh && crush.speedIn > IMPACT_SOUND_SPEED) {
         sound.playCollision(Math.min(0.8, crush.speedIn / 300), sound.vehicleSoundCoords(closestX, closestY, veh));
@@ -431,7 +430,7 @@ export class GuardrailPhysics {
 
       // Mild vehicle body scrape (косательная скорость — скольжение по рейке).
       // Рейка стоит на грунте (масса 12000), мягкость — явный множитель ×0.2.
-      applyVehicleDamageAndDeformation(veh, closestX, closestY, Math.abs(velDotN) * 0.2, Math.abs(velDotT), world, 12000, false, undefined, false, pushNx, pushNy);
+      applyVehicleDamageAndDeformation(veh, closestX, closestY, Math.abs(velDotN) * 0.2, Math.abs(velDotT), world, 12000, false, undefined, false, pushNx, pushNy, rail.type === 'concrete_jersey' ? 'concrete' : 'metal');
 
       // Play soft metal contact sound
       // Только удар: прижатая газом или скользящая машина не тарахтит звуком столкновения
@@ -439,35 +438,6 @@ export class GuardrailPhysics {
         sound.playCollision(Math.min(0.5, rawSpeed / 90), sound.vehicleSoundCoords(closestX, closestY, veh));
       }
 
-      // 8. Spawn incandescent friction sparks flying backwards along the rail
-      // Искры дают удар или быстрое скольжение, а не стояние в упор
-      const sparkCount = -velDotN > IMPACT_SOUND_SPEED || Math.abs(velDotT) > SPARK_SLIDE_SPEED
-        ? Math.min(14, Math.floor(rawSpeed / 10) + 2)
-        : 0;
-      for (let s = 0; s < sparkCount; s++) {
-        const sparkSpeed = rawSpeed * 1.2 + 40 + Math.random() * 60;
-        const sparkDirX = -tx * Math.sign(velDotT || 1) * 0.7 + pushNx * 0.3 + (Math.random() - 0.5) * 0.35;
-        const sparkDirY = -ty * Math.sign(velDotT || 1) * 0.7 + pushNy * 0.3 + (Math.random() - 0.5) * 0.35;
-        const sparkLen = Math.hypot(sparkDirX, sparkDirY) || 1;
-
-        world.particles.push({
-          x: closestX + (Math.random() - 0.5) * 4,
-          y: closestY + (Math.random() - 0.5) * 4,
-          vx: (sparkDirX / sparkLen) * sparkSpeed + veh.vx * 0.25,
-          vy: (sparkDirY / sparkLen) * sparkSpeed + veh.vy * 0.25,
-          radius: 0.8 + Math.random() * 1.1,
-          color: '#ffffff',
-          secondaryColor: Math.random() > 0.4 ? '#fef08a' : '#fbbf24',
-          alpha: 1.0,
-          life: 0,
-          maxLife: 0.12 + Math.random() * 0.18,
-          type: 'spark',
-          streakLength: 0.045,
-          z: 0.5 + Math.random() * 0.7,
-          vz: 10 + Math.random() * 22,
-          bounces: 1,
-        });
-      }
     }
     return true;
   }
