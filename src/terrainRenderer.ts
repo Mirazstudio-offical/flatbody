@@ -1213,7 +1213,19 @@ export class TerrainRenderer {
     maxY: number,
     cameraZoom: number = 1.5
   ): void {
-    if (!performanceConfig.enableDynamicGrass || cameraZoom < 0.55) return;
+    if (
+      !performanceConfig.enableDynamicGrass ||
+      !Number.isFinite(cameraZoom) ||
+      cameraZoom < 0.55 ||
+      !Number.isFinite(minX) ||
+      !Number.isFinite(minY) ||
+      !Number.isFinite(maxX) ||
+      !Number.isFinite(maxY) ||
+      maxX <= minX ||
+      maxY <= minY
+    ) {
+      return;
+    }
     const season = world.calendar?.season || 'summer';
     if (season === 'winter') return;
 
@@ -1239,7 +1251,7 @@ export class TerrainRenderer {
     const waveSpeed = 1.55 + windSpeed * 0.048;
 
     // 3. Pre-cull non-grass geometry in current viewport with padded spatial cache (rebuilt only when camera shifts > 96px)
-    const worldCacheKey = `${world.buildings.length}_${world.roads.length}_${world.sidewalks?.length || 0}_${world.parkings?.length || 0}`;
+    const worldCacheKey = `${world.buildings?.length || 0}_${world.roads?.length || 0}_${world.sidewalks?.length || 0}_${world.parkings?.length || 0}_${world.mapAreas?.length || 0}`;
     const cachePad = 140;
     const needRebuildExcl =
       this.exclCacheKey !== worldCacheKey ||
@@ -1587,6 +1599,7 @@ export class TerrainRenderer {
     };
 
     ctx.save();
+    try {
 
     // --- PASS 1: Pressed-Grass Tracks (притоптанная колёсами и ногами трава с уложенными стеблями) ---
     const tCell = this.TRAMPLE_CELL_SIZE;
@@ -2534,7 +2547,8 @@ export class TerrainRenderer {
       );
     }
     CropRenderer.renderAndUpdateCropDebris(ctx, nowSec, wCos, wSin);
-
-    ctx.restore();
+    } finally {
+      ctx.restore();
+    }
   }
 }

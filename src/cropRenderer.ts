@@ -97,6 +97,125 @@ export class CropRenderer {
     }
   }
 
+  private static fillRoundRect(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number
+  ): void {
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, w, h, r);
+    } else {
+      ctx.rect(x, y, w, h);
+    }
+    ctx.fill();
+  }
+
+  /** Adds a crisp pure top-down star crown of pointed ray petals as ONE closed subpath (no cubic Beziers). */
+  private static addPetalCrown(
+    path: Path2D,
+    hx: number,
+    hy: number,
+    count: number,
+    rotBase: number,
+    rInner: number,
+    rShoulder: number,
+    rTip: number,
+    shoulderHalfAng: number
+  ): void {
+    const step = (Math.PI * 2) / count;
+    const valleyAng0 = rotBase - step * 0.5;
+    path.moveTo(hx + Math.cos(valleyAng0) * rInner, hy + Math.sin(valleyAng0) * rInner);
+    for (let i = 0; i < count; i++) {
+      const a = rotBase + i * step;
+      path.lineTo(hx + Math.cos(a - shoulderHalfAng) * rShoulder, hy + Math.sin(a - shoulderHalfAng) * rShoulder);
+      path.lineTo(hx + Math.cos(a) * rTip, hy + Math.sin(a) * rTip);
+      path.lineTo(hx + Math.cos(a + shoulderHalfAng) * rShoulder, hy + Math.sin(a + shoulderHalfAng) * rShoulder);
+      const nextValley = a + step * 0.5;
+      path.lineTo(hx + Math.cos(nextValley) * rInner, hy + Math.sin(nextValley) * rInner);
+    }
+    path.closePath();
+  }
+
+  /** Adds a pointed ovate botanical leaf polygon (1 closed subpath, zero cubic Beziers). */
+  private static addLeafPoly(
+    path: Path2D,
+    cx: number,
+    cy: number,
+    len: number,
+    wid: number,
+    angle: number
+  ): void {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const nx = -sin * wid;
+    const ny = cos * wid;
+    const bx = cx - cos * len * 0.85;
+    const by = cy - sin * len * 0.85;
+    const tx = cx + cos * len;
+    const ty = cy + sin * len;
+    path.moveTo(bx, by);
+    path.lineTo(cx - cos * len * 0.15 + nx, cy - sin * len * 0.15 + ny);
+    path.lineTo(tx, ty);
+    path.lineTo(cx - cos * len * 0.15 - nx, cy - sin * len * 0.15 - ny);
+    path.closePath();
+  }
+
+  /** Adds a tapered diamond wheat ear / spikelet (1 closed subpath, zero cubic Beziers). */
+  private static addWheatEarPoly(
+    path: Path2D,
+    cx: number,
+    cy: number,
+    halfLen: number,
+    halfWid: number,
+    angle: number
+  ): void {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const nx = -sin * halfWid;
+    const ny = cos * halfWid;
+    path.moveTo(cx - cos * halfLen, cy - sin * halfLen);
+    path.lineTo(cx + nx, cy + ny);
+    path.lineTo(cx + cos * halfLen, cy + sin * halfLen);
+    path.lineTo(cx - nx, cy - ny);
+    path.closePath();
+  }
+
+  private static projectLocalBounds(
+    ix: number,
+    iy: number,
+    iw: number,
+    ih: number,
+    cx: number,
+    cy: number,
+    angle: number
+  ): { lx0: number; lx1: number; ly0: number; ly1: number } {
+    const cosNeg = Math.cos(angle);
+    const sinNeg = -Math.sin(angle);
+    const xs = [ix - cx, ix + iw - cx];
+    const ys = [iy - cy, iy + ih - cy];
+    let lx0 = Infinity;
+    let lx1 = -Infinity;
+    let ly0 = Infinity;
+    let ly1 = -Infinity;
+    for (let xi = 0; xi < 2; xi++) {
+      for (let yi = 0; yi < 2; yi++) {
+        const dx = xs[xi];
+        const dy = ys[yi];
+        const lx = dx * cosNeg - dy * sinNeg;
+        const ly = dx * sinNeg + dy * cosNeg;
+        if (lx < lx0) lx0 = lx;
+        if (lx > lx1) lx1 = lx;
+        if (ly < ly0) ly0 = ly;
+        if (ly > ly1) ly1 = ly;
+      }
+    }
+    return { lx0, lx1, ly0, ly1 };
+  }
+
   private static getOrCreatePattern(
     ctx: CanvasRenderingContext2D,
     key: string,
@@ -120,7 +239,11 @@ export class CropRenderer {
     const pat = ctx.createPattern(canvas, 'repeat');
     if (pat) {
       if (scale !== 1 && typeof pat.setTransform === 'function') {
-        pat.setTransform(new DOMMatrix().scale(1 / scale, 1 / scale));
+        try {
+          pat.setTransform(new DOMMatrix().scale(1 / scale, 1 / scale));
+        } catch {
+          // Ignore setTransform errors on legacy Canvas2D implementations
+        }
       }
       this.fieldPatterns.set(key, pat);
     }
@@ -351,6 +474,14 @@ export class CropRenderer {
     season?: string,
     reliefPat?: CanvasPattern | null
   ): void {
+    if (
+      !Number.isFinite(minX) ||
+      !Number.isFinite(minY) ||
+      !Number.isFinite(maxX) ||
+      !Number.isFinite(maxY)
+    ) {
+      return;
+    }
     const b = field.bounds;
     const isWinter = season === 'winter';
     const isAutumn = season === 'autumn';
@@ -365,212 +496,222 @@ export class CropRenderer {
 
     // 1. Clip to field minus any substation/infrastructure exclusion cutouts
     ctx.save();
-    this.traceFieldPath(ctx, field);
-    ctx.clip('evenodd');
+    try {
+      this.traceFieldPath(ctx, field);
+      ctx.clip('evenodd');
 
-    // Compute rotated bounding extent covering viewport slice cleanly
-    const diag = Math.hypot(iw, ih) * 0.5 + 80;
-    const sliceCx = ix + iw * 0.5;
-    const sliceCy = iy + ih * 0.5;
+      // Compute rotated bounding extent covering viewport slice cleanly
+      const diag = Math.hypot(iw, ih) * 0.5 + 80;
+      const sliceCx = ix + iw * 0.5;
+      const sliceCy = iy + ih * 0.5;
 
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(angle);
-    // Offset slice center into field-local rotated space
-    const dx = sliceCx - cx;
-    const dy = sliceCy - cy;
-    const cosA = Math.cos(-angle);
-    const sinA = Math.sin(-angle);
-    const lcx = dx * cosA - dy * sinA;
-    const lcy = dx * sinA + dy * cosA;
-
-    if (field.type === 'plowed') {
-      const pat = this.getPlowedPattern(ctx, isWet && !isWinter, field.furrowSpacing || 10);
-      ctx.fillStyle = pat || (isWet ? '#1b120b' : '#302218');
-      ctx.fillRect(lcx - diag, lcy - diag, diag * 2, diag * 2);
-    } else if (field.type === 'wheat') {
-      const pat = this.getWheatPattern(ctx, isAutumn, isWet && !isWinter);
-      ctx.fillStyle = pat || '#8f702b';
-      ctx.fillRect(lcx - diag, lcy - diag, diag * 2, diag * 2);
-    } else if (field.type === 'sunflower') {
-      const pat = this.getSunflowerSoilPattern(ctx, isWet && !isWinter);
-      ctx.fillStyle = pat || '#2a381f';
-      ctx.fillRect(lcx - diag, lcy - diag, diag * 2, diag * 2);
-    } else if (field.type === 'clover') {
-      const pat = this.getCloverSwathPattern(ctx, isWet && !isWinter, isAutumn);
-      ctx.fillStyle = pat || '#245d32';
-      ctx.fillRect(lcx - diag, lcy - diag, diag * 2, diag * 2);
-    } else {
-      // Pasture base
-      ctx.fillStyle = isAutumn ? '#5b5628' : isWet ? '#204f2a' : '#2a6134';
-      ctx.fillRect(lcx - diag, lcy - diag, diag * 2, diag * 2);
-    }
-    ctx.restore();
-
-    if (field.type === 'pasture' && reliefPat) {
-      ctx.fillStyle = reliefPat;
-      ctx.fillRect(ix, iy, iw, ih);
-    }
-
-    // 2. Large-scale organic moisture/ripening mottling (breaks up any tile repetition!)
-    if (!isWinter) {
-      const patchSeed = field.id.length * 131 + Math.floor(b.x * 0.01);
-      const numPatches = Math.min(24, Math.max(6, Math.floor((b.width * b.height) / 280000)));
-      for (let i = 0; i < numPatches; i++) {
-        const px = b.x + this.prng(patchSeed + i, 17, 9501) * b.width;
-        const py = b.y + this.prng(patchSeed + i, 37, 9502) * b.height;
-        const rad = 110 + this.prng(patchSeed + i, 53, 9503) * 190;
-        if (px + rad < ix || px - rad > ix + iw || py + rad < iy || py - rad > iy + ih) continue;
-
-        const g = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
-        if (field.type === 'wheat') {
-          if (i % 2 === 0) {
-            g.addColorStop(0, isAutumn ? 'rgba(214, 162, 58, 0.24)' : 'rgba(242, 202, 84, 0.22)');
-          } else {
-            g.addColorStop(0, 'rgba(92, 68, 24, 0.20)');
-          }
-        } else if (field.type === 'plowed') {
-          g.addColorStop(0, i % 2 === 0 ? 'rgba(10, 6, 3, 0.28)' : 'rgba(110, 82, 56, 0.18)');
-        } else if (field.type === 'sunflower') {
-          g.addColorStop(0, i % 2 === 0 ? 'rgba(234, 179, 8, 0.14)' : 'rgba(10, 28, 12, 0.24)');
-        } else {
-          g.addColorStop(0, i % 2 === 0 ? 'rgba(84, 172, 74, 0.18)' : 'rgba(12, 38, 18, 0.20)');
-        }
-        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(px, py, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // 3. Distant macro canopy stipple for sunflowers (visible at far zoom < 0.55 so fields never look empty!)
-    if (field.type === 'sunflower' && !isWinter) {
-      const cosA = Math.cos(angle);
-      const sinA = Math.sin(angle);
-      const rowSp = 22;
-      const colSp = 20;
-      const localMinX = (ix - cx) * Math.cos(-angle) - (iy - cy) * Math.sin(-angle);
-      const localMaxX = (ix + iw - cx) * Math.cos(-angle) - (iy + ih - cy) * Math.sin(-angle);
-      const localMinY = (ix - cx) * Math.sin(-angle) + (iy - cy) * Math.cos(-angle);
-      const localMaxY = (ix + iw - cx) * Math.sin(-angle) + (iy + ih - cy) * Math.cos(-angle);
-      const lx0 = Math.min(localMinX, localMaxX) - diag * 0.45;
-      const lx1 = Math.max(localMinX, localMaxX) + diag * 0.45;
-      const ly0 = Math.min(localMinY, localMaxY) - diag * 0.45;
-      const ly1 = Math.max(localMinY, localMaxY) + diag * 0.45;
-
-      const foliageDots = new Path2D();
-      const petalDots = new Path2D();
-      const discDots = new Path2D();
-      const headland = Math.max(22, (field.borderBermWidth || 14) + 14);
-      const sRow0 = Math.floor(ly0 / rowSp);
-      const sRow1 = Math.ceil(ly1 / rowSp);
-      const sCol0 = Math.floor(lx0 / colSp);
-      const sCol1 = Math.ceil(lx1 / colSp);
-
-      for (let r = sRow0; r <= sRow1; r++) {
-        const ly = r * rowSp;
-        for (let c = sCol0; c <= sCol1; c++) {
-          const jx = (this.prng(c, r, 9601) - 0.5) * 4.2;
-          const jy = (this.prng(c, r, 9602) - 0.5) * 3.2;
-          const lx = c * colSp + jx;
-          const lyJ = ly + jy;
-          const wx = cx + lx * cosA - lyJ * sinA;
-          const wy = cy + lx * sinA + lyJ * cosA;
-          if (wx < ix - 12 || wx > ix + iw + 12 || wy < iy - 12 || wy > iy + ih + 12) continue;
-          if (Math.min(wx - b.x, b.x + b.width - wx, wy - b.y, b.y + b.height - wy) < headland) continue;
-          if (getFieldTramlineFactor(field, wx, wy) > 0.35) continue;
-
-          const hr = 4.6 + this.prng(c, r, 9603) * 1.4;
-          const fr = hr * 1.65;
-          foliageDots.moveTo(wx + fr, wy);
-          foliageDots.arc(wx, wy, fr, 0, Math.PI * 2);
-          petalDots.moveTo(wx + hr, wy);
-          petalDots.arc(wx, wy, hr, 0, Math.PI * 2);
-          const dr = hr * 0.45;
-          discDots.moveTo(wx + dr, wy);
-          discDots.arc(wx, wy, dr, 0, Math.PI * 2);
-        }
-      }
-      ctx.fillStyle = isAutumn ? '#364d24' : '#1b4b22';
-      ctx.fill(foliageDots);
-      ctx.fillStyle = isAutumn ? '#c49622' : '#f2be1a';
-      ctx.fill(petalDots);
-      ctx.fillStyle = '#3b2410';
-      ctx.fill(discDots);
-    }
-
-    // 4. Dual Tractor/Sprayer Tramlines (технологическая колея) matching getFieldTramlineFactor
-    if (field.hasTramlines && field.tramlineSpacing && field.tramlineSpacing >= 40) {
-      const headland = Math.max(22, (field.borderBermWidth || 14) + 18);
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(b.x + headland, b.y + headland, Math.max(0, b.width - headland * 2), Math.max(0, b.height - headland * 2));
-      ctx.clip();
+      try {
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        // Offset slice center into field-local rotated space
+        const dx = sliceCx - cx;
+        const dy = sliceCy - cy;
+        const cosA = Math.cos(-angle);
+        const sinA = Math.sin(-angle);
+        const lcx = dx * cosA - dy * sinA;
+        const lcy = dx * sinA + dy * cosA;
 
-      ctx.translate(cx, cy);
-      ctx.rotate(angle);
-      const spacing = field.tramlineSpacing;
-      const halfSpan = Math.hypot(b.width, b.height) * 0.55;
-      const kMin = Math.floor(-halfSpan / spacing) - 1;
-      const kMax = Math.ceil(halfSpan / spacing) + 1;
+        if (field.type === 'plowed') {
+          const pat = this.getPlowedPattern(ctx, isWet && !isWinter, field.furrowSpacing || 10);
+          ctx.fillStyle = pat || (isWet ? '#1b120b' : '#302218');
+          ctx.fillRect(lcx - diag, lcy - diag, diag * 2, diag * 2);
+        } else if (field.type === 'wheat') {
+          const pat = this.getWheatPattern(ctx, isAutumn, isWet && !isWinter);
+          ctx.fillStyle = pat || '#8f702b';
+          ctx.fillRect(lcx - diag, lcy - diag, diag * 2, diag * 2);
+        } else if (field.type === 'sunflower') {
+          const pat = this.getSunflowerSoilPattern(ctx, isWet && !isWinter);
+          ctx.fillStyle = pat || '#2a381f';
+          ctx.fillRect(lcx - diag, lcy - diag, diag * 2, diag * 2);
+        } else if (field.type === 'clover') {
+          const pat = this.getCloverSwathPattern(ctx, isWet && !isWinter, isAutumn);
+          ctx.fillStyle = pat || '#245d32';
+          ctx.fillRect(lcx - diag, lcy - diag, diag * 2, diag * 2);
+        } else {
+          // Pasture base
+          ctx.fillStyle = isAutumn ? '#5b5628' : isWet ? '#204f2a' : '#2a6134';
+          ctx.fillRect(lcx - diag, lcy - diag, diag * 2, diag * 2);
+        }
+      } finally {
+        ctx.restore();
+      }
 
-      const trackColor = isWinter
-        ? 'rgba(148, 163, 184, 0.35)'
-        : field.type === 'wheat'
-          ? (isWet ? 'rgba(54, 38, 22, 0.72)' : 'rgba(84, 62, 34, 0.62)')
-          : (isWet ? 'rgba(26, 18, 10, 0.74)' : 'rgba(52, 38, 24, 0.62)');
+      if (field.type === 'pasture' && reliefPat) {
+        ctx.fillStyle = reliefPat;
+        ctx.fillRect(ix, iy, iw, ih);
+      }
 
-      const treadColor = isWinter
-        ? 'rgba(100, 116, 139, 0.25)'
-        : 'rgba(26, 16, 8, 0.42)';
+      // 2. Large-scale organic moisture/ripening mottling (breaks up any tile repetition!)
+      if (!isWinter) {
+        const patchSeed = field.id.length * 131 + Math.floor(b.x * 0.01);
+        const numPatches = Math.min(24, Math.max(6, Math.floor((b.width * b.height) / 280000)));
+        for (let i = 0; i < numPatches; i++) {
+          const px = b.x + this.prng(patchSeed + i, 17, 9501) * b.width;
+          const py = b.y + this.prng(patchSeed + i, 37, 9502) * b.height;
+          const rad = 110 + this.prng(patchSeed + i, 53, 9503) * 190;
+          if (px + rad < ix || px - rad > ix + iw || py + rad < iy || py - rad > iy + ih) continue;
 
-      for (let k = kMin; k <= kMax; k++) {
-        const yCenter = (k + 0.5) * spacing;
-        const ruts = [yCenter - 13, yCenter + 13];
-        for (let rIdx = 0; rIdx < 2; rIdx++) {
-          const ry = ruts[rIdx];
-          ctx.fillStyle = trackColor;
-          ctx.fillRect(-halfSpan, ry - 4.8, halfSpan * 2, 9.6);
-          ctx.fillStyle = treadColor;
-          ctx.fillRect(-halfSpan, ry - 2.0, halfSpan * 2, 4.0);
+          const g = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+          if (field.type === 'wheat') {
+            if (i % 2 === 0) {
+              g.addColorStop(0, isAutumn ? 'rgba(214, 162, 58, 0.24)' : 'rgba(242, 202, 84, 0.22)');
+            } else {
+              g.addColorStop(0, 'rgba(92, 68, 24, 0.20)');
+            }
+          } else if (field.type === 'plowed') {
+            g.addColorStop(0, i % 2 === 0 ? 'rgba(10, 6, 3, 0.28)' : 'rgba(110, 82, 56, 0.18)');
+          } else if (field.type === 'sunflower') {
+            g.addColorStop(0, i % 2 === 0 ? 'rgba(234, 179, 8, 0.14)' : 'rgba(10, 28, 12, 0.24)');
+          } else {
+            g.addColorStop(0, i % 2 === 0 ? 'rgba(84, 172, 74, 0.18)' : 'rgba(12, 38, 18, 0.20)');
+          }
+          g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(px, py, rad, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
+
+      // 3. Distant macro canopy baked into the static chunk for sunflowers (crisp rows at any zoom, zero per-frame cost!)
+      if (field.type === 'sunflower' && !isWinter) {
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+        const { lx0, lx1, ly0, ly1 } = this.projectLocalBounds(ix, iy, iw, ih, cx, cy, angle);
+        const baseRowSp = 22;
+        const baseColSp = 20;
+        const estCols = Math.ceil((lx1 - lx0 + 40) / baseColSp);
+        const estRows = Math.ceil((ly1 - ly0 + 40) / baseRowSp);
+        const stride = estCols * estRows > 6500 ? Math.ceil(Math.sqrt((estCols * estRows) / 6500)) : 1;
+        const rowSp = baseRowSp * stride;
+        const colSp = baseColSp * stride;
+
+        const foliageDots = new Path2D();
+        const petalDots = new Path2D();
+        const discDots = new Path2D();
+        const headland = Math.max(22, (field.borderBermWidth || 14) + 14);
+        const sRow0 = Math.floor((ly0 - 20) / rowSp);
+        const sRow1 = Math.ceil((ly1 + 20) / rowSp);
+        const sCol0 = Math.floor((lx0 - 20) / colSp);
+        const sCol1 = Math.ceil((lx1 + 20) / colSp);
+        let hasDots = false;
+
+        for (let r = sRow0; r <= sRow1; r++) {
+          const ly = r * rowSp;
+          for (let c = sCol0; c <= sCol1; c++) {
+            const jx = (this.prng(c, r, 9601) - 0.5) * 4.2 * stride;
+            const jy = (this.prng(c, r, 9602) - 0.5) * 3.2 * stride;
+            const lx = c * colSp + jx;
+            const lyJ = ly + jy;
+            const wx = cx + lx * cosA - lyJ * sinA;
+            const wy = cy + lx * sinA + lyJ * cosA;
+            if (wx < ix - 16 || wx > ix + iw + 16 || wy < iy - 16 || wy > iy + ih + 16) continue;
+            if (Math.min(wx - b.x, b.x + b.width - wx, wy - b.y, b.y + b.height - wy) < headland) continue;
+            if (getFieldTramlineFactor(field, wx, wy) > 0.35) continue;
+
+            hasDots = true;
+            const hr = (4.8 + this.prng(c, r, 9603) * 1.4) * Math.min(1.8, 0.9 + 0.1 * stride);
+            const fr = hr * 1.6;
+            const rot = this.prng(c, r, 9604) * Math.PI * 2;
+            foliageDots.moveTo(wx + fr, wy);
+            foliageDots.arc(wx, wy, fr, 0, Math.PI * 2);
+            this.addPetalCrown(petalDots, wx, wy, 8, rot, hr * 0.62, hr * 0.95, hr * 1.24, 0.24);
+            const dr = hr * 0.48;
+            discDots.moveTo(wx + dr, wy);
+            discDots.arc(wx, wy, dr, 0, Math.PI * 2);
+          }
+        }
+        if (hasDots) {
+          ctx.fillStyle = isAutumn ? '#364d24' : '#1b4b22';
+          ctx.fill(foliageDots);
+          ctx.fillStyle = isAutumn ? '#c49622' : '#f2be1a';
+          ctx.fill(petalDots);
+          ctx.fillStyle = '#3b2410';
+          ctx.fill(discDots);
+        }
+      }
+
+      // 4. Dual Tractor/Sprayer Tramlines (технологическая колея) matching getFieldTramlineFactor
+      if (field.hasTramlines && field.tramlineSpacing && field.tramlineSpacing >= 40) {
+        const headland = Math.max(22, (field.borderBermWidth || 14) + 18);
+        ctx.save();
+        try {
+          ctx.beginPath();
+          ctx.rect(b.x + headland, b.y + headland, Math.max(0, b.width - headland * 2), Math.max(0, b.height - headland * 2));
+          ctx.clip();
+
+          ctx.translate(cx, cy);
+          ctx.rotate(angle);
+          const spacing = field.tramlineSpacing;
+          const halfSpan = Math.hypot(b.width, b.height) * 0.55;
+          const kMin = Math.floor(-halfSpan / spacing) - 1;
+          const kMax = Math.ceil(halfSpan / spacing) + 1;
+
+          const trackColor = isWinter
+            ? 'rgba(148, 163, 184, 0.35)'
+            : field.type === 'wheat'
+              ? (isWet ? 'rgba(54, 38, 22, 0.72)' : 'rgba(84, 62, 34, 0.62)')
+              : (isWet ? 'rgba(26, 18, 10, 0.74)' : 'rgba(52, 38, 24, 0.62)');
+
+          const treadColor = isWinter
+            ? 'rgba(100, 116, 139, 0.25)'
+            : 'rgba(26, 16, 8, 0.42)';
+
+          for (let k = kMin; k <= kMax; k++) {
+            const yCenter = (k + 0.5) * spacing;
+            const ruts = [yCenter - 13, yCenter + 13];
+            for (let rIdx = 0; rIdx < 2; rIdx++) {
+              const ry = ruts[rIdx];
+              ctx.fillStyle = trackColor;
+              ctx.fillRect(-halfSpan, ry - 4.8, halfSpan * 2, 9.6);
+              ctx.fillStyle = treadColor;
+              ctx.fillRect(-halfSpan, ry - 2.0, halfSpan * 2, 4.0);
+            }
+          }
+        } finally {
+          ctx.restore();
+        }
+      }
+
+      // 5. Inner Headland Strip (поворотная полоса / обкоска по краю поля)
+      const headlandW = Math.max(20, (field.borderBermWidth || 14) + 12);
+      const innerW = b.width - headlandW * 0.64;
+      const innerH = b.height - headlandW * 0.64;
+      if (innerW > 0 && innerH > 0) {
+        ctx.strokeStyle =
+          field.type === 'plowed'
+            ? (isWet ? 'rgba(20, 13, 8, 0.55)' : 'rgba(46, 33, 22, 0.42)')
+            : field.type === 'wheat'
+              ? 'rgba(116, 92, 42, 0.42)'
+              : 'rgba(34, 58, 28, 0.36)';
+        ctx.lineWidth = headlandW;
+        ctx.strokeRect(b.x + headlandW * 0.32, b.y + headlandW * 0.32, innerW, innerH);
+      }
+
+      // 6. Unplowed Grass/Gravel Work Pads Around Any HV Power Pylons Inside This Field
+      const pads = this.getPylonPads(world);
+      for (let i = 0; i < pads.length; i++) {
+        const p = pads[i];
+        if (p.x + p.halfW < ix || p.x - p.halfW > ix + iw || p.y + p.halfH < iy || p.y - p.halfH > iy + ih) continue;
+        ctx.fillStyle = isWinter ? '#cbd5e1' : isWet ? '#3b4a2c' : '#4f5f3a';
+        this.fillRoundRect(ctx, p.x - p.halfW, p.y - p.halfH, p.halfW * 2, p.halfH * 2, 10);
+        ctx.fillStyle = isWinter ? '#94a3b8' : isWet ? '#475569' : '#64748b';
+        this.fillRoundRect(ctx, p.x - 14, p.y - 14, 28, 28, 4);
+      }
+
+      if (isWinter) {
+        ctx.fillStyle = 'rgba(241, 245, 249, 0.62)';
+        ctx.fillRect(ix, iy, iw, ih);
+      }
+    } finally {
       ctx.restore();
     }
-
-    // 5. Inner Headland Strip (поворотная полоса / обкоска по краю поля)
-    const headlandW = Math.max(20, (field.borderBermWidth || 14) + 12);
-    ctx.strokeStyle =
-      field.type === 'plowed'
-        ? (isWet ? 'rgba(20, 13, 8, 0.55)' : 'rgba(46, 33, 22, 0.42)')
-        : field.type === 'wheat'
-          ? 'rgba(116, 92, 42, 0.42)'
-          : 'rgba(34, 58, 28, 0.36)';
-    ctx.lineWidth = headlandW;
-    ctx.strokeRect(b.x + headlandW * 0.32, b.y + headlandW * 0.32, b.width - headlandW * 0.64, b.height - headlandW * 0.64);
-
-    // 6. Unplowed Grass/Gravel Work Pads Around Any HV Power Pylons Inside This Field
-    const pads = this.getPylonPads(world);
-    for (let i = 0; i < pads.length; i++) {
-      const p = pads[i];
-      if (p.x + p.halfW < ix || p.x - p.halfW > ix + iw || p.y + p.halfH < iy || p.y - p.halfH > iy + ih) continue;
-      ctx.fillStyle = isWinter ? '#cbd5e1' : isWet ? '#3b4a2c' : '#4f5f3a';
-      ctx.beginPath();
-      ctx.roundRect(p.x - p.halfW, p.y - p.halfH, p.halfW * 2, p.halfH * 2, 10);
-      ctx.fill();
-      ctx.fillStyle = isWinter ? '#94a3b8' : isWet ? '#475569' : '#64748b';
-      ctx.beginPath();
-      ctx.roundRect(p.x - 14, p.y - 14, 28, 28, 4);
-      ctx.fill();
-    }
-
-    if (isWinter) {
-      ctx.fillStyle = 'rgba(241, 245, 249, 0.62)';
-      ctx.fillRect(ix, iy, iw, ih);
-    }
-
-    ctx.restore();
 
     // 7. Soft Natural Perimeter Berm & Ditch (outer border + exclusion cutouts)
     this.renderPerimeterBerm(ctx, field, minX, minY, maxX, maxY, isWinter);
@@ -597,21 +738,29 @@ export class CropRenderer {
     }
 
     const strokeRectBerm = (r: FieldRect, isCutout: boolean) => {
+      if (r.width <= 0 || r.height <= 0) return;
       ctx.save();
-      ctx.lineJoin = 'round';
-      // Outer grassy/steppe blend fringe
-      ctx.strokeStyle = isWinter ? 'rgba(186, 200, 214, 0.50)' : 'rgba(54, 78, 36, 0.44)';
-      ctx.lineWidth = bermW + (isCutout ? 10 : 8);
-      ctx.strokeRect(r.x, r.y, r.width, r.height);
-      // Mid earthy ditch rim
-      ctx.strokeStyle = isWinter ? 'rgba(148, 163, 184, 0.40)' : 'rgba(42, 34, 22, 0.46)';
-      ctx.lineWidth = Math.max(4, bermW * 0.55);
-      ctx.strokeRect(r.x, r.y, r.width, r.height);
-      // Crisp sunlit edge bevel
-      ctx.strokeStyle = isWinter ? 'rgba(241, 245, 249, 0.55)' : 'rgba(104, 128, 66, 0.30)';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(r.x + (isCutout ? -2 : 2), r.y + (isCutout ? -2 : 2), r.width + (isCutout ? 4 : -4), r.height + (isCutout ? 4 : -4));
-      ctx.restore();
+      try {
+        ctx.lineJoin = 'round';
+        // Outer grassy/steppe blend fringe
+        ctx.strokeStyle = isWinter ? 'rgba(186, 200, 214, 0.50)' : 'rgba(54, 78, 36, 0.44)';
+        ctx.lineWidth = bermW + (isCutout ? 10 : 8);
+        ctx.strokeRect(r.x, r.y, r.width, r.height);
+        // Mid earthy ditch rim
+        ctx.strokeStyle = isWinter ? 'rgba(148, 163, 184, 0.40)' : 'rgba(42, 34, 22, 0.46)';
+        ctx.lineWidth = Math.max(4, bermW * 0.55);
+        ctx.strokeRect(r.x, r.y, r.width, r.height);
+        // Crisp sunlit edge bevel
+        const bw = r.width + (isCutout ? 4 : -4);
+        const bh = r.height + (isCutout ? 4 : -4);
+        if (bw > 0 && bh > 0) {
+          ctx.strokeStyle = isWinter ? 'rgba(241, 245, 249, 0.55)' : 'rgba(104, 128, 66, 0.30)';
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(r.x + (isCutout ? -2 : 2), r.y + (isCutout ? -2 : 2), bw, bh);
+        }
+      } finally {
+        ctx.restore();
+      }
     };
 
     strokeRectBerm(b, false);
@@ -631,93 +780,91 @@ export class CropRenderer {
     isWinter: boolean
   ): void {
     ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
+    try {
+      ctx.translate(x, y);
+      ctx.rotate(angle);
 
-    const baleL = 24;
-    const baleW = 16;
-    const hw = baleW * 0.5;
-    const hl = baleL * 0.5;
+      const baleL = 24;
+      const baleW = 16;
+      const hw = baleW * 0.5;
+      const hl = baleL * 0.5;
 
-    // Grounded NW→SE directional drop shadow
-    ctx.fillStyle = 'rgba(14, 18, 10, 0.42)';
-    ctx.beginPath();
-    ctx.ellipse(3.5, 4.5, hl + 2, hw + 1.5, 0.08, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Scattered loose straw wisps underneath the bale
-    ctx.strokeStyle = 'rgba(217, 174, 62, 0.55)';
-    ctx.lineWidth = 0.85;
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const sa = i * 1.05 + 0.3;
-      const sx = Math.cos(sa) * hl * 0.85;
-      const sy = Math.sin(sa) * hw * 0.95;
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + Math.cos(sa + 0.2) * 4.5, sy + Math.sin(sa + 0.2) * 4.5);
-    }
-    ctx.stroke();
-
-    // Cylindrical curved straw roll body gradient
-    const bodyGrad = ctx.createLinearGradient(0, -hw, 0, hw);
-    bodyGrad.addColorStop(0.0, '#fef08a');
-    bodyGrad.addColorStop(0.28, '#eab308');
-    bodyGrad.addColorStop(0.68, '#b45309');
-    bodyGrad.addColorStop(1.0, '#713f12');
-    ctx.fillStyle = bodyGrad;
-    ctx.beginPath();
-    ctx.roundRect(-hl, -hw, baleL, baleW, 2.5);
-    ctx.fill();
-
-    // Longitudinal wrapped straw texture lines
-    ctx.strokeStyle = 'rgba(120, 53, 15, 0.36)';
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    for (let i = -2; i <= 2; i++) {
-      const ly = i * 2.7;
-      ctx.moveTo(-hl + 2, ly);
-      ctx.lineTo(hl - 2, ly);
-    }
-    ctx.stroke();
-
-    // Tight spiral coiled end face
-    ctx.fillStyle = '#a16207';
-    ctx.beginPath();
-    ctx.ellipse(hl, 0, 3.6, hw, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    for (let t = 0.3; t < 11.5; t += 0.45) {
-      const rx = (t / 12) * 2.9;
-      const ry = (t / 12) * (hw - 1.0);
-      const px = hl + Math.cos(t) * rx;
-      const py = Math.sin(t) * ry;
-      if (t === 0.3) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.stroke();
-
-    // Baler twine / netting straps
-    ctx.strokeStyle = 'rgba(248, 250, 252, 0.78)';
-    ctx.lineWidth = 1.05;
-    ctx.beginPath();
-    ctx.moveTo(-hl * 0.55, -hw);
-    ctx.lineTo(-hl * 0.55, hw);
-    ctx.moveTo(0, -hw);
-    ctx.lineTo(0, hw);
-    ctx.moveTo(hl * 0.52, -hw);
-    ctx.lineTo(hl * 0.52, hw);
-    ctx.stroke();
-
-    if (isWinter) {
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+      // Grounded NW->SE directional drop shadow
+      ctx.fillStyle = 'rgba(14, 18, 10, 0.42)';
       ctx.beginPath();
-      ctx.roundRect(-hl - 0.5, -hw - 1.5, baleL + 1, 5.5, 2.5);
+      ctx.ellipse(3.5, 4.5, hl + 2, hw + 1.5, 0.08, 0, Math.PI * 2);
       ctx.fill();
-    }
 
-    ctx.restore();
+      // Scattered loose straw wisps underneath the bale
+      ctx.strokeStyle = 'rgba(217, 174, 62, 0.55)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const sa = i * 1.05 + 0.3;
+        const sx = Math.cos(sa) * hl * 0.85;
+        const sy = Math.sin(sa) * hw * 0.95;
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(sa + 0.2) * 4.5, sy + Math.sin(sa + 0.2) * 4.5);
+      }
+      ctx.stroke();
+
+      // Cylindrical curved straw roll body gradient
+      const bodyGrad = ctx.createLinearGradient(0, -hw, 0, hw);
+      bodyGrad.addColorStop(0.0, '#fef08a');
+      bodyGrad.addColorStop(0.28, '#eab308');
+      bodyGrad.addColorStop(0.68, '#b45309');
+      bodyGrad.addColorStop(1.0, '#713f12');
+      ctx.fillStyle = bodyGrad;
+      this.fillRoundRect(ctx, -hl, -hw, baleL, baleW, 2.5);
+
+      // Longitudinal wrapped straw texture lines
+      ctx.strokeStyle = 'rgba(120, 53, 15, 0.36)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      for (let i = -2; i <= 2; i++) {
+        const ly = i * 2.7;
+        ctx.moveTo(-hl + 2, ly);
+        ctx.lineTo(hl - 2, ly);
+      }
+      ctx.stroke();
+
+      // Tight spiral coiled end face
+      ctx.fillStyle = '#a16207';
+      ctx.beginPath();
+      ctx.ellipse(hl, 0, 3.6, hw, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      for (let t = 0.3; t < 11.5; t += 0.45) {
+        const rx = (t / 12) * 2.9;
+        const ry = (t / 12) * (hw - 1.0);
+        const px = hl + Math.cos(t) * rx;
+        const py = Math.sin(t) * ry;
+        if (t === 0.3) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      // Baler twine / netting straps
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.78)';
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(-hl * 0.55, -hw);
+      ctx.lineTo(-hl * 0.55, hw);
+      ctx.moveTo(0, -hw);
+      ctx.lineTo(0, hw);
+      ctx.moveTo(hl * 0.52, -hw);
+      ctx.lineTo(hl * 0.52, hw);
+      ctx.stroke();
+
+      if (isWinter) {
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+        this.fillRoundRect(ctx, -hl - 0.5, -hw - 1.5, baleL + 1, 5.5, 2.5);
+      }
+    } finally {
+      ctx.restore();
+    }
   }
 
   /**
@@ -747,6 +894,16 @@ export class CropRenderer {
     getTrample: (wx: number, wy: number) => CropTrampleSample | undefined,
     isBlockedAt: (wx: number, wy: number) => boolean
   ): void {
+    if (
+      !Number.isFinite(minX) ||
+      !Number.isFinite(minY) ||
+      !Number.isFinite(maxX) ||
+      !Number.isFinite(maxY) ||
+      !Number.isFinite(cameraZoom) ||
+      cameraZoom <= 0
+    ) {
+      return;
+    }
     const b = field.bounds;
     if (b.x + b.width < minX || b.x > maxX || b.y + b.height < minY || b.y > maxY) return;
     if (season === 'winter') return;
@@ -758,34 +915,16 @@ export class CropRenderer {
     if (iw <= 0 || ih <= 0) return;
 
     const isAutumn = season === 'autumn';
-    const isClose = cameraZoom >= 0.95;
+    const isClose = cameraZoom >= 1.35;
+    const isMid = cameraZoom >= 0.85;
     const cx = b.x + b.width * 0.5;
     const cy = b.y + b.height * 0.5;
     const angle = field.furrowAngle || 0;
     const cosA = Math.cos(angle);
     const sinA = Math.sin(angle);
-    const cosNeg = cosA;
-    const sinNeg = -sinA;
     const headland = Math.max(20, (field.borderBermWidth || 14) + 12);
 
-    // Project viewport slice corners into field-local rotated space
-    const corners = [
-      [ix - cx, iy - cy],
-      [ix + iw - cx, iy - cy],
-      [ix - cx, iy + ih - cy],
-      [ix + iw - cx, iy + ih - cy],
-    ];
-    let lx0 = Infinity, lx1 = -Infinity, ly0 = Infinity, ly1 = -Infinity;
-    for (let i = 0; i < 4; i++) {
-      const dx = corners[i][0];
-      const dy = corners[i][1];
-      const lx = dx * cosNeg - dy * sinNeg;
-      const ly = dx * sinNeg + dy * cosNeg;
-      if (lx < lx0) lx0 = lx;
-      if (lx > lx1) lx1 = lx;
-      if (ly < ly0) ly0 = ly;
-      if (ly > ly1) ly1 = ly;
-    }
+    const { lx0, lx1, ly0, ly1 } = this.projectLocalBounds(ix, iy, iw, ih, cx, cy, angle);
 
     const excl = field.exclusions;
     const pads = this.getPylonPads(world);
@@ -825,14 +964,47 @@ export class CropRenderer {
       });
     };
 
+    // Helper: keeps dynamic loops strictly bounded regardless of viewport size or monitor DPI
+    const computeStridedGrid = (baseRowSp: number, baseColSp: number, margin: number, maxCells: number) => {
+      const estRows = Math.max(1, Math.ceil((ly1 - ly0 + margin * 2) / baseRowSp));
+      const estCols = Math.max(1, Math.ceil((lx1 - lx0 + margin * 2) / baseColSp));
+      const total = estRows * estCols;
+      const stride = total > maxCells ? Math.ceil(Math.sqrt(total / maxCells)) : 1;
+      const rowSp = baseRowSp * stride;
+      const colSp = baseColSp * stride;
+      return {
+        stride,
+        rowSp,
+        colSp,
+        r0: Math.floor((ly0 - margin) / rowSp),
+        r1: Math.ceil((ly1 + margin) / rowSp),
+        c0: Math.floor((lx0 - margin) / colSp),
+        c1: Math.ceil((lx1 + margin) / colSp),
+      };
+    };
+
     // --- A. ULTRA-DETAILED PURE TOP-DOWN SUNFLOWERS (Подсолнухи в рядах) ---
     if (field.type === 'sunflower') {
-      const rowSp = 22;
-      const colSp = 20;
-      const r0 = Math.floor((ly0 - 20) / rowSp);
-      const r1 = Math.ceil((ly1 + 20) / rowSp);
-      const c0 = Math.floor((lx0 - 20) / colSp);
-      const c1 = Math.ceil((lx1 + 20) / colSp);
+      // Below 0.85x zoom the static chunk already draws the crisp row-aligned sunflower canopy,
+      // so skip thousands of sub-pixel dynamic crowns to protect GPU/Skia frame stability.
+      if (!isMid) {
+        // Still allow moving vehicles to kick up petals/leaves and part the static canopy lightly.
+        for (let vIdx = 0; vIdx < activeVehicles.length; vIdx++) {
+          const v = activeVehicles[vIdx];
+          if (v.speed <= 16) continue;
+          if (v.x < ix || v.x > ix + iw || v.y < iy || v.y > iy + ih) continue;
+          if (isInsideCutout(v.x, v.y) || isBlockedAt(v.x, v.y)) continue;
+          if (Math.random() < 0.4) {
+            spawnVehicleDebris(v.x, v.y, v.vx, v.vy, Math.random() < 0.55 ? 'petal' : 'leaf');
+          }
+        }
+        return;
+      }
+
+      const grid = computeStridedGrid(22, 20, 20, isClose ? 1600 : 1800);
+      const { rowSp, colSp, r0, r1, c0, c1, stride } = grid;
+      // Scale up slightly only when stride > 1 so oversized viewports never expose gaps
+      const cellScaleBoost = stride > 1 ? 1.15 : 1.0;
 
       const shadowPath = new Path2D();
       const darkLeafPath = new Path2D();
@@ -845,6 +1017,10 @@ export class CropRenderer {
       const seedDiscPath = new Path2D();
       const coreDiscPath = new Path2D();
       const brokenBackingPath = new Path2D();
+      let hasAny = false;
+      let hasStem = false;
+      let hasBroken = false;
+      let hasVeins = false;
 
       for (let r = r0; r <= r1; r++) {
         const rowLy = r * rowSp;
@@ -862,6 +1038,7 @@ export class CropRenderer {
           if (getFieldTramlineFactor(field, wx, wy) > 0.35) continue;
           if (isBlockedAt(wx, wy)) continue;
 
+          hasAny = true;
           const trample = getTrample(wx, wy);
           const crush = trample ? trample.crush : 0;
 
@@ -907,89 +1084,90 @@ export class CropRenderer {
             headDy = headDy * (1 - crush) + trample.dirY * crush * 8.5;
           }
 
-          const sc = 0.88 + this.prng(c, r, 9603) * 0.28;
+          const sc = (0.88 + this.prng(c, r, 9603) * 0.28) * cellScaleBoost;
           const rotBase = this.prng(c, r, 9604) * Math.PI * 2;
           const hx = wx + headDx;
           const hy = wy + headDy;
 
           // 1. Directional ground shadow
-          const shR = (crush > 0.45 ? 6.4 : 8.2) * sc;
-          shadowPath.moveTo(wx + 3.8 + shR, wy + 4.4);
-          shadowPath.ellipse(wx + 3.8, wy + 4.4, shR, shR * 0.82, rotBase, 0, Math.PI * 2);
+          const shR = (crush > 0.45 ? 6.4 : 8.0) * sc;
+          shadowPath.moveTo(wx + 3.6 + shR, wy + 4.2);
+          shadowPath.arc(wx + 3.6, wy + 4.2, shR, 0, Math.PI * 2);
 
-          // 2. Heart-shaped broad leaf rosette (5-6 overlapping emerald leaves)
+          // 2. Heart-shaped broad leaf rosette (pointed leaf polygons, 1 subpath each, zero Beziers)
           const leafCount = isClose ? 5 : 4;
           for (let l = 0; l < leafCount; l++) {
             const lang = rotBase + (l * Math.PI * 2) / leafCount + (l % 2) * 0.22;
-            const lDist = (5.0 + (l % 2) * 1.6) * sc;
-            const lLen = (5.6 + (l % 2) * 1.1) * sc;
-            const lWid = (3.4 + (l % 2) * 0.6) * sc;
+            const lDist = (4.9 + (l % 2) * 1.5) * sc;
+            const lLen = (5.4 + (l % 2) * 1.0) * sc;
+            const lWid = (3.1 + (l % 2) * 0.5) * sc;
             const lcx = wx + headDx * 0.28 + Math.cos(lang) * lDist;
             const lcy = wy + headDy * 0.28 + Math.sin(lang) * lDist;
-            const target = l % 2 === 0 ? midLeafPath : darkLeafPath;
-            target.moveTo(lcx + lLen * Math.cos(lang), lcy + lLen * Math.sin(lang));
-            target.ellipse(lcx, lcy, lLen, lWid, lang, 0, Math.PI * 2);
+            this.addLeafPoly(l % 2 === 0 ? midLeafPath : darkLeafPath, lcx, lcy, lLen, lWid, lang);
 
             if (isClose && l % 2 === 0) {
+              hasVeins = true;
               veinPath.moveTo(wx + headDx * 0.2 + Math.cos(lang) * 1.8, wy + headDy * 0.2 + Math.sin(lang) * 1.8);
-              veinPath.lineTo(lcx + Math.cos(lang) * lLen * 0.72, lcy + Math.sin(lang) * lLen * 0.72);
+              veinPath.lineTo(lcx + Math.cos(lang) * lLen * 0.65, lcy + Math.sin(lang) * lLen * 0.65);
             }
           }
 
           // 3. Stalk connecting base to bent head
           if (Math.hypot(headDx, headDy) > 1.6) {
+            hasStem = true;
             stemPath.moveTo(wx, wy);
             stemPath.lineTo(hx, hy);
           }
 
           if (crush > 0.68) {
             // Broken/bent sunflower head lying askew showing green calyx backing + bent yellow rim
+            hasBroken = true;
             const bAng = Math.atan2(headDy, headDx);
-            brokenBackingPath.moveTo(hx + 5.2 * sc, hy);
-            brokenBackingPath.ellipse(hx, hy, 5.2 * sc, 3.8 * sc, bAng, 0, Math.PI * 2);
-            outerPetalPath.moveTo(hx + Math.cos(bAng) * 3.8 * sc + 3.0 * sc, hy + Math.sin(bAng) * 3.8 * sc);
-            outerPetalPath.ellipse(
+            this.addLeafPoly(brokenBackingPath, hx, hy, 5.2 * sc, 3.8 * sc, bAng);
+            this.addLeafPoly(
+              outerPetalPath,
               hx + Math.cos(bAng) * 3.8 * sc,
               hy + Math.sin(bAng) * 3.8 * sc,
               3.0 * sc,
               2.2 * sc,
-              bAng,
-              0,
-              Math.PI * 2
+              bAng
             );
             continue;
           }
 
-          // 4. Dual-ring tapered golden ray petals (pure top-down flower crown)
-          const outerCount = isClose ? 12 : 8;
-          const pDistOuter = 4.9 * sc;
-          const pLenOuter = 2.65 * sc;
-          const pWidOuter = 1.05 * sc;
-          for (let p = 0; p < outerCount; p++) {
-            const pang = rotBase + (p * Math.PI * 2) / outerCount;
-            const px = hx + Math.cos(pang) * pDistOuter;
-            const py = hy + Math.sin(pang) * pDistOuter;
-            outerPetalPath.moveTo(px + pLenOuter * Math.cos(pang), py + pLenOuter * Math.sin(pang));
-            outerPetalPath.ellipse(px, py, pLenOuter, pWidOuter, pang, 0, Math.PI * 2);
-          }
+          // 4. Dual-ring golden ray petal crowns (ONE subpath per crown instead of 12-20 ellipses!)
+          const outerCount = isClose ? 12 : 9;
+          this.addPetalCrown(
+            outerPetalPath,
+            hx,
+            hy,
+            outerCount,
+            rotBase,
+            3.1 * sc,
+            5.4 * sc,
+            7.45 * sc,
+            0.14
+          );
 
           if (isClose) {
-            const innerCount = 8;
-            const pDistInner = 4.15 * sc;
-            for (let p = 0; p < innerCount; p++) {
-              const pang = rotBase + 0.39 + (p * Math.PI * 2) / innerCount;
-              const px = hx + Math.cos(pang) * pDistInner;
-              const py = hy + Math.sin(pang) * pDistInner;
-              innerPetalPath.moveTo(px + 2.0 * sc, py);
-              innerPetalPath.ellipse(px, py, 2.15 * sc, 0.85 * sc, pang, 0, Math.PI * 2);
-            }
+            this.addPetalCrown(
+              innerPetalPath,
+              hx,
+              hy,
+              8,
+              rotBase + 0.39,
+              2.8 * sc,
+              4.4 * sc,
+              5.9 * sc,
+              0.16
+            );
           }
 
           // 5. Layered sunflower seed head disc (outer amber ring -> dark seed bed -> immature core)
           const rimR = 3.5 * sc;
           rimDiscPath.moveTo(hx + rimR, hy);
           rimDiscPath.arc(hx, hy, rimR, 0, Math.PI * 2);
-          const seedR = 2.85 * sc;
+          const seedR = 2.8 * sc;
           seedDiscPath.moveTo(hx + seedR, hy);
           seedDiscPath.arc(hx, hy, seedR, 0, Math.PI * 2);
           if (isClose) {
@@ -1000,6 +1178,8 @@ export class CropRenderer {
         }
       }
 
+      if (!hasAny) return;
+
       // Batched GPU fills for all sunflowers on screen
       ctx.fillStyle = isWet ? 'rgba(8, 18, 6, 0.42)' : 'rgba(12, 24, 10, 0.34)';
       ctx.fill(shadowPath);
@@ -1007,17 +1187,21 @@ export class CropRenderer {
       ctx.fill(darkLeafPath);
       ctx.fillStyle = isAutumn ? '#3d5824' : isWet ? '#1e5826' : '#266b2e';
       ctx.fill(midLeafPath);
-      if (isClose) {
+      if (hasVeins) {
         ctx.strokeStyle = 'rgba(134, 198, 108, 0.42)';
         ctx.lineWidth = 0.7;
         ctx.stroke(veinPath);
       }
-      ctx.strokeStyle = '#2d5a27';
-      ctx.lineWidth = 2.2;
-      ctx.lineCap = 'round';
-      ctx.stroke(stemPath);
-      ctx.fillStyle = '#2d5a27';
-      ctx.fill(brokenBackingPath);
+      if (hasStem) {
+        ctx.strokeStyle = '#2d5a27';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.stroke(stemPath);
+      }
+      if (hasBroken) {
+        ctx.fillStyle = '#2d5a27';
+        ctx.fill(brokenBackingPath);
+      }
       ctx.fillStyle = isAutumn ? '#d9910e' : '#eab308';
       ctx.fill(outerPetalPath);
       if (isClose) {
@@ -1037,12 +1221,50 @@ export class CropRenderer {
 
     // --- B. ULTRA-DETAILED ROW-ALIGNED WHEAT / RYE SHEAVES (Пшеница и рожь) ---
     if (field.type === 'wheat') {
-      const rowSp = isClose ? 13 : 18;
-      const colSp = isClose ? 15 : 22;
-      const r0 = Math.floor((ly0 - 14) / rowSp);
-      const r1 = Math.ceil((ly1 + 14) / rowSp);
-      const c0 = Math.floor((lx0 - 14) / colSp);
-      const c1 = Math.ceil((lx1 + 14) / colSp);
+      // Far view (< 0.85x): static 2x DPR wheat drill-row texture + lightweight shimmering wind-wave crests
+      if (!isMid) {
+        const waveGrid = computeStridedGrid(44, 52, 24, 900);
+        const crestPath = new Path2D();
+        let hasCrest = false;
+        for (let r = waveGrid.r0; r <= waveGrid.r1; r++) {
+          const ly = r * waveGrid.rowSp;
+          for (let c = waveGrid.c0; c <= waveGrid.c1; c++) {
+            const lx = c * waveGrid.colSp + (this.prng(c, r, 9701) - 0.5) * 18;
+            const wx = cx + lx * cosA - ly * sinA;
+            const wy = cy + lx * sinA + ly * cosA;
+            if (wx < ix || wx > ix + iw || wy < iy || wy > iy + ih) continue;
+            if (Math.min(wx - b.x, b.x + b.width - wx, wy - b.y, b.y + b.height - wy) < headland) continue;
+            if (isInsideCutout(wx, wy)) continue;
+            const uWind = wx * wCos + wy * wSin;
+            const vWind = -wx * wSin + wy * wCos;
+            const waveSin = Math.sin(uWind * 0.01 - nowSec * waveSpeed + Math.sin(vWind * 0.008) * 1.45);
+            if (waveSin > 0.25) {
+              hasCrest = true;
+              const len = 14 + waveSin * 12;
+              crestPath.moveTo(wx - wCos * len * 0.4, wy - wSin * len * 0.4);
+              crestPath.lineTo(wx + wCos * len * 0.6, wy + wSin * len * 0.6);
+            }
+          }
+        }
+        if (hasCrest) {
+          ctx.strokeStyle = isAutumn ? 'rgba(232, 188, 86, 0.28)' : 'rgba(252, 224, 122, 0.30)';
+          ctx.lineWidth = 2.6;
+          ctx.lineCap = 'round';
+          ctx.stroke(crestPath);
+        }
+        // Moving vehicles still kick up chaff
+        for (let vIdx = 0; vIdx < activeVehicles.length; vIdx++) {
+          const v = activeVehicles[vIdx];
+          if (v.speed <= 14) continue;
+          if (v.x < ix || v.x > ix + iw || v.y < iy || v.y > iy + ih) continue;
+          if (isInsideCutout(v.x, v.y) || isBlockedAt(v.x, v.y)) continue;
+          if (Math.random() < 0.45) spawnVehicleDebris(v.x, v.y, v.vx, v.vy, 'chaff');
+        }
+        return;
+      }
+
+      const grid = computeStridedGrid(isClose ? 18 : 24, isClose ? 20 : 26, 16, isClose ? 1800 : 2000);
+      const { rowSp, colSp, r0, r1, c0, c1 } = grid;
 
       const shadePath = new Path2D();
       const culmPath = new Path2D();
@@ -1053,7 +1275,10 @@ export class CropRenderer {
       const cornflowerPath = new Path2D();
       const poppyPath = new Path2D();
       const eyePath = new Path2D();
+      let hasAny = false;
+      let hasCrushed = false;
       let hasWeeds = false;
+      let hasAwns = false;
 
       for (let r = r0; r <= r1; r++) {
         const rowLy = r * rowSp;
@@ -1071,6 +1296,7 @@ export class CropRenderer {
           if (getFieldTramlineFactor(field, wx, wy) > 0.35) continue;
           if (isBlockedAt(wx, wy)) continue;
 
+          hasAny = true;
           const trample = getTrample(wx, wy);
           const crush = trample ? trample.crush : 0;
 
@@ -1113,6 +1339,7 @@ export class CropRenderer {
           let dyS = wSin * swayMag * 5.8 + pushY;
 
           if (trample && crush > 0.25) {
+            hasCrushed = true;
             // Crushed golden stalks laid flat along wheel travel direction
             const ex = wx + trample.dirX * (8.5 + crush * 4);
             const ey = wy + trample.dirY * (8.5 + crush * 4);
@@ -1125,38 +1352,45 @@ export class CropRenderer {
 
           const stalks = isClose ? 3 : 2;
           for (let s = 0; s < stalks; s++) {
-            const ox = (this.prng(c * 5 + s, r, 9703) - 0.5) * 7.5;
-            const oy = (this.prng(c, r * 5 + s, 9704) - 0.5) * 5.5;
+            const ox = (this.prng(c * 5 + s, r, 9703) - 0.5) * 8.5;
+            const oy = (this.prng(c, r * 5 + s, 9704) - 0.5) * 6.0;
             const sx = wx + ox;
             const sy = wy + oy;
             const tipX = sx + dxS + wCos * 2.8 + (this.prng(c + s, r - s, 9705) - 0.5) * 2.2;
             const tipY = sy + dyS + wSin * 2.8 + (this.prng(c - s, r + s, 9706) - 0.5) * 2.2;
             const earAng = Math.atan2(tipY - sy, tipX - sx);
 
-            // Base shade
-            shadePath.moveTo(sx + 2.2, sy + 1.8);
-            shadePath.arc(sx + 1.2, sy + 1.8, 1.8, 0, Math.PI * 2);
+            if (isClose && s === 0) {
+              shadePath.moveTo(sx + 2.8, sy + 1.8);
+              shadePath.arc(sx + 1.0, sy + 1.8, 1.8, 0, Math.PI * 2);
+            }
 
             // Straw culm
             culmPath.moveTo(sx, sy);
             culmPath.lineTo(tipX, tipY);
 
-            // Segmented golden wheat ear (2-3 overlapping spikelet beads on high zoom)
-            const earTarget = waveSin > 0.15 ? earHighlightPath : earBasePath;
-            earTarget.moveTo(tipX + 3.4 * Math.cos(earAng), tipY + 3.4 * Math.sin(earAng));
-            earTarget.ellipse(tipX, tipY, 3.6, 1.35, earAng, 0, Math.PI * 2);
+            // Crisp tapered golden wheat ear (diamond spikelet, zero cubic Beziers)
+            this.addWheatEarPoly(
+              waveSin > 0.15 ? earHighlightPath : earBasePath,
+              tipX,
+              tipY,
+              isClose ? 3.8 : 4.2,
+              isClose ? 1.45 : 1.65,
+              earAng
+            );
 
             if (isClose) {
-              const bx = tipX - Math.cos(earAng) * 1.9;
-              const by = tipY - Math.sin(earAng) * 1.9;
-              earBasePath.moveTo(bx + 1.9 * Math.cos(earAng), by + 1.9 * Math.sin(earAng));
-              earBasePath.ellipse(bx, by, 2.0, 1.05, earAng, 0, Math.PI * 2);
+              const bx = tipX - Math.cos(earAng) * 2.0;
+              const by = tipY - Math.sin(earAng) * 2.0;
+              this.addWheatEarPoly(earBasePath, bx, by, 2.1, 1.15, earAng);
               // Delicate sunlit wheat awns (ости)
-              for (let a = -1; a <= 1; a++) {
-                const aAng = earAng + a * 0.22;
-                awnPath.moveTo(tipX + Math.cos(earAng) * 2.2, tipY + Math.sin(earAng) * 2.2);
-                awnPath.lineTo(tipX + Math.cos(aAng) * 6.2, tipY + Math.sin(aAng) * 6.2);
-              }
+              hasAwns = true;
+              const cosE = Math.cos(earAng);
+              const sinE = Math.sin(earAng);
+              awnPath.moveTo(tipX + cosE * 2.2, tipY + sinE * 2.2);
+              awnPath.lineTo(tipX + Math.cos(earAng - 0.18) * 6.0, tipY + Math.sin(earAng - 0.18) * 6.0);
+              awnPath.moveTo(tipX + cosE * 2.2, tipY + sinE * 2.2);
+              awnPath.lineTo(tipX + Math.cos(earAng + 0.18) * 6.0, tipY + Math.sin(earAng + 0.18) * 6.0);
             }
           }
 
@@ -1168,19 +1402,11 @@ export class CropRenderer {
               const fx = wx + dxS * 0.85;
               const fy = wy + dyS * 0.85;
               if (weedRng < 0.028) {
-                for (let p = 0; p < 5; p++) {
-                  const pa = (p * Math.PI * 2) / 5;
-                  cornflowerPath.moveTo(fx + Math.cos(pa) * 1.6 + 0.9, fy + Math.sin(pa) * 1.6);
-                  cornflowerPath.arc(fx + Math.cos(pa) * 1.6, fy + Math.sin(pa) * 1.6, 0.9, 0, Math.PI * 2);
-                }
+                this.addPetalCrown(cornflowerPath, fx, fy, 5, weedRng * 40, 0.7, 1.6, 2.35, 0.25);
                 eyePath.moveTo(fx + 0.7, fy);
                 eyePath.arc(fx, fy, 0.7, 0, Math.PI * 2);
               } else {
-                for (let p = 0; p < 4; p++) {
-                  const pa = (p * Math.PI) / 2 + 0.4;
-                  poppyPath.moveTo(fx + Math.cos(pa) * 1.4 + 1.15, fy + Math.sin(pa) * 1.4);
-                  poppyPath.arc(fx + Math.cos(pa) * 1.4, fy + Math.sin(pa) * 1.4, 1.15, 0, Math.PI * 2);
-                }
+                this.addPetalCrown(poppyPath, fx, fy, 4, weedRng * 40, 0.65, 1.8, 2.45, 0.34);
                 eyePath.moveTo(fx + 0.85, fy);
                 eyePath.arc(fx, fy, 0.85, 0, Math.PI * 2);
               }
@@ -1189,20 +1415,27 @@ export class CropRenderer {
         }
       }
 
-      ctx.fillStyle = 'rgba(66, 46, 16, 0.24)';
-      ctx.fill(shadePath);
-      ctx.strokeStyle = isAutumn ? 'rgba(148, 108, 36, 0.72)' : 'rgba(182, 146, 52, 0.78)';
-      ctx.lineWidth = 2.0;
-      ctx.lineCap = 'round';
-      ctx.stroke(crushedPath);
+      if (!hasAny) return;
+
+      if (isClose) {
+        ctx.fillStyle = 'rgba(66, 46, 16, 0.24)';
+        ctx.fill(shadePath);
+      }
+      if (hasCrushed) {
+        ctx.strokeStyle = isAutumn ? 'rgba(148, 108, 36, 0.72)' : 'rgba(182, 146, 52, 0.78)';
+        ctx.lineWidth = 2.0;
+        ctx.lineCap = 'round';
+        ctx.stroke(crushedPath);
+      }
       ctx.strokeStyle = isAutumn ? 'rgba(156, 112, 34, 0.65)' : 'rgba(176, 138, 46, 0.68)';
       ctx.lineWidth = 1.2;
+      ctx.lineCap = 'round';
       ctx.stroke(culmPath);
       ctx.fillStyle = isAutumn ? '#be8624' : '#d4a635';
       ctx.fill(earBasePath);
       ctx.fillStyle = isAutumn ? '#e2aa3b' : '#f6d465';
       ctx.fill(earHighlightPath);
-      if (isClose) {
+      if (hasAwns) {
         ctx.strokeStyle = isAutumn ? 'rgba(228, 186, 84, 0.55)' : 'rgba(254, 240, 138, 0.62)';
         ctx.lineWidth = 0.65;
         ctx.stroke(awnPath);
@@ -1219,25 +1452,25 @@ export class CropRenderer {
     }
 
     // --- C. PLOWED CHERNOZEM SOIL CLODS & STUBBLE MICRO-RELIEF (Пашня) ---
-    if (field.type === 'plowed' && cameraZoom >= 0.80) {
-      const sp = 22;
-      const r0 = Math.floor((ly0 - 12) / sp);
-      const r1 = Math.ceil((ly1 + 12) / sp);
-      const c0 = Math.floor((lx0 - 12) / sp);
-      const c1 = Math.ceil((lx1 + 12) / sp);
+    if (field.type === 'plowed' && cameraZoom >= 0.90) {
+      const grid = computeStridedGrid(28, 28, 14, 1200);
+      const { rowSp, colSp, r0, r1, c0, c1 } = grid;
       const clodShadow = new Path2D();
       const clodLit = new Path2D();
       const stubblePath = new Path2D();
+      let hasAny = false;
+      let hasStubble = false;
 
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
-          const lx = c * sp + (this.prng(c, r, 9801) - 0.5) * 14;
-          const ly = r * sp + (this.prng(c, r, 9802) - 0.5) * 14;
+          const lx = c * colSp + (this.prng(c, r, 9801) - 0.5) * 16;
+          const ly = r * rowSp + (this.prng(c, r, 9802) - 0.5) * 16;
           const wx = cx + lx * cosA - ly * sinA;
           const wy = cy + lx * sinA + ly * cosA;
           if (wx < ix || wx > ix + iw || wy < iy || wy > iy + ih) continue;
           if (isInsideCutout(wx, wy) || isBlockedAt(wx, wy)) continue;
 
+          hasAny = true;
           // Vehicle dust/clod kick-up on plowed soil
           for (let vIdx = 0; vIdx < activeVehicles.length; vIdx++) {
             const v = activeVehicles[vIdx];
@@ -1246,15 +1479,14 @@ export class CropRenderer {
             }
           }
 
-          const rx = 1.6 + this.prng(c, r, 9803) * 2.1;
-          const ry = 1.1 + this.prng(c, r, 9804) * 1.4;
+          const rx = 1.8 + this.prng(c, r, 9803) * 2.2;
+          const ry = 1.2 + this.prng(c, r, 9804) * 1.4;
           const ang = this.prng(c, r, 9805) * Math.PI;
-          clodShadow.moveTo(wx + 1.1 + rx, wy + 1.2);
-          clodShadow.ellipse(wx + 1.1, wy + 1.2, rx, ry, ang, 0, Math.PI * 2);
-          clodLit.moveTo(wx + rx, wy);
-          clodLit.ellipse(wx, wy, rx * 0.85, ry * 0.85, ang, 0, Math.PI * 2);
+          this.addLeafPoly(clodShadow, wx + 1.1, wy + 1.2, rx, ry, ang);
+          this.addLeafPoly(clodLit, wx, wy, rx * 0.85, ry * 0.85, ang);
 
           if (this.prng(c, r, 9806) < 0.25) {
+            hasStubble = true;
             const sa = this.prng(c, r, 9807) * Math.PI;
             stubblePath.moveTo(wx, wy);
             stubblePath.lineTo(wx + Math.cos(sa) * 4.2, wy + Math.sin(sa) * 4.2);
@@ -1262,13 +1494,16 @@ export class CropRenderer {
         }
       }
 
+      if (!hasAny) return;
       ctx.fillStyle = isWet ? 'rgba(8, 5, 3, 0.55)' : 'rgba(18, 12, 7, 0.45)';
       ctx.fill(clodShadow);
       ctx.fillStyle = isWet ? 'rgba(84, 62, 44, 0.48)' : 'rgba(116, 86, 60, 0.52)';
       ctx.fill(clodLit);
-      ctx.strokeStyle = 'rgba(176, 144, 78, 0.34)';
-      ctx.lineWidth = 0.85;
-      ctx.stroke(stubblePath);
+      if (hasStubble) {
+        ctx.strokeStyle = 'rgba(176, 144, 78, 0.34)';
+        ctx.lineWidth = 0.85;
+        ctx.stroke(stubblePath);
+      }
     }
   }
 
