@@ -56,7 +56,7 @@ function damageFlags(v: Vehicle): number {
     (glazed && d.windshieldCracked ? F_WINDSHIELD : 0) |
     (glazed && d.leftDent > 4 ? F_WIN_L : 0) |
     (glazed && d.rightDent > 4 ? F_WIN_R : 0) |
-    (glazed && d.rearCrumple > 8 ? F_WIN_REAR : 0) |
+    (glazed && d.rearGlassCracked ? F_WIN_REAR : 0) |
     (v.engineState?.radiatorPunctured ? F_RADIATOR : 0);
 }
 
@@ -69,7 +69,7 @@ function getTrack(v: Vehicle): Track {
   return t;
 }
 
-function carrierVelocity(v: Vehicle): { x: number; y: number } {
+export function carrierVelocity(v: Vehicle): { x: number; y: number } {
   const t = getTrack(v);
   const vx = v.vx || 0;
   const vy = v.vy || 0;
